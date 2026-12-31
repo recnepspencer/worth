@@ -6,15 +6,14 @@
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use worth_query_ops::OpsDraftAdvancedExt;
 use worth_relational::ProducerDefect;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
-    WorthEntity, WorthIndex, WorthProducer, WorthQuery,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue, WorthEntity,
+    WorthIndex, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
-    Acted, ChargedBytes, Error, ExecutionStop, Home, Run, Session, SnapshotRead,
+    Acted, ChargedBytes, Draft, Error, ExecutionStop, Home, Run, Session, SnapshotRead,
 };
 use worth_query_open::{ExecutionRequestPolicy, ProducerReads, ProducerStop, RamDisk, RamMedia};
 use worth_query_ops::CancellationSource;
@@ -54,16 +53,39 @@ pub struct Manifest;
 #[worth(name = "freight.lots", from = Lot, public, order_by(code))]
 pub struct Lots;
 
-#[derive(WorthAction)]
-#[worth(name = "freight.move", writes(Lot))]
-pub struct Move {}
+#[worth_query_host::action(name = "freight.load_lot", writes(Lot))]
+pub fn load_lot(
+    draft: &mut Draft<'_, Freight, LoadLot>,
+    code: u64,
+    crates: u64,
+) -> Result<EntityRef<Lot>, Error> {
+    draft.insert(Lot {
+        code,
+        crates,
+        routes: BTreeSet::from([ROUTE]),
+    })
+}
+
+#[worth_query_host::action(name = "freight.load_pair", writes(Lot))]
+pub fn load_pair(draft: &mut Draft<'_, Freight, LoadPair>) -> Result<Vec<EntityRef<Lot>>, Error> {
+    [1, 2]
+        .into_iter()
+        .map(|code| {
+            draft.insert(Lot {
+                code,
+                crates: code,
+                routes: BTreeSet::from([ROUTE]),
+            })
+        })
+        .collect()
+}
 
 worth_program! {
     pub struct Freight;
     name: "freight.program",
 
 
-    declare: [ByRoute, Lot, Weigh, Move, Lots, Manifest],
+    declare: [ByRoute, Lot, Weigh, LoadLot, LoadPair, Lots, Manifest],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -215,14 +237,10 @@ impl World {
         *self.script.lock().unwrap() = caught.map(|caught| (caught, stop.clone()));
         let landed = self
             .session
-            .act(Run::fresh(self.session.principal(), Move {}), |draft, _| {
-                draft.limit_settlement(budget(CEILING, 1 << 20), stop.token());
-                draft.insert(Lot {
-                    code,
-                    crates: 5,
-                    routes: BTreeSet::from([ROUTE]),
-                })
-            })
+            .act(
+                Run::fresh(LoadLot { code, crates: 5 })
+                    .limit_settlement(budget(CEILING, 1 << 20), stop.token()),
+            )
             .and_then(Acted::executed);
         *self.script.lock().unwrap() = None;
         landed.map(|(lot, _)| lot)
@@ -362,18 +380,7 @@ fn a_settlement_helper_can_share_its_producers_work() {
     .unwrap();
     let session = home.session(principal(&home, "keeper", EDITOR)).unwrap();
     let (lots, _) = session
-        .act(Run::fresh(session.principal(), Move {}), |draft, _| {
-            [1, 2]
-                .into_iter()
-                .map(|code| {
-                    draft.insert(Lot {
-                        code,
-                        crates: code,
-                        routes: BTreeSet::from([ROUTE]),
-                    })
-                })
-                .collect::<Result<Vec<_>, _>>()
-        })
+        .act(Run::fresh(LoadPair {}))
         .and_then(Acted::executed)
         .unwrap();
     let pin = session.pin().unwrap();

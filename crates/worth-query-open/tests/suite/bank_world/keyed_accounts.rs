@@ -3,44 +3,38 @@
 //! hung beneath it, and when they open it unalike the merge asks only
 //! about the fields they disagree on.
 
-use std::cell::RefCell;
-
 use worth_query_decl::{Counter, EntityRef};
-use worth_query_host::{Draft, Error, Side, SnapshotRead};
+use worth_query_host::{Side, SnapshotRead};
 
-use super::super::fixture::text;
+use super::super::fixture::{text, TextKey};
 use super::program::{
-    account, act, decimal, diverge, home, member, merge, open_hub, Account, Bank, ClearingHub,
-    Customer, Dashboard, SubAccount, Teller, NORTH, TELLER,
+    act_teller, decimal, diverge, home, member, merge, open_hub, Account, BankOp, ClearingHub,
+    Dashboard, NORTH, TELLER,
 };
 
-/// Opens ada's customer and account under her key in the north, with
-/// `region`, and hangs a sub-account of `principal` beneath it.
-fn open_ada(
-    w: &mut Draft<'_, Bank, Teller>,
-    hub: EntityRef<ClearingHub>,
-    region: &str,
-    principal: &str,
-) -> Result<EntityRef<SubAccount>, Error> {
-    w.in_scope(NORTH);
-    let owner = w.insert_keyed(b"ada", Customer { name: text("ada") })?;
-    let parent = w.insert_keyed(
-        b"ada",
-        Account {
-            region: text(region),
-            ..account(owner, hub, "ada")
+fn open_ada_ops(hub: EntityRef<ClearingHub>, region: &str, principal: &str) -> Vec<BankOp> {
+    vec![
+        BankOp::InScope { scope: NORTH },
+        BankOp::InsertCustomerKeyed {
+            key: text("ada"),
+            name: text("ada"),
         },
-    )?;
-    let principal = decimal(principal);
-    w.insert(SubAccount {
-        parent,
-        principal,
-        interest: decimal("0"),
-    })
+        BankOp::InsertAccountOnLastCustomer {
+            hub,
+            label: text("ada"),
+            region: text(region),
+            balance: 100,
+            credit_limit: 500,
+            keyed: Some(text("ada")),
+        },
+        BankOp::InsertSubAccountOnLastAccount {
+            principal: decimal(principal),
+        },
+    ]
 }
 
 fn ada() -> EntityRef<Account> {
-    EntityRef::keyed(NORTH, b"ada")
+    EntityRef::keyed(NORTH, &TextKey::new("ada")).unwrap()
 }
 
 #[test]
@@ -48,16 +42,19 @@ fn an_account_opened_alike_on_two_branches_lands_once_with_both_sub_accounts() {
     let home = home();
     let teller = member(&home, "teller", TELLER);
     let hub = open_hub(&teller);
-    let subs = RefCell::new(Vec::new());
-    let opened = |principal| {
-        let subs = &subs;
-        move |w: &mut Draft<'_, Bank, Teller>| {
-            let sub = open_ada(w, hub, "north", principal)?;
-            subs.borrow_mut().push(sub);
-            Ok(())
-        }
-    };
-    let (fork, review) = diverge(&teller, opened("1000"), opened("2000"));
+    let fork = teller.branches().create("fork").unwrap();
+    teller.branches().switch(fork).unwrap();
+    let sub1 = act_teller(&teller, open_ada_ops(hub, "north", "1000"))
+        .unwrap()
+        .subs[0];
+    teller.branches().switch(worth_query_host::MAIN).unwrap();
+    let sub2 = act_teller(&teller, open_ada_ops(hub, "north", "2000"))
+        .unwrap()
+        .subs[0];
+    let review = teller
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
     assert!(review.conflicts().is_empty(), "{:?}", review.conflicts());
     merge(&teller, fork, None);
     let pin = teller.pin().unwrap();
@@ -66,7 +63,7 @@ fn an_account_opened_alike_on_two_branches_lands_once_with_both_sub_accounts() {
     assert_eq!(merged.balance, Counter::new(100));
     assert_eq!(merged.available_credit, 400);
     assert_eq!(pin.query(Dashboard).unwrap().rows().len(), 1);
-    for (sub, interest) in subs.into_inner().iter().zip(["50.00", "100.00"]) {
+    for (sub, interest) in [sub1, sub2].iter().zip(["50.00", "100.00"]) {
         let sub = pin.view(*sub).unwrap();
         assert_eq!((sub.parent, sub.interest), (ada(), decimal(interest)));
     }
@@ -79,8 +76,8 @@ fn an_account_opened_unalike_on_two_branches_asks_only_about_its_disagreement() 
     let hub = open_hub(&teller);
     let (fork, review) = diverge(
         &teller,
-        |w| open_ada(w, hub, "south", "1000").map(drop),
-        |w| open_ada(w, hub, "north", "1000").map(drop),
+        open_ada_ops(hub, "south", "1000"),
+        open_ada_ops(hub, "north", "1000"),
     );
     let conflicts = review.conflicts();
     assert_eq!(conflicts.len(), 1, "{conflicts:?}");
@@ -101,19 +98,21 @@ fn an_account_opened_on_two_branches_with_unequal_balances_asks_which_balance_st
     let teller = member(&home, "teller", TELLER);
     let hub = open_hub(&teller);
     let opened = |balance| {
-        move |w: &mut Draft<'_, Bank, Teller>| {
-            w.in_scope(NORTH);
-            let owner = w.insert_keyed(b"ada", Customer { name: text("ada") })?;
-            let balance = Counter::new(balance);
-            w.insert_keyed(
-                b"ada",
-                Account {
-                    balance,
-                    ..account(owner, hub, "ada")
-                },
-            )?;
-            Ok(())
-        }
+        vec![
+            BankOp::InScope { scope: NORTH },
+            BankOp::InsertCustomerKeyed {
+                key: text("ada"),
+                name: text("ada"),
+            },
+            BankOp::InsertAccountOnLastCustomer {
+                hub,
+                label: text("ada"),
+                region: text("north"),
+                balance,
+                credit_limit: 500,
+                keyed: Some(text("ada")),
+            },
+        ]
     };
     let (fork, review) = diverge(&teller, opened(200), opened(100));
     // No common opening says which deposits one balance repeats of the
@@ -137,17 +136,25 @@ fn a_keyed_account_meets_its_invariant_and_its_sub_accounts_require_owner_keys()
     let teller = member(&home, "teller", TELLER);
     let hub = open_hub(&teller);
     let open = |credit_limit| {
-        act::<Teller, _>(&teller, |w| {
-            w.in_scope(NORTH);
-            let owner = w.insert_keyed(b"bea", Customer { name: text("bea") })?;
-            w.insert_keyed(
-                b"bea",
-                Account {
-                    credit_limit,
-                    ..account(owner, hub, "bea")
+        act_teller(
+            &teller,
+            [
+                BankOp::InScope { scope: NORTH },
+                BankOp::InsertCustomerKeyed {
+                    key: text("bea"),
+                    name: text("bea"),
                 },
-            )
-        })
+                BankOp::InsertAccountOnLastCustomer {
+                    hub,
+                    label: text("bea"),
+                    region: text("north"),
+                    balance: 100,
+                    credit_limit,
+                    keyed: Some(text("bea")),
+                },
+            ],
+        )
+        .map(|out| out.accounts[0])
     };
     let refused = open(-1);
     assert!(
@@ -155,18 +162,29 @@ fn a_keyed_account_meets_its_invariant_and_its_sub_accounts_require_owner_keys()
         "{refused:?}"
     );
     let bea = open(500).unwrap();
-    assert_eq!(bea, EntityRef::keyed(NORTH, b"bea"));
-    let sub = || SubAccount {
-        parent: bea,
-        principal: decimal("1"),
-        interest: decimal("0"),
-    };
-    let keyed_sub = act::<Teller, _>(&teller, |w| w.insert_keyed(b"sub", sub()));
+    assert_eq!(bea, EntityRef::keyed(NORTH, &TextKey::new("bea")).unwrap());
+    let keyed_sub = act_teller(
+        &teller,
+        [BankOp::InsertSubAccountKeyed {
+            key: worth_query_decl::BoundedString::new("sub").unwrap(),
+            parent: bea,
+            principal: decimal("1"),
+        }],
+    );
     assert!(
         matches!(keyed_sub.as_ref().map_err(worth_query_runtime::error_inner), Err(worth_query_runtime::ErrorInner::Relational(inner))
             if matches!(**inner, worth_relational::Error::Schema(_))),
         "{keyed_sub:?}"
     );
-    let child = act::<Teller, _>(&teller, |w| w.insert_child(bea, b"sub", sub())).unwrap();
+    let child = act_teller(
+        &teller,
+        [BankOp::InsertSubAccountChild {
+            key: worth_query_decl::BoundedString::new("sub").unwrap(),
+            parent: bea,
+            principal: decimal("1"),
+        }],
+    )
+    .unwrap()
+    .subs[0];
     assert_eq!(teller.pin().unwrap().row(child).unwrap().parent, bea);
 }

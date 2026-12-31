@@ -1,6 +1,13 @@
 //! A release of two independently authored records under two teams.
-use super::fixture::{clock, issuer, principal, seeded, HOME, OWNER};
-use std::{num::NonZeroU8, sync::Arc, time::Duration};
+use super::fixture::{clock, issuer, principal, seeded, Interlude, HOME, OWNER};
+use std::{
+    num::NonZeroU8,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 use worth_query_decl::lowering::{
     ApprovalRule, ApprovalTrigger, BranchPolicyDecl, WorthBranchPolicy,
 };
@@ -8,7 +15,7 @@ use worth_query_decl::AuthChallengePolicy;
 use worth_query_decl::RuleId;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, BranchProtection, EntityId, EntityRef, QuorumExpr,
-    RebacPolicy, WorthAction, WorthBranch, WorthEntity,
+    RebacPolicy, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
     Acted, ApprovalDigest, ApprovalDiscard, ApprovalProposal, BranchId, BranchIntent, Error,
@@ -28,13 +35,96 @@ pub struct Entry {
 #[derive(worth_query_decl::WorthRelation)]
 #[worth(name = "release.cites", from = Entry, to = Entry)]
 pub struct Cites;
-#[derive(WorthAction)]
-#[worth(name = "release.edit", writes(Entry))]
-pub struct Edit {}
-#[derive(WorthAction, Clone, Copy)]
-#[worth(name="release.sign",writes(Entry,Cites),branch_quorum=TEAM,fresh_auth(max_age_secs=60,single_use))]
-pub struct Sign {
-    pub value: i64,
+#[derive(Clone)]
+pub struct ReleaseHooks {
+    pub sign_pause: Interlude,
+    pub panic_if_sign_runs: Arc<AtomicBool>,
+}
+
+impl Default for ReleaseHooks {
+    fn default() -> Self {
+        Self {
+            sign_pause: Interlude::blocking(),
+            panic_if_sign_runs: Arc::default(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "release.sign_op")]
+#[repr(u8)]
+pub enum SignOp {
+    CheckAmount {
+        row: EntityRef<Entry>,
+        expected: i64,
+    } = 1,
+    SetAmount {
+        row: EntityRef<Entry>,
+        amount: i64,
+    } = 2,
+    RelateCites {
+        from: EntityRef<Entry>,
+        to: EntityRef<Entry>,
+    } = 3,
+}
+
+#[worth_query_host::action(name = "release.edit", writes(Entry))]
+pub fn edit(
+    d: &mut worth_query_host::Draft<'_, Program, Edit>,
+) -> Result<[EntityRef<Entry>; 2], Error> {
+    Ok([
+        d.insert(Entry { amount: 10 })?,
+        d.insert(Entry { amount: 20 })?,
+    ])
+}
+
+#[worth_query_host::action(
+    name = "release.sign",
+    subject = anchor,
+    writes(Entry, Cites),
+    branch_quorum = TEAM,
+    fresh_auth(max_age_secs = 60, single_use),
+    with = ReleaseHooks
+)]
+pub fn sign(
+    d: &mut worth_query_host::Draft<'_, Program, Sign>,
+    hooks: &ReleaseHooks,
+    anchor: EntityRef<Entry>,
+    value: i64,
+    extra: worth_query_decl::BoundedVec<SignOp, 4096>,
+    pause: bool,
+) -> Result<(), Error> {
+    if hooks.panic_if_sign_runs.load(Ordering::SeqCst) {
+        panic!("invalid sign action ran");
+    }
+    if pause {
+        hooks.sign_pause.pause();
+    }
+    for op in extra.as_slice().iter().cloned() {
+        match op {
+            SignOp::CheckAmount { row, expected } => {
+                assert_eq!(d.get_row(row)?.unwrap().amount, expected);
+            }
+            SignOp::SetAmount { row, amount } => {
+                d.set(row, Entry::AMOUNT, amount)?;
+            }
+            SignOp::RelateCites { from, to } => {
+                d.relate::<Cites>(from, to)?;
+            }
+        }
+    }
+    d.set(anchor, Entry::AMOUNT, value)
+}
+
+impl Sign {
+    pub fn simple(anchor: EntityRef<Entry>, value: i64) -> Self {
+        Self {
+            anchor,
+            value,
+            extra: worth_query_decl::BoundedVec::new(Vec::new()).unwrap(),
+            pause: false,
+        }
+    }
 }
 mod actions;
 mod disclosure;
@@ -81,36 +171,60 @@ pub struct Main;
 #[derive(WorthBranch)]
 #[worth(name="secure",policy=Secure)]
 pub struct Protected;
+#[worth_query_host::action(name = "release.set_entry_amount", writes(Entry::AMOUNT))]
+pub fn set_entry_amount(
+    d: &mut worth_query_host::Draft<'_, Program, SetEntryAmount>,
+    row: worth_query_decl::EntityRef<Entry>,
+    value: i64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Entry::AMOUNT, value)
+}
+
+#[worth_query_host::action(name = "release.act_new", writes(Entry))]
+pub fn act_new(
+    d: &mut worth_query_host::Draft<'_, Program, ActNew>,
+) -> Result<[worth_query_decl::EntityRef<Entry>; 3], worth_query_host::Error> {
+    Ok([
+        d.insert(Entry { amount: 0 })?,
+        d.insert(Entry { amount: 0 })?,
+        d.insert(Entry { amount: 0 })?,
+    ])
+}
+
 worth_program! {
     pub struct Program;
     name:"release",
-
-    declare: [Review,Secure, Main,Protected, Entry, Edit,Sign, Cites],
+    resources: [ReleaseHooks],
+    declare: [Review,Secure, Main,Protected, Entry, Edit,Sign, Cites, SetEntryAmount, ActNew],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Home<Program> {
+    open_with_hooks(disk, time, ReleaseHooks::default())
+}
+
+fn open_with_hooks(disk: &RamDisk, time: Arc<ManualClock>, hooks: ReleaseHooks) -> Home<Program> {
     let policy = AuthChallengePolicy::new(20).single_use().trusting(issuer());
     let config = HomeConfig::new(HOME, time, CursorKey::new([1; 32]))
         .fresh_auth(policy)
         .action_issuer::<Sign, _>(issuer());
     worth_query_open::HomeBuilder::new(RamMedia::new(disk), config)
+        .provide(hooks)
         .open()
         .unwrap()
         .0
 }
 
 fn change(s: &Session<Program>, row: EntityRef<Entry>, value: i64) {
-    s.act(Run::fresh(row, Edit {}), |d, _| {
-        d.set(row, Entry::AMOUNT, value)
-    })
-    .and_then(Acted::executed)
-    .unwrap();
+    s.act(Run::fresh(SetEntryAmount { row, value }))
+        .and_then(Acted::executed)
+        .unwrap();
 }
 
 struct Release {
     disk: RamDisk,
     time: Arc<ManualClock>,
+    hooks: ReleaseHooks,
     home: Home<Program>,
     actor: Session<Program>,
     writers: [Session<Program>; 2],
@@ -125,7 +239,8 @@ impl Release {
     fn new() -> Self {
         let disk = RamDisk::new();
         let time = clock();
-        let home = open(&disk, time.clone());
+        let hooks = ReleaseHooks::default();
+        let home = open_with_hooks(&disk, time.clone(), hooks.clone());
         let member = |name| {
             home.session(principal(
                 &home,
@@ -154,13 +269,7 @@ impl Release {
             .unwrap();
         let rows = seeded(&home, || {
             actor
-                .act(Run::fresh(actor.principal(), Edit {}), |d, _| {
-                    Ok([
-                        d.insert(Entry { amount: 0 })?,
-                        d.insert(Entry { amount: 0 })?,
-                        d.insert(Entry { amount: 0 })?,
-                    ])
-                })
+                .act(Run::fresh(ActNew {}))
                 .and_then(Acted::executed)
                 .unwrap()
                 .0
@@ -181,6 +290,7 @@ impl Release {
         Self {
             disk,
             time,
+            hooks,
             home,
             actor,
             writers: [a, b],

@@ -10,14 +10,12 @@
 //! read-check-write of one is atomic, and reads a sealed secret in one
 //! only when its actor may reveal it.
 
-use std::collections::BTreeSet;
-
 use worth_authz::{Ability, FieldAccess, GrantTarget, RowShape};
 use worth_home::{RecordKey, RecordPage};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
-    AdmitsReader, Declares, Expiring, Permanent, PlatformRecord, Record, RowScope, WorthAspect,
-    WorthRecord, Writes,
+    ActionWritten, AdmitsReader, Declares, Expiring, Permanent, PlatformRecord, ProgramScope,
+    Reads, Record, RecordWriter, RowScope, WorthAspect, WorthRecord, Writes,
 };
 use worth_query_decl::EntityRef;
 use worth_value::{Timestamp, Value};
@@ -29,6 +27,7 @@ use worth_query_settle::HomeLayout;
 use worth_query_runtime::PlatformRecordGrant;
 
 mod operations;
+pub(super) use operations::HomeReferences;
 
 impl crate::write::DraftCore<'_> {
     pub(super) fn attach<R: WorthAspect>(
@@ -44,7 +43,7 @@ impl crate::write::DraftCore<'_> {
             .collect();
         self.visible(entity.id())?;
         self.tx.put(entity.id(), aspect.aspect(), fields)?;
-        self.log.wrote(R::ROW_NAME);
+        self.log.wrote(R::ROW_NAME, self.active_action);
         Ok(())
     }
 
@@ -53,15 +52,24 @@ impl crate::write::DraftCore<'_> {
         self.visible(entity.id())?;
         if self.tx.get(entity.id(), aspect)?.is_some() {
             self.tx.remove(entity.id(), aspect)?;
-            self.log.wrote(R::ROW_NAME);
+            self.log.wrote(R::ROW_NAME, self.active_action);
         }
         Ok(())
     }
 
-    pub(super) fn put_record<R: WorthRecord<Expiry = Permanent>>(
+    pub(super) fn put_record<R: WorthRecord<Expiry = Permanent, Writer = ActionWritten>>(
         &mut self,
         record: R,
     ) -> Result<(), Error> {
+        if !worth_query_runtime::admit_record_writer(
+            false,
+            R::RECORD.writer() == RecordWriter::Governance,
+        ) {
+            return Err(Error::unsupported(
+                R::ROW_NAME,
+                "governed records cannot be written by ordinary actions; write through Home::govern",
+            ));
+        }
         let home = self.home(R::ROW_NAME)?;
         let (key, row) = home.keyed(record.into_slots()?)?;
         self.keyed(&home, &key, Some(row))
@@ -77,11 +85,22 @@ impl crate::write::DraftCore<'_> {
         self.keyed(&home, &key, Some(row))
     }
 
-    pub(super) fn write_expiring_record<R: WorthRecord<Expiry = Expiring>>(
+    pub(super) fn write_expiring_record<
+        R: WorthRecord<Expiry = Expiring, Writer = ActionWritten>,
+    >(
         &mut self,
         record: R,
         expires_at: Timestamp,
     ) -> Result<(), Error> {
+        if !worth_query_runtime::admit_record_writer(
+            false,
+            R::RECORD.writer() == RecordWriter::Governance,
+        ) {
+            return Err(Error::unsupported(
+                R::ROW_NAME,
+                "governed records cannot be written by ordinary actions; write through Home::govern",
+            ));
+        }
         let home = self.home(R::ROW_NAME)?;
         let slots = record.into_slots()?;
         let key = home.key_of(&slots)?;
@@ -132,7 +151,19 @@ impl crate::write::DraftCore<'_> {
         )
     }
 
-    pub(super) fn delete_record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error> {
+    pub(super) fn delete_record<R: WorthRecord<Writer = ActionWritten>>(
+        &mut self,
+        key: &[Value],
+    ) -> Result<(), Error> {
+        if !worth_query_runtime::admit_record_writer(
+            false,
+            R::RECORD.writer() == RecordWriter::Governance,
+        ) {
+            return Err(Error::unsupported(
+                R::ROW_NAME,
+                "governed records cannot be deleted by ordinary actions; write through Home::govern",
+            ));
+        }
         let home = self.home(R::ROW_NAME)?;
         self.keyed(&home, key, None)
     }
@@ -231,18 +262,31 @@ impl crate::write::DraftCore<'_> {
         Ok(worth_query_decl::EntityRef::new(id)?)
     }
 
-    pub(super) fn put_home<E: worth_query_decl::lowering::WorthEntity>(
+    pub(super) fn set_home<
+        E: worth_query_decl::lowering::WorthEntity,
+        T: worth_query_decl::lowering::FieldType,
+        const I: u16,
+    >(
         &mut self,
         id: worth_query_decl::EntityRef<E>,
-        row: E,
+        field: worth_query_decl::lowering::FieldRef<E, T, I>,
+        value: T,
     ) -> Result<(), Error> {
-        let home = self.home(E::ROW_NAME)?;
-        self.tx
+        let home = self.home_slot(E::ROW_NAME, Some(field.index()))?;
+        let existing = self
+            .tx
             .record(id.id())?
             .ok_or(Error::not_found_entity(id.id()))?;
-        Ok(self
-            .tx
-            .put_record(id.id(), home.encode(row.into_slots()?)?)?)
+        let mut slots = home.decode(&existing);
+        let Some(slot) = slots.get_mut(field.index()) else {
+            return Err(Error::unsupported(
+                E::ROW_NAME,
+                "a row has one slot per declared field",
+            ));
+        };
+        *slot = value.write_slot()?;
+        self.tx.put_record(id.id(), home.encode(slots)?)?;
+        Ok(())
     }
 
     pub(super) fn delete_home<E: worth_query_decl::lowering::WorthEntity>(
@@ -257,8 +301,15 @@ impl crate::write::DraftCore<'_> {
     }
 
     /// The layout of durable home row `name`, once this action may write
-    /// it; the write is logged so the action's declaration confines it.
+    /// it whole; the write is logged so the action's declaration confines it.
     fn home(&mut self, name: &'static str) -> Result<HomeLayout, Error> {
+        self.home_slot(name, None)
+    }
+
+    /// The layout of durable home row `name`, logging a whole-row (`None`) or
+    /// single-field (`Some(slot)`) write so field-scoped `writes(HomeRow::FIELD)`
+    /// actions can update declared slots while still confining undeclared fields.
+    fn home_slot(&mut self, name: &'static str, slot: Option<usize>) -> Result<HomeLayout, Error> {
         let home = self.core.lowered.home(name)?.clone();
         if home.platform() {
             return Err(worth_query_runtime::error_from_inner(
@@ -272,7 +323,13 @@ impl crate::write::DraftCore<'_> {
             ));
         }
         self.admit_durable(name, home.key().is_some())?;
-        self.log.wrote(name);
+        self.log.fields.wrote.insert(super::SlotWrite {
+            row: name,
+            slot,
+            writer: self.active_action,
+            born: false,
+            matches_initial: false,
+        });
         self.log.homes += 1;
         Ok(home)
     }
@@ -301,56 +358,6 @@ impl crate::write::DraftCore<'_> {
         if !keyed || self.core.rel.branch(branch)?.execution != worth_relational::Execution::Feature
         {
             self.core.require_live(branch)?;
-        }
-        Ok(())
-    }
-}
-
-pub(super) struct HomeReferences {
-    before: BTreeSet<EntityId>,
-    after: BTreeSet<EntityId>,
-}
-
-impl crate::write::EditStageCore<'_> {
-    /// Check every new target before taking even the first reference.
-    /// The reads stay in the attempt if the action catches a refusal.
-    pub(super) fn prepare_references(
-        &mut self,
-        before: &[Option<Value>],
-        after: &[Option<Value>],
-    ) -> Result<HomeReferences, Error> {
-        let lowered = &self.core.lowered;
-        let homes = |row: &[Option<Value>]| -> BTreeSet<EntityId> {
-            row.iter()
-                .flatten()
-                .filter_map(|value| {
-                    if let Value::Entity(target) = value
-                        && lowered.is_home_entity(target.table())
-                    {
-                        Some(*target)
-                    } else {
-                        None
-                    }
-                })
-                .collect()
-        };
-        let (before, after) = (homes(before), homes(after));
-        for target in after.difference(&before) {
-            self.tx.require_record(*target)?;
-        }
-        Ok(HomeReferences { before, after })
-    }
-
-    pub(super) fn reference_homes(
-        &mut self,
-        entity: EntityId,
-        HomeReferences { before, after }: HomeReferences,
-    ) -> Result<(), Error> {
-        for target in after.difference(&before) {
-            self.tx.reference_record(entity, *target)?;
-        }
-        for target in before.difference(&after) {
-            self.tx.unreference_record(entity, *target)?;
         }
         Ok(())
     }

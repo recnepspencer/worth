@@ -1,3 +1,19 @@
+error[E0277]: the trait bound `P: worth_query_decl::program::ProgramScope` is not satisfied
+ --> tests/suite/ui/backup_session.rs:3:24
+  |
+3 | fn backup<P>(session: &Session<P>) {
+  |                        ^^^^^^^^^^ the trait `worth_query_decl::program::ProgramScope` is not implemented for `P`
+  |
+note: required by a bound in `Session`
+ --> $WORKSPACE/crates/worth-query-host/src/session/mod.rs
+  |
+  | pub struct Session<P: ProgramScope> {
+  |                       ^^^^^^^^^^^^ required by this bound in `Session`
+help: consider restricting type parameter `P` with trait `ProgramScope`
+  |
+3 | fn backup<P: worth_query_decl::program::ProgramScope>(session: &Session<P>) {
+  |            +++++++++++++++++++++++++++++++++++++++++
+
 error[E0599]: no method named `reclaim_pages` found for reference `&Session<P>` in the current scope
  --> tests/suite/ui/backup_session.rs:4:13
   |

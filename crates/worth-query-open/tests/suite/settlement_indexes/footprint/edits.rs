@@ -167,28 +167,31 @@ where
     let home = open(&disk, calls.clone());
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
-    let (items, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            let boxes = match kind {
-                EditKind::Move | EditKind::Shrink => vec![(1, 0., 5.), (7, 4., 6.)],
-                EditKind::Vacate => vec![(1, 0., 1.), (2, 4., 5.)],
-                EditKind::Pair | EditKind::Retract => vec![(1, 0., 2.), (2, 1., 4.), (3, 3., 6.)],
-                EditKind::Single => vec![(1, 0., 2.), (2, 1., 4.), (3, 3., 6.), (4, 1.5, 8.)],
-            };
-            let mut items = Vec::new();
-            for (rank, a, b) in boxes {
-                let mut row = booking(track, rank, 0, 1, a);
-                row.area = bounds(a, b);
-                items.push(d.insert(row)?);
-            }
-            Ok(items)
-        })
+    let boxes = match kind {
+        EditKind::Move | EditKind::Shrink => vec![(1, 0., 5.), (7, 4., 6.)],
+        EditKind::Vacate => vec![(1, 0., 1.), (2, 4., 5.)],
+        EditKind::Pair | EditKind::Retract => vec![(1, 0., 2.), (2, 1., 4.), (3, 3., 6.)],
+        EditKind::Single => vec![(1, 0., 2.), (2, 1., 4.), (3, 3., 6.), (4, 1.5, 8.)],
+    };
+    let mut ops = vec![TimetableOp::InsertTrack {
+        scope: None,
+        calendar: 1,
+        support: 1,
+    }];
+    for (rank, a, b) in boxes {
+        ops.push(TimetableOp::InsertBookingOnLastTrack {
+            position: rank,
+            start: 0,
+            end: 1,
+            area: bounds(a, b),
+            marker: false,
+        });
+    }
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::ops(ops)))
         .and_then(Acted::executed)
         .unwrap();
+    let items = seeded.bookings;
     drop(s);
     let home = if cold {
         worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
@@ -199,32 +202,65 @@ where
     };
     let s = home.session(who).unwrap();
     calls.lock().unwrap().clear();
+    let edit_ops = match kind {
+        EditKind::Move | EditKind::Shrink => {
+            let x = if matches!(kind, EditKind::Move) {
+                10.
+            } else {
+                0.
+            };
+            vec![
+                TimetableOp::SetBookingArea {
+                    booking: items[0],
+                    area: bounds(x, x + 1.),
+                },
+                TimetableOp::SetBookingEnd {
+                    booking: items[1],
+                    end: 2,
+                },
+            ]
+        }
+        EditKind::Vacate => vec![
+            TimetableOp::SetBookingArea {
+                booking: items[0],
+                area: bounds(10., 11.),
+            },
+            TimetableOp::SetBookingArea {
+                booking: items[1],
+                area: bounds(0., 1.),
+            },
+            TimetableOp::SetBookingEnd {
+                booking: items[1],
+                end: 2,
+            },
+        ],
+        EditKind::Retract => vec![
+            TimetableOp::SetBookingArea {
+                booking: items[0],
+                area: bounds(10., 11.),
+            },
+            TimetableOp::SetBookingEnd {
+                booking: items[2],
+                end: 3,
+            },
+        ],
+        EditKind::Pair => vec![
+            TimetableOp::SetBookingEnd {
+                booking: items[0],
+                end: 2,
+            },
+            TimetableOp::SetBookingEnd {
+                booking: items[2],
+                end: 3,
+            },
+        ],
+        EditKind::Single => vec![TimetableOp::SetBookingEnd {
+            booking: items[0],
+            end: 2,
+        }],
+    };
     let (_, receipt) = s
-        .act(Run::fresh(who, Edit {}), |d, _| match kind {
-            EditKind::Move | EditKind::Shrink => {
-                let x = if matches!(kind, EditKind::Move) {
-                    10.
-                } else {
-                    0.
-                };
-                d.set(items[0], Booking::AREA, bounds(x, x + 1.))?;
-                d.set(items[1], Booking::END, 2)
-            }
-            EditKind::Vacate => {
-                d.set(items[0], Booking::AREA, bounds(10., 11.))?;
-                d.set(items[1], Booking::AREA, bounds(0., 1.))?;
-                d.set(items[1], Booking::END, 2)
-            }
-            EditKind::Retract => {
-                d.set(items[0], Booking::AREA, bounds(10., 11.))?;
-                d.set(items[2], Booking::END, 3)
-            }
-            EditKind::Pair => {
-                d.set(items[0], Booking::END, 2)?;
-                d.set(items[2], Booking::END, 3)
-            }
-            EditKind::Single => d.set(items[0], Booking::END, 2),
-        })
+        .act(Run::fresh(Edit::ops(edit_ops)))
         .and_then(Acted::executed)
         .unwrap();
     let report = receipt.derived();
@@ -333,22 +369,25 @@ fn delete_between(dag: bool, cold: bool) -> (Vec<u64>, usize) {
     let home = open(&disk);
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
-    let (items, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            let mut items = Vec::new();
-            for (rank, a, b) in [(1, 0., 2.), (2, 1., 4.), (3, 3., 6.)] {
-                let mut row = booking(track, rank, 0, 1, a);
-                row.area = bounds(a, b);
-                items.push(d.insert(row)?);
-            }
-            Ok(items)
-        })
+    let mut ops = vec![TimetableOp::InsertTrack {
+        scope: None,
+        calendar: 1,
+        support: 1,
+    }];
+    for (rank, a, b) in [(1, 0., 2.), (2, 1., 4.), (3, 3., 6.)] {
+        ops.push(TimetableOp::InsertBookingOnLastTrack {
+            position: rank,
+            start: 0,
+            end: 1,
+            area: bounds(a, b),
+            marker: false,
+        });
+    }
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::ops(ops)))
         .and_then(Acted::executed)
         .unwrap();
+    let items = seeded.bookings;
     drop(s);
     let home = if cold {
         worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
@@ -359,11 +398,17 @@ fn delete_between(dag: bool, cold: bool) -> (Vec<u64>, usize) {
     };
     let s = home.session(who).unwrap();
     let (_, receipt) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.delete(items[1])?;
-            d.set(items[0], Booking::END, 2)?;
-            d.set(items[2], Booking::END, 3)
-        })
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::DeleteBooking { booking: items[1] },
+            TimetableOp::SetBookingEnd {
+                booking: items[0],
+                end: 2,
+            },
+            TimetableOp::SetBookingEnd {
+                booking: items[2],
+                end: 3,
+            },
+        ])))
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use worth_jobs::{
     Error, HybridWebhookVerifier, IntakeDisposition, JobOptions, JobStatus, OutboundSigner,
-    OutboundWebhooks, WebhookAdmission, WebhookConfig,
+    OutboundWebhooks, WebhookConfig,
 };
 use worth_query_decl::{Ability, Rights};
 use worth_query_host::{Grant, GrantTarget, HomeId};
@@ -190,13 +190,10 @@ fn reply_admission_reconcile_recovers_confirmation_after_crash_on_probe_exhauste
         let (key_a, key_b) = (signing_key(&a, "rec-a")?, signing_key(&b, "rec-b")?);
         let partner_verifying = key_b.verifying_key().clone();
         let notices = OutboundWebhooks::new(&a.ingress, OutboundSigner::new(key_a));
-        let replies = a.ingress.mount::<Partner, _>(
-            WebhookConfig::new(
-                HybridWebhookVerifier::new(partner_verifying.clone()),
-                a.people.partner,
-            ),
-            WebhookAdmission::new(|_, _| Ok(())),
-        )?;
+        let replies = a.ingress.mount::<Partner, _>(WebhookConfig::new(
+            HybridWebhookVerifier::new(partner_verifying.clone()),
+            a.people.partner,
+        ))?;
         let (sent_tx, sent_rx) = std::sync::mpsc::channel();
         let worker = notices.serve::<ShipmentNotice>(
             worth_query_ops::HomeWorkerBuilder::new(&a.home),
@@ -272,15 +269,13 @@ fn reply_admission_reconcile_recovers_confirmation_after_crash_on_probe_exhauste
                 media,
                 crate::suite::webhook_world::config(home_id, &clock),
             )
+            .provide(crate::suite::webhook_world::ShopHook::default())
             .open()
             && let Ok(ingress) = worth_jobs::WorthWebhookIngress::open(home.clone())
-            && let Ok(replies) = ingress.mount::<Partner, _>(
-                WebhookConfig::new(
-                    HybridWebhookVerifier::new(partner_verifying.clone()),
-                    people.partner,
-                ),
-                WebhookAdmission::new(|_, _| Ok(())),
-            )
+            && let Ok(replies) = ingress.mount::<Partner, _>(WebhookConfig::new(
+                HybridWebhookVerifier::new(partner_verifying.clone()),
+                people.partner,
+            ))
             && let Ok(mut worker) = replies
                 .serve(worth_query_ops::HomeWorkerBuilder::new(&home))
                 .build()
@@ -296,15 +291,13 @@ fn reply_admission_reconcile_recovers_confirmation_after_crash_on_probe_exhauste
             worth_query_open::RamMedia::new(&disk),
             crate::suite::webhook_world::config(home_id, &clock),
         )
+        .provide(crate::suite::webhook_world::ShopHook::default())
         .open()?;
         let ingress = worth_jobs::WorthWebhookIngress::open(home.clone())?;
-        let replies = ingress.mount::<Partner, _>(
-            WebhookConfig::new(
-                HybridWebhookVerifier::new(partner_verifying),
-                people.partner,
-            ),
-            WebhookAdmission::new(|_, _| Ok(())),
-        )?;
+        let replies = ingress.mount::<Partner, _>(WebhookConfig::new(
+            HybridWebhookVerifier::new(partner_verifying),
+            people.partner,
+        ))?;
         let inbox_admitted = matches!(
             replies.status(inbox_key)?,
             worth_jobs::InboxStatus::Admitted { .. }

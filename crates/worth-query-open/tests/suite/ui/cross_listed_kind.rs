@@ -2,7 +2,7 @@
 //! `WorthEntity` by hand, standing in for `Posted`, but a listing as an
 //! action declares no entity, so no entity operation accepts it.
 use worth_query_decl::{worth_program, BranchAuthorization, lowering::DisclosedField, EntityRef, Error, lowering::Openness, RebacPolicy, WorthAction, WorthEntity};
-use worth_query_decl::lowering::{EntityDecl, WorthAction, WorthEntity};
+use worth_query_decl::lowering::{EntityDecl, WorthEntity};
 use worth_query_host::PinnedSnapshot;
 
 #[derive(WorthEntity)]
@@ -18,6 +18,7 @@ pub struct Note {
 }
 
 impl WorthEntity for Note {
+    type Key = worth_query_decl::lowering::NoKey;
     type Profile = worth_query_decl::lowering::Ordinary;
     type Origin = worth_query_decl::lowering::Authored;
     const ENTITY: EntityDecl = Posted::ENTITY;

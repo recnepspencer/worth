@@ -1,6 +1,7 @@
 //! A reorder changes descendant ranks without changing their fields or ids.
 
 use super::*;
+use worth_query_decl::WorthAction;
 use worth_query_host::SnapshotRead;
 
 #[derive(WorthEntity)]
@@ -43,12 +44,39 @@ pub struct Charges;
 #[worth(name = "ordered.itemize", subject = Order, output = u64, emits(Line), rank = Order::POSITION, owner = Order::CUSTOMER)]
 pub struct Ranked;
 
+#[worth_query_host::action(name = "ordered.core.set_order_position", writes(Order::POSITION))]
+pub fn set_order_position(
+    d: &mut worth_query_host::Draft<'_, Orders, SetOrderPosition>,
+    row: worth_query_decl::EntityRef<Order>,
+    value: u64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Order::POSITION, value)
+}
+
+#[worth_query_host::action(
+    name = "ordered.core.act_authored_reorders_reach_multiple_levels_of_constant_rows",
+    writes(Customer, Order)
+)]
+pub fn act_authored_reorders_reach_multiple_levels_of_constant_rows(
+    d: &mut worth_query_host::Draft<
+        '_,
+        Orders,
+        ActAuthoredReordersReachMultipleLevelsOfConstantRows,
+    >,
+) -> Result<worth_query_decl::EntityRef<Order>, worth_query_host::Error> {
+    let customer = d.insert(Customer { number: 1 })?;
+    d.insert(Order {
+        customer,
+        position: 7,
+    })
+}
+
 worth_program! {
     pub struct Orders;
     name: "ordered.core",
 
 
-    declare: [Customer, Order, Line, Charge, Ranked, Bill, Tax, Place, Charges],
+    declare: [Customer, Order, Line, Charge, Ranked, Bill, Tax, Place, Charges, SetOrderPosition, ActAuthoredReordersReachMultipleLevelsOfConstantRows],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -84,21 +112,18 @@ fn authored_reorders_reach_multiple_levels_of_constant_rows() {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let (order, _) = s
-        .act(Run::fresh(who, Place {}), |d, _| {
-            let customer = d.insert(Customer { number: 1 })?;
-            d.insert(Order {
-                customer,
-                position: 7,
-            })
-        })
+        .act(Run::fresh(
+            ActAuthoredReordersReachMultipleLevelsOfConstantRows {},
+        ))
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();
     let child = pin.query(Charges).unwrap().rows()[0].id().unwrap();
     assert_eq!(pin.output::<Tax>(child).unwrap(), Some(7));
-    s.act(Run::fresh(who, Place {}), |d, _| {
-        d.set(order, Order::POSITION, 0)
-    })
+    s.act(Run::fresh(SetOrderPosition {
+        row: order,
+        value: 0,
+    }))
     .and_then(Acted::executed)
     .unwrap();
     assert_eq!(s.pin().unwrap().output::<Tax>(child).unwrap(), Some(0));

@@ -5,16 +5,17 @@ use std::time::Duration;
 use worth_query_host::SnapshotRead;
 
 use worth_jobs::{
-    AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion, InboxDelivery,
-    InboxStatus, JobAuthority, JobDispatch, JobHost, JobOptions, JobRun, JobStatus,
-    OutOfOrderPolicy, StagingPolicy, WebhookAdmission, WebhookConfig, WebhookInbox, WebhookReply,
-    WorthJob, WorthWebhook, WorthWebhookIngress,
+    admit_staged, AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion,
+    InboxDelivery, InboxStatus, JobAuthority, JobDispatch, JobDispatcher, JobHost, JobId,
+    JobOptions, JobRun, JobStatus, OutOfOrderPolicy, StagingPolicy, WebhookAdmitOutput,
+    WebhookConfig, WebhookDelivery, WebhookInbox, WebhookReply, WorthJob, WorthWebhook,
+    WorthWebhookIngress,
 };
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, EvidenceRef, PurposeId,
-    RebacPolicy, Rights, Timestamp, WorthAction, WorthBinaryValue, WorthEntity,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, EvidenceRef,
+    PurposeId, RebacPolicy, Rights, Timestamp, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Confined, Grant, GrantTarget, HomeId, Run, MAIN};
+use worth_query_host::{Confined, Draft, Grant, GrantTarget, HomeId, Run, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::signing_key;
@@ -64,20 +65,48 @@ struct Verdict {
     seq: Option<u64>,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "mixed.file", writes(Entry))]
-struct File {}
+#[worth_query_host::action(name = "mixed.file", writes(Entry))]
+fn file(
+    d: &mut Draft<'_, Mixed, File>,
+    tag: BoundedString<32>,
+) -> Result<EntityRef<Entry>, worth_query_host::Error> {
+    let scope = worth_query_decl::ScopeKey::named("mixed");
+    d.in_scope(scope).insert(Entry { tag })
+}
 
-#[derive(WorthAction)]
-#[worth(name = "mixed.request", writes(Verdict, JobRun), effect = external)]
-struct RequestJob {}
+#[worth_query_host::action(
+    name = "mixed.request",
+    subject = entry,
+    writes(Verdict),
+    effect = external,
+    with = JobDispatcher<Mixed>
+)]
+fn request_job(
+    d: &mut Draft<'_, Mixed, RequestJob>,
+    jobs: &JobDispatcher<Mixed>,
+    entry: EntityRef<Entry>,
+    worker: [u8; 16],
+) -> Result<JobId, Error> {
+    let asked = d.request_answer::<Verdict>(entry)?;
+    let options = JobOptions {
+        authority: JobAuthority::Workload(EntityId::from_le_bytes(worker)),
+        timeout: Duration::from_secs(60),
+        max_attempts: 3,
+    };
+    jobs.dispatch::<StagedJob>(d, &asked, options)
+}
 
-#[derive(WorthAction)]
-#[worth(
-    name = "mixed.admit_hook", basis = reviewed,
+#[worth_query_host::action(
+    name = "mixed.admit_hook",
+    basis = reviewed,
     writes(Entry, WebhookInbox, ExternalCursor, WebhookReply)
 )]
-struct AdmitHook {}
+fn admit_hook(
+    d: &mut Draft<'_, Mixed, AdmitHook>,
+    delivery: WebhookDelivery,
+) -> Result<WebhookAdmitOutput, Error> {
+    admit_staged::<StagedHook>(d, delivery)
+}
 
 #[derive(Clone, Debug, WorthBinaryValue)]
 #[worth(name = "mixed.payload")]
@@ -96,6 +125,7 @@ impl WorthJob for StagedJob {
 
 struct StagedHook;
 impl WorthWebhook for StagedHook {
+    type Program = Mixed;
     const PROVIDER: &'static str = "mixed-hook";
     const DESTINATION: u64 = 0x5348_0002;
     const OPERATION: u64 = 1;
@@ -105,11 +135,24 @@ impl WorthWebhook for StagedHook {
     type Event = Payload;
     type Admit = AdmitHook;
 
+    fn action(delivery: WebhookDelivery) -> Self::Admit {
+        AdmitHook { delivery }
+    }
+
     fn version(event: &Payload) -> ExternalVersion {
         ExternalVersion {
             subject: b"mixed".to_vec(),
             seq: event.seq,
         }
+    }
+
+    fn admit(d: &mut Draft<'_, Mixed, AdmitHook>, event: &Payload) -> Result<(), Error> {
+        let scope = worth_query_decl::ScopeKey::named("mixed");
+        d.in_scope(scope);
+        let tag =
+            BoundedString::new(format!("hook-{}", event.seq)).map_err(|_| Error::InvalidConfig)?;
+        d.insert(Entry { tag })?;
+        Ok(())
     }
 }
 
@@ -117,8 +160,7 @@ worth_program! {
     struct Mixed;
     name: "mixed.ownership",
     version: 1,
-
-
+    resources: [JobDispatcher<Mixed>],
 
     declare: [Entry, Verdict, File, RequestJob, AdmitHook, AppendWebhook, JobRun, WebhookInbox, ExternalCursor, WebhookReply, JobDispatch<StagedJob>, InboxDelivery<StagedHook>, Reading],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -138,6 +180,7 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
             CursorKey::new([91; 32]),
         ),
     )
+    .provide_from(JobDispatcher::open)
     .bind_recipe::<Reading>(Reading::evaluate)
     .bind_answer_check::<Verdict>(|_, _, _, _| Ok(()))
     .open()?;
@@ -196,21 +239,17 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
         )?
         .build()?;
     let req = home.session(requester)?;
-    let filed = req.act(Run::fresh(requester, File {}), |d, _| {
-        let tag = BoundedString::new("staged-job")?;
-        d.in_scope(scope).insert(Entry { tag })
-    })?;
-    let entry = filed.executed()?.0;
-    let options = JobOptions {
-        authority: JobAuthority::Workload(worker),
-        timeout: Duration::from_secs(60),
-        max_attempts: 3,
-    };
+    let entry = req
+        .act(Run::fresh(File {
+            tag: BoundedString::new("staged-job")?,
+        }))?
+        .executed()?
+        .0;
     let job = req
-        .try_act::<_, _, Error>(Run::fresh(entry, RequestJob {}), |d, _| {
-            let asked = d.request_answer::<Verdict>(entry)?;
-            jobs.dispatch::<StagedJob>(d, &asked, options)
-        })?
+        .act(Run::fresh(RequestJob {
+            entry,
+            worker: worker.to_le_bytes(),
+        }))?
         .executed()?
         .0;
     runner.drain_due()?;
@@ -223,15 +262,7 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
 
     // A delivery's intake, under the same policy.
     let config = WebhookConfig::new(keys.hmac(SECRET, None)?, worker);
-    let mount = ingress.mount::<StagedHook, _>(
-        config,
-        WebhookAdmission::new(move |d, event: &Payload| {
-            d.in_scope(scope);
-            let tag = BoundedString::new(format!("hook-{}", event.seq))?;
-            d.insert(Entry { tag })?;
-            Ok(())
-        }),
-    )?;
+    let mount = ingress.mount::<StagedHook, _>(config)?;
     let body = worth_value::encode_column(&Payload { seq: 1 })?.into_vec();
     let seconds = u64::try_from(home.clock()?.unix_micros() / 1_000_000)?;
     let sent = signed(SECRET, "mixed-1", seconds, &body)?;

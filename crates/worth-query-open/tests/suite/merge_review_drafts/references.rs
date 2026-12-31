@@ -12,36 +12,25 @@ fn withdrawal_against_a_new_posting_refuses_both_merge_directions() {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let ((book, receipt), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let book = d.insert(Book { year: 2026 })?;
-            Ok((
-                book,
-                d.insert(ReceiptRow {
-                    book,
-                    number: 7,
-                    active: true,
-                })?,
-            ))
-        })
+        .act(Run::fresh(SeedReceipt { number: 7 }))
         .and_then(Acted::executed)
         .unwrap();
     let branches = s.branches();
     let draft = branches.create("cleanup").unwrap();
     branches.switch(draft).unwrap();
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(receipt, ReceiptRow::ACTIVE, false)
-    })
+    s.act(Run::fresh(SetReceiptActive {
+        receipt,
+        active: false,
+    }))
     .unwrap();
     branches.switch(MAIN).unwrap();
     let (_issue, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(Issue {
-                book,
-                number: 7,
-                count: 1,
-                bound: true,
-            })
-        })
+        .act(Run::fresh(AddIssue {
+            book,
+            number: 7,
+            count: 1,
+            bound: true,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     for (target, source) in [(MAIN, draft), (draft, MAIN)] {
@@ -83,17 +72,7 @@ fn independent_births(back: Option<bool>) {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let ((book, receipt), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let book = d.insert(Book { year: 2026 })?;
-            Ok((
-                book,
-                d.insert(ReceiptRow {
-                    book,
-                    number: 7,
-                    active: false,
-                })?,
-            ))
-        })
+        .act(Run::fresh(SeedInactiveReceipt { number: 7 }))
         .and_then(Acted::executed)
         .unwrap();
     let branches = s.branches();
@@ -102,15 +81,11 @@ fn independent_births(back: Option<bool>) {
     let mut assigned = None;
     for branch in [draft, MAIN] {
         branches.switch(branch).unwrap();
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(receipt, ReceiptRow::ACTIVE, true)?;
-            d.insert(Issue {
-                book,
-                number: 7,
-                count: 1,
-                bound: true,
-            })
-        })
+        s.act(Run::fresh(ActivateAndIssue {
+            book,
+            receipt,
+            number: 7,
+        }))
         .unwrap();
         let lot = s.pin().unwrap().query(Lots).unwrap().rows()[0]
             .id()
@@ -118,12 +93,10 @@ fn independent_births(back: Option<bool>) {
         ids.push(lot);
         if branch == draft {
             assigned = Some(
-                s.act(Run::fresh(who, Edit {}), |d, _| {
-                    d.insert(Allocation { book, lot })
-                })
-                .and_then(Acted::executed)
-                .unwrap()
-                .0,
+                s.act(Run::fresh(InsertAllocation { book, lot }))
+                    .and_then(Acted::executed)
+                    .unwrap()
+                    .0,
             );
         }
     }
@@ -142,10 +115,7 @@ fn independent_births(back: Option<bool>) {
     if let Some(reverse) = back {
         let branches = s.branches();
         branches.switch(draft).unwrap();
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(book, Book::YEAR, 2027)
-        })
-        .unwrap();
+        s.act(Run::fresh(SetBookYear { book, year: 2027 })).unwrap();
         let source = if reverse {
             expected = ids[0];
             MAIN
@@ -204,7 +174,9 @@ fn independent_births(back: Option<bool>) {
 
 #[test]
 fn competing_destinations_reopen_on_replacement() {
-    use crate::suite::stock_movement::{Bin, Move, Movement, Stockroom};
+    use crate::suite::stock_movement::{
+        ReplaceBin, SeedMovementAndBins, SetMovementBin, Stockroom,
+    };
     let home =
         worth_query_open::HomeBuilder::<Stockroom>::new(RamMedia::new(&RamDisk::new()), config())
             .open()
@@ -213,22 +185,17 @@ fn competing_destinations_reopen_on_replacement() {
     let who = principal(&home, "manager", OWNER);
     let s = home.session(who).unwrap();
     let ((item, a, b), _) = s
-        .act(Run::fresh(who, Move {}), |d, _| {
-            Ok((
-                d.insert(Movement { bin: None })?,
-                d.insert(Bin { aisle: 1 })?,
-                d.insert(Bin { aisle: 2 })?,
-            ))
-        })
+        .act(Run::fresh(SeedMovementAndBins {}))
         .and_then(Acted::executed)
         .unwrap();
     let branches = s.branches();
     let draft = branches.create("move").unwrap();
     for (branch, bin) in [(draft, a), (MAIN, b)] {
         branches.switch(branch).unwrap();
-        s.act(Run::fresh(who, Move {}), |d, _| {
-            d.set(item, Movement::BIN, Some(bin))
-        })
+        s.act(Run::fresh(SetMovementBin {
+            row: item,
+            value: Some(bin),
+        }))
         .unwrap();
     }
     let mut old = branches
@@ -256,12 +223,7 @@ fn competing_destinations_reopen_on_replacement() {
     let field = old.conflicts()[0].clone();
     old.resolve(&field, Side::Source).unwrap();
     branches.switch(draft).unwrap();
-    s.act(Run::fresh(who, Move {}), |d, _| {
-        let replacement = d.insert(Bin { aisle: 1 })?;
-        d.set(item, Movement::BIN, Some(replacement))?;
-        d.delete(a)
-    })
-    .unwrap();
+    s.act(Run::fresh(ReplaceBin { item, old_bin: a })).unwrap();
     branches.switch(MAIN).unwrap();
     let mut current = branches
         .review(worth_query_host::ReviewTarget::Merge(draft))
@@ -278,17 +240,7 @@ fn stale_posting(rekey: bool) -> u64 {
     let s = home.session(who).unwrap();
     let number = if rekey { 77 } else { 7 };
     let ((book, receipt), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let book = d.insert(Book { year: 2026 })?;
-            Ok((
-                book,
-                d.insert(ReceiptRow {
-                    book,
-                    number,
-                    active: true,
-                })?,
-            ))
-        })
+        .act(Run::fresh(SeedReceipt { number }))
         .and_then(Acted::executed)
         .unwrap();
     let original = s.pin().unwrap().query(Lots).unwrap().rows()[0]
@@ -298,28 +250,25 @@ fn stale_posting(rekey: bool) -> u64 {
     let draft = branches.create("post").unwrap();
     branches.switch(draft).unwrap();
     let (_issue, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(Issue {
-                book,
-                number,
-                count: 1,
-                bound: true,
-            })
-        })
+        .act(Run::fresh(AddIssue {
+            book,
+            number,
+            count: 1,
+            bound: true,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     branches.switch(MAIN).unwrap();
     if rekey {
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(receipt, ReceiptRow::NUMBER, 78)
-        })
+        s.act(Run::fresh(SetReceiptNumber {
+            receipt,
+            number: 78,
+        }))
         .unwrap();
     } else {
         for active in [false, true] {
-            s.act(Run::fresh(who, Edit {}), |d, _| {
-                d.set(receipt, ReceiptRow::ACTIVE, active)
-            })
-            .unwrap();
+            s.act(Run::fresh(SetReceiptActive { receipt, active }))
+                .unwrap();
         }
     }
     let pin = s.pin().unwrap();
@@ -346,22 +295,18 @@ fn an_unchanged_allocation_reopens_if_the_selected_lots_origin_moves() {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let (book, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(Book { year: 2026 })
-        })
+        .act(Run::fresh(InsertBook { year: 2026 }))
         .and_then(Acted::executed)
         .unwrap();
     let mut lots = Vec::new();
     let mut receipts = Vec::new();
     for number in 1..=3 {
         let (receipt, _) = s
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                d.insert(ReceiptRow {
-                    book,
-                    number,
-                    active: true,
-                })
-            })
+            .act(Run::fresh(InsertReceipt {
+                book,
+                number,
+                active: true,
+            }))
             .and_then(Acted::executed)
             .unwrap();
         receipts.push(receipt);
@@ -375,18 +320,17 @@ fn an_unchanged_allocation_reopens_if_the_selected_lots_origin_moves() {
         lots.push(fresh);
     }
     let (item, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(Allocation { book, lot: lots[0] })
-        })
+        .act(Run::fresh(InsertAllocation { book, lot: lots[0] }))
         .and_then(Acted::executed)
         .unwrap();
     let branches = s.branches();
     let draft = branches.create("allocate").unwrap();
     for (branch, lot) in [(draft, lots[1]), (MAIN, lots[2])] {
         branches.switch(branch).unwrap();
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(item, Allocation::LOT, lot)
-        })
+        s.act(Run::fresh(SetAllocationLot {
+            allocation: item,
+            lot,
+        }))
         .unwrap();
     }
     let mut old = branches
@@ -420,14 +364,11 @@ fn an_unchanged_allocation_reopens_if_the_selected_lots_origin_moves() {
         .unwrap()
         .is_empty());
     branches.switch(draft).unwrap();
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(receipts[1], ReceiptRow::ACTIVE, false)?;
-        d.insert(ReceiptRow {
-            book,
-            number: 2,
-            active: true,
-        })
-    })
+    s.act(Run::fresh(TransferReceipt {
+        book,
+        old_receipt: receipts[1],
+        number: 2,
+    }))
     .unwrap();
     assert_eq!(s.pin().unwrap().row(item).unwrap().lot, lots[1]);
     branches.switch(MAIN).unwrap();

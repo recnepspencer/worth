@@ -32,6 +32,7 @@ mod paths;
 mod plan;
 mod policy;
 mod references;
+mod resources;
 mod settled;
 mod storage;
 mod structural;
@@ -41,7 +42,9 @@ mod whole_rows;
 
 pub use access::{IndexListing, ListedOrder, QueryAccess, QueryBound, QuerySource, ValueRange};
 pub use assembled::{Direction, ProgramDecl};
-pub use declaration::{CaseBinding, HostBound, ManualBound, ProgramEntry, WorthDeclaration};
+pub use declaration::{
+    BothBound, CaseBinding, CaseBound, HostBound, ManualBound, ProgramEntry, WorthDeclaration,
+};
 pub use face::{Behind, FaceOf};
 pub use kind::{
     AbilitySet, Action, Binding, Branch, Effect, Entity, Fold, Index, Naming, Observed,
@@ -53,6 +56,7 @@ pub use listed::{
 };
 pub use parts::ProgramParts;
 pub use plan::QueryAccessPlan;
+pub use resources::{HasResource, ProjectResources};
 
 use crate::authz::BranchAuthorization;
 
@@ -76,6 +80,16 @@ pub trait ProgramScope: 'static {
     type Declared: listed::sealed::Entries;
     #[doc(hidden)]
     type Parts: listed::sealed::Entries<listed::sealed::Members>;
+    #[doc(hidden)]
+    type ResourceSlots: Default + Clone + Send + Sync + 'static;
+    #[doc(hidden)]
+    type Resources: Clone + Send + Sync + 'static;
+    #[doc(hidden)]
+    fn required_resources() -> Vec<(std::any::TypeId, &'static str)> {
+        Vec::new()
+    }
+    #[doc(hidden)]
+    fn finalize_resources(slots: Self::ResourceSlots) -> Result<Self::Resources, &'static str>;
 }
 
 /// A domain declared by `worth_part!`. Its scope includes its own entries
@@ -110,3 +124,27 @@ pub use settled::{
 
 mod address;
 pub use address::{SubjectAddress, SubjectRef};
+
+impl crate::handles::Principal {
+    /// Admits `id` against program `P`'s principal table (its declared
+    /// `#[worth(principal)]` entity table when present, otherwise the host
+    /// principal table).
+    pub fn in_program<P: WorthProgram>(id: worth_id::EntityId) -> Result<Self, crate::Error> {
+        let expected = P::PARTS
+            .entities
+            .iter()
+            .find(|entity| entity.is_principal())
+            .map_or_else(
+                || worth_id::SystemTable::HostPrincipals.table(),
+                crate::decl::EntityDecl::table,
+            );
+        if id.table() != expected {
+            return Err(crate::Error::WrongTable {
+                entity: "worth.principal",
+                expected,
+                found: id.table(),
+            });
+        }
+        Ok(Self::admitted(id))
+    }
+}

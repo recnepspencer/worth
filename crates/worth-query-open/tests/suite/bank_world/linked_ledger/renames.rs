@@ -6,31 +6,29 @@ fn a_keeper_moves_between_keys_without_moving_its_cyclic_references() {
     let home = named_ledger(false);
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
-    let ((invoice, payment), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let book = d.insert(Book { year: 2026 })?;
-            let invoice = d.insert(Invoice {
-                book,
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::ops([
+            LedgerOp::InsertBook { year: 2026 },
+            LedgerOp::InsertInvoiceOnLastBook {
                 number: 1,
                 cents: 1,
-            })?;
-            let payment = d.insert(Payment {
-                book,
+            },
+            LedgerOp::InsertPaymentOnLastBook {
                 number: 1,
                 active: true,
-            })?;
-            Ok((invoice, payment))
-        })
+            },
+        ])))
         .and_then(Acted::executed)
         .unwrap();
+    let (invoice, payment) = (seeded.invoices[0], seeded.payments[0]);
     let before = s.pin().unwrap();
     let id = before.query(Entries).unwrap().rows()[0].id().unwrap();
     let name = before.name_of(id.id()).unwrap().unwrap();
     let settlement = before.row(id).unwrap().payment;
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(invoice, Invoice::NUMBER, 2)?;
-        d.set(payment, Payment::NUMBER, 2)
-    })
+    s.act(Run::fresh(Edit::ops([
+        LedgerOp::SetInvoiceNumber { invoice, number: 2 },
+        LedgerOp::SetPaymentNumber { payment, number: 2 },
+    ])))
     .and_then(Acted::executed)
     .unwrap();
     let after = s.pin().unwrap();
@@ -38,9 +36,10 @@ fn a_keeper_moves_between_keys_without_moving_its_cyclic_references() {
     assert_eq!(after.name_of(id.id()).unwrap(), Some(name));
     assert_eq!(after.row(settlement).unwrap().entry, id);
     assert!(after.edge::<SettledBy>(id, settlement).unwrap());
-    let stale = s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(payment, Payment::NUMBER, 1)
-    });
+    let stale = s.act(Run::fresh(Edit::ops([LedgerOp::SetPaymentNumber {
+        payment,
+        number: 1,
+    }])));
     assert!(matches!(stale, Err(ref __e) if __e.code() == "REL_BROKEN_REFERENCE"));
     assert_eq!(s.pin().unwrap().commit(), after.commit());
 }
@@ -49,27 +48,26 @@ fn rename_and_refill(mutual: bool, allocation: [u64; 2]) -> (bool, Result<(), Er
     let home = named_ledger(mutual);
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
-    let (mut pairs, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let book = d.insert(Book { year: 2026 })?;
-            let mut pairs = Vec::new();
-            for number in allocation {
-                let invoice = d.insert(Invoice {
-                    book,
-                    number,
-                    cents: number,
-                })?;
-                let payment = d.insert(Payment {
-                    book,
-                    number,
-                    active: number == 1,
-                })?;
-                pairs.push((number, invoice, payment));
-            }
-            Ok(pairs)
-        })
+    let mut ops = vec![LedgerOp::InsertBook { year: 2026 }];
+    for number in allocation {
+        ops.push(LedgerOp::InsertInvoiceOnLastBook {
+            number,
+            cents: number,
+        });
+        ops.push(LedgerOp::InsertPaymentOnLastBook {
+            number,
+            active: number == 1,
+        });
+    }
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::ops(ops)))
         .and_then(Acted::executed)
         .unwrap();
+    let mut pairs: Vec<_> = allocation
+        .into_iter()
+        .zip(seeded.invoices.into_iter().zip(seeded.payments))
+        .map(|(n, (i, p))| (n, i, p))
+        .collect();
     pairs.sort_by_key(|p| p.0);
     let sibling_first = pairs[1].1.id() < pairs[0].1.id();
     let before = s.pin().unwrap();
@@ -81,15 +79,20 @@ fn rename_and_refill(mutual: bool, allocation: [u64; 2]) -> (bool, Result<(), Er
         .map(|r| r.id().unwrap())
         .collect();
     assert_eq!(old.len(), 2);
+    let mut move_ops = Vec::new();
+    for &(number, invoice, payment) in &pairs {
+        let target = if number == 1 || mutual { number + 1 } else { 1 };
+        move_ops.push(LedgerOp::SetInvoiceNumber {
+            invoice,
+            number: target,
+        });
+        move_ops.push(LedgerOp::SetPaymentNumber {
+            payment,
+            number: target,
+        });
+    }
     let moved = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            for &(number, invoice, payment) in &pairs {
-                let target = if number == 1 || mutual { number + 1 } else { 1 };
-                d.set(invoice, Invoice::NUMBER, target)?;
-                d.set(payment, Payment::NUMBER, target)?;
-            }
-            Ok(())
-        })
+        .act(Run::fresh(Edit::ops(move_ops)))
         .and_then(Acted::executed);
     if let Err(error) = moved {
         return (sibling_first, Err(error));

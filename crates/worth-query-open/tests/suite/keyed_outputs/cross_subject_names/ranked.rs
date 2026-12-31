@@ -16,9 +16,78 @@ pub struct Rack {
 #[worth(name = "storage.load", subject = Rack, output = u64, emits(Parcel), rank = Rack::HEIGHT, owner = Rack::WAREHOUSE, reads(Rack::{HEIGHT, PARCELS}))]
 pub struct Load;
 
-#[derive(WorthAction)]
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "storage.hoist_op")]
+#[repr(u8)]
+pub enum HoistOp {
+    SeedRacks {
+        plans: Vec<BoundedString<64>>,
+    } = 1,
+    SeedDonors = 2,
+    SetRackParcels {
+        rack: EntityRef<Rack>,
+        parcels: BoundedString<64>,
+    } = 3,
+    DeleteRack {
+        rack: EntityRef<Rack>,
+    } = 4,
+}
+
+#[derive(worth_query_decl::WorthAction)]
 #[worth(name = "storage.hoist", writes(Warehouse, Rack))]
-pub struct Hoist {}
+pub struct Hoist {
+    pub ops: worth_query_decl::BoundedVec<HoistOp, 4096>,
+}
+
+impl<P> worth_query_host::InstalledAction<P> for Hoist
+where
+    P: worth_query_decl::lowering::ProgramScope
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Warehouse>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Rack>,
+{
+    type Output = Vec<EntityRef<Rack>>;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut worth_query_host::Draft<'_, P, Self>,
+        input: Self,
+        _: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut out = Vec::new();
+        for op in input.ops.as_slice().iter().cloned() {
+            match op {
+                HoistOp::SeedRacks { plans } => {
+                    let warehouse = d.insert(Warehouse { revision: 0 })?;
+                    for (height, parcels) in (0u64..).zip(plans) {
+                        out.push(d.insert(Rack {
+                            warehouse,
+                            height,
+                            parcels,
+                        })?);
+                    }
+                }
+                HoistOp::SeedDonors => {
+                    let warehouse = d.insert(Warehouse { revision: 0 })?;
+                    out.push(d.insert(Rack {
+                        warehouse,
+                        height: 2,
+                        parcels: text("a=first"),
+                    })?);
+                    out.push(d.insert(Rack {
+                        warehouse,
+                        height: 90,
+                        parcels: text("b=second"),
+                    })?);
+                }
+                HoistOp::SetRackParcels { rack, parcels } => {
+                    d.set(rack, Rack::PARCELS, parcels)?;
+                }
+                HoistOp::DeleteRack { rack } => d.delete(rack)?,
+            }
+        }
+        Ok(out)
+    }
+}
 
 worth_program! {
     pub struct Racks;
@@ -51,18 +120,12 @@ fn racks(plans: [&str; 3]) -> (Home<Racks>, Session<Racks>, Vec<EntityRef<Rack>>
     let who = principal(&home, "keeper", OWNER);
     let s = home.session(who).unwrap();
     let (racks, _) = s
-        .act(Run::fresh(who, Hoist {}), |d, _| {
-            let warehouse = d.insert(Warehouse { revision: 0 })?;
-            let mut racks = Vec::new();
-            for (height, plan) in (0..).zip(plans) {
-                racks.push(d.insert(Rack {
-                    warehouse,
-                    height,
-                    parcels: text(plan),
-                })?);
-            }
-            Ok(racks)
-        })
+        .act(Run::fresh(Hoist {
+            ops: worth_query_decl::BoundedVec::new(vec![HoistOp::SeedRacks {
+                plans: plans.into_iter().map(text).collect(),
+            }])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     (home, s, racks)
@@ -82,10 +145,13 @@ fn a_parcel_dropped_and_restored_by_a_draft_lands_on_any_rank() {
         let gesture = s.begin_gesture().unwrap();
         for (rack, plan) in [(from, ""), (to, "there=thing")] {
             gesture
-                .act(
-                    Run::fresh(gesture.pin().unwrap().principal(), Hoist {}),
-                    |d, _| d.set(racks[rack], Rack::PARCELS, text(plan)),
-                )
+                .act(Run::fresh(Hoist {
+                    ops: worth_query_decl::BoundedVec::new(vec![HoistOp::SetRackParcels {
+                        rack: racks[rack],
+                        parcels: text(plan),
+                    }])
+                    .unwrap(),
+                }))
                 .and_then(Acted::executed)
                 .unwrap();
         }
@@ -102,16 +168,21 @@ fn a_parcel_dropped_and_restored_by_a_draft_lands_on_any_rank() {
 #[test]
 fn a_lineage_crosses_ranks_in_both_directions() {
     let (_home, s, racks) = racks(["", "w=first", ""]);
-    let who = s.principal();
+    let _who = s.principal();
     let live = || live(&s.pin().unwrap());
     let whole = s.pin().unwrap().name_of(live()[0]).unwrap().unwrap();
     let plan = |plans: [&str; 3]| {
-        s.act(Run::fresh(who, Hoist {}), |d, _| {
-            for (&rack, plan) in racks.iter().zip(plans) {
-                d.set(rack, Rack::PARCELS, text(plan))?;
-            }
-            Ok(())
-        })
+        let ops = racks
+            .iter()
+            .zip(plans)
+            .map(|(&rack, plan)| HoistOp::SetRackParcels {
+                rack,
+                parcels: text(plan),
+            })
+            .collect();
+        s.act(Run::fresh(Hoist {
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     };
@@ -186,23 +257,13 @@ fn a_late_name_donor_holds_its_readers() {
                 .0;
         let who = principal(&home, "keeper", OWNER);
         let s = home.session(who).unwrap();
-        let ((early, late), _) = s
-            .act(Run::fresh(who, Hoist {}), |d, _| {
-                let warehouse = d.insert(Warehouse { revision: 0 })?;
-                let early = d.insert(Rack {
-                    warehouse,
-                    height: 2,
-                    parcels: text("a=first"),
-                })?;
-                let late = d.insert(Rack {
-                    warehouse,
-                    height: 90,
-                    parcels: text("b=second"),
-                })?;
-                Ok((early, late))
-            })
+        let (seeded, _) = s
+            .act(Run::fresh(Hoist {
+                ops: worth_query_decl::BoundedVec::new(vec![HoistOp::SeedDonors]).unwrap(),
+            }))
             .and_then(Acted::executed)
             .unwrap();
+        let (early, late) = (seeded[0], seeded[1]);
         let pin = s.pin().unwrap();
         let holder = |height| {
             pin.query(Parcels)
@@ -218,14 +279,24 @@ fn a_late_name_donor_holds_its_readers() {
         donor
             .set(pin.name_of(holder(90)).unwrap().unwrap())
             .unwrap();
-        s.act(Run::fresh(who, Hoist {}), |d, _| {
-            d.set(early, Rack::PARCELS, text("a<<a+b"))?;
-            if remove {
-                d.delete(late)
-            } else {
-                d.set(late, Rack::PARCELS, text(""))
+        let second_op = if remove {
+            HoistOp::DeleteRack { rack: late }
+        } else {
+            HoistOp::SetRackParcels {
+                rack: late,
+                parcels: text(""),
             }
-        })
+        };
+        s.act(Run::fresh(Hoist {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                HoistOp::SetRackParcels {
+                    rack: early,
+                    parcels: text("a<<a+b"),
+                },
+                second_op,
+            ])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
         assert_eq!(*calls.lock().unwrap(), [ResolvedName::Exact(keep)]);

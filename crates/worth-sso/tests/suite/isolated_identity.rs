@@ -89,6 +89,7 @@ fn inspecting_credentials_leaves_every_file_and_the_current_grant_untouched() ->
             DirectoryMode::ExistingOnly,
             config(&clock),
         )
+        .provide(custody()?)
         .open()
         .err()
         .ok_or("second writer")?;

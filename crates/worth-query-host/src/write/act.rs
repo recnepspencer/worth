@@ -15,7 +15,7 @@ use std::sync::Arc;
 use worth_authz::FreshAuthProof;
 use worth_home::{CommitOutcome, Receipt};
 use worth_id::{derive, BranchId, Domain, EntityId};
-use worth_query_decl::lowering::WorthAction;
+use worth_query_decl::lowering::{ProgramScope, WorthAction};
 use worth_relational::{ActionPlan, Reader};
 
 use super::action::{action_intent, ActionRun};
@@ -34,8 +34,9 @@ pub(super) type Write<'a, P, A, R, E> = &'a mut dyn FnMut(&mut Draft<'_, P, A>) 
 /// a refusal `write` raises lands nothing and is answered as raised. With
 /// `staging` the run settles once and is handed there instead of published;
 /// `T` is what that answers, and a key's own answer passes through it.
-pub(crate) fn act<P, A: WorthAction, R, T: From<Acted<R>>, E: From<Error>>(
+pub(crate) fn act<P: ProgramScope, A: WorthAction, R, T: From<Acted<R>>, E: From<Error>>(
     core: &Arc<Core>,
+    resources: &P::Resources,
     (branch, actor): (BranchId, Reader),
     (subject, proof, reviewed): (
         EntityId,
@@ -59,8 +60,15 @@ pub(crate) fn act<P, A: WorthAction, R, T: From<Acted<R>>, E: From<Error>>(
     )?;
     let answer = match run {
         Repeat::Fresh => match staging.as_mut() {
-            Some(staging) => preview::fresh(core, (branch, actor), &action, write, staging),
-            None => fresh(core, (branch, actor), FreshRun::Attempt(&action, write)).map(T::from),
+            Some(staging) => {
+                preview::fresh(core, resources, (branch, actor), &action, write, staging)
+            }
+            None => fresh(
+                core,
+                (branch, actor),
+                FreshRun::Attempt(&action, resources, write),
+            )
+            .map(T::from),
         },
         Repeat::Keyed { key, request } => {
             // A caller cannot substitute a less privileged action or subject
@@ -70,7 +78,15 @@ pub(crate) fn act<P, A: WorthAction, R, T: From<Acted<R>>, E: From<Error>>(
                 None => derive(Domain::KeyedReceipt, &[intent.as_bytes(), &request]),
             };
             let run = (key, request, reviewed);
-            keyed::run(core, (branch, actor), run, &action, write, staging.as_mut())
+            keyed::run(
+                core,
+                resources,
+                (branch, actor),
+                run,
+                &action,
+                write,
+                staging.as_mut(),
+            )
         }
     }?;
     if let Some(staging) = staging {
@@ -79,12 +95,12 @@ pub(crate) fn act<P, A: WorthAction, R, T: From<Acted<R>>, E: From<Error>>(
     Ok(answer)
 }
 
-enum FreshRun<'a, P, A, W, E> {
-    Attempt(&'a ActionRun<'a>, Write<'a, P, A, W, E>),
+enum FreshRun<'a, P: ProgramScope, A, W, E> {
+    Attempt(&'a ActionRun<'a>, &'a P::Resources, Write<'a, P, A, W, E>),
     Preview(Option<super::StagedPreview<P, W>>),
 }
 
-fn fresh<P, A, R, E: From<Error>>(
+fn fresh<P: ProgramScope, A, R, E: From<Error>>(
     core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
     mut run: FreshRun<'_, P, A, R, E>,
@@ -117,11 +133,11 @@ fn fresh<P, A, R, E: From<Error>>(
                 }
                 (views, deadline, Ok((written, true, preview.publish())))
             }
-            FreshRun::Attempt(action, write) => {
+            FreshRun::Attempt(action, resources, write) => {
                 let mut tx = core.open_tx(branch, actor)?;
                 let view = tx.view().map_err(Error::from)?;
                 let result = (|| -> Result<(R, bool, CommitOutcome), E> {
-                    let answer = action.draft(core, (&mut tx, &view), &mut **write)?;
+                    let answer = action.draft(core, (&mut tx, &view), *resources, &mut **write)?;
                     let named = tx.names_head();
                     Ok((answer, named, core.rel.commit(tx)))
                 })();
@@ -146,7 +162,7 @@ fn fresh<P, A, R, E: From<Error>>(
             Err(refused) => Err(refused),
         };
         return match &run {
-            FreshRun::Attempt(action, _) => {
+            FreshRun::Attempt(action, ..) => {
                 withheld(action.release_after(core, views.first(), || Ok(answer)))
             }
             FreshRun::Preview(_) => {
@@ -233,7 +249,7 @@ impl Committed {
 
 /// Publishes `staged` directly without re-running settlement if
 /// `(head, authority, policy)` has not moved since previewing.
-pub(crate) fn publish_preview<P, W>(
+pub(crate) fn publish_preview<P: ProgramScope, W>(
     core: &Arc<Core>,
     actor: Reader,
     staged: super::StagedPreview<P, W>,

@@ -11,7 +11,7 @@ use crate::suite::fixture::{config, principal, OWNER};
 use worth_query_decl::lowering::{CheckVerdict, Footprint};
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, Verdict,
-    WorthAction, WorthEntity, WorthProducer, WorthReach,
+    WorthEntity, WorthProducer, WorthReach,
 };
 use worth_query_host::{Acted, Draft, Error, Run, Session, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
@@ -56,9 +56,55 @@ pub enum OrderReason {
 )]
 pub struct CheckOrder;
 
-#[derive(WorthAction)]
-#[worth(name = "stock.reorder", writes(Wave, Pick, InWave, Before))]
-pub struct Reorder {}
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "stock.reorder_op")]
+#[repr(u8)]
+pub enum ReorderOp {
+    SeedWavePicks = 1,
+    LinkAndSetFirst {
+        from: EntityRef<Pick>,
+        to: EntityRef<Pick>,
+        first: EntityRef<Pick>,
+    } = 2,
+    SetBonus {
+        pick: EntityRef<Pick>,
+        bonus: i64,
+    } = 3,
+}
+
+pub type Reorder = ReorderAction;
+#[worth_query_host::action(name = "stock.reorder", writes(Wave, Pick, InWave, Before))]
+pub fn reorder_action(
+    d: &mut Draft<'_, Picking, Reorder>,
+    ops: worth_query_decl::BoundedVec<ReorderOp, 4096>,
+) -> Result<Vec<EntityRef<Pick>>, Error> {
+    let mut picks = Vec::new();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            ReorderOp::SeedWavePicks => {
+                let wave = d.insert(Wave { number: 1 })?;
+                for rank in 0..3 {
+                    let pick = d.insert(Pick {
+                        wave,
+                        rank,
+                        first: None,
+                        bonus: 3,
+                    })?;
+                    d.relate::<InWave>(pick, wave)?;
+                    picks.push(pick);
+                }
+            }
+            ReorderOp::LinkAndSetFirst { from, to, first } => {
+                d.relate::<Before>(from, to)?;
+                d.set(to, Pick::FIRST, Some(first))?;
+            }
+            ReorderOp::SetBonus { pick, bonus } => {
+                d.set(pick, Pick::BONUS, bonus)?;
+            }
+        }
+    }
+    Ok(picks)
+}
 
 worth_program! {
     pub struct Picking;
@@ -67,14 +113,14 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn reorder<R>(
+fn reorder(
     session: &Session<Picking>,
-    mut write: impl FnMut(&mut Draft<'_, Picking, Reorder>) -> Result<R, Error>,
-) -> Result<R, Error> {
+    ops: impl Into<Vec<ReorderOp>>,
+) -> Result<Vec<EntityRef<Pick>>, Error> {
     session
-        .act(Run::fresh(session.principal(), Reorder {}), |draft, _| {
-            write(draft)
-        })
+        .act(Run::fresh(Reorder {
+            ops: worth_query_decl::BoundedVec::new(ops.into()).unwrap(),
+        }))
         .and_then(Acted::executed)
         .map(|(answer, _)| answer)
 }
@@ -107,26 +153,16 @@ fn an_unfinished_walk_keeps_the_last_verdict_and_tells_only_its_readers_why() {
     let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
     let plain = [Ability::Read, Ability::Write];
     let picker = home.session(principal(&home, "picker", &plain)).unwrap();
-    let [first, middle, last] = reorder(&owner, |d| {
-        let wave = d.insert(Wave { number: 1 })?;
-        let mut pick = |rank| {
-            let row = Pick {
-                wave,
-                rank,
-                first: None,
-                bonus: 3,
-            };
-            let pick = d.insert(row)?;
-            d.relate::<InWave>(pick, wave)?;
-            Ok::<_, Error>(pick)
-        };
-        Ok([pick(0)?, pick(1)?, pick(2)?])
-    })
-    .unwrap();
-    reorder(&owner, |d| {
-        d.relate::<Before>(first, middle)?;
-        d.set(middle, Pick::FIRST, Some(first))
-    })
+    let seeded = reorder(&owner, [ReorderOp::SeedWavePicks]).unwrap();
+    let [first, middle, last] = [seeded[0], seeded[1], seeded[2]];
+    reorder(
+        &owner,
+        [ReorderOp::LinkAndSetFirst {
+            from: first,
+            to: middle,
+            first,
+        }],
+    )
     .unwrap();
     let verdict = |session: &Session<Picking>, pick| {
         session.pin().unwrap().check::<CheckOrder>(pick).unwrap()
@@ -135,14 +171,25 @@ fn an_unfinished_walk_keeps_the_last_verdict_and_tells_only_its_readers_why() {
     assert_eq!(verdict(&picker, middle), CheckVerdict::NotRun);
     let head = owner.pin().unwrap().commit();
     let too_far = |session: &Session<Picking>| {
-        reorder(session, |d| {
-            d.relate::<Before>(middle, last)?;
-            d.set(last, Pick::FIRST, Some(first))
-        })
+        reorder(
+            session,
+            [ReorderOp::LinkAndSetFirst {
+                from: middle,
+                to: last,
+                first,
+            }],
+        )
         .unwrap_err()
     };
     let unpaid = |session: &Session<Picking>| {
-        reorder(session, |d| d.set(middle, Pick::BONUS, -4)).unwrap_err()
+        reorder(
+            session,
+            [ReorderOp::SetBonus {
+                pick: middle,
+                bonus: -4,
+            }],
+        )
+        .unwrap_err()
     };
     for swallowed in [false, true] {
         swallows.store(swallowed, Ordering::SeqCst);

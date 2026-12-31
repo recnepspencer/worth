@@ -19,7 +19,7 @@ use crate::home::{program_space, Fenced};
 use crate::Error;
 use worth_query_settle::HomeLayout;
 
-impl<P> Session<P> {
+impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     #[inline]
     pub(crate) fn record_inner<R: WorthRecord>(
         &self,

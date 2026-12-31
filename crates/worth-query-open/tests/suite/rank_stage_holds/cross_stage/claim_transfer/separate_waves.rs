@@ -1,4 +1,4 @@
-use super::super::ranked_targets::{Edit, Member};
+use super::super::ranked_targets::{Edit, Member, TargetEditOp};
 use super::*;
 
 #[derive(WorthProducer)]
@@ -10,9 +10,17 @@ pub struct Mount;
 #[worth(name = "assembly.stay", from = Frame, to = Stud, on_delete = detach)]
 pub struct Stay;
 
-#[derive(WorthAction)]
-#[worth(name = "assembly.brace", writes(Stay))]
-pub struct Brace {}
+#[worth_query_host::action(name = "assembly.brace", writes(Stay))]
+pub fn brace(
+    d: &mut worth_query_host::Draft<'_, Mounting, Brace>,
+    frame: EntityRef<Frame>,
+    studs: worth_query_decl::BoundedVec<EntityRef<Stud>, 4096>,
+) -> Result<(), worth_query_host::Error> {
+    for stud in studs.as_slice().iter().cloned() {
+        d.relate::<Stay>(frame, stud)?;
+    }
+    Ok(())
+}
 
 worth_program! {
     pub struct Mounting;
@@ -134,32 +142,23 @@ fn refill(holder: u64, change: Refill) {
             .0;
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
-    let (members, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let frame = d.insert(Frame { revision: 0 })?;
-            let member = |position| Member {
-                frame,
-                position,
-                bias: 0,
-            };
-            let mut members = vec![d.insert(member(0))?, d.insert(member(1))?];
-            if holder == 2 {
-                members.push(d.insert(member(2))?);
-            }
-            Ok(members)
-        })
+    let count = if holder == 2 { 3 } else { 2 };
+    let members = s
+        .act(Run::fresh(Edit {
+            op: TargetEditOp::SeedMembers { count },
+        }))
         .and_then(Acted::executed)
-        .unwrap();
+        .unwrap()
+        .0
+        .members;
     let before = s.pin().unwrap();
     let old = before.query(Studs).unwrap().rows()[0].id().unwrap();
     let name = before.name_of(old.id()).unwrap().unwrap();
+    let biases = vec![1; members.len()];
     let result = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            for &member in &members {
-                d.set(member, Member::BIAS, 1)?;
-            }
-            Ok(())
-        })
+        .act(Run::fresh(Edit {
+            op: TargetEditOp::SetBiases { members, biases },
+        }))
         .and_then(Acted::executed);
     let after = s.pin().unwrap();
     if change == Refill::Duplicate {

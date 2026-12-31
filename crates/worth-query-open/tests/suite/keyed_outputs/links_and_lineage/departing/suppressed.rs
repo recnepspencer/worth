@@ -114,10 +114,19 @@ fn a_partial_reunion_lands_beside_the_part_it_left_alone() {
     w.mode(12).unwrap();
     let expected = current(&w.s);
     assert_eq!(expected.len(), 2);
-    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
-        d.relate::<Reserved>(w.manifest, expected[0].entity)?;
-        d.relate::<Note>(w.manifest, expected[1].entity)
-    })
+    w.s.act(Run::fresh(Ship {
+        ops: worth_query_decl::BoundedVec::new(vec![
+            ShipOp::RelateReserved {
+                manifest: w.manifest,
+                package: expected[0].entity,
+            },
+            ShipOp::RelateNote {
+                manifest: w.manifest,
+                package: expected[1].entity,
+            },
+        ])
+        .unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap();
     w.s.branches().switch(MAIN).unwrap();

@@ -12,11 +12,11 @@ use cad_graph_court::allocations_during;
 use index_stats::page_index_stats;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
-    RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthBinaryValue, WorthEntity,
-    WorthIndex, WorthProducer, WorthQuery, WorthScalar,
+    RebacPolicy, Rights, ScopeKey, Timestamp, WorthBinaryValue, WorthEntity, WorthIndex,
+    WorthProducer, WorthQuery, WorthScalar,
 };
 use worth_query_host::{
-    Acted, Error, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN,
+    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, DirectoryMode, HomeConfig, ManualClock};
 use worth_query_ops::OpsReadExt;
@@ -78,23 +78,52 @@ pub struct ListPlugins;
 #[worth(name = "comp.part_metrics", subject = CompositePart, output = PartMetrics, reads(CompositePart::{GEOM, NAME}, AssemblyRoot::SLUG))]
 pub struct PartMetricsProducer;
 
-#[derive(WorthAction)]
-#[worth(
-    name = "comp.place",
-    writes(Plugin, AssemblyRoot, CompositePart, Mates)
-)]
-pub struct Place {}
+#[worth_query_host::action(name = "comp.seed_plugins", writes(Plugin))]
+pub fn seed_plugins(d: &mut Draft<'_, CompositeProgram, SeedPlugins>) -> Result<(), Error> {
+    for i in 0..3 {
+        d.insert(Plugin {
+            name: CompName::new(format!("plugin-{i}")).expect("plugin name"),
+            version: BoundedString::new("1.0.0").expect("version"),
+        })?;
+    }
+    Ok(())
+}
+
+#[worth_query_host::action(name = "comp.place_root", writes(AssemblyRoot, CompositePart, Mates))]
+pub fn place_root(d: &mut Draft<'_, CompositeProgram, PlaceRoot>, k: u32) -> Result<(), Error> {
+    let k_usize = k as usize;
+    let root = d.insert(AssemblyRoot {
+        slug: BoundedString::new(format!("u{k}")).expect("slug"),
+        revision: k,
+    })?;
+    let mut parts = Vec::with_capacity(PARTS_PER_ROOT);
+    for p in 0..PARTS_PER_ROOT {
+        let mut buf = vec![0u8; 1024];
+        for (idx, b) in buf.iter_mut().enumerate() {
+            *b = ((k_usize * 31 + p * 17 + idx) & 0xff) as u8;
+        }
+        let part = d.insert(CompositePart {
+            root,
+            name: CompName::new(format!("u{k}-part-{p:04}")).expect("part name"),
+            geom: InlineBytes::new(buf)?,
+        })?;
+        parts.push(part);
+    }
+    for w in parts.windows(2) {
+        d.relate::<Mates>(w[0], w[1])?;
+    }
+    Ok(())
+}
 
 worth_program! {
     pub struct CompositeProgram;
     name: "comp.program",
     version: 1,
 
-
-
-
-
-    declare: [PluginsByName, PartsByName, Plugin, AssemblyRoot, CompositePart, PartMetricsProducer, Place, ListPlugins, Mates],
+    declare: [
+        PluginsByName, PartsByName, Plugin, AssemblyRoot, CompositePart,
+        PartMetricsProducer, SeedPlugins, PlaceRoot, ListPlugins, Mates,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -156,19 +185,6 @@ fn setup_principal(home: &Home<CompositeProgram>) -> EntityId {
     who
 }
 
-fn act<T>(
-    session: &Session<CompositeProgram>,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, CompositeProgram, Place>) -> Result<T, Error>,
-) -> T {
-    session
-        .act(Run::fresh(session.principal(), Place {}), |draft, _| {
-            write(draft)
-        })
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
-}
-
 fn dir_size(path: &Path) -> u64 {
     fs::read_dir(path).map_or(0, |it| {
         it.flatten()
@@ -212,15 +228,10 @@ fn composite_placement_scales_flat_across_25_roots() {
         let home = open_dir(&dir, DirectoryMode::CreateOnly);
         let who = setup_principal(&home);
         let session = home.session(who).unwrap();
-        act(&session, |d| {
-            for i in 0..3 {
-                d.insert(Plugin {
-                    name: CompName::new(format!("plugin-{i}")).unwrap(),
-                    version: BoundedString::new("1.0.0").unwrap(),
-                })?;
-            }
-            Ok(())
-        });
+        session
+            .act(Run::fresh(SeedPlugins {}))
+            .and_then(Acted::executed)
+            .unwrap();
         drop(session);
         worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
         home.close().unwrap();
@@ -237,29 +248,10 @@ fn composite_placement_scales_flat_across_25_roots() {
         let before = session.pin().unwrap();
 
         let (_, commit_alloc) = allocations_during(|| {
-            act(&session, |d| {
-                let root = d.insert(AssemblyRoot {
-                    slug: BoundedString::new(format!("u{k}")).unwrap(),
-                    revision: k as u32,
-                })?;
-                let mut parts = Vec::with_capacity(PARTS_PER_ROOT);
-                for p in 0..PARTS_PER_ROOT {
-                    let mut buf = vec![0u8; 1024];
-                    for (idx, b) in buf.iter_mut().enumerate() {
-                        *b = ((k * 31 + p * 17 + idx) & 0xff) as u8;
-                    }
-                    let part = d.insert(CompositePart {
-                        root,
-                        name: CompName::new(format!("u{k}-part-{p:04}")).unwrap(),
-                        geom: InlineBytes::new(buf)?,
-                    })?;
-                    parts.push(part);
-                }
-                for w in parts.windows(2) {
-                    d.relate::<Mates>(w[0], w[1])?;
-                }
-                Ok(())
-            });
+            session
+                .act(Run::fresh(PlaceRoot { k: k as u32 }))
+                .and_then(Acted::executed)
+                .unwrap();
         });
 
         let after = session.pin().unwrap();

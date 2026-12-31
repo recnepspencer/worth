@@ -420,7 +420,7 @@ fn seeded_commits_match_fresh_breadth_first_search_after_every_step() {
         let mut overlaps = BTreeSet::new();
         for member in (1..=24).map(id) {
             let (old, new) = (before.get(&member).copied(), expected.get(&member).copied());
-            assert_eq!(graph.label(member), new, "step {step}, member {member}");
+            assert_eq!(graph.label(member), new, "step {step}, member {member:?}");
             if old != new {
                 changes.insert(member, (old, new));
             }

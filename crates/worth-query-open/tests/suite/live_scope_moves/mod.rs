@@ -11,7 +11,7 @@ mod views;
 
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Rights,
-    ScopeKey, WorthAction, WorthEntity, WorthIndex, WorthQuery,
+    ScopeKey, WorthBinaryValue, WorthEntity, WorthIndex, WorthQuery,
 };
 use worth_query_host::{
     Acted, Cursor, DisclosedEntity, Draft, Error, Grant, GrantTarget, Home, QueryPage, Run,
@@ -30,9 +30,72 @@ pub struct Item {
     pub risk: i64,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "moves.edit", writes(Item))]
-pub struct Edit {}
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "moves.op")]
+#[repr(u8)]
+pub enum MoveOp {
+    Insert {
+        scope: ScopeKey,
+        code: i64,
+        rank: i64,
+        risk: i64,
+    } = 1,
+    InsertTied {
+        scope: ScopeKey,
+        count: u32,
+    } = 2,
+    SetCode {
+        row: EntityRef<Item>,
+        code: i64,
+    } = 3,
+    SetRank {
+        row: EntityRef<Item>,
+        rank: i64,
+    } = 4,
+    SetRisk {
+        row: EntityRef<Item>,
+        risk: i64,
+    } = 5,
+    MoveScope {
+        row: EntityRef<Item>,
+        scope: ScopeKey,
+    } = 6,
+    Delete {
+        row: EntityRef<Item>,
+    } = 7,
+}
+
+#[worth_query_host::action(name = "moves.edit", writes(Item))]
+pub fn edit_moves(
+    w: &mut Draft<'_, Moves, EditMoves>,
+    ops: worth_query_decl::BoundedVec<MoveOp, 4096>,
+) -> Result<Vec<EntityRef<Item>>, Error> {
+    let mut created = Vec::new();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            MoveOp::Insert {
+                scope,
+                code,
+                rank,
+                risk,
+            } => {
+                created.push(w.in_scope(scope).insert(item(code, rank, risk))?);
+            }
+            MoveOp::InsertTied { scope, count } => {
+                w.in_scope(scope);
+                for _ in 0..count {
+                    created.push(w.insert(item(1, 5, 0))?);
+                }
+            }
+            MoveOp::SetCode { row, code } => w.set(row, Item::CODE, code)?,
+            MoveOp::SetRank { row, rank } => w.set(row, Item::RANK, rank)?,
+            MoveOp::SetRisk { row, risk } => w.set(row, Item::RISK, risk)?,
+            MoveOp::MoveScope { row, scope } => w.move_scope(row, scope)?,
+            MoveOp::Delete { row } => w.delete(row)?,
+        }
+    }
+    Ok(created)
+}
 
 #[derive(WorthIndex)]
 #[worth(name = "moves.codes", on = Item, ordered(code))]
@@ -76,7 +139,7 @@ worth_program! {
 
 
 
-    declare: [Codes, Item, Edit, OfCode, FirstOfCode, Lowest, Highest, ByRisk],
+    declare: [Codes, Item, EditMoves, OfCode, FirstOfCode, Lowest, Highest, ByRisk],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -136,32 +199,29 @@ pub fn world() -> World {
 }
 
 impl World {
-    pub fn edit<R>(
-        &self,
-        mut edit: impl FnMut(&mut Draft<'_, Moves, Edit>) -> Result<R, Error>,
-    ) -> Result<R, Error> {
-        (self.editor)
-            .act(Run::fresh(self.editor.principal(), Edit {}), |draft, _| {
-                edit(draft)
-            })
+    pub fn run(&self, ops: Vec<MoveOp>) -> Result<Vec<EntityRef<Item>>, Error> {
+        self.editor
+            .act(Run::fresh(EditMoves {
+                ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+            }))
             .and_then(Acted::executed)
             .map(|(value, _)| value)
     }
 
     /// `count` rows of code 1 in `scope`, alike in every field.
     pub fn tied(&self, count: usize, scope: ScopeKey) -> Vec<EntityRef<Item>> {
-        let mut rows: Vec<EntityRef<Item>> = self
-            .edit(|w| {
-                w.in_scope(scope);
-                (0..count).map(|_| w.insert(item(1, 5, 0))).collect()
-            })
+        let mut rows = self
+            .run(vec![MoveOp::InsertTied {
+                scope,
+                count: count as u32,
+            }])
             .unwrap_or_else(|refused| panic!("inserts tied rows: {refused}"));
         rows.sort_by_key(|row| row.id());
         rows
     }
 
     pub fn place(&self, row: EntityRef<Item>, scope: ScopeKey) {
-        self.edit(|w| w.move_scope(row, scope)).unwrap();
+        self.run(vec![MoveOp::MoveScope { row, scope }]).unwrap();
     }
 }
 

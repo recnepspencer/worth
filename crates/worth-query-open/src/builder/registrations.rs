@@ -1,12 +1,11 @@
-use worth_home::Occurrence;
 use worth_query_decl::lowering::{
-    Action, Approves, Declares, EndRef, Entity, Fold, Latest, NoDetail, OpenOf, PairProducer,
-    PathProducer, Producer, QuestionOf, RefusalOf, ReleasedFold, RowWriter, Scalar, Settled,
-    SettledProducer, WorthAction, WorthAnswer, WorthApprovalCase, WorthFold, WorthPairProducer,
+    Action, Approves, Declares, EndRef, Entity, Fold, NoDetail, OpenOf, PairProducer, PathProducer,
+    Producer, ProgramScope, QuestionOf, RefusalOf, ReleasedFold, RowWriter, Scalar, Settled,
+    SettledProducer, WorthAnswer, WorthApprovalCase, WorthFold, WorthPairProducer,
     WorthPathProducer, WorthRecipe, WorthSettledRow, WorthShared, WorthSubject,
 };
 use worth_query_decl::EntityRef;
-use worth_query_host::{Confined, Demanded, Draft, Error, Home, Work};
+use worth_query_host::{Confined, Demanded, Error, Home, Work};
 use worth_query_runtime::{
     AnswerRejection, CaseCallback, CaseOutput, RuntimeCaseBuilder, RuntimeHome,
     RuntimeRecipeBuilder, UploadedParts,
@@ -17,7 +16,7 @@ use super::PairDetail;
 
 struct CaseFn<F>(F);
 
-impl<P: 'static, A: Approves, F> CaseCallback<P, A, Home<P>> for CaseFn<F>
+impl<P: ProgramScope, A: Approves, F> CaseCallback<P, A, Home<P>> for CaseFn<F>
 where
     F: for<'r> Fn(
             &Confined<'r, P, A::Case>,
@@ -189,8 +188,8 @@ registrations! {
     ///     distinct_from_authors: true,
     /// };
     /// #[derive(WorthAction)]
-    /// #[worth(name = "shop.sell", writes(Item), quorum = ONE, approves = QuoteOf)]
-    /// pub struct Sell {}
+    /// #[worth(name = "shop.sell", subject = item, writes(Item), quorum = ONE, approves = QuoteOf)]
+    /// pub struct Sell { pub item: EntityRef<Item> }
     /// worth_program! {
     ///     pub struct Shop;
     ///     name: "shop", declare: [Item, Sell],
@@ -265,21 +264,21 @@ registrations! {
         self
     }
 
-    /// Registers `handler` as what declared action `A` does each time a
+    /// Registers installed scheduled action `A` as what runs each time a
     /// schedule defined with `OpsDraftExt::schedule` fires it: one commit, as
     /// the principal that defined the schedule, writing only the rows `A`
     /// declares. Opening refuses a second handler for the same action,
     /// including one registered through another part.
     #[must_use]
-    pub fn bind_schedule<A>(
-        mut self,
-        handler: impl Fn(&mut Draft<'_, P, A>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
-    ) -> Self
+    pub fn bind_schedule<A>(mut self) -> Self
     where
-        A: WorthAction<Basis = Latest>,
+        A: worth_query_host::ScheduledAction<P>,
         P: Declares<Action, A> + 'static,
     {
-        self.bindings().schedules.register::<Home<P>, P, A>(handler);
+        let resources = self.resources_cell();
+        self.bindings()
+            .schedules
+            .register::<Home<P>, P, A>(resources, A::apply_scheduled);
         self
     }
 

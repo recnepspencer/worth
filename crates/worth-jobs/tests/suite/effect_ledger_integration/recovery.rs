@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use worth_jobs::{
-    Error, HybridWebhookVerifier, OutboundSigner, OutboundWebhooks, WebhookAdmission,
-    WebhookConfig, WorthWebhookIngress,
+    Error, HybridWebhookVerifier, OutboundSigner, OutboundWebhooks, WebhookConfig,
+    WorthWebhookIngress,
 };
 use worth_query_host::HomeId;
 use worth_query_open::RamMedia;
@@ -13,7 +13,9 @@ use worth_query_ops::{DriverOutcome, EffectDisposition};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::{emit_ack, emit_notice, signing_key};
-use crate::suite::webhook_world::{config, Partner, PartnerAck, ShipmentNotice, Shop, Test, World};
+use crate::suite::webhook_world::{
+    config, Partner, PartnerAck, ShipmentNotice, Shop, ShopHook, Test, World,
+};
 
 #[test]
 fn reply_reconcile_recovers_confirmation_when_reopened_with_smaller_body_budget() -> Test {
@@ -23,13 +25,10 @@ fn reply_reconcile_recovers_confirmation_when_reopened_with_smaller_body_budget(
         let (key_a, key_b) = (signing_key(&a, "bud-a")?, signing_key(&b, "bud-b")?);
         let partner_verifying = key_b.verifying_key().clone();
         let notices = OutboundWebhooks::new(&a.ingress, OutboundSigner::new(key_a));
-        let replies = a.ingress.mount::<Partner, _>(
-            WebhookConfig::new(
-                HybridWebhookVerifier::new(partner_verifying.clone()),
-                a.people.partner,
-            ),
-            WebhookAdmission::new(|_, _| Ok(())),
-        )?;
+        let replies = a.ingress.mount::<Partner, _>(WebhookConfig::new(
+            HybridWebhookVerifier::new(partner_verifying.clone()),
+            a.people.partner,
+        ))?;
         let (tx, rx) = std::sync::mpsc::channel();
         let worker = notices.serve::<ShipmentNotice>(
             worth_query_ops::HomeWorkerBuilder::new(&a.home),
@@ -98,15 +97,14 @@ fn reply_reconcile_recovers_confirmation_when_reopened_with_smaller_body_budget(
         let plan = FaultPlan::crash_at(MediaOp::Sync, sync_cut, FaultEffect::CrashBefore);
         let media = RamMedia::with_faults(&disk, plan);
         if let Ok((home, _)) =
-            worth_query_open::HomeBuilder::<Shop>::new(media, config(home_id, &clock)).open()
+            worth_query_open::HomeBuilder::<Shop>::new(media, config(home_id, &clock))
+                .provide(ShopHook::default())
+                .open()
             && let Ok(ingress) = WorthWebhookIngress::open(home.clone())
-            && let Ok(replies) = ingress.mount::<Partner, _>(
-                WebhookConfig::new(
-                    HybridWebhookVerifier::new(partner_verifying.clone()),
-                    people.partner,
-                ),
-                WebhookAdmission::new(|_, _| Ok(())),
-            )
+            && let Ok(replies) = ingress.mount::<Partner, _>(WebhookConfig::new(
+                HybridWebhookVerifier::new(partner_verifying.clone()),
+                people.partner,
+            ))
             && let Ok(mut worker) = replies
                 .serve(worth_query_ops::HomeWorkerBuilder::new(&home))
                 .build()
@@ -122,6 +120,7 @@ fn reply_reconcile_recovers_confirmation_when_reopened_with_smaller_body_budget(
             RamMedia::new(&disk),
             config(home_id, &clock),
         )
+        .provide(ShopHook::default())
         .open()?;
         let ingress = WorthWebhookIngress::open(home.clone())?;
         let mut tighter = WebhookConfig::new(
@@ -129,7 +128,7 @@ fn reply_reconcile_recovers_confirmation_when_reopened_with_smaller_body_budget(
             people.partner,
         );
         tighter.max_body_bytes = 8;
-        let replies = ingress.mount::<Partner, _>(tighter, WebhookAdmission::new(|_, _| Ok(())))?;
+        let replies = ingress.mount::<Partner, _>(tighter)?;
         let inbox_admitted = matches!(
             replies.status(inbox_key)?,
             worth_jobs::InboxStatus::Admitted { .. }

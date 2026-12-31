@@ -9,7 +9,7 @@ use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, Run, MAIN};
 use worth_query_ops::OpsGovernanceTxExt;
 
 use super::fixture::{
-    grant, part, principal, ram_home, Cad, Edit, Part, EDITED_ELSEWHERE, EDITOR, SCOPE, VIEWER,
+    grant, principal, ram_home, Cad, Part, EDITED_ELSEWHERE, EDITOR, SCOPE, VIEWER,
 };
 
 /// The grants `list_grants` shows `who` holding on `targets`, in the order
@@ -40,9 +40,12 @@ fn placed() -> (Home<Cad>, EntityId, EntityRef<Part>, GrantTarget) {
     let bo = principal(&home, "bo", VIEWER);
     let session = home.session(ada).unwrap();
     let (row, _) = session
-        .act(Run::fresh(ada, Edit {}), |w, _| {
-            w.insert(part("bolt", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     grant(

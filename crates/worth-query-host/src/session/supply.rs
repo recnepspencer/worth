@@ -22,10 +22,49 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
         E: From<Error>,
     {
         grant.require::<worth_query_decl::lowering::JobRun>(&self.inner.core)?;
+        let action_decl = S::ACTION;
+        if self
+            .inner
+            .core
+            .program
+            .parts()
+            .actions
+            .iter()
+            .any(|declared| declared.name() == action_decl.name())
+        {
+            return Err(Error::unsupported(
+                action_decl.name(),
+                "platform supply action cannot shadow a declared program action",
+            )
+            .into());
+        }
+        let written = action_decl.written();
+        let valid_targets = !written.is_empty()
+            && written.iter().all(|target| match target {
+                worth_query_decl::lowering::ActionWrite::Row(name) => {
+                    *name == A::ROW_NAME
+                        || self
+                            .inner
+                            .core
+                            .program
+                            .entity(name)
+                            .is_some_and(|e| e.part_of() == Some(A::ROW_NAME))
+                }
+                worth_query_decl::lowering::ActionWrite::Field(_) => false,
+            });
+        if !valid_targets {
+            return Err(Error::unsupported(
+                action_decl.name(),
+                "platform supply action may write only its answer row and family parts",
+            )
+            .into());
+        }
+        let resources = self.resources_ref()?;
         let target = (self.branch()?, self.inner.actor);
         let claim = (row.id(), None, None);
         crate::write::act(
             &self.inner.core,
+            resources,
             target,
             claim,
             None,

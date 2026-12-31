@@ -16,13 +16,17 @@ fn catching_a_same_stage_self_read_cannot_publish_a_default() {
             .unwrap()
             .0;
     let who = principal(&home, "writer", EDITOR);
-    let refused = home
-        .session(who)
-        .unwrap()
-        .act(Run::fresh(who, Write {}), |d, _| {
-            let account = d.insert(Account { number: 1 })?;
-            d.insert(entry(account, 1, 2))
-        });
+    let refused = home.session(who).unwrap().act(Run::fresh(Write {
+        ops: worth_query_decl::BoundedVec::new(vec![
+            LedgerOp::InsertAccount { number: 1 },
+            LedgerOp::InsertEntryOnLastAccount {
+                position: 1,
+                amount: 2,
+                carry_last: false,
+            },
+        ])
+        .unwrap(),
+    }));
     assert!(matches!(
         refused,
         Err(ref __e) if __e.code() == "HOST_PRODUCER_DEFECT"));
@@ -45,20 +49,31 @@ fn authored_peer_fields_obey_the_same_rank_boundary() {
             .0;
     let who = principal(&home, "writer", EDITOR);
     let session = home.session(who).unwrap();
-    let ((a, b), _) = session
-        .act(Run::fresh(who, Write {}), |d, _| {
-            let account = d.insert(Account { number: 1 })?;
-            let a = d.insert(entry(account, 1, 2))?;
-            let b = d.insert(entry(account, 2, 3))?;
-            d.set(b, Entry::CARRY, Some(a))?;
-            Ok((a, b))
-        })
+    let (out, _) = session
+        .act(Run::fresh(Write {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                LedgerOp::InsertAccount { number: 1 },
+                LedgerOp::InsertEntryOnLastAccount {
+                    position: 1,
+                    amount: 2,
+                    carry_last: false,
+                },
+                LedgerOp::InsertEntryOnLastAccount {
+                    position: 2,
+                    amount: 3,
+                    carry_last: true,
+                },
+            ])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let (a, b) = (out.entries[0], out.entries[1]);
     assert_eq!(session.pin().unwrap().output::<Posted>(b).unwrap(), Some(2));
-    let refused = session.act(Run::fresh(who, Write {}), |d, _| {
-        d.set(a, Entry::CARRY, Some(b))
-    });
+    let refused = session.act(Run::fresh(Write::one(LedgerOp::SetCarry {
+        entry: a,
+        carry: Some(b),
+    })));
     assert!(matches!(
         refused,
         Err(ref __e) if __e.code() == "HOST_PRODUCER_DEFECT"));

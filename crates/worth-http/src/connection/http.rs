@@ -33,7 +33,7 @@ pub(super) struct Request {
     verifying: bool,
 }
 
-impl<P> Route<P> {
+impl<P: worth_query_decl::lowering::ProgramScope> Route<P> {
     fn begin(
         &self,
         session: Session<P>,

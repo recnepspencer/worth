@@ -11,7 +11,7 @@ use worth_query_decl::{Ability, Rights, Timestamp};
 use worth_query_host::{Acted, Frame, Grant, GrantTarget, Run};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
-use super::program::{configured, Edit, Ledger, HOME, SCOPE};
+use super::program::{configured, SetLedgerAmount, HOME, SCOPE};
 use super::{run_matrix, world::setup};
 
 #[test]
@@ -92,9 +92,10 @@ fn interrupted_streams_rearm_on_resync() {
                     trace.op(step, "publish");
                     let amount = i64::try_from(step + 1).expect("small step");
                     editor
-                        .act(Run::fresh(ids.editor, Edit {}), |w, _| {
-                            w.set(ids.ledger, Ledger::AMOUNT, amount)
-                        })
+                        .act(Run::fresh(SetLedgerAmount {
+                            ledger: ids.ledger,
+                            amount,
+                        }))
                         .and_then(Acted::executed)
                         .expect("edit");
                     if visible {

@@ -121,9 +121,131 @@ type ParcelClaims = crate::suite::Unlisted<undeclared::NameClaims>;
 #[worth(includes(ParcelClaims), name = "storage.pack", subject = Shelf, output = u64, emits(Crate, Holds), reads(Shelf::{CRATES, NUMBER}))]
 pub struct Pack;
 
-#[derive(WorthAction)]
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "storage.arrange_op")]
+#[repr(u8)]
+pub enum ArrangeOp {
+    InsertWarehouse {
+        revision: u64,
+    } = 1,
+    InsertShelf {
+        warehouse: EntityRef<Warehouse>,
+        number: u64,
+        parcels: BoundedString<2048>,
+        crates: BoundedString<64>,
+    } = 2,
+    SetWarehouseRevision {
+        warehouse: EntityRef<Warehouse>,
+        revision: u64,
+    } = 3,
+    MoveWarehouseScope {
+        warehouse: EntityRef<Warehouse>,
+        scope: u64,
+    } = 4,
+    SetShelfParcels {
+        shelf: EntityRef<Shelf>,
+        parcels: BoundedString<2048>,
+    } = 5,
+    SetShelfCrates {
+        shelf: EntityRef<Shelf>,
+        crates: BoundedString<64>,
+    } = 6,
+    SetShelfNumber {
+        shelf: EntityRef<Shelf>,
+        number: u64,
+    } = 7,
+    DeleteShelf {
+        shelf: EntityRef<Shelf>,
+    } = 8,
+    DeleteWarehouse {
+        warehouse: EntityRef<Warehouse>,
+    } = 9,
+    AbortWithNotFound {
+        id: EntityId,
+    } = 10,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ArrangeOut {
+    pub warehouses: Vec<EntityRef<Warehouse>>,
+    pub shelves: Vec<EntityRef<Shelf>>,
+}
+
+#[derive(worth_query_decl::WorthAction)]
 #[worth(name = "storage.arrange", writes(Warehouse, Shelf))]
-pub struct Arrange {}
+pub struct Arrange {
+    pub ops: worth_query_decl::BoundedVec<ArrangeOp, 4096>,
+}
+
+impl Arrange {
+    pub fn one(op: ArrangeOp) -> Self {
+        Self {
+            ops: worth_query_decl::BoundedVec::new(vec![op]).unwrap(),
+        }
+    }
+}
+
+impl<P> worth_query_host::InstalledAction<P> for Arrange
+where
+    P: worth_query_decl::lowering::ProgramScope
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Warehouse>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Shelf>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, Arrange>,
+{
+    type Output = ArrangeOut;
+    type Refusal = worth_query_host::Error;
+
+    fn apply(
+        d: &mut worth_query_host::Draft<'_, P, Self>,
+        input: Self,
+        _resources: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut out = ArrangeOut::default();
+        for op in input.ops.as_slice().iter().cloned() {
+            match op {
+                ArrangeOp::InsertWarehouse { revision } => {
+                    out.warehouses.push(d.insert(Warehouse { revision })?);
+                }
+                ArrangeOp::InsertShelf {
+                    warehouse,
+                    number,
+                    parcels,
+                    crates,
+                } => {
+                    out.shelves.push(d.insert(Shelf {
+                        warehouse,
+                        number,
+                        parcels,
+                        crates,
+                    })?);
+                }
+                ArrangeOp::SetWarehouseRevision {
+                    warehouse,
+                    revision,
+                } => d.set(warehouse, Warehouse::REVISION, revision)?,
+                ArrangeOp::MoveWarehouseScope { warehouse, scope } => d.move_scope(
+                    warehouse,
+                    worth_query_decl::ScopeKey::__from_raw_storage(scope),
+                )?,
+                ArrangeOp::SetShelfParcels { shelf, parcels } => {
+                    d.set(shelf, Shelf::PARCELS, parcels)?
+                }
+                ArrangeOp::SetShelfCrates { shelf, crates } => {
+                    d.set(shelf, Shelf::CRATES, crates)?
+                }
+                ArrangeOp::SetShelfNumber { shelf, number } => {
+                    d.set(shelf, Shelf::NUMBER, number)?
+                }
+                ArrangeOp::DeleteShelf { shelf } => d.delete(shelf)?,
+                ArrangeOp::DeleteWarehouse { warehouse } => d.delete(warehouse)?,
+                ArrangeOp::AbortWithNotFound { id } => {
+                    return Err(worth_query_host::Error::not_found_entity(id));
+                }
+            }
+        }
+        Ok(out)
+    }
+}
 
 worth_program! {
     pub struct Storage;

@@ -7,9 +7,9 @@
 use worth_query_decl::lowering::TableId;
 use worth_query_decl::{
     lowering::DisclosedField, lowering::SecretEnvelope, worth_program, Ability, BoundedString,
-    BranchAuthorization, EntityId, RebacPolicy, WorthAction, WorthEntity, WorthRecord,
+    BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthEntity, WorthRecord,
 };
-use worth_query_host::{Acted, Home, HomeId, KmsScope, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Home, HomeId, KmsScope, Run, Session, SnapshotRead};
 use worth_query_open::{
     CursorKey, HomeConfig, LocalKmsProvider, RamDisk, RamMedia, RecoveryLimits,
 };
@@ -34,9 +34,44 @@ pub struct Note {
     pub text: BoundedString<16>,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "vault.store", writes(Locker, Note))]
-pub struct Store {}
+#[worth_query_host::action(name = "vault.put_locker", writes(Locker))]
+pub fn put_locker(
+    w: &mut Draft<'_, Vaults, PutLocker>,
+    name: BoundedString<8>,
+    combination: SecretEnvelope,
+) -> Result<(), Error> {
+    w.put_record(Locker { name, combination })
+}
+
+#[worth_query_host::action(name = "vault.read_locker", reads(Locker), writes(Note))]
+pub fn read_locker(
+    w: &mut Draft<'_, Vaults, ReadLocker>,
+    name: BoundedString<8>,
+) -> Result<Option<Locker>, Error> {
+    w.record::<Locker>(&name)
+}
+
+#[worth_query_host::action(name = "vault.reseal_locker", writes(Locker))]
+pub fn reseal_locker(
+    w: &mut Draft<'_, Vaults, ResealLocker>,
+    name: BoundedString<8>,
+    next: SecretEnvelope,
+) -> Result<(), Error> {
+    let mut stored = w.record::<Locker>(&name)?.expect("stored");
+    stored.combination = next;
+    w.put_record(stored)
+}
+
+#[worth_query_host::action(name = "vault.put_locker_and_note", writes(Locker, Note))]
+pub fn put_locker_and_note(
+    w: &mut Draft<'_, Vaults, PutLockerAndNote>,
+    name: BoundedString<8>,
+    combination: SecretEnvelope,
+    note_text: BoundedString<16>,
+) -> Result<EntityRef<Note>, Error> {
+    w.put_record(Locker { name, combination })?;
+    w.insert(Note { text: note_text })
+}
 
 worth_program! {
     pub struct Vaults;
@@ -45,7 +80,7 @@ worth_program! {
 
 
 
-    declare: [Note, Store, Locker],
+    declare: [Note, PutLocker, ReadLocker, ResealLocker, PutLockerAndNote, Locker],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -109,12 +144,10 @@ fn key() -> BoundedString<8> {
 fn store(keeper: &Session<Vaults>, combination: u32) {
     let combination = sealed(combination);
     keeper
-        .act(Run::fresh(keeper.principal(), Store {}), |w, _| {
-            w.put_record(Locker {
-                name: BoundedString::new("front")?,
-                combination: combination.clone(),
-            })
-        })
+        .act(Run::fresh(PutLocker {
+            name: key(),
+            combination,
+        }))
         .and_then(Acted::executed)
         .unwrap();
 }
@@ -164,11 +197,9 @@ fn an_action_reads_a_sealed_home_record_only_when_its_actor_may_reveal_it() {
     let clerk = member(&home, "clerk", CLERK);
     store(&keeper, 4711);
     let read = |who: &Session<Vaults>| {
-        who.act(Run::fresh(who.principal(), Store {}), |w, _| {
-            w.record::<Locker>(&key())
-        })
-        .and_then(Acted::executed)
-        .map(|(record, _)| record.map(|record| opened(&record.combination)))
+        who.act(Run::fresh(ReadLocker { name: key() }))
+            .and_then(Acted::executed)
+            .map(|(record, _)| record.map(|record| opened(&record.combination)))
     };
     let refused = read(&clerk);
     assert!(
@@ -180,11 +211,7 @@ fn an_action_reads_a_sealed_home_record_only_when_its_actor_may_reveal_it() {
     assert_eq!(read(&keeper).unwrap(), Some(4711));
     let next = sealed(1234);
     keeper
-        .act(Run::fresh(keeper.principal(), Store {}), |w, _| {
-            let mut stored = w.record::<Locker>(&key())?.expect("stored");
-            stored.combination = next.clone();
-            w.put_record(stored)
-        })
+        .act(Run::fresh(ResealLocker { name: key(), next }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(
@@ -202,15 +229,11 @@ fn a_sealed_home_record_outlives_undo_reopen_and_restore() {
         let keeper = member(&home, "keeper", KEEPER);
         let combination = sealed(4711);
         let (note, _) = keeper
-            .act(Run::fresh(keeper.principal(), Store {}), |w, _| {
-                w.put_record(Locker {
-                    name: BoundedString::new("front")?,
-                    combination: combination.clone(),
-                })?;
-                w.insert(Note {
-                    text: BoundedString::new("set the lock")?,
-                })
-            })
+            .act(Run::fresh(PutLockerAndNote {
+                name: key(),
+                combination,
+                note_text: BoundedString::new("set the lock").unwrap(),
+            }))
             .and_then(Acted::executed)
             .unwrap();
         keeper

@@ -93,7 +93,7 @@ fn a_single_staging_slot_is_shared_with_saves_and_released_on_unwind() {
         }
     });
     let weaver = session(&home);
-    let id = spin(&weaver, |w| w.insert(Thread { size: 1 }));
+    let id = spin(&weaver, vec![SpinOp::InsertThreads { sizes: vec![1] }])[0];
     let pin = weaver.pin().unwrap();
     let stats = || {
         worth_query_ops::OpsHome::new(&home)

@@ -15,6 +15,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
+use worth_query_decl::lowering::ProgramScope;
 use worth_query_decl::{Timestamp, WorthProgram};
 use worth_signal::DeliveryCursor;
 
@@ -81,7 +82,7 @@ impl Inbox {
     }
 }
 
-pub struct Reactor<'a, P> {
+pub struct Reactor<'a, P: ProgramScope> {
     server: &'a WorthHttpServer<P>,
     core: SlabReactor<ParkedConn>,
     inbox: Inbox,

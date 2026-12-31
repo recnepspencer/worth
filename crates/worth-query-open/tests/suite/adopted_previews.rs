@@ -47,9 +47,59 @@ pub struct Chip {
     pub blank: EntityRef<Blank>,
 }
 
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "mill.cut_op")]
+#[repr(u8)]
+pub enum CutOp {
+    SeedThreeBlanks = 1,
+    SetBlankSide { blank: EntityRef<Blank>, side: i64 } = 2,
+    InsertChip { blank: EntityRef<Blank> } = 3,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "mill.cut", writes(Blank, Chip))]
-pub struct Cut {}
+pub struct Cut {
+    pub ops: worth_query_decl::BoundedVec<CutOp, 4096>,
+}
+
+impl<P: worth_query_decl::lowering::ProgramScope> worth_query_host::InstalledAction<P> for Cut
+where
+    P: worth_query_decl::lowering::ProgramScope
+        + Declares<Entity, Blank>
+        + Declares<Entity, Chip>
+        + Declares<worth_query_decl::lowering::Action, Self>,
+{
+    type Output = Vec<Id>;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut worth_query_host::Draft<'_, P, Self>,
+        input: Self,
+        _: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut ids = Vec::new();
+        for op in input.ops.as_slice().iter().cloned() {
+            match op {
+                CutOp::SeedThreeBlanks => {
+                    for side in 1..=3 {
+                        ids.push(d.insert(Blank {
+                            side,
+                            area: 0,
+                            total: 0,
+                        })?);
+                    }
+                }
+                CutOp::SetBlankSide { blank, side } => {
+                    d.set(blank, Blank::SIDE, side)?;
+                }
+                CutOp::InsertChip { blank } => {
+                    d.insert(Chip { blank })?;
+                }
+            }
+        }
+        Ok(ids)
+    }
+}
 
 #[derive(WorthQuery)]
 #[worth(name = "mill.sided", from = Blank, public, select(side))]
@@ -181,7 +231,10 @@ pub struct ReviewedMain;
 
 /// A program of the mill, with the recipes it declares.
 trait Floor:
-    WorthProgram + Declares<worth_query_decl::lowering::Action, Cut> + Declares<Entity, Blank>
+    WorthProgram
+    + Declares<worth_query_decl::lowering::Action, Cut>
+    + Declares<Entity, Blank>
+    + Declares<Entity, Chip>
 where
     Self::Parts: worth_query_open::InstallParts<Self>,
 {
@@ -217,10 +270,15 @@ mill!(ReviewedMill, 1, ReviewedMain: Reviewed);
 
 fn asked_of_all<P>(home: HomeBuilder<P>, ran: &Ran) -> HomeBuilder<P>
 where
-    P: WorthProgram,
-    P: Declares<Entity, Blank> + Declares<Query, Sided> + Declares<Producer, Area>,
-    P: Declares<Producer, Total> + Declares<Producer, Appraise> + Declares<Producer, Passes>,
-    P: Declares<Producer, Plain> + Declares<Producer, Apart>,
+    P: WorthProgram
+        + Declares<Entity, Blank>
+        + Declares<Query, Sided>
+        + Declares<Producer, Area>
+        + Declares<Producer, Total>
+        + Declares<Producer, Appraise>
+        + Declares<Producer, Passes>
+        + Declares<Producer, Plain>
+        + Declares<Producer, Apart>,
 {
     let [area, total, appraise, plain, apart] = [(); 5].map(|()| ran.clone());
     home.bind_recipe::<Area>(move |c, blank| Ok(area.area(c, *blank)?))
@@ -297,16 +355,21 @@ fn session<P: WorthProgram>(home: &Home<P>, name: &str) -> Session<P> {
     .unwrap()
 }
 
-fn cut<P: Declares<worth_query_decl::lowering::Action, Cut>, T>(
+fn cut<
+    P: worth_query_decl::lowering::ProgramScope
+        + Declares<worth_query_decl::lowering::Action, Cut>
+        + Declares<Entity, Blank>
+        + Declares<Entity, Chip>,
+>(
     session: &Session<P>,
     branch: BranchId,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, P, Cut>) -> Result<T, Error>,
-) -> T {
+    ops: Vec<CutOp>,
+) -> Vec<Id> {
     session.branches().switch(branch).unwrap();
     let done = session
-        .act(Run::fresh(session.principal(), Cut {}), |draft, _| {
-            write(draft)
-        })
+        .act(Run::fresh(Cut {
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }))
         .and_then(Acted::executed);
     session.branches().switch(MAIN).unwrap();
     done.unwrap().0
@@ -315,19 +378,12 @@ fn cut<P: Declares<worth_query_decl::lowering::Action, Cut>, T>(
 /// Blanks of side 1, 2 and 3.
 fn blanks<P>(session: &Session<P>) -> Vec<Id>
 where
-    P: Declares<worth_query_decl::lowering::Action, Cut> + Declares<Entity, Blank>,
+    P: worth_query_decl::lowering::ProgramScope
+        + Declares<worth_query_decl::lowering::Action, Cut>
+        + Declares<Entity, Blank>
+        + Declares<Entity, Chip>,
 {
-    cut(session, MAIN, |d| {
-        (1..=3)
-            .map(|side| {
-                d.insert(Blank {
-                    side,
-                    area: 0,
-                    total: 0,
-                })
-            })
-            .collect()
-    })
+    cut(session, MAIN, vec![CutOp::SeedThreeBlanks])
 }
 
 /// Which recipes ran in one home, in the order they finished.
@@ -383,8 +439,10 @@ impl Ran {
         asked: &Plainly,
     ) -> Result<i64, Demanded<NoRefusal>>
     where
-        P: WorthProgram + Declares<Entity, Blank>,
-        P: Declares<Query, Sided> + Declares<Producer, Plain>,
+        P: WorthProgram
+            + Declares<Entity, Blank>
+            + Declares<Query, Sided>
+            + Declares<Producer, Plain>,
         W: WorthProducer<Refusal = NoRefusal> + Uses<Plain>,
     {
         Ok(match asked {

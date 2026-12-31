@@ -143,28 +143,21 @@ fn exchange(
         .0;
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
-    let (members, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let frame = d.insert(Frame { revision: 0 })?;
-            let mut members = Vec::new();
-            for position in 0..=2 {
-                members.push(d.insert(Member {
-                    frame,
-                    position,
-                    bias: 0,
-                })?);
-            }
-            Ok(members)
-        })
+    let members = s
+        .act(Run::fresh(Edit {
+            op: TargetEditOp::SeedMembers { count: 3 },
+        }))
         .and_then(Acted::executed)
-        .unwrap();
+        .unwrap()
+        .0
+        .members;
     let advance = |step| {
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            for &id in &members {
-                d.set(id, Member::BIAS, step)?;
-            }
-            Ok(())
-        })
+        s.act(Run::fresh(Edit {
+            op: TargetEditOp::SetBiases {
+                biases: vec![step; members.len()],
+                members: members.clone(),
+            },
+        }))
         .and_then(Acted::executed)
     };
     advance(1).unwrap();

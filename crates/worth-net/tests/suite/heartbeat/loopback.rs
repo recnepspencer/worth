@@ -1,6 +1,6 @@
 use super::*;
 use std::io::Read;
-use worth_query_ops::{OpsDraftAdvancedExt, PinnedSnapshotOpsExt};
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 fn receive(c: &mut Client, socket: &mut std::net::TcpStream) -> Test<Option<(u64, ReportStatus)>> {
     let mut buf = [0; 4096];
@@ -59,15 +59,19 @@ fn loopback_heartbeats_cost_no_wal_and_gate_a_durable_placement() -> Test {
             0
         );
         assert_eq!(planner.pin()?.commit(), head);
-        let (grant, _) = planner
-            .act(Run::fresh(w.worker, Place {}), |d, _| {
-                let Health(free) = d.require_fresh::<Health>(w.worker)?;
-                if free < 1000 {
-                    return Err(worth_query_host::Error::observation_unavailable());
-                }
-                d.acquire_lease(w.worker, w.worker, None, Duration::from_secs(5))
-            })?
-            .executed()?;
+        let PlaceOut::Leased(grant) = planner
+            .act(Run::fresh(Place {
+                op: PlaceOp::LeaseIfFresh {
+                    worker: InlineBytes::new(w.worker.to_le_bytes())?,
+                    min_free: 1000,
+                    secs: 5,
+                },
+            }))?
+            .executed()?
+            .0
+        else {
+            return Err("expected lease".into());
+        };
         assert_eq!(grant.generation, 1);
         assert_eq!(
             planner.pin().and_then(|pin| pin.lease(w.worker))?,

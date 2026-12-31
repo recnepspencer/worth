@@ -9,8 +9,8 @@ use worth_query_host::PinnedSnapshot;
 
 use super::super::fixture::text;
 use super::program::{
-    act, home, member, open_account, open_hub, Account, Bank, Beyond, Headroom, HeadroomAnyField,
-    Overreach, Teller, NORTH, TELLER,
+    act_teller, home, member, open_account, open_hub, Account, Bank, BankHooks, BankOp, Beyond,
+    Headroom, HeadroomAnyField, Overreach, NORTH, TELLER,
 };
 
 /// The report over `accounts`, one question per account.
@@ -45,7 +45,14 @@ fn a_field_footprint_memo_is_moved_only_by_its_fields() {
         [400, 400]
     );
 
-    act::<Teller, _>(&teller, |w| w.set(ada, Account::LABEL, text("ada prime"))).unwrap();
+    act_teller(
+        &teller,
+        [BankOp::SetAccountLabel {
+            account: ada,
+            label: text("ada prime"),
+        }],
+    )
+    .unwrap();
     let before = worth_query_ops::OpsHome::new(&home).memo_stats().unwrap();
     assert_eq!(
         report::<Headroom>(&teller.pin().unwrap(), &accounts),
@@ -66,7 +73,14 @@ fn a_field_footprint_memo_is_moved_only_by_its_fields() {
         (2, 0)
     );
 
-    act::<Teller, _>(&teller, |w| w.set(bea, Account::CREDIT_LIMIT, 900)).unwrap();
+    act_teller(
+        &teller,
+        [BankOp::SetAccountCreditLimit {
+            account: bea,
+            credit_limit: 900,
+        }],
+    )
+    .unwrap();
     let before = worth_query_ops::OpsHome::new(&home).memo_stats().unwrap();
     assert_eq!(
         report::<Headroom>(&teller.pin().unwrap(), &accounts),
@@ -78,7 +92,14 @@ fn a_field_footprint_memo_is_moved_only_by_its_fields() {
         (1, 1),
         "a limit change re-runs exactly that account's reading"
     );
-    act::<Teller, _>(&teller, |w| w.add(ada, Account::BALANCE, 50)).unwrap();
+    act_teller(
+        &teller,
+        [BankOp::AddAccountBalance {
+            account: ada,
+            delta: 50,
+        }],
+    )
+    .unwrap();
     assert_eq!(
         report::<Headroom>(&teller.pin().unwrap(), &accounts),
         [350, 800]
@@ -117,6 +138,7 @@ fn persisted_headroom_survives_reopen_and_only_reuses_unchanged_disclosed_fields
             RamMedia::new(&disk),
             config,
         ))
+        .provide(BankHooks::default())
         .open()
         .unwrap()
         .0
@@ -155,7 +177,14 @@ fn persisted_headroom_survives_reopen_and_only_reuses_unchanged_disclosed_fields
     let all = stats(None);
     for label in ["ada", "renamed"] {
         if label != "ada" {
-            act::<Teller, _>(&teller, |w| w.set(account, Account::LABEL, text(label))).unwrap();
+            act_teller(
+                &teller,
+                [BankOp::SetAccountLabel {
+                    account,
+                    label: text(label),
+                }],
+            )
+            .unwrap();
         }
         let result = headroom(&home, &teller);
         assert_eq!(result, 400);
@@ -171,7 +200,14 @@ fn persisted_headroom_survives_reopen_and_only_reuses_unchanged_disclosed_fields
     );
     assert_eq!(stats(None).since(all).unwrap(), hits);
     for limit in [900, 700, 500] {
-        act::<Teller, _>(&teller, |w| w.set(account, Account::CREDIT_LIMIT, limit)).unwrap();
+        act_teller(
+            &teller,
+            [BankOp::SetAccountCreditLimit {
+                account,
+                credit_limit: limit,
+            }],
+        )
+        .unwrap();
         let result = headroom(&home, &teller);
         assert_eq!(result, limit - 100);
     }

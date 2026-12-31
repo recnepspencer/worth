@@ -1,7 +1,7 @@
 //! Delete a sibling during refresh, after the initial viewer decision.
 //! The stale model must clear and rearm the same subscription on every turn.
 use super::governed_home::{
-    administrator, allow, register, Edit, Gov, Item, HOME, OPEN, ROWS, START,
+    administrator, allow, register, Gov, InsertItem, HOME, OPEN, ROWS, START,
 };
 use super::matrix_run::run_matrix;
 use dst_court::{Matrix, Rng};
@@ -59,9 +59,11 @@ impl Clock for Interleave {
 }
 
 fn publish(s: &Session<Gov>, amount: i64) {
-    s.act(Run::fresh(s.principal(), Edit {}), |w, _| {
-        w.insert(Item { amount, cost: 1 })
-    })
+    s.act(Run::fresh(InsertItem {
+        scope: 0,
+        amount,
+        cost: 1,
+    }))
     .and_then(Acted::executed)
     .expect("commit");
 }

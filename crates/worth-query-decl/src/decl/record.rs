@@ -68,6 +68,23 @@ pub enum Permanent {}
 /// [`RecordExpiry::Expiring`] as the marker type for declared expiring records.
 pub enum Expiring {}
 
+/// Which write plane owns a keyed record: declared actions (`Draft`) or
+/// home governance (`Home::govern`), never both.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum RecordWriter {
+    /// Written by declared actions through `Draft` (never `Home::govern`).
+    #[default]
+    Action,
+    /// Written by home governance through `Home::govern` (never ordinary actions).
+    Governance,
+}
+
+/// [`RecordWriter::Action`] as the marker type for action-written records.
+pub enum ActionWritten {}
+
+/// [`RecordWriter::Governance`] as the marker type for governance-written records.
+pub enum GovernanceWritten {}
+
 /// The declaration of one record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RecordDecl {
@@ -76,6 +93,7 @@ pub struct RecordDecl {
     placement: RecordPlacement,
     access: RecordAccess,
     expiry: RecordExpiry,
+    writer: RecordWriter,
     fields: &'static [FieldDecl],
     indexes: &'static [IndexDecl],
 }
@@ -88,6 +106,7 @@ impl RecordDecl {
             placement: RecordPlacement::Aspect { of },
             access: RecordAccess::BranchRead,
             expiry: RecordExpiry::Permanent,
+            writer: RecordWriter::Action,
             fields: &[],
             indexes: &[],
         }
@@ -105,9 +124,22 @@ impl RecordDecl {
             placement: RecordPlacement::Keyed { scope, key },
             access: RecordAccess::BranchRead,
             expiry: RecordExpiry::Permanent,
+            writer: RecordWriter::Action,
             fields: &[],
             indexes: &[],
         }
+    }
+
+    /// Written by home governance (`Home::govern`), never ordinary actions.
+    pub const fn governed(self) -> Self {
+        Self {
+            writer: RecordWriter::Governance,
+            ..self
+        }
+    }
+
+    pub const fn writer(&self) -> RecordWriter {
+        self.writer
     }
 
     /// Only the actions declaring the record read it.
@@ -197,6 +229,8 @@ pub trait WorthRecord: WorthRow {
     type Access;
     /// [`Permanent`] or [`Expiring`], as [`RecordDecl::expiry`] states.
     type Expiry;
+    /// [`ActionWritten`] or [`GovernanceWritten`], as [`RecordDecl::writer`] states.
+    type Writer;
     #[doc(hidden)]
     fn encode_record_key(key: &Self::Key) -> Result<Vec<worth_value::Value>, Error>;
 }
@@ -210,7 +244,7 @@ mod platform {
 /// Only the platform's permanent, owned ledger can receive a host grant.
 // v2-guard: law-trait
 pub trait PlatformRecord:
-    WorthRecord<Expiry = Permanent, Access = Owned> + platform::Eligible
+    WorthRecord<Expiry = Permanent, Access = Owned, Writer = GovernanceWritten> + platform::Eligible
 {
 }
 impl PlatformRecord for crate::decl::JobRun {}

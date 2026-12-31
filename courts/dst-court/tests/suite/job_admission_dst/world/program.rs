@@ -55,24 +55,117 @@ pub struct Rendering {
 #[worth(name = "desk.renderings", from = Rendering, ability = Read, order_by(quote))]
 pub struct Renderings;
 
-/// Asks for a job's answer and dispatches it in the same commit.
-#[derive(WorthAction)]
-#[worth(name = "desk.request", writes(Rendering, Mesh, JobRun), effect = external)]
-pub struct Request {}
+#[worth_query_host::action(name = "desk.insert_quote", writes(Quote))]
+pub fn insert_quote(
+    d: &mut worth_query_host::Draft<'_, Desk, InsertQuote>,
+    number: u64,
+) -> Result<EntityRef<Quote>, worth_query_host::Error> {
+    d.in_scope(SCOPE).insert(Quote { number })
+}
 
-/// Edits what the desk asks about.
-#[derive(WorthAction)]
-#[worth(name = "desk.edit", writes(Quote, Model))]
-pub struct Edit {}
+#[worth_query_host::action(name = "desk.set_quote_number", writes(Quote::NUMBER))]
+pub fn set_quote_number(
+    d: &mut worth_query_host::Draft<'_, Desk, SetQuoteNumber>,
+    quote: EntityRef<Quote>,
+    number: u64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(quote, Quote::NUMBER, number)
+}
+
+#[worth_query_host::action(name = "desk.insert_model", writes(Model))]
+pub fn insert_model(
+    d: &mut worth_query_host::Draft<'_, Desk, InsertModel>,
+    count: u32,
+) -> Result<EntityRef<Model>, worth_query_host::Error> {
+    d.in_scope(SCOPE).insert(Model { count })
+}
+
+#[worth_query_host::action(
+    name = "desk.request_render",
+    subject = quote,
+    writes(Rendering),
+    effect = external,
+    with = worth_jobs::JobDispatcher<Desk>
+)]
+pub fn request_render(
+    d: &mut worth_query_host::Draft<'_, Desk, RequestRender>,
+    dispatcher: &worth_jobs::JobDispatcher<Desk>,
+    quote: EntityRef<Quote>,
+    agent_bytes: [u8; 16],
+    delegated: bool,
+    staged: bool,
+) -> Result<JobId, Error> {
+    let agent = EntityId::from_le_bytes(agent_bytes);
+    let authority = if delegated {
+        JobAuthority::Delegated {
+            agent,
+            grant: worth_query_host::grant_named(b"bot<-ana"),
+            target: GrantTarget::Scope(SCOPE),
+        }
+    } else {
+        JobAuthority::Workload(agent)
+    };
+    let options = JobOptions {
+        authority,
+        timeout: Duration::from_micros(LEASE.unsigned_abs()),
+        max_attempts: MAX_ATTEMPTS,
+    };
+    let asked = d.request_answer::<Rendering>(quote)?;
+    if staged {
+        dispatcher.dispatch::<Staged>(d, &asked, options)
+    } else {
+        dispatcher.dispatch::<Render>(d, &asked, options)
+    }
+}
+
+#[worth_query_host::action(
+    name = "desk.request_solve",
+    subject = model,
+    writes(Mesh),
+    effect = external,
+    with = worth_jobs::JobDispatcher<Desk>
+)]
+pub fn request_solve(
+    d: &mut worth_query_host::Draft<'_, Desk, RequestSolve>,
+    dispatcher: &worth_jobs::JobDispatcher<Desk>,
+    model: EntityRef<Model>,
+    agent_bytes: [u8; 16],
+) -> Result<JobId, Error> {
+    let options = JobOptions {
+        authority: JobAuthority::Workload(EntityId::from_le_bytes(agent_bytes)),
+        timeout: Duration::from_secs(60),
+        max_attempts: 3,
+    };
+    let asked = d.request_answer::<Mesh>(model)?;
+    dispatcher.dispatch::<Solve>(d, &asked, options)
+}
 
 worth_program! {
     pub struct Desk;
     name: "desk",
     version: 1,
-
-
-
-    declare: [Quote, Rendering, Model, Mesh, Block, Request, Edit, JobRun, Renderings, Meshes, Blocks, JobDispatch<Render>, JobDispatch<Staged>, JobDispatch<Solve>, Brief, Grid],
+    resources: [worth_jobs::JobDispatcher<Desk>],
+    declare: [
+        Quote,
+        Rendering,
+        Model,
+        Mesh,
+        Block,
+        InsertQuote,
+        SetQuoteNumber,
+        InsertModel,
+        RequestRender,
+        RequestSolve,
+        JobRun,
+        Renderings,
+        Meshes,
+        Blocks,
+        JobDispatch<Render>,
+        JobDispatch<Staged>,
+        JobDispatch<Solve>,
+        Brief,
+        Grid,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -108,6 +201,7 @@ impl WorthJob for Staged {
 /// The desk's home on `disk`, not yet open, with the checks of its answers.
 pub fn desk(media: RamMedia, config: HomeConfig) -> HomeBuilder<Desk> {
     worth_query_open::HomeBuilder::new(media, config)
+        .provide_from(worth_jobs::JobDispatcher::open)
         .bind_recipe::<Brief>(Brief::evaluate)
         .bind_recipe::<Grid>(Grid::evaluate)
         .bind_answer_check::<Rendering>(|_, _, _, _| Ok(()))

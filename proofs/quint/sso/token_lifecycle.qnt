@@ -52,7 +52,7 @@
 //   rotate_refresh, logout, logout_everywhere, revocation_epoch,
 //   is_family_active;
 // - crates/worth-sso/src/identity/codes.rs: issue_code, exchange_code;
-// - crates/worth-sso/src/identity/ledger.rs: ended, end, Chain;
+// - crates/worth-sso/src/identity/ledger.rs: ended, end_action, Chain;
 // - crates/worth-sso/src/identity/subjects.rs: deactivate_subject,
 //   require_active;
 // - crates/worth-sso/src/identity/revocation.rs: RevocationView;
@@ -429,7 +429,7 @@ module TokenLifecycleTrace {
 //   `FederatedRevocationCache::apply` in crates/worth-sso/src/federation/cache.rs
 // - PrunesEarly: each expiring revocation entry keeps an ended family until
 //   every access token it issued has expired.
-//   `end_all` in crates/worth-sso/src/identity/ledger.rs and `publish_in` in
+//   `end_all_action` / `end_all_gov` in crates/worth-sso/src/identity/ledger.rs and `publish_in` in
 //   crates/worth-sso/src/identity/watermark.rs
 // - PartialEpochInstall: a multi-page epoch commits only once every page of
 //   it arrived. `FederatedRevocationCache::apply_page` in
@@ -441,7 +441,7 @@ module TokenLifecycleTrace {
 //
 // Modeled Rust paths:
 // - crates/worth-sso/src/identity/watermark.rs: publish_watermark, publish_in;
-// - crates/worth-sso/src/identity/ledger.rs: end_all, sign_out;
+// - crates/worth-sso/src/identity/ledger.rs: end_all_action, end_all_gov, sign_out_action, sign_out_gov;
 // - crates/worth-sso/src/federation/cache.rs: FederatedRevocationCache::
 //   apply, apply_page, admit, health, fresh_until;
 // - crates/worth-sso/src/identity/sessions.rs: rotate_refresh, logout.

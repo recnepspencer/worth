@@ -13,14 +13,14 @@ use worth_query_ops::{OpsLiveExt, OpsSessionExt};
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
-    WorthAction, WorthEntity, WorthQuery,
+    WorthEntity, WorthQuery,
 };
-use worth_query_host::{Acted, Frame, GrantTarget, Pace, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Frame, GrantTarget, Pace, Run, Session, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{
-    config, config_at, grant, open_on, principal, text, Edit, Held, RefusedReads, Seen, Unit,
-    EDITOR, SCOPE, VIEWER,
+    config, config_at, grant, open_on, principal, text, Held, RefusedReads, Seen, Unit, EDITOR,
+    SCOPE, VIEWER,
 };
 
 /// A marker whose one field is optional and open.
@@ -55,9 +55,25 @@ pub struct Pins;
 #[worth(name = "beacon.seals", from = Seal, public)]
 pub struct Seals;
 
-#[derive(WorthAction)]
-#[worth(name = "beacon.place", writes(Marker, Pin, Seal))]
-pub struct Place {}
+#[worth_query_host::action(name = "beacon.place", writes(Marker, Pin, Seal))]
+pub fn place_all(w: &mut Draft<'_, Beacons, PlaceAll>, scope: ScopeKey) -> Result<Placed, Error> {
+    let marker = w.in_scope(scope).insert(Marker { note: None })?;
+    let pin = w.in_scope(scope).insert(Pin {})?;
+    let seal = w.in_scope(scope).insert(Seal { level: 3 })?;
+    Ok((marker, pin, seal))
+}
+
+#[worth_query_host::action(name = "beacon.remove", writes(Marker, Pin, Seal))]
+pub fn remove_all(
+    w: &mut Draft<'_, Beacons, RemoveAll>,
+    marker: EntityRef<Marker>,
+    pin: EntityRef<Pin>,
+    seal: EntityRef<Seal>,
+) -> Result<(), Error> {
+    w.delete(marker)?;
+    w.delete(pin)?;
+    w.delete(seal)
+}
 
 worth_program! {
     pub struct Beacons;
@@ -65,7 +81,7 @@ worth_program! {
 
 
 
-    declare: [Marker, Pin, Seal, Place, Markers, Pins, Seals],
+    declare: [Marker, Pin, Seal, PlaceAll, RemoveAll, Markers, Pins, Seals],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -97,12 +113,7 @@ type Placed = (EntityRef<Marker>, EntityRef<Pin>, EntityRef<Seal>);
 /// Places a marker with no field set, a pin and a seal in `scope`.
 fn place(editor: &Session<Beacons>, scope: ScopeKey) -> Placed {
     editor
-        .act(Run::fresh(editor.principal(), Place {}), |w, _| {
-            let marker = w.in_scope(scope).insert(Marker { note: None })?;
-            let pin = w.in_scope(scope).insert(Pin {})?;
-            let seal = w.in_scope(scope).insert(Seal { level: 3 })?;
-            Ok((marker, pin, seal))
-        })
+        .act(Run::fresh(PlaceAll { scope }))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -110,11 +121,7 @@ fn place(editor: &Session<Beacons>, scope: ScopeKey) -> Placed {
 
 fn remove(editor: &Session<Beacons>, (marker, pin, seal): Placed) {
     editor
-        .act(Run::fresh(editor.principal(), Place {}), |w, _| {
-            w.delete(marker)?;
-            w.delete(pin)?;
-            w.delete(seal)
-        })
+        .act(Run::fresh(RemoveAll { marker, pin, seal }))
         .and_then(Acted::executed)
         .unwrap();
 }
@@ -227,13 +234,15 @@ fn watched_past(switches: bool, nth: u64) -> (Option<bool>, [bool; 2]) {
         watcher.branches().switch(side).unwrap();
     } else {
         editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.put_record(Unit {
-                    code: text("mm"),
-                    per_metre: 1000,
-                    supplier: None,
-                })
-            })
+            .act(Run::fresh(crate::suite::fixture::EditCad {
+                batch: crate::suite::fixture::CadOps {
+                    ops: vec![crate::suite::fixture::CadOp::PutUnit {
+                        code: text("mm"),
+                        per_metre: 1000,
+                        supplier: None,
+                    }],
+                },
+            }))
             .and_then(Acted::executed)
             .unwrap();
     }

@@ -3,7 +3,7 @@ use super::fixture::{config, principal, Ordinal, OWNER};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, BranchProtection, EntityRef, RebacPolicy, SpatialBox,
-    WorthAction, WorthEntity, WorthIndex, WorthProducer, WorthReads,
+    WorthEntity, WorthIndex, WorthProducer, WorthReads,
 };
 use worth_query_host::{Acted, Run, MAIN};
 use worth_query_open::{ProducerReads, RamDisk, RamMedia};
@@ -62,9 +62,17 @@ pub struct Shared;
 #[derive(WorthProducer)]
 #[worth(name="example.agreement", subject=Proposal, output=bool, includes(Peers), uses(Shared))]
 pub struct Agreement;
-#[derive(WorthAction)]
-#[worth(name = "example.edit", writes(Contribution, Definition))]
-pub struct Edit {}
+#[worth_query_host::action(name = "example.contribute", writes(Contribution, Definition))]
+pub fn contribute(
+    d: &mut worth_query_host::Draft<'_, Buckets, Contribute>,
+    definition: EntityRef<Definition>,
+    left: bool,
+) -> Result<EntityRef<Contribution>, worth_query_host::Error> {
+    if left {
+        d.set(definition, Definition::ACTIVE, true)?;
+    }
+    d.insert(Contribution { definition, left })
+}
 
 // Its footprint enables preview filtering even though this table is empty.
 #[derive(WorthEntity)]
@@ -78,13 +86,27 @@ pub struct Other {
         rank=Other::RANK, owner=Other::DEFINITION)]
 pub struct Extra;
 
+#[worth_query_host::action(name = "buckets.insert_definition", writes(Definition))]
+pub fn insert_definition(
+    d: &mut worth_query_host::Draft<'_, Buckets, InsertDefinition>,
+    scope: Option<u64>,
+    active: bool,
+) -> Result<worth_query_decl::EntityRef<Definition>, worth_query_host::Error> {
+    match scope {
+        Some(s) => d
+            .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(s))
+            .insert(Definition { active }),
+        None => d.insert(Definition { active }),
+    }
+}
+
 worth_program! {
     pub struct Buckets;
     name:"buckets",
 
 
 
-    declare: [Intervals,Starts,Areas,Positions,Tags, Other,Contribution,Definition,Proposal, Extra,Scatter,Shared,Agreement, Edit],
+    declare: [Intervals,Starts,Areas,Positions,Tags, Other,Contribution,Definition,Proposal, Extra,Scatter,Shared,Agreement, Contribute, InsertDefinition],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -176,21 +198,17 @@ fn review(probe: Probe) {
         .protect(MAIN, BranchProtection::open())
         .unwrap();
     let (definition, _) = actor
-        .act(Run::fresh(actor.principal(), Edit {}), |d, _| {
-            d.insert(Definition { active: false })
-        })
+        .act(Run::fresh(InsertDefinition {
+            scope: None,
+            active: false,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let source = actor.branches().create("other").unwrap();
     for (branch, left) in [(MAIN, true), (source, false)] {
         actor.branches().switch(branch).unwrap();
         actor
-            .act(Run::fresh(definition, Edit {}), |d, _| {
-                if left {
-                    d.put(definition, Definition { active: true })?;
-                }
-                d.insert(Contribution { definition, left })
-            })
+            .act(Run::fresh(Contribute { definition, left }))
             .and_then(Acted::executed)
             .unwrap();
     }

@@ -31,9 +31,10 @@ pub struct RawIcsPayload(pub Vec<u8>);
 /// The desk as the version-2 build declared it.
 mod earlier {
     use worth_query_decl::{
-        worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction,
+        worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy,
         WorthBinaryValue, WorthEntity,
     };
+    use worth_query_host::{Draft, Error};
 
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
     #[worth(name = "workshop.inspection", version = 2)]
@@ -52,9 +53,19 @@ mod earlier {
         pub invite: super::RawIcsPayload,
     }
 
-    #[derive(WorthAction)]
-    #[worth(name = "workshop.book", writes(Bay))]
-    pub struct Book {}
+    #[worth_query_host::action(name = "workshop.book", writes(Bay))]
+    pub fn book(
+        w: &mut Draft<'_, Bays, Book>,
+        label: BoundedString<16>,
+        inspection: Inspection,
+        invite: super::RawIcsPayload,
+    ) -> Result<EntityRef<Bay>, Error> {
+        w.insert(Bay {
+            label,
+            inspection,
+            invite,
+        })
+    }
 
     worth_program! {
         pub struct Bays;
@@ -69,9 +80,10 @@ mod earlier {
 /// inspector, unknown (zero) for every inspection recorded before.
 mod current {
     use worth_query_decl::{
-        worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction,
+        worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy,
         WorthBinaryValue, WorthEntity,
     };
+    use worth_query_host::{Draft, Error};
 
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
     #[worth(name = "workshop.inspection", version = 3)]
@@ -92,9 +104,21 @@ mod current {
         pub invite: super::RawIcsPayload,
     }
 
-    #[derive(WorthAction)]
-    #[worth(name = "workshop.book", writes(Bay))]
-    pub struct Book {}
+    #[worth_query_host::action(name = "workshop.book", writes(Bay))]
+    pub fn book(
+        w: &mut Draft<'_, Bays, Book>,
+        bay: EntityRef<Bay>,
+        label: Option<BoundedString<16>>,
+        inspection: Option<Inspection>,
+    ) -> Result<(), Error> {
+        if let Some(label) = label {
+            w.set(bay, Bay::LABEL, label)?;
+        }
+        if let Some(inspection) = inspection {
+            w.set(bay, Bay::INSPECTION, inspection)?;
+        }
+        Ok(())
+    }
 
     worth_program! {
         pub struct Bays;
@@ -167,16 +191,14 @@ fn book_before_the_evolution(media: impl Media + 'static) -> Test<EntityId> {
         .0;
     let session = foreman(&home)?;
     let (bay, _) = session
-        .act(Run::fresh(session.principal(), earlier::Book {}), |w, _| {
-            w.insert(earlier::Bay {
-                label: BoundedString::new("bay 4")?,
-                inspection: earlier::Inspection {
-                    passed: true,
-                    torque: 85,
-                },
-                invite: RawIcsPayload(INVITE.to_vec()),
-            })
-        })
+        .act(Run::fresh(earlier::Book {
+            label: BoundedString::new("bay 4")?,
+            inspection: earlier::Inspection {
+                passed: true,
+                torque: 85,
+            },
+            invite: RawIcsPayload(INVITE.to_vec()),
+        }))
         .and_then(Acted::executed)?;
     session.branches().create("review")?;
     worth_query_ops::OpsHome::new(&home).checkpoint()?;
@@ -249,9 +271,11 @@ fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one(
     session.branches().switch(review)?;
     let east = BoundedString::new("bay 4 east")?;
     session
-        .act(Run::fresh(session.principal(), current::Book {}), |w, _| {
-            w.set(bay, current::Bay::LABEL, east.clone())
-        })
+        .act(Run::fresh(current::Book {
+            bay,
+            label: Some(east),
+            inspection: None,
+        }))
         .and_then(Acted::executed)?;
     let reviewed = session.pin()?;
     assert_eq!(reviewed.view(bay)?.inspection, defaulted(true, 85));
@@ -261,9 +285,11 @@ fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one(
         ..defaulted(true, 85)
     };
     session
-        .act(Run::fresh(session.principal(), current::Book {}), |w, _| {
-            w.set(bay, current::Bay::INSPECTION, signed.clone())
-        })
+        .act(Run::fresh(current::Book {
+            bay,
+            label: None,
+            inspection: Some(signed.clone()),
+        }))
         .and_then(Acted::executed)?;
     use worth_query_host::ReviewTarget;
     use worth_query_ops::OpsReadExt;

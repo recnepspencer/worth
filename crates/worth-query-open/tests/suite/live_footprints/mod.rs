@@ -24,9 +24,10 @@ use std::sync::Arc;
 use worth_query_decl::lowering::{FieldRef, WorthQuery};
 use worth_query_decl::{
     lowering::DisclosedField, lowering::WritableField, worth_program, BoundedString,
-    BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthQuery,
+    BranchAuthorization, EntityId, EntityRef, RebacPolicy, ScopeKey, WorthBinaryValue, WorthEntity,
+    WorthQuery,
 };
-use worth_query_host::{Acted, Draft, Home, Live, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Home, Live, Run, Session, SnapshotRead};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::fixture::{clock, principal, text, Held, EDITOR, HOME, VIEWER};
@@ -142,9 +143,192 @@ pub struct MemberCode;
 #[worth(name = "ledger.codes", from = Account, public, order_by(code), select(code))]
 pub struct Codes;
 
-#[derive(WorthAction)]
-#[worth(name = "ledger.edit", writes(Account, Customer, Sheet, Member, Entry))]
-pub struct Edit {}
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "ledger.op")]
+#[repr(u8)]
+pub enum LedgerOp {
+    InsertAccount {
+        scope: Option<u64>,
+        label: BoundedString<32>,
+        rank: i64,
+        code: i64,
+    } = 1,
+    FillAccounts {
+        count: i64,
+    } = 2,
+    SetAccountLabel {
+        row: EntityRef<Account>,
+        value: BoundedString<32>,
+    } = 3,
+    SetAccountRank {
+        row: EntityRef<Account>,
+        value: i64,
+    } = 4,
+    SetAccountNote {
+        row: EntityRef<Account>,
+        value: BoundedString<64>,
+    } = 5,
+    SetAccountRisk {
+        row: EntityRef<Account>,
+        value: i64,
+    } = 6,
+    SetAccountCode {
+        row: EntityRef<Account>,
+        value: i64,
+    } = 7,
+    SetAccountOpen {
+        row: EntityRef<Account>,
+        value: i64,
+    } = 8,
+    DeleteAccount {
+        row: EntityRef<Account>,
+    } = 9,
+    InsertCustomer {
+        name: BoundedString<32>,
+    } = 10,
+    InsertSheets {
+        prefix: BoundedString<16>,
+        count: i64,
+    } = 11,
+    InsertEntry {
+        amount: i64,
+        label: BoundedString<32>,
+        tags: std::collections::BTreeSet<i64>,
+        risk: i64,
+    } = 12,
+    SetEntryAmount {
+        row: EntityRef<Entry>,
+        value: i64,
+    } = 13,
+    SetEntryLabel {
+        row: EntityRef<Entry>,
+        value: BoundedString<32>,
+    } = 14,
+    SetEntryTags {
+        row: EntityRef<Entry>,
+        value: std::collections::BTreeSet<i64>,
+    } = 15,
+    SetEntryRisk {
+        row: EntityRef<Entry>,
+        value: i64,
+    } = 16,
+    PlaceMember {
+        scope: Option<u64>,
+        who: EntityId,
+        code: i64,
+        rank: i64,
+    } = 17,
+    DeleteMember {
+        row: EntityRef<Member>,
+    } = 18,
+    MoveMemberScope {
+        row: EntityRef<Member>,
+        scope: u64,
+    } = 19,
+    SetMemberRank {
+        row: EntityRef<Member>,
+        value: i64,
+    } = 20,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct LedgerResult {
+    pub accounts: Vec<EntityRef<Account>>,
+    pub entries: Vec<EntityRef<Entry>>,
+    pub members: Vec<EntityRef<Member>>,
+}
+
+#[worth_query_host::action(name = "ledger.edit", writes(Account, Customer, Sheet, Member, Entry))]
+pub fn edit(
+    d: &mut Draft<'_, Ledger, Edit>,
+    ops: worth_query_decl::BoundedVec<LedgerOp, 4096>,
+) -> Result<LedgerResult, Error> {
+    use worth_query_ops::OpsDraftAdvancedExt;
+    let mut out = LedgerResult::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            LedgerOp::InsertAccount {
+                scope,
+                label,
+                rank,
+                code,
+            } => {
+                let row = Account {
+                    label,
+                    rank,
+                    note: text("quiet"),
+                    risk: 5,
+                    code,
+                    open: 1,
+                };
+                let id = match scope {
+                    Some(raw) => d.in_scope(ScopeKey::__from_raw_storage(raw)).insert(row)?,
+                    None => d.insert(row)?,
+                };
+                out.accounts.push(id);
+            }
+            LedgerOp::FillAccounts { count } => {
+                for rank in 0..count {
+                    out.accounts
+                        .push(d.insert(account(&format!("a{rank}"), rank))?);
+                }
+            }
+            LedgerOp::SetAccountLabel { row, value } => d.set(row, Account::LABEL, value)?,
+            LedgerOp::SetAccountRank { row, value } => d.set(row, Account::RANK, value)?,
+            LedgerOp::SetAccountNote { row, value } => d.set(row, Account::NOTE, value)?,
+            LedgerOp::SetAccountRisk { row, value } => d.set(row, Account::RISK, value)?,
+            LedgerOp::SetAccountCode { row, value } => d.set(row, Account::CODE, value)?,
+            LedgerOp::SetAccountOpen { row, value } => d.set(row, Account::OPEN, value)?,
+            LedgerOp::DeleteAccount { row } => d.delete(row)?,
+            LedgerOp::InsertCustomer { name } => {
+                d.insert(Customer { name })?;
+            }
+            LedgerOp::InsertSheets { prefix, count } => {
+                for at in 0..count {
+                    d.insert(Sheet::titled(&format!("{prefix}{at:02}")))?;
+                }
+            }
+            LedgerOp::InsertEntry {
+                amount,
+                label,
+                tags,
+                risk,
+            } => {
+                out.entries.push(d.insert(Entry {
+                    amount,
+                    label,
+                    tags,
+                    risk,
+                })?);
+            }
+            LedgerOp::SetEntryAmount { row, value } => d.set(row, Entry::AMOUNT, value)?,
+            LedgerOp::SetEntryLabel { row, value } => d.set(row, Entry::LABEL, value)?,
+            LedgerOp::SetEntryTags { row, value } => d.set(row, Entry::TAGS, value)?,
+            LedgerOp::SetEntryRisk { row, value } => d.set(row, Entry::RISK, value)?,
+            LedgerOp::PlaceMember {
+                scope,
+                who,
+                code,
+                rank,
+            } => {
+                let row = Member { code, rank };
+                let id = match scope {
+                    Some(raw) => d
+                        .in_scope(ScopeKey::__from_raw_storage(raw))
+                        .place_principal(who, row)?,
+                    None => d.place_principal(who, row)?,
+                };
+                out.members.push(id);
+            }
+            LedgerOp::DeleteMember { row } => d.delete(row)?,
+            LedgerOp::MoveMemberScope { row, scope } => {
+                d.move_scope(row, ScopeKey::__from_raw_storage(scope))?;
+            }
+            LedgerOp::SetMemberRank { row, value } => d.set(row, Member::RANK, value)?,
+        }
+    }
+    Ok(out)
+}
 
 #[derive(worth_query_decl::WorthIndex)]
 #[worth(name = "ledger.by_code", on = Account, ordered(code))]
@@ -221,22 +405,28 @@ pub fn account(label: &str, rank: i64) -> Account {
     }
 }
 
-/// Runs `edit` as one commit of `session`.
-pub fn commit<R>(
-    session: &Session<Ledger>,
-    mut edit: impl FnMut(&mut Draft<'_, Ledger, Edit>) -> Result<R, worth_query_host::Error>,
-) -> R {
+/// Runs `ops` as one commit of `session`.
+pub fn apply(session: &Session<Ledger>, ops: Vec<LedgerOp>) -> LedgerResult {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-            edit(draft)
-        })
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0
 }
 
 pub fn insert(session: &Session<Ledger>, label: &str, rank: i64) -> EntityRef<Account> {
-    commit(session, |w| w.insert(account(label, rank)))
+    apply(
+        session,
+        vec![LedgerOp::InsertAccount {
+            scope: None,
+            label: text(label),
+            rank,
+            code: 1,
+        }],
+    )
+    .accounts[0]
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -260,13 +450,14 @@ pub fn with_entry_patches(
         viewer,
         ..
     } = world();
-    let entry = || Entry {
+    let entry_op = || LedgerOp::InsertEntry {
         amount: 1,
         label: text("old"),
         tags: [1].into(),
         risk: 5,
     };
-    let (row, other) = commit(&editor, |w| Ok((w.insert(entry())?, w.insert(entry())?)));
+    let entries = apply(&editor, vec![entry_op(), entry_op()]).entries;
+    let (row, other) = (entries[0], entries[1]);
     home.govern(|tx| {
         tx.grant(&Grant::deny(
             worth_query_host::grant_named(b"private"),
@@ -284,18 +475,35 @@ pub fn with_entry_patches(
         assert_eq!(page.rows().len(), 1);
         (index, live)
     });
-    commit(&editor, |w| {
-        w.set(row, Entry::AMOUNT, 42)?;
-        w.set(row, Entry::LABEL, text("updated"))?;
-        w.set(row, Entry::TAGS, [1, 2].into())
-    });
+    apply(
+        &editor,
+        vec![
+            LedgerOp::SetEntryAmount { row, value: 42 },
+            LedgerOp::SetEntryLabel {
+                row,
+                value: text("updated"),
+            },
+            LedgerOp::SetEntryTags {
+                row,
+                value: [1, 2].into(),
+            },
+        ],
+    );
     let patches = twins.each_mut().map(|(index, live)| {
         if *index == 1 {
             match edit {
                 Intervening::None => {}
-                Intervening::WithheldField => commit(&editor, |w| w.set(row, Entry::RISK, 9)),
+                Intervening::WithheldField => {
+                    apply(&editor, vec![LedgerOp::SetEntryRisk { row, value: 9 }]);
+                }
                 Intervening::HiddenRow => {
-                    commit(&editor, |w| w.set(other, Entry::LABEL, text("private")))
+                    apply(
+                        &editor,
+                        vec![LedgerOp::SetEntryLabel {
+                            row: other,
+                            value: text("private"),
+                        }],
+                    );
                 }
             }
         }
@@ -314,24 +522,54 @@ pub fn with_entry_patches(
 
 /// Inserts `count` accounts ranked `0..count` in one commit.
 pub fn fill(session: &Session<Ledger>, count: i64) -> Vec<EntityRef<Account>> {
-    commit(session, |w| {
-        (0..count)
-            .map(|rank| w.insert(account(&format!("a{rank}"), rank)))
-            .collect()
-    })
+    apply(session, vec![LedgerOp::FillAccounts { count }]).accounts
+}
+
+pub trait AccountFieldOp<const F: u16>: Sized {
+    fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp;
+}
+
+impl AccountFieldOp<{ Account::LABEL.position() }> for BoundedString<32> {
+    fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp {
+        LedgerOp::SetAccountLabel { row, value: self }
+    }
+}
+impl AccountFieldOp<{ Account::RANK.position() }> for i64 {
+    fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp {
+        LedgerOp::SetAccountRank { row, value: self }
+    }
+}
+impl AccountFieldOp<{ Account::NOTE.position() }> for BoundedString<64> {
+    fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp {
+        LedgerOp::SetAccountNote { row, value: self }
+    }
+}
+impl AccountFieldOp<{ Account::RISK.position() }> for i64 {
+    fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp {
+        LedgerOp::SetAccountRisk { row, value: self }
+    }
+}
+impl AccountFieldOp<{ Account::CODE.position() }> for i64 {
+    fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp {
+        LedgerOp::SetAccountCode { row, value: self }
+    }
+}
+impl AccountFieldOp<{ Account::OPEN.position() }> for i64 {
+    fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp {
+        LedgerOp::SetAccountOpen { row, value: self }
+    }
 }
 
 pub fn set<T, const F: u16>(
     session: &Session<Ledger>,
     row: EntityRef<Account>,
-    field: FieldRef<Account, T, F>,
+    _field: FieldRef<Account, T, F>,
     value: T,
 ) where
-    Account: WritableField<F>,
-    T: worth_query_decl::lowering::FieldType,
+    Account: WritableField<F, Edit>,
+    T: worth_query_decl::lowering::FieldType + AccountFieldOp<F>,
 {
-    let mut value = Some(value);
-    commit(session, |w| w.set(row, field, value.take().unwrap()));
+    apply(session, vec![value.into_ledger_op(row)]);
 }
 
 /// `live` held, with the wakes its `on_dirty` delivered.

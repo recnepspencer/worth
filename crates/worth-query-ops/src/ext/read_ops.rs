@@ -5,8 +5,8 @@ use worth_exec::{CancellationSource, CancellationToken, ExecutionBudget};
 use worth_id::{CommitId, EntityId};
 use worth_query_decl::lowering::{
     Declares, Entity, FamilyAnswer, FamilyPart, FieldId, FieldRef, FieldType, Fold, FoldSubject,
-    Naming, PartKey, Producer, ReaderFold, Reduced, ReleasedFold, WorthEntity, WorthFold,
-    WorthNamingScheme, WorthRecipe,
+    Naming, PartKey, Producer, ProgramScope, ReaderFold, Reduced, ReleasedFold, WorthEntity,
+    WorthFold, WorthNamingScheme, WorthRecipe,
 };
 use worth_query_decl::{EntityRef, NamedRef};
 use worth_query_host::{Error, Home, PinnedSnapshot, Walk};
@@ -68,7 +68,7 @@ pub trait PinnedSnapshotOpsExt<P> {
         question: Option<&W::Question>,
     ) -> Result<ProducerStats, Error>
     where
-        P: Declares<Producer, W>;
+        P: ProgramScope + Declares<Producer, W>;
 
     fn aspects_read(&self) -> Result<u64, Error>;
     fn rows_projected(&self) -> u64;
@@ -132,7 +132,7 @@ pub trait PinnedSnapshotOpsExt<P> {
     fn part_ref<C: FamilyPart>(
         &self,
         owner: EntityRef<C::Owner>,
-        key: C::Key,
+        key: <C as FamilyPart>::Key,
     ) -> Result<EntityRef<C>, Error>
     where
         P: Declares<Entity, C>;
@@ -201,7 +201,7 @@ impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
         question: Option<&W::Question>,
     ) -> Result<ProducerStats, Error>
     where
-        P: Declares<Producer, W>,
+        P: ProgramScope + Declares<Producer, W>,
     {
         let core = <Home<P> as RuntimeHome<P>>::runtime_core(home);
         self.runtime_question_stats::<W>(core, question)
@@ -327,7 +327,7 @@ impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
     fn part_ref<C: FamilyPart>(
         &self,
         owner: EntityRef<C::Owner>,
-        key: C::Key,
+        key: <C as FamilyPart>::Key,
     ) -> Result<EntityRef<C>, Error>
     where
         P: Declares<Entity, C>,

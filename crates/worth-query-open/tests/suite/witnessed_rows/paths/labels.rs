@@ -30,6 +30,36 @@ pub struct Titles;
 #[worth(name = "assembly.tag_step", writes(Container, Root, Step, Tag))]
 pub struct TagStep {}
 
+impl<P: ProgramScope> worth_query_host::InstalledAction<P> for TagStep
+where
+    P: Declares<Entity, Container>
+        + Declares<Entity, Root>
+        + Declares<Entity, Step>
+        + Declares<Entity, Tag>,
+{
+    type Output = EntityRef<Root>;
+    type Refusal = worth_query_host::Error;
+
+    fn apply(
+        d: &mut worth_query_host::Draft<'_, P, Self>,
+        _: Self,
+        _: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let container = d.insert(Container { size: 3 })?;
+        let root = d.insert(Root { container })?;
+        d.insert(Step {
+            container,
+            offset: 1,
+            cost: 0,
+        })?;
+        d.insert(Tag {
+            root,
+            title: Label::new("Blue")?,
+        })?;
+        Ok(root)
+    }
+}
+
 #[derive(WorthPathProducer)]
 #[worth(name = "assembly.unlisted", root = Root, start = Root::CONTAINER,
     inward = Inner, steps = Members, row = PlacedPath, max_depth = 64, probes(Titles))]
@@ -72,20 +102,7 @@ macro_rules! probe {
                 .0;
         let who = principal(&home, "builder", EDITOR);
         let s = home.session(who).unwrap();
-        s.act(Run::fresh(who, TagStep {}), |d, _| {
-            let container = d.insert(Container { size: 3 })?;
-            let root = d.insert(Root { container })?;
-            d.insert(Step {
-                container,
-                offset: 1,
-                cost: 0,
-            })?;
-            d.insert(Tag {
-                root,
-                title: Label::new("Blue")?,
-            })?;
-            Ok(root)
-        })
+        s.act(Run::fresh(TagStep {}))
         .and_then(worth_query_host::Acted::executed)
         .map(|(root, _)| {
             let query = (root, area(7));

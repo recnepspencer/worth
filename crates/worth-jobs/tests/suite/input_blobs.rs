@@ -3,7 +3,7 @@ use super::http::server;
 use super::staging_world::{feature, Import, Staging};
 use super::worker_control::{post, Artifact};
 use super::world::{
-    config, quoted, Asks, Desk, Edit, Quote, Render, Sheet, Test, World, HOME, LEASE, SCOPE,
+    config, quoted, Asks, Desk, Quote, Render, Sheet, Test, World, HOME, LEASE, SCOPE,
 };
 use std::{fs, num::NonZeroU64, path::Path, time::Duration};
 use worth_http::WorthHttpServer;
@@ -31,14 +31,10 @@ pub(super) fn attach(
     writer.push(bytes)?;
     let ticket = writer.commit()?;
     Ok(session
-        .act(Run::fresh(w.people.ana, Edit {}), |d, _| {
-            let id = match existing {
-                Some(id) => id,
-                None => d.in_scope(SCOPE).insert(Artifact { data: None })?,
-            };
-            d.attach_blob(id, Artifact::DATA, ticket)?;
-            Ok(id)
-        })?
+        .act(Run::fresh(super::world::AttachArtifact {
+            existing,
+            staged_bytes: super::world::encode_staged(&ticket)?,
+        }))?
         .executed()?
         .0)
 }
@@ -274,9 +270,7 @@ fn hidden_missing_undeclared_and_foreign_slots_have_one_refusal() -> Test {
     }
     w.home
         .session(w.people.ana)?
-        .act(Run::fresh(w.people.ana, Edit {}), |d, _| {
-            d.set(second, Artifact::DATA, None)
-        })?
+        .act(Run::fresh(super::world::ClearArtifact { artifact: second }))?
         .executed()?;
     // The question named both files, so losing one retires all of it.
     let cleared = *leased.blobs.get(1).ok_or("second slot")?;

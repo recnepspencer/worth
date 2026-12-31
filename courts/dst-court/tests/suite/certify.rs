@@ -33,7 +33,7 @@ mod lens;
 mod told;
 
 use dst_court::{Rng, Trace};
-use worth_query_decl::lowering::{Declares, Entity, Query, WorthQuery};
+use worth_query_decl::lowering::{Declares, Entity, ProgramScope, Query, WorthQuery};
 use worth_query_host::{Home, Session};
 use worth_query_ops::{DisclosureFingerprint, MediaCounterSnapshot};
 
@@ -41,7 +41,7 @@ pub use coverage::Tally;
 pub use lens::{e, Lens, Seen};
 
 /// A live surface the kit judges, whatever query it holds.
-pub trait Judge<P> {
+pub trait Judge<P: ProgramScope> {
     fn judge(&mut self, reader: &Session<P>, posture_moved: bool) -> Result<Seen, String>;
 
     /// What the reader reads afresh through it.
@@ -51,7 +51,9 @@ pub trait Judge<P> {
     fn wakes(&self) -> Vec<u64>;
 }
 
-impl<P: Declares<Query, Q> + Declares<Entity, Q::From>, Q: WorthQuery> Judge<P> for Lens<P, Q> {
+impl<P: ProgramScope + Declares<Query, Q> + Declares<Entity, Q::From>, Q: WorthQuery> Judge<P>
+    for Lens<P, Q>
+{
     fn judge(&mut self, reader: &Session<P>, posture_moved: bool) -> Result<Seen, String> {
         Lens::judge(self, reader, posture_moved)
     }
@@ -67,7 +69,7 @@ impl<P: Declares<Query, Q> + Declares<Entity, Q::From>, Q: WorthQuery> Judge<P> 
 
 /// A program under certification: its world, its reader and its workload.
 pub trait Certifiable: Sized {
-    type Program;
+    type Program: ProgramScope;
 
     /// A fresh world; every call builds the same one.
     fn create() -> Self;
@@ -203,7 +205,7 @@ fn judge<W: Certifiable>(twin: &mut Twin<W>) -> Result<(Vec<Seen>, String, bool)
 }
 
 /// What the home's media wrote, reads aside.
-fn writes<P>(home: &Home<P>) -> MediaCounterSnapshot {
+fn writes<P: ProgramScope>(home: &Home<P>) -> MediaCounterSnapshot {
     let mut counters = worth_query_ops::OpsHome::new(home).media_counters();
     (counters.reads, counters.read_bytes) = (0, 0);
     counters

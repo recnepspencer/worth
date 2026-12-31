@@ -6,11 +6,12 @@ mod scale;
 use super::{config, principal, OWNER};
 use worth_query_decl::lowering::WorthProducer;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
-    WorthGroup, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
+    WorthEntity, WorthGroup, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
-    Acted, Draft, Error, Home, NameSelection, ResolvedName, Run, Session, SnapshotRead,
+    Acted, Draft, Error, Home, InstalledAction, NameSelection, ResolvedName, Run, Session,
+    SnapshotRead,
 };
 use worth_query_open::{NamePlan, RamDisk, RamMedia};
 
@@ -34,9 +35,139 @@ pub struct PickLine {
 #[worth(name="stock.pick_wave",groups(PickLine by (PickLine::CARRIER, PickLine::CUTOFF)))]
 pub struct Wave;
 
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "stock.wave_seed_line")]
+pub struct WaveSeedLine {
+    pub owner_idx: u8,
+    pub carrier: u64,
+    pub units: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "stock.wave_op")]
+#[repr(u8)]
+pub enum WaveOp {
+    InsertOrder {
+        number: u64,
+    } = 1,
+    InsertLine {
+        order: EntityRef<Order>,
+        carrier: u64,
+        cutoff: u64,
+        units: u64,
+        note: u64,
+    } = 2,
+    SetCarrier {
+        line: EntityRef<PickLine>,
+        carrier: u64,
+    } = 3,
+    SetNote {
+        line: EntityRef<PickLine>,
+        note: u64,
+    } = 4,
+    SetUnits {
+        line: EntityRef<PickLine>,
+        units: u64,
+    } = 5,
+    SetOrderNumber {
+        order: EntityRef<Order>,
+        number: u64,
+    } = 6,
+    DeleteLine {
+        line: EntityRef<PickLine>,
+    } = 7,
+    SeedOrderAndCarriers {
+        number: u64,
+        carriers: Vec<u64>,
+    } = 8,
+    SeedRange {
+        count: u64,
+    } = 9,
+    SeedTwoOrdersAndLines {
+        lines: Vec<WaveSeedLine>,
+    } = 10,
+}
+
+#[derive(Debug, Default)]
+pub struct WaveOut {
+    pub orders: Vec<EntityRef<Order>>,
+    pub lines: Vec<EntityRef<PickLine>>,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "stock.dispatch", writes(Order, PickLine))]
-pub struct Edit {}
+pub struct Edit {
+    pub ops: worth_query_decl::BoundedVec<WaveOp, 4096>,
+}
+
+impl<P: worth_query_decl::lowering::ProgramScope> InstalledAction<P> for Edit
+where
+    P: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Order>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, PickLine>,
+{
+    type Output = WaveOut;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, P, Self>,
+        input: Self,
+        _: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut out = WaveOut::default();
+        for op in input.ops.as_slice().iter().cloned() {
+            match op {
+                WaveOp::InsertOrder { number } => out.orders.push(d.insert(Order { number })?),
+                WaveOp::InsertLine {
+                    order,
+                    carrier,
+                    cutoff,
+                    units,
+                    note,
+                } => out.lines.push(d.insert(PickLine {
+                    order,
+                    carrier,
+                    cutoff,
+                    units,
+                    note,
+                })?),
+                WaveOp::SetCarrier { line, carrier } => d.set(line, PickLine::CARRIER, carrier)?,
+                WaveOp::SetNote { line, note } => d.set(line, PickLine::NOTE, note)?,
+                WaveOp::SetUnits { line, units } => d.set(line, PickLine::UNITS, units)?,
+                WaveOp::SetOrderNumber { order, number } => d.set(order, Order::NUMBER, number)?,
+                WaveOp::DeleteLine { line } => d.delete(line)?,
+                WaveOp::SeedOrderAndCarriers { number, carriers } => {
+                    let order = d.insert(Order { number })?;
+                    out.orders.push(order);
+                    for carrier in carriers {
+                        out.lines.push(d.insert(line(order, carrier))?);
+                    }
+                }
+                WaveOp::SeedRange { count } => {
+                    let order = d.insert(Order { number: 1 })?;
+                    out.orders.push(order);
+                    for carrier in 0..count {
+                        d.insert(line(order, carrier))?;
+                    }
+                    out.lines.push(d.insert(line(order, 1))?);
+                }
+                WaveOp::SeedTwoOrdersAndLines { lines } => {
+                    let fresh = [
+                        d.insert(Order { number: 1 })?,
+                        d.insert(Order { number: 2 })?,
+                    ];
+                    out.orders.extend(fresh);
+                    for item in lines {
+                        out.lines.push(d.insert(PickLine {
+                            units: item.units,
+                            ..line(fresh[item.owner_idx as usize], item.carrier)
+                        })?);
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+}
 
 #[derive(WorthProducer)]
 #[worth(name="stock.units",subject=Wave,reads(PickLine::UNITS),output=u64)]
@@ -90,9 +221,13 @@ pub struct Receipt {
 #[worth(name="stock.printed",from=Receipt,to=Badge,max_out=1,on_delete=block)]
 pub struct Printed;
 
-#[derive(WorthAction)]
-#[worth(name = "stock.print", writes(Receipt, Printed))]
-pub struct Print {}
+#[worth_query_host::action(name = "stock.print", writes(Receipt, Printed))]
+pub fn print(
+    d: &mut Draft<'_, Dispatch, Print>,
+    badge: EntityRef<Badge>,
+) -> Result<EntityRef<Receipt>, Error> {
+    d.insert(Receipt { badge })
+}
 
 #[derive(WorthGroup)]
 #[worth(name="stock.by_zone",groups(Ticket by (Ticket::ZONE)))]
@@ -236,11 +371,22 @@ fn open(disk: &RamDisk) -> Home<Dispatch> {
 
 type Store = Session<Dispatch>;
 type Owner = EntityRef<Order>;
-fn edit<T>(s: &Store, mut f: impl FnMut(&mut Draft<'_, Dispatch, Edit>) -> Result<T, Error>) -> T {
-    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+fn edit(s: &Store, ops: Vec<WaveOp>) -> WaveOut {
+    s.act(Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
+}
+fn insert_line_op(order: Owner, carrier: u64) -> WaveOp {
+    WaveOp::InsertLine {
+        order,
+        carrier,
+        cutoff: 8,
+        units: 1,
+        note: 0,
+    }
 }
 fn line(order: Owner, carrier: u64) -> PickLine {
     PickLine {
@@ -269,13 +415,14 @@ fn world(disk: &RamDisk) -> (Home<Dispatch>, Store) {
 #[test]
 fn moves_wake_only_two_waves_and_leaf_edits_do_no_index_work() {
     let (home, s) = world(&RamDisk::new());
-    let (order, id) = edit(&s, |d| {
-        let order = d.insert(Order { number: 1 })?;
-        for carrier in 1..=3 {
-            d.insert(line(order, carrier))?;
-        }
-        Ok((order, d.insert(line(order, 1))?))
-    });
+    let seeded = edit(
+        &s,
+        vec![WaveOp::SeedOrderAndCarriers {
+            number: 1,
+            carriers: vec![1, 2, 3, 1],
+        }],
+    );
+    let (order, id) = (seeded.orders[0], seeded.lines[3]);
     let stats = || {
         worth_query_ops::OpsHome::new(&home)
             .diagnostics()
@@ -283,7 +430,13 @@ fn moves_wake_only_two_waves_and_leaf_edits_do_no_index_work() {
             .unwrap()
     };
     let before = stats();
-    edit(&s, |d| d.set(id, PickLine::CARRIER, 2));
+    edit(
+        &s,
+        vec![WaveOp::SetCarrier {
+            line: id,
+            carrier: 2,
+        }],
+    );
     let work = stats().since(before).unwrap();
     assert_eq!(
         (work.settlement.executions, work.settlement.group_key_visits),
@@ -294,9 +447,9 @@ fn moves_wake_only_two_waves_and_leaf_edits_do_no_index_work() {
         [Some(1), Some(2), Some(1)]
     );
     let before = stats();
-    edit(&s, |d| d.set(id, PickLine::NOTE, 9));
+    edit(&s, vec![WaveOp::SetNote { line: id, note: 9 }]);
     assert_eq!(stats(), before);
-    edit(&s, |d| d.set(id, PickLine::UNITS, 5));
+    edit(&s, vec![WaveOp::SetUnits { line: id, units: 5 }]);
     let work = stats().since(before).unwrap();
     assert_eq!(
         (work.settlement.executions, work.settlement.group_key_visits),
@@ -309,18 +462,28 @@ fn moves_wake_only_two_waves_and_leaf_edits_do_no_index_work() {
 fn swap_keeps_ticket_and_last_withdrawal_retires_name() {
     let disk = RamDisk::new();
     let (_home, s) = world(&disk);
-    let (order, a, c) = edit(&s, |d| {
-        let order = d.insert(Order { number: 1 })?;
-        Ok((order, d.insert(line(order, 1))?, d.insert(line(order, 3))?))
-    });
+    let seeded = edit(
+        &s,
+        vec![WaveOp::SeedOrderAndCarriers {
+            number: 1,
+            carriers: vec![1, 3],
+        }],
+    );
+    let (order, a, c) = (seeded.orders[0], seeded.lines[0], seeded.lines[1]);
     let old = s.pin().unwrap();
     let ticket = old.query(Tickets).unwrap().rows()[0].id().unwrap();
     let name = old.name_of(ticket.id()).unwrap().unwrap();
-    edit(&s, |d| {
-        d.delete(a)?;
-        d.insert(line(order, 2))?;
-        d.set(c, PickLine::CARRIER, 1)
-    });
+    edit(
+        &s,
+        vec![
+            WaveOp::DeleteLine { line: a },
+            insert_line_op(order, 2),
+            WaveOp::SetCarrier {
+                line: c,
+                carrier: 1,
+            },
+        ],
+    );
     assert_eq!(s.pin().unwrap().row(ticket).unwrap().carrier, 1);
     assert_eq!(
         s.pin()
@@ -332,7 +495,7 @@ fn swap_keeps_ticket_and_last_withdrawal_retires_name() {
             .unwrap(),
         Some(2)
     );
-    edit(&s, |d| d.delete(c));
+    edit(&s, vec![WaveOp::DeleteLine { line: c }]);
     let head = s.pin().unwrap();
     assert_eq!(
         head.output::<Units>(&worth_query_decl::lowering::GroupRef::<Wave>::new(

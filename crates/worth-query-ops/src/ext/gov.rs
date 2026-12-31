@@ -4,11 +4,13 @@ use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_home::{HomeRecords, RecordKey, RecordPage};
 use worth_id::{BranchId, EntityId, HomeId, RefusalKind};
 use worth_query_decl::lowering::{
-    Action, Declares, Effect, Expiring, Latest, Record, WorthAction, WorthEffect, WorthRecord,
-    WorthRow,
+    Action, Declares, Effect, Expiring, GovernanceWritten, Latest, ProgramScope, Record,
+    RecordWriter, WorthAction, WorthEffect, WorthRecord, WorthRow,
 };
 use worth_query_decl::{PurposeId, WorthProgram};
-use worth_query_host::{ConflictReview, Draft, Error, GovernanceTx, Home, RefTransaction, Session};
+use worth_query_host::{
+    ConflictReview, Error, GovernanceTx, Home, InstalledAction, RefTransaction, Session,
+};
 use worth_query_runtime::{
     corrupt, durable_layout, program_space, scan_keyed, write_expiring_keyed, ProtectedBranch,
     RuntimeGovernanceTx, RuntimeRefTransaction, RuntimeRefTxOps, RuntimeSession,
@@ -22,7 +24,7 @@ use crate::SignedMergePlan;
 
 /// Operator inspection, effect-custody, and schedule extensions on [`GovernanceTx`].
 // v2-guard: law-trait
-pub trait OpsGovernanceTxExt<P, const WRITE: bool> {
+pub trait OpsGovernanceTxExt<P: ProgramScope, const WRITE: bool> {
     fn home_id(&mut self) -> HomeId;
     fn is_feature(&mut self, branch: BranchId) -> Result<bool, Error>;
     fn protected_branches(&mut self, steward: EntityId) -> Result<Vec<ProtectedBranch>, Error>;
@@ -94,7 +96,7 @@ pub trait OpsGovernanceTxExt<P, const WRITE: bool> {
 // v2-guard: law-trait
 pub trait OpsGovernanceWriteExt<P: WorthProgram> {
     fn link_principals(&mut self, a: EntityId, b: EntityId) -> Result<(), Error>;
-    fn write_expiring_record<R: WorthRecord<Expiry = Expiring>>(
+    fn write_expiring_record<R: WorthRecord<Expiry = Expiring, Writer = GovernanceWritten>>(
         &mut self,
         record: R,
         expires_at: Timestamp,
@@ -104,7 +106,9 @@ pub trait OpsGovernanceWriteExt<P: WorthProgram> {
     fn spend_nonce(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error>;
 }
 
-impl<P, const WRITE: bool> OpsGovernanceTxExt<P, WRITE> for GovernanceTx<'_, P, WRITE> {
+impl<P: ProgramScope, const WRITE: bool> OpsGovernanceTxExt<P, WRITE>
+    for GovernanceTx<'_, P, WRITE>
+{
     fn home_id(&mut self) -> HomeId {
         self.runtime_parts().1.rel.home_id()
     }
@@ -277,7 +281,7 @@ impl<P: WorthProgram> OpsGovernanceWriteExt<P> for GovernanceTx<'_, P, true> {
         Ok(self.runtime_parts().0.link_principals(a, b)?)
     }
 
-    fn write_expiring_record<R: WorthRecord<Expiry = Expiring>>(
+    fn write_expiring_record<R: WorthRecord<Expiry = Expiring, Writer = GovernanceWritten>>(
         &mut self,
         record: R,
         expires_at: Timestamp,
@@ -285,6 +289,15 @@ impl<P: WorthProgram> OpsGovernanceWriteExt<P> for GovernanceTx<'_, P, true> {
     where
         P: Declares<Record, R>,
     {
+        if !worth_query_runtime::admit_record_writer(
+            true,
+            R::RECORD.writer() == RecordWriter::Governance,
+        ) {
+            return Err(Error::unsupported(
+                R::ROW_NAME,
+                "action-written records cannot be written from Home::govern; declare `#[worth(governed)]`",
+            ));
+        }
         let (tx, core) = self.runtime_parts();
         let home = durable_layout(core, R::ROW_NAME)?;
         let (key, row) = home.keyed(record.into_slots()?)?;
@@ -310,13 +323,13 @@ pub trait OpsRefTransactionExt<P: WorthProgram>: Sized {
     fn target_in(&self, home: &Home<P>) -> Option<BranchId>;
     fn set_sharing(self, branch: BranchId, sharing: Sharing) -> Self;
 
-    fn plan_signed_merge<A: WorthAction<Basis = Latest> + WorthRow>(
+    fn plan_signed_merge<
+        A: InstalledAction<P, Refusal = Error> + WorthAction<Basis = Latest> + WorthRow,
+    >(
         self,
         reviewed: &ConflictReview<P>,
         ticket: [u8; 32],
-        subject: EntityId,
         input: A,
-        draft: impl FnOnce(&mut Draft<'_, P, A>, &A) -> Result<(), Error>,
     ) -> Result<SignedMergePlan<P, A>, Error>
     where
         P: Declares<Action, A>;
@@ -340,19 +353,26 @@ impl<P: WorthProgram> OpsRefTransactionExt<P> for RefTransaction<'_, P> {
         self.runtime_set_sharing(branch, sharing)
     }
 
-    fn plan_signed_merge<A: WorthAction<Basis = Latest> + WorthRow>(
+    fn plan_signed_merge<
+        A: InstalledAction<P, Refusal = Error> + WorthAction<Basis = Latest> + WorthRow,
+    >(
         self,
         reviewed: &ConflictReview<P>,
         ticket: [u8; 32],
-        subject: EntityId,
         input: A,
-        draft: impl FnOnce(&mut Draft<'_, P, A>, &A) -> Result<(), Error>,
     ) -> Result<SignedMergePlan<P, A>, Error>
     where
         P: Declares<Action, A>,
     {
+        fn run<P: WorthProgram, A: InstalledAction<P, Refusal = Error>>(
+            d: &mut worth_query_host::Draft<'_, P, A>,
+            input: A,
+            resources: &P::Resources,
+        ) -> Result<(), Error> {
+            A::apply(d, input, resources).map(drop)
+        }
         Ok(SignedMergePlan::from_state(
-            self.runtime_plan_signed_merge(reviewed, ticket, subject, input, draft)?,
+            self.runtime_plan_signed_merge(reviewed, ticket, input, run::<P, A>)?,
         ))
     }
 }

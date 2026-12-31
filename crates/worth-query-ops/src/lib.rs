@@ -33,7 +33,7 @@ pub use ext::{
     detached_compute, OpsCommittedExt, OpsConflictReviewExt, OpsDraftAdvancedExt, OpsDraftExt,
     OpsErrorExt, OpsGovernanceTxExt, OpsGovernanceWriteExt, OpsQueryPageExt, OpsReadExt,
     OpsReadinessExt, OpsRefTransactionExt, OpsSessionBranchesExt, OpsSessionExt,
-    PinnedSnapshotOpsExt,
+    PinnedSnapshotOpsExt, PlatformSupply,
 };
 pub use governance::Governance;
 pub use live::{

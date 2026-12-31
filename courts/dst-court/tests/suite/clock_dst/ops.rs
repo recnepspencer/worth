@@ -12,7 +12,7 @@ use worth_query_decl::{Ability, Rights, Timestamp};
 use worth_query_host::{Acted, Error, GrantTarget, Run, SnapshotRead, MAIN};
 use worth_query_ops::BreakGlassRequest;
 
-use super::super::governed_home::{allow_until, Edit, Item, OPEN, SEALED};
+use super::super::governed_home::{allow_until, DelayedSetAmount, SetItemAmount, OPEN, SEALED};
 use super::world::World;
 
 pub const SECOND: u64 = 1_000_000;
@@ -137,9 +137,7 @@ pub fn apply(world: &mut World, op: Op, step: usize) -> Result<Applied, Error> {
             // A distinct amount every time, so the write is never elided.
             let (open, amount) = (world.open, 100 + i64::try_from(step).expect("fits"));
             session
-                .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-                    w.set(open, Item::AMOUNT, amount)
-                })?
+                .act(Run::fresh(SetItemAmount { item: open, amount }))?
                 .executed()?;
             Applied::Nothing
         }
@@ -180,12 +178,11 @@ fn delayed(world: &World, late: bool, step: usize) -> Result<Applied, Error> {
     let behind = u64::try_from(before - clock.now_micros()).unwrap_or(0);
     let head = session.branch_head().expect("read the head before writing");
     let written = session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            if late {
-                clock.forward(Duration::from_micros(behind + 2 * SECOND));
-            }
-            w.set(open, Item::AMOUNT, -1 - i64::try_from(step).expect("fits"))
-        })
+        .act(Run::fresh(DelayedSetAmount {
+            item: open,
+            amount: -1 - i64::try_from(step).expect("fits"),
+            advance_micros: if late { behind + 2 * SECOND } else { 0 },
+        }))
         .and_then(Acted::executed);
     if written.is_err() {
         assert_eq!(

@@ -8,10 +8,10 @@ use worth_query_decl::lowering::{
     BranchGateDecl, BranchPolicyDecl, InvariantScope, WorthBranchPolicy,
 };
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, Landing, RebacPolicy, Rights,
-    WorthAbilities, WorthAction, WorthBranch, WorthEntity,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, Landing, RebacPolicy,
+    Rights, WorthAbilities, WorthBranch, WorthEntity,
 };
-use worth_query_host::{Acted, CommitId, Grant, GrantTarget, Home, Run, MAIN};
+use worth_query_host::{Acted, CommitId, Draft, Error, Grant, GrantTarget, Home, Run, MAIN};
 use worth_query_open::{RamDisk, RamMedia, RecoveryLimits};
 use worth_query_ops::{AuditInterval, BackupArchive, RecordedAccount, SignedAnchor};
 
@@ -27,9 +27,25 @@ pub struct Build {
     pub evidence: BoundedString<192>,
     pub status: i64,
 }
-#[derive(WorthAction)]
-#[worth(name = "build.record", writes(Build))]
-pub struct Record {}
+#[worth_query_host::action(name = "build.record", writes(Build))]
+pub fn record(
+    d: &mut Draft<'_, Builds, Record>,
+    evidence: BoundedString<192>,
+    status: i64,
+) -> Result<EntityRef<Build>, Error> {
+    d.insert(Build { evidence, status })
+}
+
+#[worth_query_host::action(name = "build.replace_and_delete", writes(Build))]
+pub fn replace_and_delete(
+    d: &mut Draft<'_, Builds, ReplaceAndDelete>,
+    changed: EntityRef<Build>,
+    replacement: BoundedString<192>,
+    deleted: EntityRef<Build>,
+) -> Result<(), Error> {
+    d.set(changed, Build::EVIDENCE, replacement)?;
+    d.delete(deleted)
+}
 fn whole(_: &Landing) -> InvariantScope {
     InvariantScope::Table
 }
@@ -54,7 +70,7 @@ pub struct Main;
 worth_program! {
  pub struct Builds; name:"build",
 
-    declare: [Policy, Main, Build, BuildAbility, Record],
+    declare: [Policy, Main, Build, BuildAbility, Record, ReplaceAndDelete],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -79,12 +95,10 @@ fn audit_preserves_real_gate_bypass_and_scoped_ci_write() {
     let commit = || actor.pin().expect("pin").commit();
     let write = |note: &str, status| {
         actor
-            .act(Run::fresh(actor.principal(), Record {}), |w, _| {
-                w.insert(Build {
-                    evidence: text(note),
-                    status,
-                })
-            })
+            .act(Run::fresh(Record {
+                evidence: text(note),
+                status,
+            }))
             .and_then(Acted::executed)
             .expect("write")
     };

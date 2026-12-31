@@ -35,8 +35,8 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::{
     lowering::AllOpen, lowering::Emits, lowering::SplitsWith, worth_program, BoundedString,
-    BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthNameDiscriminator,
-    WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue, WorthEntity,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
 };
 use worth_query_host::{EntityName, Home, NameSelection, ResolvedName};
 use worth_query_open::{
@@ -144,18 +144,102 @@ pub struct Raise;
 #[worth(name = "rigging.mark", subject = Stud, output = u64, emits(Tag), reads(Stud::{KEY, LENGTH}, Tag::FRAME))]
 pub struct Mark;
 
-#[derive(WorthAction)]
-#[worth(name = "rigging.build", writes(Frame, Member, Brace))]
-pub struct Build {}
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "rigging.member_spec")]
+pub struct MemberSpec {
+    pub frame_idx: u64,
+    pub plan: BoundedString<64>,
+    pub pegs: BoundedString<64>,
+}
+
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "rigging.member_edit")]
+#[repr(u8)]
+pub enum MemberEdit {
+    Plan {
+        member: EntityRef<Member>,
+        plan: BoundedString<64>,
+    } = 1,
+    Pegs {
+        member: EntityRef<Member>,
+        pegs: BoundedString<64>,
+    } = 2,
+    Host {
+        member: EntityRef<Member>,
+        host: Option<EntityRef<Peg>>,
+    } = 3,
+    After {
+        member: EntityRef<Member>,
+        after: EntityRef<Member>,
+    } = 4,
+    Bias {
+        member: EntityRef<Member>,
+        bias: u64,
+    } = 5,
+    Delete {
+        member: EntityRef<Member>,
+    } = 6,
+}
+
+#[worth_query_host::action(name = "rigging.seed", writes(Frame, Member))]
+pub fn seed_rig(
+    d: &mut worth_query_host::Draft<'_, Rigging, SeedRig>,
+    frame_count: u64,
+    specs: worth_query_decl::BoundedVec<MemberSpec, 4096>,
+) -> Result<(Vec<EntityRef<Frame>>, Vec<EntityRef<Member>>), worth_query_host::Error> {
+    let count = usize::try_from(frame_count).unwrap();
+    let mut built = Vec::new();
+    for _ in 0..count {
+        built.push(d.insert(Frame { revision: 0 })?);
+    }
+    let (mut members, mut next) = (Vec::new(), vec![0u64; count]);
+    for spec in specs.as_slice().iter().cloned() {
+        let at = usize::try_from(spec.frame_idx).unwrap();
+        members.push(d.insert(Member {
+            frame: built[at],
+            position: next[at],
+            plan: spec.plan,
+            pegs: spec.pegs,
+            host: None,
+            after: None,
+            bias: 0,
+        })?);
+        next[at] += 1;
+    }
+    Ok((built, members))
+}
+
+#[worth_query_host::action(name = "rigging.brace_pegs", writes(Brace))]
+pub fn brace_pegs(
+    d: &mut worth_query_host::Draft<'_, Rigging, BracePegs>,
+    from: EntityRef<Peg>,
+    to: EntityRef<Peg>,
+) -> Result<(), worth_query_host::Error> {
+    d.relate::<Brace>(from, to)
+}
+
+#[worth_query_host::action(name = "rigging.edit_rig", writes(Member))]
+pub fn edit_rig(
+    d: &mut worth_query_host::Draft<'_, Rigging, EditRig>,
+    edits: worth_query_decl::BoundedVec<MemberEdit, 4096>,
+) -> Result<(), worth_query_host::Error> {
+    for edit in edits.as_slice().iter().cloned() {
+        match edit {
+            MemberEdit::Plan { member, plan } => d.set(member, Member::PLAN, plan)?,
+            MemberEdit::Pegs { member, pegs } => d.set(member, Member::PEGS, pegs)?,
+            MemberEdit::Host { member, host } => d.set(member, Member::HOST, host)?,
+            MemberEdit::After { member, after } => d.set(member, Member::AFTER, Some(after))?,
+            MemberEdit::Bias { member, bias } => d.set(member, Member::BIAS, bias)?,
+            MemberEdit::Delete { member } => d.delete(member)?,
+        }
+    }
+    Ok(())
+}
 
 worth_program! {
     pub struct Rigging;
     name: "rigging.core",
-
-
-
-
-    declare: [Frame, Member, Stud, Peg, Tag, Layout, Raise, Mark, Build, StudNames, PegNames, TagNames, Studs, Pegs, Tags, Brace],
+    declare: [Frame, Member, Stud, Peg, Tag, Layout, Raise, Mark, SeedRig, BracePegs, EditRig, StudNames, PegNames, TagNames, Studs, Pegs, Tags, Brace],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

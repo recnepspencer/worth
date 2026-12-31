@@ -28,6 +28,7 @@ impl WorthRow for Label {
 impl WorthEntity for Label {
     type Profile = worth_query_decl::lowering::Ordinary;
     type Origin = worth_query_decl::lowering::Authored;
+    type Key = worth_query_decl::lowering::NoKey;
     const ENTITY: EntityDecl = Customer::ENTITY.fields(Self::FIELDS);
     type View = bool;
     type Openness = Openness<true>;

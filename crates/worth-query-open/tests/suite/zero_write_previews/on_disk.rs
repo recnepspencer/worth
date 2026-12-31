@@ -6,14 +6,14 @@
 use std::path::Path;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Error, Home, Session, SnapshotRead, StagedBlobId};
+use worth_query_host::{Home, Session, SnapshotRead, StagedBlobId};
 use worth_query_open::DirectoryMode::{CreateOnly, ExistingOnly};
 
 use super::super::directory_open::in_directory;
 use super::super::fixture::{principal, EDITOR};
 use super::{
-    draw, fingerprint, opened, preview, read_out, refused_preview, rendering, sheet, untouched,
-    upload, Render, Sheet, Sheets,
+    draw, fingerprint, opened, preview, read_out, refused_preview, rendering, untouched, upload,
+    DrawOp, Render, Sheet, Sheets, KIND,
 };
 
 /// The drawing a drafter attaches: past one page, so out of line.
@@ -39,10 +39,21 @@ fn drafted(path: &Path) -> Drafted {
     let session = home.session(principal(&home, "drafter", EDITOR)).unwrap();
     // Staging logs a custody record; the drawing is the newest position.
     let staged = upload(&session, &drawing());
-    let ((base, large), lsn) = draw(&session, |w| {
-        Ok((w.insert(sheet(100))?, w.insert(sheet(20_000))?))
-    })
+    let (out, lsn) = draw(
+        &session,
+        vec![
+            DrawOp::Insert {
+                kind: KIND,
+                size: 100,
+            },
+            DrawOp::Insert {
+                kind: KIND,
+                size: 20_000,
+            },
+        ],
+    )
     .unwrap();
+    let (base, large) = (out.sheets[0], out.sheets[1]);
     Drafted {
         home,
         session,
@@ -66,13 +77,18 @@ fn previewed(drafted: &Drafted) -> EntityRef<Sheet> {
     let (base, large, staged) = (*base, *large, *staged);
     preview(
         session,
-        |w| {
-            let wide = w.insert(sheet(40_000))?;
-            w.attach_blob(wide, Sheet::DRAWING, staged)?;
-            w.set(base, Sheet::SIZE, 30_000)?;
-            Ok(wide)
-        },
-        |wide, snapshot| {
+        vec![
+            DrawOp::InsertWithBlob {
+                size: 40_000,
+                staged,
+            },
+            DrawOp::SetSize {
+                row: base,
+                size: 30_000,
+            },
+        ],
+        |out, snapshot| {
+            let wide = out.sheets[0];
             let produced = |sheet| snapshot.output::<Render>(sheet);
             assert_eq!(produced(wide)?, Some(rendering(40_000)));
             assert_eq!(produced(base)?, Some(rendering(30_000)));
@@ -108,7 +124,14 @@ fn a_preview_reads_derived_and_authored_blobs_while_every_file_keeps_its_hash() 
             pin.output::<Render>(*large).unwrap(),
             Some(rendering(20_000))
         );
-        let ((), next) = draw(session, |w| w.attach_blob(*base, Sheet::DRAWING, *staged)).unwrap();
+        let (_, next) = draw(
+            session,
+            vec![DrawOp::AttachBlob {
+                row: *base,
+                staged: *staged,
+            }],
+        )
+        .unwrap();
         assert_eq!(next, lsn + 1);
         let attached = session.pin().unwrap().open_blob(*base, Sheet::DRAWING);
         assert_eq!(attached.unwrap().map(read_out), Some(drawing()));
@@ -138,10 +161,16 @@ fn twin(path: &Path, previews: bool) -> (Outcome, [super::Prints; 2]) {
         staged,
         ..
     } = drafted;
-    let ((), lsn) = draw(&session, |w| {
-        w.attach_blob(base, Sheet::DRAWING, staged)?;
-        w.set(large, Sheet::SIZE, 50_000)
-    })
+    let (_, lsn) = draw(
+        &session,
+        vec![
+            DrawOp::AttachBlob { row: base, staged },
+            DrawOp::SetSize {
+                row: large,
+                size: 50_000,
+            },
+        ],
+    )
     .unwrap();
     drop((session, home));
     let closed = fingerprint(path);
@@ -185,19 +214,22 @@ fn a_write_refusing_after_staging_edits_and_a_drawing_leaves_every_file_unchange
         } = &drafted;
         let (base, staged) = (*base, *staged);
         let refused = untouched(home, root, || {
-            refused_preview(session, |w| -> Result<(), Error> {
-                let wide = w.insert(sheet(40_000))?;
-                w.attach_blob(wide, Sheet::DRAWING, staged)?;
-                w.set(base, Sheet::SIZE, 30_000)?;
-                Err(worth_query_host::Error::not_found_entity(wide.id()))
-            })
+            refused_preview(
+                session,
+                vec![DrawOp::InsertAttachResizeThenFail {
+                    size: 40_000,
+                    staged,
+                    base,
+                    new_size: 30_000,
+                }],
+            )
         });
         assert!(
             matches!(refused, ref e if e.category() == worth_query_host::ErrorKind::NotFound),
             "{refused:?}"
         );
         assert_eq!(session.pin().unwrap().view(base).unwrap().size, 100);
-        let ((), next) = draw(session, |w| w.attach_blob(base, Sheet::DRAWING, staged)).unwrap();
+        let (_, next) = draw(session, vec![DrawOp::AttachBlob { row: base, staged }]).unwrap();
         assert_eq!(next, lsn + 1);
     });
 }

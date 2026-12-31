@@ -5,13 +5,13 @@ use worth_home::{BranchIntent, ReleaseFence};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::lowering::{
     Action, Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, Latest, Observed,
-    ObservedChannelDecl, ReaderFold, Record, Reduced, ReleasedFold, WorthAction, WorthAnswer,
+    ObservedChannelDecl, ProgramScope, ReaderFold, Record, Reduced, ReleasedFold, WorthAction,
     WorthEntity, WorthFold, WorthIndex, WorthObservedChannel, WorthRecord, WorthRow,
-    WorthSettledRow, Writes,
+    WorthSettledRow,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_query_host::{
-    Acted, ActionPlan, ApprovalDigest, ApprovalReadiness, DisclosedEntity, Draft, Error, Pace,
+    Acted, ActionPlan, ApprovalDigest, ApprovalReadiness, DisclosedEntity, Error, Pace,
     PreviewSnapshot, ReviewedHead, Session, Shown, SnapshotRead,
 };
 use worth_query_runtime::{
@@ -52,7 +52,7 @@ fn validate_report<C: WorthObservedChannel>(bytes: &[u8]) -> Result<(), Error> {
     Ok(())
 }
 
-impl<P> OpsSessionExt<P> for Session<P> {
+impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
     fn replicated_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
     where
         P: Declares<Entity, E>,
@@ -128,19 +128,18 @@ impl<P> OpsSessionExt<P> for Session<P> {
         Ok(core.rel.effect_posture()?)
     }
 
-    fn try_supply<A, S, R, E>(
+    fn try_supply<U: super::PlatformSupply<P>>(
         &self,
         grant: &PlatformRecordGrant<P>,
-        row: EntityRef<A>,
-        write: impl FnMut(&mut Draft<'_, P, S>) -> Result<R, E>,
-    ) -> Result<Acted<R>, E>
+        mut supply: U,
+    ) -> Result<Acted<U::Output>, U::Refusal>
     where
         P: WorthProgram,
-        A: WorthAnswer<Supplier = worth_query_decl::lowering::JobAnswered>,
-        S: WorthAction + Writes<A>,
-        E: From<Error>,
     {
-        self.runtime_try_supply(grant, row, write)
+        let row = supply.row();
+        self.runtime_try_supply::<U::Answer, U::Action, U::Output, U::Refusal>(grant, row, |d| {
+            supply.apply(d, grant)
+        })
     }
 
     fn grant(&self, grant: &Grant) -> Result<(), Error>
@@ -252,14 +251,13 @@ impl<P> OpsSessionExt<P> for Session<P> {
     fn plan_branch_action<A: WorthAction<Basis = Latest> + WorthRow>(
         &self,
         source: BranchId,
-        subject: impl Into<A::Subject>,
         input: A,
         intent: &BranchIntent,
     ) -> Result<ActionPlan<A>, Error>
     where
         P: WorthProgram + Declares<Action, A>,
     {
-        self.runtime_plan_branch_action(source, subject.into(), input, intent)
+        self.runtime_plan_branch_action(source, input, intent)
     }
 
     fn changes(&self) -> Result<Changes, Error> {

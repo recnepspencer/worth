@@ -9,10 +9,11 @@ use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::{
     GrantTarget, Pace, PrincipalStatus, RefusalKind, Session, SnapshotRead, MAIN,
 };
-use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
+use worth_query_ops::OpsReadExt;
 
 use super::fixture::org::{
-    chart, organize, owner_grant, staff, Employee, Expenses, Manages, Org, SubmittedBy, TEAM_B,
+    chart, organize, owner_grant, staff, Employee, Expenses, Manages, Org, OrgOp, Organize,
+    SubmittedBy, TEAM_B,
 };
 use super::fixture::{text, Held, Seen};
 
@@ -39,7 +40,13 @@ fn a_registered_principal_is_minted_as_a_row_id_of_the_principal_entity() {
 #[test]
 fn a_principal_row_is_only_placed_under_a_registered_principal() {
     let chart = chart();
-    let inserted = organize(&chart.hr, |w| w.insert(Employee { name: text("eve") }));
+    let inserted = organize(
+        &chart.hr,
+        Organize::one(OrgOp::InsertEmployeeRaw {
+            scope: None,
+            name: text("eve"),
+        }),
+    );
     assert!(
         matches!(inserted, Err(ref e) if e.code() == "HOST_UNSUPPORTED"),
         "{inserted:?}"
@@ -49,16 +56,26 @@ fn a_principal_row_is_only_placed_under_a_registered_principal() {
         .find_principal(b"eve")
         .unwrap()
         .0;
-    let placed = organize(&chart.hr, |w| {
-        w.place_principal(stranger, Employee { name: text("eve") })
-    });
+    let placed = organize(
+        &chart.hr,
+        Organize::one(OrgOp::PlaceEmployee {
+            scope: None,
+            who_bytes: stranger.to_le_bytes(),
+            name: text("eve"),
+        }),
+    );
     assert!(
         matches!(placed, Err(ref __e) if __e.not_found() == Some(stranger)),
         "{placed:?}"
     );
-    let twice = organize(&chart.hr, |w| {
-        w.place_principal(chart.ada.id(), Employee { name: text("ada") })
-    });
+    let twice = organize(
+        &chart.hr,
+        Organize::one(OrgOp::PlaceEmployee {
+            scope: None,
+            who_bytes: chart.ada.id().to_le_bytes(),
+            name: text("ada"),
+        }),
+    );
     assert!(
         twice.is_err(),
         "a placed principal is placed once: {twice:?}"
@@ -73,8 +90,15 @@ fn a_principal_placed_out_of_sight_refuses_as_one_never_registered() {
     owner_grant(&chart.home, "ops@b", ops, edits, GrantTarget::Scope(TEAM_B));
     let ops = chart.home.session(ops).unwrap();
     let ceo = staff(&chart.home, "ceo", &[]);
-    let row = || Employee { name: text("ceo") };
-    organize(&ops, |w| w.in_scope(TEAM_B).place_principal(ceo, row())).unwrap();
+    organize(
+        &ops,
+        Organize::one(OrgOp::PlaceEmployee {
+            scope: Some(TEAM_B.get()),
+            who_bytes: ceo.to_le_bytes(),
+            name: text("ceo"),
+        }),
+    )
+    .unwrap();
     let stranger = worth_query_ops::OpsHome::new(&chart.home)
         .governance()
         .find_principal(b"nobody")
@@ -83,14 +107,28 @@ fn a_principal_placed_out_of_sight_refuses_as_one_never_registered() {
     // HR sees nothing in team B: the placed principal and the one never
     // registered refuse alike, each naming only the id HR named.
     for named in [ceo, stranger] {
-        let placed = organize(&chart.hr, |w| w.place_principal(named, row()));
+        let placed = organize(
+            &chart.hr,
+            Organize::one(OrgOp::PlaceEmployee {
+                scope: None,
+                who_bytes: named.to_le_bytes(),
+                name: text("ceo"),
+            }),
+        );
         assert!(
             matches!(placed, Err(ref __e) if __e.not_found() == Some(named)),
             "{placed:?}"
         );
     }
     // A writer who sees the row is told it is placed already.
-    let twice = organize(&ops, |w| w.in_scope(TEAM_B).place_principal(ceo, row()));
+    let twice = organize(
+        &ops,
+        Organize::one(OrgOp::PlaceEmployee {
+            scope: Some(TEAM_B.get()),
+            who_bytes: ceo.to_le_bytes(),
+            name: text("ceo"),
+        }),
+    );
     assert!(
         matches!(twice, Err(ref error) if !matches!(error, e if e.category() == worth_query_host::ErrorKind::NotFound)),
         "{twice:?}"
@@ -165,10 +203,23 @@ fn a_manager_edge_wakes_live_reads_on_its_branch_and_leaves_other_branches_quiet
 #[test]
 fn deleting_a_placed_principal_keeps_its_standing_and_drops_its_edges() {
     let chart = chart();
-    organize(&chart.hr, |w| w.relate::<Manages>(chart.ada, chart.bob)).unwrap();
+    organize(
+        &chart.hr,
+        Organize::one(OrgOp::RelateManages {
+            manager: chart.ada,
+            report: chart.bob,
+        }),
+    )
+    .unwrap();
     let ada = chart.on(chart.ada.id(), MAIN);
     chart.approve(&ada).unwrap();
-    organize(&chart.hr, |w| w.delete(chart.ada)).unwrap();
+    organize(
+        &chart.hr,
+        Organize::one(OrgOp::DeleteEmployee {
+            employee: chart.ada,
+        }),
+    )
+    .unwrap();
     let pin = chart.hr.pin().unwrap();
     assert!(
         matches!(pin.view(chart.ada), Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
@@ -186,10 +237,16 @@ fn deleting_a_placed_principal_keeps_its_standing_and_drops_its_edges() {
     let refused = chart.approve(&ada);
     assert_eq!(refused.map_err(|e| e.kind()), Err(RefusalKind::Authz));
     // Placed again under the same id, her standing is the one she kept.
-    let again = organize(&chart.hr, |w| {
-        w.place_principal(chart.ada.id(), Employee { name: text("ada") })
-    })
-    .unwrap();
+    let again = organize(
+        &chart.hr,
+        Organize::one(OrgOp::PlaceEmployee {
+            scope: None,
+            who_bytes: chart.ada.id().to_le_bytes(),
+            name: text("ada"),
+        }),
+    )
+    .unwrap()
+    .employees[0];
     assert_eq!(again.id(), chart.ada.id());
 }
 
@@ -199,17 +256,22 @@ fn undoing_a_placement_rewinds_the_row_and_never_the_principal() {
     let carol = staff(&chart.home, "carol", &[]);
     let governance = worth_query_ops::OpsHome::new(&chart.home).governance();
     governance.deactivate_principal(carol).unwrap();
-    organize(&chart.hr, |w| {
-        let carol = w.place_principal(
-            carol,
-            Employee {
+    let carol_ref = EntityRef::<Employee>::new(carol).unwrap();
+    organize(
+        &chart.hr,
+        Organize::ops(vec![
+            OrgOp::PlaceEmployee {
+                scope: None,
+                who_bytes: carol.to_le_bytes(),
                 name: text("carol"),
             },
-        )?;
-        w.relate::<Manages>(carol, chart.bob)
-    })
+            OrgOp::RelateManages {
+                manager: carol_ref,
+                report: chart.bob,
+            },
+        ]),
+    )
     .unwrap();
-    let carol_ref = EntityRef::<Employee>::new(carol).unwrap();
     assert!(chart.hr.pin().unwrap().view(carol_ref).is_ok());
     chart
         .hr

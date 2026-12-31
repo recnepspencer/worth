@@ -10,7 +10,7 @@ use worth_query_host::{
 };
 use worth_query_open::{RamDisk, RamMedia};
 
-use super::fixture::{config, grant, open_on, part, principal, Cad, Edit, Part, OWNER, SCOPE};
+use super::fixture::{config, grant, open_on, principal, Cad, Part, OWNER, SCOPE};
 
 pub(super) fn diverged(
     disk: &RamDisk,
@@ -19,19 +19,32 @@ pub(super) fn diverged(
     let home = open_on(RamMedia::new(disk), config());
     let actor = home.session(principal(&home, "reviewer", OWNER)).unwrap();
     let (bolt, _) = actor
-        .act(Run::fresh(actor.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 0, 0))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 0,
+            y: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let source = actor.branches().create("feature").unwrap();
     for (branch, value) in [(source, cost), (MAIN, 1)] {
         actor.branches().switch(branch).unwrap();
         actor
-            .act(Run::fresh(bolt, Edit {}), |w, _| {
-                w.set(bolt, Part::COST, value)?;
-                w.set(bolt, Part::X, if branch == MAIN { 1 } else { 2 })
-            })
+            .act(Run::fresh(crate::suite::fixture::EditCad {
+                batch: crate::suite::fixture::CadOps {
+                    ops: vec![
+                        crate::suite::fixture::CadOp::SetPartCost {
+                            part: bolt,
+                            cost: value,
+                        },
+                        crate::suite::fixture::CadOp::SetPartX {
+                            part: bolt,
+                            x: if branch == MAIN { 1 } else { 2 },
+                        },
+                    ],
+                },
+            }))
             .unwrap();
     }
     (home, actor, source, bolt)
@@ -162,7 +175,10 @@ fn either_head_moving_invalidates_the_draft() {
             branches.switch(source).unwrap();
         }
         actor
-            .act(Run::fresh(bolt, Edit {}), |w, _| w.set(bolt, Part::Y, 8))
+            .act(Run::fresh(crate::suite::fixture::SetPartY {
+                part: bolt,
+                y: 8,
+            }))
             .unwrap();
         branches.switch(MAIN).unwrap();
         let mut attempted = old.clone_merge().unwrap();

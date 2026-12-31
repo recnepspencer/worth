@@ -71,6 +71,8 @@ pub(super) fn pair_names(fields: &mut [Field], emitted: bool) -> Result<()> {
             | Value::Path(_)
             | Value::Call(_)
             | Value::Paths(_)
+            | Value::Types(_)
+            | Value::Expr(_)
             | Value::Partitioned(..)
             | Value::GlobalBarrier(_) => return Err(Error::new(entry.span(), syntax)),
         };
@@ -116,21 +118,20 @@ pub(super) fn pair_names(fields: &mut [Field], emitted: bool) -> Result<()> {
     Ok(())
 }
 
-/// Only entities with computed slots need a separate input literal.
+/// Entities with computed or `initial`-guarded slots get a `New{Entity}` literal.
 pub(super) fn new_entity(
     ident: &Ident,
     vis: &Visibility,
     fields: &[Field],
     attrs: &mut Attrs,
 ) -> Result<TokenStream> {
-    if !fields
-        .iter()
-        .any(|field| field.attrs.has("derived") || field.standing_for.is_some())
-    {
+    if !fields.iter().any(|field| {
+        field.attrs.has("derived") || field.standing_for.is_some() || field.attrs.has("initial")
+    }) {
         if let Some(entry) = attrs.take("new")? {
             return Err(Error::new(
                 entry.span(),
-                "only an entity with derived fields generates a new input type",
+                "only an entity with derived or initial fields generates a new input type",
             ));
         }
         return Ok(TokenStream::new());
@@ -144,16 +145,20 @@ pub(super) fn new_entity(
             values.push(
                 quote!(#name: <#ty as ::worth_query_decl::lowering::FieldType>::derived_placeholder()?),
             );
+        } else if let Ok(entry) = field.attrs.get("initial") {
+            let expr = entry.expr()?;
+            values.push(quote!(#name: #expr));
         } else {
             members.push(quote!(#visibility #name: #ty));
             values.push(quote!(#name: self.#name));
         }
     }
     Ok(quote! {
-        /// The authored fields of a new row.
+        /// The authored fields of a new row (omitting derived and `initial` fields).
         #vis struct #new { #(#members),* }
         impl #new {
-            /// Build the row for insertion. The commit computes its derived fields.
+            /// Build the row for insertion. The commit computes derived fields and
+            /// checks `initial` values for `written_by`-guarded fields.
             #vis fn build(self) -> ::core::result::Result<#ident, ::worth_query_decl::Error> {
                 ::core::result::Result::Ok(#ident { #(#values),* })
             }

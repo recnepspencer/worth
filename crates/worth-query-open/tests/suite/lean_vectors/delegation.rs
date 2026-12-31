@@ -2,8 +2,8 @@
 //! delegated from Alice's delegable one, opens `row59` while Alice is
 //! active and nothing once she is deactivated.
 
-use super::super::fixture::principal;
-use super::{config, entrant, open_on, part, Cad, Edit, Part, EDITOR, SCOPE, VIEWER};
+use super::super::fixture::{principal, text, InsertPart};
+use super::{config, entrant, open_on, Cad, Part, EDITOR, SCOPE, VIEWER};
 use super::{definition, items, numbers, statement, vector, POSTURE};
 use super::{Acted, EntityId, EntityRef, Grant, GrantTarget, Home, RamDisk, RamMedia, Rights, Run};
 use worth_query_host::SnapshotRead;
@@ -48,9 +48,12 @@ fn delegated_home(
     home.govern(|tx| tx.grant(&held)).unwrap();
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let row = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("row59", 5, 9))
-        })
+        .act(Run::fresh(InsertPart {
+            scope: None,
+            name: text("row59"),
+            x: 5,
+            y: 9,
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0;

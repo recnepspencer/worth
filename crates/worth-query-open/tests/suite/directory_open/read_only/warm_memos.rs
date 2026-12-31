@@ -56,9 +56,7 @@ worth_program! {
 fn insert(home: &Home<Drive>, owner: EntityId, size: i64) -> EntityRef<Doc> {
     home.session(owner)
         .unwrap()
-        .act(Run::fresh(owner, DriveEdit {}), |d, _| {
-            d.insert(Doc { size })
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertDoc { size }))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -79,7 +77,7 @@ fn persisted(home: &Home<Drive>, pin: &PinnedSnapshot<Drive>, doc: EntityRef<Doc
 
 /// A directory open for reading alone, counting how often producer `W` of
 /// program `P` runs. It fails for a doc of size 13.
-struct Reopened<P> {
+struct Reopened<P: worth_query_decl::lowering::ProgramScope> {
     home: IsolatedHome<P>,
     ran: Arc<AtomicU64>,
 }
@@ -181,9 +179,10 @@ fn a_read_only_lookup_serves_only_the_revision_and_reader_a_memo_was_computed_fo
         let at = pin.commit();
         drop(pin);
         session
-            .act(Run::fresh(owner, DriveEdit {}), |d, _| {
-                d.set(doc, Doc::SIZE, 8)
-            })
+            .act(Run::fresh(crate::suite::fixture::SetDocSize {
+                doc,
+                size: 8,
+            }))
             .and_then(Acted::executed)
             .unwrap();
         drop(session);

@@ -49,7 +49,7 @@ impl crate::write::EditStageCore<'_> {
         }
         let before = (&kept[..], before.1);
         let prepared = self.prepare((layout, Some(entity)), before, after, (written, &moved))?;
-        self.apply(layout, entity, prepared)
+        self.apply(layout, entity, prepared, false)
     }
 
     pub(super) fn prepare(
@@ -73,6 +73,36 @@ impl crate::write::EditStageCore<'_> {
                 layout.name(),
                 "only Draft::request_answer and Draft::answer write an answer",
             ));
+        }
+        if entity.is_some() {
+            let is_transition = self.active_action.is_none();
+            for (index, field) in layout.fields().iter().enumerate() {
+                if !written.contains(index) {
+                    continue;
+                }
+                let writers = field.written_by_actions();
+                if writers.is_empty() {
+                    continue;
+                }
+                let writer_authorized = self
+                    .active_action
+                    .is_some_and(|name| writers.contains(&name));
+                if !worth_query_runtime::admit_slot_write(
+                    is_transition,
+                    true,
+                    writer_authorized,
+                    field.has_initial(),
+                    false,
+                    false,
+                ) {
+                    return Err(worth_query_runtime::error_from_inner(
+                        worth_query_runtime::ErrorInner::UndeclaredWrite {
+                            action: self.active_action.unwrap_or("transition"),
+                            wrote: field.name(),
+                        },
+                    ));
+                }
+            }
         }
         // Whether the writer wrote `field` of the row in this attempt, or
         // may read it as the row began, decided through the transaction's
@@ -210,6 +240,7 @@ impl crate::write::EditStageCore<'_> {
             references,
             cells,
         }: Prepared,
+        born: bool,
     ) -> Result<(), Error> {
         self.reference_homes(entity, references)?;
         for (aspect, cell) in cells {
@@ -234,7 +265,13 @@ impl crate::write::EditStageCore<'_> {
         };
         let named = (0..layout.fields().len()).filter(|f| written.contains(*f) && formula(f));
         self.log.formulas.extend(named.map(|field| (entity, field)));
-        self.log.wrote.insert((layout.name(), written.slot()));
+        self.log.wrote.insert(super::super::SlotWrite {
+            row: layout.name(),
+            slot: written.slot(),
+            writer: self.active_action,
+            born,
+            matches_initial: false,
+        });
         Ok(())
     }
 }

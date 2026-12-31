@@ -107,13 +107,9 @@ fn a_lost_reply_is_recovered_from_the_row_it_asked_by_its_requester_alone() -> T
     let (row, job) = Render::ask(&w.jobs, &ana, quote, options)?;
     // Asked by the same requester, and dispatched by nobody.
     let unsent = ana
-        .act(
-            worth_query_host::Run::fresh(quote, super::super::world::Request {}),
-            |d, _| {
-                Ok(d.request_answer::<super::super::world::Rendering>(quote)?
-                    .row())
-            },
-        )?
+        .act(worth_query_host::Run::fresh(
+            super::super::world::AskUnsentRendering { quote },
+        ))?
         .executed()?
         .0;
     let w = w.crash_and_reopen()?;

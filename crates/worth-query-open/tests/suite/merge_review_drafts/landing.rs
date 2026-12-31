@@ -1,6 +1,5 @@
 //! Only a clean structural plan can carry over from preview. Saves write
 //! reviewer state, never a new authority or a new landing decision.
-use super::super::fixture::Edit;
 use super::{diverged, partial};
 use worth_query_decl::{Ability, BranchProtection, Rights};
 use worth_query_host::{Grant, GrantTarget, RefusalKind, Run, Side, SnapshotRead, MAIN};
@@ -51,9 +50,10 @@ fn both_heads_and_the_exact_choices_bind_the_reviewed_digest() {
             branches.switch(source).unwrap();
         }
         actor
-            .act(Run::fresh(bolt, Edit {}), |w, _| {
-                w.set(bolt, super::Part::Y, 5)
-            })
+            .act(Run::fresh(crate::suite::fixture::SetPartY {
+                part: bolt,
+                y: 5,
+            }))
             .unwrap();
         branches.switch(MAIN).unwrap();
         let current = actor.pin().unwrap().commit();

@@ -6,13 +6,16 @@ use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsSessionBranchesExt;
 use worth_query_ops::TagChange;
 
-use super::fixture::{config, open_on, part, principal, Cad, Edit, EDITOR};
+use super::fixture::{config, open_on, principal, Cad, EDITOR};
 
 fn commit(session: &Session<Cad>, name: &str) -> CommitId {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |d, _| {
-            d.insert(part(name, 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text(name),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     session.pin().unwrap().commit()

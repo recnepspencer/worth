@@ -8,10 +8,7 @@ use worth_query_host::Pace;
 use worth_query_ops::OpsLiveExt;
 
 use super::super::fixture::{text, Seen};
-use super::{
-    account, commit, fill, held, matches_fresh, world, Account, Customer, Sheet, Titles,
-    TopAccounts, World,
-};
+use super::{apply, fill, held, matches_fresh, world, LedgerOp, Titles, TopAccounts, World};
 
 const ROWS: i64 = 40;
 
@@ -25,7 +22,13 @@ fn a_sparse_change_moves_its_rows_and_a_dense_batch_rebuilds() {
     assert!(first.used_bulk_rebuild, "the first page is built whole");
     assert_eq!(first.last_rows_touched, 40);
 
-    commit(&editor, |w| w.set(rows[0], Account::RANK, 100));
+    apply(
+        &editor,
+        vec![LedgerOp::SetAccountRank {
+            row: rows[0],
+            value: 100,
+        }],
+    );
     assert_eq!(page.poll(), Seen::Rows(3));
     matches_fresh(&page, &viewer);
     let sparse = page.stats();
@@ -33,12 +36,14 @@ fn a_sparse_change_moves_its_rows_and_a_dense_batch_rebuilds() {
     assert_eq!(sparse.last_rows_touched, 1);
 
     let dense = 11;
-    commit(&editor, |w| {
-        for row in rows.iter().skip(1).take(dense) {
-            w.set(*row, Account::RANK, 200)?;
-        }
-        Ok(())
-    });
+    apply(
+        &editor,
+        rows.iter()
+            .skip(1)
+            .take(dense)
+            .map(|&row| LedgerOp::SetAccountRank { row, value: 200 })
+            .collect(),
+    );
     assert_eq!(page.poll(), Seen::Rows(3));
     matches_fresh(&page, &viewer);
     let rebuilt = page.stats();
@@ -48,12 +53,14 @@ fn a_sparse_change_moves_its_rows_and_a_dense_batch_rebuilds() {
     );
     assert_eq!(rebuilt.last_rows_touched, 40);
 
-    commit(&editor, |w| {
-        for row in rows.iter().skip(20).take(10) {
-            w.set(*row, Account::RANK, -1)?;
-        }
-        Ok(())
-    });
+    apply(
+        &editor,
+        rows.iter()
+            .skip(20)
+            .take(10)
+            .map(|&row| LedgerOp::SetAccountRank { row, value: -1 })
+            .collect(),
+    );
     assert_eq!(page.poll(), Seen::Rows(3));
     matches_fresh(&page, &viewer);
     let quarter = page.stats();
@@ -67,10 +74,23 @@ fn density_counts_changed_rows_not_their_fields() {
     fill(&editor, ROWS);
     let (mut page, _) = held(viewer.live(TopAccounts, Pace::immediate()).unwrap());
     assert_eq!(page.poll(), Seen::Rows(3));
-    commit(&editor, |w| {
-        w.insert(account("low", -2))?;
-        w.insert(account("lower", -3))
-    });
+    apply(
+        &editor,
+        vec![
+            LedgerOp::InsertAccount {
+                scope: None,
+                label: text("low"),
+                rank: -2,
+                code: 1,
+            },
+            LedgerOp::InsertAccount {
+                scope: None,
+                label: text("lower"),
+                rank: -3,
+                code: 1,
+            },
+        ],
+    );
     assert_eq!(page.poll(), Seen::Rows(3));
     matches_fresh(&page, &viewer);
     let stats = page.stats();
@@ -84,18 +104,27 @@ fn other_tables_and_unread_fields_never_count_toward_density() {
     let rows = fill(&editor, ROWS);
     let (mut page, _) = held(viewer.live(TopAccounts, Pace::immediate()).unwrap());
     assert_eq!(page.poll(), Seen::Rows(3));
-    commit(&editor, |w| {
-        for at in 0..200 {
-            w.insert(Customer {
-                name: text(&format!("c{at}")),
-            })?;
-        }
-        for (at, row) in rows.iter().enumerate() {
-            w.set(*row, Account::NOTE, text(&format!("n{at}")))?;
-        }
-        Ok(())
-    });
-    commit(&editor, |w| w.set(rows[5], Account::RANK, -1));
+    let mut ops: Vec<_> = (0..200)
+        .map(|at| LedgerOp::InsertCustomer {
+            name: text(&format!("c{at}")),
+        })
+        .collect();
+    ops.extend(
+        rows.iter()
+            .enumerate()
+            .map(|(at, &row)| LedgerOp::SetAccountNote {
+                row,
+                value: text(&format!("n{at}")),
+            }),
+    );
+    apply(&editor, ops);
+    apply(
+        &editor,
+        vec![LedgerOp::SetAccountRank {
+            row: rows[5],
+            value: -1,
+        }],
+    );
     assert_eq!(page.poll(), Seen::Rows(3));
     matches_fresh(&page, &viewer);
     let stats = page.stats();
@@ -106,14 +135,22 @@ fn other_tables_and_unread_fields_never_count_toward_density() {
 #[test]
 fn a_wide_row_counts_once_toward_density() {
     let World { editor, viewer, .. } = world();
-    commit(&editor, |w| {
-        (0..ROWS).try_for_each(|at| w.insert(Sheet::titled(&format!("s{at:02}"))).map(drop))
-    });
+    apply(
+        &editor,
+        vec![LedgerOp::InsertSheets {
+            prefix: text("s"),
+            count: ROWS,
+        }],
+    );
     let (mut page, _) = held(viewer.live(Titles, Pace::immediate()).unwrap());
     assert!(matches!(page.poll(), Seen::Rows(_)));
-    commit(&editor, |w| {
-        (0..ROWS / 4).try_for_each(|at| w.insert(Sheet::titled(&format!("t{at:02}"))).map(drop))
-    });
+    apply(
+        &editor,
+        vec![LedgerOp::InsertSheets {
+            prefix: text("t"),
+            count: ROWS / 4,
+        }],
+    );
     assert!(matches!(page.poll(), Seen::Rows(_)));
     let stats = page.stats();
     assert!(

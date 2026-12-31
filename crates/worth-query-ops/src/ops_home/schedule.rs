@@ -10,7 +10,7 @@ use worth_signal::Tick;
 
 use super::OpsHome;
 
-impl<P> OpsHome<'_, P> {
+impl<P: worth_query_decl::lowering::ProgramScope> OpsHome<'_, P> {
     /// Whether this home's schedules fire: live unless set otherwise.
     #[inline]
     pub fn schedule_posture(&self) -> Result<SchedulePosture, Error> {

@@ -55,15 +55,33 @@ fn follows_its_ends(more: u32) {
     );
 
     // No pair reads the cost of a block that is near no other.
-    edit(&shop.author, |d| d.set(ids[2], Block::COST, 9));
+    edit(
+        &shop.author,
+        vec![FloorOp::SetCost {
+            block: ids[2],
+            cost: 9,
+        }],
+    );
     assert_eq!(found(&shop, false), (10, Memo::Reused));
     // Still within the pad, so the pair and its value stay as they were.
     let before = near(&shop.author.pin().unwrap(), ids[0]);
-    edit(&shop.author, |d| d.set(ids[1], Block::AREA, beside(0.4)));
+    edit(
+        &shop.author,
+        vec![FloorOp::SetArea {
+            block: ids[1],
+            area: beside(0.4),
+        }],
+    );
     assert_eq!(near(&shop.author.pin().unwrap(), ids[0]), before);
     assert_eq!(found(&shop, false), (0, Memo::Produced));
     // An undecided pair is a gap of the page, not a row of it.
-    edit(&shop.author, |d| d.set(ids[1], Block::LOAD, -1));
+    edit(
+        &shop.author,
+        vec![FloorOp::SetLoad {
+            block: ids[1],
+            load: -1,
+        }],
+    );
     assert_eq!(found(&shop, false), (1, Memo::Produced));
 }
 
@@ -96,14 +114,26 @@ fn pair_pages_stay_clean_across_other_endpoints_and_follow_both_sides() {
             .reading_stats()
     };
     let before = stats();
-    edit(&shop.author, |d| d.set(ids[3], Block::LOAD, -1));
+    edit(
+        &shop.author,
+        vec![FloorOp::SetLoad {
+            block: ids[3],
+            load: -1,
+        }],
+    );
     assert_eq!(read(), ([10, 10], 0));
     let after = stats();
     assert_eq!(
         (after.marked, after.compared),
         (before.marked, before.compared)
     );
-    edit(&shop.author, |d| d.set(ids[1], Block::LOAD, -1));
+    edit(
+        &shop.author,
+        vec![FloorOp::SetLoad {
+            block: ids[1],
+            load: -1,
+        }],
+    );
     assert_eq!(read(), ([1, 1], 2));
     shop.place(ids[1], far);
     assert_eq!(read(), ([0, 2], 2));
@@ -141,13 +171,37 @@ fn a_hidden_partner_and_its_gap_are_absent_until_the_witness_is_disclosed() {
     assert_eq!(read(), (0, 1));
     let hidden = shop.insert(&[(DENIED, here)])[0];
     assert_eq!(read(), (0, 0));
-    edit(&shop.author, |d| d.set(hidden, Block::LOAD, -1));
+    edit(
+        &shop.author,
+        vec![FloorOp::SetLoad {
+            block: hidden,
+            load: -1,
+        }],
+    );
     assert_eq!(read(), (0, 0));
-    edit(&shop.author, |d| d.move_scope(hidden, OWNERS[1]));
+    edit(
+        &shop.author,
+        vec![FloorOp::MoveBlockScope {
+            block: hidden,
+            scope_raw: OWNERS[1].get(),
+        }],
+    );
     assert_eq!(read(), (1, 1));
-    edit(&shop.author, |d| d.set(hidden, Block::LOAD, 1));
+    edit(
+        &shop.author,
+        vec![FloorOp::SetLoad {
+            block: hidden,
+            load: 1,
+        }],
+    );
     assert_eq!(read(), (10, 1));
-    edit(&shop.author, |d| d.move_scope(hidden, DENIED));
+    edit(
+        &shop.author,
+        vec![FloorOp::MoveBlockScope {
+            block: hidden,
+            scope_raw: DENIED.get(),
+        }],
+    );
     assert_eq!(read().0, 0);
 }
 

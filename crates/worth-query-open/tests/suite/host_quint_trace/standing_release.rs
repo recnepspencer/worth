@@ -25,7 +25,14 @@ fn ten_unrelated_commits_and_cold_reopen_leave_the_first_break_in_scope() {
     w.split(&s);
     trace.push(op("split", 0, (0, 0, 0)), ("ok", observe(&s), 0));
     for i in 1..=10 {
-        edit(&s, |d| d.set(w.model, Model::REVISION, i)).unwrap();
+        edit(
+            &s,
+            crate::suite::fixture::datums::SetModelRevision {
+                model: w.model,
+                revision: i,
+            },
+        )
+        .unwrap();
         trace.push(op("unrelated", 0, (0, 0, 0)), ("ok", observe(&s), 0));
     }
     drop(s);

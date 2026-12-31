@@ -144,7 +144,7 @@ fn landing(landing: &GateLanding) -> Landing {
         target: landing.target,
         now: landing.now,
         movement: landing.movement,
-        actor: landing.actor.map(Principal::new),
+        actor: landing.actor.map(Principal::admitted),
         source_head: landing.source_head,
         bases: landing.bases.clone(),
         edits: landing.edits.clone(),

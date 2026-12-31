@@ -9,7 +9,7 @@ use std::fmt::{self, Display};
 use dst_court::Rng;
 use worth_query_host::{Acted, BranchId, Error, Run};
 
-use super::super::governed_home::{Edit, Item, Linked, OPEN, SCOPES};
+use super::super::governed_home::{DeleteItem, InsertItem, LinkItems, SetItemAmount, OPEN, SCOPES};
 use super::world::{Veil, World};
 
 #[derive(Clone, Copy, Debug)]
@@ -128,15 +128,17 @@ pub fn write(world: &mut World, op: Op) -> Option<&'static str> {
             amount,
             merger,
         } => {
-            let (who, scope) = match merger {
-                true => (world.merger, OPEN),
-                false => (world.admin, SCOPES[scope]),
+            let (who, scope_code, scope) = match merger {
+                true => (world.merger, 0u8, OPEN),
+                false => (world.admin, scope as u8, SCOPES[scope]),
             };
             let session = world.on(who, branch(world, at));
             let inserted = session
-                .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-                    w.in_scope(scope).insert(Item { amount, cost: 0 })
-                })
+                .act(Run::fresh(InsertItem {
+                    scope: scope_code,
+                    amount,
+                    cost: 0,
+                }))
                 .and_then(Acted::executed);
             inserted.map(|(item, _)| world.items.push((item, scope)))
         }
@@ -151,9 +153,7 @@ pub fn write(world: &mut World, op: Op) -> Option<&'static str> {
             let session = world.on(who, branch(world, at));
             let id = item(index);
             session
-                .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-                    w.set(id, Item::AMOUNT, amount)
-                })
+                .act(Run::fresh(SetItemAmount { item: id, amount }))
                 .and_then(Acted::executed)
                 .map(drop)
         }
@@ -164,9 +164,7 @@ pub fn write(world: &mut World, op: Op) -> Option<&'static str> {
             let session = world.on(world.admin, branch(world, at));
             let id = item(index);
             session
-                .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-                    w.delete(id)
-                })
+                .act(Run::fresh(DeleteItem { item: id }))
                 .and_then(Acted::executed)
                 .map(drop)
         }
@@ -179,13 +177,7 @@ pub fn write(world: &mut World, op: Op) -> Option<&'static str> {
             let session = world.on(world.admin, branch(world, at));
             let (from, to) = (item(from), item(to));
             session
-                .act(
-                    Run::fresh(session.principal(), Edit {}),
-                    |w, _| match unlink {
-                        true => w.unrelate::<Linked>(from, to),
-                        false => w.relate::<Linked>(from, to),
-                    },
-                )
+                .act(Run::fresh(LinkItems { from, to, unlink }))
                 .and_then(Acted::executed)
                 .map(drop)
         }

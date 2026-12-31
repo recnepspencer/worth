@@ -10,9 +10,51 @@ pub struct Source {
     pub calendar: u64,
     pub support: u64,
 }
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "plan.write_op")]
+#[repr(u8)]
+pub enum WriteOp {
+    Insert {
+        calendar: u64,
+        support: u64,
+    } = 1,
+    SetSupport {
+        row: EntityRef<Source>,
+        support: u64,
+    } = 2,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "plan.write", writes(Source))]
-pub struct Write {}
+pub struct Write {
+    pub op: WriteOp,
+}
+
+impl<P> InstalledAction<P> for Write
+where
+    P: worth_query_decl::lowering::ProgramScope
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Source>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, Write>,
+{
+    type Output = Option<EntityRef<Source>>;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, P, Self>,
+        input: Self,
+        _resources: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        match input.op {
+            WriteOp::Insert { calendar, support } => {
+                Ok(Some(d.insert(Source { calendar, support })?))
+            }
+            WriteOp::SetSupport { row, support } => {
+                d.set(row, Source::SUPPORT, support)?;
+                Ok(None)
+            }
+        }
+    }
+}
 #[derive(WorthProducer)]
 #[worth(name="plan.a", subject = Source, output=u64, reads(Source::SUPPORT))]
 pub struct A;
@@ -75,14 +117,15 @@ fn cones(workers: usize, order: [usize; 4], synchronize: bool) -> (String, usize
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let (id, receipt) = s
-        .act(Run::fresh(who, Write {}), |d, _| {
-            d.insert(Source {
+        .act(Run::fresh(Write {
+            op: WriteOp::Insert {
                 calendar: 4,
                 support: 1,
-            })
-        })
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let id = id.unwrap();
     let pin = s.pin().unwrap();
     assert_eq!(pin.output::<B>(id).unwrap(), Some(2));
     assert_eq!(pin.output::<Y>(id).unwrap(), Some(6));
@@ -145,18 +188,22 @@ fn a_clean_bridge_still_waits() {
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let (id, _) = s
-        .act(Run::fresh(who, Write {}), |d, _| {
-            d.insert(Source {
+        .act(Run::fresh(Write {
+            op: WriteOp::Insert {
                 calendar: 1,
                 support: 3,
-            })
-        })
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let id = id.unwrap();
     calls.lock().unwrap().clear();
-    s.act(Run::fresh(who, Write {}), |d, _| {
-        d.set(id, Source::SUPPORT, 5)
-    })
+    s.act(Run::fresh(Write {
+        op: WriteOp::SetSupport {
+            row: id,
+            support: 5,
+        },
+    }))
     .and_then(Acted::executed)
     .unwrap();
     assert_eq!(s.pin().unwrap().output::<C>(id).unwrap(), Some(15));
@@ -209,9 +256,18 @@ fn ranges(calls: Arc<[AtomicUsize; 3]>) -> (Home<Ranges>, Session<Ranges>) {
 #[derive(WorthProducer)]
 #[worth(name="plan.label", subject = Span, output=u64, reads(Span::LABEL))]
 pub struct Label;
-#[derive(WorthAction)]
-#[worth(name = "plan.both", writes(Track, Booking, Source))]
-pub struct Both {}
+#[worth_query_host::action(name = "plan.both", writes(Track, Booking, Source))]
+pub fn both(d: &mut Draft<'_, Parallel, Both>) -> Result<EntityRef<Source>, Error> {
+    let track = d.insert(Track {
+        calendar: 1,
+        support: 0,
+    })?;
+    d.insert(booking(track, 0, 0, 12, 0.1))?;
+    d.insert(Source {
+        calendar: 2,
+        support: 3,
+    })
+}
 worth_program! {
     pub struct Parallel;
     name:"plan.parallel",
@@ -266,17 +322,7 @@ fn emitting_cone(workers: usize) -> String {
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let (source, receipt) = s
-        .act(Run::fresh(who, Both {}), |d, _| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 0,
-            })?;
-            d.insert(booking(track, 0, 0, 12, 0.1))?;
-            d.insert(Source {
-                calendar: 2,
-                support: 3,
-            })
-        })
+        .act(Run::fresh(Both {}))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(receipt.derived().settlement_waves, 3);

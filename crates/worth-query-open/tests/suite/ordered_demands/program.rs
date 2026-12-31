@@ -8,21 +8,21 @@ use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::lowering::{NoRefusal, WorthProducer, WorthQuestion};
 use worth_query_decl::{
-    lowering::Uses, worth_program, BlobField, BranchAuthorization, EntityRef, RebacPolicy,
-    SpatialBox, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthQuery, WorthRecipe,
-    WorthRelation,
+    lowering::Uses, worth_program, BlobField, BoundedString, BranchAuthorization, EntityRef,
+    InlineBytes, RebacPolicy, ScopeKey, SpatialBox, WorthBinaryValue, WorthEntity, WorthIndex,
+    WorthQuery, WorthRecipe, WorthRelation,
 };
 use worth_query_host::{Acted, Confined, Demanded, Draft, Error, Home, Run, Session};
 use worth_query_open::{ExecutionRequestPolicy, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::JobContext;
 
 use crate::suite::fixture::{
-    answered, budget, config, principal, Drawing, TurnedDown, EDITOR, SCOPE,
+    answered, budget, config, principal, text, Drawing, TextKey, TurnedDown, EDITOR, SCOPE,
 };
 use crate::suite::one_job::runs;
 
 #[derive(WorthEntity)]
-#[worth(name = "assembly.solid")]
+#[worth(name = "assembly.solid", keyed = TextKey)]
 pub struct Solid {
     #[worth(sensitive)]
     pub area: SpatialBox<3>,
@@ -95,7 +95,7 @@ impl Fan {
 
 /// One child's answer.
 #[derive(WorthRecipe)]
-#[worth(name = "assembly.measure",  question = Gauge, output = u64, reads(Solid::AREA), outgoing(Contact), uses(Measure, Report), memo = none)]
+#[worth(name = "assembly.measure",  question = Gauge, output = u64, reads(Solid::AREA), probes(Areas), outgoing(Contact), uses(Measure, Report), memo = none)]
 pub struct Measure;
 
 /// Waits for a flag another worker is certain to raise.
@@ -119,17 +119,173 @@ pub struct Report;
 #[worth(name = "assembly.audit",  question = Fan, output = u64, refusal = TurnedDown, reads(Solid::AREA), outgoing(Contact), uses(Measure), memo = none)]
 pub struct Audit;
 
-#[derive(WorthAction)]
-#[worth(name = "assembly.edit", writes(Solid, Contact))]
-pub struct Edit {}
+#[derive(Clone, Default)]
+pub struct AssemblyHooks {
+    pub on_inline_prefix: Arc<std::sync::Mutex<Option<Box<dyn FnMut() + Send>>>>,
+}
+
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "assembly.op")]
+#[repr(u8)]
+pub enum AssemblyOp {
+    InsertSolid {
+        scope: Option<u64>,
+        x: worth_query_decl::CanonicalF64,
+        height: i64,
+    } = 1,
+    InsertSolidKeyed {
+        key: BoundedString<64>,
+        x: worth_query_decl::CanonicalF64,
+        height: i64,
+    } = 2,
+    SetSolidHeight {
+        id: Id,
+        height: i64,
+    } = 3,
+    SetSolidArea {
+        id: Id,
+        x: worth_query_decl::CanonicalF64,
+    } = 4,
+    RelateContact {
+        from: Id,
+        to: Id,
+    } = 5,
+    SeedBoard = 6,
+    SeedPrivateContacts {
+        scope: u64,
+        owners: Vec<Id>,
+    } = 7,
+    InsertWithDrawing {
+        x: worth_query_decl::CanonicalF64,
+        height: i64,
+        staged: InlineBytes<128>,
+    } = 8,
+    InlinePrefixProbe {
+        row: Id,
+    } = 9,
+    ImportChain {
+        count: u32,
+        link_chain: bool,
+    } = 10,
+    UnrelateContact {
+        from: Id,
+        to: Id,
+    } = 11,
+}
+
+#[worth_query_host::action(
+    name = "assembly.edit",
+    probes(Areas),
+    writes(Solid, Contact),
+    with = AssemblyHooks
+)]
+pub fn edit(
+    d: &mut Draft<'_, Assembly, Edit>,
+    hooks: &AssemblyHooks,
+    ops: worth_query_decl::BoundedVec<AssemblyOp, 8192>,
+) -> Result<Vec<Id>, Error> {
+    let mut ids = Vec::new();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            AssemblyOp::InsertSolid { scope, x, height } => {
+                let row = solid(x.to_f64(), height);
+                let id = match scope {
+                    Some(raw) => d.in_scope(ScopeKey::__from_raw_storage(raw)).insert(row)?,
+                    None => d.insert(row)?,
+                };
+                ids.push(id);
+            }
+            AssemblyOp::InsertSolidKeyed { key, x, height } => {
+                ids.push(d.insert_keyed(&TextKey(key), solid(x.to_f64(), height))?);
+            }
+            AssemblyOp::SetSolidHeight { id, height } => d.set(id, Solid::HEIGHT, height)?,
+            AssemblyOp::SetSolidArea { id, x } => {
+                d.set(id, Solid::AREA, solid(x.to_f64(), 9).area)?
+            }
+            AssemblyOp::RelateContact { from, to } => d.relate::<Contact>(from, to)?,
+            AssemblyOp::SeedBoard => {
+                for (x, height) in [
+                    (50., 9),
+                    (50., 9),
+                    (50., 9),
+                    (50., 9),
+                    (0., 9),
+                    (50., 1),
+                    (50., 2),
+                    (50., 3),
+                    (50., 6),
+                    (50., 7),
+                    (50., 9),
+                    (50., 9),
+                ] {
+                    ids.push(d.insert(solid(x, height))?);
+                }
+                d.relate::<Contact>(ids[1], ids[10])?;
+            }
+            AssemblyOp::SeedPrivateContacts { scope, owners } => {
+                let secret = d
+                    .in_scope(ScopeKey::__from_raw_storage(scope))
+                    .insert(solid(0., 1))?;
+                for owner in owners {
+                    d.relate::<Contact>(owner, secret)?;
+                    d.relate::<Contact>(secret, owner)?;
+                }
+                ids.push(secret);
+            }
+            AssemblyOp::InsertWithDrawing { x, height, staged } => {
+                let ticket: worth_query_host::StagedBlobId = worth_value::decode_admitted(
+                    staged.as_bytes(),
+                    worth_value::DecodeBudget::STORED,
+                )
+                .map_err(|_| Error::release_unavailable())?;
+                let id = d.insert(solid(x.to_f64(), height))?;
+                d.attach_blob(id, Solid::DRAWING, ticket)?;
+                ids.push(id);
+            }
+            AssemblyOp::InlinePrefixProbe { row } => {
+                d.edit_ordered(
+                    &[0, 1, 2],
+                    |view, &item| {
+                        if item == 0
+                            && let Some(cb) = hooks.on_inline_prefix.lock().unwrap().as_mut()
+                        {
+                            cb();
+                        }
+                        let hits = if item == 2 {
+                            view.probe::<Areas>(region())?.len()
+                        } else {
+                            0
+                        };
+                        Ok::<_, Error>((item, hits))
+                    },
+                    |stage, (item, hits)| match item {
+                        0 => Ok(()),
+                        1 => stage.set(row, Solid::AREA, solid(0., 9).area),
+                        _ => stage.set(row, Solid::HEIGHT, i64::try_from(hits).unwrap()),
+                    },
+                )?;
+            }
+            AssemblyOp::ImportChain { count, link_chain } => {
+                let start = ids.len();
+                for _ in 0..count {
+                    ids.push(d.insert(solid(50., 9))?);
+                }
+                if link_chain {
+                    for pair in ids[start..].windows(2) {
+                        d.relate::<Contact>(pair[0], pair[1])?;
+                    }
+                }
+            }
+            AssemblyOp::UnrelateContact { from, to } => d.unrelate::<Contact>(from, to)?,
+        }
+    }
+    Ok(ids)
+}
 
 worth_program! {
     pub struct Assembly;
     name: "assembly",
-
-
-
-
+    resources: [AssemblyHooks],
     declare: [Areas, Heights, Solid, Edit, Low, Measure, Report, Audit, Contact],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -182,10 +338,32 @@ pub fn audited(
         + 'static,
 ) -> Home<Assembly> {
     let home = worth_query_open::HomeBuilder::<Assembly>::new(RamMedia::new(disk), config)
+        .provide(AssemblyHooks::default())
         .bind_recipe::<Measure>(measure)
         .bind_recipe::<Report>(report)
         .bind_recipe::<Audit>(audit);
     home.open().unwrap().0
+}
+
+pub fn assembly_with_hooks(
+    policy: ExecutionRequestPolicy,
+    hooks: AssemblyHooks,
+) -> (Home<Assembly>, Session<Assembly>) {
+    let runs = Runs::default();
+    let measure =
+        move |c: &Confined<'_, Assembly, Measure>, gauge: &Gauge| measured(c, gauge, &runs);
+    let home = worth_query_open::HomeBuilder::<Assembly>::new(
+        RamMedia::new(&RamDisk::new()),
+        config().workers(policy),
+    )
+    .provide(hooks)
+    .bind_recipe::<Measure>(measure)
+    .bind_recipe::<Report>(brought)
+    .bind_recipe::<Audit>(brought)
+    .open()
+    .unwrap()
+    .0;
+    seated(home)
 }
 
 /// An editor's session on a fresh home whose requests run on `count`
@@ -225,14 +403,17 @@ pub fn boarded(policy: ExecutionRequestPolicy) -> (Home<Assembly>, Session<Assem
     (home, session, board)
 }
 
-pub fn edit<T>(
-    s: &Session<Assembly>,
-    mut f: impl FnMut(&mut Draft<'_, Assembly, Edit>) -> Result<T, Error>,
-) -> T {
-    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+pub fn apply(s: &Session<Assembly>, ops: Vec<AssemblyOp>) -> Vec<Id> {
+    s.act(Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
+}
+
+pub fn f(v: f64) -> worth_query_decl::CanonicalF64 {
+    worth_query_decl::CanonicalF64::from_f64(v).unwrap()
 }
 
 /// A request on the session's head, with the workers of its home.
@@ -289,7 +470,7 @@ pub fn measured(c: &Confined<'_, Assembly, Measure>, gauge: &Gauge, runs: &Runs)
     Ok(match kind {
         Kind::Row => height(c, ids[0])?,
         Kind::AbsentRow => {
-            let absent = Id::keyed(SCOPE, b"absent");
+            let absent = Id::keyed(SCOPE, &TextKey(text("absent"))).unwrap();
             u64::from(c.get_view(absent)?.is_some())
         }
         Kind::Edges => count(c.neighbors::<Contact>(ids[0], 8)?.steps().len()),

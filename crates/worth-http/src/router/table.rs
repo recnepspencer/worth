@@ -6,8 +6,9 @@ use crate::{
     Error, WorthHttpRouter,
 };
 use std::collections::{btree_map::Entry, BTreeMap};
+use worth_query_decl::lowering::ProgramScope;
 
-pub(crate) enum RouteEntry<P> {
+pub(crate) enum RouteEntry<P: ProgramScope> {
     Json(Methods<Query<P>, MountedAction<P>>),
     Field(Route<P>),
     Feed(Feed),
@@ -16,7 +17,7 @@ pub(crate) enum RouteEntry<P> {
 }
 
 /// What stands between a request head and its handler.
-pub(crate) enum AuthGate<'a, P> {
+pub(crate) enum AuthGate<'a, P: ProgramScope> {
     /// A verified caller in good standing. A field route starts at the head.
     Session(Option<&'a Route<P>>),
     /// The handler authenticates the raw message and gets no session.
@@ -54,7 +55,7 @@ impl<G, W> Methods<G, W> {
     }
 }
 
-impl<P> WorthHttpRouter<P> {
+impl<P: ProgramScope> WorthHttpRouter<P> {
     /// Largest body promised by any mounted protocol handler.
     pub fn required_body_bytes(&self) -> usize {
         self.routes

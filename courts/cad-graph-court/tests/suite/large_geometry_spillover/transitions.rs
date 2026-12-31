@@ -7,11 +7,12 @@ use worth_query_host::{
     Home, NameSelection, PinnedSnapshot, ResolvedName, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{DirectoryMode, RamDisk, RamMedia};
-use worth_query_ops::{OpsDraftAdvancedExt, ReclaimLimits, ReclaimReport};
+use worth_query_ops::{ReclaimLimits, ReclaimReport};
 
 use super::program::{
-    directory, edit, open, principal, scratch, sweep, sweep_solid, text, wrap_cut, wrap_cut_solid,
-    PartNote, Parts, SweepFeature, SweepSolver, WrapCutFeature, WrapCutSolver, ENGINEER,
+    directory, feature_name, open, principal, run_action, scratch, sweep_solid, text,
+    wrap_cut_solid, DeleteCut, InsertNamedCut, InsertSweep, InsertWrapCut, Parts, ReviseCut,
+    ReviseSweep, SweepFeature, SweepSolver, WrapCutFeature, WrapCutSolver, ENGINEER,
     FACES_PER_SLOT, SWEEP, WRAP_CUT,
 };
 
@@ -34,7 +35,7 @@ fn sweep_of(pin: &PinnedSnapshot<Parts>, part: EntityRef<SweepFeature>) -> u32 {
 }
 
 fn revise(session: &Session<Parts>, cut: EntityRef<WrapCutFeature>, revision: u32) {
-    edit(session, |d| d.set(cut, WrapCutFeature::REVISION, revision)).unwrap();
+    run_action(session, ReviseCut { cut, revision }).unwrap();
 }
 
 fn reclaim(home: &Home<Parts>) -> ReclaimReport {
@@ -50,16 +51,21 @@ fn derived_solids_read_back_bit_identical_across_reopen_fork_merge_and_history()
     let home = directory(&dir, DirectoryMode::CreateOnly);
     let engineer = principal(&home, "engineer", ENGINEER);
     let session = home.session(engineer).unwrap();
-    let part = edit(&session, |d| d.insert(sweep("sweep_3"))).unwrap();
-    let (cut, name) = edit(&session, |d| {
-        let cut = d.insert(wrap_cut("wrap_cut_34", 34))?;
-        let (name, _) = d.name_entity(cut, "cad.cut_names", b"wrap_cut_34")?;
-        d.insert(PartNote {
-            feature: cut,
-            text: text("34 slots"),
-        })?;
-        Ok((cut, name))
-    })
+    let part = run_action(
+        &session,
+        InsertSweep {
+            name: text("sweep_3"),
+        },
+    )
+    .unwrap();
+    let (cut, name) = run_action(
+        &session,
+        InsertNamedCut {
+            name: feature_name("wrap_cut_34"),
+            slots: 34,
+            note: text("34 slots"),
+        },
+    )
     .unwrap();
     let pin = session.pin().unwrap();
     let solid = pin.output::<WrapCutSolver>(cut).unwrap().unwrap();
@@ -86,10 +92,24 @@ fn derived_solids_read_back_bit_identical_across_reopen_fork_merge_and_history()
     let branches = session.branches();
     let fork = branches.create("sibling").unwrap();
     branches.switch(fork).unwrap();
-    let sibling = edit(&session, |d| d.insert(wrap_cut("sibling_30", 30))).unwrap();
+    let sibling = run_action(
+        &session,
+        InsertWrapCut {
+            name: feature_name("sibling_30"),
+            slots: 30,
+        },
+    )
+    .unwrap();
     assert_eq!(cut_of(&session.pin().unwrap(), sibling), (30, 0));
     branches.switch(MAIN).unwrap();
-    edit(&session, |d| d.set(part, SweepFeature::REVISION, 1)).unwrap();
+    run_action(
+        &session,
+        ReviseSweep {
+            sweep: part,
+            revision: 1,
+        },
+    )
+    .unwrap();
     assert!(!session.pin().unwrap().exists(sibling).unwrap());
     branches.merge_branch(fork, None, None).unwrap();
     let pin = session.pin().unwrap();
@@ -140,15 +160,35 @@ fn a_deleted_parts_derived_solids_are_reclaimed_to_their_last_chunk() {
     let session = home
         .session(principal(&home, "engineer", ENGINEER))
         .unwrap();
-    let kept = edit(&session, |d| d.insert(wrap_cut("kept_34", 34))).unwrap();
-    let part = edit(&session, |d| d.insert(sweep("sweep_3"))).unwrap();
+    let kept = run_action(
+        &session,
+        InsertWrapCut {
+            name: feature_name("kept_34"),
+            slots: 34,
+        },
+    )
+    .unwrap();
+    let part = run_action(
+        &session,
+        InsertSweep {
+            name: text("sweep_3"),
+        },
+    )
+    .unwrap();
     let branches = session.branches();
     let scrap = branches.create("scrap").unwrap();
     branches.switch(scrap).unwrap();
-    let gone = edit(&session, |d| d.insert(wrap_cut("gone_33", 33))).unwrap();
+    let gone = run_action(
+        &session,
+        InsertWrapCut {
+            name: feature_name("gone_33"),
+            slots: 33,
+        },
+    )
+    .unwrap();
     revise(&session, gone, 1);
     assert_eq!(cut_of(&session.pin().unwrap(), gone), (33, 1));
-    edit(&session, |d| d.delete(gone)).unwrap();
+    run_action(&session, DeleteCut { cut: gone }).unwrap();
     branches.switch(MAIN).unwrap();
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     assert_eq!(reclaim(&home), ReclaimReport::default(), "scrap reads both");

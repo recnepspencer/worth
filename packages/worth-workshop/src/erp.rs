@@ -7,7 +7,8 @@
 use std::time::Duration;
 
 use worth_jobs::{
-    AdmissionMode, Error, ExternalVersion, OutOfOrderPolicy, StagingPolicy, WorthJob, WorthWebhook,
+    AdmissionMode, Error, ExternalVersion, OutOfOrderPolicy, StagingPolicy, WebhookDelivery,
+    WorthJob, WorthWebhook,
 };
 use worth_query_decl::{
     EntityRef, EvidenceRef, ProducerRefusal, PurposeId, WorthBinaryValue, WorthEntity,
@@ -133,6 +134,7 @@ impl WorthJob for SyncPurchaseOrderToErp {
 pub struct ErpShipments;
 
 impl WorthWebhook for ErpShipments {
+    type Program = Workshop;
     const PROVIDER: &'static str = "erp";
     const DESTINATION: u64 = 0x5750_4f11;
     const OPERATION: u64 = 1;
@@ -142,11 +144,22 @@ impl WorthWebhook for ErpShipments {
     type Event = ShipmentEvent;
     type Admit = ShipmentUpdate;
 
+    fn action(delivery: WebhookDelivery) -> Self::Admit {
+        ShipmentUpdate { delivery }
+    }
+
     fn version(event: &ShipmentEvent) -> ExternalVersion {
         ExternalVersion {
             subject: event.number.to_be_bytes().to_vec(),
             seq: event.seq,
         }
+    }
+
+    fn admit(
+        d: &mut Draft<'_, Workshop, ShipmentUpdate>,
+        event: &ShipmentEvent,
+    ) -> Result<(), Error> {
+        admit_shipment(d, event)
     }
 }
 
@@ -154,6 +167,7 @@ impl WorthWebhook for ErpShipments {
 pub struct ErpPrices;
 
 impl WorthWebhook for ErpPrices {
+    type Program = Workshop;
     const PROVIDER: &'static str = "erp-price";
     const DESTINATION: u64 = 0x5750_4f21;
     const OPERATION: u64 = 1;
@@ -163,12 +177,20 @@ impl WorthWebhook for ErpPrices {
     type Event = PriceEvent;
     type Admit = SupplierPrice;
 
+    fn action(delivery: WebhookDelivery) -> Self::Admit {
+        SupplierPrice { delivery }
+    }
+
     fn version(event: &PriceEvent) -> ExternalVersion {
         let subject = [event.number.to_be_bytes(), event.line.to_be_bytes()].concat();
         ExternalVersion {
             subject,
             seq: event.seq,
         }
+    }
+
+    fn admit(d: &mut Draft<'_, Workshop, SupplierPrice>, event: &PriceEvent) -> Result<(), Error> {
+        admit_price(d, event)
     }
 }
 
@@ -178,7 +200,7 @@ pub fn admit_shipment(
     d: &mut Draft<'_, Workshop, ShipmentUpdate>,
     event: &ShipmentEvent,
 ) -> Result<(), Error> {
-    let order = order_ref(event.number);
+    let order = order_ref(event.number).map_err(|_| Error::InvalidConfig)?;
     d.set(order, PurchaseOrder::SHIPMENT, event.status)?;
     d.set(order, PurchaseOrder::SHIPMENT_SEQ, event.seq)?;
     Ok(())
@@ -190,7 +212,7 @@ pub fn admit_price(
     d: &mut Draft<'_, Workshop, SupplierPrice>,
     event: &PriceEvent,
 ) -> Result<(), Error> {
-    let line = line_ref(event.number, event.line);
+    let line = line_ref(event.number, event.line).map_err(|_| Error::InvalidConfig)?;
     d.set(line, PoLine::UNIT_PRICE_CENTS, event.unit_price_cents)?;
     Ok(())
 }

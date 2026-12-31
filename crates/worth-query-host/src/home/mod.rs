@@ -11,8 +11,9 @@ mod preconditions;
 mod readiness;
 
 use std::marker::PhantomData;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
+use worth_query_decl::lowering::{ProgramScope, ProjectResources};
 use worth_query_decl::{ProgramDecl, WorthProgram};
 use worth_value::Timestamp;
 
@@ -30,42 +31,60 @@ pub(crate) use worth_query_runtime::{
 
 use crate::Error;
 
+pub(crate) type ResourceRebuilder<P> =
+    Arc<dyn Fn(&Home<P>) -> Result<<P as ProgramScope>::Resources, Error> + Send + Sync>;
+
 /// One open home of program `P`. Cheap to clone; every clone shares the
 /// same store, root and holders.
-pub struct Home<P> {
+pub struct Home<P: ProgramScope> {
     pub(crate) core: Arc<Core>,
     pub(crate) schedules: Arc<ScheduleRegistry>,
+    pub(crate) resources: Arc<OnceLock<P::Resources>>,
+    pub(crate) rebuilder: Arc<OnceLock<ResourceRebuilder<P>>>,
     program: PhantomData<fn(P) -> P>,
 }
 
-impl<P> Clone for Home<P> {
+impl<P: ProgramScope> Clone for Home<P> {
     #[inline]
     fn clone(&self) -> Self {
         Self {
             core: self.core.clone(),
             schedules: self.schedules.clone(),
+            resources: self.resources.clone(),
+            rebuilder: self.rebuilder.clone(),
             program: PhantomData,
         }
     }
 }
 
-impl<P> Home<P> {
+impl<P: ProgramScope> Home<P> {
     #[inline]
-    pub(crate) fn from_core(core: Arc<Core>, schedules: Arc<ScheduleRegistry>) -> Self {
+    pub(crate) fn from_core(
+        core: Arc<Core>,
+        schedules: Arc<ScheduleRegistry>,
+        resources: Arc<OnceLock<P::Resources>>,
+    ) -> Self {
         Self {
             core,
             schedules,
+            resources,
+            rebuilder: Arc::new(OnceLock::new()),
             program: PhantomData,
         }
     }
 
     /// Use the same open home through a declared part.
     #[inline]
-    pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Home<M>
+    pub fn part<M>(&self) -> Home<M>
     where
         P: worth_query_decl::lowering::Contains<M>,
+        M: worth_query_decl::lowering::WorthPart + ProjectResources<P>,
     {
-        Home::from_core(self.core.clone(), self.schedules.clone())
+        let projected = Arc::new(OnceLock::new());
+        if let Some(res) = self.resources.get() {
+            projected.get_or_init(|| M::project_resources(res));
+        }
+        Home::from_core(self.core.clone(), self.schedules.clone(), projected)
     }
 
     /// The home's clock now: the instant grant windows, live cutoffs and

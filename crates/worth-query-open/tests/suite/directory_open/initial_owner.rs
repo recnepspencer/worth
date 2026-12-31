@@ -50,9 +50,7 @@ pub(super) fn check_grants<P: worth_query_decl::WorthProgram>(home: &Home<P>, ow
 
 fn edit(home: &Home<Drive>, owner: EntityId) -> Result<(), Error> {
     home.session(owner)?
-        .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
-            draft.insert(Doc { size: 17 })
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertDoc { size: 17 }))
         .and_then(Acted::executed)
         .map(drop)
 }
@@ -91,9 +89,7 @@ fn creator_exit_before_first_action_preserves_authority() {
         session.branches().switch(branch).unwrap();
         assert_eq!(session.pin().unwrap().query(Docs).unwrap().rows().len(), 1);
         session
-            .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
-                draft.insert(Doc { size: 23 })
-            })
+            .act(Run::fresh(crate::suite::fixture::InsertDoc { size: 23 }))
             .unwrap()
             .executed()
             .unwrap();
@@ -157,6 +153,7 @@ fn only_explicit_targets_open_and_principals_use_the_declared_table() {
         let mut key = *b"ada";
         let builder =
             worth_query_open::HomeBuilder::<Org>::directory(path, CreateOnly, config(HOME))
+                .provide(super::super::fixture::org::OrgHooks::default())
                 .initial_owner(&key, [branch]);
         key[0] = b'e';
         let (home, _) = builder.open().unwrap();
@@ -372,9 +369,14 @@ fn reopen_before_checkpoint_survives_adding_a_principal_entity() {
         reopened
             .session(owner)
             .unwrap()
-            .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
-                draft.insert(Doc { size: 31 })
-            })
+            .act(Run::fresh(DriveEdit {
+                batch: crate::suite::fixture::DriveOps {
+                    ops: vec![crate::suite::fixture::DriveOp::InsertDoc {
+                        scope: None,
+                        size: 31,
+                    }],
+                },
+            }))
             .unwrap()
             .executed()
             .unwrap();

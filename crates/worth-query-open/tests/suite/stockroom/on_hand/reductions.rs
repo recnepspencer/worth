@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_ops::OpsDraftAdvancedExt;
 
 #[test]
 fn draft_hides_restricted_sums_even_for_an_empty_bucket() -> Result<(), Error> {
@@ -14,16 +13,15 @@ fn draft_hides_restricted_sums_even_for_an_empty_bucket() -> Result<(), Error> {
     ))?;
     let read = |actor: &Session<Inventory>, adjustment: bool| {
         actor
-            .act(Run::fresh(actor.principal(), Post {}), |draft, _| {
-                let at = worth_query_decl::lowering::GroupRef::<ByBin>::new(warehouse, (7,));
-                if adjustment {
-                    draft.staged_total::<Adjustments>(&at)
-                } else {
-                    draft.staged_total::<StockValue>(&at)
-                }
-            })?
+            .act(Run::fresh(Post {
+                ops: worth_query_decl::BoundedVec::new(vec![PostOp::ReadStagedTotal {
+                    warehouse,
+                    adjustment,
+                }])
+                .unwrap(),
+            }))?
             .executed()
-            .map(|(total, _)| (total.count(), total.sum()))
+            .map(|(out, _)| out.staged_total.unwrap())
     };
     let check = |count, cost, adjustment| -> Result<(), Error> {
         for observed in [
@@ -46,10 +44,14 @@ fn draft_hides_restricted_sums_even_for_an_empty_bucket() -> Result<(), Error> {
     check(1, 50, -3)?;
     // Reverse both signs without changing any field the clerk can see.
     owner
-        .act(Run::fresh(owner.principal(), Post {}), |draft, _| {
-            draft.set(entry, Movement::UNIT_COST_CENTS, -50)?;
-            draft.set(entry, Movement::ADJUSTMENT, 3)
-        })?
+        .act(Run::fresh(Post {
+            ops: worth_query_decl::BoundedVec::new(vec![PostOp::SetMovementCostAndAdj {
+                movement: entry,
+                unit_cost_cents: -50,
+                adjustment: 3,
+            }])
+            .unwrap(),
+        }))?
         .executed()?;
     check(1, -50, 3)
 }
@@ -78,18 +80,22 @@ fn a_carried_badge_tracks_entering_and_departing_deadlines() -> Result<(), Error
     };
     show(1_000_004)?;
     let earlier = insert(&s, owner, 2, 0)?;
-    s.act(Run::fresh(s.principal(), Post {}), |d, _| {
-        d.set(
-            earlier,
-            Movement::UNTIL,
-            Some(Timestamp::from_unix_micros(1_000_002)),
-        )
-    })?
+    s.act(Run::fresh(Post {
+        ops: worth_query_decl::BoundedVec::new(vec![PostOp::SetMovementUntil {
+            movement: earlier,
+            until: Some(Timestamp::from_unix_micros(1_000_002)),
+        }])
+        .unwrap(),
+    }))?
     .executed()?;
     show(1_000_002)?;
-    s.act(Run::fresh(s.principal(), Post {}), |d, _| {
-        d.set(earlier, Movement::BIN, 8)
-    })?
+    s.act(Run::fresh(Post {
+        ops: worth_query_decl::BoundedVec::new(vec![PostOp::SetMovementBin {
+            movement: earlier,
+            bin: 8,
+        }])
+        .unwrap(),
+    }))?
     .executed()?;
     show(1_000_004)?;
     assert_eq!(starts, 3);
@@ -104,20 +110,14 @@ fn large_groups_keep_complete_evidence_for_display_memo_and_draft() -> Result<()
     let home = open(&RamDisk::new(), 2)?;
     let (s, warehouse) = setup(&home)?;
     let end = Timestamp::from_unix_micros(1_000_009);
-    s.act(Run::fresh(s.principal(), Post {}), |d, _| {
-        for posted in 0..5000 {
-            d.insert(Movement {
-                warehouse,
-                bin: 7,
-                posted,
-                delta: 1,
-                until: Some(end),
-                unit_cost_cents: 10,
-                adjustment: -3,
-            })?;
-        }
-        Ok(())
-    })?
+    s.act(Run::fresh(Post {
+        ops: worth_query_decl::BoundedVec::new(vec![PostOp::InsertMovementsRange {
+            warehouse,
+            count: 5000,
+            until: end,
+        }])
+        .unwrap(),
+    }))?
     .executed()?;
     let mut display = s.live_display()?;
     let mut question = DisplayQuestion::<Inventory, ReorderBadge>::new();
@@ -132,10 +132,8 @@ fn large_groups_keep_complete_evidence_for_display_memo_and_draft() -> Result<()
     let (answer, ran) =
         runs::<_, ReorderBadge, _>(&home, &pin, || pin.once::<ReorderBadge>(warehouse));
     assert_eq!((answer?, ran), (false, 0));
-    s.act(Run::fresh(warehouse, Post {}), |d, _| {
-        d.request_answer::<Decision>(warehouse).map(drop)
-    })?
-    .executed()?;
+    s.act(Run::fresh(RequestDecision { warehouse }))?
+        .executed()?;
     Ok(())
 }
 
@@ -176,14 +174,15 @@ fn a_public_reduction_keeps_sensitive_member_deadlines_private() -> Result<(), E
         let clerk = home.session(principal(&home, "clerk", VIEWER))?;
         let until = Timestamp::from_unix_micros(micros);
         owner
-            .act(Run::fresh(owner.principal(), Post {}), |d, _| {
-                d.insert(Reservation {
+            .act(Run::fresh(Post {
+                ops: worth_query_decl::BoundedVec::new(vec![PostOp::InsertReservation {
                     warehouse,
                     bin: 7,
                     quantity: 3,
                     until,
-                })
-            })?
+                }])
+                .unwrap(),
+            }))?
             .executed()?;
         let at = worth_query_decl::lowering::GroupRef::<Reservations>::new(warehouse, (7,));
         let observe = |viewer: &Session<Inventory>, wake| -> Result<Vec<u8>, Error> {
@@ -215,13 +214,13 @@ fn a_cold_group_skips_expired_deadlines_and_drops_departed_members() -> Result<(
     receipt(&s, owner, 1_000_000)?;
     receipt(&s, owner, 1_000_009)?;
     let early = insert(&s, owner, 2, 0)?;
-    s.act(Run::fresh(who, Post {}), |d, _| {
-        d.set(
-            early,
-            Movement::UNTIL,
-            Some(Timestamp::from_unix_micros(1_000_004)),
-        )
-    })?
+    s.act(Run::fresh(Post {
+        ops: worth_query_decl::BoundedVec::new(vec![PostOp::SetMovementUntil {
+            movement: early,
+            until: Some(Timestamp::from_unix_micros(1_000_004)),
+        }])
+        .unwrap(),
+    }))?
     .executed()?;
     worth_query_ops::OpsHome::new(&home).checkpoint()?;
     drop(s);
@@ -231,9 +230,13 @@ fn a_cold_group_skips_expired_deadlines_and_drops_departed_members() -> Result<(
     let mut display = s.live_display()?;
     for end in [1_000_004, 1_000_009] {
         if end == 1_000_009 {
-            s.act(Run::fresh(who, Post {}), |d, _| {
-                d.set(early, Movement::BIN, 9)
-            })?
+            s.act(Run::fresh(Post {
+                ops: worth_query_decl::BoundedVec::new(vec![PostOp::SetMovementBin {
+                    movement: early,
+                    bin: 9,
+                }])
+                .unwrap(),
+            }))?
             .executed()?;
         }
         let offer = offered(&mut display);
@@ -250,18 +253,14 @@ fn a_draft_reads_the_entire_tuple_before_and_after_a_move() -> Result<(), Error>
     let (s, owner) = setup(&home)?;
     let row = insert(&s, owner, 9, 5)?;
     insert(&s, owner, 10, 11)?;
-    let from = worth_query_decl::lowering::GroupRef::<Receipts>::new(owner, (7, 9));
     let to = worth_query_decl::lowering::GroupRef::<Receipts>::new(owner, (7, 10));
-    s.act(Run::fresh(s.principal(), Post {}), |d, _| {
-        let total = d.staged_total::<ByReceipt>(&from)?;
-        assert_eq!((total.count(), total.sum()), (1, 5));
-        d.set(row, Movement::POSTED, 10)?;
-        let total = d.staged_total::<ByReceipt>(&from)?;
-        assert_eq!((total.count(), total.sum()), (0, 0));
-        let total = d.staged_total::<ByReceipt>(&to)?;
-        assert_eq!((total.count(), total.sum()), (2, 16));
-        Ok(())
-    })?
+    s.act(Run::fresh(Post {
+        ops: worth_query_decl::BoundedVec::new(vec![PostOp::MoveAndCheckReceipts {
+            warehouse: owner,
+            row,
+        }])
+        .unwrap(),
+    }))?
     .executed()?;
     let Reduced::Complete(summary) = s.pin()?.reduction::<ByReceipt>(&to)? else {
         panic!("owner lost the group")

@@ -4,7 +4,7 @@ use crate::record::{Attempt, Issued};
 use crate::record::{RunControl, RunState};
 use crate::{Error, Intakes, JobId, JobLeaseToken, JobRun, JobStatus, SignedJobLease, WorthJob};
 use std::sync::Arc;
-use worth_query_decl::lowering::{Declares, Record};
+use worth_query_decl::lowering::{Declares, ProgramScope, Record};
 use worth_query_decl::{
     lowering::RefusalOf, EntityId, EntityRef, PurposeId, Timestamp, WorthProgram,
 };
@@ -21,16 +21,16 @@ pub trait JobProgram: WorthProgram + Declares<Record, JobRun> + Send + Sync + 's
 impl<P> JobProgram for P where P: WorthProgram + Declares<Record, JobRun> + Send + Sync + 'static {}
 
 /// The jobs of one open home. Clones share it.
-pub struct JobHost<P>(pub(crate) Arc<Inner<P>>);
+pub struct JobHost<P: ProgramScope>(pub(crate) Arc<Inner<P>>);
 
-pub(crate) struct Inner<P> {
+pub(crate) struct Inner<P: ProgramScope> {
     pub home: Home<P>,
-    pub grant: PlatformRecordGrant<P>,
+    pub grant: Arc<PlatformRecordGrant<P>>,
     pub signer: HybridSigningKey,
     pub intakes: Intakes<P>,
 }
 
-impl<P> Clone for JobHost<P> {
+impl<P: ProgramScope> Clone for JobHost<P> {
     fn clone(&self) -> Self {
         Self(Arc::clone(&self.0))
     }
@@ -45,7 +45,7 @@ impl<P: JobProgram> JobHost<P> {
             crate::intake_records::attach_job_land::<P>,
             crate::intake_records::reject_job::<P>,
         )?;
-        let grant = OpsHome::new(&home).platform_record_grant::<JobRun>()?;
+        let grant = Arc::new(OpsHome::new(&home).platform_record_grant::<JobRun>()?);
         Ok(Self(Arc::new(Inner {
             grant,
             home,

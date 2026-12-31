@@ -20,9 +20,10 @@ fn edit_vector_matches_source_field_and_both_directions_through_deletion() -> Te
             };
             stock
                 .s
-                .act(Run::fresh(stock.s.principal(), Move {}), |d, _| {
-                    d.set(stock.item, Movement::BIN, next)
-                })?
+                .act(Run::fresh(SetMovementBin {
+                    row: stock.item,
+                    value: next,
+                }))?
                 .executed()?;
         }
         let pin = stock.s.pin()?;

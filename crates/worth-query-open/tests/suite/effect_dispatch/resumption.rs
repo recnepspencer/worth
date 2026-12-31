@@ -10,7 +10,7 @@ use worth_query_ops::{
     DriverOutcome, EffectDisposition, EffectDriver, EffectIntent, ReconcileOutcome,
 };
 
-use super::super::effects_and_schedules::{enroll, intent, ticket, Notify, Ops};
+use super::super::effects_and_schedules::{enroll, ticket, Ops, OpsHooks, OpsNotifyOp, SendEffect};
 use super::super::fixture::{clock, HOME};
 
 /// A provider that never says whether it sent anything.
@@ -36,12 +36,15 @@ fn resuming_the_first_effect_leaves_the_elevation_audits_readable() {
         .unwrap();
     let (home, _) =
         worth_query_open::HomeBuilder::<Ops>::new(RamMedia::new(&RamDisk::new()), config)
+            .provide(OpsHooks::default())
             .open()
             .unwrap();
     let session = home.session(enroll(&home, "oncall")).unwrap();
-    let row = ticket(&session);
+    let _row = ticket(&session);
     session
-        .act(Run::fresh(row, Notify {}), |w, _| w.send(&intent(22)))
+        .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
+            operation: 22,
+        })))
         .and_then(Acted::executed)
         .unwrap();
     let ledger = &home;

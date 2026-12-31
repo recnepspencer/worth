@@ -6,13 +6,13 @@
 //! `P::Parts` monomorphizes every auto-install statically at `Home::open` with
 //! zero dynamic dispatch and zero global state.
 
-use worth_query_decl::__macro::{HostBound, Listing, ManualBound, Member};
+use worth_query_decl::__macro::{BothBound, CaseBound, HostBound, Listing, ManualBound, Member};
 use worth_query_decl::lowering::ProgramScope;
 use worth_query_decl::WorthProgram;
 
 use crate::HomeBuilder;
 
-/// Implemented by fn-attached pure host declarations so [`Home::open`](crate::Home::open)
+/// Implemented by fn-attached pure host declarations so [`HomeBuilder::open`](crate::HomeBuilder::open)
 /// installs them automatically without manual builder wiring.
 // v2-guard: law-trait
 pub trait AutoInstall<P: WorthProgram>: 'static {
@@ -59,6 +59,25 @@ impl<P: WorthProgram, K, D: AutoInstall<P>> InstallEntries<P> for Listing<K, D, 
     #[inline]
     fn install_entries(builder: HomeBuilder<P>) -> HomeBuilder<P> {
         D::install(builder)
+    }
+}
+
+impl<P: WorthProgram, K, D, C: AutoInstall<P>> InstallEntries<P> for Listing<K, D, CaseBound<C>> {
+    #[inline]
+    fn install_entries(builder: HomeBuilder<P>) -> HomeBuilder<P> {
+        C::install(builder)
+    }
+}
+
+impl<P: WorthProgram, K, D, B1, B2> InstallEntries<P> for Listing<K, D, BothBound<B1, B2>>
+where
+    Listing<K, D, B1>: InstallEntries<P>,
+    Listing<K, D, B2>: InstallEntries<P>,
+{
+    #[inline]
+    fn install_entries(builder: HomeBuilder<P>) -> HomeBuilder<P> {
+        let builder = Listing::<K, D, B1>::install_entries(builder);
+        Listing::<K, D, B2>::install_entries(builder)
     }
 }
 

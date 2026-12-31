@@ -6,7 +6,7 @@
 use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::{Acted, BranchId, CommitId, Error, Run, Session, MAIN};
 
-use super::fixture::{editor_home, part, principal, Cad, Edit, Hole, Part, EDITOR};
+use super::fixture::{editor_home, principal, Cad, CadOp, CadOps, EditCad, Hole, Part, EDITOR};
 
 /// A merger on a home holding one plate on `main`, with a `feature`
 /// branch forked from it.
@@ -15,9 +15,12 @@ fn plate_and_feature() -> (Session<Cad>, EntityRef<Part>, BranchId) {
     let rights = [EDITOR, &[Ability::Merge]].concat();
     let merger = home.session(principal(&home, "merger", &rights)).unwrap();
     let (plate, _) = merger
-        .act(Run::fresh(merger.principal(), Edit {}), |w, _| {
-            w.insert(part("plate", 0, 0))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("plate"),
+            x: 0,
+            y: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let feature = merger.branches().create("feature").unwrap();
@@ -32,13 +35,20 @@ fn drill(
     slot: u16,
     depth: i64,
 ) -> (EntityRef<Hole>, CommitId) {
-    let (hole, committed) = session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert_owned(plate, Hole { slot, depth })
-        })
+    let (res, committed) = session
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::InsertHole {
+                    scope: None,
+                    part: plate,
+                    slot,
+                    depth,
+                }],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
-    (hole, committed.commit().unwrap())
+    (res.holes[0], committed.commit().unwrap())
 }
 
 /// Whether `refused` is the drill budget refusing a total of `total`.
@@ -91,9 +101,11 @@ fn a_revert_past_the_budget_refuses() {
     let (merger, plate, _) = plate_and_feature();
     let (hole, _) = drill(&merger, plate, 1, 60);
     let (_, shallower) = merger
-        .act(Run::fresh(merger.principal(), Edit {}), |w, _| {
-            w.set(hole, Hole::DEPTH, 30)
-        })
+        .act(Run::fresh(crate::suite::fixture::EditCad {
+            batch: crate::suite::fixture::CadOps {
+                ops: vec![crate::suite::fixture::CadOp::SetHoleDepth { hole, depth: 30 }],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     drill(&merger, plate, 2, 70);

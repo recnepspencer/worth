@@ -17,13 +17,13 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::lowering::{Disclosed, FieldRef, FieldType, WorthQuery};
+use worth_query_decl::lowering::{Disclosed, FieldType, WorthQuery};
 use worth_query_decl::{
-    lowering::WritableField, worth_program, Ability, BoundedString, BranchAuthorization, Counter,
-    EntityRef, RebacPolicy, ScopeKey, WorthAction, WorthEntity, WorthQuery,
+    worth_program, Ability, BoundedString, BranchAuthorization, Counter, EntityRef, RebacPolicy,
+    ScopeKey, WorthBinaryValue, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
-    Acted, Aggregate, Draft, Frame, GroupDelta, Home, Run, Session, SnapshotRead,
+    Acted, Aggregate, Draft, Error, Frame, GroupDelta, Home, Run, Session, SnapshotRead,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
@@ -97,9 +97,193 @@ pub struct Line {
 #[worth(name = "desk.lines", from = Line, public, order_by(quantity), select(quantity))]
 pub struct Lines;
 
-#[derive(WorthAction)]
-#[worth(name = "desk.edit", writes(Account, Customer, Order, Line))]
-pub struct Edit {}
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "desk.op")]
+#[repr(u8)]
+pub enum DeskOp {
+    InsertAccount {
+        scope: Option<ScopeKey>,
+        label: BoundedString<16>,
+        region: Key,
+        balance: i64,
+        note: BoundedString<32>,
+        open: i64,
+        desk: Option<Key>,
+        exposure: i64,
+    } = 1,
+    SetAccountLabel {
+        row: EntityRef<Account>,
+        value: BoundedString<16>,
+    } = 2,
+    SetAccountRegion {
+        row: EntityRef<Account>,
+        value: Key,
+    } = 3,
+    SetAccountBalance {
+        row: EntityRef<Account>,
+        value: i64,
+    } = 4,
+    AddAccountCredits {
+        row: EntityRef<Account>,
+        delta: i64,
+    } = 5,
+    SetAccountNote {
+        row: EntityRef<Account>,
+        value: BoundedString<32>,
+    } = 6,
+    SetAccountOpen {
+        row: EntityRef<Account>,
+        value: i64,
+    } = 7,
+    SetAccountDesk {
+        row: EntityRef<Account>,
+        value: Option<Key>,
+    } = 8,
+    SetAccountExposure {
+        row: EntityRef<Account>,
+        value: i64,
+    } = 9,
+    MoveAccountScope {
+        row: EntityRef<Account>,
+        scope: ScopeKey,
+    } = 10,
+    DeleteAccount {
+        row: EntityRef<Account>,
+    } = 11,
+    InsertCustomer {
+        name: BoundedString<16>,
+    } = 12,
+    InsertLine {
+        quantity: i64,
+    } = 13,
+    SetLineQuantity {
+        row: EntityRef<Line>,
+        quantity: i64,
+    } = 14,
+    InsertOrderBatch {
+        start: u32,
+        end: u32,
+    } = 15,
+    SetOrderColor {
+        row: EntityRef<Order>,
+        color: Key,
+    } = 16,
+}
+
+#[derive(Debug, Default)]
+pub struct DeskOut {
+    pub accounts: Vec<EntityRef<Account>>,
+    pub lines: Vec<EntityRef<Line>>,
+    pub orders: Vec<EntityRef<Order>>,
+}
+
+#[worth_query_host::action(name = "desk.edit", writes(Account, Customer, Order, Line))]
+pub fn edit_desk(
+    w: &mut Draft<'_, Desk, EditDesk>,
+    ops: worth_query_decl::BoundedVec<DeskOp, 4096>,
+) -> Result<DeskOut, Error> {
+    let mut out = DeskOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            DeskOp::InsertAccount {
+                scope,
+                label,
+                region,
+                balance,
+                note,
+                open,
+                desk,
+                exposure,
+            } => {
+                let row = Account {
+                    label,
+                    region,
+                    balance,
+                    credits: Counter::new(0),
+                    note,
+                    open,
+                    desk,
+                    exposure,
+                };
+                let id = match scope {
+                    Some(s) => w.in_scope(s).insert(row)?,
+                    None => w.insert(row)?,
+                };
+                out.accounts.push(id);
+            }
+            DeskOp::SetAccountLabel { row, value } => w.set(row, Account::LABEL, value)?,
+            DeskOp::SetAccountRegion { row, value } => w.set(row, Account::REGION, value)?,
+            DeskOp::SetAccountBalance { row, value } => w.set(row, Account::BALANCE, value)?,
+            DeskOp::AddAccountCredits { row, delta } => w.add(row, Account::CREDITS, delta)?,
+            DeskOp::SetAccountNote { row, value } => w.set(row, Account::NOTE, value)?,
+            DeskOp::SetAccountOpen { row, value } => w.set(row, Account::OPEN, value)?,
+            DeskOp::SetAccountDesk { row, value } => w.set(row, Account::DESK, value)?,
+            DeskOp::SetAccountExposure { row, value } => w.set(row, Account::EXPOSURE, value)?,
+            DeskOp::MoveAccountScope { row, scope } => w.move_scope(row, scope)?,
+            DeskOp::DeleteAccount { row } => w.delete(row)?,
+            DeskOp::InsertCustomer { name } => {
+                w.insert(Customer { name })?;
+            }
+            DeskOp::InsertLine { quantity } => {
+                out.lines.push(w.insert(Line { quantity, band: 0 })?);
+            }
+            DeskOp::SetLineQuantity { row, quantity } => w.set(row, Line::QUANTITY, quantity)?,
+            DeskOp::InsertOrderBatch { start, end } => {
+                let mut first = None;
+                for at in start..end {
+                    let color = if at % 2 == 0 { "red" } else { "blue" };
+                    let row = w.insert(Order {
+                        color: key(color),
+                        amount: 1,
+                    })?;
+                    first = first.or(Some(row));
+                }
+                if let Some(first) = first {
+                    out.orders.push(first);
+                }
+            }
+            DeskOp::SetOrderColor { row, color } => w.set(row, Order::COLOR, color)?,
+        }
+    }
+    Ok(out)
+}
+
+#[worth_query_host::action(name = "desk.oracle_round", writes(Account))]
+pub fn apply_oracle_round(
+    w: &mut Draft<'_, Desk, ApplyOracleRound>,
+    mut seed: u64,
+    edits: u32,
+    rows: worth_query_decl::BoundedVec<EntityRef<Account>, 4096>,
+    mut born: u32,
+) -> Result<(u64, Vec<EntityRef<Account>>, u32), Error> {
+    const REGIONS: [&str; 4] = ["us", "eu", "apac", "latam"];
+    let mut below = |bound: usize| -> usize {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % bound as u64) as usize
+    };
+    let mut rows = rows.as_slice().to_vec();
+    for _ in 0..edits {
+        let at = below(rows.len());
+        match below(5) {
+            0 => w.set(rows[at], Account::REGION, key(REGIONS[below(4)]))?,
+            1 => w.set(rows[at], Account::BALANCE, below(21) as i64 - 10)?,
+            2 => w.set(rows[at], Account::OPEN, below(2) as i64)?,
+            3 if rows.len() > 8 => {
+                let gone = rows.swap_remove(at);
+                w.delete(gone)?;
+            }
+            _ => {
+                born += 1;
+                let region = REGIONS[below(4)];
+                let row = w.insert(account(&format!("n{born}"), region, born as i64))?;
+                rows.push(row);
+            }
+        }
+    }
+    Ok((seed, rows, born))
+}
 
 worth_program! {
     pub struct Desk;
@@ -108,7 +292,10 @@ worth_program! {
 
 
 
-    declare: [Account, Customer, Order, Line, Edit, Labels, OpenLabels, OpenAccounts, FirstAccounts, Orders, Lines],
+    declare: [
+        Account, Customer, Order, Line, EditDesk, ApplyOracleRound,
+        Labels, OpenLabels, OpenAccounts, FirstAccounts, Orders, Lines
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -169,15 +356,25 @@ pub fn account(label: &str, region: &str, balance: i64) -> Account {
     }
 }
 
-/// Runs `edit` as one commit of `session`.
-pub fn commit<R>(
-    session: &Session<Desk>,
-    mut edit: impl FnMut(&mut Draft<'_, Desk, Edit>) -> Result<R, worth_query_host::Error>,
-) -> R {
+pub fn account_op(scope: Option<ScopeKey>, label: &str, region: &str, balance: i64) -> DeskOp {
+    DeskOp::InsertAccount {
+        scope,
+        label: text(label),
+        region: key(region),
+        balance,
+        note: text("quiet"),
+        open: 1,
+        desk: None,
+        exposure: 0,
+    }
+}
+
+/// Runs `ops` as one commit of `session`.
+pub fn run(session: &Session<Desk>, ops: Vec<DeskOp>) -> DeskOut {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-            edit(draft)
-        })
+        .act(Run::fresh(EditDesk {
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -189,34 +386,23 @@ pub fn insert(
     region: &str,
     balance: i64,
 ) -> EntityRef<Account> {
-    commit(session, |w| w.insert(account(label, region, balance)))
-}
-
-pub fn set<T: FieldType, const F: u16>(
-    session: &Session<Desk>,
-    row: EntityRef<Account>,
-    field: FieldRef<Account, T, F>,
-    value: T,
-) where
-    Account: WritableField<F>,
-{
-    let mut value = Some(value);
-    commit(session, |w| w.set(row, field, value.take().unwrap()));
+    run(session, vec![account_op(None, label, region, balance)]).accounts[0]
 }
 
 /// Unrelated commits: `count` customers, and a note on every one of `rows`
 /// each time.
 pub fn noise(session: &Session<Desk>, count: usize, rows: &[EntityRef<Account>]) {
     for at in 0..count {
-        commit(session, |w| {
-            w.insert(Customer {
-                name: text(&format!("c{at}")),
-            })?;
-            for row in rows {
-                w.set(*row, Account::NOTE, text(&format!("n{at}")))?;
-            }
-            Ok(())
-        });
+        let mut ops = vec![DeskOp::InsertCustomer {
+            name: text(&format!("c{at}")),
+        }];
+        for row in rows {
+            ops.push(DeskOp::SetAccountNote {
+                row: *row,
+                value: text(&format!("n{at}")),
+            });
+        }
+        run(session, ops);
     }
 }
 

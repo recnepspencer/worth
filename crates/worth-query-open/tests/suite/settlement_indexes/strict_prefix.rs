@@ -116,22 +116,19 @@ fn reopen(disk: &RamDisk, workers: usize, calls: &Calls) -> Home<Allotment> {
 }
 
 fn add_track(s: &Session<Allotment>, support: u64) -> EntityRef<Track> {
-    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
-        d.insert(Track {
-            calendar: 1,
-            support,
-        })
-    })
+    s.act(Run::fresh(Edit::one(TimetableOp::InsertTrack {
+        scope: None,
+        calendar: 1,
+        support,
+    })))
     .and_then(Acted::executed)
     .unwrap()
     .0
+    .tracks[0]
 }
 
-fn edit<T>(
-    s: &Session<Allotment>,
-    change: impl Fn(&mut worth_query_host::Draft<'_, Allotment, Edit>) -> Result<T, Error>,
-) -> T {
-    s.act(Run::fresh(s.principal(), Edit {}), |d, _| change(d))
+fn edit_ops(s: &Session<Allotment>, ops: Vec<TimetableOp>) -> TimetableOut {
+    s.act(Run::fresh(Edit::ops(ops)))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -151,13 +148,15 @@ fn woken(calls: &Calls) -> Vec<u64> {
 fn four_ranks(workers: usize) -> Vec<u8> {
     let disk = RamDisk::new();
     let w = world(&disk, workers);
-    let ids = edit(&w.s, |d| {
+    let ids = edit_ops(
+        &w.s,
         // Registered last to first, so entity order cannot supply the prefix.
         [(3, 13), (2, 12), (1, 11), (0, 10)]
             .into_iter()
-            .map(|(rank, start)| d.insert(booking(w.track, rank, start, 40, 0.1)))
-            .collect::<Result<Vec<_>, _>>()
-    });
+            .map(|(rank, start)| booking_op(w.track, rank, start, 40, 0.1))
+            .collect(),
+    )
+    .bookings;
     let answers = || {
         ids.iter()
             .rev()
@@ -169,10 +168,19 @@ fn four_ranks(workers: usize) -> Vec<u8> {
         [[0, 0, 0, 0], [1, 1, 10, 0], [2, 2, 11, 0], [3, 3, 12, 0]]
     );
     // The last rank becomes the first. It now sees nothing, the others it.
-    edit(&w.s, |d| {
-        d.set(ids[3], Booking::POSITION, 9)?;
-        d.set(ids[0], Booking::POSITION, 0)
-    });
+    edit_ops(
+        &w.s,
+        vec![
+            TimetableOp::SetBookingPosition {
+                booking: ids[3],
+                position: 9,
+            },
+            TimetableOp::SetBookingPosition {
+                booking: ids[0],
+                position: 0,
+            },
+        ],
+    );
     assert_eq!(
         answers(),
         [
@@ -198,37 +206,57 @@ fn each_rank_sees_only_strictly_lower_ranks_of_its_own_stage() {
 #[test]
 fn only_a_lower_rank_inside_the_extent_wakes_a_same_stage_reader() {
     let w = world(&RamDisk::new(), 8);
-    let (near, far) = edit(&w.s, |d| {
-        Ok((
-            d.insert(booking(w.track, 10, 100, 110, 0.1))?,
-            d.insert(booking(w.track, 20, 500, 510, 0.7))?,
-        ))
-    });
+    let out = edit_ops(
+        &w.s,
+        vec![
+            booking_op(w.track, 10, 100, 110, 0.1),
+            booking_op(w.track, 20, 500, 510, 0.7),
+        ],
+    );
+    let (near, far) = (out.bookings[0], out.bookings[1]);
     assert_eq!(answer(&w.s, near), [0, 0, 0, 0]);
     assert_eq!(answer(&w.s, far), [0, 0, 100, 0]);
     woken(&w.calls);
     // A later rank inside both extents wakes neither reader.
-    let last = edit(&w.s, |d| d.insert(booking(w.track, 30, 90, 600, 0.1)));
+    let last = edit_ops(&w.s, vec![booking_op(w.track, 30, 90, 600, 0.1)]).bookings[0];
     assert_eq!(woken(&w.calls), [30]);
     assert_eq!(answer(&w.s, last), [0, 1, 0, 100]);
-    edit(&w.s, |d| d.delete(last));
+    edit_ops(&w.s, vec![TimetableOp::DeleteBooking { booking: last }]);
     assert!(woken(&w.calls).is_empty());
     // Rank five covers the near start only. Its start sits beyond the
     // nearest key that the far reader selected.
-    let early = edit(&w.s, |d| d.insert(booking(w.track, 5, 95, 105, 0.4)));
+    let early = edit_ops(&w.s, vec![booking_op(w.track, 5, 95, 105, 0.4)]).bookings[0];
     assert_eq!(woken(&w.calls), [5, 10]);
     assert_eq!(answer(&w.s, near), [1, 0, 95, 0]);
     // Its end moves without entering or leaving any extent.
-    edit(&w.s, |d| d.set(early, Booking::END, 106));
+    edit_ops(
+        &w.s,
+        vec![TimetableOp::SetBookingEnd {
+            booking: early,
+            end: 106,
+        }],
+    );
     assert_eq!(woken(&w.calls), [5]);
     // Raised above the near reader but below the far one.
-    edit(&w.s, |d| d.set(early, Booking::POSITION, 15));
+    edit_ops(
+        &w.s,
+        vec![TimetableOp::SetBookingPosition {
+            booking: early,
+            position: 15,
+        }],
+    );
     assert_eq!(woken(&w.calls), [10, 15]);
     assert_eq!(answer(&w.s, near), [0, 0, 0, 0]);
     assert_eq!(answer(&w.s, early), [0, 0, 0, 100]);
-    edit(&w.s, |d| d.set(early, Booking::POSITION, 4));
+    edit_ops(
+        &w.s,
+        vec![TimetableOp::SetBookingPosition {
+            booking: early,
+            position: 4,
+        }],
+    );
     assert_eq!(woken(&w.calls), [4, 10]);
-    edit(&w.s, |d| d.delete(early));
+    edit_ops(&w.s, vec![TimetableOp::DeleteBooking { booking: early }]);
     assert_eq!(woken(&w.calls), [10]);
     assert_eq!(answer(&w.s, near), [0, 0, 0, 0]);
     assert_eq!(answer(&w.s, far), [0, 0, 100, 0]);
@@ -239,13 +267,17 @@ fn same_stage_gaps_survive_a_checkpoint_and_a_crash() {
     for crash in [false, true] {
         let disk = RamDisk::new();
         let w = world(&disk, 1);
-        let late = edit(&w.s, |d| {
-            d.insert(booking(w.track, 1, 900, 910, 0.8))?;
-            d.insert(booking(w.track, 7, 50, 60, 0.1))
-        });
+        let late = edit_ops(
+            &w.s,
+            vec![
+                booking_op(w.track, 1, 900, 910, 0.8),
+                booking_op(w.track, 7, 50, 60, 0.1),
+            ],
+        )
+        .bookings[1];
         worth_query_ops::OpsHome::new(&w.home).checkpoint().unwrap();
         // This commit is only in the log.
-        edit(&w.s, |d| d.insert(booking(w.track, 2, 40, 45, 0.6)));
+        edit_ops(&w.s, vec![booking_op(w.track, 2, 40, 45, 0.6)]);
         assert_eq!(answer(&w.s, late), [0, 0, 40, 900]);
         let who = w.s.principal();
         let World { home, s, calls, .. } = w;
@@ -259,9 +291,9 @@ fn same_stage_gaps_survive_a_checkpoint_and_a_crash() {
         let s = home.session(who).unwrap();
         assert_eq!(answer(&s, late), [0, 0, 40, 900]);
         assert!(woken(&calls).is_empty());
-        edit(&s, |d| d.insert(booking(w.track, 8, 45, 55, 0.1)));
+        edit_ops(&s, vec![booking_op(w.track, 8, 45, 55, 0.1)]);
         assert_eq!(woken(&calls), [8]);
-        edit(&s, |d| d.insert(booking(w.track, 3, 45, 55, 0.1)));
+        edit_ops(&s, vec![booking_op(w.track, 3, 45, 55, 0.1)]);
         assert_eq!(woken(&calls), [3, 7, 8]);
         assert_eq!(answer(&s, late), [1, 1, 45, 900]);
     }
@@ -287,16 +319,23 @@ fn foreign_view(populated: bool, existing: bool) -> (Vec<u64>, Vec<u64>) {
         .unwrap();
     let (track, hidden) = (add_track(&s, 1), add_track(&s, 2));
     assert!(foreign.set(hidden).is_ok());
-    let other = populated.then(|| edit(&s, |d| d.insert(booking(hidden, 1, 5, 20, 0.1))));
+    let other =
+        populated.then(|| edit_ops(&s, vec![booking_op(hidden, 1, 5, 20, 0.1)]).bookings[0]);
     if !existing {
-        edit(&s, |d| d.delete(hidden));
+        edit_ops(&s, vec![TimetableOp::DeleteTrack { track: hidden }]);
     }
-    let reader = edit(&s, |d| d.insert(booking(track, 50, 10, 20, 0.1)));
+    let reader = edit_ops(&s, vec![booking_op(track, 50, 10, 20, 0.1)]).bookings[0];
     woken(&calls);
     if existing {
-        edit(&s, |d| d.insert(booking(hidden, 2, 10, 20, 0.1)));
+        edit_ops(&s, vec![booking_op(hidden, 2, 10, 20, 0.1)]);
         if let Some(other) = other {
-            edit(&s, |d| d.set(other, Booking::START, 8));
+            edit_ops(
+                &s,
+                vec![TimetableOp::SetBookingStart {
+                    booking: other,
+                    start: 8,
+                }],
+            );
         }
     }
     (answer(&s, reader), woken(&calls))
@@ -329,10 +368,14 @@ worth_program! {
 fn settled_spans_and_spatial_postings_reopen_only_for_the_installed_producer_version() {
     let disk = RamDisk::new();
     let w = world(&disk, 1);
-    let late = edit(&w.s, |d| {
-        d.insert(booking(w.track, 1, 10, 30, 0.1))?;
-        d.insert(booking(w.track, 2, 20, 40, 0.1))
-    });
+    let late = edit_ops(
+        &w.s,
+        vec![
+            booking_op(w.track, 1, 10, 30, 0.1),
+            booking_op(w.track, 2, 20, 40, 0.1),
+        ],
+    )
+    .bookings[1];
     let settled = |s: &Session<Allotment>| {
         assert_eq!(answer(s, late), [1, 1, 10, 0]);
         let pin = s.pin().unwrap();

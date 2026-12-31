@@ -84,7 +84,7 @@ impl<E: EmittedEntity> NamePlan<E> {
     }
 
     /// Give every part its own typed discriminator under the same prior key.
-    pub fn split<S, D>(parent: E::Key, role: S::Role, side: D) -> Self
+    pub fn split<S, D>(parent: <E as EmittedEntity>::Key, role: S::Role, side: D) -> Self
     where
         S: SplitsWith<D, Target = E>,
         D: WorthNameDiscriminator<Role = S::Role> + 'static,
@@ -105,7 +105,7 @@ impl<E: EmittedEntity> NamePlan<E> {
         })
     }
 
-    pub fn merge(parents: &[E::Key]) -> Self {
+    pub fn merge(parents: &[<E as EmittedEntity>::Key]) -> Self {
         let keys = distinct(parents, 2);
         Self::plan(None, move |reads, key| {
             reads.emit_merge(E::ENTITY.table(), key, keys?)
@@ -125,7 +125,10 @@ impl<E: EmittedEntity> NamePlan<E> {
     /// names only rows that leave in its own commit, and only the row's own
     /// key can be its `keeper`. So is the same plan once the row has stood
     /// without it.
-    pub fn merge_keeping(keeper: E::Key, absorbed: &[E::Key]) -> Self {
+    pub fn merge_keeping(
+        keeper: <E as EmittedEntity>::Key,
+        absorbed: &[<E as EmittedEntity>::Key],
+    ) -> Self {
         let keys = distinct(&[std::slice::from_ref(&keeper), absorbed].concat(), 1);
         let keeper = keeper.encode_key();
         Self::plan(None, move |reads, key| {
@@ -175,7 +178,7 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
     /// Address an owner-keyed output before its holder has been allocated.
     pub fn target<T: EmittedEntity<Reach = OwnerKeyed>>(
         &self,
-        key: T::Key,
+        key: <T as EmittedEntity>::Key,
     ) -> Result<Target<T>, ProducerStop>
     where
         W: Targets<T>,
@@ -276,7 +279,7 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
         Ok(Slot::__new(key, Target::__new(address, self.batch.clone())))
     }
 
-    fn address<E: EmittedEntity>(&self, key: &E::Key) -> Engine<RawBytes> {
+    fn address<E: EmittedEntity>(&self, key: &<E as EmittedEntity>::Key) -> Engine<RawBytes> {
         let mut admitted = Ok(());
         key.visit_authored_origins(&mut |table, id| {
             if admitted.is_ok() {

@@ -17,7 +17,7 @@ use worth_query_host::{Acted, Approval, Grant, GrantTarget, Home, Run, Session, 
 use worth_query_open::RamDisk;
 
 use super::super::governed_home::{
-    self, administer, administrator, allow, enter, Edit, Gov, Item, SetClock, OPEN, START,
+    self, administer, administrator, allow, enter, Gov, InsertItem, SetClock, OPEN, START,
 };
 use super::super::matrix_run::run_matrix;
 
@@ -182,9 +182,11 @@ impl Proposal {
         let author = home.session(admin).expect("a session");
         author.branches().switch(feature).expect("switches");
         author
-            .act(Run::fresh(author.principal(), Edit {}), |w, _| {
-                w.in_scope(OPEN).insert(Item { amount: 5, cost: 5 })
-            })
+            .act(Run::fresh(InsertItem {
+                scope: 0,
+                amount: 5,
+                cost: 5,
+            }))
             .and_then(Acted::executed)
             .expect("the feature lands an item");
         let merger = governed_home::register(&home, "merger");
@@ -272,9 +274,11 @@ impl Proposal {
             Lapse::Moved => {
                 let main = self.on(self.admin);
                 main.branches().switch(MAIN).expect("switches");
-                main.act(Run::fresh(main.principal(), Edit {}), |w, _| {
-                    w.in_scope(OPEN).insert(Item { amount: 6, cost: 6 })
-                })
+                main.act(Run::fresh(InsertItem {
+                    scope: 0,
+                    amount: 6,
+                    cost: 6,
+                }))
                 .and_then(Acted::executed)
                 .expect("main moves");
             }

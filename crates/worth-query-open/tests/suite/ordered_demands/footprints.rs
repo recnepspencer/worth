@@ -8,8 +8,8 @@ use worth_query_host::Demanded;
 use worth_query_open::RamDisk;
 
 use super::program::{
-    audited, boarded, brought, built, each, edit, height, measured, observe, report, request,
-    rigged, solid, workers, Audit, Board, Contact, Fan, Gauge, Kind, Report, Runs, Solid, KINDS,
+    apply, audited, boarded, brought, built, each, f, height, measured, observe, report, request,
+    rigged, workers, AssemblyOp, Audit, Board, Fan, Gauge, Kind, Report, Runs, KINDS,
 };
 use crate::suite::fixture::{config, principal, EDITOR};
 use crate::suite::one_job::{runs, SaveOnce};
@@ -130,10 +130,20 @@ fn transcript(count: usize, batch: bool) -> Vec<(u64, [u64; 10], u64)> {
     let (home, s, board) = boarded(workers(count));
     let observe = || observe(&home, &s, &board, batch);
     let mut seen = vec![observe(), observe()];
-    edit(&s, |d| {
-        d.relate::<Contact>(board.ids[10], board.ids[11])?;
-        d.insert(solid(50., 9))
-    });
+    apply(
+        &s,
+        vec![
+            AssemblyOp::RelateContact {
+                from: board.ids[10],
+                to: board.ids[11],
+            },
+            AssemblyOp::InsertSolid {
+                scope: None,
+                x: f(50.),
+                height: 9,
+            },
+        ],
+    );
     seen.push(observe());
     for kind in KINDS {
         board.touch(&s, kind);
@@ -204,10 +214,19 @@ fn a_handled_refusal_is_the_first_a_serial_loop_meets_and_is_never_kept() {
             (parents, answer)
         };
         let mut trace = vec![run(), run()];
-        edit(&s, |d| {
-            d.set(board.ids[8], Solid::HEIGHT, 5)?;
-            d.set(board.ids[9], Solid::HEIGHT, 8)
-        });
+        apply(
+            &s,
+            vec![
+                AssemblyOp::SetSolidHeight {
+                    id: board.ids[8],
+                    height: 5,
+                },
+                AssemblyOp::SetSolidHeight {
+                    id: board.ids[9],
+                    height: 8,
+                },
+            ],
+        );
         trace.extend([run(), run()]);
         trace
     };

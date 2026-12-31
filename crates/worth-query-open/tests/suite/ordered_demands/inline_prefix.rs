@@ -2,11 +2,11 @@
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 
-use worth_query_host::{ChargedBytes, Error, Session, SnapshotRead};
+use worth_query_host::{ChargedBytes, Session, SnapshotRead};
 
 use super::program::{
-    assembly, edit, job, region, report, request, rigged, solid, summed, workers, Areas, Assembly,
-    Fan, Gauge, Measure, Solid,
+    apply, assembly_with_hooks, f, job, region, report, request, rigged, summed, workers, Areas,
+    Assembly, AssemblyHooks, AssemblyOp, Fan, Gauge, Measure,
 };
 use crate::suite::fixture::answered;
 
@@ -61,31 +61,21 @@ impl Sibling {
 #[test]
 fn a_probe_after_an_inline_prefix_sees_the_preceding_move() {
     let run = |count| {
-        let (_home, s) = assembly(workers(count));
-        let row = edit(&s, |d| d.insert(solid(50., 9)));
-        let sibling = Sibling::default();
+        let sibling = Arc::new(Sibling::default());
+        let hooks = AssemblyHooks::default();
+        let sib = sibling.clone();
+        *hooks.on_inline_prefix.lock().unwrap() = Some(Box::new(move || sib.release()));
+        let (_home, s) = assembly_with_hooks(workers(count), hooks);
+        let row = apply(
+            &s,
+            vec![AssemblyOp::InsertSolid {
+                scope: None,
+                x: f(50.),
+                height: 9,
+            }],
+        )[0];
         sibling.during(&s, count != 0, || {
-            edit(&s, |d| {
-                d.edit_ordered(
-                    &[0, 1, 2],
-                    |view, &item| {
-                        if item == 0 {
-                            sibling.release();
-                        }
-                        let hits = if item == 2 {
-                            view.probe::<Areas>(region())?.len()
-                        } else {
-                            0
-                        };
-                        Ok::<_, Error>((item, hits))
-                    },
-                    |stage, (item, hits)| match item {
-                        0 => Ok(()),
-                        1 => stage.set(row, Solid::AREA, solid(0., 9).area),
-                        _ => stage.set(row, Solid::HEIGHT, i64::try_from(hits).unwrap()),
-                    },
-                )
-            });
+            apply(&s, vec![AssemblyOp::InlinePrefixProbe { row }]);
         });
         let pin = s.pin().unwrap();
         (

@@ -12,6 +12,8 @@ use syn::{
 
 use crate::attr::Attrs;
 
+mod authority;
+
 /// One named field of a declaration struct.
 pub(crate) struct Field {
     pub(crate) ident: Ident,
@@ -237,14 +239,25 @@ fn manual(attrs: &mut Attrs, field_ty: &syn::Type) -> Result<TokenStream> {
     Ok(calls)
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum RowMode {
+    Stored,
+    HomeEntity,
+    Record,
+    Settled,
+    Action,
+}
+
 /// `impl WorthRow` plus one typed `FieldRef` constant per field.
 pub(crate) fn emit_row(
     ty: &Ident,
     name: &str,
     version: u16,
     fields: &mut [Field],
-    settled: bool,
+    mode: RowMode,
 ) -> Result<TokenStream> {
+    let settled = mode == RowMode::Settled;
+    let allow_authority = mode == RowMode::Stored;
     let kind = if settled {
         quote!(::worth_query_decl::lowering::Settled)
     } else {
@@ -289,9 +302,21 @@ pub(crate) fn emit_row(
         if let Some(expression) = &derived {
             merging.extend(quote!(.derived(#expression)));
         }
+        let declared = declared_index(index, field.ident.span())?;
+        let can_write =
+            !settled && !field.packed && derived.is_none() && field.standing_for.is_none();
+        let auth = authority::emit(
+            ty,
+            field_ty,
+            declared,
+            &mut field.attrs,
+            can_write,
+            allow_authority,
+        )?;
+        merging.extend(auth.decl_calls);
         let attrs = std::mem::replace(&mut field.attrs, Attrs::empty(field.ident.span()));
         attrs.finish(
-            "sensitive, capability = Abilities::Variant, merge = \"lww\" | \"additive_set\" | \"prefer_richer\", manual, manual_when = \"expression\", resolved_by = Abilities::Variant, cross_partition, link, weak_ref, snapshot = \"reason\", public_projection, derived = \"expression\"",
+            "sensitive, capability = Abilities::Variant, merge = \"lww\" | \"additive_set\" | \"prefer_richer\", manual, manual_when = \"expression\", resolved_by = Abilities::Variant, cross_partition, link, weak_ref, snapshot = \"reason\", public_projection, derived = \"expression\", written_by(..), initial = expr",
         )?;
         let field_name = persisted(&field.ident);
         let disclosure = match (sensitive, capability) {
@@ -309,11 +334,12 @@ pub(crate) fn emit_row(
             (false, None) => None,
         };
         field.gated = disclosure.is_some();
+        let check_name =
+            (mode != RowMode::Action).then(|| quote_spanned!(field_ty.span()=> .check_name()));
         decls.push(quote_spanned! {field_ty.span()=>
-            ::worth_query_decl::lowering::FieldDecl::of::<#field_ty>(#field_name) #disclosure #merging .check_name()
+            ::worth_query_decl::lowering::FieldDecl::of::<#field_ty>(#field_name) #disclosure #merging #check_name
         });
         let (vis, handle) = (&field.vis, constant(&field.ident));
-        let declared = declared_index(index, field.ident.span())?;
         let ident = &field.ident;
         reads.push(quote!(#ident: slots.field(#index)?));
         let key_ty = crate::fields::option_inner(field_ty).unwrap_or(field_ty);
@@ -322,12 +348,7 @@ pub(crate) fn emit_row(
             #vis const #handle: ::worth_query_decl::lowering::FieldRef<#ty, #field_ty, #declared> =
                 ::worth_query_decl::lowering::FieldRef::new(#declared);
         });
-        // A derived field is the commit's to compute: no write names it.
-        if !settled && !field.packed && derived.is_none() && field.standing_for.is_none() {
-            writable.push(
-                quote!(impl ::worth_query_decl::lowering::WritableField<#declared> for #ty {}),
-            );
-        }
+        writable.push(auth.writable_impls);
     }
     let idents: Vec<_> = fields.iter().map(|field| &field.ident).collect();
     let diagnostic = format!(
@@ -338,22 +359,12 @@ pub(crate) fn emit_row(
             .collect::<Vec<_>>()
             .join(", ")
     );
-    let inline_writes: Vec<TokenStream> = fields
-        .iter()
-        .filter_map(|field| {
-            field
-                .fk_link
-                .as_ref()
-                .map(|rel| quote!(<#rel as ::worth_query_decl::lowering::WorthRow>::ROW_NAME))
-        })
-        .collect();
-    let inline_writes_const = if inline_writes.is_empty() {
-        TokenStream::new()
-    } else {
-        quote!(const INLINE_WRITES: &'static [&'static str] = &[#(#inline_writes),*];)
-    };
+    let inline_writes_const = authority::inline_writes_const(fields);
     Ok(quote! {
         const _: () = { let _ = <#ty as ::worth_query_decl::lowering::WorthRow>::FIELDS; };
+        impl ::worth_query_decl::lowering::ReadableTarget for #ty {
+            const TARGET_NAME: &'static str = #name;
+        }
         impl ::worth_query_decl::lowering::WorthRow for #ty {
             type Kind = #kind;
             const ROW_NAME: &'static str = #name;
@@ -380,19 +391,4 @@ pub(crate) fn emit_row(
     })
 }
 
-pub(crate) fn option_inner(ty: &syn::Type) -> Option<&syn::Type> {
-    let syn::Type::Path(path) = ty else {
-        return None;
-    };
-    let last = path.path.segments.last()?;
-    if last.ident != "Option" {
-        return None;
-    }
-    let syn::PathArguments::AngleBracketed(args) = &last.arguments else {
-        return None;
-    };
-    match args.args.first() {
-        Some(syn::GenericArgument::Type(inner)) if args.args.len() == 1 => Some(inner),
-        _ => None,
-    }
-}
+pub(crate) use authority::option_inner;

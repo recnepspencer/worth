@@ -13,17 +13,7 @@ fn all_prefixes_preserve_the_requested_life() {
         let who = principal(&home, "clerk", OWNER);
         let mut s = home.session(who).unwrap();
         let ((book, mut receipt), _) = s
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                let book = d.insert(Book { year: 2026 })?;
-                Ok((
-                    book,
-                    d.insert(ReceiptRow {
-                        book,
-                        number: 1,
-                        active: true,
-                    })?,
-                ))
-            })
+            .act(Run::fresh(SeedReceipt { number: 1 }))
             .and_then(Acted::executed)
             .unwrap();
         let mut state = seed;
@@ -48,28 +38,26 @@ fn all_prefixes_preserve_the_requested_life() {
                 1 | 2 if issue.is_none() && holder.is_some() => {
                     bound = state & 1 == 0;
                     issue = Some(
-                        s.act(Run::fresh(who, Edit {}), |d, _| {
-                            d.insert(Issue {
-                                book,
-                                number: 1,
-                                count: 1,
-                                bound,
-                            })
-                        })
+                        s.act(Run::fresh(AddIssue {
+                            book,
+                            number: 1,
+                            count: 1,
+                            bound,
+                        }))
                         .and_then(Acted::executed)
                         .unwrap()
                         .0,
                     );
                 }
                 3 if let Some(id) = issue => {
-                    s.act(Run::fresh(who, Edit {}), |d, _| d.delete(id))
-                        .unwrap();
+                    s.act(Run::fresh(DeleteIssue { issue: id })).unwrap();
                     issue = None;
                 }
                 4 | 5 => {
-                    let result = s.act(Run::fresh(who, Edit {}), |d, _| {
-                        d.set(receipt, ReceiptRow::ACTIVE, holder.is_none())
-                    });
+                    let result = s.act(Run::fresh(SetReceiptActive {
+                        receipt,
+                        active: holder.is_none(),
+                    }));
                     if issue.is_some() {
                         assert!(
                             matches!(result, Err(ref __e) if __e.code() == "REL_BROKEN_REFERENCE")
@@ -91,32 +79,25 @@ fn all_prefixes_preserve_the_requested_life() {
                 }
                 6 if holder.is_some() && step % 3 == 0 => {
                     receipt = s
-                        .act(Run::fresh(who, Edit {}), |d, _| {
-                            d.set(receipt, ReceiptRow::ACTIVE, false)?;
-                            d.insert(ReceiptRow {
-                                book,
-                                number: 1,
-                                active: true,
-                            })
-                        })
+                        .act(Run::fresh(TransferReceipt {
+                            book,
+                            old_receipt: receipt,
+                            number: 1,
+                        }))
                         .and_then(Acted::executed)
                         .unwrap()
                         .0;
                 }
                 7 if let Some(id) = issue => {
                     bound = !bound;
-                    s.act(Run::fresh(who, Edit {}), |d, _| {
-                        d.set(id, Issue::BOUND, bound)
-                    })
-                    .unwrap();
+                    s.act(Run::fresh(SetIssueBound { issue: id, bound }))
+                        .unwrap();
                 }
                 0 if step % 5 == 0
                     && let Some(id) = issue =>
                 {
                     let gesture = s.begin_gesture().unwrap();
-                    gesture
-                        .act(Run::fresh(who, Edit {}), |d, _| d.delete(id))
-                        .unwrap();
+                    gesture.act(Run::fresh(DeleteIssue { issue: id })).unwrap();
                     gesture.cancel().unwrap();
                     assert_eq!(s.pin().unwrap().commit(), head);
                 }

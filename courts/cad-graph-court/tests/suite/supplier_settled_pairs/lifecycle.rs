@@ -13,23 +13,23 @@ fn moving_anchor_across_clusters_preserves_surviving_pair_child_tracking() {
     let home = open_cad_pairs(&disk, &trace);
     let (_, admin) = grant_user(&home, "integrator", ADMIN_RIGHTS, &ALL_SUPPLIERS);
 
-    let (anchor, partner) = admin
-        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
-            let anchor = d.in_scope(SUPPLIER_A).insert(AnchorPart {
-                bounds: cube(0.0, 0.0, 0.0, 5.0),
-                tolerance_um: 50,
-                rework_cost: 100,
-            })?;
-            let partner = d.in_scope(SUPPLIER_B).insert(PartnerPart {
+    let (anchor, ps) = admin
+        .act(Run::fresh(SeedScene {
+            anchor_bounds: cube(0.0, 0.0, 0.0, 5.0),
+            tolerance_um: 50,
+            rework_cost: 100,
+            partners: BoundedVec::new(vec![PartnerSpec {
+                supplier: 1,
                 bounds: cube(1.0, 1.0, 1.0, 2.0),
                 clearance_um: 120,
                 unit_cost: 30,
-            })?;
-            Ok((anchor, partner))
-        })
+            }])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0;
+    let partner = ps[0];
 
     let read_margin = |sess: &Session<CadPairProgram>| -> Vec<(EntityId, i64, i64)> {
         let pin = sess.pin().unwrap();
@@ -54,19 +54,23 @@ fn moving_anchor_across_clusters_preserves_surviving_pair_child_tracking() {
 
     // Move anchor to another scope (different cluster) while keeping its bounds overlapping partner.
     admin
-        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
-            d.move_scope(anchor, SUPPLIER_C)
-        })
+        .act(Run::fresh(MoveAnchor {
+            anchor,
+            supplier: Some(2),
+            bounds: None,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(read_margin(&admin), vec![(partner.id(), 70, 200)]);
 
     // Edit the surviving partner's open and detail fields: child nodes must still track it.
     admin
-        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
-            d.set(partner, PartnerPart::CLEARANCE_UM, 250)?;
-            d.set(partner, PartnerPart::UNIT_COST, 80)
-        })
+        .act(Run::fresh(EditPartner {
+            partner,
+            clearance_um: Some(250),
+            unit_cost: Some(80),
+            bounds: None,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(read_margin(&admin), vec![(partner.id(), 200, 380)]);
@@ -80,23 +84,23 @@ fn undoing_child_insertion_retains_history_and_retires_prior_witnessed_rows() {
     let (_, admin) = grant_user(&home, "integrator", ADMIN_RIGHTS, &ALL_SUPPLIERS);
 
     // Commit 1: anchor A + partner C overlapping A -> settles FitCheck(A, C).
-    let (anchor, partner_c) = admin
-        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
-            let anchor = d.in_scope(SUPPLIER_A).insert(AnchorPart {
-                bounds: cube(0.0, 0.0, 0.0, 5.0),
-                tolerance_um: 10,
-                rework_cost: 20,
-            })?;
-            let partner_c = d.in_scope(SUPPLIER_B).insert(PartnerPart {
+    let (anchor, ps) = admin
+        .act(Run::fresh(SeedScene {
+            anchor_bounds: cube(0.0, 0.0, 0.0, 5.0),
+            tolerance_um: 10,
+            rework_cost: 20,
+            partners: BoundedVec::new(vec![PartnerSpec {
+                supplier: 1,
                 bounds: cube(1.0, 1.0, 1.0, 2.0),
                 clearance_um: 60,
                 unit_cost: 15,
-            })?;
-            Ok((anchor, partner_c))
-        })
+            }])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0;
+    let partner_c = ps[0];
 
     let partners_of_anchor = |sess: &Session<CadPairProgram>| -> Vec<EntityId> {
         let pin = sess.pin().unwrap();
@@ -115,13 +119,14 @@ fn undoing_child_insertion_retains_history_and_retires_prior_witnessed_rows() {
 
     // Commit 2: add overlapping partner B (child birth on existing anchor A).
     let partner_b = admin
-        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
-            d.in_scope(SUPPLIER_C).insert(PartnerPart {
+        .act(Run::fresh(AddPartner {
+            spec: PartnerSpec {
+                supplier: 2,
                 bounds: cube(1.0, 1.0, 1.0, 2.0),
                 clearance_um: 90,
                 unit_cost: 25,
-            })
-        })
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0;
@@ -136,9 +141,11 @@ fn undoing_child_insertion_retains_history_and_retires_prior_witnessed_rows() {
 
     // Commit 3: move A away from C -> FitCheck(A, C) must be retired completely.
     admin
-        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
-            d.set(anchor, AnchorPart::BOUNDS, cube(500.0, 500.0, 500.0, 1.0))
-        })
+        .act(Run::fresh(MoveAnchor {
+            anchor,
+            supplier: None,
+            bounds: Some(cube(500.0, 500.0, 500.0, 1.0)),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert!(

@@ -6,14 +6,19 @@
 use worth_query_decl::EntityRef;
 use worth_query_host::{Acted, BranchId, Error, Home, Run, Session, SnapshotRead, MAIN};
 
-use super::fixture::{editor_home, entrant, part, Cad, Edit, Part};
+use super::fixture::{editor_home, entrant, Cad, Part};
 
 /// Renames `part` on `session`'s branch.
 fn rename(session: &Session<Cad>, part: EntityRef<Part>, name: &str) {
     session
-        .act(Run::fresh(part, Edit {}), |w, _| {
-            w.set(part, Part::NAME, super::fixture::text(name))
-        })
+        .act(Run::fresh(crate::suite::fixture::EditCad {
+            batch: crate::suite::fixture::CadOps {
+                ops: vec![crate::suite::fixture::CadOp::SetPartName {
+                    part,
+                    name: super::fixture::text(name),
+                }],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
 }
@@ -29,9 +34,12 @@ fn name_on(session: &Session<Cad>, branch: BranchId, part: EntityRef<Part>) -> S
 fn a_pinned_branch_reads_apart_from_the_branch_the_session_stands_on() {
     let (home, editor) = editor_home();
     let (bolt, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let explore = editor.branches().create("explore").unwrap();

@@ -255,7 +255,7 @@ fn disable<P: PluginProgram>(
     Ok(())
 }
 
-fn retire_previous<P>(
+fn retire_previous<P: worth_query_decl::lowering::ProgramScope>(
     home: &Home<P>,
     idp: &IdentityHome,
     id: &PluginId,

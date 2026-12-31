@@ -1,14 +1,13 @@
 //! Two independently authored rules can merge structurally and still
 //! disagree. Only the producer declares which facts settle that disagreement.
-use super::fixture::{config, principal, text, OWNER};
+use super::fixture::{config, principal, text, TextKey, OWNER};
 use std::num::NonZeroU8;
 use worth_query_decl::lowering::{
     ApprovalRule, ApprovalTrigger, BranchPolicyDecl, WorthBranchPolicy,
 };
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, BranchProtection, EntityRef,
-    QuorumExpr, RebacPolicy, WorthAction, WorthBinaryValue, WorthBranch, WorthEntity,
-    WorthProducer,
+    QuorumExpr, RebacPolicy, WorthBinaryValue, WorthBranch, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
     Acted, BranchId, ConflictReview, DerivedChoice, Home, RefusalKind, Run, Session, Side,
@@ -38,7 +37,7 @@ pub struct Key {
 }
 
 #[derive(WorthEntity)]
-#[worth(name = "policy.rule", disclosed_with = Key)]
+#[worth(name = "policy.rule", disclosed_with = Key, keyed = TextKey)]
 pub struct Rule {
     pub key: EntityRef<Key>,
     pub position: i64,
@@ -54,9 +53,96 @@ pub struct Applies;
 #[worth(name = "policy.precedes", from = Rule, to = Rule, acyclic)]
 pub struct Precedes;
 
-#[derive(WorthAction)]
-#[worth(name = "policy.edit", writes(Key, Rule, Applies))]
-pub struct Edit {}
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "policy.op")]
+#[repr(u8)]
+pub enum PolicyOp {
+    InsertKey {
+        name: BoundedString<32768>,
+    } = 1,
+    SetKeyName {
+        key: EntityRef<Key>,
+        name: BoundedString<32768>,
+    } = 2,
+    MoveKeyScope {
+        key: EntityRef<Key>,
+        scope: u64,
+    } = 3,
+    DeleteKey {
+        key: EntityRef<Key>,
+    } = 4,
+    InsertRule {
+        key: EntityRef<Key>,
+        id: BoundedString<64>,
+        action: Action,
+        position: i64,
+    } = 5,
+    SetRuleAction {
+        rule: EntityRef<Rule>,
+        action: Action,
+    } = 6,
+    SetRulePosition {
+        rule: EntityRef<Rule>,
+        position: i64,
+    } = 7,
+    RelateApplies {
+        rule: EntityRef<Rule>,
+        key: EntityRef<Key>,
+    } = 8,
+    UnrelateApplies {
+        rule: EntityRef<Rule>,
+        key: EntityRef<Key>,
+    } = 9,
+}
+
+#[derive(Debug, Default)]
+pub struct PolicyOut {
+    pub keys: Vec<EntityRef<Key>>,
+    pub rules: Vec<EntityRef<Rule>>,
+}
+
+#[worth_query_host::action(name = "policy.edit", writes(Key, Rule, Applies))]
+pub fn edit(
+    d: &mut worth_query_host::Draft<'_, Policies, Edit>,
+    ops: worth_query_decl::BoundedVec<PolicyOp, 4096>,
+) -> Result<PolicyOut, worth_query_host::Error> {
+    let mut out = PolicyOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            PolicyOp::InsertKey { name } => out.keys.push(d.insert(Key { name })?),
+            PolicyOp::SetKeyName { key, name } => d.set(key, Key::NAME, name)?,
+            PolicyOp::MoveKeyScope { key, scope } => {
+                d.move_scope(key, worth_query_decl::ScopeKey::__from_raw_storage(scope))?
+            }
+            PolicyOp::DeleteKey { key } => d.delete(key)?,
+            PolicyOp::InsertRule {
+                key,
+                id,
+                action,
+                position,
+            } => {
+                let rule = d.insert_child(
+                    key,
+                    &TextKey(id),
+                    Rule {
+                        key,
+                        action,
+                        position,
+                    },
+                )?;
+                d.relate::<Applies>(rule, key)?;
+                out.rules.push(rule);
+            }
+            PolicyOp::SetRuleAction { rule, action } => d.set(rule, Rule::ACTION, action)?,
+            PolicyOp::SetRulePosition { rule, position } => {
+                d.set(rule, Rule::POSITION, position)?
+            }
+            PolicyOp::RelateApplies { rule, key } => d.relate::<Applies>(rule, key)?,
+            PolicyOp::UnrelateApplies { rule, key } => d.unrelate::<Applies>(rule, key)?,
+        }
+    }
+    Ok(out)
+}
 
 #[derive(WorthProducer)]
 #[worth(name = "policy.effective", subject = Key, output = Action, reads(Key::NAME, Rule::{ACTION, POSITION}), incoming(Applies, Precedes), disputes(Precedes))]
@@ -91,12 +177,32 @@ impl WorthBranchPolicy for Approval {
 #[worth(name = "main", policy = Approval, forbid_direct_writes)]
 pub struct Main;
 
+#[worth_query_host::action(name = "policy.program.act_new", writes(Key, Rule, Applies))]
+pub fn act_new(
+    d: &mut worth_query_host::Draft<'_, Policies, ActNew>,
+) -> Result<
+    (
+        worth_query_decl::EntityRef<Key>,
+        worth_query_decl::EntityRef<Key>,
+    ),
+    worth_query_host::Error,
+> {
+    Ok((
+        d.insert(Key {
+            name: text("reports"),
+        })?,
+        d.insert(Key {
+            name: text("billing"),
+        })?,
+    ))
+}
+
 worth_program! {
     pub struct Policies;
     name: "policy.program",
 
 
-    declare: [Approval, Main, Key, Rule, EffectivePolicy, Edit, Applies, Precedes],
+    declare: [Approval, Main, Key, Rule, EffectivePolicy, Edit, Applies, Precedes, ActNew],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -151,22 +257,19 @@ fn insert_at(
 ) -> RuleId {
     actor.branches().switch(branch).unwrap();
     let rule = actor
-        .act(Run::fresh(key, Edit {}), |d, _| {
-            let rule = d.insert_child(
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![PolicyOp::InsertRule {
                 key,
-                id,
-                Rule {
-                    key,
-                    action,
-                    position,
-                },
-            )?;
-            d.relate::<Applies>(rule, key)?;
-            Ok(rule)
-        })
+                id: text(std::str::from_utf8(id).unwrap()),
+                action,
+                position,
+            }])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap()
-        .0;
+        .0
+        .rules[0];
     actor.branches().switch(MAIN).unwrap();
     rule
 }
@@ -201,16 +304,7 @@ impl World {
             .protect(MAIN, BranchProtection::open())
             .unwrap();
         let ((reports, billing), _) = actor
-            .act(Run::fresh(actor.principal(), Edit {}), |d, _| {
-                Ok((
-                    d.insert(Key {
-                        name: text("reports"),
-                    })?,
-                    d.insert(Key {
-                        name: text("billing"),
-                    })?,
-                ))
-            })
+            .act(Run::fresh(ActNew {}))
             .and_then(Acted::executed)
             .unwrap();
         let source = actor.branches().create(name).unwrap();

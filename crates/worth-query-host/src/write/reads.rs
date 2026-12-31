@@ -10,8 +10,8 @@
 use worth_authz::{Ability, DisclosedOptional, GrantTarget};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::lowering::{
-    Declares, Entity, FieldRef, FieldType, GroupKey, Query, Reduction, WorthEntity, WorthQuery,
-    WorthReduction,
+    Declares, Entity, FieldRef, FieldType, GroupKey, ProgramScope, Query, Reads, Reduction,
+    WorthEntity, WorthGroup, WorthQuery, WorthReduction,
 };
 use worth_query_decl::{lowering::FormulaRead, EntityRef};
 use worth_relational::{FieldReader, Reader};
@@ -26,23 +26,16 @@ use worth_query_settle::{evaluate, EntityLayout};
 
 pub(crate) use worth_query_runtime::SignedTotal;
 
-impl<P, A> Draft<'_, P, A> {
+impl<P: ProgramScope, A> Draft<'_, P, A> {
     /// Row `id` as this attempt leaves it, or `None` when it is absent or
     /// invisible; refused when a field it holds is withheld from the writer.
     #[inline]
     pub fn get_row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<E>, Error>
     where
         P: Declares<Entity, E>,
+        A: Reads<E>,
     {
         self.inner.get_row::<E>(id)
-    }
-
-    #[inline]
-    pub(crate) fn row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<E, Error>
-    where
-        P: Declares<Entity, E>,
-    {
-        self.inner.row::<E>(id)
     }
 
     /// Field `field` of row `id` as this attempt leaves it: one aspect read;
@@ -56,6 +49,7 @@ impl<P, A> Draft<'_, P, A> {
     ) -> Result<Option<T>, Error>
     where
         P: Declares<Entity, E>,
+        A: Reads<E>,
     {
         self.inner.fields()?.field::<E, T, I>(id, field)
     }
@@ -67,6 +61,7 @@ impl<P, A> Draft<'_, P, A> {
     ) -> Result<SignedTotal, Error>
     where
         P: Declares<Reduction, R>,
+        A: Reads<<R::Group as WorthGroup>::Row>,
     {
         let at = at.into_group_ref();
         let owner = at.owner().id();
@@ -87,16 +82,11 @@ impl<P, A> Draft<'_, P, A> {
     /// authority the attempt began with and the query's own: what a
     /// scheduled handler finds its rows by. The attempt's own writes are
     /// not among its rows. Refused unless the writer may enter the branch.
-    /// That right joins the attempt's read set with what decided the page:
-    /// the part of an index it was read through, up to its last row, with
-    /// the fields read of each row there, or every row of the entity when
-    /// no index answers the call; and every fact deciding whether the
-    /// writer sees each. A commit that changes any of them since refuses
-    /// this attempt at the fence instead of letting it rebase.
     #[inline]
     pub fn query<Q: WorthQuery>(&mut self, query: Q) -> Result<QueryPage<Q::From>, Error>
     where
         P: Declares<Query, Q>,
+        A: Reads<Q::From>,
     {
         self.inner.query::<Q>(query)
     }

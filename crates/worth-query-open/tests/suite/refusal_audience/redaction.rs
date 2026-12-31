@@ -10,14 +10,16 @@ fn a_hidden_pair_never_answers_for_the_one_its_reader_sees() {
         }
         let [first, second] = walls.map(|(standing, cracks)| Standing { cracks, ..standing });
         let site = site(&RamDisk::new(), first);
-        let another = build(&site.foreman, |d| {
-            d.in_scope(second.scope).insert(Wall {
+        let another = act(
+            &site.foreman,
+            InsertWall {
+                scope: second.scope,
                 bay: 2,
                 cracks: second.cracks,
                 report: note(0),
                 quote: 7,
-            })
-        });
+            },
+        );
         assert_ne!(another.unwrap(), site.wall);
         let told = site.bear(&site.session("clerk", CLERK)).unwrap_err();
         assert!(
@@ -46,9 +48,23 @@ fn a_merge_preview_is_told_nothing_of_a_pair_with_a_hidden_end() {
         let branches = site.foreman.branches();
         let source = branches.create("moved").unwrap();
         branches.switch(source).unwrap();
-        build(&site.foreman, |d| d.set(site.beam, Beam::BAY, 3)).unwrap();
+        act(
+            &site.foreman,
+            SetBeamBay {
+                beam: site.beam,
+                bay: 3,
+            },
+        )
+        .unwrap();
         branches.switch(worth_query_host::MAIN).unwrap();
-        build(&site.foreman, |d| d.set(site.wall, Wall::BAY, 3)).unwrap();
+        act(
+            &site.foreman,
+            SetWallBay {
+                wall: site.wall,
+                bay: 3,
+            },
+        )
+        .unwrap();
         let seen = branches
             .review(worth_query_host::ReviewTarget::Merge(source))
             .map(|review| review.conflicts().len());
@@ -124,7 +140,7 @@ fn a_pair_with_a_hidden_end_never_says_that_storage_failed() {
         let home = open(&disk);
         [clerk, foreman].map(|who| {
             let session = home.session(who).unwrap();
-            build(&session, |d| d.set(beam, Beam::BAY, 2)).unwrap_err()
+            act(&session, SetBeamBay { beam, bay: 2 }).unwrap_err()
         })
     });
     let [[hidden, foreman], [shown, _]] = refused;
@@ -142,7 +158,16 @@ fn a_pair_with_a_hidden_end_never_says_that_storage_failed() {
 fn an_oversized_refusal_is_a_defect_of_the_output_its_reader_sees() {
     let site = site(&RamDisk::new(), Standing::sound());
     let clerk = site.session("clerk", CLERK);
-    let knot = |knots| build(&clerk, |d| d.set(site.beam, Beam::KNOTS, knots)).unwrap_err();
+    let knot = |knots| {
+        act(
+            &clerk,
+            SetBeamKnots {
+                beam: site.beam,
+                knots,
+            },
+        )
+        .unwrap_err()
+    };
     let refused = knot(4000);
     let evidence = Unsurveyed::Knotted { note: note(4000) };
     assert_eq!(

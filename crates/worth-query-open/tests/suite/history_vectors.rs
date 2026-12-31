@@ -5,9 +5,10 @@
 
 use worth_query_host::{Acted, BranchId, CommitId, Error, HistoryStep, Home, Run, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
-use worth_query_ops::OpsDraftAdvancedExt;
 
-use super::fixture::{config, open_on, part, principal, Cad, Edit, EDITOR, VIEWER};
+use super::fixture::{
+    config, open_on, principal, text, Cad, CadOp, CadOps, EditCad, EDITOR, VIEWER,
+};
 use super::lean_vectors::{definition, numbers};
 
 const HISTORY: &str =
@@ -99,10 +100,21 @@ impl Tree {
         }
         refusal(match op {
             0 => session
-                .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-                    w.undo_group(b as u64);
-                    w.insert(part(&format!("part {at}"), 0, 0))
-                })
+                .act(Run::fresh(EditCad {
+                    batch: CadOps {
+                        ops: vec![
+                            CadOp::UndoGroup { group: b as u64 },
+                            CadOp::InsertPart {
+                                scope: None,
+                                name: text(&format!("part {at}")),
+                                x: 0,
+                                y: 0,
+                                cost: None,
+                                notes: None,
+                            },
+                        ],
+                    },
+                }))
                 .and_then(Acted::executed)
                 .map(|_| None),
             1 => history

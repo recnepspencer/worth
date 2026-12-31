@@ -15,7 +15,7 @@ use worth_query_host::{
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 
-use super::effects_and_schedules::{intent, Edit, Notify, Ops, Ticket};
+use super::effects_and_schedules::{Edit, Ops, OpsEditOp, OpsHooks, OpsNotifyOp, SendEffect};
 use super::fixture::{clock, rights_on, text, HOME, OWNER, SCOPE};
 use super::lean_vectors::{definition, numbers};
 
@@ -47,6 +47,7 @@ struct World {
 fn home(disk: &RamDisk) -> Home<Ops> {
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
     worth_query_open::HomeBuilder::new(RamMedia::new(disk), config)
+        .provide(OpsHooks::default())
         .open()
         .unwrap()
         .0
@@ -141,9 +142,11 @@ impl World {
 
     /// Takes step `op` on the model's branch `b`.
     fn step(&mut self, at: usize, op: u64, b: u64) -> Result<(), Error> {
-        let row = || Ticket {
-            title: text(&format!("row {at}")),
-            sent: 0,
+        let insert_op = || {
+            Edit::one(OpsEditOp::InsertTicket {
+                title: text(&format!("row {at}")),
+                sent: 0,
+            })
         };
         let name = |b: u64| format!("branch {b}");
         let next = u64::try_from(self.branches.len()).unwrap();
@@ -160,7 +163,7 @@ impl World {
             2 => {
                 let session = self.on(b)?;
                 session
-                    .act(Run::fresh(self.who, Edit {}), |w, _| w.insert(row()))
+                    .act(Run::fresh(insert_op()))
                     .and_then(Acted::executed)?;
             }
             3 => self.on(0)?.branches().delete(&name(b))?,
@@ -173,17 +176,18 @@ impl World {
             5 => {
                 let gesture = &self.gestures[&b];
                 gesture
-                    .act(Run::fresh(self.who, Edit {}), |w, _| w.insert(row()))
+                    .act(Run::fresh(insert_op()))
                     .and_then(Acted::executed)?;
             }
             6 => drop(self.gestures.remove(&b).unwrap().adopt(None)?),
             7 => self.gestures.remove(&b).unwrap().cancel()?,
             8 => self.reopen(b == 1),
             DISPATCH => {
-                let sends = intent(u64::try_from(at).unwrap());
                 let (_, committed) = self
                     .on(b)?
-                    .act(Run::fresh(self.who, Notify {}), |w, _| w.send(&sends))
+                    .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
+                        operation: u64::try_from(at).unwrap(),
+                    })))
                     .and_then(Acted::executed)?;
                 self.sent.extend(committed.effects());
             }

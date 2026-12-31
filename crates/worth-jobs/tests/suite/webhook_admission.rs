@@ -6,15 +6,15 @@
 use std::sync::{Arc, Mutex};
 
 use worth_jobs::{
-    AdmissionMode, ExternalVersion, InboxKey, InboxStatus, OutOfOrderPolicy, RejectReason,
-    WebhookAdmission, WebhookConfig, WebhookMount, WorthWebhook,
+    AdmissionMode, Error, ExternalVersion, InboxKey, InboxStatus, OutOfOrderPolicy, RejectReason,
+    WebhookConfig, WebhookDelivery, WebhookMount, WorthWebhook,
 };
 use worth_query_decl::PurposeId;
 use worth_query_host::GrantTarget;
 use worth_query_ops::EffectState;
 
 use super::webhook_world::{
-    paid, record, signed, Billing, InvoicePaid, RecordPayment, Shop, Test, World, BILLING, SECRET,
+    paid, record, signed, Billing, InvoicePaid, RecordMirror, Shop, Test, World, BILLING, SECRET,
 };
 
 fn send<V: worth_jobs::WebhookVerifier>(
@@ -153,6 +153,7 @@ fn a_principal_without_its_rights_at_admission_is_rejected_and_lands_nothing() -
 pub struct Mirror;
 
 impl WorthWebhook for Mirror {
+    type Program = Shop;
     const PROVIDER: &'static str = "mirror";
     const DESTINATION: u64 = 0x5745_4203;
     const OPERATION: u64 = 1;
@@ -160,10 +161,21 @@ impl WorthWebhook for Mirror {
     const ADMISSION: AdmissionMode = AdmissionMode::Direct;
     const ORDER: OutOfOrderPolicy = OutOfOrderPolicy::ReconcileFromProvider;
     type Event = InvoicePaid;
-    type Admit = RecordPayment;
+    type Admit = RecordMirror;
+
+    fn action(delivery: WebhookDelivery) -> Self::Admit {
+        RecordMirror { delivery }
+    }
 
     fn version(event: &InvoicePaid) -> ExternalVersion {
         Billing::version(event)
+    }
+
+    fn admit(
+        d: &mut worth_query_host::Draft<'_, Shop, RecordMirror>,
+        event: &InvoicePaid,
+    ) -> Result<(), Error> {
+        record(d, event)
     }
 }
 
@@ -172,19 +184,18 @@ fn a_stale_delivery_under_reconcile_is_superseded_then_handed_to_the_hook() -> T
     let w = World::new()?;
     let stale = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&stale);
-    let admission =
-        WebhookAdmission::<Shop, Mirror>::new(record).reconcile_stale(move |event, at| {
+    let config = WebhookConfig::new(w.hmac(SECRET, None)?, w.people.billing);
+    let missing = w
+        .ingress
+        .mount::<Mirror, _>(WebhookConfig::new(w.hmac(SECRET, None)?, w.people.billing));
+    assert!(matches!(missing, Err(worth_jobs::Error::InvalidConfig)));
+    let mount = w
+        .ingress
+        .mount_reconciling::<Mirror, _>(config, move |event, at| {
             seen.lock()
                 .map(|mut s| s.push((event.seq, at)))
                 .unwrap_or(())
-        });
-    let config = WebhookConfig::new(w.hmac(SECRET, None)?, w.people.billing);
-    let missing = w.ingress.mount::<Mirror, _>(
-        WebhookConfig::new(w.hmac(SECRET, None)?, w.people.billing),
-        WebhookAdmission::new(record),
-    );
-    assert!(matches!(missing, Err(worth_jobs::Error::InvalidConfig)));
-    let mount = w.ingress.mount::<Mirror, _>(config, admission)?;
+        })?;
     let mut worker = mount
         .serve(worth_query_ops::HomeWorkerBuilder::new(&w.home))
         .build()?;

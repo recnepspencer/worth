@@ -1,7 +1,7 @@
 //! Persistent names assigned by a declared writer.
 
 use worth_query_decl::lowering::{
-    Declares, Entity, Naming, WorthEntity, WorthNameDiscriminator, WorthNameRole, Writes,
+    Declares, Entity, Naming, Reads, WorthEntity, WorthNameDiscriminator, WorthNameRole, Writes,
 };
 use worth_query_decl::{lowering::SplitsWith, EntityRef};
 use worth_relational::{Birth, EntityName, NameSpec, NamingBatch, OfEntity};
@@ -9,7 +9,7 @@ use worth_relational::{Birth, EntityName, NameSpec, NamingBatch, OfEntity};
 use super::Draft;
 use crate::Error;
 
-impl<P, A> Draft<'_, P, A> {
+impl<P: worth_query_decl::lowering::ProgramScope, A> Draft<'_, P, A> {
     #[inline]
     pub(crate) fn name_entity_inner<E: WorthEntity>(
         &mut self,
@@ -33,6 +33,7 @@ impl<P, A> Draft<'_, P, A> {
     ) -> Result<worth_query_decl::NamedRef<S>, Error>
     where
         P: Declares<Naming, S> + Declares<Entity, S::Target>,
+        A: Reads<S::Target>,
     {
         self.inner.named::<S>(row)
     }
@@ -49,6 +50,11 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Entity, O>,
     {
         self.inner.require_unbroken::<G, O>(owner)
+    }
+
+    #[inline]
+    pub(crate) fn verify_name_inner(&self, bytes: [u8; 32]) -> Result<EntityName, Error> {
+        Ok(self.inner.view.verify_name(bytes)?)
     }
 
     #[inline]
@@ -72,11 +78,15 @@ impl<P, A> Draft<'_, P, A> {
 impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     /// Applies a naming batch to schemes without typed split rules.
     #[inline]
-    pub(crate) fn rename_inner(
+    pub(crate) fn rename_inner<E: WorthEntity>(
         &mut self,
         batch: &NamingBatch<OfEntity>,
-    ) -> Result<Vec<Vec<EntityName>>, Error> {
-        self.inner.rename(batch)
+    ) -> Result<Vec<Vec<EntityName>>, Error>
+    where
+        P: Declares<Entity, E>,
+        A: Writes<E>,
+    {
+        self.inner.rename::<E>(batch)
     }
 }
 
@@ -90,7 +100,7 @@ impl crate::write::DraftCore<'_> {
         self.visible(id.id())?;
         let spec = NameSpec::new(self.core.lowered.scheme::<E>(scheme)?, occurrence);
         let born = self.tx.name_entity(id.id(), &spec)?;
-        self.log.wrote(E::ENTITY.name());
+        self.log.wrote(E::ENTITY.name(), self.active_action);
         Ok(born)
     }
 
@@ -108,14 +118,19 @@ impl crate::write::DraftCore<'_> {
         let scheme = self.core.lowered.typed_scheme::<S>()?;
         let parts: Vec<_> = parts.iter().map(|(value, row)| (value, row.id())).collect();
         let names = self.tx.split_entity(parent, scheme, role.tag(), &parts)?;
-        self.log.wrote(S::Target::ENTITY.name());
+        self.log.wrote(S::Target::ENTITY.name(), self.active_action);
         Ok(names)
     }
 
-    pub(super) fn rename(
+    pub(super) fn rename<E: WorthEntity>(
         &mut self,
         batch: &NamingBatch<OfEntity>,
     ) -> Result<Vec<Vec<EntityName>>, Error> {
+        self.log.wrote(E::ENTITY.name(), self.active_action);
+        for holder in batch.entity_holders() {
+            let layout = self.core.lowered.layout(holder.table())?;
+            self.log.wrote(layout.name(), self.active_action);
+        }
         Ok(self.tx.name(batch)?)
     }
 

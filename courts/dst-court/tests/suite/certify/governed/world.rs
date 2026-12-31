@@ -8,16 +8,17 @@
 
 use std::sync::Arc;
 
+use worth_query_decl::lowering::{Action, Latest, WorthAction};
 use worth_query_decl::{Ability, EntityId, EntityRef};
 use worth_query_host::{
-    Acted, BranchId, DurabilityPolicy, EntityName, Error, ForkGrantCeiling, GrantTarget, Home, Run,
-    Session, MAIN,
+    Acted, BranchId, DurabilityPolicy, EntityName, Error, ForkGrantCeiling, GrantTarget, Home,
+    InstalledAction, Run, Session, MAIN,
 };
 use worth_query_open::RamDisk;
 
 use super::super::super::governed_home::{
-    self, administer, administrator, allow, deny, enter, register, Account, Chain, Edit, Gov,
-    SetClock, OPEN, READONLY, ROWS, SEALED, START,
+    self, administer, administrator, allow, deny, enter, register, Account, Chain, Gov,
+    InsertAccount, SetClock, OPEN, READONLY, ROWS, SEALED, START,
 };
 
 /// What the world named once and keeps across every reopen.
@@ -83,8 +84,8 @@ impl World {
         allow(&home, "keeper", keeper, ROWS, GrantTarget::Scope(SEALED));
         enter(&home, keeper, MAIN);
         let session = home.session(admin).expect("a session opens");
-        let account = write(&session, |w| w.in_scope(OPEN).insert(Account { label: 0 }))
-            .expect("the account lands");
+        let account =
+            write(&session, InsertAccount { scope: 0, label: 0 }).expect("the account lands");
         let chain = super::chains::seed(&session);
         let [feature, review] = ["feature", "review"].map(|name| {
             let durable = DurabilityPolicy::PowerLossDurable;
@@ -218,16 +219,15 @@ impl Open {
     }
 }
 
-/// `session`'s own write by the edit action: what it made, or its
+/// `session`'s own write by a declared action: what it made, or its
 /// refusal's code.
-pub fn write<R>(
-    session: &Session<Gov>,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Gov, Edit>) -> Result<R, Error>,
-) -> Result<R, &'static str> {
+pub fn write<A>(session: &Session<Gov>, input: A) -> Result<A::Output, &'static str>
+where
+    Gov: worth_query_decl::lowering::Declares<Action, A>,
+    A: InstalledAction<Gov, Refusal = Error> + WorthAction<Basis = Latest>,
+{
     session
-        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-            write(draft)
-        })
+        .act(Run::fresh(input))
         .and_then(Acted::executed)
         .map(|(made, _)| made)
         .map_err(|refused| refused.spec().code)

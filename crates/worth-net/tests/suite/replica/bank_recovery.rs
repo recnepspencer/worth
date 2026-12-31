@@ -1,17 +1,17 @@
 use super::*;
-use bank_program::{Account, Attachment, Update};
+use bank_program::{AttachDocument, BankOp, RatesHook, Update};
 use std::{
     env, fs,
     io::{Read, Write},
     path::Path,
     process::{ChildStderr, ChildStdin, Command, Stdio},
 };
-use worth_query_decl::Ability;
+use worth_query_decl::{Ability, BoundedVec, EntityRef, InlineBytes};
 use worth_query_host::KeyProvider;
 use worth_query_host::{GrantTarget, Run, SnapshotRead, MAIN};
 use worth_query_open::DirectoryMode;
 use worth_query_open::{LocalKmsProvider, ManualClock};
-use worth_query_ops::OpsSessionExt;
+use worth_query_ops::{encode_column, OpsSessionExt};
 
 pub(super) fn changes(w: &World) -> Test {
     w.home.govern(|tx| {
@@ -26,25 +26,42 @@ pub(super) fn changes(w: &World) -> Test {
     let feature = session.branches().create("deposit")?;
     session.branches().switch(feature)?;
     session
-        .act(Run::fresh(w.author, Update {}), |d, _| {
-            d.set(w.row, Account::BALANCE, 85)
-        })?
+        .act(Run::fresh(Update {
+            scope: None,
+            ops: BoundedVec::new(vec![BankOp::SetBalance {
+                account: w.row,
+                balance: 85,
+            }])?,
+        }))?
         .executed()?;
     session.branches().switch(MAIN)?;
     session.branches().merge_branch(feature, None, None)?;
     let mut upload = session.upload_blob()?;
     upload.push(&[42; 65536])?;
     let ticket = upload.commit()?;
-    let (attachment, _) = session
-        .act(Run::fresh(w.author, Update {}), |d, _| {
-            d.in_scope(SCOPE);
-            let row = d.insert(Attachment { file: None })?;
-            d.attach_blob(row, Attachment::FILE, ticket)?;
-            Ok(row)
-        })?
+    let attachment = EntityRef::new(
+        session
+            .act(Run::fresh(Update {
+                scope: None,
+                ops: BoundedVec::new(vec![BankOp::InsertAttachment])?,
+            }))?
+            .executed()?
+            .0
+            .into_iter()
+            .next()
+            .ok_or("missing attachment")?,
+    )?;
+    session
+        .act(Run::fresh(AttachDocument {
+            attachment,
+            staged_bytes: InlineBytes::new(encode_column(&ticket)?.into_vec())?,
+        }))?
         .executed()?;
     session
-        .act(Run::fresh(w.author, Update {}), |d, _| d.delete(attachment))?
+        .act(Run::fresh(Update {
+            scope: None,
+            ops: BoundedVec::new(vec![BankOp::DeleteAttachment { attachment }])?,
+        }))?
         .executed()?;
     w.home.govern(|tx| {
         tx.revoke(
@@ -107,7 +124,7 @@ fn follow(dir: &Path) -> Test {
     let mut prior = None;
     for mode in [DirectoryMode::CreateOnly, DirectoryMode::ExistingOnly] {
         if mode == DirectoryMode::ExistingOnly {
-            assert!(build(mode).open().is_err());
+            assert!(build(mode).provide(RatesHook::default()).open().is_err());
         }
         let r = build(mode).open_replica(site.clone())?;
         if let Some(state) = prior {
@@ -176,12 +193,13 @@ impl Pipe {
         std::thread::scope(|scope| -> Test {
             let task = scope.spawn(|| clerk.replicated_row(w.row));
             let mut request = Vec::new();
-            for _ in 0..10 {
+            for _ in 0..250 {
                 s.wait(Some(Duration::from_millis(20)))?;
                 s.step(id, &[], Some(&mut request))?;
                 if !request.is_empty() {
                     break;
                 }
+                std::thread::yield_now();
             }
             assert!(!request.is_empty());
             assert!(self.turn(s, id, &request)?.is_empty());

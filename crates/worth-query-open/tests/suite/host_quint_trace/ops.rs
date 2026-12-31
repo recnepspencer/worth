@@ -5,11 +5,9 @@
 use worth_query_ops::EffectState;
 mod claims;
 use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use worth_query_ops::OpsDraftExt;
 
-use worth_query_decl::lowering::WorthAction;
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights, Timestamp};
 use worth_query_host::{
     Acted, BranchId, Error, Grant, GrantTarget, Home, Run, RunKey, Session, TickSpan, MAIN,
@@ -18,7 +16,8 @@ use worth_query_open::{HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{DriverOutcome, EffectPin, Inbound, MissedTicks, ReconcileOutcome, Temporal};
 
 use super::super::effects_and_schedules::{
-    enroll, intent, AllTickets, Edit, File, Notify, Ops, Ticket,
+    enroll, AllTickets, Edit, File, FileScheduleMode, Notify, Ops, OpsEditOp, OpsHooks,
+    OpsNotifyOp, ScheduleActionKind, SendEffect, TemporalSpec, Ticket,
 };
 use super::super::fixture::{clock, rights_on, text, Held, EDITOR as EDIT, HOME, SCOPE};
 use super::{flag, same_as_committed, Answer, Op, Trace, ALICE, TICK_MICROS};
@@ -53,7 +52,13 @@ struct Script {
 fn open() -> Script {
     let clock = clock();
     let target = Arc::new(OnceLock::<EntityRef<Ticket>>::new());
-    let touched = target.clone();
+    let hooks = OpsHooks {
+        file_schedule: Arc::new(Mutex::new(FileScheduleMode::SetTargetSent {
+            target: target.clone(),
+            use_ordinal: false,
+        })),
+        ..OpsHooks::default()
+    };
     let config = HomeConfig::new(
         HOME,
         clock.clone(),
@@ -61,10 +66,9 @@ fn open() -> Script {
     );
     let (home, _) =
         worth_query_open::HomeBuilder::<Ops>::new(RamMedia::new(&RamDisk::new()), config)
-            .bind_schedule::<File>(move |w, _| {
-                w.set(*touched.get().expect("a target"), Ticket::SENT, 1)
-            })
-            .bind_schedule::<Notify>(|w, occurrence| w.send(&intent(occurrence.ordinal())))
+            .provide(hooks)
+            .bind_schedule::<File>()
+            .bind_schedule::<Notify>()
             .open()
             .unwrap();
     let alice = enroll(&home, "alice");
@@ -134,15 +138,14 @@ impl Script {
                 let title = format!("t{}", self.rows.len());
                 let sent = u32::try_from(b).unwrap();
                 let row = editor
-                    .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                        w.insert(Ticket {
-                            title: text(&title),
-                            sent,
-                        })
-                    })
+                    .act(Run::fresh(Edit::one(OpsEditOp::InsertTicket {
+                        title: text(&title),
+                        sent,
+                    })))
                     .and_then(Acted::executed)
                     .unwrap()
-                    .0;
+                    .0
+                    .tickets[0];
                 let _ = self.target.set(row);
                 self.rows.push(row);
                 ("ok", i64::try_from(self.rows.len()).unwrap() - 1, 0)
@@ -153,9 +156,10 @@ impl Script {
                     u32::try_from(b).unwrap(),
                 );
                 editor
-                    .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                        w.set(row, Ticket::SENT, sent)
-                    })
+                    .act(Run::fresh(Edit::one(OpsEditOp::SetTicketSent {
+                        ticket: row,
+                        sent,
+                    })))
                     .and_then(Acted::executed)
                     .unwrap();
                 ("ok", 0, 0)
@@ -217,9 +221,9 @@ impl Script {
                     .unwrap();
                 editor.branches().switch(branch).unwrap();
                 let sent = editor
-                    .act(Run::fresh(self.rows[0].id(), Notify {}), |w, _| {
-                        w.send(&intent(900))
-                    })
+                    .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
+                        operation: 900,
+                    })))
                     .and_then(Acted::executed)
                     .unwrap();
                 self.effects.extend(sent.1.effects());
@@ -285,13 +289,21 @@ impl Script {
             1 => RunKey::unbounded(raw),
             _ => RunKey::windowed(Timestamp::from_unix_micros(1_000_000), raw),
         };
-        let subject = self.rows[0].id();
         let sent = self.session(who).act(
-            Run::fresh(subject, Notify {}).with_request_key(key.with_request([9; 32])),
-            |w, _| (0..n).try_for_each(|k| w.send(&intent(100 + u64::try_from(k).unwrap()))),
+            Run::fresh(SendEffect {
+                ops: worth_query_decl::BoundedVec::new(
+                    (0..n)
+                        .map(|k| OpsNotifyOp::SendOpsEffect {
+                            operation: 100 + u64::try_from(k).unwrap(),
+                        })
+                        .collect(),
+                )
+                .unwrap(),
+            })
+            .with_request_key(key.with_request([9; 32])),
         );
         match sent {
-            Ok(Acted::Executed((), receipt)) => {
+            Ok(Acted::Executed(_, receipt)) => {
                 self.effects.extend(receipt.effects());
                 ("executed", n, 0)
             }
@@ -325,11 +337,10 @@ impl Script {
     /// Slot 0: Alice's `daily` on `MAIN`; 1: the editor's `page` on `MAIN`;
     /// 2: Bob's `daily` on his branch.
     fn define(&mut self, who: i64, slot: i64) -> Answer {
-        let subject = self.rows[0].id();
         let session = self.session(who);
         let result = match slot {
-            1 => schedule::<Notify>(session, subject, b"page"),
-            _ => schedule::<File>(session, subject, b"daily"),
+            1 => schedule(session, ScheduleActionKind::Notify, "page"),
+            _ => schedule(session, ScheduleActionKind::File, "daily"),
         };
         if slot == 2 {
             assert!(matches!(result,Err(ref __e) if __e.code() == "REL_EFFECT_POSTURE"));
@@ -365,20 +376,13 @@ impl Script {
     }
 }
 
-fn schedule<
-    A: WorthAction<Basis = worth_query_decl::lowering::Latest> + worth_query_decl::WorthEmptyAction,
->(
-    session: &Session<Ops>,
-    subject: EntityId,
-    name: &[u8],
-) -> Result<(), Error>
-where
-    Ops: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
-{
+fn schedule(session: &Session<Ops>, kind: ScheduleActionKind, name: &str) -> Result<(), Error> {
     session
-        .act(Run::fresh(subject, A::empty()), |w, _| {
-            w.schedule::<A>(name, every_second())
-        })
+        .act(Run::fresh(Edit::one(OpsEditOp::DefineSchedule {
+            kind,
+            name: text(name),
+            temporal: TemporalSpec::from_temporal(every_second()),
+        })))
         .and_then(Acted::executed)
         .map(drop)
 }

@@ -20,8 +20,8 @@ use worth_query_ops::DisclosureFingerprint;
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::super::fixture::{
-    clock, observed, rights_on, text, Doc, Docs, Drive, DriveEdit, FiledIn, Folder, Held, Memo,
-    SeenSize, EDITOR as EDIT, HOME, SCOPE,
+    clock, observed, rights_on, text, Doc, Docs, Drive, DriveEdit, DriveOp, DriveOps, Folder, Held,
+    Memo, RefileDoc, SeenSize, EDITOR as EDIT, HOME, SCOPE,
 };
 use super::{flag, same_as_committed, Answer, Op, Trace, ALICE, BOB, TICK_MICROS};
 
@@ -98,22 +98,30 @@ fn start() -> Script {
         EDIT,
         GrantTarget::Branch(MAIN),
     );
-    let filed = (home.session(editor).unwrap())
-        .act(Run::fresh(editor, DriveEdit {}), |w, _| {
-            let first = w.insert(Folder {
-                label: text("first"),
-            })?;
-            let second = w.insert(Folder {
-                label: text("second"),
-            })?;
-            let doc = w.insert(Doc { size: 7 })?;
-            w.relate::<FiledIn>(doc, first)?;
-            Ok((first, second, doc))
-        })
+    let out = (home.session(editor).unwrap())
+        .act(Run::fresh(DriveEdit {
+            batch: DriveOps {
+                ops: vec![
+                    DriveOp::InsertFolder {
+                        scope: None,
+                        label: text("first"),
+                    },
+                    DriveOp::InsertFolder {
+                        scope: None,
+                        label: text("second"),
+                    },
+                    DriveOp::InsertDoc {
+                        scope: None,
+                        size: 7,
+                    },
+                    DriveOp::FileLastDocInFolder { folder_idx: 0 },
+                ],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0;
-    let (first, second, doc) = filed;
+    let (first, second, doc) = (out.folders[0], out.folders[1], out.docs[0]);
     allow(
         &home,
         (alice, "alice 0"),
@@ -185,9 +193,10 @@ impl Script {
             }
             "edit" => {
                 (self.open().editor)
-                    .act(Run::fresh(doc, DriveEdit {}), |w, _| {
-                        w.set(doc, Doc::SIZE, b)
-                    })
+                    .act(Run::fresh(crate::suite::fixture::SetDocSize {
+                        doc,
+                        size: b,
+                    }))
                     .and_then(Acted::executed)
                     .unwrap();
                 ("ok", 0, 0)
@@ -197,10 +206,7 @@ impl Script {
                 let folder = |n: i64| folders[usize::try_from(n - 1).unwrap()];
                 let (from, to) = (folder(self.filed), folder(b));
                 (self.open().editor)
-                    .act(Run::fresh(doc, DriveEdit {}), |w, _| {
-                        w.unrelate::<FiledIn>(doc, from)?;
-                        w.relate::<FiledIn>(doc, to)
-                    })
+                    .act(Run::fresh(RefileDoc { doc, from, to }))
                     .and_then(Acted::executed)
                     .unwrap();
                 self.filed = b;

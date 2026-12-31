@@ -15,7 +15,9 @@ use worth_query_ops::{
 };
 
 use super::directory_open::in_directory;
-use super::effects_and_schedules::{enroll, ticket, LongEffect, Notify, Ops};
+use super::effects_and_schedules::{
+    enroll, ticket, LongEffect, Ops, OpsHooks, OpsNotifyOp, SendEffect,
+};
 use super::fixture::{clock, HOME};
 
 /// Long enough to spill, and patterned so a shifted read would show.
@@ -44,6 +46,7 @@ fn config(clock: &Arc<ManualClock>) -> HomeConfig {
 
 fn open(disk: &RamDisk, clock: &Arc<ManualClock>) -> Home<Ops> {
     worth_query_open::HomeBuilder::<Ops>::new(RamMedia::new(disk), config(clock))
+        .provide(OpsHooks::default())
         .open()
         .unwrap()
         .0
@@ -110,9 +113,11 @@ fn a_long_effect_payload_survives_backup_replay_cold_reopen_driving_and_reclamat
         .unwrap();
         let home = open(&disk, &clock);
         let session = home.session(enroll(&home, "oncall")).unwrap();
-        let row = ticket(&session);
+        let _row = ticket(&session);
         session
-            .act(Run::fresh(row, Notify {}), |w, _| w.send(&long_effect()))
+            .act(Run::fresh(SendEffect::one(
+                OpsNotifyOp::SendPatternedLongEffect { len: 40_000 },
+            )))
             .and_then(Acted::executed)
             .unwrap();
         drop(session);
@@ -182,11 +187,12 @@ fn an_archived_range_carries_the_long_payload_an_effect_sends_in_it() {
         let builder = worth_query_open::HomeBuilder::<Ops>::new(
             RamMedia::new(&RamDisk::new()),
             config(&clock),
-        );
+        )
+        .provide(OpsHooks::default());
         let release = builder.installed_release([1; 32]).unwrap();
         let (home, _) = builder.open().unwrap();
         let session = home.session(enroll(&home, "oncall")).unwrap();
-        let row = ticket(&session);
+        let _row = ticket(&session);
         let limits = RecoveryLimits::default();
         let plan = ArchivePlan {
             archive_id: [8; 32],
@@ -207,7 +213,9 @@ fn an_archived_range_carries_the_long_payload_an_effect_sends_in_it() {
             .activate_archive(&base)
             .unwrap();
         session
-            .act(Run::fresh(row, Notify {}), |w, _| w.send(&long_effect()))
+            .act(Run::fresh(SendEffect::one(
+                OpsNotifyOp::SendPatternedLongEffect { len: 40_000 },
+            )))
             .and_then(Acted::executed)
             .unwrap();
         let tip = worth_query_ops::OpsHome::new(storage)

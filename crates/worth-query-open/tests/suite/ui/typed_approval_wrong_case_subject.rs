@@ -38,8 +38,10 @@ const ONE: QuorumExpr = QuorumExpr::AtLeast {
 };
 
 #[derive(WorthAction)]
-#[worth(name = "ap.close", writes(Book), quorum = ONE, approves = CloseCase)]
-pub struct Close;
+#[worth(name = "ap.close", subject = book, writes(Book), quorum = ONE, approves = CloseCase)]
+pub struct Close {
+    pub book: EntityRef<Book>,
+}
 
 worth_program! {
     pub struct Ap;

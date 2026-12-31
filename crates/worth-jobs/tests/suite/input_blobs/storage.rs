@@ -321,14 +321,10 @@ fn losing_only_sensitive_field_access_hides_the_next_range_even_on_a_visible_row
     writer.push(b"secret")?;
     let ticket = writer.commit()?;
     let id = ana
-        .act(Run::fresh(w.people.ana, Edit {}), |d, _| {
-            let id = d.in_scope(SCOPE).insert(Restricted {
-                label: 23,
-                data: None,
-            })?;
-            d.attach_blob(id, Restricted::DATA, ticket)?;
-            Ok(id)
-        })?
+        .act(Run::fresh(super::super::world::AttachRestricted {
+            label: 23,
+            staged_bytes: super::super::world::encode_staged(&ticket)?,
+        }))?
         .executed()?
         .0;
     let ask = || -> Test<JobId> {

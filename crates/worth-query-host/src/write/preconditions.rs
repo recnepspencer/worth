@@ -3,7 +3,9 @@
 
 use worth_authz::DisclosedOptional;
 use worth_id::{EntityId, Stamp};
-use worth_query_decl::lowering::{Declares, Entity, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::lowering::{
+    Declares, Entity, FieldRef, FieldType, ProgramScope, Reads, WorthEntity,
+};
 use worth_query_decl::EntityRef;
 use worth_value::TypeFingerprint;
 
@@ -11,7 +13,7 @@ use super::Draft;
 use crate::home::Precondition;
 use crate::Error;
 
-impl<P, A> Draft<'_, P, A> {
+impl<P: ProgramScope, A> Draft<'_, P, A> {
     /// Enforce a stamp, deadline, principal, or grant standing precondition
     /// through this attempt's read set and commit fence.
     #[inline]
@@ -43,6 +45,7 @@ impl<P, A> Draft<'_, P, A> {
     ) -> Result<(), Error>
     where
         P: Declares<Entity, E>,
+        A: Reads<E>,
     {
         const {
             assert!(

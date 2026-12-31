@@ -1,5 +1,6 @@
+use super::super::{text, NameParcel};
 use super::*;
-use worth_query_ops::{OpsConflictReviewExt, OpsDraftAdvancedExt};
+use worth_query_ops::OpsConflictReviewExt;
 
 #[test]
 fn a_review_can_save_the_holder_collision_exposed_by_choosing_a_split() {
@@ -7,17 +8,40 @@ fn a_review_can_save_the_holder_collision_exposed_by_choosing_a_split() {
     let home = open(&disk);
     let (s, parent, [root, a, b]) = setup(&home);
     let who = s.principal();
-    let w = edit(&s, |draft| draft.insert(Parcel { area: 10 })).unwrap();
+    let w = run(
+        &s,
+        InsertParcel {
+            scope: None,
+            area: 10,
+        },
+    )
+    .unwrap();
     let branches = s.branches();
     let source = branches.create("incoming").unwrap();
     branches.switch(source).unwrap();
-    let incoming = edit(&s, |draft| {
-        draft.split_entity::<Names, _>(parent, Role::Side, &[(ordinal(1), w), (ordinal(2), b)])
-    })
+    let incoming = run(
+        &s,
+        SplitOrdinal {
+            parent: parent.id(),
+            role: Role::Side as u16,
+            left_index: 1,
+            left: w,
+            right_index: 2,
+            right: b,
+        },
+    )
     .unwrap();
     branches.switch(MAIN).unwrap();
     split(&s, parent, a, b, false);
-    edit(&s, |draft| draft.name_entity(w, "lot.names", b"local")).unwrap();
+    run(
+        &s,
+        NameParcel {
+            parcel: w,
+            scheme: text("lot.names"),
+            key: text("local"),
+        },
+    )
+    .unwrap();
 
     let first = branches
         .review(worth_query_host::ReviewTarget::Merge(source))
@@ -78,11 +102,17 @@ fn changing_a_split_descendant_reopens_the_parent_choice() {
     let fork = branches.create("alternate").unwrap();
     split(&s, parent, a, b, false);
     branches.switch(fork).unwrap();
-    let incoming = edit(&s, |w| {
-        let c = w.insert(Parcel { area: 7 })?;
-        let d = w.insert(Parcel { area: 13 })?;
-        w.split_entity::<Names, _>(parent, Role::End, &[(ordinal(8), c), (ordinal(9), d)])
-    })
+    let (incoming, _, _) = run(
+        &s,
+        SplitInsertPair {
+            parent: parent.id(),
+            role: Role::End as u16,
+            left_area: 7,
+            left_index: 8,
+            right_area: 13,
+            right_index: 9,
+        },
+    )
     .unwrap();
     branches.switch(MAIN).unwrap();
     let old = branches
@@ -91,9 +121,14 @@ fn changing_a_split_descendant_reopens_the_parent_choice() {
     let mut choices = old.clone_merge().unwrap();
     choices.resolve(&old.conflicts()[0], Side::Target).unwrap();
     branches.switch(fork).unwrap();
-    let (e, f) = edit(&s, |w| {
-        Ok((w.insert(Parcel { area: 2 })?, w.insert(Parcel { area: 5 })?))
-    })
+    let (e, f) = run(
+        &s,
+        InsertPair {
+            scope: None,
+            a: 2,
+            b: 5,
+        },
+    )
     .unwrap();
     split(&s, incoming[0], e, f, false);
     branches.switch(MAIN).unwrap();

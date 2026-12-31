@@ -91,19 +91,32 @@ fn run_layers(count: u64) -> u64 {
     .0;
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
-    let (id, receipt) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            for position in 2..=count {
-                d.insert(booking(track, position, 0, 2, position as f64 * 10.0))?;
-            }
-            d.insert(booking(track, 1, 0, 2, 1.0))
-        })
+    let mut ops = vec![TimetableOp::InsertTrack {
+        scope: None,
+        calendar: 1,
+        support: 1,
+    }];
+    for position in 2..=count {
+        ops.push(TimetableOp::InsertBookingOnLastTrack {
+            position,
+            start: 0,
+            end: 2,
+            area: area(position as f64 * 10.0),
+            marker: false,
+        });
+    }
+    ops.push(TimetableOp::InsertBookingOnLastTrack {
+        position: 1,
+        start: 0,
+        end: 2,
+        area: area(1.0),
+        marker: false,
+    });
+    let (seeded, receipt) = s
+        .act(Run::fresh(Edit::ops(ops)))
         .and_then(Acted::executed)
         .unwrap();
+    let id = *seeded.bookings.last().unwrap();
     assert_eq!(receipt.derived().dag_waves, 4);
     assert_eq!(receipt.derived().dag_nodes_executed as u64, 4 * count);
     s.pin().unwrap().output::<Finish>(id).unwrap().unwrap()
@@ -148,9 +161,122 @@ pub struct Reader {
     #[worth(weak_ref = "source booking may have been cancelled")]
     pub source: EntityRef<Booking>,
 }
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "layers.add_op")]
+#[repr(u8)]
+pub enum StageAddOp {
+    InsertTrack {
+        calendar: u64,
+        support: u64,
+    } = 1,
+    InsertBookingOnLastTrack {
+        position: u64,
+        start: i64,
+        end: i64,
+        area: SpatialBox<2>,
+    } = 2,
+    InsertReader {
+        track: EntityRef<Track>,
+        position: u64,
+        source: EntityRef<Booking>,
+    } = 3,
+    InsertReaderOnLast {
+        position: u64,
+    } = 4,
+    SetBookingEnd {
+        booking: EntityRef<Booking>,
+        end: i64,
+    } = 5,
+    SetReaderPosition {
+        reader: EntityRef<Reader>,
+        position: u64,
+    } = 6,
+}
+
+#[derive(Debug, Default)]
+pub struct StageAddOut {
+    pub tracks: Vec<EntityRef<Track>>,
+    pub bookings: Vec<EntityRef<Booking>>,
+    pub readers: Vec<EntityRef<Reader>>,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "layers.add", writes(Track, Booking, Reader))]
-pub struct Add {}
+pub struct Add {
+    pub ops: worth_query_decl::BoundedVec<StageAddOp, 4096>,
+}
+
+impl Add {
+    pub fn ops(ops: impl Into<Vec<StageAddOp>>) -> Self {
+        Self {
+            ops: worth_query_decl::BoundedVec::new(ops.into()).unwrap(),
+        }
+    }
+}
+
+impl<P> worth_query_host::InstalledAction<P> for Add
+where
+    P: worth_query_decl::lowering::ProgramScope
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Track>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Booking>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Reader>,
+{
+    type Output = StageAddOut;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut worth_query_host::Draft<'_, P, Self>,
+        input: Self,
+        _resources: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut out = StageAddOut::default();
+        for op in input.ops.as_slice().iter().cloned() {
+            match op {
+                StageAddOp::InsertTrack { calendar, support } => {
+                    out.tracks.push(d.insert(Track { calendar, support })?);
+                }
+                StageAddOp::InsertBookingOnLastTrack {
+                    position,
+                    start,
+                    end,
+                    area,
+                } => {
+                    let track = *out.tracks.last().unwrap();
+                    let mut row = booking(track, position, start, end, 0.);
+                    row.area = area;
+                    out.bookings.push(d.insert(row)?);
+                }
+                StageAddOp::InsertReader {
+                    track,
+                    position,
+                    source,
+                } => {
+                    out.readers.push(d.insert(Reader {
+                        track,
+                        position,
+                        source,
+                    })?);
+                }
+                StageAddOp::InsertReaderOnLast { position } => {
+                    let track = *out.tracks.last().unwrap();
+                    let source = *out.bookings.last().unwrap();
+                    out.readers.push(d.insert(Reader {
+                        track,
+                        position,
+                        source,
+                    })?);
+                }
+                StageAddOp::SetBookingEnd { booking, end } => {
+                    d.set(booking, Booking::END, end)?;
+                }
+                StageAddOp::SetReaderPosition { reader, position } => {
+                    d.set(reader, Reader::POSITION, position)?;
+                }
+            }
+        }
+        Ok(out)
+    }
+}
 #[derive(WorthProducer)]
 #[worth(name="layers.amount", subject = Booking, reads(Booking::END), output=u64, rank=Booking::POSITION, owner=Booking::TRACK)]
 pub struct Amount;
@@ -218,20 +344,22 @@ fn read_peer(indexed: bool, position: u64) -> Result<u64, Error> {
     .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (id, _) = s
-        .act(Run::fresh(who, Add {}), |d, _| {
-            let track = d.insert(Track {
+    let (seeded, _) = s
+        .act(Run::fresh(Add::ops([
+            StageAddOp::InsertTrack {
                 calendar: 1,
                 support: 1,
-            })?;
-            let source = d.insert(booking(track, 1, 0, 42, 1.))?;
-            d.insert(Reader {
-                track,
-                source,
-                position,
-            })
-        })
+            },
+            StageAddOp::InsertBookingOnLastTrack {
+                position: 1,
+                start: 0,
+                end: 42,
+                area: area(1.),
+            },
+            StageAddOp::InsertReaderOnLast { position },
+        ])))
         .and_then(Acted::executed)?;
+    let id = seeded.readers[0];
     Ok(s.pin()?.output::<ReadPeer>(id)?.unwrap())
 }
 
@@ -274,18 +402,21 @@ fn explicit_global_barrier_serializes_the_partition() -> Result<(), Error> {
     .0;
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
-    let (_, receipt) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            for position in (1..=4).rev() {
-                d.insert(booking(track, position, 0, 2, position as f64))?;
-            }
-            Ok(())
-        })?
-        .executed()?;
+    let mut ops = vec![TimetableOp::InsertTrack {
+        scope: None,
+        calendar: 1,
+        support: 1,
+    }];
+    for position in (1..=4).rev() {
+        ops.push(TimetableOp::InsertBookingOnLastTrack {
+            position,
+            start: 0,
+            end: 2,
+            area: area(position as f64),
+            marker: false,
+        });
+    }
+    let (_, receipt) = s.act(Run::fresh(Edit::ops(ops)))?.executed()?;
     assert_eq!(*runs.lock().unwrap(), [1, 2, 3, 4]);
     assert_eq!(receipt.derived().dag_waves, 4);
     assert_eq!(receipt.derived().max_in_flight, 1);

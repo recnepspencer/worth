@@ -1,6 +1,6 @@
 //! A parent reads no part itself. Only the answer it was given can move
 //! it, even after that answer or the entire resident store is gone.
-use super::{parts, Cad, Edit, Part, PartCount};
+use super::{parts, Cad, Part, PartCount};
 use crate::suite::fixture::{
     answered, audit_parts, config, count_parts, counting_home, editor_home, open_on, principal,
     screened, seen_size, Count, Drive, Interlude, PartAudit, RelayedSize, SeenSize, TurnedDown,
@@ -19,9 +19,11 @@ use worth_query_open::{MemoBudget, RamDisk, RamMedia};
 
 fn change(editor: &Session<Cad>, part: EntityRef<Part>, x: i64) {
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.set(part, Part::X, x)
-        })
+        .act(Run::fresh(crate::suite::fixture::EditCad {
+            batch: crate::suite::fixture::CadOps {
+                ops: vec![crate::suite::fixture::CadOp::SetPartX { part, x }],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
 }
@@ -295,6 +297,7 @@ fn a_grant_that_starts_while_a_parent_runs_reaches_no_answer_of_that_request() {
 fn cycles_and_ever_new_questions_stop_before_stack_exhaustion() {
     let media = RamMedia::new(&RamDisk::new());
     let home = worth_query_open::HomeBuilder::<Cad>::new(media, config())
+        .provide(crate::suite::fixture::CadHooks::default())
         .bind_recipe::<PartCount>(|c, asked| match asked.count {
             Count::Constant(n) => Ok(answered(
                 c.ask::<PartCount>(&Count::Constant(1 - n).into())?,

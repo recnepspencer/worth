@@ -2,7 +2,7 @@ use worth_query_host::{Acted, Run, MAIN};
 use worth_query_ops::OpsSessionExt;
 use worth_query_ops::{ObservedValue, ReportStatus};
 
-use super::{health, Assign, Label, Worker, World};
+use super::{health, Assign, AssignOp, Label, World};
 use crate::suite::fixture::{entrant, text};
 
 #[test]
@@ -91,9 +91,12 @@ fn fast_forward_keeps_live_reports_and_stale_floors_until_undo_or_redo() {
     let source = w.planner.branches().create("source").unwrap();
     w.planner.branches().switch(source).unwrap();
     w.planner
-        .act(Run::fresh(w.row, Assign {}), |d, _| {
-            d.set(w.row, Worker::ALLOCATED, 7)
-        })
+        .act(Run::fresh(Assign {
+            op: AssignOp::SetAllocated {
+                row: w.row,
+                value: 7,
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let target = w.planner.pin().unwrap().commit();

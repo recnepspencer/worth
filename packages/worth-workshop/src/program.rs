@@ -1,20 +1,23 @@
-//! The desk's program: purchase orders keyed by their number in
-//! [`order_scope`], their lines keyed by order and line in [`line_scope`], and the
-//! actions that write them. Each ERP admission declares only the fields it
-//! may write, and each plugin's grants open only the scope it works in: the
-//! sync plugin writes orders and only reads lines, the pricing plugin
-//! writes lines and only reads orders.
+//! The desk's program: purchase orders keyed by [`OrderKey`] in
+//! [`order_scope`], their lines keyed by [`LineKey`] in [`line_scope`], and
+//! the installed actions that write them.
 use worth_jobs::{
-    AppendWebhook, ExternalCursor, InboxDelivery, JobDispatch, JobRun, PluginRecord, WebhookInbox,
-    WebhookReply,
+    admit_direct, admit_staged, AppendWebhook, ExternalCursor, InboxDelivery, JobAuthority,
+    JobDispatch, JobDispatcher, JobId, JobOptions, JobRun, PluginRecord, WebhookAdmitOutput,
+    WebhookDelivery, WebhookInbox, WebhookReply,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, Label, Principal, PurposeId,
-    RebacPolicy, ScopeKey, WorthAction, WorthEntity, WorthQuery, WorthScalar,
+    worth_program, BoundedString, BoundedVec, BranchAuthorization, EntityId, EntityRef, Label,
+    Principal, PurposeId, RebacPolicy, ScopeKey, WorthBinaryValue, WorthEntity, WorthKey,
+    WorthQuery, WorthScalar,
 };
+use worth_query_host::{Draft, GrantTarget, RefusalKind};
 
-use crate::erp::{AdmitAck, ErpHandoff, ErpPrices, ErpShipments, ErpSync, SyncPurchaseOrderToErp};
+use crate::erp::{
+    AdmitAck, ErpHandoff, ErpPrices, ErpShipments, ErpSync, SyncPurchaseOrderToErp, SYNC_LEASE,
+};
 use crate::gate::{Main, PriceReview};
+use crate::Error;
 
 /// The scope every order is keyed in.
 pub fn order_scope() -> ScopeKey {
@@ -56,16 +59,32 @@ fn sku_rule(value: &str) -> bool {
 #[worth(name = "workshop.sku", max = 32, check = sku_rule)]
 pub struct Sku(BoundedString<32>);
 
+/// Typed key for [`PurchaseOrder`] rows in [`order_scope`].
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
+#[worth(name = "workshop.order_key", version = 1, life = owner)]
+pub struct OrderKey(pub u64);
+
+/// Typed key for [`PoLine`] rows in [`line_scope`].
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
+#[worth(name = "workshop.line_key", version = 1, life = owner)]
+pub struct LineKey {
+    pub number: u64,
+    pub line: u64,
+}
+
 /// A purchase order. Its budget and internal note are sensitive: neither
 /// plugin, nor anyone without `ReadSensitive` on the orders, reads them.
 #[derive(WorthEntity)]
-#[worth(name = "workshop.purchase_order")]
+#[worth(name = "workshop.purchase_order", keyed = OrderKey)]
 pub struct PurchaseOrder {
     pub number: u64,
     pub buyer: Principal,
     pub supplier: Label<64>,
+    #[worth(written_by(SubmitOrder), initial = ERP_DRAFT)]
     pub erp_status: u64,
+    #[worth(written_by(ShipmentUpdate), initial = SHIPMENT_NONE)]
     pub shipment: u64,
+    #[worth(written_by(ShipmentUpdate), initial = 0)]
     pub shipment_seq: u64,
     #[worth(sensitive)]
     pub budget_cents: i64,
@@ -77,7 +96,7 @@ pub struct PurchaseOrder {
 /// buyer last stood behind: set when the buyer drafts the line, and from
 /// then on only by [`AcceptPrice`]. `MAIN`'s gate lands no other price.
 #[derive(WorthEntity)]
-#[worth(name = "workshop.po_line")]
+#[worth(name = "workshop.po_line", keyed = LineKey)]
 pub struct PoLine {
     #[worth(fk(name = "workshop.line_of", cross_context, handle = LineOf))]
     pub po: EntityRef<PurchaseOrder>,
@@ -86,6 +105,7 @@ pub struct PoLine {
     pub sku: Sku,
     pub quantity: i64,
     pub unit_price_cents: i64,
+    #[worth(written_by(DraftOrder, AcceptPrice))]
     pub approved_unit_price_cents: i64,
     #[worth(derived = "quantity * unit_price_cents")]
     pub line_total_cents: i64,
@@ -99,11 +119,93 @@ pub struct PurchaseOrders;
 #[worth(name = "workshop.po_lines", from = PoLine, ability = Read, order_by(line))]
 pub struct PoLines;
 
+/// One drafted line input passed to [`DraftOrder`].
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "workshop.draft_line")]
+pub struct DraftLine {
+    pub sku: Sku,
+    pub quantity: i64,
+    pub unit_price_cents: i64,
+}
+
+/// Authority passed into [`SubmitOrder`] for dispatching [`SyncPurchaseOrderToErp`].
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "workshop.submit_authority")]
+#[repr(u8)]
+pub enum SubmitAuthority {
+    Workload { agent: EntityId } = 0,
+    DelegatedOrderScope { agent: EntityId, grant: EntityId } = 1,
+}
+
+impl SubmitAuthority {
+    pub fn from_job_authority(authority: JobAuthority) -> Result<Self, Error> {
+        match authority {
+            JobAuthority::Workload(agent) => Ok(Self::Workload { agent }),
+            JobAuthority::Delegated {
+                agent,
+                grant,
+                target,
+            } if target == GrantTarget::Scope(order_scope()) => {
+                Ok(Self::DelegatedOrderScope { agent, grant })
+            }
+            JobAuthority::Delegated { .. } => Err(Error::Wire("unsupported delegation target")),
+        }
+    }
+
+    pub fn to_job_authority(&self) -> Result<JobAuthority, Error> {
+        match *self {
+            Self::Workload { agent } => Ok(JobAuthority::Workload(agent)),
+            Self::DelegatedOrderScope { agent, grant } => Ok(JobAuthority::Delegated {
+                agent,
+                grant,
+                target: GrantTarget::Scope(order_scope()),
+            }),
+        }
+    }
+}
+
 /// The buyer drafts an order with its lines, each approved at the price
 /// it is drafted at. Only a writer of [`line_scope`] inserts a line.
-#[derive(WorthAction)]
-#[worth(name = "workshop.draft_order", writes(PurchaseOrder, PoLine))]
-pub struct DraftOrder {}
+#[worth_query_host::action(name = "workshop.draft_order", writes(PurchaseOrder, PoLine))]
+pub fn draft_order(
+    d: &mut Draft<'_, Workshop, DraftOrder>,
+    number: u64,
+    supplier: Label<64>,
+    budget_cents: i64,
+    internal_note: Label<128>,
+    lines: BoundedVec<DraftLine, 64>,
+) -> Result<(), Error> {
+    let who = d.principal();
+    let d = d.in_scope(order_scope());
+    let po = d.insert_keyed(
+        &order_key(number),
+        NewPurchaseOrder {
+            number,
+            buyer: Principal::new(who)?,
+            supplier,
+            budget_cents,
+            internal_note,
+        }
+        .build()?,
+    )?;
+    d.in_scope(line_scope());
+    for (line, new) in (1_u64..).zip(lines.as_slice().iter().cloned()) {
+        d.insert_keyed(
+            &line_key(number, line),
+            PoLine {
+                po,
+                number,
+                line,
+                sku: new.sku,
+                quantity: new.quantity,
+                unit_price_cents: new.unit_price_cents,
+                approved_unit_price_cents: new.unit_price_cents,
+                line_total_cents: 0,
+            },
+        )?;
+    }
+    Ok(())
+}
 
 /// The [`ErpSync`]s a reader may see, each for the order it is about.
 #[derive(WorthQuery)]
@@ -111,17 +213,39 @@ pub struct DraftOrder {}
 pub struct ErpSyncs;
 
 /// The buyer submits an order: its status and its ERP sync, one commit.
-#[derive(WorthAction)]
-#[worth(
+#[worth_query_host::action(
     name = "workshop.submit_order",
-    writes(PurchaseOrder::ERP_STATUS, ErpSync, JobRun),
-    effect = external
+    subject = order,
+    writes(PurchaseOrder::ERP_STATUS, ErpSync),
+    effect = external,
+    with = JobDispatcher<Workshop>
 )]
-pub struct SubmitOrder {}
+pub fn submit_order(
+    d: &mut Draft<'_, Workshop, SubmitOrder>,
+    dispatcher: &JobDispatcher<Workshop>,
+    order: EntityRef<PurchaseOrder>,
+    number: u64,
+    authority: SubmitAuthority,
+) -> Result<JobId, Error> {
+    match d.read_field(order, PurchaseOrder::ERP_STATUS) {
+        Ok(Some(ERP_DRAFT)) => {}
+        Ok(Some(_)) => return Err(worth_jobs::Error::JobExists.into()),
+        Ok(None) => return Err(Error::UnknownOrder(number)),
+        Err(e) if e.kind() == RefusalKind::NotFound => return Err(Error::UnknownOrder(number)),
+        Err(e) => return Err(e.into()),
+    }
+    d.set(order, PurchaseOrder::ERP_STATUS, ERP_SUBMITTED)?;
+    let sync = d.request_answer::<ErpSync>(order)?;
+    let options = JobOptions {
+        authority: authority.to_job_authority()?,
+        timeout: SYNC_LEASE,
+        max_attempts: 3,
+    };
+    Ok(dispatcher.dispatch::<SyncPurchaseOrderToErp>(d, &sync, options)?)
+}
 
 /// A shipment event lands its state and sequence.
-#[derive(WorthAction)]
-#[worth(
+#[worth_query_host::action(
     name = "workshop.shipment",
     writes(
         PurchaseOrder::SHIPMENT,
@@ -131,30 +255,44 @@ pub struct SubmitOrder {}
         WebhookReply
     )
 )]
-pub struct ShipmentUpdate {}
+pub fn shipment_update(
+    d: &mut Draft<'_, Workshop, ShipmentUpdate>,
+    delivery: WebhookDelivery,
+) -> Result<WebhookAdmitOutput, worth_jobs::Error> {
+    admit_direct::<ErpShipments>(d, delivery)
+}
 
 /// A supplier's new unit price, admitted on an intake branch only.
-#[derive(WorthAction)]
-#[worth(
-    name = "workshop.supplier_price", basis = reviewed,
+#[worth_query_host::action(
+    name = "workshop.supplier_price",
+    basis = reviewed,
     writes(PoLine::UNIT_PRICE_CENTS, WebhookInbox, ExternalCursor, WebhookReply)
 )]
-pub struct SupplierPrice {}
+pub fn supplier_price(
+    d: &mut Draft<'_, Workshop, SupplierPrice>,
+    delivery: WebhookDelivery,
+) -> Result<WebhookAdmitOutput, worth_jobs::Error> {
+    admit_staged::<ErpPrices>(d, delivery)
+}
 
 /// The buyer stands behind a line's price: a WebAuthn step-up, spent once.
-#[derive(WorthAction)]
-#[worth(
-    name = "workshop.accept_price", basis = reviewed,
+#[worth_query_host::action(
+    name = "workshop.accept_price",
+    basis = reviewed,
+    subject = line,
     writes(PoLine::APPROVED_UNIT_PRICE_CENTS),
     fresh_auth(max_age_secs = 300, single_use)
 )]
-pub struct AcceptPrice {
-    pub price: i64,
+pub fn accept_price(
+    d: &mut Draft<'_, Workshop, AcceptPrice>,
+    line: EntityRef<PoLine>,
+    price: i64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, price)
 }
 
 impl AcceptPrice {
-    /// The line is the action subject. Encode the only other input, the
-    /// signed price in cents, as eight big-endian bytes with zero padding.
+    /// Encode the signed price in cents as eight big-endian bytes with zero padding.
     pub fn request(&self) -> [u8; 32] {
         let mut request = [0; 32];
         let (price, _) = request.split_at_mut(8);
@@ -165,19 +303,44 @@ impl AcceptPrice {
 
 /// The buyer renegotiates a line's price directly on `MAIN`. It moves the
 /// price only: `MAIN`'s gate lands it once [`AcceptPrice`] approved it.
-#[derive(WorthAction)]
-#[worth(name = "workshop.revise_price", writes(PoLine::UNIT_PRICE_CENTS))]
-pub struct RevisePrice {}
+#[worth_query_host::action(
+    name = "workshop.revise_price",
+    subject = line,
+    writes(PoLine::UNIT_PRICE_CENTS)
+)]
+pub fn revise_price(
+    d: &mut Draft<'_, Workshop, RevisePrice>,
+    line: EntityRef<PoLine>,
+    price: i64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(line, PoLine::UNIT_PRICE_CENTS, price)
+}
+
+/// The buyer revises a line's quantity.
+#[worth_query_host::action(
+    name = "workshop.revise_quantity",
+    subject = line,
+    writes(PoLine::QUANTITY)
+)]
+pub fn revise_quantity(
+    d: &mut Draft<'_, Workshop, ReviseQuantity>,
+    line: EntityRef<PoLine>,
+    quantity: i64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(line, PoLine::QUANTITY, quantity)
+}
 
 worth_program! {
     pub struct Workshop;
     name: "workshop",
     version: 1,
+    resources: [JobDispatcher<Workshop>],
     declare: [
         PurchaseOrder, PoLine, ErpSync,
         JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply,
         PurchaseOrders, PoLines, ErpSyncs,
         DraftOrder, SubmitOrder, ShipmentUpdate, SupplierPrice, AcceptPrice, RevisePrice,
+        ReviseQuantity,
         AppendWebhook,
         ErpHandoff, AdmitAck,
         Main, PriceReview,
@@ -187,26 +350,22 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-/// The key order `number` is stored under in [`order_scope`].
-pub fn order_key(number: u64) -> [u8; 8] {
-    number.to_be_bytes()
+/// The typed key order `number` is stored under in [`order_scope`].
+pub const fn order_key(number: u64) -> OrderKey {
+    OrderKey(number)
 }
 
-/// The key line `line` of order `number` is stored under in [`line_scope`].
-pub fn line_key(number: u64, line: u64) -> [u8; 16] {
-    let mut key = [0; 16];
-    let (head, tail) = key.split_at_mut(8);
-    head.copy_from_slice(&number.to_be_bytes());
-    tail.copy_from_slice(&line.to_be_bytes());
-    key
+/// The typed key line `line` of order `number` is stored under in [`line_scope`].
+pub const fn line_key(number: u64, line: u64) -> LineKey {
+    LineKey { number, line }
 }
 
 /// Order `number`, wherever it stands.
-pub fn order_ref(number: u64) -> EntityRef<PurchaseOrder> {
+pub fn order_ref(number: u64) -> Result<EntityRef<PurchaseOrder>, worth_query_decl::Error> {
     EntityRef::keyed(order_scope(), &order_key(number))
 }
 
 /// Line `line` of order `number`.
-pub fn line_ref(number: u64, line: u64) -> EntityRef<PoLine> {
+pub fn line_ref(number: u64, line: u64) -> Result<EntityRef<PoLine>, worth_query_decl::Error> {
     EntityRef::keyed(line_scope(), &line_key(number, line))
 }

@@ -11,7 +11,7 @@ use crate::suite::fixture::Ordinal;
 use worth_query_decl::lowering::{NoRefusal, WorthEntity, WorthIndex, WorthRow};
 use worth_query_decl::{
     lowering::Emits, lowering::IndexDecl, lowering::IndexKind, worth_program, BranchAuthorization,
-    EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthIndex, WorthProducer,
+    EntityRef, RebacPolicy, WorthEntity, WorthIndex, WorthProducer,
 };
 use worth_query_host::{Acted, Error, Home, Run, SnapshotRead};
 use worth_query_open::{ProducerReads, RamDisk, RamMedia, Unproduced};
@@ -140,9 +140,18 @@ pub struct Tags;
 
 impl Emits<TwinTag> for Tags {}
 
-#[derive(WorthAction)]
-#[worth(name = "desk.edit", writes(Drawer, Card))]
-pub struct Edit {}
+#[worth_query_host::action(name = "desk.edit", writes(Drawer, Card))]
+pub fn edit(d: &mut worth_query_host::Draft<'_, Desk, Edit>) -> Result<EntityRef<Drawer>, Error> {
+    let drawer = d.insert(Drawer { label: 3 })?;
+    let card = Card {
+        drawer,
+        position: 1,
+        bucket: 0,
+        weight: 7,
+    };
+    d.insert(card)?;
+    Ok(drawer)
+}
 
 worth_program! {
     pub struct Desk;
@@ -237,19 +246,7 @@ fn open(twin: Twin) -> Home<Desk> {
 fn file(home: &Home<Desk>) -> Result<Option<i64>, Error> {
     let who = principal(home, "clerk", EDITOR);
     let session = home.session(who)?;
-    let (drawer, _) = session
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let drawer = d.insert(Drawer { label: 3 })?;
-            let card = Card {
-                drawer,
-                position: 1,
-                bucket: 0,
-                weight: 7,
-            };
-            d.insert(card)?;
-            Ok(drawer)
-        })
-        .and_then(Acted::executed)?;
+    let (drawer, _) = session.act(Run::fresh(Edit {})).and_then(Acted::executed)?;
     session.pin()?.output::<Heaviest>(drawer)
 }
 

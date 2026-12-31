@@ -9,15 +9,15 @@ use std::sync::Arc;
 use http::HeaderMap;
 use worth_jobs::{
     Error, GrantSpec, HybridWebhookVerifier, InstalledPlugin, JobAdmission, JobAuthority,
-    JobDispatch, JobHost, JobId, JobOptions, LeasedJob, PluginAdmission, PluginHost,
-    PluginManifest, PluginManifestSpec, SignedJobLease, WebhookAdmission, WebhookConfig,
-    WebhookMount, WebhookRouteSpec, WorthJob, WorthWebhook, WorthWebhookIngress,
+    JobDispatch, JobHost, JobId, LeasedJob, PluginAdmission, PluginHost, PluginManifest,
+    PluginManifestSpec, SignedJobLease, WebhookConfig, WebhookMount, WebhookRouteSpec, WorthJob,
+    WorthWebhook, WorthWebhookIngress,
 };
 use worth_query_decl::lowering::{Declares, Effect};
 use worth_query_decl::{Ability, EntityId, EntityRef, PurposeId, Rights, Timestamp};
 use worth_query_host::{
-    Draft, Grant, GrantTarget, Home, HomeId, KeyProvider, KmsScope, Run, Session, SnapshotRead,
-    Standing, MAIN,
+    Grant, GrantTarget, Home, HomeId, KeyProvider, KmsScope, Run, Session, SnapshotRead, Standing,
+    MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::HomeWorker;
@@ -26,9 +26,9 @@ use worth_store::FaultPlan;
 use worth_value::{Clock, MasterKey, SecretBinding};
 
 pub use super::plugin_mart::{
-    checked, land, Due, ErpEvents, Filing, Filings, Mart, Order, OrderSeq, Orders, Request,
-    ShipOrder, Status, SyncOrder, Synced, CATALOG, ENDPOINT, ERP, HOME, IDP, LEASE, SCOPE,
-    SHIPPING, VAULT,
+    checked_mart as checked, Due, ErpEvents, FileDue, FileOrder, FileVault, Filing, Filings, Mart,
+    OrderSeq, Orders, RequestShip, RequestSync, ShipOrder, SyncOrder, CATALOG, ENDPOINT, ERP, HOME,
+    IDP, LEASE, SCOPE, SHIPPING, VAULT,
 };
 pub use super::world::Test;
 
@@ -246,12 +246,14 @@ fn open_idp(
     kms: &Arc<LocalKmsProvider>,
 ) -> Test<IdentityHome> {
     let config = HomeConfig::new(IDP, clock, CursorKey::new([5; 32]));
-    let (home, _) = worth_query_open::HomeBuilder::<Identity>::new(media, config).open()?;
     let provider: Arc<dyn KeyProvider> = kms.clone();
     let custody = KeyCustody {
         provider,
         scope: KmsScope::new("mart.idp")?,
         home: IDP,
     };
+    let (home, _) = worth_query_open::HomeBuilder::<Identity>::new(media, config)
+        .provide(custody.clone())
+        .open()?;
     Ok(IdentityHome::open(home, custody)?)
 }

@@ -174,7 +174,9 @@ impl Idp {
     fn open(disk: RamDisk, clock: Arc<ManualClock>, custody: Arc<Custody>) -> Test<Self> {
         let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([3; 32]));
         let (home, _) =
-            worth_query_open::HomeBuilder::<Identity>::new(RamMedia::new(&disk), config).open()?;
+            worth_query_open::HomeBuilder::<Identity>::new(RamMedia::new(&disk), config)
+                .provide(custody.key_custody())
+                .open()?;
         let idp = IdentityHome::open(home.clone(), custody.key_custody())?;
         Ok(Self {
             idp,

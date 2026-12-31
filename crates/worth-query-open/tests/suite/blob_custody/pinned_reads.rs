@@ -2,8 +2,9 @@
 
 use super::super::fixture::{grant, SCOPE};
 use super::{
-    attach, bytes, config, editor_home, empty, open_on, principal, read_all, sweep, upload,
-    vault_with, Acted, Cad, Edit, EntityRef, Run, Vault, EDITOR, VIEWER,
+    attach, bytes, config, editor_home, open_on, principal, read_all, staged_bytes, sweep, text,
+    upload, vault_with, Acted, AttachVaultBlob, Cad, CadOp, CadOps, EditCad, EntityRef, Run, Vault,
+    EDITOR, VIEWER,
 };
 use worth_query_decl::Ability;
 use worth_query_host::{GrantTarget, PinnedSnapshot, SnapshotRead};
@@ -25,9 +26,11 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
         let ticket = upload(&owner, content);
         let preview = owner.begin_gesture().unwrap();
         preview
-            .act(Run::fresh(vault, Edit {}), |draft, _| {
-                draft.attach_blob(vault, Vault::DRAWING, ticket)
-            })
+            .act(Run::fresh(AttachVaultBlob {
+                vault,
+                staged: staged_bytes(ticket),
+                pause: false,
+            }))
             .and_then(Acted::executed)
             .unwrap();
         assert_eq!(drawing(&preview.pin().unwrap(), vault), content);
@@ -116,12 +119,19 @@ fn a_revocation_between_selection_and_open_withholds_the_field_then_hides_the_ro
 #[test]
 fn an_empty_slot_stays_empty_after_attachment() {
     let (_home, editor) = editor_home();
-    let (vault, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(empty())
-        })
+    let vault = editor
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::InsertVault {
+                    scope: None,
+                    label: text("v"),
+                }],
+            },
+        }))
         .and_then(Acted::executed)
-        .unwrap();
+        .unwrap()
+        .0
+        .vaults[0];
     let before = editor.pin().unwrap();
     attach(&editor, vault, upload(&editor, b"first"), None)
         .and_then(Acted::executed)

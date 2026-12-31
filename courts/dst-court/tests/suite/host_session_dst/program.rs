@@ -14,8 +14,9 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Rights,
     ScopeKey, SecretField, WorthAction, WorthBranch, WorthEntity, WorthProducer, WorthQuery,
 };
-use worth_query_host::HomeId;
+use worth_query_host::{Draft, Error, HomeId, Occurrence, ScheduledAction, TickSpan};
 use worth_query_open::{HomeBuilder, HomeConfig, ManualClock};
+use worth_query_ops::{MissedTicks, OpsDraftExt, Temporal};
 
 #[derive(WorthEntity)]
 #[worth(name = "dst.folder")]
@@ -65,23 +66,147 @@ pub struct Seen;
 pub struct Docs;
 
 /// Notifies a doc's owner: an external effect.
-#[derive(WorthAction)]
-#[worth(name = "dst.notify", writes(Doc), effect = external)]
-pub struct Notify {
-    pub doc: EntityRef<Doc>,
+#[worth_query_host::action(
+    name = "dst.notify",
+    subject = doc,
+    writes(Doc),
+    effect = external
+)]
+pub fn notify(
+    d: &mut Draft<'_, Vault, Notify>,
+    doc: EntityRef<Doc>,
+    size: i64,
+    operation: u64,
+) -> Result<(), Error> {
+    d.send(&notice(operation))?;
+    d.set(doc, Doc::SIZE, size)
 }
 
 /// Books a ledger line: a pure action a schedule fires.
 #[derive(WorthAction)]
 #[worth(name = "dst.book", writes(Ledger))]
-pub struct Book {
-    pub ledger: EntityRef<Ledger>,
+pub struct Book {}
+
+impl ScheduledAction<Vault> for Book {
+    fn apply_scheduled(
+        w: &mut Draft<'_, Vault, Self>,
+        occurrence: &Occurrence,
+        _: &(),
+    ) -> Result<(), Error> {
+        let amount = i64::try_from(occurrence.ordinal()).unwrap_or(i64::MAX);
+        w.insert(Ledger { amount }).map(|_| ())
+    }
 }
 
-/// Edits any row of the vault.
-#[derive(WorthAction)]
-#[worth(name = "dst.edit", writes(Folder, Doc, Ledger, FiledIn, Flagged))]
-pub struct Edit {}
+#[worth_query_host::action(name = "dst.seed_vault", writes(Folder, Ledger))]
+pub fn seed_vault(
+    d: &mut Draft<'_, Vault, SeedVault>,
+) -> Result<(Vec<EntityRef<Folder>>, EntityRef<Ledger>), Error> {
+    let mut folders = Vec::new();
+    for label in ["first", "second", "third"] {
+        let label = BoundedString::new(label).expect("a label");
+        folders.push(d.insert(Folder { label, pin: None })?);
+    }
+    Ok((folders, d.insert(Ledger { amount: 0 })?))
+}
+
+#[worth_query_host::action(name = "dst.schedule_book", writes(Ledger))]
+pub fn schedule_book(
+    d: &mut Draft<'_, Vault, ScheduleBook>,
+    period_micros: u64,
+) -> Result<(), Error> {
+    let every = Temporal::Interval {
+        period: TickSpan::new(period_micros).expect("a period"),
+        missed: MissedTicks::CollapseToOne,
+    };
+    d.schedule::<Book>(b"book", every)?;
+    Ok(())
+}
+
+#[worth_query_host::action(name = "dst.insert_doc", writes(Doc, FiledIn))]
+pub fn insert_doc(
+    d: &mut Draft<'_, Vault, InsertDoc>,
+    folder: EntityRef<Folder>,
+    size: i64,
+    cost: i64,
+) -> Result<EntityRef<Doc>, Error> {
+    let doc = d.insert(Doc { size, cost })?;
+    d.relate::<FiledIn>(doc, folder)?;
+    Ok(doc)
+}
+
+#[worth_query_host::action(name = "dst.set_doc_size", writes(Doc::SIZE))]
+pub fn set_doc_size(
+    d: &mut Draft<'_, Vault, SetDocSize>,
+    doc: EntityRef<Doc>,
+    size: i64,
+) -> Result<(), Error> {
+    d.set(doc, Doc::SIZE, size)
+}
+
+#[worth_query_host::action(name = "dst.set_doc_cost", writes(Doc::COST))]
+pub fn set_doc_cost(
+    d: &mut Draft<'_, Vault, SetDocCost>,
+    doc: EntityRef<Doc>,
+    cost: i64,
+) -> Result<(), Error> {
+    d.set(doc, Doc::COST, cost)
+}
+
+#[worth_query_host::action(name = "dst.refile_doc", writes(FiledIn))]
+pub fn refile_doc(
+    d: &mut Draft<'_, Vault, RefileDoc>,
+    doc: EntityRef<Doc>,
+    from: EntityRef<Folder>,
+    to: EntityRef<Folder>,
+) -> Result<(), Error> {
+    d.unrelate::<FiledIn>(doc, from)?;
+    d.relate::<FiledIn>(doc, to)
+}
+
+#[worth_query_host::action(name = "dst.flag_doc", writes(Flagged))]
+pub fn flag_doc(
+    d: &mut Draft<'_, Vault, FlagDoc>,
+    doc: EntityRef<Doc>,
+    folder: EntityRef<Folder>,
+) -> Result<(), Error> {
+    d.relate::<Flagged>(doc, folder)
+}
+
+#[worth_query_host::action(name = "dst.delete_doc", writes(Doc, FiledIn))]
+pub fn delete_doc(
+    d: &mut Draft<'_, Vault, DeleteDoc>,
+    doc: EntityRef<Doc>,
+    folder: EntityRef<Folder>,
+) -> Result<(), Error> {
+    d.unrelate::<FiledIn>(doc, folder)?;
+    d.delete(doc)
+}
+
+#[worth_query_host::action(name = "dst.insert_ledger", writes(Ledger))]
+pub fn insert_ledger(
+    d: &mut Draft<'_, Vault, InsertLedger>,
+    amount: i64,
+) -> Result<EntityRef<Ledger>, Error> {
+    d.insert(Ledger { amount })
+}
+
+#[worth_query_host::action(name = "dst.set_ledger_amount", writes(Ledger::AMOUNT))]
+pub fn set_ledger_amount(
+    d: &mut Draft<'_, Vault, SetLedgerAmount>,
+    ledger: EntityRef<Ledger>,
+    amount: i64,
+) -> Result<(), Error> {
+    d.set(ledger, Ledger::AMOUNT, amount)
+}
+
+#[worth_query_host::action(name = "dst.delete_ledger", writes(Ledger))]
+pub fn delete_ledger(
+    d: &mut Draft<'_, Vault, DeleteLedger>,
+    ledger: EntityRef<Ledger>,
+) -> Result<(), Error> {
+    d.delete(ledger)
+}
 
 /// Release branches take no fork.
 #[derive(WorthBranch)]
@@ -104,7 +229,17 @@ worth_program! {
         Doc,
         Ledger,
         Weight,
-        Edit,
+        SeedVault,
+        ScheduleBook,
+        InsertDoc,
+        SetDocSize,
+        SetDocCost,
+        RefileDoc,
+        FlagDoc,
+        DeleteDoc,
+        InsertLedger,
+        SetLedgerAmount,
+        DeleteLedger,
         Notify,
         Book,
         VaultNotice,
@@ -174,8 +309,5 @@ pub(super) fn configured(
                 reads.read_field(id, Doc::COST)?,
             ))
         })
-        .bind_schedule::<Book>(|w, occurrence| {
-            let amount = i64::try_from(occurrence.ordinal()).unwrap_or(i64::MAX);
-            w.insert(Ledger { amount }).map(|_| ())
-        })
+        .bind_schedule::<Book>()
 }

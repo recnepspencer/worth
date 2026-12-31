@@ -1,6 +1,6 @@
 use super::*;
+use worth_query_ops::OpsReadExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
-use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 #[test]
 fn hidden_library_breaks_have_one_denial_and_no_disclosed_work_or_witness() {
@@ -21,31 +21,35 @@ fn hidden_library_breaks_have_one_denial_and_no_disclosed_work_or_witness() {
             .unwrap()
         };
         deny(b"read-only", Ability::Write);
-        let (assembly, uses) = edit(&s, |d| {
-            let assembly = d.insert(Model { revision: 3 })?;
-            let target = d.named::<Faces>(w.root)?;
-            let mut uses = Vec::new();
-            for _ in 0..copies {
-                uses.push(
-                    d.insert(
-                        NewUsage {
-                            assembly,
-                            part: w.model,
-                            target,
-                        }
-                        .build()?,
-                    )?,
-                );
-            }
-            Ok((assembly, uses))
-        })
+        let out = edit(
+            &s,
+            Edit {
+                batch: PickOps {
+                    ops: vec![PickOp::CreateUsageBatch {
+                        revision: 3,
+                        part: w.model,
+                        root: w.root,
+                        copies: copies as u32,
+                    }],
+                },
+            },
+        )
         .unwrap();
+        let (assembly, uses) = (out.models[0], out.usages);
         home.govern(|tx| tx.revoke(part, worth_query_host::grant_named(b"read-only")))
             .unwrap();
         w.split(&s);
         let issued = s.pin().unwrap().named::<Faces>(w.left).unwrap();
         deny(b"private", Ability::Read);
-        assert!(edit(&s, |d| d.set(uses[0], Usage::TARGET, issued)).is_err());
+        assert!(edit(
+            &s,
+            SetUsageTarget {
+                usage: uses[0],
+                target: issued,
+                require_unbroken: None,
+            },
+        )
+        .is_err());
         let pin = s.pin().unwrap();
         assert!(pin.named::<Faces>(w.left).is_err());
         assert!(matches!(
@@ -58,7 +62,14 @@ fn hidden_library_breaks_have_one_denial_and_no_disclosed_work_or_witness() {
             .unwrap()
             .is_empty());
         let work = pin.aspects_read().unwrap() - before;
-        let error = edit(&s, |d| d.require_unbroken::<Resolve, _>(assembly)).unwrap_err();
+        let error = edit(
+            &s,
+            RequireUnbrokenResolve {
+                owner: assembly,
+                via_part: false,
+            },
+        )
+        .unwrap_err();
         assert_eq!(error.spec().gate_subject, None);
         assert_eq!(error.spec().gate_reason, None);
         (format!("{error:?}"), work)
@@ -70,40 +81,56 @@ fn hidden_library_breaks_have_one_denial_and_no_disclosed_work_or_witness() {
 fn a_private_break_before_a_public_one_does_not_change_the_scoped_witness() {
     let home = open(&RamDisk::new());
     let (s, w) = drawing(&home);
-    let assembly = edit(&s, |d| d.insert(Model { revision: 3 })).unwrap();
-    let mut entries = [b"first".as_slice(), b"second"].map(|key| {
-        edit(&s, |d| {
-            let part = d.insert(Model { revision: 1 })?;
-            let face = d.insert(Face {
-                model: part,
-                area: 5,
-            })?;
-            d.name_entity(face, "pick.faces", key)?;
-            let target = d.named::<Faces>(face)?;
-            let row = d.insert(
-                NewUsage {
-                    assembly,
-                    part,
-                    target,
-                }
-                .build()?,
-            )?;
-            Ok((row, part, face))
-        })
-        .unwrap()
+    let assembly = edit(
+        &s,
+        Edit {
+            batch: PickOps {
+                ops: vec![PickOp::InsertModel { revision: 3 }],
+            },
+        },
+    )
+    .unwrap()
+    .models[0];
+    let mut entries = ["first", "second"].map(|key| {
+        let out = edit(
+            &s,
+            Edit {
+                batch: PickOps {
+                    ops: vec![PickOp::InsertPartFaceUsage {
+                        assembly,
+                        key: crate::suite::fixture::text(key),
+                    }],
+                },
+            },
+        )
+        .unwrap();
+        (out.usages[0], out.models[0], out.faces[0])
     });
     entries.sort_by_key(|(row, _, _)| row.id());
     let [(first, private, face), (second, _, other)] = entries;
-    edit(&s, |d| {
-        d.delete(face)?;
-        d.delete(other)
-    })
+    edit(
+        &s,
+        Edit {
+            batch: PickOps {
+                ops: vec![
+                    PickOp::DeleteFace { face },
+                    PickOp::DeleteFace { face: other },
+                ],
+            },
+        },
+    )
     .unwrap();
     let witness = || {
-        edit(&s, |d| d.require_unbroken::<Resolve, _>(assembly))
-            .unwrap_err()
-            .spec()
-            .gate_subject
+        edit(
+            &s,
+            RequireUnbrokenResolve {
+                owner: assembly,
+                via_part: false,
+            },
+        )
+        .unwrap_err()
+        .spec()
+        .gate_subject
     };
     assert_eq!(witness(), Some(first.id()));
     home.govern(|tx| {
@@ -136,19 +163,21 @@ fn a_hidden_supplier_break_neither_wakes_the_assembly_nor_creates_a_delta() {
     for split in [true, false] {
         let home = open(&RamDisk::new());
         let (s, w) = drawing(&home);
-        let usage = edit(&s, |d| {
-            let assembly = d.insert(Model { revision: 7 })?;
-            let target = d.named::<Faces>(w.root)?;
-            d.insert(
-                NewUsage {
-                    assembly,
-                    part: w.model,
-                    target,
-                }
-                .build()?,
-            )
-        })
-        .unwrap();
+        let usage = edit(
+            &s,
+            Edit {
+                batch: PickOps {
+                    ops: vec![PickOp::CreateUsageBatch {
+                        revision: 7,
+                        part: w.model,
+                        root: w.root,
+                        copies: 1,
+                    }],
+                },
+            },
+        )
+        .unwrap()
+        .usages[0];
         let who = principal(&home, "subscriber", VIEWER);
         grant(
             &home,
@@ -189,7 +218,7 @@ fn a_hidden_supplier_break_neither_wakes_the_assembly_nor_creates_a_delta() {
         if split {
             w.split(&s);
         } else {
-            edit(&s, |d| d.delete(w.root)).unwrap();
+            edit(&s, DeleteFace { face: w.root }).unwrap();
         }
         assert_eq!(counters[0].load(Ordering::SeqCst), 0);
         assert!(counters[1].load(Ordering::SeqCst) > 0);
@@ -205,27 +234,33 @@ fn a_saved_pick_choice_disappears_with_supplier_authority() {
     use worth_query_host::Side;
     let home = open(&RamDisk::new());
     let (s, w) = drawing(&home);
-    let usage = edit(&s, |d| {
-        let assembly = d.insert(Model { revision: 7 })?;
-        let target = d.named::<Faces>(w.root)?;
-        d.insert(
-            NewUsage {
-                assembly,
-                part: w.model,
-                target,
-            }
-            .build()?,
-        )
-    })
-    .unwrap();
+    let usage = edit(
+        &s,
+        Edit {
+            batch: PickOps {
+                ops: vec![PickOp::CreateUsageBatch {
+                    revision: 7,
+                    part: w.model,
+                    root: w.root,
+                    copies: 1,
+                }],
+            },
+        },
+    )
+    .unwrap()
+    .usages[0];
     w.split(&s);
     let fork = s.branches().create("other").unwrap();
     for (branch, face) in [(fork, w.left), (w.branch, w.right)] {
         s.branches().switch(branch).unwrap();
-        edit(&s, |d| {
-            let pick = d.named::<Faces>(face)?;
-            d.set(usage, Usage::TARGET, pick)
-        })
+        edit(
+            &s,
+            Edit {
+                batch: PickOps {
+                    ops: vec![PickOp::SetUsageTargetFromFace { usage, face }],
+                },
+            },
+        )
         .unwrap();
     }
     let branches = s.branches();

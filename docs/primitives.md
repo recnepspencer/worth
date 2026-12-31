@@ -135,8 +135,8 @@ operation's reservations. Publication and recovery take the maximum run
 per partition, including after undo. Explicit keys and imported identities
 keep their own correspondence rules.
 
-Use `draft.insert_child(owner, b"param/w", row)?` for a named
-occurrence. `worth-relational/src/rows/graph.rs::class_child_id` derives its ID from
+Use `draft.insert_child(owner, &ParamKey::new("w")?, row)?` (with the child's
+declared `WorthKey` type) for a named occurrence. `worth-relational/src/rows/graph.rs::class_child_id` derives its ID from
 the child table, full owner ID and framed key. The row must name that owner
 and inherits its scope and cluster. Equal first births converge. Divergent
 values on one field use ordinary field conflicts. Deleting and recreating
@@ -156,7 +156,8 @@ target population and the projected field supplier. Linked inputs
 therefore use the same closure rule as direct reads.
 For an authored child of that sole target, declare
 `linked_keyed(Source, Parameter::EXPRESSION)`. The producer calls
-`reads.linked_keyed::<Source, _, _, _>(subject, key, Parameter::EXPRESSION)?`.
+`reads.linked_keyed::<Source, _, _, _>(subject, &param_key, Parameter::EXPRESSION)?`
+with the child's declared `WorthKey`.
 The subject and target must share a disclosure scope, even for a
 `cross_context` relation. Their placements and the outgoing link are tracked.
 The key addresses one child of the target. The lookup tracks the exact
@@ -249,7 +250,7 @@ to retained outputs.
 | Kept merge names | `worth-relational/src/naming/merge.rs::Naming::keep` | Moves or leaves the kept name on its holder as a merge and records the posture. Batch merges and landed producer output both use it. |
 | Produced row names | `worth-relational/src/commit/emissions/names.rs::Pending::settle` | Settles every plan of one writer and disclosure owner together. A landing first follows the draft's lineage in `landing.rs::Pool::carry`. A slot's ownership row keeps the kept merge it settled as `KeptMerge`, so the same plan settles once. |
 | Volatile observations | `worth-query-runtime/src/core/observed.rs`, `worth-relational/src/commit/observations.rs` | Each branch bounds worker reports per channel. A decision checks its authority window, revisions and deadlines under the writer before appending any durable result. |
-| Declared actions | `worth-query-host/src/session/mod.rs::Session::act` | `Run::fresh(subject, input)` or `Run::approved(&plan)` after `plan_action` and `approve`. Attach `with_request_key` for idempotent writes bounded by `Writes<E>` and `WritesField<E, F>`. `write::action::confine` checks ordinary and staged writes against `ActionDecl::written()`. |
+| Installed actions | `worth-query-host/src/session/mod.rs::Session::act` | `Run::fresh(input)` or `Run::approved(&plan)` after `plan_action` and `approve`, dispatching statically to `InstalledAction<P>::apply` (no caller `Draft` closures). Subject is carried by `subject = field` on the action input; resources are supplied via `HomeBuilder::provide` / `provide_from`. Attach `with_request_key` for idempotent writes bounded by `Writes<E>`, `WritesField<E, F>`, `WritableField<F, A>` (`written_by`/`initial`), `Reads<E>`, and `Probes<I>`. `write::confine::confine` checks ordinary, subaction and staged writes against `ActionDecl::written()` and per-field write authority. |
 | Blob attachment | `worth-relational/src/commit/blobs.rs::Tx::consume_blobs` | Checks the settled target and spends the principal's ticket in the row's own commit. |
 | Upload custody | `worth-home/src/uploads.rs` | Owns non-rewinding deadlines, finish, abort and bounded expiry. |
 | Blob reachability | `worth-home/src/blob_gc.rs::Reachability::trace` | Walks branch heads, redo tips, tags and home rows for `Home::with_checkpoint_inventory` and environment copies. GC extends the same visited set with snapshots, pending publications and the WAL suffix. A blob is held by an explicit blob field or by a long field alike (`StoredValue::held_blob`), in a row, in a commit's settled replacements (`DerivedDelta::held_blobs`) and in each head's settled records (`BranchDerived::held_blobs`), whether or not a row took the output. |
@@ -563,7 +564,7 @@ previously published bytes on retry.
 | Snapshot differences | `worth-query-ops/src/ext/read_ops_ext.rs::OpsReadExt::diff_from` | `ReadView::diff_from` and the field registry. |
 | Settled snapshot differences | `OpsReadExt::diff_from`, `OpsReadExt::edge_diff_from` | Compare the settled pin to a published pin of the same home, principal and purpose. The candidate fences target history as landing would. A merge borrows the target's commit ID, so its relation epoch cannot certify unchanged disclosure. Other branches retain their own fences through release. |
 | Merge decisions | `worth-query-ops/src/ext/read_ops.rs::PinnedSnapshotOpsExt::why_merged` | `ReadView::why_merged` and `git/decision.rs::MergeSides::resolve` over all merge bases. |
-| Reviewed actions | `worth-query-host/src/session/mod.rs::Session::act` | `Run::reviewed(shown.head(), ..)` binds a reader and branch position from one authorized view. After admission `Tx::decide_key` resolves a matching or conflicting receipt first. A new request requires the reviewed position at opening and again at publication under the writer lock. |
+| Reviewed actions | `worth-query-host/src/session/mod.rs::Session::act` | `Run::reviewed(shown.head(), key, input)` binds a reader and branch position from one authorized view. After admission `Tx::decide_key` resolves a matching or conflicting receipt first. A new request requires the reviewed position at opening and again at publication under the writer lock. |
 | Conditional branch deletion | `worth-query-ops/src/ext/branches_ops.rs::OpsSessionBranchesExt::delete_expected` | Deletes a named branch by ID only while its head token and its `ExpectedSharingToken` (`OpsSessionExt::expected_sharing`, the range stamp of the grants on the branch itself) still match. `worth-relational/src/view/branch_condition.rs::require_branch_unmoved` decides both inside `worth-home/src/noted.rs::Home::delete_branch_expected`, on the root the deletion publishes onto. Deletion by name runs the same reducer without the condition. A grant moves no head, so sharing is its own token and survives the branch's own commits. A protection change moves the generation in the head token. Changes to who belongs to a granted group are not the branch's sharing. Branch IDs are never reused, so a branch that took the name is never reached. |
 | Declared deadlines | `worth-query-decl/src/decl/entity.rs::EntityDecl`, `worth-relational/src/view/fields.rs::ReadView`, `worth-home/src/clock.rs::AuthorityClock` | A branch entity's `valid_until` field feeds the ordered index and the disclosed offer. The verified `deadline_meet` keeps the earliest applicable instant. The writer binds its sample to the WAL record and recovery restores the floor. A wall reading below that floor cannot authorize timed publication. Reads, untimed edits, quote renewals and grant revocations remain available at the clamped time. A current gate without a standing deadline imposes no clock boundary. |
 | Action deadlines | `worth-query-host/src/home/preconditions.rs::Precondition` | `Draft::now` reads the home's clock inside the attempt. `Draft::require(Precondition::Before(deadline))` refuses with `HOST_LEASE_CHANGED` (`ErrorKind::StalePlan`) once a deadline has passed, then folds it into `Tx::require_before`, the lease deadline `Home::commit_with` and `Session::preview` judge again under the writer lane or preview fence. The earliest deadline wins. A retry opens a fresh transaction, so it reads the clock and arms the deadline again. |
@@ -601,7 +602,7 @@ previously published bytes on retry.
 | Reading footprints | `worth-query-host/src/memo/answers/confined.rs` | The producer declaration limits projected fields and admitted queries. The confined view records actual observations. |
 | Producer confinement | `worth-query-settle/src/schema/settlement.rs::SettlementConfinement`, `worth-exec/src/helping.rs::HelperThreads` | While a producer's callback runs, a read of any snapshot it was not handed refuses with `Error::UnconfinedRead` in every build, from its thread or a helper running a piece of its `Work`, and the producer refuses even where it handled the refusal. An installed producer's commit refuses with `ProducerDefect { Undeclared }`. A thread the callback starts itself is not followed. |
 | Publisher independence | `worth-home/src/readiness.rs`, `worth-relational/src/authors.rs` | The merge review uses the full contribution walk, both disclosure views and quorum identity resolution. Only a known, disclosed linear contribution without replay can certify separation. |
-| Composed writes | `WorthAction`, `OpsDraftAdvancedExt::subaction` | `writes_from` flattens write declarations for validation and commit checks. The batch retains one transaction and one admission. |
+| Composed writes | `WorthAction`, `Draft::subaction` | `writes_from` flattens write declarations for validation and commit checks; `Draft::subaction` runs the subaction's installed handler with reset `in_scope`, checked `requires`, and `written_by` credited to the subaction in one transaction. |
 | Keyed children | `worth_relational::class_child_id`, `OpsReadExt::get_child` | Insertion and lookup share the owner-relative address. Lookup returns only a visible occurrence. |
 | Discovered reads | `worth-query-host/src/memo/answers/record.rs` | Recipes persist directed ranges, selected fields, projections and empty regions under the memo disclosure posture. `FieldSelection::Fields` records the exact union, including an empty presence check. `Whole` covers authored fields. Widening keeps point outputs exact and table outputs separate. Blob decoders borrow an admitted reader within the same release fence. |
 | Relation-owner readings | `worth-query-host/src/memo/answers/record.rs` | Incident edges are tracked per disclosed owner and direction, including empty ranges. Projected neighbors are restricted to admitted fields. |
@@ -652,7 +653,7 @@ commit, movement generation, speculative flag) to any principal holding
 fork or gesture with `HOST_SPECULATIVE_BRANCH` (`OpsErrorExt::speculative_cut()`), even to a holder of `Enter`. The token is branch
 metadata outside the row and field disclosure S8 governs: a commit moves it
 even when every row it wrote is one the reader may not see, and
-a new `Session::act(Run::reviewed(..), ..)` request then refuses with `HOST_HEAD_MOVED` (`Error::head_moved_branch()`). What the reader is
+a new `Session::act(Run::reviewed(..))` request then refuses with `HOST_HEAD_MOVED` (`Error::head_moved_branch()`). What the reader is
 disclosed (rows, counts, order, pages, folds) does not move
 (`head_token_disclosure` in `worth-query-host`). A reader that must not learn
 that others commit on a branch must not hold `Enter` on it: give such work a

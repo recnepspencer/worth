@@ -82,16 +82,18 @@ fn seed(terminal: bool, read: Read) -> (Session<Calendar>, EntityRef<Track>, Ent
         .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let ((track, booking), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
+    let (out, _) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 1,
-            })?;
-            Ok((track, d.insert(booking(track, 1, 10, 20, 0.1))?))
-        })
+            },
+            booking_on_op(0, 1, 10, 20, 0.1),
+        ])))
         .and_then(Acted::executed)
         .unwrap();
+    let (track, booking) = (out.tracks[0], out.bookings[0]);
     check(&s, &[[10, 20]]);
     let pin = s.pin().unwrap();
     assert!(prior
@@ -114,17 +116,16 @@ fn refusal(terminal: bool, read: Read) -> worth_relational::ProducerDefect {
 
 fn caught_read(terminal: bool, read: Read) {
     let (s, _, booking) = seed(terminal, read);
-    let who = s.principal();
+    let _who = s.principal();
     let before = s.pin().unwrap().commit();
     // Try both the populated and the empty adjacency on the previous head.
     for populated in [true, false] {
-        let result = s.act(Run::fresh(who, Edit {}), |d, _| {
-            if populated {
-                d.set(booking, Booking::START, -2)
-            } else {
-                d.set(booking, Booking::END, 30)
-            }
-        });
+        let op = if populated {
+            TimetableOp::SetBookingStart { booking, start: -2 }
+        } else {
+            TimetableOp::SetBookingEnd { booking, end: 30 }
+        };
+        let result = s.act(Run::fresh(Edit::one(op)));
         assert!(
             matches!(result.as_ref().map_err(worth_query_runtime::error_inner), Err(worth_query_runtime::ErrorInner::ProducerDefect { defect, .. }) if *defect == refusal(terminal, read)),
             "{read:?}: {result:?}"
@@ -140,27 +141,30 @@ fn retained_read(read: Read) {
         // belongs to a different owner and when it has been retracted.
         for retracted in [true, false] {
             let (s, track, original) = seed(terminal, read);
-            let who = s.principal();
+            let _who = s.principal();
             if retracted {
-                s.act(Run::fresh(who, Edit {}), |d, _| d.delete(original))
-                    .and_then(Acted::executed)
-                    .unwrap();
+                s.act(Run::fresh(Edit::one(TimetableOp::DeleteBooking {
+                    booking: original,
+                })))
+                .and_then(Acted::executed)
+                .unwrap();
                 check(&s, &[]);
                 assert!(s.pin().unwrap().query(Markers).unwrap().rows().is_empty());
             }
             let before = s.pin().unwrap().commit();
-            let result = s.act(Run::fresh(who, Edit {}), |d, _| {
-                let owner = if retracted {
-                    track
-                } else {
-                    d.insert(Track {
+            let ops = if retracted {
+                vec![booking_op(track, 2, 25, 30, 0.1)]
+            } else {
+                vec![
+                    TimetableOp::InsertTrack {
+                        scope: None,
                         calendar: 2,
                         support: 1,
-                    })?
-                };
-                d.insert(booking(owner, 2, 25, 30, 0.1))?;
-                Ok(())
-            });
+                    },
+                    booking_on_op(0, 2, 25, 30, 0.1),
+                ]
+            };
+            let result = s.act(Run::fresh(Edit::ops(ops)));
             assert!(
                 matches!(result.as_ref().map_err(worth_query_runtime::error_inner), Err(worth_query_runtime::ErrorInner::ProducerDefect { defect, .. }) if *defect == refusal(terminal, read)),
                 "{read:?} terminal={terminal} retracted={retracted}: {result:?}"

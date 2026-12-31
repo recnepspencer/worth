@@ -145,26 +145,16 @@ where
     let s = home.session(who).unwrap();
     let unnamed = matches!(change, Change::MoveUnnamed { .. });
     let block = matches!(change, Change::MoveUnnamed { block: true });
-    let ((frame, first, second), _) = s
-        .act(Run::fresh(who, Annotate {}), |d, _| {
-            let frame = d.insert(Frame { revision: 0 })?;
-            let member = |position, plan| Member {
-                frame,
-                position,
-                plan: text(plan),
-                pegs: text(""),
-                host: None,
-                after: None,
-                bias: 0,
-            };
-            Ok((
-                frame,
-                d.insert(member(0, "t:1=t0"))?,
-                d.insert(member(1, if unnamed { "s:3" } else { "s:3=s0" }))?,
-            ))
-        })
+    let (out, _) = s
+        .act(Run::fresh(Annotate::one(AnnotateOp::SeedFrameMembers {
+            plans: vec![
+                (0, text("t:1=t0")),
+                (1, text(if unnamed { "s:3" } else { "s:3=s0" })),
+            ],
+        })))
         .and_then(Acted::executed)
         .unwrap();
+    let (frame, first, second) = (out.frames[0], out.members[0], out.members[1]);
     let pin = s.pin().unwrap();
     let studs = pin.query(Studs).unwrap();
     trigger.set(studs.rows()[0].id().unwrap()).unwrap();
@@ -173,19 +163,32 @@ where
     let n = pin.query(Pegs).unwrap().rows()[0].id().unwrap();
     name.set(pin.name_of(n.id()).unwrap().unwrap()).unwrap();
     // Subscribe the peg writer to t, so the layout change wakes it.
-    s.act(Run::fresh(who, Annotate {}), |d, _| {
-        d.set(first, Member::PEGS, text("watch"))?;
-        if matches!(
-            change,
-            Change::Move | Change::MoveUnnamed { .. } | Change::ScoutedMove
-        ) {
-            d.set(second, Member::BIAS, 3)?;
-        }
-        if block {
-            d.relate::<Anchor>(frame, linked)?;
-        }
-        d.relate::<Note>(frame, linked)
-    })
+    let mut ops = vec![AnnotateOp::SetPegs {
+        member: first,
+        pegs: text("watch"),
+    }];
+    if matches!(
+        change,
+        Change::Move | Change::MoveUnnamed { .. } | Change::ScoutedMove
+    ) {
+        ops.push(AnnotateOp::SetBias {
+            member: second,
+            bias: 3,
+        });
+    }
+    if block {
+        ops.push(AnnotateOp::RelateAnchor {
+            frame,
+            stud: linked,
+        });
+    }
+    ops.push(AnnotateOp::RelateNote {
+        frame,
+        stud: linked,
+    });
+    s.act(Run::fresh(Annotate {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap();
     let links = || {
@@ -208,14 +211,25 @@ where
         ));
     }
     seen.lock().unwrap().clear();
-    s.act(Run::fresh(who, Annotate {}), |d, _| {
-        if change == Change::ScoutedMove {
-            d.set(first, Member::BIAS, 1)?;
-        } else {
-            d.set(first, Member::PLAN, text("t:2=t0"))?;
-        }
-        d.set(second, Member::BIAS, 4)
-    })
+    let mut ops = Vec::new();
+    if change == Change::ScoutedMove {
+        ops.push(AnnotateOp::SetBias {
+            member: first,
+            bias: 1,
+        });
+    } else {
+        ops.push(AnnotateOp::SetPlan {
+            member: first,
+            plan: text("t:2=t0"),
+        });
+    }
+    ops.push(AnnotateOp::SetBias {
+        member: second,
+        bias: 4,
+    });
+    s.act(Run::fresh(Annotate {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap();
     let attempts = seen.lock().unwrap();

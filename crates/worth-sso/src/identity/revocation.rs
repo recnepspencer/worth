@@ -1,7 +1,7 @@
 use super::{
-    ledger::{ended, Ledger},
+    ledger::{ended, read_family, NonceReader, RecordReader},
     program::IdentityStore,
-    records::{key, Family},
+    records::{Counter, Family, GovCounter, WorkloadFamily},
 };
 use crate::{Error, TokenClaims};
 use std::fmt;
@@ -53,18 +53,25 @@ impl Login<'_> {
     /// over, the family not ended, and its subject `active`. The one place
     /// that decides it for cookies, workloads, delegations and tokens.
     /// `active` may refuse with a reason of its own.
-    pub(super) fn stands<L: Ledger>(
+    pub(super) fn stands<L>(
         self,
         ledger: &mut L,
         now: Timestamp,
         active: impl Fn(&mut L, &[u8]) -> Result<bool, Error>,
-    ) -> Result<bool, Error> {
+    ) -> Result<bool, Error>
+    where
+        L: RecordReader<Family>
+            + RecordReader<WorkloadFamily>
+            + RecordReader<Counter>
+            + RecordReader<GovCounter>
+            + NonceReader,
+    {
         let (id, claims) = match self {
             Self::Held(family) => return family_stands(ledger, family, now, active),
             Self::Family(id) => (id, None),
             Self::Bearer(claims) => (claims.session_id, Some(claims)),
         };
-        let Some(family) = ledger.read::<Family>(&key(&id)?)? else {
+        let Some(family) = read_family(ledger, &id)? else {
             return Ok(false);
         };
         if !family_stands(ledger, &family, now, &active)? {
@@ -82,12 +89,15 @@ impl Login<'_> {
     }
 }
 
-fn family_stands<L: Ledger>(
+fn family_stands<L>(
     ledger: &mut L,
     family: &Family,
     now: Timestamp,
     active: impl Fn(&mut L, &[u8]) -> Result<bool, Error>,
-) -> Result<bool, Error> {
+) -> Result<bool, Error>
+where
+    L: RecordReader<Counter> + RecordReader<GovCounter> + NonceReader,
+{
     Ok(now < family.refresh_expires_at
         && !ended(ledger, family)?
         && active(ledger, family.subject.as_bytes())?)

@@ -37,13 +37,25 @@ fn a_merge_consumes_parcels_retired_by_a_deleted_shelf_and_by_a_live_one() {
     let right = w.parcel(2, "right");
 
     let before = w.s.pin().unwrap();
-    let abandoned =
-        w.s.act::<_, ()>(Run::fresh(w.s.principal(), Arrange {}), |d, _| {
-            d.set(w.shelves[3], Shelf::PARCELS, text("both<left+middle"))?;
-            d.set(w.shelves[1], Shelf::PARCELS, text(""))?;
-            d.delete(w.shelves[0])?;
-            Err(worth_query_host::Error::not_found_entity(w.shelves[0].id()))
-        });
+    let abandoned = w.s.act(Run::fresh(Arrange {
+        ops: worth_query_decl::BoundedVec::new(vec![
+            ArrangeOp::SetShelfParcels {
+                shelf: w.shelves[3],
+                parcels: text("both<left+middle"),
+            },
+            ArrangeOp::SetShelfParcels {
+                shelf: w.shelves[1],
+                parcels: text(""),
+            },
+            ArrangeOp::DeleteShelf {
+                shelf: w.shelves[0],
+            },
+            ArrangeOp::AbortWithNotFound {
+                id: w.shelves[0].id(),
+            },
+        ])
+        .unwrap(),
+    }));
     assert!(abandoned.is_err());
     assert_eq!(w.s.pin().unwrap().commit(), before.commit());
     assert_eq!(at(&w.s), apart);
@@ -146,12 +158,17 @@ fn a_deleted_warehouse_hides_every_parcel_name_until_undo_returns_them() {
     w.plan(&[(0, ""), (1, "v=second a<w#1 b<w#2")]).unwrap();
     let v = w.name(1, "v");
     let a = w.name(1, "a");
-    w.s.act(Run::fresh(w.s.principal(), Arrange {}), |d, _| {
-        for &shelf in &w.shelves {
-            d.delete(shelf)?;
-        }
-        d.delete(w.warehouse)
-    })
+    let mut ops: Vec<_> = w
+        .shelves
+        .iter()
+        .map(|&shelf| ArrangeOp::DeleteShelf { shelf })
+        .collect();
+    ops.push(ArrangeOp::DeleteWarehouse {
+        warehouse: w.warehouse,
+    });
+    w.s.act(Run::fresh(Arrange {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap();
     assert!(parcels(&w.s).is_empty());

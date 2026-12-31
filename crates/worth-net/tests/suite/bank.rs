@@ -1,8 +1,8 @@
 pub use super::keys::{caller, Keys, Test};
-use bank_program::{Account, Bank, Board, Customer, EntityRef, Update};
+use bank_program::{Account, Bank, BankOp, Board, EntityRef, RatesHook, Update};
 use std::sync::Arc;
 use worth_net::*;
-use worth_query_decl::{Ability, EntityId, Rights, ScopeKey, Timestamp};
+use worth_query_decl::{Ability, BoundedVec, EntityId, Rights, ScopeKey, Timestamp};
 use worth_query_host::{Grant, GrantTarget, Home, HomeId, Run, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
@@ -19,16 +19,9 @@ pub struct World {
 }
 impl World {
     pub fn new() -> Test<Self> {
-        Self::with_handler(|_| Ok(()))
+        Self::with_hook(RatesHook::default())
     }
-    pub fn with_handler(
-        handler: impl Fn(
-                &mut worth_query_host::Draft<'_, Bank, Update>,
-            ) -> Result<(), worth_query_host::Error>
-            + Send
-            + Sync
-            + 'static,
-    ) -> Test<Self> {
+    pub fn with_hook(hook: RatesHook) -> Test<Self> {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(100)));
         let config = HomeConfig::new(
             HomeId::from_bytes([1; 16]),
@@ -37,7 +30,8 @@ impl World {
         );
         let (home, _) =
             worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(&RamDisk::new()), config)
-                .bind_schedule::<Update>(move |draft, _| handler(draft))
+                .provide(hook)
+                .bind_schedule::<bank_program::RunRates>()
                 .open()?;
         let reader = home.govern(|tx| tx.set_principal(b"reader", true))?.0;
         let author = home.govern(|tx| tx.set_principal(b"author", true))?.0;
@@ -83,46 +77,78 @@ impl World {
     pub fn balance(&self, n: i64) -> Test {
         self.home
             .session(self.author)?
-            .act(Run::fresh(self.author, Update {}), |d, _| {
-                d.set(self.row, Account::BALANCE, n)
-            })?
+            .act(Run::fresh(Update {
+                scope: None,
+                ops: BoundedVec::new(vec![BankOp::SetBalance {
+                    account: self.row,
+                    balance: n,
+                }])?,
+            }))?
             .executed()?;
         Ok(())
     }
     pub fn hidden(&self) -> Test {
         self.home
             .session(self.author)?
-            .act(Run::fresh(self.author, Update {}), |d, _| {
-                d.set(self.row, Account::TAX, 9988)?;
-                d.set(self.row, Account::NOTE, 99)
-            })?
+            .act(Run::fresh(Update {
+                scope: None,
+                ops: BoundedVec::new(vec![
+                    BankOp::SetTax {
+                        account: self.row,
+                        tax: 9988,
+                    },
+                    BankOp::SetNote {
+                        account: self.row,
+                        note: 99,
+                    },
+                ])?,
+            }))?
             .executed()?;
         Ok(())
     }
     pub fn remove(&self, row: EntityRef<Account>) -> Test {
         self.home
             .session(self.author)?
-            .act(Run::fresh(self.author, Update {}), |d, _| d.delete(row))?
+            .act(Run::fresh(Update {
+                scope: None,
+                ops: BoundedVec::new(vec![BankOp::DeleteAccount { account: row }])?,
+            }))?
             .executed()?;
         Ok(())
     }
 }
 pub fn insert(home: &Home<Bank>, author: EntityId, n: i64) -> Test<EntityRef<Account>> {
-    Ok(home
-        .session(author)?
-        .act(Run::fresh(author, Update {}), |d, _| {
-            d.in_scope(SCOPE);
-            let owner = d.insert(Customer { number: 1 })?;
-            d.insert(Account {
-                owner,
-                region: 4,
-                balance: n,
-                note: 9,
-                tax: 42,
-            })
-        })?
-        .executed()?
-        .0)
+    let session = home.session(author)?;
+    let owner = EntityRef::new(
+        session
+            .act(Run::fresh(Update {
+                scope: None,
+                ops: BoundedVec::new(vec![BankOp::InsertCustomer { number: 1 }])?,
+            }))?
+            .executed()?
+            .0
+            .into_iter()
+            .next()
+            .ok_or("missing customer")?,
+    )?;
+    Ok(EntityRef::new(
+        session
+            .act(Run::fresh(Update {
+                scope: None,
+                ops: BoundedVec::new(vec![BankOp::InsertAccount {
+                    owner,
+                    region: 4,
+                    balance: n,
+                    note: 9,
+                    tax: 42,
+                }])?,
+            }))?
+            .executed()?
+            .0
+            .into_iter()
+            .next()
+            .ok_or("missing account")?,
+    )?)
 }
 pub fn now() -> Timestamp {
     Timestamp::from_unix_micros(100)

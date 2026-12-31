@@ -7,10 +7,14 @@ use worth_query_ops::MemoSweepLimits;
 use super::*;
 
 fn abandon(w: &World, side: i64) {
-    let who = w.maker.principal();
     let shown = w.maker.preview(
-        worth_query_host::Run::fresh(who, Cut {}),
-        |d, _| d.set(w.ids[0], Blank::SIDE, side),
+        worth_query_host::Run::fresh(Cut {
+            ops: worth_query_decl::BoundedVec::new(vec![CutOp::SetBlankSide {
+                blank: w.ids[0],
+                side,
+            }])
+            .unwrap(),
+        }),
         |_, head| previewed(head, &w.ids),
     );
     assert_eq!(shown.unwrap(), side * side + 4 + 9);

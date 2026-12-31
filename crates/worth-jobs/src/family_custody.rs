@@ -1,6 +1,7 @@
 //! One publisher for direct and staged families. Resolve the whole custody
 //! set in the admitting transaction, using only the question's layout.
 
+use crate::admit::SupplyWriter;
 use crate::supply::SupplyFamily;
 use crate::uploads::{JobBlob, JobBlobs};
 use crate::{
@@ -98,6 +99,29 @@ impl<A: FamilyAnswer> Parts<A> {
     }
 }
 
+struct FamilyValueWriter<'a, J: WorthJob<Answer: FamilyAnswer>> {
+    value: &'a ValueOf<J>,
+    handles: &'a [JobBlob],
+}
+
+impl<P, J> SupplyWriter<P, J, SupplyFamily<J>> for FamilyValueWriter<'_, J>
+where
+    P: JobProgram
+        + Declares<Entity, J::Answer>
+        + Declares<Entity, <J::Answer as FamilyAnswer>::Part>,
+    J: WorthJob<Answer: FamilyAnswer>,
+{
+    fn write(
+        &mut self,
+        draft: &mut Draft<'_, P, SupplyFamily<J>>,
+        open: Supplying<J::Answer>,
+        custody: &JobBlobs,
+        grant: &PlatformRecordGrant<P>,
+    ) -> Result<(), Error> {
+        custody.publish_family::<J, P>(draft, open, self.handles, self.value, grant)
+    }
+}
+
 impl<P: JobProgram> JobHost<P> {
     /// Supplies `value` with every part it came in, as [`Self::complete`]
     /// supplies a value alone: one commit lands them all, or none.
@@ -128,9 +152,11 @@ impl<P: JobProgram> JobHost<P> {
         let (value, handles): (RawBytes, Vec<JobBlob>) =
             decode_admitted(encoded, DecodeBudget::STORED)?;
         let value = decode_admitted(value.as_bytes(), DecodeBudget::STORED)?;
-        self.admit_result::<J, SupplyFamily<J>>(token, encoded, true, |draft, open, custody| {
-            custody.publish_family::<J, P>(draft, open, &handles, &value, &self.0.grant)
-        })
+        let mut writer = FamilyValueWriter::<J> {
+            value: &value,
+            handles: &handles,
+        };
+        self.admit_result::<J, SupplyFamily<J>, _>(token, encoded, true, &mut writer)
     }
 }
 

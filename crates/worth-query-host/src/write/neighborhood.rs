@@ -2,7 +2,7 @@
 use worth_authz::DisclosedOptional;
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
-    Declares, Index, Relation, WorthEntity, WorthIndex, WorthRelation,
+    Declares, Index, Probes, ProgramScope, Reads, Relation, WorthEntity, WorthIndex, WorthRelation,
 };
 use worth_query_decl::EntityRef;
 use worth_relational::EdgeDirection;
@@ -21,6 +21,7 @@ impl<P, A> EditView<'_, P, A> {
     where
         P: Declares<Index, I>,
         I::On: WorthEntity,
+        A: Probes<I>,
     {
         let raw = I::lower_probe(probe.into())?;
         self.inner.select::<I>(None, &raw)
@@ -36,6 +37,7 @@ impl<P, A> EditView<'_, P, A> {
     where
         P: Declares<Index, I>,
         I::On: worth_query_decl::lowering::WorthOwned,
+        A: Probes<I>,
     {
         let raw = I::lower_probe(probe.into())?;
         self.inner.select::<I>(Some(owner.id()), &raw)
@@ -51,6 +53,7 @@ impl<P, A> EditView<'_, P, A> {
     ) -> Result<Walk<R::To>, Error>
     where
         P: Declares<Relation, R>,
+        A: Reads<R> + Reads<R::To>,
     {
         self.inner
             .adjacent::<R, _>(from.id(), EdgeDirection::Out, limit)
@@ -65,6 +68,7 @@ impl<P, A> EditView<'_, P, A> {
     ) -> Result<Walk<R::To>, Error>
     where
         P: Declares<Relation, R>,
+        A: Reads<R> + Reads<R::To>,
     {
         self.inner
             .before()?
@@ -80,6 +84,7 @@ impl<P, A> EditView<'_, P, A> {
     ) -> Result<Walk<R::From>, Error>
     where
         P: Declares<Relation, R>,
+        A: Reads<R> + Reads<R::From>,
     {
         self.inner
             .before()?
@@ -95,6 +100,7 @@ impl<P, A> EditView<'_, P, A> {
     ) -> Result<Walk<R::From>, Error>
     where
         P: Declares<Relation, R>,
+        A: Reads<R> + Reads<R::From>,
     {
         self.inner
             .adjacent::<R, _>(to.id(), EdgeDirection::In, limit)
@@ -175,7 +181,7 @@ impl crate::write::EditViewCore<'_> {
     }
 }
 
-impl<P, A> super::Draft<'_, P, A> {
+impl<P: ProgramScope, A> super::Draft<'_, P, A> {
     #[inline]
     pub(crate) fn reaches_inner<R: worth_query_decl::lowering::WorthReach>(
         &mut self,
@@ -184,6 +190,7 @@ impl<P, A> super::Draft<'_, P, A> {
     ) -> Result<bool, Error>
     where
         P: Declares<worth_query_decl::lowering::Reach, R>,
+        A: Reads<R::Over>,
     {
         self.inner.reaches::<R>(from, to)
     }

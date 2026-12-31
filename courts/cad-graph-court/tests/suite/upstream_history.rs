@@ -6,7 +6,9 @@ use std::sync::Arc;
 use cad_graph_court::allocations_during;
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
-use worth_query_host::{Acted, DerivedReport, Grant, GrantTarget, HomeId, Run, Session, MAIN};
+use worth_query_host::{
+    Acted, DerivedReport, Draft, Error, Grant, GrantTarget, HomeId, Run, Session, MAIN,
+};
 use worth_query_open::{
     CursorKey, ExecutionRequestPolicy, HomeConfig, ManualClock, RamDisk, RamMedia,
 };
@@ -29,16 +31,38 @@ pub struct Step {
 #[derive(WorthProducer)]
 #[worth(name = "history.total", subject = Step, output = u64, rank = Step::POSITION, owner = Step::PLAN, uses_earlier(Total), reads(Step::{AFTER, SIZE}))]
 pub struct Total;
-#[derive(WorthAction)]
-#[worth(name = "history.edit", writes(Plan, Step))]
-pub struct Edit {}
+#[worth_query_host::action(name = "history.seed", writes(Plan, Step))]
+pub fn seed_steps(
+    d: &mut Draft<'_, Steps, SeedSteps>,
+    steps: u64,
+) -> Result<EntityRef<Step>, Error> {
+    let plan = d.insert(Plan { number: 1 })?;
+    let mut after = None;
+    for position in 0..steps {
+        after = Some(d.insert(Step {
+            plan,
+            position,
+            after,
+            size: 1,
+        })?);
+    }
+    after.ok_or_else(|| Error::unsupported("seed", "empty steps"))
+}
+
+#[worth_query_host::action(name = "history.resize_step", writes(Step::SIZE))]
+pub fn resize_step(
+    d: &mut Draft<'_, Steps, ResizeStep>,
+    step: EntityRef<Step>,
+    size: u64,
+) -> Result<(), Error> {
+    d.set(step, Step::SIZE, size)
+}
+
 worth_program! {
     pub struct Steps;
     name: "history.program",
 
-
-
-    declare: [Plan, Step, Total, Edit],
+    declare: [Plan, Step, Total, SeedSteps, ResizeStep],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -78,28 +102,19 @@ fn edit_last_of(steps: u64) -> (DerivedReport, u64) {
     }
     let s: Session<Steps> = home.session(who).unwrap();
     let last = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let plan = d.insert(Plan { number: 1 })?;
-            let mut after = None;
-            for position in 0..steps {
-                after = Some(d.insert(Step {
-                    plan,
-                    position,
-                    after,
-                    size: 1,
-                })?);
-            }
-            Ok(after.unwrap())
-        })
+        .act(Run::fresh(SeedSteps { steps }))
         .and_then(Acted::executed)
         .unwrap()
         .0;
     let (report, n) = allocations_during(|| {
-        s.act(Run::fresh(who, Edit {}), |d, _| d.set(last, Step::SIZE, 5))
-            .and_then(Acted::executed)
-            .unwrap()
-            .1
-            .derived()
+        s.act(Run::fresh(ResizeStep {
+            step: last,
+            size: 5,
+        }))
+        .and_then(Acted::executed)
+        .unwrap()
+        .1
+        .derived()
     });
     (report, n.count)
 }

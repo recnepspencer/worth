@@ -10,16 +10,14 @@ fn fresh_disjoint_rank_preserves_existing_rows_and_reopens_without_settlement() 
     let (s, tasks @ [base, ..]) = seed(&home);
     let plan = s.pin().unwrap().row(base).unwrap().plan;
     let stamps = tasks.map(|id| s.pin().unwrap().stamp(id).unwrap().unwrap());
-    let e = edit(&s, |w| {
-        let e = w.insert(Task {
+    let e = act(
+        &s,
+        AddTailTask {
             plan,
+            base,
             position: u64::MAX,
-            effort: 1,
-        })?;
-        w.relate::<Member>(e, plan)?;
-        w.relate::<Precedes>(base, e)?;
-        Ok(e)
-    })
+        },
+    )
     .unwrap();
     assert_eq!(
         tasks.map(|id| s.pin().unwrap().stamp(id).unwrap().unwrap()),
@@ -44,12 +42,13 @@ fn fresh_disjoint_rank_preserves_existing_rows_and_reopens_without_settlement() 
 fn equal_ranks_follow_entity_order_after_eligible_predecessors() {
     let home = open(&RamDisk::new(), Arc::default());
     let (s, mut tasks) = seed(&home);
-    edit(&s, |w| {
-        for id in tasks.into_iter().rev() {
-            w.set(id, Task::POSITION, 7)?;
-        }
-        Ok(())
-    })
+    act(
+        &s,
+        SetAllPositions {
+            tasks: worth_query_decl::BoundedVec::new(tasks.to_vec()).unwrap(),
+            position: 7,
+        },
+    )
     .unwrap();
     // Only the base is ready initially. All other rows then tie.
     tasks[1..].sort_by_key(|id| id.id());
@@ -105,12 +104,16 @@ fn signed_trial_and_publication_keep_the_reviewed_order() {
     let owner = s.pin().unwrap().row(base).unwrap().plan;
     let side = s.branches().create("side").unwrap();
     s.branches().switch(side).unwrap();
-    edit(&s, |w| w.relate::<Before>(c, d)).unwrap();
+    act(&s, RelateBefore { from: c, to: d }).unwrap();
     s.branches().switch(MAIN).unwrap();
-    edit(&s, |w| {
-        w.set(d, Task::POSITION, 5)?;
-        w.relate::<Precedes>(d, a)
-    })
+    act(
+        &s,
+        SetPosAndPrecedes {
+            from: d,
+            position: 5,
+            to: a,
+        },
+    )
     .unwrap();
     let reviewer = principal(&home, "reviewer", &[OWNER, &[Ability::Approve]].concat());
     super::super::fixture::grant(
@@ -124,9 +127,7 @@ fn signed_trial_and_publication_keep_the_reviewed_order() {
     let preview = review.with_candidate(|pin| Ok(ranks(pin, tasks))).unwrap();
     assert_eq!(vector("crossed"), preview);
     let plan = refs
-        .plan_signed_merge(&review, [1; 32], owner.id(), Sign {}, |w, _| {
-            w.set(owner, Plan::NUMBER, 2)
-        })
+        .plan_signed_merge(&review, [1; 32], Sign { owner, number: 2 })
         .unwrap();
     home.session(reviewer)
         .unwrap()

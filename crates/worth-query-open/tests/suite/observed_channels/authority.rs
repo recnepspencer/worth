@@ -1,16 +1,16 @@
 //! A volatile decision remains subject to both entry and row disclosure
 //! until publication, even when it has no durable writes.
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt};
+use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{Ability, Rights, Timestamp};
 use worth_query_host::{Acted, Error, Grant, GrantTarget, Run, SnapshotRead, MAIN};
 use worth_query_open::{Clock, ManualClock};
 use worth_value::MonotonicInstant;
 
-use super::{health, Assign, Health, Worker, World, KEYED};
+use super::{health, Assign, AssignOp, World, KEYED};
 use crate::suite::fixture::{clock, SCOPE};
 
 #[test]
@@ -19,52 +19,59 @@ fn no_op_decisions_revalidate_home_and_branch_reads() {
         for change in ["scope", "entry", "reader", "reporter", "subject"] {
             let w = World::new();
             w.worker.report(1, health(20)).unwrap();
-            let g = worth_query_ops::OpsHome::new(&w.home).governance();
-            let mut changed = false;
-            let answer = w.planner.act(
-                {
-                    let request = Run::fresh(w.row, Assign {});
-                    match run {
-                        Some(key) => request.with_request_key(key),
-                        None => request,
-                    }
-                },
-                |d, _| {
-                    let input = d.require_fresh::<Health>(w.row.id())?;
-                    assert!(!changed);
+            let changed = Arc::new(AtomicBool::new(false));
+            {
+                let changed = changed.clone();
+                let home = w.home.clone();
+                let planner_id = w.planner.principal();
+                let worker_id = w.worker.principal();
+                let row = w.row;
+                *w.hooks.on_after_require.lock().unwrap() = Some(Box::new(move || {
+                    assert!(!changed.swap(true, Ordering::SeqCst));
+                    let g = worth_query_ops::OpsHome::new(&home).governance();
                     match change {
-                        "scope" => w
-                            .home
+                        "scope" => home
                             .govern(|tx| {
                                 tx.revoke(
                                     GrantTarget::Scope(SCOPE),
                                     worth_query_host::grant_named(b"planner"),
                                 )
                             })
-                            .map(|_| ())?,
-                        "entry" => w
-                            .home
+                            .map(|_| ()),
+                        "entry" => home
                             .govern(|tx| {
                                 tx.revoke(
                                     GrantTarget::Branch(MAIN),
                                     worth_query_host::grant_named(b"planner@main"),
                                 )
                             })
-                            .map(|_| ())?,
-                        "reader" => g.deactivate_principal(w.planner.principal())?,
-                        "reporter" => g.deactivate_principal(w.worker.principal())?,
-                        "subject" => {
-                            w.planner
-                                .act(Run::fresh(w.row, Assign {}), |other, _| other.delete(w.row))
-                                .and_then(Acted::executed)?;
-                        }
+                            .map(|_| ()),
+                        "reader" => g.deactivate_principal(planner_id),
+                        "reporter" => g.deactivate_principal(worker_id),
+                        "subject" => home
+                            .session(planner_id)?
+                            .act(Run::fresh(Assign {
+                                op: AssignOp::DeleteWorker { row },
+                            }))
+                            .and_then(Acted::executed)
+                            .map(|_| ()),
                         _ => unreachable!(),
                     }
-                    changed = true;
-                    Ok(input)
+                }));
+            }
+            let request = Run::fresh(Assign {
+                op: AssignOp::AssignFromHealth {
+                    row: w.row,
+                    write: false,
+                    run_hook: true,
                 },
-            );
-            assert!(changed, "{change}: {answer:?}");
+            });
+            let answer = w.planner.act(match run {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            });
+            *w.hooks.on_after_require.lock().unwrap() = None;
+            assert!(changed.load(Ordering::SeqCst), "{change}: {answer:?}");
             if change == "reporter" {
                 assert!(
                     matches!(answer, Err(ref e) if e.code() == "HOST_OBSERVATION_UNAVAILABLE"),
@@ -154,31 +161,34 @@ fn expiring(
     let w = World::with_clock(timer.time.clone(), timer.clone());
     limit(&w, ability);
     w.worker.report(1, health(12)).unwrap();
-    let mut read = false;
-    let answer = w.planner.act(
-        {
-            let request = Run::fresh(w.row, Assign {});
-            match run {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
-        },
-        |d, _| {
-            let report = d.require_fresh::<Health>(w.row.id())?;
-            if write {
-                d.set(w.row, Worker::ALLOCATED, report.free_millis)?;
-            }
-            assert!(!read);
-            read = true;
+    let read = Arc::new(AtomicBool::new(false));
+    {
+        let read = read.clone();
+        let timer = timer.clone();
+        let clock = w.clock.clone();
+        *w.hooks.on_after_require.lock().unwrap() = Some(Box::new(move || {
+            assert!(!read.swap(true, Ordering::SeqCst));
             if after_seal {
                 timer.remaining.store(3, Ordering::SeqCst);
             } else {
-                w.wait(1_000_000);
+                clock.advance(Duration::from_micros(1_000_000)).unwrap();
             }
-            Ok(report)
+            Ok(())
+        }));
+    }
+    let request = Run::fresh(Assign {
+        op: AssignOp::AssignFromHealth {
+            row: w.row,
+            write,
+            run_hook: true,
         },
-    );
-    assert!(read, "{ability:?}: {answer:?}");
+    });
+    let answer = w.planner.act(match run {
+        Some(key) => request.with_request_key(key),
+        None => request,
+    });
+    *w.hooks.on_after_require.lock().unwrap() = None;
+    assert!(read.load(Ordering::SeqCst), "{ability:?}: {answer:?}");
     assert_eq!(timer.remaining.load(Ordering::SeqCst), 0);
     if after_seal {
         // Refused at publication, or that refusal withheld since the window
@@ -210,7 +220,7 @@ fn expiring(
         })
         .unwrap();
     assert_eq!(w.planner.pin().unwrap().row(w.row).unwrap().allocated, 0);
-    w.assign(run, || {}).and_then(Acted::executed).unwrap();
+    w.assign(run, None).and_then(Acted::executed).unwrap();
 }
 
 #[test]

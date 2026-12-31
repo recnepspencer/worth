@@ -11,8 +11,7 @@ use worth_query_ops::OpsReadExt;
 
 use super::super::fixture::text;
 use super::program::{
-    account, act, home, member, open_account, open_hub, Account, Customer, Teller, NORTH, SOUTH,
-    TELLER,
+    act_teller, home, member, open_account, open_hub, Account, BankOp, NORTH, SOUTH, TELLER,
 };
 
 #[test]
@@ -21,18 +20,29 @@ fn an_account_naming_another_partitions_customer_is_refused() {
     let teller = member(&home, "teller", TELLER);
     let hub = open_hub(&teller);
     let north = open_account(&teller, NORTH, hub, "north");
-    let refused = act::<Teller, _>(&teller, |w| {
-        w.in_scope(SOUTH);
-        w.insert(account(north.customer, hub, "stray"))
-    });
+    let refused = act_teller(
+        &teller,
+        [
+            BankOp::InScope { scope: SOUTH },
+            BankOp::InsertAccount {
+                owner: north.customer,
+                hub,
+                label: text("stray"),
+            },
+        ],
+    );
     assert!(
         matches!(refused, Err(ref e) if e.code().starts_with("REL_")),
         "{refused:?}"
     );
     let south = open_account(&teller, SOUTH, hub, "south");
-    let moved = act::<Teller, _>(&teller, |w| {
-        w.set(south.account, Account::OWNER, north.customer)
-    });
+    let moved = act_teller(
+        &teller,
+        [BankOp::SetAccountOwner {
+            account: south.account,
+            owner: north.customer,
+        }],
+    );
     assert!(
         matches!(moved, Err(ref e) if e.code().starts_with("REL_")),
         "{moved:?}"
@@ -48,9 +58,13 @@ fn a_declared_cross_partition_reference_is_lawful() {
     let hub = open_hub(&teller);
     let north = open_account(&teller, NORTH, hub, "north");
     let other = open_hub(&teller);
-    act::<Teller, _>(&teller, |w| {
-        w.set(north.account, Account::CLEARING_HUB, other)
-    })
+    act_teller(
+        &teller,
+        [BankOp::SetAccountHub {
+            account: north.account,
+            hub: other,
+        }],
+    )
     .unwrap();
     let pin = teller.pin().unwrap();
     assert_eq!(pin.view(north.account).unwrap().clearing_hub, other);
@@ -86,9 +100,13 @@ fn a_signer_from_another_partition_is_refused() {
     let north = open_account(&teller, NORTH, hub, "north");
     let south = open_account(&teller, SOUTH, hub, "south");
     let signers = BTreeSet::from([south.customer, north.customer]);
-    let refused = act::<Teller, _>(&teller, |w| {
-        w.set(south.account, Account::SIGNERS, signers.clone())
-    });
+    let refused = act_teller(
+        &teller,
+        [BankOp::SetAccountSigners {
+            account: south.account,
+            signers,
+        }],
+    );
     assert!(
         matches!(refused, Err(ref e) if e.code().starts_with("REL_")),
         "{refused:?}"
@@ -104,13 +122,23 @@ fn an_account_naming_a_deleted_customer_is_refused() {
     let teller = member(&home, "teller", TELLER);
     let hub = open_hub(&teller);
     let north = open_account(&teller, NORTH, hub, "north");
-    let gone = act::<Teller, _>(&teller, |w| {
-        w.in_scope(NORTH);
-        w.insert(Customer { name: text("gone") })
-    })
-    .unwrap();
-    act::<Teller, _>(&teller, |w| w.delete(gone)).unwrap();
-    let refused = act::<Teller, _>(&teller, |w| w.set(north.account, Account::OWNER, gone));
+    let gone = act_teller(
+        &teller,
+        [
+            BankOp::InScope { scope: NORTH },
+            BankOp::InsertCustomer { name: text("gone") },
+        ],
+    )
+    .unwrap()
+    .customers[0];
+    act_teller(&teller, [BankOp::DeleteCustomer { customer: gone }]).unwrap();
+    let refused = act_teller(
+        &teller,
+        [BankOp::SetAccountOwner {
+            account: north.account,
+            owner: gone,
+        }],
+    );
     assert!(
         matches!(refused, Err(ref e) if e.code().starts_with("REL_")),
         "{refused:?}"
@@ -123,7 +151,12 @@ fn deleting_a_customer_an_account_still_names_is_refused() {
     let teller = member(&home, "teller", TELLER);
     let hub = open_hub(&teller);
     let north = open_account(&teller, NORTH, hub, "north");
-    let refused = act::<Teller, _>(&teller, |w| w.delete(north.customer));
+    let refused = act_teller(
+        &teller,
+        [BankOp::DeleteCustomer {
+            customer: north.customer,
+        }],
+    );
     assert!(
         matches!(refused, Err(ref e) if e.code().starts_with("REL_")),
         "{refused:?}"

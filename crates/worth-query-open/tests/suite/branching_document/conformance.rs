@@ -15,10 +15,19 @@ fn scoped_membership_matches_lean_vectors() {
         let mut values = row.trim_matches(['(', ')']).split(',');
         let mut next = || values.next().unwrap().parse::<i64>().unwrap();
         let (left, right, expected) = (next(), next(), next());
-        s.act(Run::fresh(s.principal(), Change {}), |d, _| {
-            d.set(a, Edit::START, left)?;
-            d.set(b, Edit::START, right)
-        })
+        s.act(Run::fresh(Change {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                DocOp::SetStart {
+                    row: a,
+                    start: left,
+                },
+                DocOp::SetStart {
+                    row: b,
+                    start: right,
+                },
+            ])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
         assert_eq!(result(&s, join), expected as u64);
@@ -37,9 +46,10 @@ fn scoped_wakes_and_refusal_match_quint_trace() {
         let refused = match op {
             1 => false,
             5 => s
-                .act(Run::fresh(who, Change {}), |d, _| {
-                    d.relate::<DependsOn>(root, last)
-                })
+                .act(Run::fresh(RelateDependsOn {
+                    from: root,
+                    to: last,
+                }))
                 .and_then(Acted::executed)
                 .is_err(),
             _ => {

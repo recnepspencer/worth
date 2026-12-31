@@ -1,13 +1,13 @@
 //! Only a staged attachment can introduce blob content into a field.
 
 use super::fixture::{
-    clock, config, config_at, editor_home, entrant, open_on, principal, text, Cad, Drawing, Edit,
-    Vault, EDITOR, OWNER, VIEWER,
+    clock, config, config_at, editor_home, entrant, open_on, open_on_with_hooks, principal, text,
+    AttachVaultBlob, Cad, CadHooks, CadOp, CadOps, Drawing, EditCad, Vault, EDITOR, OWNER, VIEWER,
 };
 use std::io::{Read, Seek, SeekFrom};
 use std::time::Duration;
 use worth_query_decl::lowering::{BlobRef, FieldType, Value};
-use worth_query_decl::{BlobField, EntityRef};
+use worth_query_decl::{BlobField, EntityRef, InlineBytes};
 use worth_query_host::{
     Acted, Error, Home, Run, RunKey, Session, SnapshotRead, StagedBlobId, MAIN,
 };
@@ -21,12 +21,13 @@ mod retained_readers;
 
 const CHUNK: usize = 64 * 1024;
 
-fn empty() -> Vault {
-    Vault {
-        label: text("v"),
-        pin: None,
-        drawing: None,
-    }
+pub(super) fn staged_bytes(id: StagedBlobId) -> InlineBytes<128> {
+    InlineBytes::new(
+        worth_query_decl::lowering::encode_column(&id)
+            .unwrap()
+            .as_bytes(),
+    )
+    .unwrap()
 }
 
 fn upload(session: &Session<Cad>, bytes: &[u8]) -> StagedBlobId {
@@ -37,14 +38,19 @@ fn upload(session: &Session<Cad>, bytes: &[u8]) -> StagedBlobId {
 
 fn vault_with(session: &Session<Cad>, drawing: StagedBlobId) -> EntityRef<Vault> {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-            let id = draft.insert(empty())?;
-            draft.attach_blob(id, Vault::DRAWING, drawing)?;
-            Ok(id)
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::InsertVaultWithBlob {
+                    scope: None,
+                    label: text("v"),
+                    staged: staged_bytes(drawing),
+                }],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0
+        .vaults[0]
 }
 
 fn attach(
@@ -53,16 +59,15 @@ fn attach(
     id: StagedBlobId,
     run: Option<worth_query_host::RunKey>,
 ) -> Result<Acted<()>, Error> {
-    session.act(
-        {
-            let request = Run::fresh(vault, Edit {});
-            match run {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
-        },
-        |draft, _| draft.attach_blob(vault, Vault::DRAWING, id),
-    )
+    let request = Run::fresh(AttachVaultBlob {
+        vault,
+        staged: staged_bytes(id),
+        pause: false,
+    });
+    session.act(match run {
+        Some(key) => request.with_request_key(key),
+        None => request,
+    })
 }
 
 fn bytes(mut reader: worth_query_host::BlobReader) -> Vec<u8> {
@@ -141,19 +146,42 @@ fn a_refused_or_overwritten_attachment_is_retryable_and_keyed_replay_skips_consu
     let owner = home.session(who).unwrap();
     let vault = vault_with(&owner, upload(&owner, b"initial"));
     let id = upload(&owner, b"replacement");
-    let refused = owner.act(Run::fresh(who, Edit {}), |draft, _| {
-        draft.attach_blob(vault, Vault::DRAWING, id)?;
-        draft.insert(empty())?;
-        draft.insert(empty())
-    });
+    let refused = owner.act(Run::fresh(EditCad {
+        batch: CadOps {
+            ops: vec![
+                CadOp::AttachVaultBlob {
+                    vault,
+                    staged: staged_bytes(id),
+                },
+                CadOp::InsertVault {
+                    scope: None,
+                    label: text("v"),
+                },
+                CadOp::InsertVault {
+                    scope: None,
+                    label: text("v"),
+                },
+            ],
+        },
+    }));
     assert!(
         matches!(refused, Err(ref __e) if __e.category() == worth_query_host::ErrorKind::Invariant),
         "{refused:?}"
     );
-    let cleared = owner.act(Run::fresh(who, Edit {}), |draft, _| {
-        draft.attach_blob(vault, Vault::DRAWING, id)?;
-        draft.set(vault, Vault::DRAWING, None)
-    });
+    let cleared = owner.act(Run::fresh(EditCad {
+        batch: CadOps {
+            ops: vec![
+                CadOp::AttachVaultBlob {
+                    vault,
+                    staged: staged_bytes(id),
+                },
+                CadOp::SetVaultDrawing {
+                    vault,
+                    drawing: None,
+                },
+            ],
+        },
+    }));
     assert!(cleared.is_err());
     assert_eq!(read_all(&owner, vault), b"initial");
     assert_eq!(sweep(&home).objects_removed, 0);
@@ -178,19 +206,26 @@ fn a_decoded_reference_cannot_authorize_an_insert_or_field_write() {
     let vault = vault_with(&session, upload(&session, b"real"));
     let forged = Value::blob(BlobRef::new([7; 32], [8; 32], 4));
     let drawing = BlobField::<Drawing>::from_value(&forged).unwrap();
-    let subject = session.principal();
     assert!(session
-        .act(Run::fresh(subject, Edit {}), |draft, _| {
-            draft.insert(Vault {
-                drawing: Some(drawing),
-                ..empty()
-            })
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::InsertVaultWithDrawing {
+                    scope: None,
+                    label: text("v"),
+                    drawing: Some(drawing),
+                }],
+            },
+        }))
         .is_err());
     assert!(session
-        .act(Run::fresh(subject, Edit {}), |draft, _| {
-            draft.set(vault, Vault::DRAWING, Some(drawing))
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::SetVaultDrawing {
+                    vault,
+                    drawing: Some(drawing),
+                }],
+            },
+        }))
         .is_err());
     assert_eq!(read_all(&session, vault), b"real");
 }
@@ -198,7 +233,12 @@ fn a_decoded_reference_cannot_authorize_an_insert_or_field_write() {
 #[test]
 fn expiry_at_seal_refuses_and_releases_both_parked_chunks_and_finished_objects() {
     let time = clock();
-    let home = open_on(RamMedia::new(&RamDisk::new()), config_at(time.clone()));
+    let hooks = CadHooks::default();
+    let home = open_on_with_hooks(
+        RamMedia::new(&RamDisk::new()),
+        config_at(time.clone()),
+        hooks.clone(),
+    );
     let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
     let vault = vault_with(&owner, upload(&owner, b"keep"));
     let id = upload(&owner, b"expired");
@@ -206,10 +246,18 @@ fn expiry_at_seal_refuses_and_releases_both_parked_chunks_and_finished_objects()
     parked.push(&vec![4; CHUNK]).unwrap();
     let lease = parked.lease();
     drop(parked);
-    let expired = owner.act(Run::fresh(vault, Edit {}), |draft, _| {
-        draft.attach_blob(vault, Vault::DRAWING, id)?;
+    let expired = std::thread::scope(|scope| {
+        let attaching = scope.spawn(|| {
+            owner.act(Run::fresh(AttachVaultBlob {
+                vault,
+                staged: staged_bytes(id),
+                pause: true,
+            }))
+        });
+        hooks.blob_attach_pause.wait_entered();
         time.advance(Duration::from_secs(86400)).unwrap();
-        Ok(())
+        hooks.blob_attach_pause.release();
+        attaching.join().unwrap()
     });
     assert_eq!(expired.unwrap_err().spec().code, "STORE_LEASE_MISSING");
     assert!(worth_query_host::BlobUpload::resume(&owner, lease).is_err());
@@ -335,14 +383,29 @@ fn a_ticket_cannot_cross_homes_even_when_the_owner_and_lease_numbers_match() {
 
 #[test]
 fn a_concurrent_spend_on_another_row_refuses_the_stale_draft() {
-    let (_home, owner) = editor_home();
+    let hooks = CadHooks::default();
+    let home = open_on_with_hooks(RamMedia::new(&RamDisk::new()), config(), hooks.clone());
+    let who = principal(&home, "owner", OWNER);
+    let owner = home.session(who).unwrap();
     let first = vault_with(&owner, upload(&owner, b"one"));
     let second = vault_with(&owner, upload(&owner, b"two"));
     let id = upload(&owner, b"once");
-    let stale = owner.act(Run::fresh(first, Edit {}), |draft, _| {
-        draft.attach_blob(first, Vault::DRAWING, id)?;
-        attach(&owner, second, id, None)?.executed()?;
-        Ok(())
+    let stale = std::thread::scope(|scope| {
+        let attaching = scope.spawn(|| {
+            owner.act(Run::fresh(AttachVaultBlob {
+                vault: first,
+                staged: staged_bytes(id),
+                pause: true,
+            }))
+        });
+        hooks.blob_attach_pause.wait_entered();
+        let other = home.session(who).unwrap();
+        attach(&other, second, id, None)
+            .unwrap()
+            .executed()
+            .unwrap();
+        hooks.blob_attach_pause.release();
+        attaching.join().unwrap()
     });
     assert!(stale.is_err());
     assert_eq!(read_all(&owner, first), b"one");

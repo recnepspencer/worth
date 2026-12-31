@@ -13,8 +13,8 @@ use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsLiveExt;
 
 use super::fixture::{
-    config, entrant, grant, observed, open_on, part, principal, Cad, Count, Edit, Memo, Part,
-    PartCount, PartsByName, EDITOR, VIEWER,
+    config, entrant, grant, observed, open_on, principal, text, Cad, CadOp, CadOps, Count, EditCad,
+    Memo, Part, PartCount, PartsByName, EDITOR, VIEWER,
 };
 use super::lean_vectors::{definition, items, numbers, vector};
 
@@ -116,17 +116,28 @@ impl Sheet {
             grant(&home, (&label, editor), EDITOR, target);
         }
         let editor = home.session(editor).unwrap();
-        let (ids, _) = editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                let inserted = rows.iter().enumerate().map(|(at, row)| {
-                    let value = row.written_at(1).expect("commit 1 writes every row");
-                    w.in_scope(row.scope)
-                        .insert(part(&format!("row {at}"), value, 0))
-                });
-                inserted.collect::<Result<Vec<_>, _>>()
+        let ops = rows
+            .iter()
+            .enumerate()
+            .map(|(at, row)| {
+                let value = row.written_at(1).expect("commit 1 writes every row");
+                CadOp::InsertPart {
+                    scope: Some(row.scope.get()),
+                    name: text(&format!("row {at}")),
+                    x: value,
+                    y: 0,
+                    cost: None,
+                    notes: None,
+                }
             })
+            .collect();
+        let (res, _) = editor
+            .act(Run::fresh(EditCad {
+                batch: CadOps { ops },
+            }))
             .and_then(Acted::executed)
             .unwrap();
+        let ids = res.parts;
         let alice = entrant(&home, "subject 0");
         allow(&home, (1, alice), ScopeKey::__from_raw_storage(9), None);
         let alice = home.session(alice).unwrap();
@@ -223,13 +234,21 @@ impl Sheet {
     fn commit(&mut self, commit: u64) -> Outcome {
         assert_eq!(commit as usize, self.pins.len() + 1, "commits in order");
         let editor = &self.editor;
-        editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                let written = self.rows.iter().zip(&self.ids);
-                let mut written =
-                    written.filter_map(|(row, id)| Some((*id, row.written_at(commit)?)));
-                written.try_for_each(|(id, value)| w.set(id, Part::X, value))
+        let ops: Vec<CadOp> = self
+            .rows
+            .iter()
+            .zip(&self.ids)
+            .filter_map(|(row, id)| {
+                Some(CadOp::SetPartX {
+                    part: *id,
+                    x: row.written_at(commit)?,
+                })
             })
+            .collect();
+        editor
+            .act(Run::fresh(EditCad {
+                batch: CadOps { ops },
+            }))
             .and_then(Acted::executed)
             .unwrap();
         self.pins.push(self.alice.pin().unwrap());

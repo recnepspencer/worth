@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_host::SnapshotRead;
 use worth_query_ops::OpsCommittedExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
@@ -49,17 +48,31 @@ fn layout() -> (Home<Layout>, Session<Layout>, EntityRef<Booking>) {
     .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (last, receipt) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
+    let (seeded, receipt) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 1,
-            })?;
-            d.insert(booking(track, 1, 3, 10, 0.1))?;
-            d.insert(booking(track, 2, 8, 10, 0.5))
-        })
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 1,
+                start: 3,
+                end: 10,
+                area: area(0.1),
+                marker: false,
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 2,
+                start: 8,
+                end: 10,
+                area: area(0.5),
+                marker: false,
+            },
+        ])))
         .and_then(Acted::executed)
         .unwrap();
+    let last = seeded.bookings[1];
     assert_eq!(receipt.derived().dag_nodes_executed, 2);
     (home, s, last)
 }

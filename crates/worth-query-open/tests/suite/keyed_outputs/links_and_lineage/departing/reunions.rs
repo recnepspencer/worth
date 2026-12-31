@@ -18,17 +18,19 @@ fn edges(
 }
 
 fn note(w: &World, id: EntityRef<Package>) {
-    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
-        d.relate::<Note>(w.manifest, id)
-    })
+    w.s.act(Run::fresh(Ship::one(ShipOp::RelateNote {
+        manifest: w.manifest,
+        package: id,
+    })))
     .and_then(Acted::executed)
     .unwrap();
 }
 
 fn revise(w: &World, revision: u64) {
-    w.s.act(Run::fresh(w.s.principal(), Ship {}), |d, _| {
-        d.set(w.manifest, Manifest::REVISION, revision)
-    })
+    w.s.act(Run::fresh(Ship::one(ShipOp::SetManifestRevision {
+        manifest: w.manifest,
+        revision,
+    })))
     .and_then(Acted::executed)
     .unwrap();
 }
@@ -106,10 +108,10 @@ fn adopting_a_gesture_keeps_the_piece_it_reunited() {
     let gesture = w.s.begin_gesture().unwrap();
     let act = |mode| {
         gesture
-            .act(
-                Run::fresh(gesture.pin().unwrap().principal(), Ship {}),
-                |d, _| d.set(w.order, Order::MODE, mode),
-            )
+            .act(Run::fresh(Ship::one(ShipOp::SetOrderMode {
+                order: w.order,
+                mode,
+            })))
             .and_then(Acted::executed)
             .unwrap();
     };
@@ -118,10 +120,10 @@ fn adopting_a_gesture_keeps_the_piece_it_reunited() {
     let joined = histories(&gesture.pin().unwrap()).unwrap();
     assert_eq!(joined[0].parents.len(), 2);
     gesture
-        .act(
-            Run::fresh(gesture.pin().unwrap().principal(), Ship {}),
-            |d, _| d.relate::<Reserved>(w.manifest, joined[0].entity),
-        )
+        .act(Run::fresh(Ship::one(ShipOp::RelateReserved {
+            manifest: w.manifest,
+            package: joined[0].entity,
+        })))
         .and_then(Acted::executed)
         .unwrap();
     gesture.adopt(None).unwrap();
@@ -223,9 +225,10 @@ fn a_landed_reunion_reopens_cold_and_its_reviewed_revert_keeps_the_piece() {
         .edge::<Note>(manifest, joined.entity)
         .unwrap());
     assert_eq!(calls.load(Ordering::Relaxed), 0);
-    s.act(Run::fresh(who, Ship {}), |d, _| {
-        d.set(order, Order::PRICE, 81)
-    })
+    s.act(Run::fresh(Ship::one(ShipOp::SetOrderPrice {
+        order,
+        price: 81,
+    })))
     .and_then(Acted::executed)
     .unwrap();
     let b = s.branches();
@@ -260,24 +263,23 @@ fn a_withheld_reunion_in_the_same_merge_is_not_observable() {
             GrantTarget::Scope(private),
         );
         let s = w.home.session(other).unwrap();
-        let (hidden, _) = s
-            .act(Run::fresh(other, Ship {}), |d, _| {
-                d.in_scope(private);
-                let account = d.insert(Account { code: 42 })?;
-                d.insert(Order {
-                    account,
-                    mode: 1,
-                    price: 999,
-                })
-            })
+        let (out, _) = s
+            .act(Run::fresh(Ship::one(ShipOp::SeedScopedOrder {
+                scope: private.get(),
+                code: 42,
+                mode: 1,
+                price: 999,
+            })))
             .and_then(Acted::executed)
             .unwrap();
+        let hidden = out.orders[0];
         let source = w.fork();
         s.branches().switch(source).unwrap();
         for mode in if reunites { [2, 1] } else { [1, 1] } {
-            s.act(Run::fresh(other, Ship {}), |d, _| {
-                d.set(hidden, Order::MODE, mode)
-            })
+            s.act(Run::fresh(Ship::one(ShipOp::SetOrderMode {
+                order: hidden,
+                mode,
+            })))
             .and_then(Acted::executed)
             .unwrap();
         }
@@ -300,7 +302,7 @@ fn a_withheld_reunion_in_the_same_merge_is_not_observable() {
         let links = edges(&w, &w.s.pin().unwrap(), landed[0].entity).unwrap();
         assert_eq!(links, (true, true));
         // Row ids are random in each world. The refusal may name only this one.
-        let id = landed[0].entity.id().to_string();
+        let id = landed[0].entity.id().diagnostic();
         let refused = w.mode(0).unwrap_err().to_string();
         assert!(refused.contains(&id));
         let refused = refused.replace(&id, "package");

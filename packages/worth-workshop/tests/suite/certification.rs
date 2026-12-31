@@ -10,15 +10,15 @@ use worth_devtools::{
     Error as Unchecked, SandboxProvider,
 };
 use worth_jobs::{
-    AdmissionMode, JobAuthority, JobDispatch, JobHost, JobOptions, JobRun, PluginAdmission,
-    PluginHost, PluginManifest, PluginRecord, WorthJob,
+    AdmissionMode, JobAuthority, JobDispatch, JobDispatcher, JobHost, JobOptions, JobRun,
+    PluginAdmission, PluginHost, PluginManifest, PluginRecord, WorthJob,
 };
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, EvidenceRef,
-    RebacPolicy, Rights, WorthAction, WorthEntity, WorthQuery,
+    RebacPolicy, Rights, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
-    Acted, Confined, Grant, GrantTarget, Home, Run, Session, SnapshotRead, Standing, MAIN,
+    Acted, Confined, Draft, Grant, GrantTarget, Home, Run, Session, SnapshotRead, Standing, MAIN,
 };
 use worth_query_open::{HomeConfig, RamMedia};
 use worth_query_ops::OpsSessionExt;
@@ -78,9 +78,54 @@ pub struct Synced {
 #[worth(name = "relay.syncs", from = Synced, ability = Read, order_by(handoff))]
 pub struct Syncs;
 
-#[derive(WorthAction)]
-#[worth(name = "relay.ship", writes(Handoff, Synced, JobRun), effect = external)]
-pub struct Ship {}
+#[worth_query_host::action(
+    name = "relay.ship",
+    writes(Handoff, Synced),
+    effect = external
+)]
+pub fn ship(
+    draft: &mut Draft<'_, Relay, Ship>,
+    number: u64,
+) -> Result<(), worth_query_host::Error> {
+    draft.send(&ParcelSend { number })?;
+    Ok(())
+}
+
+#[worth_query_host::action(name = "relay.create_handoff", writes(Handoff))]
+pub fn create_handoff(
+    d: &mut Draft<'_, Relay, CreateHandoff>,
+    number: u64,
+) -> Result<EntityRef<Handoff>, worth_query_host::Error> {
+    d.in_scope(order_scope()).insert(Handoff { number })
+}
+
+#[worth_query_host::action(
+    name = "relay.ask_sync",
+    subject = handoff,
+    reads(Handoff),
+    writes(Synced),
+    effect = external,
+    with = JobDispatcher<Relay>
+)]
+pub fn ask_sync(
+    d: &mut Draft<'_, Relay, AskSync>,
+    dispatcher: &JobDispatcher<Relay>,
+    handoff: EntityRef<Handoff>,
+    authority: worth_workshop::SubmitAuthority,
+    timeout_micros: u64,
+    max_attempts: u32,
+) -> Result<EntityRef<Synced>, worth_jobs::Error> {
+    let asked = d.request_answer::<Synced>(handoff)?;
+    let options = JobOptions {
+        authority: authority
+            .to_job_authority()
+            .map_err(|_| worth_jobs::Error::InvalidConfig)?,
+        timeout: std::time::Duration::from_micros(timeout_micros),
+        max_attempts,
+    };
+    dispatcher.dispatch::<ReviewedSync>(d, &asked, options)?;
+    Ok(asked.row())
+}
 
 #[derive(Clone, Debug, worth_query_decl::WorthBinaryValue, worth_query_decl::WorthEffect)]
 #[worth(name = "relay.parcel_send", destination = 1, operation = 1)]
@@ -92,6 +137,7 @@ worth_program! {
     pub struct Relay;
     name: "relay",
     version: 1,
+    resources: [JobDispatcher<Relay>],
     declare: [
         Parcels,
         Syncs,
@@ -104,6 +150,8 @@ worth_program! {
         Synced,
         Handing,
         Ship,
+        CreateHandoff,
+        AskSync,
         Receive,
     ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -142,12 +190,7 @@ impl AdmissionPluginBench for Bench {
                 GrantTarget::Branch(MAIN),
             ))
         })?;
-        let shipped = home
-            .session(clerk)?
-            .act(Run::fresh(clerk, Ship {}), |draft, _| {
-                draft.send(&ParcelSend { number })?;
-                Ok(())
-            });
+        let shipped = home.session(clerk)?.act(Run::fresh(Ship { number }));
         shipped.and_then(Acted::executed).map(|_| ())
     }
 
@@ -185,9 +228,19 @@ fn a_zombie_sync_plugin_fails_the_zombie_check_alone() -> Result<(), Unchecked> 
     Ok(())
 }
 
-#[derive(WorthAction)]
-#[worth(name = "relay.receive", basis = reviewed, writes(Parcel))]
-pub struct Receive {}
+#[worth_query_host::action(name = "relay.receive", basis = reviewed, writes(Parcel))]
+pub fn receive(
+    d: &mut Draft<'_, Relay, Receive>,
+    in_vault: bool,
+    label: BoundedString<16>,
+) -> Result<EntityRef<Parcel>, worth_query_host::Error> {
+    let scope = if in_vault {
+        worth_query_decl::ScopeKey::named("relay.vault")
+    } else {
+        order_scope()
+    };
+    d.in_scope(scope).insert(Parcel { label })
+}
 
 pub struct ReviewedSync;
 
@@ -205,6 +258,7 @@ pub(super) fn relay(
     config: HomeConfig,
 ) -> Result<Home<Relay>, worth_query_host::Error> {
     let home = worth_query_open::HomeBuilder::<Relay>::new(media, config)
+        .provide_from(JobDispatcher::open)
         .bind_recipe::<Handing>(Handing::evaluate)
         .bind_answer_check::<Synced>(|_, _, _, _| Ok(()));
     Ok(home.open()?.0)
@@ -212,23 +266,24 @@ pub(super) fn relay(
 
 /// Asks for the sync of order `number` as `buyer`.
 pub(super) fn ask(
-    jobs: &JobHost<Relay>,
+    _jobs: &JobHost<Relay>,
     buyer: &Session<Relay>,
     number: u64,
     options: JobOptions,
 ) -> Test<EntityRef<Synced>> {
     let handoff = buyer
-        .act(Run::fresh(buyer.principal(), Ship {}), |d, _| {
-            d.in_scope(order_scope()).insert(Handoff { number })
-        })?
+        .act(Run::fresh(CreateHandoff { number }))?
         .executed()?
         .0;
+    let authority = worth_workshop::SubmitAuthority::from_job_authority(options.authority)?;
+    let timeout_micros = u64::try_from(options.timeout.as_micros())?;
     let asked = buyer
-        .try_act::<_, _, worth_jobs::Error>(Run::fresh(handoff, Ship {}), |d, _| {
-            let asked = d.request_answer::<Synced>(handoff)?;
-            jobs.dispatch::<ReviewedSync>(d, &asked, options)?;
-            Ok(asked.row())
-        })?
+        .act(Run::fresh(AskSync {
+            handoff,
+            authority,
+            timeout_micros,
+            max_attempts: options.max_attempts,
+        }))?
         .executed()?
         .0;
     Ok(asked)

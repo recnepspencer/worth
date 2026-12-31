@@ -10,11 +10,11 @@ use std::sync::Arc;
 use worth_query_host::Interruption;
 
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Rights,
-    ScopeKey, Timestamp, WorthAction, WorthEntity,
+    worth_program, Ability, BoundedString, BoundedVec, BranchAuthorization, EntityRef, RebacPolicy,
+    Rights, ScopeKey, Timestamp, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ChargedBytes, Error, ExecutionBudget, ExecutionStop, Grant, GrantTarget, HomeId,
+    Acted, ChargedBytes, Draft, Error, ExecutionBudget, ExecutionStop, Grant, GrantTarget, HomeId,
     QueryOptions, Run, Session, SnapshotRead, Work, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
@@ -29,9 +29,27 @@ pub struct Crate {
     pub weight: u64,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "bench.pack", writes(Crate))]
-pub struct Pack {}
+#[worth_query_host::action(as = Pack, name = "bench.pack", writes(Crate))]
+pub fn pack_action(
+    w: &mut Draft<'_, Bench, Pack>,
+    weights: BoundedVec<u64, 16>,
+) -> Result<Vec<EntityRef<Crate>>, Error> {
+    let mut out = Vec::new();
+    for &weight in weights.as_slice() {
+        let label = BoundedString::new("crate")?;
+        out.push(w.insert(Crate { label, weight })?);
+    }
+    Ok(out)
+}
+
+#[worth_query_host::action(name = "bench.reweigh", subject = target, writes(Crate::WEIGHT))]
+pub fn reweigh(
+    w: &mut Draft<'_, Bench, Reweigh>,
+    target: EntityRef<Crate>,
+    weight: u64,
+) -> Result<(), Error> {
+    w.set(target, Crate::WEIGHT, weight)
+}
 
 #[derive(
     Clone, Debug, PartialEq, worth_query_decl::WorthBinaryValue, worth_query_decl::WorthQuestion,
@@ -58,7 +76,7 @@ worth_program! {
 
 
 
-    declare: [Packed, Crate, Weight, Pack],
+    declare: [Packed, Crate, Weight, Pack, Reweigh],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -117,16 +135,9 @@ fn packer(max_job: ExecutionBudget, runs: Arc<AtomicU64>) -> Test<Session<Bench>
 
 /// Packs crates of `weights`, returning the first two.
 fn pack(session: &Session<Bench>, weights: &[u64]) -> Test<Vec<EntityRef<Crate>>> {
-    let packed = session.act(Run::fresh(session.principal(), Pack {}), |w, _| {
-        let crate_of = |weight| -> Result<Crate, Error> {
-            let label = BoundedString::new("crate")?;
-            Ok(Crate { label, weight })
-        };
-        weights
-            .iter()
-            .map(|&weight| w.insert(crate_of(weight)?))
-            .collect()
-    });
+    let packed = session.act(Run::fresh(Pack {
+        weights: BoundedVec::new(weights.to_vec())?,
+    }));
     Ok(packed.and_then(Acted::executed)?.0)
 }
 
@@ -214,9 +225,10 @@ fn a_row_reading_survives_an_edit_a_whole_table_reading_does_not() -> Test {
     assert_eq!(both()?, 2, "both readings ran once");
     assert_eq!(both()?, 0, "both were reused");
     session
-        .act(Run::fresh(session.principal(), Pack {}), |w, _| {
-            w.set(other, Crate::WEIGHT, 7)
-        })
+        .act(Run::fresh(Reweigh {
+            target: other,
+            weight: 7,
+        }))
         .and_then(Acted::executed)?;
     assert_eq!(both()?, 1, "only the whole-table reading ran again");
     Ok(())

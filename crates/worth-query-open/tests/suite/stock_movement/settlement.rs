@@ -21,9 +21,39 @@ pub struct Next;
 #[worth(name = "stock.transfer", from = Stop, to = Stop, on_delete = detach)]
 pub struct Transfer;
 
-#[derive(WorthAction)]
-#[worth(name = "stock.route", writes(Stop, Transfer))]
-pub struct Route {}
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "stock.route_op")]
+#[repr(u8)]
+pub enum RouteOp {
+    SeedThree = 1,
+    SetNext { row: Point, next: Option<Point> } = 2,
+    SetNumber { row: Point, number: u64 } = 3,
+    Delete { row: Point } = 4,
+    RelateTransfer { from: Point, to: Point } = 5,
+}
+
+pub type Route = RouteStock;
+#[worth_query_host::action(name = "stock.route", writes(Stop, Transfer))]
+pub fn route_stock(
+    d: &mut worth_query_host::Draft<'_, Routes, Route>,
+    ops: worth_query_decl::BoundedVec<RouteOp, 4096>,
+) -> Result<Vec<Point>, Error> {
+    let mut ids = Vec::new();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            RouteOp::SeedThree => {
+                for number in [1, 2, 3] {
+                    ids.push(d.insert(Stop { next: None, number })?);
+                }
+            }
+            RouteOp::SetNext { row, next } => d.set(row, Stop::NEXT, next)?,
+            RouteOp::SetNumber { row, number } => d.set(row, Stop::NUMBER, number)?,
+            RouteOp::Delete { row } => d.delete(row)?,
+            RouteOp::RelateTransfer { from, to } => d.relate::<Transfer>(from, to)?,
+        }
+    }
+    Ok(ids)
+}
 
 worth_program! {
     pub struct Routes;
@@ -43,12 +73,12 @@ fn route(ascending: bool) -> Result<(Session<Routes>, [Point; 3]), Error> {
             .open()?;
     let who = principal(&home, "manager", OWNER);
     let s = home.session(who)?;
-    let (mut ids, _) = s
-        .act(Run::fresh(who, Route {}), |d, _| {
-            let mut insert = |number| d.insert(Stop { next: None, number });
-            Ok([insert(1)?, insert(2)?, insert(3)?])
-        })?
+    let (raw, _) = s
+        .act(Run::fresh(Route {
+            ops: worth_query_decl::BoundedVec::new(vec![RouteOp::SeedThree]).unwrap(),
+        }))?
         .executed()?;
+    let mut ids = [raw[0], raw[1], raw[2]];
     ids.sort_by_key(|id| id.id());
     if !ascending {
         ids.reverse();
@@ -94,21 +124,32 @@ fn a_chosen_replacement_restores_its_own_deleted_target() -> Test {
     for ascending in [false, true] {
         for side in [Side::Source, Side::Target] {
             let (s, [a, x, t]) = route(ascending)?;
-            let who = s.principal();
-            s.act(Run::fresh(who, Route {}), |d, _| {
-                d.set(a, Stop::NEXT, Some(x))
-            })?
+            s.act(Run::fresh(Route {
+                ops: worth_query_decl::BoundedVec::new(vec![RouteOp::SetNext {
+                    row: a,
+                    next: Some(x),
+                }])
+                .unwrap(),
+            }))?
             .executed()?;
             let branches = s.branches();
             let fork = branches.create("delete_new")?;
             branches.switch(fork)?;
-            s.act(Run::fresh(who, Route {}), |d, _| d.delete(t))?
-                .executed()?;
+            s.act(Run::fresh(Route {
+                ops: worth_query_decl::BoundedVec::new(vec![RouteOp::Delete { row: t }]).unwrap(),
+            }))?
+            .executed()?;
             branches.switch(MAIN)?;
-            s.act(Run::fresh(who, Route {}), |d, _| {
-                d.set(a, Stop::NEXT, Some(t))?;
-                d.delete(x)
-            })?
+            s.act(Run::fresh(Route {
+                ops: worth_query_decl::BoundedVec::new(vec![
+                    RouteOp::SetNext {
+                        row: a,
+                        next: Some(t),
+                    },
+                    RouteOp::Delete { row: x },
+                ])
+                .unwrap(),
+            }))?
             .executed()?;
             land(&s, fork, a, side)?;
             let (kept, gone) = if side == Side::Source { (x, t) } else { (t, x) };
@@ -123,23 +164,33 @@ fn a_chosen_replacement_restores_its_own_deleted_target() -> Test {
 fn restoring_a_bound_chain_is_independent_of_source_order() -> Test {
     for ascending in [false, true] {
         let (s, [a, b, c]) = route(ascending)?;
-        let who = s.principal();
-        s.act(Run::fresh(who, Route {}), |d, _| {
-            d.set(b, Stop::NEXT, Some(c))
-        })?
+        s.act(Run::fresh(Route {
+            ops: worth_query_decl::BoundedVec::new(vec![RouteOp::SetNext {
+                row: b,
+                next: Some(c),
+            }])
+            .unwrap(),
+        }))?
         .executed()?;
         let branches = s.branches();
         let fork = branches.create("remove_tail")?;
         branches.switch(fork)?;
-        s.act(Run::fresh(who, Route {}), |d, _| {
-            d.delete(b)?;
-            d.delete(c)
-        })?
+        s.act(Run::fresh(Route {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                RouteOp::Delete { row: b },
+                RouteOp::Delete { row: c },
+            ])
+            .unwrap(),
+        }))?
         .executed()?;
         branches.switch(MAIN)?;
-        s.act(Run::fresh(who, Route {}), |d, _| {
-            d.set(a, Stop::NEXT, Some(b))
-        })?
+        s.act(Run::fresh(Route {
+            ops: worth_query_decl::BoundedVec::new(vec![RouteOp::SetNext {
+                row: a,
+                next: Some(b),
+            }])
+            .unwrap(),
+        }))?
         .executed()?;
         land(&s, fork, a, Side::Target)?;
         linked(&s, a, b)?;
@@ -153,20 +204,28 @@ fn keeping_an_edited_stop_does_not_revive_its_deleted_transfer_destination() -> 
     use worth_query_host::SnapshotRead;
 
     let (s, [_, b, c]) = route(true)?;
-    let who = s.principal();
-    s.act(Run::fresh(who, Route {}), |d, _| d.relate::<Transfer>(b, c))?
-        .executed()?;
+    s.act(Run::fresh(Route {
+        ops: worth_query_decl::BoundedVec::new(vec![RouteOp::RelateTransfer { from: b, to: c }])
+            .unwrap(),
+    }))?
+    .executed()?;
     let branches = s.branches();
     let fork = branches.create("remove_stops")?;
     branches.switch(fork)?;
-    s.act(Run::fresh(who, Route {}), |d, _| {
-        d.delete(b)?;
-        d.delete(c)
-    })?
+    s.act(Run::fresh(Route {
+        ops: worth_query_decl::BoundedVec::new(vec![
+            RouteOp::Delete { row: b },
+            RouteOp::Delete { row: c },
+        ])
+        .unwrap(),
+    }))?
     .executed()?;
     branches.switch(MAIN)?;
-    s.act(Run::fresh(who, Route {}), |d, _| d.set(b, Stop::NUMBER, 42))?
-        .executed()?;
+    s.act(Run::fresh(Route {
+        ops: worth_query_decl::BoundedVec::new(vec![RouteOp::SetNumber { row: b, number: 42 }])
+            .unwrap(),
+    }))?
+    .executed()?;
 
     let mut review = branches.review(worth_query_host::ReviewTarget::Merge(fork))?;
     let [conflict] = review.conflicts() else {
@@ -201,31 +260,44 @@ fn a_transfer_returns_only_when_a_bound_link_restores_its_other_end() -> Test {
     for ascending in [false, true] {
         for bound in [false, true] {
             let (s, [a, b, c]) = route(ascending)?;
-            let who = s.principal();
-            s.act(Run::fresh(who, Route {}), |d, _| {
-                d.relate::<Transfer>(b, c)?;
-                d.set(c, Stop::NEXT, Some(b))?;
-                if bound {
-                    d.set(b, Stop::NEXT, Some(c))?;
-                }
-                Ok(())
-            })?
+            let mut setup = vec![
+                RouteOp::RelateTransfer { from: b, to: c },
+                RouteOp::SetNext {
+                    row: c,
+                    next: Some(b),
+                },
+            ];
+            if bound {
+                setup.push(RouteOp::SetNext {
+                    row: b,
+                    next: Some(c),
+                });
+            }
+            s.act(Run::fresh(Route {
+                ops: worth_query_decl::BoundedVec::new(setup).unwrap(),
+            }))?
             .executed()?;
             let branches = s.branches();
             let fork = branches.create("remove_cycle")?;
             branches.switch(fork)?;
-            s.act(Run::fresh(who, Route {}), |d, _| {
-                if bound {
-                    d.set(b, Stop::NEXT, None)?;
-                }
-                d.delete(c)?;
-                d.delete(b)
-            })?
+            let mut remove = Vec::new();
+            if bound {
+                remove.push(RouteOp::SetNext { row: b, next: None });
+            }
+            remove.push(RouteOp::Delete { row: c });
+            remove.push(RouteOp::Delete { row: b });
+            s.act(Run::fresh(Route {
+                ops: worth_query_decl::BoundedVec::new(remove).unwrap(),
+            }))?
             .executed()?;
             branches.switch(MAIN)?;
-            s.act(Run::fresh(who, Route {}), |d, _| {
-                d.set(a, Stop::NEXT, Some(b))
-            })?
+            s.act(Run::fresh(Route {
+                ops: worth_query_decl::BoundedVec::new(vec![RouteOp::SetNext {
+                    row: a,
+                    next: Some(b),
+                }])
+                .unwrap(),
+            }))?
             .executed()?;
             land(&s, fork, a, Side::Target)?;
             let pin = s.pin()?;
@@ -288,9 +360,65 @@ pub struct Ticket {
 #[worth(name = "stock.pick", from = Ticket, to = Rack, max_out = 1, on_delete = block)]
 pub struct Pick;
 
-#[derive(WorthAction)]
-#[worth(name = "stock.place", writes(Warehouse, Order, Rack))]
-pub struct Place {}
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "stock.place_op")]
+#[repr(u8)]
+pub enum PlaceOp {
+    InsertWarehouse {
+        number: u64,
+    } = 1,
+    SeedRackAndOrder {
+        warehouse: EntityRef<Warehouse>,
+    } = 2,
+    ReassignRack {
+        warehouse: EntityRef<Warehouse>,
+        order: EntityRef<Order>,
+        old_rack: EntityRef<Rack>,
+    } = 3,
+}
+
+#[derive(Debug, Default)]
+pub struct PlaceOut {
+    pub warehouses: Vec<EntityRef<Warehouse>>,
+    pub racks: Vec<EntityRef<Rack>>,
+    pub orders: Vec<EntityRef<Order>>,
+}
+
+#[worth_query_host::action(name = "stock.place", writes(Warehouse, Order, Rack))]
+pub fn place(
+    d: &mut worth_query_host::Draft<'_, Orders, Place>,
+    op: PlaceOp,
+) -> Result<PlaceOut, Error> {
+    let mut out = PlaceOut::default();
+    match op {
+        PlaceOp::InsertWarehouse { number } => {
+            out.warehouses.push(d.insert(Warehouse { number })?);
+        }
+        PlaceOp::SeedRackAndOrder { warehouse } => {
+            let rack = d.insert(Rack {
+                warehouse,
+                aisle: 1,
+            })?;
+            let order = d.insert(Order { warehouse, rack })?;
+            out.racks.push(rack);
+            out.orders.push(order);
+        }
+        PlaceOp::ReassignRack {
+            warehouse,
+            order,
+            old_rack,
+        } => {
+            let next = d.insert(Rack {
+                warehouse,
+                aisle: 2,
+            })?;
+            d.set(order, Order::RACK, next)?;
+            d.delete(old_rack)?;
+            out.racks.push(next);
+        }
+    }
+    Ok(out)
+}
 
 #[derive(WorthProducer)]
 #[worth(name = "stock.print", subject = Order, output = u64, emits(Ticket), reads(Order::RACK, Rack::WAREHOUSE))]
@@ -325,20 +453,18 @@ fn shipment() -> Result<Shipment, Error> {
             .open()?;
     let who = principal(&home, "manager", OWNER);
     let s = home.session(who)?;
-    let (warehouse, _) = s
-        .act(Run::fresh(who, Place {}), |d, _| {
-            d.insert(Warehouse { number: 1 })
-        })?
+    let (w_out, _) = s
+        .act(Run::fresh(Place {
+            op: PlaceOp::InsertWarehouse { number: 1 },
+        }))?
         .executed()?;
-    let ((rack, order), _) = s
-        .act(Run::fresh(who, Place {}), |d, _| {
-            let rack = d.insert(Rack {
-                warehouse,
-                aisle: 1,
-            })?;
-            Ok((rack, d.insert(Order { warehouse, rack })?))
-        })?
+    let warehouse = w_out.warehouses[0];
+    let (out, _) = s
+        .act(Run::fresh(Place {
+            op: PlaceOp::SeedRackAndOrder { warehouse },
+        }))?
         .executed()?;
+    let (rack, order) = (out.racks[0], out.orders[0]);
     let pin = s.pin()?;
     let ticket = pin.neighbors_in::<Pick>(rack, 2)?.steps()[0].1.id()?;
     assert_eq!(pin.row(ticket)?.rack, rack);
@@ -378,17 +504,16 @@ fn cherry_picking_a_repoint_rebuilds_the_emitted_link_after_target_deletion() ->
     let fork = branches.create("reassign")?;
     branches.switch(fork)?;
     let warehouse = s.pin()?.row(order)?.warehouse;
-    let (next, _) = s
-        .act(Run::fresh(s.principal(), Place {}), |d, _| {
-            let next = d.insert(Rack {
+    let (out, _) = s
+        .act(Run::fresh(Place {
+            op: PlaceOp::ReassignRack {
                 warehouse,
-                aisle: 2,
-            })?;
-            d.set(order, Order::RACK, next)?;
-            d.delete(rack)?;
-            Ok(next)
-        })?
+                order,
+                old_rack: rack,
+            },
+        }))?
         .executed()?;
+    let next = out.racks[0];
     let change = s.pin()?.commit();
     branches.switch(MAIN)?;
     branches.cherry_pick(change)?;
@@ -410,19 +535,23 @@ fn two_edges_on_one_deleted_endpoint_resolve_independently_in_opposite_direction
     use worth_query_host::{Conflict, Resolution};
 
     let (s, [a, b, c]) = route(true)?;
-    let who = s.principal();
     let branches = s.branches();
     let fork = branches.create("drop_and_link")?;
     // Source deletes `c` (the shared endpoint); target adds two distinct edges
     // anchored on `c` (`c -> a` and `c -> b`).
     branches.switch(fork)?;
-    s.act(Run::fresh(who, Route {}), |d, _| d.delete(c))?
-        .executed()?;
+    s.act(Run::fresh(Route {
+        ops: worth_query_decl::BoundedVec::new(vec![RouteOp::Delete { row: c }]).unwrap(),
+    }))?
+    .executed()?;
     branches.switch(MAIN)?;
-    s.act(Run::fresh(who, Route {}), |d, _| {
-        d.relate::<Transfer>(c, a)?;
-        d.relate::<Transfer>(c, b)
-    })?
+    s.act(Run::fresh(Route {
+        ops: worth_query_decl::BoundedVec::new(vec![
+            RouteOp::RelateTransfer { from: c, to: a },
+            RouteOp::RelateTransfer { from: c, to: b },
+        ])
+        .unwrap(),
+    }))?
     .executed()?;
 
     let mut review = branches.review(worth_query_host::ReviewTarget::Merge(fork))?;

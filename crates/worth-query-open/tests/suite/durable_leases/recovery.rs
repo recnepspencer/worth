@@ -5,7 +5,8 @@ use worth_query_host::{DurabilityPolicy, ForkGrantCeiling, HomeId, SnapshotRead,
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 use super::{
-    clock, config, office, organize, text, Employee, Office, Org, RamDisk, RamMedia, HOME, TTL,
+    acquire_op, clock, config, office, organize, release_op, text, Office, Org, OrgHooks, OrgOp,
+    Organize, RamDisk, RamMedia, HOME, TTL,
 };
 
 #[test]
@@ -14,17 +15,24 @@ fn wal_then_clean_checkpoint_preserve_the_lease_and_release_high_water() {
     let time = clock();
     let (admin, subject, first) = {
         let o = Office::open(&disk, time.clone());
-        let first = organize(&o.admin, |w| {
-            let grant = w.acquire_lease(o.subject.id(), o.holder, None, TTL)?;
-            w.set(o.subject, Employee::NAME, text("assigned"))?;
-            Ok(grant)
-        })
-        .unwrap();
+        let first = organize(
+            &o.admin,
+            Organize::ops(vec![
+                acquire_op(o.subject.id(), o.holder, None, TTL),
+                OrgOp::SetEmployeeName {
+                    employee: o.subject,
+                    name: text("assigned"),
+                },
+            ]),
+        )
+        .unwrap()
+        .leases[0];
         (o.admin.principal(), o.subject, first)
     };
     disk.crash();
     let open = || {
         worth_query_open::HomeBuilder::<Org>::new(RamMedia::new(&disk), config(HOME, &time))
+            .provide(OrgHooks::default())
             .open()
             .unwrap()
     };
@@ -54,7 +62,7 @@ fn wal_then_clean_checkpoint_preserve_the_lease_and_release_high_water() {
                 .unwrap(),
             Some(first.expires_at)
         );
-        organize(&session, |w| w.release_lease(s, 1)).unwrap();
+        organize(&session, Organize::one(release_op(s, 1))).unwrap();
         drop(session);
         home.close().unwrap();
     }
@@ -75,8 +83,13 @@ fn wal_then_clean_checkpoint_preserve_the_lease_and_release_high_water() {
             .unwrap(),
         None
     );
-    super::changed(organize(&session, |w| w.acquire_lease(s, admin, None, TTL)));
-    let next = organize(&session, |w| w.acquire_lease(s, admin, Some(1), TTL)).unwrap();
+    super::changed(organize(
+        &session,
+        Organize::one(acquire_op(s, admin, None, TTL)),
+    ));
+    let next = organize(&session, Organize::one(acquire_op(s, admin, Some(1), TTL)))
+        .unwrap()
+        .leases[0];
     assert_eq!((next.generation, next.revision), (2, 3));
 }
 
@@ -85,12 +98,18 @@ fn undo_redo_and_an_older_branch_share_the_committed_high_water() {
     let o = office();
     let s = o.subject.id();
     let other = o.admin.branches().create("before").unwrap();
-    let first = organize(&o.admin, |w| {
-        let grant = w.acquire_lease(s, o.holder, None, TTL)?;
-        w.set(o.subject, Employee::NAME, text("assigned"))?;
-        Ok(grant)
-    })
-    .unwrap();
+    let first = organize(
+        &o.admin,
+        Organize::ops(vec![
+            acquire_op(s, o.holder, None, TTL),
+            OrgOp::SetEmployeeName {
+                employee: o.subject,
+                name: text("assigned"),
+            },
+        ]),
+    )
+    .unwrap()
+    .leases[0];
     o.admin
         .history()
         .undo(&o.admin.branch_head().unwrap())
@@ -111,10 +130,10 @@ fn undo_redo_and_an_older_branch_share_the_committed_high_water() {
     assert_eq!(o.state(), Some(first));
     o.admin.branches().switch(other).unwrap();
     assert_eq!(o.state(), Some(first));
-    assert!(organize(&o.admin, |w| w.release_lease(s, 1)).is_err());
+    assert!(organize(&o.admin, Organize::one(release_op(s, 1))).is_err());
     o.admin.branches().switch(MAIN).unwrap();
     assert_eq!(o.state(), Some(first));
-    organize(&o.admin, |w| w.release_lease(s, 1)).unwrap();
+    organize(&o.admin, Organize::one(release_op(s, 1))).unwrap();
     assert!(o.state().unwrap().released);
     assert_eq!(o.acquire(Some(1)).unwrap().generation, 2);
 }
@@ -134,7 +153,7 @@ fn speculative_branches_cannot_write_and_environment_copies_are_isolated() {
         )
         .unwrap();
     o.admin.branches().switch(scratch).unwrap();
-    assert!(organize(&o.admin, |w| w.release_lease(s, 1)).is_err());
+    assert!(organize(&o.admin, Organize::one(release_op(s, 1))).is_err());
     o.admin.branches().switch(MAIN).unwrap();
     let (fork, _) = worth_query_ops::OpsHome::new(&o.home)
         .environment_fork(
@@ -143,7 +162,7 @@ fn speculative_branches_cannot_write_and_environment_copies_are_isolated() {
         )
         .unwrap();
     let copy = fork.session(o.admin.principal()).unwrap();
-    organize(&copy, |w| w.release_lease(s, 1)).unwrap();
+    organize(&copy, Organize::one(release_op(s, 1))).unwrap();
     assert!(
         copy.pin()
             .and_then(|pin| pin.lease(s))

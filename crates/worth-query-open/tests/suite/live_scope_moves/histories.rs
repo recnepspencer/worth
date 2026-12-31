@@ -15,7 +15,7 @@ use worth_query_host::{BranchId, Cursor, Grant, GrantTarget, Session, MAIN};
 use super::super::fixture::VIEWER;
 use super::views::{changes, relayed, Source, View};
 use super::{
-    item, shown, visible, world, Item, Kind, Moves, World, CLEARED, CODES, DENIED, HIDDEN, LIMIT,
+    shown, visible, world, Item, Kind, MoveOp, Moves, World, CLEARED, CODES, DENIED, HIDDEN, LIMIT,
     SEEN,
 };
 
@@ -148,30 +148,36 @@ struct Reached {
 }
 
 fn edit(world: &World, rng: &mut Rng, rows: &[EntityRef<Item>], reached: &mut Reached) {
-    let edits: Vec<_> = (0..=rng.below(3))
-        .map(|_| {
-            (
-                rng.pick(rows),
-                rng.below(6),
-                rng.below(3),
-                rng.pick(&SCOPES),
-            )
-        })
-        .collect();
-    let landed = world.edit(|w| {
-        for &(row, what, value, scope) in &edits {
-            match what {
-                0 => w.set(row, Item::RANK, value as i64)?,
-                1 => w.set(row, Item::CODE, value as i64 % CODES)?,
-                2 => w.set(row, Item::RISK, value as i64)?,
-                _ => w.move_scope(row, scope)?,
+    let mut ops = Vec::new();
+    let mut moves = 0_u64;
+    for _ in 0..=rng.below(3) {
+        let row = rng.pick(rows);
+        let what = rng.below(6);
+        let value = rng.below(3);
+        let scope = rng.pick(&SCOPES);
+        match what {
+            0 => ops.push(MoveOp::SetRank {
+                row,
+                rank: value as i64,
+            }),
+            1 => ops.push(MoveOp::SetCode {
+                row,
+                code: value as i64 % CODES,
+            }),
+            2 => ops.push(MoveOp::SetRisk {
+                row,
+                risk: value as i64,
+            }),
+            _ => {
+                moves += 1;
+                ops.push(MoveOp::MoveScope { row, scope });
             }
         }
-        Ok(())
-    });
+    }
+    let landed = world.run(ops);
     // An edit of a row the branch no longer holds is refused whole.
     if landed.is_ok() {
-        reached.moves += edits.iter().filter(|(_, what, ..)| *what > 2).count() as u64;
+        reached.moves += moves;
     }
 }
 
@@ -199,8 +205,13 @@ fn history(seed: u64, reached: &mut Reached) {
         let (scope, code) = (rng.pick(&SCOPES), rng.below(2) as i64);
         rows.push(
             world
-                .edit(|w| w.in_scope(scope).insert(item(code, 1, 0)))
-                .unwrap(),
+                .run(vec![MoveOp::Insert {
+                    scope,
+                    code,
+                    rank: 1,
+                    risk: 0,
+                }])
+                .unwrap()[0],
         );
     }
     let mut readers = Readers::open(&world, code);
@@ -214,13 +225,18 @@ fn history(seed: u64, reached: &mut Reached) {
                 let (scope, rank) = (rng.pick(&SCOPES), rng.below(2) as i64);
                 rows.push(
                     world
-                        .edit(|w| w.in_scope(scope).insert(item(code, rank, 0)))
-                        .unwrap(),
+                        .run(vec![MoveOp::Insert {
+                            scope,
+                            code,
+                            rank,
+                            risk: 0,
+                        }])
+                        .unwrap()[0],
                 );
             }
             14 => {
                 let row = rng.pick(&rows);
-                drop(world.edit(|w| w.delete(row)));
+                drop(world.run(vec![MoveOp::Delete { row }]));
             }
             15 | 16 => {
                 reached.undos += u64::from(

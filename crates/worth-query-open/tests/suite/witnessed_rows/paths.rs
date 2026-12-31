@@ -93,12 +93,420 @@ use worth_query_host::{Home, Run};
 use worth_query_open::{Below, HomeBuilder, HomeConfig, RamDisk, RamMedia, Reached};
 use worth_query_ops::UndecidedReason;
 
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "assembly.op")]
+#[repr(u8)]
+pub enum AssemblyOp {
+    SeedChainOffsets {
+        offsets: Vec<i64>,
+    } = 1,
+    SeedSimpleRoot {
+        size: i64,
+    } = 2,
+    SeedLoop {
+        length: u64,
+    } = 3,
+    SeedRootWithSteps {
+        size: i64,
+        offsets: Vec<i64>,
+    } = 4,
+    SetStepOffset {
+        step: EntityRef<Step>,
+        offset: i64,
+    } = 5,
+    SetStepOffsetInScope {
+        scope_raw: u64,
+        step: EntityRef<Step>,
+        offset: i64,
+    } = 6,
+    SetStepCost {
+        step: EntityRef<Step>,
+        cost: i64,
+    } = 7,
+    SeedCausalThreeLevel {
+        scope_raw: u64,
+    } = 8,
+    SeedSharedMember = 9,
+    InsertScopedInnerStep {
+        scope_raw: u64,
+        container: EntityRef<Container>,
+        offset: i64,
+        target: EntityRef<Container>,
+    } = 10,
+    SeedThreeStepChain {
+        outer: i64,
+        middle: i64,
+    } = 11,
+    SeedOverrideRoots {
+        private_raw: u64,
+        public_raw: u64,
+    } = 12,
+    InsertOverride {
+        root: EntityRef<Root>,
+        member: EntityRef<Step>,
+        substitute: Option<EntityRef<Container>>,
+    } = 13,
+    SetOverrideSubstitute {
+        change: EntityRef<Override>,
+        substitute: Option<EntityRef<Container>>,
+    } = 14,
+    SeedSuppliedRoot {
+        private_raw: u64,
+    } = 15,
+    SeedLeanCoverage {
+        hit: u64,
+        blocked: u64,
+        refused: u64,
+    } = 16,
+    SeedVisibleAndHiddenSteps {
+        private_raw: u64,
+    } = 17,
+    InsertContainer {
+        size: i64,
+    } = 18,
+    DeleteStep {
+        step: EntityRef<Step>,
+    } = 19,
+    SeedTwoPartitions = 20,
+    SeedSixtyFourChain = 21,
+}
+
+#[derive(Debug, Default)]
+pub struct AssemblyOut {
+    pub containers: Vec<EntityRef<Container>>,
+    pub roots: Vec<EntityRef<Root>>,
+    pub steps: Vec<EntityRef<Step>>,
+    pub overrides: Vec<EntityRef<Override>>,
+}
+
 #[derive(WorthAction)]
 #[worth(
     name = "assembly.edit",
     writes(Container, Root, Step, Inner, Supply, Override)
 )]
-pub struct Edit {}
+pub struct Edit {
+    pub ops: worth_query_decl::BoundedVec<AssemblyOp, 4096>,
+}
+
+impl<P: ProgramScope> worth_query_host::InstalledAction<P> for Edit
+where
+    P: Declares<Entity, Container>
+        + Declares<Entity, Root>
+        + Declares<Entity, Step>
+        + Declares<Entity, Override>
+        + Declares<Relation, Inner>
+        + Declares<Relation, Supply>,
+{
+    type Output = AssemblyOut;
+    type Refusal = worth_query_host::Error;
+
+    fn apply(
+        d: &mut worth_query_host::Draft<'_, P, Self>,
+        input: Self,
+        _: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut out = AssemblyOut::default();
+        for op in input.ops.as_slice().iter().cloned() {
+            match op {
+                AssemblyOp::SeedChainOffsets { offsets } => {
+                    let mut container = d.insert(Container { size: 0 })?;
+                    let root = d.insert(Root { container })?;
+                    for offset in offsets {
+                        let step = d.insert(Step {
+                            container,
+                            offset,
+                            cost: 0,
+                        })?;
+                        container = d.insert(Container { size: 1 })?;
+                        d.relate::<Inner>(step, container)?;
+                    }
+                    out.roots.push(root);
+                }
+                AssemblyOp::SeedSimpleRoot { size } => {
+                    let container = d.insert(Container { size })?;
+                    out.roots.push(d.insert(Root { container })?);
+                }
+                AssemblyOp::SeedLoop { length } => {
+                    let start = d.insert(Container { size: 1 })?;
+                    let root = d.insert(Root { container: start })?;
+                    let mut container = start;
+                    for depth in 1..=length {
+                        let step = d.insert(Step {
+                            container,
+                            offset: 1,
+                            cost: 0,
+                        })?;
+                        container = if depth == length {
+                            start
+                        } else {
+                            d.insert(Container { size: 1 })?
+                        };
+                        d.relate::<Inner>(step, container)?;
+                    }
+                    out.roots.push(root);
+                }
+                AssemblyOp::SeedRootWithSteps { size, offsets } => {
+                    let container = d.insert(Container { size })?;
+                    out.roots.push(d.insert(Root { container })?);
+                    for offset in offsets {
+                        out.steps.push(d.insert(Step {
+                            container,
+                            offset,
+                            cost: 0,
+                        })?);
+                    }
+                }
+                AssemblyOp::SetStepOffset { step, offset } => d.set(step, Step::OFFSET, offset)?,
+                AssemblyOp::SetStepOffsetInScope {
+                    scope_raw,
+                    step,
+                    offset,
+                } => d.in_scope(ScopeKey::__from_raw_storage(scope_raw)).set(
+                    step,
+                    Step::OFFSET,
+                    offset,
+                )?,
+                AssemblyOp::SetStepCost { step, cost } => d.set(step, Step::COST, cost)?,
+                AssemblyOp::SeedCausalThreeLevel { scope_raw } => {
+                    let hidden = ScopeKey::__from_raw_storage(scope_raw);
+                    let summary = d.insert(Container { size: 0 })?;
+                    let mut container = d.insert(Container { size: 1 })?;
+                    let root = d.insert(Root { container })?;
+                    for offset in [10, 20, 30] {
+                        let step = d.in_scope(hidden).insert(Step {
+                            container,
+                            offset,
+                            cost: 1,
+                        })?;
+                        container = d.insert(Container { size: 1 })?;
+                        d.relate::<Inner>(step, container)?;
+                        out.steps.push(step);
+                    }
+                    out.containers.push(summary);
+                    out.roots.push(root);
+                }
+                AssemblyOp::SeedSharedMember => {
+                    let start = d.insert(Container { size: 1 })?;
+                    let root = d.insert(Root { container: start })?;
+                    let shared = d.insert(Container { size: 2 })?;
+                    let first = d.insert(Step {
+                        container: start,
+                        offset: 10,
+                        cost: 0,
+                    })?;
+                    d.relate::<Inner>(first, shared)?;
+                    let member = d.insert(Step {
+                        container: shared,
+                        offset: 1,
+                        cost: 0,
+                    })?;
+                    out.roots.push(root);
+                    out.containers.extend([start, shared]);
+                    out.steps.push(member);
+                }
+                AssemblyOp::InsertScopedInnerStep {
+                    scope_raw,
+                    container,
+                    offset,
+                    target,
+                } => {
+                    let second =
+                        d.in_scope(ScopeKey::__from_raw_storage(scope_raw))
+                            .insert(Step {
+                                container,
+                                offset,
+                                cost: 0,
+                            })?;
+                    d.relate::<Inner>(second, target)?;
+                    out.steps.push(second);
+                }
+                AssemblyOp::SeedThreeStepChain { outer, middle } => {
+                    let container = d.insert(Container { size: 1 })?;
+                    let root = d.insert(Root { container })?;
+                    let first = d.insert(Step {
+                        container,
+                        offset: outer,
+                        cost: 0,
+                    })?;
+                    let inner = d.insert(Container { size: 2 })?;
+                    d.relate::<Inner>(first, inner)?;
+                    let second = d.insert(Step {
+                        container: inner,
+                        offset: middle,
+                        cost: 0,
+                    })?;
+                    let last = d.insert(Container { size: 3 })?;
+                    d.relate::<Inner>(second, last)?;
+                    d.insert(Step {
+                        container: last,
+                        offset: 4,
+                        cost: 0,
+                    })?;
+                    out.roots.push(root);
+                    out.steps.extend([first, second]);
+                }
+                AssemblyOp::SeedOverrideRoots {
+                    private_raw,
+                    public_raw,
+                } => {
+                    let private = ScopeKey::__from_raw_storage(private_raw);
+                    let public = ScopeKey::__from_raw_storage(public_raw);
+                    let container = d.insert(Container { size: 1 })?;
+                    let left = d.insert(Root { container })?;
+                    let right = d.insert(Root { container })?;
+                    let first = d.insert(Step {
+                        container,
+                        offset: 2,
+                        cost: 0,
+                    })?;
+                    let shared = d.insert(Container { size: 2 })?;
+                    d.relate::<Inner>(first, shared)?;
+                    d.insert(Step {
+                        container: shared,
+                        offset: 5,
+                        cost: 0,
+                    })?;
+                    let replacement = d.in_scope(private).insert(Container { size: 3 })?;
+                    d.in_scope(public).insert(Step {
+                        container: replacement,
+                        offset: 8,
+                        cost: 0,
+                    })?;
+                    out.roots.extend([left, right]);
+                    out.containers.push(replacement);
+                    out.steps.push(first);
+                }
+                AssemblyOp::InsertOverride {
+                    root,
+                    member,
+                    substitute,
+                } => {
+                    out.overrides.push(d.insert(Override {
+                        root,
+                        member,
+                        substitute,
+                    })?);
+                }
+                AssemblyOp::SetOverrideSubstitute { change, substitute } => {
+                    d.set(change, Override::SUBSTITUTE, substitute)?;
+                }
+                AssemblyOp::SeedSuppliedRoot { private_raw } => {
+                    let private = ScopeKey::__from_raw_storage(private_raw);
+                    let container = d.insert(Container { size: 1 })?;
+                    let root = d.insert(Root { container })?;
+                    let first = d.insert(Step {
+                        container,
+                        offset: 2,
+                        cost: 0,
+                    })?;
+                    let source = d.in_scope(private).insert(Container { size: 3 })?;
+                    let supplier = d.in_scope(private).insert(Step {
+                        container: source,
+                        offset: 5,
+                        cost: 0,
+                    })?;
+                    d.relate::<Supply>(first, supplier)?;
+                    out.roots.push(root);
+                    out.steps.push(supplier);
+                }
+                AssemblyOp::SeedLeanCoverage {
+                    hit,
+                    blocked,
+                    refused,
+                } => {
+                    let container = d.insert(Container { size: 1 })?;
+                    let root = d.insert(Root { container })?;
+                    if hit == 1 {
+                        d.insert(Step {
+                            container,
+                            offset: 42,
+                            cost: 0,
+                        })?;
+                    }
+                    let first = d.insert(Step {
+                        container,
+                        offset: if refused == 1 || blocked == 1 { -1 } else { 3 },
+                        cost: 0,
+                    })?;
+                    if blocked == 1 {
+                        let child = d.insert(Container { size: 2 })?;
+                        d.relate::<Inner>(first, child)?;
+                        d.insert(Step {
+                            container: child,
+                            offset: 1,
+                            cost: 0,
+                        })?;
+                    }
+                    out.roots.push(root);
+                }
+                AssemblyOp::SeedVisibleAndHiddenSteps { private_raw } => {
+                    let private = ScopeKey::__from_raw_storage(private_raw);
+                    let container = d.insert(Container { size: 2 })?;
+                    out.roots.push(d.insert(Root { container })?);
+                    out.steps.push(d.insert(Step {
+                        container,
+                        offset: 1,
+                        cost: 0,
+                    })?);
+                    out.steps.push(d.in_scope(private).insert(Step {
+                        container,
+                        offset: 3,
+                        cost: 0,
+                    })?);
+                }
+                AssemblyOp::InsertContainer { size } => {
+                    out.containers.push(d.insert(Container { size })?);
+                }
+                AssemblyOp::DeleteStep { step } => d.delete(step)?,
+                AssemblyOp::SeedTwoPartitions => {
+                    let a = d.insert(Container { size: 1 })?;
+                    let b = d.insert(Container { size: 1 })?;
+                    d.insert(Root { container: b })?;
+                    out.roots.push(d.insert(Root { container: a })?);
+                    out.steps.push(d.insert(Step {
+                        container: a,
+                        offset: 1,
+                        cost: 0,
+                    })?);
+                    out.steps.push(d.insert(Step {
+                        container: b,
+                        offset: 2,
+                        cost: 0,
+                    })?);
+                }
+                AssemblyOp::SeedSixtyFourChain => {
+                    let mut container = d.insert(Container { size: 1 })?;
+                    let root = d.insert(Root { container })?;
+                    let warehouse = d.insert(Container { size: 1 })?;
+                    let supplier = d.insert(Step {
+                        container: warehouse,
+                        offset: 2,
+                        cost: 0,
+                    })?;
+                    for _ in 1..64 {
+                        let member = d.insert(Step {
+                            container,
+                            offset: 1,
+                            cost: 0,
+                        })?;
+                        let next = d.insert(Container { size: 1 })?;
+                        d.relate::<Inner>(member, next)?;
+                        container = next;
+                    }
+                    let local = d.insert(Step {
+                        container,
+                        offset: 1,
+                        cost: 0,
+                    })?;
+                    d.relate::<Supply>(local, supplier)?;
+                    out.roots.push(root);
+                    out.steps.extend([supplier, local]);
+                }
+            }
+        }
+        Ok(out)
+    }
+}
 
 worth_program! {
     pub struct Assembly;
@@ -177,24 +585,18 @@ fn gaps_survive_an_empty_probe_and_cold_reopen() {
     let home = open(&disk, count.clone());
     let who = principal(&home, "builder", EDITOR);
     let session = home.session(who).unwrap();
-    let (root, _) = session
-        .act(Run::fresh(who, Edit {}), |draft, _| {
-            let mut container = draft.insert(Container { size: 0 })?;
-            let root = draft.insert(Root { container })?;
-            for offset in [2, -1, 3, 4, 5] {
-                let step = draft.insert(Step {
-                    container,
-                    offset,
-                    cost: 0,
-                })?;
-                container = draft.insert(Container { size: 1 })?;
-                draft.relate::<Inner>(step, container)?;
-            }
-            Ok(root)
-        })
+    let root = session
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![AssemblyOp::SeedChainOffsets {
+                offsets: vec![2, -1, 3, 4, 5],
+            }])
+            .unwrap(),
+        }))
         .unwrap()
         .executed()
-        .unwrap();
+        .unwrap()
+        .0
+        .roots[0];
     assert_eq!(count.load(Ordering::Relaxed), 2);
     let check = |home: &Home<Assembly>| {
         let pin = home.session(who).unwrap().pin().unwrap();
@@ -251,10 +653,12 @@ fn adding_a_required_path_to_an_existing_home_preserves_every_file() {
         let who = principal(&home, "editor", EDITOR);
         home.session(who)
             .unwrap()
-            .act(Run::fresh(who, Edit {}), |draft, _| {
-                let container = draft.insert(Container { size: 2 })?;
-                draft.insert(Root { container })
-            })
+            .act(Run::fresh(Edit {
+                ops: worth_query_decl::BoundedVec::new(vec![AssemblyOp::SeedSimpleRoot {
+                    size: 2,
+                }])
+                .unwrap(),
+            }))
             .unwrap()
             .executed()
             .unwrap();
@@ -281,29 +685,16 @@ fn cycle_and_depth_limit_are_local_gaps() {
     let who = principal(&home, "editor", EDITOR);
     let session = home.session(who).unwrap();
     for (length, reason) in [(2, UndecidedReason::Cycle), (65, UndecidedReason::TooDeep)] {
-        let (root, _) = session
-            .act(Run::fresh(who, Edit {}), |draft, _| {
-                let start = draft.insert(Container { size: 1 })?;
-                let root = draft.insert(Root { container: start })?;
-                let mut container = start;
-                for depth in 1..=length {
-                    let step = draft.insert(Step {
-                        container,
-                        offset: 1,
-                        cost: 0,
-                    })?;
-                    container = if depth == length {
-                        start
-                    } else {
-                        draft.insert(Container { size: 1 })?
-                    };
-                    draft.relate::<Inner>(step, container)?;
-                }
-                Ok(root)
-            })
+        let root = session
+            .act(Run::fresh(Edit {
+                ops: worth_query_decl::BoundedVec::new(vec![AssemblyOp::SeedLoop { length }])
+                    .unwrap(),
+            }))
             .unwrap()
             .executed()
-            .unwrap();
+            .unwrap()
+            .0
+            .roots[0];
         let probe = (root, area(1));
         let (hits, gaps) = session
             .pin()
@@ -323,21 +714,19 @@ fn live_empty_window_wakes_when_only_coverage_changes() {
     let home = open(&RamDisk::new(), Arc::default());
     let who = principal(&home, "editor", EDITOR);
     let session = home.session(who).unwrap();
-    let ((root, step), _) = session
-        .act(Run::fresh(who, Edit {}), |draft, _| {
-            let container = draft.insert(Container { size: 1 })?;
-            Ok((
-                draft.insert(Root { container })?,
-                draft.insert(Step {
-                    container,
-                    offset: 1,
-                    cost: 0,
-                })?,
-            ))
-        })
+    let seeded = session
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![AssemblyOp::SeedRootWithSteps {
+                size: 1,
+                offsets: vec![1],
+            }])
+            .unwrap(),
+        }))
         .unwrap()
         .executed()
-        .unwrap();
+        .unwrap()
+        .0;
+    let (root, step) = (seeded.roots[0], seeded.steps[0]);
     let probe = (root, area(42));
     let mut live = session
         .live_settled::<ProjectedAreas>(probe, Pace::immediate())
@@ -354,9 +743,13 @@ fn live_empty_window_wakes_when_only_coverage_changes() {
         })
         .unwrap();
     session
-        .act(Run::fresh(who, Edit {}), |draft, _| {
-            draft.set(step, Step::OFFSET, -1)
-        })
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![AssemblyOp::SetStepOffset {
+                step,
+                offset: -1,
+            }])
+            .unwrap(),
+        }))
         .unwrap()
         .executed()
         .unwrap();

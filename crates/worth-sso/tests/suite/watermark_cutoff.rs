@@ -50,10 +50,12 @@ fn a_watermark_revokes_every_token_alive_at_its_issue_time_as_the_clock_advances
         step: AtomicI64::new(1),
     });
     let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([78; 32]));
+    let custody = Arc::new(Custody::new()?).key_custody();
     let (home, _) =
         worth_query_open::HomeBuilder::<Identity>::new(RamMedia::new(&RamDisk::new()), config)
+            .provide(custody.clone())
             .open()?;
-    let idp = IdentityHome::open(home, Arc::new(Custody::new()?).key_custody())?;
+    let idp = IdentityHome::open(home, custody)?;
     let sub = subject(7);
     idp.register_subject(sub)?;
     let session = |secs| {

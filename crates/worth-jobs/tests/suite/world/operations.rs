@@ -30,7 +30,11 @@ impl World {
         builder: HomeBuilder<Desk>,
     ) -> Test<Self> {
         let hold = Hold::default();
-        let (home, _) = checked(builder, &hold).open()?;
+        let hooks = DeskHooks::default();
+        let (home, _) = checked(builder, &hold)
+            .provide_from(JobDispatcher::open)
+            .provide(hooks.clone())
+            .open()?;
         let custody = Custody::new()?;
         let people = enroll(&home)?;
         let jobs = JobHost::open(home.clone(), custody.signer()?)?;
@@ -42,6 +46,7 @@ impl World {
             jobs,
             people,
             hold,
+            hooks,
         })
     }
 
@@ -83,13 +88,17 @@ impl World {
             jobs,
             people,
             hold,
+            hooks,
         } = self;
         drop(jobs);
         let remains = Remains {
             clock: &clock,
             disk: &disk,
         };
-        let (home, _) = checked(next(remains, home)?, &hold).open()?;
+        let (home, _) = checked(next(remains, home)?, &hold)
+            .provide_from(JobDispatcher::open)
+            .provide(hooks.clone())
+            .open()?;
         let jobs = JobHost::open(home.clone(), custody.signer()?)?;
         Ok(Self {
             clock,
@@ -99,6 +108,7 @@ impl World {
             jobs,
             people,
             hold,
+            hooks,
         })
     }
 
@@ -249,17 +259,20 @@ pub(in super::super) fn quoted(session: &Session<Desk>, quote: Quote) -> Test<En
         quote.sealed.map(|file| file.id()),
         quote.until,
     );
-    let key = format!("{named:?}{refs:?}{:?}", quote.wanted.tiles);
-    let row = EntityRef::keyed(SCOPE, key.as_bytes());
+    let key = BoundedString::<4096>::new(format!("{named:?}{refs:?}{:?}", quote.wanted.tiles))?;
+    let row = EntityRef::keyed(SCOPE, &QuoteKey(key.clone()))?;
     if session.pin()?.exists(row)? {
         return Ok(row);
     }
-    let mut quote = Some(quote);
-    let acted =
-        session.try_act::<_, _, Error>(Run::fresh(session.principal(), Edit {}), |d, _| {
-            let quote = quote.take().ok_or(Error::InvalidConfig)?;
-            Ok(d.in_scope(SCOPE).insert_keyed(key.as_bytes(), quote)?)
-        })?;
+    let acted = session.act(Run::fresh(FileQuote {
+        key,
+        number: quote.number,
+        wanted: quote.wanted,
+        until: quote.until,
+        first: quote.first,
+        second: quote.second,
+        sealed: quote.sealed,
+    }))?;
     Ok(acted.executed()?.0)
 }
 
@@ -275,20 +288,27 @@ pub trait Asks: WorthJob {
 }
 
 macro_rules! asks {
-    ($($kind:ty),*) => {$(
+    ($($kind:ident),*) => {$(
         impl Asks for $kind {
             fn ask(
-        jobs: &JobHost<Desk>,
+                _jobs: &JobHost<Desk>,
                 session: &Session<Desk>,
                 quote: EntityRef<Quote>,
                 options: JobOptions,
             ) -> Result<(EntityRef<Self::Answer>, JobId), Error> {
-                let acted =
-                    session.try_act::<_, _, Error>(Run::fresh(quote, Request {}), |d, _| {
-                        let asked = d.request_answer::<<$kind as WorthJob>::Answer>(quote)?;
-                        Ok((asked.row(), jobs.dispatch::<$kind>(d, &asked, options)?))
-                    })?;
-                Ok(acted.executed()?.0)
+                let (row_id, job) = session
+                    .act(Run::fresh(RequestJob {
+                        quote,
+                        kind: DeskJobKind::$kind,
+                        authority: DeskAuthority::from_authority(options.authority)?,
+                        timeout_secs: options.timeout.as_secs(),
+                        timeout_nanos: options.timeout.subsec_nanos(),
+                        max_attempts: options.max_attempts,
+                    }))?
+                    .executed()?
+                    .0;
+                let row = EntityRef::new(row_id).map_err(worth_query_host::Error::from)?;
+                Ok((row, job))
             }
         }
     )*};

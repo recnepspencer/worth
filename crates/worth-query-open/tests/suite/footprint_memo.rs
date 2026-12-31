@@ -14,28 +14,29 @@ use worth_query_host::{Acted, Error, Home, PinnedSnapshot, Run};
 use worth_query_open::MemoBudget;
 
 use super::fixture::{
-    config, counting_home, editor_home, observed, open_on, part, principal, text, Cad, Count, Edit,
-    Memo, Part, PartCount, Vault, EDITOR,
+    config, counting_home, editor_home, observed, open_on, principal, text, Cad, CadOp, CadOps,
+    Count, DeletePart, EditCad, Memo, Part, PartCount, SetPartX, Vault, EDITOR,
 };
 
 fn parts(session: &worth_query_host::Session<Cad>, count: usize) -> Vec<EntityRef<Part>> {
-    session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            (0..count)
-                .map(|i| w.insert(part(&format!("p{i}"), i as i64, 0)))
-                .collect::<Result<Vec<_>, _>>()
+    let ops = (0..count)
+        .map(|i| CadOp::InsertPart {
+            scope: None,
+            name: text(&format!("p{i}")),
+            x: i as i64,
+            y: 0,
+            cost: None,
+            notes: None,
         })
+        .collect();
+    session
+        .act(Run::fresh(EditCad {
+            batch: CadOps { ops },
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0
-}
-
-fn vault() -> Vault {
-    Vault {
-        label: text("v"),
-        pin: None,
-        drawing: None,
-    }
+        .parts
 }
 
 /// One reading per part, each of its own row alone.
@@ -56,9 +57,10 @@ fn editing_one_of_two_hundred_entities_reuses_the_other_one_hundred_ninety_nine_
     let first = readings(&home, &editor.pin().unwrap(), &ids);
     assert!(first.iter().all(|(_, tag)| *tag == Memo::Produced));
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.set(ids[17], Part::X, 999)
-        })
+        .act(Run::fresh(crate::suite::fixture::SetPartX {
+            part: ids[17],
+            x: 999,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let before = worth_query_ops::OpsHome::new(&home).memo_stats().unwrap();
@@ -113,9 +115,10 @@ fn an_answer_that_read_nothing_is_reused_only_for_an_equal_question() {
     };
     assert_eq!(constant(9), (9, Memo::Produced));
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.set(id, Part::X, 7)
-        })
+        .act(Run::fresh(crate::suite::fixture::SetPartX {
+            part: id,
+            x: 7,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(constant(9), (9, Memo::Reused));
@@ -131,16 +134,22 @@ fn an_edit_outside_a_producers_read_set_reuses_its_table_reading() {
     };
     assert_eq!(count(&editor.pin().unwrap()).1, Memo::Produced);
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(vault())
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::InsertVault {
+                    scope: None,
+                    label: text("v"),
+                }],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(count(&editor.pin().unwrap()).1, Memo::Reused);
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.set(ids[0], Part::Y, 4)
-        })
+        .act(Run::fresh(crate::suite::fixture::SetPartY {
+            part: ids[0],
+            y: 4,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(count(&editor.pin().unwrap()).1, Memo::Produced);
@@ -208,12 +217,19 @@ fn a_recipe_that_reads_a_row_it_does_not_declare_refuses() {
         move |reads, _| Ok(u64::from(reads.exists(*stored.get().unwrap())?)),
     );
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let (stored, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(vault())
-        })
+    let stored = editor
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::InsertVault {
+                    scope: None,
+                    label: text("v"),
+                }],
+            },
+        }))
         .and_then(Acted::executed)
-        .unwrap();
+        .unwrap()
+        .0
+        .vaults[0];
     vaults.set(stored).unwrap();
     let outside = editor.pin().unwrap().once::<PartCount>(Count::All);
     assert!(
@@ -264,9 +280,7 @@ fn deleted_while_revoked(at: usize) -> Option<Result<u64, Error>> {
     let count = |pin: &PinnedSnapshot<Cad>| pin.once::<PartCount>(Count::Exists(part));
     assert_eq!(count(&editor.pin().unwrap()).unwrap(), 1);
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.delete(part)
-        })
+        .act(Run::fresh(DeletePart { part }))
         .and_then(Acted::executed)
         .unwrap();
     let pin = editor.pin().unwrap();

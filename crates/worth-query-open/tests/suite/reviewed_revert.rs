@@ -1,5 +1,5 @@
 //! Inspection and publication through the application facade.
-use super::fixture::{config, open_on, part, principal, Cad, Edit, Part, OWNER};
+use super::fixture::{config, open_on, principal, Cad, CadOp, EditCad, Part, OWNER};
 use worth_query_decl::EntityRef;
 use worth_query_host::{Acted, CommitId, Run, Session, Side, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
@@ -7,15 +7,16 @@ use worth_query_ops::OpsSessionExt;
 use worth_query_ops::TransactionKind;
 
 fn write(s: &Session<Cad>, row: EntityRef<Part>, x: Option<i64>, y: Option<i64>) -> CommitId {
-    s.act(Run::fresh(row, Edit {}), |d, _| {
-        if let Some(x) = x {
-            d.set(row, Part::X, x)?;
-        }
-        if let Some(y) = y {
-            d.set(row, Part::Y, y)?;
-        }
-        Ok(())
-    })
+    let mut ops = Vec::new();
+    if let Some(x) = x {
+        ops.push(CadOp::SetPartX { part: row, x });
+    }
+    if let Some(y) = y {
+        ops.push(CadOp::SetPartY { part: row, y });
+    }
+    s.act(Run::fresh(EditCad {
+        batch: super::fixture::CadOps { ops },
+    }))
     .and_then(Acted::executed)
     .unwrap()
     .1
@@ -27,9 +28,12 @@ fn start(disk: &RamDisk) -> (worth_query_host::Home<Cad>, Session<Cad>, EntityRe
     let home = open_on(RamMedia::new(disk), config());
     let s = home.session(principal(&home, "maker", OWNER)).unwrap();
     let (row, _) = s
-        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
-            d.insert(part("plate", 2, 0))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("plate"),
+            x: 2,
+            y: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     (home, s, row)
@@ -340,9 +344,12 @@ fn stale_and_revoked_expiring_write_and_wrong_purpose() {
     let home = open_on(RamMedia::new(&RamDisk::new()), config_at(time.clone()));
     let s = home.session(principal(&home, "owner", OWNER)).unwrap();
     let row = s
-        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
-            d.insert(part("part", 2, 0))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("part"),
+            x: 2,
+            y: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0;

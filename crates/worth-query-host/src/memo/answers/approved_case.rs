@@ -43,8 +43,8 @@ impl<'read, P, W> Confined<'read, P, W> {
     ///     distinct_from_authors: true,
     /// };
     /// #[derive(WorthAction)]
-    /// #[worth(name = "shop.sell", writes(Item), quorum = ONE, approves = QuoteOf)]
-    /// pub struct Sell {}
+    /// #[worth(name = "shop.sell", subject = item, writes(Item), quorum = ONE, approves = QuoteOf)]
+    /// pub struct Sell { pub item: EntityRef<Item> }
     /// worth_program! {
     ///     pub struct Shop;
     ///     name: "shop", declare: [Item, Sell],

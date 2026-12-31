@@ -1,7 +1,10 @@
 //! Fixed-work move and seeded scratch reconstruction on the scalar program.
-use super::{config, line, principal, Edit, Order, PickLine, Units, Wave, OWNER};
+use super::{
+    config, insert_line_op, principal, Edit, Order, PickLine, Units, Wave, WaveOp, WaveOut,
+    WaveSeedLine, OWNER,
+};
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy};
-use worth_query_host::{Acted, Draft, Error, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Home, Run, Session, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
 
 worth_program! {
@@ -27,27 +30,21 @@ fn picking() -> (Home<Picking>, Session<Picking>) {
     (home, s)
 }
 
-fn pick<T>(
-    s: &Session<Picking>,
-    mut f: impl FnMut(&mut Draft<'_, Picking, Edit>) -> Result<T, Error>,
-) -> T {
-    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+fn pick(s: &Session<Picking>, ops: Vec<WaveOp>) -> WaveOut {
+    s.act(Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
 }
 
 #[test]
 fn moving_one_member_visits_two_keys_at_both_scales() {
     for size in [10, 10_000] {
         let (home, s) = picking();
-        let (order, id) = pick(&s, |d| {
-            let order = d.insert(Order { number: 1 })?;
-            for carrier in 0..size {
-                d.insert(line(order, carrier))?;
-            }
-            Ok((order, d.insert(line(order, 1))?))
-        });
+        let seeded = pick(&s, vec![WaveOp::SeedRange { count: size }]);
+        let (order, id) = (seeded.orders[0], seeded.lines[0]);
         let stats = || {
             worth_query_ops::OpsHome::new(&home)
                 .diagnostics()
@@ -55,7 +52,13 @@ fn moving_one_member_visits_two_keys_at_both_scales() {
                 .unwrap()
         };
         let before = stats();
-        pick(&s, |d| d.set(id, PickLine::CARRIER, 2));
+        pick(
+            &s,
+            vec![WaveOp::SetCarrier {
+                line: id,
+                carrier: 2,
+            }],
+        );
         let work = stats().since(before).unwrap();
         assert_eq!(
             (work.settlement.group_key_visits, work.settlement.executions),
@@ -77,12 +80,14 @@ fn moving_one_member_visits_two_keys_at_both_scales() {
 #[test]
 fn seeded_edits_agree_with_a_fresh_home_and_a_cold_sum() {
     let (_home, s) = picking();
-    let owners = pick(&s, |d| {
-        Ok([
-            d.insert(Order { number: 1 })?,
-            d.insert(Order { number: 2 })?,
-        ])
-    });
+    let owners_out = pick(
+        &s,
+        vec![
+            WaveOp::InsertOrder { number: 1 },
+            WaveOp::InsertOrder { number: 2 },
+        ],
+    );
+    let owners = [owners_out.orders[0], owners_out.orders[1]];
     let mut state = 0xbeef_5497_1135_u64;
     let mut next = || {
         state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
@@ -97,37 +102,44 @@ fn seeded_edits_agree_with_a_fresh_home_and_a_cold_sum() {
         match next() % 5 {
             0..=1 if !live.is_empty() => {
                 let (id, _, _, _) = live.swap_remove(i);
-                pick(&s, |d| d.delete(id));
+                pick(&s, vec![WaveOp::DeleteLine { line: id }]);
             }
             2 if !live.is_empty() => {
                 let (id, _, key, _) = &mut live[i];
                 *key = carrier;
-                pick(&s, |d| d.set(*id, PickLine::CARRIER, carrier));
+                pick(&s, vec![WaveOp::SetCarrier { line: *id, carrier }]);
             }
             3 if !live.is_empty() => {
                 let (id, _, _, units) = &mut live[i];
                 *units = value;
-                pick(&s, |d| d.set(*id, PickLine::UNITS, value));
+                pick(
+                    &s,
+                    vec![WaveOp::SetUnits {
+                        line: *id,
+                        units: value,
+                    }],
+                );
             }
             _ => {
-                let id = pick(&s, |d| d.insert(line(owners[owner], carrier)));
+                let id = pick(&s, vec![insert_line_op(owners[owner], carrier)]).lines[0];
                 live.push((id, owner, carrier, 1u64));
             }
         }
         let (_scratch, other) = picking();
-        let fresh = pick(&other, |d| {
-            let fresh = [
-                d.insert(Order { number: 1 })?,
-                d.insert(Order { number: 2 })?,
-            ];
-            for &(_, owner, key, units) in &live {
-                d.insert(PickLine {
-                    units,
-                    ..line(fresh[owner], key)
-                })?;
-            }
-            Ok(fresh)
-        });
+        let fresh_out = pick(
+            &other,
+            vec![WaveOp::SeedTwoOrdersAndLines {
+                lines: live
+                    .iter()
+                    .map(|&(_, owner, carrier, units)| WaveSeedLine {
+                        owner_idx: owner as u8,
+                        carrier,
+                        units,
+                    })
+                    .collect(),
+            }],
+        );
+        let fresh = [fresh_out.orders[0], fresh_out.orders[1]];
         for owner in 0..2 {
             for key in 0..4 {
                 let sum: u64 = live

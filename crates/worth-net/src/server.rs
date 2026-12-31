@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, io::Write, sync::Arc, time::Duration};
 use worth_http::{
     AuthenticatedCaller, Declares, Observed, Query, SlabReactor, WorthProgram, WorthQuery,
 };
-use worth_query_decl::lowering::WorthObservedChannel;
+use worth_query_decl::lowering::{ProgramScope, WorthObservedChannel};
 use worth_query_decl::{EntityId, Timestamp};
 use worth_query_host::{BranchId, Home, Session};
 use worth_query_ops::{OpsHome, OpsSessionExt, ReplicaSite, ReportConnection};
@@ -15,11 +15,11 @@ type Enroll<P> = fn(&Session<P>, Timestamp) -> Result<ReportConnection, worth_qu
 type Mapper = dyn Fn(&[u8]) -> Option<AuthenticatedCaller> + Send + Sync;
 type Standing = dyn Fn(&AuthenticatedCaller, Timestamp) -> bool + Send + Sync;
 
-pub struct WorthNetServer<P> {
+pub struct WorthNetServer<P: ProgramScope> {
     pub(crate) core: SlabReactor<Peer>,
     service: Service<P>,
 }
-struct Service<P> {
+struct Service<P: ProgramScope> {
     home: Home<P>,
     tls: Arc<rustls::ServerConfig>,
     map: Box<Mapper>,

@@ -20,10 +20,15 @@ fn world() -> World {
     let home = open(&RamDisk::new());
     let s = engineer(&home);
     let assembly = assembly(&s);
-    let (part, occurrence) = edit(&s, |w| {
-        let part = define(w, Some(2))?;
-        Ok((part, instantiate(w, assembly, 1, part)?))
-    })
+    let (part, occurrence) = act(
+        &s,
+        DefineAndInstantiate {
+            assembly,
+            size: Some(2),
+            number: 1,
+            release: false,
+        },
+    )
     .unwrap();
     World {
         home,
@@ -35,9 +40,13 @@ fn world() -> World {
 
 impl World {
     fn release(&self, released: bool) -> Result<(), Error> {
-        edit(&self.s, |w| {
-            w.set(self.occurrence, Occurrence::RELEASED, released)
-        })
+        act(
+            &self.s,
+            SetReleased {
+                occurrence: self.occurrence,
+                released,
+            },
+        )
     }
 
     /// The gate refuses `movement`, naming the occurrence, and main and
@@ -89,21 +98,45 @@ fn a_commit_is_judged_from_either_owners_side() {
     }
     resize(&w.s, w.part, Some(3)).unwrap();
     // An edge alone, onto a definition not ready.
-    let other = edit(&w.s, |d| define(d, Some(1))).unwrap();
+    let other = act(
+        &w.s,
+        DefinePart {
+            size: Some(1),
+            recipe: 7,
+        },
+    )
+    .unwrap();
     w.refuses(|s| {
-        edit(s, |d| {
-            d.unrelate::<Instantiates>(w.occurrence, w.part)?;
-            d.relate::<Instantiates>(w.occurrence, other)
-        })
+        act(
+            s,
+            RetargetOcc {
+                occurrence: w.occurrence,
+                old: w.part,
+                new: other,
+            },
+        )
     });
-    w.refuses(|s| edit(s, |d| d.unrelate::<Instantiates>(w.occurrence, w.part)));
+    w.refuses(|s| {
+        act(
+            s,
+            UnrelateOcc {
+                occurrence: w.occurrence,
+                definition: w.part,
+            },
+        )
+    });
     // One commit that both releases it and readies its definition lands.
     w.release(false).unwrap();
     resize(&w.s, w.part, Some(1)).unwrap();
-    edit(&w.s, |d| {
-        d.set(w.occurrence, Occurrence::RELEASED, true)?;
-        d.set(w.part, Definition::SIZE, Some(4))
-    })
+    act(
+        &w.s,
+        ReleaseAndResize {
+            occurrence: w.occurrence,
+            released: true,
+            definition: w.part,
+            size: Some(4),
+        },
+    )
     .unwrap();
 }
 
@@ -173,17 +206,30 @@ fn a_movement_the_projections_do_not_show_is_not_judged() {
     let w = world();
     resize(&w.s, w.part, Some(1)).unwrap();
     let kept = w.s.pin().unwrap().commit();
-    let recipe = |recipe| edit(&w.s, |d| d.set(w.part, Definition::RECIPE, recipe));
+    let recipe = |recipe| {
+        act(
+            &w.s,
+            SetRecipe {
+                definition: w.part,
+                recipe,
+            },
+        )
+    };
     recipe(8).unwrap();
     // The gate refuses any undo it judges here, and the undo does change the
     // summary's row: only in a field its owner keeps to itself.
     w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
     assert_eq!(w.s.pin().unwrap().commit(), kept);
     w.refuses(|s| {
-        edit(s, |d| {
-            d.set(w.part, Definition::RECIPE, 9)?;
-            d.set(w.occurrence, Occurrence::RELEASED, true)
-        })
+        act(
+            s,
+            RecipeAndRelease {
+                definition: w.part,
+                recipe: 9,
+                occurrence: w.occurrence,
+                released: true,
+            },
+        )
     });
 }
 
@@ -194,12 +240,15 @@ fn a_cold_home_still_judges_across_owners() {
     let s = engineer(&home);
     let who = s.principal();
     let assembly = assembly(&s);
-    let (part, occurrence) = edit(&s, |w| {
-        let part = define(w, Some(2))?;
-        let occurrence = instantiate(w, assembly, 1, part)?;
-        w.set(occurrence, Occurrence::RELEASED, true)?;
-        Ok((part, occurrence))
-    })
+    let (part, occurrence) = act(
+        &s,
+        DefineAndInstantiate {
+            assembly,
+            size: Some(2),
+            number: 1,
+            release: true,
+        },
+    )
     .unwrap();
     drop((s, home));
     disk.crash();

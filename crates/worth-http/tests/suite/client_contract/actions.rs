@@ -1,38 +1,20 @@
 use super::*;
-use serde::Serialize;
-
-#[derive(Serialize)]
-struct Receipt {
-    applied: bool,
-    revision: u32,
-}
 
 struct SetFlag;
 impl ActionCodec<SetFlagAction> for SetFlag {
-    type Output = Receipt;
+    type Output = FlagReceipt;
     const JSON: Option<JsonAction<SetFlagAction, Self>> = Some(JsonAction::of());
 }
 impl DescribableActionCodec<SetFlagAction> for SetFlag {
-    fn output() -> JsonRecord<Receipt> {
-        JsonRecord::<Receipt>::default()
+    fn output() -> JsonRecord<FlagReceipt> {
+        JsonRecord::<FlagReceipt>::default()
             .boolean("applied", |receipt| &receipt.applied)
             .u32("revision", |receipt| &receipt.revision)
     }
 }
 
-fn flags(routes: &mut WorthHttpRouter<Bank>, world: &World) -> Test {
-    let account = world.account;
-    routes.conditional_action::<SetFlagAction, SetFlag, Flags, Page>(
-        "/flags",
-        |_| Flags,
-        move |draft, flag| {
-            draft.set(account, Account::CLASS, Some(flag.enabled))?;
-            Ok(Receipt {
-                applied: flag.enabled,
-                revision: flag.revision,
-            })
-        },
-    )?;
+fn flags(routes: &mut WorthHttpRouter<Bank>, _world: &World) -> Test {
+    routes.conditional_action::<SetFlagAction, SetFlag, Flags, Page>("/flags", |_| Flags)?;
     Ok(())
 }
 
@@ -42,32 +24,21 @@ pub(super) fn bank(world: &World) -> Test<WorthHttpRouter<Bank>> {
     Ok(routes)
 }
 
-#[derive(Serialize)]
-struct Wide {
-    signed: i64,
-    unsigned: u64,
-}
+struct Wide;
 impl ActionCodec<WideAction> for Wide {
-    type Output = Self;
+    type Output = WideReceipt;
     const JSON: Option<JsonAction<WideAction, Self>> = Some(JsonAction::of());
 }
 impl DescribableActionCodec<WideAction> for Wide {
-    fn output() -> JsonRecord<Self> {
-        JsonRecord::<Self>::default()
+    fn output() -> JsonRecord<WideReceipt> {
+        JsonRecord::<WideReceipt>::default()
             .i64("signed", |value| &value.signed)
             .u64("unsigned", |value| &value.unsigned)
     }
 }
 
-pub(super) fn wide(routes: &mut WorthHttpRouter<Bank>, world: &World) -> Test {
-    let account = world.account;
-    routes.action::<WideAction, Wide>("/wide", move |draft, value| {
-        draft.set(account, Account::NOTE, value.signed)?;
-        Ok(Wide {
-            signed: value.signed,
-            unsigned: value.unsigned,
-        })
-    })?;
+pub(super) fn wide(routes: &mut WorthHttpRouter<Bank>, _world: &World) -> Test {
+    routes.action::<WideAction, Wide>("/wide")?;
     Ok(())
 }
 
@@ -79,12 +50,8 @@ fn post_and_get_share_a_path_without_order_or_failed_mount_drift() -> Test {
     flags(&mut reversed, &world)?;
     reversed.query::<Flags, Page>("/flags")?;
     reversed.query::<Owners, Page>("/owners")?;
-    assert!(reversed
-        .action::<Deposit, Json>("/flags", |_, value| Ok(value.amount))
-        .is_err());
-    assert!(reversed
-        .action::<SetFlagAction, SetFlag>("bad", |_, _| Err(Error::Invalid))
-        .is_err());
+    assert!(reversed.action::<Deposit, Json>("/flags").is_err());
+    assert!(reversed.action::<SetFlagAction, SetFlag>("bad").is_err());
     let original = original.client_contract()?;
     let reversed = reversed.client_contract()?;
     assert_eq!(original.contract_digest(), reversed.contract_digest());
@@ -130,26 +97,19 @@ fn post_and_get_share_a_path_without_order_or_failed_mount_drift() -> Test {
 fn undeclared_input_and_mismatched_output_cannot_commit() -> Test {
     struct WrongKey;
     impl ActionCodec<SetFlagAction> for WrongKey {
-        type Output = Receipt;
+        type Output = FlagReceipt;
         const JSON: Option<JsonAction<SetFlagAction, Self>> = Some(JsonAction::of());
     }
     impl DescribableActionCodec<SetFlagAction> for WrongKey {
-        fn output() -> JsonRecord<Receipt> {
-            JsonRecord::<Receipt>::default()
+        fn output() -> JsonRecord<FlagReceipt> {
+            JsonRecord::<FlagReceipt>::default()
                 .boolean("wrong", |receipt| &receipt.applied)
                 .u32("revision", |receipt| &receipt.revision)
         }
     }
     let world = open()?;
-    let account = world.account;
     let mut routes = bank(&world)?;
-    routes.action::<SetFlagAction, WrongKey>("/wrong-key", move |draft, flag| {
-        draft.set(account, Account::CLASS, Some(flag.enabled))?;
-        Ok(Receipt {
-            applied: flag.enabled,
-            revision: flag.revision,
-        })
-    })?;
+    routes.action::<SetFlagAction, WrongKey>("/wrong-key")?;
     let server = WorthHttpServer::new(world.home, routes, Auth, HttpLimits::default())?;
     let mut reactor = server.reactor()?;
     let id = reactor.connect(None)?;
@@ -174,21 +134,18 @@ fn undeclared_input_and_mismatched_output_cannot_commit() -> Test {
 
 #[test]
 fn unsigned_output_alone_blocks_typescript_but_not_python() -> Test {
-    #[derive(Serialize)]
-    struct Sequence {
-        next: u64,
+    struct Sequence;
+    impl ActionCodec<AdvanceSequence> for Sequence {
+        type Output = SequenceReceipt;
+        const JSON: Option<JsonAction<AdvanceSequence, Self>> = Some(JsonAction::of());
     }
-    impl ActionCodec<SetFlagAction> for Sequence {
-        type Output = Self;
-        const JSON: Option<JsonAction<SetFlagAction, Self>> = Some(JsonAction::of());
-    }
-    impl DescribableActionCodec<SetFlagAction> for Sequence {
-        fn output() -> JsonRecord<Self> {
-            JsonRecord::<Self>::default().u64("next", |value| &value.next)
+    impl DescribableActionCodec<AdvanceSequence> for Sequence {
+        fn output() -> JsonRecord<SequenceReceipt> {
+            JsonRecord::<SequenceReceipt>::default().u64("next", |value| &value.next)
         }
     }
     let mut routes = WorthHttpRouter::<Bank>::new();
-    routes.action::<SetFlagAction, Sequence>("/advance", |_, _| Ok(Sequence { next: u64::MAX }))?;
+    routes.action::<AdvanceSequence, Sequence>("/advance")?;
     let dir = Output::new("unsigned-output")?;
     let contract = routes.client_contract()?;
     assert!(matches!(
@@ -235,12 +192,7 @@ fn wide_action_refuses_lossy_plans_before_sync() -> Test {
 }
 
 pub(super) fn extra(routes: &mut WorthHttpRouter<Bank>, path: &'static str) -> Test {
-    routes.action::<SetFlagAction, SetFlag>(path, |_, flag| {
-        Ok(Receipt {
-            applied: flag.enabled,
-            revision: flag.revision,
-        })
-    })?;
+    routes.action::<SetFlagAction, SetFlag>(path)?;
     Ok(())
 }
 

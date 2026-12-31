@@ -12,7 +12,7 @@ use worth_http::{
 };
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Rights, Timestamp,
-    WorthAction, WorthEntity, WorthQuery,
+    WorthEntity, WorthQuery,
 };
 use worth_query_host::{Draft, Grant, GrantTarget, HomeId, Pace, Run, Session, SnapshotRead, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
@@ -24,9 +24,33 @@ pub struct Book {
     pub copies: i64,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "shelf.edit", writes(Book))]
-pub struct Edit {}
+#[worth_query_host::action(name = "shelf.seed_books", writes(Book))]
+pub fn seed_books(
+    d: &mut Draft<'_, Shelf, SeedBooks>,
+    count: i64,
+) -> Result<Vec<EntityRef<Book>>, worth_query_host::Error> {
+    (0..count)
+        .map(|copies| d.insert(Book { rank: 1, copies }))
+        .collect()
+}
+
+#[worth_query_host::action(name = "shelf.move_book", writes(Book))]
+pub fn move_book(
+    d: &mut Draft<'_, Shelf, MoveBook>,
+    book: EntityRef<Book>,
+    hidden: bool,
+) -> Result<(), worth_query_host::Error> {
+    d.move_scope(book, if hidden { HIDDEN } else { MAIN_SCOPE })
+}
+
+#[worth_query_host::action(name = "shelf.set_copies", writes(Book::COPIES))]
+pub fn set_copies(
+    d: &mut Draft<'_, Shelf, SetCopies>,
+    book: EntityRef<Book>,
+    copies: i64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(book, Book::COPIES, copies)
+}
 
 /// Four of the books; every one ties on its rank.
 #[derive(Default, WorthQuery)]
@@ -39,8 +63,7 @@ worth_program! {
     pub struct Shelf;
     name: "shelf",
 
-
-    declare: [Book, Edit, Top],
+    declare: [Book, SeedBooks, MoveBook, SetCopies, Top],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -55,19 +78,6 @@ struct World {
     editor: Session<Shelf>,
     /// The books, in entity order.
     books: Vec<EntityRef<Book>>,
-}
-
-fn edit<R>(
-    editor: &Session<Shelf>,
-    mut edit: impl FnMut(&mut Draft<'_, Shelf, Edit>) -> Result<R, worth_query_host::Error>,
-) -> Test<R> {
-    Ok(
-        (editor.act(Run::fresh(editor.principal(), Edit {}), |draft, _| {
-            edit(draft)
-        })?)
-        .executed()?
-        .0,
-    )
 }
 
 fn shelf(count: i64) -> Test<World> {
@@ -93,11 +103,7 @@ fn shelf(count: i64) -> Test<World> {
         }
     }
     let editor = home.session(teller)?;
-    let mut books = edit(&editor, |w| {
-        (0..count)
-            .map(|copies| w.insert(Book { rank: 1, copies }))
-            .collect::<Result<Vec<_>, _>>()
-    })?;
+    let mut books = editor.act(Run::fresh(SeedBooks { count }))?.executed()?.0;
     books.sort_by_key(|book| book.id());
     let mut routes = WorthHttpRouter::<Shelf>::new();
     routes.paced_query::<Top, Auth>("/board", Pace::immediate())?;
@@ -209,7 +215,12 @@ fn a_visible_move_preserves_the_socket_order_through_the_next_patch() -> Test {
     for (at, &book) in w.books.iter().enumerate() {
         let before = fresh(&mut r)?;
         for scope in [HIDDEN, MAIN_SCOPE, HIDDEN] {
-            edit(&w.editor, |d| d.move_scope(book, scope))?;
+            w.editor
+                .act(Run::fresh(MoveBook {
+                    book,
+                    hidden: scope == HIDDEN,
+                }))?
+                .executed()?;
             for stream in [socket, events] {
                 assert!(
                     turn(&mut r, stream, &[])?.is_empty(),
@@ -220,7 +231,12 @@ fn a_visible_move_preserves_the_socket_order_through_the_next_patch() -> Test {
         }
         // Patch the last book on the page.
         let count = 100 + i64::try_from(at)?;
-        edit(&w.editor, |d| d.set(last, Book::COPIES, count))?;
+        w.editor
+            .act(Run::fresh(SetCopies {
+                book: last,
+                copies: count,
+            }))?
+            .executed()?;
         let update = turn(&mut r, socket, &[])?;
         let update = WorthBin::decode(payload(&update)?)?;
         let WorthFrame::Delta { changes, .. } = &update else {
@@ -245,7 +261,7 @@ fn a_visible_move_preserves_the_socket_order_through_the_next_patch() -> Test {
 /// client purges, and the page it subscribes to next is the fresh one.
 #[test]
 fn a_visible_move_under_inherited_rights_closes_the_socket_for_a_fresh_page() -> Test {
-    use super::bank::{create, open, step, ws, Account, Board, Update};
+    use super::bank::{create, open, step, ws, Account, Board, MoveAccountScope};
     let w = open()?;
     let read = Rights::of(&[Ability::Read]);
     let at = GrantTarget::Scope(HIDDEN);
@@ -263,9 +279,10 @@ fn a_visible_move_under_inherited_rights_closes_the_socket_for_a_fresh_page() ->
     let mut r = w.server.reactor()?;
     let (socket, _) = ws(&mut r)?;
     editor
-        .act(Run::fresh(w.teller, Update {}), |d, _| {
-            d.move_scope(first, HIDDEN)
-        })?
+        .act(Run::fresh(MoveAccountScope {
+            account: first,
+            hidden: true,
+        }))?
         .executed()?;
     let mut out = Vec::new();
     assert!(r.step(socket, &[], &mut out)?.closed);

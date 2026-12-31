@@ -2,11 +2,12 @@
 //! credential, issued short tokens by RFC 7523 client credentials, bound
 //! to PQ-mTLS certificates, delegated to by users, and revoked at once.
 use super::{
-    ledger::{end_all, ended, logouts, Ledger, Writer},
-    program::{IdentityStore, Record},
+    ledger::{end_all_gov, ended, logouts, read_family, NonceReader, RecordReader},
+    program::IdentityStore,
     provisioning::propagate,
     records::{
-        bytes, key, Family, Workload, WorkloadCert, DELEGATIONS, REVOKED_WORKLOAD, USED_ASSERTION,
+        bytes, key, Counter, Family, GovCounter, Workload, WorkloadCert, WorkloadDelegations,
+        WorkloadFamily, DELEGATIONS, REVOKED_WORKLOAD, USED_ASSERTION, WORKLOAD_NAME,
     },
     revocation::Login,
     roster::enlist,
@@ -23,11 +24,12 @@ use crate::{
     CertFingerprint, Error, HybridVerifyingKey, WorkloadCredential, WorkloadKind,
     WorkloadRegistration, WorkloadSpec,
 };
+use aws_lc_rs::digest::{digest, SHA256};
 use std::collections::BTreeSet;
 use worth_http::AuthenticatedCaller;
-use worth_query_decl::{Ability, BoundedString, PurposeId, Rights, Timestamp};
-use worth_query_host::{Draft, Grant, GrantTarget, MAIN};
-use worth_query_ops::OpsDraftAdvancedExt;
+use worth_query_decl::{Ability, BoundedString, InlineBytes, PurposeId, Rights, Timestamp};
+use worth_query_host::{Draft, Grant, GrantTarget, Run, MAIN};
+use worth_query_ops::{OpsDraftAdvancedExt, OpsGovernanceWriteExt};
 
 /// A workload's access token and its expiry.
 // v2-guard: plain-data
@@ -35,6 +37,152 @@ use worth_query_ops::OpsDraftAdvancedExt;
 pub struct WorkloadToken {
     pub access: String,
     pub expires_at: Timestamp,
+}
+
+fn read_workload<L>(ledger: &mut L, name: &str) -> Result<Workload, Error>
+where
+    L: RecordReader<Workload>,
+{
+    let workload: Option<Workload> = ledger.read_rec(&key(name.as_bytes())?)?;
+    workload.ok_or(Error::ClientRefused)
+}
+
+fn read_standing_workload<L>(ledger: &mut L, name: &str) -> Result<Workload, Error>
+where
+    L: RecordReader<Workload> + NonceReader,
+{
+    let workload = read_workload(ledger, name)?;
+    if ledger.spent(REVOKED_WORKLOAD, name.as_bytes())? {
+        return Err(Error::WorkloadRevoked);
+    }
+    Ok(workload)
+}
+
+fn registered_active<A>(
+    w: &mut Draft<'_, IdentityStore, A>,
+    principal_key: &[u8],
+) -> Result<bool, Error> {
+    require_active(w, principal_key).map(|()| true)
+}
+
+#[worth_query_host::action(
+    name = "worth.sso.delegate_workload",
+    reads(Workload, WorkloadFamily, Counter, GovCounter),
+    writes(Family, WorkloadDelegations)
+)]
+pub(crate) fn delegate_workload_action(
+    w: &mut Draft<'_, IdentityStore, DelegateWorkloadAction>,
+    workload_name: BoundedString<WORKLOAD_NAME>,
+    user_family: InlineBytes<16>,
+    delegation_id: InlineBytes<16>,
+    until: Timestamp,
+) -> Result<[u8; 16], Error> {
+    let now = w.now()?;
+    let workload = read_standing_workload(w, workload_name.as_str())?;
+    let user = read_family(w, user_family.as_bytes())?.ok_or(Error::UnknownGrant)?;
+    if !Login::Held(&user).stands(w, now, registered_active)? {
+        return Err(Error::FamilyRevoked);
+    }
+    if until <= now || until > user.refresh_expires_at {
+        return Err(Error::SessionRefused);
+    }
+    let existing = w
+        .record::<WorkloadDelegations>(&workload.name)?
+        .map(|d| d.delegations)
+        .unwrap_or_default();
+    let mut standing = BTreeSet::new();
+    for held in &existing {
+        if let Some(family) = read_family(w, held.as_bytes())?
+            && Login::Held(&family).stands(w, now, |_, _| Ok(true))?
+        {
+            standing.insert(held.clone());
+        }
+    }
+    if standing.len() >= DELEGATIONS {
+        return Err(Error::WorkloadRefused);
+    }
+    standing.insert(delegation_id.clone());
+    let logout = logouts(user.subject.as_bytes()).count(w)?;
+    w.put_record(Family {
+        family: delegation_id.clone(),
+        subject: user.subject,
+        generation: 0,
+        refresh: bytes(&[0; 48])?,
+        purpose: Some(workload.purpose),
+        audience: workload.audience,
+        logout,
+        ttl: workload.ttl,
+        refresh_expires_at: until,
+    })?;
+    w.put_record(WorkloadDelegations {
+        workload: workload.name,
+        delegations: standing,
+    })?;
+    delegation_id
+        .as_bytes()
+        .try_into()
+        .map_err(|_| Error::WorkloadRefused)
+}
+
+#[worth_query_host::action(
+    name = "worth.sso.issue_workload_token",
+    reads(Workload, WorkloadDelegations, WorkloadFamily, Counter, GovCounter),
+    writes(Family)
+)]
+pub(crate) fn issue_workload_token_action(
+    w: &mut Draft<'_, IdentityStore, IssueWorkloadTokenAction>,
+    workload_name: BoundedString<WORKLOAD_NAME>,
+    used_jti_digest: InlineBytes<32>,
+    delegation: Option<InlineBytes<16>>,
+    token_jti: InlineBytes<16>,
+) -> Result<TokenClaims, Error> {
+    let now = w.now()?;
+    let client_id = workload_name.as_str();
+    let workload = read_standing_workload(w, client_id)?;
+    let principal = principal_key(client_id);
+    require_active(w, &principal)?;
+    if !w.spend_nonce(USED_ASSERTION, used_jti_digest.as_bytes())? {
+        return Err(Error::AssertionReplayed);
+    }
+    let id = match &delegation {
+        Some(id) => {
+            let held = w
+                .record::<WorkloadDelegations>(&workload.name)?
+                .map(|d| d.delegations)
+                .unwrap_or_default();
+            if held.contains(id) {
+                id.clone()
+            } else {
+                return Err(Error::FamilyRevoked);
+            }
+        }
+        None => workload.family.clone(),
+    };
+    let family = read_family(w, id.as_bytes())?.ok_or(Error::UnknownGrant)?;
+    if !Login::Held(&family).stands(w, now, registered_active)? {
+        return Err(Error::FamilyRevoked);
+    }
+    let on_behalf_of = delegation.map(|_| OnBehalfOf {
+        subject: family.subject.as_bytes().into(),
+        until: family.refresh_expires_at,
+    });
+    let jti: [u8; 16] = token_jti
+        .as_bytes()
+        .try_into()
+        .map_err(|_| Error::WorkloadRefused)?;
+    Ok(TokenClaims {
+        principal_key: principal,
+        purpose: Some(PurposeId::new(workload.purpose)),
+        audience: workload.audience.as_str().into(),
+        session_id: family_id(&family),
+        sign_outs: family.logout,
+        expires_at: after(now, workload.ttl)?.min(family.refresh_expires_at),
+        workload: Some(WorkloadClaims {
+            workload_id: client_id.into(),
+            jti,
+            on_behalf_of,
+        }),
+    })
 }
 
 impl IdentityHome {
@@ -75,7 +223,7 @@ impl IdentityHome {
         // name taken or revoked is refused before anything is registered.
         let (principal, _) = self.0.home.govern(|g| {
             let revoked = g.spent(REVOKED_WORKLOAD, name.as_bytes())?;
-            let held = g.read::<Workload>(&key(name.as_bytes())?)?;
+            let held = g.record::<Workload>(&key(name.as_bytes())?)?;
             if adopt && revoked {
                 return Err(Error::WorkloadRevoked);
             }
@@ -92,14 +240,14 @@ impl IdentityHome {
             }
             let taken = held.is_some() || revoked;
             let bound = match &certificate {
-                Some(print) => g.read::<WorkloadCert>(&key(print.as_bytes())?)?.is_some(),
+                Some(print) => g.record::<WorkloadCert>(&key(print.as_bytes())?)?.is_some(),
                 None => false,
             };
             if taken || bound {
                 return Err(Error::WorkloadRefused);
             }
             let logout = logouts(&principal_key).count(g)?;
-            g.put(Family {
+            g.put_record(WorkloadFamily {
                 family: family.clone(),
                 subject: bytes(&principal_key)?,
                 generation: 0,
@@ -112,9 +260,9 @@ impl IdentityHome {
             })?;
             if let Some(print) = &certificate {
                 let (fingerprint, name) = (print.clone(), name.clone());
-                g.put(WorkloadCert { fingerprint, name })?;
+                g.put_record(WorkloadCert { fingerprint, name })?;
             }
-            g.put(Workload {
+            g.put_record(Workload {
                 name: name.clone(),
                 kind: spec.kind.code(),
                 ml_dsa_65: ml_dsa_65.clone(),
@@ -124,7 +272,6 @@ impl IdentityHome {
                 audience: audience.clone(),
                 ttl,
                 family: family.clone(),
-                delegations: BTreeSet::new(),
             })?;
             let principal = g.set_principal(&principal_key, true)?;
             if spec.kind == WorkloadKind::Service {
@@ -159,19 +306,22 @@ impl IdentityHome {
             .home
             .govern(|g| {
                 let now = g.now()?;
-                let workload = self.workload(g, name)?;
-                if !g.spend(REVOKED_WORKLOAD, name.as_bytes())? {
+                let workload = read_workload(g, name)?;
+                if !g.spend_nonce(REVOKED_WORKLOAD, name.as_bytes())? {
                     return Ok(());
                 }
+                let delegations = g
+                    .record::<WorkloadDelegations>(&workload.name)?
+                    .map(|d| d.delegations)
+                    .unwrap_or_default();
                 let mut families = Vec::new();
-                for id in std::iter::once(&workload.family).chain(&workload.delegations) {
-                    let family = g.read::<Family>(&key(id.as_bytes())?)?;
-                    let family = family.ok_or(Error::UnknownGrant)?;
+                for id in std::iter::once(&workload.family).chain(&delegations) {
+                    let family = read_family(g, id.as_bytes())?.ok_or(Error::UnknownGrant)?;
                     if !ended(g, &family)? {
                         families.push(family);
                     }
                 }
-                end_all(g, &families, now)?;
+                end_all_gov(g, &families, now)?;
                 let principal_key = principal_key(name);
                 enlist(g, &principal_key)?;
                 g.set_principal(&principal_key, false)?;
@@ -192,45 +342,16 @@ impl IdentityHome {
         until: Timestamp,
     ) -> Result<[u8; 16], Error> {
         let id = draw_family_id()?;
-        self.act(|w| {
-            let now = self.now()?;
-            let mut workload = self.standing_workload(w, name)?;
-            let user = w.read::<Family>(&key(&user_family)?)?;
-            let user = user.ok_or(Error::UnknownGrant)?;
-            if !Login::Held(&user).stands(w, now, registered_active)? {
-                return Err(Error::FamilyRevoked);
-            }
-            if until <= now || until > user.refresh_expires_at {
-                return Err(Error::SessionRefused);
-            }
-            let mut standing = BTreeSet::new();
-            for held in &workload.delegations {
-                if let Some(family) = w.read::<Family>(&key(held.as_bytes())?)?
-                    && Login::Held(&family).stands(w, now, |_, _| Ok(true))?
-                {
-                    standing.insert(held.clone());
-                }
-            }
-            if standing.len() >= DELEGATIONS {
-                return Err(Error::WorkloadRefused);
-            }
-            standing.insert(bytes(&id)?);
-            let logout = logouts(user.subject.as_bytes()).count(w)?;
-            w.put_record(Family {
-                family: bytes(&id)?,
-                subject: user.subject.clone(),
-                generation: 0,
-                refresh: bytes(&[0; 48])?,
-                purpose: Some(workload.purpose),
-                audience: workload.audience.clone(),
-                logout,
-                ttl: workload.ttl,
-                refresh_expires_at: until,
-            })?;
-            workload.delegations = standing;
-            w.put_record(workload)?;
-            Ok(id)
-        })
+        Ok(self
+            .session()?
+            .act(Run::fresh(DelegateWorkloadAction {
+                workload_name: BoundedString::new(name).map_err(|_| Error::ClientRefused)?,
+                user_family: bytes(&user_family)?,
+                delegation_id: bytes(&id)?,
+                until,
+            }))?
+            .executed()?
+            .0)
     }
 
     /// Exchanges a workload's client assertion, signed for
@@ -247,7 +368,7 @@ impl IdentityHome {
         let assertion = UnverifiedAssertion::parse(assertion)?;
         let client_id = assertion.issuer().to_owned();
         let client_id = client_id.as_str();
-        let registered = self.workload(&mut self.session()?, client_id)?;
+        let registered = read_workload(&mut self.session()?, client_id)?;
         let (Some(ml_dsa_65), Some(ed25519)) = (&registered.ml_dsa_65, &registered.ed25519) else {
             return Err(Error::ClientRefused);
         };
@@ -255,42 +376,17 @@ impl IdentityHome {
         let jti = (assertion.verify(&verifying, client_id, token_endpoint, self.now()?)?).jti;
         let token_jti = draw_family_id()?;
         let used = [client_id.as_bytes(), &[0], &jti].concat();
-        let claims = self.act(|w| {
-            let now = self.now()?;
-            let workload = self.standing_workload(w, client_id)?;
-            let principal = principal_key(client_id);
-            require_active(w, &principal)?;
-            if !w.spend_nonce(USED_ASSERTION, &used)? {
-                return Err(Error::AssertionReplayed);
-            }
-            let id = match delegation {
-                Some(id) if workload.delegations.contains(&bytes(&id)?) => bytes(&id)?,
-                Some(_) => return Err(Error::FamilyRevoked),
-                None => workload.family.clone(),
-            };
-            let family = w.read::<Family>(&key(id.as_bytes())?)?;
-            let family = family.ok_or(Error::UnknownGrant)?;
-            if !Login::Held(&family).stands(w, now, registered_active)? {
-                return Err(Error::FamilyRevoked);
-            }
-            let on_behalf_of = delegation.map(|_| OnBehalfOf {
-                subject: family.subject.as_bytes().into(),
-                until: family.refresh_expires_at,
-            });
-            Ok(TokenClaims {
-                principal_key: principal,
-                purpose: Some(PurposeId::new(workload.purpose)),
-                audience: workload.audience.as_str().into(),
-                session_id: family_id(&family),
-                sign_outs: family.logout,
-                expires_at: after(now, workload.ttl)?.min(family.refresh_expires_at),
-                workload: Some(WorkloadClaims {
-                    workload_id: client_id.into(),
-                    jti: token_jti,
-                    on_behalf_of,
-                }),
-            })
-        })?;
+        let used_digest = digest(&SHA256, &used);
+        let claims = self
+            .session()?
+            .act(Run::fresh(IssueWorkloadTokenAction {
+                workload_name: BoundedString::new(client_id).map_err(|_| Error::ClientRefused)?,
+                used_jti_digest: bytes(used_digest.as_ref())?,
+                delegation: delegation.map(|d| bytes(&d)).transpose()?,
+                token_jti: bytes(&token_jti)?,
+            }))?
+            .executed()?
+            .0;
         Ok(WorkloadToken {
             access: encode(&self.0.ring, &claims)?,
             expires_at: claims.expires_at,
@@ -304,11 +400,10 @@ impl IdentityHome {
     pub fn workload_for_certificate(&self, der: &[u8]) -> Option<AuthenticatedCaller> {
         let mut session = self.session().ok()?;
         let print = CertFingerprint::of(der).to_bytes();
-        let bound = session.read::<WorkloadCert>(&key(&print).ok()?).ok()??;
+        let bound: WorkloadCert = session.read_rec(&key(&print).ok()?).ok()??;
         let name = std::str::from_utf8(bound.name.as_bytes()).ok()?;
-        let workload = self.standing_workload(&mut session, name).ok()?;
-        let family = key(workload.family.as_bytes()).ok()?;
-        let family = session.read::<Family>(&family).ok()??;
+        let workload = read_standing_workload(&mut session, name).ok()?;
+        let family = read_family(&mut session, workload.family.as_bytes()).ok()??;
         let now = self.now().ok()?;
         let stands = Login::Held(&family).stands(&mut session, now, |_, key| self.is_active(key));
         stands.ok()?.then(|| AuthenticatedCaller {
@@ -319,29 +414,4 @@ impl IdentityHome {
             standing: None,
         })
     }
-
-    /// Workload `name`, whether or not it was revoked.
-    fn workload(&self, ledger: &mut impl Ledger, name: &str) -> Result<Workload, Error> {
-        let workload = ledger.read::<Workload>(&key(name.as_bytes())?)?;
-        workload.ok_or(Error::ClientRefused)
-    }
-
-    /// Workload `name`, refused once its revocation nonce is spent, which
-    /// a restore re-applies even when it rewinds the record.
-    fn standing_workload(&self, ledger: &mut impl Ledger, name: &str) -> Result<Workload, Error> {
-        let workload = self.workload(ledger, name)?;
-        if ledger.spent(REVOKED_WORKLOAD, name.as_bytes())? {
-            return Err(Error::WorkloadRevoked);
-        }
-        Ok(workload)
-    }
-}
-
-/// Refuses a principal that is not active with its own reason, and joins
-/// its standing to the attempt's reads.
-fn registered_active(
-    w: &mut Draft<'_, IdentityStore, Record>,
-    principal_key: &[u8],
-) -> Result<bool, Error> {
-    require_active(w, principal_key).map(|()| true)
 }

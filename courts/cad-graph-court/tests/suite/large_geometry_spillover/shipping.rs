@@ -21,9 +21,9 @@ use worth_query_ops::{
 };
 
 use super::program::{
-    config, config_of, edit, open, principal, scratch, solvers, sweep, sweep_solid, wrap_cut,
-    wrap_cut_solid, Operations, Parts, SweepFeature, SweepSolver, WrapCutFeature, WrapCutSolver,
-    ENGINEER, HOME, MIB, SWEEP, WRAP_CUT,
+    config, config_of, open, principal, scratch, solvers, sweep_solid, wrap_cut_solid, Operations,
+    Parts, SweepFeature, SweepSolver, WrapCutFeature, WrapCutSolver, ENGINEER, HOME, MIB, SWEEP,
+    WRAP_CUT,
 };
 
 const RESTORED: HomeId = HomeId::from_bytes([0xCC; 16]);
@@ -41,8 +41,21 @@ impl Solids {
     fn draw(home: &Home<Parts>, who: EntityId) -> Self {
         let session = home.session(who).unwrap();
         Self {
-            sweep: edit(&session, |d| d.insert(sweep("sweep_3"))).unwrap(),
-            cut: edit(&session, |d| d.insert(wrap_cut("wrap_cut_34", 34))).unwrap(),
+            sweep: super::program::run_action(
+                &session,
+                super::program::InsertSweep {
+                    name: super::program::text("sweep_3"),
+                },
+            )
+            .unwrap(),
+            cut: super::program::run_action(
+                &session,
+                super::program::InsertWrapCut {
+                    name: super::program::feature_name("wrap_cut_34"),
+                    slots: 34,
+                },
+            )
+            .unwrap(),
             revision: 0,
         }
     }
@@ -51,10 +64,14 @@ impl Solids {
         self.revision += 1;
         let session = home.session(who).unwrap();
         let (part, cut, revision) = (self.sweep, self.cut, self.revision);
-        edit(&session, |d| {
-            d.set(part, SweepFeature::REVISION, revision)?;
-            d.set(cut, WrapCutFeature::REVISION, revision)
-        })
+        super::program::run_action(
+            &session,
+            super::program::ReviseBoth {
+                sweep: part,
+                cut,
+                revision,
+            },
+        )
         .unwrap();
     }
 

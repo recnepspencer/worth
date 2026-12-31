@@ -13,14 +13,15 @@ use worth_jobs::{
 };
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{Ability, PurposeId, Rights, Timestamp};
-use worth_query_host::{Grant, GrantTarget, Run, SnapshotRead, MAIN};
+use worth_query_host::{Grant, GrantTarget, SnapshotRead, MAIN};
 use worth_query_open::ManualClock;
 use worth_sso::{WorkloadKind, WorkloadSpec};
 use worth_value::{Clock, MonotonicInstant};
 
-use super::plugin_mart::{Orders, Vault};
+use super::plugin_mart::Orders;
 use super::plugin_world::{
-    key, spec, ShipOrder, SyncOrder, Synced, Test, World, ENDPOINT, ERP, SHIPPING, VAULT,
+    key, spec, FileOrder, FileVault, ShipOrder, SyncOrder, Test, World, ENDPOINT, ERP, SHIPPING,
+    VAULT,
 };
 
 /// The workload name plugin `erp` takes in the market's home.
@@ -213,9 +214,7 @@ fn restricted_fields_open_only_for_the_plugins_purpose_and_both_halves_are_revok
         assert_eq!(grant.purpose(), sensitive.then_some(ERP), "{grant:?}");
     }
     let session = PluginHost::open_session(&w.home, plugin.installed.plugin_id())?;
-    let row = session.act(Run::fresh(session.principal(), Synced {}), |d, _| {
-        Ok(d.in_scope(VAULT).insert(Vault { owner: 1, code: 42 })?)
-    })?;
+    let row = session.act(FileVault { owner: 1, code: 42 })?;
     assert_eq!(session.pin()?.view(row)?.code.present(), Some(42));
     // Granted the rows of the branch for every purpose, it enters and reads
     // them for another one too: the field alone stays withheld there.
@@ -262,9 +261,7 @@ fn a_plugins_principal_reads_nothing_for_another_purpose() -> Test {
     let w = World::new()?;
     let erp = w.install("erp", ERP, 0x4552_5001)?;
     let session = PluginHost::open_session(&w.home, erp.installed.plugin_id())?;
-    session.act(Run::fresh(session.principal(), Synced {}), |d, _| {
-        super::plugin_world::land(d, &order(7, 1))
-    })?;
+    session.act(FileOrder { order: 7, seq: 1 })?;
     let principal = erp.installed.principal();
     let rows = |purpose| -> Test<usize> {
         let session = w.home.session(principal)?.with_purpose(purpose);
@@ -334,14 +331,8 @@ fn a_session_opened_before_a_suspension_neither_reads_nor_acts_after_it() -> Tes
     session.pin()?;
     PluginHost::suspend(&w.home, &w.idp, erp.installed.plugin_id())?;
     assert!(session.pin().is_err());
-    let acted = session.act(Run::fresh(session.principal(), Synced {}), |d, _| {
-        super::plugin_world::land(d, &order(1, 1))
-    });
+    let acted = session.act(FileOrder { order: 1, seq: 1 });
     assert!(acted.is_err());
     assert_eq!(w.orders()?, []);
     Ok(())
-}
-
-fn order(order: u64, seq: u64) -> super::plugin_mart::OrderSeq {
-    super::plugin_mart::OrderSeq { order, seq }
 }

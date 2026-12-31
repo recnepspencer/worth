@@ -16,8 +16,8 @@ use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::Disclosed;
 
 use super::fixture::{
-    clock, config, config_at, edit, grant, open_on, part, plan_home, planner, principal, task,
-    Edit, Part, Plan, EDITOR, OWNER, SCOPE, VIEWER,
+    clock, config, config_at, edit, grant, open_on, plan_home, planner, principal, text, Part,
+    Plan, PlanEdit, PlanOp, PlanOps, PlanRace, TextKey, EDITOR, OWNER, SCOPE, VIEWER,
 };
 use super::release_refusals::at_release;
 
@@ -71,16 +71,23 @@ fn coverage_needs_branch_and_scope_rights_and_follows_transitive_memberships() {
 
 #[test]
 fn an_entity_deny_withholds_certification_in_both_worlds_even_from_the_owner() {
-    let id = EntityRef::<Part>::keyed(SCOPE, b"identical target");
+    let id = EntityRef::<Part>::keyed(SCOPE, &TextKey(text("identical target"))).unwrap();
     for exists in [true, false] {
         let home = open_on(RamMedia::new(&RamDisk::new()), config());
         let owner = principal(&home, "owner", OWNER);
         let s = home.session(owner).unwrap();
         if exists {
             let (placed, _) = s
-                .act(worth_query_host::Run::fresh(owner, Edit {}), |w, _| {
-                    w.insert_keyed(b"identical target", part("hidden", 1, 2))
-                })
+                .act(worth_query_host::Run::fresh(
+                    crate::suite::fixture::InsertPartKeyed {
+                        scope: None,
+                        key: crate::suite::fixture::text("identical target"),
+                        name: crate::suite::fixture::text("hidden"),
+                        x: 1,
+                        y: 2,
+                        pause: false,
+                    },
+                ))
                 .unwrap()
                 .executed()
                 .unwrap();
@@ -159,17 +166,24 @@ fn a_delegated_sensitive_field_and_coverage_have_the_same_window_purpose_and_cei
         RamMedia::new(&RamDisk::new()),
         config_at(clock.clone()),
     )
+    .provide(PlanRace::default())
     .open()
     .unwrap()
     .0;
     let owner = planner(&home, "owner", OWNER);
-    let order = edit(&owner, |w| {
-        w.insert(super::fixture::ChangeOrder {
-            open: true,
-            risk: 17,
-        })
-    })
-    .unwrap();
+    let order = edit(
+        &owner,
+        PlanEdit {
+            batch: PlanOps {
+                ops: vec![PlanOp::InsertChangeOrder {
+                    open: true,
+                    risk: 17,
+                }],
+            },
+        },
+    )
+    .unwrap()
+    .orders[0];
     let who = principal(&home, "reader", VIEWER);
     grant(&home, ("sensitive", who), &[ReadSensitive], Branch(MAIN));
     let purpose = PurposeId::new(7);
@@ -229,6 +243,7 @@ fn historical_reads_keep_the_scope_after_its_last_grant_is_revoked_and_reopened(
     let disk = RamDisk::new();
     let open = || {
         worth_query_open::HomeBuilder::<Plan>::new(RamMedia::new(&disk), config())
+            .provide(PlanRace::default())
             .open()
             .unwrap()
             .0
@@ -238,9 +253,30 @@ fn historical_reads_keep_the_scope_after_its_last_grant_is_revoked_and_reopened(
         let s = planner(&home, "signer", OWNER);
         let who = s.principal();
         grant(&home, ("elsewhere", who), EDITOR, Scope(OTHER));
-        let row = edit(&s, |w| w.in_scope(OTHER).insert(task("past", false))).unwrap();
+        let row = edit(
+            &s,
+            PlanEdit {
+                batch: PlanOps {
+                    ops: vec![PlanOp::InsertTaskInScope {
+                        scope: OTHER.get(),
+                        title: text("past"),
+                        done: false,
+                    }],
+                },
+            },
+        )
+        .unwrap()
+        .tasks[0];
         let commit = s.pin().unwrap().commit();
-        edit(&s, |w| w.delete(row)).unwrap();
+        edit(
+            &s,
+            PlanEdit {
+                batch: PlanOps {
+                    ops: vec![PlanOp::DeleteTask { task: row }],
+                },
+            },
+        )
+        .unwrap();
         let historical = s
             .pin_at(worth_query_host::PinTarget::Commit(commit))
             .unwrap();
@@ -270,12 +306,46 @@ fn historical_reads_keep_the_scope_after_its_last_grant_is_revoked_and_reopened(
 fn an_entity_write_cannot_place_a_row_beyond_the_governed_scopes() {
     let home = plan_home();
     let s = planner(&home, "owner", OWNER);
-    let row = edit(&s, |w| w.insert(task("task", false))).unwrap();
+    let row = edit(
+        &s,
+        PlanEdit {
+            batch: PlanOps {
+                ops: vec![PlanOp::InsertTask {
+                    title: text("task"),
+                    done: false,
+                }],
+            },
+        },
+    )
+    .unwrap()
+    .tasks[0];
     grant(&home, ("entity", s.principal()), &[Write], Entity(row.id()));
-    assert!(edit(&s, |w| w.move_scope(row, OTHER)).is_err());
+    assert!(edit(
+        &s,
+        PlanEdit {
+            batch: PlanOps {
+                ops: vec![PlanOp::MoveTaskScope {
+                    task: row,
+                    scope: OTHER.get(),
+                }],
+            },
+        },
+    )
+    .is_err());
     assert!(s.has_unrestricted_read_disclosure().unwrap());
     grant(&home, ("declare", s.principal()), VIEWER, Scope(OTHER));
-    edit(&s, |w| w.move_scope(row, OTHER)).unwrap();
+    edit(
+        &s,
+        PlanEdit {
+            batch: PlanOps {
+                ops: vec![PlanOp::MoveTaskScope {
+                    task: row,
+                    scope: OTHER.get(),
+                }],
+            },
+        },
+    )
+    .unwrap();
     assert!(!s.has_unrestricted_read_disclosure().unwrap());
 }
 

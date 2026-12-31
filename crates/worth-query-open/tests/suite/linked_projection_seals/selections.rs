@@ -24,31 +24,29 @@ pub struct Fallback;
 fn a_resolved_clear_cannot_publish_the_other_branches_replacement_edge() -> Test {
     let home = open(&RamDisk::new())?;
     let s = member(&home, true)?;
-    let bundle = |manifest| Bundle {
-        manifest,
-        internal: 0,
-        revision: 1,
-    };
-    let (id, a, b) = edit(&s, |d| {
-        Ok((
-            d.insert(Selection {
-                selected: None,
-                fallback: None,
-            })?,
-            d.insert(bundle(1))?,
-            d.insert(bundle(2))?,
-        ))
-    })?;
-    edit(&s, |d| d.set(id, Selection::SELECTED, Some(a)))?;
+    let (id, a, b) = act(&s, SeedSelection {})?;
+    act(
+        &s,
+        SetSelection {
+            id,
+            selected: Some(a),
+        },
+    )?;
     assert!(s.pin()?.edge::<Selected>(id, a)?);
     assert!(!s.pin()?.edge::<Fallback>(id, a)?);
     let birth = s.pin()?.commit();
     let branches = s.branches();
     let fork = branches.create("cleared")?;
     branches.switch(fork)?;
-    edit(&s, |d| d.set(id, Selection::SELECTED, None))?;
+    act(&s, SetSelection { id, selected: None })?;
     branches.switch(MAIN)?;
-    edit(&s, |d| d.set(id, Selection::SELECTED, Some(b)))?;
+    act(
+        &s,
+        SetSelection {
+            id,
+            selected: Some(b),
+        },
+    )?;
     let replacement = s.pin()?.commit();
     let undo = branches.create("reverts")?;
     branches.switch(undo)?;

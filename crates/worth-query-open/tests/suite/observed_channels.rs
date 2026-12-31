@@ -5,12 +5,15 @@ mod authority;
 mod branches;
 mod publication;
 
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 use std::time::Duration;
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Timestamp,
-    WorthAction, WorthEntity, WorthObservedChannel,
+    WorthBinaryValue, WorthEntity, WorthObservedChannel,
 };
 use worth_query_host::{Acted, Error, Home, HomeId, Run, RunKey, Session, SnapshotRead, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
@@ -25,7 +28,7 @@ use super::fixture::{clock, entrant, principal, text, HOME, OWNER};
     max_bytes = 64,
     stale_after_micros = 15_000_000
 )]
-struct Health {
+pub(super) struct Health {
     free_millis: u32,
     ready: bool,
 }
@@ -48,18 +51,117 @@ struct Label(BoundedString<32>);
 
 #[derive(WorthEntity)]
 #[worth(name = "cell.worker", principal)]
-struct Worker {
+pub(super) struct Worker {
     allocated: u32,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "cell.assign", writes(Worker))]
-struct Assign {}
+#[derive(Clone, Default)]
+pub(super) struct CellHooks {
+    pub(super) on_after_require: Arc<Mutex<Option<Box<dyn FnMut() -> Result<(), Error> + Send>>>>,
+    pub(super) saw_disclosed: Arc<AtomicBool>,
+}
+
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "cell.assign_op")]
+#[repr(u8)]
+pub(super) enum AssignOp {
+    PlaceWorker {
+        who_bytes: [u8; 16],
+    } = 1,
+    AssignFromHealth {
+        row: EntityRef<Worker>,
+        write: bool,
+        run_hook: bool,
+    } = 2,
+    RequireHealth {
+        subject_bytes: [u8; 16],
+        run_hook_before: bool,
+        run_hook_after: bool,
+    } = 3,
+    DeleteWorker {
+        row: EntityRef<Worker>,
+    } = 4,
+    SetAllocated {
+        row: EntityRef<Worker>,
+        value: u32,
+    } = 5,
+    CheckLabelAndHealth {
+        row: EntityRef<Worker>,
+    } = 6,
+    Panic = 7,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct AssignOut {
+    pub(super) worker: Option<EntityRef<Worker>>,
+    pub(super) health: Option<Health>,
+}
+
+#[worth_query_host::action(name = "cell.assign", reads(Health, Label), writes(Worker), with = CellHooks)]
+fn assign(
+    d: &mut worth_query_host::Draft<'_, Cell, Assign>,
+    hooks: &CellHooks,
+    op: AssignOp,
+) -> Result<AssignOut, Error> {
+    let mut out = AssignOut::default();
+    match op {
+        AssignOp::PlaceWorker { who_bytes } => {
+            let who = EntityId::from_le_bytes(who_bytes);
+            out.worker = Some(d.place_principal(who, Worker { allocated: 0 })?);
+        }
+        AssignOp::AssignFromHealth {
+            row,
+            write,
+            run_hook,
+        } => {
+            let report = d.require_fresh::<Health>(row.id())?;
+            if write {
+                d.set(row, Worker::ALLOCATED, report.free_millis)?;
+            }
+            if run_hook && let Some(ref mut f) = *hooks.on_after_require.lock().unwrap() {
+                f()?;
+            }
+            out.health = Some(report);
+        }
+        AssignOp::RequireHealth {
+            subject_bytes,
+            run_hook_before,
+            run_hook_after,
+        } => {
+            if run_hook_before && let Some(ref mut f) = *hooks.on_after_require.lock().unwrap() {
+                f()?;
+            }
+            let report = d.require_fresh::<Health>(EntityId::from_le_bytes(subject_bytes))?;
+            hooks.saw_disclosed.store(true, Ordering::SeqCst);
+            if run_hook_after && let Some(ref mut f) = *hooks.on_after_require.lock().unwrap() {
+                f()?;
+            }
+            out.health = Some(report);
+        }
+        AssignOp::DeleteWorker { row } => {
+            d.delete(row)?;
+        }
+        AssignOp::SetAllocated { row, value } => {
+            d.set(row, Worker::ALLOCATED, value)?;
+        }
+        AssignOp::CheckLabelAndHealth { row } => {
+            let a = d.require_fresh::<Label>(row.id())?;
+            let b = d.require_fresh::<Health>(row.id())?;
+            assert_eq!(a, d.require_fresh::<Label>(row.id())?);
+            if let Some(ref mut f) = *hooks.on_after_require.lock().unwrap() {
+                f()?;
+            }
+            d.set(row, Worker::ALLOCATED, b.free_millis)?;
+        }
+        AssignOp::Panic => panic!("replayed body"),
+    }
+    Ok(out)
+}
 
 worth_program! {
     struct Cell;
     name: "cell.program",
-
+    resources: [CellHooks],
     declare: [Health, Label, Worker, Assign],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -74,6 +176,7 @@ fn config(id: HomeId, clock: &Arc<ManualClock>) -> HomeConfig {
 struct World {
     disk: RamDisk,
     clock: Arc<ManualClock>,
+    hooks: CellHooks,
     home: Home<Cell>,
     planner: Session<Cell>,
     worker: Session<Cell>,
@@ -89,22 +192,28 @@ impl World {
 
     fn with_clock(clock: Arc<ManualClock>, authority: Arc<dyn worth_query_open::Clock>) -> Self {
         let disk = RamDisk::new();
+        let hooks = CellHooks::default();
         let config = HomeConfig::new(HOME, authority, CursorKey::new([7; 32]));
         let home = worth_query_open::HomeBuilder::<Cell>::new(RamMedia::new(&disk), config)
+            .provide(hooks.clone())
             .open()
             .unwrap()
             .0;
         let planner = home.session(principal(&home, "planner", OWNER)).unwrap();
         let worker = home.session(entrant(&home, "worker")).unwrap();
-        let (row, receipt) = planner
-            .act(Run::fresh(planner.principal(), Assign {}), |d, _| {
-                d.place_principal(worker.principal(), Worker { allocated: 0 })
-            })
+        let (out, receipt) = planner
+            .act(Run::fresh(Assign {
+                op: AssignOp::PlaceWorker {
+                    who_bytes: worker.principal().to_le_bytes(),
+                },
+            }))
             .and_then(Acted::executed)
             .unwrap();
+        let row = out.worker.unwrap();
         Self {
             disk,
             clock,
+            hooks,
             home,
             planner,
             worker,
@@ -124,23 +233,23 @@ impl World {
     fn assign(
         &self,
         run: Option<worth_query_host::RunKey>,
-        mut after: impl FnMut(),
-    ) -> Result<Acted<()>, Error> {
-        self.planner.act(
-            {
-                let request = Run::fresh(self.row, Assign {});
-                match run {
-                    Some(key) => request.with_request_key(key),
-                    None => request,
-                }
+        after: Option<Box<dyn FnMut() -> Result<(), Error> + Send>>,
+    ) -> Result<Acted<AssignOut>, Error> {
+        let run_hook = after.is_some();
+        *self.hooks.on_after_require.lock().unwrap() = after;
+        let request = Run::fresh(Assign {
+            op: AssignOp::AssignFromHealth {
+                row: self.row,
+                write: true,
+                run_hook,
             },
-            |draft, _| {
-                let report = draft.require_fresh::<Health>(self.row.id())?;
-                draft.set(self.row, Worker::ALLOCATED, report.free_millis)?;
-                after();
-                Ok(())
-            },
-        )
+        });
+        let result = self.planner.act(match run {
+            Some(key) => request.with_request_key(key),
+            None => request,
+        });
+        *self.hooks.on_after_require.lock().unwrap() = None;
+        result
     }
 }
 
@@ -207,7 +316,7 @@ fn repeated_reports_keep_one_slot_and_consume_no_wal_positions() {
         0
     );
     assert_eq!(w.planner.pin().unwrap().commit(), head);
-    let (_, receipt) = w.assign(None, || {}).unwrap().executed().unwrap();
+    let (_, receipt) = w.assign(None, None).unwrap().executed().unwrap();
     assert_eq!(receipt.lsn(), w.placed + 1);
     assert_eq!(w.planner.pin().unwrap().row(w.row).unwrap().allocated, 5000);
     let extra = w.home.session(entrant(&w.home, "extra")).unwrap();
@@ -247,9 +356,13 @@ fn denied(session: &Session<Cell>, subject: EntityId) {
     assert!(
         matches!(session.observed::<Health>(subject), Err(ref __e) if __e.not_found() == Some(subject))
     );
-    let answer = session.act(Run::fresh(subject, Assign {}), |d, _| {
-        d.require_fresh::<Health>(subject)
-    });
+    let answer = session.act(Run::fresh(Assign {
+        op: AssignOp::RequireHealth {
+            subject_bytes: subject.to_le_bytes(),
+            run_hook_before: false,
+            run_hook_after: false,
+        },
+    }));
     assert!(matches!(answer, Err(ref __e) if __e.not_found() == Some(subject)));
 }
 
@@ -292,7 +405,7 @@ fn branch_and_environment_forks_and_rewinds_start_without_reports() {
     w.planner.branches().switch(branch).unwrap();
     assert_eq!(w.read(), ObservedValue::Absent);
     w.planner.branches().switch(MAIN).unwrap();
-    w.assign(None, || {}).unwrap().executed().unwrap();
+    w.assign(None, None).unwrap().executed().unwrap();
     assert!(matches!(w.read(), ObservedValue::Fresh { .. }));
     w.planner
         .history()
@@ -312,7 +425,7 @@ fn recovery_and_keyed_replay_keep_only_the_durable_result() {
     let w = World::new();
     w.worker.report(1, health(25)).unwrap();
     worth_query_ops::OpsHome::new(&w.home).checkpoint().unwrap();
-    w.assign(KEYED, || {}).unwrap().executed().unwrap();
+    w.assign(KEYED, None).unwrap().executed().unwrap();
     let World {
         disk,
         clock,
@@ -327,6 +440,7 @@ fn recovery_and_keyed_replay_keep_only_the_durable_result() {
     disk.crash();
     let home =
         worth_query_open::HomeBuilder::<Cell>::new(RamMedia::new(&disk), config(HOME, &clock))
+            .provide(CellHooks::default())
             .open()
             .unwrap()
             .0;
@@ -336,16 +450,17 @@ fn recovery_and_keyed_replay_keep_only_the_durable_result() {
         ObservedValue::Absent
     );
     assert_eq!(planner.pin().unwrap().row(row).unwrap().allocated, 25);
-    let replay = planner.act::<_, ()>(
-        {
-            let request = Run::fresh(row.id(), Assign {});
-            match KEYED {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
+    let request = Run::fresh(Assign {
+        op: AssignOp::AssignFromHealth {
+            row,
+            write: true,
+            run_hook: false,
         },
-        |_, _| panic!("replayed body"),
-    );
+    });
+    let replay = planner.act(match KEYED {
+        Some(key) => request.with_request_key(key),
+        None => request,
+    });
     assert!(matches!(replay, Ok(Acted::Replayed { .. })));
 }
 
@@ -358,6 +473,7 @@ fn deadline_overflow_preserves_the_last_accepted_sequence() {
         RamMedia::new(&RamDisk::new()),
         config(HOME, &clock),
     )
+    .provide(CellHooks::default())
     .open()
     .unwrap()
     .0;

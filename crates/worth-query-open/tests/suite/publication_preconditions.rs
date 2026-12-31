@@ -8,13 +8,16 @@ use worth_query_ops::OpsSessionBranchesExt;
 use worth_query_decl::lowering::RefOrigin;
 use worth_query_decl::{Ability, BranchProtection, EntityRef, ScopeKey};
 use worth_query_host::{
-    Acted, BranchId, Draft, Error, GrantTarget, Home, Receipt, RefTransaction, Run, Session,
-    SnapshotRead, Stamp, MAIN,
+    Acted, BranchId, Error, GrantTarget, Home, Receipt, RefTransaction, Run, Session, SnapshotRead,
+    Stamp, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use RefOrigin::{BranchHead, LandedCommit};
 
-use super::fixture::{config, grant, open_on, part, principal, Cad, Edit, Part, OWNER, SCOPE};
+use super::fixture::{
+    config, grant, open_on, principal, text, Cad, CadOp, CadOps, CadResult, EditCad, Part, TextKey,
+    OWNER, SCOPE,
+};
 
 const HIDDEN: ScopeKey = ScopeKey::__from_raw_storage(1);
 const PIN: &str = "snapshot/r1";
@@ -43,17 +46,54 @@ fn publisher(home: &Home<Cad>) -> Session<Cad> {
     home.session(who).unwrap()
 }
 
-fn edit<R>(
-    session: &Session<Cad>,
-    mut write: impl FnMut(&mut Draft<'_, Cad, Edit>) -> Result<R, Error>,
-) -> R {
+fn edit(session: &Session<Cad>, ops: Vec<CadOp>) -> CadResult {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-            write(draft)
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps { ops },
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0
+}
+
+fn insert_zero(session: &Session<Cad>, name: &str) -> EntityRef<Part> {
+    edit(
+        session,
+        vec![CadOp::InsertPart {
+            scope: None,
+            name: text(name),
+            x: 0,
+            y: 0,
+            cost: None,
+            notes: None,
+        }],
+    )
+    .parts[0]
+}
+
+fn insert_pair(session: &Session<Cad>) -> [EntityRef<Part>; 2] {
+    let res = edit(
+        session,
+        vec![
+            CadOp::InsertPart {
+                scope: None,
+                name: text("work"),
+                x: 0,
+                y: 0,
+                cost: None,
+                notes: None,
+            },
+            CadOp::InsertPart {
+                scope: None,
+                name: text("waiver"),
+                x: 0,
+                y: 0,
+                cost: None,
+                notes: None,
+            },
+        ],
+    );
+    [res.parts[0], res.parts[1]]
 }
 
 fn stamp(session: &Session<Cad>, row: EntityRef<Part>) -> Option<Stamp> {
@@ -67,11 +107,11 @@ fn source(session: &Session<Cad>, work: EntityRef<Part>, door: Door) -> BranchId
     let source = branches.create("stage").unwrap();
     if matches!(door, Door::FastForward | Door::MergeCommit) {
         branches.switch(source).unwrap();
-        edit(session, |d| d.set(work, Part::Y, 1));
+        edit(session, vec![CadOp::SetPartY { part: work, y: 1 }]);
         branches.switch(MAIN).unwrap();
     }
     if door == Door::MergeCommit {
-        edit(session, |d| d.set(work, Part::X, 7));
+        edit(session, vec![CadOp::SetPartX { part: work, x: 7 }]);
     }
     source
 }
@@ -129,14 +169,9 @@ fn a_record_that_moved_refuses_every_ref_until_it_is_read_again() {
         let home = open_on(RamMedia::new(&disk), config());
         let s = publisher(&home);
         let who = s.principal();
-        let [work, waiver] = edit(&s, |d| {
-            Ok([
-                d.insert(part("work", 0, 0))?,
-                d.insert(part("waiver", 0, 0))?,
-            ])
-        });
+        let [work, waiver] = insert_pair(&s);
         let checked = stamp(&s, waiver);
-        edit(&s, |d| d.set(waiver, Part::X, 1));
+        edit(&s, vec![CadOp::SetPartX { part: waiver, x: 1 }]);
         let from = source(&s, work, door);
         let head = s.pin().unwrap().commit();
         refused_over(land(&s, (from, door), waiver, checked), waiver);
@@ -169,17 +204,22 @@ fn a_record_deleted_or_created_meanwhile_refuses_every_ref() {
     for door in DOORS {
         let home = open_on(RamMedia::new(&RamDisk::new()), config());
         let s = publisher(&home);
-        let [work, waiver] = edit(&s, |d| {
-            Ok([
-                d.insert(part("work", 0, 0))?,
-                d.insert(part("waiver", 0, 0))?,
-            ])
-        });
+        let [work, waiver] = insert_pair(&s);
         let checked = stamp(&s, waiver);
-        edit(&s, |d| d.delete(waiver));
-        let hold = EntityRef::<Part>::keyed(SCOPE, b"hold");
+        edit(&s, vec![CadOp::DeletePart { part: waiver }]);
+        let hold = EntityRef::<Part>::keyed(SCOPE, &TextKey(text("hold"))).unwrap();
         assert_eq!(stamp(&s, hold), None);
-        edit(&s, |d| d.insert_keyed(b"hold", part("hold", 0, 0)));
+        edit(
+            &s,
+            vec![CadOp::InsertPartKeyed {
+                scope: None,
+                key: text("hold"),
+                name: text("hold"),
+                x: 0,
+                y: 0,
+                cost: None,
+            }],
+        );
         let from = source(&s, work, door);
         refused_over(land(&s, (from, door), waiver, checked), waiver);
         refused_over(land(&s, (from, door), hold, None), hold);
@@ -194,14 +234,9 @@ fn a_merge_with_nothing_else_to_publish_still_rests_on_its_record() {
     for door in [Door::FastForward, Door::MergeCommit, Door::UpToDate] {
         let home = open_on(RamMedia::new(&RamDisk::new()), config());
         let s = publisher(&home);
-        let [work, waiver] = edit(&s, |d| {
-            Ok([
-                d.insert(part("work", 0, 0))?,
-                d.insert(part("waiver", 0, 0))?,
-            ])
-        });
+        let [work, waiver] = insert_pair(&s);
         let checked = stamp(&s, waiver);
-        edit(&s, |d| d.set(waiver, Part::X, 1));
+        edit(&s, vec![CadOp::SetPartX { part: waiver, x: 1 }]);
         let from = source(&s, work, door);
         let head = s.pin().unwrap().commit();
         let bare = |expected| -> RefTransaction<'_, Cad> {
@@ -224,11 +259,33 @@ fn a_record_hidden_from_the_publisher_answers_as_an_absent_one() {
     let keeper = principal(&home, "keeper", OWNER);
     grant(&home, ("hidden", keeper), OWNER, GrantTarget::Scope(HIDDEN));
     let keeper = home.session(keeper).unwrap();
-    let hidden = edit(&keeper, |d| d.in_scope(HIDDEN).insert(part("hidden", 0, 0)));
-    let absent = edit(&keeper, |d| d.in_scope(HIDDEN).insert(part("absent", 0, 0)));
+    let hidden = edit(
+        &keeper,
+        vec![CadOp::InsertPart {
+            scope: Some(HIDDEN.get()),
+            name: text("hidden"),
+            x: 0,
+            y: 0,
+            cost: None,
+            notes: None,
+        }],
+    )
+    .parts[0];
+    let absent = edit(
+        &keeper,
+        vec![CadOp::InsertPart {
+            scope: Some(HIDDEN.get()),
+            name: text("absent"),
+            x: 0,
+            y: 0,
+            cost: None,
+            notes: None,
+        }],
+    )
+    .parts[0];
     let guesses = [stamp(&keeper, hidden), stamp(&keeper, absent)];
     assert!(guesses.iter().all(Option::is_some));
-    edit(&keeper, |d| d.delete(absent));
+    edit(&keeper, vec![CadOp::DeletePart { part: absent }]);
     let publish = |name: &str, row: EntityRef<Part>, expected| {
         let refs = s.branches().ref_transaction().unwrap();
         refs.pin(name, BranchHead)
@@ -246,12 +303,7 @@ fn a_record_hidden_from_the_publisher_answers_as_an_absent_one() {
 fn an_approved_digest_binds_the_records_the_landing_rests_on() {
     let home = open_on(RamMedia::new(&RamDisk::new()), config());
     let s = publisher(&home);
-    let [work, waiver] = edit(&s, |d| {
-        Ok([
-            d.insert(part("work", 0, 0))?,
-            d.insert(part("waiver", 0, 0))?,
-        ])
-    });
+    let [work, waiver] = insert_pair(&s);
     let from = source(&s, work, Door::MergeCommit);
     let checked = stamp(&s, waiver);
     let refs = || {
@@ -276,11 +328,11 @@ fn a_racing_write_never_lands_between_the_check_and_the_pin() {
     let home = open_on(RamMedia::new(&RamDisk::new()), config());
     let s = publisher(&home);
     let writer = home.session(principal(&home, "writer", OWNER)).unwrap();
-    let waiver = edit(&s, |d| d.insert(part("waiver", 0, 0)));
+    let waiver = insert_zero(&s, "waiver");
     thread::scope(|scope| {
         let racing = scope.spawn(|| {
             for x in 1..=200 {
-                edit(&writer, |d| d.set(waiver, Part::X, x));
+                edit(&writer, vec![CadOp::SetPartX { part: waiver, x }]);
             }
         });
         for round in 0.. {

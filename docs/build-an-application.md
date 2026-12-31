@@ -211,8 +211,8 @@ that target, such as a summary emitted for it, declare
 `linked(Relation, Back, Source::FIELD)` and use `reads.linked_through`.
 For one named child of the linked owner, declare
 `linked_keyed(Source, Parameter::EXPRESSION)` and call
-`reads.linked_keyed::<Source, _, _, _>(subject, name.as_bytes(), Parameter::EXPRESSION)?`.
-Use the same bytes as `draft.insert_child(workspace, key, row)?`.
+`reads.linked_keyed::<Source, _, _, _>(subject, &key, Parameter::EXPRESSION)?`.
+Pass the same typed `WorthKey` value as `draft.insert_child(workspace, &key, row)?`.
 The workspace is the subject's sole `Source` target and the parameter's
 `disclosed_with` owner. A missing link, a workspace outside the subject's
 scope or an absent key returns `None`. Follow references by repeating the
@@ -342,7 +342,7 @@ absent or hidden.
 The caller matches on the error:
 
 ```rust,ignore
-match session.act(Run::fresh(account, PlaceHold {}), |draft, _| place(draft)) {
+match session.act(Run::fresh(PlaceHold { account })) {
     Err(error) if error.producer_refusal_meta().is_some() => {
         if let Some(reason) = error.producer_refusal::<Hold>() {
             show(reason); // HoldRefusal, not text
@@ -791,9 +791,12 @@ rule declares, not the closure or function that decides it.
 **Actions.**
 
 - `writes_from(Edit, Connect)` composes the declared targets at compile time.
-  Inside a batch, use `draft.subaction::<Edit>()` (via `worth_query_ops::OpsDraftAdvancedExt`) for Edit's typed writes.
-  The batch owns admission, approvals and effects. No sub-action runs
-  separately. The program checks the combined targets, including fields.
+  Inside an installed action, call `draft.subaction(Edit { .. })?` to run
+  `Edit`'s installed handler with its own subject, `requires`, and `written_by`
+  authority while keeping one transaction.
+  The outer action owns admission, approvals and effects. The program checks
+  the combined targets, including fields, and refuses composing quorum,
+  `fresh_auth`, or `basis = reviewed` subactions from a `basis = latest` action.
 - `writes(..)` declares the action's direct targets. The derive implements
   `Writes<E>` for exactly those tables, so a draft cannot write anything
   else. `writes(Account::LABEL, Account::NOTE)` declares single fields
@@ -813,7 +816,7 @@ rule declares, not the closure or function that decides it.
   which it must see. It is decided before a keyed run replays its receipt
   and again inside the commit, so a revocation stops both. A step-up then
   asks for that ability instead of `Write`. Pass the subject row's ID to
-  `act` or `try_act`. Writes inside the action still need their own grants.
+  `act`. Writes inside the action still need their own grants.
   No schedule may fire it.
 
 **Volatile observations.** Derive `WorthObservedChannel` on a binary payload,
@@ -1220,74 +1223,105 @@ rights on rows, and a row grant never lets a principal into a branch. To act
 on a branch, a principal needs both. Deny grants (`Grant::deny`) always win
 over allow grants. Groups are managed with `add_member` and `remove_member` (via `worth_query_ops::OpsSessionExt`).
 
-## 5. Write through `Session::act` (latest and reviewed runs)
+## 5. Write through `Session::act` (installed actions, latest and reviewed runs)
+
+Every write enters through an installed action declared with
+`#[worth_query_host::action(...)]` and listed in `worth_program!`. Callers pass
+only a typed input struct — never a closure receiving `&mut Draft`.
 
 ```rust
-use worth_query_host::Run;
+use worth_query_host::{Draft, Error, Run};
+
+#[worth_query_host::action(name = "planner.seed", writes(Project, Task))]
+pub fn seed_plan(
+    draft: &mut Draft<'_, Planner, SeedPlan>,
+) -> Result<(EntityRef<Project>, EntityRef<Project>, EntityRef<Task>), Error> {
+    let alpha = draft.insert(Project { name: BoundedString::new("alpha")? })?;
+    let beta = draft.insert(Project { name: BoundedString::new("beta")? })?;
+    let task = draft.insert_owned(alpha, Task {
+        number: 1,
+        title: BoundedString::new("write docs")?,
+        done: false,
+        cost: 300,
+        edits: Counter::new(0),
+    })?;
+    Ok((alpha, beta, task))
+}
+
+#[worth_query_host::action(name = "planner.move_task", subject = task, writes(Project, Task))]
+pub fn move_task(
+    draft: &mut Draft<'_, Planner, MoveTask>,
+    task: EntityRef<Task>,
+    to: EntityRef<Project>,
+) -> Result<(), Error> {
+    draft.reparent(task, to)
+}
 
 let ((alpha, beta, task), _committed) = session
-    .act(Run::fresh(ada, Plan {}), |draft, _| {
-        let alpha = draft.insert(Project { name: BoundedString::new("alpha")? })?;
-        let beta = draft.insert(Project { name: BoundedString::new("beta")? })?;
-        let task = draft.insert_owned(alpha, Task {
-            number: 1,
-            title: BoundedString::new("write docs")?,
-            done: false,
-            cost: 300,
-            edits: Counter::new(0),
-        })?;
-        Ok((alpha, beta, task))
-    })?
+    .act(Run::fresh(SeedPlan {}))?
     .executed()?;
 
 // Move the task under another project: authorized on the task and both
 // parents, checked against `ProjectBudget` under `beta`, in one commit.
-session.act(Run::fresh(ada, Plan {}), |draft, _| draft.reparent(task, beta))?
+session.act(Run::fresh(MoveTask { task, to: beta }))?
     .executed()?;
 ```
 
-**Action input and retries.** `session.act(Run::fresh(subject, input), write)`
-passes the draft and a shared reference to the typed input to `write`. The
-subject can be an entity reference or an entity ID. Each attempt needs
-`Enter` and `Commit`. Attach a step-up proof with `.with_proof(&proof)`.
+**Action input and retries.** `session.act(Run::fresh(input))` dispatches
+statically to `A: InstalledAction<P>` and returns `Result<Acted<A::Output>, A::Refusal>`.
+The action's `subject = field` names the subject field on `input` (or omits it
+for unsubjected actions). Any `with = Resource` dependencies are supplied once
+via `HomeBuilder::provide` / `provide_from` and checked at `open()`. Each attempt
+needs `Enter` and `Commit`. Attach a step-up proof with `.with_proof(&proof)`.
 
 A fresh call commits anew. Attach `.with_request_key(key)` to a fresh or
 approved run to commit at most once per branch key. Build the key with
-`RunKey::uuid_v7`, `RunKey::windowed` or `RunKey::unbounded`. Bind any
-additional callback inputs with `key.with_request(digest)`. A matching
-retry returns `Acted::Replayed` with the original receipt. A different
-principal, action, subject or request returns `Acted::Conflict`.
+`RunKey::uuid_v7`, `RunKey::windowed` or `RunKey::unbounded`. The host hashes
+the canonical action input automatically; bind any extra request context with
+`key.with_request(digest)`. A matching retry returns `Acted::Replayed` with the
+original receipt. A different principal, action, subject or request returns
+`Acted::Conflict`.
 
 **Write what the reader reviewed.** Actions default to `basis = latest`.
 For an edit that requires the exact revision a reader saw, declare
-`basis = reviewed` and register the action in the program or part.
+`basis = reviewed` on `#[worth_query_host::action(...)]` and register the
+action in the program or part.
 
 ```rust
 use worth_query_ops::OpsSessionExt;
 
-#[derive(WorthAction)]
-#[worth(name = "planner.approve_cost", writes(Task), basis = reviewed)]
-pub struct ApproveCost {}
+#[worth_query_host::action(
+    name = "planner.approve_cost",
+    subject = task,
+    writes(Task::COST),
+    basis = reviewed
+)]
+pub fn approve_cost(
+    draft: &mut Draft<'_, Planner, ApproveCost>,
+    task: EntityRef<Task>,
+    cost: i64,
+) -> Result<(), Error> {
+    draft.set(task, Task::COST, cost)
+}
 
 let shown = session.durable_shown()?;
 show_cost(shown.pin().view(task)?.cost)?;
-let key = RunKey::unbounded(operation_id).with_request(payload_digest);
+let key = RunKey::unbounded(operation_id);
 let result = session.act(
-    Run::reviewed(shown.head(), key, task.id(), ApproveCost {}),
-    |draft, _| draft.set(task, Task::COST, cost),
+    Run::reviewed(shown.head(), key, ApproveCost { task, cost }),
 )?;
 ```
 
 You can also keep the head of the `Shown` offered by a live display.
 `Run::fresh` accepts only latest actions and `Run::reviewed` accepts only reviewed
-actions. With a custom refusal type use `try_act`.
-Supply a canonical digest of every application input, including values
-captured by the closure. Only a request with no inputs can omit the digest.
-WORTH cannot infer captured values from a closure.
+actions. The action's own `Refusal` type (`Result<Output, MyError>` where
+`MyError: From<Error>`) flows directly out of `session.act(...)`. Because every
+action input is a canonical `WorthBinaryValue` struct, WORTH hashes all input
+fields into the idempotency digest automatically.
 
 **Retry after a restart.** Before submitting the write, save
-`let token = shown.review_token()?` with the original run key, subject and
-request inputs. Use a stable, secret `CursorKey` across opens. A new key
+`let token = shown.review_token()?` with the original run key and action input.
+Use a stable, secret `CursorKey` across opens. A new key
 invalidates outstanding tokens. On reconnect, select the same durable
 branch as the same principal and purpose, then recover the original review.
 
@@ -1295,10 +1329,9 @@ branch as the same principal and purpose, then recover the original review.
 use worth_query_ops::OpsSessionExt;
 
 let reviewed = session.decode_reviewed_head(&token)?;
-let key = RunKey::unbounded(operation_id).with_request(payload_digest);
+let key = RunKey::unbounded(operation_id);
 let retry = session.act(
-    Run::reviewed(&reviewed, key, task.id(), ApproveCost {}),
-    |draft, _| draft.set(task, Task::COST, cost),
+    Run::reviewed(&reviewed, key, ApproveCost { task, cost }),
 )?;
 ```
 
@@ -1334,11 +1367,20 @@ pub struct ReleaseBasis {
 #[worth(name = "qms.release_case", version = 1, reads(Eco::REVISION), subject = Eco, output = ReleaseBasis)]
 pub struct ReleaseCaseOf;
 
-#[derive(WorthAction, Clone, Copy)]
-#[worth(name = "qms.release", version = 2, writes(Eco),
-               quorum = TWO, approves = ReleaseCaseOf)]
-pub struct ReleaseEco {
-    pub revision: i64,
+#[worth_query_host::action(
+    name = "qms.release",
+    version = 2,
+    subject = eco,
+    writes(Eco),
+    quorum = TWO,
+    approves = ReleaseCaseOf
+)]
+pub fn release_eco(
+    draft: &mut Draft<'_, Qms, ReleaseEco>,
+    eco: EntityRef<Eco>,
+    revision: i64,
+) -> Result<(), Error> {
+    draft.set(eco, Eco::RELEASED, revision)
 }
 
 let (home, _) = HomeBuilder::<Qms>::new(media, config)
@@ -1350,8 +1392,7 @@ let (home, _) = HomeBuilder::<Qms>::new(media, config)
     .open()?;
 
 let session = home.session(author)?;
-let input = ReleaseEco { revision: 7 };
-let plan: ActionPlan<ReleaseEco> = session.plan_action(eco, input)?;
+let plan: ActionPlan<ReleaseEco> = session.plan_action(ReleaseEco { eco, revision: 7 })?;
 for reviewer in [&qa_one, &qa_two] {
     match reviewer.branches().approve(plan.proposal())?.outcome() {
         ApprovalOutcome::Recorded => unreachable!("branch vote"),
@@ -1363,9 +1404,7 @@ for reviewer in [&qa_one, &qa_two] {
 let readiness = session.branches().approval_readiness(plan.proposal())?;
 // Use `worth_query_ops::OpsReadinessExt::details(&readiness)` to inspect per-clause counts.
 if readiness.is_ready() {
-    session.act(Run::approved(&plan), |draft, approved| {
-        draft.set(eco, Eco::RELEASED, approved.revision)
-    })?.executed()?;
+    session.act(Run::approved(&plan))?.executed()?;
 }
 ```
 
@@ -1457,7 +1496,7 @@ When accounts are visible, an unmet author-separation rule can report
 `Fail` with `HistoryBoundExceeded` or `AuthorsUnknown`. Execution checks
 the complete quorum and current rights again. To allow an audited bypass,
 add `bypassable_by = Role::Override` to the declaration. Every execution
-of a quorum action goes through `session.act(Run::approved(&plan), ...)`.
+of a quorum action goes through `session.act(Run::approved(&plan))`.
 
 **Approving a typed case.** The action declares its case producer directly.
 Register its implementation with `bind_case::<ReleaseEco>` at every
@@ -1487,8 +1526,9 @@ quorum cannot authorize publication of a branch.
 
 **`Draft` methods.**
 
-- rows (branch and home rows alike): `insert`, `insert_keyed`, `insert_child`, `insert_owned`, `reparent`, `move_scope`, `put`, `set` (pass `None` to clear an optional field), `add`
+- rows (branch and home rows alike): `insert`, `insert_keyed`, `insert_child`, `insert_owned`, `reparent`, `move_scope`, `set` (pass `None` to clear an optional field), `add`
   (for `Counter`), `delete`;
+- per-field write authority: annotate entity fields with `#[worth(written_by(ClosePeriod), initial = PeriodState::Open)]` so only the listed actions may mutate the field and `New{Entity}` populates the initial value;
 - `draft.get_row(id)?` returns an optional full row (seeing the attempt's own
   writes). A withheld field refuses the read with `HOST_WITHHELD`
   (`err.withheld_field()`). Use `draft.read_field(id, field)?` to read just one
@@ -1526,10 +1566,11 @@ chunk too. Witnessed tables admit no class, relation or unique key. A producer
 owns its output tables exclusively. Job admissions use the agent as subject,
 so place the agent's principal row before admitting witnessed output.
 
-**Keyed rows.** `draft.insert_keyed(key, row)?` inserts a branch row under
+**Keyed rows.** Declare `#[worth(name = "...", keyed = MyKey)]` where `MyKey: WorthKey`.
+`draft.insert_keyed(&key, row)?` inserts a branch row under
 the id its table, the draft's scope and `key` derive, the same on every
 branch. Readers and later writers reach it with
-`EntityRef::<Part>::keyed(scope, key)` without a lookup. The writer needs
+`EntityRef::<Part>::keyed(scope, &key)?` without a lookup. The writer needs
 `Write` on the scope itself, checked before the key is: a right reaching
 rows only through a relation or path rule does not admit a keyed insert.
 A key already taken refuses with the uniqueness law and never overwrites;
@@ -1552,8 +1593,9 @@ Use the same constructor when granting access and when calling
 three families are disjoint. Within a family, distinct inputs can collide
 in the 62-bit hash. Account for that risk when designing access boundaries.
 
-**Keyed children.** For a row disclosed with an owner, use
-`draft.insert_child(owner, b"param/w", row)?`. Its reference
+**Keyed children.** For a row disclosed with an owner and declared
+`#[worth(keyed = ParamKey)]`, use
+`draft.insert_child(owner, &ParamKey::new("w"), row)?`. Its reference
 field must point to that owner. The owner ID takes the place of a scope in
 the key, so a scope move preserves the handle and a replacement owner gets
 distinct children.
@@ -1572,7 +1614,7 @@ An action can retry when a competing commit changes a row it read or the
 scope of an invariant it touched. A grant window opening or closing before
 seal can also invalidate the disclosure of an input field.
 
-**Ordered edits.** Inside one `act` or `try_act`, pass authored inputs
+**Ordered edits.** Inside one `act`, pass authored inputs
 in order. For example, this action sets each account's label from another
 account, including a label assigned earlier in the same batch.
 
@@ -2345,7 +2387,7 @@ publish that same settlement:
 
 ```rust
 let prepared = session.prepare_preview(
-    Run::fresh(part, EditPart {}).with_request_key(key), |draft, _| draft.set(part, Part::DEPTH, depth),
+    Run::fresh(EditPart { part, depth }).with_request_key(key),
     |_, head| head.output::<Mesh>(part),
 )?;
 let acted = match prepared {
@@ -2370,9 +2412,9 @@ key. Without a request key, `prepared.settled()?` gives the pair directly.
 `InFlight` and `Conflict`. It reports `Indeterminate` when a commit reached
 the WAL but its outcome is left to recovery.
 
-**Your own errors.** `try_act::<A, _, E>(run, subject, proof, write)` is
-`act` for a closure returning `Result<R, E>`, for any `E: From<Error>`. A
-closure refusing with its own error lands nothing, and the error reaches the
+**Your own errors.** Any installed action whose function returns `Result<R, E>`
+(for any `E: From<Error>`) exposes `E` directly from `session.act(...)`. A
+refusal with your own error lands nothing, and the error reaches the
 caller unchanged; a keyed run is not recorded, so a retry runs again.
 
 **Refusals.** `Error` is an opaque 8-byte refusal type shared by
@@ -2664,9 +2706,9 @@ upload.push(bytes)?;
 upload.flush()?;
 let durable = upload.durable_len();
 let staged = upload.commit()?;
-let outcome = session.act(Run::fresh(vault, Edit {}).with_request_key(key), |draft, _| {
-    draft.attach_blob(vault, Vault::DRAWING, staged)
-})?;
+let outcome = session.act(
+    Run::fresh(AttachDrawing { vault, staged }).with_request_key(key),
+)?;
 ```
 
 For a resumable transfer, save `upload.lease()` with `encode_column`
@@ -3735,9 +3777,7 @@ A teller can replace a hold without first looking up the balance.
 fn replace_hold(teller: &Session<Bank>, hold: EntityRef<Allocation>, cents: i64)
     -> Result<worth_query_host::Acted<()>, worth_query_host::Error>
 {
-    teller.act(worth_query_host::Run::fresh(hold, Teller {}), |w, _| {
-        w.set(hold, Allocation::USD_CENTS, cents)
-    })
+    teller.act(worth_query_host::Run::fresh(ReplaceHold { hold, cents }))
 }
 ```
 
@@ -3777,17 +3817,24 @@ impl From<Error> for Withdrawal {
     fn from(error: Error) -> Self { Self::Platform(error) }
 }
 
+#[worth_query_host::action(name = "bank.withdraw", subject = account, writes(Allocation))]
+pub fn withdraw_action(
+    w: &mut worth_query_host::Draft<'_, Bank, WithdrawAction>,
+    account: EntityRef<Account>,
+) -> Result<i128, Withdrawal> {
+    if w.staged_total::<ByPocket>(&worth_query_host::GroupRef::<Pockets>::new(account, (7,)))?.sum() < 60 {
+        return Err(Withdrawal::InsufficientFunds);
+    }
+    w.insert(Allocation { account, pocket: 7, usd_cents: -60 })?;
+    Ok(w.staged_total::<ByPocket>(&worth_query_host::GroupRef::<Pockets>::new(account, (7,)))?.sum())
+}
+
 fn withdraw(
     teller: &Session<Bank>, account: EntityRef<Account>,
     key: RunKey, request: [u8; 32],
 ) -> Result<Acted<i128>, Withdrawal> {
-    teller.try_act::<_, _, Withdrawal>(Run::fresh(account, Teller {}).with_request_key(key.with_request(request)), |w, _| {
-            if w.staged_total::<ByPocket>(&worth_query_host::GroupRef::<Pockets>::new(account, (7,)))?.sum() < 60 {
-                return Err(Withdrawal::InsufficientFunds);
-            }
-            w.insert(Allocation { account, pocket: 7, usd_cents: -60 })?;
-            Ok(w.staged_total::<ByPocket>(&worth_query_host::GroupRef::<Pockets>::new(account, (7,)))?.sum())
-        },
+    teller.act(
+        Run::fresh(WithdrawAction { account }).with_request_key(key.with_request(request)),
     )
 }
 ```
@@ -4138,9 +4185,9 @@ branch rights at runtime.
    its policy and existing restrictions. Preview the merge and resolve each
    conflict. Refresh after choosing until the review shows a settled plan.
    Use exact heads and omit the proof during planning.
-2. Pass the completed review, a persistent unbounded 32-byte ticket, subject,
-   typed action and one draft closure to `plan_signed_merge` (via `worth_query_ops::OpsRefTransactionExt`). The closure
-   sees the merged values. Keep it free of external work. Save the ticket
+2. Pass the completed review, a persistent unbounded 32-byte ticket, and the
+   installed action input to `plan_signed_merge` (via `worth_query_ops::OpsRefTransactionExt`). The
+   installed action sees the merged values. Save the ticket
    and `plan.digest()` before publication.
 3. Each reviewer calls `inspect_signed_merge` (via `worth_query_ops::OpsSessionExt`) and votes with
    `session.branches().approve(plan.proposal())`. Consult
@@ -4163,7 +4210,7 @@ branch rights at runtime.
 let main = session.branch()?;
 let explore = session.branches().create("explore/agent-1")?;   // O(1), inherits grants
 session.branches().switch(explore)?;
-session.act(Run::fresh(ada, Plan {}), |d, _| d.set(task, Task::COST, 400))?.executed()?;
+session.act(Run::fresh(SetTaskCost { task, cost: 400 }))?.executed()?;
 
 session.branches().switch(main)?;
 let review = session.branches().review(ReviewTarget::Merge(explore))?;
@@ -4259,7 +4306,7 @@ release. The default `ExactHeads` also invalidates on every target advance.
 Use `preview_publication` and `publish(Some(proposal.digest()))` for a reviewed
 publication at the current head. For a typed branch action, call
 `session.plan_branch_action(explore, anchor, input, &intent)` (via `worth_query_ops::OpsSessionExt`) and
-`session.act(Run::approved(&plan), ...)`. The anchor selects the declared ability. Author separation
+`session.act(Run::approved(&plan))`. The anchor selects the declared ability. Author separation
 covers the entire source contribution, including replay origins. A branch
 vote returns `Recorded` and each rule assesses it at the current fence.
 
@@ -4885,7 +4932,7 @@ struct DispatchPo { order: u64 }
 let worker = HomeWorkerBuilder::new(&home)
     .on_effect::<DispatchPo>(|send, po| provider_send(send, po))
     .on_reconcile::<DispatchPo>(|probe, po| provider_status(probe, po))
-    .on_schedule::<ExpireQuotes>(|draft, occurrence| expire(draft, occurrence))
+    .on_schedule::<ExpireQuotes>()
     .on_error(|err| eprintln!("{err}"))
     .spawn()?;
 ```
@@ -5472,7 +5519,19 @@ order's status inside the draft that writes it, then asks for the sync
 and dispatches it there too. No pre-flight read can race it:
 
 ```rust
-buyer.try_act::<_, _, Error>(Run::fresh(order, SubmitOrder {}), |d, _| {
+#[worth_query_host::action(
+    name = "workshop.submit_order",
+    subject = order,
+    writes(PurchaseOrder, ErpSync),
+    with = JobDispatcher<Workshop>
+)]
+pub fn submit_order(
+    d: &mut Draft<'_, Workshop, SubmitOrder>,
+    jobs: &JobDispatcher<Workshop>,
+    order: EntityRef<PurchaseOrder>,
+    number: u64,
+    options: JobOptions,
+) -> Result<JobId, Error> {
     match d.read_field(order, PurchaseOrder::ERP_STATUS) {
         Ok(Some(ERP_DRAFT)) => {}
         Ok(Some(_)) => return Err(worth_jobs::Error::JobExists.into()),
@@ -5483,7 +5542,9 @@ buyer.try_act::<_, _, Error>(Run::fresh(order, SubmitOrder {}), |d, _| {
     d.set(order, PurchaseOrder::ERP_STATUS, ERP_SUBMITTED)?;
     let sync = d.request_answer::<ErpSync>(order)?;
     Ok(jobs.dispatch::<SyncPurchaseOrderToErp>(d, &sync, options)?)
-})?
+}
+
+buyer.act(Run::fresh(SubmitOrder { order, number, options }))?
 ```
 
 `options.authority` is `JobAuthority::Delegated`. The buyer delegates its
@@ -5596,11 +5657,10 @@ show_order(shown.pin(), BOLTS)?;
 save_request(shown.review_token()?, operation_id, BOLTS, quoted)?;
 let proof = buyer.step_up(&buyer_door, desk.issuer(), BOLTS)?; // WebAuthn, user-verified
 let line = line_ref(BOLTS.0, BOLTS.1);
-let acceptance = AcceptPrice { price: quoted };
+let acceptance = AcceptPrice { line, price: quoted };
 let key = RunKey::unbounded(operation_id).with_request(acceptance.request());
 buyer.act(
-    Run::reviewed(shown.head(), key, line.id(), acceptance).with_proof(&proof),
-    |draft, input| draft.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, input.price),
+    Run::reviewed(shown.head(), key, acceptance).with_proof(&proof),
 )?.executed()?;
 let review = desk.review(&lead, intake)?;
 let approval = desk.approve(&buyer, &review)?;

@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt};
+use worth_query_ops::OpsSessionExt;
 
 #[test]
 fn refused_and_stopped_attempts_say_how_each_callback_ended() {
@@ -16,11 +16,17 @@ fn refused_and_stopped_attempts_say_how_each_callback_ended() {
     );
     world.script.greedy.store(true, Ordering::SeqCst);
     let (stopped, delta, _) = world.counted(|| {
-        act(&world.session, |d| {
-            d.limit_settlement(budget(1 << 20, 1), CancellationSource::new().token());
-            d.set(world.bay, Bay::PALLETS, 60)
-        })
-        .map(drop)
+        world
+            .session
+            .act(
+                Run::fresh(SetBayPallets {
+                    row: world.bay,
+                    value: 60,
+                })
+                .limit_settlement(budget(1 << 20, 1), CancellationSource::new().token()),
+            )
+            .and_then(Acted::executed)
+            .map(drop)
     });
     assert!(stopped.unwrap_err().interruption().is_some());
     assert_eq!(
@@ -86,7 +92,13 @@ fn a_home_and_its_environment_fork_count_only_their_own_commits() {
     let (fork, session) = forked(&world);
     let trial = sampled(&fork, world.bay);
 
-    act(&session, |d| d.set(world.bay, Bay::PALLETS, 60)).unwrap();
+    session
+        .act(Run::fresh(SetBayPallets {
+            row: world.bay,
+            value: 60,
+        }))
+        .and_then(Acted::executed)
+        .unwrap();
     let ran_in_fork = sampled(&fork, world.bay).since(trial).unwrap();
     assert_eq!(told(ran_in_fork).0, (1, 0));
     let unmoved = world.sample().since(home).unwrap();
@@ -117,7 +129,13 @@ fn resetting_a_home_or_its_environment_fork_leaves_the_other_counting() {
     worth_query_ops::OpsHome::new(&world.home)
         .reset_producer_stats()
         .unwrap();
-    act(&session, |d| d.set(world.bay, Bay::PALLETS, 60)).unwrap();
+    session
+        .act(Run::fresh(SetBayPallets {
+            row: world.bay,
+            value: 60,
+        }))
+        .and_then(Acted::executed)
+        .unwrap();
     let counted = sampled(&fork, world.bay).since(trial).unwrap();
     assert_eq!(counted.settlement.executions, 1);
     assert!(world.sample().since(home).is_err());
@@ -185,24 +203,22 @@ fn a_viewer_sees_no_trace_of_counted_previews() {
         .diagnostics()
         .settlement_stats::<Insured>(None)
         .unwrap();
-    let who = busy.session.principal();
     for pallets in [60, 70, CURSED] {
         let _refused = busy.session.preview(
-            worth_query_host::Run::fresh(who, Move {}),
-            |d, _| {
-                d.set(busy.bay, Bay::VALUE, pallets)?;
-                d.set(busy.bay, Bay::PALLETS, pallets)
-            },
+            Run::fresh(SetBayValueAndPallets {
+                row: busy.bay,
+                pallets,
+            }),
             |(), head| head.output::<Insured>(busy.bay),
         );
     }
     busy.script.greedy.store(true, Ordering::SeqCst);
     let stopped = busy.session.preview(
-        worth_query_host::Run::fresh(who, Move {}),
-        |d, _| {
-            d.limit_settlement(budget(1 << 20, 1), CancellationSource::new().token());
-            d.set(busy.bay, Bay::PALLETS, 80)
-        },
+        Run::fresh(SetBayPallets {
+            row: busy.bay,
+            value: 80,
+        })
+        .limit_settlement(budget(1 << 20, 1), CancellationSource::new().token()),
         |(), _| Ok(()),
     );
     assert!(stopped.unwrap_err().interruption().is_some());

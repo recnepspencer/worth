@@ -12,7 +12,8 @@ use worth_query_ops::{ReclaimLimits, ReclaimReport};
 
 use super::bounds::logged;
 use super::program::{
-    edit, open, principal, shell, text, AssemblyPart, PartSheet, Parts, ENGINEER, MIB,
+    open, principal, run_action, shell, text, AssemblyPart, InsertAssembly, InsertSinglePart,
+    PartSheet, Parts, ENGINEER, MIB,
 };
 
 const PARTS: usize = 300;
@@ -76,19 +77,16 @@ fn a_300_part_assembly_lands_in_one_commit_and_survives_merge_checkpoint_and_reo
     let line = branches.create("assembly").unwrap();
     branches.switch(line).unwrap();
     let (head, log) = (session.pin().unwrap().commit(), logged(&disk));
-    let ids: Landed = edit(&session, |d| {
-        let mut ids = Vec::with_capacity(PARTS);
-        for (part, sheets) in &rows {
-            let id = d.insert(part.clone())?;
-            let mut sheet_ids = Vec::with_capacity(sheets.len());
-            for sheet in sheets {
-                let sheet = InlineBytes::new(sheet.clone())?;
-                sheet_ids.push(d.insert(PartSheet { part: id, sheet })?);
-            }
-            ids.push((id, sheet_ids));
-        }
-        Ok(ids)
-    })
+    let ids: Landed = run_action(
+        &session,
+        InsertAssembly {
+            parts: PARTS as u32,
+            sheets_per_part: SHEETS_PER_PART as u32,
+            mesh_len: MESH as u32,
+            sheet_len: SHEET as u32,
+            cost_layout: false,
+        },
+    )
     .unwrap();
     let wrote = logged(&disk) - log;
     assert!(wrote > 20 * MIB as u64, "the sheets are logged: {wrote}");
@@ -115,7 +113,15 @@ fn a_300_part_assembly_lands_in_one_commit_and_survives_merge_checkpoint_and_reo
         name: text("bracket"),
         mesh: InlineBytes::new(shell(MESH, 1 << 20)).unwrap(),
     };
-    let sibling = edit(&session, |d| d.insert(bracket.clone())).unwrap();
+    let sibling = run_action(
+        &session,
+        InsertSinglePart {
+            name: text("bracket"),
+            mesh_len: MESH as u32,
+            seed: 1 << 20,
+        },
+    )
+    .unwrap();
     branches.merge_branch(line, None, None).unwrap();
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     drop(session);

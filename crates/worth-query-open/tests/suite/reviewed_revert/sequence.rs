@@ -32,9 +32,12 @@ fn run(open: impl Fn() -> Home<Cad>) {
     let s = home.session(who).unwrap();
     let other = home.session(second).unwrap();
     let row = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(part("plate", 2, 0))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("plate"),
+            x: 2,
+            y: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0;
@@ -248,9 +251,16 @@ fn reverting_a_field_edit_after_a_move_restores_the_whole_part_to_its_original_s
         GrantTarget::Scope(other),
     );
     let selected = write(&s, row, Some(3), None);
-    s.act(Run::fresh(row, Edit {}), |d, _| d.move_scope(row, other))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(EditCad {
+        batch: super::super::fixture::CadOps {
+            ops: vec![CadOp::MovePartScope {
+                part: row,
+                scope: other.get(),
+            }],
+        },
+    }))
+    .and_then(Acted::executed)
+    .unwrap();
     let moved = s.pin().unwrap();
     assert!(moved.partition::<Part>(SCOPE).unwrap().is_empty());
     assert_eq!(moved.partition::<Part>(other).unwrap().len(), 1);

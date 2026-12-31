@@ -35,12 +35,38 @@ pub struct Encase;
 #[worth(name = "storage.fill", subject = Case, output = u64, emits(Parcel), reads(Case::KEY))]
 pub struct Fill;
 
-#[derive(WorthAction)]
-#[worth(
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "storage.tag_op")]
+#[repr(u8)]
+pub enum TagOp {
+    TagBoth {
+        warehouse: EntityRef<Warehouse>,
+        case: EntityRef<Case>,
+        parcel: EntityRef<Parcel>,
+    } = 1,
+    PinParcel {
+        warehouse: EntityRef<Warehouse>,
+        parcel: EntityRef<Parcel>,
+    } = 2,
+}
+
+#[worth_query_host::action(
     name = "storage.tag",
     writes(Warehouse, TagsCase, TagsParcel, PinsParcel)
 )]
-pub struct Tag {}
+pub fn tag(d: &mut worth_query_host::Draft<'_, Cases, Tag>, op: TagOp) -> Result<(), Error> {
+    match op {
+        TagOp::TagBoth {
+            warehouse,
+            case,
+            parcel,
+        } => {
+            d.relate::<TagsCase>(warehouse, case)?;
+            d.relate::<TagsParcel>(warehouse, parcel)
+        }
+        TagOp::PinParcel { warehouse, parcel } => d.relate::<PinsParcel>(warehouse, parcel),
+    }
+}
 
 worth_program! {
     pub struct Cases;
@@ -100,23 +126,34 @@ fn held(
 
 /// Two shelves, of which `full` holds a case.
 fn shelves(s: &Session<Cases>, full: usize) -> (EntityRef<Warehouse>, Vec<EntityRef<Shelf>>) {
-    s.act(Run::fresh(s.principal(), Arrange {}), |d, _| {
-        let warehouse = d.insert(Warehouse { revision: 0 })?;
-        let mut shelves = Vec::new();
-        for number in 0..2 {
+    let warehouse = s
+        .act(Run::fresh(Arrange::one(ArrangeOp::InsertWarehouse {
+            revision: 0,
+        })))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
+        .warehouses[0];
+    let ops = (0..2)
+        .map(|number| {
             let plan = if number == full { "here=thing" } else { "" };
-            shelves.push(d.insert(Shelf {
+            ArrangeOp::InsertShelf {
                 warehouse,
                 number: number as u64,
                 parcels: text(plan),
                 crates: text(""),
-            })?);
-        }
-        Ok((warehouse, shelves))
-    })
-    .and_then(Acted::executed)
-    .unwrap()
-    .0
+            }
+        })
+        .collect();
+    let shelves = s
+        .act(Run::fresh(Arrange {
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
+        .shelves;
+    (warehouse, shelves)
 }
 
 #[test]
@@ -169,22 +206,30 @@ fn check_restored_cases(open: impl Fn() -> Home<Cases>) {
             let (warehouse, shelves) = shelves(&s, from);
             let (case, parcel) = ids(&s.pin().unwrap());
             if before {
-                s.act(Run::fresh(s.principal(), Tag {}), |d, _| {
-                    d.relate::<TagsCase>(warehouse, case)?;
-                    d.relate::<TagsParcel>(warehouse, parcel)
-                })
+                s.act(Run::fresh(Tag {
+                    op: TagOp::TagBoth {
+                        warehouse,
+                        case,
+                        parcel,
+                    },
+                }))
                 .and_then(Acted::executed)
                 .unwrap();
             }
             let gesture = s.begin_gesture().unwrap();
             for (shelf, plan) in [(from, ""), (to, "there=thing")] {
+                let op = if gone && shelf == from {
+                    ArrangeOp::DeleteShelf {
+                        shelf: shelves[shelf],
+                    }
+                } else {
+                    ArrangeOp::SetShelfParcels {
+                        shelf: shelves[shelf],
+                        parcels: text(plan),
+                    }
+                };
                 gesture
-                    .act(Run::fresh(s.principal(), Arrange {}), |d, _| {
-                        if gone && shelf == from {
-                            return d.delete(shelves[shelf]);
-                        }
-                        d.set(shelves[shelf], Shelf::PARCELS, text(plan))
-                    })
+                    .act(Run::fresh(Arrange::one(op)))
                     .and_then(Acted::executed)
                     .unwrap();
             }
@@ -193,10 +238,13 @@ fn check_restored_cases(open: impl Fn() -> Home<Cases>) {
             assert_eq!((restored, inside), (case, parcel));
             if after {
                 gesture
-                    .act(Run::fresh(s.principal(), Tag {}), |d, _| {
-                        d.relate::<TagsCase>(warehouse, case)?;
-                        d.relate::<TagsParcel>(warehouse, parcel)
-                    })
+                    .act(Run::fresh(Tag {
+                        op: TagOp::TagBoth {
+                            warehouse,
+                            case,
+                            parcel,
+                        },
+                    }))
                     .and_then(Acted::executed)
                     .unwrap();
             }
@@ -220,19 +268,20 @@ fn a_preview_shows_the_pin_that_keeps_a_parcel_inside_its_case() {
         let before = held(&s.pin().unwrap(), warehouse);
         let draft = s.branches().create("draft").unwrap();
         s.branches().switch(draft).unwrap();
-        s.act(
-            Run::fresh(s.principal(), Arrange {}),
-            |d, _| match deleted {
-                true => d.delete(shelves[0]),
-                false => d.set(shelves[0], Shelf::PARCELS, text("")),
+        let op = match deleted {
+            true => ArrangeOp::DeleteShelf { shelf: shelves[0] },
+            false => ArrangeOp::SetShelfParcels {
+                shelf: shelves[0],
+                parcels: text(""),
             },
-        )
-        .and_then(Acted::executed)
-        .unwrap();
+        };
+        s.act(Run::fresh(Arrange::one(op)))
+            .and_then(Acted::executed)
+            .unwrap();
         s.branches().switch(MAIN).unwrap();
-        s.act(Run::fresh(s.principal(), Tag {}), |d, _| {
-            d.relate::<PinsParcel>(warehouse, parcel)
-        })
+        s.act(Run::fresh(Tag {
+            op: TagOp::PinParcel { warehouse, parcel },
+        }))
         .and_then(Acted::executed)
         .unwrap();
         let preview = s

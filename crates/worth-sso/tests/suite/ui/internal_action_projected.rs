@@ -17,14 +17,14 @@ impl<A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P> Ninth
     for (A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P) { type Is = I; }
 
 trait Declaration { type Is; }
-impl<K, D> Declaration for Listing<K, D> { type Is = D; }
+impl<K, D, B> Declaration for Listing<K, D, B> { type Is = D; }
 
 /// The declaration after the watermark and the 23 records.
 type Internal =
     <<<<<Identity as ProgramScope>::Declared as First>::Is as Second>::Is as Ninth>::Is as Declaration>::Is;
 
 fn write(session: &Session<Identity>, input: Internal) -> Result<(), Error> {
-    session.try_act::<_, (), Error>(Run::fresh(session.principal(), input), |_, _| Ok(()))?;
+    session.act(Run::fresh(input))?;
     Ok(())
 }
 

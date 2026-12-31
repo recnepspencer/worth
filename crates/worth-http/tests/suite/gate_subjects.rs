@@ -1,11 +1,14 @@
 //! Compare whole HTTP answers, including status, headers and encoded id.
 use super::bank::{
-    open, request, step, Auth, Bank, Customer, Deposit, Json, Test, Update, HIDDEN, MAIN_SCOPE,
+    open, request, step, Auth, Bank, Customer, CustomerKey, DepositCustomer, Json,
+    SeedHiddenCustomers, Test, HIDDEN, MAIN_SCOPE,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
 use worth_query_decl::lowering::WorthGate;
-use worth_query_decl::{BranchProtection, EntityRef, Landing, Scope, ScopeRows, Violation};
+use worth_query_decl::{
+    BoundedString, BoundedVec, BranchProtection, EntityRef, Landing, Scope, ScopeRows, Violation,
+};
 use worth_query_host::{Run, SnapshotRead, MAIN};
 
 pub struct Number<const EARLY: bool>;
@@ -40,8 +43,9 @@ impl<const EARLY: bool> WorthGate for Number<EARLY> {
     }
 }
 
-fn visible() -> EntityRef<Customer> {
-    EntityRef::keyed(MAIN_SCOPE, b"visible")
+fn visible() -> Test<EntityRef<Customer>> {
+    let key = CustomerKey(BoundedString::new("visible")?);
+    Ok(EntityRef::keyed(MAIN_SCOPE, &key)?)
 }
 
 fn reply(count: usize, number: i64) -> Test<Vec<u8>> {
@@ -49,36 +53,32 @@ fn reply(count: usize, number: i64) -> Test<Vec<u8>> {
     let g = worth_query_ops::OpsHome::new(&world.home).governance();
     let policy = g.protection(MAIN)?;
     g.protect(MAIN, BranchProtection::open())?;
-    let keys: Vec<_> = (0_u32..1000)
-        .map(u32::to_le_bytes)
-        .filter(|key| EntityRef::<Customer>::keyed(HIDDEN, key) < visible())
-        .take(count)
-        .collect();
+    let vis = visible()?;
+    let mut keys = Vec::new();
+    if count > 0 {
+        for n in 0_u32..1000 {
+            let key = BoundedString::new(format!("k{n}"))?;
+            if EntityRef::<Customer>::keyed(HIDDEN, &CustomerKey(key.clone()))? < vis {
+                keys.push(key);
+                if keys.len() == count {
+                    break;
+                }
+            }
+        }
+    }
     assert_eq!(keys.len(), count);
     if count > 0 {
         world
             .home
             .session(world.teller)?
-            .act(Run::fresh(world.teller, Update {}), |d, _| {
-                for key in &keys {
-                    d.in_scope(HIDDEN)
-                        .insert_keyed(key, Customer { number: -11 })?;
-                }
-                Ok(())
-            })?
+            .act(Run::fresh(SeedHiddenCustomers {
+                keys: BoundedVec::new(keys)?,
+            }))?
             .executed()?;
     }
     g.protect(MAIN, policy)?;
     let mut routes = WorthHttpRouter::<Bank>::new();
-    routes.action::<Deposit, Json>("/number", |d, input| {
-        d.insert_keyed(
-            b"visible",
-            Customer {
-                number: input.amount,
-            },
-        )?;
-        Ok(input.amount)
-    })?;
+    routes.action::<DepositCustomer, Json>("/number")?;
     let server = WorthHttpServer::new(world.home.clone(), routes, Auth, HttpLimits::default())?;
     let mut reactor = server.reactor()?;
     let id = reactor.connect(None)?;
@@ -92,7 +92,7 @@ fn reply(count: usize, number: i64) -> Test<Vec<u8>> {
             &number.to_string(),
         ),
     )?;
-    assert!(!world.home.session(world.teller)?.pin()?.exists(visible())?);
+    assert!(!world.home.session(world.teller)?.pin()?.exists(vis)?);
     Ok(reply)
 }
 
@@ -108,7 +108,7 @@ fn visible_failure_wins_over_earlier_hidden_rules_and_lower_ids() -> Test {
         problem.get("gate_reason"),
         Some(&serde_json::json!("incomplete"))
     );
-    let encoded = URL_SAFE_NO_PAD.encode(visible().id().to_le_bytes());
+    let encoded = URL_SAFE_NO_PAD.encode(visible()?.id().to_le_bytes());
     assert_eq!(
         problem.get("gate_subject"),
         Some(&serde_json::Value::String(encoded))

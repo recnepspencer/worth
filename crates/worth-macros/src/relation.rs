@@ -1,7 +1,7 @@
 //! Relation rows and their graph laws.
 use crate::ability_expr::{ability, rights};
 use crate::attr::Attrs;
-use crate::fields::{emit_row, named_fields};
+use crate::fields::{emit_row, named_fields, RowMode};
 use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{DeriveInput, Error, Ident, Result};
@@ -12,7 +12,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let ident = &input.ident;
     let name = attrs.name("acme.link")?;
     let version = attrs.version()?;
-    let row = emit_row(ident, &name, version, &mut fields, false)?;
+    let row = emit_row(ident, &name, version, &mut fields, RowMode::Stored)?;
     let relation = relation(ident, &mut attrs)?;
     attrs.finish(RELATION_KEYS)?;
     Ok(quote!(#row #relation))

@@ -12,7 +12,10 @@ pub enum Memo {
 }
 
 /// `read`'s answer and whether the memo reused an output for it.
-pub fn observed<P, R>(home: &Home<P>, read: impl FnOnce() -> R) -> (R, Memo) {
+pub fn observed<P: worth_query_decl::lowering::ProgramScope, R>(
+    home: &Home<P>,
+    read: impl FnOnce() -> R,
+) -> (R, Memo) {
     let hits = worth_query_ops::OpsHome::new(home)
         .memo_stats()
         .unwrap()

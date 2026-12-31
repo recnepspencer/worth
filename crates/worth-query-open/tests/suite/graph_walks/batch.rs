@@ -7,8 +7,9 @@ use worth_query_ops::PinnedSnapshotOpsExt;
 
 use super::super::fixture::text;
 use super::program::{
-    edit, graph_home, nodes, Around, Degree, Graph, Label, Link, Neighbours, Node, Publishing, Tag,
-    HIDDEN,
+    act, graph_home, AddStarLeaves, Around, Degree, DeleteTag, Graph, InsertNodes, Label, Link,
+    LinkNewHidden, Neighbours, Node, Publishing, RelateLink, SeedFiftyToThree, SeedFourAndTwoLinks,
+    SeedHiddenNeighbors, SeedTags, SetNodeLabel, Tag, TogglePairLinks, UnrelateLink, HIDDEN,
 };
 
 const SHARED: ScopeKey = ScopeKey::DEFAULT;
@@ -28,16 +29,8 @@ struct Name {
 #[test]
 fn missing_and_hidden_rows_are_absent_from_full_reads_and_keyed_projections() {
     let (_home, editor, reader) = graph_home();
-    let (first, second, hidden, gone) = edit(&editor, |w| {
-        let mut tag = |scope, name| w.in_scope(scope).insert(Tag { name: text(name) });
-        Ok((
-            tag(SHARED, "first")?,
-            tag(SHARED, "second")?,
-            tag(HIDDEN, "hidden")?,
-            tag(SHARED, "gone")?,
-        ))
-    });
-    edit(&editor, |w| w.delete(gone));
+    let (first, second, hidden, gone) = act(&editor, SeedTags {});
+    act(&editor, DeleteTag { tag: gone });
     let pin = reader.pin().unwrap();
     assert_eq!(pin.get_row(first).unwrap().unwrap().name, text("first"));
     assert_eq!(pin.row(second).unwrap().name, text("second"));
@@ -69,14 +62,7 @@ fn missing_and_hidden_rows_are_absent_from_full_reads_and_keyed_projections() {
 #[test]
 fn fifty_sources_project_their_three_shared_targets_once() {
     let (_home, editor, reader) = graph_home();
-    let (mut sources, targets) = edit(&editor, |w| {
-        let sources = nodes(w, SHARED, 50)?;
-        let targets = nodes(w, SHARED, 3)?;
-        for (i, &from) in sources.iter().enumerate() {
-            w.relate::<Link>(from, targets[i % 3])?;
-        }
-        Ok((sources, targets))
-    });
+    let (mut sources, targets) = act(&editor, SeedFiftyToThree {});
     let pin = reader.pin().unwrap();
     sources.reverse();
     sources.push(sources[0]);
@@ -115,14 +101,7 @@ fn fifty_sources_project_their_three_shared_targets_once() {
 fn hidden_neighbors_leave_the_visible_limit_and_projection_count_unchanged() {
     let observe = |hidden| {
         let (_home, editor, reader) = graph_home();
-        let (v, h) = edit(&editor, |w| {
-            let v = nodes(w, SHARED, 3)?;
-            let h = nodes(w, HIDDEN, hidden)?;
-            for &to in v[1..].iter().chain(&h) {
-                w.relate::<Link>(v[0], to)?;
-            }
-            Ok((v, h))
-        });
+        let (v, h) = act(&editor, SeedHiddenNeighbors { hidden });
         let pin = reader.pin().unwrap();
         let mut answer = Vec::new();
         for rows in [0, 1, 2, 5] {
@@ -170,20 +149,35 @@ fn hidden_neighbors_leave_the_visible_limit_and_projection_count_unchanged() {
 fn a_recipes_batch_is_moved_by_the_edges_and_rows_its_reader_sees() {
     use super::super::fixture::{observed, Memo};
     let (home, editor, reader) = graph_home();
-    let v = edit(&editor, |w| nodes(w, SHARED, 2));
+    let v = act(
+        &editor,
+        InsertNodes {
+            scope: SHARED,
+            count: 2,
+        },
+    );
     let degree = || {
         let pin = reader.pin().unwrap();
         pin.once::<Degree>(Around::Out(v[0])).unwrap()
     };
     assert_eq!(degree(), 0);
-    edit(&editor, |w| {
-        let hidden = nodes(w, HIDDEN, 1)?;
-        w.relate::<Link>(v[0], hidden[0])
-    });
+    act(&editor, LinkNewHidden { from: v[0] });
     assert_eq!(observed(&home, degree), (0, Memo::Reused));
-    edit(&editor, |w| w.relate::<Link>(v[0], v[1]));
+    act(
+        &editor,
+        RelateLink {
+            from: v[0],
+            to: v[1],
+        },
+    );
     assert_eq!(degree(), 1);
-    edit(&editor, |w| w.unrelate::<Link>(v[0], v[1]));
+    act(
+        &editor,
+        UnrelateLink {
+            from: v[0],
+            to: v[1],
+        },
+    );
     assert_eq!(degree(), 0);
 }
 
@@ -191,8 +185,20 @@ fn a_recipes_batch_is_moved_by_the_edges_and_rows_its_reader_sees() {
 fn persisted_owner_adjacency_observes_only_incident_disclosed_changes() {
     let observe = |hidden| {
         let (home, editor, reader) = graph_home();
-        let v = edit(&editor, |w| nodes(w, SHARED, 4));
-        let secret = edit(&editor, |w| nodes(w, HIDDEN, 1))[0];
+        let v = act(
+            &editor,
+            InsertNodes {
+                scope: SHARED,
+                count: 4,
+            },
+        );
+        let secret = act(
+            &editor,
+            InsertNodes {
+                scope: HIDDEN,
+                count: 1,
+            },
+        )[0];
         let total = std::cell::Cell::new(0);
         let read = || {
             let pin = reader.pin().unwrap();
@@ -203,27 +209,61 @@ fn persisted_owner_adjacency_observes_only_incident_disclosed_changes() {
             (value, total.get())
         };
         let mut trace = vec![read()];
-        edit(&editor, |w| {
-            if hidden {
-                w.relate::<Link>(v[0], secret)?;
-            }
-            w.relate::<Link>(v[2], v[3])
-        });
+        act(
+            &editor,
+            TogglePairLinks {
+                v0: v[0],
+                secret,
+                v2: v[2],
+                v3: v[3],
+                include_secret: hidden,
+                add: true,
+            },
+        );
         trace.push(read());
-        edit(&editor, |w| {
-            if hidden {
-                w.unrelate::<Link>(v[0], secret)?;
-            }
-            w.unrelate::<Link>(v[2], v[3])
-        });
+        act(
+            &editor,
+            TogglePairLinks {
+                v0: v[0],
+                secret,
+                v2: v[2],
+                v3: v[3],
+                include_secret: hidden,
+                add: false,
+            },
+        );
         trace.push(read());
-        edit(&editor, |w| w.relate::<Link>(v[0], v[1]));
+        act(
+            &editor,
+            RelateLink {
+                from: v[0],
+                to: v[1],
+            },
+        );
         trace.push(read());
-        edit(&editor, |w| w.set(v[1], Node::LABEL, text("updated")));
+        act(
+            &editor,
+            SetNodeLabel {
+                node: v[1],
+                label: text("updated"),
+            },
+        );
         trace.push(read());
-        edit(&editor, |w| w.unrelate::<Link>(v[0], v[1]));
+        act(
+            &editor,
+            UnrelateLink {
+                from: v[0],
+                to: v[1],
+            },
+        );
         trace.push(read());
-        edit(&editor, |w| w.relate::<Link>(v[1], v[0]));
+        act(
+            &editor,
+            RelateLink {
+                from: v[1],
+                to: v[0],
+            },
+        );
         trace.push(read());
         trace
     };
@@ -238,19 +278,24 @@ fn persisted_owner_adjacency_observes_only_incident_disclosed_changes() {
 #[test]
 fn a_high_degree_projection_moves_its_owners() {
     let (home, editor, reader) = graph_home();
-    let hub = edit(&editor, |w| Ok(nodes(w, SHARED, 1)?[0]));
-    let loner = edit(&editor, |w| Ok(nodes(w, SHARED, 1)?[0]));
+    let hub = act(
+        &editor,
+        InsertNodes {
+            scope: SHARED,
+            count: 1,
+        },
+    )[0];
+    let loner = act(
+        &editor,
+        InsertNodes {
+            scope: SHARED,
+            count: 1,
+        },
+    )[0];
     // One changed neighbor moves 2,050 owners over 4,100 directed edges.
     let mut leaves = Vec::new();
     for _ in 0..10 {
-        leaves.extend(edit(&editor, |w| {
-            let group = nodes(w, SHARED, 205)?;
-            for &leaf in &group {
-                w.relate::<Link>(hub, leaf)?;
-                w.relate::<Link>(leaf, hub)?;
-            }
-            Ok(group)
-        }));
+        leaves.extend(act(&editor, AddStarLeaves { hub, count: 205 }));
     }
     let owner = leaves[0];
     let ask = |around: Around| {
@@ -264,10 +309,22 @@ fn a_high_degree_projection_moves_its_owners() {
     let projected = || ask(Around::After(owner)).0;
     assert_eq!(alone(), 1);
     assert_eq!(direct(), 1);
-    edit(&editor, |w| w.set(hub, Node::LABEL, text("before")));
+    act(
+        &editor,
+        SetNodeLabel {
+            node: hub,
+            label: text("before"),
+        },
+    );
     assert_eq!(direct(), 1);
     assert_eq!(projected(), 0);
-    edit(&editor, |w| w.set(hub, Node::LABEL, text("after")));
+    act(
+        &editor,
+        SetNodeLabel {
+            node: hub,
+            label: text("after"),
+        },
+    );
     assert_eq!(direct(), 1);
     assert_eq!(projected(), 1);
     assert_eq!(alone(), 0, "an owner without the neighbor stays warm");
@@ -277,11 +334,23 @@ fn a_high_degree_projection_moves_its_owners() {
 fn one_more_target_changes_truncation_but_leaves_the_id_prefix_alone() {
     use super::super::fixture::{observed, Memo};
     let (home, editor, reader) = graph_home();
-    let mut v = edit(&editor, |w| nodes(w, SHARED, 3));
+    let mut v = act(
+        &editor,
+        InsertNodes {
+            scope: SHARED,
+            count: 3,
+        },
+    );
     // Append after the first target in identity order, independent of
     // the order in which the writer allocated the two handles.
     v.sort_unstable();
-    edit(&editor, |w| w.relate::<Link>(v[0], v[1]));
+    act(
+        &editor,
+        RelateLink {
+            from: v[0],
+            to: v[1],
+        },
+    );
     let read = |batch: bool| {
         let around = if batch {
             Around::Truncated
@@ -295,7 +364,13 @@ fn one_more_target_changes_truncation_but_leaves_the_id_prefix_alone() {
     };
     assert_eq!(read(true), (0, Memo::Produced));
     assert_eq!(read(false), (1, Memo::Produced));
-    edit(&editor, |w| w.relate::<Link>(v[0], v[2]));
+    act(
+        &editor,
+        RelateLink {
+            from: v[0],
+            to: v[2],
+        },
+    );
     assert_eq!(read(true), (1, Memo::Produced));
     assert_eq!(read(false), (1, Memo::Reused));
 }
@@ -303,12 +378,7 @@ fn one_more_target_changes_truncation_but_leaves_the_id_prefix_alone() {
 #[test]
 fn a_named_answer_is_caused_by_the_neighbours_projected_in_either_direction() {
     let (home, editor, reader) = graph_home();
-    let v = edit(&editor, |w| {
-        let v = nodes(w, SHARED, 4)?;
-        w.relate::<Link>(v[0], v[1])?;
-        w.relate::<Link>(v[2], v[0])?;
-        Ok(v)
-    });
+    let v = act(&editor, SeedFourAndTwoLinks {});
     let pin = reader.pin().unwrap();
     let asked = Publishing {
         around: v[0],

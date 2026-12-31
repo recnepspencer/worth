@@ -34,7 +34,10 @@ pub struct ActionDecl {
     version: u16,
     fields: &'static [FieldDecl],
     writes: &'static [ActionWrite],
+    reads: &'static [&'static str],
+    composed: &'static [ActionDecl],
     external: bool,
+    reviewed: bool,
     fresh_auth: Option<AuthChallengePolicy>,
     required_ability: Option<Ability>,
     approval: Option<ApprovalRule>,
@@ -58,7 +61,10 @@ impl ActionDecl {
             version,
             fields: &[],
             writes: &[],
+            reads: &[],
+            composed: &[],
             external: false,
+            reviewed: false,
             fresh_auth: None,
             required_ability: None,
             approval: None,
@@ -73,6 +79,16 @@ impl ActionDecl {
     /// Whole entities, records, relations or individual fields the action writes.
     pub const fn writes(self, writes: &'static [ActionWrite]) -> Self {
         Self { writes, ..self }
+    }
+
+    /// Rows the action declares it reads.
+    pub const fn reads(self, reads: &'static [&'static str]) -> Self {
+        Self { reads, ..self }
+    }
+
+    /// Subactions this action composes via `writes_from(..)`.
+    pub const fn composed(self, composed: &'static [ActionDecl]) -> Self {
+        Self { composed, ..self }
     }
 
     /// The action sends an external effect, so it is refused on
@@ -181,8 +197,26 @@ impl ActionDecl {
         self.writes
     }
 
+    pub const fn read_rows(&self) -> &'static [&'static str] {
+        self.reads
+    }
+
+    pub const fn composed_actions(&self) -> &'static [ActionDecl] {
+        self.composed
+    }
+
     pub const fn is_external(&self) -> bool {
         self.external
+    }
+
+    /// Marks the action as requiring a reviewed-head basis.
+    pub const fn reviewed(mut self) -> Self {
+        self.reviewed = true;
+        self
+    }
+
+    pub const fn is_reviewed(&self) -> bool {
+        self.reviewed
     }
 
     /// The step-up policy every run must satisfy, if any.
@@ -216,7 +250,21 @@ pub trait WorthAction: 'static {
     type Basis: sealed::Basis;
     type Subject: Copy + Into<worth_id::EntityId>;
     const ACTION: ActionDecl;
+
+    /// The action's subject row, derived from its declared `subject = field`
+    /// or defaulting to the acting principal `actor`.
+    fn subject(&self, actor: worth_id::EntityId) -> Self::Subject;
 }
+
+/// The writer of a program transition: it may read, write, and probe every
+/// row and field of the program, and only a principal holding the home's
+/// transition ability on the branch ever runs it through an installed
+/// `#[worth_query_host::transition]`.
+pub enum Transition {}
+
+impl<T: ?Sized> Reads<T> for Transition {}
+impl<T: ?Sized> Writes<T> for Transition {}
+impl<E: ?Sized, const F: u16> WritesField<E, F> for Transition {}
 
 /// Sealed marker emitted solely by `#[derive(WorthAction)]` on zero-field
 /// action structs so external code cannot hand-implement [`WorthEmptyAction`]
@@ -254,13 +302,19 @@ pub trait WorthApprovalCase: 'static {
 // v2-guard: law-trait
 pub trait Composes<A: WorthAction>: WorthAction {}
 
+/// Target type accepted in an action's `reads(...)` clause: any declared row
+/// (entity, record, relation) or observed channel.
+// v2-guard: law-trait
+pub trait ReadableTarget: 'static {
+    const TARGET_NAME: &'static str;
+}
+
 /// The action may read the rows of `T`: every type its
-/// `writes(..)` or `reads(..)` names. A draft reads an
-/// [owned](crate::decl::RecordAccess::Owned) record only as such an action.
+/// `writes(..)` or `reads(..)` names.
 #[diagnostic::on_unimplemented(
-    message = "action `{Self}` does not declare that it reads `{T}`, an owned record",
-    label = "only an action declaring this record reads it",
-    note = "add `{T}` to the action's `#[worth(reads(..))]` or `#[worth(writes(..))]`"
+    message = "action `{Self}` does not declare that it reads `{T}`",
+    label = "this read is outside the action's declared `reads(..)` or `writes(..)`",
+    note = "add `{T}` to the action's `reads(..)` or `writes(..)`"
 )]
 // v2-guard: law-trait
 pub trait Reads<T: ?Sized>: 'static {}
@@ -289,14 +343,21 @@ pub trait Writes<T: ?Sized>: Reads<T> {}
 // v2-guard: law-trait
 pub trait WritesField<E: ?Sized, const F: u16>: 'static {}
 
-/// Field `F` of a row is written by writes: every declared field but a
-/// derived one (`#[worth(derived = "...")]`), which the commit computes.
-/// `#[derive(WorthEntity)]` implements it per writable field, so a
-/// `Draft::set` of a derived field does not compile.
+/// Field `F` of a row is writable by action `A`: derived fields are never
+/// writable, and fields annotated with `#[worth(written_by(...))]` are
+/// writable only by the listed actions and [`Transition`].
 #[diagnostic::on_unimplemented(
-    message = "field {F} of `{Self}` is derived: the commit computes it, and no write sets it",
-    label = "this field is derived",
-    note = "write the fields its `#[worth(derived = \"...\")]` expression reads instead"
+    message = "field {F} of `{Self}` cannot be written by action `{A}`",
+    label = "this field is derived or restricted by `#[worth(written_by(...))]`",
+    note = "if the field is guarded by `written_by(...)`, run one of the listed actions; if it is derived, write its source fields instead"
 )]
 // v2-guard: law-trait
-pub trait WritableField<const F: u16> {}
+pub trait WritableField<const F: u16, A: ?Sized> {}
+
+// Unconstructible sentinel slots (`FieldRef::new` refuses any index past
+// `R::FIELDS.len()`, and `UNPLACED` is `u16::MAX`) ensure every `(E, A)` pair
+// has at least two candidate impls of `WritableField<?F, A>`, so rustc never
+// eagerly infers `F = 0` on a single-unguarded-field entity and always emits
+// the `#[diagnostic::on_unimplemented]` message above.
+impl<E: ?Sized, A: ?Sized> WritableField<65_534, A> for E {}
+impl<E: ?Sized, A: ?Sized> WritableField<65_533, A> for E {}

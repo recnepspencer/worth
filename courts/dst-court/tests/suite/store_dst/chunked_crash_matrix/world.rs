@@ -4,11 +4,14 @@
 
 use std::sync::Arc;
 
+use worth_query_decl::lowering::{Action, Latest, WorthAction};
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
-    RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthEntity,
+    RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthEntity,
 };
-use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, HomeId, Run, Session, MAIN};
+use worth_query_host::{
+    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, Run, Session, MAIN,
+};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, Media, RamDisk, RamMedia};
 
 pub const HOME: HomeId = HomeId::from_bytes([0xC7; 16]);
@@ -31,9 +34,73 @@ pub struct Solid {
     pub shell: InlineBytes<{ 32 << 20 }>,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "crash.edit", writes(Plate, Solid))]
-pub struct Edit {}
+#[worth_query_host::action(name = "crash.insert_plates", writes(Plate))]
+pub fn insert_plates(
+    d: &mut Draft<'_, Crashes, InsertPlates>,
+    start: u32,
+    count: u32,
+    len: u32,
+) -> Result<Vec<(EntityRef<Plate>, Plate)>, Error> {
+    let mut out = Vec::with_capacity(count as usize);
+    for n in 0..count {
+        let row = Plate {
+            label: label((start + n) as usize, len as usize),
+        };
+        let id = d.insert(row.clone())?;
+        out.push((id, row));
+    }
+    Ok(out)
+}
+
+#[worth_query_host::action(name = "crash.insert_solids", writes(Solid))]
+pub fn insert_solids(
+    d: &mut Draft<'_, Crashes, InsertSolids>,
+    name: BoundedString<64>,
+    len: u32,
+    count: u8,
+    first_seed: u8,
+) -> Result<Vec<(EntityRef<Solid>, Solid)>, Error> {
+    let mut out = Vec::with_capacity(usize::from(count));
+    for n in 0..count {
+        let row = solid(name.as_str(), len as usize, first_seed.wrapping_add(n));
+        let id = d.insert(row.clone())?;
+        out.push((id, row));
+    }
+    Ok(out)
+}
+
+#[worth_query_host::action(name = "crash.reshell_solid", writes(Solid::SHELL))]
+pub fn reshell_solid(
+    d: &mut Draft<'_, Crashes, ReshellSolid>,
+    solid_ref: EntityRef<Solid>,
+    len: u32,
+    seed: u8,
+) -> Result<Solid, Error> {
+    let row = solid("solid", len as usize, seed);
+    d.set(solid_ref, Solid::SHELL, row.shell.clone())?;
+    Ok(row)
+}
+
+#[worth_query_host::action(name = "crash.delete_solid", writes(Solid))]
+pub fn delete_solid(
+    d: &mut Draft<'_, Crashes, DeleteSolid>,
+    solid_ref: EntityRef<Solid>,
+) -> Result<(), Error> {
+    d.delete(solid_ref)
+}
+
+#[worth_query_host::action(name = "crash.insert_cut_commit", writes(Plate, Solid))]
+pub fn insert_cut_commit(
+    d: &mut Draft<'_, Crashes, InsertCutCommit>,
+    shell_len: u32,
+    plates_bytes: u32,
+) -> Result<(), Error> {
+    d.insert(solid("cut", shell_len as usize, 0xEE))?;
+    for row in plates(plates_bytes as usize) {
+        d.insert(row)?;
+    }
+    Ok(())
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(name = "crash.operations")]
@@ -45,10 +112,16 @@ worth_program! {
     pub struct Crashes;
     name: "crash.program",
     version: 1,
-
-
-
-    declare: [Plate, Solid, Operations, Edit],
+    declare: [
+        Plate,
+        Solid,
+        Operations,
+        InsertPlates,
+        InsertSolids,
+        InsertCutCommit,
+        ReshellSolid,
+        DeleteSolid,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -117,15 +190,14 @@ pub fn engineer(home: &Home<Crashes>) -> EntityId {
     who
 }
 
-/// Runs one edit as the session's principal.
-pub fn edit<T>(
-    session: &Session<Crashes>,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Crashes, Edit>) -> Result<T, Error>,
-) -> Result<T, Error> {
+/// Runs one declared action as the session's principal.
+pub fn edit<A>(session: &Session<Crashes>, input: A) -> Result<A::Output, Error>
+where
+    Crashes: worth_query_decl::lowering::Declares<Action, A>,
+    A: InstalledAction<Crashes, Refusal = Error> + WorthAction<Basis = Latest>,
+{
     session
-        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-            write(draft)
-        })
+        .act(Run::fresh(input))
         .and_then(Acted::executed)
         .map(|(done, _)| done)
 }
@@ -178,22 +250,33 @@ pub fn seed(disk: &RamDisk) -> Seed {
     let home = open(RamMedia::new(disk));
     let who = engineer(&home);
     let session = home.session(who).expect("a session");
-    let rows: Vec<Plate> = (0..4)
-        .map(|rank| Plate {
-            label: label(rank, 64),
-        })
-        .collect();
-    let plates = rows
-        .into_iter()
-        .map(|row| {
-            (
-                edit(&session, |d| d.insert(row.clone())).expect("the edit"),
-                row,
+    let plates = (0..4)
+        .map(|rank| {
+            edit(
+                &session,
+                InsertPlates {
+                    start: rank,
+                    count: 1,
+                    len: 64,
+                },
             )
+            .expect("the edit")
+            .pop()
+            .expect("one plate")
         })
         .collect();
-    let kept = solid("kept", 3 * 64 * 1024 + 1, 0x5A);
-    let id = edit(&session, |d| d.insert(kept.clone())).expect("the edit");
+    let kept = edit(
+        &session,
+        InsertSolids {
+            name: BoundedString::new("kept").expect("fits"),
+            len: 3 * 64 * 1024 + 1,
+            count: 1,
+            first_seed: 0x5A,
+        },
+    )
+    .expect("the edit")
+    .pop()
+    .expect("one solid");
     drop(session);
     worth_query_ops::OpsHome::new(&home)
         .checkpoint()
@@ -202,7 +285,7 @@ pub fn seed(disk: &RamDisk) -> Seed {
     Seed {
         who,
         plates,
-        solids: vec![(id, kept)],
+        solids: vec![kept],
     }
 }
 

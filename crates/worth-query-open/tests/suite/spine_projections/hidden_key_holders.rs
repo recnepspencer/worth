@@ -6,7 +6,7 @@ use worth_query_decl::Ability;
 use worth_query_host::{Conflict, GrantTarget};
 
 use super::super::fixture::grant;
-use super::{edit, fork, insert, is_unique_refusal, keyed, merge, on, slate, Slot};
+use super::{edit, fork, insert, is_unique_refusal, keyed, merge, on, slate, SlateOp};
 
 #[test]
 fn a_hidden_key_holder_never_hides_a_collision_between_seen_rows() {
@@ -21,18 +21,42 @@ fn a_hidden_key_holder_never_hides_a_collision_between_seen_rows() {
         let [held, ahead, behind] = rows;
         let feature = fork(&merger);
         on(&merger, feature, || {
-            edit(&merger, |w| {
-                w.set(ahead, Slot::A, Some(1))?;
-                w.set(ahead, Slot::B, Some(5))?;
-                w.set(behind, Slot::A, Some(1))
-            })
+            edit(
+                &merger,
+                vec![
+                    SlateOp::SetSlotA {
+                        row: ahead,
+                        value: Some(1),
+                    },
+                    SlateOp::SetSlotB {
+                        row: ahead,
+                        value: Some(5),
+                    },
+                    SlateOp::SetSlotA {
+                        row: behind,
+                        value: Some(1),
+                    },
+                ],
+            )
             .unwrap()
         });
-        edit(&merger, |w| {
-            w.set(behind, Slot::B, Some(5))?;
-            w.set(held, Slot::A, Some(1))?;
-            w.set(held, Slot::B, Some(hidden))
-        })
+        edit(
+            &merger,
+            vec![
+                SlateOp::SetSlotB {
+                    row: behind,
+                    value: Some(5),
+                },
+                SlateOp::SetSlotA {
+                    row: held,
+                    value: Some(1),
+                },
+                SlateOp::SetSlotB {
+                    row: held,
+                    value: Some(hidden),
+                },
+            ],
+        )
         .unwrap();
         let viewer = home
             .govern(|tx| tx.set_principal(b"viewer", true))

@@ -35,6 +35,8 @@ where
 {
 }
 
+impl<I> HasRead<ReadSlot<I, 5>> for crate::decl::Transition {}
+
 /// Only a settled producer has a subject: an entity, a group or a
 /// component. The registration door is fixed by its emission list.
 #[diagnostic::on_unimplemented(

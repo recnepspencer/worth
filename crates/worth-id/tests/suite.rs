@@ -338,7 +338,7 @@ fn a_keyed_row_handle_is_its_table_scope_and_framed_key_digest() {
         EntityId::new(table, Domain::Slot.slot(b"ab"), 0),
     ];
     for other in others {
-        assert_ne!(keyed.slot(), other.slot(), "{other}");
+        assert_ne!(keyed.slot(), other.slot(), "{other:?}");
     }
 }
 

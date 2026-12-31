@@ -1,15 +1,7 @@
-warning: unused import: `WorthAction`
- --> tests/suite/ui/cross_listed_kind.rs:5:46
-  |
-5 | use worth_query_decl::lowering::{EntityDecl, WorthAction, WorthEntity};
-  |                                              ^^^^^^^^^^^
-  |
-  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
-
 error[E0277]: `Board` does not declare `Note` as `worth_query_decl::lowering::Entity`
-  --> tests/suite/ui/cross_listed_kind.rs:45:35
+  --> tests/suite/ui/cross_listed_kind.rs:46:35
    |
-45 |     let _ = snapshot.view::<Note>(id);
+46 |     let _ = snapshot.view::<Note>(id);
    |                      ----         ^^ not declared as `worth_query_decl::lowering::Entity` by this scope
    |                      |
    |                      required by a bound introduced by this call
@@ -17,13 +9,13 @@ error[E0277]: `Board` does not declare `Note` as `worth_query_decl::lowering::En
    = note: list `Note` as `worth_query_decl::lowering::Entity` directly or include its part
 help: the trait `ListedIn<Board, worth_query_decl::lowering::Entity>` is not implemented for `Note`
       but trait `ListedIn<Board, worth_query_decl::lowering::Action>` is implemented for it
-  --> tests/suite/ui/cross_listed_kind.rs:31:1
+  --> tests/suite/ui/cross_listed_kind.rs:32:1
    |
-31 | / worth_program! {
-32 | |     pub struct Board;
-33 | |     name: "fence.board",
+32 | / worth_program! {
+33 | |     pub struct Board;
+34 | |     name: "fence.board",
 ...  |
-36 | |     declare: [Posted, Note],
+37 | |     declare: [Posted, Note],
    | |__________________________^
    = help: for that trait implementation, expected `worth_query_decl::lowering::Action`, found `worth_query_decl::lowering::Entity`
    = note: required for `Board` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Entity, Note>`

@@ -117,15 +117,10 @@ fn cursor_space_and_oversized_delta_use_exact_signed_frame_limit() -> Test {
         let text = "s".repeat(len);
         let detail = bank_program::Label::new(&text)?;
         Ok(session
-            .act(Run::fresh(w.author, Print {}), |draft, _| {
-                draft.in_scope(SCOPE);
-                if let Some(row) = previous {
-                    draft.delete(row)?;
-                }
-                draft.insert(Statement {
-                    detail: detail.clone(),
-                })
-            })?
+            .act(Run::fresh(Print {
+                replace: previous,
+                detail,
+            }))?
             .executed()?
             .0)
     };

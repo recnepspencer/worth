@@ -129,6 +129,8 @@ name = "bank-program"
 version = "0.1.0"
 dependencies = [
  "worth-query-decl",
+ "worth-query-host",
+ "worth-query-ops",
 ]
 
 [[package]]

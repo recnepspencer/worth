@@ -55,7 +55,7 @@ impl Interrupt {
 }
 
 /// Drive a Home from an event loop or a manual clock. No thread is owned.
-pub struct HomeWorker<'a, P> {
+pub struct HomeWorker<'a, P: worth_query_decl::lowering::ProgramScope> {
     work: HomeWork<P>,
     driver: Option<Arc<dyn EffectDriver + 'a>>,
     on_error: Arc<dyn Fn(&Error) + Send + Sync>,

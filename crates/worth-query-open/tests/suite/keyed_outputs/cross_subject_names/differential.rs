@@ -191,30 +191,38 @@ impl Twins {
         let one = vec![(self.one.shelves[0], next.plan(None))];
         let (at, gone) = (gone, gone.map(|shelf| now.shelves[shelf]));
         for (w, plans, gone) in [(&self.many, many, gone), (&self.one, one, None)] {
+            let mut ops = vec![ArrangeOp::SetWarehouseRevision {
+                warehouse: w.warehouse,
+                revision: self.commits,
+            }];
+            for (shelf, plan) in &plans {
+                ops.push(ArrangeOp::SetShelfParcels {
+                    shelf: *shelf,
+                    parcels: text(plan),
+                });
+            }
+            if abandon {
+                ops.push(ArrangeOp::AbortWithNotFound {
+                    id: w.warehouse.id(),
+                });
+            } else if let Some(shelf) = gone {
+                ops.push(ArrangeOp::DeleteShelf { shelf });
+                ops.push(ArrangeOp::InsertShelf {
+                    warehouse: w.warehouse,
+                    number: SHELVES as u64,
+                    parcels: text(""),
+                    crates: text(""),
+                });
+            }
             let done =
-                w.s.act(Run::fresh(w.s.principal(), Arrange {}), |d, _| {
-                    d.set(w.warehouse, Warehouse::REVISION, self.commits)?;
-                    for (shelf, plan) in &plans {
-                        d.set(*shelf, Shelf::PARCELS, text(plan))?;
-                    }
-                    if abandon {
-                        return Err(worth_query_host::Error::not_found_entity(w.warehouse.id()));
-                    }
-                    let Some(shelf) = gone else {
-                        return Ok(None);
-                    };
-                    d.delete(shelf)?;
-                    d.insert(Shelf {
-                        warehouse: w.warehouse,
-                        number: SHELVES as u64,
-                        parcels: text(""),
-                        crates: text(""),
-                    })
-                    .map(Some)
-                })
+                w.s.act(Run::fresh(Arrange {
+                    ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+                }))
                 .and_then(Acted::executed);
             assert_eq!(done.is_err(), abandon, "{done:?} {plans:?}");
-            if let (Ok((Some(new), _)), Some(gone)) = (done, at) {
+            if let (Ok((out, _)), Some(gone)) = (done, at)
+                && let Some(&new) = out.shelves.first()
+            {
                 next.shelves[gone] = new;
             }
         }

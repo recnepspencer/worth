@@ -11,7 +11,7 @@ use worth_query_open::{CursorKey, HomeConfig, RamDisk};
 use worth_query_ops::GateReadiness;
 
 use super::super::fixture::{clock, grant, principal, HOME, SCOPE};
-use super::{Eco, Edit, ReleaseRestricted, Restricted, Review, INPUT, QA};
+use super::{input_for, Edit, MidAttempt, QmsEditOp, ReleaseRestricted, Review, QA};
 
 #[test]
 fn only_durable_branches_can_spend_a_dual_approved_plan() {
@@ -38,7 +38,7 @@ fn only_durable_branches_can_spend_a_dual_approved_plan() {
         for reviewer in &r.qa {
             reviewer.branches().switch(branch).unwrap();
         }
-        r.plan = r.author.plan_action(r.eco, INPUT).unwrap();
+        r.plan = r.author.plan_action(input_for(r.eco)).unwrap();
         r.approve_pair();
         assert_eq!(r.readiness().verdict, GateReadiness::Pass);
         if durability != Some(PowerLossDurable) {
@@ -84,20 +84,12 @@ fn a_branch_ability_never_substitutes_for_subject_read_access() {
 fn a_concurrent_edit_of_another_subject_field_invalidates_the_attempt() {
     let r = Review::new(&RamDisk::new());
     r.approve_pair();
-    let id = r.eco.id();
-    let mut calls = 0;
-    let outcome = r.author.act(Run::approved(&r.plan), |w, input| {
-        calls += 1;
-        if calls == 1 {
-            r.author.act(Run::fresh(id, Edit {}), |edit, _| {
-                edit.set(r.eco, Eco::REVISION, 8)
-            })?;
-        }
-        w.set(r.eco, Eco::RELEASED, input.revision)
-    });
+    let _ = r.hooks.home.set(r.home.clone());
+    *r.hooks.mid.lock().unwrap() = MidAttempt::ReviseEco(r.eco, 8);
+    let outcome = r.author.act(Run::approved(&r.plan));
     assert!(matches!(outcome, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"));
     assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::StalePlan);
-    assert_eq!(calls, 1);
+    assert_eq!(r.hooks.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
     assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 0);
 }
 
@@ -118,10 +110,9 @@ fn a_grant_expiring_during_the_write_removes_the_approval_at_seal() {
         .govern(|tx| tx.grant(&grant.expiring_at(Timestamp::from_unix_micros(5_000_000))))
         .unwrap();
     r.approve_pair();
-    let result = r.author.act(Run::approved(&r.plan), |w, input| {
-        clock.advance(Duration::from_secs(10)).unwrap();
-        w.set(r.eco, Eco::RELEASED, input.revision)
-    });
+    *r.hooks.mid.lock().unwrap() = MidAttempt::AdvanceClock(clock, Duration::from_secs(10));
+    let result = r.author.act(Run::approved(&r.plan));
+    *r.hooks.mid.lock().unwrap() = MidAttempt::None;
     assert_eq!(result.unwrap_err().kind(), RefusalKind::Approval);
     assert_eq!(r.readiness().discarded[0].1, ApprovalDiscard::LacksAbility);
     assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 0);
@@ -131,20 +122,33 @@ fn a_grant_expiring_during_the_write_removes_the_approval_at_seal() {
 
 fn withheld_and_absent_subjects() -> (Review, [ActionPlan<ReleaseRestricted>; 2]) {
     let r = Review::new(&RamDisk::new());
-    let (rows, _) = r
+    let (out, _) = r
         .author
-        .act(Run::fresh(r.author.principal(), Edit {}), |w, _| {
-            Ok([
-                w.insert(Restricted { revision: 7 })?,
-                w.insert(Restricted { revision: 7 })?,
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                QmsEditOp::InsertRestricted { revision: 7 },
+                QmsEditOp::InsertRestricted { revision: 7 },
             ])
-        })
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
-    let input = ReleaseRestricted { revision: 7 };
-    let plans = rows.map(|row| r.author.plan_action(row, input).unwrap());
+    let rows = [out.restricted[0], out.restricted[1]];
+    let plans = rows.map(|row| {
+        r.author
+            .plan_action(ReleaseRestricted {
+                target: row,
+                revision: 7,
+            })
+            .unwrap()
+    });
     r.author
-        .act(Run::fresh(rows[1].id(), Edit {}), |w, _| w.delete(rows[1]))
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![QmsEditOp::DeleteRestricted {
+                row: rows[1],
+            }])
+            .unwrap(),
+        }))
         .unwrap();
     (r, plans)
 }
@@ -153,11 +157,10 @@ fn withheld_and_absent_subjects() -> (Review, [ActionPlan<ReleaseRestricted>; 2]
 fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
     let (r, plans) = withheld_and_absent_subjects();
     let reader = &r.qa[0];
-    let input = ReleaseRestricted { revision: 7 };
     for plan in &plans {
         let id = plan.subject();
         assert!(
-            matches!(reader.plan_action(id, input), Err(ref __e) if __e.not_found() == Some(id.id()))
+            matches!(reader.plan_action(ReleaseRestricted { target: id, revision: 7 }), Err(ref __e) if __e.not_found() == Some(id.id()))
         );
         let result = reader
             .branches()
@@ -188,9 +191,13 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
     assert_eq!(denied(), RefusalKind::Approval);
     let subject = plan.subject();
     r.author
-        .act(Run::fresh(subject, Edit {}), |w, _| {
-            w.set(subject, Restricted::REVISION, 8)
-        })
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![QmsEditOp::SetRestrictedRevision {
+                row: subject,
+                revision: 8,
+            }])
+            .unwrap(),
+        }))
         .unwrap();
     assert_eq!(denied(), RefusalKind::Approval);
     assert_eq!(
@@ -245,7 +252,7 @@ fn approval_of_a_partially_visible_subject_matches_an_absent_subject() {
 fn execution_on_a_partially_visible_subject_matches_an_absent_subject() {
     let (r, plans) = withheld_and_absent_subjects();
     for plan in &plans {
-        let outcome = r.qa[0].act(Run::approved(plan), |_, _| Ok(()));
+        let outcome = r.qa[0].act(Run::approved(plan));
         assert!(
             matches!(outcome, Err(ref __e) if __e.not_found() == Some(plan.subject().id())),
             "{outcome:?}"
@@ -259,17 +266,24 @@ fn disclosure_expiring_before_commit_preserves_the_approved_plan() {
     let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([7; 32]));
     let home = super::configured(&RamDisk::new(), config);
     let r = Review::on(home);
-    let (subject, _) = r
+    let (out, _) = r
         .author
-        .act(Run::fresh(r.eco, Edit {}), |w, _| {
-            w.insert(Restricted { revision: 7 })
-        })
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![QmsEditOp::InsertRestricted {
+                revision: 7,
+            }])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let subject = out.restricted[0];
     let id = subject.id();
     let plan = r
         .author
-        .plan_action(subject, ReleaseRestricted { revision: 7 })
+        .plan_action(ReleaseRestricted {
+            target: subject,
+            revision: 7,
+        })
         .unwrap();
     for (name, qa) in [("first", &r.qa[0]), ("second", &r.qa[1])] {
         grant(
@@ -294,13 +308,10 @@ fn disclosure_expiring_before_commit_preserves_the_approved_plan() {
         .govern(|tx| tx.grant(&window.expiring_at(Timestamp::from_unix_micros(5_000_000))))
         .unwrap();
     let actor = r.home.session(who).unwrap();
-    let outcome = actor.act(Run::approved(&plan), |_, _| {
-        clock.advance(Duration::from_secs(10)).unwrap();
-        Ok(())
-    });
+    *r.hooks.mid.lock().unwrap() = MidAttempt::AdvanceClock(clock, Duration::from_secs(10));
+    let outcome = actor.act(Run::approved(&plan));
+    *r.hooks.mid.lock().unwrap() = MidAttempt::None;
     assert!(matches!(outcome, Ok(Acted::Withheld)), "{outcome:?}");
-    assert!(
-        matches!(actor.act(Run::approved(&plan), |_, _| Ok(())), Err(ref __e) if __e.not_found() == Some(id))
-    );
-    r.author.act(Run::approved(&plan), |_, _| Ok(())).unwrap();
+    assert!(matches!(actor.act(Run::approved(&plan)), Err(ref __e) if __e.not_found() == Some(id)));
+    r.author.act(Run::approved(&plan)).unwrap();
 }

@@ -98,16 +98,97 @@ pub struct Bear;
 )]
 pub struct Survey;
 
-#[derive(WorthAction)]
-#[worth(name = "quarry.build", writes(Beam, Wall))]
-pub struct Build {}
+#[worth_query_host::action(name = "quarry.seed_site", writes(Beam, Wall))]
+pub fn seed_site(
+    d: &mut Draft<'_, Quarry, SeedSite>,
+    wall_scope: ScopeKey,
+    cracks: u64,
+    report: Note,
+    quote: i64,
+) -> Result<(EntityRef<Beam>, EntityRef<Wall>), Error> {
+    let beam = d.in_scope(SCOPE).insert(Beam { bay: 1, knots: 0 })?;
+    let wall = d.in_scope(wall_scope).insert(Wall {
+        bay: 2,
+        cracks,
+        report,
+        quote,
+    })?;
+    Ok((beam, wall))
+}
+
+#[worth_query_host::action(name = "quarry.insert_wall", writes(Wall))]
+pub fn insert_wall(
+    d: &mut Draft<'_, Quarry, InsertWall>,
+    scope: ScopeKey,
+    bay: u64,
+    cracks: u64,
+    report: Note,
+    quote: i64,
+) -> Result<EntityRef<Wall>, Error> {
+    d.in_scope(scope).insert(Wall {
+        bay,
+        cracks,
+        report,
+        quote,
+    })
+}
+
+#[worth_query_host::action(name = "quarry.set_beam_bay", writes(Beam))]
+pub fn set_beam_bay(
+    d: &mut Draft<'_, Quarry, SetBeamBay>,
+    beam: EntityRef<Beam>,
+    bay: u64,
+) -> Result<(), Error> {
+    d.set(beam, Beam::BAY, bay)
+}
+
+#[worth_query_host::action(name = "quarry.set_wall_bay", writes(Wall))]
+pub fn set_wall_bay(
+    d: &mut Draft<'_, Quarry, SetWallBay>,
+    wall: EntityRef<Wall>,
+    bay: u64,
+) -> Result<(), Error> {
+    d.set(wall, Wall::BAY, bay)
+}
+
+#[worth_query_host::action(name = "quarry.move_both_bays", writes(Beam, Wall))]
+pub fn move_both_bays(
+    d: &mut Draft<'_, Quarry, MoveBothBays>,
+    beam: EntityRef<Beam>,
+    wall: EntityRef<Wall>,
+    bay: u64,
+) -> Result<(), Error> {
+    d.set(beam, Beam::BAY, bay)?;
+    d.set(wall, Wall::BAY, bay)
+}
+
+#[worth_query_host::action(name = "quarry.set_wall_quote", writes(Wall))]
+pub fn set_wall_quote(
+    d: &mut Draft<'_, Quarry, SetWallQuote>,
+    wall: EntityRef<Wall>,
+    quote: i64,
+) -> Result<(), Error> {
+    d.set(wall, Wall::QUOTE, quote)
+}
+
+#[worth_query_host::action(name = "quarry.set_beam_knots", writes(Beam))]
+pub fn set_beam_knots(
+    d: &mut Draft<'_, Quarry, SetBeamKnots>,
+    beam: EntityRef<Beam>,
+    knots: u64,
+) -> Result<(), Error> {
+    d.set(beam, Beam::KNOTS, knots)
+}
 
 worth_program! {
     pub struct Quarry;
     name: "quarry.program",
 
 
-    declare: [Bear, Beams, Walls, Beam, Wall, Bearing, Survey, Build],
+    declare: [
+        Bear, Beams, Walls, Beam, Wall, Bearing, Survey,
+        SeedSite, InsertWall, SetBeamBay, SetWallBay, MoveBothBays, SetWallQuote, SetBeamKnots
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -189,16 +270,15 @@ fn site(disk: &RamDisk, wall: Standing) -> Site {
     let elsewhere = GrantTarget::Scope(EDITED_ELSEWHERE[0]);
     grant(&home, ("foreman elsewhere", foreman), OWNER, elsewhere);
     let foreman = home.session(foreman).unwrap();
-    let (beam, wall) = build(&foreman, |d| {
-        let beam = d.in_scope(SCOPE).insert(Beam { bay: 1, knots: 0 })?;
-        let wall = d.in_scope(wall.scope).insert(Wall {
-            bay: 2,
+    let (beam, wall) = act(
+        &foreman,
+        SeedSite {
+            wall_scope: wall.scope,
             cracks: wall.cracks,
-            report: Note::new(wall.report.clone()).unwrap(),
+            report: Note::new(wall.report).unwrap(),
             quote: wall.quote,
-        })?;
-        Ok((beam, wall))
-    })
+        },
+    )
     .unwrap();
     Site {
         home,
@@ -208,14 +288,14 @@ fn site(disk: &RamDisk, wall: Standing) -> Site {
     }
 }
 
-fn build<R>(
-    session: &Session<Quarry>,
-    mut write: impl FnMut(&mut Draft<'_, Quarry, Build>) -> Result<R, Error>,
-) -> Result<R, Error> {
+fn act<A>(session: &Session<Quarry>, input: A) -> Result<A::Output, Error>
+where
+    Quarry: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
+    A: worth_query_host::InstalledAction<Quarry, Refusal = Error>
+        + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
+{
     session
-        .act(Run::fresh(session.principal(), Build {}), |draft, _| {
-            write(draft)
-        })
+        .act(Run::fresh(input))
         .and_then(Acted::executed)
         .map(|(answer, _)| answer)
 }
@@ -233,7 +313,13 @@ impl Site {
 
     /// Moves the beam over the wall, so that the two are paired.
     fn bear(&self, by: &Session<Quarry>) -> Result<(), Error> {
-        build(by, |d| d.set(self.beam, Beam::BAY, 2))
+        act(
+            by,
+            SetBeamBay {
+                beam: self.beam,
+                bay: 2,
+            },
+        )
     }
 
     /// All that one who may not be told comes by: the refusal of its commit
@@ -245,8 +331,10 @@ impl Site {
             "{refused:?}"
         );
         let previewed = session.preview(
-            worth_query_host::Run::fresh(session.principal(), Build {}),
-            |d, _| d.set(self.beam, Beam::BAY, 2),
+            Run::fresh(SetBeamBay {
+                beam: self.beam,
+                bay: 2,
+            }),
             |(), _| Ok(()),
         );
         format!(
@@ -296,14 +384,25 @@ fn a_disputed_price_lands_whatever_the_length_of_its_restricted_note() {
         site.bear(&site.foreman).unwrap();
         let disputed = -i64::try_from(length).unwrap();
         let mut told = vec![site.shown(&clerk)];
-        build(&site.foreman, |d| d.set(site.wall, Wall::QUOTE, disputed)).unwrap();
+        act(
+            &site.foreman,
+            SetWallQuote {
+                wall: site.wall,
+                quote: disputed,
+            },
+        )
+        .unwrap();
         told.push(site.shown(&clerk));
         // The clerk's own commit settles the hidden note again.
         for bay in [3, 2] {
-            let moved = build(&clerk, |d| {
-                d.set(site.beam, Beam::BAY, bay)?;
-                d.set(site.wall, Wall::BAY, bay)
-            });
+            let moved = act(
+                &clerk,
+                MoveBothBays {
+                    beam: site.beam,
+                    wall: site.wall,
+                    bay,
+                },
+            );
             told.push(format!("{moved:?} {}", site.shown(&clerk)));
         }
         let pin = site.foreman.pin().unwrap();

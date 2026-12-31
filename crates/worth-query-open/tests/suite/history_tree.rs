@@ -11,9 +11,7 @@ use worth_query_decl::{BranchProtection, EntityRef};
 use worth_query_host::{Acted, HistoryStep, Run, Session, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
-use super::fixture::{
-    config, editor_home, open_on, part, principal, Cad, Edit, Part, EDITOR, VIEWER,
-};
+use super::fixture::{config, editor_home, open_on, principal, Cad, Part, EDITOR, VIEWER};
 
 fn head_y(session: &Session<Cad>, part: EntityRef<Part>) -> i64 {
     session.pin().unwrap().view(part).unwrap().y
@@ -21,18 +19,19 @@ fn head_y(session: &Session<Cad>, part: EntityRef<Part>) -> i64 {
 
 fn set_y(session: &Session<Cad>, part: EntityRef<Part>, y: i64) {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.set(part, Part::Y, y)
-        })
+        .act(Run::fresh(crate::suite::fixture::SetPartY { part, y }))
         .and_then(Acted::executed)
         .unwrap();
 }
 
 fn bolt(session: &Session<Cad>) -> EntityRef<Part> {
     let (bolt, _) = session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 0, 0))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 0,
+            y: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     bolt

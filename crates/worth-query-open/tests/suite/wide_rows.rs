@@ -95,13 +95,43 @@ pub struct Edit {}
 #[worth(name = "wide.all", from = Wide, ability = Read, order_by(f00))]
 pub struct AllWide;
 
+#[worth_query_host::action(
+    name = "wide.act_an_edit_of_the_last_field_of_a_wide_row_is_reported_and_folded",
+    writes(Wide)
+)]
+pub fn act_an_edit_of_the_last_field_of_a_wide_row_is_reported_and_folded(
+    w: &mut worth_query_host::Draft<
+        '_,
+        WideProgram,
+        ActAnEditOfTheLastFieldOfAWideRowIsReportedAndFolded,
+    >,
+) -> Result<worth_query_decl::EntityRef<Wide>, worth_query_host::Error> {
+    w.insert(wide(1))
+}
+
+#[worth_query_host::action(
+    name = "wide.act_an_edit_of_the_last_field_of_a_wide_row_is_reported_and_folded_2",
+    writes(Wide)
+)]
+pub fn act_an_edit_of_the_last_field_of_a_wide_row_is_reported_and_folded_2(
+    w: &mut worth_query_host::Draft<
+        '_,
+        WideProgram,
+        ActAnEditOfTheLastFieldOfAWideRowIsReportedAndFolded2,
+    >,
+    row: worth_query_decl::EntityRef<Wide>,
+) -> Result<(), worth_query_host::Error> {
+    w.set(row, Wide::F68, 29)?;
+    w.set(row, Wide::F70, 41)
+}
+
 worth_program! {
     pub struct WideProgram;
     name: "wide",
 
 
 
-    declare: [Wide, Edit, AllWide],
+    declare: [Wide, Edit, AllWide, ActAnEditOfTheLastFieldOfAWideRowIsReportedAndFolded, ActAnEditOfTheLastFieldOfAWideRowIsReportedAndFolded2],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -212,9 +242,9 @@ fn wide(value: i64) -> Wide {
 #[test]
 fn an_edit_of_the_last_field_of_a_wide_row_is_reported_and_folded() {
     let editor = editor();
-    let (row, _) = (editor.act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-        w.insert(wide(1))
-    }))
+    let (row, _) = (editor.act(Run::fresh(
+        ActAnEditOfTheLastFieldOfAWideRowIsReportedAndFolded {},
+    )))
     .and_then(Acted::executed)
     .unwrap();
     let before = editor.pin().unwrap();
@@ -225,10 +255,9 @@ fn an_edit_of_the_last_field_of_a_wide_row_is_reported_and_folded() {
         .with_fold(Wide::F70);
     fold.poll().unwrap();
     assert_eq!(fold.folded().unwrap().sum, 1);
-    (editor.act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-        w.set(row, Wide::F68, 29)?;
-        w.set(row, Wide::F70, 41)
-    }))
+    (editor.act(Run::fresh(
+        ActAnEditOfTheLastFieldOfAWideRowIsReportedAndFolded2 { row },
+    )))
     .and_then(Acted::executed)
     .unwrap();
     let Frame::Delta(changed) = stream.poll().unwrap() else {

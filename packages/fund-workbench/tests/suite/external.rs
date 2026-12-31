@@ -2,7 +2,7 @@ use super::fixtures::*;
 use fund_workbench::*;
 use std::{num::NonZeroU64, sync::Arc};
 use worth_query_decl::{
-    Ability, BranchProtection, EntityId, EntityRef, Label, Rights, ScopeKey, Timestamp,
+    Ability, BranchProtection, EntityId, EntityRef, InlineBytes, Label, Rights, ScopeKey, Timestamp,
 };
 use worth_query_host::{
     ExecutionBudget, Grant, GrantTarget, Home, HomeId, Run, SnapshotRead, MAIN,
@@ -45,18 +45,15 @@ pub(super) fn scenario(
         .as_bytes(),
     )?;
     let ticket = writer.commit()?;
-    Ok(s.act(Run::fresh(m.book.id(), Calibrate), |d, _| {
-        let id = d.insert(Scenario {
-            book: m.book,
-            calibration: None,
-            paths,
-            buckets,
-            horizon: 10,
-            seed: 7,
-        })?;
-        d.attach_blob(id, Scenario::CALIBRATION, ticket)?;
-        Ok(id)
-    })?
+    let staged_blob = InlineBytes::new(encode_column(&ticket)?.into_vec())?;
+    Ok(s.act(Run::fresh(Calibrate {
+        book: m.book,
+        staged_blob,
+        paths,
+        buckets,
+        horizon: 10,
+        seed: 7,
+    }))?
     .executed()?
     .0)
 }
@@ -207,7 +204,7 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
         timeout: Duration::from_secs(60),
         max_attempts: 3,
     };
-    let (row, id) = request_var(&jobs, &s, scenario, options(agent), VarMode::Intraday)?;
+    let (row, id) = request_var(&s, scenario, options(agent), VarMode::Intraday)?;
     worker.drain_due()?;
     let result = external(&server, frames.try_recv()?)?;
     assert!(
@@ -246,7 +243,7 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
             ))
         })?;
     }
-    let (second, id) = request_var(&jobs, &s, scenario, options(staged), VarMode::Staged)?;
+    let (second, id) = request_var(&s, scenario, options(staged), VarMode::Staged)?;
     OpsHome::new(&h)
         .governance()
         .protect(MAIN, BranchProtection::open().require_distinct_approver())?;
@@ -298,29 +295,27 @@ fn split_hedged_lot(s: &User, m: &Market) -> Result<EntityRef<Hedge>> {
         .ok_or("missing hedge target")?
         .id()?;
     let name = pin.named::<LotNames>(lot)?;
-    let (hedge, _) = s
-        .act(Run::fresh(m.desk.id(), BookHedge), |d, _| {
-            d.insert(
-                NewHedge {
-                    buyer: m.desk,
-                    desk: m.buyer,
-                    target_lot: name,
-                }
-                .build()?,
-            )
-        })?
-        .executed()?;
-    s.act(Run::fresh(target.id(), TradeOrder), |d, _| {
-        d.set(
-            target,
-            Trade::ALLOCATION,
-            Allocation::Split {
+    let hedge = s
+        .act(Run::fresh(BookHedge {
+            op: HedgeOp::Book {
+                buyer: m.desk,
+                desk: m.buyer,
+                target_lot: name,
+            },
+        }))?
+        .executed()?
+        .0
+        .ok_or("booked hedge")?;
+    s.act(Run::fresh(TradeOrder {
+        op: TradeOp::SetAllocation {
+            trade: target,
+            allocation: Allocation::Split {
                 first: 44,
                 second: 45,
                 first_cents: 75,
             },
-        )
-    })?
+        },
+    }))?
     .executed()?;
     Ok(hedge)
 }
@@ -348,19 +343,20 @@ fn close_signed_period(
     assert!(matches!(display.accept(offer)?, Accepted::Shown));
     let head = display.shown().ok_or("no head")?.head();
     let key = RunKey::unbounded([5; 32]);
-    assert!(matches!(
-        s.act(
-            Run::reviewed(head, key, signoff.id(), RecordRiskSignoff { signoff }),
-            |_, _| Ok(()),
-        ),
-        Err(ref err) if err.code() == "HOST_UNSUPPORTED"
-    ));
     sign(s, head, key, signoff)?.executed()?;
     assert!(matches!(
         sign(s, head, key, signoff)?,
         Acted::Replayed { .. }
     ));
-    let plan = s.plan_action(period, CloseAccountingPeriod { signoff })?;
+    assert!(matches!(
+        s.act(Run::reviewed(
+            head,
+            key.with_request([9; 32]),
+            RecordRiskSignoff { signoff },
+        ))?,
+        Acted::Conflict
+    ));
+    let plan = s.plan_action(CloseAccountingPeriod { period, signoff })?;
     assert_eq!(
         plan.deadline(),
         Some(Timestamp::from_unix_micros(9_000_000))
@@ -381,18 +377,20 @@ fn close_signed_period(
         .ok_or("missing split lot")?
         .id()?;
     let pick = pin.named::<LotNames>(replacement)?;
-    s.act(Run::fresh(hedge.id(), BookHedge), |d, _| {
-        d.set(hedge, Hedge::TARGET_LOT, pick)
-    })?
+    s.act(Run::fresh(BookHedge {
+        op: HedgeOp::Retarget {
+            hedge,
+            target_lot: pick,
+        },
+    }))?
     .executed()?;
     close_period(s, &plan)?.executed()?;
     assert_eq!(s.pin()?.row(period)?.state, PeriodState::Closed);
     assert!(matches!(
-        s.act(Run::fresh(period.id(), RenamePeriod), |d, _| d.set(
+        s.act(Run::fresh(RenamePeriod {
             period,
-            AccountingPeriod::NAME,
-            Label::new("amended")?
-        )),
+            name: Label::new("amended")?,
+        })),
         Err(ref err) if err.code() == "REL_FROZEN"
     ));
     Ok(())
@@ -466,7 +464,6 @@ impl Custody {
         scenario: EntityRef<Scenario>,
     ) -> Result<(EntityRef<VarRun>, worth_jobs::JobId, Vec<u8>)> {
         let (row, id) = request_var(
-            &self.jobs,
             s,
             scenario,
             JobOptions {

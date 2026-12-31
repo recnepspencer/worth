@@ -26,7 +26,14 @@ fn readers_and_snapshots_outlive_the_last_branch_and_release_its_chunks_on_drop(
     owner.history().undo(&owner.branch_head().unwrap()).unwrap();
     owner.history().undo(&owner.branch_head().unwrap()).unwrap();
     owner
-        .act(Run::fresh(who, Edit {}), |d, _| d.insert(empty()))
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::InsertVault {
+                    scope: None,
+                    label: text("v"),
+                }],
+            },
+        }))
         .unwrap()
         .executed()
         .unwrap();

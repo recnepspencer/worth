@@ -7,10 +7,11 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, Ability, Answer, BranchAuthorization, EntityRef, RebacPolicy, Rights, ScopeKey,
-    Timestamp, WorthAction, WorthEntity, WorthProducer,
+    Timestamp, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
-    Acted, ExecutionBudget, Grant, GrantTarget, HomeId, PreparedPreview, Run, SnapshotRead, MAIN,
+    Acted, Draft, Error, ExecutionBudget, Grant, GrantTarget, HomeId, PreparedPreview, Run,
+    SnapshotRead, MAIN,
 };
 use worth_query_open::{
     CursorKey, ExecutionRequestPolicy, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia,
@@ -36,16 +37,26 @@ pub struct Mesh;
 #[worth(name = "assembly.size", question = EntityRef<Part>, output = u64, reads(Part::WIDTH))]
 pub struct Size;
 
-#[derive(WorthAction)]
-#[worth(name = "assembly.add", writes(Part))]
-pub struct Add {}
+#[worth_query_host::action(name = "assembly.add_one", writes(Part))]
+pub fn add_one(d: &mut Draft<'_, Assembly, AddOne>, number: u64) -> Result<EntityRef<Part>, Error> {
+    d.insert(part(number))
+}
+
+#[worth_query_host::action(name = "assembly.add_batch", writes(Part))]
+pub fn add_batch(
+    d: &mut Draft<'_, Assembly, AddBatch>,
+    start: u64,
+    count: u64,
+) -> Result<Vec<EntityRef<Part>>, Error> {
+    (1..=count).map(|i| d.insert(part(start + i))).collect()
+}
 
 worth_program! {
     pub struct Assembly;
     name: "assembly.program",
 
 
-    declare: [Part, Mesh, Add, Size],
+    declare: [Part, Mesh, AddOne, AddBatch, Size],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -120,7 +131,7 @@ fn main() {
     }
     let session = home.session(who).unwrap();
     let (seed, _) = session
-        .act(Run::fresh(who, Add {}), |d, _| d.insert(part(0)))
+        .act(Run::fresh(AddOne { number: 0 }))
         .and_then(Acted::executed)
         .unwrap();
     let budget = ExecutionBudget::bounded(NonZeroU64::MAX, NonZeroU64::MAX);
@@ -145,13 +156,11 @@ fn main() {
     for batch in 0..3 {
         let start = timer.monotonic();
         let ((settled, inspected), staged) = session
-            .prepare_preview::<_, _, _>(
-                Run::fresh(who, Add {}),
-                |draft, _| {
-                    (1..=ROWS)
-                        .map(|i| draft.insert(part(batch * ROWS + i)))
-                        .collect::<Result<Vec<_>, _>>()
-                },
+            .prepare_preview(
+                Run::fresh(AddBatch {
+                    start: batch * ROWS,
+                    count: ROWS,
+                }),
                 |_, snapshot| {
                     let settled = timer.monotonic().saturating_duration_since(start);
                     let size = snapshot.with_job(|job| job.ask::<Size>(&seed))?;

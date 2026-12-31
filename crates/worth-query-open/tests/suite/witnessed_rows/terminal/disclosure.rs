@@ -31,50 +31,69 @@ fn world(private: bool) -> (Vec<Vec<u8>>, u64) {
     };
     check();
     let hidden = private.then(|| {
-        edit(&writer, |d| {
-            let item = d.in_scope(DENIED).insert(Container { size: 4 })?;
-            // The step itself is visible. Only its terminal hides the refusal.
-            let step = d.insert(Step {
-                container: items.parent,
-                offset: -1,
-                cost: 0,
-            })?;
-            d.relate::<Inner>(step, item)?;
-            let child = d.in_scope(DENIED).insert(Child {
+        let seeded = edit(
+            &writer,
+            vec![TreeOp::SeedHiddenPrivate {
+                scope_raw: DENIED.get(),
+                parent: items.parent,
                 owner: items.owner,
-                value: 9,
-            })?;
-            Ok((item, child))
-        })
+            }],
+        );
+        (seeded.containers[0], seeded.children[0])
     });
     check();
     if let Some((item, child)) = hidden {
-        edit(&writer, |d| {
-            d.set(item, Container::SIZE, 5)?;
-            d.set(child, Child::VALUE, 4)?;
-            d.in_scope(DENIED).insert(Child {
-                owner: items.owner,
-                value: 5,
-            })?;
-            Ok(())
-        });
+        edit(
+            &writer,
+            vec![
+                TreeOp::SetContainerSize {
+                    container: item,
+                    size: 5,
+                },
+                TreeOp::SetChildValue { child, value: 4 },
+                TreeOp::InsertChild {
+                    scope_raw: Some(DENIED.get()),
+                    owner: items.owner,
+                    value: 5,
+                },
+            ],
+        );
     }
     check();
     if let Some((item, child)) = hidden {
-        edit(&writer, |d| {
-            d.move_scope(item, APART)?;
-            d.move_scope(child, APART)
-        });
+        edit(
+            &writer,
+            vec![
+                TreeOp::MoveContainerScope {
+                    container: item,
+                    scope_raw: APART.get(),
+                },
+                TreeOp::MoveChildScope {
+                    child,
+                    scope_raw: APART.get(),
+                },
+            ],
+        );
     }
     check();
     if let Some((_, child)) = hidden {
         // Moving across the reader's boundary must invalidate the same memo.
-        edit(&writer, |d| {
-            d.move_scope(child, crate::suite::fixture::SCOPE)
-        });
+        edit(
+            &writer,
+            vec![TreeOp::MoveChildScope {
+                child,
+                scope_raw: crate::suite::fixture::SCOPE.get(),
+            }],
+        );
         let shown = report(&home, &reader, items.view);
         assert_eq!(shown, (vec![11, 12, 14, 21, 22, 24], 1));
-        edit(&writer, |d| d.move_scope(child, DENIED));
+        edit(
+            &writer,
+            vec![TreeOp::MoveChildScope {
+                child,
+                scope_raw: DENIED.get(),
+            }],
+        );
         assert_eq!(report(&home, &reader, items.view).0, [11, 12, 21, 22]);
     }
     (pages, ran)
@@ -97,25 +116,18 @@ fn absent_and_hidden_substituted_terminals_have_identical_pages() {
         let reader = home
             .session(principal(&home, "reader", &[Ability::Read]))
             .unwrap();
-        let target = edit(&writer, |d| {
-            d.in_scope(DENIED).insert(Container { size: 2 })
-        });
+        let target = edit(
+            &writer,
+            vec![TreeOp::InsertContainer {
+                scope_raw: Some(DENIED.get()),
+                size: 2,
+            }],
+        )
+        .containers[0];
         if !exists {
-            edit(&writer, |d| d.delete(target));
+            edit(&writer, vec![TreeOp::DeleteContainer { container: target }]);
         }
-        let view = edit(&writer, |d| {
-            let container = d.insert(Container { size: 1 })?;
-            let root = d.insert(Root {
-                container,
-                substitute: Some(target),
-            })?;
-            d.insert(Step {
-                container,
-                offset: 5,
-                cost: 0,
-            })?;
-            d.insert(View { root })
-        });
+        let view = edit(&writer, vec![TreeOp::SeedSubstitutedView { target }]).views[0];
         let page = |s: &Session<Tree>| {
             s.pin()
                 .unwrap()

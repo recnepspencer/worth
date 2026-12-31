@@ -4,25 +4,25 @@
 
 use std::path::Path;
 
-use worth_query_host::{Draft, Error, Home, Session, SnapshotRead};
+use worth_query_host::{Home, Session, SnapshotRead};
 use worth_query_open::DirectoryMode::CreateOnly;
 
 use super::super::directory_open::in_directory;
 use super::super::fixture::{principal, refused_by, EDITOR};
 use super::{
-    draw, opened, preview, refused_preview, rendering, sheet, untouched, Draw, Render, Sheet,
-    Sheets, BUDGET, FOREIGN, KINDS, OVER, STRANGE,
+    draw, opened, preview, refused_preview, rendering, untouched, DrawOp, Render, Sheets, BUDGET,
+    FOREIGN, KIND, KINDS, OVER, STRANGE,
 };
 
-/// Asserts `rule` refuses previewing `write` for `message`, with the very
+/// Asserts `rule` refuses previewing `ops` for `message`, with the very
 /// error committing it meets, and that no file of the home records it.
-fn refused_alike<T: std::fmt::Debug>(
+fn refused_alike(
     (home, root, session): (&Home<Sheets>, &Path, &Session<Sheets>),
-    write: impl Fn(&mut Draft<'_, Sheets, Draw>) -> Result<T, Error> + Copy,
+    ops: Vec<DrawOp>,
     (rule, message): (&str, &str),
 ) {
-    let previewed = untouched(home, root, || refused_preview(session, write));
-    let committed = draw(session, write).unwrap_err();
+    let previewed = untouched(home, root, || refused_preview(session, ops.clone()));
+    let committed = draw(session, ops).unwrap_err();
     assert_eq!(format!("{previewed:?}"), format!("{committed:?}"));
     refused_by(Err::<(), _>(previewed), rule, message);
 }
@@ -32,31 +32,68 @@ fn a_bound_rule_refuses_a_preview_as_it_refuses_the_commit_and_no_file_changes()
     in_directory("preview-refusals", |root| {
         let home = opened(root, CreateOnly);
         let session = home.session(principal(&home, "drafter", EDITOR)).unwrap();
-        let (base, lsn) = draw(&session, |w| w.insert(sheet(60_000))).unwrap();
+        let (out, lsn) = draw(
+            &session,
+            vec![DrawOp::Insert {
+                kind: KIND,
+                size: 60_000,
+            }],
+        )
+        .unwrap();
+        let base = out.sheets[0];
         let on = (&home, root, &session);
-        let strange = |w: &mut Draft<'_, Sheets, Draw>| {
-            w.insert(Sheet {
+        refused_alike(
+            on,
+            vec![DrawOp::Insert {
                 kind: STRANGE,
-                ..sheet(1)
-            })
-        };
-        refused_alike(on, strange, (KINDS, FOREIGN));
-        let retyped = |w: &mut Draft<'_, Sheets, Draw>| w.set(base, Sheet::KIND, STRANGE);
-        refused_alike(on, retyped, (KINDS, FOREIGN));
+                size: 1,
+            }],
+            (KINDS, FOREIGN),
+        );
+        refused_alike(
+            on,
+            vec![DrawOp::SetKind {
+                row: base,
+                kind: STRANGE,
+            }],
+            (KINDS, FOREIGN),
+        );
         // Rendered out of line, past the allowance by one byte.
-        let oversized = |w: &mut Draft<'_, Sheets, Draw>| w.insert(sheet(40_001));
-        refused_alike(on, oversized, (BUDGET, OVER));
-        let grown = |w: &mut Draft<'_, Sheets, Draw>| w.set(base, Sheet::SIZE, 100_001);
-        refused_alike(on, grown, (BUDGET, OVER));
+        refused_alike(
+            on,
+            vec![DrawOp::Insert {
+                kind: KIND,
+                size: 40_001,
+            }],
+            (BUDGET, OVER),
+        );
+        refused_alike(
+            on,
+            vec![DrawOp::SetSize {
+                row: base,
+                size: 100_001,
+            }],
+            (BUDGET, OVER),
+        );
         let filled = untouched(&home, root, || {
             preview(
                 &session,
-                |w| w.insert(sheet(40_000)),
-                |filler, snapshot| snapshot.output::<Render>(filler),
+                vec![DrawOp::Insert {
+                    kind: KIND,
+                    size: 40_000,
+                }],
+                |out, snapshot| snapshot.output::<Render>(out.sheets[0]),
             )
         });
         assert_eq!(filled.unwrap(), Some(rendering(40_000)));
-        let (_, next) = draw(&session, |w| w.insert(sheet(40_000))).unwrap();
+        let (_, next) = draw(
+            &session,
+            vec![DrawOp::Insert {
+                kind: KIND,
+                size: 40_000,
+            }],
+        )
+        .unwrap();
         assert_eq!(next, lsn + 1);
     });
 }

@@ -79,17 +79,18 @@ fn recursive_exchange(
     let s = home.session(who).unwrap();
     let (_, members) = crew::<3>(&s, who);
     let advance = |step| {
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            // With an indirect wake, no edit schedules the supplier at
-            // step 2. Only its probe or the name it watches can.
-            for (rank, member) in members.into_iter().enumerate() {
-                if wake != Wake::Edit && rank == 2 && step == 2 {
-                    continue;
-                }
-                d.set(member, Member::BIAS, step)?;
-            }
-            Ok(())
-        })
+        let targets: Vec<_> = members
+            .into_iter()
+            .enumerate()
+            .filter(|&(rank, _)| !(wake != Wake::Edit && rank == 2 && step == 2))
+            .map(|(_, member)| member)
+            .collect();
+        s.act(Run::fresh(Edit {
+            op: ClaimEditOp::SetBias {
+                members: targets,
+                bias: step,
+            },
+        }))
         .and_then(Acted::executed)
     };
     advance(1).unwrap();
@@ -97,9 +98,12 @@ fn recursive_exchange(
         let settled = s.pin().unwrap();
         let beacon = settled.query(Studs).unwrap().rows().last().unwrap().id();
         *watch.lock().unwrap() = settled.name_of(beacon.unwrap().id()).unwrap();
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(members[2], Member::BIAS, 3)
-        })
+        s.act(Run::fresh(Edit {
+            op: ClaimEditOp::SetBias {
+                members: vec![members[2]],
+                bias: 3,
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     }

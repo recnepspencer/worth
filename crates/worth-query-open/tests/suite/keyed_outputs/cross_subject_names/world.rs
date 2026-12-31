@@ -135,34 +135,36 @@ pub(super) fn setup(disk: &RamDisk, plans: &[&str]) -> World {
 }
 
 pub(super) fn warehouse<
-    P: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, Arrange>
-        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Warehouse>,
+    P: worth_query_decl::lowering::ProgramScope
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, Arrange>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Warehouse>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Shelf>,
 >(
     s: &Session<P>,
 ) -> EntityRef<Warehouse> {
-    s.act(Run::fresh(s.principal(), Arrange {}), |d, _| {
-        d.insert(Warehouse { revision: 0 })
-    })
+    s.act(Run::fresh(Arrange::one(ArrangeOp::InsertWarehouse {
+        revision: 0,
+    })))
     .and_then(Acted::executed)
     .unwrap()
     .0
+    .warehouses[0]
 }
 
 impl World {
     pub(super) fn shelf(&self, warehouse: EntityRef<Warehouse>, plan: &str) -> EntityRef<Shelf> {
         let number = self.shelves.len() as u64;
         self.s
-            .act(Run::fresh(self.s.principal(), Arrange {}), |d, _| {
-                d.insert(Shelf {
-                    warehouse,
-                    number,
-                    parcels: text(plan),
-                    crates: text(""),
-                })
-            })
+            .act(Run::fresh(Arrange::one(ArrangeOp::InsertShelf {
+                warehouse,
+                number,
+                parcels: text(plan),
+                crates: text(""),
+            })))
             .and_then(Acted::executed)
             .unwrap()
             .0
+            .shelves[0]
     }
 
     /// Takes down the shelves in `gone` and gives the others their new plans.
@@ -171,16 +173,20 @@ impl World {
         gone: &[usize],
         plans: &[(usize, &str)],
     ) -> Result<Committed, Error> {
-        self.s
-            .act(Run::fresh(self.s.principal(), Arrange {}), |d, _| {
-                for &(shelf, plan) in plans {
-                    d.set(self.shelves[shelf], Shelf::PARCELS, text(plan))?;
-                }
-                for &shelf in gone {
-                    d.delete(self.shelves[shelf])?;
-                }
-                Ok(())
+        let mut ops: Vec<_> = plans
+            .iter()
+            .map(|&(shelf, plan)| ArrangeOp::SetShelfParcels {
+                shelf: self.shelves[shelf],
+                parcels: text(plan),
             })
+            .collect();
+        ops.extend(gone.iter().map(|&shelf| ArrangeOp::DeleteShelf {
+            shelf: self.shelves[shelf],
+        }));
+        self.s
+            .act(Run::fresh(Arrange {
+                ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+            }))
             .and_then(Acted::executed)
             .map(|(_, receipt)| receipt)
     }
@@ -192,17 +198,20 @@ impl World {
         gone: &[usize],
         plans: &[(usize, &str)],
     ) -> Result<(), Error> {
+        let mut ops: Vec<_> = plans
+            .iter()
+            .map(|&(shelf, plan)| ArrangeOp::SetShelfParcels {
+                shelf: self.shelves[shelf],
+                parcels: text(plan),
+            })
+            .collect();
+        ops.extend(gone.iter().map(|&shelf| ArrangeOp::DeleteShelf {
+            shelf: self.shelves[shelf],
+        }));
         gesture
-            .act(
-                Run::fresh(gesture.pin()?.principal(), Arrange {}),
-                |d, _| {
-                    for &(shelf, plan) in plans {
-                        d.set(self.shelves[shelf], Shelf::PARCELS, text(plan))?;
-                    }
-                    gone.iter()
-                        .try_for_each(|&shelf| d.delete(self.shelves[shelf]))
-                },
-            )
+            .act(Run::fresh(Arrange {
+                ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+            }))
             .and_then(Acted::executed)
             .map(drop)
     }

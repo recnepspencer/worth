@@ -101,6 +101,7 @@ mod suite {
     mod evolving_byte_uses;
     mod field_history;
     mod field_merge;
+    mod field_write_authority;
     mod followed_path_invariants;
     mod footprint_memo;
     mod front_door_security;

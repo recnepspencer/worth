@@ -70,8 +70,9 @@ fn revocation_during_inspection_withholds_the_answer() -> Test {
     let source = actor.branches().create("supplier")?;
     quantity(&actor, source, 1, 7)?;
     let review = actor.branches().review(ReviewTarget::Merge(source))?;
+    let line1 = line_ref(1, 1)?;
     let result = review.with_candidate(|p| {
-        let line = p.row(line_ref(1, 1))?;
+        let line = p.row(line1)?;
         home.govern(|tx| {
             tx.grant(&Grant::deny(
                 worth_query_host::grant_named(b"withdraw"),
@@ -88,22 +89,43 @@ fn revocation_during_inspection_withholds_the_answer() -> Test {
 
 #[test]
 fn price_review_with_moving_target() -> Test {
-    use worth_query_host::LandingOutcome;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use worth_query_host::{action_intent, LandingOutcome, RunKey};
+    use worth_query_ops::OpsSessionExt;
+    let nonce = AtomicU64::new(1);
     for reverse in [false, true] {
-        let (home, _) = open(&RamDisk::new())?;
+        let (home, issuer, _) = open_with_issuer(&RamDisk::new())?;
         let reviewer = buyer(&home, "buyer")?;
         draft(&reviewer)?;
         let branches = reviewer.branches();
         let fork = branches.create("proposal")?;
         let (target, proposal) = if reverse { (fork, MAIN) } else { (MAIN, fork) };
-        let line = line_ref(1, 1);
+        let line = line_ref(1, 1)?;
         let price = |branch, cents| -> Test {
             branches.switch(branch)?;
+            let shown = reviewer.durable_shown()?;
+            let n = nonce.fetch_add(1, Ordering::Relaxed);
+            let proof = issuer.issue(
+                &n,
+                reviewer.principal(),
+                action_intent::<AcceptPrice>(line.id()),
+                [GrantTarget::Entity(line.id())],
+            )?;
+            let acceptance = AcceptPrice { line, price: cents };
+            let mut key_bytes = [0u8; 32];
+            key_bytes[..8].copy_from_slice(&n.to_le_bytes());
             reviewer
-                .act(Run::fresh(line, DraftOrder {}), |d, _| {
-                    d.set(line, PoLine::UNIT_PRICE_CENTS, cents)?;
-                    d.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, cents)
-                })
+                .act(
+                    Run::reviewed(
+                        shown.head(),
+                        RunKey::unbounded(key_bytes).with_request(acceptance.request()),
+                        acceptance,
+                    )
+                    .with_proof(&proof),
+                )
+                .and_then(Acted::executed)?;
+            reviewer
+                .act(Run::fresh(RevisePrice { line, price: cents }))
                 .and_then(Acted::executed)?;
             Ok(())
         };

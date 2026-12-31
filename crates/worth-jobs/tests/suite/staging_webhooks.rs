@@ -5,13 +5,12 @@
 //! accepted until a slot frees, a principal without its rights is
 //! rejected, and a crash anywhere in an admission recovers to one intake
 //! holding the event once, sealed against its integration principal.
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use worth_query_ops::OpsGovernanceTxExt;
 
 use worth_jobs::{
     AdmissionMode, Error, ExternalVersion, HmacVerifier, InboxKey, InboxStatus, OutOfOrderPolicy,
-    RejectReason, StagingPolicy, WebhookAdmission, WebhookConfig, WebhookMount, WorthWebhook,
+    RejectReason, StagingPolicy, WebhookConfig, WebhookDelivery, WebhookMount, WorthWebhook,
 };
 use worth_query_decl::{Ability, EntityId, Rights};
 use worth_query_host::{BranchId, Draft, Grant, GrantTarget, SnapshotRead, MAIN};
@@ -34,6 +33,7 @@ pub const INBOUND: StagingPolicy = StagingPolicy {
 pub struct Staged;
 
 impl WorthWebhook for Staged {
+    type Program = Shop;
     const PROVIDER: &'static str = "billing-staged";
     const DESTINATION: u64 = 0x5745_4209;
     const OPERATION: u64 = 1;
@@ -43,15 +43,24 @@ impl WorthWebhook for Staged {
     type Event = InvoicePaid;
     type Admit = StageRecordPayment;
 
+    fn action(delivery: WebhookDelivery) -> Self::Admit {
+        StageRecordPayment { delivery }
+    }
+
     fn version(event: &InvoicePaid) -> ExternalVersion {
         ExternalVersion {
             subject: event.invoice.to_le_bytes().to_vec(),
             seq: event.seq,
         }
     }
-}
 
-type Hook = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
+    fn admit(
+        d: &mut Draft<'_, Shop, StageRecordPayment>,
+        event: &InvoicePaid,
+    ) -> Result<(), Error> {
+        record(d, event)
+    }
+}
 
 struct Desk {
     w: World,
@@ -60,8 +69,6 @@ struct Desk {
     /// Merges into `MAIN` and deletes intakes.
     lead: EntityId,
     mount: WebhookMount<Shop, Staged, HmacVerifier>,
-    /// Runs once inside the next admission's intake commit.
-    hook: Hook,
 }
 
 fn enroll(w: &World, name: &str, main: &[Ability]) -> Test<EntityId> {
@@ -113,23 +120,13 @@ impl Desk {
     }
 
     fn mounted(w: World, importer: EntityId, lead: EntityId) -> Test<Self> {
-        let hook: Hook = Arc::default();
-        let fire = Arc::clone(&hook);
-        let admit = move |d: &mut Draft<'_, Shop, StageRecordPayment>, event: &InvoicePaid| {
-            let next = fire.lock().map_err(|_| Error::InvalidConfig)?.take();
-            if let Some(next) = next {
-                next();
-            }
-            record(d, event)
-        };
         let config = WebhookConfig::new(w.hmac(SECRET, None)?, importer);
-        let mount = w.ingress.mount(config, WebhookAdmission::new(admit))?;
+        let mount = w.ingress.mount(config)?;
         Ok(Self {
             w,
             importer,
             lead,
             mount,
-            hook,
         })
     }
 
@@ -234,10 +231,11 @@ fn a_higher_sequence_landing_mid_admission_supersedes_and_retires_the_lower() ->
     let d = Desk::new()?;
     let (low, high) = (d.send(1, 3)?, d.send(1, 5)?);
     let mount = d.mount.clone();
-    *d.hook.lock().map_err(|_| "a hook")? = Some(Box::new(move || {
+    d.w.hook.set(move || {
         let landed = mount.admit(high);
         assert!(landed.is_ok(), "the higher sequence lands: {landed:?}");
-    }));
+        Ok(())
+    });
     assert_eq!(d.mount.admit(low)?, InboxStatus::Superseded { seen_seq: 5 });
     let intake = d.quarantined(high)?;
     assert_eq!(d.open()?, [intake]);
@@ -290,9 +288,7 @@ fn a_principal_without_its_rights_is_rejected_and_its_intake_retired() -> Test {
 fn a_staged_provider_whose_principal_can_write_main_is_refused_at_mount() -> Test {
     let w = World::new()?;
     let config = WebhookConfig::new(w.hmac(SECRET, None)?, w.people.billing);
-    let mounted = w
-        .ingress
-        .mount::<Staged, _>(config, WebhookAdmission::new(record));
+    let mounted = w.ingress.mount::<Staged, _>(config);
     assert!(matches!(mounted, Err(Error::StagingOverPrivileged)));
     Ok(())
 }

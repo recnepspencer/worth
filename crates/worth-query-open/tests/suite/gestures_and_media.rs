@@ -5,7 +5,7 @@ use crate::suite::fixture::cad;
 use worth_query_host::{Acted, GrantTarget, Run, SnapshotRead};
 use worth_query_ops::OpsSessionExt;
 
-use super::fixture::{editor_home, grant, part, principal, Edit, Part, EDITOR, SCOPE, VIEWER};
+use super::fixture::{editor_home, grant, principal, text, InsertPart, EDITOR, SCOPE, VIEWER};
 
 /// The parent already holds the gesture's value, so adopting changes no
 /// cell. It is still the author's write: landing it without the write
@@ -14,27 +14,30 @@ use super::fixture::{editor_home, grant, part, principal, Edit, Part, EDITOR, SC
 fn adopting_a_value_the_parent_already_holds_still_needs_its_write_right() {
     for revoked in [false, true] {
         let (home, session) = editor_home();
-        let write = |w: &mut worth_query_host::Draft<'_, _, Edit>| w.insert(part("bolt", 0, 0));
         let (bolt, _) = session
-            .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-                write(draft)
-            })
+            .act(Run::fresh(InsertPart {
+                scope: None,
+                name: text("bolt"),
+                x: 0,
+                y: 0,
+            }))
             .and_then(Acted::executed)
             .unwrap();
         let author = principal(&home, "author", EDITOR);
         let author = home.session(author).unwrap();
         let gesture = author.begin_gesture().unwrap();
         gesture
-            .act(
-                Run::fresh(gesture.pin().unwrap().principal(), Edit {}),
-                |w, _| w.set(bolt, Part::X, 5),
-            )
+            .act(Run::fresh(crate::suite::fixture::SetPartX {
+                part: bolt,
+                x: 5,
+            }))
             .and_then(Acted::executed)
             .unwrap();
         session
-            .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-                w.set(bolt, Part::X, 5)
-            })
+            .act(Run::fresh(crate::suite::fixture::SetPartX {
+                part: bolt,
+                x: 5,
+            }))
             .and_then(Acted::executed)
             .unwrap();
         if revoked {
@@ -72,9 +75,12 @@ fn gesture_cancelled_during_unrelated_unwind_keeps_the_home_writable() {
         0
     );
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 0, 0))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 0,
+            y: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     drop(session);
@@ -85,19 +91,22 @@ fn gesture_cancelled_during_unrelated_unwind_keeps_the_home_writable() {
 fn sixty_drag_commits_sync_nothing_and_adoption_syncs_once() {
     let (home, session) = editor_home();
     let (bolt, _) = session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 0, 0))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 0,
+            y: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let gesture = session.begin_gesture().unwrap();
     let before = worth_query_ops::OpsHome::new(&home).media_counters();
     for x in 1..=60 {
         gesture
-            .act(
-                Run::fresh(gesture.pin().unwrap().principal(), Edit {}),
-                |w, _| w.set(bolt, Part::X, x),
-            )
+            .act(Run::fresh(crate::suite::fixture::SetPartX {
+                part: bolt,
+                x,
+            }))
             .and_then(Acted::executed)
             .unwrap();
     }
@@ -142,9 +151,12 @@ fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
         let who = principal(&home, "editor", EDITOR);
         let session = home.session(who).unwrap();
         let (bolt, _) = session
-            .act(Run::fresh(who, Edit {}), |w, _| {
-                w.insert(part("bolt", 0, 0))
-            })
+            .act(Run::fresh(crate::suite::fixture::InsertPart {
+                scope: None,
+                name: crate::suite::fixture::text("bolt"),
+                x: 0,
+                y: 0,
+            }))
             .and_then(Acted::executed)
             .unwrap();
         let directory = path.parent().unwrap();
@@ -153,7 +165,10 @@ fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
         let gesture = session.begin_gesture().unwrap();
         for x in [3, 6, 9] {
             gesture
-                .act(Run::fresh(who, Edit {}), |w, _| w.set(bolt, Part::X, x))
+                .act(Run::fresh(crate::suite::fixture::SetPartX {
+                    part: bolt,
+                    x,
+                }))
                 .and_then(Acted::executed)
                 .unwrap();
             assert_eq!(image(directory), files);
@@ -196,27 +211,30 @@ fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
 fn cancelled_and_dropped_gestures_leave_the_parent_untouched() {
     let (home, session) = editor_home();
     let (bolt, _) = session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 0, 0))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 0,
+            y: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let gesture = session.begin_gesture().unwrap();
     gesture
-        .act(
-            Run::fresh(gesture.pin().unwrap().principal(), Edit {}),
-            |w, _| w.set(bolt, Part::X, 5),
-        )
+        .act(Run::fresh(crate::suite::fixture::SetPartX {
+            part: bolt,
+            x: 5,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     gesture.cancel().unwrap();
     {
         let dropped = session.begin_gesture().unwrap();
         dropped
-            .act(
-                Run::fresh(dropped.pin().unwrap().principal(), Edit {}),
-                |w, _| w.set(bolt, Part::X, 6),
-            )
+            .act(Run::fresh(crate::suite::fixture::SetPartX {
+                part: bolt,
+                x: 6,
+            }))
             .and_then(Acted::executed)
             .unwrap();
     }

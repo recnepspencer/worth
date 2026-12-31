@@ -14,10 +14,12 @@ use super::fixture::{config, principal, OWNER};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
-    WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthNameRole,
+    WorthNamingScheme, WorthProducer, WorthQuery,
 };
-use worth_query_host::{Acted, EntityName, Home, NameSelection, ResolvedName, Run, SnapshotRead};
+use worth_query_host::{
+    Acted, Draft, EntityName, Error, Home, NameSelection, ResolvedName, Run, SnapshotRead,
+};
 use worth_query_open::{NamePlan, ProducerReads, ProducerStop, RamDisk, RamMedia};
 use worth_query_ops::OpsCommittedExt;
 use worth_query_ops::OpsDraftExt;
@@ -82,9 +84,49 @@ pub struct Signal;
 #[worth(names(BatonNames), name = "relay.carry", subject = Runner, output = u64, emits(Baton), rank = Runner::LEG, owner = Runner::LINE, reads(Line::DROPPED, Runner::{LEG, LINE}, Baton::LINE, Flag::RAISED))]
 pub struct Carry;
 
-#[derive(WorthAction)]
-#[worth(name = "relay.drop", writes(Line, Runner))]
-pub struct Drop {}
+#[derive(Clone, Default)]
+pub struct PendingRetire(pub Arc<Mutex<Option<EntityName>>>);
+
+#[worth_query_host::action(name = "relay.seed_line", writes(Line, Runner))]
+pub fn seed_line(d: &mut Draft<'_, Relay, SeedLine>, legs: u64) -> Result<EntityRef<Line>, Error> {
+    let line = d.insert(Line { dropped: false })?;
+    for leg in 0..legs {
+        d.insert(Runner { line, leg })?;
+    }
+    Ok(line)
+}
+
+#[worth_query_host::action(name = "relay.retire_baton", writes(Runner), with = PendingRetire)]
+pub fn retire_baton(
+    d: &mut Draft<'_, Relay, RetireBaton>,
+    pending: &PendingRetire,
+) -> Result<(), Error> {
+    let name = pending.0.lock().unwrap().unwrap();
+    let mut batch = NamingBatch::new();
+    batch.retire(NameInput::Existing(name));
+    d.rename::<Runner>(&batch)?;
+    Ok(())
+}
+
+#[worth_query_host::action(name = "relay.core.set_line_dropped", writes(Line::DROPPED))]
+pub fn set_line_dropped(
+    d: &mut worth_query_host::Draft<'_, Relay, SetLineDropped>,
+    row: worth_query_decl::EntityRef<Line>,
+    value: bool,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Line::DROPPED, value)
+}
+
+#[worth_query_host::action(
+    name = "relay.core.act_an_authored_batch_cannot_retire_a_producers_baton",
+    writes(Line, Runner)
+)]
+pub fn act_an_authored_batch_cannot_retire_a_producers_baton(
+    d: &mut worth_query_host::Draft<'_, Relay, ActAnAuthoredBatchCannotRetireAProducersBaton>,
+) -> Result<worth_query_decl::EntityRef<Runner>, worth_query_host::Error> {
+    let line = d.insert(Line { dropped: false })?;
+    d.insert(Runner { line, leg: 0 })
+}
 
 worth_program! {
     pub struct Relay;
@@ -92,7 +134,12 @@ worth_program! {
 
 
 
-    declare: [Line, Runner, Baton, Flag, Signal, Carry, Drop, BatonNames, Batons, Flags],
+    resources: [PendingRetire],
+    declare: [
+        Line, Runner, Baton, Flag, Signal, Carry,
+        SeedLine, RetireBaton, BatonNames, Batons, Flags,
+        SetLineDropped, ActAnAuthoredBatchCannotRetireAProducersBaton
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -121,10 +168,11 @@ fn retired(
     Ok(matches!(resolved, ResolvedName::Retired { .. }))
 }
 
-fn open(names: &Names) -> Home<Relay> {
+fn open(names: &Names, pending: PendingRetire) -> Home<Relay> {
     let signals = names.clone();
     let names = names.clone();
     worth_query_open::HomeBuilder::<Relay>::new(RamMedia::new(&RamDisk::new()), config())
+        .provide(pending)
         .bind_footprint(Runner::LEG, 1, |rank| {
             worth_query_decl::lowering::Footprint::Keys(vec![rank])
         })
@@ -174,17 +222,11 @@ fn open(names: &Names) -> Home<Relay> {
 /// `flagged`, the relay passes through the flags.
 fn relay(legs: u64, flagged: bool) -> u64 {
     let names = Names::default();
-    let home = open(&names);
+    let home = open(&names, PendingRetire::default());
     let who = principal(&home, "coach", OWNER);
     let s = home.session(who).unwrap();
     let (line, _) = s
-        .act(Run::fresh(who, Drop {}), |d, _| {
-            let line = d.insert(Line { dropped: false })?;
-            for leg in 0..legs {
-                d.insert(Runner { line, leg })?;
-            }
-            Ok(line)
-        })
+        .act(Run::fresh(SeedLine { legs }))
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();
@@ -206,9 +248,10 @@ fn relay(legs: u64, flagged: bool) -> u64 {
     drop(relayed);
 
     let (_, receipt) = s
-        .act(Run::fresh(who, Drop {}), |d, _| {
-            d.set(line, Line::DROPPED, true)
-        })
+        .act(Run::fresh(SetLineDropped {
+            row: line,
+            value: true,
+        }))
         .and_then(Acted::executed)
         .unwrap_or_else(|e| panic!("a relay down {legs} legs settles: {e:?}"));
     let pin = s.pin().unwrap();
@@ -247,21 +290,18 @@ fn a_boundary_that_settles_no_names_wakes_no_reader_and_costs_nothing() {
 /// producer of the input, even when its scheme declares no split roles.
 #[test]
 fn an_authored_batch_cannot_retire_a_producers_baton() {
-    let home = open(&Names::default());
+    let pending = PendingRetire::default();
+    let home = open(&Names::default(), pending.clone());
     let who = principal(&home, "coach", OWNER);
     let s = home.session(who).unwrap();
-    s.act(Run::fresh(who, Drop {}), |d, _| {
-        let line = d.insert(Line { dropped: false })?;
-        d.insert(Runner { line, leg: 0 })
-    })
-    .and_then(Acted::executed)
-    .unwrap();
+    s.act(Run::fresh(ActAnAuthoredBatchCannotRetireAProducersBaton {}))
+        .and_then(Acted::executed)
+        .unwrap();
     let pin = s.pin().unwrap();
     let baton = pin.query(Batons).unwrap().rows()[0].id().unwrap();
     let name = pin.name_of(baton.id()).unwrap().unwrap();
-    let mut batch = NamingBatch::new();
-    batch.retire(NameInput::Existing(name));
-    let result = s.act(Run::fresh(who, Drop {}), |d, _| d.rename(&batch));
+    *pending.0.lock().unwrap() = Some(name);
+    let result = s.act(Run::fresh(RetireBaton {}));
     assert!(
         matches!(result.map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(inner))
         if matches!(*inner, worth_relational::Error::UnknownName(id) if id == name.id()))

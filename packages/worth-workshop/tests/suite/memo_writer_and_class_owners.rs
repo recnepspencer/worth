@@ -8,11 +8,11 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Rights,
-    ScopeKey, Timestamp, WorthAction, WorthEntity,
+    ScopeKey, Timestamp, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ChangeKind, ClassOwner, Error, Grant, GrantTarget, Home, HomeId, PinnedSnapshot, Run,
-    Session, SnapshotRead, MAIN,
+    Acted, ChangeKind, ClassOwner, Draft, Error, Grant, GrantTarget, Home, HomeId, PinnedSnapshot,
+    Run, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{MemoWriter, OpsHome, OpsReadExt, PinnedSnapshotOpsExt};
@@ -38,9 +38,40 @@ pub struct Label {
     pub text: BoundedString<16>,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "shop.file", writes(Desk, Ticket, Label))]
-pub struct File {}
+#[worth_query_host::action(name = "shop.file_ticket", writes(Desk, Ticket))]
+pub fn file_ticket(
+    w: &mut Draft<'_, Shop, FileTicket>,
+    scope: BoundedString<16>,
+    desk_name: BoundedString<16>,
+    hours: i64,
+) -> Result<(EntityRef<Desk>, EntityRef<Ticket>), Error> {
+    w.in_scope(ScopeKey::named(scope.as_str()));
+    let desk = w.insert(Desk { name: desk_name })?;
+    let ticket = w.insert(Ticket { desk, hours })?;
+    Ok((desk, ticket))
+}
+
+#[worth_query_host::action(name = "shop.file_label", writes(Label))]
+pub fn file_label(
+    w: &mut Draft<'_, Shop, FileLabel>,
+    scope: BoundedString<16>,
+    text: BoundedString<16>,
+) -> Result<EntityRef<Label>, Error> {
+    w.in_scope(ScopeKey::named(scope.as_str()));
+    w.insert(Label { text })
+}
+
+#[worth_query_host::action(name = "shop.move_and_relabel", writes(Desk, Label))]
+pub fn move_and_relabel(
+    w: &mut Draft<'_, Shop, MoveAndRelabel>,
+    desk: EntityRef<Desk>,
+    to_scope: BoundedString<16>,
+    label: EntityRef<Label>,
+    text: BoundedString<16>,
+) -> Result<(), Error> {
+    w.move_scope(desk, ScopeKey::named(to_scope.as_str()))?;
+    w.set(label, Label::TEXT, text)
+}
 
 /// The hours of the tickets the reader sees.
 #[derive(worth_query_decl::WorthRecipe)]
@@ -54,7 +85,7 @@ worth_program! {
 
 
 
-    declare: [Desk, Ticket, Label, Hours, File],
+    declare: [Desk, Ticket, Label, Hours, FileTicket, FileLabel, MoveAndRelabel],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -100,16 +131,6 @@ fn member(
     home.session(who)
 }
 
-fn file<R>(
-    clerk: &Session<Shop>,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Shop, File>) -> Result<R, Error>,
-) -> Result<R, Error> {
-    let acted = clerk.act(Run::fresh(clerk.principal(), File {}), |draft, _| {
-        write(draft)
-    });
-    Ok(acted.and_then(Acted::executed)?.0)
-}
-
 /// A producer host that holds a memo writer, never the home.
 fn hours(
     writer: &MemoWriter<Shop>,
@@ -130,13 +151,14 @@ fn a_producer_host_persists_through_a_memo_writer_that_never_holds_the_home() ->
         &[ScopeKey::named("east")],
     )?;
     let who = clerk.principal();
-    let ticket = file(&clerk, |w| {
-        w.in_scope(ScopeKey::named("east"));
-        let desk = w.insert(Desk {
-            name: BoundedString::new("front")?,
-        })?;
-        w.insert(Ticket { desk, hours: 3 })
-    })?;
+    let (_, ticket) = clerk
+        .act(Run::fresh(FileTicket {
+            scope: BoundedString::new("east")?,
+            desk_name: BoundedString::new("front")?,
+            hours: 3,
+        }))
+        .and_then(Acted::executed)?
+        .0;
     let writer = OpsHome::new(&home).memo_writer();
     let pin = clerk.pin()?;
     let worker = writer.clone();
@@ -176,23 +198,30 @@ fn a_ticket_moving_into_sight_names_its_desk_only_once_visible() -> Test {
         &[ScopeKey::named("east"), ScopeKey::named("west")],
     )?;
     let clerk = member(&home, "clerk", &[Ability::Read], &[ScopeKey::named("east")])?;
-    let (desk, ticket, label) = file(&teller, |w| {
-        w.in_scope(ScopeKey::named("west"));
-        let desk = w.insert(Desk {
-            name: BoundedString::new("back")?,
-        })?;
-        let ticket = w.insert(Ticket { desk, hours: 1 })?;
-        w.in_scope(ScopeKey::named("east"));
-        let label = w.insert(Label {
+    let (desk, ticket) = teller
+        .act(Run::fresh(FileTicket {
+            scope: BoundedString::new("west")?,
+            desk_name: BoundedString::new("back")?,
+            hours: 1,
+        }))
+        .and_then(Acted::executed)?
+        .0;
+    let label = teller
+        .act(Run::fresh(FileLabel {
+            scope: BoundedString::new("east")?,
             text: BoundedString::new("rush")?,
-        })?;
-        Ok((desk, ticket, label))
-    })?;
+        }))
+        .and_then(Acted::executed)?
+        .0;
     let before = clerk.pin()?;
-    file(&teller, |w| {
-        w.move_scope(desk, ScopeKey::named("east"))?;
-        w.set(label, Label::TEXT, BoundedString::new("calm")?)
-    })?;
+    teller
+        .act(Run::fresh(MoveAndRelabel {
+            desk,
+            to_scope: BoundedString::new("east")?,
+            label,
+            text: BoundedString::new("calm")?,
+        }))
+        .and_then(Acted::executed)?;
     let changes = clerk.pin()?.diff_from(&before)?;
     let of = |id| {
         (changes.iter())

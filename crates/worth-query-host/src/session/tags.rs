@@ -9,7 +9,7 @@ use crate::Error;
 
 pub(crate) use worth_query_runtime::TagChange;
 
-impl<P> SessionBranches<'_, P> {
+impl<P: worth_query_decl::lowering::ProgramScope> SessionBranches<'_, P> {
     pub(crate) fn tag_inner(&self, branch: BranchId, slot: u32) -> Result<Option<CommitId>, Error> {
         self.core().require_open()?;
         let opened = self.core().open_view(branch, self.session.reader(), None)?;

@@ -7,24 +7,28 @@ use worth_query_host::{
     Acted, BranchId, CommitId, Error, Grant, GrantTarget, Home, Receipt, Run, Session, MAIN,
 };
 
-use super::fixture::{editor_home, grant, part, Cad, Edit, Part, SCOPE};
+use super::fixture::{editor_home, grant, Cad, SCOPE};
 
 /// A part made on main, then moved on a fork `feature`: the commit that
 /// made it on main and the one that moved it on the fork. The editor's
 /// session ends back on main.
 fn part_moved_on_a_fork(editor: &Session<Cad>) -> (BranchId, CommitId, CommitId) {
     let (bolt, made) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let feature = editor.branches().create("feature").unwrap();
     editor.branches().switch(feature).unwrap();
     let (_, moved) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.set(bolt, Part::X, 5)
-        })
+        .act(Run::fresh(crate::suite::fixture::SetPartX {
+            part: bolt,
+            x: 5,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     editor.branches().switch(MAIN).unwrap();

@@ -4,12 +4,12 @@
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthProjection,
+    WorthBinaryValue, WorthEntity, WorthProjection,
 };
 use worth_query_host::SnapshotRead;
 use worth_query_host::{Acted, Confined, Draft, Error, GrantTarget, Home, Run, Session};
 use worth_query_open::{HomeBuilder, HomeConfig, RamDisk, RamMedia};
-use worth_query_ops::OpsReadExt;
+use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 use super::super::fixture::{clock, grant, principal, text, EDITOR, HOME, VIEWER};
 
@@ -41,9 +41,411 @@ pub struct Bridge {
     pub span: i64,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "graph.edit", writes(Node, Tag, Link, Tagged, Bridge))]
-pub struct EditGraph {}
+#[worth_query_host::action(name = "graph.seed_tags", writes(Tag))]
+pub fn seed_tags(
+    w: &mut Draft<'_, Graph, SeedTags>,
+) -> Result<
+    (
+        EntityRef<Tag>,
+        EntityRef<Tag>,
+        EntityRef<Tag>,
+        EntityRef<Tag>,
+    ),
+    Error,
+> {
+    let shared = ScopeKey::DEFAULT;
+    let mut tag = |scope, name| w.in_scope(scope).insert(Tag { name: text(name) });
+    Ok((
+        tag(shared, "first")?,
+        tag(shared, "second")?,
+        tag(HIDDEN, "hidden")?,
+        tag(shared, "gone")?,
+    ))
+}
+
+#[worth_query_host::action(name = "graph.delete_tag", writes(Tag))]
+pub fn delete_tag(w: &mut Draft<'_, Graph, DeleteTag>, tag: EntityRef<Tag>) -> Result<(), Error> {
+    w.delete(tag)
+}
+
+#[worth_query_host::action(name = "graph.set_tag_name", writes(Tag::NAME))]
+pub fn set_tag_name(
+    w: &mut Draft<'_, Graph, SetTagName>,
+    tag: EntityRef<Tag>,
+    name: BoundedString<16>,
+) -> Result<(), Error> {
+    w.set(tag, Tag::NAME, name)
+}
+
+#[worth_query_host::action(name = "graph.insert_many_tags", writes(Tag))]
+pub fn insert_many_tags(
+    w: &mut Draft<'_, Graph, InsertManyTags>,
+    count: u32,
+    name: BoundedString<16>,
+) -> Result<(), Error> {
+    for _ in 0..count {
+        w.insert(Tag { name: name.clone() })?;
+    }
+    Ok(())
+}
+
+#[worth_query_host::action(name = "graph.seed_node_and_two_tags", writes(Node, Tag))]
+pub fn seed_node_and_two_tags(
+    w: &mut Draft<'_, Graph, SeedNodeAndTwoTags>,
+) -> Result<(EntityRef<Node>, EntityRef<Tag>, EntityRef<Tag>), Error> {
+    let node = nodes_in(w, ScopeKey::DEFAULT, 1)?[0];
+    Ok((
+        node,
+        w.insert(Tag { name: text("old") })?,
+        w.insert(Tag {
+            name: text("initial"),
+        })?,
+    ))
+}
+
+#[worth_query_host::action(name = "graph.insert_nodes", writes(Node))]
+pub fn insert_nodes(
+    w: &mut Draft<'_, Graph, InsertNodes>,
+    scope: ScopeKey,
+    count: u32,
+) -> Result<Vec<EntityRef<Node>>, Error> {
+    nodes_in(w, scope, count as usize)
+}
+
+#[worth_query_host::action(name = "graph.relate_link", writes(Link))]
+pub fn relate_link(
+    w: &mut Draft<'_, Graph, RelateLink>,
+    from: EntityRef<Node>,
+    to: EntityRef<Node>,
+) -> Result<(), Error> {
+    w.relate::<Link>(from, to)
+}
+
+#[worth_query_host::action(name = "graph.unrelate_link", writes(Link))]
+pub fn unrelate_link(
+    w: &mut Draft<'_, Graph, UnrelateLink>,
+    from: EntityRef<Node>,
+    to: EntityRef<Node>,
+) -> Result<(), Error> {
+    w.unrelate::<Link>(from, to)
+}
+
+#[worth_query_host::action(name = "graph.retarget_link", writes(Link))]
+pub fn retarget_link(
+    w: &mut Draft<'_, Graph, RetargetLink>,
+    source: EntityRef<Node>,
+    old: EntityRef<Node>,
+    new: EntityRef<Node>,
+) -> Result<(), Error> {
+    w.unrelate::<Link>(source, old)?;
+    w.relate::<Link>(source, new)
+}
+
+#[worth_query_host::action(name = "graph.set_node_label", writes(Node))]
+pub fn set_node_label(
+    w: &mut Draft<'_, Graph, SetNodeLabel>,
+    node: EntityRef<Node>,
+    label: BoundedString<16>,
+) -> Result<(), Error> {
+    w.set(node, Node::LABEL, label)
+}
+
+#[worth_query_host::action(name = "graph.set_node_weight", writes(Node))]
+pub fn set_node_weight(
+    w: &mut Draft<'_, Graph, SetNodeWeight>,
+    node: EntityRef<Node>,
+    weight: i64,
+) -> Result<(), Error> {
+    w.set(node, Node::WEIGHT, weight)
+}
+
+#[worth_query_host::action(name = "graph.move_node_scope", writes(Node))]
+pub fn move_node_scope(
+    w: &mut Draft<'_, Graph, MoveNodeScope>,
+    node: EntityRef<Node>,
+    scope: ScopeKey,
+) -> Result<(), Error> {
+    w.move_scope(node, scope)
+}
+
+#[worth_query_host::action(name = "graph.seed_fifty_to_three", writes(Node, Link))]
+pub fn seed_fifty_to_three(
+    w: &mut Draft<'_, Graph, SeedFiftyToThree>,
+) -> Result<(Vec<EntityRef<Node>>, Vec<EntityRef<Node>>), Error> {
+    let sources = nodes_in(w, ScopeKey::DEFAULT, 50)?;
+    let targets = nodes_in(w, ScopeKey::DEFAULT, 3)?;
+    for (i, &from) in sources.iter().enumerate() {
+        w.relate::<Link>(from, targets[i % 3])?;
+    }
+    Ok((sources, targets))
+}
+
+#[worth_query_host::action(name = "graph.seed_hidden_neighbors", writes(Node, Link))]
+pub fn seed_hidden_neighbors(
+    w: &mut Draft<'_, Graph, SeedHiddenNeighbors>,
+    hidden: u32,
+) -> Result<(Vec<EntityRef<Node>>, Vec<EntityRef<Node>>), Error> {
+    let v = nodes_in(w, ScopeKey::DEFAULT, 3)?;
+    let h = nodes_in(w, HIDDEN, hidden as usize)?;
+    for &to in v[1..].iter().chain(&h) {
+        w.relate::<Link>(v[0], to)?;
+    }
+    Ok((v, h))
+}
+
+#[worth_query_host::action(name = "graph.link_new_hidden", writes(Node, Link))]
+pub fn link_new_hidden(
+    w: &mut Draft<'_, Graph, LinkNewHidden>,
+    from: EntityRef<Node>,
+) -> Result<(), Error> {
+    let hidden = nodes_in(w, HIDDEN, 1)?;
+    w.relate::<Link>(from, hidden[0])
+}
+
+#[worth_query_host::action(name = "graph.toggle_pair_links", writes(Link))]
+pub fn toggle_pair_links(
+    w: &mut Draft<'_, Graph, TogglePairLinks>,
+    v0: EntityRef<Node>,
+    secret: EntityRef<Node>,
+    v2: EntityRef<Node>,
+    v3: EntityRef<Node>,
+    include_secret: bool,
+    add: bool,
+) -> Result<(), Error> {
+    if add {
+        if include_secret {
+            w.relate::<Link>(v0, secret)?;
+        }
+        w.relate::<Link>(v2, v3)
+    } else {
+        if include_secret {
+            w.unrelate::<Link>(v0, secret)?;
+        }
+        w.unrelate::<Link>(v2, v3)
+    }
+}
+
+#[worth_query_host::action(name = "graph.add_star_leaves", writes(Node, Link))]
+pub fn add_star_leaves(
+    w: &mut Draft<'_, Graph, AddStarLeaves>,
+    hub: EntityRef<Node>,
+    count: u32,
+) -> Result<Vec<EntityRef<Node>>, Error> {
+    let group = nodes_in(w, ScopeKey::DEFAULT, count as usize)?;
+    for &leaf in &group {
+        w.relate::<Link>(hub, leaf)?;
+        w.relate::<Link>(leaf, hub)?;
+    }
+    Ok(group)
+}
+
+#[worth_query_host::action(name = "graph.seed_four_and_two_links", writes(Node, Link))]
+pub fn seed_four_and_two_links(
+    w: &mut Draft<'_, Graph, SeedFourAndTwoLinks>,
+) -> Result<Vec<EntityRef<Node>>, Error> {
+    let v = nodes_in(w, ScopeKey::DEFAULT, 4)?;
+    w.relate::<Link>(v[0], v[1])?;
+    w.relate::<Link>(v[2], v[0])?;
+    Ok(v)
+}
+
+#[worth_query_host::action(
+    name = "graph.seed_disclosure_visible",
+    writes(Node, Tag, Link, Tagged, Bridge)
+)]
+pub fn seed_disclosure_visible(
+    w: &mut Draft<'_, Graph, SeedDisclosureVisible>,
+) -> Result<Vec<EntityRef<Node>>, Error> {
+    let shared = ScopeKey::DEFAULT;
+    let v = nodes_in(w, shared, 5)?;
+    let tag = w.in_scope(shared).insert(Tag { name: text("t") })?;
+    w.relate::<Link>(v[0], v[1])?;
+    w.relate::<Link>(v[1], v[2])?;
+    w.relate::<Tagged>(v[0], tag)?;
+    w.in_scope(shared)
+        .relate_identified::<Bridge>(v[0], v[1], Bridge { span: 1 })?;
+    Ok(v)
+}
+
+#[worth_query_host::action(
+    name = "graph.seed_disclosure_hidden",
+    writes(Node, Tag, Link, Tagged, Bridge)
+)]
+pub fn seed_disclosure_hidden(
+    w: &mut Draft<'_, Graph, SeedDisclosureHidden>,
+    seen0: EntityRef<Node>,
+    seen1: EntityRef<Node>,
+    seen2: EntityRef<Node>,
+    seen3: EntityRef<Node>,
+    seen4: EntityRef<Node>,
+) -> Result<Vec<EntityRef<Node>>, Error> {
+    let h = nodes_in(w, HIDDEN, 3)?;
+    let tag = w.in_scope(HIDDEN).insert(Tag { name: text("h") })?;
+    for (from, to) in [(seen0, h[0]), (h[0], seen3), (seen1, h[1]), (h[2], seen0)] {
+        w.relate::<Link>(from, to)?;
+    }
+    w.relate::<Tagged>(seen0, tag)?;
+    w.in_scope(HIDDEN)
+        .relate_identified::<Bridge>(seen2, seen4, Bridge { span: 2 })?;
+    Ok(h)
+}
+
+#[worth_query_host::action(name = "graph.seed_identified_bridge", writes(Node, Bridge))]
+pub fn seed_identified_bridge(
+    w: &mut Draft<'_, Graph, SeedIdentifiedBridge>,
+) -> Result<
+    (
+        Vec<EntityRef<Node>>,
+        worth_query_decl::lowering::RelationId<Bridge>,
+    ),
+    Error,
+> {
+    let mut v = nodes_in(w, ScopeKey::DEFAULT, 4)?;
+    v.sort_by_key(|node| node.id());
+    let id = w.relate_identified(v[0], v[1], Bridge { span: 1 })?;
+    Ok((v, id))
+}
+
+#[derive(Clone, Copy, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "graph.bridge_handle")]
+pub struct BridgeHandle(pub worth_query_decl::EntityId);
+
+#[worth_query_host::action(name = "graph.set_bridge_span", writes(Bridge))]
+pub fn set_bridge_span(
+    w: &mut Draft<'_, Graph, SetBridgeSpan>,
+    id: BridgeHandle,
+    span: i64,
+) -> Result<(), Error> {
+    let id = worth_query_decl::lowering::RelationId::<Bridge>::new(id.0).unwrap();
+    w.set_payload(id, Bridge::SPAN, span)
+}
+
+#[worth_query_host::action(name = "graph.rewire_bridge", writes(Bridge))]
+pub fn rewire_bridge(
+    w: &mut Draft<'_, Graph, RewireBridge>,
+    id: BridgeHandle,
+    from: EntityRef<Node>,
+    to: EntityRef<Node>,
+) -> Result<(), Error> {
+    let id = worth_query_decl::lowering::RelationId::<Bridge>::new(id.0).unwrap();
+    w.rewire(id, from, to)
+}
+
+#[worth_query_host::action(name = "graph.seed_hidden_diff_nodes", writes(Node))]
+pub fn seed_hidden_diff_nodes(
+    w: &mut Draft<'_, Graph, SeedHiddenDiffNodes>,
+) -> Result<(Vec<EntityRef<Node>>, Vec<EntityRef<Node>>), Error> {
+    Ok((nodes_in(w, ScopeKey::DEFAULT, 2)?, nodes_in(w, HIDDEN, 1)?))
+}
+
+#[worth_query_host::action(name = "graph.relate_hidden_diff", writes(Link, Bridge))]
+pub fn relate_hidden_diff(
+    w: &mut Draft<'_, Graph, RelateHiddenDiff>,
+    v0: EntityRef<Node>,
+    v1: EntityRef<Node>,
+    h0: EntityRef<Node>,
+) -> Result<(), Error> {
+    w.relate::<Link>(v0, h0)?;
+    w.relate::<Link>(h0, v1)?;
+    w.in_scope(HIDDEN)
+        .relate_identified(v0, v1, Bridge { span: 1 })?;
+    Ok(())
+}
+
+#[worth_query_host::action(name = "graph.seed_two_linked", writes(Node, Link))]
+pub fn seed_two_linked(
+    w: &mut Draft<'_, Graph, SeedTwoLinked>,
+) -> Result<Vec<EntityRef<Node>>, Error> {
+    let v = nodes_in(w, ScopeKey::DEFAULT, 2)?;
+    w.relate::<Link>(v[0], v[1])?;
+    Ok(v)
+}
+
+#[worth_query_host::action(name = "graph.seed_sorted_link", writes(Node, Link))]
+pub fn seed_sorted_link(
+    w: &mut Draft<'_, Graph, SeedSortedLink>,
+) -> Result<Vec<EntityRef<Node>>, Error> {
+    let mut v = nodes_in(w, ScopeKey::DEFAULT, 4)?;
+    v[1..].sort_by_key(|id| id.id());
+    w.relate::<Link>(v[0], v[1])?;
+    Ok(v)
+}
+
+#[worth_query_host::action(name = "graph.seed_cycle_and_loop", writes(Node, Link))]
+pub fn seed_cycle_and_loop(
+    w: &mut Draft<'_, Graph, SeedCycleAndLoop>,
+) -> Result<Vec<EntityRef<Node>>, Error> {
+    let n = nodes_in(w, ScopeKey::DEFAULT, 3)?;
+    w.relate::<Link>(n[0], n[1])?;
+    w.relate::<Link>(n[1], n[0])?;
+    w.relate::<Link>(n[2], n[2])?;
+    Ok(n)
+}
+
+#[worth_query_host::action(name = "graph.seed_ladder", writes(Node, Link))]
+pub fn seed_ladder(
+    w: &mut Draft<'_, Graph, SeedLadder>,
+    rungs: u32,
+) -> Result<Vec<EntityRef<Node>>, Error> {
+    let rungs = rungs as usize;
+    let n = nodes_in(w, ScopeKey::DEFAULT, 3 * rungs + 1)?;
+    for rung in 0..rungs {
+        let (top, left, right, next) = (
+            n[3 * rung],
+            n[3 * rung + 1],
+            n[3 * rung + 2],
+            n[3 * rung + 3],
+        );
+        for (from, to) in [(top, left), (top, right), (left, next), (right, next)] {
+            w.relate::<Link>(from, to)?;
+        }
+    }
+    Ok(n)
+}
+
+#[worth_query_host::action(name = "graph.seed_component", writes(Node, Link, Bridge))]
+pub fn seed_component(
+    w: &mut Draft<'_, Graph, SeedComponent>,
+) -> Result<Vec<EntityRef<Node>>, Error> {
+    let shared = ScopeKey::DEFAULT;
+    let n = nodes_in(w, shared, 6)?;
+    w.relate::<Link>(n[0], n[1])?;
+    w.in_scope(shared)
+        .relate_identified::<Bridge>(n[2], n[1], Bridge { span: 1 })?;
+    w.relate::<Link>(n[2], n[3])?;
+    w.in_scope(shared)
+        .relate_identified::<Bridge>(n[3], n[2], Bridge { span: 2 })?;
+    w.relate::<Link>(n[4], n[5])?;
+    Ok(n)
+}
+
+fn nodes_in<A: worth_query_decl::lowering::Writes<Node>>(
+    w: &mut Draft<'_, Graph, A>,
+    scope: ScopeKey,
+    count: usize,
+) -> Result<Vec<EntityRef<Node>>, Error> {
+    (0..count)
+        .map(|at| {
+            let weight = i64::try_from(at).unwrap() * 10;
+            let label = text(&format!("n{at}"));
+            w.in_scope(scope).insert(Node { label, weight })
+        })
+        .collect()
+}
+
+/// Runs `input` as `session`'s one commit.
+pub fn act<A>(session: &Session<Graph>, input: A) -> A::Output
+where
+    Graph: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
+    A: worth_query_host::InstalledAction<Graph, Refusal = Error>
+        + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
+{
+    session
+        .act(Run::fresh(input))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
+}
 
 /// What a degree counts around one node.
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue, worth_query_decl::WorthQuestion)]
@@ -96,7 +498,16 @@ worth_program! {
 
 
 
-    declare: [Node, Tag, EditGraph, Degree, Neighbours, LabelLength, Link, Tagged, Bridge],
+    declare: [
+        Node, Tag,
+        SeedTags, DeleteTag, SetTagName, InsertManyTags, SeedNodeAndTwoTags, InsertNodes, RelateLink, UnrelateLink, RetargetLink,
+        SetNodeLabel, SetNodeWeight, MoveNodeScope, SeedFiftyToThree, SeedHiddenNeighbors,
+        LinkNewHidden, TogglePairLinks, AddStarLeaves, SeedFourAndTwoLinks,
+        SeedDisclosureVisible, SeedDisclosureHidden, SeedIdentifiedBridge, SetBridgeSpan,
+        RewireBridge, SeedHiddenDiffNodes, RelateHiddenDiff, SeedTwoLinked, SeedSortedLink,
+        SeedCycleAndLoop, SeedLadder, SeedComponent,
+        Degree, Neighbours, LabelLength, Link, Tagged, Bridge
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -173,33 +584,4 @@ pub fn graph_home() -> (Home<Graph>, Session<Graph>, Session<Graph>) {
     let editor = home.session(editor).unwrap();
     let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
     (home, editor, reader)
-}
-
-/// Runs `edit` as `session`'s one commit.
-pub fn edit<R>(
-    session: &Session<Graph>,
-    mut edit: impl FnMut(&mut Draft<'_, Graph, EditGraph>) -> Result<R, Error>,
-) -> R {
-    (session.act(Run::fresh(session.principal(), EditGraph {}), |draft, _| {
-        edit(draft)
-    }))
-    .and_then(Acted::executed)
-    .unwrap()
-    .0
-}
-
-/// Inserts `count` nodes labelled by their index into `scope`, weighing
-/// ten times it.
-pub fn nodes(
-    w: &mut Draft<'_, Graph, EditGraph>,
-    scope: ScopeKey,
-    count: usize,
-) -> Result<Vec<EntityRef<Node>>, Error> {
-    (0..count)
-        .map(|at| {
-            let weight = i64::try_from(at).unwrap() * 10;
-            let label = text(&format!("n{at}"));
-            w.in_scope(scope).insert(Node { label, weight })
-        })
-        .collect()
 }

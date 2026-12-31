@@ -6,10 +6,10 @@ use syn::{DeriveInput, Error, Result};
 
 use crate::attr::Attrs;
 use crate::field_index;
-use crate::fields::{emit_row, named_fields, position};
+use crate::fields::{emit_row, named_fields, position, RowMode};
 use crate::schema::row_scope;
 
-const KEYS: &str = "name, version, aspect_of, scope, key(..), access, expiring, ttl_secs";
+const KEYS: &str = "name, version, aspect_of, scope, key(..), access, expiring, ttl_secs, governed";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -18,12 +18,13 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let version = attrs.version()?;
     let ident = &input.ident;
     let indexes = field_index::take(&name, &mut fields, None)?.builder();
-    let row = emit_row(ident, &name, version, &mut fields, false)?;
+    let row = emit_row(ident, &name, version, &mut fields, RowMode::Record)?;
     let mut owned = false;
+    let mut governed = false;
     let mut expiring: Option<Option<u64>> = None;
     let (placement, aspect, key_ty, encode_key) = match attrs.take("aspect_of")? {
         Some(entry) => {
-            for extra in ["scope", "key", "access", "expiring", "ttl_secs"] {
+            for extra in ["scope", "key", "access", "expiring", "ttl_secs", "governed"] {
                 if let Some(extra) = attrs.take(extra)? {
                     return Err(Error::new(
                         extra.span(),
@@ -42,6 +43,13 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         None => {
             let scope = row_scope(&mut attrs, "home")?;
             owned = is_owned(&mut attrs)?;
+            governed = attrs.flag("governed")?;
+            if governed && !scope.to_string().contains("Home") {
+                return Err(Error::new(
+                    attrs.span(),
+                    "`governed` applies only to `scope = home` keyed records",
+                ));
+            }
             expiring = parse_expiry(&mut attrs, &scope)?;
             let key = attrs.take("key")?.ok_or_else(|| {
                 Error::new(attrs.span(), "a keyed record names its key: add `key(field, ...)`, or `aspect_of = Entity` for an aspect")
@@ -97,6 +105,10 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         Some(None) => (quote!(Expiring), quote!(.expiring())),
         Some(Some(secs)) => (quote!(Expiring), quote!(.ttl_secs(#secs))),
     };
+    let (writer_ty, writer_call) = match governed {
+        true => (quote!(GovernanceWritten), quote!(.governed())),
+        false => (quote!(ActionWritten), TokenStream::new()),
+    };
     Ok(quote! {
         #row
         impl ::worth_query_decl::lowering::WorthRecord for #ident {
@@ -107,11 +119,13 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                     .fields(<#ident as ::worth_query_decl::lowering::WorthRow>::FIELDS)
                     #narrowed
                     #expiry_call
+                    #writer_call
                     #indexes
             };
             type Key = #key_ty;
             type Access = ::worth_query_decl::lowering::#access;
             type Expiry = ::worth_query_decl::lowering::#expiry_ty;
+            type Writer = ::worth_query_decl::lowering::#writer_ty;
             fn encode_record_key(key: &Self::Key) -> ::core::result::Result<::std::vec::Vec<::worth_query_decl::lowering::Value>, ::worth_query_decl::Error> {
                 #encode_key
             }

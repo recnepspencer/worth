@@ -20,9 +20,7 @@ fn a_produced_output_is_disclosed_like_the_fields_it_reads() {
     let hidden = hidden.err().unwrap();
     let absent = insert(&editor, (1, 1));
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.delete(absent)
-        })
+        .act(Run::fresh(DeletePanel { panel: absent }))
         .and_then(Acted::executed)
         .unwrap();
     let missing = editor.pin().unwrap().output::<Area>(absent);
@@ -31,7 +29,7 @@ fn a_produced_output_is_disclosed_like_the_fields_it_reads() {
         matches!(hidden, ref e if e.category() == worth_query_host::ErrorKind::NotFound)
             && matches!(missing, ref e if e.category() == worth_query_host::ErrorKind::NotFound)
     );
-    let scrub = |err: &Error, who: EntityId| err.to_string().replace(&who.to_string(), "<id>");
+    let scrub = |err: &Error, who: EntityId| err.to_string().replace(&who.diagnostic(), "<id>");
     assert_eq!(
         (hidden.spec(), scrub(&hidden, id.id())),
         (missing.spec(), scrub(&missing, absent.id()))
@@ -69,13 +67,11 @@ fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
     let (home, _) = neighbour.open().unwrap();
     let editor = principal(&home, "editor", EDITOR);
     let refused = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(Panel {
-                width: 1,
-                height: 1,
-                cost: 1,
-            })
-        })
+        .act(Run::fresh(InsertPanel {
+            width: 1,
+            height: 1,
+            cost: 1,
+        }))
         .and_then(Acted::executed)
         .err()
         .unwrap();

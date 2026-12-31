@@ -10,7 +10,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::{EntityId, EntityRef, InlineBytes};
+use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::{
     BranchId, Frame, Home, Pace, QueryPage, ReviewTarget, RowDelta, SnapshotRead, MAIN,
 };
@@ -18,12 +18,9 @@ use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::{LiveStats, OpsConflictReviewExt, OpsLiveExt};
 
 use super::program::{
-    corrupt_blobs, edit, open, principal, text, Parts, Quote, Quotes, ENGINEER, READER, WRAP_CUT,
+    corrupt_blobs, open, principal, run_action, text, InsertQuote, Parts, Quote, Quotes,
+    SetQuoteCost, SetQuoteName, ENGINEER, READER, WRAP_CUT,
 };
-
-fn cost(fill: u8, len: usize) -> InlineBytes<{ 32 << 20 }> {
-    InlineBytes::new(vec![fill; len]).unwrap()
-}
 
 /// Everything the refused reader observes, and what observing it moved.
 #[derive(Debug, PartialEq)]
@@ -43,20 +40,38 @@ fn twin(len: usize) -> (Observed, u64, bool) {
     let engineer = principal(&home, "engineer", ENGINEER);
     let reader = principal(&home, "reader", READER);
     let session = home.session(engineer).unwrap();
-    let quote = edit(&session, |d| {
-        d.insert(Quote {
+    let quote = run_action(
+        &session,
+        InsertQuote {
             name: text("wrap cut"),
-            cost: cost(0xC0, len),
-        })
-    })
+            fill: 0xC0,
+            len: len as u32,
+        },
+    )
     .unwrap();
     // One write of the cost on each side: an equal-stamp tie.
     let branches = session.branches();
     let fork = branches.create("supplier").unwrap();
     branches.switch(fork).unwrap();
-    edit(&session, |d| d.set(quote, Quote::COST, cost(0xC1, len))).unwrap();
+    run_action(
+        &session,
+        SetQuoteCost {
+            quote,
+            fill: 0xC1,
+            len: len as u32,
+        },
+    )
+    .unwrap();
     branches.switch(MAIN).unwrap();
-    edit(&session, |d| d.set(quote, Quote::COST, cost(0xC2, len))).unwrap();
+    run_action(
+        &session,
+        SetQuoteCost {
+            quote,
+            fill: 0xC2,
+            len: len as u32,
+        },
+    )
+    .unwrap();
     drop(session);
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     home.close().unwrap();
@@ -95,7 +110,14 @@ fn refused(
         // Refused: the reader may not write the cost it may not read.
         format!(
             "{:?}",
-            edit(&session, |d| d.set(quote, Quote::COST, cost(1, 1)))
+            run_action(
+                &session,
+                SetQuoteCost {
+                    quote,
+                    fill: 1,
+                    len: 1,
+                },
+            )
         ),
         format!("{:?}", pin.query(Quotes).unwrap().rows()),
     ];
@@ -140,7 +162,14 @@ fn refused(
     answers.push(frame(live.poll().unwrap()));
     // Renaming beside the corrupted cost reads none of its blob.
     let owner = home.session(engineer).unwrap();
-    edit(&owner, |d| d.set(quote, Quote::NAME, text("wrap cut b"))).unwrap();
+    run_action(
+        &owner,
+        SetQuoteName {
+            quote,
+            name: text("wrap cut b"),
+        },
+    )
+    .unwrap();
     answers.push(frame(live.poll().unwrap()));
     Observed {
         answers,

@@ -27,7 +27,7 @@ use worth_store::{BlobInventory, FaultEffect, FaultPlan, MediaOp, Store, StoreCo
 
 use recorder::{Log, Logged, Recorder};
 use seeded::sweep_seeds;
-use world::{edit, open, plates, seed, solid, wal, Crashes, Seed, HOME, MIB, SLICE};
+use world::{edit, open, seed, solid, wal, Crashes, Seed, HOME, MIB, SLICE};
 
 /// Bytes of in-place labels the commit writes: with its row framing, one
 /// record of more than six slices and at most seven.
@@ -101,12 +101,13 @@ impl Plan {
 fn commit(home: &Home<Crashes>, seed: &Seed) -> (CommitId, bool) {
     let session = home.session(seed.who).expect("a session");
     let head = session.pin().expect("a pin").commit();
-    let rows = plates(PLATES);
-    let landed = edit(&session, |d| {
-        d.insert(solid("cut", SHELL, 0xEE))?;
-        rows.iter()
-            .try_for_each(|row| d.insert(row.clone()).map(drop))
-    });
+    let landed = edit(
+        &session,
+        world::InsertCutCommit {
+            shell_len: SHELL as u32,
+            plates_bytes: PLATES as u32,
+        },
+    );
     (head, landed.is_ok())
 }
 
@@ -365,7 +366,18 @@ fn a_shell_committed_since_the_checkpoint_survives_a_sweep_right_after_power_los
     let home = open(RamMedia::new(&disk));
     let session = home.session(seed.who).expect("a session");
     let row = solid("late", SHELL, 3);
-    let id = edit(&session, |d| d.insert(row.clone())).expect("the edit");
+    let (id, _) = edit(
+        &session,
+        world::InsertSolids {
+            name: worth_query_decl::BoundedString::new("late").expect("fits"),
+            len: SHELL as u32,
+            count: 1,
+            first_seed: 3,
+        },
+    )
+    .expect("the edit")
+    .pop()
+    .expect("one solid");
     drop(session);
     drop(home);
     disk.crash();

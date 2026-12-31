@@ -10,20 +10,21 @@ use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 use super::program::{
-    act, decimal, home, member, open_account, open_hub, Account, Bank, SubAccount, Teller, NORTH,
-    TELLER,
+    act_teller, decimal, home, member, open_account, open_hub, Account, Bank, BankOp, SubAccount,
+    NORTH, TELLER,
 };
 use worth_query_host::{Home, Session};
 
 fn sub_account(teller: &Session<Bank>, parent: EntityRef<Account>) -> EntityRef<SubAccount> {
-    act::<Teller, _>(teller, |w| {
-        w.insert(SubAccount {
+    act_teller(
+        teller,
+        [BankOp::InsertSubAccount {
             parent,
             principal: decimal("1000"),
-            interest: decimal("0"),
-        })
-    })
+        }],
+    )
     .unwrap()
+    .subs[0]
 }
 
 /// A principal holding only `Read` on `account` itself.
@@ -85,12 +86,25 @@ fn no_grant_names_a_sub_account_and_its_account_never_changes() {
     let id = worth_query_host::grant_named(b"direct");
     let direct = Grant::allow(id, teller.principal(), read, GrantTarget::Entity(sub.id()));
     assert!(home.govern(|tx| tx.grant(&direct)).is_err());
-    let moved = act::<Teller, _>(&teller, |w| w.set(sub, SubAccount::PARENT, bea.account));
+    let moved = act_teller(
+        &teller,
+        [BankOp::SetSubAccountParent {
+            sub,
+            parent: bea.account,
+        }],
+    );
     assert!(
         matches!(moved, Err(ref e) if e.code() == "HOST_UNSUPPORTED"),
         "{moved:?}"
     );
-    act::<Teller, _>(&teller, |w| w.set(sub, SubAccount::PRINCIPAL, decimal("5"))).unwrap();
+    act_teller(
+        &teller,
+        [BankOp::SetSubAccountPrincipal {
+            sub,
+            principal: decimal("5"),
+        }],
+    )
+    .unwrap();
 }
 
 #[test]
@@ -100,7 +114,13 @@ fn closing_an_account_closes_its_sub_accounts() {
     let hub = open_hub(&teller);
     let ada = open_account(&teller, NORTH, hub, "ada");
     let sub = sub_account(&teller, ada.account);
-    act::<Teller, _>(&teller, |w| w.delete(ada.account)).unwrap();
+    act_teller(
+        &teller,
+        [BankOp::DeleteAccount {
+            account: ada.account,
+        }],
+    )
+    .unwrap();
     assert!(!teller.pin().unwrap().exists(sub).unwrap());
 }
 
@@ -113,19 +133,37 @@ fn a_class_owner_moves_all_children_and_keeps_their_formula_dependencies() {
     let children = (0..5)
         .map(|_| sub_account(&teller, opened.account))
         .collect::<Vec<_>>();
-    let refused = act::<Teller, _>(&teller, |w| w.move_scope(children[0], SOUTH));
+    let refused = act_teller(
+        &teller,
+        [BankOp::MoveSubAccountScope {
+            sub: children[0],
+            scope: SOUTH,
+        }],
+    );
     assert_eq!(
         refused.unwrap_err().kind(),
         worth_query_host::RefusalKind::GraphLaw
     );
     let before = teller.pin().unwrap();
     assert_eq!(before.partition::<SubAccount>(NORTH).unwrap().len(), 5);
-    act::<Teller, _>(&teller, |w| {
-        // The account's isolated customer reference moves in the same action.
-        w.move_scope(opened.customer, SOUTH)?;
-        w.move_scope(opened.account, SOUTH)?;
-        w.set(opened.account, Account::RATE, decimal("0.07"))
-    })
+    act_teller(
+        &teller,
+        [
+            // The account's isolated customer reference moves in the same action.
+            BankOp::MoveCustomerScope {
+                customer: opened.customer,
+                scope: SOUTH,
+            },
+            BankOp::MoveAccountScope {
+                account: opened.account,
+                scope: SOUTH,
+            },
+            BankOp::SetAccountRate {
+                account: opened.account,
+                rate: decimal("0.07"),
+            },
+        ],
+    )
     .unwrap();
     let after = teller.pin().unwrap();
     assert!(after.partition::<Account>(NORTH).unwrap().is_empty());
@@ -164,9 +202,13 @@ fn class_owners_follow_the_disclosed_side_of_snapshots_and_live_changes() {
     );
     let inserted = present.diff_from(&before).unwrap();
     let mut stream = teller.changes().unwrap();
-    act::<Teller, _>(&teller, |w| {
-        w.set(child, SubAccount::PRINCIPAL, decimal("25"))
-    })
+    act_teller(
+        &teller,
+        [BankOp::SetSubAccountPrincipal {
+            sub: child,
+            principal: decimal("25"),
+        }],
+    )
     .unwrap();
     let updated = teller.pin().unwrap().diff_from(&present).unwrap();
     assert_eq!(updated.len(), 1);
@@ -178,7 +220,7 @@ fn class_owners_follow_the_disclosed_side_of_snapshots_and_live_changes() {
         )
     );
     assert_eq!(stream.poll().unwrap(), Frame::Delta(updated));
-    act::<Teller, _>(&teller, |w| w.delete(account)).unwrap();
+    act_teller(&teller, [BankOp::DeleteAccount { account }]).unwrap();
     let after = teller.pin().unwrap();
     let removed = after.diff_from(&present).unwrap();
     for id in [root, child.id()] {

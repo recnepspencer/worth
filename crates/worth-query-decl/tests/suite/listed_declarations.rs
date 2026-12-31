@@ -159,6 +159,11 @@ macro_rules! hand_written {
             type Declared = $declared;
             type Kind = worth_query_decl::__macro::ScopeKind<true>;
             type Parts = (((Member<Self>,),),);
+            type ResourceSlots = ();
+            type Resources = ();
+            fn finalize_resources(_: Self::ResourceSlots) -> Result<Self::Resources, &'static str> {
+                Ok(())
+            }
         }
         impl WorthProgram for $program {
             const NAME: &'static str = "cells";

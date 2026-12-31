@@ -46,12 +46,157 @@ pub struct Order {
 #[worth(name = "storage.supplies", from = Order, to = Warehouse, max_out = 1, on_delete = block, target_ability = Read)]
 pub struct Supplies;
 
-#[derive(WorthAction)]
-#[worth(
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "storage.inventory_op")]
+#[repr(u8)]
+pub enum InventoryOp {
+    InsertWarehouse {
+        revision: u64,
+    } = 1,
+    SetWarehouseRevision {
+        warehouse: EntityRef<Warehouse>,
+        revision: u64,
+    } = 2,
+    InsertShelf {
+        warehouse: EntityRef<Warehouse>,
+        parcels: BoundedString<2048>,
+    } = 3,
+    SetShelfParcels {
+        shelf: EntityRef<Shelf>,
+        parcels: BoundedString<2048>,
+    } = 4,
+    InsertTicket {
+        warehouse: EntityRef<Warehouse>,
+        target: Option<NamedRef<ParcelNames>>,
+        shelf: Option<NamedRef<ShelfNames>>,
+    } = 5,
+    NameShelfRoot {
+        shelf: EntityRef<Shelf>,
+    } = 6,
+    SplitShelf {
+        name_bytes: RawBytes,
+        indices: Vec<u64>,
+        shelves: Vec<EntityRef<Shelf>>,
+    } = 7,
+    InsertOrderAndClearShelf {
+        buyer: EntityRef<Warehouse>,
+        supplier: EntityRef<Warehouse>,
+        item: NamedRef<ParcelNames>,
+        rack: EntityRef<Shelf>,
+    } = 8,
+    InsertBuyerAndOrder {
+        supplier: EntityRef<Warehouse>,
+        item: NamedRef<ParcelNames>,
+    } = 9,
+}
+
+#[derive(Debug, Default)]
+pub struct InventoryOut {
+    pub warehouses: Vec<EntityRef<Warehouse>>,
+    pub shelves: Vec<EntityRef<Shelf>>,
+    pub tickets: Vec<EntityRef<Ticket>>,
+    pub orders: Vec<EntityRef<Order>>,
+    pub names: Vec<EntityName>,
+}
+
+#[worth_query_host::action(
     name = "storage.stock",
     writes(Warehouse, Shelf, Ticket, Order, Supplies)
 )]
-pub struct Stock {}
+pub fn stock(
+    d: &mut worth_query_host::Draft<'_, Inventory, Stock>,
+    ops: worth_query_decl::BoundedVec<InventoryOp, 4096>,
+) -> Result<InventoryOut, Error> {
+    let mut out = InventoryOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            InventoryOp::InsertWarehouse { revision } => {
+                out.warehouses.push(d.insert(Warehouse { revision })?);
+            }
+            InventoryOp::SetWarehouseRevision {
+                warehouse,
+                revision,
+            } => d.set(warehouse, Warehouse::REVISION, revision)?,
+            InventoryOp::InsertShelf { warehouse, parcels } => {
+                out.shelves.push(d.insert(Shelf {
+                    warehouse,
+                    number: 0,
+                    parcels,
+                    crates: text(""),
+                })?);
+            }
+            InventoryOp::SetShelfParcels { shelf, parcels } => {
+                d.set(shelf, Shelf::PARCELS, parcels)?;
+            }
+            InventoryOp::InsertTicket {
+                warehouse,
+                target,
+                shelf,
+            } => {
+                out.tickets.push(
+                    d.insert(
+                        NewTicket {
+                            warehouse,
+                            target,
+                            shelf,
+                        }
+                        .build()?,
+                    )?,
+                );
+            }
+            InventoryOp::NameShelfRoot { shelf } => {
+                out.names
+                    .push(d.name_entity(shelf, "storage.shelves", b"root")?.0);
+            }
+            InventoryOp::SplitShelf {
+                name_bytes,
+                indices,
+                shelves,
+            } => {
+                let name = d.verify_name(name_bytes.as_bytes().try_into().unwrap())?;
+                let parts: Vec<_> = indices
+                    .into_iter()
+                    .zip(shelves)
+                    .map(|(index, shelf)| (Side { index }, shelf))
+                    .collect();
+                out.names
+                    .extend(d.split_entity::<ShelfNames, _>(name, Role::Side, &parts)?);
+            }
+            InventoryOp::InsertOrderAndClearShelf {
+                buyer,
+                supplier,
+                item,
+                rack,
+            } => {
+                out.orders.push(
+                    d.insert(
+                        NewOrder {
+                            buyer,
+                            supplier,
+                            item,
+                        }
+                        .build()?,
+                    )?,
+                );
+                d.set(rack, Shelf::PARCELS, text(""))?;
+            }
+            InventoryOp::InsertBuyerAndOrder { supplier, item } => {
+                let buyer = d.insert(Warehouse { revision: 1 })?;
+                out.orders.push(
+                    d.insert(
+                        NewOrder {
+                            buyer,
+                            supplier,
+                            item,
+                        }
+                        .build()?,
+                    )?,
+                );
+            }
+        }
+    }
+    Ok(out)
+}
 
 #[derive(WorthProducer)]
 #[worth(name = "storage.place", subject = Shelf, output = u64, emits(Parcel), reads(Shelf::{NUMBER, PARCELS}))]
@@ -207,25 +352,24 @@ fn lookup(
     executions::<_, Lookup, _>(home, &pin, save)
 }
 
-fn act<T>(
-    s: &Session<Inventory>,
-    mut f: impl FnMut(&mut worth_query_host::Draft<'_, Inventory, Stock>) -> Result<T, Error>,
-) -> T {
-    s.act(Run::fresh(s.principal(), Stock {}), |draft, _| f(draft))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+fn act(s: &Session<Inventory>, ops: Vec<InventoryOp>) -> InventoryOut {
+    s.act(Run::fresh(Stock {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
 }
 
 fn shelf(s: &Session<Inventory>, warehouse: EntityRef<Warehouse>, plan: &str) -> EntityRef<Shelf> {
-    act(s, |d| {
-        d.insert(Shelf {
+    act(
+        s,
+        vec![InventoryOp::InsertShelf {
             warehouse,
-            number: 0,
             parcels: text(plan),
-            crates: text(""),
-        })
-    })
+        }],
+    )
+    .shelves[0]
 }
 
 fn watch(
@@ -234,16 +378,15 @@ fn watch(
     target: Option<NamedRef<ParcelNames>>,
     shelf: Option<NamedRef<ShelfNames>>,
 ) -> EntityRef<Ticket> {
-    act(s, |d| {
-        d.insert(
-            NewTicket {
-                warehouse,
-                target,
-                shelf,
-            }
-            .build()?,
-        )
-    })
+    act(
+        s,
+        vec![InventoryOp::InsertTicket {
+            warehouse,
+            target,
+            shelf,
+        }],
+    )
+    .tickets[0]
 }
 
 fn parcels_now(s: &Session<Inventory>) -> Vec<EntityId> {
@@ -264,7 +407,7 @@ fn graph_and_names_follow_a_stored_birth_through_split_reunion_and_retirement() 
     let mut home = open(&disk, &runs);
     let who = principal(&home, "keeper", OWNER);
     let mut s = home.session(who).unwrap();
-    let warehouse = act(&s, |d| d.insert(Warehouse { revision: 0 }));
+    let warehouse = act(&s, vec![InventoryOp::InsertWarehouse { revision: 0 }]).warehouses[0];
     let rack = shelf(&s, warehouse, "whole=first");
     let whole = parcels_now(&s)[0];
     let key = s
@@ -281,7 +424,13 @@ fn graph_and_names_follow_a_stored_birth_through_split_reunion_and_retirement() 
         (Some(""), 0),
     ] {
         if let Some(plan) = plan {
-            act(&s, |d| d.set(rack, Shelf::PARCELS, text(plan)));
+            act(
+                &s,
+                vec![InventoryOp::SetShelfParcels {
+                    shelf: rack,
+                    parcels: text(plan),
+                }],
+            );
         }
         let ids = parcels_now(&s);
         assert_eq!(ids.len(), count);
@@ -294,7 +443,13 @@ fn graph_and_names_follow_a_stored_birth_through_split_reunion_and_retirement() 
         assert_eq!(stored, standing);
         observed.push(stored);
         if count == 2 {
-            act(&s, |d| d.set(warehouse, Warehouse::REVISION, 1));
+            act(
+                &s,
+                vec![InventoryOp::SetWarehouseRevision {
+                    warehouse,
+                    revision: 1,
+                }],
+            );
             observed.push(s.pin().unwrap().view(ticket).unwrap().state.unwrap());
         }
         let expected = holders(ids);
@@ -331,7 +486,7 @@ fn graph_and_names_follow_a_stored_birth_through_split_reunion_and_retirement() 
 }
 
 fn birth(s: &Session<Inventory>, row: EntityRef<Shelf>) -> EntityName {
-    act(s, |d| Ok(d.name_entity(row, "storage.shelves", b"root")?.0))
+    act(s, vec![InventoryOp::NameShelfRoot { shelf: row }]).names[0]
 }
 
 type ReadingResult = (RawBytes, u64);

@@ -6,9 +6,11 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::lowering::WorthProducer;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
-    WorthEntity, WorthIndex, WorthProducer, WorthQuery,
+    WorthBinaryValue, WorthEntity, WorthIndex, WorthProducer, WorthQuery,
 };
-use worth_query_host::{Acted, Error, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{
+    Acted, Draft, Error, Home, InstalledAction, Run, Session, SnapshotRead, MAIN,
+};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -75,18 +77,338 @@ pub struct Resolve;
 #[derive(WorthProducer)]
 #[worth(name="timetable.total", subject = Marker, output=u64, uses(Resolve), reads(Marker::{TIME, TRACK}))]
 pub struct Total;
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "timetable.op")]
+#[repr(u8)]
+pub enum TimetableOp {
+    InsertTrack {
+        scope: Option<u64>,
+        calendar: u64,
+        support: u64,
+    } = 1,
+    InsertBooking {
+        scope: Option<u64>,
+        track: EntityRef<Track>,
+        position: u64,
+        start: i64,
+        end: i64,
+        area: SpatialBox<2>,
+        marker: bool,
+    } = 2,
+    InsertBookingOnTrack {
+        track_idx: u64,
+        scope: Option<u64>,
+        position: u64,
+        start: i64,
+        end: i64,
+        area: SpatialBox<2>,
+        marker: bool,
+    } = 3,
+    SetTrackCalendar {
+        track: EntityRef<Track>,
+        calendar: u64,
+    } = 4,
+    SetTrackSupport {
+        track: EntityRef<Track>,
+        support: u64,
+    } = 5,
+    SetBookingTrack {
+        booking: EntityRef<Booking>,
+        track: EntityRef<Track>,
+    } = 6,
+    SetBookingPosition {
+        booking: EntityRef<Booking>,
+        position: u64,
+    } = 7,
+    SetBookingStart {
+        booking: EntityRef<Booking>,
+        start: i64,
+    } = 8,
+    SetBookingEnd {
+        booking: EntityRef<Booking>,
+        end: i64,
+    } = 9,
+    SetBookingArea {
+        booking: EntityRef<Booking>,
+        area: SpatialBox<2>,
+    } = 10,
+    SetBookingMarker {
+        booking: EntityRef<Booking>,
+        marker: bool,
+    } = 11,
+    DeleteTrack {
+        track: EntityRef<Track>,
+    } = 12,
+    DeleteBooking {
+        booking: EntityRef<Booking>,
+    } = 13,
+    MoveTrackScope {
+        track: EntityRef<Track>,
+        scope: u64,
+    } = 14,
+    InsertBookingOnLastTrack {
+        position: u64,
+        start: i64,
+        end: i64,
+        area: SpatialBox<2>,
+        marker: bool,
+    } = 15,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct TimetableOut {
+    pub tracks: Vec<EntityRef<Track>>,
+    pub bookings: Vec<EntityRef<Booking>>,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "timetable.edit", writes(Booking, Track))]
-pub struct Edit {}
+pub struct Edit {
+    pub limit_units: Option<u64>,
+    pub limit_bytes: Option<u64>,
+    pub ops: worth_query_decl::BoundedVec<TimetableOp, 4096>,
+}
+
+impl Edit {
+    pub fn ops(ops: Vec<TimetableOp>) -> Self {
+        Self {
+            limit_units: None,
+            limit_bytes: None,
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }
+    }
+
+    pub fn one(op: TimetableOp) -> Self {
+        Self::ops(vec![op])
+    }
+}
+
+impl<P> InstalledAction<P> for Edit
+where
+    P: worth_query_decl::lowering::ProgramScope
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Track>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Booking>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, Edit>,
+{
+    type Output = TimetableOut;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, P, Self>,
+        input: Self,
+        _resources: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        use worth_query_ops::OpsDraftAdvancedExt;
+        if let (Some(units), Some(bytes)) = (input.limit_units, input.limit_bytes) {
+            d.limit_settlement(
+                super::fixture::budget(units, bytes),
+                worth_query_ops::CancellationSource::new().token(),
+            );
+        }
+        let mut out = TimetableOut::default();
+        for op in input.ops.as_slice().iter().cloned() {
+            match op {
+                TimetableOp::InsertTrack {
+                    scope,
+                    calendar,
+                    support,
+                } => {
+                    let row = Track { calendar, support };
+                    let id = match scope {
+                        Some(s) => d
+                            .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(s))
+                            .insert(row)?,
+                        None => d.insert(row)?,
+                    };
+                    out.tracks.push(id);
+                }
+                TimetableOp::InsertBooking {
+                    scope,
+                    track,
+                    position,
+                    start,
+                    end,
+                    area,
+                    marker,
+                } => {
+                    let row = Booking {
+                        track,
+                        position,
+                        start,
+                        end,
+                        area,
+                        marker,
+                    };
+                    let id = match scope {
+                        Some(s) => d
+                            .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(s))
+                            .insert(row)?,
+                        None => d.insert(row)?,
+                    };
+                    out.bookings.push(id);
+                }
+                TimetableOp::InsertBookingOnTrack {
+                    track_idx,
+                    scope,
+                    position,
+                    start,
+                    end,
+                    area,
+                    marker,
+                } => {
+                    let track = out.tracks[usize::try_from(track_idx).unwrap()];
+                    let row = Booking {
+                        track,
+                        position,
+                        start,
+                        end,
+                        area,
+                        marker,
+                    };
+                    let id = match scope {
+                        Some(s) => d
+                            .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(s))
+                            .insert(row)?,
+                        None => d.insert(row)?,
+                    };
+                    out.bookings.push(id);
+                }
+                TimetableOp::SetTrackCalendar { track, calendar } => {
+                    d.set(track, Track::CALENDAR, calendar)?
+                }
+                TimetableOp::SetTrackSupport { track, support } => {
+                    d.set(track, Track::SUPPORT, support)?
+                }
+                TimetableOp::SetBookingTrack { booking, track } => {
+                    d.set(booking, Booking::TRACK, track)?
+                }
+                TimetableOp::SetBookingPosition { booking, position } => {
+                    d.set(booking, Booking::POSITION, position)?
+                }
+                TimetableOp::SetBookingStart { booking, start } => {
+                    d.set(booking, Booking::START, start)?
+                }
+                TimetableOp::SetBookingEnd { booking, end } => d.set(booking, Booking::END, end)?,
+                TimetableOp::SetBookingArea { booking, area } => {
+                    d.set(booking, Booking::AREA, area)?
+                }
+                TimetableOp::SetBookingMarker { booking, marker } => {
+                    d.set(booking, Booking::MARKER, marker)?
+                }
+                TimetableOp::DeleteTrack { track } => d.delete(track)?,
+                TimetableOp::DeleteBooking { booking } => d.delete(booking)?,
+                TimetableOp::MoveTrackScope { track, scope } => {
+                    d.move_scope(track, worth_query_decl::ScopeKey::__from_raw_storage(scope))?
+                }
+                TimetableOp::InsertBookingOnLastTrack {
+                    position,
+                    start,
+                    end,
+                    area,
+                    marker,
+                } => {
+                    let track = *out.tracks.last().unwrap();
+                    let row = Booking {
+                        track,
+                        position,
+                        start,
+                        end,
+                        area,
+                        marker,
+                    };
+                    out.bookings.push(d.insert(row)?);
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+fn booking_op(track: EntityRef<Track>, position: u64, start: i64, end: i64, x: f64) -> TimetableOp {
+    TimetableOp::InsertBooking {
+        scope: None,
+        track,
+        position,
+        start,
+        end,
+        area: area(x),
+        marker: false,
+    }
+}
+
+fn booking_on_op(track_idx: u64, position: u64, start: i64, end: i64, x: f64) -> TimetableOp {
+    TimetableOp::InsertBookingOnTrack {
+        track_idx,
+        scope: None,
+        position,
+        start,
+        end,
+        area: area(x),
+        marker: false,
+    }
+}
+
+fn booking_row_op(b: Booking) -> TimetableOp {
+    TimetableOp::InsertBooking {
+        scope: None,
+        track: b.track,
+        position: b.position,
+        start: b.start,
+        end: b.end,
+        area: b.area,
+        marker: b.marker,
+    }
+}
+
+fn marker_on_op(track_idx: u64, position: u64, x: f64) -> TimetableOp {
+    TimetableOp::InsertBookingOnTrack {
+        track_idx,
+        scope: None,
+        position,
+        start: 10,
+        end: 10,
+        area: area(x),
+        marker: true,
+    }
+}
 #[derive(WorthQuery)]
 #[worth(name="timetable.markers",from=Marker,public,order_by(time))]
 pub struct Markers;
+#[worth_query_host::action(name = "timetable.delete_booking", writes(Booking))]
+pub fn delete_booking(
+    d: &mut worth_query_host::Draft<'_, Timetable, DeleteBooking>,
+    row: worth_query_decl::EntityRef<Booking>,
+) -> Result<(), worth_query_host::Error> {
+    d.delete(row)
+}
+
+#[worth_query_host::action(name = "timetable.double_limit_track", writes(Track))]
+pub fn double_limit_track(
+    d: &mut Draft<'_, Timetable, DoubleLimitTrack>,
+    cancel_first: bool,
+) -> Result<EntityRef<Track>, Error> {
+    use std::num::NonZeroU64;
+    use worth_query_host::ExecutionBudget;
+    use worth_query_ops::{CancellationSource, OpsDraftAdvancedExt};
+    let budget = ExecutionBudget::bounded(NonZeroU64::MAX, NonZeroU64::MAX);
+    let source = CancellationSource::new();
+    if cancel_first {
+        source.cancel();
+    }
+    d.limit_settlement(budget, source.token());
+    d.limit_settlement(budget, CancellationSource::new().token());
+    d.insert(Track {
+        calendar: 1,
+        support: 1,
+    })
+}
+
 worth_program! {
     pub struct Timetable;
     name:"timetable",
 
 
-    declare: [Windows,Starts,Areas, Track,Booking,Span,Marker, Early,Assign,Check,Resolve,Total, Edit, Markers],
+    declare: [Windows,Starts,Areas, Track,Booking,Span,Marker, Early,Assign,Check,Resolve,Total, Edit, DoubleLimitTrack, Markers, DeleteBooking],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -249,28 +571,36 @@ fn journey(workers: usize) -> (Vec<Vec<u64>>, Vec<u8>) {
     let home = open(&disk, workers, calls.clone());
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
-    let ((track, reader, left, right), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            let other = d.insert(Track {
-                calendar: 1,
-                support: 2,
-            })?;
-            d.insert(booking(other, 2, 9, 20, 0.1))?;
-            let reader = d.insert(marker(track, 20, 0.1))?;
-            let right = d.insert(booking(track, 30, 12, 20, 0.1))?;
-            let left = d.insert(booking(track, 7, 8, 15, 0.1))?;
-            d.insert(booking(track, 3, 4, 10, 0.1))?;
-            for rank in 40..56 {
-                d.insert(booking(track, rank, rank as i64, 100, 0.1))?;
-            }
-            Ok((track, reader, left, right))
-        })
+    let mut ops = vec![
+        TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 1,
+            support: 1,
+        },
+        TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 1,
+            support: 2,
+        },
+        booking_on_op(1, 2, 9, 20, 0.1),
+        marker_on_op(0, 20, 0.1),
+        booking_on_op(0, 30, 12, 20, 0.1),
+        booking_on_op(0, 7, 8, 15, 0.1),
+        booking_on_op(0, 3, 4, 10, 0.1),
+    ];
+    for rank in 40..56 {
+        ops.push(booking_on_op(0, rank, rank as i64, 100, 0.1));
+    }
+    let (out, _) = s
+        .act(Run::fresh(Edit::ops(ops)))
         .and_then(Acted::executed)
         .unwrap();
+    let (track, reader, right, left) = (
+        out.tracks[0],
+        out.bookings[1],
+        out.bookings[2],
+        out.bookings[3],
+    );
     assert_eq!(s.pin().unwrap().output::<Check>(reader).unwrap(), Some(2));
     assert_eq!(*calls.lock().unwrap(), [20]);
     let mut results = vec![answer(&s)];
@@ -281,7 +611,7 @@ fn journey(workers: usize) -> (Vec<Vec<u64>>, Vec<u8>) {
     drop(home);
     let home = open(&disk, workers, calls.clone());
     let s = home.session(who).unwrap();
-    s.act(Run::fresh(who, Edit {}), |d, _| d.delete(left))
+    s.act(Run::fresh(DeleteBooking { row: left }))
         .and_then(Acted::executed)
         .unwrap();
     results.push(answer(&s));
@@ -292,10 +622,10 @@ fn journey(workers: usize) -> (Vec<Vec<u64>>, Vec<u8>) {
     assert_eq!(answer(&s), results[1]);
     let fork = s.branches().create("alternate").unwrap();
     s.branches().switch(fork).unwrap();
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.delete(right)?;
-        d.insert(booking(track, 1, 9, 10, 0.1))
-    })
+    s.act(Run::fresh(Edit::ops(vec![
+        TimetableOp::DeleteBooking { booking: right },
+        booking_op(track, 1, 9, 10, 0.1),
+    ])))
     .and_then(Acted::executed)
     .unwrap();
     results.push(answer(&s));
@@ -328,13 +658,14 @@ fn later_stage_reads_cannot_be_caught_even_on_an_empty_index() {
         let who = principal(&home, "editor", EDITOR);
         let s = home.session(who).unwrap();
         let before = s.pin().unwrap().commit();
-        let result = s.act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
+        let result = s.act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 1,
-            })?;
-            d.insert(booking(track, rank, 0, 10, 0.0))
-        });
+            },
+            booking_on_op(0, rank, 0, 10, 0.0),
+        ])));
         assert!(
             matches!(
                 &result,

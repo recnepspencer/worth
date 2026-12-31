@@ -4,7 +4,7 @@ use crate::{home::ApprovalReadiness, ApprovalDigest, BranchId, CommitId, Error, 
 use worth_exec::Work;
 use worth_id::BranchMergePair;
 use worth_query_decl::lowering::{
-    Declares, Entity, Permanent, Record, RefOrigin, WorthEntity, WorthRecord,
+    Declares, Entity, GovernanceWritten, Permanent, Record, RefOrigin, WorthEntity, WorthRecord,
 };
 use worth_query_decl::{Ability, BranchProtection, EntityRef};
 use worth_relational::Sharing;
@@ -12,7 +12,7 @@ use worth_relational::Sharing;
 /// A session-bound ref publication. Only publication can move the target,
 /// install the tag and pin, or change the source's protection.
 #[must_use]
-pub struct RefTransaction<'s, P> {
+pub struct RefTransaction<'s, P: worth_query_decl::lowering::ProgramScope> {
     pub(super) door: SessionBranches<'s, P>,
     pub(super) target: BranchId,
     pub(super) refs: worth_home::RefTransaction<'s>,
@@ -90,7 +90,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
     /// Atomically read and update permanent keyed record `R` under `key` in
     /// the same WAL frame as this publication. Requires governance authority
     /// (`&Home<P>`) matching this session's exact open Home.
-    pub fn with_governance_record<R: WorthRecord<Expiry = Permanent>>(
+    pub fn with_governance_record<R: WorthRecord<Expiry = Permanent, Writer = GovernanceWritten>>(
         mut self,
         home: &crate::Home<P>,
         key: &R::Key,

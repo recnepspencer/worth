@@ -87,9 +87,14 @@ pub struct Task {
     pub edits: Counter,     // concurrent increments merge by summing
 }
 
-#[derive(WorthAction)]
-#[worth(name = "pm.plan", writes(Project, Task))]   // the action's whole write-set
-pub struct Plan {}
+#[worth_query_host::action(name = "pm.move_task", subject = task, writes(Project, Task))]
+pub fn move_task_action(
+    draft: &mut Draft<'_, Planner, MoveTaskAction>,
+    task: EntityRef<Task>,
+    to: EntityRef<Project>,
+) -> Result<(), Error> {
+    draft.reparent(task, to)
+}
 
 #[derive(WorthQuery)]
 #[worth(name = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number))]
@@ -98,14 +103,14 @@ pub struct Tasks;
 worth_program! {
     pub struct Planner;
     name: "pm.planner",
-    declare: [Project, Task, Plan, Tasks],
+    declare: [Project, Task, MoveTaskAction, Tasks],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn move_task(s: &Session<Planner>, task: EntityRef<Task>, to: EntityRef<Project>) -> Result<(), Error> {
-    // A latest action is authorized on the task and both parents, checked
-    // against every invariant, committed through the one fence.
-    s.act(Run::fresh(s.principal(), Plan {}), |draft, _| draft.reparent(task, to))?
+    // An installed action is authorized on its declared subject and both
+    // parents, checked against every invariant, committed through the one fence.
+    s.act(Run::fresh(MoveTaskAction { task, to }))?
         .executed()?;
 
     // The one read door: a pinned, disclosed snapshot.

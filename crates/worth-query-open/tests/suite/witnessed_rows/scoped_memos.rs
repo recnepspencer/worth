@@ -2,38 +2,38 @@
 use super::*;
 use crate::suite::one_job::{runs, SaveOnce};
 use std::io::Write;
-use worth_query_ops::OpsDraftAdvancedExt;
 
 fn work(n: u64) -> [u64; 2] {
     let disk = RamDisk::new();
     let world = on(&disk, false, &OWNERS);
     let [subject, supplier, _] = world.parts;
-    edit(&world.author, |d| {
-        for gap in 0..n {
-            d.in_scope(OWNERS[0]).insert(Part {
-                gap,
-                spot: None,
-                against: None,
-            })?;
-        }
-        Ok(())
-    });
+    edit_ops(
+        &world.author,
+        vec![YardOp::InsertPartsRange {
+            scope: OWNERS[0].get(),
+            count: n,
+        }],
+    );
     let gap = || world.home.save::<PartGap>(&world.pin(), subject).unwrap();
     assert_eq!(gap(), 7);
-    edit(&world.author, |d| d.set(subject, Part::GAP, 11));
+    edit_ops(
+        &world.author,
+        vec![YardOp::SetGap {
+            part: subject,
+            gap: 11,
+        }],
+    );
     let changed = allocation_counter::measure(|| assert_eq!(gap(), 11));
     world
         .author
-        .act(Run::fresh(subject, Edit {}), |d, _| {
-            for gap in 0..n {
-                d.insert_witnessed(
-                    &gap.to_le_bytes(),
-                    Chunk { gap, data: None },
-                    &[supplier.id()],
-                )?;
-            }
-            Ok(())
-        })
+        .act(Run::fresh(EditAs {
+            subject,
+            ops: worth_query_decl::BoundedVec::new(vec![YardOp::InsertWitnessedChunksRange {
+                count: n,
+                witness: supplier.id(),
+            }])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let who = world.reader.principal();

@@ -2,8 +2,8 @@
 mod subjects;
 
 use super::program::{
-    act, diverge, home, member, merge, open_account, open_hub, Account, Allocation, Bank, ByPocket,
-    Teller, NORTH, TELLER,
+    act_teller, diverge, home, member, merge, open_account, open_hub, Account, Allocation, Bank,
+    BankHooks, BankOp, ByPocket, NORTH, TELLER,
 };
 use super::sub_accounts::reader_of;
 use crate::suite::bank_world::program::Memos;
@@ -31,7 +31,16 @@ pub(super) fn add(
     owner: EntityRef<Account>,
     amount: i64,
 ) -> EntityRef<Allocation> {
-    act::<Teller, _>(teller, |w| w.insert(allocation(owner, 7, amount))).unwrap()
+    act_teller(
+        teller,
+        [BankOp::InsertAllocation {
+            account: owner,
+            pocket: 7,
+            usd_cents: amount,
+        }],
+    )
+    .unwrap()
+    .allocations[0]
 }
 
 pub(super) fn pair(
@@ -77,10 +86,10 @@ fn exact_signed_extremes_and_empty_groups() {
     );
     assert_eq!(pair(&before, owner, 0), (0, 0));
     assert_eq!(pair(&before, owner, 7), (4, 0));
-    act::<Teller, _>(&teller, |w| w.delete(min)).unwrap();
+    act_teller(&teller, [BankOp::DeleteAllocation { allocation: min }]).unwrap();
     stale(&before, owner);
     assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (3, 1_i128 << 63));
-    act::<Teller, _>(&teller, |w| w.delete(zero)).unwrap();
+    act_teller(&teller, [BankOp::DeleteAllocation { allocation: zero }]).unwrap();
     assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (2, 1_i128 << 63));
 }
 
@@ -89,7 +98,14 @@ fn moving_and_repricing_preserve_the_old_price_only_on_a_retained_head() {
     let (_home, teller, owner) = opened();
     let row = add(&teller, owner, 100);
     let before = teller.pin().unwrap();
-    act::<Teller, _>(&teller, |w| w.set(row, Allocation::POCKET, 8)).unwrap();
+    act_teller(
+        &teller,
+        [BankOp::SetAllocationPocket {
+            allocation: row,
+            pocket: 8,
+        }],
+    )
+    .unwrap();
     let moved = teller.pin().unwrap();
     assert_eq!(pair(&moved, owner, 7), (0, 0));
     assert_eq!(pair(&moved, owner, 8), (1, 100));
@@ -100,21 +116,40 @@ fn moving_and_repricing_preserve_the_old_price_only_on_a_retained_head() {
             .unwrap(),
         owner,
     );
-    act::<Teller, _>(&teller, |w| {
-        w.set(row, Allocation::POCKET, i64::MIN)?;
-        w.set(row, Allocation::POCKET, i64::MAX)?;
-        w.set(row, Allocation::USD_CENTS, -60)
-    })
+    act_teller(
+        &teller,
+        [
+            BankOp::SetAllocationPocket {
+                allocation: row,
+                pocket: i64::MIN,
+            },
+            BankOp::SetAllocationPocket {
+                allocation: row,
+                pocket: i64::MAX,
+            },
+            BankOp::SetAllocationCents {
+                allocation: row,
+                usd_cents: -60,
+            },
+        ],
+    )
     .unwrap();
     let after = teller.pin().unwrap();
     assert_eq!(pair(&after, owner, 8), (0, 0));
     assert_eq!(pair(&after, owner, i64::MAX), (1, -60));
     assert_eq!(pair(&moved, owner, 8), (1, 100));
-    act::<Teller, _>(&teller, |w| {
-        let cancelled = w.insert(allocation(owner, 7, 55))?;
-        w.delete(cancelled)?;
-        w.delete(row)
-    })
+    act_teller(
+        &teller,
+        [
+            BankOp::InsertAllocation {
+                account: owner,
+                pocket: 7,
+                usd_cents: 55,
+            },
+            BankOp::DeleteLastAllocation,
+            BankOp::DeleteAllocation { allocation: row },
+        ],
+    )
     .unwrap();
     let pin = teller.pin().unwrap();
     assert_eq!(pair(&pin, owner, i64::MAX), (0, 0));
@@ -126,14 +161,23 @@ fn equal_totals_do_not_cancel_a_swap_of_member_values() {
     let (_home, teller, owner) = opened();
     let a = add(&teller, owner, 100);
     let b = add(&teller, owner, 0);
-    act::<Teller, _>(&teller, |w| {
-        w.set(a, Allocation::USD_CENTS, 0)?;
-        w.set(b, Allocation::USD_CENTS, 100)
-    })
+    act_teller(
+        &teller,
+        [
+            BankOp::SetAllocationCents {
+                allocation: a,
+                usd_cents: 0,
+            },
+            BankOp::SetAllocationCents {
+                allocation: b,
+                usd_cents: 100,
+            },
+        ],
+    )
     .unwrap();
     let before = teller.pin().unwrap();
     assert_eq!(pair(&before, owner, 7), (2, 100));
-    act::<Teller, _>(&teller, |w| w.delete(b)).unwrap();
+    act_teller(&teller, [BankOp::DeleteAllocation { allocation: b }]).unwrap();
     assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (1, 0));
 }
 
@@ -143,7 +187,7 @@ fn same_scope_is_not_the_same_owner_and_revocation_reaches_cached_pins() {
     let hub = open_hub(&teller);
     let other = open_account(&teller, NORTH, hub, "bea").account;
     let absent = open_account(&teller, NORTH, hub, "gone").account;
-    act::<Teller, _>(&teller, |w| w.delete(absent)).unwrap();
+    act_teller(&teller, [BankOp::DeleteAccount { account: absent }]).unwrap();
     add(&teller, owner, 4);
     for _ in 0..10 {
         add(&teller, other, -3);
@@ -188,8 +232,14 @@ fn merge_uses_both_field_winners_and_rewinds_invalidate_even_identical_heads() {
     add(&teller, owner, 11);
     let (fork, review) = diverge(
         &teller,
-        |w| w.set(row, Allocation::USD_CENTS, 70),
-        |w| w.set(row, Allocation::POCKET, 8),
+        [BankOp::SetAllocationCents {
+            allocation: row,
+            usd_cents: 70,
+        }],
+        [BankOp::SetAllocationPocket {
+            allocation: row,
+            pocket: 8,
+        }],
     );
     assert!(review.conflicts().is_empty());
     merge(&teller, fork, None);
@@ -236,7 +286,14 @@ fn fast_forward_branch_removal_and_second_parent_selection_need_new_pins() {
     );
     let before = teller.pin().unwrap();
     branches.switch(side).unwrap();
-    act::<Teller, _>(&teller, |w| w.set(row, Allocation::USD_CENTS, 70)).unwrap();
+    act_teller(
+        &teller,
+        [BankOp::SetAllocationCents {
+            allocation: row,
+            usd_cents: 70,
+        }],
+    )
+    .unwrap();
     let retained = teller.pin().unwrap();
     branches.switch(MAIN).unwrap();
     merge(&teller, side, None);
@@ -265,10 +322,17 @@ fn replacing_a_member_with_the_same_price_changes_the_membership_stamp() {
     let (_home, teller, owner) = opened();
     let old = add(&teller, owner, 1);
     let before = teller.pin().unwrap();
-    act::<Teller, _>(&teller, |w| {
-        w.delete(old)?;
-        w.insert(allocation(owner, 7, 1))
-    })
+    act_teller(
+        &teller,
+        [
+            BankOp::DeleteAllocation { allocation: old },
+            BankOp::InsertAllocation {
+                account: owner,
+                pocket: 7,
+                usd_cents: 1,
+            },
+        ],
+    )
     .unwrap();
     assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (1, 1));
     stale(&before, owner);
@@ -285,12 +349,20 @@ fn release_discards_a_computed_total_on_rewind_or_revocation() {
         RamMedia::new(&RamDisk::new()),
         config,
     ))
+    .provide(BankHooks::default())
     .open()
     .unwrap();
     let teller = member(&home, "teller", TELLER);
     let owner = open_account(&teller, NORTH, open_hub(&teller), "ada").account;
     let row = add(&teller, owner, 5);
-    act::<Teller, _>(&teller, |w| w.set(row, Allocation::USD_CENTS, 6)).unwrap();
+    act_teller(
+        &teller,
+        [BankOp::SetAllocationCents {
+            allocation: row,
+            usd_cents: 6,
+        }],
+    )
+    .unwrap();
     let reader = reader_of(&home, "observer", owner);
     let pin = reader.pin().unwrap();
     assert_eq!(pair(&pin, owner, 7), (1, 6));
@@ -346,6 +418,7 @@ fn checkpoint_and_uncheckpointed_tail_reopen_in_fresh_processes() {
         super::program::pricing(worth_query_open::HomeBuilder::<Bank>::directory(
             path, mode, config,
         ))
+        .provide(BankHooks::default())
         .open()
         .unwrap()
     };
@@ -386,7 +459,14 @@ fn checkpoint_and_uncheckpointed_tail_reopen_in_fresh_processes() {
             (1, i128::from(loaded.usd_cents))
         );
         if edit {
-            act::<Teller, _>(&teller, |w| w.set(row, Allocation::USD_CENTS, 70)).unwrap();
+            act_teller(
+                &teller,
+                [BankOp::SetAllocationCents {
+                    allocation: row,
+                    usd_cents: 70,
+                }],
+            )
+            .unwrap();
             assert_eq!(pair(&teller.pin().unwrap(), loaded.account, 7), (1, 70));
             assert_eq!(pair(&pin, loaded.account, 7), (1, 100));
         }

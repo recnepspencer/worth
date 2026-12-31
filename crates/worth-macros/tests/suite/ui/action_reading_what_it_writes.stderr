@@ -1,4 +1,4 @@
-error: this record is already declared; `writes(..)` declares the read too
+error: this row is already declared; `writes(..)` declares the read too
  --> tests/suite/ui/action_reading_what_it_writes.rs:2:36
   |
 2 | #[worth(name = "acme.place", reads(Order), writes(Order))]

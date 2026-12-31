@@ -101,13 +101,13 @@ fn a_submitted_order_syncs_and_ships_over_post_quantum_loopback() -> Test {
 fn an_order_submits_once_and_one_never_drafted_not_at_all() -> Test {
     let w = World::open()?;
     let buyer = w.buyer_session()?;
-    let unknown = worth_workshop::PurchaseDesk::submit(w.desk.jobs(), &buyer, 99, w.delegation);
+    let unknown = worth_workshop::PurchaseDesk::submit(&buyer, 99, w.delegation);
     assert!(
         matches!(unknown, Err(Error::UnknownOrder(99))),
         "{unknown:?}"
     );
     w.submit(ORDER)?;
-    let again = worth_workshop::PurchaseDesk::submit(w.desk.jobs(), &buyer, ORDER, w.delegation);
+    let again = worth_workshop::PurchaseDesk::submit(&buyer, ORDER, w.delegation);
     assert!(
         matches!(&again, Err(Error::Jobs(e)) if matches!(**e, worth_jobs::Error::JobExists)),
         "{again:?}"

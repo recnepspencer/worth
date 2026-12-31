@@ -64,9 +64,11 @@ pub struct SignedWebhook {
 }
 
 /// The outbound webhooks of one open home. Clones share it.
-pub struct OutboundWebhooks<P>(Arc<(WorthWebhookIngress<P>, OutboundSigner)>);
+pub struct OutboundWebhooks<P: worth_query_decl::lowering::ProgramScope>(
+    Arc<(WorthWebhookIngress<P>, OutboundSigner)>,
+);
 
-impl<P> Clone for OutboundWebhooks<P> {
+impl<P: worth_query_decl::lowering::ProgramScope> Clone for OutboundWebhooks<P> {
     fn clone(&self) -> Self {
         Self(Arc::clone(&self.0))
     }

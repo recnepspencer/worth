@@ -5,31 +5,36 @@
 //! enter the origin is refused for that right, alike whether or not the
 //! effect was ever sent; one that may enter it is told the effect closed.
 
+use std::sync::atomic::Ordering;
 use worth_authz::Error::MissingRight;
 use worth_query_decl::{Ability, EntityId};
 use worth_query_host::{Acted, BranchId, Error, Grant, GrantTarget, Home, Run, Session, MAIN};
-use worth_query_ops::OpsDraftExt;
 
 use super::effect_standing_races::{spine, Finishes};
-use super::effects_and_schedules::{intent, ops, ticket, Edit, Notify, Ops};
+use super::effects_and_schedules::{
+    ops_with_hooks, ticket, Edit, Ops, OpsEditOp, OpsHooks, OpsNotifyOp, SendEffect,
+};
 use super::fixture::{clock, rights_on, EDITOR};
 
 /// A home whose `MAIN` sent one effect, and a fork of `MAIN` the on-call
 /// editor stands on; answers the effect's id.
-fn forked() -> (Home<Ops>, Session<Ops>, BranchId, u64) {
+fn forked() -> (Home<Ops>, OpsHooks, Session<Ops>, BranchId, u64) {
     forked_twin(None)
 }
 
 /// [`forked`], or with `unsent`, its twin whose `MAIN` sent nothing and
 /// the id its effect would have had.
-fn forked_twin(unsent: Option<u64>) -> (Home<Ops>, Session<Ops>, BranchId, u64) {
-    let (home, session, _) = ops(&clock());
-    let row = ticket(&session);
+fn forked_twin(unsent: Option<u64>) -> (Home<Ops>, OpsHooks, Session<Ops>, BranchId, u64) {
+    let hooks = OpsHooks::default();
+    let (home, session, _) = ops_with_hooks(&clock(), hooks.clone());
+    let _row = ticket(&session);
     let id = match unsent {
         Some(id) => id,
         None => {
             let (_, sent) = session
-                .act(Run::fresh(row, Notify {}), |w, _| w.send(&intent(1)))
+                .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
+                    operation: 1,
+                })))
                 .and_then(Acted::executed)
                 .unwrap();
             sent.effects()[0]
@@ -37,7 +42,7 @@ fn forked_twin(unsent: Option<u64>) -> (Home<Ops>, Session<Ops>, BranchId, u64) 
     };
     let intake = session.branches().create("intake").unwrap();
     session.branches().switch(intake).unwrap();
-    (home, session, intake, id)
+    (home, hooks, session, intake, id)
 }
 
 /// Requires effect `id` live from `origin` in one action, running `race`
@@ -45,18 +50,28 @@ fn forked_twin(unsent: Option<u64>) -> (Home<Ops>, Session<Ops>, BranchId, u64) 
 /// outcome and how many attempts ran.
 fn decide(
     session: &Session<Ops>,
+    hooks: &OpsHooks,
     (id, origin): (u64, BranchId),
-    race: impl FnOnce(),
+    race: Option<impl FnOnce() + Send>,
 ) -> (Result<(), Error>, u32) {
-    let (mut race, mut runs) = (Some(race), 0);
-    let acted = session.act(Run::fresh(session.principal(), Edit {}), |w, _| {
-        runs += 1;
-        w.require_current_effect(id, origin)?;
-        if let Some(race) = race.take() {
-            race();
-        }
-        Ok(())
+    hooks.edit_runs.store(0, Ordering::SeqCst);
+    let pause = race.is_some();
+    let input = Edit::one(OpsEditOp::RequireCurrentEffect {
+        effect: id,
+        branch: origin.get(),
+        pause,
     });
+    let acted = match race {
+        None => session.act(Run::fresh(input)),
+        Some(race) => std::thread::scope(|scope| {
+            let running = scope.spawn(|| session.act(Run::fresh(input)));
+            hooks.edit_pause.wait_entered();
+            race();
+            hooks.edit_pause.release();
+            running.join().unwrap()
+        }),
+    };
+    let runs = hooks.edit_runs.load(Ordering::SeqCst) as u32;
     (acted.and_then(Acted::executed).map(drop), runs)
 }
 
@@ -98,30 +113,39 @@ fn outsider(home: &Home<Ops>, branch: BranchId) -> EntityId {
 
 #[test]
 fn a_live_effect_of_the_origin_passes_and_any_other_refuses_alike() {
-    let (home, session, intake, id) = forked();
-    assert_eq!(decide(&session, (id, MAIN), || {}).0.ok(), Some(()));
-    assert_eq!(spine(decide(&session, (id, intake), || {}).0), closed(id));
+    let (home, hooks, session, intake, id) = forked();
     assert_eq!(
-        spine(decide(&session, (id + 1, MAIN), || {}).0),
+        decide(&session, &hooks, (id, MAIN), None::<fn()>).0.ok(),
+        Some(())
+    );
+    assert_eq!(
+        spine(decide(&session, &hooks, (id, intake), None::<fn()>).0),
+        closed(id)
+    );
+    assert_eq!(
+        spine(decide(&session, &hooks, (id + 1, MAIN), None::<fn()>).0),
         closed(id + 1)
     );
     let unknown = BranchId::new(u64::MAX);
-    let refused = decide(&session, (id, unknown), || {}).0;
+    let refused = decide(&session, &hooks, (id, unknown), None::<fn()>).0;
     assert!(barred(refused, session.principal(), unknown));
     worth_query_ops::OpsHome::new(&home)
         .drive_effects(&Finishes, 1)
         .unwrap();
-    assert_eq!(spine(decide(&session, (id, MAIN), || {}).0), closed(id));
+    assert_eq!(
+        spine(decide(&session, &hooks, (id, MAIN), None::<fn()>).0),
+        closed(id)
+    );
 }
 
 #[test]
 fn an_origin_the_actor_may_not_enter_refuses_as_an_unsent_effect() {
     let refusal = |unsent: Option<u64>| {
-        let (home, _, intake, id) = forked_twin(unsent);
+        let (home, hooks, _, intake, id) = forked_twin(unsent);
         let who = outsider(&home, intake);
         let session = home.session(who).unwrap();
         session.branches().switch(intake).unwrap();
-        let (refused, runs) = decide(&session, (id, MAIN), || {});
+        let (refused, runs) = decide(&session, &hooks, (id, MAIN), None::<fn()>);
         let told = format!("{refused:?}");
         assert!(barred(refused, who, MAIN), "{told}");
         (told, runs, id)
@@ -132,36 +156,50 @@ fn an_origin_the_actor_may_not_enter_refuses_as_an_unsent_effect() {
 
 #[test]
 fn a_settlement_mid_attempt_reruns_and_refuses() {
-    let (home, session, _, id) = forked();
-    let (refused, runs) = decide(&session, (id, MAIN), || {
-        worth_query_ops::OpsHome::new(&home)
-            .drive_effects(&Finishes, 1)
-            .unwrap();
-    });
+    let (home, hooks, session, _, id) = forked();
+    let (refused, runs) = decide(
+        &session,
+        &hooks,
+        (id, MAIN),
+        Some(|| {
+            worth_query_ops::OpsHome::new(&home)
+                .drive_effects(&Finishes, 1)
+                .unwrap();
+        }),
+    );
     assert_eq!((spine(refused), runs), (closed(id), 2));
 }
 
 #[test]
 fn revoking_entry_to_the_origin_mid_attempt_reruns_and_refuses() {
-    let (home, session, intake, id) = forked();
-    let (refused, runs) = decide(&session, (id, MAIN), || {
-        home.govern(|tx| {
-            tx.revoke(
-                GrantTarget::Branch(MAIN),
-                worth_query_host::grant_named(b"oncall@main"),
-            )
-        })
-        .unwrap();
-    });
+    let (home, hooks, session, intake, id) = forked();
+    let (refused, runs) = decide(
+        &session,
+        &hooks,
+        (id, MAIN),
+        Some(|| {
+            home.govern(|tx| {
+                tx.revoke(
+                    GrantTarget::Branch(MAIN),
+                    worth_query_host::grant_named(b"oncall@main"),
+                )
+            })
+            .unwrap();
+        }),
+    );
     assert_eq!(runs, 2);
     assert!(barred(refused, session.principal(), MAIN));
     // The fork kept its own copy of the grant: only the origin closed.
-    assert_eq!(spine(decide(&session, (id, intake), || {}).0), closed(id));
+    assert_eq!(
+        spine(decide(&session, &hooks, (id, intake), None::<fn()>).0),
+        closed(id)
+    );
 }
 
 #[test]
 fn deleting_the_origin_mid_attempt_reruns_and_refuses() {
-    let (home, actor, who) = ops(&clock());
+    let hooks = OpsHooks::default();
+    let (home, actor, who) = ops_with_hooks(&clock(), hooks.clone());
     let branch = worth_query_ops::OpsHome::new(&home)
         .fork_feature(&actor, "sending")
         .unwrap();
@@ -177,43 +215,62 @@ fn deleting_the_origin_mid_attempt_reruns_and_refuses() {
     .unwrap();
     let sender = home.session(who).unwrap();
     sender.branches().switch(branch).unwrap();
-    let row = ticket(&sender);
+    let _row = ticket(&sender);
     let (_, receipt) = sender
-        .act(Run::fresh(row, Notify {}), |w, _| w.send(&intent(1)))
+        .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
+            operation: 1,
+        })))
         .and_then(Acted::executed)
         .unwrap();
     let id = receipt.effects()[0];
-    let (refused, runs) = decide(&actor, (id, branch), || {
-        home.session(who)
-            .unwrap()
-            .branches()
-            .delete("sending")
-            .unwrap();
-    });
+    let (refused, runs) = decide(
+        &actor,
+        &hooks,
+        (id, branch),
+        Some(|| {
+            home.session(who)
+                .unwrap()
+                .branches()
+                .delete("sending")
+                .unwrap();
+        }),
+    );
     assert_eq!(runs, 2);
     assert!(barred(refused, actor.principal(), branch));
 }
 
 #[test]
 fn undoing_the_emitting_commit_mid_attempt_reruns_and_refuses() {
-    let (home, sender, who) = ops(&clock());
+    let hooks = OpsHooks::default();
+    let (home, sender, who) = ops_with_hooks(&clock(), hooks.clone());
     let row = ticket(&sender);
     let (_, receipt) = sender
-        .act(Run::fresh(row, Notify {}), |w, _| {
-            w.set(row, super::effects_and_schedules::Ticket::SENT, 1)?;
-            w.send(&intent(1))
-        })
+        .act(Run::fresh(SendEffect {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                OpsNotifyOp::SetTicketSent {
+                    ticket: row,
+                    sent: 1,
+                },
+                OpsNotifyOp::SendOpsEffect { operation: 1 },
+            ])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let id = receipt.effects()[0];
     let intake = sender.branches().create("intake").unwrap();
     let actor = home.session(who).unwrap();
     actor.branches().switch(intake).unwrap();
-    let (refused, runs) = decide(&actor, (id, MAIN), || {
-        sender
-            .history()
-            .undo(&sender.branch_head().unwrap())
-            .unwrap();
-    });
+    let (refused, runs) = decide(
+        &actor,
+        &hooks,
+        (id, MAIN),
+        Some(|| {
+            sender
+                .history()
+                .undo(&sender.branch_head().unwrap())
+                .unwrap();
+        }),
+    );
     assert_eq!((spine(refused), runs), (closed(id), 2));
 }

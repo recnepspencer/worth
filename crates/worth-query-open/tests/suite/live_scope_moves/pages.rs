@@ -10,8 +10,8 @@ use worth_query_ops::QueryPlan;
 use super::super::fixture::{grant, Held, Seen, VIEWER};
 use super::views::{changes, relayed, Source};
 use super::{
-    shown, visible, world, FirstOfCode, Item, Kind, Lowest, OfCode, World, DENIED, HIDDEN, LIMIT,
-    SEEN,
+    shown, visible, world, FirstOfCode, Item, Kind, Lowest, MoveOp, OfCode, World, DENIED, HIDDEN,
+    LIMIT, SEEN,
 };
 
 #[test]
@@ -59,7 +59,7 @@ fn an_edit_after_a_visible_move_patches_the_page_in_place() {
         world.place(rows[0], to);
         for &row in &rows {
             for (code, count) in [(2, 7), (1, 8)] {
-                world.edit(|w| w.set(row, Item::CODE, code)).unwrap();
+                world.run(vec![MoveOp::SetCode { row, code }]).unwrap();
                 page.poll();
                 top.poll();
                 assert_eq!(shown(page.rows()), Kind::OfCode(1).expected(reader));
@@ -139,7 +139,12 @@ fn moves_carried_by_history_and_branches_keep_every_view_fresh() {
     editor.branches().switch(MAIN).unwrap();
     editor.branches().merge_branch(side, None, None).unwrap();
     check("merged", false);
-    world.edit(|w| w.set(rows[1], Item::RANK, 4)).unwrap();
+    world
+        .run(vec![MoveOp::SetRank {
+            row: rows[1],
+            rank: 4,
+        }])
+        .unwrap();
     check("edited", false);
 }
 
@@ -196,7 +201,12 @@ fn moves_between_unreadable_scopes_are_unobservable() {
         }
         for &row in &hidden {
             world.place(row, to);
-            world.edit(|w| w.set(row, Item::RANK, step as i64)).unwrap();
+            world
+                .run(vec![MoveOp::SetRank {
+                    row,
+                    rank: step as i64,
+                }])
+                .unwrap();
         }
         assert_eq!(live.poll(), Seen::Quiet);
         assert_eq!(live.stats(), stats);

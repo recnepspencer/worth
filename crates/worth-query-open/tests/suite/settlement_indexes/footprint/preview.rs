@@ -54,15 +54,15 @@ fn disclosed(case: Case) -> String {
     let who = principal(&home, "owner", OWNER);
     let reviewer = principal(&home, "reviewer", &[Ability::Merge]);
     let s = home.session(who).unwrap();
-    let (track, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })
-        })
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::one(TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 1,
+            support: 1,
+        })))
         .and_then(Acted::executed)
         .unwrap();
+    let track = seeded.tracks[0];
     let branches = s.branches();
     let source = branches.create("proposals").unwrap();
     grant(
@@ -71,12 +71,11 @@ fn disclosed(case: Case) -> String {
         &[Ability::Read],
         GrantTarget::Branch(source),
     );
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.insert(Track {
-            calendar: 2,
-            support: 1,
-        })
-    })
+    s.act(Run::fresh(Edit::one(TimetableOp::InsertTrack {
+        scope: None,
+        calendar: 2,
+        support: 1,
+    })))
     .and_then(Acted::executed)
     .unwrap();
     branches.switch(source).unwrap();
@@ -87,11 +86,9 @@ fn disclosed(case: Case) -> String {
         } else {
             rank as f64
         };
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(booking(track, rank, 0, 2, x))
-        })
-        .and_then(Acted::executed)
-        .unwrap();
+        s.act(Run::fresh(Edit::one(booking_op(track, rank, 0, 2, x))))
+            .and_then(Acted::executed)
+            .unwrap();
     }
     branches.switch(MAIN).unwrap();
     // Inject a broken projection only after the source has been sealed.

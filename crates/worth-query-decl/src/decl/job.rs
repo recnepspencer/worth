@@ -4,7 +4,7 @@ use worth_macros::WorthRecord;
 
 /// One job, as the home keeps it. List it among the program's records.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(name = "worth.jobs.run", key(job), access = "owned")]
+#[worth(name = "worth.jobs.run", key(job), access = "owned", governed)]
 // v2-guard: plain-data
 pub struct JobRun {
     pub job: InlineBytes<32>,

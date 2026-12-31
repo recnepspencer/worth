@@ -1,7 +1,7 @@
 //! A failed row placement must leave the same shipping connection usable.
 //! Lost checkpoint history, in contrast, requires a fresh base.
 use super::*;
-use bank_program::{Print, Statement};
+use bank_program::{Print, RatesHook};
 use worth_query_host::Run;
 use worth_query_ops::{OpsSessionExt, ReclaimLimits, ReseedReason};
 
@@ -16,12 +16,13 @@ fn decline(
     std::thread::scope(|scope| -> Test {
         let (done, result) = std::sync::mpsc::sync_channel(1);
         scope.spawn(move || done.send(read()).is_ok());
-        for _ in 0..10 {
+        for _ in 0..250 {
             link.s.wait(Some(Duration::from_millis(20)))?;
             link.send(&[])?;
             if !link.response.is_empty() {
                 break;
             }
+            std::thread::yield_now();
         }
         assert!(!link.response.is_empty(), "source must issue a remote read");
         while_in_flight()?;
@@ -54,12 +55,10 @@ fn oversized_disclosed_row_falls_back_and_shipping_continues() -> Test {
     let text = "s".repeat(16384);
     let detail = worth_query_decl::Label::new(&text)?;
     let (row, _) = session
-        .act(Run::fresh(w.author, Print {}), |d, _| {
-            d.in_scope(SCOPE);
-            d.insert(Statement {
-                detail: detail.clone(),
-            })
-        })?
+        .act(Run::fresh(Print {
+            replace: None,
+            detail: detail.clone(),
+        }))?
         .executed()?;
     let r = open_replica(&w, &RamDisk::new(), &site)?;
     let mut link = Link::new(&w, &server, &client, &r)?;
@@ -274,8 +273,9 @@ fn reopening_or_evicting_a_binding_loses_even_an_authentic_tip_receipt() -> Test
     let w = World::new()?;
     let site = site(&w, &server, &client)?;
     let initialize = |disk: &RamDisk| -> Test<_> {
-        let (home, _) =
-            worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(disk), config(&w)).open()?;
+        let (home, _) = worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(disk), config(&w))
+            .provide(RatesHook::default())
+            .open()?;
         let reader = home.govern(|tx| tx.set_principal(b"reader", true))?.0;
         home.govern(|tx| {
             tx.grant(&Grant::allow(
@@ -325,8 +325,9 @@ fn reopening_or_evicting_a_binding_loses_even_an_authentic_tip_receipt() -> Test
     drop(route);
     home.close()?;
     drop(home);
-    let (home, _) =
-        worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(&disk), config(&w)).open()?;
+    let (home, _) = worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(&disk), config(&w))
+        .provide(RatesHook::default())
+        .open()?;
     let reopened = worth_query_ops::OpsHome::new(&home).replica_source(site.clone())?;
     assert!(matches!(
         reopened.next(reader, &resume),

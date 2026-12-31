@@ -159,18 +159,9 @@ fn recursive_ranks_cannot_renew_before_the_pool_closes() {
     let s = home.session(who).unwrap();
     let before = s.pin().unwrap().commit();
     let result = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let frame = d.insert(Frame { revision: 0 })?;
-            d.insert(Member {
-                frame,
-                position: 0,
-                plan: text(""),
-                pegs: text(""),
-                host: None,
-                after: None,
-                bias: 0,
-            })
-        })
+        .act(Run::fresh(Edit {
+            op: ClaimEditOp::SeedMembers { count: 1, bias: 0 },
+        }))
         .and_then(Acted::executed);
     // Only a disclosed terminal birth may renew while the pool is open.
     assert!(

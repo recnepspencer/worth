@@ -6,7 +6,7 @@
 
 use dst_court::Rng;
 use worth_query_decl::Timestamp;
-use worth_query_host::{Acted, Draft, Error, PreparedPreview, Run, RunKey};
+use worth_query_host::{Acted, Error, PreparedPreview, Run, RunKey};
 use worth_query_open::Clock;
 use worth_query_ops::EffectState;
 use worth_query_ops::{
@@ -15,7 +15,7 @@ use worth_query_ops::{
 
 use super::ops::Answer;
 use super::plan::Plan;
-use super::program::{Doc, Edit, FiledIn};
+use super::program::InsertDoc;
 use super::world::World;
 
 /// A key some run committed under.
@@ -74,35 +74,30 @@ pub fn run(world: &World, plan: &Plan, run: &KeyRun) -> Answer {
     };
     let folder = world.ids.folders[0];
     let mode = Some(run_key.with_request(key.raw));
-    let editor = world.editor.principal();
-    let write = |w: &mut Draft<'_, _, Edit>| {
-        let doc = w.insert(Doc { size: 1, cost: 0 })?;
-        w.relate::<FiledIn>(doc, folder)?;
-        Ok(doc)
+    let input = || InsertDoc {
+        folder,
+        size: 1,
+        cost: 0,
     };
     // Every other operation settles the run as a preview, then publishes it.
     // A retry so meets keys committed at its own door and at the other.
     let outcome = if plan.ops.is_multiple_of(2) {
-        world.editor.act(
-            {
-                let request = Run::fresh(editor, Edit {});
-                match mode {
-                    Some(key) => request.with_request_key(key),
-                    None => request,
-                }
-            },
-            |draft, _| write(draft),
-        )
+        world.editor.act({
+            let request = Run::fresh(input());
+            match mode {
+                Some(key) => request.with_request_key(key),
+                None => request,
+            }
+        })
     } else {
-        let prepared = (world.editor).prepare_preview::<_, _, _>(
+        let prepared = world.editor.prepare_preview(
             {
-                let request = Run::fresh(editor, Edit {});
+                let request = Run::fresh(input());
                 match mode {
                     Some(key) => request.with_request_key(key),
                     None => request,
                 }
             },
-            |draft, _| write(draft),
             |_, _| Ok(()),
         );
         prepared.and_then(|prepared| match prepared {

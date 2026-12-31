@@ -20,8 +20,10 @@ pub use crate::program::declaration::{
     count_rules, count_settled, count_topological_ranks,
 };
 pub use crate::program::{
-    __Used, __UsedQuestion, AbilitySet, Binding, Branch, CaseBinding, HostBound, InlineIndexOf,
-    InlineRelationOf, ListedIn, Listing, ManualBound, Member, PartAt, Place, Policy, ProgramEntry,
-    ReadAt, ReadSlot, ScopeKind, WorthDeclaration,
+    __Used, __UsedQuestion, AbilitySet, Binding, BothBound, Branch, CaseBinding, CaseBound,
+    HostBound, InlineIndexOf, InlineRelationOf, ListedIn, Listing, ManualBound, Member, PartAt,
+    Place, Policy, ProgramEntry, ReadAt, ReadSlot, ScopeKind, WorthDeclaration,
 };
-pub use worth_macros::{host_admit, host_approval_case, host_producer, host_recipe};
+pub use worth_macros::{
+    host_action, host_admit, host_approval_case, host_producer, host_recipe, host_transition,
+};

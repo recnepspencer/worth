@@ -161,9 +161,144 @@ impl Finding {
 #[worth(name = "floor.found",  question = Finding, output = u64, reads(Near::LEFT), memo = none)]
 pub struct Found;
 
-#[derive(WorthAction)]
-#[worth(name = "floor.edit", writes(Block, Recipe, MadeBy))]
-pub struct Edit {}
+#[derive(Clone, Default)]
+pub struct FloorHooks {
+    pub runs: Arc<std::sync::atomic::AtomicUsize>,
+    pub before_write: Arc<Mutex<Option<Box<dyn FnMut() + Send>>>>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "floor.op")]
+#[repr(u8)]
+pub enum FloorOp {
+    InsertBlock {
+        scope_raw: Option<u64>,
+        area: SpatialBox<3>,
+        load: i64,
+        cost: i64,
+        run_hook: bool,
+    } = 1,
+    SetArea {
+        block: EntityRef<Block>,
+        area: SpatialBox<3>,
+    } = 2,
+    SetLoad {
+        block: EntityRef<Block>,
+        load: i64,
+    } = 3,
+    SetCost {
+        block: EntityRef<Block>,
+        cost: i64,
+    } = 4,
+    DeleteBlock {
+        block: EntityRef<Block>,
+    } = 5,
+    MoveBlockScope {
+        block: EntityRef<Block>,
+        scope_raw: u64,
+    } = 6,
+    InsertLinkedRecipe {
+        scope_raw: u64,
+        weight: i64,
+        steps: i64,
+        block: EntityRef<Block>,
+    } = 7,
+    SetRecipeSteps {
+        recipe: EntityRef<Recipe>,
+        steps: i64,
+    } = 8,
+    SetRecipeWeight {
+        recipe: EntityRef<Recipe>,
+        weight: i64,
+    } = 9,
+    BumpBlockLoad {
+        block: EntityRef<Block>,
+        run_hook: bool,
+    } = 10,
+}
+
+#[derive(Debug, Default)]
+pub struct FloorOut {
+    pub blocks: Vec<EntityRef<Block>>,
+    pub recipes: Vec<EntityRef<Recipe>>,
+}
+
+pub type Edit = EditFloor;
+#[worth_query_host::action(
+    name = "floor.edit",
+    writes(Block, Recipe, MadeBy),
+    with = FloorHooks
+)]
+pub fn edit_floor(
+    d: &mut Draft<'_, Floor, Edit>,
+    hooks: &FloorHooks,
+    ops: worth_query_decl::BoundedVec<FloorOp, 4096>,
+) -> Result<FloorOut, Error> {
+    let mut out = FloorOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            FloorOp::InsertBlock {
+                scope_raw,
+                area,
+                load,
+                cost,
+                run_hook,
+            } => {
+                if run_hook {
+                    hooks.runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let mut hook = hooks.before_write.lock().unwrap().take();
+                    if let Some(ref mut f) = hook {
+                        f();
+                    }
+                }
+                let row = Block {
+                    area,
+                    load,
+                    cost,
+                    thrust: 0,
+                };
+                let id = match scope_raw {
+                    Some(raw) => d.in_scope(ScopeKey::__from_raw_storage(raw)).insert(row)?,
+                    None => d.insert(row)?,
+                };
+                out.blocks.push(id);
+            }
+            FloorOp::SetArea { block, area } => d.set(block, Block::AREA, area)?,
+            FloorOp::SetLoad { block, load } => d.set(block, Block::LOAD, load)?,
+            FloorOp::SetCost { block, cost } => d.set(block, Block::COST, cost)?,
+            FloorOp::DeleteBlock { block } => d.delete(block)?,
+            FloorOp::MoveBlockScope { block, scope_raw } => {
+                d.move_scope(block, ScopeKey::__from_raw_storage(scope_raw))?
+            }
+            FloorOp::InsertLinkedRecipe {
+                scope_raw,
+                weight,
+                steps,
+                block,
+            } => {
+                let recipe = d
+                    .in_scope(ScopeKey::__from_raw_storage(scope_raw))
+                    .insert(Recipe { weight, steps })?;
+                d.relate::<MadeBy>(block, recipe)?;
+                out.recipes.push(recipe);
+            }
+            FloorOp::SetRecipeSteps { recipe, steps } => d.set(recipe, Recipe::STEPS, steps)?,
+            FloorOp::SetRecipeWeight { recipe, weight } => d.set(recipe, Recipe::WEIGHT, weight)?,
+            FloorOp::BumpBlockLoad { block, run_hook } => {
+                if run_hook {
+                    hooks.runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let mut hook = hooks.before_write.lock().unwrap().take();
+                    if let Some(ref mut f) = hook {
+                        f();
+                    }
+                }
+                let load = d.read_field(block, Block::LOAD)?.unwrap();
+                d.set(block, Block::LOAD, load + 1)?;
+            }
+        }
+    }
+    Ok(out)
+}
 
 worth_program! {
     pub struct Floor;
@@ -171,6 +306,7 @@ worth_program! {
 
 
     declare: [FindNear, Areas, Block, Recipe, Near, Edit, Found, MadeBy],
+    resources: [FloorHooks],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -232,10 +368,11 @@ impl Runs {
     }
 }
 
-fn open(disk: &RamDisk, runs: &Runs, config: HomeConfig) -> Home<Floor> {
+fn open(disk: &RamDisk, runs: &Runs, hooks: &FloorHooks, config: HomeConfig) -> Home<Floor> {
     let (decided, priced) = (runs.decided.clone(), runs.priced.clone());
     let pause = runs.pause.clone();
     worth_query_open::HomeBuilder::<Floor>::new(RamMedia::new(disk), config)
+        .provide(hooks.clone())
         .bind_pair_producer::<FindNear>(
             move |reads, left, right| {
                 let paused = pause.lock().unwrap().take();
@@ -278,6 +415,7 @@ struct Shop {
     home: Home<Floor>,
     author: Session<Floor>,
     runs: Runs,
+    hooks: FloorHooks,
 }
 
 impl Shop {
@@ -292,7 +430,8 @@ impl Shop {
     /// Opens or reopens the shop on `disk`, its author owning every scope.
     fn under(disk: &RamDisk, config: HomeConfig) -> Self {
         let runs = Runs::default();
-        let home = open(disk, &runs, config);
+        let hooks = FloorHooks::default();
+        let home = open(disk, &runs, &hooks, config);
         let author = entrant(&home, "author");
         grant(&home, ("on main", author), OWNER, GrantTarget::Branch(MAIN));
         for scope in OWNERS.into_iter().chain([APART, DENIED]) {
@@ -300,7 +439,12 @@ impl Shop {
             grant(&home, (&label, author), OWNER, GrantTarget::Scope(scope));
         }
         let author = home.session(author).unwrap();
-        Self { home, author, runs }
+        Self {
+            home,
+            author,
+            runs,
+            hooks,
+        }
     }
 
     /// A reader of `scopes` holding `abilities` there.
@@ -319,31 +463,28 @@ impl Shop {
     }
 
     fn insert(&self, blocks: &[(ScopeKey, SpatialBox<3>)]) -> Vec<EntityRef<Block>> {
-        edit(&self.author, |d| {
-            let blocks = blocks.iter().map(|&(scope, area)| {
-                d.in_scope(scope).insert(Block {
-                    area,
-                    load: 1,
-                    cost: 2,
-                    thrust: 0,
-                })
-            });
-            blocks.collect()
-        })
+        let ops = blocks
+            .iter()
+            .map(|&(scope, area)| FloorOp::InsertBlock {
+                scope_raw: Some(scope.get()),
+                area,
+                load: 1,
+                cost: 2,
+                run_hook: false,
+            })
+            .collect();
+        edit(&self.author, ops).blocks
     }
 
     fn place(&self, block: EntityRef<Block>, area: SpatialBox<3>) {
-        edit(&self.author, |d| d.set(block, Block::AREA, area));
+        edit(&self.author, vec![FloorOp::SetArea { block, area }]);
     }
 }
 
-fn edit<T>(
-    session: &Session<Floor>,
-    mut write: impl FnMut(&mut Draft<'_, Floor, Edit>) -> Result<T, Error>,
-) -> T {
-    let acted = session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-        write(draft)
-    });
+fn edit(session: &Session<Floor>, ops: Vec<FloorOp>) -> FloorOut {
+    let acted = session.act(Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }));
     acted.and_then(Acted::executed).unwrap().0
 }
 

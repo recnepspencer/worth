@@ -13,14 +13,14 @@ error[E0277]: the trait bound `Label<32>: worth_query_decl::key::sealed::Part` i
   |                    ^^^^^^^^^ the trait `worth_query_decl::__macro::__KeyRecord` is not implemented for `Label<32>`
   |
   = help: the following other types implement trait `worth_query_decl::__macro::__KeyRecord`:
+            BoundedString<N>
             BoundedVec<T, N>
+            CivilDate
             EntityRef<E>
+            InlineBytes<N>
             Key
             Option<T>
             [T; N]
-            bool
-            i128
-            i16
           and $N others
   = note: required for `Label<32>` to implement `worth_query_decl::key::sealed::Part`
 note: required by a bound in `HAS_LIFE`
@@ -38,14 +38,14 @@ error[E0277]: the trait bound `Label<32>: worth_query_decl::key::sealed::Part` i
   |                    ^^^^^^^^^ the trait `worth_query_decl::__macro::__KeyRecord` is not implemented for `Label<32>`
   |
   = help: the following other types implement trait `worth_query_decl::__macro::__KeyRecord`:
+            BoundedString<N>
             BoundedVec<T, N>
+            CivilDate
             EntityRef<E>
+            InlineBytes<N>
             Key
             Option<T>
             [T; N]
-            bool
-            i128
-            i16
           and $N others
   = note: required for `Label<32>` to implement `worth_query_decl::key::sealed::Part`
 note: required by a bound in `visit_part`

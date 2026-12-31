@@ -1,9 +1,13 @@
 //! A typed live handle with an unbroken delivery fence around evaluation.
 use crate::Error;
 use std::sync::Arc;
-use worth_query_decl::lowering::{FieldType, WorthQuery};
+#[cfg(feature = "http")]
+use worth_query_decl::lowering::FieldType;
+use worth_query_decl::lowering::WorthQuery;
 use worth_query_decl::Timestamp;
-use worth_query_host::{Live, LiveDelivery, LiveGroup, LiveStreamController};
+#[cfg(feature = "http")]
+use worth_query_host::LiveGroup;
+use worth_query_host::{Live, LiveDelivery, LiveStreamController};
 
 type Evaluation<T> = Result<(T, Option<Timestamp>), Error>;
 pub struct LiveSource<T> {
@@ -19,8 +23,10 @@ impl<P, Q: WorthQuery> Drop for Handle<P, Q> {
     }
 }
 
+#[cfg(feature = "http")]
 struct GroupHandle<P, Q: WorthQuery, K: FieldType + Ord>(LiveGroup<P, Q, K>);
 
+#[cfg(feature = "http")]
 impl<P, Q: WorthQuery, K: FieldType + Ord> Drop for GroupHandle<P, Q, K> {
     fn drop(&mut self) {
         self.0.close();
@@ -67,6 +73,7 @@ impl<T> LiveSource<T> {
         )
     }
 
+    #[cfg(feature = "http")]
     pub(crate) fn new_group<P: 'static, Q: WorthQuery, K: FieldType + Ord + Send + 'static>(
         controller: impl Send + 'static,
         live: LiveGroup<P, Q, K>,

@@ -5,9 +5,9 @@
 use worth_query_decl::lowering::CheckVerdict;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ExactSum, ProducerRefusal, RebacPolicy, Verdict,
-    WorthAction, WorthEntity, WorthGroup, WorthProducer, WorthReduction,
+    WorthEntity, WorthGroup, WorthProducer, WorthReduction,
 };
-use worth_query_host::{Acted, Draft, Error, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Home, InstalledAction, Run, Session, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{config, entrant, principal, OWNER, VIEWER};
@@ -72,9 +72,70 @@ pub struct CheckLot;
 )]
 pub struct CheckCost;
 
-#[derive(WorthAction)]
-#[worth(name = "stock.count", writes(Room, Carton))]
-pub struct Count {}
+#[worth_query_host::action(name = "stock.seed_rooms", writes(Room))]
+pub fn seed_rooms(d: &mut Draft<'_, Stockroom, SeedRooms>) -> Result<[EntityRef<Room>; 4], Error> {
+    Ok([
+        d.insert(room(5, Some(5)))?,
+        d.insert(room(5, Some(3)))?,
+        d.insert(room(5, None))?,
+        d.insert(room(0, None))?,
+    ])
+}
+
+#[worth_query_host::action(name = "stock.insert_room", writes(Room))]
+pub fn insert_room(
+    d: &mut Draft<'_, Stockroom, InsertRoom>,
+    expected: i64,
+    counted: Option<i64>,
+) -> Result<EntityRef<Room>, Error> {
+    d.insert(room(expected, counted))
+}
+
+#[worth_query_host::action(name = "stock.set_counted", writes(Room))]
+pub fn set_counted(
+    d: &mut Draft<'_, Stockroom, SetCounted>,
+    room: EntityRef<Room>,
+    counted: Option<i64>,
+) -> Result<(), Error> {
+    d.set(room, Room::COUNTED, counted)
+}
+
+#[worth_query_host::action(name = "stock.seed_lots", writes(Room, Carton))]
+pub fn seed_lots(
+    d: &mut Draft<'_, Stockroom, SeedLots>,
+) -> Result<(EntityRef<Room>, EntityRef<Room>, EntityRef<Carton>), Error> {
+    let (bay, other) = (d.insert(room(1, None))?, d.insert(room(1, None))?);
+    d.insert(carton(bay, 1, 6))?;
+    d.insert(carton(bay, 1, 4))?;
+    let last = d.insert(carton(bay, 2, 9))?;
+    d.insert(carton(other, 2, 10))?;
+    Ok((bay, other, last))
+}
+
+#[worth_query_host::action(name = "stock.set_carton_units", writes(Carton))]
+pub fn set_carton_units(
+    d: &mut Draft<'_, Stockroom, SetCartonUnits>,
+    carton: EntityRef<Carton>,
+    units: i64,
+) -> Result<(), Error> {
+    d.set(carton, Carton::UNITS, units)
+}
+
+#[worth_query_host::action(name = "stock.delete_carton", writes(Carton))]
+pub fn delete_carton(
+    d: &mut Draft<'_, Stockroom, DeleteCarton>,
+    carton: EntityRef<Carton>,
+) -> Result<(), Error> {
+    d.delete(carton)
+}
+
+#[worth_query_host::action(name = "stock.delete_room", writes(Room))]
+pub fn delete_room(
+    d: &mut Draft<'_, Stockroom, DeleteRoom>,
+    room: EntityRef<Room>,
+) -> Result<(), Error> {
+    d.delete(room)
+}
 
 worth_program! {
     pub struct Stockroom;
@@ -82,7 +143,11 @@ worth_program! {
 
 
 
-    declare: [Room, Carton, CheckCount, CheckLot, CheckCost, Count, LotUnits],
+    declare: [
+        Room, Carton, CheckCount, CheckLot, CheckCost,
+        SeedRooms, InsertRoom, SetCounted, SeedLots, SetCartonUnits, DeleteCarton, DeleteRoom,
+        LotUnits
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -120,14 +185,14 @@ fn open() -> Home<Stockroom> {
         .0
 }
 
-fn act<R>(
-    session: &Session<Stockroom>,
-    mut write: impl FnMut(&mut Draft<'_, Stockroom, Count>) -> Result<R, Error>,
-) -> Result<R, Error> {
+fn act<A>(session: &Session<Stockroom>, input: A) -> Result<A::Output, Error>
+where
+    Stockroom: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
+    A: InstalledAction<Stockroom, Refusal = Error>
+        + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
+{
     session
-        .act(Run::fresh(session.principal(), Count {}), |draft, _| {
-            write(draft)
-        })
+        .act(Run::fresh(input))
         .and_then(Acted::executed)
         .map(|(answer, _)| answer)
 }
@@ -154,15 +219,7 @@ fn world() -> (Home<Stockroom>, Session<Stockroom>) {
 #[test]
 fn a_verdict_never_launders_to_pass_however_its_reader_comes_by_it() {
     let (home, keeper) = world();
-    let [full, short, uncounted, exempt] = act(&keeper, |d| {
-        Ok([
-            d.insert(room(5, Some(5)))?,
-            d.insert(room(5, Some(3)))?,
-            d.insert(room(5, None))?,
-            d.insert(room(0, None))?,
-        ])
-    })
-    .unwrap();
+    let [full, short, uncounted, exempt] = act(&keeper, SeedRooms {}).unwrap();
     let clerk = home.session(principal(&home, "clerk", VIEWER)).unwrap();
     let pin = clerk.pin().unwrap();
     let count = |room| pin.check::<CheckCount>(room).unwrap();
@@ -189,15 +246,36 @@ fn a_verdict_never_launders_to_pass_however_its_reader_comes_by_it() {
 #[test]
 fn a_failing_check_saves_the_design_with_its_evidence_and_a_refusal_does_not() {
     let (_home, keeper) = world();
-    let bay = act(&keeper, |d| d.insert(room(5, Some(5)))).unwrap();
-    act(&keeper, |d| d.set(bay, Room::COUNTED, Some(1))).unwrap();
+    let bay = act(
+        &keeper,
+        InsertRoom {
+            expected: 5,
+            counted: Some(5),
+        },
+    )
+    .unwrap();
+    act(
+        &keeper,
+        SetCounted {
+            room: bay,
+            counted: Some(1),
+        },
+    )
+    .unwrap();
     let saved = keeper.pin().unwrap();
     assert_eq!(saved.view(bay).unwrap().counted, Some(1));
     assert_eq!(
         saved.output::<CheckCount>(bay).unwrap(),
         Some(Verdict::Refuted(CountReason::Short { by: 4 }))
     );
-    let refused = act(&keeper, |d| d.set(bay, Room::COUNTED, Some(-1))).unwrap_err();
+    let refused = act(
+        &keeper,
+        SetCounted {
+            room: bay,
+            counted: Some(-1),
+        },
+    )
+    .unwrap_err();
     assert_eq!(
         refused.producer_refusal_meta(),
         Some(("stock.check_count", bay.id()))
@@ -227,15 +305,7 @@ fn a_failing_check_saves_the_design_with_its_evidence_and_a_refusal_does_not() {
 #[test]
 fn a_check_of_a_group_answers_for_that_group_alone() {
     let (home, keeper) = world();
-    let (bay, other, last) = act(&keeper, |d| {
-        let (bay, other) = (d.insert(room(1, None))?, d.insert(room(1, None))?);
-        d.insert(carton(bay, 1, 6))?;
-        d.insert(carton(bay, 1, 4))?;
-        let last = d.insert(carton(bay, 2, 9))?;
-        d.insert(carton(other, 2, 10))?;
-        Ok((bay, other, last))
-    })
-    .unwrap();
+    let (bay, other, last) = act(&keeper, SeedLots {}).unwrap();
     let lot = |session: &Session<Stockroom>, room, lot| {
         let pin = session.pin().unwrap();
         pin.check::<CheckLot>(&worth_query_decl::lowering::GroupRef::<ByLot>::new(
@@ -250,8 +320,10 @@ fn a_check_of_a_group_answers_for_that_group_alone() {
     // A preview answers for the draft, the pin for what is committed.
     let filled = keeper
         .preview(
-            worth_query_host::Run::fresh(keeper.principal(), Count {}),
-            |d, _| d.set(last, Carton::UNITS, 10),
+            Run::fresh(SetCartonUnits {
+                carton: last,
+                units: 10,
+            }),
             |(), preview| {
                 preview.check::<CheckLot>(&worth_query_decl::lowering::GroupRef::<ByLot>::new(
                     bay,
@@ -262,10 +334,10 @@ fn a_check_of_a_group_answers_for_that_group_alone() {
         .unwrap();
     assert_eq!(filled, CheckVerdict::Pass);
     assert_eq!(lot(&keeper, bay, 2).unwrap(), CheckVerdict::Fail);
-    act(&keeper, |d| d.delete(last)).unwrap();
+    act(&keeper, DeleteCarton { carton: last }).unwrap();
     assert_eq!(lot(&keeper, bay, 2).unwrap(), CheckVerdict::NotRun);
     // A room out of sight and one that is gone answer alike.
-    act(&keeper, |d| d.delete(other)).unwrap();
+    act(&keeper, DeleteRoom { room: other }).unwrap();
     let stranger = home.session(entrant(&home, "stranger")).unwrap();
     for (session, room) in [(&stranger, bay), (&keeper, other)] {
         assert!(
@@ -308,16 +380,41 @@ mod managed_outputs {
         reads(Carton::LOT), output=bool)]
     pub struct OnlyLot;
 
-    #[derive(WorthAction)]
-    #[worth(name = "stock.pack", writes(Room, Carton, Tied))]
-    pub struct Pack {}
+    #[worth_query_host::action(name = "stock.seed_bundle", writes(Room, Carton, Tied))]
+    pub fn seed_bundle(
+        d: &mut Draft<'_, Packing, SeedBundle>,
+    ) -> Result<(EntityRef<Carton>, EntityRef<Carton>), Error> {
+        let owner = d.insert(room(1, None))?;
+        let a = d.insert(carton(owner, 2, 10))?;
+        let b = d.insert(carton(owner, 2, 5))?;
+        d.relate::<Tied>(a, b)?;
+        Ok((a, b))
+    }
+
+    #[worth_query_host::action(name = "stock.set_carton_lot", writes(Carton))]
+    pub fn set_carton_lot(
+        d: &mut Draft<'_, Packing, SetCartonLot>,
+        carton: EntityRef<Carton>,
+        lot: i64,
+    ) -> Result<(), Error> {
+        d.set(carton, Carton::LOT, lot)
+    }
+
+    #[worth_query_host::action(name = "stock.untie", writes(Tied))]
+    pub fn untie(
+        d: &mut Draft<'_, Packing, Untie>,
+        a: EntityRef<Carton>,
+        b: EntityRef<Carton>,
+    ) -> Result<(), Error> {
+        d.unrelate::<Tied>(a, b)
+    }
 
     worth_program! {
         pub struct Packing;
         name:"stock.packing",
 
 
-    declare: [Room, Carton, Size, CheckLot, CheckCost, Ready, Pack, LotUnits, Inspect, OnlyLot, Tied],
+    declare: [Room, Carton, Size, CheckLot, CheckCost, Ready, SeedBundle, SetCartonLot, Untie, LotUnits, Inspect, OnlyLot, Tied],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 
@@ -369,15 +466,7 @@ mod managed_outputs {
                 .0;
         let s = home.session(principal(&home, "packer", OWNER))?;
         let clerk = home.session(principal(&home, "clerk", VIEWER))?;
-        let ((a, b), _) = s
-            .act(Run::fresh(s.principal(), Pack {}), |d, _| {
-                let owner = d.insert(room(1, None))?;
-                let a = d.insert(carton(owner, 2, 10))?;
-                let b = d.insert(carton(owner, 2, 5))?;
-                d.relate::<Tied>(a, b)?;
-                Ok((a, b))
-            })?
-            .executed()?;
+        let ((a, b), _) = s.act(Run::fresh(SeedBundle {}))?.executed()?;
         let read = |size, ready| -> Result<(), Error> {
             let pin = s.pin()?;
             let bundle = pin.component_of::<Bundle>(b)?.unwrap();
@@ -393,15 +482,10 @@ mod managed_outputs {
             s.pin()?.once::<OnlyLot>(b),
             Err(ref __e) if __e.code() == "HOST_OUTSIDE_FOOTPRINT"));
         read(2, false)?;
-        s.act(Run::fresh(s.principal(), Pack {}), |d, _| {
-            d.set(a, Carton::LOT, 1)
-        })?
-        .executed()?;
+        s.act(Run::fresh(SetCartonLot { carton: a, lot: 1 }))?
+            .executed()?;
         read(2, true)?;
-        s.act(Run::fresh(s.principal(), Pack {}), |d, _| {
-            d.unrelate::<Tied>(a, b)
-        })?
-        .executed()?;
+        s.act(Run::fresh(Untie { a, b }))?.executed()?;
         read(1, true)?;
         let outside = home.session(entrant(&home, "outsider"))?;
         assert_eq!(outside.pin()?.once::<Inspect>(b)?, (0, (false, false)));

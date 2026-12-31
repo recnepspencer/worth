@@ -76,9 +76,178 @@ pub struct PostInvoice;
 #[derive(WorthProducer)]
 #[worth(name ="ledger.payment_writer", subject = Payment, emits(Settlement), targets(Entry), output=u64, reads(Payment::{ACTIVE, NUMBER}))]
 pub struct PostPayment;
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "ledger.op")]
+#[repr(u8)]
+pub enum LedgerOp {
+    InScope {
+        scope: worth_query_decl::ScopeKey,
+    } = 1,
+    InsertBook {
+        year: u64,
+    } = 2,
+    InsertPeriod {
+        closed: bool,
+    } = 3,
+    SetPeriodClosed {
+        period: EntityRef<Period>,
+        closed: bool,
+    } = 4,
+    InsertInvoice {
+        book: EntityRef<Book>,
+        number: u64,
+        cents: u64,
+    } = 5,
+    InsertInvoiceOnLastBook {
+        number: u64,
+        cents: u64,
+    } = 6,
+    SetInvoiceNumber {
+        invoice: EntityRef<Invoice>,
+        number: u64,
+    } = 7,
+    SetInvoiceCents {
+        invoice: EntityRef<Invoice>,
+        cents: u64,
+    } = 8,
+    DeleteInvoice {
+        invoice: EntityRef<Invoice>,
+    } = 9,
+    InsertPayment {
+        book: EntityRef<Book>,
+        number: u64,
+        active: bool,
+    } = 10,
+    InsertPaymentOnLastBook {
+        number: u64,
+        active: bool,
+    } = 11,
+    SetPaymentNumber {
+        payment: EntityRef<Payment>,
+        number: u64,
+    } = 12,
+    SetPaymentActive {
+        payment: EntityRef<Payment>,
+        active: bool,
+    } = 13,
+    RelateLastInvoiceInLastPeriod = 14,
+}
+
+#[derive(Debug, Default)]
+pub struct LedgerOut {
+    pub books: Vec<EntityRef<Book>>,
+    pub periods: Vec<EntityRef<Period>>,
+    pub invoices: Vec<EntityRef<Invoice>>,
+    pub payments: Vec<EntityRef<Payment>>,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "ledger.edit", writes(Book, Invoice, Payment, Period, InPeriod))]
-pub struct Edit {}
+pub struct Edit {
+    pub ops: worth_query_decl::BoundedVec<LedgerOp, 4096>,
+}
+
+impl Edit {
+    pub fn ops(ops: impl Into<Vec<LedgerOp>>) -> Self {
+        Self {
+            ops: worth_query_decl::BoundedVec::new(ops.into()).unwrap(),
+        }
+    }
+}
+
+impl<P> worth_query_host::InstalledAction<P> for Edit
+where
+    P: worth_query_decl::lowering::ProgramScope
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Book>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Invoice>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Payment>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Period>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Relation, InPeriod>,
+{
+    type Output = LedgerOut;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut worth_query_host::Draft<'_, P, Self>,
+        input: Self,
+        _resources: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut out = LedgerOut::default();
+        for op in input.ops.as_slice().iter().cloned() {
+            match op {
+                LedgerOp::InScope { scope } => {
+                    d.in_scope(scope);
+                }
+                LedgerOp::InsertBook { year } => {
+                    out.books.push(d.insert(Book { year })?);
+                }
+                LedgerOp::InsertPeriod { closed } => {
+                    out.periods.push(d.insert(Period { closed })?);
+                }
+                LedgerOp::SetPeriodClosed { period, closed } => {
+                    d.set(period, Period::CLOSED, closed)?;
+                }
+                LedgerOp::InsertInvoice {
+                    book,
+                    number,
+                    cents,
+                } => {
+                    out.invoices.push(d.insert(Invoice {
+                        book,
+                        number,
+                        cents,
+                    })?);
+                }
+                LedgerOp::InsertInvoiceOnLastBook { number, cents } => {
+                    let book = *out.books.last().unwrap();
+                    out.invoices.push(d.insert(Invoice {
+                        book,
+                        number,
+                        cents,
+                    })?);
+                }
+                LedgerOp::SetInvoiceNumber { invoice, number } => {
+                    d.set(invoice, Invoice::NUMBER, number)?;
+                }
+                LedgerOp::SetInvoiceCents { invoice, cents } => {
+                    d.set(invoice, Invoice::CENTS, cents)?;
+                }
+                LedgerOp::DeleteInvoice { invoice } => d.delete(invoice)?,
+                LedgerOp::InsertPayment {
+                    book,
+                    number,
+                    active,
+                } => {
+                    out.payments.push(d.insert(Payment {
+                        book,
+                        number,
+                        active,
+                    })?);
+                }
+                LedgerOp::InsertPaymentOnLastBook { number, active } => {
+                    let book = *out.books.last().unwrap();
+                    out.payments.push(d.insert(Payment {
+                        book,
+                        number,
+                        active,
+                    })?);
+                }
+                LedgerOp::SetPaymentNumber { payment, number } => {
+                    d.set(payment, Payment::NUMBER, number)?;
+                }
+                LedgerOp::SetPaymentActive { payment, active } => {
+                    d.set(payment, Payment::ACTIVE, active)?;
+                }
+                LedgerOp::RelateLastInvoiceInLastPeriod => {
+                    let invoice = *out.invoices.last().unwrap();
+                    let period = *out.periods.last().unwrap();
+                    d.relate::<InPeriod>(invoice, period)?;
+                }
+            }
+        }
+        Ok(out)
+    }
+}
 #[derive(WorthQuery)]
 #[worth(name ="ledger.entries",from=Entry,public,order_by(cents),limit=100)]
 pub struct Entries;
@@ -133,23 +302,21 @@ fn linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition() {
     let home = open(&disk);
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
-    let ((book, first, invoice), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let book = d.insert(Book { year: 2026 })?;
-            let invoice = d.insert(Invoice {
-                book,
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::ops([
+            LedgerOp::InsertBook { year: 2026 },
+            LedgerOp::InsertInvoiceOnLastBook {
                 number: 1,
                 cents: 54,
-            })?;
-            let first = d.insert(Payment {
-                book,
+            },
+            LedgerOp::InsertPaymentOnLastBook {
                 number: 1,
                 active: true,
-            })?;
-            Ok((book, first, invoice))
-        })
+            },
+        ])))
         .and_then(Acted::executed)
         .unwrap();
+    let (book, first, invoice) = (seeded.books[0], seeded.payments[0], seeded.invoices[0]);
     let pin = s.pin().unwrap();
     let id = pin.query(Entries).unwrap().rows()[0].id().unwrap();
     let payment = pin.get_row(id).unwrap().unwrap().payment;
@@ -168,50 +335,54 @@ fn linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition() {
     drop(home);
     let home = open(&disk);
     let s = home.session(who).unwrap();
-    let dispute = s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(first, Payment::ACTIVE, false)
-    });
+    let dispute = s.act(Run::fresh(Edit::ops([LedgerOp::SetPaymentActive {
+        payment: first,
+        active: false,
+    }])));
     assert!(
         matches!(dispute.as_ref().err(), Some(__e) if __e.code() == "REL_BROKEN_REFERENCE"),
         "{:?}",
         dispute.err()
     );
     assert_eq!(s.pin().unwrap().commit(), head);
-    let duplicate = s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.insert(Payment {
-            book,
-            number: 1,
-            active: true,
-        })
-    });
+    let duplicate = s.act(Run::fresh(Edit::ops([LedgerOp::InsertPayment {
+        book,
+        number: 1,
+        active: true,
+    }])));
     assert!(matches!(
         duplicate,
         Err(ref __e) if __e.code() == "REL_CONTESTED_KEY"));
     assert_eq!(s.pin().unwrap().commit(), head);
-    let broken = s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(invoice, Invoice::CENTS, 0)
-    });
+    let broken = s.act(Run::fresh(Edit::ops([LedgerOp::SetInvoiceCents {
+        invoice,
+        cents: 0,
+    }])));
     assert!(matches!(
         broken,
         Err(ref __e) if __e.code() == "REL_BROKEN_REFERENCE"
     ));
     assert_eq!(s.pin().unwrap().commit(), head);
-    let missing = s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(invoice, Invoice::NUMBER, 2)
-    });
+    let missing = s.act(Run::fresh(Edit::ops([LedgerOp::SetInvoiceNumber {
+        invoice,
+        number: 2,
+    }])));
     assert!(matches!(
         missing,
         Err(ref __e) if __e.code() == "REL_BROKEN_REFERENCE"
     ));
     assert_eq!(s.pin().unwrap().commit(), head);
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(first, Payment::ACTIVE, false)?;
-        d.insert(Payment {
+    s.act(Run::fresh(Edit::ops([
+        LedgerOp::SetPaymentActive {
+            payment: first,
+            active: false,
+        },
+        LedgerOp::InsertPayment {
             book,
             number: 1,
             active: true,
-        })
-    })
+        },
+    ])))
     .unwrap();
     let pin = s.pin().unwrap();
     assert_eq!(pin.get_row(id).unwrap().unwrap().payment, payment);
@@ -226,22 +397,21 @@ fn two_dirty_subjects_have_no_race_winner() {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let head = s.pin().unwrap().commit();
-    let result = s.act(Run::fresh(who, Edit {}), |d, _| {
-        let book = d.insert(Book { year: 2026 })?;
-        d.insert(Invoice {
-            book,
+    let result = s.act(Run::fresh(Edit::ops([
+        LedgerOp::InsertBook { year: 2026 },
+        LedgerOp::InsertInvoiceOnLastBook {
             number: 1,
             cents: 54,
-        })?;
-        for _ in 0..2 {
-            d.insert(Payment {
-                book,
-                number: 1,
-                active: true,
-            })?;
-        }
-        Ok(())
-    });
+        },
+        LedgerOp::InsertPaymentOnLastBook {
+            number: 1,
+            active: true,
+        },
+        LedgerOp::InsertPaymentOnLastBook {
+            number: 1,
+            active: true,
+        },
+    ])));
     assert!(matches!(
         result,
         Err(ref __e) if __e.code() == "REL_CONTESTED_KEY"));
@@ -259,22 +429,20 @@ fn reference_cohort_trace() {
     );
     for (i, op) in ["start", "missing", "pair"].into_iter().enumerate() {
         if i > 0 {
-            let result = session.act(Run::fresh(who, Edit {}), |d, _| {
-                let book = d.insert(Book { year: 2026 })?;
-                d.insert(Invoice {
-                    book,
+            let mut ops = vec![
+                LedgerOp::InsertBook { year: 2026 },
+                LedgerOp::InsertInvoiceOnLastBook {
                     number: 1,
                     cents: 54,
-                })?;
-                if op == "pair" {
-                    d.insert(Payment {
-                        book,
-                        number: 1,
-                        active: true,
-                    })?;
-                }
-                Ok(())
-            });
+                },
+            ];
+            if op == "pair" {
+                ops.push(LedgerOp::InsertPaymentOnLastBook {
+                    number: 1,
+                    active: true,
+                });
+            }
+            let result = session.act(Run::fresh(Edit::ops(ops)));
             if op == "missing" {
                 assert!(matches!(result, Err(ref e) if e.code() == "REL_BROKEN_REFERENCE"));
             } else {

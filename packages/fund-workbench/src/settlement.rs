@@ -1,7 +1,7 @@
 //! A desk owns its settlement order, cash entries and persistent position names.
 use crate::FundProgram;
 use worth_query_decl::*;
-use worth_query_host::{Acted, ChargedBytes, CommitId, Error, Receipt, Run, Session};
+use worth_query_host::{Acted, ChargedBytes, CommitId, Draft, Error, Receipt, Run, Session};
 use worth_query_open::{NamePlan, ProducerReads, RowSet, Unproduced};
 
 #[derive(WorthEntity)]
@@ -196,12 +196,55 @@ pub enum LimitBreach {
     Unknown,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "fund.order", writes(Trade, Membership, Precedes))]
-pub struct TradeOrder;
-#[derive(WorthAction)]
-#[worth(name = "fund.book_hedge", writes(Hedge))]
-pub struct BookHedge;
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "fund.hedge_op")]
+#[repr(u8)]
+pub enum HedgeOp {
+    Book {
+        buyer: EntityRef<DeskAccount>,
+        desk: EntityRef<DeskAccount>,
+        target_lot: NamedRef<LotNames>,
+    } = 0,
+    Retarget {
+        hedge: EntityRef<Hedge>,
+        target_lot: NamedRef<LotNames>,
+    } = 1,
+    Delete {
+        hedge: EntityRef<Hedge>,
+    } = 2,
+}
+
+#[worth_query_host::action(name = "fund.book_hedge", writes(Hedge))]
+pub fn book_hedge(
+    d: &mut Draft<'_, FundProgram, BookHedge>,
+    op: HedgeOp,
+) -> Result<Option<EntityRef<Hedge>>, Error> {
+    match op {
+        HedgeOp::Book {
+            buyer,
+            desk,
+            target_lot,
+        } => Ok(Some(
+            d.insert(
+                NewHedge {
+                    buyer,
+                    desk,
+                    target_lot,
+                }
+                .build()?,
+            )?,
+        )),
+        HedgeOp::Retarget { hedge, target_lot } => {
+            d.set(hedge, Hedge::TARGET_LOT, target_lot)?;
+            Ok(Some(hedge))
+        }
+        HedgeOp::Delete { hedge } => {
+            d.delete(hedge)?;
+            Ok(None)
+        }
+    }
+}
+
 #[derive(WorthQuery)]
 #[worth(name = "fund.positions", from = PositionLot, public, order_by(number))]
 pub struct Positions;
@@ -212,4 +255,6 @@ pub use producers::{
 };
 
 mod trades;
-pub use trades::{cancel_trade, precede, rebook, reinstate_trade, CancelledTrade};
+pub use trades::{
+    cancel_trade, precede, rebook, reinstate_trade, CancelledTrade, TradeOp, TradeOrder,
+};

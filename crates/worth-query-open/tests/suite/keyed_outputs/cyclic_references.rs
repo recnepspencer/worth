@@ -82,12 +82,35 @@ pub struct Make {}
 #[derive(WorthQuery)]
 #[worth(name="rim.all",from=BoundaryUse,public,order_by(number),limit=100)]
 pub struct All;
+#[worth_query_host::action(name = "rim.world.insert_definition", writes(Definition))]
+pub fn insert_definition(
+    d: &mut worth_query_host::Draft<'_, Rim, InsertDefinition>,
+    scope: Option<u64>,
+    reverse: bool,
+) -> Result<worth_query_decl::EntityRef<Definition>, worth_query_host::Error> {
+    match scope {
+        Some(s) => d
+            .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(s))
+            .insert(Definition { reverse }),
+        None => d.insert(Definition { reverse }),
+    }
+}
+
+#[worth_query_host::action(name = "rim.world.set_definition_reverse", writes(Definition::REVERSE))]
+pub fn set_definition_reverse(
+    d: &mut worth_query_host::Draft<'_, Rim, SetDefinitionReverse>,
+    row: worth_query_decl::EntityRef<Definition>,
+    value: bool,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Definition::REVERSE, value)
+}
+
 worth_program! {
     pub struct Rim;
     name:"rim.world",
 
 
-    declare: [Definition,CellEdge,BoundaryUse, Edges,Uses,Inspect, Make, All, First,UseEdge,Radial,Next],
+    declare: [Definition,CellEdge,BoundaryUse, Edges,Uses,Inspect, Make, All, First,UseEdge,Radial,Next, InsertDefinition, SetDefinitionReverse],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -189,9 +212,10 @@ fn run(workers: usize, seed: u64, catch: bool) -> Vec<EntityId> {
     assert_eq!(live.poll(), Seen::Rows(0));
     let head = session.pin().unwrap().commit();
     let created = session
-        .act(Run::fresh(who, Make {}), |d, _| {
-            d.insert(Definition { reverse: false })
-        })
+        .act(Run::fresh(InsertDefinition {
+            scope: None,
+            reverse: false,
+        }))
         .and_then(Acted::executed);
     if catch {
         assert!(matches!(
@@ -207,9 +231,10 @@ fn run(workers: usize, seed: u64, catch: bool) -> Vec<EntityId> {
     for reverse in [false, true] {
         if reverse {
             session
-                .act(Run::fresh(who, Make {}), |d, _| {
-                    d.set(definition, Definition::REVERSE, true)
-                })
+                .act(Run::fresh(SetDefinitionReverse {
+                    row: definition,
+                    value: true,
+                }))
                 .unwrap();
             assert_eq!(live.poll(), Seen::Rows(4));
         }

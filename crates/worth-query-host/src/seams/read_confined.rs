@@ -1,7 +1,7 @@
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::lowering::{
     ClassChild, Declares, Entity, FieldRef, Index, NameField, Naming, PairProducer, RawIndexProbe,
-    Reach, Relation, SplitsWith, WorthEntity, WorthIndex, WorthNameDiscriminator,
+    Reach, Relation, SplitsWith, WorthEntity, WorthIndex, WorthKey, WorthNameDiscriminator,
     WorthNamingScheme, WorthPairProducer, WorthProjection, WorthReach, WorthReferenceGate,
     WorthRelation, WorthSettledRow,
 };
@@ -26,10 +26,11 @@ impl<P, W> RuntimeReadOps<P> for Confined<'_, P, W> {
     fn runtime_get_child<E: ClassChild>(
         &self,
         owner: EntityRef<E::Owner>,
-        key: &[u8],
+        key: &E::Key,
     ) -> Result<Option<EntityRef<E>>, Error>
     where
         P: Declares<Entity, E>,
+        E::Key: WorthKey,
     {
         self.inner.get_child::<E>(owner, key)
     }

@@ -7,11 +7,13 @@
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use worth_authz::GrantTarget;
 use worth_id::{EntityId, SchemaAspectId, ScopeKey};
+use worth_query_decl::lowering::{Action, Composes, Declares, ProgramScope, ProjectResources};
 use worth_relational::{FieldWrites, ReadView, StagedBlobId, Tx};
 use worth_value::Value;
 
-use super::{record::HomeReferences, EditStageCore, WriteLog};
+use super::{record::HomeReferences, EditStageCore, InstalledAction, WriteLog};
 use crate::home::Core;
 use crate::Error;
 use worth_query_settle::{check_written, AspectWrite, EntityLayout, RowState, Written};
@@ -20,8 +22,9 @@ use worth_query_settle::{check_written, AspectWrite, EntityLayout, RowState, Wri
 /// only what `A` declares: each write method is bounded by
 /// [`Writes`](worth_query_decl::lowering::Writes), so an undeclared write does not
 /// compile.
-pub struct Draft<'a, P, A> {
+pub struct Draft<'a, P: ProgramScope, A> {
     pub(crate) inner: DraftCore<'a>,
+    resources: P::Resources,
     program: PhantomData<fn(P) -> (P, A)>,
 }
 
@@ -31,15 +34,18 @@ pub(crate) struct DraftCore<'a> {
     pub(super) view: &'a ReadView,
     pub(super) scope: ScopeKey,
     pub(super) log: &'a mut WriteLog,
+    pub(super) active_action: Option<&'static str>,
 }
 
-impl<'a, P, A> Draft<'a, P, A> {
+impl<'a, P: ProgramScope, A> Draft<'a, P, A> {
     #[inline]
     pub(crate) fn new(
         tx: &'a mut Tx,
         core: &'a Arc<Core>,
         view: &'a ReadView,
         log: &'a mut WriteLog,
+        active_action: Option<&'static str>,
+        resources: P::Resources,
     ) -> Self {
         Self {
             inner: DraftCore {
@@ -48,7 +54,9 @@ impl<'a, P, A> Draft<'a, P, A> {
                 view,
                 scope: ScopeKey::DEFAULT,
                 log,
+                active_action,
             },
+            resources,
             program: PhantomData,
         }
     }
@@ -63,25 +71,12 @@ impl<'a, P, A> Draft<'a, P, A> {
 
     /// Reborrow the same transaction and write log with the original action's rights.
     #[inline]
-    pub fn part<M: worth_query_decl::lowering::WorthPart>(&mut self) -> Draft<'_, M, A>
+    pub fn part<M>(&mut self) -> Draft<'_, M, A>
     where
         P: worth_query_decl::lowering::Contains<M>,
+        M: worth_query_decl::lowering::WorthPart + ProjectResources<P>,
     {
-        self.reborrow()
-    }
-
-    #[inline]
-    pub(crate) fn subaction_inner<B: worth_query_decl::lowering::WorthAction>(
-        &mut self,
-    ) -> Draft<'_, P, B>
-    where
-        A: worth_query_decl::lowering::Composes<B>,
-    {
-        self.reborrow()
-    }
-
-    #[inline]
-    fn reborrow<M, B>(&mut self) -> Draft<'_, M, B> {
+        let resources = M::project_resources(&self.resources);
         Draft {
             inner: DraftCore {
                 tx: self.inner.tx,
@@ -89,9 +84,76 @@ impl<'a, P, A> Draft<'a, P, A> {
                 view: self.inner.view,
                 scope: self.inner.scope,
                 log: self.inner.log,
+                active_action: self.inner.active_action,
             },
+            resources,
             program: PhantomData,
         }
+    }
+
+    /// Execute composed subaction `B`'s installed handler inside the same
+    /// transaction. Resets `in_scope` to [`ScopeKey::DEFAULT`] on entry,
+    /// checks `B`'s `requires` ability on `B`'s subject inside the transaction,
+    /// refuses composing quorum or fresh-auth actions, and credits all
+    /// `written_by` slot writes made inside `B` to `B`.
+    pub fn subaction<B: InstalledAction<P>>(&mut self, input: B) -> Result<B::Output, B::Refusal>
+    where
+        P: Declares<Action, B>,
+        A: Composes<B>,
+    {
+        let decl = B::ACTION;
+        if !worth_query_runtime::admit_subaction(
+            decl.approval_rule().is_some(),
+            decl.fresh_auth_policy().is_some(),
+        ) {
+            return Err(Error::unsupported(
+                decl.name(),
+                "actions with quorum or fresh_auth cannot be composed as subactions",
+            )
+            .into());
+        }
+        let actor = self.inner.view.audience().principal();
+        let subject: EntityId = input.subject(actor).into();
+        if let Some(ability) = decl.required_ability() {
+            let permitted = self
+                .inner
+                .tx
+                .permits(ability, subject)
+                .map_err(Error::from)?;
+            if !permitted {
+                return Err(Error::from(worth_authz::Error::MissingRight {
+                    principal: actor,
+                    ability,
+                    target: GrantTarget::Entity(subject),
+                })
+                .into());
+            }
+            self.inner.tx.require(ability, subject);
+        }
+        if decl.is_external() && !self.inner.log.effects_admitted {
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::UndeclaredEffect,
+            )
+            .into());
+        }
+        let resources = self.resources.clone();
+        let mut sub = Draft {
+            inner: DraftCore {
+                tx: self.inner.tx,
+                core: self.inner.core,
+                view: self.inner.view,
+                scope: ScopeKey::DEFAULT,
+                log: self.inner.log,
+                active_action: Some(decl.name()),
+            },
+            resources: resources.clone(),
+            program: PhantomData,
+        };
+        let result = B::apply(&mut sub, input, &resources);
+        if result.is_err() {
+            self.inner.log.poisoned = true;
+        }
+        result
     }
 
     /// The disclosure scope rows inserted from now on belong to.
@@ -138,6 +200,7 @@ impl<'a> crate::write::DraftCore<'a> {
             self.scope,
             &mut self.log.fields,
             None,
+            self.active_action,
         )
     }
 }
@@ -191,6 +254,42 @@ impl crate::write::EditStageCore<'_> {
         parent: Option<EntityId>,
         placement: Placement<'_>,
     ) -> Result<EntityId, Error> {
+        let is_transition = self.active_action.is_none();
+        let mut guarded_births = Vec::new();
+        for (index, field) in layout.fields().iter().enumerate() {
+            let writers = field.written_by_actions();
+            let has_writers = !writers.is_empty();
+            let has_initial = field.has_initial();
+            if !has_writers && !has_initial {
+                continue;
+            }
+            let writer_authorized = self
+                .active_action
+                .is_some_and(|name| writers.contains(&name));
+            let matches_initial = if has_initial {
+                let expected = field.initial_value()?.flatten();
+                let actual = slots.get(index).cloned().flatten();
+                actual == expected
+            } else {
+                false
+            };
+            if !worth_query_runtime::admit_slot_write(
+                is_transition,
+                has_writers,
+                writer_authorized,
+                has_initial,
+                true,
+                matches_initial,
+            ) {
+                return Err(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::UndeclaredWrite {
+                        action: self.active_action.unwrap_or("transition"),
+                        wrote: field.name(),
+                    },
+                ));
+            }
+            guarded_births.push((index, matches_initial));
+        }
         // A keyed row is judged as the new row it is, never against one
         // its key may name already: that one may be hidden.
         let known = match placement {
@@ -228,7 +327,16 @@ impl crate::write::EditStageCore<'_> {
             Placement::Part(owner, key) => self.tx.insert_part(layout.table(), owner, key)?,
             Placement::ByKey(key) => self.tx.insert_keyed(layout.table(), self.scope, key)?,
         };
-        self.apply(layout, entity, prepared)?;
+        self.apply(layout, entity, prepared, true)?;
+        for (index, matches_initial) in guarded_births {
+            self.log.wrote.insert(super::SlotWrite {
+                row: layout.name(),
+                slot: Some(index),
+                writer: self.active_action,
+                born: true,
+                matches_initial,
+            });
+        }
         self.log.created.insert(entity);
         Ok(entity)
     }

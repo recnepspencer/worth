@@ -3,12 +3,12 @@
 //! streamed over `worth-net` within its 16 KiB frame cap and driven by a
 //! declared `Draft::schedule` + commit trigger.
 use super::{
-    keys::Unsealed,
+    keys::{KeyCustody, Unsealed},
     ledger::Chain,
-    program::{Identity, IdentityStore, PublishWatermark},
+    program::{Identity, IdentityStore},
     records::{
-        AllWatermarks, ReconcileStanding, RevocationEntry, RevocationWatermark, Watermark,
-        SIGNED_DELTA_BYTES,
+        AllWatermarks, Counter, GovCounter, GovRevocationEntry, KeyRing, ReconcileStanding,
+        RevocationEntry, RevocationWatermark, SigningKey, Watermark, SIGNED_DELTA_BYTES,
     },
     IdentityHome,
 };
@@ -18,9 +18,9 @@ use crate::{
 };
 use std::time::Duration;
 use worth_net::{ProjectionStream, WorthNetServer};
-use worth_query_decl::lowering::Writes;
+use worth_query_decl::lowering::{Reads, Writes};
 use worth_query_decl::{InlineBytes, ScopeKey, Timestamp};
-use worth_query_host::{Draft, TickSpan};
+use worth_query_host::{Draft, Run, TickSpan};
 use worth_query_ops::{
     DriverOutcome, HomeWorker, HomeWorkerBuilder, MissedTicks, OpsDraftAdvancedExt,
     ReconcileOutcome, RecordKey, Temporal,
@@ -85,12 +85,38 @@ impl IdentityWorker {
     }
 }
 
-/// Collects all live expiring [`RevocationEntry`] rows in `w` as of `cutoff`
-/// so expiry filtering and signed `issued_at` share one consistent timestamp.
+fn push_revocation_entry(
+    entry_bytes: &[u8],
+    sign_outs: u64,
+    families: &mut Vec<[u8; 16]>,
+    cutoffs: &mut Vec<PrincipalCutoff>,
+) {
+    match entry_bytes.split_first() {
+        Some((&b'f', rest)) if rest.len() == 16 => {
+            if let Ok(id) = <[u8; 16]>::try_from(rest) {
+                families.push(id);
+            }
+        }
+        Some((&b'p', principal)) => {
+            cutoffs.push(PrincipalCutoff {
+                principal_key: principal.into(),
+                sign_outs,
+            });
+        }
+        _ => {}
+    }
+}
+
+/// Collects all live expiring action & governance revocation entries in `w`
+/// as of `cutoff` so expiry filtering and signed `issued_at` share one
+/// consistent timestamp.
 fn collect_entries<A>(
     w: &mut Draft<'_, IdentityStore, A>,
     cutoff: Timestamp,
-) -> Result<(Vec<[u8; 16]>, Vec<PrincipalCutoff>), Error> {
+) -> Result<(Vec<[u8; 16]>, Vec<PrincipalCutoff>), Error>
+where
+    A: Reads<RevocationEntry> + Reads<GovRevocationEntry>,
+{
     let mut families = Vec::new();
     let mut cutoffs = Vec::new();
     let mut after: Option<RecordKey> = None;
@@ -98,23 +124,36 @@ fn collect_entries<A>(
         let page =
             w.scan_records::<RevocationEntry>(b"", after.as_ref(), SCAN_BATCH, Some(cutoff))?;
         for (_, row) in page.items {
-            match row.entry.as_bytes().split_first() {
-                Some((&b'f', rest)) if rest.len() == 16 => {
-                    if let Ok(id) = <[u8; 16]>::try_from(rest) {
-                        families.push(id);
-                    }
-                }
-                Some((&b'p', principal)) => {
-                    cutoffs.push(PrincipalCutoff {
-                        principal_key: principal.into(),
-                        sign_outs: row.sign_outs,
-                    });
-                }
-                _ => {}
-            }
+            push_revocation_entry(
+                row.entry.as_bytes(),
+                row.sign_outs,
+                &mut families,
+                &mut cutoffs,
+            );
         }
         match page.next {
             Some(cursor) => after = Some(cursor),
+            None => break,
+        }
+    }
+    let mut after_gov: Option<RecordKey> = None;
+    loop {
+        let page = w.scan_records::<GovRevocationEntry>(
+            b"",
+            after_gov.as_ref(),
+            SCAN_BATCH,
+            Some(cutoff),
+        )?;
+        for (_, row) in page.items {
+            push_revocation_entry(
+                row.entry.as_bytes(),
+                row.sign_outs,
+                &mut families,
+                &mut cutoffs,
+            );
+        }
+        match page.next {
+            Some(cursor) => after_gov = Some(cursor),
             None => break,
         }
     }
@@ -160,7 +199,15 @@ pub(super) fn publish_in<A>(
     now: Timestamp,
 ) -> Result<Vec<SignedRevocationDelta>, Error>
 where
-    A: Writes<super::records::Counter> + Writes<Watermark>,
+    A: Reads<KeyRing>
+        + Reads<SigningKey>
+        + Reads<RevocationEntry>
+        + Reads<GovRevocationEntry>
+        + Reads<Counter>
+        + Reads<GovCounter>
+        + Reads<Watermark>
+        + Writes<Counter>
+        + Writes<Watermark>,
 {
     let keys = unsealed.keys(w)?;
     let (families, cutoffs) = collect_entries(w, now)?;
@@ -169,7 +216,7 @@ where
     let keys_overhead = (active_kids.len() + retired_kids.len()) * 36;
     let chunks = pack_pages(families, cutoffs, keys_overhead);
     let page_count = u32::try_from(chunks.len()).map_err(|_| Error::WindowFull)?;
-    let epoch = bump_publish(w)?;
+    let epoch = PUBLISHES.bump_action(w)?;
     let epoch_i64 = i64::try_from(epoch).map_err(|_| Error::WindowFull)?;
     let mut signed_pages = Vec::with_capacity(chunks.len());
     for (idx, (revoked_families, deactivated_principals)) in chunks.into_iter().enumerate() {
@@ -206,32 +253,42 @@ where
     Ok(signed_pages)
 }
 
-fn bump_publish<A>(w: &mut Draft<'_, IdentityStore, A>) -> Result<u64, Error>
-where
-    A: Writes<super::records::Counter>,
-{
-    let n = PUBLISHES.count(w)? + 1;
-    let step = n.to_be_bytes();
-    w.spend_nonce("worth.sso.watermark", &step)?;
-    w.put_record(super::records::Counter {
-        counter: super::records::bytes(&[b"worth.sso.watermark".as_slice(), &[0]].concat())?,
-        count: n,
-    })?;
-    Ok(n)
-}
-
 fn host_err(error: Error) -> worth_query_host::Error {
     worth_query_host::Error::effect_handler(error.to_string())
+}
+
+/// Scheduled & callable action publishing the identity home's signed revocation watermark.
+#[worth_query_host::action(
+    name = "worth.sso.publish_watermark",
+    reads(
+        KeyRing,
+        SigningKey,
+        RevocationEntry,
+        GovRevocationEntry,
+        GovCounter
+    ),
+    writes(Counter, Watermark),
+    schedule,
+    with = KeyCustody
+)]
+pub(crate) fn publish_watermark(
+    w: &mut Draft<'_, IdentityStore, PublishWatermark>,
+    custody: &KeyCustody,
+) -> Result<Vec<SignedRevocationDelta>, worth_query_host::Error> {
+    let now = w.now()?;
+    let unsealed = Unsealed::new(custody.clone());
+    publish_in(w, &unsealed, now).map_err(host_err)
 }
 
 impl IdentityHome {
     /// Signs every live revocation with the keys this home trusts and retired,
     /// publishes all bounded watermark pages, and returns every signed page.
     pub fn publish_watermark_pages(&self) -> Result<Vec<SignedRevocationDelta>, Error> {
-        self.act(|w| {
-            let now = w.now()?;
-            publish_in(w, &self.0.unsealed, now)
-        })
+        Ok(self
+            .session()?
+            .act(Run::fresh(PublishWatermark {}))?
+            .executed()?
+            .0)
     }
 
     /// Signs and publishes the latest revocation watermark (spanning multiple
@@ -253,15 +310,10 @@ impl IdentityHome {
         &self,
         on_error: impl Fn(&worth_query_host::Error) + Send + Sync + 'static,
     ) -> Result<IdentityWorker, Error> {
-        let unsealed = self.0.unsealed.clone();
         let for_effect = self.clone();
         let for_probe = self.clone();
         let worker = HomeWorkerBuilder::new(&self.0.home)
-            .on_schedule::<PublishWatermark>(move |w, _| {
-                let now = w.now()?;
-                publish_in(w, &unsealed, now).map_err(host_err)?;
-                Ok(())
-            })
+            .on_schedule::<PublishWatermark>()
             .on_effect::<ReconcileStanding>(move |_, _| match for_effect.reconcile_bound_apps() {
                 Ok(()) => Ok(DriverOutcome::Completed),
                 Err(_) => Ok(DriverOutcome::Uncertain),

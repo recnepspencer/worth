@@ -1,7 +1,7 @@
 //! A settled row: key fields the engine fills, the callback's open value and
 //! at most one restricted field.
 use crate::attr::Attrs;
-use crate::fields::{emit_row, named_fields, position};
+use crate::fields::{emit_row, named_fields, position, RowMode};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::{DeriveInput, Error, Path, Result};
@@ -47,7 +47,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let roles = Roles::parse(&mut attrs)?;
     attrs.finish("name, version, key(..), witnessed_by(..)")?;
     let mut fields = named_fields(&input, "settled row")?;
-    let row = emit_row(ident, &name, version, &mut fields, true)?;
+    let row = emit_row(ident, &name, version, &mut fields, RowMode::Settled)?;
     let type_of = |at: u16| fields.get(usize::from(at)).map(|field| &field.ty);
     let (keys, shape, args, key) = match &roles {
         Roles::Path(root, terminal) => {

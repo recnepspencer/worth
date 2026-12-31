@@ -11,7 +11,7 @@ use worth_query_decl::{
     Landing, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp, Violation, WorthAction,
     WorthBranch, WorthEntity, WorthNameRole, WorthNamingScheme,
 };
-use worth_query_host::{Draft, Grant, GrantTarget, Home, HomeId, ReviewedHead, Run, Session, MAIN};
+use worth_query_host::{Draft, Grant, GrantTarget, Home, HomeId, ReviewedHead, Run, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt};
 
@@ -157,30 +157,136 @@ impl WorthBranchPolicy for Guarded {
 #[worth(name = "main", policy = Guarded)]
 pub struct Main;
 
+#[derive(Clone, Default)]
+pub struct TwinContext {
+    pub rows: Arc<std::sync::OnceLock<Rows>>,
+    pub stale: Arc<std::sync::OnceLock<(Home<Twin>, worth_query_decl::EntityId, ReviewedHead)>>,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "twin.edit", writes(Note, Ties))]
 pub struct Edit {}
 
-#[derive(WorthAction)]
-#[worth(name = "twin.edit_op", writes(Note, Ties))]
-pub struct EditOp {
-    pub what: BoundedString<64>,
+#[worth_query_host::action(name = "twin.seed_open", writes(Note))]
+pub fn seed_open(
+    d: &mut Draft<'_, Twin, SeedOpen>,
+) -> Result<(EntityRef<Note>, EntityRef<Note>), worth_query_host::Error> {
+    d.in_scope(OPEN);
+    let shown = d.insert(note(1, 100))?;
+    let other = d.insert(note(0, 200))?;
+    d.name_entity(shown, "twin.names", b"open")?;
+    Ok((shown, other))
 }
 
-#[derive(WorthAction)]
-#[worth(name = "twin.about", writes(Note, Ties))]
-pub struct AboutOp {
-    pub target: EntityRef<Note>,
+#[worth_query_host::action(name = "twin.seed_hidden", writes(Note))]
+pub fn seed_hidden(
+    d: &mut Draft<'_, Twin, SeedHidden>,
+) -> Result<EntityRef<Note>, worth_query_host::Error> {
+    d.in_scope(SEALED);
+    let hidden = d.insert(note(3, HIDDEN_CODE))?;
+    d.name_entity(hidden, "twin.names", HIDDEN_NAME)?;
+    Ok(hidden)
 }
 
-#[derive(WorthAction)]
-#[worth(name = "twin.review", writes(Note), basis = reviewed)]
-pub struct Review {}
+#[worth_query_host::action(name = "twin.setup_label", writes(Note::LABEL))]
+pub fn setup_label(
+    d: &mut Draft<'_, Twin, SetupLabel>,
+    target: EntityRef<Note>,
+    label: i64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(target, Note::LABEL, label)
+}
+
+#[worth_query_host::action(name = "twin.setup_sealed", writes(Note, Ties))]
+pub fn setup_sealed(
+    d: &mut Draft<'_, Twin, SetupSealed>,
+    mode: u8,
+    hidden: EntityRef<Note>,
+    shown: EntityRef<Note>,
+) -> Result<(), worth_query_host::Error> {
+    match mode {
+        0 => Ok(()),
+        1 => d.set(hidden, Note::SALARY, 41),
+        2 => d.set(hidden, Note::LABEL, ALARM),
+        3 => d.set(hidden, Note::LABEL, FREEZE),
+        4 => {
+            d.set(hidden, Note::POINTS_TO, Some(shown))?;
+            d.relate::<Ties>(hidden, shown)
+        }
+        5 => d.delete(hidden),
+        _ => Ok(()),
+    }
+}
+
+#[worth_query_host::action(
+    name = "twin.edit_op",
+    writes(Note, Ties),
+    with = TwinContext
+)]
+pub fn edit_op(
+    d: &mut Draft<'_, Twin, EditOp>,
+    ctx: &TwinContext,
+    what: BoundedString<64>,
+) -> Result<(), worth_query_host::Error> {
+    if what.as_str() == "expect a moved head" {
+        let (home, clerk_id, stale) = ctx
+            .stale
+            .get()
+            .ok_or_else(worth_query_host::Error::live_closed)?;
+        let clerk = home.session(*clerk_id)?;
+        clerk
+            .act(Run::reviewed(
+                stale,
+                worth_query_host::RunKey::unbounded([8; 32]),
+                Review {},
+            ))?
+            .executed()?;
+        return Ok(());
+    }
+    let rows = *ctx
+        .rows
+        .get()
+        .ok_or_else(worth_query_host::Error::live_closed)?;
+    super::requests::apply(d, what.as_str(), rows)
+}
+
+#[worth_query_host::action(
+    name = "twin.about",
+    as = AboutOp,
+    subject = target,
+    writes(Note, Ties),
+    with = TwinContext
+)]
+pub fn about_op(
+    d: &mut Draft<'_, Twin, AboutOp>,
+    ctx: &TwinContext,
+    target: EntityRef<Note>,
+) -> Result<(), worth_query_host::Error> {
+    let _ = target;
+    let rows = *ctx
+        .rows
+        .get()
+        .ok_or_else(worth_query_host::Error::live_closed)?;
+    d.set(rows.other, Note::LABEL, 6)
+}
+
+#[worth_query_host::action(
+    name = "twin.review",
+    writes(Note),
+    basis = reviewed
+)]
+pub fn review(_d: &mut Draft<'_, Twin, Review>) -> Result<(), worth_query_host::Error> {
+    Err(worth_query_host::Error::live_closed())
+}
 
 worth_program! {
     pub struct Twin;
     name: "twin",
-    declare: [NoAlarm, Guarded, Main, Note, Edit, EditOp, AboutOp, Review, Names, Ties],
+    resources: [TwinContext],
+    declare: [
+        NoAlarm, Guarded, Main, Note, Edit, SeedOpen, SeedHidden, SetupLabel, SetupSealed,
+        EditOp, AboutOp, Review, Names, Ties,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
 }
 
@@ -226,9 +332,6 @@ pub struct Rows {
 pub struct World {
     pub home: Home<Twin>,
     pub rows: Rows,
-    /// A head every home has since moved past.
-    pub stale: ReviewedHead,
-    pub clerk: Session<Twin>,
 }
 
 pub fn note(label: i64, code: i64) -> Note {
@@ -242,16 +345,6 @@ pub fn note(label: i64, code: i64) -> Note {
     }
 }
 
-pub fn edit<R>(
-    session: &Session<Twin>,
-    mut write: impl FnMut(&mut Draft<'_, Twin, Edit>) -> Result<R, worth_query_host::Error>,
-) -> Test<R> {
-    let acted = session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-        write(draft)
-    })?;
-    Ok(acted.executed()?.0)
-}
-
 /// Homes alike in every row the clerk reads; `sealed` says what the teller
 /// left in the partition the clerk cannot.
 pub fn world(sealed: Sealed) -> Test<World> {
@@ -259,8 +352,10 @@ pub fn world(sealed: Sealed) -> Test<World> {
     let home = HomeId::from_bytes([8; 16]);
     let config = HomeConfig::new(home, clock, CursorKey::new([4; 32]))
         .birth_key(crate::suite::paired_key()?);
+    let ctx = TwinContext::default();
     let (home, _) =
         worth_query_open::HomeBuilder::<Twin>::new(RamMedia::new(&RamDisk::new()), config)
+            .provide(ctx.clone())
             .open()?;
     let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
     let teller = home.govern(|tx| tx.set_principal(b"teller", true))?.0;
@@ -282,47 +377,43 @@ pub fn world(sealed: Sealed) -> Test<World> {
         home.govern(|tx| tx.grant(&Grant::allow(id, who, Rights::of(rights), target)))?;
     }
     let keeper = home.session(teller)?;
-    let (shown, other) = edit(&keeper, |d| {
-        d.in_scope(OPEN);
-        let shown = d.insert(note(1, 100))?;
-        let other = d.insert(note(0, 200))?;
-        d.name_entity(shown, "twin.names", b"open")?;
-        Ok((shown, other))
-    })?;
-    let clerk = home.session(clerk)?;
-    let stale = *clerk.durable_shown()?.head();
-    edit(&keeper, |d| d.set(other, Note::LABEL, 2))?;
+    let (shown, other) = keeper.act(Run::fresh(SeedOpen {}))?.executed()?.0;
+    let clerk_sess = home.session(clerk)?;
+    let stale = *clerk_sess.durable_shown()?.head();
+    keeper
+        .act(Run::fresh(SetupLabel {
+            target: other,
+            label: 2,
+        }))?
+        .executed()?;
     let hidden = if sealed == Sealed::Absent {
         // The shared birth key lets us ask for the same ID even when the row is absent.
         world(Sealed::Plain)?.rows.hidden
     } else {
-        edit(&keeper, |d| {
-            d.in_scope(SEALED);
-            let hidden = d.insert(note(3, HIDDEN_CODE))?;
-            d.name_entity(hidden, "twin.names", HIDDEN_NAME)?;
-            Ok(hidden)
-        })?
+        keeper.act(Run::fresh(SeedHidden {}))?.executed()?.0
     };
-    edit(&keeper, |d| match sealed {
-        Sealed::Absent => Ok(()),
-        Sealed::Plain => d.set(hidden, Note::SALARY, 41),
-        Sealed::Alarmed => d.set(hidden, Note::LABEL, ALARM),
-        Sealed::Frozen => d.set(hidden, Note::LABEL, FREEZE),
-        Sealed::Linked => {
-            d.set(hidden, Note::POINTS_TO, Some(shown))?;
-            d.relate::<Ties>(hidden, shown)
-        }
-        Sealed::Erased => d.delete(hidden),
-    })?;
+    let mode = match sealed {
+        Sealed::Absent => 0,
+        Sealed::Plain => 1,
+        Sealed::Alarmed => 2,
+        Sealed::Frozen => 3,
+        Sealed::Linked => 4,
+        Sealed::Erased => 5,
+    };
+    keeper
+        .act(Run::fresh(SetupSealed {
+            mode,
+            hidden,
+            shown,
+        }))?
+        .executed()?;
     let rows = Rows {
         shown,
         other,
         hidden,
     };
-    Ok(World {
-        home,
-        rows,
-        stale,
-        clerk,
-    })
+    ctx.rows.get_or_init(|| rows);
+    ctx.stale.get_or_init(|| (home.clone(), clerk, stale));
+    let _ = clerk_sess;
+    Ok(World { home, rows })
 }

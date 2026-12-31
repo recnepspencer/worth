@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
-use worth_query_host::{Acted, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{
+    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN,
+};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{OpsCommittedExt, OpsReadExt, PairQuery};
 
@@ -87,16 +89,92 @@ pub struct EquivStep {
 #[worth(name = "equiv.order", subject = EquivStep, output = u64, rank = EquivStep::POSITION, owner = EquivStep::ROUTE, reads(EquivStep::POSITION))]
 pub struct StepOrder;
 
-#[derive(WorthAction)]
-#[worth(name = "equiv.edit", writes(EquivPart))]
-pub struct EquivEdit {}
+#[derive(Clone, Copy, WorthBinaryValue)]
+#[worth(name = "equiv.placed")]
+pub struct PlacedPart {
+    pub scope_b: bool,
+    pub at: CanonicalF64,
+    pub load: i64,
+    pub cost: i64,
+}
+
+#[worth_query_host::action(name = "equiv.seed_500", writes(EquivPart))]
+pub fn seed_five_hundred(
+    d: &mut Draft<'_, EquivProgram, SeedFiveHundred>,
+) -> Result<Vec<EntityRef<EquivPart>>, Error> {
+    let mut ids = Vec::with_capacity(250);
+    for i in 0..250usize {
+        let scope = if i % 2 == 0 { SCOPE_A } else { SCOPE_B };
+        let x = if i < 20 {
+            (i / 2) as f64 * 10.0
+        } else {
+            (i as f64) * 10.0
+        };
+        let id = d.in_scope(scope).insert(EquivPart {
+            area: box_at(x, 0.0, 0.0, 1.0),
+            load: i as i64 + 1,
+            cost: (i as i64) * 3,
+            doubled: 0,
+        })?;
+        ids.push(id);
+    }
+    Ok(ids)
+}
+
+#[worth_query_host::action(name = "equiv.seed_placed", writes(EquivPart))]
+pub fn seed_placed(
+    d: &mut Draft<'_, EquivProgram, SeedPlaced>,
+    placed: BoundedVec<PlacedPart, 16>,
+) -> Result<Vec<EntityRef<EquivPart>>, Error> {
+    placed
+        .as_slice()
+        .iter()
+        .map(|p| {
+            let scope = if p.scope_b { SCOPE_B } else { SCOPE_A };
+            d.in_scope(scope).insert(EquivPart {
+                area: box_at(p.at.to_f64(), 0.0, 0.0, 1.0),
+                load: p.load,
+                cost: p.cost,
+                doubled: 0,
+            })
+        })
+        .collect()
+}
+
+#[worth_query_host::action(name = "equiv.mutate_500", writes(EquivPart))]
+pub fn mutate_five_hundred(
+    d: &mut Draft<'_, EquivProgram, MutateFiveHundred>,
+    a: EntityRef<EquivPart>,
+    b: EntityRef<EquivPart>,
+    c: EntityRef<EquivPart>,
+) -> Result<(), Error> {
+    d.set(a, EquivPart::LOAD, 777)?;
+    d.set(b, EquivPart::AREA, box_at(10.0, 0.0, 0.0, 1.0))?;
+    d.set(c, EquivPart::LOAD, 999)
+}
+
+#[worth_query_host::action(name = "equiv.commit_lean", writes(EquivPart))]
+pub fn commit_lean(
+    d: &mut Draft<'_, EquivProgram, CommitLean>,
+    edited: EntityRef<EquivPart>,
+    leaving: EntityRef<EquivPart>,
+    entering: EntityRef<EquivPart>,
+    away: SpatialBox<3>,
+    there: SpatialBox<3>,
+) -> Result<(), Error> {
+    d.set(edited, EquivPart::LOAD, 5)?;
+    d.set(leaving, EquivPart::AREA, away)?;
+    d.set(entering, EquivPart::AREA, there)
+}
 
 worth_program! {
     pub struct EquivProgram;
     name: "equiv.program",
 
-
-    declare: [CheckClash, EquivAreas, EquivPart, EquivRoute, EquivStep, EquivClash, QuadLoad, StepOrder, EquivEdit],
+    declare: [
+        CheckClash, EquivAreas, EquivPart, EquivRoute, EquivStep, EquivClash,
+        QuadLoad, StepOrder, SeedFiveHundred, SeedPlaced, MutateFiveHundred, CommitLean,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -243,28 +321,10 @@ fn warm_and_post_checkpoint_commits_match_across_five_hundred_derived_nodes_regi
     // 250 entities * 2 derived producers (`doubled` + `QuadLoad`) = 500 derived nodes,
     // plus overlapping spatial boxes creating region reads and settled pairs.
     let seed = |sess: &Session<EquivProgram>| -> Vec<EntityRef<EquivPart>> {
-        sess.act(Run::fresh(sess.principal(), EquivEdit {}), |d, _| {
-            let mut ids = Vec::with_capacity(250);
-            for i in 0..250usize {
-                let scope = if i % 2 == 0 { SCOPE_A } else { SCOPE_B };
-                let x = if i < 20 {
-                    (i / 2) as f64 * 10.0
-                } else {
-                    (i as f64) * 10.0
-                };
-                let id = d.in_scope(scope).insert(EquivPart {
-                    area: box_at(x, 0.0, 0.0, 1.0),
-                    load: i as i64 + 1,
-                    cost: (i as i64) * 3,
-                    doubled: 0,
-                })?;
-                ids.push(id);
-            }
-            Ok(ids)
-        })
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+        sess.act(Run::fresh(SeedFiveHundred {}))
+            .and_then(Acted::executed)
+            .unwrap()
+            .0
     };
 
     let warm_ids = seed(&warm_sess);
@@ -296,12 +356,11 @@ fn warm_and_post_checkpoint_commits_match_across_five_hundred_derived_nodes_regi
     cold_pair.lock().unwrap().clear();
 
     let mutate = |sess: &Session<EquivProgram>, ids: &[EntityRef<EquivPart>]| {
-        sess.act(Run::fresh(sess.principal(), EquivEdit {}), |d, _| {
-            d.set(ids[0], EquivPart::LOAD, 777)?;
-            d.set(ids[30], EquivPart::AREA, box_at(10.0, 0.0, 0.0, 1.0))?;
-            d.set(ids[199], EquivPart::LOAD, 999)?;
-            Ok(())
-        })
+        sess.act(Run::fresh(MutateFiveHundred {
+            a: ids[0],
+            b: ids[30],
+            c: ids[199],
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .1

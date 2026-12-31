@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_ops::OpsDraftAdvancedExt;
 
 #[test]
 fn missing_or_duplicate_calculations_refuse_open() {
@@ -20,24 +19,14 @@ fn both_prefixes_and_the_final_group_share_one_closed_answer() {
     let home = open(&disk);
     let who = principal(&home, "writer", OWNER);
     let s = home.session(who).unwrap();
-    let ((book, first, second, readers), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let book = d.insert(Book {
-                basis: 1,
-                refresh: 0,
-            })?;
-            let mut step = |position, amount| {
-                d.insert(Step {
-                    book,
-                    position,
-                    amount,
-                })
-            };
-            step(0, 10)?;
-            Ok((book, step(1, 2)?, step(2, 3)?, [step(10, 0)?, step(11, 0)?]))
-        })
+    let (out, _) = s
+        .act(Run::fresh(Edit::one(BalanceOp::SeedIsolationMain)))
         .and_then(Acted::executed)
         .unwrap();
+    let book = out.books[0];
+    let first = out.steps[1];
+    let second = out.steps[2];
+    let readers = [out.steps[3], out.steps[4]];
     let check = |home: &Home<Ledger>, expected, attempts| {
         let pin = home.session(who).unwrap().pin().unwrap();
         for reader in readers {
@@ -60,41 +49,51 @@ fn both_prefixes_and_the_final_group_share_one_closed_answer() {
         );
     };
     check(&home, 23, 1);
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(first, Step::AMOUNT, 4)
-    })
+    s.act(Run::fresh(Edit::one(BalanceOp::SetStepAmount {
+        step: first,
+        amount: 4,
+    })))
     .and_then(Acted::executed)
     .unwrap();
     check(&home, 27, 2);
-    let (third, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(Step {
-                book,
-                position: 3,
-                amount: 5,
-            })
-        })
+    let (out, _) = s
+        .act(Run::fresh(Edit::one(BalanceOp::InsertStep {
+            book,
+            position: 3,
+            amount: 5,
+        })))
         .and_then(Acted::executed)
         .unwrap();
+    let third = out.steps[0];
     check(&home, 47, 3);
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(second, Step::AMOUNT, 5)?;
-        d.set(third, Step::AMOUNT, 3)
-    })
+    s.act(Run::fresh(Edit::ops(vec![
+        BalanceOp::SetStepAmount {
+            step: second,
+            amount: 5,
+        },
+        BalanceOp::SetStepAmount {
+            step: third,
+            amount: 3,
+        },
+    ])))
     .and_then(Acted::executed)
     .unwrap();
     check(&home, 45, 4);
-    s.act(Run::fresh(who, Edit {}), |d, _| d.delete(third))
+    s.act(Run::fresh(Edit::one(BalanceOp::DeleteStep { step: third })))
         .and_then(Acted::executed)
         .unwrap();
     check(&home, 33, 5);
-    s.act(Run::fresh(who, Edit {}), |d, _| d.set(book, Book::BASIS, 2))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(Edit::one(BalanceOp::SetBookBasis {
+        book,
+        basis: 2,
+    })))
+    .and_then(Acted::executed)
+    .unwrap();
     check(&home, 66, 6);
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(book, Book::REFRESH, 1)
-    })
+    s.act(Run::fresh(Edit::one(BalanceOp::SetBookRefresh {
+        book,
+        refresh: 1,
+    })))
     .and_then(Acted::executed)
     .unwrap();
     check(&home, 66, 6);
@@ -108,9 +107,10 @@ fn both_prefixes_and_the_final_group_share_one_closed_answer() {
         .diagnostics()
         .settlement_stats::<Review>(None)
         .unwrap();
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(book, Book::REFRESH, 2)
-    })
+    s.act(Run::fresh(Edit::one(BalanceOp::SetBookRefresh {
+        book,
+        refresh: 2,
+    })))
     .and_then(Acted::executed)
     .unwrap();
     assert_eq!(
@@ -125,27 +125,32 @@ fn both_prefixes_and_the_final_group_share_one_closed_answer() {
         2
     );
     check(&home, 66, 0);
-    s.act(Run::fresh(who, Edit {}), |d, _| d.set(book, Book::BASIS, 0))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(Edit::one(BalanceOp::SetBookBasis {
+        book,
+        basis: 0,
+    })))
+    .and_then(Acted::executed)
+    .unwrap();
     check(&home, 0, 1);
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(book, Book::REFRESH, 3)
-    })
+    s.act(Run::fresh(Edit::one(BalanceOp::SetBookRefresh {
+        book,
+        refresh: 3,
+    })))
     .and_then(Acted::executed)
     .unwrap();
     check(&home, 0, 1);
     let head = s.pin().unwrap().commit();
-    let cancel = worth_query_ops::CancellationSource::new();
-    cancel.cancel();
     let error = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.limit_settlement(
-                super::super::fixture::budget(1 << 20, 1 << 20),
-                cancel.token(),
-            );
-            d.set(book, Book::BASIS, 5)
-        })
+        .act(Run::fresh(Edit {
+            limit_units: Some(1 << 20),
+            limit_bytes: Some(1 << 20),
+            cancel: true,
+            ops: worth_query_decl::BoundedVec::new(vec![BalanceOp::SetBookBasis {
+                book,
+                basis: 5,
+            }])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap_err();
     assert_eq!(
@@ -157,13 +162,16 @@ fn both_prefixes_and_the_final_group_share_one_closed_answer() {
     let mut stopped = 0;
     for _ in 1..=2 {
         let err = s
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                d.limit_settlement(
-                    super::super::fixture::budget(1 << 20, 1 << 20),
-                    worth_query_ops::CancellationSource::new().token(),
-                );
-                d.set(book, Book::BASIS, 99)
-            })
+            .act(Run::fresh(Edit {
+                limit_units: Some(1 << 20),
+                limit_bytes: Some(1 << 20),
+                cancel: false,
+                ops: worth_query_decl::BoundedVec::new(vec![BalanceOp::SetBookBasis {
+                    book,
+                    basis: 99,
+                }])
+                .unwrap(),
+            }))
             .and_then(Acted::executed)
             .unwrap_err();
         assert!(
@@ -208,25 +216,11 @@ fn equal_inputs_are_isolated_by_owner_and_forgotten_on_withdrawal() {
     let home = open(&RamDisk::new());
     let who = principal(&home, "writer", OWNER);
     let s = home.session(who).unwrap();
-    let base = |book| Step {
-        book,
-        position: 0,
-        amount: 8,
-    };
-    let ((left, right, id), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let mut book = || {
-                d.insert(Book {
-                    basis: 2,
-                    refresh: 0,
-                })
-            };
-            let (left, right) = (book()?, book()?);
-            d.insert(base(right))?;
-            Ok((left, right, d.insert(base(left))?))
-        })
+    let (out, _) = s
+        .act(Run::fresh(Edit::one(BalanceOp::SeedTwoBooks)))
         .and_then(Acted::executed)
         .unwrap();
+    let (left, right, id) = (out.books[0], out.books[1], out.steps[0]);
     let check = |expected, attempts| {
         let pin = s.pin().unwrap();
         let value = |book| {
@@ -246,13 +240,17 @@ fn equal_inputs_are_isolated_by_owner_and_forgotten_on_withdrawal() {
         );
     };
     check(Some(16), 2);
-    s.act(Run::fresh(who, Edit {}), |d, _| d.delete(id))
+    s.act(Run::fresh(Edit::one(BalanceOp::DeleteStep { step: id })))
         .and_then(Acted::executed)
         .unwrap();
     check(None, 2);
-    s.act(Run::fresh(who, Edit {}), |d, _| d.insert(base(left)))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(Edit::one(BalanceOp::InsertStep {
+        book: left,
+        position: 0,
+        amount: 8,
+    })))
+    .and_then(Acted::executed)
+    .unwrap();
     check(Some(16), 3);
 }
 
@@ -286,26 +284,12 @@ fn each_rank_and_group_pays_once_for_one_execution_under_both_policies() {
             .0;
         let who = principal(&home, "writer", OWNER);
         let s = home.session(who).unwrap();
-        let ((book, readers), _) = s
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                let book = d.insert(Book {
-                    basis: 1,
-                    refresh: 0,
-                })?;
-                let mut step = |position, amount| {
-                    d.insert(Step {
-                        book,
-                        position,
-                        amount,
-                    })
-                };
-                step(0, 10)?;
-                step(1, 2)?;
-                step(2, 3)?;
-                Ok((book, [step(10, 0)?, step(11, 0)?]))
-            })
+        let (out, _) = s
+            .act(Run::fresh(Edit::one(BalanceOp::SeedIsolationMain)))
             .and_then(Acted::executed)
             .unwrap();
+        let book = out.books[0];
+        let readers = [out.steps[3], out.steps[4]];
         let pin = s.pin().unwrap();
         for reader in readers {
             assert_eq!(pin.output::<Review>(reader).unwrap(), Some(23));

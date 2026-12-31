@@ -1,32 +1,24 @@
 use super::bank::*;
-use bank_program::{Notify, Update};
+use bank_program::{BoundedString, Notify, RatesHook, ScheduleRates};
 use std::{
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        mpsc, Arc,
-    },
+    sync::{atomic::Ordering, mpsc, Arc},
     time::Duration,
 };
 use worth_net::*;
-use worth_query_host::{Error as HostError, Run, TickSpan, MAIN};
-use worth_query_ops::OpsDraftExt;
+use worth_query_host::{Run, MAIN};
 use worth_query_ops::{
-    Dispatch, DriverOutcome, EffectDriver, EffectIntent, IdempotencyKey, MissedTicks, Probe,
-    ReconcileOutcome, Temporal,
+    Dispatch, DriverOutcome, EffectDriver, EffectIntent, IdempotencyKey, Probe, ReconcileOutcome,
 };
 
-fn schedule(w: &World, name: &[u8], at: u64) -> Test {
+fn schedule(w: &World, name: &str, at: u64) -> Test {
     w.home
         .session(w.author)?
-        .act(Run::fresh(w.author, Update {}), |d, _| {
-            d.schedule::<Update>(
-                name,
-                Temporal::Interval {
-                    period: TickSpan::new(at).unwrap_or(TickSpan::ONE),
-                    missed: MissedTicks::CatchUpAll,
-                },
-            )
-        })?
+        .act(Run::fresh(ScheduleRates {
+            name: BoundedString::new(name)?,
+            at_tick: None,
+            interval_micros: Some(at),
+            catch_up_all: true,
+        }))?
         .executed()?;
     Ok(())
 }
@@ -34,11 +26,10 @@ fn schedule(w: &World, name: &[u8], at: u64) -> Test {
 #[test]
 fn earlier_schedule_wakes_listener_without_network_activity() -> Test {
     let (tx, rx) = mpsc::channel();
-    let w = World::with_handler(move |_| {
-        let _result = tx.send(());
-        Ok(())
-    })?;
-    schedule(&w, b"late", 60_000_000)?;
+    let hook = RatesHook::default();
+    *hook.notify.lock().map_err(|_| "lock")? = Some(tx);
+    let w = World::with_hook(hook)?;
+    schedule(&w, "late", 60_000_000)?;
     let mut daemon = WorthNetDaemon::new(w.server(&Keys::new()?, &Keys::new()?, b"reader")?)?;
     assert!(!daemon.pump()?);
     let clock = w.clock.clone();
@@ -59,7 +50,7 @@ fn earlier_schedule_wakes_listener_without_network_activity() -> Test {
     ready.shutdown(std::net::Shutdown::Write)?;
     let worker = std::thread::spawn(move || daemon.serve(listener));
     assert_eq!(std::io::Read::read(&mut ready, &mut [0])?, 0);
-    schedule(&w, b"early", 1_000_000)?;
+    schedule(&w, "early", 1_000_000)?;
     // The daemon can contend with the subscription's tick and start its
     // backoff after the clock advances. Keep the five-second wait bounded.
     let step = Duration::from_millis(250);
@@ -79,29 +70,13 @@ fn earlier_schedule_wakes_listener_without_network_activity() -> Test {
 
 #[test]
 fn schedule_conflict_and_handler_failure_back_off_without_losing_subscriber() -> Test {
-    let count = Arc::new(AtomicUsize::new(0));
-    let called = count.clone();
-    let target = Arc::new(std::sync::OnceLock::new());
-    let row = target.clone();
     let (read_ready, read_wait) = mpsc::channel();
     let (written, changed) = mpsc::channel();
-    let changed = std::sync::Mutex::new(changed);
-    let w = World::with_handler(move |draft| match called.fetch_add(1, Ordering::SeqCst) {
-        0 => {
-            let row = *row.get().ok_or_else(HostError::live_closed)?;
-            let _snapshot = draft.read_field(row, bank_program::Account::BALANCE)?;
-            read_ready.send(()).map_err(|_| HostError::live_closed())?;
-            changed
-                .lock()
-                .map_err(|_| HostError::live_closed())?
-                .recv_timeout(Duration::from_secs(5))
-                .map_err(|_| HostError::live_closed())?;
-            Ok(())
-        }
-        1 => Err(HostError::undeclared("test handler")),
-        _ => Ok(()),
-    })?;
-    target.set(w.row).map_err(|_| "duplicate target")?;
+    let hook = RatesHook::default();
+    let count = hook.calls.clone();
+    *hook.fail_on_call.lock().map_err(|_| "lock")? = Some(1);
+    let w = World::with_hook(hook.clone())?;
+    *hook.pause_on_call.lock().map_err(|_| "lock")? = Some((0, w.row, read_ready, changed));
     let (server, client) = (Keys::new()?, Keys::new()?);
     let mut d = WorthNetDaemon::new(w.server(&server, &client, b"reader")?)?;
     let (tx, rx) = mpsc::channel();
@@ -109,7 +84,7 @@ fn schedule_conflict_and_handler_failure_back_off_without_losing_subscriber() ->
         let _result = tx.send(e.is_conflict());
     });
     let (id, mut c, _) = open(d.server(), &server, &client, None)?;
-    schedule(&w, b"due", 1_000_000)?;
+    schedule(&w, "due", 1_000_000)?;
     assert!(!d.pump()?);
     w.clock.advance(Duration::from_secs(1))?;
     std::thread::scope(|scope| -> Test {
@@ -171,9 +146,11 @@ fn bounded_driver_settles_and_reconciles_by_key_without_resending() -> Test {
     let session = w.home.session(w.author)?;
     for sequence in 0..17u64 {
         session
-            .act(Run::fresh(w.row, Notify {}), |draft, _| {
-                draft.send(&bank_program::AlertOne { sequence })
-            })?
+            .act(Run::fresh(Notify {
+                account: w.row,
+                alert_one: Some(sequence),
+                alert_two: None,
+            }))?
             .executed()?;
     }
     let ledger = &w.home;
@@ -241,9 +218,11 @@ fn a_driver_that_panics_stops_the_daemon_instead_of_losing_its_send() -> Test {
     assert!(!d.pump()?);
     w.home
         .session(w.author)?
-        .act(Run::fresh(w.row, Notify {}), |draft, _| {
-            draft.send(&bank_program::AlertOne { sequence: 0 })
-        })?
+        .act(Run::fresh(Notify {
+            account: w.row,
+            alert_one: Some(0),
+            alert_two: None,
+        }))?
         .executed()?;
     for _ in 0..8 {
         match d.pump() {
@@ -261,14 +240,11 @@ fn a_driver_that_panics_stops_the_daemon_instead_of_losing_its_send() -> Test {
 
 #[test]
 fn an_unattended_interval_catches_up_once_when_the_daemon_restarts() -> Test {
-    let entries = Arc::new(AtomicUsize::new(0));
-    let seen = entries.clone();
-    let w = World::with_handler(move |_| {
-        seen.fetch_add(1, Ordering::SeqCst);
-        Ok(())
-    })?;
+    let hook = RatesHook::default();
+    let entries = hook.calls.clone();
+    let w = World::with_hook(hook)?;
     let (server, device) = (Keys::new()?, Keys::new()?);
-    schedule(&w, b"offline", 1_000_000)?;
+    schedule(&w, "offline", 1_000_000)?;
     let mut first = WorthNetDaemon::new(w.server(&server, &device, b"reader")?)?;
     assert!(!first.pump()?);
     drop(first);
@@ -284,7 +260,7 @@ fn an_unattended_interval_catches_up_once_when_the_daemon_restarts() -> Test {
 #[test]
 fn an_activation_callback_can_retry_without_waiting_on_its_own_tick() -> Test {
     let w = World::new()?;
-    schedule(&w, b"activate", 1_000_000)?;
+    schedule(&w, "activate", 1_000_000)?;
     let home = w.home.clone();
     let (tx, rx) = mpsc::channel();
     let _work = worth_query_ops::OpsHome::new(&w.home).home_work(move || {
@@ -301,15 +277,11 @@ fn an_activation_callback_can_retry_without_waiting_on_its_own_tick() -> Test {
 
 #[test]
 fn a_publication_cannot_shorten_backoff_after_a_timer_fires() -> Test {
-    let count = Arc::new(AtomicUsize::new(0));
-    let attempts = count.clone();
-    let w = World::with_handler(move |_| {
-        if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
-            return Err(HostError::undeclared("handler"));
-        }
-        Ok(())
-    })?;
-    schedule(&w, b"timer", 1_000_000)?;
+    let hook = RatesHook::default();
+    let count = hook.calls.clone();
+    *hook.fail_on_call.lock().map_err(|_| "lock")? = Some(0);
+    let w = World::with_hook(hook)?;
+    schedule(&w, "timer", 1_000_000)?;
     let mut d = WorthNetDaemon::new(w.server(&Keys::new()?, &Keys::new()?, b"reader")?)?;
     assert!(!d.pump()?);
     assert!(!d.pump()?);

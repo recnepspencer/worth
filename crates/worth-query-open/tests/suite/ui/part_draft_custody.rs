@@ -12,7 +12,7 @@ fn attempt(
 ) {
     let mut draft = parent.part::<Model>();
     let _ = draft.name_entity(id, "other.names", b"birth");
-    let _ = draft.rename(names);
+    let _ = draft.rename::<Body>(names);
     let _ = draft.spend_nonce("app", b"nonce");
     let _ = draft.schedule::<Edit>(b"app", when);
     let _ = draft.unschedule(b"app");

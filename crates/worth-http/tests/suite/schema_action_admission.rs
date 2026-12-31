@@ -9,9 +9,11 @@ use serde::Serialize;
 use worth_http::{ActionCodec, HttpLimits, WorthHttpRouter, WorthHttpServer};
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
-    Rights, ScopeKey, Timestamp, WorthAction, WorthEntity,
+    Rights, ScopeKey, Timestamp, WorthEntity,
 };
-use worth_query_host::{Grant, GrantTarget, HomeId, Run, SnapshotRead, MAIN};
+use worth_query_host::{
+    Draft, Error as HostError, Grant, GrantTarget, HomeId, Run, SnapshotRead, MAIN,
+};
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::bank::{caller, request, Test};
@@ -38,20 +40,55 @@ struct Note {
     tag: Option<BoundedString<16>>,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "schema_http.update_note", writes(Note))]
-struct UpdateNote {
+#[worth_query_host::action(
+    name = "schema_http.update_note",
+    subject = target,
+    writes(Note)
+)]
+fn update_note(
+    d: &mut Draft<'_, Notes, UpdateNote>,
     target: EntityRef<Note>,
     label: BoundedString<32>,
     revision: u32,
     delta: i64,
     active: bool,
     tag: Option<BoundedString<16>>,
+) -> Result<UpdateOut, HostError> {
+    let current = d
+        .get_row(target)?
+        .ok_or_else(|| HostError::not_found_entity(target.id()))?;
+    let next_count = current.note_count + delta;
+    d.set(target, Note::LABEL, label)?;
+    d.set(target, Note::REVISION, revision)?;
+    d.set(target, Note::NOTE_COUNT, next_count)?;
+    d.set(target, Note::ACTIVE, active)?;
+    d.set(target, Note::TAG, tag)?;
+    Ok(UpdateOut {
+        revision,
+        note_count: next_count,
+        active,
+    })
 }
 
-#[derive(WorthAction)]
-#[worth(name = "schema_http.seed", writes(Note))]
-struct Seed {}
+#[worth_query_host::action(name = "schema_http.seed", writes(Note))]
+fn seed(
+    d: &mut Draft<'_, Notes, Seed>,
+    sealed: bool,
+    label: BoundedString<32>,
+    note_count: i64,
+    active: bool,
+) -> Result<EntityRef<Note>, HostError> {
+    if sealed {
+        d.in_scope(SEALED);
+    }
+    d.insert(Note {
+        label,
+        revision: 1,
+        note_count,
+        active,
+        tag: None,
+    })
+}
 
 worth_program! {
     struct Notes;
@@ -70,9 +107,6 @@ struct UpdateOut {
 struct UpdateCodec;
 impl ActionCodec<UpdateNote> for UpdateCodec {
     type Output = UpdateOut;
-    fn subject(input: &UpdateNote, _: EntityId) -> EntityId {
-        input.target.id()
-    }
 }
 
 struct Auth;
@@ -126,28 +160,22 @@ fn build_world(
     }
     let admin_sess = home.session(admin)?;
     let visible = admin_sess
-        .act(Run::fresh(admin, Seed {}), |d, _| {
-            d.insert(Note {
-                label: BoundedString::new("initial")?,
-                revision: 1,
-                note_count: 10,
-                active: false,
-                tag: None,
-            })
-        })?
+        .act(Run::fresh(Seed {
+            sealed: false,
+            label: BoundedString::new("initial")?,
+            note_count: 10,
+            active: false,
+        }))?
         .executed()?
         .0;
     let hidden = if with_hidden {
         admin_sess
-            .act(Run::fresh(admin, Seed {}), |d, _| {
-                d.in_scope(SEALED).insert(Note {
-                    label: BoundedString::new("secret")?,
-                    revision: 1,
-                    note_count: 99,
-                    active: true,
-                    tag: None,
-                })
-            })?
+            .act(Run::fresh(Seed {
+                sealed: true,
+                label: BoundedString::new("secret")?,
+                note_count: 99,
+                active: true,
+            }))?
             .executed()?
             .0
     } else {
@@ -155,22 +183,7 @@ fn build_world(
         build_world(true)?.3
     };
     let mut routes = WorthHttpRouter::<Notes>::new();
-    routes.action::<UpdateNote, UpdateCodec>("/notes/update", |d, input| {
-        let current = d
-            .get_row(input.target)?
-            .ok_or_else(|| worth_query_host::Error::not_found_entity(input.target.id()))?;
-        let next_count = current.note_count + input.delta;
-        d.set(input.target, Note::LABEL, input.label.clone())?;
-        d.set(input.target, Note::REVISION, input.revision)?;
-        d.set(input.target, Note::NOTE_COUNT, next_count)?;
-        d.set(input.target, Note::ACTIVE, input.active)?;
-        d.set(input.target, Note::TAG, input.tag.clone())?;
-        Ok(UpdateOut {
-            revision: input.revision,
-            note_count: next_count,
-            active: input.active,
-        })
-    })?;
+    routes.action::<UpdateNote, UpdateCodec>("/notes/update")?;
     let server = WorthHttpServer::new(home.clone(), routes, Auth, HttpLimits::default())?;
     Ok((server, home, visible, hidden))
 }

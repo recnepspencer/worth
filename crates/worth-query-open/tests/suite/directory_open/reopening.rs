@@ -58,9 +58,7 @@ fn reopen_for_owner() {
                     .0;
                 home.session(owner)
                     .unwrap()
-                    .act(Run::fresh(owner, DriveEdit {}), |draft, _| {
-                        draft.insert(Doc { size })
-                    })
+                    .act(Run::fresh(crate::suite::fixture::InsertDoc { size }))
                     .and_then(worth_query_host::Acted::executed)
                     .unwrap();
                 worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();

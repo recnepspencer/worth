@@ -19,6 +19,8 @@ pub(crate) enum Value {
     Path(Path),
     Call(Path),
     Paths(Vec<Path>),
+    Types(Vec<syn::Type>),
+    Expr(Box<syn::Expr>),
     Partitioned(Path, Path),
     GlobalBarrier(LitStr),
     List(Vec<Entry>),
@@ -72,6 +74,8 @@ impl Entry {
             | Value::Path(_)
             | Value::Call(_)
             | Value::Paths(_)
+            | Value::Types(_)
+            | Value::Expr(_)
             | Value::GlobalBarrier(_)
             | Value::Partitioned(..)
             | Value::List(_) => Err(Error::new(
@@ -89,6 +93,30 @@ impl Entry {
             ));
         };
         Ok(path)
+    }
+
+    pub(crate) fn types(&self) -> Result<&[syn::Type]> {
+        let Value::Types(types) = &self.value else {
+            return Err(Error::new(
+                self.span(),
+                format!(
+                    "write `{} = Type` or `{} = (TypeA, TypeB)`",
+                    self.key(),
+                    self.key()
+                ),
+            ));
+        };
+        Ok(types)
+    }
+
+    pub(crate) fn expr(&self) -> Result<&syn::Expr> {
+        let Value::Expr(expr) = &self.value else {
+            return Err(Error::new(
+                self.span(),
+                format!("write `{} = <expression>`", self.key()),
+            ));
+        };
+        Ok(expr)
     }
 
     /// The word of `key = word`, such as `scope = home`.
@@ -189,6 +217,11 @@ impl Attrs {
                 Value::Path(p) => quote!(#path = #p),
                 Value::Call(p) => quote!(#path = #p()),
                 Value::Paths(ps) => quote!(#path = [#(#ps),*]),
+                Value::Types(ts) => match ts.as_slice() {
+                    [first] => quote!(#path = #first),
+                    _ => quote!(#path = (#(#ts),*)),
+                },
+                Value::Expr(e) => quote!(#path = #e),
                 Value::Partitioned(a, b) => quote!(#path(#a; #b)),
                 Value::GlobalBarrier(s) => quote!(#path = global(#s)),
                 Value::List(items) => {

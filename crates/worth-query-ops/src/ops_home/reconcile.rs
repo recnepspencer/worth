@@ -7,7 +7,7 @@ use worth_query_host::Error;
 
 use super::OpsHome;
 
-impl<P> OpsHome<'_, P> {
+impl<P: worth_query_decl::lowering::ProgramScope> OpsHome<'_, P> {
     /// Where this home's branches stand against its program's row rules.
     #[inline]
     pub fn reconciliation_status(&self) -> Result<ReconciliationStatus, Error> {

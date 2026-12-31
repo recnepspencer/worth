@@ -1,8 +1,10 @@
 //! Membership, placement and changes as the assembly reviewer sees them.
-use super::super::{edit, item, open, Assembly, Edit, Mass, Member, Occurrence, Test, Weight};
+use super::super::{
+    apply, ins, open, Assembly, Edit, EditOp, Mass, Member, Occurrence, Test, Weight,
+};
 use super::{reviewer, withdraw, Part};
 use crate::suite::one_job::AskOnce;
-use worth_query_decl::{Ability, Rights, ScopeKey};
+use worth_query_decl::{Ability, BoundedVec, Rights, ScopeKey};
 use worth_query_host::{
     ChangeKind, EdgeChangeKind, Error, Grant, GrantTarget, Home, ReviewTarget, Run, Session,
     SnapshotRead, MAIN,
@@ -35,9 +37,9 @@ fn inspector(home: &Home<Assembly>, reads: GrantTarget) -> Test<Session<Assembly
 // Revoking a grant outright would invalidate even an empty observation.
 fn detach(editor: &Session<Assembly>, part: Part, owner: Part) -> Result<(), Error> {
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.unrelate::<Member>(part, owner)
-        })?
+        .act(Run::fresh(Edit {
+            ops: BoundedVec::new(vec![EditOp::Unrelate { child: part, owner }])?,
+        }))?
         .executed()?;
     Ok(())
 }
@@ -46,16 +48,27 @@ fn detach(editor: &Session<Assembly>, part: Part, owner: Part) -> Result<(), Err
 fn losing_inherited_access_withholds_a_producer_only_action_preview() -> Test {
     let home = open(&RamDisk::new())?;
     let editor = reviewer(&home)?;
-    let (owner, part) = edit(&editor, |w| {
-        let pair = (w.insert(item(0))?, w.insert(item(9))?);
-        w.relate::<Member>(pair.1, pair.0)?;
-        Ok(pair)
-    })?;
+    let owner = *apply(&editor, vec![ins(0)])?
+        .parts
+        .first()
+        .ok_or("missing part")?;
+    let part = *apply(
+        &editor,
+        vec![EditOp::InsertAndRelate {
+            weight: 9,
+            transform: 3,
+            owner,
+        }],
+    )?
+    .parts
+    .first()
+    .ok_or("missing part")?;
     let s = inspector(&home, GrantTarget::Entity(owner.id()))?;
     let answer = s.preview(
-        Run::fresh(s.principal(), Edit {}),
-        |_, _| Ok(()),
-        |(), p| {
+        Run::fresh(Edit {
+            ops: BoundedVec::new(vec![])?,
+        }),
+        |_, p| {
             let value = p.once::<Weight>(super::Inspection::Mass(part))?;
             assert_eq!(value, 9);
             detach(&editor, part, owner)?;
@@ -74,18 +87,20 @@ fn losing_inherited_access_withholds_a_producer_only_action_preview() -> Test {
 fn revoking_access_on_the_base_branch_withholds_the_preview_difference() -> Test {
     let home = open(&RamDisk::new())?;
     let editor = reviewer(&home)?;
-    let (owner, part) = edit(&editor, |w| Ok((w.insert(item(0))?, w.insert(item(9))?)))?;
+    let parts = apply(&editor, vec![ins(0), ins(9)])?.parts;
+    let [owner, part]: [_; 2] = parts.try_into().map_err(|_| "expected 2 parts")?;
     let s = inspector(&home, GrantTarget::Entity(owner.id()))?;
     let source = editor.branches().create("members")?;
     editor.branches().switch(source)?;
-    edit(&editor, |w| w.relate::<Member>(part, owner))?;
+    apply(&editor, vec![EditOp::Relate { child: part, owner }])?;
     s.branches().switch(source)?;
     let base = s.pin()?;
     s.branches().switch(MAIN)?;
     let answer = s.preview(
-        Run::fresh(s.principal(), Edit {}),
-        |_, _| Ok(()),
-        |(), p| {
+        Run::fresh(Edit {
+            ops: BoundedVec::new(vec![])?,
+        }),
+        |_, p| {
             let edges = p.edge_diff_from(&base)?;
             assert_eq!(edges.len(), 1);
             detach(&editor, part, owner)?;
@@ -103,18 +118,26 @@ fn revoking_access_on_the_base_branch_withholds_the_preview_difference() -> Test
 fn both_diffs_follow_inherited_access_to_unchanged_rows_and_links() -> Test {
     let home = open(&RamDisk::new())?;
     let editor = reviewer(&home)?;
-    let (owner, group, part) = edit(&editor, |w| {
-        let owner = w.insert(item(0))?;
-        let group = w.insert(item(1))?;
-        let part = w.insert(item(2))?;
-        w.relate::<Member>(part, group)?;
-        Ok((owner, group, part))
-    })?;
+    let parts = apply(&editor, vec![ins(0), ins(1), ins(2)])?.parts;
+    let [owner, group, part]: [_; 3] = parts.try_into().map_err(|_| "expected 3 parts")?;
+    apply(
+        &editor,
+        vec![EditOp::Relate {
+            child: part,
+            owner: group,
+        }],
+    )?;
     let s = inspector(&home, GrantTarget::Entity(owner.id()))?;
     let b = editor.branches();
     let source = b.create("include")?;
     b.switch(source)?;
-    edit(&editor, |w| w.relate::<Member>(group, owner))?;
+    apply(
+        &editor,
+        vec![EditOp::Relate {
+            child: group,
+            owner,
+        }],
+    )?;
     b.switch(MAIN)?;
     let base = s.pin()?;
     assert!(!base.exists(part)?);
@@ -180,34 +203,61 @@ fn disclosed_batches_partition_and_deltas_match_landing_with_or_without_a_hidden
     let home = open(&RamDisk::new())?;
     let s = reviewer(&home)?;
     let reader = inspector(&home, GrantTarget::Scope(ScopeKey::DEFAULT))?;
-    let (owner, part, removed) = edit(&s, |w| {
-        let owner = w.insert(item(1))?;
-        let part = w.insert(item(2))?;
-        let removed = w.insert(item(3))?;
-        w.relate::<Member>(part, owner)?;
-        w.relate::<Member>(removed, owner)?;
-        Ok((owner, part, removed))
-    })?;
+    let parts = apply(&s, vec![ins(1), ins(2), ins(3)])?.parts;
+    let [owner, part, removed]: [_; 3] = parts.try_into().map_err(|_| "expected 3 parts")?;
+    apply(
+        &s,
+        vec![
+            EditOp::Relate { child: part, owner },
+            EditOp::Relate {
+                child: removed,
+                owner,
+            },
+        ],
+    )?;
     let b = s.branches();
     let clear = b.create("clear")?;
     b.switch(clear)?;
-    let added = edit(&s, |w| {
-        w.unrelate::<Member>(removed, owner)?;
-        w.delete(removed)?;
-        w.set(part, Occurrence::WEIGHT, 8)?;
-        let added = w.insert(item(4))?;
-        w.relate::<Member>(added, owner)?;
-        Ok(added)
-    })?;
+    let added = *apply(
+        &s,
+        vec![
+            EditOp::Unrelate {
+                child: removed,
+                owner,
+            },
+            EditOp::Delete { part: removed },
+            EditOp::SetWeight { part, weight: 8 },
+            EditOp::InsertAndRelate {
+                weight: 4,
+                transform: 3,
+                owner,
+            },
+        ],
+    )?
+    .parts
+    .first()
+    .ok_or("missing part")?;
     let private = b.create("private")?;
     b.switch(private)?;
-    let hidden = edit(&s, |w| {
-        let hidden = w.insert(item(99))?;
-        w.relate::<Member>(hidden, owner)?;
-        Ok(hidden)
-    })?;
+    let hidden = *apply(
+        &s,
+        vec![EditOp::InsertAndRelate {
+            weight: 99,
+            transform: 3,
+            owner,
+        }],
+    )?
+    .parts
+    .first()
+    .ok_or("missing part")?;
     b.switch(MAIN)?;
-    edit(&s, |w| w.set(owner, Occurrence::WEIGHT, 5))?;
+    apply(
+        &s,
+        vec![EditOp::SetWeight {
+            part: owner,
+            weight: 5,
+        }],
+    )?;
     withdraw(&home, &reader, hidden)?;
     let base = reader.pin()?;
     let members = [part, removed, added, hidden];

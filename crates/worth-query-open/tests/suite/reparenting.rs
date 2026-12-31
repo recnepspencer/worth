@@ -12,16 +12,22 @@ use worth_query_ops::OpsReadExt;
 use worth_value::GraphBreach;
 
 use super::fixture::SCOPE;
-use super::fixture::{editor_home, grant, part, principal, Cad, Edit, Hole, Part, EDITOR, OWNER};
+use super::fixture::{
+    editor_home, grant, principal, Cad, CadOp, CadOps, DeletePart, EditCad, Hole, Part, EDITOR,
+    OWNER,
+};
 
 /// Another partition the editor edits.
 const ELSEWHERE: ScopeKey = ScopeKey::__from_raw_storage(1);
 
 fn plate(session: &Session<Cad>, scope: ScopeKey, name: &str) -> EntityRef<Part> {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.in_scope(scope).insert(part(name, 0, 0))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: Some((scope).get()),
+            name: crate::suite::fixture::text(name),
+            x: 0,
+            y: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -29,28 +35,36 @@ fn plate(session: &Session<Cad>, scope: ScopeKey, name: &str) -> EntityRef<Part>
 
 fn hole(session: &Session<Cad>, on: EntityRef<Part>, slot: u16, depth: i64) -> EntityRef<Hole> {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert_owned(on, Hole { slot, depth })
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::InsertHole {
+                    scope: None,
+                    part: on,
+                    slot,
+                    depth,
+                }],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0
+        .holes[0]
 }
 
 fn reparent(session: &Session<Cad>, id: EntityRef<Hole>, to: EntityRef<Part>) -> Result<(), Error> {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.reparent(id, to)
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::ReparentHole { hole: id, to }],
+            },
+        }))
         .and_then(Acted::executed)
         .map(|_| ())
 }
 
 fn delete(session: &Session<Cad>, id: EntityRef<Part>) {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.delete(id)
-        })
+        .act(Run::fresh(DeletePart { part: id }))
         .and_then(Acted::executed)
         .unwrap();
 }
@@ -80,9 +94,16 @@ fn a_reparented_row_takes_its_owned_key_and_cascade_to_the_new_parent() {
     // Slot 1 is free under `left` and taken under `right` now.
     hole(&editor, left, 1, 10);
     let refused = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert_owned(right, Hole { slot: 1, depth: 5 })
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::InsertHole {
+                    scope: None,
+                    part: right,
+                    slot: 1,
+                    depth: 5,
+                }],
+            },
+        }))
         .and_then(Acted::executed);
     assert!(refused.is_err(), "{:?}", refused.map(|_| ()));
     // Its parent owns it: deleting `left` leaves it, deleting `right` takes it.
@@ -191,9 +212,16 @@ fn a_merge_preview_lands_a_reparent_as_the_old_owner_edge_removed_and_the_new_on
     // deleting `left` leaves `moved`, and deleting `right` cascades it.
     hole(&main, left, 1, 5);
     assert!(main
-        .act(Run::fresh(main.principal(), Edit {}), |w, _| {
-            w.insert_owned(right, Hole { slot: 1, depth: 5 })
-        })
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::InsertHole {
+                    scope: None,
+                    part: right,
+                    slot: 1,
+                    depth: 5,
+                }],
+            },
+        }))
         .and_then(Acted::executed)
         .is_err());
     delete(&main, left);

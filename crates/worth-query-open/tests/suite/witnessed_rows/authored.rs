@@ -1,5 +1,4 @@
 //! A designer publishes under a case, borrowing read access to a supplier.
-use worth_query_ops::OpsDraftAdvancedExt;
 use worth_query_ops::OpsReadExt;
 mod movements;
 mod restoration;
@@ -46,19 +45,26 @@ fn publish(w: &World, writer: &Session<Yard>, gap: u64) -> Result<EntityRef<Chun
     let mut upload = writer.upload_blob()?;
     upload.push(&gap.to_le_bytes())?;
     let ticket = upload.commit()?;
+    let blob = worth_query_decl::InlineBytes::new(
+        worth_query_decl::lowering::encode_column(&ticket)
+            .unwrap()
+            .into_vec(),
+    )
+    .unwrap();
     let [case, supplier, _] = w.parts;
     writer
-        .act(Run::fresh(case, Edit {}), |d, _| {
-            let row = d.insert_witnessed(
-                b"field",
-                Chunk { gap, data: None },
-                &[supplier.id(), supplier.id()],
-            )?;
-            d.attach_blob(row, Chunk::DATA, ticket)?;
-            Ok(row)
-        })
+        .act(Run::fresh(EditAs {
+            subject: case,
+            ops: worth_query_decl::BoundedVec::new(vec![YardOp::InsertWitnessedChunkWithBlob {
+                key: worth_query_decl::InlineBytes::new(b"field").unwrap(),
+                gap,
+                witnesses: vec![supplier.id(), supplier.id()],
+                blob,
+            }])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
-        .map(|(id, _)| id)
+        .map(|(out, _)| out.chunks[0])
 }
 
 fn bytes(pin: &PinnedSnapshot<Yard>, id: EntityRef<Chunk>) -> Result<Vec<u8>, Error> {
@@ -80,7 +86,13 @@ struct Observation {
 
 fn observe(scopes: &[ScopeKey], gap: u64) -> Observation {
     let w = apart(false, scopes);
-    edit(&w.author, |d| d.set(w.parts[1], Part::GAP, gap));
+    edit_ops(
+        &w.author,
+        vec![YardOp::SetGap {
+            part: w.parts[1],
+            gap,
+        }],
+    );
     let writer = user(&w, "designer", EDITOR, VIEWER);
     let mut live = Held::new(w.reader.live(Chunks, Pace::immediate()).unwrap());
     assert_eq!(live.poll(), Seen::Rows(0));
@@ -138,18 +150,24 @@ fn writes_require_the_subject_and_reading_each_contributor() {
             matches!(publish(&w, &writer, 7), Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
         );
     }
-    let case = w.parts[0].id();
+    let case = w.parts[0];
     let act = |subject, id| {
-        w.author
-            .act(Run::fresh(subject, Edit {}), |d, _| d.delete::<Chunk>(id))
+        w.author.act(Run::fresh(EditAs {
+            subject,
+            ops: worth_query_decl::BoundedVec::new(vec![YardOp::DeleteChunk { chunk: id }])
+                .unwrap(),
+        }))
     };
     assert!(w
         .author
-        .act(Run::fresh(case, Edit {}), |d, _| d
-            .insert(Chunk { gap: 7, data: None }))
+        .act(Run::fresh(EditAs {
+            subject: case,
+            ops: worth_query_decl::BoundedVec::new(vec![YardOp::InsertUnwitnessedChunk { gap: 7 }])
+                .unwrap(),
+        }))
         .is_err());
     let id = publish(&w, &w.author, 7).unwrap();
-    assert!(act(w.parts[1].id(), id).is_err());
+    assert!(act(w.parts[1], id).is_err());
     assert_eq!(bytes(&w.pin(), id).unwrap(), 7u64.to_le_bytes());
     act(case, id).unwrap();
     assert!(
@@ -165,7 +183,7 @@ fn a_supplier_can_delete_without_seeing_the_dependent() {
     let id = publish(&w, &writer, 7).unwrap();
     assert!(!supplier.pin().unwrap().exists(id).unwrap());
     assert!(w.pin().exists(id).unwrap());
-    edit(&supplier, |d| d.delete(w.parts[1]));
+    edit_ops(&supplier, vec![YardOp::DeletePart { part: w.parts[1] }]);
     for reader in [&w.reader, &writer] {
         let pin = reader.pin().unwrap();
         assert!(!pin.exists(id).unwrap());
@@ -196,7 +214,13 @@ fn protected_merge_approval_requires_all_contributors_and_ordinary_changes() {
     let w = apart(false, &OWNERS);
     let source = branch(&w);
     let row = publish(&w, &w.author, 7).unwrap();
-    edit(&w.author, |d| d.set(w.parts[2], Part::GAP, 21));
+    edit_ops(
+        &w.author,
+        vec![YardOp::SetGap {
+            part: w.parts[2],
+            gap: 21,
+        }],
+    );
     w.author.branches().switch(MAIN).unwrap();
     let governance = worth_query_ops::OpsHome::new(&w.home).governance();
     let protection = BranchProtection::open()
@@ -274,9 +298,15 @@ fn landing_and_cold_reopen_preserve_the_joint_blob_or_drop_it_with_a_lost_witnes
         let id = publish(&w, &w.author, 7).unwrap();
         w.author.branches().switch(MAIN).unwrap();
         if lost {
-            edit(&w.author, |d| d.delete(w.parts[1]));
+            edit_ops(&w.author, vec![YardOp::DeletePart { part: w.parts[1] }]);
         } else {
-            edit(&w.author, |d| d.set(w.parts[2], Part::GAP, 21));
+            edit_ops(
+                &w.author,
+                vec![YardOp::SetGap {
+                    part: w.parts[2],
+                    gap: 21,
+                }],
+            );
         }
         w.author
             .branches()

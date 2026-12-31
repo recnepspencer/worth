@@ -10,8 +10,8 @@ use worth_query_ops::OpsReadExt;
 
 use super::owner_sides::{child, north_reader};
 use super::program::{
-    act, decimal, member, open_account, open_hub, Account, Bank, Customer, Opened, SubAccount,
-    Teller, NORTH, SOUTH, TELLER,
+    act_teller, decimal, member, open_account, open_hub, Bank, BankOp, Customer, Opened,
+    SubAccount, NORTH, SOUTH, TELLER,
 };
 use crate::suite::fixture::text;
 use crate::suite::lean_vectors::{definition, items, vector};
@@ -58,11 +58,17 @@ fn place(teller: &Session<Bank>, kind: &str, readable: bool) -> Placed {
     let opened = || open_account(teller, scope(readable), hub, "eve");
     match kind {
         ".unclassed" => Placed::Unclassed(
-            act::<Teller, _>(teller, |w| {
-                w.in_scope(scope(readable));
-                w.insert(Customer { name: text("dee") })
-            })
-            .unwrap(),
+            act_teller(
+                teller,
+                [
+                    BankOp::InScope {
+                        scope: scope(readable),
+                    },
+                    BankOp::InsertCustomer { name: text("dee") },
+                ],
+            )
+            .unwrap()
+            .customers[0],
         ),
         ".root" => Placed::Root(opened()),
         ".child" => {
@@ -76,32 +82,54 @@ fn place(teller: &Session<Bank>, kind: &str, readable: bool) -> Placed {
 
 /// Moves the case's row, with whatever must move with it, to `to`.
 fn relocate(teller: &Session<Bank>, placed: &Placed, to: ScopeKey) {
-    act::<Teller, _>(teller, |w| match placed {
-        Placed::Unclassed(customer) => w.move_scope(*customer, to),
-        Placed::Root(opened) | Placed::Child(opened, _) => {
-            w.move_scope(opened.customer, to)?;
-            w.move_scope(opened.account, to)
-        }
-    })
-    .unwrap();
+    let ops = match placed {
+        Placed::Unclassed(customer) => vec![BankOp::MoveCustomerScope {
+            customer: *customer,
+            scope: to,
+        }],
+        Placed::Root(opened) | Placed::Child(opened, _) => vec![
+            BankOp::MoveCustomerScope {
+                customer: opened.customer,
+                scope: to,
+            },
+            BankOp::MoveAccountScope {
+                account: opened.account,
+                scope: to,
+            },
+        ],
+    };
+    act_teller(teller, ops).unwrap();
 }
 
 fn edit(teller: &Session<Bank>, placed: &Placed) {
-    act::<Teller, _>(teller, |w| match placed {
-        Placed::Unclassed(customer) => w.set(*customer, Customer::NAME, text("dot")),
-        Placed::Root(opened) => w.set(opened.account, Account::LABEL, text("eva")),
-        Placed::Child(_, sub) => w.set(*sub, SubAccount::PRINCIPAL, decimal("7")),
-    })
-    .unwrap();
+    let op = match placed {
+        Placed::Unclassed(customer) => BankOp::SetCustomerName {
+            customer: *customer,
+            name: text("dot"),
+        },
+        Placed::Root(opened) => BankOp::SetAccountLabel {
+            account: opened.account,
+            label: text("eva"),
+        },
+        Placed::Child(_, sub) => BankOp::SetSubAccountPrincipal {
+            sub: *sub,
+            principal: decimal("7"),
+        },
+    };
+    act_teller(teller, [op]).unwrap();
 }
 
 fn remove(teller: &Session<Bank>, placed: &Placed) {
-    act::<Teller, _>(teller, |w| match placed {
-        Placed::Unclassed(customer) => w.delete(*customer),
-        Placed::Root(opened) => w.delete(opened.account),
-        Placed::Child(_, sub) => w.delete(*sub),
-    })
-    .unwrap();
+    let op = match placed {
+        Placed::Unclassed(customer) => BankOp::DeleteCustomer {
+            customer: *customer,
+        },
+        Placed::Root(opened) => BankOp::DeleteAccount {
+            account: opened.account,
+        },
+        Placed::Child(_, sub) => BankOp::DeleteSubAccount { sub: *sub },
+    };
+    act_teller(teller, [op]).unwrap();
 }
 
 /// An owner as the Lean vector writes it, row 0 the case's row and row 1

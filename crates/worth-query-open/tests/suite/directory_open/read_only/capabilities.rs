@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 
 use super::{
-    create, entrant, grant, in_directory, reader, unchanged, Ability, Acted, Doc, Drive, DriveEdit,
-    GrantTarget, IsolatedHome, Run,
+    create, entrant, grant, in_directory, reader, unchanged, Ability, Acted, Drive, GrantTarget,
+    IsolatedHome, Run,
 };
 use crate::suite::fixture::{OWNER, SCOPE, VIEWER};
 use worth_query_decl::{EntityId, Rights};
@@ -88,9 +88,7 @@ fn isolated_can_uses_the_selected_branch_and_conceals_unreachable_targets() {
         let (home, owner) = create(path);
         let writer = home.session(owner).unwrap();
         let (doc, _) = writer
-            .act(Run::fresh(owner, DriveEdit {}), |d, _| {
-                d.insert(Doc { size: 1 })
-            })
+            .act(Run::fresh(crate::suite::fixture::InsertDoc { size: 1 }))
             .and_then(Acted::executed)
             .unwrap();
         let work = writer.branches().create("work").unwrap();

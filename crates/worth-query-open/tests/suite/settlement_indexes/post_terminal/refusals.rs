@@ -31,20 +31,29 @@ fn refused(plan: &Plan, (writer, attempt): (Writer, Attempt)) {
         let home = tiling(&RamDisk::new(), 1, &plan).unwrap();
         let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
         let change = |support, populated: bool| {
-            arrange(&s, |d| {
-                let calendar = 1;
-                let track = d.insert(Track { calendar, support })?;
-                if populated {
-                    d.insert(tile(track, 0, 0.1))?;
-                    d.insert(booking(track, 1, 5, 35, 0.1))?;
-                }
-                Ok(track)
-            })
+            let mut ops = vec![TilingOp::InsertTrack {
+                calendar: 1,
+                support,
+            }];
+            if populated {
+                ops.push(TilingOp::InsertTileOnLastTrack {
+                    start: 0,
+                    end: 40,
+                    area: area(0.1),
+                });
+                ops.push(TilingOp::InsertBookingOnLastTrack {
+                    position: 1,
+                    start: 5,
+                    end: 35,
+                    area: area(0.1),
+                });
+            }
+            arrange(&s, ops).map(|out| out.tracks[0])
         };
         if let Some(kept) = foreign {
             let hidden = change(1, false).unwrap();
             if !kept {
-                arrange(&s, |d| d.delete(hidden)).unwrap();
+                arrange(&s, [TilingOp::DeleteTrack { track: hidden }]).unwrap();
             }
             assert!(plan.foreign.set(hidden).is_ok());
         }
@@ -102,10 +111,13 @@ fn links_and_outputs_follow_the_same_stage_order_as_probes() {
     let home = tiling(&RamDisk::new(), 1, &plan).unwrap();
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let track = track(&s, 1);
-    arrange(&s, |d| {
-        d.insert(tile(track, 0, 0.1))?;
-        d.insert(booking(track, 1, 5, 35, 0.1))
-    })
+    arrange(
+        &s,
+        [
+            tile_op(track, 0, 0.1),
+            booking_tiling_op(track, 1, 5, 35, 0.1),
+        ],
+    )
     .unwrap();
 }
 
@@ -115,9 +127,10 @@ pub struct Forward;
 #[derive(WorthProducer)]
 #[worth(name="loop.back", subject = Cap, output=u64, emits(Piece), reads(Cap::TIME))]
 pub struct Back;
-#[derive(WorthAction)]
-#[worth(name = "loop.edit", writes(Track))]
-pub struct Reshape {}
+#[worth_query_host::action(name = "loop.edit", writes(Track))]
+pub fn reshape(_d: &mut worth_query_host::Draft<'_, Loop, Reshape>) -> Result<(), Error> {
+    Ok(())
+}
 worth_program! {
     pub struct Loop;
     name:"loop",

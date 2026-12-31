@@ -111,6 +111,9 @@ pub(crate) fn derive(
             #vis const #handle: ::worth_query_decl::lowering::FieldRef<Self, #reference, 0> =
                 ::worth_query_decl::lowering::FieldRef::new(0);
         }
+        impl ::worth_query_decl::lowering::ReadableTarget for #ident {
+            const TARGET_NAME: &'static str = #name;
+        }
         impl ::worth_query_decl::lowering::WorthRow for #ident {
             type Kind = ();
             const ROW_NAME: &'static str = #name;
@@ -129,6 +132,7 @@ pub(crate) fn derive(
         impl ::worth_query_decl::lowering::WorthEntity for #ident {
             type Origin = ::worth_query_decl::lowering::AnswerOrigin<#question, #owner, #output, #supplier>;
             type Profile = ::worth_query_decl::lowering::Ordinary;
+            type Key = ::worth_query_decl::lowering::NoKey;
             type Openness = ::worth_query_decl::lowering::Openness<false>;
             type View = #reference;
             const ENTITY: ::worth_query_decl::lowering::EntityDecl = ::worth_query_decl::lowering::EntityDecl::new(

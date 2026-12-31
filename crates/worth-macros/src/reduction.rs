@@ -113,6 +113,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             | Value::Int(_)
             | Value::Float(_)
             | Value::Call(_)
+            | Value::Types(_)
+            | Value::Expr(_)
             | Value::Partitioned(..)
             | Value::GlobalBarrier(_)
             | Value::List(_) => entry

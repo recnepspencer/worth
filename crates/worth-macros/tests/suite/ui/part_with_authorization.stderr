@@ -1,4 +1,4 @@
-error: unknown key `authorization`; worth_part! accepts `uses: [...]` and `declare: [...]`
+error: unknown key `authorization`; worth_part! accepts `uses: [...]`, `resources: [...]`, and `declare: [...]`
  --> tests/suite/ui/part_with_authorization.rs:3:5
   |
 3 |     authorization: policy(),

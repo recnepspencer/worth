@@ -2,14 +2,14 @@
 //! readings it touches and no other: what stays warm does not depend on
 //! how much else a commit wrote.
 use worth_query_decl::EntityRef;
-use worth_query_host::{Draft, Error, Home, Session};
+use worth_query_host::{Home, Session};
 use worth_query_open::RamDisk;
 
 use super::fixture::{principal, EDITOR};
 use super::one_job::{runs, AskOnce, SaveOnce};
 use super::ordered_demands::program::{
-    assembly, edit, observe, open, solid, workers, Assembly, Board, Contact, Edit, Gauge, Kind,
-    Measure, Report, Runs, Solid,
+    apply, assembly, observe, open, workers, Assembly, AssemblyOp, Board, Gauge, Kind, Measure,
+    Report, Runs, Solid,
 };
 
 mod scale;
@@ -19,21 +19,14 @@ const IMPORT: usize = 5_200;
 
 /// Inserts `count` solids no reading names, each touching the next, and
 /// whatever `also` writes, in one commit.
-fn import(
-    s: &Session<Assembly>,
-    count: usize,
-    mut also: impl FnMut(&mut Draft<'_, Assembly, Edit>) -> Result<(), Error>,
-) -> Vec<EntityRef<Solid>> {
-    edit(s, |d| {
-        let ids = (0..count)
-            .map(|_| d.insert(solid(50., 9)))
-            .collect::<Result<Vec<_>, _>>()?;
-        for pair in ids.windows(2) {
-            d.relate::<Contact>(pair[0], pair[1])?;
-        }
-        also(d)?;
-        Ok(ids)
-    })
+fn import(s: &Session<Assembly>, count: usize, also: Vec<AssemblyOp>) -> Vec<EntityRef<Solid>> {
+    let mut ops = Vec::with_capacity(1 + also.len());
+    ops.push(AssemblyOp::ImportChain {
+        count: u32::try_from(count).unwrap(),
+        link_chain: true,
+    });
+    ops.extend(also);
+    apply(s, ops)
 }
 
 #[test]
@@ -47,7 +40,7 @@ fn an_import_of_five_thousand_rows_reruns_only_the_readings_it_touches() {
     let answer = home.save::<Report>(&s.pin().unwrap(), board.fan(true));
     let answer = answer.unwrap();
     assert_eq!(board.runs(), [1; 10]);
-    import(&s, IMPORT, |_| Ok(()));
+    import(&s, IMPORT, vec![]);
     // The durable answer alone, compared across the import from disk.
     drop(s);
     home.close().unwrap();
@@ -56,10 +49,14 @@ fn an_import_of_five_thousand_rows_reruns_only_the_readings_it_touches() {
     let s = home.session(editor).unwrap();
     assert_eq!(observe(&home, &s, &board, true), (0, [0; 10], answer));
     // Touched inside a second import, two children rerun and six do not.
-    import(&s, IMPORT, |d| {
-        board.touch_in(d, Kind::EmptyRange)?;
-        board.touch_in(d, Kind::Query)
-    });
+    import(
+        &s,
+        IMPORT,
+        vec![
+            board.touch_op(Kind::EmptyRange),
+            board.touch_op(Kind::Query),
+        ],
+    );
     let (parents, runs, moved) = observe(&home, &s, &board, true);
     assert_eq!((parents, runs), (1, [0, 0, 0, 1, 0, 0, 1, 0, 0, 0]));
     assert_ne!(moved, answer);
@@ -85,21 +82,23 @@ fn a_change_beyond_the_first_page_of_a_comparison_still_moves_its_reading() {
     let (home, s) = assembly(workers(0));
     // Consecutive runs can land in either identity order. Put a full
     // page of changed rows before the watched rows by construction.
-    let mut earlier = edit(&s, |d| {
-        (0..IMPORT + 64)
-            .map(|_| d.insert(solid(50., 9)))
-            .collect::<Result<Vec<_>, _>>()
-    });
+    let mut earlier = apply(
+        &s,
+        vec![AssemblyOp::ImportChain {
+            count: u32::try_from(IMPORT + 64).unwrap(),
+            link_chain: false,
+        }],
+    );
     earlier.sort_unstable();
     let ids = earlier.split_off(IMPORT);
     assert_eq!(sweep(&home, &s, &ids).len(), 64);
     let edited = [ids[0], ids[31], ids[63]];
-    import(&s, IMPORT, |d| {
-        earlier
-            .iter()
-            .chain(&edited)
-            .try_for_each(|&id| d.set(id, Solid::HEIGHT, 8))
-    });
+    let updates: Vec<_> = earlier
+        .iter()
+        .chain(&edited)
+        .map(|&id| AssemblyOp::SetSolidHeight { id, height: 8 })
+        .collect();
+    import(&s, IMPORT, updates);
     let ahead = earlier.iter().filter(|id| **id < ids[63]).count();
     assert!(ahead > 4_096, "only {ahead} changes precede the last edit");
     assert_eq!(sweep(&home, &s, &ids), edited);

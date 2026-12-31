@@ -20,14 +20,22 @@ fn an_absorption_is_undone_redone_and_recovered_with_its_commit() {
         plans[shelf / 2].1 = [&*first, &*both][shelf / 2];
 
         let before = w.s.pin().unwrap().commit();
-        let abandoned =
-            w.s.act::<_, ()>(Run::fresh(w.s.principal(), Arrange {}), |d, _| {
-                for (shelf, plan) in plans {
-                    d.set(w.shelves[shelf], Shelf::PARCELS, text(plan))?;
-                }
-                d.delete(w.shelves[1])?;
-                Err(worth_query_host::Error::not_found_entity(w.shelves[1].id()))
-            });
+        let mut ops: Vec<_> = plans
+            .into_iter()
+            .map(|(shelf, plan)| ArrangeOp::SetShelfParcels {
+                shelf: w.shelves[shelf],
+                parcels: text(plan),
+            })
+            .collect();
+        ops.push(ArrangeOp::DeleteShelf {
+            shelf: w.shelves[1],
+        });
+        ops.push(ArrangeOp::AbortWithNotFound {
+            id: w.shelves[1].id(),
+        });
+        let abandoned = w.s.act(Run::fresh(Arrange {
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }));
         assert!(abandoned.is_err());
         assert_eq!(w.s.pin().unwrap().commit(), before);
         assert_eq!(at(&w.s), apart);

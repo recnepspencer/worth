@@ -14,7 +14,7 @@ pub fn runs<P, W: WorthRecipe, T>(
     ask: impl FnOnce() -> T,
 ) -> (T, u64)
 where
-    P: Declares<Producer, W>,
+    P: worth_query_decl::lowering::ProgramScope + Declares<Producer, W>,
 {
     let sample = || {
         worth_query_ops::OpsHome::new(home)

@@ -4,10 +4,10 @@
 //! to the host.
 
 use worth_authz::FieldPolicy;
-use worth_query_decl::lowering::{Declares, Entity, FieldRef, WorthEntity};
-use worth_query_decl::{
-    lowering::SecretSlot, lowering::WritableField, lowering::WritesField, EntityRef,
+use worth_query_decl::lowering::{
+    Declares, Entity, FieldRef, ProgramScope, SecretSlot, WorthEntity, WritableField, WritesField,
 };
+use worth_query_decl::EntityRef;
 use worth_value::{
     rotate_secret, seal_secret, KeyProvider, KeyVersion, KmsScope, SecretBinding, SecretInput,
     Value,
@@ -46,11 +46,11 @@ pub(crate) fn secret_binding<'a, E: WorthEntity>(
     })
 }
 
-impl<P, A> Draft<'_, P, A> {
+impl<P: ProgramScope, A> Draft<'_, P, A> {
     /// Seals `value` into secret `field` of `id` under the caller's key
     /// custody.
     #[inline]
-    pub fn seal<E: WorthEntity + WritableField<I>, S: SecretSlot, const I: u16>(
+    pub fn seal<E: WorthEntity + WritableField<I, A>, S: SecretSlot, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,
@@ -67,7 +67,7 @@ impl<P, A> Draft<'_, P, A> {
     /// Re-wraps secret `field` of `id` under key `version`; `false` when
     /// it already was.
     #[inline]
-    pub fn rotate<E: WorthEntity + WritableField<I>, S: SecretSlot, const I: u16>(
+    pub fn rotate<E: WorthEntity + WritableField<I, A>, S: SecretSlot, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,
@@ -84,7 +84,7 @@ impl<P, A> Draft<'_, P, A> {
 }
 
 impl crate::write::DraftCore<'_> {
-    pub(super) fn seal<E: WorthEntity + WritableField<I>, S: SecretSlot, const I: u16>(
+    pub(crate) fn seal<E: WorthEntity, S: SecretSlot, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,
@@ -100,7 +100,7 @@ impl crate::write::DraftCore<'_> {
             .set_slot(layout, cell, Some(Value::secret(envelope)))
     }
 
-    pub(super) fn rotate<E: WorthEntity + WritableField<I>, S: SecretSlot, const I: u16>(
+    pub(crate) fn rotate<E: WorthEntity, S: SecretSlot, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,

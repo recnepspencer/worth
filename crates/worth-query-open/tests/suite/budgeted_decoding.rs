@@ -131,13 +131,47 @@ impl WorthInvariant for OutlineDepth {
 #[worth(name = "sketch.draw", writes(Sketch, Release))]
 pub struct Draw {}
 
+#[worth_query_host::action(name = "sketch.core.insert_sketch", writes(Sketch))]
+pub fn insert_sketch(
+    d: &mut worth_query_host::Draft<'_, Sketching, InsertSketch>,
+    scope: Option<u64>,
+    outline_depth: u32,
+    scrawl_depth: u32,
+) -> Result<worth_query_decl::EntityRef<Sketch>, worth_query_host::Error> {
+    let row = Sketch {
+        outline: Drawing(Outline(outline_depth)),
+        scrawl: Import(Scrawl(scrawl_depth)),
+    };
+    match scope {
+        Some(s) => d
+            .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(s))
+            .insert(row),
+        None => d.insert(row),
+    }
+}
+
+#[worth_query_host::action(name = "sketch.core.insert_release", writes(Release))]
+pub fn insert_release(
+    d: &mut worth_query_host::Draft<'_, Sketching, InsertRelease>,
+    scope: Option<u64>,
+    digests: Digests,
+    total: BigInt,
+) -> Result<worth_query_decl::EntityRef<Release>, worth_query_host::Error> {
+    match scope {
+        Some(s) => d
+            .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(s))
+            .insert(Release { digests, total }),
+        None => d.insert(Release { digests, total }),
+    }
+}
+
 worth_program! {
     pub struct Sketching;
     name: "sketch.core",
     version: 1,
 
 
-    declare: [OutlineDepth, Sketch, Release, Draw],
+    declare: [OutlineDepth, Sketch, Release, Draw, InsertSketch, InsertRelease],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -171,12 +205,11 @@ fn draw(
     (outline, scrawl): (u32, u32),
 ) -> Result<EntityRef<Sketch>, Error> {
     session
-        .act(Run::fresh(session.principal(), Draw {}), |w, _| {
-            w.insert(Sketch {
-                outline: Drawing(Outline(outline)),
-                scrawl: Import(Scrawl(scrawl)),
-            })
-        })
+        .act(Run::fresh(InsertSketch {
+            scope: None,
+            outline_depth: outline,
+            scrawl_depth: scrawl,
+        }))
         .and_then(Acted::executed)
         .map(|(sketch, _)| sketch)
 }
@@ -237,12 +270,11 @@ fn a_manifest_of_many_digests_and_a_wide_integer_reopens_cleanly() {
     let release = {
         let session = drawer_on(&disk);
         session
-            .act(Run::fresh(session.principal(), Draw {}), |w, _| {
-                w.insert(Release {
-                    digests: digests.clone(),
-                    total: total.clone(),
-                })
-            })
+            .act(Run::fresh(InsertRelease {
+                scope: None,
+                digests: digests.clone(),
+                total: total.clone(),
+            }))
             .and_then(Acted::executed)
             .expect("32768 digests are 32768 items, and limbs are bytes")
             .0

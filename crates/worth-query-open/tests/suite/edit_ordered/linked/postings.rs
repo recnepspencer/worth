@@ -1,7 +1,6 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use worth_query_decl::{Ability, BoundedString, WorthExtractor};
-use worth_query_host::SnapshotRead;
 use worth_query_ops::SetProbe;
 
 #[derive(WorthEntity)]
@@ -11,9 +10,57 @@ pub struct Memo {
     #[worth(sensitive)]
     pub tags: BTreeSet<i64>,
 }
+
 #[derive(WorthAction)]
-#[worth(name = "notes.edit", writes(Memo))]
-pub struct Edit {}
+#[worth(name = "notes.edit", writes(Memo), probes(Tags))]
+pub struct Edit {
+    pub check_protected: Option<EntityRef<Memo>>,
+}
+
+impl<P> worth_query_host::InstalledAction<P> for Edit
+where
+    P: worth_query_decl::WorthProgram
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Memo>
+        + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Index, Tags>,
+{
+    type Output = (Option<EntityRef<Memo>>, usize);
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, P, Self>,
+        input: Self,
+        _resources: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        if let Some(id) = input.check_protected {
+            let calls = AtomicUsize::new(0);
+            d.edit_ordered(
+                &[false, true],
+                |v, &read| {
+                    if read {
+                        calls.fetch_add(1, Ordering::Relaxed);
+                        assert!(v
+                            .probe::<Tags>(worth_query_ops::SetProbe::Exact(3))?
+                            .is_empty());
+                    }
+                    Ok::<_, Error>(read)
+                },
+                |w, read| {
+                    if !read {
+                        w.set(id, Memo::TAGS, BTreeSet::from([3]))?;
+                    }
+                    Ok(())
+                },
+            )?;
+            Ok((None, calls.load(Ordering::Relaxed)))
+        } else {
+            let id = d.insert(Memo {
+                body: BoundedString::new("word").unwrap(),
+                tags: BTreeSet::new(),
+            })?;
+            Ok((Some(id), 0))
+        }
+    }
+}
 
 pub struct Word;
 impl WorthExtractor for Word {
@@ -73,18 +120,15 @@ fn seeded(disk: &RamDisk) -> (Home<Notes>, worth_query_decl::EntityRef<Memo>) {
         .unwrap()
         .0;
     let who = principal(&home, "writer", EDITOR);
-    let (id, _) = home
+    let ((id, _), _) = home
         .session(who)
         .unwrap()
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(Memo {
-                body: BoundedString::new("word").unwrap(),
-                tags: BTreeSet::new(),
-            })
-        })
+        .act(Run::fresh(Edit {
+            check_protected: None,
+        }))
         .and_then(Acted::executed)
         .unwrap();
-    (home, id)
+    (home, id.unwrap())
 }
 
 #[test]
@@ -129,30 +173,13 @@ fn a_checkpoint_refuses_changed_posting_extractor_keys_before_admission() {
 fn a_protected_posting_does_not_wake_an_ordered_selection() {
     let (home, id) = seeded(&RamDisk::new());
     let who = principal(&home, "reader", &[Ability::Read, Ability::Write]);
-    let calls = AtomicUsize::new(0);
-    home.session(who)
+    let ((_, calls), _) = home
+        .session(who)
         .unwrap()
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.edit_ordered(
-                &[false, true],
-                |v, &read| {
-                    if read {
-                        calls.fetch_add(1, Ordering::Relaxed);
-                        assert!(v
-                            .probe::<Tags>(worth_query_ops::SetProbe::Exact(3))?
-                            .is_empty());
-                    }
-                    Ok::<_, Error>(read)
-                },
-                |w, read| {
-                    if !read {
-                        w.set(id, Memo::TAGS, BTreeSet::from([3]))?;
-                    }
-                    Ok(())
-                },
-            )
-        })
+        .act(Run::fresh(Edit {
+            check_protected: Some(id),
+        }))
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    assert_eq!(calls, 1);
 }

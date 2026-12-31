@@ -3,15 +3,40 @@
 //! submitter read, approve and protect it, so an edge between two placed
 //! principals decides authority on its own branch alone.
 
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use worth_query_decl::lowering::{Action, Latest, WorthAction};
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, Hop, PathRule,
-    RebacPolicy, Rights, ScopeKey, WorthAbilities, WorthAction, WorthEntity, WorthQuery,
+    RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthBinaryValue, WorthEntity,
+    WorthQuery,
 };
-use worth_query_host::{Acted, BranchId, Error, Grant, GrantTarget, Home, Run, Session, MAIN};
-use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
+use worth_query_host::{
+    Acted, BranchId, Draft, Error, Grant, GrantTarget, Home, InstalledAction, LeaseGrant, Run,
+    Session, MAIN,
+};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::OpsDraftAdvancedExt;
 
-use super::{clock, rights_on, text, HOME};
+use super::{clock, rights_on, text, Interlude, HOME};
+
+#[derive(Clone)]
+pub struct OrgHooks {
+    pub pause: Interlude,
+    pub clock_advance: Arc<Mutex<Option<(Arc<ManualClock>, Duration)>>>,
+    pub race_hook: Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>,
+}
+
+impl Default for OrgHooks {
+    fn default() -> Self {
+        Self {
+            pause: Interlude::blocking(),
+            clock_advance: Arc::default(),
+            race_hook: Arc::default(),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(name = "org.abilities")]
@@ -50,16 +75,275 @@ pub struct Manages;
 #[worth(name = "org.submitted_by", from = Expense, to = Employee)]
 pub struct SubmittedBy;
 
-#[derive(WorthAction)]
-#[worth(
-    name = "org.organize",
-    writes(Employee, Team, Expense, Manages, SubmittedBy)
-)]
-pub struct Organize {}
+fn org_scope(raw: Option<u64>) -> ScopeKey {
+    match raw {
+        None => STAFF,
+        Some(0) => ScopeKey::DEFAULT,
+        Some(n) => ScopeKey::__from_raw_storage(n),
+    }
+}
 
-#[derive(WorthAction)]
-#[worth(name = "org.approve", writes(Expense), requires = OrgAbility::Approve)]
-pub struct ApproveExpense {}
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "org.op")]
+#[repr(u8)]
+pub enum OrgOp {
+    PlaceEmployee {
+        scope: Option<u64>,
+        who_bytes: [u8; 16],
+        name: BoundedString<16>,
+    } = 1,
+    SetEmployeeName {
+        employee: EntityRef<Employee>,
+        name: BoundedString<16>,
+    } = 2,
+    DeleteEmployee {
+        employee: EntityRef<Employee>,
+    } = 3,
+    InsertTeam {
+        scope: Option<u64>,
+        name: BoundedString<16>,
+    } = 4,
+    InsertExpense {
+        scope: Option<u64>,
+        amount: i64,
+        approved: bool,
+    } = 5,
+    SetExpenseAmount {
+        expense: EntityRef<Expense>,
+        amount: i64,
+    } = 6,
+    SetExpenseApproved {
+        expense: EntityRef<Expense>,
+        approved: bool,
+    } = 7,
+    DeleteExpense {
+        expense: EntityRef<Expense>,
+    } = 8,
+    RelateManages {
+        manager: EntityRef<Employee>,
+        report: EntityRef<Employee>,
+    } = 9,
+    UnrelateManages {
+        manager: EntityRef<Employee>,
+        report: EntityRef<Employee>,
+    } = 10,
+    RelateSubmittedBy {
+        expense: EntityRef<Expense>,
+        employee: EntityRef<Employee>,
+    } = 11,
+    UnrelateSubmittedBy {
+        expense: EntityRef<Expense>,
+        employee: EntityRef<Employee>,
+    } = 12,
+    SubmitLastExpenseByLastEmployee = 13,
+    AcquireLease {
+        subject_bytes: [u8; 16],
+        holder_bytes: [u8; 16],
+        prior: Option<u64>,
+        ttl_secs: u64,
+        ttl_nanos: u32,
+    } = 14,
+    RenewLease {
+        subject_bytes: [u8; 16],
+        generation: u64,
+        ttl_secs: u64,
+        ttl_nanos: u32,
+    } = 15,
+    ReleaseLease {
+        subject_bytes: [u8; 16],
+        generation: u64,
+    } = 16,
+    InsertEmployeeRaw {
+        scope: Option<u64>,
+        name: BoundedString<16>,
+    } = 17,
+    RequireBeforeWithin {
+        within_micros: Vec<u64>,
+    } = 18,
+    CheckPastDeadlines {
+        now_micros: i64,
+    } = 19,
+    AdvanceHookClock = 20,
+    Pause = 21,
+    RunRaceHook = 22,
+}
+
+#[derive(Clone, Debug, Default, WorthBinaryValue)]
+#[worth(name = "org.ops")]
+pub struct OrgOps {
+    pub ops: Vec<OrgOp>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct OrgResult {
+    pub employees: Vec<EntityRef<Employee>>,
+    pub teams: Vec<EntityRef<Team>>,
+    pub expenses: Vec<EntityRef<Expense>>,
+    pub leases: Vec<LeaseGrant>,
+}
+
+pub type Organize = OrganizeAct;
+#[worth_query_host::action(
+    name = "org.organize",
+    writes(Employee, Team, Expense, Manages, SubmittedBy),
+    with = OrgHooks
+)]
+pub fn organize_act(
+    d: &mut Draft<'_, Org, Organize>,
+    hooks: &OrgHooks,
+    batch: OrgOps,
+) -> Result<OrgResult, Error> {
+    let mut out = OrgResult::default();
+    for op in batch.ops {
+        match op {
+            OrgOp::PlaceEmployee {
+                scope,
+                who_bytes,
+                name,
+            } => {
+                let who = EntityId::from_le_bytes(who_bytes);
+                out.employees.push(
+                    d.in_scope(org_scope(scope))
+                        .place_principal(who, Employee { name })?,
+                );
+            }
+            OrgOp::SetEmployeeName { employee, name } => d.set(employee, Employee::NAME, name)?,
+            OrgOp::DeleteEmployee { employee } => d.delete(employee)?,
+            OrgOp::InsertTeam { scope, name } => {
+                out.teams
+                    .push(d.in_scope(org_scope(scope)).insert(Team { name })?);
+            }
+            OrgOp::InsertExpense {
+                scope,
+                amount,
+                approved,
+            } => {
+                out.expenses.push(
+                    d.in_scope(org_scope(scope))
+                        .insert(Expense { amount, approved })?,
+                );
+            }
+            OrgOp::SetExpenseAmount { expense, amount } => {
+                d.set(expense, Expense::AMOUNT, amount)?;
+            }
+            OrgOp::SetExpenseApproved { expense, approved } => {
+                d.set(expense, Expense::APPROVED, approved)?;
+            }
+            OrgOp::DeleteExpense { expense } => d.delete(expense)?,
+            OrgOp::RelateManages { manager, report } => d.relate::<Manages>(manager, report)?,
+            OrgOp::UnrelateManages { manager, report } => d.unrelate::<Manages>(manager, report)?,
+            OrgOp::RelateSubmittedBy { expense, employee } => {
+                d.relate::<SubmittedBy>(expense, employee)?;
+            }
+            OrgOp::UnrelateSubmittedBy { expense, employee } => {
+                d.unrelate::<SubmittedBy>(expense, employee)?;
+            }
+            OrgOp::SubmitLastExpenseByLastEmployee => {
+                let e = *out.expenses.last().expect("expense");
+                let emp = *out.employees.last().expect("employee");
+                d.relate::<SubmittedBy>(e, emp)?;
+            }
+            OrgOp::AcquireLease {
+                subject_bytes,
+                holder_bytes,
+                prior,
+                ttl_secs,
+                ttl_nanos,
+            } => {
+                let lease = d.acquire_lease(
+                    EntityId::from_le_bytes(subject_bytes),
+                    EntityId::from_le_bytes(holder_bytes),
+                    prior,
+                    Duration::new(ttl_secs, ttl_nanos),
+                )?;
+                out.leases.push(lease);
+            }
+            OrgOp::RenewLease {
+                subject_bytes,
+                generation,
+                ttl_secs,
+                ttl_nanos,
+            } => {
+                let lease = d.renew_lease(
+                    EntityId::from_le_bytes(subject_bytes),
+                    generation,
+                    Duration::new(ttl_secs, ttl_nanos),
+                )?;
+                out.leases.push(lease);
+            }
+            OrgOp::ReleaseLease {
+                subject_bytes,
+                generation,
+            } => {
+                d.release_lease(EntityId::from_le_bytes(subject_bytes), generation)?;
+            }
+            OrgOp::InsertEmployeeRaw { scope, name } => {
+                out.employees
+                    .push(d.in_scope(org_scope(scope)).insert(Employee { name })?);
+            }
+            OrgOp::RequireBeforeWithin { within_micros } => {
+                let now = d.now()?;
+                for micros in within_micros {
+                    d.require(worth_query_host::Precondition::Before(
+                        now.checked_add_elapsed(Duration::from_micros(micros))?,
+                    ))?;
+                }
+            }
+            OrgOp::CheckPastDeadlines { now_micros } => {
+                let now = Timestamp::from_unix_micros(now_micros);
+                for past in [now, Timestamp::from_unix_micros(0)] {
+                    let refused = d.require(worth_query_host::Precondition::Before(past));
+                    assert!(
+                        matches!(refused, Err(ref e) if e.code() == "REL_LEASE_CHANGED"),
+                        "refused within the attempt, not at the seal: {}",
+                        refused.as_ref().err().unwrap()
+                    );
+                }
+                d.require(worth_query_host::Precondition::Before(now))?;
+            }
+            OrgOp::AdvanceHookClock => {
+                if let Some((clock, stall)) = hooks.clock_advance.lock().unwrap().clone() {
+                    clock.advance(stall)?;
+                }
+            }
+            OrgOp::Pause => {
+                hooks.pause.pause();
+            }
+            OrgOp::RunRaceHook => {
+                if let Some(f) = hooks.race_hook.lock().unwrap().take() {
+                    f();
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+impl Organize {
+    pub fn one(op: OrgOp) -> Self {
+        Self {
+            batch: OrgOps { ops: vec![op] },
+        }
+    }
+    pub fn ops(ops: Vec<OrgOp>) -> Self {
+        Self {
+            batch: OrgOps { ops },
+        }
+    }
+}
+
+#[worth_query_host::action(
+    name = "org.approve",
+    subject = expense,
+    writes(Expense),
+    requires = OrgAbility::Approve
+)]
+pub fn approve_expense(
+    d: &mut Draft<'_, Org, ApproveExpense>,
+    expense: EntityRef<Expense>,
+) -> Result<(), Error> {
+    d.set(expense, Expense::APPROVED, true)
+}
 
 #[derive(WorthQuery)]
 #[worth(name = "org.expenses", from = Expense, ability = Read, order_by(amount))]
@@ -78,11 +362,7 @@ pub fn managers_approve() -> BranchAuthorization {
 worth_program! {
     pub struct Org;
     name: "org.chart",
-
-
-
-
-
+    resources: [OrgHooks],
     declare: [Employee, Team, Expense, OrgAbility, Organize, ApproveExpense, Expenses, Manages, SubmittedBy],
     authorization: managers_approve(),
 }
@@ -96,6 +376,7 @@ pub const TEAM_B: ScopeKey = ScopeKey::__from_raw_storage(2);
 pub fn org_home() -> Home<Org> {
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([3; 32]));
     worth_query_open::HomeBuilder::<Org>::new(RamMedia::new(&RamDisk::new()), config)
+        .provide(OrgHooks::default())
         .open()
         .expect("the org home opens")
         .0
@@ -143,15 +424,14 @@ pub fn owner_grant(
     grant
 }
 
-/// Runs `Organize` as `session`, on its branch.
-pub fn organize<R>(
-    session: &Session<Org>,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Org, Organize>) -> Result<R, Error>,
-) -> Result<R, Error> {
+/// Runs a declared action on `Org`.
+pub fn organize<A>(session: &Session<Org>, input: A) -> Result<A::Output, Error>
+where
+    Org: worth_query_decl::lowering::Declares<Action, A>,
+    A: InstalledAction<Org, Refusal = Error> + WorthAction<Basis = Latest>,
+{
     session
-        .act(Run::fresh(session.principal(), Organize {}), |draft, _| {
-            write(draft)
-        })
+        .act(Run::fresh(input))
         .and_then(Acted::executed)
         .map(|(value, _)| value)
 }
@@ -172,23 +452,38 @@ pub fn chart() -> Chart {
         .session(staff(&home, "hr", &[Ability::Read, Ability::Write]))
         .unwrap();
     let (ada, bob) = (staff(&home, "ada", &[]), staff(&home, "bob", &[]));
-    let (ada, bob, expense) = organize(&hr, |w| {
-        let ada = w.place_principal(ada, Employee { name: text("ada") })?;
-        let bob = w.place_principal(bob, Employee { name: text("bob") })?;
-        let expense = w.insert(Expense {
-            amount: 40,
-            approved: false,
-        })?;
-        w.relate::<SubmittedBy>(expense, bob)?;
-        Ok((ada, bob, expense))
-    })
+    let res = organize(
+        &hr,
+        Organize {
+            batch: OrgOps {
+                ops: vec![
+                    OrgOp::PlaceEmployee {
+                        scope: None,
+                        who_bytes: ada.to_le_bytes(),
+                        name: text("ada"),
+                    },
+                    OrgOp::PlaceEmployee {
+                        scope: None,
+                        who_bytes: bob.to_le_bytes(),
+                        name: text("bob"),
+                    },
+                    OrgOp::InsertExpense {
+                        scope: None,
+                        amount: 40,
+                        approved: false,
+                    },
+                    OrgOp::SubmitLastExpenseByLastEmployee,
+                ],
+            },
+        },
+    )
     .unwrap();
     Chart {
         home,
         hr,
-        ada,
-        bob,
-        expense,
+        ada: res.employees[0],
+        bob: res.employees[1],
+        expense: res.expenses[0],
     }
 }
 
@@ -201,10 +496,23 @@ impl Chart {
     /// Whether Ada manages Bob on `branch`, changed there by HR.
     pub fn manages(&self, branch: BranchId, managing: bool) {
         self.hr.branches().switch(branch).unwrap();
-        organize(&self.hr, |w| match managing {
-            true => w.relate::<Manages>(self.ada, self.bob),
-            false => w.unrelate::<Manages>(self.ada, self.bob),
-        })
+        let op = if managing {
+            OrgOp::RelateManages {
+                manager: self.ada,
+                report: self.bob,
+            }
+        } else {
+            OrgOp::UnrelateManages {
+                manager: self.ada,
+                report: self.bob,
+            }
+        };
+        organize(
+            &self.hr,
+            Organize {
+                batch: OrgOps { ops: vec![op] },
+            },
+        )
         .unwrap();
         self.hr.branches().switch(MAIN).unwrap();
     }
@@ -219,9 +527,9 @@ impl Chart {
     /// Approves the expense as `session`, on its branch.
     pub fn approve(&self, session: &Session<Org>) -> Result<(), Error> {
         session
-            .act(Run::fresh(self.expense, ApproveExpense {}), |w, _| {
-                w.set(self.expense, Expense::APPROVED, true)
-            })
+            .act(Run::fresh(ApproveExpense {
+                expense: self.expense,
+            }))
             .and_then(Acted::executed)
             .map(drop)
     }

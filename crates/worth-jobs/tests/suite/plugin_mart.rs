@@ -4,14 +4,15 @@ use std::time::Duration;
 use worth_query_host::SnapshotRead;
 
 use worth_jobs::{
-    AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion, InboxDelivery,
-    JobDispatch, JobRun, OutOfOrderPolicy, PluginRecord, WebhookInbox, WebhookReply, WorthJob,
-    WorthWebhook,
+    admit_direct, AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion,
+    InboxDelivery, JobAuthority, JobDispatch, JobDispatcher, JobId, JobOptions, JobRun,
+    OutOfOrderPolicy, PluginRecord, WebhookAdmitOutput, WebhookDelivery, WebhookInbox,
+    WebhookReply, WorthJob, WorthWebhook,
 };
 use worth_query_decl::lowering::{Declares, Entity};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, EvidenceRef, PurposeId, RebacPolicy, ScopeKey,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthProgram, WorthQuery,
+    worth_program, BranchAuthorization, EntityId, EntityRef, EvidenceRef, PurposeId, RebacPolicy,
+    ScopeKey, WorthBinaryValue, WorthEntity, WorthProgram, WorthQuery,
 };
 use worth_query_host::{Confined, Draft, HomeId};
 use worth_query_open::HomeBuilder;
@@ -101,6 +102,11 @@ pub fn checked<
         .bind_answer_check::<Filing>(|_, _, _, _| Ok(()))
 }
 
+/// `checked` plus the `JobDispatcher<Mart>` resource for opening a `Mart` home.
+pub fn checked_mart(builder: HomeBuilder<Mart>) -> HomeBuilder<Mart> {
+    checked(builder).provide_from(JobDispatcher::open)
+}
+
 #[derive(WorthEntity)]
 #[worth(name = "mart.vault")]
 pub struct Vault {
@@ -113,31 +119,109 @@ pub struct Vault {
 #[worth(name = "mart.orders", from = Order, ability = Read, order_by(seq))]
 pub struct Orders;
 
-#[derive(WorthAction)]
-#[worth(name = "mart.request", writes(Filing, JobRun), effect = external)]
-pub struct Request {}
+#[worth_query_host::action(
+    name = "mart.request_sync",
+    subject = due,
+    writes(Filing),
+    effect = external,
+    with = JobDispatcher<Mart>
+)]
+pub fn request_sync(
+    d: &mut Draft<'_, Mart, RequestSync>,
+    jobs: &JobDispatcher<Mart>,
+    due: EntityRef<Due>,
+    workload: [u8; 16],
+    timeout_micros: u64,
+    max_attempts: u32,
+) -> Result<JobId, Error> {
+    let asked = d.request_answer::<Filing>(due)?;
+    let options = JobOptions {
+        authority: JobAuthority::Workload(EntityId::from_le_bytes(workload)),
+        timeout: Duration::from_micros(timeout_micros),
+        max_attempts,
+    };
+    jobs.dispatch::<SyncOrder>(d, &asked, options)
+}
+
+#[worth_query_host::action(
+    name = "mart.request_ship",
+    subject = due,
+    writes(Filing),
+    effect = external,
+    with = JobDispatcher<Mart>
+)]
+pub fn request_ship(
+    d: &mut Draft<'_, Mart, RequestShip>,
+    jobs: &JobDispatcher<Mart>,
+    due: EntityRef<Due>,
+    workload: [u8; 16],
+    timeout_micros: u64,
+    max_attempts: u32,
+) -> Result<JobId, Error> {
+    let asked = d.request_answer::<Filing>(due)?;
+    let options = JobOptions {
+        authority: JobAuthority::Workload(EntityId::from_le_bytes(workload)),
+        timeout: Duration::from_micros(timeout_micros),
+        max_attempts,
+    };
+    jobs.dispatch::<ShipOrder>(d, &asked, options)
+}
+
+/// Files a `Due` row in `SCOPE`.
+#[worth_query_host::action(name = "mart.file_due", writes(Due))]
+pub fn file_due(
+    d: &mut Draft<'_, Mart, FileDue>,
+    order: u64,
+) -> Result<EntityRef<Due>, worth_query_host::Error> {
+    d.in_scope(SCOPE).insert(Due { order })
+}
 
 /// A plugin's own session files an order.
-#[derive(WorthAction)]
-#[worth(name = "mart.sync", writes(Order, Vault, Due))]
-pub struct Synced {}
+#[worth_query_host::action(name = "mart.file_order", writes(Order))]
+pub fn file_order(
+    d: &mut Draft<'_, Mart, FileOrder>,
+    order: u64,
+    seq: u64,
+) -> Result<(), worth_query_host::Error> {
+    d.in_scope(SCOPE).insert(Order { order, seq })?;
+    Ok(())
+}
+
+/// A plugin's own session files a vault row.
+#[worth_query_host::action(name = "mart.file_vault", writes(Vault))]
+pub fn file_vault(
+    d: &mut Draft<'_, Mart, FileVault>,
+    owner: u64,
+    code: u64,
+) -> Result<EntityRef<Vault>, worth_query_host::Error> {
+    d.in_scope(VAULT).insert(Vault { owner, code })
+}
 
 /// An ERP status event lands as an `Order` row.
-#[derive(WorthAction)]
-#[worth(
+#[worth_query_host::action(
     name = "mart.status",
     writes(Order, WebhookInbox, ExternalCursor, WebhookReply)
 )]
-pub struct Status {}
+pub fn status(
+    d: &mut Draft<'_, Mart, Status>,
+    delivery: WebhookDelivery,
+) -> Result<WebhookAdmitOutput, Error> {
+    admit_direct::<ErpEvents>(d, delivery)
+}
 
 worth_program! {
     pub struct Mart;
     name: "mart",
     version: 1,
+    resources: [JobDispatcher<Mart>],
 
-
-
-    declare: [Order, Vault, Due, Filing, Request, Synced, Status, AppendWebhook, JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply, Orders, Filings, JobDispatch<SyncOrder>, JobDispatch<ShipOrder>, InboxDelivery<ErpEvents>, Ticketing],
+    declare: [
+        Order, Vault, Due, Filing,
+        RequestSync, RequestShip, FileDue, FileOrder, FileVault, Status,
+        AppendWebhook, JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply,
+        Orders, Filings, JobDispatch<SyncOrder>, JobDispatch<ShipOrder>,
+        InboxDelivery<ErpEvents>, Ticketing,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -168,6 +252,7 @@ kind!(ShipOrder, 0x5348_5001, SHIPPING);
 pub struct ErpEvents;
 
 impl WorthWebhook for ErpEvents {
+    type Program = Mart;
     const PROVIDER: &'static str = "erp";
     const DESTINATION: u64 = 0x4552_5101;
     const OPERATION: u64 = 1;
@@ -177,18 +262,22 @@ impl WorthWebhook for ErpEvents {
     type Event = OrderSeq;
     type Admit = Status;
 
+    fn action(delivery: WebhookDelivery) -> Self::Admit {
+        Status { delivery }
+    }
+
     fn version(event: &OrderSeq) -> ExternalVersion {
         ExternalVersion {
             subject: event.order.to_le_bytes().to_vec(),
             seq: event.seq,
         }
     }
-}
 
-pub fn land(d: &mut Draft<'_, Mart, Synced>, out: &OrderSeq) -> Result<(), Error> {
-    d.in_scope(SCOPE).insert(Order {
-        order: out.order,
-        seq: out.seq,
-    })?;
-    Ok(())
+    fn admit(d: &mut Draft<'_, Mart, Status>, e: &OrderSeq) -> Result<(), Error> {
+        d.in_scope(SCOPE).insert(Order {
+            order: e.order,
+            seq: e.seq,
+        })?;
+        Ok(())
+    }
 }

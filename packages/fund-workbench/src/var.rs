@@ -3,15 +3,16 @@ use crate::{
     verify_var_result, AdmissionError, Book, BookExposure, CovarianceMatrix, ExposureVector,
     FundProgram, MathError, RiskRefusal, VarInput, VarScenarioSlice, VarSpec, VarSummary,
 };
+use std::time::Duration;
 use worth_jobs::{
-    AdmissionMode, FamilyAnswer, FamilyLimits, JobId, JobLimits, JobOptions, PartLayout,
-    StagingPolicy, WorthJob,
+    AdmissionMode, FamilyAnswer, FamilyLimits, JobAuthority, JobDispatcher, JobId, JobLimits,
+    JobOptions, PartLayout, StagingPolicy, WorthJob,
 };
 use worth_query_decl::*;
 use worth_query_host::{
     ChargedBytes, Confined,
     Demanded::{self, Refused},
-    Error, Run, Session, SnapshotRead, Work,
+    Draft, Error, GrantTarget, Run, Session, SnapshotRead, StagedBlobId, Work,
 };
 use worth_query_open::{AnswerRejection, UploadedParts};
 use worth_query_ops::{decode_admitted, DecodeBudget};
@@ -210,35 +211,156 @@ impl WorthJob for ComputeIntradayVarJob {
     type Answer = VarRun;
 }
 
-#[derive(WorthAction)]
-#[worth(name = "fund.calibrate", writes(Scenario))]
-pub struct Calibrate;
-#[derive(WorthAction)]
-#[worth(name = "fund.request", writes(VarRun, worth_jobs::JobRun), effect = external)]
-pub struct RequestVar;
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "fund.var_mode")]
+#[repr(u8)]
+pub enum VarMode {
+    Intraday = 0,
+    Staged = 1,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "fund.var_authority")]
+#[repr(u8)]
+pub enum VarAuthority {
+    Workload {
+        agent: EntityId,
+    } = 0,
+    DelegatedBranch {
+        agent: EntityId,
+        grant: EntityId,
+        branch: u64,
+    } = 1,
+    DelegatedEntity {
+        agent: EntityId,
+        grant: EntityId,
+        entity: EntityId,
+    } = 2,
+}
+
+impl VarAuthority {
+    fn from_job_authority(authority: JobAuthority) -> Result<Self, worth_jobs::Error> {
+        match authority {
+            JobAuthority::Workload(agent) => Ok(Self::Workload { agent }),
+            JobAuthority::Delegated {
+                agent,
+                grant,
+                target,
+            } => match target {
+                GrantTarget::Branch(b) => Ok(Self::DelegatedBranch {
+                    agent,
+                    grant,
+                    branch: b.get(),
+                }),
+                GrantTarget::Entity(entity) => Ok(Self::DelegatedEntity {
+                    agent,
+                    grant,
+                    entity,
+                }),
+                GrantTarget::Scope(_) => Err(worth_jobs::Error::InvalidConfig),
+            },
+        }
+    }
+
+    fn to_job_authority(&self) -> Result<JobAuthority, worth_jobs::Error> {
+        match *self {
+            Self::Workload { agent } => Ok(JobAuthority::Workload(agent)),
+            Self::DelegatedBranch {
+                agent,
+                grant,
+                branch,
+            } => Ok(JobAuthority::Delegated {
+                agent,
+                grant,
+                target: GrantTarget::Branch(worth_query_host::BranchId::new(branch)),
+            }),
+            Self::DelegatedEntity {
+                agent,
+                grant,
+                entity,
+            } => Ok(JobAuthority::Delegated {
+                agent,
+                grant,
+                target: GrantTarget::Entity(entity),
+            }),
+        }
+    }
+}
+
+#[worth_query_host::action(
+    name = "fund.calibrate",
+    subject = book,
+    writes(Scenario)
+)]
+pub fn calibrate(
+    d: &mut Draft<'_, FundProgram, Calibrate>,
+    book: EntityRef<Book>,
+    staged_blob: InlineBytes<64>,
+    paths: u32,
+    buckets: u32,
+    horizon: u32,
+    seed: u64,
+) -> Result<EntityRef<Scenario>, Error> {
+    let staged: StagedBlobId = decode_admitted(staged_blob.as_bytes(), DecodeBudget::STORED)
+        .map_err(|_| Error::unsupported("staged", "invalid staged blob id"))?;
+    let id = d.insert(Scenario {
+        book,
+        calibration: None,
+        paths,
+        buckets,
+        horizon,
+        seed,
+    })?;
+    d.attach_blob(id, Scenario::CALIBRATION, staged)?;
+    Ok(id)
+}
+
+#[worth_query_host::action(
+    as = RequestVar,
+    name = "fund.request",
+    subject = scenario,
+    writes(VarRun),
+    effect = external,
+    with = JobDispatcher<FundProgram>
+)]
+pub fn request_var_action(
+    d: &mut Draft<'_, FundProgram, RequestVar>,
+    dispatcher: &JobDispatcher<FundProgram>,
+    scenario: EntityRef<Scenario>,
+    authority: VarAuthority,
+    timeout_micros: u64,
+    max_attempts: u32,
+    mode: VarMode,
+) -> Result<(EntityRef<VarRun>, JobId), worth_jobs::Error> {
+    let options = JobOptions {
+        authority: authority.to_job_authority()?,
+        timeout: Duration::from_micros(timeout_micros),
+        max_attempts,
+    };
+    let asked = d.request_answer::<VarRun>(scenario)?;
+    let id = match mode {
+        VarMode::Intraday => dispatcher.dispatch::<ComputeIntradayVarJob>(d, &asked, options)?,
+        VarMode::Staged => dispatcher.dispatch::<ComputeVarJob>(d, &asked, options)?,
+    };
+    Ok((asked.row(), id))
+}
 
 pub fn request_var(
-    jobs: &worth_jobs::JobHost<FundProgram>,
     s: &Session<FundProgram>,
     scenario: EntityRef<Scenario>,
     options: JobOptions,
     mode: VarMode,
 ) -> Result<(EntityRef<VarRun>, JobId), worth_jobs::Error> {
-    Ok(
-        s.try_act::<_, _, worth_jobs::Error>(Run::fresh(scenario, RequestVar), |d, _| {
-            let asked = d.request_answer::<VarRun>(scenario)?;
-            let id = match mode {
-                VarMode::Intraday => jobs.dispatch::<ComputeIntradayVarJob>(d, &asked, options)?,
-                VarMode::Staged => jobs.dispatch::<ComputeVarJob>(d, &asked, options)?,
-            };
-            Ok((asked.row(), id))
-        })?
-        .executed()?
-        .0,
-    )
-}
-#[derive(Clone, Copy)]
-pub enum VarMode {
-    Intraday,
-    Staged,
+    let timeout_micros =
+        u64::try_from(options.timeout.as_micros()).map_err(|_| worth_jobs::Error::InvalidConfig)?;
+    let authority = VarAuthority::from_job_authority(options.authority)?;
+    Ok(s.act(Run::fresh(RequestVar {
+        scenario,
+        authority,
+        timeout_micros,
+        max_attempts: options.max_attempts,
+        mode,
+    }))?
+    .executed()?
+    .0)
 }

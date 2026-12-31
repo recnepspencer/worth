@@ -131,7 +131,7 @@ impl Buyer {
     ) -> Test<FreshAuthProof> {
         let begun = door.post("/auth/stepup/begin", Some(&self.cookie), b"")?;
         let nonce = begun.decode::<CeremonyChallenge>()?.challenge;
-        let target = line_ref(number, line).id();
+        let target = line_ref(number, line)?.id();
         let intent = action_intent::<AcceptPrice>(target);
         let coverage = [GrantTarget::Entity(target)];
         let challenge =

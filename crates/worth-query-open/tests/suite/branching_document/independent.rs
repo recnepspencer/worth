@@ -1,42 +1,15 @@
 use super::*;
 
 fn readers(s: &Session<Documents>) -> (Step, Step, Vec<Step>, Step) {
-    s.act(Run::fresh(s.principal(), Change {}), |d, _| {
-        let document = d.insert(Document { edition: 1 })?;
-        let other = d.insert(Document { edition: 2 })?;
-        let author = |position, start| Edit {
-            document,
-            position,
-            input: 0,
-            occurrence: position,
-            weight: 1,
-            start,
-            selected: None,
-        };
-        let a = d.insert(author(1, 12))?;
-        let b = d.insert(author(2, 4))?;
-        let mut readers = Vec::new();
-        for input in 1..=6 {
-            let child = d.insert(Edit {
-                input,
-                selected: Some(a),
-                ..author(2 + input, -1)
-            })?;
-            d.relate::<DependsOn>(child, a)?;
-            readers.push(child);
-        }
-        let foreign = d.insert(Edit {
-            document: other,
-            input: 1,
-            selected: Some(a),
-            ..author(9, -1)
-        })?;
-        d.relate::<DependsOn>(foreign, a)?;
-        Ok((a, b, readers, foreign))
-    })
-    .and_then(Acted::executed)
-    .unwrap()
-    .0
+    let steps = s
+        .act(Run::fresh(Change {
+            ops: worth_query_decl::BoundedVec::new(vec![DocOp::SeedReaders]).unwrap(),
+        }))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
+        .steps;
+    (steps[0], steps[1], steps[2..8].to_vec(), steps[8])
 }
 
 // Each reader observes a single predicate, without an adjacency scan,
@@ -64,16 +37,27 @@ fn each_empty_predicate_tracks_the_edge_and_its_own_arrivals() {
     check(1);
     assert_eq!(*calls.lock().unwrap(), [2]);
     for attach in [false, true] {
-        s.act(Run::fresh(who, Change {}), |d, _| {
-            for &reader in &readers {
-                if attach {
-                    d.relate::<DependsOn>(reader, a)?;
-                } else {
-                    d.unrelate::<DependsOn>(reader, a)?;
-                }
-            }
-            Ok(())
-        })
+        s.act(Run::fresh(Change {
+            ops: worth_query_decl::BoundedVec::new(
+                readers
+                    .iter()
+                    .map(|&reader| {
+                        if attach {
+                            DocOp::RelateDependsOn {
+                                from: reader,
+                                to: a,
+                            }
+                        } else {
+                            DocOp::UnrelateDependsOn {
+                                from: reader,
+                                to: a,
+                            }
+                        }
+                    })
+                    .collect(),
+            )
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
         check(u64::from(attach));
@@ -84,10 +68,16 @@ fn each_empty_predicate_tracks_the_edge_and_its_own_arrivals() {
     check(1);
     // An acyclic edge can still violate the declared settlement order.
     let refused = s
-        .act(Run::fresh(who, Change {}), |d, _| {
-            d.set(a, Edit::SELECTED, Some(b))?;
-            d.relate::<DependsOn>(a, b)
-        })
+        .act(Run::fresh(Change {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                DocOp::SetSelected {
+                    row: a,
+                    selected: Some(b),
+                },
+                DocOp::RelateDependsOn { from: a, to: b },
+            ])
+            .unwrap(),
+        }))
         .and_then(Acted::executed);
     assert!(refused.is_err());
     check(1);
@@ -123,9 +113,10 @@ fn reopened_spatial_and_range_watches_require_the_selected_writer_and_partition(
     // A key-only departure must wake just the keyed spatial reader.
     let rekey = |weight| {
         calls.lock().unwrap().clear();
-        s.act(Run::fresh(who, Change {}), |d, _| {
-            d.set(a, Edit::WEIGHT, weight)
-        })
+        s.act(Run::fresh(Change {
+            ops: worth_query_decl::BoundedVec::new(vec![DocOp::SetWeight { row: a, weight }])
+                .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
         assert_eq!(*calls.lock().unwrap(), [1, 7]);

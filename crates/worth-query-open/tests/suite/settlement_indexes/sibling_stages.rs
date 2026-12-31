@@ -151,18 +151,18 @@ fn take(calls: &Calls) -> Vec<u64> {
 fn start(home: &Home<Schedule>) -> (Session<Schedule>, EntityRef<Track>) {
     let who = principal(home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (track, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
+    let (out, _) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 1,
-            })?;
-            d.insert(marker(track, 1, 0.1))?;
-            Ok(track)
-        })
+            },
+            marker_on_op(0, 1, 0.1),
+        ])))
         .and_then(Acted::executed)
         .unwrap();
-    (s, track)
+    (s, out.tracks[0])
 }
 
 #[test]
@@ -172,18 +172,20 @@ fn later_overlaps_never_wake_siblings_and_earlier_edits_wake_only_the_hit() {
     let (s, track) = start(&home);
     assert_eq!(take(&calls), [10, 30]);
     let add = |rank, start, end| {
-        s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
-            d.insert(booking(track, rank, start, end, 0.1))
-        })
+        s.act(Run::fresh(Edit::one(booking_op(
+            track, rank, start, end, 0.1,
+        ))))
         .and_then(Acted::executed)
         .unwrap()
         .0
+        .bookings[0]
     };
     let late = add(2, 9, 11);
     assert!(take(&calls).is_empty());
-    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
-        d.set(late, Booking::END, 31)
-    })
+    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
+        booking: late,
+        end: 31,
+    })))
     .and_then(Acted::executed)
     .unwrap();
     assert!(take(&calls).is_empty());
@@ -198,9 +200,10 @@ fn later_overlaps_never_wake_siblings_and_earlier_edits_wake_only_the_hit() {
             Some(count)
         );
     }
-    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
-        d.set(early, Booking::END, 12)
-    })
+    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
+        booking: early,
+        end: 12,
+    })))
     .and_then(Acted::executed)
     .unwrap();
     assert!(take(&calls).is_empty());
@@ -213,12 +216,10 @@ fn keyed_siblings_track_prefix_gaps_after_reopen() {
     let home = open();
     let (s, track) = start(&home);
     let who = s.principal();
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.insert(Booking {
-            start: 50,
-            ..marker(track, 3, 0.1)
-        })
-    })
+    s.act(Run::fresh(Edit::one(booking_row_op(Booking {
+        start: 50,
+        ..marker(track, 3, 0.1)
+    }))))
     .and_then(Acted::executed)
     .unwrap();
     let count = |s: &Session<Schedule>| {
@@ -239,11 +240,9 @@ fn keyed_siblings_track_prefix_gaps_after_reopen() {
     drop(home);
     let home = open();
     let s = home.session(who).unwrap();
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.insert(marker(track, 2, 0.1))
-    })
-    .and_then(Acted::executed)
-    .unwrap();
+    s.act(Run::fresh(Edit::one(booking_row_op(marker(track, 2, 0.1)))))
+        .and_then(Acted::executed)
+        .unwrap();
     assert_eq!(count(&s), 4);
 }
 
@@ -258,12 +257,10 @@ fn siblings_of_one_rank_stay_hidden_from_each_others_same_stage_probes() {
     );
     let (s, track) = start(&home);
     for rank in [5, 3, 4] {
-        s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
-            d.insert(Booking {
-                start: -30,
-                ..marker(track, rank, 0.1)
-            })
-        })
+        s.act(Run::fresh(Edit::one(booking_row_op(Booking {
+            start: -30,
+            ..marker(track, rank, 0.1)
+        }))))
         .and_then(Acted::executed)
         .unwrap();
     }
@@ -308,15 +305,15 @@ fn the_commit_reports_parallel_siblings_through_the_session() {
     };
     let [before_split, before_inspect, before_event] = snapshot();
     let (_, committed) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 1,
-            })?;
-            d.insert(marker(track, 1, 0.1))?;
-            d.insert(marker(track, 2, 0.3))?;
-            Ok(())
-        })
+            },
+            marker_on_op(0, 1, 0.1),
+            marker_on_op(0, 2, 0.3),
+        ])))
         .and_then(Acted::executed)
         .unwrap();
     let report = committed.derived();

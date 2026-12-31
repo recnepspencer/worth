@@ -44,10 +44,9 @@ impl Watcher {
 }
 
 fn edit_refused(session: &Session<Floor>, block: EntityRef<Block>) -> String {
-    let write = |d: &mut Draft<'_, Floor, Edit>| d.set(block, Block::LOAD, 9);
-    let acted = session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-        write(draft)
-    });
+    let acted = session.act(Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(vec![FloorOp::SetLoad { block, load: 9 }]).unwrap(),
+    }));
     let refused = acted.and_then(Acted::executed).map(|_| ()).unwrap_err();
     format!("{refused:?} {refused}")
 }
@@ -63,10 +62,16 @@ fn transcript(supplied: bool) -> Vec<String> {
     told.push(watcher.told());
     let steps: [&dyn Fn(EntityRef<Block>); 5] = [
         &|block| shop.place(block, cube([8.0, 0.0, 0.0], 2.0)),
-        &|block| edit(&shop.author, |d| d.set(block, Block::LOAD, -1)),
+        &|block| {
+            let _ = edit(&shop.author, vec![FloorOp::SetLoad { block, load: -1 }]);
+        },
         &|block| shop.place(block, cube([0.0; 3], 3.0)),
-        &|block| edit(&shop.author, |d| d.set(block, Block::LOAD, 1)),
-        &|block| edit(&shop.author, |d| d.delete(block)),
+        &|block| {
+            let _ = edit(&shop.author, vec![FloorOp::SetLoad { block, load: 1 }]);
+        },
+        &|block| {
+            let _ = edit(&shop.author, vec![FloorOp::DeleteBlock { block }]);
+        },
     ];
     for step in steps {
         hidden.into_iter().for_each(step);
@@ -92,20 +97,34 @@ fn a_hidden_block_that_comes_moves_refuses_and_goes_is_never_told_of() {
 fn recipe_world(steps: i64) -> [String; 3] {
     let shop = Shop::new();
     let ids = shop.insert(&[0.0, 1.0].map(|x| (OWNERS[0], cube([x, 0.0, 0.0], 1.0))));
-    let recipe = edit(&shop.author, |d| {
-        let recipe = d.in_scope(DENIED).insert(Recipe { weight: 5, steps })?;
-        d.relate::<MadeBy>(ids[0], recipe)?;
-        Ok(recipe)
-    });
+    let recipe = edit(
+        &shop.author,
+        vec![FloorOp::InsertLinkedRecipe {
+            scope_raw: DENIED.get(),
+            weight: 5,
+            steps,
+            block: ids[0],
+        }],
+    )
+    .recipes[0];
     let mut watcher = Watcher::new(&shop, &ids);
     let first = watcher.told();
     shop.runs.take();
-    edit(&shop.author, |d| d.set(recipe, Recipe::STEPS, steps + 1));
+    edit(
+        &shop.author,
+        vec![FloorOp::SetRecipeSteps {
+            recipe,
+            steps: steps + 1,
+        }],
+    );
     assert_eq!(shop.runs.take(), (vec![], vec![]));
     let second = watcher.told();
     // The refused edit in what was told settled too, before it was refused.
     shop.runs.take();
-    edit(&shop.author, |d| d.set(recipe, Recipe::WEIGHT, 6));
+    edit(
+        &shop.author,
+        vec![FloorOp::SetRecipeWeight { recipe, weight: 6 }],
+    );
     assert_eq!(shop.runs.take().0.len(), 1);
     let load = |weight: i64| {
         let (rows, _) = near(&watcher.reader.pin().unwrap(), ids[0]);
@@ -129,6 +148,7 @@ fn a_callback_that_names_a_third_block_refuses_its_commit() {
     let ids = shop.insert(&[0.0, 50.0].map(|x| (DENIED, cube([x, 0.0, 0.0], 1.0))));
     let (third, disk) = (ids[1], RamDisk::new());
     let home = worth_query_open::HomeBuilder::<Floor>::new(RamMedia::new(&disk), config())
+        .provide(FloorHooks::default())
         .bind_pair_producer::<FindNear>(
             move |reads, _, _| {
                 // Catching the refusal does not let the commit through.
@@ -145,15 +165,16 @@ fn a_callback_that_names_a_third_block_refuses_its_commit() {
     let session = home.session(who).unwrap();
     let insert = |x: f64| {
         let area = cube([x, 0.0, 0.0], 1.0);
-        let write = |d: &mut Draft<'_, Floor, Edit>| {
-            d.insert(Block {
+        let acted = session.act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![FloorOp::InsertBlock {
+                scope_raw: None,
                 area,
                 load: 1,
                 cost: 1,
-                thrust: 0,
-            })
-        };
-        let acted = session.act(Run::fresh(who, Edit {}), |draft, _| write(draft));
+                run_hook: false,
+            }])
+            .unwrap(),
+        }));
         acted.and_then(Acted::executed).map(|_| ())
     };
     insert(0.0).unwrap();

@@ -4,17 +4,15 @@
 //! principal through the platform's fenced doors, so a suspended plugin's
 //! work stops at the next commit whatever it still holds.
 use worth_jobs::{
-    HybridWebhookVerifier, InstalledPlugin, JobCompletions, LeasedJob, PluginHost,
-    WebhookAdmission, WebhookConfig, WebhookMount,
+    HybridWebhookVerifier, InstalledPlugin, JobCompletions, LeasedJob, PluginHost, WebhookConfig,
+    WebhookMount,
 };
 use worth_query_host::{Approval, BranchId, ConflictReview, Session};
 use worth_query_ops::HomeWorkerBuilder;
 use worth_sso::HybridVerifyingKey;
 
 use crate::desk::PurchaseDesk;
-use crate::erp::{
-    admit_price, admit_shipment, ErpPrices, ErpShipments, SyncPurchaseOrderToErp, PRICE_INTAKES,
-};
+use crate::erp::{ErpPrices, ErpShipments, SyncPurchaseOrderToErp, PRICE_INTAKES};
 use crate::program::Workshop;
 use crate::Error;
 
@@ -60,12 +58,10 @@ impl PurchaseDesk {
     ) -> Result<ShipmentMount, Error> {
         let config =
             WebhookConfig::new(HybridWebhookVerifier::new(key.clone()), plugin.principal());
-        let admission = WebhookAdmission::new(admit_shipment);
         Ok(PluginHost::mount_webhook(
             self.ingress(),
             plugin.plugin_id(),
             config,
-            admission,
         )?)
     }
 
@@ -77,12 +73,10 @@ impl PurchaseDesk {
     ) -> Result<PriceMount, Error> {
         let config =
             WebhookConfig::new(HybridWebhookVerifier::new(key.clone()), plugin.principal());
-        let admission = WebhookAdmission::new(admit_price);
         Ok(PluginHost::mount_webhook(
             self.ingress(),
             plugin.plugin_id(),
             config,
-            admission,
         )?)
     }
 

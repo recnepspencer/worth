@@ -80,17 +80,22 @@ impl ScheduleRegistry {
         slot.insert((decl, run));
     }
 
-    /// Register a typed scheduled action handler via `RuntimeScheduleWrite`.
+    /// Register a typed installed scheduled action handler via `RuntimeScheduleWrite`.
     pub fn register<H, P, A>(
         &mut self,
-        handler: impl Fn(&mut H::Draft<'_>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
+        resources: Arc<std::sync::OnceLock<P::Resources>>,
+        handler: fn(&mut H::Draft<'_>, &Occurrence, &P::Resources) -> Result<(), Error>,
     ) where
-        H: super::RuntimeScheduleWrite<P, A>,
+        P: worth_query_decl::lowering::ProgramScope,
+        H: super::RuntimeScheduleWrite<P, A> + 'static,
         A: worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
     {
         let decl = A::ACTION;
         let run: Handler = Arc::new(move |core, tx, occurrence| {
-            H::run_scheduled(core, tx, &decl, occurrence, &handler)
+            let res = resources.get().ok_or_else(|| {
+                Error::unsupported(decl.name(), "home resources were not initialized")
+            })?;
+            H::run_scheduled(core, tx, &decl, occurrence, res, handler)
         });
         self.insert_handler(decl, run);
     }

@@ -8,7 +8,8 @@ use std::sync::Arc;
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{
-    Acted, DerivedReport, Error, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN,
+    Acted, DerivedReport, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session,
+    SnapshotRead, MAIN,
 };
 use worth_query_open::{
     CursorKey, ExecutionRequestPolicy, HomeConfig, ManualClock, RamDisk, RamMedia,
@@ -75,17 +76,72 @@ pub struct Tally;
 #[worth(name = "plate.ledger", subject = Part, output = u64, reads(Strip::{AREA, LABEL, PART}), probes(Strips), uses(Finish))]
 pub struct Ledger;
 
-#[derive(WorthAction)]
-#[worth(name = "plate.edit", writes(Part, Feature))]
-pub struct Edit {}
+#[derive(Clone, Copy, WorthBinaryValue)]
+#[worth(name = "plate.hole_spec")]
+pub struct HoleSpec {
+    pub at: u64,
+    pub area: SpatialBox<2>,
+}
+
+#[worth_query_host::action(name = "plate.stock", writes(Part, Feature))]
+pub fn stock_plate(d: &mut Draft<'_, Plate, StockPlate>) -> Result<EntityRef<Part>, Error> {
+    let part = d.insert(Part { number: 1 })?;
+    let area = SpatialBox::new([-10., -10.], [810., 410.]).expect("plate box");
+    d.insert(Feature {
+        part,
+        position: 0,
+        area,
+    })?;
+    Ok(part)
+}
+
+#[worth_query_host::action(name = "plate.drill", writes(Feature))]
+pub fn drill_holes(
+    d: &mut Draft<'_, Plate, DrillHoles>,
+    part: EntityRef<Part>,
+    holes: BoundedVec<HoleSpec, 64>,
+) -> Result<Vec<EntityRef<Feature>>, Error> {
+    holes
+        .as_slice()
+        .iter()
+        .map(|h| {
+            d.insert(Feature {
+                part,
+                position: h.at + 1,
+                area: h.area,
+            })
+        })
+        .collect()
+}
+
+#[worth_query_host::action(name = "plate.relocate", writes(Feature::AREA))]
+pub fn relocate_hole(
+    d: &mut Draft<'_, Plate, RelocateHole>,
+    hole: EntityRef<Feature>,
+    to: SpatialBox<2>,
+) -> Result<(), Error> {
+    d.set(hole, Feature::AREA, to)
+}
+
+#[worth_query_host::action(name = "plate.swap_positions", writes(Feature::POSITION))]
+pub fn swap_positions(
+    d: &mut Draft<'_, Plate, SwapPositions>,
+    a: EntityRef<Feature>,
+    b: EntityRef<Feature>,
+) -> Result<(), Error> {
+    d.set(a, Feature::POSITION, 2)?;
+    d.set(b, Feature::POSITION, 1)
+}
 
 worth_program! {
     pub struct Plate;
     name: "plate.program",
 
-
-
-    declare: [Cavities, Strips, Part, Feature, Cavity, Strip, Place, Machine, Trim, Grade, Finish, Tally, Ledger, Edit],
+    declare: [
+        Cavities, Strips, Part, Feature, Cavity, Strip,
+        Place, Machine, Trim, Grade, Finish, Tally, Ledger,
+        StockPlate, DrillHoles, RelocateHole, SwapPositions,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -229,45 +285,32 @@ fn designer(home: &Home<Plate>) -> Session<Plate> {
 type Hole = EntityRef<Feature>;
 
 fn drill(s: &Session<Plate>, part: EntityRef<Part>, holes: &[(u64, SpatialBox<2>)]) -> Vec<Hole> {
-    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
-        let insert = |&(at, area)| {
-            d.insert(Feature {
-                part,
-                position: at + 1,
-                area,
-            })
-        };
-        holes.iter().map(insert).collect::<Result<Vec<_>, Error>>()
-    })
+    let specs: Vec<_> = holes
+        .iter()
+        .map(|&(at, area)| HoleSpec { at, area })
+        .collect();
+    s.act(Run::fresh(DrillHoles {
+        part,
+        holes: BoundedVec::new(specs).unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap()
     .0
 }
 
 fn stock(s: &Session<Plate>) -> EntityRef<Part> {
-    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
-        let part = d.insert(Part { number: 1 })?;
-        let area = SpatialBox::new([-10., -10.], [810., 410.]).unwrap();
-        d.insert(Feature {
-            part,
-            position: 0,
-            area,
-        })?;
-        Ok(part)
-    })
-    .and_then(Acted::executed)
-    .unwrap()
-    .0
+    s.act(Run::fresh(StockPlate {}))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
 }
 
 fn relocate(s: &Session<Plate>, hole: Hole, to: SpatialBox<2>) -> DerivedReport {
-    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
-        d.set(hole, Feature::AREA, to)
-    })
-    .and_then(Acted::executed)
-    .unwrap()
-    .1
-    .derived()
+    s.act(Run::fresh(RelocateHole { hole, to }))
+        .and_then(Acted::executed)
+        .unwrap()
+        .1
+        .derived()
 }
 
 /// What the part and each hole settled on.
@@ -359,10 +402,10 @@ fn an_unchanged_total_is_cut_off_though_later_stages_reach_more_of_the_plate() {
 
     // Swapping two labels changes both scalar inputs but preserves their sum.
     // This time Tally must execute and cut off its equal answer exactly once.
-    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
-        d.set(holes[0], Feature::POSITION, 2)?;
-        d.set(holes[1], Feature::POSITION, 1)
-    })
+    s.act(Run::fresh(SwapPositions {
+        a: holes[0],
+        b: holes[1],
+    }))
     .and_then(Acted::executed)
     .unwrap();
     let after = tally();

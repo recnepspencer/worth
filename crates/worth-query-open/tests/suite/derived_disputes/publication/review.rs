@@ -17,35 +17,50 @@ fn one_draft_keeps_all_four_families_across_review_rounds() {
             GrantTarget::Scope(scope),
         );
     }
-    let ((moved, deleted), _) = w
+    let out = w
         .actor
-        .act(Run::fresh(w.actor.principal(), Edit {}), |d, _| {
-            Ok((
-                d.insert(Key {
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                PolicyOp::InsertKey {
                     name: text("moving"),
-                })?,
-                d.insert(Key {
+                },
+                PolicyOp::InsertKey {
                     name: text("retiring"),
-                })?,
-            ))
-        })
+                },
+            ])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
-        .unwrap();
+        .unwrap()
+        .0;
+    let (moved, deleted) = (out.keys[0], out.keys[1]);
     let source = b.create("combined").unwrap();
     insert(&w.actor, MAIN, w.reports, b"local", Allow);
     insert(&w.actor, source, w.reports, b"remote", Deny);
     for (branch, name, scope) in [(source, "incoming", a), (MAIN, "local", z)] {
         b.switch(branch).unwrap();
         w.actor
-            .act(Run::fresh(w.billing, Edit {}), |d, _| {
-                d.set(w.billing, Key::NAME, text(name))?;
-                d.move_scope(moved, scope)?;
-                if branch == MAIN {
-                    d.set(deleted, Key::NAME, text("kept"))
-                } else {
-                    d.delete(deleted)
-                }
-            })
+            .act(Run::fresh(Edit {
+                ops: worth_query_decl::BoundedVec::new(vec![
+                    PolicyOp::SetKeyName {
+                        key: w.billing,
+                        name: text(name),
+                    },
+                    PolicyOp::MoveKeyScope {
+                        key: moved,
+                        scope: scope.get(),
+                    },
+                    if branch == MAIN {
+                        PolicyOp::SetKeyName {
+                            key: deleted,
+                            name: text("kept"),
+                        }
+                    } else {
+                        PolicyOp::DeleteKey { key: deleted }
+                    },
+                ])
+                .unwrap(),
+            }))
             .and_then(Acted::executed)
             .unwrap();
     }

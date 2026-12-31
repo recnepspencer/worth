@@ -56,7 +56,24 @@ impl<T: __KeyRecord> KeyPart for T {
 macro_rules! scalar {
     ($($t:ty),*) => {$(impl __KeyRecord for $t {})*};
 }
-scalar!(bool, u8, u16, u32, u64, u128, i8, i16, i32, i64, i128);
+scalar!(
+    bool,
+    u8,
+    u16,
+    u32,
+    u64,
+    u128,
+    i8,
+    i16,
+    i32,
+    i64,
+    i128,
+    worth_value::CivilDate,
+    worth_value::Timestamp
+);
+
+impl<const N: usize> __KeyRecord for crate::BoundedString<N> {}
+impl<const N: usize> __KeyRecord for crate::InlineBytes<N> {}
 
 impl<E: WorthEntity<Origin = crate::decl::Authored>> __KeyRecord for EntityRef<E> {
     const HAS_ORIGIN: bool = true;
@@ -87,5 +104,24 @@ impl<T: KeyPart, const N: usize> __KeyRecord for crate::BoundedVec<T, N> {
         for part in self.as_slice() {
             part.visit_part(visit);
         }
+    }
+}
+
+impl<E: crate::decl::WorthEntity> EntityRef<E> {
+    /// The row of `E` that typed key `key` names in disclosure scope
+    /// `scope`, where a host draft's `insert_keyed` inserts it. It is
+    /// computed, never looked up: a reader reaches the row by its key with
+    /// one point read, and the handle names no row until a writer inserts
+    /// the key in that scope.
+    pub fn keyed(scope: worth_id::ScopeKey, key: &E::Key) -> Result<Self, crate::Error>
+    where
+        E::Key: WorthKey,
+    {
+        let encoded = WorthKey::encode_key(key)?;
+        Ok(Self::admitted(EntityId::keyed(
+            E::ENTITY.table(),
+            scope,
+            encoded.as_bytes(),
+        )))
     }
 }

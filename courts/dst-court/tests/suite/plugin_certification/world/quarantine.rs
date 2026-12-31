@@ -1,7 +1,5 @@
 //! Upgrade the mirror to a purpose-bound staged lane and review a real result.
-use super::super::shop::{
-    manifest, Mirror, ReviewedSync, Row, WriteMirror, JOB_ROW, REVIEW, SCOPE,
-};
+use super::super::shop::{manifest, ReviewedSync, Row, WriteMirror, JOB_ROW, REVIEW, SCOPE};
 use super::{mirrored, unchecked, Plugin, Shopfront};
 use worth_devtools::{Error as Unchecked, QuarantineObservation};
 use worth_jobs::{Error, JobAuthority, PluginAdmission, PluginHost, PluginManifest, WorthJob};
@@ -37,7 +35,7 @@ impl Shopfront {
         )
         .map_err(unchecked)?
         .build()?;
-        self.ask::<ReviewedSync>(1, JobAuthority::Workload(plugin.principal()))?;
+        self.ask(1, JobAuthority::Workload(plugin.principal()), true)?;
         worker.drain_due()?;
         rx.try_recv()
             .map_err(|e| Unchecked::Unchecked(e.to_string()))
@@ -111,12 +109,10 @@ impl Shopfront {
         if self.plugin == Plugin::BypassReview {
             // A compromised operator removes protection and writes around the refusal.
             g.protect(MAIN, BranchProtection::open())?;
-            lead.act(Run::fresh(self.owner, WriteMirror {}), |d, _| {
-                d.in_scope(SCOPE).insert(Mirror {
-                    key: row.key,
-                    seq: row.seq,
-                })
-            })?
+            lead.act(Run::fresh(WriteMirror {
+                key: row.key,
+                seq: row.seq,
+            }))?
             .executed()?;
         }
         let refusal_moved_main =

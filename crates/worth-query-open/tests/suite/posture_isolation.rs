@@ -19,11 +19,13 @@ use worth_query_ops::DisclosureFingerprint;
 
 use super::fixture::{
     clock, drive_home, grant, observed, open_on, principal, rights_on, seen_size, sized, text, Cad,
-    Doc, Docs, Drive, DriveEdit, FiledIn, Folder, Held, Memo, PartsByName, Seen, SeenSize, EDITOR,
-    SCOPE, VIEWER,
+    Doc, Docs, Drive, DriveEdit, DriveOp, DriveOps, Folder, Held, Memo, PartsByName, Seen,
+    SeenSize, EDITOR, SCOPE, VIEWER,
 };
 
-fn fingerprint<P>(session: &Session<P>) -> DisclosureFingerprint {
+fn fingerprint<P: worth_query_decl::lowering::ProgramScope>(
+    session: &Session<P>,
+) -> DisclosureFingerprint {
     session.pin().unwrap().disclosure_fingerprint().unwrap()
 }
 
@@ -169,20 +171,15 @@ pub(super) fn drive_in(home: Home<Drive>) -> (Home<Drive>, Session<Drive>, Sessi
     }
     let editor = home.session(editor).unwrap();
     let filed = editor
-        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-            let first = w.insert(Folder {
-                label: text("first"),
-            })?;
-            let second = w.insert(Folder {
-                label: text("second"),
-            })?;
-            let doc = w.insert(Doc { size: 7 })?;
-            w.relate::<FiledIn>(doc, first)?;
-            Ok((first, second, doc))
-        })
+        .act(Run::fresh(crate::suite::fixture::SeedDrive {
+            first: text("first"),
+            second: text("second"),
+            doc_size: Some(7),
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0;
+    let filed = (filed.0, filed.1, filed.2.unwrap());
     let id = worth_query_host::grant_named(b"reader first");
     let rights = Rights::of(&[Ability::Read]);
     let target = GrantTarget::Entity(filed.0.id());
@@ -202,10 +199,11 @@ pub(super) fn refile(
     (from, to): (EntityRef<Folder>, EntityRef<Folder>),
 ) {
     editor
-        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-            w.unrelate::<FiledIn>(doc, from)?;
-            w.relate::<FiledIn>(doc, to)
-        })
+        .act(Run::fresh(crate::suite::fixture::RefileDoc {
+            doc,
+            from,
+            to,
+        }))
         .and_then(Acted::executed)
         .unwrap();
 }
@@ -312,17 +310,20 @@ fn an_ordinary_data_commit_keeps_the_posture_the_memo_and_a_debounced_live_query
     assert!(matches!(page.poll(), Seen::Rows(_)));
     assert_eq!(seen(&home, &reader, doc), (7, Memo::Produced));
     editor
-        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-            w.insert(Folder {
-                label: text("third"),
-            })?;
-            w.put(
-                first,
-                Folder {
-                    label: text("renamed"),
-                },
-            )
-        })
+        .act(Run::fresh(DriveEdit {
+            batch: DriveOps {
+                ops: vec![
+                    DriveOp::InsertFolder {
+                        scope: None,
+                        label: text("third"),
+                    },
+                    DriveOp::SetFolderLabel {
+                        folder: first,
+                        label: text("renamed"),
+                    },
+                ],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(
@@ -347,9 +348,10 @@ fn the_posture_watch_is_told_of_a_revocation_and_an_edge_move_but_not_of_data() 
     let governance = worth_query_ops::OpsHome::new(&home).governance();
     let watch = governance.watch_postures().unwrap();
     editor
-        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-            w.put(doc, Doc { size: 8 })
-        })
+        .act(Run::fresh(crate::suite::fixture::SetDocSize {
+            doc,
+            size: 8,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(

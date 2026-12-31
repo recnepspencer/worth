@@ -4,7 +4,7 @@
 //! lifts the provider's suspension of one reactivated, and changes nothing
 //! when bound again, after a warm or a cold reopen alike.
 use super::{
-    cohosted_approvals::{signer, App, Edit, Part},
+    cohosted_approvals::{signer, App, Edit},
     fixture::{subject, Idp, Test},
     passkey_device::ORIGIN,
 };
@@ -72,11 +72,7 @@ pub(super) fn proposal_approved_by(app: &Home<App>, reviewer: &[u8]) -> Test {
     app.govern(|tx| tx.set_approval_group(MAIN, quality, Some(NonZeroU8::MIN)))?;
     let source = author.branches().create("proposal")?;
     author.branches().switch(source)?;
-    let principal = author.principal();
-    (author.act(Run::fresh(principal, Edit {}), |d, _| {
-        d.insert(Part { size: 5 })
-    }))?
-    .executed()?;
+    author.act(Run::fresh(Edit { size: 5 }))?.executed()?;
     let plan = lander
         .branches()
         .review(worth_query_host::ReviewTarget::Merge(source))?;

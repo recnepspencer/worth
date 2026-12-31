@@ -8,15 +8,12 @@ fn a_revocation_before_or_during_execution_removes_the_approval() {
         r.approve_pair();
         if !concurrent {
             r.revoke();
+        } else {
+            let _ = r.hooks.home.set(r.home.clone());
+            *r.hooks.mid.lock().unwrap() = MidAttempt::RevokeTwoQa;
         }
-        let mut calls = 0;
-        let refused = r.author.act(Run::approved(&r.plan), |w, _| {
-            calls += 1;
-            if calls == 1 {
-                r.revoke();
-            }
-            w.set(r.eco, Eco::RELEASED, 7)
-        });
+        let refused = r.author.act(Run::approved(&r.plan));
+        *r.hooks.mid.lock().unwrap() = MidAttempt::None;
         assert_eq!(
             refused.unwrap_err().kind(),
             if concurrent {
@@ -25,7 +22,10 @@ fn a_revocation_before_or_during_execution_removes_the_approval() {
                 RefusalKind::Approval
             }
         );
-        assert_eq!(calls, usize::from(concurrent));
+        assert_eq!(
+            r.hooks.calls.load(Ordering::SeqCst),
+            usize::from(concurrent)
+        );
         assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
         assert_eq!(r.readiness().discarded[0].1, ApprovalDiscard::LacksAbility);
         assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 0);
@@ -39,21 +39,13 @@ fn concurrent_executors_spend_one_nonce_even_when_the_subject_is_unchanged() {
     let r = Review::new(&RamDisk::new());
     r.approve_pair();
     let other = r.home.session(principal(&r.home, "other", EDITOR)).unwrap();
-    let barrier = Barrier::new(2);
-    let execute = |session: &Session<Qms>| {
-        let mut first = true;
-        session.act(Run::approved(&r.plan), |_, _| {
-            if first {
-                first = false;
-                barrier.wait();
-            }
-            Ok(())
-        })
-    };
+    let barrier = Arc::new(Barrier::new(2));
+    *r.hooks.mid.lock().unwrap() = MidAttempt::WaitBarrier(barrier);
     let results = std::thread::scope(|scope| {
-        let one = scope.spawn(|| execute(&other));
-        [execute(&r.author), one.join().unwrap()]
+        let one = scope.spawn(|| other.act(Run::approved(&r.plan)));
+        [r.author.act(Run::approved(&r.plan)), one.join().unwrap()]
     });
+    *r.hooks.mid.lock().unwrap() = MidAttempt::None;
     assert_eq!(
         results
             .iter()
@@ -75,34 +67,28 @@ fn rollback_preserves_approvals_and_recovery_preserves_the_spend() {
     let r = Review::new(&disk);
     r.approve_pair();
     let (id, plan, actor) = (r.eco.id(), r.plan, r.author.principal());
-    let refused = r
-        .author
-        .act(Run::approved(&plan), |_, _| -> Result<(), Error> {
-            Err(worth_query_host::Error::not_found_entity(id))
-        });
+    *r.hooks.mid.lock().unwrap() = MidAttempt::FailNotFound(id);
+    let refused = r.author.act(Run::approved(&plan));
+    *r.hooks.mid.lock().unwrap() = MidAttempt::None;
     assert!(matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound));
     worth_query_ops::OpsHome::new(&r.home).checkpoint().unwrap();
     drop((r.home, r.qa, r.author));
-    let home = open(&disk);
+    let (home, _) = open(&disk);
     let session = home.session(actor).unwrap();
-    session.act(Run::approved(&plan), |_, _| Ok(())).unwrap();
+    session.act(Run::approved(&plan)).unwrap();
     drop(session);
     drop(home);
-    let home = open(&disk);
-    let repeated = home
-        .session(actor)
-        .unwrap()
-        .act(Run::approved(&plan), |_, _| Ok(()));
+    let (home, _) = open(&disk);
+    let repeated = home.session(actor).unwrap().act(Run::approved(&plan));
     assert_eq!(repeated.unwrap_err().kind(), RefusalKind::Approval);
 }
 
 #[test]
 fn a_declared_bypass_requires_its_branch_ability_and_records_the_rule() {
     let r = Review::new(&RamDisk::new());
-    let _id = r.eco.id();
-    let plan = r.author.plan_action(r.eco, Override {}).unwrap();
+    let plan = r.author.plan_action(Override { eco: r.eco }).unwrap();
     assert_ne!(plan.digest(), r.plan.digest());
-    let run = || r.author.act(Run::approved(&plan), |_, _| Ok(()));
+    let run = || r.author.act(Run::approved(&plan));
     assert_eq!(run().unwrap_err().kind(), RefusalKind::Approval);
     grant(
         &r.home,
@@ -123,7 +109,7 @@ fn a_declared_bypass_requires_its_branch_ability_and_records_the_rule() {
 fn changed_case_precedes_step_up_and_preserves_the_single_use_proof() {
     let r = Review::new(&RamDisk::new());
     let id = r.eco.id();
-    let plan = r.author.plan_action(r.eco, Certify {}).unwrap();
+    let plan = r.author.plan_action(Certify { eco: r.eco }).unwrap();
     for voter in &r.qa[..2] {
         voter.branches().approve(plan.proposal()).unwrap();
     }
@@ -136,22 +122,20 @@ fn changed_case_precedes_step_up_and_preserves_the_single_use_proof() {
         )
         .unwrap();
     let certify = |proof| {
-        r.author.act(
-            {
-                let request = Run::approved(&plan);
-                match proof {
-                    Some(proof) => request.with_proof(proof),
-                    None => request,
-                }
-            },
-            |d, _| d.set(r.eco, Eco::RELEASED, 7),
-        )
+        r.author.act({
+            let request = Run::approved(&plan);
+            match proof {
+                Some(proof) => request.with_proof(proof),
+                None => request,
+            }
+        })
     };
     let revise = |revision| {
         r.author
-            .act(Run::fresh(id, Edit {}), |d, _| {
-                d.set(r.eco, Eco::REVISION, revision)
-            })
+            .act(Run::fresh(SetEcoRevision {
+                row: r.eco,
+                value: revision,
+            }))
             .and_then(Acted::executed)
             .unwrap();
     };
@@ -175,7 +159,8 @@ fn changed_case_precedes_step_up_and_preserves_the_single_use_proof() {
 fn a_keyed_retry_challenges_then_replays_when_the_action_changed_its_own_case() {
     let r = Review::new(&RamDisk::new());
     let id = r.eco.id();
-    let plan = r.author.plan_action(r.eco, Certify {}).unwrap();
+    r.hooks.certify_set_revision.store(true, Ordering::SeqCst);
+    let plan = r.author.plan_action(Certify { eco: r.eco }).unwrap();
     for voter in &r.qa[..2] {
         voter.branches().approve(plan.proposal()).unwrap();
     }
@@ -191,34 +176,30 @@ fn a_keyed_retry_challenges_then_replays_when_the_action_changed_its_own_case() 
     };
     let original = issue(73);
     let fresh = issue(74);
-    let mut calls = 0;
-    let mut certify = |run, proof| {
-        r.author.act(
-            {
-                let request = {
-                    let request = Run::approved(&plan);
-                    match run {
-                        Some(key) => request.with_request_key(key),
-                        None => request,
-                    }
-                };
-                match proof {
-                    Some(proof) => request.with_proof(proof),
+    let certify = |run, proof| {
+        r.author.act({
+            let request = {
+                let request = Run::approved(&plan);
+                match run {
+                    Some(key) => request.with_request_key(key),
                     None => request,
                 }
-            },
-            |d, _| {
-                calls += 1;
-                d.set(r.eco, Eco::REVISION, 8)
-            },
-        )
+            };
+            match proof {
+                Some(proof) => request.with_proof(proof),
+                None => request,
+            }
+        })
     };
     let (_, committed) = certify(KEYED, Some(&original))
         .and_then(Acted::executed)
         .unwrap();
     assert_ne!(
         plan.digest(),
-        r.author.plan_action(r.eco, Certify {}).unwrap().digest()
+        r.author
+            .plan_action(Certify { eco: r.eco })
+            .unwrap()
+            .digest()
     );
     let unused = Some(RunKey::unbounded([6; 32]).with_request([3; 32]));
     assert_eq!(
@@ -234,5 +215,5 @@ fn a_keyed_retry_challenges_then_replays_when_the_action_changed_its_own_case() 
         certify(KEYED, Some(&fresh)),
         Ok(Acted::Replayed { stamp, .. }) if stamp == committed.stamp()
     ));
-    assert_eq!(calls, 1);
+    assert_eq!(r.hooks.certify_calls.load(Ordering::SeqCst), 1);
 }

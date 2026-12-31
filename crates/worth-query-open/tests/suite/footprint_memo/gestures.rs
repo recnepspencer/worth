@@ -40,8 +40,12 @@ fn adopted_readings_are_durable_before_the_first_parent_read() {
         persisted_x(&home, &drag.pin().unwrap(), id, WARM),
         (0, true)
     );
-    drag.act(Run::fresh(who, Edit {}), |w, _| w.set(id, Part::X, 42))
-        .unwrap();
+    drag.act(Run::fresh(crate::suite::fixture::EditCad {
+        batch: crate::suite::fixture::CadOps {
+            ops: vec![crate::suite::fixture::CadOp::SetPartX { part: id, x: 42 }],
+        },
+    }))
+    .unwrap();
     assert_eq!(
         persisted_x(&home, &drag.pin().unwrap(), id, WARM),
         (42, true)
@@ -92,7 +96,7 @@ fn adoption_compares_inputs_changed_on_the_parent_and_on_the_gesture() {
     let (home, editor) = editor_home();
     let ids = parts(&editor, 2);
     let drag = editor.begin_gesture().unwrap();
-    let who = editor.principal();
+    let _who = editor.principal();
     for (i, id) in ids.iter().enumerate() {
         assert_eq!(
             persisted_x(&home, &drag.pin().unwrap(), *id, WARM),
@@ -100,10 +104,24 @@ fn adoption_compares_inputs_changed_on_the_parent_and_on_the_gesture() {
         );
     }
     editor
-        .act(Run::fresh(who, Edit {}), |w, _| w.set(ids[0], Part::X, 12))
+        .act(Run::fresh(crate::suite::fixture::EditCad {
+            batch: crate::suite::fixture::CadOps {
+                ops: vec![crate::suite::fixture::CadOp::SetPartX {
+                    part: ids[0],
+                    x: 12,
+                }],
+            },
+        }))
         .unwrap();
-    drag.act(Run::fresh(who, Edit {}), |w, _| w.set(ids[1], Part::X, 34))
-        .unwrap();
+    drag.act(Run::fresh(crate::suite::fixture::EditCad {
+        batch: crate::suite::fixture::CadOps {
+            ops: vec![crate::suite::fixture::CadOp::SetPartX {
+                part: ids[1],
+                x: 34,
+            }],
+        },
+    }))
+    .unwrap();
     drag.adopt(None).unwrap();
     let pin = editor.pin().unwrap();
     assert_eq!(persisted_x(&home, &pin, ids[0], WARM), (12, true));
@@ -117,9 +135,14 @@ fn adopted_sensitive_observations_stay_with_the_cleared_reader() {
     let id = parts(&editor, 1)[0];
     let cost = |pin: &PinnedSnapshot<Cad>| saved(&home, pin, Count::Cost(id).into());
     let drag = editor.begin_gesture().unwrap();
-    drag.act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-        w.set(id, Part::COST, 987)
-    })
+    drag.act(Run::fresh(crate::suite::fixture::EditCad {
+        batch: crate::suite::fixture::CadOps {
+            ops: vec![crate::suite::fixture::CadOp::SetPartCost {
+                part: id,
+                cost: 987,
+            }],
+        },
+    }))
     .unwrap();
     assert_eq!(cost(&drag.pin().unwrap()), (987, true));
     drag.adopt(None).unwrap();
@@ -161,9 +184,11 @@ fn adoption_saves_an_answer_with_what_it_was_given() {
     let (home, editor) = editor_home();
     let id = parts(&editor, 1)[0];
     let drag = editor.begin_gesture().unwrap();
-    drag.act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-        w.set(id, Part::X, 21)
-    })
+    drag.act(Run::fresh(crate::suite::fixture::EditCad {
+        batch: crate::suite::fixture::CadOps {
+            ops: vec![crate::suite::fixture::CadOp::SetPartX { part: id, x: 21 }],
+        },
+    }))
     .unwrap();
     let twice = Count::sum(&[Count::X(id).tagged(WARM), Count::X(id).tagged(COLD)]);
     let on = drag.pin().unwrap();
@@ -176,14 +201,15 @@ fn adoption_saves_an_answer_with_what_it_was_given() {
 
 #[test]
 fn inherited_access_must_still_reach_the_document_at_adoption() {
-    use crate::suite::fixture::{Doc, Drive, DriveEdit, SeenSize};
+    use crate::suite::fixture::{Drive, SeenSize};
     use crate::suite::posture_isolation::{drive, refile};
     for moved in [false, true] {
         let (home, editor, reader, (first, second, doc)) = drive();
         let drag = editor.begin_gesture().unwrap();
-        drag.act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-            w.set(doc, Doc::SIZE, 99)
-        })
+        drag.act(Run::fresh(crate::suite::fixture::SetDocSize {
+            doc,
+            size: 99,
+        }))
         .unwrap();
         let size = |pin: &PinnedSnapshot<Drive>| {
             let ask = || home.save::<SeenSize>(pin, doc).unwrap();

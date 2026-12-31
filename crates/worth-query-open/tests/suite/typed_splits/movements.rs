@@ -5,12 +5,13 @@ use worth_query_host::{
     Error, Grant, GrantTarget, Home, NameSelection, ResolvedName, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::RamDisk;
+use worth_query_ops::OpsReadExt;
 use worth_query_ops::OpsSessionExt;
-use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 use super::{
-    edit, grant, open, ordinal, principal, setup, split, Lots, Names, Parcel, Role, Row, EDITOR,
-    OWNER,
+    grant, open, open_with_hook, principal, run, setup, split, text, DeleteParcels, InsertParcel,
+    Lots, LotsHook, MoveScopes, NameParcel, Role, Row, SetArea, SplitAndMove, SplitDeleteHidden,
+    SplitInsertPair, SplitOrdinal, SplitWithIntervene, EDITOR, OWNER,
 };
 
 const SECRET: ScopeKey = ScopeKey::__from_raw_storage(3);
@@ -22,7 +23,14 @@ fn private_row(home: &Home<Lots>, owner: &Session<Lots>) -> Row {
         EDITOR,
         GrantTarget::Scope(SECRET),
     );
-    edit(owner, |w| w.in_scope(SECRET).insert(Parcel { area: 5 })).unwrap()
+    run(
+        owner,
+        InsertParcel {
+            scope: Some(SECRET),
+            area: 5,
+        },
+    )
+    .unwrap()
 }
 
 #[track_caller]
@@ -38,7 +46,13 @@ fn named_and_unnamed_moves_need_write_but_not_read_at_the_destination() {
     let home = open(&RamDisk::new());
     let (s, parent, [root, plain, other]) = setup(&home);
     let before = s.pin().unwrap().commit();
-    refused(edit(&s, |w| w.move_scope(root, SECRET)));
+    refused(run(
+        &s,
+        MoveScopes {
+            parcels: worth_query_decl::BoundedVec::new(vec![root]).unwrap(),
+            scope: SECRET,
+        },
+    ));
     assert_eq!(s.pin().unwrap().commit(), before);
     assert_eq!(s.pin().unwrap().name_of(root.id()).unwrap(), Some(parent));
 
@@ -49,11 +63,15 @@ fn named_and_unnamed_moves_need_write_but_not_read_at_the_destination() {
         GrantTarget::Scope(SECRET),
     );
     // An explicit split must still disclose its new holders at seal.
-    refused(edit(&s, |w| {
-        let parts = [(ordinal(1), plain), (ordinal(2), other)];
-        w.split_entity::<Names, _>(parent, Role::Side, &parts)?;
-        w.move_scope(plain, SECRET)
-    }));
+    refused(run(
+        &s,
+        SplitAndMove {
+            parent: parent.id(),
+            plain,
+            other,
+            scope: SECRET,
+        },
+    ));
     assert_eq!(s.pin().unwrap().commit(), before);
     let reader = home.session(principal(&home, "reader", EDITOR)).unwrap();
     grant(
@@ -63,7 +81,14 @@ fn named_and_unnamed_moves_need_write_but_not_read_at_the_destination() {
         GrantTarget::Scope(SECRET),
     );
     for row in [plain, root] {
-        edit(&s, |w| w.move_scope(row, SECRET)).unwrap();
+        run(
+            &s,
+            MoveScopes {
+                parcels: worth_query_decl::BoundedVec::new(vec![row]).unwrap(),
+                scope: SECRET,
+            },
+        )
+        .unwrap();
         assert!(!s.pin().unwrap().exists(row).unwrap());
         assert!(reader.pin().unwrap().exists(row).unwrap());
     }
@@ -148,7 +173,14 @@ fn split_only_merge_and_replay_need_the_hidden_holders() {
     assert_eq!(peer.pin().unwrap().commit(), change);
     branches.switch(MAIN).unwrap();
     s.branches().switch(MAIN).unwrap();
-    edit(&s, |w| w.set(root, Parcel::AREA, 21)).unwrap();
+    run(
+        &s,
+        SetArea {
+            parcel: root,
+            area: 21,
+        },
+    )
+    .unwrap();
     refused(branches.merge_branch(fork, None, None));
     assert_eq!(
         peer.pin().unwrap().name_of(root.id()).unwrap(),
@@ -166,9 +198,14 @@ fn removing_the_parents_index_also_requires_its_scope() {
     let home = open(&RamDisk::new());
     let (s, _, [_, a, b]) = setup(&home);
     let hidden = private_row(&home, &s);
-    let parent = edit(&s, |w| {
-        Ok(w.name_entity(hidden, "lot.names", b"private")?.0)
-    })
+    let parent = run(
+        &s,
+        NameParcel {
+            parcel: hidden,
+            scheme: text("lot.names"),
+            key: text("private"),
+        },
+    )
     .unwrap();
     let peer = home.session(principal(&home, "peer", OWNER)).unwrap();
     let fork = s.branches().create("split").unwrap();
@@ -211,29 +248,41 @@ fn write_alone_cannot_rewind_a_split_the_actor_could_not_author() {
 
 #[test]
 fn a_split_after_an_intervening_commit_records_its_landing_clock() {
-    let home = open(&RamDisk::new());
+    let hook = LotsHook::default();
+    let home = open_with_hook(&RamDisk::new(), hook.clone());
     let (s, parent, [_, a, b]) = setup(&home);
     let peer = home.session(principal(&home, "peer", EDITOR)).unwrap();
-    let other = edit(&peer, |w| w.insert(Parcel { area: 12 })).unwrap();
-    let mut intervened = false;
-    edit(&s, |w| {
-        w.split_entity::<Names, _>(parent, Role::Side, &[(ordinal(1), a), (ordinal(2), b)])?;
-        if !intervened {
-            intervened = true;
-            edit(&peer, |w| w.set(other, Parcel::AREA, 13))?;
-        }
-        Ok(())
-    })
+    let other = run(
+        &peer,
+        InsertParcel {
+            scope: None,
+            area: 12,
+        },
+    )
+    .unwrap();
+    hook.set_area_once(home.clone(), peer.principal(), other, 13);
+    run(
+        &s,
+        SplitWithIntervene {
+            parent: parent.id(),
+            left_index: 1,
+            left: a,
+            right_index: 2,
+            right: b,
+        },
+    )
     .unwrap();
     let log = s.commit_log(None, 10).unwrap();
     // A fresh linear history with exactly one action per clock tick.
     let landing = u64::try_from(log.records().len()).unwrap();
     assert_eq!(landing, 4);
     assert_eq!(s.pin().unwrap().row(other).unwrap().area, 13);
-    edit(&s, |w| {
-        w.delete(a)?;
-        w.delete(b)
-    })
+    run(
+        &s,
+        DeleteParcels {
+            parcels: worth_query_decl::BoundedVec::new(vec![a, b]).unwrap(),
+        },
+    )
     .unwrap();
     assert_eq!(
         s.pin()
@@ -258,9 +307,17 @@ fn a_split_conflict_is_disclosed_only_with_its_holders_on_both_sides() {
         GrantTarget::Branch(fork),
     );
     s.branches().switch(fork).unwrap();
-    edit(&s, |w| {
-        w.split_entity::<Names, _>(parent, Role::Side, &[(ordinal(1), a), (ordinal(2), hidden)])
-    })
+    run(
+        &s,
+        SplitOrdinal {
+            parent: parent.id(),
+            role: Role::Side as u16,
+            left_index: 1,
+            left: a,
+            right_index: 2,
+            right: hidden,
+        },
+    )
     .unwrap();
     s.branches().switch(MAIN).unwrap();
     split(&s, parent, a, b, false);
@@ -294,16 +351,14 @@ fn a_removed_child_with_no_directory_or_index_still_protects_its_lineage() {
         GrantTarget::Scope(SECRET),
     );
     let peer = home.session(principal(&home, "peer", OWNER)).unwrap();
-    let child = edit(&s, |w| {
-        let hidden = w.in_scope(SECRET).insert(Parcel { area: 7 })?;
-        let children = w.split_entity::<Names, _>(
-            parent,
-            Role::Side,
-            &[(ordinal(1), a), (ordinal(2), hidden)],
-        )?;
-        w.delete(hidden)?;
-        Ok(children[1])
-    })
+    let child = run(
+        &s,
+        SplitDeleteHidden {
+            parent: parent.id(),
+            a,
+            scope: SECRET,
+        },
+    )
     .unwrap();
     refused(peer.history().undo(&peer.branch_head().unwrap()));
     assert!(matches!(
@@ -324,16 +379,17 @@ fn nested_split_replay_requires_its_parent_then_reverts_as_one_change() {
     branches.switch(fork).unwrap();
     let children = split(&s, parent, a, b, false);
     let first = s.pin().unwrap().commit();
-    let (c, d, nested) = edit(&s, |w| {
-        let c = w.insert(Parcel { area: 5 })?;
-        let d = w.insert(Parcel { area: 4 })?;
-        let nested = w.split_entity::<Names, _>(
-            children[0],
-            Role::Side,
-            &[(ordinal(17), c), (ordinal(42), d)],
-        )?;
-        Ok((c, d, nested))
-    })
+    let (nested, c, d) = run(
+        &s,
+        SplitInsertPair {
+            parent: children[0].id(),
+            role: Role::Side as u16,
+            left_area: 5,
+            left_index: 17,
+            right_area: 4,
+            right_index: 42,
+        },
+    )
     .unwrap();
     let second = s.pin().unwrap().commit();
     branches.switch(MAIN).unwrap();

@@ -42,7 +42,7 @@ const COMPILE_FAIL_CASES: [CompileFailCase; 11] = [
         crate_name: "ui_bypass_family",
         path: "tests/suite/ui/bypass_family.rs",
         expected_snippets: &[
-            "field _ of `valid::Page` is derived",
+            "action `valid::Ask` does not declare that it writes field _ of `valid::Page`",
             "`Packed<JobAnswered>: worth_query_decl::__macro::Unpacked` is not satisfied",
             "action `valid::Ask` does not declare that it writes `valid::Page`",
             "cannot find function, tuple struct or tuple variant `JobAnswered`",

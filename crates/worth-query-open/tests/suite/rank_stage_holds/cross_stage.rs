@@ -30,13 +30,152 @@ pub struct Tie;
 #[worth(name = "rigging.lengths", on = Peg, ordered(length))]
 pub struct Lengths;
 
-#[derive(WorthAction)]
-#[worth(name = "rigging.annotate", writes(Frame, Member, Note, Anchor))]
-pub struct Annotate {}
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "rigging.annotate_op")]
+#[repr(u8)]
+pub enum AnnotateOp {
+    InsertFrame {
+        revision: u64,
+    } = 1,
+    SeedFrameMembers {
+        plans: Vec<(u64, BoundedString<64>)>,
+    } = 2,
+    SetFrameRevision {
+        frame: EntityRef<Frame>,
+        revision: u64,
+    } = 3,
+    DeleteFrame {
+        frame: EntityRef<Frame>,
+    } = 4,
+    SetPlan {
+        member: EntityRef<Member>,
+        plan: BoundedString<64>,
+    } = 5,
+    SetPegs {
+        member: EntityRef<Member>,
+        pegs: BoundedString<64>,
+    } = 6,
+    SetBias {
+        member: EntityRef<Member>,
+        bias: u64,
+    } = 7,
+    RelateNote {
+        frame: EntityRef<Frame>,
+        stud: EntityRef<Stud>,
+    } = 8,
+    UnrelateNote {
+        frame: EntityRef<Frame>,
+        stud: EntityRef<Stud>,
+    } = 9,
+    RelateAnchor {
+        frame: EntityRef<Frame>,
+        stud: EntityRef<Stud>,
+    } = 10,
+}
 
-#[derive(WorthAction)]
+#[derive(Clone, Debug, Default)]
+pub struct AnnotateOut {
+    pub frames: Vec<EntityRef<Frame>>,
+    pub members: Vec<EntityRef<Member>>,
+}
+
+#[derive(worth_query_decl::WorthAction)]
+#[worth(name = "rigging.annotate", writes(Frame, Member, Note, Anchor))]
+pub struct Annotate {
+    pub ops: worth_query_decl::BoundedVec<AnnotateOp, 4096>,
+}
+
+impl Annotate {
+    pub fn one(op: AnnotateOp) -> Self {
+        Self {
+            ops: worth_query_decl::BoundedVec::new(vec![op]).unwrap(),
+        }
+    }
+}
+
+impl<P> worth_query_host::InstalledAction<P> for Annotate
+where
+    P: worth_query_decl::lowering::ProgramScope
+        + Declares<Entity, Frame>
+        + Declares<Entity, Member>
+        + Declares<Entity, Stud>
+        + Declares<Relation, Note>
+        + Declares<Relation, Anchor>
+        + Declares<Action, Annotate>,
+{
+    type Output = AnnotateOut;
+    type Refusal = worth_query_host::Error;
+
+    fn apply(
+        d: &mut worth_query_host::Draft<'_, P, Self>,
+        input: Self,
+        _resources: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut out = AnnotateOut::default();
+        for op in input.ops.as_slice().iter().cloned() {
+            match op {
+                AnnotateOp::InsertFrame { revision } => {
+                    out.frames.push(d.insert(Frame { revision })?);
+                }
+                AnnotateOp::SeedFrameMembers { plans } => {
+                    let frame = d.insert(Frame { revision: 0 })?;
+                    out.frames.push(frame);
+                    for (position, plan) in plans {
+                        out.members.push(d.insert(Member {
+                            frame,
+                            position,
+                            plan,
+                            pegs: text(""),
+                            host: None,
+                            after: None,
+                            bias: 0,
+                        })?);
+                    }
+                }
+                AnnotateOp::SetFrameRevision { frame, revision } => {
+                    d.set(frame, Frame::REVISION, revision)?
+                }
+                AnnotateOp::DeleteFrame { frame } => d.delete(frame)?,
+                AnnotateOp::SetPlan { member, plan } => d.set(member, Member::PLAN, plan)?,
+                AnnotateOp::SetPegs { member, pegs } => d.set(member, Member::PEGS, pegs)?,
+                AnnotateOp::SetBias { member, bias } => d.set(member, Member::BIAS, bias)?,
+                AnnotateOp::RelateNote { frame, stud } => d.relate::<Note>(frame, stud)?,
+                AnnotateOp::UnrelateNote { frame, stud } => d.unrelate::<Note>(frame, stud)?,
+                AnnotateOp::RelateAnchor { frame, stud } => d.relate::<Anchor>(frame, stud)?,
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[derive(worth_query_decl::WorthAction)]
 #[worth(name = "rigging.fasten", writes(Member, Tie))]
-pub struct Fasten {}
+pub struct Fasten {
+    pub first: EntityRef<Member>,
+    pub near: Option<EntityRef<Member>>,
+    pub last: EntityRef<Member>,
+    pub last_plan: BoundedString<64>,
+    pub a: EntityRef<Stud>,
+    pub z: EntityRef<Stud>,
+}
+
+impl worth_query_host::InstalledAction<Authored> for Fasten {
+    type Output = ();
+    type Refusal = worth_query_host::Error;
+
+    fn apply(
+        d: &mut worth_query_host::Draft<'_, Authored, Self>,
+        input: Self,
+        _resources: &<Authored as worth_query_decl::lowering::ProgramScope>::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        d.set(input.first, Member::PLAN, text("t:2"))?;
+        if let Some(near) = input.near {
+            d.set(near, Member::PLAN, text("a:1|"))?;
+        }
+        d.set(input.last, Member::PLAN, input.last_plan)?;
+        d.relate::<Tie>(input.a, input.z)
+    }
+}
 
 const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
     count: std::num::NonZeroU8::MIN,
@@ -44,9 +183,25 @@ const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLea
     distinct_from_authors: true,
 };
 
-#[derive(WorthAction)]
-#[worth(name = "rigging.sign", writes(Frame), branch_quorum = REVIEW)]
-pub struct Sign {}
+#[derive(worth_query_decl::WorthAction)]
+#[worth(name = "rigging.sign", subject = frame, writes(Frame), branch_quorum = REVIEW)]
+pub struct Sign {
+    pub frame: EntityRef<Frame>,
+    pub delete: EntityRef<Frame>,
+}
+
+impl worth_query_host::InstalledAction<Authored> for Sign {
+    type Output = ();
+    type Refusal = worth_query_host::Error;
+
+    fn apply(
+        d: &mut worth_query_host::Draft<'_, Authored, Self>,
+        input: Self,
+        _resources: &<Authored as worth_query_decl::lowering::ProgramScope>::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        d.delete(input.delete)
+    }
+}
 
 #[derive(WorthProducer)]
 #[worth(names(PegNames), name = "rigging.layout", subject = Member, output = u64, emits(Stud), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, PLAN, POSITION}, Stud::LENGTH), reads_earlier(Peg::LENGTH), probes_earlier(Lengths))]

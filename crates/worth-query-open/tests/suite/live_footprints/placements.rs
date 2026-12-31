@@ -1,13 +1,13 @@
 //! A principal keeps its id across changes of disclosure scope.
 use std::sync::atomic::Ordering;
-use worth_query_ops::{OpsDraftAdvancedExt, OpsLiveExt};
+use worth_query_ops::OpsLiveExt;
 
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::ScopeKey;
 use worth_query_host::{DisclosedEntity, GrantTarget, Pace, SnapshotRead};
 
 use super::super::fixture::{grant, Seen, EDITOR, SCOPE, VIEWER};
-use super::{commit, held, world, Member, MembersByCode, World};
+use super::{apply, held, world, LedgerOp, Member, MembersByCode, World};
 
 const OFFICE: ScopeKey = ScopeKey::__from_raw_storage(5);
 const SHARED: ScopeKey = ScopeKey::__from_raw_storage(6);
@@ -55,12 +55,25 @@ fn granted_world() -> World {
 
 fn cross_boundary(hidden: ScopeKey, visible: ScopeKey, replace: bool) {
     let World { editor, viewer, .. } = granted_world();
-    let (member, other) = commit(&editor, |w| {
-        Ok((
-            w.place_principal(editor.principal(), Member { code: 1, rank: 7 })?,
-            w.place_principal(viewer.principal(), Member { code: 2, rank: 1 })?,
-        ))
-    });
+    let placed = apply(
+        &editor,
+        vec![
+            LedgerOp::PlaceMember {
+                scope: None,
+                who: editor.principal(),
+                code: 1,
+                rank: 7,
+            },
+            LedgerOp::PlaceMember {
+                scope: None,
+                who: viewer.principal(),
+                code: 2,
+                rank: 1,
+            },
+        ],
+    )
+    .members;
+    let (member, other) = (placed[0], placed[1]);
     let query = || MembersByCode { code: 1 };
     let (mut page, calls) = held(viewer.live(query(), Pace::immediate()).unwrap());
     let (mut full, _) = held(editor.live(query(), Pace::immediate()).unwrap());
@@ -104,16 +117,26 @@ fn cross_boundary(hidden: ScopeKey, visible: ScopeKey, replace: bool) {
         (OFFICE, 5, Seen::Quiet),
     ] {
         let before = page.stats();
-        commit(&editor, |w| {
-            if replace {
-                w.delete(member)?;
-                w.in_scope(scope)
-                    .place_principal(member.id(), Member { code: 1, rank: 7 })?;
-            } else {
-                w.move_scope(member, scope)?;
-            }
-            w.set(other, Member::RANK, rank)
+        let mut ops = Vec::new();
+        if replace {
+            ops.push(LedgerOp::DeleteMember { row: member });
+            ops.push(LedgerOp::PlaceMember {
+                scope: Some(scope.get()),
+                who: member.id(),
+                code: 1,
+                rank: 7,
+            });
+        } else {
+            ops.push(LedgerOp::MoveMemberScope {
+                row: member,
+                scope: scope.get(),
+            });
+        }
+        ops.push(LedgerOp::SetMemberRank {
+            row: other,
+            value: rank,
         });
+        apply(&editor, ops);
         let frame = page.poll();
         full.poll();
         observe(full.rows(), page.rows(), expected == Seen::Rows(1), rank);

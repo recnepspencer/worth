@@ -7,14 +7,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use worth_devtools::TransactionTap;
-use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
+use worth_query_decl::lowering::{encode_column, ChangedKey, WorthInvariant};
 use worth_query_decl::{
     worth_program, Ability, BlobField, BoundedString, BranchAuthorization, EntityId, EntityRef,
-    RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, SecretField, Timestamp, Violation,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthScalar,
+    InlineBytes, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, SecretField, Timestamp,
+    Violation, WorthBinaryValue, WorthEntity, WorthIndex, WorthScalar,
 };
 use worth_query_host::{
-    Acted, Error, Grant, GrantTarget, Home, HomeId, KmsScope, Run, Session, MAIN,
+    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, KmsScope, Run, Session, StagedBlobId,
+    MAIN,
 };
 use worth_query_open::{
     FsMedia, HomeConfig, LocalKmsProvider, ManualClock, Media, RamDisk, RamMedia,
@@ -91,19 +92,88 @@ impl WorthInvariant for TitledTasks {
     }
 }
 
-/// Edits any row of the desk.
-#[derive(WorthAction)]
-#[worth(name = "desk.edit", writes(Task, Attachment, Blocks))]
-pub struct Edit {}
+/// Inserts one task in either `PUBLIC` or `HIDDEN` scope.
+#[worth_query_host::action(name = "desk.insert_task", writes(Task))]
+pub fn insert_task(
+    d: &mut Draft<'_, Desk, InsertTask>,
+    hidden: bool,
+    summary: Option<BoundedString<64>>,
+    title: TaskTitle,
+    budget: i64,
+) -> Result<EntityRef<Task>, Error> {
+    if let Some(s) = summary {
+        d.summary(s.as_str());
+    }
+    let scope = if hidden { HIDDEN } else { PUBLIC };
+    d.in_scope(scope).insert(Task {
+        title,
+        notes: None,
+        budget,
+        pin: None,
+    })
+}
+
+/// Updates a task's budget.
+#[worth_query_host::action(name = "desk.update_budget", writes(Task::BUDGET))]
+pub fn update_budget(
+    d: &mut Draft<'_, Desk, UpdateBudget>,
+    task: EntityRef<Task>,
+    budget: i64,
+) -> Result<(), Error> {
+    d.set(task, Task::BUDGET, budget)
+}
+
+/// Deletes a task.
+#[worth_query_host::action(name = "desk.delete_task", writes(Task))]
+pub fn delete_task(
+    d: &mut Draft<'_, Desk, DeleteTask>,
+    task: EntityRef<Task>,
+) -> Result<(), Error> {
+    d.delete(task)
+}
+
+/// Seals `PIN` into a task's secret field.
+#[worth_query_host::action(name = "desk.seal_pin", subject = task, writes(Task::PIN))]
+pub fn seal_task_pin(
+    d: &mut Draft<'_, Desk, SealTaskPin>,
+    task: EntityRef<Task>,
+) -> Result<(), Error> {
+    let keys = LocalKmsProvider::from_master_key([9; 32]);
+    let scope =
+        KmsScope::new("desk.task").map_err(|_| Error::unsupported("kms", "invalid kms scope"))?;
+    d.seal(task, Task::PIN, &text(PIN), (&keys, &scope))
+}
+
+/// Encodes a staged blob id for passing into an installed action.
+pub fn encode_staged(staged: &StagedBlobId) -> InlineBytes<64> {
+    InlineBytes::new(encode_column(staged).expect("encode staged").as_bytes()).expect("fits")
+}
+
+/// Inserts an attachment row and attaches a staged blob in one commit.
+#[worth_query_host::action(name = "desk.attach_sketch", writes(Attachment))]
+pub fn attach_sketch(
+    d: &mut Draft<'_, Desk, AttachSketch>,
+    name: BoundedString<32>,
+    staged_bytes: InlineBytes<64>,
+) -> Result<(), Error> {
+    let staged: StagedBlobId = worth_query_ops::decode_admitted(
+        staged_bytes.as_bytes(),
+        worth_query_ops::DecodeBudget::STORED,
+    )
+    .map_err(|_| Error::unsupported("staged", "invalid staged blob id"))?;
+    let id = d.insert(Attachment { name, file: None })?;
+    d.attach_blob(id, Attachment::FILE, staged)
+}
 
 worth_program! {
     pub struct Desk;
     name: "desk",
     version: 1,
 
-
-
-    declare: [TitledTasks, TasksByTitle, Task, Attachment, Edit, Blocks],
+    declare: [
+        TitledTasks, TasksByTitle, Task, Attachment, Blocks,
+        InsertTask, UpdateBudget, DeleteTask, SealTaskPin, AttachSketch,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -226,10 +296,12 @@ pub fn insert_in(
     summary: &str,
     row: Task,
 ) -> EntityRef<Task> {
-    let inserted = session.act(Run::fresh(session.principal(), Edit {}), |w, _| {
-        w.summary(summary);
-        w.in_scope(scope).insert(row.clone())
-    });
+    let inserted = session.act(Run::fresh(InsertTask {
+        hidden: scope == HIDDEN,
+        summary: Some(text(summary)),
+        title: row.title,
+        budget: row.budget,
+    }));
     inserted
         .and_then(Acted::executed)
         .expect("the insert commits")
@@ -245,10 +317,12 @@ pub fn tapped_insert(
 ) -> Result<(), Error> {
     let row = task(title, 1);
     tap.run(session, title, |s| {
-        s.act(Run::fresh(s.principal(), Edit {}), |w, _| {
-            w.summary(title);
-            w.insert(row.clone())
-        })
+        s.act(Run::fresh(InsertTask {
+            hidden: false,
+            summary: Some(text(title)),
+            title: row.title.clone(),
+            budget: row.budget,
+        }))
         .and_then(Acted::executed)
         .map(|_| ())
     })
@@ -256,12 +330,8 @@ pub fn tapped_insert(
 
 /// Seals `PIN` into the task's secret field.
 pub fn seal_pin(session: &Session<Desk>, task: EntityRef<Task>) {
-    let keys = LocalKmsProvider::from_master_key([9; 32]);
-    let scope = KmsScope::new("desk.task").expect("a kms scope");
     session
-        .act(Run::fresh(task, Edit {}), |w, _| {
-            w.seal(task, Task::PIN, &text(PIN), (&keys, &scope))
-        })
+        .act(Run::fresh(SealTaskPin { task }))
         .and_then(Acted::executed)
         .expect("seals");
 }
@@ -324,13 +394,10 @@ pub fn closed_directory_home(dir: &TempDir) -> u64 {
     let length = u64::try_from(bytes.len()).expect("length");
     let staged = upload.commit().expect("commits the upload");
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            let id = w.insert(Attachment {
-                name: text("sketch"),
-                file: None,
-            })?;
-            w.attach_blob(id, Attachment::FILE, staged)
-        })
+        .act(Run::fresh(AttachSketch {
+            name: text("sketch"),
+            staged_bytes: encode_staged(&staged),
+        }))
         .and_then(Acted::executed)
         .expect("attaches");
     drop(session);

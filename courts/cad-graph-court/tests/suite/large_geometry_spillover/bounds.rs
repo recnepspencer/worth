@@ -10,10 +10,7 @@
 
 use worth_query_open::{Media, RamDisk, RamMedia};
 
-use super::program::{
-    config, edit, principal, sized, sweep, wrap_cut, Parts, SweepFeature, WrapCutFeature, ENGINEER,
-    SWEEP, WRAP_CUT,
-};
+use super::program::{config, principal, sized, Parts, ENGINEER, SWEEP, WRAP_CUT};
 
 /// A page slot's bytes.
 const SLOT: usize = 4096;
@@ -68,11 +65,44 @@ fn costs(sweep_len: usize, cut_len: usize) -> Vec<(u64, usize)> {
         costs.push((wrote, dirtied(&pages, &slots(&disk))));
     };
     let (mut cut, mut part) = (None, None);
-    measure(&mut || cut = Some(edit(&session, |d| d.insert(wrap_cut("cut", 34))).unwrap()));
-    measure(&mut || part = Some(edit(&session, |d| d.insert(sweep("sweep"))).unwrap()));
+    measure(&mut || {
+        cut = Some(
+            super::program::run_action(
+                &session,
+                super::program::InsertWrapCut {
+                    name: super::program::feature_name("cut"),
+                    slots: 34,
+                },
+            )
+            .unwrap(),
+        )
+    });
+    measure(&mut || {
+        part = Some(
+            super::program::run_action(
+                &session,
+                super::program::InsertSweep {
+                    name: super::program::text("sweep"),
+                },
+            )
+            .unwrap(),
+        )
+    });
     let (cut, part) = (cut.unwrap(), part.unwrap());
-    measure(&mut || edit(&session, |d| d.set(cut, WrapCutFeature::REVISION, 1)).unwrap());
-    measure(&mut || edit(&session, |d| d.set(part, SweepFeature::REVISION, 1)).unwrap());
+    measure(&mut || {
+        super::program::run_action(&session, super::program::ReviseCut { cut, revision: 1 })
+            .unwrap()
+    });
+    measure(&mut || {
+        super::program::run_action(
+            &session,
+            super::program::ReviseSweep {
+                sweep: part,
+                revision: 1,
+            },
+        )
+        .unwrap()
+    });
     costs
 }
 

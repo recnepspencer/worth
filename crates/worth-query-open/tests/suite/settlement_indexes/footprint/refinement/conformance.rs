@@ -84,10 +84,16 @@ fn rotated_envelopes_and_refusals_follow_the_selected_revision() {
         if !active {
             // After retraction only the new disjoint images persist.
             let (_, edit) = s
-                .act(Run::fresh(who, Edit {}), |d, _| {
-                    d.set(ids[1], Booking::AREA, area(1.))?;
-                    d.set(ids[2], Booking::AREA, area(2.))
-                })
+                .act(Run::fresh(Edit::ops(vec![
+                    TimetableOp::SetBookingArea {
+                        booking: ids[1],
+                        area: area(1.),
+                    },
+                    TimetableOp::SetBookingArea {
+                        booking: ids[2],
+                        area: area(2.),
+                    },
+                ])))
                 .and_then(Acted::executed)
                 .unwrap();
             let touch = edit.derived();
@@ -115,10 +121,16 @@ fn rotated_envelopes_and_refusals_follow_the_selected_revision() {
     }
     let home = layout(&disk, 8, 2, Arc::default(), 2);
     let s = home.session(who).unwrap();
-    let result = s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(ids[0], Booking::MARKER, false)?;
-        d.set(ids[0], Booking::START, 1)
-    });
+    let result = s.act(Run::fresh(Edit::ops(vec![
+        TimetableOp::SetBookingMarker {
+            booking: ids[0],
+            marker: false,
+        },
+        TimetableOp::SetBookingStart {
+            booking: ids[0],
+            start: 1,
+        },
+    ])));
     let (_, receipt) = result.unwrap().executed().unwrap();
     trace.record(7, observe(&s, &ids), receipt.derived().dag_waves, false);
     let (values, waves) = super::super::edits::vacated();

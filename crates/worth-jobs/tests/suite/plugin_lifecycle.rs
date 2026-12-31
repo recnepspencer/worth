@@ -6,12 +6,12 @@ use worth_jobs::{
     PluginState, RejectReason,
 };
 use worth_query_decl::{Ability, Rights};
-use worth_query_host::{GrantTarget, PrincipalStatus, Run, MAIN};
+use worth_query_host::{GrantTarget, PrincipalStatus, MAIN};
 use worth_query_ops::plugin_forbidden_rights;
 use worth_query_ops::OpsGovernanceTxExt;
 
 use super::plugin_world::{
-    grants, key, spec, ShipOrder, SyncOrder, Synced, Test, World, CATALOG, ERP, SCOPE, SHIPPING,
+    grants, key, spec, FileOrder, ShipOrder, SyncOrder, Test, World, CATALOG, ERP, SCOPE, SHIPPING,
 };
 
 #[test]
@@ -238,17 +238,11 @@ fn a_plugin_session_acts_as_the_plugin_for_its_purpose_alone() -> Test {
     let session = PluginHost::open_session(&w.home, erp.installed.plugin_id())?;
     assert_eq!(session.principal(), erp.installed.principal());
     assert_eq!(session.purpose(), Some(ERP));
-    session.act(Run::fresh(session.principal(), Synced {}), |d, _| {
-        super::plugin_world::land(d, &order(7, 1))
-    })?;
+    session.act(FileOrder { order: 7, seq: 1 })?;
     assert_eq!(w.orders()?, [(7, 1)]);
     let ship = w.install("ship", SHIPPING, 0x5348_5001)?;
     assert_ne!(ship.installed.principal(), erp.installed.principal());
     Ok(())
-}
-
-fn order(order: u64, seq: u64) -> super::plugin_world::OrderSeq {
-    super::plugin_world::OrderSeq { order, seq }
 }
 
 #[test]

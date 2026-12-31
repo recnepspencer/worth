@@ -3,8 +3,9 @@
 //! scanned in key order through `KeyedRecords`.
 
 use worth_home::{keyed_record_write, PublicationWrite, RecordKey, RecordPage};
-use worth_query_decl::lowering::WorthRecord;
-use worth_query_decl::{lowering::Permanent, lowering::RowScope};
+use worth_query_decl::lowering::{
+    GovernanceWritten, Permanent, RecordWriter, RowScope, WorthRecord,
+};
 use worth_relational::{keyed_record_key, RowKey, Tx};
 use worth_value::{Timestamp, Value};
 
@@ -157,12 +158,18 @@ pub fn scan_keyed_filtered<R: WorthRecord>(
     Ok(RecordPage { items, next })
 }
 
-/// Builds an atomic [`PublicationWrite`] for permanent keyed record `R` under `key`.
-pub fn governance_record_write<R: WorthRecord<Expiry = Permanent>>(
+/// Builds an atomic [`PublicationWrite`] for permanent governed keyed record `R` under `key`.
+pub fn governance_record_write<R: WorthRecord<Expiry = Permanent, Writer = GovernanceWritten>>(
     home: HomeLayout,
     key: &[Value],
     update: impl Fn(Option<R>, worth_id::CommitId) -> Result<Option<R>, Error> + Send + Sync + 'static,
 ) -> Result<PublicationWrite, Error> {
+    if !crate::kernel::admit_record_writer(true, R::RECORD.writer() == RecordWriter::Governance) {
+        return Err(Error::unsupported(
+            R::ROW_NAME,
+            "action-written records cannot be written via governance",
+        ));
+    }
     let space = program_space(&home);
     let key_bytes = home.key_bytes(key)?;
     let expected_key = key_bytes.clone();

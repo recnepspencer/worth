@@ -53,7 +53,13 @@ impl fmt::Display for Error {
             }
             Self::SelfApproval => f.write_str("the author may not approve their own change"),
             Self::NotApproved => f.write_str("the change has no approval yet"),
-            Self::NoSuchConflict(entity) => write!(f, "no conflict of this review is on {entity}"),
+            Self::NoSuchConflict(entity) => {
+                write!(
+                    f,
+                    "no conflict of this review is on {}",
+                    entity.diagnostic()
+                )
+            }
         }
     }
 }
@@ -97,7 +103,10 @@ impl<P: WorthProgram> ReviewCandidate<P> {
     /// Opens a review of the branch `author`'s session is on landing on
     /// `reviewer`'s branch; the author is that session's principal.
     /// Resumes a current draft or starts fresh if either branch moved.
-    pub fn open<A>(reviewer: &Session<P>, author: &Session<A>) -> Result<Self, Error> {
+    pub fn open<A: WorthProgram>(
+        reviewer: &Session<P>,
+        author: &Session<A>,
+    ) -> Result<Self, Error> {
         let source = author.branch()?;
         let branches = reviewer.branches();
         let draft = match branches.resume_merge_review(source) {

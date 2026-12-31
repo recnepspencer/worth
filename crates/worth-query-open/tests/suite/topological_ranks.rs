@@ -6,10 +6,12 @@ use std::sync::{
 };
 use worth_query_decl::lowering::{TopologicalRank, WorthRelation};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
-    WorthProducer, WorthReach,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
+    WorthReach,
 };
-use worth_query_host::{Acted, BranchId, Draft, Error, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{
+    Acted, BranchId, Draft, Error, Home, InstalledAction, Run, Session, SnapshotRead, MAIN,
+};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
@@ -52,9 +54,129 @@ pub struct Precedes;
 #[worth(name = "schedule.order", over = Task, along(Before, Precedes), rows = 16, edges = 32)]
 pub struct ScheduleOrder;
 
-#[derive(WorthAction)]
-#[worth(name = "schedule.edit", writes(Plan, Task, Member, Before, Precedes))]
-pub struct Edit {}
+#[worth_query_host::action(name = "schedule.seed", writes(Plan, Task, Member, Precedes))]
+pub fn seed_schedule(w: &mut Draft<'_, Schedule, SeedSchedule>) -> Result<Tasks, Error> {
+    let plan = w.insert(Plan { number: 1 })?;
+    let mut insert = |position| {
+        let id = w.insert(Task {
+            plan,
+            position,
+            effort: 1,
+        })?;
+        w.relate::<Member>(id, plan)?;
+        Ok::<_, Error>(id)
+    };
+    let tasks = [
+        insert(0)?,
+        insert(10)?,
+        insert(20)?,
+        insert(30)?,
+        insert(40)?,
+    ];
+    for &id in &tasks[1..] {
+        w.relate::<Precedes>(tasks[0], id)?;
+    }
+    Ok(tasks)
+}
+
+#[worth_query_host::action(name = "schedule.relate_before", writes(Before))]
+pub fn relate_before(
+    w: &mut Draft<'_, Schedule, RelateBefore>,
+    from: EntityRef<Task>,
+    to: EntityRef<Task>,
+) -> Result<(), Error> {
+    w.relate::<Before>(from, to)
+}
+
+#[worth_query_host::action(name = "schedule.relate_precedes", writes(Precedes))]
+pub fn relate_precedes(
+    w: &mut Draft<'_, Schedule, RelatePrecedes>,
+    from: EntityRef<Task>,
+    to: EntityRef<Task>,
+) -> Result<(), Error> {
+    w.relate::<Precedes>(from, to)
+}
+
+#[worth_query_host::action(name = "schedule.set_pos_and_before", writes(Task, Before))]
+pub fn set_pos_and_before(
+    w: &mut Draft<'_, Schedule, SetPosAndBefore>,
+    from: EntityRef<Task>,
+    position: u64,
+    to: EntityRef<Task>,
+) -> Result<(), Error> {
+    w.set(from, Task::POSITION, position)?;
+    w.relate::<Before>(from, to)
+}
+
+#[worth_query_host::action(name = "schedule.set_pos_and_precedes", writes(Task, Precedes))]
+pub fn set_pos_and_precedes(
+    w: &mut Draft<'_, Schedule, SetPosAndPrecedes>,
+    from: EntityRef<Task>,
+    position: u64,
+    to: EntityRef<Task>,
+) -> Result<(), Error> {
+    w.set(from, Task::POSITION, position)?;
+    w.relate::<Precedes>(from, to)
+}
+
+#[worth_query_host::action(name = "schedule.set_position", writes(Task))]
+pub fn set_position(
+    w: &mut Draft<'_, Schedule, SetPosition>,
+    task: EntityRef<Task>,
+    position: u64,
+) -> Result<(), Error> {
+    w.set(task, Task::POSITION, position)
+}
+
+#[worth_query_host::action(name = "schedule.set_all_positions", writes(Task))]
+pub fn set_all_positions(
+    w: &mut Draft<'_, Schedule, SetAllPositions>,
+    tasks: worth_query_decl::BoundedVec<EntityRef<Task>, 4096>,
+    position: u64,
+) -> Result<(), Error> {
+    for id in tasks.as_slice().iter().cloned().rev() {
+        w.set(id, Task::POSITION, position)?;
+    }
+    Ok(())
+}
+
+#[worth_query_host::action(name = "schedule.set_effort", writes(Task))]
+pub fn set_effort(
+    w: &mut Draft<'_, Schedule, SetEffort>,
+    task: EntityRef<Task>,
+    effort: u64,
+) -> Result<(), Error> {
+    w.set(task, Task::EFFORT, effort)
+}
+
+#[worth_query_host::action(name = "schedule.remove_task", writes(Task, Member, Precedes))]
+pub fn remove_task(
+    w: &mut Draft<'_, Schedule, RemoveTask>,
+    base: EntityRef<Task>,
+    plan: EntityRef<Plan>,
+    task: EntityRef<Task>,
+) -> Result<(), Error> {
+    w.unrelate::<Precedes>(base, task)?;
+    w.unrelate::<Member>(task, plan)?;
+    w.delete(task)
+}
+
+#[worth_query_host::action(name = "schedule.add_tail_task", writes(Task, Member, Precedes))]
+pub fn add_tail_task(
+    w: &mut Draft<'_, Schedule, AddTailTask>,
+    plan: EntityRef<Plan>,
+    base: EntityRef<Task>,
+    position: u64,
+) -> Result<EntityRef<Task>, Error> {
+    let e = w.insert(Task {
+        plan,
+        position,
+        effort: 1,
+    })?;
+    w.relate::<Member>(e, plan)?;
+    w.relate::<Precedes>(base, e)?;
+    Ok(e)
+}
 
 #[derive(WorthProducer)]
 #[worth(name = "schedule.slot", subject = Task, output = u64, rank = Task::POSITION, owner = Task::PLAN, footprint = global("any task may precede another"), reads(Task::POSITION), reaches(ScheduleOrder))]
@@ -66,14 +188,29 @@ const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLea
     distinct_from_authors: true,
 };
 
-#[derive(WorthAction)]
-#[worth(name = "schedule.sign", writes(Plan), branch_quorum = REVIEW)]
-pub struct Sign {}
+#[worth_query_host::action(
+    name = "schedule.sign",
+    subject = owner,
+    writes(Plan),
+    branch_quorum = REVIEW
+)]
+pub fn sign(
+    w: &mut Draft<'_, Schedule, Sign>,
+    owner: EntityRef<Plan>,
+    number: u64,
+) -> Result<(), Error> {
+    w.set(owner, Plan::NUMBER, number)
+}
 
 worth_program! {
     pub struct Schedule;
     name: "schedule.core",
-    declare: [ScheduleOrder, Plan, Task, Slot, Edit, Sign, Member, Before, Precedes],
+    declare: [
+        ScheduleOrder, Plan, Task, Slot,
+        SeedSchedule, RelateBefore, RelatePrecedes, SetPosAndBefore, SetPosAndPrecedes,
+        SetPosition, SetAllPositions, SetEffort, RemoveTask, AddTailTask, Sign,
+        Member, Before, Precedes
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -90,41 +227,20 @@ fn open(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Schedule> {
 
 type Tasks = [EntityRef<Task>; 5];
 
-fn edit<R>(
-    s: &Session<Schedule>,
-    f: impl Fn(&mut Draft<'_, Schedule, Edit>) -> Result<R, Error>,
-) -> Result<R, Error> {
-    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
+fn act<A>(s: &Session<Schedule>, input: A) -> Result<A::Output, Error>
+where
+    Schedule: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
+    A: InstalledAction<Schedule, Refusal = Error>
+        + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
+{
+    s.act(Run::fresh(input))
         .and_then(Acted::executed)
         .map(|(result, _)| result)
 }
 
 fn seed(home: &Home<Schedule>) -> (Session<Schedule>, Tasks) {
     let s = home.session(principal(home, "planner", OWNER)).unwrap();
-    let tasks = edit(&s, |w| {
-        let plan = w.insert(Plan { number: 1 })?;
-        let mut insert = |position| {
-            let id = w.insert(Task {
-                plan,
-                position,
-                effort: 1,
-            })?;
-            w.relate::<Member>(id, plan)?;
-            Ok::<_, Error>(id)
-        };
-        let tasks = [
-            insert(0)?,
-            insert(10)?,
-            insert(20)?,
-            insert(30)?,
-            insert(40)?,
-        ];
-        for &id in &tasks[1..] {
-            w.relate::<Precedes>(tasks[0], id)?;
-        }
-        Ok(tasks)
-    })
-    .unwrap();
+    let tasks = act(&s, SeedSchedule {}).unwrap();
     (s, tasks)
 }
 
@@ -203,13 +319,17 @@ fn crossed_precedence_is_repaired_before_ranked_production() {
     let (s, tasks @ [_, a, _, c, d]) = seed(&home);
     let side = s.branches().create("side").unwrap();
     s.branches().switch(side).unwrap();
-    edit(&s, |w| w.relate::<Before>(c, d)).unwrap();
+    act(&s, RelateBefore { from: c, to: d }).unwrap();
     assert_eq!(ranks(&s.pin().unwrap(), tasks), [0, 10, 20, 30, 40]);
     s.branches().switch(MAIN).unwrap();
-    edit(&s, |w| {
-        w.set(d, Task::POSITION, 5)?;
-        w.relate::<Before>(d, a)
-    })
+    act(
+        &s,
+        SetPosAndBefore {
+            from: d,
+            position: 5,
+            to: a,
+        },
+    )
     .unwrap();
     assert_eq!(ranks(&s.pin().unwrap(), tasks), [0, 10, 20, 30, 5]);
     let result @ [_, ra, rb, rc, rd] = merge(&s, side, tasks);
@@ -224,10 +344,10 @@ fn disjoint_constraints_reuse_sparse_positions_and_merge_without_choices() {
     let (s, tasks @ [_, a, b, c, d]) = seed(&home);
     let side = s.branches().create("side").unwrap();
     s.branches().switch(side).unwrap();
-    edit(&s, |w| w.relate::<Before>(d, c)).unwrap();
+    act(&s, RelateBefore { from: d, to: c }).unwrap();
     assert_eq!(vector("sparse"), ranks(&s.pin().unwrap(), tasks));
     s.branches().switch(MAIN).unwrap();
-    edit(&s, |w| w.relate::<Precedes>(b, a)).unwrap();
+    act(&s, RelatePrecedes { from: b, to: a }).unwrap();
     assert_eq!(ranks(&s.pin().unwrap(), tasks), [0, 20, 10, 30, 40]);
     assert_eq!(merge(&s, side, tasks), [0, 20, 10, 40, 30]);
 }
@@ -238,10 +358,10 @@ fn concurrent_repairs_of_the_same_position_merge_without_choices() {
     let (s, tasks @ [_, a, b, _, d]) = seed(&home);
     let side = s.branches().create("side").unwrap();
     s.branches().switch(side).unwrap();
-    edit(&s, |w| w.relate::<Precedes>(d, a)).unwrap();
+    act(&s, RelatePrecedes { from: d, to: a }).unwrap();
     assert_eq!(s.pin().unwrap().row(a).unwrap().position, 40);
     s.branches().switch(MAIN).unwrap();
-    edit(&s, |w| w.relate::<Precedes>(b, a)).unwrap();
+    act(&s, RelatePrecedes { from: b, to: a }).unwrap();
     assert_eq!(s.pin().unwrap().row(a).unwrap().position, 20);
     let [_, ra, rb, _, rd] = merge(&s, side, tasks);
     assert!(rb < ra && rd < ra);
@@ -249,11 +369,14 @@ fn concurrent_repairs_of_the_same_position_merge_without_choices() {
 
 fn delete_task(s: &Session<Schedule>, base: EntityRef<Task>, a: EntityRef<Task>) {
     let plan = s.pin().unwrap().row(a).unwrap().plan;
-    edit(s, |w| {
-        w.unrelate::<Precedes>(base, a)?;
-        w.unrelate::<Member>(a, plan)?;
-        w.delete(a)
-    })
+    act(
+        s,
+        RemoveTask {
+            base,
+            plan,
+            task: a,
+        },
+    )
     .unwrap();
 }
 
@@ -264,7 +387,14 @@ fn deleted_task_stays_deleted_when_an_unrelated_edge_displaces_it() {
         let (s, [base, a, _, c, d]) = seed(&home);
         // Place a between c and d. Crossing d -> c moves a without
         // either adding or removing an edge incident to a.
-        edit(&s, |w| w.set(a, Task::POSITION, 35)).unwrap();
+        act(
+            &s,
+            SetPosition {
+                task: a,
+                position: 35,
+            },
+        )
+        .unwrap();
         let side = s.branches().create("side").unwrap();
         let (repair, delete) = if delete_on_main {
             (side, MAIN)
@@ -272,7 +402,7 @@ fn deleted_task_stays_deleted_when_an_unrelated_edge_displaces_it() {
             (MAIN, side)
         };
         s.branches().switch(repair).unwrap();
-        edit(&s, |w| w.relate::<Precedes>(d, c)).unwrap();
+        act(&s, RelatePrecedes { from: d, to: c }).unwrap();
         assert_eq!(s.pin().unwrap().row(a).unwrap().position, 30);
         s.branches().switch(delete).unwrap();
         delete_task(&s, base, a);
@@ -301,7 +431,7 @@ fn deleted_task_still_conflicts_with_an_authored_field_edit() {
     let (s, [base, a, ..]) = seed(&home);
     let side = s.branches().create("side").unwrap();
     s.branches().switch(side).unwrap();
-    edit(&s, |w| w.set(a, Task::EFFORT, 2)).unwrap();
+    act(&s, SetEffort { task: a, effort: 2 }).unwrap();
     s.branches().switch(MAIN).unwrap();
     delete_task(&s, base, a);
     let review = s
@@ -324,9 +454,9 @@ fn cycle_across_kinds_and_branches_blocks_review_and_commit() {
     let (s, [_, a, b, _, _]) = seed(&home);
     let side = s.branches().create("side").unwrap();
     s.branches().switch(side).unwrap();
-    edit(&s, |w| w.relate::<Before>(b, a)).unwrap();
+    act(&s, RelateBefore { from: b, to: a }).unwrap();
     s.branches().switch(MAIN).unwrap();
-    edit(&s, |w| w.relate::<Precedes>(a, b)).unwrap();
+    act(&s, RelatePrecedes { from: a, to: b }).unwrap();
     let head = s.pin().unwrap().commit();
     let review = s
         .branches()
@@ -341,7 +471,7 @@ fn cycle_across_kinds_and_branches_blocks_review_and_commit() {
         review.conflicts()
     );
     assert!(s.branches().merge_branch(side, None, None).is_err());
-    let error = edit(&s, |w| w.relate::<Precedes>(b, a)).unwrap_err();
+    let error = act(&s, RelatePrecedes { from: b, to: a }).unwrap_err();
     assert_eq!(error.spec().code, "REL_TOPOLOGICAL_RANK_CYCLE");
     assert_eq!(s.pin().unwrap().commit(), head);
 }

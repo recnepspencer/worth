@@ -10,15 +10,16 @@
 use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
-use worth_query_decl::{EntityId, InlineBytes};
+use worth_query_decl::EntityId;
 use worth_query_host::Session;
 use worth_relational::{read_body, Pages};
 use worth_store::{PageRef, RamDisk, RamMedia, Store, StoreConfig};
 use worth_value::encode_column;
 
 use super::large_geometry_spillover::program::{
-    edit, open, principal, shell, sweep, sweep_solid, text, wrap_cut, wrap_cut_solid, AssemblyPart,
-    Parts, SolidPayload, SweepFeature, WrapCutFeature, ENGINEER, HOME,
+    feature_name, open, principal, run_action, shell, sweep_solid, text, wrap_cut_solid,
+    InsertSinglePart, InsertSweep, InsertWrapCut, Parts, ReviseCut, ReviseSweep, SolidPayload,
+    ENGINEER, HOME,
 };
 
 /// The frame tag of an overflow chunk page, as relational frames pages.
@@ -117,30 +118,55 @@ fn every_body_a_solid_commit_checkpoints_spans_at_most_two_pages() {
     let (mut reached, _) = added(&disk, &BTreeSet::new());
 
     let (cut, bodies) = step(&disk, &mut reached, engineer, |session| {
-        edit(session, |d| d.insert(wrap_cut("cut", 34))).unwrap()
+        run_action(
+            session,
+            InsertWrapCut {
+                name: feature_name("cut"),
+                slots: 34,
+            },
+        )
+        .unwrap()
     });
     bounded("wrap cut inserted", &bodies, &wrap_cut_solid(34, 0));
     let (part, bodies) = step(&disk, &mut reached, engineer, |session| {
-        edit(session, |d| d.insert(sweep("sweep"))).unwrap()
+        run_action(
+            session,
+            InsertSweep {
+                name: text("sweep"),
+            },
+        )
+        .unwrap()
     });
     bounded("sweep inserted", &bodies, &sweep_solid(3, 0));
     let ((), bodies) = step(&disk, &mut reached, engineer, |session| {
-        edit(session, |d| d.set(cut, WrapCutFeature::REVISION, 1)).unwrap()
+        run_action(session, ReviseCut { cut, revision: 1 }).unwrap()
     });
     bounded("wrap cut revised", &bodies, &wrap_cut_solid(34, 1));
     let ((), bodies) = step(&disk, &mut reached, engineer, |session| {
-        edit(session, |d| d.set(part, SweepFeature::REVISION, 1)).unwrap()
+        run_action(
+            session,
+            ReviseSweep {
+                sweep: part,
+                revision: 1,
+            },
+        )
+        .unwrap()
     });
     bounded("sweep revised", &bodies, &sweep_solid(3, 1));
 
     // The control: a field short enough to stay in its row fills its leaf.
     let mesh = shell(KEPT, 15);
     let ((), bodies) = step(&disk, &mut reached, engineer, |session| {
-        let part = AssemblyPart {
-            name: text("bracket"),
-            mesh: InlineBytes::new(mesh.clone()).unwrap(),
-        };
-        edit(session, |d| d.insert(part.clone())).map(drop).unwrap()
+        run_action(
+            session,
+            InsertSinglePart {
+                name: text("bracket"),
+                mesh_len: KEPT as u32,
+                seed: 15,
+            },
+        )
+        .map(drop)
+        .unwrap()
     });
     let kept = holding(&bodies, mesh.get(..64).unwrap());
     println!("a {KEPT} B field kept in its row: bodies holding it span {kept:?} pages");

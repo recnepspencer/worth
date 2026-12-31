@@ -8,7 +8,7 @@ pub struct CommitWatch {
     _changes: Changes,
 }
 
-impl<P> Session<P> {
+impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     /// Listen on this branch as this reader, even after a session switch.
     /// Each notice identifies the head at publication, including a visible
     /// child insertion, deletion or relation move that preserves access.
@@ -19,7 +19,7 @@ impl<P> Session<P> {
     ///
     /// ```
     /// # use worth_query_host::{CommitWatch, Error, Session};
-    /// # fn listen<P>(session: &Session<P>) -> Result<CommitWatch, Error> {
+    /// # fn listen<P: worth_query_decl::lowering::ProgramScope>(session: &Session<P>) -> Result<CommitWatch, Error> {
     /// session.on_commit(|notice| {
     ///     println!("{:?} moved to {:?}", notice.branch, notice.head);
     /// })

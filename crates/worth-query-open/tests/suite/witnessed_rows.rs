@@ -22,16 +22,17 @@ mod terminal;
 use worth_query_decl::lowering::{SettledRef, WorthSettledRow};
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, EntityRef, RebacPolicy, ScopeKey,
-    SpatialBox, WorthAction, WorthEntity, WorthIndex, WorthPairProducer, WorthSettledRow,
+    SpatialBox, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthPairProducer,
+    WorthSettledRow,
 };
 use worth_query_host::{
-    Acted, BranchId, Draft, Error, Frame, GrantTarget, Home, Pace, PinnedSnapshot, Run, Session,
-    SnapshotRead, MAIN,
+    Acted, BranchId, Draft, Error, Frame, GrantTarget, Home, InstalledAction, Pace, PinnedSnapshot,
+    Run, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
-use worth_query_ops::{DisclosureFingerprint, LiveSettled, SettledPage};
+use worth_query_ops::{DisclosureFingerprint, LiveSettled, OpsDraftAdvancedExt, SettledPage};
 
-use super::fixture::{config, entrant, grant, Seen};
+use super::fixture::{config, entrant, grant, text, Seen, TextKey};
 use authored::{Chunk, Chunks};
 
 const OWNERS: [ScopeKey; 3] = [scope(31), scope(32), scope(33)];
@@ -46,7 +47,7 @@ const fn scope(raw: u64) -> ScopeKey {
 /// Parts naming one spot touch there. A part held against the first of two
 /// touching parts clashes with both.
 #[derive(WorthEntity)]
-#[worth(name = "yard.part")]
+#[worth(name = "yard.part", keyed = TextKey)]
 pub struct Part {
     pub gap: u64,
     #[worth(weak_ref = "a contact leaves with either part")]
@@ -113,16 +114,337 @@ pub struct Report;
 #[worth(name = "yard.part_gap", question = EntityRef<Part>, output = u64, reads(Part::GAP), memo = none)]
 pub struct PartGap;
 
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "yard.op")]
+#[repr(u8)]
+pub enum YardOp {
+    SeedParts = 1,
+    InsertPart {
+        scope: u64,
+        gap: u64,
+        spot: Option<EntityRef<Part>>,
+        against: Option<EntityRef<Part>>,
+    } = 2,
+    InsertPartKeyed {
+        scope: u64,
+        key: worth_query_decl::BoundedString<64>,
+        gap: u64,
+        spot: Option<EntityRef<Part>>,
+        against: Option<EntityRef<Part>>,
+    } = 3,
+    InsertPartsRange {
+        scope: u64,
+        count: u64,
+    } = 4,
+    InsertHiddenClashes {
+        scope: u64,
+        count: u64,
+    } = 5,
+    InsertKeyedAndMove {
+        scope: u64,
+        key: worth_query_decl::BoundedString<64>,
+        move_to: u64,
+    } = 6,
+    SeedKeyedClash {
+        second: EntityRef<Part>,
+        third: EntityRef<Part>,
+    } = 7,
+    ReplaceAndMeet {
+        first: EntityRef<Part>,
+        old_second: EntityRef<Part>,
+        right: EntityRef<Part>,
+        new_scope: u64,
+    } = 8,
+    SetGap {
+        part: EntityRef<Part>,
+        gap: u64,
+    } = 9,
+    SetSpot {
+        part: EntityRef<Part>,
+        spot: Option<EntityRef<Part>>,
+    } = 10,
+    SetAgainst {
+        part: EntityRef<Part>,
+        against: Option<EntityRef<Part>>,
+    } = 11,
+    Meet {
+        first: EntityRef<Part>,
+        second: EntityRef<Part>,
+        third: EntityRef<Part>,
+    } = 12,
+    PartFrom {
+        part: EntityRef<Part>,
+    } = 13,
+    MoveScope {
+        part: EntityRef<Part>,
+        scope: u64,
+    } = 14,
+    DeletePart {
+        part: EntityRef<Part>,
+    } = 15,
+    InsertWitnessedChunksRange {
+        count: u64,
+        witness: EntityId,
+    } = 16,
+    InsertWitnessedChunk {
+        key: worth_query_decl::InlineBytes<64>,
+        gap: u64,
+        witnesses: Vec<EntityId>,
+    } = 17,
+    SetChunkGap {
+        chunk: EntityRef<Chunk>,
+        gap: u64,
+    } = 18,
+    DeleteChunk {
+        chunk: EntityRef<Chunk>,
+    } = 19,
+    InsertWitnessedChunkWithBlob {
+        key: worth_query_decl::InlineBytes<64>,
+        gap: u64,
+        witnesses: Vec<EntityId>,
+        blob: worth_query_decl::InlineBytes<64>,
+    } = 20,
+    InsertUnwitnessedChunk {
+        gap: u64,
+    } = 21,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct YardOut {
+    pub parts: Vec<EntityRef<Part>>,
+    pub triples: Vec<Parts>,
+    pub chunks: Vec<EntityRef<Chunk>>,
+}
+
+fn apply_yard_ops<A>(d: &mut Draft<'_, Yard, A>, ops: Vec<YardOp>) -> Result<YardOut, Error>
+where
+    A: worth_query_decl::lowering::WorthAction
+        + worth_query_decl::lowering::Writes<Part>
+        + worth_query_decl::lowering::WritesField<Part, { Part::GAP.position() }>
+        + worth_query_decl::lowering::WritesField<Part, { Part::SPOT.position() }>
+        + worth_query_decl::lowering::WritesField<Part, { Part::AGAINST.position() }>
+        + worth_query_decl::lowering::Writes<Chunk>
+        + worth_query_decl::lowering::WritesField<Chunk, { Chunk::GAP.position() }>
+        + worth_query_decl::lowering::WritesField<Chunk, { Chunk::DATA.position() }>,
+    Yard: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
+{
+    let mut out = YardOut::default();
+    for op in ops {
+        match op {
+            YardOp::SeedParts => {
+                for s in OWNERS {
+                    out.parts.push(d.in_scope(s).insert(Part {
+                        gap: 7,
+                        spot: None,
+                        against: None,
+                    })?);
+                }
+            }
+            YardOp::InsertPart {
+                scope: s,
+                gap,
+                spot,
+                against,
+            } => {
+                out.parts
+                    .push(d.in_scope(scope(s)).insert(Part { gap, spot, against })?);
+            }
+            YardOp::InsertPartKeyed {
+                scope: s,
+                key,
+                gap,
+                spot,
+                against,
+            } => {
+                out.parts.push(
+                    d.in_scope(scope(s))
+                        .insert_keyed(&TextKey(key), Part { gap, spot, against })?,
+                );
+            }
+            YardOp::InsertPartsRange { scope: s, count } => {
+                for gap in 0..count {
+                    out.parts.push(d.in_scope(scope(s)).insert(Part {
+                        gap,
+                        spot: None,
+                        against: None,
+                    })?);
+                }
+            }
+            YardOp::InsertHiddenClashes { scope: s, count } => {
+                for gap in 0..count {
+                    let a = d.in_scope(scope(s)).insert(Part {
+                        gap,
+                        spot: None,
+                        against: None,
+                    })?;
+                    let b = d.in_scope(scope(s)).insert(Part {
+                        gap,
+                        spot: None,
+                        against: None,
+                    })?;
+                    let c = d.in_scope(scope(s)).insert(Part {
+                        gap,
+                        spot: None,
+                        against: None,
+                    })?;
+                    d.set(a, Part::SPOT, Some(a))?;
+                    d.set(b, Part::SPOT, Some(a))?;
+                    d.set(c, Part::AGAINST, Some(a.min(b)))?;
+                    out.triples.push([a, b, c]);
+                }
+            }
+            YardOp::InsertKeyedAndMove {
+                scope: s,
+                key,
+                move_to,
+            } => {
+                let hidden = d.in_scope(scope(s)).insert_keyed(
+                    &TextKey(key),
+                    Part {
+                        gap: 7,
+                        spot: None,
+                        against: None,
+                    },
+                )?;
+                d.move_scope(hidden, scope(move_to))?;
+                out.parts.push(hidden);
+            }
+            YardOp::SeedKeyedClash { second, third } => {
+                d.set(second, Part::SPOT, Some(second))?;
+                let first = d.in_scope(OWNERS[0]).insert_keyed(
+                    &TextKey(text("first")),
+                    Part {
+                        gap: 7,
+                        spot: Some(second),
+                        against: None,
+                    },
+                )?;
+                d.set(third, Part::AGAINST, Some(first.min(second)))?;
+                out.parts.push(first);
+            }
+            YardOp::ReplaceAndMeet {
+                first,
+                old_second,
+                right,
+                new_scope,
+            } => {
+                d.set(old_second, Part::SPOT, None)?;
+                let replacement = d.in_scope(scope(new_scope)).insert(Part {
+                    gap: 7,
+                    spot: None,
+                    against: None,
+                })?;
+                d.set(first, Part::SPOT, Some(first))?;
+                d.set(replacement, Part::SPOT, Some(first))?;
+                d.set(right, Part::AGAINST, Some(first.min(replacement)))?;
+                out.parts.push(replacement);
+            }
+            YardOp::SetGap { part, gap } => d.set(part, Part::GAP, gap)?,
+            YardOp::SetSpot { part, spot } => d.set(part, Part::SPOT, spot)?,
+            YardOp::SetAgainst { part, against } => d.set(part, Part::AGAINST, against)?,
+            YardOp::Meet {
+                first,
+                second,
+                third,
+            } => {
+                d.set(first, Part::SPOT, Some(first))?;
+                d.set(second, Part::SPOT, Some(first))?;
+                d.set(third, Part::AGAINST, Some(first.min(second)))?;
+            }
+            YardOp::PartFrom { part } => d.set(part, Part::SPOT, None)?,
+            YardOp::MoveScope { part, scope: s } => d.move_scope(part, scope(s))?,
+            YardOp::DeletePart { part } => d.delete(part)?,
+            YardOp::InsertWitnessedChunksRange { count, witness } => {
+                for gap in 0..count {
+                    out.chunks.push(d.insert_witnessed(
+                        &gap.to_le_bytes(),
+                        Chunk { gap, data: None },
+                        &[witness],
+                    )?);
+                }
+            }
+            YardOp::InsertWitnessedChunk {
+                key,
+                gap,
+                witnesses,
+            } => {
+                out.chunks.push(d.insert_witnessed(
+                    key.as_bytes(),
+                    Chunk { gap, data: None },
+                    &witnesses,
+                )?);
+            }
+            YardOp::SetChunkGap { chunk, gap } => d.set(chunk, Chunk::GAP, gap)?,
+            YardOp::DeleteChunk { chunk } => d.delete(chunk)?,
+            YardOp::InsertWitnessedChunkWithBlob {
+                key,
+                gap,
+                witnesses,
+                blob,
+            } => {
+                let row =
+                    d.insert_witnessed(key.as_bytes(), Chunk { gap, data: None }, &witnesses)?;
+                let ticket: worth_query_host::StagedBlobId = worth_value::decode_admitted(
+                    blob.as_bytes(),
+                    worth_value::DecodeBudget::STORED,
+                )
+                .unwrap();
+                d.attach_blob(row, Chunk::DATA, ticket)?;
+                out.chunks.push(row);
+            }
+            YardOp::InsertUnwitnessedChunk { gap } => {
+                out.chunks.push(d.insert(Chunk { gap, data: None })?);
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[derive(WorthAction)]
 #[worth(name = "yard.edit", writes(Part, Chunk))]
-pub struct Edit {}
+pub struct Edit {
+    pub ops: worth_query_decl::BoundedVec<YardOp, 4096>,
+}
+
+impl InstalledAction<Yard> for Edit {
+    type Output = YardOut;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, Yard, Self>,
+        input: Self,
+        _resources: &(),
+    ) -> Result<Self::Output, Self::Refusal> {
+        apply_yard_ops(d, input.ops.as_slice().to_vec())
+    }
+}
+
+#[derive(WorthAction)]
+#[worth(name = "yard.edit_as", subject = subject, writes(Part, Chunk))]
+pub struct EditAs {
+    pub subject: EntityRef<Part>,
+    pub ops: worth_query_decl::BoundedVec<YardOp, 4096>,
+}
+
+impl InstalledAction<Yard> for EditAs {
+    type Output = YardOut;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, Yard, Self>,
+        input: Self,
+        _resources: &(),
+    ) -> Result<Self::Output, Self::Refusal> {
+        apply_yard_ops(d, input.ops.as_slice().to_vec())
+    }
+}
 
 worth_program! {
     pub struct Yard;
     name: "yard.core",
 
 
-    declare: [Touch, Meet, Spots, HeldParts, Contacts, ClashAreas, Part, Chunk, Contact, Clash, Edit, Sign, Chunks, ClashCount, Report, PartGap],
+    declare: [Touch, Meet, Spots, HeldParts, Contacts, ClashAreas, Part, Chunk, Contact, Clash, Edit, EditAs, Sign, Chunks, ClashCount, Report, PartGap],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -196,16 +518,8 @@ fn enroll(home: Home<Yard>, readable: &[ScopeKey]) -> World {
         );
     }
     let (author, reader) = (home.session(author).unwrap(), home.session(reader).unwrap());
-    let parts = edit(&author, |d| {
-        let mut insert = |scope| {
-            d.in_scope(scope).insert(Part {
-                gap: 7,
-                spot: None,
-                against: None,
-            })
-        };
-        Ok([insert(OWNERS[0])?, insert(OWNERS[1])?, insert(OWNERS[2])?])
-    });
+    let out = edit_ops(&author, vec![YardOp::SeedParts]);
+    let parts = [out.parts[0], out.parts[1], out.parts[2]];
     World {
         home,
         author,
@@ -217,35 +531,51 @@ fn enroll(home: Home<Yard>, readable: &[ScopeKey]) -> World {
 /// The same parts, settled into one clash.
 fn world(twin: bool, readable: &[ScopeKey]) -> World {
     let world = apart(twin, readable);
-    edit(&world.author, |d| meet(d, world.parts));
+    let [first, second, third] = world.parts;
+    edit_ops(
+        &world.author,
+        vec![YardOp::Meet {
+            first,
+            second,
+            third,
+        }],
+    );
     world
 }
 
-fn edit<R>(
-    session: &Session<Yard>,
-    mut write: impl FnMut(&mut Draft<'_, Yard, Edit>) -> Result<R, Error>,
-) -> R {
-    let acted = session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-        write(draft)
-    });
-    acted.and_then(Acted::executed).unwrap().0
+fn edit_ops(session: &Session<Yard>, ops: Vec<YardOp>) -> YardOut {
+    session
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
 }
 
-fn meet(d: &mut Draft<'_, Yard, Edit>, [first, second, third]: Parts) -> Result<(), Error> {
-    d.set(first, Part::SPOT, Some(first))?;
-    d.set(second, Part::SPOT, Some(first))?;
-    d.set(third, Part::AGAINST, Some(first.min(second)))
+fn meet_op([first, second, third]: Parts) -> YardOp {
+    YardOp::Meet {
+        first,
+        second,
+        third,
+    }
 }
 
-fn part_from(d: &mut Draft<'_, Yard, Edit>, part: EntityRef<Part>) -> Result<(), Error> {
-    d.set(part, Part::SPOT, None)
+fn part_from_op(part: EntityRef<Part>) -> YardOp {
+    YardOp::PartFrom { part }
 }
 
 impl World {
     /// Moves part `at` to `scope`, which is nothing the reader is told.
     fn place(&self, at: usize, scope: ScopeKey) {
         let before = self.posture();
-        edit(&self.author, |d| d.move_scope(self.parts[at], scope));
+        edit_ops(
+            &self.author,
+            vec![YardOp::MoveScope {
+                part: self.parts[at],
+                scope: scope.get(),
+            }],
+        );
         assert_eq!(self.posture(), before, "no grant or relation moved");
     }
 
@@ -327,5 +657,21 @@ const APPROVAL: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtL
 };
 
 #[derive(WorthAction)]
-#[worth(name = "yard.sign", writes(Part, Chunk), branch_quorum=APPROVAL)]
-pub struct Sign {}
+#[worth(name = "yard.sign", subject = subject, writes(Part, Chunk), branch_quorum=APPROVAL)]
+pub struct Sign {
+    pub subject: EntityRef<Part>,
+    pub ops: worth_query_decl::BoundedVec<YardOp, 4096>,
+}
+
+impl InstalledAction<Yard> for Sign {
+    type Output = ();
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, Yard, Self>,
+        input: Self,
+        _resources: &(),
+    ) -> Result<Self::Output, Self::Refusal> {
+        apply_yard_ops(d, input.ops.as_slice().to_vec()).map(drop)
+    }
+}

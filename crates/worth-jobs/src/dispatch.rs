@@ -3,11 +3,13 @@
 //! claimed, retried, probed and dead-lettered by the ledger like any other.
 use crate::record::{RunControl, RunState};
 use std::marker::PhantomData;
+use std::sync::Arc;
 
-use worth_query_decl::lowering::WorthEffect;
-use worth_query_decl::lowering::{Declares, Effect, Entity, QuestionOf, WorthAction};
-use worth_query_host::{Asked, Draft};
-use worth_query_ops::{OpsDraftAdvancedExt, OpsDraftExt};
+use worth_query_decl::lowering::{
+    Declares, Effect, Entity, ProgramScope, QuestionOf, WorthAction, WorthEffect,
+};
+use worth_query_host::{Asked, Draft, Home};
+use worth_query_ops::{OpsDraftAdvancedExt, OpsDraftExt, OpsHome, PlatformRecordGrant};
 use worth_value::{
     decode_admitted, ColumnReader, ColumnWriter, DecodeBudget, RawBytes, TypeFingerprint,
     WorthBinaryValue,
@@ -75,7 +77,28 @@ impl<J: WorthJob> worth_query_decl::__macro::WorthDeclaration for JobDispatch<J>
         );
 }
 
-impl<P: crate::JobProgram> crate::JobHost<P> {
+/// Lightweight, cycle-free dispatcher resource for installed actions that ask
+/// and enqueue typed jobs (`with = JobDispatcher<P>`). Holds only a weak-rooted
+/// [`PlatformRecordGrant`], never a strong [`Home`] handle, so storing it on
+/// `HomeBuilder::provide_from(JobDispatcher::open)` introduces no reference
+/// cycle.
+pub struct JobDispatcher<P: ProgramScope>(pub(crate) Arc<PlatformRecordGrant<P>>);
+
+impl<P: ProgramScope> Clone for JobDispatcher<P> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<P: crate::JobProgram> JobDispatcher<P> {
+    /// Opens a cycle-free dispatcher resource for `home`, suitable for passing
+    /// directly to `HomeBuilder::provide_from(JobDispatcher::open)`.
+    pub fn open(home: &Home<P>) -> Result<Self, worth_query_host::Error> {
+        Ok(Self(Arc::new(
+            OpsHome::new(home).platform_record_grant::<JobRun>()?,
+        )))
+    }
+
     /// Dispatch the question in the asking commit, under this home's ledger grant.
     pub fn dispatch<J: WorthJob>(
         &self,
@@ -93,7 +116,7 @@ impl<P: crate::JobProgram> crate::JobHost<P> {
         let (branch, ordinal) = draft.effect_origin();
         let row = asked.row().id();
         let job = JobId::for_row::<J>(branch, row);
-        if let Some(existing) = draft.platform_record::<JobRun>(&self.0.grant, &job.key()?)? {
+        if let Some(existing) = draft.platform_record::<JobRun>(&self.0, &job.key()?)? {
             existing.validate_state()?;
             return Err(Error::JobExists);
         }
@@ -104,10 +127,10 @@ impl<P: crate::JobProgram> crate::JobHost<P> {
             requested_for: draft.purpose(),
             row,
         };
-        let question = asked.question().clone();
+        let question = draft.asked_question(asked).clone();
         let run =
             JobRun::pending::<J>(job, origin, question.as_bytes(), options.authority, attempt)?;
-        draft.put_platform_record(&self.0.grant, run)?;
+        draft.put_platform_record(&self.0, run)?;
         let message = JobDispatch::<J> {
             job: job.to_bytes(),
             question,
@@ -115,5 +138,25 @@ impl<P: crate::JobProgram> crate::JobHost<P> {
         };
         draft.send_with_inputs(&message, options.max_attempts, inputs)?;
         Ok(job)
+    }
+}
+
+impl<P: crate::JobProgram> crate::JobHost<P> {
+    /// Returns a clone of this host's cycle-free [`JobDispatcher`].
+    pub fn dispatcher(&self) -> JobDispatcher<P> {
+        JobDispatcher(Arc::clone(&self.0.grant))
+    }
+
+    /// Dispatch the question in the asking commit, under this home's ledger grant.
+    pub fn dispatch<J: WorthJob>(
+        &self,
+        draft: &mut Draft<'_, P, impl WorthAction>,
+        asked: &Asked<J::Answer>,
+        options: JobOptions,
+    ) -> Result<JobId, Error>
+    where
+        P: Declares<Effect, JobDispatch<J>> + Declares<Entity, J::Answer>,
+    {
+        self.dispatcher().dispatch::<J>(draft, asked, options)
     }
 }

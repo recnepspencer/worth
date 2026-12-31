@@ -26,10 +26,9 @@ fn the_route_answers_each_delivery_and_refuses_one_byte_over_the_limit() -> Test
     let mut config = worth_jobs::WebhookConfig::new(w.hmac(SECRET, None)?, w.people.billing);
     let body = paid(1, 1)?;
     config.max_body_bytes = body.len();
-    let mount = w.ingress.mount::<super::webhook_world::Billing, _>(
-        config,
-        worth_jobs::WebhookAdmission::new(super::webhook_world::record),
-    )?;
+    let mount = w
+        .ingress
+        .mount::<super::webhook_world::Billing, _>(config)?;
     let mut routes = WorthHttpRouter::<Shop>::new();
     assert!(matches!(
         mount.route(&mut routes, "/webhooks/other"),

@@ -673,20 +673,23 @@ metadata, and caches that can be dropped (memos and live controllers).
 ### One write path for latest and reviewed actions
 
 ```rust
-session.act(Run::fresh(subject, Edit {}).with_request_key(key).with_proof(proof), |draft, input| { ... })?
-session.act(Run::reviewed(shown.head(), key, subject, ApplyBatch {}).with_proof(proof), |draft, input| { ... })?
+session.act(Run::fresh(Edit { .. }).with_request_key(key).with_proof(proof))?
+session.act(Run::reviewed(shown.head(), key, ApplyBatch { .. }).with_proof(proof))?
 ```
 
 - **Action basis.** The derive sets `WorthAction::Basis` to `Latest` by
   default. Declaring `basis = reviewed` sets it to `Reviewed`. These sealed
   types select `Run::fresh` versus `Run::reviewed` at compile time. Both
   enter the same `Session::act` admission and publication path.
-- **Declared actions only.** `A: WorthAction`, and the program must declare
-  it as an action (`P: Declares<Action, A>`; a type listed in another
-  `worth_program!` list declares another kind). Each row write (`insert`, `insert_owned`,
-  `reparent`, `move_scope`, `put`, `set`, `add`, `delete`, `relate`, `unrelate`) is
-  bounded by `A: Writes<E>`. `#[worth(writes(..))]` generates exactly those
-  impls, so an undeclared write does not compile.
+- **Installed actions only.** `A: WorthAction + InstalledAction<P>`, declared
+  with `#[worth_query_host::action(...)]` and listed in the program (`P: Declares<Action, A>`).
+  Caller closures never receive a `Draft`. Any declared `with = Resource`
+  dependencies are provided on `HomeBuilder::provide` / `provide_from` and
+  verified at `open()`. Each row write (`insert`, `insert_keyed`, `insert_child`,
+  `insert_owned`, `reparent`, `move_scope`, `set`, `add`, `delete`, `relate`,
+  `unrelate`) is bounded by `A: Writes<E>` / `WritesField<E, F>` and per-field
+  `#[worth(written_by(...))]` / `initial = ...` authority. Draft reads and
+  index probes are strictly bounded by declared `reads(..)` and `probes(..)`.
 - **Staged group reads.** `OpsDraftAdvancedExt::staged_total::<R>(&at)` uses the
   pin's group address for signed reductions and returns a `SignedTotal` with `count()` and `sum()`.
   It requires no write permission on the member type.
@@ -731,7 +734,7 @@ session.act(Run::reviewed(shown.head(), key, subject, ApplyBatch {}).with_proof(
   within a cluster merges with independent field edits. Divergent destinations
   or a cluster change concurrent with an edit produce a directory
   `PlacementConflict`. Choosing a side selects its placement and fields together.
-- **Idempotency.** `Run::fresh(subject, input)` commits anew on every call.
+- **Idempotency.** `Run::fresh(input)` commits anew on every call.
   `.with_request_key(key.with_request(request))` commits at most once per branch key.
   The receipt binds the principal, action, subject and request. A matching
   retry replays it (`Acted::Replayed`). Reusing the key with any of those

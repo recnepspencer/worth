@@ -14,11 +14,11 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy,
-    ScopeKey, WorthAction, WorthBranch, WorthEntity,
+    ScopeKey, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ApprovalDigest, ApprovalDiscard, BranchId, GrantTarget, Home, LandingOutcome,
-    RefusalKind, Run, Session, MAIN,
+    Acted, ApprovalDigest, ApprovalDiscard, BranchId, Draft, Error, GrantTarget, Home,
+    LandingOutcome, RefusalKind, Run, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 
@@ -30,9 +30,14 @@ pub struct Ticket {
     pub title: BoundedString<32>,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "desk.file", writes(Ticket))]
-pub struct File {}
+#[worth_query_host::action(name = "desk.file", writes(Ticket))]
+pub fn file_ticket(
+    w: &mut Draft<'_, Desk, FileTicket>,
+    scope: ScopeKey,
+    title: BoundedString<32>,
+) -> Result<EntityRef<Ticket>, Error> {
+    w.in_scope(scope).insert(Ticket { title })
+}
 
 const REVIEWED: ApprovalRule = ApprovalRule::new(
     "desk.reviewed",
@@ -66,7 +71,7 @@ worth_program! {
     pub struct Desk;
     name: "desk",
 
-    declare: [Triage, Main, Ticket, File],
+    declare: [Triage, Main, Ticket, FileTicket],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -131,10 +136,10 @@ pub(super) fn desks() -> Desks {
 }
 
 pub(super) fn file(session: &Session<Desk>, scope: ScopeKey, title: &str) -> EntityRef<Ticket> {
-    let ticket = || Ticket { title: text(title) };
-    let acted = session.act(Run::fresh(session.principal(), File {}), |w, _| {
-        w.in_scope(scope).insert(ticket())
-    });
+    let acted = session.act(Run::fresh(FileTicket {
+        scope,
+        title: text(title),
+    }));
     acted.and_then(Acted::executed).unwrap().0
 }
 

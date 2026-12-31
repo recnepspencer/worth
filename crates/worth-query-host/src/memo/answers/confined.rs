@@ -3,7 +3,7 @@
 
 use worth_exec::Work;
 use worth_query_decl::lowering::{
-    AllOpen, ClassChild, FieldId, ReductionDecl, WorthEntity, WorthProjection, WorthRow,
+    AllOpen, ClassChild, FieldId, ReductionDecl, WorthEntity, WorthKey, WorthProjection, WorthRow,
 };
 use worth_query_decl::EntityRef;
 use worth_relational::FieldSelection;
@@ -159,11 +159,15 @@ impl ConfinedCore<'_> {
     pub(crate) fn get_child<E: ClassChild>(
         &self,
         owner: EntityRef<E::Owner>,
-        key: &[u8],
-    ) -> Result<Option<EntityRef<E>>, Error> {
+        key: &E::Key,
+    ) -> Result<Option<EntityRef<E>>, Error>
+    where
+        E::Key: WorthKey,
+    {
         self.call.read(|| {
+            let encoded = WorthKey::encode_key(key)?;
             let table = E::ENTITY.table();
-            let id = worth_relational::class_child_id(table, owner.id(), key);
+            let id = worth_relational::class_child_id(table, owner.id(), encoded.as_bytes());
             let id = EntityRef::new(id)?;
             self.observe_fields(id.id(), &[])?;
             Ok(self.snapshot.exists(id)?.then_some(id))

@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_host::{Draft, SnapshotRead};
+use worth_query_host::SnapshotRead;
 use worth_query_ops::OpsReadinessExt;
 use worth_query_ops::OpsRefTransactionExt;
 use worth_query_ops::{OpsSessionBranchesExt, OpsSessionExt};
@@ -22,13 +22,9 @@ type Plan = SignedMergePlan<Program, Sign>;
 
 impl Release {
     fn signed(&self, key: u8) -> Plan {
-        self.signed_with(key, |_| Ok(())).unwrap()
+        self.signed_with(key, Vec::new()).unwrap()
     }
-    fn signed_with(
-        &self,
-        key: u8,
-        more: impl FnOnce(&mut Draft<'_, Program, Sign>) -> Result<(), Error>,
-    ) -> Result<Plan, Error> {
+    fn signed_with(&self, key: u8, mut more: Vec<SignOp>) -> Result<Plan, Error> {
         let mut intent = self.intent.clone();
         intent.source_pinned = false;
         let refs = self
@@ -47,15 +43,19 @@ impl Release {
                     .forbid_merge_into(),
             );
         let review = refs.review(self.source).unwrap();
+        let mut extra = vec![SignOp::CheckAmount {
+            row: self.rows[0],
+            expected: 1,
+        }];
+        extra.append(&mut more);
         refs.plan_signed_merge(
             &review,
             [key; 32],
-            self.rows[2].id(),
-            Sign { value: 3 },
-            |d, input| {
-                assert_eq!(d.get_row(self.rows[0])?.unwrap().amount, 1);
-                d.set(self.rows[2], Entry::AMOUNT, input.value)?;
-                more(d)
+            Sign {
+                anchor: self.rows[2],
+                value: 3,
+                extra: worth_query_decl::BoundedVec::new(extra).unwrap(),
+                pause: false,
             },
         )
     }
@@ -357,13 +357,8 @@ fn contained_source_is_refused_before_running_the_action() {
         .unwrap()
         .tag(7, None, LandedCommit);
     let review = refs.review(source).unwrap();
-    let result = refs.plan_signed_merge(
-        &review,
-        [1; 32],
-        r.rows[2].id(),
-        Sign { value: 3 },
-        |_, _| panic!("stationary action ran"),
-    );
+    r.hooks.panic_if_sign_runs.store(true, Ordering::SeqCst);
+    let result = refs.plan_signed_merge(&review, [1; 32], Sign::simple(r.rows[2], 3));
     assert!(matches!(result, Err(ref e) if e.code() == "HOST_NO_MERGE_CONTRIBUTION"));
     assert_eq!(r.actor.branches().tag(MAIN, 7).unwrap(), None);
 }
@@ -385,13 +380,8 @@ fn stale_review_and_pinned_source_intent_cannot_start_a_draft() {
         if !pinned {
             change(&r.writers[0], r.rows[0], 42);
         }
-        let result = refs.plan_signed_merge(
-            &review,
-            [1; 32],
-            r.rows[2].id(),
-            Sign { value: 3 },
-            |_, _| panic!("invalid review ran the action"),
-        );
+        r.hooks.panic_if_sign_runs.store(true, Ordering::SeqCst);
+        let result = refs.plan_signed_merge(&review, [1; 32], Sign::simple(r.rows[2], 3));
         assert!(result.is_err());
         assert_eq!(r.actor.branches().tag(MAIN, 7).unwrap(), None);
     }

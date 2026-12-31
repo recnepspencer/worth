@@ -9,7 +9,7 @@ use worth_query_host::{Acted, BranchId, Run, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
-use super::fixture::{config, editor_home, open_on, part, principal, Cad, Edit, OWNER};
+use super::fixture::{config, editor_home, open_on, principal, text, Cad, InsertPart, OWNER};
 
 type Session = worth_query_host::Session<Cad>;
 
@@ -139,9 +139,12 @@ fn a_crash_while_deleting_a_named_branch_never_leaves_its_name_behind() {
 fn a_branch_forbidding_branching_from_it_still_keeps_its_undo_history() {
     let (home, editor) = editor_home();
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 1, 1))
-        })
+        .act(Run::fresh(InsertPart {
+            scope: None,
+            name: text("bolt"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     worth_query_ops::OpsHome::new(&home)
@@ -177,9 +180,12 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
             let editor = principal(&home, "editor", OWNER);
             let session = home.session(editor).unwrap();
             session
-                .act(Run::fresh(editor, Edit {}), |w, _| {
-                    w.insert(part("bolt", 1, 1))
-                })
+                .act(Run::fresh(InsertPart {
+                    scope: None,
+                    name: text("bolt"),
+                    x: 1,
+                    y: 1,
+                }))
                 .and_then(Acted::executed)
                 .unwrap();
             let head = session.pin().unwrap().commit();

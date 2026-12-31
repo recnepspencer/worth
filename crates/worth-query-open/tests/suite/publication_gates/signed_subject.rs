@@ -15,15 +15,18 @@ fn only_the_admitted_subject_can_mark_the_item() {
                 .tag(SLOT, None, LandedCommit)
                 .protect(w.source, frozen());
             let shown = refs.review(w.source).unwrap();
-            let subject = if valid {
-                w.item.id()
-            } else {
-                w.session.principal()
-            };
+            let approved_item = if valid { w.item } else { w.other };
             let p = refs
-                .plan_signed_merge(&shown, [6; 32], subject, Authorize {}, |d, _| {
-                    d.set(w.item, Item::AMOUNT, 6)
-                })
+                .plan_signed_merge(
+                    &shown,
+                    [6; 32],
+                    Authorize {
+                        approved_item,
+                        item: w.item,
+                        amount: 6,
+                        package: None,
+                    },
+                )
                 .unwrap();
             reviewer.branches().approve(p.proposal()).unwrap();
             let result = w.session.prepare_signed_merge(&p, None, |_| Ok(()));
@@ -98,11 +101,21 @@ fn custody_survives_cancellation_and_directory_recovery() {
             .protect(w.source, frozen());
         let shown = refs.review(w.source).unwrap();
         let ticket = [77; 32];
+        let package = worth_query_decl::InlineBytes::new(
+            worth_value::encode_column(&uploaded).unwrap().into_vec(),
+        )
+        .unwrap();
         let plan = refs
-            .plan_signed_merge(&shown, ticket, item.id(), Authorize {}, |d, _| {
-                d.attach_blob(item, Item::PACKAGE, uploaded)?;
-                d.set(item, Item::AMOUNT, 6)
-            })
+            .plan_signed_merge(
+                &shown,
+                ticket,
+                Authorize {
+                    approved_item: item,
+                    item,
+                    amount: 6,
+                    package: Some(package),
+                },
+            )
             .unwrap();
         let stage = || w.session.prepare_signed_merge(&plan, None, |_| Ok(()));
         assert!(stage().is_err());
@@ -153,9 +166,16 @@ fn the_publication_clock_rechecks_the_signed_witness() {
         .protect(w.source, frozen());
     let shown = refs.review(w.source).unwrap();
     let p = refs
-        .plan_signed_merge(&shown, [1; 32], w.item.id(), Authorize {}, |d, _| {
-            d.set(w.item, Item::AMOUNT, 6)
-        })
+        .plan_signed_merge(
+            &shown,
+            [1; 32],
+            Authorize {
+                approved_item: w.item,
+                item: w.item,
+                amount: 6,
+                package: None,
+            },
+        )
         .unwrap();
     reviewer.branches().approve(p.proposal()).unwrap();
     let SignedMergePreparation::Staged(stage, ()) = w

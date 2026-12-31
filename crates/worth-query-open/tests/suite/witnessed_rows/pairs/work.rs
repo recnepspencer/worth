@@ -117,7 +117,7 @@ fn a_deleted_block_takes_its_pairs_without_running_one() {
     let shop = Shop::new();
     let ids = shop.insert(&[OWNERS[0], OWNERS[1], OWNERS[2]].map(|o| (o, cube([0.0; 3], 1.0))));
     assert_eq!(shop.runs.take().0.len(), 3);
-    edit(&shop.author, |d| d.delete(ids[1]));
+    edit(&shop.author, vec![FloorOp::DeleteBlock { block: ids[1] }]);
     assert_eq!(shop.runs.take(), (vec![], vec![]));
     let kept = [ids[0], ids[2]];
     assert_eq!(all_near(&shop.author, &kept).len(), 1);

@@ -4,33 +4,50 @@ use worth_query_ops::OpsCommittedExt;
 #[test]
 fn an_empty_ordered_probe_retries_only_when_the_racing_write_enters_its_floor() {
     for (destination, expected) in [(1, vec![0]), (2, vec![0, 1])] {
-        let home = open(&RamDisk::new(), Calls::default());
+        let hooks = MapHooks::default();
+        let home = open_with_hooks(&RamDisk::new(), Calls::default(), hooks.clone());
         let author = principal(&home, "editor", EDITOR);
         let editor = home.session(author).unwrap();
-        let (building, moving) = edit(&editor, |d| {
-            Ok((d.insert(Building { address: 17 })?, d.insert(zone(3, 5))?))
-        });
-        let query = (2_u64, zone(2, 5).span);
-        let mut answers = Vec::new();
-        let (_, commit) = editor
-            .act(Run::fresh(author, Edit {}), |d, _| {
-                d.edit_ordered(
-                    &[()],
-                    |v, _| Ok::<_, Error>(v.probe::<FloorZones>(query)?.len()),
-                    |_, count| {
-                        answers.push(count);
-                        Ok(())
-                    },
-                )?;
-                if answers.len() == 1 {
-                    edit(&home.session(author)?, |other| {
-                        other.set(moving, Zone::FLOOR, destination)
-                    });
+        let seeded = edit(
+            &editor,
+            vec![
+                MapOp::InsertBuilding { address: 17 },
+                MapOp::InsertZone { floor: 3, wing: 5 },
+            ],
+        );
+        let (building, moving) = (seeded.buildings[0], seeded.zones[0]);
+        let answers = Arc::new(Mutex::new(Vec::new()));
+        {
+            let answers = answers.clone();
+            let home = home.clone();
+            *hooks.on_probe.lock().unwrap() = Some(Box::new(move |count| {
+                let mut log = answers.lock().unwrap();
+                log.push(count);
+                if log.len() == 1 {
+                    edit(
+                        &home.session(author)?,
+                        vec![MapOp::SetZoneFloor {
+                            zone: moving,
+                            floor: destination,
+                        }],
+                    );
                 }
-                d.set(building, Building::ADDRESS, 18)
-            })
+                Ok(())
+            }));
+        }
+        let (_, commit) = editor
+            .act(Run::fresh(Edit {
+                ops: worth_query_decl::BoundedVec::new(vec![MapOp::ProbeFloorZonesAndHook {
+                    floor: 2,
+                    building,
+                    address: 18,
+                }])
+                .unwrap(),
+            }))
             .and_then(Acted::executed)
             .unwrap();
+        *hooks.on_probe.lock().unwrap() = None;
+        let answers = answers.lock().unwrap().clone();
         assert_eq!(answers, expected);
         assert_eq!(usize::from(commit.attempts()), expected.len());
     }

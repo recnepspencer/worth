@@ -1,5 +1,5 @@
-//! [`Session::act`](crate::Session::act) and [`Session::act_reviewed`](crate::Session::act_reviewed)
-//! share one write path. Each call runs a declared action's
+//! [`Session::act`](crate::Session::act) runs both `Latest` and `Reviewed`
+//! declared actions through one write path. Each call runs an installed action's
 //! typed writes through one relational transaction; the action's declaration bounds what it may
 //! write at compile time, the spine decides the program's invariants as it seals the commit, and
 //! each landed commit carries its own account.
@@ -10,9 +10,11 @@ pub(crate) use answer::effect_fence;
 pub use answer::Asked;
 mod act;
 mod action;
+mod confine;
 mod draft;
 mod edges;
 mod effect;
+mod installed;
 mod keyed;
 mod leases;
 mod naming;
@@ -33,7 +35,7 @@ mod stored;
 
 use std::{collections::BTreeSet, sync::Arc};
 use worth_id::EntityId;
-use worth_query_decl::lowering::ActionDecl;
+use worth_query_decl::lowering::{ActionDecl, ProgramScope};
 use worth_relational::Tx;
 
 pub(crate) use account::note;
@@ -42,6 +44,7 @@ pub use action::action_intent;
 pub(crate) use action::{sends_effects, ActionRun};
 pub use draft::Draft;
 pub(crate) use draft::DraftCore;
+pub use installed::{InstalledAction, InstalledTransition, ScheduledAction};
 pub use keyed::RunKey;
 pub use ordered::{EditStage, EditView};
 use ordered::{EditStageCore, EditViewCore};
@@ -56,6 +59,17 @@ pub(crate) use secret::secret_binding;
 
 use crate::{home::Core, Error};
 
+/// One recorded row or slot write, crediting the action (or `None` for a
+/// program transition) that performed it.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) struct SlotWrite {
+    pub(super) row: &'static str,
+    pub(super) slot: Option<usize>,
+    pub(super) writer: Option<&'static str>,
+    pub(super) born: bool,
+    pub(super) matches_initial: bool,
+}
+
 /// What one attempt of an action wrote, for its confinement and account.
 #[derive(Default)]
 pub(crate) struct WriteLog {
@@ -65,6 +79,9 @@ pub(crate) struct WriteLog {
     pub(crate) summary: Option<String>,
     /// Whether the attempt runs an action declaring an external effect.
     effects_admitted: bool,
+    /// Set when any composed subaction returned `Err`; prevents committing
+    /// partial writes even if the caller caught the refusal.
+    poisoned: bool,
 }
 
 /// The only action evidence that setting fields can add. A batch collects
@@ -75,38 +92,56 @@ struct FieldLog {
     /// Each formula field the attempt wrote: its writer knows its source,
     /// whatever it may read of the row.
     formulas: BTreeSet<(EntityId, usize)>,
-    /// Actual layout and slot targeted, including no-ops. A structural
-    /// operation needs the whole row even when only one value changes.
-    wrote: BTreeSet<(&'static str, Option<usize>)>,
+    /// Actual layout, slot, crediting action, and birth flag targeted,
+    /// including no-ops. A structural operation needs the whole row even when
+    /// only one value changes.
+    wrote: BTreeSet<SlotWrite>,
 }
 
 impl WriteLog {
-    fn wrote(&mut self, name: &'static str) {
-        self.fields.wrote.insert((name, None));
+    fn wrote(&mut self, name: &'static str, writer: Option<&'static str>) {
+        self.fields.wrote.insert(SlotWrite {
+            row: name,
+            slot: None,
+            writer,
+            born: false,
+            matches_initial: false,
+        });
     }
 }
 
 /// Runs `write` in `tx` as action `decl` (none for a program transition): every front-door
 /// commit's body. The writes send effects only when the action's posture is external, and touch
 /// only what it declares; the spine decides the program's invariants when the commit seals.
-/// Answers the summary the writes gave their commit; a refusal `write` raises is answered as it
-/// raised it, and the transaction is dropped uncommitted. Visibility is judged through `view`,
-/// the transaction's own view of the head it writes onto ([`Tx::view`]), on the very root it
-/// began on: the write door opens no second snapshot a commit landing in between could move, and
-/// the caller releases what the writes disclosed through it.
-pub(crate) fn write_in<P, A, R, E: From<Error>>(
+pub(crate) fn write_in<P: ProgramScope, A, R, E: From<Error>>(
     core: &Arc<Core>,
     (tx, view): (&mut Tx, &worth_relational::ReadView),
     decl: Option<&ActionDecl>,
+    resources: &P::Resources,
     write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<R, E>,
 ) -> Result<(R, WriteLog), E> {
     let mut log = WriteLog {
         effects_admitted: decl.is_some_and(action::sends_effects),
         ..WriteLog::default()
     };
-    let answer = write(&mut Draft::new(tx, core, view, &mut log))?;
+    let active = decl.map(ActionDecl::name);
+    let answer = write(&mut Draft::new(
+        tx,
+        core,
+        view,
+        &mut log,
+        active,
+        resources.clone(),
+    ))?;
+    if log.poisoned {
+        return Err(Error::unsupported(
+            active.unwrap_or("transition"),
+            "a failed subaction poisoned this transaction; its writes cannot commit",
+        )
+        .into());
+    }
     if let Some(decl) = decl {
-        action::confine(decl, &log)?;
+        confine::confine(core, decl, &log)?;
     }
     Ok((answer, log))
 }

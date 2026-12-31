@@ -10,18 +10,8 @@ use worth_query_ops::OpsReadExt;
 fn inspected(within_reach: bool, cold: bool) -> ((u8, DerivedReport), usize) {
     let disk = RamDisk::new();
     let (mut home, mut author) = open(&disk);
-    let (root, inspector, review) = edit(&author, |d| {
-        let d = d.in_scope(OWNERS[0]);
-        let container = d.insert(Container { size: 1 })?;
-        let root = d.insert(Root { container })?;
-        let elsewhere = d.insert(Root { container })?;
-        let inspector = d.insert(Inspector { root, grade: 1 })?;
-        let root_of_review = if within_reach { root } else { elsewhere };
-        let review = d.in_scope(DENIED).insert(Review {
-            root: root_of_review,
-        })?;
-        Ok((root, inspector, review))
-    });
+    let seeded = edit(&author, vec![ApproveOp::SeedReceipt { within_reach }]);
+    let (root, inspector, review) = (seeded.roots[0], seeded.inspectors[0], seeded.reviews[0]);
     if cold {
         drop(author);
         worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
@@ -39,10 +29,13 @@ fn inspected(within_reach: bool, cold: bool) -> ((u8, DerivedReport), usize) {
     let own = GrantTarget::Scope(OWNERS[0]);
     grant(&home, ("writer in own", who), OWNER, own);
     let writer = home.session(who).unwrap();
-    let acted = writer.act(Run::fresh(who, Approve {}), |d, _| {
-        d.set(inspector, Inspector::GRADE, 2)?;
-        d.in_scope(OWNERS[0]).insert(Inspector { root, grade: 3 })
-    });
+    let acted = writer.act(Run::fresh(Approve {
+        ops: worth_query_decl::BoundedVec::new(vec![ApproveOp::UpdateAndInsertInspector {
+            inspector,
+            root,
+        }])
+        .unwrap(),
+    }));
     let (_, committed) = acted.and_then(Acted::executed).unwrap();
     let pin = author.pin().unwrap();
     let page = pin

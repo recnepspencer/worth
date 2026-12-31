@@ -2,11 +2,14 @@
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{EdgeChange, EdgeChangeKind, GrantTarget};
-use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
+use worth_query_ops::OpsReadExt;
 use EdgeChangeKind::{Added, Removed};
 
 use super::super::fixture::SCOPE;
-use super::program::{edit, graph_home, nodes, Bridge, Link, Node, HIDDEN};
+use super::program::{
+    act, graph_home, InsertNodes, MoveNodeScope, Node, RelateHiddenDiff, RelateLink, RetargetLink,
+    RewireBridge, SeedHiddenDiffNodes, SeedIdentifiedBridge, SeedTwoLinked, SetBridgeSpan, HIDDEN,
+};
 
 fn link(from: EntityRef<Node>, to: EntityRef<Node>, kind: EdgeChangeKind) -> EdgeChange {
     EdgeChange {
@@ -20,11 +23,23 @@ fn link(from: EntityRef<Node>, to: EntityRef<Node>, kind: EdgeChangeKind) -> Edg
 #[test]
 fn edge_only_retargets_follow_undo_redo_and_divergent_branches() {
     let (_home, editor, _) = graph_home();
-    let mut v = edit(&editor, |w| nodes(w, SCOPE, 4));
+    let mut v = act(
+        &editor,
+        InsertNodes {
+            scope: SCOPE,
+            count: 4,
+        },
+    );
     v.sort_by_key(|node| node.id());
     let (source, first, second, third) = (v[0], v[1], v[2], v[3]);
     let empty = editor.pin().unwrap();
-    edit(&editor, |w| w.relate::<Link>(source, first));
+    act(
+        &editor,
+        RelateLink {
+            from: source,
+            to: first,
+        },
+    );
     let base = editor.pin().unwrap();
     assert_eq!(
         base.edge_diff_from(&empty).unwrap(),
@@ -32,10 +47,14 @@ fn edge_only_retargets_follow_undo_redo_and_divergent_branches() {
     );
     let fork = editor.branches().create("other").unwrap();
     let retarget = |to| {
-        edit(&editor, |w| {
-            w.unrelate::<Link>(source, first)?;
-            w.relate::<Link>(source, to)
-        })
+        act(
+            &editor,
+            RetargetLink {
+                source,
+                old: first,
+                new: to,
+            },
+        )
     };
     retarget(second);
     let main = editor.pin().unwrap();
@@ -72,17 +91,25 @@ fn edge_only_retargets_follow_undo_redo_and_divergent_branches() {
 #[test]
 fn identified_edges_track_both_endpoints_but_ignore_payload_edits() {
     let (_home, editor, _) = graph_home();
-    let (v, id) = edit(&editor, |w| {
-        let mut v = nodes(w, SCOPE, 4)?;
-        v.sort_by_key(|node| node.id());
-        let id = w.relate_identified(v[0], v[1], Bridge { span: 1 })?;
-        Ok((v, id))
-    });
+    let (v, id) = act(&editor, SeedIdentifiedBridge {});
     let before = editor.pin().unwrap();
-    edit(&editor, |w| w.set_payload(id, Bridge::SPAN, 2));
+    act(
+        &editor,
+        SetBridgeSpan {
+            id: super::program::BridgeHandle(id.id()),
+            span: 2,
+        },
+    );
     let edited = editor.pin().unwrap();
     assert!(edited.edge_diff_from(&before).unwrap().is_empty());
-    edit(&editor, |w| w.rewire(id, v[2], v[3]));
+    act(
+        &editor,
+        RewireBridge {
+            id: super::program::BridgeHandle(id.id()),
+            from: v[2],
+            to: v[3],
+        },
+    );
     let after = editor.pin().unwrap();
     let bridge = |i: usize, kind| EdgeChange {
         relation: "graph.bridge",
@@ -100,17 +127,18 @@ fn identified_edges_track_both_endpoints_but_ignore_payload_edits() {
 fn hidden_ends_and_hidden_identified_rows_are_absent_in_both_directions() {
     let observe = |crowded| {
         let (_home, editor, reader) = graph_home();
-        let (v, h) = edit(&editor, |w| Ok((nodes(w, SCOPE, 2)?, nodes(w, HIDDEN, 1)?)));
+        let (v, h) = act(&editor, SeedHiddenDiffNodes {});
         let before = reader.pin().unwrap();
         let full = editor.pin().unwrap();
         if crowded {
-            edit(&editor, |w| {
-                w.relate::<Link>(v[0], h[0])?;
-                w.relate::<Link>(h[0], v[1])?;
-                w.in_scope(HIDDEN)
-                    .relate_identified(v[0], v[1], Bridge { span: 1 })?;
-                Ok(())
-            });
+            act(
+                &editor,
+                RelateHiddenDiff {
+                    v0: v[0],
+                    v1: v[1],
+                    h0: h[0],
+                },
+            );
             assert_eq!(
                 editor.pin().unwrap().edge_diff_from(&full).unwrap().len(),
                 3
@@ -130,13 +158,15 @@ fn hidden_ends_and_hidden_identified_rows_are_absent_in_both_directions() {
 #[test]
 fn an_unchanged_link_follows_endpoint_placement_and_current_rights() {
     let (home, editor, reader) = graph_home();
-    let v = edit(&editor, |w| {
-        let v = nodes(w, SCOPE, 2)?;
-        w.relate::<Link>(v[0], v[1])?;
-        Ok(v)
-    });
+    let v = act(&editor, SeedTwoLinked {});
     let before = reader.pin().unwrap();
-    edit(&editor, |w| w.move_scope(v[1], HIDDEN));
+    act(
+        &editor,
+        MoveNodeScope {
+            node: v[1],
+            scope: HIDDEN,
+        },
+    );
     let after = reader.pin().unwrap();
     assert_eq!(
         after.edge_diff_from(&before).unwrap(),

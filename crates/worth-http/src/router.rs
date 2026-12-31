@@ -22,9 +22,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 use worth_id::Domain;
-use worth_query_decl::lowering::{Declares, Derivation, WorthAction, WorthQuery};
+use worth_query_decl::lowering::{Declares, Derivation, ProgramScope, WorthAction, WorthQuery};
 use worth_query_decl::WorthProgram;
-use worth_query_host::{Acted, Draft, Pace, Run, RunKey, Session, SnapshotRead};
+use worth_query_host::{Acted, InstalledAction, Pace, Run, RunKey, Session, SnapshotRead};
 
 type Read<P> = dyn Fn(&Session<P>, PageRequest) -> Result<(Value, String), Error> + Send + Sync;
 type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Value, Arc<Alarm>) -> Result<Source, Error>
@@ -32,6 +32,11 @@ type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Valu
     + Sync;
 type Write<P> =
     dyn Fn(&Session<P>, Action, Option<&ActionShape>) -> Result<Value, Error> + Send + Sync;
+type PreconditionAttacher<A> = Box<
+    dyn Fn(Run<'static, A>, &Value, &str, Arc<Mutex<Option<Error>>>) -> Run<'static, A>
+        + Send
+        + Sync,
+>;
 
 pub(crate) struct Action {
     pub path: String,
@@ -40,7 +45,7 @@ pub(crate) struct Action {
     pub expected: Option<String>,
 }
 
-pub(crate) struct Query<P> {
+pub(crate) struct Query<P: ProgramScope> {
     name: &'static str,
     projection: Result<Projection, Unsupported>,
     read: Option<Box<Read<P>>>,
@@ -88,17 +93,17 @@ impl<P: WorthProgram> Query<P> {
     }
 }
 
-pub(crate) struct MountedAction<P> {
+pub(crate) struct MountedAction<P: ProgramScope> {
     shape: Option<ActionShape>,
     write: Box<Write<P>>,
 }
 
-pub struct WorthHttpRouter<P> {
+pub struct WorthHttpRouter<P: ProgramScope> {
     routes: BTreeMap<&'static str, RouteEntry<P>>,
     streams: Mutex<Streams<P>>,
 }
 
-impl<P> Default for WorthHttpRouter<P> {
+impl<P: ProgramScope> Default for WorthHttpRouter<P> {
     fn default() -> Self {
         Self {
             routes: BTreeMap::new(),
@@ -184,25 +189,25 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
 
     /// An unconditional action rejects every If-Match.
     pub fn action<
-        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+        A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest, Output = C::Output>
             + worth_query_decl::lowering::WorthRow,
         C: ActionCodec<A>,
     >(
         &mut self,
         path: &'static str,
-        handler: impl Fn(&mut Draft<'_, P, A>, &A) -> Result<C::Output, Error> + Send + Sync + 'static,
     ) -> Result<(), Error>
     where
         P: Declares<worth_query_decl::lowering::Action, A>,
+        Error: From<A::Refusal>,
     {
-        self.mount::<A, C>(path, handler, |_, _| Err(Error::Precondition))
+        self.mount::<A, C>(path, None)
     }
 
-    /// Recompute the disclosed query inside *each* attempt. Draft::query
+    /// Recompute the disclosed query inside *each* attempt. The precondition
     /// joins table and authorization reads to the commit fence. Replays
-    /// bypass the closure, preserving the original successful precondition.
+    /// bypass the precondition, preserving the original successful attempt.
     pub fn conditional_action<
-        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+        A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest, Output = C::Output>
             + worth_query_decl::lowering::WorthRow,
         C: ActionCodec<A>,
         Q: WorthQuery,
@@ -211,30 +216,68 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         &mut self,
         path: &'static str,
         query: impl Fn(&A) -> Q + Send + Sync + 'static,
-        handler: impl Fn(&mut Draft<'_, P, A>, &A) -> Result<C::Output, Error> + Send + Sync + 'static,
     ) -> Result<(), Error>
     where
         P: Declares<worth_query_decl::lowering::Action, A>
             + Declares<worth_query_decl::lowering::Query, Q>,
+        Error: From<A::Refusal>,
     {
-        self.mount::<A, C>(path, handler, move |draft, input| {
-            let page = draft.query(query(input))?;
-            wire::cursor(&codec::page::<Q, D>(page.rows())?)
-        })
+        let query = Arc::new(query);
+        self.mount::<A, C>(
+            path,
+            Some(Box::new(move |run, input_json, expected, failed| {
+                let query = query.clone();
+                let input_json = input_json.clone();
+                let expected = expected.to_owned();
+                let failed_make = failed.clone();
+                let failed_check = failed;
+                run.require_query(
+                    move || match C::decode_input(&input_json) {
+                        Ok(a) => Ok(query(&a)),
+                        Err(e) => {
+                            if let Ok(mut slot) = failed_make.lock() {
+                                *slot = Some(e);
+                            }
+                            Err(worth_query_host::Error::unsupported(
+                                "precondition",
+                                "input decode failed",
+                            ))
+                        }
+                    },
+                    move |page| match codec::page::<Q, D>(page.rows())
+                        .and_then(|rows| wire::cursor(&rows))
+                    {
+                        Ok(actual) if actual == expected => Ok(true),
+                        Ok(_) => {
+                            if let Ok(mut slot) = failed_check.lock() {
+                                *slot = Some(Error::Precondition);
+                            }
+                            Ok(false)
+                        }
+                        Err(e) => {
+                            if let Ok(mut slot) = failed_check.lock() {
+                                *slot = Some(e);
+                            }
+                            Ok(false)
+                        }
+                    },
+                )
+            })),
+        )
     }
 
     fn mount<
-        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+        A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest, Output = C::Output>
             + worth_query_decl::lowering::WorthRow,
         C: ActionCodec<A>,
     >(
         &mut self,
         path: &'static str,
-        handler: impl Fn(&mut Draft<'_, P, A>, &A) -> Result<C::Output, Error> + Send + Sync + 'static,
-        validator: impl Fn(&mut Draft<'_, P, A>, &A) -> Result<String, Error> + Send + Sync + 'static,
+        attach_precondition: Option<PreconditionAttacher<A>>,
     ) -> Result<(), Error>
     where
         P: Declares<worth_query_decl::lowering::Action, A>,
+        Error: From<A::Refusal>,
     {
         let shape = ActionShape::of::<A, C>()?;
         let write: Box<Write<P>> = Box::new(move |session, action, shape| {
@@ -242,23 +285,54 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                 return Err(Error::Invalid);
             }
             let input = C::decode_input(&action.input)?;
-            let subject = C::subject(&input, session.principal());
-            let run = action.run::<A>(session.principal(), subject, input)?;
-            let acted = session.try_act::<_, _, Error>(run, |draft, input| {
-                if let Some(expected) = &action.expected
-                    && expected != &validator(draft, input)?
-                {
+            let subject = input.subject(session.principal()).into();
+            let mut run = action.run::<A>(session.principal(), subject, input)?;
+            let precondition_err = Arc::new(Mutex::new(None));
+            let reject_if_match = action.expected.is_some();
+            let mut unconditional_if_match = false;
+            if let Some(expected) = &action.expected {
+                if let Some(attach) = &attach_precondition {
+                    run = attach(run, &action.input, expected, precondition_err.clone());
+                } else {
+                    unconditional_if_match = true;
+                }
+            }
+            let mut encoded: Option<Value> = None;
+            let outcome = session.act_checked::<A, Error>(run, |output| {
+                if unconditional_if_match {
                     return Err(Error::Precondition);
                 }
-                let output = handler(draft, input)?;
                 let value = serde_json::to_value(output).map_err(|_| Error::Encoding)?;
                 if shape.is_some_and(|shape| !ActionShape::accepts(&shape.output, &value)) {
                     return Err(Error::Encoding);
                 }
-                Ok(value)
-            })?;
+                encoded = Some(value);
+                Ok(())
+            });
+            let acted = match outcome {
+                Ok(acted) => acted,
+                Err(err) => {
+                    if let Ok(mut slot) = precondition_err.lock()
+                        && let Some(pre) = slot.take()
+                    {
+                        return Err(pre);
+                    }
+                    if reject_if_match
+                        && matches!(&err, Error::Host(h) if h.spec().code == "EXPECTATION_FAILED" || h.spec().http_status == 412)
+                    {
+                        return Err(Error::Precondition);
+                    }
+                    return Err(err);
+                }
+            };
             Ok(match acted_error(acted)? {
-                Some(result) => json!({"outcome":"Executed","result":result}),
+                Some(output) => {
+                    let result = match encoded {
+                        Some(v) => v,
+                        None => serde_json::to_value(&output).map_err(|_| Error::Encoding)?,
+                    };
+                    json!({"outcome":"Executed","result":result})
+                }
                 None => json!({"outcome":"Replayed","committed":true,"route":path}),
             })
         });
@@ -321,7 +395,7 @@ impl Action {
         subject: worth_query_decl::EntityId,
         input: A,
     ) -> Result<Run<'static, A>, Error> {
-        let run = Run::fresh(subject, input);
+        let run = Run::fresh(input);
         let Some(key) = &self.key else {
             return Ok(run);
         };

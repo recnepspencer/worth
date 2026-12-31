@@ -16,8 +16,8 @@ use worth_query_host::{Acted, GrantTarget, Home, Run, SnapshotRead, MAIN};
 use worth_query_open::RamDisk;
 
 use super::super::governed_home::{
-    self, administer, administrator, allow, enter, Edit, FiledIn, Folder, Gov, Item, SetClock,
-    OPEN, SEALED, START,
+    self, administer, administrator, allow, enter, FiledIn, Folder, Gov, Item, RefileItem,
+    SeedTargetWriteAuth, SetClock, OPEN, SEALED, START,
 };
 use super::super::matrix_run::run_matrix;
 
@@ -83,16 +83,7 @@ fn file(seed: u64, trace: &mut Trace) {
     let admin = administrator(&home, MAIN);
     let admin_session = home.session(admin).expect("a session opens");
     let ((public, sealed_folder, item), _) = admin_session
-        .act(Run::fresh(admin_session.principal(), Edit {}), |w, _| {
-            // Edges never cross scopes: the whole filing lives in one.
-            let public = w.in_scope(SEALED).insert(Folder { label: 1 })?;
-            let sealed_folder = w.in_scope(SEALED).insert(Folder { label: 2 })?;
-            let item = w.in_scope(SEALED).insert(Item { amount: 9, cost: 9 })?;
-            if reparent {
-                w.relate::<FiledIn>(item, sealed_folder)?;
-            }
-            Ok((public, sealed_folder, item))
-        })
+        .act(Run::fresh(SeedTargetWriteAuth { reparent }))
         .and_then(Acted::executed)
         .expect("the world lands");
     let viewer = governed_home::register(&home, "viewer");
@@ -111,12 +102,11 @@ fn file(seed: u64, trace: &mut Trace) {
     let on_feature = home.session(admin).expect("a session opens");
     on_feature.branches().switch(feature).expect("switches");
     on_feature
-        .act(Run::fresh(on_feature.principal(), Edit {}), |w, _| {
-            if reparent {
-                w.unrelate::<FiledIn>(item, sealed_folder)?;
-            }
-            w.relate::<FiledIn>(item, public)
-        })
+        .act(Run::fresh(RefileItem {
+            item,
+            from: reparent.then_some(sealed_folder),
+            to: public,
+        }))
         .and_then(Acted::executed)
         .expect("the source files the item");
     let viewer = home.session(viewer).expect("a session opens");

@@ -4,13 +4,13 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
 
-use worth_query_decl::lowering::{ChangedKey, InvariantScope, WorthInvariant, Writes};
+use worth_query_decl::lowering::{ChangedKey, InvariantScope, WorthInvariant};
 use worth_query_decl::AuthChallengePolicy;
 use worth_query_decl::{
-    lowering::Reads, lowering::WritesField, worth_program, BlobField, BoundedString,
-    BranchAuthorization, Counter, EntityRef, ProducerRefusal, RebacPolicy, Scope, ScopeKey,
-    ScopeRows, SecretField, SpatialBox, Timestamp, Violation, WorthAction, WorthBinaryValue,
-    WorthBranch, WorthEntity, WorthIndex, WorthQuery, WorthRecord, WorthRelation,
+    worth_program, BlobField, BoundedString, BranchAuthorization, Counter, EntityRef,
+    ProducerRefusal, RebacPolicy, Scope, ScopeKey, ScopeRows, SecretField, SpatialBox, Timestamp,
+    Violation, WorthBinaryValue, WorthBranch, WorthEntity, WorthIndex, WorthQuery, WorthRecord,
+    WorthRelation,
 };
 use worth_query_host::{GrantTarget, Home, HomeId, Session};
 use worth_query_open::{
@@ -18,6 +18,7 @@ use worth_query_open::{
     ManualClock, Media, RamDisk, RamMedia,
 };
 
+mod cad_actions;
 mod counting;
 mod credentials;
 pub(crate) mod datums;
@@ -34,31 +35,38 @@ mod plan;
 mod refused_reads;
 pub(crate) mod shop;
 
+pub use cad_actions::{
+    ApplyBatch, AttachVaultBlob, CadHomeOp, CadHooks, CadOp, CadOps, CadResult, DeletePart,
+    EditCad, FilePart, Filing, InsertPart, InsertPartKeyed, InsertVaultSecret, Invoice,
+    LapseAttach, LapseReadRow, MigratePart, OrderedKeyedParts, QueryPartsAtX, Retag, RunHomeOp,
+    SetPartCost, SetPartX, SetPartXTransition, SetPartY, SetVaultDrawing, SetVaultPin,
+    StandingCheck, StandingOp, Stray, StrayOp,
+};
 pub use counting::{
-    answered, audit_parts, cad, count_parts, counting_home, packed, screened, unpacked, Count,
-    Counting, PartAudit, PartCount, Screening,
+    answered, audit_parts, cad, cad_with_hooks, count_parts, counting_home, packed, screened,
+    unpacked, Count, Counting, PartAudit, PartCount, Screening,
 };
 pub use credentials::{guarded_home, issuer};
 pub use drive::{
-    drive_home, relay_size, seen_size, sized, Doc, Docs, Drive, DriveEdit, FiledIn, Folder,
-    RelayedSize, SeenSize,
+    drive_home, relay_size, seen_size, sized, Doc, Docs, Drive, DriveEdit, DriveOp, DriveOps,
+    FiledIn, Folder, InsertDoc, RefileDoc, RelayedSize, SeedDrive, SeenSize, SetDocSize,
 };
 pub use grants::{
     entrant, grant, principal, rights_on, seeded, EDITED_ELSEWHERE, EDITOR, OWNER, VIEWER,
 };
 pub use interlude::Interlude;
-pub use keys::{Ordinal, PlanKey};
+pub use keys::{Ordinal, PlanKey, TextKey};
 pub use live::{Held, Seen};
 pub use memo::{observed, Memo};
 pub use parked_reads::{FailingReads, ParkedReads};
 pub use plan::{
-    edit, plan_home, planner, refused_by, task, Affects, BlockedBy, ChangeOrder, Mentions, Note,
-    Part as PlanPart, Plan, PlanEdit, Task, GATED,
+    edit, plan_home, plan_home_with, planner, refused_by, Part as PlanPart, Plan, PlanEdit, PlanOp,
+    PlanOps, PlanRace, PlanResult, Task, GATED,
 };
 pub use refused_reads::RefusedReads;
 
 #[derive(WorthEntity)]
-#[worth(name = "cad.part", one_of(stage = [Drafted, Released]))]
+#[worth(name = "cad.part", keyed = TextKey, one_of(stage = [Drafted, Released]))]
 pub struct Part {
     pub name: BoundedString<64>,
     pub x: i64,
@@ -94,7 +102,7 @@ pub struct Vault {
 
 /// A placed region: its sensitive footprint and its tags.
 #[derive(WorthEntity)]
-#[worth(name = "cad.region")]
+#[worth(name = "cad.region", keyed = TextKey)]
 pub struct Region {
     pub name: BoundedString<32>,
     #[worth(sensitive)]
@@ -128,6 +136,16 @@ pub struct Released {
 #[derive(WorthRecord)]
 #[worth(name = "cad.unit", key(code))]
 pub struct Unit {
+    pub code: BoundedString<8>,
+    pub per_metre: i64,
+    #[worth(sensitive)]
+    pub supplier: Option<BoundedString<16>>,
+}
+
+/// A governance-only unit record for governance atomicity tests.
+#[derive(WorthRecord)]
+#[worth(name = "cad.gov_unit", key(code), governed)]
+pub struct GovUnit {
     pub code: BoundedString<8>,
     pub per_metre: i64,
     #[worth(sensitive)]
@@ -282,49 +300,6 @@ impl WorthInvariant for VaultCeiling {
     }
 }
 
-/// Retags a region: a pure action, so a gesture may run it.
-#[derive(WorthAction)]
-#[worth(name = "cad.retag", writes(Region))]
-pub struct Retag {
-    pub region: EntityRef<Region>,
-}
-
-/// Bills a part: an external effect behind a single-use step-up.
-#[derive(WorthAction)]
-#[worth(name = "cad.invoice", writes(Part), effect = external,
-        fresh_auth(max_age_secs = 60, single_use))]
-pub struct Invoice {
-    pub part: EntityRef<Part>,
-}
-
-/// Edits any row of the program: what a session runs when the test is
-/// about the rows it writes rather than the action writing them.
-#[derive(WorthAction)]
-#[worth(
-    name = "cad.edit",
-    writes(
-        Part, Hole, Vault, Region, Mount, Supplier, Order, Drafted, Released, Unit, Attached, Holds
-    )
-)]
-pub struct Edit {}
-
-#[derive(WorthAction)]
-#[worth(name = "cad.apply_batch", writes(Part), basis = reviewed)]
-pub struct ApplyBatch {}
-
-/// Retags a region, with a hand-written bound past its declaration: a
-/// write the derive would never have admitted compiles, and the run-time
-/// confinement behind the bound refuses it.
-#[derive(WorthAction)]
-#[worth(name = "cad.stray", writes(Region))]
-pub struct Stray {}
-
-impl Reads<Part> for Stray {}
-impl Writes<Part> for Stray {}
-impl<const F: u16> WritesField<Part, F> for Stray {}
-impl Reads<Supplier> for Stray {}
-impl Writes<Supplier> for Stray {}
-
 /// The refusal of every test producer that may decline its question.
 #[derive(Clone, Debug, PartialEq, ProducerRefusal)]
 #[worth(name = "suite.turned_down")]
@@ -342,11 +317,58 @@ worth_program! {
     pub struct Cad;
     name: "cad.core",
     version: 1,
-
-
-
-
-    declare: [DrillBudget, TwoVaultsPerScope, VaultCeiling, Release, ByX, PartNotes, RegionsByArea, RegionsByTag, Part, Hole, Vault, Region, Mount, Supplier, Order, Edit, ApplyBatch, Retag, Stray, Invoice, Drafted, Released, Unit, PartsAtX, PartsByName, Costly, PartCount, PartAudit, Screening, Attached, Holds],
+    resources: [CadHooks],
+    declare: [
+        DrillBudget,
+        TwoVaultsPerScope,
+        VaultCeiling,
+        Release,
+        ByX,
+        PartNotes,
+        RegionsByArea,
+        RegionsByTag,
+        Part,
+        Hole,
+        Vault,
+        Region,
+        Mount,
+        Supplier,
+        Order,
+        EditCad,
+        InsertPart,
+        InsertPartKeyed,
+        SetPartX,
+        SetPartY,
+        SetPartCost,
+        DeletePart,
+        InsertVaultSecret,
+        SetVaultPin,
+        AttachVaultBlob,
+        SetVaultDrawing,
+        ApplyBatch,
+        Retag,
+        QueryPartsAtX,
+        Stray,
+        Invoice,
+        OrderedKeyedParts,
+        FilePart,
+        LapseAttach,
+        LapseReadRow,
+        RunHomeOp,
+        StandingCheck,
+        Drafted,
+        Released,
+        Unit,
+        GovUnit,
+        PartsAtX,
+        PartsByName,
+        Costly,
+        PartCount,
+        PartAudit,
+        Screening,
+        Attached,
+        Holds,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -388,6 +410,20 @@ pub fn open_on(media: impl Media + 'static, config: HomeConfig) -> Home<Cad> {
         .0
 }
 
+pub fn open_on_with_hooks(
+    media: impl Media + 'static,
+    config: HomeConfig,
+    hooks: CadHooks,
+) -> Home<Cad> {
+    cad_with_hooks(
+        worth_query_open::HomeBuilder::<Cad>::new(media, config),
+        hooks,
+    )
+    .open()
+    .expect("the cad home opens")
+    .0
+}
+
 pub fn ram_home() -> Home<Cad> {
     open_on(RamMedia::new(&RamDisk::new()), config())
 }
@@ -401,7 +437,7 @@ pub fn part(name: &str, x: i64, y: i64) -> Part {
         name: text(name),
         x,
         y,
-        cost: x * 10,
+        cost: x.saturating_mul(10),
         notes: text(&format!("{name} bracket steel")),
         revisions: Counter::new(0),
     }

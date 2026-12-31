@@ -21,22 +21,11 @@ fn setup_mode(disk: &RamDisk, mode: u64) -> World {
 pub(super) fn start_with(home: Home<Shipping>, mode: u64) -> World {
     let who = principal(&home, "packer", OWNER);
     let s = home.session(who).unwrap();
-    let ((owner, order, manifest), _) = s
-        .act(Run::fresh(who, Ship {}), |d, _| {
-            let owner = d.insert(Account { code: 1 })?;
-            let order = d.insert(Order {
-                account: owner,
-                mode,
-                price: 50,
-            })?;
-            let manifest = d.insert(Manifest {
-                revision: 0,
-                item: None,
-            })?;
-            Ok((owner, order, manifest))
-        })
+    let (out, _) = s
+        .act(Run::fresh(Ship::one(ShipOp::SeedWorld { mode })))
         .and_then(Acted::executed)
         .unwrap();
+    let (owner, order, manifest) = (out.accounts[0], out.orders[0], out.manifests[0]);
     World {
         home,
         s,
@@ -60,9 +49,10 @@ pub(super) fn packages(s: &Session<Shipping>) -> Vec<EntityRef<Package>> {
 impl World {
     pub(super) fn mode(&self, mode: u64) -> Result<(), Error> {
         self.s
-            .act(Run::fresh(self.s.principal(), Ship {}), |d, _| {
-                d.set(self.order, Order::MODE, mode)
-            })
+            .act(Run::fresh(Ship::one(ShipOp::SetOrderMode {
+                order: self.order,
+                mode,
+            })))
             .and_then(Acted::executed)
             .map(drop)
     }

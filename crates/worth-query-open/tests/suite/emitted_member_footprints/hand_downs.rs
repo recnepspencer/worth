@@ -19,14 +19,22 @@ fn hand_down(from: usize, gesture: bool) -> Result<u64, Error> {
         [(1, Edit::Host(Some(a)))],
     ];
     if gesture {
-        let who = w.s.principal();
         let g = w.s.begin_gesture()?;
         for [(at, edit)] in &steps {
-            g.act(Run::fresh(who, Build {}), |d, _| match edit {
-                Edit::Plan(plan) => d.set(w.members[*at], Member::PLAN, text(plan)),
-                Edit::Host(host) => d.set(w.members[*at], Member::HOST, *host),
+            let op = match edit {
+                Edit::Plan(plan) => FrameOp::SetPlan {
+                    member: w.members[*at],
+                    plan: text(plan),
+                },
+                Edit::Host(host) => FrameOp::SetHost {
+                    member: w.members[*at],
+                    host: *host,
+                },
                 Edit::Bias(_) | Edit::Blind(_) => unreachable!(),
-            })
+            };
+            g.act(Run::fresh(Build {
+                ops: worth_query_decl::BoundedVec::new(vec![op]).unwrap(),
+            }))
             .and_then(Acted::executed)?;
         }
         g.adopt(None)?;

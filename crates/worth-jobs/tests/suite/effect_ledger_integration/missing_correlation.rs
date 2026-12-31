@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use worth_jobs::{
     Error, ExternalCursor, HybridWebhookVerifier, InboxStatus, OutboundSigner, OutboundWebhooks,
-    WebhookAdmission, WebhookConfig, WebhookReply, WorthWebhookIngress,
+    WebhookConfig, WebhookReply, WorthWebhookIngress,
 };
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, InlineBytes, RebacPolicy, Timestamp,
@@ -18,12 +18,13 @@ use worth_query_ops::DriverOutcome;
 
 use super::{emit_ack, emit_notice, signing_key};
 use crate::suite::webhook_world::{
-    config, Notify, Partner, PartnerAck, Payment, Payments, ShipmentNotice, Shop, Test, World,
+    config, Partner, PartnerAck, Payment, Payments, SendShipmentNotice, ShipmentNotice, Shop,
+    ShopHook, Test, World,
 };
 
 /// `WebhookInbox` as stored before it said what a reply answers.
 #[derive(Clone, Debug, WorthRecord)]
-#[worth(name = "worth.jobs.webhook_inbox", key(inbox))]
+#[worth(name = "worth.jobs.webhook_inbox", key(inbox), governed)]
 struct EntryWithoutReply {
     inbox: InlineBytes<32>,
     provider: BoundedString<64>,
@@ -42,7 +43,7 @@ worth_program! {
     version: 1,
 
 
-    declare: [Payment, Notify, EntryWithoutReply, ExternalCursor, WebhookReply, Payments, ShipmentNotice, PartnerAck],
+    declare: [Payment, SendShipmentNotice, EntryWithoutReply, ExternalCursor, WebhookReply, Payments, ShipmentNotice, PartnerAck],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -54,7 +55,7 @@ fn an_admitted_reply_stored_without_its_correlation_is_refused_never_acknowledge
     let partner = a.people.partner;
     let mounted = |ingress: &WorthWebhookIngress<Shop>| {
         let config = WebhookConfig::new(HybridWebhookVerifier::new(verifying.clone()), partner);
-        ingress.mount::<Partner, _>(config, WebhookAdmission::new(|_, _| Ok(())))
+        ingress.mount::<Partner, _>(config)
     };
     let replies = mounted(&a.ingress)?;
     let (tx, rx) = std::sync::mpsc::channel();
@@ -109,6 +110,7 @@ fn an_admitted_reply_stored_without_its_correlation_is_refused_never_acknowledge
 
     let (home, _) =
         worth_query_open::HomeBuilder::<Shop>::new(RamMedia::new(&disk), config(id, &clock))
+            .provide(ShopHook::default())
             .open()?;
     let ingress = WorthWebhookIngress::open(home.clone())?;
     let replies = mounted(&ingress)?;

@@ -38,7 +38,9 @@ pub struct Historical;
 pub struct Total;
 
 #[derive(WorthAction)]
-#[worth(name = "plant.issue", writes(Part), quorum = ONE, approves = Total)]
-pub struct NotACase {}
+#[worth(name = "plant.issue", subject = part, writes(Part), quorum = ONE, approves = Total)]
+pub struct NotACase {
+    pub part: worth_query_decl::EntityRef<Part>,
+}
 
 fn main() {}

@@ -3,7 +3,9 @@
 //! is settled with every other key the merge moves, so a key another row
 //! gives up in the same merge never collides with it.
 
-use super::{edit, fork, insert, is_unique_refusal, keyed, on, slate, Slot};
+use super::{
+    edit, fork, insert, insert_slot_op, is_unique_refusal, keyed, on, slate, SlateOp, Slot,
+};
 use worth_query_host::{Side, SnapshotRead};
 
 #[test]
@@ -13,17 +15,32 @@ fn a_restored_row_reclaims_a_key_another_row_gives_up_in_the_same_merge() {
     let second = insert(&session, keyed(1, 2, "second"));
     let feature = fork(&session);
     on(&session, feature, || {
-        edit(&session, |w| {
-            w.set(first, Slot::TITLE, super::text("kept"))?;
-            w.set(second, Slot::A, Some(3))
-        })
+        edit(
+            &session,
+            vec![
+                SlateOp::SetSlotTitle {
+                    row: first,
+                    value: super::text("kept"),
+                },
+                SlateOp::SetSlotA {
+                    row: second,
+                    value: Some(3),
+                },
+            ],
+        )
         .unwrap();
     });
     // `MAIN` deletes `first` and gives `second` the key it held.
-    edit(&session, |w| {
-        w.delete(first)?;
-        w.set(second, Slot::B, Some(1))
-    })
+    edit(
+        &session,
+        vec![
+            SlateOp::DeleteSlot { row: first },
+            SlateOp::SetSlotB {
+                row: second,
+                value: Some(1),
+            },
+        ],
+    )
     .unwrap();
     let review = (session.branches())
         .review(worth_query_host::ReviewTarget::Merge(feature))
@@ -62,11 +79,11 @@ fn a_restored_row_reclaims_a_key_another_row_gives_up_in_the_same_merge() {
     assert_eq!(key(first), (Some(1), Some(1)));
     assert_eq!(key(second), (Some(3), Some(1)));
     for (a, b) in [(1, 1), (3, 1)] {
-        let refused = edit(&session, |w| w.insert(keyed(a, b, "twin"))).unwrap_err();
+        let refused = edit(&session, vec![insert_slot_op(keyed(a, b, "twin"))]).unwrap_err();
         assert!(is_unique_refusal(&refused), "({a}, {b}): {refused}");
     }
     // The key `second` gave up is free again.
-    edit(&session, |w| w.insert(keyed(1, 2, "freed"))).unwrap();
+    edit(&session, vec![insert_slot_op(keyed(1, 2, "freed"))]).unwrap();
 }
 
 #[test]
@@ -78,9 +95,16 @@ fn restored_claims_survive_review_reopen_and_refuse_a_reused_key() {
         let row = insert(&session, keyed(1, 2, "first"));
         let feature = fork(&session);
         on(&session, feature, || {
-            edit(&session, |w| w.set(row, Slot::TITLE, super::text("edited"))).unwrap();
+            edit(
+                &session,
+                vec![SlateOp::SetSlotTitle {
+                    row,
+                    value: super::text("edited"),
+                }],
+            )
+            .unwrap();
         });
-        edit(&session, |w| w.delete(row)).unwrap();
+        edit(&session, vec![SlateOp::DeleteSlot { row }]).unwrap();
         if reuse {
             insert(&session, keyed(1, 2, "replacement"));
         }

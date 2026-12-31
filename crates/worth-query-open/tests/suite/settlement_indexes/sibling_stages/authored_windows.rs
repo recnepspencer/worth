@@ -17,9 +17,33 @@ pub struct Task {
 #[worth(name="schedule.task_windows", on=Task, interval(start,end))]
 pub struct TaskWindows;
 
-#[derive(WorthAction)]
-#[worth(name = "schedule.plan", writes(Track, Booking, Task))]
-pub struct Plan {}
+#[worth_query_host::action(name = "schedule.plan", writes(Track, Booking, Task))]
+pub fn plan(
+    d: &mut worth_query_host::Draft<'_, Calendar, Plan>,
+) -> Result<([EntityRef<Booking>; 3], EntityRef<Task>), Error> {
+    let track = d.insert(Track {
+        calendar: 1,
+        support: 1,
+    })?;
+    let last = d.insert(marker(track, 3, 0.1))?;
+    let first = d.insert(marker(track, 1, 0.1))?;
+    let second = d.insert(marker(track, 2, 0.1))?;
+    for booking in [last, second, first, second] {
+        d.insert(Task {
+            track,
+            booking,
+            start: 1,
+            end: 9,
+        })?;
+    }
+    let outside = d.insert(Task {
+        track,
+        booking: first,
+        start: 7,
+        end: 9,
+    })?;
+    Ok(([first, second, last], outside))
+}
 
 #[derive(WorthProducer)]
 #[worth(name="schedule.units", subject=Task, output=u64,
@@ -38,13 +62,22 @@ pub struct Hits;
     probes_earlier(TaskWindows), uses_earlier(Units), footprint=global("all earlier windows can match"))]
 pub struct TotalUnits;
 
+#[worth_query_host::action(name = "schedule.calendar.set_task_start", writes(Task::START))]
+pub fn set_task_start(
+    d: &mut worth_query_host::Draft<'_, Calendar, SetTaskStart>,
+    row: worth_query_decl::EntityRef<Task>,
+    value: i64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Task::START, value)
+}
+
 worth_program! {
     pub struct Calendar;
     name:"schedule.calendar",
 
 
 
-    declare: [TaskWindows, Track,Booking,Task, Units,Hits,TotalUnits, Plan],
+    declare: [TaskWindows, Track,Booking,Task, Units,Hits,TotalUnits, Plan, SetTaskStart],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -70,32 +103,7 @@ fn an_authored_interval_settles_before_counting_earlier_tasks_and_their_outputs(
             .0;
     let who = principal(&home, "planner", EDITOR);
     let s = home.session(who)?;
-    let ((bookings, outside), _) = s
-        .act(Run::fresh(who, Plan {}), |d, _| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            let last = d.insert(marker(track, 3, 0.1))?;
-            let first = d.insert(marker(track, 1, 0.1))?;
-            let second = d.insert(marker(track, 2, 0.1))?;
-            for booking in [last, second, first, second] {
-                d.insert(Task {
-                    track,
-                    booking,
-                    start: 1,
-                    end: 9,
-                })?;
-            }
-            let outside = d.insert(Task {
-                track,
-                booking: first,
-                start: 7,
-                end: 9,
-            })?;
-            Ok(([first, second, last], outside))
-        })?
-        .executed()?;
+    let ((bookings, outside), _) = s.act(Run::fresh(Plan {}))?.executed()?;
     let counts = || {
         let pin = s.pin().unwrap();
         bookings.map(|id| {
@@ -106,9 +114,10 @@ fn an_authored_interval_settles_before_counting_earlier_tasks_and_their_outputs(
         })
     };
     assert_eq!(counts(), [0, 1, 3].map(|n| (Some(n), Some(n))));
-    s.act(Run::fresh(who, Plan {}), |d, _| {
-        d.set(outside, Task::START, 1)
-    })?
+    s.act(Run::fresh(SetTaskStart {
+        row: outside,
+        value: 1,
+    }))?
     .executed()?;
     assert_eq!(counts(), [0, 2, 4].map(|n| (Some(n), Some(n))));
     Ok(())

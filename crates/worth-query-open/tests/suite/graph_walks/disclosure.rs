@@ -8,15 +8,13 @@
 use worth_query_decl::lowering::{Disclosed, EdgeDirection};
 use worth_query_decl::EntityRef;
 use worth_query_host::{Session, SnapshotRead};
+use worth_query_ops::OpsReadExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
-use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 use worth_query_ops::{WalkLimit, WalkRelation};
 
-use super::super::fixture::text;
-use super::program::{edit, graph_home, nodes, Bridge, Graph, Link, Node, Tag, Tagged, HIDDEN};
-use worth_query_decl::ScopeKey;
-
-const SHARED: ScopeKey = ScopeKey::DEFAULT;
+use super::program::{
+    act, graph_home, Bridge, Graph, Link, Node, SeedDisclosureHidden, SeedDisclosureVisible, Tagged,
+};
 
 /// A graph the reader sees five nodes and one tag of, joined by links, a
 /// visible identified bridge and a tag edge. When `crowded`, it also holds
@@ -34,34 +32,19 @@ struct World {
 
 fn world(crowded: bool) -> World {
     let (home, editor, reader) = graph_home();
-    let seen = edit(&editor, |w| {
-        let v = nodes(w, SHARED, 5)?;
-        let tag = w.in_scope(SHARED).insert(Tag { name: text("t") })?;
-        w.relate::<Link>(v[0], v[1])?;
-        w.relate::<Link>(v[1], v[2])?;
-        w.relate::<Tagged>(v[0], tag)?;
-        w.in_scope(SHARED)
-            .relate_identified::<Bridge>(v[0], v[1], Bridge { span: 1 })?;
-        Ok(v)
-    });
+    let seen = act(&editor, SeedDisclosureVisible {});
     let hidden = match crowded {
         false => Vec::new(),
-        true => edit(&editor, |w| {
-            let h = nodes(w, HIDDEN, 3)?;
-            let tag = w.in_scope(HIDDEN).insert(Tag { name: text("h") })?;
-            for (from, to) in [
-                (seen[0], h[0]),
-                (h[0], seen[3]),
-                (seen[1], h[1]),
-                (h[2], seen[0]),
-            ] {
-                w.relate::<Link>(from, to)?;
-            }
-            w.relate::<Tagged>(seen[0], tag)?;
-            w.in_scope(HIDDEN)
-                .relate_identified::<Bridge>(seen[2], seen[4], Bridge { span: 2 })?;
-            Ok(h)
-        }),
+        true => act(
+            &editor,
+            SeedDisclosureHidden {
+                seen0: seen[0],
+                seen1: seen[1],
+                seen2: seen[2],
+                seen3: seen[3],
+                seen4: seen[4],
+            },
+        ),
     };
     drop(home);
     World {

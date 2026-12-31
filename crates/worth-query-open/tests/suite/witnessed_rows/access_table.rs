@@ -67,7 +67,7 @@ fn told(twin: bool, bits: usize, known: Option<EntityId>) -> Told {
     });
     let readable = readable.into_iter().collect();
     let rows_disclosed = pin.rows_projected();
-    edit(&world.author, |d| part_from(d, world.parts[0]));
+    edit_ops(&world.author, vec![part_from_op(world.parts[0])]);
     assert_eq!(world.clashes(&world.pin()), [], "retracted at the head");
     let past = world
         .reader
@@ -94,7 +94,7 @@ fn told(twin: bool, bits: usize, known: Option<EntityId>) -> Told {
 /// The merge that would settle the clash, as the reader is shown it.
 fn reviewed(world: &World, source: BranchId) -> String {
     world.author.branches().switch(source).unwrap();
-    edit(&world.author, |d| meet(d, world.parts));
+    edit_ops(&world.author, vec![meet_op(world.parts)]);
     world.author.branches().switch(MAIN).unwrap();
     let before = world.reader.pin().unwrap();
     let review = world

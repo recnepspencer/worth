@@ -5,8 +5,8 @@ use worth_home::BranchIntent;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::lowering::{
     Action, Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, Latest, Observed,
-    ReaderFold, Record, Reduced, ReleasedFold, WorthAction, WorthAnswer, WorthEntity, WorthFold,
-    WorthIndex, WorthObservedChannel, WorthRecord, WorthRow, WorthSettledRow, Writes,
+    ProgramScope, ReaderFold, Record, Reduced, ReleasedFold, WorthAction, WorthAnswer, WorthEntity,
+    WorthFold, WorthIndex, WorthObservedChannel, WorthRecord, WorthRow, WorthSettledRow, Writes,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_query_host::{
@@ -23,11 +23,29 @@ use crate::{
     Changes, LiveFold, LiveSettled, SignedMergePlan, SignedMergePreparation, StagedSignedMerge,
 };
 
+/// A platform-installed job-supply operation executed by
+/// [`OpsSessionExt::try_supply`] without exposing a caller `Draft` closure.
+// v2-guard: law-trait
+pub trait PlatformSupply<P: WorthProgram> {
+    type Answer: WorthAnswer<Supplier = worth_query_decl::lowering::JobAnswered>;
+    type Action: WorthAction + Writes<Self::Answer>;
+    type Output;
+    type Refusal: From<Error>;
+
+    fn row(&self) -> EntityRef<Self::Answer>;
+
+    fn apply(
+        &mut self,
+        draft: &mut Draft<'_, P, Self::Action>,
+        grant: &PlatformRecordGrant<P>,
+    ) -> Result<Self::Output, Self::Refusal>;
+}
+
 /// Operator extensions on [`Session`](worth_query_host::Session): replicas,
 /// observed channels, live change/fold/settled feeds, signed merges, standing
-/// governance, and supply.
+/// governance, and platform-installed supply.
 // v2-guard: law-trait
-pub trait OpsSessionExt<P> {
+pub trait OpsSessionExt<P: ProgramScope> {
     fn replicated_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
     where
         P: Declares<Entity, E>;
@@ -41,17 +59,13 @@ pub trait OpsSessionExt<P> {
 
     fn branch_effect_posture(&self) -> Result<worth_relational::EffectPosture, Error>;
 
-    fn try_supply<A, S, R, E>(
+    fn try_supply<U: PlatformSupply<P>>(
         &self,
         grant: &PlatformRecordGrant<P>,
-        row: EntityRef<A>,
-        write: impl FnMut(&mut Draft<'_, P, S>) -> Result<R, E>,
-    ) -> Result<Acted<R>, E>
+        supply: U,
+    ) -> Result<Acted<U::Output>, U::Refusal>
     where
-        P: WorthProgram,
-        A: WorthAnswer<Supplier = worth_query_decl::lowering::JobAnswered>,
-        S: WorthAction + Writes<A>,
-        E: From<Error>;
+        P: WorthProgram;
 
     fn grant(&self, grant: &Grant) -> Result<(), Error>
     where
@@ -98,7 +112,6 @@ pub trait OpsSessionExt<P> {
     fn plan_branch_action<A: WorthAction<Basis = Latest> + WorthRow>(
         &self,
         source: BranchId,
-        subject: impl Into<A::Subject>,
         input: A,
         intent: &BranchIntent,
     ) -> Result<ActionPlan<A>, Error>

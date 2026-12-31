@@ -36,20 +36,33 @@ impl World {
     where
         Mart: Declares<Effect, JobDispatch<J>>,
     {
-        let options = JobOptions {
-            authority,
-            timeout: LEASE,
-            max_attempts: 3,
+        let JobAuthority::Workload(workload) = authority else {
+            return Err(Error::InvalidConfig);
         };
-        let filed = session.try_act::<_, _, Error>(Run::fresh(self.owner, Synced {}), |d, _| {
-            Ok(d.in_scope(SCOPE).insert(Due { order })?)
-        })?;
-        let due: EntityRef<Due> = filed.executed()?.0;
-        let acted = session.try_act::<_, _, Error>(Run::fresh(due, Request {}), |d, _| {
-            let asked = d.request_answer::<Filing>(due)?;
-            self.jobs.dispatch::<J>(d, &asked, options)
-        })?;
-        Ok(acted.executed()?.0)
+        let timeout_micros = u64::try_from(LEASE.as_micros()).unwrap_or(u64::MAX);
+        let due: EntityRef<Due> = session.act(Run::fresh(FileDue { order }))?.executed()?.0;
+        let job = if J::DESTINATION == SyncOrder::DESTINATION {
+            session
+                .act(Run::fresh(RequestSync {
+                    due,
+                    workload: workload.to_le_bytes(),
+                    timeout_micros,
+                    max_attempts: 3,
+                }))?
+                .executed()?
+                .0
+        } else {
+            session
+                .act(Run::fresh(RequestShip {
+                    due,
+                    workload: workload.to_le_bytes(),
+                    timeout_micros,
+                    max_attempts: 3,
+                }))?
+                .executed()?
+                .0
+        };
+        Ok(job)
     }
 
     /// One worker serving syncs to `erp` and shipments to `ship`, and where
@@ -105,19 +118,7 @@ impl World {
     ) -> Result<WebhookMount<Mart, ErpEvents, HybridWebhookVerifier>, Error> {
         let verifier = HybridWebhookVerifier::new(plugin.key.verifying_key().clone());
         let config = WebhookConfig::new(verifier, plugin.installed.principal());
-        let admission = WebhookAdmission::new(|d: &mut Draft<'_, Mart, Status>, e: &OrderSeq| {
-            d.in_scope(SCOPE).insert(Order {
-                order: e.order,
-                seq: e.seq,
-            })?;
-            Ok(())
-        });
-        PluginHost::mount_webhook(
-            &self.ingress,
-            plugin.installed.plugin_id(),
-            config,
-            admission,
-        )
+        PluginHost::mount_webhook(&self.ingress, plugin.installed.plugin_id(), config)
     }
 
     /// Event `seq` of `order`, signed by `plugin` as delivery `id`.

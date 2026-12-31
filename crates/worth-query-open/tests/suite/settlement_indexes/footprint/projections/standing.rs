@@ -28,9 +28,26 @@ pub struct Pick {
     pub state: NameStanding,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "drawing.plan", writes(Model, Face, Request))]
-pub struct Plan {}
+#[worth_query_host::action(name = "drawing.plan", writes(Model, Face, Request))]
+pub fn plan(d: &mut worth_query_host::Draft<'_, Drawing, Plan>) -> Result<EntityRef<Face>, Error> {
+    let model = d.insert(Model { revision: 1 })?;
+    let first = d.insert(Face { model, area: 10 })?;
+    let second = d.insert(Face { model, area: 20 })?;
+    d.name_entity(first, "pick.faces", b"first")?;
+    d.name_entity(second, "pick.faces", b"second")?;
+    for (position, face) in [(2, second), (1, first), (3, second)] {
+        let target = d.named::<Faces>(face)?;
+        d.insert(
+            NewRequest {
+                model,
+                position,
+                target,
+            }
+            .build()?,
+        )?;
+    }
+    Ok(first)
+}
 
 #[derive(WorthProducer)]
 #[worth(name="drawing.pick_face", subject=Request, emits(Pick),
@@ -46,12 +63,20 @@ pub struct Prior;
 #[worth(name="drawing.picks", from=Pick, public, order_by(position))]
 pub struct Picks;
 
+#[worth_query_host::action(name = "drawing.delete_face", writes(Face))]
+pub fn delete_face(
+    d: &mut worth_query_host::Draft<'_, Drawing, DeleteFace>,
+    row: worth_query_decl::EntityRef<Face>,
+) -> Result<(), worth_query_host::Error> {
+    d.delete(row)
+}
+
 worth_program! {
     pub struct Drawing;
     name:"drawing",
 
 
-    declare: [Release, Model, Face, Request, Pick, PickFace, Prior, Plan, Faces, Picks],
+    declare: [Release, Model, Face, Request, Pick, PickFace, Prior, Plan, Faces, Picks, DeleteFace],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -86,27 +111,7 @@ fn earlier_emitted_standings_follow_the_named_faces_retirement() -> Result<(), E
             .0;
     let who = principal(&home, "designer", OWNER);
     let s = home.session(who)?;
-    let (first, _) = s
-        .act(Run::fresh(who, Plan {}), |d, _| {
-            let model = d.insert(Model { revision: 1 })?;
-            let first = d.insert(Face { model, area: 10 })?;
-            let second = d.insert(Face { model, area: 20 })?;
-            d.name_entity(first, "pick.faces", b"first")?;
-            d.name_entity(second, "pick.faces", b"second")?;
-            for (position, face) in [(2, second), (1, first), (3, second)] {
-                let target = d.named::<Faces>(face)?;
-                d.insert(
-                    NewRequest {
-                        model,
-                        position,
-                        target,
-                    }
-                    .build()?,
-                )?;
-            }
-            Ok(first)
-        })?
-        .executed()?;
+    let (first, _) = s.act(Run::fresh(Plan {}))?.executed()?;
     let counts = || {
         let pin = s.pin().unwrap();
         pin.query(Picks)
@@ -117,8 +122,7 @@ fn earlier_emitted_standings_follow_the_named_faces_retirement() -> Result<(), E
             .collect::<Vec<_>>()
     };
     assert_eq!(counts(), [vec![0, 0], vec![1, 0], vec![2, 0]]);
-    s.act(Run::fresh(who, Plan {}), |d, _| d.delete(first))?
-        .executed()?;
+    s.act(Run::fresh(DeleteFace { row: first }))?.executed()?;
     assert_eq!(counts(), [vec![0, 0], vec![0, 1], vec![1, 1]]);
     Ok(())
 }

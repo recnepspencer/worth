@@ -16,15 +16,6 @@ fn naturals(text: &str) -> Vec<u64> {
     digits.filter_map(|n| n.parse().ok()).collect()
 }
 
-fn part(at: f64, load: i64) -> EquivPart {
-    EquivPart {
-        area: box_at(at, 0.0, 0.0, 1.0),
-        load,
-        cost: 1,
-        doubled: 0,
-    }
-}
-
 /// The parts of the model's three rows, each row settled by two parts that
 /// meet: witnessed by scope A, by A and B, and by B.
 struct Parts {
@@ -39,24 +30,27 @@ struct Parts {
 
 const FAR: f64 = 900.0;
 
-/// `sampleHead`: rows of 10, 20 and 30.
 fn seed(session: &Session<EquivProgram>) -> Parts {
     let placed = [
-        (SCOPE_A, 0.0, 4),
-        (SCOPE_A, 0.0, 6),
-        (SCOPE_A, 100.0, 8),
-        (SCOPE_B, 100.0, 12),
-        (SCOPE_B, FAR, 14),
-        (SCOPE_B, 200.0, 10),
-        (SCOPE_B, 200.0, 20),
-    ];
-    let inserted = session.act(Run::fresh(session.principal(), EquivEdit {}), |d, _| {
-        let insert = |(scope, at, load)| d.in_scope(scope).insert(part(at, load));
-        placed
-            .into_iter()
-            .map(insert)
-            .collect::<Result<Vec<_>, _>>()
-    });
+        (false, 0.0, 4),
+        (false, 0.0, 6),
+        (false, 100.0, 8),
+        (true, 100.0, 12),
+        (true, FAR, 14),
+        (true, 200.0, 10),
+        (true, 200.0, 20),
+    ]
+    .into_iter()
+    .map(|(scope_b, at, load)| PlacedPart {
+        scope_b,
+        at: CanonicalF64::from_f64(at).unwrap(),
+        load,
+        cost: 1,
+    })
+    .collect();
+    let inserted = session.act(Run::fresh(SeedPlaced {
+        placed: BoundedVec::new(placed).unwrap(),
+    }));
     let all = inserted.and_then(Acted::executed).unwrap().0;
     Parts {
         edited: all[0],
@@ -69,14 +63,18 @@ fn seed(session: &Session<EquivProgram>) -> Parts {
 /// `sampleDelta`: one row edit, and one crossing of the region the second
 /// row's reader had probed. No field that reader read of its own changes.
 fn commit(session: &Session<EquivProgram>, parts: &Parts) {
-    let edited = session.act(Run::fresh(session.principal(), EquivEdit {}), |d, _| {
-        d.set(parts.edited, EquivPart::LOAD, 5)?;
-        let away = box_at(FAR + 50.0, 0.0, 0.0, 1.0);
-        d.set(parts.leaving, EquivPart::AREA, away)?;
-        let there = box_at(100.0, 0.0, 0.0, 1.0);
-        d.set(parts.entering, EquivPart::AREA, there)
-    });
-    edited.and_then(Acted::executed).unwrap();
+    let away = box_at(FAR + 50.0, 0.0, 0.0, 1.0);
+    let there = box_at(100.0, 0.0, 0.0, 1.0);
+    session
+        .act(Run::fresh(CommitLean {
+            edited: parts.edited,
+            leaving: parts.leaving,
+            entering: parts.entering,
+            away,
+            there,
+        }))
+        .and_then(Acted::executed)
+        .unwrap();
 }
 
 /// The settled rows `session` is shown, by combined load.

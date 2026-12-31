@@ -39,13 +39,31 @@ fn landed(supplied: Supplied, (earlier, cold, keyed): (usize, bool, bool)) -> La
     }
     let mine = shop.insert(&[(OWNERS[0], cube([0.0; 3], 1.0))])[0];
     let apart = if supplied.overlaps { 0.0 } else { 50.0 };
-    let supply = |shop: &Shop| {
+    let supply_with = move |author: &Session<Floor>| {
         if supplied.reads_moved {
-            edit(&shop.author, |d| d.set(mine, Block::LOAD, 5));
+            edit(
+                author,
+                vec![FloorOp::SetLoad {
+                    block: mine,
+                    load: 5,
+                }],
+            );
         }
-        shop.insert(&[(DENIED, cube([apart; 3], 1.0))])[0]
+        edit(
+            author,
+            vec![FloorOp::InsertBlock {
+                scope_raw: Some(DENIED.get()),
+                area: cube([apart; 3], 1.0),
+                load: 1,
+                cost: 2,
+                run_hook: false,
+            }],
+        )
+        .blocks[0]
     };
-    let mut hidden = (!supplied.meanwhile).then(|| supply(&shop));
+    let hidden_slot = Arc::new(Mutex::new(
+        (!supplied.meanwhile).then(|| supply_with(&shop.author)),
+    ));
     if cold {
         let Shop { home, author, .. } = shop;
         drop(author);
@@ -61,37 +79,48 @@ fn landed(supplied: Supplied, (earlier, cold, keyed): (usize, bool, bool)) -> La
     let before = worth_query_ops::OpsHome::new(&shop.home)
         .diagnostics()
         .pair_stats::<FindNear>();
-    let mut settled = before;
-    let mut runs = 0;
+    let settled_slot = Arc::new(Mutex::new(before));
     let run = match keyed {
         true => Some(worth_query_host::RunKey::unbounded([7; 32]).with_request([1; 32])),
         false => None,
     };
-    let acted = writer.act(
-        {
-            let request = Run::fresh(who, Edit {});
-            match run {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
-        },
-        |d, _| {
-            runs += 1;
-            if hidden.is_none() {
-                hidden = Some(supply(&shop));
-                settled = worth_query_ops::OpsHome::new(&shop.home)
+    shop.hooks
+        .runs
+        .store(0, std::sync::atomic::Ordering::SeqCst);
+    if supplied.meanwhile {
+        let hidden_ref = hidden_slot.clone();
+        let settled_ref = settled_slot.clone();
+        let home_ref = shop.home.clone();
+        let author_session = shop.home.session(shop.author.principal()).unwrap();
+        *shop.hooks.before_write.lock().unwrap() = Some(Box::new(move || {
+            let mut guard = hidden_ref.lock().unwrap();
+            if guard.is_none() {
+                *guard = Some(supply_with(&author_session));
+                *settled_ref.lock().unwrap() = worth_query_ops::OpsHome::new(&home_ref)
                     .diagnostics()
                     .pair_stats::<FindNear>();
             }
-            let load = d.get_row(mine)?.unwrap().load;
-            d.set(mine, Block::LOAD, load + 1)
-        },
-    );
-    let ((), committed) = acted.and_then(Acted::executed).unwrap();
+        }));
+    }
+    let request = Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(vec![FloorOp::BumpBlockLoad {
+            block: mine,
+            run_hook: true,
+        }])
+        .unwrap(),
+    });
+    let request = match run {
+        Some(key) => request.with_request_key(key),
+        None => request,
+    };
+    let acted = writer.act(request);
+    let (_, committed) = acted.and_then(Acted::executed).unwrap();
+    let runs = shop.hooks.runs.load(std::sync::atomic::Ordering::SeqCst) as u32;
+    let settled = *settled_slot.lock().unwrap();
     let now = worth_query_ops::OpsHome::new(&shop.home)
         .diagnostics()
         .pair_stats::<FindNear>();
-    let hidden = hidden.unwrap();
+    let hidden = hidden_slot.lock().unwrap().unwrap();
     let pairs = all_near(&shop.author, &[mine, hidden]);
     let row = shop.author.pin().unwrap().view(mine).unwrap();
     let load = if supplied.reads_moved { 6 } else { 2 };

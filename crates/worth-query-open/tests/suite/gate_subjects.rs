@@ -5,21 +5,25 @@ mod swallowed_stops;
 use super::fixture::{config, grant, principal, seeded, OWNER};
 use worth_query_decl::lowering::{BranchGateDecl, BranchPolicyDecl, WorthBranchPolicy, WorthGate};
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, EntityRef, Landing, PurposeId, RebacPolicy,
-    Rights, Scope, ScopeKey, ScopeRows, Violation, WorthAction, WorthBranch, WorthEntity,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, Landing, PurposeId,
+    RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Violation, WorthBranch, WorthEntity, WorthKey,
 };
-use worth_query_host::{Error, Grant, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Draft, Error, Grant, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
+#[worth(name = "parts.part_key", version = 1, life = owner)]
+pub struct PartKey(pub BoundedString<32>);
+
+fn pkey(s: &str) -> PartKey {
+    PartKey(BoundedString::new(s).unwrap())
+}
+
 #[derive(WorthEntity)]
-#[worth(name = "parts.part")]
+#[worth(name = "parts.part", keyed = PartKey)]
 pub struct Part {
     pub state: i64,
 }
-
-#[derive(WorthAction)]
-#[worth(name = "parts.edit", writes(Part))]
-pub struct Edit {}
 
 struct Check<const EARLY: bool>;
 
@@ -45,7 +49,7 @@ impl<const EARLY: bool> WorthGate for Check<EARLY> {
                 3 if !EARLY => {
                     return Err(Violation::with_subject(
                         "incomplete",
-                        EntityRef::<Part>::keyed(hidden(), b"absent"),
+                        EntityRef::<Part>::keyed(hidden(), &pkey("absent")).unwrap(),
                     ))
                 }
                 _ => continue,
@@ -78,12 +82,49 @@ impl WorthBranchPolicy for Ready {
 #[worth(name = "main", policy = Ready)]
 pub struct Main;
 
+#[worth_query_host::action(name = "parts.set_part_state", writes(Part::STATE))]
+pub fn set_part_state(
+    d: &mut Draft<'_, Parts, SetPartState>,
+    row: EntityRef<Part>,
+    value: i64,
+) -> Result<(), Error> {
+    d.set(row, Part::STATE, value)
+}
+
+#[worth_query_host::action(name = "parts.insert_part", writes(Part))]
+pub fn insert_part(
+    d: &mut Draft<'_, Parts, InsertPart>,
+    key: BoundedString<32>,
+    state: i64,
+) -> Result<EntityRef<Part>, Error> {
+    d.insert_keyed(&PartKey(key), Part { state })
+}
+
+#[worth_query_host::action(name = "parts.seed_hidden", writes(Part))]
+pub fn seed_hidden(d: &mut Draft<'_, Parts, SeedHidden>, count: u32) -> Result<(), Error> {
+    let target = visible();
+    let keys = (0_u32..1000)
+        .map(|i| pkey(&format!("h{i}")))
+        .filter(|key| EntityRef::<Part>::keyed(hidden(), key).unwrap() < target)
+        .take(count as usize);
+    let mut inserted = 0;
+    for key in keys {
+        let row = d
+            .in_scope(hidden())
+            .insert_keyed(&key, Part { state: -1 })?;
+        assert!(row < target);
+        inserted += 1;
+    }
+    assert_eq!(inserted, count as usize);
+    Ok(())
+}
+
 worth_program! {
     pub struct Parts;
     name: "parts",
 
 
-    declare: [Ready, Main, Part, Edit],
+    declare: [Ready, Main, Part, SetPartState, InsertPart, SeedHidden],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -91,7 +132,7 @@ fn hidden() -> ScopeKey {
     ScopeKey::derived("vendor", b"1")
 }
 fn visible() -> EntityRef<Part> {
-    EntityRef::keyed(ScopeKey::DEFAULT, b"visible")
+    EntityRef::keyed(ScopeKey::DEFAULT, &pkey("visible")).unwrap()
 }
 
 fn world(count: usize) -> (Home<Parts>, Session<Parts>) {
@@ -112,22 +153,9 @@ fn world(count: usize) -> (Home<Parts>, Session<Parts>) {
         seeded(&home, || {
             home.session(admin)
                 .unwrap()
-                .act(Run::fresh(admin, Edit {}), |d, _| {
-                    let keys = (0_u32..1000)
-                        .map(u32::to_le_bytes)
-                        .filter(|key| EntityRef::<Part>::keyed(hidden(), key) < visible())
-                        .take(count);
-                    let mut inserted = 0;
-                    for key in keys {
-                        let row = d
-                            .in_scope(hidden())
-                            .insert_keyed(&key, Part { state: -1 })?;
-                        assert!(row < visible());
-                        inserted += 1;
-                    }
-                    assert_eq!(inserted, count);
-                    Ok(())
-                })
+                .act(Run::fresh(SeedHidden {
+                    count: count as u32,
+                }))
                 .unwrap()
                 .executed()
                 .unwrap();
@@ -139,9 +167,10 @@ fn world(count: usize) -> (Home<Parts>, Session<Parts>) {
 
 fn attempt(session: &Session<Parts>, state: i64) -> Result<(), Error> {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |d, _| {
-            d.insert_keyed(b"visible", Part { state })
-        })?
+        .act(Run::fresh(InsertPart {
+            key: BoundedString::new("visible").unwrap(),
+            state,
+        }))?
         .executed()
         .map(drop)
 }
@@ -229,9 +258,10 @@ fn both_merge_paths_select_the_same_disclosed_subject() {
         if diverge {
             seeded(&home, || {
                 session
-                    .act(Run::fresh(session.principal(), Edit {}), |d, _| {
-                        d.insert_keyed(b"other", Part { state: 0 })
-                    })
+                    .act(Run::fresh(InsertPart {
+                        key: BoundedString::new("other").unwrap(),
+                        state: 0,
+                    }))
                     .unwrap()
                     .executed()
                     .unwrap();
@@ -290,9 +320,10 @@ fn rewinds_select_only_a_disclosed_failure_at_the_destination() {
         seeded(&home, || {
             attempt(&session, state).unwrap();
             session
-                .act(Run::fresh(session.principal(), Edit {}), |d, _| {
-                    d.insert_keyed(b"other", Part { state: 0 })
-                })
+                .act(Run::fresh(InsertPart {
+                    key: BoundedString::new("other").unwrap(),
+                    state: 0,
+                }))
                 .unwrap()
                 .executed()
                 .unwrap();
@@ -314,9 +345,10 @@ fn rewinds_select_only_a_disclosed_failure_at_the_destination() {
     attempt(&session, 0).unwrap();
     seeded(&home, || {
         session
-            .act(Run::fresh(session.principal(), Edit {}), |d, _| {
-                d.set(visible(), Part::STATE, 1)
-            })
+            .act(Run::fresh(SetPartState {
+                row: visible(),
+                value: 1,
+            }))
             .unwrap()
             .executed()
             .unwrap();

@@ -186,6 +186,22 @@ impl WorthBinaryValue for EntityId {
     }
 }
 
+impl WorthBinaryValue for worth_id::ScopeKey {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.scope_key", 1);
+    const MIN_WIRE_BYTES: usize = 8;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        out.put(&self.get().to_le_bytes());
+        Ok(())
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        Ok(worth_id::ScopeKey::__from_raw_storage(u64::from_le_bytes(
+            input.take_array()?,
+        )))
+    }
+}
+
 impl WorthBinaryValue for Stamp {
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.stamp", 1);
     const MIN_WIRE_BYTES: usize = 12;

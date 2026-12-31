@@ -14,7 +14,7 @@ use worth_value::Value;
 // v2-guard: plain-data
 pub struct Departing<E: EmittedEntity, C> {
     access: super::dispatch::Departure<C>,
-    key: E::Key,
+    key: <E as EmittedEntity>::Key,
     pub entity: EntityRef<E>,
     pub lineage: Option<EntityLineage<EntityRef<E>>>,
     labels: &'static [worth_query_decl::lowering::FieldId],
@@ -24,7 +24,7 @@ pub struct Departing<E: EmittedEntity, C> {
 
 impl<E: EmittedEntity, C> Departing<E, C> {
     /// Reuse this key to survive, or pass it to a split or merge.
-    pub fn key(&self) -> &E::Key {
+    pub fn key(&self) -> &<E as EmittedEntity>::Key {
         &self.key
     }
 
@@ -100,7 +100,7 @@ fn decode<E: EmittedEntity, C>(
     Ok(Departing {
         access,
         labels,
-        key: E::Key::decode_key(&row.key).map_err(codec)?,
+        key: <E as EmittedEntity>::Key::decode_key(&row.key).map_err(codec)?,
         entity,
         lineage,
         fields,

@@ -36,12 +36,34 @@ pub struct Count;
 #[worth(name = "stock.move", writes(Bay))]
 pub struct Move {}
 
+#[worth_query_host::action(name = "stock.program.set_bay_pallets", writes(Bay::PALLETS))]
+pub fn set_bay_pallets(
+    d: &mut worth_query_host::Draft<'_, Stock, SetBayPallets>,
+    row: worth_query_decl::EntityRef<Bay>,
+    value: u64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Bay::PALLETS, value)
+}
+
+#[worth_query_host::action(name = "stock.program.act_world", writes(Bay))]
+pub fn act_world(
+    d: &mut worth_query_host::Draft<'_, Stock, ActWorld>,
+) -> Result<
+    (
+        worth_query_decl::EntityRef<Bay>,
+        worth_query_decl::EntityRef<Bay>,
+    ),
+    worth_query_host::Error,
+> {
+    Ok((d.insert(Bay { pallets: 1 })?, d.insert(Bay { pallets: 1 })?))
+}
+
 worth_program! {
     pub struct Stock;
     name: "stock.program",
 
 
-    declare: [Bay, Count, Move],
+    declare: [Bay, Count, Move, SetBayPallets, ActWorld],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -67,9 +89,10 @@ struct World {
 
 fn put(session: &Session<Stock>, bay: EntityRef<Bay>, pallets: u64) {
     session
-        .act(Run::fresh(session.principal(), Move {}), |d, _| {
-            d.set(bay, Bay::PALLETS, pallets)
-        })
+        .act(Run::fresh(SetBayPallets {
+            row: bay,
+            value: pallets,
+        }))
         .and_then(Acted::executed)
         .unwrap();
 }
@@ -99,9 +122,7 @@ fn world() -> World {
             .unwrap();
     let session = home.session(principal(&home, "keeper", OWNER)).unwrap();
     let ((bay, other), _) = session
-        .act(Run::fresh(session.principal(), Move {}), |d, _| {
-            Ok((d.insert(Bay { pallets: 1 })?, d.insert(Bay { pallets: 1 })?))
-        })
+        .act(Run::fresh(ActWorld {}))
         .and_then(Acted::executed)
         .unwrap();
     let feature = session.branches().create("feature").unwrap();

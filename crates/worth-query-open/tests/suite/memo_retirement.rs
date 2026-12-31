@@ -35,9 +35,44 @@ pub struct Plate {
     pub size: i64,
 }
 
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "press.cut_op")]
+#[repr(u8)]
+pub enum CutOp {
+    Insert { size: i64 } = 1,
+    InsertRange { count: i64 } = 2,
+    SetSize { plate: Id, size: i64 } = 3,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "press.cut", writes(Plate))]
-pub struct Cut {}
+pub struct Cut {
+    pub op: CutOp,
+}
+
+impl<P: worth_query_decl::lowering::ProgramScope + Declares<Entity, Plate>>
+    worth_query_host::InstalledAction<P> for Cut
+{
+    type Output = Vec<Id>;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut worth_query_host::Draft<'_, P, Self>,
+        input: Self,
+        _resources: &P::Resources,
+    ) -> Result<Vec<Id>, Error> {
+        match input.op {
+            CutOp::Insert { size } => Ok(vec![d.insert(Plate { size })?]),
+            CutOp::InsertRange { count } => {
+                (0..count).map(|size| d.insert(Plate { size })).collect()
+            }
+            CutOp::SetSize { plate, size } => {
+                d.set(plate, Plate::SIZE, size)?;
+                Ok(Vec::new())
+            }
+        }
+    }
+}
 
 #[derive(WorthQuery)]
 #[worth(name = "press.sized", from = Plate, public, select(size))]
@@ -192,8 +227,11 @@ fn quote<P, W, R>(
     ran: &Ran,
 ) -> Result<i64, Demanded<NoRefusal>>
 where
-    P: Declares<Entity, Plate> + Declares<Query, Sized>,
-    P: Declares<Producer, W> + Declares<Producer, R>,
+    P: worth_query_decl::lowering::ProgramScope
+        + Declares<Entity, Plate>
+        + Declares<Query, Sized>
+        + Declares<Producer, W>
+        + Declares<Producer, R>,
     W: WorthRecipe<Question = Quoting, Output = i64, Refusal = NoRefusal> + Uses<W> + Uses<R>,
     R: WorthRecipe<Question = Rendering, Refusal = NoRefusal, Output: Measured>,
 {
@@ -279,19 +317,15 @@ fn session<P: WorthProgram>(home: &Home<P>) -> Session<P> {
     home.session(principal(home, "presser", OWNER)).unwrap()
 }
 
-fn cut<P, T>(
-    session: &Session<P>,
-    branch: BranchId,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, P, Cut>) -> Result<T, Error>,
-) -> T
+fn cut<P>(session: &Session<P>, branch: BranchId, op: CutOp) -> Vec<Id>
 where
-    P: Declares<worth_query_decl::lowering::Action, Cut>,
+    P: worth_query_decl::lowering::ProgramScope
+        + Declares<worth_query_decl::lowering::Action, Cut>
+        + Declares<Entity, Plate>,
 {
     session.branches().switch(branch).unwrap();
     let done = session
-        .act(Run::fresh(session.principal(), Cut {}), |draft, _| {
-            write(draft)
-        })
+        .act(Run::fresh(Cut { op }))
         .and_then(Acted::executed);
     session.branches().switch(MAIN).unwrap();
     done.unwrap().0
@@ -299,11 +333,11 @@ where
 
 fn plates<P>(session: &Session<P>, count: i64) -> Vec<Id>
 where
-    P: Declares<worth_query_decl::lowering::Action, Cut> + Declares<Entity, Plate>,
+    P: worth_query_decl::lowering::ProgramScope
+        + Declares<worth_query_decl::lowering::Action, Cut>
+        + Declares<Entity, Plate>,
 {
-    cut(session, MAIN, |d| {
-        (0..count).map(|size| d.insert(Plate { size })).collect()
-    })
+    cut(session, MAIN, CutOp::InsertRange { count })
 }
 
 fn retire<P: worth_query_decl::WorthProgram>(
@@ -377,7 +411,7 @@ impl Ran {
 }
 
 /// Persists the weight of each plate of `pin`.
-fn persist<P: Declares<Producer, Weigh>>(
+fn persist<P: worth_query_decl::lowering::ProgramScope + Declares<Producer, Weigh>>(
     home: &Home<P>,
     pin: &PinnedSnapshot<P>,
     plates: &[Id],
@@ -393,7 +427,10 @@ fn weights<P: Declares<Producer, Weigh>>(pin: &PinnedSnapshot<P>, plates: &[Id])
 }
 
 /// The plates of `session`'s branch head as governed rows.
-fn sizes<P: Declares<Entity, Plate>>(session: &Session<P>, plates: &[Id]) -> Vec<i64> {
+fn sizes<P: worth_query_decl::lowering::ProgramScope + Declares<Entity, Plate>>(
+    session: &Session<P>,
+    plates: &[Id],
+) -> Vec<i64> {
     let pin = session.pin().unwrap();
     plates.iter().map(|id| pin.row(*id).unwrap().size).collect()
 }

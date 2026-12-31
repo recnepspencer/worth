@@ -11,7 +11,7 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeKey, ScopeRows,
-    Violation, WorthAction, WorthEntity, WorthIndex,
+    Violation, WorthEntity, WorthIndex, WorthKey,
 };
 use worth_query_host::{Acted, CommitId, Error, Home, Run, Session};
 use worth_query_open::RamDisk;
@@ -20,8 +20,14 @@ use super::{config, OWNER};
 use crate::suite::fixture::{principal, refused_by, FailingReads};
 use crate::suite::lean_vectors::{definition, numbers};
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
+#[worth(name = "depot.code_key", version = 1, life = owner)]
+pub struct CodeKey {
+    pub code: i64,
+}
+
 #[derive(WorthEntity)]
-#[worth(name = "depot.site")]
+#[worth(name = "depot.site", keyed = CodeKey)]
 pub struct Site {
     pub code: i64,
 }
@@ -34,9 +40,16 @@ pub struct Route;
 #[worth(name = "depot.code", on = Site, ordered(code))]
 pub struct ByCode;
 
-#[derive(WorthAction)]
-#[worth(name = "depot.plan", writes(Site, Route))]
-pub struct Plan {}
+#[worth_query_host::action(name = "depot.plan", writes(Site, Route))]
+pub fn plan(d: &mut worth_query_host::Draft<'_, Depot, Plan>, sites: i64) -> Result<(), Error> {
+    for code in 0..sites {
+        d.insert_keyed(&CodeKey { code }, Site { code })?;
+    }
+    for code in 1..sites {
+        d.relate::<Route>(site(code - 1), site(code))?;
+    }
+    Ok(())
+}
 
 /// Reads the candidate through every accessor of a changed-row rule.
 pub struct Routes;
@@ -78,13 +91,22 @@ impl WorthRule for Codes {
     const RULE: RuleDecl = RuleDecl::bound_invariant::<Codes>();
 }
 
+#[worth_query_host::action(name = "depot.program.set_site_code", writes(Site::CODE))]
+pub fn set_site_code(
+    d: &mut worth_query_host::Draft<'_, Depot, SetSiteCode>,
+    row: worth_query_decl::EntityRef<Site>,
+    value: i64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Site::CODE, value)
+}
+
 worth_program! {
     pub struct Depot;
     name: "depot.program",
 
 
 
-    declare: [Routes, Codes, ByCode, Site, Plan, Route],
+    declare: [Routes, Codes, ByCode, Site, Plan, Route, SetSiteCode],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -105,7 +127,7 @@ fn far() -> EntityRef<Site> {
 }
 
 fn site(code: i64) -> EntityRef<Site> {
-    EntityRef::keyed(ScopeKey::DEFAULT, &code.to_le_bytes())
+    EntityRef::keyed(ScopeKey::DEFAULT, &CodeKey { code }).unwrap()
 }
 
 /// One read a rule can make, and whether it failed.
@@ -213,15 +235,7 @@ fn seeded() -> RamDisk {
     let (home, _) = open(&disk);
     let planner = home.session(principal(&home, "planner", OWNER)).unwrap();
     planner
-        .act(Run::fresh(planner.principal(), Plan {}), |d, _| {
-            for code in 0..SITES {
-                d.insert_keyed(&code.to_le_bytes(), Site { code })?;
-            }
-            for code in 1..SITES {
-                d.relate::<Route>(site(code - 1), site(code))?;
-            }
-            Ok(())
-        })
+        .act(Run::fresh(Plan { sites: SITES }))
         .and_then(Acted::executed)
         .unwrap();
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
@@ -243,9 +257,10 @@ fn reopened(disk: &RamDisk) -> (Home<Depot>, Session<Depot>, Script) {
 
 fn renumber(planner: &Session<Depot>, code: i64) -> Result<CommitId, Error> {
     planner
-        .act(Run::fresh(planner.principal(), Plan {}), |d, _| {
-            d.set(near(), Site::CODE, code)
-        })
+        .act(Run::fresh(SetSiteCode {
+            row: near(),
+            value: code,
+        }))
         .and_then(Acted::executed)
         .map(|(_, committed)| committed.commit().unwrap())
 }

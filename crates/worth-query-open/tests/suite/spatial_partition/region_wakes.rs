@@ -53,16 +53,125 @@ pub struct Height(u64);
 #[worth(name = "yard.report", question = Height, probes(Crates), output = u64, reads(Crate::SITE), memo = none)]
 pub struct Survey;
 
-#[derive(WorthAction)]
-#[worth(name = "yard.move", writes(Site, Crate, Window))]
-pub struct Move {}
+#[derive(Clone, Default)]
+pub struct YardHooks {
+    pub on_probe: Arc<Mutex<Option<Box<dyn FnMut(usize) -> Result<(), Error> + Send>>>>,
+}
+
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "yard.op")]
+#[repr(u8)]
+pub enum YardOp {
+    Furnish {
+        windows: u64,
+        low: worth_query_decl::CanonicalF64,
+    } = 1,
+    SetCrateArea {
+        item: EntityRef<Crate>,
+        area: SpatialBox<3>,
+    } = 2,
+    InsertCrate {
+        site: EntityRef<Site>,
+        floor: u64,
+        area: SpatialBox<3>,
+    } = 3,
+    SetWindowStart {
+        window: EntityRef<Window>,
+        start: u64,
+    } = 4,
+    InsertScopedSiteAndCrate {
+        scope: u64,
+        name: u64,
+        low: worth_query_decl::CanonicalF64,
+    } = 5,
+    ProbeCratesAndHook = 6,
+}
+
+#[derive(Debug, Default)]
+pub struct YardOut {
+    pub sites: Vec<EntityRef<Site>>,
+    pub crates: Vec<EntityRef<Crate>>,
+    pub windows: Vec<EntityRef<Window>>,
+}
+
+pub type Move = MoveAction;
+#[worth_query_host::action(
+    name = "yard.move",
+    writes(Site, Crate, Window),
+    probes(Crates),
+    with = YardHooks
+)]
+pub fn move_action(
+    d: &mut Draft<'_, Yard, Move>,
+    hooks: &YardHooks,
+    ops: worth_query_decl::BoundedVec<YardOp, 4096>,
+) -> Result<YardOut, Error> {
+    let mut out = YardOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            YardOp::Furnish { windows, low } => {
+                let site = d.insert(Site { name: 1 })?;
+                let area = crate_at(low.to_f64());
+                let moved = d.insert(Crate {
+                    site,
+                    floor: 1,
+                    area,
+                })?;
+                out.sites.push(site);
+                out.crates.push(moved);
+                for n in 0..windows {
+                    out.windows.push(d.insert(Window {
+                        start: n * 10,
+                        site,
+                    })?);
+                }
+            }
+            YardOp::SetCrateArea { item, area } => {
+                d.set(item, Crate::AREA, area)?;
+            }
+            YardOp::InsertCrate { site, floor, area } => {
+                out.crates.push(d.insert(Crate { site, floor, area })?);
+            }
+            YardOp::SetWindowStart { window, start } => {
+                d.set(window, Window::START, start)?;
+            }
+            YardOp::InsertScopedSiteAndCrate { scope, name, low } => {
+                let site = d
+                    .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(scope))
+                    .insert(Site { name })?;
+                let area = crate_at(low.to_f64());
+                out.sites.push(site);
+                out.crates.push(d.insert(Crate {
+                    site,
+                    floor: 1,
+                    area,
+                })?);
+            }
+            YardOp::ProbeCratesAndHook => {
+                let query = (1_u64, crate_at(0.));
+                let mut found = 0;
+                d.edit_ordered(
+                    &[()],
+                    |v, ()| Ok::<_, Error>(v.probe::<Crates>(query)?.len()),
+                    |_, count| {
+                        found = count;
+                        Ok(())
+                    },
+                )?;
+                if let Some(ref mut f) = *hooks.on_probe.lock().unwrap() {
+                    f(found)?;
+                }
+                d.insert(Site { name: 3 })?;
+            }
+        }
+    }
+    Ok(out)
+}
 
 worth_program! {
     pub struct Yard;
     name: "yard",
-
-
-
+    resources: [YardHooks],
     declare: [Crates, Site, Crate, Window, Held, Sign, Move, Survey],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -71,8 +180,13 @@ worth_program! {
 type Ran = Arc<Mutex<(Vec<u64>, Vec<u64>)>>;
 
 fn yard(disk: &RamDisk, ran: &Ran) -> Home<Yard> {
+    yard_with_hooks(disk, ran, YardHooks::default())
+}
+
+fn yard_with_hooks(disk: &RamDisk, ran: &Ran, hooks: YardHooks) -> Home<Yard> {
     let (counted, painted) = (ran.clone(), ran.clone());
     worth_query_open::HomeBuilder::<Yard>::new(RamMedia::new(disk), config())
+        .provide(hooks)
         .bind_producer::<Held>(move |r, id| {
             let start = r.read_field(id, Window::START)?;
             counted.lock().unwrap().0.push(start);
@@ -109,35 +223,27 @@ fn taken(ran: &Ran) -> (Vec<u64>, Vec<u64>) {
     ran
 }
 
-fn act<T>(
-    s: &Session<Yard>,
-    mut f: impl FnMut(&mut Draft<'_, Yard, Move>) -> Result<T, Error>,
-) -> T {
-    s.act(Run::fresh(s.principal(), Move {}), |draft, _| f(draft))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+fn act(s: &Session<Yard>, ops: Vec<YardOp>) -> YardOut {
+    s.act(Run::fresh(Move {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
 }
 
 type Placed = (EntityRef<Site>, EntityRef<Crate>, Vec<EntityRef<Window>>);
 
 /// One crate at `low` and a window every ten metres.
 fn furnished(s: &Session<Yard>, windows: u64, low: f64) -> Placed {
-    act(s, |d| {
-        let site = d.insert(Site { name: 1 })?;
-        let area = crate_at(low);
-        let floor = 1;
-        let moved = d.insert(Crate { site, floor, area })?;
-        let windows = (0..windows)
-            .map(|n| {
-                d.insert(Window {
-                    start: n * 10,
-                    site,
-                })
-            })
-            .collect::<Result<_, _>>()?;
-        Ok((site, moved, windows))
-    })
+    let out = act(
+        s,
+        vec![YardOp::Furnish {
+            windows,
+            low: worth_query_decl::CanonicalF64::from_f64(low).unwrap(),
+        }],
+    );
+    (out.sites[0], out.crates[0], out.windows)
 }
 
 fn stats(home: &Home<Yard>) -> ProducerStats {
@@ -155,7 +261,13 @@ fn a_box_moved_among_a_thousand_windows_runs_the_one_it_left_and_the_one_it_ente
     let (_, moved, windows) = furnished(&s, 1_000, 120.);
     taken(&ran);
     let before = stats(&home);
-    act(&s, |d| d.set(moved, Crate::AREA, crate_at(7_450.)));
+    act(
+        &s,
+        vec![YardOp::SetCrateArea {
+            item: moved,
+            area: crate_at(7_450.),
+        }],
+    );
     assert_eq!(taken(&ran), (vec![120, 7_450], vec![120, 7_450]));
     let work = stats(&home).since(before).unwrap();
     assert_eq!(
@@ -179,16 +291,31 @@ fn a_box_that_takes_another_ones_place_stops_at_the_equal_count() {
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let (site, first, _) = furnished(&s, 3, 10.);
     let (floor, area) = (1, crate_at(500.));
-    let second = act(&s, |d| d.insert(Crate { site, floor, area }));
+    let second = act(&s, vec![YardOp::InsertCrate { site, floor, area }]).crates[0];
     taken(&ran);
     // A move within the window changes nothing it counts.
-    act(&s, |d| d.set(first, Crate::AREA, crate_at(10.5)));
+    act(
+        &s,
+        vec![YardOp::SetCrateArea {
+            item: first,
+            area: crate_at(10.5),
+        }],
+    );
     assert_eq!(taken(&ran), (vec![], vec![]));
     let before = stats(&home);
-    act(&s, |d| {
-        d.set(first, Crate::AREA, crate_at(700.))?;
-        d.set(second, Crate::AREA, crate_at(10.))
-    });
+    act(
+        &s,
+        vec![
+            YardOp::SetCrateArea {
+                item: first,
+                area: crate_at(700.),
+            },
+            YardOp::SetCrateArea {
+                item: second,
+                area: crate_at(10.),
+            },
+        ],
+    );
     assert_eq!(taken(&ran), (vec![10], vec![]));
     let work = stats(&home).since(before).unwrap();
     assert_eq!(
@@ -208,13 +335,21 @@ fn a_dropped_preview_leaves_the_runs_and_outputs_of_a_home_that_never_made_one()
         if previewed {
             // One window reads another range and the crate reaches it.
             let staged = s
-                .prepare_preview::<_, _, _>(
-                    Run::fresh(who, Move {}),
-                    |d, _| {
-                        d.set(windows[3], Window::START, 90)?;
-                        d.set(moved, Crate::AREA, crate_at(90.))
-                    },
-                    |(), _| Ok(()),
+                .prepare_preview(
+                    Run::fresh(Move {
+                        ops: worth_query_decl::BoundedVec::new(vec![
+                            YardOp::SetWindowStart {
+                                window: windows[3],
+                                start: 90,
+                            },
+                            YardOp::SetCrateArea {
+                                item: moved,
+                                area: crate_at(90.),
+                            },
+                        ])
+                        .unwrap(),
+                    }),
+                    |_, _| Ok(()),
                 )
                 .unwrap();
             drop(staged);
@@ -224,7 +359,13 @@ fn a_dropped_preview_leaves_the_runs_and_outputs_of_a_home_that_never_made_one()
         let mut seen = Vec::new();
         for low in [30., 90., 20.] {
             let before = stats(&home);
-            act(&s, |d| d.set(moved, Crate::AREA, crate_at(low)));
+            act(
+                &s,
+                vec![YardOp::SetCrateArea {
+                    item: moved,
+                    area: crate_at(low),
+                }],
+            );
             let pin = s.pin().unwrap();
             let counts: Vec<_> = windows
                 .iter()
@@ -233,7 +374,7 @@ fn a_dropped_preview_leaves_the_runs_and_outputs_of_a_home_that_never_made_one()
             seen.push((taken(&ran), stats(&home).since(before).unwrap(), counts));
         }
         let (floor, area) = (1, crate_at(0.));
-        act(&s, |d| d.insert(Crate { site, floor, area }));
+        act(&s, vec![YardOp::InsertCrate { site, floor, area }]);
         (seen, taken(&ran))
     };
     let plain = observe(false);
@@ -267,7 +408,13 @@ fn a_reopened_home_runs_nothing_until_a_box_moves_and_then_the_same_windows() {
         // Out of its window, into one that held nothing, and past the last.
         let moves = [1_230., 1_234., 5_000.];
         let runs = moves.map(|low| {
-            act(&s, |d| d.set(moved, Crate::AREA, crate_at(low)));
+            act(
+                &s,
+                vec![YardOp::SetCrateArea {
+                    item: moved,
+                    area: crate_at(low),
+                }],
+            );
             taken(&ran)
         });
         drop(home);
@@ -283,7 +430,8 @@ fn a_reopened_home_runs_nothing_until_a_box_moves_and_then_the_same_windows() {
 fn unseen(low: f64) -> Vec<(usize, u64, u64, ProducerStats, Vec<usize>, String)> {
     let hidden = EDITED_ELSEWHERE[0];
     let ran = Ran::default();
-    let home = yard(&RamDisk::new(), &ran);
+    let hooks = YardHooks::default();
+    let home = yard_with_hooks(&RamDisk::new(), &ran, hooks.clone());
     let who = principal(&home, "editor", EDITOR);
     let elsewhere = GrantTarget::Scope(hidden);
     grant(&home, ("elsewhere", who), EDITOR, elsewhere);
@@ -291,34 +439,45 @@ fn unseen(low: f64) -> Vec<(usize, u64, u64, ProducerStats, Vec<usize>, String)>
     let writer = principal(&home, "reader", &[Ability::Read, Ability::Write]);
     let reader = home.session(writer).unwrap();
     let (_, _, _) = furnished(&author, 1, 0.);
-    let secret = act(&author, |d| {
-        let site = d.in_scope(hidden).insert(Site { name: 2 })?;
-        let (floor, area) = (1, crate_at(500.));
-        d.insert(Crate { site, floor, area })
-    });
+    let secret = act(
+        &author,
+        vec![YardOp::InsertScopedSiteAndCrate {
+            scope: hidden.get(),
+            name: 2,
+            low: worth_query_decl::CanonicalF64::from_f64(500.).unwrap(),
+        }],
+    )
+    .crates[0];
     let query = (1_u64, crate_at(0.));
     let mut seen = Vec::new();
     for to in [low, low + 0.5, 500.] {
-        let mut answers = Vec::new();
-        let (_, commit) = reader
-            .act(Run::fresh(writer, Move {}), |d, _| {
-                d.edit_ordered(
-                    &[()],
-                    |v, ()| Ok::<_, Error>(v.probe::<Crates>(query)?.len()),
-                    |_, found| {
-                        answers.push(found);
-                        Ok(())
-                    },
-                )?;
-                if answers.len() == 1 {
-                    act(&home.session(who)?, |d| {
-                        d.set(secret, Crate::AREA, crate_at(to))
-                    });
+        let answers = Arc::new(Mutex::new(Vec::new()));
+        {
+            let answers = answers.clone();
+            let home = home.clone();
+            *hooks.on_probe.lock().unwrap() = Some(Box::new(move |found| {
+                let mut log = answers.lock().unwrap();
+                log.push(found);
+                if log.len() == 1 {
+                    act(
+                        &home.session(who)?,
+                        vec![YardOp::SetCrateArea {
+                            item: secret,
+                            area: crate_at(to),
+                        }],
+                    );
                 }
-                d.insert(Site { name: 3 }).map(drop)
-            })
+                Ok(())
+            }));
+        }
+        let (_, commit) = reader
+            .act(Run::fresh(Move {
+                ops: worth_query_decl::BoundedVec::new(vec![YardOp::ProbeCratesAndHook]).unwrap(),
+            }))
             .and_then(Acted::executed)
             .unwrap();
+        *hooks.on_probe.lock().unwrap() = None;
+        let answers = answers.lock().unwrap().clone();
         assert_eq!(usize::from(commit.attempts()), answers.len());
         let pin = reader.pin().unwrap();
         worth_query_ops::OpsHome::new(&home)

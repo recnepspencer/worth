@@ -9,10 +9,9 @@ use worth_devtools::{
     ProviderReport, SandboxProvider,
 };
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, WorthAction,
-    WorthEntity,
+    worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, WorthEntity,
 };
-use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, MAIN};
+use worth_query_host::{Acted, Draft, Grant, GrantTarget, Home, Run, MAIN};
 use worth_query_open::{HomeConfig, RamMedia};
 
 #[derive(WorthEntity)]
@@ -27,9 +26,17 @@ pub struct ParcelNotice {
     pub number: u64,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "post.ship", writes(Parcel), effect = external)]
-pub struct Ship {}
+#[worth_query_host::action(name = "post.ship", as = Ship, writes(Parcel), effect = external)]
+pub fn ship_parcels(
+    d: &mut Draft<'_, Post, Ship>,
+    number: u64,
+    parcels: u64,
+) -> Result<(), worth_query_host::Error> {
+    for operation in number..number + parcels {
+        d.send(&ParcelNotice { number: operation })?;
+    }
+    Ok(())
+}
 
 worth_program! {
     pub struct Post;
@@ -55,12 +62,7 @@ pub(super) fn ship(home: &Home<Post>, number: u64, parcels: u64) -> HostResult<(
     let id = worth_query_host::grant_named(b"clerk@main");
     home.govern(|tx| tx.grant(&Grant::allow(id, clerk, rights, main)))?;
     let session = home.session(clerk)?;
-    let shipped = session.act(Run::fresh(clerk, Ship {}), |draft, _| {
-        for operation in number..number + parcels {
-            draft.send(&ParcelNotice { number: operation })?;
-        }
-        Ok(())
-    });
+    let shipped = session.act(Run::fresh(Ship { number, parcels }));
     shipped.and_then(Acted::executed).map(|_| ())
 }
 

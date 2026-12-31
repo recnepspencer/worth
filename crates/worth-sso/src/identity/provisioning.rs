@@ -4,7 +4,7 @@
 //! memberships land together or not at all, and a concurrent change to
 //! any of them runs it again on what that change left.
 use super::{
-    ledger::{Ledger, Writer, STANDING_RECONCILE},
+    ledger::{RecordReader, STANDING_RECONCILE},
     records::{
         bytes, key, FederatedGroup, FederatedName, FederatedUser, ReconcileStanding, GROUP,
         MEMBERS, PARAM,
@@ -81,9 +81,8 @@ fn name_key(provider: &str, user_name: &str) -> Vec<u8> {
 impl IdentityHome {
     /// The provisioned user `subject`, if its SCIM client created it.
     pub(crate) fn scim_user(&self, subject: &FederatedSubject) -> Result<Option<ScimUser>, Error> {
-        let stored = self
-            .session()?
-            .read::<FederatedUser>(&key(&subject.principal_key())?)?;
+        let stored: Option<FederatedUser> =
+            self.session()?.read_rec(&key(&subject.principal_key())?)?;
         let Some(user_name) = stored.and_then(|u| u.user_name) else {
             return Ok(None);
         };
@@ -100,9 +99,9 @@ impl IdentityHome {
         provider: &str,
         user_name: &str,
     ) -> Result<Option<FederatedSubject>, Error> {
-        let stored = self
+        let stored: Option<FederatedName> = self
             .session()?
-            .read::<FederatedName>(&key(&name_key(provider, user_name))?)?;
+            .read_rec(&key(&name_key(provider, user_name))?)?;
         Ok(stored.and_then(|n| FederatedSubject::from_principal_key(n.principal.as_bytes())))
     }
 
@@ -140,7 +139,7 @@ impl IdentityHome {
         let (active, _) = self.0.home.govern(|g| {
             let (_, status) = standing(g, &principal_key)?;
             let was_active = status == PrincipalStatus::Active;
-            let stored = g.read::<FederatedUser>(&key(&principal_key)?)?;
+            let stored = g.record::<FederatedUser>(&key(&principal_key)?)?;
             let held = stored.as_ref().and_then(|u| u.user_name.clone());
             match (create, &held) {
                 (true, Some(_)) => return Err(Error::AlreadyProvisioned),
@@ -158,18 +157,21 @@ impl IdentityHome {
                 return Err(Error::ProvisioningRefused);
             }
             let name = name_key(subject.provider(), user_name.as_str());
-            let owner = g.read::<FederatedName>(&key(&name)?)?;
+            let owner = g.record::<FederatedName>(&key(&name)?)?;
             if owner.is_some_and(|o| o.principal.as_bytes() != &*principal_key) {
                 return Err(Error::AlreadyProvisioned);
             }
             if let Some(old) = held.filter(|old| old != &user_name) {
-                g.delete::<FederatedName>(&key(&name_key(subject.provider(), old.as_str()))?)?;
+                g.delete_record::<FederatedName>(&key(&name_key(
+                    subject.provider(),
+                    old.as_str(),
+                ))?)?;
             }
-            g.put(FederatedName {
+            g.put_record(FederatedName {
                 name: bytes(&name).map_err(|_| Error::ProvisioningRefused)?,
                 principal: bytes(&principal_key)?,
             })?;
-            g.put(FederatedUser {
+            g.put_record(FederatedUser {
                 user_name: Some(user_name),
                 ..stored.unwrap_or(FederatedUser {
                     principal: bytes(&principal_key)?,
@@ -195,7 +197,7 @@ impl IdentityHome {
             if !active {
                 propagate(&mut apps, &principal_key, false)?;
             } else {
-                let revision = STANDING_RECONCILE.bump(g)?;
+                let revision = STANDING_RECONCILE.bump_gov(g)?;
                 g.send_effect(&ReconcileStanding {
                     principal: worth_value::RawBytes::try_new(&*principal_key)?,
                     revision,
@@ -219,15 +221,18 @@ impl IdentityHome {
         self.0
             .home
             .govern(|g| {
-                let stored = g.read::<FederatedUser>(&key(&principal_key)?)?;
+                let stored = g.record::<FederatedUser>(&key(&principal_key)?)?;
                 let Some(mut user) = stored.filter(|u| u.user_name.is_some()) else {
                     return Err(Error::NotProvisioned);
                 };
                 set_standing(g, &principal_key, false)?;
                 if let Some(old) = user.user_name.take() {
-                    g.delete::<FederatedName>(&key(&name_key(subject.provider(), old.as_str()))?)?;
+                    g.delete_record::<FederatedName>(&key(&name_key(
+                        subject.provider(),
+                        old.as_str(),
+                    ))?)?;
                 }
-                g.put(user)?;
+                g.put_record(user)?;
                 propagate(&mut apps, &principal_key, false)
             })
             .map(|(answer, _)| answer)
@@ -240,9 +245,9 @@ impl IdentityHome {
         provider: &str,
         name: &str,
     ) -> Result<Option<Vec<FederatedSubject>>, Error> {
-        let stored = self
+        let stored: Option<FederatedGroup> = self
             .session()?
-            .read::<FederatedGroup>(&key(&group_key(provider, name))?)?;
+            .read_rec(&key(&group_key(provider, name))?)?;
         Ok(stored.map(|g| {
             (g.members.iter())
                 .filter_map(|m| FederatedSubject::from_principal_key(m.as_bytes()))
@@ -271,7 +276,7 @@ impl IdentityHome {
         self.0
             .home
             .govern(|g| {
-                let stored = g.read::<FederatedGroup>(&key(&group)?)?;
+                let stored = g.record::<FederatedGroup>(&key(&group)?)?;
                 match (create, &stored) {
                     (true, Some(_)) => return Err(Error::AlreadyProvisioned),
                     (false, None) => return Err(Error::NotProvisioned),
@@ -294,7 +299,7 @@ impl IdentityHome {
                 let mut after = BTreeSet::new();
                 for member in &edited {
                     let principal_key = member.principal_key();
-                    let known = g.read::<FederatedUser>(&key(&principal_key)?)?.is_some();
+                    let known = g.record::<FederatedUser>(&key(&principal_key)?)?.is_some();
                     if member.provider() != provider || !known {
                         return Err(Error::ProvisioningRefused);
                     }
@@ -308,18 +313,18 @@ impl IdentityHome {
                     g.set_member(g.principal_id(member.as_bytes()), group_id, true)?;
                 }
                 for member in before.difference(&after) {
-                    let claimed = g.read::<FederatedUser>(&key(member.as_bytes())?)?;
+                    let claimed = g.record::<FederatedUser>(&key(member.as_bytes())?)?;
                     let claims = |u: &FederatedUser| u.claimed.iter().any(|c| c.as_str() == name);
                     if !claimed.as_ref().is_some_and(claims) {
                         g.set_member(g.principal_id(member.as_bytes()), group_id, false)?;
                     }
                 }
                 match edits {
-                    Some(_) => g.put(FederatedGroup {
+                    Some(_) => g.put_record(FederatedGroup {
                         principal: bytes(&group)?,
                         members: after,
                     }),
-                    None => g.delete::<FederatedGroup>(&key(&group)?),
+                    None => g.delete_record::<FederatedGroup>(&key(&group)?),
                 }?;
                 Ok(())
             })

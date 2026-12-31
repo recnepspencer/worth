@@ -1,5 +1,7 @@
 use super::{plan, A};
-use crate::suite::fixture::{owner, task, Desk, Edit, TempDir};
+use crate::suite::fixture::{
+    encode_staged, owner, task, text, AttachSketch, Desk, InsertTask, TempDir,
+};
 use std::sync::Arc;
 use std::time::Duration;
 use worth_query_decl::{Ability, Rights, Timestamp};
@@ -36,14 +38,10 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
     upload.push(&[0xa5; 1024]).expect("payload");
     let staged = upload.commit().expect("staged");
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            use crate::suite::fixture::{text, Attachment};
-            let id = w.insert(Attachment {
-                name: text("audit blob"),
-                file: None,
-            })?;
-            w.attach_blob(id, Attachment::FILE, staged)
-        })
+        .act(Run::fresh(AttachSketch {
+            name: text("audit blob"),
+            staged_bytes: encode_staged(&staged),
+        }))
         .and_then(Acted::executed)
         .expect("attach");
     let side = editor.branches().create("unreachable").expect("side");
@@ -60,19 +58,18 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
     editor.branches().switch(side).expect("side");
     let run = Some(RunKey::windowed(home.clock().expect("clock"), [6; 32]).with_request([7; 32]));
     let insert = |run| {
-        editor.act(
-            {
-                let request = Run::fresh(editor.principal(), Edit {});
-                match run {
-                    Some(key) => request.with_request_key(key),
-                    None => request,
-                }
-            },
-            |w, _| {
-                w.summary("deleted side");
-                w.insert(task("item", 1))
-            },
-        )
+        let item = task("item", 1);
+        let request = Run::fresh(InsertTask {
+            hidden: false,
+            summary: Some(text("deleted side")),
+            title: item.title,
+            budget: item.budget,
+        });
+        let request = match run {
+            Some(key) => request.with_request_key(key),
+            None => request,
+        };
+        editor.act(request)
     };
     insert(run).and_then(Acted::executed).expect("keyed");
     clock.advance(Duration::from_secs(60)).expect("advance");

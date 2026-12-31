@@ -10,7 +10,9 @@ use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::{Acted, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
 use worth_query_ops::OpsReadExt;
 
-use super::super::fixture::{grant, Doc, Drive, DriveEdit, FiledIn, Folder, SCOPE};
+use super::super::fixture::{
+    grant, Doc, Drive, DriveEdit, DriveOp, DriveOps, FiledIn, Folder, SCOPE,
+};
 use super::super::posture_isolation::{drive, refile};
 
 type Filed = (EntityRef<Folder>, EntityRef<Folder>, EntityRef<Doc>);
@@ -57,8 +59,7 @@ fn inspected(
     meanwhile: impl FnOnce(),
 ) -> Result<i64, Error> {
     filer.preview(
-        worth_query_host::Run::fresh(filer.principal(), DriveEdit {}),
-        |w, _| w.insert(Doc { size: 1 }),
+        worth_query_host::Run::fresh(crate::suite::fixture::InsertDoc { size: 1 }),
         |_, seen| {
             let size = seen.row(doc)?.size;
             meanwhile();
@@ -73,9 +74,10 @@ fn inspected(
 /// Commits a new size for `doc`, moving the home's head and no edge.
 fn resize(editor: &Session<Drive>, doc: EntityRef<Doc>) {
     editor
-        .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-            w.set(doc, Doc::SIZE, 8)
-        })
+        .act(Run::fresh(crate::suite::fixture::SetDocSize {
+            doc,
+            size: 8,
+        }))
         .and_then(Acted::executed)
         .unwrap();
 }
@@ -133,13 +135,17 @@ fn a_row_the_preview_files_is_released_though_another_commit_lands_meanwhile() {
     for moves in [false, true] {
         let (_, editor, filer, (first, _, doc)) = filing();
         let answer = filer.preview(
-            worth_query_host::Run::fresh(filer.principal(), DriveEdit {}),
-            |w, _| {
-                let filed = w.insert(Doc { size: 3 })?;
-                w.relate::<FiledIn>(filed, first)?;
-                Ok(filed)
-            },
-            |filed, seen| {
+            worth_query_host::Run::fresh(DriveEdit {
+                batch: DriveOps {
+                    ops: vec![DriveOp::InsertFiledDoc {
+                        scope: None,
+                        folder: first,
+                        size: 3,
+                    }],
+                },
+            }),
+            |out, seen| {
+                let filed = out.docs[0];
                 let size = seen.row(filed)?.size;
                 if moves {
                     resize(&editor, doc);

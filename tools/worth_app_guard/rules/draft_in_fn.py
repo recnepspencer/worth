@@ -1,7 +1,8 @@
-"""Flag Draft appearing inside any Fn, FnMut, or FnOnce type (advisory).
+"""Flag Draft appearing inside any Fn, FnMut, FnOnce, or fn(...) type (error).
 
-Preparatory for Phase 7.2: passing Draft inside higher-order closures obscures
-transaction boundaries and action authority.
+Phase 7.2: passing Draft inside higher-order closures or function pointers
+smuggles mutable transaction authority past installed actions and obscures
+transaction boundaries.
 """
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ from v2_guard_syntax import matching
 from worth_app_guard.app import App
 from worth_app_guard.source import Finding
 
-FN_TRAIT = re.compile(r"\bFn(?:Mut|Once)?\s*\(")
+FN_TRAIT = re.compile(r"\b(?:Fn(?:Mut|Once)?|fn)\s*\(")
 ARROW = re.compile(r"\s*->\s*")
 
 
@@ -63,6 +64,6 @@ def check(app: App):
                 yield Finding(
                     s.path,
                     s.line(m.start()),
-                    "Draft inside Fn/FnMut/FnOnce type; pass &mut Draft directly to a concrete helper instead",
-                    "advisory",
+                    "Draft inside Fn/FnMut/FnOnce or fn(...) type; pass &mut Draft directly to a concrete helper instead",
+                    "error",
                 )

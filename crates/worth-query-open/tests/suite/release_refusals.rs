@@ -17,8 +17,8 @@ use worth_query_open::{RamDisk, RamMedia};
 
 use super::bookmark_races::{race_clock, RaceClock};
 use super::fixture::{
-    config_at, drive_home, open_on, part, principal, seen_size, text, Cad, Edit, Interlude, Part,
-    SeenSize, Supplier, Unit, EDITOR, SCOPE,
+    config, config_at, drive_home, open_on, open_on_with_hooks, principal, seen_size, text, Cad,
+    CadHooks, CadOp, CadOps, EditCad, Interlude, Part, SeenSize, Unit, EDITOR, SCOPE,
 };
 use super::posture_isolation::{drive_in, refile};
 
@@ -81,61 +81,85 @@ fn unavailable<T: std::fmt::Debug>(answer: Result<T, Error>) {
 
 #[test]
 fn an_action_refusing_after_its_authority_is_revoked_is_withheld() {
-    let (home, editor) = super::fixture::editor_home();
+    let hooks = CadHooks::default();
+    let home = open_on_with_hooks(RamMedia::new(&RamDisk::new()), config(), hooks.clone());
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let actor = home.session(principal(&home, "actor", EDITOR)).unwrap();
     let (bolt, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 0, 0))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 0,
+            y: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
-    let refused = actor
-        .act(Run::fresh(actor.principal(), Edit {}), |w, _| {
-            // A refusal shaped by a row the actor is about to lose.
-            let seen = w.get_row(bolt)?;
-            home.govern(|tx| {
+    let revoke_home = home.clone();
+    hooks.arm_step(move |_| {
+        revoke_home
+            .govern(|tx| {
                 tx.revoke(
                     GrantTarget::Scope(SCOPE),
                     worth_query_host::grant_named(b"actor"),
                 )
-            })?;
-            Err::<(), _>(Error::not_found_entity(if seen.as_ref().unwrap().y == 0 {
-                bolt.id()
-            } else {
-                actor.principal()
-            }))
-        })
+            })
+            .unwrap();
+    });
+    let refused = actor
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::ReadPartYThenRefuseAfterStep {
+                    part: bolt,
+                    fallback: actor.principal(),
+                }],
+            },
+        }))
         .and_then(Acted::executed);
     unavailable(refused);
 }
 
 #[test]
 fn a_zero_write_action_is_judged_on_the_row_it_read() {
-    let (home, editor) = super::fixture::editor_home();
+    let hooks = CadHooks::default();
+    let home = open_on_with_hooks(RamMedia::new(&RamDisk::new()), config(), hooks.clone());
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let (bolt, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 0, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 0,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let other = home.session(editor.principal()).unwrap();
-    let attempts = AtomicUsize::new(0);
-    let (seen, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            let y = w.get_row(bolt)?.unwrap().y;
-            if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
-                other
-                    .act(Run::fresh(other.principal(), Edit {}), |o, _| {
-                        o.set(bolt, Part::Y, 2)
-                    })
-                    .and_then(Acted::executed)?;
-            }
-            Ok(y)
-        })
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let count = attempts.clone();
+    hooks.arm_step(move |_| {
+        if count.fetch_add(1, Ordering::SeqCst) == 0 {
+            other
+                .act(Run::fresh(crate::suite::fixture::SetPartY {
+                    part: bolt,
+                    y: 2,
+                }))
+                .and_then(Acted::executed)
+                .unwrap();
+        }
+    });
+    let (res, _) = editor
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::ReadPartY { part: bolt }, CadOp::FireStep],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(attempts.load(Ordering::SeqCst), 2, "the stale read retries");
-    assert_eq!(seen, 2, "never the row as it stood before the edit");
+    assert_eq!(
+        res.read_x.unwrap(),
+        2,
+        "never the row as it stood before the edit"
+    );
 }
 
 #[test]
@@ -179,16 +203,21 @@ fn a_home_row_refusal_revoked_at_release_is_withheld() {
     let world = |clock: &Arc<RaceClock>| {
         let (home, editor) = editor_on(clock, EDITOR);
         let editor = home.session(editor).unwrap();
-        let (acme, _) = editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.insert(Supplier { name: text("acme") })
-            })
+        let (res, _) = editor
+            .act(Run::fresh(EditCad {
+                batch: CadOps {
+                    ops: vec![CadOp::InsertSupplier { name: text("acme") }],
+                },
+            }))
             .and_then(Acted::executed)
             .unwrap();
+        let acme = res.suppliers[0];
         editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.delete(acme)
-            })
+            .act(Run::fresh(EditCad {
+                batch: CadOps {
+                    ops: vec![CadOp::DeleteSupplier { supplier: acme }],
+                },
+            }))
             .and_then(Acted::executed)
             .unwrap();
         (home, editor, acme)
@@ -212,13 +241,15 @@ fn a_home_record_revoked_at_release_is_withheld() {
         let (home, editor) = editor_on(clock, EDITOR);
         let editor = home.session(editor).unwrap();
         editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.put_record(Unit {
-                    code: text("mm"),
-                    per_metre: 1000,
-                    supplier: None,
-                })
-            })
+            .act(Run::fresh(crate::suite::fixture::EditCad {
+                batch: crate::suite::fixture::CadOps {
+                    ops: vec![crate::suite::fixture::CadOp::PutUnit {
+                        code: text("mm"),
+                        per_metre: 1000,
+                        supplier: None,
+                    }],
+                },
+            }))
             .and_then(Acted::executed)
             .unwrap();
         (home, editor)
@@ -258,17 +289,24 @@ fn a_field_merge_revoked_at_release_is_decided_again_under_the_new_authority() {
         let (home, merger) = editor_on(clock, &rights);
         let merger = home.session(merger).unwrap();
         let (bolt, _) = merger
-            .act(Run::fresh(merger.principal(), Edit {}), |w, _| {
-                w.insert(part("bolt", 0, 0))
-            })
+            .act(Run::fresh(crate::suite::fixture::InsertPart {
+                scope: None,
+                name: crate::suite::fixture::text("bolt"),
+                x: 0,
+                y: 0,
+            }))
             .and_then(Acted::executed)
             .unwrap();
         let set = |x, y| {
             merger
-                .act(Run::fresh(merger.principal(), Edit {}), |w, _| {
-                    w.set(bolt, Part::X, x)?;
-                    w.set(bolt, Part::Y, y)
-                })
+                .act(Run::fresh(crate::suite::fixture::EditCad {
+                    batch: crate::suite::fixture::CadOps {
+                        ops: vec![
+                            crate::suite::fixture::CadOp::SetPartX { part: bolt, x },
+                            crate::suite::fixture::CadOp::SetPartY { part: bolt, y },
+                        ],
+                    },
+                }))
                 .and_then(Acted::executed)
                 .unwrap();
         };

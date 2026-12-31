@@ -54,34 +54,57 @@ fn sequence(workers: usize, seed: usize) -> Vec<Vec<u8>> {
     for step in 0..10 {
         let op = (seed + step) % 5;
         let a = 1 + (seed + step) % 6;
-        let (_, receipt) = s
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                match op {
-                    0 => {
-                        wide = !wide;
-                        d.set(ids[0], Booking::START, if wide { 10 } else { 4 })?;
-                    }
-                    1 => {
-                        turn = !turn;
-                        d.set(ids[0], Booking::MARKER, turn)?;
-                    }
-                    2 if ids.len() == 9 => ids.push(d.insert(booking(track, 9, 9, 0, 0.))?),
-                    2 => d.delete(ids.pop().unwrap())?,
-                    3 => {
-                        d.set(ids[a], Booking::POSITION, a as u64 + 1)?;
-                        d.set(ids[a + 1], Booking::POSITION, a as u64)?;
-                        ids.swap(a, a + 1);
-                    }
-                    _ => {
-                        for &id in &ids[1..=2] {
-                            d.set(id, Booking::END, (step + 1) as i64)?;
-                        }
-                    }
+        let mut ops = Vec::new();
+        let mut insert_nine = false;
+        match op {
+            0 => {
+                wide = !wide;
+                ops.push(TimetableOp::SetBookingStart {
+                    booking: ids[0],
+                    start: if wide { 10 } else { 4 },
+                });
+            }
+            1 => {
+                turn = !turn;
+                ops.push(TimetableOp::SetBookingMarker {
+                    booking: ids[0],
+                    marker: turn,
+                });
+            }
+            2 if ids.len() == 9 => {
+                insert_nine = true;
+                ops.push(booking_op(track, 9, 9, 0, 0.));
+            }
+            2 => ops.push(TimetableOp::DeleteBooking {
+                booking: ids.pop().unwrap(),
+            }),
+            3 => {
+                ops.push(TimetableOp::SetBookingPosition {
+                    booking: ids[a],
+                    position: a as u64 + 1,
+                });
+                ops.push(TimetableOp::SetBookingPosition {
+                    booking: ids[a + 1],
+                    position: a as u64,
+                });
+                ids.swap(a, a + 1);
+            }
+            _ => {
+                for &id in &ids[1..=2] {
+                    ops.push(TimetableOp::SetBookingEnd {
+                        booking: id,
+                        end: (step + 1) as i64,
+                    });
                 }
-                Ok(())
-            })
+            }
+        }
+        let (out, receipt) = s
+            .act(Run::fresh(Edit::ops(ops)))
             .and_then(Acted::executed)
             .unwrap();
+        if insert_nine {
+            ids.push(out.bookings[0]);
+        }
         if op == 4 {
             // A retiring image must not survive into a later label-only edit.
             assert_eq!(receipt.derived().dag_waves, 1);

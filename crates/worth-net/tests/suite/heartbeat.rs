@@ -10,10 +10,12 @@ use worth_net::{
 };
 use worth_query_decl::lowering::WorthObservedChannel;
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, EntityId, RebacPolicy, Rights, ScopeKey,
-    Timestamp, WorthAction, WorthEntity, WorthObservedChannel,
+    worth_program, Ability, BranchAuthorization, EntityId, EntityRef, InlineBytes, RebacPolicy,
+    Rights, ScopeKey, Timestamp, WorthBinaryValue, WorthEntity, WorthObservedChannel,
 };
-use worth_query_host::{Grant, GrantTarget, Home, HomeId, Run, MAIN};
+use worth_query_host::{
+    Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, LeaseGrant, Run, MAIN,
+};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{ObservedValue, OpsDraftAdvancedExt, OpsSessionExt};
 
@@ -45,9 +47,67 @@ struct Worker {
 #[worth(name = "cell.link", from = Worker, to = Worker)]
 struct Link;
 
-#[derive(WorthAction)]
-#[worth(name = "cell.place", writes(Worker, Link))]
-struct Place {}
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "cell.place_op")]
+#[repr(u8)]
+enum PlaceOp {
+    PlacePrincipal {
+        who: InlineBytes<16>,
+        assigned: u32,
+    } = 0,
+    Relate {
+        from: EntityRef<Worker>,
+        to: EntityRef<Worker>,
+    } = 1,
+    LeaseIfFresh {
+        worker: InlineBytes<16>,
+        min_free: u32,
+        secs: u64,
+    } = 2,
+}
+
+enum PlaceOut {
+    Placed(EntityRef<Worker>),
+    Related,
+    Leased(LeaseGrant),
+}
+
+#[worth_query_host::action(name = "cell.place", reads(Health), writes(Worker, Link))]
+fn place(d: &mut Draft<'_, Cell, Place>, op: PlaceOp) -> Result<PlaceOut, HostError> {
+    let decode = |b: InlineBytes<16>| -> Result<EntityId, HostError> {
+        let raw: [u8; 16] = b
+            .as_bytes()
+            .try_into()
+            .map_err(|_| HostError::unsupported("id", "bad entity id"))?;
+        Ok(EntityId::from_le_bytes(raw))
+    };
+    match op {
+        PlaceOp::PlacePrincipal { who, assigned } => Ok(PlaceOut::Placed(
+            d.place_principal(decode(who)?, Worker { assigned })?,
+        )),
+        PlaceOp::Relate { from, to } => {
+            d.relate::<Link>(from, to)?;
+            Ok(PlaceOut::Related)
+        }
+        PlaceOp::LeaseIfFresh {
+            worker,
+            min_free,
+            secs,
+        } => {
+            let who = decode(worker)?;
+            let Health(free) = d.require_fresh::<Health>(who)?;
+            if free < min_free {
+                return Err(HostError::observation_unavailable());
+            }
+            Ok(PlaceOut::Leased(d.acquire_lease(
+                who,
+                who,
+                None,
+                Duration::from_secs(secs),
+            )?))
+        }
+    }
+}
 
 worth_program! {
     struct Cell;
@@ -112,9 +172,12 @@ impl World {
             ))
         })?;
         home.session(planner)?
-            .act(Run::fresh(planner, Place {}), |d, _| {
-                d.place_principal(worker, Worker { assigned: 0 })
-            })?
+            .act(Run::fresh(Place {
+                op: PlaceOp::PlacePrincipal {
+                    who: InlineBytes::new(worker.to_le_bytes())?,
+                    assigned: 0,
+                },
+            }))?
             .executed()?;
         Ok(Self {
             home,

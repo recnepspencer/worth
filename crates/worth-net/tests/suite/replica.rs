@@ -100,13 +100,15 @@ impl Link {
         let released = source.released_rows();
         std::thread::scope(|scope| -> Test {
             let task = scope.spawn(|| clerk.replicated_row(w.row));
-            for _ in 0..10 {
+            for _ in 0..250 {
                 self.s.wait(Some(Duration::from_millis(20)))?;
                 self.send(&[])?;
                 if !self.response.is_empty() {
                     break;
                 }
+                std::thread::yield_now();
             }
+            assert!(!self.response.is_empty(), "source must issue a remote read");
             let answer = self.request()?;
             assert_eq!(self.c.replica_executions(), before + 1);
             if revoke {
@@ -223,6 +225,7 @@ fn replica_durable_before_apply_survives_crash_without_writer_open() -> Test {
     disk.crash();
     assert!(
         worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(&disk), config(&w))
+            .provide(bank_program::RatesHook::default())
             .open()
             .is_err()
     );

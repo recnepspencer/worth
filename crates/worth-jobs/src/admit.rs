@@ -22,7 +22,7 @@ use worth_query_decl::{EntityRef, PurposeId};
 use worth_query_host::{BranchId, Draft, Stamp};
 use worth_query_ops::{
     EffectPayload, OpsDraftExt, OpsGovernanceTxExt, OpsHome, OpsSessionExt, PlatformRecordGrant,
-    Supplying,
+    PlatformSupply, Supplying,
 };
 
 use worth_value::RawBytes;
@@ -36,6 +36,73 @@ use crate::{
     Error, JobAuthority, JobDispatch, JobHost, JobId, JobLeaseToken, JobProgram, JobRun, ValueOf,
     WorthJob,
 };
+
+/// Platform-internal supply payload writer (single value or family parts),
+/// avoiding any closure taking `&mut Draft`.
+pub(crate) trait SupplyWriter<P: JobProgram, J: WorthJob, S: WorthAction + Writes<J::Answer>> {
+    fn write(
+        &mut self,
+        draft: &mut Draft<'_, P, S>,
+        open: Supplying<J::Answer>,
+        custody: &JobBlobs,
+        grant: &PlatformRecordGrant<P>,
+    ) -> Result<(), Error>;
+}
+
+struct SingleValueWriter<'a, J: WorthJob>(&'a ValueOf<J>);
+
+impl<P, J> SupplyWriter<P, J, SupplyAnswer<J>> for SingleValueWriter<'_, J>
+where
+    P: JobProgram + Declares<Entity, J::Answer>,
+    J: WorthJob,
+{
+    fn write(
+        &mut self,
+        draft: &mut Draft<'_, P, SupplyAnswer<J>>,
+        open: Supplying<J::Answer>,
+        _: &JobBlobs,
+        grant: &PlatformRecordGrant<P>,
+    ) -> Result<(), Error> {
+        Ok(draft.supply_answer(grant, open, self.0, RawBytes::from_array(&[]))?)
+    }
+}
+
+struct DirectSupply<'a, P, J: WorthJob, S, W> {
+    fence: &'a Fence<'a, J>,
+    writer: &'a mut W,
+    _marker: std::marker::PhantomData<fn(&P, &S)>,
+}
+
+impl<P, J, S, W> PlatformSupply<P> for DirectSupply<'_, P, J, S, W>
+where
+    P: JobProgram + Declares<Entity, J::Answer>,
+    J: WorthJob,
+    S: WorthAction + Writes<J::Answer>,
+    W: SupplyWriter<P, J, S>,
+{
+    type Answer = J::Answer;
+    type Action = S;
+    type Output = bool;
+    type Refusal = Error;
+
+    fn row(&self) -> EntityRef<Self::Answer> {
+        self.fence.row
+    }
+
+    fn apply(
+        &mut self,
+        d: &mut Draft<'_, P, Self::Action>,
+        grant: &PlatformRecordGrant<P>,
+    ) -> Result<bool, Error> {
+        let Some(mut run) = opened(d, self.fence, grant)? else {
+            return Ok(false);
+        };
+        self.fence.supply(d, &run, grant, self.writer)?;
+        run.complete(self.fence.digest, None)?;
+        d.put_platform_record(grant, run)?;
+        Ok(true)
+    }
+}
 
 impl<P: JobProgram> JobHost<P> {
     /// Supplies `value` as the answer the attempt `token` leased was asked
@@ -79,32 +146,28 @@ impl<P: JobProgram> JobHost<P> {
     where
         P: Declares<Effect, JobDispatch<J>> + Declares<Entity, J::Answer>,
     {
-        self.admit_result::<J, SupplyAnswer<J>>(
+        let mut writer = SingleValueWriter::<J>(value);
+        self.admit_result::<J, SupplyAnswer<J>, _>(
             token,
             worth_value::encode_column(value)?.as_bytes(),
             false,
-            |draft, open, _| {
-                Ok(draft.supply_answer(&self.0.grant, open, value, RawBytes::from_array(&[]))?)
-            },
+            &mut writer,
         )
     }
 
     /// Admits a result whose bytes are `encoded` through platform action
-    /// `S`; `write` supplies the opened question from the attempt's custody.
-    pub(crate) fn admit_result<J: WorthJob, S>(
+    /// `S`; `writer` supplies the opened question from the attempt's custody.
+    pub(crate) fn admit_result<J: WorthJob, S, W>(
         &self,
         token: JobLeaseToken,
         encoded: &[u8],
         packed: bool,
-        mut write: impl FnMut(
-            &mut Draft<'_, P, S>,
-            Supplying<J::Answer>,
-            &JobBlobs,
-        ) -> Result<(), Error>,
+        writer: &mut W,
     ) -> Result<JobAdmission, Error>
     where
         P: Declares<Effect, JobDispatch<J>> + Declares<Entity, J::Answer>,
         S: WorthAction + Writes<J::Answer>,
+        W: SupplyWriter<P, J, S>,
     {
         let staging = J::ADMISSION.staging()?;
         let limits = crate::JobLimits::of::<P, J>()?;
@@ -146,43 +209,39 @@ impl<P: JobProgram> JobHost<P> {
             row: EntityRef::new(row)?,
         };
         let Some(policy) = staging else {
-            let landed = self.0.land::<J, S>(&fence, &mut write);
+            let landed = self.0.land::<J, S, W>(&fence, writer);
             let admission = self.0.admitted(&token, &attempt, landed, None)?;
             self.0.confirm_effect(token.effect());
             return Ok(admission);
         };
-        self.0.quarantine::<J, S>(policy, &fence, &mut write)
+        self.0.quarantine::<J, S, W>(policy, &fence, writer)
     }
 }
 
 impl<P: JobProgram> Inner<P> {
     /// The admission commit of `J` on the origin, as the job's agent for
     /// `J::PURPOSE`; `None` when the same result had already landed.
-    fn land<J: WorthJob, S>(
+    fn land<J: WorthJob, S, W>(
         &self,
         fence: &Fence<'_, J>,
-        write: &mut impl FnMut(
-            &mut Draft<'_, P, S>,
-            Supplying<J::Answer>,
-            &JobBlobs,
-        ) -> Result<(), Error>,
+        writer: &mut W,
     ) -> Result<Option<Stamp>, Error>
     where
         P: Declares<Entity, J::Answer>,
         S: WorthAction + Writes<J::Answer>,
+        W: SupplyWriter<P, J, S>,
     {
         let session = self.home.session(fence.token.agent())?;
         let session = session.with_purpose(Some(J::PURPOSE));
         session.branches().switch(fence.token.origin())?;
-        let acted = session.try_supply::<J::Answer, S, _, Error>(&self.grant, fence.row, |d| {
-            let Some(mut run) = opened(d, fence, &self.grant)? else {
-                return Ok(false);
-            };
-            fence.supply(d, &run, &self.grant, write)?;
-            run.complete(fence.digest, None)?;
-            d.put_platform_record(&self.grant, run)?;
-            Ok(true)
-        })?;
+        let acted = session.try_supply(
+            &self.grant,
+            DirectSupply {
+                fence,
+                writer,
+                _marker: std::marker::PhantomData,
+            },
+        )?;
         let (fresh, committed) = acted.executed()?;
         Ok(fresh.then(|| committed.stamp()))
     }
@@ -191,20 +250,17 @@ impl<P: JobProgram> Inner<P> {
 impl<J: WorthJob> Fence<'_, J> {
     /// Opens the asked question on `d`'s own head and supplies it from
     /// `run`'s custody, every upload of which it spends or releases.
-    pub(crate) fn supply<P, S>(
+    pub(crate) fn supply<P, S, W>(
         &self,
         d: &mut Draft<'_, P, S>,
         run: &JobRun,
         grant: &PlatformRecordGrant<P>,
-        write: &mut impl FnMut(
-            &mut Draft<'_, P, S>,
-            Supplying<J::Answer>,
-            &JobBlobs,
-        ) -> Result<(), Error>,
+        writer: &mut W,
     ) -> Result<(), Error>
     where
         P: JobProgram + Declares<Entity, J::Answer>,
         S: WorthAction + Writes<J::Answer>,
+        W: SupplyWriter<P, J, S>,
     {
         let custody = JobBlobs::read(run)?;
         let open = d.supplying(grant, self.row)?;
@@ -216,7 +272,7 @@ impl<J: WorthJob> Fence<'_, J> {
         {
             return Err(Error::JobEnded);
         }
-        write(d, open, &custody)?;
+        writer.write(d, open, &custody, grant)?;
         Ok(d.settle_uploads(&custody.tickets())?)
     }
 }

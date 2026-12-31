@@ -1,7 +1,7 @@
 //! A local line and a deferred summary share a wave. The next wave
 //! issues receipts from the line's bound reference to the authored order.
 use super::*;
-use worth_query_decl::WorthKey;
+use worth_query_decl::{WorthAction, WorthKey};
 use worth_query_host::SnapshotRead;
 use worth_query_ops::OpsReadExt;
 
@@ -53,12 +53,26 @@ pub struct Place {}
 #[derive(WorthQuery)]
 #[worth(name="receipt.lines",from=Line,public)]
 pub struct Lines;
+#[worth_query_host::action(name = "receipt.shop.insert_order", writes(Order))]
+pub fn insert_order(
+    d: &mut worth_query_host::Draft<'_, Shop, InsertOrder>,
+    scope: Option<u64>,
+    number: u64,
+) -> Result<worth_query_decl::EntityRef<Order>, worth_query_host::Error> {
+    match scope {
+        Some(s) => d
+            .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(s))
+            .insert(Order { number }),
+        None => d.insert(Order { number }),
+    }
+}
+
 worth_program! {
     pub struct Shop;
     name:"receipt.shop",
 
 
-    declare: [Order,Line,Receipt,Summary, Itemize,Issue,Total, Place, Lines, Source],
+    declare: [Order,Line,Receipt,Summary, Itemize,Issue,Total, Place, Lines, Source, InsertOrder],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -96,9 +110,10 @@ pub(in crate::suite) fn issue_receipt() -> (bool, bool) {
     let s = home.session(who).unwrap();
     let head = s.pin().unwrap().commit();
     let (order, _) = s
-        .act(Run::fresh(who, Place {}), |d, _| {
-            d.insert(Order { number: 7 })
-        })
+        .act(Run::fresh(InsertOrder {
+            scope: None,
+            number: 7,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();

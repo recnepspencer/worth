@@ -253,6 +253,33 @@ impl<K: NameKind> NamingBatch<K> {
     }
 }
 
+impl NamingBatch<super::OfEntity> {
+    /// Every entity id directly targeted as a holder in this batch.
+    pub fn entity_holders(&self) -> Vec<worth_id::EntityId> {
+        let mut out = Vec::new();
+        for step in &self.steps {
+            match step {
+                Step::Birth { holder, .. }
+                | Step::Preserve { holder, .. }
+                | Step::Merge { holder, .. } => {
+                    if let NameHolder::Entity(id) = *holder {
+                        out.push(id);
+                    }
+                }
+                Step::Split { parts, .. } => {
+                    for (_, holder) in parts {
+                        if let NameHolder::Entity(id) = *holder {
+                            out.push(id);
+                        }
+                    }
+                }
+                Step::Retire { .. } => {}
+            }
+        }
+        out
+    }
+}
+
 fn run_batch(
     steps: &[Step],
     kind: u8,

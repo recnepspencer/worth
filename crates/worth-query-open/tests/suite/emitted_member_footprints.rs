@@ -23,10 +23,12 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::{
     lowering::Emits, worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy,
-    WorthAction, WorthEntity, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
-    WorthProducer, WorthProgram, WorthQuery,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthNameDiscriminator, WorthNameRole,
+    WorthNamingScheme, WorthProducer, WorthProgram, WorthQuery,
 };
-use worth_query_host::{Acted, Committed, Error, Home, Run, Session, SnapshotRead};
+use worth_query_host::{
+    Acted, Committed, Draft, Error, Home, InstalledAction, Run, Session, SnapshotRead,
+};
 use worth_query_open::{
     ExecutionRequestPolicy, HomeBuilder, NamePlan, ProducerStop, RamDisk, RamMedia, RowSet,
     Unproduced,
@@ -91,9 +93,97 @@ pub struct Layout;
 #[worth(names(StudNames), name = "framing.trace", subject = Member, output = u64, rank = Member::POSITION, owner = Member::FRAME, reads(Member::{HOST, BIAS}, Stud::LENGTH))]
 pub struct Trace;
 
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(name = "framing.op")]
+#[repr(u8)]
+pub enum FrameOp {
+    InsertFrame {
+        revision: u64,
+    } = 1,
+    SeedFrame {
+        plans: Vec<BoundedString<128>>,
+    } = 2,
+    SetPlan {
+        member: EntityRef<Member>,
+        plan: BoundedString<128>,
+    } = 3,
+    SetHost {
+        member: EntityRef<Member>,
+        host: Option<EntityRef<Stud>>,
+    } = 4,
+    SetAfter {
+        member: EntityRef<Member>,
+        after: Option<EntityRef<Member>>,
+    } = 5,
+    SetBias {
+        member: EntityRef<Member>,
+        bias: u64,
+    } = 6,
+    SetBlind {
+        member: EntityRef<Member>,
+        blind: bool,
+    } = 7,
+    SetPosition {
+        member: EntityRef<Member>,
+        position: u64,
+    } = 8,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct FrameOut {
+    pub frames: Vec<EntityRef<Frame>>,
+    pub members: Vec<EntityRef<Member>>,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "framing.build", writes(Frame, Member))]
-pub struct Build {}
+pub struct Build {
+    pub ops: worth_query_decl::BoundedVec<FrameOp, 4096>,
+}
+
+impl<P: Framed> InstalledAction<P> for Build {
+    type Output = FrameOut;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, P, Self>,
+        input: Self,
+        _resources: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut out = FrameOut::default();
+        for op in input.ops.as_slice().iter().cloned() {
+            match op {
+                FrameOp::InsertFrame { revision } => {
+                    out.frames.push(d.insert(Frame { revision })?);
+                }
+                FrameOp::SeedFrame { plans } => {
+                    let frame = d.insert(Frame { revision: 0 })?;
+                    out.frames.push(frame);
+                    for (position, plan) in (0u64..).zip(plans) {
+                        out.members.push(d.insert(Member {
+                            frame,
+                            position,
+                            plan,
+                            host: None,
+                            after: None,
+                            bias: 0,
+                            blind: false,
+                        })?);
+                    }
+                }
+                FrameOp::SetPlan { member, plan } => d.set(member, Member::PLAN, plan)?,
+                FrameOp::SetHost { member, host } => d.set(member, Member::HOST, host)?,
+                FrameOp::SetAfter { member, after } => d.set(member, Member::AFTER, after)?,
+                FrameOp::SetBias { member, bias } => d.set(member, Member::BIAS, bias)?,
+                FrameOp::SetBlind { member, blind } => d.set(member, Member::BLIND, blind)?,
+                FrameOp::SetPosition { member, position } => {
+                    d.set(member, Member::POSITION, position)?
+                }
+            }
+        }
+        Ok(out)
+    }
+}
 
 worth_program! {
     pub struct Framing;
@@ -231,34 +321,20 @@ pub(super) fn setup(disk: &RamDisk, plans: &[&str]) -> World {
 pub(super) fn setup_in<P: Framed>(home: Home<P>, plans: &[&str]) -> World<P> {
     let who = principal(&home, "framer", OWNER);
     let s = home.session(who).unwrap();
-    let ((frame, members), _) = s
-        .act(Run::fresh(who, Build {}), |d, _| {
-            let frame = d.insert(Frame { revision: 0 })?;
-            let mut members = Vec::new();
-            for (position, plan) in (0..).zip(plans) {
-                members.push(d.insert(member(frame, position, plan))?);
-            }
-            Ok((frame, members))
-        })
+    let (out, _) = s
+        .act(Run::fresh(Build {
+            ops: worth_query_decl::BoundedVec::new(vec![FrameOp::SeedFrame {
+                plans: plans.iter().map(|p| text(p)).collect(),
+            }])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
     World {
         home,
         s,
-        frame,
-        members,
-    }
-}
-
-pub(super) fn member(frame: EntityRef<Frame>, position: u64, plan: &str) -> Member {
-    Member {
-        frame,
-        position,
-        plan: text(plan),
-        host: None,
-        after: None,
-        bias: 0,
-        blind: false,
+        frame: out.frames[0],
+        members: out.members,
     }
 }
 
@@ -273,19 +349,34 @@ pub(super) enum Edit<'a> {
 impl<P: Framed> World<P> {
     /// Apply `edits` in one commit.
     pub(super) fn edit(&self, edits: &[(usize, Edit<'_>)]) -> Result<Committed, Error> {
-        self.s
-            .act(Run::fresh(self.s.principal(), Build {}), |d, _| {
-                for (at, edit) in edits {
-                    let id = self.members[*at];
-                    match edit {
-                        Edit::Plan(plan) => d.set(id, Member::PLAN, text(plan))?,
-                        Edit::Host(host) => d.set(id, Member::HOST, *host)?,
-                        Edit::Bias(bias) => d.set(id, Member::BIAS, *bias)?,
-                        Edit::Blind(blind) => d.set(id, Member::BLIND, *blind)?,
-                    }
+        let ops = edits
+            .iter()
+            .map(|(at, edit)| {
+                let member = self.members[*at];
+                match edit {
+                    Edit::Plan(plan) => FrameOp::SetPlan {
+                        member,
+                        plan: text(plan),
+                    },
+                    Edit::Host(host) => FrameOp::SetHost {
+                        member,
+                        host: *host,
+                    },
+                    Edit::Bias(bias) => FrameOp::SetBias {
+                        member,
+                        bias: *bias,
+                    },
+                    Edit::Blind(blind) => FrameOp::SetBlind {
+                        member,
+                        blind: *blind,
+                    },
                 }
-                Ok(())
             })
+            .collect();
+        self.s
+            .act(Run::fresh(Build {
+                ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+            }))
             .and_then(Acted::executed)
             .map(|(_, receipt)| receipt)
     }

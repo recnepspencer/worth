@@ -14,8 +14,8 @@ use worth_query_host::{Error, Home, PinnedSnapshot, Run, SnapshotRead};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
 
 use crate::suite::fixture::{
-    budget, config, count_parts, counting_home, part, principal, Cad, Count, Edit, Interlude,
-    PartCount, PartsByName, EDITOR,
+    budget, config, count_parts, counting_home, principal, Cad, Count, Interlude, PartCount,
+    PartsByName, EDITOR,
 };
 
 fn unconfined<T: std::fmt::Debug>(answer: Result<T, Error>) {
@@ -148,9 +148,12 @@ fn a_reader_beside_a_running_recipe_still_reads_its_snapshot() {
     });
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |d, _| {
-            d.insert(part("p", 1, 0))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("p"),
+            x: 1,
+            y: 0,
+        }))
         .unwrap();
     let pin = editor.pin().unwrap();
     let answer = interlude.during(

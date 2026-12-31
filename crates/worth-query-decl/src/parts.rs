@@ -80,13 +80,13 @@ pub trait FamilyPart: AllOpen + WorthEntity<Origin = Packed<Self::Permit>> {
     type Slot: BlobSlot;
     type Permit;
     const PAYLOAD: FieldRef<Self, Self::Slot>;
-    fn key(&self) -> Self::Key;
+    fn key(&self) -> <Self as FamilyPart>::Key;
     fn owner(&self) -> EntityRef<Self::Owner>;
     fn payload(&self) -> Option<BlobField<Self::Payload>>;
     #[doc(hidden)]
     fn metadata_slots(
         owner: EntityRef<Self::Owner>,
-        key: Self::Key,
+        key: <Self as FamilyPart>::Key,
         metadata: Self::Metadata,
     ) -> Result<Vec<Option<Value>>, Error>;
 }

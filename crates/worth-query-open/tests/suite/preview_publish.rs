@@ -4,13 +4,13 @@
 //! snapshots on demand via `Home::fence_tail`.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity, WorthProducer,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Error, Home, PreparedPreview, Run, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Home, PreparedPreview, Run, SnapshotRead};
 use worth_query_open::{
     CursorKey, DirectoryMode, HomeConfig, ManualClock, RamDisk, RamMedia, TailFence,
 };
@@ -27,9 +27,56 @@ pub struct PreviewPart {
 #[worth(name = "cad.preview.mesh", subject = PreviewPart, output = Vec<u8>, reads(PreviewPart::TAG))]
 pub struct PreviewMesh;
 
-#[derive(WorthAction)]
-#[worth(name = "cad.preview.edit", writes(PreviewPart))]
-pub struct PreviewEdit {}
+#[derive(Clone, Default)]
+pub struct PreviewHooks {
+    pub panic_on_apply: Arc<AtomicBool>,
+    pub refuse_on_apply: Arc<AtomicBool>,
+}
+
+#[worth_query_host::action(
+    name = "cad.preview.program.insert_preview_part",
+    writes(PreviewPart),
+    with = PreviewHooks
+)]
+pub fn insert_preview_part(
+    d: &mut Draft<'_, PreviewCad, InsertPreviewPart>,
+    hooks: &PreviewHooks,
+    scope: Option<u64>,
+    tag: i64,
+) -> Result<EntityRef<PreviewPart>, Error> {
+    if hooks.panic_on_apply.load(Ordering::SeqCst) {
+        panic!("replay unexpectedly drafted");
+    }
+    if hooks.refuse_on_apply.load(Ordering::SeqCst) {
+        return Err(Error::release_unavailable());
+    }
+    match scope {
+        Some(s) => d
+            .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(s))
+            .insert(PreviewPart { tag }),
+        None => d.insert(PreviewPart { tag }),
+    }
+}
+
+#[worth_query_host::action(
+    name = "cad.preview.program.set_preview_part_tag",
+    writes(PreviewPart::TAG)
+)]
+pub fn set_preview_part_tag(
+    d: &mut Draft<'_, PreviewCad, SetPreviewPartTag>,
+    row: EntityRef<PreviewPart>,
+    value: i64,
+) -> Result<(), Error> {
+    d.set(row, PreviewPart::TAG, value)
+}
+
+#[worth_query_host::action(name = "cad.preview.program.delete_preview_part", writes(PreviewPart))]
+pub fn delete_preview_part(
+    d: &mut Draft<'_, PreviewCad, DeletePreviewPart>,
+    row: EntityRef<PreviewPart>,
+) -> Result<(), Error> {
+    d.delete(row)
+}
 
 worth_program! {
     pub struct PreviewCad;
@@ -38,7 +85,11 @@ worth_program! {
 
 
 
-    declare: [PreviewPart, PreviewMesh, PreviewEdit],
+    resources: [PreviewHooks],
+    declare: [
+        PreviewPart, PreviewMesh,
+        InsertPreviewPart, SetPreviewPartTag, DeletePreviewPart
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -47,7 +98,15 @@ fn host_config() -> HomeConfig {
 }
 
 pub(super) fn open_ram(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<PreviewCad> {
-    open_media(RamMedia::new(disk), calls).unwrap()
+    open_ram_with_hooks(disk, calls, PreviewHooks::default())
+}
+
+pub(super) fn open_ram_with_hooks(
+    disk: &RamDisk,
+    calls: Arc<AtomicUsize>,
+    hooks: PreviewHooks,
+) -> Home<PreviewCad> {
+    open_with_hooks(RamMedia::new(disk), host_config(), calls, hooks).unwrap()
 }
 
 pub(super) fn open_clocked(
@@ -56,22 +115,24 @@ pub(super) fn open_clocked(
     calls: Arc<AtomicUsize>,
 ) -> Home<PreviewCad> {
     let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([7; 32]));
-    open_with(RamMedia::new(disk), config, calls).unwrap()
+    open_with_hooks(RamMedia::new(disk), config, calls, PreviewHooks::default()).unwrap()
 }
 
 pub(super) fn open_media(
     media: RamMedia,
     calls: Arc<AtomicUsize>,
 ) -> Result<Home<PreviewCad>, Error> {
-    open_with(media, host_config(), calls)
+    open_with_hooks(media, host_config(), calls, PreviewHooks::default())
 }
 
-fn open_with(
+fn open_with_hooks(
     media: RamMedia,
     config: HomeConfig,
     calls: Arc<AtomicUsize>,
+    hooks: PreviewHooks,
 ) -> Result<Home<PreviewCad>, Error> {
     let (home, _) = worth_query_open::HomeBuilder::new(media, config)
+        .provide(hooks)
         .bind_producer::<PreviewMesh>(move |reads, part| {
             calls.fetch_add(1, Ordering::SeqCst);
             let tag = reads.read_field(part, PreviewPart::TAG)?;
@@ -99,9 +160,11 @@ fn session_prepare_and_publish_preview_settles_once_and_persists() {
     let session = home.session(actor).unwrap();
 
     let ((part, preview_mesh), staged) = session
-        .prepare_preview::<_, _, _>(
-            Run::fresh(session.principal(), PreviewEdit {}),
-            |draft, _| draft.insert(PreviewPart { tag: 17 }),
+        .prepare_preview(
+            Run::fresh(InsertPreviewPart {
+                scope: None,
+                tag: 17,
+            }),
             |part, snap| {
                 let mesh = snap.output::<PreviewMesh>(*part)?.unwrap();
                 Ok((*part, mesh))
@@ -156,27 +219,31 @@ fn session_publish_preview_refuses_stale_head_and_revoked_authority() {
 
     let admin_sess = home.session(admin).unwrap();
     let (seed, _) = admin_sess
-        .act(Run::fresh(admin, PreviewEdit {}), |draft, _| {
-            draft.insert(PreviewPart { tag: 1 })
-        })
+        .act(Run::fresh(InsertPreviewPart {
+            scope: None,
+            tag: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
     // Case 1: concurrent head move refuses without re-settling.
     let (_, staged_head) = admin_sess
-        .prepare_preview::<_, _, _>(
-            Run::fresh(admin, PreviewEdit {}),
-            |draft, _| draft.set(seed, PreviewPart::TAG, 2),
+        .prepare_preview(
+            Run::fresh(SetPreviewPartTag {
+                row: seed,
+                value: 2,
+            }),
             |_, _| Ok(()),
         )
         .and_then(PreparedPreview::settled)
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     admin_sess
-        .act(Run::fresh(admin, PreviewEdit {}), |draft, _| {
-            draft.set(seed, PreviewPart::TAG, 3)
-        })
+        .act(Run::fresh(SetPreviewPartTag {
+            row: seed,
+            value: 3,
+        }))
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 3);
 
@@ -190,9 +257,11 @@ fn session_publish_preview_refuses_stale_head_and_revoked_authority() {
     // Case 2: actor deactivated before publish refuses without re-settling.
     let user = home.session(actor).unwrap();
     let (_, staged_auth) = user
-        .prepare_preview::<_, _, _>(
-            Run::fresh(actor, PreviewEdit {}),
-            |draft, _| draft.set(seed, PreviewPart::TAG, 4),
+        .prepare_preview(
+            Run::fresh(SetPreviewPartTag {
+                row: seed,
+                value: 4,
+            }),
             |_, _| Ok(()),
         )
         .and_then(PreparedPreview::settled)
@@ -224,6 +293,7 @@ fn wal_durable_home_commits_persist_and_fence_tail_for_read_only_snapshots() {
         DirectoryMode::CreateOnly,
         config.clone(),
     )
+    .provide(PreviewHooks::default())
     .bind_producer::<PreviewMesh>(|reads, part| {
         let tag = reads.read_field(part, PreviewPart::TAG)?;
         Ok(vec![u8::try_from(tag).unwrap(); 64])
@@ -234,9 +304,10 @@ fn wal_durable_home_commits_persist_and_fence_tail_for_read_only_snapshots() {
     let actor = principal(&home, "editor", EDITOR);
     let sess = home.session(actor).unwrap();
     let (part, _) = sess
-        .act(Run::fresh(actor, PreviewEdit {}), |draft, _| {
-            draft.insert(PreviewPart { tag: 42 })
-        })
+        .act(Run::fresh(InsertPreviewPart {
+            scope: None,
+            tag: 42,
+        }))
         .and_then(Acted::executed)
         .unwrap();
 
@@ -249,6 +320,7 @@ fn wal_durable_home_commits_persist_and_fence_tail_for_read_only_snapshots() {
         DirectoryMode::ExistingOnly,
         config,
     )
+    .provide(PreviewHooks::default())
     .bind_producer::<PreviewMesh>(|reads, part| {
         let tag = reads.read_field(part, PreviewPart::TAG)?;
         Ok(vec![u8::try_from(tag).unwrap(); 64])

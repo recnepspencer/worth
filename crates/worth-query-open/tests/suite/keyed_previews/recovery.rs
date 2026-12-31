@@ -23,6 +23,7 @@ fn a_crash_at_any_media_step_keeps_the_commit_and_its_receipt_together() {
                 calls,
                 home,
                 who,
+                ..
             } = world();
             home.close().unwrap();
             drop(home);
@@ -57,7 +58,7 @@ fn a_crash_at_any_media_step_keeps_the_commit_and_its_receipt_together() {
             }
             if exists {
                 landed_interrupted += usize::from(!finished);
-                let stamp = replayed(&session, keyed(1));
+                let stamp = replayed(&session, keyed(1), 17);
                 if let Ok(Acted::Executed(_, committed)) = told {
                     assert_eq!(stamp, committed.stamp());
                 }
@@ -65,7 +66,7 @@ fn a_crash_at_any_media_step_keeps_the_commit_and_its_receipt_together() {
                 lost += 1;
                 let retry = session.publish_preview(stage(&session, keyed(1), 17));
                 let (_, committed) = retry.and_then(Acted::executed).unwrap();
-                assert_eq!(replayed(&session, keyed(1)), committed.stamp());
+                assert_eq!(replayed(&session, keyed(1), 17), committed.stamp());
             }
             if finished {
                 break;

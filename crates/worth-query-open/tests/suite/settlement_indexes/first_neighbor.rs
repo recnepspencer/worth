@@ -47,27 +47,27 @@ fn election(predecessor: bool, workers: usize, tracks: u64) -> Vec<u8> {
     let home = open();
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
-    let ((track, mut rows), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            // Exercise both the inline checkpoint and the reverse posting tree.
-            for support in 2..=tracks {
-                d.insert(Track {
-                    calendar: 1,
-                    support,
-                })?;
-            }
-            let mut rows = Vec::new();
-            for rank in 1..=8 {
-                rows.push(d.insert(booking(track, rank, 30, 40, 0.1))?);
-            }
-            Ok((track, rows))
-        })
+    let mut ops = vec![TimetableOp::InsertTrack {
+        scope: None,
+        calendar: 1,
+        support: 1,
+    }];
+    // Exercise both the inline checkpoint and the reverse posting tree.
+    for support in 2..=tracks {
+        ops.push(TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 1,
+            support,
+        });
+    }
+    for rank in 1..=8 {
+        ops.push(booking_on_op(0, rank, 30, 40, 0.1));
+    }
+    let (out, _) = s
+        .act(Run::fresh(Edit::ops(ops)))
         .and_then(Acted::executed)
         .unwrap();
+    let (track, mut rows) = (out.tracks[0], out.bookings);
     rows.sort_unstable_by_key(|row| row.id());
     let slot = |i: usize| rows[i].id().slot();
     let answer = |s: &Session<Schedule>| s.pin().unwrap().output::<Elect>(track).unwrap().unwrap();
@@ -80,14 +80,16 @@ fn election(predecessor: bool, workers: usize, tracks: u64) -> Vec<u8> {
     let home = open();
     let s = home.session(who).unwrap();
     let change = |indices: &[usize], time| {
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            for &i in indices {
-                d.set(rows[i], Booking::START, time)?;
-            }
-            Ok(())
-        })
-        .and_then(Acted::executed)
-        .unwrap();
+        let ops = indices
+            .iter()
+            .map(|&i| TimetableOp::SetBookingStart {
+                booking: rows[i],
+                start: time,
+            })
+            .collect();
+        s.act(Run::fresh(Edit::ops(ops)))
+            .and_then(Acted::executed)
+            .unwrap();
     };
     change(&[0], if predecessor { 20 } else { 0 });
     change(&[1], if predecessor { 9 } else { 11 });
@@ -102,25 +104,30 @@ fn election(predecessor: bool, workers: usize, tracks: u64) -> Vec<u8> {
     let home = open();
     let s = home.session(who).unwrap();
     let move_row = |i: usize, time| {
-        s.act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(rows[i], Booking::START, time)
-        })
+        s.act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
+            booking: rows[i],
+            start: time,
+        })))
         .and_then(Acted::executed)
         .unwrap();
     };
     move_row(7, 10);
     assert!(take().is_empty());
-    s.act(Run::fresh(who, Edit {}), |d, _| d.delete(rows[6]))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(Edit::one(TimetableOp::DeleteBooking {
+        booking: rows[6],
+    })))
+    .and_then(Acted::executed)
+    .unwrap();
     assert!(take().is_empty());
     assert_eq!(answer(&s), slot(2));
     move_row(1, 10);
     assert_eq!(take(), [slot(1)]);
     assert_eq!(answer(&s), slot(1));
-    s.act(Run::fresh(who, Edit {}), |d, _| d.delete(rows[1]))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Run::fresh(Edit::one(TimetableOp::DeleteBooking {
+        booking: rows[1],
+    })))
+    .and_then(Acted::executed)
+    .unwrap();
     assert_eq!(take(), [slot(2)]);
     assert_eq!(answer(&s), slot(2));
     move_row(7, if predecessor { 15 } else { 5 });

@@ -1,11 +1,11 @@
 //! A staged job's result lands on its own intake branch and nowhere else:
 //! `MAIN` holds none of it until a governed merge lands it, and the intake
 //! is gone once it lands or is rejected.
-use worth_jobs::{Error, IntakeDisposition, JobAuthority, JobOptions, JobStatus};
+use worth_jobs::{Error, IntakeDisposition, JobStatus};
 use worth_query_host::{Run, MAIN};
 
 use super::staging_world::{Extract, Import, Staging, BULK, QUORATE};
-use super::world::{quoted, Quote, Render, Rendering, Request, Test, LEASE};
+use super::world::{quoted, Quote, Render, Test, LEASE};
 
 #[test]
 fn a_staged_result_lands_on_its_own_intake_and_main_stays_untouched() -> Test {
@@ -119,22 +119,14 @@ fn an_intake_whose_question_was_answered_meanwhile_never_replaces_the_answer() -
     let s = Staging::new()?;
     let ana = s.session(s.w.people.ana)?;
     let quote = quoted(&ana, Quote::of(1))?;
-    let options = |agent| JobOptions {
-        authority: JobAuthority::Workload(agent),
-        timeout: LEASE,
-        max_attempts: 3,
-    };
     // One question, sent to a quarantined importer and to a trusted renderer.
     let (staged, _direct) = ana
-        .try_act::<_, _, Error>(Run::fresh(quote, Request {}), |d, _| {
-            let asked = d.request_answer::<Rendering>(quote)?;
-            Ok((
-                s.w.jobs
-                    .dispatch::<Import>(d, &asked, options(s.importer))?,
-                s.w.jobs
-                    .dispatch::<Render>(d, &asked, options(s.w.people.robot))?,
-            ))
-        })?
+        .act(Run::fresh(super::world::AskStagedAndDirect {
+            quote,
+            importer: s.importer.to_le_bytes(),
+            robot: s.w.people.robot.to_le_bytes(),
+            timeout_micros: u64::try_from(LEASE.as_micros()).unwrap_or(u64::MAX),
+        }))?
         .executed()?
         .0;
     let (imports, imported) = std::sync::mpsc::channel();

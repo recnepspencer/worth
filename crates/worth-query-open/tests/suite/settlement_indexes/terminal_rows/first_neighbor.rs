@@ -40,19 +40,19 @@ fn ranked_and_terminal_readers_elect_the_minimum_id_at_their_nearest_visible_key
         .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        let track = d.insert(Track {
-            calendar: 1,
-            support: 1,
-        })?;
-        for rank in 1..=48 {
-            d.insert(booking(track, rank, 10, 20, 0.1))?;
-            d.insert(booking(track, rank + 50, 11, 19, 0.1))?;
-        }
-        d.insert(booking(track, 50, 15, 16, 0.1))
-    })
-    .and_then(Acted::executed)
-    .unwrap();
+    let mut ops = vec![TimetableOp::InsertTrack {
+        scope: None,
+        calendar: 1,
+        support: 1,
+    }];
+    for rank in 1..=48 {
+        ops.push(booking_on_op(0, rank, 10, 20, 0.1));
+        ops.push(booking_on_op(0, rank + 50, 11, 19, 0.1));
+    }
+    ops.push(booking_on_op(0, 50, 15, 16, 0.1));
+    s.act(Run::fresh(Edit::ops(ops)))
+        .and_then(Acted::executed)
+        .unwrap();
     let pin = s.pin().unwrap();
     let rows = pin.query(Markers).unwrap();
     let reader = rows
@@ -86,13 +86,14 @@ fn only_a_neighbour_probe_elects_a_first_row() {
         let s = home.session(who).unwrap();
         let before = s.pin().unwrap().commit();
         let refused = s
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                let track = d.insert(Track {
+            .act(Run::fresh(Edit::ops(vec![
+                TimetableOp::InsertTrack {
+                    scope: None,
                     calendar: 1,
                     support: 1,
-                })?;
-                d.insert(booking(track, 1, 10, 20, 0.1))
-            })
+                },
+                booking_on_op(0, 1, 10, 20, 0.1),
+            ])))
             .and_then(Acted::executed);
         assert!(
             matches!(

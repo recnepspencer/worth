@@ -5,14 +5,26 @@ use crate::suite::lean_vectors::{definition, numbers};
 use worth_query_decl::lowering::{Disclosed, FieldPolicy, Read, WorthProducer};
 use worth_query_decl::{
     lowering::ProducerDecl, lowering::ProgramScope, worth_program, BranchAuthorization,
-    ProgramDecl, RebacPolicy, WorthAction, WorthProducer, WorthReads,
+    ProgramDecl, RebacPolicy, WorthProducer, WorthReads,
 };
 use worth_query_host::{Acted, Run, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
 
-#[derive(WorthAction)]
-#[worth(name = "bank.hold", writes(Account, Customer, ClearingHub))]
-pub struct Hold {}
+#[worth_query_host::action(name = "bank.hold", writes(Account, Customer, ClearingHub))]
+pub fn hold(
+    w: &mut worth_query_host::Draft<'_, Holds, Hold>,
+    target: Option<worth_query_decl::EntityRef<Account>>,
+    delta: i64,
+) -> Result<worth_query_decl::EntityRef<Account>, worth_query_host::Error> {
+    if let Some(id) = target {
+        w.add(id, Account::BALANCE, delta)?;
+        Ok(id)
+    } else {
+        let owner = w.insert(Customer { name: text("Ada") })?;
+        let hub = w.insert(ClearingHub { code: text("CHX") })?;
+        w.insert(account(owner, hub, "cash"))
+    }
+}
 
 #[derive(WorthReads)]
 #[worth(reads(Account::{AVAILABLE_CREDIT}))]
@@ -48,20 +60,20 @@ fn a_hold_settles_available_credit_beside_a_sealed_pin() {
     let teller = home.session(who).unwrap();
     let clerk = home.session(principal(&home, "clerk", CLERK)).unwrap();
     let (id, _) = teller
-        .act(Run::fresh(who, Hold {}), |w, _| {
-            let owner = w.insert(Customer { name: text("Ada") })?;
-            let hub = w.insert(ClearingHub { code: text("CHX") })?;
-            w.insert(account(owner, hub, "cash"))
-        })
+        .act(Run::fresh(Hold {
+            target: None,
+            delta: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let before = clerk.pin().unwrap();
     assert_eq!(before.view(id).unwrap().tax_id, Disclosed::Withheld);
     assert_eq!(before.output::<Remaining>(id).unwrap(), Some(400));
     teller
-        .act(Run::fresh(who, Hold {}), |w, _| {
-            w.add(id, Account::BALANCE, 50)
-        })
+        .act(Run::fresh(Hold {
+            target: Some(id),
+            delta: 50,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(

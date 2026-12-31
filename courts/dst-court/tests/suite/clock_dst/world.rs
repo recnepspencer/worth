@@ -10,7 +10,7 @@ use worth_query_host::{Acted, GrantTarget, Home, Run, SnapshotRead, MAIN};
 use worth_query_open::RamDisk;
 
 use super::super::governed_home::{
-    self, administrator, allow, enter, Edit, Gov, Item, SetClock, OPEN, SEALED, START,
+    self, administrator, allow, enter, Gov, Item, SeedClockWorld, SetClock, OPEN, START,
 };
 
 pub struct World {
@@ -51,11 +51,7 @@ impl World {
         );
         let session = home.session(admin).expect("a session opens");
         let ((sealed, open), _) = session
-            .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-                let sealed = w.in_scope(SEALED).insert(Item { amount: 7, cost: 1 })?;
-                let open = w.in_scope(OPEN).insert(Item { amount: 1, cost: 1 })?;
-                Ok((sealed, open))
-            })
+            .act(Run::fresh(SeedClockWorld {}))
             .and_then(Acted::executed)
             .expect("the items land");
         Self {

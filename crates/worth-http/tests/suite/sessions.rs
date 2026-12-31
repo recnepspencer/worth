@@ -57,13 +57,9 @@ impl Logins {
 
 fn bank() -> Test<(World, Logins)> {
     let mut w = open()?;
-    let account = w.account;
     let mut routes = WorthHttpRouter::<Bank>::new();
     routes.paced_query::<Board, Json>("/board", Pace::immediate())?;
-    routes.action::<Deposit, Json>("/deposit", move |d, input| {
-        d.set(account, Account::BALANCE, input.amount)?;
-        Ok(input.amount)
-    })?;
+    routes.action::<Deposit, Json>("/deposit")?;
     let logins = Logins::default();
     w.server = WorthHttpServer::new(
         w.home.clone(),
@@ -211,7 +207,7 @@ fn an_ended_login_is_cut_off_even_when_its_turn_leaves_nothing_to_write() -> Tes
 #[test]
 fn a_session_that_expires_before_its_body_ends_commits_nothing() -> Test {
     for (waited, answer, balance) in [
-        (LIFETIME.saturating_sub(TICK), 200, "\"balance\":77"),
+        (LIFETIME.saturating_sub(TICK), 200, "\"balance\":127"),
         (LIFETIME, 401, "\"balance\":50"),
     ] {
         let (w, _) = bank()?;

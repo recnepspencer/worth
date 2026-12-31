@@ -19,6 +19,76 @@ pub struct Layout;
 #[worth(name = "rigging.raise", subject = Member, output = u64, rank = Member::POSITION, owner = Member::FRAME, footprint = Layout, reads(Member::{BIAS, PEGS, POSITION}, Stud::LENGTH), names(StudNames))]
 pub struct Raise;
 
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "rigging.framing_op")]
+#[repr(u8)]
+pub enum FramingOp {
+    Seed {
+        with_last: bool,
+    } = 1,
+    Trigger {
+        reader: EntityRef<Member>,
+        first: EntityRef<Member>,
+        owner: EntityRef<Member>,
+        last: Option<EntityRef<Member>>,
+        mode: u8,
+    } = 2,
+}
+
+#[derive(Debug, Default)]
+pub struct FramingOut {
+    pub first: Option<EntityRef<Member>>,
+    pub owner: Option<EntityRef<Member>>,
+    pub last: Option<EntityRef<Member>>,
+}
+
+#[worth_query_host::action(name = "rigging.framing_build", writes(Frame, Member))]
+pub fn build(
+    d: &mut worth_query_host::Draft<'_, Framing, Build>,
+    op: FramingOp,
+) -> Result<FramingOut, worth_query_host::Error> {
+    let mut out = FramingOut::default();
+    match op {
+        FramingOp::Seed { with_last } => {
+            let frame = d.insert(Frame { revision: 0 })?;
+            let member = |position, plan| Member {
+                frame,
+                position,
+                plan: text(plan),
+                pegs: text(""),
+                host: None,
+                after: None,
+                bias: 0,
+            };
+            out.first = Some(d.insert(member(0, ""))?);
+            out.owner = Some(d.insert(member(1, "s:1=stud"))?);
+            if with_last {
+                out.last = Some(d.insert(member(2, ""))?);
+            }
+        }
+        FramingOp::Trigger {
+            reader,
+            first,
+            owner,
+            last,
+            mode,
+        } => {
+            d.set(reader, Member::BIAS, 1)?;
+            let plan = match mode {
+                0 => "s:1!",
+                1 => "",
+                _ => {
+                    d.set(first, Member::PEGS, text("a:1"))?;
+                    d.set(last.unwrap(), Member::PLAN, text("y:1<s#2"))?;
+                    "x:1<s#1"
+                }
+            };
+            d.set(owner, Member::PLAN, text(plan))?;
+        }
+    }
+    Ok(out)
+}
+
 worth_program! {
     pub struct Framing;
     name: "rigging.framing",
@@ -92,27 +162,16 @@ pub(super) fn check(change: Change) {
     let home = open(watched.clone(), change);
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
-    let ((first, owner, last), _) = s
-        .act(Run::fresh(who, Build {}), |d, _| {
-            let frame = d.insert(Frame { revision: 0 })?;
-            let member = |position, plan| Member {
-                frame,
-                position,
-                plan: text(plan),
-                pegs: text(""),
-                host: None,
-                after: None,
-                bias: 0,
-            };
-            let first = d.insert(member(0, ""))?;
-            let owner = d.insert(member(1, "s:1=stud"))?;
-            let last = matches!(change, Change::Split)
-                .then(|| d.insert(member(2, "")))
-                .transpose()?;
-            Ok((first, owner, last))
-        })
+    let seeded = s
+        .act(Run::fresh(Build {
+            op: FramingOp::Seed {
+                with_last: matches!(change, Change::Split),
+            },
+        }))
         .and_then(Acted::executed)
-        .unwrap();
+        .unwrap()
+        .0;
+    let (first, owner, last) = (seeded.first.unwrap(), seeded.owner.unwrap(), seeded.last);
     let pin = s.pin().unwrap();
     let stud = pin.query(Studs).unwrap().rows()[0].id().unwrap();
     watched
@@ -120,21 +179,20 @@ pub(super) fn check(change: Change) {
         .unwrap();
 
     let reader = if last.is_some() { owner } else { first };
-    s.act(Run::fresh(who, Build {}), |d, _| {
-        // Only Raise reads BIAS. In both retirement cases Layout(0)
-        // stays clean, leaving Layout(1) as the only pending writer.
-        d.set(reader, Member::BIAS, 1)?;
-        let plan = match change {
-            Change::Retire => "s:1!",
-            Change::Omit => "",
-            Change::Split => {
-                d.set(first, Member::PEGS, text("a:1"))?;
-                d.set(last.unwrap(), Member::PLAN, text("y:1<s#2"))?;
-                "x:1<s#1"
-            }
-        };
-        d.set(owner, Member::PLAN, text(plan))
-    })
+    let mode = match change {
+        Change::Retire => 0,
+        Change::Omit => 1,
+        Change::Split => 2,
+    };
+    s.act(Run::fresh(Build {
+        op: FramingOp::Trigger {
+            reader,
+            first,
+            owner,
+            last,
+            mode,
+        },
+    }))
     .and_then(Acted::executed)
     .unwrap();
     assert_eq!(s.pin().unwrap().output::<Raise>(reader).unwrap(), Some(1));

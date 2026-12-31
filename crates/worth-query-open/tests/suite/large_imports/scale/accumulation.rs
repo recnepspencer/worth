@@ -3,8 +3,8 @@ use std::collections::BTreeSet;
 use worth_query_host::SnapshotRead;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthEntity,
+    worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthBinaryValue,
+    WorthEntity,
 };
 use worth_query_host::{Acted, Draft, Error, Home, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
@@ -54,40 +54,100 @@ pub enum First {
 #[worth(name = "ledger.sum", question = First, output = u64, reads(Wall::A, Door::A, Roof::A), memo = none)]
 pub struct Sum;
 
-#[derive(WorthAction)]
-#[worth(name = "ledger.edit", writes(Wall, Door, Roof))]
-pub struct Edit {}
+#[worth_query_host::action(name = "ledger.seed_rows", writes(Wall, Door, Roof))]
+pub fn seed_rows(d: &mut Draft<'_, Ledger, SeedRows>) -> Result<Rows, Error> {
+    let wall = d.insert(Wall::default())?;
+    let door = d.insert(Door::default())?;
+    let roof = d.insert(Roof::default())?;
+    Ok(Rows {
+        walls: [wall, wall],
+        doors: [door, door],
+        roofs: [roof, roof],
+    })
+}
+
+#[worth_query_host::action(name = "ledger.import_walls", writes(Wall))]
+pub fn import_walls(
+    d: &mut Draft<'_, Ledger, ImportWalls>,
+    count: u32,
+) -> Result<EntityRef<Wall>, Error> {
+    let first = d.insert(Wall::default())?;
+    (1..count).try_fold(first, |_, _| d.insert(Wall::default()))
+}
+
+#[worth_query_host::action(name = "ledger.import_doors", writes(Door))]
+pub fn import_doors(
+    d: &mut Draft<'_, Ledger, ImportDoors>,
+    count: u32,
+) -> Result<EntityRef<Door>, Error> {
+    let first = d.insert(Door::default())?;
+    (1..count).try_fold(first, |_, _| d.insert(Door::default()))
+}
+
+#[worth_query_host::action(name = "ledger.import_roofs", writes(Roof))]
+pub fn import_roofs(
+    d: &mut Draft<'_, Ledger, ImportRoofs>,
+    count: u32,
+) -> Result<EntityRef<Roof>, Error> {
+    let first = d.insert(Roof::default())?;
+    (1..count).try_fold(first, |_, _| d.insert(Roof::default()))
+}
+
+#[worth_query_host::action(name = "ledger.set_roof_b", writes(Roof))]
+pub fn set_roof_b(
+    d: &mut Draft<'_, Ledger, SetRoofB>,
+    first: EntityRef<Roof>,
+    second: EntityRef<Roof>,
+    value: i64,
+) -> Result<(), Error> {
+    d.set(first, Roof::B, value)?;
+    d.set(second, Roof::B, value)
+}
+
+#[worth_query_host::action(name = "ledger.set_roof_a", writes(Roof))]
+pub fn set_roof_a(
+    d: &mut Draft<'_, Ledger, SetRoofA>,
+    roof: EntityRef<Roof>,
+    value: i64,
+) -> Result<(), Error> {
+    d.set(roof, Roof::A, value)
+}
+
+#[worth_query_host::action(name = "ledger.set_wall_a", writes(Wall))]
+pub fn set_wall_a(
+    d: &mut Draft<'_, Ledger, SetWallA>,
+    wall: EntityRef<Wall>,
+    value: i64,
+) -> Result<(), Error> {
+    d.set(wall, Wall::A, value)
+}
 
 worth_program! {
     pub struct Ledger;
     name: "ledger",
 
 
-    declare: [Wall, Door, Roof, Edit, Sum],
+    declare: [
+        Wall, Door, Roof,
+        SeedRows, ImportWalls, ImportDoors, ImportRoofs, SetRoofB, SetRoofA, SetWallA,
+        Sum
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn edit<T>(
-    s: &Session<Ledger>,
-    mut f: impl FnMut(&mut Draft<'_, Ledger, Edit>) -> Result<T, Error>,
-) -> T {
-    (s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft)))
+fn act<A>(s: &Session<Ledger>, input: A) -> A::Output
+where
+    Ledger: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
+    A: worth_query_host::InstalledAction<Ledger, Refusal = Error>
+        + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
+{
+    s.act(Run::fresh(input))
         .and_then(Acted::executed)
         .unwrap()
         .0
 }
 
-/// The last of `count` rows inserted by one commit.
-macro_rules! import {
-    ($s:expr, $row:ident, $count:expr) => {
-        edit($s, |d| {
-            let first = d.insert($row::default())?;
-            (1..$count).try_fold(first, |_, _| d.insert($row::default()))
-        })
-    };
-}
-
-struct Rows {
+pub struct Rows {
     walls: [EntityRef<Wall>; 2],
     doors: [EntityRef<Door>; 2],
     roofs: [EntityRef<Roof>; 2],
@@ -122,38 +182,34 @@ fn an_import_that_fills_the_history_leaves_the_tables_it_never_wrote_warm() {
     let (home, _) = home.open().unwrap();
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     // One row of each table is older than its import, one part of it.
-    let mut rows = edit(&s, |d| {
-        Ok(Rows {
-            walls: [d.insert(Wall::default())?; 2],
-            doors: [d.insert(Door::default())?; 2],
-            roofs: [d.insert(Roof::default())?; 2],
-        })
-    });
+    let mut rows = act(&s, SeedRows {});
     assert_eq!(reran(&home, &s, &rows).len(), 3);
     // 16 cells a row, so 260,000 cells each: neither is too large for one
     // comparison, and both just fit the 524,288 the histories hold.
-    rows.walls[1] = import!(&s, Wall, 16_250);
+    rows.walls[1] = act(&s, ImportWalls { count: 16_250 });
     assert_eq!(reran(&home, &s, &rows), [rows.walls[1].id()].into());
-    rows.doors[1] = import!(&s, Door, 16_250);
+    rows.doors[1] = act(&s, ImportDoors { count: 16_250 });
     assert_eq!(reran(&home, &s, &rows), [rows.doors[1].id()].into());
 
     // They leave no room, but a table that changed this little is granted it.
-    rows.roofs[1] = import!(&s, Roof, 400);
+    rows.roofs[1] = act(&s, ImportRoofs { count: 400 });
     assert_eq!(reran(&home, &s, &rows), [rows.roofs[1].id()].into());
 
     // The next 80,000 are too many, and none of them is a wall or a door.
-    import!(&s, Roof, 5_000);
+    act(&s, ImportRoofs { count: 5_000 });
     let roofs = rows.roofs.map(|id| id.id());
     assert!(
         reran(&home, &s, &rows).is_empty(),
         "all six row edges survive the import"
     );
-    edit(&s, |d| {
-        for roof in rows.roofs {
-            d.set(roof, Roof::B, 1)?;
-        }
-        Ok(())
-    });
+    act(
+        &s,
+        SetRoofB {
+            first: rows.roofs[0],
+            second: rows.roofs[1],
+            value: 1,
+        },
+    );
     assert_eq!(
         reran(&home, &s, &rows),
         roofs.into(),
@@ -162,8 +218,20 @@ fn an_import_that_fills_the_history_leaves_the_tables_it_never_wrote_warm() {
     assert!(reran(&home, &s, &rows).is_empty());
 
     // Every table is still followed row by row.
-    edit(&s, |d| d.set(rows.roofs[0], Roof::A, 1));
+    act(
+        &s,
+        SetRoofA {
+            roof: rows.roofs[0],
+            value: 1,
+        },
+    );
     assert_eq!(reran(&home, &s, &rows), [roofs[0]].into());
-    edit(&s, |d| d.set(rows.walls[1], Wall::A, 1));
+    act(
+        &s,
+        SetWallA {
+            wall: rows.walls[1],
+            value: 1,
+        },
+    );
     assert_eq!(reran(&home, &s, &rows), [rows.walls[1].id()].into());
 }

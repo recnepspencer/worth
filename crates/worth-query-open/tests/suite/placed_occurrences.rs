@@ -15,10 +15,10 @@ use worth_query_decl::lowering::{
 use worth_query_decl::FollowPath;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, Landing, ProducerRefusal, RebacPolicy, RefMove,
-    Scope, ScopeKey, ScopeRows, SpatialBox, Violation, WorthAction, WorthBranch, WorthEntity,
-    WorthIndex, WorthProducer,
+    Scope, ScopeKey, ScopeRows, SpatialBox, Violation, WorthBranch, WorthEntity, WorthIndex,
+    WorthProducer,
 };
-use worth_query_host::{Acted, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{config, grant, EDITED_ELSEWHERE, OWNER, SCOPE};
@@ -138,12 +138,270 @@ pub enum Undrawn {
 #[worth(name = "fleet.draw", refusal = Undrawn, subject = Sheet, output = bool, linked(Shows, PlacementOf, Placed::READY), emits(Stamp), reads(Sheet::READY))]
 pub struct Draw;
 
-#[derive(WorthAction)]
-#[worth(
-    name = "fleet.edit",
-    writes(Definition, Assembly, Occurrence, Instantiates, Sheet, Shows)
+#[worth_query_host::action(name = "fleet.define_part", writes(Definition))]
+pub fn define_part(
+    w: &mut Draft<'_, Fleet, DefinePart>,
+    size: Option<u64>,
+    recipe: u64,
+) -> Result<EntityRef<Definition>, Error> {
+    w.in_scope(LIBRARY).insert(Definition { size, recipe })
+}
+
+#[worth_query_host::action(name = "fleet.insert_assembly", writes(Assembly))]
+pub fn insert_assembly(
+    w: &mut Draft<'_, Fleet, InsertAssembly>,
+) -> Result<EntityRef<Assembly>, Error> {
+    w.in_scope(SCOPE).insert(Assembly { number: 1 })
+}
+
+#[worth_query_host::action(name = "fleet.instantiate", writes(Occurrence, Instantiates))]
+pub fn instantiate_part(
+    w: &mut Draft<'_, Fleet, InstantiatePart>,
+    assembly: EntityRef<Assembly>,
+    number: u64,
+    definition: EntityRef<Definition>,
+) -> Result<EntityRef<Occurrence>, Error> {
+    insert_occurrence(w, assembly, number, definition)
+}
+
+#[worth_query_host::action(
+    name = "fleet.define_and_instantiate",
+    writes(Definition, Occurrence, Instantiates)
 )]
-pub struct Edit {}
+pub fn define_and_instantiate(
+    w: &mut Draft<'_, Fleet, DefineAndInstantiate>,
+    assembly: EntityRef<Assembly>,
+    size: Option<u64>,
+    number: u64,
+    release: bool,
+) -> Result<(EntityRef<Definition>, EntityRef<Occurrence>), Error> {
+    let part = w.in_scope(LIBRARY).insert(Definition { size, recipe: 7 })?;
+    let occ = insert_occurrence(w, assembly, number, part)?;
+    if release {
+        w.set(occ, Occurrence::RELEASED, true)?;
+    }
+    Ok((part, occ))
+}
+
+#[worth_query_host::action(name = "fleet.resize_def", writes(Definition))]
+pub fn resize_def(
+    w: &mut Draft<'_, Fleet, ResizeDef>,
+    definition: EntityRef<Definition>,
+    size: Option<u64>,
+) -> Result<(), Error> {
+    w.set(definition, Definition::SIZE, size)
+}
+
+#[worth_query_host::action(name = "fleet.set_recipe", writes(Definition))]
+pub fn set_recipe(
+    w: &mut Draft<'_, Fleet, SetRecipe>,
+    definition: EntityRef<Definition>,
+    recipe: u64,
+) -> Result<(), Error> {
+    w.set(definition, Definition::RECIPE, recipe)
+}
+
+#[worth_query_host::action(name = "fleet.set_released", writes(Occurrence))]
+pub fn set_released(
+    w: &mut Draft<'_, Fleet, SetReleased>,
+    occurrence: EntityRef<Occurrence>,
+    released: bool,
+) -> Result<(), Error> {
+    w.set(occurrence, Occurrence::RELEASED, released)
+}
+
+#[worth_query_host::action(name = "fleet.retarget_occ", writes(Instantiates))]
+pub fn retarget_occ(
+    w: &mut Draft<'_, Fleet, RetargetOcc>,
+    occurrence: EntityRef<Occurrence>,
+    old: EntityRef<Definition>,
+    new: EntityRef<Definition>,
+) -> Result<(), Error> {
+    w.unrelate::<Instantiates>(occurrence, old)?;
+    w.relate::<Instantiates>(occurrence, new)
+}
+
+#[worth_query_host::action(name = "fleet.unrelate_occ", writes(Instantiates))]
+pub fn unrelate_occ(
+    w: &mut Draft<'_, Fleet, UnrelateOcc>,
+    occurrence: EntityRef<Occurrence>,
+    definition: EntityRef<Definition>,
+) -> Result<(), Error> {
+    w.unrelate::<Instantiates>(occurrence, definition)
+}
+
+#[worth_query_host::action(name = "fleet.release_and_resize", writes(Occurrence, Definition))]
+pub fn release_and_resize(
+    w: &mut Draft<'_, Fleet, ReleaseAndResize>,
+    occurrence: EntityRef<Occurrence>,
+    released: bool,
+    definition: EntityRef<Definition>,
+    size: Option<u64>,
+) -> Result<(), Error> {
+    w.set(occurrence, Occurrence::RELEASED, released)?;
+    w.set(definition, Definition::SIZE, size)
+}
+
+#[worth_query_host::action(name = "fleet.recipe_and_release", writes(Definition, Occurrence))]
+pub fn recipe_and_release(
+    w: &mut Draft<'_, Fleet, RecipeAndRelease>,
+    definition: EntityRef<Definition>,
+    recipe: u64,
+    occurrence: EntityRef<Occurrence>,
+    released: bool,
+) -> Result<(), Error> {
+    w.set(definition, Definition::RECIPE, recipe)?;
+    w.set(occurrence, Occurrence::RELEASED, released)
+}
+
+#[worth_query_host::action(
+    name = "fleet.seed_fan_out",
+    writes(Definition, Occurrence, Instantiates)
+)]
+pub fn seed_fan_out(
+    w: &mut Draft<'_, Fleet, SeedFanOut>,
+    assembly: EntityRef<Assembly>,
+    parts_count: u64,
+) -> Result<Vec<EntityRef<Definition>>, Error> {
+    let mut parts = Vec::new();
+    for number in 1..parts_count {
+        let part = w.in_scope(LIBRARY).insert(Definition {
+            size: Some(2),
+            recipe: 7,
+        })?;
+        insert_occurrence(w, assembly, number, part)?;
+        parts.push(part);
+    }
+    insert_occurrence(w, assembly, parts_count, parts[parts.len() - 1])?;
+    Ok(parts)
+}
+
+#[worth_query_host::action(
+    name = "fleet.seed_designers_world",
+    writes(Definition, Occurrence, Instantiates)
+)]
+pub fn seed_designers_world(
+    w: &mut Draft<'_, Fleet, SeedDesignersWorld>,
+    assembly: EntityRef<Assembly>,
+    recipe: u64,
+) -> Result<
+    (
+        EntityRef<Definition>,
+        EntityRef<Definition>,
+        EntityRef<Occurrence>,
+        EntityRef<Occurrence>,
+    ),
+    Error,
+> {
+    let bolt = w.in_scope(LIBRARY).insert(Definition {
+        size: Some(2),
+        recipe,
+    })?;
+    let plate = w.in_scope(LIBRARY).insert(Definition {
+        size: Some(1),
+        recipe,
+    })?;
+    let first = insert_occurrence(w, assembly, 1, bolt)?;
+    let second = insert_occurrence(w, assembly, 2, plate)?;
+    Ok((bolt, plate, first, second))
+}
+
+#[worth_query_host::action(
+    name = "fleet.seed_librarian_occurrences",
+    writes(Occurrence, Instantiates)
+)]
+pub fn seed_librarian_occurrences(
+    w: &mut Draft<'_, Fleet, SeedLibrarianOccurrences>,
+    assembly: EntityRef<Assembly>,
+    part: EntityRef<Definition>,
+    designs: u64,
+    x: i64,
+) -> Result<(), Error> {
+    for number in 1..=designs {
+        let occurrence = insert_occurrence(w, assembly, number, part)?;
+        w.set(occurrence, Occurrence::X, x)?;
+        w.set(occurrence, Occurrence::RELEASED, true)?;
+    }
+    Ok(())
+}
+
+#[worth_query_host::action(
+    name = "fleet.seed_two_defs",
+    writes(Definition, Occurrence, Instantiates)
+)]
+pub fn seed_two_defs(
+    w: &mut Draft<'_, Fleet, SeedTwoDefs>,
+    assembly: EntityRef<Assembly>,
+) -> Result<
+    (
+        EntityRef<Definition>,
+        EntityRef<Definition>,
+        EntityRef<Occurrence>,
+    ),
+    Error,
+> {
+    let bolt = w.in_scope(LIBRARY).insert(Definition {
+        size: Some(2),
+        recipe: 7,
+    })?;
+    let plate = w.in_scope(LIBRARY).insert(Definition {
+        size: None,
+        recipe: 7,
+    })?;
+    let first = insert_occurrence(w, assembly, 1, bolt)?;
+    insert_occurrence(w, assembly, 2, plate)?;
+    Ok((bolt, plate, first))
+}
+
+#[worth_query_host::action(
+    name = "fleet.seed_sheet_chain",
+    writes(Sheet, Definition, Occurrence, Instantiates, Shows)
+)]
+pub fn seed_sheet_chain(
+    w: &mut Draft<'_, Fleet, SeedSheetChain>,
+    assembly: EntityRef<Assembly>,
+) -> Result<(EntityRef<Definition>, EntityRef<Sheet>), Error> {
+    let sheet = w.in_scope(SCOPE).insert(Sheet { ready: 1 })?;
+    let bolt = w.in_scope(LIBRARY).insert(Definition {
+        size: Some(2),
+        recipe: 7,
+    })?;
+    let occurrence = insert_occurrence(w, assembly, 1, bolt)?;
+    w.relate::<Shows>(sheet, occurrence)?;
+    Ok((bolt, sheet))
+}
+
+#[worth_query_host::action(name = "fleet.redraw_sheet", writes(Sheet, Definition))]
+pub fn redraw_sheet(
+    w: &mut Draft<'_, Fleet, RedrawSheet>,
+    sheet: EntityRef<Sheet>,
+    ready: u64,
+    definition: EntityRef<Definition>,
+    size: u64,
+) -> Result<(), Error> {
+    w.set(sheet, Sheet::READY, ready)?;
+    w.set(definition, Definition::SIZE, Some(size))
+}
+
+fn insert_occurrence<A>(
+    w: &mut Draft<'_, Fleet, A>,
+    assembly: EntityRef<Assembly>,
+    number: u64,
+    definition: EntityRef<Definition>,
+) -> Result<EntityRef<Occurrence>, Error>
+where
+    A: worth_query_decl::lowering::Writes<Occurrence>
+        + worth_query_decl::lowering::Writes<Instantiates>,
+{
+    let id = w.in_scope(SCOPE).insert(Occurrence {
+        assembly,
+        number,
+        x: 100 * i64::try_from(number).unwrap(),
+        released: false,
+    })?;
+    w.relate::<Instantiates>(id, definition)?;
+    Ok(id)
+}
 
 const STATE: FollowPath<Occurrence, SolidState> =
     FollowPath::targets::<Instantiates>().then_sources::<StateOf>();
@@ -210,11 +468,17 @@ worth_program! {
 
 
 
-    declare: [Governed, Main, Volumes, Readiness, Definition, SolidState, Assembly, Occurrence, Placed, Sheet, Stamp, Solve, Place, Draw, Edit, StateOf, Instantiates, PlacementOf, Shows],
+    declare: [
+        Governed, Main, Volumes, Readiness,
+        Definition, SolidState, Assembly, Occurrence, Placed, Sheet, Stamp,
+        Solve, Place, Draw,
+        DefinePart, InsertAssembly, InstantiatePart, DefineAndInstantiate, ResizeDef, SetRecipe,
+        SetReleased, RetargetOcc, UnrelateOcc, ReleaseAndResize, RecipeAndRelease, SeedFanOut,
+        SeedDesignersWorld, SeedLibrarianOccurrences, SeedTwoDefs, SeedSheetChain, RedrawSheet,
+        StateOf, Instantiates, PlacementOf, Shows
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
-
-type Writer<'a> = worth_query_host::Draft<'a, Fleet, Edit>;
 
 fn cube(x: f64, size: f64) -> SpatialBox<3> {
     SpatialBox::new([x, 0.0, 0.0], [x + size, size, size]).unwrap()
@@ -294,44 +558,20 @@ fn engineer(home: &Home<Fleet>) -> Session<Fleet> {
     member(home, "engineer", &[SCOPE, LIBRARY])
 }
 
-fn edit<R>(
-    session: &Session<Fleet>,
-    mut write: impl FnMut(&mut Writer<'_>) -> Result<R, Error>,
-) -> Result<R, Error> {
+fn act<A>(session: &Session<Fleet>, input: A) -> Result<A::Output, Error>
+where
+    Fleet: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
+    A: worth_query_host::InstalledAction<Fleet, Refusal = Error>
+        + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
+{
     session
-        .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-            write(draft)
-        })
+        .act(Run::fresh(input))
         .and_then(Acted::executed)
         .map(|(answer, _)| answer)
 }
 
-fn define(w: &mut Writer<'_>, size: Option<u64>) -> Result<EntityRef<Definition>, Error> {
-    w.in_scope(LIBRARY).insert(Definition { size, recipe: 7 })
-}
-
 fn assembly(session: &Session<Fleet>) -> EntityRef<Assembly> {
-    edit(session, |w| {
-        w.in_scope(SCOPE).insert(Assembly { number: 1 })
-    })
-    .unwrap()
-}
-
-/// Occurrence `number` of `definition`, at `x = 100 * number`.
-fn instantiate(
-    w: &mut Writer<'_>,
-    assembly: EntityRef<Assembly>,
-    number: u64,
-    definition: EntityRef<Definition>,
-) -> Result<EntityRef<Occurrence>, Error> {
-    let id = w.in_scope(SCOPE).insert(Occurrence {
-        assembly,
-        number,
-        x: 100 * i64::try_from(number).unwrap(),
-        released: false,
-    })?;
-    w.relate::<Instantiates>(id, definition)?;
-    Ok(id)
+    act(session, InsertAssembly {}).unwrap()
 }
 
 fn resize(
@@ -339,7 +579,7 @@ fn resize(
     definition: EntityRef<Definition>,
     size: Option<u64>,
 ) -> Result<(), Error> {
-    edit(session, |w| w.set(definition, Definition::SIZE, size))
+    act(session, ResizeDef { definition, size })
 }
 
 fn numbers(rows: Vec<worth_query_host::DisclosedEntity<Placed>>) -> Vec<u64> {

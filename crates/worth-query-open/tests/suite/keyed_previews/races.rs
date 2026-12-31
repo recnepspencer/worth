@@ -31,7 +31,7 @@ fn a_staged_run_holds_its_key_until_it_is_published_or_dropped() {
         .publish_preview(staged)
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(replayed(&peer, keyed(1)), committed.stamp());
+    assert_eq!(replayed(&peer, keyed(1), 17), committed.stamp());
 }
 
 #[test]
@@ -111,13 +111,14 @@ fn different_keys_racing_one_head_land_one_and_refuse_the_other_unused() {
             calls,
             home,
             who,
+            ..
         } = w;
         drop((sessions, home));
         disk.crash();
         let home = open_ram(&disk, calls);
         let session = home.session(who).unwrap();
         for (key, stamp) in [1, 2].into_iter().zip(stamps) {
-            assert_eq!(Some(replayed(&session, keyed(key))), stamp);
+            assert_eq!(Some(replayed(&session, keyed(key), i64::from(key))), stamp);
         }
     }
 }

@@ -64,12 +64,27 @@ impl WorthBranchPolicy for Guarded {
 #[worth(name = "main", policy = Guarded)]
 pub struct Main;
 
+#[worth_query_host::action(name = "press.insert_sheet", writes(Sheet))]
+pub fn insert_sheet(
+    d: &mut worth_query_host::Draft<'_, Press, InsertSheet>,
+    scope: Option<u64>,
+    units: u64,
+    sound: bool,
+) -> Result<worth_query_decl::EntityRef<Sheet>, worth_query_host::Error> {
+    match scope {
+        Some(s) => d
+            .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(s))
+            .insert(Sheet { units, sound }),
+        None => d.insert(Sheet { units, sound }),
+    }
+}
+
 worth_program! {
     pub struct Press;
     name: "press",
 
 
-    declare: [Guarded, Main, Sheet, Edit],
+    declare: [Guarded, Main, Sheet, Edit, InsertSheet],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -94,9 +109,11 @@ fn previewed(units: u64, sound: bool) -> Result<GateReadiness, Error> {
     let draft = session.branches().create("draft").unwrap();
     session.branches().switch(draft).unwrap();
     session
-        .act(Run::fresh(session.principal(), Edit {}), |d, _| {
-            d.insert(Sheet { units, sound })
-        })
+        .act(Run::fresh(InsertSheet {
+            scope: None,
+            units,
+            sound,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     session.branches().switch(MAIN).unwrap();

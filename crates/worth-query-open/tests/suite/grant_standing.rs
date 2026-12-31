@@ -27,6 +27,7 @@ impl Plane {
         let time = clock();
         let config = HomeConfig::new(HOME, time.clone(), CursorKey::new([3; 32]));
         let home = worth_query_open::HomeBuilder::new(RamMedia::new(&RamDisk::new()), config)
+            .provide(super::fixture::org::OrgHooks::default())
             .open()
             .unwrap()
             .0;

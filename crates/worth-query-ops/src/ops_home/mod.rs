@@ -7,10 +7,10 @@ mod reconcile;
 mod schedule;
 mod storage;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use worth_home::HomeRecords;
-use worth_query_decl::lowering::{Declares, Record, WorthRecord};
+use worth_query_decl::lowering::{Declares, ProgramScope, Record, WorthRecord};
 use worth_query_decl::WorthProgram;
 use worth_query_host::{Error, Home, Session};
 use worth_query_runtime::{
@@ -19,16 +19,16 @@ use worth_query_runtime::{
 };
 use worth_value::Timestamp;
 
-pub use branches::Transition;
 pub(crate) use storage::maintain_core;
 pub use storage::{ExpiredRecordRetirement, MemoRetirement};
+pub use worth_query_decl::lowering::Transition;
 
 /// Operator facade over an open [`Home`].
-pub struct OpsHome<'a, P> {
+pub struct OpsHome<'a, P: ProgramScope> {
     pub(crate) home: &'a Home<P>,
 }
 
-impl<'a, P> OpsHome<'a, P> {
+impl<'a, P: ProgramScope> OpsHome<'a, P> {
     /// Borrow the operator plane of `home`.
     #[inline]
     pub fn new(home: &'a Home<P>) -> Self {
@@ -43,6 +43,10 @@ impl<'a, P> OpsHome<'a, P> {
         <Home<P> as RuntimeHome<P>>::runtime_schedules(self.home)
     }
 
+    pub(crate) fn resources(&self) -> &'a Arc<OnceLock<P::Resources>> {
+        <Home<P> as RuntimeHome<P>>::runtime_resources(self.home)
+    }
+
     /// The recovery epoch this open stamps under. Every reopen begins a later one.
     #[inline]
     pub fn recovery_epoch(&self) -> worth_id::RecoveryEpoch {
@@ -51,7 +55,7 @@ impl<'a, P> OpsHome<'a, P> {
 
     /// Whether `other` is a handle on this same open of the home.
     #[inline]
-    pub fn is_same_open<O>(&self, other: &Home<O>) -> bool {
+    pub fn is_same_open<O: ProgramScope>(&self, other: &Home<O>) -> bool {
         Arc::ptr_eq(
             self.core(),
             <Home<O> as RuntimeHome<O>>::runtime_core(other),

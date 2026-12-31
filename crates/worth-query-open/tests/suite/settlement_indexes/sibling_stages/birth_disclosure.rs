@@ -19,12 +19,26 @@ pub struct SetPrice {}
 #[worth(name ="schedule.confirm",subject=Inspection,output=i64,rank=Booking::POSITION,owner=Booking::TRACK,reads(Inspection::TIME))]
 pub struct Confirm;
 
+#[worth_query_host::action(name = "schedule.calendar.insert_price", writes(Price))]
+pub fn insert_price(
+    d: &mut worth_query_host::Draft<'_, Calendar, InsertPrice>,
+    scope: Option<u64>,
+    fee: u64,
+) -> Result<worth_query_decl::EntityRef<Price>, worth_query_host::Error> {
+    match scope {
+        Some(s) => d
+            .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(s))
+            .insert(Price { fee }),
+        None => d.insert(Price { fee }),
+    }
+}
+
 worth_program! {
     pub struct Calendar;
     name: "schedule.calendar",
 
 
-    declare: [Track, Booking, Inspection, Span, Price, Split, Confirm, Edit, SetPrice, Checks],
+    declare: [Track, Booking, Inspection, Span, Price, Split, Confirm, Edit, SetPrice, Checks, InsertPrice],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -62,30 +76,37 @@ fn sample(
     );
     let s = home.session(owner)?;
     let (price, _) = s
-        .act(Run::fresh(owner, SetPrice {}), |d, _| {
-            d.insert(Price { fee })
-        })?
+        .act(Run::fresh(InsertPrice { scope: None, fee }))?
         .executed()?;
-    let (prior, _) = s
-        .act(Run::fresh(owner, Edit {}), |d, _| {
-            d.insert(Track {
-                calendar: 0,
-                support: 1,
-            })
-        })?
+    let (out, _) = s
+        .act(Run::fresh(Edit::one(TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 0,
+            support: 1,
+        })))?
         .executed()?;
+    let prior = out.tracks[0];
     let hidden = if extra {
         Some(
-            s.act(Run::fresh(owner, Edit {}), |d, _| {
-                d.in_scope(private);
-                let track = d.insert(Track {
+            s.act(Run::fresh(Edit::ops(vec![
+                TimetableOp::InsertTrack {
+                    scope: Some(private.get()),
                     calendar: 2,
                     support: 1,
-                })?;
-                d.insert(marker(track, 1, 0.1))
-            })?
+                },
+                TimetableOp::InsertBookingOnTrack {
+                    track_idx: 0,
+                    scope: Some(private.get()),
+                    position: 1,
+                    start: 10,
+                    end: 10,
+                    area: area(0.1),
+                    marker: true,
+                },
+            ])))?
             .executed()?
-            .0,
+            .0
+            .bookings[0],
         )
     } else {
         None
@@ -98,15 +119,17 @@ fn sample(
     }
     let s = home.session(owner)?;
     assert_eq!(s.pin()?.view(price)?.fee, Disclosed::Present(fee));
-    let ((track, booking), _) = s
-        .act(Run::fresh(owner, Edit {}), |d, _| {
-            let track = d.insert(Track {
+    let (out, _) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 1,
-            })?;
-            Ok((track, d.insert(marker(track, 1, 0.1))?))
-        })?
+            },
+            marker_on_op(0, 1, 0.1),
+        ])))?
         .executed()?;
+    let (track, booking) = (out.tracks[0], out.bookings[0]);
     assert_ne!(track, prior);
     let pin = home.session(viewer)?.pin()?;
     assert_eq!(pin.view(price)?.fee, Disclosed::Withheld);

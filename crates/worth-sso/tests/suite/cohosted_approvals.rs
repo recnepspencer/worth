@@ -10,11 +10,11 @@ use worth_query_decl::lowering::{
     ApprovalRule, ApprovalTrigger, BranchPolicyDecl, WorthBranchPolicy,
 };
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, QuorumExpr, RebacPolicy, Rights, ScopeKey,
-    WorthAction, WorthBranch, WorthEntity,
+    worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy, Rights,
+    ScopeKey, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
-    ApprovalDiscard, Grant, GrantTarget, Home, HomeId, PrincipalStatus, Run, Session, MAIN,
+    ApprovalDiscard, Draft, Grant, GrantTarget, Home, HomeId, PrincipalStatus, Run, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_sso::{FederatedSubject, RelyingParty};
@@ -25,18 +25,26 @@ pub struct Part {
     pub size: u32,
 }
 
-#[derive(WorthAction)]
-#[worth(name = "review.edit", writes(Part))]
-pub struct Edit {}
+#[worth_query_host::action(name = "review.edit", writes(Part))]
+pub fn edit(
+    d: &mut Draft<'_, App, Edit>,
+    size: u32,
+) -> Result<EntityRef<Part>, worth_query_host::Error> {
+    d.insert(Part { size })
+}
 
 const TEAMS: QuorumExpr = QuorumExpr::BranchGroups {
     distinct_signers: true,
     distinct_from_authors: true,
 };
 
-#[derive(WorthAction)]
-#[worth(name = "review.release", writes(Part), branch_quorum = TEAMS)]
-pub struct Release {}
+#[worth_query_host::action(name = "review.release", writes(Part), branch_quorum = TEAMS)]
+pub fn release(
+    d: &mut Draft<'_, App, Release>,
+    size: u32,
+) -> Result<EntityRef<Part>, worth_query_host::Error> {
+    d.insert(Part { size })
+}
 
 pub struct Review;
 impl ::worth_query_decl::__macro::WorthDeclaration for Review {
@@ -147,11 +155,7 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
     let source = local.branches().create("proposal")?;
     local.branches().switch(source)?;
     for size in [5, 6] {
-        local
-            .act(Run::fresh(local.principal(), Edit {}), |d, _| {
-                d.insert(Part { size })
-            })?
-            .executed()?;
+        local.act(Run::fresh(Edit { size }))?.executed()?;
     }
     let plan = lander
         .branches()

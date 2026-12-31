@@ -19,34 +19,30 @@ use worth_relational::{
 use worth_value::encode_column;
 
 impl<P: worth_query_decl::WorthProgram> Session<P> {
-    /// Bind the typed input to the typed subject on the current branch.
+    /// Bind the typed input to its declared `subject = field` on the current branch.
     #[inline]
-    pub fn plan_action<A: Approves>(
-        &self,
-        subject: EntityRef<<A::Case as WorthApprovalCase>::Subject>,
-        input: A,
-    ) -> Result<ActionPlan<A>, Error>
+    pub fn plan_action<A: Approves>(&self, input: A) -> Result<ActionPlan<A>, Error>
     where
         P: Declares<Action, A>,
     {
+        let subject = input.subject(self.principal());
         self.inner.plan_action::<A>(subject, input)
     }
     /// Review a declared action against the whole source contribution.
-    /// The row is the anchor for the action's declared ability, if any.
+    /// The action's declared subject is the anchor for its required ability, if any.
     #[inline]
     pub(crate) fn plan_branch_action_inner<A: WorthAction<Basis = Latest> + WorthRow>(
         &self,
         source: crate::BranchId,
-        subject: impl Into<A::Subject>,
         input: A,
         intent: &crate::BranchIntent,
     ) -> Result<ActionPlan<A>, Error>
     where
         P: Declares<Action, A>,
-        A::Subject: Into<EntityId>,
     {
+        let subject = input.subject(self.principal());
         self.inner
-            .plan_branch_action::<A>(source, subject.into(), input, intent)
+            .plan_branch_action::<A>(source, subject, input, intent)
     }
     #[inline]
     pub(super) fn bind_action(

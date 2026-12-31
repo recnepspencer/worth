@@ -18,7 +18,7 @@ pub(super) fn appraised(home: &Home<Mill>, pin: &PinnedSnapshot<Mill>, ids: &[Id
 }
 
 /// A home whose main is open, with a branch to land from.
-pub(super) struct World<P = Mill> {
+pub(super) struct World<P: worth_query_decl::lowering::ProgramScope = Mill> {
     pub(super) disk: RamDisk,
     pub(super) home: Home<P>,
     pub(super) maker: Session<P>,
@@ -78,9 +78,14 @@ where
     }
 
     pub(super) fn set(&self, branch: BranchId, at: usize, side: i64) {
-        cut(&self.maker, branch, |d| {
-            d.set(self.ids[at], Blank::SIDE, side)
-        });
+        cut(
+            &self.maker,
+            branch,
+            vec![CutOp::SetBlankSide {
+                blank: self.ids[at],
+                side,
+            }],
+        );
     }
 
     /// The home closed and opened again, with nothing of it in memory.

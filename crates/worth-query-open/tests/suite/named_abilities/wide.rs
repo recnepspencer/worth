@@ -101,13 +101,28 @@ pub struct Dossier {
 #[worth(name = "wide.file", writes(Dossier))]
 pub struct File {}
 
+#[worth_query_host::action(name = "wide.insert_dossier", writes(Dossier))]
+pub fn insert_dossier(
+    d: &mut worth_query_host::Draft<'_, Archive, InsertDossier>,
+    scope: Option<u64>,
+    low: i64,
+    high: i64,
+) -> Result<worth_query_decl::EntityRef<Dossier>, worth_query_host::Error> {
+    match scope {
+        Some(s) => d
+            .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(s))
+            .insert(Dossier { low, high }),
+        None => d.insert(Dossier { low, high }),
+    }
+}
+
 worth_program! {
     pub struct Archive;
     name: "wide",
 
 
 
-    declare: [Dossier, Wide, File],
+    declare: [Dossier, Wide, File, InsertDossier],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -140,9 +155,11 @@ fn seventy_named_abilities_grant_deny_disclose_revoke_and_reopen() {
     let (row, _) = home
         .session(keeper)
         .unwrap()
-        .act(Run::fresh(keeper, File {}), |w, _| {
-            w.insert(Dossier { low: 1, high: 2 })
-        })
+        .act(Run::fresh(InsertDossier {
+            scope: None,
+            low: 1,
+            high: 2,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let scope = GrantTarget::Scope(SCOPE);

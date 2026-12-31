@@ -59,9 +59,12 @@ fn a_rewritten_request_does_not_keep_the_holders_of_its_first_parent() {
     let before = standing(&s);
     watch.set(before[&4].0).unwrap();
     // Subscribe the raise to `p`.
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(members[0], Member::PEGS, text("watch"))
-    })
+    s.act(Run::fresh(Edit {
+        op: ClaimEditOp::SetPegs {
+            member: members[0],
+            pegs: text("watch"),
+        },
+    }))
     .and_then(Acted::executed)
     .unwrap();
     advance(&s, who, &members, 3);

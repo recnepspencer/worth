@@ -14,7 +14,7 @@ fn a_path_or_pair_callback_that_hides_its_overcharge_ends_the_preview() {
     let skid = Skid::build(&disk, &APART);
     let (fork, moved) = skid.closer_stations(&APART);
     let motor = [1, 1, 0];
-    edit(&skid.integrator, |d| stand(d, skid.motor, motor));
+    stand(&skid.integrator, skid.motor, motor);
     let who = skid.integrator.principal();
     let Skid {
         home, integrator, ..

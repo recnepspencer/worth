@@ -155,15 +155,24 @@ impl<C> ProducerReads<'_, C> {
     >(
         &mut self,
         from: EntityRef<R::From>,
-        key: &[u8],
+        key: &E::Key,
         field: FieldRef<E, T, I>,
     ) -> Result<Option<T>, ProducerStop>
     where
+        E::Key: d::lowering::WorthKey,
         C: d::lowering::ReadsLinked<(R, E, ()), I>,
     {
         let input = ProducerDecl::linked_keyed::<R, E, T, I>(field);
+        let encoded = match d::lowering::WorthKey::encode_key(key) {
+            Ok(encoded) => encoded,
+            Err(_) => {
+                return self.call(Op::link(&input), Some(from.id()), |_| {
+                    Err(ProducerDefect::Codec.into())
+                });
+            }
+        };
         self.ordinary(Op::link(&input), Some(from.id()), |r| {
-            r.linked::<R, T>(from, input, true, Some(key))
+            r.linked::<R, T>(from, input, true, Some(encoded.as_bytes()))
         })
     }
 }

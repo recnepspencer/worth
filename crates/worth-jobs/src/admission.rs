@@ -3,38 +3,91 @@
 //! retried by the effect ledger, with no loop of its own. The body decodes
 //! within the provider's budget; a reply must name an outbound webhook
 //! this home sent; and the event lands in one commit of the provider's
-//! action as its integration principal, which re-reads the inbox entry and
-//! its subject's cursor: a delivery already settled lands nothing, one at
-//! or below the cursor is marked superseded and leaves domain state alone,
-//! and a higher sequence landing meanwhile moves what the commit read, so
-//! it runs again and is superseded rather than clobbering the newer state.
-//! A reply is recorded against the outbound webhook it answers in that
-//! same commit, so only an admitted reply confirms its effect: one whose
-//! integration principal's authority does not stand records nothing.
-//! A staged provider's event lands in two commits, as
-//! [`crate::inbox_quarantine`] tells; with every intake of its policy open
-//! the delivery stays accepted and its admission effect is retried.
+//! installed action as its integration principal, which re-reads the inbox
+//! entry and its subject's cursor.
 use worth_query_decl::lowering::{Action, Declares, Effect, WorthAction, Writes};
-use worth_query_host::{BranchId, Draft, RefusalKind, Run};
+use worth_query_decl::PurposeId;
+use worth_query_host::{BranchId, Draft, GrantTarget, InstalledAction, RefusalKind, Run};
 use worth_query_ops::{
-    DriverOutcome, HomeWorkerBuilder, IdempotencyKey, OpsHome, ReconcileOutcome,
+    DriverOutcome, HomeWorkerBuilder, IdempotencyKey, OpsDraftExt, OpsHome, ReconcileOutcome,
 };
-use worth_value::decode_admitted;
+use worth_value::{decode_admitted, DecodeBudget};
 
 use crate::inbox::{
-    cursor_key, Correlation, ExternalCursor, InboxKey, InboxStatus, RejectReason, WebhookInbox,
-    WebhookReply,
+    cursor_key, decode_entity, Correlation, ExternalCursor, InboxKey, InboxStatus, RejectReason,
+    WebhookAdmitOutput, WebhookDelivery, WebhookInbox, WebhookReply, OP_APPEND,
+    OP_RECORD_QUARANTINED, OP_REJECT,
 };
-use crate::ingress::{Mount, WebhookMount};
+use crate::ingress::{Mount, WebhookMount, EVENT_DEPTH, EVENT_ITEMS};
 use crate::outbound::outbound_event;
 use crate::webhook::{InboxDelivery, WebhookProgram, WorthWebhook};
+use crate::wire::ProviderId;
 use crate::{AppendWebhook, Error};
+
+/// Execute a direct (`Latest`) webhook delivery inside provider `H`'s installed
+/// `#[worth_query_host::action]` function.
+pub fn admit_direct<H>(
+    d: &mut Draft<'_, H::Program, H::Admit>,
+    delivery: WebhookDelivery,
+) -> Result<WebhookAdmitOutput, Error>
+where
+    H: WorthWebhook,
+    H::Program: WebhookProgram,
+{
+    let key_bytes: [u8; 32] = delivery
+        .inbox
+        .as_bytes()
+        .try_into()
+        .map_err(|_| Error::Corrupt)?;
+    let key = InboxKey::from_bytes(key_bytes);
+    if delivery.provider.as_str() != H::PROVIDER {
+        return Err(Error::Corrupt);
+    }
+    let inbox = d
+        .record::<WebhookInbox>(&delivery.inbox)?
+        .ok_or(Error::UnknownWebhook)?;
+    if inbox.provider() != H::PROVIDER {
+        return Err(Error::Corrupt);
+    }
+    if !inbox.is_accepted() {
+        return Ok(WebhookAdmitOutput((inbox.status()?, None)));
+    }
+    let max_body = usize::try_from(delivery.max_body_bytes).map_err(|_| Error::Corrupt)?;
+    let budget = DecodeBudget::new(max_body, EVENT_DEPTH, EVENT_ITEMS);
+    let event = decode_admitted::<H::Event>(inbox.body(), budget).map_err(|_| Error::Corrupt)?;
+    let provider = ProviderId::new(H::PROVIDER)?;
+    let version = H::version(&event);
+    let (cursor, cursor_at) = cursor_key(provider, &version.subject)?;
+    let reads = Reads {
+        key,
+        inbox_at: delivery.inbox.clone(),
+        cursor,
+        cursor_at,
+        seq: version.seq,
+    };
+    let expected_reply = H::correlation(&event);
+    let delivery_reply = delivery.reply()?;
+    if delivery_reply != expected_reply {
+        return Err(Error::Corrupt);
+    }
+    let reply = expected_reply;
+    let seen = d
+        .record::<ExternalCursor>(&reads.cursor_at)?
+        .map(|c| c.last_seq());
+    let landed = match seen.filter(|&seen| reads.seq <= seen) {
+        Some(seen) => supersede(d, inbox, seen)?,
+        None => {
+            H::admit(d, &event)?;
+            book(d, inbox, (&reads, reply), None)?
+        }
+    };
+    Ok(WebhookAdmitOutput(landed))
+}
 
 impl<P, H, V> WebhookMount<P, H, V>
 where
     P: WebhookProgram + Declares<Action, H::Admit> + Declares<Effect, InboxDelivery<H>>,
-    H: WorthWebhook,
-    H::Admit: Writes<WebhookInbox> + Writes<ExternalCursor> + Writes<WebhookReply>,
+    H: WorthWebhook<Program = P>,
     V: Send + Sync + 'static,
 {
     /// Admits the delivery under `key`, once, and answers where it stands.
@@ -59,12 +112,6 @@ where
                 Err(error) => Err(error.into()),
             })
             .on_reconcile::<InboxDelivery<H>>(move |_, delivery| {
-                // An entry still accepted landed nothing on `MAIN`, and a
-                // staged event already on its intake is not written again,
-                // so sending it again is safe. For settled replies, replay
-                // the durable outbound-effect confirmation before confirming
-                // the inbox delivery itself so a crash between admission and
-                // confirmation never leaves a probe-exhausted effect parked.
                 let key = delivery.key();
                 match probes.0.reconcile_entry(key)? {
                     InboxStatus::Accepted => Ok(ReconcileOutcome::ProvenNotExecuted),
@@ -84,8 +131,7 @@ pub(crate) type Landed = (InboxStatus, Option<u64>);
 impl<P, H, V> Mount<P, H, V>
 where
     P: WebhookProgram + Declares<Action, H::Admit>,
-    H: WorthWebhook,
-    H::Admit: Writes<WebhookInbox> + Writes<ExternalCursor> + Writes<WebhookReply>,
+    H: WorthWebhook<Program = P>,
 {
     fn admit(&self, key: InboxKey) -> Result<InboxStatus, Error> {
         let entry = self.entry(key)?;
@@ -110,7 +156,7 @@ where
                 let digest = InboxKey::of_content(self.provider, entry.body()).to_bytes();
                 self.quarantine(policy, key, &event, digest, reply)
             }
-            None => self.land(key, &event, reply),
+            None => self.land(key, reply),
         };
         match landed {
             Ok((status, seen)) => {
@@ -158,8 +204,6 @@ where
         let Some(correlation) = entry.reply_correlation()? else {
             return Ok(());
         };
-        // Admission proved the pair, so one that no longer resolves is a
-        // fault to report, never a reply to acknowledge unconfirmed.
         let record = OpsHome::new(&self.home).effect(correlation.effect)?;
         let idempotency = record.intent().key(self.home.home_id());
         if outbound_event(&idempotency) != correlation.event {
@@ -169,32 +213,18 @@ where
     }
 
     /// The admission commit on `MAIN`, as the integration principal acting
-    /// for the provider's purpose. An admitted reply records, once, that it
-    /// answered the outbound webhook with `reply`.
-    fn land(
-        &self,
-        key: InboxKey,
-        event: &H::Event,
-        reply: Option<Correlation>,
-    ) -> Result<Landed, Error> {
-        let reads = self.reads(key, event)?;
+    /// for the provider's purpose.
+    fn land(&self, key: InboxKey, reply: Option<Correlation>) -> Result<Landed, Error> {
         let session = self
             .home
             .session(self.integration)?
             .with_purpose(Some(H::PURPOSE));
-        let acted =
-            <<H::Admit as WorthAction>::Basis as crate::basis::AdmissionBasis<H::Admit>>::direct(
-                &session,
-                |d| match opened(d, &reads)? {
-                    Opened::Owed(inbox) => {
-                        (self.admit)(d, event)?;
-                        book(d, inbox, (&reads, reply), None)
-                    }
-                    Opened::Stale(inbox, seen) => supersede(d, inbox, seen),
-                    Opened::Settled(status) => Ok((status, None)),
-                },
-            )?;
-        Ok(acted.executed()?.0)
+        let delivery = WebhookDelivery::direct(key, self.provider, self.max_body, reply)?;
+        let acted = <<H::Admit as WorthAction>::Basis as crate::basis::AdmissionBasis<
+            P,
+            H::Admit,
+        >>::direct(&session, H::action(delivery))?;
+        Ok(acted.executed()?.0 .0)
     }
 
     /// What an admission commit of the delivery under `key` reads.
@@ -214,10 +244,10 @@ where
 /// The records an admission commit reads, and the event's sequence.
 pub(crate) struct Reads {
     pub key: InboxKey,
-    inbox_at: worth_query_decl::InlineBytes<32>,
-    cursor: [u8; 32],
-    cursor_at: worth_query_decl::InlineBytes<32>,
-    seq: u64,
+    pub(crate) inbox_at: worth_query_decl::InlineBytes<32>,
+    pub(crate) cursor: [u8; 32],
+    pub(crate) cursor_at: worth_query_decl::InlineBytes<32>,
+    pub(crate) seq: u64,
 }
 
 /// Where an admission commit finds its delivery.
@@ -296,21 +326,8 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
     /// is still owed; answers where it stands.
     fn reject(&self, key: InboxKey, reason: RejectReason) -> Result<InboxStatus, Error> {
         let session = self.home.session(self.ingress)?;
-        let at = key.key()?;
-        let acted = session.try_act::<_, _, Error>(
-            Run::fresh(self.ingress, AppendWebhook {}),
-            |d, _| {
-                let mut inbox = d
-                    .record::<WebhookInbox>(&at)?
-                    .ok_or(Error::UnknownWebhook)?;
-                if inbox.is_accepted() {
-                    inbox.reject(reason);
-                    d.put_record(inbox.clone())?;
-                }
-                inbox.status()
-            },
-        )?;
-        Ok(acted.executed()?.0)
+        let acted = session.act(Run::fresh(AppendWebhook::reject(key, reason)?))?;
+        Ok(acted.executed()?.0 .0)
     }
 
     /// Whether `correlation` names an outbound webhook this home sent: its
@@ -334,5 +351,94 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
     fn confirm_effect(&self, effect: u64, key: &IdempotencyKey) -> Result<(), Error> {
         OpsHome::new(&self.home).confirm_effect(effect, key)?;
         Ok(())
+    }
+}
+
+impl<P: WebhookProgram> InstalledAction<P> for AppendWebhook {
+    type Output = Landed;
+    type Refusal = Error;
+
+    fn apply(
+        d: &mut Draft<'_, P, Self>,
+        input: Self,
+        _: &P::Resources,
+    ) -> Result<Self::Output, Self::Refusal> {
+        let key_bytes: [u8; 32] = input
+            .key
+            .as_bytes()
+            .try_into()
+            .map_err(|_| Error::Corrupt)?;
+        let key = InboxKey::from_bytes(key_bytes);
+        match input.kind {
+            OP_APPEND => {
+                if d.record::<WebhookInbox>(&input.key)?.is_some() {
+                    return Ok((InboxStatus::Deduplicated, None));
+                }
+                let provider = input.provider.ok_or(Error::Corrupt)?;
+                let body = input.body.ok_or(Error::Corrupt)?;
+                d.put_record(WebhookInbox::accepted_named(
+                    key,
+                    provider,
+                    d.now()?,
+                    body.as_bytes(),
+                )?)?;
+                let payload = crate::webhook::encode_inbox_delivery(key_bytes)?;
+                d.send_declared_effect(input.destination, input.operation, payload)?;
+                Ok((InboxStatus::Accepted, None))
+            }
+            OP_REJECT => {
+                let reason = RejectReason::from_code(input.reason).ok_or(Error::Corrupt)?;
+                let mut inbox = d
+                    .record::<WebhookInbox>(&input.key)?
+                    .ok_or(Error::UnknownWebhook)?;
+                if inbox.is_accepted() {
+                    inbox.reject(reason);
+                    d.put_record(inbox.clone())?;
+                }
+                Ok((inbox.status()?, None))
+            }
+            OP_RECORD_QUARANTINED => {
+                let cursor_inline = input.cursor.ok_or(Error::Corrupt)?;
+                let cursor: [u8; 32] = cursor_inline
+                    .as_bytes()
+                    .try_into()
+                    .map_err(|_| Error::Corrupt)?;
+                let reads = Reads {
+                    key,
+                    inbox_at: input.key,
+                    cursor,
+                    cursor_at: cursor_inline,
+                    seq: input.seq,
+                };
+                let reply = match (input.reply_effect, input.reply_event) {
+                    (Some(effect), Some(ev)) => Some(Correlation {
+                        effect,
+                        event: ev.as_bytes().try_into().map_err(|_| Error::Corrupt)?,
+                    }),
+                    (None, None) => None,
+                    _ => return Err(Error::Corrupt),
+                };
+                let integration = decode_entity(&input.integration.ok_or(Error::Corrupt)?)?;
+                let agent = decode_entity(&input.intake_agent.ok_or(Error::Corrupt)?)?;
+                let branch = BranchId::new(input.intake_branch.ok_or(Error::Corrupt)?);
+                let grant = decode_entity(&input.intake_grant.ok_or(Error::Corrupt)?)?;
+                let purpose = PurposeId::new(input.purpose.ok_or(Error::Corrupt)?);
+                match opened(d, &reads)? {
+                    Opened::Owed(inbox) => {
+                        d.require(worth_query_host::Precondition::PrincipalActive(integration))?;
+                        d.require(worth_query_host::Precondition::GrantStands {
+                            subject: agent,
+                            target: GrantTarget::Branch(branch),
+                            grant,
+                            purpose: Some(purpose),
+                        })?;
+                        book(d, inbox, (&reads, reply), Some(branch))
+                    }
+                    Opened::Stale(inbox, seen) => supersede(d, inbox, seen),
+                    Opened::Settled(status) => Ok((status, None)),
+                }
+            }
+            _ => Err(Error::Corrupt),
+        }
     }
 }

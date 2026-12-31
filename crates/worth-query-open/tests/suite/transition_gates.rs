@@ -11,10 +11,11 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, Landing, Principal,
-    RebacPolicy, RefMove, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthEntity,
+    RebacPolicy, RefMove, Scope, ScopeRows, Violation, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
-    Acted, Error, GrantTarget, Home, RefusalKind, Run, Session, SnapshotRead, MAIN,
+    Acted, Draft, Error, GrantTarget, Home, InstalledAction, RefusalKind, Run, Session,
+    SnapshotRead, MAIN,
 };
 use worth_query_ops::OpsSessionBranchesExt;
 
@@ -124,16 +125,51 @@ impl WorthBranchPolicy for Reviewed {
 #[worth(name = "main", policy = Reviewed)]
 pub struct Main;
 
-#[derive(WorthAction)]
-#[worth(name = "review.edit", writes(Doc))]
-pub struct ReviewEdit {}
+#[worth_query_host::action(name = "review.insert_doc", writes(Doc))]
+pub fn insert_doc(
+    w: &mut Draft<'_, Reviews, InsertDoc>,
+    title: BoundedString<32>,
+    state: i64,
+    submitted_by: Principal,
+    budget: i64,
+) -> Result<EntityRef<Doc>, Error> {
+    w.insert(Doc {
+        title,
+        state,
+        submitted_by,
+        budget,
+    })
+}
+
+#[worth_query_host::action(name = "review.set_doc_state", writes(Doc))]
+pub fn set_doc_state(
+    w: &mut Draft<'_, Reviews, SetDocState>,
+    doc: EntityRef<Doc>,
+    state: i64,
+) -> Result<(), Error> {
+    w.set(doc, Doc::STATE, state)
+}
+
+#[worth_query_host::action(name = "review.set_doc_title", writes(Doc))]
+pub fn set_doc_title(
+    w: &mut Draft<'_, Reviews, SetDocTitle>,
+    doc: EntityRef<Doc>,
+    title: BoundedString<32>,
+) -> Result<(), Error> {
+    w.set(doc, Doc::TITLE, title)
+}
+
+#[worth_query_host::action(name = "review.delete_doc", writes(Doc))]
+pub fn delete_doc(w: &mut Draft<'_, Reviews, DeleteDoc>, doc: EntityRef<Doc>) -> Result<(), Error> {
+    w.delete(doc)
+}
 
 worth_program! {
     pub struct Reviews;
     name: "review",
 
 
-    declare: [Reviewed, Main, Doc, ReviewEdit],
+    declare: [Reviewed, Main, Doc, InsertDoc, SetDocState, SetDocTitle, DeleteDoc],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -160,15 +196,14 @@ fn member(home: &Home<Reviews>, name: &str, abilities: &[Ability]) -> Session<Re
     home.session(who).unwrap()
 }
 
-fn edit<R>(
-    session: &Session<Reviews>,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Reviews, ReviewEdit>) -> Result<R, Error>,
-) -> Result<R, Error> {
+fn act<A>(session: &Session<Reviews>, input: A) -> Result<A::Output, Error>
+where
+    Reviews: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
+    A: InstalledAction<Reviews, Refusal = Error>
+        + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
+{
     session
-        .act(
-            Run::fresh(session.principal(), ReviewEdit {}),
-            |draft, _| write(draft),
-        )
+        .act(Run::fresh(input))
         .and_then(Acted::executed)
         .map(|(answer, _)| answer)
 }
@@ -176,20 +211,21 @@ fn edit<R>(
 /// A document `session` submits, with a sensitive budget the author
 /// never reads.
 fn submit(session: &Session<Reviews>, budget: i64) -> EntityRef<Doc> {
-    let submitted_by = Principal::new(session.principal());
-    edit(session, |w| {
-        w.insert(Doc {
+    let submitted_by = Principal::new(session.principal()).unwrap();
+    act(
+        session,
+        InsertDoc {
             title: text("spec"),
             state: SUBMITTED,
             submitted_by,
             budget,
-        })
-    })
+        },
+    )
     .unwrap()
 }
 
 fn set_state(session: &Session<Reviews>, doc: EntityRef<Doc>, state: i64) -> Result<(), Error> {
-    edit(session, |w| w.set(doc, Doc::STATE, state))
+    act(session, SetDocState { doc, state })
 }
 
 /// The complete public refusal, including any declared reason.
@@ -219,7 +255,14 @@ fn an_approval_is_taken_back_only_by_a_revert_or_an_undo() {
     assert_eq!(reopen.gate().map(|g| g.gate()), Some(STAYS.id()));
     assert_eq!(reopen.spec().gate_reason, Some("reopen"));
     // A title edit leaves the state as it stood: the gate lets it land.
-    edit(&alice, |w| w.set(doc, Doc::TITLE, text("spec v2"))).unwrap();
+    act(
+        &alice,
+        SetDocTitle {
+            doc,
+            title: text("spec v2"),
+        },
+    )
+    .unwrap();
     let feature = alice.branches().create("feature").unwrap();
     alice.branches().switch(feature).unwrap();
     set_state(&alice, doc, DRAFT).unwrap();
@@ -260,32 +303,26 @@ fn an_approved_document_is_deleted_only_by_an_undo() {
     let (alice, bob) = (member(&home, "alice", AUTHOR), member(&home, "bob", AUTHOR));
     let doc = submit(&alice, 10);
     set_state(&bob, doc, APPROVED).unwrap();
-    let deletion = edit(&alice, |w| w.delete(doc)).unwrap_err();
+    let deletion = act(&alice, DeleteDoc { doc }).unwrap_err();
     assert_eq!(deletion.gate().map(|g| g.gate()), Some(STAYS.id()));
     assert_eq!(deletion.spec().gate_reason, Some("delete"));
     assert!(alice.pin().unwrap().exists(doc).unwrap());
     // A document never approved is deleted freely, by every gate.
     let unapproved = submit(&alice, 10);
-    edit(&alice, |w| w.delete(unapproved)).unwrap();
+    act(&alice, DeleteDoc { doc: unapproved }).unwrap();
     // Alice files a document Bob submitted, approved; her undo deletes it.
-    let filed = Doc {
-        title: text("filed"),
-        state: APPROVED,
-        submitted_by: Principal::new(bob.principal()),
-        budget: 0,
-    };
-    let filed = edit(&alice, |w| w.insert(filed.clone_doc())).unwrap();
+    let filed = act(
+        &alice,
+        InsertDoc {
+            title: text("filed"),
+            state: APPROVED,
+            submitted_by: Principal::new(bob.principal()).unwrap(),
+            budget: 0,
+        },
+    )
+    .unwrap();
     alice.history().undo(&alice.branch_head().unwrap()).unwrap();
     assert!(!alice.pin().unwrap().exists(filed).unwrap());
-}
-
-impl Doc {
-    fn clone_doc(&self) -> Self {
-        Self {
-            title: self.title.clone(),
-            ..*self
-        }
-    }
 }
 
 #[test]
@@ -296,7 +333,14 @@ fn a_document_is_approved_only_by_another_than_its_submitter() {
     refused_by(set_state(&alice, doc, APPROVED), FOUR_EYES);
     set_state(&bob, doc, APPROVED).unwrap();
     // Approved already: the submitter's later edit approves nothing.
-    edit(&alice, |w| w.set(doc, Doc::TITLE, text("spec v2"))).unwrap();
+    act(
+        &alice,
+        SetDocTitle {
+            doc,
+            title: text("spec v2"),
+        },
+    )
+    .unwrap();
     // Bob's own submission, approved by alice, lands.
     let own = submit(&bob, 10);
     set_state(&alice, own, APPROVED).unwrap();

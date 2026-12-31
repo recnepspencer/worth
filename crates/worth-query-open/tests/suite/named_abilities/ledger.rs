@@ -14,8 +14,9 @@ pub enum Payroll {
 pub mod before {
     use super::Payroll;
     use worth_query_decl::{
-        worth_program, BranchAuthorization, RebacPolicy, WorthAbilities, WorthAction, WorthEntity,
+        worth_program, BranchAuthorization, EntityId, RebacPolicy, WorthAbilities, WorthEntity,
     };
+    use worth_query_host::{Draft, Error};
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
     #[worth(name = "ledger.abilities")]
@@ -39,9 +40,17 @@ pub mod before {
         pub salary: i64,
     }
 
-    #[derive(WorthAction)]
-    #[worth(name = "ledger.keep", writes(Slip, Payslip))]
-    pub struct Keep {}
+    #[worth_query_host::action(name = "ledger.keep", writes(Slip, Payslip))]
+    pub fn keep(
+        w: &mut Draft<'_, Books, Keep>,
+        amount: i64,
+        note: i64,
+        salary: i64,
+    ) -> Result<(EntityId, EntityId), Error> {
+        let slip = w.insert(Slip { amount, note })?;
+        let payslip = w.insert(Payslip { salary })?;
+        Ok((slip.id(), payslip.id()))
+    }
 
     worth_program! {
         pub struct Books;
@@ -57,8 +66,9 @@ pub mod before {
 pub mod after {
     use super::Payroll;
     use worth_query_decl::{
-        worth_program, BranchAuthorization, RebacPolicy, WorthAbilities, WorthAction, WorthEntity,
+        worth_program, BranchAuthorization, EntityId, RebacPolicy, WorthAbilities, WorthEntity,
     };
+    use worth_query_host::{Draft, Error};
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
     #[worth(name = "ledger.abilities")]
@@ -83,9 +93,17 @@ pub mod after {
         pub salary: i64,
     }
 
-    #[derive(WorthAction)]
-    #[worth(name = "ledger.keep", writes(Slip, Payslip))]
-    pub struct Keep {}
+    #[worth_query_host::action(name = "ledger.keep", writes(Slip, Payslip))]
+    pub fn keep(
+        w: &mut Draft<'_, Books, Keep>,
+        amount: i64,
+        note: i64,
+        salary: i64,
+    ) -> Result<(EntityId, EntityId), Error> {
+        let slip = w.insert(Slip { amount, note })?;
+        let payslip = w.insert(Payslip { salary })?;
+        Ok((slip.id(), payslip.id()))
+    }
 
     worth_program! {
         pub struct Books;

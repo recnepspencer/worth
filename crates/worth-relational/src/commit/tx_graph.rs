@@ -129,6 +129,37 @@ impl Tx {
         crate::rows::targets(&mut self.rows, from, relation)
     }
 
+    /// The complete set of authored entities and identified edge rows that
+    /// deleting `entity` will erase via owned-child and `on_delete = cascade`
+    /// rules, without mutating the transaction.
+    pub fn deletion_closure(&mut self, entity: EntityId) -> Result<Vec<EntityId>, Error> {
+        self.schema.require_authored(entity.table())?;
+        self.follow_written_edges()?;
+        let preview = self.previewer.as_ref();
+        let mut doomed = deletion_set(&self.schema, &mut self.rows, entity, preview)?;
+        let mut at = 0;
+        while let Some(member) = doomed.get(at).copied() {
+            for edge in incident(&mut self.rows, member)? {
+                let identified = self.schema.relation(edge.kind).ok();
+                let other = if edge.from == member {
+                    edge.to
+                } else {
+                    edge.from
+                };
+                if identified.is_some_and(|decl| decl.identified().is_some())
+                    && preview_sees(self.previewer.as_ref(), other)?
+                    && let Some(row) = edge.row(&mut self.rows)?
+                    && preview_sees(self.previewer.as_ref(), row)?
+                    && !doomed.contains(&row)
+                {
+                    doomed.push(row);
+                }
+            }
+            at += 1;
+        }
+        Ok(doomed)
+    }
+
     /// Deletes `entity` with everything its delete rules take along, and
     /// the row each identified edge of a deleted entity follows; returns
     /// the deleted entities, `entity` first.
@@ -302,6 +333,9 @@ impl super::FieldWrites<'_> {
     }
     pub fn delete(&mut self, entity: EntityId) -> Result<(), Error> {
         self.tx.delete(entity).map(drop)
+    }
+    pub fn deletion_closure(&mut self, entity: EntityId) -> Result<Vec<EntityId>, Error> {
+        self.tx.deletion_closure(entity)
     }
 }
 

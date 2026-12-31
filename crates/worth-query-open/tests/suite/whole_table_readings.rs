@@ -5,20 +5,37 @@
 use crate::suite::one_job::AskOnce;
 use worth_query_host::{Acted, Run};
 
-use super::fixture::{editor_home, observed, part, Count, Edit, Memo, Part, PartCount};
+use super::fixture::{editor_home, observed, text, CadOp, CadOps, Count, EditCad, Memo, PartCount};
 
 #[test]
 fn an_edit_of_another_row_moves_only_the_answer_that_read_the_table() {
     let (home, editor) = editor_home();
-    let ([named, other], _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            Ok([
-                w.insert(part("named", 1, 0))?,
-                w.insert(part("other", 2, 0))?,
-            ])
-        })
+    let (res, _) = editor
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![
+                    CadOp::InsertPart {
+                        scope: None,
+                        name: text("named"),
+                        x: 1,
+                        y: 0,
+                        cost: None,
+                        notes: None,
+                    },
+                    CadOp::InsertPart {
+                        scope: None,
+                        name: text("other"),
+                        x: 2,
+                        y: 0,
+                        cost: None,
+                        notes: None,
+                    },
+                ],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let [named, other] = [res.parts[0], res.parts[1]];
     let read = |count: Count| {
         let pin = editor.pin().unwrap();
         observed(&home, || pin.once::<PartCount>(count).unwrap())
@@ -31,9 +48,7 @@ fn an_edit_of_another_row_moves_only_the_answer_that_read_the_table() {
     );
     let edit = |id, x| {
         editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.set(id, Part::X, x)
-            })
+            .act(Run::fresh(crate::suite::fixture::SetPartX { part: id, x }))
             .and_then(Acted::executed)
             .unwrap();
     };

@@ -97,24 +97,35 @@ type Id = EntityRef<Booking>;
 fn seed(home: &Home<Layout>, n: usize) -> (Session<Layout>, Vec<Id>, DerivedReport) {
     let who = principal(home, "editor", EDITOR);
     let s = home.session(who).unwrap();
-    let (ids, c) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let t = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            let mut ids = vec![d.insert(booking(t, 0, 3, 0, 0.))?];
-            for i in 0..n as i64 {
-                let mut row = booking(t, 1 + i as u64, i, -8 - i, 0.);
-                // A marker reserves its extent without consuming its predecessor.
-                row.marker = n == 3 && i == 1;
-                ids.push(d.insert(row)?);
-            }
-            Ok(ids)
-        })
+    let mut ops = vec![
+        TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 1,
+            support: 1,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 0,
+            start: 3,
+            end: 0,
+            area: area(0.),
+            marker: false,
+        },
+    ];
+    for i in 0..n as i64 {
+        ops.push(TimetableOp::InsertBookingOnLastTrack {
+            position: 1 + i as u64,
+            start: i,
+            end: -8 - i,
+            area: area(0.),
+            // A marker reserves its extent without consuming its predecessor.
+            marker: n == 3 && i == 1,
+        });
+    }
+    let (seeded, c) = s
+        .act(Run::fresh(Edit::ops(ops)))
         .and_then(Acted::executed)
         .unwrap();
-    (s, ids, c.derived())
+    (s, seeded.bookings, c.derived())
 }
 
 fn observe(s: &Session<Layout>, ids: &[Id]) -> [i64; 3] {
@@ -132,15 +143,18 @@ fn change(
     rotate: bool,
     active: bool,
 ) -> Result<DerivedReport, Error> {
-    let (_, c) = s
-        .act(Run::fresh(s.principal(), Edit {}), |d, _| {
-            if rotate {
-                d.set(origin, Booking::MARKER, active)
-            } else {
-                d.set(origin, Booking::START, if active { 1 } else { 3 })
-            }
-        })?
-        .executed()?;
+    let op = if rotate {
+        TimetableOp::SetBookingMarker {
+            booking: origin,
+            marker: active,
+        }
+    } else {
+        TimetableOp::SetBookingStart {
+            booking: origin,
+            start: if active { 1 } else { 3 },
+        }
+    };
+    let (_, c) = s.act(Run::fresh(Edit::one(op)))?.executed()?;
     Ok(c.derived())
 }
 

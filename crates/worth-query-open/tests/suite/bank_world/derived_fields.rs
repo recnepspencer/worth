@@ -5,45 +5,68 @@
 //! cent, so an edit moving it by less than half a cent stops at the field.
 
 use worth_query_decl::lowering::WorthAction;
-use worth_query_decl::{Ability, EntityRef, Rights};
+use worth_query_decl::{Ability, Decimal, EntityRef, Rights};
 use worth_query_host::{
-    Committed, DerivedReport, Draft, Error, Grant, GrantTarget, Run, Session, SnapshotRead,
+    DerivedReport, Draft, Error, Grant, GrantTarget, Run, Session, SnapshotRead,
 };
 use worth_query_ops::OpsCommittedExt;
 use worth_query_ops::OpsReadExt;
 
 use super::super::fixture::text;
 use super::program::{
-    account, act, decimal, home, member, open_account, open_hub, Account, Bank, Relabel,
-    SubAccount, Teller, NORTH, SOUTH, TELLER,
+    account, act, act_teller, decimal, home, member, open_account, open_hub, Account, Bank, BankOp,
+    ClearingHub, Customer, Relabel, RelabelOp, SubAccount, Teller, NORTH, SOUTH, TELLER,
 };
 
+#[worth_query_host::action(name = "bank.check_derived_draft_reads", writes(Account, SubAccount))]
+pub fn check_derived_draft_reads(
+    w: &mut Draft<'_, Bank, CheckDerivedDraftReads>,
+    customer: EntityRef<Customer>,
+    hub: EntityRef<ClearingHub>,
+    ada_account: EntityRef<Account>,
+) -> Result<(i64, Option<i64>, Decimal, i64), Error> {
+    w.in_scope(NORTH);
+    let id = w.insert(account(customer, hub, "bo"))?;
+    let inserted = w.get_row(id)?.unwrap().available_credit;
+    w.set(id, Account::CREDIT_LIMIT, 900)?;
+    w.add(id, Account::BALANCE, 50)?;
+    let edited = w.read_field(id, Account::AVAILABLE_CREDIT)?;
+    let sub = w.insert(SubAccount {
+        parent: id,
+        principal: decimal("1000"),
+        interest: decimal("0"),
+    })?;
+    w.set(id, Account::RATE, decimal("0.07"))?;
+    let interest = w.get_row(sub)?.unwrap().interest;
+    w.set(ada_account, Account::CREDIT_LIMIT, 1000)?;
+    let stored = w.get_row(ada_account)?.unwrap().available_credit;
+    Ok((inserted, edited, interest, stored))
+}
+
 /// Runs `A` once and answers what its commit's settlement did.
-fn settled<
-    A: WorthAction<Basis = worth_query_decl::lowering::Latest> + worth_query_decl::WorthEmptyAction,
->(
-    session: &Session<Bank>,
-    mut write: impl FnMut(&mut Draft<'_, Bank, A>) -> Result<(), Error>,
-) -> DerivedReport
+fn settled<A>(session: &Session<Bank>, action: A) -> DerivedReport
 where
+    A: worth_query_host::InstalledAction<Bank, Refusal = Error>
+        + WorthAction<Basis = worth_query_decl::lowering::Latest>,
     Bank: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
 {
-    let acted = session.act(Run::fresh(session.principal(), A::empty()), |draft, _| {
-        write(draft)
-    });
-    let (_, committed): ((), Committed) = acted.and_then(|a| a.executed()).unwrap();
+    let (_, committed) = session
+        .act(Run::fresh(action))
+        .and_then(|a| a.executed())
+        .unwrap();
     committed.derived()
 }
 
 fn sub_account(teller: &Session<Bank>, parent: EntityRef<Account>) -> EntityRef<SubAccount> {
-    let acted = teller.act(Run::fresh(teller.principal(), Teller {}), |w, _| {
-        w.insert(SubAccount {
+    act_teller(
+        teller,
+        [BankOp::InsertSubAccount {
             parent,
             principal: decimal("1000"),
-            interest: decimal("0"),
-        })
-    });
-    acted.and_then(|a| a.executed()).unwrap().0
+        }],
+    )
+    .unwrap()
+    .subs[0]
 }
 
 #[test]
@@ -63,16 +86,29 @@ fn available_credit_follows_its_limit_and_balance_and_nothing_else() {
     // Inserted with a placeholder: the commit computed it.
     assert_eq!(available(), 400);
 
-    let report = settled::<Teller>(&teller, |w| w.set(account, Account::CREDIT_LIMIT, 900));
+    let report = settled(
+        &teller,
+        Teller::ops([BankOp::SetAccountCreditLimit {
+            account,
+            credit_limit: 900,
+        }]),
+    );
     assert_eq!(available(), 800);
     assert_eq!(report.evaluated, 1, "{report:?}");
-    let report = settled::<Teller>(&teller, |w| w.add(account, Account::BALANCE, 50));
+    let report = settled(
+        &teller,
+        Teller::ops([BankOp::AddAccountBalance { account, delta: 50 }]),
+    );
     assert_eq!(available(), 750);
     assert_eq!(report.evaluated, 1, "{report:?}");
 
-    let report = settled::<Relabel>(&teller, |w| {
-        w.set(account, Account::LABEL, text("ada prime"))
-    });
+    let report = settled(
+        &teller,
+        Relabel::ops([RelabelOp::SetLabel {
+            account,
+            label: text("ada prime"),
+        }]),
+    );
     assert_eq!(
         report.evaluated, 0,
         "a relabel reads into no derived field: {report:?}"
@@ -88,24 +124,14 @@ fn an_attempt_reads_derived_fields_as_its_writes_leave_them() {
     let teller = member(&home, "teller", TELLER);
     let hub = open_hub(&teller);
     let ada = open_account(&teller, NORTH, hub, "ada");
-    let read = act::<Teller, _>(&teller, |w| {
-        w.in_scope(NORTH);
-        let id = w.insert(account(ada.customer, hub, "bo"))?;
-        let inserted = w.get_row(id)?.unwrap().available_credit;
-        w.set(id, Account::CREDIT_LIMIT, 900)?;
-        w.add(id, Account::BALANCE, 50)?;
-        let edited = w.read_field(id, Account::AVAILABLE_CREDIT)?;
-        let sub = w.insert(SubAccount {
-            parent: id,
-            principal: decimal("1000"),
-            interest: decimal("0"),
-        })?;
-        w.set(id, Account::RATE, decimal("0.07"))?;
-        let interest = w.get_row(sub)?.unwrap().interest;
-        w.set(ada.account, Account::CREDIT_LIMIT, 1000)?;
-        let stored = w.get_row(ada.account)?.unwrap().available_credit;
-        Ok((inserted, edited, interest, stored))
-    });
+    let read = act(
+        &teller,
+        CheckDerivedDraftReads {
+            customer: ada.customer,
+            hub,
+            ada_account: ada.account,
+        },
+    );
     assert_eq!(read.unwrap(), (400, Some(750), decimal("70.00"), 900));
 }
 
@@ -120,20 +146,36 @@ fn interest_reads_the_accounts_rate_and_stops_at_the_cent() {
     assert_eq!(interest(), decimal("50.00"));
 
     // 1000.004 * 0.05 = 50.0002, to the cent 50.00: evaluated, unchanged.
-    let report = settled::<Teller>(&teller, |w| {
-        w.set(sub, SubAccount::PRINCIPAL, decimal("1000.004"))
-    });
+    let report = settled(
+        &teller,
+        Teller::ops([BankOp::SetSubAccountPrincipal {
+            sub,
+            principal: decimal("1000.004"),
+        }]),
+    );
     assert_eq!((report.evaluated, report.cut_off), (1, 1), "{report:?}");
     assert_eq!(interest(), decimal("50.00"));
 
     // The account's rate is read across the class, through `parent`.
-    let report = settled::<Teller>(&teller, |w| w.set(account, Account::RATE, decimal("0.06")));
+    let report = settled(
+        &teller,
+        Teller::ops([BankOp::SetAccountRate {
+            account,
+            rate: decimal("0.06"),
+        }]),
+    );
     assert_eq!(interest(), decimal("60.00"));
     assert_eq!((report.evaluated, report.cut_off), (1, 0), "{report:?}");
 
     // Its account's label is no operand of the interest, nor of the
     // account's own derived field.
-    let report = settled::<Relabel>(&teller, |w| w.set(account, Account::LABEL, text("ada two")));
+    let report = settled(
+        &teller,
+        Relabel::ops([RelabelOp::SetLabel {
+            account,
+            label: text("ada two"),
+        }]),
+    );
     assert_eq!(report.evaluated, 0, "{report:?}");
 }
 
@@ -146,7 +188,13 @@ fn observed_by_ada(hidden_rate: &str) -> Vec<String> {
     let ada = open_account(&teller, NORTH, hub, "ada").account;
     let bea = open_account(&teller, SOUTH, hub, "bea").account;
     let (mine, _) = (sub_account(&teller, ada), sub_account(&teller, bea));
-    settled::<Teller>(&teller, |w| w.set(bea, Account::RATE, decimal(hidden_rate)));
+    settled(
+        &teller,
+        Teller::ops([BankOp::SetAccountRate {
+            account: bea,
+            rate: decimal(hidden_rate),
+        }]),
+    );
     let reader = member(&home, "reader", &[]);
     let id = worth_query_host::grant_named(b"reader@ada");
     let read = Rights::of(&[Ability::Read]);

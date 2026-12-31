@@ -70,9 +70,9 @@ fn moved_under_a_reader(roots: &'static str, children: &'static str) {
         rows.rows()[0].id().unwrap()
     };
     let raised = peg();
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.relate::<Tether>(frame, raised)
-    })
+    s.act(Run::fresh(Edit {
+        op: ClaimEditOp::RelateTether { frame, peg: raised },
+    }))
     .and_then(Acted::executed)
     .unwrap();
     advance(&s, who, &members[..2], 3);

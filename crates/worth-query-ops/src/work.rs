@@ -130,7 +130,7 @@ impl Deadline {
 }
 
 /// One graph, one authority clock and one earliest wake for the driver.
-pub struct HomeWork<P> {
+pub struct HomeWork<P: worth_query_decl::lowering::ProgramScope> {
     graph: EdgeGraph<Input>,
     roots: DeliveryCursor<WorkLaneMask>,
     pub(crate) home: Home<P>,

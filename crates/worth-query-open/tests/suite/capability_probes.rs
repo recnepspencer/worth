@@ -11,22 +11,30 @@ use worth_query_host::{
 };
 
 use super::fixture::{
-    editor_home, entrant, part, principal, text, Cad, Edit, Part, EDITED_ELSEWHERE, SCOPE, VIEWER,
+    editor_home, entrant, principal, text, Cad, Part, EDITED_ELSEWHERE, SCOPE, VIEWER,
 };
 
 /// Whether `session` may rename `row`, by trying.
 fn renames(session: &Session<Cad>, row: EntityRef<Part>) -> bool {
-    let renamed = session.act(Run::fresh(row, Edit {}), |w, _| {
-        w.set(row, Part::NAME, text("renamed"))
-    });
+    let renamed = session.act(Run::fresh(crate::suite::fixture::EditCad {
+        batch: crate::suite::fixture::CadOps {
+            ops: vec![crate::suite::fixture::CadOp::SetPartName {
+                part: row,
+                name: text("renamed"),
+            }],
+        },
+    }));
     renamed.and_then(Acted::executed).is_ok()
 }
 
 /// Whether `session` may insert a part into `scope`, by trying.
 fn inserts(session: &Session<Cad>, scope: worth_query_decl::ScopeKey) -> bool {
-    let inserted = session.act(Run::fresh(session.principal(), Edit {}), |w, _| {
-        w.in_scope(scope).insert(part("probe", 0, 0))
-    });
+    let inserted = session.act(Run::fresh(crate::suite::fixture::InsertPart {
+        scope: Some((scope).get()),
+        name: crate::suite::fixture::text("probe"),
+        x: 0,
+        y: 0,
+    }));
     inserted.and_then(Acted::executed).is_ok()
 }
 
@@ -44,9 +52,12 @@ fn forks(session: &Session<Cad>, name: &str) -> bool {
 
 fn bolt(session: &Session<Cad>) -> EntityRef<Part> {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -102,9 +113,12 @@ fn world(held: bool) -> (Home<Cad>, Session<Cad>, Option<(EntityId, BranchId)>) 
     let (home, editor) = editor_home();
     let placed = held.then(|| {
         let (row, _) = editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.in_scope(EDITED_ELSEWHERE[0]).insert(part("hidden", 2, 2))
-            })
+            .act(Run::fresh(crate::suite::fixture::InsertPart {
+                scope: Some((EDITED_ELSEWHERE[0]).get()),
+                name: crate::suite::fixture::text("hidden"),
+                x: 2,
+                y: 2,
+            }))
             .and_then(Acted::executed)
             .unwrap();
         (row.id(), editor.branches().create("hidden").unwrap())

@@ -11,13 +11,12 @@ use std::sync::Arc;
 use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::{ChangeKind, Draft, Error, Frame, KmsScope, SnapshotRead, Stamp, MAIN};
-use worth_query_open::LocalKmsProvider;
+use worth_query_host::{ChangeKind, Frame, SnapshotRead, Stamp, MAIN};
 use worth_query_ops::Changes;
 
 use super::super::fixture::text;
 use super::program::{
-    act, home, member, open_account, open_hub, Account, Bank, Teller, NORTH, TELLER,
+    act_teller, home, member, open_account, open_hub, Account, BankOp, NORTH, TELLER,
 };
 
 /// What a clerk may do: read and preview merges, never sensitive fields.
@@ -42,21 +41,23 @@ enum Hidden {
     Cleared,
 }
 
-/// Writes `hidden` to `north`.
-fn write(
-    w: &mut Draft<'_, Bank, Teller>,
-    north: EntityRef<Account>,
-    hidden: Hidden,
-) -> Result<(), Error> {
+/// Returns the operation writing `hidden` to `north`, if any.
+fn write_op(north: EntityRef<Account>, hidden: Hidden) -> Option<BankOp> {
     match hidden {
-        Hidden::Nothing => Ok(()),
-        Hidden::Number => w.set(north, Account::SSN, Some(text("078-05-1120"))),
-        Hidden::Pin => {
-            let keys = LocalKmsProvider::from_master_key([9; 32]);
-            let kms = KmsScope::new("bank.account").unwrap();
-            w.seal(north, Account::PIN, &text("1234"), (&keys, &kms))
-        }
-        Hidden::Cleared => w.set(north, Account::SSN, None),
+        Hidden::Nothing => None,
+        Hidden::Number => Some(BankOp::SetAccountSsn {
+            account: north,
+            ssn: Some(text("078-05-1120")),
+        }),
+        Hidden::Pin => Some(BankOp::SealAccountPin {
+            account: north,
+            pin: text("1234"),
+            master_key_byte: 9,
+        }),
+        Hidden::Cleared => Some(BankOp::SetAccountSsn {
+            account: north,
+            ssn: None,
+        }),
     }
 }
 
@@ -68,28 +69,31 @@ fn observed(hidden: Hidden) -> Observed {
     let clerk = member(&home, "clerk", CLERK);
     let north: EntityRef<Account> =
         open_account(&teller, NORTH, open_hub(&teller), "north").account;
-    act::<Teller, _>(&teller, |w| {
-        w.set(north, Account::LABEL, text("before"))?;
-        if matches!(hidden, Hidden::Pin) {
-            write(w, north, hidden)?;
-        }
-        Ok(())
-    })
-    .unwrap();
+    let mut init_ops = vec![BankOp::SetAccountLabel {
+        account: north,
+        label: text("before"),
+    }];
+    if matches!(hidden, Hidden::Pin)
+        && let Some(op) = write_op(north, hidden)
+    {
+        init_ops.push(op);
+    }
+    act_teller(&teller, init_ops).unwrap();
     let mut stream = clerk.changes().unwrap();
     stream.poll().unwrap();
     let from = clerk.pin().unwrap().commit();
     let fork = teller.branches().create("fork").unwrap();
     teller.branches().switch(fork).unwrap();
-    act::<Teller, _>(&teller, |w| {
-        w.set(north, Account::LABEL, text("renamed"))?;
-        if matches!(hidden, Hidden::Pin) {
-            Ok(())
-        } else {
-            write(w, north, hidden)
-        }
-    })
-    .unwrap();
+    let mut fork_ops = vec![BankOp::SetAccountLabel {
+        account: north,
+        label: text("renamed"),
+    }];
+    if !matches!(hidden, Hidden::Pin)
+        && let Some(op) = write_op(north, hidden)
+    {
+        fork_ops.push(op);
+    }
+    act_teller(&teller, fork_ops).unwrap();
     teller.branches().switch(MAIN).unwrap();
     let clerk_before = clerk.pin().unwrap();
     let review = clerk
@@ -160,7 +164,11 @@ fn a_preview_cannot_seal_a_pin() {
         .fork_environment(&teller, "preview")
         .unwrap();
     teller.branches().switch(branch).unwrap();
-    assert!(act::<Teller, _>(&teller, |w| write(w, north, Hidden::Pin)).is_err());
+    assert!(act_teller(
+        &teller,
+        write_op(north, Hidden::Pin).into_iter().collect::<Vec<_>>()
+    )
+    .is_err());
 }
 
 /// A change stream and the count of its wakes.
@@ -182,11 +190,21 @@ fn a_commit_writing_only_withheld_fields_wakes_no_clerk() {
         let clerk = member(&home, "clerk", CLERK);
         let north = open_account(&teller, NORTH, open_hub(&teller), "north").account;
         if let Hidden::Cleared = hidden {
-            act::<Teller, _>(&teller, |w| write(w, north, Hidden::Number)).unwrap();
+            act_teller(
+                &teller,
+                write_op(north, Hidden::Number)
+                    .into_iter()
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap();
         }
         let (mut watching, mut told) = (clerk.changes().unwrap(), teller.changes().unwrap());
         let (woken, informed) = (counted(&watching), counted(&told));
-        act::<Teller, _>(&teller, |w| write(w, north, hidden)).unwrap();
+        act_teller(
+            &teller,
+            write_op(north, hidden).into_iter().collect::<Vec<_>>(),
+        )
+        .unwrap();
         assert_eq!(woken.load(Ordering::SeqCst), 0, "the clerk is not woken");
         assert!(matches!(watching.poll().unwrap(), Frame::Quiet));
         assert!(informed.load(Ordering::SeqCst) > 0, "the teller is woken");

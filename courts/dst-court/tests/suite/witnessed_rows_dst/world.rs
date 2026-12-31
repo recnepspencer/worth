@@ -5,15 +5,20 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::{Ability, EntityId, EntityRef, Rights, ScopeKey, Timestamp};
+use worth_query_decl::lowering::{Action, Latest, WorthAction};
+use worth_query_decl::{Ability, BoundedVec, EntityId, EntityRef, Rights, ScopeKey, Timestamp};
 use worth_query_host::{
-    Acted, BranchId, Draft, Error, Grant, GrantTarget, Home, HomeId, PinnedSnapshot, Run, Session,
-    MAIN,
+    Acted, BranchId, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, PinnedSnapshot, Run,
+    Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk};
 
 use super::model::{self, Assembly, Reader, CONTAINERS, READERS, ROOTS, SCOPES};
-use super::program::{open, Container, Edit, Inner, Member, Recipe, Root, Supplied, Works};
+use super::program::{
+    open, Container, DeleteMember, FillAssembly, InsertMember, Member, MemberSeed, MoveMemberScope,
+    NestMember, Recipe, RecipeSeed, Root, SetMemberCost, SetMemberOffset, SetRecipeSteps,
+    SetRecipeWeight, SupplyMember, Works,
+};
 
 pub use tell::{Prices, Told};
 
@@ -120,31 +125,41 @@ impl World {
     }
 
     fn fill(&mut self, assembly: &Assembly) {
-        self.ids = self.write(|d| {
-            let mut ids = Ids::default();
-            let common = d.in_scope(COMMON);
-            for label in 0..CONTAINERS {
-                let label = label as u64;
-                ids.containers.push(common.insert(Container { label })?);
-            }
-            for at in 0..ROOTS {
-                let container = ids.containers[at];
-                ids.roots.push(common.insert(Root { container })?);
-            }
-            for (&at, recipe) in &assembly.recipes {
-                let row = Recipe {
-                    weight: recipe.weight,
-                    steps: recipe.steps,
-                };
-                let row = d.in_scope(OWNED[recipe.scope]).insert(row)?;
-                ids.recipes.insert(at, row);
-            }
-            for (&at, member) in &assembly.members {
-                let row = insert(d, &ids, at, member)?;
-                ids.members.insert(at, row);
-            }
-            Ok(ids)
+        let recipes = assembly
+            .recipes
+            .iter()
+            .map(|(&at, r)| RecipeSeed {
+                id: at as u32,
+                scope: r.scope as u8,
+                weight: r.weight,
+                steps: r.steps,
+            })
+            .collect();
+        let members = assembly
+            .members
+            .iter()
+            .map(|(&at, m)| MemberSeed {
+                id: at as u32,
+                container: m.container as u8,
+                scope: m.scope as u8,
+                offset: m.offset,
+                cost: m.cost,
+                inner: m.inner.map(|v| v as u8),
+                recipe: m.recipe.map(|v| v as u32),
+            })
+            .collect();
+        let (containers, roots, recipe_list, member_list) = self.write(FillAssembly {
+            containers_count: CONTAINERS as u8,
+            roots_count: ROOTS as u8,
+            recipes: BoundedVec::new(recipes).expect("recipes fit"),
+            members: BoundedVec::new(members).expect("members fit"),
         });
+        self.ids = Ids {
+            containers,
+            roots,
+            recipes: recipe_list.into_iter().collect(),
+            members: member_list.into_iter().collect(),
+        };
     }
 
     fn at(&self) -> &Open {
@@ -155,15 +170,17 @@ impl World {
         self.runs.load(Ordering::Relaxed)
     }
 
-    fn write<T>(
-        &self,
-        mut write: impl FnMut(&mut Draft<'_, Works, Edit>) -> Result<T, Error>,
-    ) -> T {
+    fn write<A>(&self, input: A) -> A::Output
+    where
+        Works: worth_query_decl::lowering::Declares<Action, A>,
+        A: InstalledAction<Works, Refusal = Error> + WorthAction<Basis = Latest>,
+    {
         let author = &self.at().author;
-        let acted = author.act(Run::fresh(author.principal(), Edit {}), |draft, _| {
-            write(draft)
-        });
-        acted.and_then(Acted::executed).expect("the edit lands").0
+        author
+            .act(Run::fresh(input))
+            .and_then(Acted::executed)
+            .expect("the edit lands")
+            .0
     }
 
     pub fn grant_all(&self, readers: &[Reader]) {
@@ -252,34 +269,53 @@ impl World {
         let branches = self.at().author.branches();
         branches.switch(line.unwrap_or(MAIN)).expect("switches");
         let ids = &self.ids;
-        let inserted = self.write(|d| {
-            match edit {
-                model::Edit::Insert(member) => return insert(d, ids, next - 1, member).map(Some),
-                model::Edit::Offset(at, to) => d.set(ids.members[at], Member::OFFSET, *to),
-                model::Edit::Cost(at, to) => d.set(ids.members[at], Member::COST, *to),
-                model::Edit::Move(at, to) => d.move_scope(ids.members[at], OWNED[*to]),
-                model::Edit::Delete(at) => d.delete(ids.members[at]),
-                model::Edit::Weight(at, to) => d.set(ids.recipes[at], Recipe::WEIGHT, *to),
-                model::Edit::Steps(at, to) => d.set(ids.recipes[at], Recipe::STEPS, *to),
-                model::Edit::Nest(at, to) => {
-                    let member = ids.members[at];
-                    for container in &ids.containers {
-                        d.unrelate::<Inner>(member, *container)?;
-                    }
-                    to.map_or(Ok(()), |to| d.relate::<Inner>(member, ids.containers[to]))
-                }
-                model::Edit::Supply(at, to) => {
-                    let member = ids.members[at];
-                    for recipe in ids.recipes.values() {
-                        d.unrelate::<Supplied>(member, *recipe)?;
-                    }
-                    to.map_or(Ok(()), |to| d.relate::<Supplied>(member, ids.recipes[&to]))
-                }
-            }?;
-            Ok(None)
-        });
-        if let Some(inserted) = inserted {
-            self.ids.members.insert(next - 1, inserted);
+        match edit {
+            model::Edit::Insert(member) => {
+                let inserted = self.write(InsertMember {
+                    scope: member.scope as u8,
+                    container: ids.containers[member.container],
+                    label: (next - 1) as u64,
+                    offset: member.offset,
+                    cost: member.cost,
+                    inner: member.inner.map(|i| ids.containers[i]),
+                    recipe: member.recipe.map(|r| ids.recipes[&r]),
+                });
+                self.ids.members.insert(next - 1, inserted);
+            }
+            model::Edit::Offset(at, to) => self.write(SetMemberOffset {
+                member: ids.members[at],
+                offset: *to,
+            }),
+            model::Edit::Cost(at, to) => self.write(SetMemberCost {
+                member: ids.members[at],
+                cost: *to,
+            }),
+            model::Edit::Move(at, to) => self.write(MoveMemberScope {
+                member: ids.members[at],
+                scope: *to as u8,
+            }),
+            model::Edit::Delete(at) => self.write(DeleteMember {
+                member: ids.members[at],
+            }),
+            model::Edit::Weight(at, to) => self.write(SetRecipeWeight {
+                recipe: ids.recipes[at],
+                weight: *to,
+            }),
+            model::Edit::Steps(at, to) => self.write(SetRecipeSteps {
+                recipe: ids.recipes[at],
+                steps: *to,
+            }),
+            model::Edit::Nest(at, to) => self.write(NestMember {
+                member: ids.members[at],
+                all_containers: BoundedVec::new(ids.containers.clone()).expect("containers fit"),
+                to: to.map(|i| ids.containers[i]),
+            }),
+            model::Edit::Supply(at, to) => self.write(SupplyMember {
+                member: ids.members[at],
+                all_recipes: BoundedVec::new(ids.recipes.values().copied().collect())
+                    .expect("recipes fit"),
+                to: to.map(|r| ids.recipes[&r]),
+            }),
         }
     }
 
@@ -297,25 +333,4 @@ impl World {
     pub fn author_pin(&self) -> PinnedSnapshot<Works> {
         self.at().author.pin().expect("pins")
     }
-}
-
-fn insert(
-    d: &mut Draft<'_, Works, Edit>,
-    ids: &Ids,
-    label: usize,
-    member: &model::Member,
-) -> Result<EntityRef<Member>, Error> {
-    let row = d.in_scope(OWNED[member.scope]).insert(Member {
-        container: ids.containers[member.container],
-        label: label as u64,
-        offset: member.offset,
-        cost: member.cost,
-    })?;
-    if let Some(inner) = member.inner {
-        d.relate::<Inner>(row, ids.containers[inner])?;
-    }
-    if let Some(recipe) = member.recipe {
-        d.relate::<Supplied>(row, ids.recipes[&recipe])?;
-    }
-    Ok(row)
 }

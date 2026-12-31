@@ -153,21 +153,34 @@ fn open_shop(disk: &RamDisk, workers: usize, mixed: bool, log: Arc<TrackWork>) -
 fn start(home: &Home<Shop>) -> (Session<Shop>, Vec<Id>, DerivedReport) {
     let who = principal(home, "designer", EDITOR);
     let s = home.session(who).unwrap();
-    let (ids, receipt) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            let mut ids = vec![d.insert(booking(track, 0, 4, 0, 0.))?];
-            for rank in 1..=8 {
-                ids.push(d.insert(booking(track, rank, rank as i64, 0, 0.))?);
-            }
-            Ok(ids)
-        })
+    let mut ops = vec![
+        TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 1,
+            support: 1,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 0,
+            start: 4,
+            end: 0,
+            area: area(0.),
+            marker: false,
+        },
+    ];
+    for rank in 1..=8 {
+        ops.push(TimetableOp::InsertBookingOnLastTrack {
+            position: rank,
+            start: rank as i64,
+            end: 0,
+            area: area(0.),
+            marker: false,
+        });
+    }
+    let (seeded, receipt) = s
+        .act(Run::fresh(Edit::ops(ops)))
         .and_then(Acted::executed)
         .unwrap();
-    (s, ids, receipt.derived())
+    (s, seeded.bookings, receipt.derived())
 }
 
 fn observe(s: &Session<Shop>, ids: &[Id]) -> [i64; 3] {
@@ -199,9 +212,10 @@ pub(super) fn run(workers: usize, mixed: bool) -> (Snapshots, Vec<u8>) {
     assert!(log.peak.load(SeqCst) >= workers.min(2));
     if !mixed {
         let (_, receipt) = s
-            .act(Run::fresh(s.principal(), Edit {}), |d, _| {
-                d.set(ids[0], Booking::START, 10)
-            })
+            .act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
+                booking: ids[0],
+                start: 10,
+            })))
             .and_then(Acted::executed)
             .unwrap();
         record(&s, receipt.derived());

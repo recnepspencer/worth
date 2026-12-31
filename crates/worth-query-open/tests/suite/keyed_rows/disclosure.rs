@@ -7,10 +7,21 @@
 use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::{Acted, GrantTarget, Run, SnapshotRead, MAIN};
 
-use super::super::fixture::{editor_home, grant, part, principal, Part, EDITED_ELSEWHERE, EDITOR};
-use super::super::fixture::{Doc, DriveEdit, FiledIn, SCOPE};
+use super::super::fixture::{
+    editor_home, grant, principal, text, DriveEdit, DriveOp, DriveOps, InsertPartKeyed, Part,
+    TextKey, EDITED_ELSEWHERE, EDITOR, SCOPE,
+};
 use super::super::posture_isolation::drive;
-use super::edit;
+
+fn insert_keyed(
+    session: &worth_query_host::Session<super::super::fixture::Cad>,
+    input: InsertPartKeyed,
+) -> Result<EntityRef<Part>, worth_query_host::Error> {
+    session
+        .act(Run::fresh(input))
+        .and_then(Acted::executed)
+        .map(|(row, _)| row)
+}
 
 #[test]
 fn a_key_taken_out_of_its_writers_sight_refuses_as_not_found() {
@@ -24,17 +35,31 @@ fn a_key_taken_out_of_its_writers_sight_refuses_as_not_found() {
         GrantTarget::Scope(hidden),
     );
     let drop = home.session(drop).unwrap();
-    edit(&editor, |w| {
-        w.in_scope(hidden)
-            .insert_keyed(b"secret", part("secret", 1, 0))
-    })
+    insert_keyed(
+        &editor,
+        InsertPartKeyed {
+            scope: Some(hidden.get()),
+            key: text("secret"),
+            name: text("secret"),
+            x: 1,
+            y: 0,
+            pause: false,
+        },
+    )
     .unwrap();
     let head = editor.pin().unwrap().commit();
-    let secret = EntityRef::<Part>::keyed(hidden, b"secret");
-    let refused = edit(&drop, |w| {
-        w.in_scope(hidden)
-            .insert_keyed(b"secret", part("mine", 2, 0))
-    });
+    let secret = EntityRef::<Part>::keyed(hidden, &TextKey::new("secret")).unwrap();
+    let refused = insert_keyed(
+        &drop,
+        InsertPartKeyed {
+            scope: Some(hidden.get()),
+            key: text("secret"),
+            name: text("mine"),
+            x: 2,
+            y: 0,
+            pause: false,
+        },
+    );
     assert!(
         matches!(refused, Err(ref __e) if __e.not_found() == Some(secret.id())),
         "{refused:?}"
@@ -45,11 +70,21 @@ fn a_key_taken_out_of_its_writers_sight_refuses_as_not_found() {
         "the hidden row is untouched"
     );
     assert_eq!(editor.pin().unwrap().view(secret).unwrap().x, 1);
-    let fresh = edit(&drop, |w| {
-        w.in_scope(hidden)
-            .insert_keyed(b"fresh", part("fresh", 3, 0))
-    });
-    assert_eq!(fresh.unwrap(), EntityRef::keyed(hidden, b"fresh"));
+    let fresh = insert_keyed(
+        &drop,
+        InsertPartKeyed {
+            scope: Some(hidden.get()),
+            key: text("fresh"),
+            name: text("fresh"),
+            x: 3,
+            y: 0,
+            pause: false,
+        },
+    );
+    assert_eq!(
+        fresh.unwrap(),
+        EntityRef::keyed(hidden, &TextKey::new("fresh")).unwrap()
+    );
 }
 
 #[test]
@@ -58,18 +93,32 @@ fn a_writer_outside_a_scope_is_refused_alike_whether_its_key_is_taken() {
         let (home, editor) = editor_home();
         let [elsewhere, _] = EDITED_ELSEWHERE;
         if taken {
-            edit(&editor, |w| {
-                w.in_scope(elsewhere)
-                    .insert_keyed(b"secret", part("s", 1, 0))
-            })
+            insert_keyed(
+                &editor,
+                InsertPartKeyed {
+                    scope: Some(elsewhere.get()),
+                    key: text("secret"),
+                    name: text("s"),
+                    x: 1,
+                    y: 0,
+                    pause: false,
+                },
+            )
             .unwrap();
         }
         let head = editor.pin().unwrap().commit();
         let outsider = home.session(principal(&home, "outsider", EDITOR)).unwrap();
-        let refused = edit(&outsider, |w| {
-            w.in_scope(elsewhere)
-                .insert_keyed(b"secret", part("mine", 2, 0))
-        });
+        let refused = insert_keyed(
+            &outsider,
+            InsertPartKeyed {
+                scope: Some(elsewhere.get()),
+                key: text("secret"),
+                name: text("mine"),
+                x: 2,
+                y: 0,
+                pause: false,
+            },
+        );
         assert_eq!(editor.pin().unwrap().commit(), head);
         format!("{:?}", refused.unwrap_err())
     };
@@ -102,18 +151,23 @@ fn a_writer_reaching_a_scope_only_through_a_folder_is_refused_alike_whether_its_
         );
         let file = |session: &worth_query_host::Session<_>, size| {
             session
-                .act(Run::fresh(session.principal(), DriveEdit {}), |w, _| {
-                    let doc = w.insert_keyed(b"secret", Doc { size })?;
-                    w.relate::<FiledIn>(doc, folder)?;
-                    Ok(doc)
-                })
+                .act(Run::fresh(DriveEdit {
+                    batch: DriveOps {
+                        ops: vec![DriveOp::InsertFiledDocKeyed {
+                            scope: None,
+                            folder,
+                            key: text("secret"),
+                            size,
+                        }],
+                    },
+                }))
                 .and_then(Acted::executed)
-                .map(|(doc, _)| doc)
+                .map(|(res, _)| res.docs[0])
         };
         if taken {
             assert_eq!(
                 file(&editor, 1).unwrap(),
-                EntityRef::keyed(SCOPE, b"secret")
+                EntityRef::keyed(SCOPE, &TextKey::new("secret")).unwrap()
             );
         }
         let head = editor.pin().unwrap().commit();

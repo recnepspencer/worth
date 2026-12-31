@@ -1,56 +1,70 @@
 //! Direct admission follows the latest head. Quarantine publishes only
 //! at the revision shown before checking divergence from the fork.
 
+use crate::inbox::WebhookAdmitOutput;
 use crate::Error;
-use worth_query_decl::lowering::{Action, Declares, Latest, Reviewed, WorthAction};
-use worth_query_decl::WorthEmptyAction;
-use worth_query_host::{Acted, Draft, ReviewedHead, Run, Session};
+use worth_query_decl::lowering::{Action, Declares, Latest, ProgramScope, Reviewed};
+use worth_query_host::{Acted, InstalledAction, ReviewedHead, Run, Session};
 
-/// Dispatch the configured admission mode through the action's declared
-/// basis. A mismatched mode refuses before entering any application code.
+/// Dispatch the configured admission mode through the installed action's
+/// declared basis. A mismatched mode refuses before entering any application
+/// code.
 // v2-guard: law-trait
-pub trait AdmissionBasis<A: WorthAction> {
-    fn direct<P: Declares<Action, A>, R>(
-        _session: &Session<P>,
-        _write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
-    ) -> Result<Acted<R>, Error> {
+pub trait AdmissionBasis<
+    P: ProgramScope,
+    A: InstalledAction<P, Output = WebhookAdmitOutput, Refusal = Error>,
+>
+{
+    fn direct(_session: &Session<P>, _input: A) -> Result<Acted<WebhookAdmitOutput>, Error>
+    where
+        P: Declares<Action, A>,
+    {
         Err(Error::InvalidConfig)
     }
 
-    fn stage<P: Declares<Action, A>>(
+    fn stage(
         _session: &Session<P>,
         _review: &ReviewedHead,
         _key: [u8; 32],
         _request: [u8; 32],
-        _write: impl FnMut(&mut Draft<'_, P, A>) -> Result<(), Error>,
-    ) -> Result<Acted<()>, Error> {
+        _input: A,
+    ) -> Result<Acted<WebhookAdmitOutput>, Error>
+    where
+        P: Declares<Action, A>,
+    {
         Err(Error::InvalidConfig)
     }
 }
 
-impl<A: WorthAction<Basis = Latest> + WorthEmptyAction> AdmissionBasis<A> for Latest {
-    fn direct<P: Declares<Action, A>, R>(
-        session: &Session<P>,
-        mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
-    ) -> Result<Acted<R>, Error> {
-        session.try_act(Run::fresh(session.principal(), A::empty()), |draft, _| {
-            write(draft)
-        })
+impl<P, A> AdmissionBasis<P, A> for Latest
+where
+    P: ProgramScope,
+    A: InstalledAction<P, Basis = Latest, Output = WebhookAdmitOutput, Refusal = Error>,
+{
+    fn direct(session: &Session<P>, input: A) -> Result<Acted<WebhookAdmitOutput>, Error>
+    where
+        P: Declares<Action, A>,
+    {
+        session.act(Run::fresh(input))
     }
 }
 
-impl<A: WorthAction<Basis = Reviewed> + WorthEmptyAction> AdmissionBasis<A> for Reviewed {
-    fn stage<P: Declares<Action, A>>(
+impl<P, A> AdmissionBasis<P, A> for Reviewed
+where
+    P: ProgramScope,
+    A: InstalledAction<P, Basis = Reviewed, Output = WebhookAdmitOutput, Refusal = Error>,
+{
+    fn stage(
         session: &Session<P>,
         review: &ReviewedHead,
         key: [u8; 32],
         request: [u8; 32],
-        mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<(), Error>,
-    ) -> Result<Acted<()>, Error> {
+        input: A,
+    ) -> Result<Acted<WebhookAdmitOutput>, Error>
+    where
+        P: Declares<Action, A>,
+    {
         let key = worth_query_host::RunKey::unbounded(key).with_request(request);
-        session.try_act(
-            Run::reviewed(review, key, session.principal(), A::empty()),
-            |draft, _| write(draft),
-        )
+        session.act(Run::reviewed(review, key, input))
     }
 }

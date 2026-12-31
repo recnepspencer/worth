@@ -67,14 +67,11 @@ fn books(disk: &RamDisk) -> ([EntityId; 3], (EntityId, EntityId)) {
     let (rows, _) = home
         .session(keeper)
         .unwrap()
-        .act(Run::fresh(keeper, before::Keep {}), |w, _| {
-            let slip = w.insert(before::Slip {
-                amount: 40,
-                note: 7,
-            })?;
-            let payslip = w.insert(before::Payslip { salary: 900 })?;
-            Ok((slip.id(), payslip.id()))
-        })
+        .act(Run::fresh(before::Keep {
+            amount: 40,
+            note: 7,
+            salary: 900,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     (holders, rows)

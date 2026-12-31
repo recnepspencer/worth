@@ -209,21 +209,27 @@ fn a_name_held_in_another_frame_reads_like_one_never_born() {
             let tracer = Arc::new(Tracer::default());
             let home = traced(&RamDisk::new(), &tracer);
             let w = setup_in(home, &["a:5=s", "", ""]);
-            let who = w.s.principal();
-            let (other, _) =
-                w.s.act(Run::fresh(who, Build {}), |d, _| {
-                    let frame = d.insert(Frame { revision: 0 })?;
-                    d.insert(member(frame, 0, "f:3=f"))
-                })
+            let (out, _) =
+                w.s.act(Run::fresh(Build {
+                    ops: worth_query_decl::BoundedVec::new(vec![FrameOp::SeedFrame {
+                        plans: vec![text("f:3=f")],
+                    }])
+                    .unwrap(),
+                }))
                 .and_then(Acted::executed)
                 .unwrap();
+            let other = out.members[0];
             tracer.plan(&w, 2, &["f"], Selection::All);
             let before = format!("{:?}", w.edit(&[(2, Edit::Bias(1))]).unwrap_err());
             let runs = tracer.runs();
             // The other frame's lineage moves without running the tracer.
-            w.s.act(Run::fresh(who, Build {}), |d, _| {
-                d.set(other, Member::PLAN, text(hidden))
-            })
+            w.s.act(Run::fresh(Build {
+                ops: worth_query_decl::BoundedVec::new(vec![FrameOp::SetPlan {
+                    member: other,
+                    plan: text(hidden),
+                }])
+                .unwrap(),
+            }))
             .and_then(Acted::executed)
             .unwrap();
             assert_eq!(tracer.runs(), runs, "{hidden}");

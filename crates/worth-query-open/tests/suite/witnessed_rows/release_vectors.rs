@@ -20,19 +20,21 @@ fn partition(n: u64) -> ScopeKey {
 
 /// Makes the head `placed`, with the row retracted unless it `stands`.
 fn become_head(world: &World, placed: &[u64], stands: u64, revoked: u64) {
-    edit(&world.author, |d| {
-        if stands == 0 {
-            part_from(d, world.parts[0])?;
+    let mut ops = Vec::new();
+    if stands == 0 {
+        ops.push(part_from_op(world.parts[0]));
+    }
+    for (part, (at, &to)) in world.parts.into_iter().zip((1..).zip(placed)) {
+        match to {
+            0 => ops.push(YardOp::DeletePart { part }),
+            to if to != at => ops.push(YardOp::MoveScope {
+                part,
+                scope: partition(to).get(),
+            }),
+            _ => {}
         }
-        for (part, (at, &to)) in world.parts.into_iter().zip((1..).zip(placed)) {
-            match to {
-                0 => d.delete(part)?,
-                to if to != at => d.move_scope(part, partition(to))?,
-                _ => {}
-            }
-        }
-        Ok(())
-    });
+    }
+    edit_ops(&world.author, ops);
     if revoked != 0 {
         let scope = partition(revoked);
         let label = format!("reader in {}", scope.get());

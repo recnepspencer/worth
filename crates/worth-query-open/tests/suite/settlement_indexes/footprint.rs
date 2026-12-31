@@ -127,19 +127,31 @@ fn features(workers: usize, mode: Mode) -> Result<([usize; 5], Vec<u8>), Error> 
     let home = model(&disk, workers, mode, counts.clone());
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
-    let (fillet, receipt) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            let fillet = d.insert(booking(track, 7, 7, 8, 1.0))?;
-            for rank in (1..=6).rev() {
-                d.insert(booking(track, rank, rank as i64, 8, rank as f64))?;
-            }
-            Ok(fillet)
-        })?
-        .executed()?;
+    let mut ops = vec![
+        TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 1,
+            support: 1,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 7,
+            start: 7,
+            end: 8,
+            area: area(1.0),
+            marker: false,
+        },
+    ];
+    for rank in (1..=6).rev() {
+        ops.push(TimetableOp::InsertBookingOnLastTrack {
+            position: rank,
+            start: rank as i64,
+            end: 8,
+            area: area(rank as f64),
+            marker: false,
+        });
+    }
+    let (seeded, receipt) = s.act(Run::fresh(Edit::ops(ops)))?.executed()?;
+    let fillet = seeded.bookings[0];
     let report = receipt.derived();
     let discovered = matches!(mode, Mode::Omitted);
     assert_eq!(report.dag_nodes_executed, 7 + usize::from(discovered));
@@ -191,25 +203,39 @@ fn one_edit_projects_only_the_dirty_root_in_a_populated_index() {
     let home = model(&disk, 8, Mode::Boxes, counts.clone());
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
-    let (item, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            for rank in 10..1034 {
-                d.insert(booking(track, rank, rank as i64, 2000, rank as f64))?;
-            }
-            d.insert(booking(track, 2000, 2000, 2001, 2000.0))
-        })
+    let mut ops = vec![TimetableOp::InsertTrack {
+        scope: None,
+        calendar: 1,
+        support: 1,
+    }];
+    for rank in 10..1034 {
+        ops.push(TimetableOp::InsertBookingOnLastTrack {
+            position: rank,
+            start: rank as i64,
+            end: 2000,
+            area: area(rank as f64),
+            marker: false,
+        });
+    }
+    ops.push(TimetableOp::InsertBookingOnLastTrack {
+        position: 2000,
+        start: 2000,
+        end: 2001,
+        area: area(2000.0),
+        marker: false,
+    });
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::ops(ops)))
         .and_then(Acted::executed)
         .unwrap();
+    let item = *seeded.bookings.last().unwrap();
     assert_eq!(counts.layers.swap(0, SeqCst), 1025);
     counts.calls.lock().unwrap().clear();
     let (_, receipt) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(item, Booking::END, 2002)
-        })
+        .act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
+            booking: item,
+            end: 2002,
+        })))
         .and_then(Acted::executed)
         .unwrap();
     let DerivedReport {
@@ -232,9 +258,10 @@ fn one_edit_projects_only_the_dirty_root_in_a_populated_index() {
     counts.calls.lock().unwrap().clear();
     counts.layers.store(0, SeqCst);
     let (_, edit) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(item, Booking::END, 2003)
-        })
+        .act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
+            booking: item,
+            end: 2003,
+        })))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(edit.derived().footprint_updates, 1);
@@ -298,33 +325,47 @@ fn disjoint_spatial_edit_skips_the_later_reader() -> Result<(), Error> {
     let home = edits::opening(&RamDisk::new(), true, calls.clone());
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
-    let ((a, b), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 2,
                 support: 2,
-            })?;
-            Ok((
-                d.insert(booking(track, 1, 0, 2, 1.))?,
-                d.insert(booking(track, 2, 0, 3, 9.))?,
-            ))
-        })?
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 1,
+                start: 0,
+                end: 2,
+                area: area(1.),
+                marker: false,
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 2,
+                start: 0,
+                end: 3,
+                area: area(9.),
+                marker: false,
+            },
+        ])))?
         .executed()?;
+    let (a, b) = (seeded.bookings[0], seeded.bookings[1]);
     let diagnostics = worth_query_ops::OpsHome::new(&home).diagnostics();
     let sample = || diagnostics.settlement_stats::<Pocket>(Some(b.id()));
     let before = sample()?;
     calls.lock().unwrap().clear();
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(a, Booking::AREA, area(3.))
-    })?
+    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingArea {
+        booking: a,
+        area: area(3.),
+    })))?
     .executed()?;
     let delta = sample()?.since(before).unwrap();
     assert_eq!(delta.settlement.executions, 0);
     assert!(delta.settlement.footprint_skips > 0, "{delta:?}");
     assert_eq!(*calls.lock().unwrap(), [(1, 3)]);
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(a, Booking::AREA, area(9.))
-    })?
+    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingArea {
+        booking: a,
+        area: area(9.),
+    })))?
     .executed()?;
     assert_eq!(sample()?.settlement.executions, 1);
     assert_eq!(s.pin()?.output::<Pocket>(b)?, Some(5));

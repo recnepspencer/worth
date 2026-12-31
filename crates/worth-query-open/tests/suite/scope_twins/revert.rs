@@ -3,7 +3,7 @@ use worth_query_ops::OpsLiveExt;
 
 #[test]
 fn hidden_link_and_sensitive_dispute_have_identical_release_and_wakes() {
-    let twin = |different| {
+    let twin = |different: bool| {
         let w = world();
         let live = w
             .reader
@@ -18,17 +18,26 @@ fn hidden_link_and_sensitive_dispute_have_identical_release_and_wakes() {
         let mut view = Held::new(live);
         view.poll();
         let row = w.hidden[0];
-        act(&w.editor, |d| {
-            d.set(row, Item::RISK, 9)?;
-            if different {
-                d.relate::<Links>(row, w.hidden[2])?;
-            }
-            Ok(())
-        })
+        act(
+            &w.editor,
+            SetRiskAndLink {
+                row,
+                risk: 9,
+                link_to: different.then_some(w.hidden[2]),
+            },
+        )
         .unwrap();
         let id = w.editor.pin().unwrap().commit();
         if different {
-            act(&w.editor, |d| d.set(row, Item::RISK, 11)).unwrap();
+            act(
+                &w.editor,
+                SetRiskAndLink {
+                    row,
+                    risk: 11,
+                    link_to: None,
+                },
+            )
+            .unwrap();
         }
         let visible = w
             .editor

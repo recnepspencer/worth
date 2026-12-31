@@ -31,7 +31,14 @@ fn new_intermediate_and_conflict_edges_revalidate_existing_readings() {
     let (admin, reader) = setup_roles(&home, true);
     let admin = home.session(admin).unwrap();
     let reader = home.session(reader).unwrap();
-    let (row, _) = act(&admin, shared_scope(), |d| d.insert(node("existing")));
+    let (rows, _) = run_op(
+        &admin,
+        shared_scope(),
+        MutateOp::InsertNode {
+            label: BoundedString::new("existing").unwrap(),
+        },
+    );
+    let row = rows[0];
     let observe = || {
         let pin = reader.pin().unwrap();
         let visible = || pin.once::<Visible>(row).unwrap();
@@ -42,24 +49,28 @@ fn new_intermediate_and_conflict_edges_revalidate_existing_readings() {
     let (runs, before) = observe();
     assert_eq!(runs, 1);
     assert_eq!(observe(), (0, before));
-    let (middle, _) = act(&admin, shared_scope(), |d| {
-        let middle = d.insert(node("middle"))?;
-        d.relate::<Parent>(row, middle)?;
-        Ok(middle)
-    });
+    let (middles, _) = run_op(
+        &admin,
+        shared_scope(),
+        MutateOp::InsertChildParent {
+            row,
+            label: BoundedString::new("middle").unwrap(),
+        },
+    );
+    let middle = middles[0];
     let (runs, first) = observe();
     assert_eq!(runs, 1);
     assert_ne!(first, before);
     for path in [true, false] {
         let (_, prior) = observe();
-        act(&admin, shared_scope(), |d| {
-            let endpoint = d.insert(node("endpoint"))?;
-            if path {
-                d.relate::<Parent>(middle, endpoint)
-            } else {
-                d.relate::<Conflict>(row, endpoint)
-            }
-        });
+        run_op(
+            &admin,
+            shared_scope(),
+            MutateOp::InsertEndpointLink {
+                target: if path { middle } else { row },
+                as_parent: path,
+            },
+        );
         let (runs, after) = observe();
         assert_eq!(runs, 1);
         assert_ne!(after, prior);

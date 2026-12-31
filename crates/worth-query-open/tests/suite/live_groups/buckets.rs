@@ -10,7 +10,8 @@ use worth_query_ops::OpsLiveGroupExt;
 
 use super::super::fixture::text;
 use super::{
-    commit, fold, insert, key, region_board, regions, set, world, Account, Board, Labels, World,
+    account_op, fold, insert, key, region_board, regions, run, world, Account, Board, DeskOp,
+    Labels, World,
 };
 
 #[test]
@@ -23,7 +24,13 @@ fn moving_a_row_between_buckets_tells_only_its_two_buckets() {
     let mut board = region_board(&viewer);
     assert!(matches!(board.poll(), Frame::Reset(_)));
     assert_eq!(board.groups.len(), 3);
-    set(&editor, moved, Account::REGION, key("blue"));
+    run(
+        &editor,
+        vec![DeskOp::SetAccountRegion {
+            row: moved,
+            value: key("blue"),
+        }],
+    );
     let Frame::Delta(changes) = board.poll() else {
         panic!("a move is a delta")
     };
@@ -56,13 +63,25 @@ fn a_bucket_left_empty_is_removed_and_re_enters_when_a_row_joins() {
     let other = insert(&editor, "other", "eu", 4);
     let mut board = region_board(&viewer);
     board.poll();
-    set(&editor, only, Account::REGION, key("eu"));
+    run(
+        &editor,
+        vec![DeskOp::SetAccountRegion {
+            row: only,
+            value: key("eu"),
+        }],
+    );
     let Frame::Delta(changes) = board.poll() else {
         panic!("a move is a delta")
     };
     assert!(changes.contains(&GroupDelta::Remove { key: key("us") }));
     assert!(!board.groups.contains_key(&key("us")));
-    set(&editor, other, Account::REGION, key("us"));
+    run(
+        &editor,
+        vec![DeskOp::SetAccountRegion {
+            row: other,
+            value: key("us"),
+        }],
+    );
     let Frame::Delta(changes) = board.poll() else {
         panic!("a move is a delta")
     };
@@ -82,7 +101,7 @@ fn an_edit_keeping_a_rows_bucket_and_value_touches_no_bucket() {
     }
     let mut board = region_board(&viewer);
     board.poll();
-    set(&editor, row, Account::OPEN, 2);
+    run(&editor, vec![DeskOp::SetAccountOpen { row, value: 2 }]);
     assert_eq!(board.wakes(), 1, "the filtered field is watched");
     assert_eq!(board.poll(), Frame::Quiet, "still admitted, alike");
     let stats = board.live.stats();
@@ -114,12 +133,30 @@ fn integers_of_any_sign_and_counters_fold() {
     credits.poll();
     assert!(matches!(total.poll().unwrap(), Frame::Reset(_)));
     assert_eq!(total.folded().map(|fold| fold.sum), Some(0));
-    commit(&editor, |w| {
-        w.add(rows[0], Account::CREDITS, 5)?;
-        w.add(rows[1], Account::CREDITS, -2)?;
-        w.add(rows[2], Account::CREDITS, 9)
-    });
-    commit(&editor, |w| w.add(rows[2], Account::CREDITS, -4));
+    run(
+        &editor,
+        vec![
+            DeskOp::AddAccountCredits {
+                row: rows[0],
+                delta: 5,
+            },
+            DeskOp::AddAccountCredits {
+                row: rows[1],
+                delta: -2,
+            },
+            DeskOp::AddAccountCredits {
+                row: rows[2],
+                delta: 9,
+            },
+        ],
+    );
+    run(
+        &editor,
+        vec![DeskOp::AddAccountCredits {
+            row: rows[2],
+            delta: -4,
+        }],
+    );
     credits.poll();
     assert_eq!(credits.groups[&key("us")], fold(&[5, -2]));
     assert_eq!(credits.groups[&key("eu")], fold(&[5]));
@@ -136,12 +173,24 @@ fn a_query_reading_neither_key_nor_value_still_groups_and_folds_by_them() {
     let live = viewer.live(Labels, Pace::immediate()).unwrap();
     let mut board = Board::new(live.grouped(Account::REGION, Account::BALANCE));
     board.poll();
-    set(&editor, row, Account::NOTE, text("unread"));
+    run(
+        &editor,
+        vec![DeskOp::SetAccountNote {
+            row,
+            value: text("unread"),
+        }],
+    );
     assert_eq!((board.wakes(), board.poll()), (0, Frame::Quiet));
-    set(&editor, row, Account::BALANCE, -1);
+    run(&editor, vec![DeskOp::SetAccountBalance { row, value: -1 }]);
     assert!(matches!(board.poll(), Frame::Delta(_)));
     assert_eq!(board.groups[&key("us")], fold(&[-1, 4]));
-    set(&editor, row, Account::REGION, key("eu"));
+    run(
+        &editor,
+        vec![DeskOp::SetAccountRegion {
+            row,
+            value: key("eu"),
+        }],
+    );
     assert!(matches!(board.poll(), Frame::Delta(_)));
     assert_eq!(board.groups[&key("us")], fold(&[4]));
     assert_eq!(board.groups[&key("eu")], fold(&[-1]));
@@ -156,11 +205,17 @@ fn leaving_the_filter_and_a_delete_and_insert_in_one_commit_move_their_buckets()
     insert(&editor, "kept", "eu", 3);
     let mut board = region_board(&viewer);
     board.poll();
-    commit(&editor, |w| {
-        w.set(leaving, Account::OPEN, 0)?;
-        w.delete(deleted)?;
-        w.insert(super::account("born", "apac", 9))
-    });
+    run(
+        &editor,
+        vec![
+            DeskOp::SetAccountOpen {
+                row: leaving,
+                value: 0,
+            },
+            DeskOp::DeleteAccount { row: deleted },
+            account_op(None, "born", "apac", 9),
+        ],
+    );
     let Frame::Delta(changes) = board.poll() else {
         panic!("a delta")
     };
@@ -171,7 +226,13 @@ fn leaving_the_filter_and_a_delete_and_insert_in_one_commit_move_their_buckets()
     );
     assert_eq!(board.groups, regions(&viewer));
     assert!(!board.groups.contains_key(&key("us")));
-    set(&editor, leaving, Account::OPEN, 1);
+    run(
+        &editor,
+        vec![DeskOp::SetAccountOpen {
+            row: leaving,
+            value: 1,
+        }],
+    );
     board.poll();
     assert_eq!(board.groups, regions(&viewer));
     assert_eq!(board.groups[&key("us")], fold(&[1]));
@@ -189,12 +250,7 @@ fn a_refused_bucket_key_keeps_the_last_delivered_groups_until_recovery() {
         clock,
         ..
     } = world();
-    let row = commit(&editor, |w| {
-        w.insert(Line {
-            quantity: 1,
-            band: 0,
-        })
-    });
+    let row = run(&editor, vec![DeskOp::InsertLine { quantity: 1 }]).lines[0];
     let grouped = || {
         viewer
             .live(Lines, Pace::immediate())
@@ -214,7 +270,7 @@ fn a_refused_bucket_key_keeps_the_last_delivered_groups_until_recovery() {
     for step in list("bandScript").chunks(2) {
         let quantity = i64::try_from(step[0]).unwrap();
         if quantity != 0 {
-            commit(&editor, |w| w.set(row, Line::QUANTITY, quantity));
+            run(&editor, vec![DeskOp::SetLineQuantity { row, quantity }]);
             clock.advance(Duration::from_secs(1)).unwrap();
         } else if step[1] == 0 {
             clock.advance(Duration::from_millis(1)).unwrap();

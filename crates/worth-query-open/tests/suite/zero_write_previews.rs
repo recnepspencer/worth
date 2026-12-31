@@ -33,8 +33,8 @@ use worth_query_decl::lowering::{
     ChangedKey, RuleChanges, RuleDecl, Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthRule,
 };
 use worth_query_decl::{
-    worth_program, BlobField, BranchAuthorization, RebacPolicy, Scope, ScopeRows, Violation,
-    WorthAction, WorthEntity, WorthProducer,
+    worth_program, BlobField, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeKey,
+    ScopeRows, Violation, WorthBinaryValue, WorthEntity, WorthProducer,
 };
 use worth_query_host::{Acted, Draft, Error, Home, PreviewSnapshot, Run, Session, StagedBlobId};
 use worth_query_open::{CursorKey, DirectoryMode, HomeBuilder, HomeConfig, RamDisk, RamMedia};
@@ -57,9 +57,100 @@ pub struct Sheet {
 #[worth(name = "sheet.render", subject = Sheet, output = Vec<u8>, reads(Sheet::SIZE))]
 pub struct Render;
 
-#[derive(WorthAction)]
-#[worth(name = "sheet.draw", writes(Sheet))]
-pub struct Draw {}
+#[derive(Clone, Debug, PartialEq, Eq, WorthBinaryValue)]
+#[worth(name = "sheet.draw_op")]
+#[repr(u8)]
+pub enum DrawOp {
+    Noop = 1,
+    Insert {
+        kind: i64,
+        size: u32,
+    } = 2,
+    InsertInScope {
+        scope: u64,
+        kind: i64,
+        size: u32,
+    } = 3,
+    SetSize {
+        row: EntityRef<Sheet>,
+        size: u32,
+    } = 4,
+    SetKind {
+        row: EntityRef<Sheet>,
+        kind: i64,
+    } = 5,
+    AttachBlob {
+        row: EntityRef<Sheet>,
+        staged: StagedBlobId,
+    } = 6,
+    InsertWithBlob {
+        size: u32,
+        staged: StagedBlobId,
+    } = 7,
+    InsertAttachResizeThenFail {
+        size: u32,
+        staged: StagedBlobId,
+        base: EntityRef<Sheet>,
+        new_size: u32,
+    } = 8,
+}
+
+#[derive(Debug, Default)]
+pub struct DrawOut {
+    pub sheets: Vec<EntityRef<Sheet>>,
+}
+
+#[worth_query_host::action(name = "sheet.draw", writes(Sheet))]
+pub fn draw_action(
+    w: &mut Draft<'_, Sheets, Draw>,
+    ops: worth_query_decl::BoundedVec<DrawOp, 4096>,
+) -> Result<DrawOut, Error> {
+    let mut out = DrawOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            DrawOp::Noop => {}
+            DrawOp::Insert { kind, size } => {
+                out.sheets.push(w.insert(Sheet {
+                    kind,
+                    size,
+                    drawing: None,
+                })?);
+            }
+            DrawOp::InsertInScope { scope, kind, size } => {
+                out.sheets.push(
+                    w.in_scope(ScopeKey::__from_raw_storage(scope))
+                        .insert(Sheet {
+                            kind,
+                            size,
+                            drawing: None,
+                        })?,
+                );
+            }
+            DrawOp::SetSize { row, size } => w.set(row, Sheet::SIZE, size)?,
+            DrawOp::SetKind { row, kind } => w.set(row, Sheet::KIND, kind)?,
+            DrawOp::AttachBlob { row, staged } => w.attach_blob(row, Sheet::DRAWING, staged)?,
+            DrawOp::InsertWithBlob { size, staged } => {
+                let row = w.insert(sheet(size))?;
+                w.attach_blob(row, Sheet::DRAWING, staged)?;
+                out.sheets.push(row);
+            }
+            DrawOp::InsertAttachResizeThenFail {
+                size,
+                staged,
+                base,
+                new_size,
+            } => {
+                let wide = w.insert(sheet(size))?;
+                w.attach_blob(wide, Sheet::DRAWING, staged)?;
+                w.set(base, Sheet::SIZE, new_size)?;
+                return Err(Error::not_found_entity(wide.id()));
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub type Draw = DrawAction;
 
 pub const KINDS: &str = "sheet.kinds";
 pub const BUDGET: &str = "sheet.budget";
@@ -197,40 +288,35 @@ pub fn sheet(size: u32) -> Sheet {
     }
 }
 
-/// Runs `write` as one committed drawing on the session's branch, with the
+/// Runs `ops` as one committed drawing on the session's branch, with the
 /// commit's WAL position.
-pub fn draw<T>(
-    session: &Session<Sheets>,
-    mut write: impl FnMut(&mut Draft<'_, Sheets, Draw>) -> Result<T, Error>,
-) -> Result<(T, u64), Error> {
+pub fn draw(session: &Session<Sheets>, ops: Vec<DrawOp>) -> Result<(DrawOut, u64), Error> {
     session
-        .act(Run::fresh(session.principal(), Draw {}), |draft, _| {
-            write(draft)
-        })
+        .act(Run::fresh(Draw {
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }))
         .and_then(Acted::executed)
         .map(|(value, committed)| (value, committed.lsn()))
 }
 
-/// Previews `write` as one drawing on the session's branch and inspects
+/// Previews `ops` as one drawing on the session's branch and inspects
 /// the settled head.
-pub fn preview<W, R>(
+pub fn preview<R>(
     session: &Session<Sheets>,
-    write: impl FnOnce(&mut Draft<'_, Sheets, Draw>) -> Result<W, Error>,
-    inspect: impl FnOnce(W, &PreviewSnapshot<'_, Sheets>) -> Result<R, Error>,
+    ops: Vec<DrawOp>,
+    inspect: impl FnOnce(DrawOut, &PreviewSnapshot<'_, Sheets>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session.preview(
-        worth_query_host::Run::fresh(session.principal(), Draw {}),
-        |w, _| (write)(w),
+        worth_query_host::Run::fresh(Draw {
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }),
         inspect,
     )
 }
 
-/// Previews `write`, failing the test if a refused preview still inspects.
-pub fn refused_preview<W>(
-    session: &Session<Sheets>,
-    write: impl FnOnce(&mut Draft<'_, Sheets, Draw>) -> Result<W, Error>,
-) -> Error {
-    preview(session, write, |_, _| -> Result<(), Error> {
+/// Previews `ops`, failing the test if a refused preview still inspects.
+pub fn refused_preview(session: &Session<Sheets>, ops: Vec<DrawOp>) -> Error {
+    preview(session, ops, |_, _| -> Result<(), Error> {
         panic!("a refused preview never inspects")
     })
     .unwrap_err()

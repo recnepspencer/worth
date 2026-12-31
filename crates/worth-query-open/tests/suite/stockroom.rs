@@ -84,9 +84,117 @@ pub struct Fits;
 #[worth(name = "stock.display", subject = PickLine, output = bool, labels(PickLine::TITLE), reads(PickLine::TITLE))]
 pub struct Display;
 
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "stock.pack_op")]
+#[repr(u8)]
+pub enum PackOp {
+    InsertBin {
+        capacity: u32,
+        private_count: u32,
+    } = 1,
+    InsertList = 2,
+    InsertLine {
+        list: EntityRef<PickList>,
+        bin: EntityRef<Bin>,
+        title: Label<16>,
+    } = 3,
+    InsertLineOnLastListAndBin {
+        list_idx: u32,
+        title: Label<16>,
+    } = 4,
+    InsertUnrelatedLists {
+        count: u32,
+    } = 5,
+    SetLineQuantity {
+        line: EntityRef<PickLine>,
+        quantity: u32,
+    } = 6,
+    SetLineTitle {
+        line: EntityRef<PickLine>,
+        title: Label<16>,
+    } = 7,
+    SetBinCapacity {
+        bin: EntityRef<Bin>,
+        capacity: u32,
+    } = 8,
+}
+
+#[derive(Debug, Default)]
+pub struct PackOut {
+    pub bins: Vec<EntityRef<Bin>>,
+    pub lists: Vec<EntityRef<PickList>>,
+    pub lines: Vec<EntityRef<PickLine>>,
+}
+
 #[derive(WorthAction)]
 #[worth(name = "stock.pack", writes(PickList, PickLine, Bin))]
-pub struct Pack {}
+pub struct Pack {
+    pub ops: worth_query_decl::BoundedVec<PackOp, 4096>,
+}
+
+impl Pack {
+    pub fn ops(ops: impl Into<Vec<PackOp>>) -> Self {
+        Self {
+            ops: worth_query_decl::BoundedVec::new(ops.into()).unwrap(),
+        }
+    }
+}
+
+impl worth_query_host::InstalledAction<Stockroom> for Pack {
+    type Output = PackOut;
+    type Refusal = worth_query_host::Error;
+
+    fn apply(
+        d: &mut worth_query_host::Draft<'_, Stockroom, Self>,
+        input: Self,
+        _resources: &(),
+    ) -> Result<Self::Output, Self::Refusal> {
+        let mut out = PackOut::default();
+        for op in input.ops.as_slice().iter().cloned() {
+            match op {
+                PackOp::InsertBin {
+                    capacity,
+                    private_count,
+                } => {
+                    out.bins.push(d.insert(Bin {
+                        capacity,
+                        private_count,
+                    })?);
+                }
+                PackOp::InsertList => {
+                    out.lists.push(d.insert(list())?);
+                }
+                PackOp::InsertLine { list, bin, title } => {
+                    out.lines.push(d.insert(line(list, bin, title.as_str()))?);
+                }
+                PackOp::InsertLineOnLastListAndBin { list_idx, title } => {
+                    let bin = *out.bins.last().unwrap();
+                    let lst = out.lists[list_idx as usize];
+                    out.lines.push(d.insert(line(lst, bin, title.as_str()))?);
+                }
+                PackOp::InsertUnrelatedLists { count } => {
+                    let bin = *out.bins.last().unwrap();
+                    for _ in 0..count {
+                        let owner = d.insert(list())?;
+                        out.lines.push(d.insert(line(owner, bin, "Other"))?);
+                    }
+                    let owner = d.insert(list())?;
+                    out.lines.push(d.insert(line(owner, bin, "Selected"))?);
+                }
+                PackOp::SetLineQuantity { line, quantity } => {
+                    d.set(line, PickLine::QUANTITY, quantity)?;
+                }
+                PackOp::SetLineTitle { line, title } => {
+                    d.set(line, PickLine::TITLE, title)?;
+                }
+                PackOp::SetBinCapacity { bin, capacity } => {
+                    d.set(bin, Bin::CAPACITY, capacity)?;
+                }
+            }
+        }
+        Ok(out)
+    }
+}
 
 worth_program! {
     pub struct Stockroom;
@@ -240,9 +348,20 @@ mod payloads {
                 pub struct Order {
                     pub title: Label<$bound>,
                 }
-                #[derive(WorthAction)]
-                #[worth(name = "stock.order_from", writes(PickList, Vendor, Order))]
-                pub struct OrderFrom {}
+                #[worth_query_host::action(
+                    name = "stock.order_from",
+                    writes(PickList, Vendor, Order)
+                )]
+                pub fn order_from(
+                    draft: &mut worth_query_host::Draft<'_, Orders, OrderFrom>,
+                    vendor_name: BoundedString<32>,
+                    title: Label<$bound>,
+                ) -> Result<(EntityRef<PickList>, EntityRef<Vendor>), worth_query_host::Error> {
+                    let order = draft.insert(list())?;
+                    let vendor = draft.insert(Vendor { name: vendor_name })?;
+                    draft.relate_identified(order, vendor, Order { title })?;
+                    Ok((order, vendor))
+                }
                 worth_program! {
                                 pub struct Orders;
                                 name: "stock.orders",
@@ -268,20 +387,10 @@ mod payloads {
             let who = principal(&home, "buyer", OWNER);
             let s = home.session(who).unwrap();
             let (ends, _) = s
-                .act(Run::fresh(who, wide::OrderFrom {}), |draft, _| {
-                    let order = draft.insert(list())?;
-                    let vendor = draft.insert(Vendor {
-                        name: BoundedString::new("Acme")?,
-                    })?;
-                    draft.relate_identified(
-                        order,
-                        vendor,
-                        wide::Order {
-                            title: Label::new("Blue crate")?,
-                        },
-                    )?;
-                    Ok((order, vendor))
-                })
+                .act(Run::fresh(wide::OrderFrom {
+                    vendor_name: BoundedString::new("Acme").unwrap(),
+                    title: Label::new("Blue crate").unwrap(),
+                }))
                 .and_then(Acted::executed)
                 .unwrap();
             ends

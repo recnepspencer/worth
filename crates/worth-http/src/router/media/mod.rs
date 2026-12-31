@@ -9,10 +9,11 @@ use crate::{codec::QueryParams, framing::Head, Error, HttpLimits};
 use bytes::Bytes;
 use http::StatusCode;
 use std::io::Take;
+use worth_query_decl::lowering::ProgramScope;
 use worth_query_host::{BlobReader, Session};
 use zeroize::Zeroizing;
 
-pub(crate) enum Route<P> {
+pub(crate) enum Route<P: ProgramScope> {
     Blob(Option<&'static str>, Box<Begin<P>>),
     Secret(Box<Begin<P>>),
 }

@@ -2,7 +2,10 @@
 //! principal, the intent, the coverage and a nonce the home drew, turned
 //! into a [`FreshAuthProof`] by the only authenticator that checks it.
 use super::{
-    passkeys::{answer, assert_passkey, STEP_UP},
+    ledger::RecordReader,
+    passkeys::{answer, credential_key, verify_passkey_assertion, STEP_UP},
+    program::IdentityStore,
+    records::{bytes, key, Ceremony, Passkey, PRINCIPAL_KEY},
     subjects::require_active,
     IdentityHome, PasskeyAssertion,
 };
@@ -16,8 +19,8 @@ use std::{
     sync::{Arc, OnceLock},
 };
 use worth_http::StepUpChallenge;
-use worth_query_decl::{EntityId, WorthBinaryValue, WorthProgram};
-use worth_query_host::{FreshAuthProof, GrantTarget, Home, IntentDigest};
+use worth_query_decl::{EntityId, InlineBytes, Timestamp, WorthBinaryValue, WorthProgram};
+use worth_query_host::{Draft, FreshAuthProof, GrantTarget, Home, IntentDigest, Run};
 use worth_query_open::FreshAuthIssuer;
 use worth_query_ops::{
     AuthenticatedEvent, FreshAuthRequest, FreshAuthenticator, OpsHome, StandingBinding,
@@ -164,6 +167,32 @@ impl FreshAuthenticator for SsoStepUpAuthenticator {
     }
 }
 
+#[worth_query_host::action(name = "worth.sso.accept_step_up", writes(Ceremony, Passkey))]
+pub(crate) fn accept_step_up_action(
+    w: &mut Draft<'_, IdentityStore, AcceptStepUpAction>,
+    nonce: InlineBytes<32>,
+    credential: InlineBytes<32>,
+    expected_subject: InlineBytes<PRINCIPAL_KEY>,
+    expected_sign_count: u64,
+    new_sign_count: u64,
+) -> Result<Timestamp, Error> {
+    let now = w.now()?;
+    let subject = answer(w, STEP_UP, nonce.as_bytes(), now)?.ok_or(Error::CredentialRefused)?;
+    if subject != expected_subject {
+        return Err(Error::CredentialRefused);
+    }
+    let mut passkey = w
+        .record::<Passkey>(&credential)?
+        .ok_or(Error::CredentialRefused)?;
+    if passkey.subject != expected_subject || passkey.sign_count != expected_sign_count {
+        return Err(Error::CredentialRefused);
+    }
+    passkey.sign_count = new_sign_count;
+    w.put_record(passkey)?;
+    require_active(w, subject.as_bytes())?;
+    Ok(now)
+}
+
 impl IdentityHome {
     /// Accepts `presented` for exactly `request`, spending its nonce and
     /// advancing the passkey's counter in one commit.
@@ -178,22 +207,42 @@ impl IdentityHome {
             verified: true,
             device_bound: by.device_bound,
         };
-        self.act(|w| {
-            let now = self.now()?;
-            let subject = answer(w, STEP_UP, &nonce, now)?.ok_or(Error::CredentialRefused)?;
-            let subject = subject.as_bytes();
-            let application = by.application.get().ok_or(Error::CredentialRefused)?;
-            if application.active_principal(subject) != Some(request.principal) {
-                return Err(Error::CredentialRefused);
-            }
-            let challenge = step_up_challenge(subject, &request.intent, request.coverage, &nonce);
-            let signer = assert_passkey(w, &by.rp, demands, &challenge, &presented.assertion)?;
-            if signer.as_bytes() != subject {
-                return Err(Error::CredentialRefused);
-            }
-            require_active(w, subject)?;
-            let event = u64::from_le_bytes(nonce.first_chunk().copied().unwrap_or_default());
-            Ok(AuthenticatedEvent::new(event, now))
-        })
+        let mut session = self.session()?;
+        let ceremony: Ceremony = session
+            .read_rec(&key(&nonce)?)?
+            .ok_or(Error::CredentialRefused)?;
+        let expected_subject = ceremony.subject.ok_or(Error::CredentialRefused)?;
+        let application = by.application.get().ok_or(Error::CredentialRefused)?;
+        if application.active_principal(expected_subject.as_bytes()) != Some(request.principal) {
+            return Err(Error::CredentialRefused);
+        }
+        let challenge = step_up_challenge(
+            expected_subject.as_bytes(),
+            &request.intent,
+            request.coverage,
+            &nonce,
+        );
+        let credential = credential_key(presented.assertion.credential_id.as_bytes())?;
+        let stored: Passkey = session
+            .read_rec(&credential)?
+            .ok_or(Error::CredentialRefused)?;
+        if stored.subject != expected_subject {
+            return Err(Error::CredentialRefused);
+        }
+        let expected_sign_count = stored.sign_count;
+        let new_sign_count =
+            verify_passkey_assertion(&by.rp, demands, &challenge, &stored, &presented.assertion)?;
+        let now = session
+            .act(Run::fresh(AcceptStepUpAction {
+                nonce: bytes(&nonce)?,
+                credential,
+                expected_subject,
+                expected_sign_count,
+                new_sign_count,
+            }))?
+            .executed()?
+            .0;
+        let event = u64::from_le_bytes(nonce.first_chunk().copied().unwrap_or_default());
+        Ok(AuthenticatedEvent::new(event, now))
     }
 }

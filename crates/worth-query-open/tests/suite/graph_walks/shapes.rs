@@ -8,15 +8,14 @@ use worth_query_decl::lowering::EdgeDirection;
 use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::Walk;
 use worth_query_host::{PinnedSnapshot, SnapshotRead};
+use worth_query_ops::OpsReadExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::WalkLimit;
-use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
-use super::program::{edit, graph_home, nodes, Bridge, Graph, Link, Node};
-use worth_query_decl::ScopeKey;
+use super::program::{
+    act, graph_home, Bridge, Graph, Link, Node, SeedComponent, SeedCycleAndLoop, SeedLadder,
+};
 use worth_query_ops::WalkRelation;
-
-const SHARED: ScopeKey = ScopeKey::DEFAULT;
 
 /// `ids` at `distance`, in `EntityId` order: one level of a walk.
 fn level(distance: usize, ids: &[EntityId]) -> Vec<(usize, EntityId)> {
@@ -45,13 +44,7 @@ fn out(
 #[test]
 fn a_cycle_and_a_self_loop_enter_each_row_once() {
     let (_home, editor, _) = graph_home();
-    let n = edit(&editor, |w| {
-        let n = nodes(w, SHARED, 3)?;
-        w.relate::<Link>(n[0], n[1])?;
-        w.relate::<Link>(n[1], n[0])?;
-        w.relate::<Link>(n[2], n[2])?;
-        Ok(n)
-    });
+    let n = act(&editor, SeedCycleAndLoop {});
     let pin = editor.pin().unwrap();
     let all = WalkLimit::UNBOUNDED;
     assert_eq!(
@@ -72,21 +65,12 @@ fn a_cycle_and_a_self_loop_enter_each_row_once() {
 /// rows, which both link to the next rung's top.
 fn ladder(rungs: usize) -> (Vec<EntityRef<Node>>, PinnedSnapshot<Graph>) {
     let (_home, editor, _) = graph_home();
-    let n = edit(&editor, |w| {
-        let n = nodes(w, SHARED, 3 * rungs + 1)?;
-        for rung in 0..rungs {
-            let (top, left, right, next) = (
-                n[3 * rung],
-                n[3 * rung + 1],
-                n[3 * rung + 2],
-                n[3 * rung + 3],
-            );
-            for (from, to) in [(top, left), (top, right), (left, next), (right, next)] {
-                w.relate::<Link>(from, to)?;
-            }
-        }
-        Ok(n)
-    });
+    let n = act(
+        &editor,
+        SeedLadder {
+            rungs: rungs as u32,
+        },
+    );
     (n, editor.pin().unwrap())
 }
 
@@ -155,17 +139,7 @@ fn two_hops_of_a_diamond_project_the_shared_target_once() {
 #[test]
 fn a_component_crosses_alternating_edges_in_both_directions_once() {
     let (_home, editor, _) = graph_home();
-    let n = edit(&editor, |w| {
-        let n = nodes(w, SHARED, 6)?;
-        w.relate::<Link>(n[0], n[1])?;
-        w.in_scope(SHARED)
-            .relate_identified::<Bridge>(n[2], n[1], Bridge { span: 1 })?;
-        w.relate::<Link>(n[2], n[3])?;
-        w.in_scope(SHARED)
-            .relate_identified::<Bridge>(n[3], n[2], Bridge { span: 2 })?;
-        w.relate::<Link>(n[4], n[5])?;
-        Ok(n)
-    });
+    let n = act(&editor, SeedComponent {});
     let pin = editor.pin().unwrap();
     let mut relations = [
         WalkRelation::of::<Bridge>(),

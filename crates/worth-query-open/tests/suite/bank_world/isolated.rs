@@ -1,4 +1,3 @@
-use worth_query_ops::OpsDraftExt;
 use worth_query_ops::OpsErrorExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::{OpsCommittedExt, OpsSessionBranchesExt, OpsSessionExt};
@@ -23,10 +22,10 @@ use std::{
 };
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::EntityRef;
-use worth_query_host::{Frame, HomeId, KmsScope, Session, SnapshotRead, TickSpan, MAIN};
-use worth_query_open::{CursorKey, DirectoryMode, HomeConfig, LocalKmsProvider, RamDisk, RamMedia};
+use worth_query_host::{Frame, HomeId, Session, SnapshotRead, MAIN};
+use worth_query_open::{CursorKey, DirectoryMode, HomeConfig, RamDisk, RamMedia};
+use worth_query_ops::BackupArchive;
 use worth_query_ops::TagChange;
-use worth_query_ops::{BackupArchive, MissedTicks, Temporal};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 const CHILD: HomeId = HomeId::from_bytes([71; 16]);
@@ -38,9 +37,18 @@ fn attach(who: &Session<Bank>, id: EntityRef<Account>, bytes: &[u8]) -> u64 {
     let mut writer = who.upload_blob().unwrap();
     writer.push(bytes).unwrap();
     let ticket = writer.commit().unwrap();
-    who.act(worth_query_host::Run::fresh(id, Teller {}), |w, _| {
-        w.attach_blob(id, Account::COLLATERAL, ticket)
-    })
+    let encoded = worth_query_decl::InlineBytes::<64>::new(
+        worth_query_decl::lowering::encode_column(&ticket)
+            .unwrap()
+            .as_bytes(),
+    )
+    .unwrap();
+    who.act(worth_query_host::Run::fresh(Teller::ops([
+        BankOp::AttachAccountCollateral {
+            account: id,
+            ticket: encoded,
+        },
+    ])))
     .and_then(worth_query_host::Acted::executed)
     .unwrap()
     .1
@@ -66,8 +74,11 @@ fn checkpoint_drill_restores_governed_history_and_stays_inert_after_cold_open() 
             .unwrap();
         let (fork, _) = diverge(
             &teller,
-            |w| w.add(account, Account::BALANCE, 30),
-            |w| w.add(account, Account::BALANCE, -20),
+            [BankOp::AddAccountBalance { account, delta: 30 }],
+            [BankOp::AddAccountBalance {
+                account,
+                delta: -20,
+            }],
         );
         let fork_head = teller
             .pin_at(worth_query_host::PinTarget::Branch(fork))
@@ -76,31 +87,33 @@ fn checkpoint_drill_restores_governed_history_and_stays_inert_after_cold_open() 
         let our_head = teller.pin().unwrap().commit();
         merge(&teller, fork, None);
         let merged = teller.pin().unwrap().commit();
-        let regulator = act::<Teller, _>(&teller, |w| w.insert(Regulator { code: 67 })).unwrap();
+        let regulator = act_teller(&teller, [BankOp::InsertRegulator { code: 67 }])
+            .unwrap()
+            .regulators[0];
         assert_eq!(teller.pin().unwrap().commit(), merged);
-        act::<Teller, _>(&teller, |w| {
-            w.seal(
-                account,
-                Account::PIN,
-                &text("1234"),
-                (
-                    &LocalKmsProvider::from_master_key([9; 32]),
-                    &KmsScope::new("bank.account").unwrap(),
-                ),
-            )?;
-            w.set(account, Account::COLLATERAL, None)?;
-            w.schedule::<Teller>(
-                b"daily",
-                Temporal::Interval {
-                    period: TickSpan::new(1_000_000).unwrap(),
-                    missed: MissedTicks::CatchUpAll,
+        act_teller(
+            &teller,
+            [
+                BankOp::SealAccountPin {
+                    account,
+                    pin: text("1234"),
+                    master_key_byte: 9,
                 },
-            )
-        })
+                BankOp::ClearAccountCollateral { account },
+                BankOp::ScheduleDailyTeller,
+            ],
+        )
         .unwrap();
-        act::<Reserve, _>(&teller, |w| {
-            w.send(&crate::suite::bank_world::program::BankNotice { operation: 19 })
-        })
+        act(
+            &teller,
+            Reserve {
+                owner: account,
+                summary: None,
+                allocations: worth_query_decl::BoundedVec::new(vec![]).unwrap(),
+                notice_operation: Some(19),
+                check_initial_sum: None,
+            },
+        )
         .unwrap();
         assert_eq!(
             worth_query_ops::OpsHome::new(&source)
@@ -129,21 +142,18 @@ fn checkpoint_drill_restores_governed_history_and_stays_inert_after_cold_open() 
         drop((teller, clerk, source, archive));
         let archive = BackupArchive::open(path).unwrap();
         let verified = archive.verify(receipt.id, request.limits).unwrap();
-        let calls = Arc::new(AtomicUsize::new(0));
+        let hooks = BankHooks::default();
+        let calls = hooks.schedule_calls.clone();
         let child = path.with_extension("child");
         let builder = |mode| {
             let later = clock();
             later.advance(Duration::from_secs(30)).unwrap();
-            let calls = calls.clone();
             super::program::pricing(worth_query_open::HomeBuilder::<Bank>::directory(
                 &child,
                 mode,
                 HomeConfig::new(CHILD, later, CursorKey::new([9; 32])),
             ))
-            .bind_schedule::<Teller>(move |_, _| {
-                calls.fetch_add(1, Ordering::SeqCst);
-                Ok(())
-            })
+            .provide(hooks.clone())
         };
         let (first, report) = builder(DirectoryMode::CreateOnly)
             .recovery_source(worth_query_open::RecoveryOptions::new(
@@ -260,6 +270,7 @@ fn isolated_seed_refuses_wrong_inputs_and_interrupted_checkpoints() {
                 RamMedia::new(&disk),
                 config(),
             ))
+            .provide(BankHooks::default())
             .recovery_source(worth_query_open::RecoveryOptions::new(parent, deployment))
             .restore_isolated(verified());
             let error = result.err().unwrap();
@@ -291,6 +302,7 @@ fn isolated_seed_refuses_wrong_inputs_and_interrupted_checkpoints() {
                 media,
                 config(),
             ))
+            .provide(BankHooks::default())
             .recovery_source(worth_query_open::RecoveryOptions::new(
                 HOME,
                 request.deployment,
@@ -303,6 +315,7 @@ fn isolated_seed_refuses_wrong_inputs_and_interrupted_checkpoints() {
                     RamMedia::new(&disk),
                     config(),
                 ))
+                .provide(BankHooks::default())
             };
             assert!(open().open().is_err());
             let reopened = open()
@@ -339,8 +352,14 @@ fn isolated_backup_and_restore_are_quiet_for_hidden_edit_twins() {
                 })
                 .unwrap();
             if hidden {
-                act::<Teller, _>(&teller, |w| w.set(account, Account::SSN, Some(text("123"))))
-                    .unwrap();
+                act_teller(
+                    &teller,
+                    [BankOp::SetAccountSsn {
+                        account,
+                        ssn: Some(text("123")),
+                    }],
+                )
+                .unwrap();
             }
             let feed = worth_query_ops::OpsHome::new(&source)
                 .diagnostics()
@@ -355,6 +374,7 @@ fn isolated_backup_and_restore_are_quiet_for_hidden_edit_twins() {
                 RamMedia::new(&RamDisk::new()),
                 config(),
             ))
+            .provide(BankHooks::default())
             .recovery_source(worth_query_open::RecoveryOptions::new(
                 HOME,
                 request.deployment,
@@ -406,6 +426,7 @@ fn speculative_archive_point_is_inspectable_but_never_advanced_by_restore() {
             RamMedia::new(&RamDisk::new()),
             HomeConfig::new(HOME, clock(), CursorKey::new([7; 32])),
         ))
+        .provide(BankHooks::default())
         .installed_release(plan.request.deployment)
         .unwrap();
         let prefix = chain.select(point).unwrap();
@@ -422,6 +443,7 @@ fn speculative_archive_point_is_inspectable_but_never_advanced_by_restore() {
                 RamMedia::new(&disk),
                 config(),
             ))
+            .provide(BankHooks::default())
             .recovery_source(worth_query_open::RecoveryOptions::new(
                 HOME,
                 plan.request.deployment,

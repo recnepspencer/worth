@@ -7,11 +7,11 @@
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, BranchProtection, EntityId,
-    EntityRef, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthEntity,
+    worth_program, Ability, BoundedString, BoundedVec, BranchAuthorization, BranchProtection,
+    EntityId, EntityRef, RebacPolicy, Rights, ScopeKey, Timestamp, WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::{
-    Acted, Conflict, Grant, GrantTarget, Home, HomeId, Resolution, Run, Session, Side,
+    Acted, Conflict, Draft, Grant, GrantTarget, Home, HomeId, Resolution, Run, Session, Side,
     SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, Media, RamDisk, RamMedia};
@@ -25,10 +25,41 @@ pub struct Part {
     pub y: i64,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "cad.part_op")]
+#[repr(u8)]
+pub enum PartOp {
+    Insert {
+        name: BoundedString<64>,
+        x: i64,
+        y: i64,
+    } = 0,
+    SetX {
+        part: EntityRef<Part>,
+        x: i64,
+    } = 1,
+    SetY {
+        part: EntityRef<Part>,
+        y: i64,
+    } = 2,
+}
+
 /// Edits parts.
-#[derive(WorthAction)]
-#[worth(name = "cad.edit", writes(Part))]
-pub struct Edit {}
+#[worth_query_host::action(name = "cad.edit", writes(Part))]
+pub fn edit(
+    d: &mut Draft<'_, Cad, Edit>,
+    ops: BoundedVec<PartOp, 16>,
+) -> Result<Vec<EntityRef<Part>>, worth_query_host::Error> {
+    let mut created = Vec::new();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            PartOp::Insert { name, x, y } => created.push(d.insert(Part { name, x, y })?),
+            PartOp::SetX { part, x } => d.set(part, Part::X, x)?,
+            PartOp::SetY { part, y } => d.set(part, Part::Y, y)?,
+        }
+    }
+    Ok(created)
+}
 
 worth_program! {
     pub struct Cad;
@@ -62,11 +93,17 @@ fn grant(home: &Home<Cad>, name: &str, abilities: &[Ability], target: GrantTarge
     who
 }
 
-fn part(name: &str, x: i64, y: i64) -> Part {
-    Part {
+fn insert_op(name: &str, x: i64, y: i64) -> PartOp {
+    PartOp::Insert {
         name: BoundedString::new(name).unwrap(),
         x,
         y,
+    }
+}
+
+fn edit_ops(ops: Vec<PartOp>) -> Edit {
+    Edit {
+        ops: BoundedVec::new(ops).unwrap(),
     }
 }
 
@@ -104,17 +141,16 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
         .unwrap();
 
     let main = home.session(designer).unwrap();
-    let (a, b, c) = main
-        .act(Run::fresh(main.principal(), Edit {}), |w, _| {
-            Ok((
-                w.insert(part("a", 0, 0))?,
-                w.insert(part("b", 0, 0))?,
-                w.insert(part("c", 0, 0))?,
-            ))
-        })
+    let created = main
+        .act(Run::fresh(edit_ops(vec![
+            insert_op("a", 0, 0),
+            insert_op("b", 0, 0),
+            insert_op("c", 0, 0),
+        ])))
         .and_then(Acted::executed)
         .unwrap()
         .0;
+    let [a, b, c]: [_; 3] = created.try_into().unwrap();
     let drag = home.session(designer).unwrap();
     let review = drag.branches().create("review/drag-a").unwrap();
     drag.branches().switch(review).unwrap();
@@ -123,9 +159,7 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
     let before = counters.snapshot();
     for x in 1..=60 {
         gesture
-            .act(Run::fresh(drag.principal(), Edit {}), |w, _| {
-                w.set(a, Part::X, x)
-            })
+            .act(Run::fresh(edit_ops(vec![PartOp::SetX { part: a, x }])))
             .and_then(Acted::executed)
             .unwrap();
     }
@@ -142,17 +176,17 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
         (2, 0),
         "adopting the gesture settles in one commit (WAL + ping-pong durable_tail sync, zero atomic replaces)"
     );
-    drag.act(Run::fresh(drag.principal(), Edit {}), |w, _| {
-        w.set(b, Part::Y, 2)?;
-        w.set(c, Part::Y, 3)
-    })
+    drag.act(Run::fresh(edit_ops(vec![
+        PartOp::SetY { part: b, y: 2 },
+        PartOp::SetY { part: c, y: 3 },
+    ])))
     .and_then(Acted::executed)
     .unwrap();
-    main.act(Run::fresh(main.principal(), Edit {}), |w, _| {
-        w.set(a, Part::Y, -1)?;
-        w.set(b, Part::Y, -2)?;
-        w.set(c, Part::Y, -3)
-    })
+    main.act(Run::fresh(edit_ops(vec![
+        PartOp::SetY { part: a, y: -1 },
+        PartOp::SetY { part: b, y: -2 },
+        PartOp::SetY { part: c, y: -3 },
+    ])))
     .and_then(Acted::executed)
     .unwrap();
 
@@ -220,25 +254,20 @@ fn conflicting_edits() -> (Session<Cad>, Session<Cad>, Session<Cad>, EntityRef<P
     let reviewer = grant(&home, "reviewer", &[Ability::Read], rows);
     grant(&home, "reviewer", REVIEWING, GrantTarget::Branch(MAIN));
     let main = home.session(designer).unwrap();
-    let (a, _) = main
-        .act(Run::fresh(main.principal(), Edit {}), |w, _| {
-            w.insert(part("a", 0, 0))
-        })
+    let (created, _) = main
+        .act(Run::fresh(edit_ops(vec![insert_op("a", 0, 0)])))
         .and_then(Acted::executed)
         .unwrap();
+    let [a]: [_; 1] = created.try_into().unwrap();
     let side = home.session(designer).unwrap();
     let review = side.branches().create("review/a").unwrap();
     side.branches().switch(review).unwrap();
-    side.act(Run::fresh(side.principal(), Edit {}), |w, _| {
-        w.set(a, Part::X, 1)
-    })
-    .and_then(Acted::executed)
-    .unwrap();
-    main.act(Run::fresh(main.principal(), Edit {}), |w, _| {
-        w.set(a, Part::X, 2)
-    })
-    .and_then(Acted::executed)
-    .unwrap();
+    side.act(Run::fresh(edit_ops(vec![PartOp::SetX { part: a, x: 1 }])))
+        .and_then(Acted::executed)
+        .unwrap();
+    main.act(Run::fresh(edit_ops(vec![PartOp::SetX { part: a, x: 2 }])))
+        .and_then(Acted::executed)
+        .unwrap();
     (home.session(reviewer).unwrap(), main, side, a)
 }
 
@@ -249,11 +278,9 @@ fn a_saved_review_can_be_replaced_after_the_source_moves() {
     candidate.resolve(a.id(), Side::Source).unwrap();
     candidate.save(&main).unwrap();
 
-    side.act(Run::fresh(side.principal(), Edit {}), |w, _| {
-        w.set(a, Part::X, 3)
-    })
-    .and_then(Acted::executed)
-    .unwrap();
+    side.act(Run::fresh(edit_ops(vec![PartOp::SetX { part: a, x: 3 }])))
+        .and_then(Acted::executed)
+        .unwrap();
     let mut fresh = ReviewCandidate::open(&main, &side).unwrap();
     assert_eq!(fresh.conflicts().first().unwrap().resolution, None);
     fresh.resolve(a.id(), Side::Target).unwrap();
@@ -274,11 +301,9 @@ fn a_plan_that_moved_after_its_seal_does_not_land() {
     candidate.resolve(a.id(), Side::Source).unwrap();
     candidate.seal().unwrap();
     candidate.approve(&reviewer).unwrap();
-    side.act(Run::fresh(side.principal(), Edit {}), |w, _| {
-        w.set(a, Part::Y, 9)
-    })
-    .and_then(Acted::executed)
-    .unwrap();
+    side.act(Run::fresh(edit_ops(vec![PartOp::SetY { part: a, y: 9 }])))
+        .and_then(Acted::executed)
+        .unwrap();
     assert!(
         matches!(candidate.merge(&main), Err(Error::Host(_))),
         "the source moved after the seal"

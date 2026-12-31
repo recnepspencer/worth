@@ -8,8 +8,7 @@ mod ranked_identity;
 use super::fixture::{config, principal, EDITOR, VIEWER};
 use crate::suite::one_job::{runs, AskOnce};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
-    WorthProducer,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
 };
 use worth_query_host::{Acted, Home, Run, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
@@ -44,9 +43,145 @@ pub struct Total;
 #[worth(name = "mail.references", subject = Message, output = u64, reads(Message::SIZE), incoming(Link))]
 pub struct References;
 
-#[derive(WorthAction)]
-#[worth(name = "mail.edit", writes(Mailbox, Message, Link))]
-pub struct Edit {}
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "mail.op")]
+#[repr(u8)]
+pub enum MailOp {
+    Mailbox {
+        label: i64,
+    } = 1,
+    Message {
+        mailbox: EntityRef<Mailbox>,
+        size: u32,
+    } = 2,
+    MailboxWithMessages {
+        label: i64,
+        count: u32,
+    } = 3,
+}
+
+#[worth_query_host::action(name = "mail.edit", writes(Mailbox, Message, Link))]
+pub fn edit(
+    d: &mut worth_query_host::Draft<'_, Mail, Edit>,
+    ops: worth_query_decl::BoundedVec<MailOp, 4096>,
+) -> Result<Vec<EntityRef<Message>>, worth_query_host::Error> {
+    let mut ids = Vec::new();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            MailOp::Mailbox { label } => {
+                d.insert(Mailbox { label })?;
+            }
+            MailOp::Message { mailbox, size } => {
+                ids.push(d.insert(Message { mailbox, size })?);
+            }
+            MailOp::MailboxWithMessages { label, count } => {
+                let mailbox = d.insert(Mailbox { label })?;
+                for size in 1..=count {
+                    ids.push(d.insert(Message { mailbox, size })?);
+                }
+            }
+        }
+    }
+    Ok(ids)
+}
+
+#[worth_query_host::action(name = "mail.program.set_message_size", writes(Message::SIZE))]
+pub fn set_message_size(
+    d: &mut worth_query_host::Draft<'_, Mail, SetMessageSize>,
+    row: worth_query_decl::EntityRef<Message>,
+    value: u32,
+) -> Result<(), worth_query_host::Error> {
+    d.set(row, Message::SIZE, value)
+}
+
+#[worth_query_host::action(name = "mail.program.unrelate_link", writes(Link))]
+pub fn unrelate_link(
+    d: &mut worth_query_host::Draft<'_, Mail, UnrelateLink>,
+    from: worth_query_decl::EntityRef<Message>,
+    to: worth_query_decl::EntityRef<Message>,
+) -> Result<(), worth_query_host::Error> {
+    d.unrelate::<Link>(from, to)
+}
+
+#[worth_query_host::action(
+    name = "mail.program.act_dependencies_follow_links_through_blob_storage_and_reopen",
+    writes(Mailbox, Message, Link)
+)]
+pub fn act_dependencies_follow_links_through_blob_storage_and_reopen(
+    d: &mut worth_query_host::Draft<
+        '_,
+        Mail,
+        ActDependenciesFollowLinksThroughBlobStorageAndReopen,
+    >,
+) -> Result<
+    (
+        worth_query_decl::EntityRef<Message>,
+        worth_query_decl::EntityRef<Message>,
+        worth_query_decl::EntityRef<Message>,
+    ),
+    worth_query_host::Error,
+> {
+    let mailbox = d.insert(Mailbox { label: 1 })?;
+    let left = d.insert(Message { mailbox, size: 1 })?;
+    let right = d.insert(Message { mailbox, size: 3 })?;
+    let mailbox = d.insert(Mailbox { label: 2 })?;
+    let other = d.insert(Message { mailbox, size: 5 })?;
+    Ok((left, right, other))
+}
+
+#[worth_query_host::action(
+    name = "mail.program.act_dependencies_follow_links_through_blob_storage_and_reopen_2",
+    writes(Mailbox, Message, Link)
+)]
+pub fn act_dependencies_follow_links_through_blob_storage_and_reopen_2(
+    d: &mut worth_query_host::Draft<
+        '_,
+        Mail,
+        ActDependenciesFollowLinksThroughBlobStorageAndReopen2,
+    >,
+    left: worth_query_decl::EntityRef<Message>,
+    right: worth_query_decl::EntityRef<Message>,
+    other: worth_query_decl::EntityRef<Message>,
+) -> Result<(), worth_query_host::Error> {
+    d.relate::<Link>(left, right)?;
+    d.relate::<Link>(left, other)?;
+    d.set(right, Message::SIZE, 100_000)
+}
+
+#[worth_query_host::action(
+    name = "mail.program.act_a_full_collection_in_a_blob_survives_checkpoint_and_reopen",
+    writes(Mailbox, Message, Link)
+)]
+pub fn act_a_full_collection_in_a_blob_survives_checkpoint_and_reopen(
+    d: &mut worth_query_host::Draft<'_, Mail, ActAFullCollectionInABlobSurvivesCheckpointAndReopen>,
+) -> Result<worth_query_decl::EntityRef<Message>, worth_query_host::Error> {
+    let mailbox = d.insert(Mailbox { label: 1 })?;
+    d.insert(Message {
+        mailbox,
+        size: 1 << 20,
+    })
+}
+
+#[worth_query_host::action(
+    name = "mail.program.act_a_new_row_disclosed_with_its_scope_leaves_other_readings_cached",
+    writes(Mailbox, Message, Link)
+)]
+pub fn act_a_new_row_disclosed_with_its_scope_leaves_other_readings_cached(
+    d: &mut worth_query_host::Draft<
+        '_,
+        Mail,
+        ActANewRowDisclosedWithItsScopeLeavesOtherReadingsCached,
+    >,
+) -> Result<
+    (
+        worth_query_decl::EntityRef<Message>,
+        worth_query_decl::EntityRef<Mailbox>,
+    ),
+    worth_query_host::Error,
+> {
+    let mailbox = d.insert(Mailbox { label: 1 })?;
+    Ok((d.insert(Message { mailbox, size: 1 })?, mailbox))
+}
 
 worth_program! {
     pub struct Mail;
@@ -54,7 +189,7 @@ worth_program! {
 
 
 
-    declare: [Mailbox, Message, Body, Total, References, Edit, Probe, Link],
+    declare: [Mailbox, Message, Body, Total, References, Edit, Probe, Link, SetMessageSize, UnrelateLink, ActDependenciesFollowLinksThroughBlobStorageAndReopen, ActDependenciesFollowLinksThroughBlobStorageAndReopen2, ActAFullCollectionInABlobSurvivesCheckpointAndReopen, ActANewRowDisclosedWithItsScopeLeavesOtherReadingsCached],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -89,14 +224,9 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
     let reader = principal(&home, "reader", VIEWER);
     let session = home.session(who).unwrap();
     let ((left, right, other), _) = session
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let mailbox = d.insert(Mailbox { label: 1 })?;
-            let left = d.insert(Message { mailbox, size: 1 })?;
-            let right = d.insert(Message { mailbox, size: 3 })?;
-            let mailbox = d.insert(Mailbox { label: 2 })?;
-            let other = d.insert(Message { mailbox, size: 5 })?;
-            Ok((left, right, other))
-        })
+        .act(Run::fresh(
+            ActDependenciesFollowLinksThroughBlobStorageAndReopen {},
+        ))
         .and_then(Acted::executed)
         .unwrap();
     let total = |home: &Home<Mail>| {
@@ -109,11 +239,9 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
     };
     assert_eq!(total(&home), Some(0));
     session
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.relate::<Link>(left, right)?;
-            d.relate::<Link>(left, other)?;
-            d.set(right, Message::SIZE, 100_000)
-        })
+        .act(Run::fresh(
+            ActDependenciesFollowLinksThroughBlobStorageAndReopen2 { left, right, other },
+        ))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(total(&home), Some(100_000));
@@ -137,9 +265,7 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
     assert_eq!(pin.output::<Body>(right).unwrap(), Some(vec![42; 100_000]));
     let edit = |row, size| {
         session
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                d.set(row, Message::SIZE, size)
-            })
+            .act(Run::fresh(SetMessageSize { row, value: size }))
             .and_then(Acted::executed)
             .unwrap()
             .1
@@ -149,9 +275,10 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
     assert_eq!(total(&home), Some(2));
     assert_eq!(pin.output::<Total>(left).unwrap(), Some(100_000));
     session
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.unrelate::<Link>(left, right)
-        })
+        .act(Run::fresh(UnrelateLink {
+            from: left,
+            to: right,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(total(&home), Some(0));
@@ -166,13 +293,9 @@ fn a_full_collection_in_a_blob_survives_checkpoint_and_reopen() {
     let (id, _) = home
         .session(who)
         .unwrap()
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let mailbox = d.insert(Mailbox { label: 1 })?;
-            d.insert(Message {
-                mailbox,
-                size: 1 << 20,
-            })
-        })
+        .act(Run::fresh(
+            ActAFullCollectionInABlobSurvivesCheckpointAndReopen {},
+        ))
         .and_then(Acted::executed)
         .unwrap();
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
@@ -189,10 +312,9 @@ fn a_new_row_disclosed_with_its_scope_leaves_other_readings_cached() {
         let who = principal(&home, "writer", EDITOR);
         let session = home.session(who).unwrap();
         let ((message, mailbox), _) = session
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                let mailbox = d.insert(Mailbox { label: 1 })?;
-                Ok((d.insert(Message { mailbox, size: 1 })?, mailbox))
-            })
+            .act(Run::fresh(
+                ActANewRowDisclosedWithItsScopeLeavesOtherReadingsCached {},
+            ))
             .and_then(Acted::executed)
             .unwrap();
         let read = || {
@@ -203,13 +325,14 @@ fn a_new_row_disclosed_with_its_scope_leaves_other_readings_cached() {
         assert_eq!(read(), (1, 1));
         assert_eq!(read(), (1, 0));
         session
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                if scoped {
-                    d.insert(Message { mailbox, size: 9 }).map(|_| ())
+            .act(Run::fresh(Edit {
+                ops: worth_query_decl::BoundedVec::new(vec![if scoped {
+                    MailOp::Message { mailbox, size: 9 }
                 } else {
-                    d.insert(Mailbox { label: 2 }).map(|_| ())
-                }
-            })
+                    MailOp::Mailbox { label: 2 }
+                }])
+                .unwrap(),
+            }))
             .and_then(Acted::executed)
             .unwrap();
         assert_eq!(read(), (1, 0), "scoped {scoped}");

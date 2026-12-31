@@ -11,12 +11,12 @@ use std::sync::Arc;
 use worth_query_ops::OpsLiveGroupExt;
 
 use worth_query_decl::lowering::WorthQuery;
-use worth_query_decl::{Counter, EntityId, EntityRef};
+use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::{Frame, GroupDelta, Live, Pace, RowDelta, Session, SnapshotRead};
 
 use super::super::fixture::{text, SCOPE};
 use super::{
-    commit, key, region_board, world, Account, Desk, FirstAccounts, OpenAccounts, OpenLabels,
+    key, region_board, run, world, Account, Desk, DeskOp, FirstAccounts, OpenAccounts, OpenLabels,
     World, BRANCH_OFFICE,
 };
 
@@ -47,12 +47,12 @@ fn edits(name: &str) -> Vec<(usize, u64, u64)> {
 
 /// The model's account: labelled `label`, in region `region`, holding
 /// `balance`, open, with no desk.
-fn account(label: u64, region: u64, balance: u64) -> Account {
-    Account {
+fn account_op(label: u64, region: u64, balance: u64) -> DeskOp {
+    DeskOp::InsertAccount {
+        scope: None,
         label: text(&format!("a{label:02}")),
         region: key(REGIONS[region as usize]),
         balance: balance as i64,
-        credits: Counter::new(0),
         note: text("n0"),
         open: 1,
         desk: None,
@@ -63,11 +63,13 @@ fn account(label: u64, region: u64, balance: u64) -> Account {
 /// The model's `desk`: eight accounts, the `i`-th labelled `10 + i`, in
 /// region `i % 3`, holding `i + 1`.
 fn desk(editor: &Session<Desk>) -> Vec<EntityRef<Account>> {
-    commit(editor, |w| {
+    run(
+        editor,
         (0..8_u64)
-            .map(|i| w.insert(account(10 + i, i % 3, i + 1)))
-            .collect::<Result<Vec<_>, _>>()
-    })
+            .map(|i| account_op(10 + i, i % 3, i + 1))
+            .collect(),
+    )
+    .accounts
 }
 
 /// The model's `edit`: field `field` of row `row` set to `value`, or, for
@@ -80,21 +82,46 @@ fn edit(
 ) {
     if field == 8 {
         assert_eq!(row, rows.len(), "the model inserts the next row");
-        rows.push(commit(editor, |w| w.insert(account(value, 0, 1))));
+        rows.push(run(editor, vec![account_op(value, 0, 1)]).accounts[0]);
         return;
     }
     let at = rows[row];
-    commit(editor, |w| match field {
-        0 => w.set(at, Account::LABEL, text(&format!("a{value:02}"))),
-        1 => w.set(at, Account::REGION, key(REGIONS[value as usize])),
-        2 => w.set(at, Account::BALANCE, value as i64),
-        4 => w.set(at, Account::NOTE, text(&format!("n{value}"))),
-        5 => w.set(at, Account::OPEN, value as i64),
-        6 => w.set(at, Account::DESK, Some(key(&format!("d{value}")))),
-        7 => w.set(at, Account::EXPOSURE, value as i64),
-        9 => w.move_scope(at, [SCOPE, BRANCH_OFFICE][value as usize]),
+    let op = match field {
+        0 => DeskOp::SetAccountLabel {
+            row: at,
+            value: text(&format!("a{value:02}")),
+        },
+        1 => DeskOp::SetAccountRegion {
+            row: at,
+            value: key(REGIONS[value as usize]),
+        },
+        2 => DeskOp::SetAccountBalance {
+            row: at,
+            value: value as i64,
+        },
+        4 => DeskOp::SetAccountNote {
+            row: at,
+            value: text(&format!("n{value}")),
+        },
+        5 => DeskOp::SetAccountOpen {
+            row: at,
+            value: value as i64,
+        },
+        6 => DeskOp::SetAccountDesk {
+            row: at,
+            value: Some(key(&format!("d{value}"))),
+        },
+        7 => DeskOp::SetAccountExposure {
+            row: at,
+            value: value as i64,
+        },
+        9 => DeskOp::MoveAccountScope {
+            row: at,
+            scope: [SCOPE, BRANCH_OFFICE][value as usize],
+        },
         other => panic!("the model edits no field {other}"),
-    });
+    };
+    run(editor, vec![op]);
 }
 
 /// The model's id of each row.
@@ -190,11 +217,11 @@ fn production_page_frames_exactly_as_the_patch_model_proves() {
 fn production_keeps_tied_rows_and_cursors_in_place_as_the_move_model_proves() {
     let World { editor, viewer, .. } = world();
     // The model breaks ties by id, so its rows are named in entity order.
-    let mut rows = commit(&editor, |w| {
-        (0..6_u64)
-            .map(|i| w.insert(account(10, i % 3, i + 1)))
-            .collect::<Result<Vec<_>, _>>()
-    });
+    let mut rows = run(
+        &editor,
+        (0..6_u64).map(|i| account_op(10, i % 3, i + 1)).collect(),
+    )
+    .accounts;
     rows.sort_by_key(|row| row.id());
     let id = ids(&rows);
     let mut live = viewer.live(OpenAccounts, Pace::immediate()).unwrap();
@@ -278,7 +305,7 @@ fn scope_moves_wake_only_disclosed_footprints_and_deliver_enter_and_leave() {
         let destination = entrant(&home, "destination");
         grant(&home, ("destination-read", destination), VIEWER, target);
         let hidden = entrant(&home, "hidden");
-        let row = commit(&editor, |w| w.insert(account(7, 0, 1)));
+        let row = run(&editor, vec![account_op(7, 0, 1)]).accounts[0];
         let mut pages = [source, destination, hidden].map(|who| {
             let reader = home.session(who).unwrap();
             let (mut page, count) = watched(reader.live(OpenLabels, Pace::immediate()).unwrap());
@@ -288,7 +315,7 @@ fn scope_moves_wake_only_disclosed_footprints_and_deliver_enter_and_leave() {
             assert_eq!(initial.rows().len(), usize::from(who == source));
             (page, count)
         });
-        commit(&editor, |w| w.move_scope(row, dest));
+        run(&editor, vec![DeskOp::MoveAccountScope { row, scope: dest }]);
         let mut observed = Vec::new();
         for (page, count) in &mut pages {
             observed.push(count.load(Ordering::SeqCst));

@@ -28,7 +28,7 @@ impl Shutdown {
         self.wake.wake().map_err(|_| Error::Transport)
     }
 }
-pub struct WorthNetDaemon<P> {
+pub struct WorthNetDaemon<P: worth_query_decl::lowering::ProgramScope> {
     server: WorthNetServer<P>,
     shutdown: Shutdown,
     executor: Option<Worker<IssuedWork, Result<(), HostError>>>,

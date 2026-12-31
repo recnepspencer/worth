@@ -39,7 +39,7 @@ pub(crate) struct LiveSettled<R: WorthSettledRow> {
     held: Option<Held<R>>,
 }
 
-impl<P> Session<P> {
+impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     #[inline]
     pub(crate) fn live_settled_inner<I: WorthIndex<On: WorthSettledRow>>(
         &self,

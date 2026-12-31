@@ -10,10 +10,13 @@ fn answer_requires_every_input_right_and_the_original_line() {
     let pin = viewer.pin().unwrap();
     assert!(pin.exists(lot).unwrap());
     assert!(pin.standing(row).unwrap().is_none());
-    assert!(pin
-        .standing(Row::keyed(SCOPE, b"absent"))
-        .unwrap()
-        .is_none());
+    let absent = Row::new(worth_query_decl::EntityId::new(
+        <Appraisal as worth_query_decl::lowering::WorthEntity>::ENTITY.table(),
+        u64::MAX - 1,
+        0,
+    ))
+    .unwrap();
+    assert!(pin.standing(absent).unwrap().is_none());
     grant(
         &home,
         ("more", viewer.principal()),
@@ -35,24 +38,36 @@ fn a_draft_cannot_change_what_it_asked_or_relied_on() {
     let row = ask(&s, lot);
     for ask_again in [true, false] {
         let before = s.pin().unwrap().commit();
-        let result = s.act(Run::fresh(lot, Edit {}), |d, _| {
-            if ask_again {
-                d.request_answer::<Appraisal>(lot)?;
-            } else {
-                assert_eq!(d.rely_on(row)?, 14);
-            }
-            d.set(lot, Property::SIZE, 8)
-        });
+        let result = s.act(Run::fresh(EditOnLot {
+            lot,
+            ops: worth_query_decl::BoundedVec::new(vec![
+                if ask_again {
+                    BankOp::RequestAppraisal { lot }
+                } else {
+                    BankOp::RelyOnAppraisal {
+                        row,
+                        expect: Some(14),
+                        set_note_to_price: None,
+                    }
+                },
+                BankOp::SetSize { lot, size: 8 },
+            ])
+            .unwrap(),
+        }));
         assert!(
             matches!(result, Err(ref __e) if __e.code() == "REL_ASKED_THEN_CHANGED"),
             "{result:?}"
         );
         assert_eq!(s.pin().unwrap().commit(), before);
     }
-    edit(&s, lot, |d| {
-        let price = d.rely_on(row)?;
-        d.set(lot, Property::NOTE, price)
-    });
+    edit(
+        &s,
+        vec![BankOp::RelyOnAppraisal {
+            row,
+            expect: None,
+            set_note_to_price: Some(lot),
+        }],
+    );
     assert_eq!(s.pin().unwrap().view(row).unwrap(), lot);
 }
 

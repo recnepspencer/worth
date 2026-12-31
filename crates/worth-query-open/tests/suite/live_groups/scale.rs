@@ -5,7 +5,7 @@
 use worth_query_host::{Frame, GroupDelta, Pace};
 use worth_query_ops::OpsLiveGroupExt;
 
-use super::{commit, fold, key, world, Board, Order, Orders, World};
+use super::{fold, key, run, world, Board, DeskOp, Order, Orders, World};
 
 /// Rows inserted per commit.
 const BATCH: usize = 10_000;
@@ -16,19 +16,14 @@ fn move_cost(rows: usize) -> u64 {
     let World { editor, viewer, .. } = world();
     let mut moved = None;
     for start in (0..rows).step_by(BATCH) {
-        let first = commit(&editor, |w| {
-            let mut first = None;
-            for at in start..(start + BATCH).min(rows) {
-                let color = if at % 2 == 0 { "red" } else { "blue" };
-                let row = w.insert(Order {
-                    color: key(color),
-                    amount: 1,
-                })?;
-                first = first.or(Some(row));
-            }
-            Ok(first)
-        });
-        moved = moved.or(first);
+        let out = run(
+            &editor,
+            vec![DeskOp::InsertOrderBatch {
+                start: start as u32,
+                end: (start + BATCH).min(rows) as u32,
+            }],
+        );
+        moved = moved.or_else(|| out.orders.first().copied());
     }
     let live = viewer.live(Orders, Pace::immediate()).unwrap();
     let mut board = Board::new(live.grouped(Order::COLOR, Order::AMOUNT));
@@ -36,7 +31,13 @@ fn move_cost(rows: usize) -> u64 {
     let half = vec![1; rows / 2];
     assert_eq!(board.groups[&key("red")], fold(&half));
     let moved = moved.unwrap();
-    commit(&editor, |w| w.set(moved, Order::COLOR, key("blue")));
+    run(
+        &editor,
+        vec![DeskOp::SetOrderColor {
+            row: moved,
+            color: key("blue"),
+        }],
+    );
     let Frame::Delta(changes) = board.poll() else {
         panic!("a move is a delta")
     };

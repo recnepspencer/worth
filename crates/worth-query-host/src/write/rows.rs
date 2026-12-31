@@ -3,12 +3,10 @@
 
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::lowering::{
-    Declares, Entity, FieldRef, FieldType, Relation, WorthEntity, WorthOwned, WorthPrincipal,
-    Writes,
+    Declares, Entity, FamilyPart, FieldRef, FieldType, ProgramScope, Relation, UnboundRelation,
+    WorthEntity, WorthKey, WorthOwned, WorthPrincipal, WritableField, Writes, WritesField,
 };
-use worth_query_decl::{
-    lowering::UnboundRelation, lowering::WritableField, lowering::WritesField, Counter, EntityRef,
-};
+use worth_query_decl::{Counter, EntityRef};
 use worth_value::Value;
 
 use super::{draft::Placement, Draft};
@@ -30,7 +28,7 @@ impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     }
 }
 
-impl<P, A> Draft<'_, P, A> {
+impl<P: ProgramScope, A> Draft<'_, P, A> {
     /// Inserts `row` as a new entity (branch entity or home entity).
     #[inline]
     pub fn insert<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
@@ -47,17 +45,18 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.field_stage().insert::<E>(row)
     }
 
-    /// Inserts `row` as the entity `key` names in the draft's scope
+    /// Inserts `row` as the entity typed `key` names in the draft's scope
     /// ([`EditStage::insert_keyed`](super::EditStage::insert_keyed)).
     #[inline]
     pub fn insert_keyed<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
         &mut self,
-        key: &[u8],
+        key: &E::Key,
         row: E,
     ) -> Result<EntityRef<E>, Error>
     where
         P: Declares<Entity, E>,
         A: Writes<E>,
+        E::Key: WorthKey,
     {
         self.inner.field_stage().insert_keyed::<E>(key, row)
     }
@@ -78,21 +77,24 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.insert_witnessed::<E>(key, row, witnesses)
     }
 
-    /// Inserts a child under a semantic key local to this owner occurrence.
+    /// Inserts a child under a typed semantic key local to this owner occurrence.
     #[inline]
     pub fn insert_child<
         E: worth_query_decl::lowering::ClassChild<Origin: worth_query_decl::__macro::Unpacked>,
     >(
         &mut self,
         owner: EntityRef<E::Owner>,
-        key: &[u8],
+        key: &E::Key,
         row: E,
     ) -> Result<EntityRef<E>, Error>
     where
         P: Declares<Entity, E>,
         A: Writes<E>,
+        E::Key: WorthKey,
     {
-        self.inner.insert_child::<E>(owner, key, row.into_slots()?)
+        let encoded = WorthKey::encode_key(key)?;
+        self.inner
+            .insert_child::<E>(owner, encoded.as_bytes(), row.into_slots()?)
     }
 
     /// Clears the payload of `owner`'s part at `key`, keeping the row. The
@@ -102,10 +104,10 @@ impl<P, A> Draft<'_, P, A> {
         &mut self,
         grant: &worth_query_runtime::PlatformRecordGrant<P>,
         owner: EntityRef<C::Owner>,
-        key: C::Key,
+        key: <C as FamilyPart>::Key,
     ) -> Result<(), Error>
     where
-        C: worth_query_decl::lowering::FamilyPart<
+        C: FamilyPart<
             Permit = worth_query_decl::lowering::JobAnswered,
             Slot = Option<worth_query_decl::BlobField<T>>,
             Payload = T,
@@ -154,11 +156,6 @@ impl<P, A> Draft<'_, P, A> {
     /// Moves owned row `id` under `parent` in one write: its owner edge
     /// leaves the old parent for the new one, and its owned key and every
     /// field move with it (refused when the key is taken under `parent`).
-    /// The spine admits the write on the row and on both parents, so a
-    /// writer refused either parent cannot move it, and keeps an owned row
-    /// in its parent's partition; an ownership cycle among entity types
-    /// does not compile, so no row becomes its own ancestor. Moving a row
-    /// under its current parent changes nothing, but is authorized alike.
     #[inline]
     pub fn reparent<E: WorthOwned>(
         &mut self,
@@ -172,28 +169,11 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.reparent::<E>(id, parent)
     }
 
-    /// Replaces every field of row `id` with `row`'s (branch entity or home entity).
-    #[inline]
-    pub fn put<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
-        &mut self,
-        id: EntityRef<E>,
-        row: E,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Entity, E>,
-        A: Writes<E>,
-    {
-        if self.inner.core.lowered.home(E::ROW_NAME).is_ok() {
-            return self.inner.put_home::<E>(id, row);
-        }
-        self.inner.put::<E>(id, row)
-    }
-
     /// Attaches this principal's finished upload to exactly one declared
     /// blob field. Custody is spent only if this attempt publishes.
     #[inline]
     pub fn attach_blob<
-        E: WorthEntity + WritableField<I>,
+        E: WorthEntity + WritableField<I, A>,
         F: worth_query_decl::lowering::BlobSlot,
         const I: u16,
     >(
@@ -213,7 +193,7 @@ impl<P, A> Draft<'_, P, A> {
 
     /// Sets one field of row `id`. Pass `None` to clear an optional field.
     #[inline]
-    pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+    pub fn set<E: WorthEntity + WritableField<I, A>, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -223,13 +203,16 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Entity, E>,
         A: WritesField<E, I>,
     {
+        if self.inner.core.lowered.home(E::ROW_NAME).is_ok() {
+            return self.inner.set_home::<E, T, I>(id, field, value);
+        }
         self.inner.field_stage().set::<E, T, I>(id, field, value)
     }
 
     /// Adds `delta` to counter `field` of row `id`. Concurrent additions on
     /// two branches merge by summing.
     #[inline]
-    pub fn add<E: WorthEntity + WritableField<I>, const I: u16>(
+    pub fn add<E: WorthEntity + WritableField<I, A>, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, Counter, I>,

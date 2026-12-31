@@ -64,7 +64,13 @@ fn tracked_selection_follows_membership_clearance_and_gaps() {
         })
     };
     assert_eq!(read(), (0, 1));
-    edit(&shop.author, |d| d.set(ids[0], Block::COST, 9));
+    edit(
+        &shop.author,
+        vec![FloorOp::SetCost {
+            block: ids[0],
+            cost: 9,
+        }],
+    );
     assert_eq!(read(), (0, 0));
     shop.place(ids[2], at(21.));
     assert_eq!(read(), (0, 0));
@@ -72,7 +78,13 @@ fn tracked_selection_follows_membership_clearance_and_gaps() {
     assert_eq!(read(), (10, 1));
     shop.place(ids[1], at(1.4));
     assert_eq!(read(), (0, 1));
-    edit(&shop.author, |d| d.set(ids[1], Block::LOAD, -1));
+    edit(
+        &shop.author,
+        vec![FloorOp::SetLoad {
+            block: ids[1],
+            load: -1,
+        }],
+    );
     assert_eq!(read(), (1, 1));
     assert_eq!(read(), (1, 0));
 }

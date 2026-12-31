@@ -8,18 +8,21 @@ mod swallowed_stops;
 
 use crate::suite::one_job::AskOnce;
 use worth_query_decl::EntityRef;
-use worth_query_host::{action_intent, Acted, Error, GrantTarget, Run, Session, SnapshotRead};
+use worth_query_host::{action_intent, Acted, GrantTarget, Run, Session, SnapshotRead};
 
 use super::fixture::{
-    editor_home, guarded_home, issuer, part, principal, text, Cad, Count, Edit, Invoice, Part,
-    PartCount, Retag, Stray, Supplier, EDITOR, VIEWER,
+    editor_home, guarded_home, issuer, principal, text, Cad, Count, InsertPart, Invoice, Part,
+    PartCount, Retag, Stray, StrayOp, TextKey, EDITOR, VIEWER,
 };
 
 fn bolt(session: &Session<Cad>) -> EntityRef<Part> {
     let (bolt, _) = session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 1, 1))
-        })
+        .act(Run::fresh(InsertPart {
+            scope: None,
+            name: text("bolt"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     bolt
@@ -45,8 +48,12 @@ fn an_external_effect_never_runs_on_an_unadopted_gesture() {
     let gesture = editor.begin_gesture().unwrap();
     let refused = gesture
         .act(
-            Run::fresh(bolt, Invoice { part: bolt }).with_proof(&proof(1, &editor, bolt)),
-            |_, _| Ok(()),
+            Run::fresh(Invoice {
+                part: bolt,
+                set_x: None,
+                set_cost: None,
+            })
+            .with_proof(&proof(1, &editor, bolt)),
         )
         .map(|_| ());
     assert!(
@@ -56,15 +63,11 @@ fn an_external_effect_never_runs_on_an_unadopted_gesture() {
         "{refused:?}"
     );
     gesture
-        .act(
-            Run::fresh(
-                bolt,
-                Retag {
-                    region: EntityRef::keyed(worth_query_decl::ScopeKey::DEFAULT, b"region"),
-                },
-            ),
-            |_, _| Ok(()),
-        )
+        .act(Run::fresh(Retag {
+            region: EntityRef::keyed(worth_query_decl::ScopeKey::DEFAULT, &TextKey::new("region"))
+                .unwrap(),
+            tags: None,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     gesture.cancel().unwrap();
@@ -73,24 +76,21 @@ fn an_external_effect_never_runs_on_an_unadopted_gesture() {
 #[test]
 fn a_request_key_binds_the_typed_action_input() {
     let (_home, editor) = editor_home();
-    let subject = bolt(&editor);
+    let _subject = bolt(&editor);
     let key = worth_query_host::RunKey::unbounded([13; 32]);
-    let run = |name: &[u8]| {
-        let region = EntityRef::keyed(worth_query_decl::ScopeKey::DEFAULT, name);
-        Run::fresh(subject, Retag { region }).with_request_key(key)
+    let run = |name: &str| {
+        let region =
+            EntityRef::keyed(worth_query_decl::ScopeKey::DEFAULT, &TextKey::new(name)).unwrap();
+        Run::fresh(Retag { region, tags: None }).with_request_key(key)
     };
-    let (region, _) = editor
-        .act(run(b"east"), |_, input| Ok(input.region))
-        .and_then(Acted::executed)
-        .unwrap();
+    let (region, _) = editor.act(run("east")).and_then(Acted::executed).unwrap();
     assert_eq!(
         region,
-        EntityRef::keyed(worth_query_decl::ScopeKey::DEFAULT, b"east")
+        EntityRef::keyed(worth_query_decl::ScopeKey::DEFAULT, &TextKey::new("east")).unwrap()
     );
-    let retry =
-        |name: &[u8]| editor.act(run(name), |_, _| Err::<(), _>(Error::release_unavailable()));
-    assert!(matches!(retry(b"east"), Ok(Acted::Replayed { .. })));
-    assert!(matches!(retry(b"west"), Ok(Acted::Conflict)));
+    let retry = |name: &str| editor.act(run(name));
+    assert!(matches!(retry("east"), Ok(Acted::Replayed { .. })));
+    assert!(matches!(retry("west"), Ok(Acted::Conflict)));
 }
 
 #[test]
@@ -99,7 +99,11 @@ fn a_protected_action_spends_its_proof_in_its_own_commit() {
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let bolt = bolt(&editor);
     let missing = editor
-        .act(Run::fresh(bolt, Invoice { part: bolt }), |_, _| Ok(()))
+        .act(Run::fresh(Invoice {
+            part: bolt,
+            set_x: None,
+            set_cost: None,
+        }))
         .map(|_| ());
     assert!(
         matches!(missing, Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired),
@@ -109,8 +113,12 @@ fn a_protected_action_spends_its_proof_in_its_own_commit() {
     let invoice = |proof| {
         editor
             .act(
-                Run::fresh(bolt, Invoice { part: bolt }).with_proof(proof),
-                |w, _| w.set(bolt, Part::X, 2),
+                Run::fresh(Invoice {
+                    part: bolt,
+                    set_x: Some(2),
+                    set_cost: None,
+                })
+                .with_proof(proof),
             )
             .and_then(Acted::executed)
             .map(|_| ())
@@ -128,7 +136,9 @@ fn an_action_writes_only_the_rows_it_declares() {
     let (_home, editor) = editor_home();
     let bolt = bolt(&editor);
     let strayed = editor
-        .act(Run::fresh(bolt, Stray {}), |w, _| w.set(bolt, Part::X, 5))
+        .act(Run::fresh(Stray {
+            op: StrayOp::SetPartX(bolt, 5),
+        }))
         .and_then(Acted::executed)
         .map(|_| ());
     assert!(
@@ -139,9 +149,9 @@ fn an_action_writes_only_the_rows_it_declares() {
     );
     assert_eq!(editor.pin().unwrap().view(bolt).unwrap().x, 1);
     let supplier = editor
-        .act(Run::fresh(bolt, Stray {}), |w, _| {
-            w.insert(Supplier { name: text("acme") })
-        })
+        .act(Run::fresh(Stray {
+            op: StrayOp::InsertSupplier,
+        }))
         .and_then(Acted::executed)
         .map(|_| ());
     assert!(
@@ -178,9 +188,12 @@ fn a_branch_named_by_a_branch_rule_is_protected_from_its_creation() {
     let release = editor.branches().create("release/1.0").unwrap();
     editor.branches().switch(release).unwrap();
     let direct = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("late", 1, 1))
-        })
+        .act(Run::fresh(InsertPart {
+            scope: None,
+            name: text("late"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .map(|_| ());
     assert!(
@@ -196,9 +209,12 @@ fn a_branch_named_by_a_branch_rule_is_protected_from_its_creation() {
     let scratch = editor.branches().create("scratch").unwrap();
     editor.branches().switch(scratch).unwrap();
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("free", 1, 1))
-        })
+        .act(Run::fresh(InsertPart {
+            scope: None,
+            name: text("free"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
 }

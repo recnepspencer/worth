@@ -4,7 +4,7 @@ mod prefix_receipts;
 mod publications;
 mod reset;
 mod wide_transfers;
-use super::fixture::{config, part, principal, Cad, Edit, EDITOR};
+use super::fixture::{config, principal, Cad, EDITOR};
 use crate::suite::fixture::cad;
 use worth_query_host::{Acted, Run};
 use worth_query_open::{RamDisk, RamMedia, RecoveryLimits};
@@ -35,9 +35,12 @@ fn offline_inspection_binds_release_and_reports_the_durable_cut() {
         let editor = principal(&home, "editor", EDITOR);
         let session = home.session(editor).unwrap();
         session
-            .act(Run::fresh(editor, Edit {}), |write, _| {
-                write.insert(part("bolt", 1, 1))
-            })
+            .act(Run::fresh(crate::suite::fixture::InsertPart {
+                scope: None,
+                name: crate::suite::fixture::text("bolt"),
+                x: 1,
+                y: 1,
+            }))
             .and_then(Acted::executed)
             .unwrap();
         worth_query_ops::OpsHome::new(&home)
@@ -105,7 +108,7 @@ fn offline_inspection_binds_release_and_reports_the_durable_cut() {
 
 #[test]
 fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
-    use super::effects_and_schedules::{builder, enroll, intent, ticket, Notify};
+    use super::effects_and_schedules::{builder, enroll, ticket, OpsNotifyOp, SendEffect};
     let clock = super::fixture::clock();
     let builder = builder(&clock);
     let release = builder.installed_release([1; 32]).unwrap();
@@ -124,13 +127,15 @@ fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
         ))
     })
     .unwrap();
-    let row = ticket(&session);
+    let _row = ticket(&session);
     let branch = worth_query_ops::OpsHome::new(&home)
         .fork_environment(&session, "preview")
         .unwrap();
     session.branches().switch(branch).unwrap();
     let id = session
-        .act(Run::fresh(row, Notify {}), |w, _| w.send(&intent(9)))
+        .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
+            operation: 9,
+        })))
         .and_then(Acted::executed)
         .unwrap()
         .1
@@ -170,7 +175,9 @@ fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
         .unwrap();
     session.branches().switch(next).unwrap();
     let (_, added) = session
-        .act(Run::fresh(row, Notify {}), |w, _| w.send(&intent(10)))
+        .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
+            operation: 10,
+        })))
         .and_then(Acted::executed)
         .unwrap();
     assert!(worth_query_ops::OpsHome::new(&home)

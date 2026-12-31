@@ -8,7 +8,7 @@ use worth_query_decl::EntityRef;
 use worth_query_host::{PreviewSnapshot, Session, SnapshotRead};
 
 use super::super::fixture::{principal, EDITOR};
-use super::{draw, preview, ram, sheet, Render, Sheet, Sheets, ALLOWANCE};
+use super::{draw, preview, ram, DrawOp, Render, Sheet, Sheets, ALLOWANCE, KIND};
 
 /// A sheet that fills what the allowance leaves after `committed` sheets
 /// of one byte besides the base of ten: were any preview kept, the next
@@ -27,8 +27,9 @@ fn previewed(
     let size = filling(committed);
     preview(
         session,
-        |w| w.insert(sheet(size)),
-        |filler, snapshot| {
+        vec![DrawOp::Insert { kind: KIND, size }],
+        |out, snapshot| {
+            let filler = out.sheets[0];
             let rendered = snapshot.output::<Render>(filler)?.map(|bytes| bytes.len());
             assert_eq!(rendered, Some(usize::try_from(size).unwrap()));
             assert_eq!(inspect(snapshot), usize::try_from(committed).unwrap());
@@ -42,7 +43,14 @@ fn previewed(
 fn previews_between_commits_leave_no_rows_and_no_log_positions_behind() {
     let home = ram();
     let session = home.session(principal(&home, "drafter", EDITOR)).unwrap();
-    let ((), mut lsn) = draw(&session, |w| w.insert(sheet(10)).map(drop)).unwrap();
+    let (_, mut lsn) = draw(
+        &session,
+        vec![DrawOp::Insert {
+            kind: KIND,
+            size: 10,
+        }],
+    )
+    .unwrap();
     let (mut committed, mut fillers) = (Vec::new(), Vec::new());
     for _ in 0..3 {
         for _ in 0..2 {
@@ -59,10 +67,17 @@ fn previews_between_commits_leave_no_rows_and_no_log_positions_behind() {
             let filler = previewed(&session, count, shown);
             fillers.push(filler);
         }
-        let (added, next) = draw(&session, |w| w.insert(sheet(1))).unwrap();
+        let (out, next) = draw(
+            &session,
+            vec![DrawOp::Insert {
+                kind: KIND,
+                size: 1,
+            }],
+        )
+        .unwrap();
         assert_eq!(next, lsn + 1);
         lsn = next;
-        committed.push(added);
+        committed.push(out.sheets[0]);
     }
     let pin = session.pin().unwrap();
     for filler in fillers {
@@ -74,7 +89,14 @@ fn previews_between_commits_leave_no_rows_and_no_log_positions_behind() {
 fn concurrent_previews_never_see_each_other_nor_delay_commit_positions() {
     let home = ram();
     let session = home.session(principal(&home, "drafter", EDITOR)).unwrap();
-    let ((), first) = draw(&session, |w| w.insert(sheet(10)).map(drop)).unwrap();
+    let (_, first) = draw(
+        &session,
+        vec![DrawOp::Insert {
+            kind: KIND,
+            size: 10,
+        }],
+    )
+    .unwrap();
     let session = &session;
     let start = &Barrier::new(5);
     let (fillers, positions) = std::thread::scope(|threads| {
@@ -90,7 +112,17 @@ fn concurrent_previews_never_see_each_other_nor_delay_commit_positions() {
             .collect();
         start.wait();
         let positions: Vec<u64> = (0..5)
-            .map(|_| draw(session, |w| w.insert(sheet(0)).map(drop)).unwrap().1)
+            .map(|_| {
+                draw(
+                    session,
+                    vec![DrawOp::Insert {
+                        kind: KIND,
+                        size: 0,
+                    }],
+                )
+                .unwrap()
+                .1
+            })
             .collect();
         let fillers: Vec<_> = previewing
             .into_iter()

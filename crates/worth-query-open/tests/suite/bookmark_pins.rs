@@ -8,7 +8,9 @@ use worth_query_host::{
     Acted, BranchId, Error, GrantTarget, HistoryStep, Home, Run, Session, SnapshotRead,
 };
 
-use super::fixture::{editor_home, grant, part, principal, Cad, Edit, Part, VIEWER};
+use super::fixture::{
+    editor_home, grant, principal, text, Cad, InsertPart, Part, SetPartY, VIEWER,
+};
 
 fn y(session: &Session<Cad>, part: EntityRef<Part>) -> i64 {
     session.pin().unwrap().view(part).unwrap().y
@@ -16,9 +18,7 @@ fn y(session: &Session<Cad>, part: EntityRef<Part>) -> i64 {
 
 fn set_y(session: &Session<Cad>, part: EntityRef<Part>, y: i64) -> Result<(), Error> {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.set(part, Part::Y, y)
-        })
+        .act(Run::fresh(SetPartY { part, y }))
         .and_then(Acted::executed)
         .map(drop)
 }
@@ -27,9 +27,12 @@ fn set_y(session: &Session<Cad>, part: EntityRef<Part>, y: i64) -> Result<(), Er
 fn marked() -> (Home<Cad>, Session<Cad>, EntityRef<Part>, BranchId) {
     let (home, session) = editor_home();
     let (bolt, _) = session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert(part("bolt", 0, 0))
-        })
+        .act(Run::fresh(InsertPart {
+            scope: None,
+            name: text("bolt"),
+            x: 0,
+            y: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     set_y(&session, bolt, 1).unwrap();

@@ -6,29 +6,29 @@ warning: unused imports: `WorthAction` and `WorthEntity`
   |
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
-error[E0277]: field 2 of `Datum` is derived: the commit computes it, and no write sets it
+error[E0277]: field 2 of `Datum` cannot be written by action `Edit`
   --> tests/suite/ui/standing_directly_written.rs:40:11
    |
 40 |     draft.set(id, Datum::STATE, NameStanding::Live)
-   |           ^^^ this field is derived
+   |           ^^^ this field is derived or restricted by `#[worth(written_by(...))]`
    |
-help: the trait `WritableField<2>` is not implemented for `Datum`
+help: the trait `WritableField<2, Edit>` is not implemented for `Datum`
   --> tests/suite/ui/standing_directly_written.rs:20:1
    |
 20 | pub struct Datum {
    | ^^^^^^^^^^^^^^^^
-   = note: write the fields its `#[worth(derived = "...")]` expression reads instead
-help: `Datum` implements trait `WritableField<F>`
+   = note: if the field is guarded by `written_by(...)`, run one of the listed actions; if it is derived, write its source fields instead
+help: `Datum` implements trait `WritableField<F, A>`
   --> tests/suite/ui/standing_directly_written.rs:18:10
    |
 18 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^
    |          |
-   |          `WritableField<0>`
-   |          `WritableField<1>`
+   |          `WritableField<0, __WorthAction>`
+   |          `WritableField<1, __WorthAction>`
 note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
   --> $WORKSPACE/crates/worth-query-host/src/write/rows.rs
    |
-   |     pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
-   |                                 ^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
+   |     pub fn set<E: WorthEntity + WritableField<I, A>, T: FieldType, const I: u16>(
+   |                                 ^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
    = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)

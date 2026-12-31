@@ -42,50 +42,48 @@ fn land(tied: Tied) {
         seen,
         ..
     } = setup(Route::Probe);
-    let who = s.principal();
+    let _who = s.principal();
     let branches = s.branches();
     let later = tied == Tied::Later;
-    let ((near, far), _) = s
-        .act(Run::fresh(who, Annotate {}), |d, _| {
-            // An unnamed z holds its slot, a named one leaves only its name.
-            d.set(last, Member::BIAS, if later { 2 } else { 1 })?;
-            let frame = d.insert(Frame { revision: 0 })?;
-            let member = |position, plan| Member {
-                frame,
-                position,
-                plan: text(plan),
-                pegs: text(""),
-                host: None,
-                after: None,
-                bias: 0,
-            };
-            let near = d.insert(member(0, if later { "" } else { "a:1" }))?;
-            Ok((near, d.insert(member(4, ""))?))
-        })
+    let (out, _) = s
+        .act(Run::fresh(Annotate {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                AnnotateOp::SetBias {
+                    member: last,
+                    bias: if later { 2 } else { 1 },
+                },
+                AnnotateOp::SeedFrameMembers {
+                    plans: vec![(0, text(if later { "" } else { "a:1" })), (4, text(""))],
+                },
+            ])
+            .unwrap(),
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let (near, far) = (out.members[0], out.members[1]);
     let z = stud(&s, "z").unwrap();
     assert_eq!(s.pin().unwrap().name_of(z.id()).unwrap().is_none(), later);
 
     let draft = branches.create("plans").unwrap();
     branches.switch(draft).unwrap();
     if later {
-        s.act(Run::fresh(who, Annotate {}), |d, _| {
-            d.set(far, Member::PLAN, text("a:12"))
-        })
+        s.act(Run::fresh(Annotate::one(AnnotateOp::SetPlan {
+            member: far,
+            plan: text("a:12"),
+        })))
         .and_then(Acted::executed)
         .unwrap();
     }
     let a = stud(&s, "a").unwrap();
-    s.act(Run::fresh(who, Fasten {}), |d, _| {
-        d.set(first, Member::PLAN, text("t:2"))?;
-        if tied == Tied::Omitted {
-            d.set(near, Member::PLAN, text("a:1|"))?;
-        }
-        let plan = if later { "z:9" } else { "y:8=z0|y:8" };
-        d.set(last, Member::PLAN, text(plan))?;
-        d.relate::<Tie>(a, z)
-    })
+    let plan = if later { "z:9" } else { "y:8=z0|y:8" };
+    s.act(Run::fresh(Fasten {
+        first,
+        near: (tied == Tied::Omitted).then_some(near),
+        last,
+        last_plan: text(plan),
+        a,
+        z,
+    }))
     .and_then(Acted::executed)
     .unwrap();
     let source = s.pin().unwrap();
@@ -93,14 +91,25 @@ fn land(tied: Tied) {
     assert!(source.edge::<Tie>(a, z).unwrap());
 
     branches.switch(MAIN).unwrap();
-    s.act(Run::fresh(who, Annotate {}), |d, _| {
-        match tied {
-            Tied::Retired => d.set(near, Member::PLAN, text(""))?,
-            Tied::Omitted => d.set(near, Member::BIAS, 1)?,
-            Tied::Later => {}
-        }
-        d.set(last, Member::BIAS, 0)
-    })
+    let mut ops = Vec::new();
+    match tied {
+        Tied::Retired => ops.push(AnnotateOp::SetPlan {
+            member: near,
+            plan: text(""),
+        }),
+        Tied::Omitted => ops.push(AnnotateOp::SetBias {
+            member: near,
+            bias: 1,
+        }),
+        Tied::Later => {}
+    }
+    ops.push(AnnotateOp::SetBias {
+        member: last,
+        bias: 0,
+    });
+    s.act(Run::fresh(Annotate {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
     .and_then(Acted::executed)
     .unwrap();
     let target = s.pin().unwrap();

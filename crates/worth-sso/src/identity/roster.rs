@@ -3,7 +3,6 @@
 //! home records enumerated directly by native prefix scan, so enlistment
 //! has zero shared-head contention and catch-up walks in O(N) ordered batches.
 use super::{
-    ledger::Writer,
     program::IdentityStore,
     records::{bytes, key, StandingEntry},
     subjects::standing,
@@ -25,7 +24,7 @@ pub(super) fn enlist(
     if g.record::<StandingEntry>(&key(principal_key)?)?.is_some() {
         return Ok(());
     }
-    g.put(StandingEntry {
+    g.put_record(StandingEntry {
         principal: bytes(principal_key)?,
     })
     .map_err(Error::from)

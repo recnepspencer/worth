@@ -13,7 +13,7 @@ use worth_jobs::{
 use worth_query_decl::lowering::{Declares, Effect, Entity, Producer, WorthAnswer};
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, EvidenceRef, PurposeId, RebacPolicy,
-    Rights, SpatialBox, Timestamp, WorthAction, WorthEntity, WorthIndex,
+    Rights, SpatialBox, Timestamp, WorthEntity, WorthIndex,
 };
 use worth_query_host::{Confined, Draft, Grant, GrantTarget, Home, Run, Session, Standing, MAIN};
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
@@ -127,23 +127,144 @@ asked! {
     Clear Cleared Gate "yard.cleared" 3
 }
 
-#[derive(WorthAction)]
-#[worth(
+#[derive(Clone, Copy, Debug, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "yard.shift_op")]
+#[repr(u8)]
+pub enum YardOp {
+    SetNote {
+        pallet: EntityRef<Pallet>,
+        note: u64,
+    } = 0,
+    SetWeight {
+        pallet: EntityRef<Pallet>,
+        weight: u64,
+    } = 1,
+    RelateStacked {
+        from: EntityRef<Pallet>,
+        to: EntityRef<Pallet>,
+    } = 2,
+    UnrelateStacked {
+        from: EntityRef<Pallet>,
+        to: EntityRef<Pallet>,
+    } = 3,
+    SetArea {
+        pallet: EntityRef<Pallet>,
+        area: SpatialBox<2>,
+    } = 4,
+}
+
+#[worth_query_host::action(name = "yard.seed_pallets", writes(Pallet))]
+pub fn seed_pallets(
+    d: &mut Draft<'_, Yard, SeedPallets>,
+) -> Result<(EntityRef<Pallet>, EntityRef<Pallet>), worth_query_host::Error> {
+    let mut stand = |x| {
+        d.in_scope(SCOPE).insert(Pallet {
+            weight: 7,
+            note: 0,
+            area: area(x)?,
+        })
+    };
+    Ok((stand(10.)?, stand(20.)?))
+}
+
+#[worth_query_host::action(
     name = "yard.shift",
-    writes(Pallet, Stacked, Weighed, Inspected, Cleared, JobRun),
-    effect = external
+    subject = subject,
+    writes(Pallet, Stacked)
 )]
-pub struct Shift {}
+pub fn shift(
+    d: &mut Draft<'_, Yard, Shift>,
+    subject: EntityRef<Pallet>,
+    op: YardOp,
+) -> Result<(), worth_query_host::Error> {
+    let _ = subject;
+    match op {
+        YardOp::SetNote { pallet, note } => d.set(pallet, Pallet::NOTE, note),
+        YardOp::SetWeight { pallet, weight } => d.set(pallet, Pallet::WEIGHT, weight),
+        YardOp::RelateStacked { from, to } => d.relate::<Stacked>(from, to),
+        YardOp::UnrelateStacked { from, to } => d.unrelate::<Stacked>(from, to).map(drop),
+        YardOp::SetArea { pallet, area } => d.set(pallet, Pallet::AREA, area),
+    }
+}
+
+#[worth_query_host::action(
+    name = "yard.ask_weigh",
+    subject = pallet,
+    writes(Weighed),
+    effect = external,
+    with = worth_jobs::JobDispatcher<Yard>
+)]
+pub fn ask_weigh(
+    d: &mut Draft<'_, Yard, AskWeigh>,
+    jobs: &worth_jobs::JobDispatcher<Yard>,
+    pallet: EntityRef<Pallet>,
+    robot: [u8; 16],
+) -> Result<(EntityRef<Weighed>, JobId), Error> {
+    let asked = d.request_answer::<Weighed>(pallet)?;
+    let options = JobOptions {
+        authority: JobAuthority::Workload(worth_query_decl::EntityId::from_le_bytes(robot)),
+        timeout: LEASE,
+        max_attempts: 1,
+    };
+    Ok((asked.row(), jobs.dispatch::<Weigh>(d, &asked, options)?))
+}
+
+#[worth_query_host::action(
+    name = "yard.ask_inspect",
+    subject = pallet,
+    writes(Inspected),
+    effect = external,
+    with = worth_jobs::JobDispatcher<Yard>
+)]
+pub fn ask_inspect(
+    d: &mut Draft<'_, Yard, AskInspect>,
+    jobs: &worth_jobs::JobDispatcher<Yard>,
+    pallet: EntityRef<Pallet>,
+    robot: [u8; 16],
+) -> Result<(EntityRef<Inspected>, JobId), Error> {
+    let asked = d.request_answer::<Inspected>(pallet)?;
+    let options = JobOptions {
+        authority: JobAuthority::Workload(worth_query_decl::EntityId::from_le_bytes(robot)),
+        timeout: LEASE,
+        max_attempts: 1,
+    };
+    Ok((asked.row(), jobs.dispatch::<Inspect>(d, &asked, options)?))
+}
+
+#[worth_query_host::action(
+    name = "yard.ask_clear",
+    subject = pallet,
+    writes(Cleared),
+    effect = external,
+    with = worth_jobs::JobDispatcher<Yard>
+)]
+pub fn ask_clear(
+    d: &mut Draft<'_, Yard, AskClear>,
+    jobs: &worth_jobs::JobDispatcher<Yard>,
+    pallet: EntityRef<Pallet>,
+    robot: [u8; 16],
+) -> Result<(EntityRef<Cleared>, JobId), Error> {
+    let asked = d.request_answer::<Cleared>(pallet)?;
+    let options = JobOptions {
+        authority: JobAuthority::Workload(worth_query_decl::EntityId::from_le_bytes(robot)),
+        timeout: LEASE,
+        max_attempts: 1,
+    };
+    Ok((asked.row(), jobs.dispatch::<Clear>(d, &asked, options)?))
+}
 
 worth_program! {
     pub struct Yard;
     name: "yard",
     version: 1,
+    resources: [worth_jobs::JobDispatcher<Yard>],
 
-
-
-
-    declare: [Areas, Pallet, Weighed, Inspected, Cleared, Shift, JobRun, JobDispatch<Weigh>, JobDispatch<Inspect>, JobDispatch<Clear>, Scale, Weight, Load, Gate, Stacked],
+    declare: [
+        Areas, Pallet, Weighed, Inspected, Cleared,
+        SeedPallets, Shift, AskWeigh, AskInspect, AskClear,
+        JobRun, JobDispatch<Weigh>, JobDispatch<Inspect>, JobDispatch<Clear>,
+        Scale, Weight, Load, Gate, Stacked,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -165,6 +286,7 @@ impl World {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
         let media = RamMedia::new(&RamDisk::new());
         let (home, _) = worth_query_open::HomeBuilder::<Yard>::new(media, config(HOME, &clock))
+            .provide_from(worth_jobs::JobDispatcher::open)
             .bind_recipe::<Scale>(Scale::evaluate)
             .bind_recipe::<Weight>(|r, subject| match r.ask::<Scale>(subject)? {
                 worth_query_decl::Answer::Answered(value) => Ok(value),
@@ -199,19 +321,7 @@ impl World {
             return Err("two principals".into());
         };
         let foreman = home.session(foreman)?;
-        let (pallet, other) = foreman
-            .act(Run::fresh(foreman.principal(), Shift {}), |d, _| {
-                let mut stand = |x| {
-                    d.in_scope(SCOPE).insert(Pallet {
-                        weight: 7,
-                        note: 0,
-                        area: area(x)?,
-                    })
-                };
-                Ok((stand(10.)?, stand(20.)?))
-            })?
-            .executed()?
-            .0;
+        let (pallet, other) = foreman.act(Run::fresh(SeedPallets {}))?.executed()?.0;
         let jobs = JobHost::open(home.clone(), key("yard")?)?;
         Ok(Self {
             home,
@@ -223,35 +333,25 @@ impl World {
         })
     }
 
-    fn edit(&self, mut f: impl FnMut(&mut Draft<'_, Yard, Shift>) -> Host<()>) -> Test {
-        let acted = (self.foreman).act(Run::fresh(self.pallet, Shift {}), |draft, _| f(draft))?;
-        acted.executed()?;
+    fn edit(&self, op: YardOp) -> Test {
+        self.foreman
+            .act(Run::fresh(Shift {
+                subject: self.pallet,
+                op,
+            }))?
+            .executed()?;
         Ok(())
     }
 
     /// Asks `J`'s question of the pallet and leases its job.
-    fn ask<J>(&self) -> Test<(EntityRef<J::Answer>, JobLeaseToken)>
+    fn ask<J: AskYard>(&self) -> Test<(EntityRef<J::Answer>, JobLeaseToken)>
     where
-        J: WorthJob,
         J::Answer: WorthAnswer<Subject = Pallet>,
-        Shift: worth_query_decl::lowering::Writes<J::Answer>,
         Yard: Declares<Entity, J::Answer>
             + Declares<Producer, <J::Answer as WorthAnswer>::Question>
             + Declares<Effect, JobDispatch<J>>,
     {
-        let options = JobOptions {
-            authority: JobAuthority::Workload(self.robot),
-            timeout: LEASE,
-            max_attempts: 1,
-        };
-        let (row, job): (_, JobId) = self
-            .foreman
-            .try_act::<_, _, Error>(Run::fresh(self.pallet, Shift {}), |d, _| {
-                let asked = d.request_answer::<J::Answer>(self.pallet)?;
-                Ok((asked.row(), self.jobs.dispatch::<J>(d, &asked, options)?))
-            })?
-            .executed()?
-            .0;
+        let (row, job) = J::ask_yard(&self.foreman, self.pallet, self.robot)?;
         let (sent, leased) = mpsc::channel();
         let worker = worth_query_ops::HomeWorkerBuilder::new(&self.home);
         let worker = self.jobs.serve::<J>(worker, move |job| {
@@ -266,16 +366,9 @@ impl World {
 
     /// `unrelated` leaves `J`'s question standing; `there` then `back` ends
     /// it, though they leave everything as it was.
-    fn retires<J>(
-        &self,
-        unrelated: impl FnMut(&mut Draft<'_, Yard, Shift>) -> Host<()>,
-        there: impl FnMut(&mut Draft<'_, Yard, Shift>) -> Host<()>,
-        back: impl FnMut(&mut Draft<'_, Yard, Shift>) -> Host<()>,
-    ) -> Test
+    fn retires<J: AskYard>(&self, unrelated: YardOp, there: YardOp, back: YardOp) -> Test
     where
-        J: WorthJob,
         J::Answer: WorthAnswer<Subject = Pallet, Value = u64>,
-        Shift: worth_query_decl::lowering::Writes<J::Answer>,
         Yard: Declares<Entity, J::Answer>
             + Declares<Producer, <J::Answer as WorthAnswer>::Question>
             + Declares<Effect, JobDispatch<J>>,
@@ -317,13 +410,78 @@ impl World {
     }
 }
 
+trait AskYard: WorthJob {
+    fn ask_yard(
+        foreman: &Session<Yard>,
+        pallet: EntityRef<Pallet>,
+        robot: worth_query_decl::EntityId,
+    ) -> Result<(EntityRef<Self::Answer>, JobId), Error>;
+}
+
+impl AskYard for Weigh {
+    fn ask_yard(
+        foreman: &Session<Yard>,
+        pallet: EntityRef<Pallet>,
+        robot: worth_query_decl::EntityId,
+    ) -> Result<(EntityRef<Weighed>, JobId), Error> {
+        Ok(foreman
+            .act(Run::fresh(AskWeigh {
+                pallet,
+                robot: robot.to_le_bytes(),
+            }))?
+            .executed()?
+            .0)
+    }
+}
+
+impl AskYard for Inspect {
+    fn ask_yard(
+        foreman: &Session<Yard>,
+        pallet: EntityRef<Pallet>,
+        robot: worth_query_decl::EntityId,
+    ) -> Result<(EntityRef<Inspected>, JobId), Error> {
+        Ok(foreman
+            .act(Run::fresh(AskInspect {
+                pallet,
+                robot: robot.to_le_bytes(),
+            }))?
+            .executed()?
+            .0)
+    }
+}
+
+impl AskYard for Clear {
+    fn ask_yard(
+        foreman: &Session<Yard>,
+        pallet: EntityRef<Pallet>,
+        robot: worth_query_decl::EntityId,
+    ) -> Result<(EntityRef<Cleared>, JobId), Error> {
+        Ok(foreman
+            .act(Run::fresh(AskClear {
+                pallet,
+                robot: robot.to_le_bytes(),
+            }))?
+            .executed()?
+            .0)
+    }
+}
+
 #[test]
 fn a_value_edited_there_and_back_ends_the_job_that_was_told_it() -> Test {
     let w = World::new()?;
     w.retires::<Weigh>(
-        |d| d.set(w.pallet, Pallet::NOTE, 1),
-        |d| d.set(w.pallet, Pallet::WEIGHT, 8),
-        |d| d.set(w.pallet, Pallet::WEIGHT, 7),
+        YardOp::SetNote {
+            pallet: w.pallet,
+            note: 1,
+        },
+        YardOp::SetWeight {
+            pallet: w.pallet,
+            weight: 8,
+        },
+        YardOp::SetWeight {
+            pallet: w.pallet,
+            weight: 7,
+        },
     )
 }
 
@@ -331,9 +489,18 @@ fn a_value_edited_there_and_back_ends_the_job_that_was_told_it() -> Test {
 fn a_neighbour_that_came_and_went_ends_the_job_that_counted_them() -> Test {
     let w = World::new()?;
     w.retires::<Inspect>(
-        |d| d.relate::<Stacked>(w.pallet, w.other),
-        |d| d.relate::<Stacked>(w.other, w.pallet),
-        |d| d.unrelate::<Stacked>(w.other, w.pallet).map(drop),
+        YardOp::RelateStacked {
+            from: w.pallet,
+            to: w.other,
+        },
+        YardOp::RelateStacked {
+            from: w.other,
+            to: w.pallet,
+        },
+        YardOp::UnrelateStacked {
+            from: w.other,
+            to: w.pallet,
+        },
     )
 }
 
@@ -341,8 +508,17 @@ fn a_neighbour_that_came_and_went_ends_the_job_that_counted_them() -> Test {
 fn a_pallet_that_crossed_the_gate_ends_the_job_that_looked_there() -> Test {
     let w = World::new()?;
     w.retires::<Clear>(
-        |d| d.set(w.other, Pallet::AREA, area(5.)?),
-        |d| d.set(w.other, Pallet::AREA, area(1.)?),
-        |d| d.set(w.other, Pallet::AREA, area(5.)?),
+        YardOp::SetArea {
+            pallet: w.other,
+            area: area(5.)?,
+        },
+        YardOp::SetArea {
+            pallet: w.other,
+            area: area(1.)?,
+        },
+        YardOp::SetArea {
+            pallet: w.other,
+            area: area(5.)?,
+        },
     )
 }

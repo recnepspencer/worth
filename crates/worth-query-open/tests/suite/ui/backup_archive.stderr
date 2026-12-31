@@ -1,3 +1,19 @@
+error[E0277]: the trait bound `P: worth_query_decl::program::ProgramScope` is not satisfied
+ --> tests/suite/ui/backup_archive.rs:5:28
+  |
+5 | fn unverified<P>(session: &Session<P>, archive: &BackupArchive, coverage: &Coverage<'_>, receipt: Receipt) {
+  |                            ^^^^^^^^^^ the trait `worth_query_decl::program::ProgramScope` is not implemented for `P`
+  |
+note: required by a bound in `Session`
+ --> $WORKSPACE/crates/worth-query-host/src/session/mod.rs
+  |
+  | pub struct Session<P: ProgramScope> {
+  |                       ^^^^^^^^^^^^ required by this bound in `Session`
+help: consider restricting type parameter `P` with trait `ProgramScope`
+  |
+5 | fn unverified<P: worth_query_decl::program::ProgramScope>(session: &Session<P>, archive: &BackupArchive, coverage: &Coverage<'_>, receipt: Receipt) {
+  |                +++++++++++++++++++++++++++++++++++++++++
+
 error[E0599]: no method named `archive_status` found for reference `&Session<P>` in the current scope
  --> tests/suite/ui/backup_archive.rs:6:13
   |

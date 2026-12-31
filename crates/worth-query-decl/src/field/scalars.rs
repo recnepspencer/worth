@@ -183,6 +183,19 @@ impl FieldType for NameStanding {
     }
 }
 
+impl FieldType for worth_id::ScopeKey {
+    const SHAPE: FieldShape = FieldShape::stored(ValueKind::UInt);
+    const IDENTITY: TypeFingerprint = <Self as WorthBinaryValue>::FINGERPRINT;
+
+    fn to_value(self) -> Result<Value, Error> {
+        Ok(Value::UInt(self.get()))
+    }
+
+    fn from_value(value: &Value) -> Result<Self, Error> {
+        Ok(Self::__from_raw_storage(u64::from_value(value)?))
+    }
+}
+
 /// A declared secret field type and the plaintext it seals.
 // v2-guard: law-trait
 pub trait SecretSlot: FieldType {

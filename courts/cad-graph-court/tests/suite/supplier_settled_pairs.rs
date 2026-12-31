@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
-use worth_query_host::{Acted, Grant, GrantTarget, Home, HomeId, Run, Session, MAIN};
+use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 const SUPPLIER_A: ScopeKey = ScopeKey::__from_raw_storage(0x5001);
@@ -82,16 +82,119 @@ pub struct CheckFitDetail;
 )]
 pub struct CheckFit;
 
-#[derive(WorthAction)]
-#[worth(name = "cad_pairs.edit", writes(AnchorPart, PartnerPart))]
-pub struct CadPairEdit {}
+#[derive(Clone, Copy, WorthBinaryValue)]
+#[worth(name = "cad_pairs.partner_spec")]
+pub struct PartnerSpec {
+    pub supplier: u8,
+    pub bounds: SpatialBox<3>,
+    pub clearance_um: i64,
+    pub unit_cost: i64,
+}
+
+#[worth_query_host::action(name = "cad_pairs.seed_200", writes(AnchorPart, PartnerPart))]
+pub fn seed_two_hundred(
+    d: &mut Draft<'_, CadPairProgram, SeedTwoHundred>,
+) -> Result<(EntityRef<AnchorPart>, Vec<EntityRef<PartnerPart>>), Error> {
+    let anchor = d.in_scope(SUPPLIER_A).insert(AnchorPart {
+        bounds: cube(0.0, 0.0, 0.0, 10.0),
+        tolerance_um: 50,
+        rework_cost: 100,
+    })?;
+    let mut partners = Vec::with_capacity(200);
+    for i in 0..200usize {
+        let scope = ALL_SUPPLIERS[i % 4];
+        let p = d.in_scope(scope).insert(PartnerPart {
+            bounds: cube(1.0, 1.0, 1.0, 2.0),
+            clearance_um: 100 + i as i64,
+            unit_cost: 20 + i as i64,
+        })?;
+        partners.push(p);
+    }
+    Ok((anchor, partners))
+}
+
+#[worth_query_host::action(name = "cad_pairs.seed_scene", writes(AnchorPart, PartnerPart))]
+pub fn seed_scene(
+    d: &mut Draft<'_, CadPairProgram, SeedScene>,
+    anchor_bounds: SpatialBox<3>,
+    tolerance_um: i64,
+    rework_cost: i64,
+    partners: BoundedVec<PartnerSpec, 8>,
+) -> Result<(EntityRef<AnchorPart>, Vec<EntityRef<PartnerPart>>), Error> {
+    let anchor = d.in_scope(SUPPLIER_A).insert(AnchorPart {
+        bounds: anchor_bounds,
+        tolerance_um,
+        rework_cost,
+    })?;
+    let mut out = Vec::with_capacity(partners.as_slice().len());
+    for p in partners.as_slice() {
+        let scope = ALL_SUPPLIERS[usize::from(p.supplier) % 4];
+        out.push(d.in_scope(scope).insert(PartnerPart {
+            bounds: p.bounds,
+            clearance_um: p.clearance_um,
+            unit_cost: p.unit_cost,
+        })?);
+    }
+    Ok((anchor, out))
+}
+
+#[worth_query_host::action(name = "cad_pairs.add_partner", writes(PartnerPart))]
+pub fn add_partner(
+    d: &mut Draft<'_, CadPairProgram, AddPartner>,
+    spec: PartnerSpec,
+) -> Result<EntityRef<PartnerPart>, Error> {
+    let scope = ALL_SUPPLIERS[usize::from(spec.supplier) % 4];
+    d.in_scope(scope).insert(PartnerPart {
+        bounds: spec.bounds,
+        clearance_um: spec.clearance_um,
+        unit_cost: spec.unit_cost,
+    })
+}
+
+#[worth_query_host::action(name = "cad_pairs.edit_partner", writes(PartnerPart))]
+pub fn edit_partner(
+    d: &mut Draft<'_, CadPairProgram, EditPartner>,
+    partner: EntityRef<PartnerPart>,
+    clearance_um: Option<i64>,
+    unit_cost: Option<i64>,
+    bounds: Option<SpatialBox<3>>,
+) -> Result<(), Error> {
+    if let Some(c) = clearance_um {
+        d.set(partner, PartnerPart::CLEARANCE_UM, c)?;
+    }
+    if let Some(u) = unit_cost {
+        d.set(partner, PartnerPart::UNIT_COST, u)?;
+    }
+    if let Some(b) = bounds {
+        d.set(partner, PartnerPart::BOUNDS, b)?;
+    }
+    Ok(())
+}
+
+#[worth_query_host::action(name = "cad_pairs.move_anchor", writes(AnchorPart))]
+pub fn move_anchor(
+    d: &mut Draft<'_, CadPairProgram, MoveAnchor>,
+    anchor: EntityRef<AnchorPart>,
+    supplier: Option<u8>,
+    bounds: Option<SpatialBox<3>>,
+) -> Result<(), Error> {
+    if let Some(s) = supplier {
+        d.move_scope(anchor, ALL_SUPPLIERS[usize::from(s) % 4])?;
+    }
+    if let Some(b) = bounds {
+        d.set(anchor, AnchorPart::BOUNDS, b)?;
+    }
+    Ok(())
+}
 
 worth_program! {
     pub struct CadPairProgram;
     name: "cad_pairs.program",
 
-
-    declare: [CheckFit, AnchorBoxes, PartnerBoxes, AnchorPart, PartnerPart, FitCheck, CadPairEdit],
+    declare: [
+        CheckFit, AnchorBoxes, PartnerBoxes, AnchorPart, PartnerPart, FitCheck,
+        SeedTwoHundred, SeedScene, AddPartner, EditPartner, MoveAnchor,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -204,24 +307,7 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
     let (admin_id, admin) = grant_user(&home, "integrator", ADMIN_RIGHTS, &ALL_SUPPLIERS);
 
     let (anchor, partners) = admin
-        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
-            let anchor = d.in_scope(SUPPLIER_A).insert(AnchorPart {
-                bounds: cube(0.0, 0.0, 0.0, 10.0),
-                tolerance_um: 50,
-                rework_cost: 100,
-            })?;
-            let mut partners = Vec::with_capacity(200);
-            for i in 0..200usize {
-                let scope = ALL_SUPPLIERS[i % 4];
-                let p = d.in_scope(scope).insert(PartnerPart {
-                    bounds: cube(1.0, 1.0, 1.0, 2.0),
-                    clearance_um: 100 + i as i64,
-                    unit_cost: 20 + i as i64,
-                })?;
-                partners.push(p);
-            }
-            Ok((anchor, partners))
-        })
+        .act(Run::fresh(SeedTwoHundred {}))
         .and_then(Acted::executed)
         .unwrap()
         .0;
@@ -236,9 +322,12 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
         .pair_stats::<CheckFit>();
     let target = partners[137];
     admin
-        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
-            d.set(target, PartnerPart::CLEARANCE_UM, 999)
-        })
+        .act(Run::fresh(EditPartner {
+            partner: target,
+            clearance_um: Some(999),
+            unit_cost: None,
+            bounds: None,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let (decided, priced) = trace.take();
@@ -255,9 +344,12 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
         .diagnostics()
         .pair_stats::<CheckFit>();
     admin
-        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
-            d.set(partners[42], PartnerPart::UNIT_COST, 777)
-        })
+        .act(Run::fresh(EditPartner {
+            partner: partners[42],
+            clearance_um: None,
+            unit_cost: Some(777),
+            bounds: None,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let (decided, priced) = trace.take();
@@ -282,9 +374,12 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
         .pair_stats::<CheckFit>();
     let target2 = partners[19];
     admin
-        .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
-            d.set(target2, PartnerPart::CLEARANCE_UM, 888)
-        })
+        .act(Run::fresh(EditPartner {
+            partner: target2,
+            clearance_um: Some(888),
+            unit_cost: None,
+            bounds: None,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let (decided, priced) = trace.take();

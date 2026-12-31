@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_ops::OpsDraftAdvancedExt;
 use worth_query_ops::OpsSessionExt;
 
 #[test]
@@ -181,10 +180,14 @@ fn a_landed_redo_survives_a_competing_switch_and_a_later_writer() {
     let elsewhere = session.branches().create("elsewhere").unwrap();
     for y in [1, 2] {
         let (_, receipt) = session
-            .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-                w.undo_group(7);
-                w.set(part, Part::Y, y)
-            })
+            .act(Run::fresh(super::super::fixture::EditCad {
+                batch: super::super::fixture::CadOps {
+                    ops: vec![
+                        super::super::fixture::CadOp::UndoGroup { group: 7 },
+                        super::super::fixture::CadOp::SetPartY { part, y },
+                    ],
+                },
+            }))
             .and_then(Acted::executed)
             .unwrap();
         assert_eq!(receipt.head(), Some(session.branch_head().unwrap()));

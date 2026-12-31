@@ -10,7 +10,7 @@ use worth_query_host::{
     BranchId, CommitId, Error, GrantTarget, Home, PinnedSnapshot, Session, SnapshotRead, MAIN,
 };
 
-use super::super::fixture::{grant, text, Cad, Count, Part, PartCount, Unit, OWNER, VIEWER};
+use super::super::fixture::{grant, text, Cad, CadOp, Count, GovUnit, PartCount, OWNER, VIEWER};
 use super::{edit, workspace, Id, Ran};
 
 struct World {
@@ -37,7 +37,14 @@ impl World {
     fn new() -> Self {
         let (home, merger, source, ran) = workspace();
         let parts = ran.parts.clone();
-        edit(&merger, source, |w| w.set(parts[0], Part::X, 90));
+        edit(
+            &merger,
+            source,
+            vec![CadOp::SetPartX {
+                part: parts[0],
+                x: 90,
+            }],
+        );
         let other = merger.branches().create("other").unwrap();
         for (label, target) in [("publish", MAIN), ("freeze", source)] {
             let target = GrantTarget::Branch(target);
@@ -123,7 +130,14 @@ fn a_memo_or_an_unrelated_branch_written_during_a_preview_voids_nothing() {
             );
         }),
         ("unrelated branch", |w| {
-            edit(&w.merger, w.other, |d| d.set(w.parts[0], Part::Y, 3));
+            edit(
+                &w.merger,
+                w.other,
+                vec![CadOp::SetPartY {
+                    part: w.parts[0],
+                    y: 3,
+                }],
+            );
         }),
     ];
     for (name, meanwhile) in quiet {
@@ -158,13 +172,34 @@ fn refuses(moves: &[(&str, Meanwhile)]) {
 fn a_moved_target_or_source_head_refuses_the_candidate() {
     refuses(&[
         ("target", |w| {
-            edit(&w.merger, MAIN, |d| d.set(w.parts[5], Part::Y, 1));
+            edit(
+                &w.merger,
+                MAIN,
+                vec![CadOp::SetPartY {
+                    part: w.parts[5],
+                    y: 1,
+                }],
+            );
         }),
         ("source", |w| {
-            edit(&w.merger, w.source, |d| d.set(w.parts[5], Part::Y, 1));
+            edit(
+                &w.merger,
+                w.source,
+                vec![CadOp::SetPartY {
+                    part: w.parts[5],
+                    y: 1,
+                }],
+            );
         }),
         ("target, there and back", |w| {
-            edit(&w.merger, MAIN, |d| d.set(w.parts[5], Part::Y, 1));
+            edit(
+                &w.merger,
+                MAIN,
+                vec![CadOp::SetPartY {
+                    part: w.parts[5],
+                    y: 1,
+                }],
+            );
             w.merger
                 .history()
                 .undo(&w.merger.branch_head().unwrap())
@@ -231,11 +266,18 @@ fn moved_authority_membership_or_protection_refuses_the_candidate() {
 fn a_moved_record_a_publication_may_rest_on_refuses_the_candidate() {
     refuses(&[
         ("record of the target", |w| {
-            edit(&w.merger, MAIN, |d| d.set(w.parts[2], Part::COST, 1));
+            edit(
+                &w.merger,
+                MAIN,
+                vec![CadOp::SetPartCost {
+                    part: w.parts[2],
+                    cost: 1,
+                }],
+            );
         }),
         ("record every branch shares", |w| {
             let head = w.merger.pin().unwrap().commit();
-            let unit = |per_metre| Unit {
+            let unit = |per_metre| GovUnit {
                 code: text("mm"),
                 per_metre,
                 supplier: None,
@@ -269,7 +311,11 @@ fn a_landing_resting_on_a_record_moved_since_its_preview_publishes_nothing() {
         w.persist(&w.merger.pin().unwrap(), 4);
     });
     assert_eq!(answer.unwrap(), 1);
-    edit(&world.merger, MAIN, |w| w.set(waiver, Part::X, 7));
+    edit(
+        &world.merger,
+        MAIN,
+        vec![CadOp::SetPartX { part: waiver, x: 7 }],
+    );
     let before = world.facts();
     let refused = land(checked).unwrap_err();
     assert!(

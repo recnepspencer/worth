@@ -17,21 +17,9 @@ fn cannot_withdraw_a_posted_lot() {
     let who = principal(&home, "keeper", OWNER);
     let mut s = home.session(who).unwrap();
     let ((book, receipt, _issue), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let book = d.insert(Book { year: 2026 })?;
-            let receipt = d.insert(ReceiptRow {
-                book,
-                number: 1,
-                active: true,
-            })?;
-            let issue = d.insert(Issue {
-                book,
-                number: 1,
-                count: 1,
-                bound: true,
-            })?;
-            Ok((book, receipt, issue))
-        })
+        .act(Run::fresh(SeedBook {
+            two_receipts: false,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();
@@ -51,9 +39,10 @@ fn cannot_withdraw_a_posted_lot() {
         match op {
             "withdraw" => {
                 let error = s
-                    .act(Run::fresh(who, Edit {}), |d, _| {
-                        d.set(receipt, ReceiptRow::ACTIVE, false)
-                    })
+                    .act(Run::fresh(SetReceiptActive {
+                        receipt,
+                        active: false,
+                    }))
                     .err()
                     .unwrap();
                 assert!(
@@ -69,14 +58,11 @@ fn cannot_withdraw_a_posted_lot() {
                 s = home.session(who).unwrap();
             }
             "transfer" => {
-                s.act(Run::fresh(who, Edit {}), |d, _| {
-                    d.set(receipt, ReceiptRow::ACTIVE, false)?;
-                    d.insert(ReceiptRow {
-                        book,
-                        number: 1,
-                        active: true,
-                    })
-                })
+                s.act(Run::fresh(TransferReceipt {
+                    book,
+                    old_receipt: receipt,
+                    number: 1,
+                }))
                 .unwrap();
             }
             _ => {}

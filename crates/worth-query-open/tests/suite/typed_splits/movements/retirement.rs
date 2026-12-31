@@ -1,11 +1,11 @@
 //! A split carried without its source history retires on the receiving clock.
 use super::super::{
-    edit, identity::vector, open, ordinal, setup, split, Edit, Names, Parcel, Role,
+    identity::vector, open, open_with_hook, run, setup, split, DeleteParcels, LotsHook, Role,
+    SetArea, SplitOrdinal, SplitWithIntervene,
 };
 use worth_query_host::{Acted, NameSelection, ResolvedName, Run, SnapshotRead, MAIN};
 use worth_query_open::RamDisk;
-use worth_query_ops::OpsSessionExt;
-use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
+use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 #[test]
 fn cherry_picked_split_retires_once_at_the_target_clock() {
@@ -21,7 +21,7 @@ fn picked(repeat: bool) -> (u8, u8) {
     let fork = branches.create("ahead").unwrap();
     branches.switch(fork).unwrap();
     for area in 21..24 {
-        edit(&s, |w| w.set(root, Parcel::AREA, area)).unwrap();
+        run(&s, SetArea { parcel: root, area }).unwrap();
     }
     split(&s, parent, a, b, false);
     let change = s.pin().unwrap().commit();
@@ -32,13 +32,22 @@ fn picked(repeat: bool) -> (u8, u8) {
     assert!(source > landing);
     // Reapplying the same split must leave the original retirement intact.
     if repeat {
-        edit(&s, |w| w.set(root, Parcel::AREA, 24)).unwrap();
+        run(
+            &s,
+            SetArea {
+                parcel: root,
+                area: 24,
+            },
+        )
+        .unwrap();
         branches.cherry_pick(change).unwrap();
     }
-    edit(&s, |w| {
-        w.delete(a)?;
-        w.delete(b)
-    })
+    run(
+        &s,
+        DeleteParcels {
+            parcels: worth_query_decl::BoundedVec::new(vec![a, b]).unwrap(),
+        },
+    )
     .unwrap();
     let ResolvedName::Retired { at_commit } = s
         .pin()
@@ -61,23 +70,31 @@ fn adopted_split_retires_at_the_single_parent_commit() {
     let (s, parent, [root, a, b]) = setup(&home);
     let gesture = s.begin_gesture().unwrap();
     gesture
-        .act(Run::fresh(s.principal(), Edit {}), |w, _| {
-            w.set(root, Parcel::AREA, 21)
-        })
+        .act(Run::fresh(SetArea {
+            parcel: root,
+            area: 21,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     gesture
-        .act(Run::fresh(s.principal(), Edit {}), |w, _| {
-            w.split_entity::<Names, _>(parent, Role::Side, &[(ordinal(1), a), (ordinal(2), b)])
-        })
+        .act(Run::fresh(SplitOrdinal {
+            parent: parent.id(),
+            role: Role::Side as u16,
+            left_index: 1,
+            left: a,
+            right_index: 2,
+            right: b,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     gesture.adopt(None).unwrap();
     assert_eq!(s.commit_log(None, 10).unwrap().records().len(), 2);
-    edit(&s, |w| {
-        w.delete(a)?;
-        w.delete(b)
-    })
+    run(
+        &s,
+        DeleteParcels {
+            parcels: worth_query_decl::BoundedVec::new(vec![a, b]).unwrap(),
+        },
+    )
     .unwrap();
     assert_eq!(
         s.pin()
@@ -97,7 +114,7 @@ fn picked_revert_matches_the_landed_split_but_not_an_independent_split() {
     let source = branches.create("source").unwrap();
     branches.switch(source).unwrap();
     for area in 21..24 {
-        edit(&s, |w| w.set(root, Parcel::AREA, area)).unwrap();
+        run(&s, SetArea { parcel: root, area }).unwrap();
     }
     let children = split(&s, parent, a, b, false);
     let change = s.pin().unwrap().commit();
@@ -107,9 +124,17 @@ fn picked_revert_matches_the_landed_split_but_not_an_independent_split() {
 
     // The same holders but a different successor must still conflict.
     branches.switch(independent).unwrap();
-    let other = edit(&s, |w| {
-        w.split_entity::<Names, _>(parent, Role::Side, &[(ordinal(1), a), (ordinal(2), b)])
-    })
+    let other = run(
+        &s,
+        SplitOrdinal {
+            parent: parent.id(),
+            role: Role::Side as u16,
+            left_index: 1,
+            left: a,
+            right_index: 2,
+            right: b,
+        },
+    )
     .unwrap();
     assert_ne!(other[1], children[1]);
     let head = s.pin().unwrap().commit();
@@ -136,38 +161,30 @@ fn picked_revert_matches_the_landed_split_but_not_an_independent_split() {
 
 #[test]
 fn a_keyed_split_retries_when_an_unrelated_commit_moves_the_retirement_clock() {
-    let home = open(&RamDisk::new());
+    let hook = LotsHook::default();
+    let home = open_with_hook(&RamDisk::new(), hook.clone());
     let (s, parent, [_, a, b]) = setup(&home);
-    let mut attempts = 0;
-    let run = Some(worth_query_host::RunKey::unbounded([7; 32]).with_request([9; 32]));
+    hook.insert_once(home.clone(), s.principal(), 50);
+    let key = worth_query_host::RunKey::unbounded([7; 32]).with_request([9; 32]);
     s.act(
-        {
-            let request = Run::fresh(s.principal(), Edit {});
-            match run {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
-        },
-        |w, _| {
-            attempts += 1;
-            let children = w.split_entity::<Names, _>(
-                parent,
-                Role::Side,
-                &[(ordinal(1), a), (ordinal(2), b)],
-            )?;
-            if attempts == 1 {
-                edit(&s, |other| other.insert(Parcel { area: 50 }))?;
-            }
-            Ok(children)
-        },
+        Run::fresh(SplitWithIntervene {
+            parent: parent.id(),
+            left_index: 1,
+            left: a,
+            right_index: 2,
+            right: b,
+        })
+        .with_request_key(key),
     )
     .and_then(Acted::executed)
     .unwrap();
-    assert_eq!(attempts, 2);
-    edit(&s, |w| {
-        w.delete(a)?;
-        w.delete(b)
-    })
+    assert_eq!(hook.attempts(), 2);
+    run(
+        &s,
+        DeleteParcels {
+            parcels: worth_query_decl::BoundedVec::new(vec![a, b]).unwrap(),
+        },
+    )
     .unwrap();
     assert_eq!(
         s.pin()

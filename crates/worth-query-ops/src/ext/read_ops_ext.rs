@@ -4,9 +4,9 @@
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::lowering::{
     ClassChild, Declares, Entity, FieldRef, Index, NameField, Naming, PairProducer, Reach,
-    Relation, SplitsWith, WorthEntity, WorthIndex, WorthNameDiscriminator, WorthNamingScheme,
-    WorthPairProducer, WorthProjection, WorthReach, WorthReferenceGate, WorthRelation,
-    WorthSettledRow,
+    Relation, SplitsWith, WorthEntity, WorthIndex, WorthKey, WorthNameDiscriminator,
+    WorthNamingScheme, WorthPairProducer, WorthProjection, WorthReach, WorthReferenceGate,
+    WorthRelation, WorthSettledRow,
 };
 use worth_query_decl::EntityRef;
 use worth_query_host::{
@@ -25,10 +25,11 @@ pub trait OpsReadExt<P> {
     fn get_child<E: ClassChild>(
         &self,
         owner: EntityRef<E::Owner>,
-        key: &[u8],
+        key: &E::Key,
     ) -> Result<Option<EntityRef<E>>, Error>
     where
-        P: Declares<Entity, E>;
+        P: Declares<Entity, E>,
+        E::Key: WorthKey;
 
     fn lineage_of<E: WorthEntity>(
         &self,
@@ -159,10 +160,11 @@ macro_rules! impl_ops_read {
                 fn get_child<E: ClassChild>(
                     &self,
                     owner: EntityRef<E::Owner>,
-                    key: &[u8],
+                    key: &E::Key,
                 ) -> Result<Option<EntityRef<E>>, Error>
                 where
                     P: Declares<Entity, E>,
+                    E::Key: WorthKey,
                 {
                     self.runtime_get_child(owner, key)
                 }

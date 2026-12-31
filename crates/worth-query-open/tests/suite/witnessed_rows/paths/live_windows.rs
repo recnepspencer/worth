@@ -5,19 +5,15 @@ use worth_query_host::{Frame, Pace, Session};
 use worth_query_ops::LiveSettled;
 use worth_query_ops::OpsSessionExt;
 
-fn edit<R>(
-    session: &Session<Assembly>,
-    mut write: impl FnMut(
-        &mut worth_query_host::Draft<'_, Assembly, Edit>,
-    ) -> Result<R, worth_query_host::Error>,
-) -> R {
-    (session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-        write(draft)
-    }))
-    .unwrap()
-    .executed()
-    .unwrap()
-    .0
+fn edit(session: &Session<Assembly>, ops: Vec<AssemblyOp>) -> AssemblyOut {
+    session
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+        }))
+        .unwrap()
+        .executed()
+        .unwrap()
+        .0
 }
 
 fn polled(live: &mut LiveSettled<PlacedPath>) -> (usize, usize, usize) {
@@ -33,18 +29,14 @@ fn a_live_window_sleeps_through_edits_outside_its_box_and_wakes_for_a_coverage_g
     let home = open(&RamDisk::new(), Arc::default());
     let who = principal(&home, "editor", EDITOR);
     let session = home.session(who).unwrap();
-    let (root, moving, resting) = edit(&session, |d| {
-        let container = d.insert(Container { size: 1 })?;
-        let root = d.insert(Root { container })?;
-        let mut step = |offset| {
-            d.insert(Step {
-                container,
-                offset,
-                cost: 0,
-            })
-        };
-        Ok((root, step(2)?, step(42)?))
-    });
+    let seeded = edit(
+        &session,
+        vec![AssemblyOp::SeedRootWithSteps {
+            size: 1,
+            offsets: vec![2, 42],
+        }],
+    );
+    let (root, moving, resting) = (seeded.roots[0], seeded.steps[0], seeded.steps[1]);
     let probe = (root, area(42));
     let mut live = (session.live_settled::<ProjectedAreas>(probe, Pace::immediate())).unwrap();
     let Frame::Reset(page) = live.poll().unwrap() else {
@@ -58,7 +50,9 @@ fn a_live_window_sleeps_through_edits_outside_its_box_and_wakes_for_a_coverage_g
             counter.fetch_add(1, Ordering::Relaxed);
         })
         .unwrap();
-    let place = |step, offset| edit(&session, |d| d.set(step, Step::OFFSET, offset));
+    let place = |step, offset| {
+        edit(&session, vec![AssemblyOp::SetStepOffset { step, offset }]);
+    };
     for offset in 3..9 {
         place(moving, offset);
     }

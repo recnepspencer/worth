@@ -8,10 +8,10 @@ use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Scope, ScopeRows,
-    Violation, WorthAction, WorthEntity, WorthNameRole, WorthNamingScheme,
+    Violation, WorthEntity, WorthNameRole, WorthNamingScheme,
 };
 use worth_query_host::{
-    Acted, Error, NameSelection, ResolvedName, Run, Session, SnapshotRead, MAIN,
+    Acted, Draft, Error, NameSelection, ResolvedName, Run, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::FsMedia;
 
@@ -81,20 +81,65 @@ impl WorthInvariant for OrderedCaps {
     }
 }
 
-#[derive(WorthAction)]
-#[worth(name = "stock.edit", writes(PlanPart, Block, Face))]
-pub struct Edit {}
+#[worth_query_host::action(name = "stock.create_block", writes(PlanPart, Block, Face))]
+pub fn create_block(d: &mut Draft<'_, Stock, CreateBlock>) -> Result<Selection, Error> {
+    let part = d.insert(PlanPart { released: false })?;
+    let stock = NewBlock {
+        slot: 1,
+        width: 40,
+        length: 20,
+        depth: 10,
+    }
+    .build()?;
+    let block = d.insert_owned(part, stock)?;
+    // An offset base makes a missed operand visible in the top position.
+    let base = d.insert_owned(block, Face { top: false, z: 3 })?;
+    let top = d.insert_owned(block, Face { top: true, z: 13 })?;
+    let (name, _) = d.name_entity(top, "stock.faces", b"top")?;
+    Ok(Selection {
+        block,
+        base,
+        top,
+        name: name.id().to_bytes(),
+    })
+}
+
+#[worth_query_host::action(
+    name = "stock.extend_block",
+    subject = block,
+    writes(Block, Face)
+)]
+pub fn extend_block(
+    d: &mut Draft<'_, Stock, ExtendBlock>,
+    block: EntityRef<Block>,
+    base: EntityRef<Face>,
+    top: EntityRef<Face>,
+    by: i64,
+) -> Result<(), Error> {
+    d.edit_ordered(
+        &[by],
+        |view, &delta| {
+            let depth = view.read_field(block, Block::DEPTH)?.unwrap() + delta;
+            let base_z = view.read_field(base, Face::Z)?.unwrap();
+            Ok((depth, base_z + depth))
+        },
+        |stage, (depth, z)| {
+            stage.set(block, Block::DEPTH, depth)?;
+            stage.set(top, Face::Z, z)
+        },
+    )
+}
 
 worth_program! {
     pub struct Stock;
     name: "stock",
 
 
-    declare: [OrderedCaps, PlanPart, Block, Face, Edit, Faces],
+    declare: [OrderedCaps, PlanPart, Block, Face, CreateBlock, ExtendBlock, Faces],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-struct Selection {
+pub struct Selection {
     block: EntityRef<Block>,
     base: EntityRef<Face>,
     top: EntityRef<Face>,
@@ -102,48 +147,20 @@ struct Selection {
 }
 
 fn create(s: &Session<Stock>) -> Selection {
-    s.act(Run::fresh(s.principal(), Edit {}), |d, _| {
-        let part = d.insert(PlanPart { released: false })?;
-        let stock = NewBlock {
-            slot: 1,
-            width: 40,
-            length: 20,
-            depth: 10,
-        }
-        .build()?;
-        let block = d.insert_owned(part, stock)?;
-        // An offset base makes a missed operand visible in the top position.
-        let base = d.insert_owned(block, Face { top: false, z: 3 })?;
-        let top = d.insert_owned(block, Face { top: true, z: 13 })?;
-        let (name, _) = d.name_entity(top, "stock.faces", b"top")?;
-        Ok(Selection {
-            block,
-            base,
-            top,
-            name: name.id().to_bytes(),
-        })
-    })
-    .and_then(Acted::executed)
-    .unwrap()
-    .0
+    s.act(Run::fresh(CreateBlock {}))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
 }
 
 impl Selection {
     fn extend(&self, s: &Session<Stock>, by: i64) -> Result<(), Error> {
-        s.act(Run::fresh(self.block, Edit {}), |d, _| {
-            d.edit_ordered(
-                &[by],
-                |view, &delta| {
-                    let depth = view.read_field(self.block, Block::DEPTH)?.unwrap() + delta;
-                    let base = view.read_field(self.base, Face::Z)?.unwrap();
-                    Ok((depth, base + depth))
-                },
-                |stage, (depth, z)| {
-                    stage.set(self.block, Block::DEPTH, depth)?;
-                    stage.set(self.top, Face::Z, z)
-                },
-            )
-        })
+        s.act(Run::fresh(ExtendBlock {
+            block: self.block,
+            base: self.base,
+            top: self.top,
+            by,
+        }))
         .and_then(Acted::executed)
         .map(|_| ())
     }

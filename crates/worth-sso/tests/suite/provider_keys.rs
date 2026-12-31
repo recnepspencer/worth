@@ -180,9 +180,11 @@ fn federation_cookie_tracks_the_transaction_window_in_whole_seconds() -> Test {
     use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
     use worth_sso::{Identity, SsoConfig, SsoLifetimePolicy};
     let clock = std::sync::Arc::new(ManualClock::new(NOW));
+    let custody = std::sync::Arc::new(Custody::new()?).key_custody();
     let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([3; 32]));
     let (identity, _) =
         worth_query_open::HomeBuilder::<Identity>::new(RamMedia::new(&RamDisk::new()), config)
+            .provide(custody)
             .open()?;
     let policy = SsoLifetimePolicy {
         transaction: TickSpan::from_millis(1500).ok_or("window")?,

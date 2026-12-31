@@ -6,7 +6,6 @@ use crate::suite::one_job::AskOnce;
 use worth_query_host::SnapshotRead;
 use worth_query_open::{ExecutionProfile, MemoBudget};
 use worth_query_ops::CancellationSource;
-use worth_query_ops::OpsDraftAdvancedExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 const EDITS: u64 = 32;
@@ -43,7 +42,7 @@ fn read(s: &Session<Bank>, row: Row) -> (Seen, u64) {
 
 fn note(s: &Session<Bank>, lot: Lot, notes: std::ops::Range<u64>) {
     for note in notes {
-        edit(s, lot, |d| d.set(lot, Property::NOTE, note));
+        edit(s, vec![BankOp::SetNote { lot, note }]);
     }
 }
 
@@ -66,9 +65,9 @@ fn a_read_walks_only_what_landed_since_the_last_one() {
     let (seen, after_one) = read(&s, row);
     assert_eq!(seen, Seen::Current(14));
     assert!(after_one < cold / 4, "{after_one} of {cold}");
-    edit(&s, lot, |d| d.set(lot, Property::SIZE, 9));
+    edit(&s, vec![BankOp::SetSize { lot, size: 9 }]);
     assert_eq!(read(&s, row).0, Seen::Retired);
-    edit(&s, lot, |d| d.set(lot, Property::SIZE, 7));
+    edit(&s, vec![BankOp::SetSize { lot, size: 7 }]);
     assert_eq!(read(&s, row).0, Seen::Retired);
     assert_eq!(read(&s, row), (Seen::Retired, 1));
 }
@@ -101,11 +100,25 @@ fn relying_on_an_answer_reuses_what_reading_it_checked() {
         note(&s, lot, batch * 8 + 1..batch * 8 + 9);
         current(&s.pin().unwrap(), read_back);
     }
-    edit(&s, lot, |d| {
-        assert_eq!(d.rely_on(read_back)?, 14);
-        d.set(lot, Property::NOTE, 0)
-    });
-    let refused = s.act(Run::fresh(lot, Edit {}), |d, _| d.rely_on(unread));
+    edit(
+        &s,
+        vec![
+            BankOp::RelyOnAppraisal {
+                row: read_back,
+                expect: Some(14),
+                set_note_to_price: None,
+            },
+            BankOp::SetNote { lot, note: 0 },
+        ],
+    );
+    let refused = s.act(Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(vec![BankOp::RelyOnAppraisal {
+            row: unread,
+            expect: None,
+            set_note_to_price: None,
+        }])
+        .unwrap(),
+    }));
     assert_eq!(
         refused.err().and_then(|error| error.interruption()),
         Some(worth_query_host::Interruption::BudgetExceeded)
@@ -147,19 +160,44 @@ fn hidden_again(reads: &[usize]) -> Vec<Seen> {
     let clerk = home.session(principal(&home, "clerk", OWNER)).unwrap();
     let hidden = ("clerk hidden", clerk.principal());
     grant(&home, hidden, OWNER, GrantTarget::Scope(HIDDEN));
-    let office = edit(&clerk, lot, |d| d.insert(Office { number: 1 }));
-    edit(&clerk, lot, |d| {
-        d.insert_witnessed(b"filing", Filing { number: 1 }, &[office.id()])
-    });
-    edit(&clerk, lot, |d| d.move_scope(office, HIDDEN));
-    let row = edit(&s, lot, |d| Ok(d.request_answer::<Search>(lot)?.row()));
+    let office = edit(&clerk, vec![BankOp::InsertOffice { number: 1 }]).offices[0];
+    clerk
+        .act(Run::fresh(InsertFilingWitnessed { office, number: 1 }))
+        .and_then(Acted::executed)
+        .unwrap();
+    edit(
+        &clerk,
+        vec![BankOp::MoveOfficeScope {
+            office,
+            scope: HIDDEN.get(),
+        }],
+    );
+    let row = edit_lot(&s, lot, vec![BankOp::RequestSearch { lot }]).searches[0];
     let mut seen = Vec::new();
     for step in 0..4 {
         match step {
             0 => {}
-            1 => edit(&clerk, lot, |d| d.move_scope(office, SCOPE)),
-            2 => edit(&clerk, lot, |d| d.move_scope(office, HIDDEN)),
-            _ => edit(&clerk, lot, |d| d.delete(office)),
+            1 => {
+                edit(
+                    &clerk,
+                    vec![BankOp::MoveOfficeScope {
+                        office,
+                        scope: SCOPE.get(),
+                    }],
+                );
+            }
+            2 => {
+                edit(
+                    &clerk,
+                    vec![BankOp::MoveOfficeScope {
+                        office,
+                        scope: HIDDEN.get(),
+                    }],
+                );
+            }
+            _ => {
+                edit(&clerk, vec![BankOp::DeleteOffice { office }]);
+            }
         }
         if reads.contains(&step) {
             seen.push(match s.pin().unwrap().standing(row).unwrap() {
@@ -200,7 +238,7 @@ fn a_warm_nested_reading_still_binds_the_rights_it_needed() {
             .hits
             > before
     );
-    let row = edit(&s, lot, |d| Ok(d.request_answer::<Offer>(lot)?.row()));
+    let row = edit_lot(&s, lot, vec![BankOp::RequestOffer { lot }]).offers[0];
     assert!(matches!(
         s.pin().unwrap().standing(row).unwrap(),
         Some(Standing::Current { value: quote, .. }) if quote == 14
@@ -215,19 +253,22 @@ fn a_grandchild_that_changed_back_retires_the_original_offer_after_recovery() {
     let disk = RamDisk::new();
     let (home, s, lot) = world(&disk);
     let who = s.principal();
-    let row = edit(&s, lot, |d| Ok(d.request_answer::<Offer>(lot)?.row()));
+    let row = edit_lot(&s, lot, vec![BankOp::RequestOffer { lot }]).offers[0];
     let before = s.pin().unwrap().commit();
-    let result = s.act(Run::fresh(lot, Edit {}), |d, _| {
-        assert_eq!(d.rely_on(row)?, 14);
-        d.set(lot, Property::SIZE, 9)
-    });
+    let result = s.act(Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(vec![
+            BankOp::RelyOnOffer { row, expect: 14 },
+            BankOp::SetSize { lot, size: 9 },
+        ])
+        .unwrap(),
+    }));
     assert!(
         matches!(result, Err(ref __e) if __e.code() == "REL_ASKED_THEN_CHANGED"),
         "{result:?}"
     );
     assert_eq!(s.pin().unwrap().commit(), before);
     for size in [9, 7] {
-        edit(&s, lot, |d| d.set(lot, Property::SIZE, size));
+        edit(&s, vec![BankOp::SetSize { lot, size }]);
     }
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     drop((s, home));
@@ -247,14 +288,14 @@ fn a_merged_offer_keeps_the_history_of_its_grandchild_on_the_source() {
         let branches = s.branches();
         let source = branches.create("source").unwrap();
         branches.switch(source).unwrap();
-        let row = edit(&s, lot, |d| Ok(d.request_answer::<Offer>(lot)?.row()));
+        let row = edit_lot(&s, lot, vec![BankOp::RequestOffer { lot }]).offers[0];
         if changes_back {
             for size in [8, 7] {
-                edit(&s, lot, |d| d.set(lot, Property::SIZE, size));
+                edit(&s, vec![BankOp::SetSize { lot, size }]);
             }
         }
         branches.switch(MAIN).unwrap();
-        edit(&s, lot, |d| d.set(lot, Property::NOTE, 1));
+        edit(&s, vec![BankOp::SetNote { lot, note: 1 }]);
         let review = branches
             .review(worth_query_host::ReviewTarget::Merge(source))
             .unwrap();

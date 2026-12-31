@@ -35,20 +35,27 @@ fn emitted_siblings_share_positions_but_equal_authored_root_ranks_are_rejected()
             .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let ((track, first), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
+    let (out, _) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 1,
-            })?;
-            d.insert(Booking {
+            },
+            TimetableOp::InsertBookingOnTrack {
+                track_idx: 0,
+                scope: None,
+                position: 2,
                 start: 50,
-                ..marker(track, 2, 0.1)
-            })?;
-            Ok((track, d.insert(marker(track, 1, 0.1))?))
-        })
+                end: 10,
+                area: area(0.1),
+                marker: true,
+            },
+            marker_on_op(0, 1, 0.1),
+        ])))
         .and_then(Acted::executed)
         .unwrap();
+    let (track, first) = (out.tracks[0], out.bookings[1]);
     let counts = || {
         let pin = s.pin().unwrap();
         pin.query(Checks)
@@ -64,17 +71,16 @@ fn emitted_siblings_share_positions_but_equal_authored_root_ranks_are_rejected()
     };
     assert_eq!(counts(), [10, 10, 22, 22]);
     let before = s.pin().unwrap().commit();
-    let tied = s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.insert(marker(track, 1, 0.1))
-    });
+    let tied = s.act(Run::fresh(Edit::one(booking_row_op(marker(track, 1, 0.1)))));
     assert!(matches!(
         tied,
         Err(ref __e) if __e.invariant().map(|v| v.rule()) == Some("distinct_subject_ranks")
     ));
     assert_eq!(s.pin().unwrap().commit(), before);
-    s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(first, Booking::POSITION, 3)
-    })
+    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingPosition {
+        booking: first,
+        position: 3,
+    })))
     .and_then(Acted::executed)
     .unwrap();
     assert_eq!(counts(), [32, 32, 20, 20]);

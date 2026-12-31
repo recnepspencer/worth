@@ -19,7 +19,7 @@ fn only_declared_operations_mount_and_protocol_handlers_get_no_session() {
 fn declared_operations_and_protocol_routes_mount_through_the_public_router() -> Result<(), Error> {
     let mut routes = WorthHttpRouter::<Store>::new();
     routes.query::<Stock, Json>("/items")?;
-    routes.action::<Order, Json>("/order", |_, _| Ok(()))?;
+    routes.action::<Order, Json>("/order")?;
     routes.protocol_route(http::Method::POST, "/hook", 16, |head, body, now| {
         let _: (&http::request::Parts, bytes::Bytes, Timestamp) = (head, body.clone(), now);
         Ok(http::Response::new(body))

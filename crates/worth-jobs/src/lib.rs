@@ -73,10 +73,11 @@ mod verify;
 mod webhook;
 mod wire;
 
+pub use admission::admit_direct;
 pub use admit::JobAdmission;
 pub use blobs::{JobInput, MAX_DOWNLOAD_BYTES};
 pub use control::Heartbeat;
-pub use dispatch::JobDispatch;
+pub use dispatch::{JobDispatch, JobDispatcher};
 pub use error::Error;
 pub use family::{pack_v1, FamilyManifest};
 pub use family_custody::{release_parts, require_family, HistoricalChunk, Parts, ReadPin};
@@ -86,12 +87,11 @@ pub use http::{
     DOWNLOAD_PATH, HEARTBEAT_PATH, MAX_COMPLETION_BODY_BYTES, UPLOAD_PATH,
 };
 pub use inbox::{
-    AppendWebhook, Correlation, ExternalCursor, InboxKey, InboxStatus, RejectReason, WebhookInbox,
-    WebhookReply,
+    AppendWebhook, Correlation, ExternalCursor, InboxKey, InboxStatus, RejectReason,
+    WebhookAdmitOutput, WebhookDelivery, WebhookInbox, WebhookReply,
 };
-pub use ingress::{
-    Dedupe, WebhookAdmission, WebhookConfig, WebhookMount, WebhookReceipt, WorthWebhookIngress,
-};
+pub use inbox_quarantine::admit_staged;
+pub use ingress::{Dedupe, WebhookConfig, WebhookMount, WebhookReceipt, WorthWebhookIngress};
 pub use job::{
     AdmissionMode, FamilyLimits, JobAuthority, JobLimits, JobOptions, JobProgress, StagingPolicy,
     ValueOf, WorthJob, MAX_COMPLETION_BYTES, MAX_JOB_TIMEOUT, MAX_UPLOAD_BYTES,

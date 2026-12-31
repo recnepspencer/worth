@@ -184,7 +184,7 @@ macro_rules! scalars {
     ($kind:ty, $evidence:literal; $($ty:ty),*) => {$(impl __DerivedFieldMarker for $ty {type Storage = $kind; const REFUSAL_EVIDENCE: bool = $evidence;})*};
 }
 scalars!(Structural, false; BigInt);
-scalars!(Structural, true; bool, i8, i16, i32, i64, i128, u16, u32, u64, u128, Decimal, CanonicalF64, CivilDate, Timestamp);
+scalars!(Structural, true; bool, i8, i16, i32, i64, i128, u16, u32, u64, u128, Decimal, CanonicalF64, CivilDate, Timestamp, worth_id::ScopeKey);
 impl __DerivedFieldMarker for u8 {
     type Storage = __DerivedByte;
     const REFUSAL_EVIDENCE: bool = true;

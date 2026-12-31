@@ -19,7 +19,7 @@ mod field_history;
 use std::collections::BTreeMap;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
-use worth_query_decl::lowering::{Declares, Entity, FieldRef, Query, WorthQuery};
+use worth_query_decl::lowering::{Declares, Entity, FieldRef, ProgramScope, Query, WorthQuery};
 use worth_query_decl::Timestamp;
 use worth_query_host::{
     Aggregate, DisclosedEntity, Error, Live, Pace, Session, SnapshotRead, TickSpan,
@@ -56,7 +56,7 @@ type Page<P, Q> = (
 );
 
 /// A declared query a reader keeps live.
-pub struct Lens<P, Q: WorthQuery> {
+pub struct Lens<P: ProgramScope, Q: WorthQuery> {
     query: fn() -> Q,
     pages: Vec<Page<P, Q>>,
     fold: Option<(Live<P, Q>, FieldRef<Q::From, i64>)>,
@@ -112,7 +112,7 @@ fn rendered<E>(rows: &[DisclosedEntity<E>]) -> Vec<String> {
     rows.iter().map(|row| format!("{row:?}")).collect()
 }
 
-impl<P, Q: WorthQuery> Lens<P, Q>
+impl<P: ProgramScope, Q: WorthQuery> Lens<P, Q>
 where
     P: Declares<Query, Q> + Declares<Entity, Q::From>,
 {
@@ -274,7 +274,7 @@ where
 #[test]
 fn hidden_neighbors_and_absent_neighbors_have_the_same_batch() {
     use super::super::governed_home::{
-        administrator, allow, enter, open, register, Edit, Item, Linked, SetClock, OPEN, START,
+        administrator, allow, enter, open, register, Item, Linked, SeedLinkedItems, SetClock, START,
     };
     use std::sync::Arc;
     use worth_query_decl::Ability;
@@ -296,19 +296,7 @@ fn hidden_neighbors_and_absent_neighbors_have_the_same_batch() {
         let reader = register(&home, "reader");
         enter(&home, reader, MAIN);
         let (visible, _) = writer
-            .act(Run::fresh(admin, Edit {}), |w, _| {
-                let item = |amount| Item { amount, cost: 0 };
-                let source = w.in_scope(OPEN).insert(item(0))?;
-                let mut visible = vec![source];
-                for n in 1..=hidden + 2 {
-                    let target = w.in_scope(OPEN).insert(item(n))?;
-                    w.relate::<Linked>(source, target)?;
-                    if n <= 2 {
-                        visible.push(target);
-                    }
-                }
-                Ok(visible)
-            })
+            .act(Run::fresh(SeedLinkedItems { hidden }))
             .and_then(Acted::executed)
             .expect("the source and all linked targets commit");
         for (n, id) in visible.iter().enumerate() {

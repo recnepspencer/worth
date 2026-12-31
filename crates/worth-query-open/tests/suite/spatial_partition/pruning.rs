@@ -15,30 +15,23 @@ fn owned_grid_counts_raw_candidates_and_exact_hits_per_subject() {
         let query = area(250);
         let home = open_at(&RamDisk::new(), Calls::default(), query);
         let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
-        let display = edit(&session, |d| {
-            let building = d.insert(Building { address: 1 })?;
-            for i in 0..500 {
-                d.insert(Room {
-                    building,
-                    floor: 1,
-                    area: area(i * 137 % 500),
-                })?;
-            }
-            let near = query.max().map(f64::next_up);
-            d.insert(Room {
-                building,
-                floor: 2,
-                area: SpatialBox::new(near, near).unwrap(),
-            })?;
-            d.insert(Display { building, floor: 0 })
-        });
+        let display = edit(
+            &session,
+            vec![MapOp::SeedOwnedGrid {
+                start: worth_query_decl::CanonicalF64::from_f64(start).unwrap(),
+                step: worth_query_decl::CanonicalF64::from_f64(step).unwrap(),
+                width: worth_query_decl::CanonicalF64::from_f64(width).unwrap(),
+                query,
+            }],
+        )
+        .displays[0];
         let diagnostics = worth_query_ops::OpsHome::new(&home).diagnostics();
         let sample = |subject| diagnostics.settlement_stats::<Count>(subject).unwrap();
         let subject = Some(display.id());
         for (floor, expected) in [(1, 1), (2, 0)] {
             let before = sample(subject);
             let all = sample(None);
-            edit(&session, |d| d.set(display, Display::FLOOR, floor));
+            edit(&session, vec![MapOp::SetDisplayFloor { display, floor }]);
             let work = sample(subject).since(before).unwrap();
             writeln!(
                 std::io::stdout().lock(),
@@ -93,61 +86,71 @@ fn a_box_crossing_the_exact_edge_inside_one_bin_retries_the_waiting_commit() {
         replayed += 1;
         let mut flags = case.split(", ").filter_map(|f| f.parse::<bool>().ok());
         let [same_ids, held] = [flags.next().unwrap(), flags.next().unwrap()];
-        let home = open(&RamDisk::new(), Calls::default());
+        let hooks = MapHooks::default();
+        let home = open_with_hooks(&RamDisk::new(), Calls::default(), hooks.clone());
         let author = principal(&home, "editor", EDITOR);
         let session = home.session(author).unwrap();
-        let (buildings, room) = edit(&session, |d| {
-            let one = d.insert(Building { address: 1 })?;
-            let buildings = [one, d.insert(Building { address: 2 })?];
-            let building = buildings[usize::try_from(owner - 1).unwrap()];
-            let area = above_ten(steps);
-            let floor = 1;
-            Ok((
-                buildings,
-                d.insert(Room {
-                    building,
-                    floor,
-                    area,
-                })?,
-            ))
-        });
+        let seeded = edit(
+            &session,
+            vec![
+                MapOp::InsertBuilding { address: 1 },
+                MapOp::InsertBuilding { address: 2 },
+            ],
+        );
+        let buildings = [seeded.buildings[0], seeded.buildings[1]];
+        let building = buildings[usize::try_from(owner - 1).unwrap()];
+        let room = edit(
+            &session,
+            vec![MapOp::InsertRoom {
+                building,
+                floor: 1,
+                area: above_ten(steps),
+            }],
+        )
+        .rooms[0];
         if owner == new_owner {
             let ids = [steps, new_steps].map(|s| offered(above_ten(s)).then_some(room));
             assert_eq!(ids[0] == ids[1], same_ids, "{case}");
         }
-        let mut answers = Vec::new();
-        let (_, commit) = session
-            .act(Run::fresh(author, Edit {}), |d, _| {
-                d.edit_ordered(
-                    &[()],
-                    |v, ()| Ok::<_, Error>(v.probe::<Rooms>(probe(1))?.len() as u64),
-                    |_, count| {
-                        answers.push(count);
-                        Ok(())
-                    },
-                )?;
-                if answers.len() == 1 {
-                    edit(&home.session(author)?, |other| {
-                        let area = above_ten(new_steps);
-                        if owner == new_owner {
-                            return other.set(room, Room::AREA, area);
-                        }
-                        other.delete(room)?;
+        let answers = Arc::new(Mutex::new(Vec::new()));
+        {
+            let answers = answers.clone();
+            let home = home.clone();
+            *hooks.on_probe.lock().unwrap() = Some(Box::new(move |count| {
+                let mut log = answers.lock().unwrap();
+                log.push(count as u64);
+                if log.len() == 1 {
+                    let area = above_ten(new_steps);
+                    let other = home.session(author)?;
+                    if owner == new_owner {
+                        edit(&other, vec![MapOp::SetRoomArea { room, area }]);
+                    } else {
                         let building = buildings[usize::try_from(new_owner - 1).unwrap()];
-                        let floor = 1;
-                        other
-                            .insert(Room {
-                                building,
-                                floor,
-                                area,
-                            })
-                            .map(drop)
-                    });
+                        edit(
+                            &other,
+                            vec![
+                                MapOp::DeleteRoom { room },
+                                MapOp::InsertRoom {
+                                    building,
+                                    floor: 1,
+                                    area,
+                                },
+                            ],
+                        );
+                    }
                 }
-                d.insert(Building { address: 3 }).map(drop)
-            })
+                Ok(())
+            }));
+        }
+        let (_, commit) = session
+            .act(Run::fresh(Edit {
+                ops: worth_query_decl::BoundedVec::new(vec![MapOp::ProbeRoomsAndHook { floor: 1 }])
+                    .unwrap(),
+            }))
             .and_then(Acted::executed)
             .unwrap();
+        *hooks.on_probe.lock().unwrap() = None;
+        let answers = answers.lock().unwrap().clone();
         // A changed owner is a new room here, which the whole index notices.
         if held && owner == new_owner {
             assert_eq!(answers, [before], "{case}");

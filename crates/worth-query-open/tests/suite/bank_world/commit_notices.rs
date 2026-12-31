@@ -6,7 +6,7 @@ use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 
 use super::super::fixture::{clock, text, HOME};
 use super::program::{
-    act, home, member, open_account, open_hub, Account, Bank, Teller, CLERK, NORTH, TELLER,
+    act_teller, home, member, open_account, open_hub, Bank, BankHooks, BankOp, CLERK, NORTH, TELLER,
 };
 
 #[test]
@@ -41,12 +41,16 @@ fn hidden_fields_and_a_branch_without_entry_leave_identical_callback_traces() {
         let clerk = member(&home, "clerk", CLERK);
         let account = open_account(&writer, NORTH, open_hub(&writer), "one").account;
         let _watch = clerk.on_commit(move |n| send.send(n).unwrap()).unwrap();
-        act::<Teller, _>(&writer, |w| w.add(account, Account::BALANCE, 1)).unwrap();
+        act_teller(&writer, [BankOp::AddAccountBalance { account, delta: 1 }]).unwrap();
         let visible = writer.pin().unwrap().commit();
         if hidden {
-            act::<Teller, _>(&writer, |w| {
-                w.set(account, Account::TAX_ID, text("private"))
-            })
+            act_teller(
+                &writer,
+                [BankOp::SetAccountTaxId {
+                    account,
+                    tax_id: text("private"),
+                }],
+            )
             .unwrap();
         }
         home.govern(|tx| {
@@ -59,7 +63,7 @@ fn hidden_fields_and_a_branch_without_entry_leave_identical_callback_traces() {
         assert!(clerk.pin().is_err());
         if hidden {
             // Row rights remain. Only the branch entry check prevents release.
-            act::<Teller, _>(&writer, |w| w.add(account, Account::BALANCE, 2)).unwrap();
+            act_teller(&writer, [BankOp::AddAccountBalance { account, delta: 2 }]).unwrap();
         }
         let trace = received.try_iter().collect::<Vec<_>>();
         assert_eq!(
@@ -84,6 +88,7 @@ fn cold_reopen_delivers_only_new_publications() {
             RamMedia::new(&disk),
             config,
         ))
+        .provide(BankHooks::default())
         .open()
         .unwrap()
         .0
@@ -187,30 +192,38 @@ fn a_visible_child_insert_reports_its_publication_head() {
 
 #[test]
 fn a_hidden_refile_preserves_every_pending_visible_head() {
-    use super::super::fixture::{Doc, Drive, DriveEdit, FiledIn, Folder};
+    use super::super::fixture::{Drive, DriveEdit, DriveOp, DriveOps};
     use super::super::posture_isolation::{drive, refile};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use worth_query_host::{Acted, Run, Session};
 
     let world = |move_hidden: bool| {
         let (home, editor, reader, (_, second, visible)) = drive();
-        let (third, hidden) = editor
-            .act(Run::fresh(editor.principal(), DriveEdit {}), |w, _| {
-                let third = w.insert(Folder {
-                    label: text("third"),
-                })?;
-                let hidden = w.insert(Doc { size: 1 })?;
-                w.relate::<FiledIn>(hidden, second)?;
-                Ok((third, hidden))
-            })
+        let (seeded, _) = editor
+            .act(Run::fresh(DriveEdit {
+                batch: DriveOps {
+                    ops: vec![
+                        DriveOp::InsertFolder {
+                            scope: None,
+                            label: text("third"),
+                        },
+                        DriveOp::InsertFiledDoc {
+                            scope: None,
+                            folder: second,
+                            size: 1,
+                        },
+                    ],
+                },
+            }))
             .and_then(Acted::executed)
-            .unwrap()
-            .0;
+            .unwrap();
+        let (third, hidden) = (seeded.folders[0], seeded.docs[0]);
         let write = move |session: &Session<Drive>, size| {
             session
-                .act(Run::fresh(session.principal(), DriveEdit {}), |w, _| {
-                    w.put(visible, Doc { size })
-                })
+                .act(Run::fresh(crate::suite::fixture::SetDocSize {
+                    doc: visible,
+                    size,
+                }))
                 .and_then(Acted::executed)
                 .unwrap();
         };
@@ -259,13 +272,14 @@ fn deleting_a_visible_child_alone_or_with_its_parent_reports_the_exact_head() {
         let reader = super::sub_accounts::reader_of(&home, "reader", account);
         let (send, notices) = mpsc::channel();
         let _watch = reader.on_commit(move |n| send.send(n).unwrap()).unwrap();
-        act::<Teller, _>(&writer, |w| {
-            if cascade {
-                w.delete(account)
+        act_teller(
+            &writer,
+            [if cascade {
+                BankOp::DeleteAccount { account }
             } else {
-                w.delete(child)
-            }
-        })
+                BankOp::DeleteSubAccount { sub: child }
+            }],
+        )
         .unwrap();
         let pin = writer.pin().unwrap();
         assert!(!pin.exists(child).unwrap());
@@ -294,7 +308,7 @@ fn deleting_a_hidden_child_is_silent() {
         let _watch = reader.on_commit(move |n| send.send(n).unwrap()).unwrap();
         if let Some(child) = child {
             assert!(!reader.pin().unwrap().exists(child).unwrap());
-            act::<Teller, _>(&writer, |w| w.delete(child)).unwrap();
+            act_teller(&writer, [BankOp::DeleteSubAccount { sub: child }]).unwrap();
         }
         notices.try_iter().collect::<Vec<_>>()
     };
@@ -323,19 +337,20 @@ fn a_visible_child_deletion_preserves_all_pending_heads_in_order() {
                 0 => {
                     capture();
                     for _ in 0..2 {
-                        act::<Teller, _>(&nested, |w| w.add(account, Account::BALANCE, 1)).unwrap();
+                        act_teller(&nested, [BankOp::AddAccountBalance { account, delta: 1 }])
+                            .unwrap();
                         capture();
                     }
                 }
                 1 => {
-                    act::<Teller, _>(&nested, |w| w.delete(child)).unwrap();
+                    act_teller(&nested, [BankOp::DeleteSubAccount { sub: child }]).unwrap();
                     capture();
                 }
                 _ => {}
             }
         })
         .unwrap();
-    act::<Teller, _>(&writer, |w| w.add(account, Account::BALANCE, 1)).unwrap();
+    act_teller(&writer, [BankOp::AddAccountBalance { account, delta: 1 }]).unwrap();
     let expected = heads
         .try_iter()
         .map(|head| CommitNotice { branch: MAIN, head })

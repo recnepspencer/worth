@@ -6,7 +6,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value as Json};
 use std::collections::BTreeMap;
 use worth_query_decl::lowering::{FieldType, Value, ValueKind, WorthAction, WorthQuery, WorthRow};
-use worth_query_decl::{lowering::DisclosedField, lowering::FieldDecl, EntityId};
+use worth_query_decl::{lowering::DisclosedField, lowering::FieldDecl};
 use worth_query_host::{
     Aggregate, DisclosedEntity, Frame, GroupDelta, Live, LiveGroup, QueryPage, RowDelta,
 };
@@ -146,18 +146,16 @@ impl Scalar {
     }
 }
 
-/// The remote action output, optional custom JSON input decoder, and
-/// authorization subject. By default JSON request bodies decode directly into
-/// `A` through `A::FIELDS` and `A::from_slots`, strictly rejecting unknown keys.
+/// The remote action output and optional custom JSON input decoder. By default
+/// JSON request bodies decode directly into `A` through `A::FIELDS` and
+/// `A::from_slots`, strictly rejecting unknown keys. The action's subject is
+/// declared on `A` itself via `subject = field`.
 // v2-guard: law-trait
 pub trait ActionCodec<A: WorthAction + WorthRow>: 'static {
     const JSON: Option<JsonAction<A, Self>> = None;
     type Output: Serialize;
     fn decode_input(json: &Json) -> Result<A, Error> {
         action::decode_action::<A>(json)
-    }
-    fn subject(_input: &A, principal: EntityId) -> EntityId {
-        principal
     }
 }
 

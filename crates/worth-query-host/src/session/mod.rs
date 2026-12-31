@@ -26,12 +26,12 @@ mod watches;
 
 use std::{
     marker::PhantomData,
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Mutex, OnceLock, Weak},
 };
 use worth_authz::{Ability, GrantTarget, PurposeId};
 use worth_home::SessionHold;
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_query_decl::lowering::{Action, Declares, WorthAction};
+use worth_query_decl::lowering::{Action, Declares, ProgramScope, ProjectResources};
 use worth_relational::{BranchHead, ExpectedSharingToken, Reader, MAIN};
 
 pub use approval::Approval;
@@ -50,7 +50,7 @@ pub(crate) use watches::{LiveId, Watches};
 use crate::{
     home::{Core, Home, Standing},
     read::PinnedSnapshot,
-    write::{Acted, Draft, Run},
+    write::{Acted, InstalledAction, Run},
     Error,
 };
 
@@ -58,8 +58,9 @@ use crate::{
 /// Reviewers call `OpsSessionExt::inspect_signed_merge` before voting. The original
 /// publisher prepares and consumes the stage. After losing a reply, use
 /// `OpsSessionExt::signed_merge_status` with the original ticket and digest.
-pub struct Session<P> {
+pub struct Session<P: ProgramScope> {
     pub(crate) inner: SessionCore,
+    pub(crate) resources: Arc<OnceLock<P::Resources>>,
     program: PhantomData<fn(P) -> P>,
 }
 
@@ -72,13 +73,14 @@ pub(crate) struct SessionCore {
     pub(crate) watches: Arc<Mutex<Watches>>,
 }
 
-impl<P> Home<P> {
+impl<P: ProgramScope> Home<P> {
     /// A session acting and reading as `principal` on the main branch.
     /// Every read and write it makes is authorized for `principal` alone.
     #[inline]
     pub fn session(&self, principal: EntityId) -> Result<Session<P>, Error> {
         Ok(Session {
             inner: SessionCore::open(&self.core, principal)?,
+            resources: self.resources.clone(),
             program: PhantomData,
         })
     }
@@ -119,16 +121,32 @@ pub enum PinTarget {
     Branch(BranchId),
 }
 
-impl<P> Session<P> {
+impl<P: ProgramScope> Session<P> {
+    #[inline]
+    pub(crate) fn resources_ref(&self) -> Result<&P::Resources, Error> {
+        self.resources.get().ok_or_else(|| {
+            Error::unsupported(
+                "resources",
+                "home resources are not yet initialized; finish HomeBuilder::open before running actions",
+            )
+        })
+    }
+
     /// Start with the same principal, purpose and branch. Subsequent switches
     /// and purpose changes stay local to each handle.
     #[inline]
-    pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Session<M>
+    pub fn part<M>(&self) -> Session<M>
     where
         P: worth_query_decl::lowering::Contains<M>,
+        M: worth_query_decl::lowering::WorthPart + ProjectResources<P>,
     {
+        let projected = Arc::new(OnceLock::new());
+        if let Some(res) = self.resources.get() {
+            projected.get_or_init(|| M::project_resources(res));
+        }
         Session {
             inner: self.inner.part(),
+            resources: projected,
             program: PhantomData,
         }
     }
@@ -196,40 +214,45 @@ impl<P> Session<P> {
     fn settle_from(&self, target: Standing, from: Option<BranchId>) -> Result<(), Error> {
         self.inner.settle_from(target, from)
     }
-    /// Run a declared action (`Run::fresh`, `Run::approved`, or `Run::reviewed`).
-    /// Each attempt borrows the same typed input. A matching keyed replay
-    /// returns its receipt without invoking the callback.
+    /// Run an installed declared action (`Run::fresh`, `Run::approved`, or
+    /// `Run::reviewed`). The action's subject is derived from its declared
+    /// `subject = field` (defaulting to this session's principal). A matching
+    /// keyed replay returns its receipt without re-running the action.
     #[inline]
-    pub fn act<A: WorthAction + worth_query_decl::lowering::WorthRow, R>(
+    pub fn act<A: InstalledAction<P>>(
         &self,
         run: Run<'_, A>,
-        write: impl FnMut(&mut Draft<'_, P, A>, &A) -> Result<R, Error>,
-    ) -> Result<Acted<R>, Error>
+    ) -> Result<Acted<A::Output>, A::Refusal>
     where
         P: Declares<Action, A>,
     {
-        self.try_act(run, write)
+        self.act_checked::<A, A::Refusal>(run, |_| Ok(()))
     }
 
-    /// Run an action whose callback may refuse with an application error.
+    /// Run an installed declared action with a pre-commit `&A::Output`
+    /// validation hook (e.g. HTTP response-shape verification) that aborts
+    /// before committing on refusal. Receives no `Draft`.
     #[inline]
-    pub fn try_act<A: WorthAction + worth_query_decl::lowering::WorthRow, R, E: From<Error>>(
+    pub fn act_checked<A: InstalledAction<P>, E: From<A::Refusal> + From<Error>>(
         &self,
         run: Run<'_, A>,
-        mut write: impl FnMut(&mut Draft<'_, P, A>, &A) -> Result<R, E>,
-    ) -> Result<Acted<R>, E>
+        mut check: impl FnMut(&A::Output) -> Result<(), E>,
+    ) -> Result<Acted<A::Output>, E>
     where
         P: Declares<Action, A>,
     {
         let branch = self.branch()?;
-        let request = run.resolve(branch)?;
+        let resources = self.resources_ref()?;
+        let mut request = run.resolve(branch, self.principal())?;
+        let subject = request.subject;
         crate::write::act(
             &self.inner.core,
+            resources,
             (branch, self.inner.actor),
-            (request.subject, request.proof, request.reviewed),
+            (subject, request.proof, request.reviewed),
             request.approved,
             request.repeat,
-            &mut |draft| write(draft, &request.input),
+            &mut |draft| request.apply(draft, resources, &mut check),
             None,
         )
     }

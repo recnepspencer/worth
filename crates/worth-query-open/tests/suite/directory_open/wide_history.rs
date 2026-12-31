@@ -67,13 +67,18 @@ fn exercise(test: &str, recovery: Recovery) {
 }
 
 fn resize(session: &Session<Drive>, docs: &[EntityRef<Doc>], edit: usize) -> CommitId {
-    let (_, receipt) = session
-        .act(Run::fresh(session.principal(), DriveEdit {}), |w, _| {
-            for (index, doc) in docs.iter().enumerate() {
-                w.set(*doc, Doc::SIZE, (edit * ROWS + index) as i64)?;
-            }
-            Ok(())
+    let ops = docs
+        .iter()
+        .enumerate()
+        .map(|(index, &doc)| crate::suite::fixture::DriveOp::SetDocSize {
+            doc,
+            size: (edit * ROWS + index) as i64,
         })
+        .collect();
+    let (_, receipt) = session
+        .act(Run::fresh(DriveEdit {
+            batch: crate::suite::fixture::DriveOps { ops },
+        }))
         .and_then(Acted::executed)
         .unwrap();
     receipt.commit().unwrap()
@@ -84,14 +89,20 @@ fn write_history(path: &Path, recovery: Recovery) -> ! {
     assert!(report.created);
     let editor = principal(&home, "editor", EDITOR);
     let session = home.session(editor).unwrap();
-    let (docs, first) = session
-        .act(Run::fresh(editor, DriveEdit {}), |w, _| {
-            (ROWS..2 * ROWS)
-                .map(|size| w.insert(Doc { size: size as i64 }))
-                .collect::<Result<Vec<_>, _>>()
-        })
+    let (out, first) = session
+        .act(Run::fresh(DriveEdit {
+            batch: crate::suite::fixture::DriveOps {
+                ops: (ROWS..2 * ROWS)
+                    .map(|size| crate::suite::fixture::DriveOp::InsertDoc {
+                        scope: None,
+                        size: size as i64,
+                    })
+                    .collect(),
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let docs = out.docs;
     let mut commits = vec![first.commit().unwrap()];
     for edit in 2..=EDITS {
         commits.push(resize(&session, &docs, edit));

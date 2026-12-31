@@ -6,12 +6,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
+    worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue,
+    WorthEntity,
 };
-use worth_query_host::{Acted, BranchId, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{Acted, BranchId, Draft, Error, GrantTarget, Home, Run, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 
-use super::super::fixture::{clock, grant, Doc, DriveEdit, SeenSize, EDITOR, HOME, SCOPE};
+use super::super::fixture::{clock, grant, SeenSize, EDITOR, HOME, SCOPE};
 use super::super::one_job::{AskOnce, SaveOnce};
 use super::super::posture_isolation::{drive_in, refile};
 use super::counted_drive;
@@ -42,9 +43,49 @@ pub struct Cites;
 #[worth(name = "paper.citations", question = EntityRef<Paper>, output = u64, reads(Paper::PAGES), outgoing(Cites))]
 pub struct Citations;
 
-#[derive(WorthAction)]
-#[worth(name = "paper.edit", writes(Shelf, Paper, Shelved, Cites))]
-pub struct PaperEdit {}
+#[derive(Clone, Debug, PartialEq, Eq, WorthBinaryValue)]
+#[worth(name = "paper.op")]
+#[repr(u8)]
+pub enum PaperOp {
+    Seed = 1,
+    Reshelve {
+        paper: EntityRef<Paper>,
+        from: EntityRef<Shelf>,
+        to: EntityRef<Shelf>,
+    } = 2,
+    SetShelfRow {
+        shelf: EntityRef<Shelf>,
+        row: i64,
+    } = 3,
+}
+
+#[worth_query_host::action(name = "paper.edit", writes(Shelf, Paper, Shelved, Cites))]
+pub fn paper_edit(
+    w: &mut Draft<'_, Papers, PaperEdit>,
+    op: PaperOp,
+) -> Result<Option<(Shelving, EntityRef<Paper>, EntityRef<Paper>)>, Error> {
+    match op {
+        PaperOp::Seed => {
+            let open = w.insert(Shelf { row: 1 })?;
+            let closed = w.insert(Shelf { row: 2 })?;
+            let citing = w.insert(Paper { pages: 3 })?;
+            let cited = w.insert(Paper { pages: 4 })?;
+            w.relate::<Shelved>(citing, open)?;
+            w.relate::<Shelved>(cited, open)?;
+            w.relate::<Cites>(citing, cited)?;
+            Ok(Some(((open, closed), citing, cited)))
+        }
+        PaperOp::Reshelve { paper, from, to } => {
+            w.unrelate::<Shelved>(paper, from)?;
+            w.relate::<Shelved>(paper, to)?;
+            Ok(None)
+        }
+        PaperOp::SetShelfRow { shelf, row } => {
+            w.set(shelf, Shelf::ROW, row)?;
+            Ok(None)
+        }
+    }
+}
 
 worth_program! {
     pub struct Papers;
@@ -90,19 +131,11 @@ fn library() -> Library {
     grant(&home, ("rows", editor), EDITOR, GrantTarget::Scope(SCOPE));
     grant(&home, ("main", editor), EDITOR, GrantTarget::Branch(MAIN));
     let editor = home.session(editor).unwrap();
-    let ((shelves, citing, cited), _) = editor
-        .act(Run::fresh(editor.principal(), PaperEdit {}), |w, _| {
-            let open = w.insert(Shelf { row: 1 })?;
-            let closed = w.insert(Shelf { row: 2 })?;
-            let citing = w.insert(Paper { pages: 3 })?;
-            let cited = w.insert(Paper { pages: 4 })?;
-            w.relate::<Shelved>(citing, open)?;
-            w.relate::<Shelved>(cited, open)?;
-            w.relate::<Cites>(citing, cited)?;
-            Ok(((open, closed), citing, cited))
-        })
+    let (seeded, _) = editor
+        .act(Run::fresh(PaperEdit { op: PaperOp::Seed }))
         .and_then(Acted::executed)
         .unwrap();
+    let (shelves, citing, cited) = seeded.unwrap();
     let reader = home
         .govern(|tx| tx.set_principal(b"reader", true))
         .unwrap()
@@ -134,15 +167,20 @@ impl Library {
         grant(&self.home, (name, who), &[Ability::Merge], target);
         branches.switch(source).unwrap();
         let (open, closed) = self.shelves;
+        let op = if reshelves {
+            PaperOp::Reshelve {
+                paper: self.cited,
+                from: open,
+                to: closed,
+            }
+        } else {
+            PaperOp::SetShelfRow {
+                shelf: open,
+                row: 9,
+            }
+        };
         self.editor
-            .act(Run::fresh(self.editor.principal(), PaperEdit {}), |w, _| {
-                if reshelves {
-                    w.unrelate::<Shelved>(self.cited, open)?;
-                    w.relate::<Shelved>(self.cited, closed)
-                } else {
-                    w.set(open, Shelf::ROW, 9)
-                }
-            })
+            .act(Run::fresh(PaperEdit { op }))
             .and_then(Acted::executed)
             .unwrap();
         branches.switch(MAIN).unwrap();
@@ -193,8 +231,7 @@ fn a_row_refiled_during_a_previewed_action_withholds_what_only_a_memo_read() {
     assert_eq!(saved.unwrap(), 7);
     let inspect = |meanwhile: &dyn Fn()| {
         filer.preview(
-            worth_query_host::Run::fresh(who, DriveEdit {}),
-            |w, _| w.insert(Doc { size: 1 }),
+            worth_query_host::Run::fresh(crate::suite::fixture::InsertDoc { size: 1 }),
             |_, settled| {
                 let size = settled.once::<SeenSize>(doc)?;
                 meanwhile();

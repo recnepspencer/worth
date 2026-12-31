@@ -9,19 +9,20 @@
 //!
 //! ```
 //! use worth_query_decl::{
-//!     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-//!     WorthEntity,
+//!     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity,
 //! };
-//! use worth_query_host::{Acted, Error, Run, Session, SnapshotRead};
+//! use worth_query_host::{Acted, Draft, Error, Run, Session, SnapshotRead};
 //! #[derive(WorthEntity)]
 //! #[worth(name = "notes.note")]
 //! pub struct Note {
 //!     pub title: BoundedString<64>,
 //! }
-//! #[derive(WorthAction)]
-//! #[worth(name = "notes.write", writes(Note))]
-//! pub struct WriteNote {
-//!     pub title: BoundedString<64>,
+//! #[worth_query_host::action(name = "notes.write", writes(Note))]
+//! pub fn write_note(
+//!     draft: &mut Draft<'_, Notes, WriteNote>,
+//!     title: BoundedString<64>,
+//! ) -> Result<EntityRef<Note>, Error> {
+//!     draft.insert(Note { title })
 //! }
 //! worth_program! {
 //!     pub struct Notes;
@@ -31,10 +32,7 @@
 //! }
 //! fn create_and_read(session: &Session<Notes>) -> Result<EntityRef<Note>, Error> {
 //!     let title = BoundedString::new("hello")?;
-//!     let acted: Acted<EntityRef<Note>> = session.act(
-//!         Run::fresh(session.principal(), WriteNote { title }),
-//!         |draft, input| draft.insert(Note { title: input.title.clone() }),
-//!     )?;
+//!     let acted: Acted<EntityRef<Note>> = session.act(Run::fresh(WriteNote { title }))?;
 //!     let (id, _receipt) = acted.executed()?;
 //!     let _row = session.pin()?.row(id)?;
 //!     Ok(id)
@@ -74,12 +72,13 @@ pub use session::{
     SessionHistory,
 };
 pub use worth_query_decl::__macro::{
-    host_admit as admit, host_approval_case as approval_case, host_producer as producer,
-    host_recipe as recipe,
+    host_action as action, host_admit as admit, host_approval_case as approval_case,
+    host_producer as producer, host_recipe as recipe, host_transition as transition,
 };
 pub use write::{
     action_intent, Acted, ActionPlan, Asked, Committed, Draft, EditStage, EditView,
-    PreparedPreview, Run, RunKey, StagedPreview,
+    InstalledAction, InstalledTransition, PreparedPreview, Run, RunKey, ScheduledAction,
+    StagedPreview,
 };
 
 // Curated opaque error & runtime vocabulary (ZERO raw internal engine errors,
@@ -92,7 +91,8 @@ pub use worth_exec::{
     CancellationToken, ChargedBytes, ExecutionBudget, ExecutionStop, Work, WorkLedger,
 };
 pub use worth_home::{
-    timestamp_of, try_tick_of, BranchIntent, CommitNotice, Divergence, ExtraClauses, Receipt,
+    timestamp_of, try_tick_of, BranchIntent, CommitNotice, Divergence, ExtraClauses, Occurrence,
+    Receipt,
 };
 pub use worth_id::{BranchId, CommitId, ErrorSpec as RefusalSpec, HomeId, RefusalKind, Stamp};
 pub use worth_merge::ApprovalDigest;
@@ -109,6 +109,4 @@ pub use worth_relational::{
 };
 pub use worth_signal::{Tick, TickSpan};
 pub use worth_store::BlobReader;
-pub use worth_value::{
-    BlobRef, KeyProvider, KeyVersion, KmsScope, RawBytes, RevealedSecret, Value,
-};
+pub use worth_value::{KeyProvider, KeyVersion, KmsScope, RawBytes, RevealedSecret, Value};

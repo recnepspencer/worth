@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program,
     Answer::{Answered, Declined},
-    BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity,
+    BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::SnapshotRead;
 use worth_query_host::{ChargedBytes, Confined, Demanded, GrantTarget, RawBytes, Session, MAIN};
@@ -62,9 +62,36 @@ pub enum Quoting {
 #[worth(name = "tariff.quote", question = Quoting, output = u64, refusal = TurnedDown, reads(Good::WEIGHT), uses(Quote), memo = none)]
 pub struct Quote;
 
-#[derive(WorthAction)]
-#[worth(name = "tariff.edit", writes(Good))]
-pub struct Edit {}
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "tariff.op")]
+#[repr(u8)]
+pub enum TariffOp {
+    InsertGoods { count: u32 } = 1,
+    SetWeight { good: Id, weight: i64 } = 2,
+    SetNote { good: Id, note: i64 } = 3,
+    DeleteGood { good: Id } = 4,
+}
+
+#[worth_query_host::action(name = "tariff.edit", writes(Good))]
+pub fn edit(
+    d: &mut worth_query_host::Draft<'_, Tariff, Edit>,
+    ops: worth_query_decl::BoundedVec<TariffOp, 4096>,
+) -> Result<Vec<Id>, Error> {
+    let mut out = Vec::new();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            TariffOp::InsertGoods { count } => {
+                for _ in 0..count {
+                    out.push(d.insert(Good { weight: 0, note: 0 })?);
+                }
+            }
+            TariffOp::SetWeight { good, weight } => d.set(good, Good::WEIGHT, weight)?,
+            TariffOp::SetNote { good, note } => d.set(good, Good::NOTE, note)?,
+            TariffOp::DeleteGood { good } => d.delete(good)?,
+        }
+    }
+    Ok(out)
+}
 
 worth_program! {
     pub struct Tariff;
@@ -185,26 +212,27 @@ fn world(kept: usize) -> (Ran, Home<Tariff>, Session<Tariff>) {
     (ran, home, s)
 }
 
-fn act<T>(
-    s: &Session<Tariff>,
-    mut write: impl FnMut(&mut worth_query_host::Draft<'_, Tariff, Edit>) -> Result<T, Error>,
-) -> T {
-    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| write(draft))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+fn act(s: &Session<Tariff>, ops: Vec<TariffOp>) -> Vec<Id> {
+    s.act(Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
 }
 
 /// Goods that weigh nothing.
 fn goods(s: &Session<Tariff>, count: usize) -> Vec<Id> {
-    act(s, |d| {
-        let good = |_| d.insert(Good { weight: 0, note: 0 });
-        (0..count).map(good).collect()
-    })
+    act(
+        s,
+        vec![TariffOp::InsertGoods {
+            count: count as u32,
+        }],
+    )
 }
 
 fn weigh(s: &Session<Tariff>, good: Id, weight: i64) {
-    act(s, |d| d.set(good, Good::WEIGHT, weight));
+    act(s, vec![TariffOp::SetWeight { good, weight }]);
 }
 
 fn ask(s: &Session<Tariff>, asked: &Quoting) -> Reply {
@@ -237,7 +265,7 @@ fn a_changed_leaf_stops_at_an_equal_answer_and_crosses_every_ancestor_past_it() 
     let asked = Quoting::Through(good, 2);
     assert_eq!(ask(&s, &asked), Answered(0));
     assert_eq!(ran.take(), [2, 1, 0]);
-    act(&s, |d| d.set(good, Good::NOTE, 7));
+    act(&s, vec![TariffOp::SetNote { good, note: 7 }]);
     assert_eq!(ask(&s, &asked), Answered(0));
     assert_eq!(ran.take(), NOTHING);
     weigh(&s, good, 7);
@@ -250,9 +278,11 @@ fn a_changed_leaf_stops_at_an_equal_answer_and_crosses_every_ancestor_past_it() 
     // Checking met the difference at the leaf, then ran what rests on it.
     assert_eq!(ran.take(), [0, 1, 2]);
     s.preview(
-        worth_query_host::Run::fresh(s.principal(), Edit {}),
-        |d, _| d.set(good, Good::WEIGHT, 30),
-        |(), head| {
+        worth_query_host::Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![TariffOp::SetWeight { good, weight: 30 }])
+                .unwrap(),
+        }),
+        |_, head| {
             assert_eq!(head.demand::<Quote>(&asked)?, Answered(3));
             Ok(())
         },
@@ -311,10 +341,16 @@ fn a_replaced_choice_is_never_asked_about_the_one_it_replaced() {
     let asked = Quoting::Chosen(ids[0], vec![ids[1], ids[2]]);
     assert_eq!(ask(&s, &asked), Answered(0));
     ran.take();
-    act(&s, |d| {
-        d.delete(ids[1])?;
-        d.set(ids[0], Good::WEIGHT, 10)
-    });
+    act(
+        &s,
+        vec![
+            TariffOp::DeleteGood { good: ids[1] },
+            TariffOp::SetWeight {
+                good: ids[0],
+                weight: 10,
+            },
+        ],
+    );
     assert_eq!(ask(&s, &asked), Answered(3));
     let old = Some(ids[1]);
     assert!(!ran.log.lock().unwrap().iter().any(|(id, _)| *id == old));

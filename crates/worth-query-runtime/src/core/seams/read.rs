@@ -8,7 +8,7 @@ use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::lowering::{
     ClassChild, Declares, Entity, FamilyAnswer, FieldRef, Fold, FoldSubject, Index, NameField,
     Naming, PairProducer, Producer, RawIndexProbe, Reach, ReaderFold, Reduced, Relation,
-    ReleasedFold, SplitsWith, WorthAnswer, WorthEntity, WorthFold, WorthIndex,
+    ReleasedFold, SplitsWith, WorthAnswer, WorthEntity, WorthFold, WorthIndex, WorthKey,
     WorthNameDiscriminator, WorthNamingScheme, WorthPairProducer, WorthProjection, WorthReach,
     WorthRecipe, WorthReferenceGate, WorthRelation, WorthSettledRow,
 };
@@ -35,10 +35,11 @@ pub trait RuntimeReadOps<P> {
     fn runtime_get_child<E: ClassChild>(
         &self,
         owner: EntityRef<E::Owner>,
-        key: &[u8],
+        key: &E::Key,
     ) -> Result<Option<EntityRef<E>>, Error>
     where
-        P: Declares<Entity, E>;
+        P: Declares<Entity, E>,
+        E::Key: WorthKey;
 
     fn runtime_lineage_of<E: WorthEntity>(
         &self,

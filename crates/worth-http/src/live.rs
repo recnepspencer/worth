@@ -10,6 +10,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, Weak};
+use worth_query_decl::lowering::ProgramScope;
 use worth_query_decl::{EntityId, PurposeId, Timestamp};
 use worth_query_host::{BranchId, LiveStreamController, Session};
 use worth_signal::{DeliveryCursor, SharedWindow, Wakes};
@@ -25,12 +26,12 @@ type Audience = (BranchId, EntityId, Option<PurposeId>);
 type Projection = (&'static str, &'static str);
 type Key = (Audience, Projection, Vec<u8>);
 
-pub(crate) struct Streams<P> {
+pub(crate) struct Streams<P: ProgramScope> {
     audiences: BTreeMap<Audience, Weak<LiveStreamController<P>>>,
     slots: BTreeMap<Key, Weak<Slot>>,
 }
 
-impl<P> Default for Streams<P> {
+impl<P: ProgramScope> Default for Streams<P> {
     fn default() -> Self {
         Self {
             audiences: BTreeMap::new(),
@@ -39,7 +40,7 @@ impl<P> Default for Streams<P> {
     }
 }
 
-impl<P: 'static> Streams<P> {
+impl<P: ProgramScope> Streams<P> {
     pub(crate) fn join(
         &mut self,
         session: Session<P>,

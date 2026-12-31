@@ -5,7 +5,7 @@ use super::{
 use fund_workbench::*;
 use std::{num::NonZeroUsize, time::Duration};
 use worth_jobs::{Error as JobError, JobStatus, ReadPin};
-use worth_query_decl::{Answer, EntityRef, Label, SpatialBox, Timestamp};
+use worth_query_decl::{Answer, BoundedVec, EntityRef, Label, SpatialBox, Timestamp};
 use worth_query_host::{
     Accepted, DisplayFrame, DisplayQuestion, Home, JobEnd, Run, SnapshotRead, Standing,
 };
@@ -59,9 +59,12 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
             return Err("no baseline answer".into());
         };
         let edit = || {
-            desk.act(Run::fresh(t.id(), TradeOrder), |d, _| {
-                d.set(t, Trade::VALUE_CENTS, 1100)
-            })?
+            desk.act(Run::fresh(TradeOrder {
+                op: TradeOp::SetValue {
+                    trade: t,
+                    value: 1100,
+                },
+            }))?
             .executed()
         };
         edit()?;
@@ -90,9 +93,12 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
                 }
                 Correction::Spatial => {
                     let change = |area| {
-                        desk.act(Run::fresh(t.id(), TradeOrder), |d, _| {
-                            d.set(t, Trade::RISK_BUCKET, area)
-                        })?
+                        desk.act(Run::fresh(TradeOrder {
+                            op: TradeOp::SetRiskBucket {
+                                trade: t,
+                                risk_bucket: area,
+                            },
+                        }))?
                         .executed()
                     };
                     change(SpatialBox::new([60., 120.], [90., 130.])?)?;
@@ -287,9 +293,12 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
         Ok([a - x, b - y, c - z])
     };
     assert_eq!(ask()?, [1, 1, 1]);
-    s.act(Run::fresh(q.id(), Allocate), |d, _| {
-        d.set(q, DealerQuote::FX_MICROS, 1_200_001)
-    })?
+    s.act(Run::fresh(Allocate {
+        ops: BoundedVec::new(vec![AllocateOp::SetQuoteFx {
+            quote: q,
+            fx_micros: 1_200_001,
+        }])?,
+    }))?
     .executed()?;
     assert_eq!(ask()?, [1, 0, 0]);
     let mut c = Custody::open(&h, &mut None)?;
@@ -298,7 +307,7 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
     let period = begin_period(&s, run, q, Label::new("December")?)?;
     let approve = |key| -> Result<_> {
         let signoff = reviewed(&risk, period, 5000, key)?;
-        let plan = s.plan_action(period, CloseAccountingPeriod { signoff })?;
+        let plan = s.plan_action(CloseAccountingPeriod { period, signoff })?;
         a.branches().approve(plan.proposal())?;
         b.branches().approve(plan.proposal())?;
         Ok(plan)
@@ -334,13 +343,12 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
     let refusal = close_period(&s, &plan).err().ok_or("expired close")?;
     assert_eq!(refusal.spec().code, "REL_STALE_PLAN", "{refusal:?}");
     assert_eq!(s.pin()?.row(period)?.state, PeriodState::Open);
-    s.act(Run::fresh(q.id(), Allocate), |d, _| {
-        d.set(
-            q,
-            DealerQuote::EXPIRES_AT,
-            Timestamp::from_unix_micros(18_000_000),
-        )
-    })?
+    s.act(Run::fresh(Allocate {
+        ops: BoundedVec::new(vec![AllocateOp::SetQuoteExpiry {
+            quote: q,
+            expires_at: Timestamp::from_unix_micros(18_000_000),
+        }])?,
+    }))?
     .executed()?;
     assert!(close_period(&s, &plan).is_err());
     close_period(&s, &approve(22)?)?.executed()?;
@@ -364,16 +372,19 @@ fn breaking_risk_limit_check_after_signoff_refuses_close_period_deterministicall
     c.complete(frame)?;
     let period = begin_period(&s, run, q, Label::new("January")?)?;
     let signoff = reviewed(&risk, period, 2_000, 31)?;
-    let plan = s.plan_action(period, CloseAccountingPeriod { signoff })?;
+    let plan = s.plan_action(CloseAccountingPeriod { period, signoff })?;
     a.branches().approve(plan.proposal())?;
     b.branches().approve(plan.proposal())?;
 
     // Breach RiskLimitCheck by lowering Book::LIMIT_CENTS below 2_000 (which
     // VarQuestion, BookExposure, and CloseCaseOf do not read) so p.run stays
     // Standing::Current and the approval plan stays valid.
-    s.act(Run::fresh(m.book.id(), OpenFund), |d, _| {
-        d.set(m.book, Book::LIMIT_CENTS, 1_000)
-    })?
+    s.act(Run::fresh(OpenFund {
+        ops: BoundedVec::new(vec![OpenFundOp::SetBookLimit {
+            book: m.book,
+            limit_cents: 1_000,
+        }])?,
+    }))?
     .executed()?;
     let pin = s.pin()?;
     assert_eq!(

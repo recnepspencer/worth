@@ -71,27 +71,28 @@ fn emitted_totals_follow_replacements_and_hide_other_classes() -> Result<(), Err
             let who = principal(&home, "editor", EDITOR);
             let s = home.session(who)?;
             let outsider = entrant(&home, "other");
-            let ((track, first), _) = s
-                .act(Run::fresh(who, Edit {}), |d, _| {
-                    let track = d.insert(Track {
-                        calendar: 1,
-                        support: 1,
-                    })?;
-                    let first = d.insert(booking(track, 1, 1, 4, 1.0))?;
-                    for i in 2..=n {
-                        d.insert(booking(track, i, 1, 5, i as f64))?;
-                    }
-                    Ok((track, first))
-                })?
-                .executed()?;
+            let mut ops = vec![
+                TimetableOp::InsertTrack {
+                    scope: None,
+                    calendar: 1,
+                    support: 1,
+                },
+                booking_on_op(0, 1, 1, 4, 1.0),
+            ];
+            for i in 2..=n {
+                ops.push(booking_on_op(0, i, 1, 5, i as f64));
+            }
+            let (out, _) = s.act(Run::fresh(Edit::ops(ops)))?.executed()?;
+            let (track, first) = (out.tracks[0], out.bookings[0]);
             let total =
                 s.pin()?.reduction::<Totals>(
                     &worth_query_decl::lowering::GroupRef::<Starts>::new(track, (1,)),
                 )?;
             assert_eq!(pair(total), (n, 4 + 5 * i128::from(n - 1)));
-            s.act(Run::fresh(who, Edit {}), |d, _| {
-                d.set(first, Booking::END, 9)
-            })?
+            s.act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
+                booking: first,
+                end: 9,
+            })))?
             .executed()?;
             let total =
                 s.pin()?.reduction::<Totals>(
@@ -110,8 +111,10 @@ fn emitted_totals_follow_replacements_and_hide_other_classes() -> Result<(), Err
             let hidden = home.session(outsider)?.pin()?.reduction::<Totals>(
                 &worth_query_decl::lowering::GroupRef::<Starts>::new(track, (1,)),
             );
-            s.act(Run::fresh(who, Edit {}), |d, _| d.delete(first))?
-                .executed()?;
+            s.act(Run::fresh(Edit::one(TimetableOp::DeleteBooking {
+                booking: first,
+            })))?
+            .executed()?;
             let remaining = s.pin()?.reduction::<Totals>(
                 &worth_query_decl::lowering::GroupRef::<Starts>::new(track, (1,)),
             )?;
@@ -160,18 +163,19 @@ fn count_only_earlier_probe_does_not_cycle_with_its_downstream_writer() {
             .0;
     let who = principal(&home, "planner", EDITOR);
     let s = home.session(who).unwrap();
-    let ((first, second), _) = s
-        .act(Run::fresh(who, Edit {}), |w, _| {
-            let track = w.insert(Track {
+    let (out, _) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 2,
-            })?;
-            let first = w.insert(booking(track, 1, 1, 10, 0.1))?;
-            let second = w.insert(booking(track, 2, 1, 10, 0.1))?;
-            Ok((first, second))
-        })
+            },
+            booking_on_op(0, 1, 1, 10, 0.1),
+            booking_on_op(0, 2, 1, 10, 0.1),
+        ])))
         .and_then(Acted::executed)
         .unwrap();
+    let (first, second) = (out.bookings[0], out.bookings[1]);
     let pin = s.pin().unwrap();
     assert_eq!(pin.output::<AssignCount>(first).unwrap(), Some(0));
     assert_eq!(pin.output::<AssignCount>(second).unwrap(), Some(1));

@@ -16,8 +16,8 @@ use worth_store::{FaultEffect, FaultPlan, Media, MediaOp};
 use super::super::directory_open::in_directory;
 use super::super::fixture::{principal, refused_by, EDITOR};
 use super::{
-    bound, config, draw, fingerprint, preview, read_out, refused_preview, rendering, sheet, upload,
-    writes, Render, Sheet, Sheets, FOREIGN, KINDS, STRANGE,
+    bound, config, draw, fingerprint, preview, read_out, refused_preview, rendering, upload,
+    writes, DrawOp, Render, Sheet, Sheets, FOREIGN, KIND, KINDS, STRANGE,
 };
 
 const DRAFTER: &str = "drafter";
@@ -27,12 +27,21 @@ const DRAFTER: &str = "drafter";
 fn built(home: Home<Sheets>) -> ([EntityRef<Sheet>; 2], u64) {
     let session = home.session(principal(&home, DRAFTER, EDITOR)).unwrap();
     let staged = upload(&session, &[9; 30_000]);
-    draw(&session, |w| {
-        let (base, large) = (w.insert(sheet(100))?, w.insert(sheet(20_000))?);
-        w.attach_blob(large, Sheet::DRAWING, staged)?;
-        Ok([base, large])
-    })
-    .unwrap()
+    let (out, lsn) = draw(
+        &session,
+        vec![
+            DrawOp::Insert {
+                kind: KIND,
+                size: 100,
+            },
+            DrawOp::InsertWithBlob {
+                size: 20_000,
+                staged,
+            },
+        ],
+    )
+    .unwrap();
+    ([out.sheets[0], out.sheets[1]], lsn)
 }
 
 /// Reads both sheets, previews a sheet rendered out of line beside the
@@ -48,11 +57,18 @@ fn dry_run(home: &Home<Sheets>, [base, large]: [EntityRef<Sheet>; 2]) -> Vec<Str
     let mut seen = vec![super::seen(&pin, base), super::seen(&pin, large)];
     let previewed = preview(
         &session,
-        |w| {
-            w.set(base, Sheet::SIZE, 30_000)?;
-            w.insert(sheet(40_000))
-        },
-        |wide, snapshot| {
+        vec![
+            DrawOp::SetSize {
+                row: base,
+                size: 30_000,
+            },
+            DrawOp::Insert {
+                kind: KIND,
+                size: 40_000,
+            },
+        ],
+        |out, snapshot| {
+            let wide = out.sheets[0];
             assert_eq!(snapshot.output::<Render>(wide)?, Some(rendering(40_000)));
             assert_eq!(snapshot.output::<Render>(base)?, Some(rendering(30_000)));
             let drawing = snapshot.open_blob(large, Sheet::DRAWING)?.map(read_out);
@@ -61,12 +77,13 @@ fn dry_run(home: &Home<Sheets>, [base, large]: [EntityRef<Sheet>; 2]) -> Vec<Str
         },
     );
     seen.push(previewed.unwrap());
-    let refused = refused_preview(&session, |w| {
-        w.insert(Sheet {
+    let refused = refused_preview(
+        &session,
+        vec![DrawOp::Insert {
             kind: STRANGE,
-            ..sheet(1)
-        })
-    });
+            size: 1,
+        }],
+    );
     refused_by(Err::<(), _>(refused), KINDS, FOREIGN);
     seen
 }
@@ -106,7 +123,14 @@ fn a_cold_dry_run_leaves_every_file_byte_identical_until_the_first_real_action()
             .find_principal(DRAFTER.as_bytes())
             .unwrap();
         let session = home.session(drafter).unwrap();
-        let ((), acted) = draw(&session, |w| w.set(sheets[0], Sheet::SIZE, 200)).unwrap();
+        let (_, acted) = draw(
+            &session,
+            vec![DrawOp::SetSize {
+                row: sheets[0],
+                size: 200,
+            }],
+        )
+        .unwrap();
         assert_eq!(acted, lsn + 2, "the incarnation precedes the record");
         drop((session, home));
         assert_ne!(fingerprint(root), exited);
@@ -149,7 +173,7 @@ fn resize(home: &Home<Sheets>, base: EntityRef<Sheet>, size: u32) -> Result<u64,
         .find_principal(DRAFTER.as_bytes())
         .unwrap();
     let session = home.session(drafter).unwrap();
-    draw(&session, |w| w.set(base, Sheet::SIZE, size)).map(|((), lsn)| lsn)
+    draw(&session, vec![DrawOp::SetSize { row: base, size }]).map(|(_, lsn)| lsn)
 }
 
 /// Measured on a twin, the first action's last file sync (the one that

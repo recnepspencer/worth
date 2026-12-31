@@ -1,7 +1,7 @@
 use super::{
-    ledger::{ended, Ledger, Restored, EPOCH},
+    ledger::{ended, read_family, NonceReader, Restored, EPOCH},
     program::Identity,
-    records::{key, Family, RETIRED_KEY},
+    records::RETIRED_KEY,
 };
 use crate::{Error, KeyId};
 use worth_query_decl::EntityId;
@@ -29,7 +29,7 @@ impl<'a> RestoredIdentity<'a> {
     /// Whether family `family_id` stood unended at the restored point and
     /// was not ended by any revocation the restore applied.
     pub fn is_family_standing(&mut self, family_id: [u8; 16]) -> Result<bool, Error> {
-        match self.ledger.read::<Family>(&key(&family_id)?)? {
+        match read_family(&mut self.ledger, &family_id)? {
             Some(family) => Ok(!ended(&mut self.ledger, &family)?),
             None => Ok(false),
         }

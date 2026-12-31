@@ -3,8 +3,11 @@ use std::marker::PhantomData;
 
 use worth_exec::{unbounded_budget, uncancellable_token, Work};
 use worth_id::ScopeKey;
-use worth_query_decl::lowering::{Declares, Entity, FieldRef, FieldType, WorthEntity};
-use worth_query_decl::{lowering::WritableField, lowering::WritesField, EntityRef};
+use worth_query_decl::lowering::{
+    Declares, Entity, FieldRef, FieldType, ProgramScope, Reads, WorthEntity, WritableField,
+    WritesField,
+};
+use worth_query_decl::EntityRef;
 use worth_relational::{FieldReader, FieldWrites};
 
 use super::reads::Fields;
@@ -39,6 +42,7 @@ impl<P, A> EditView<'_, P, A> {
     ) -> Result<Option<T>, Error>
     where
         P: Declares<Entity, E>,
+        A: Reads<E>,
     {
         self.inner.fields.field::<E, T, I>(id, field)
     }
@@ -78,12 +82,13 @@ pub(super) struct EditStageCore<'a> {
     pub(super) scope: ScopeKey,
     pub(super) log: &'a mut FieldLog,
     pub(super) prior: Option<&'a FieldLog>,
+    pub(super) active_action: Option<&'static str>,
 }
 
 impl<P, A> EditStage<'_, P, A> {
     /// Set exactly a field writable by the enclosing action.
     #[inline]
-    pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+    pub fn set<E: WorthEntity + WritableField<I, A>, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -104,6 +109,7 @@ impl<'a> crate::write::EditStageCore<'a> {
         scope: ScopeKey,
         log: &'a mut FieldLog,
         prior: Option<&'a FieldLog>,
+        active_action: Option<&'static str>,
     ) -> Self {
         Self {
             tx,
@@ -111,10 +117,11 @@ impl<'a> crate::write::EditStageCore<'a> {
             scope,
             log,
             prior,
+            active_action,
         }
     }
 
-    pub(super) fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+    pub(super) fn set<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -148,7 +155,7 @@ impl<E: From<Error>> From<worth_relational::Error> for Refused<E> {
     }
 }
 
-impl<P, A> Draft<'_, P, A> {
+impl<P: ProgramScope, A> Draft<'_, P, A> {
     /// Evaluate pure proposals on shared prefixes and stage in authored order.
     /// The evaluator may run more than once. Use only the supplied view and
     /// immutable inputs. Neither callback may perform external effects.
@@ -195,7 +202,7 @@ impl super::DraftCore<'_> {
         if items.is_empty() {
             return Ok(());
         }
-        let (core, scope) = (self.core, self.scope);
+        let (core, scope, active) = (self.core, self.scope, self.active_action);
         let mut added = FieldLog::default();
         let prior = &self.log.fields;
         self.tx
@@ -207,7 +214,8 @@ impl super::DraftCore<'_> {
                     evaluate(reader, item).map_err(Refused)
                 },
                 |tx, delta| {
-                    let fields = EditStageCore::new(tx, core, scope, &mut added, Some(prior));
+                    let fields =
+                        EditStageCore::new(tx, core, scope, &mut added, Some(prior), active);
                     stage(fields, delta).map_err(Refused)
                 },
             )

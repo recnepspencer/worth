@@ -1,63 +1,54 @@
 //! The zero-write preview door, [`Session::preview`], and the staged
-//! publication helper exposed through `worth-query-ops`.
+//! publication helper.
 
-use worth_query_decl::lowering::{Action, Declares, Latest, WorthAction, WorthRow};
+use worth_query_decl::lowering::{Action, Declares, Latest, ProgramScope, WorthAction};
 
 use super::Session;
 use crate::read::PreviewSnapshot;
-use crate::write::{Acted, Draft, PreparedPreview, Run, StagedPreview};
+use crate::write::{Acted, InstalledAction, PreparedPreview, Run, StagedPreview};
 use crate::Error;
 
-impl<P> Session<P> {
-    /// Runs declared action `A` on the session's branch without committing:
-    /// drafts, settles every derived output and law, lends `inspect` a
-    /// [`PreviewSnapshot`], and drops the candidate.
+impl<P: ProgramScope> Session<P> {
+    /// Runs installed declared action `A` on the session's branch without
+    /// committing: drafts, settles every derived output and law, lends
+    /// `inspect` a read-only [`PreviewSnapshot`], and drops the candidate.
     #[inline]
-    pub fn preview<A: WorthAction<Basis = Latest> + WorthRow, W, R>(
+    pub fn preview<A: InstalledAction<P> + WorthAction<Basis = Latest>, R>(
         &self,
         run: Run<'_, A>,
-        write: impl FnOnce(&mut Draft<'_, P, A>, &A) -> Result<W, Error>,
-        inspect: impl FnOnce(W, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
-    ) -> Result<R, Error>
+        inspect: impl FnOnce(A::Output, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
+    ) -> Result<R, A::Refusal>
     where
         P: Declares<Action, A>,
     {
         let branch = self.branch()?;
-        let request = run.resolve(branch)?;
+        let resources = self.resources_ref()?;
+        let request = run.resolve(branch, self.principal())?;
         let target = (branch, self.inner.actor);
-        crate::write::preview(
-            &self.inner.core,
-            target,
-            (request.subject, request.proof),
-            |draft| write(draft, &request.input),
-            inspect,
-        )
+        crate::write::preview(&self.inner.core, resources, target, request, inspect)
     }
 
-    /// Stages `run` for inspection before publication. Consume the returned
-    /// [`StagedPreview`] with [`Self::publish_preview`] to publish without
-    /// re-running settlement if neither head, authority, nor policy has moved.
+    /// Stages `run` for read-only inspection before publication. Consume the
+    /// returned [`StagedPreview`] with [`Self::publish_preview`] to publish
+    /// without re-running settlement if neither head, authority, nor policy
+    /// has moved.
     #[inline]
-    pub fn prepare_preview<
-        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
-            + worth_query_decl::lowering::WorthRow,
-        W,
-        R,
-    >(
+    pub fn prepare_preview<A: InstalledAction<P> + WorthAction<Basis = Latest>, R>(
         &self,
         run: Run<'_, A>,
-        write: impl FnOnce(&mut Draft<'_, P, A>, &A) -> Result<W, Error>,
-        inspect: impl FnOnce(&W, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
-    ) -> Result<PreparedPreview<P, W, R>, Error>
+        inspect: impl FnOnce(&A::Output, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
+    ) -> Result<PreparedPreview<P, A::Output, R>, A::Refusal>
     where
         P: Declares<Action, A>,
     {
-        let target = (self.branch()?, self.inner.actor);
+        let branch = self.branch()?;
+        let resources = self.resources_ref()?;
+        let target = (branch, self.inner.actor);
         crate::write::prepare_preview(
             &self.inner.core,
+            resources,
             target,
-            run.resolve(target.0)?,
-            write,
+            run.resolve(branch, self.principal())?,
             inspect,
         )
     }

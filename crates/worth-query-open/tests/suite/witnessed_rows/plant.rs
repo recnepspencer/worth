@@ -145,9 +145,111 @@ pub struct Tiles;
 )]
 pub struct Project;
 
-#[derive(WorthAction)]
-#[worth(name = "plant.edit", writes(Definition, Product, Member, Shape, View))]
-pub struct Edit {}
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "plant.op")]
+#[repr(u8)]
+pub enum PlantOp {
+    BuildSkid {
+        s0x: i64,
+        s0y: i64,
+        s0z: i64,
+        s1x: i64,
+        s1y: i64,
+        s1z: i64,
+        mx: i64,
+        my: i64,
+        mz: i64,
+        bx: i64,
+        by: i64,
+        bz: i64,
+    } = 1,
+    Stand {
+        member: EntityRef<Member>,
+        x: i64,
+        y: i64,
+        z: i64,
+    } = 2,
+}
+
+#[derive(Debug, Default)]
+pub struct PlantOut {
+    pub product: Option<EntityRef<Product>>,
+    pub view: Option<EntityRef<View>>,
+    pub stations: Vec<EntityRef<Member>>,
+    pub motor: Option<EntityRef<Member>>,
+    pub bolt: Option<EntityRef<Member>>,
+}
+
+#[worth_query_host::action(name = "plant.edit", writes(Definition, Product, Member, Shape, View))]
+pub fn edit(
+    d: &mut Draft<'_, Plant, Edit>,
+    ops: worth_query_decl::BoundedVec<PlantOp, 4096>,
+) -> Result<PlantOut, Error> {
+    let mut out = PlantOut::default();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            PlantOp::BuildSkid {
+                s0x,
+                s0y,
+                s0z,
+                s1x,
+                s1y,
+                s1z,
+                mx,
+                my,
+                mz,
+                bx,
+                by,
+                bz,
+            } => {
+                let mut define = |owner, size: Point, solid| {
+                    d.in_scope(company(owner)).insert(Definition {
+                        extent: cuboid([0; 3], size.map(|side| side as f64)),
+                        solid,
+                        recipe: 7,
+                    })
+                };
+                let skid = define(INTEGRATOR, [30, 3, 1], false)?;
+                let built = [
+                    define(STATIONS[0], [4, 2, 1], false)?,
+                    define(STATIONS[1], [4, 2, 1], false)?,
+                ];
+                let drive = define(INTEGRATOR, [2, 1, 1], false)?;
+                let (frame, part) = (define(LIBRARY, FRAME, true)?, define(LIBRARY, PART, true)?);
+                let mut put = |owner, within, shape, [x, y, z]: Point| {
+                    let member = Member { within, x, y, z };
+                    let member = d.in_scope(company(owner)).insert(member)?;
+                    d.relate::<Shape>(member, shape)?;
+                    Ok::<_, Error>(member)
+                };
+                for (station, within) in STATIONS.into_iter().zip(built) {
+                    put(station, within, frame, [0; 3])?;
+                    put(station, within, drive, DRIVE)?;
+                }
+                let motor = put(INTEGRATOR, drive, part, [mx, my, mz])?;
+                let bolt = put(BOLTS, drive, part, [bx, by, bz])?;
+                let stations = [
+                    put(INTEGRATOR, skid, built[0], [s0x, s0y, s0z])?,
+                    put(INTEGRATOR, skid, built[1], [s1x, s1y, s1z])?,
+                ];
+                let d = d.in_scope(company(INTEGRATOR));
+                let product = d.insert(Product { definition: skid })?;
+                let view = d.insert(View { product })?;
+                out.product = Some(product);
+                out.view = Some(view);
+                out.stations.extend(stations);
+                out.motor = Some(motor);
+                out.bolt = Some(bolt);
+            }
+            PlantOp::Stand { member, x, y, z } => {
+                d.set(member, Member::X, x)?;
+                d.set(member, Member::Y, y)?;
+                d.set(member, Member::Z, z)?;
+            }
+        }
+    }
+    Ok(out)
+}
 
 worth_program! {
     pub struct Plant;

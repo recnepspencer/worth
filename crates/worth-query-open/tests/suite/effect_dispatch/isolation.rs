@@ -1,5 +1,5 @@
 //! Owner-only backlog and provider evidence must stay outside session actions.
-use super::super::effects_and_schedules::{enroll, tickets, BacklogEffect};
+use super::super::effects_and_schedules::{enroll, tickets};
 use super::*;
 
 #[test]
@@ -7,23 +7,27 @@ fn hidden_destination_backlog_does_not_change_ordinary_action_results() {
     let world = |hidden: u64| {
         let (home, session, _) = ops(&clock());
         let other = home.session(enroll(&home, "dispatcher")).unwrap();
-        let row = ticket(&session);
+        let _row = ticket(&session);
         other
-            .act(Run::fresh(row, Notify {}), |draft, _| {
-                for destination in 1..=hidden {
-                    draft.send(&intent(destination))?;
-                }
-                Ok(())
-            })
+            .act(Run::fresh(SendEffect {
+                ops: worth_query_decl::BoundedVec::new(
+                    (1..=hidden)
+                        .map(|destination| OpsNotifyOp::SendOpsEffect {
+                            operation: destination,
+                        })
+                        .collect(),
+                )
+                .unwrap(),
+            }))
             .and_then(Acted::executed)
             .unwrap();
-        let (answer, _) = session
-            .act(Run::fresh(row, Notify {}), |draft, _| {
-                draft.send(&BacklogEffect { slot: 500 })?;
-                Ok("notified")
-            })
+        session
+            .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendBacklog {
+                slot: 500,
+            })))
             .and_then(Acted::executed)
             .unwrap();
+        let answer = "notified";
         assert!(worth_query_ops::OpsHome::new(&home)
             .next_effect_due()
             .unwrap()

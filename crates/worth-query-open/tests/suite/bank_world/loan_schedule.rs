@@ -1,7 +1,7 @@
 //! A repayment schedule's next instalment may be emitted later, even in a cycle.
 use crate::suite::fixture::{config, principal, OWNER};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthKey,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthKey,
     WorthProducer, WorthQuery,
 };
 use worth_query_host::{Acted, ApprovalDigest, Home, Run, SnapshotRead, MAIN};
@@ -9,7 +9,7 @@ use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
-#[worth(name = "bank.loan")]
+#[worth(name = "bank.loan", keyed = crate::suite::fixture::TextKey)]
 pub struct Loan {
     pub months: u64,
 }
@@ -35,19 +35,41 @@ pub struct Next;
 #[derive(WorthProducer)]
 #[worth(name="bank.schedule", subject = Loan, output=u64, emits(Instalment), reads(Loan::MONTHS))]
 pub struct Schedule;
-#[derive(WorthAction)]
-#[worth(name = "bank.issue", writes(Loan))]
-pub struct Issue {}
+#[worth_query_host::action(name = "bank.issue", writes(Loan))]
+pub fn issue(
+    d: &mut worth_query_host::Draft<'_, Lending, Issue>,
+    key: worth_query_decl::BoundedString<32>,
+    months: u64,
+) -> Result<EntityRef<Loan>, worth_query_host::Error> {
+    d.insert_keyed(
+        &crate::suite::fixture::TextKey::new(key.as_str()),
+        Loan { months },
+    )
+}
 #[derive(WorthQuery)]
 #[worth(name="bank.payments",from=Instalment,public,order_by(month), limit = 1000)]
 pub struct Payments;
+#[worth_query_host::action(name = "bank.lending.insert_loan", writes(Loan))]
+pub fn insert_loan(
+    d: &mut worth_query_host::Draft<'_, Lending, InsertLoan>,
+    scope: Option<u64>,
+    months: u64,
+) -> Result<worth_query_decl::EntityRef<Loan>, worth_query_host::Error> {
+    match scope {
+        Some(s) => d
+            .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(s))
+            .insert(Loan { months }),
+        None => d.insert(Loan { months }),
+    }
+}
+
 worth_program! {
     pub struct Lending;
     name:"bank.lending",
 
 
 
-    declare: [Loan,Instalment, Schedule, Issue, Payments, Next],
+    declare: [Loan,Instalment, Schedule, Issue, Payments, Next, InsertLoan],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -88,7 +110,10 @@ fn ring(months: u64, shuffled: bool) -> (ApprovalDigest, Vec<EntityRef<Instalmen
     let fork = branches.create("schedule").unwrap();
     branches.switch(fork).unwrap();
     let (loan, _) = session
-        .act(Run::fresh(who, Issue {}), |d, _| d.insert(Loan { months }))
+        .act(Run::fresh(InsertLoan {
+            scope: None,
+            months,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let pin = session.pin().unwrap();
@@ -133,9 +158,10 @@ fn a_recyclable_loan_cannot_supply_the_life_of_a_target() {
     let session = home.session(who).unwrap();
     let before = session.pin().unwrap().commit();
     let result = session
-        .act(Run::fresh(who, Issue {}), |d, _| {
-            d.insert_keyed(b"loan", Loan { months: 1 })
-        })
+        .act(Run::fresh(Issue {
+            key: worth_query_decl::BoundedString::new("loan").unwrap(),
+            months: 1,
+        }))
         .and_then(Acted::executed);
     assert!(result.is_err());
     assert_eq!(session.pin().unwrap().commit(), before);
@@ -162,9 +188,10 @@ fn unresolved_forward_target_refuses_the_whole_batch() {
     let session = home.session(who).unwrap();
     let before = session.pin().unwrap().commit();
     let error = session
-        .act(Run::fresh(who, Issue {}), |d, _| {
-            d.insert(Loan { months: 2 })
-        })
+        .act(Run::fresh(InsertLoan {
+            scope: None,
+            months: 2,
+        }))
         .and_then(Acted::executed)
         .err()
         .unwrap();
@@ -229,9 +256,10 @@ fn put_and_target_reject_another_live_loans_key_even_if_caught() {
         let session = home.session(who).unwrap();
         let issue = || {
             session
-                .act(Run::fresh(who, Issue {}), |d, _| {
-                    d.insert(Loan { months: 1 })
-                })
+                .act(Run::fresh(InsertLoan {
+                    scope: None,
+                    months: 1,
+                }))
                 .and_then(Acted::executed)
         };
         let (first, _) = issue().unwrap();

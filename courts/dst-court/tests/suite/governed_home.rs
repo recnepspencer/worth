@@ -15,8 +15,12 @@ use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 
 pub use clock::SetClock;
 pub use program::{
-    Account, Chain, Chains, Debit, Edit, FiledIn, Folder, Gov, Item, ItemPages, Items, Linked,
-    Revise, ReviseItem, Seen, Tally, CEILING,
+    Account, Chain, Chains, Debit, DelayedSetAmount, DeleteItem, EditDisclosureTwin,
+    EditHiddenConflict, EditItem, EditLanding, ExceedDebitCeiling, FiledIn, Folder, Gov,
+    InsertAccount, InsertCostItems, InsertDebit, InsertFolder, InsertItem, Item, ItemPages, Items,
+    LinkItems, Linked, MergeHiddenChain, RefileItem, Revise, ReviseItem, SeedChain, SeedClockWorld,
+    SeedDisclosureTwin, SeedHiddenConflict, SeedLanding, SeedLinkedItems, SeedTargetWriteAuth,
+    Seen, SetItemAmount, SetItemCost, Tally, CEILING,
 };
 
 pub const HOME: HomeId = HomeId::from_bytes([0xD9; 16]);
@@ -44,11 +48,16 @@ pub const START: i64 = 1_000_000;
 pub fn open(disk: &RamDisk, clock: &Arc<SetClock>) -> Home<Gov> {
     let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([0xD9; 32]))
         .birth_key(crate::suite::birth_key());
-    configured(disk, config)
+    configured_with_clock(disk, config, clock.clone())
 }
 
 pub fn configured(disk: &RamDisk, config: HomeConfig) -> Home<Gov> {
+    configured_with_clock(disk, config, Arc::new(SetClock::at(START)))
+}
+
+fn configured_with_clock(disk: &RamDisk, config: HomeConfig, clock: Arc<SetClock>) -> Home<Gov> {
     worth_query_open::HomeBuilder::<Gov>::new(RamMedia::new(disk), config)
+        .provide(clock)
         .bind_recipe::<Seen>(|reads, tally| {
             let mut total = 0;
             match tally {

@@ -111,7 +111,7 @@ impl InspectorView {
 
     pub(crate) fn json(&self) -> Json {
         Json::Obj(vec![
-            ("principal", Json::str(self.principal.to_string())),
+            ("principal", Json::str(self.principal.diagnostic())),
             ("branch", Json::UInt(self.branch.get())),
             ("history", Json::arr(&self.history, commit_json)),
             ("branches", Json::arr(&self.branches, branch_json)),
@@ -207,7 +207,7 @@ pub(super) fn change_kind(kind: &ChangeKind) -> String {
 
 fn change_json(change: &RowChange) -> Json {
     Json::Obj(vec![
-        ("entity", Json::str(change.entity.to_string())),
+        ("entity", Json::str(change.entity.diagnostic())),
         ("row", Json::str(change.row)),
         ("kind", Json::str(change_kind(&change.kind))),
     ])

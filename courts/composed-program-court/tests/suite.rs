@@ -13,13 +13,13 @@ mod suite {
     };
     use cad_model::{diameter, install_model, Body, ByRadius, Diameter, ModelPart, PositiveRadius};
     use worth_query_decl::lowering::Disclosed;
-    use worth_query_decl::lowering::{Action, Declares};
     use worth_query_decl::{
         worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProgram,
     };
     use worth_query_decl::{Ability, Rights, ScopeKey, Timestamp};
     use worth_query_host::{
-        Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN,
+        Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, Run, Session,
+        SnapshotRead, MAIN,
     };
     use worth_query_open::{
         BirthKey, CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia,
@@ -27,27 +27,127 @@ mod suite {
     use worth_query_ops::OpsHome;
 
     #[derive(WorthAction)]
-    #[worth(name = "cad.edit", writes(Body, Seat))]
-    pub struct Edit {}
+    #[worth(name = "cad.seed", writes(Body, Seat))]
+    pub struct Seed {
+        pub cost: i64,
+    }
+
+    #[derive(WorthAction)]
+    #[worth(name = "cad.resize", writes(Body::RADIUS))]
+    pub struct Resize {
+        pub body: EntityRef<Body>,
+        pub radius: i64,
+    }
+
+    #[derive(WorthAction)]
+    #[worth(name = "cad.rebore", writes(Seat::BORE))]
+    pub struct Rebore {
+        pub seat: EntityRef<Seat>,
+        pub bore: i64,
+    }
+
+    impl InstalledAction<ComposedCadApp> for Seed {
+        type Output = (EntityRef<Body>, EntityRef<Seat>);
+        type Refusal = Error;
+        fn apply(
+            draft: &mut Draft<'_, ComposedCadApp, Self>,
+            input: Self,
+            _: &(),
+        ) -> Result<Self::Output, Error> {
+            let body = draft.part::<ModelPart>().insert(Body {
+                radius: 4,
+                cost: input.cost,
+            })?;
+            let seat = draft
+                .part::<AssemblyPart>()
+                .insert(Seat { body, bore: 15 })?;
+            Ok((body, seat))
+        }
+    }
+
+    impl InstalledAction<FlatCadApp> for Seed {
+        type Output = (EntityRef<Body>, EntityRef<Seat>);
+        type Refusal = Error;
+        fn apply(
+            draft: &mut Draft<'_, FlatCadApp, Self>,
+            input: Self,
+            _: &(),
+        ) -> Result<Self::Output, Error> {
+            let body = draft.insert(Body {
+                radius: 4,
+                cost: input.cost,
+            })?;
+            Ok((body, draft.insert(Seat { body, bore: 15 })?))
+        }
+    }
+
+    impl InstalledAction<ComposedCadApp> for Resize {
+        type Output = ();
+        type Refusal = Error;
+        fn apply(
+            draft: &mut Draft<'_, ComposedCadApp, Self>,
+            input: Self,
+            _: &(),
+        ) -> Result<(), Error> {
+            draft
+                .part::<ModelPart>()
+                .set(input.body, Body::RADIUS, input.radius)
+        }
+    }
+
+    impl InstalledAction<FlatCadApp> for Resize {
+        type Output = ();
+        type Refusal = Error;
+        fn apply(
+            draft: &mut Draft<'_, FlatCadApp, Self>,
+            input: Self,
+            _: &(),
+        ) -> Result<(), Error> {
+            draft.set(input.body, Body::RADIUS, input.radius)
+        }
+    }
+
+    impl InstalledAction<ComposedCadApp> for Rebore {
+        type Output = ();
+        type Refusal = Error;
+        fn apply(
+            draft: &mut Draft<'_, ComposedCadApp, Self>,
+            input: Self,
+            _: &(),
+        ) -> Result<(), Error> {
+            draft
+                .part::<AssemblyPart>()
+                .set(input.seat, Seat::BORE, input.bore)
+        }
+    }
+
+    impl InstalledAction<FlatCadApp> for Rebore {
+        type Output = ();
+        type Refusal = Error;
+        fn apply(
+            draft: &mut Draft<'_, FlatCadApp, Self>,
+            input: Self,
+            _: &(),
+        ) -> Result<(), Error> {
+            draft.set(input.seat, Seat::BORE, input.bore)
+        }
+    }
 
     worth_program! {
         pub struct ComposedCadApp;
         name: "cad.app",
         parts: [ModelPart, AssemblyPart],
 
-
-    declare: [Edit],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+        declare: [Seed, Resize, Rebore],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 
     worth_program! {
         pub struct FlatCadApp;
         name: "cad.app",
 
-
-
-    declare: [PositiveRadius, ByRadius, Body, Seat, Diameter, Clearance, Edit, Quote],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+        declare: [PositiveRadius, ByRadius, Body, Seat, Diameter, Clearance, Seed, Resize, Rebore, Quote],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 
     fn config() -> HomeConfig {
@@ -102,17 +202,8 @@ mod suite {
             let composed = enroll(&self.composed, "editor", EDITOR)?;
             let flat = enroll(&self.flat, "editor", EDITOR)?;
             assert_eq!(composed.principal(), flat.principal());
-            let (body, seat) = edit(&composed, |draft| {
-                let body = draft.part::<ModelPart>().insert(Body { radius: 4, cost })?;
-                let seat = draft
-                    .part::<AssemblyPart>()
-                    .insert(Seat { body, bore: 15 })?;
-                Ok((body, seat))
-            })?;
-            let reference = edit(&flat, |draft| {
-                let body = draft.insert(Body { radius: 4, cost })?;
-                Ok((body, draft.insert(Seat { body, bore: 15 })?))
-            })?;
+            let (body, seat) = composed.act(Run::fresh(Seed { cost }))?.executed()?.0;
+            let reference = flat.act(Run::fresh(Seed { cost }))?.executed()?.0;
             assert_eq!((body, seat), reference);
             Ok(Drawing {
                 composed,
@@ -149,18 +240,6 @@ mod suite {
         home.session(actor)
     }
 
-    fn edit<P: WorthProgram + Declares<Action, Edit>, T>(
-        session: &Session<P>,
-        mut write: impl FnMut(&mut Draft<'_, P, Edit>) -> Result<T, Error>,
-    ) -> Result<T, Error> {
-        Ok(session
-            .act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-                write(draft)
-            })?
-            .executed()?
-            .0)
-    }
-
     struct Drawing {
         composed: Session<ComposedCadApp>,
         flat: Session<FlatCadApp>,
@@ -170,17 +249,35 @@ mod suite {
 
     impl Drawing {
         fn resize(&self, radius: i64) -> Result<(), Error> {
-            edit(&self.composed, |d| {
-                d.part::<ModelPart>().set(self.body, Body::RADIUS, radius)
-            })?;
-            edit(&self.flat, |d| d.set(self.body, Body::RADIUS, radius))
+            self.composed
+                .act(Run::fresh(Resize {
+                    body: self.body,
+                    radius,
+                }))?
+                .executed()?;
+            self.flat
+                .act(Run::fresh(Resize {
+                    body: self.body,
+                    radius,
+                }))?
+                .executed()?;
+            Ok(())
         }
 
         fn rebore(&self, bore: i64) -> Result<(), Error> {
-            edit(&self.composed, |d| {
-                d.part::<AssemblyPart>().set(self.seat, Seat::BORE, bore)
-            })?;
-            edit(&self.flat, |d| d.set(self.seat, Seat::BORE, bore))
+            self.composed
+                .act(Run::fresh(Rebore {
+                    seat: self.seat,
+                    bore,
+                }))?
+                .executed()?;
+            self.flat
+                .act(Run::fresh(Rebore {
+                    seat: self.seat,
+                    bore,
+                }))?
+                .executed()?;
+            Ok(())
         }
 
         fn check(
@@ -258,10 +355,14 @@ mod suite {
 
         let body = drawing.body;
         for result in [
-            edit(&drawing.composed, |d| {
-                d.part::<ModelPart>().set(body, Body::RADIUS, 0)
-            }),
-            edit(&drawing.flat, |d| d.set(body, Body::RADIUS, 0)),
+            drawing
+                .composed
+                .act(Run::fresh(Resize { body, radius: 0 }))
+                .and_then(|a| a.executed().map(|_| ())),
+            drawing
+                .flat
+                .act(Run::fresh(Resize { body, radius: 0 }))
+                .and_then(|a| a.executed().map(|_| ())),
         ] {
             assert!(matches!(
                 result,

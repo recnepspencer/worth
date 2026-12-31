@@ -1,8 +1,7 @@
 //! The existence of a bound edge discloses the field holding its endpoint.
 use crate::suite::fixture::{config, principal, EDITOR, VIEWER};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
-    WorthProducer,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
 };
 use worth_query_host::{Acted, Error, Home, Run, Session, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
@@ -32,10 +31,6 @@ pub struct Visit {
 #[worth(name = "clinic.diagnosed_as", from = Visit, to = Diagnosis, max_out = 1, on_delete = block)]
 pub struct DiagnosedAs;
 
-#[derive(WorthAction)]
-#[worth(name = "clinic.record", writes(Patient, Diagnosis, Visit))]
-pub struct Record {}
-
 #[derive(WorthProducer)]
 #[worth(name = "clinic.diagnosed", subject = Visit, output = bool, outgoing(DiagnosedAs))]
 pub struct Diagnosed;
@@ -49,14 +44,22 @@ type Attempt = crate::suite::Unlisted<AttemptClaims>;
 #[worth(includes(Attempt), name = "clinic.listed", subject = Visit, output = bool, reads(Diagnosis::CODE))]
 pub struct Listed;
 
+#[worth_query_host::action(name = "clinic.act_record", writes(Patient, Diagnosis, Visit))]
+pub fn act_record(
+    draft: &mut worth_query_host::Draft<'_, Clinic, ActRecord>,
+) -> Result<worth_query_decl::EntityRef<Visit>, worth_query_host::Error> {
+    let patient = draft.insert(Patient { number: 1 })?;
+    let diagnosis = draft.insert(Diagnosis { patient, code: 9 })?;
+    draft.insert(Visit {
+        patient,
+        diagnosis: Some(diagnosis),
+    })
+}
+
 worth_program! {
     pub struct Clinic;
     name: "clinic",
-
-
-
-
-    declare: [Patient, Diagnosis, Visit, Diagnosed, Listed, Record, DiagnosedAs],
+    declare: [Patient, Diagnosis, Visit, Diagnosed, Listed, DiagnosedAs, ActRecord],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -77,16 +80,9 @@ fn clinic(undeclared: bool) -> Home<Clinic> {
 }
 
 fn record(s: &Session<Clinic>) -> Result<EntityRef<Visit>, Error> {
-    s.act(Run::fresh(s.principal(), Record {}), |draft, _| {
-        let patient = draft.insert(Patient { number: 1 })?;
-        let diagnosis = draft.insert(Diagnosis { patient, code: 9 })?;
-        draft.insert(Visit {
-            patient,
-            diagnosis: Some(diagnosis),
-        })
-    })
-    .and_then(Acted::executed)
-    .map(|(id, _)| id)
+    s.act(Run::fresh(ActRecord {}))
+        .and_then(Acted::executed)
+        .map(|(id, _)| id)
 }
 
 #[test]

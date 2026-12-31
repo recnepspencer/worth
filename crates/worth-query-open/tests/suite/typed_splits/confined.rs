@@ -1,6 +1,5 @@
 use super::*;
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
-use worth_query_ops::OpsDraftAdvancedExt;
 use worth_query_ops::OpsReadExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
@@ -154,7 +153,14 @@ fn withheld_successor_is_absent_from_results_and_persisted_causes_even_after_reo
         EDITOR,
         GrantTarget::Scope(secret),
     );
-    edit(&s, |w| w.move_scope(hidden, secret)).unwrap();
+    run(
+        &s,
+        MoveScopes {
+            parcels: worth_query_decl::BoundedVec::new(vec![hidden]).unwrap(),
+            scope: secret,
+        },
+    )
+    .unwrap();
     let children = split(&s, parent, shown, hidden, false);
     let pin = home.session(reader).unwrap().pin().unwrap();
     // One holder to choose from, and it is the one descendant.
@@ -190,7 +196,14 @@ fn withheld_successor_is_absent_from_results_and_persisted_causes_even_after_reo
     // Disclosure changes without a naming write. The old causal edge
     // must expire before a replacement answer is computed.
     let editor = home.session(owner).unwrap();
-    edit(&editor, |w| w.move_scope(hidden, ScopeKey::DEFAULT)).unwrap();
+    run(
+        &editor,
+        MoveScopes {
+            parcels: worth_query_decl::BoundedVec::new(vec![hidden]).unwrap(),
+            scope: ScopeKey::DEFAULT,
+        },
+    )
+    .unwrap();
     let pin = home.session(reader).unwrap().pin().unwrap();
     assert!(pin
         .impact(shown, Parcel::AREA, BUDGET)
@@ -222,7 +235,15 @@ fn a_cached_absent_holder_lookup_observes_a_birth_without_a_row_edit() {
     let (s, _, [_, row, _]) = setup(&home);
     let lookup = || s.pin().unwrap().once::<Locate>(Lookup::Named(row)).unwrap();
     assert_eq!(lookup(), 0);
-    edit(&s, |w| w.name_entity(row, "lot.names", b"new")).unwrap();
+    run(
+        &s,
+        NameParcel {
+            parcel: row,
+            scheme: text("lot.names"),
+            key: text("new"),
+        },
+    )
+    .unwrap();
     assert_eq!(lookup(), 1);
 }
 
@@ -241,7 +262,14 @@ fn withheld_sibling_edits_preserve_supplier_name_memo_and_causality() {
             GrantTarget::Scope(scope),
         );
     }
-    edit(&s, |w| w.move_scope(hidden, a)).unwrap();
+    run(
+        &s,
+        MoveScopes {
+            parcels: worth_query_decl::BoundedVec::new(vec![hidden]).unwrap(),
+            scope: a,
+        },
+    )
+    .unwrap();
     let children = split(&s, parent, shown, hidden, false);
     let asked = ShownOn {
         on: root,
@@ -264,12 +292,23 @@ fn withheld_sibling_edits_preserve_supplier_name_memo_and_causality() {
     let baseline = observe();
     assert_eq!((baseline.0, baseline.1), ((1, 0), (1, 0)));
     inspect(&supplier.pin().unwrap(), root, shown, hidden);
-    edit(&s, |w| w.move_scope(hidden, b)).unwrap();
+    run(
+        &s,
+        MoveScopes {
+            parcels: worth_query_decl::BoundedVec::new(vec![hidden]).unwrap(),
+            scope: b,
+        },
+    )
+    .unwrap();
     let moved = observe();
-    let (x, y) = edit(&s, |w| {
-        w.in_scope(b);
-        Ok((w.insert(Parcel { area: 5 })?, w.insert(Parcel { area: 6 })?))
-    })
+    let (x, y) = run(
+        &s,
+        InsertPair {
+            scope: Some(b),
+            a: 5,
+            b: 6,
+        },
+    )
     .unwrap();
     split(&s, children[1], x, y, false);
     let divided = observe();
@@ -289,12 +328,13 @@ fn a_negative_stored_lookup_survives_private_split_retirement_and_reopen() {
         EDITOR,
         GrantTarget::Scope(secret),
     );
-    edit(&s, |w| {
-        for row in [root, a, b] {
-            w.move_scope(row, secret)?;
-        }
-        Ok(())
-    })
+    run(
+        &s,
+        MoveScopes {
+            parcels: worth_query_decl::BoundedVec::new(vec![root, a, b]).unwrap(),
+            scope: secret,
+        },
+    )
     .unwrap();
     let asked = Lookup::Descendants(name.id());
     let looked = |home: &Home<Lots>| {
@@ -304,10 +344,12 @@ fn a_negative_stored_lookup_survives_private_split_retirement_and_reopen() {
     };
     assert_eq!(looked(&home), (UNKNOWN, 1));
     split(&s, name, a, b, false);
-    edit(&s, |w| {
-        w.delete(a)?;
-        w.delete(b)
-    })
+    run(
+        &s,
+        DeleteParcels {
+            parcels: worth_query_decl::BoundedVec::new(vec![a, b]).unwrap(),
+        },
+    )
     .unwrap();
     drop(s);
     home.close().unwrap();
@@ -337,7 +379,15 @@ fn live_frames_name_birth_wakes_a_cached_absence() {
     let mut hidden = supplier.live_display().unwrap();
     install(&mut hidden);
     let before = lookup(d.shown().unwrap().pin());
-    edit(&s, |w| w.name_entity(row, "lot.names", b"new")).unwrap();
+    run(
+        &s,
+        NameParcel {
+            parcel: row,
+            scheme: text("lot.names"),
+            key: text("new"),
+        },
+    )
+    .unwrap();
     assert!(matches!(
         hidden.poll().unwrap(),
         worth_query_host::DisplayFrame::Quiet

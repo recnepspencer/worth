@@ -4,7 +4,7 @@
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::lowering::{
     ClassChild, Declares, Entity, FieldRef, Index, NameField, Naming, PairProducer, RawIndexProbe,
-    Reach, Relation, SplitsWith, WorthEntity, WorthIndex, WorthNameDiscriminator,
+    Reach, Relation, SplitsWith, WorthEntity, WorthIndex, WorthKey, WorthNameDiscriminator,
     WorthNamingScheme, WorthPairProducer, WorthProjection, WorthReach, WorthReferenceGate,
     WorthRelation, WorthSettledRow,
 };
@@ -24,12 +24,16 @@ use crate::read::{
 fn read_pin_get_child<E: ClassChild>(
     pin: &PinnedCore,
     owner: EntityRef<E::Owner>,
-    key: &[u8],
-) -> Result<Option<EntityRef<E>>, Error> {
+    key: &E::Key,
+) -> Result<Option<EntityRef<E>>, Error>
+where
+    E::Key: WorthKey,
+{
+    let encoded = WorthKey::encode_key(key)?;
     let id = EntityRef::new(worth_relational::class_child_id(
         E::ENTITY.table(),
         owner.id(),
-        key,
+        encoded.as_bytes(),
     ))?;
     Ok(pin.exists::<E>(id)?.then_some(id))
 }
@@ -46,10 +50,11 @@ macro_rules! impl_pin_read_ops {
             fn runtime_get_child<E: ClassChild>(
                 &self,
                 owner: EntityRef<E::Owner>,
-                key: &[u8],
+                key: &E::Key,
             ) -> Result<Option<EntityRef<E>>, Error>
             where
                 P: Declares<Entity, E>,
+                E::Key: WorthKey,
             {
                 read_pin_get_child::<E>($pin(self), owner, key)
             }

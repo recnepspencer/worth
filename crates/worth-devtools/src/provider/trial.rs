@@ -59,7 +59,7 @@ impl<'a, B, O, S> Bench<'a, B, O, S> {
     }
 }
 
-pub(super) struct Trial<'a, P, B, O, S> {
+pub(super) struct Trial<'a, P: worth_query_decl::lowering::ProgramScope, B, O, S> {
     bench: Bench<'a, B, O, S>,
     home: Home<P>,
     worker: HomeWorker<'a, P>,

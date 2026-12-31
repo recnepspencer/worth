@@ -7,8 +7,7 @@ use crate::suite::fixture::{
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_decl::lowering::{Declares, NoRefusal, Producer, WorthProducer, WorthRecipe};
 use worth_query_decl::{
-    lowering::Uses, worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthBinaryValue,
+    lowering::Uses, worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue,
 };
 use worth_query_host::SnapshotRead;
 use worth_query_host::{
@@ -47,9 +46,33 @@ pub struct ShownCost;
 #[worth(name = "ledger.kept_back", question = Shown, output = u64, reads(Part::X, Part::COST), uses(ShownY), memo = none)]
 pub struct KeptBack;
 
-#[derive(WorthAction)]
-#[worth(name = "ledger.edit", writes(Part))]
-pub struct Edit {}
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "ledger.op")]
+#[repr(u8)]
+pub enum LedgerOp {
+    InsertParts { count: i64 } = 1,
+    SetX { part: EntityRef<Part>, x: i64 } = 2,
+    SetY { part: EntityRef<Part>, y: i64 } = 3,
+}
+
+pub type Edit = EditLedger;
+#[worth_query_host::action(name = "ledger.edit", writes(Part))]
+pub fn edit_ledger(
+    d: &mut Draft<'_, Ledger, Edit>,
+    op: LedgerOp,
+) -> Result<Vec<EntityRef<Part>>, Error> {
+    let mut out = Vec::new();
+    match op {
+        LedgerOp::InsertParts { count } => {
+            for i in 0..count {
+                out.push(d.insert(part(&format!("p{i}"), i, 0))?);
+            }
+        }
+        LedgerOp::SetX { part, x } => d.set(part, Part::X, x)?,
+        LedgerOp::SetY { part, y } => d.set(part, Part::Y, y)?,
+    }
+    Ok(out)
+}
 
 worth_program! {
     pub struct Ledger;
@@ -104,22 +127,13 @@ fn editor_home() -> (Home<Ledger>, Session<Ledger>) {
     (home, session)
 }
 
-fn edit<T>(
-    session: &Session<Ledger>,
-    mut write: impl FnMut(&mut Draft<'_, Ledger, Edit>) -> Result<T, Error>,
-) -> T {
-    let acted = session.act(Run::fresh(session.principal(), Edit {}), |draft, _| {
-        write(draft)
-    });
+fn edit(session: &Session<Ledger>, op: LedgerOp) -> Vec<EntityRef<Part>> {
+    let acted = session.act(Run::fresh(Edit { op }));
     acted.and_then(Acted::executed).unwrap().0
 }
 
 fn parts(session: &Session<Ledger>, count: i64) -> Vec<EntityRef<Part>> {
-    edit(session, |d| {
-        (0..count)
-            .map(|i| d.insert(part(&format!("p{i}"), i, 0)))
-            .collect()
-    })
+    edit(session, LedgerOp::InsertParts { count })
 }
 
 /// The sum of `of`, shown on `on`.
@@ -154,7 +168,7 @@ fn persisted_causes_survive_reopen_without_execution() {
     let ids = parts(&editor, 4);
     let (source, mid, end, far) = (ids[0], ids[1], ids[2], ids[3]);
     let authored = editor.pin().unwrap().commit();
-    edit(&editor, |w| w.set(far, Part::Y, 12));
+    edit(&editor, LedgerOp::SetY { part: far, y: 12 });
     let pin = editor.pin().unwrap();
     assert_ne!(authored, pin.commit());
     let asked = Shown {
@@ -316,7 +330,7 @@ fn a_saved_answer_explains_only_while_its_own_rows_stand() {
     let derived =
         |pin: &PinnedSnapshot<Ledger>| pin.impact(source, Part::X, BUDGET).unwrap().derived;
     let set = |id, x| {
-        edit(&editor, |w| w.set(id, Part::X, x));
+        edit(&editor, LedgerOp::SetX { part: id, x });
         editor.pin().unwrap()
     };
     let named = [(shown_on.id(), Part::Y.id())];

@@ -21,10 +21,16 @@ impl Tx {
         }
         let mut parent = Draft::new(self.rows.base().clone());
         let keys = writes.iter().filter(|w| !w.restamped).map(|w| w.key);
+        let deleted_dirs: BTreeSet<RowKey> = writes
+            .iter()
+            .filter(|w| !w.restamped && w.after.is_none() && w.key == directory_key(w.key.entity()))
+            .map(|w| w.key)
+            .collect();
         self.schema.check_classes_frozen(
             &mut parent,
             &mut self.rows,
             keys,
+            &deleted_dirs,
             self.authority
                 .account_principal()
                 .map(|actor| (&mut self.home, actor)),
@@ -51,10 +57,12 @@ impl Schema {
             return Ok(());
         }
         let mut facts = Draft::new(home.clone());
+        let no_deleted = BTreeSet::new();
         self.check_classes_frozen(
             &mut Draft::new(head.clone()),
             &mut Draft::new(source.clone()),
             keys.iter().copied(),
+            &no_deleted,
             actor.map(|actor| (&mut facts, actor)),
             |_| Ok(true),
         )
@@ -81,10 +89,12 @@ impl Schema {
                 &changes
             }
         };
+        let no_deleted = BTreeSet::new();
         self.check_classes_frozen(
             &mut Draft::new(head.clone()),
             &mut draft.fork(),
             keys.iter().copied(),
+            &no_deleted,
             None,
             visible,
         )
@@ -95,6 +105,7 @@ impl Schema {
         parent: &mut Draft,
         candidate: &mut Draft,
         keys: impl Iterator<Item = RowKey>,
+        deleted_dirs: &BTreeSet<RowKey>,
         mut writer: Option<(&mut Draft, Audience)>,
         visible: impl Fn(&RowKey) -> Result<bool, Error>,
     ) -> Result<(), Error> {
@@ -112,7 +123,7 @@ impl Schema {
                 || (holder && self.emitted(row.table()))
                 || edge.is_some_and(|e| self.emitted_link(e.kind))
                 || (edge.is_none() && !holder && !key.bundled() && key != directory_key(row))
-                || parent.peek(&key)? == candidate.peek(&key)?
+                || (!deleted_dirs.contains(&key) && parent.peek(&key)? == candidate.peek(&key)?)
                 || !visible(&key)?
             {
                 continue;

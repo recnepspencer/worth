@@ -1,8 +1,8 @@
-use crate::suite::fixture::{config, grant, principal, EDITOR, OWNER, SCOPE, VIEWER};
+use crate::suite::fixture::{config, grant, principal, TextKey, EDITOR, OWNER, SCOPE, VIEWER};
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, SpatialBox, WorthAction,
+    worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, SpatialBox,
     WorthBinaryValue, WorthEntity, WorthProjection,
 };
 use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
@@ -11,7 +11,7 @@ use worth_query_ops::CancellationSource;
 use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
-#[worth(name = "stock.item")]
+#[worth(name = "stock.item", keyed = TextKey)]
 pub struct Item {
     sku: u64,
     tare_grams: u64,
@@ -45,9 +45,81 @@ pub enum Wanted {
 #[worth(name = "stock.codes", question = Wanted, output = u64, memo(Item::SKU), reads(Item::SKU), outgoing(KitLine))]
 pub struct Codes;
 
-#[derive(WorthAction)]
-#[worth(name = "stock.edit", writes(Item, KitLine))]
-pub struct Edit {}
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "stock.sel_op")]
+#[repr(u8)]
+pub enum StockOp {
+    InsertItem {
+        sku: u64,
+    } = 1,
+    InsertItemKeyed {
+        key: worth_query_decl::BoundedString<64>,
+        sku: u64,
+    } = 2,
+    SetSku {
+        item: Id,
+        sku: u64,
+    } = 3,
+    SetTare {
+        item: Id,
+        tare: u64,
+    } = 4,
+    DeleteItem {
+        item: Id,
+    } = 5,
+    RelateKitLine {
+        from: Id,
+        to: Id,
+    } = 6,
+    UnrelateKitLine {
+        from: Id,
+        to: Id,
+    } = 7,
+    SeedKitTwo = 8,
+    SeedKitPair {
+        child_sku: u64,
+        linked: bool,
+    } = 9,
+}
+
+pub type Edit = EditStockroom;
+#[worth_query_host::action(name = "stock.edit", writes(Item, KitLine))]
+pub fn edit_stockroom(
+    d: &mut Draft<'_, Stockroom, Edit>,
+    ops: worth_query_decl::BoundedVec<StockOp, 4096>,
+) -> Result<Vec<Id>, Error> {
+    let mut out = Vec::new();
+    for op in ops.as_slice().iter().cloned() {
+        match op {
+            StockOp::InsertItem { sku } => out.push(d.insert(item(sku))?),
+            StockOp::InsertItemKeyed { key, sku } => {
+                out.push(d.insert_keyed(&TextKey::new(key.as_str()), item(sku))?);
+            }
+            StockOp::SetSku { item, sku } => d.set(item, Item::SKU, sku)?,
+            StockOp::SetTare { item, tare } => d.set(item, Item::TARE_GRAMS, tare)?,
+            StockOp::DeleteItem { item } => d.delete(item)?,
+            StockOp::RelateKitLine { from, to } => d.relate::<KitLine>(from, to)?,
+            StockOp::UnrelateKitLine { from, to } => d.unrelate::<KitLine>(from, to)?,
+            StockOp::SeedKitTwo => {
+                let kit = d.insert(item(1))?;
+                let a = d.insert(item(2))?;
+                let b = d.insert(item(3))?;
+                d.relate::<KitLine>(kit, a)?;
+                d.relate::<KitLine>(kit, b)?;
+                out.extend([kit, a, b]);
+            }
+            StockOp::SeedKitPair { child_sku, linked } => {
+                let kit = d.insert(item(1))?;
+                let child = d.insert(item(child_sku))?;
+                if linked {
+                    d.relate::<KitLine>(kit, child)?;
+                }
+                out.extend([kit, child]);
+            }
+        }
+    }
+    Ok(out)
+}
 
 worth_program! {
     pub struct Stockroom;
@@ -104,14 +176,13 @@ fn asked(home: &Home<Stockroom>, s: &Session<Stockroom>, wanted: Wanted) -> (u64
     runs::<_, Codes, _>(home, &pin, ask)
 }
 
-fn edit<T>(
-    s: &Session<Stockroom>,
-    mut f: impl FnMut(&mut Draft<'_, Stockroom, Edit>) -> Result<T, Error>,
-) -> T {
-    s.act(Run::fresh(s.principal(), Edit {}), |draft, _| f(draft))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+fn edit(s: &Session<Stockroom>, ops: Vec<StockOp>) -> Vec<Id> {
+    s.act(Run::fresh(Edit {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    }))
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
 }
 
 fn item(sku: u64) -> Item {
@@ -122,25 +193,25 @@ fn item(sku: u64) -> Item {
 fn discovered_components_depend_on_membership_and_only_the_field_read() {
     let home = open(&RamDisk::new());
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let (kit, a, b) = edit(&s, |d| {
-        let kit = d.insert(item(1))?;
-        let a = d.insert(item(2))?;
-        let b = d.insert(item(3))?;
-        d.relate::<KitLine>(kit, a)?;
-        d.relate::<KitLine>(kit, b)?;
-        Ok((kit, a, b))
-    });
+    let seeded = edit(&s, vec![StockOp::SeedKitTwo]);
+    let (kit, a, b) = (seeded[0], seeded[1], seeded[2]);
     let read = || asked(&home, &s, Wanted::Kit(kit));
     assert_eq!(read(), (5, 1));
     for weight in 1..=50 {
-        edit(&s, |d| d.set(a, Item::TARE_GRAMS, weight));
+        edit(
+            &s,
+            vec![StockOp::SetTare {
+                item: a,
+                tare: weight,
+            }],
+        );
         assert_eq!(read(), (5, 0));
     }
-    edit(&s, |d| d.set(kit, Item::SKU, 11));
+    edit(&s, vec![StockOp::SetSku { item: kit, sku: 11 }]);
     assert_eq!(read(), (5, 0));
-    edit(&s, |d| d.unrelate::<KitLine>(kit, b));
+    edit(&s, vec![StockOp::UnrelateKitLine { from: kit, to: b }]);
     assert_eq!(read(), (2, 1));
-    edit(&s, |d| d.set(a, Item::SKU, 8));
+    edit(&s, vec![StockOp::SetSku { item: a, sku: 8 }]);
     assert_eq!(read(), (8, 1));
 }
 
@@ -159,7 +230,7 @@ fn a_prior_generation_is_skipped_then_replaced_once() {
     media
         .atomic_replace("wal/0000000000000001.wal", wal)
         .unwrap();
-    let id = EntityRef::<Item>::keyed(SCOPE, b"missing");
+    let id = EntityRef::<Item>::keyed(SCOPE, &TextKey::new("missing")).unwrap();
     for expected in [1, 0] {
         let home = open(&disk);
         let who = worth_query_ops::OpsHome::new(&home)
@@ -180,17 +251,20 @@ fn a_prior_generation_is_skipped_then_replaced_once() {
 fn existence_ignores_every_field_and_a_replacement_identity() {
     let home = open(&RamDisk::new());
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let id = edit(&s, |d| d.insert(item(1)));
+    let id = edit(&s, vec![StockOp::InsertItem { sku: 1 }])[0];
     let read = || asked(&home, &s, Wanted::Exists(id));
     assert_eq!(read(), (1, 1));
-    edit(&s, |d| {
-        d.set(id, Item::SKU, 2)?;
-        d.set(id, Item::TARE_GRAMS, 3)
-    });
+    edit(
+        &s,
+        vec![
+            StockOp::SetSku { item: id, sku: 2 },
+            StockOp::SetTare { item: id, tare: 3 },
+        ],
+    );
     assert_eq!(read(), (1, 0));
-    edit(&s, |d| d.delete(id));
+    edit(&s, vec![StockOp::DeleteItem { item: id }]);
     assert_eq!(read(), (0, 1));
-    assert_ne!(edit(&s, |d| d.insert(item(1))), id);
+    assert_ne!(edit(&s, vec![StockOp::InsertItem { sku: 1 }])[0], id);
     assert_eq!(read(), (0, 0));
 }
 
@@ -204,15 +278,33 @@ struct Code {
 fn projections_of_known_and_discovered_rows_track_absence_and_only_their_fields() {
     let home = open(&RamDisk::new());
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let kit = edit(&s, |d| d.insert(item(1)));
-    let missing = EntityRef::<Item>::keyed(SCOPE, b"component");
+    let kit = edit(&s, vec![StockOp::InsertItem { sku: 1 }])[0];
+    let missing = EntityRef::<Item>::keyed(SCOPE, &TextKey::new("component")).unwrap();
     let read = || asked(&home, &s, Wanted::Pair(kit, missing));
     assert_eq!(read(), (1, 1));
-    edit(&s, |d| d.insert_keyed(b"component", item(2)));
+    edit(
+        &s,
+        vec![StockOp::InsertItemKeyed {
+            key: worth_query_decl::BoundedString::new("component").unwrap(),
+            sku: 2,
+        }],
+    );
     assert_eq!(read(), (3, 1));
-    edit(&s, |d| d.set(missing, Item::TARE_GRAMS, 9));
+    edit(
+        &s,
+        vec![StockOp::SetTare {
+            item: missing,
+            tare: 9,
+        }],
+    );
     assert_eq!(read(), (3, 0));
-    edit(&s, |d| d.set(missing, Item::SKU, 5));
+    edit(
+        &s,
+        vec![StockOp::SetSku {
+            item: missing,
+            sku: 5,
+        }],
+    );
     assert_eq!(read(), (6, 1));
 }
 

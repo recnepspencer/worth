@@ -16,7 +16,9 @@ use worth_query_host::{
     Acted, Error, Frame, Grant, GrantTarget, Home, Pace, Run, SnapshotRead, MAIN,
 };
 
-use super::fixture::{editor_home, entrant, grant, part, principal, Cad, Edit, Held, Part};
+use super::fixture::{
+    editor_home, entrant, grant, principal, text, Cad, CadOp, CadOps, EditCad, Held,
+};
 use super::fixture::{PartsByName, Seen, SCOPE, VIEWER};
 
 /// The confidential partition: the editor of `editor_home` edits it, no
@@ -27,9 +29,12 @@ const CONFIDENTIAL: ScopeKey = ScopeKey::__from_raw_storage(1);
 fn every_right_on_main_reads_and_writes_no_ungranted_row() {
     let (home, editor) = editor_home();
     let (secret, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.in_scope(CONFIDENTIAL).insert(part("secret", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: Some((CONFIDENTIAL).get()),
+            name: crate::suite::fixture::text("secret"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let holder = home
@@ -58,9 +63,10 @@ fn every_right_on_main_reads_and_writes_no_ungranted_row() {
         .rows()
         .is_empty());
     let write = holder
-        .act(Run::fresh(holder.principal(), Edit {}), |w, _| {
-            w.set(secret, Part::X, 9)
-        })
+        .act(Run::fresh(crate::suite::fixture::SetPartX {
+            part: secret,
+            x: 9,
+        }))
         .and_then(Acted::executed);
     assert!(write.is_err(), "{write:?}");
     assert_eq!(editor.pin().unwrap().view(secret).unwrap().x, 1);
@@ -70,9 +76,12 @@ fn every_right_on_main_reads_and_writes_no_ungranted_row() {
 fn revoking_the_public_partition_hides_its_rows_but_main_still_reads_empty() {
     let (home, editor) = editor_home();
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("public", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("public"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
@@ -109,15 +118,21 @@ fn revoking_the_public_partition_hides_its_rows_but_main_still_reads_empty() {
 fn a_merge_lands_only_rows_its_actor_may_write_on_the_target() {
     let (home, editor) = editor_home();
     let (secret, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.in_scope(CONFIDENTIAL).insert(part("secret", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: Some((CONFIDENTIAL).get()),
+            name: crate::suite::fixture::text("secret"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let (public, _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("public", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("public"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     // Every right on main, rows of the public partition only; registered
@@ -128,9 +143,7 @@ fn a_merge_lands_only_rows_its_actor_may_write_on_the_target() {
         let fork = editor.branches().create(name).unwrap();
         editor.branches().switch(fork).unwrap();
         editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.set(row, Part::X, x)
-            })
+            .act(Run::fresh(crate::suite::fixture::SetPartX { part: row, x }))
             .and_then(Acted::executed)
             .unwrap();
         editor.branches().switch(MAIN).unwrap();
@@ -157,9 +170,12 @@ fn a_merge_lands_only_rows_its_actor_may_write_on_the_target() {
 fn a_session_reading_for_a_purpose_sees_what_grants_for_it_disclose() {
     let (home, editor) = editor_home();
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.in_scope(CONFIDENTIAL).insert(part("ledger", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: Some((CONFIDENTIAL).get()),
+            name: crate::suite::fixture::text("ledger"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let audit = PurposeId::new(3);
@@ -201,9 +217,12 @@ fn a_session_reading_for_a_purpose_sees_what_grants_for_it_disclose() {
 fn every_read_handle_needs_enter_on_the_branch() {
     let (home, editor) = editor_home();
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.insert(part("public", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("public"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     // Row grants, and no right on main itself.
@@ -232,9 +251,12 @@ fn history_reads_follow_the_sessions_purpose() {
     let (home, editor) = editor_home();
     for name in ["first", "second"] {
         editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.insert(part(name, 1, 1))
-            })
+            .act(Run::fresh(crate::suite::fixture::InsertPart {
+                scope: None,
+                name: crate::suite::fixture::text(name),
+                x: 1,
+                y: 1,
+            }))
             .and_then(Acted::executed)
             .unwrap();
     }
@@ -288,9 +310,12 @@ fn change_streams_and_live_queries_deliver_what_the_sessions_purpose_discloses()
     let mut page = Held::new(auditing.live(PartsByName, Pace::immediate()).unwrap());
     assert_eq!(page.poll(), Seen::Rows(0));
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.in_scope(CONFIDENTIAL).insert(part("ledger", 1, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: Some((CONFIDENTIAL).get()),
+            name: crate::suite::fixture::text("ledger"),
+            x: 1,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert!(
@@ -308,16 +333,32 @@ fn change_streams_and_live_queries_deliver_what_the_sessions_purpose_discloses()
 #[test]
 fn a_merge_preview_shows_what_the_sessions_purpose_discloses() {
     let (home, editor) = editor_home();
-    let ((ledger, journal), _) = editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            let ledger = w.in_scope(CONFIDENTIAL).insert(part("ledger", 1, 1))?;
-            Ok((
-                ledger,
-                w.in_scope(CONFIDENTIAL).insert(part("journal", 1, 1))?,
-            ))
-        })
+    let (res, _) = editor
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![
+                    CadOp::InsertPart {
+                        scope: Some(CONFIDENTIAL.get()),
+                        name: text("ledger"),
+                        x: 1,
+                        y: 1,
+                        cost: None,
+                        notes: None,
+                    },
+                    CadOp::InsertPart {
+                        scope: Some(CONFIDENTIAL.get()),
+                        name: text("journal"),
+                        x: 1,
+                        y: 1,
+                        cost: None,
+                        notes: None,
+                    },
+                ],
+            },
+        }))
         .and_then(Acted::executed)
         .unwrap();
+    let (ledger, journal) = (res.parts[0], res.parts[1]);
     // Merging into main, entering its forks, reading rows only while
     // auditing; granted before the forks, so each carries it.
     let audit = PurposeId::new(6);
@@ -336,9 +377,7 @@ fn a_merge_preview_shows_what_the_sessions_purpose_discloses() {
         let fork = editor.branches().create(name).unwrap();
         editor.branches().switch(fork).unwrap();
         editor
-            .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-                w.set(row, Part::X, x)
-            })
+            .act(Run::fresh(crate::suite::fixture::SetPartX { part: row, x }))
             .and_then(Acted::executed)
             .unwrap();
         editor.branches().switch(MAIN).unwrap();
@@ -347,9 +386,10 @@ fn a_merge_preview_shows_what_the_sessions_purpose_discloses() {
     let lands = edit_on_fork("journal edit", journal, 5);
     let conflicts = edit_on_fork("ledger edit", ledger, 7);
     editor
-        .act(Run::fresh(editor.principal(), Edit {}), |w, _| {
-            w.set(ledger, Part::X, 8)
-        })
+        .act(Run::fresh(crate::suite::fixture::SetPartX {
+            part: ledger,
+            x: 8,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let plain = home.session(auditor).unwrap();

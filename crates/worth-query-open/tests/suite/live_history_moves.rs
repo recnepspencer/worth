@@ -13,13 +13,16 @@ use worth_query_ops::OpsSessionExt;
 use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::{Acted, ChangeKind, Frame, Pace, RowChange, Run, Session};
 
-use super::fixture::{editor_home, part, Cad, Edit, Part, PartsByName};
+use super::fixture::{editor_home, Cad, Part, PartsByName};
 
 fn insert(session: &Session<Cad>, name: &str, x: i64) -> EntityRef<Part> {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.insert(part(name, x, 1))
-        })
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text(name),
+            x,
+            y: 1,
+        }))
         .and_then(Acted::executed)
         .unwrap()
         .0
@@ -27,9 +30,7 @@ fn insert(session: &Session<Cad>, name: &str, x: i64) -> EntityRef<Part> {
 
 fn set_x(session: &Session<Cad>, row: EntityRef<Part>, x: i64) {
     session
-        .act(Run::fresh(session.principal(), Edit {}), |w, _| {
-            w.set(row, Part::X, x)
-        })
+        .act(Run::fresh(crate::suite::fixture::SetPartX { part: row, x }))
         .and_then(Acted::executed)
         .unwrap();
 }

@@ -4,9 +4,7 @@ use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_host::{Acted, Run};
 use worth_query_open::{RamDisk, RamMedia};
 
-use crate::suite::fixture::{
-    config, open_on, part, principal, Cad, Count, Edit, Part, PartCount, EDITOR,
-};
+use crate::suite::fixture::{config, open_on, principal, Cad, Count, PartCount, EDITOR};
 
 #[test]
 fn a_plain_read_after_reopen_reuses_a_durable_memo_until_its_rows_move() {
@@ -15,7 +13,12 @@ fn a_plain_read_after_reopen_reuses_a_durable_memo_until_its_rows_move() {
     let who = principal(&home, "editor", EDITOR);
     let editor = home.session(who).unwrap();
     let (id, _) = editor
-        .act(Run::fresh(who, Edit {}), |w, _| w.insert(part("p", 5, 0)))
+        .act(Run::fresh(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("p"),
+            x: 5,
+            y: 0,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     let pin = editor.pin().unwrap();
@@ -45,7 +48,10 @@ fn a_plain_read_after_reopen_reuses_a_durable_memo_until_its_rows_move() {
     let stats = worth_query_ops::OpsHome::new(&home).memo_stats().unwrap();
     assert_eq!((stats.hits, stats.misses, stats.resident), (2, 0, 1));
     editor
-        .act(Run::fresh(who, Edit {}), |w, _| w.set(id, Part::X, 6))
+        .act(Run::fresh(crate::suite::fixture::SetPartX {
+            part: id,
+            x: 6,
+        }))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(read(), (6, 1));

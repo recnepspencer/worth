@@ -65,46 +65,61 @@ fn edit(workers: usize, first: u64) -> ([i64; 3], usize) {
     .0;
     let who = principal(&home, "designer", EDITOR);
     let s = home.session(who).unwrap();
-    let ((track, a), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 1,
-            })?;
-            Ok((track, d.insert(booking(track, first, 0, 8, 0.))?))
-        })
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: first,
+                start: 0,
+                end: 8,
+                area: area(0.),
+                marker: false,
+            },
+        ])))
         .and_then(Acted::executed)
         .unwrap();
+    let (track, a) = (seeded.tracks[0], seeded.bookings[0]);
     if first == 0 {
         parent.set(a).unwrap();
     }
-    let (b, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(booking(
-                track,
-                first + 1,
-                0,
-                if first == 0 { 0 } else { 2 },
-                0.,
-            ))
-        })
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::one(booking_op(
+            track,
+            first + 1,
+            0,
+            if first == 0 { 0 } else { 2 },
+            0.,
+        ))))
         .and_then(Acted::executed)
         .unwrap();
+    let b = seeded.bookings[0];
     if first == 1 {
         parent.set(b).unwrap();
     }
-    let (c, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.insert(booking(track, first + 2, 0, 16, 0.))
-        })
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::one(booking_op(
+            track,
+            first + 2,
+            0,
+            16,
+            0.,
+        ))))
         .and_then(Acted::executed)
         .unwrap();
+    let c = seeded.bookings[0];
     calls.lock().unwrap().clear();
     let (_, receipt) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(a, Booking::END, 2)?;
-            d.set(c, Booking::END, if first == 0 { 2 } else { 10 })
-        })
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::SetBookingEnd { booking: a, end: 2 },
+            TimetableOp::SetBookingEnd {
+                booking: c,
+                end: if first == 0 { 2 } else { 10 },
+            },
+        ])))
         .and_then(Acted::executed)
         .unwrap();
     let report = receipt.derived();
@@ -206,18 +221,23 @@ fn two_independent_authored_chains_advance_together_at_each_depth() {
         .0;
         let who = principal(&home, "designer", EDITOR);
         let s = home.session(who).unwrap();
+        let mut ops = vec![TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 1,
+            support: 1,
+        }];
+        for rank in 10..42 {
+            let region = if rank < 26 { 1 } else { 2 };
+            ops.push(TimetableOp::InsertBookingOnLastTrack {
+                position: rank,
+                start: region,
+                end: 8,
+                area: area(region as f64),
+                marker: false,
+            });
+        }
         let (_, receipt) = s
-            .act(Run::fresh(who, Edit {}), |d, _| {
-                let track = d.insert(Track {
-                    calendar: 1,
-                    support: 1,
-                })?;
-                for rank in 10..42 {
-                    let region = if rank < 26 { 1 } else { 2 };
-                    d.insert(booking(track, rank, region, 8, region as f64))?;
-                }
-                Ok(())
-            })
+            .act(Run::fresh(Edit::ops(ops)))
             .and_then(Acted::executed)
             .unwrap();
         let report = receipt.derived();

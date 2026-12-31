@@ -1,5 +1,5 @@
 use super::*;
-use stages::{Add, Amount, CopyAmount, Reader, SharedRank};
+use stages::{Add, Amount, CopyAmount, SharedRank, StageAddOp};
 use worth_query_host::SnapshotRead;
 use worth_query_ops::OpsCommittedExt;
 
@@ -19,29 +19,35 @@ fn barrier(replay: bool, undo: bool, redo: bool) -> Vec<u8> {
     let home = mixed(&disk);
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let ((track, left, right), _) = s
-        .act(Run::fresh(who, Add {}), |d, _| {
-            let track = d.insert(Track {
+    let (seeded, _) = s
+        .act(Run::fresh(Add::ops([
+            StageAddOp::InsertTrack {
                 calendar: 1,
                 support: 1,
-            })?;
-            Ok((
-                track,
-                d.insert(booking(track, 1, 0, 10, 1.))?,
-                d.insert(booking(track, 3, 0, 10, 3.))?,
-            ))
-        })
+            },
+            StageAddOp::InsertBookingOnLastTrack {
+                position: 1,
+                start: 0,
+                end: 10,
+                area: area(1.),
+            },
+            StageAddOp::InsertBookingOnLastTrack {
+                position: 3,
+                start: 0,
+                end: 10,
+                area: area(3.),
+            },
+        ])))
         .and_then(Acted::executed)
         .unwrap();
+    let (track, left, right) = (seeded.tracks[0], seeded.bookings[0], seeded.bookings[1]);
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     let (_, added) = s
-        .act(Run::fresh(who, Add {}), |d, _| {
-            d.insert(Reader {
-                track,
-                source: left,
-                position: 2,
-            })
-        })
+        .act(Run::fresh(Add::ops([StageAddOp::InsertReader {
+            track,
+            source: left,
+            position: 2,
+        }])))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(added.derived().dag_waves, 1);
@@ -64,10 +70,16 @@ fn barrier(replay: bool, undo: bool, redo: bool) -> Vec<u8> {
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     let bytes = disk.contents("pages/slots.dat").unwrap();
     let (_, receipt) = s
-        .act(Run::fresh(who, Add {}), |d, _| {
-            d.set(left, Booking::END, 11)?;
-            d.set(right, Booking::END, 12)
-        })
+        .act(Run::fresh(Add::ops([
+            StageAddOp::SetBookingEnd {
+                booking: left,
+                end: 11,
+            },
+            StageAddOp::SetBookingEnd {
+                booking: right,
+                end: 12,
+            },
+        ])))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(
@@ -130,19 +142,31 @@ fn unused_field(cold: bool) -> Vec<u64> {
     let home = intervals(&disk);
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let ((left, right), _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
                 calendar: 1,
                 support: 1,
-            })?;
-            Ok((
-                d.insert(booking(track, 1, 1, 20, 1.))?,
-                d.insert(booking(track, 2, 6, 20, 6.))?,
-            ))
-        })
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 1,
+                start: 1,
+                end: 20,
+                area: area(1.),
+                marker: false,
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 2,
+                start: 6,
+                end: 20,
+                area: area(6.),
+                marker: false,
+            },
+        ])))
         .and_then(Acted::executed)
         .unwrap();
+    let (left, right) = (seeded.bookings[0], seeded.bookings[1]);
     drop(s);
     let home = if cold {
         worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
@@ -152,16 +176,18 @@ fn unused_field(cold: bool) -> Vec<u64> {
         home
     };
     let s = home.session(who).unwrap();
-    let result = s.act(Run::fresh(who, Edit {}), |d, _| {
-        d.set(left, Booking::START, 11)
-    });
+    let result = s.act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
+        booking: left,
+        start: 11,
+    })));
     assert!(
         matches!(result, Err(ref __e) if __e.code() == "REL_SCHEMA" && __e.to_string().contains("inverted footprint interval"))
     );
     let (_, receipt) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(left, Booking::START, 5)
-        })
+        .act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
+            booking: left,
+            start: 5,
+        })))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(receipt.derived().footprint_updates, 1);
@@ -172,13 +198,22 @@ fn unused_field(cold: bool) -> Vec<u64> {
     let home = intervals(&disk);
     let s = home.session(who).unwrap();
     let (_, receipt) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
+        .act(Run::fresh(Edit::ops(vec![
             // Only the persisted former interval [5,6] reaches [6,7].
             // Both the birth and the next value are disjoint.
-            d.set(left, Booking::START, 1)?;
-            d.set(left, Booking::END, 21)?;
-            d.set(right, Booking::END, 22)
-        })
+            TimetableOp::SetBookingStart {
+                booking: left,
+                start: 1,
+            },
+            TimetableOp::SetBookingEnd {
+                booking: left,
+                end: 21,
+            },
+            TimetableOp::SetBookingEnd {
+                booking: right,
+                end: 22,
+            },
+        ])))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(receipt.derived().dag_waves, 2);
@@ -204,19 +239,32 @@ fn forked_box_images_share_pages_beyond_the_manifest_item_budget() {
     let home = model(&disk, 8, Mode::Boxes, counts.clone());
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (last, _) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            for rank in 10..1509 {
-                d.insert(booking(track, rank, rank as i64, 2000, rank as f64))?;
-            }
-            d.insert(booking(track, 1509, 1509, 2000, 1509.))
-        })
+    let mut ops = vec![TimetableOp::InsertTrack {
+        scope: None,
+        calendar: 1,
+        support: 1,
+    }];
+    for rank in 10..1509 {
+        ops.push(TimetableOp::InsertBookingOnLastTrack {
+            position: rank,
+            start: rank as i64,
+            end: 2000,
+            area: area(rank as f64),
+            marker: false,
+        });
+    }
+    ops.push(TimetableOp::InsertBookingOnLastTrack {
+        position: 1509,
+        start: 1509,
+        end: 2000,
+        area: area(1509.),
+        marker: false,
+    });
+    let (seeded, _) = s
+        .act(Run::fresh(Edit::ops(ops)))
         .and_then(Acted::executed)
         .unwrap();
+    let last = *seeded.bookings.last().unwrap();
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     let initial = disk.contents("pages/slots.dat").unwrap().len();
     // Each inline box cost one sequence item and six coordinates.
@@ -234,9 +282,10 @@ fn forked_box_images_share_pages_beyond_the_manifest_item_budget() {
     let s = home.session(who).unwrap();
     s.branches().switch(fork).unwrap();
     let (_, receipt) = s
-        .act(Run::fresh(who, Edit {}), |d, _| {
-            d.set(last, Booking::END, 2001)
-        })
+        .act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
+            booking: last,
+            end: 2001,
+        })))
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(receipt.derived().footprint_updates, 1);

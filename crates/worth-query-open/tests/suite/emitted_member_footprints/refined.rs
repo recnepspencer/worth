@@ -91,12 +91,15 @@ fn handed_down<P: Framed>(home: Home<P>, gesture: bool) -> [u64; 2] {
     w.edit(&[(2, Edit::Host(Some(a)))]).unwrap();
     let steps = [(1, ""), (0, "a:7=s")];
     let land = if gesture {
-        let who = w.s.principal();
         let g = w.s.begin_gesture().unwrap();
         for (at, plan) in steps {
-            g.act(Run::fresh(who, Build {}), |d, _| {
-                d.set(w.members[at], Member::PLAN, text(plan))
-            })
+            g.act(Run::fresh(Build {
+                ops: worth_query_decl::BoundedVec::new(vec![FrameOp::SetPlan {
+                    member: w.members[at],
+                    plan: text(plan),
+                }])
+                .unwrap(),
+            }))
             .and_then(Acted::executed)
             .unwrap();
         }

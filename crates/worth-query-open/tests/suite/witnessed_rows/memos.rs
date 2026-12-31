@@ -80,7 +80,7 @@ fn a_held_answer_is_refused_once_its_witness_is_out_of_reach() {
 fn a_stored_answer_keeps_its_witnesses_across_a_reopen() {
     let disk = RamDisk::new();
     let world = on(&disk, false, &EVERYWHERE);
-    edit(&world.author, |d| meet(d, world.parts));
+    edit_ops(&world.author, vec![meet_op(world.parts)]);
     let pin = world.pin();
     let commit = pin.commit();
     let stored = world.home.save::<ClashCount>(&pin, clashes(world.parts));
@@ -104,27 +104,21 @@ fn memos_stay_while_rows_the_reader_never_sees_come_and_go() {
     let posture = world.posture();
     let mut hidden: Vec<Parts> = Vec::new();
     for _ in 0..4 {
-        hidden.extend(edit(&world.author, |d| {
-            (0..250)
-                .map(|gap| {
-                    let mut insert = || {
-                        d.in_scope(DENIED).insert(Part {
-                            gap,
-                            spot: None,
-                            against: None,
-                        })
-                    };
-                    let parts = [insert()?, insert()?, insert()?];
-                    meet(d, parts).map(|()| parts)
-                })
-                .collect::<Result<Vec<_>, Error>>()
-        }));
+        hidden.extend(
+            edit_ops(
+                &world.author,
+                vec![YardOp::InsertHiddenClashes {
+                    scope: DENIED.get(),
+                    count: 250,
+                }],
+            )
+            .triples,
+        );
         assert_eq!(counted(&world, &world.pin()), (1, Memo::Reused));
     }
     for parts in hidden.chunks(250) {
-        edit(&world.author, |d| {
-            parts.iter().try_for_each(|parts| part_from(d, parts[0]))
-        });
+        let ops = parts.iter().map(|p| part_from_op(p[0])).collect();
+        edit_ops(&world.author, ops);
         assert_eq!(counted(&world, &world.pin()), (1, Memo::Reused));
     }
     assert_eq!(world.posture(), posture);
@@ -144,7 +138,13 @@ fn a_row_read_while_its_witness_is_away_never_passes_for_an_older_value() {
     let world = world(false, &EVERYWHERE);
     let (clash, first) = (settled(&world), world.pin());
     assert_eq!(band(&world, &first), 1);
-    edit(&world.author, |d| d.set(world.parts[0], Part::GAP, 19));
+    edit_ops(
+        &world.author,
+        vec![YardOp::SetGap {
+            part: world.parts[0],
+            gap: 19,
+        }],
+    );
     assert_eq!(settled(&world), clash, "the same row changed");
     let second = world.pin();
     world.place(1, DENIED);
@@ -162,11 +162,11 @@ fn an_answer_reused_while_a_row_is_hidden_is_not_stored_without_it() {
         let (answer, memo) = observed(&world.home, || world.home.save::<ClashCount>(pin, asked));
         (answer.unwrap(), memo)
     };
-    edit(&world.author, |d| part_from(d, world.parts[0]));
+    edit_ops(&world.author, vec![part_from_op(world.parts[0])]);
     let none = world.pin();
     let produced = none.once::<ClashCount>(asked);
     assert_eq!(produced.unwrap(), 0);
-    edit(&world.author, |d| meet(d, world.parts));
+    edit_ops(&world.author, vec![meet_op(world.parts)]);
     let met = world.pin();
     world.place(1, DENIED);
     assert_eq!(matches(&met), (0, Memo::Reused));
@@ -192,22 +192,11 @@ fn deleted_clash_stays_absent(persist: bool) {
     let disk = RamDisk::new();
     let world = on(&disk, false, &EVERYWHERE);
     let [_, second, third] = world.parts;
-    let insert = |d: &mut Draft<'_, Yard, Edit>, spot| {
-        d.in_scope(OWNERS[0]).insert_keyed(
-            b"first",
-            Part {
-                gap: 7,
-                spot,
-                against: None,
-            },
-        )
-    };
-    let first = edit(&world.author, |d| {
-        d.set(second, Part::SPOT, Some(second))?;
-        let first = insert(d, Some(second))?;
-        d.set(third, Part::AGAINST, Some(first.min(second)))?;
-        Ok(first)
-    });
+    let first = edit_ops(
+        &world.author,
+        vec![YardOp::SeedKeyedClash { second, third }],
+    )
+    .parts[0];
     let asked = clashes(world.parts);
     let read = |world: &World| {
         let pin = world.pin();
@@ -225,16 +214,33 @@ fn deleted_clash_stays_absent(persist: bool) {
 
     // Move only on insertion so the relation epoch stays fixed. The witness
     // returns under the same key each time, but the clash never returns.
-    edit(&world.author, |d| d.delete(first));
-    edit(&world.author, |d| {
-        let hidden = insert(d, None)?;
-        d.move_scope(hidden, DENIED)
-    });
+    edit_ops(&world.author, vec![YardOp::DeletePart { part: first }]);
+    edit_ops(
+        &world.author,
+        vec![YardOp::InsertKeyedAndMove {
+            scope: OWNERS[0].get(),
+            key: text("first"),
+            move_to: DENIED.get(),
+        }],
+    );
     let world = if persist { reopen(world, &disk) } else { world };
     assert_eq!(read(&world), (0, Memo::Produced));
 
-    edit(&world.author, |d| d.delete(first));
-    assert_eq!(edit(&world.author, |d| insert(d, None)), first);
+    edit_ops(&world.author, vec![YardOp::DeletePart { part: first }]);
+    assert_eq!(
+        edit_ops(
+            &world.author,
+            vec![YardOp::InsertPartKeyed {
+                scope: OWNERS[0].get(),
+                key: text("first"),
+                gap: 7,
+                spot: None,
+                against: None,
+            }],
+        )
+        .parts[0],
+        first
+    );
     assert_eq!(world.clashes(&world.pin()), []);
     assert_eq!(read(&world).0, 0);
     if persist {
@@ -274,7 +280,7 @@ fn causal_pair_matches_link_the_count_to_the_right_parts_gap() {
     for matched in [true, false] {
         let world = apart(!matched, &EVERYWHERE);
         let inserted = world.author.pin().unwrap().commit();
-        edit(&world.author, |d| meet(d, world.parts));
+        edit_ops(&world.author, vec![meet_op(world.parts)]);
         let parts = world.parts;
         let pin = world.author.pin().unwrap();
         let result = world.home.save::<ClashCount>(&pin, clashes(parts));

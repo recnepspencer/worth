@@ -42,28 +42,21 @@ impl Rig {
         let home = open(&shared);
         let who = principal(&home, "rigger", OWNER);
         let s = home.session(who).unwrap();
-        let ((frames, members), _) = s
-            .act(Run::fresh(who, Build {}), |d, _| {
-                let count = frames.iter().max().map_or(0, |last| last + 1);
-                let mut built = Vec::new();
-                for _ in 0..count {
-                    built.push(d.insert(Frame { revision: 0 })?);
-                }
-                let (mut members, mut next) = (Vec::new(), vec![0; count]);
-                for (&at, (plan, pegs)) in frames.iter().zip(plans.iter().zip(pegs)) {
-                    members.push(d.insert(Member {
-                        frame: built[at],
-                        position: next[at],
-                        plan: text(plan),
-                        pegs: text(pegs),
-                        host: None,
-                        after: None,
-                        bias: 0,
-                    })?);
-                    next[at] += 1;
-                }
-                Ok((built, members))
+        let count = frames.iter().max().map_or(0, |last| last + 1);
+        let specs = frames
+            .iter()
+            .zip(plans.iter().zip(pegs))
+            .map(|(&at, (plan, pegs))| MemberSpec {
+                frame_idx: at as u64,
+                plan: text(plan),
+                pegs: text(pegs),
             })
+            .collect();
+        let ((frames, members), _) = s
+            .act(Run::fresh(SeedRig {
+                frame_count: count as u64,
+                specs: worth_query_decl::BoundedVec::new(specs).unwrap(),
+            }))
             .and_then(Acted::executed)
             .unwrap();
         Self {
@@ -78,30 +71,46 @@ impl Rig {
     /// Braces `from` on `to` in one commit.
     pub(super) fn brace(&self, from: EntityRef<Peg>, to: EntityRef<Peg>) {
         self.s
-            .act(Run::fresh(self.s.principal(), Build {}), |d, _| {
-                d.relate::<Brace>(from, to)
-            })
+            .act(Run::fresh(BracePegs { from, to }))
             .and_then(Acted::executed)
             .unwrap();
     }
 
     /// Apply `edits` in one commit.
     pub(super) fn edit(&self, edits: &[(usize, Edit<'_>)]) -> Result<Committed, Error> {
-        self.s
-            .act(Run::fresh(self.s.principal(), Build {}), |d, _| {
-                for (at, edit) in edits {
-                    let id = self.members[*at];
-                    match edit {
-                        Edit::Plan(plan) => d.set(id, Member::PLAN, text(plan))?,
-                        Edit::Pegs(pegs) => d.set(id, Member::PEGS, text(pegs))?,
-                        Edit::Host(host) => d.set(id, Member::HOST, *host)?,
-                        Edit::After(at) => d.set(id, Member::AFTER, Some(self.members[*at]))?,
-                        Edit::Bias(bias) => d.set(id, Member::BIAS, *bias)?,
-                        Edit::Delete => d.delete(id)?,
-                    }
+        let ops = edits
+            .iter()
+            .map(|(at, edit)| {
+                let member = self.members[*at];
+                match edit {
+                    Edit::Plan(plan) => MemberEdit::Plan {
+                        member,
+                        plan: text(plan),
+                    },
+                    Edit::Pegs(pegs) => MemberEdit::Pegs {
+                        member,
+                        pegs: text(pegs),
+                    },
+                    Edit::Host(host) => MemberEdit::Host {
+                        member,
+                        host: *host,
+                    },
+                    Edit::After(target) => MemberEdit::After {
+                        member,
+                        after: self.members[*target],
+                    },
+                    Edit::Bias(bias) => MemberEdit::Bias {
+                        member,
+                        bias: *bias,
+                    },
+                    Edit::Delete => MemberEdit::Delete { member },
                 }
-                Ok(())
             })
+            .collect();
+        self.s
+            .act(Run::fresh(EditRig {
+                edits: worth_query_decl::BoundedVec::new(ops).unwrap(),
+            }))
             .and_then(Acted::executed)
             .map(|(_, receipt)| receipt)
     }

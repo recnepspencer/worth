@@ -1,7 +1,7 @@
 //! Plugin inspection and route binding. Lifecycle changes live in lifecycle.rs.
 use std::num::NonZeroU8;
 
-use worth_query_decl::lowering::{Declares, Effect};
+use worth_query_decl::lowering::{Declares, Effect, ProgramScope};
 use worth_query_host::{GovernanceTx, Home, Precondition};
 use worth_query_open::IsolatedHome;
 use worth_query_ops::{HomeWorkerBuilder, OpsGovernanceTxExt};
@@ -11,8 +11,8 @@ use super::provision::audience;
 use super::record::{read, InstalledPlugin, PluginProgram, PluginRecord, PluginState};
 use super::session::PluginSession;
 use crate::{
-    Error, JobDispatch, JobHost, JobProgram, LeasedJob, WebhookAdmission, WebhookConfig,
-    WebhookMount, WebhookProgram, WebhookVerifier, WorthJob, WorthWebhook, WorthWebhookIngress,
+    Error, JobDispatch, JobHost, JobProgram, LeasedJob, WebhookConfig, WebhookMount,
+    WebhookProgram, WebhookVerifier, WorthJob, WorthWebhook, WorthWebhookIngress,
 };
 
 /// Installs, suspends and inspects the plugins of a home.
@@ -21,7 +21,7 @@ pub struct PluginHost;
 impl PluginHost {
     /// The audience the workload tokens of every plugin installed in
     /// `home` name: what an integration front door's authenticator admits.
-    pub fn audience<P>(home: &Home<P>) -> String {
+    pub fn audience<P: ProgramScope>(home: &Home<P>) -> String {
         audience(home)
     }
 
@@ -125,11 +125,10 @@ impl PluginHost {
     /// provider, its lane, purpose and admission and `config` names the
     /// plugin's principal, and with [`Error::PluginInactive`] unless it is
     /// active.
-    pub fn mount_webhook<P, H: WorthWebhook, V: WebhookVerifier>(
+    pub fn mount_webhook<P, H: WorthWebhook<Program = P>, V: WebhookVerifier>(
         ingress: &WorthWebhookIngress<P>,
         plugin: &PluginId,
         config: WebhookConfig<V>,
-        admission: WebhookAdmission<P, H>,
     ) -> Result<WebhookMount<P, H, V>, Error>
     where
         P: WebhookProgram + PluginProgram,
@@ -147,7 +146,7 @@ impl PluginHost {
         if !declared {
             return Err(Error::UndeclaredRoute);
         }
-        ingress.mount(config, admission)
+        ingress.mount(config)
     }
 
     fn active<P: PluginProgram>(home: &Home<P>, id: &PluginId) -> Result<InstalledPlugin, Error> {
