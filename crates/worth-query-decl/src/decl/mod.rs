@@ -10,6 +10,7 @@ mod entity;
 mod expression;
 mod extract;
 mod formula;
+mod group;
 mod index;
 mod linked;
 mod read;
@@ -42,11 +43,12 @@ pub use entity::{
 pub use expression::ManualCondition;
 pub use extract::{ExtractFn, ExtractorDecl, RankOrder, WorthExtractor};
 pub use formula::{Formula, FormulaCause, FormulaRead, FormulaRefusal};
+pub use group::{ComponentDecl, ComponentJoin, GroupDecl, WorthSubject};
 pub use index::{ClassChild, IndexDecl, IndexKind, WorthIndex};
 pub use linked::{LinkedInput, WorthLink};
 pub use producer::{
-    Answer, Emits, Evaluation, MemoFootprint, ProducerDecl, Reproducibility, WorthProducer,
-    WorthQuestion, WorthRecipe,
+    Answer, Emits, Evaluation, MemoFootprint, ProducerDecl, Reproducibility, SharedDecl,
+    WorthProducer, WorthQuestion, WorthRecipe, WorthShared,
 };
 pub use projection::WorthProjection;
 pub use query::{

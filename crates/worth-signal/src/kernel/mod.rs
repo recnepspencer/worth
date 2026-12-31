@@ -40,3 +40,12 @@ pub(crate) use window::{ring_catchup, ring_new, ring_push, ring_slot, Ring};
 verus! {
     global size_of usize == 8;
 }
+
+verus_fn! {
+    /// A departing wait belongs to this exact flight and worker.
+    pub(crate) fn unwait(same_flight: bool, same_worker: bool) -> (remove: bool);
+    ensures {
+        remove <==> same_flight && same_worker,
+    }
+    body { same_flight && same_worker }
+}

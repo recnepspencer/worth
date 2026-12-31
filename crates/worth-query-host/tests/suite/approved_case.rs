@@ -6,8 +6,8 @@ use plant::{ask, edit, open, part, part_until, Part, Plan, Plant, Release, Row, 
 use std::{sync::Arc, time::Duration};
 use worth_query_decl::Ability;
 use worth_query_host::{
-    Acted, AnswerRef, ApprovalDiscard, ApprovalOutcome, ApprovalProgress, Error, GateReadiness,
-    Home, ManualClock, RamDisk, RamMedia, ReadinessReason, Run, RunKey, Timestamp,
+    Acted, ApprovalDiscard, ApprovalOutcome, ApprovalProgress, Error, GateReadiness, Home,
+    ManualClock, RamDisk, RamMedia, ReadinessReason, Run, RunKey, Timestamp,
 };
 
 struct Review {
@@ -18,40 +18,44 @@ struct Review {
     voters: [User; 2],
     row: Row,
     plan: Plan,
-    answers: Vec<AnswerRef>,
+    input: Release,
 }
 
 impl Review {
     fn new(with_answers: bool) -> Self {
-        Self::with_evidence(with_answers.then_some(ask))
+        Self::with_evidence(with_answers.then_some(false))
     }
 
-    fn with_evidence(issue: Option<fn(&User, Row) -> AnswerRef>) -> Self {
+    fn with_evidence(links: Option<bool>) -> Self {
         let disk = RamDisk::new();
         let clock = clock();
-        let home = open(&disk, clock.clone(), Vec::new());
+        let home = open(&disk, clock.clone());
         let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
         let voters = ["qa", "safety"].map(|name| {
             home.session(principal(&home, name, &[Ability::Read, Ability::Approve]))
                 .unwrap()
         });
         let row = edit(&owner, |draft| draft.insert(part()));
-        let (home, owner, voters, answers) = if let Some(issue) = issue {
+        let mut input = Release {
+            lot: 8,
+            ..Default::default()
+        };
+        if let Some(links) = links {
             let other = edit(&owner, |draft| {
                 draft.insert(part_until(Some(Timestamp::from_unix_micros(1_000_005))))
             });
-            let answers = vec![ask(&owner, other), issue(&owner, row)];
-            let who = owner.principal();
-            let signers = voters.each_ref().map(User::principal);
-            drop((owner, voters, home));
-            let home = open(&disk, clock.clone(), answers.clone());
-            let owner = home.session(who).unwrap();
-            let voters = signers.map(|id| home.session(id).unwrap());
-            (home, owner, voters, answers)
-        } else {
-            (home, owner, voters, Vec::new())
-        };
-        let plan = owner.preview_action(row.id(), Release { lot: 8 }).unwrap();
+            let limit = ask(&owner, other);
+            input.limit = Some(
+                worth_query_decl::FieldType::from_value(&worth_value::Value::Entity(limit.id()))
+                    .unwrap(),
+            );
+            if links {
+                input.links = Some(plant::ask_links(&owner, row));
+            } else {
+                input.analysis = Some(ask(&owner, row));
+            }
+        }
+        let plan = owner.preview_action(row.id(), input).unwrap();
         Self {
             disk,
             clock,
@@ -60,7 +64,7 @@ impl Review {
             voters,
             row,
             plan,
-            answers,
+            input,
         }
     }
 
@@ -78,7 +82,7 @@ impl Review {
     }
     fn preview(&self) -> Plan {
         self.owner
-            .preview_action(self.row.id(), Release { lot: 8 })
+            .preview_action(self.row.id(), self.input)
             .unwrap()
     }
     fn progress(&self, plan: &Plan) -> ApprovalProgress {
@@ -101,7 +105,7 @@ impl Review {
         self.home.checkpoint().unwrap();
         drop(self.home);
         self.disk.crash();
-        let home = open(&self.disk, self.clock.clone(), self.answers.clone());
+        let home = open(&self.disk, self.clock.clone());
         Self {
             owner: home.session(owner).unwrap(),
             voters: voters.map(|id| home.session(id).unwrap()),
@@ -244,7 +248,7 @@ fn persisted_approval_matches_the_lean_vector() {
         let landed = matches!(r.land(run), Ok(Acted::Executed(..)));
         assert_eq!(landed, r.owner.pin().unwrap().row(r.row).unwrap().released);
         if scenario == 3 {
-            assert_eq!(r.preview().digest(), r.plan.digest());
+            assert!(r.owner.preview_action(r.row.id(), r.input).is_err());
             assert_eq!(
                 r.progress(&r.plan).reason,
                 Some(ReadinessReason::AnswerNotCurrent)
@@ -265,14 +269,17 @@ fn persisted_approval_matches_the_lean_vector() {
 }
 
 #[test]
-fn a_replacement_asking_write_on_the_same_parent_cannot_inherit_a_reference() {
+fn a_different_human_value_on_the_same_asking_row_cannot_inherit_votes() {
     let r = Review::new(true);
     r.approve();
     r.owner
         .history()
         .undo(&r.owner.branch_head().unwrap())
         .unwrap();
-    let _replacement = ask(&r.owner, r.row);
+    assert!(r.owner.preview_action(r.row.id(), r.input).is_err());
+    plant::supply(&r.owner, r.row, r.input.analysis.unwrap(), 8);
+    assert_ne!(r.preview().digest(), r.plan.digest());
+    assert!(!r.progress(&r.plan).met());
     assert!(r.land(Run::Fresh).is_err());
     assert!(!r.owner.pin().unwrap().row(r.row).unwrap().released);
 }
@@ -305,7 +312,7 @@ fn the_installed_case_and_canonical_input_are_required() {
     r.approve();
     let different = r
         .owner
-        .preview_action(r.row.id(), Release { lot: 9 })
+        .preview_action(r.row.id(), Release { lot: 9, ..r.input })
         .unwrap();
     assert_ne!(r.plan.digest(), different.digest());
     assert!(r
@@ -331,7 +338,7 @@ fn a_case_quorum_cannot_authorize_branch_publication() {
     let result = r.owner.preview_branch_action(
         source,
         r.row.id(),
-        Release { lot: 8 },
+        r.input,
         &worth_query_host::BranchIntent::default(),
     );
     assert!(matches!(
@@ -346,14 +353,10 @@ fn a_case_quorum_cannot_authorize_branch_publication() {
 
 #[test]
 fn scope_epoch_or_changed_fold_retires_relation_references_but_keeps_field_references() {
-    let issues = [
-        (ask as fn(&User, Row) -> AnswerRef, false),
-        (plant::ask_links, true),
-    ];
     // A fold reads the whole relation. Either moving the disclosure
     // epoch or changing its answer breaks that reference.
-    for ((issue, retired), joins) in issues.into_iter().flat_map(|of| [(of, false), (of, true)]) {
-        let r = Review::with_evidence(Some(issue));
+    for (retired, joins) in [(false, false), (false, true), (true, false), (true, true)] {
+        let r = Review::with_evidence(Some(retired));
         r.approve();
         assert!(r.progress(&r.plan).met());
         let elsewhere = EDITED_ELSEWHERE[0];
@@ -370,9 +373,9 @@ fn scope_epoch_or_changed_fold_retires_relation_references_but_keeps_field_refer
             edit(&r.owner, |d| d.move_scope(other, elsewhere));
         }
         let r = r.reopen();
-        assert_eq!(r.preview().digest(), r.plan.digest());
         let progress = r.progress(&r.plan);
         if retired {
+            assert_eq!(progress.verdict, GateReadiness::Fail);
             assert_eq!(progress.reason, Some(ReadinessReason::AnswerNotCurrent));
             assert_eq!(
                 r.land(Run::Fresh).unwrap_err().kind(),
@@ -387,4 +390,50 @@ fn scope_epoch_or_changed_fold_retires_relation_references_but_keeps_field_refer
             !retired
         );
     }
+}
+
+#[test]
+fn a_case_automatically_fences_the_answer_inputs_changed_by_the_approved_action() {
+    let r = Review::new(true);
+    r.approve();
+    let r = r.reopen();
+    assert!(r.progress(&r.plan).met());
+    let result = r.owner.act_approved(Run::Fresh, &r.plan, None, |d, _| {
+        d.set(r.row, Part::ANALYSIS, 99)?;
+        d.set(r.row, Part::RELEASED, true)
+    });
+    assert!(
+        matches!(result, Err(Error::Relational(ref e)) if matches!(**e, worth_relational::Error::AskedThenChanged))
+    );
+    r.land(Run::Fresh).and_then(Acted::executed).unwrap();
+}
+
+#[test]
+fn a_decoded_citation_cannot_reveal_an_answer_hidden_from_the_reviewer() {
+    use worth_query_host::GrantTarget;
+    let r = Review::new(true).reopen();
+    let reviewer = super::fixture::entrant(&r.home, "limited");
+    for (name, target) in [
+        ("enter", GrantTarget::Branch(worth_query_host::MAIN)),
+        ("subject", GrantTarget::Entity(r.row.id())),
+    ] {
+        grant(
+            &r.home,
+            (name, reviewer),
+            &[Ability::Read, Ability::Approve],
+            target,
+        );
+    }
+    let reader = r.home.session(reviewer).unwrap();
+    let visible = Release {
+        limit: None,
+        ..r.input
+    };
+    reader.preview_action(r.row.id(), visible).unwrap();
+    assert!(matches!(
+        reader.preview_action(r.row.id(), r.input),
+        Err(Error::NotFound(_))
+    ));
+    assert!(reader.branches().approve(r.plan.proposal()).is_err());
+    assert!(!r.progress(&r.plan).met());
 }

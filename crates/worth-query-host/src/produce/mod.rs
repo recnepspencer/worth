@@ -19,6 +19,7 @@ mod paths;
 mod refusal;
 pub use refusal::{ProducerStop, Unproduced};
 mod settled;
+mod shared;
 pub use paths::{Below, PathStep, Reached};
 mod ranks;
 mod reads;
@@ -87,6 +88,7 @@ struct Order {
 pub(crate) struct ProducerRegistry {
     pub(crate) reductions: crate::schema::reduction::Registry,
     pub(crate) settlement: Arc<crate::schema::Settlement>,
+    shared: shared::Evaluations,
     settled: BTreeMap<&'static str, Install>,
     stages: BTreeMap<&'static str, ranks::Projection>,
     footprints: BTreeMap<TableId, ranks::Binding>,
@@ -303,6 +305,7 @@ impl ProducerRegistry {
             .map(|d| (d.name, (d, aspect_id(d.name, "reduction", 0))))
             .collect();
         let read = reads::Inputs {
+            shared: self.shared_inputs(decl.shared())?,
             reductions,
             manifest: dispatch::Manifest::lower(&manifest, registration.group.is_some()),
             fields: manifest
@@ -592,24 +595,15 @@ impl ProducerRegistry {
                 ));
             };
             if owner != group.owner.table()
-                || program.entity(subject.name()) != Some(subject)
                 || decl.rank().is_some()
                 || !decl.linked_inputs().is_empty()
-                || group.fields.iter().any(|&pos| {
-                    subject
-                        .field_decls()
-                        .get(usize::from(pos))
-                        .is_none_or(|field| {
-                            let shape = field.shape();
-                            shape.is_optional() || !shape.is_key() || !shape.kind().is_ordered()
-                        })
-                })
             {
                 return Err(Error::unsupported(
                     name,
                     "invalid group subject or scheduling contract",
                 ));
             }
+            group.check_fields(subject, program.parts().entities)?;
             let fields = group
                 .fields
                 .iter()
@@ -689,10 +683,7 @@ fn lower_components(
                         "components require co-disclosed links",
                     ));
                 };
-                if owner != parent
-                    || program.entity(name) != Some(&row)
-                    || inputs.links.contains_key(&row.table())
-                {
+                if owner != parent || inputs.links.contains_key(&row.table()) {
                     return Err(Error::unsupported(
                         name,
                         "invalid or repeated component link",

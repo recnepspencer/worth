@@ -9,7 +9,13 @@ use worth_relational::{ActionPlan, CaseReview, ReadView};
 use worth_value::{encode_column, Value};
 
 pub(crate) type CaseProducer = Arc<
-    dyn Fn(&Arc<Core>, &ReadView, ActionPlan, &[Option<Value>], bool) -> Result<CaseReview, Error>
+    dyn Fn(
+            &Arc<Core>,
+            &ReadView,
+            ActionPlan,
+            &[Option<Value>],
+            Option<&mut worth_relational::Tx>,
+        ) -> Result<CaseReview, Error>
         + Send
         + Sync,
 >;
@@ -89,7 +95,7 @@ impl Core {
         view: &ReadView,
         action: ActionPlan,
         slots: &[Option<Value>],
-        check: bool,
+        seal: Option<&mut worth_relational::Tx>,
     ) -> Result<CaseReview, Error> {
         let (_, produce) = self
             .installed
@@ -97,14 +103,14 @@ impl Core {
             .producers
             .get(action.name())
             .ok_or(worth_relational::Error::StalePlan)?;
-        produce(self, view, action, slots, check)
+        produce(self, view, action, slots, seal)
     }
 
     pub(crate) fn refresh_case(
         self: &Arc<Self>,
         view: &ReadView,
         prior: &CaseReview,
-        check: bool,
+        seal: Option<&mut worth_relational::Tx>,
     ) -> Result<CaseReview, Error> {
         let (decl, produce) = self
             .installed
@@ -118,6 +124,6 @@ impl Core {
             prior.action().entity(),
             encode_column(&slots.to_vec())?.as_bytes(),
         )?;
-        produce(self, view, action, slots, check)
+        produce(self, view, action, slots, seal)
     }
 }

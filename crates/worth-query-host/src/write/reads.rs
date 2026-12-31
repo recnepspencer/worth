@@ -10,8 +10,8 @@
 use worth_authz::{Ability, DisclosedOptional, GrantTarget};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
-    Declares, Entity, EntityRef, FieldRef, FieldType, FormulaRead, GroupRef, Query, Reduction,
-    WorthEntity, WorthGroup, WorthQuery, WorthReduction,
+    Declares, Entity, EntityRef, FieldRef, FieldType, FormulaRead, GroupKey, GroupRef, Query,
+    Reduction, WorthEntity, WorthQuery, WorthReduction,
 };
 use worth_relational::{FieldReader, Reader};
 use worth_value::Value;
@@ -85,14 +85,16 @@ impl<P, A> Draft<'_, P, A> {
     ) -> Result<(u64, i128), Error>
     where
         P: Declares<Reduction, R>,
-        R::Group: WorthGroup<Key = (i64,)>,
     {
         let owner = at.owner().id();
         if !self.inner.log.fields.created.contains(&owner) {
             self.inner.view.exists(owner)?;
         }
         let (_, aspect) = self.inner.core.reduction_slot::<R>()?;
-        Ok(self.inner.tx.group_total(aspect, owner, at.key().0)?)
+        Ok(self
+            .inner
+            .tx
+            .group_total(aspect, owner, &at.key().values()?)?)
     }
 
     /// The first page of declared query `query`, run as

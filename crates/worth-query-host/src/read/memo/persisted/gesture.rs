@@ -242,7 +242,7 @@ impl GestureOffer {
         let slot = Slot::of(cached.demand, disclosure.clone());
         let mut saves = Saves::default();
         saves.stage(slot, decl, disclosure, Arc::new(cached));
-        Slot::save(pinned, saves)?;
+        Slot::save(pinned, saves, &pinned.core.admission_work())?;
         disclosure.current(pinned)
     }
 }

@@ -190,7 +190,7 @@ def check_fns(guard: Findings, rel: str, code: str) -> None:
             guard.error(where, f"pub fn `{fn.name}` has {len(fn.args)} positional args (cap {MAX_PUB_ARGS})")
 
 
-RANKED_ATTRIBUTE = re.compile(r"#\s*\[\s*worth\s*\(")
+WORTH_ATTRIBUTE = re.compile(r"#\s*\[\s*worth\s*\(")
 PROJECTION = re.compile(r"\b(?:stage_)?footprint(?:_versioned)?\s*(?:::\s*<[^()]*>)?\s*\(")
 BARE_ALL = re.compile(
     r"(?:return\s+)?(?:Ok\s*\()?\s*(?:\w+\s*::\s*)*Footprint\s*::\s*All"
@@ -214,7 +214,7 @@ def check_ranked_footprints(guard: Findings, rel: str, raw: str) -> None:
     if "stage" not in raw and "Footprint" not in raw:
         return
     code = sanitize(raw)
-    for attr in RANKED_ATTRIBUTE.finditer(code):
+    for attr in WORTH_ATTRIBUTE.finditer(code):
         end = matching(code, attr.end() - 1, "(", ")")
         if any(re.match(r"\s*stage\s*=", arg) for arg in split_top(code[attr.end():end])):
             if rel != "crates/worth-macros/tests/suite/ui/ordered_by_number.rs":
@@ -283,12 +283,44 @@ def written_files(top: pathlib.Path) -> list[pathlib.Path]:
     return sorted(found)
 
 
+@per_file
+def check_answer_contracts(guard: Findings, rel: str, raw: str) -> None:
+    """Answers carry evidence. User-facing job reads require the viewer."""
+    if "answers" not in raw and "JobHost" not in raw:
+        return
+    code = sanitize(raw)
+    for attr in WORTH_ATTRIBUTE.finditer(code):
+        end = matching(code, attr.end() - 1, "(", ")")
+        if not any(re.match(r"\s*answers\s*=", arg) for arg in split_top(code[attr.end():end])):
+            continue
+        row = re.match(r"\s*\]\s*(?:#\s*\[[^]]*\]\s*)*(?:pub(?:\s*\([^)]*\))?\s+)?struct\s+\w+\s*\{", code[end + 1:])
+        if not row:
+            continue
+        start = end + row.end()
+        for field in re.finditer(r"\b\w+_digest\s*:(?!:)", code[start:matching(code, start)]):
+            guard.error(f"{rel}:{line_of(code, start + field.start())}", "stored *_digest field on an answer")
+    for start, end in impl_ranges(code, "JobHost"):
+        public = re.compile(r"\bpub\s+(?:(?:const|async|unsafe)\s+)*fn\s+(?P<name>\w+)")
+        for item in public.finditer(code, start, end):
+            fn = Fn(code, item)
+            signature = code[item.end():fn.body[0] if fn.body else end]
+            # Cancellation authenticates the requester and returns the resulting state.
+            if fn.name == "cancel" and any(re.search(r":\s*PrincipalId\b", arg) for arg in fn.args):
+                continue
+            if not (re.search(r"(?:^|_)(?:status|watch|issued|refusal)(?:_|$)", fn.name)
+                    or re.search(r"\b(?:JobStatus|JobRun|RecordWatch|RefusalOf)\b", signature)):
+                continue
+            if not any(re.search(r":\s*&\s*(?:'\w+\s+)?(?:\w+\s*::\s*)*Session\s*<", arg) for arg in fn.args):
+                guard.error(f"{rel}:{line_of(code, item.start())}", "JobHost status requires a viewer session")
+
+
 class SourceChecks(Findings):
     # -- sources -------------------------------------------------------------
-    def check_ranked_contracts(self, member: str) -> None:
+    def check_member_contracts(self, member: str) -> None:
         for path in self.tree.rust(ROOT / member):
             if "target" not in path.parts:
                 check_ranked_footprints(self, self.rel(path), self.tree.read(path))
+                check_answer_contracts(self, self.rel(path), self.tree.read(path))
 
     def check_crate(self, name: str, crate: pathlib.Path) -> None:
         src_files = self.tree.rust(crate / "src")

@@ -56,6 +56,23 @@ verus_fn! {
 }
 
 verus_fn! {
+    /// A continuation may enter only when neither an earlier checkpoint
+    /// nor the current token reports a stop.
+    pub(crate) fn checkpoint_stop<S: Copy>(held: Option<S>, observed: Option<S>) -> (stop: Option<S>);
+    ensures {
+        stop is None <==> held is None && observed is None,
+        held is Some ==> stop == held,
+        observed is Some ==> stop == latched(held, observed->0),
+    }
+    body {
+        match observed {
+            None => held,
+            Some(cause) => latch(held, cause).0,
+        }
+    }
+}
+
+verus_fn! {
     /// Settles the stop a finished piece `observed`, if any: the new latch,
     /// and the stop that replaces the piece's answer. A piece that observed
     /// none keeps its answer and leaves the latch as it was.

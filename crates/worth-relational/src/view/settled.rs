@@ -87,3 +87,47 @@ impl ReadView {
         )
     }
 }
+
+impl crate::Tx {
+    /// Prepend the unpublished edge to the history cursor. Unlike a merge
+    /// projection, it has its own identity, both parents and effective
+    /// writes, so the ordinary walk compares the destination and its inputs.
+    pub(crate) fn family_view(
+        &self,
+        snapshot: &crate::Snapshot,
+        actor: Audience,
+    ) -> Result<ReadView, Error> {
+        let mut view = ReadView::at(self.schema.clone(), self.base.clone(), actor, None)?;
+        let changes = self.rows.changes()?;
+        let mut head = (*view.head).clone();
+        head.parents = std::iter::once(head.id)
+            .chain(self.advancing.merge_source)
+            .collect();
+        head.clock = self.commit_clock()?;
+        head.branch = self.branch;
+        head.kind = self.kind;
+        head.id = crate::commit_id(&head.parents, head.clock, b"unpublished-family-check");
+        if !keeps_epoch(&self.schema, &changes) {
+            head.relation_epoch = head.id;
+        }
+        head.snapshot = snapshot.clone();
+        head.writes = crate::pages::Spilled::new(
+            changes
+                .iter()
+                .map(|change| crate::CommitWrite {
+                    key: change.key,
+                    phase: change.phase,
+                    restamped: change.before.as_ref().map(|atom| atom.cell())
+                        == change.after.as_ref(),
+                    present: change.after.is_some(),
+                    blobs: Vec::new(),
+                })
+                .collect(),
+        );
+        view.head = Arc::new(head);
+        view.selected = Selected::new(view.head.clone());
+        // No evidence keyed by this private edge may leave the attempt.
+        view.certified = false;
+        Ok(view)
+    }
+}

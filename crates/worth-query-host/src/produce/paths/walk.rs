@@ -151,7 +151,10 @@ pub(super) fn settle_step<W: WorthPathProducer>(
         && declared != terminal
         && !reads.path_target_exists(id)?
     {
-        return row.emit::<W>(reads, None, Err(UndecidedReason::MissingTerminal));
+        // A substitution needs the target as a witness. Without it there
+        // is no disclosable step, just as when the target is hidden.
+        inputs.meter.add(row.stats);
+        return Ok(());
     }
     if let Some(inner) = next {
         if spec.containers.contains(&inner) {

@@ -55,7 +55,8 @@ mod verus_macros;
 
 mod answer;
 pub use answer::{
-    AnswerOrigin, ByJob, Computed, EvidenceRef, Person, QuestionOf, RefusalOf, WorthAnswer,
+    AnswerOrigin, AnswerRef, ByJob, Computed, EvidenceRef, JobAnswered, Person, QuestionOf,
+    RefusalOf, WorthAnswer,
 };
 mod decl;
 mod error;
@@ -64,9 +65,10 @@ mod filter;
 mod fold;
 pub use fold::{FoldDecl, FoldRegistry, FoldSubject, ReaderFold, ReleasedFold, WorthFold};
 mod group;
+pub use decl::{ComponentDecl, ComponentJoin, GroupDecl, WorthSubject};
 pub use group::{
-    ComponentDecl, ComponentEnd, ComponentJoin, ComponentRef, GroupDecl, GroupField, GroupKey,
-    GroupRef, MemberAddress, WorthComponents, WorthGroup, WorthSubject,
+    ComponentEnd, ComponentRef, GroupField, GroupKey, GroupRef, MemberAddress, WorthComponents,
+    WorthGroup,
 };
 mod handles;
 mod invariant;
@@ -86,7 +88,7 @@ mod verdict;
 pub use verdict::{CheckVerdict, Verdict};
 mod reduction;
 pub use decl::ReductionDecl;
-pub use program::SubjectRef;
+pub use program::{SubjectAddress, SubjectRef};
 pub use reduction::{ReductionLeaf, ReductionRegistry, WorthReduction};
 mod summary;
 pub use summary::validate_summary;
@@ -101,11 +103,11 @@ pub use decl::{
     NameField, NamedRef, OneOfDecl, Openness, OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp,
     Permanent, PlatformRecord, ProducerDecl, QueryAuthority, QueryDecl, QueryParam, RankOrder,
     ReachDecl, Read, Reads, RecordAccess, RecordDecl, RecordExpiry, RecordPlacement, RelationDecl,
-    Reproducibility, Reviewed, RowScope, SplitsWith, TopologicalRank, UniqueDecl, WorthAbilities,
-    WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthLink,
-    WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection, WorthQuery,
-    WorthQuestion, WorthReach, WorthRecipe, WorthRecord, WorthRelation, WritableField, Writes,
-    WritesField,
+    Reproducibility, Reviewed, RowScope, SharedDecl, SplitsWith, TopologicalRank, UniqueDecl,
+    WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex,
+    WorthLink, WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection,
+    WorthQuery, WorthQuestion, WorthReach, WorthRecipe, WorthRecord, WorthRelation, WorthShared,
+    WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{
@@ -143,9 +145,9 @@ pub use program::{
     Ranked, Reach, Reaches, ReadAt, ReadSlot, ReadsDeparting, ReadsEarlierField, ReadsField,
     ReadsFold, ReadsIncoming, ReadsLinked, ReadsNames, ReadsOutgoing, ReadsPredecessor,
     ReadsPresence, ReadsReduction, Record, Reduction, Relation, RowWriter, Rule, Scalar, ScopeKind,
-    Settled, SettledDecl, SettledKey, SettledProducer, SettledRef, Targets, Uses, UsesEarlier,
-    ValueRange, WitnessedProducer, WorthCheck, WorthPairProducer, WorthPart, WorthPathProducer,
-    WorthProgram, WorthReadSet, WorthSettledRow,
+    Settled, SettledDecl, SettledKey, SettledProducer, SettledRef, Shares, Targets, Uses,
+    UsesEarlier, ValueRange, WitnessedProducer, WorthCheck, WorthPairProducer, WorthPart,
+    WorthPathProducer, WorthProgram, WorthReadSet, WorthSettledRow,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, OnBroken, RowField, RowSlots, Seal,

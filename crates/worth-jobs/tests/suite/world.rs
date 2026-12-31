@@ -68,6 +68,8 @@ impl From<Vec<u64>> for Wanted {
 pub struct Quote {
     pub number: u64,
     pub wanted: Wanted,
+    #[worth(valid_until)]
+    pub until: Option<Timestamp>,
     #[worth(weak_ref = "a file the quote may name")]
     pub first: Option<EntityRef<Artifact>>,
     #[worth(weak_ref = "a file the quote may name")]
@@ -181,13 +183,36 @@ worth_program! {
     entities: [Quote,Rendering,Scan,Artifact,Restricted,Worker,Field,Tile],
     records: [JobRun],
     queries: [Renderings,Fields,Tiles],
-    actions: [Request, Edit],
+    actions: [Request, Edit, Print],
+    policies: [super::staging_races::Conditional, super::staging_races::OptionalVote, super::staging_races::Reviewed],
     producers: [Briefing, Grid],
     effects: [
         JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>,JobDispatch<Proof>,
         JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>, JobDispatch<Unlimited>,
     ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "desk.print_case")]
+pub struct PrintCase {
+    rendering: worth_query_decl::AnswerRef<Rendering>,
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "desk.print_case_of", evaluation = fresh, required, reads(Rendering::QUOTE), case = PrintCase)]
+pub struct PrintCaseOf;
+
+const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
+    count: std::num::NonZeroU8::MIN,
+    ability: Ability::Approve,
+    distinct_from_authors: true,
+};
+
+#[derive(WorthAction)]
+#[worth(action = "desk.print", writes(Quote::WANTED), quorum = REVIEW, approves = PrintCaseOf)]
+pub struct Print {
+    pub rendering: EntityRef<Rendering>,
 }
 
 pub struct Render;
@@ -249,6 +274,7 @@ impl Hold {
 pub(super) fn checked<P>(builder: HomeBuilder<P>, hold: &Hold) -> HomeBuilder<P>
 where
     P: worth_query_decl::WorthProgram
+        + Declares<worth_query_decl::Action, Print>
         + Declares<worth_query_decl::Entity, Quote>
         + Declares<worth_query_decl::Entity, Artifact>
         + Declares<worth_query_decl::Entity, Restricted>
@@ -260,6 +286,11 @@ where
 {
     let (rendered, scanned, solved) = (hold.clone(), hold.clone(), hold.clone());
     builder
+        .approval_case::<Print>(|reads, _, input| {
+            Ok(reads.case(PrintCase {
+                rendering: reads.answer_ref(input.rendering)?,
+            }))
+        })
         .recipe::<Briefing>(Briefing::evaluate)
         .recipe::<Grid>(Grid::evaluate)
         .admit_answer::<Rendering>(move |brief, pages, parts, work| {
@@ -581,6 +612,7 @@ impl Quote {
         Self {
             number,
             wanted: vec![number, number + 1].into(),
+            until: None,
             first: None,
             second: None,
             sealed: None,
@@ -591,7 +623,11 @@ impl Quote {
 /// The desk's row of `quote`, filed once under everything it says.
 pub(super) fn quoted(session: &Session<Desk>, quote: Quote) -> Test<EntityRef<Quote>> {
     let refs = [quote.first, quote.second].map(|file| file.map(|file| file.id()));
-    let named = (quote.number, quote.sealed.map(|file| file.id()));
+    let named = (
+        quote.number,
+        quote.sealed.map(|file| file.id()),
+        quote.until,
+    );
     let key = format!("{named:?}{refs:?}{:?}", quote.wanted.tiles);
     let row = EntityRef::keyed(SCOPE, key.as_bytes());
     if session.pin()?.exists(row)? {

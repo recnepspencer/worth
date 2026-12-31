@@ -191,6 +191,9 @@ impl Home {
                 let shown = match (&merged, &views) {
                     (Some(tx), Some((view, source))) => {
                         let settled = tx.candidate(None)?;
+                        if let Some(families) = self.shared.families.get() {
+                            families.check(tx, &settled, Some(view.audience()), work)?;
+                        }
                         if let Some(observes) = merge.observes.as_ref()
                             && schema.has_floors()
                             && tx.transition().laws().reconcile.required(covered)
@@ -203,7 +206,13 @@ impl Home {
                         // projection until their authored edges settle.
                         (derived.is_empty() && !unassignable).then_some(shown)
                     }
-                    _ => None,
+                    (Some(tx), None) => {
+                        if let Some(families) = self.shared.families.get() {
+                            families.check(tx, &tx.candidate(None)?, None, work)?;
+                        }
+                        None
+                    }
+                    (None, _) => None,
                 };
                 (
                     conflicts,

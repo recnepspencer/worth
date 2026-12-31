@@ -7,8 +7,8 @@ pub use capabilities::{
     __Used, __UsedQuestion, Departures, Disputes, EarlierPresence, EvaluatesField, Includes,
     Probes, ProbesEarlier, Ranked, Reaches, ReadAt, ReadSlot, ReadsDeparting, ReadsEarlierField,
     ReadsField, ReadsFold, ReadsIncoming, ReadsLinked, ReadsNames, ReadsOutgoing, ReadsPredecessor,
-    ReadsPresence, ReadsReduction, RowWriter, Scalar, SettledProducer, Targets, Uses, UsesEarlier,
-    WorthCheck, WorthReadSet,
+    ReadsPresence, ReadsReduction, RowWriter, Scalar, SettledProducer, Shares, Targets, Uses,
+    UsesEarlier, WorthCheck, WorthReadSet,
 };
 mod assemble;
 mod assembled;
@@ -103,4 +103,4 @@ pub use settled::{
 };
 
 mod address;
-pub use address::SubjectRef;
+pub use address::{SubjectAddress, SubjectRef};

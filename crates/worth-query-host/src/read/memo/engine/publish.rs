@@ -46,8 +46,7 @@ impl Left {
         view: Arc<ReadView>,
         ran: bool,
     ) -> Result<(), Error> {
-        view.collect_selected(cached.deadline_rows.iter().copied())?;
-        cached.reads.collect_output_deadlines(&view)?;
+        view.collect_deadlines(&cached.deadline_sources)?;
         match ran {
             true => self.observed.push(view),
             false => self.relied.push(view),
@@ -108,7 +107,7 @@ impl Default for Children {
 impl Children {
     pub(super) fn include(&mut self, child: &Cached) {
         (self.closure.witnesses).extend(child.witnesses.iter().cloned());
-        (self.closure.deadlines).extend(child.deadline_rows.iter().copied());
+        (self.closure.deadlines).extend(child.deadline_sources.iter().cloned());
     }
 
     pub(super) fn settled(&mut self, child: &Settled) {
@@ -118,7 +117,7 @@ impl Children {
 
     pub(super) fn add_to(mut self, cached: &mut Cached) {
         Arc::make_mut(&mut cached.witnesses).append(&mut self.closure.witnesses);
-        Arc::make_mut(&mut cached.deadline_rows).append(&mut self.closure.deadlines);
+        Arc::make_mut(&mut cached.deadline_sources).append(&mut self.closure.deadlines);
     }
 
     /// `old` as it answers at `commit`, resting on these answers in place of
@@ -127,7 +126,7 @@ impl Children {
         let mut cached = old.at(commit);
         if let Some(direct) = &cached.direct {
             cached.witnesses = Arc::new(direct.witnesses.clone());
-            cached.deadline_rows = Arc::new(direct.deadlines.clone());
+            cached.deadline_sources = Arc::new(direct.deadlines.clone());
         }
         self.add_to(&mut cached);
         cached
@@ -368,7 +367,7 @@ impl Engine<'_> {
             }
         }
         if !saves.is_empty() {
-            Slot::save(pinned, saves)?;
+            Slot::save(pinned, saves, work)?;
             left.release(pinned)?;
         }
         for hit in &left.hits {

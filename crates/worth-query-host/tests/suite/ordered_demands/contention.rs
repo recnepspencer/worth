@@ -93,3 +93,64 @@ fn a_fallback_for_a_cycle_that_can_open_is_not_kept() {
     let stats = s.pin().unwrap();
     assert_eq!(stats.once::<Report>(parent).unwrap(), 0);
 }
+
+#[test]
+fn cancelling_a_waiter_releases_its_worker_before_the_leader_lands() {
+    use crate::suite::fixture::budget;
+    use std::sync::{mpsc, Mutex};
+    use worth_query_host::{CancellationSource, ExecutionStop, Stop};
+    let (started, ready) = mpsc::channel();
+    let (release, go) = mpsc::channel();
+    let go = Mutex::new(go);
+    let (_home, s) = rigged(
+        2,
+        move |_, gauge| {
+            if *gauge == SHARED {
+                started.send(()).unwrap();
+                go.lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(15))
+                    .unwrap();
+            }
+            Ok(7)
+        },
+        summed,
+    );
+    let source = CancellationSource::new();
+    let waiter = s
+        .compute_job(budget(1000, 1 << 20), source.token())
+        .unwrap();
+    let (enter, entered) = mpsc::channel();
+    let (done, completed) = mpsc::channel();
+    thread::scope(|scope| {
+        let leader = scope.spawn(|| s.pin()?.once::<Measure>(SHARED));
+        ready.recv_timeout(Duration::from_secs(10)).unwrap();
+        let session = &s;
+        scope.spawn(move || {
+            let result = waiter.run(|ctx| {
+                enter.send(()).unwrap();
+                ctx.ask::<Measure>(&SHARED)
+            });
+            let stop = result.unwrap_err().interruption();
+            let other = session
+                .pin()
+                .unwrap()
+                .once::<Measure>(Gauge::Key(3))
+                .unwrap();
+            done.send((stop, other)).unwrap();
+        });
+        entered.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(matches!(
+            completed.recv_timeout(Duration::from_millis(100)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+        source.cancel();
+        let outcome = completed.recv_timeout(Duration::from_secs(5));
+        release.send(()).unwrap();
+        assert_eq!(leader.join().unwrap().unwrap(), 7);
+        assert_eq!(
+            outcome.unwrap(),
+            (Some(Stop::Execution(ExecutionStop::Cancelled)), 7)
+        );
+    });
+}

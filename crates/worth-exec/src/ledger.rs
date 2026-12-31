@@ -37,6 +37,21 @@ impl WorkLedger {
         ChargedBytes::new(self.charged_bytes)
     }
 
+    pub(crate) fn recorded(
+        units: u64,
+        span: u64,
+        bytes: ChargedBytes,
+    ) -> Result<Self, crate::Error> {
+        if span > units {
+            return Err(crate::Error::InvalidReading);
+        }
+        Ok(Self {
+            work_units: units,
+            span_units: span,
+            charged_bytes: bytes.get(),
+        })
+    }
+
     pub(crate) fn peak(self, other: Self) -> Self {
         Self::default().plus(
             self.work_units.max(other.work_units),

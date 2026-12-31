@@ -113,8 +113,9 @@ pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{
     reached, AspectChange, AuthorityPosture, CausalField, ClassOwner, DerivedCauseTree,
     DisclosedCommit, DisclosedFields, EdgeChangeKind, EdgeDiff, ExpectedSharingToken, FieldMerge,
-    ImpactReport, LandedEdge, LandedOwner, LandedRow, OrderedRows, OrderedScan, ReadView,
-    RevealAuthorization, RevealRequest, RowDiff, Selector, SelectorSource, StepUp, WatchFootprint,
+    ImpactReport, LandedEdge, LandedOwner, LandedRow, MemoDeadline, OrderedRows, OrderedScan,
+    ReadView, RevealAuthorization, RevealRequest, RowDiff, Selector, SelectorSource, StepUp,
+    WatchFootprint,
 };
 pub use walks::{ReachPlan, ReachProbe, WalkLimit, Walked};
 pub use worth_ptree::Aabb;
@@ -149,9 +150,9 @@ pub use indexes::text_policy;
 pub use kernel::{stands_with, StandingVerdict};
 pub use reader::Reader;
 pub use readings::{
-    AnswerLine, Candidate, CheckedPrefix, EffectEvidence, LineKey, LineSettled, LineStep,
-    PageRoutes, ReadSession, ReadSource, ReadingId, ReadingKey, ReadingLease, Readings,
-    ReadsToCompare, RecipeStamp, RecordedRead, RecordedReads, Standing,
+    AnswerLine, Candidate, CheckedPrefix, EffectEvidence, FamilyCustody, FamilyOwner, LineKey,
+    LineSettled, LineStep, PageRoutes, ReadSession, ReadSource, ReadingId, ReadingKey,
+    ReadingLease, Readings, ReadsToCompare, RecipeStamp, RecordedRead, RecordedReads, Standing,
 };
 pub use regions::RowRegions;
 mod keyed;

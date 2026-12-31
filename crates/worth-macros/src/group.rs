@@ -39,7 +39,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             type Input = #row;
             type Ref = ::worth_query_decl::GroupRef<Self>;
             const GROUP: ::core::option::Option<::worth_query_decl::GroupDecl> = ::core::option::Option::Some(::worth_query_decl::GroupDecl {
-                name: #name, owner: <#owner as ::worth_query_decl::WorthEntity>::ENTITY, fields: &[#(#fields.group_position()),*], components: None
+                name: #name, owner: <#owner as ::worth_query_decl::WorthEntity>::ENTITY, fields: &[#(#fields.group_position()),*], components: ::core::option::Option::None
             });
             fn bind(owner: ::worth_query_decl::EntityId, key: &[::worth_query_decl::Value]) -> ::core::result::Result<Self::Ref, ::worth_query_decl::Error> {
                 ::core::result::Result::Ok(Self::of(::worth_query_decl::EntityRef::new(owner)?, ::worth_query_decl::GroupKey::from_values(key)?))

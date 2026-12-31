@@ -180,13 +180,21 @@ pub(crate) enum Lookup<'a> {
 impl MemoStore {
     /// Serves `key` from the resident entries, leads its flight, or waits,
     /// with the store unlocked, for the thread that does.
-    pub(crate) fn acquire(store: &Mutex<Self>, key: FlightKey) -> Result<Lookup<'_>, Error> {
+    pub(crate) fn acquire<'a>(
+        store: &'a Mutex<Self>,
+        key: FlightKey,
+        cancel: &worth_exec::CancellationToken,
+    ) -> Result<Lookup<'a>, Error> {
         let mut memo = store.lock()?;
         let waiter = std::thread::current().id();
         match memo.flights.join(&key, waiter).map_err(refused)? {
             Joined::Wait(landing) => {
                 drop(memo);
-                Ok(landing.wait().map_or(Lookup::Retry, Lookup::Landed))
+                let answer = landing.wait_cancellable(cancel, || {
+                    let mut memo = store.lock().unwrap_or_else(PoisonError::into_inner);
+                    memo.flights.unwait(&key, waiter, &landing);
+                })?;
+                Ok(answer.map_or(Lookup::Retry, Lookup::Landed))
             }
             Joined::Lead(ticket) => Ok(Lookup::Lead(Leader {
                 store,

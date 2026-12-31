@@ -257,3 +257,131 @@ fn a_check_of_a_group_answers_for_that_group_alone() {
         assert!(matches!(count, Err(Error::NotFound(id)) if id == room.id()));
     }
 }
+
+mod managed_outputs {
+    use super::*;
+    use crate::suite::one_job::AskOnce;
+    use worth_query_decl::WorthComponents;
+    type Inspection = (u64, (bool, bool));
+
+    #[derive(WorthSchema)]
+    #[worth(relation="stock.tied", from=Carton, to=Carton, same_partition, on_delete=detach)]
+    pub struct Tied;
+
+    #[derive(WorthComponents)]
+    #[worth(components="stock.bundle", of=Carton, joined_by(Tied))]
+    pub struct Bundle;
+
+    #[derive(WorthProducer)]
+    #[worth(producer="stock.size", subject=Bundle, output=u64)]
+    pub struct Size;
+
+    #[derive(WorthProducer)]
+    #[worth(producer="stock.ready", subject=Bundle, uses(Size, CheckLot), output=u64)]
+    pub struct Ready;
+
+    #[derive(WorthProducer)]
+    #[worth(producer="stock.inspect", evaluation=fresh, question=EntityRef<Carton>,
+        uses(Size, CheckLot, CheckCost), output=Inspection)]
+    pub struct Inspect;
+
+    #[derive(WorthProducer)]
+    #[worth(producer="stock.only_lot", evaluation=fresh, question=EntityRef<Carton>,
+        reads(Carton::LOT), output=bool)]
+    pub struct OnlyLot;
+
+    #[derive(WorthAction)]
+    #[worth(action = "stock.pack", writes(Room, Carton, Tied))]
+    pub struct Pack {}
+
+    worth_program! {
+        pub struct Packing;
+        name:"stock.packing", entities:[Room, Carton], relations:[Tied], actions:[Pack],
+        reductions:[LotUnits], producers:[Size, CheckLot, CheckCost, Ready, Inspect, OnlyLot],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    }
+
+    #[test]
+    fn settled_and_confined_reads_follow_membership_and_disclosed_verdicts() -> Result<(), Error> {
+        let home = Home::<Packing>::builder(RamMedia::new(&RamDisk::new()), config())
+            .produce::<Size>(|r, bundle| Ok(r.members(&bundle)?.len() as u64))
+            .produce::<CheckLot>(|r, lot| {
+                let (_, units) = r.reduced::<LotUnits>(&lot)?.total().unwrap();
+                Ok(against(FULL_LOT, units.try_into().unwrap()))
+            })
+            .produce::<CheckCost>(|r, room| Ok(Verdict::Proved(r.field(room, Room::COST_CENTS)?)))
+            .produce::<Ready>(|r, bundle| {
+                let size = r.output::<Size>(&bundle)?.unwrap();
+                let lot = ByLot::of(bundle.owner(), (1,));
+                Ok(
+                    if matches!(r.output::<CheckLot>(&lot)?, Some(Verdict::Proved(_))) {
+                        size
+                    } else {
+                        0
+                    },
+                )
+            })
+            .recipe::<OnlyLot>(|r, member| Ok(r.component_of::<Bundle>(*member)?.is_some()))
+            .recipe::<Inspect>(|r, member| {
+                let Some(bundle) = r.component_of::<Bundle>(*member)? else {
+                    return Ok((0, (false, false)));
+                };
+                let size = r.produced::<Size, _>(&bundle)?.unwrap();
+                let lot = ByLot::of(bundle.owner(), (1,));
+                let proved = matches!(r.produced::<CheckLot, _>(&lot)?, Some(Verdict::Proved(_)));
+                assert_eq!(proved, r.check::<CheckLot>(&lot)? == CheckVerdict::Pass);
+                Ok((
+                    size,
+                    (
+                        proved,
+                        r.check::<CheckCost>(bundle.owner())? == CheckVerdict::Pass,
+                    ),
+                ))
+            })
+            .open()?
+            .0;
+        let s = home.session(principal(&home, "packer", OWNER))?;
+        let clerk = home.session(principal(&home, "clerk", VIEWER))?;
+        let ((a, b), _) = s
+            .act::<Pack, _>(Run::Fresh, s.principal(), None, |d| {
+                let owner = d.insert(room(1, None))?;
+                let a = d.insert(carton(owner, 2, 10))?;
+                let b = d.insert(carton(owner, 2, 5))?;
+                d.relate::<Tied>(a, b)?;
+                Ok((a, b))
+            })?
+            .executed()?;
+        let read = |size, ready| -> Result<(), Error> {
+            let pin = s.pin()?;
+            let bundle = pin.component_of::<Bundle>(b)?.unwrap();
+            assert_eq!(
+                pin.produced::<Ready>(&bundle)?,
+                Some(if ready { size } else { 0 })
+            );
+            assert_eq!(pin.once::<Inspect>(b)?, (size, (ready, true)));
+            assert_eq!(clerk.pin()?.once::<Inspect>(b)?, (size, (ready, false)));
+            Ok(())
+        };
+        assert!(matches!(
+            s.pin()?.once::<OnlyLot>(b),
+            Err(Error::OutsideFootprint {
+                reading: "stock.only_lot",
+                row: "stock.bundle"
+            })
+        ));
+        read(2, false)?;
+        s.act::<Pack, _>(Run::Fresh, s.principal(), None, |d| {
+            d.set(a, Carton::LOT, 1)
+        })?
+        .executed()?;
+        read(2, true)?;
+        s.act::<Pack, _>(Run::Fresh, s.principal(), None, |d| {
+            d.unrelate::<Tied>(a, b)
+        })?
+        .executed()?;
+        read(1, true)?;
+        let outside = home.session(entrant(&home, "outsider"))?;
+        assert_eq!(outside.pin()?.once::<Inspect>(b)?, (0, (false, false)));
+        Ok(())
+    }
+}

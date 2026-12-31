@@ -99,7 +99,16 @@ pub(super) fn profile_binding(parts: &worth_query_decl::ProgramParts) -> Option<
         }
     }
     rows.retain(|_, (structural, fields)| *structural || fields.iter().any(|f| f.contains_label()));
-    if rows.is_empty() && parts.folds.is_empty() {
+    let shared: BTreeMap<_, _> = parts
+        .producers
+        .iter()
+        .flat_map(|p| {
+            p.shared()
+                .iter()
+                .map(move |q| ((p.name(), q.input.namespace()), q))
+        })
+        .collect();
+    if rows.is_empty() && parts.folds.is_empty() && shared.is_empty() {
         return None;
     }
     let mut hash = Derivation::new(Domain::Declarations).u64(usize_to_u64(rows.len()));
@@ -134,6 +143,15 @@ pub(super) fn profile_binding(parts: &worth_query_decl::ProgramParts) -> Option<
                 .framed(field.row().as_bytes())
                 .u64(usize_to_u64(field.index()));
         }
+    }
+    for ((reader, name), q) in shared {
+        hash = hash
+            .fixed(b"shared-evaluation-v3")
+            .framed(reader.as_bytes())
+            .framed(name.as_bytes())
+            .u64(u64::from(q.version))
+            .u64(q.input.identity_tag())
+            .u64(q.output.identity_tag());
     }
     let folds: BTreeMap<_, _> = parts.folds.iter().map(|f| (f.name(), f)).collect();
     for (name, fold) in folds {

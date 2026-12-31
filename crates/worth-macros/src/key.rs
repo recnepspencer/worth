@@ -57,7 +57,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     } else {
         (
             quote!(Authored),
-            quote_spanned!(ident.span()=> const _: () = assert!(<#ident as ::worth_query_decl::KeyPart>::HAS_LIFE, "a WorthKey needs an authored EntityRef or life = owner");),
+            quote_spanned!(ident.span()=> const _: () = ::core::assert!(<#ident as ::worth_query_decl::KeyPart>::HAS_LIFE, "a WorthKey needs an authored EntityRef or life = owner");),
         )
     };
     Ok(quote! {
@@ -65,18 +65,18 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         impl ::worth_query_decl::WorthBinaryValue for #ident {
             const FINGERPRINT: ::worth_query_decl::TypeFingerprint = #fingerprint;
             const MIN_WIRE_BYTES: usize = 7 + #name.len();
-            fn encode(&self,out:&mut ::worth_query_decl::ColumnWriter) -> Result<(),::worth_query_decl::ValueError> {
+            fn encode(&self,out:&mut ::worth_query_decl::ColumnWriter) -> ::core::result::Result<(),::worth_query_decl::ValueError> {
                 out.write_tag_u8(1);
                 out.write_opaque(#name.as_bytes(),::worth_query_decl::ColumnWriter::MAX_OPAQUE_BYTES)?;
                 out.write_tag_u16(#version);
                 #(#writes)*
-                Ok(())
+                ::core::result::Result::Ok(())
             }
-            fn decode(input:&mut ::worth_query_decl::ColumnReader<'_>) -> Result<Self,::worth_query_decl::ValueError> {
+            fn decode(input:&mut ::worth_query_decl::ColumnReader<'_>) -> ::core::result::Result<Self,::worth_query_decl::ValueError> {
                 if input.read_tag_u8()? != 1 || input.read_opaque(#name.len())? != #name.as_bytes() || input.read_tag_u16()? != #version {
-                    return Err(::worth_query_decl::ValueError::NonCanonical {reason:"wrong emission key header"});
+                    return ::core::result::Result::Err(::worth_query_decl::ValueError::NonCanonical {reason:"wrong emission key header"});
                 }
-                Ok(Self { #(#reads),* })
+                ::core::result::Result::Ok(Self { #(#reads),* })
             }
         }
         impl ::worth_query_decl::__KeyRecord for #ident {

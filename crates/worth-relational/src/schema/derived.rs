@@ -374,7 +374,11 @@ impl Schema {
 
     /// Whether an action supplies this table’s witness lists.
     pub fn authored_witnesses(&self, table: TableId) -> bool {
-        self.0.authored_witnesses.contains(&table)
+        self.0.authored_witnesses.contains_key(&table)
+    }
+
+    pub(crate) fn answer_subject(&self, table: TableId) -> Option<SchemaAspectId> {
+        self.0.authored_witnesses.get(&table).copied().flatten()
     }
 
     pub fn has_authored_witnesses(&self) -> bool {

@@ -23,8 +23,7 @@ pub enum IndexProbe {
     },
     Group {
         aspect: SchemaAspectId,
-        owner: EntityId,
-        bucket: i64,
+        group: crate::schema::Group,
         seen: (u64, i128),
     },
 }

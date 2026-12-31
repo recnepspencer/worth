@@ -454,3 +454,31 @@ fn topological_rank_crossing_rewrites_only_the_displaced_sparse_pair() {
         assert_eq!(tx.get(id, RANK).unwrap(), Some(vec![Value::UInt(rank)]));
     }
 }
+
+#[test]
+fn topological_binding_refuses_independently_disclosed_edges_and_owners() {
+    const OWNER_LINK: u32 = 77;
+    const BEFORE: u32 = 78;
+    let bind = |identified, to| {
+        let relation = |kind, table| {
+            let link = RelationDecl::new(kind, MEMBER, table);
+            if kind == identified {
+                link.identified_by(TAG)
+            } else {
+                link
+            }
+        };
+        ranked()
+            .table(ITEM)
+            .aspect(AspectDecl::fields(TAG, ITEM, &[FieldPolicy::Open; 2]))
+            .relation(relation(OWNER_LINK, TEAM))
+            .relation(relation(BEFORE, MEMBER))
+            .topological_rank(MEMBER, RANK, OWNER_LINK, &[BEFORE])
+            .build()
+            .map(drop)
+            .map_err(|err| (to, err))
+    };
+    bind(0, "plain").unwrap();
+    let results = [bind(BEFORE, "edge"), bind(OWNER_LINK, "owner")];
+    assert!(results.iter().all(Result::is_err), "{results:?}");
+}

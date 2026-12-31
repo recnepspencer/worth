@@ -1,0 +1,62 @@
+error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisfied
+ --> tests/suite/ui/answer_reference_composite.rs:9:16
+  |
+9 |     pub quote: AnswerRef<Price>,
+  |                ^^^^^^^^^^^^^^^^ the trait `WorthBinaryValue` is not implemented for `AnswerRef<Price>`
+  |
+  = help: the following other types implement trait `WorthBinaryValue`:
+            ()
+            (A, B)
+            Arc<str>
+            BTreeMap<K, V>
+            BTreeSet<T>
+            BlobField<T>
+            BlobRef
+            BoundedString<N>
+          and $N others
+
+error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisfied
+ --> tests/suite/ui/answer_reference_composite.rs:6:10
+  |
+6 | #[derive(WorthBinaryValue)]
+  |          ^^^^^^^^^^^^^^^^ the trait `WorthBinaryValue` is not implemented for `AnswerRef<Price>`
+  |
+  = help: the following other types implement trait `WorthBinaryValue`:
+            ()
+            (A, B)
+            Arc<str>
+            BTreeMap<K, V>
+            BTreeSet<T>
+            BlobField<T>
+            BlobRef
+            BoundedString<N>
+          and $N others
+note: required by a bound in `ColumnWriter::write`
+ --> $WORKSPACE/crates/worth-value/src/codec/column.rs
+  |
+  |     pub fn write<T: WorthBinaryValue>(&mut self, value: &T) -> Result<(), Error> {
+  |                     ^^^^^^^^^^^^^^^^ required by this bound in `ColumnWriter::write`
+  = note: this error originates in the derive macro `WorthBinaryValue` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisfied
+ --> tests/suite/ui/answer_reference_composite.rs:6:10
+  |
+6 | #[derive(WorthBinaryValue)]
+  |          ^^^^^^^^^^^^^^^^ the trait `WorthBinaryValue` is not implemented for `AnswerRef<Price>`
+  |
+  = help: the following other types implement trait `WorthBinaryValue`:
+            ()
+            (A, B)
+            Arc<str>
+            BTreeMap<K, V>
+            BTreeSet<T>
+            BlobField<T>
+            BlobRef
+            BoundedString<N>
+          and $N others
+note: required by a bound in `ColumnReader::<'a>::read`
+ --> $WORKSPACE/crates/worth-value/src/codec/column.rs
+  |
+  |     pub fn read<T: WorthBinaryValue>(&mut self) -> Result<T, Error> {
+  |                    ^^^^^^^^^^^^^^^^ required by this bound in `ColumnReader::<'a>::read`
+  = note: this error originates in the derive macro `WorthBinaryValue` (in Nightly builds, run with -Z macro-backtrace for more info)

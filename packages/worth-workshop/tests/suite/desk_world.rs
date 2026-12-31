@@ -165,6 +165,8 @@ impl World {
             (&identity, &custody, sso),
             leases.open()?,
         )?;
+        // The price gate alone cannot admit a quorum-required webhook.
+        desk.require_distinct_approver()?;
         let publisher = key("publisher")?;
         let sync = install(&desk, &publisher, |k| erp_sync_manifest("erp-sync", k))?;
         let pricing = install(&desk, &publisher, |k| {
@@ -174,7 +176,6 @@ impl World {
             desk.mount_shipments(&sync.installed, sync.connector.key().verifying_key())?;
         let prices =
             desk.mount_prices(&pricing.installed, pricing.connector.key().verifying_key())?;
-        desk.require_distinct_approver()?;
         let buyer_door = desk.buyer_server()?;
         let erp_door = desk.integration_server(&shipments, &prices)?;
         let principal = desk.enroll_buyer(subject(1))?;

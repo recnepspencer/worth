@@ -265,6 +265,7 @@ pub(super) fn bind_topological(
         if owner.from() != table
             || owner.to() != class.owner
             || owner.symmetric()
+            || owner.identified().is_some()
             || catalog.emitted_links.contains_key(&rule.owner)
         {
             return Err(Error::Schema("invalid topological rank owner relation"));
@@ -279,6 +280,7 @@ pub(super) fn bind_topological(
             if edge.from() != table
                 || edge.to() != table
                 || edge.symmetric()
+                || edge.identified().is_some()
                 || catalog.emitted_links.contains_key(&kind)
             {
                 return Err(Error::Schema("invalid topological rank edge relation"));

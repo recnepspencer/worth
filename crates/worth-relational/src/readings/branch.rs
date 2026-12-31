@@ -8,7 +8,7 @@ use worth_signal::{
 };
 
 type ReadingGraph = Graph<RowKey, Held, RowVersion, RowStore, RowRegions>;
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub(super) struct Held(
     Arc<BTreeMap<RowKey, Vec<usize>>>,
     Arc<Vec<(usize, crate::regions::RowRegion)>>,
@@ -36,28 +36,42 @@ impl Held {
         Self(Arc::new(reads.routes()), Arc::new(regions))
     }
 
-    /// History and live installation use identical logical postings and
-    /// box crossings, including the projection of an empty probe.
+    /// History needs only membership. The live graph still keeps the
+    /// individual read indices for targeted comparison.
+    pub(super) fn include(&mut self, reads: &RecordedReads) {
+        let other = Self::recording(reads);
+        Arc::make_mut(&mut self.0).extend(Arc::unwrap_or_clone(other.0));
+        Arc::make_mut(&mut self.1).extend(Arc::unwrap_or_clone(other.1));
+    }
+
+    /// Build the page images once, retaining separate crossing bits for
+    /// the line's own observations and the answers it was given.
     pub(super) fn crossed(
         &self,
+        below: &Self,
         schema: &crate::Schema,
         rows: (&RowSpace, &RowSpace),
         changes: &[RowChange],
-    ) -> Result<bool, Error> {
-        if recorded::changed(changes, rows.1)?
+    ) -> Result<(bool, bool), Error> {
+        let keys = recorded::changed(changes, rows.1)?;
+        let aspects: BTreeSet<_> = self
+            .1
             .iter()
-            .any(|k| self.0.contains_key(k))
-        {
-            return Ok(true);
-        }
-        if self.1.is_empty() {
-            return Ok(false);
-        }
-        let aspects: BTreeSet<_> = self.1.iter().map(|(_, r)| r.lane.aspect()).collect();
-        let images = crate::indexes::reading_crossings(schema, rows, changes, aspects.into_iter())?;
-        Ok(images
-            .iter()
-            .any(|image| self.1.iter().any(|(_, region)| image.crosses(region))))
+            .chain(below.1.iter())
+            .map(|(_, r)| r.lane.aspect())
+            .collect();
+        let images = if aspects.is_empty() {
+            Vec::new()
+        } else {
+            crate::indexes::reading_crossings(schema, rows, changes, aspects.into_iter())?
+        };
+        let hits = |held: &Held| {
+            keys.iter().any(|k| held.0.contains_key(k))
+                || images
+                    .iter()
+                    .any(|image| held.1.iter().any(|(_, region)| image.crosses(region)))
+        };
+        Ok((hits(self), hits(below)))
     }
 }
 
@@ -74,6 +88,9 @@ pub(super) struct Branch {
     positions: BTreeMap<CommitId, u64>,
     history: VecDeque<(u64, CommitId)>,
     pub nodes: BTreeMap<NodeId, Node>,
+    // Across fork boundaries posture and epoch can differ. Retain the
+    // original node order among just this question's candidates.
+    pub by_audience: BTreeMap<AudienceKey, BTreeSet<NodeId>>,
     pub variants: BTreeMap<ReadingKey, VecDeque<NodeId>>,
 }
 pub(super) struct Node {
@@ -151,6 +168,7 @@ impl Branch {
             positions: BTreeMap::from([(head, 0)]),
             history: VecDeque::from([(0, head)]),
             nodes: BTreeMap::new(),
+            by_audience: BTreeMap::new(),
             variants: BTreeMap::new(),
         })
     }
@@ -289,6 +307,13 @@ impl Branch {
                 if parents.is_empty() {
                     self.parents.remove(&child);
                 }
+            }
+        }
+        let audience = node.key.audience_key();
+        if let Some(ids) = self.by_audience.get_mut(&audience) {
+            ids.remove(&id);
+            if ids.is_empty() {
+                self.by_audience.remove(&audience);
             }
         }
         if let Some(list) = self.variants.get_mut(&node.key) {

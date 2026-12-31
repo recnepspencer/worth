@@ -265,7 +265,7 @@ dependencies.
 20 worth-jobs        ← value, decl, host, http, sso
 packages/worth-review-pkg   ← worth-query-decl + worth-query-host only
 packages/worth-workshop     ← decl + host + http + sso + jobs (devtools, tests only)
-packages/fund-workbench     ← (none yet: exact accounting and Monte Carlo risk)
+packages/fund-workbench     ← decl + host + http + jobs (sso, tests only)
 courts/*                    ← tier-2 test crates; no core package may depend on one
 ```
 
@@ -679,10 +679,13 @@ session.act_reviewed::<ApplyBatch, _>(shown.head(), key, subject, proof, |draft|
   bounded by `A: Writes<E>`. `#[worth(writes(..))]` generates exactly those
   impls, so an undeclared write does not compile.
 - **Staged group reads.** `Draft::reduced::<R>(&at)` uses the
-  pin's group address for open signed reductions and returns the count and sum. It requires no write permission on
-  the member type. `Draft::query` still reads the starting head. For a total,
+  pin's group address for signed reductions and returns the count and sum.
+  It requires no write permission on the member type.
+  `Draft::query` still reads the starting head. For a total,
   the spine checks branch entry and owner visibility against committed
-  authority, including both placements after a move. A newly placed owner
+  authority, including both placements after a move. Every reduction input
+  must be observable there before the bucket lookup. Nonnegative floors
+  require open inputs at assembly. A newly placed owner
   requires a negative base lookup and creation authority. A deleted,
   missing or hidden owner yields `NotFound`.
   The draft visits pending keys (including equal writes), deduplicates
@@ -1858,9 +1861,13 @@ branch lands through the same governed fence as a human change:
   certified 12/12. When it needed a missing facade export, the export was
   added to the facade (`worth_sso::{MasterKey, SecretBinding}`,
   `PluginHost::audience`) rather than routed around the firewall.
-  `fund-workbench` is a fund's risk desk. So far it holds only the pure
-  arithmetic: exact ledgers, a deterministic value at risk simulation and
-  the metered check of its answers.
+  `fund-workbench` is a fund's risk desk. Its `FundProgram` settles
+  ranked trades into named lots and cash entries, checks desk limits and
+  prices portfolios with exact FX conversion. Its external `var_worker`
+  runs deterministic Monte Carlo value at risk simulations and returns
+  packed slices over HTTP. The Home meters answer admission for direct
+  and staged jobs. Closing a period requires a reviewed risk signoff,
+  two officer approvals, live quotes and intact hedge references.
 - **`courts/`** holds tier-2 test crates: allocation-counting performance
   gates and the DST court. They install their own global allocator, so the
   core stays `#![forbid(unsafe_code)]`.

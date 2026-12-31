@@ -11,8 +11,8 @@ use crate::schema::answer_aspect;
 use crate::{Error, PinnedSnapshot, PrincipalId, PurposeId, Standing, Work};
 use worth_id::EntityId;
 use worth_query_decl::{
-    encode_atomic, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart, PartKey, Person,
-    Producer, QuestionOf, WorthAnswer, Writes,
+    encode_atomic, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart, JobAnswered, PartKey,
+    Person, Producer, QuestionOf, WorthAnswer, Writes,
 };
 use worth_relational::{MemoWitness, SupplyRight};
 use worth_value::{decode_admitted, BlobRef, DecodeBudget, InlineBytes, Value, ValueKind};
@@ -81,7 +81,7 @@ impl<P, W> Draft<'_, P, W> {
         ))
     }
 
-    /// Evaluate the declared question against this attempt's parent.
+    /// Ask about the action's subject on this attempt's parent.
     /// The final settled candidate must leave its recorded inputs intact.
     pub fn ask<A: WorthAnswer>(&mut self, subject: EntityRef<A::Subject>) -> Result<Asked<A>, Error>
     where
@@ -99,12 +99,7 @@ impl<P, W> Draft<'_, P, W> {
         }
         let observation = self.question_basis()?.observe_question::<A>(subject)?;
         let layout = self.inner.core.lowered.layout(A::ENTITY.table())?;
-        let witnesses: Vec<_> = observation
-            .witnesses
-            .iter()
-            .map(|w| w.entity)
-            .chain([subject.id()])
-            .collect();
+        let witnesses: Vec<_> = observation.witnesses.iter().map(|w| w.entity).collect();
         let key = encode_atomic(&(
             view.commit().to_bytes(),
             (view.branch().get(), subject.id()),
@@ -113,14 +108,17 @@ impl<P, W> Draft<'_, P, W> {
             return Err(Error::ReleaseUnavailable);
         };
         let tx = &mut self.inner.tx;
-        let id = tx
-            .field_writes()
-            .insert_witnessed(layout.table, bytes.as_bytes(), &witnesses)?;
+        let id = tx.field_writes().insert_witnessed(
+            layout.table,
+            bytes.as_bytes(),
+            &witnesses,
+            Some(subject.id()),
+        )?;
         let stamp = layout.aspect_of(1)?;
         let line = view.record_answer_line(
             (id, stamp),
             observation.reads.clone(),
-            observation.deadlines.iter().copied(),
+            &observation.deadlines,
         )?;
         tx.require_answer_line(line.clone(), observation.below.clone());
         let payload = observation.encode(&line, view)?;
@@ -158,9 +156,9 @@ impl<P, W> Draft<'_, P, W> {
     /// Opens the question an external answerer was asked, on the asker's
     /// right to have it answered. Only the holder of the answer's permit can.
     #[doc(hidden)]
-    pub fn supplying<A: WorthAnswer>(
+    pub fn supplying<A: WorthAnswer<Supplier = JobAnswered>>(
         &mut self,
-        _: &A::Supplier,
+        _: &JobAnswered<P>,
         row: EntityRef<A>,
     ) -> Result<Supplying<A>, Error>
     where
@@ -172,9 +170,9 @@ impl<P, W> Draft<'_, P, W> {
 
     /// Binds one upload to its coordinate beneath the answer being supplied.
     #[doc(hidden)]
-    pub fn supply_part<C: FamilyPart>(
+    pub fn supply_part<C: FamilyPart<Permit = JobAnswered>>(
         &mut self,
-        _: &C::Permit,
+        _: &JobAnswered<P>,
         open: &mut Supplying<C::Owner>,
         (key, metadata): (C::Key, C::Metadata),
         ticket: crate::StagedBlobId,
@@ -202,9 +200,9 @@ impl<P, W> Draft<'_, P, W> {
 
     /// Judges the value with everything bound to it, then writes it.
     #[doc(hidden)]
-    pub fn supply_answer<A: WorthAnswer>(
+    pub fn supply_answer<A: WorthAnswer<Supplier = JobAnswered>>(
         &mut self,
-        _: &A::Supplier,
+        _: &JobAnswered<P>,
         open: Supplying<A>,
         value: &A::Value,
         directory: InlineBytes,

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
     decode_atomic, EntityDecl, EntityRef, FieldType, IndexDecl, IndexProbe, LinkedInput, Read,
-    RelationDecl, WorthEntity, WorthIndex, WorthProducer, WorthRelation,
+    RelationDecl, WorthEntity, WorthIndex, WorthRelation, WorthSubject,
 };
 use worth_relational::{DerivedReads, EdgeDirection, ProducerDefect, ProducerStop};
 
@@ -14,6 +14,7 @@ use super::refusal::codec;
 use crate::schema::EntityLayout;
 
 pub(super) struct Inputs {
+    pub(super) shared: super::shared::Evaluations,
     pub(super) reductions:
         BTreeMap<&'static str, (worth_query_decl::ReductionDecl, worth_id::SchemaAspectId)>,
     pub(super) manifest: super::dispatch::Manifest,
@@ -379,26 +380,40 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
     /// Reads another required output from its producing node, even
     /// before its row is written. The same owner and field policies apply
     /// as for a field read. Propagate a pending read with `?`.
-    pub(super) fn output<W: WorthProducer, E: WorthEntity>(
+    pub(super) fn output<W: worth_query_decl::SettledProducer>(
         &mut self,
-        id: EntityRef<E>,
+        subject: impl worth_query_decl::SubjectAddress<Subject = W::Subject>,
+        earlier: bool,
     ) -> Result<Option<W::Output>, ProducerStop> {
-        self.layout(id)?;
+        let (id, group) = subject.subject().map_err(codec)?;
+        let input = <W::Subject as WorthSubject>::Input::ENTITY;
         // Forwarding a display computation must not discard its declared
         // label inputs on the way to an addressing producer.
         let labels = W::PRODUCER.label_fields();
-        if self.inputs.outputs.get(W::NAME) != Some(&(E::ENTITY, std::any::TypeId::of::<W>()))
+        if self.inputs.outputs.get(W::NAME) != Some(&(input, std::any::TypeId::of::<W>()))
             || labels.iter().any(|id| !self.inputs.labels.contains(id))
         {
             return Err(ProducerDefect::Undeclared.into());
         }
         let aspect = crate::schema::aspect_id(W::NAME, "produced", 0);
-        match self
-            .reads
-            .borrow_mut()
-            .produced(id.id(), aspect)?
-            .as_deref()
-        {
+        let id = if let Some((_, key)) = group {
+            let Some(row) = self
+                .reads
+                .borrow_mut()
+                .group_output_subject(aspect, id, key)?
+            else {
+                return Ok(None);
+            };
+            row
+        } else {
+            self.layout(EntityRef::<<W::Subject as WorthSubject>::Input>::new(id).map_err(codec)?)?;
+            id
+        };
+        let mut reads = self.reads.borrow_mut();
+        if earlier {
+            reads.require_earlier(id)?;
+        }
+        match reads.produced(id, aspect)?.as_deref() {
             None => Ok(None),
             Some([value]) => Ok(Some(decode_atomic(value).map_err(codec)?)),
             Some(_) => Err(ProducerDefect::Codec.into()),

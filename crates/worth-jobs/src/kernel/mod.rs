@@ -136,3 +136,22 @@ verus_fn! {
     ensures { ok <==> 0 < held && supplied == held, }
     body { held != 0 && supplied == held }
 }
+
+verus_fn! {
+    /// An approval rule protects every intake only when no publication
+    /// can skip it or satisfy it without a voter.
+    pub(crate) fn mandatory_vote(always: bool, bypassable: bool, needs_vote: bool) -> (required: bool);
+    ensures {
+        required <==> always && !bypassable && needs_vote,
+    }
+    body { always && needs_vote && !bypassable }
+}
+
+verus_fn! {
+    pub(crate) fn quarantine_quorum(required: bool, distinct: bool, mandatory: bool) -> (admit: bool);
+    ensures {
+        required ==> (admit <==> distinct || mandatory),
+        !required ==> admit,
+    }
+    body { !required || distinct || mandatory }
+}

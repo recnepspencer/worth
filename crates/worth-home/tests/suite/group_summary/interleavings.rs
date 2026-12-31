@@ -39,7 +39,7 @@ fn two_tellers_prefix_and_publication_match_the_source_fold() {
         let prefix = [(7, 100), edited];
         if early {
             assert_eq!(
-                left.group_total(SUM, owner, read).unwrap(),
+                left.group_total(SUM, owner, &[Value::Int(read)]).unwrap(),
                 fold(&initial, read)
             );
         }
@@ -48,7 +48,7 @@ fn two_tellers_prefix_and_publication_match_the_source_fold() {
         } else {
             left.put(b, PRICE, vec![Value::Int(-60)]).unwrap();
         }
-        let observed = left.group_total(SUM, owner, read).unwrap();
+        let observed = left.group_total(SUM, owner, &[Value::Int(read)]).unwrap();
         assert_eq!(observed, fold(&prefix, read), "seed {seed}");
         if restore {
             left.put(

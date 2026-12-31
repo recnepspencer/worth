@@ -10,6 +10,7 @@ mod suite {
     mod budgets;
     mod cancellation;
     mod density;
+    mod dues;
     mod exec_vectors;
     mod execution_stops;
     mod feature_waves;

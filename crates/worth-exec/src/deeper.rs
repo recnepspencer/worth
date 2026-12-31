@@ -22,6 +22,7 @@ impl Work {
         R: Send,
         E: From<Error> + Send,
     {
+        self.checkpoint()?;
         let (spawner, policy, allowance) = (self.spawner(), self.policy(), self.remaining());
         let continuation = self.lease().continuation();
         let ran = thread::scope(|scope| {

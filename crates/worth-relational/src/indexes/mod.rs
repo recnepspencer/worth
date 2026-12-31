@@ -72,6 +72,7 @@ enum IndexSlot {
 #[derive(Clone, Copy)]
 pub(crate) struct IndexedChange<'a> {
     pub(crate) owners: [Option<worth_id::EntityId>; 2],
+    pub(crate) deadlines: [Option<i64>; 2],
     pub(crate) key: &'a RowKey,
     pub(crate) before: Option<&'a [Value]>,
     pub(crate) after: Option<&'a [Value]>,
@@ -247,8 +248,8 @@ impl IndexSet {
             IndexDecl::Reduction { aspect, unit, .. } => {
                 IndexSlot::Reduction(Arc::new(ReductionSlot::new(
                     ReductionSlot::binding(schema, position, aspect, unit)?,
-                    None,
-                    None,
+                    (None, None),
+                    Vec::new(),
                 )))
             }
             IndexDecl::Ordered { .. } => empty.ordered(pages),

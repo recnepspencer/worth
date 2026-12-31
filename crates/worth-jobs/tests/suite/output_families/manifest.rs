@@ -199,3 +199,194 @@ fn an_ill_typed_payload_publishes_no_part_of_its_answer() -> Test {
     assert!(reader.pin()?.query_all(Tiles)?.is_empty());
     Ok(())
 }
+
+#[test]
+fn picking_only_a_release_cannot_strip_a_current_family() -> Test {
+    let s = Staging::new()?;
+    let (token, packs) = stage(&s, &[1, 2], 2)?;
+    let id = publish(&s, token, packs)?;
+    let writer = s.session(s.w.people.ana)?;
+    let quote = writer.pin()?.view(id)?;
+    let fork = crate::suite::staging_world::feature(&s)?;
+    writer.branches().switch(fork)?;
+    writer
+        .act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+            d.set(quote, Quote::WANTED, vec![3].into())
+        })?
+        .executed()?;
+    writer
+        .try_act::<Edit, _, Error>(Run::Fresh, quote.id(), None, |d| release_parts(d, id, &[1]))?
+        .executed()?;
+    let release = writer.branch_head()?.head();
+    writer.branches().switch(worth_query_host::MAIN)?;
+    let before = writer.branch_head()?;
+    let result = writer.branches().cherry_pick(release);
+    assert_eq!(
+        result
+            .err()
+            .ok_or("release landed on current family")?
+            .kind(),
+        worth_query_host::RefusalKind::StalePlan
+    );
+    assert_eq!(writer.branch_head()?, before);
+    assert_eq!(solved(&writer)?, [id]);
+    require_family(&writer.pin()?, id)?;
+
+    // The fork restores the input, so its net change only removes a tile.
+    // Force a three-way merge onto a target whose question still stands.
+    writer.branches().switch(fork)?;
+    writer
+        .act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+            d.set(quote, Quote::WANTED, vec![1, 2].into())
+        })?
+        .executed()?;
+    writer.branches().switch(worth_query_host::MAIN)?;
+    s.grant_main(s.w.people.ana, "merge", &[worth_query_host::Ability::Merge])?;
+    crate::suite::world::quoted(&writer, Quote::of(8))?;
+    let before = writer.branch_head()?;
+    let review = writer.branches().review(fork);
+    assert_eq!(
+        review.err().ok_or("review cleared a current tile")?.kind(),
+        worth_query_host::RefusalKind::StalePlan
+    );
+    assert!(writer.branches().merge_branch(fork, None, None).is_err());
+    assert_eq!(writer.branch_head()?, before);
+    require_family(&writer.pin()?, id)?;
+
+    // The same release is legal once this destination retires the owner.
+    writer
+        .act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+            d.set(quote, Quote::WANTED, vec![4].into())
+        })?
+        .executed()?;
+    writer.branches().cherry_pick(release)?;
+    let pin = writer.pin()?;
+    assert!(pin.row(pin.part_ref::<Tile>(id, 1)?)?.data.is_none());
+    assert!(pin.row(pin.part_ref::<Tile>(id, 2)?)?.data.is_some());
+    Ok(())
+}
+
+#[test]
+fn a_merge_can_retire_an_answer_and_release_its_tile_together() -> Test {
+    let s = Staging::new()?;
+    let (token, packs) = stage(&s, &[1, 2], 2)?;
+    let id = publish(&s, token, packs)?;
+    let writer = s.session(s.w.people.ana)?;
+    let quote = writer.pin()?.view(id)?;
+    let fork = crate::suite::staging_world::feature(&s)?;
+    writer.branches().switch(fork)?;
+    writer
+        .act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+            d.set(quote, Quote::WANTED, vec![3].into())
+        })?
+        .executed()?;
+    writer
+        .try_act::<Edit, _, Error>(Run::Fresh, quote.id(), None, |d| release_parts(d, id, &[1]))?
+        .executed()?;
+    writer.branches().switch(worth_query_host::MAIN)?;
+    s.grant_main(s.w.people.ana, "merge", &[worth_query_host::Ability::Merge])?;
+    crate::suite::world::quoted(&writer, Quote::of(8))?;
+    require_family(&writer.pin()?, id)?;
+    writer.branches().review(fork)?;
+    writer.branches().merge_branch(fork, None, None)?;
+    let pin = writer.pin()?;
+    assert!(matches!(
+        pin.standing(id)?,
+        Some(worth_query_host::Standing::Retired(_))
+    ));
+    assert!(pin.row(pin.part_ref::<Tile>(id, 1)?)?.data.is_none());
+    assert!(pin.row(pin.part_ref::<Tile>(id, 2)?)?.data.is_some());
+    Ok(())
+}
+
+#[test]
+fn reverting_publication_restores_the_open_question_without_its_tiles() -> Test {
+    let s = Staging::new()?;
+    let (token, packs) = stage(&s, &[1, 2], 2)?;
+    let id = publish(&s, token, packs)?;
+    let writer = s.session(s.w.people.ana)?;
+    let published = writer.branch_head()?.head();
+    let before = writer.pin()?;
+    require_family(&before, id)?;
+    assert_eq!(before.query_all(Tiles)?.len(), 2);
+    writer.branches().revert_commit(published)?;
+    let reverted = writer.pin()?;
+    assert!(matches!(
+        reverted.standing(id)?,
+        Some(worth_query_host::Standing::Open)
+    ));
+    assert!(reverted.query_all(Tiles)?.is_empty());
+    assert!(matches!(reverted.manifest(id), Err(Error::PartUnavailable)));
+    require_family(&before, id)?;
+    Ok(())
+}
+
+#[test]
+fn reverting_publication_after_an_input_edit_withdraws_the_retired_family() -> Test {
+    let s = Staging::new()?;
+    let (token, packs) = stage(&s, &[1, 2], 2)?;
+    let id = publish(&s, token, packs)?;
+    let writer = s.session(s.w.people.ana)?;
+    let published = writer.branch_head()?.head();
+    let quote = writer.pin()?.view(id)?;
+    writer
+        .act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+            d.set(quote, Quote::WANTED, vec![3].into())
+        })?
+        .executed()?;
+    let before = writer.pin()?;
+    assert!(matches!(
+        before.standing(id)?,
+        Some(super::Standing::Retired(answer)) if answer.historical() == Some(&true)
+    ));
+    assert_eq!(before.query_all(Tiles)?.len(), 2);
+    writer.branches().revert_commit(published)?;
+    let reverted = writer.pin()?;
+    assert!(matches!(
+        reverted.standing(id)?,
+        Some(super::Standing::Retired(answer)) if answer.historical().is_none()
+    ));
+    assert_eq!(reverted.row(quote)?.wanted.tiles, [3]);
+    assert!(reverted.query_all(Tiles)?.is_empty());
+    assert!(matches!(reverted.manifest(id), Err(Error::PartUnavailable)));
+    Ok(())
+}
+
+#[test]
+fn reverting_publication_after_the_deadline_withdraws_the_expired_family() -> Test {
+    let s = Staging::new()?;
+    let deadline =
+        s.w.home
+            .clock()?
+            .checked_add_whole_micros(std::time::Duration::from_secs(1))?;
+    let quote = Quote {
+        until: Some(deadline),
+        ..Quote::of(1)
+    };
+    let leases = s.attempted::<Solve>([quote], s.w.workload(), 3)?;
+    let jobs = &s.w.jobs;
+    let token = jobs.verify(leases.first().ok_or("no lease")?)?;
+    let pack = jobs.upload::<Solve>(&token, &wire(&[1, 2])?)?.0;
+    let id = publish(&s, token, vec![pack])?;
+    let writer = s.session(s.w.people.ana)?;
+    let published = writer.branch_head()?.head();
+    require_family(&writer.pin()?, id)?;
+    s.w.advance(std::time::Duration::from_secs(2))?;
+    let before = writer.pin()?;
+    assert!(matches!(
+        before.standing(id)?,
+        Some(super::Standing::Expired { at }) if at == deadline
+    ));
+    assert_eq!(before.query_all(Tiles)?.len(), 2);
+    assert!(before.answer_family(id)?.is_some());
+    writer.branches().revert_commit(published)?;
+    let reverted = writer.pin()?;
+    assert!(matches!(
+        reverted.standing(id)?,
+        Some(super::Standing::Expired { at }) if at == deadline
+    ));
+    assert!(reverted.answer_family(id)?.is_none());
+    assert!(reverted.query_all(Tiles)?.is_empty());
+    assert!(matches!(reverted.manifest(id), Err(Error::PartUnavailable)));
+    Ok(())
+}

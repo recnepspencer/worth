@@ -1,19 +1,17 @@
 //! A field, a negative point lookup and an empty region, recorded by a
 //! installed recipe. No reconstructed write lists or mock comparisons.
 use super::fixture::{budget, clock, config_at, grant, principal, EDITED_ELSEWHERE, OWNER, SCOPE};
-use crate::suite::one_job::{on_pin, taken};
 use std::sync::Arc;
 use std::time::Duration;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, EntityRef, ExactSum, FoldLaw, NoRefusal,
-    Producer, RebacPolicy, Reduced, SpatialBox, Timestamp, WorthAction, WorthBinaryValue,
-    WorthFold, WorthMultikeyIndex, WorthProducer, WorthQuestion, WorthRecipe, WorthSchema,
+    worth_program, BranchAuthorization, Declares, Entity, EntityRef, EvidenceRef, ExactSum,
+    FoldLaw, Producer, RebacPolicy, Reduced, SpatialBox, Timestamp, WorthAction, WorthAnswer,
+    WorthFold, WorthMultikeyIndex, WorthProducer, WorthSchema,
 };
 use worth_query_host::Stop;
 use worth_query_host::{
-    Acted, AnswerLine, CancellationSource, Draft, EntityId, Error, ExecutionStop, GrantTarget,
-    Home, IndexProbe, ManualClock, PinnedSnapshot, RamDisk, RamMedia, Run, Session,
-    StandingVerdict, MAIN,
+    Acted, CancellationSource, Draft, Error, ExecutionStop, GrantTarget, Home, IndexProbe,
+    ManualClock, RamDisk, RamMedia, Run, Session, Standing, StandingVerdict, MAIN,
 };
 use StandingVerdict::{Current, Expired, ForeignLine, Retired};
 
@@ -25,32 +23,55 @@ pub struct Part {
     area: SpatialBox<2>,
     #[worth(valid_until)]
     until: Timestamp,
-    result: u64,
-    evidence: [u8; 32],
 }
 
 #[derive(WorthMultikeyIndex)]
 #[worth(index = "inspection.nearby", on = Part, spatial(area))]
 pub struct Nearby;
 
-/// The length of a part, asked of it `alone` or once nothing is found
-/// beside it.
-#[derive(Clone, Copy, WorthBinaryValue)]
-#[worth(namespace = "inspection.length_of")]
-pub struct LengthOf {
-    part: Row,
-    alone: bool,
+#[derive(WorthSchema)]
+#[worth(entity = "inspection.measurement", answers = Measure)]
+pub struct Measurement {
+    pub part: EntityRef<Part>,
+    #[worth(evidence)]
+    pub asked: EvidenceRef<Measure>,
+    #[worth(answer)]
+    pub result: Option<u64>,
 }
 
-impl WorthQuestion for LengthOf {
-    fn about(&self) -> Option<EntityId> {
-        Some(self.part.id())
-    }
+#[derive(WorthSchema)]
+#[worth(entity = "inspection.connections", answers = Links)]
+pub struct Connections {
+    pub part: EntityRef<Part>,
+    #[worth(evidence)]
+    pub asked: EvidenceRef<Links>,
+    #[worth(answer)]
+    pub result: Option<u64>,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "inspection.measure", evaluation = fresh, question = LengthOf, output = u64, reads(Part::{LENGTH, AREA}), memo(Part::LENGTH, Part::AREA), probes(Nearby), publishes = Part::EVIDENCE)]
+#[worth(producer = "inspection.measure", evaluation = fresh, question = EntityRef<Part>, output = u64, reads(Part::{LENGTH, AREA}), memo(Part::LENGTH, Part::AREA), probes(Nearby))]
 pub struct Measure;
+
+#[derive(WorthSchema)]
+#[worth(entity = "inspection.batch")]
+pub struct Batch {
+    count: u64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "inspection.batch_measurement", answers = BatchLength)]
+pub struct BatchMeasurement {
+    pub batch: EntityRef<Batch>,
+    #[worth(evidence)]
+    pub asked: EvidenceRef<BatchLength>,
+    #[worth(answer)]
+    pub result: Option<u64>,
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "inspection.batch_length", evaluation = fresh, question = EntityRef<Batch>, output = u64, reads(Batch::COUNT), memo(Batch::COUNT), uses(Measure))]
+pub struct BatchLength;
 
 /// Reading a relation also observes its ends, so they live apart from the
 /// part that stores the evidence.
@@ -75,16 +96,19 @@ impl FoldLaw for Joined {
 
 /// Reads every link, none of which joins a part.
 #[derive(WorthProducer)]
-#[worth(producer = "inspection.links", evaluation = fresh, question = EntityRef<Part>, output = u64, folds(Joined), publishes = Part::EVIDENCE)]
+#[worth(producer = "inspection.links", evaluation = fresh, question = EntityRef<Part>, output = u64, reads(Part::LENGTH), folds(Joined))]
 pub struct Links;
 
 #[derive(WorthAction)]
-#[worth(action = "inspection.edit", writes(Part))]
+#[worth(
+    action = "inspection.edit",
+    writes(Part, Measurement, Connections, Batch, BatchMeasurement)
+)]
 pub struct Edit {}
 
 worth_program! {
     pub struct Inspection;
-    name: "inspection", entities: [Part, Station], relations: [Link], indexes: [Nearby], folds: [Joined], actions: [Edit], producers: [Measure, Links],
+    name: "inspection", entities: [Part, Station, Measurement, Connections, Batch, BatchMeasurement], relations: [Link], indexes: [Nearby], folds: [Joined], actions: [Edit], producers: [Measure, Links, BatchLength],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -101,8 +125,6 @@ fn part() -> Part {
         color: 0,
         area: area(8.),
         until: Timestamp::from_unix_micros(1_000_002),
-        result: 0,
-        evidence: [0; 32],
     }
 }
 
@@ -116,12 +138,21 @@ fn edit<T>(s: &Editor, f: impl FnMut(&mut Draft<'_, Inspection, Edit>) -> Result
 fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Home<Inspection> {
     Home::builder(RamMedia::new(disk), config_at(time))
         .recipe::<Measure>(|c, asked| {
-            if !asked.alone {
+            {
                 assert!(!c.exists(Row::keyed(SCOPE, b"missing"))?);
                 let beside = IndexProbe::overlapping(area(0.)).map_err(Error::from)?;
                 assert!(c.probe_ids::<Nearby>(&beside)?.is_empty());
             }
-            Ok(c.field(asked.part, Part::LENGTH)?.present().unwrap())
+            Ok(c.field(*asked, Part::LENGTH)?.present().unwrap())
+        })
+        .recipe::<BatchLength>(|c, batch| {
+            let mut total = 0;
+            let count = c.field(*batch, Batch::COUNT)?.present().unwrap();
+            for index in 0..count {
+                let part = Row::keyed(SCOPE, &index.to_le_bytes());
+                total += crate::suite::one_job::answered(c.ask::<Measure>(&part)?);
+            }
+            Ok(total)
         })
         .recipe::<Links>(|c, _| {
             let nowhere = EntityRef::<Station>::keyed(SCOPE, b"nowhere");
@@ -141,45 +172,43 @@ fn world(disk: &RamDisk, time: Arc<ManualClock>) -> (Home<Inspection>, Editor, R
     (home, s, row)
 }
 
-fn record(pin: &PinnedSnapshot<Inspection>, part: Row) -> (u64, AnswerLine) {
-    recorded::<Measure>(pin, &LengthOf { part, alone: false })
+fn ask(s: &Editor, row: Row) -> EntityRef<Measurement> {
+    s.act::<Edit, _>(Run::Fresh, row.id(), None, |d| {
+        Ok(d.ask::<Measurement>(row)?.row())
+    })
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
 }
 
-fn recorded<W: WorthRecipe<Output = u64, Refusal = NoRefusal>>(
-    pin: &PinnedSnapshot<Inspection>,
-    question: &W::Question,
-) -> (u64, AnswerLine)
-where
-    Inspection: Declares<Producer, W>,
-{
-    let (answer, line) = on_pin(pin, |job| job.record_answer_line::<W>(question)).unwrap();
-    (taken(answer), line)
-}
-
-fn publish(s: &Editor, row: Row, result: u64, line: &AnswerLine) {
-    edit(s, |d| {
-        d.set(row, Part::RESULT, result)?;
-        d.set(row, Part::EVIDENCE, line.evidence_stamp())
-    });
-}
-
-fn ask(s: &Editor, row: Row) -> AnswerLine {
-    let (result, line) = record(&s.pin().unwrap(), row);
-    publish(s, row, result, &line);
-    line
-}
-
-fn check(s: &Editor, line: &mut AnswerLine, units: u64) -> Result<(StandingVerdict, u64), Error> {
+fn check(
+    s: &Editor,
+    line: EntityRef<Measurement>,
+    units: u64,
+) -> Result<(StandingVerdict, u64), Error> {
     s.compute_job(budget(units, 1 << 24), CancellationSource::new().token())?
         .run(|ctx| {
-            let result = ctx.snapshot().answer_standing(line, ctx.work())?;
+            let result = classify(ctx.snapshot().standing_with(line, ctx.work())?);
             Ok((result, ctx.work().ledger().work_units()))
         })
         .map(|(answer, _)| answer)
 }
 
-fn verdict(s: &Editor, line: &mut AnswerLine) -> StandingVerdict {
-    check(s, line, 1_000_000).unwrap().0
+fn classify<A: WorthAnswer>(answer: Option<Standing<'_, A>>) -> StandingVerdict {
+    match answer {
+        Some(Standing::Current(_)) => Current,
+        Some(Standing::Expired { .. }) => Expired,
+        Some(Standing::Retired(_)) => Retired,
+        Some(Standing::Open) => panic!("computed value missing"),
+        None => ForeignLine,
+    }
+}
+
+fn verdict<A: WorthAnswer>(s: &Editor, line: EntityRef<A>) -> StandingVerdict
+where
+    Inspection: Declares<Entity, A> + Declares<Producer, A::Question>,
+{
+    classify(s.pin().unwrap().standing(line).unwrap())
 }
 
 #[test]
@@ -187,35 +216,32 @@ fn revert_preserves_retirement_across_checkpoint_crash_and_cold_pages() {
     let disk = RamDisk::new();
     let (home, s, row) = world(&disk, clock());
     let who = s.principal();
-    let basis = s.pin().unwrap().commit();
-    let mut line = ask(&s, row);
-    assert_eq!(verdict(&s, &mut line), Current);
+
+    let line = ask(&s, row);
+    assert_eq!(verdict(&s, line), Current);
     edit(&s, |d| d.set(row, Part::LENGTH, 9));
     let changed = s.pin().unwrap().commit();
-    assert_eq!(verdict(&s, &mut line), Retired);
+    assert_eq!(verdict(&s, line), Retired);
     s.history().undo(&s.branch_head().unwrap()).unwrap();
-    assert_eq!(verdict(&s, &mut line), Current);
+    assert_eq!(verdict(&s, line), Current);
     s.history().redo(&s.branch_head().unwrap()).unwrap();
-    assert_eq!(verdict(&s, &mut line), Retired);
+    assert_eq!(verdict(&s, line), Retired);
     home.checkpoint().unwrap();
     s.branches().revert_commit(changed).unwrap();
     assert_eq!(s.pin().unwrap().row(row).unwrap().length, 7);
-    assert_eq!(verdict(&s, &mut line), Retired);
-    line.evict();
-    assert_eq!(verdict(&s, &mut line), Retired);
-    drop((line, s, home));
+    assert_eq!(verdict(&s, line), Retired);
+    drop((s, home));
     disk.crash();
     let home = open(&disk, clock());
     let s = home.session(who).unwrap();
-    let (_, mut line) = record(&s.pin_at(basis).unwrap(), row);
     assert_eq!(s.pin().unwrap().row(row).unwrap().length, 7);
-    assert_eq!(verdict(&s, &mut line), Retired);
+    assert_eq!(verdict(&s, line), Retired);
 }
 
 #[test]
 fn a_checked_prefix_saves_work_and_a_refusal_never_advances_it() {
     let (home, s, row) = world(&RamDisk::new(), clock());
-    let mut line = ask(&s, row);
+    let line = ask(&s, row);
     let count = if std::env::var_os("WORTH_LONG_HISTORY").is_some() {
         50_000
     } else {
@@ -226,7 +252,7 @@ fn a_checked_prefix_saves_work_and_a_refusal_never_advances_it() {
     }
     home.checkpoint().unwrap();
     assert_eq!(
-        check(&s, &mut line, 12).unwrap_err().interruption(),
+        check(&s, line, 12).unwrap_err().interruption(),
         Some(Stop::Execution(ExecutionStop::BudgetExceeded))
     );
     let cancel = CancellationSource::new();
@@ -236,19 +262,17 @@ fn a_checked_prefix_saves_work_and_a_refusal_never_advances_it() {
     let error = job
         .run(|ctx| {
             cancel.cancel();
-            ctx.snapshot().answer_standing(&mut line, ctx.work())
+            ctx.snapshot().standing_with(line, ctx.work()).map(classify)
         })
         .unwrap_err();
     assert_eq!(
         error.interruption(),
         Some(Stop::Execution(ExecutionStop::Cancelled))
     );
-    let (state, cold) = check(&s, &mut line, 1_000_000).unwrap();
+    let (state, cold) = check(&s, line, 1_000_000).unwrap();
     assert_eq!(state, Current);
     assert!(cold > count);
-    assert_eq!(check(&s, &mut line, 1).unwrap(), (Current, 1));
-    line.evict();
-    assert_eq!(check(&s, &mut line, 1_000_000).unwrap(), (Current, cold));
+    assert_eq!(check(&s, line, 1).unwrap(), (Current, 1));
 }
 
 #[test]
@@ -256,7 +280,7 @@ fn the_source_history_matters_even_when_the_merge_agrees_with_both_heads() {
     let (_home, s, row) = world(&RamDisk::new(), clock());
     let source = s.branches().create("source").unwrap();
     s.branches().switch(source).unwrap();
-    let mut line = ask(&s, row);
+    let line = ask(&s, row);
     edit(&s, |d| d.set(row, Part::LENGTH, 9));
     edit(&s, |d| d.set(row, Part::LENGTH, 7));
     s.branches().switch(MAIN).unwrap();
@@ -265,7 +289,7 @@ fn the_source_history_matters_even_when_the_merge_agrees_with_both_heads() {
     s.branches()
         .merge_branch(source, Some(review.digest()), None)
         .unwrap();
-    assert_eq!(verdict(&s, &mut line), Retired);
+    assert_eq!(verdict(&s, line), Retired);
 }
 
 #[test]
@@ -274,14 +298,14 @@ fn the_clock_floor_expires_an_unprojected_deadline_on_reopen() {
     let time = clock();
     let (home, s, row) = world(&disk, time.clone());
     let who = s.principal();
-    let mut line = ask(&s, row);
+    let line = ask(&s, row);
     time.advance(Duration::from_micros(2)).unwrap();
-    assert_eq!(verdict(&s, &mut line), Expired);
+    assert_eq!(verdict(&s, line), Expired);
     edit(&s, |d| d.set(row, Part::COLOR, 4));
     drop((s, home));
     disk.crash();
     let home = open(&disk, clock());
-    assert_eq!(verdict(&home.session(who).unwrap(), &mut line), Expired);
+    assert_eq!(verdict(&home.session(who).unwrap(), line), Expired);
 }
 
 fn merged(source_asks: bool, change: bool) -> StandingVerdict {
@@ -290,7 +314,7 @@ fn merged(source_asks: bool, change: bool) -> StandingVerdict {
     if source_asks {
         s.branches().switch(other).unwrap();
     }
-    let mut line = ask(&s, row);
+    let line = ask(&s, row);
     s.branches()
         .switch(if source_asks { MAIN } else { other })
         .unwrap();
@@ -307,9 +331,8 @@ fn merged(source_asks: bool, change: bool) -> StandingVerdict {
         .merge_branch(other, Some(review.digest()), None)
         .unwrap();
     let pin = s.pin().unwrap();
-    assert_eq!(pin.row(row).unwrap().result, 7);
-    assert_eq!(pin.why_changed(row, Part::EVIDENCE, 2).unwrap().len(), 2);
-    verdict(&s, &mut line)
+    assert_eq!(pin.view(line).unwrap(), row);
+    verdict(&s, line)
 }
 
 #[test]
@@ -317,34 +340,35 @@ fn persisted_lines_match_the_lean_vector() {
     let mut seen = Vec::new();
     let (_home, s, row) = world(&RamDisk::new(), clock());
     let foreign = s.branches().create("elsewhere").unwrap();
-    let mut line = ask(&s, row);
+    let line = ask(&s, row);
     let asking = s.pin().unwrap().commit();
-    seen.push(verdict(&s, &mut line));
+    seen.push(verdict(&s, line));
     edit(&s, |d| d.set(row, Part::COLOR, 1));
     edit(&s, |d| d.set(row, Part::AREA, area(4.)));
-    seen.push(verdict(&s, &mut line));
+    seen.push(verdict(&s, line));
     edit(&s, |d| d.set(row, Part::LENGTH, 8));
     edit(&s, |d| d.set(row, Part::LENGTH, 7));
-    seen.push(verdict(&s, &mut line));
-    line.evict();
-    seen.push(verdict(&s, &mut line));
+    seen.push(verdict(&s, line));
+    // A fresh reader has no checked prefix for this line.
+    let reader = _home.session(principal(&_home, "reader", OWNER)).unwrap();
+    seen.push(verdict(&reader, line));
     s.branches().switch(foreign).unwrap();
     s.branches().cherry_pick(asking).unwrap();
-    assert_eq!(s.pin().unwrap().row(row).unwrap().result, 7);
-    seen.push(verdict(&s, &mut line));
+    assert_eq!(s.pin().unwrap().view(line).unwrap(), row);
+    seen.push(verdict(&s, line));
 
     let (_home, s, row) = world(&RamDisk::new(), clock());
-    let mut line = ask(&s, row);
+    let line = ask(&s, row);
     let inserted = edit(&s, |d| d.insert_keyed(b"missing", part()));
     assert_eq!(inserted, Row::keyed(SCOPE, b"missing"));
     edit(&s, |d| d.delete(inserted));
-    seen.push(verdict(&s, &mut line));
+    seen.push(verdict(&s, line));
 
     let (_home, s, row) = world(&RamDisk::new(), clock());
-    let mut line = ask(&s, row);
+    let line = ask(&s, row);
     edit(&s, |d| d.set(row, Part::AREA, area(0.)));
     edit(&s, |d| d.set(row, Part::AREA, area(8.)));
-    seen.push(verdict(&s, &mut line));
+    seen.push(verdict(&s, line));
     seen.extend([
         merged(false, false),
         merged(true, false),
@@ -353,10 +377,10 @@ fn persisted_lines_match_the_lean_vector() {
 
     let time = clock();
     let (_home, s, row) = world(&RamDisk::new(), time.clone());
-    let mut line = ask(&s, row);
+    let line = ask(&s, row);
     for _ in 0..3 {
         time.advance(Duration::from_micros(1)).unwrap();
-        seen.push(verdict(&s, &mut line));
+        seen.push(verdict(&s, line));
     }
     let lean = include_str!("../../../../proofs/lean/composition/durable_answers/AnswerLine.lean");
     let vector = lean
@@ -378,40 +402,6 @@ fn persisted_lines_match_the_lean_vector() {
     assert_eq!(format!("{codes:?}"), vector, "{seen:?}");
 }
 
-#[test]
-fn asking_again_after_retirement_can_publish_the_same_result() {
-    let (_home, s, row) = world(&RamDisk::new(), clock());
-    let mut first = ask(&s, row);
-    edit(&s, |d| d.set(row, Part::LENGTH, 9));
-    edit(&s, |d| d.set(row, Part::LENGTH, 7));
-    assert_eq!(verdict(&s, &mut first), Retired);
-    let mut again = ask(&s, row);
-    assert_ne!(first.evidence_stamp(), again.evidence_stamp());
-    assert_eq!(
-        s.pin().unwrap().row(row).unwrap().evidence,
-        again.evidence_stamp()
-    );
-    assert_eq!(s.pin().unwrap().row(row).unwrap().result, 7);
-    assert_eq!(verdict(&s, &mut again), Current);
-    again.evict();
-    assert_eq!(verdict(&s, &mut again), Current);
-}
-
-#[test]
-fn an_unmarked_or_wrongly_marked_child_cannot_establish_the_ask() {
-    for stamp in [[0; 32], [1; 32]] {
-        let (_home, s, row) = world(&RamDisk::new(), clock());
-        let (result, mut line) = record(&s.pin().unwrap(), row);
-        edit(&s, |d| {
-            d.set(row, Part::RESULT, result)?;
-            d.set(row, Part::EVIDENCE, stamp)
-        });
-        assert_eq!(verdict(&s, &mut line), ForeignLine);
-        publish(&s, row, result, &line);
-        assert_eq!(verdict(&s, &mut line), ForeignLine);
-    }
-}
-
 fn movable(home: &Home<Inspection>, s: &Editor) -> Row {
     grant(
         home,
@@ -422,34 +412,22 @@ fn movable(home: &Home<Inspection>, s: &Editor) -> Row {
     edit(s, |d| d.insert(part()))
 }
 
-fn ask_links(s: &Editor, row: Row) -> AnswerLine {
-    let (result, mut line) = recorded::<Links>(&s.pin().unwrap(), &row);
-    publish(s, row, result, &line);
-    assert_eq!(verdict(s, &mut line), Current);
-    line
+fn ask_links(s: &Editor, row: Row) -> EntityRef<Connections> {
+    s.act::<Edit, _>(Run::Fresh, row.id(), None, |d| {
+        Ok(d.ask::<Connections>(row)?.row())
+    })
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
 }
 
 #[test]
 fn moving_scope_retires_a_whole_relation_observation() {
     let (home, s, row) = world(&RamDisk::new(), clock());
     let other = movable(&home, &s);
-    let mut line = ask_links(&s, row);
+    let line = ask_links(&s, row);
     edit(&s, |d| d.move_scope(other, EDITED_ELSEWHERE[0]));
-    assert_eq!(verdict(&s, &mut line), Retired);
-}
-
-#[test]
-fn moving_an_unrelated_row_preserves_a_field_observation() {
-    let (home, s, row) = world(&RamDisk::new(), clock());
-    let other = movable(&home, &s);
-    let alone = LengthOf {
-        part: row,
-        alone: true,
-    };
-    let (result, mut line) = recorded::<Measure>(&s.pin().unwrap(), &alone);
-    publish(&s, row, result, &line);
-    edit(&s, |d| d.move_scope(other, EDITED_ELSEWHERE[0]));
-    assert_eq!(verdict(&s, &mut line), Current);
+    assert_eq!(verdict(&s, line), Retired);
 }
 
 #[test]
@@ -458,12 +436,56 @@ fn imported_relation_evidence_crosses_the_epoch_from_the_source() {
     let other = movable(&home, &s);
     let source = s.branches().create("source").unwrap();
     s.branches().switch(source).unwrap();
-    let mut line = ask_links(&s, row);
+    let line = ask_links(&s, row);
     s.branches().switch(MAIN).unwrap();
     edit(&s, |d| d.move_scope(other, EDITED_ELSEWHERE[0]));
     let review = s.branches().review(source).unwrap();
     s.branches()
         .merge_branch(source, Some(review.digest()), None)
         .unwrap();
-    assert_eq!(verdict(&s, &mut line), Retired);
+    assert_eq!(verdict(&s, line), Retired);
+}
+
+#[test]
+fn an_unrelated_history_page_costs_the_same_for_one_or_fifty_children() {
+    // Independent homes start with the same cold prefix for both walks.
+    let measure = |count: u64, unrelated| {
+        let (_home, s, subject) = world(&RamDisk::new(), clock());
+        let batch = edit(&s, |d| {
+            for index in 0..count {
+                d.insert_keyed(&index.to_le_bytes(), part())?;
+            }
+            d.insert(Batch { count })
+        });
+        let line = s
+            .act::<Edit, _>(Run::Fresh, batch.id(), None, |d| {
+                Ok(d.ask::<BatchMeasurement>(batch)?.row())
+            })
+            .and_then(Acted::executed)
+            .unwrap()
+            .0;
+        if unrelated {
+            edit(&s, |d| d.set(subject, Part::COLOR, 3));
+        }
+        let (cost, _) = s
+            .compute_job(
+                budget(1_000_000, 1 << 24),
+                CancellationSource::new().token(),
+            )
+            .unwrap()
+            .run(|ctx| {
+                assert!(matches!(ctx.snapshot().standing_with(line, ctx.work())?,
+                    Some(Standing::Current(answer)) if *answer.value() == count * 7));
+                Ok(ctx.work().ledger().work_units())
+            })
+            .unwrap();
+        let last = Row::keyed(SCOPE, &(count - 1).to_le_bytes());
+        edit(&s, |d| d.set(last, Part::LENGTH, 8));
+        assert_eq!(verdict(&s, line), Retired);
+        cost
+    };
+    let cost = |count| measure(count, true) - measure(count, false);
+    let single = cost(1);
+    assert!(single > 1);
+    assert_eq!(single, cost(50));
 }

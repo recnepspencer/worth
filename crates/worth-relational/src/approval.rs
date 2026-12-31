@@ -258,7 +258,7 @@ impl Tx {
         let plan = case.action();
         let row = self.action_subject(plan.subject)?.row();
         case.fence(self, proof)?;
-        let seal = case.seal(expected)?;
+        let seal = case.seal(expected);
         if case.requires_step(expected)? {
             let who = self.audience()?.principal();
             self.spend_fresh_auth(

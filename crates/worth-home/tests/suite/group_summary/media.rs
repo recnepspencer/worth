@@ -9,7 +9,7 @@ use worth_home::Home;
 use worth_id::{Derivation, Domain, EntityId, HomeId};
 use worth_relational::{Error, MAIN};
 use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
-use worth_value::WorthBinaryValue;
+use worth_value::{Value, WorthBinaryValue};
 
 fn descriptor() -> [u8; 32] {
     Derivation::new(Domain::Declarations)
@@ -267,12 +267,12 @@ fn bad_child_is_detected_at_first_branch_load_and_never_probed_when_hidden() {
     }
     let mut denied = home.begin(MAIN, Some(principal(2).into())).unwrap();
     assert_eq!(
-        denied.group_total(SUM, owner, 7),
+        denied.group_total(SUM, owner, &[Value::Int(7)]),
         Err(Error::UnknownEntity(owner))
     );
     let mut allowed = home.begin(MAIN, Some(principal(1).into())).unwrap();
     assert_eq!(
-        allowed.group_total(SUM, owner, 7),
+        allowed.group_total(SUM, owner, &[Value::Int(7)]),
         Err(Error::Corrupt("reduction summary length"))
     );
     let visible = home.view(MAIN, principal(1), None).unwrap();

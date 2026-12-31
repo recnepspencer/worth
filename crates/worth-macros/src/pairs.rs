@@ -44,7 +44,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     )?;
     Ok(quote! {
         #grants
-        const _: () = assert!(
+        const _: () = ::core::assert!(
             <#detail as ::worth_query_decl::WorthReadSet>::READS.len()
                 == <#detail as ::worth_query_decl::WorthReadSet>::FIELDS.len(),
             "a pair's detail set declares reads(Row::FIELD) alone"

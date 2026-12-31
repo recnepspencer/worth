@@ -150,7 +150,7 @@ impl Engine<'_> {
         let direct = reads.asked().then(|| {
             Arc::new(DirectDisclosure {
                 witnesses: evidence.witnesses.clone(),
-                deadlines: evidence.deadline_rows.clone(),
+                deadlines: evidence.deadline_sources.clone(),
             })
         });
         let mut cached = Cached {
@@ -161,7 +161,7 @@ impl Engine<'_> {
             value: Arc::new(value),
             reads,
             witnesses: Arc::new(evidence.witnesses),
-            deadline_rows: Arc::new(evidence.deadline_rows),
+            deadline_sources: Arc::new(evidence.deadline_sources),
             inputs: Arc::new(evidence.inputs),
             demand: request.slot.demand,
         };
@@ -452,8 +452,14 @@ impl Engine<'_> {
             .collect();
         let forked = MemoStore::fork(self.memo())?;
         // A worker's own stack may be smaller than the one asking.
-        let (dues, room, depth) = (&at.dues, at.room.min(SHALLOW), at.depth);
+        let caller = std::thread::current().id();
+        let (dues, available, depth) = (&at.dues, at.room, at.depth);
         let settle = |work: &Work, piece: &Piece<'_>| {
+            let room = crate::kernel::stack_room(
+                std::thread::current().id() == caller,
+                available,
+                SHALLOW,
+            );
             let _entered = forked.enter();
             let at = Descent {
                 work,

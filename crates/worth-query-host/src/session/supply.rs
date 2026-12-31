@@ -1,7 +1,7 @@
 //! The commit through which an external answerer supplies an asked value.
 //! No program declares it: only the holder of the answer's permit runs it,
 //! and it acts on the answer row alone.
-use worth_query_decl::{EntityRef, WorthAction, WorthAnswer, Writes};
+use worth_query_decl::{EntityRef, JobAnswered, WorthAction, WorthAnswer, Writes};
 
 use super::Session;
 use crate::{Acted, Draft, Error, Run};
@@ -11,12 +11,12 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
     #[doc(hidden)]
     pub fn try_supply<A, S, R, E>(
         &self,
-        _: &A::Supplier,
+        _: &JobAnswered<P>,
         row: EntityRef<A>,
         mut write: impl FnMut(&mut Draft<'_, P, S>) -> Result<R, E>,
     ) -> Result<Acted<R>, E>
     where
-        A: WorthAnswer,
+        A: WorthAnswer<Supplier = JobAnswered>,
         S: WorthAction + Writes<A>,
         E: From<Error>,
     {

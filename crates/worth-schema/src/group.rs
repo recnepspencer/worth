@@ -46,16 +46,24 @@ pub fn install_group(
     Ok(owner)
 }
 
+/// A staged signed leaf has an owner, its complete key and one amount.
 pub fn contribution(
     owner: TableId,
-    fields: [Option<&[Value]>; 3],
-) -> Result<(EntityId, i64, i64), &'static str> {
-    match fields {
-        [Some([Value::Entity(id)]), Some([Value::Int(bucket)]), Some([Value::Int(amount)])]
-            if id.table() == owner =>
-        {
-            Ok((*id, *bucket, *amount))
-        }
-        _ => Err("missing or invalid group contribution"),
+    fields: &[Option<&[Value]>],
+) -> Result<(EntityId, Vec<Value>, i64), &'static str> {
+    let invalid = "missing or invalid group contribution";
+    let [Some([Value::Entity(id)]), keys @ .., Some([Value::Int(amount)])] = fields else {
+        return Err(invalid);
+    };
+    if id.table() != owner || !(1..=4).contains(&keys.len()) {
+        return Err(invalid);
     }
+    let keys = keys
+        .iter()
+        .map(|key| match key {
+            Some([value]) => Ok(value.clone()),
+            _ => Err(invalid),
+        })
+        .collect::<Result<_, _>>()?;
+    Ok((*id, keys, *amount))
 }

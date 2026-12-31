@@ -14,6 +14,7 @@ use crate::Error;
 /// One materialized before/after change ready to feed into an [`IndexSet`].
 pub(super) struct MaterializedChange {
     pub(super) key: RowKey,
+    pub(super) deadlines: [Option<i64>; 2],
     pub(super) owners: [Option<EntityId>; 2],
     pub(super) before: Option<Arc<[Value]>>,
     pub(super) after: Option<Arc<[Value]>>,
@@ -24,6 +25,7 @@ impl MaterializedChange {
     pub(super) fn as_indexed(&self) -> IndexedChange<'_> {
         IndexedChange {
             owners: self.owners,
+            deadlines: self.deadlines,
             key: &self.key,
             before: self.before.as_deref(),
             after: self.after.as_deref(),
@@ -49,12 +51,14 @@ impl IndexChanges {
         pages: &Pages,
         key: RowKey,
         owners: [Option<EntityId>; 2],
+        deadlines: [Option<i64>; 2],
         (before, after): (Option<&StoredCell>, Option<&StoredCell>),
         text_scope: Option<ScopeKey>,
     ) -> Result<(), Error> {
         self.push(MaterializedChange {
             key,
             owners,
+            deadlines,
             before: materialize_opt(pages, before)?,
             after: materialize_opt(pages, after)?,
             text_scope,
@@ -84,6 +88,13 @@ pub(super) fn materialize_opt(
     cell: Option<&StoredCell>,
 ) -> Result<Option<Arc<[Value]>>, Error> {
     cell.map(|c| c.materialize(pages)).transpose()
+}
+
+pub(super) fn deadline(cell: &StoredCell) -> Option<i64> {
+    match cell.field(0) {
+        Some(Value::Timestamp(end)) => Some(end.unix_micros()),
+        _ => None,
+    }
 }
 
 pub(super) fn aspect_at(key: RowKey, aspect: SchemaAspectId) -> RowKey {
@@ -136,11 +147,13 @@ pub(crate) fn feed_indexes_matching(
     // Reparenting changes a partition even if the index key itself is unchanged.
     let mut keys: std::collections::BTreeSet<_> =
         changes.iter().chain(&moved).map(|c| c.key).collect();
-    for change in changes
-        .iter()
-        .filter(|c| c.key.bundled() && c.before.is_some() && c.after.is_some())
-    {
-        for &aspect in schema.owned_indexes(change.key.aspect()) {
+    for change in changes.iter().filter(|c| c.key.bundled()) {
+        let source = change.key.aspect();
+        let owners = schema
+            .owned_indexes(source)
+            .iter()
+            .filter(|_| change.before.is_some() && change.after.is_some());
+        for &aspect in owners.chain(schema.timed_groups(source)) {
             let key = aspect_at(change.key, aspect);
             if keys.insert(key)
                 && let Some(before) = rows.0.get(&key)?
@@ -172,10 +185,20 @@ pub(crate) fn feed_indexes_matching(
         let scope = text(&change.key)
             .then(|| scope_of(rows, change))
             .transpose()?;
+        let mut deadlines = [None; 2];
+        if schema.measured(change.key.aspect())
+            && let Some(&aspect) = schema.deadlines().get(&change.key.entity().table())
+        {
+            let key = aspect_at(change.key, aspect);
+            for (end, space) in deadlines.iter_mut().zip([rows.0, rows.1]) {
+                *end = space.get(&key)?.and_then(|atom| deadline(atom.cell()));
+            }
+        }
         batch.push_cells(
             rows.1.pages(),
             change.key,
             owners,
+            deadlines,
             (
                 change.before.as_ref().map(Atom::cell),
                 change.after.as_ref(),

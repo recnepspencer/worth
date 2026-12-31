@@ -216,6 +216,18 @@ is a compile error that says which one to add.
 | `rank`, `owner` | `reads.rank()`, `reads.earlier().subjects()` |
 | `includes(Set)` | `reads.scoped::<Set>()` |
 
+For a group or component output, pass its address by reference to
+`reads.output::<P>(&address)` or `reads.earlier().output::<P>(&address)`.
+A recipe can resolve `reads.component_of::<Bundle>(member)?` and pass
+the disclosed address to `reads.produced::<P, _>(&address)` or
+`reads.check::<P>(&address)`. The recipe tracks membership changes even
+when no output exists yet. Declare `uses(P)` for the output.
+
+A recipe can combine `memo(E::FIELD)` with `reductions(R)`. The reduction
+tracks its own key, order and leaf columns. The field list still limits
+direct reads. For an open, unordered signed sum, `draft.reduced::<R>(&group)`
+includes staged edits and accepts the group's full one- to four-column key.
+
 A helper takes a named set, so it compiles once and cannot read more when
 its caller declares more. The caller includes the set and lends its reads.
 
@@ -331,7 +343,7 @@ let lot = session.pin()?.check::<CheckLot>(&ByLot::of(room, (7,)))?;
 `Verdict::Refuted` and `Verdict::Undecided` save the design beside their
 evidence, which `pin.produced::<CheckCount>(room)?` returns. Return
 `Err(reason.into())` only to refuse the commit. `pin.check` takes the check's
-own subject, an entity or a group, and any other does not compile. A verdict
+own entity, group or component subject. Other subjects fail to compile. A verdict
 the reader may not see is `NotRun`. Combine several with
 `CheckVerdict::worst_of`, which answers `NotRun` for no checks at all. Only
 disclosed `Proved` evidence can supply a pass.
@@ -1396,11 +1408,15 @@ digest. Unrelated edits and reads that project to the same output keep
 the votes. `CaseChanged(field)` names an open difference. A hidden or
 unavailable difference gives `Unknown`.
 
-For each published analysis the case relies on, issue a reference with
-`snapshot.answer_ref(line, work)?` and append it with `.answer(reference)`.
-Keep these references with the producer across opens. The executing
-reader must be able to verify each original answer line on the current
-branch. A retired answer blocks execution even when its value returns.
+For a human, computed or job answer, put an `AnswerRef<Finding>` or
+`Option<AnswerRef<Finding>>` field in the case row. Declare the subject
+field in the producer's `reads(Finding::PART, ...)`. Pass the answer's
+`EntityRef<Finding>` in the action input or read it from the subject.
+Set the field with `reads.answer_ref(input.finding)?`. Each evaluation
+resolves the citation on its own pin, including after a cold reopen.
+The host binds the answer identity and supplied value into the digest
+and checks standing again at seal. A retired or undisclosed answer
+cannot authorize the action, even when the input returns to its old value.
 `plan.deadline()` includes the earliest case or answer validity limit.
 Use `branch_quorum = TEAM` for an action reviewed against a branch
 contribution through `preview_branch_action` or a signed merge. A case
@@ -1737,8 +1753,10 @@ topological_ranks: [
 
 Link each participating task through `Member` to its disclosure owner.
 An edge in either listed relation puts its source before its target
-within that owner. Both plain and identifiable relations work. A cycle
-in their union refuses the commit and appears as a law conflict in merge
+within that owner. Both the membership relation and every ordering edge
+must be plain relations. An identifiable relation can be hidden independently
+of the positions it changes. A cycle in the union of the ordering edges
+refuses the commit and appears as a law conflict in merge
 review. Adding a topological rule changes the home's layout binding.
 Rank edits merge provisionally by last writer. Deleting a task wins over
 a rank change alone. Edits to its other fields still conflict with deletion.
@@ -1770,15 +1788,10 @@ reaches: [PickOrder],
 
 Opening the program checks that every relation belongs to one rank rule
 on `PickTask`. Call `reads.reaches::<PickOrder>(from, to)?` to ask the
-question. A required producer declares `reaches(PickOrder)`. Like producer
-adjacency, `ProducerReads::reaches` supports only plain relations. An
-identifiable edge has its own disclosure rules, so including even one
-identifiable relation in `along` refuses the producer before the walk.
-Catching the error still refuses the commit.
+question. A required producer declares `reaches(PickOrder)`.
 
-`PinnedSnapshot`, `Confined` and `Draft` support both plain and identifiable
-relations. They follow an identifiable edge only when the reader can see
-its row. A confined memo declares the table and the relations and enables
+The same rank rule governs `PinnedSnapshot`, `Confined` and `Draft`.
+A confined memo declares the table and the relations and enables
 dynamic reads. Probing an empty adjacency records a dependency too, so
 inserting the first edge can change a cached answer.
 
@@ -1989,6 +2002,59 @@ therefore report two waves in total. Stage batches count separately.
 `max_in_flight` counts the largest batch of producer callbacks up to the worker limit. These counters
 describe this execution only and do not enter the commit or its digest.
 
+### Share a calculation across settled writers
+
+A ranked writer can inspect its earlier claims while a group writer
+sees the final membership. If both need the same calculation, give it
+one nominal input and declare `shares(Closed)` on each writer.
+
+```rust,ignore
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "ledger.closed")]
+pub struct Closed {
+    basis: u64,
+    entries: Vec<(u64, u64)>,
+}
+impl WorthShared for Closed {
+    type Output = Option<u64>;
+    const VERSION: u16 = 1;
+}
+
+let builder = builder.shared_eval::<Closed>(|input, work| {
+    let mut total = 0u64;
+    for (_, amount) in &input.entries {
+        work.charge(1, ChargedBytes::ZERO)?;
+        let Some(sum) = total.checked_add(*amount) else { return Ok(None) };
+        total = sum;
+    }
+    Ok(total.checked_mul(input.basis))
+});
+
+// Inside either writer, after gathering its own declared reads
+entries.sort_unstable();
+let answer = reads.shared(&Closed { basis, entries })?;
+```
+
+Each writer reads its own facts under its existing permissions. Include
+every operand, including the root, participant identities and basis when
+they affect the answer. Use a consistent order for sets. The installed
+function receives only the decoded input and borrowed work. Keep it pure
+and increment `VERSION` when its meaning changes.
+
+Within one settlement and disclosure owner, identical encoded inputs for
+the same calculation share one completed answer across waves. Each writer
+retains just its current calls with its published graph entry, including
+after reopening. Each caller pays the calculation's work and bytes unless
+its own opening entry already holds that exact call. Reusing a peer's answer
+preserves the parallel span and records the debit for rehearsal. The peak
+demand for work and bytes must fit, even when a meter spent less than it
+requested. A discarded attempt cannot pay for its retry. Dropping an entry drops its credit.
+
+Return a domain refusal as data, such as `Ok(None)`. A budget or cancellation stop latches
+through the caller and leaves no answer. `home.diagnostics().shared_attempts::<Closed>()`
+counts executions and stopped executions, excluding hits. See
+[the ranked and grouped example](../crates/worth-query-host/tests/suite/shared_inputs.rs).
+
 ### Produce one result per occupied group
 
 Suppose `PickLine` declares `disclosed_with = Order`. Use a named group
@@ -2069,7 +2135,8 @@ undisclosed or prescribed bin has no component. Use the ordinary
 name by that bin if it should survive a change of label.
 
 For two-ended authored rows, list the row and its endpoint fields in
-`joined_by`. A third field can control participation. For example,
+`joined_by`. A third field can control participation. The prescribed flag,
+both endpoints and the participation flag must all be open. For example,
 
 ```rust,ignore
 #[derive(WorthComponents)]
@@ -2110,8 +2177,12 @@ For a row whose life follows an authored occurrence, include a required
 producer must declare the input. WORTH checks each origin for a live,
 non-recyclable identity under the subject's owner and scope. Key parts
 may also be fixed integers, booleans, fieldless binary enums, options
-or fixed arrays of supported parts. Text and emitted references cannot
-supply a key.
+or fixed arrays and `BoundedVec<T, N>` of supported parts. For example,
+derive `WorthKey` on `Hop(EntityRef<Generator>, u32)` and on
+`Chain(Hop, BoundedVec<Hop, 2>)` for one to three authored hops.
+The required first hop supplies life. Each present hop is checked,
+including those inside options and bounded suffixes. Construction and
+decoding enforce the bound. Text and emitted references cannot supply a key.
 
 Choose `emitted_key = K` for an address shared by the subjects of one
 disclosure owner. Declare `targets(Settlement)` on the producer that
@@ -3386,23 +3457,14 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   to reject the value. Charge the `Work` it is lent and use `?`, so a budget
   or cancellation stops the check and leaves the question open. Opening
   a home refuses a supplied answer with no check, or with two.
-- **Answer history.** Use `job.record_answer_line::<Recipe>(&question)?`
-  with a reusable reading that names a dedicated `[u8; 32]` evidence field
-  through the producer’s `publishes` declaration. It returns the result and an opaque `AnswerLine`.
-  In the next action on the same branch, write the result to its own field
-  and call `draft.set(row, Part::EVIDENCE, line.evidence_stamp())?`.
-  The stamp identifies the basis even when a new ask returns the same value.
-  The line retains the observations independently of the memo, without
-  holding a snapshot.
-  On a committed pin for the same reader, call
-  `pin.answer_standing(&mut line, work)?` with a compute job's work.
-  `Current` requires an unbroken history before the earliest observed deadline.
-  A changed observation yields `Retired`, reaching the deadline yields
-  `Expired`, and missing evidence or a cherry-picked copy yields `ForeignLine`.
+- **Answer history.** Run `draft.ask::<Finding>(part)?` in an action
+  on that same part. The asker needs write authority there. Undo and
+  redo restore the original history. A fresh ask after undo creates a
+  distinct row, even when all inputs match. Keep its typed row reference
+  and call `pin.standing(row)?` to read the answer after reopening.
   A scope move retires a whole-relation reading when the relation epoch
   changes. A field-only reading still compares the selected observations.
-  Calling `line.evict()` discards only the checked prefix. Inspection requires
-  branch read access and grants no publication authority.
+  Use `draft.rely_on` for a dependency outside an approval case.
 - **Merge decisions.** On a pin at a merge, `pin.why_merged(task, Task::COST)?`
   returns a `FieldMerge` with a decision and an optional `source_branch`.
   The branch that wrote the source parent is shown only while readable.
@@ -3606,8 +3668,10 @@ program or in an authorized migration and retry the transition.
 
 Use the same index in an ordinary action. Declare `Teller` with
 `writes(Allocation)` for the insert. An action can read the total without
-that declaration. Supply the original request digest covering the account,
-pocket and amount with the key.
+that declaration. The actor needs access to every reduction input at the
+owner's original and staged scopes. Missing field access returns `Withheld`
+even for an empty bucket. Supply the original request digest covering the
+account, pocket and amount with the key.
 
 ```rust
 use worth_query_host::{Acted, Error, Run, RunKey};
@@ -3913,9 +3977,11 @@ To join each path to its terminal item's children, declare
 target. Join `ordered(owner)` to the child index and keep `ordered(root)`
 or a root-partitioned spatial index for views. The engine fills both fields.
 `Below::Stop` keeps the current target and `Below::Substituted` replaces it.
-A reader must see the target as well as the route. If there is no target,
-a retained step leaves a `MissingTerminal` gap at the root unless the step
-already has a refusal. No child is inferred for an unknown owner.
+A reader must see the target as well as the route. An absent or hidden
+substitution yields no visible step. A retained step with no declared
+target and no substitution leaves a `MissingTerminal` gap at the root
+unless the step already has a refusal. No child is inferred for an unknown
+owner.
 
 Read the pairs of one end, whichever side it is on:
 
@@ -4657,8 +4723,10 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
   `Protect` or `BreakGlass` on the target. Each intake grants the agent only
   `Enter` and `Commit`, and copies no lifecycle right from the target.
 - **Quorum.** `require_quorum: true` needs the target protected with
-  `require_distinct_approver()` or `governed_by(policy)`, otherwise the kind
-  is refused with `Error::InvalidConfig`. `Intakes::land` then refuses with
+  `require_distinct_approver()` or a registered policy with an `Always`
+  rule that cannot be bypassed and requires a vote from someone other
+  than the lander. Otherwise the kind is refused with `Error::InvalidConfig`.
+  `Intakes::land` then refuses with
   `Error::QuorumRequired` unless a principal other than the lander approved
   the plan. The target's protection decides the merge at its fence either way.
   `land` refuses an intake its record does not name with

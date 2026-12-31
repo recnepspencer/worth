@@ -314,6 +314,17 @@ registrations! {
         self
     }
 
+    /// Install one pure calculation declared by `shares(Q)`. The function
+    /// receives only its canonical input and the invoking settlement's work.
+    /// Return deterministic refusals in Q::Output. A stop never supplies a value.
+    #[must_use]
+    pub fn shared_eval<Q: worth_query_decl::WorthShared>(
+        mut self, evaluate: fn(&Q, &crate::Work) -> Result<Q::Output, ProducerStop>,
+    ) -> Self {
+        self.bindings().producers.register_shared::<Q>(evaluate);
+        self
+    }
+
     /// Registers a required producer returning both a scalar and the complete
     /// keyed set of its declared tables for each subject.
     #[must_use]
@@ -361,14 +372,14 @@ registrations! {
             cases.invalid = Some(name);
             return self;
         };
-        let run: crate::home::CaseProducer = Arc::new(move |core, view, action, slots, check| {
+        let run: crate::home::CaseProducer = Arc::new(move |core, view, action, slots, seal| {
             let input = A::from_slots(slots)?;
             let fenced = crate::home::Fenced {
                 posture: view.posture()?.into(),
                 view: view.with_deadlines(None),
             };
             crate::PinnedSnapshot::<P>::side(core, fenced, view.audience().into())
-                .evaluate_case(decl, action, slots, check, |reads, id| produce(reads, id, &input))
+                .evaluate_case(decl, action, slots, seal, |reads, id| produce(reads, id, &input))
         });
         if cases.producers.insert(name, (A::ACTION, run)).is_some() {
             cases.invalid = Some(name);

@@ -62,7 +62,7 @@ LOCAL = {
 }
 
 
-def entrances(item):
+def entrances(item, application):
     """Narrow common method names by the call shapes at their owners."""
     for c in getattr(item, "calls", ()):
         if c.name == "subscribe" and (len(c.args) == 2 or c.receiver == "rel" or "Home" in c.path):
@@ -70,12 +70,19 @@ def entrances(item):
         if c.name == "landed" and c.kind == "fn" and len(c.args) == 4:
             yield "landed"
         if c.name == "report" and c.args:
+            # Session::report(sequence, value) is a public facade. Keep
+            # the internal call shapes and all frozen identifiers covered.
+            if application and (
+                (c.kind == "method" and len(c.args) == 2)
+                or (c.path[-2:] == ("Session", "report") and len(c.args) == 3)
+            ):
+                continue
             yield "report"
         if c.name == "observed" and c.kind == "method" and len(c.args) == 1:
             yield "observed"
         if c.name == "next_wake" and c.args:
             yield "next_wake"
-        if c.name == "acquire" and c.kind == "fn" and len(c.args) == 2:
+        if c.name == "acquire" and c.kind == "fn" and (len(c.args) == 2 or "MemoStore" in c.path):
             yield "acquire"
 
 
@@ -97,6 +104,13 @@ def each_entry(u):
     # chain. Allow one delegation here; all other audit callers stay frozen.
     coverage_audit = u.rel == "crates/worth-query-host/src/home/backup.rs"
     watched = FROZEN | LOCAL.get(u.rel.removeprefix("crates/"), set())
+    # The public action API delegates idempotency to the host. Keep the
+    # host's own references and the subscription variant inventoried.
+    consumer = (
+        u.rel.startswith("packages/") and u.rel.split("/")[2:3] == ["src"]
+    )
+    if consumer:
+        watched -= {"act_reviewed", "RunKey"}
     if u.crate in {"worth-query-host", "worth-net"}:
         watched |= {"take_request"}
     if u.crate in {"worth-relational", "worth-home"}:
@@ -106,7 +120,7 @@ def each_entry(u):
         qual = "::".join((*item.module, getattr(item, "qual", item.name)))
         for line in range(item.line, item.end_line + 1):
             items[line] = qual
-        for name in entrances(item):
+        for name in entrances(item, u.rel.startswith("packages/")):
             if name not in watched:
                 yield (u.rel, qual, name), u.where(item.line)
 
@@ -125,6 +139,8 @@ def each_entry(u):
             continue
         prev = tokens[i - 1][1] if i else None
         owner = tokens[i - 2][1] if i >= 2 and prev == "::" else None
+        if consumer and name == "Keyed" and owner in {None, "Run"}:
+            continue
         # These wire variants are unrelated to the Keyed subscription.
         if name == "Keyed" and (
             owner in {"RecordPlacement", "EmittedEndpoint"} or qual.endswith("::RecordPlacement")

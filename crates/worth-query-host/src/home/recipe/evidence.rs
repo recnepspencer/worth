@@ -3,7 +3,6 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_id::EntityId;
 use worth_relational::{ReadView, RecordedRead};
 
 use crate::home::Pinned;
@@ -16,7 +15,8 @@ pub(crate) struct Evidence {
     pub(crate) session: worth_relational::ReadSession,
     pub(crate) witnesses: BTreeSet<Witness>,
     witness_units: usize,
-    pub(crate) deadline_rows: BTreeSet<EntityId>,
+    deadline_units: usize,
+    pub(crate) deadline_sources: BTreeSet<worth_relational::MemoDeadline>,
     /// Direct causal inputs, recorded only for a traced recipe.
     pub(crate) inputs: BTreeSet<Input>,
     pub(crate) recording: Recording,
@@ -28,7 +28,7 @@ impl Evidence {
     pub(crate) fn account(&mut self, pinned: &Pinned) {
         let total = self.session.units()
             + self.witness_units
-            + self.deadline_rows.len()
+            + self.deadline_units
             + Input::units(self.inputs.len());
         if !self.incomplete && !self.recording.resize(&pinned.core.memo, total) {
             *self = Self {
@@ -63,9 +63,14 @@ impl Evidence {
     pub(crate) fn absorb(&mut self, pinned: &Pinned, own: &[Arc<ReadView>]) -> Result<(), Error> {
         for view in own {
             if !self.incomplete {
-                let rows = view.take_deadline_rows()?;
-                if !rows.is_empty() {
-                    self.deadline_rows.extend(rows);
+                let sources = view.take_deadline_sources()?;
+                if !sources.is_empty() {
+                    for source in sources {
+                        let units = source.units();
+                        if self.deadline_sources.insert(source) {
+                            self.deadline_units += units;
+                        }
+                    }
                     self.account(pinned);
                 }
             }

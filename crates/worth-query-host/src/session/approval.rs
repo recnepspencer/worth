@@ -137,7 +137,7 @@ impl crate::session::SessionCore {
         let proposal =
             self.core
                 .release_after(worth_home::ReleaseFence::Views(&[&view]), None, || {
-                    let case = self.core.evaluate_case(&view, bound, &slots, true)?;
+                    let case = self.core.evaluate_case(&view, bound, &slots, None)?;
                     Ok::<_, Error>(ApprovalProposal::action(case))
                 })?;
         Ok(ActionPlan {
@@ -204,12 +204,24 @@ impl crate::session::SessionCore {
                             .rel
                             .reviewed_case(proposal)?
                             .ok_or(worth_relational::Error::StalePlan)?;
-                        let reason = match self.core.refresh_case(&view, case, true) {
+                        let reason = match self.core.refresh_case(&view, case, None) {
                             Ok(current) => {
                                 return Ok(proposal
                                     .clone()
                                     .with_case(current)
                                     .entity_readiness(&view)?)
+                            }
+                            Err(Error::Relational(error))
+                                if matches!(*error, worth_relational::Error::StalePlan) =>
+                            {
+                                if case
+                                    .deadline()
+                                    .is_some_and(|end| view.audience().at() >= end)
+                                {
+                                    crate::ReadinessReason::CaseExpired
+                                } else {
+                                    crate::ReadinessReason::AnswerNotCurrent
+                                }
                             }
                             Err(Error::NotFound(id)) if id == case.action().entity() => {
                                 crate::ReadinessReason::SubjectUnavailable
@@ -223,7 +235,15 @@ impl crate::session::SessionCore {
                             Err(error) => return Err(error),
                         };
                         let progress = crate::ApprovalProgress {
-                            verdict: crate::GateReadiness::Unknown,
+                            verdict: if matches!(
+                                reason,
+                                crate::ReadinessReason::AnswerNotCurrent
+                                    | crate::ReadinessReason::CaseExpired
+                            ) {
+                                crate::GateReadiness::Fail
+                            } else {
+                                crate::GateReadiness::Unknown
+                            },
                             reason: Some(reason),
                             approvers: Vec::new(),
                             discarded: Vec::new(),
@@ -288,7 +308,7 @@ impl super::SessionCore {
             let current =
                 self.core
                     .release_after(worth_home::ReleaseFence::Views(&[&view]), None, || {
-                        self.core.refresh_case(&view, case, false)
+                        self.core.refresh_case(&view, case, None)
                     })?;
             refreshed = proposal.clone().with_case(current);
             &refreshed

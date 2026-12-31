@@ -9,6 +9,14 @@ fn memo_key(key: EntityId, aspect: SchemaAspectId) -> RowKey {
 }
 
 impl Home {
+    /// Install the program's answer family declarations once at open.
+    pub fn install_families(&self, families: worth_relational::FamilyCustody) -> Result<(), Error> {
+        self.shared
+            .families
+            .set(std::sync::Arc::new(families))
+            .map_err(|_| Error::Schema("answer families already installed"))
+    }
+
     /// Judge expiry at the end of the walk using this home's recovered
     /// monotone clock, including on a hit of the checked prefix.
     pub fn answer_standing<E: From<Error>>(

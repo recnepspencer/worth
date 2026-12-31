@@ -13,7 +13,7 @@
 //! when it lands or is rejected.
 mod land;
 
-use worth_query_decl::WorthProgram;
+use worth_query_decl::{ApprovalTrigger, Bypass, WorthProgram};
 use worth_query_host::{
     Ability, Acted, BranchId, EntityId, Error as HomeError, GovernanceTx, Grant, GrantTarget, Home,
     PrincipalId, RefTransaction, ReviewedHead, Rights, Session,
@@ -137,10 +137,11 @@ impl<P: WorthProgram> Intakes<P> {
         origin: BranchId,
     ) -> Result<(), Error> {
         self.home
-            .govern_read(|g| Self::check_quarantine(g, policy, agent, origin))
+            .govern_read(|g| self.check_quarantine(g, policy, agent, origin))
     }
 
     pub(crate) fn check_quarantine(
+        &self,
         g: &mut GovernanceTx<'_, P, false>,
         policy: StagingPolicy,
         agent: PrincipalId,
@@ -148,9 +149,28 @@ impl<P: WorthProgram> Intakes<P> {
     ) -> Result<(), Error> {
         policy.validate()?;
         let protection = g.protection(origin)?;
-        if policy.require_quorum
-            && !(protection.requires_distinct_approver() || protection.policy().is_some())
-        {
+        let declared = protection.policy().and_then(|id| {
+            self.home
+                .program()
+                .parts()
+                .policies
+                .iter()
+                .find(|p| p.id() == id)
+        });
+        let mandatory = declared.is_some_and(|p| {
+            p.approvals().iter().any(|rule| {
+                crate::kernel::mandatory_vote(
+                    rule.trigger() == ApprovalTrigger::Always,
+                    rule.bypass() != Bypass::Never,
+                    rule.quorum().requires_voter(),
+                )
+            })
+        });
+        if !crate::kernel::quarantine_quorum(
+            policy.require_quorum,
+            protection.requires_distinct_approver(),
+            mandatory,
+        ) {
             return Err(Error::InvalidConfig);
         }
         let held = g.may_ever_hold(agent)?;

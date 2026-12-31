@@ -92,10 +92,9 @@ pub(super) fn probes_hold(
             }
             IndexProbe::Group {
                 aspect,
-                owner,
-                bucket,
+                group,
                 seen,
-            } => now.group_total(schema, schema.group_slot(*aspect)?, (*owner, *bucket))? != *seen,
+            } => now.group_total(schema, schema.group_slot(*aspect)?, group)? != *seen,
         };
         if changed {
             return Err(Error::Conflict(ConflictReason::ReadSetChanged));

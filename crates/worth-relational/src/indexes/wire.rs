@@ -24,7 +24,7 @@ type IntervalWire = (u64, (Option<Vec<u8>>, Option<Vec<u8>>));
 
 /// One index slot's root.
 pub(crate) enum SlotWire {
-    Reduction([u8; 32], TreeWire<Vec<u8>>),
+    Reduction([u8; 32], (TreeWire<Vec<u8>>, TreeWire<Vec<u8>>)),
     Ordered(TreeWire<u64>),
     Spatial(TreeWire<BoxWire>),
     // A directory of grids inside the slot, one for each partition.
@@ -46,6 +46,9 @@ pub(crate) enum SlotWire {
 // must be refused before a cold grid can be queried or edited.
 const SPATIAL: u8 = 8;
 const GRIDS: u8 = 9;
+// A second root has the same tree wire type. Version just this slot,
+// leaving the manifest and all single-root reductions byte-identical.
+const TIMED: u8 = 10;
 
 impl WorthBinaryValue for SlotWire {
     const FINGERPRINT: TypeFingerprint =
@@ -74,10 +77,14 @@ impl WorthBinaryValue for SlotWire {
         }
         match self {
             Self::Grids(tree) => root(out, GRIDS, tree),
-            Self::Reduction(binding, root) => {
-                out.write_tag_u8(6);
+            Self::Reduction(binding, (scalar, deadlines)) => {
+                out.write_tag_u8(if deadlines.is_some() { TIMED } else { 6 });
                 out.write(binding)?;
-                out.write(root)
+                out.write(scalar)?;
+                if let Some(tree) = deadlines {
+                    out.write(tree)?;
+                }
+                Ok(())
             }
             Self::Ordered(tree) => root(out, 0, tree),
             Self::Spatial(tree) => root(out, SPATIAL, tree),
@@ -102,7 +109,8 @@ impl WorthBinaryValue for SlotWire {
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
         Ok(match input.read_tag_u8()? {
             GRIDS => Self::Grids(input.read()?),
-            6 => Self::Reduction(input.read()?, input.read()?),
+            6 => Self::Reduction(input.read()?, (input.read()?, None)),
+            TIMED => Self::Reduction(input.read()?, (input.read()?, Some(input.read()?))),
             0 => Self::Ordered(input.read()?),
             SPATIAL => Self::Spatial(input.read()?),
             2 => Self::Text {
@@ -182,12 +190,13 @@ impl IndexSlot {
             SlotWire::Interval(None) => empty.interval(home),
             SlotWire::Multikey([None, None, None]) => empty.multikey(home),
             SlotWire::Reduction(binding, root) => {
-                let link = if root.is_some() {
-                    Some(incoming.link()?)
-                } else {
-                    None
-                };
-                IndexSlot::Reduction(Arc::new(ReductionSlot::new(binding, root, link)))
+                let mut links = Vec::new();
+                for tree in [&root.0, &root.1] {
+                    if tree.is_some() {
+                        links.push(incoming.link()?);
+                    }
+                }
+                IndexSlot::Reduction(Arc::new(ReductionSlot::new(binding, root, links)))
             }
             SlotWire::Ordered(root) => {
                 IndexSlot::Ordered(Arc::new(OrderedIndex(take_tree(root, incoming)?)))

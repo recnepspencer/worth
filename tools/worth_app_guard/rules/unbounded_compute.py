@@ -3,7 +3,7 @@
 Refused: a budget with no work ceiling (`ExecutionBudget::new(None, ..)`,
 `::UNLIMITED`, `::default()`), a token nothing can cancel
 (`CancellationToken::never()`, `::default()`), and a `compute_job` run whose
-closure never meters or polls its job (`.work()`, `.check_stop`, `.charge`)
+closure never meters or polls its job (`.ask(..)`, `.work()`, `.check_stop`, `.charge`)
 directly or through a function of the same file it calls.
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ from worth_app_guard.source import Finding, enclosing_block
 
 COMPUTE_JOB = re.compile(r"\.\s*compute_job\s*\(")
 RUN = r"\s*\.\s*run\s*\("
-METERED = re.compile(r"\.\s*(?:work\s*\(|check_stop\b|charge\b)")
+METERED = re.compile(r"\.\s*(?:work\s*\(|ask\s*(?:::\s*<[^>]*>)?\s*\(|check_stop\b|charge\b)")
 CLOSURE = re.compile(r"\s*(?:move\s*)?\|")
 CALLED = re.compile(r"\b(\w+)\s*\(")
 FN = re.compile(r"\bfn\s+(?P<name>\w+)")
@@ -94,4 +94,4 @@ def check(app: App):
                 body = arg if CLOSURE.match(arg) else fns.get(arg.strip())
                 if body is not None and not metered(body, fns):
                     yield Finding(s.path, s.line(open_), "`compute_job` run never meters or polls its job; "
-                                                         "call `.work()`, `.check_stop()` or `.charge(..)`")
+                                                         "call `.ask(..)`, `.work()`, `.check_stop()` or `.charge(..)`")

@@ -1,5 +1,5 @@
 //! The same item appears twice in a view. Its children join both paths.
-use super::paths::{Container, Inner, Members, Root, Step};
+use super::paths::{Container, Inner, Members, Step};
 use crate::suite::fixture::{config, grant, principal, EDITOR};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::*;
@@ -7,6 +7,15 @@ use worth_query_host::{
     Ability, Below, Draft, Error, GrantTarget, Home, RamDisk, RamMedia, Reached, Run, Session,
     UndecidedReason,
 };
+
+#[derive(WorthSchema)]
+#[worth(entity = "tree.root")]
+pub struct Root {
+    #[worth(weak_ref = "expansion root")]
+    pub container: EntityRef<Container>,
+    #[worth(weak_ref = "replacement terminal")]
+    pub substitute: Option<EntityRef<Container>>,
+}
 
 #[derive(WorthSchema)]
 #[worth(entity = "tree.child")]
@@ -56,7 +65,7 @@ pub enum Unplaced {
 
 #[derive(WorthPathProducer)]
 #[worth(paths = "tree.place", refusal = Unplaced, root = Root, start = Root::CONTAINER, inward = Inner,
-    steps = Members, row = Path, max_depth = 4, reads(Step::OFFSET))]
+    steps = Members, row = Path, max_depth = 4, reads(Step::OFFSET, Root::SUBSTITUTE))]
 pub struct Place;
 
 #[derive(WorthSettledRow)]
@@ -131,9 +140,12 @@ fn open(disk: &RamDisk, runs: &Arc<Mutex<Runs>>) -> Home<Tree> {
             if offset < 0 {
                 return Err(Unplaced::UnknownOffset.into());
             }
+            let below = reads
+                .field(at.root, Root::SUBSTITUTE)?
+                .map_or(Below::Stop, Below::Substituted);
             Ok(Some(Reached {
                 row: PathOpen { offset },
-                below: Below::Stop,
+                below,
             }))
         })
         .produce_pairs::<Show>(move |reads, _, path| {
@@ -191,7 +203,10 @@ fn seed(s: &Session<Tree>) -> Items {
         let parent = d.insert(Container { size: 1 })?;
         let owner = d.insert(Container { size: 2 })?;
         let sibling = d.insert(Container { size: 3 })?;
-        let root = d.insert(Root { container: parent })?;
+        let root = d.insert(Root {
+            container: parent,
+            substitute: None,
+        })?;
         let view = d.insert(View { root })?;
         let mut place = |offset| {
             let step = d.insert(Step {

@@ -15,6 +15,12 @@ use worth_query_host::{
 pub struct Warehouse {
     pub reorder: i64,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq, worth_query_decl::WorthAbilities)]
+#[worth(abilities = "stock.permissions")]
+pub enum StockRights {
+    Audit,
+}
+
 #[derive(WorthSchema)]
 #[worth(entity="stock.movement",disclosed_with=Warehouse,via=warehouse)]
 pub struct Movement {
@@ -26,7 +32,28 @@ pub struct Movement {
     pub until: Option<worth_query_decl::Timestamp>,
     #[worth(sensitive)]
     pub unit_cost_cents: i64,
+    #[worth(capability = StockRights::Audit)]
+    pub adjustment: i64,
 }
+
+// The quantity is public even when the reservation's expiry is private.
+#[derive(WorthSchema)]
+#[worth(entity = "stock.reservation", disclosed_with = Warehouse, via = warehouse)]
+pub struct Reservation {
+    pub warehouse: EntityRef<Warehouse>,
+    pub bin: i64,
+    pub quantity: i64,
+    #[worth(sensitive, valid_until)]
+    pub until: worth_query_decl::Timestamp,
+}
+
+#[derive(WorthGroup)]
+#[worth(group = "stock.reservations", groups(Reservation by (Reservation::BIN)))]
+pub struct Reservations;
+
+#[derive(WorthReduction)]
+#[worth(reduction = "stock.reserved", group = Reservations, leaf(Reservation::QUANTITY), summary = ExactSum<i64>)]
+pub struct Reserved;
 
 #[derive(WorthGroup)]
 #[worth(group="stock.by_bin",groups(Movement by (Movement::BIN)))]
@@ -43,6 +70,10 @@ pub struct OnHand;
 #[derive(WorthReduction)]
 #[worth(reduction="stock.value",group=ByBin,leaf(Movement::UNIT_COST_CENTS),summary=ExactSum<i64>)]
 pub struct StockValue;
+
+#[derive(WorthReduction)]
+#[worth(reduction="stock.adjustments",group=ByBin,leaf(Movement::ADJUSTMENT),summary=ExactSum<i64>)]
+pub struct Adjustments;
 
 // A noncommutative summary exposes both levels of the ordering contract.
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
@@ -93,54 +124,75 @@ pub struct OrderNeeded;
 #[worth(producer="stock.badge",evaluation=fresh,question=EntityRef<Warehouse>,uses(BelowReorder),output=bool)]
 pub struct ReorderBadge;
 
+impl worth_query_host::DisplayProducer for ReorderBadge {
+    type Program = Inventory;
+    type Subject = Warehouse;
+    type Answer = bool;
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "stock.decision", answers = ReorderBadge)]
+pub struct Decision {
+    pub warehouse: EntityRef<Warehouse>,
+    #[worth(evidence)]
+    pub asked: worth_query_decl::EvidenceRef<ReorderBadge>,
+    #[worth(answer)]
+    pub reorder: Option<bool>,
+}
+
 #[derive(WorthProducer)]
 #[worth(producer="stock.expensive",subject=Warehouse,reductions(ReceiptCost),output=bool)]
 pub struct Expensive;
 type Cost = Reduced<ExactSum<i64>>;
 #[derive(WorthProducer)]
-#[worth(producer="stock.cost",evaluation=fresh,question=EntityRef<Warehouse>,reads(Warehouse::REORDER),reductions(StockValue),output=Cost)]
+#[worth(producer="stock.cost",evaluation=fresh,question=EntityRef<Warehouse>,reads(Warehouse::REORDER),memo(Warehouse::REORDER),reductions(StockValue),output=Cost)]
 pub struct CostReading;
 
 #[derive(WorthAction)]
-#[worth(action = "stock.post", writes(Warehouse, Movement))]
+#[worth(
+    action = "stock.post",
+    writes(Warehouse, Movement, Decision, Reservation)
+)]
 pub struct Post {}
 
 worth_query_decl::worth_part! {
     pub struct Totals;
-    reductions:[OnHand,StockValue,Last,ReceiptCost],
+    reductions:[OnHand,StockValue,Last,ReceiptCost,Adjustments,Reserved,ByReceipt],
 }
 worth_program! {
     pub struct Inventory;
     name:"stock.inventory",
-    entities:[Warehouse,Movement],
+    entities:[Warehouse,Movement,Decision,Reservation],
     actions:[Post],
     parts:[Totals],
+    abilities:[StockRights],
     producers:[BelowReorder,OrderNeeded,ReorderBadge,Expensive,CostReading],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn open(disk: &RamDisk, workers: usize) -> Result<Home<Inventory>, Error> {
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
-    Ok(
-        Home::<Inventory>::builder(RamMedia::new(disk), config().workers(policy))
-            .produce::<BelowReorder>(|reads, owner| {
-                let total = reads.reduced::<OnHand>(&ByBin::of(owner, (7,)))?;
-                Ok(total.total().unwrap().1 < i128::from(reads.field(owner, Warehouse::REORDER)?))
-            })
-            .produce::<OrderNeeded>(|reads, owner| {
-                Ok(reads.output::<BelowReorder>(owner)?.unwrap())
-            })
-            .produce::<Expensive>(|reads, owner| {
-                let latest = reads.reduced::<ReceiptCost>(&ByBin::of(owner, (7,)))?;
-                Ok(latest.0.is_some_and(|price| price > 40))
-            })
-            .recipe::<ReorderBadge>(|c, owner| Ok(c.produced::<BelowReorder, _>(*owner)?.unwrap()))
-            .recipe::<CostReading>(
-                |c, owner| Ok(c.reduced::<StockValue>(&ByBin::of(*owner, (7,)))?),
-            )
-            .open()?
-            .0,
+    Ok(Home::<Inventory>::builder(
+        RamMedia::new(disk),
+        config().workers(policy).memo_budget(
+            worth_query_host::MemoBudget::default()
+                .reading_units(64)
+                .unwrap(),
+        ),
     )
+    .produce::<BelowReorder>(|reads, owner| {
+        let total = reads.reduced::<OnHand>(&ByBin::of(owner, (7,)))?;
+        Ok(total.total().unwrap().1 < i128::from(reads.field(owner, Warehouse::REORDER)?))
+    })
+    .produce::<OrderNeeded>(|reads, owner| Ok(reads.output::<BelowReorder>(owner)?.unwrap()))
+    .produce::<Expensive>(|reads, owner| {
+        let latest = reads.reduced::<ReceiptCost>(&ByBin::of(owner, (7,)))?;
+        Ok(latest.0.is_some_and(|price| price > 40))
+    })
+    .recipe::<ReorderBadge>(|c, owner| Ok(c.produced::<BelowReorder, _>(*owner)?.unwrap()))
+    .recipe::<CostReading>(|c, owner| Ok(c.reduced::<StockValue>(&ByBin::of(*owner, (7,)))?))
+    .open()?
+    .0)
 }
 
 fn setup(home: &Home<Inventory>) -> Result<(Session<Inventory>, EntityRef<Warehouse>), Error> {
@@ -167,6 +219,7 @@ fn insert(
             delta,
             until: None,
             unit_cost_cents: 50,
+            adjustment: -3,
         })
     })?
     .executed()?
@@ -320,6 +373,7 @@ pub struct Unlawful;
 worth_program! {
     pub struct Invalid;
     name:"stock.invalid",
+    abilities:[StockRights],
     entities:[Warehouse,Movement],
     reductions:[Unlawful],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
@@ -412,6 +466,7 @@ fn receipt(s: &Session<Inventory>, warehouse: EntityRef<Warehouse>, end: i64) ->
             delta: 1,
             until: Some(worth_query_host::Timestamp::from_unix_micros(end)),
             unit_cost_cents: 50,
+            adjustment: -3,
         })
     })?
     .executed()?;
@@ -459,5 +514,271 @@ fn chained_output_inherits_member_deadline_without_a_direct_reduction() -> Resul
         display.next_wake()?,
         Some(Timestamp::from_unix_micros(1_000_002))
     );
+    Ok(())
+}
+
+#[test]
+fn draft_hides_restricted_sums_even_for_an_empty_bucket() -> Result<(), Error> {
+    use worth_query_host::Ability;
+    let home = open(&RamDisk::new(), 2)?;
+    let (owner, warehouse) = setup(&home)?;
+    let clerk = home.session(principal(&home, "clerk", &[Ability::Read, Ability::Commit]))?;
+    let auditor = home.session(principal(
+        &home,
+        "auditor",
+        &[Ability::Read, Ability::Commit, StockRights::Audit.ability()],
+    ))?;
+    let read = |actor: &Session<Inventory>, adjustment: bool| {
+        actor
+            .act::<Post, _>(Run::Fresh, actor.principal(), None, |draft| {
+                let at = ByBin::of(warehouse, (7,));
+                if adjustment {
+                    draft.reduced::<Adjustments>(&at)
+                } else {
+                    draft.reduced::<StockValue>(&at)
+                }
+            })?
+            .executed()
+            .map(|(total, _)| total)
+    };
+    let check = |count, cost, adjustment| -> Result<(), Error> {
+        for observed in [
+            read(&clerk, false),
+            read(&clerk, true),
+            read(&owner, true),
+            read(&auditor, false),
+        ] {
+            assert!(
+                matches!(observed, Err(Error::Withheld { .. })),
+                "{observed:?}"
+            );
+        }
+        assert_eq!(read(&owner, false)?, (count, cost));
+        assert_eq!(read(&auditor, true)?, (count, adjustment));
+        Ok(())
+    };
+    check(0, 0, 0)?;
+    let entry = insert(&owner, warehouse, 1, 1)?;
+    check(1, 50, -3)?;
+    // Reverse both signs without changing any field the clerk can see.
+    owner
+        .act::<Post, _>(Run::Fresh, owner.principal(), None, |draft| {
+            draft.set(entry, Movement::UNIT_COST_CENTS, -50)?;
+            draft.set(entry, Movement::ADJUSTMENT, 3)
+        })?
+        .executed()?;
+    check(1, -50, 3)
+}
+
+#[test]
+fn a_carried_badge_tracks_entering_and_departing_deadlines() -> Result<(), Error> {
+    use crate::suite::live_frames::offered;
+    use worth_query_host::{Accepted, DisplayQuestion, Timestamp};
+    let home = open(&RamDisk::new(), 1)?;
+    let (s, owner) = setup(&home)?;
+    receipt(&s, owner, 1_000_004)?;
+    let mut display = s.live_display()?;
+    let mut question = DisplayQuestion::<ReorderBadge>::new();
+    let mut starts = 0;
+    let mut show = |end| -> Result<(), Error> {
+        let offer = offered(&mut display);
+        question.want(offer.shown(), owner, |_, value, _| {
+            assert!(value);
+            starts += 1;
+            Ok(())
+        })?;
+        assert_eq!(display.accept(offer)?, Accepted::Shown);
+        assert_eq!(display.next_wake()?, Some(Timestamp::from_unix_micros(end)));
+        Ok(())
+    };
+    show(1_000_004)?;
+    let earlier = insert(&s, owner, 2, 0)?;
+    s.act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
+        d.set(
+            earlier,
+            Movement::UNTIL,
+            Some(Timestamp::from_unix_micros(1_000_002)),
+        )
+    })?
+    .executed()?;
+    show(1_000_002)?;
+    s.act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
+        d.set(earlier, Movement::BIN, 8)
+    })?
+    .executed()?;
+    show(1_000_004)?;
+    assert_eq!(starts, 3);
+    Ok(())
+}
+
+#[test]
+fn large_groups_keep_complete_evidence_for_display_memo_and_draft() -> Result<(), Error> {
+    use crate::suite::live_frames::offered;
+    use worth_query_host::{Accepted, DisplayQuestion, Timestamp};
+    let home = open(&RamDisk::new(), 2)?;
+    let (s, warehouse) = setup(&home)?;
+    let end = Timestamp::from_unix_micros(1_000_009);
+    s.act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
+        for posted in 0..5000 {
+            d.insert(Movement {
+                warehouse,
+                bin: 7,
+                posted,
+                delta: 1,
+                until: Some(end),
+                unit_cost_cents: 10,
+                adjustment: -3,
+            })?;
+        }
+        Ok(())
+    })?
+    .executed()?;
+    let mut display = s.live_display()?;
+    let mut question = DisplayQuestion::<ReorderBadge>::new();
+    let offer = offered(&mut display);
+    question.want(offer.shown(), warehouse, |_, below, _| {
+        assert!(!below);
+        Ok(())
+    })?;
+    assert_eq!(display.accept(offer)?, Accepted::Shown);
+    assert_eq!(display.next_wake()?, Some(end));
+    let pin = s.pin()?;
+    let (answer, ran) =
+        runs::<_, ReorderBadge, _>(&home, &pin, || pin.once::<ReorderBadge>(warehouse));
+    assert_eq!((answer?, ran), (false, 0));
+    s.act::<Post, _>(Run::Fresh, warehouse.id(), None, |d| {
+        d.ask::<Decision>(warehouse).map(drop)
+    })?
+    .executed()?;
+    Ok(())
+}
+
+#[test]
+fn undisclosed_cost_members_cannot_change_a_clerks_wake() -> Result<(), Error> {
+    use crate::suite::live_frames::offered;
+    use worth_query_host::{Accepted, Timestamp};
+    let home = open(&RamDisk::new(), 1)?;
+    let (s, owner) = setup(&home)?;
+    let clerk = home.session(principal(&home, "clerk", VIEWER))?;
+    for end in [1_000_008, 1_000_002] {
+        receipt(&s, owner, end)?;
+        for (viewer, visible) in [(&clerk, false), (&s, true)] {
+            let mut display = viewer.live_display()?;
+            let offer = offered(&mut display);
+            let value = offer.shown().pin().once::<CostReading>(owner)?;
+            assert_eq!(matches!(value, Reduced::Complete(_)), visible);
+            assert_eq!(display.accept(offer)?, Accepted::Shown);
+            assert_eq!(
+                display.next_wake()?,
+                visible.then_some(Timestamp::from_unix_micros(end))
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_public_reduction_keeps_sensitive_member_deadlines_private() -> Result<(), Error> {
+    use crate::suite::live_frames::offered;
+    use worth_query_host::{Accepted, Timestamp};
+
+    let twin = |micros| -> Result<Vec<u8>, Error> {
+        let home = open(&RamDisk::new(), 1)?;
+        let (owner, warehouse) = setup(&home)?;
+        let clerk = home.session(principal(&home, "clerk", VIEWER))?;
+        let until = Timestamp::from_unix_micros(micros);
+        owner
+            .act::<Post, _>(Run::Fresh, owner.principal(), None, |d| {
+                d.insert(Reservation {
+                    warehouse,
+                    bin: 7,
+                    quantity: 3,
+                    until,
+                })
+            })?
+            .executed()?;
+        let at = Reservations::of(warehouse, (7,));
+        let observe = |viewer: &Session<Inventory>, wake| -> Result<Vec<u8>, Error> {
+            let mut display = viewer.live_display()?;
+            let offer = offered(&mut display);
+            let total = offer.shown().pin().reduced::<Reserved>(&at)?;
+            assert_eq!(total, Reduced::Complete(ExactSum::of(3)));
+            assert_eq!(display.accept(offer)?, Accepted::Shown);
+            let next = display.next_wake()?;
+            assert_eq!(next, wake);
+            Ok(encode_column(&(total, next))?.into_vec())
+        };
+        observe(&owner, Some(until))?;
+        observe(&clerk, None)
+    };
+    assert_eq!(twin(1_000_002)?, twin(1_000_008)?);
+    Ok(())
+}
+
+#[test]
+fn a_cold_group_skips_expired_deadlines_and_drops_departed_members() -> Result<(), Error> {
+    use crate::suite::live_frames::offered;
+    use worth_query_host::{Accepted, Timestamp};
+    let disk = RamDisk::new();
+    let home = open(&disk, 1)?;
+    let (s, owner) = setup(&home)?;
+    let who = s.principal();
+    receipt(&s, owner, 1_000_000)?;
+    receipt(&s, owner, 1_000_009)?;
+    let early = insert(&s, owner, 2, 0)?;
+    s.act::<Post, _>(Run::Fresh, who, None, |d| {
+        d.set(
+            early,
+            Movement::UNTIL,
+            Some(Timestamp::from_unix_micros(1_000_004)),
+        )
+    })?
+    .executed()?;
+    home.checkpoint()?;
+    drop(s);
+    drop(home);
+    let home = open(&disk, 1)?;
+    let s = home.session(who)?;
+    let mut display = s.live_display()?;
+    for end in [1_000_004, 1_000_009] {
+        if end == 1_000_009 {
+            s.act::<Post, _>(Run::Fresh, who, None, |d| d.set(early, Movement::BIN, 9))?
+                .executed()?;
+        }
+        let offer = offered(&mut display);
+        assert!(offer.shown().pin().once::<ReorderBadge>(owner)?);
+        assert_eq!(display.accept(offer)?, Accepted::Shown);
+        assert_eq!(display.next_wake()?, Some(Timestamp::from_unix_micros(end)));
+    }
+    Ok(())
+}
+
+#[derive(WorthGroup)]
+#[worth(group="stock.receipts",groups(Movement by (Movement::BIN, Movement::POSTED)))]
+pub struct Receipts;
+#[derive(WorthReduction)]
+#[worth(reduction="stock.by_receipt",group=Receipts,leaf(Movement::DELTA),summary=ExactSum<Units>)]
+pub struct ByReceipt;
+
+#[test]
+fn a_draft_reads_the_entire_tuple_before_and_after_a_move() -> Result<(), Error> {
+    let home = open(&RamDisk::new(), 1)?;
+    let (s, owner) = setup(&home)?;
+    let row = insert(&s, owner, 9, 5)?;
+    insert(&s, owner, 10, 11)?;
+    let from = Receipts::of(owner, (7, 9));
+    let to = Receipts::of(owner, (7, 10));
+    s.act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
+        assert_eq!(d.reduced::<ByReceipt>(&from)?, (1, 5));
+        d.set(row, Movement::POSTED, 10)?;
+        assert_eq!(d.reduced::<ByReceipt>(&from)?, (0, 0));
+        assert_eq!(d.reduced::<ByReceipt>(&to)?, (2, 16));
+        Ok(())
+    })?
+    .executed()?;
+    let Reduced::Complete(summary) = s.pin()?.reduced::<ByReceipt>(&to)? else {
+        panic!("owner lost the group")
+    };
+    assert_eq!(summary.total(), Some((2, 16)));
     Ok(())
 }

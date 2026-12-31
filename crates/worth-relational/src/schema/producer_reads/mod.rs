@@ -24,7 +24,9 @@ mod stored;
 pub(crate) use refusal::{Author, Disclosers, Fault, ProducerFailure};
 pub use refusal::{ProducerStop, Refusal, Unproduced};
 pub(crate) use stored::StoredDerivedOutput;
+mod shared;
 mod work;
+pub(crate) use shared::Shared;
 
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
@@ -330,6 +332,37 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             Some(error) => Err(self.unread(error)),
             None => Ok(matched),
         }
+    }
+
+    /// Resolve the current incarnation before reading or checking its rank.
+    /// Track the address even on a miss, only within the subject's class.
+    pub fn group_output_subject(
+        &mut self,
+        aspect: SchemaAspectId,
+        owner: EntityId,
+        values: Vec<Value>,
+    ) -> Result<Option<EntityId>, ProducerStop> {
+        self.admit_fields(aspect)?;
+        let schema = self.schema;
+        let table = schema
+            .aspect(aspect)
+            .map_err(|_| ProducerDefect::Undeclared)?
+            .table();
+        let group = schema
+            .groups()
+            .map(|(_, g)| g)
+            .find(|g| g.table() == table && g.owner == owner.table())
+            .ok_or(ProducerDefect::Undeclared)?;
+        if self.subject_scope()? != owner {
+            return Ok(None);
+        }
+        let key = super::GroupInputs::encode(&values)
+            .map_err(|e| self.fault(e, ProducerDefect::Codec))?;
+        let row = self.tracked(&group.address(owner, &key))?;
+        group
+            .prior(row.as_ref(), &key)
+            .map(|(id, _)| id)
+            .map_err(|e| self.fault(e, ProducerDefect::Codec))
     }
 }
 

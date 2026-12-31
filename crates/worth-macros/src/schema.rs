@@ -37,7 +37,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             (
                 new_entity(ident, &input.vis, &fields, &mut attrs)?,
                 if packed {
-                    quote!(Packed<::worth_jobs::JobAnswered>)
+                    quote!(Packed<::worth_query_decl::JobAnswered>)
                 } else {
                     quote!(Authored)
                 },
@@ -191,9 +191,9 @@ fn pair_names(fields: &mut [Field], emitted: bool) -> Result<()> {
                     )
                 })?;
             let owner = &link.ty;
-            quote_spanned!(via.span()=> Some(::worth_query_decl::FieldDecl::within::<#ty, #owner>(#pos)))
+            quote_spanned!(via.span()=> ::core::option::Option::Some(::worth_query_decl::FieldDecl::within::<#ty, #owner>(#pos)))
         } else {
-            quote!(None)
+            quote!(::core::option::Option::None)
         };
         let target = usize::from(position(fields, standing.path()?)?);
         let slot = fields
@@ -584,7 +584,7 @@ fn pending(
                 type Row=#ident;
                 fn lower(self, sink:&mut ::worth_query_decl::RowSink<#ident>)->::core::result::Result<(),::worth_query_decl::Error>{
                     #(#lower)*
-                    Ok(())
+                    ::core::result::Result::Ok(())
                 }
             }
             impl ::worth_query_decl::__Emission for #ident {type Allowed=::worth_query_decl::Openness<true>; const ADDRESSABLE: bool = #wide;}

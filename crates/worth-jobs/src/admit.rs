@@ -19,8 +19,8 @@ use worth_query_host::{
 use worth_value::InlineBytes;
 
 use crate::host::Inner;
-use crate::job::PERMIT;
 use crate::record::Attempt;
+use crate::record::PERMIT;
 use crate::supply::SupplyAnswer;
 use crate::uploads::JobBlobs;
 use crate::{
@@ -109,7 +109,12 @@ impl<P: JobProgram> JobHost<P> {
             worth_value::encode_column(value)?.as_bytes(),
             false,
             |draft, open, _| {
-                Ok(draft.supply_answer(&PERMIT, open, value, InlineBytes::from_array(&[]))?)
+                Ok(draft.supply_answer(
+                    &crate::record::answer_permit()?,
+                    open,
+                    value,
+                    InlineBytes::from_array(&[]),
+                )?)
             },
         )
     }
@@ -199,15 +204,19 @@ impl<P: JobProgram> Inner<P> {
         let session = self.home.session(fence.token.agent())?;
         let session = session.with_purpose(Some(J::PURPOSE));
         session.branches().switch(fence.token.origin())?;
-        let acted = session.try_supply::<J::Answer, S, _, Error>(&PERMIT, fence.row, |d| {
-            let Some(mut run) = opened(d, fence)? else {
-                return Ok(false);
-            };
-            fence.supply(d, &run, write)?;
-            run.complete(fence.digest, None)?;
-            d.put_platform_record(&PERMIT, run)?;
-            Ok(true)
-        })?;
+        let acted = session.try_supply::<J::Answer, S, _, Error>(
+            &crate::record::answer_permit()?,
+            fence.row,
+            |d| {
+                let Some(mut run) = opened(d, fence)? else {
+                    return Ok(false);
+                };
+                fence.supply(d, &run, write)?;
+                run.complete(fence.digest, None)?;
+                d.put_platform_record(&PERMIT, run)?;
+                Ok(true)
+            },
+        )?;
         let (fresh, committed) = acted.executed()?;
         Ok(fresh.then(|| committed.stamp()))
     }
@@ -231,7 +240,7 @@ impl<J: WorthJob> Fence<'_, J> {
         S: WorthAction + Writes<J::Answer>,
     {
         let custody = JobBlobs::read(run)?;
-        let open = d.supplying(&PERMIT, self.row)?;
+        let open = d.supplying(&crate::record::answer_permit()?, self.row)?;
         // The worker was told what the ledger sent. It answers only the
         // question the row still asks.
         if self.message.job() != self.token.job()

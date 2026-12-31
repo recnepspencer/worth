@@ -27,10 +27,22 @@ mod latch;
 mod lease;
 
 pub(crate) use ceiling::{accrue, fits, fits_more, left_after, open_scope, tighter};
-pub(crate) use latch::{adopt_peak, first_stop, latch, parallel_span, settle_stop};
+pub(crate) use latch::{adopt_peak, checkpoint_stop, first_stop, parallel_span, settle_stop};
 pub(crate) use lease::{can_speculate_at, reserve, Batch};
 
 #[cfg(verus_keep_ghost)]
 verus! {
     global size_of usize == 8;
+}
+
+verus_fn! {
+    /// A run can remain free only if it neither spent budget nor used
+    /// an unpaid publication. Debt can spread but cannot disappear.
+    pub(crate) fn owes(free: bool, used_debt: bool) -> (due: bool);
+    ensures {
+        !free ==> due,
+        used_debt ==> due,
+        free && !used_debt ==> !due,
+    }
+    body { !free || used_debt }
 }

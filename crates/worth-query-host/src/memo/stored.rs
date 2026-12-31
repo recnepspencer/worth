@@ -104,7 +104,7 @@ pub(crate) fn encode(
         (
             &cached.inputs,
             &cached.witnesses,
-            &cached.deadline_rows,
+            &cached.deadline_sources,
             cached.direct.as_deref(),
         ),
         &cached.reads,
@@ -150,7 +150,7 @@ pub(crate) fn decode(
         value: Arc::new(value.clone()),
         reads: Arc::new(meta.reads),
         witnesses: Arc::new(meta.witnesses),
-        deadline_rows: Arc::new(meta.deadline_rows),
+        deadline_sources: Arc::new(meta.deadline_sources),
         inputs: Arc::new(meta.inputs),
         demand,
         outside: Default::default(),

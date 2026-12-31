@@ -52,7 +52,7 @@ pub use pairs::{PairEnd, PairInputs};
 pub(crate) use producer_reads::{
     row_layout, scalar, Author, Children, Disclosers, Emissions, EmittedRows, Fault, Fields,
     Holder, Incoming, Local, Occurrence, Opened, Parent, Parents, PlannedName, ProbeRows, Produced,
-    ProducerFailure, RowStore, Standing, StoredDerivedOutput, Terminal,
+    ProducerFailure, RowStore, Shared, Standing, StoredDerivedOutput, Terminal,
 };
 pub use producer_reads::{
     DerivedReads, EmittedEndpoint, FoldLine, FoldNode, ProducerStop, Refusal, Unproduced,
@@ -77,7 +77,7 @@ struct Catalog {
     program_name: Option<&'static str>,
     profile_binding: Option<[u8; 32]>,
     tables: BTreeSet<TableId>,
-    authored_witnesses: BTreeSet<TableId>,
+    authored_witnesses: BTreeMap<TableId, Option<SchemaAspectId>>,
     deadlines: BTreeMap<TableId, SchemaAspectId>,
     aspects: Arc<BTreeMap<SchemaAspectId, AspectDecl>>,
     relations: BTreeMap<u32, RelationDecl>,

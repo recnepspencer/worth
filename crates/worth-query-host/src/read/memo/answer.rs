@@ -3,7 +3,7 @@
 //! walk. Only this reader opens the payload aspect, under the row's
 //! witnesses.
 use super::{asking, disclosure, engine, PinnedSnapshot};
-use crate::{schema::answer_aspect, AnswerLine, Error, StandingVerdict, Work};
+use crate::{schema::answer_aspect, Error, StandingVerdict, Work};
 use std::sync::Arc;
 use worth_authz::Rights;
 use worth_id::{BranchId, CommitId, EntityId, ScopeKey};
@@ -11,7 +11,7 @@ use worth_query_decl::{
     decode_atomic, encode_atomic, Answer, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart,
     PartKey, Producer, WorthAnswer, WorthBinaryValue, WorthProducer,
 };
-use worth_relational::{MemoWitness, ReadView, RecordedReads};
+use worth_relational::{AnswerLine, MemoWitness, ReadView, RecordedReads};
 use worth_value::{
     decode_evolved, encode_column, BlobRef, DecodeBudget, InlineBytes, Timestamp, Value,
 };
@@ -59,7 +59,7 @@ pub(crate) struct Observation {
     pub(crate) reads: Arc<RecordedReads>,
     /// What the answers it was given read, all the way down.
     pub(crate) below: Vec<Arc<RecordedReads>>,
-    pub(crate) deadlines: Arc<std::collections::BTreeSet<EntityId>>,
+    pub(crate) deadlines: Arc<std::collections::BTreeSet<worth_relational::MemoDeadline>>,
     pub(crate) witnesses: Arc<std::collections::BTreeSet<MemoWitness>>,
     /// What the question tells its answerer, with every blob it hands over.
     /// Empty for an answer its question computed.
@@ -206,6 +206,9 @@ fn inspect_onward(
     line: &mut AnswerLine,
     work: &Work,
 ) -> Result<StandingVerdict, Error> {
+    if !view.epoch_certified() {
+        return super::answer_line::inspect(pinned, view, line, work);
+    }
     let memo = &pinned.core.memo;
     let key = view.line_key(line)?;
     if let Some(prefix) = memo.lock()?.checked(&key) {
@@ -257,7 +260,7 @@ impl<P> PinnedSnapshot<P> {
         Ok(Observation {
             reads: cached.reads.clone(),
             below,
-            deadlines: cached.deadline_rows.clone(),
+            deadlines: cached.deadline_sources.clone(),
             witnesses: cached.witnesses.clone(),
             question,
             value: value.transpose()?,
@@ -354,4 +357,68 @@ impl<P> PinnedSnapshot<P> {
 
 pub(crate) fn column_of<T: WorthBinaryValue>(value: &T) -> Result<InlineBytes, Error> {
     Ok(InlineBytes::try_new(encode_column(value)?.into_vec())?)
+}
+
+impl crate::home::Core {
+    /// A packed part has exactly one entity field (the owner) and one
+    /// blob field (the payload). The derive permits only scalar metadata.
+    pub(crate) fn install_families(self: &Arc<Self>) -> Result<(), Error> {
+        let mut parts = std::collections::BTreeMap::new();
+        for part in self.program.parts().entities {
+            let Some(owner) = part.part_of() else {
+                continue;
+            };
+            let layout = self.lowered.layout(part.table())?;
+            let via = layout
+                .fields
+                .iter()
+                .position(|f| f.shape().target() == Some(owner))
+                .ok_or_else(corrupt)?;
+            let payload = layout
+                .fields
+                .iter()
+                .position(|f| f.shape().kind() == worth_value::ValueKind::Blob)
+                .ok_or_else(corrupt)?;
+            parts.insert(
+                part.table(),
+                (layout.aspect_of(via)?, layout.aspect_of(payload)?),
+            );
+        }
+        if parts.is_empty() {
+            return Ok(());
+        }
+        let home = Arc::downgrade(self);
+        self.rel
+            .install_families(worth_relational::FamilyCustody::new(
+                parts,
+                move |view, row, work| {
+                    let core = home.upgrade().ok_or(worth_relational::Error::HomeClosed)?;
+                    let reader = view.audience().into();
+                    let fenced = crate::home::Fenced {
+                        posture: view.posture()?.into(),
+                        view,
+                    };
+                    let pin = super::Pinned::in_attempt(core, fenced, reader);
+                    let found = inspect(&pin, pin.origin(), row, work).map_err(|error| {
+                        if let Error::Relational(e) = error {
+                            return *e;
+                        }
+                        if let Error::Store(e) = error {
+                            return worth_relational::Error::Store(*e);
+                        }
+                        if let Error::Exec(e) = error {
+                            return e.into();
+                        }
+                        work.first_stop()
+                            .map_or(worth_relational::Error::ReleaseUnavailable, Into::into)
+                    })?;
+                    Ok(found.map(|answer| worth_relational::FamilyOwner {
+                        standing: answer.verdict,
+                        supplied: answer.asking.value.is_some(),
+                        directory_empty: answer.asking.family.as_bytes().is_empty(),
+                    }))
+                },
+            ))?;
+        Ok(())
+    }
 }

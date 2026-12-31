@@ -1,6 +1,9 @@
 from worth_app_guard.cases import Case
 
 CASES = [
+    Case("recipe asks meter the computation", {"src/lib.rs": (
+        "fn run() { s.compute_job(budget, token)?.run(|job| job.ask::<Recipe>(&q))?;"
+        "s.compute_job(budget, token)?.run(|job| job.ask(&q))?; }")}),
     Case("unbounded budgets and uncancellable tokens", {"src/lib.rs": (
         "use worth_query_host::{CancellationToken, ExecutionBudget};\n"
         "use worth_query_host::CancellationToken as Ct;\n"

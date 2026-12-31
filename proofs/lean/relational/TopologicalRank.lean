@@ -20,7 +20,7 @@ fits in memory and the dense positions fit in u64. An absent rank sorts
 at u64::MAX.
 Rust witnesses:
   crates/worth-query-host/tests/suite/topological_ranks.rs::disjoint_constraints_reuse_sparse_positions_and_merge_without_choices
-  crates/worth-query-host/tests/suite/topological_ranks.rs::crossed_identified_precedence_is_repaired_before_ranked_production
+  crates/worth-query-host/tests/suite/topological_ranks.rs::crossed_precedence_is_repaired_before_ranked_production
   crates/worth-query-host/tests/suite/topological_ranks.rs::equal_ranks_follow_entity_order_after_eligible_predecessors
   crates/worth-query-host/tests/suite/topological_ranks.rs::cycle_across_kinds_and_branches_blocks_review_and_commit
 Unmodeled Rust paths: touch discovery, half-edge maintenance, heap and

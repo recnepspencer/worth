@@ -180,7 +180,7 @@ fn pocket_floor_vectors_preserve_member_images_and_check_combined_groups() {
     let mut tx = home.begin(MAIN, Some(principal(1).into())).unwrap();
     tx.put(first, BUCKET, vec![Value::Int(8)]).unwrap();
     assert_eq!(
-        tx.group_total(super::super::group_summary::SUM, owner, 7)
+        tx.group_total(super::super::group_summary::SUM, owner, &[Value::Int(7)])
             .unwrap(),
         (2, 0)
     );

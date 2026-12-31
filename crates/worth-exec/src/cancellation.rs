@@ -181,13 +181,6 @@ impl Notification {
             .retain(|other| !Arc::ptr_eq(other, sender));
     }
 
-    /// Wait without a deadline for work that cannot be abandoned.
-    pub fn wait(&self) {
-        let (send, recv) = mpsc::sync_channel(1);
-        self.listen(&Arc::new(send));
-        let _notified = recv.recv();
-    }
-
     /// True only when completion wins before timeout and cancellation.
     pub fn wait_unless_cancelled(&self, cancel: &CancellationToken, timeout: Duration) -> bool {
         let (send, recv) = mpsc::sync_channel(1);

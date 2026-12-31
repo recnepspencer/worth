@@ -23,6 +23,9 @@ impl From<worth_relational::Error> for Error {
             Rel::ReleaseUnavailable => Self::ReleaseUnavailable,
             Rel::ForeignView => Self::ForeignView,
             Rel::Frozen { owner } => Self::Frozen { owner },
+            Rel::ReductionWithheld => Self::Withheld {
+                field: "reduction input",
+            },
             Rel::UnknownEntity(entity) => Self::NotFound(entity),
             Rel::BrokenReference(b) => Self::BrokenReference(b),
             Rel::ContestedKey { row, subject } => Self::ContestedKey { row, subject },

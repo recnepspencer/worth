@@ -591,6 +591,79 @@ mod separate_waves {
             rewrite(["a:3~a b:4~b", MERGE.1], ["a:3~a", MERGE.1], 1);
         }
 
+        #[test]
+        fn a_cascading_split_reserves_a_renewable_parent_for_the_downstream_merge() {
+            let stage = Stage::scripted(true, |step, who| {
+                let plan = match (step, who) {
+                    (0, 0) => "c:5=old r:6~r",
+                    (1, 0) => "g:1<c+r p:3=first",
+                    (2, 0) => "g:1<c+r c:5<p#1 e:8<p#2",
+                    (3, 0) => "g:1<c+r c:5<p#1 e:8<p#2 p:3=second r:6~r",
+                    (4, 1) => "g:1<c+r c:5<p#1 e:8<p#2 r:6~r",
+                    _ => "",
+                };
+                [plan, ""]
+            });
+            for step in 1..=3 {
+                stage.advance(step);
+            }
+            let before = stage.standing();
+            stage.advance(4);
+            let after = stage.standing();
+            assert_eq!(after.len(), 4);
+            assert_eq!(before.len(), 5);
+            let pin = stage.session.pin().unwrap();
+            // Both c and r feed the fresh g. The new birth at r stands alone.
+            for (_, name) in &before[2..4] {
+                assert_eq!(
+                    pin.resolve_name(*name, NameSelection::AllDescendants)
+                        .unwrap(),
+                    ResolvedName::Exact(after[0].0.id())
+                );
+            }
+            let ResolvedName::Plural(mut sides) = pin
+                .resolve_name(before[1].1, NameSelection::AllDescendants)
+                .unwrap()
+            else {
+                panic!("the reborn p must supply both sides");
+            };
+            let mut expected = [after[1].0.id(), after[3].0.id()];
+            expected.sort();
+            sides.sort();
+            assert_eq!(sides, expected);
+        }
+
+        // The two keys form a cycle. Each merge consumes the prior life
+        // of the other key, plus its own second parent.
+        #[test]
+        fn a_merge_cycle_replaces_each_transferred_holder_once() {
+            let stage = Stage::scripted(true, |step, who| {
+                let plan = match (step, who) {
+                    (0, 1) => "a:1=old b:2=other p:3=first r:6~r",
+                    (1, 0) => "a:1<b+p b:2<a+r",
+                    (2, 0) => "a:1<b+p b:2<a+r p:3=second r:6~r",
+                    (3, 1) => "a:1<b+p b:2<a+r r:6~r",
+                    _ => "",
+                };
+                [plan, ""]
+            });
+            stage.advance(1);
+            stage.advance(2);
+            let before = stage.standing();
+            stage.advance(3);
+            let after = stage.standing();
+            assert_eq!(after.len(), 3);
+            assert_eq!(before.len(), 4);
+            let pin = stage.session.pin().unwrap();
+            for (parent, child) in [(1, 0), (2, 0), (0, 1), (3, 1)] {
+                assert_eq!(
+                    pin.resolve_name(before[parent].1, NameSelection::AllDescendants)
+                        .unwrap(),
+                    ResolvedName::Exact(after[child].0.id())
+                );
+            }
+        }
+
         // The added side needs the parent, which then supplies every side.
         #[test]
         fn a_moved_split_that_gains_a_side_consumes_its_renewable_parent() {
@@ -689,6 +762,19 @@ mod separate_waves {
                 [roots, children, reborn]: [&'static str; 3],
                 last: impl Fn([u64; 3], u64) -> [&'static str; 2] + Send + Sync + 'static,
             ) -> Self {
+                Self::scripted(together, move |step, who| match step {
+                    0 if who == ranks[0] => [roots, ""],
+                    1 if who == ranks[0] => [children, ""],
+                    2 if who == ranks[0] => [children, reborn],
+                    3 => last(ranks, who),
+                    _ => ["", ""],
+                })
+            }
+
+            fn scripted(
+                together: bool,
+                plans: impl Fn(u64, u64) -> [&'static str; 2] + Send + Sync + 'static,
+            ) -> Self {
                 let home = Home::<Mounting>::builder(RamMedia::new(&RamDisk::new()), config())
                     .footprint(Member::POSITION, move |rank| {
                         Footprint::Keys(vec![if together { rank } else { 0 }])
@@ -696,14 +782,7 @@ mod separate_waves {
                     .produce_rows::<Mount>(move |r, id, rows| {
                         let step = r.field(id, Member::BIAS)?;
                         let who = r.field(id, Member::POSITION)?;
-                        let plans = match step {
-                            0 if who == ranks[0] => [roots, ""],
-                            1 if who == ranks[0] => [children, ""],
-                            2 if who == ranks[0] => [children, reborn],
-                            3 => last(ranks, who),
-                            _ => ["", ""],
-                        };
-                        for plan in plans {
+                        for plan in plans(step, who) {
                             lay::<_, AssemblyNames, Stud>(rows, plan, |_, position| NewStud {
                                 position,
                             })?;
@@ -748,7 +827,7 @@ mod separate_waves {
                         Ok(())
                     })
                     .and_then(Acted::executed)
-                    .unwrap();
+                    .unwrap_or_else(|e| panic!("step {step} failed with {} {e:?}", e.spec().code));
             }
 
             /// Every stud in position order, with its name.
@@ -1724,4 +1803,53 @@ fn recursive_ranks_cannot_renew_before_the_pool_closes() {
         "{result:?}"
     );
     assert_eq!(s.pin().unwrap().commit(), before);
+}
+
+#[test]
+fn replacing_a_transferred_split_releases_the_parent_of_another_split() {
+    let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
+        .produce_rows::<Layout>(|r, id, rows| {
+            let step = r.field(id, Member::BIAS)?;
+            let plan = match (r.field(id, Member::POSITION)?, step) {
+                (0, 0) => "p:5=old q:6=first",
+                (0, 1) => "x:1<p#1 y:2<p#2 q:6=first",
+                (0, 2) => "x:1 y:2 p:3<q#1 r:4<q#2",
+                (1, 4) => "x:1<p#1 y:2<p#2 p:3<q#1 r:4<q#2",
+                (0, 3) => "x:1 y:2 p:3 r:4 q:7=new",
+                _ => "",
+            };
+            lay::<_, AssemblyNames, Stud>(rows, plan, |_, position| NewStud { position })?;
+            Ok(step)
+        })
+        .produce_rows::<Raise>(|_, _, _| Ok(0))
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "rigger", OWNER);
+    let s = home.session(who).unwrap();
+    let (_, members) = crew::<2>(&s, who);
+    for step in 1..=3 {
+        advance(&s, who, &members, step);
+    }
+    let before = standing(&s);
+    advance(&s, who, &members, 4);
+    let after = standing(&s);
+    assert_eq!(after.len(), 4);
+    let pin = s.pin().unwrap();
+    for (parent, children) in [(7, [3, 4]), (3, [1, 2])] {
+        let mut expected = children.map(|at| {
+            assert_ne!(before[&at].0, after[&at].0);
+            after[&at].0.id()
+        });
+        let ResolvedName::Plural(mut live) = pin
+            .resolve_name(before[&parent].1, NameSelection::AllDescendants)
+            .unwrap()
+        else {
+            panic!("released parent lost its split")
+        };
+        expected.sort();
+        live.sort();
+        assert_eq!(live, expected);
+    }
 }

@@ -74,7 +74,7 @@ pub struct Titles;
 pub struct Lines;
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.fits", subject = PickLine, output = bool, uses(Display), linked(PicksFrom, Bin::CAPACITY), reads(PickLine::{QUANTITY, TITLE}))]
+#[worth(producer = "stock.fits", subject = PickLine, output = bool, uses(Display), labels(PickLine::TITLE), linked(PicksFrom, Bin::CAPACITY), reads(PickLine::{QUANTITY, TITLE}))]
 pub struct Fits;
 
 #[derive(WorthProducer)]
@@ -103,7 +103,6 @@ fn open(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Stockroom> {
             calls.fetch_add(1, Ordering::Relaxed);
             let quantity = reads.field(line, PickLine::QUANTITY)?;
             if quantity == 0 {
-                // An attempted undeclared display read must refuse this edit.
                 reads.field(line, PickLine::TITLE)?;
             } else if quantity == 1 {
                 reads.output::<Display>(line)?;
@@ -143,6 +142,24 @@ fn line(list: EntityRef<PickList>, bin: EntityRef<Bin>, title: &str) -> PickLine
 }
 
 #[test]
+fn forwarding_a_display_output_requires_its_labels_at_assembly() {
+    #[derive(WorthProducer)]
+    #[worth(producer = "stock.forward", subject = PickLine, output = bool, uses(Display))]
+    pub struct Forward;
+    worth_program! {
+        pub struct MissingLabels;
+        name: "stock.missing_labels", entities: [PickList, PickLine, Bin],
+        relations: [PicksFrom], producers: [Display, Forward],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    }
+    let error = ProgramDecl::of::<MissingLabels>().unwrap_err().to_string();
+    assert!(
+        error.contains("stock.forward") && error.contains("declare labels"),
+        "{error}"
+    );
+}
+
+#[test]
 fn labels_are_unique_per_owner_and_queryable_after_reopen() {
     let disk = RamDisk::new();
     let (a, b, bin, first) = {
@@ -176,25 +193,17 @@ fn labels_are_unique_per_owner_and_queryable_after_reopen() {
         })
         .and_then(Acted::executed)
         .unwrap();
-        let head = s.pin().unwrap().commit();
-        for quantity in [0, 1] {
-            let refused = s
-                .act::<Pack, _>(Run::Fresh, who, None, |d| {
-                    d.set(first, PickLine::QUANTITY, quantity)
-                })
-                .and_then(Acted::executed)
-                .unwrap_err();
-            assert!(
-                matches!(
-                    refused,
-                    worth_query_host::Error::ProducerDefect {
-                        defect: worth_query_host::ProducerDefect::Undeclared,
-                        ..
-                    }
-                ),
-                "{refused}"
+        // Both a direct label read and a forwarded output are declared.
+        for quantity in [0, 1, 2] {
+            s.act::<Pack, _>(Run::Fresh, who, None, |d| {
+                d.set(first, PickLine::QUANTITY, quantity)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+            assert_eq!(
+                s.pin().unwrap().produced::<Fits>(first).unwrap(),
+                Some(true)
             );
-            assert_eq!(s.pin().unwrap().commit(), head);
         }
         (a, b, bin, first)
     };
@@ -222,6 +231,18 @@ fn labels_are_unique_per_owner_and_queryable_after_reopen() {
         .map(|hit| pin.row(hit.row().id().unwrap()).unwrap().list)
         .collect();
     assert_eq!(owners, [a, b].into());
+    let stats = || home.diagnostics().settlement_stats::<Fits>(None).unwrap();
+    let before = stats();
+    s.act::<Pack, _>(Run::Fresh, who, None, |d| {
+        d.set(first, PickLine::TITLE, Label::new("Green crate")?)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    assert_eq!(stats().since(before).unwrap().executions, 0);
+    assert_eq!(
+        s.pin().unwrap().produced::<Display>(first).unwrap(),
+        Some(false)
+    );
     s.act::<Pack, _>(Run::Fresh, who, None, |d| d.set(bin, Bin::CAPACITY, 1))
         .and_then(Acted::executed)
         .unwrap();

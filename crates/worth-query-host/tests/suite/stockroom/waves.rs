@@ -127,10 +127,34 @@ pub struct Loads;
 #[worth(producer="stock.loads",subject=Loads,output=u64)]
 pub struct Count;
 
+#[derive(WorthSchema)]
+#[worth(entity="stock.manifest",disclosed_with=Order,via=order,emitted_key=Slot)]
+pub struct Manifest {
+    pub order: EntityRef<Order>,
+    pub size: u64,
+    pub total: u64,
+    pub previous: u64,
+    #[worth(link=Paired)]
+    pub paired: EntityRef<Manifest>,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation="stock.paired",from=Manifest,to=Manifest,max_out=1,on_delete=block)]
+pub struct Paired;
+
+#[derive(WorthProducer)]
+#[worth(producer="stock.publish",subject=Loads,output=u64,emits(Manifest),
+    reads(Order::NUMBER,Ticket::CARRIER),departing(Manifest::TOTAL))]
+pub struct Publish;
+
+#[derive(WorthQuery)]
+#[worth(query="stock.manifests",from=Manifest,public,order_by(size))]
+pub struct Manifests;
+
 worth_program! {
     pub struct Dispatch;
-    name:"stock.dispatching", entities:[Order,PickLine,Ticket,Zone,Badge,Receipt],relations:[Assigned,Printed],actions:[Edit,Print],
-    producers:[Units,Issue,Count,InZone],queries:[Tickets,Badges],naming:[Names],
+    name:"stock.dispatching", entities:[Order,PickLine,Ticket,Zone,Badge,Receipt,Manifest],relations:[Assigned,Printed,Paired],actions:[Edit,Print],
+    producers:[Units,Issue,Count,InZone,Publish],queries:[Tickets,Badges,Manifests],naming:[Names],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -170,6 +194,36 @@ fn open(disk: &RamDisk) -> Home<Dispatch> {
                 .unwrap_or(0);
             rows.put(Slot(0), NewBadge { count, previous })?;
             Ok(count)
+        })
+        .produce_rows::<Publish>(|r, group, rows| {
+            let size = group.key().0;
+            let total = r.members(&group)?.into_iter().try_fold(0, |sum, id| {
+                r.field(id, Ticket::CARRIER).map(|value| sum + value)
+            })?;
+            let previous = match r.departing::<Manifest>()?.as_slice() {
+                [] => 0,
+                [prior] => {
+                    assert_eq!(prior.key(), &Slot(size));
+                    prior.field(Manifest::TOTAL)?
+                }
+                _ => panic!("another subject's image"),
+            };
+            let other = if r.field(group.owner(), Order::NUMBER)? == 2 {
+                3 - size
+            } else {
+                size
+            };
+            let paired = rows.target::<Manifest>(Slot(other))?.into();
+            rows.put(
+                Slot(size),
+                NewManifest {
+                    size,
+                    total,
+                    previous,
+                    paired,
+                },
+            )?;
+            Ok(total)
         })
         .produce::<Count>(|r, g| Ok(r.members(&g)?.len() as u64))
         .open()
@@ -399,4 +453,84 @@ fn branch_landing_and_reopen_bind_emitted_links_to_local_groups() {
             .unwrap(),
         Some(1)
     );
+}
+
+#[test]
+fn cross_group_targets_see_only_their_own_departing_image() {
+    let (_home, s) = world(&RamDisk::new());
+    let (order, a, b) = edit(&s, |d| {
+        let order = d.insert(Order { number: 2 })?;
+        let a = d.insert(line(order, 4))?;
+        let b = d.insert(line(order, 7))?;
+        d.insert(line(order, 7))?;
+        Ok((order, a, b))
+    });
+    let ids = || {
+        s.pin()
+            .unwrap()
+            .query(Manifests)
+            .unwrap()
+            .rows()
+            .iter()
+            .map(|r| r.id().unwrap())
+            .collect::<Vec<_>>()
+    };
+    let pair = ids();
+    assert_eq!(pair.len(), 2);
+    let image = |id: EntityRef<Manifest>| {
+        let row = s.pin().unwrap().row(id).unwrap();
+        (row.total, row.previous, row.paired)
+    };
+    assert_eq!(image(pair[0]), (4, 0, pair[1]));
+    assert_eq!(image(pair[1]), (7, 0, pair[0]));
+    // Exchange all the members, retaining both occupied addresses.
+    edit(&s, |d| d.set(b, PickLine::CARRIER, 4));
+    assert_eq!(ids(), pair);
+    assert_eq!(image(pair[0]), (7, 4, pair[1]));
+    assert_eq!(image(pair[1]), (4, 7, pair[0]));
+    let head = s.pin().unwrap().commit();
+    let broken = s
+        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| d.delete(a))
+        .and_then(Acted::executed);
+    assert!(
+        matches!(broken, Err(Error::BrokenReference(_))),
+        "{broken:?}"
+    );
+    assert_eq!(s.pin().unwrap().commit(), head);
+    edit(&s, |d| {
+        d.set(order, Order::NUMBER, 1)?;
+        d.delete(a)
+    });
+    assert_eq!(ids(), [pair[0]]);
+    assert_eq!(image(pair[0]), (11, 7, pair[0]));
+    assert_eq!(
+        s.pin()
+            .unwrap()
+            .produced::<Publish>(&Loads::of(order, (2,)))
+            .unwrap(),
+        None
+    );
+    assert!(s.pin().unwrap().get(pair[1]).unwrap().is_none());
+    edit(&s, |d| d.insert(line(order, 4)));
+    assert_eq!(image(ids()[1]).1, 0, "re-entry has no departed donor");
+}
+
+#[test]
+fn departing_grants_no_current_value_cycle() {
+    use worth_query_decl::{ProgramDecl, WorthProgram};
+    #[derive(WorthProducer)]
+    #[worth(producer="stock.cyclic",subject=Loads,emits(Manifest),
+        reads(Manifest::TOTAL),departing(Manifest::TOTAL))]
+    struct Cyclic;
+    let parts = Dispatch::PARTS.producers(&[
+        Units::PRODUCER,
+        Issue::PRODUCER,
+        Count::PRODUCER,
+        InZone::PRODUCER,
+        Cyclic::PRODUCER,
+    ]);
+    let error = ProgramDecl::assemble("stock.dispatching", 1, &parts)
+        .err()
+        .unwrap();
+    assert!(error.to_string().contains("cycle"), "{error}");
 }

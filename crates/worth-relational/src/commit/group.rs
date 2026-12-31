@@ -8,12 +8,12 @@ use super::authorized::{admit_scope_write, admit_writes, CommittedRowRef};
 use super::tx::TxAuthority;
 use super::{probes::IndexProbe, Tx};
 use crate::constraints::{owner_of, FloorEdits};
-use crate::indexes::{Contribution, GroupEdit, IndexSet};
+use crate::indexes::{key_bytes, Contribution, GroupEdit, IndexSet};
 use crate::rows::{
     aspect_key, directory_key, locate, out_range, presence_key, DirectoryRow, Edge, RowKey,
-    StoredCell, PRESENCE, RESERVED_CLUSTERS,
+    PRESENCE, RESERVED_CLUSTERS,
 };
-use crate::schema::{contribution, InvariantInput, Schema};
+use crate::schema::{Group, InvariantInput, Schema};
 use crate::Error;
 use worth_authz::{Audience, Authorizer, Disclosure, RowRef, RowShape};
 use worth_id::{EntityId, SchemaAspectId, TableId};
@@ -29,7 +29,7 @@ struct Projection {
     table: TableId,
     owner: TableId,
     via: u32,
-    sources: [SchemaAspectId; 3],
+    sources: Vec<SchemaAspectId>,
 }
 
 impl Tx {
@@ -39,28 +39,30 @@ impl Tx {
         &mut self,
         aspect: SchemaAspectId,
         owner: EntityId,
-        bucket: i64,
+        keys: &[worth_value::Value],
     ) -> Result<(u64, i128), Error> {
         let (slot, plan) = Projection::installed(&self.schema, aspect)?;
         if owner.table() != plan.owner {
             return Err(Error::Schema("wrong group owner"));
         }
-        self.admit_group_owner(owner)?;
-        let group = (owner, bucket);
-        let changes = plan.changes(self, Some(group))?;
+        self.admit_group_owner(owner, &plan.sources)?;
+        if keys.len() != self.schema.reduction(aspect)?.keys {
+            return Err(Error::Schema("wrong group key width"));
+        }
+        let group = (owner, key_bytes(keys)?);
+        let changes = plan.changes(self, Some(&group))?;
         let probes = self.probes.get_mut();
         let prior = probes
             .iter()
             .filter_map(|p| p.group_seen(aspect))
-            .find(|(key, _)| *key == group);
+            .find(|(key, _)| *key == &group);
         let seen = if let Some((_, seen)) = prior {
             seen
         } else {
-            let seen = self.indexes.group_total(&self.schema, slot, group)?;
+            let seen = self.indexes.group_total(&self.schema, slot, &group)?;
             probes.push(IndexProbe::Group {
                 aspect,
-                owner,
-                bucket,
+                group: group.clone(),
                 seen,
             });
             seen
@@ -68,7 +70,7 @@ impl Tx {
         if changes.is_empty() {
             return Ok(seen);
         }
-        self.indexes.group_prefix(&self.schema, slot, changes)?(group)
+        self.indexes.group_prefix(&self.schema, slot, changes)?(&group)
     }
 
     /// Authorize *every* touched class before any measured verdict. This
@@ -198,22 +200,15 @@ impl Tx {
         result?
     }
 
-    fn admit_group_owner(&mut self, owner: EntityId) -> Result<(), Error> {
+    fn admit_group_owner(
+        &mut self,
+        owner: EntityId,
+        sources: &[SchemaAspectId],
+    ) -> Result<(), Error> {
         let actor = self.group_audience()?;
         let old = self.committed_placement(owner)?;
         let at = locate(&mut self.rows, owner)?.ok_or(Error::UnknownEntity(owner))?;
-        let destination = RowRef::new(owner, at.scope);
-        if let Some(original) = old {
-            let rows = [RowRef::new(owner, original.scope), destination];
-            if !self
-                .field_reader()?
-                .decide_rows(&rows)?
-                .into_iter()
-                .all(|visible| visible)
-            {
-                return Err(Error::UnknownEntity(owner));
-            }
-        } else {
+        if old.is_none() {
             // A negative base lookup alone conveys no authority. Require a
             // real placement and the same scope write proof as creation.
             admit_scope_write(self, actor, at.scope)?;
@@ -221,14 +216,32 @@ impl Tx {
         if !self.rows.contains(&presence_key(at, owner))? {
             return Err(Error::UnknownEntity(owner));
         }
-        Ok(())
+        let schema = self.schema.clone();
+        self.with_auth_facts(|facts| {
+            let rights =
+                Disclosure::at_head(Authorizer::new(facts, schema.policy()).access(actor)?);
+            for placement in old
+                .filter(|prior| prior.scope != at.scope)
+                .into_iter()
+                .chain([at])
+            {
+                let row = RowRef::new(owner, placement.scope);
+                if !rights.row(row, &RowShape::new([]))?.is_visible() {
+                    return Err(Error::UnknownEntity(owner));
+                }
+                if !schema.observes_sources(&rights, row, sources)? {
+                    return Err(Error::ReductionWithheld);
+                }
+            }
+            Ok(())
+        })?
     }
 }
 
 impl Projection {
     fn installed(schema: &Schema, aspect: SchemaAspectId) -> Result<(usize, Self), Error> {
         let slot = schema.group_slot(aspect)?;
-        let sources = schema.signed_sources(aspect)?;
+        let sources = schema.reduction(aspect)?.signed_sources()?.to_vec();
         let table = schema.aspect(aspect)?.table();
         let class = schema
             .classes()
@@ -258,11 +271,7 @@ impl Projection {
     }
 
     /// A read selects one group. A floor admits every affected class first.
-    fn changes(
-        &self,
-        tx: &mut Tx,
-        group: Option<(EntityId, i64)>,
-    ) -> Result<Vec<GroupEdit>, Error> {
+    fn changes(&self, tx: &mut Tx, group: Option<&Group>) -> Result<Vec<GroupEdit>, Error> {
         let ids: BTreeSet<_> = tx
             .rows
             .written()
@@ -284,13 +293,14 @@ impl Projection {
         for Subject { id, old, new } in subjects {
             let before = old.map(|at| self.project(tx, id, at, true)).transpose()?;
             let after = new.map(|at| self.project(tx, id, at, false)).transpose()?;
+            let prior = before.as_ref().map(|((owner, _, _), _)| *owner);
             let Some(edit) = IndexSet::project_group((before, after), group) else {
                 continue;
             };
             // A staged link cannot disclose an invisible original child.
             if let Some((owner, _)) = group
-                && let Some(((prior, _, _), _)) = before
-                && prior != owner
+                && let Some(prior) = prior
+                && prior != *owner
                 && edit.1.is_some()
                 && !tx.field_reader()?.visible(id)?
             {
@@ -318,14 +328,9 @@ impl Projection {
         if read(presence_key(at, id))?.is_none() {
             return Err(Error::Corrupt("missing group member presence"));
         }
-        let [a, b, c] = self.sources.map(|aspect| read(aspect_key(at, id, aspect)));
-        let (owner, bucket, amount) = contribution(
-            self.owner,
-            [a?, b?, c?]
-                .each_ref()
-                .map(|c| c.as_ref().and_then(StoredCell::inline)),
-        )
-        .map_err(Error::Corrupt)?;
+        let ((owner, key), amount) = IndexSet::contribution(self.owner, &self.sources, |aspect| {
+            read(aspect_key(at, id, aspect))
+        })?;
         let matches = if base {
             // A deletion has no candidate edge left to read.
             let mut targets = Vec::new();
@@ -341,6 +346,6 @@ impl Projection {
                 entity: id,
             });
         }
-        Ok(((owner, bucket, id), amount))
+        Ok(((owner, key, id), amount))
     }
 }

@@ -60,8 +60,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 .transpose()?;
             let keys: Vec<_> = std::iter::once(root).chain(terminal).collect();
             let args = match terminal {
-                Some(at) => quote!(#root, Some(#at)),
-                None => quote!(#root, None),
+                Some(at) => quote!(#root, ::core::option::Option::Some(#at)),
+                None => quote!(#root, ::core::option::Option::None),
             };
             (keys, quote!(path), args, key)
         }
@@ -81,7 +81,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     for (at, field) in (0u16..).zip(&fields) {
         let (member, ty, visibility) = (&field.ident, &field.ty, &field.vis);
         if keys.contains(&at) {
-            values.push(quote!(None));
+            values.push(quote!(::core::option::Option::None));
         } else if field.gated {
             if detail.replace((at, ty)).is_some() {
                 return Err(Error::new(
@@ -89,7 +89,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                     "a settled row has one restricted field; put both values in its payload",
                 ));
             }
-            values.push(quote!(None));
+            values.push(quote!(::core::option::Option::None));
         } else {
             members.push(quote!(#visibility #member: #ty));
             values.push(quote!(::worth_query_decl::FieldType::write_slot(open.#member)?));
@@ -116,8 +116,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             type Key = #key;
             type Open = #open;
             type Detail = #payload;
-            fn open_slots(open: Self::Open) -> Result<Vec<Option<::worth_query_decl::Value>>, ::worth_query_decl::Error> {
-                Ok(vec![#(#values),*])
+            fn open_slots(open: Self::Open) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::Value>>, ::worth_query_decl::Error> {
+                ::core::result::Result::Ok(::std::vec![#(#values),*])
             }
         }
     })

@@ -5,32 +5,25 @@ use super::confined::{ConfinedCore, Footprint};
 use super::engine::{self, Kind, Mode};
 use super::{Confined, MemoDisclosure, Pinned, PinnedCore, PinnedSnapshot};
 use crate::home::Call;
-use crate::{AnswerLine, Error, StandingVerdict, Work};
+use crate::{Error, Work};
 use worth_id::EntityId;
-use worth_query_decl::{FieldPolicy, ProducerDecl, WorthEntity};
+use worth_query_decl::{
+    AnswerRef, ApprovalCase, Declares, Entity, EntityRef, FieldPolicy, FieldType, ProducerDecl,
+    WorthAnswer, WorthEntity,
+};
 use worth_relational::{ActionPlan, CaseReview};
-use worth_value::{Timestamp, Value};
-
-/// A reference to one published asking write. The line carries only
-/// evidence. Its standing is checked anew for each attempted release.
-#[derive(Clone)]
-pub struct AnswerRef {
-    id: [u8; 32],
-    line: AnswerLine,
-    deadline: Option<Timestamp>,
-}
+use worth_value::Value;
 
 /// A case row bound to the producing call with all its ordered references.
 /// Only the confined reader for this evaluation can issue the output.
 pub struct CaseOutput<'read, C> {
     row: C,
-    answers: Vec<AnswerRef>,
     read: std::marker::PhantomData<&'read ()>,
 }
 
 impl<'read, P, W> Confined<'read, P, W> {
-    /// Seal the typed projection for this call. Attach issued answers
-    /// with [`CaseOutput::answer`] before returning it to the host.
+    /// Seal the typed projection for this call. The derived field declarations
+    /// identify every answer citation, in slot order.
     ///
     /// ```
     /// use worth_query_decl::{worth_program, Ability, BranchAuthorization, EntityRef,
@@ -70,36 +63,49 @@ impl<'read, P, W> Confined<'read, P, W> {
     pub fn case<C: WorthEntity>(&self, row: C) -> CaseOutput<'read, C> {
         CaseOutput {
             row,
-            answers: Vec::new(),
             read: std::marker::PhantomData,
         }
     }
 }
 
-impl<C> CaseOutput<'_, C> {
-    #[must_use]
-    pub fn answer(mut self, answer: AnswerRef) -> Self {
-        self.answers.push(answer);
-        self
+impl<P, W: ApprovalCase> Confined<'_, P, W> {
+    /// Cite a disclosed, supplied, current answer. Declare its subject
+    /// field in the case producer's reads.
+    pub fn answer_ref<A: WorthAnswer>(&self, row: EntityRef<A>) -> Result<AnswerRef<A>, Error>
+    where
+        P: Declares<Entity, A>,
+    {
+        self.inner.call.read(|| {
+            self.inner.admit(A::ROW_NAME)?;
+            let pinned = self.inner.snapshot.pinned()?;
+            pinned.read(|view| {
+                current(pinned, view, row.id(), self.inner.call.work)?;
+                Ok(AnswerRef::from_value(&Value::Entity(row.id()))?)
+            })
+        })
     }
 }
 
-impl<P> PinnedSnapshot<P> {
-    /// Issue a reference only after locating the original asking write.
-    pub fn answer_ref(&self, mut line: AnswerLine, work: &Work) -> Result<AnswerRef, Error> {
-        if self.answer_standing(&mut line, work)? != StandingVerdict::Current {
-            return Err(worth_relational::Error::StalePlan.into());
-        }
-        let (id, deadline) = line.reference()?;
-        Ok(AnswerRef { id, line, deadline })
+fn current(
+    pinned: &Pinned,
+    view: &worth_relational::ReadView,
+    row: EntityId,
+    work: &Work,
+) -> Result<super::answer::Inspected, Error> {
+    let found = super::answer::inspect(pinned, view, row, work)?.ok_or(Error::NotFound(row))?;
+    if !found.verdict.citable(found.asking.value.is_some()) {
+        return Err(worth_relational::Error::StalePlan.into());
     }
+    Ok(found)
+}
 
+impl<P> PinnedSnapshot<P> {
     pub(crate) fn evaluate_case<W, C: WorthEntity>(
         &self,
         producer: ProducerDecl,
         action: ActionPlan,
         input: &[Option<Value>],
-        check: bool,
+        mut seal: Option<&mut worth_relational::Tx>,
         produce: impl for<'read> Fn(
             &Confined<'read, P, W>,
             EntityId,
@@ -126,14 +132,14 @@ impl<P> PinnedSnapshot<P> {
                     reads: &reads,
                 });
                 let case = produce(&confined, action.entity())?;
-                evaluated = Some((case.row.into_slots()?, case.answers));
+                evaluated = Some(case.row.into_slots()?);
                 // The slots stay typed here. Nothing keeps this answer.
                 Ok(Value::Bool(true))
             };
             engine.execute(at, kind, &mut evaluate, left)?;
             Ok(((), None))
         })?;
-        let (slots, references) = evaluated.ok_or(worth_relational::Error::StalePlan)?;
+        let slots = evaluated.ok_or(worth_relational::Error::StalePlan)?;
         let mut deadline = match C::ENTITY.deadline() {
             Some((index, _)) => match slots.get(usize::from(index)) {
                 Some(Some(Value::Timestamp(end))) => Some(*end),
@@ -143,23 +149,42 @@ impl<P> PinnedSnapshot<P> {
             None => None,
         };
         let mut ids = Vec::new();
-        let mut answers = check.then(Vec::new);
-        for mut reference in references {
-            ids.push(reference.id);
-            deadline = deadline.into_iter().chain(reference.deadline).min();
-            if let Some(answers) = &mut answers {
-                let standing = self.answer_standing(&mut reference.line, &work)?;
-                // Undo followed by a new asking write on the old parent
-                // cannot transfer a reference to that replacement.
-                answers.push(
-                    if standing == StandingVerdict::Current
-                        && reference.line.reference()?.0 != reference.id
-                    {
-                        StandingVerdict::ForeignLine
-                    } else {
-                        standing
-                    },
-                );
+        let mut answers = Vec::new();
+        for (field, slot) in C::FIELDS.iter().zip(&slots) {
+            if !field.is_answer_ref() || slot.is_none() {
+                continue;
+            }
+            let Some(Value::Entity(row)) = slot else {
+                return Err(worth_relational::Error::StalePlan.into());
+            };
+            let layout = pinned.core.lowered.layout(row.table())?;
+            if !reads.rows.contains(&layout.name) {
+                return Err(Error::OutsideFootprint {
+                    reading: reads.recipe,
+                    row: layout.name,
+                });
+            }
+            // A decoded or previously issued citation grants no standing.
+            let found = current(pinned, view, *row, &work)?;
+            let value = found
+                .asking
+                .value
+                .ok_or(worth_relational::Error::StalePlan)?;
+            let (identity, until) = found.line.reference()?;
+            ids.push(worth_id::derive(
+                worth_id::Domain::ActionPlan,
+                &[
+                    b"case-answer",
+                    &identity,
+                    value.as_bytes(),
+                    found.asking.family.as_bytes(),
+                ],
+            ));
+            deadline = deadline.into_iter().chain(until).min();
+            answers.push(found.verdict);
+            if let Some(tx) = seal.as_deref_mut() {
+                let below = self.inner.rests_on(&found.reads, &work)?;
+                tx.require_answer_line(found.line, below);
             }
         }
         let names = C::FIELDS
