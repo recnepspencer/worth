@@ -364,17 +364,31 @@ fn breaking_risk_limit_check_after_signoff_refuses_close_period_deterministicall
     a.branches().approve(plan.proposal())?;
     b.branches().approve(plan.proposal())?;
 
-    // Breach RiskLimitCheck (book limit is 10_000) after sign-off and approvals
-    // without touching the period row or quote.
-    order(&s, m.desk, 2, 15_000)?;
+    // Breach RiskLimitCheck by lowering Book::LIMIT_CENTS below 2_000 (which
+    // VarQuestion, BookExposure, and CloseCaseOf do not read) so p.run stays
+    // Standing::Current and the approval plan stays valid.
+    s.act(Run::fresh(m.book.id(), OpenFund), |d, _| {
+        d.set(m.book, Book::LIMIT_CENTS, 1_000)
+    })?
+    .executed()?;
+    let pin = s.pin()?;
     assert_eq!(
-        s.pin()?.check::<RiskLimitCheck>(m.book)?,
+        pin.check::<RiskLimitCheck>(m.book)?,
         worth_query_host::CheckVerdict::Fail
     );
+    assert!(matches!(pin.standing(run)?, Some(Standing::Current(_))));
+    assert!(matches!(pin.standing(signoff)?, Some(Standing::Retired(_))));
 
     // `close_period` relies purely on `rely_on(input.signoff)` (no outer `pin`)
-    // and deterministically refuses to close once `RiskLimitCheck` fails.
-    assert!(close_period(&s, &plan).is_err());
+    // and deterministically refuses with `NotFound(signoff.id())` once
+    // `RiskLimitCheck` fails while `p.run` is still current.
+    let err = close_period(&s, &plan)
+        .err()
+        .ok_or("close_period must refuse retired signoff")?;
+    assert!(
+        matches!(err, worth_query_host::Error::NotFound(id) if id == signoff.id()),
+        "expected NotFound(signoff.id()), got {err:?}"
+    );
     assert_eq!(s.pin()?.row(period)?.state, PeriodState::Open);
     Ok(())
 }

@@ -65,6 +65,8 @@ pub struct FieldShape {
     resolver: Option<AbilityId>,
     /// An opaque payload field's payload type.
     pub(crate) opaque: Option<TypeFingerprint>,
+    /// Nominal key identity for nominal `KeyDomain` types.
+    key_identity: Option<TypeFingerprint>,
 }
 
 impl FieldShape {
@@ -81,6 +83,7 @@ impl FieldShape {
             when: None,
             resolver: None,
             opaque: None,
+            key_identity: None,
         }
     }
 
@@ -89,14 +92,22 @@ impl FieldShape {
         Self::stored(ValueKind::Bytes)
     }
 
-    /// Holds values of `identity`, recording an opaque payload type's layout.
+    /// Holds values of `identity`, recording an opaque payload type's layout
+    /// and a nominal key domain's type identity.
     pub const fn holding(self, identity: TypeFingerprint) -> Self {
-        match identity.opaque_max_bytes() {
-            Some(_) => Self {
-                opaque: Some(identity),
-                ..self
-            },
-            None => self,
+        let opaque = match identity.opaque_max_bytes() {
+            Some(_) => Some(identity),
+            None => self.opaque,
+        };
+        let key_identity = if self.caps & KEY_DOMAIN != 0 {
+            Some(identity)
+        } else {
+            self.key_identity
+        };
+        Self {
+            opaque,
+            key_identity,
+            ..self
         }
     }
 
@@ -229,7 +240,9 @@ impl FieldShape {
     /// Whether two fields use the same key type. Orderability and disclosure
     /// are checked separately for each index.
     pub fn same_key_type(self, other: Self) -> bool {
-        self.kind == other.kind && self.target == other.target
+        self.kind == other.kind
+            && self.target == other.target
+            && self.key_identity == other.key_identity
     }
 
     /// A probe compares ordered values of one kind, including the target of a reference.

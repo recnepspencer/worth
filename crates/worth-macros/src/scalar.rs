@@ -163,7 +163,9 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         }
         impl ::worth_query_decl::lowering::FieldType for #ident {
             const SHAPE: ::worth_query_decl::lowering::FieldShape =
-                <#inner_ty as ::worth_query_decl::lowering::FieldType>::SHAPE.key_domain();
+                <#inner_ty as ::worth_query_decl::lowering::FieldType>::SHAPE
+                    .key_domain()
+                    .holding(<Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT);
             const IDENTITY: ::worth_query_decl::lowering::TypeFingerprint =
                 <Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT;
 

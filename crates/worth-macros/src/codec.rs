@@ -45,10 +45,10 @@ pub(crate) fn impls(
 
     let is_enum = matches!(&input.data, syn::Data::Enum(_));
     let is_struct = matches!(&input.data, syn::Data::Struct(_));
-    let is_fieldless_enum = matches!(
+    let is_u8_fieldless_enum = matches!(
         &input.data,
         syn::Data::Enum(data) if data.variants.iter().all(|v| matches!(v.fields, syn::Fields::Unit))
-    );
+    ) && matches!(tag_width(&input), Ok(8));
     let fields: Vec<_> = match &input.data {
         syn::Data::Struct(s) => s.fields.iter().collect(),
         syn::Data::Enum(e) => e.variants.iter().flat_map(|v| &v.fields).collect(),
@@ -95,7 +95,7 @@ pub(crate) fn impls(
     };
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     let (field_impl_generics, _, field_where_clause) = field_generics.split_for_impl();
-    let shape = if is_fieldless_enum {
+    let shape = if is_u8_fieldless_enum {
         quote!(::worth_query_decl::lowering::FieldShape::atomic()
             .key_domain()
             .holding(<Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT))
@@ -197,4 +197,29 @@ pub(crate) struct Codec {
     pub(crate) decode: TokenStream,
     /// An evolved struct's earlier layouts and their decoder.
     pub(crate) historical: TokenStream,
+}
+
+/// The declared tag width, 8 or 16 bits; untagged enums are refused.
+pub(crate) fn tag_width(input: &DeriveInput) -> syn::Result<u8> {
+    let mut width = None;
+    for attr in input
+        .attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("repr"))
+    {
+        attr.parse_nested_meta(|meta| {
+            if meta.path.is_ident("u8") {
+                width = Some(8);
+            } else if meta.path.is_ident("u16") {
+                width = Some(16);
+            }
+            Ok(())
+        })?;
+    }
+    width.ok_or_else(|| {
+        syn::Error::new(
+            input.ident.span(),
+            "a WorthBinaryValue enum needs an explicit tag width: add #[repr(u8)] or #[repr(u16)] and give every variant an explicit tag (`Variant = 1`)",
+        )
+    })
 }

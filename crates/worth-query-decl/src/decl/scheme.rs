@@ -113,7 +113,7 @@ impl<S: WorthNamingScheme> __DerivedFieldMarker for NamedRef<S> {
         crate::field::__DerivedLayout::new(worth_value::References::Names);
 }
 impl<S: WorthNamingScheme> FieldType for NamedRef<S> {
-    const SHAPE: FieldShape = PersistentNameId::SHAPE;
+    const SHAPE: FieldShape = PersistentNameId::SHAPE.key_domain().holding(Self::IDENTITY);
     const IDENTITY: TypeFingerprint = TypeFingerprint::__derived_new("worth.named_ref", 1)
         .__derived_field(
             S::SCHEME.name(),

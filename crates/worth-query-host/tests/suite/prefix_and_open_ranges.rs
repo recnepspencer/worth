@@ -400,3 +400,82 @@ fn a_prefix_answer_follows_edits_across_its_boundary() {
         assert_eq!(indexed.contains(&moved), prefix == "b");
     }
 }
+
+#[test]
+fn repr_u8_fieldless_enum_index_orders_exact_pred_and_succ_by_tag() {
+    #[derive(
+        Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthBinaryValue,
+    )]
+    #[worth(name = "lex.priority")]
+    #[repr(u8)]
+    enum Priority {
+        Low = 1,
+        Mid = 2,
+        High = 200,
+    }
+
+    #[derive(WorthEntity)]
+    #[worth(name = "lex.ticket")]
+    struct Ticket {
+        priority: Priority,
+    }
+
+    #[derive(worth_query_decl::WorthIndex)]
+    #[worth(name = "lex.ticket_by_priority", on = Ticket, ordered(priority))]
+    struct TicketByPriority;
+
+    #[derive(WorthAction)]
+    #[worth(name = "lex.write_ticket", writes(Ticket))]
+    struct WriteTicket;
+
+    worth_program! {
+        struct TicketProgram;
+        name: "lex.tickets",
+        declare: [Ticket, TicketByPriority, WriteTicket],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    }
+
+    let (home, _) = Home::<TicketProgram>::open(
+        RamMedia::new(&RamDisk::new()),
+        HomeConfig::new(HOME, clock(), worth_query_host::CursorKey::new([2; 32])),
+    )
+    .unwrap();
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let (low_id, mid_id, high_id) = editor
+        .act(Run::fresh(editor.principal(), WriteTicket), |w, _| {
+            let high = w.insert(Ticket {
+                priority: Priority::High,
+            })?;
+            let low = w.insert(Ticket {
+                priority: Priority::Low,
+            })?;
+            let mid = w.insert(Ticket {
+                priority: Priority::Mid,
+            })?;
+            Ok((low.id(), mid.id(), high.id()))
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0;
+
+    let pin = editor.pin().unwrap();
+    let ids = |probe| -> Vec<EntityId> {
+        pin.probe::<TicketByPriority>(probe)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.entity())
+            .collect()
+    };
+
+    assert_eq!(ids(TicketByPriority::exact(Priority::Low)), vec![low_id]);
+    assert_eq!(ids(TicketByPriority::exact(Priority::Mid)), vec![mid_id]);
+    assert_eq!(ids(TicketByPriority::exact(Priority::High)), vec![high_id]);
+
+    assert_eq!(ids(TicketByPriority::pred(Priority::Low)), vec![]);
+    assert_eq!(ids(TicketByPriority::pred(Priority::Mid)), vec![low_id]);
+    assert_eq!(ids(TicketByPriority::pred(Priority::High)), vec![mid_id]);
+
+    assert_eq!(ids(TicketByPriority::succ(Priority::Low)), vec![mid_id]);
+    assert_eq!(ids(TicketByPriority::succ(Priority::Mid)), vec![high_id]);
+    assert_eq!(ids(TicketByPriority::succ(Priority::High)), vec![]);
+}

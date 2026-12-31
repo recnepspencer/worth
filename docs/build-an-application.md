@@ -2492,7 +2492,12 @@ descendants by their finite discriminator.
 
 `NameSelection::AllDescendants` follows nested splits. An exact lookup
 reports `Ambiguous` when multiple live descendants remain, even if only
-one is visible.
+one is visible. A missing or withheld side cannot select a sibling. Only
+disclosed candidates appear in the answer. A duplicate occurrence reports
+`DuplicateBirth`. When the existing holder is withheld, the refusal does not
+name it, and over HTTP every `DuplicateBirth` is withheld. An operation on a
+withheld name returns `UnknownName`. Moving between disclosure scopes does not change
+the identity minted from a scheme and occurrence.
 
 **Dense-ordinal job boundary.** Persistent `NamedRef<S>` values and
 `EntityId` handles never leave the home as strings or raw byte arrays
@@ -2502,12 +2507,7 @@ inside the recipe or dispatch transaction that maps each `NamedRef<S>` or
 `EntityRef<E>` in canonical order to a `u32` ordinal, send only the dense
 ordinals and typed payload values to the external job, and map result
 ordinals back through that table when admitting the job's answer inside
-the home. A missing or withheld side cannot select a sibling. Only
-disclosed candidates appear in the answer. A duplicate occurrence reports
-`DuplicateBirth`. When the existing holder is withheld, the refusal does not
-name it, and over HTTP every `DuplicateBirth` is withheld. An operation on a
-withheld name returns `UnknownName`. Moving between disclosure scopes does not change
-the identity minted from a scheme and occurrence.
+the home.
 
 Undo, redo, merge and replay check the affected holders even when only
 names changed. A merge preview identifies a disputed split by its parent's

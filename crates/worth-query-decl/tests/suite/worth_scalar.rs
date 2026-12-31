@@ -134,3 +134,125 @@ fn worth_scalar_types_carry_distinct_fingerprints_and_index_cleanly() {
     raw[31] = 1;
     let _probe = PartBySkuDigest::exact((sku, DigestKey::new(raw).expect("valid")));
 }
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthBinaryValue)]
+#[worth(name = "workshop.tier")]
+#[repr(u8)]
+pub enum Tier {
+    Low = 1,
+    Mid = 2,
+    High = 200,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthBinaryValue)]
+#[worth(name = "workshop.other_tier")]
+#[repr(u8)]
+pub enum OtherTier {
+    First = 1,
+    Second = 2,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "workshop.wide_tier")]
+#[repr(u16)]
+pub enum WideTier {
+    Small = 2,
+    Large = 256,
+}
+
+#[derive(WorthEntity)]
+#[worth(name = "workshop.ticket", structural)]
+pub struct Ticket {
+    pub tier: Tier,
+}
+
+#[derive(WorthIndex)]
+#[worth(name = "workshop.ticket_by_tier", on = Ticket, ordered(tier))]
+pub struct TicketByTier;
+
+worth_program! {
+    pub struct EnumKeyApp;
+    name: "workshop.enum_keys",
+    declare: [Ticket, TicketByTier],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn repr_u8_enum_is_key_domain_and_repr_u16_enum_is_not() {
+    assert!(Tier::SHAPE.is_key_domain());
+    assert!(!WideTier::SHAPE.is_key_domain());
+
+    let program = ProgramDecl::of::<EnumKeyApp>().expect("u8 enum index assembles");
+    assert!(program.entity("workshop.ticket").is_some());
+
+    // Single-byte tags preserve numeric tag order under canonical Value::Bytes ordering.
+    let bytes = |tier: Tier| match tier.to_value().expect("tier value") {
+        Value::Bytes(raw) => raw.as_bytes().to_vec(),
+        other => panic!("expected bytes value, got {other:?}"),
+    };
+    let (low, mid, high) = (bytes(Tier::Low), bytes(Tier::Mid), bytes(Tier::High));
+    assert!(low < mid && mid < high);
+
+    // Typed ordered probes compile cleanly for the #[repr(u8)] enum.
+    let _exact = TicketByTier::exact(Tier::Mid);
+    let _pred = TicketByTier::pred(Tier::High);
+    let _succ = TicketByTier::succ(Tier::Low);
+}
+
+#[test]
+fn interval_index_refuses_distinct_worth_scalar_or_enum_endpoint_types() {
+    use worth_query_decl::lowering::{IndexDecl, IndexKind, ProgramParts, WorthEntity as _};
+
+    // Distinct WorthScalar types share ValueKind::Text but carry distinct nominal key identities.
+    assert!(!Sku::SHAPE.same_key_type(Email::SHAPE));
+    assert!(Sku::SHAPE.same_key_type(Sku::SHAPE));
+    assert!(Sku::SHAPE.same_key_type(Sku::SHAPE.optional()));
+
+    // Distinct #[repr(u8)] enums share ValueKind::Bytes but carry distinct nominal key identities.
+    assert!(!Tier::SHAPE.same_key_type(OtherTier::SHAPE));
+    assert!(Tier::SHAPE.same_key_type(Tier::SHAPE));
+
+    #[derive(WorthEntity)]
+    #[worth(name = "workshop.mismatched_scalar_span", structural)]
+    struct ScalarSpan {
+        start: Sku,
+        end: Email,
+    }
+    const SCALAR_PARTS: ProgramParts =
+        ProgramParts::new()
+            .entities(&[ScalarSpan::ENTITY])
+            .indexes(&[IndexDecl::new(
+                "workshop.bad_scalar_span",
+                "workshop.mismatched_scalar_span",
+                IndexKind::Interval { start: 0, end: 1 },
+            )]);
+    let err = ProgramDecl::assemble("workshop.bad_scalar_span_app", 1, &SCALAR_PARTS)
+        .expect_err("distinct WorthScalar interval endpoints must be refused");
+    assert!(
+        err.to_string()
+            .contains("interval start and end fields must have the same type"),
+        "unexpected error: {err}"
+    );
+
+    #[derive(WorthEntity)]
+    #[worth(name = "workshop.mismatched_enum_span", structural)]
+    struct EnumSpan {
+        start: Tier,
+        end: OtherTier,
+    }
+    const ENUM_PARTS: ProgramParts =
+        ProgramParts::new()
+            .entities(&[EnumSpan::ENTITY])
+            .indexes(&[IndexDecl::new(
+                "workshop.bad_enum_span",
+                "workshop.mismatched_enum_span",
+                IndexKind::Interval { start: 0, end: 1 },
+            )]);
+    let err = ProgramDecl::assemble("workshop.bad_enum_span_app", 1, &ENUM_PARTS)
+        .expect_err("distinct #[repr(u8)] enum interval endpoints must be refused");
+    assert!(
+        err.to_string()
+            .contains("interval start and end fields must have the same type"),
+        "unexpected error: {err}"
+    );
+}
