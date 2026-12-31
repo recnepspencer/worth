@@ -35,6 +35,17 @@ slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
 filter = 'package(worth-query-open) & test(=suite::footprint_memo::asked::a_thousand_nested_questions_settle_warm_and_cold)'
 slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
 
+# 65,536-unit read-set overflow boundary tests execute ~200k-400k unoptimized
+# debug reads and can cross 60s under contention on shared CI runners.
+[[profile.default.overrides]]
+filter = '''
+    package(worth-query-open) & (
+        test(=suite::footprint_memo::selection::warehouse::boundary_union_survives_reopen_in_both_orders)
+        | test(=suite::witnessed_rows::pairs::memoized::an_answer_of_too_many_pages_still_follows_every_box_and_gap)
+    )
+'''
+slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
+
 # Opt-in chunked DST cost sweeps: a soak widens them to 64 or 256 seeds.
 [[profile.default.overrides]]
 filter = 'package(dst-court) & test(/::store_dst::(chunked_crash_matrix::)?cost::/)'
