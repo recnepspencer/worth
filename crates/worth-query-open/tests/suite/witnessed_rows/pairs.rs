@@ -2,7 +2,6 @@
 //! owns them. A test's own loop over every two blocks says which rows those
 //! are; the callbacks record exactly which pairs they were handed.
 
-use worth_query_ops::OpsReadExt;
 mod boundaries;
 mod branches;
 mod deletion;
@@ -23,8 +22,8 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{Draft, Error, GrantTarget, Home, ReadHead, Reads, Session, MAIN};
+use worth_query_host::{Gap, SettledPage};
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
-use worth_query_ops::{Gap, SettledPage};
 
 use super::{APART, DENIED, OWNERS};
 use crate::suite::fixture::{config, entrant, grant, OWNER};
@@ -318,7 +317,7 @@ fn found(c: &Reads<'_, Floor, Found>, asked: &Finding) -> Result<u64, Error> {
         for page in 0..asked.pages {
             let clearance = f64::from(page) * f64::EPSILON;
             let (rows, _) = c
-                .pairs::<FindNear>(worth_query_ops::PairQuery::Within {
+                .pairs::<FindNear>(worth_query_host::PairQuery::Within {
                     end: block,
                     clearance,
                 })?
@@ -328,14 +327,14 @@ fn found(c: &Reads<'_, Floor, Found>, asked: &Finding) -> Result<u64, Error> {
     }
     let clearance = asked.clearance.map(CanonicalF64::to_f64);
     let page = match (asked.of, clearance) {
-        (Some(block), None) => c.pairs::<FindNear>(worth_query_ops::PairQuery::Left(block))?,
+        (Some(block), None) => c.pairs::<FindNear>(worth_query_host::PairQuery::Left(block))?,
         (Some(block), Some(clearance)) => {
-            c.pairs::<FindNear>(worth_query_ops::PairQuery::Within {
+            c.pairs::<FindNear>(worth_query_host::PairQuery::Within {
                 end: block,
                 clearance,
             })?
         }
-        (None, clearance) => c.pairs::<FindNear>(worth_query_ops::PairQuery::Window {
+        (None, clearance) => c.pairs::<FindNear>(worth_query_host::PairQuery::Window {
             probe: asked.within,
             clearance: clearance.unwrap_or(PAD),
         })?,
@@ -408,15 +407,15 @@ fn open(disk: &RamDisk, runs: &Runs, hooks: &FloorHooks, config: HomeConfig) -> 
         .0
 }
 
-struct Shop {
+pub(in crate::suite) struct Shop {
     home: Home<Floor>,
-    author: Session<Floor>,
+    pub(in crate::suite) author: Session<Floor>,
     runs: Runs,
     hooks: FloorHooks,
 }
 
 impl Shop {
-    fn new() -> Self {
+    pub(in crate::suite) fn new() -> Self {
         Self::on(&RamDisk::new())
     }
 
@@ -459,7 +458,10 @@ impl Shop {
         self.home.session(who).unwrap()
     }
 
-    fn insert(&self, blocks: &[(ScopeKey, SpatialBox<3>)]) -> Vec<EntityRef<Block>> {
+    pub(in crate::suite) fn insert(
+        &self,
+        blocks: &[(ScopeKey, SpatialBox<3>)],
+    ) -> Vec<EntityRef<Block>> {
         let ops = blocks
             .iter()
             .map(|&(scope, area)| FloorOp::InsertBlock {
@@ -473,7 +475,7 @@ impl Shop {
         edit(&self.author, ops).blocks.into_iter().collect()
     }
 
-    fn place(&self, block: EntityRef<Block>, area: SpatialBox<3>) {
+    pub(in crate::suite) fn place(&self, block: EntityRef<Block>, area: SpatialBox<3>) {
         edit(&self.author, vec![FloorOp::SetArea { block, area }]);
     }
 }
@@ -485,7 +487,7 @@ fn edit(session: &Session<Floor>, ops: Vec<FloorOp>) -> FloorOut {
     acted.unwrap()
 }
 
-fn cube(at: [f64; 3], side: f64) -> SpatialBox<3> {
+pub(in crate::suite) fn cube(at: [f64; 3], side: f64) -> SpatialBox<3> {
     SpatialBox::new(at, at.map(|min| min + side)).unwrap()
 }
 
@@ -506,7 +508,7 @@ fn shown(page: SettledPage<Near>) -> Shown {
 
 fn near(pin: &ReadHead<Floor>, block: EntityRef<Block>) -> Shown {
     shown(
-        pin.pairs::<FindNear>(worth_query_ops::PairQuery::Left(block))
+        pin.pairs::<FindNear>(worth_query_host::PairQuery::Left(block))
             .unwrap(),
     )
 }

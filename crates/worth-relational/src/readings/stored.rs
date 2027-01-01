@@ -45,6 +45,11 @@ impl Read {
                     bytes(answer_digest)?,
                 ]);
             }
+            Read::Lineage(name, scheme) => out.extend([
+                Text("lineage".into()),
+                Value::name(*name),
+                Value::UInt(u64::from(*scheme)),
+            ]),
             Read::HeldName(id) => out.extend([Text("held_name".into()), Entity(*id)]),
             Read::Resolution(name, selection) => {
                 out.extend([Text("resolution".into()), Value::name(*name)]);
@@ -334,6 +339,12 @@ impl<'a> StoredReads<'a> {
                     return None;
                 };
                 Read::Resolution(**name, names::decode(self)?)
+            }
+            "lineage" => {
+                let Value::Name(name) = self.next()? else {
+                    return None;
+                };
+                Read::Lineage(**name, self.id()?)
             }
             "held_name" => Read::HeldName(self.entity()?),
             "table" => Read::Table {

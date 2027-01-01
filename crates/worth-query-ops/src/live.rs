@@ -3,6 +3,7 @@
 
 use worth_exec::Work;
 use worth_query_decl::lowering::{FieldType, PageSpec, SettledRef, WorthSettledRow};
+use worth_query_host::SettledPage;
 use worth_query_host::{DisclosedEntity, Error, Frame, LiveGroup, LivePage, RowChange};
 use worth_query_runtime::{
     ChangesDriver, Gap, LiveFoldDriver, LiveId, LiveSettledDriver, LiveStats, RawSettledFrame,
@@ -62,36 +63,6 @@ impl<T> LiveFold<T> {
 
     pub fn poll(&mut self, work: &Work) -> Result<Frame<T, T>, Error> {
         (self.poll)(work)
-    }
-}
-
-/// Disclosed settled rows together with any undecided coverage gaps.
-// v2-guard: plain-data
-pub struct SettledPage<R: WorthSettledRow> {
-    pub rows: Vec<(SettledRef<R>, DisclosedEntity<R>)>,
-    pub gaps: Vec<Gap>,
-}
-
-impl<R: WorthSettledRow> std::fmt::Debug for SettledPage<R> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SettledPage")
-            .field("rows", &self.rows.len())
-            .field("gaps", &self.gaps)
-            .finish()
-    }
-}
-
-impl<R: WorthSettledRow> SettledPage<R> {
-    pub fn into_parts(self) -> (Vec<(SettledRef<R>, DisclosedEntity<R>)>, Vec<Gap>) {
-        (self.rows, self.gaps)
-    }
-
-    pub fn complete(self) -> Result<Vec<(SettledRef<R>, DisclosedEntity<R>)>, Self> {
-        if self.gaps.is_empty() {
-            Ok(self.rows)
-        } else {
-            Err(self)
-        }
     }
 }
 

@@ -3,8 +3,8 @@
 use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::FormulaField;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows, Violation,
-    WorthEntity, WorthNameRole, WorthNamingScheme,
+    advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, worth_program,
+    BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows, Violation, WorthEntity,
 };
 use worth_query_host::{Draft, Error, Home, Pace, Session};
 use worth_query_open::{CursorKey, FsMedia, HomeConfig, RamDisk, RamMedia};

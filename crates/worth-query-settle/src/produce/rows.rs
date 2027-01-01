@@ -108,7 +108,7 @@ impl<E: EmittedEntity> NamePlan<E> {
     }
 
     pub fn merge(parents: &[<E as EmittedEntity>::Key]) -> Self {
-        let keys = distinct(parents, 2);
+        let keys = distinct(parents.iter().map(WorthKey::encode_key), 2);
         Self::plan(None, move |reads, key| {
             reads.emit_merge(E::ENTITY.table(), key, keys?)
         })
@@ -131,7 +131,12 @@ impl<E: EmittedEntity> NamePlan<E> {
         keeper: <E as EmittedEntity>::Key,
         absorbed: &[<E as EmittedEntity>::Key],
     ) -> Self {
-        let keys = distinct(&[std::slice::from_ref(&keeper), absorbed].concat(), 1);
+        let keys = distinct(
+            std::iter::once(&keeper)
+                .chain(absorbed)
+                .map(WorthKey::encode_key),
+            1,
+        );
         let keeper = keeper.encode_key();
         Self::plan(None, move |reads, key| {
             let (keeper, mut keys) = (keeper.map_err(codec)?, keys?);
@@ -145,10 +150,17 @@ impl<E: EmittedEntity> NamePlan<E> {
 }
 
 /// A transfer needs just the keeper. A fresh merge needs two inputs.
-fn distinct(keys: &[impl WorthKey], minimum: usize) -> Engine<BTreeSet<RawBytes>> {
-    let found: Result<BTreeSet<_>, _> = keys.iter().map(WorthKey::encode_key).collect();
-    let found = found.map_err(codec)?;
-    if found.len() != keys.len() || found.len() < minimum {
+fn distinct(
+    keys: impl Iterator<Item = Result<RawBytes, worth_query_decl::Error>>,
+    minimum: usize,
+) -> Engine<BTreeSet<RawBytes>> {
+    let mut found = BTreeSet::new();
+    for key in keys {
+        if !found.insert(key.map_err(codec)?) {
+            return Err(ProducerDefect::InvalidEmission.into());
+        }
+    }
+    if found.len() < minimum {
         return Err(ProducerDefect::InvalidEmission.into());
     }
     Ok(found)
@@ -178,7 +190,7 @@ pub struct RowSet<'a, W: WorthProducer> {
     )>,
     names: BTreeMap<(TableId, RawBytes), (Option<NamingSchemeDecl>, ApplyName)>,
     /// The first emission that failed. The callback cannot catch it.
-    failed: std::cell::Cell<Option<worth_relational::ProducerStop>>,
+    failed: Rc<Cell<Option<worth_relational::ProducerStop>>>,
     writer: PhantomData<fn() -> W>,
 }
 
@@ -242,6 +254,9 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
         W: Emits<E>,
     {
         let answer = self.standing().and_then(|()| {
+            if row.is_named() {
+                return Err(ProducerDefect::InvalidEmission.into());
+            }
             let key = row.address(&self.batch);
             let at = (
                 E::ENTITY.table(),
@@ -287,7 +302,13 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
             .get(scheme.name())
             .filter(|(_, decl)| *decl == scheme)
             .map(|(id, _)| (*id, Rc::new(Cell::new(Donors::Birth))));
-        let slot = Slot::new(key, address, self.batch.clone(), lineage.clone());
+        let slot = Slot::new(
+            key,
+            address,
+            self.batch.clone(),
+            lineage.clone(),
+            self.failed.clone(),
+        );
         if self
             .rows
             .insert(
@@ -347,7 +368,7 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
             links: Vec::new(),
             names: BTreeMap::new(),
             batch: Arc::new(()),
-            failed: std::cell::Cell::new(None),
+            failed: Rc::default(),
             writer: PhantomData,
         }
     }
@@ -406,19 +427,7 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
             if let Some((scheme, donors)) = lineage {
                 engine.emit(table, key.clone(), fields)?;
                 match donors.replace(Donors::Invalid) {
-                    Donors::Birth => {
-                        // A new subject reusing a withdrawn key is a different occurrence.
-                        let occurrence = worth_id::derive(
-                            worth_id::Domain::Occurrence,
-                            &[&reads.subject.to_le_bytes(), key.as_bytes()],
-                        );
-                        engine.emit_renewable_birth(
-                            table,
-                            key,
-                            scheme,
-                            RawBytes::try_new(occurrence.as_slice()).map_err(codec)?,
-                        )?;
-                    }
+                    Donors::Birth => engine.emit_native_name(table, key, scheme)?,
                     Donors::Apply(apply) => apply(&mut engine, key)?,
                     Donors::Invalid => return Err(ProducerDefect::InvalidEmission.into()),
                 }

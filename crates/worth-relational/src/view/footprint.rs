@@ -34,6 +34,8 @@ struct Points {
     relations: BTreeSet<(u32, Option<(EntityId, bool)>)>,
     /// Directory moves only. No field or birth dependency on unrelated rows.
     placements: BTreeSet<TableId>,
+    postings: BTreeSet<(SchemaAspectId, EntityId)>,
+    names: BTreeSet<RowKey>,
 }
 
 /// Adds `item` to an ascending set. A parked query holds its footprint for
@@ -160,6 +162,64 @@ impl WatchFootprint {
         Ok(self)
     }
 
+    /// A spatial selector may not suppress independent point or join
+    /// obligations on the same table.
+    pub fn selects_only(&self, table: TableId) -> bool {
+        self.points.as_ref().is_none_or(|p| {
+            !p.placements.contains(&table) && !p.rows.keys().any(|row| row.table() == table)
+        })
+    }
+
+    pub(crate) fn posting(&mut self, table: TableId, aspect: SchemaAspectId, end: EntityId) {
+        let points = self.points.get_or_insert_with(Box::default);
+        points.placements.insert(table);
+        points.postings.insert((aspect, end));
+    }
+
+    /// A newly materialized pair has no row route yet. Its side posting
+    /// can enter or leave the requested partition on either head.
+    pub fn covers_posting(&self, change: &crate::RowChange) -> bool {
+        let Some(points) = &self.points else {
+            return false;
+        };
+        if points.postings.is_empty() || change.key.cluster() >= RESERVED_CLUSTERS {
+            return false;
+        }
+        change
+            .before
+            .iter()
+            .map(|r| r.cell())
+            .chain(change.after.iter())
+            .any(|cell| {
+                matches!(cell.field(0), Some(worth_value::Value::Entity(id))
+                if points.postings.contains(&(change.key.aspect(), *id)))
+            })
+    }
+
+    pub(crate) fn name_route(&mut self, key: RowKey) {
+        self.points
+            .get_or_insert_with(Box::default)
+            .names
+            .insert(key);
+    }
+
+    pub fn name_routes(&self) -> impl Iterator<Item = RowKey> + '_ {
+        self.points.iter().flat_map(|p| p.names.iter().copied())
+    }
+
+    /// A holder lookup observes both the departing and arriving holder.
+    pub fn name_targets(change: &crate::RowChange) -> impl Iterator<Item = RowKey> + '_ {
+        std::iter::once(change.key).chain(
+            change
+                .before
+                .iter()
+                .map(|r| r.cell())
+                .chain(change.after.iter())
+                .filter_map(|cell| crate::naming::Record::decode(cell).ok())
+                .filter_map(|record| crate::naming::holder_key(record.state.holder())),
+        )
+    }
+
     pub fn relations(&self) -> impl Iterator<Item = u32> + '_ {
         self.points
             .iter()
@@ -207,6 +267,8 @@ impl WatchFootprint {
             let held = both.points.get_or_insert_with(Box::default);
             held.relations.extend(&points.relations);
             held.placements.extend(&points.placements);
+            held.postings.extend(&points.postings);
+            held.names.extend(&points.names);
             for (&row, fields) in &points.rows {
                 held.rows
                     .entry(row)

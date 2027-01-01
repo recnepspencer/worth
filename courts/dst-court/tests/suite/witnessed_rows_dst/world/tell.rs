@@ -64,7 +64,7 @@ impl World {
         }
         for &(root, trail, end) in trails.values() {
             let page = pin
-                .pairs::<FindClose>(worth_query_ops::PairQuery::Left(end))
+                .pairs::<FindClose>(worth_query_host::PairQuery::Left(end))
                 .expect("a page");
             let (rows, gaps) = page.into_parts();
             let mut pairs = BTreeMap::new();

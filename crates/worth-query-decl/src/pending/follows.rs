@@ -28,26 +28,26 @@ impl<E: EmittedEntity> WorthNamingScheme for EmittedNames<E> {
 
 /// An opaque selection of an emitted row. Store it in a `#[worth(follows)]`
 /// field. A snapshot resolves it under the reader's disclosure fence.
-pub struct Ref<E: EmittedEntity>(NamedRef<EmittedNames<E>>);
+pub struct FollowRef<E: EmittedEntity>(NamedRef<EmittedNames<E>>);
 
-impl<E: EmittedEntity> Copy for Ref<E> {}
-impl<E: EmittedEntity> Clone for Ref<E> {
+impl<E: EmittedEntity> Copy for FollowRef<E> {}
+impl<E: EmittedEntity> Clone for FollowRef<E> {
     fn clone(&self) -> Self {
         *self
     }
 }
-impl<E: EmittedEntity> PartialEq for Ref<E> {
+impl<E: EmittedEntity> PartialEq for FollowRef<E> {
     fn eq(&self, other: &Self) -> bool {
         self.0 == other.0
     }
 }
-impl<E: EmittedEntity> Eq for Ref<E> {}
-impl<E: EmittedEntity> std::fmt::Debug for Ref<E> {
+impl<E: EmittedEntity> Eq for FollowRef<E> {}
+impl<E: EmittedEntity> std::fmt::Debug for FollowRef<E> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(E::ROW_NAME)
     }
 }
-impl<E: EmittedEntity> WorthBinaryValue for Ref<E> {
+impl<E: EmittedEntity> WorthBinaryValue for FollowRef<E> {
     const FINGERPRINT: TypeFingerprint = Self::IDENTITY;
     const MIN_WIRE_BYTES: usize = NamedRef::<EmittedNames<E>>::MIN_WIRE_BYTES;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
@@ -57,11 +57,11 @@ impl<E: EmittedEntity> WorthBinaryValue for Ref<E> {
         NamedRef::decode(input).map(Self)
     }
 }
-impl<E: EmittedEntity> __DerivedFieldMarker for Ref<E> {
+impl<E: EmittedEntity> __DerivedFieldMarker for FollowRef<E> {
     type Storage = crate::field::__DerivedSlot;
     const CONTENT: crate::field::__DerivedLayout = NamedRef::<EmittedNames<E>>::CONTENT;
 }
-impl<E: EmittedEntity> FieldType for Ref<E> {
+impl<E: EmittedEntity> FieldType for FollowRef<E> {
     const SHAPE: crate::field::FieldShape = NamedRef::<EmittedNames<E>>::SHAPE;
     const IDENTITY: TypeFingerprint = NamedRef::<EmittedNames<E>>::IDENTITY;
     fn to_value(self) -> Result<Value, Error> {
@@ -71,8 +71,8 @@ impl<E: EmittedEntity> FieldType for Ref<E> {
         NamedRef::from_value(value).map(Self)
     }
 }
-impl<E: EmittedEntity> crate::decl::Name for Ref<E> {}
-impl<E: EmittedEntity> NameField for Ref<E> {
+impl<E: EmittedEntity> crate::decl::Name for FollowRef<E> {}
+impl<E: EmittedEntity> NameField for FollowRef<E> {
     type Scheme = EmittedNames<E>;
     type Standing = crate::NameStanding;
 }

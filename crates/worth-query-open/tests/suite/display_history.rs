@@ -5,8 +5,8 @@ use std::io::Read;
 use std::path::Path;
 use worth_query_decl::lowering::encode_column;
 use worth_query_decl::{
-    worth_program, BlobField, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
-    WorthBinaryValue, WorthEntity, WorthNameRole, WorthNamingScheme,
+    advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, worth_program, BlobField,
+    BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::{
     BranchHead, BranchId, CommitId, Draft, EntityName, Error, HistoryStep, Home, NameSelection,

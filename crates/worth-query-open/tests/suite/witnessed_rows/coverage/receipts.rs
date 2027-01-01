@@ -3,8 +3,6 @@
 use super::*;
 use worth_query_host::DerivedReport;
 
-use worth_query_ops::OpsReadExt;
-
 /// What the writer is told of changing one inspector and adding another, and
 /// how many assignments the author then finds in the hidden review.
 fn inspected(within_reach: bool, cold: bool) -> ((u8, DerivedReport), usize) {
@@ -42,7 +40,7 @@ fn inspected(within_reach: bool, cold: bool) -> ((u8, DerivedReport), usize) {
     let committed = committed.unwrap();
     let pin = author.pin().unwrap();
     let page = pin
-        .pairs::<Assign>(worth_query_ops::PairQuery::Right(review))
+        .pairs::<Assign>(worth_query_host::PairQuery::Right(review))
         .unwrap();
     let mut grades: Vec<_> = (page.complete().unwrap().iter())
         .map(|row| row.1.decode().unwrap().grade)

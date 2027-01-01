@@ -98,6 +98,21 @@ fn entity_cursor(input: &DeriveInput) -> Result<TokenStream> {
         let handle = constant(&name);
         let access = field.vis;
         let ty = field.ty;
+        if field.attrs.has("follows") {
+            let resolved = format_ident!("{name}_followed");
+            let args = extract_generic_args(&ty, "FollowRef");
+            let Some([target]) = args.as_deref() else {
+                return Err(Error::new_spanned(
+                    ty,
+                    "a followed field requires FollowRef<T>",
+                ));
+            };
+            getters.push(quote! {
+                #access fn #resolved(self) -> ::worth_query_host::Answer<::worth_query_host::Followed<::worth_query_decl::EntityRef<#target>>> {
+                    self.0.followed(#ident::#handle)
+                }
+            });
+        }
         let target = extract_generic_args(&ty, "EntityRef");
         let (out, body) = if let Some([target]) = target.as_deref() {
             (
@@ -167,7 +182,7 @@ pub(crate) fn part(
             a.path()
                 .segments
                 .last()
-                .is_some_and(|s| s.ident == "action")
+                .is_some_and(|s| s.ident == "action" || s.ident == "settle")
         }) else {
             others.push(ImplItem::Fn(f));
             continue;
@@ -179,6 +194,11 @@ pub(crate) fn part(
                 "declare action(name = ..., writes(...))",
             ));
         };
+        let settlement = list
+            .path
+            .segments
+            .last()
+            .is_some_and(|s| s.ident == "settle");
         let tokens = list.tokens;
         let mut args = Attrs::parse(&[syn::parse_quote!(#[worth(#tokens)])], f.sig.ident.span())?;
         let id = match args.take("as")? {
@@ -186,7 +206,11 @@ pub(crate) fn part(
             None => crate::rules::snake_to_pascal(&f.sig.ident).into(),
         };
         declarations.push(id);
-        handlers.extend(quote!(#[::worth_query_host::action(part, #tokens)] #f));
+        if settlement {
+            handlers.extend(quote!(#[::worth_query_host::settle(#tokens)] #f));
+        } else {
+            handlers.extend(quote!(#[::worth_query_host::action(part, #tokens)] #f));
+        }
     }
     Ok(quote! {
         ::worth_query_decl::worth_part!{pub struct #ty; uses:[#(#uses),*], declare:[#(#declarations),*]}

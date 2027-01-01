@@ -370,3 +370,37 @@ impl super::FieldWrites<'_> {
         }
     }
 }
+
+impl crate::naming::LineageSource for Naming<'_> {
+    type Fault = Error;
+    fn record(&mut self, name: worth_value::PersistentNameId) -> Result<Option<Record>, Error> {
+        self.read(name)
+    }
+    fn visible(&mut self, record: &Record) -> Result<bool, Error> {
+        self.is_disclosed(record)
+    }
+}
+
+impl Tx {
+    /// Resolve against the tracked draft, so a concurrent split or merge
+    /// invalidates the choice before publication.
+    pub fn repair_candidate(
+        &mut self,
+        name: worth_value::PersistentNameId,
+        candidate: EntityId,
+        scheme: u32,
+    ) -> Result<worth_value::PersistentNameId, Error> {
+        use crate::naming::{resolve_raw, typed, NameSelection, ResolvedName};
+        self.with_naming(|source| {
+            let raw = resolve_raw(source, OfEntity::TAG, name, NameSelection::Exact)?
+                .ok_or(Error::UnknownName(name))?;
+            if !matches!(typed::<OfEntity>(raw)?, ResolvedName::Ambiguous { candidates }
+                if candidates.len() >= 2 && candidates.contains(&candidate))
+            {
+                return Err(Error::Naming("repair requires a disclosed split candidate"));
+            }
+            Ok(())
+        })?;
+        self.named(candidate, scheme)
+    }
+}

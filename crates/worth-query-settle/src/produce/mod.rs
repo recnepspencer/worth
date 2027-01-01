@@ -14,6 +14,7 @@ mod dispatch;
 mod fetch;
 mod fold;
 mod names;
+pub use names::Followed;
 mod pairs;
 mod paths;
 mod refusal;

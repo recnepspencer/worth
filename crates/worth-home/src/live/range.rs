@@ -155,11 +155,23 @@ impl Live {
         for &id in &routes.unrouted {
             hits.full(id);
         }
-        if routes.groups.is_empty() && routes.tables.is_empty() && routes.relations.is_empty() {
+        if routes.groups.is_empty()
+            && routes.tables.is_empty()
+            && routes.relations.is_empty()
+            && routes.names.is_empty()
+        {
             return hits;
         }
         let mut tables = BTreeMap::<TableId, ChangedRows>::new();
         for (pos, change) in changes.iter().enumerate() {
+            if !routes.names.is_empty() && worth_relational::is_lineage_row(&change.key) {
+                for key in worth_relational::WatchFootprint::name_targets(change) {
+                    for &id in routes.names.get(&key).into_iter().flatten() {
+                        hits.destinations.entry(id).or_default().positions.push(pos);
+                    }
+                }
+                continue;
+            }
             // Both halves change together. Judge the canonical outgoing
             // half once, even for a subscription following incoming edges.
             if change.key.cluster() == worth_relational::SystemCluster::RelationOut.id() {

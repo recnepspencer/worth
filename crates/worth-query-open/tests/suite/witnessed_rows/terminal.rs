@@ -7,7 +7,6 @@ use worth_query_decl::lowering::{PairDecl, WitnessedProducer};
 use worth_query_decl::*;
 use worth_query_host::{Draft, Error, GrantTarget, Home, Session};
 use worth_query_open::{Below, RamDisk, RamMedia, Reached};
-use worth_query_ops::OpsReadExt;
 use worth_query_ops::UndecidedReason;
 
 #[derive(WorthEntity)]
@@ -340,13 +339,13 @@ fn open(disk: &RamDisk, runs: &Arc<Mutex<Runs>>) -> Home<Tree> {
         .bind_recipe::<Report>(|reads, view| {
             let mut values = vec![];
             for row in reads
-                .pairs::<Show>(worth_query_ops::PairQuery::Left(*view))?
+                .pairs::<Show>(worth_query_host::PairQuery::Left(*view))?
                 .complete()
                 .unwrap()
             {
                 let path = row.1.decode()?.path;
                 for entry in reads
-                    .pairs::<List>(worth_query_ops::PairQuery::Left(path))?
+                    .pairs::<List>(worth_query_host::PairQuery::Left(path))?
                     .complete()
                     .unwrap()
                 {
@@ -387,14 +386,14 @@ fn values(s: &Session<Tree>, view: EntityRef<View>) -> Vec<i64> {
     let pin = s.pin().unwrap();
     let mut values = vec![];
     for shown in pin
-        .pairs::<Show>(worth_query_ops::PairQuery::Left(view))
+        .pairs::<Show>(worth_query_host::PairQuery::Left(view))
         .unwrap()
         .complete()
         .unwrap()
     {
         let path = shown.1.decode().unwrap().path;
         for entry in pin
-            .pairs::<List>(worth_query_ops::PairQuery::Left(path))
+            .pairs::<List>(worth_query_host::PairQuery::Left(path))
             .unwrap()
             .complete()
             .unwrap()
@@ -495,7 +494,7 @@ fn missing_targets_stay_at_the_root_and_refusals_reach_only_matching_children() 
     .children[0];
     let pin = s.pin().unwrap();
     let (hits, gaps) = pin
-        .pairs::<Show>(worth_query_ops::PairQuery::Left(items.view))
+        .pairs::<Show>(worth_query_host::PairQuery::Left(items.view))
         .unwrap()
         .into_parts();
     assert!(hits.is_empty());
@@ -518,7 +517,7 @@ fn missing_targets_stay_at_the_root_and_refusals_reach_only_matching_children() 
     );
     for child in items.children {
         let (rows, gaps) = pin
-            .pairs::<List>(worth_query_ops::PairQuery::Right(child))
+            .pairs::<List>(worth_query_host::PairQuery::Right(child))
             .unwrap()
             .into_parts();
         assert!(rows.is_empty());
@@ -527,7 +526,7 @@ fn missing_targets_stay_at_the_root_and_refusals_reach_only_matching_children() 
         assert!(gaps.iter().any(|g| g.reason == UndecidedReason::Input));
     }
     assert!(pin
-        .pairs::<List>(worth_query_ops::PairQuery::Right(other))
+        .pairs::<List>(worth_query_host::PairQuery::Right(other))
         .unwrap()
         .complete()
         .unwrap()

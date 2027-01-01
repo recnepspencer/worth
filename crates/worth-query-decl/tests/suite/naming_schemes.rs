@@ -4,10 +4,11 @@ use worth_query_decl::lowering::{
     EntityDecl, WorthEntity, WorthNameRole, WorthNamingScheme, WorthRelation,
 };
 use worth_query_decl::{
-    lowering::NamingSchemeDecl, lowering::ProgramParts, lowering::RelationDecl,
-    lowering::SplitRule, lowering::TypeFingerprint, worth_program, BoundedString,
-    BranchAuthorization, Error, ProgramDecl, RebacPolicy, WorthBinaryValue, WorthEntity,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
+    advanced_naming::WorthNameDiscriminator, advanced_naming::WorthNameRole,
+    advanced_naming::WorthNamingScheme, lowering::NamingSchemeDecl, lowering::ProgramParts,
+    lowering::RelationDecl, lowering::SplitRule, lowering::TypeFingerprint, worth_program,
+    BoundedString, BranchAuthorization, Error, ProgramDecl, RebacPolicy, WorthBinaryValue,
+    WorthEntity,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]

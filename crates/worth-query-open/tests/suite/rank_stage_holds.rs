@@ -34,14 +34,15 @@ use worth_query_decl::lowering::{
     Declares, Entity, Footprint, PageSpec, Query, WorthEntity, WorthProducer,
 };
 use worth_query_decl::{
-    lowering::AllOpen, lowering::Emits, lowering::SplitsWith, worth_program, BoundedString,
-    BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue, WorthEntity,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer,
+    advanced_naming::WorthNameDiscriminator, advanced_naming::WorthNameRole,
+    advanced_naming::WorthNamingScheme, lowering::AllOpen, lowering::Emits, lowering::SplitsWith,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue,
+    WorthEntity, WorthProducer,
 };
 use worth_query_host::{EntityName, Home, NameSelection, ResolvedName};
 use worth_query_open::{
-    ExecutionRequestPolicy, NamePlan, ProducerReads, ProducerStop, RamDisk, RamMedia, RowSet,
-    Unproduced,
+    advanced_naming::NamePlan, ExecutionRequestPolicy, ProducerReads, ProducerStop, RamDisk,
+    RamMedia, RowSet, Unproduced,
 };
 
 #[derive(WorthEntity)]

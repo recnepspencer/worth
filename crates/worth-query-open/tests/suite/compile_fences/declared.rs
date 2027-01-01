@@ -2,8 +2,9 @@ use worth_query_decl::lowering::ProgramScope;
 use worth_query_decl::lowering::{Declares, Entity};
 use worth_query_decl::FormulaField;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
-    WorthIndex, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer, WorthReach,
+    advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, worth_program,
+    BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthIndex, WorthKey,
+    WorthProducer, WorthReach,
 };
 pub use worth_query_host::OrderedProbe;
 use worth_query_host::{Draft, EntityName, Error, InstalledAction, NameSelection};

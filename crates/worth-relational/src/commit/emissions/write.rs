@@ -54,7 +54,7 @@ pub(in crate::commit) fn materialize(
         at,
         rank,
     };
-    let (ready, renewals) = context.partition(rows);
+    let (ready, renewals) = context.partition(rows, tx.schema.needs_rank_cuts(decl.group));
     // Only a new complete set chooses the subject's earlier claims again.
     let mut held = previous(tx, writer)?;
     names.withdraw_transfers(tx, (writer, owner), &mut held)?;
@@ -131,12 +131,20 @@ impl Set {
 }
 
 impl Context {
-    fn partition(self, rows: &Emissions) -> (Cow<'_, Emissions>, Option<Box<Renewals>>) {
+    fn partition(
+        self,
+        rows: &Emissions,
+        cuts: bool,
+    ) -> (Cow<'_, Emissions>, Option<Box<Renewals>>) {
         let renewable = |local: &_| {
             matches!(
                 rows.names.get(local),
                 Some(PlannedName::Birth((_, Occurrence::Renewable(_))))
-            )
+            ) || !cuts
+                && matches!(
+                    rows.names.get(local),
+                    Some(PlannedName::Birth((_, Occurrence::Native(_))))
+                )
         };
         if !rows.names.keys().any(renewable) {
             return (Cow::Borrowed(rows), None);
@@ -161,7 +169,7 @@ impl Context {
         let Self {
             writer, owner, at, ..
         } = self;
-        let plans = birth::bind(tx, (writer, owner), at.scope, rows)?;
+        let plans = birth::bind(tx, (writer, owner), at.scope, rows, &held)?;
         let mut set = Set {
             plans,
             ..Set::default()
@@ -185,7 +193,13 @@ impl Context {
         rows: &Emissions,
         set: &mut Set,
     ) -> Result<(), Error> {
-        let bound = birth::bind(tx, (self.writer, self.owner), self.at.scope, rows)?;
+        let bound = birth::bind(
+            tx,
+            (self.writer, self.owner),
+            self.at.scope,
+            rows,
+            &Owned::new(),
+        )?;
         set.plans.extend(bound);
         for (local, fields) in rows.rows.iter() {
             let child = self.write_row(tx, names, local, fields, None)?;

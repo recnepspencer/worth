@@ -3,21 +3,20 @@
 
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::lowering::{
-    ClassChild, Declares, Entity, FieldRef, Index, NameField, Naming, PairProducer, RawIndexProbe,
-    Reach, Relation, RowSelection, SplitsWith, WorthEntity, WorthIndex, WorthKey,
-    WorthNameDiscriminator, WorthNamingScheme, WorthPairProducer, WorthReach, WorthReferenceGate,
-    WorthRelation, WorthSettledRow,
+    ClassChild, Declares, Entity, FieldRef, Index, NameField, Naming, RawIndexProbe, Reach,
+    Relation, RowSelection, SplitsWith, WorthEntity, WorthIndex, WorthKey, WorthNameDiscriminator,
+    WorthNamingScheme, WorthReach, WorthReferenceGate, WorthRelation, WorthSettledRow,
 };
 use worth_query_decl::EntityRef;
 use worth_query_runtime::{
-    BrokenPick, Error, NeighborBatch, PairQuery, Picked, RawSettledPage, RuntimeReadOps,
+    BrokenPick, Error, NeighborBatch, Picked, RawSettledPage, RuntimeReadOps,
 };
 use worth_relational::{
-    EdgeDirection, EntityLineage, EntityName, NameSelection, PageRoutes, ResolvedName, WalkLimit,
+    EdgeDirection, EntityLineage, EntityName, NameSelection, ResolvedName, WalkLimit,
 };
 
 use crate::disclose::DisclosedEntity;
-use crate::read::{EdgeChange, PairsOf, PinnedCore, ReadHead, RowChange, Walk, WorldRead};
+use crate::read::{EdgeChange, PinnedCore, ReadHead, RowChange, Walk, WorldRead};
 
 fn read_pin_get_child<E: ClassChild>(
     pin: &PinnedCore,
@@ -194,17 +193,6 @@ macro_rules! impl_pin_read_ops {
                 P: Declares<Entity, E>,
             {
                 $pin(self).partition::<E>(scope)
-            }
-            fn runtime_pairs<W: WorthPairProducer>(
-                &self,
-                query: PairQuery<W>,
-            ) -> Result<RawSettledPage<W::Row, Self::Disclosed<W::Row>>, Error>
-            where
-                P: Declares<PairProducer, W>,
-            {
-                let asked = PairsOf::from_query::<W>(query)?;
-                let page = $pin(self).paired::<W>(&asked, &mut PageRoutes::default())?;
-                Ok((page.rows, page.gaps))
             }
             fn runtime_settled<I: WorthIndex<On: WorthSettledRow>>(
                 &self,

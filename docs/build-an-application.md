@@ -2537,13 +2537,17 @@ pub struct Face {
 pub struct Dimension {
     pub part: EntityRef<Part>,
     #[worth(follows)]
-    pub face: Ref<Face>,
+    pub face: FollowRef<Face>,
 }
 ```
 
-In a producer declaring `emits(Face)`, a plain `rows.put(key, row)?` registers
-a birth. Supply donors only for a topology change. Each split side uses its
-own emitted key as its discriminator. A merge requires distinct inputs.
+When a field follows the emitted table, `rows.put(key, row)?` retains the
+surviving slot's name and its lineage. A new slot gets a birth, including
+inside a ranked producer. Supply donors only for a topology change. Each
+split side uses its emitted key as its discriminator. Merges accept iterators
+and borrowed slices of distinct keys. Repeating an explicit claim must
+identify exactly the same donors. An invalid donor declaration aborts the
+batch, including on tables with no automatic naming.
 
 ```rust
 rows.put(FaceKey(1), left)?.split_from(FaceKey(0))?;
@@ -2560,6 +2564,31 @@ replacement. A unique live successor returns `Followed::Live(id)`. Handle
 `Retired` and `Withheld` separately. To require unbroken dimensions at
 publication, call `draft.unbroken(Dimension::FACE, part)?` in the action.
 Use `pin.broken(Dimension::FACE, part)?` to list disclosed failures.
+`pin.lineage(selection)?` returns one hop of visible parents and successors.
+Apply a choice with `draft.repair(dimension_id, Dimension::FACE, candidate)?`.
+The action must declare that field writable. WORTH checks the choice against
+the broken selection in the draft.
+
+A settled producer declaring `reads(Hole::ANCHOR, Face::DEPTH)` can follow a
+stored anchor and read its geometry. The resolution tracks both the field
+and its standing, including changes to successor names.
+
+```rust
+let Followed::Live(face) = r.followed(hole, Hole::ANCHOR)? else {
+    return Ok(0);
+};
+let depth = r.read_field(face, Face::DEPTH)?;
+```
+
+Native `#[read]` cursors expose `r.at(hole).anchor_followed()?` beside the
+stored selection. For a mate disclosed with the assembly, use
+`#[worth(follows, within = part)]` with a required part link and a released
+projection of the target.
+
+Use a unit struct with `#[worth_query_host::settle(name = "bore.mass",
+totals(Cut::REMOVED by owner), summary = ExactSum<i64>)]` for an incremental
+owner total. Replace `owner` with a required reference field to group by
+that field. A reader gets `Whole::Undisclosed` when contributors are hidden.
 
 A spatial index on `bounds` can drive a `WorthPairProducer`. Declare restricted
 detail inputs with `sensitive_detail(PartnerPart::UNIT_COST)` and place the
@@ -2567,6 +2596,10 @@ result in a sensitive `Detailed` field. The open evaluator reads only its
 declared open inputs.
 
 ### Persistent entity names and typed splits
+
+Import the manual scheme derives from `worth_query_decl::advanced_naming`
+and `NamePlan` from `worth_query_open::advanced_naming`. A manual
+`rows.name` plan and automatic followed slots are mutually exclusive.
 
 A branch entity can have a persistent name. List its scheme in the program's
 `declare: [..]` list. Each split role declares one discriminator type and accepts
@@ -4196,10 +4229,30 @@ target and no substitution leaves a `MissingTerminal` gap at the root
 unless the step already has a refusal. No child is inferred for an unknown
 owner.
 
+For automatic registration, put the pair declaration directly on the
+deciding function. This works inside a `#[part]` implementation too.
+
+```rust
+#[worth_query_host::settle(name = "bore.clearance",
+    pairs(left = Boxes, right = Boxes, row = Fit, pad = 0.25),
+    reads(Solid::DRILLED))]
+pub fn clearance(r: &mut ProducerReads<'_, Clearance>,
+    a: EntityRef<Solid>, b: EntityRef<Solid>)
+    -> Result<Option<FitOpen>, Unproduced> {
+    let drilled = r.read_field(a, Solid::DRILLED)? || r.read_field(b, Solid::DRILLED)?;
+    Ok(Some(FitOpen { clash: !drilled }))
+}
+```
+
+List the producer and row in the program. `session.watch` can read
+`r.pairs::<Clearance>(PairQuery::Window { probe, clearance: 0.0 })?`
+together with a reduction on the same snapshot. Handle gaps even when
+there are no hits. The window tracks both entrants and departures.
+
 Read the pairs of one end, whichever side it is on:
 
 ```rust
-use worth_query_ops::{OpsReadExt, PairQuery};
+use worth_query_host::PairQuery;
 let page = pin.pairs::<FindNear>(PairQuery::Left(part))?;
 match page.complete() {
     Ok(rows) => show(&rows),

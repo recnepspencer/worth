@@ -30,7 +30,7 @@ pub struct Patches;
 pub struct Dimension {
     pub part: EntityRef<Part>,
     #[worth(follows)]
-    pub face: Ref<Patch>,
+    pub face: FollowRef<Patch>,
 }
 
 #[worth_query_host::settle(name = "trace.build", reads(Feature::{SHELF, MASK}), emits(Patch))]
@@ -75,7 +75,7 @@ pub fn start(
 pub fn select(
     d: &mut Draft<'_, History, Select>,
     part: EntityRef<Part>,
-    face: Ref<Patch>,
+    face: FollowRef<Patch>,
 ) -> Result<EntityRef<Dimension>, Error> {
     d.insert(Dimension { part, face })
 }

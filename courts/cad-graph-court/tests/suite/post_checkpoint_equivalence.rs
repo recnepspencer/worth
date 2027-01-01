@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex};
 
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
+use worth_query_host::PairQuery;
 use worth_query_host::{Draft, Error, Grant, GrantTarget, Home, HomeId, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
-use worth_query_ops::{OpsReadExt, PairQuery};
 
 mod lean_vector;
 

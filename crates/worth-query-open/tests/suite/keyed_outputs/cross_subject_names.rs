@@ -35,10 +35,11 @@ use world::*;
 use worth_id::EntityId;
 use worth_query_decl::lowering::WorthNamingScheme;
 use worth_query_decl::{
-    lowering::Emits, BoundedString, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
+    advanced_naming::WorthNameDiscriminator, advanced_naming::WorthNameRole,
+    advanced_naming::WorthNamingScheme, lowering::Emits, BoundedString,
 };
 use worth_query_host::{EntityName, NameSelection, ResolvedName};
-use worth_query_open::{NamePlan, RowSet};
+use worth_query_open::{advanced_naming::NamePlan, RowSet};
 
 #[derive(WorthEntity)]
 #[worth(name = "storage.warehouse")]

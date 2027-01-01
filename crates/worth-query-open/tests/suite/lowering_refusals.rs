@@ -1,8 +1,9 @@
 //! Supported entity naming schemes open successfully.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthEntity,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProgram,
+    advanced_naming::WorthNameDiscriminator, advanced_naming::WorthNameRole,
+    advanced_naming::WorthNamingScheme, worth_program, BoundedString, BranchAuthorization,
+    RebacPolicy, WorthEntity, WorthProgram,
 };
 use worth_query_host::Error;
 use worth_query_open::{RamDisk, RamMedia};

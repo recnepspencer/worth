@@ -29,6 +29,18 @@ pub(crate) fn lower_scheme(
     ))
 }
 
+/// The required public projection that witnesses a linked holder.
+pub(crate) fn released(layout: &super::EntityLayout) -> Result<worth_id::SchemaAspectId, Error> {
+    let at = layout
+        .fields()
+        .iter()
+        .position(|f| f.is_public_projection() && !f.shape().is_optional())
+        .ok_or(Error::Undeclared {
+            name: layout.name(),
+        })?;
+    layout.aspect_of(at)
+}
+
 /// A standing occupies an ordinary derived aspect. Both the authored name
 /// and the resolver's gate and lineage rows are dependencies of this node.
 pub(super) fn lower_standings(
@@ -71,16 +83,9 @@ pub(super) fn lower_standings(
                     name: decl.entity(),
                 })?;
             let link = if let Some(at) = within {
-                let released = named
-                    .fields
-                    .iter()
-                    .position(|f| f.is_public_projection() && !f.shape().is_optional())
-                    .ok_or(Error::Undeclared {
-                        name: decl.entity(),
-                    })?;
                 let owner = layout.aspect_of(at)?;
                 builder = builder.pick_within(input, aspect, owner);
-                Some((owner, named.aspect_of(released)?))
+                Some((owner, released(named)?))
             } else {
                 None
             };
@@ -137,7 +142,11 @@ pub(super) fn lower_standings(
                     }
                     return Err(ProducerDefect::MissingRow.into());
                 };
-                let standing = match reads.resolve_complete(**name, scheme, link)? {
+                let standing = match reads.resolve_complete(
+                    **name,
+                    scheme,
+                    link.map(|(via, projection)| (row, via, projection)),
+                )? {
                     None => NameStanding::Unresolved,
                     Some(ResolvedName::Exact(_)) => NameStanding::Live,
                     Some(ResolvedName::Ambiguous { .. } | ResolvedName::Plural(_)) => {

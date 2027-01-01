@@ -155,7 +155,7 @@ impl Skid {
         let mut near = BTreeSet::new();
         for &end in placed.keys() {
             for row in pin
-                .pairs::<FindNear>(worth_query_ops::PairQuery::Left(end))
+                .pairs::<FindNear>(worth_query_host::PairQuery::Left(end))
                 .unwrap()
                 .complete()
                 .unwrap()

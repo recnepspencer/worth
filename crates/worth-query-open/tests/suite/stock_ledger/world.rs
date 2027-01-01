@@ -3,13 +3,13 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
+use worth_query_decl::{advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthKey,
     WorthProducer,
 };
-use worth_query_decl::{WorthNameRole, WorthNamingScheme};
 use worth_query_host::{Draft, Error, Home};
-use worth_query_open::{HomeConfig, NamePlan, RamDisk, RamMedia};
+use worth_query_open::{advanced_naming::NamePlan, HomeConfig, RamDisk, RamMedia};
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
 #[worth(name = "stock.roles")]
 #[repr(u16)]

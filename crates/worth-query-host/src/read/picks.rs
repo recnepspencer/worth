@@ -8,35 +8,62 @@ use worth_query_decl::lowering::{
     WorthEntity, WorthNamingScheme, WorthReferenceGate,
 };
 use worth_query_decl::lowering::{EmittedEntity, EmittedNames};
-use worth_query_decl::{EntityRef, NameStanding, NamedRef, Ref};
+use worth_query_decl::{EntityRef, FollowRef, NameStanding, NamedRef};
 use worth_relational::{NameSelection, ResolvedName};
 use worth_value::Value;
 
 pub(crate) use worth_query_runtime::{BrokenPick, Picked};
 
-/// An exact disclosed resolution, an explicit choice, or no disclosable answer.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Followed<T> {
-    Live(T),
-    Broken { candidates: Vec<T> },
-    Retired,
-    Withheld,
+/// Immediate disclosed neighbours of an emitted selection.
+// v2-guard: plain-data
+pub struct FollowLineage<T: EmittedEntity> {
+    pub parents: Vec<FollowRef<T>>,
+    pub successors: Vec<FollowRef<T>>,
+}
+
+impl super::PinnedCore {
+    pub(crate) fn lineage<T: EmittedEntity>(
+        &self,
+        name: worth_value::PersistentNameId,
+        scheme: u32,
+    ) -> Result<Option<FollowLineage<T>>, Error> {
+        let convert = |peer: worth_relational::EntityName| {
+            FollowRef::<T>::from_value(&Value::name(peer.id()))
+        };
+        self.pinned()?.read(|view| {
+            let Some(links) = view.lineage_links(name, scheme)? else {
+                return Ok(None);
+            };
+            Ok(Some(FollowLineage {
+                parents: links
+                    .parents
+                    .into_iter()
+                    .map(convert)
+                    .collect::<Result<_, _>>()?,
+                successors: links
+                    .successors
+                    .into_iter()
+                    .map(convert)
+                    .collect::<Result<_, _>>()?,
+            }))
+        })
+    }
 }
 
 impl<P> ReadHead<P> {
     /// Select the persistent identity of a disclosed emitted row.
-    pub fn follow<E: EmittedEntity>(&self, row: EntityRef<E>) -> Result<Ref<E>, Error>
+    pub fn follow<E: EmittedEntity>(&self, row: EntityRef<E>) -> Result<FollowRef<E>, Error>
     where
         P: Declares<Entity, E>,
     {
         let name = self.inner.named::<EmittedNames<E>>(row)?;
-        Ok(Ref::from_value(&name.to_value()?)?)
+        Ok(FollowRef::from_value(&name.to_value()?)?)
     }
 
     /// Disclosed rows with a broken selection in this field and owner partition.
     pub fn broken<E, T: EmittedEntity, I: worth_query_decl::lowering::FieldMarker + 'static>(
         &self,
-        _: FieldRef<E, Ref<T>, I>,
+        _: FieldRef<E, FollowRef<T>, I>,
         owner: EntityRef<E::Owner>,
     ) -> Result<Vec<EntityRef<E>>, Error>
     where
@@ -44,7 +71,7 @@ impl<P> ReadHead<P> {
         P: Declares<Entity, E> + Declares<Entity, E::Owner>,
     {
         self.inner
-            .broken_references::<FieldRef<E, Ref<T>, I>, _>(owner)?
+            .broken_references::<FieldRef<E, FollowRef<T>, I>, _>(owner)?
             .into_iter()
             .map(|hit| Ok(EntityRef::new(hit.row)?))
             .collect()
@@ -216,5 +243,17 @@ impl super::PinnedCore {
             }
             Ok(result)
         })
+    }
+}
+pub(super) fn followed<T: WorthEntity>(picked: Picked<T>) -> super::Followed<EntityRef<T>> {
+    use super::Followed;
+    match picked {
+        Picked::Holder(id) => Followed::Live(id),
+        Picked::Choose(mut candidates) => {
+            candidates.sort_unstable();
+            Followed::Broken { candidates }
+        }
+        Picked::Gone => Followed::Retired,
+        Picked::Cleared | Picked::Withheld => Followed::Withheld,
     }
 }

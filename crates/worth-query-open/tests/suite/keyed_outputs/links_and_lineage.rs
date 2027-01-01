@@ -10,10 +10,11 @@ use super::super::fixture::{OWNER, VIEWER};
 use super::*;
 use crate::suite::fixture::PlanKey;
 use worth_query_decl::{
-    ProducerRefusal, Rights, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
+    advanced_naming::WorthNameDiscriminator, advanced_naming::WorthNameRole,
+    advanced_naming::WorthNamingScheme, ProducerRefusal, Rights,
 };
 use worth_query_host::{Grant, GrantTarget, NameSelection, ResolvedName};
-use worth_query_open::NamePlan;
+use worth_query_open::advanced_naming::NamePlan;
 
 #[derive(WorthEntity)]
 #[worth(name = "shipping.account")]

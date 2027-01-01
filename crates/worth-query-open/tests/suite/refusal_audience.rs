@@ -3,7 +3,6 @@
 //! them, and a restricted payload only a reader of the payload. Anyone else
 //! learns that nothing was released.
 
-use worth_query_ops::OpsReadExt;
 use worth_relational::ProducerDefect;
 mod steps;
 
@@ -343,7 +342,7 @@ impl Site {
     fn shown(&self, session: &Session<Quarry>) -> String {
         let pin = session.pin().unwrap();
         let (rows, gaps) = pin
-            .pairs::<Bear>(worth_query_ops::PairQuery::Left(self.beam))
+            .pairs::<Bear>(worth_query_host::PairQuery::Left(self.beam))
             .unwrap()
             .into_parts();
         let rows: Vec<_> = rows
@@ -403,7 +402,7 @@ fn a_disputed_price_lands_whatever_the_length_of_its_restricted_note() {
         }
         let pin = site.foreman.pin().unwrap();
         let page = pin
-            .pairs::<Bear>(worth_query_ops::PairQuery::Left(site.beam))
+            .pairs::<Bear>(worth_query_host::PairQuery::Left(site.beam))
             .unwrap();
         let price = page.complete().unwrap()[0].1.value(Bearing::PRICE).unwrap();
         let note = note(length);

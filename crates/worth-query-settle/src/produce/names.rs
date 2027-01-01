@@ -14,6 +14,70 @@ use super::reads::Evaluation;
 use worth_query_decl::lowering::WorthNamingScheme;
 
 impl Evaluation<'_, '_, '_> {
+    pub(super) fn followed<E, T, I>(
+        &mut self,
+        row: worth_query_decl::EntityRef<E>,
+        field: worth_query_decl::lowering::FieldRef<E, worth_query_decl::FollowRef<T>, I>,
+    ) -> Result<Followed<worth_query_decl::EntityRef<T>>, ProducerStop>
+    where
+        E: worth_query_decl::lowering::Follows<I>,
+        T: worth_query_decl::lowering::EmittedEntity,
+    {
+        use super::refusal::codec;
+        use worth_query_decl::{
+            lowering::{EmittedNames, FieldType},
+            EntityRef, NameStanding,
+        };
+        let layout = self.layout(row)?;
+        let denied = |_| ProducerDefect::Undeclared;
+        let source = layout
+            .fields()
+            .get(field.index())
+            .ok_or(ProducerDefect::Undeclared)?;
+        let (standing, _, within) = source.pick().ok_or(ProducerDefect::Undeclared)?;
+        let scheme =
+            crate::schema::admit_scheme::<EmittedNames<T>>(&self.inputs.schemes).map_err(denied)?;
+        let link = if let Some(via) = within {
+            let released = self
+                .inputs
+                .projections
+                .get(&field.id())
+                .ok_or(ProducerDefect::Undeclared)?;
+            Some((row.id(), layout.aspect_of(via).map_err(denied)?, *released))
+        } else {
+            None
+        };
+        let mut reads = self.reads.borrow_mut();
+        let cell = reads.get(row.id(), layout.aspect_of(field.index()).map_err(denied)?)?;
+        let Some([worth_value::Value::Name(name)]) = cell.as_deref() else {
+            return Err(ProducerDefect::MissingRow.into());
+        };
+        let state = reads.output(row.id(), layout.aspect_of(standing).map_err(denied)?)?;
+        let Some([value]) = state.as_deref() else {
+            return Ok(Followed::Withheld);
+        };
+        let state = NameStanding::from_value(value).map_err(codec)?;
+        let found = reads.resolve_complete(**name, scheme, link)?;
+        Ok(match (state, found) {
+            (NameStanding::Live, Some(ResolvedName::Exact(id))) => {
+                Followed::Live(EntityRef::new(id).map_err(codec)?)
+            }
+            (NameStanding::Choose, Some(ResolvedName::Ambiguous { candidates }))
+                if candidates.len() >= 2 =>
+            {
+                let mut candidates = candidates
+                    .into_iter()
+                    .map(EntityRef::new)
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(codec)?;
+                candidates.sort_unstable();
+                Followed::Broken { candidates }
+            }
+            (NameStanding::Retired, Some(ResolvedName::Retired { .. })) => Followed::Retired,
+            _ => Followed::Withheld,
+        })
+    }
+
     /// The live persistent name `entity` holds, if it is a row of an
     /// entity the producer reads, disclosed with the subject and named.
     pub(super) fn name_of<S: WorthNamingScheme>(
@@ -85,4 +149,13 @@ impl Evaluation<'_, '_, '_> {
 /// A producer reads names only of rows whose entity it may read.
 fn admitted(declared: bool) -> Result<(), ProducerDefect> {
     declared.then_some(()).ok_or(ProducerDefect::Undeclared)
+}
+
+/// An exact disclosed resolution, an explicit choice, or no disclosable answer.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Followed<T> {
+    Live(T),
+    Broken { candidates: Vec<T> },
+    Retired,
+    Withheld,
 }

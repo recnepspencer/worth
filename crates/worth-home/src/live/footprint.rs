@@ -41,6 +41,8 @@ pub(super) fn judged(footprint: &WatchFootprint, changes: &[RowChange]) -> Vec<R
             let key = &change.key;
             (moved(change) && footprint.watches_placement(key.entity()))
                 || footprint.covers(key)
+                || footprint.covers_posting(change)
+                || worth_relational::is_lineage_row(key)
                 || key.cluster() < RESERVED_CLUSTERS && born.contains(&key.entity())
         })
         .cloned()

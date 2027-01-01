@@ -117,7 +117,7 @@ pub struct Hedge {
     #[worth(fk(name = "fund.hedges_at", on_delete = block, target_ability = Read))]
     pub desk: EntityRef<DeskAccount>,
     #[worth(follows, within = desk)]
-    pub target_lot: Ref<PositionLot>,
+    pub target_lot: FollowRef<PositionLot>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]

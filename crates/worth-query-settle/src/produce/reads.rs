@@ -17,6 +17,7 @@ use super::refusal::codec;
 use crate::schema::EntityLayout;
 
 pub(super) struct Inputs {
+    pub(super) projections: BTreeMap<worth_query_decl::lowering::FieldId, worth_id::SchemaAspectId>,
     pub(super) shared: super::shared::Evaluations,
     pub(super) reductions: BTreeMap<
         &'static str,

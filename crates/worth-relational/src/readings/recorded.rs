@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
 mod fence;
+mod names;
 mod page;
 pub use page::PageRoutes;
 pub(super) use page::Route;
@@ -50,6 +51,7 @@ pub enum RecordedRead {
         crate::naming::ResolutionSelection,
     ),
     HeldName(EntityId),
+    Lineage(worth_value::PersistentNameId, u32),
     /// Reverse postings are observed even when no ask is disclosed.
     Witness {
         subject: EntityId,
@@ -179,6 +181,7 @@ impl RecordedReads {
                     r,
                     RecordedRead::Resolution(..)
                         | RecordedRead::HeldName(_)
+                        | RecordedRead::Lineage(..)
                         | RecordedRead::Pairs { .. }
                 )
             })
@@ -210,6 +213,7 @@ impl RecordedReads {
                 RecordedRead::Asked { .. }
                 | RecordedRead::Resolution(..)
                 | RecordedRead::HeldName(_)
+                | RecordedRead::Lineage(..)
                 | RecordedRead::Coverage { .. }
                 | RecordedRead::Pairs { .. } => true,
             })
@@ -267,6 +271,7 @@ impl RecordedRead {
         let bytes = match self {
             Self::Asked { question, .. } => return 2 + question.len().div_ceil(64),
             Self::HeldName(_) => 16,
+            Self::Lineage(..) => 36,
             Self::Witness { .. } => 24,
             Self::Group { key, .. } => 32 + key.len(),
             Self::Resolution(_, selection) => {
@@ -326,6 +331,7 @@ impl RecordedRead {
             | Self::Output { .. }
             | Self::Resolution(..)
             | Self::HeldName(_)
+            | Self::Lineage(..)
             | Self::Coverage {
                 partition: None, ..
             }
@@ -383,6 +389,7 @@ impl RecordedRead {
             | Self::Output { .. }
             | Self::Resolution(..)
             | Self::HeldName(_)
+            | Self::Lineage(..)
             | Self::Table { .. }
             | Self::Index { .. }
             | Self::Relation { .. } => emit(self),
@@ -410,7 +417,7 @@ impl RecordedRead {
                 post(field(Some(*row), row.table(), PRESENCE));
                 post(field(Some(*row), row.table(), *aspect));
             }
-            Self::Resolution(..) | Self::HeldName(_) => post(names()),
+            Self::Resolution(..) | Self::HeldName(_) | Self::Lineage(..) => post(names()),
             Self::Asked { .. } | Self::Area { .. } => {}
             Self::Query {
                 table, projected, ..

@@ -3,21 +3,20 @@
 
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::lowering::{
-    ClassChild, Declares, Entity, FieldRef, Index, NameField, Naming, PairProducer, Reach,
-    Relation, RowSelection, SplitsWith, WorthEntity, WorthIndex, WorthKey, WorthNameDiscriminator,
-    WorthNamingScheme, WorthPairProducer, WorthReach, WorthReferenceGate, WorthRelation,
-    WorthSettledRow,
+    ClassChild, Declares, Entity, FieldRef, Index, NameField, Naming, Reach, Relation,
+    RowSelection, SplitsWith, WorthEntity, WorthIndex, WorthKey, WorthNameDiscriminator,
+    WorthNamingScheme, WorthReach, WorthReferenceGate, WorthRelation, WorthSettledRow,
 };
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     DisclosedEntity, EdgeChange, Error, ReadHead, Reads, RowChange, Walk, WorldRead,
 };
-use worth_query_runtime::{BrokenPick, NeighborBatch, PairQuery, Picked, RuntimeReadOps};
+use worth_query_runtime::{BrokenPick, NeighborBatch, Picked, RuntimeReadOps};
 use worth_relational::{
     EdgeDirection, EntityLineage, EntityName, NameSelection, ResolvedName, WalkLimit,
 };
 
-use crate::SettledPage;
+use worth_query_host::SettledPage;
 
 /// Extended operator and advanced read operations on snapshots and confined readers.
 // v2-guard: law-trait
@@ -134,13 +133,6 @@ pub trait OpsReadExt<P> {
     fn partition<E: WorthEntity>(&self, scope: ScopeKey) -> Result<Vec<DisclosedEntity<E>>, Error>
     where
         P: Declares<Entity, E>;
-
-    fn pairs<W: WorthPairProducer>(
-        &self,
-        query: PairQuery<W>,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>;
 
     fn settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,
@@ -314,17 +306,6 @@ macro_rules! impl_ops_read {
                     P: Declares<Entity, E>,
                 {
                     self.runtime_partition(scope)
-                }
-
-                fn pairs<W: WorthPairProducer>(
-                    &self,
-                    query: PairQuery<W>,
-                ) -> Result<SettledPage<W::Row>, Error>
-                where
-                    P: Declares<PairProducer, W>,
-                {
-                    let (rows, gaps) = self.runtime_pairs(query)?;
-                    Ok(SettledPage { rows, gaps })
                 }
 
                 fn settled<I: WorthIndex<On: WorthSettledRow>>(

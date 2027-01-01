@@ -35,9 +35,7 @@ pub use ext::{
     OpsRefTransactionExt, OpsSessionBranchesExt, OpsSessionExt, PlatformSupply, ReadHeadOpsExt,
 };
 pub use governance::Governance;
-pub use live::{
-    Changes, LiveFold, LiveSettled, OpsLiveExt, OpsLiveGroupExt, SettledDelta, SettledPage,
-};
+pub use live::{Changes, LiveFold, LiveSettled, OpsLiveExt, OpsLiveGroupExt, SettledDelta};
 pub use ops_home::{ExpiredRecordRetirement, MemoRetirement, OpsHome, RecordWatch, Transition};
 pub use routes::HomeWorkerBuilder;
 
@@ -68,9 +66,9 @@ pub use worth_query_runtime::{
     audit_publications, inspect_audit, BackupArchive, BrokenPick, CommitLogPage, CommitRecord,
     Coverage, DisclosureFingerprint, EffectField, FieldRevision, Gap, HomeConfig,
     InspectionRevision, InstalledRelease, LiveId, LiveStats, MemoStats, NeighborBatch,
-    ObservedValue, OpenErrorExt, PairQuery, Picked, PlatformRecordGrant, ProducerStats,
-    ProtectedBranch, QueryPlan, ReadReplica, ReadingStats, ReplicaConnection, ReplicaSite,
-    ReplicaSource, ReportConnection, ReportStatus, SampleOrigin, ScheduleRegistration, SignedTotal,
+    ObservedValue, OpenErrorExt, Picked, PlatformRecordGrant, ProducerStats, ProtectedBranch,
+    QueryPlan, ReadReplica, ReadingStats, ReplicaConnection, ReplicaSite, ReplicaSource,
+    ReportConnection, ReportStatus, SampleOrigin, ScheduleRegistration, SignedTotal,
     StandingBinding, StandingBindings, Supplying, TagChange, TimeSelection, VerifiedBase,
     VerifiedPrefix, WalkRelation,
 };

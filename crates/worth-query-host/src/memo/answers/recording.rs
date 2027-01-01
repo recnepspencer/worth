@@ -204,7 +204,7 @@ impl PinnedCore {
     /// a recipe. Program membership bounds its reads. No answer is cached.
     pub(crate) fn record_watch<P, T>(
         &self,
-        evaluate: impl FnOnce(&Reads<'_, P, ()>) -> Result<T, Error>,
+        evaluate: impl FnOnce(&Reads<'_, P, worth_query_decl::lowering::Transition>) -> Result<T, Error>,
     ) -> Result<(Result<T, Error>, Option<worth_relational::RecordedReads>), Error> {
         use crate::home::Evidence;
         use std::{cell::RefCell, sync::Arc};
@@ -221,6 +221,7 @@ impl PinnedCore {
             rows: program
                 .entities()
                 .map(|e| e.name())
+                .chain(program.parts().settled.iter().map(|r| r.name()))
                 .chain(program.relations().iter().map(|r| r.name()))
                 .collect(),
             reductions: program.parts().reductions.to_vec(),

@@ -3,9 +3,11 @@ use super::*;
 use crate::suite::fixture::{grant, EDITED_ELSEWHERE, OWNER, SCOPE};
 use std::sync::{Arc, OnceLock};
 use worth_query_decl::lowering::Footprint;
-use worth_query_decl::{EntityId, WorthKey, WorthNameRole, WorthNamingScheme};
+use worth_query_decl::{
+    advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, EntityId, WorthKey,
+};
 use worth_query_host::{EntityName, GrantTarget, NameSelection, ResolvedName};
-use worth_query_open::NamePlan;
+use worth_query_open::advanced_naming::NamePlan;
 use worth_query_ops::OpsReadExt;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
 #[worth(name = "labels.roles")]

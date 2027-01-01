@@ -1,13 +1,12 @@
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::lowering::{
-    ClassChild, Declares, Entity, FieldRef, Index, NameField, Naming, PairProducer, RawIndexProbe,
-    Reach, Relation, RowSelection, SplitsWith, WorthEntity, WorthIndex, WorthKey,
-    WorthNameDiscriminator, WorthNamingScheme, WorthPairProducer, WorthReach, WorthReferenceGate,
-    WorthRelation, WorthSettledRow,
+    ClassChild, Declares, Entity, FieldRef, Index, NameField, Naming, RawIndexProbe, Reach,
+    Relation, RowSelection, SplitsWith, WorthEntity, WorthIndex, WorthKey, WorthNameDiscriminator,
+    WorthNamingScheme, WorthReach, WorthReferenceGate, WorthRelation, WorthSettledRow,
 };
 use worth_query_decl::EntityRef;
 use worth_query_runtime::{
-    BrokenPick, Error, NeighborBatch, PairQuery, Picked, RawSettledPage, RuntimeReadOps,
+    BrokenPick, Error, NeighborBatch, Picked, RawSettledPage, RuntimeReadOps,
 };
 use worth_relational::{
     EdgeDirection, EntityLineage, EntityName, NameSelection, ResolvedName, WalkLimit,
@@ -166,16 +165,6 @@ impl<P, W> RuntimeReadOps<P> for Reads<'_, P, W> {
         P: Declares<Entity, E>,
     {
         Err(self.inner.outside(E::ROW_NAME))
-    }
-    fn runtime_pairs<WP: WorthPairProducer>(
-        &self,
-        query: PairQuery<WP>,
-    ) -> Result<RawSettledPage<WP::Row, Self::Disclosed<WP::Row>>, Error>
-    where
-        P: Declares<PairProducer, WP>,
-    {
-        let page = self.inner.pairs::<WP>(query)?;
-        Ok((page.rows, page.gaps))
     }
     fn runtime_settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,

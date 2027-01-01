@@ -19,7 +19,7 @@ pub use work_stats::SettledWork;
 pub(crate) use work_stats::WorkMeter;
 mod lookups;
 mod naming;
-pub(crate) use naming::lower_scheme;
+pub(crate) use naming::{lower_scheme, released};
 mod policy;
 mod predicate;
 pub use predicate::Predicate;
