@@ -122,12 +122,14 @@ impl SettlementBindings {
             {
                 // Feedback through a downstream relation is strict so a
                 // same-rank reader cannot wait for its own result.
-                let feedback = decl.rank().is_some()
+                let ranked = decl.rank().is_some();
+                let own = ranked && decl.emits_relation(input);
+                let feedback = ranked
                     && self.registered.values().any(|writer| {
                         writer.decl.rank().is_some()
                             && (writer.decl.inputs().upstream.contains(&name)
                                 || writer.decl.footprint_source() == Some(name))
-                            && writer.decl.emitted().any(|table| table == input)
+                            && writer.decl.emits_relation(input)
                     });
                 let reach = if own || feedback {
                     Reach::EarlierRanks
