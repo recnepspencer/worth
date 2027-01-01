@@ -23,7 +23,6 @@ macro. `worth-query-host` holds the running home: `Home`, `Session`, reads,
 writes, live views, branches, effects. Both re-export the identity, value and
 authorization types you need, so you never import a core crate directly.
 For application digests, use `worth_query_ops::Derivation::application(label)`.
-`packages/worth-review-pkg` is a complete feature built under this rule.
 
 An application that meets the outside world adds the public edge facades,
 and still no core crate: `worth-http` (HTTP and TLS front doors),
@@ -1392,7 +1391,7 @@ let (home, _) = HomeBuilder::<Qms>::new(media, config)
     .open()?;
 
 let session = home.session(author)?;
-let plan: ActionPlan<ReleaseEco> = session.plan_action(ReleaseEco { eco, revision: 7 })?;
+let plan: ActionPlan<ReleaseEco> = session.review_action(ReleaseEco { eco, revision: 7 })?;
 for reviewer in [&qa_one, &qa_two] {
     match reviewer.branches().approve(plan.proposal())?.outcome() {
         ApprovalOutcome::Recorded => unreachable!("branch vote"),
@@ -1521,7 +1520,7 @@ and checks standing again at seal. A retired or undisclosed answer
 cannot authorize the action, even when the input returns to its old value.
 `plan.deadline()` includes the earliest case or answer validity limit.
 Use `branch_quorum = TEAM` for an action reviewed against a branch
-contribution through `plan_branch_action` (via `worth_query_ops::OpsSessionExt`) or a signed merge. A case
+contribution through `session.branches().review_action(source, input)` or a signed merge. A case
 quorum cannot authorize publication of a branch.
 
 **`Draft` methods.**
@@ -2381,28 +2380,42 @@ An error discards the candidate. If you need the reads behind a caught
 refusal, carry that outcome in the proposal and retain the validated reads
 before returning the error from `apply`. Keep publication in the action.
 
-**Inspect, then publish.** `act` commits what it settles unseen. To check an
-edit's derived outputs first without settling them twice, prepare it and
-publish that same settlement:
+**Inspect, then publish.** Use `with` to settle an edit once. Historical
+commits, named branches and proposed edits share the same `World` read and
+diff operations. The receiver of `diff` is the newer state.
 
 ```rust
-let prepared = session.prepare_preview(
+let baseline = session.at(commit)?;
+let other = session.branch("explore")?;
+let proposed = session.with(EditPart { part, depth })?;
+let mesh = proposed.read(|view| view.output::<Mesh>(part))?;
+check(mesh)?;
+show_changes(proposed.diff(&baseline)?, proposed.diff(&other)?);
+let (written, receipt) = proposed.publish()?.executed()?;
+```
+
+Publication consumes the inspected settlement. A moved head returns
+`REL_HEAD_MOVED`. Inspect a new proposal before publishing again.
+For a keyed run, handle the possibility of a prior answer.
+
+```rust
+let prepared = session.with_run(
     Run::fresh(EditPart { part, depth }).with_request_key(key),
     |_, head| head.output::<Mesh>(part),
 )?;
 let acted = match prepared {
-    PreparedPreview::Settled(mesh, staged) => {
+    Proposal::Settled(mesh, staged) => {
         check(mesh)?;                       // refusing here writes nothing
-        session.publish_preview(staged)?
+        staged.publish()?
     }
-    PreparedPreview::Answered(acted) => acted, // the key had its answer
+    Proposal::Answered(acted) => acted, // the key had its answer
 };
 ```
 
 `run` is the `Run` you would pass to `act`, and a key committed through
 either answers a retry at both. The key is decided before the draft runs, so
 a retry replays its receipt even when the head has moved or the draft would
-now be refused. `publish_preview` never rebases: if the head, authority or
+now be refused. `publish` never rebases: if the head, authority or
 policy moved it refuses, usually with `REL_HEAD_MOVED` (`err.head_moved_branch()`), and the key stays
 unused, so prepare again under the same key. While a keyed preview is staged,
 other runs of its key in the home answer `InFlight`. Dropping it frees the
@@ -3615,7 +3628,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   against a different Home or branch, or a head that moved through publication
   (even away and back), returns `REL_HEAD_MOVED` (`err.head_moved_branch()`) without rebasing, publishing
   or consuming the key. Review the changed head before resubmitting.
-- **Retiring a draft branch.** Capture `session.branch()?`,
+- **Retiring a draft branch.** Capture `session.current_branch()?`,
   `session.expected_sharing()?` (via `worth_query_ops::OpsSessionExt`) and `session.branch_head()?` while standing
   on it, and refresh the head after your own commits. Switch away and call
   `branches().delete_expected(branch, &head, &sharing)?` (via `worth_query_ops::OpsSessionBranchesExt`). It deletes only
@@ -4187,29 +4200,31 @@ branch rights at runtime.
    its policy and existing restrictions. Preview the merge and resolve each
    conflict. Refresh after choosing until the review shows a settled plan.
    Use exact heads and omit the proof during planning.
-2. Pass the completed review, a persistent unbounded 32-byte ticket, and the
-   installed action input to `plan_signed_merge` (via `worth_query_ops::OpsRefTransactionExt`). The
-   installed action sees the merged values. Save the ticket
-   and `plan.digest()` before publication.
-3. Each reviewer calls `inspect_signed_merge` (via `worth_query_ops::OpsSessionExt`) and votes with
+2. Display `review.chosen(conflict)?` for each conflict, including derived
+   resolutions. Use `review.unresolved()?` for the remaining list. A stale
+   review returns an error. Bind the installed action with
+   `let plan = review.with_ticket(ticket).land_with(input)?;`. The action
+   sees the merged values. The 32-byte ticket defaults to the review digest.
+   Save the ticket and `plan.digest()` before publication.
+3. Each reviewer calls `session.inspect_signed_merge` and votes with
    `session.branches().approve(plan.proposal())`. Consult
    `session.branches().approval_readiness(plan.proposal())` for the native tally. A gate requiring the approved
    subject remains unknown until joint admission. A standalone approved
    action still needs direct-write permission and cannot attest a merge.
 4. Obtain any required fresh proof for `plan.proposal().intent()`, covering
    both the branch and the action subject. The original publisher calls
-   `prepare_signed_merge` (via `worth_query_ops::OpsSessionExt`). Inspect the settled rows. Drop a staged result
-   to cancel, or pass it once to `publish_signed_merge` (via `worth_query_ops::OpsSessionExt`). Only a committed
+   `session.prepare_signed_merge`. Inspect the settled rows. Drop a staged result
+   to cancel, or pass it once to `session.publish_signed_merge`. Only a committed
    merge records sign-off. Even a fast-forwardable change has two parents.
 5. After a lost reply reopen authoritatively and use
-   `signed_merge_status(ticket, digest)` (via `worth_query_ops::OpsSessionExt`). Navigate to `Published(receipt)`
+   `session.signed_merge_status(ticket, digest)`. Navigate to `Published(receipt)`
    by `receipt.commit`. `InFlight`, `Withheld` and `Indeterminate` leave the
    outcome unresolved. `Conflict` means the ticket has another binding.
    `Unused` gives no reservation. A stale review needs a new plan and votes.
 
 
 ```rust
-let main = session.branch()?;
+let main = session.current_branch()?;
 let explore = session.branches().create("explore/agent-1")?;   // O(1), inherits grants
 session.branches().switch(explore)?;
 session.act(Run::fresh(SetTaskCost { task, cost: 400 }))?.executed()?;
@@ -4307,8 +4322,8 @@ changed contribution or revoked grant can invalidate a previously ready
 release. The default `ExactHeads` also invalidates on every target advance.
 Use `preview_publication` and `publish(Some(proposal.digest()))` for a reviewed
 publication at the current head. For a typed branch action, call
-`session.plan_branch_action(explore, anchor, input, &intent)` (via `worth_query_ops::OpsSessionExt`) and
-`session.act(Run::approved(&plan))`. The anchor selects the declared ability. Author separation
+`session.branches().governed(intent, None).review_action(explore, input)?` and
+`session.act(Run::approved(&plan))`. Author separation
 covers the entire source contribution, including replay origins. A branch
 vote returns `Recorded` and each rule assesses it at the current fence.
 
@@ -4337,8 +4352,8 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   Re-read after `REL_TAG_MOVED`.
 - **Divergence.** `branches().divergence(other)` returns the merge bases and
   how many commits the current branch is `ahead` of `other` and `behind` it.
-- **Gestures.** `session.begin_gesture()?` gives a `WorkspaceGesture`: an
-  isolated edit you `adopt(None)` as one undo step, or `cancel()`.
+- **Gestures.** `session.begin_gesture()?` opens a temporary session for
+  isolated edits you `adopt(None)` as one undo step, or `cancel()`.
   Use `adopt(Some("Move bolt"))` to label that step in
   `OpsSessionExt::commit_log(None, limit)?`. Every branch reader sees the
   summary, even when the edited rows are hidden.

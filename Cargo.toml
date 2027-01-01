@@ -26,7 +26,6 @@ members = [
     "crates/worth-jobs",
     "packages/bank-program",
     "crates/worth-devtools",
-    "packages/worth-review-pkg",
     "packages/worth-workshop",
     "packages/fund-workbench",
     "courts/store-perf-court",

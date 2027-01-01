@@ -6,7 +6,6 @@
 //! is the one the commit would have met. A preview may instead be kept
 //! staged and published as settled, under an idempotency key too.
 
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 use worth_home::CommitPreview;
@@ -18,50 +17,129 @@ use worth_value::Timestamp;
 use super::action::{action_intent, ActionRun};
 use super::{Acted, Draft, Repeat};
 use crate::home::Core;
-use crate::read::{PinnedSnapshot, PreviewSnapshot};
+use crate::read::{PinnedSnapshot, WorldRead};
 use crate::Error;
 
-/// A settled, inspected preview ready to be published directly via
-/// [`crate::Session::publish_preview`] without re-running settlement.
-/// Dropping it writes nothing. A keyed run's holds its key until it is
-/// published or dropped; only publishing it uses the key.
-pub struct StagedPreview<P, W> {
-    pub(super) core: Arc<Core>,
-    pub(super) branch: BranchId,
-    pub(super) actor: Reader,
-    pub(super) preview: CommitPreview,
-    pub(super) written: W,
-    pub(super) views: Vec<ReadView>,
-    pub(super) deadline: Option<Timestamp>,
-    _program: PhantomData<fn() -> P>,
+/// A published or proposed state. Inspection lends only the disclosed
+/// read surface. A private settlement cannot escape as a published pin.
+pub struct World<P> {
+    source: Source<P>,
 }
 
-impl<P, W> StagedPreview<P, W> {
-    /// What the preview's `write` closure answered.
+enum Source<P> {
+    Published(PinnedSnapshot<P>),
+    Proposed(Box<Candidate>),
+}
+
+struct Candidate {
+    core: Arc<Core>,
+    actor: Reader,
+    preview: CommitPreview,
+    deadline: Option<Timestamp>,
+}
+
+impl<P> World<P> {
+    pub(crate) fn published(pin: PinnedSnapshot<P>) -> Self {
+        Self {
+            source: Source::Published(pin),
+        }
+    }
+
+    /// Inspect this world under the opening principal and purpose. Check
+    /// authority before lending an unpublished view and again on release.
+    pub fn read<R>(
+        &self,
+        inspect: impl FnOnce(&WorldRead<'_, P>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        match &self.source {
+            Source::Published(pin) => inspect(&WorldRead::lend(pin)),
+            Source::Proposed(candidate) => {
+                let Candidate {
+                    core,
+                    preview,
+                    actor,
+                    deadline,
+                } = candidate.as_ref();
+                let pin = PinnedSnapshot::previewed(
+                    (core, preview.blobs().clone()),
+                    core.preview_view(preview, *actor)?,
+                    *actor,
+                    worth_relational::AttemptScope::CommitPreview,
+                );
+                pin.release_preview(preview, *deadline, Ok(()))?;
+                let answer = inspect(&WorldRead::lend(&pin));
+                pin.release_preview(preview, *deadline, answer)
+            }
+        }
+    }
+
+    /// Disclosed row changes from `earlier` to this world.
+    pub fn diff(&self, earlier: &World<P>) -> Result<Vec<crate::RowChange>, Error> {
+        self.read(|to| earlier.read(|from| to.settled.row_changes(from.settled)))
+    }
+}
+
+/// One settled action. Dropping it frees any reserved key and writes nothing.
+#[must_use]
+pub struct ProposedWorld<P, W = ()> {
+    world: World<P>,
+    branch: BranchId,
+    written: W,
+    views: Vec<ReadView>,
+}
+
+impl<P, W> std::ops::Deref for ProposedWorld<P, W> {
+    type Target = World<P>;
+    fn deref(&self) -> &World<P> {
+        &self.world
+    }
+}
+
+impl<P, W> ProposedWorld<P, W> {
     pub fn written(&self) -> &W {
         &self.written
     }
-
     pub fn branch(&self) -> BranchId {
         self.branch
     }
+
+    /// Publish exactly once. The preview fence rejects any intervening
+    /// movement. There is no action or retry loop on this path.
+    pub fn publish(self) -> Result<Acted<W>, Error> {
+        let Source::Proposed(candidate) = self.world.source else {
+            return Err(Error::release_unavailable());
+        };
+        let Candidate {
+            core,
+            preview,
+            deadline,
+            ..
+        } = *candidate;
+        let result = super::act::fresh(self.branch, 1, self.written, preview.publish())?;
+        let refs: Vec<_> = self.views.iter().collect();
+        super::act::withheld(core.release_after(
+            worth_home::ReleaseFence::Views(&refs),
+            deadline,
+            || Ok(result),
+        ))
+    }
 }
 
-/// What [`crate::Session::prepare_preview`] came to.
-pub enum PreparedPreview<P, W, R> {
+/// What [`crate::Session::with_run`] came to.
+pub enum Proposal<P, W, R> {
     /// The action was drafted, settled once and inspected: `inspect`'s
     /// answer, and the settlement to publish.
-    Settled(R, StagedPreview<P, W>),
+    Settled(R, ProposedWorld<P, W>),
     /// A keyed run its key answered without drafting anything, exactly as
     /// [`crate::Session::act`] answers it: replayed, in flight, a conflict,
     /// or withheld.
     Answered(Acted<W>),
 }
 
-impl<P, W, R> PreparedPreview<P, W, R> {
+impl<P, W, R> Proposal<P, W, R> {
     /// The inspected answer and the settlement when this call drafted one;
     /// otherwise the error [`Acted::executed`] gives for what answered.
-    pub fn settled(self) -> Result<(R, StagedPreview<P, W>), Error> {
+    pub fn settled(self) -> Result<(R, ProposedWorld<P, W>), Error> {
         match self {
             Self::Settled(inspected, staged) => Ok((inspected, staged)),
             // A key never answers with an execution.
@@ -70,7 +148,7 @@ impl<P, W, R> PreparedPreview<P, W, R> {
     }
 }
 
-impl<P, W, R> From<Acted<W>> for PreparedPreview<P, W, R> {
+impl<P, W, R> From<Acted<W>> for Proposal<P, W, R> {
     fn from(acted: Acted<W>) -> Self {
         Self::Answered(acted)
     }
@@ -114,7 +192,7 @@ fn inspected<P, R>(
     core: &Arc<Core>,
     (action, actor): (&ActionRun<'_>, Reader),
     (preview, view): (&CommitPreview, &ReadView),
-    inspect: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
+    inspect: impl FnOnce(&WorldRead<'_, P>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     let settled = core.preview_view(preview, actor)?;
     let snapshot = PinnedSnapshot::previewed(
@@ -123,7 +201,7 @@ fn inspected<P, R>(
         actor,
         worth_relational::AttemptScope::CommitPreview,
     );
-    let answer = inspect(&PreviewSnapshot::lend(&snapshot));
+    let answer = inspect(&WorldRead::lend(&snapshot));
     let deadline = action.deadline(&[view])?;
     snapshot.release_preview(preview, deadline, answer)
 }
@@ -139,7 +217,7 @@ pub(crate) fn preview<P: ProgramScope, A: super::InstalledAction<P>, R>(
     resources: &P::Resources,
     (branch, actor): (BranchId, Reader),
     mut run: super::Request<'_, A>,
-    inspect: impl FnOnce(A::Output, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
+    inspect: impl FnOnce(A::Output, &WorldRead<'_, P>) -> Result<R, Error>,
 ) -> Result<R, A::Refusal> {
     let declared = (A::ACTION, run.subject, action_intent::<A>(run.subject));
     let action = ActionRun::admit(
@@ -173,34 +251,37 @@ pub(crate) fn preview<P: ProgramScope, A: super::InstalledAction<P>, R>(
 }
 
 /// Drafts, settles once, and inspects action `A` as [`preview`] does, under
-/// `run`, keeping the settlement for [`super::publish_preview`] to land. It
+/// `run`, keeping the settlement for [`ProposedWorld::publish`] to land. It
 /// passes the one write door, so a key already committed answers before
 /// anything is drafted.
-pub(crate) fn prepare_preview<P: ProgramScope, A: super::InstalledAction<P>, R>(
+pub(crate) fn with_run<P: ProgramScope, A: super::InstalledAction<P>, R>(
     core: &Arc<Core>,
     resources: &P::Resources,
     (branch, actor): (BranchId, Reader),
     mut run: super::Request<'_, A>,
-    inspect: impl FnOnce(&A::Output, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
-) -> Result<PreparedPreview<P, A::Output, R>, A::Refusal> {
+    inspect: impl FnOnce(&A::Output, &WorldRead<'_, P>) -> Result<R, Error>,
+) -> Result<Proposal<P, A::Output, R>, A::Refusal> {
     let mut inspect = once(inspect);
     let mut settle = |action: &ActionRun<'_>, written, preview: CommitPreview, view: &ReadView| {
         let inspect = inspect().map_err(A::Refusal::from)?;
-        let answer = inspected(core, (action, actor), (&preview, view), |head| {
-            inspect(&written, head)
-        })
-        .map_err(A::Refusal::from)?;
-        let staged = StagedPreview {
-            core: core.clone(),
+        let world = World {
+            source: Source::Proposed(Box::new(Candidate {
+                core: core.clone(),
+                actor,
+                preview,
+                deadline: action.deadline(&[view]).map_err(A::Refusal::from)?,
+            })),
+        };
+        let answer = world
+            .read(|head| inspect(&written, head))
+            .map_err(A::Refusal::from)?;
+        let staged = ProposedWorld {
+            world,
             branch,
-            actor,
-            preview,
             written,
             views: Vec::new(),
-            deadline: action.deadline(&[view]).map_err(A::Refusal::from)?,
-            _program: PhantomData,
         };
-        Ok(PreparedPreview::Settled(answer, staged))
+        Ok(Proposal::Settled(answer, staged))
     };
     let mut views = Vec::with_capacity(2);
     let staging = Staging {
@@ -208,7 +289,7 @@ pub(crate) fn prepare_preview<P: ProgramScope, A: super::InstalledAction<P>, R>(
         views: &mut views,
     };
     let subject = (run.subject, run.proof, None);
-    let mut prepared: PreparedPreview<P, A::Output, R> = super::act::act(
+    let mut prepared: Proposal<P, A::Output, R> = super::act::act(
         core,
         resources,
         (branch, actor),
@@ -219,7 +300,7 @@ pub(crate) fn prepare_preview<P: ProgramScope, A: super::InstalledAction<P>, R>(
         Some(staging),
     )?;
     // Released through these; publishing releases through them again.
-    if let PreparedPreview::Settled(_, staged) = &mut prepared {
+    if let Proposal::Settled(_, staged) = &mut prepared {
         staged.views = views;
     }
     Ok(prepared)

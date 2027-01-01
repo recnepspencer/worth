@@ -1,6 +1,5 @@
 //! Merge conflict review state and landing logic.
 
-use std::marker::PhantomData;
 use std::sync::{Arc, Weak};
 
 use worth_authz::{Ability, ApprovalSubject};
@@ -15,7 +14,7 @@ use super::super::conflict::{Disputes, Entry};
 use super::super::{Approval, Conflict, LandingOutcome, Resolution};
 use super::wrap_merge;
 use crate::home::{ApprovalReadiness, Core};
-use crate::read::{PinnedSnapshot, PreviewSnapshot};
+use crate::read::{PinnedSnapshot, WorldRead};
 use crate::{ApprovalProposal, Error};
 
 #[derive(Default)]
@@ -64,7 +63,8 @@ pub(in crate::session) struct MergeState<P: WorthProgram> {
     pub(in crate::session) up_to_date: bool,
     pub(in crate::session) has_landed: bool,
     pub(in crate::session) readiness: ApprovalReadiness,
-    program: PhantomData<fn(P) -> P>,
+    pub(in crate::session) signing: Option<Arc<super::super::signed::Signing<P>>>,
+    pub(in crate::session) ticket: Option<[u8; 32]>,
 }
 
 impl<P: WorthProgram> Clone for MergeState<P> {
@@ -78,7 +78,8 @@ impl<P: WorthProgram> Clone for MergeState<P> {
             up_to_date: self.up_to_date,
             has_landed: self.has_landed,
             readiness: self.readiness.clone(),
-            program: PhantomData,
+            signing: self.signing.clone(),
+            ticket: self.ticket,
         }
     }
 }
@@ -246,7 +247,7 @@ impl<P: WorthProgram> MergeState<P> {
 
     pub(super) fn with_candidate<R>(
         &self,
-        f: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
+        f: impl FnOnce(&WorldRead<'_, P>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let core = self.core()?;
         let binding = &self.binding;
@@ -366,7 +367,8 @@ pub(in crate::session) fn merge_review<P: WorthProgram>(
         up_to_date: preview.up_to_date,
         has_landed: landing.landed.is_some(),
         readiness: ApprovalReadiness::new(readiness),
-        program: PhantomData,
+        signing: None,
+        ticket: None,
     })
 }
 

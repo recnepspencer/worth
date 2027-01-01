@@ -62,8 +62,8 @@ Assumptions:
 Modeled Rust paths:
   crates/worth-query-host/src/write/keyed.rs: RunKey, run (a keyed
     `Session::act`, `Run::with_request_key`)
-  crates/worth-query-host/src/write/preview.rs: prepare_preview (a keyed
-    `Session::prepare_preview`)
+  crates/worth-query-host/src/write/preview.rs: with_run (a keyed
+    `Session::with_run`)
   crates/worth-query-ops/src/ops_home/storage.rs: OpsHome::retire_keyed_runs
   crates/worth-query-ops/src/ops_home/effects.rs: OpsHome::drive_effects,
     OpsHome::report_effect
@@ -84,7 +84,7 @@ Unmodeled Rust paths: read-set conflicts re-running an action
 Conformance: `crates/worth-query-open/tests/suite/lean_vectors/keyed.rs`
 reads `keyedScript`, `reuseScript`, `keyed_vector` and `reuse_vector` from
 this file and replays the scripts through a keyed `Session::act`, a keyed
-`Session::prepare_preview` with `publish_preview`, and `retire_keyed_runs`
+`Session::with_run` with `ProposedWorld::publish`, and `retire_keyed_runs`
 on a real home;
 `crates/worth-query-open/tests/suite/keyed_idempotency.rs` drives the same
 behaviours by hand, and HostSessionLifecycle.qnt's trace replays them too.

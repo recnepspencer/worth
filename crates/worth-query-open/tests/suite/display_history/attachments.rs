@@ -4,7 +4,7 @@ use super::*;
 fn attaching_a_raster_is_an_edit_and_session_open_selects_the_current_field() {
     let home = open(&RamDisk::new());
     let (s, faces) = sheet(&home);
-    let personal = s.branch().unwrap();
+    let personal = s.current_branch().unwrap();
     let upload = s.upload_blob().unwrap();
     let lease = upload.lease();
     drop(upload);

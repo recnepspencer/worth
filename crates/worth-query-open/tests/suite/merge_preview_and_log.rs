@@ -74,7 +74,7 @@ fn feature() -> (Home<Cad>, Session<Cad>, Session<Cad>) {
 #[test]
 fn a_merge_preview_names_the_rows_it_would_land_without_landing_them() {
     let (home, main, on_feature) = feature();
-    let feature = on_feature.branch().unwrap();
+    let feature = on_feature.current_branch().unwrap();
     let before_pin = main.pin().unwrap();
     let head = before_pin.commit();
     let branches = main.branches().list("").unwrap().len();
@@ -149,7 +149,7 @@ fn a_merge_preview_names_the_rows_it_would_land_without_landing_them() {
 #[test]
 fn a_three_way_preview_of_a_target_that_forbids_branching_writes_nothing() {
     let (home, main, on_feature) = feature();
-    let feature = on_feature.branch().unwrap();
+    let feature = on_feature.current_branch().unwrap();
     let protection = BranchProtection::open().forbid_branch_from();
     worth_query_ops::OpsHome::new(&home)
         .governance()
@@ -190,7 +190,7 @@ fn a_three_way_preview_of_a_target_that_forbids_branching_writes_nothing() {
 #[test]
 fn a_preview_shows_each_landed_field_before_at_the_source_and_merged() {
     let (_home, main, on_feature) = feature();
-    let feature = on_feature.branch().unwrap();
+    let feature = on_feature.current_branch().unwrap();
     let kept = main.pin().unwrap().query(PartsAtX { x: 1 }).unwrap().rows()[0].entity();
     let kept = EntityRef::<Part>::new(kept).unwrap();
     main.act(Run::fresh(crate::suite::fixture::SetPartY {

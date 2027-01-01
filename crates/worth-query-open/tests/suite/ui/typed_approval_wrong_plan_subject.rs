@@ -1,4 +1,4 @@
-//! `Session::plan_action` rejects an `EntityRef` of the wrong subject entity
+//! `Session::review_action` rejects an `EntityRef` of the wrong subject entity
 //! at compile time.
 
 use std::num::NonZeroU8;
@@ -50,7 +50,7 @@ worth_program! {
 }
 
 fn wrong_plan_subject(session: &Session<Ap>, other: EntityRef<Other>) {
-    let _ = session.plan_action(Close { book: other });
+    let _ = session.review_action(Close { book: other });
 }
 
 fn main() {}

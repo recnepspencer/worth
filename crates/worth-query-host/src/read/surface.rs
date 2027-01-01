@@ -1,4 +1,4 @@
-//! The common disclosed reads shared by `PinnedSnapshot`, `PreviewSnapshot`,
+//! The common disclosed reads shared by `PinnedSnapshot`, `WorldRead`,
 //! and `Confined`. A sealed borrow prevents a generic reader from extracting
 //! a cloneable pin out of a borrowed preview or confined recipe.
 use std::num::NonZeroUsize;
