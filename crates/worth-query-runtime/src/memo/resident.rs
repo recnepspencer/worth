@@ -201,6 +201,7 @@ impl MemoStore {
         stats.read_units += added;
         stats.answer_bytes += bytes;
         recording.units = 0;
+        recording.observed = 0;
         Some(Reservation {
             meter: self.meter.clone(),
             units,
@@ -234,6 +235,7 @@ impl Drop for Outside {
 /// readings for units, without occupying an entry until publication.
 #[derive(Default)]
 pub struct Recording {
+    observed: usize,
     meter: Option<Arc<std::sync::Mutex<crate::memo::ReadingStats>>>,
     units: usize,
 }
@@ -241,6 +243,15 @@ pub struct Recording {
 impl Recording {
     pub fn resize(&mut self, memo: &std::sync::Mutex<MemoStore>, total: usize) -> bool {
         if total <= self.units {
+            // A recorder can collapse thousands of individual probes into a
+            // single index dependency. Immediately release the freed budget.
+            if total < self.observed {
+                if let Some(meter) = &self.meter {
+                    lock(meter).read_units -= self.units - total;
+                }
+                self.units = total;
+            }
+            self.observed = total;
             return true;
         }
         let mut store = lock(memo);
@@ -262,6 +273,7 @@ impl Recording {
             .min(self.units + available);
         meter.read_units += next - self.units;
         self.units = next;
+        self.observed = total;
         true
     }
 }

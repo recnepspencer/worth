@@ -100,7 +100,8 @@ pub struct Core {
     pub readings: Arc<Mutex<ReadingStats>>,
     /// The tier-two memo's resident outputs, within the configured budget.
     pub memo: Arc<Mutex<MemoStore>>,
-    pub private_flights: AtomicU64,
+    /// Request and publication identities for single-flight work accounting.
+    pub flight_ids: AtomicU64,
     /// Branches whose schedules are ticking now.
     pub ticking: Mutex<BTreeSet<BranchId>>,
     /// Weak reference to the active worker's schedule registry.
@@ -197,7 +198,7 @@ impl Core {
             released_rows: AtomicU64::default(),
             observations: observed::Channels::new(program.parts().observed),
             readings: Arc::clone(&readings),
-            private_flights: AtomicU64::default(),
+            flight_ids: AtomicU64::default(),
             memo: Arc::new(Mutex::new(MemoStore::new(
                 *config.engine.memo_policy(),
                 rel.readings(),

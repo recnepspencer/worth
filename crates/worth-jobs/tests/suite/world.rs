@@ -555,7 +555,7 @@ pub struct PrintCase {
     rendering: worth_query_decl::lowering::AnswerRef<Rendering>,
 }
 
-#[worth_query_host::read(program=Desk,name="desk.print_case_of")]
+#[worth_query_host::read(name = "desk.print_case_of")]
 pub fn print_case_of(
     reads: &worth_query_host::Reads,
     quote: EntityRef<Quote>,

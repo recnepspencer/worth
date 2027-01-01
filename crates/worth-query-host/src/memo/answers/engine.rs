@@ -179,7 +179,7 @@ fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl<'a> Engine<'a> {
     fn new(pinned: &'a Arc<Pinned>, mode: Mode) -> Result<Self, Error> {
-        let number = pinned.core.private_flights.fetch_add(1, Ordering::Relaxed);
+        let number = pinned.core.flight_ids.fetch_add(1, Ordering::Relaxed);
         Ok(Self {
             pinned,
             disclosure: MemoDisclosure::capture(pinned)?,

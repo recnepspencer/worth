@@ -356,7 +356,10 @@ fn generated_edits_mount_from_entity_membership() -> Test {
         &json!({"revision":7,"quantity":42}),
         200,
     )?;
-    let id = made["result"].as_str().ok_or("created entity id")?;
+    let id = made
+        .get("result")
+        .and_then(|value| value.as_str())
+        .ok_or("created entity id")?;
     let page = || exchange(&home, &bank::request("GET", "/v1/revisions/7", "", ""), 200);
     assert!(page()?.contains(id));
     post(

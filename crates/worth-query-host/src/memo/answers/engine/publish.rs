@@ -233,7 +233,10 @@ impl Engine<'_> {
         let staged = stages && self.stage(request, &cached, keeps, &mut frame.recording)?;
         let charged = finding.ran || frame.dirty || frame.due.is_some();
         let publication = if charged && !request.decl.requires_fresh_occurrence() {
-            let number = self.memo().lock().map_err(Error::from)?.touch();
+            let number = pinned
+                .core
+                .flight_ids
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let publication = (request.identity(), number);
             at.dues.published(publication, frame.due.take());
             Some(number)

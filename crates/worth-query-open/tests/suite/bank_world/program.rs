@@ -992,7 +992,7 @@ where
         + Declares<worth_query_decl::lowering::Producer, HeadroomAnyField>
         + Declares<worth_query_decl::lowering::Producer, Overreach>,
 {
-    let builder = builder
+    builder
         .bind_recipe::<Headroom>(headroom)
         .bind_recipe::<HeadroomAnyField>(headroom)
         .bind_recipe::<Overreach>(|reads, beyond| {
@@ -1001,8 +1001,7 @@ where
                 Beyond::Whole(account) => drop(reads.view(*account)?),
             }
             Ok(0)
-        });
-    builder
+        })
 }
 
 #[derive(WorthAction, Clone, Copy)]

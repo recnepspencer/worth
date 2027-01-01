@@ -162,6 +162,11 @@ impl super::Recording<'_> {
                 },
             );
             let result = self.snapshot.reduction::<R>(at)?;
+            // Co-disclosure is decided at the owner. A denied reader did
+            // not consult the group and must not be woken by its members.
+            if decl.co_disclosed() && matches!(&result, worth_value::Whole::Undisclosed) {
+                return Ok(result);
+            }
             let (_, aspect) = pin.core.reduction_slot::<R>()?;
             let values = worth_query_decl::lowering::GroupKey::values(at.key())?;
             self.call.evidence.borrow_mut().observe(
