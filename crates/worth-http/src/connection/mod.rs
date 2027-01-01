@@ -348,7 +348,8 @@ impl ParkedConn {
                     path,
                     input,
                     key: Some(key),
-                    expected: expected.map(crate::ExpectedHead::into_cursor),
+                    expected: expected
+                        .map(|head| crate::router::Expected::Stream(head.into_cursor())),
                 };
                 let value = server
                     .router

@@ -69,7 +69,7 @@ fn refused_heads_consume_no_body_or_pipelined_bytes() -> Test {
 }
 
 #[test]
-fn keyed_deposits_bind_request_and_transactional_disclosed_validator() -> Test {
+fn keyed_deposits_report_replay_and_bind_request_and_disclosed_validator() -> Test {
     let world = open()?;
     let mut r = world.server.reactor()?;
     let id = r.connect(None)?;
@@ -94,7 +94,9 @@ fn keyed_deposits_bind_request_and_transactional_disclosed_validator() -> Test {
         "{reply}"
     );
     let replay = String::from_utf8(step(&mut r, id, &post("a", "5"))?)?;
-    assert!(replay.ends_with(r#"{"committed":true,"outcome":"Replayed","route":"/deposit"}"#));
+    assert!(replay.ends_with(
+        r#"{"committed":true,"outcome":"Replayed","replayed":true,"route":"/deposit"}"#
+    ));
     let conflict = String::from_utf8(step(&mut r, id, &post("a", "6"))?)?;
     assert!(conflict.starts_with("HTTP/1.1 409 ") && conflict.contains("KEY_CONFLICT"));
     let id = r.connect(None)?;
@@ -268,5 +270,47 @@ fn signed_pages_return_each_of_250_accounts_once() -> Test {
     for invalid in ["cursor=!", "limit=0", "limit=17&limit=1", "limit=999999"] {
         assert!(get(&format!("/board?{invalid}"))?.starts_with("HTTP/1.1 400 "));
     }
+    Ok(())
+}
+
+#[test]
+fn identical_page_rows_with_a_new_continuation_have_distinct_validators() -> Test {
+    let world = open()?;
+    let mut reactor = world.server.reactor()?;
+    let mut get = || -> Test<(String, serde_json::Value)> {
+        let id = reactor.connect(None)?;
+        let reply = String::from_utf8(step(
+            &mut reactor,
+            id,
+            &request("GET", "/board?limit=1", "", ""),
+        )?)?;
+        let tag = reply
+            .lines()
+            .find_map(|s| s.strip_prefix("ETag: "))
+            .ok_or("missing ETag")?;
+        Ok((
+            tag.to_owned(),
+            serde_json::from_str(reply.split_once("\r\n\r\n").ok_or("missing page")?.1)?,
+        ))
+    };
+    let (first, before) = get()?;
+    world
+        .home
+        .session(world.teller)?
+        .act(worth_query_host::Run::fresh(BulkAccounts {
+            start: 50,
+            end: 51,
+        }))?
+        .executed()?;
+    let (second, after) = get()?;
+    assert_eq!(
+        before.get("rows").ok_or("missing rows")?,
+        after.get("rows").ok_or("missing rows")?
+    );
+    assert_ne!(
+        before.get("next_cursor").ok_or("missing cursor")?,
+        after.get("next_cursor").ok_or("missing cursor")?
+    );
+    assert_ne!(first, second);
     Ok(())
 }

@@ -149,7 +149,7 @@ pub(super) fn document(contract: &ClientContract<'_>) -> String {
             json!({"outcome":{"const":"Executed"},"result":object(properties(&route.shape.output,false))}),
         );
         let replayed = object(
-            json!({"outcome":{"const":"Replayed"},"committed":{"const":true},"route":{"const":route.path}}),
+            json!({"outcome":{"const":"Replayed"},"replayed":{"const":true},"committed":{"const":true},"route":{"const":route.path}}),
         );
         let operation = json!({"operationId":route.slug,"parameters":[
             {"name":"Idempotency-Key","in":"header","schema":{"type":"string","minLength":1,"maxLength":256}},

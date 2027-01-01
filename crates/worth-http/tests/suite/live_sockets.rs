@@ -172,7 +172,7 @@ impl Mirror {
 }
 
 /// The page and its tag as a fresh request answers them.
-fn fresh(r: &mut Reactor<'_, Shelf>) -> Test<Mirror> {
+fn fresh(r: &mut Reactor<'_, Shelf>) -> Test<(Mirror, Value)> {
     let id = r.connect(None)?;
     let answer = String::from_utf8(turn(r, id, &request("GET", "/board", "", ""))?)?;
     r.disconnect(id);
@@ -181,14 +181,19 @@ fn fresh(r: &mut Reactor<'_, Shelf>) -> Test<Mirror> {
         .find_map(|line| line.strip_prefix("ETag: "))
         .ok_or("missing tag")?;
     let page: Value = serde_json::from_str(body)?;
-    Ok(Mirror {
-        rows: page
-            .get("rows")
-            .and_then(Value::as_array)
-            .ok_or("missing rows")?
+    Ok((
+        Mirror {
+            rows: page
+                .get("rows")
+                .and_then(Value::as_array)
+                .ok_or("missing rows")?
+                .clone(),
+            cursor: tag.trim_matches('"').to_owned(),
+        },
+        page.get("next_cursor")
+            .ok_or("missing continuation")?
             .clone(),
-        cursor: tag.trim_matches('"').to_owned(),
-    })
+    ))
 }
 
 /// One field of each row of a page, in the page's order.
@@ -209,11 +214,14 @@ fn a_visible_move_preserves_the_socket_order_through_the_next_patch() -> Test {
     let accept = "Accept: text/event-stream\r\n";
     let reset = turn(&mut r, events, &request("GET", "/board", accept, ""))?;
     event_page.apply(event(&reset)?)?;
-    let opened = fresh(&mut r)?;
-    assert_eq!(binary_page, opened);
+    let (opened, continuation) = fresh(&mut r)?;
+    assert_eq!(binary_page, event_page);
+    assert_eq!(binary_page.rows, opened.rows);
+    assert!(continuation.is_string());
+    assert_ne!(binary_page.cursor, opened.cursor);
     let last = *w.books.get(3).ok_or("missing book")?;
     for (at, &book) in w.books.iter().enumerate() {
-        let before = fresh(&mut r)?;
+        let (before, continuation) = fresh(&mut r)?;
         for scope in [HIDDEN, MAIN_SCOPE, HIDDEN] {
             w.editor
                 .act(Run::fresh(MoveBook {
@@ -227,7 +235,9 @@ fn a_visible_move_preserves_the_socket_order_through_the_next_patch() -> Test {
                     "a move tells nothing"
                 );
             }
-            assert_eq!(fresh(&mut r)?, before, "nor changes the page or its tag");
+            let (after, next) = fresh(&mut r)?;
+            assert_eq!(after.rows, before.rows);
+            assert_eq!(after.cursor == before.cursor, next == continuation);
         }
         // Patch the last book on the page.
         let count = 100 + i64::try_from(at)?;
@@ -248,10 +258,10 @@ fn a_visible_move_preserves_the_socket_order_through_the_next_patch() -> Test {
         assert_eq!(patches, [Some(&json!({ "copies": count }))]);
         binary_page.apply(update)?;
         event_page.apply(event(&turn(&mut r, events, &[])?)?)?;
-        let now = fresh(&mut r)?;
+        let (now, _) = fresh(&mut r)?;
         assert_eq!(column(&now.rows, "copies")?.last(), Some(&json!(count)));
-        assert_eq!(binary_page, now);
-        assert_eq!(event_page, now);
+        assert_eq!(binary_page.rows, now.rows);
+        assert_eq!(binary_page, event_page);
     }
     Ok(())
 }

@@ -32,17 +32,36 @@ type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Valu
     + Sync;
 type Write<P> =
     dyn Fn(&Session<P>, Action, Option<&ActionShape>) -> Result<Value, Error> + Send + Sync;
-type PreconditionAttacher<A> = Box<
-    dyn Fn(Run<'static, A>, &Value, &str, Arc<Mutex<Option<Error>>>) -> Run<'static, A>
+type PreconditionAttacher<P, A> = Box<
+    dyn Fn(
+            Run<'static, A>,
+            &Value,
+            &Expected,
+            &Session<P>,
+            Arc<Mutex<Option<Error>>>,
+        ) -> Run<'static, A>
         + Send
         + Sync,
 >;
+
+#[derive(Clone)]
+pub(crate) enum Expected {
+    Page(String),
+    Stream(String),
+}
+impl Expected {
+    fn token(&self) -> &str {
+        match self {
+            Self::Page(token) | Self::Stream(token) => token,
+        }
+    }
+}
 
 pub(crate) struct Action {
     pub path: String,
     pub input: Value,
     pub key: Option<String>,
-    pub expected: Option<String>,
+    pub expected: Option<Expected>,
 }
 
 pub(crate) struct Query<P: ProgramScope> {
@@ -69,7 +88,8 @@ impl<P: WorthProgram> Query<P> {
             let page = pinned.query_with(query, options)?;
             let rows = codec::page::<Q, C>(page.rows())?;
             let next_cursor = page.next().map(|cursor| BASE.encode(cursor.as_bytes()));
-            let validator = wire::cursor(&rows)?;
+            let validator = wire::Validator::new(session, Q::QUERY.name())
+                .cursor(&rows, next_cursor.as_deref())?;
             Ok((json!({"rows":rows,"next_cursor":next_cursor}), validator))
         };
         let subscribe = move |controller: Arc<worth_query_host::LiveStreamController<P>>,
@@ -225,44 +245,53 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         let query = Arc::new(query);
         self.mount::<A, C>(
             path,
-            Some(Box::new(move |run, input_json, expected, failed| {
-                let query = query.clone();
-                let input_json = input_json.clone();
-                let expected = expected.to_owned();
-                let failed_make = failed.clone();
-                let failed_check = failed;
-                run.require_query(
-                    move || match C::decode_input(&input_json) {
-                        Ok(a) => Ok(query(&a)),
-                        Err(e) => {
-                            if let Ok(mut slot) = failed_make.lock() {
-                                *slot = Some(e);
+            Some(Box::new(
+                move |run, input_json, expected, session, failed| {
+                    let validator = wire::Validator::new(session, Q::QUERY.name());
+                    let query = query.clone();
+                    let input_json = input_json.clone();
+                    let expected = expected.to_owned();
+                    let failed_make = failed.clone();
+                    let failed_check = failed;
+                    run.require_query(
+                        move || match C::decode_input(&input_json) {
+                            Ok(a) => Ok(query(&a)),
+                            Err(e) => {
+                                if let Ok(mut slot) = failed_make.lock() {
+                                    *slot = Some(e);
+                                }
+                                Err(worth_query_host::Error::unsupported(
+                                    "precondition",
+                                    "input decode failed",
+                                ))
                             }
-                            Err(worth_query_host::Error::unsupported(
-                                "precondition",
-                                "input decode failed",
-                            ))
-                        }
-                    },
-                    move |page| match codec::page::<Q, D>(page.rows())
-                        .and_then(|rows| wire::cursor(&rows))
-                    {
-                        Ok(actual) if actual == expected => Ok(true),
-                        Ok(_) => {
-                            if let Ok(mut slot) = failed_check.lock() {
-                                *slot = Some(Error::Precondition);
+                        },
+                        move |page| match codec::page::<Q, D>(page.rows()).and_then(|rows| {
+                            let next = match &expected {
+                                Expected::Page(_) => {
+                                    page.next().map(|cursor| BASE.encode(cursor.as_bytes()))
+                                }
+                                Expected::Stream(_) => None,
+                            };
+                            validator.cursor(&rows, next.as_deref())
+                        }) {
+                            Ok(actual) if actual == expected.token() => Ok(true),
+                            Ok(_) => {
+                                if let Ok(mut slot) = failed_check.lock() {
+                                    *slot = Some(Error::Precondition);
+                                }
+                                Ok(false)
                             }
-                            Ok(false)
-                        }
-                        Err(e) => {
-                            if let Ok(mut slot) = failed_check.lock() {
-                                *slot = Some(e);
+                            Err(e) => {
+                                if let Ok(mut slot) = failed_check.lock() {
+                                    *slot = Some(e);
+                                }
+                                Ok(false)
                             }
-                            Ok(false)
-                        }
-                    },
-                )
-            })),
+                        },
+                    )
+                },
+            )),
         )
     }
 
@@ -273,12 +302,16 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     >(
         &mut self,
         path: &'static str,
-        attach_precondition: Option<PreconditionAttacher<A>>,
+        attach_precondition: Option<PreconditionAttacher<P, A>>,
     ) -> Result<(), Error>
     where
         P: Declares<worth_query_decl::lowering::Action, A>,
         Error: From<A::Refusal>,
     {
+        // Neither JSON transport can present a fresh proof or an approved plan.
+        if A::ACTION.fresh_auth_policy().is_some() || A::ACTION.approval_rule().is_some() {
+            return Err(Error::Configuration);
+        }
         let shape = ActionShape::of::<A, C>()?;
         let write: Box<Write<P>> = Box::new(move |session, action, shape| {
             if shape.is_some_and(|shape| !ActionShape::accepts(&shape.input, &action.input)) {
@@ -292,7 +325,13 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             let mut unconditional_if_match = false;
             if let Some(expected) = &action.expected {
                 if let Some(attach) = &attach_precondition {
-                    run = attach(run, &action.input, expected, precondition_err.clone());
+                    run = attach(
+                        run,
+                        &action.input,
+                        expected,
+                        session,
+                        precondition_err.clone(),
+                    );
                 } else {
                     unconditional_if_match = true;
                 }
@@ -333,7 +372,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                     };
                     json!({"outcome":"Executed","result":result})
                 }
-                None => json!({"outcome":"Replayed","committed":true,"route":path}),
+                None => json!({"outcome":"Replayed","replayed":true,"committed":true,"route":path}),
             })
         });
         let action = MountedAction { shape, write };
@@ -411,7 +450,10 @@ impl Action {
             .framed(A::ACTION.name().as_bytes())
             .fixed(&subject.to_le_bytes())
             .framed(&wire::canonical(&self.input)?)
-            .framed(&wire::canonical(&json!(self.expected))?)
+            .framed(&wire::canonical(&json!(self
+                .expected
+                .as_ref()
+                .map(Expected::token)))?)
             .finish();
         Ok(run.with_request_key(RunKey::unbounded(raw).with_request(request)))
     }

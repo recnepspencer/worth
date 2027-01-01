@@ -17,12 +17,32 @@ pub(crate) fn canonical(value: &Value) -> Result<Vec<u8>, Error> {
     rmp_serde::to_vec(value).map_err(|_| Error::Encoding)
 }
 
-pub(crate) fn cursor(page: &Value) -> Result<String, Error> {
-    Ok(BASE.encode(
-        Derivation::new(Domain::HttpRepresentation)
-            .framed(&canonical(page)?)
-            .finish(),
-    ))
+/// A REST page includes its continuation. A stream carries only the disclosed rows.
+pub(crate) struct Validator(Derivation);
+
+impl Validator {
+    pub(crate) fn new<P: worth_query_decl::lowering::ProgramScope>(
+        session: &worth_query_host::Session<P>,
+        query: &str,
+    ) -> Self {
+        let purpose = session.purpose().map(|p| p.get().to_le_bytes());
+        Self(
+            Derivation::new(Domain::HttpRepresentation)
+                .framed(&session.principal().to_le_bytes())
+                .framed(purpose.as_slice().as_flattened())
+                .framed(query.as_bytes()),
+        )
+    }
+
+    pub(crate) fn cursor(&self, rows: &Value, next: Option<&str>) -> Result<String, Error> {
+        Ok(BASE.encode(
+            self.0
+                .clone()
+                .framed(&canonical(rows)?)
+                .framed(&canonical(&Value::from(next))?)
+                .finish(),
+        ))
+    }
 }
 
 pub(crate) fn frame(op: u8, data: &[u8]) -> Bytes {

@@ -76,6 +76,8 @@ impl<P: ProgramScope> Streams<P> {
             let Change::Page(page, _) = first else {
                 return Err(Error::Busy);
             };
+            let validator = wire::Validator::new(&session, projection.0);
+            let cursor = validator.cursor(&page, None)?;
             let slot = Arc::new(Slot {
                 dirty,
                 // Only a peer one revision behind is sent a sparse change.
@@ -83,7 +85,8 @@ impl<P: ProgramScope> Streams<P> {
                 state: Mutex::new(Some(State {
                     source,
                     boundary,
-                    latest: Latest::new(page, None)?,
+                    latest: Latest::new(page, None, cursor)?,
+                    validator,
                     reactors: Vec::new(),
                 })),
             });
@@ -126,6 +129,7 @@ impl Slot {
 }
 
 struct State {
+    validator: wire::Validator,
     source: Source,
     boundary: Option<Timestamp>,
     latest: Latest,
@@ -141,8 +145,7 @@ struct Latest {
 }
 
 impl Latest {
-    fn new(page: Value, delta: Option<Vec<Value>>) -> Result<Self, Error> {
-        let cursor = wire::cursor(&page)?;
+    fn new(page: Value, delta: Option<Vec<Value>>, cursor: String) -> Result<Self, Error> {
         let reset = Encoded::new(&WorthFrame::Reset {
             page,
             cursor: cursor.clone(),
@@ -200,10 +203,11 @@ impl State {
             Change::Quiet => return Ok(None),
             Change::Page(page, changes) => (page, changes),
         };
-        if wire::cursor(&page)? == self.latest.cursor {
+        let cursor = self.validator.cursor(&page, None)?;
+        if cursor == self.latest.cursor {
             return Ok(None);
         }
-        self.latest = Latest::new(page, changes)?;
+        self.latest = Latest::new(page, changes, cursor)?;
         // Peers hold no listener of their own. Their reactors are woken.
         slot.revisions.publish(self.latest.clone()).notify();
         Ok(Some(slot.dirty.publish(())))

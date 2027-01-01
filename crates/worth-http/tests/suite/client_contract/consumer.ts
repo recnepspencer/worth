@@ -50,7 +50,7 @@ async function run() {
   if (!current.ok || current.value[0].fields.class !== true) throw Error('not committed');
   const replay = await post_flags(write, flag, options);
   if (!replay.ok || replay.outcome !== 'Replayed' || replay.route !== '/flags' ||
-      !replay.committed) throw Error('replay');
+      !replay.committed || !replay.replayed) throw Error('replay');
   // @ts-expect-error a replay has no result payload
   if (replay.value !== undefined) throw Error('unexpected payload');
   const conflict = await post_flags(write, {...flag, enabled: false}, options);

@@ -38,7 +38,7 @@ written = post_flags(request, flag, idempotency_key="flag", if_match=tag)
 assert written.outcome == "Executed" and written.value == post_flags_output(True, 2**32 - 1)
 assert asdict(get_flags(request).value[0].fields)["_key_636c617373"] is True
 replay = post_flags(request, flag, idempotency_key="flag", if_match=tag)
-assert replay.outcome == "Replayed" and replay.route == "/flags" and replay.committed
+assert replay.outcome == "Replayed" and replay.route == "/flags" and replay.committed and replay.replayed
 assert replay.value is None
 conflict = post_flags(request, post_flags_input(False, 0), idempotency_key="flag", if_match=tag)
 assert conflict.error == "problem" and conflict.problem.status == 409 and conflict.problem.code == "KEY_CONFLICT"
