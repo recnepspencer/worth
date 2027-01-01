@@ -83,11 +83,13 @@ fn a_program_dropping_the_class_takes_every_name_out_of_its_sheet() {
     let (disk, clock) = (RamDisk::new(), clock());
     let world = World::on(&disk, &clock, true);
     let (observing, other) = world.act(|tx| {
-        let (kept, name) = named_cell(tx, 1, SCOPE, "kept")?;
+        let (_, name) = named_cell(tx, 1, SCOPE, "kept")?;
         *world.held.lock().unwrap() = Some(name);
-        Ok((observer(tx, 1, kept)?, cell(tx, 1, SCOPE, 0)?))
+        // Resolve by name only. A retained point read would independently
+        // refuse settlement once the rows no longer share a class.
+        Ok((cell(tx, 1, SCOPE, 0)?, cell(tx, 1, SCOPE, 0)?))
     });
-    assert_eq!(world.shown(observing, NAMED), 11, "named, and resolved");
+    assert_eq!(world.shown(observing, NAMED), 1, "resolved");
     let held = *world.held.lock().unwrap();
     world.home.close().unwrap();
     drop(world);

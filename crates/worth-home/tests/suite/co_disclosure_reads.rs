@@ -1,12 +1,8 @@
-//! What a derived output may read beyond its own row: the rows disclosed
-//! with it, its owner and its sibling cells, by value and by name. A row of
-//! another owner, in its scope or another, reads exactly as one that never
-//! existed, so twin worlds differing only in such a row produce identical
-//! outputs, and editing it evaluates nothing. A cluster scan reads only the
-//! subject's own cluster.
+//! Local reads track their own sheet. A live foreign target refuses
+//! settlement, while scoped name resolution preserves its disclosure gate.
 
 use worth_id::{EntityId, ScopeKey};
-use worth_relational::{EntityName, Error, Tx, MAIN};
+use worth_relational::{EntityName, Error, ProducerDefect, Tx, MAIN};
 use worth_value::Value;
 
 use super::co_disclosure_world::{
@@ -52,10 +48,7 @@ fn an_output_reads_its_sheet_and_its_sibling_cells_and_resolves_their_names() {
 
 type Placed = Option<(EntityId, EntityName)>;
 
-/// A world whose observer, on sheet 1, points at, holds the name of and
-/// walks to the cell `foreign` places, or else points at `absent` and
-/// holds `fallback`; answers the world, the observer's `PEEK`, `NAMED` and
-/// `WALKED`, and what was placed.
+/// A genuine point miss, with either a withheld or never-born name.
 fn twin(
     foreign: impl FnOnce(&mut Tx) -> Result<Placed, Error>,
     absent: EntityId,
@@ -65,13 +58,29 @@ fn twin(
     let (observing, placed) = world.act(|tx| {
         let placed = foreign(tx)?;
         *world.held.lock().unwrap() = placed.map(|(_, name)| name).or(fallback);
-        let target = placed.map_or(absent, |(entity, _)| entity);
-        let observing = observer(tx, 1, target)?;
-        if let Some((entity, _)) = placed {
-            tx.relate(NEAR, observing, entity)?;
-        }
+        let observing = observer(tx, 1, absent)?;
         Ok((observing, placed))
     });
+    if let Some((target, _)) = placed {
+        let point = world.home.act(MAIN, |tx| {
+            tx.put(observing, POINTS, vec![Value::Entity(target)])
+        });
+        let walk = world
+            .home
+            .act(MAIN, |tx| tx.relate(NEAR, observing, target));
+        for refusal in [point, walk] {
+            assert!(
+                matches!(
+                    refusal,
+                    Err(Error::ProducerDefect {
+                        defect: ProducerDefect::OutsideClass,
+                        ..
+                    })
+                ),
+                "{refusal:?}"
+            );
+        }
+    }
     let shown = [PEEK, NAMED, WALKED].map(|aspect| world.shown(observing, aspect));
     (world, shown, placed)
 }
@@ -90,7 +99,7 @@ fn foreign(
 }
 
 #[test]
-fn a_cell_of_another_sheet_in_any_scope_reads_exactly_as_one_that_never_existed() {
+fn foreign_points_and_walks_refuse_without_distinguishing_a_withheld_name_from_a_missing_one() {
     let absent = EntityId::new(CELLS.child, 4_242, 0);
     let (seen, seen_shown, placed) = twin(foreign(2, SCOPE, 5), absent, None);
     let (_, hidden_shown, _) = twin(foreign(3, HIDDEN, 6), absent, None);
@@ -126,20 +135,23 @@ fn a_cluster_scan_reads_only_the_cluster_of_its_sheet() {
         cell(tx, 1, SCOPE, 3)?;
         let elsewhere = cell(tx, 2, SCOPE, 40)?;
         let sheet = CELLS.owner_of(1);
-        tx.put(sheet, SCANNED, int(2))?;
+        tx.put(sheet, SCANNED, int(1))?;
         Ok((sheet, elsewhere))
     });
-    assert_eq!(
-        world.shown(sheet, SUM),
-        0,
-        "another sheet's cluster reads as empty"
-    );
+    let refused = world.home.act(MAIN, |tx| tx.put(sheet, SCANNED, int(2)));
+    assert!(matches!(
+        refused,
+        Err(Error::ProducerDefect {
+            defect: ProducerDefect::OutsideClass,
+            ..
+        })
+    ));
+    assert_eq!(world.shown(sheet, SUM), 3);
     let (_, edited) = world
         .home
         .act(MAIN, |tx| tx.put(elsewhere, VALUE, int(41)))
         .unwrap();
     assert_eq!(edited.derived().evaluated, 0);
-    world.act(|tx| tx.put(sheet, SCANNED, int(1)));
     assert_eq!(world.shown(sheet, SUM), 3, "its own cluster is summed");
 }
 
@@ -158,21 +170,28 @@ fn a_row_of_no_class_may_not_scan_a_cluster() {
 #[test]
 fn observers_sharing_an_owner_track_only_targets_inside_their_class() {
     let world = World::new();
-    let (sibling, foreign, visible, hidden, absent) = world.act(|tx| {
+    let (sibling, foreign, visible, absent) = world.act(|tx| {
         let sibling = cell(tx, 1, SCOPE, 5)?;
         let foreign = cell(tx, 2, HIDDEN, 6)?;
         let visible = observer(tx, 1, sibling)?;
-        let hidden = observer(tx, 1, foreign)?;
         let absent = observer(tx, 1, EntityId::new(CELLS.child, 4_242, 0))?;
-        Ok((sibling, foreign, visible, hidden, absent))
+        Ok((sibling, foreign, visible, absent))
     });
-    let shown = || [visible, hidden, absent].map(|id| world.shown(id, PEEK));
-    assert_eq!(shown(), [5, -1, -1]);
+    let refused = world.home.act(MAIN, |tx| observer(tx, 1, foreign));
+    assert!(matches!(
+        refused,
+        Err(Error::ProducerDefect {
+            defect: ProducerDefect::OutsideClass,
+            ..
+        })
+    ));
+    let shown = || [visible, absent].map(|id| world.shown(id, PEEK));
+    assert_eq!(shown(), [5, -1]);
     let (_, receipt) = world
         .home
         .act(MAIN, |tx| tx.put(foreign, VALUE, int(8)))
         .unwrap();
     assert_eq!(receipt.derived().evaluated, 0);
     world.act(|tx| tx.put(sibling, VALUE, int(9)));
-    assert_eq!(shown(), [9, -1, -1]);
+    assert_eq!(shown(), [9, -1]);
 }

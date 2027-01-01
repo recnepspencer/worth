@@ -242,7 +242,7 @@ fn a_reparented_cell_wakes_only_its_new_sheet() {
 }
 
 #[test]
-fn repeated_hidden_reads_disclose_the_same_bytes_as_an_absent_cell() {
+fn a_refused_foreign_read_preserves_the_same_disclosed_bytes_as_a_genuine_miss() {
     let twin = |present| {
         let home = open(&RamDisk::new(), schema(Arc::default()), &clock());
         let reader = principal(1);
@@ -258,7 +258,9 @@ fn repeated_hidden_reads_disclose_the_same_bytes_as_an_absent_cell() {
                 tx.put(foreign, field(0), int(100))?;
                 tx.put(foreign, field(7), int(200))?;
             }
-            tx.put(sheet, SCANNED, vec![Value::Entity(foreign)])?;
+            if !present {
+                tx.put(sheet, SCANNED, vec![Value::Entity(foreign)])?;
+            }
             tx.put(sheet, TITLE, int(9))
         })
         .unwrap();
@@ -272,6 +274,17 @@ fn repeated_hidden_reads_disclose_the_same_bytes_as_an_absent_cell() {
         };
         let before = disclosed();
         if present {
+            let refused = home.act(MAIN, |tx| {
+                tx.put(sheet, SCANNED, vec![Value::Entity(foreign)])
+            });
+            assert!(matches!(
+                refused,
+                Err(worth_relational::Error::ProducerDefect {
+                    defect: worth_relational::ProducerDefect::OutsideClass,
+                    ..
+                })
+            ));
+            assert_eq!(disclosed(), before);
             let (_, edited) = home
                 .act(MAIN, |tx| tx.put(foreign, field(0), int(999)))
                 .unwrap();
