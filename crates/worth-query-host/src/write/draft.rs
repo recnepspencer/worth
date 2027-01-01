@@ -13,7 +13,7 @@ use worth_query_decl::lowering::{Action, Composes, Declares, ProgramScope, Proje
 use worth_relational::{FieldWrites, ReadView, StagedBlobId, Tx};
 use worth_value::Value;
 
-use super::{record::HomeReferences, EditStageCore, InstalledAction, WriteLog};
+use super::{record::HomeReferences, EditStageCore, InstalledAction, PreparedAction, WriteLog};
 use crate::home::Core;
 use crate::Error;
 use worth_query_settle::{check_written, AspectWrite, EntityLayout, RowState, Written};
@@ -117,14 +117,54 @@ impl<'a, P: ProgramScope, A> Draft<'a, P, A> {
     /// Execute composed subaction `B`'s installed handler inside the same
     /// transaction. Resets `in_scope` to [`ScopeKey::DEFAULT`] on entry,
     /// checks `B`'s `requires` ability on `B`'s subject inside the transaction,
-    /// refuses composing quorum or fresh-auth actions, and credits all
-    /// `written_by` slot writes made inside `B` to `B`.
+    /// refuses quorum, fresh-auth and once-per children, and credits
+    /// `written_by` slot writes to `B`. Any refusal poisons the transaction.
+    /// For a prepared child use [`Self::subaction_prepared`].
     pub fn subaction<B: InstalledAction<P>>(&mut self, input: B) -> Result<B::Made, B::Refusal>
     where
         P: Declares<Action, B>,
         A: Composes<B>,
     {
-        let (output, requirement) = self.apply_subaction(input, ScopeKey::DEFAULT)?;
+        self.apply_subaction_with(input, B::apply)
+    }
+
+    /// Like [`Self::subaction`], with a derived value for the child handler.
+    /// The parent owns preparation and replay. A quorum or fresh-auth action
+    /// cannot supply prepared values, even through an ordinary subaction.
+    pub fn subaction_prepared<B: PreparedAction<P>>(
+        &mut self,
+        input: B,
+        prepared: &B::Prepared,
+    ) -> Result<B::Made, B::Refusal>
+    where
+        P: Declares<Action, B>,
+        A: Composes<B>,
+    {
+        if !self.inner.log.preparation_allowed {
+            self.inner.log.poisoned = true;
+            return Err(Error::unsupported(
+                A::ACTION.name(),
+                "quorum and fresh_auth cannot authorize prepared values",
+            )
+            .into());
+        }
+        self.apply_subaction_with(input, |draft, input, resources| {
+            B::apply_prepared(draft, input, prepared, resources)
+        })
+    }
+
+    fn apply_subaction_with<B: InstalledAction<P>>(
+        &mut self,
+        input: B,
+        apply: impl FnOnce(&mut Draft<'_, P, B>, B, &P::Resources) -> Result<B::Made, B::Refusal>,
+    ) -> Result<B::Made, B::Refusal>
+    where
+        P: Declares<Action, B>,
+        A: Composes<B>,
+    {
+        let (output, requirement) = self
+            .apply_subaction(input, ScopeKey::DEFAULT, apply)
+            .inspect_err(|_| self.inner.log.poisoned = true)?;
         if let Some((ability, subject)) = requirement {
             self.inner.tx.require(ability, subject);
         }
@@ -135,6 +175,7 @@ impl<'a, P: ProgramScope, A> Draft<'a, P, A> {
         &mut self,
         input: B,
         scope: ScopeKey,
+        apply: impl FnOnce(&mut Draft<'_, P, B>, B, &P::Resources) -> Result<B::Made, B::Refusal>,
     ) -> Result<(B::Made, super::batch::Requirement), B::Refusal>
     where
         P: Declares<Action, B>,
@@ -196,11 +237,8 @@ impl<'a, P: ProgramScope, A> Draft<'a, P, A> {
                 resources: resources.clone(),
                 program: PhantomData,
             };
-            B::apply(&mut sub, input, &resources)
+            apply(&mut sub, input, &resources)
         });
-        if result.is_err() {
-            self.inner.log.poisoned = true;
-        }
         result.map(|output| {
             (
                 output,

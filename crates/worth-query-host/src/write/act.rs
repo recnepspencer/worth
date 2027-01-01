@@ -14,7 +14,7 @@ use std::{cell::OnceCell, sync::Arc};
 
 use worth_home::{CommitOutcome, RunBasis};
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::lowering::{ProgramScope, WorthAction};
+use worth_query_decl::lowering::{ActionDecl, ProgramScope, WorthAction};
 use worth_relational::{BranchHead, ReadView, Reader};
 
 use super::action::ActionRun;
@@ -41,6 +41,11 @@ impl<'a, P: ProgramScope, A: PreparedAction<P>, E> Preparation<'a, P, A, A::Prep
     }
 }
 
+/// Quorum and fresh authentication cover only the canonical plan input.
+pub(super) fn allows_preparation(decl: &ActionDecl) -> bool {
+    decl.approval_rule().is_none() && decl.fresh_auth_policy().is_none()
+}
+
 /// A plan is admitted once. Only a miss prepares and drafts. Both ways of
 /// finishing use the same request, including its review and receipt identity.
 pub(crate) fn run_plan<P, A, V, T, E>(
@@ -61,7 +66,7 @@ where
     let decl = A::ACTION;
     if preparation.is_none() {
         request.require_ordinary::<P>()?;
-    } else if decl.approval_rule().is_some() || decl.fresh_auth_policy().is_some() {
+    } else if !allows_preparation(&decl) {
         return Err(Error::unsupported(
             decl.name(),
             "quorum and fresh_auth cannot authorize prepared values",
