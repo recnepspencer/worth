@@ -64,6 +64,7 @@ mod suite {
     mod faces;
     #[cfg(feature = "worker")]
     mod handoff;
+    mod platform;
     #[cfg(feature = "http")]
     mod review;
     mod vendor;
