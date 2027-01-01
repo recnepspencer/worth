@@ -203,7 +203,8 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     let grants = listed(&home, GrantTarget::Scope(SCOPE));
     let run = KeyedRun::new(MAIN, who.into(), [7; 32], [8; 32], KeyedRun::NEVER_RETIRED);
     let KeyedOutcome::Executed(_, Landed::Published(receipt)) = home
-        .run_with_key::<_, Error>(run.clone(), |tx| {
+        .run_with_key::<_, Error>(run.clone(), |tx, made| {
+            made.extend([7, 11]);
             tx.enqueue_effect(intent(99));
             Ok(label(tx, "parent", 1))
         })
@@ -242,16 +243,18 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     drop(tx);
     assert_eq!(listed(&home, GrantTarget::Scope(SCOPE)), grants);
     let replay = home
-        .run_with_key::<(), Error>(run, |_| panic!("ran twice"))
+        .run_with_key::<(), Error>(run, |_, _| panic!("ran twice"))
         .unwrap();
     let KeyedOutcome::Replayed {
         stamp,
         effects: selected,
         issued,
+        made,
     } = replay
     else {
         panic!("expected replay")
     };
+    assert_eq!(made.as_bytes(), &[7, 11]);
     assert_eq!(stamp.epoch().get(), 1);
     assert_eq!(stamp.seq().get(), receipt.lsn());
     assert_eq!(issued, KeyedRun::NEVER_RETIRED);

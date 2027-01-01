@@ -104,6 +104,7 @@ pub enum KeyedOutcome<R> {
     Replayed {
         stamp: Stamp,
         issued: Timestamp,
+        made: worth_value::RawBytes,
         effects: ReplayEffects,
     },
     /// A run of the same key is executing now in this home.
@@ -137,10 +138,12 @@ impl<R> KeyedOutcome<R> {
             KeyDecision::Replayed {
                 stamp,
                 issued,
+                made,
                 effects,
             } => Some(Self::Replayed {
                 stamp,
                 issued,
+                made,
                 effects,
             }),
         }
@@ -236,14 +239,14 @@ impl Home {
     pub fn run_with_key<R, E: From<Error>>(
         &self,
         run: KeyedRun,
-        mut action: impl FnMut(&mut Tx) -> Result<R, E>,
+        mut action: impl FnMut(&mut Tx, &mut Vec<u8>) -> Result<R, E>,
     ) -> Result<KeyedOutcome<R>, E> {
         self.run_keyed(run, &mut action)
     }
     fn run_keyed<R, E: From<Error>>(
         &self,
         run: KeyedRun,
-        action: &mut dyn FnMut(&mut Tx) -> Result<R, E>,
+        action: &mut dyn FnMut(&mut Tx, &mut Vec<u8>) -> Result<R, E>,
     ) -> Result<KeyedOutcome<R>, E> {
         // Admitted before the key is claimed: a closing home answers
         // `HomeClosed`, never `InFlight`, and claims nothing.
@@ -267,9 +270,10 @@ impl Home {
                 return Ok(answered);
             }
             tx.add_expectations(&run.expectations);
-            let answer = action(&mut tx)?;
+            let mut made = Vec::new();
+            let answer = action(&mut tx, &mut made)?;
             // The commit's application records the effects it sends.
-            tx.record_keyed_receipt(key, run.reader.principal(), run.issued, digest)?;
+            tx.record_keyed_receipt(key, run.reader.principal(), run.issued, digest, made)?;
             if run.staged {
                 let preview = self.preview_action(&pass, tx, Some(hold))?;
                 let staged = Landed::Staged(Box::new(preview));
@@ -357,7 +361,7 @@ impl SignedClaim {
         ) {
             return Err(Error::ActionPlanSpent);
         }
-        tx.record_keyed_receipt(key, principal, issued, binding)?;
+        tx.record_keyed_receipt(key, principal, issued, binding, Vec::new())?;
         Ok(hold)
     }
 }

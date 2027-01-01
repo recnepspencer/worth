@@ -126,7 +126,7 @@ fn ordinary_and_signed_requests_share_the_claim_and_never_replay_each_other() {
             issued,
         );
         w.home
-            .run_with_key(request, |_| Ok::<_, Error>(()))
+            .run_with_key(request, |_, _| Ok::<_, Error>(()))
             .unwrap()
     };
     let never = worth_relational::NEVER_RETIRED;
