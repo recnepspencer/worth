@@ -93,7 +93,9 @@ pub(crate) use relation_fold::{
     admit_fold, fold_apply, fold_binding, fold_field, fold_payload, fold_present,
     fold_public_error, fold_target,
 };
-pub(crate) use settlement::{population_ready, record_departure, shared_eval_charge, strict_input};
+pub(crate) use settlement::{
+    outside_class, population_ready, record_departure, shared_eval_charge, strict_input,
+};
 pub(crate) use spill::{
     admit_stored_slot, classify_spill, SpillDisposition, MAX_STORED_BYTES, SPILL_THRESHOLD_BYTES,
 };

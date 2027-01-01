@@ -250,7 +250,7 @@ crates/worth-query-ops/src/ext/session_ops_impl.rs ext::session_ops_impl::Sessio
 crates/worth-query-ops/src/ext/session_ops_impl.rs ext::session_ops_impl::Session::observed ObservedValue
 crates/worth-query-ops/src/ext/session_ops_impl.rs ext::session_ops_impl::Session::report ReportStatus report
 crates/worth-query-ops/src/governance.rs governance::Governance::watch_postures watch_posture watch_postures
-crates/worth-query-ops/src/lib.rs reference ArchiveState ArchiveStatus EffectPosture EffectRecord EffectState IdempotencyKey LeaseState ObservedValue RangeReceipt ReconciliationStatus ReplicaConnection ReportConnection ReportStatus SchedulePosture audit_publications inspect_audit
+crates/worth-query-ops/src/lib.rs reference ArchiveState ArchiveStatus EffectPosture EffectRecord EffectState LeaseState ObservedValue RangeReceipt ReconciliationStatus ReplicaConnection ReportConnection ReportStatus SchedulePosture audit_publications inspect_audit
 crates/worth-query-host/src/live/changes.rs live::changes::Changes::next_posture_boundary next_posture_boundary
 crates/worth-query-host/src/live/changes.rs live::changes::Changes::on_dirty on_dirty
 crates/worth-query-ops/src/ops_home/effects.rs ops_home::effects::OpsHome::dead_letters EffectRecord dead_letters dead_letters
@@ -484,3 +484,4 @@ crates/worth-store/src/recovery/reader.rs recovery::reader::RecoveryReader::new 
 crates/worth-store/src/wal/group_commit/hold.rs wal::group_commit::hold::Hold::reserve ArchivePressure ArchiveState
 crates/worth-store/src/wal/group_commit/hold.rs wal::group_commit::hold::WalLog::begin_hold ArchivePressure ArchiveState
 crates/worth-store/src/wal/group_commit/hold.rs wal::group_commit::hold::WalLog::restore_charges ArchiveState
+crates/worth/src/prelude.rs reference IdempotencyKey

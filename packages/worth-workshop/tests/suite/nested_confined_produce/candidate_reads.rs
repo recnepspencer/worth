@@ -6,15 +6,10 @@ use super::{
     Weight,
 };
 use crate::suite::one_job::{AskOnce, SaveOnce};
-use worth_query_decl::{
-    advanced_naming::WorthNameDiscriminator, advanced_naming::WorthNameRole,
-    advanced_naming::WorthNamingScheme, Ability, BoundedString, EntityRef, Rights,
-};
-use worth_query_host::{
-    Error, Grant, GrantTarget, Home, NameSelection, ResolvedName, ReviewTarget, Session, MAIN,
-};
-use worth_query_open::RamDisk;
-use worth_query_ops::{OpsConflictReviewExt, OpsHome, OpsReadExt};
+use worth::open::RamDisk;
+use worth::ops::{OpsConflictReviewExt, OpsHome, OpsReadExt};
+use worth::platform::advanced_naming::{WorthNameDiscriminator, WorthNameRole, WorthNamingScheme};
+use worth::prelude::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
 #[worth(name = "assembly.roles")]
@@ -39,7 +34,7 @@ fn reviewer(home: &Home<Assembly>) -> Test<Session<Assembly>> {
     let s = editor(home)?;
     home.govern(|tx| {
         tx.grant(&Grant::allow(
-            worth_query_host::grant_named(b"review"),
+            grant_named(b"review"),
             s.principal(),
             Rights::of(&[Ability::Fork, Ability::Merge]),
             GrantTarget::Branch(MAIN),
@@ -125,7 +120,7 @@ fn candidate_resolves_new_renamed_and_deleted_holders_without_moving_main() -> T
 fn withdraw(home: &Home<Assembly>, s: &Session<Assembly>, row: Part) -> Result<(), Error> {
     home.govern(|tx| {
         tx.grant(&Grant::deny(
-            worth_query_host::grant_named(b"withdraw"),
+            grant_named(b"withdraw"),
             s.principal(),
             Rights::of(&[Ability::Read]),
             GrantTarget::Entity(row.id()),
@@ -213,27 +208,27 @@ fn nested_candidate_reads_match_landing_and_leave_no_writes_even_at_crash() -> T
             .save::<Weight>(&s.pin()?, reading)?,
         20
     );
-    worth_query_ops::OpsHome::new(&home).checkpoint()?;
+    worth::ops::OpsHome::new(&home).checkpoint()?;
     let before = b.list("")?;
     let head = s.pin()?.commit();
-    let memo = worth_query_ops::OpsHome::new(&home).memo_stats()?;
-    let writes = worth_query_ops::OpsHome::new(&home).media_counters().writes;
+    let memo = worth::ops::OpsHome::new(&home).memo_stats()?;
+    let writes = worth::ops::OpsHome::new(&home).media_counters().writes;
     let review = b.review(ReviewTarget::Merge(source))?;
     assert!(!review.fast_forward());
     let candidate = review.with_candidate(|p| {
         let value = p.once::<Weight>(reading)?;
         assert_eq!(value, 10 + 8 + 14 + 7 + 6);
-        assert_eq!(worth_query_ops::OpsHome::new(&home).memo_stats()?, memo);
+        assert_eq!(worth::ops::OpsHome::new(&home).memo_stats()?, memo);
         assert_eq!(b.list("")?, before);
         assert_eq!(
-            worth_query_ops::OpsHome::new(&home).media_counters().writes,
+            worth::ops::OpsHome::new(&home).media_counters().writes,
             writes
         );
         disk.crash();
         Ok(value)
     })?;
     assert_eq!(
-        worth_query_ops::OpsHome::new(&home).media_counters().writes,
+        worth::ops::OpsHome::new(&home).media_counters().writes,
         writes
     );
     drop((s, home));
@@ -244,7 +239,7 @@ fn nested_candidate_reads_match_landing_and_leave_no_writes_even_at_crash() -> T
     assert_eq!(s.pin()?.commit(), head);
     assert_eq!(s.branches().list("")?, before);
     assert_eq!(home.save::<Weight>(&s.pin()?, reading)?, 20);
-    assert_eq!(worth_query_ops::OpsHome::new(&home).memo_stats()?.misses, 0);
+    assert_eq!(worth::ops::OpsHome::new(&home).memo_stats()?.misses, 0);
     s.branches().merge_branch(source, None, None)?;
     assert_eq!(home.save::<Weight>(&s.pin()?, reading)?, candidate);
     Ok(())
@@ -261,7 +256,7 @@ fn a_candidate_reuses_a_nested_assembly_until_the_merge_reaches_a_member() -> Te
     let source = b.create("assembly")?;
     let reading = Inspection::Assembly(owner);
     let sample = || {
-        worth_query_ops::OpsHome::new(&home)
+        worth::ops::OpsHome::new(&home)
             .diagnostics()
             .question_stats::<Weight>(&s.pin()?, Some(&reading))
     };

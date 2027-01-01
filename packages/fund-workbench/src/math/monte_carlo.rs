@@ -56,7 +56,7 @@ pub(super) struct NetExposure {
 }
 
 /// What one factor did to the portfolio's risk.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, worth::prelude::WorthBinaryValue)]
 #[worth(name = "fund.factorsensitivity")]
 pub struct FactorSensitivity {
     /// The factor's row in the covariance matrix.
@@ -80,7 +80,7 @@ pub struct FactorSensitivity {
 /// The portfolio's risk over the horizon. Losses are positive. A VaR or
 /// shortfall is never below zero: a portfolio that gains even in its tail
 /// has none at risk.
-#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[derive(Clone, Debug, Eq, PartialEq, worth::prelude::WorthBinaryValue)]
 #[worth(name = "fund.varsummary")]
 pub struct VarSummary {
     /// The digest of the question this answers.

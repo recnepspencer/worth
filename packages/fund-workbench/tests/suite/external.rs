@@ -1,13 +1,12 @@
 use super::fixtures::*;
 use fund_workbench::*;
 use std::{num::NonZeroU64, sync::Arc};
-use worth_query_decl::{BranchProtection, EntityId, EntityRef, Label, Timestamp};
-use worth_query_host::{ExecutionBudget, Home, HomeId, MAIN};
-use worth_query_open::{
+use worth::open::{
     CursorKey, ExecutionProfile, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk,
     RamMedia,
 };
-use worth_query_ops::{HomeWorker, OpsHome};
+use worth::ops::{HomeWorker, OpsHome};
+use worth::prelude::*;
 
 use std::{
     io::{Read, Write},
@@ -15,14 +14,13 @@ use std::{
     process::{Command, Stdio},
     time::Duration,
 };
-use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
-use worth_jobs::{JobAuthority, JobHost, JobOptions, JobStatus, ReadPin};
-use worth_query_host::{KmsScope, Standing};
-use worth_query_ops::encode_column;
-use worth_sso::{
+use worth::http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
+use worth::ops::encode_column;
+use worth::platform::sso::{
     FederatedRevocationCache, HybridSigningKey, MasterKey, SecretBinding, SecretEnvelope,
     SsoAuthenticator,
 };
+use worth::worker::{JobAuthority, JobHost, JobOptions, JobStatus, ReadPin};
 
 pub(super) fn scenario(
     s: &User,
@@ -143,7 +141,7 @@ pub(super) fn receive(
         let post = Completion { stream, request };
         if post
             .request
-            .starts_with(format!("POST {} ", worth_jobs::COMPLETE_PATH).as_bytes())
+            .starts_with(format!("POST {} ", worth::worker::COMPLETE_PATH).as_bytes())
         {
             return Ok(post);
         }
@@ -246,7 +244,7 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
     };
     assert!(matches!(
         request_var(&s, scenario, fractional, VarMode::Intraday),
-        Err(worth_jobs::Error::InvalidConfig)
+        Err(worth::worker::Error::InvalidConfig)
     ));
     let (row, id) = request_var(&s, scenario, options(agent), VarMode::Intraday)?;
     worker.drain_due()?;
@@ -276,7 +274,7 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
         (10, 299, 17)
     );
     close_signed_period(&s, &reviewer, &user(&h, "second", true)?, &m, row)?;
-    #[worth_query_decl::role(name = "fund.staged", main(Read, Enter), Fund(Read, Write))]
+    #[role(name = "fund.staged", main(Read, Enter), Fund(Read, Write))]
     struct Staged;
     let staged = h.enroll("staged", Staged)?;
     let (second, id) = request_var(&s, scenario, options(staged), VarMode::Staged)?;
@@ -351,7 +349,7 @@ fn close_signed_period(
     m: &Market,
     run: EntityRef<VarRun>,
 ) -> Result {
-    use worth_query_host::{Accepted, DisplayFrame, IdempotencyKey};
+    use worth::prelude::{Accepted, DisplayFrame, IdempotencyKey};
     let quote = quote(s, m)?;
     let period = begin_period(s, run, quote, Label::new("December")?)?;
     let hedge = split_hedged_lot(s, m)?;
@@ -376,8 +374,8 @@ fn close_signed_period(
             &s.plan((&s.review_position()?, key, RecordRiskSignoff { signoff }))?,
             None
         )
-        .map_err(worth_query_host::Refused::from),
-        Err(worth_query_host::Refused::IdempotencyConflict {})
+        .map_err(Refused::from),
+        Err(Refused::IdempotencyConflict {})
     ));
     let plan = s.plan(CloseAccountingPeriod { period, signoff })?;
     assert_eq!(
@@ -443,7 +441,7 @@ fn admission_stops_before_publishing_an_over_budget_family() -> Result {
     let output = external(&c.server, frame)?;
     let reason = String::from_utf8_lossy(&output.stderr);
     assert!(
-        !output.status.success() && reason.contains(worth_jobs::COMPLETE_PATH),
+        !output.status.success() && reason.contains(worth::worker::COMPLETE_PATH),
         "{reason}"
     );
     assert!(matches!(s.pin()?.standing(run)?, Some(Standing::Open)));
@@ -479,7 +477,7 @@ impl Custody {
         s: &User,
         agent: &User,
         scenario: EntityRef<Scenario>,
-    ) -> Result<(EntityRef<VarRun>, worth_jobs::JobId, Vec<u8>)> {
+    ) -> Result<(EntityRef<VarRun>, worth::worker::JobId, Vec<u8>)> {
         let (row, id) = request_var(
             s,
             scenario,
@@ -528,7 +526,7 @@ pub(super) fn stale_completion(
         .family::<ComputeIntradayVarJob>()?
         .complete(&body);
     let ended = replay.err().ok_or("accepted stale completion")?;
-    assert!(matches!(ended, worth_jobs::Error::JobEnded), "{ended:?}");
+    assert!(matches!(ended, worth::worker::Error::JobEnded), "{ended:?}");
     let mut bytes = output.stderr;
     bytes.extend(ended.to_string().as_bytes());
     Ok(bytes)

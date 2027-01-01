@@ -9,19 +9,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use http::HeaderMap;
-use worth_http::WorthHttpServer;
-use worth_jobs::COMPLETE_PATH;
-use worth_jobs::{
-    InboxKey, InstalledPlugin, JobAuthority, JobId, PluginManifest, PluginManifestSpec,
-    SignedJobLease,
-};
-use worth_query_decl::{EntityId, Timestamp};
-use worth_query_host::{FreshAuthProof, HomeId, KeyProvider, KmsScope, Session};
-use worth_query_open::{CursorKey, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia};
-use worth_query_ops::HomeWorker;
-use worth_sso::{
+use worth::http::WorthHttpServer;
+use worth::open::{CursorKey, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia};
+use worth::ops::HomeWorker;
+use worth::platform::sso::{
     HybridSigningKey, Identity, KeyCustody, MasterKey, SecretBinding, SecretEnvelope, SsoConfig,
     SubjectId,
+};
+use worth::prelude::*;
+use worth::worker::COMPLETE_PATH;
+use worth::worker::{
+    InboxKey, InstalledPlugin, JobAuthority, JobId, PluginManifest, PluginManifestSpec,
+    SignedJobLease,
 };
 use worth_workshop::{
     erp_pricing_manifest, erp_sync_manifest, ErpAck, ErpConnector, NewLine, NewOrder, OrderView,
@@ -153,7 +152,7 @@ impl World {
             scope: KmsScope::new("workshop.idp")?,
             home: IDP,
         };
-        let (identity, _) = worth_query_open::HomeBuilder::<Identity>::new(
+        let (identity, _) = worth::open::HomeBuilder::<Identity>::new(
             RamMedia::new(&RamDisk::new()),
             config(IDP, &clock),
         )
@@ -236,13 +235,13 @@ impl World {
     /// admissions, and where the sync leases arrive.
     pub fn worker(&self) -> Test<(HomeWorker<'static, Workshop>, Receiver<SignedJobLease>)> {
         let (sent, leased) = mpsc::channel();
-        let deliver = move |job: worth_jobs::LeasedJob<_>| {
+        let deliver = move |job: worth::worker::LeasedJob<_>| {
             sent.send(job.lease)
-                .map_err(|_| worth_jobs::Error::InvalidConfig)
+                .map_err(|_| worth::worker::Error::InvalidConfig)
         };
         let worker = self.desk.serve_sync(
             &self.sync.installed,
-            worth_query_ops::HomeWorkerBuilder::new(self.desk.home()),
+            worth::ops::HomeWorkerBuilder::new(self.desk.home()),
             deliver,
         )?;
         let worker = self.prices.serve(self.shipments.serve(worker));
@@ -332,10 +331,7 @@ impl World {
     }
 
     /// A fresh step-up for the buyer's acceptance of a price on `line`.
-    pub fn step_up(
-        &mut self,
-        plan: &worth_query_host::Plan<worth_workshop::AcceptPrice>,
-    ) -> Test<FreshAuthProof> {
+    pub fn step_up(&mut self, plan: &Plan<worth_workshop::AcceptPrice>) -> Test<FreshAuthProof> {
         self.buyer
             .step_up(&self.buyer_door, self.desk.issuer(), plan)
     }
@@ -356,7 +352,7 @@ impl World {
 fn install(
     desk: &PurchaseDesk,
     publisher: &HybridSigningKey,
-    spec: impl Fn(&worth_sso::HybridVerifyingKey) -> PluginManifestSpec,
+    spec: impl Fn(&worth::platform::sso::HybridVerifyingKey) -> PluginManifestSpec,
 ) -> Test<Plugin> {
     let key = key("plugin")?;
     let signed = PluginManifest::new(spec(key.verifying_key()))?.sign_pq(publisher)?;
@@ -385,7 +381,7 @@ fn all_150_orders_include_their_share_of_400_lines() -> Test {
         world.desk.draft(&buyer, &draft)?;
     }
     let last = world.order(150)?;
-    assert_eq!(last.total_cents, worth_query_host::Whole::Known(17650));
+    assert_eq!(last.total_cents, Whole::Known(17650));
     let orders = world.desk.orders(&buyer)?;
     assert_eq!(orders.len(), 150);
     assert_eq!(orders.last(), Some(&last));
@@ -394,7 +390,7 @@ fn all_150_orders_include_their_share_of_400_lines() -> Test {
         assert_eq!(view.lines.len(), if number > 50 { 3 } else { 2 });
         assert_eq!(
             view.total_cents,
-            worth_query_host::Whole::Known(if number > 50 {
+            Whole::Known(if number > 50 {
                 17500 + i64::try_from(number)?
             } else {
                 16500
@@ -407,7 +403,7 @@ fn all_150_orders_include_their_share_of_400_lines() -> Test {
 #[test]
 fn enrollment_publishes_principal_and_all_grants_in_one_commit() -> Test {
     let w = World::open()?;
-    let ops = worth_query_ops::OpsHome::new(w.desk.home());
+    let ops = worth::ops::OpsHome::new(w.desk.home());
     let before = ops.fence_tail()?;
     let buyer = w.desk.enroll_buyer(subject(33))?;
     assert_eq!(ops.fence_tail()?, before + 1);
@@ -417,8 +413,8 @@ fn enrollment_publishes_principal_and_all_grants_in_one_commit() -> Test {
 
 #[test]
 fn a_partial_line_grant_never_turns_a_visible_subtotal_into_the_order_total() -> Test {
-    use worth_query_decl::{Ability, Rights};
-    use worth_query_host::{Grant, GrantTarget, MAIN};
+    use worth::prelude::{Ability, Rights};
+    use worth::prelude::{Grant, GrantTarget, MAIN};
     let w = World::open()?;
     let mut purchase = order(ORDER);
     for (line, cents) in purchase.lines.iter_mut().zip([1_000, 5_000]) {
@@ -427,40 +423,39 @@ fn a_partial_line_grant_never_turns_a_visible_subtotal_into_the_order_total() ->
     }
     w.desk.draft(&w.buyer_session()?, &purchase)?;
     let home = w.desk.home();
-    let first = worth_workshop::PoLine::at((ORDER, 1))?;
     let order = worth_workshop::PurchaseOrder::at(ORDER)?;
-    let (who, _) = home.govern(|tx| {
-        let who = tx.set_principal(b"partial", true)?;
-        for (name, target) in [
-            ("main", GrantTarget::Branch(MAIN)),
-            ("order", GrantTarget::Entity(order.id())),
-            ("first", GrantTarget::Entity(first.id())),
-        ] {
-            tx.grant(&Grant::allow(
-                worth_query_host::grant_named(name.as_bytes()),
-                who,
-                Rights::of(&[Ability::Read, Ability::Enter]),
-                target,
-            ))?;
-        }
-        Ok::<_, worth_query_host::Error>(who)
-    })?;
-    let seen = w
-        .desk
-        .order(&w.session(who)?, ORDER)?
-        .ok_or("missing order")?;
-    assert_eq!(seen.lines.len(), 1);
-    assert_eq!(
-        seen.lines
-            .first()
-            .ok_or("missing visible line")?
-            .line_total_cents,
-        1_000
-    );
-    assert_eq!(seen.total_cents, worth_query_host::Whole::Undisclosed);
-    assert_eq!(
-        w.order(ORDER)?.total_cents,
-        worth_query_host::Whole::Known(6_000)
-    );
+    for (number, cents) in [(1, 1_000), (2, 5_000)] {
+        let visible = worth_workshop::PoLine::at((ORDER, number))?;
+        let (who, _) = home.govern(|tx| {
+            let who = tx.set_principal(format!("partial-{number}").as_bytes(), true)?;
+            for (name, target) in [
+                ("main", GrantTarget::Branch(MAIN)),
+                ("order", GrantTarget::Entity(order.id())),
+                ("line", GrantTarget::Entity(visible.id())),
+            ] {
+                tx.grant(&Grant::allow(
+                    grant_named(format!("{name}-{number}").as_bytes()),
+                    who,
+                    Rights::of(&[Ability::Read, Ability::Enter]),
+                    target,
+                ))?;
+            }
+            Ok::<_, worth::prelude::Error>(who)
+        })?;
+        let seen = w
+            .desk
+            .order(&w.session(who)?, ORDER)?
+            .ok_or("missing order")?;
+        assert_eq!(seen.lines.len(), 1);
+        assert_eq!(
+            seen.lines
+                .first()
+                .ok_or("missing visible line")?
+                .line_total_cents,
+            cents
+        );
+        assert_eq!(seen.total_cents, Whole::Undisclosed);
+    }
+    assert_eq!(w.order(ORDER)?.total_cents, Whole::Known(6_000));
     Ok(())
 }

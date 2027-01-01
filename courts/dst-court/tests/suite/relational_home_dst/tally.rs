@@ -6,8 +6,9 @@
 use std::collections::BTreeMap;
 
 /// Every outcome the matrix must reach at least once.
-const FLOORS: [&str; 25] = [
+const FLOORS: [&str; 26] = [
     "commit",
+    "outside class refused",
     "MoveScope",
     "move vs edit",
     "move vs move",

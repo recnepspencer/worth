@@ -141,10 +141,12 @@ pub fn act_dependencies_follow_links_through_blob_storage_and_reopen_2(
     >,
     left: worth_query_decl::EntityRef<Message>,
     right: worth_query_decl::EntityRef<Message>,
-    other: worth_query_decl::EntityRef<Message>,
+    other: Option<EntityRef<Message>>,
 ) -> Result<(), worth_query_host::Error> {
     d.relate::<Link>(left, right)?;
-    d.relate::<Link>(left, other)?;
+    if let Some(other) = other {
+        d.relate::<Link>(left, other)?;
+    }
     d.set(right, Message::SIZE, 100_000)
 }
 
@@ -235,9 +237,15 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
             .unwrap()
     };
     assert_eq!(total(&home), Some(0));
-    session
-        .act(ActDependenciesFollowLinksThroughBlobStorageAndReopen2 { left, right, other })
-        .unwrap();
+    let link = |other| {
+        session.act(ActDependenciesFollowLinksThroughBlobStorageAndReopen2 { left, right, other })
+    };
+    let before = session.pin().unwrap().commit();
+    let err = link(Some(other)).unwrap_err();
+    crate::suite::fixture::assert_outside_class(&err);
+    assert_eq!(session.pin().unwrap().commit(), before);
+    assert_eq!(total(&home), Some(0));
+    link(None).unwrap();
     assert_eq!(total(&home), Some(100_000));
     let pin = session.pin().unwrap();
     assert_eq!(pin.output::<References>(right).unwrap(), Some(1));

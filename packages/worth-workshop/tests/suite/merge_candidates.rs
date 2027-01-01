@@ -1,14 +1,11 @@
 //! Inspect a Workshop order before landing, including its settled line total.
 
 use std::sync::Arc;
-use worth_query_decl::{Ability, BoundedVec, Label, Rights, Timestamp};
-use worth_query_host::{
-    BranchId, Error, Grant, GrantTarget, Home, HomeId, RefusalKind, Session, Side, MAIN,
-};
-use worth_query_open::{
+use worth::open::{
     AuthenticatedEvent, CursorKey, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator,
     HomeConfig, ManualClock, OpenReport, RamDisk, RamMedia,
 };
+use worth::prelude::*;
 use worth_workshop::{
     workshop_home, AcceptPrice, DraftLine, DraftOrder, PoLine, PoLines, PurchaseOrder, Sku,
     Workshop,
@@ -44,7 +41,7 @@ pub(super) fn open(disk: &RamDisk) -> Test<(Home<Workshop>, OpenReport)> {
 }
 
 pub(super) fn buyer(home: &Home<Workshop>, name: &str) -> Test<Session<Workshop>> {
-    #[worth_query_decl::role(
+    #[role(
         name = "workshop.merger",
         main(Enter, Commit, Read, ReadSensitive, Write, Fork, Merge),
         PurchaseOrder(Enter, Commit, Read, ReadSensitive, Write, Fork, Merge),
@@ -64,11 +61,13 @@ pub(super) fn draft(actor: &Session<Workshop>) -> Test {
             internal_note: Label::new("stock")?,
             lines: BoundedVec::new(vec![
                 DraftLine {
+                    line: 1,
                     sku: Sku::new("washer")?,
                     quantity: 1,
                     unit_price_cents: 10,
                 },
                 DraftLine {
+                    line: 2,
                     sku: Sku::new("washer")?,
                     quantity: 1,
                     unit_price_cents: 10,
@@ -100,12 +99,12 @@ fn settled_inspection_creates_no_branch_wal_or_memo_even_after_crash() -> Test {
     let source = branches.create("supplier")?;
     quantity(&actor, source, 1, 7)?;
     quantity(&actor, MAIN, 1, 4)?;
-    worth_query_ops::OpsHome::new(&home).checkpoint()?;
+    worth::ops::OpsHome::new(&home).checkpoint()?;
     let before = branches.list("")?;
     let head = actor.pin()?.commit();
-    let writes = worth_query_ops::OpsHome::new(&home).media_counters().writes;
-    let memo = worth_query_ops::OpsHome::new(&home).memo_stats()?;
-    use worth_query_host::{Conflict, ReviewTarget};
+    let writes = worth::ops::OpsHome::new(&home).media_counters().writes;
+    let memo = worth::ops::OpsHome::new(&home).memo_stats()?;
+    use worth::prelude::{Conflict, ReviewTarget};
     let review = branches.review(ReviewTarget::Merge(source))?;
     let mut res = review.clone_merge()?;
     let [conflict] = review.conflicts() else {
@@ -135,9 +134,9 @@ fn settled_inspection_creates_no_branch_wal_or_memo_even_after_crash() -> Test {
     assert_eq!(summary, (7, 70, 2));
     assert_eq!(actor.pin()?.row(line1)?.quantity, 4);
     assert_eq!(branches.list("")?, before);
-    assert_eq!(worth_query_ops::OpsHome::new(&home).memo_stats()?, memo);
+    assert_eq!(worth::ops::OpsHome::new(&home).memo_stats()?, memo);
     assert_eq!(
-        worth_query_ops::OpsHome::new(&home).media_counters().writes,
+        worth::ops::OpsHome::new(&home).media_counters().writes,
         writes
     );
     drop((actor, home));
@@ -185,8 +184,8 @@ fn candidate_equals_landed_disclosure_on_all_three_paths() -> Test {
         if moved {
             quantity(&actor, MAIN, 1, target)?;
         }
-        use worth_query_host::ReviewTarget;
-        use worth_query_ops::OpsConflictReviewExt;
+        use worth::ops::OpsConflictReviewExt;
+        use worth::prelude::ReviewTarget;
         let review = branches.review(ReviewTarget::Merge(source))?;
         // The Workshop settles answers, whose witnesses are judged by the
         // commit that lands them: even an unmoved target gets a merge commit.
@@ -253,7 +252,7 @@ fn disclosed(hidden_conflict: bool) -> Test<(i64, i64, bool, usize)> {
     let line1 = PoLine::at((1, 1))?;
     home.govern(|tx| {
         tx.grant(&Grant::deny(
-            worth_query_host::grant_named(b"private"),
+            grant_named(b"private"),
             viewer.principal(),
             Rights::of(&[Ability::Read]),
             GrantTarget::Entity(hidden.id()),
@@ -265,7 +264,7 @@ fn disclosed(hidden_conflict: bool) -> Test<(i64, i64, bool, usize)> {
         quantity(&owner, source, 2, 30)?;
     }
     quantity(&owner, MAIN, 2, if hidden_conflict { 20 } else { 10 })?;
-    use worth_query_host::ReviewTarget;
+    use worth::prelude::ReviewTarget;
     let branches = viewer.branches();
     let review = branches.review(ReviewTarget::Merge(source))?;
     assert!(review.conflicts().is_empty());
@@ -309,3 +308,36 @@ fn hidden_dispute_neither_blocks_inspection_nor_changes_disclosed_reads() -> Tes
 }
 
 mod authority;
+
+#[test]
+fn order_page_prices_sparse_lines_in_number_order() -> Test {
+    let (home, _) = open(&RamDisk::new())?;
+    let actor = buyer(&home, "buyer")?;
+    let line = |line, quantity| -> Test<DraftLine> {
+        Ok(DraftLine {
+            line,
+            sku: Sku::new("bolt")?,
+            quantity,
+            unit_price_cents: 35,
+        })
+    };
+    actor.act(DraftOrder {
+        number: 7,
+        supplier: Label::new("Acme")?,
+        budget_cents: 500,
+        internal_note: Label::new("stock")?,
+        lines: BoundedVec::new(vec![line(9, 2)?, line(2, 3)?])?,
+    })?;
+    let page = actor.pin()?.read(worth_workshop::OrderPage {
+        order: PurchaseOrder::at(7)?,
+    })?;
+    assert_eq!(
+        page.lines
+            .iter()
+            .map(|l| (l.line, l.line_total_cents))
+            .collect::<Vec<_>>(),
+        [(2, 105), (9, 70)]
+    );
+    assert_eq!(page.total_cents, Whole::Known(175));
+    Ok(())
+}

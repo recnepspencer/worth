@@ -7,17 +7,10 @@ use crate::suite::one_job::AskOnce;
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use worth_query_host::Interruption;
+use worth::prelude::*;
 
-use worth_query_decl::{
-    worth_program, BoundedString, BoundedVec, BranchAuthorization, EntityRef, RebacPolicy,
-    Timestamp, WorthEntity,
-};
-use worth_query_host::{
-    ChargedBytes, Draft, Error, ExecutionBudget, ExecutionStop, HomeId, Session, Work,
-};
-use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
-use worth_query_ops::{CancellationSource, ReadHeadOpsExt};
+use worth::open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth::ops::{CancellationSource, ReadHeadOpsExt};
 
 use super::desk_world::Test;
 
@@ -28,7 +21,7 @@ pub struct Crate {
     pub weight: u64,
 }
 
-#[worth_query_host::action(as = Pack, name = "bench.pack", writes(Crate))]
+#[action(as = Pack, name = "bench.pack", writes(Crate))]
 pub fn pack_action(
     w: &mut Draft<'_, Bench, Pack>,
     weights: BoundedVec<u64, 16>,
@@ -41,7 +34,7 @@ pub fn pack_action(
     Ok(BoundedVec::new(out)?)
 }
 
-#[worth_query_host::action(name = "bench.reweigh", subject = target, writes(Crate::WEIGHT))]
+#[action(name = "bench.reweigh", subject = target, writes(Crate::WEIGHT))]
 pub fn reweigh(
     w: &mut Draft<'_, Bench, Reweigh>,
     target: EntityRef<Crate>,
@@ -50,23 +43,21 @@ pub fn reweigh(
     w.set(target, Crate::WEIGHT, weight)
 }
 
-#[derive(
-    Clone, Debug, PartialEq, worth_query_decl::WorthBinaryValue, worth_query_decl::WorthQuestion,
-)]
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue, WorthQuestion)]
 #[worth(name = "bench.selection")]
 pub struct Selection {
     named: EntityRef<Crate>,
     all: bool,
 }
 
-#[worth_query_decl::listing(name = "bench.all", from = Crate, public, order_by(label))]
+#[listing(name = "bench.all", from = Crate, public, order_by(label))]
 pub struct Packed;
 
 /// The weight a reader sees.
-#[worth_query_decl::question(name = "bench.weight", question = Selection, output = u64,)]
+#[worth::platform::question(name = "bench.weight", question = Selection, output = u64,)]
 pub struct Weight;
 
-#[worth_query_decl::part(
+#[part(
     entities(Crate),
     queries(Packed),
     questions(Weight),
@@ -74,7 +65,7 @@ pub struct Weight;
 )]
 impl Packing {}
 
-worth_program! {
+program! {
     pub struct Bench;
     name: "bench",
     version: 1,
@@ -91,28 +82,27 @@ fn budget(units: u64, bytes: u64) -> Test<ExecutionBudget> {
 fn packer(max_job: ExecutionBudget, runs: Arc<AtomicU64>) -> Test<Session<Bench>> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let config = HomeConfig::new(HomeId::from_bytes([9; 16]), clock, CursorKey::new([9; 32]))
-        .execution(worth_query_open::ExecutionProfile {
+        .execution(worth::open::ExecutionProfile {
             managed_jobs: max_job,
             ..Default::default()
         });
-    let (home, _) =
-        worth_query_open::HomeBuilder::<Bench>::new(RamMedia::new(&RamDisk::new()), config)
-            .bind_recipe::<Weight>(move |reads, selection| {
-                runs.fetch_add(1, Ordering::Relaxed);
-                let named = selection.named;
-                if selection.all {
-                    for row in reads.query_all(Packed)?.into_rows() {
-                        if row.id()? == named {
-                            return Ok(row.view()?.weight);
-                        }
+    let (home, _) = worth::open::HomeBuilder::<Bench>::new(RamMedia::new(&RamDisk::new()), config)
+        .bind_recipe::<Weight>(move |reads, selection| {
+            runs.fetch_add(1, Ordering::Relaxed);
+            let named = selection.named;
+            if selection.all {
+                for row in reads.query_all(Packed)?.into_rows() {
+                    if row.id()? == named {
+                        return Ok(row.view()?.weight);
                     }
-                    Err(Error::not_found_entity(named.id()).into())
-                } else {
-                    Ok(reads.view(named)?.weight)
                 }
-            })
-            .open()?;
-    #[worth_query_decl::role(name = "bench.packer", main(Enter, Commit), Crate(Read, Write))]
+                Err(Error::not_found_entity(named.id()).into())
+            } else {
+                Ok(reads.view(named)?.weight)
+            }
+        })
+        .open()?;
+    #[role(name = "bench.packer", main(Enter, Commit), Crate(Read, Write))]
     struct Packer;
     let packer = home.enroll("packer", Packer)?;
     Ok(home.session(packer)?)
@@ -165,7 +155,7 @@ fn a_desk_tally_spends_within_the_operator_ceiling_and_cannot_hide_an_overrun() 
     let ceilings = |work: &Work| {
         (
             work.work_unit_ceiling(),
-            worth_query_host::Work::byte_ceiling(work),
+            worth::prelude::Work::byte_ceiling(work),
         )
     };
     assert_eq!(

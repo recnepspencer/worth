@@ -136,6 +136,9 @@ impl Batch {
     ) -> Result<Option<Change>, Error> {
         let at = self.next(home)?;
         let mut next = (*self.root).clone();
+        if let (Some(event), Some(action)) = (&mut prepared.event, action) {
+            event.work = action.prepared.work().cloned();
+        }
         let mut effects = splice(&mut next, &mut prepared.staged, at)?;
         // The decision point. Release all revision locks before any I/O.
         let clock = home.check_publication_time(

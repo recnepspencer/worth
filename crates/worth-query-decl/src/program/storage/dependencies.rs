@@ -143,6 +143,15 @@ pub(super) fn fed(
                 if !d.co_disclosed() || !catalog.parts.reductions.contains(d) {
                     return Err(Error::invalid(producer.name(), "undeclared reduction"));
                 }
+                if producer
+                    .subject_entity()
+                    .is_some_and(|subject| !subject.shares_disclosure_class(d.row))
+                {
+                    return Err(Error::invalid(
+                        producer.name(),
+                        "reduction outside disclosure class",
+                    ));
+                }
                 for &position in d.keys.iter().chain(d.order).chain(d.leaf) {
                     field(FieldId::new(d.row.name(), position))?;
                 }

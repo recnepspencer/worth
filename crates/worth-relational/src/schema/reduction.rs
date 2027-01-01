@@ -77,11 +77,12 @@ impl ReductionPlan {
             && (1..=4).contains(&self.keys)
             && self.order == 0
             && self.sources.len() == self.keys + 2
-            && self
-                .sources
-                .iter()
-                .enumerate()
-                .all(|(i, source)| !self.sources.iter().take(i).any(|prior| prior == source))
+            // An owner total encodes the same reference as both class and
+            // sole key. The amount must still be a separate source.
+            && (matches!(self.sources.as_slice(), [owner, key, amount] if owner == key && key != amount)
+                || self.sources.iter().enumerate().all(|(i, source)| {
+                    !self.sources.iter().take(i).any(|prior| prior == source)
+                }))
         {
             Ok(&self.sources)
         } else {

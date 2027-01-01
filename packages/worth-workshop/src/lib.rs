@@ -1,4 +1,4 @@
-//! A purchase desk built on WORTH's public facades alone. Buyers sign in
+//! A purchase desk built on WORTH's application facade. Buyers sign in
 //! with passkeys through the desk's identity provider, draft orders with
 //! sensitive budgets and submit them: the submission and its
 //! [`SyncPurchaseOrderToErp`] job commit together. A remote ERP plugin,
@@ -20,7 +20,7 @@
 //! assert_ne!(PoLine::at((7, 1))?.id(), PoLine::at((7, 2))?.id());
 //! // Reviewed prices land only under someone else's approval.
 //! assert!(PRICE_INTAKES.require_quorum);
-//! # Ok::<(), worth_query_decl::Error>(())
+//! # Ok::<(), worth::prelude::DeclarationError>(())
 //! ```
 #![forbid(unsafe_code)]
 
@@ -50,7 +50,7 @@ pub use integration::{PriceMount, ShipmentMount};
 pub use manifest::{erp_pricing_manifest, erp_sync_manifest};
 pub use program::{
     AcceptPrice, Desk, DraftLine, DraftOrder, Erp, ErpSyncs, LineOf, NewPoLine, NewPurchaseOrder,
-    NextLine, OrderTotal, PoLine, PoLines, PurchaseOrder, PurchaseOrders, ReviseQuantity, Sku,
+    OrderUnits, PoLine, PoLines, PurchaseOrder, PurchaseOrders, ReviseQuantity, Sku,
     SubmitAuthority, SubmitOrder, Workshop, ERP_DRAFT, ERP_PRICING, ERP_SUBMITTED, ERP_SYNC,
     ERP_SYNCED, SHIPMENT_CONFIRMED, SHIPMENT_DELIVERED, SHIPMENT_NONE, SHIPMENT_SHIPPED,
 };

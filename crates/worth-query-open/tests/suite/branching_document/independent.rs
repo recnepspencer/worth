@@ -127,3 +127,31 @@ fn reopened_spatial_and_range_watches_require_the_selected_writer_and_partition(
     move_span(&s, a, 4);
     assert_eq!(answers(), [1, 1, 1]);
 }
+
+#[test]
+fn foreign_neighbors_and_predecessor_probes_refuse_the_entire_change() {
+    let home = open(&RamDisk::new(), Calls::default());
+    let s = home.session(principal(&home, "editor", OWNER)).unwrap();
+    let (a, _, _, foreign) = readers(&s);
+    let before = s.pin().unwrap().commit();
+    for selected in [None, Some(a)] {
+        let err = s
+            .act(Change {
+                ops: worth_query_decl::BoundedVec::new(vec![
+                    DocOp::SetSelected {
+                        row: foreign,
+                        selected,
+                    },
+                    DocOp::RelateDependsOn {
+                        from: foreign,
+                        to: a,
+                    },
+                ])
+                .unwrap(),
+            })
+            .err()
+            .unwrap();
+        crate::suite::fixture::assert_outside_class(&err);
+        assert_eq!(s.pin().unwrap().commit(), before);
+    }
+}

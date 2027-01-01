@@ -304,3 +304,17 @@ fn a_prior_image_refuses_followed_rows_whether_or_not_its_own_row_changed() {
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
 #[worth(name="fixture.ordinal",version=1,life=owner)]
 pub struct Ordinal(pub i64);
+
+#[derive(WorthProducer)]
+#[worth(name = "stock.unreleased", subject = Line, output = u64, outgoing(Uses))]
+pub struct Unreleased;
+
+#[test]
+fn ordinary_adjacency_cannot_bypass_a_projection() {
+    let refused = reading(Unreleased::PRODUCER).unwrap_err();
+    assert!(
+        refused.contains("stock.part") && refused.contains("outside disclosure class"),
+        "{refused}"
+    );
+    reading(ByWeight::PRODUCER).unwrap();
+}

@@ -23,6 +23,10 @@ def write_tree(root: pathlib.Path, files: dict[str, str]) -> None:
 
 def base_tree() -> dict[str, str]:
     return {
+        "crates/worth/src/lib.rs": "pub mod prelude; pub mod testing { pub use test::Disk; }",
+        "crates/worth/src/prelude.rs": "pub use decl::EntityRef;",
+        "crates/worth-jobs/src/lib.rs": "pub fn serve() {}",
+        "crates/worth-http/src/lib.rs": "pub struct Server;",
         "crates/worth-query-decl/src/lib.rs": (
             "pub mod lowering;\n"
             "pub use handles::{EntityRef, Principal};\n"
@@ -64,6 +68,15 @@ def base_tree() -> dict[str, str]:
 
 
 class DocsApiGuardTest(unittest.TestCase):
+    def test_application_paths_obey_module_boundaries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            write_tree(root, {**base_tree(), "docs/build-an-application.md":
+                "use worth::prelude::*; use worth::open::HomeBuilder; worth::worker::serve(); "
+                "worth::testing::Disk worth::Disk worth::prelude::Value worth_query_host::Session"})
+            errors, _, _ = docs_api_guard.check_doc_imports(root)
+            self.assertEqual(len(errors), 3, errors)
+
     def test_clean_tree_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)

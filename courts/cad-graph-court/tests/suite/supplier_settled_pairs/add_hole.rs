@@ -1,17 +1,20 @@
 //! One assembly from ranked stock to a watched bill of materials.
+mod sheet_release;
+
 use super::faces::FaceKey;
 use super::*;
+use sheet_release::Drafting;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use worth_query_host::{Answer, Followed, Live, PairQuery, Reads, Whole};
-use worth_query_open::{HomeBuilder, ProducerReads, RowSet, Unproduced};
-use worth_query_ops::OpsHome;
+use worth::open::HomeBuilder;
+use worth::ops::OpsHome;
+use worth::prelude::*;
 
-#[worth_query_decl::entity(name = "bore.assembly")]
+#[entity(name = "bore.assembly")]
 pub struct Assembly {
     pub number: u64,
 }
 
-#[worth_query_decl::entity(name = "bore.part")]
+#[entity(name = "bore.part")]
 pub struct Part {
     #[worth(weak_ref = "parts can outlive their assembly")]
     pub assembly: EntityRef<Assembly>,
@@ -51,10 +54,10 @@ pub struct Face {
     pub depth: i64,
 }
 
-#[worth_query_decl::listing(name="bore.scene",from=Face,public,order_by(number))]
+#[listing(name="bore.scene",from=Face,public,order_by(number))]
 pub struct Scene;
 
-#[worth_query_host::settle(name="bore.build",rank=Feature::POSITION,owner=Feature::PART,
+#[settle(name="bore.build",rank=Feature::POSITION,owner=Feature::PART,
     uses_earlier(Build),reads(Feature::{POSITION,PREVIOUS,DEPTH,MODE}),emits(Face))]
 pub fn build(
     r: &mut ProducerReads<'_, Build>,
@@ -101,7 +104,7 @@ pub struct Mate {
     pub anchor: FollowRef<Face>,
 }
 
-#[worth_query_decl::entity(name="bore.hole",disclosed_with=Part)]
+#[entity(name="bore.hole",disclosed_with=Part)]
 pub struct Hole {
     pub part: EntityRef<Part>,
     #[worth(follows)]
@@ -109,7 +112,7 @@ pub struct Hole {
     pub diameter: i64,
 }
 
-#[worth_query_host::read(program = Design, name = "bore.anchor")]
+#[read(program = Design, name = "bore.anchor")]
 pub fn selected_face(r: &Reads, hole: EntityRef<Hole>) -> Answer<Followed<EntityRef<Face>>> {
     r.at(hole).anchor_followed()
 }
@@ -122,7 +125,7 @@ pub struct Cut {
     pub minutes: i64,
 }
 
-#[worth_query_host::settle(name="bore.drill",reads(Hole::{ANCHOR,DIAMETER},Face::DEPTH),emits(Cut))]
+#[settle(name="bore.drill",reads(Hole::{ANCHOR,DIAMETER},Face::DEPTH),emits(Cut))]
 pub fn drill(
     r: &mut ProducerReads<'_, Drill>,
     hole: EntityRef<Hole>,
@@ -152,9 +155,9 @@ pub enum Reason {
     MissingFace,
 }
 
-#[worth_query_host::settle(name="bore.removed",totals(Cut::REMOVED by owner),summary=ExactSum<i64>)]
+#[settle(name="bore.removed",totals(Cut::REMOVED by owner),summary=ExactSum<i64>)]
 pub struct Removed;
-#[worth_query_host::settle(name="bore.minutes",totals(Cut::MINUTES by owner),summary=ExactSum<i64>)]
+#[settle(name="bore.minutes",totals(Cut::MINUTES by owner),summary=ExactSum<i64>)]
 pub struct Minutes;
 
 #[derive(WorthEntity)]
@@ -166,10 +169,10 @@ pub struct Line {
     pub mass: i64,
 }
 
-#[worth_query_host::settle(name="bore.bom",totals(Line::MASS by assembly),summary=ExactSum<i64>)]
+#[settle(name="bore.bom",totals(Line::MASS by assembly),summary=ExactSum<i64>)]
 pub struct Bom;
 
-#[worth_query_host::settle(name="bore.weigh",reads(Part::{STOCK,ASSEMBLY}),reductions(Removed),emits(Line))]
+#[settle(name="bore.weigh",reads(Part::{STOCK,ASSEMBLY}),reductions(Removed),emits(Line))]
 pub fn weigh(
     r: &mut ProducerReads<'_, Weigh>,
     part: EntityRef<Part>,
@@ -194,7 +197,7 @@ pub struct Solid {
 #[worth(name="bore.boxes",on=Solid,spatial(bounds))]
 pub struct Boxes;
 
-#[worth_query_host::settle(name="bore.place",reads(Part::{BOUNDS,BOLT}),reductions(Removed),emits(Solid))]
+#[settle(name="bore.place",reads(Part::{BOUNDS,BOLT}),reductions(Removed),emits(Solid))]
 pub fn place(
     r: &mut ProducerReads<'_, Place>,
     part: EntityRef<Part>,
@@ -228,14 +231,14 @@ pub struct Fit {
     pub state: FitState,
 }
 
-#[worth_query_decl::part(
+#[part(
     entities(Assembly, Part, Feature, Face, Mate, Hole, Cut, Line, Solid, Fit),
     indexes(Boxes),
     queries(Scene),
     questions(SelectedFace),
     reductions(Removed, Minutes, Bom),
     producers(Build, Drill, Place, Weigh),
-    actions(Stock, Stack, Constrain, AddHole, Rebuild, Repair, MovePart)
+    actions(Stock, Stack, Constrain, AddHole, Rebuild, Repair, MovePart, Inventory)
 )]
 impl Machining {
     #[settle(name = "bore.mated", reads(Mate::ANCHOR))]
@@ -279,9 +282,10 @@ impl Machining {
     }
 }
 
-#[worth_query_host::action(name = "bore.stock", writes(Assembly, Part))]
+#[action(name = "bore.stock", writes(Assembly, Part))]
 pub fn stock(
     d: &mut Draft<'_, Design, Stock>,
+    distant: u32,
 ) -> Result<
     (
         EntityRef<Assembly>,
@@ -304,10 +308,13 @@ pub fn stock(
     let bolt = part(SUPPLIER_C, 1., 5, true)?;
     let far = part(SUPPLIER_D, 200., 50, false)?;
     part(SUPPLIER_D, 201., 5, true)?;
+    for i in 2..distant {
+        part(SUPPLIER_D, 200. + 10. * f64::from(i), 50, false)?;
+    }
     Ok((assembly, plate, bolt, far))
 }
 
-#[worth_query_host::action(name = "bore.stack", writes(Feature))]
+#[action(name = "bore.stack", writes(Feature))]
 pub fn stack(
     d: &mut Draft<'_, Design, Stack>,
     part: EntityRef<Part>,
@@ -328,7 +335,7 @@ pub fn stack(
     })
 }
 
-#[worth_query_host::action(name = "bore.constrain", writes(Mate))]
+#[action(name = "bore.constrain", writes(Mate))]
 pub fn constrain(
     d: &mut Draft<'_, Design, Constrain>,
     assembly: EntityRef<Assembly>,
@@ -341,7 +348,7 @@ pub fn constrain(
         anchor,
     })
 }
-#[worth_query_host::action(name = "bore.add", writes(Hole))]
+#[action(name = "bore.add", writes(Hole))]
 pub fn add_hole(
     d: &mut Draft<'_, Design, AddHole>,
     part: EntityRef<Part>,
@@ -353,7 +360,7 @@ pub fn add_hole(
         diameter: 2,
     })
 }
-#[worth_query_host::action(name = "bore.rebuild", writes(Feature::MODE, Feature::DEPTH))]
+#[action(name = "bore.rebuild", writes(Feature::MODE, Feature::DEPTH))]
 pub fn rebuild(
     d: &mut Draft<'_, Design, Rebuild>,
     step: EntityRef<Feature>,
@@ -363,7 +370,7 @@ pub fn rebuild(
     d.set(step, Feature::MODE, mode)?;
     d.set(step, Feature::DEPTH, depth)
 }
-#[worth_query_host::action(name = "bore.repair", writes(Mate::ANCHOR, Hole::ANCHOR))]
+#[action(name = "bore.repair", writes(Mate::ANCHOR, Hole::ANCHOR))]
 pub fn repair(
     d: &mut Draft<'_, Design, Repair>,
     hole: EntityRef<Hole>,
@@ -373,7 +380,7 @@ pub fn repair(
     d.repair(hole, Hole::ANCHOR, face)?;
     d.repair(mate, Mate::ANCHOR, face)
 }
-#[worth_query_host::action(name = "bore.move", writes(Part::BOUNDS))]
+#[action(name = "bore.move", writes(Part::BOUNDS))]
 pub fn move_part(
     d: &mut Draft<'_, Design, MovePart>,
     part: EntityRef<Part>,
@@ -382,10 +389,17 @@ pub fn move_part(
     d.set(part, Part::BOUNDS, bounds)
 }
 
-worth_program! {
+#[action(name = "bore.inventory", writes(Assembly))]
+pub fn inventory(d: &mut Draft<'_, Design, Inventory>) -> Result<(), Error> {
+    let number = d.query(Scene)?.rows().len() as u64;
+    d.in_scope(SUPPLIER_A).insert(Assembly { number })?;
+    Ok(())
+}
+
+program! {
     pub struct Design;
     name:"bore.program",
-    parts:[Machining],
+    parts:[Machining, Drafting],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -398,14 +412,14 @@ fn open(disk: &RamDisk) -> Home<Design> {
     .birth_key(super::super::paired_key());
     HomeBuilder::<Design>::new(RamMedia::new(disk), config)
         .bind_footprint(Feature::PART, 1, |part| {
-            worth_query_open::Footprint::Keys(vec![part.id().slot()])
+            worth::open::Footprint::Keys(vec![part.id().slot()])
         })
         .open()
         .unwrap()
         .0
 }
 
-fn runs<W: WorthProducer>(stats: &worth_query_ops::Diagnostics, subject: Option<EntityId>) -> u64 {
+fn runs<W: WorthProducer>(stats: &worth::ops::Diagnostics, subject: Option<EntityId>) -> u64 {
     stats
         .settlement_stats::<W>(subject)
         .unwrap()
@@ -420,7 +434,7 @@ fn add_a_hole_in_an_assembly() {
         let home = open(&disk);
         let (id, user) = grant_user(&home, "designer", ADMIN_RIGHTS, &ALL_SUPPLIERS);
         let (_, vendor) = grant_user(&home, "vendor", &[Ability::Read], &[SUPPLIER_A]);
-        let (assembly, plate, bolt, far) = user.act(Stock {}).unwrap();
+        let (assembly, plate, bolt, far) = user.act(Stock { distant: 2 }).unwrap();
         let step = user.act(Stack { part: plate }).unwrap();
         let remote = user.act(Stack { part: far }).unwrap();
         let faces = || {
@@ -658,4 +672,67 @@ fn add_a_hole_in_an_assembly() {
     assert_eq!(runs::<Dfm>(&stats, None), 0);
     assert_eq!(runs::<Mated>(&stats, None), 0);
     assert_eq!(stats.pair_stats::<Clearance>().pair_evaluations, 0);
+}
+
+#[test]
+fn hole_commit_work_is_independent_of_distant_parts() {
+    let measure = |distant| {
+        let home = open(&RamDisk::new());
+        let (_, user) = grant_user(&home, "designer", ADMIN_RIGHTS, &ALL_SUPPLIERS);
+        let (_, plate, _, _) = user.act(Stock { distant }).unwrap();
+        user.act(Stack { part: plate }).unwrap();
+        let pin = user.pin().unwrap();
+        let original = pin.query(Scene).unwrap().rows()[1].id().unwrap();
+        let anchor = pin.follow(original).unwrap();
+        let feed = OpsHome::new(&home)
+            .diagnostics()
+            .subscribe_transactions()
+            .unwrap();
+        let (_, receipt) = user
+            .observe_publication(|session| {
+                session.act(AddHole {
+                    part: plate,
+                    anchor,
+                })
+            })
+            .unwrap();
+        let event = feed.poll().unwrap().unwrap().pop().unwrap();
+        assert_eq!(event.commit, receipt.unwrap().commit());
+        let work = event.work.unwrap();
+        assert_eq!(work.authored_writes, 1, "{work:?}");
+        assert_eq!(work.global_scans, 0, "{work:?}");
+        for name in [
+            "bore.drill",
+            "bore.weigh",
+            "bore.place",
+            "bore.dfm",
+            "bore.clearance",
+        ] {
+            assert_eq!(work.producers_run.get(name), Some(&1), "{work:?}");
+        }
+        assert_eq!(work.executions(), 5, "{work:?}");
+        assert_eq!(work.derived_rows_changed, 6, "{work:?}");
+        assert!(work.rows_read > 0, "{work:?}");
+        // The drilled flag changed. The overlapping boxes did not move.
+        assert_eq!(work.spatial_probes, 0, "{work:?}");
+        assert_eq!(work.pair_checks, 1);
+        work
+    };
+    assert_eq!(measure(2), measure(50));
+}
+
+#[test]
+fn inventory_reports_a_full_scene_scan() {
+    let home = open(&RamDisk::new());
+    let (_, user) = grant_user(&home, "designer", ADMIN_RIGHTS, &ALL_SUPPLIERS);
+    let (_, plate, _, _) = user.act(Stock { distant: 2 }).unwrap();
+    user.act(Stack { part: plate }).unwrap();
+    let feed = OpsHome::new(&home)
+        .diagnostics()
+        .subscribe_transactions()
+        .unwrap();
+    user.act(Inventory {}).unwrap();
+    let work = feed.poll().unwrap().unwrap().pop().unwrap().work.unwrap();
+    assert_eq!(work.global_scans, 1, "{work:?}");
+    assert!(work.rows_read >= 2, "{work:?}");
 }

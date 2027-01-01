@@ -13,7 +13,7 @@ pub(crate) use fold::register_part_folds;
 pub(crate) use stats::question_stats;
 mod blobs;
 mod recording;
-pub use recording::Reads;
+pub use recording::{FunctionRead, Reads};
 mod dependencies;
 mod disclosure;
 use disclosure::MemoDisclosure;

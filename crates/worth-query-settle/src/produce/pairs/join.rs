@@ -173,6 +173,7 @@ impl Pair<'_> {
             },
             |access| (run.decide)(access, ends.0, ends.1),
         )?;
+        reads.record_pair_check();
         let mut stats = SettledWork {
             executions: 1,
             pair_evaluations: 1,

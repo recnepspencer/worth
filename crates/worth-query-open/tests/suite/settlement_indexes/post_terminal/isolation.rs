@@ -14,12 +14,12 @@ fn foreign_view(populated: bool, existing: bool) -> (Vec<u64>, usize) {
         let result = fill(r, (id, track), rows)?;
         let hidden = *tiles.foreign.get().unwrap();
         if at == 0 && hidden != track {
-            let all = r.probe::<PieceWindows>(hidden, 10)?;
+            let all = r.probe::<PieceWindows>(hidden, 10);
             let next = worth_query_host::OrderedProbe::succ(0);
-            let first = r.probe_first::<PieceStarts>(hidden, next)?;
+            let first = r.probe_first::<PieceStarts>(hidden, next);
             let area = area(0.1);
-            let near = r.probe::<PieceAreas>(hidden, area)?;
-            let found = [all.len(), usize::from(first.is_some()), near.len()];
+            let near = r.probe::<PieceAreas>(hidden, area);
+            let found = [all.is_err(), first.is_err(), near.is_err()];
             log.lock().unwrap().extend(found.map(|n| n as u64));
         }
         Ok(result)
@@ -38,11 +38,14 @@ fn foreign_view(populated: bool, existing: bool) -> (Vec<u64>, usize) {
     if !existing {
         arrange(&s, [TilingOp::DeleteTrack { track: hidden }]).unwrap();
     }
-    arrange(
+    let before = s.pin().unwrap().commit();
+    let refused = arrange(
         &s,
         [tile_op(own, 0, 0.1), booking_tiling_op(own, 1, 5, 20, 0.1)],
     )
-    .unwrap();
+    .unwrap_err();
+    crate::suite::fixture::assert_outside_class(&refused);
+    assert_eq!(s.pin().unwrap().commit(), before);
     plan.woken();
     if existing {
         arrange(&s, [booking_tiling_op(hidden, 2, 8, 20, 0.1)]).unwrap();
@@ -83,7 +86,7 @@ fn terminals_with(
 fn another_owners_pieces_look_the_same_as_an_absent_owner() {
     let absent = foreign_view(false, false);
     assert!(!absent.0.is_empty());
-    assert!(absent.0.iter().all(|&found| found == 0));
+    assert!(absent.0.iter().all(|&found| found == 1));
     assert_eq!(absent.1, 0);
     assert_eq!(foreign_view(false, true), absent);
     assert_eq!(foreign_view(true, true), absent);

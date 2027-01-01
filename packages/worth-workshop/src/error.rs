@@ -5,10 +5,10 @@ use std::fmt;
 /// HTTP front door, or of the desk's own precondition.
 #[derive(Debug)]
 pub enum Error {
-    Home(Box<worth_query_host::Error>),
-    Jobs(Box<worth_jobs::Error>),
-    Identity(Box<worth_sso::Error>),
-    Http(Box<worth_http::Error>),
+    Home(Box<worth::prelude::Error>),
+    Jobs(Box<worth::worker::Error>),
+    Identity(Box<worth::platform::sso::Error>),
+    Http(Box<worth::http::Error>),
     /// A value does not encode, or a reply does not parse.
     Wire(&'static str),
     /// No order with this number was ever drafted.
@@ -30,38 +30,38 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-impl From<worth_query_host::Error> for Error {
-    fn from(error: worth_query_host::Error) -> Self {
+impl From<worth::prelude::Error> for Error {
+    fn from(error: worth::prelude::Error) -> Self {
         Self::Home(Box::new(error))
     }
 }
 
-impl From<worth_jobs::Error> for Error {
-    fn from(error: worth_jobs::Error) -> Self {
+impl From<worth::worker::Error> for Error {
+    fn from(error: worth::worker::Error) -> Self {
         Self::Jobs(Box::new(error))
     }
 }
 
-impl From<worth_sso::Error> for Error {
-    fn from(error: worth_sso::Error) -> Self {
+impl From<worth::platform::sso::Error> for Error {
+    fn from(error: worth::platform::sso::Error) -> Self {
         Self::Identity(Box::new(error))
     }
 }
 
-impl From<worth_http::Error> for Error {
-    fn from(error: worth_http::Error) -> Self {
+impl From<worth::http::Error> for Error {
+    fn from(error: worth::http::Error) -> Self {
         Self::Http(Box::new(error))
     }
 }
 
-impl From<worth_query_ops::ValueError> for Error {
-    fn from(_: worth_query_ops::ValueError) -> Self {
+impl From<worth::ops::ValueError> for Error {
+    fn from(_: worth::ops::ValueError) -> Self {
         Self::Wire("a value does not encode")
     }
 }
 
-impl From<worth_query_decl::Error> for Error {
-    fn from(_: worth_query_decl::Error) -> Self {
+impl From<worth::prelude::DeclarationError> for Error {
+    fn from(_: worth::prelude::DeclarationError) -> Self {
         Self::Wire("a declared value is out of bounds")
     }
 }

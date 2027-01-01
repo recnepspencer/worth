@@ -8,9 +8,12 @@ use std::sync::{
     Arc,
 };
 use world::*;
-use worth_query_decl::{Ability, Rights, ScopeKey, Timestamp};
-use worth_query_host::{Grant, GrantTarget, HomeId, MAIN};
-use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, StoragePolicy};
+use worth::open::{
+    advanced_naming::NamePlan, CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia,
+    StoragePolicy,
+};
+use worth::platform::advanced_naming::{WorthNameRole, WorthNamingScheme};
+use worth::prelude::*;
 
 #[test]
 fn one_withdrawal_among_a_hundred_thousand_postings() {
@@ -45,15 +48,8 @@ fn one_withdrawal_among_a_hundred_thousand_postings() {
             Ability::Commit,
             Ability::ReadSensitive,
         ]);
-        home.govern(|tx| {
-            tx.grant(&Grant::allow(
-                worth_query_host::grant_named(id),
-                who,
-                rights,
-                target,
-            ))
-        })
-        .unwrap();
+        home.govern(|tx| tx.grant(&Grant::allow(grant_named(id), who, rights, target)))
+            .unwrap();
     }
     let s = home.session(who).unwrap();
     let (book, receipt, issue) = s.act(SeedBook { two_receipts: true }).unwrap();

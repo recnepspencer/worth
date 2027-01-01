@@ -1,5 +1,5 @@
 error: `Entry.code` is a key. Remove it from `edits(set(...))` and insert a new `Entry` to change the key
- --> crates/worth-query-open/tests/ui/key_update.rs:1:79
+ --> crates/worth-query-open/tests/ui/key_update.rs:2:61
   |
-1 | #[worth_query_decl::entity(name = "bank.entry", key(account, code), edits(set(code)))]
-  |                                                                               ^^^^
+2 | #[entity(name = "bank.entry", key(account, code), edits(set(code)))]
+  |                                                             ^^^^

@@ -1,5 +1,5 @@
 error: `Transfer` needs an edge identity. Replace `edits(link)` with an action that supplies it
- --> crates/worth-query-open/tests/ui/identifiable_link.rs:3:25
+ --> crates/worth-query-open/tests/ui/identifiable_link.rs:4:25
   |
-3 |     identifiable, edits(link)
+4 |     identifiable, edits(link)
   |                         ^^^^

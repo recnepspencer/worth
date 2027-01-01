@@ -11,8 +11,8 @@ use worth_value::{RawBytes, Value};
 use super::classes;
 use super::model::{entities, entity_of, int_of, Rows, DIR};
 use super::{
-    commit_of, int, landed, must, Crash, Sim, BOX, CELL, DOC, FORMULA, NOTE, PRIVATE, PUBLIC, SPAN,
-    STAGE, TAGS, TARGET, TEXT, UNSEEN, UPSTREAM, VALUE,
+    commit_of, int, must, Crash, Sim, BOX, CELL, DOC, FORMULA, NOTE, PRIVATE, PUBLIC, SPAN, STAGE,
+    TAGS, TARGET, TEXT, UNSEEN, UPSTREAM, VALUE,
 };
 
 pub(super) const WORDS: [&str; 6] = ["alpha", "beta", "gamma", "delta", "omega", "sigma"];
@@ -355,8 +355,9 @@ pub(super) fn edit(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
         group,
         None,
     );
-    let receipt = landed(sim.home().commit(tx), &after)?
-        .unwrap_or_else(|error| panic!("edit refused: {error:?}"));
+    let Some(receipt) = classes::commit(sim, tx, &rows, &after)? else {
+        return Ok(branch);
+    };
     sim.tally.note("commit");
     if acts.iter().any(|act| matches!(act, Act::MoveScope { entity, .. }
         if sim.model.rows(branch).contains_key(&(*entity, DIR)) && rows.contains_key(&(*entity, DIR))

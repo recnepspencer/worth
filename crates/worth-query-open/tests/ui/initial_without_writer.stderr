@@ -1,5 +1,5 @@
 error: `AccountOwnerField` has an initial value but no writer. Add `written_by(Action)` or remove `initial`
- --> crates/worth-query-open/tests/ui/initial_without_writer.rs:4:13
+ --> crates/worth-query-open/tests/ui/initial_without_writer.rs:5:13
   |
-4 |     #[worth(initial = actor)]
+5 |     #[worth(initial = actor)]
   |             ^^^^^^^

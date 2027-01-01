@@ -3,10 +3,9 @@
 tick-conversion helpers outside `worth-home/src/occurrence.rs`.
 
 Checks:
-  1. Every `worth_query_{host,open,ops,decl}::Ident` and grouped
-     `worth_query_{host,open,ops,decl}::{...}` reference in tracked `.md`
-     files (`README.md`, `AGENT_CONTEXT.md`, `docs/**/*.md`) resolves against
-     the real public root exports of the named crate's `src/lib.rs`.
+  1. Application and role facade imports in tracked Markdown, including
+     grouped imports, resolve against the corresponding public exports.
+     The application guide uses only the worth crate.
   2. `fn try_tick_of` and `fn timestamp_of` have exactly one definition in
      `crates/worth-home/src/occurrence.rs` and zero definitions in any other
      crate (especially edge crates `worth-http`, `worth-jobs`, `worth-net`,
@@ -31,6 +30,12 @@ from v2_guard_syntax import line_of, matching, sanitize  # noqa: E402
 
 ROOT = TOOLS_DIR.parent
 FACADE_CRATES: dict[str, str] = {
+    "worth": "crates/worth/src/lib.rs",
+    "worth::prelude": "crates/worth/src/prelude.rs",
+    "worth::worker": "crates/worth-jobs/src/lib.rs",
+    "worth::http": "crates/worth-http/src/lib.rs",
+    "worth::open": "crates/worth-query-open/src/lib.rs",
+    "worth::ops": "crates/worth-query-ops/src/lib.rs",
     "worth_query_decl": "crates/worth-query-decl/src/lib.rs",
     "worth_query_host": "crates/worth-query-host/src/lib.rs",
     "worth_query_open": "crates/worth-query-open/src/lib.rs",
@@ -48,7 +53,7 @@ PUB_ITEM_RE = re.compile(
 )
 PUB_USE_RE = re.compile(r"\bpub\s+use\s+([^;]+);", re.DOTALL)
 DOC_PATH_RE = re.compile(
-    r"\b(worth_query_(?:host|open|ops|decl))::(?:([A-Za-z_][A-Za-z0-9_]*)|(\{))"
+    r"\b(worth_query_(?:host|open|ops|decl)|worth::(?:prelude|open|ops|worker|http|platform|testing)|worth)::(?:([A-Za-z_][A-Za-z0-9_]*)|(\{))"
 )
 FN_DEF_RE = re.compile(r"\bfn\s+(try_tick_of|timestamp_of)\b")
 IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -91,9 +96,19 @@ def _collect_use_exports(tree: str, out: set[str]) -> None:
         out.add(ident)
 
 
-def parse_root_exports(lib_rs: pathlib.Path) -> set[str]:
+def parse_root_exports(lib_rs: pathlib.Path, module_name: str | None = None) -> set[str]:
     """Return every identifier publicly exported from a crate root `lib.rs`."""
     code = sanitize(lib_rs.read_text())
+    if module_name is not None:
+        module = re.search(rf"\bpub\s+mod\s+{module_name}\s*\{{", code)
+        if not module:
+            return set()
+        code = code[module.end():matching(code, module.end() - 1, "{", "}")]
+    # A pub use inside a module does not make the item a root export.
+    for module in reversed(list(re.finditer(r"\bmod\s+\w+\s*\{", code))):
+        start = module.end() - 1
+        end = matching(code, start, "{", "}")
+        code = code[:start] + " " * (end - start + 1) + code[end + 1:]
     exports: set[str] = set()
     for m in PUB_ITEM_RE.finditer(code):
         exports.add(m.group(1))
@@ -108,6 +123,9 @@ def load_facade_exports(root: pathlib.Path) -> dict[str, set[str]]:
         path = root / rel
         if path.is_file():
             exports[crate] = parse_root_exports(path)
+            if crate == "worth":
+                for submodule in ("testing", "platform"):
+                    exports[f"worth::{submodule}"] = parse_root_exports(path, submodule)
     return exports
 
 
@@ -161,7 +179,7 @@ def _extract_group_roots(group_body: str) -> list[str]:
 def check_doc_imports(
     root: pathlib.Path, *, require_docs: bool = True
 ) -> tuple[list[str], int, int]:
-    """Verify every `worth_query_{host,open,ops,decl}::Ident` in docs resolves."""
+    """Verify every application and role facade reference in docs resolves."""
     exports = load_facade_exports(root)
     errors: list[str] = []
     missing_crates = [c for c in FACADE_CRATES if c not in exports]
@@ -180,6 +198,16 @@ def check_doc_imports(
     for md in md_files:
         text = md.read_text()
         rel = md.relative_to(root).as_posix()
+        if rel == "docs/build-an-application.md":
+            for old in re.finditer(r"\bworth[-_](?:query|http|jobs|sso|macros|devtools)\b|\bworth_query_\w+|\bworth::__private", text):
+                errors.append(f"{rel}:{line_of(text, old.start())}: use the worth application facade")
+        # Count names actually used from the prelude in Markdown code.
+        # The executable guide checks resolution of unqualified Rust paths.
+        if "use worth::prelude::*;" in text:
+            for snippet in re.findall(r"`([^`]+)`", text):
+                checked_refs += sum(
+                    name in exports["worth::prelude"] for name in re.findall(r"\b\w+\b", snippet)
+                )
         for m in DOC_PATH_RE.finditer(text):
             crate = m.group(1)
             single = m.group(2)

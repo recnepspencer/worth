@@ -9,8 +9,8 @@ use aws_lc_rs::{
     signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING},
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use worth_query_host::RawBytes;
-use worth_sso::PasskeyAssertion;
+use worth::platform::host::RawBytes;
+use worth::platform::sso::PasskeyAssertion;
 
 pub const RP_ID: &str = "app.example.com";
 pub const ORIGIN: &str = "https://app.example.com";

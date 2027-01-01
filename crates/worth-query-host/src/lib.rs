@@ -53,6 +53,10 @@ mod session;
 mod write;
 
 pub use disclose::DisclosedEntity;
+#[doc(hidden)]
+pub use read::FunctionRead;
+#[doc(hidden)]
+pub use write::Settable;
 
 pub use history::{Bookmark, BookmarkOp, HistoryLine, HistoryStep};
 pub use home::{ApprovalProposal, ApprovalReadiness, GovernanceTx, Home, Precondition, Role};
@@ -97,9 +101,11 @@ pub use worth_exec::{
 };
 pub use worth_home::{
     timestamp_of, try_tick_of, BranchIntent, CommitNotice, Divergence, ExtraClauses, Occurrence,
-    Receipt,
+    Receipt, TransactionKind,
 };
-pub use worth_id::{BranchId, CommitId, ErrorSpec as RefusalSpec, HomeId, RefusalKind, Stamp};
+pub use worth_id::{
+    BranchId, CommitId, ErrorSpec as RefusalSpec, HomeId, RefusalKind, SchemaAspectId, Stamp,
+};
 pub use worth_merge::ApprovalDigest;
 pub use worth_query_decl::lowering::EditVerb;
 pub use worth_query_decl::lowering::{ComponentRef, GroupRef, OrderedProbe, SetProbe, Whole};
@@ -111,9 +117,10 @@ pub use worth_query_runtime::{SignedMergeReceipt, SignedMergeStatus};
 pub use worth_relational::{
     grant_named, ApprovalOutcome, ApprovalProgress, BranchHead, ClassOwner, DependencyStep,
     DerivedChoice, DerivedReport, DurabilityPolicy, EdgeChangeKind, EffectRecord, EntityName,
-    FieldSelection, ForkGrantCeiling, GateReadiness, LeaseGrant, NameSelection, OfEntity,
-    OrderProblem, PersistentName, ProducerDefect, ReadinessReason, RecordedRead, ResolvedName,
-    Side, SplitLabel, StagedBlobId, StalePlanReason, TraversalLimit, MAIN,
+    FieldSelection, ForkGrantCeiling, GateReadiness, LeaseGrant, NameSelection, Observed, OfEntity,
+    OrderProblem, PageRoutes, PersistentName, ProducerDefect, Reach, ReadinessReason, RecipeStamp,
+    RecordedRead, RecordedReads, Refusal, ResolutionSelection, ResolvedName, Side, SplitLabel,
+    StagedBlobId, StalePlanReason, TraversalLimit, MAIN,
 };
 pub use worth_signal::{Tick, TickSpan};
 pub use worth_store::BlobReader;
@@ -124,3 +131,4 @@ pub use worth_query_decl::Made;
 pub type Done<M = ()> = Result<M, Error>;
 
 pub use worth_query_runtime::{Gap, PairQuery};
+pub use worth_query_settle::UndecidedReason;

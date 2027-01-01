@@ -278,3 +278,103 @@ fn cutting_one_of_a_hundred_zones_visits_exactly_its_fifty_members() {
         );
     }
 }
+
+#[test]
+fn mount_a_cannot_disclose_or_reserve_another_depots_bin() {
+    check_mount_endpoint(true);
+}
+
+#[test]
+fn mount_b_cannot_disclose_or_reserve_another_depots_bin() {
+    check_mount_endpoint(false);
+}
+
+fn check_mount_endpoint(foreign_at_a: bool) {
+    use crate::suite::fixture::{EDITOR, VIEWER};
+    use worth_query_decl::{lowering::WorthEntity, BoundedVec, Rights};
+    use worth_query_host::{Grant, GrantTarget};
+
+    let attempt = |present| {
+        let home =
+            worth_query_open::HomeBuilder::<Yard>::new(RamMedia::new(&RamDisk::new()), config())
+                .bind_producer::<Size>(|r, c| Ok(r.members(&c)?.len() as u64))
+                .open()
+                .unwrap()
+                .0;
+        let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
+        let arrange = |op| Arrange {
+            ops: BoundedVec::new(vec![op]).unwrap(),
+        };
+        let seed = || {
+            let bin = owner
+                .act(arrange(ZoneOp::Chain {
+                    count: 1,
+                    ring: false,
+                }))
+                .unwrap()
+                .bins[0];
+            let island = owner
+                .pin()
+                .unwrap()
+                .component_of::<Island>(bin)
+                .unwrap()
+                .unwrap();
+            (island.owner(), bin)
+        };
+        let (depot, local) = seed();
+        let (other, _) = seed();
+        let key = TextKey::new("receiving").encode_key().unwrap();
+        let target = Id::new(worth_relational::class_child_id(
+            Bin::ENTITY.table(),
+            other.id(),
+            key.as_bytes(),
+        ))
+        .unwrap();
+        let insert = || {
+            owner
+                .act(arrange(ZoneOp::ReceivingBin { depot: other }))
+                .map(|out| out.bins[0])
+        };
+        if present {
+            assert_eq!(insert().unwrap(), target);
+        }
+        let who = principal(&home, "supplier", EDITOR);
+        let deny = Grant::deny(
+            worth_query_host::grant_named(b"other depot"),
+            who,
+            Rights::of(VIEWER),
+            GrantTarget::Entity(other.id()),
+        );
+        home.govern(|tx| tx.grant(&deny)).unwrap();
+        let supplier = home.session(who).unwrap();
+        let before = supplier.pin().unwrap();
+        assert!(before.exists(local).unwrap());
+        assert!(!before.exists(target).unwrap());
+        let (a, b) = if foreign_at_a {
+            (target, local)
+        } else {
+            (local, target)
+        };
+        let result = supplier.act(arrange(ZoneOp::InsertMount {
+            depot,
+            a: Some(a),
+            b: Some(b),
+            active: true,
+        }));
+        let unchanged = supplier.pin().unwrap().commit() == before.commit();
+        let later = (!present).then(insert);
+        (result, unchanged, later, target)
+    };
+    let (hidden, hidden_unchanged, _, _) = attempt(true);
+    let (unborn, unborn_unchanged, later, target) = attempt(false);
+    assert!(
+        hidden_unchanged && unborn_unchanged,
+        "hidden {hidden:?}, unborn {unborn:?}, subsequent insert {later:?}"
+    );
+    let hidden = hidden.unwrap_err();
+    let unborn = unborn.unwrap_err();
+    assert_eq!(hidden.code(), "HOST_NOT_FOUND");
+    assert_eq!(unborn.code(), "HOST_NOT_FOUND");
+    assert_eq!(hidden.external_refusal(), unborn.external_refusal());
+    assert_eq!(later.unwrap().unwrap(), target);
+}

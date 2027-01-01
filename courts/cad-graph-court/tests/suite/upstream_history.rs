@@ -4,12 +4,9 @@
 use std::sync::Arc;
 
 use cad_graph_court::allocations_during;
-use worth_query_decl::lowering::*;
-use worth_query_decl::*;
-use worth_query_host::{DerivedReport, Draft, Error, Grant, GrantTarget, HomeId, Session, MAIN};
-use worth_query_open::{
-    CursorKey, ExecutionRequestPolicy, HomeConfig, ManualClock, RamDisk, RamMedia,
-};
+use worth::open::{CursorKey, ExecutionRequestPolicy, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth::platform::Footprint;
+use worth::prelude::*;
 
 #[derive(WorthEntity)]
 #[worth(name = "history.plan")]
@@ -28,7 +25,7 @@ pub struct Step {
 #[derive(WorthProducer)]
 #[worth(name = "history.total", subject = Step, output = u64, rank = Step::POSITION, owner = Step::PLAN, uses_earlier(Total), reads(Step::{AFTER, SIZE}))]
 pub struct Total;
-#[worth_query_host::action(name = "history.seed", writes(Plan, Step))]
+#[action(name = "history.seed", writes(Plan, Step))]
 pub fn seed_steps(
     d: &mut Draft<'_, Steps, SeedSteps>,
     steps: u64,
@@ -46,7 +43,7 @@ pub fn seed_steps(
     after.ok_or_else(|| Error::unsupported("seed", "empty steps"))
 }
 
-#[worth_query_host::action(name = "history.resize_step", writes(Step::SIZE))]
+#[action(name = "history.resize_step", writes(Step::SIZE))]
 pub fn resize_step(
     d: &mut Draft<'_, Steps, ResizeStep>,
     step: EntityRef<Step>,
@@ -55,7 +52,7 @@ pub fn resize_step(
     d.set(step, Step::SIZE, size)
 }
 
-worth_program! {
+program! {
     pub struct Steps;
     name: "history.program",
 
@@ -70,7 +67,7 @@ fn edit_last_of(steps: u64) -> (DerivedReport, u64) {
         CursorKey::new([0xD2; 32]),
     )
     .workers(ExecutionRequestPolicy::Automatic(1.try_into().unwrap()));
-    let home = worth_query_open::HomeBuilder::<Steps>::new(RamMedia::new(&RamDisk::new()), config)
+    let home = worth::open::HomeBuilder::<Steps>::new(RamMedia::new(&RamDisk::new()), config)
         .bind_footprint(Step::PLAN, 1, |plan: EntityRef<Plan>| {
             Footprint::Keys(vec![plan.id().slot()])
         })
@@ -93,7 +90,7 @@ fn edit_last_of(steps: u64) -> (DerivedReport, u64) {
         (&[Read, Write, Enter, Commit][..], GrantTarget::Branch(MAIN)),
         (&[Read, Write][..], GrantTarget::Scope(ScopeKey::DEFAULT)),
     ] {
-        let name = worth_query_host::grant_named(format!("{target:?}").as_bytes());
+        let name = grant_named(format!("{target:?}").as_bytes());
         home.govern(|tx| tx.grant(&Grant::allow(name, who, Rights::of(rights), target)))
             .unwrap();
     }

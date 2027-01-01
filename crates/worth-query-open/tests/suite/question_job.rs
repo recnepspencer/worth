@@ -1,10 +1,9 @@
 //! One question as one request: a job of its own, held only to the home's
 //! ceiling and never cancelled. A test of budgets or stops runs its own job.
-use worth_query_decl::lowering::{Declares, NoRefusal, Producer, QuestionSpec};
-use worth_query_decl::Reply;
-use worth_query_host::{Error, ExecutionBudget, Home, ReadHead, WorldRead};
-use worth_query_ops::{
-    CancellationSource, JobContext, MemoWriter, OpsHome, OpsPreviewExt, ReadHeadOpsExt,
+use super::{
+    CancellationSource, Declares, Error, ExecutionBudget, Home, JobContext, MemoWriter, NoRefusal,
+    OpsHome, OpsPreviewExt, Producer, ProgramScope, QuestionSpec, ReadHead, ReadHeadOpsExt, Reply,
+    WorldRead,
 };
 
 pub fn answered<T>(answer: Reply<T, NoRefusal>) -> T {
@@ -92,7 +91,7 @@ pub trait SaveOnce<P> {
     }
 }
 
-impl<P: worth_query_decl::lowering::ProgramScope> SaveOnce<P> for MemoWriter<P> {
+impl<P: ProgramScope> SaveOnce<P> for MemoWriter<P> {
     fn persist<W: QuestionSpec>(
         &self,
         pin: &ReadHead<P>,
@@ -105,7 +104,7 @@ impl<P: worth_query_decl::lowering::ProgramScope> SaveOnce<P> for MemoWriter<P> 
     }
 }
 
-impl<P: worth_query_decl::lowering::ProgramScope> SaveOnce<P> for Home<P> {
+impl<P: ProgramScope> SaveOnce<P> for Home<P> {
     fn persist<W: QuestionSpec>(
         &self,
         pin: &ReadHead<P>,

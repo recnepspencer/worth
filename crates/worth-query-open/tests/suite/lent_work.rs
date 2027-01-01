@@ -16,7 +16,7 @@ use worth_query_host::{ChargedBytes, Draft, Error, ExecutionStop, Home, Session}
 use worth_query_open::{ExecutionRequestPolicy, ProducerReads, ProducerStop, RamDisk, RamMedia};
 use worth_query_ops::CancellationSource;
 
-use super::fixture::{budget, config, principal, EDITOR};
+use super::fixture::{budget, config, principal, Ordinal, EDITOR};
 use super::one_job::AskOnce;
 
 #[derive(WorthEntity)]
@@ -31,8 +31,17 @@ pub struct Lot {
 #[worth(name = "freight.by_route", on = Lot, each(routes))]
 pub struct ByRoute;
 
+// Impact reports expose declared row fields. Give Weigh a visible result
+// so the historical read can distinguish a reconstructed graph from an empty one.
+#[derive(WorthEntity)]
+#[worth(name = "freight.weight", disclosed_with = Lot, via = lot, local_key = Ordinal)]
+pub struct Weight {
+    pub lot: EntityRef<Lot>,
+    pub mass: u64,
+}
+
 #[derive(WorthProducer)]
-#[worth(name = "freight.weigh", subject = Lot, output = u64, reads(Lot::CRATES))]
+#[worth(name = "freight.weigh", subject = Lot, output = u64, reads(Lot::CRATES), emits(Weight))]
 pub struct Weigh;
 
 #[derive(WorthBinaryValue, worth_query_decl::WorthQuestion)]
@@ -84,7 +93,7 @@ worth_program! {
     name: "freight.program",
 
 
-    declare: [ByRoute, Lot, Weigh, LoadLot, LoadPair, Lots, Manifest],
+    declare: [ByRoute, Lot, Weight, Weigh, LoadLot, LoadPair, Lots, Manifest],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -203,7 +212,7 @@ fn world(workers: usize) -> World {
         RamMedia::new(&RamDisk::new()),
         config().workers(policy),
     )
-    .bind_producer::<Weigh>(move |reads, lot| {
+    .bind_row_producer::<Weigh>(move |reads, lot, _| {
         let crates = reads.read_field(lot, Lot::CRATES)?;
         let armed = told.lock().unwrap().clone();
         if let Some((caught, stop)) = armed {
@@ -347,7 +356,7 @@ fn a_settlement_helper_can_share_its_producers_work() {
         RamMedia::new(&RamDisk::new()),
         config().workers(policy),
     )
-    .bind_producer::<Weigh>(move |reads, lot| {
+    .bind_row_producer::<Weigh>(move |reads, lot, _| {
         let crates = reads.read_field(lot, Lot::CRATES)?;
         // Neither side can consume both ready lots. The wave may
         // also include other nodes, so both lots can be on helpers.
@@ -391,21 +400,37 @@ fn a_settlement_helper_can_share_its_producers_work() {
     assert_ne!(threads[0], threads[1]);
 }
 
-#[test]
-fn a_captured_pin_on_a_nested_settlement_helper_refuses_the_write() {
-    use std::sync::{OnceLock, Weak};
+#[derive(Default)]
+struct Capture {
+    pin: std::sync::OnceLock<std::sync::Weak<worth_query_host::ReadHead<Freight>>>,
+    helper_refusals: Mutex<Vec<bool>>,
+}
+
+impl Capture {
+    fn assert_helpers_confined(&self) {
+        let mut refusals = self.helper_refusals.lock().unwrap();
+        assert!(
+            !refusals.is_empty(),
+            "no helper attempted the captured read"
+        );
+        assert!(refusals.iter().all(|&refused| refused), "{refusals:?}");
+        refusals.clear();
+    }
+}
+
+fn capturing_session() -> (Session<Freight>, Arc<Capture>) {
+    use std::sync::Weak;
     use std::thread;
-    use worth_query_host::ReadHead;
-    let capture = Arc::new(OnceLock::<Weak<ReadHead<Freight>>>::new());
+    let capture = Arc::new(Capture::default());
     let outer = capture.clone();
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
     let home = worth_query_open::HomeBuilder::<Freight>::new(
         RamMedia::new(&RamDisk::new()),
         config().workers(policy),
     )
-    .bind_producer::<Weigh>(move |reads, lot| {
+    .bind_row_producer::<Weigh>(move |reads, lot, rows| {
         let crates = reads.read_field(lot, Lot::CRATES)?;
-        if let Some(pin) = outer.get().and_then(Weak::upgrade) {
+        if let Some(pin) = outer.pin.get().and_then(Weak::upgrade) {
             let parent = thread::current().id();
             reads.with_work(|_, work| {
                 // A pooled caller can otherwise claim all four items before a
@@ -415,7 +440,8 @@ fn a_captured_pin_on_a_nested_settlement_helper_refuses_the_write() {
                 let helpers = work.map_ordered(&[1, 2, 3, 4], |_, &item| {
                     let helper = thread::current().id() != parent;
                     if helper {
-                        let _ = pin.query(Lots);
+                        let refused = matches!(pin.query(Lots), Err(err) if err.code() == "HOST_UNCONFINED_READ");
+                        outer.helper_refusals.lock().unwrap().push(refused);
                         *arrived.lock().unwrap() = true;
                         ready.notify_one();
                     } else if item == 1 {
@@ -433,6 +459,7 @@ fn a_captured_pin_on_a_nested_settlement_helper_refuses_the_write() {
                 Ok(())
             })?;
         }
+        rows.put(Ordinal(0), NewWeight { mass: crates })?;
         Ok(crates)
     })
     .bind_recipe::<Manifest>(|_, _| panic!("unexpected question"))
@@ -440,10 +467,17 @@ fn a_captured_pin_on_a_nested_settlement_helper_refuses_the_write() {
     .unwrap()
     .0;
     let session = home.session(principal(&home, "keeper", EDITOR)).unwrap();
+    (session, capture)
+}
+
+#[test]
+fn a_captured_pin_on_a_nested_settlement_helper_refuses_the_write() {
+    let (session, capture) = capturing_session();
     let pin = Arc::new(session.pin().unwrap());
-    assert!(capture.set(Arc::downgrade(&pin)).is_ok());
+    assert!(capture.pin.set(Arc::downgrade(&pin)).is_ok());
     let load = || session.act(LoadLot { code: 1, crates: 2 });
     let error = load().unwrap_err();
+    capture.assert_helpers_confined();
     assert!(
         matches!(
             worth_query_runtime::error_inner(&error),
@@ -457,4 +491,46 @@ fn a_captured_pin_on_a_nested_settlement_helper_refuses_the_write() {
     assert_eq!(session.pin().unwrap().commit(), pin.commit());
     drop(pin);
     load().unwrap();
+}
+
+#[test]
+fn historical_settlement_confines_helpers_and_never_caches_a_failed_graph() {
+    use worth_query_ops::{CausalBudget, ReadHeadOpsExt};
+
+    let (session, capture) = capturing_session();
+    let lot = session.act(LoadLot { code: 1, crates: 2 }).unwrap();
+    let past = session.pin().unwrap().commit();
+    session.act(LoadLot { code: 2, crates: 3 }).unwrap();
+    let current = Arc::new(session.pin().unwrap());
+    let head = current.commit();
+    assert_ne!(head, past);
+    let history = session
+        .pin_at(worth_query_host::PinTarget::Commit(past))
+        .unwrap();
+    let impact = || {
+        history.impact(
+            lot,
+            Lot::CRATES,
+            CausalBudget {
+                max_depth: 4,
+                max_nodes: 8,
+            },
+        )
+    };
+
+    current.query(Lots).unwrap();
+    assert!(capture.pin.set(Arc::downgrade(&current)).is_ok());
+    // Only the private reconstruction can now run Weigh. A caught refusal
+    // leaves an incomplete graph, so the same selection must try again.
+    for _ in 0..2 {
+        impact().unwrap();
+        capture.assert_helpers_confined();
+    }
+    drop(current);
+    assert!(impact()
+        .unwrap()
+        .derived
+        .iter()
+        .any(|(_, field)| *field == Weight::MASS.id()));
+    assert_eq!(session.pin().unwrap().commit(), head);
 }

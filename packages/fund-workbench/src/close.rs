@@ -3,13 +3,8 @@
 //! durable answers and the quote through publication.
 use crate::{Book, DealerQuote, FundProgram, Hedge, RiskLimitCheck, RiskRefusal, Scenario, VarRun};
 use std::num::NonZeroU8;
-use worth_query_decl::*;
-use worth_query_host::{
-    ChargedBytes,
-    Demanded::{self, Refused},
-    Draft, Error, IdempotencyKey, Plan, Reads, ReviewedHead, Session, Work,
-};
-use worth_query_open::{AnswerRejection, UploadedParts};
+use worth::prelude::Demanded::Refused;
+use worth::prelude::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
 #[worth(name = "fund.period_state")]
@@ -19,7 +14,7 @@ pub enum PeriodState {
     Closed = 2,
 }
 
-#[worth_query_decl::entity(name = "fund.period", frozen_when(STATE = PeriodState::Closed))]
+#[entity(name = "fund.period", frozen_when(STATE = PeriodState::Closed))]
 pub struct AccountingPeriod {
     pub name: Label<64>,
     #[worth(written_by(CloseAccountingPeriod), initial = PeriodState::Open)]
@@ -56,12 +51,12 @@ pub struct SignoffBasis {
     pub expires_at: Timestamp,
 }
 
-#[worth_query_host::read(program = FundProgram, name = "fund.period_fx")]
-pub fn period_fx(r: &Reads, period: EntityRef<AccountingPeriod>) -> worth_query_host::Answer<i64> {
+#[read(program = FundProgram, name = "fund.period_fx")]
+pub fn period_fx(r: &Reads, period: EntityRef<AccountingPeriod>) -> Answer<i64> {
     r.at(period).quote()?.fx_micros()
 }
 
-#[worth_query_host::question(name = "fund.signoff",about=AccountingPeriod,
+#[question(name = "fund.signoff",about=AccountingPeriod,
     answered_by=person(row=RiskSignoff,name="fund.risk_signoff",field=period,value=bool))]
 pub fn signoff_question(
     r: &Reads<'_, FundProgram, SignoffQuestion>,
@@ -87,7 +82,7 @@ pub fn signoff_question(
     })
 }
 
-#[worth_query_host::admit(for = RiskSignoff)]
+#[admit(for = RiskSignoff)]
 pub fn admit_risk_signoff(
     _: &SignoffBasis,
     approved: &bool,
@@ -111,11 +106,8 @@ pub struct CloseCase {
     #[worth(valid_until)]
     pub expiry: Timestamp,
 }
-#[worth_query_host::read(program=FundProgram,name="fund.close_case_of")]
-pub fn close_case_of(
-    r: &Reads,
-    period: EntityRef<AccountingPeriod>,
-) -> worth_query_host::Answer<CloseCase> {
+#[read(program=FundProgram,name="fund.close_case_of")]
+pub fn close_case_of(r: &Reads, period: EntityRef<AccountingPeriod>) -> Answer<CloseCase> {
     let p = r.at(period);
     let quote = p.quote()?;
     Ok(CloseCase {
@@ -137,6 +129,20 @@ fn blocked() -> Error {
         "fund.close",
         "An open period requires current, matching evidence and a passing limit check",
     )
+}
+
+// Each approval stage must bind its attempt to both the current run and
+// the quote's expiry field. Publication checks the evidence from these reads.
+fn require_close_evidence<A>(
+    d: &mut Draft<'_, FundProgram, A>,
+    run: EntityRef<VarRun>,
+    quote: EntityRef<DealerQuote>,
+) -> Result<(), Error> {
+    let _current_run = d.read_answer(run)?;
+    let _quote_deadline = d
+        .read_field(quote, DealerQuote::EXPIRES_AT)?
+        .ok_or_else(blocked)?;
+    Ok(())
 }
 
 pub fn request_signoff(
@@ -162,9 +168,9 @@ pub fn close_period(
     s.execute(plan, None)
 }
 
-#[worth_query_decl::part()]
+#[part()]
 impl PeriodActions {
-    #[worth_query_host::action(
+    #[action(
     as = BeginPeriod,
     name = "fund.begin_period",
     subject = run,
@@ -176,12 +182,11 @@ impl PeriodActions {
         quote: EntityRef<DealerQuote>,
         name: Label<64>,
     ) -> Result<EntityRef<AccountingPeriod>, Error> {
-        d.read_answer(run)?;
-        d.read_field(quote, DealerQuote::EXPIRES_AT)?;
+        require_close_evidence(d, run, quote)?;
         d.insert(NewAccountingPeriod { name, run, quote })
     }
 
-    #[worth_query_host::action(
+    #[action(
     name = "fund.rename",
     subject = period,
     writes(AccountingPeriod::NAME)
@@ -194,7 +199,7 @@ impl PeriodActions {
         d.set(period, AccountingPeriod::NAME, name)
     }
 
-    #[worth_query_host::action(
+    #[action(
     as = RequestSignoff,
     name = "fund.request_signoff",
     subject = period,
@@ -208,12 +213,11 @@ impl PeriodActions {
         if p.state != PeriodState::Open {
             return Err(blocked());
         }
-        d.read_answer(p.run)?;
-        d.read_field(p.quote, DealerQuote::EXPIRES_AT)?;
+        require_close_evidence(d, p.run, p.quote)?;
         d.ask::<SignoffQuestion>(period)
     }
 
-    #[worth_query_host::action(
+    #[action(
     name = "fund.record_signoff",
     basis = reviewed,
     subject = signoff,
@@ -230,12 +234,11 @@ impl PeriodActions {
         if p.state != PeriodState::Open {
             return Err(blocked());
         }
-        d.read_answer(p.run)?;
-        d.read_field(p.quote, DealerQuote::EXPIRES_AT)?;
+        require_close_evidence(d, p.run, p.quote)?;
         d.answer(signoff, true)
     }
 
-    #[worth_query_host::action(
+    #[action(
     name = "fund.close",
     subject = period,
     writes(AccountingPeriod::STATE),
@@ -253,7 +256,7 @@ impl PeriodActions {
         {
             return Err(blocked());
         }
-        d.read_answer(p.run)?;
+        require_close_evidence(d, p.run, p.quote)?;
         let scenario = d.read_field(p.run, VarRun::SCENARIO)?.ok_or_else(blocked)?;
         let book = d
             .read_field(scenario, Scenario::BOOK)?
@@ -262,7 +265,6 @@ impl PeriodActions {
         if d.read_field(p.quote, DealerQuote::DESK)? != Some(desk) {
             return Err(blocked());
         }
-        d.read_field(p.quote, DealerQuote::EXPIRES_AT)?;
         d.unbroken(Hedge::TARGET_LOT, desk)?;
         d.set(period, AccountingPeriod::STATE, PeriodState::Closed)
     }

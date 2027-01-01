@@ -128,9 +128,7 @@ dependencies = [
 name = "bank-program"
 version = "0.1.0"
 dependencies = [
- "worth-query-decl",
- "worth-query-host",
- "worth-query-ops",
+ "worth",
 ]
 
 [[package]]
@@ -244,15 +242,12 @@ name = "cad-graph-court"
 version = "0.1.0"
 dependencies = [
  "sha2",
+ "worth",
  "worth-authz",
  "worth-exec",
  "worth-home",
  "worth-id",
  "worth-ptree",
- "worth-query-decl",
- "worth-query-host",
- "worth-query-open",
- "worth-query-ops",
  "worth-relational",
  "worth-signal",
  "worth-store",
@@ -686,13 +681,7 @@ checksum = "42703706b716c37f96a77aea830392ad231f44c9e9a67872fa5548707e11b11c"
 name = "fund-workbench"
 version = "0.1.0"
 dependencies = [
- "worth-http",
- "worth-jobs",
- "worth-query-decl",
- "worth-query-host",
- "worth-query-open",
- "worth-query-ops",
- "worth-sso",
+ "worth",
 ]
 
 [[package]]
@@ -1971,6 +1960,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
+name = "worth"
+version = "0.1.0"
+dependencies = [
+ "worth-devtools",
+ "worth-http",
+ "worth-jobs",
+ "worth-query-decl",
+ "worth-query-host",
+ "worth-query-open",
+ "worth-query-ops",
+ "worth-sso",
+]
+
+[[package]]
 name = "worth-authz"
 version = "0.1.0"
 dependencies = [
@@ -2341,14 +2344,7 @@ dependencies = [
  "mio",
  "rcgen",
  "rustls",
- "worth-devtools",
- "worth-http",
- "worth-jobs",
- "worth-query-decl",
- "worth-query-host",
- "worth-query-open",
- "worth-query-ops",
- "worth-sso",
+ "worth",
 ]
 
 [[package]]

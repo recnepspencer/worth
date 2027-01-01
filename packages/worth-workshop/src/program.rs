@@ -1,14 +1,9 @@
 //! Orders and their lines occupy distinct declared disclosure scopes.
-use worth_jobs::{
+use worth::prelude::*;
+use worth::worker::{
     AppendWebhook, ExternalCursor, InboxDelivery, JobAuthority, JobDispatch, JobDispatcher, JobId,
     JobRun, PluginRecord, WebhookInbox, WebhookReply,
 };
-use worth_query_decl::{
-    worth_program, BoundedString, BoundedVec, BranchAuthorization, EntityId, EntityRef, ExactSum,
-    Label, Principal, PurposeId, RebacPolicy, WorthBinaryValue, WorthFold, WorthRelation,
-    WorthScalar,
-};
-use worth_query_host::{Draft, GrantTarget, RefusalKind};
 
 use crate::erp::{
     AdmitAck, ErpActions, ErpHandoff, ErpPrices, ErpShipments, ErpSync, ShipmentUpdate,
@@ -50,7 +45,7 @@ pub struct Sku(BoundedString<32>);
 
 /// A purchase order. Its budget and internal note are sensitive: neither
 /// plugin, nor anyone without `ReadSensitive` on the orders, reads them.
-#[worth_query_decl::entity(
+#[entity(
     name = "workshop.purchase_order",
     key(number),
     placed_in = "workshop.orders"
@@ -73,7 +68,7 @@ pub struct PurchaseOrder {
 /// One line of an order. `approved_unit_price_cents` is the price its
 /// buyer last stood behind: set when the buyer drafts the line, and from
 /// then on only by [`AcceptPrice`]. `MAIN`'s gate lands no other price.
-#[worth_query_decl::entity(
+#[entity(
     name = "workshop.po_line",
     key(number, line),
     placed_in = "workshop.lines",
@@ -93,34 +88,24 @@ pub struct PoLine {
     pub line_total_cents: i64,
 }
 
-/// The draft fixes line order. An order reader may see the link even
-/// when a line grant withholds its target.
-#[derive(WorthRelation)]
-#[worth(name="workshop.next_line", from=PoLine, to=PoLine, acyclic, cross_context)]
-pub struct NextLine;
+/// The reduction covers every line linked to the order, including lines
+/// outside the reader's grants. Only a whole group may be priced.
+#[derive(WorthReduction)]
+#[worth(name = "workshop.order_units", totals(PoLine::QUANTITY by po), summary = ExactSum<i64>)]
+pub struct OrderUnits;
 
-#[derive(WorthFold)]
-#[worth(name="workshop.order_total", along=NextLine,
-    node(PoLine::QUANTITY, PoLine::UNIT_PRICE_CENTS), summary=ExactSum<i64>,
-    withheld_targets="an order cannot be priced from a partial list of lines")]
-pub struct OrderTotal;
-impl worth_query_ops::FoldLaw for OrderTotal {
-    fn node(line: OrderTotalNode) -> ExactSum<i64> {
-        // The required line_total_cents formula checks this product at commit.
-        ExactSum::of(line.quantity * line.unit_price_cents)
-    }
-}
-
-#[worth_query_decl::listing(name = "workshop.purchase_orders", from = PurchaseOrder, ability = Read, order_by(number))]
+#[listing(name = "workshop.purchase_orders", from = PurchaseOrder, ability = Read, order_by(number))]
 pub struct PurchaseOrders;
 
-#[worth_query_decl::listing(name = "workshop.po_lines", from = PoLine, ability = Read, order_by(line))]
+#[listing(name = "workshop.po_lines", from = PoLine, ability = Read, order_by(line))]
 pub struct PoLines;
 
 /// One drafted line input passed to [`DraftOrder`].
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
 #[worth(name = "workshop.draft_line")]
 pub struct DraftLine {
+    /// The source order's line number, which may have gaps.
+    pub line: u64,
     pub sku: Sku,
     pub quantity: i64,
     pub unit_price_cents: i64,
@@ -163,13 +148,12 @@ impl SubmitAuthority {
 }
 
 /// The [`ErpSync`]s a reader may see, each for the order it is about.
-#[worth_query_decl::listing(name = "workshop.erp_syncs", from = ErpSync, ability = Read, order_by(po))]
+#[listing(name = "workshop.erp_syncs", from = ErpSync, ability = Read, order_by(po))]
 pub struct ErpSyncs;
 
-#[worth_query_decl::part(
+#[part(
     entities(PurchaseOrder, PoLine, ErpSync),
-    relations(NextLine),
-    folds(OrderTotal),
+    reductions(OrderUnits),
     queries(PurchaseOrders, PoLines, ErpSyncs),
     questions(
         ErpHandoff,
@@ -182,7 +166,7 @@ pub struct ErpSyncs;
 )]
 impl Orders {
     /// The buyer submits an order: its status and its ERP sync, one commit.
-    #[worth_query_host::action(
+    #[action(
     name = "workshop.submit_order",
     subject = order,
     writes(PurchaseOrder::ERP_STATUS, ErpHandoff),
@@ -195,7 +179,7 @@ impl Orders {
     ) -> Result<JobId, Error> {
         match d.read_field(order, PurchaseOrder::ERP_STATUS) {
             Ok(Some(ERP_DRAFT)) => {}
-            Ok(Some(_)) => return Err(worth_jobs::Error::JobExists.into()),
+            Ok(Some(_)) => return Err(worth::worker::Error::JobExists.into()),
             Ok(None) => return Err(Error::UnknownOrder(number)),
             Err(e) if e.kind() == RefusalKind::NotFound => return Err(Error::UnknownOrder(number)),
             Err(e) => return Err(e.into()),
@@ -206,7 +190,7 @@ impl Orders {
     }
 
     /// The buyer stands behind a line's price: a WebAuthn step-up, spent once.
-    #[worth_query_host::action(
+    #[action(
     name = "workshop.accept_price",
     basis = reviewed,
     subject = line,
@@ -217,12 +201,12 @@ impl Orders {
         d: &mut Draft<'_, Workshop, AcceptPrice>,
         line: EntityRef<PoLine>,
         price: i64,
-    ) -> Result<(), worth_query_host::Error> {
+    ) -> Result<(), worth::prelude::Error> {
         d.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, price)
     }
 
     /// The buyer revises a line's quantity.
-    #[worth_query_host::action(
+    #[action(
     name = "workshop.revise_quantity",
     subject = line,
     writes(PoLine::QUANTITY)
@@ -231,16 +215,13 @@ impl Orders {
         d: &mut Draft<'_, Workshop, ReviseQuantity>,
         line: EntityRef<PoLine>,
         quantity: i64,
-    ) -> Result<(), worth_query_host::Error> {
+    ) -> Result<(), worth::prelude::Error> {
         d.set(line, PoLine::QUANTITY, quantity)
     }
 
     /// The buyer drafts an order with its lines, each approved at the price
     /// it is drafted at. Only a writer of [`PoLine::scope`] inserts a line.
-    #[worth_query_host::action(
-        name = "workshop.draft_order",
-        writes(PurchaseOrder, PoLine, NextLine)
-    )]
+    #[action(name = "workshop.draft_order", writes(PurchaseOrder, PoLine))]
     pub fn draft_order(
         d: &mut Draft<'_, Orders, DraftOrder>,
         number: u64,
@@ -256,28 +237,22 @@ impl Orders {
             internal_note,
         })?;
 
-        let mut previous = None;
-        for (line, new) in (1_u64..).zip(lines.as_slice().iter().cloned()) {
-            let current = d.insert(NewPoLine {
+        for new in lines.as_slice().iter().cloned() {
+            d.insert(NewPoLine {
                 po,
                 number,
-                line,
+                line: new.line,
                 sku: new.sku,
                 quantity: new.quantity,
                 unit_price_cents: new.unit_price_cents,
                 approved_unit_price_cents: new.unit_price_cents,
             })?;
-            if let Some(prior) = previous {
-                d.in_scope(PurchaseOrder::scope())
-                    .relate::<NextLine>(prior, current)?;
-            }
-            previous = Some(current);
         }
         Ok(())
     }
 }
 
-worth_program! {
+program! {
     pub struct Workshop;
     name: "workshop",
     version: 1,

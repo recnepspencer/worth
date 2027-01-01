@@ -20,9 +20,26 @@ use super::follows::check_gate;
 use super::governance::require_declared;
 use crate::decl::ApprovalRule;
 use crate::decl::ApprovalTrigger;
-use crate::invariant::BranchPolicyDecl;
+use crate::invariant::{
+    AllFollows, BranchPolicyDecl, PolicyGate, ReferenceScope, WorthReferenceGate,
+};
 use crate::names::check_name;
 use crate::{decl::EntityDecl, decl::ManualCondition, row::FieldDecl, Error};
+
+impl super::ProgramParts {
+    /// Install the action gate once across all imported parts, even when
+    /// no branch has elected to enforce it on every movement.
+    pub fn installed_policies(&self) -> impl Iterator<Item = &BranchPolicyDecl> {
+        const AUTOMATIC: BranchPolicyDecl =
+            BranchPolicyDecl::new("worth.follow_references", &[AllFollows::GATE], &[]);
+        let mut gates = self.policies.iter().flat_map(BranchPolicyDecl::gates);
+        let needed = gates
+            .clone()
+            .any(|g| matches!(g.reference, ReferenceScope::Field(..)))
+            && !gates.any(|g| g.reference == ReferenceScope::AllFollows);
+        self.policies.iter().chain(needed.then_some(&AUTOMATIC))
+    }
+}
 
 /// Checks every policy, every branch rule's policy and every manual field.
 pub(super) fn check_policies(
@@ -48,7 +65,7 @@ pub(super) fn check_policies(
             }
         }
     }
-    for policy in parts.policies {
+    for policy in parts.installed_policies() {
         check_name(policy.name())?;
         if !names.insert(policy.name()) {
             return Err(Error::DuplicateName {
@@ -63,6 +80,7 @@ pub(super) fn check_policies(
         }
         check_policy(catalog, declared, policy, expressions)?;
     }
+    compile_references(catalog, expressions)?;
     for rule in parts.branches {
         if let Some(policy) = rule.policy_name()
             && !names.contains(policy)
@@ -113,6 +131,81 @@ pub(super) fn check_policies(
     Ok(())
 }
 
+/// The engine identifies a scoped request by gate digest alone. Resolve
+/// each identity once after composing parts, so policy order cannot change
+/// the obligations of either the scoped action or the branch gate.
+fn compile_references(
+    catalog: &Catalog<'_>,
+    expressions: &mut super::assembled::Expressions,
+) -> Result<(), Error> {
+    let gates = catalog
+        .parts
+        .installed_policies()
+        .flat_map(BranchPolicyDecl::gates);
+    let mut references = BTreeMap::new();
+    for gate in gates.filter(|g| g.subject().is_none()) {
+        let binding = (gate.name(), gate.reference);
+        if references
+            .insert(gate.id(), binding)
+            .is_some_and(|prior| prior != binding)
+        {
+            return Err(Error::invalid(
+                gate.name(),
+                "conflicting reference gate identity",
+            ));
+        }
+    }
+    let mut follows = Vec::new();
+    let mut aggregate = None;
+    for (name, scope) in references.into_values() {
+        match scope {
+            ReferenceScope::Field(row, position) => {
+                let entity = catalog.entity(name, row)?;
+                let index = usize::from(position);
+                let pick = entity.field_decls().get(index).and_then(FieldDecl::pick);
+                if !matches!(pick, Some((_, crate::row::OnBroken::Block(gate), _)) if gate == name)
+                {
+                    return Err(Error::invalid(
+                        name,
+                        "expected the field's generated reference gate",
+                    ));
+                }
+                let field = (entity.table(), index);
+                follows.push(field);
+                expressions.references.insert(name, vec![field]);
+            }
+            ReferenceScope::Named => {
+                let mut fields = Vec::new();
+                for entity in catalog.parts.entities {
+                    for (index, field) in entity.field_decls().iter().enumerate() {
+                        if let Some((_, policy, _)) = field.pick()
+                            && !matches!(policy, crate::row::OnBroken::Block(other) if other != name)
+                        {
+                            fields.push((entity.table(), index));
+                        }
+                    }
+                }
+                fields.sort_unstable();
+                expressions.references.insert(name, fields);
+            }
+            ReferenceScope::AllFollows => {
+                if name != AllFollows::NAME {
+                    return Err(Error::invalid(
+                        name,
+                        "expected the built-in AllFollows gate",
+                    ));
+                }
+                aggregate = Some(name);
+            }
+        }
+    }
+    if let Some(name) = aggregate {
+        follows.sort_unstable();
+        expressions.references.insert(name, follows);
+    }
+    Ok(())
+}
+
 fn check_policy(
     catalog: &Catalog<'_>,
     declared: Rights,
@@ -141,21 +234,6 @@ fn check_policy(
                     "reference gates cannot be bypassed",
                 ));
             }
-            let mut fields = Vec::new();
-            for entity in catalog.parts.entities {
-                for (index, field) in entity.field_decls().iter().enumerate() {
-                    if let Some((_, policy, _)) = field.pick()
-                        && gate.reference_field.is_none_or(|(name, i)| {
-                            name == entity.name() && usize::from(i) == index
-                        })
-                        && !matches!(policy, crate::row::OnBroken::Block(other) if other != gate.name())
-                    {
-                        fields.push((entity.table(), index));
-                    }
-                }
-            }
-            fields.sort_unstable();
-            expressions.references.insert(gate.name(), fields);
             continue;
         };
         let entity = catalog.entity(gate.name(), subject.name())?;

@@ -50,3 +50,16 @@ verus_fn! {
         !own_opening && !ran_here
     }
 }
+
+verus_fn! {
+    /// Only a genuine directory miss can justify absence without proof
+    /// of co-disclosure. The caller latches a refusal before reading data.
+    pub(crate) fn outside_class(present: bool, disclosed: bool) -> (refuse: bool);
+    ensures {
+        present && !disclosed ==> refuse,
+        !present || disclosed ==> !refuse,
+    }
+    body {
+        present && !disclosed
+    }
+}

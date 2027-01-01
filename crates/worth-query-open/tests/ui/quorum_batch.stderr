@@ -1,14 +1,14 @@
 error[E0277]: `Adjust` needs `QuorumApproval`. Run it separately from the batch
-  --> crates/worth-query-open/tests/ui/quorum_batch.rs:22:72
+  --> crates/worth-query-open/tests/ui/quorum_batch.rs:23:36
    |
-22 |     let _: worth_query_host::Batch<Banking> = worth_query_host::batch![input];
-   |                                               -------------------------^^^^^-
-   |                                               |                        |
-   |                                               |                        remove `Adjust` from this batch
-   |                                               required by a bound introduced by this call
+23 |     let _: Batch<Banking> = batch![input];
+   |                             -------^^^^^-
+   |                             |      |
+   |                             |      remove `Adjust` from this batch
+   |                             required by a bound introduced by this call
    |
    = help: the trait `Batchable<Adjust>` is not implemented for `QuorumApproval`
-note: required by a bound in `Batch::<P>::push`
+note: required by a bound in `worth::prelude::Batch::<P>::push`
   --> crates/worth-query-host/src/write/batch.rs:49:23
    |
 46 |     pub fn push<A>(&mut self, action: A)

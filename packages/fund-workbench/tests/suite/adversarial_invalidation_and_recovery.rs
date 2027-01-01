@@ -4,11 +4,10 @@ use super::{
 };
 use fund_workbench::*;
 use std::{num::NonZeroUsize, time::Duration};
-use worth_jobs::{Error as JobError, JobStatus, ReadPin};
-use worth_query_decl::{EntityRef, Label, Reply, SpatialBox, Timestamp};
-use worth_query_host::{Accepted, DisplayFrame, DisplayQuestion, Home, JobEnd, Standing};
-use worth_query_open::MemoBudget;
-use worth_query_ops::{CancellationSource, OpsHome, ReadHeadOpsExt};
+use worth::open::MemoBudget;
+use worth::ops::{CancellationSource, OpsHome, ReadHeadOpsExt};
+use worth::prelude::*;
+use worth::worker::{Error as JobError, JobStatus, ReadPin};
 
 pub(super) fn evict(
     h: &Home<FundProgram>,
@@ -166,7 +165,7 @@ fn crash_after_upload_fences_the_old_worker_and_reuses_settlement_on_cold_open()
     })?;
     assert!(
         !output.status.success()
-            && String::from_utf8_lossy(&output.stderr).contains(worth_jobs::COMPLETE_PATH)
+            && String::from_utf8_lossy(&output.stderr).contains(worth::worker::COMPLETE_PATH)
     );
     let s = reopened.jobs.home().session(who)?;
     assert!(matches!(s.pin()?.standing(run)?, Some(Standing::Open)));
@@ -280,9 +279,7 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
         Ok([a - x, b - y, c - z])
     };
     assert_eq!(ask()?, [1, 1, 1]);
-    s.batch(worth_query_host::batch![
-        DealerQuote::edit(q).fx_micros(1_200_001)
-    ])?;
+    s.batch(batch![DealerQuote::edit(q).fx_micros(1_200_001)])?;
     assert_eq!(ask()?, [1, 0, 0]);
     let mut c = Custody::open(&h, &mut None)?;
     let (run, _, frame) = c.dispatch(&s, &user(&h, "agent", true)?, scenario(&s, &m, 1000, 10)?)?;
@@ -326,7 +323,7 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
     let refusal = close_period(&s, &plan).err().ok_or("expired close")?;
     assert_eq!(refusal.spec().code, "REL_STALE_PLAN", "{refusal:?}");
     assert_eq!(s.pin()?.row(period)?.state, PeriodState::Open);
-    s.batch(worth_query_host::batch![
+    s.batch(batch![
         DealerQuote::edit(q).expires_at(Timestamp::from_unix_micros(18_000_000))
     ])?;
     assert!(close_period(&s, &plan).is_err());
@@ -358,14 +355,9 @@ fn breaking_risk_limit_check_after_signoff_refuses_close_period_deterministicall
     // Breach RiskLimitCheck by lowering Book::LIMIT_CENTS below 2_000 (which
     // VarQuestion, BookExposure, and CloseCaseOf do not read) so p.run stays
     // Standing::Current and the approval plan stays valid.
-    s.batch(worth_query_host::batch![
-        Book::edit(m.book).limit_cents(1_000)
-    ])?;
+    s.batch(batch![Book::edit(m.book).limit_cents(1_000)])?;
     let pin = s.pin()?;
-    assert_eq!(
-        pin.check::<RiskLimitCheck>(m.book)?,
-        worth_query_ops::CheckVerdict::Fail
-    );
+    assert_eq!(pin.check::<RiskLimitCheck>(m.book)?, CheckVerdict::Fail);
     assert!(matches!(pin.standing(run)?, Some(Standing::Current { .. })));
     assert!(matches!(
         pin.standing(signoff)?,
@@ -389,7 +381,7 @@ fn breaking_risk_limit_check_after_signoff_refuses_close_period_deterministicall
 
 #[test]
 fn invalid_fx_declines_before_reading_the_run_scenario_or_book() -> Result {
-    use worth_query_host::{FieldSelection, RecordedRead};
+    use worth::prelude::{FieldSelection, RecordedRead};
     let disk = Disk::new("invalid-fx")?;
     let h = disk.open(Default::default())?;
     let s = user(&h, "desk", true)?;

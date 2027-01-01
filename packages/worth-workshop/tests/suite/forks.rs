@@ -7,9 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use worth_workshop::PurchaseOrder;
 
-use worth_jobs::{Error, JobHost, LeasedJob, PluginHost};
-use worth_query_host::HomeId;
-use worth_query_open::{RamDisk, RamMedia};
+use worth::open::{RamDisk, RamMedia};
+use worth::prelude::*;
+use worth::worker::{Error, JobHost, LeasedJob, PluginHost};
 use worth_workshop::{SyncPurchaseOrderToErp, Workshop, SYNC_LEASE};
 
 use super::desk_world::{config, order, Test, World, ORDER};
@@ -38,7 +38,7 @@ fn an_environment_fork_dispatches_nothing_and_refuses_production_leases() -> Tes
     let mut fork_worker = PluginHost::serve_jobs::<Workshop, SyncPurchaseOrderToErp>(
         &jobs,
         id,
-        worth_query_ops::HomeWorkerBuilder::new(&fork),
+        worth::ops::HomeWorkerBuilder::new(&fork),
         deliver,
     )?
     .build()?;
@@ -86,8 +86,7 @@ fn an_environment_branch_asks_for_no_sync() -> Test {
     let w = World::open()?;
     w.draft(ORDER)?;
     let buyer = w.buyer_session()?;
-    let env =
-        worth_query_ops::OpsHome::new(w.desk.home()).fork_environment(&buyer, "env/what-if")?;
+    let env = worth::ops::OpsHome::new(w.desk.home()).fork_environment(&buyer, "env/what-if")?;
     buyer.branches().switch(env)?;
     let refused = worth_workshop::PurchaseDesk::submit(&buyer, ORDER, w.delegation);
     assert!(refused.is_err(), "{refused:?}");

@@ -21,7 +21,7 @@ impl SettlementBindings {
         } = registration;
         let name = decl.name();
         let mut inputs = decl.inputs();
-        self.admit(program, decl, subject, &inputs)?;
+        self.admit(decl, subject, &inputs)?;
         if !program.parts().producers.contains(decl) {
             return Err(Error::unsupported(
                 name,

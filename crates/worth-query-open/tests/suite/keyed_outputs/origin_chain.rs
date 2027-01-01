@@ -43,8 +43,18 @@ pub struct Build;
 #[repr(u8)]
 pub enum RouteOp {
     Seed = 1,
-    DeleteGenerator { generator: EntityRef<Generator> } = 2,
-    InsertGenerator { book: EntityRef<Book>, slot: u32 } = 3,
+    DeleteGenerator {
+        generator: EntityRef<Generator>,
+    } = 2,
+    InsertGenerator {
+        book: EntityRef<Book>,
+        slot: u32,
+    } = 3,
+    ReplaceAndRetire {
+        book: EntityRef<Book>,
+        slot: u32,
+        origin: EntityRef<Generator>,
+    } = 4,
 }
 
 #[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
@@ -75,6 +85,12 @@ pub fn edit(
         RouteOp::DeleteGenerator { generator } => d.delete(generator)?,
         RouteOp::InsertGenerator { book, slot } => {
             out.gens.try_push(d.insert(generator(book, slot))?)?;
+        }
+        RouteOp::ReplaceAndRetire { book, slot, origin } => {
+            let mut replacement = generator(book, slot);
+            replacement.substitute = Some(origin);
+            d.insert(replacement)?;
+            d.delete(origin)?;
         }
     }
     Ok(out)
@@ -167,6 +183,19 @@ fn every_hop_controls_disclosure_retirement_and_recreation() {
             "{refused:?}"
         );
         assert_eq!(before, s.pin().unwrap().commit());
+        // Visible at write time, retired before settlement. The producer
+        // must still reject this stale origin at every position in the key.
+        let stale = s
+            .act(Edit {
+                op: RouteOp::ReplaceAndRetire {
+                    book,
+                    slot: i as u32 + 1,
+                    origin: *id,
+                },
+            })
+            .unwrap_err();
+        assert_eq!(stale.code(), "HOST_PRODUCER_DEFECT", "{stale:?}");
+        assert_eq!(before, s.pin().unwrap().commit());
         s.act(Edit {
             op: RouteOp::DeleteGenerator { generator: *id },
         })
@@ -184,16 +213,16 @@ fn every_hop_controls_disclosure_retirement_and_recreation() {
             .gens[0];
         assert_ne!(*id, retired);
         assert!(s.pin().unwrap().get_row(old[0]).unwrap().is_none());
-        let stale = s.act(SetGeneratorSubstitute {
-            row: *id,
-            value: Some(retired),
-        });
-        assert!(
-            matches!(
-                stale,
-                Err(ref __e) if __e.code() == "HOST_PRODUCER_DEFECT"),
-            "{stale:?}"
-        );
+        // A fresh write naming an already retired row stops in the draft.
+        let before = s.pin().unwrap().commit();
+        let stale = s
+            .act(SetGeneratorSubstitute {
+                row: *id,
+                value: Some(retired),
+            })
+            .unwrap_err();
+        assert_eq!(stale.code(), "HOST_NOT_FOUND", "{stale:?}");
+        assert_eq!(before, s.pin().unwrap().commit());
     }
     assert!(seen.insert(items()[0]));
     let [a, b, c] = ids.map(|id| Hop(id, 7));

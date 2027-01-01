@@ -2,7 +2,7 @@
 //! `proofs/lean/WorthSignal/WorthSignal.lean` through settled pairs: which
 //! callbacks one edit runs, what they read, and what the pair then holds.
 use super::*;
-use worth_query_host::PairQuery;
+use worth::prelude::*;
 
 const MODEL: &str = include_str!("../../../../../proofs/lean/WorthSignal/WorthSignal.lean");
 
@@ -36,7 +36,7 @@ fn open(disk: &RamDisk, reads: &Reads) -> Home<CadPairProgram> {
         CursorKey::new([0xD1; 32]),
     );
     let Reads { decided, priced } = reads.clone();
-    worth_query_open::HomeBuilder::<CadPairProgram>::new(RamMedia::new(disk), config)
+    worth::open::HomeBuilder::<CadPairProgram>::new(RamMedia::new(disk), config)
         .bind_pair_producer::<CheckFit>(
             move |reads, _, right| {
                 let open = reads.read_field(right, PartnerPart::CLEARANCE_UM)?;
@@ -96,7 +96,7 @@ fn observe(
     let (decided, priced) = take();
     assert_eq!((decided.len(), priced.len()), (2, 2));
     let replayed = || {
-        let stats = worth_query_ops::OpsHome::new(&home)
+        let stats = worth::ops::OpsHome::new(&home)
             .diagnostics()
             .pair_stats::<CheckFit>();
         stats.replayed_sibling_reads

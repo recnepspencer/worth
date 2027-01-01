@@ -1,13 +1,22 @@
 //! Reference posture is checked for every persisted field, including edge payloads.
 use super::assemble::Catalog;
-use crate::{decl::RowScope, row::Posture, Error};
+use crate::{
+    decl::{ComponentDecl, ComponentJoin, GroupDecl, Read, RowScope},
+    invariant::ReferenceScope,
+    kernel::{weak_input, WeakInput},
+    row::Posture,
+    Error,
+};
 use std::collections::BTreeSet;
 use worth_value::GraphLaw;
 use worth_value::References;
 use worth_value::{DeleteRule, ValueKind};
 
-pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
-    check_inputs(catalog)?;
+pub(super) type ProducerRefs = BTreeSet<(&'static str, usize)>;
+
+pub(super) fn check(catalog: &Catalog<'_>) -> Result<ProducerRefs, Error> {
+    let (inputs, keys) = check_inputs(catalog)?;
+    let mut producer_refs = ProducerRefs::new();
     let mut bound = BTreeSet::new();
     for (&row, &fields) in &catalog.rows {
         let entity = catalog.entities.get(row).copied();
@@ -25,6 +34,23 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                 return Err(invalid(
                     "a public projection requires an open authored entity field",
                 ));
+            }
+            let slot = (row, index);
+            match weak_input(
+                matches!(field.posture, Posture::Weak(_)),
+                inputs.contains(&slot),
+                keys.contains(&slot),
+                shape.kind() == ValueKind::Entity,
+            ) {
+                WeakInput::Unused => {}
+                WeakInput::Guard => {
+                    producer_refs.insert(slot);
+                }
+                WeakInput::Opaque => {
+                    return Err(invalid(
+                        "a required producer can read a weak_ref only as a scalar entity reference",
+                    ))
+                }
             }
             let content = field.references();
             let valid = match (via == Some(index), field.posture) {
@@ -47,10 +73,12 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                         .policies
                         .iter()
                         .flat_map(|p| p.gates())
-                        .filter(|g| g.subject().is_none());
+                        .filter(|g| {
+                            g.subject().is_none() && g.reference != ReferenceScope::AllFollows
+                        });
                     match policy {
                         crate::row::OnBroken::Ask
-                            if !gates.any(|g| g.reference_field.is_none()) =>
+                            if !gates.any(|g| g.reference == ReferenceScope::Named) =>
                         {
                             return Err(invalid("on_broken = ask requires a reference gate"))
                         }
@@ -145,7 +173,7 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
             }
         }
     }
-    Ok(())
+    Ok(producer_refs)
 }
 
 fn admits_link(field: &crate::row::FieldDecl, relation: &crate::decl::RelationDecl) -> bool {
@@ -158,10 +186,84 @@ fn admits_link(field: &crate::row::FieldDecl, relation: &crate::decl::RelationDe
         && relation.on_delete() != DeleteRule::Detach
 }
 
-fn check_inputs(catalog: &Catalog<'_>) -> Result<(), Error> {
+/// Include authored inputs that determine the subject even when the callback
+/// never reads them. Group keys and component links are separate from the
+/// flattened manifest. Witnessed paths and pairs have their own disclosure contract.
+fn check_inputs(catalog: &Catalog<'_>) -> Result<(ProducerRefs, ProducerRefs), Error> {
     let parts = catalog.parts;
+    let mut fields = ProducerRefs::new();
+    let mut keys = ProducerRefs::new();
     for producer in parts.producers {
         let inputs = producer.inputs();
+        if let Some(subject) = producer.subject_entity() {
+            if let Some(&GroupDecl {
+                name: _,
+                owner: _,
+                fields: positions,
+                components,
+            }) = producer.group
+            {
+                keys.extend(
+                    positions
+                        .iter()
+                        .map(|&pos| (subject.name(), usize::from(pos))),
+                );
+                if let Some(ComponentDecl {
+                    prescribed: _,
+                    joins,
+                }) = components
+                {
+                    for &join in joins {
+                        match join {
+                            // Relation endpoints are admitted by the graph write.
+                            ComponentJoin::Relation(_) => {}
+                            ComponentJoin::Link {
+                                row,
+                                from,
+                                to,
+                                participates: _,
+                            } => {
+                                keys.extend([from, to].map(|pos| (row.name(), usize::from(pos))));
+                            }
+                        }
+                    }
+                }
+            }
+            for read in inputs.manifest {
+                let id = match read {
+                    Read::Field(id) | Read::Earlier(id) | Read::Departing(id) => id,
+                    Read::Linked(link) => link.field(),
+                    Read::Rank(_, owner) => owner,
+                    Read::Reduces(reduction) => {
+                        fields.extend(
+                            reduction
+                                .leaf
+                                .iter()
+                                .map(|&pos| (reduction.row.name(), usize::from(pos))),
+                        );
+                        continue;
+                    }
+                    // These reads add no authored reference slots. Membership
+                    // inputs are classified above and ProducerDecl::inputs
+                    // has already expanded included sets.
+                    Read::Outgoing(_)
+                    | Read::Incoming(_)
+                    | Read::Predecessor(_)
+                    | Read::Disputes(_)
+                    | Read::Reaches(_)
+                    | Read::Names(_)
+                    | Read::Probes(_)
+                    | Read::ProbesEarlier(_)
+                    | Read::Uses(..)
+                    | Read::UsesEarlier(..)
+                    | Read::Evaluates(_)
+                    | Read::Asks(_)
+                    | Read::Folds(_)
+                    | Read::Includes(_) => continue,
+                };
+                fields.insert((id.row(), id.index()));
+            }
+        }
         for input in &inputs.linked {
             let (out, field) = (input.relation(), input.field());
             let mut single = out.single_target() && inputs.rows.contains(&out.from());
@@ -202,5 +304,5 @@ fn check_inputs(catalog: &Catalog<'_>) -> Result<(), Error> {
             }
         }
     }
-    Ok(())
+    Ok((fields, keys))
 }

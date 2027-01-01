@@ -11,8 +11,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-worth-query-host = "0.1"
-worth-query-decl = "0.1"
+worth = "0.1"
 """
 
 

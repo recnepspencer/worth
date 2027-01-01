@@ -1,12 +1,12 @@
 //! `MAIN`'s price gate: a line lands on `MAIN` only in [`PoLine::scope`], and only
 //! at the price its buyer approved, by commit, merge or fast-forward alike.
-use worth_query_decl::{Landing, RefMove, ScopeRows, Violation, WorthBranch, WorthPolicy};
+use worth::prelude::*;
 
 use crate::program::PoLine;
 
 /// A line lands in [`PoLine::scope`], and a line whose price a movement sets lands
 /// at its approved price.
-#[worth_query_decl::gate(
+#[gate(
     name = "workshop.approved_prices",
     on = PoLine,
     scope = changed,

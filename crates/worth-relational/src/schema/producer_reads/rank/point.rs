@@ -80,8 +80,8 @@ impl DerivedReads<'_, '_> {
         Ok(None)
     }
 
-    /// A missing row and a withheld one must give the same answer,
-    /// including any refusal determined by the schema alone.
+    /// Check declaration order even for a miss. No live foreign row
+    /// may reach a rank check or supply a fallback value.
     pub(crate) fn read_placement(
         &mut self,
         entity: EntityId,
@@ -103,17 +103,10 @@ impl DerivedReads<'_, '_> {
         if let (Some(_), Some(writer)) = (self.position, output) {
             phase = self.point_level(writer, Observed::Aspect(writer))?;
             if phase.is_none() {
-                return if self.disclosed_with_subject(entity)? {
-                    self.placement(entity)
-                } else {
-                    Ok(None)
-                };
+                return self.class_placement(entity);
             }
         }
-        if !self.disclosed_with_subject(entity)? {
-            return Ok(None);
-        }
-        let Some(place) = self.placement(entity)? else {
+        let Some(place) = self.class_placement(entity)? else {
             return Ok(None);
         };
         self.check_rank(entity, place, phase)?;
@@ -121,15 +114,12 @@ impl DerivedReads<'_, '_> {
     }
 
     /// A strict point read cannot take the equal-rank exception even
-    /// when its field supplier has already settled. Withheld and missing
-    /// rows remain indistinguishable.
+    /// when its field supplier has already settled.
     pub fn require_earlier(&mut self, id: EntityId) -> Result<(), ProducerStop> {
         let Some(position) = self.position else {
             return Err(self.out_of_order());
         };
-        if self.disclosed_with_subject(id)?
-            && let Some(place) = self.placement(id)?
-        {
+        if let Some(place) = self.class_placement(id)? {
             self.check_rank(id, place, Some(position.level))?;
         }
         Ok(())

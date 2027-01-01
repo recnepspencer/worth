@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_host::PairQuery;
 
 #[test]
 fn four_supplier_cad_assembly_isolates_pair_settlement_and_disclosure_across_checkpoint() {
@@ -67,9 +66,7 @@ fn four_supplier_cad_assembly_isolates_pair_settlement_and_disclosure_across_che
     let (cold_users, (cold_anchor, cold_parts)) = setup(&cold_home);
     assert_eq!((warm_anchor, warm_parts), (cold_anchor, cold_parts));
 
-    worth_query_ops::OpsHome::new(&cold_home)
-        .checkpoint()
-        .unwrap();
+    worth::ops::OpsHome::new(&cold_home).checkpoint().unwrap();
     cold_home.close().unwrap();
     drop(cold_home);
     let cold_home = open_cad_pairs(&cold_disk, &cold_trace);
@@ -77,10 +74,10 @@ fn four_supplier_cad_assembly_isolates_pair_settlement_and_disclosure_across_che
     warm_trace.take();
     cold_trace.take();
 
-    let warm_before = worth_query_ops::OpsHome::new(&warm_home)
+    let warm_before = worth::ops::OpsHome::new(&warm_home)
         .diagnostics()
         .pair_stats::<CheckFit>();
-    let cold_before = worth_query_ops::OpsHome::new(&cold_home)
+    let cold_before = worth::ops::OpsHome::new(&cold_home)
         .diagnostics()
         .pair_stats::<CheckFit>();
     for (home, int_id, parts) in [
@@ -97,10 +94,10 @@ fn four_supplier_cad_assembly_isolates_pair_settlement_and_disclosure_across_che
         .unwrap();
     }
 
-    let warm_after = worth_query_ops::OpsHome::new(&warm_home)
+    let warm_after = worth::ops::OpsHome::new(&warm_home)
         .diagnostics()
         .pair_stats::<CheckFit>();
-    let cold_after = worth_query_ops::OpsHome::new(&cold_home)
+    let cold_after = worth::ops::OpsHome::new(&cold_home)
         .diagnostics()
         .pair_stats::<CheckFit>();
     assert_eq!(

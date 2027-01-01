@@ -14,12 +14,4 @@ test = false
 workspace = true
 
 [dependencies]
-worth-query-decl.workspace = true
-worth-query-host.workspace = true
-worth-query-open.workspace = true
-worth-query-ops.workspace = true
-worth-jobs.workspace = true
-worth-http = { workspace = true, features = ["http"] }
-
-[dev-dependencies]
-worth-sso.workspace = true
+worth = { workspace = true, features = ["worker"] }

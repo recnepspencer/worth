@@ -1,0 +1,29 @@
+[package]
+name = "worth"
+description = "The application API for WORTH."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[features]
+http = ["dep:worth-http", "worth-http/http"]
+worker = ["dep:worth-jobs", "dep:worth-sso", "http"]
+testing = ["dep:worth-devtools"]
+
+[dependencies]
+worth-query-decl.workspace = true
+worth-query-host.workspace = true
+worth-query-open.workspace = true
+worth-query-ops.workspace = true
+worth-http = { workspace = true, optional = true }
+worth-jobs = { workspace = true, optional = true }
+worth-sso = { workspace = true, optional = true }
+worth-devtools = { path = "../worth-devtools", optional = true }
+
+[lints]
+workspace = true

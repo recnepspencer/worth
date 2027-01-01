@@ -450,3 +450,17 @@ pub fn editor_home() -> (Home<Cad>, Session<Cad>) {
     let session = home.session(editor).expect("a session opens");
     (home, session)
 }
+
+#[track_caller]
+pub(crate) fn assert_outside_class(error: &worth_query_host::Error) {
+    assert!(
+        matches!(
+            worth_query_runtime::error_inner(error),
+            worth_query_runtime::ErrorInner::ProducerDefect {
+                defect: worth_relational::ProducerDefect::OutsideClass,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+}

@@ -12,6 +12,12 @@ mod suite {
     mod memo_writer_and_class_owners;
     mod merge_candidates;
     mod nested_confined_produce;
+    use worth::ops::{
+        CancellationSource, JobContext, MemoWriter, OpsHome, OpsPreviewExt, ReadHeadOpsExt,
+    };
+    use worth::platform::host::WorldRead;
+    use worth::platform::{Declares, NoRefusal, Producer, ProgramScope, QuestionSpec};
+    use worth::prelude::*;
     #[path = "../../../../crates/worth-query-open/tests/suite/question_job.rs"]
     mod one_job;
     mod passkey_device;

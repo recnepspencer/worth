@@ -5,8 +5,8 @@
 //! lease at the completion route and relays a signed shipment event; the
 //! pricing plugin relays a price change beyond tolerance to its own route.
 use http::HeaderMap;
-use worth_jobs::{JobCompletionReceipt, JobStatus, COMPLETE_PATH};
-use worth_query_decl::Timestamp;
+use worth::prelude::*;
+use worth::worker::{JobCompletionReceipt, JobStatus, COMPLETE_PATH};
 use worth_workshop::{
     access_token, ErpAck, ErpConnector, Error, PriceEvent, ShipmentEvent, SyncPurchaseOrderToErp,
     SyncRefused, BUYER_ORDERS_PATH, ERP_ORDERS_PATH, ERP_SUBMITTED, ERP_SYNCED, PRICES_PATH,
@@ -37,10 +37,7 @@ fn a_submitted_order_syncs_and_ships_over_post_quantum_loopback() -> Test {
     let world = session.at(session.pin()?.commit())?;
     let submitted = session.read(demand.clone())?;
     let mut follow = session.watch(demand.clone())?;
-    assert_eq!(
-        follow.frames()?.accept()?,
-        worth_query_host::Live::Value(submitted.clone())
-    );
+    assert_eq!(follow.frames()?.accept()?, Live::Value(submitted.clone()));
     let (mut worker, leases) = w.worker()?;
     worker.drain_due()?;
     let lease = leases.try_recv()?;
@@ -96,10 +93,7 @@ fn a_submitted_order_syncs_and_ships_over_post_quantum_loopback() -> Test {
     })?;
     let synced = session.read(demand.clone())?;
     assert_eq!(synced.erp_order, 7001);
-    assert_eq!(
-        follow.frames()?.accept()?,
-        worth_query_host::Live::Value(synced)
-    );
+    assert_eq!(follow.frames()?.accept()?, Live::Value(synced));
     assert_eq!(world.read(demand)?, submitted);
     follow.close();
     w.pump(&mut worker, || {
@@ -110,7 +104,7 @@ fn a_submitted_order_syncs_and_ships_over_post_quantum_loopback() -> Test {
     assert_eq!((order.erp_status, order.erp_order), (ERP_SYNCED, 7001));
     assert_eq!(
         order.total_cents,
-        worth_query_host::Whole::Known(100 * 125 + 100 * 40),
+        Whole::Known(100 * 125 + 100 * 40),
         "the quote waits"
     );
     assert!(matches!(
@@ -132,7 +126,7 @@ fn an_order_submits_once_and_one_never_drafted_not_at_all() -> Test {
     w.submit(ORDER)?;
     let again = worth_workshop::PurchaseDesk::submit(&buyer, ORDER, w.delegation);
     assert!(
-        matches!(&again, Err(Error::Jobs(e)) if matches!(**e, worth_jobs::Error::JobExists)),
+        matches!(&again, Err(Error::Jobs(e)) if matches!(**e, worth::worker::Error::JobExists)),
         "{again:?}"
     );
     Ok(())

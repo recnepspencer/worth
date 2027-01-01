@@ -1,4 +1,5 @@
-#[worth_query_decl::relation(
+use worth::prelude::*;
+#[relation(
     name = "bank.transfer", from = Account, to = Account,
     identifiable, edits(link)
 )]

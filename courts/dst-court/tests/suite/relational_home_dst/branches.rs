@@ -8,9 +8,10 @@ use worth_id::{BranchId, EntityId};
 use worth_relational::{Error, Sharing, MAIN};
 use worth_value::Value;
 
+use super::classes;
 use super::edits::{apply, apply_model, of_table, random_act, Act};
 use super::model::{Branch, Model, Rows};
-use super::{attempt_after, commit_of, landed, must, Crash, Sim, CELL, UNSEEN, VALUE};
+use super::{attempt_after, commit_of, must, Crash, Sim, CELL, UNSEEN, VALUE};
 
 /// Opens a gesture, commits to it (and maybe to its parent meanwhile, at
 /// times setting one value apart on both), then adopts it as one commit or
@@ -114,8 +115,9 @@ fn commit_on(
     if on == parent {
         after.advance(parent, UNSEEN, rows.clone(), Vec::new(), None, None);
     }
-    let receipt = landed(sim.home().commit(tx), &after)?
-        .unwrap_or_else(|error| panic!("gesture edit refused: {error:?}"));
+    let Some(receipt) = classes::commit(sim, tx, &rows, &after)? else {
+        return Ok(());
+    };
     working.land(on, commit_of(&receipt), rows, Vec::new(), None);
     if on == parent {
         sim.model.land(

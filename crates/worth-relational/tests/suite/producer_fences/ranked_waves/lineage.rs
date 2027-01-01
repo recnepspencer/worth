@@ -56,8 +56,10 @@ fn labels() -> Schema {
         Ok(DerivedOutput::Inline(vec![value]))
     });
     let seen = DerivedDecl::tracked(SEEN, |reads, id| {
-        let peer = reads.follow(id, TAG, 0)?.unwrap();
-        let visible = reads.get(peer, SCORE)?.is_some();
+        let visible = match reads.follow(id, TAG, 0)? {
+            Some(peer) => reads.get(peer, SCORE).ok().flatten().is_some(),
+            None => false,
+        };
         Ok(DerivedOutput::Inline(vec![Value::Bool(visible)]))
     });
     ranked()
@@ -114,11 +116,19 @@ fn split_kept_parent_and_retirement_preserve_links_and_disclosure() {
             insert(tx, owner, 2, 0),
             insert(tx, other, 3, 0),
         ];
-        for id in ids {
+        for id in [ids[0], ids[1]] {
             tx.put(id, TAG, vec![Value::Entity(ids[0])]).unwrap();
         }
         ids
     });
+    // Same scope, different owner. Even a callback swallowing the error
+    // cannot land a false answer, under either scheduler.
+    let refusal = twins.refusal(|tx| {
+        tx.put(ids[2], TAG, vec![Value::Entity(ids[0])]).unwrap();
+    });
+    assert!(matches!(refusal, Error::ProducerDefect {
+        defect: worth_relational::ProducerDefect::OutsideClass, subject, ..
+    } if subject == ids[2]));
     let inspect = |twins: &Twins| {
         let mut tx = twins.db.begin(&twins.roots[1], 100);
         assert_eq!(tx.get(ids[1], SEEN).unwrap().unwrap(), [Value::Bool(true)]);

@@ -3,7 +3,7 @@
 //! formulas and stages are created, written and deleted on forked
 //! branches; each cell owns a co-disclosure class of formulas and stages,
 //! whose derived outputs chase pointers `cell -> formula -> stage` within
-//! it and read every row outside it as never written (S8); commits race
+//! it and refuse live targets outside it. Commits race
 //! and rebase; branches undo, redo, fast-forward, merge
 //! (criss-cross included), revert, cherry-pick and adopt gestures; grants,
 //! revocations, sharing and protections move the security plane; disclosed

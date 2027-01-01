@@ -51,7 +51,7 @@ pub(crate) struct EmissionKey {
 #[derive(Clone)]
 pub struct DerivedDecl {
     pub(crate) output: SchemaAspectId,
-    label: ProducerLabel,
+    pub(crate) label: ProducerLabel,
     say: Option<fn(&super::Refusal) -> Option<String>>,
     version: u16,
     pub(crate) producer: Producer,

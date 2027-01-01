@@ -591,6 +591,11 @@ def relocate_live_and_plan(counts):
         if count and (path, item) in owners:
             counts[path, item, token] -= count
             counts[(*owners[path, item], token)] += count
+    # The application prelude replaces the unused operator re-export.
+    old_key = ("crates/worth-query-ops/src/lib.rs", "reference", "IdempotencyKey")
+    if counts[old_key]:
+        counts[old_key] -= 1
+        counts["crates/worth/src/prelude.rs", "reference", "IdempotencyKey"] += 1
     return counts
 
 

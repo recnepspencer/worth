@@ -220,19 +220,10 @@ impl crate::write::EditStageCore<'_> {
                 _ => None,
             }))
         })?;
-        for (index, field) in layout.fields().iter().enumerate() {
-            if written.contains(index) && field.linked_relation().is_some() {
-                for value in [before.0.get(index), after.0.get(index)] {
-                    if let Some(Some(Value::Entity(target))) = value {
-                        self.visible(*target)?;
-                    }
-                }
-            }
-        }
         Ok(Prepared {
             written,
             attachment,
-            references: self.prepare_references(before.0, after.0)?,
+            references: self.prepare_references(layout, written, before.0, after.0)?,
             cells: layout
                 .writes(before, after, moved, written)
                 .map_err(|error| {

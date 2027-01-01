@@ -1,11 +1,7 @@
 //! A facade-only parts catalog. Grants and keyed references survive reopening.
 use std::sync::Arc;
-use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, Landing, RebacPolicy, ScopeKey, ScopeRows,
-    Timestamp, Violation, WorthBranch, WorthEntity, WorthKey, WorthPolicy,
-};
-use worth_query_host::{Draft, Error, Home, HomeId};
-use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth::open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth::prelude::*;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
 #[worth(name = "catalog.part_key", version = 1, life = owner)]
@@ -17,7 +13,7 @@ pub struct Part {
     pub complete: bool,
 }
 
-#[worth_query_host::action(name = "catalog.insert_parts", writes(Part))]
+#[action(name = "catalog.insert_parts", writes(Part))]
 pub fn insert_parts(d: &mut Draft<'_, Catalog, InsertParts>) -> Result<(), Error> {
     let scopes = [
         ScopeKey::DEFAULT,
@@ -34,7 +30,7 @@ pub fn insert_parts(d: &mut Draft<'_, Catalog, InsertParts>) -> Result<(), Error
     Ok(())
 }
 
-#[worth_query_host::action(name = "catalog.mark_incomplete", subject = part, writes(Part::COMPLETE))]
+#[action(name = "catalog.mark_incomplete", subject = part, writes(Part::COMPLETE))]
 pub fn mark_incomplete(
     d: &mut Draft<'_, Catalog, MarkIncomplete>,
     part: EntityRef<Part>,
@@ -42,7 +38,7 @@ pub fn mark_incomplete(
     d.set(part, Part::COMPLETE, false)
 }
 
-#[worth_query_decl::gate(
+#[gate(
     name = "catalog.complete",
     on = Part,
     scope = changed,
@@ -65,7 +61,7 @@ pub struct Ready;
 #[worth(name = "main", policy = Ready)]
 pub struct Main;
 
-#[worth_query_decl::part(
+#[part(
     entities(Part),
     actions(InsertParts, MarkIncomplete),
     branches(Main),
@@ -73,7 +69,7 @@ pub struct Main;
 )]
 impl Parts {}
 
-worth_program! {
+program! {
     pub struct Catalog;
     name: "catalog",
     parts:[Parts],
@@ -84,7 +80,7 @@ fn open(disk: &RamDisk) -> Result<Home<Catalog>, Error> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let config = HomeConfig::new(HomeId::from_bytes([8; 16]), clock, CursorKey::new([4; 32]));
     Ok(
-        worth_query_open::HomeBuilder::<Catalog>::new(RamMedia::new(disk), config)
+        worth::open::HomeBuilder::<Catalog>::new(RamMedia::new(disk), config)
             .open()?
             .0,
     )
@@ -95,7 +91,7 @@ fn scoped_grants_reopen_and_a_refusal_names_the_exact_part(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let disk = RamDisk::new();
     let home = open(&disk)?;
-    #[worth_query_decl::role(
+    #[role(
         name = "catalog.clerk",
         main(Enter, Commit),
         Part(Read, Write),

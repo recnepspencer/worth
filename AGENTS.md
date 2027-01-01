@@ -27,7 +27,7 @@ never describe a focused pass as a full gate pass.
 
 ## Consumers and contributors
 
-- **Applications** use the public facades listed below. The guard checks
+- **Applications** use the `worth` application facade. The guard checks
   imports in `packages/` against `USERLAND_FACADE` in `tools/v2_guard_rules.py`.
 - **The platform owns its guarantees.** Snapshot consistency, invalidation,
   disclosure, currentness, publication and recovery belong to public WORTH.
@@ -45,10 +45,10 @@ never describe a focused pass as a full gate pass.
 
 ## The crate DAG
 
-The workspace has one Cargo DAG of 24 core packages including the internal
+The workspace has one Cargo DAG of 25 core packages including the internal
 query runtime, the three query role facades (`worth-query-host`,
-`worth-query-open`, `worth-query-ops`) and five edge crates. `tools/v2_guard.py`
-and `tools/v2_guard_boundaries.py` pin every edge:
+`worth-query-open`, `worth-query-ops`), five edge crates, and the application facade.
+`tools/v2_guard.py` and `tools/v2_guard_boundaries.py` pin every edge:
 
 ```text
  1 worth-id           ← (none)
@@ -75,15 +75,12 @@ and `tools/v2_guard_boundaries.py` pin every edge:
 22 worth-devtools     ← signal, decl, host, open, ops, store
 23 worth-sso          ← id, signal, value, decl, host, open, ops, http, net
 24 worth-jobs         ← id, value, decl, host, open, ops, http, sso
+25 worth              ← decl, host, open, ops, http, devtools, sso, jobs
 ```
 
-- `packages/*` are userland and may import only `worth-query-decl`,
-  `worth-query-host`, `worth-query-open`, `worth-query-ops`, `worth-http`,
-  `worth-net`, `worth-sso`, `worth-jobs` and `worth-devtools` from WORTH
-  (direct `worth-macros`, `worth-query-settle` and `worth-query-runtime`
-  imports are forbidden by `tools/worth_app_guard/` and `tools/v2_guard_boundaries.py`).
-  Import derives from the root of `worth_query_decl`. Its `lowering` and
-  `__macro` modules are platform-only.
+- `packages/*` are userland and may depend only on `worth` from WORTH.
+  Import `worth::prelude::*` for domain code. Generated paths under
+  `worth::__private` are reserved for the platform.
 - `worth-query-runtime` is internal to `tools/host-runtime-callers.txt`
   (`worth-query-host`, `worth-query-open`, `worth-query-ops`).
 - `courts/*` are tier-2 test crates. No core package may depend on one.
@@ -107,7 +104,7 @@ can actually see the dependency in its manifest.
 | Codecs | No `serde`, `Serialize` or `Deserialize` in packages 1–16. Only `worth-http` may use `serde_json` in production. |
 | Transport | The engine stays free of `mio`, `httparse`, `rustls` and `aws-lc-rs`. All platform packages exclude Tokio, Hyper, h2, web frameworks and the ring provider, including transitive dependencies. |
 | Determinism | No hash collections in any package. OS time (`SystemTime::now`, `Instant::now`, `thread::sleep`) appears only in the OS clock adapter, and OS randomness only in `LocalKmsProvider`. No global mutable state: no `static mut`, no lock or cell statics, no `lazy_static!`. |
-| Curated public surface | Only the declaration root may expose `pub mod lowering` and hidden `pub mod __macro`. The declaration and open roots may expose only the pinned manual naming exports in `advanced_naming`. No glob `pub use`. Each crate root re-exports a deliberate list. Every `pub trait` is a sanctioned seam or is marked `// v2-guard: law-trait`. Every relational re-export has a Home or host caller or a recorded reason. Home exports are checked against the host. |
+| Curated public surface | The application facade exposes the pinned prelude, testing, platform and hidden expansion modules. Only the declaration root may expose `pub mod lowering` and hidden `pub mod __macro`. The declaration and open roots may expose only the pinned manual naming exports in `advanced_naming`. No glob `pub use`. Each crate root re-exports a deliberate list. Every `pub trait` is a sanctioned seam or is marked `// v2-guard: law-trait`. Every relational re-export has a Home or host caller or a recorded reason. Home exports are checked against the host. |
 | Small signatures | A `pub fn` takes at most **6** generic parameters and at most **6** positional arguments. |
 | One error per crate | Each core library has one public `Error` enum. `worth-home` re-exports the relational error. |
 | Safety | Every crate root has `#![forbid(unsafe_code)]`. The one exemption is the store's OS synchronization file. |

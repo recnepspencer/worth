@@ -10,8 +10,7 @@
 use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
-use worth_query_decl::EntityId;
-use worth_query_host::Session;
+use worth::prelude::*;
 use worth_relational::{read_body, Pages};
 use worth_store::{PageRef, RamDisk, RamMedia, Store, StoreConfig};
 use worth_value::encode_column;
@@ -67,7 +66,7 @@ fn step<T>(
 ) -> (T, Vec<Body>) {
     let home = open(RamMedia::new(disk));
     let done = step(&home.session(engineer).unwrap());
-    worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
+    worth::ops::OpsHome::new(&home).checkpoint().unwrap();
     home.close().unwrap();
     drop(home);
     let (now, bodies) = added(disk, reached);
@@ -112,7 +111,7 @@ fn every_body_a_solid_commit_checkpoints_spans_at_most_two_pages() {
     let disk = RamDisk::new();
     let home = open(RamMedia::new(&disk));
     let engineer = principal(&home, "engineer", ENGINEER);
-    worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
+    worth::ops::OpsHome::new(&home).checkpoint().unwrap();
     home.close().unwrap();
     drop(home);
     let (mut reached, _) = added(&disk, &BTreeSet::new());

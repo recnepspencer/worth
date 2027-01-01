@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_host::{Resolution, ReviewTarget};
 fn stale<T>(answer: Result<T, Error>) {
     assert!(matches!(answer, Err(ref e) if e.kind() == RefusalKind::Stale));
 }
@@ -30,7 +29,7 @@ fn only_the_issuing_review_actor_and_exact_heads_can_use_choices() -> Test {
     stale(foreign.ref_transaction()?.land(res.clone_merge()?, None));
     let tagged = b
         .ref_transaction()?
-        .tag(1, None, worth_query_ops::RefOrigin::LandedCommit);
+        .tag(1, None, worth::ops::RefOrigin::LandedCommit);
     stale(tagged.land(res.clone_merge()?, None));
     let saved = b.save_merge_review_choices(&res)?;
     stale(saved.chosen(field));
@@ -47,8 +46,8 @@ fn only_the_issuing_review_actor_and_exact_heads_can_use_choices() -> Test {
     }
     assert!(foreign.resume_merge_review(source)?.is_none());
     let changed = actor.branches().governed(
-        worth_query_host::BranchIntent {
-            payload: Some(worth_query_host::IntentDigest::new([9; 32])),
+        BranchIntent {
+            payload: Some(IntentDigest::new([9; 32])),
             ..Default::default()
         },
         None,
@@ -75,7 +74,7 @@ fn revocation_during_inspection_withholds_the_answer() -> Test {
         let line = p.row(line1)?;
         home.govern(|tx| {
             tx.grant(&Grant::deny(
-                worth_query_host::grant_named(b"withdraw"),
+                grant_named(b"withdraw"),
                 actor.principal(),
                 Rights::of(&[Ability::Read]),
                 GrantTarget::Scope(PoLine::scope()),
@@ -90,8 +89,8 @@ fn revocation_during_inspection_withholds_the_answer() -> Test {
 #[test]
 fn price_review_with_moving_target() -> Test {
     use std::sync::atomic::{AtomicU64, Ordering};
-    use worth_query_host::{IdempotencyKey, LandingOutcome};
-    use worth_query_ops::OpsSessionExt;
+    use worth::ops::OpsSessionExt;
+    use worth::prelude::{IdempotencyKey, LandingOutcome};
     let nonce = AtomicU64::new(1);
     for reverse in [false, true] {
         let (home, issuer, _) = open_with_issuer(&RamDisk::new())?;

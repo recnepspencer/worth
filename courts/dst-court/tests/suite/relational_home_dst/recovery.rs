@@ -92,10 +92,14 @@ pub(super) fn reopen_final(sim: &mut Sim, trace: &mut Trace) {
     // acknowledged model or caller-side gesture retirement are allowed.
     // A clean image defers its incarnation to the first write: that open
     // replies without touching the media, so there is no reply to lose.
-    for edge in [FaultEffect::CrashBefore, FaultEffect::CrashAfter] {
-        trace.note(format_args!("interrupt incarnation coverage {edge:?}"));
+    // Recovery replaces the manifest once. The receipt now lives in
+    // durable_tail, written after the WAL sync and then synced separately.
+    for plan in [
+        FaultPlan::crash_at(MediaOp::Write, 1, FaultEffect::CrashBefore),
+        FaultPlan::crash_at(MediaOp::Sync, 3, FaultEffect::CrashAfter),
+    ] {
+        trace.note(format_args!("interrupt incarnation coverage {plan:?}"));
         let (before, manifest) = (sim.disk.crashes(), sim.disk.contents("manifest"));
-        let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 2, edge);
         let opened = Home::open(
             RamMedia::with_faults(&sim.disk, plan),
             schema((0, 1)),

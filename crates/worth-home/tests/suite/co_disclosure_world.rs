@@ -153,7 +153,9 @@ fn schema(held: &Held, classed: bool) -> Schema {
             output(named(reads, cell, &held)?)
         }))
         .derived(DerivedDecl::tracked(SUM, |reads, sheet| {
-            let cluster = int_of(reads.get(sheet, SCANNED)?).unwrap_or(0);
+            let Some(cluster) = int_of(reads.get(sheet, SCANNED)?) else {
+                return output(0);
+            };
             output(sum(reads, u64::try_from(cluster).unwrap_or(0))?)
         }))
         .relation(RelationDecl::new(NEAR, CELL, CELL).laws(&[
