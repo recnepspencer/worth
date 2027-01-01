@@ -6,7 +6,9 @@ mod recovery;
 
 use crate::suite::fixture::cad;
 use worth_query_decl::Ability;
-use worth_query_host::{GrantTarget, HomeId, IdempotencyKey, ReviewedHead, Session, Stamp, MAIN};
+use worth_query_host::{
+    Delivery, GrantTarget, HomeId, IdempotencyKey, ReviewedHead, Session, Stamp, MAIN,
+};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 
 use super::effects_and_schedules::{
@@ -29,25 +31,27 @@ fn replay(
     session: &Session<Cad>,
     basis: &ReviewedHead,
     original: worth_query_decl::EntityRef<super::fixture::Part>,
+    stamp: Stamp,
 ) {
-    let retried = session.execute(
-        &session
-            .plan((
-                basis,
-                key(),
-                ApplyBatch {
-                    insert_name: Some(text("reviewed")),
-                    insert_x: Some(1),
-                    ..ApplyBatch::empty()
-                },
-            ))
-            .unwrap(),
-        None,
-    );
-    assert!(
-        matches!(retried, Ok(Some(id)) if id == original),
-        "{retried:?}"
-    );
+    let plan = session
+        .plan((
+            basis,
+            key(),
+            ApplyBatch {
+                insert_name: Some(text("reviewed")),
+                insert_x: Some(1),
+                ..ApplyBatch::empty()
+            },
+        ))
+        .unwrap();
+    let (retried, delivery) = session
+        .observe_delivery(|s| s.execute(&plan, None))
+        .unwrap();
+    assert_eq!(retried, Some(original));
+    let Some(Delivery::Replayed(receipt)) = delivery else {
+        panic!("expected replay")
+    };
+    assert_eq!(receipt.stamp(), stamp);
 }
 
 #[test]
@@ -90,13 +94,13 @@ fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
             assert_ne!(original, Stamp::ZERO);
             assert_eq!(original.epoch().get(), opened.epoch);
             assert_eq!(original.seq().get(), committed.lsn());
-            replay(&session, &basis, row);
+            replay(&session, &basis, row, original);
             session
                 .history()
                 .undo(&session.branch_head().unwrap())
                 .unwrap();
             assert!(!session.pin().unwrap().exists(row).unwrap());
-            replay(&session, &basis, row);
+            replay(&session, &basis, row, original);
             let (divergent, later) = session
                 .observe_publication(|session| {
                     session.act(crate::suite::fixture::InsertPart {
@@ -109,7 +113,7 @@ fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
                 .map(|(made, receipt)| (made, receipt.unwrap()))
                 .unwrap();
             assert!(later.stamp() > original);
-            replay(&session, &basis, row);
+            replay(&session, &basis, row, original);
             if checkpoint {
                 worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
             }
@@ -126,7 +130,7 @@ fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
         assert!(opened.epoch > original.epoch().get());
         let session = home.session(who).unwrap();
         let basis = session.decode_reviewed_head(&token).unwrap();
-        replay(&session, &basis, row);
+        replay(&session, &basis, row, original);
         let view = session.pin().unwrap();
         assert!(!view.exists(row).unwrap());
         assert!(view.exists(divergent).unwrap());
@@ -137,32 +141,30 @@ fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
 fn an_empty_fresh_action_has_no_publication_stamp_but_a_keyed_receipt_does() {
     let (_home, session) = editor_home();
     let basis = *session.durable_shown().unwrap().head();
-    let fresh = session
-        .observe_publication(|session| {
-            session.act(EditCad {
-                batch: CadOps::default(),
-            })
+    let empty = |s: &Session<Cad>| {
+        s.act(EditCad {
+            batch: CadOps::default(),
         })
-        .unwrap()
-        .1;
-    assert!(fresh.is_none());
-    let receipt = session
-        .observe_publication(|session| {
-            session.execute(
-                &session.plan((&basis, key(), ApplyBatch::empty())).unwrap(),
-                None,
-            )
-        })
-        .map(|(made, receipt)| (made, receipt.unwrap()))
-        .unwrap()
-        .1;
+    };
+    assert!(session.observe_publication(empty).unwrap().1.is_none());
+    assert!(session.observe_delivery(empty).unwrap().1.is_none());
+
+    let plan = session.plan((&basis, key(), ApplyBatch::empty())).unwrap();
+    let (_, receipt) = session
+        .observe_publication(|s| s.execute(&plan, None))
+        .unwrap();
+    let receipt = receipt.unwrap();
     assert!(receipt.commit().is_none());
     assert_ne!(receipt.stamp(), Stamp::ZERO);
-    let replayed = session.execute(
-        &session.plan((&basis, key(), ApplyBatch::empty())).unwrap(),
-        None,
-    );
-    assert!(matches!(replayed, Ok(None)), "{replayed:?}");
+    let (made, delivery) = session
+        .observe_delivery(|s| s.execute(&plan, None))
+        .unwrap();
+    assert!(made.is_none());
+    let Some(Delivery::Replayed(replay)) = delivery else {
+        panic!("expected replay")
+    };
+    assert_eq!(replay.stamp(), receipt.stamp());
+    assert!(replay.effects().is_empty());
 }
 
 #[test]

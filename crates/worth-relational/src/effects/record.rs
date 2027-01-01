@@ -222,6 +222,13 @@ pub struct ReplayEffects {
     pub(crate) rows: Vec<(u64, StoredCell)>,
 }
 
+impl ReplayEffects {
+    /// Original effect IDs in sending order, independent of current ledger state.
+    pub fn ids(&self) -> Vec<u64> {
+        self.rows.iter().map(|(id, _)| *id).collect()
+    }
+}
+
 impl EffectRecord {
     pub(super) fn bump(&mut self) -> Result<(), Error> {
         self.progress.revision = self

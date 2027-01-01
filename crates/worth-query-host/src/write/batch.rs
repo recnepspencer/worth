@@ -63,7 +63,7 @@ impl<P: ProgramScope> Batch<P> {
     }
 }
 impl<P: ProgramScope> Batch<P> {
-    pub(crate) fn execute<T: From<(Vec<EntityId>, Option<worth_home::Receipt>)>>(
+    pub(crate) fn execute<T: From<(Vec<EntityId>, Option<super::Delivery>)>>(
         self,
         core: &std::sync::Arc<crate::home::Core>,
         resources: &P::Resources,

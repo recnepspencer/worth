@@ -53,7 +53,7 @@ pub(crate) use watches::{LiveId, Watches};
 use crate::{
     home::{Core, Home, Standing},
     read::{Explained, Read, ReadHead, ReadRefusal},
-    write::{InstalledAction, Plan},
+    write::{Delivery, DeliverySlot, InstalledAction, Plan},
     Error,
 };
 
@@ -66,7 +66,7 @@ pub struct Session<P: ProgramScope> {
     pub(crate) resources: Arc<OnceLock<P::Resources>>,
     gesture: Option<gesture::Gesture>,
     program: PhantomData<fn(P) -> P>,
-    publication: Option<Arc<OnceLock<worth_home::Receipt>>>,
+    publication: Option<Arc<DeliverySlot>>,
 }
 
 pub(crate) struct SessionCore {
@@ -226,23 +226,39 @@ impl<P: ProgramScope> Session<P> {
         &self,
         operation: impl FnOnce(&Self) -> Result<R, E>,
     ) -> Result<(R, Option<worth_home::Receipt>), E> {
+        let (value, slot) = self.in_delivery_scope(operation)?;
+        Ok((value, slot.published.get().cloned()))
+    }
+
+    /// The first publication or replay in `operation`.
+    /// `None` means neither happened, e.g. an unkeyed action that changed nothing.
+    pub fn observe_delivery<R, E>(
+        &self,
+        operation: impl FnOnce(&Self) -> Result<R, E>,
+    ) -> Result<(R, Option<Delivery>), E> {
+        let (value, slot) = self.in_delivery_scope(operation)?;
+        Ok((value, slot.first.get().cloned()))
+    }
+
+    fn in_delivery_scope<R, E>(
+        &self,
+        operation: impl FnOnce(&Self) -> Result<R, E>,
+    ) -> Result<(R, Arc<DeliverySlot>), E> {
+        let slot = Arc::default();
         let scoped = Self {
             inner: self.inner.part(),
             resources: self.resources.clone(),
             program: PhantomData,
             gesture: None,
-            publication: Some(Arc::default()),
+            publication: Some(Arc::clone(&slot)),
         };
-        let value = operation(&scoped)?;
-        Ok((
-            value,
-            scoped.publication.and_then(|slot| slot.get().cloned()),
-        ))
+        Ok((operation(&scoped)?, slot))
     }
 
-    fn released<R>(&self, result: (R, Option<worth_home::Receipt>)) -> R {
-        crate::write::observe_receipt(self.publication.as_deref(), result)
+    fn released<R>(&self, result: (R, Option<Delivery>)) -> R {
+        crate::write::record_delivery(self.publication.as_deref(), result)
     }
+
     /// Commit the action, deriving the key when it declares once_per.
     pub fn act<A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest>>(
         &self,
@@ -305,7 +321,7 @@ impl<P: ProgramScope> Session<P> {
         let branch = self.current_branch()?;
         let resources = self.resources_ref()?;
         let mut request = plan.resolve(self.program().name(), branch, self.reader(), proof)?;
-        let (made, receipt) = crate::write::act(
+        let (made, delivery) = crate::write::act(
             &self.inner.core,
             resources,
             (branch, self.inner.actor),
@@ -317,10 +333,10 @@ impl<P: ProgramScope> Session<P> {
             &mut |draft| request.apply(draft, resources, &mut check),
             None,
         )?;
-        if receipt.is_none() {
+        if matches!(delivery, Some(Delivery::Replayed(_))) {
             check(&made)?;
         }
-        Ok(self.released((made, receipt)))
+        Ok(self.released((made, delivery)))
     }
 
     /// Credentials are never staged in a keyed receipt.
@@ -335,7 +351,7 @@ impl<P: ProgramScope> Session<P> {
         let branch = self.current_branch()?;
         let resources = self.resources_ref()?;
         let plan = Plan::bind(self.program().name(), branch, self.principal(), input, None)?;
-        let (answer, receipt) = crate::write::act(
+        let (answer, delivery) = crate::write::act(
             &self.inner.core,
             resources,
             (branch, self.inner.actor),
@@ -347,7 +363,7 @@ impl<P: ProgramScope> Session<P> {
             &mut |draft| A::apply(draft, plan.input()?, resources),
             None,
         )?;
-        Ok(self.released((answer, receipt)))
+        Ok(self.released((answer, delivery)))
     }
     /// The current position for history and conditional deletion, including previews.
     #[inline]

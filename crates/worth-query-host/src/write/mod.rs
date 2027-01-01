@@ -38,7 +38,11 @@ mod secret;
 mod standing;
 mod stored;
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{
+    collections::BTreeSet,
+    sync::{Arc, OnceLock},
+};
+use worth_home::Receipt;
 use worth_id::EntityId;
 use worth_query_decl::lowering::{ActionDecl, ProgramScope};
 
@@ -48,7 +52,7 @@ pub(crate) use action::{sends_effects, ActionRun};
 pub use draft::Draft;
 pub(crate) use draft::DraftCore;
 pub use installed::{EphemeralAction, InstalledAction, InstalledTransition, ScheduledAction};
-pub use keyed::IdempotencyKey;
+pub use keyed::{Delivery, IdempotencyKey, ReplayReceipt};
 pub use ordered::{EditStage, EditView};
 use ordered::{EditStageCore, EditViewCore};
 pub use outcome::Refused;
@@ -163,12 +167,24 @@ pub(crate) fn write_in<P: ProgramScope, A, R, E: From<Error>>(
     Ok((answer, log))
 }
 
-pub(crate) fn observe_receipt<R>(
-    slot: Option<&std::sync::OnceLock<worth_home::Receipt>>,
-    (made, receipt): (R, Option<worth_home::Receipt>),
+#[derive(Default)]
+pub(crate) struct DeliverySlot {
+    pub(crate) published: OnceLock<Receipt>,
+    pub(crate) first: OnceLock<Delivery>,
+}
+
+pub(crate) fn record_delivery<R>(
+    slot: Option<&DeliverySlot>,
+    (made, delivery): (R, Option<Delivery>),
 ) -> R {
-    if let (Some(slot), Some(receipt)) = (slot, receipt.filter(worth_home::Receipt::changed)) {
-        drop(slot.set(receipt));
+    if let (Some(slot), Some(delivery)) = (slot, delivery) {
+        if let Delivery::Published(receipt) = &delivery {
+            if !receipt.changed() {
+                return made;
+            }
+            slot.published.get_or_init(|| receipt.clone());
+        }
+        drop(slot.first.set(delivery));
     }
     made
 }

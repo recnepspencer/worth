@@ -7,7 +7,7 @@ use std::time::Duration;
 use worth_query_ops::EffectState;
 
 use worth_query_decl::Timestamp;
-use worth_query_host::{Error, IdempotencyKey, Refused, Session};
+use worth_query_host::{Delivery, Error, IdempotencyKey, Refused, Session};
 use worth_query_ops::{DriverOutcome, Inbound, ReconcileOutcome};
 
 use super::effects_and_schedules::{
@@ -25,6 +25,72 @@ fn file(session: &Session<Ops>, key: IdempotencyKey) -> Result<OpsOut, Refused> 
             }),
         )
         .map_err(Refused::from)
+}
+
+#[test]
+fn a_replay_returns_the_first_issue_instant_and_effect_ids() {
+    let clock = clock();
+    let (home, session, _) = ops(&clock);
+    ticket(&session);
+    let send = |s: &Session<Ops>, issued| {
+        s.act_keyed(
+            IdempotencyKey::windowed(issued, [9; 32]),
+            SendEffect::one(OpsNotifyOp::SendOpsEffect { operation: 7 }),
+        )
+    };
+    let first = home.clock().unwrap();
+    let (made, receipt) = session.observe_publication(|s| send(s, first)).unwrap();
+    let receipt = receipt.unwrap();
+    let [id] = receipt.effects() else {
+        panic!("one effect")
+    };
+    clock.advance(Duration::from_secs(1)).unwrap();
+    let later = home.clock().unwrap();
+    assert!(later > first);
+    let replay = || {
+        let (retry, delivery) = session.observe_delivery(|s| send(s, later)).unwrap();
+        assert_eq!(retry, made);
+        let Some(Delivery::Replayed(replayed)) = delivery else {
+            panic!("expected replay")
+        };
+        assert_eq!(replayed.issued_at(), first);
+        assert_eq!(replayed.stamp(), receipt.stamp());
+        assert_eq!(replayed.effects(), &[*id]);
+        worth_query_ops::OpsHome::new(&home)
+            .effect(*id)
+            .unwrap()
+            .state()
+    };
+    assert_eq!(replay(), EffectState::Pending);
+    super::effect_dispatch::dispatch_one(&home, DriverOutcome::Uncertain);
+    assert_eq!(replay(), EffectState::Uncertain);
+}
+
+#[test]
+fn a_replay_then_a_publication_reports_each_to_its_observer() {
+    let (_home, session, _) = ops(&clock());
+    let key = IdempotencyKey::unbounded([10; 32]);
+    let (made, first) = session.observe_publication(|s| file(s, key)).unwrap();
+    let first = first.unwrap().stamp();
+    let retry_then_file = |s: &Session<Ops>, next| {
+        assert_eq!(file(s, key)?, made);
+        file(s, next)
+    };
+    let (_, delivery) = session
+        .observe_delivery(|s| retry_then_file(s, IdempotencyKey::unbounded([11; 32])))
+        .unwrap();
+    let Some(Delivery::Replayed(replay)) = delivery else {
+        panic!("expected replay first")
+    };
+    assert_eq!(replay.stamp(), first);
+    let next = IdempotencyKey::unbounded([12; 32]);
+    let (_, publication) = session
+        .observe_publication(|s| retry_then_file(s, next))
+        .unwrap();
+    let later = publication.unwrap().stamp();
+    assert!(later > first);
+    let (_, delivery) = session.observe_delivery(|s| file(s, next)).unwrap();
+    assert!(matches!(delivery, Some(Delivery::Replayed(r)) if r.stamp() == later));
 }
 
 #[test]

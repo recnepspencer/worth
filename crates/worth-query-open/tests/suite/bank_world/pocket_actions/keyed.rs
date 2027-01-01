@@ -16,7 +16,7 @@ use std::{
     },
 };
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{IdempotencyKey, Session};
+use worth_query_host::{Delivery, IdempotencyKey, Session};
 use worth_query_open::{CursorKey, FsMedia, HomeConfig};
 use worth_store::{
     AchievedDurability, Error, Media, MediaCounterObserver, SyncStrength, WriterLease,
@@ -120,24 +120,24 @@ fn retry_after_wal_uncertainty_recovers_one_hold_and_one_effect() {
                 .unwrap();
             let expected = if cut == "before" { (1, 100) } else { (2, 40) };
             assert_eq!(pair(&teller.pin().unwrap(), owner, 7), expected);
-            assert_eq!(
-                worth_query_ops::OpsHome::new(&home)
-                    .due_effects(8)
-                    .unwrap()
-                    .len(),
-                usize::from(cut == "after")
-            );
-            let (made, receipt) = teller.observe_publication(|s| reserve(s, owner)).unwrap();
-            assert_eq!(receipt.is_some(), cut == "before");
+            let recovered = worth_query_ops::OpsHome::new(&home).due_effects(8).unwrap();
+            assert_eq!(recovered.len(), usize::from(cut == "after"));
+            let (made, delivery) = teller.observe_delivery(|s| reserve(s, owner)).unwrap();
+            let effect = match &delivery {
+                Some(Delivery::Published(receipt)) if cut == "before" => receipt.effects(),
+                Some(Delivery::Replayed(receipt)) if cut == "after" => {
+                    assert_eq!(receipt.effects(), &[recovered[0].id()]);
+                    receipt.effects()
+                }
+                other => panic!("unexpected delivery after {cut}: {other:?}"),
+            };
             assert!(made.is_some());
             let (retry, again) = teller.observe_publication(|s| reserve(s, owner)).unwrap();
             assert_eq!(retry, made);
             assert!(again.is_none());
             let due = worth_query_ops::OpsHome::new(&home).due_effects(8).unwrap();
             assert_eq!(due.len(), 1);
-            if let Some(receipt) = receipt {
-                assert_eq!(receipt.effects(), &[due[0].id()]);
-            }
+            assert_eq!(effect, &[due[0].id()]);
             assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (2, 40));
         });
     }

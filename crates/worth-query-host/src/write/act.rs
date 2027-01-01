@@ -13,14 +13,14 @@
 use std::sync::Arc;
 
 use worth_authz::FreshAuthProof;
-use worth_home::{CommitOutcome, Receipt};
+use worth_home::CommitOutcome;
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::lowering::{ProgramScope, WorthAction};
 use worth_relational::{ActionPlan, Reader};
 
 use super::action::ActionRun;
 use super::preview::{self, Staging};
-use super::{keyed, Draft, Repeat};
+use super::{keyed, Delivery, Draft, Repeat};
 
 use crate::home::Core;
 use crate::Error;
@@ -37,7 +37,7 @@ pub(crate) fn act<
     P: ProgramScope,
     A: WorthAction,
     R,
-    T: From<(R, Option<Receipt>)>,
+    T: From<(R, Option<Delivery>)>,
     E: From<Error>,
 >(
     core: &Arc<Core>,
@@ -97,7 +97,7 @@ fn attempt<P: ProgramScope, A, R, E: From<Error>>(
     action: &ActionRun<'_>,
     resources: &P::Resources,
     write: Write<'_, P, A, R, E>,
-) -> Result<(R, Option<Receipt>), E> {
+) -> Result<(R, Option<Delivery>), E> {
     for attempts in 1..=DEFAULT_RACE_RETRY_LIMIT {
         let mut tx = core.open_tx(branch, actor)?;
         let view = tx.view().map_err(Error::from)?;
@@ -129,9 +129,12 @@ pub(super) fn fresh<W>(
     attempts: u8,
     written: W,
     outcome: CommitOutcome,
-) -> Result<Result<(W, Option<Receipt>), Error>, Error> {
+) -> Result<Result<(W, Option<Delivery>), Error>, Error> {
     Ok(match outcome {
-        CommitOutcome::Committed(receipt) => Ok((written, Some(receipt.with_attempts(attempts)))),
+        CommitOutcome::Committed(receipt) => Ok((
+            written,
+            Some(Delivery::Published(receipt.with_attempts(attempts))),
+        )),
         CommitOutcome::Indeterminate(_) => {
             return Err(worth_query_runtime::error_from_inner(
                 worth_query_runtime::ErrorInner::Indeterminate,

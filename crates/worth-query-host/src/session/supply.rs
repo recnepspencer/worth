@@ -81,8 +81,11 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
             &mut write,
             None,
         )
-        .and_then(|(r, receipt): (R, Option<worth_home::Receipt>)| {
-            Ok((r, receipt.ok_or_else(Error::release_unavailable)?))
+        .and_then(|(r, delivery): (R, Option<crate::Delivery>)| {
+            let Some(crate::Delivery::Published(receipt)) = delivery else {
+                return Err(Error::release_unavailable().into());
+            };
+            Ok((r, receipt))
         })
     }
 }
