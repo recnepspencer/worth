@@ -64,10 +64,10 @@ pub use live::{
 };
 pub use query::{Cursor, QueryPage, Ranked};
 pub use read::{
-    Answer, ChangeKind, ChildrenOf, CursorAt, CursorEntity, Disclose, DisplayQuestion, EdgeChange,
-    Explained, Followed, JobEnd, JobStanding, JobTicket, OrderedChildren, Read, ReadHead,
-    ReadRefusal, ReadSource, ReadStop, Reads, ReviewedHead, RowChange, Shown, Standing,
-    StandingAnswer, Walk, WorldRead,
+    Answer, CacheDisposition, ChangeKind, ChildrenOf, CursorAt, CursorEntity, Disclose,
+    DisplayQuestion, EdgeChange, Explained, Followed, JobEnd, JobStanding, JobTicket,
+    OrderedChildren, Read, ReadHead, ReadRefusal, ReadSource, ReadStop, Reads, ReviewedHead,
+    RowChange, Shown, Standing, StandingAnswer, Walk, WorldRead,
 };
 pub use session::{
     reveal_intent, Approval, BlobUpload, Conflict, ConflictReview, ConflictSeal, HistoryOperation,
@@ -81,8 +81,8 @@ pub use worth_query_decl::__macro::{
 pub use worth_query_decl::read;
 pub use write::{
     Asked, Batch, Draft, EditStage, EditView, EphemeralAction, IdempotencyKey, InstalledAction,
-    InstalledTransition, Plan, Proposal, ProposedWorld, QueryCondition, Refused, RowCursor,
-    ScheduledAction, Tx, World,
+    InstalledTransition, Plan, Proposal, ProposedWorld, QueryCondition, Refused, RetryPolicy,
+    RowCursor, ScheduledAction, SuppliedQuestion, Tx, World, WorldDiff,
 };
 
 // Curated opaque error & runtime vocabulary (ZERO raw internal engine errors,
@@ -100,17 +100,19 @@ pub use worth_home::{
 };
 pub use worth_id::{BranchId, CommitId, ErrorSpec as RefusalSpec, HomeId, RefusalKind, Stamp};
 pub use worth_merge::ApprovalDigest;
+pub use worth_query_decl::lowering::EditVerb;
 pub use worth_query_decl::lowering::{ComponentRef, GroupRef, OrderedProbe, SetProbe, Whole};
 pub use worth_query_runtime::{
-    CaseOutput, CursorRefusal, Demanded, Error, ErrorKind, FormulaFault, GateRefusal, Interruption,
-    Violation,
+    CaseOutput, CommitLogPage, CommitRecord, CursorRefusal, Demanded, Error, ErrorKind,
+    FormulaFault, GateRefusal, Interruption, RecipeBinding, Violation, WriteReason, WriteViolation,
 };
 pub use worth_query_runtime::{SignedMergeReceipt, SignedMergeStatus};
 pub use worth_relational::{
-    grant_named, ApprovalOutcome, BranchHead, ClassOwner, DerivedChoice, DerivedReport,
-    DurabilityPolicy, EdgeChangeKind, EffectRecord, EntityName, FieldSelection, ForkGrantCeiling,
-    LeaseGrant, NameSelection, OfEntity, PersistentName, ProducerDefect, RecordedRead,
-    ResolvedName, Side, SplitLabel, StagedBlobId, TraversalLimit, MAIN,
+    grant_named, ApprovalOutcome, ApprovalProgress, BranchHead, ClassOwner, DependencyStep,
+    DerivedChoice, DerivedReport, DurabilityPolicy, EdgeChangeKind, EffectRecord, EntityName,
+    FieldSelection, ForkGrantCeiling, GateReadiness, LeaseGrant, NameSelection, OfEntity,
+    OrderProblem, PersistentName, ProducerDefect, ReadinessReason, RecordedRead, ResolvedName,
+    Side, SplitLabel, StagedBlobId, StalePlanReason, TraversalLimit, MAIN,
 };
 pub use worth_signal::{Tick, TickSpan};
 pub use worth_store::BlobReader;

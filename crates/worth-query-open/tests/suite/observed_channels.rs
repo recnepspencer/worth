@@ -254,7 +254,7 @@ impl World {
             })
             .map(|(id, publication)| (id, publication.unwrap()));
         *self.hooks.on_after_require.lock().unwrap() = None;
-        result.map_err(Error::from)
+        result
     }
 }
 

@@ -229,12 +229,13 @@ impl crate::write::EditStageCore<'_> {
             }
             let created_here = self.created(member);
             if !created_here && !self.tx.visible(member)? {
-                return Err(worth_query_runtime::error_from_inner(
-                    worth_query_runtime::ErrorInner::UndeclaredWrite {
-                        action: active,
-                        wrote: layout.name(),
-                    },
-                ));
+                return Err(Error::from(crate::WriteViolation {
+                    action: active,
+                    entity: layout.name(),
+                    field: None,
+                    verb: crate::EditVerb::Delete,
+                    reason: crate::WriteReason::Guarded,
+                }));
             }
             for (index, field) in layout.fields().iter().enumerate() {
                 let writers = field.written_by_actions();
@@ -268,12 +269,13 @@ impl crate::write::EditStageCore<'_> {
                     false
                 };
                 if !at_initial {
-                    return Err(worth_query_runtime::error_from_inner(
-                        worth_query_runtime::ErrorInner::UndeclaredWrite {
-                            action: active,
-                            wrote: field.name(),
-                        },
-                    ));
+                    return Err(Error::from(crate::WriteViolation {
+                        action: active,
+                        entity: layout.name(),
+                        field: Some(field.name()),
+                        verb: crate::EditVerb::Delete,
+                        reason: crate::WriteReason::Guarded,
+                    }));
                 }
             }
         }

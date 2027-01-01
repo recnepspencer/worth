@@ -365,7 +365,6 @@ fn rely_with(
         }])
         .unwrap(),
     })
-    .map_err(worth_query_host::Error::from)
     .map(drop)
 }
 

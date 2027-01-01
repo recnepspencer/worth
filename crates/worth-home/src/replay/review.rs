@@ -18,6 +18,7 @@ struct Basis {
     posture: AuthorityPosture,
     reader: Reader,
     selected: CommitId,
+    pick: Option<(BranchRef, AuthorityPosture, BranchProtection)>,
 }
 
 struct Decision {
@@ -27,7 +28,7 @@ struct Decision {
 
 /// A disclosed selection and its remaining disputes. No branch or durable
 /// review is created. Every decision refers to an issued conflict.
-pub struct RevertPlan {
+pub struct ReplayPlan {
     basis: Arc<Basis>,
     before: CommitId,
     decisions: Vec<Arc<Decision>>,
@@ -36,15 +37,13 @@ pub struct RevertPlan {
 }
 
 impl Home {
-    /// Settle the selected first-parent delta privately. A pick has no
-    /// resolution choices. A dispute refuses the entire candidate.
+    /// Bind the selected first-parent delta and both branch references.
     pub fn review_cherry_pick(
         &self,
         target: BranchId,
         selected: CommitId,
         by: ReplayAs,
-        note: Option<CommitNote<'_>>,
-    ) -> Result<CommitPreview, Error> {
+    ) -> Result<ReplayPlan, Error> {
         let pass = admit::<CherryPickOp>(&self.shared.admission)?;
         let mut tx = self.begin_tx(&pass, target, Some(by.actor))?;
         let pair = worth_id::BranchMergePair {
@@ -55,38 +54,20 @@ impl Home {
             Err(Error::UnknownBranch(_)) => return Err(Error::UnknownCommit(selected)),
             other => other?,
         };
-        for view in [&head, &source] {
-            if !view.has_unrestricted_read_disclosure(true)? {
-                return Err(Error::UnknownCommit(selected));
-            }
-            tx.fence_group_access(view.audience())?;
-        }
-        self.release_after(crate::ReleaseFence::Review(&[&head, &source]), None, || {
-            let plan = self.plan_replay(
-                &pass,
-                tx,
-                (selected, Replayed::Pick),
-                Some(by),
-                &Resolutions::new(),
-                Some((&head, &source)),
-            );
-            let plan = match plan {
-                Err(Error::Authz(_)) => return Err(Error::UnknownCommit(selected)),
-                other => other?,
-            };
-            if by.source != target {
-                source
-                    .branch_protection()?
-                    .require(BranchOperation::MergeAsSource, by.source)?;
-            }
-            let plan = plan.finish(note)?;
-            self.preview_replay(
-                ReplayReview::CherryPick(&pass),
-                plan.tx,
-                (by.actor, by.source),
-                plan.node,
-            )
-        })
+        let basis = Arc::new(Basis {
+            home: Arc::downgrade(&self.shared),
+            target: tx.opening_ref(),
+            protection: tx.protection(target)?,
+            posture: head.posture()?,
+            reader: by.actor,
+            selected,
+            pick: Some((
+                *tx.opening_root().reference(by.source)?,
+                source.posture()?,
+                tx.protection(by.source)?,
+            )),
+        });
+        basis.issue(self, &pass, tx, Vec::new())
     }
 
     pub fn review_revert(
@@ -94,7 +75,7 @@ impl Home {
         branch: BranchId,
         selected: CommitId,
         reader: Reader,
-    ) -> Result<RevertPlan, Error> {
+    ) -> Result<ReplayPlan, Error> {
         let pass = admit::<RevertCommitOp>(&self.shared.admission)?;
         let opening = self.begin_tx(&pass, branch, Some(reader));
         if matches!(opening, Err(Error::UnknownBranch(_))) {
@@ -114,13 +95,18 @@ impl Home {
             posture: head.posture()?,
             reader,
             selected,
+            pick: None,
         });
         basis.issue(self, &pass, tx, Vec::new())
     }
 }
 
 impl Basis {
-    fn open(&self, home: &Home, pass: &GatePass<RevertCommitOp>) -> Result<Tx, Error> {
+    fn open<Op: worth_relational::CommitOp>(
+        &self,
+        home: &Home,
+        pass: &GatePass<Op>,
+    ) -> Result<Tx, Error> {
         if !self.home.ptr_eq(&Arc::downgrade(&home.shared)) {
             return Err(Error::MergePlanChanged);
         }
@@ -136,7 +122,7 @@ impl Basis {
         &self,
         home: &Home,
         mut tx: Tx,
-        run: impl FnOnce(Tx, &ReadView) -> Result<T, E>,
+        run: impl FnOnce(Tx, &ReadView, &ReadView) -> Result<T, E>,
     ) -> Result<T, E> {
         let root = tx.opening_root();
         let branch = self.target.id;
@@ -149,24 +135,43 @@ impl Basis {
             return Err(Error::MergePlanChanged.into());
         }
         tx.fence_group_access(audience)?;
-        home.release_after(crate::ReleaseFence::Review(&[&view]), None, || {
-            run(tx, &view)
-        })
+        if let Some((reference, posture, protection)) = &self.pick {
+            if tx.protection(reference.id)? != *protection {
+                return Err(Error::ReleaseUnavailable.into());
+            }
+            let source = view.answer_on(reference.id)?;
+            if tx.opening_root().reference(reference.id)? != reference
+                || &source.posture()? != posture
+            {
+                return Err(Error::MergePlanChanged.into());
+            }
+            if !source.has_unrestricted_read_disclosure(true)? {
+                return Err(Error::UnknownCommit(self.selected).into());
+            }
+            tx.fence_group_access(source.audience())?;
+            home.release_after(crate::ReleaseFence::Review(&[&view, &source]), None, || {
+                run(tx, &view, &source)
+            })
+        } else {
+            home.release_after(crate::ReleaseFence::Review(&[&view]), None, || {
+                run(tx, &view, &view)
+            })
+        }
     }
 
-    fn resolve_rows(
+    fn resolve_rows<Op: worth_relational::CommitOp>(
         &self,
         home: &Home,
-        pass: &GatePass<RevertCommitOp>,
+        pass: &GatePass<Op>,
         mut tx: Tx,
         decisions: &[Arc<Decision>],
-        head: &ReadView,
+        (head, from): (&ReadView, &ReadView),
     ) -> Result<(Plan, Resolutions), Error> {
         let mut choices = Resolutions::new();
         let actor = self.reader.principal();
-        let source = self.target.id;
+        let source = self.pick.as_ref().map_or(self.target.id, |(r, ..)| r.id);
         if !decisions.is_empty() {
-            tx.require_branch_ability((actor, home.now()?), source, Ability::Commit)?;
+            tx.require_branch_ability((actor, home.now()?), self.target.id, Ability::Commit)?;
         }
         for decision in decisions {
             for row in &decision.rows {
@@ -193,18 +198,29 @@ impl Basis {
         let result = home.plan_replay(
             pass,
             tx,
-            (self.selected, Replayed::Revert),
+            (
+                self.selected,
+                if self.pick.is_some() {
+                    Replayed::Pick
+                } else {
+                    Replayed::Revert
+                },
+            ),
             Some(ReplayAs {
                 actor: self.reader,
                 source,
             }),
             &choices,
-            Some((head, head)),
+            Some((head, from)),
         );
         let plan = match result {
             Err(Error::Authz(_)) => return Err(Error::UnknownCommit(self.selected)),
             other => other?,
         };
+        if source != self.target.id {
+            from.branch_protection()?
+                .require(BranchOperation::MergeAsSource, source)?;
+        }
         if plan
             .conflicts
             .iter()
@@ -215,15 +231,15 @@ impl Basis {
         Ok((plan, choices))
     }
 
-    fn issue(
+    fn issue<Op: worth_relational::CommitOp>(
         self: &Arc<Self>,
         home: &Home,
-        pass: &GatePass<RevertCommitOp>,
+        pass: &GatePass<Op>,
         tx: Tx,
         decisions: Vec<Arc<Decision>>,
-    ) -> Result<RevertPlan, Error> {
-        self.fenced(home, tx, |tx, head| {
-            let (plan, choices) = self.resolve_rows(home, pass, tx, &decisions, head)?;
+    ) -> Result<ReplayPlan, Error> {
+        self.fenced(home, tx, |tx, head, from| {
+            let (plan, choices) = self.resolve_rows(home, pass, tx, &decisions, (head, from))?;
             // A structural choice can consume another dispute (e.g. remove
             // its endpoint). With each earlier group omitted, that group
             // must still be offered in the resulting closure.
@@ -244,7 +260,7 @@ impl Basis {
                     self.target.id,
                     Some(self.reader),
                 )?;
-                let (without, _) = self.resolve_rows(home, pass, tx, &others, head)?;
+                let (without, _) = self.resolve_rows(home, pass, tx, &others, (head, from))?;
                 if !prior.rows.iter().all(|r| without.conflicts.contains(r)) {
                     return Err(Error::MergePlanChanged);
                 }
@@ -254,8 +270,18 @@ impl Basis {
             let ordered = choices
                 .plan(id, target.head, plan.before, &[self.selected])?
                 .resolutions_digest();
-            let digest = Derivation::new(Domain::MergePlan)
-                .framed(b"reviewed-revert/v1")
+            let prefix = Derivation::new(Domain::MergePlan);
+            let prefix = if let Some((source, ..)) = &self.pick {
+                prefix
+                    .framed(b"reviewed-pick/v1")
+                    .u64(source.id.get())
+                    .fixed(&source.head.to_bytes())
+                    .u64(source.movement_generation)
+                    .u64(u64::from(source.is_speculative()))
+            } else {
+                prefix.framed(b"reviewed-revert/v1")
+            };
+            let digest = prefix
                 .fixed(&id.to_bytes())
                 .u64(target.id.get())
                 .fixed(&target.head.to_bytes())
@@ -266,7 +292,7 @@ impl Basis {
                 .fixed(&home.schema().invariant_digest().to_bytes())
                 .fixed(ordered.as_bytes())
                 .finish();
-            Ok(RevertPlan {
+            Ok(ReplayPlan {
                 basis: self.clone(),
                 before: plan.before,
                 decisions,
@@ -277,7 +303,7 @@ impl Basis {
     }
 }
 
-impl RevertPlan {
+impl ReplayPlan {
     pub fn selected(&self) -> CommitId {
         self.basis.selected
     }
@@ -310,9 +336,15 @@ impl RevertPlan {
         };
         let mut decisions = self.decisions.clone();
         decisions.push(Arc::new(Decision { rows, side }));
-        let pass = admit::<RevertCommitOp>(&home.shared.admission)?;
-        let tx = self.basis.open(home, &pass)?;
-        self.basis.issue(home, &pass, tx, decisions)
+        if self.basis.pick.is_some() {
+            let pass = admit::<CherryPickOp>(&home.shared.admission)?;
+            self.basis
+                .issue(home, &pass, self.basis.open(home, &pass)?, decisions)
+        } else {
+            let pass = admit::<RevertCommitOp>(&home.shared.admission)?;
+            self.basis
+                .issue(home, &pass, self.basis.open(home, &pass)?, decisions)
+        }
     }
 
     /// One root and one purpose for all three historical projections.
@@ -321,12 +353,17 @@ impl RevertPlan {
         home: &Home,
         read: impl FnOnce([ReadView; 3]) -> Result<T, E>,
     ) -> Result<T, E> {
-        let pass = admit::<RevertCommitOp>(&home.shared.admission)?;
-        let tx = self.basis.open(home, &pass)?;
-        self.basis.fenced(home, tx, |tx, head| {
+        let tx = if self.basis.pick.is_some() {
+            self.basis
+                .open(home, &admit::<CherryPickOp>(&home.shared.admission)?)?
+        } else {
+            self.basis
+                .open(home, &admit::<RevertCommitOp>(&home.shared.admission)?)?
+        };
+        self.basis.fenced(home, tx, |tx, head, from| {
             read(super::plan::review_views(
                 &tx,
-                (head, head),
+                (head, from),
                 self.selected(),
                 self.before,
             )?)
@@ -338,15 +375,41 @@ impl RevertPlan {
         home: &Home,
         note: Option<CommitNote<'_>>,
     ) -> Result<CommitPreview, Error> {
-        let pass = admit::<RevertCommitOp>(&home.shared.admission)?;
-        let tx = self.basis.open(home, &pass)?;
-        self.basis.fenced(home, tx, |tx, head| {
-            let (plan, _) = self
-                .basis
-                .resolve_rows(home, &pass, tx, &self.decisions, head)?;
+        if let Some((source, ..)) = &self.basis.pick {
+            let pass = admit::<CherryPickOp>(&home.shared.admission)?;
+            self.preview(
+                home,
+                &pass,
+                ReplayReview::CherryPick(&pass),
+                source.id,
+                note,
+            )
+        } else {
+            let pass = admit::<RevertCommitOp>(&home.shared.admission)?;
+            self.preview(
+                home,
+                &pass,
+                ReplayReview::Revert(&pass),
+                self.basis.target.id,
+                note,
+            )
+        }
+    }
+    fn preview<Op: worth_relational::CommitOp>(
+        &self,
+        home: &Home,
+        pass: &GatePass<Op>,
+        review: ReplayReview<'_>,
+        source: BranchId,
+        note: Option<CommitNote<'_>>,
+    ) -> Result<CommitPreview, Error> {
+        let tx = self.basis.open(home, pass)?;
+        self.basis.fenced(home, tx, |tx, head, from| {
+            let (plan, _) =
+                self.basis
+                    .resolve_rows(home, pass, tx, &self.decisions, (head, from))?;
             let plan = plan.finish(note)?;
-            let by = (self.basis.reader, self.basis.target.id);
-            home.preview_replay(ReplayReview::Revert(&pass), plan.tx, by, plan.node)
+            home.preview_replay(review, plan.tx, (self.basis.reader, source), plan.node)
         })
     }
 }

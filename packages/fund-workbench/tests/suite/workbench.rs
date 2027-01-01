@@ -134,7 +134,7 @@ fn ranked_reach_and_margin_cutoff() -> Result {
             .limit_settlement(budget(), stop.token()),
         None,
     );
-    assert!(cancelled.is_err_and(|e| worth_query_host::Error::from(e).interruption().is_some()));
+    assert!(cancelled.is_err_and(|e| e.interruption().is_some()));
     assert_eq!(s.pin()?.row(a)?.value_cents, 1000);
     let gesture = stage_trade(&s, a, 1100)?;
     let read = |pin: worth_query_host::ReadHead<FundProgram>| -> Result<u64> {

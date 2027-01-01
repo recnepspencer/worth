@@ -104,7 +104,13 @@ fn a_commit_on_the_target_racing_a_merge_commit_refuses_it() {
     armed.store(true, Ordering::SeqCst);
     let refused = home.merge_branch(MAIN, fork, &MergeOptions::default(), None);
     assert!(!armed.load(Ordering::SeqCst), "the race ran");
-    assert_eq!(refused, Err(Error::HeadMoved { branch: MAIN }));
+    assert_eq!(
+        refused,
+        Err(Error::HeadMoved {
+            branch: MAIN,
+            heads: None
+        })
+    );
     assert!(!exists(&home, theirs));
     home.merge_branch(MAIN, fork, &MergeOptions::default(), None)
         .unwrap();

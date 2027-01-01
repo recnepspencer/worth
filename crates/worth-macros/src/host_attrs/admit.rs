@@ -5,7 +5,7 @@ use quote::quote;
 use syn::parse::{Parse, ParseStream};
 use syn::{ItemFn, Path, Result, Token};
 
-use crate::rules::snake_to_pascal;
+use crate::fields::snake_to_pascal;
 
 pub(crate) fn admit(
     attr: proc_macro::TokenStream,

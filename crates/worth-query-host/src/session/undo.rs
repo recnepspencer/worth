@@ -25,6 +25,41 @@ impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     }
 }
 
+impl<P: worth_query_decl::lowering::ProgramScope> SessionHistory<'_, P> {
+    /// Page through the reader's disclosed commit history.
+    pub fn commit_log(
+        &self,
+        after: Option<worth_id::CommitId>,
+        limit: usize,
+    ) -> Result<crate::CommitLogPage, Error> {
+        worth_query_runtime::session_history_page(
+            &self.session.inner.core,
+            self.session.current_branch()?,
+            self.session.reader(),
+            after,
+            limit,
+        )
+    }
+    /// Follow a disclosed parent without changing the session's standing.
+    pub fn commit_info(
+        &self,
+        commit: worth_id::CommitId,
+    ) -> Result<Option<crate::CommitRecord>, Error> {
+        let core = &self.session.inner.core;
+        core.require_open()?;
+        let Some(pin) = core.try_open_view(
+            self.session.current_branch()?,
+            self.session.reader(),
+            Some(commit),
+        )?
+        else {
+            return Ok(None);
+        };
+        core.release_through(&pin.view, || {
+            Ok(pin.view.commit_meta()?.map(crate::CommitRecord::of))
+        })
+    }
+}
 impl<P: worth_query_decl::WorthProgram> SessionHistory<'_, P> {
     fn select(&self, target: Standing) -> Result<HistoryStep, Error> {
         let line = target.branch();
@@ -38,7 +73,10 @@ impl<P: worth_query_decl::WorthProgram> SessionHistory<'_, P> {
         let branch = self.session.current_branch()?;
         if from.branch() != branch {
             return Err(worth_query_runtime::error_from_inner(
-                worth_query_runtime::ErrorInner::HeadMoved { branch },
+                worth_query_runtime::ErrorInner::HeadMoved {
+                    branch,
+                    heads: None,
+                },
             ));
         }
         Ok(())
@@ -106,7 +144,10 @@ impl<P: worth_query_decl::WorthProgram> SessionHistory<'_, P> {
         let futures = core.rel.home_records()?.redo_futures(branch)?;
         if futures.from != *from {
             return Err(worth_query_runtime::error_from_inner(
-                worth_query_runtime::ErrorInner::HeadMoved { branch },
+                worth_query_runtime::ErrorInner::HeadMoved {
+                    branch,
+                    heads: None,
+                },
             ));
         }
         let mut visible = Vec::new();
@@ -147,12 +188,16 @@ impl<P: worth_query_decl::WorthProgram> SessionHistory<'_, P> {
                 return Err(worth_query_runtime::error_from_inner(
                     worth_query_runtime::ErrorInner::HeadMoved {
                         branch: from.branch(),
+                        heads: None,
                     },
                 ));
             }
             if !futures.candidates.iter().any(|(cand, _)| cand == to) {
                 return Err(worth_query_runtime::error_from_inner(
-                    worth_query_runtime::ErrorInner::HeadMoved { branch: line },
+                    worth_query_runtime::ErrorInner::HeadMoved {
+                        branch: line,
+                        heads: None,
+                    },
                 ));
             }
             self.session.settle_from(target, Some(from.branch()))?;

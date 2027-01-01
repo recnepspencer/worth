@@ -36,7 +36,7 @@ pub(super) fn emit(
         let span = initial.as_ref().map_or_else(|| attrs.span(), |e| e.span());
         Error::new(
             span,
-            "`initial = ...` requires `written_by(Action, ...)` to guard the field",
+            format!("`{declared}` has an initial value but no writer. Add `written_by(Action)` or remove `initial`"),
         )
         .into_compile_error()
     } else {
@@ -59,17 +59,25 @@ pub(super) fn emit(
         });
         }
     }
-    let authored=can_write.then(||quote!(#[diagnostic::do_not_recommend] impl ::worth_query_decl::lowering::AuthoredField<#declared> for #ty{}));
+    let authored=can_write.then(||quote_spanned!(declared.span()=>#[diagnostic::do_not_recommend] impl ::worth_query_decl::lowering::AuthoredField<#declared> for #ty{}));
     let writers_impl = if writers.is_empty() {
         quote!(#[diagnostic::do_not_recommend] impl<__WorthAction: ?::core::marker::Sized> ::worth_query_decl::lowering::FieldWriter<#declared, __WorthAction> for #ty {})
     } else {
+        let names = writers
+            .iter()
+            .map(|path| quote!(#path).to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let message =
+            format!("`{{W}}` cannot change `{declared}`. Use its declared writer: {names}");
         quote! {
-            const _: fn() = || {
-                fn is_action<A: ::worth_query_decl::lowering::WorthAction>() {}
-                #(is_action::<#writers>();)*
+            const _: () = {
+                #[diagnostic::on_unimplemented(message=#message)]
+                trait DeclaredWriter<W> {}
+                #(#[diagnostic::do_not_recommend] impl DeclaredWriter<#writers> for () where #writers: ::worth_query_decl::lowering::WorthAction {})*
+                #[diagnostic::do_not_recommend] impl DeclaredWriter<::worth_query_decl::lowering::Transition> for () {}
+                impl<W> ::worth_query_decl::lowering::FieldWriter<#declared,W> for #ty where (): DeclaredWriter<W> {}
             };
-            #(#[diagnostic::do_not_recommend] impl ::worth_query_decl::lowering::FieldWriter<#declared, #writers> for #ty {})*
-            #[diagnostic::do_not_recommend] impl ::worth_query_decl::lowering::FieldWriter<#declared, ::worth_query_decl::lowering::Transition> for #ty {}
         }
     };
     Ok(FieldAuthority {

@@ -99,12 +99,10 @@ pub fn edit_doc(
             scope
                 .spawn(move || {
                     let other = home.session(who)?;
-                    other
-                        .act(Edit::one(TimetableOp::SetBookingStart {
-                            booking: moving,
-                            start,
-                        }))
-                        .map_err(worth_query_host::Error::from)
+                    other.act(Edit::one(TimetableOp::SetBookingStart {
+                        booking: moving,
+                        start,
+                    }))
                 })
                 .join()
                 .unwrap()

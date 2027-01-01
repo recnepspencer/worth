@@ -657,7 +657,7 @@ where
     Picks: Declares<Action, A>,
     A: InstalledAction<Picks, Refusal = Error> + WorthAction<Basis = Latest>,
 {
-    s.act(input).map_err(worth_query_host::Error::from)
+    s.act(input)
 }
 
 pub struct Drawing {

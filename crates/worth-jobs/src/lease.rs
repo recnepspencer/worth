@@ -45,6 +45,13 @@ struct Signed {
 #[derive(Clone, Eq, PartialEq)]
 pub struct SignedJobLease(Box<[u8]>);
 
+// Display metadata only, read from the response to a successful renewal.
+// This path cannot construct a verified token or authorize a request.
+pub(crate) fn renewal_deadline(bytes: &[u8]) -> Result<Timestamp, Error> {
+    let signed: Signed = decode_admitted(bytes, DecodeBudget::STORED)?;
+    Ok(decode_admitted::<Claims>(signed.claims.as_bytes(), DecodeBudget::STORED)?.expires_at)
+}
+
 impl SignedJobLease {
     /// Bytes as received.
     pub fn from_bytes(bytes: &[u8]) -> Self {

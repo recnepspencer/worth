@@ -199,7 +199,6 @@ impl World {
                 ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
             })
             .map(|ids| ids.to_vec())
-            .map_err(worth_query_host::Error::from)
     }
 
     /// `count` rows of code 1 in `scope`, alike in every field.

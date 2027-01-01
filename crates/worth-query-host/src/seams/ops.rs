@@ -210,12 +210,6 @@ impl<P: ProgramScope> RuntimeBranchesOps<P> for SessionBranches<'_, P> {
     {
         self.resume_merge_review_inner(source)
     }
-    fn runtime_discard_merge_review(&self, source: BranchId) -> Result<(), Error>
-    where
-        P: WorthProgram,
-    {
-        self.discard_merge_review_inner(source)
-    }
     fn runtime_readiness_for(
         &self,
         review: &Self::Review,

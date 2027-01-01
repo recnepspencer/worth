@@ -73,7 +73,7 @@ fn accept_bolts(
             price,
         },
     )?;
-    Ok(buyer.execute(&plan, proof)?)
+    buyer.execute(&plan, proof)
 }
 
 /// Whether `refusal` is a write to rows its writer's grants do not open,
@@ -164,7 +164,9 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
     )?;
     let changed_proof = w.step_up(&changed)?;
     assert!(matches!(
-        buyer.execute(&changed, Some(&changed_proof)),
+        buyer
+            .execute(&changed, Some(&changed_proof))
+            .map_err(worth_query_host::Refused::from),
         Err(worth_query_host::Refused::IdempotencyConflict {})
     ));
     // A fresh request still needs an unspent step-up.
@@ -251,7 +253,7 @@ fn a_price_written_straight_onto_main_lands_only_once_stepped_up_to() -> Test {
     use worth_query_ops::OpsSessionExt;
     let direct = buyer.act(PoLine::edit(line).unit_price_cents(QUOTED));
     assert!(
-        matches!(&direct, Err(e) if gated(&e.clone().into())),
+        matches!(&direct, Err(e) if gated(e)),
         "{:?}",
         direct.map(drop)
     );
@@ -451,7 +453,7 @@ async function purchase() {
 void purchase();
 "#,
     )?;
-    let tsc = std::process::Command::new("tsc")
+    let tsc = std::process::Command::new(if cfg!(windows) { "tsc.cmd" } else { "tsc" })
         .current_dir(&root)
         .args([
             "--strict",

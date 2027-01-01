@@ -22,7 +22,6 @@ pub struct OrderView {
     /// The ERP's own number for it; 0 until its sync is acknowledged.
     pub erp_order: u64,
     pub shipment: u64,
-    pub shipment_seq: u64,
     /// `None` when the budget is withheld from the reader.
     pub budget_cents: Option<i64>,
     pub lines: Vec<LineView>,
@@ -153,7 +152,6 @@ pub fn order_page(r: &Reads, order: EntityRef<PurchaseOrder>) -> Answer<OrderVie
         erp_status: po.erp_status()?,
         erp_order: 0,
         shipment: po.shipment()?,
-        shipment_seq: po.shipment_seq()?,
         budget_cents: po.budget_cents().disclosed()?.present(),
         total_cents,
         lines,

@@ -187,7 +187,7 @@ fn replace_hold(
     teller: &Session<Bank>,
     hold: EntityRef<Allocation>,
     cents: i64,
-) -> Result<BankOut, worth_query_host::Refused> {
+) -> Result<BankOut, worth_query_host::Error> {
     teller.act(Teller::ops([BankOp::SetAllocationCents {
         allocation: hold,
         usd_cents: cents,
@@ -244,27 +244,19 @@ fn departure_and_last_positive_removal_check_the_old_group() {
     let (_home, teller) = bank();
     let p = pocket(&teller, NORTH, 100);
     replace_hold(&teller, p.left, -80).unwrap();
-    floor(
-        teller
-            .act(Teller::ops([
-                BankOp::SetAllocationPocket {
-                    allocation: p.credit,
-                    pocket: 8,
-                },
-                BankOp::SetAllocationCents {
-                    allocation: p.credit,
-                    usd_cents: 90,
-                },
-            ]))
-            .map_err(worth_query_host::Error::from),
-    );
-    floor(
-        teller
-            .act(Teller::ops([BankOp::DeleteAllocation {
-                allocation: p.credit,
-            }]))
-            .map_err(worth_query_host::Error::from),
-    );
+    floor(teller.act(Teller::ops([
+        BankOp::SetAllocationPocket {
+            allocation: p.credit,
+            pocket: 8,
+        },
+        BankOp::SetAllocationCents {
+            allocation: p.credit,
+            usd_cents: 90,
+        },
+    ])));
+    floor(teller.act(Teller::ops([BankOp::DeleteAllocation {
+        allocation: p.credit,
+    }])));
     assert_eq!(total(&teller, &p), 20);
     teller
         .act(Teller::ops([

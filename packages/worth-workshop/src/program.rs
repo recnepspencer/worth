@@ -1,8 +1,7 @@
 //! Orders and their lines occupy distinct declared disclosure scopes.
 use worth_jobs::{
-    admit_direct, admit_staged, AppendWebhook, ExternalCursor, InboxDelivery, JobAuthority,
-    JobDispatch, JobDispatcher, JobId, JobOptions, JobRun, PluginRecord, WebhookDelivery,
-    WebhookInbox, WebhookReply,
+    AppendWebhook, ExternalCursor, InboxDelivery, JobAuthority, JobDispatch, JobDispatcher, JobId,
+    JobRun, PluginRecord, WebhookInbox, WebhookReply,
 };
 use worth_query_decl::{
     worth_program, BoundedString, BoundedVec, BranchAuthorization, EntityId, EntityRef, ExactSum,
@@ -12,7 +11,8 @@ use worth_query_decl::{
 use worth_query_host::{Draft, GrantTarget, RefusalKind};
 
 use crate::erp::{
-    AdmitAck, ErpHandoff, ErpPrices, ErpShipments, ErpSync, SyncPurchaseOrderToErp, SYNC_LEASE,
+    AdmitAck, ErpActions, ErpHandoff, ErpPrices, ErpShipments, ErpSync, ShipmentUpdate,
+    SyncPurchaseOrderToErp,
 };
 use crate::gate::{Main, PriceReview};
 use crate::Error;
@@ -64,8 +64,6 @@ pub struct PurchaseOrder {
     pub erp_status: u64,
     #[worth(written_by(ShipmentUpdate), initial = SHIPMENT_NONE)]
     pub shipment: u64,
-    #[worth(written_by(ShipmentUpdate), initial = 0)]
-    pub shipment_seq: u64,
     #[worth(sensitive)]
     pub budget_cents: i64,
     #[worth(sensitive)]
@@ -168,96 +166,70 @@ impl SubmitAuthority {
 #[worth_query_decl::listing(name = "workshop.erp_syncs", from = ErpSync, ability = Read, order_by(po))]
 pub struct ErpSyncs;
 
-/// The buyer submits an order: its status and its ERP sync, one commit.
-#[worth_query_host::action(
+#[worth_query_decl::part(
+    entities(PurchaseOrder, PoLine, ErpSync),
+    relations(NextLine),
+    folds(OrderTotal),
+    queries(PurchaseOrders, PoLines, ErpSyncs),
+    questions(ErpHandoff, AdmitAck),
+    branches(Main),
+    policies(PriceReview)
+)]
+impl Orders {
+    /// The buyer submits an order: its status and its ERP sync, one commit.
+    #[worth_query_host::action(
     name = "workshop.submit_order",
     subject = order,
-    writes(PurchaseOrder::ERP_STATUS, ErpSync),
-    effect = external,
-    with = JobDispatcher<Workshop>
+    writes(PurchaseOrder::ERP_STATUS, ErpHandoff),
 )]
-pub fn submit_order(
-    d: &mut Draft<'_, Workshop, SubmitOrder>,
-    dispatcher: &JobDispatcher<Workshop>,
-    order: EntityRef<PurchaseOrder>,
-    number: u64,
-    authority: SubmitAuthority,
-) -> Result<JobId, Error> {
-    match d.read_field(order, PurchaseOrder::ERP_STATUS) {
-        Ok(Some(ERP_DRAFT)) => {}
-        Ok(Some(_)) => return Err(worth_jobs::Error::JobExists.into()),
-        Ok(None) => return Err(Error::UnknownOrder(number)),
-        Err(e) if e.kind() == RefusalKind::NotFound => return Err(Error::UnknownOrder(number)),
-        Err(e) => return Err(e.into()),
+    pub fn submit_order(
+        d: &mut Draft<'_, Workshop, SubmitOrder>,
+        order: EntityRef<PurchaseOrder>,
+        number: u64,
+        authority: SubmitAuthority,
+    ) -> Result<JobId, Error> {
+        match d.read_field(order, PurchaseOrder::ERP_STATUS) {
+            Ok(Some(ERP_DRAFT)) => {}
+            Ok(Some(_)) => return Err(worth_jobs::Error::JobExists.into()),
+            Ok(None) => return Err(Error::UnknownOrder(number)),
+            Err(e) if e.kind() == RefusalKind::NotFound => return Err(Error::UnknownOrder(number)),
+            Err(e) => return Err(e.into()),
+        }
+        d.set(order, PurchaseOrder::ERP_STATUS, ERP_SUBMITTED)?;
+        let (_, job) = d.ask::<ErpHandoff>((order, authority.to_job_authority()?))?;
+        Ok(job)
     }
-    d.set(order, PurchaseOrder::ERP_STATUS, ERP_SUBMITTED)?;
-    let sync = d.request_answer::<ErpSync>(order)?;
-    let options = JobOptions {
-        authority: authority.to_job_authority()?,
-        timeout: SYNC_LEASE,
-        max_attempts: 3,
-    };
-    Ok(dispatcher.dispatch::<SyncPurchaseOrderToErp>(d, &sync, options)?)
-}
 
-/// A shipment event lands its state and sequence.
-#[worth_query_host::action(
-    name = "workshop.shipment",
-    writes(
-        PurchaseOrder::SHIPMENT,
-        PurchaseOrder::SHIPMENT_SEQ,
-        WebhookInbox,
-        ExternalCursor,
-        WebhookReply
-    )
-)]
-pub fn shipment_update(
-    d: &mut Draft<'_, Workshop, ShipmentUpdate>,
-    delivery: WebhookDelivery,
-) -> Result<worth_jobs::InboxKey, worth_jobs::Error> {
-    admit_direct::<ErpShipments>(d, delivery)
-}
-
-/// A supplier's new unit price, admitted on an intake branch only.
-#[worth_query_host::action(
-    name = "workshop.supplier_price",
-    basis = reviewed,
-    writes(PoLine::UNIT_PRICE_CENTS, WebhookInbox, ExternalCursor, WebhookReply)
-)]
-pub fn supplier_price(
-    d: &mut Draft<'_, Workshop, SupplierPrice>,
-    delivery: WebhookDelivery,
-) -> Result<worth_jobs::InboxKey, worth_jobs::Error> {
-    admit_staged::<ErpPrices>(d, delivery)
-}
-
-/// The buyer stands behind a line's price: a WebAuthn step-up, spent once.
-#[worth_query_host::action(
+    /// The buyer stands behind a line's price: a WebAuthn step-up, spent once.
+    #[worth_query_host::action(
     name = "workshop.accept_price",
     basis = reviewed,
     subject = line,
     writes(PoLine::APPROVED_UNIT_PRICE_CENTS),
     fresh_auth(max_age_secs = 300, single_use)
 )]
-pub fn accept_price(
-    d: &mut Draft<'_, Workshop, AcceptPrice>,
-    line: EntityRef<PoLine>,
-    price: i64,
-) -> Result<(), worth_query_host::Error> {
-    d.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, price)
-}
+    pub fn accept_price(
+        d: &mut Draft<'_, Workshop, AcceptPrice>,
+        line: EntityRef<PoLine>,
+        price: i64,
+    ) -> Result<(), worth_query_host::Error> {
+        d.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, price)
+    }
 
-#[worth_query_decl::part(
-    entities(PurchaseOrder, PoLine, ErpSync),
-    relations(NextLine),
-    folds(OrderTotal),
-    queries(PurchaseOrders, PoLines, ErpSyncs),
-    actions(SubmitOrder, ShipmentUpdate, SupplierPrice, AcceptPrice),
-    questions(ErpHandoff, AdmitAck),
-    branches(Main),
-    policies(PriceReview)
+    /// The buyer revises a line's quantity.
+    #[worth_query_host::action(
+    name = "workshop.revise_quantity",
+    subject = line,
+    writes(PoLine::QUANTITY)
 )]
-impl Orders {
+    pub fn revise_quantity(
+        d: &mut Draft<'_, Workshop, ReviseQuantity>,
+        line: EntityRef<PoLine>,
+        quantity: i64,
+    ) -> Result<(), worth_query_host::Error> {
+        d.set(line, PoLine::QUANTITY, quantity)
+    }
+
     /// The buyer drafts an order with its lines, each approved at the price
     /// it is drafted at. Only a writer of [`PoLine::scope`] inserts a line.
     #[worth_query_host::action(
@@ -299,28 +271,15 @@ impl Orders {
         Ok(())
     }
 }
-/// The buyer revises a line's quantity.
-#[worth_query_host::action(
-    name = "workshop.revise_quantity",
-    subject = line,
-    writes(PoLine::QUANTITY)
-)]
-pub fn revise_quantity(
-    d: &mut Draft<'_, Workshop, ReviseQuantity>,
-    line: EntityRef<PoLine>,
-    quantity: i64,
-) -> Result<(), worth_query_host::Error> {
-    d.set(line, PoLine::QUANTITY, quantity)
-}
 
 worth_program! {
     pub struct Workshop;
     name: "workshop",
     version: 1,
     resources: [JobDispatcher<Workshop>],
-    parts:[Orders],
+    parts:[Orders, ErpActions],
     records:[JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
-    actions:[AppendWebhook, ReviseQuantity],
+    actions:[AppendWebhook],
     effects:[JobDispatch<SyncPurchaseOrderToErp>, InboxDelivery<ErpShipments>, InboxDelivery<ErpPrices>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     expose Desk at "/desk" {

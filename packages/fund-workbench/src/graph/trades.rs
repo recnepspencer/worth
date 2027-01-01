@@ -79,7 +79,7 @@ impl ReadinessDisplay {
         };
         Ok(
             if let Some(JobStanding::Answered(value)) = self.question.standing(shown)? {
-                (shown.as_of() < value.expires_at).then_some(value.cents)
+                Some(value.cents)
             } else {
                 None
             },

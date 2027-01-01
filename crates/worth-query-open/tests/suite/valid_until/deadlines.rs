@@ -15,12 +15,7 @@ fn a_reference_gate_and_a_deadline_gate_each_guard_the_same_branch() {
             ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::DeleteFace { face }]).unwrap(),
         })
         .unwrap_err();
-    assert_eq!(
-        worth_query_host::Error::from(broken.clone())
-            .gate()
-            .map(|g| g.gate()),
-        Some(REFERENCES.id())
-    );
+    assert_eq!(broken.gate().map(|g| g.gate()), Some(REFERENCES.id()));
     assert_eq!(broken.spec().gate_subject, Some(datum.id()));
     time.advance(Duration::from_micros(1)).unwrap();
     let expired = s
@@ -29,12 +24,7 @@ fn a_reference_gate_and_a_deadline_gate_each_guard_the_same_branch() {
                 .unwrap(),
         })
         .unwrap_err();
-    assert_eq!(
-        worth_query_host::Error::from(expired.clone())
-            .gate()
-            .map(|g| g.gate()),
-        Some(CURRENT.id())
-    );
+    assert_eq!(expired.gate().map(|g| g.gate()), Some(CURRENT.id()));
     assert_eq!(expired.spec().gate_reason, Some("expired"));
     assert_eq!(s.branch_head().unwrap(), before);
 }

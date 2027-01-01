@@ -51,6 +51,7 @@ impl Tx {
             self.head_fence = HeadFence::Refused;
             return Err(Error::HeadMoved {
                 branch: self.branch,
+                heads: Some(Box::new((*expected, self.reference.token(self.base.home)))),
             });
         }
         self.fence_head();
@@ -110,6 +111,7 @@ impl Tx {
         if self.head_fence == HeadFence::Refused {
             return Err(Error::HeadMoved {
                 branch: self.branch,
+                heads: None,
             });
         }
         for expectation in self.expectations.clone() {

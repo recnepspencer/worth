@@ -25,7 +25,7 @@ use worth_store::{
 fn reserve(
     session: &Session<Bank>,
     owner: EntityRef<Account>,
-) -> Result<Option<EntityRef<super::super::program::Allocation>>, worth_query_host::Refused> {
+) -> Result<Option<EntityRef<super::super::program::Allocation>>, worth_query_host::Error> {
     let run = Some(IdempotencyKey::unbounded([7; 32]));
     {
         let request = Reserve {

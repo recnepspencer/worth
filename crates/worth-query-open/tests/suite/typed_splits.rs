@@ -493,7 +493,7 @@ where
     Lots: Declares<Action, A>,
     A: InstalledAction<Lots, Refusal = Error> + WorthAction<Basis = Latest>,
 {
-    s.act(input).map_err(worth_query_host::Error::from)
+    s.act(input)
 }
 
 type Row = EntityRef<Parcel>;

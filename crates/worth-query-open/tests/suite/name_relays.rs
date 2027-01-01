@@ -297,7 +297,7 @@ fn an_authored_batch_cannot_retire_a_producers_baton() {
     *pending.0.lock().unwrap() = Some(name);
     let result = s.act(RetireBaton {});
     assert!(
-        matches!(result.map_err(worth_query_host::Error::from).map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(inner))
+        matches!(result.map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(inner))
         if matches!(*inner, worth_relational::Error::UnknownName(id) if id == name.id()))
     );
     assert_eq!(s.pin().unwrap().commit(), pin.commit());

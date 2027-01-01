@@ -3,7 +3,6 @@
 
 use crate::suite::fixture::cad;
 use worth_query_host::GrantTarget;
-use worth_query_ops::OpsSessionExt;
 
 use super::fixture::{editor_home, grant, principal, text, InsertPart, EDITOR, SCOPE, VIEWER};
 
@@ -175,7 +174,7 @@ fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
         let reopened = open(DirectoryMode::ExistingOnly);
         let session = reopened.session(who).unwrap();
         assert_eq!(session.pin().unwrap().view(bolt).unwrap().x, 9);
-        let log = session.commit_log(None, 1).unwrap();
+        let log = session.history().commit_log(None, 1).unwrap();
         let adopted = log.records().first().unwrap();
         assert_eq!(Some(adopted.commit()), receipt.commit());
         assert_eq!(adopted.summary(), "Move bolt");

@@ -225,8 +225,10 @@ impl AdmissionWorld for Certified {
     }
 
     fn mirrored_seq(&mut self) -> Result<Option<u64>, Unchecked> {
-        let tracked = self.truths()?.into_iter().find(|o| o.number == EVENTS);
-        Ok(tracked.map(|o| o.shipment_seq).filter(|seq| *seq > 0))
+        self.w
+            .shipments
+            .sequence(&EVENTS.to_be_bytes())
+            .map_err(unchecked)
     }
 
     fn fork(&mut self) -> Result<(), Unchecked> {

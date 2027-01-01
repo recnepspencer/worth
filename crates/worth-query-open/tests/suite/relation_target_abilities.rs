@@ -92,10 +92,7 @@ fn a_link_without_read_answers_relate_as_for_an_absent_part() {
                 },
             })
             .map(drop);
-        for refused in [
-            relate_uses(&planner, order, target),
-            unlink.map_err(worth_query_host::Error::from),
-        ] {
+        for refused in [relate_uses(&planner, order, target), unlink] {
             assert!(
                 matches!(refused, Err(ref __e) if __e.not_found() == Some(target.id())),
                 "{label}: {refused:?}"

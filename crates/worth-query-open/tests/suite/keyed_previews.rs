@@ -103,7 +103,6 @@ fn insert(
         Some(key) => session.act_keyed(key, request),
         None => session.act(request),
     }
-    .map_err(Error::from)
 }
 
 /// Both doors must return the original identity without publishing or inspecting.

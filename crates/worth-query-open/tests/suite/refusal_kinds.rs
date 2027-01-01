@@ -24,7 +24,7 @@ fn edit(session: &Session<Cad>, ops: Vec<CadOp>) -> Result<CadResult, Error> {
     let acted = session.act(EditCad {
         batch: CadOps { ops },
     });
-    acted.map_err(worth_query_host::Error::from)
+    acted
 }
 
 fn insert_op(scope: Option<u64>, name: &str, x: i64, y: i64) -> CadOp {

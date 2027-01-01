@@ -5,7 +5,6 @@
 //! sleeping anywhere.
 
 use worth_query_ops::EffectState;
-use worth_query_ops::OpsSessionExt;
 mod posture;
 mod worker;
 
@@ -1119,7 +1118,7 @@ fn every_schedule_firing_is_journaled_as_a_commit_of_its_definer() {
     // account: every page is full while firings remain.
     let mut cursor = None;
     for _ in 0..30 {
-        let page = session.commit_log(cursor, 10).unwrap();
+        let page = session.history().commit_log(cursor, 10).unwrap();
         assert_eq!(page.records().len(), 10, "a page of journaled firings");
         cursor = page.next();
         assert!(

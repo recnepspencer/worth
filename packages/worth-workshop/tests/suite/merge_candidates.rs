@@ -208,7 +208,6 @@ fn candidate_equals_landed_disclosure_on_all_three_paths() -> Test {
                     o.supplier,
                     o.erp_status,
                     o.shipment,
-                    o.shipment_seq,
                     o.budget_cents,
                     o.internal_note,
                 );

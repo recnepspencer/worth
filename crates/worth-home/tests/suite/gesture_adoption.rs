@@ -44,7 +44,13 @@ fn a_gesture_commit_racing_its_adoption_refuses_the_adoption() {
         }),
     );
     assert_eq!(rank(&home, gesture, node), Some(Value::Int(3)));
-    assert_eq!(refused.unwrap_err(), Error::HeadMoved { branch: gesture });
+    assert_eq!(
+        refused.unwrap_err(),
+        Error::HeadMoved {
+            branch: gesture,
+            heads: None
+        }
+    );
     assert_eq!(rank(&home, MAIN, node), Some(Value::Int(1)));
     home.adopt_gesture(gesture, ReplayActor::System, None)
         .unwrap();
@@ -68,7 +74,13 @@ fn a_gesture_replaced_while_it_is_adopted_is_not_adopted() {
             Ok(())
         }),
     );
-    assert_eq!(refused.unwrap_err(), Error::HeadMoved { branch: gesture });
+    assert_eq!(
+        refused.unwrap_err(),
+        Error::HeadMoved {
+            branch: gesture,
+            heads: None
+        }
+    );
     assert_eq!(rank(&home, MAIN, node), Some(Value::Int(1)));
     let replacement = reopened.expect("the race opened a replacement gesture");
     assert_eq!(

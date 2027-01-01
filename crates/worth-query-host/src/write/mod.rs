@@ -7,7 +7,7 @@
 mod account;
 mod answer;
 pub(crate) use answer::effect_fence;
-pub use answer::Asked;
+pub use answer::{Asked, SuppliedQuestion};
 mod act;
 mod action;
 mod batch;
@@ -54,9 +54,9 @@ pub use outcome::Refused;
 pub(crate) use outcome::Repeat;
 mod plan;
 pub(crate) use plan::Request;
-pub use plan::{Plan, QueryCondition};
+pub use plan::{Plan, QueryCondition, RetryPolicy};
 pub(crate) use preview::{prepare_preview, preview};
-pub use preview::{Proposal, ProposedWorld, World};
+pub use preview::{Proposal, ProposedWorld, World, WorldDiff};
 pub(crate) use secret::secret_binding;
 
 use crate::{home::Core, Error};

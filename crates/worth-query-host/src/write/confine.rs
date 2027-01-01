@@ -18,26 +18,6 @@ pub(super) fn confine(core: &Core, decl: &ActionDecl, log: &WriteLog) -> Result<
         ));
     }
     for entry in log.fields.attempts() {
-        let permitted = decl.written().iter().any(|target| {
-            let slot = match target {
-                ActionWrite::Row(_) => None,
-                ActionWrite::Field(field) => Some(field.index()),
-            };
-            worth_query_runtime::covers_attempt(target.row() == entry.row, slot, entry.slot)
-        });
-        if !worth_query_runtime::covers_edit(
-            permitted,
-            decl.edit_verb()
-                .map(worth_query_decl::lowering::EditVerb::code),
-            entry.verb.code(),
-        ) {
-            return Err(worth_query_runtime::error_from_inner(
-                worth_query_runtime::ErrorInner::UndeclaredWrite {
-                    action: decl.name(),
-                    wrote: entry.row,
-                },
-            ));
-        }
         let fields = core
             .program
             .entity(entry.row)
@@ -57,6 +37,31 @@ pub(super) fn confine(core: &Core, decl: &ActionDecl, log: &WriteLog) -> Result<
                     .find(|r| r.name() == entry.row)
                     .map(|r| r.field_decls())
             });
+        let refused = |action, field, reason| {
+            Error::from(crate::WriteViolation {
+                action,
+                entity: entry.row,
+                field,
+                verb: entry.verb,
+                reason,
+            })
+        };
+        let permitted = decl.written().iter().any(|target| {
+            let slot = match target {
+                ActionWrite::Row(_) => None,
+                ActionWrite::Field(field) => Some(field.index()),
+            };
+            worth_query_runtime::covers_attempt(target.row() == entry.row, slot, entry.slot)
+        });
+        if !worth_query_runtime::covers_edit(
+            permitted,
+            decl.edit_verb()
+                .map(worth_query_decl::lowering::EditVerb::code),
+            entry.verb.code(),
+        ) {
+            let field = entry.slot.and_then(|i| fields?.get(i)).map(|f| f.name());
+            return Err(refused(decl.name(), field, crate::WriteReason::Undeclared));
+        }
         let Some(fields) = fields else {
             continue;
         };
@@ -75,10 +80,13 @@ pub(super) fn confine(core: &Core, decl: &ActionDecl, log: &WriteLog) -> Result<
                         entry.born,
                         entry.matches_initial,
                     ) {
-                        return Err(worth_query_runtime::error_from_inner(
-                            worth_query_runtime::ErrorInner::UndeclaredWrite {
-                                action: entry.writer.unwrap_or(decl.name()),
-                                wrote: field.name(),
+                        return Err(refused(
+                            entry.writer.unwrap_or(decl.name()),
+                            Some(field.name()),
+                            if field.has_initial() && entry.born {
+                                crate::WriteReason::InitialMismatch
+                            } else {
+                                crate::WriteReason::Guarded
                             },
                         ));
                     }
@@ -111,10 +119,13 @@ pub(super) fn confine(core: &Core, decl: &ActionDecl, log: &WriteLog) -> Result<
                         true,
                         verified_initial,
                     ) {
-                        return Err(worth_query_runtime::error_from_inner(
-                            worth_query_runtime::ErrorInner::UndeclaredWrite {
-                                action: entry.writer.unwrap_or(decl.name()),
-                                wrote: field.name(),
+                        return Err(refused(
+                            entry.writer.unwrap_or(decl.name()),
+                            Some(field.name()),
+                            if field.has_initial() && entry.born {
+                                crate::WriteReason::InitialMismatch
+                            } else {
+                                crate::WriteReason::Guarded
                             },
                         ));
                     }

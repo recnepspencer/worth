@@ -98,7 +98,7 @@ fn a_request_key_binds_the_typed_action_input() {
     let retry = run;
     assert_eq!(retry("east").unwrap(), region);
     assert!(matches!(
-        retry("west"),
+        retry("west").map_err(worth_query_host::Refused::from),
         Err(worth_query_host::Refused::IdempotencyConflict {})
     ));
 }

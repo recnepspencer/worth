@@ -1,8 +1,9 @@
 //! Function reads and the cursors emitted by native entity declarations.
 use crate::attr::Attrs;
+use crate::fields::snake_to_pascal;
 use crate::fields::{constant, named_fields};
 use crate::host_attrs::extract_generic_args;
-use crate::rules::{parse_attr_args, snake_to_pascal};
+use crate::rules::parse_attr_args;
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::{
@@ -157,6 +158,7 @@ pub(crate) fn part(
     }
     attrs.finish("entities, relations, questions, queries, actions, producers, uses")?;
     let mut handlers = TokenStream::new();
+    let mut resources: Vec<Type> = Vec::new();
     let mut others = Vec::new();
     for method in block.items {
         let ImplItem::Fn(mut f) = method else {
@@ -183,13 +185,32 @@ pub(crate) fn part(
         let mut args = Attrs::parse(&[syn::parse_quote!(#[worth(#tokens)])], f.sig.ident.span())?;
         let id = match args.take("as")? {
             Some(entry) => entry.path()?.clone(),
-            None => crate::rules::snake_to_pascal(&f.sig.ident).into(),
+            None => crate::fields::snake_to_pascal(&f.sig.ident).into(),
         };
         declarations.push(id);
-        handlers.extend(quote!(#[::worth_query_host::action(part, #tokens)] #f));
+        if let Some(entry) = args.take("with")? {
+            for resource in entry.types()? {
+                if !resources
+                    .iter()
+                    .any(|ty| quote!(#ty).to_string() == quote!(#resource).to_string())
+                {
+                    resources.push(resource.clone());
+                }
+            }
+        }
+        let Some(FnArg::Typed(draft)) = f.sig.inputs.first() else {
+            return Err(Error::new(
+                f.sig.ident.span(),
+                "an action starts with a Draft or Tx parameter",
+            ));
+        };
+        let program = crate::host_attrs::infer_draft_program(&draft.ty)?;
+        let project =
+            (quote!(#program).to_string() == quote!(#ty).to_string()).then(|| quote!(part,));
+        handlers.extend(quote!(#[::worth_query_host::action(#project #tokens)] #f));
     }
     Ok(quote! {
-        ::worth_query_decl::worth_part!{pub struct #ty; uses:[#(#uses),*], declare:[#(#declarations),*]}
+        ::worth_query_decl::worth_part!{pub struct #ty; resources:[#(#resources),*], uses:[#(#uses),*], declare:[#(#declarations),*]}
         impl #ty { #(#others)* }
         #handlers
     })

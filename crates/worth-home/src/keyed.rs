@@ -351,7 +351,9 @@ impl SignedClaim {
                     &[],
                 )?
         {
-            return Err(Error::StalePlan);
+            return Err(Error::StalePlan(
+                worth_relational::StalePlanReason::EvidenceChanged,
+            ));
         }
         let key = run_key(branch, ticket, None);
         let issued = worth_relational::NEVER_RETIRED;

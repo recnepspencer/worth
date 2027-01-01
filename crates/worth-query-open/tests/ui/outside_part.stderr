@@ -1,22 +1,22 @@
-error[E0277]: `Banking` does not declare `Account` as `worth_query_decl::lowering::Entity`
+error[E0277]: `Account` is outside `Banking`
   --> crates/worth-query-open/tests/ui/outside_part.rs:17:12
    |
 17 |         tx.set(id, Account::AMOUNT, 1)
-   |            ^^^ not declared as `worth_query_decl::lowering::Entity` by this program
+   |            ^^^ declare `Account` in `Banking` before using it here
    |
 help: the trait `Declares<worth_query_decl::lowering::Entity, Account>` is not implemented for `Banking`
   --> crates/worth-query-open/tests/ui/outside_part.rs:10:1
    |
 10 | #[worth_query_decl::part(entities(Ledger))]
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = note: include the part declaring `Account` or declare it directly as `worth_query_decl::lowering::Entity`
+   = note: add `Account` to the declaration of `Banking` or include its part
 note: required by a bound in `Tx::<'a, P, A>::set`
-  --> crates/worth-query-host/src/write/tx.rs:79:12
+  --> crates/worth-query-host/src/write/tx.rs:86:12
    |
-72 |     pub fn set<E: WorthEntity, T: FieldType>(
+79 |     pub fn set<E: WorthEntity, T: FieldType>(
    |            --- required by a bound in this associated function
 ...
-79 |         P: Declares<Entity, E>,
+86 |         P: Declares<Entity, E>,
    |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `Tx::<'a, P, A>::set`
    = note: this error originates in the attribute macro `worth_query_decl::part` (in Nightly builds, run with -Z macro-backtrace for more info)
 

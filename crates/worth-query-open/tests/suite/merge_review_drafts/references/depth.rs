@@ -3,7 +3,7 @@ use super::*;
 use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::Session;
 
-use worth_query_ops::{OpsReadExt, OpsSessionExt};
+use worth_query_ops::OpsReadExt;
 
 fn inactive_receipt(
     s: &Session<Ledger>,
@@ -76,7 +76,7 @@ fn successive_merges(alternate: bool) {
             .merge_branch(source, Some(review.digest().unwrap()), None)
             .unwrap();
         assert_eq!(
-            s.commit_info(head()).unwrap().unwrap().parents(),
+            s.history().commit_info(head()).unwrap().unwrap().parents(),
             &[into, from]
         );
         assert_eq!(lot(), expected);

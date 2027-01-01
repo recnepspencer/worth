@@ -3,7 +3,6 @@
 use super::*;
 use worth_query_decl::{PurposeId, Rights};
 use worth_query_host::Grant;
-use worth_query_ops::OpsSessionExt;
 
 const DESIGN: PurposeId = PurposeId::new(1);
 const QUALITY: PurposeId = PurposeId::new(2);
@@ -70,7 +69,12 @@ fn a_quorum_of_differently_purposed_voters_releases_once() {
     let Status::Published(receipt) = r.actor.publish_signed_merge(r.stage(&p)).unwrap() else {
         panic!("no receipt")
     };
-    let info = r.actor.commit_info(receipt.commit).unwrap().unwrap();
+    let info = r
+        .actor
+        .history()
+        .commit_info(receipt.commit)
+        .unwrap()
+        .unwrap();
     assert_eq!(info.approvers().len(), 2);
     assert_eq!(r.actor.pin().unwrap().commit(), receipt.commit);
 }

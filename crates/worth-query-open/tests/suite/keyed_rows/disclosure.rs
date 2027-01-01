@@ -17,7 +17,7 @@ fn insert_keyed(
     session: &worth_query_host::Session<super::super::fixture::Cad>,
     input: InsertPartKeyed,
 ) -> Result<EntityRef<Part>, worth_query_host::Error> {
-    session.act(input).map_err(worth_query_host::Error::from)
+    session.act(input)
 }
 
 #[test]

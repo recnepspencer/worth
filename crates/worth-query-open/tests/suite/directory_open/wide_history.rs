@@ -4,7 +4,6 @@
 use std::fs;
 use std::path::Path;
 use std::process::{self, Command};
-use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::{CommitId, Session};
@@ -176,7 +175,7 @@ fn reopen(path: &Path, recovery: Recovery, edits: usize) {
 fn check(session: &Session<Drive>, docs: &[EntityRef<Doc>], commits: &[CommitId]) {
     let pin = session.pin().unwrap();
     assert_eq!(pin.commit(), *commits.last().unwrap());
-    let log = session.commit_log(None, commits.len()).unwrap();
+    let log = session.history().commit_log(None, commits.len()).unwrap();
     assert_eq!(log.records().len(), commits.len());
     for (record, expected) in log.records().iter().zip(commits.iter().rev()) {
         assert_eq!(record.commit(), *expected);

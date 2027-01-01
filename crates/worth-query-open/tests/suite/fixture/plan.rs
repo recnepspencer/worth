@@ -341,7 +341,7 @@ where
     Plan: worth_query_decl::lowering::Declares<Action, A>,
     A: InstalledAction<Plan, Refusal = Error> + WorthAction<Basis = Latest>,
 {
-    session.act(input).map_err(worth_query_host::Error::from)
+    session.act(input)
 }
 
 /// Whether `outcome` is `rule` refusing with `message`.

@@ -6,7 +6,6 @@ use dst_court::Rng;
 use worth_query_decl::lowering::Value;
 use worth_query_decl::{lowering::DisclosedField, Ability, EntityId, Rights};
 use worth_query_host::{CommitId, Error, Grant, GrantTarget, IdempotencyKey, Session};
-use worth_query_ops::OpsSessionExt;
 
 use super::plan::Plan;
 use super::program::{DeleteLedger, InsertLedger, Ledger, SetDocCost, Vault};
@@ -18,7 +17,7 @@ use super::world::{World, FOLDERS};
 pub fn shared_tip(feature: &Session<Vault>, bob: EntityId) -> Result<(CommitId, usize), Error> {
     let mut tip = feature.pin()?.commit();
     let mut private = 0;
-    while let Some(record) = feature.commit_info(tip)? {
+    while let Some(record) = feature.history().commit_info(tip)? {
         if record.actor() != &DisclosedField::Value(Value::Entity(bob)) {
             break;
         }
@@ -54,7 +53,6 @@ pub fn align_merge(twins: &[World], plan: &Plan) {
 
 fn book(bob: &Session<Vault>, amount: i64) -> Result<worth_query_decl::EntityRef<Ledger>, Error> {
     bob.act(InsertLedger { amount })
-        .map_err(worth_query_host::Error::from)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -109,9 +107,7 @@ impl Hidden {
             Self::Book { amount } => book(bob, amount).map(|_| ()),
             Self::Unbook { amount } => {
                 let line = book(bob, amount)?;
-                bob.act(DeleteLedger { ledger: line })
-                    .map_err(worth_query_host::Error::from)
-                    .map(|_| ())
+                bob.act(DeleteLedger { ledger: line }).map(|_| ())
             }
             Self::Cost { doc, cost } => edit_costs(twins, plan, doc, cost, compare),
             Self::Grant { folder } => {
@@ -158,7 +154,6 @@ impl Hidden {
                 let mut raw = [0xB0; 32];
                 raw[..8].copy_from_slice(&at.to_be_bytes());
                 bob.act_keyed(IdempotencyKey::unbounded(raw), InsertLedger { amount: 1 })
-                    .map_err(worth_query_host::Error::from)
                     .map(|_| ())
             }
         }
@@ -193,5 +188,5 @@ fn edit_costs(
         control.as_ref().err().map(|e| e.spec().code),
         "Bob's cost edits must agree on whether the doc is writable"
     );
-    hidden.map_err(worth_query_host::Error::from)
+    hidden
 }

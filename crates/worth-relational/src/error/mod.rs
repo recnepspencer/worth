@@ -16,6 +16,25 @@ mod schema;
 mod spec;
 pub use spec::DEFAULT_RACE_RETRY_LIMIT;
 
+/// What changed since the action was reviewed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StalePlanReason {
+    WrongBranch,
+    HeadMoved,
+    Expired,
+    EvidenceChanged,
+}
+impl StalePlanReason {
+    pub const fn remedy(self) -> &'static str {
+        match self{
+            Self::WrongBranch=>"This plan belongs to another branch. Switch back to the reviewed branch or plan again here.",
+            Self::HeadMoved=>"The branch moved after review. Review its current head and submit a new plan.",
+            Self::Expired=>"The review deadline passed. Refresh the case and collect new approvals.",
+            Self::EvidenceChanged=>"The plan no longer matches its input or authorization. Review the action again."
+        }
+    }
+}
+
 /// Why a commit could not be admitted under the writer fence.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ConflictReason {
@@ -161,6 +180,7 @@ pub enum Error {
     /// The branch head or movement generation is not the one the caller expected.
     HeadMoved {
         branch: BranchId,
+        heads: Option<Box<(crate::BranchHead, crate::BranchHead)>>,
     },
     /// The branch's own grants are not the ones the caller expected.
     SharingMoved {
@@ -215,7 +235,7 @@ pub enum Error {
     /// An ask or reliance was invalidated in the same draft.
     AskedThenChanged,
     /// The approved action input or subject has changed.
-    StalePlan,
+    StalePlan(StalePlanReason),
     /// The action digest has already committed.
     ActionPlanSpent,
     /// The stage at `stage` of an ordered batch refused.
@@ -396,7 +416,7 @@ impl fmt::Display for Error {
             Self::StillReferencedByBranches { record, branches } => write!(f, "{} is still referenced from {branches} branch heads; remove those references first", record.diagnostic()),
             Self::Conflict(reason) => write!(f, "commit conflict: {}; re-run the action against the current head", conflict_cause(*reason)),
             Self::Contended => f.write_str("repeated changes prevented the write, retry later"),
-            Self::HeadMoved { branch } => write!(f, "branch {} moved since the head token was taken; re-read it", branch.get()),
+            Self::HeadMoved { branch,.. } => write!(f, "branch {} moved since the head token was taken; re-read it", branch.get()),
             Self::SharingMoved { branch } => write!(f, "the grants on branch {} changed since the sharing token was taken; review them and look again", branch.get()),
             Self::LeaseChanged => f.write_str("lease changed or expired"),
             Self::TagMoved => f.write_str("the tag frontier moved; re-read it and retry the compare-and-set"),
@@ -414,7 +434,7 @@ impl fmt::Display for Error {
             Self::MainBranch => f.write_str("`main` cannot be deleted or re-created"),
             Self::MergeConflicts { conflicts } => write!(f, "{conflicts} merge conflicts remain; preview the merge and resolve them with a plan"),
             Self::AskedThenChanged => f.write_str("the draft changed a question or its evidence"),
-            Self::StalePlan => f.write_str("the action plan changed"),
+            Self::StalePlan(reason) => f.write_str(reason.remedy()),
             Self::ActionPlanSpent => f.write_str("the action plan already committed"),
             Self::MergePlanChanged => f.write_str("the merge plan no longer matches the previewed digest; preview again"),
             Self::Stage { stage, cause } => write!(f, "batch stage {stage} refused: {cause}"),

@@ -105,9 +105,12 @@ impl AnswerLine {
     /// Identify the actual asking write, including what it observed.
     /// This identity never follows the head or the checked prefix.
     pub fn reference(&self) -> Result<([u8; 32], Option<Timestamp>), Error> {
-        let checked = self.checked.as_ref().ok_or(Error::StalePlan)?;
+        let checked = self
+            .checked
+            .as_ref()
+            .ok_or(Error::StalePlan(crate::StalePlanReason::EvidenceChanged))?;
         if checked.retired {
-            return Err(Error::StalePlan);
+            return Err(Error::StalePlan(crate::StalePlanReason::EvidenceChanged));
         }
         let mut hash = worth_id::Derivation::new(worth_id::Domain::ActionPlan)
             .framed(b"answer")
@@ -346,7 +349,9 @@ impl ReadView {
                 (false, false)
             } else {
                 let own = routes.get_or_insert_with(|| Held::recording(&line.reads));
-                let given = below.as_ref().ok_or(Error::StalePlan)?;
+                let given = below
+                    .as_ref()
+                    .ok_or(Error::StalePlan(crate::StalePlanReason::EvidenceChanged))?;
                 step.crossed(self, &before, own, &given.routes, |rows| {
                     Ok(work.charge(rows, ChargedBytes::ZERO)?)
                 })?

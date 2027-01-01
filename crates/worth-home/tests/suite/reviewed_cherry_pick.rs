@@ -23,7 +23,12 @@ fn a_reviewed_pick_keeps_its_operation_and_both_references() {
         .1
         .commit()
         .unwrap();
-    let review = || home.review_cherry_pick(MAIN, selected, by, None).unwrap();
+    let review = || {
+        home.review_cherry_pick(MAIN, selected, by)
+            .unwrap()
+            .inspect(&home, None)
+            .unwrap()
+    };
     let before = home.branch(MAIN).unwrap();
     let start = home.last_lsn();
     let shown = review();

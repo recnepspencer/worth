@@ -291,7 +291,7 @@ impl super::SessionCore {
             && !proof.is_some_and(|p| p.covers(worth_authz::GrantTarget::Entity(plan.subject)))
         {
             return Err(worth_query_runtime::error_from_inner(
-                worth_query_runtime::ErrorInner::StepUpRequired(plan.subject),
+                worth_query_runtime::ErrorInner::StepUpRequired(plan.subject, None),
             ));
         }
         let run = ActionRun::admit(

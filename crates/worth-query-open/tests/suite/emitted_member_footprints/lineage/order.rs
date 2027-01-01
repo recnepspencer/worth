@@ -52,7 +52,6 @@ fn move_to(w: &World, at: usize, position: u64) -> Result<worth_query_host::Rece
             .unwrap(),
         })
     })
-    .map_err(worth_query_host::Error::from)
     .map(|(made, receipt)| (made, receipt.unwrap()))
     .map(|(_, receipt)| receipt)
 }

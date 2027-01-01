@@ -63,7 +63,7 @@ fn follow_up(
         }),
     };
     let runs = hooks.edit_runs.load(Ordering::SeqCst) as u32;
-    (acted.map(drop).map_err(worth_query_host::Error::from), runs)
+    (acted.map(drop), runs)
 }
 
 pub(super) fn spine(result: Result<(), Error>) -> worth_relational::Error {

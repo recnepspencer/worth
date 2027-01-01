@@ -177,12 +177,13 @@ impl crate::write::DraftCore<'_> {
                     false,
                     false,
                 ) {
-                    return Err(worth_query_runtime::error_from_inner(
-                        worth_query_runtime::ErrorInner::UndeclaredWrite {
-                            action: self.active_action.unwrap_or("transition"),
-                            wrote: decl.name(),
-                        },
-                    ));
+                    return Err(Error::from(crate::WriteViolation {
+                        action: self.active_action.unwrap_or("transition"),
+                        entity: layout.name(),
+                        field: Some(decl.name()),
+                        verb: crate::EditVerb::Other,
+                        reason: crate::WriteReason::Guarded,
+                    }));
                 }
             }
         }

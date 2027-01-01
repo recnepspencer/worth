@@ -5,7 +5,7 @@ use super::{Draft, InstalledAction, Repeat};
 use crate::Error;
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
-    Action, ActionDecl, Batchable, Declares, Latest, ProgramScope, WorthAction,
+    Action, ActionDecl, BatchPolicy, Batchable, Declares, Latest, ProgramScope, WorthAction,
 };
 use worth_query_decl::ScopeKey;
 
@@ -45,7 +45,8 @@ impl<P: ProgramScope> Batch<P> {
     /// Store the canonical input once so every OCC retry runs identical items.
     pub fn push<A>(&mut self, action: A)
     where
-        A: InstalledAction<P, Refusal = Error> + Batchable,
+        A: InstalledAction<P, Refusal = Error> + BatchPolicy,
+        A::Admission: Batchable<A>,
         P: Declares<Action, A>,
     {
         let slots = action.into_slots();

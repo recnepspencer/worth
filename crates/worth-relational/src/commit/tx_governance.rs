@@ -79,7 +79,7 @@ impl Tx {
         action: worth_authz::SignedAction,
     ) -> Result<(), Error> {
         if !self.is_merging() || self.actor().is_none() {
-            return Err(Error::StalePlan);
+            return Err(Error::StalePlan(crate::StalePlanReason::EvidenceChanged));
         }
         let counted = std::mem::take(&mut self.governed.approvers);
         self.record_branch_action(source, action.digest, counted)?;

@@ -29,7 +29,6 @@ fn refused_and_stopped_attempts_say_how_each_callback_ended() {
                     .limit_settlement(budget(1 << 20, 1), CancellationSource::new().token()),
                 None,
             )
-            .map_err(worth_query_host::Error::from)
             .map(drop)
     });
     assert!(stopped.unwrap_err().interruption().is_some());

@@ -308,7 +308,6 @@ fn disclosed_text_is_escaped_in_json_and_html() {
             title: row.title.clone(),
             budget: row.budget,
         })
-        .map_err(worth_query_host::Error::from)
         .map(|_| ())
     });
     refused.expect_err("read-only");

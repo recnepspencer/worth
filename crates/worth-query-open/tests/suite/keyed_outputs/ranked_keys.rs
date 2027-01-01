@@ -435,7 +435,7 @@ fn combine(home: &Home<Shop>, hidden: bool, reverse: bool) -> (Error, EntityId) 
         .err()
         .unwrap();
     assert_eq!(s.pin().unwrap().commit(), head);
-    (err.into(), first)
+    (err, first)
 }
 
 #[test]
@@ -486,7 +486,7 @@ fn ranked_keys_refuse_a_claim_against_an_unchanged_holder() {
         .err()
         .unwrap();
     assert!(
-        matches!(worth_query_runtime::error_inner(&worth_query_host::Error::from(err.clone())), worth_query_runtime::ErrorInner::Relational(inner) if matches!(inner.as_ref(), worth_relational::Error::ContestedKey{row:"labels.label",subject} if *subject==early.id())),
+        matches!(worth_query_runtime::error_inner(&err), worth_query_runtime::ErrorInner::Relational(inner) if matches!(inner.as_ref(), worth_relational::Error::ContestedKey{row:"labels.label",subject} if *subject==early.id())),
         "{err:?}"
     );
 }

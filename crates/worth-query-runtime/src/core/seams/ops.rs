@@ -155,9 +155,6 @@ pub trait RuntimeBranchesOps<P> {
     fn runtime_resume_merge_review(&self, source: BranchId) -> Result<Option<Self::Review>, Error>
     where
         P: WorthProgram;
-    fn runtime_discard_merge_review(&self, source: BranchId) -> Result<(), Error>
-    where
-        P: WorthProgram;
     fn runtime_readiness_for(
         &self,
         review: &Self::Review,

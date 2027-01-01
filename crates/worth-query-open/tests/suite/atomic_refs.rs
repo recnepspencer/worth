@@ -16,12 +16,10 @@ fn freeze() -> BranchProtection {
 
 fn change(s: &Session<Cad>, row: EntityRef<Part>, value: i64) -> Result<u64, Error> {
     s.observe_publication(|session| {
-        session
-            .act(SetPartY {
-                part: row,
-                y: value,
-            })
-            .map_err(worth_query_host::Error::from)
+        session.act(SetPartY {
+            part: row,
+            y: value,
+        })
     })
     .map(|(made, receipt)| (made, receipt.unwrap()))
     .map(|(_, receipt)| receipt.lsn())

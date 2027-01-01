@@ -108,8 +108,9 @@ fn actor_stamp_placement_and_cursors_survive_part_projection() {
         .0;
     let actor = home.enroll("author", Clerk).unwrap();
     let other = home.enroll("other", Clerk).unwrap();
+    assert!(home.govern_read(|g| g.has_role(actor, &Clerk)).unwrap());
     let s = home.session(actor).unwrap();
-    let id = s.act(Invoice::insert(input(1))).unwrap();
+    let id = s.act(input(1)).unwrap();
     assert_eq!(id, Invoice::at(1).unwrap());
     let invoice = s.pin().unwrap().row(id).unwrap();
     assert_eq!(invoice.author.id(), actor);
@@ -167,7 +168,7 @@ fn refusal_reports_its_index_and_rolls_back_births_and_prior_changes() {
 
 // An inaccurate handwritten proof cannot exempt an attempted no-op from
 // the same runtime slot check as a change. Input 4 is already stored.
-impl worth::lowering::WritesField<Invoice, InvoiceFieldUNITS> for RepeatUnits {}
+impl worth::lowering::WritesField<Invoice, InvoiceUnitsField> for RepeatUnits {}
 
 #[test]
 fn idempotent_undeclared_assignment_refuses_the_batch() {
@@ -184,6 +185,12 @@ fn idempotent_undeclared_assignment_refuses_the_batch() {
         .unwrap();
     let (index, cause) = failure.batch_item().unwrap();
     assert_eq!((index, cause.code()), (1, "HOST_UNDECLARED_WRITE"));
+    let violation = cause.write_violation().unwrap();
+    assert_eq!(violation.action, "native.repeat_units");
+    assert_eq!(violation.entity, "native.invoice");
+    assert_eq!(violation.field, Some("units"));
+    assert_eq!(violation.reason, worth_query_host::WriteReason::Undeclared);
+    assert!(std::error::Error::source(&failure).is_some());
     assert_eq!(s.branch_head().unwrap(), head);
     assert_eq!(s.pin().unwrap().row(id).unwrap().amount, 3);
 }
@@ -207,4 +214,32 @@ fn home_edits_commit_only_the_declared_verb_and_slot() {
     assert_eq!((edited.code, edited.tier), (9, 2));
     s.act(Supplier::delete(id)).unwrap();
     assert_eq!(s.home_row(id).err().unwrap().code(), "HOST_NOT_FOUND");
+}
+
+#[test]
+fn a_second_distinct_retry_key_cannot_retarget_a_plan() {
+    use worth_query_host::{IdempotencyKey, RetryPolicy};
+    let home = HomeBuilder::<Billing>::new(RamMedia::new(&RamDisk::new()), config())
+        .open()
+        .unwrap()
+        .0;
+    let session = home.session(home.enroll("writer", Clerk).unwrap()).unwrap();
+    let plan = session.plan(input(5)).unwrap();
+    assert_eq!(plan.branch(), session.current_branch().unwrap());
+    assert!(plan.reviewed_head().is_none());
+    assert_eq!(plan.retry_policy(), RetryPolicy::Fresh);
+    let first = IdempotencyKey::unbounded([1; 32]);
+    let second = IdempotencyKey::unbounded([2; 32]);
+    let plan = plan.keyed(first).keyed(first);
+    assert_eq!(plan.retry_policy(), RetryPolicy::Replayable);
+    let refused = plan.keyed(second).keyed(first);
+    assert_eq!(refused.retry_policy(), RetryPolicy::ConflictingKeys);
+    let before = session.branch_head().unwrap();
+    assert!(matches!(
+        session
+            .execute(&refused, None)
+            .map_err(worth_query_host::Refused::from),
+        Err(worth_query_host::Refused::IdempotencyConflict {})
+    ));
+    assert_eq!(session.branch_head().unwrap(), before);
 }

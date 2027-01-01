@@ -273,3 +273,69 @@ impl fmt::Display for AnswerRefusal {
         )
     }
 }
+
+/// What prevented the declared recipe from being installed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RecipeBinding {
+    Missing,
+    Duplicate,
+    DeclarationMismatch,
+}
+impl RecipeBinding {
+    pub(super) fn fix(self) -> &'static str {
+        match self {
+            Self::Missing=>"Bind the question with HomeBuilder::bind_recipe before opening.",
+            Self::Duplicate=>"Remove the second binding. A question declared with #[question] installs its recipe automatically.",
+            Self::DeclarationMismatch=>"Use the same question declaration in the program and in HomeBuilder::bind_recipe."
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WriteReason {
+    Undeclared,
+    Guarded,
+    InitialMismatch,
+    Derived,
+}
+
+/// Declared names only. The rejected input is never retained.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WriteViolation {
+    pub action: &'static str,
+    pub entity: &'static str,
+    pub field: Option<&'static str>,
+    pub verb: worth_query_decl::lowering::EditVerb,
+    pub reason: WriteReason,
+}
+impl WriteReason {
+    pub(super) fn fix(self) -> &'static str {
+        match self {
+            Self::Undeclared => "Add this target to writes(...) on the action.",
+            Self::Guarded => "Use an action listed in written_by(...).",
+            Self::InitialMismatch => {
+                "Omit the field at creation or supply its declared initial value."
+            }
+            Self::Derived => "Change the formula inputs and let settlement compute this field.",
+        }
+    }
+}
+impl std::fmt::Display for WriteViolation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use worth_query_decl::lowering::EditVerb;
+        let verb = match self.verb {
+            EditVerb::Insert => "insert",
+            EditVerb::Set => "set",
+            EditVerb::Delete => "delete",
+            EditVerb::Link => "link",
+            EditVerb::Unlink => "unlink",
+            EditVerb::Other => "change",
+        };
+        write!(f, "action `{}` cannot {verb} `{}", self.action, self.entity)?;
+        if let Some(field) = self.field {
+            write!(f, ".{field}")?;
+        }
+        write!(f, "`. {}", self.reason.fix())
+    }
+}

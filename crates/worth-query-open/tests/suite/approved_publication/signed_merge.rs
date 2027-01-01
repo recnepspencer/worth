@@ -4,7 +4,7 @@ use worth_query_host::{
     StagedSignedMerge,
 };
 use worth_query_ops::OpsReadinessExt;
-use worth_query_ops::{OpsSessionBranchesExt, OpsSessionExt};
+use worth_query_ops::OpsSessionBranchesExt;
 
 fn vector(source: &str, name: &str) -> Vec<i64> {
     source
@@ -144,7 +144,12 @@ fn two_teams_release_once() {
     assert!(
         matches!(r.actor.prepare_signed_merge(&p,None,|_|Err::<(),_>(Error::release_unavailable())),Ok(Preparation::Answered(Status::Published(replay))) if replay==receipt)
     );
-    let info = r.actor.commit_info(receipt.commit).unwrap().unwrap();
+    let info = r
+        .actor
+        .history()
+        .commit_info(receipt.commit)
+        .unwrap()
+        .unwrap();
     assert_eq!(info.signed_merge_digest(), Some(p.digest()));
     assert_eq!(info.parents().len(), 2);
     assert_eq!(info.approvers().len(), 2);
@@ -449,7 +454,12 @@ fn only_the_resolved_and_voted_action_can_land_with_the_merge() {
     let Status::Published(receipt) = r.actor.publish_signed_merge(stage).unwrap() else {
         panic!("missing receipt")
     };
-    let info = r.actor.commit_info(receipt.commit).unwrap().unwrap();
+    let info = r
+        .actor
+        .history()
+        .commit_info(receipt.commit)
+        .unwrap()
+        .unwrap();
     assert_eq!(info.parents(), [before.commit(), source]);
     assert_eq!(info.signed_merge_digest(), Some(plan.digest()));
     let after = r.actor.pin().unwrap();

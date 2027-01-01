@@ -144,7 +144,10 @@ pub(crate) fn admit_prepared(
             .and_then(|parent| parent.gesture);
         let head = now.branches.get(&gesture).map(|reference| reference.head);
         if open != Some(gesture) || head != Some(adopted) {
-            return Err(Error::HeadMoved { branch: gesture });
+            return Err(Error::HeadMoved {
+                branch: gesture,
+                heads: None,
+            });
         }
     }
     // An observation-dependent answer can disclose a decision even
@@ -176,6 +179,7 @@ pub(crate) fn admit_prepared(
     if record.advance == Advance::Merge {
         return Err(Error::HeadMoved {
             branch: prepared.branch,
+            heads: None,
         });
     }
     let head = now.graph.get(current.head)?;
@@ -232,7 +236,10 @@ pub(super) fn check_retirement_clock<'a>(
             && let Some(cell) = after
             && crate::naming::Record::decode(cell)?.retired == predicted
         {
-            return Err(Error::HeadMoved { branch });
+            return Err(Error::HeadMoved {
+                branch,
+                heads: None,
+            });
         }
     }
     Ok(())

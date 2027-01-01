@@ -15,10 +15,7 @@ fn y(session: &Session<Cad>, part: EntityRef<Part>) -> i64 {
 }
 
 fn set_y(session: &Session<Cad>, part: EntityRef<Part>, y: i64) -> Result<(), Error> {
-    session
-        .act(SetPartY { part, y })
-        .map_err(worth_query_host::Error::from)
-        .map(drop)
+    session.act(SetPartY { part, y }).map(drop)
 }
 
 /// A part at 1 when `mark` was taken, at 2 since, and the mark's pin.

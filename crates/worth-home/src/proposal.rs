@@ -292,7 +292,9 @@ impl ApprovalProposal {
     pub(crate) fn publication(&self) -> Result<&Publication, Error> {
         match &self.operation {
             Operation::Branch(publication, _) => Ok(publication),
-            Operation::Action(..) => Err(Error::StalePlan),
+            Operation::Action(..) => Err(Error::StalePlan(
+                worth_relational::StalePlanReason::EvidenceChanged,
+            )),
         }
     }
     pub fn subject(&self) -> ApprovalSubject {

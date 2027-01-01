@@ -49,7 +49,6 @@ pub(super) fn check_grants<P: worth_query_decl::WorthProgram>(home: &Home<P>, ow
 fn edit(home: &Home<Drive>, owner: EntityId) -> Result<(), Error> {
     home.session(owner)?
         .act(crate::suite::fixture::InsertDoc { size: 17 })
-        .map_err(worth_query_host::Error::from)
         .map(drop)
 }
 

@@ -32,6 +32,13 @@ impl<'a, P: ProgramScope, A> Tx<'a, P, A> {
             .try_borrow_mut()
             .map_err(|_| Error::unsupported("transaction", "a nested write is already active"))
     }
+    /// Ask a declared supplier on the parent of this attempt.
+    pub fn ask<Q: super::SuppliedQuestion<P, A>>(
+        &self,
+        input: Q::Request,
+    ) -> Result<Q::Receipt, Q::Refusal> {
+        self.draft()?.ask::<Q>(input)
+    }
     /// Address a row without retaining a borrow of its fields.
     pub fn row<E: WorthEntity>(&self, id: EntityRef<E>) -> RowCursor<'_, 'a, P, A, E>
     where

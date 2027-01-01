@@ -231,6 +231,7 @@ pub trait RuntimeSession<P> {
         &self,
         core: &Arc<Core>,
         key: &R::Key,
+        effect: Option<u64>,
         wake: Box<dyn Fn() + Send + Sync>,
     ) -> Result<RecordWatchPoller, Error>
     where

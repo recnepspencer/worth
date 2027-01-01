@@ -227,12 +227,10 @@ pub fn move_and_compete(
             scope
                 .spawn(move || {
                     let other = home.session(who)?;
-                    other
-                        .act(Change::ops([TaskOp::SetBookingPosition {
-                            booking: parent,
-                            position,
-                        }]))
-                        .map_err(worth_query_host::Error::from)
+                    other.act(Change::ops([TaskOp::SetBookingPosition {
+                        booking: parent,
+                        position,
+                    }]))
                 })
                 .join()
                 .unwrap()

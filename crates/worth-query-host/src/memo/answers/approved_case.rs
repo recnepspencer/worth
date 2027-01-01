@@ -94,7 +94,10 @@ fn current(
         .verdict
         .citable(worth_query_runtime::asking_value(&found.asking).is_some())
     {
-        return Err(worth_relational::Error::StalePlan.into());
+        return Err(worth_relational::Error::StalePlan(
+            worth_relational::StalePlanReason::EvidenceChanged,
+        )
+        .into());
     }
     Ok(found)
 }
@@ -140,12 +143,19 @@ impl<P> ReadHead<P> {
             engine.execute(at, Some(kind), &mut evaluate, left)?;
             Ok(((), None))
         })?;
-        let slots = evaluated.ok_or(worth_relational::Error::StalePlan)?;
+        let slots = evaluated.ok_or(worth_relational::Error::StalePlan(
+            worth_relational::StalePlanReason::EvidenceChanged,
+        ))?;
         let mut deadline = match W::Output::ENTITY.deadline() {
             Some((index, _)) => match slots.get(usize::from(index)) {
                 Some(Some(Value::Timestamp(end))) => Some(*end),
                 Some(None) => None,
-                _ => return Err(worth_relational::Error::StalePlan.into()),
+                _ => {
+                    return Err(worth_relational::Error::StalePlan(
+                        worth_relational::StalePlanReason::EvidenceChanged,
+                    )
+                    .into())
+                }
             },
             None => None,
         };
@@ -156,7 +166,10 @@ impl<P> ReadHead<P> {
                 continue;
             }
             let Some(Value::Entity(row)) = slot else {
-                return Err(worth_relational::Error::StalePlan.into());
+                return Err(worth_relational::Error::StalePlan(
+                    worth_relational::StalePlanReason::EvidenceChanged,
+                )
+                .into());
             };
             let layout = pinned.core.lowered.layout(row.table())?;
             if !reads.rows.contains(&layout.name()) {
@@ -170,8 +183,11 @@ impl<P> ReadHead<P> {
             }
             // A decoded or previously issued citation grants no standing.
             let found = current(pinned, view, *row, &work)?;
-            let value = worth_query_runtime::asking_value(&found.asking)
-                .ok_or(worth_relational::Error::StalePlan)?;
+            let value = worth_query_runtime::asking_value(&found.asking).ok_or(
+                worth_relational::Error::StalePlan(
+                    worth_relational::StalePlanReason::EvidenceChanged,
+                ),
+            )?;
             let (identity, until) = found.line.reference()?;
             ids.push(worth_id::derive(
                 worth_id::Domain::ActionPlan,

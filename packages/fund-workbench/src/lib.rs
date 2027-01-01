@@ -85,4 +85,4 @@ pub use var::{
     Scenario, VarAuthority, VarMode, VarQuestion, VarRun, VarScenarioSliceRow,
     MAX_BLOB_CHUNK_BYTES, STAGING,
 };
-pub use worker::serve_var;
+pub use worker::{serve_var, VarFrames};

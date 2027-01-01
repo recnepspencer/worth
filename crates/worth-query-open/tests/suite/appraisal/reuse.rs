@@ -120,9 +120,7 @@ fn relying_on_an_answer_reuses_what_reading_it_checked() {
         .unwrap(),
     });
     assert_eq!(
-        refused
-            .err()
-            .and_then(|error| worth_query_host::Error::from(error.clone()).interruption()),
+        refused.err().and_then(|error| error.interruption()),
         Some(worth_query_host::Interruption::BudgetExceeded)
     );
 }

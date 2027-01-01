@@ -261,7 +261,7 @@ fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
         Some(&proof),
     );
     assert!(
-        matches!(result.map_err(Error::from).map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(e))
+        matches!(result.map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(e))
         if matches!(*e, worth_relational::Error::EffectPosture { branch } if branch == gesture.current_branch().unwrap()))
     );
     gesture.cancel().unwrap();
@@ -273,7 +273,7 @@ fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
     };
     branches.switch(preview).unwrap();
     assert!(
-        matches!(certify().map_err(Error::from).map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(e))
+        matches!(certify().map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(e))
         if matches!(*e, worth_relational::Error::EffectPosture { branch } if branch == preview))
     );
     branches.switch(durable).unwrap();

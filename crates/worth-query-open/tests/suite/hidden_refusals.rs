@@ -122,7 +122,6 @@ impl World {
             size: 0,
         })
         .unwrap_err()
-        .into()
     }
 
     /// All the caster can come by: what its commit and its preview were

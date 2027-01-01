@@ -1,6 +1,5 @@
 use super::*;
 use worth_query_host::{SignedMergePreparation, SignedMergeStatus};
-use worth_query_ops::OpsSessionExt;
 
 #[test]
 fn only_the_admitted_subject_can_mark_the_item() {
@@ -42,6 +41,7 @@ fn only_the_admitted_subject_can_mark_the_item() {
             assert_eq!(receipt.digest, p.digest());
             assert_eq!(
                 w.session
+                    .history()
                     .commit_info(receipt.commit)
                     .unwrap()
                     .unwrap()

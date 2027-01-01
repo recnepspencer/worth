@@ -256,17 +256,22 @@ fn history_reads_follow_the_sessions_purpose() {
     let bound = Grant::allow(id, auditor, history, GrantTarget::Branch(MAIN)).for_purpose(audit);
     home.govern(|tx| tx.grant(&bound)).unwrap();
     let auditing = home.session(auditor).unwrap().with_purpose(Some(audit));
-    let log = auditing.commit_log(None, 8).unwrap();
+    let log = auditing.history().commit_log(None, 8).unwrap();
     let (head, parent) = (log.records()[0].commit(), log.records()[1].commit());
-    assert!(auditing.commit_info(head).unwrap().is_some());
+    assert!(auditing.history().commit_info(head).unwrap().is_some());
     assert!(auditing
         .pin_at(worth_query_host::PinTarget::Commit(head))
         .and_then(|to| to.diff_from(&auditing.pin_at(worth_query_host::PinTarget::Commit(parent))?))
         .is_ok());
     assert!(auditing.branches().switch(MAIN).is_ok());
     let plain = home.session(auditor).unwrap();
-    assert!(plain.commit_log(None, 8).unwrap().records().is_empty());
-    assert!(plain.commit_info(head).unwrap().is_none());
+    assert!(plain
+        .history()
+        .commit_log(None, 8)
+        .unwrap()
+        .records()
+        .is_empty());
+    assert!(plain.history().commit_info(head).unwrap().is_none());
 }
 
 /// Grants `auditor` reading the confidential partition while auditing.

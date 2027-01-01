@@ -1,5 +1,4 @@
 use worth_query_ops::ArchiveState;
-use worth_query_ops::OpsSessionExt;
 mod withdrawn_access;
 
 use super::super::{
@@ -278,7 +277,13 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
         merge(&teller, fork, None);
         let merged = teller.pin().unwrap().commit();
         assert_eq!(
-            teller.commit_info(merged).unwrap().unwrap().parents().len(),
+            teller
+                .history()
+                .commit_info(merged)
+                .unwrap()
+                .unwrap()
+                .parents()
+                .len(),
             2
         );
         teller.branches().switch(fork).unwrap();

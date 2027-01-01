@@ -434,7 +434,7 @@ where
     A: InstalledAction<Floor, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    s.act(input).map_err(worth_query_host::Error::from)
+    s.act(input)
 }
 
 fn standing(s: &Session<Floor>, row: EntityRef<Inspection>) -> String {
@@ -523,6 +523,10 @@ fn unborn_question_subject_refuses_before_reading_the_parent() {
     let w = World::new();
     let error = act(&w.s, CreateAndAsk { size: 3 }).unwrap_err();
     assert_eq!(error.code(), "HOST_UNBORN_QUESTION_SUBJECT");
+    assert!(matches!(
+        worth_query_host::Refused::from(error.clone()),
+        worth_query_host::Refused::UnbornQuestionSubject(_)
+    ));
     assert!(error
         .to_string()
         .contains("commit the subject first, then ask in the next action"));

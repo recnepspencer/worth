@@ -255,12 +255,10 @@ fn reopened(disk: &RamDisk) -> (Home<Depot>, Session<Depot>, Script) {
 fn renumber(planner: &Session<Depot>, code: i64) -> Result<CommitId, Error> {
     planner
         .observe_publication(|session| {
-            session
-                .act(SetSiteCode {
-                    row: near(),
-                    value: code,
-                })
-                .map_err(worth_query_host::Error::from)
+            session.act(SetSiteCode {
+                row: near(),
+                value: code,
+            })
         })
         .map(|(made, receipt)| (made, receipt.unwrap()))
         .map(|(_, committed)| committed.commit().unwrap())

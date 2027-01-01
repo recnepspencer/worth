@@ -31,7 +31,7 @@ pub struct IdempotencyKey {
 impl IdempotencyKey {
     /// A key its caller first issued at `issued_at`: its receipt retires
     /// once `OpsHome::retire_keyed_runs` passes that instant, and a
-    /// retry after that is answered `ErrorKind::IdempotencyUnknown`.
+    /// retry after that returns error code `HOST_IDEMPOTENCY_UNKNOWN`.
     pub const fn windowed(issued_at: Timestamp, raw: [u8; 32]) -> Self {
         Self {
             raw,

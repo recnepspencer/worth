@@ -29,6 +29,14 @@ impl QueryCondition {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RetryPolicy {
+    Fresh,
+    OncePer,
+    Replayable,
+    ConflictingKeys,
+}
+
 /// Immutable canonical input. A proof can authorize only this commitment.
 pub struct Plan<A: WorthAction> {
     subject: A::Subject,
@@ -39,6 +47,7 @@ pub struct Plan<A: WorthAction> {
     approval: Option<(ApprovalProposal, BoundAction)>,
     reviewed: Option<ReviewedHead>,
     key: Option<super::IdempotencyKey>,
+    retry: RetryPolicy,
     receipt_context: Option<[u8; 32]>,
     query_fence: Option<ReviewedHead>,
     precondition: Option<QueryCondition>,
@@ -56,6 +65,7 @@ impl<A: WorthAction> Clone for Plan<A> {
             approval: self.approval.clone(),
             reviewed: self.reviewed,
             key: self.key,
+            retry: self.retry,
             receipt_context: self.receipt_context,
             query_fence: self.query_fence,
             precondition: self.precondition.clone(),
@@ -91,6 +101,7 @@ impl<A: WorthAction + WorthRow> Plan<A> {
             approval: None,
             reviewed,
             key: None,
+            retry: RetryPolicy::Fresh,
             receipt_context: None,
             query_fence: None,
             precondition: None,
@@ -120,7 +131,10 @@ impl<A: WorthAction + WorthRow> Plan<A> {
             ))
         });
         let mut plan = Self::bind(program, branch, actor, input, reviewed)?;
-        plan.key = key;
+        if let Some(key) = key {
+            plan.key = Some(key);
+            plan.retry = RetryPolicy::OncePer;
+        }
         Ok(plan)
     }
     pub(crate) fn approved(mut self, proposal: ApprovalProposal, bound: BoundAction) -> Self {
@@ -128,14 +142,24 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         self.approval = Some((proposal, bound));
         self
     }
+    pub fn branch(&self) -> BranchId {
+        self.branch
+    }
+    pub fn reviewed_head(&self) -> Option<&ReviewedHead> {
+        self.reviewed.as_ref()
+    }
+    pub fn retry_policy(&self) -> RetryPolicy {
+        self.retry
+    }
     pub fn subject(&self) -> A::Subject {
         self.subject
     }
     pub fn proposal(&self) -> Result<&ApprovalProposal, Error> {
-        self.approval
-            .as_ref()
-            .map(|(p, _)| p)
-            .ok_or_else(|| Error::from(worth_relational::Error::StalePlan))
+        self.approval.as_ref().map(|(p, _)| p).ok_or_else(|| {
+            Error::from(worth_relational::Error::StalePlan(
+                worth_relational::StalePlanReason::EvidenceChanged,
+            ))
+        })
     }
     pub fn input(&self) -> Result<A, Error> {
         Ok(A::from_slots(&self.slots)?)
@@ -154,7 +178,16 @@ impl<A: WorthAction + WorthRow> Plan<A> {
     }
     #[must_use]
     pub fn keyed(mut self, key: super::IdempotencyKey) -> Self {
-        self.key.get_or_insert(key);
+        match self.retry {
+            RetryPolicy::Fresh => {
+                self.key = Some(key);
+                self.retry = RetryPolicy::Replayable;
+            }
+            RetryPolicy::Replayable if self.key != Some(key) => {
+                self.retry = RetryPolicy::ConflictingKeys
+            }
+            RetryPolicy::Replayable | RetryPolicy::OncePer | RetryPolicy::ConflictingKeys => {}
+        }
         self
     }
     /// Bind the representation and route to a transport retry. The typed
@@ -199,12 +232,21 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         proof: Option<&'a FreshAuthProof>,
     ) -> Result<Request<'a, A>, Error> {
         if program != self.program || branch != self.branch {
-            return Err(worth_relational::Error::StalePlan.into());
+            return Err(worth_relational::Error::StalePlan(
+                worth_relational::StalePlanReason::WrongBranch,
+            )
+            .into());
         }
         if let Some(head) = self.query_fence
             && (head.reader() != reader || self.precondition.is_none())
         {
-            return Err(worth_relational::Error::StalePlan.into());
+            return Err(worth_relational::Error::StalePlan(
+                worth_relational::StalePlanReason::EvidenceChanged,
+            )
+            .into());
+        }
+        if self.retry == RetryPolicy::ConflictingKeys {
+            return Err(crate::Refused::IdempotencyConflict {}.into());
         }
         let repeat = if let Some(mut key) = self.key {
             if self.query_fence.is_some() {

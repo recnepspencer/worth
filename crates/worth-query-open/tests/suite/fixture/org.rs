@@ -539,7 +539,6 @@ impl Chart {
             .act(ApproveExpense {
                 expense: self.expense,
             })
-            .map_err(worth_query_host::Error::from)
             .map(drop)
     }
 }

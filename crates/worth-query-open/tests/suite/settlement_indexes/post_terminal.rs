@@ -481,7 +481,6 @@ fn arrange(s: &Session<Tiling>, ops: impl Into<Vec<TilingOp>>) -> Result<TilingO
     s.act(Arrange {
         ops: worth_query_decl::BoundedVec::new(ops.into()).unwrap(),
     })
-    .map_err(worth_query_host::Error::from)
 }
 
 fn track(s: &Session<Tiling>, support: u64) -> EntityRef<Track> {

@@ -24,7 +24,15 @@ struct CompileFailCase {
     expected_snippets: &'static [&'static str],
 }
 
-const COMPILE_FAIL_CASES: [CompileFailCase; 11] = [
+const COMPILE_FAIL_CASES: [CompileFailCase; 12] = [
+    CompileFailCase {
+        crate_name: "ui_pure_dispatch",
+        path: "tests/suite/ui/pure_dispatch.rs",
+        expected_snippets: &[
+            "action `RequestRender` dispatches external work through writes(Answer)",
+            "Remove `effect = pure`",
+        ],
+    },
     CompileFailCase {
         crate_name: "ui_invalid_family",
         path: "tests/suite/ui/invalid_family.rs",
@@ -42,7 +50,7 @@ const COMPILE_FAIL_CASES: [CompileFailCase; 11] = [
         crate_name: "ui_bypass_family",
         path: "tests/suite/ui/bypass_family.rs",
         expected_snippets: &[
-            "action `valid::Ask` does not declare that it writes field _ of `Page`",
+            "add the highlighted `Page` field to `writes(...)` on `valid::Ask`",
             "`Packed<JobAnswered>: worth_query_decl::__macro::Unpacked` is not satisfied",
             "action `valid::Ask` does not declare that it writes `Page`",
             "cannot find function, tuple struct or tuple variant `JobAnswered`",

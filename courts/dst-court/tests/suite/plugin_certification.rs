@@ -87,7 +87,7 @@ impl AdmissionPluginBench for Bench {
             ))
         })?;
         let shipped = home.session(clerk)?.act(Ship { number });
-        shipped.map(|_| ()).map_err(worth_query_host::Error::from)
+        shipped.map(|_| ())
     }
 
     fn world(&self, secret: u64) -> Result<Shopfront, Unchecked> {

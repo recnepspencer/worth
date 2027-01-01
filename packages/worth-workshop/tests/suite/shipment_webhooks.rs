@@ -9,7 +9,12 @@ use super::desk_world::{Test, World, ORDER};
 
 fn shipment(w: &World) -> Test<(u64, u64)> {
     let order = w.order(ORDER)?;
-    Ok((order.shipment, order.shipment_seq))
+    Ok((
+        order.shipment,
+        w.shipments
+            .sequence(&ORDER.to_be_bytes())?
+            .unwrap_or_default(),
+    ))
 }
 
 fn status(w: &World, key: InboxKey) -> Test<InboxStatus> {
@@ -47,7 +52,7 @@ fn an_undo_on_main_neither_relands_a_delivery_nor_rewinds_its_cursor() -> Test {
     let seen = w.buyer_session()?.branch_head()?;
     let operator = w.session(w.sync.installed.principal())?;
     operator.history().undo(&seen)?;
-    assert_eq!(shipment(&w)?, (SHIPMENT_NONE, 0), "the undo took it back");
+    assert_eq!(shipment(&w)?, (SHIPMENT_NONE, 2), "the undo took it back");
     // The ERP retries the delivery: deduplicated, it lands nothing.
     let (headers, body) = {
         let event = worth_workshop::ShipmentEvent {
@@ -67,14 +72,14 @@ fn an_undo_on_main_neither_relands_a_delivery_nor_rewinds_its_cursor() -> Test {
     assert!(matches!(status(&w, shipped)?, InboxStatus::Admitted { .. }));
     assert_eq!(
         shipment(&w)?,
-        (SHIPMENT_NONE, 0),
+        (SHIPMENT_NONE, 2),
         "the retry landed nothing"
     );
     // The cursor survived the undo: an older event stays stale.
     let late = w.ship("evt-1", (ORDER, 1), SHIPMENT_CONFIRMED)?;
     worker.drain_due()?;
     assert_eq!(status(&w, late)?, InboxStatus::Superseded { seen_seq: 2 });
-    assert_eq!(shipment(&w)?, (SHIPMENT_NONE, 0));
+    assert_eq!(shipment(&w)?, (SHIPMENT_NONE, 2));
     // A newer event lands.
     let delivered = w.ship("evt-3", (ORDER, 3), SHIPMENT_DELIVERED)?;
     worker.drain_due()?;

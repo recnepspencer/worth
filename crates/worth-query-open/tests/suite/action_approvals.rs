@@ -1,7 +1,6 @@
 //! A QMS release changes a stored revision under a two-of-three QA quorum.
 
 use worth_query_ops::OpsReadinessExt;
-use worth_query_ops::OpsSessionExt;
 mod authors;
 mod currentness;
 
@@ -414,7 +413,7 @@ impl Review {
     fn release(
         &self,
         run: Option<worth_query_host::IdempotencyKey>,
-    ) -> Result<(), worth_query_host::Refused> {
+    ) -> Result<(), worth_query_host::Error> {
         self.author.execute(
             &match run {
                 Some(key) => self.plan.clone().keyed(key),
@@ -489,7 +488,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
     assert_eq!(r.readiness().verdict, GateReadiness::Pass);
     r.release(KEYED).unwrap();
     assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 7);
-    let log = r.author.commit_log(None, 1).unwrap();
+    let log = r.author.history().commit_log(None, 1).unwrap();
     assert_eq!(log.records()[0].approvers().len(), 2);
     r.release(KEYED).unwrap();
     let changed_plan = r
@@ -507,7 +506,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
         None,
     );
     assert!(matches!(
-        changed,
+        changed.map_err(worth_query_host::Refused::from),
         Err(worth_query_host::Refused::IdempotencyConflict {})
     ));
     r.author

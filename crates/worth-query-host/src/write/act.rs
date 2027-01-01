@@ -152,8 +152,13 @@ pub(crate) struct Codec<R> {
 impl<R: worth_query_decl::Made> Codec<R> {
     pub(crate) fn identity() -> Self {
         Self {
-            encode: |made| Ok(made.canonical_encode()?),
-            decode: |bytes| Ok(R::canonical_decode(bytes)?),
+            encode: |made| Ok(worth_value::encode_column(made)?.into_vec()),
+            decode: |bytes| {
+                Ok(worth_value::decode_admitted(
+                    bytes,
+                    worth_value::DecodeBudget::STORED,
+                )?)
+            },
         }
     }
 }

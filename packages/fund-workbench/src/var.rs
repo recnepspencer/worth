@@ -6,8 +6,7 @@ use crate::{
 };
 use std::time::Duration;
 use worth_jobs::{
-    AdmissionMode, FamilyAnswer, FamilyLimits, JobAuthority, JobDispatcher, JobId, JobLimits,
-    JobOptions, PartLayout, StagingPolicy, WorthJob,
+    FamilyLimits, JobAuthority, JobId, JobLimits, JobOptions, PartLayout, StagingPolicy,
 };
 use worth_query_decl::*;
 use worth_query_host::{
@@ -74,7 +73,11 @@ impl Mandate {
     }
 }
 
-#[worth_query_host::question(name = "fund.var")]
+#[worth_query_host::question(name = "fund.var",about=Scenario,
+    answered_by=worker(row=VarRun,name="fund.var_run",field=scenario,value=VarSummary,
+        job=ComputeVarJob,destination=81,operation=1,purpose=VAR_PURPOSE,limits=LIMITS),
+    parts(row=VarScenarioSliceRow,layout=var_layout),
+    lands(staged=STAGING,direct=ComputeIntradayVarJob,operation=2))]
 pub fn var_question(
     r: &Reads<'_, FundProgram, VarQuestion>,
     id: &EntityRef<Scenario>,
@@ -111,14 +114,6 @@ pub fn var_question(
     Ok(q)
 }
 
-#[worth_query_decl::entity(name = "fund.var_run", answers = VarQuestion)]
-pub struct VarRun {
-    pub scenario: EntityRef<Scenario>,
-    #[worth(evidence)]
-    pub asked: EvidenceRef<VarQuestion>,
-    #[worth(answer = job)]
-    pub summary: Option<VarSummary>,
-}
 #[derive(WorthEntity)]
 #[worth(name = "fund.var_slice", part_of = VarRun, key(horizon, bucket))]
 pub struct VarScenarioSliceRow {
@@ -128,13 +123,12 @@ pub struct VarScenarioSliceRow {
     #[worth(payload)]
     pub data: Option<BlobField<VarScenarioSlice>>,
 }
-impl FamilyAnswer for VarRun {
-    type Part = VarScenarioSliceRow;
-    fn layout(q: &Mandate) -> Result<Vec<PartLayout<Self::Part>>, worth_query_decl::Error> {
-        Ok((0..q.buckets)
-            .map(|bucket| ((q.horizon, bucket), ()))
-            .collect())
-    }
+fn var_layout(
+    q: &Mandate,
+) -> Result<Vec<PartLayout<VarScenarioSliceRow>>, worth_query_decl::Error> {
+    Ok((0..q.buckets)
+        .map(|bucket| ((q.horizon, bucket), ()))
+        .collect())
 }
 #[worth_query_host::admit(for = VarRun)]
 pub fn admit_var_run(
@@ -176,24 +170,7 @@ const LIMITS: JobLimits = JobLimits {
     }),
     ..JobLimits::DEFAULT
 };
-pub struct ComputeVarJob;
-pub struct ComputeIntradayVarJob;
-impl WorthJob for ComputeVarJob {
-    const DESTINATION: u64 = 81;
-    const OPERATION: u64 = 1;
-    const PURPOSE: PurposeId = PurposeId::new(7);
-    const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(STAGING);
-    const LIMITS: JobLimits = LIMITS;
-    type Answer = VarRun;
-}
-impl WorthJob for ComputeIntradayVarJob {
-    const DESTINATION: u64 = 81;
-    const OPERATION: u64 = 2;
-    const PURPOSE: PurposeId = PurposeId::new(7);
-    const ADMISSION: AdmissionMode = AdmissionMode::Direct;
-    const LIMITS: JobLimits = LIMITS;
-    type Answer = VarRun;
-}
+const VAR_PURPOSE: PurposeId = PurposeId::new(7);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
 #[worth(name = "fund.var_mode")]
@@ -271,64 +248,6 @@ impl VarAuthority {
     }
 }
 
-#[worth_query_host::action(
-    name = "fund.calibrate",
-    subject = book,
-    writes(Scenario)
-)]
-pub fn calibrate(
-    d: &mut Draft<'_, FundProgram, Calibrate>,
-    book: EntityRef<Book>,
-    staged_blob: InlineBytes<64>,
-    paths: u32,
-    buckets: u32,
-    horizon: u32,
-    seed: u64,
-) -> Result<EntityRef<Scenario>, Error> {
-    let staged: StagedBlobId = decode_admitted(staged_blob.as_bytes(), DecodeBudget::STORED)
-        .map_err(|_| Error::unsupported("staged", "invalid staged blob id"))?;
-    let id = d.insert(Scenario {
-        book,
-        calibration: None,
-        paths,
-        buckets,
-        horizon,
-        seed,
-    })?;
-    d.attach_blob(id, Scenario::CALIBRATION, staged)?;
-    Ok(id)
-}
-
-#[worth_query_host::action(
-    as = RequestVar,
-    name = "fund.request",
-    subject = scenario,
-    writes(VarRun),
-    effect = external,
-    with = JobDispatcher<FundProgram>
-)]
-pub fn request_var_action(
-    d: &mut Draft<'_, FundProgram, RequestVar>,
-    dispatcher: &JobDispatcher<FundProgram>,
-    scenario: EntityRef<Scenario>,
-    authority: VarAuthority,
-    timeout_micros: u64,
-    max_attempts: u32,
-    mode: VarMode,
-) -> Result<(EntityRef<VarRun>, JobId), worth_jobs::Error> {
-    let options = JobOptions {
-        authority: authority.to_job_authority()?,
-        timeout: Duration::from_micros(timeout_micros),
-        max_attempts,
-    };
-    let asked = d.request_answer::<VarRun>(scenario)?;
-    let id = match mode {
-        VarMode::Intraday => dispatcher.dispatch::<ComputeIntradayVarJob>(d, &asked, options)?,
-        VarMode::Staged => dispatcher.dispatch::<ComputeVarJob>(d, &asked, options)?,
-    };
-    Ok((asked.row(), id))
-}
-
 pub fn request_var(
     s: &Session<FundProgram>,
     scenario: EntityRef<Scenario>,
@@ -338,14 +257,62 @@ pub fn request_var(
     let timeout_micros =
         u64::try_from(options.timeout.as_micros()).map_err(|_| worth_jobs::Error::InvalidConfig)?;
     let authority = VarAuthority::from_job_authority(options.authority)?;
-    let plan = s
-        .plan(RequestVar {
-            scenario,
-            authority,
-            timeout_micros,
-            max_attempts: options.max_attempts,
-            mode,
-        })
-        .map_err(worth_query_host::Error::from)?;
-    s.execute_checked(&plan, None, |_| Ok(()))
+    s.act(RequestVar {
+        scenario,
+        authority,
+        timeout_micros,
+        max_attempts: options.max_attempts,
+        mode,
+    })
+}
+
+#[worth_query_decl::part()]
+impl VarActions {
+    #[worth_query_host::action(
+    name = "fund.calibrate",
+    subject = book,
+    writes(Scenario)
+)]
+    pub fn calibrate(
+        d: &mut Draft<'_, FundProgram, Calibrate>,
+        book: EntityRef<Book>,
+        staged: StagedBlobId,
+        paths: u32,
+        buckets: u32,
+        horizon: u32,
+        seed: u64,
+    ) -> Result<EntityRef<Scenario>, Error> {
+        let id = d.insert(Scenario {
+            book,
+            calibration: None,
+            paths,
+            buckets,
+            horizon,
+            seed,
+        })?;
+        d.attach_blob(id, Scenario::CALIBRATION, staged)?;
+        Ok(id)
+    }
+
+    #[worth_query_host::action(
+    as = RequestVar,
+    name = "fund.request",
+    subject = scenario,
+    writes(VarQuestion),
+)]
+    pub fn request_var_action(
+        d: &mut Draft<'_, FundProgram, RequestVar>,
+        scenario: EntityRef<Scenario>,
+        authority: VarAuthority,
+        timeout_micros: u64,
+        max_attempts: u32,
+        mode: VarMode,
+    ) -> Result<(EntityRef<VarRun>, JobId), worth_jobs::Error> {
+        let options = JobOptions {
+            authority: authority.to_job_authority()?,
+            timeout: Duration::from_micros(timeout_micros),
+            max_attempts,
+        };
+        d.ask::<VarQuestion>((scenario, options, mode == VarMode::Intraday))
+    }
 }

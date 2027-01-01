@@ -38,16 +38,33 @@ impl ApprovalReadiness {
         Self(inner)
     }
 
-    /// True when no disclosed gate fails and no approval clause is unmet.
-    pub fn is_ready(&self) -> bool {
-        self.0.gates.iter().all(|(_, g)| *g != GateReadiness::Fail)
-            && self
-                .0
-                .approvals
-                .iter()
-                .all(|(_, p)| p.verdict != GateReadiness::Fail)
+    /// A known failure settles the outcome. Missing disclosure cannot prove success.
+    pub fn verdict(&self) -> GateReadiness {
+        let mut result = GateReadiness::Pass;
+        for verdict in self
+            .0
+            .gates
+            .iter()
+            .map(|(_, v)| *v)
+            .chain(self.0.approvals.iter().map(|(_, p)| p.verdict))
+        {
+            match verdict {
+                GateReadiness::Fail => return GateReadiness::Fail,
+                GateReadiness::Unknown => result = GateReadiness::Unknown,
+                GateReadiness::Pass => {}
+            }
+        }
+        result
     }
-
+    pub fn is_ready(&self) -> bool {
+        self.verdict() == GateReadiness::Pass
+    }
+    pub fn rules(&self) -> &[(RuleId, worth_relational::ApprovalProgress)] {
+        &self.0.approvals
+    }
+    pub fn gates(&self) -> &[(GateId, GateReadiness)] {
+        &self.0.gates
+    }
     /// Whether the proposed lander is distinct from every disclosed contributor
     /// on a fully known, linear, unreplayed source history.
     pub fn independent_publisher(&self) -> bool {

@@ -2,7 +2,6 @@ use crate::suite::fixture::{config, open_on, principal, OWNER};
 use std::fs;
 use worth_query_host::MAIN;
 use worth_query_open::{RamDisk, RamMedia, RecoveryLimits};
-use worth_query_ops::OpsSessionExt;
 use worth_query_ops::{ArchivePlan, AuditEvent, BackupArchive, BackupRequest};
 
 #[test]
@@ -49,7 +48,7 @@ fn coverage_preserves_divergent_and_deleted_branch_publications() {
             })
             .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
-        let page = session.commit_log(None, 1).unwrap();
+        let page = session.history().commit_log(None, 1).unwrap();
         let head = &page.records()[0];
         assert_eq!(receipt.commit(), Some(head.commit()));
         assert_eq!(head.parents(), &[parent]);
@@ -69,7 +68,7 @@ fn coverage_preserves_divergent_and_deleted_branch_publications() {
     branches.switch(MAIN).unwrap();
     let target = insert("target", fork_head);
     let merge = branches.merge_branch(feature, None, None).unwrap();
-    let log = session.commit_log(None, 1).unwrap();
+    let log = session.history().commit_log(None, 1).unwrap();
     assert_eq!(merge.commit(), Some(log.records()[0].commit()));
     assert_eq!(
         log.records()[0].parents(),

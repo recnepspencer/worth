@@ -54,7 +54,7 @@ fn attach(
     vault: EntityRef<Vault>,
     id: StagedBlobId,
     run: Option<worth_query_host::IdempotencyKey>,
-) -> Result<(), worth_query_host::Refused> {
+) -> Result<(), worth_query_host::Error> {
     let request = AttachVaultBlob {
         vault,
         staged: staged_bytes(id),

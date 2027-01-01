@@ -287,7 +287,7 @@ fn a_refusing_required_producer_refuses_its_whole_commit_and_leaves_no_half_stat
     let before = editor.pin().unwrap().commit();
     let refused = editor.act(ZeroAndInsert { panel: id }).err().unwrap();
     assert!(
-        matches!(&refused, __e if worth_query_host::Error::from(__e.clone()).producer_refusal::<UnitPrice>() == Some(Unpriced::EmptyPanel)),
+        matches!(&refused, __e if __e.producer_refusal::<UnitPrice>() == Some(Unpriced::EmptyPanel)),
         "{refused}"
     );
     assert_eq!(refused.spec().code, "HOST_PRODUCER_REFUSED");
@@ -326,7 +326,7 @@ fn required_outputs_settle_together_or_not_at_all() {
         .err()
         .unwrap();
     assert!(
-        matches!(&refused, __e if worth_query_host::Error::from(__e.clone()).producer_refusal::<Perimeter>() == Some(Unbounded::NegativePerimeter)),
+        matches!(&refused, __e if __e.producer_refusal::<Perimeter>() == Some(Unbounded::NegativePerimeter)),
         "{refused}"
     );
     let after = editor.pin().unwrap();

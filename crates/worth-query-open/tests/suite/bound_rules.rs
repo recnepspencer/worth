@@ -249,11 +249,7 @@ where
     P: WorthProgram + Declares<Action, Stock> + Declares<Entity, Lot> + Declares<Entity, Item>,
 {
     session
-        .observe_publication(|session| {
-            session
-                .act(Stock { op })
-                .map_err(worth_query_host::Error::from)
-        })
+        .observe_publication(|session| session.act(Stock { op }))
         .map(|(made, receipt)| (made, receipt.unwrap()))
         .map(|(value, committed)| (value, committed.commit().unwrap()))
 }

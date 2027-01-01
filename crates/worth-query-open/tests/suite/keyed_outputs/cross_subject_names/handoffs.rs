@@ -342,7 +342,6 @@ impl<P: Depot> Site<P> {
             .act(Stock {
                 ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
             })
-            .map_err(worth_query_host::Error::from)
             .map(drop)
     }
 

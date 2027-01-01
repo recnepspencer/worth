@@ -187,16 +187,13 @@ impl PurchaseDesk {
                 unit_price_cents: new.unit_price_cents,
             });
         }
-        let plan = buyer
-            .plan(DraftOrder {
-                number: order.number,
-                supplier: Label::new(&order.supplier)?,
-                budget_cents: order.budget_cents,
-                internal_note: Label::new(&order.internal_note)?,
-                lines: BoundedVec::new(lines)?,
-            })
-            .map_err(worth_query_host::Error::from)?;
-        buyer.execute_checked(&plan, None, |_| Ok(()))
+        buyer.act(DraftOrder {
+            number: order.number,
+            supplier: Label::new(&order.supplier)?,
+            budget_cents: order.budget_cents,
+            internal_note: Label::new(&order.internal_note)?,
+            lines: BoundedVec::new(lines)?,
+        })
     }
 
     /// `buyer` submits order `number`: in one commit its status moves to
@@ -210,14 +207,11 @@ impl PurchaseDesk {
     ) -> Result<JobId, Error> {
         let order = PurchaseOrder::at(number)?;
         let authority = SubmitAuthority::from_job_authority(authority)?;
-        let plan = buyer
-            .plan(SubmitOrder {
-                order,
-                number,
-                authority,
-            })
-            .map_err(worth_query_host::Error::from)?;
-        buyer.execute_checked(&plan, None, |_| Ok(()))
+        buyer.act(SubmitOrder {
+            order,
+            number,
+            authority,
+        })
     }
 
     /// `buyer` renegotiates line `line` of order `number` to `price`
@@ -230,9 +224,7 @@ impl PurchaseDesk {
         price: i64,
     ) -> Result<(), Error> {
         let line = PoLine::at((number, line))?;
-        buyer
-            .act(PoLine::edit(line).unit_price_cents(price))
-            .map_err(worth_query_host::Error::from)?;
+        buyer.act(PoLine::edit(line).unit_price_cents(price))?;
         Ok(())
     }
 }

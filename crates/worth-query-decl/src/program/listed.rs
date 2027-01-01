@@ -71,9 +71,9 @@ use crate::{
 /// impl Declares<Rule, Closed> for Cells {}
 /// ```
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` does not declare `{D}` as `{K}`",
-    label = "not declared as `{K}` by this program",
-    note = "include the part declaring `{D}` or declare it directly as `{K}`"
+    message = "`{D}` is outside `{Self}`",
+    label = "declare `{D}` in `{Self}` before using it here",
+    note = "add `{D}` to the declaration of `{Self}` or include its part"
 )]
 // v2-guard: law-trait
 pub trait Declares<K, D>: sealed::Holds<K, D> {}

@@ -77,6 +77,7 @@ fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
     assert_eq!(
         first.at,
         editor
+            .history()
             .commit_info(first.commit)
             .unwrap()
             .unwrap()

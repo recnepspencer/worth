@@ -293,7 +293,7 @@ where
     A: worth_query_host::InstalledAction<Quarry, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    session.act(input).map_err(worth_query_host::Error::from)
+    session.act(input)
 }
 
 const CLERK: &[Ability] = &[Ability::Read, Ability::Write];

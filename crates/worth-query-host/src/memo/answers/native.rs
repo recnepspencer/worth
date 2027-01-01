@@ -70,13 +70,22 @@ pub trait Read<P: ProgramScope> {
     fn run(self, reads: &Reads<'_>) -> Answer<Self::Output>;
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CacheDisposition {
+    Hit,
+    Miss,
+    Uncached,
+}
+
 // v2-guard: plain-data
 pub struct Explained<T> {
+    pub cache: CacheDisposition,
+    pub valid_until: Option<worth_query_decl::Timestamp>,
     pub value: T,
     dependencies: Arc<RecordedReads>,
 }
 impl<T> Explained<T> {
-    /// Dependencies recorded by the read in observation order.
+    /// Direct dependencies in normalized recording order, with repeated observations coalesced.
     pub fn explain(&self) -> &[RecordedRead] {
         self.dependencies.reads()
     }
@@ -88,7 +97,7 @@ pub struct ReadRefusal {
     dependencies: Option<Arc<RecordedReads>>,
 }
 impl ReadRefusal {
-    /// Dependencies recorded by the read in observation order.
+    /// Direct dependencies in normalized recording order, with repeated observations coalesced.
     pub fn explain(&self) -> &[RecordedRead] {
         self.dependencies
             .as_deref()
@@ -153,12 +162,22 @@ impl<P: ProgramScope> ReadHead<P> {
             pinned,
             &pinned.core.admission_work(),
             &encoded,
-            engine::Mode::Private { answering: false },
+            engine::Mode::Ask,
         )?;
         if !settled.covered || settled.cached.reads.coarsening() != 0 {
             return Err(Error::observation_capacity());
         }
         Ok(Explained {
+            cache: if settled.ran {
+                CacheDisposition::Miss
+            } else {
+                CacheDisposition::Hit
+            },
+            valid_until: pinned.read(|view| {
+                let timed = view.with_deadlines(None);
+                timed.collect_deadlines(&settled.cached.deadline_sources)?;
+                Ok(timed.valid_until()?)
+            })?,
             value: super::asking::decoded::<W>(&settled.cached.value)?,
             dependencies: settled.cached.reads.clone(),
         })
@@ -203,6 +222,16 @@ impl<P: ProgramScope> ReadHead<P> {
         }
         match computed.value {
             Ok(value) => Ok(Explained {
+                cache: CacheDisposition::Uncached,
+                valid_until: if explain {
+                    pinned.read(|view| {
+                        let timed = view.with_deadlines(None);
+                        timed.collect_deadlines(&computed.evidence.deadline_sources)?;
+                        Ok(timed.valid_until()?)
+                    })?
+                } else {
+                    None
+                },
                 value,
                 dependencies,
             }),

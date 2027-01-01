@@ -196,7 +196,7 @@ where
     Crashes: worth_query_decl::lowering::Declares<Action, A>,
     A: InstalledAction<Crashes, Refusal = Error> + WorthAction<Basis = Latest>,
 {
-    session.act(input).map_err(Error::from)
+    session.act(input)
 }
 
 /// A label of exactly `len` bytes that names `rank`.

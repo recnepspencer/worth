@@ -45,13 +45,12 @@ pub(crate) fn expand(
                        body: TokenStream|
      -> Result<()> {
         let persisted = format!("{name}.{verb}");
-        let operation = crate::rules::snake_to_pascal(&format_ident!("{verb}"));
+        let operation = crate::fields::snake_to_pascal(&format_ident!("{verb}"));
         let decl = crate::action::derive_action(
             syn::parse_quote! {
                 #[worth(name=#persisted,writes(#writes))]
                 #vis struct #ty { #members }
             },
-            false,
             quote!(.edit(::worth_query_decl::lowering::EditVerb::#operation)),
         )?;
         actions.push(quote!(<#ty as ::worth_query_decl::lowering::WorthAction>::ACTION));
@@ -81,7 +80,7 @@ pub(crate) fn expand(
         ] {
             if attrs.has("identifiable") && edits.has(verb) {
                 return Err(Error::new(edits.get(verb)?.span(),
-                    format!("identifiable relations require an edge identity. Use a custom action instead of edits({verb})")));
+                    format!("`{row}` needs an edge identity. Replace `edits({verb})` with an action that supplies it")));
             }
             if !edits.flag(verb)? {
                 continue;
@@ -106,12 +105,12 @@ pub(crate) fn expand(
             if attrs.has("owned_by") {
                 return Err(Error::new(
                     insert.span(),
-                    "owned_by rows need a parent. Use insert_owned instead of edits(insert)",
+                    format!("`{row}` needs a parent. Remove `edits(insert)` and call `insert_owned` with its parent"),
                 ));
             }
             if attrs.has("principal") {
                 return Err(Error::new(insert.span(),
-                    "principal rows need a registered identity. Use place_principal instead of edits(insert)"));
+                    format!("`{row}` needs a registered identity. Remove `edits(insert)` and call `place_principal`")));
             }
         }
         if edits.flag("insert")? {
@@ -169,7 +168,7 @@ pub(crate) fn expand(
                     .ok_or_else(|| Error::new(set.span(), "missing field"))?;
                 if keys.iter().any(|key| key.is_ident(&field.ident)) {
                     return Err(Error::new(path.span(),
-                        "edits(set(..)) cannot change a key field. Insert a row with the new key instead"));
+                        format!("`{row}.{}` is a key. Remove it from `edits(set(...))` and insert a new `{row}` to change the key",field.ident)));
                 }
                 if field.attrs.has("derived") || field.standing_for.is_some() {
                     return Err(Error::new(

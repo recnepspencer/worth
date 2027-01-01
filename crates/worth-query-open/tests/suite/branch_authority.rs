@@ -197,12 +197,7 @@ fn a_home_that_began_closing_admits_no_further_mutation() {
     let closed = |result: Result<(), Error>| {
         assert_eq!(result.unwrap_err().spec().code, "REL_HOME_CLOSED");
     };
-    closed(
-        editor
-            .act(SetPartX { part: bolt, x: 2 })
-            .map_err(worth_query_host::Error::from)
-            .map(|_| ()),
-    );
+    closed(editor.act(SetPartX { part: bolt, x: 2 }).map(|_| ()));
     closed(editor.history().undo(&seen).map(|_| ()));
     closed(editor.upload_blob().map(|_| ()));
     closed(editor.branches().create("late").map(|_| ()));

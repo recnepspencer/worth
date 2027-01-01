@@ -72,10 +72,17 @@ fn a_job_whose_attempts_run_out_is_dead_lettered() -> Test {
     let job = w.request_with(5, options)?;
     worker.drain_due()?;
     let only = leases.try_recv()?;
+    let viewer = w.home.session(w.people.ana)?;
+    let mut watch = w.jobs.watch(job, &viewer, || {})?;
+    assert!(!watch.changed()?);
     w.pump(&mut worker, LEASE + Duration::from_secs(62))?;
     assert!(
         leases.try_recv().is_err(),
         "no attempt past the last is issued"
+    );
+    assert!(
+        watch.changed()?,
+        "parking the dispatch must wake the job watcher"
     );
     let effect = w.jobs.verify(&only.lease)?.effect();
     assert_eq!(

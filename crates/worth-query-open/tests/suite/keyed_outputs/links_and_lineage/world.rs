@@ -50,7 +50,6 @@ impl World {
                 order: self.order,
                 mode,
             }))
-            .map_err(worth_query_host::Error::from)
             .map(drop)
     }
 }

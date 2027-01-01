@@ -141,8 +141,7 @@ fn closed_statement_preserves_lines_and_recomputes_at_the_current_rate() {
         s.act(SetLineAmount {
             row: line,
             value: 7,
-        })
-        .map_err(worth_query_host::Error::from),
+        }),
         statement.id(),
     );
     s.act(SetRatePrice {

@@ -518,7 +518,7 @@ async function count() {
 void count();
 "#,
     )?;
-    let status = std::process::Command::new("tsc")
+    let status = std::process::Command::new(if cfg!(windows) { "tsc.cmd" } else { "tsc" })
         .current_dir(&root)
         .args([
             "--strict",

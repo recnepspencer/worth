@@ -3,7 +3,6 @@ use super::fixture::{config, open_on, principal, Cad, CadOp, EditCad, Part, OWNE
 use worth_query_decl::EntityRef;
 use worth_query_host::{CommitId, Session, Side};
 use worth_query_open::{RamDisk, RamMedia};
-use worth_query_ops::OpsSessionExt;
 use worth_query_ops::TransactionKind;
 
 fn write(s: &Session<Cad>, row: EntityRef<Part>, x: Option<i64>, y: Option<i64>) -> CommitId {
@@ -118,7 +117,7 @@ fn later_sibling_survives_reopen() {
     drop(home);
     let reopened = open_on(RamMedia::new(&disk), config());
     let s = reopened.session(who).unwrap();
-    let info = s.commit_info(landed).unwrap().unwrap();
+    let info = s.history().commit_info(landed).unwrap().unwrap();
     assert_eq!(info.kind(), TransactionKind::Revert);
     assert_eq!(info.parents(), &[current]);
     assert_eq!(info.replayed_from(), Some(selected));
@@ -292,7 +291,7 @@ fn disclosure_withholds_clean_and_disputed_selections_alike() {
                 .len(),
             usize::from(later.is_some())
         );
-        assert!(limited.commit_info(selected).unwrap().is_some());
+        assert!(limited.history().commit_info(selected).unwrap().is_some());
         let unknown = |session: &Session<Cad>, id| {
             let e = session
                 .branches()

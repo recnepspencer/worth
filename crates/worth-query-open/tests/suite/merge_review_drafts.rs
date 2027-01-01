@@ -1,5 +1,4 @@
 //! Review choices belong to a reader and two specific branch heads.
-use worth_query_ops::OpsSessionBranchesExt;
 mod decisions;
 mod landing;
 mod references;

@@ -89,7 +89,7 @@ fn a_lying_marker_is_refused_and_latched() {
             Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE" && kind == 7 => results.push(0),
             Err(error) => {
                 let undeclared = matches!(
-                    worth_query_runtime::error_inner(&worth_query_host::Error::from(error.clone())),
+                    worth_query_runtime::error_inner(&error),
                     worth_query_runtime::ErrorInner::ProducerDefect {
                         producer,
                         defect: ProducerDefect::Undeclared,

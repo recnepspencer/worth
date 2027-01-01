@@ -78,9 +78,7 @@ fn acted(
     n: u64,
 ) -> Result<OpsOut, Error> {
     let request = send_n(n);
-    session
-        .act_keyed(run.unwrap(), request)
-        .map_err(Error::from)
+    session.act_keyed(run.unwrap(), request)
 }
 
 /// The same run settled as a preview, then published.

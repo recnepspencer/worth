@@ -122,7 +122,6 @@ fn reorder(
             ops: worth_query_decl::BoundedVec::new(ops.into()).unwrap(),
         })
         .map(|ids| ids.to_vec())
-        .map_err(worth_query_host::Error::from)
 }
 
 #[test]

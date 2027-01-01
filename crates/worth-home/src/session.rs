@@ -55,6 +55,7 @@ impl Submission {
         {
             return Err(Error::HeadMoved {
                 branch: self.branch,
+                heads: None,
             });
         }
         match &self.check {
@@ -73,7 +74,10 @@ impl Submission {
                 if let Some((branch, head)) = source
                     && root.reference(*branch)?.head != *head
                 {
-                    return Err(Error::HeadMoved { branch: *branch });
+                    return Err(Error::HeadMoved {
+                        branch: *branch,
+                        heads: None,
+                    });
                 }
                 super::replay::custody_admits(root, node, *reverting)?;
             }

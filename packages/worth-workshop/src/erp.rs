@@ -6,19 +6,12 @@
 //! hands it, never a session of its own.
 use std::time::Duration;
 
-use worth_jobs::{
-    AdmissionMode, Error, ExternalVersion, OutOfOrderPolicy, StagingPolicy, WebhookDelivery,
-    WorthJob, WorthWebhook,
-};
-use worth_query_decl::{
-    EntityRef, EvidenceRef, ProducerRefusal, PurposeId, WorthBinaryValue, WorthEntity,
-};
+use worth_jobs::{Error, StagingPolicy};
+use worth_query_decl::{EntityRef, ProducerRefusal, WorthBinaryValue};
 use worth_query_host::{Demanded, Draft, Reads, Work};
 use worth_query_open::{AnswerRejection, UploadedParts};
 
-use crate::program::{
-    PoLine, PurchaseOrder, ShipmentUpdate, SupplierPrice, Workshop, ERP_PRICING, ERP_SYNC,
-};
+use crate::program::{PoLine, PurchaseOrder, Workshop, ERP_PRICING, ERP_SYNC};
 
 /// How long the ERP plugin holds one sync attempt.
 pub const SYNC_LEASE: Duration = Duration::from_secs(60);
@@ -59,7 +52,10 @@ pub enum SyncRefused {
 
 /// Tells the ERP which order to take up. It reads the order's number alone,
 /// so nothing that happens to the order meanwhile unsettles its sync.
-#[worth_query_host::question(name = "workshop.erp_handoff")]
+#[worth_query_host::question(name = "workshop.erp_handoff", about=PurchaseOrder,
+    answered_by=worker(row=ErpSync,name="workshop.erp_sync",field=po,value=ErpAck,
+        job=SyncPurchaseOrderToErp,destination=0x5750_4f01,operation=1,purpose=ERP_SYNC),
+    lease="60s",attempts=3)]
 pub fn erp_handoff(
     reads: &Reads<'_, Workshop, ErpHandoff>,
     order: &EntityRef<PurchaseOrder>,
@@ -69,18 +65,6 @@ pub fn erp_handoff(
         .number()
         .map_err(worth_query_host::Error::from)?;
     Ok(PoRef { number })
-}
-
-/// The sync of one submitted order: asked as it is submitted, and answered
-/// by the ERP's acknowledgement. An order is synced while one stands here.
-#[derive(WorthEntity)]
-#[worth(name = "workshop.erp_sync", answers = ErpHandoff)]
-pub struct ErpSync {
-    pub po: EntityRef<PurchaseOrder>,
-    #[worth(evidence)]
-    pub asked: EvidenceRef<ErpHandoff>,
-    #[worth(answer = job)]
-    pub ack: Option<ErpAck>,
 }
 
 /// An acknowledgement answers for the order it was asked about alone.
@@ -119,107 +103,40 @@ pub struct PriceEvent {
     pub unit_price_cents: i64,
 }
 
-/// Syncs a submitted order to the ERP.
-pub struct SyncPurchaseOrderToErp;
-
-impl WorthJob for SyncPurchaseOrderToErp {
-    const DESTINATION: u64 = 0x5750_4f01;
-    const OPERATION: u64 = 1;
-    const PURPOSE: PurposeId = ERP_SYNC;
-    const ADMISSION: AdmissionMode = AdmissionMode::Direct;
-    type Answer = ErpSync;
-}
-
-/// The ERP's shipment events, relayed signed by its sync plugin.
-pub struct ErpShipments;
-
-impl WorthWebhook for ErpShipments {
-    type Program = Workshop;
-    const PROVIDER: &'static str = "erp";
-    const DESTINATION: u64 = 0x5750_4f11;
-    const OPERATION: u64 = 1;
-    const PURPOSE: PurposeId = ERP_SYNC;
-    const ADMISSION: AdmissionMode = AdmissionMode::Direct;
-    const ORDER: OutOfOrderPolicy = OutOfOrderPolicy::IgnoreStale;
-    type Event = ShipmentEvent;
-    type Admit = ShipmentUpdate;
-
-    fn action(delivery: WebhookDelivery) -> Self::Admit {
-        ShipmentUpdate { delivery }
-    }
-
-    fn version(event: &ShipmentEvent) -> ExternalVersion {
-        ExternalVersion {
-            subject: event.number.to_be_bytes().to_vec(),
-            seq: event.seq,
-        }
-    }
-
-    fn admit(
-        d: &mut Draft<'_, Workshop, ShipmentUpdate>,
-        event: &ShipmentEvent,
-    ) -> Result<(), Error> {
-        admit_shipment(d, event)
-    }
-}
-
-/// Price changes beyond tolerance, relayed signed by the pricing plugin.
-pub struct ErpPrices;
-
-impl WorthWebhook for ErpPrices {
-    type Program = Workshop;
-    const PROVIDER: &'static str = "erp-price";
-    const DESTINATION: u64 = 0x5750_4f21;
-    const OPERATION: u64 = 1;
-    const PURPOSE: PurposeId = ERP_PRICING;
-    const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(PRICE_INTAKES);
-    const ORDER: OutOfOrderPolicy = OutOfOrderPolicy::IgnoreStale;
-    type Event = PriceEvent;
-    type Admit = SupplierPrice;
-
-    fn action(delivery: WebhookDelivery) -> Self::Admit {
-        SupplierPrice { delivery }
-    }
-
-    fn version(event: &PriceEvent) -> ExternalVersion {
-        let subject = [event.number.to_be_bytes(), event.line.to_be_bytes()].concat();
-        ExternalVersion {
-            subject,
-            seq: event.seq,
-        }
-    }
-
-    fn admit(d: &mut Draft<'_, Workshop, SupplierPrice>, event: &PriceEvent) -> Result<(), Error> {
-        admit_price(d, event)
-    }
-}
-
-/// Lands a shipment event on the order it names. Its cursor, not this
-/// draft, decides that it is the newest: a stale event never reaches here.
-pub fn admit_shipment(
-    d: &mut Draft<'_, Workshop, ShipmentUpdate>,
-    event: &ShipmentEvent,
-) -> Result<(), Error> {
-    let order = PurchaseOrder::at(event.number).map_err(|_| Error::InvalidConfig)?;
-    d.set(order, PurchaseOrder::SHIPMENT, event.status)?;
-    d.set(order, PurchaseOrder::SHIPMENT_SEQ, event.seq)?;
-    Ok(())
-}
-
-/// Lands a supplier's price on the line it names, on the intake its
-/// delivery opened.
-pub fn admit_price(
-    d: &mut Draft<'_, Workshop, SupplierPrice>,
-    event: &PriceEvent,
-) -> Result<(), Error> {
-    let line = PoLine::at((event.number, event.line)).map_err(|_| Error::InvalidConfig)?;
-    d.set(line, PoLine::UNIT_PRICE_CENTS, event.unit_price_cents)?;
-    Ok(())
-}
-
 /// Whether a supplier's move from `approved` to `quoted` exceeds the
 /// tolerance the supplier absorbs: more than 5% either way.
 pub fn requires_buyer_review(approved: i64, quoted: i64) -> bool {
     let moved = (i128::from(quoted) - i128::from(approved)).abs();
     moved * 10_000 > i128::from(approved).abs() * PRICE_TOLERANCE_BPS
+}
+
+#[worth_query_decl::part()]
+impl ErpActions {
+    /// Lands a shipment event on the order it names. Its cursor, not this
+    /// draft, decides that it is the newest: a stale event never reaches here.
+    #[worth_query_host::action(as=ShipmentUpdate,name="workshop.shipment",
+    webhook(as=ErpShipments, provider="erp",destination=0x5750_4f11,operation=1,purpose=ERP_SYNC),
+    sequence(subject(number),seq=seq), writes(PurchaseOrder::SHIPMENT))]
+    pub fn admit_shipment(
+        d: &mut Draft<'_, Workshop, ShipmentUpdate>,
+        event: &ShipmentEvent,
+    ) -> Result<(), Error> {
+        let order = PurchaseOrder::at(event.number).map_err(|_| Error::InvalidConfig)?;
+        d.set(order, PurchaseOrder::SHIPMENT, event.status)?;
+        Ok(())
+    }
+
+    /// Lands a supplier's price on the line it names, on the intake its
+    /// delivery opened.
+    #[worth_query_host::action(as=SupplierPrice,name="workshop.supplier_price",
+    webhook(as=ErpPrices, provider="erp-price",destination=0x5750_4f21,operation=1,purpose=ERP_PRICING,staged=PRICE_INTAKES),
+    sequence(subject(number,line),seq=seq), writes(PoLine::UNIT_PRICE_CENTS))]
+    pub fn admit_price(
+        d: &mut Draft<'_, Workshop, SupplierPrice>,
+        event: &PriceEvent,
+    ) -> Result<(), Error> {
+        let line = PoLine::at((event.number, event.line)).map_err(|_| Error::InvalidConfig)?;
+        d.set(line, PoLine::UNIT_PRICE_CENTS, event.unit_price_cents)?;
+        Ok(())
+    }
 }

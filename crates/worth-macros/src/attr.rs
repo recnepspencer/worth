@@ -340,7 +340,7 @@ impl Attrs {
                     .min();
                 let message = match nearest {
                     Some((cost, word)) if cost <= 2 && cost * 2 <= key.len() => {
-                        format!("unknown key `{key}`. Did you mean `{word}`?")
+                        format!("unknown option `{key}`. Replace it with `{word}`")
                     }
                     _ => format!("unknown key `{key}`; this derive accepts: {accepted}"),
                 };

@@ -94,11 +94,7 @@ impl<P: JobProgram> JobHost<P> {
             if run.is_ended() {
                 return Ok(status);
             }
-            let id = if run.effect() == 0 {
-                g.record_effect_id::<JobRun>(&key, run.ordinal())?
-            } else {
-                run.effect()
-            };
+            let id = delivery_id(g, &key, &run)?;
             match g.origin_effect(id, run.origin())? {
                 EffectStanding::Parked => Ok(JobStatus::DeadLettered { effect_id: id }),
                 EffectStanding::Live | EffectStanding::Settled => Ok(status),
@@ -150,7 +146,7 @@ impl<P: JobProgram> JobHost<P> {
     /// The requester must still be able to enter and read the origin.
     /// Wakes `watcher` when job `job`'s record changes: an attempt leased,
     /// progress told, a result landed or the job refused. Read
-    /// [`Self::status`] on each wake; the ledger dead-letters a dispatch
+    /// [`Self::status`] on each wake. This also watches the ledger, which can park a dispatch
     /// without writing the job's record.
     pub fn watch(
         &self,
@@ -160,9 +156,14 @@ impl<P: JobProgram> JobHost<P> {
     ) -> Result<RecordWatch, Error> {
         let home = &self.0.home;
         let key = job.key()?;
-        home.govern_read(|g| visible(g, watcher, &key).map(drop))?;
+        let effect = home.govern_read(|g| {
+            let run = visible(g, watcher, &key)?;
+            (!run.is_ended())
+                .then(|| delivery_id(g, &key, &run))
+                .transpose()
+        })?;
         OpsHome::new(home)
-            .watch_record::<JobRun>(watcher, &key, wake)
+            .watch_record::<JobRun>(watcher, &key, effect, wake)
             .map_err(|error| {
                 if error.code() == "HOST_UNSUPPORTED" {
                     Error::UnknownJob
@@ -170,6 +171,18 @@ impl<P: JobProgram> JobHost<P> {
                     Error::Home(error)
                 }
             })
+    }
+}
+
+fn delivery_id<P: JobProgram>(
+    g: &mut GovernanceTx<'_, P, false>,
+    key: &worth_query_decl::InlineBytes<32>,
+    run: &JobRun,
+) -> Result<u64, Error> {
+    if run.effect() == 0 {
+        Ok(g.record_effect_id::<JobRun>(key, run.ordinal())?)
+    } else {
+        Ok(run.effect())
     }
 }
 
