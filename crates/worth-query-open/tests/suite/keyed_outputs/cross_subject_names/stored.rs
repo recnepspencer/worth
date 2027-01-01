@@ -133,16 +133,11 @@ pub fn stock(
                 target,
                 shelf,
             } => {
-                out.tickets.push(
-                    d.insert(
-                        NewTicket {
-                            warehouse,
-                            target,
-                            shelf,
-                        }
-                        .build()?,
-                    )?,
-                );
+                out.tickets.push(d.insert(NewTicket {
+                    warehouse,
+                    target,
+                    shelf,
+                })?);
             }
             InventoryOp::NameShelfRoot { shelf } => {
                 out.names
@@ -168,30 +163,20 @@ pub fn stock(
                 item,
                 rack,
             } => {
-                out.orders.push(
-                    d.insert(
-                        NewOrder {
-                            buyer,
-                            supplier,
-                            item,
-                        }
-                        .build()?,
-                    )?,
-                );
+                out.orders.push(d.insert(NewOrder {
+                    buyer,
+                    supplier,
+                    item,
+                })?);
                 d.set(rack, Shelf::PARCELS, text(""))?;
             }
             InventoryOp::InsertBuyerAndOrder { supplier, item } => {
                 let buyer = d.insert(Warehouse { revision: 1 })?;
-                out.orders.push(
-                    d.insert(
-                        NewOrder {
-                            buyer,
-                            supplier,
-                            item,
-                        }
-                        .build()?,
-                    )?,
-                );
+                out.orders.push(d.insert(NewOrder {
+                    buyer,
+                    supplier,
+                    item,
+                })?);
             }
         }
     }

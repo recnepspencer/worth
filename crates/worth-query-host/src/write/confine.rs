@@ -17,14 +17,20 @@ pub(super) fn confine(core: &Core, decl: &ActionDecl, log: &WriteLog) -> Result<
             "a failed subaction poisoned this transaction; its writes cannot commit",
         ));
     }
-    for entry in &log.fields.wrote {
-        let permitted = decl.written().iter().any(|target| match target {
-            ActionWrite::Row(name) => *name == entry.row,
-            ActionWrite::Field(field) => {
-                field.row() == entry.row && Some(field.index()) == entry.slot
-            }
+    for entry in log.fields.attempts() {
+        let permitted = decl.written().iter().any(|target| {
+            let slot = match target {
+                ActionWrite::Row(_) => None,
+                ActionWrite::Field(field) => Some(field.index()),
+            };
+            worth_query_runtime::covers_attempt(target.row() == entry.row, slot, entry.slot)
         });
-        if !permitted {
+        if !worth_query_runtime::covers_edit(
+            permitted,
+            decl.edit_verb()
+                .map(worth_query_decl::lowering::EditVerb::code),
+            entry.verb.code(),
+        ) {
             return Err(worth_query_runtime::error_from_inner(
                 worth_query_runtime::ErrorInner::UndeclaredWrite {
                     action: decl.name(),

@@ -1,10 +1,10 @@
-//! `MAIN`'s price gate: a line lands on `MAIN` only in [`line_scope`], and only
+//! `MAIN`'s price gate: a line lands on `MAIN` only in [`PoLine::scope`], and only
 //! at the price its buyer approved, by commit, merge or fast-forward alike.
 use worth_query_decl::{Landing, RefMove, ScopeRows, Violation, WorthBranch, WorthPolicy};
 
-use crate::program::{line_scope, PoLine};
+use crate::program::PoLine;
 
-/// A line lands in [`line_scope`], and a line whose price a movement sets lands
+/// A line lands in [`PoLine::scope`], and a line whose price a movement sets lands
 /// at its approved price.
 #[worth_query_decl::gate(
     name = "workshop.approved_prices",
@@ -18,7 +18,7 @@ pub fn approved_prices(landing: &Landing, lines: ScopeRows<'_, PoLine>) -> Resul
         return Ok(());
     }
     for line in lines.iter().filter(|line| line.exists()) {
-        if line.scope_key() != line_scope() {
+        if line.scope_key() != PoLine::scope() {
             let refused = Violation::new("a line lands only in the lines' scope");
             return Err(refused.with_reason("wrong_scope"));
         }

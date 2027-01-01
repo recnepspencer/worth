@@ -69,11 +69,7 @@ impl<P: ProgramScope, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
         self.rewire_inner(id, from, to)
     }
 
-    fn runtime_set_payload<
-        R: IdentifiableRelation + WritableField<I, A>,
-        T: FieldType,
-        const I: u16,
-    >(
+    fn runtime_set_payload<R: IdentifiableRelation + WritableField<I, A>, T: FieldType, I>(
         &mut self,
         id: RelationId<R>,
         field: FieldRef<R, T, I>,
@@ -268,7 +264,7 @@ impl<P: ProgramScope, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
         self.limit_settlement_inner(budget, stop);
     }
 
-    fn runtime_expect_field<E: WorthEntity, T: FieldType, const I: u16>(
+    fn runtime_expect_field<E: WorthEntity, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,

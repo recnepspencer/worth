@@ -8,7 +8,7 @@ use crate::attr::{Attrs, Entry, Value};
 use crate::field_index::{self, FieldIndexes};
 use crate::fields::{emit_row, named_fields, persisted, position, Field, RowMode};
 
-const ENTITY_KEYS: &str = "name, answers, part_of, structural, emitted_key, local_key, keyed, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, frozen_when(FIELD = State::Variant), view, new, principal (use valid_until on a timestamp field)";
+const ENTITY_KEYS: &str = "name, answers, part_of, structural, emitted, emitted_key, local_key, keyed, edits, placed_in, in_class, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, frozen_when(FIELD = State::Variant), view, new, principal (use valid_until on a timestamp field)";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -22,6 +22,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 type Binding = ::worth_query_decl::__macro::ManualBound;
                 const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
                     ::worth_query_decl::__macro::ProgramEntry::Entity(<Self as ::worth_query_decl::lowering::WorthEntity>::ENTITY);
+                const EDITS: &'static [::worth_query_decl::lowering::ActionDecl] =
+                    <Self as ::worth_query_decl::lowering::WorthEntity>::EDITS;
                 #policy
             }
         }
@@ -33,6 +35,25 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         let entry = declaration(TokenStream::new());
         return Ok(quote!(#answer #entry));
     }
+    if let Some(class) = attrs.take("in_class")? {
+        if attrs.has("placed_in") {
+            return Err(Error::new(class.span(), "choose placed_in or in_class"));
+        }
+        let Value::Partitioned(owner, field) = class.value else {
+            return Err(Error::new(
+                class.span(),
+                "expected in_class(Owner via field)",
+            ));
+        };
+        attrs.restore(Entry {
+            path: syn::parse_quote!(disclosed_with),
+            value: Value::Path(owner),
+        });
+        attrs.restore(Entry {
+            path: syn::parse_quote!(via),
+            value: Value::Path(field),
+        });
+    }
     let packed = attrs.has("part_of");
     let family = crate::parts::declaration(ident, &mut attrs, &mut fields)?;
     let indexes = field_index::take(&name, &mut fields, Some((ident, &input.vis)))?;
@@ -40,11 +61,13 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let ranks = crate::fk::take_ranks(ident, &mut fields)?;
     let emitted = attrs.has("emitted") || attrs.has("local_key") || attrs.has("emitted_key");
     let (markers, policy) = pair_names(ident, &name, &mut fields, emitted)?;
+    let (edits, edit_const) =
+        crate::edits::expand(ident, &input.vis, &name, &mut attrs, &fields, false)?;
     let (new, origin, key_decl) = if emitted {
         pending(&input, &fields, &mut attrs, &name)?
     } else {
         (
-            new_entity(ident, &input.vis, &fields, &mut attrs)?,
+            new_entity(ident, &input.vis, &fields, &mut attrs, !edits.is_empty())?,
             if packed {
                 quote!(
                     ::worth_query_decl::lowering::Packed<::worth_query_decl::lowering::JobAnswered>
@@ -69,7 +92,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     };
     let row = emit_row(ident, &name, version, &mut fields, row_mode)?;
     let entity = entity(
-        (ident, &input.vis, origin, key_decl),
+        (ident, &input.vis, origin, key_decl, edit_const),
         &name,
         &mut attrs,
         &fields,
@@ -77,9 +100,12 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         fks,
         ranks,
     )?;
-    attrs.finish(ENTITY_KEYS)?;
+    let diagnostic = attrs
+        .finish(ENTITY_KEYS)
+        .err()
+        .map(|e| e.into_compile_error());
     let entry = declaration(policy);
-    Ok(quote!(#row #entity #new #admission #family #entry #markers))
+    Ok(quote!(#diagnostic #row #entity #new #admission #family #edits #entry #markers))
 }
 
 /// Keep diagnostics on the use site even when an alias or an imported
@@ -153,7 +179,13 @@ fn positions(entry: &Entry, fields: &[Field]) -> Result<Vec<u16>> {
 }
 
 fn entity(
-    (ident, vis, origin, key_decl): (&Ident, &Visibility, TokenStream, TokenStream),
+    (ident, vis, origin, key_decl, edit_const): (
+        &Ident,
+        &Visibility,
+        TokenStream,
+        TokenStream,
+        TokenStream,
+    ),
     name: &str,
     attrs: &mut Attrs,
     fields: &[Field],
@@ -203,6 +235,7 @@ fn entity(
             members.extend(aspects.iter().cloned());
         }
     }
+    let (placement, key_items) = inputs::placement(ident, vis, name, fields, attrs)?;
     let key = attrs.take("key")?;
     let (owned_by, owned) = match attrs.take("owned_by")? {
         Some(entry) => {
@@ -282,7 +315,7 @@ fn entity(
     Ok(quote! {
         impl ::worth_query_decl::__macro::__SingleWorthRole for #ident {}
         impl ::worth_query_decl::lowering::WorthEntity for #ident {
-            type Profile = #profile;
+            #placement #edit_const type Profile = #profile;
             type Origin = #origin;
             type Key = #key_ty;
             const ENTITY: ::worth_query_decl::lowering::EntityDecl = ::worth_query_decl::lowering::EntityDecl::new(
@@ -309,6 +342,7 @@ fn entity(
             #view_items
         }
         #view
+        #key_items
         #index_handles
         #fk_items
         #owned

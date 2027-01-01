@@ -36,7 +36,7 @@ impl crate::read::PinnedCore {
         Ok(lineage.map(|lineage| lineage.of(entity)))
     }
 
-    pub(crate) fn why_derived<E: WorthEntity, T: FieldType, const I: u16>(
+    pub(crate) fn why_derived<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -60,7 +60,7 @@ impl crate::read::PinnedCore {
         })
     }
 
-    pub(crate) fn impact<E: WorthEntity, T: FieldType, const I: u16>(
+    pub(crate) fn impact<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,

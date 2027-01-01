@@ -29,7 +29,7 @@ impl super::ConfinedCore<'_> {
         })
     }
 
-    pub(crate) fn picked<E: WorthEntity, F: NameField, const I: u16>(
+    pub(crate) fn picked<E: WorthEntity, F: NameField, I>(
         &self,
         row: EntityRef<E>,
         field: FieldRef<E, F, I>,

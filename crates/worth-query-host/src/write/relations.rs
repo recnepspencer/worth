@@ -55,7 +55,7 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     pub(crate) fn set_payload_inner<
         R: IdentifiableRelation + WritableField<I, A>,
         T: FieldType,
-        const I: u16,
+        I,
     >(
         &mut self,
         id: RelationId<R>,
@@ -123,7 +123,7 @@ impl crate::write::DraftCore<'_> {
         self.place::<R>(id.id(), (from.id(), to.id()))
     }
 
-    pub(super) fn set_payload<R: IdentifiableRelation, T: FieldType, const I: u16>(
+    pub(super) fn set_payload<R: IdentifiableRelation, T: FieldType, I>(
         &mut self,
         id: RelationId<R>,
         field: FieldRef<R, T, I>,

@@ -3,7 +3,7 @@
 //! fields of its row's class disclosed no more strictly than it is, and
 //! never itself; each refusal names the declaration at fault.
 
-use worth_query_decl::lowering::WorthEntity;
+use worth_query_decl::lowering::{InsertRow, WorthEntity};
 use worth_query_decl::FormulaField;
 use worth_query_decl::{
     lowering::ProgramParts, Counter, Decimal, EntityRef, Error, ProgramDecl, WorthEntity,
@@ -120,7 +120,9 @@ fn derived_narrow_integers_have_a_zero_placeholder() {
         count: 7,
         doubled: 14,
     };
-    let built = NewStock { count: 7 }.build().unwrap();
+    let built = NewStock { count: 7 }
+        .into_row(worth_query_decl::EntityId::from_le_bytes([0; 16]))
+        .unwrap();
     assert_eq!((literal.count, literal.doubled), (7, 14));
     assert_eq!((built.count, built.doubled), (7, 0));
 }
@@ -135,7 +137,7 @@ fn a_non_numeric_derived_field_refuses_the_placeholder_without_panicking() {
         size: worth_query_decl::CivilDate,
     }
     assert!(matches!(
-        NewPackage { count: 7 }.build(),
+        NewPackage { count: 7 }.into_row(worth_query_decl::EntityId::from_le_bytes([0; 16])),
         Err(Error::InvalidDeclaration { .. })
     ));
 }
@@ -154,7 +156,9 @@ struct Order {
 fn a_named_input_leaves_the_applications_new_order_type_available() {
     let _existing = NewOrder;
     let price = Decimal::new(125, 2).unwrap();
-    let order = OrderInit { price }.build().unwrap();
+    let order = OrderInit { price }
+        .into_row(worth_query_decl::EntityId::from_le_bytes([0; 16]))
+        .unwrap();
     assert_eq!((order.price, order.total), (price, Decimal::ZERO));
 }
 

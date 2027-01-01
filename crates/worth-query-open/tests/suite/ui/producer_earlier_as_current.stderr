@@ -1,4 +1,4 @@
-error[E0277]: declare reads(_::FIELD) on Running for position _
+error[E0277]: declare reads(_::FIELD) on Running for _
   --> tests/suite/ui/producer_earlier_as_current.rs:18:36
    |
 18 |     let _ = reads.read_field(task, Task::COST);
@@ -16,13 +16,13 @@ help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::Re
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 10>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Cost, 9>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 20>>
-             worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 8, 2>>
+             worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 8, TaskFieldCOST>>
    = note: required for `Running` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<_, 0, _>>`
    = note: required for `Running` to implement `ReadsField<_, _>`
 note: required by a bound in `worth_query_settle::produce::dispatch::fields::<impl ProducerReads<'_, C>>::read_field`
   --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/fields.rs
    |
-   |     pub fn read_field<E: JoinEnd, T: FieldType, const I: u16>(
+   |     pub fn read_field<E: JoinEnd, T: FieldType, I>(
    |            ---------- required by a bound in this associated function
 ...
    |         C: d::lowering::ReadsField<E, I>,
@@ -46,7 +46,7 @@ help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::Re
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 10>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Cost, 9>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 20>>
-             worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 8, 2>>
+             worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 8, TaskFieldCOST>>
    = note: required for `Running` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<_, 19>>`
    = note: required for `Running` to implement `ReadsPresence<_>`
 note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::exists`
@@ -74,7 +74,7 @@ help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::Re
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 10>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Cost, 9>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 20>>
-             worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 8, 2>>
+             worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 8, TaskFieldCOST>>
    = note: required for `Running` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Cost, 4>>`
    = note: required for `Running` to implement `worth_query_decl::lowering::Uses<declared::Cost>`
 note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::output`
@@ -102,7 +102,7 @@ help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::Re
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 10>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Cost, 9>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 20>>
-             worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 8, 2>>
+             worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 8, TaskFieldCOST>>
    = note: required for `Running` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>`
    = note: required for `Running` to implement `worth_query_decl::lowering::Probes<declared::ByCost>`
 note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`

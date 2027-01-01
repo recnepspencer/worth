@@ -79,6 +79,10 @@ pub enum ErrorInner {
     SpeculativeEffect {
         action: &'static str,
     },
+    BatchItem {
+        index: usize,
+        source: Error,
+    },
     UndeclaredWrite {
         action: &'static str,
         wrote: &'static str,

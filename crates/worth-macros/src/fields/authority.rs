@@ -14,7 +14,7 @@ pub(super) struct FieldAuthority {
 pub(super) fn emit(
     ty: &Ident,
     field_ty: &Type,
-    declared: u16,
+    declared: &Ident,
     attrs: &mut Attrs,
     can_write: bool,
     allow_authority: bool,
@@ -32,13 +32,16 @@ pub(super) fn emit(
             "`written_by` and `initial` apply only to writable fields on branch entities and relations (not derived, standing, settled, record, home entity, or action input fields)",
         ));
     }
-    if initial.is_some() && writers.is_empty() {
+    let diagnostic = if initial.is_some() && writers.is_empty() {
         let span = initial.as_ref().map_or_else(|| attrs.span(), |e| e.span());
-        return Err(Error::new(
+        Error::new(
             span,
             "`initial = ...` requires `written_by(Action, ...)` to guard the field",
-        ));
-    }
+        )
+        .into_compile_error()
+    } else {
+        TokenStream::new()
+    };
     let mut decl_calls = TokenStream::new();
     if !writers.is_empty() {
         decl_calls.extend(quote! {
@@ -48,27 +51,30 @@ pub(super) fn emit(
     if let Some(entry) = initial {
         let expr = entry.expr()?;
         let span = entry.span();
-        decl_calls.extend(quote_spanned! {span=>
+        if matches!(expr,syn::Expr::Path(p) if p.path.is_ident("actor")) {
+            decl_calls.extend(quote_spanned! {span=> .initial_actor() });
+        } else {
+            decl_calls.extend(quote_spanned! {span=>
             .initial(|| <#field_ty as ::worth_query_decl::lowering::FieldType>::write_slot(#expr))
         });
+        }
     }
-    let writable_impls = if !can_write {
-        TokenStream::new()
-    } else if writers.is_empty() {
-        quote!(impl<__WorthAction: ?::core::marker::Sized> ::worth_query_decl::lowering::WritableField<#declared, __WorthAction> for #ty {})
+    let authored=can_write.then(||quote!(#[diagnostic::do_not_recommend] impl ::worth_query_decl::lowering::AuthoredField<#declared> for #ty{}));
+    let writers_impl = if writers.is_empty() {
+        quote!(#[diagnostic::do_not_recommend] impl<__WorthAction: ?::core::marker::Sized> ::worth_query_decl::lowering::FieldWriter<#declared, __WorthAction> for #ty {})
     } else {
         quote! {
             const _: fn() = || {
                 fn is_action<A: ::worth_query_decl::lowering::WorthAction>() {}
                 #(is_action::<#writers>();)*
             };
-            #(impl ::worth_query_decl::lowering::WritableField<#declared, #writers> for #ty {})*
-            impl ::worth_query_decl::lowering::WritableField<#declared, ::worth_query_decl::lowering::Transition> for #ty {}
+            #(#[diagnostic::do_not_recommend] impl ::worth_query_decl::lowering::FieldWriter<#declared, #writers> for #ty {})*
+            #[diagnostic::do_not_recommend] impl ::worth_query_decl::lowering::FieldWriter<#declared, ::worth_query_decl::lowering::Transition> for #ty {}
         }
     };
     Ok(FieldAuthority {
         decl_calls,
-        writable_impls,
+        writable_impls: quote!(#diagnostic #authored #writers_impl),
     })
 }
 

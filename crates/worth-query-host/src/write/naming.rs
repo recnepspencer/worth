@@ -40,7 +40,7 @@ impl<P: worth_query_decl::lowering::ProgramScope, A> Draft<'_, P, A> {
 
     /// Require this followed field to resolve throughout the owner's scope,
     /// including at publication of this action's settled destination.
-    pub fn unbroken<E, T: worth_query_decl::lowering::EmittedEntity, const I: u16>(
+    pub fn unbroken<E, T: worth_query_decl::lowering::EmittedEntity, I: worth_query_decl::lowering::FieldMarker + 'static>(
         &mut self,
         _: worth_query_decl::lowering::FieldRef<E, worth_query_decl::Ref<T>, I>,
         owner: EntityRef<E::Owner>,

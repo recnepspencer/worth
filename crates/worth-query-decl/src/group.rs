@@ -31,6 +31,7 @@ pub trait WorthGroup: Sized + WorthSubject<Ref = GroupRef<Self>, Input = Self::R
 #[doc(hidden)]
 // v2-guard: law-trait
 pub trait GroupField<const F: u16> {
+    type Marker;
     type Value;
     /// Non-optional indexed key type (`T` for both `T` and `Option<T>`).
     type Key;

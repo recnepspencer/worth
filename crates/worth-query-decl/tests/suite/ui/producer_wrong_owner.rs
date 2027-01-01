@@ -13,7 +13,7 @@ pub struct Account {
 pub struct Other { amount: u64 }
 
 impl Account {
-    const OTHER: worth_query_decl::lowering::FieldRef<Other, u64, 0> = Other::AMOUNT;
+    const OTHER: worth_query_decl::lowering::FieldRef<Other, u64, <Other as worth_query_decl::lowering::GroupField<0>>::Marker> = Other::AMOUNT;
 }
 
 #[derive(WorthProducer)]

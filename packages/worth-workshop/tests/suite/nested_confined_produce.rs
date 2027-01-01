@@ -4,13 +4,10 @@ use super::desk_world::Test;
 use crate::suite::one_job::{answered, AskOnce, SaveOnce};
 use std::sync::Arc;
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BoundedVec, BranchAuthorization, EntityRef, RebacPolicy,
-    Rights, ScopeKey, Timestamp, WorthBinaryValue, WorthEntity, WorthProducer, WorthProjection,
+    worth_program, BoundedString, BoundedVec, BranchAuthorization, EntityRef, RebacPolicy,
+    Timestamp, WorthBinaryValue, WorthEntity, WorthProducer, WorthProjection,
 };
-use worth_query_host::{
-    Acted, Draft, EntityName, Error, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead,
-    MAIN,
-};
+use worth_query_host::{Acted, Draft, EntityName, Error, Home, HomeId, Run, Session, SnapshotRead};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, OpenReport, RamDisk, RamMedia};
 use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
@@ -245,10 +242,19 @@ fn weigh(
 #[worth(name="assembly.position", subject = Occurrence, output=u64, reads(Occurrence::TRANSFORM))]
 pub struct Placed;
 
+#[worth_query_decl::part(
+    entities(Occurrence),
+    relations(Member),
+    actions(Edit),
+    producers(Placed, Weight),
+    naming(candidate_reads::Names)
+)]
+impl Occurrences {}
+
 worth_program! {
     pub struct Assembly;
     name: "assembly",
-    declare: [Occurrence, Member, Edit, Placed, Weight, candidate_reads::Names],
+    parts:[Occurrences],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new().inherit_through::<Member>()
     ),
@@ -270,28 +276,13 @@ fn open_with_report(disk: &RamDisk) -> Test<(Home<Assembly>, OpenReport)> {
 }
 
 fn editor(home: &Home<Assembly>) -> Test<Session<Assembly>> {
-    let who = home.govern(|tx| tx.set_principal(b"builder", true))?.0;
-    for (label, target, abilities) in [
-        (
-            "edit",
-            GrantTarget::Scope(ScopeKey::DEFAULT),
-            [Ability::Read, Ability::Write],
-        ),
-        (
-            "main",
-            GrantTarget::Branch(MAIN),
-            [Ability::Enter, Ability::Commit],
-        ),
-    ] {
-        home.govern(|tx| {
-            tx.grant(&Grant::allow(
-                worth_query_host::grant_named(label.as_bytes()),
-                who,
-                Rights::of(&abilities),
-                target,
-            ))
-        })?;
-    }
+    #[worth_query_decl::role(
+        name = "assembly.editor",
+        main(Enter, Commit),
+        Occurrence(Read, Write)
+    )]
+    struct Editor;
+    let who = home.enroll("builder", Editor)?;
     Ok(home.session(who)?)
 }
 

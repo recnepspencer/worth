@@ -220,12 +220,23 @@ fn apply_yard_ops<A>(d: &mut Draft<'_, Yard, A>, ops: Vec<YardOp>) -> Result<Yar
 where
     A: worth_query_decl::lowering::WorthAction
         + worth_query_decl::lowering::Writes<Part>
-        + worth_query_decl::lowering::WritesField<Part, { Part::GAP.position() }>
-        + worth_query_decl::lowering::WritesField<Part, { Part::SPOT.position() }>
-        + worth_query_decl::lowering::WritesField<Part, { Part::AGAINST.position() }>
-        + worth_query_decl::lowering::Writes<Chunk>
-        + worth_query_decl::lowering::WritesField<Chunk, { Chunk::GAP.position() }>
-        + worth_query_decl::lowering::WritesField<Chunk, { Chunk::DATA.position() }>,
+        + worth_query_decl::lowering::WritesField<
+            Part,
+            <Part as worth_query_decl::lowering::GroupField<{ Part::GAP.position() }>>::Marker,
+        > + worth_query_decl::lowering::WritesField<
+            Part,
+            <Part as worth_query_decl::lowering::GroupField<{ Part::SPOT.position() }>>::Marker,
+        > + worth_query_decl::lowering::WritesField<
+            Part,
+            <Part as worth_query_decl::lowering::GroupField<{ Part::AGAINST.position() }>>::Marker,
+        > + worth_query_decl::lowering::Writes<Chunk>
+        + worth_query_decl::lowering::WritesField<
+            Chunk,
+            <Chunk as worth_query_decl::lowering::GroupField<{ Chunk::GAP.position() }>>::Marker,
+        > + worth_query_decl::lowering::WritesField<
+            Chunk,
+            <Chunk as worth_query_decl::lowering::GroupField<{ Chunk::DATA.position() }>>::Marker,
+        >,
     Yard: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
 {
     let mut out = YardOut::default();

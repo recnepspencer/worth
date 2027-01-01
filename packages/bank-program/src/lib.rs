@@ -1,21 +1,28 @@
 //! Shared application declarations for the two transport suites.
 #![forbid(unsafe_code)]
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, ScopeKey, SecretField, WorthBinaryValue,
-    WorthEffect, WorthEntity, WorthQuery,
+    worth_program, BranchAuthorization, RebacPolicy, SecretField, WorthBinaryValue, WorthEffect,
+    WorthEntity, WorthQuery,
 };
 pub use worth_query_decl::{BoundedString, EntityRef, Label};
 use worth_query_host::{Draft, Error, StagedBlobId, Tick, TickSpan};
 use worth_query_ops::{MissedTicks, OpsDraftExt, Temporal};
 
+/// A clerk can work on accounts while sensitive columns stay withheld.
+#[worth_query_decl::role(name = "bank.clerk", main(Enter, Commit), Account(Read, Write))]
+pub struct Clerk;
+
 #[derive(WorthEntity)]
-#[worth(name = "bank.customer", structural)]
+#[worth(name = "bank.customer", edits(insert), structural)]
 pub struct Customer {
     pub number: i64,
 }
 
 #[derive(WorthEntity)]
-#[worth(name = "bank.account")]
+#[worth(
+    name = "bank.account",
+    edits(insert, delete, set(balance, note, tax, region))
+)]
 pub struct Account {
     #[worth(weak_ref = "customer of record when the account was opened")]
     pub owner: EntityRef<Customer>,
@@ -27,7 +34,7 @@ pub struct Account {
 }
 
 #[derive(worth_query_decl::WorthRelation)]
-#[worth(name = "bank.backed_by", from = Account, to = Account)]
+#[worth(name = "bank.backed_by",edits(link,unlink), from = Account, to = Account)]
 pub struct BackedBy;
 
 #[derive(Debug, PartialEq, WorthBinaryValue)]
@@ -36,56 +43,9 @@ pub struct Document {
     pub pages: u32,
 }
 #[derive(WorthEntity)]
-#[worth(name = "bank.attachment")]
+#[worth(name = "bank.attachment", edits(insert, delete))]
 pub struct Attachment {
     pub file: Option<worth_query_decl::BlobField<Document>>,
-}
-
-#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(name = "bank.update_op")]
-#[repr(u8)]
-pub enum BankOp {
-    InsertCustomer {
-        number: i64,
-    } = 0,
-    InsertAccount {
-        owner: EntityRef<Customer>,
-        region: i64,
-        balance: i64,
-        note: i64,
-        tax: i64,
-    } = 1,
-    SetBalance {
-        account: EntityRef<Account>,
-        balance: i64,
-    } = 2,
-    SetNote {
-        account: EntityRef<Account>,
-        note: i64,
-    } = 3,
-    SetTax {
-        account: EntityRef<Account>,
-        tax: i64,
-    } = 4,
-    SetRegion {
-        account: EntityRef<Account>,
-        region: i64,
-    } = 5,
-    DeleteAccount {
-        account: EntityRef<Account>,
-    } = 6,
-    RelateBackedBy {
-        from: EntityRef<Account>,
-        to: EntityRef<Account>,
-    } = 7,
-    UnrelateBackedBy {
-        from: EntityRef<Account>,
-        to: EntityRef<Account>,
-    } = 8,
-    InsertAttachment = 9,
-    DeleteAttachment {
-        attachment: EntityRef<Attachment>,
-    } = 10,
 }
 
 /// Optional target account + delta for scheduled rate updates.
@@ -112,71 +72,6 @@ pub struct RatesHook {
     pub fail_on_call: std::sync::Arc<std::sync::Mutex<Option<usize>>>,
     pub notify: std::sync::Arc<std::sync::Mutex<Option<std::sync::mpsc::Sender<()>>>>,
     pub pause_on_call: RatesPauseGate,
-}
-
-#[worth_query_host::action(name = "bank.update", writes(Customer, Account, BackedBy, Attachment))]
-pub fn update(
-    d: &mut Draft<'_, Bank, Update>,
-    scope: Option<BoundedString<64>>,
-    ops: worth_query_decl::BoundedVec<BankOp, 32>,
-) -> Result<Vec<worth_query_decl::EntityId>, Error> {
-    if let Some(name) = scope {
-        d.in_scope(ScopeKey::named(name.as_str()));
-    }
-    let mut created = Vec::new();
-    for op in ops.as_slice().iter().cloned() {
-        match op {
-            BankOp::InsertCustomer { number } => {
-                created.push(d.insert(Customer { number })?.id());
-            }
-            BankOp::InsertAccount {
-                owner,
-                region,
-                balance,
-                note,
-                tax,
-            } => {
-                created.push(
-                    d.insert(Account {
-                        owner,
-                        region,
-                        balance,
-                        note,
-                        tax,
-                    })?
-                    .id(),
-                );
-            }
-            BankOp::SetBalance { account, balance } => {
-                d.set(account, Account::BALANCE, balance)?;
-            }
-            BankOp::SetNote { account, note } => {
-                d.set(account, Account::NOTE, note)?;
-            }
-            BankOp::SetTax { account, tax } => {
-                d.set(account, Account::TAX, tax)?;
-            }
-            BankOp::SetRegion { account, region } => {
-                d.set(account, Account::REGION, region)?;
-            }
-            BankOp::DeleteAccount { account } => {
-                d.delete(account)?;
-            }
-            BankOp::RelateBackedBy { from, to } => {
-                d.relate::<BackedBy>(from, to)?;
-            }
-            BankOp::UnrelateBackedBy { from, to } => {
-                d.unrelate::<BackedBy>(from, to)?;
-            }
-            BankOp::InsertAttachment => {
-                created.push(d.insert(Attachment { file: None })?.id());
-            }
-            BankOp::DeleteAttachment { attachment } => {
-                d.delete(attachment)?;
-            }
-        }
-    }
-    Ok(created)
 }
 
 #[worth_query_host::action(name = "bank.attach_blob", writes(Attachment::FILE))]
@@ -340,17 +235,20 @@ pub enum Operations {
     Replicate,
 }
 
+#[worth_query_decl::part(
+    entities(Customer, Account, Statement, Attachment, Safe),
+    relations(BackedBy),
+    actions(AttachDocument, ScheduleRates, RunRates, Notify, Print, Seal),
+    effects(AlertOne, AlertTwo),
+    queries(Board, Minimum, Statements),
+    abilities(Operations)
+)]
+impl Banking {}
+
 worth_program! {
     pub struct Bank;
     name: "bank",
     resources: [RatesHook],
-    declare: [
-        Customer, Account, Statement, Attachment, Safe,
-        BackedBy,
-        Update, AttachDocument, ScheduleRates, RunRates, Notify, Print, Seal,
-        AlertOne, AlertTwo,
-        Board, Minimum, Statements,
-        Operations,
-    ],
+    parts:[Banking],
     authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through::<BackedBy>())
 }

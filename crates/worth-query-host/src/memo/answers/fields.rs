@@ -34,7 +34,7 @@ impl super::confined::ConfinedCore<'_> {
 }
 
 impl super::ConfinedCore<'_> {
-    pub(in crate::read) fn field<E: WorthEntity, T: FieldType, const I: u16>(
+    pub(in crate::read) fn field<E: WorthEntity, T: FieldType, I>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,

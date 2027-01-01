@@ -404,6 +404,24 @@ class SourceChecks(Findings):
             self.error(self.rel(crate), "Tier-1 tests live in tests/suite.rs")
             return
         for path in sorted(tests.iterdir()):
+            if self.rel(path) == "crates/worth-query-open/tests/ui" and path.is_dir():
+                # Data for suite/native_diagnostics.rs, never a second test target.
+                for case in sorted(path.iterdir()):
+                    if not case.is_file() or case.suffix not in (".rs", ".stderr"):
+                        self.error(self.rel(case), "only paired compiler inputs and stderr snapshots are allowed")
+                    elif not all(case.with_suffix(ext).is_file() for ext in (".rs", ".stderr")):
+                        self.error(self.rel(case), "missing compiler input or stderr snapshot")
+                    elif case.suffix == ".rs" and re.search(r"#\s*\[\s*test\s*\]", sanitize(self.tree.read(case))):
+                        self.error(self.rel(case), "Tier-1 tests live in tests/suite.rs")
+                    elif case.suffix == ".stderr":
+                        text = case.read_text(encoding="utf-8")
+                        if (len(text.splitlines()) > 28
+                                or len(re.findall(r"^error(?:\[E\d+\])?:", text, re.MULTILINE)) != 1
+                                or f"--> {self.rel(case.with_suffix('.rs'))}:" not in text
+                                or any(noise in text for noise in ("_, _, _", "__", "JobRun", "Assignment<"))
+                                or re.search(r"(?:FieldRef|WritesField|WritableField|GroupField)<(?:[^>]*,)?\s*\d+\s*[,>]", text)):
+                            self.error(self.rel(case), "expected one human-readable rustc error in at most 28 lines")
+                continue
             if path.name not in ("suite.rs", "suite"):
                 self.error(self.rel(path), "only tests/suite.rs and tests/suite/ are allowed")
         suite = tests / "suite.rs"

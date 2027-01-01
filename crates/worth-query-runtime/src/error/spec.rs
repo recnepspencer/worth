@@ -110,6 +110,7 @@ pub(super) fn error_kind(error: &Error) -> ErrorKind {
         | ErrorInner::ScheduleFailures(_)
         | ErrorInner::EffectHandler { .. }
         | ErrorInner::LiveClosed => ErrorKind::Unavailable,
+        ErrorInner::BatchItem { source, .. } => source.category(),
         ErrorInner::UnlawfulSummary { .. }
         | ErrorInner::ProducerUnregistered { .. }
         | ErrorInner::RecipeBinding { .. }
@@ -147,6 +148,7 @@ pub(super) fn error_kind(error: &Error) -> ErrorKind {
 pub(super) fn refusal_spec(error: &Error) -> RefusalSpec {
     use RefusalKind::{Authz, Conflict, Internal, NotFound, Stale, Unavailable, Validation};
     match error.inner() {
+        ErrorInner::BatchItem{source,..}=>source.spec(),
         ErrorInner::Relational(e) => e.spec(),
         ErrorInner::Store(e) => e.spec(),
         ErrorInner::SpeculativeCut { .. } => ErrorSpec::new("HOST_SPECULATIVE_CUT", Validation, FINAL, ORACLE, 409, "Inspect this point offline or select a durable point explicitly."),
@@ -212,6 +214,7 @@ pub(super) fn refusal_spec(error: &Error) -> RefusalSpec {
 
 pub(super) fn fmt_inner(inner: &ErrorInner, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match inner {
+        ErrorInner::BatchItem{index,source}=>write!(f,"batch item {index}: {source}"),
         ErrorInner::Declaration(e) => write!(f, "declaration: {e}"),
         ErrorInner::Relational(e) => write!(f, "{e}"),
         ErrorInner::Store(e) => write!(f, "store: {e}"),

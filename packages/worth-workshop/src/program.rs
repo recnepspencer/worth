@@ -1,6 +1,4 @@
-//! The desk's program: purchase orders keyed by [`OrderKey`] in
-//! [`order_scope`], their lines keyed by [`LineKey`] in [`line_scope`], and
-//! the installed actions that write them.
+//! Orders and their lines occupy distinct declared disclosure scopes.
 use worth_jobs::{
     admit_direct, admit_staged, AppendWebhook, ExternalCursor, InboxDelivery, JobAuthority,
     JobDispatch, JobDispatcher, JobId, JobOptions, JobRun, PluginRecord, WebhookAdmitOutput,
@@ -8,8 +6,8 @@ use worth_jobs::{
 };
 use worth_query_decl::{
     worth_program, BoundedString, BoundedVec, BranchAuthorization, EntityId, EntityRef, ExactSum,
-    Label, Principal, PurposeId, RebacPolicy, ScopeKey, WorthBinaryValue, WorthEntity, WorthFold,
-    WorthKey, WorthQuery, WorthRelation, WorthScalar,
+    Label, Principal, PurposeId, RebacPolicy, WorthBinaryValue, WorthEntity, WorthFold,
+    WorthQuery, WorthRelation, WorthScalar,
 };
 use worth_query_host::{Draft, GrantTarget, RefusalKind};
 
@@ -19,15 +17,6 @@ use crate::erp::{
 use crate::gate::{Main, PriceReview};
 use crate::Error;
 
-/// The scope every order is keyed in.
-pub fn order_scope() -> ScopeKey {
-    ScopeKey::named("workshop.orders")
-}
-/// The scope every order's lines are keyed in, apart from the orders, so
-/// a grant to write an order's sync state writes no price.
-pub fn line_scope() -> ScopeKey {
-    ScopeKey::named("workshop.lines")
-}
 /// The purpose the ERP sync plugin's reads are bound to.
 pub const ERP_SYNC: PurposeId = PurposeId::new(51);
 /// The purpose the ERP pricing plugin's reads are bound to.
@@ -59,25 +48,17 @@ fn sku_rule(value: &str) -> bool {
 #[worth(name = "workshop.sku", max = 32, check = sku_rule)]
 pub struct Sku(BoundedString<32>);
 
-/// Typed key for [`PurchaseOrder`] rows in [`order_scope`].
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
-#[worth(name = "workshop.order_key", version = 1, life = owner)]
-pub struct OrderKey(pub u64);
-
-/// Typed key for [`PoLine`] rows in [`line_scope`].
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
-#[worth(name = "workshop.line_key", version = 1, life = owner)]
-pub struct LineKey {
-    pub number: u64,
-    pub line: u64,
-}
-
 /// A purchase order. Its budget and internal note are sensitive: neither
 /// plugin, nor anyone without `ReadSensitive` on the orders, reads them.
 #[derive(WorthEntity)]
-#[worth(name = "workshop.purchase_order", keyed = OrderKey)]
+#[worth(
+    name = "workshop.purchase_order",
+    key(number),
+    placed_in = "workshop.orders"
+)]
 pub struct PurchaseOrder {
     pub number: u64,
+    #[worth(written_by(DraftOrder), initial=actor)]
     pub buyer: Principal,
     pub supplier: Label<64>,
     #[worth(written_by(SubmitOrder), initial = ERP_DRAFT)]
@@ -96,7 +77,12 @@ pub struct PurchaseOrder {
 /// buyer last stood behind: set when the buyer drafts the line, and from
 /// then on only by [`AcceptPrice`]. `MAIN`'s gate lands no other price.
 #[derive(WorthEntity)]
-#[worth(name = "workshop.po_line", keyed = LineKey)]
+#[worth(
+    name = "workshop.po_line",
+    key(number, line),
+    placed_in = "workshop.lines",
+    edits(set(quantity, unit_price_cents))
+)]
 pub struct PoLine {
     #[worth(fk(name = "workshop.line_of", cross_context, handle = LineOf))]
     pub po: EntityRef<PurchaseOrder>,
@@ -163,7 +149,7 @@ impl SubmitAuthority {
                 agent,
                 grant,
                 target,
-            } if target == GrantTarget::Scope(order_scope()) => {
+            } if target == GrantTarget::Scope(PurchaseOrder::scope()) => {
                 Ok(Self::DelegatedOrderScope { agent, grant })
             }
             JobAuthority::Delegated { .. } => Err(Error::Wire("unsupported delegation target")),
@@ -176,58 +162,10 @@ impl SubmitAuthority {
             Self::DelegatedOrderScope { agent, grant } => Ok(JobAuthority::Delegated {
                 agent,
                 grant,
-                target: GrantTarget::Scope(order_scope()),
+                target: GrantTarget::Scope(PurchaseOrder::scope()),
             }),
         }
     }
-}
-
-/// The buyer drafts an order with its lines, each approved at the price
-/// it is drafted at. Only a writer of [`line_scope`] inserts a line.
-#[worth_query_host::action(name = "workshop.draft_order", writes(PurchaseOrder, PoLine, NextLine))]
-pub fn draft_order(
-    d: &mut Draft<'_, Workshop, DraftOrder>,
-    number: u64,
-    supplier: Label<64>,
-    budget_cents: i64,
-    internal_note: Label<128>,
-    lines: BoundedVec<DraftLine, 64>,
-) -> Result<(), Error> {
-    let who = d.principal();
-    let d = d.in_scope(order_scope());
-    let po = d.insert_keyed(
-        &order_key(number),
-        NewPurchaseOrder {
-            number,
-            buyer: Principal::new(who)?,
-            supplier,
-            budget_cents,
-            internal_note,
-        }
-        .build()?,
-    )?;
-    let mut previous = None;
-    for (line, new) in (1_u64..).zip(lines.as_slice().iter().cloned()) {
-        let current = d.in_scope(line_scope()).insert_keyed(
-            &line_key(number, line),
-            NewPoLine {
-                po,
-                number,
-                line,
-                sku: new.sku,
-                quantity: new.quantity,
-                unit_price_cents: new.unit_price_cents,
-                approved_unit_price_cents: new.unit_price_cents,
-            }
-            .build()?,
-        )?;
-        if let Some(prior) = previous {
-            d.in_scope(order_scope())
-                .relate::<NextLine>(prior, current)?;
-        }
-        previous = Some(current);
-    }
-    Ok(())
 }
 
 /// The [`ErpSync`]s a reader may see, each for the order it is about.
@@ -314,71 +252,62 @@ pub fn accept_price(
     d.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, price)
 }
 
-/// The buyer renegotiates a line's price directly on `MAIN`. It moves the
-/// price only: `MAIN`'s gate lands it once [`AcceptPrice`] approved it.
-#[worth_query_host::action(
-    name = "workshop.revise_price",
-    subject = line,
-    writes(PoLine::UNIT_PRICE_CENTS)
+#[worth_query_decl::part(
+    entities(PurchaseOrder, PoLine, ErpSync),
+    relations(NextLine),
+    folds(OrderTotal),
+    queries(PurchaseOrders, PoLines, ErpSyncs),
+    actions(SubmitOrder, ShipmentUpdate, SupplierPrice, AcceptPrice),
+    questions(ErpHandoff, AdmitAck),
+    branches(Main),
+    policies(PriceReview)
 )]
-pub fn revise_price(
-    d: &mut Draft<'_, Workshop, RevisePrice>,
-    line: EntityRef<PoLine>,
-    price: i64,
-) -> Result<(), worth_query_host::Error> {
-    d.set(line, PoLine::UNIT_PRICE_CENTS, price)
-}
+impl Orders {
+    /// The buyer drafts an order with its lines, each approved at the price
+    /// it is drafted at. Only a writer of [`PoLine::scope`] inserts a line.
+    #[worth_query_host::action(name = "workshop.draft_order", writes(PurchaseOrder, PoLine, NextLine))]
+    pub fn draft_order(
+        d: &mut Draft<'_, Orders, DraftOrder>,
+        number: u64,
+        supplier: Label<64>,
+        budget_cents: i64,
+        internal_note: Label<128>,
+        lines: BoundedVec<DraftLine, 64>,
+    ) -> Result<(), Error> {
+        let po = d.insert(NewPurchaseOrder {
+            number,
+            supplier,
+            budget_cents,
+            internal_note,
+        })?;
 
-/// The buyer revises a line's quantity.
-#[worth_query_host::action(
-    name = "workshop.revise_quantity",
-    subject = line,
-    writes(PoLine::QUANTITY)
-)]
-pub fn revise_quantity(
-    d: &mut Draft<'_, Workshop, ReviseQuantity>,
-    line: EntityRef<PoLine>,
-    quantity: i64,
-) -> Result<(), worth_query_host::Error> {
-    d.set(line, PoLine::QUANTITY, quantity)
+        let mut previous = None;
+        for (line, new) in (1_u64..).zip(lines.as_slice().iter().cloned()) {
+            let current = d.insert(NewPoLine {
+                po,
+                number,
+                line,
+                sku: new.sku,
+                quantity: new.quantity,
+                unit_price_cents: new.unit_price_cents,
+                approved_unit_price_cents: new.unit_price_cents,
+            })?;
+            if let Some(prior) = previous {
+                d.in_scope(PurchaseOrder::scope()).relate::<NextLine>(prior, current)?;
+            }
+            previous = Some(current);
+        }
+        Ok(())
+    }
 }
-
 worth_program! {
     pub struct Workshop;
     name: "workshop",
     version: 1,
     resources: [JobDispatcher<Workshop>],
-    declare: [
-        PurchaseOrder, PoLine, NextLine, OrderTotal, ErpSync,
-        JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply,
-        PurchaseOrders, PoLines, ErpSyncs,
-        DraftOrder, SubmitOrder, ShipmentUpdate, SupplierPrice, AcceptPrice, RevisePrice,
-        ReviseQuantity,
-        AppendWebhook,
-        ErpHandoff, AdmitAck,
-        Main, PriceReview,
-        JobDispatch<SyncPurchaseOrderToErp>,
-        InboxDelivery<ErpShipments>, InboxDelivery<ErpPrices>,
-    ],
+    parts:[Orders],
+    records:[JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
+    actions:[AppendWebhook],
+    effects:[JobDispatch<SyncPurchaseOrderToErp>, InboxDelivery<ErpShipments>, InboxDelivery<ErpPrices>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-}
-
-/// The typed key order `number` is stored under in [`order_scope`].
-pub const fn order_key(number: u64) -> OrderKey {
-    OrderKey(number)
-}
-
-/// The typed key line `line` of order `number` is stored under in [`line_scope`].
-pub const fn line_key(number: u64, line: u64) -> LineKey {
-    LineKey { number, line }
-}
-
-/// Order `number`, wherever it stands.
-pub fn order_ref(number: u64) -> Result<EntityRef<PurchaseOrder>, worth_query_decl::Error> {
-    EntityRef::keyed(order_scope(), &order_key(number))
-}
-
-/// Line `line` of order `number`.
-pub fn line_ref(number: u64, line: u64) -> Result<EntityRef<PoLine>, worth_query_decl::Error> {
-    EntityRef::keyed(line_scope(), &line_key(number, line))
 }

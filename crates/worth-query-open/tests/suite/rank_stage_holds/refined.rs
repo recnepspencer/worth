@@ -160,7 +160,10 @@ impl Overlap {
 
 fn checked<
     C: worth_query_decl::lowering::ReadsNames<Parts>
-        + worth_query_decl::lowering::ReadsField<Part, { Part::POSITION.position() }>,
+        + worth_query_decl::lowering::ReadsField<
+            Part,
+            <Part as worth_query_decl::lowering::GroupField<{ Part::POSITION.position() }>>::Marker,
+        >,
 >(
     r: &mut ProducerReads<'_, C>,
     part: EntityRef<Part>,

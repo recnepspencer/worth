@@ -154,116 +154,59 @@ help: the following other types implement trait `WorthDeclaration`
    |                                       ^^^^^^^^^^^ `JobRun`
    = note: this error originates in the macro `rules` which comes from the expansion of the derive macro `WorthRecord` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: the trait bound `Installed: WorthDeclaration` is not satisfied
+error[E0277]: `Cells` does not declare `Body` as `worth_query_decl::lowering::Entity`
   --> tests/suite/ui/declaration_claimed_by_hand.rs:57:14
    |
 57 |     proven::<Cells, Installed>();
-   |              ^^^^^ unsatisfied trait bound
+   |              ^^^^^ not declared as `worth_query_decl::lowering::Entity` by this program
    |
-help: the trait `WorthDeclaration` is not implemented for `Installed`
-  --> tests/suite/ui/declaration_claimed_by_hand.rs:14:9
+   = note: include the part declaring `Body` or declare it directly as `worth_query_decl::lowering::Entity`
+help: the trait `Declares<worth_query_decl::lowering::Entity, Body>` is not implemented for `Cells`
+      but trait `Declares<worth_query_decl::lowering::Rule, Claimed>` is implemented for it
+  --> tests/suite/ui/declaration_claimed_by_hand.rs:40:1
    |
-14 |         pub struct $rule;
-   |         ^^^^^^^^^^^^^^^^^
-...
-23 | rules!(Claimed Misplaced Unchecked Installed);
-   | --------------------------------------------- in this macro invocation
-help: the following other types implement trait `WorthDeclaration`
-  --> tests/suite/ui/declaration_claimed_by_hand.rs:8:10
-   |
- 8 | #[derive(WorthEntity)]
-   |          ^^^^^^^^^^^ `Body`
-   |
-  ::: src/decl/job.rs
-   |
-   | #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-   |                                       ^^^^^^^^^^^ `JobRun`
-   = note: required for `Cells` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Entity, Body>`
-   = note: required for `Cells` to implement `Declares<worth_query_decl::lowering::Entity, Body>`
+40 | impl Declares<Rule, Claimed> for Cells {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: required by a bound in `proven`
   --> tests/suite/ui/declaration_claimed_by_hand.rs:54:14
    |
 54 | fn proven<P: Declares<Entity, Body> + Declares<Rule, R>, R>() {}
    |              ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `proven`
-   = note: this error originates in the macro `rules` which comes from the expansion of the derive macro `WorthRecord` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: the trait bound `Concealed: WorthDeclaration` is not satisfied
-  --> tests/suite/ui/declaration_claimed_by_hand.rs:57:14
-   |
-57 |     proven::<Cells, Installed>();
-   |              ^^^^^ unsatisfied trait bound
-   |
-help: the trait `WorthDeclaration` is not implemented for `Concealed`
-  --> tests/suite/ui/declaration_claimed_by_hand.rs:14:9
-   |
-14 |         pub struct $rule;
-   |         ^^^^^^^^^^^^^^^^^
-...
-27 |     rules!(Concealed);
-   |     ----------------- in this macro invocation
-help: the following other types implement trait `WorthDeclaration`
-  --> tests/suite/ui/declaration_claimed_by_hand.rs:8:10
-   |
- 8 | #[derive(WorthEntity)]
-   |          ^^^^^^^^^^^ `Body`
-   |
-  ::: src/decl/job.rs
-   |
-   | #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-   |                                       ^^^^^^^^^^^ `JobRun`
-   = note: required for `Cells` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Entity, Body>`
-   = note: required for `Cells` to implement `Declares<worth_query_decl::lowering::Entity, Body>`
-note: required by a bound in `proven`
-  --> tests/suite/ui/declaration_claimed_by_hand.rs:54:14
-   |
-54 | fn proven<P: Declares<Entity, Body> + Declares<Rule, R>, R>() {}
-   |              ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `proven`
-   = note: this error originates in the macro `rules` which comes from the expansion of the derive macro `WorthRecord` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0277]: the trait bound `worth_query_decl::__macro::Listing<worth_query_decl::lowering::Rule, Concealed, _>: worth_query_decl::program::listed::sealed::OwnedListing<worth_query_decl::lowering::Rule, Misplaced>` is not satisfied
+error[E0277]: `Cells` does not declare `Misplaced` as `worth_query_decl::lowering::Rule`
   --> tests/suite/ui/declaration_claimed_by_hand.rs:59:14
    |
 59 |     proven::<Cells, Misplaced>();
-   |              ^^^^^ unsatisfied trait bound
+   |              ^^^^^ not declared as `worth_query_decl::lowering::Rule` by this program
    |
-   = help: the trait `worth_query_decl::program::listed::sealed::OwnedListing<worth_query_decl::lowering::Rule, Misplaced>` is not implemented for `worth_query_decl::__macro::Listing<worth_query_decl::lowering::Rule, Concealed, _>`
-help: the following other types implement trait `worth_query_decl::program::listed::sealed::OwnedListing<K, D>`
-  --> src/program/listed.rs
+   = note: include the part declaring `Misplaced` or declare it directly as `worth_query_decl::lowering::Rule`
+help: the trait `Declares<Rule, Misplaced>` is not implemented for `Cells`
+      but trait `Declares<Rule, Claimed>` is implemented for it
+  --> tests/suite/ui/declaration_claimed_by_hand.rs:40:1
    |
-   |       impl<K, D, B> OwnedListing<K, D> for Listing<K, D, B> {}
-   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `worth_query_decl::__macro::Listing<K, D, B>` implements `worth_query_decl::program::listed::sealed::OwnedListing<K, D>`
-   |       impl<E: WorthEntity, I: InlineIndexOf<E>, B> OwnedListing<Index, I> for Listing<Entity, E, B> {}
-   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `worth_query_decl::__macro::Listing<worth_query_decl::lowering::Entity, E, B>` implements `worth_query_decl::program::listed::sealed::OwnedListing<worth_query_decl::lowering::Index, I>`
-   | /     impl<E: WorthEntity, R: InlineRelationOf<E>, B> OwnedListing<Relation, R>
-   | |         for Listing<Entity, E, B>
-   | |_________________________________^ `worth_query_decl::__macro::Listing<worth_query_decl::lowering::Entity, E, B>` implements `worth_query_decl::program::listed::sealed::OwnedListing<worth_query_decl::lowering::Relation, R>`
-   = note: required for `Cells` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Rule, Misplaced>`
-   = note: required for `Cells` to implement `Declares<worth_query_decl::lowering::Rule, Misplaced>`
+40 | impl Declares<Rule, Claimed> for Cells {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `Claimed`, found `Misplaced`
 note: required by a bound in `proven`
   --> tests/suite/ui/declaration_claimed_by_hand.rs:54:39
    |
 54 | fn proven<P: Declares<Entity, Body> + Declares<Rule, R>, R>() {}
    |                                       ^^^^^^^^^^^^^^^^^ required by this bound in `proven`
 
-error[E0277]: the trait bound `worth_query_decl::__macro::Listing<worth_query_decl::lowering::Entity, Body>: worth_query_decl::program::listed::sealed::OwnedListing<worth_query_decl::lowering::Rule, Unchecked>` is not satisfied
+error[E0277]: `Cells` does not declare `Unchecked` as `worth_query_decl::lowering::Rule`
   --> tests/suite/ui/declaration_claimed_by_hand.rs:60:14
    |
 60 |     proven::<Cells, Unchecked>();
-   |              ^^^^^ unsatisfied trait bound
+   |              ^^^^^ not declared as `worth_query_decl::lowering::Rule` by this program
    |
-   = help: the trait `worth_query_decl::program::listed::sealed::OwnedListing<worth_query_decl::lowering::Rule, Unchecked>` is not implemented for `worth_query_decl::__macro::Listing<worth_query_decl::lowering::Entity, Body>`
-help: the following other types implement trait `worth_query_decl::program::listed::sealed::OwnedListing<K, D>`
-  --> src/program/listed.rs
+   = note: include the part declaring `Unchecked` or declare it directly as `worth_query_decl::lowering::Rule`
+help: the trait `Declares<Rule, Unchecked>` is not implemented for `Cells`
+      but trait `Declares<Rule, Claimed>` is implemented for it
+  --> tests/suite/ui/declaration_claimed_by_hand.rs:40:1
    |
-   |       impl<K, D, B> OwnedListing<K, D> for Listing<K, D, B> {}
-   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `worth_query_decl::__macro::Listing<K, D, B>` implements `worth_query_decl::program::listed::sealed::OwnedListing<K, D>`
-   |       impl<E: WorthEntity, I: InlineIndexOf<E>, B> OwnedListing<Index, I> for Listing<Entity, E, B> {}
-   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `worth_query_decl::__macro::Listing<worth_query_decl::lowering::Entity, E, B>` implements `worth_query_decl::program::listed::sealed::OwnedListing<worth_query_decl::lowering::Index, I>`
-   | /     impl<E: WorthEntity, R: InlineRelationOf<E>, B> OwnedListing<Relation, R>
-   | |         for Listing<Entity, E, B>
-   | |_________________________________^ `worth_query_decl::__macro::Listing<worth_query_decl::lowering::Entity, E, B>` implements `worth_query_decl::program::listed::sealed::OwnedListing<worth_query_decl::lowering::Relation, R>`
-   = note: required for `Cells` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Rule, Unchecked>`
-   = note: required for `Cells` to implement `Declares<worth_query_decl::lowering::Rule, Unchecked>`
+40 | impl Declares<Rule, Claimed> for Cells {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `Claimed`, found `Unchecked`
 note: required by a bound in `proven`
   --> tests/suite/ui/declaration_claimed_by_hand.rs:54:39
    |

@@ -1,0 +1,5 @@
+error: identifiable relations require an edge identity. Use a custom action instead of edits(unlink)
+ --> crates/worth-query-open/tests/ui/identifiable_unlink.rs:3:25
+  |
+3 |     identifiable, edits(unlink)
+  |                         ^^^^^^

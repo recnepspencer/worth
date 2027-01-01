@@ -95,7 +95,7 @@ macro_rules! impl_pin_read_ops {
                     side,
                 )
             }
-            fn runtime_picked<E: WorthEntity, F: NameField, const I: u16>(
+            fn runtime_picked<E: WorthEntity, F: NameField, I>(
                 &self,
                 row: EntityRef<E>,
                 field: FieldRef<E, F, I>,

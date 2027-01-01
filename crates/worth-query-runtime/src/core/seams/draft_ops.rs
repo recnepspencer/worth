@@ -58,11 +58,7 @@ pub trait RuntimeDraftOps<P, A> {
         P: Declares<Relation, R>,
         A: Writes<R>;
 
-    fn runtime_set_payload<
-        R: IdentifiableRelation + WritableField<I, A>,
-        T: FieldType,
-        const I: u16,
-    >(
+    fn runtime_set_payload<R: IdentifiableRelation + WritableField<I, A>, T: FieldType, I>(
         &mut self,
         id: RelationId<R>,
         field: FieldRef<R, T, I>,
@@ -198,7 +194,7 @@ pub trait RuntimeDraftOps<P, A> {
     fn runtime_undo_group(&mut self, group: u64);
     fn runtime_limit_settlement(&mut self, budget: ExecutionBudget, stop: CancellationToken);
 
-    fn runtime_expect_field<E: WorthEntity, T: FieldType, const I: u16>(
+    fn runtime_expect_field<E: WorthEntity, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,

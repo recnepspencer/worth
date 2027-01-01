@@ -15,7 +15,7 @@ help: `declared::Price` implements trait `worth_query_decl::__macro::ReadAt<Slot
   | #[derive(worth_query_decl::WorthRecipe)]
   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   |          |
-  |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Task, 0, 2>>`
+  |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Task, 0, TaskFieldCOST>>`
   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Task, 19>>`
   = note: required for `declared::Price` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Bill, 4>>`
   = note: required for `declared::Price` to implement `worth_query_decl::lowering::Uses<declared::Bill>`
@@ -46,7 +46,7 @@ help: `declared::Price` implements trait `worth_query_decl::__macro::ReadAt<Slot
    | #[derive(worth_query_decl::WorthRecipe)]
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Task, 0, 2>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Task, 0, TaskFieldCOST>>`
    |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Task, 19>>`
    = note: required for `declared::Price` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Bill, 4>>`
    = note: required for `declared::Price` to implement `worth_query_decl::lowering::Uses<declared::Bill>`

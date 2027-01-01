@@ -58,6 +58,7 @@ every_variant! {
     unsampled: ErrorInner::SpeculativeCut { .. }
         | ErrorInner::RevokedLater(_)
         | ErrorInner::ProducerRefused(_),
+    ErrorInner::BatchItem { .. } => ErrorInner::BatchItem { index: 2, source: Error::from(Spine::NameTaken) },
     ErrorInner::ReachIncomplete { .. } => ErrorInner::ReachIncomplete { reach: "order", limit: worth_relational::TraversalLimit::Rows },
     ErrorInner::UnlawfulSummary { .. } => ErrorInner::UnlawfulSummary { reduction: "stock", law: "identity" },
     ErrorInner::Declaration(_) => ErrorInner::Declaration(Box::new(worth_query_decl::Error::InvalidName { name: String::new() })),

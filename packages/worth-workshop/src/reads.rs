@@ -4,11 +4,11 @@
 use std::collections::BTreeMap;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{PinnedSnapshot, Reduced, Session, SnapshotRead, Standing};
+use worth_query_host::{PinnedSnapshot, Whole, Session, SnapshotRead, Standing};
 
 use crate::desk::PurchaseDesk;
 use crate::program::{
-    line_ref, order_ref, ErpSyncs, LineOf, OrderTotal, PoLine, PurchaseOrder, PurchaseOrderView,
+    ErpSyncs, LineOf, OrderTotal, PoLine, PurchaseOrder, PurchaseOrderView,
     PurchaseOrders, Workshop, ERP_SYNCED,
 };
 use crate::Error;
@@ -29,7 +29,7 @@ pub struct OrderView {
     pub budget_cents: Option<i64>,
     pub lines: Vec<LineView>,
     /// Complete only when the reader can price every line.
-    pub total_cents: Reduced<i64>,
+    pub total_cents: Whole<i64>,
 }
 
 /// One line as a reader sees it.
@@ -58,7 +58,7 @@ impl PurchaseDesk {
     ) -> Result<Option<OrderView>, Error> {
         let pinned = reader.pin()?;
         pinned
-            .get_view(order_ref(number)?)?
+            .get_view(PurchaseOrder::at(number)?)?
             .map(|row| read_order(&pinned, row, &acknowledged(&pinned)?))
             .transpose()
     }
@@ -98,7 +98,7 @@ fn read_order(
     synced: &Acknowledged,
 ) -> Result<OrderView, Error> {
     let mut lines = Vec::new();
-    let order = order_ref(row.number)?;
+    let order = PurchaseOrder::at(row.number)?;
     for source in pinned.neighbors_in::<LineOf>(order, usize::MAX)?.rows() {
         let line: PoLine = source.decode()?;
         lines.push(LineView {
@@ -111,14 +111,14 @@ fn read_order(
         });
     }
     lines.sort_by_key(|line| line.line);
-    let first = line_ref(row.number, 1)?;
+    let first = PoLine::at((row.number, 1))?;
     let total_cents = match pinned.with_job(|job| job.fold::<OrderTotal>(first))? {
-        Reduced::Undisclosed => Reduced::Undisclosed,
-        Reduced::Complete(sum) => {
+        Whole::Undisclosed => Whole::Undisclosed,
+        Whole::Known(sum) => {
             let (_, total) = sum
                 .total()
                 .ok_or(Error::Wire("order line count overflow"))?;
-            Reduced::Complete(
+            Whole::Known(
                 i64::try_from(total)
                     .map_err(|_| Error::Wire("order total exceeds the range of cents"))?,
             )

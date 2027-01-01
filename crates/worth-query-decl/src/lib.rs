@@ -85,13 +85,14 @@ pub mod lowering;
 
 // --- Declaration & rule macros (41) ---
 pub use worth_macros::{
-    gate, invariant, rule, worth_part, worth_program, ProducerRefusal, WorthAbilities, WorthAction,
-    WorthApprovalCase, WorthBinaryValue, WorthBoundInvariant, WorthBoundRule, WorthBranch,
-    WorthComponents, WorthEffect, WorthEntity, WorthFold, WorthGroup, WorthIndex, WorthKey,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthObservedChannel,
-    WorthPairProducer, WorthPathProducer, WorthPolicy, WorthProducer, WorthProjection, WorthQuery,
-    WorthQuestion, WorthReach, WorthReads, WorthRecipe, WorthRecord, WorthReduction,
-    WorthReferenceGate, WorthRelation, WorthScalar, WorthSettledRow, WorthShared,
+    entity, gate, invariant, part, relation, role, rule, worth_part, worth_program,
+    ProducerRefusal, WorthAbilities, WorthAction, WorthApprovalCase, WorthBinaryValue,
+    WorthBoundInvariant, WorthBoundRule, WorthBranch, WorthComponents, WorthEffect, WorthEntity,
+    WorthFold, WorthGroup, WorthIndex, WorthKey, WorthNameDiscriminator, WorthNameRole,
+    WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthPolicy,
+    WorthProducer, WorthProjection, WorthQuery, WorthQuestion, WorthReach, WorthReads, WorthRecipe,
+    WorthRecord, WorthReduction, WorthReferenceGate, WorthRelation, WorthScalar, WorthSettledRow,
+    WorthShared,
 };
 
 // --- Field & value types (18) ---

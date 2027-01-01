@@ -163,9 +163,14 @@ def parse_options(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("command", nargs="?", default="all", choices=["check", "mutants", "all"])
     parser.add_argument("label", nargs="?", help="mutants only: keep labels containing this text")
+    parser.add_argument("--kernel", action="append", help="one kernel name, repeatable")
     parser.add_argument("--kernels", default="all", help="comma-separated kernel names, or `all`")
     parser.add_argument("--jobs", type=int, default=default_jobs(), help="parallel Verus invocations")
     options = parser.parse_args(argv[1:])
+    if options.kernel:
+        if options.kernels != "all":
+            parser.error("use either --kernel or --kernels")
+        options.kernels = ",".join(options.kernel)
     if options.jobs < 1:
         parser.error("--jobs must be at least 1")
     if options.label is not None and options.command != "mutants":

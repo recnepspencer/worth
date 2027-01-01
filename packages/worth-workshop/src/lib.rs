@@ -9,15 +9,15 @@
 //! with a WebAuthn step-up and approved the merge someone else lands.
 //!
 //! ```
-//! use worth_workshop::{line_ref, order_ref, requires_buyer_review, PRICE_INTAKES};
+//! use worth_workshop::{PurchaseOrder, PoLine, requires_buyer_review, PRICE_INTAKES};
 //! // The supplier absorbs a move of 5% or less; anything more is reviewed.
 //! assert!(!requires_buyer_review(10_000, 10_500));
 //! assert!(!requires_buyer_review(10_000, 9_500));
 //! assert!(requires_buyer_review(10_000, 10_501));
 //! assert!(requires_buyer_review(10_000, 9_499));
 //! // Orders and lines are keyed, so every door names the same row.
-//! assert_eq!(order_ref(7)?, order_ref(7)?);
-//! assert_ne!(line_ref(7, 1)?.id(), line_ref(7, 2)?.id());
+//! assert_eq!(PurchaseOrder::at(7)?, PurchaseOrder::at(7)?);
+//! assert_ne!(PoLine::at((7, 1))?.id(), PoLine::at((7, 2))?.id());
 //! // Reviewed prices land only under someone else's approval.
 //! assert!(PRICE_INTAKES.require_quorum);
 //! # Ok::<(), worth_query_decl::Error>(())
@@ -49,11 +49,9 @@ pub use gate::{ApprovedPrices, Main, PriceReview};
 pub use integration::{PriceMount, ShipmentMount};
 pub use manifest::{erp_pricing_manifest, erp_sync_manifest};
 pub use program::{
-    line_key, line_ref, line_scope, order_key, order_ref, order_scope, AcceptPrice, DraftLine,
-    DraftOrder, ErpSyncs, LineKey, LineOf, NewPoLine, NewPurchaseOrder, NextLine, OrderKey,
-    OrderTotal, PoLine, PoLines, PurchaseOrder, PurchaseOrders, RevisePrice, ReviseQuantity,
-    ShipmentUpdate, Sku, SubmitAuthority, SubmitOrder, SupplierPrice, Workshop, ERP_DRAFT,
-    ERP_PRICING, ERP_SUBMITTED, ERP_SYNC, ERP_SYNCED, SHIPMENT_CONFIRMED, SHIPMENT_DELIVERED,
-    SHIPMENT_NONE, SHIPMENT_SHIPPED,
+    AcceptPrice, DraftLine, DraftOrder, ErpSyncs, LineOf, NewPoLine, NewPurchaseOrder, NextLine, OrderTotal, PoLine,
+    PoLines, PurchaseOrder, PurchaseOrders, ShipmentUpdate, Sku, SubmitAuthority, SubmitOrder,
+    SupplierPrice, Workshop, ERP_DRAFT, ERP_PRICING, ERP_SUBMITTED, ERP_SYNC, ERP_SYNCED,
+    SHIPMENT_CONFIRMED, SHIPMENT_DELIVERED, SHIPMENT_NONE, SHIPMENT_SHIPPED,
 };
 pub use reads::{read_orders, LineView, OrderView};

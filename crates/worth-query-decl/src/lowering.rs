@@ -8,21 +8,21 @@ pub use crate::answer::{
 pub use crate::authz::{field_aspect_id, HopValue};
 pub use crate::decl::{
     admit_written, reads_itself, AbilitySetDecl, ActionDecl, ActionWrite, ActionWritten,
-    AdmitsReader, AllOpen, ApprovalRule, ApprovalTrigger, Authored, BranchPattern, BranchRead,
-    BranchRuleDecl, ClassChild, ClassifiedInputs, ComponentDecl, ComponentJoin, Composes,
-    DisclosedWith, EffectDecl, Emits, Emitted, EntityDecl, Expiring, ExtractFn, ExtractorDecl,
-    Formula, FormulaCause, FormulaRead, FormulaRefusal, GovernanceWritten, GroupDecl,
-    IdentifiableRelation, IndexDecl, IndexKind, JobRun, KeyDecl, KeyLife, Latest, LinkedInput,
-    ManualCondition, MemoFootprint, NameField, NoKey, OneOfDecl, Openness, OrderDecl, Owned,
-    OwnerDecl, ParamDecl, ParamOp, Permanent, PlatformRecord, ProducerDecl, ProducerRef,
-    ProjectionField, QueryAuthority, QueryDecl, QueryParam, RankOrder, ReachDecl, Read,
-    ReadableTarget, Reads, RecordAccess, RecordDecl, RecordExpiry, RecordPlacement, RecordWriter,
-    ReductionDecl, RelationDecl, Reproducibility, Reviewed, RowScope, SharedDecl, SplitsWith,
-    TopologicalRank, Transition, UniqueDecl, WorthAbilities, WorthAction, WorthApprovalCase,
-    WorthAspect, WorthBranch, WorthEffect, WorthEntity, WorthIndex, WorthNamingScheme, WorthOwned,
-    WorthPrincipal, WorthProducer, WorthProjection, WorthQuery, WorthQuestion, WorthReach,
-    WorthRecipe, WorthRecord, WorthRelation, WorthShared, WorthSubject, WritableField, Writes,
-    WritesField,
+    AdmitsReader, AllOpen, ApprovalRule, ApprovalTrigger, Authored, AuthoredField, Batchable,
+    BranchPattern, BranchRead, BranchRuleDecl, ClassChild, ClassifiedInputs, ComponentDecl,
+    ComponentJoin, Composes, DisclosedWith, EditVerb, EffectDecl, Emits, Emitted, EntityDecl,
+    Expiring, ExtractFn, ExtractorDecl, FieldWriter, Formula, FormulaCause, FormulaRead,
+    FormulaRefusal, GovernanceWritten, GroupDecl, IdentifiableRelation, IndexDecl, IndexKind,
+    InsertRow, JobRun, KeyDecl, KeyLife, Latest, LinkedInput, ManualCondition, MemoFootprint,
+    NameField, NoKey, OneOfDecl, Openness, OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp,
+    Permanent, PlatformRecord, ProducerDecl, ProducerRef, ProjectionField, QueryAuthority, QueryDecl, QueryParam,
+    RankOrder, ReachDecl, Read, ReadableTarget, Reads, RecordAccess, RecordDecl, RecordExpiry,
+    RecordPlacement, RecordWriter, ReductionDecl, RelationDecl, Reproducibility, Reviewed,
+    RowScope, SharedDecl, SplitsWith, TopologicalRank, Transition, UniqueDecl, WorthAbilities,
+    WorthAction, WorthApprovalCase, WorthAspect, WorthBranch, WorthEffect, WorthEntity, WorthIndex,
+    WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection, WorthQuery,
+    WorthQuestion, WorthReach, WorthRecipe, WorthRecord, WorthRelation, WorthShared, WorthSubject,
+    WritableField, Writes, WritesField,
 };
 pub use crate::field::{
     decode_atomic, encode_atomic, AdmittedIn, BlobSlot, DeltaSum, ElementKeys, FieldShape,
@@ -73,8 +73,8 @@ pub use crate::program::{
 pub use crate::reduction::{ReductionRegistry, WorthReduction};
 pub use crate::refusal::{NoRefusal, ProducerRefusal};
 pub use crate::row::{
-    disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, OnBroken, RowSlots, Seal, Sealed,
-    Shown, ViewSlots, WorthRow,
+    disclosed_slot, Disclosed, FieldDecl, FieldId, FieldMarker, FieldRef, OnBroken, RowSlots, Seal,
+    Sealed, Shown, ViewSlots, WorthRow,
 };
 pub use crate::verdict::CheckVerdict;
 pub use worth_authz::{

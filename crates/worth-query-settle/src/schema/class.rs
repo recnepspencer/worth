@@ -139,6 +139,10 @@ pub(super) fn profile_binding(
                 for writer in sorted {
                     hash = hash.framed(writer.as_bytes());
                 }
+                if field.initializes_actor() {
+                    hash = hash.fixed(&[2]);
+                    continue;
+                }
                 match field.initial_value()? {
                     Some(val) => {
                         let encoded = worth_value::encode_column(&[val])?;

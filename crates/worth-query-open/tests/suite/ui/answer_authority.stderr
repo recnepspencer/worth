@@ -21,33 +21,53 @@ error[E0599]: no associated function or constant named `AMOUNT` found for struct
 35 |     d.set(row, Appraisal::AMOUNT, Some(9))?;
    |                           ^^^^^^ associated function or constant not found in `Appraisal`
 
-error[E0277]: field 1 of `Appraisal` cannot be written by action `Edit`
-  --> tests/suite/ui/answer_authority.rs:36:7
+error[E0277]: field `()` is derived or maintained by WORTH. Write its source fields instead
+  --> tests/suite/ui/answer_authority.rs:36:16
    |
-36 |     d.set(row, FieldRef::<Appraisal, [u8; 32], 1>::new(1), [0; 32])?;
-   |       ^^^ this field is derived or restricted by `#[worth(written_by(...))]`
+36 |     d.set(row, FieldRef::<Appraisal, [u8; 32]>::new(1), [0; 32])?;
+   |       ---      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |       |
+   |       required by a bound introduced by this call
    |
-help: the trait `WritableField<1, Edit>` is not implemented for `Appraisal`
+help: the trait `AuthoredField<()>` is not implemented for `Appraisal`
   --> tests/suite/ui/answer_authority.rs:15:1
    |
 15 | pub struct Appraisal {
    | ^^^^^^^^^^^^^^^^^^^^
-   = note: if the field is guarded by `written_by(...)`, run one of the listed actions; if it is derived, write its source fields instead
-   = help: the following other types implement trait `WritableField<F, A>`:
-             `JobRun` implements `WritableField<0, __WorthAction>`
-             `JobRun` implements `WritableField<1, __WorthAction>`
-             `JobRun` implements `WritableField<10, __WorthAction>`
-             `JobRun` implements `WritableField<11, __WorthAction>`
-             `JobRun` implements `WritableField<12, __WorthAction>`
-             `JobRun` implements `WritableField<13, __WorthAction>`
-             `JobRun` implements `WritableField<14, __WorthAction>`
-             `JobRun` implements `WritableField<15, __WorthAction>`
-           and $N others
+   = note: required for `Appraisal` to implement `WritableField<(), Edit>`
+   = note: required for `()` to implement `worth_query_host::write::rows::Settable<Appraisal, Edit>`
 note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
   --> $WORKSPACE/crates/worth-query-host/src/write/rows.rs
    |
-   |     pub fn set<E: WorthEntity + WritableField<I, A>, T: FieldType, const I: u16>(
-   |                                 ^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
+   |     pub fn set<E: WorthEntity, T: FieldType>(
+   |            --- required by a bound in this associated function
+...
+   |         field: FieldRef<E, T, impl Settable<E, A>>,
+   |                                    ^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
+
+error[E0277]: field `()` is guarded by written_by. Action `Edit` is not a listed writer
+  --> tests/suite/ui/answer_authority.rs:36:16
+   |
+36 |     d.set(row, FieldRef::<Appraisal, [u8; 32]>::new(1), [0; 32])?;
+   |       ---      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |       |
+   |       required by a bound introduced by this call
+   |
+help: the trait `FieldWriter<(), Edit>` is not implemented for `Appraisal`
+  --> tests/suite/ui/answer_authority.rs:15:1
+   |
+15 | pub struct Appraisal {
+   | ^^^^^^^^^^^^^^^^^^^^
+   = note: required for `Appraisal` to implement `WritableField<(), Edit>`
+   = note: required for `()` to implement `worth_query_host::write::rows::Settable<Appraisal, Edit>`
+note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
+  --> $WORKSPACE/crates/worth-query-host/src/write/rows.rs
+   |
+   |     pub fn set<E: WorthEntity, T: FieldType>(
+   |            --- required by a bound in this associated function
+...
+   |         field: FieldRef<E, T, impl Settable<E, A>>,
+   |                                    ^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
 
 error[E0271]: type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
   --> tests/suite/ui/answer_authority.rs:37:7

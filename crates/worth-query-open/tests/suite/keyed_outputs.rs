@@ -297,18 +297,18 @@ fn charges(session: &Session<Billing>) -> Vec<EntityRef<Charge>> {
         .collect()
 }
 
-fn change<const I: u16>(
+fn change<I>(
     session: &Session<Billing>,
     id: EntityRef<Invoice>,
-    _field: worth_query_decl::lowering::FieldRef<Invoice, u64, I>,
+    handle: worth_query_decl::lowering::FieldRef<Invoice, u64, I>,
     value: u64,
 ) -> Result<Committed, Error> {
-    let field = match I {
+    let field = match handle.position() {
         0 => InvoiceField::Quantity,
         1 => InvoiceField::Price,
         2 => InvoiceField::Offset,
         3 => InvoiceField::Revision,
-        _ => panic!("unknown invoice field {I}"),
+        _ => panic!("unknown invoice field {}", handle.position()),
     };
     session
         .act(Run::fresh(SetInvoiceField {

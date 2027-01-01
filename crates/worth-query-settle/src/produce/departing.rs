@@ -29,10 +29,7 @@ impl<E: EmittedEntity, C> Departing<E, C> {
     }
 
     /// Read a field supplied by the writer. Derived fields belong to other nodes.
-    pub fn field<T: FieldType, const I: u16>(
-        &self,
-        field: FieldRef<E, T, I>,
-    ) -> Result<T, ProducerStop>
+    pub fn field<T: FieldType, I>(&self, field: FieldRef<E, T, I>) -> Result<T, ProducerStop>
     where
         C: worth_query_decl::lowering::ReadsDeparting<E, I>,
     {

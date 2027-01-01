@@ -59,7 +59,7 @@ help: `declared::Bill` implements trait `worth_query_decl::__macro::ReadAt<Slot>
    | #[derive(worth_query_decl::WorthRecipe)]
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Board, 0>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Board, 0, BoardFieldVERSION>>`
    |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Board, 19>>`
    |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Price, 4>>`
    = note: required for `declared::Bill` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Cost, 4>>`

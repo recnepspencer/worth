@@ -146,17 +146,12 @@ pub fn edit_picks(
                 let buyer = d.insert(Buyer { revision: 0 })?;
                 let carrier = d.insert(Carrier { route: 1 })?;
                 out.carrier = Some(carrier);
-                out.order = Some(
-                    d.insert(
-                        NewOrder {
-                            buyer,
-                            carrier,
-                            supplier,
-                            item,
-                        }
-                        .build()?,
-                    )?,
-                );
+                out.order = Some(d.insert(NewOrder {
+                    buyer,
+                    carrier,
+                    supplier,
+                    item,
+                })?);
             }
             PickOp::RelateBundle { from, to } => d.relate::<Bundles>(from, to)?,
         }

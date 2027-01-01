@@ -2,7 +2,7 @@
 use std::marker::PhantomData;
 
 use worth_exec::{unbounded_budget, uncancellable_token, Work};
-use worth_id::ScopeKey;
+use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::lowering::{
     Declares, Entity, FieldRef, FieldType, ProgramScope, Reads, WorthEntity, WritableField,
     WritesField,
@@ -35,7 +35,7 @@ impl<P, A> EditView<'_, P, A> {
 
     /// As [`Draft::read_field`], including absence, withholding and derived operands.
     #[inline]
-    pub fn read_field<E: WorthEntity, T: FieldType, const I: u16>(
+    pub fn read_field<E: WorthEntity, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -82,13 +82,14 @@ pub(super) struct EditStageCore<'a> {
     pub(super) scope: ScopeKey,
     pub(super) log: &'a mut FieldLog,
     pub(super) prior: Option<&'a FieldLog>,
+    pub(super) actor: EntityId,
     pub(super) active_action: Option<&'static str>,
 }
 
 impl<P, A> EditStage<'_, P, A> {
     /// Set exactly a field writable by the enclosing action.
     #[inline]
-    pub fn set<E: WorthEntity + WritableField<I, A>, T: FieldType, const I: u16>(
+    pub fn set<E: WorthEntity + WritableField<I, A>, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -109,7 +110,7 @@ impl<'a> crate::write::EditStageCore<'a> {
         scope: ScopeKey,
         log: &'a mut FieldLog,
         prior: Option<&'a FieldLog>,
-        active_action: Option<&'static str>,
+        (actor, active_action): (EntityId, Option<&'static str>),
     ) -> Self {
         Self {
             tx,
@@ -117,11 +118,12 @@ impl<'a> crate::write::EditStageCore<'a> {
             scope,
             log,
             prior,
+            actor,
             active_action,
         }
     }
 
-    pub(super) fn set<E: WorthEntity, T: FieldType, const I: u16>(
+    pub(super) fn set<E: WorthEntity, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -202,8 +204,15 @@ impl super::DraftCore<'_> {
         if items.is_empty() {
             return Ok(());
         }
-        let (core, scope, active) = (self.core, self.scope, self.active_action);
-        let mut added = FieldLog::default();
+        let (core, scope, active) = (
+            self.core,
+            self.scope,
+            (self.principal(), self.active_action),
+        );
+        let mut added = FieldLog {
+            birth_order: self.log.fields.birth_order.as_ref().map(|_| Vec::new()),
+            ..FieldLog::default()
+        };
         let prior = &self.log.fields;
         self.tx
             .edit_fields(
@@ -220,6 +229,9 @@ impl super::DraftCore<'_> {
                 },
             )
             .map_err(|Refused(error)| error)?;
+        if let (Some(all), Some(ids)) = (&mut self.log.fields.birth_order, added.birth_order) {
+            all.extend(ids);
+        }
         self.log.fields.created.extend(added.created);
         self.log.fields.formulas.extend(added.formulas);
         self.log.fields.wrote.extend(added.wrote);

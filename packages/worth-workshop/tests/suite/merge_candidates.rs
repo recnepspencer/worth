@@ -11,8 +11,8 @@ use worth_query_open::{
     HomeConfig, ManualClock, OpenReport, RamDisk, RamMedia,
 };
 use worth_workshop::{
-    line_ref, line_scope, order_ref, order_scope, workshop_home, AcceptPrice, DraftLine,
-    DraftOrder, PoLine, PoLines, PurchaseOrder, RevisePrice, ReviseQuantity, Sku, Workshop,
+    workshop_home, AcceptPrice, DraftLine, DraftOrder, PoLine, PoLines, PurchaseOrder, Sku,
+    Workshop,
 };
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -45,33 +45,14 @@ pub(super) fn open(disk: &RamDisk) -> Test<(Home<Workshop>, OpenReport)> {
 }
 
 pub(super) fn buyer(home: &Home<Workshop>, name: &str) -> Test<Session<Workshop>> {
-    let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
-    for (i, target) in [
-        GrantTarget::Scope(order_scope()),
-        GrantTarget::Scope(line_scope()),
-        GrantTarget::Branch(MAIN),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let rights = Rights::of(&[
-            Ability::Enter,
-            Ability::Commit,
-            Ability::Read,
-            Ability::ReadSensitive,
-            Ability::Write,
-            Ability::Fork,
-            Ability::Merge,
-        ]);
-        home.govern(|tx| {
-            tx.grant(&Grant::allow(
-                worth_query_host::grant_named(format!("{name}-{i}").as_bytes()),
-                who,
-                rights,
-                target,
-            ))
-        })?;
-    }
+    #[worth_query_decl::role(
+        name = "workshop.merger",
+        main(Enter, Commit, Read, ReadSensitive, Write, Fork, Merge),
+        PurchaseOrder(Enter, Commit, Read, ReadSensitive, Write, Fork, Merge),
+        PoLine(Enter, Commit, Read, ReadSensitive, Write, Fork, Merge)
+    )]
+    struct Merger;
+    let who = home.enroll(name, Merger)?;
     Ok(home.session(who)?)
 }
 
@@ -101,12 +82,9 @@ pub(super) fn draft(actor: &Session<Workshop>) -> Test {
 
 fn quantity(actor: &Session<Workshop>, branch: BranchId, line: u64, n: i64) -> Test {
     actor.branches().switch(branch)?;
-    let row = line_ref(1, line)?;
+    let row = PoLine::at((1, line))?;
     actor
-        .act(Run::fresh(ReviseQuantity {
-            line: row,
-            quantity: n,
-        }))
+        .act(Run::fresh(PoLine::edit(row).quantity(n)))
         .and_then(Acted::executed)?;
     actor.branches().switch(MAIN)?;
     Ok(())
@@ -142,11 +120,11 @@ fn settled_inspection_creates_no_branch_wal_or_memo_even_after_crash() -> Test {
     assert_eq!(conflict.matches_field(PoLine::UNIT_PRICE_CENTS), None);
     assert_eq!(
         conflict.matches_field(PoLine::QUANTITY),
-        Some(line_ref(1, 1)?)
+        Some(PoLine::at((1, 1))?)
     );
     assert!(res.with_candidate(|_| Ok(())).is_err());
     res.resolve(conflict, Side::Source)?;
-    let line1 = line_ref(1, 1)?;
+    let line1 = PoLine::at((1, 1))?;
     let summary = res.with_candidate(|preview| {
         let line = preview.row(line1)?;
         Ok((
@@ -221,7 +199,7 @@ fn candidate_equals_landed_disclosure_on_all_three_paths() -> Test {
         for c in review.conflicts() {
             res.resolve(c, Side::Source)?;
         }
-        let order1 = order_ref(1)?;
+        let order1 = PurchaseOrder::at(1)?;
         macro_rules! disclosed_rows {
             ($snapshot:expr) => {{
                 let o = $snapshot.view(order1)?;
@@ -273,8 +251,8 @@ fn disclosed(hidden_conflict: bool) -> Test<(i64, i64, bool, usize)> {
     let owner = buyer(&home, "owner")?;
     let viewer = buyer(&home, "viewer")?;
     draft(&owner)?;
-    let hidden = line_ref(1, 2)?;
-    let line1 = line_ref(1, 1)?;
+    let hidden = PoLine::at((1, 2))?;
+    let line1 = PoLine::at((1, 1))?;
     home.govern(|tx| {
         tx.grant(&Grant::deny(
             worth_query_host::grant_named(b"private"),

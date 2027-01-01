@@ -336,7 +336,7 @@ impl World {
         let intent = self
             .buyer_session()?
             .action_intent(worth_workshop::AcceptPrice {
-                line: worth_workshop::line_ref(line.0, line.1)?,
+                line: worth_workshop::PoLine::at(line)?,
                 price,
             })?;
         self.buyer
@@ -388,7 +388,7 @@ fn all_150_orders_include_their_share_of_400_lines() -> Test {
         world.desk.draft(&buyer, &draft)?;
     }
     let last = world.order(150)?;
-    assert_eq!(last.total_cents, worth_query_host::Reduced::Complete(17650));
+    assert_eq!(last.total_cents, worth_query_host::Whole::Known(17650));
     let orders = world.desk.orders(&buyer)?;
     assert_eq!(orders.len(), 150);
     assert_eq!(orders.last(), Some(&last));
@@ -397,7 +397,7 @@ fn all_150_orders_include_their_share_of_400_lines() -> Test {
         assert_eq!(view.lines.len(), if number > 50 { 3 } else { 2 });
         assert_eq!(
             view.total_cents,
-            worth_query_host::Reduced::Complete(if number > 50 {
+            worth_query_host::Whole::Known(if number > 50 {
                 17500 + i64::try_from(number)?
             } else {
                 16500
@@ -430,8 +430,8 @@ fn a_partial_line_grant_never_turns_a_visible_subtotal_into_the_order_total() ->
     }
     w.desk.draft(&w.buyer_session()?, &purchase)?;
     let home = w.desk.home();
-    let first = worth_workshop::line_ref(ORDER, 1)?;
-    let order = worth_workshop::order_ref(ORDER)?;
+    let first = worth_workshop::PoLine::at((ORDER, 1))?;
+    let order = worth_workshop::PurchaseOrder::at(ORDER)?;
     let (who, _) = home.govern(|tx| {
         let who = tx.set_principal(b"partial", true)?;
         for (name, target) in [
@@ -460,10 +460,10 @@ fn a_partial_line_grant_never_turns_a_visible_subtotal_into_the_order_total() ->
             .line_total_cents,
         1_000
     );
-    assert_eq!(seen.total_cents, worth_query_host::Reduced::Undisclosed);
+    assert_eq!(seen.total_cents, worth_query_host::Whole::Undisclosed);
     assert_eq!(
         w.order(ORDER)?.total_cents,
-        worth_query_host::Reduced::Complete(6_000)
+        worth_query_host::Whole::Known(6_000)
     );
     Ok(())
 }

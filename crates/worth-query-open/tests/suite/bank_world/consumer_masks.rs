@@ -50,8 +50,8 @@ fn an_action_declaring_two_fields_writes_them() {
 
 // Deliberately overstate the derived permissions. Runtime confinement must
 // still enforce Relabel's two declared fields, including within a batch.
-impl WritesField<Account, { Account::CREDIT_LIMIT.position() }> for Relabel {}
-impl WritesField<Account, { Account::BALANCE.position() }> for Relabel {}
+impl WritesField<Account, <Account as worth_query_decl::lowering::GroupField<{ Account::CREDIT_LIMIT.position() }>>::Marker> for Relabel {}
+impl WritesField<Account, <Account as worth_query_decl::lowering::GroupField<{ Account::BALANCE.position() }>>::Marker> for Relabel {}
 impl Writes<Account> for Relabel {}
 
 #[test]

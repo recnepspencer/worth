@@ -314,7 +314,7 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
         })
     }
 
-    fn live_impact<E: WorthEntity, T: FieldType, const I: u16>(
+    fn live_impact<E: WorthEntity, T: FieldType, I>(
         &self,
         field: FieldRef<E, T, I>,
     ) -> Result<Vec<LiveId>, Error>

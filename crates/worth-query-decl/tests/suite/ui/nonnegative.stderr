@@ -10,22 +10,15 @@ error[E0277]: `Bank` does not declare `Ordered` as `worth_query_decl::lowering::
   --> tests/suite/ui/nonnegative.rs:29:16
    |
 29 |     pub struct Bank;
-   |                ^^^^ not declared as `worth_query_decl::lowering::Reduction` by this scope
+   |                ^^^^ not declared as `worth_query_decl::lowering::Reduction` by this program
    |
-   = note: list `Ordered` as `worth_query_decl::lowering::Reduction` directly or include its part
-help: the trait `ListedIn<Bank, worth_query_decl::lowering::Reduction>` is not implemented for `Ordered`
-      but trait `ListedIn<Bank, worth_query_decl::lowering::Index>` is implemented for it
+help: the trait `Declares<worth_query_decl::lowering::Reduction, Ordered>` is not implemented for `Bank`
   --> tests/suite/ui/nonnegative.rs:28:1
    |
 28 | / worth_program! {
 29 | |     pub struct Bank;
-30 | |     name: "bank",
-...  |
-35 | |     declare: [nonnegative(Ordered, "bank.ordered_floor"), nonnegative(ByPocket, "bank.missing"), Ordered, Account, Allocation],
-   | |________________________________________________________________________________________________________^
-   = help: for that trait implementation, expected `worth_query_decl::lowering::Index`, found `worth_query_decl::lowering::Reduction`
-   = note: required for `Bank` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Reduction, Ordered>`
-   = note: required for `Bank` to implement `Declares<worth_query_decl::lowering::Reduction, Ordered>`
+   | |___________________^
+   = note: include the part declaring `Ordered` or declare it directly as `worth_query_decl::lowering::Reduction`
 note: required by a bound in `ENTRIES::declared`
   --> tests/suite/ui/nonnegative.rs:28:1
    |
@@ -68,28 +61,15 @@ error[E0277]: `Bank` does not declare `ByPocket` as `worth_query_decl::lowering:
   --> tests/suite/ui/nonnegative.rs:29:16
    |
 29 |     pub struct Bank;
-   |                ^^^^ not declared as `worth_query_decl::lowering::Reduction` by this scope
+   |                ^^^^ not declared as `worth_query_decl::lowering::Reduction` by this program
    |
-help: the trait `worth_query_decl::__macro::ListedIn<Bank, worth_query_decl::lowering::Reduction>` is not implemented for `ByPocket`
-  --> tests/suite/ui/nonnegative.rs:22:1
-   |
-22 | pub struct ByPocket;
-   | ^^^^^^^^^^^^^^^^^^^
-   = note: list `ByPocket` as `worth_query_decl::lowering::Reduction` directly or include its part
-help: the following other types implement trait `worth_query_decl::__macro::ListedIn<P, K>`
+help: the trait `Declares<worth_query_decl::lowering::Reduction, ByPocket>` is not implemented for `Bank`
   --> tests/suite/ui/nonnegative.rs:28:1
    |
-28 | /// worth_program! {
-29 | |||     pub struct Bank;
-30 | |||     name: "bank",
-...  |||
-35 | |||     declare: [nonnegative(Ordered, "bank.ordered_floor"), nonnegative(ByPocket, "bank.missing"), Ordered, Account, Allocation],
-   | |||________________________________________________________________________________________________________^________^___________^ `Allocation` implements `worth_query_decl::__macro::ListedIn<Bank, <Allocation as WorthDeclaration>::Kind>`
-   | |_|________________________________________________________________________________________________________|________|
-   |   |________________________________________________________________________________________________________|        `Account` implements `worth_query_decl::__macro::ListedIn<Bank, <Account as WorthDeclaration>::Kind>`
-   |                                                                                                            `Ordered` implements `worth_query_decl::__macro::ListedIn<Bank, <Ordered as WorthDeclaration>::Kind>`
-   = note: required for `Bank` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Reduction, ByPocket>`
-   = note: required for `Bank` to implement `Declares<worth_query_decl::lowering::Reduction, ByPocket>`
+28 | / worth_program! {
+29 | |     pub struct Bank;
+   | |___________________^
+   = note: include the part declaring `ByPocket` or declare it directly as `worth_query_decl::lowering::Reduction`
 note: required by a bound in `ENTRIES::declared`
   --> tests/suite/ui/nonnegative.rs:28:1
    |

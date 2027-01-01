@@ -285,7 +285,7 @@ impl ProducerDecl {
     /// unranked to see all settled ranks. A ranked probe sees earlier
     /// levels through the subject's rank and a recursive input only at
     /// strictly lower ranks.
-    pub const fn ranked<E, C: WorthEntity, O, const R: u16, const P: u16>(
+    pub const fn ranked<E, C: WorthEntity, O, R, P>(
         self,
         rank: FieldRef<E, u64, R>,
         owner: FieldRef<C, O, P>,

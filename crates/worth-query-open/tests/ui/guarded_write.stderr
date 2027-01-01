@@ -1,0 +1,25 @@
+error[E0277]: field `AccountFieldSTATUS` is guarded by written_by. Action `Adjust` is not a listed writer
+  --> crates/worth-query-open/tests/ui/guarded_write.rs:19:20
+   |
+19 |         tx.set(id, Account::STATUS, 1)
+   |            ---     ^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |            |
+   |            required by a bound introduced by this call
+   |
+help: the trait `FieldWriter<AccountFieldSTATUS, Adjust>` is not implemented for `Account`
+  --> crates/worth-query-open/tests/ui/guarded_write.rs:2:1
+   |
+ 2 | pub struct Account {
+   | ^^^^^^^^^^^^^^^^^^
+   = note: required for `Account` to implement `WritableField<AccountFieldSTATUS, Adjust>`
+   = note: required for `AccountFieldSTATUS` to implement `worth_query_host::write::rows::Settable<Account, Adjust>`
+note: required by a bound in `Tx::<'a, P, A>::set`
+  --> crates/worth-query-host/src/write/tx.rs:77:36
+   |
+74 |     pub fn set<E: WorthEntity, T: FieldType>(
+   |            --- required by a bound in this associated function
+...
+77 |         field: FieldRef<E, T, impl Settable<E, A>>,
+   |                                    ^^^^^^^^^^^^^^ required by this bound in `Tx::<'a, P, A>::set`
+
+For more information about this error, try `rustc --explain E0277`.

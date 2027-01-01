@@ -525,42 +525,66 @@ pub fn fill(session: &Session<Ledger>, count: i64) -> Vec<EntityRef<Account>> {
     apply(session, vec![LedgerOp::FillAccounts { count }]).accounts
 }
 
-pub trait AccountFieldOp<const F: u16>: Sized {
+pub trait AccountFieldOp<F>: Sized {
     fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp;
 }
 
-impl AccountFieldOp<{ Account::LABEL.position() }> for BoundedString<32> {
+impl
+    AccountFieldOp<
+        <Account as worth_query_decl::lowering::GroupField<{ Account::LABEL.position() }>>::Marker,
+    > for BoundedString<32>
+{
     fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp {
         LedgerOp::SetAccountLabel { row, value: self }
     }
 }
-impl AccountFieldOp<{ Account::RANK.position() }> for i64 {
+impl
+    AccountFieldOp<
+        <Account as worth_query_decl::lowering::GroupField<{ Account::RANK.position() }>>::Marker,
+    > for i64
+{
     fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp {
         LedgerOp::SetAccountRank { row, value: self }
     }
 }
-impl AccountFieldOp<{ Account::NOTE.position() }> for BoundedString<64> {
+impl
+    AccountFieldOp<
+        <Account as worth_query_decl::lowering::GroupField<{ Account::NOTE.position() }>>::Marker,
+    > for BoundedString<64>
+{
     fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp {
         LedgerOp::SetAccountNote { row, value: self }
     }
 }
-impl AccountFieldOp<{ Account::RISK.position() }> for i64 {
+impl
+    AccountFieldOp<
+        <Account as worth_query_decl::lowering::GroupField<{ Account::RISK.position() }>>::Marker,
+    > for i64
+{
     fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp {
         LedgerOp::SetAccountRisk { row, value: self }
     }
 }
-impl AccountFieldOp<{ Account::CODE.position() }> for i64 {
+impl
+    AccountFieldOp<
+        <Account as worth_query_decl::lowering::GroupField<{ Account::CODE.position() }>>::Marker,
+    > for i64
+{
     fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp {
         LedgerOp::SetAccountCode { row, value: self }
     }
 }
-impl AccountFieldOp<{ Account::OPEN.position() }> for i64 {
+impl
+    AccountFieldOp<
+        <Account as worth_query_decl::lowering::GroupField<{ Account::OPEN.position() }>>::Marker,
+    > for i64
+{
     fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp {
         LedgerOp::SetAccountOpen { row, value: self }
     }
 }
 
-pub fn set<T, const F: u16>(
+pub fn set<T, F>(
     session: &Session<Ledger>,
     row: EntityRef<Account>,
     _field: FieldRef<Account, T, F>,

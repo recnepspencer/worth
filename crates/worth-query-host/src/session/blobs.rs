@@ -95,7 +95,7 @@ impl<P: ProgramScope> Session<P> {
 
     /// Attaches a committed staged blob upload to declared blob `field` of `id`
     /// under zero-field action `A`, without exposing a `Draft` closure.
-    pub fn attach_blob<A, E, F, const I: u16>(
+    pub fn attach_blob<A, E, F, I>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,
@@ -123,7 +123,7 @@ impl<P: ProgramScope> Session<P> {
 
     /// Opens the attachment at a fresh session head. For a row selected
     /// earlier, use [`crate::SnapshotRead::open_blob`] on the selecting snapshot.
-    pub fn open_blob<E: WorthEntity + WorthRow, F: BlobSlot, const I: u16>(
+    pub fn open_blob<E: WorthEntity + WorthRow, F: BlobSlot, I>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,
@@ -136,7 +136,7 @@ impl<P: ProgramScope> Session<P> {
 }
 
 impl crate::read::PinnedCore {
-    pub(crate) fn open_blob<E: WorthEntity + WorthRow, F: BlobSlot, const I: u16>(
+    pub(crate) fn open_blob<E: WorthEntity + WorthRow, F: BlobSlot, I>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,

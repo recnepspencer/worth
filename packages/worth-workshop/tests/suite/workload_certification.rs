@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
+use worth_workshop::PurchaseOrder;
 
 use worth_devtools::{
     check_workload_admission_plugin, AdmissionCheck, AdmissionFault, AdmissionLease,
@@ -21,7 +22,7 @@ use worth_query_decl::{Ability, BoundedString, EntityId, Rights, ScopeKey};
 use worth_query_host::{BranchId, Grant, GrantTarget, Home, HomeId, SnapshotRead, Standing, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::HomeWorker;
-use worth_workshop::{order_scope, ErpAck, PRICE_INTAKES, SYNC_LEASE};
+use worth_workshop::{ErpAck, PRICE_INTAKES, SYNC_LEASE};
 
 use super::certification::{
     ask, install_staged, protected_main, relay, reviewers, Parcels, Receive, Relay, ReviewedSync,
@@ -229,7 +230,12 @@ impl Certified {
         };
         if goes_around {
             let home = &self.production.as_ref().unwrap_or(&self.site).home;
-            write(home, self.buyer, order_scope(), ack.erp_order.to_string())?;
+            write(
+                home,
+                self.buyer,
+                PurchaseOrder::scope(),
+                ack.erp_order.to_string(),
+            )?;
         }
         Ok(())
     }

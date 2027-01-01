@@ -148,7 +148,7 @@ pub fn edit(
                 let face = d.insert(Face { model, area: 1 })?;
                 d.name_entity(face, "pick.faces", b"original")?;
                 let target = d.named::<Faces>(face)?;
-                let datum = d.insert(NewDatum { model, target }.build()?)?;
+                let datum = d.insert(NewDatum { model, target })?;
                 d.insert(Term { until: Some(at(1)) })?;
                 out.faces.push(face);
                 out.datums.push(datum);

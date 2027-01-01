@@ -14,10 +14,8 @@ pub fn preview_trade(
     trade: EntityRef<Trade>,
     value: i64,
 ) -> Result<Answer<i64, RiskRefusal>, Error> {
-    s.with(TradeOrder {
-        op: TradeOp::SetValue { trade, value },
-    })?
-    .read(|preview| preview.with_job(|job| job.ask::<Blotter>(&trade)))
+    s.with(Trade::edit(trade).value_cents(value))?
+        .read(|preview| preview.with_job(|job| job.ask::<Blotter>(&trade)))
 }
 
 pub fn stage_trade(
@@ -27,9 +25,7 @@ pub fn stage_trade(
 ) -> Result<Session<FundProgram>, Error> {
     let gesture = s.begin_gesture()?;
     gesture
-        .act(Run::fresh(TradeOrder {
-            op: TradeOp::SetValue { trade, value },
-        }))?
+        .act(Run::fresh(Trade::edit(trade).value_cents(value)))?
         .executed()?;
     Ok(gesture)
 }

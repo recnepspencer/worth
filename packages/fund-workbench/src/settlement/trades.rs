@@ -1,132 +1,8 @@
 use super::*;
-use worth_query_ops::OpsDraftAdvancedExt;
 
-#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(name = "fund.trade_op")]
-#[repr(u8)]
-pub enum TradeOp {
-    Book {
-        desk: EntityRef<DeskAccount>,
-        ticket: u64,
-        value_cents: i64,
-        allocation: Allocation,
-        risk_bucket: SpatialBox<2>,
-        note: Label<64>,
-        mark: i64,
-    } = 0,
-    SetValue {
-        trade: EntityRef<Trade>,
-        value: i64,
-    } = 1,
-    SetNote {
-        trade: EntityRef<Trade>,
-        note: Label<64>,
-    } = 2,
-    SetMark {
-        trade: EntityRef<Trade>,
-        mark: i64,
-    } = 3,
-    SetAllocation {
-        trade: EntityRef<Trade>,
-        allocation: Allocation,
-    } = 4,
-    SetRiskBucket {
-        trade: EntityRef<Trade>,
-        risk_bucket: SpatialBox<2>,
-    } = 5,
-    Precede {
-        first: EntityRef<Trade>,
-        next: EntityRef<Trade>,
-    } = 6,
-    Unprecede {
-        first: EntityRef<Trade>,
-        next: EntityRef<Trade>,
-    } = 7,
-    Cancel {
-        trade: EntityRef<Trade>,
-    } = 8,
-    Rebook {
-        trade: EntityRef<Trade>,
-        destination: EntityRef<DeskAccount>,
-    } = 9,
-}
-
-#[worth_query_host::action(
-    name = "fund.order",
-    reads(DeskAccount, Desk),
-    writes(Trade, Membership, Precedes)
-)]
-pub fn trade_order(
-    d: &mut Draft<'_, FundProgram, TradeOrder>,
-    op: TradeOp,
-) -> Result<Vec<EntityRef<Trade>>, Error> {
-    match op {
-        TradeOp::Book {
-            desk,
-            ticket,
-            value_cents,
-            allocation,
-            risk_bucket,
-            note,
-            mark,
-        } => {
-            let id = d.insert(Trade {
-                desk,
-                rank: ticket,
-                ticket,
-                value_cents,
-                allocation,
-                risk_bucket,
-                note,
-                mark,
-            })?;
-            d.relate::<Membership>(id, desk)?;
-            Ok(vec![id])
-        }
-        TradeOp::SetValue { trade, value } => {
-            d.set(trade, Trade::VALUE_CENTS, value)?;
-            Ok(vec![trade])
-        }
-        TradeOp::SetNote { trade, note } => {
-            d.set(trade, Trade::NOTE, note)?;
-            Ok(vec![trade])
-        }
-        TradeOp::SetMark { trade, mark } => {
-            d.set(trade, Trade::MARK, mark)?;
-            Ok(vec![trade])
-        }
-        TradeOp::SetAllocation { trade, allocation } => {
-            d.set(trade, Trade::ALLOCATION, allocation)?;
-            Ok(vec![trade])
-        }
-        TradeOp::SetRiskBucket { trade, risk_bucket } => {
-            d.set(trade, Trade::RISK_BUCKET, risk_bucket)?;
-            Ok(vec![trade])
-        }
-        TradeOp::Precede { first, next } => {
-            if d.reaches::<SettlementDep>(next, first)? {
-                return Err(Error::invariant_violation(
-                    "fund.precedes",
-                    "settlement would be cyclic",
-                ));
-            }
-            d.relate::<Precedes>(first, next)?;
-            Ok(Vec::new())
-        }
-        TradeOp::Unprecede { first, next } => {
-            d.unrelate::<Precedes>(first, next)?;
-            Ok(Vec::new())
-        }
-        TradeOp::Cancel { trade } => {
-            d.delete(trade)?;
-            Ok(Vec::new())
-        }
-        TradeOp::Rebook { trade, destination } => rebook_in(d, trade, destination),
-    }
-}
-
-fn rebook_in(
-    d: &mut Draft<'_, FundProgram, TradeOrder>,
+#[worth_query_host::action(as=Rebook,name="fund.rebook",reads(DeskAccount,Desk,Precedes),writes(Trade))]
+pub fn rebook_in(
+    d: &mut Draft<'_, FundProgram, Rebook>,
     trade: EntityRef<Trade>,
     destination: EntityRef<DeskAccount>,
 ) -> Result<Vec<EntityRef<Trade>>, Error> {
@@ -190,22 +66,19 @@ fn rebook_in(
             note: moved.note.clone(),
             ..moved
         })?;
-        d.relate::<Membership>(next, destination)?;
+
         booked.push(next);
     }
     Ok(booked)
 }
 
-/// Add an ordering constraint only when the reverse path is absent.
-/// An incomplete walk propagates to the caller, leaving the graph alone.
+/// The declared acyclic relation checks the candidate graph on commit.
 pub fn precede(
     s: &Session<FundProgram>,
     first: EntityRef<Trade>,
     next: EntityRef<Trade>,
-) -> Result<Acted<Vec<EntityRef<Trade>>>, Error> {
-    s.act(Run::fresh(TradeOrder {
-        op: TradeOp::Precede { first, next },
-    }))
+) -> Result<Acted<()>, Error> {
+    s.act(Run::fresh(Precedes::link(first, next)))
 }
 
 pub struct CancelledTrade(CommitId);
@@ -214,11 +87,7 @@ pub fn cancel_trade(
     s: &Session<FundProgram>,
     trade: EntityRef<Trade>,
 ) -> Result<CancelledTrade, Error> {
-    let (_, receipt) = s
-        .act(Run::fresh(TradeOrder {
-            op: TradeOp::Cancel { trade },
-        }))?
-        .executed()?;
+    let (_, receipt) = s.act(Run::fresh(Trade::delete(trade)))?.executed()?;
     receipt
         .commit()
         .map(CancelledTrade)
@@ -238,7 +107,5 @@ pub fn rebook(
     trade: EntityRef<Trade>,
     destination: EntityRef<DeskAccount>,
 ) -> Result<Acted<Vec<EntityRef<Trade>>>, Error> {
-    s.act(Run::fresh(TradeOrder {
-        op: TradeOp::Rebook { trade, destination },
-    }))
+    s.act(Run::fresh(Rebook { trade, destination }))
 }

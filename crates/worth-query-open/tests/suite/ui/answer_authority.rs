@@ -33,7 +33,7 @@ worth_program! {
 fn forge(d: &mut Draft<'_, Bank, Edit>, row: EntityRef<Appraisal>, lot: EntityRef<Lot>) -> Result<(), Error> {
     let _ = EvidenceRef::<Price>::new();
     d.set(row, Appraisal::AMOUNT, Some(9))?;
-    d.set(row, FieldRef::<Appraisal, [u8; 32], 1>::new(1), [0; 32])?;
+    d.set(row, FieldRef::<Appraisal, [u8; 32]>::new(1), [0; 32])?;
     d.request_answer::<Lot>(lot)?;
     Ok(())
 }

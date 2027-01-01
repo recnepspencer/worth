@@ -119,7 +119,7 @@ impl<E> FieldPatch<E> {
 impl<E: WorthRow> FieldPatch<E> {
     /// The field as the reader observes it now, when it changed; `None`
     /// when it did not. Read as [`DisclosedEntity::value`] reads it.
-    pub fn get<T: FieldType, const I: u16>(
+    pub fn get<T: FieldType, I>(
         &self,
         field: FieldRef<E, T, I>,
     ) -> Result<Option<Disclosed<T>>, Error> {

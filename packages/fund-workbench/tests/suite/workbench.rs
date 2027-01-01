@@ -2,7 +2,7 @@ use super::fixtures::*;
 use fund_workbench::*;
 
 use std::sync::Arc;
-use worth_query_decl::{Answer, BoundedVec, EntityRef, Label, SpatialBox, Timestamp};
+use worth_query_decl::{Answer, EntityRef, Label, SpatialBox, Timestamp};
 use worth_query_host::{Home, Run, SnapshotRead};
 use worth_query_open::{ManualClock, RamDisk};
 use worth_query_ops::{
@@ -31,12 +31,9 @@ fn moving_a_lot_outside_the_watch_box_preserves_net_exposure() -> Result {
         })
     );
     assert_eq!(pin.check::<RiskLimitCheck>(m.book)?, CheckVerdict::Pass);
-    s.act(Run::fresh(TradeOrder {
-        op: TradeOp::SetRiskBucket {
-            trade,
-            risk_bucket: SpatialBox::new([90., 98.], [100., 102.])?,
-        },
-    }))?
+    s.act(Run::fresh(
+        Trade::edit(trade).risk_bucket(SpatialBox::new([90., 98.], [100., 102.])?),
+    ))?
     .executed()?;
     assert_eq!(
         s.pin()?.output::<BookExposure>(m.book)?,
@@ -61,22 +58,15 @@ fn hedge_requires_a_choice_after_split_and_consolidation() -> Result {
         .ok_or("missing lot")?
         .id()?;
     let name = pin.follow(id)?;
-    s.act(Run::fresh(BookHedge {
-        op: HedgeOp::Book {
-            buyer: m.buyer,
-            desk: m.desk,
-            target_lot: name,
-        },
-    }))?
+    s.act(Run::fresh(Hedge::insert(NewHedge {
+        buyer: m.buyer,
+        desk: m.desk,
+        target_lot: name,
+    })))?
     .executed()?;
     let write = |allocation| {
-        s.act(Run::fresh(TradeOrder {
-            op: TradeOp::SetAllocation {
-                trade: t,
-                allocation,
-            },
-        }))?
-        .executed()
+        s.act(Run::fresh(Trade::edit(t).allocation(allocation)))?
+            .executed()
     };
     write(Allocation::Split {
         first: 8,
@@ -118,11 +108,12 @@ fn ranked_reach_and_margin_cutoff() -> Result {
     precede(&s, b, c)?.executed()?;
     assert!(matches!(
         precede(&s, c, a),
-        Err(ref err) if err.invariant().map(|v| v.rule()) == Some("fund.precedes")
+        Err(ref err) if err.code() == "REL_TOPOLOGICAL_RANK_CYCLE"
     ));
     assert!(rebook(&s, a, m.buyer).is_err());
     let p = s.pin()?;
     assert!(p.reaches::<SettlementDep>(a, c)?);
+    assert!(!p.reaches::<SettlementDep>(c, a)?);
     assert!(matches!(
         p.reaches::<ShortProbe>(a, c),
         Err(ref err) if err.code() == "REL_REACH_INCOMPLETE"
@@ -140,32 +131,14 @@ fn ranked_reach_and_margin_cutoff() -> Result {
     };
     let before = runs()?;
     let calls = notices()?;
-    s.act(Run::fresh(TradeOrder {
-        op: TradeOp::SetNote {
-            trade: a,
-            note: Label::new("reviewed")?,
-        },
-    }))?
-    .executed()?;
-    s.act(Run::fresh(TradeOrder {
-        op: TradeOp::SetMark {
-            trade: a,
-            mark: 101,
-        },
-    }))?
-    .executed()?;
+    s.act(Run::fresh(Trade::edit(a).note(Label::new("reviewed")?)))?
+        .executed()?;
+    s.act(Run::fresh(Trade::edit(a).mark(101)))?.executed()?;
     assert_eq!(runs()?, before);
     let stop = CancellationSource::new();
     stop.cancel();
-    let cancelled = s.act(
-        Run::fresh(TradeOrder {
-            op: TradeOp::SetValue {
-                trade: a,
-                value: 5001,
-            },
-        })
-        .limit_settlement(budget(), stop.token()),
-    );
+    let cancelled = s
+        .act(Run::fresh(Trade::edit(a).value_cents(5001)).limit_settlement(budget(), stop.token()));
     assert!(cancelled.is_err_and(|e| e.interruption().is_some()));
     assert_eq!(s.pin()?.row(a)?.value_cents, 1000);
     let gesture = stage_trade(&s, a, 1100)?;
@@ -220,14 +193,12 @@ fn cyclic_swap_and_grounded_netting() -> Result {
     assert_eq!(pin.row(receive)?.counter, pay);
     assert_eq!(pin.row(receive)?.cents, 1000);
     // A new writer takes over the same two keys in one settlement.
-    s.act(Run::fresh(Swap {
-        op: SwapOp::Replace {
-            old: first,
-            desk: m.desk,
-            number: 7,
-            pay_cents: -800,
-            receive_cents: 995,
-        },
+    s.act(Run::fresh(Replace {
+        old: first,
+        desk: m.desk,
+        number: 7,
+        pay_cents: -800,
+        receive_cents: 995,
     }))?
     .executed()?;
     let after = s.pin()?;
@@ -251,28 +222,23 @@ fn diamond_and_equal_fx_bands_cut_off_after_reopen() -> Result {
     let portfolio = diamond(&s, &m, q)?;
     let root = s.pin()?.row(portfolio)?.root;
     let later = EntityRef::new(
-        s.act(Run::fresh(Allocate {
-            ops: BoundedVec::new(vec![AllocateOp::AddQuote {
+        s.batch(worth_query_host::batch![DealerQuote::insert(
+            NewDealerQuote {
                 desk: m.buyer,
                 currency: CurrencyCode::new("CHF")?,
                 fx_micros: 1_123_000,
                 spread: 80,
                 expires_at: Timestamp::from_unix_micros(12_000_000),
-            }])?,
-        }))?
+            }
+        )])?
         .executed()?
         .0
         .into_iter()
         .next()
         .ok_or("missing quote")?,
     )?;
-    s.act(Run::fresh(Allocate {
-        ops: BoundedVec::new(vec![AllocateOp::LinkPrice {
-            portfolio,
-            quote: later,
-        }])?,
-    }))?
-    .executed()?;
+    s.batch(worth_query_host::batch![Prices::link(portfolio, later)])?
+        .executed()?;
     let fold = |s: &User| {
         s.pin()?
             .compute_job(budget(), CancellationSource::new().token())?
@@ -323,13 +289,8 @@ fn diamond_and_equal_fx_bands_cut_off_after_reopen() -> Result {
     };
     assert_eq!(ask(&h, &s)?, [2, 2, 1]);
     let tick = |s: &User, fx| -> Result {
-        s.act(Run::fresh(Allocate {
-            ops: BoundedVec::new(vec![AllocateOp::SetQuoteFx {
-                quote: q,
-                fx_micros: fx,
-            }])?,
-        }))?
-        .executed()?;
+        s.batch(worth_query_host::batch![DealerQuote::edit(q).fx_micros(fx)])?
+            .executed()?;
         Ok(())
     };
     tick(&s, 1_200_001)?;
@@ -385,16 +346,11 @@ fn cancellation_restores_lot_and_rebooking_changes_the_partition() -> Result {
     assert!(s.pin()?.query(Positions)?.rows().is_empty());
     reinstate_trade(&s, deletion)?;
     assert_eq!(position()?, original);
-    s.act(Run::fresh(TradeOrder {
-        op: TradeOp::SetAllocation {
-            trade: t,
-            allocation: Allocation::Split {
-                first: 2,
-                second: 3,
-                first_cents: 125,
-            },
-        },
-    }))?
+    s.act(Run::fresh(Trade::edit(t).allocation(Allocation::Split {
+        first: 2,
+        second: 3,
+        first_cents: 125,
+    })))?
     .executed()?;
     let (moved, _) = rebook(&s, t, m.buyer)?.executed()?;
     let pin = s.pin()?;
@@ -435,18 +391,10 @@ fn desk_marks_preserve_every_rate_digit_until_the_final_cent() -> Result {
         ("EUR", -7, 500_000),
     ] {
         stage_trade(&s, trade, nav)?.adopt(None)?;
-        s.act(Run::fresh(Allocate {
-            ops: BoundedVec::new(vec![
-                AllocateOp::SetQuoteCurrency {
-                    quote: q,
-                    currency: CurrencyCode::new(currency)?,
-                },
-                AllocateOp::SetQuoteFx {
-                    quote: q,
-                    fx_micros: micros,
-                },
-            ])?,
-        }))?
+        s.batch(worth_query_host::batch![
+            DealerQuote::edit(q).currency(CurrencyCode::new(currency)?),
+            DealerQuote::edit(q).fx_micros(micros),
+        ])?
         .executed()?;
         let answer = s
             .pin()?
@@ -472,18 +420,10 @@ fn a_yen_desk_converts_the_net_without_rounding_individual_lots() -> Result {
     let s = user(&home, "lead", true)?;
     let m = market(&s)?;
     let q = quote(&s, &m)?;
-    s.act(Run::fresh(Allocate {
-        ops: BoundedVec::new(vec![
-            AllocateOp::SetQuoteCurrency {
-                quote: q,
-                currency: CurrencyCode::new("JPY")?,
-            },
-            AllocateOp::SetQuoteFx {
-                quote: q,
-                fx_micros: 6_656,
-            },
-        ])?,
-    }))?
+    s.batch(worth_query_host::batch![
+        DealerQuote::edit(q).currency(CurrencyCode::new("JPY")?),
+        DealerQuote::edit(q).fx_micros(6_656),
+    ])?
     .executed()?;
     let mark = || -> Result<_> {
         Ok(s.pin()?

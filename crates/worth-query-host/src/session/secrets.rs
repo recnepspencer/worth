@@ -24,7 +24,7 @@ use crate::{Acted, Error};
 
 /// The intent a step-up proof must be issued for to reveal `field` of
 /// `id`.
-pub fn reveal_intent<E: WorthEntity, F: FieldType, const I: u16>(
+pub fn reveal_intent<E: WorthEntity, F: FieldType, I>(
     id: EntityRef<E>,
     field: FieldRef<E, F, I>,
 ) -> IntentDigest {
@@ -45,7 +45,7 @@ impl<P: ProgramScope> Session<P> {
     /// zero-field action `A` without exposing a `Draft` closure. Returns
     /// `Ok(Acted<bool>)` (`true` when sealed or rotated, `false` on no-op rotation).
     #[inline]
-    pub fn write_secret<A, E, S, const I: u16>(
+    pub fn write_secret<A, E, S, I>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,
@@ -91,7 +91,7 @@ impl<P: ProgramScope> Session<P> {
     /// may not see, a field it may not reveal and a missing or spent proof
     /// refuse alike.
     #[inline]
-    pub fn reveal<E: WorthEntity, S: SecretSlot, const I: u16>(
+    pub fn reveal<E: WorthEntity, S: SecretSlot, I>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,
@@ -107,7 +107,7 @@ impl<P: ProgramScope> Session<P> {
 }
 
 impl super::SessionCore {
-    fn reveal<E: WorthEntity, S: worth_query_decl::lowering::SecretSlot, const I: u16>(
+    fn reveal<E: WorthEntity, S: worth_query_decl::lowering::SecretSlot, I>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,

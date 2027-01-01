@@ -58,7 +58,7 @@ pub trait OpsDraftAdvancedExt<P, A> {
         P: Declares<Relation, R>,
         A: Writes<R>;
 
-    fn set_payload<R: IdentifiableRelation + WritableField<I, A>, T: FieldType, const I: u16>(
+    fn set_payload<R: IdentifiableRelation + WritableField<I, A>, T: FieldType, I>(
         &mut self,
         id: RelationId<R>,
         field: FieldRef<R, T, I>,
@@ -193,7 +193,7 @@ pub trait OpsDraftAdvancedExt<P, A> {
     fn undo_group(&mut self, group: u64);
     fn limit_settlement(&mut self, budget: ExecutionBudget, stop: CancellationToken);
 
-    fn expect_field<E: WorthEntity, T: FieldType, const I: u16>(
+    fn expect_field<E: WorthEntity, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,

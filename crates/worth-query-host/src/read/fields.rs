@@ -45,7 +45,7 @@ impl crate::read::PinnedCore {
         self.disclosed_cell(id.id(), layout.slot(index)?)
     }
 
-    pub(super) fn formula_value<E: WorthEntity, T: FieldType, const I: u16>(
+    pub(super) fn formula_value<E: WorthEntity, T: FieldType, I>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, FormulaField<T>, I>,

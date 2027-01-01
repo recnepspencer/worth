@@ -70,7 +70,7 @@ fn revocation_during_inspection_withholds_the_answer() -> Test {
     let source = actor.branches().create("supplier")?;
     quantity(&actor, source, 1, 7)?;
     let review = actor.branches().review(ReviewTarget::Merge(source))?;
-    let line1 = line_ref(1, 1)?;
+    let line1 = PoLine::at((1, 1))?;
     let result = review.with_candidate(|p| {
         let line = p.row(line1)?;
         home.govern(|tx| {
@@ -78,7 +78,7 @@ fn revocation_during_inspection_withholds_the_answer() -> Test {
                 worth_query_host::grant_named(b"withdraw"),
                 actor.principal(),
                 Rights::of(&[Ability::Read]),
-                GrantTarget::Scope(line_scope()),
+                GrantTarget::Scope(PoLine::scope()),
             ))
         })?;
         Ok(line.quantity)
@@ -100,7 +100,7 @@ fn price_review_with_moving_target() -> Test {
         let branches = reviewer.branches();
         let fork = branches.create("proposal")?;
         let (target, proposal) = if reverse { (fork, MAIN) } else { (MAIN, fork) };
-        let line = line_ref(1, 1)?;
+        let line = PoLine::at((1, 1))?;
         let price = |branch, cents| -> Test {
             branches.switch(branch)?;
             let shown = reviewer.durable_shown()?;
@@ -121,7 +121,7 @@ fn price_review_with_moving_target() -> Test {
                 )
                 .and_then(Acted::executed)?;
             reviewer
-                .act(Run::fresh(RevisePrice { line, price: cents }))
+                .act(Run::fresh(PoLine::edit(line).unit_price_cents(cents)))
                 .and_then(Acted::executed)?;
             Ok(())
         };

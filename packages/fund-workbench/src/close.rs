@@ -33,38 +33,10 @@ pub struct AccountingPeriod {
 
 /// Closing notes are part of the period's frozen disclosure class.
 #[derive(WorthEntity)]
-#[worth(name = "fund.period_note", disclosed_with = AccountingPeriod)]
+#[worth(name = "fund.period_note",edits(insert,set(text)), in_class(AccountingPeriod via period))]
 pub struct PeriodNote {
     pub period: EntityRef<AccountingPeriod>,
     pub text: Label<64>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(name = "fund.annotate_op")]
-#[repr(u8)]
-pub enum AnnotateOp {
-    Add {
-        period: EntityRef<AccountingPeriod>,
-        text: Label<64>,
-    } = 0,
-    Edit {
-        note: EntityRef<PeriodNote>,
-        text: Label<64>,
-    } = 1,
-}
-
-#[worth_query_host::action(name = "fund.annotate", writes(PeriodNote))]
-pub fn annotate_period(
-    d: &mut Draft<'_, FundProgram, AnnotatePeriod>,
-    op: AnnotateOp,
-) -> Result<EntityRef<PeriodNote>, Error> {
-    match op {
-        AnnotateOp::Add { period, text } => d.insert(PeriodNote { period, text }),
-        AnnotateOp::Edit { note, text } => {
-            d.set(note, PeriodNote::TEXT, text)?;
-            Ok(note)
-        }
-    }
 }
 
 #[worth_query_host::action(
@@ -82,7 +54,7 @@ pub fn begin_period_action(
 ) -> Result<EntityRef<AccountingPeriod>, Error> {
     d.read_answer(run)?;
     d.read_field(quote, DealerQuote::EXPIRES_AT)?;
-    d.insert(NewAccountingPeriod { name, run, quote }.build()?)
+    d.insert(NewAccountingPeriod { name, run, quote })
 }
 
 #[worth_query_host::action(

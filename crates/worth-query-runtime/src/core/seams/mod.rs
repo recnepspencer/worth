@@ -72,7 +72,7 @@ pub struct EffectField {
 }
 
 impl EffectField {
-    pub fn new<E: WorthEntity, F: worth_query_decl::lowering::BlobSlot, const I: u16>(
+    pub fn new<E: WorthEntity, F: worth_query_decl::lowering::BlobSlot, I>(
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,
     ) -> Self {
@@ -244,7 +244,7 @@ pub trait RuntimeSession<P> {
 pub trait RuntimeSnapshot<P> {
     fn runtime_pinned(&self) -> Result<&Arc<Pinned>, Error>;
 
-    fn runtime_why_derived<E: WorthEntity, T: FieldType, const I: u16>(
+    fn runtime_why_derived<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -253,7 +253,7 @@ pub trait RuntimeSnapshot<P> {
     where
         P: Declares<Entity, E>;
 
-    fn runtime_impact<E: WorthEntity, T: FieldType, const I: u16>(
+    fn runtime_impact<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,

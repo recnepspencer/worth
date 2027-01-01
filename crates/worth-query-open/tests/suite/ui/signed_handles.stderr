@@ -7,33 +7,18 @@ warning: unused imports: `WorthAction` and `WorthEntity`
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
 error[E0277]: `Program` does not declare `Extra` as `worth_query_decl::lowering::Action`
-  --> tests/suite/ui/signed_handles.rs:36:25
+  --> tests/suite/ui/signed_handles.rs:36:15
    |
 36 |     let _ = m.land_with(Extra{});
-   |               --------- ^^^^^^^ not declared as `worth_query_decl::lowering::Action` by this scope
-   |               |
-   |               required by a bound introduced by this call
+   |               ^^^^^^^^^ not declared as `worth_query_decl::lowering::Action` by this program
    |
-help: the trait `worth_query_decl::__macro::ListedIn<Program, worth_query_decl::lowering::Action>` is not implemented for `Extra`
-  --> tests/suite/ui/signed_handles.rs:22:1
-   |
-22 | pub struct Extra {}
-   | ^^^^^^^^^^^^^^^^
-   = note: list `Extra` as `worth_query_decl::lowering::Action` directly or include its part
-help: the following other types implement trait `worth_query_decl::__macro::ListedIn<P, K>`
+help: the trait `Declares<worth_query_decl::lowering::Action, Extra>` is not implemented for `Program`
   --> tests/suite/ui/signed_handles.rs:28:1
    |
-28 | /// worth_program! {
-29 | |||     pub struct Program;
-30 | |||     name:"sign",
-31 | |||
-32 | |||     declare: [Entry,Other, Sign],
-   | |||___________________^_____^_____^ `Sign` implements `worth_query_decl::__macro::ListedIn<Program, <Sign as WorthDeclaration>::Kind>`
-   | ||____________________|_____|
-   | |_____________________|     `Other` implements `worth_query_decl::__macro::ListedIn<Program, <Other as WorthDeclaration>::Kind>`
-   |                       `Entry` implements `worth_query_decl::__macro::ListedIn<Program, <Entry as WorthDeclaration>::Kind>`
-   = note: required for `Program` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Action, Extra>`
-   = note: required for `Program` to implement `Declares<worth_query_decl::lowering::Action, Extra>`
+28 | / worth_program! {
+29 | |     pub struct Program;
+   | |______________________^
+   = note: include the part declaring `Extra` or declare it directly as `worth_query_decl::lowering::Action`
 note: required by a bound in `worth_query_host::session::signed::<impl ConflictReview<P>>::land_with`
   --> $WORKSPACE/crates/worth-query-host/src/session/signed.rs
    |

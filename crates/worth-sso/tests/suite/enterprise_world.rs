@@ -9,14 +9,12 @@ use super::{
     sso_world::{exchange, BrowserSession, Front, Reply},
     workloads::workload_key,
 };
-use bank_program::{
-    Account, Bank, BankOp, Board, BoundedString, EntityRef, RatesHook, Safe, Seal, Update,
-};
+use bank_program::{Account, Bank, Board, BoundedString, EntityRef, RatesHook, Safe, Seal};
 use std::{sync::Arc, time::Duration};
 use worth_http::{
     DescribableCodec, HttpLimits, JsonPage, QueryCodec, WorthHttpRouter, WorthHttpServer,
 };
-use worth_query_decl::BoundedVec;
+
 use worth_query_decl::{Ability, AuthChallengePolicy, EntityId, PurposeId, Rights, ScopeKey};
 use worth_query_host::{Grant, GrantTarget, Home, HomeId, KmsScope, Pace, Run, MAIN};
 use worth_query_open::{
@@ -188,10 +186,9 @@ impl Enterprise {
         let session = bank.session(clerk)?;
         let owner = EntityRef::new(
             session
-                .act(Run::fresh(Update {
-                    scope: None,
-                    ops: BoundedVec::new(vec![BankOp::InsertCustomer { number: 1 }])?,
-                }))?
+                .batch(worth_query_host::batch![bank_program::Customer::insert(
+                    bank_program::NewCustomer { number: 1 }
+                )])?
                 .executed()?
                 .0
                 .into_iter()
@@ -200,16 +197,15 @@ impl Enterprise {
         )?;
         let account = EntityRef::new(
             session
-                .act(Run::fresh(Update {
-                    scope: None,
-                    ops: BoundedVec::new(vec![BankOp::InsertAccount {
+                .batch(worth_query_host::batch![bank_program::Account::insert(
+                    bank_program::NewAccount {
                         owner,
                         region: 4,
                         balance: 50,
                         note: 9,
                         tax: 42,
-                    }])?,
-                }))?
+                    }
+                )])?
                 .executed()?
                 .0
                 .into_iter()
@@ -265,13 +261,10 @@ impl Enterprise {
     /// A change every open stream of the board is sent.
     pub fn set_balance(&self, balance: i64) -> Test {
         (self.bank.session(self.clerk)?)
-            .act(Run::fresh(Update {
-                scope: None,
-                ops: BoundedVec::new(vec![BankOp::SetBalance {
-                    account: self.account,
-                    balance,
-                }])?,
-            }))?
+            .batch(worth_query_host::batch![bank_program::Account::edit(
+                self.account
+            )
+            .balance(balance)])?
             .executed()?;
         Ok(())
     }

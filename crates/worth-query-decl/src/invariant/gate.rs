@@ -79,15 +79,15 @@ pub trait WorthReferenceGate: 'static {
 /// Generated only for a field declared with `#[worth(follows)]`.
 #[diagnostic::on_unimplemented(message = "this field requires #[worth(follows)]")]
 // v2-guard: law-trait
-pub trait Follows<const I: u16>: WorthEntity {
+pub trait Follows<I>: WorthEntity {
     const GATE: &'static str;
 }
 
-impl<R: Follows<I>, E: crate::pending::EmittedEntity, const I: u16> WorthReferenceGate
+impl<R: Follows<I>, E: crate::pending::EmittedEntity, I: crate::row::FieldMarker + 'static> WorthReferenceGate
     for crate::row::FieldRef<R, crate::Ref<E>, I>
 {
     const NAME: &'static str = R::GATE;
-    const FIELD: Option<(&'static str, u16)> = Some((R::ROW_NAME, I));
+    const FIELD: Option<(&'static str, u16)> = Some((R::ROW_NAME, I::POSITION));
 }
 
 /// Any gate (row gate or reference gate) that can be listed in `#[derive(WorthPolicy)]`.

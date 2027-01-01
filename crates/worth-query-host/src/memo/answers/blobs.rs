@@ -8,7 +8,7 @@ impl<P, W> Confined<'_, P, W> {
     /// the decoder never receives an attachment larger than max_bytes. A
     /// storage failure while it reads refuses the call, whatever it returns.
     #[inline]
-    pub fn decode_blob<E: WorthEntity, F: BlobSlot, const I: u16, T>(
+    pub fn decode_blob<E: WorthEntity, F: BlobSlot, I, T>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,
@@ -24,7 +24,7 @@ impl<P, W> Confined<'_, P, W> {
 }
 
 impl super::ConfinedCore<'_> {
-    fn open_blob<E: WorthEntity, F: BlobSlot, const I: u16, T>(
+    fn open_blob<E: WorthEntity, F: BlobSlot, I, T>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,

@@ -69,7 +69,7 @@ impl<P: ProgramScope, A> OpsDraftAdvancedExt<P, A> for Draft<'_, P, A> {
         self.runtime_rewire(id, from, to)
     }
 
-    fn set_payload<R: IdentifiableRelation + WritableField<I, A>, T: FieldType, const I: u16>(
+    fn set_payload<R: IdentifiableRelation + WritableField<I, A>, T: FieldType, I>(
         &mut self,
         id: RelationId<R>,
         field: FieldRef<R, T, I>,
@@ -261,7 +261,7 @@ impl<P: ProgramScope, A> OpsDraftAdvancedExt<P, A> for Draft<'_, P, A> {
         self.runtime_limit_settlement(budget, stop);
     }
 
-    fn expect_field<E: WorthEntity, T: FieldType, const I: u16>(
+    fn expect_field<E: WorthEntity, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,

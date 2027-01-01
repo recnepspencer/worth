@@ -33,7 +33,7 @@ pub struct ParamDecl {
 }
 
 impl ParamDecl {
-    pub const fn new<E: WorthEntity, T: FieldType, const I: u16>(
+    pub const fn new<E: WorthEntity, T: FieldType, I>(
         name: &'static str,
         field: FieldRef<E, T, I>,
         op: Comparison,
@@ -46,7 +46,7 @@ impl ParamDecl {
     }
 
     /// A parameter holding a set of values, one of which the field equals.
-    pub const fn member<E: WorthEntity, T: FieldType, const I: u16>(
+    pub const fn member<E: WorthEntity, T: FieldType, I>(
         name: &'static str,
         field: FieldRef<E, T, I>,
     ) -> Self {
@@ -57,7 +57,7 @@ impl ParamDecl {
         }
     }
 
-    pub const fn overlaps<E: WorthEntity, T: FieldType, const I: u16>(
+    pub const fn overlaps<E: WorthEntity, T: FieldType, I>(
         name: &'static str,
         field: FieldRef<E, T, I>,
         partition: Option<u16>,
@@ -73,9 +73,7 @@ impl ParamDecl {
         }
     }
 
-    pub const fn partition<E: WorthEntity, T: FieldType, const I: u16>(
-        field: FieldRef<E, T, I>,
-    ) -> u16 {
+    pub const fn partition<E: WorthEntity, T: FieldType, I>(field: FieldRef<E, T, I>) -> u16 {
         field.position()
     }
 
@@ -101,7 +99,7 @@ pub struct OrderDecl {
 }
 
 impl OrderDecl {
-    pub const fn new<E: WorthEntity, T: FieldType, const I: u16>(
+    pub const fn new<E: WorthEntity, T: FieldType, I>(
         field: FieldRef<E, T, I>,
         direction: SortDirection,
     ) -> Self {

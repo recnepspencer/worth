@@ -127,9 +127,30 @@ impl<P, A> EditStage<'_, P, A> {
 
 impl crate::write::EditStageCore<'_> {
     pub(super) fn insert<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error> {
+        let key = row.placement_key()?;
+        self.insert_at(row, key.as_ref().map(|bytes| bytes.as_bytes()))
+    }
+
+    fn insert_at<E: WorthEntity>(
+        &mut self,
+        row: E,
+        key: Option<&[u8]>,
+    ) -> Result<EntityRef<E>, Error> {
         let layout = free_standing::<E>(self.core)?;
-        let entity = self.create(layout, row.into_slots()?, None)?;
-        Ok(EntityRef::new(entity)?)
+        let previous = self.scope;
+        if let Some(scope) = E::placement_scope() {
+            self.scope = scope;
+        }
+        let result = match key {
+            Some(bytes) => self.place(row, Placement::ByKey(bytes)),
+            None => row
+                .into_slots()
+                .map_err(Error::from)
+                .and_then(|slots| self.create(layout, slots, None))
+                .and_then(|id| EntityRef::new(id).map_err(Error::from)),
+        };
+        self.scope = previous;
+        result
     }
 
     pub(super) fn insert_keyed<E: WorthEntity>(
@@ -140,9 +161,17 @@ impl crate::write::EditStageCore<'_> {
     where
         E::Key: WorthKey,
     {
-        free_standing::<E>(self.core)?;
         let encoded = WorthKey::encode_key(key)?;
-        self.place(row, Placement::ByKey(encoded.as_bytes()))
+        if row
+            .placement_key()?
+            .is_some_and(|declared| declared != encoded)
+        {
+            return Err(Error::unsupported(
+                E::ROW_NAME,
+                "explicit key differs from the declared key fields",
+            ));
+        }
+        self.insert_at(row, Some(encoded.as_bytes()))
     }
 
     /// Creates `row`, which no other row owns, where `placement` names it.
@@ -228,7 +257,11 @@ impl crate::write::EditStageCore<'_> {
                             .map(|cell| slot.value(&cell))
                             .transpose()?
                             .flatten();
-                        let initial = field.initial_value()?.flatten();
+                        let initial = if field.initializes_actor() {
+                            Some(worth_value::Value::Entity(self.actor))
+                        } else {
+                            field.initial_value()?.flatten()
+                        };
                         current == initial
                     }
                 } else {
@@ -252,6 +285,7 @@ impl crate::write::EditStageCore<'_> {
         self.check_delete_guarded_fields(id.id())?;
         self.tx.delete(id.id())?;
         self.log.wrote.insert(super::SlotWrite {
+            verb: worth_query_decl::lowering::EditVerb::Delete,
             row: E::ROW_NAME,
             slot: None,
             writer: self.active_action,
@@ -266,7 +300,10 @@ impl crate::write::EditStageCore<'_> {
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,
     ) -> Result<(), Error> {
-        let relation = self.anonymous_edge::<R>((from.id(), to.id()))?;
+        let relation = self.anonymous_edge::<R>(
+            (from.id(), to.id()),
+            worth_query_decl::lowering::EditVerb::Link,
+        )?;
         Ok(self.tx.relate(relation, from.id(), to.id())?)
     }
 
@@ -275,7 +312,10 @@ impl crate::write::EditStageCore<'_> {
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,
     ) -> Result<(), Error> {
-        let relation = self.anonymous_edge::<R>((from.id(), to.id()))?;
+        let relation = self.anonymous_edge::<R>(
+            (from.id(), to.id()),
+            worth_query_decl::lowering::EditVerb::Unlink,
+        )?;
         Ok(self.tx.unrelate(relation, from.id(), to.id())?)
     }
 
@@ -284,6 +324,7 @@ impl crate::write::EditStageCore<'_> {
     fn anonymous_edge<R: UnboundRelation>(
         &mut self,
         (from, to): (EntityId, EntityId),
+        verb: worth_query_decl::lowering::EditVerb,
     ) -> Result<u32, Error> {
         if R::RELATION.is_identifiable() {
             return Err(Error::unsupported(
@@ -294,6 +335,7 @@ impl crate::write::EditStageCore<'_> {
         self.visible(from)?;
         self.visible(to)?;
         self.log.wrote.insert(super::SlotWrite {
+            verb,
             row: R::RELATION.name(),
             slot: None,
             writer: self.active_action,

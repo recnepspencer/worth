@@ -147,6 +147,23 @@ pub(super) fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
         let probe = meta.input.fork();
         let content;
         parenthesized!(content in probe);
+        if path.is_ident("in_class") {
+            let body;
+            parenthesized!(body in meta.input);
+            let owner = body.parse()?;
+            let via: syn::Ident = body.parse()?;
+            if via != "via" {
+                return Err(Error::new(via.span(), "expected in_class(Owner via field)"));
+            }
+            let field = body.parse()?;
+            if !body.is_empty() {
+                return Err(body.error("expected in_class(Owner via field)"));
+            }
+            return Ok(Entry {
+                path,
+                value: Value::Partitioned(owner, field),
+            });
+        }
         if path.is_ident("groups") {
             let body;
             parenthesized!(body in meta.input);

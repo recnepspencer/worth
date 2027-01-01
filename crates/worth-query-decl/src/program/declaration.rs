@@ -65,6 +65,7 @@ pub enum ProgramEntry {
 /// Implemented by every declaration derive and fn-attached host attribute.
 // v2-guard: law-trait
 pub trait WorthDeclaration: 'static {
+    const EDITS: &'static [crate::decl::ActionDecl] = &[];
     /// The kind marker (`Entity`, `Action`, `Producer`, ...).
     type Kind: 'static;
     /// [`ManualBound`] or [`HostBound`].

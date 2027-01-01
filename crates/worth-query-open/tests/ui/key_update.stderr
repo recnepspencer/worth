@@ -1,0 +1,5 @@
+error: edits(set(..)) cannot change a key field. Insert a row with the new key instead
+ --> crates/worth-query-open/tests/ui/key_update.rs:1:79
+  |
+1 | #[worth_query_decl::entity(name = "bank.entry", key(account, code), edits(set(code)))]
+  |                                                                               ^^^^

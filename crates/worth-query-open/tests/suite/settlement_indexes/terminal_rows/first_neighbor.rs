@@ -3,14 +3,14 @@ use worth_query_host::SnapshotRead;
 use worth_query_open::{ProducerReads, ProducerStop};
 
 fn election<
-    C: worth_query_decl::lowering::ReadsField<Marker, { Marker::TIME.position() }>
-        + worth_query_decl::lowering::ReadsField<Marker, { Marker::TRACK.position() }>
+    C: worth_query_decl::lowering::ReadsField<Marker, <Marker as worth_query_decl::lowering::GroupField<{ Marker::TIME.position() }>>::Marker>
+        + worth_query_decl::lowering::ReadsField<Marker, <Marker as worth_query_decl::lowering::GroupField<{ Marker::TRACK.position() }>>::Marker>
         + worth_query_decl::lowering::Probes<Moments>,
 >(
     reads: &mut ProducerReads<'_, C>,
     id: EntityRef<Marker>,
     expected: [i64; 2],
-) -> Result<u64, ProducerStop> {
+) -> Result<u64, ProducerStop>{
     if reads.read_field(id, Marker::TIME)? != 15 {
         return Ok(0);
     }

@@ -53,7 +53,7 @@ mod write;
 pub use disclose::DisclosedEntity;
 
 pub use history::{Bookmark, BookmarkOp, HistoryLine, HistoryStep};
-pub use home::{ApprovalProposal, ApprovalReadiness, GovernanceTx, Home, Precondition};
+pub use home::{ApprovalProposal, ApprovalReadiness, GovernanceTx, Home, Precondition, Role};
 pub use live::{
     Accepted, Aggregate, CommitWatch, DisplayChange, DisplayFrame, FieldPatch, Foldable, Frame,
     GroupDelta, Live, LiveDelivery, LiveDisplay, LiveGroup, LiveStreamController, Offer, Pace,
@@ -75,8 +75,9 @@ pub use worth_query_decl::__macro::{
     host_producer as producer, host_recipe as recipe, host_transition as transition,
 };
 pub use write::{
-    Acted, ActionPlan, Asked, Committed, Draft, EditStage, EditView, InstalledAction,
-    InstalledTransition, Proposal, ProposedWorld, Run, RunKey, ScheduledAction, World,
+    Acted, ActionPlan, Asked, Batch, Committed, Draft, EditStage, EditView,
+    InstalledAction, InstalledTransition, Proposal, ProposedWorld, RowCursor, Run, RunKey,
+    ScheduledAction, Tx, World,
 };
 
 // Curated opaque error & runtime vocabulary (ZERO raw internal engine errors,

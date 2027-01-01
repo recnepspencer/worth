@@ -7,12 +7,11 @@ use crate::suite::one_job::{answered, SaveOnce};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Rights,
-    ScopeKey, Timestamp, WorthEntity,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, Timestamp,
+    WorthEntity,
 };
 use worth_query_host::{
-    Acted, ChangeKind, ClassOwner, Draft, Error, Grant, GrantTarget, Home, HomeId, PinnedSnapshot,
-    Run, Session, SnapshotRead, MAIN,
+    Acted, ChangeKind, ClassOwner, Draft, Error, Home, HomeId, PinnedSnapshot, Run, SnapshotRead,
 };
 use worth_query_open::{HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{MemoWriter, OpsHome, OpsReadExt, PinnedSnapshotOpsExt};
@@ -78,14 +77,18 @@ pub fn move_and_relabel(
 #[worth(name = "shop.hours", question = EntityRef<Ticket>, output = i64, reads(Ticket::DESK), memo = none)]
 pub struct Hours;
 
+#[worth_query_decl::part(
+    entities(Desk, Ticket, Label),
+    questions(Hours),
+    actions(FileTicket, FileLabel, MoveAndRelabel)
+)]
+impl Tickets {}
+
 worth_program! {
     pub struct Shop;
     name: "shop",
     version: 1,
-
-
-
-    declare: [Desk, Ticket, Label, Hours, FileTicket, FileLabel, MoveAndRelabel],
+    parts:[Tickets],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -101,37 +104,29 @@ fn open(disk: &RamDisk) -> Result<Home<Shop>, Error> {
     )
 }
 
-/// `name`, holding `abilities` on `scopes` and on `main`.
-fn member(
-    home: &Home<Shop>,
-    name: &str,
-    abilities: &[Ability],
-    scopes: &[ScopeKey],
-) -> Result<Session<Shop>, Error> {
-    let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
-    let grant = |label: String, rights: Rights, target| {
-        let id = worth_query_host::grant_named(label.as_bytes());
-        home.govern(|tx| tx.grant(&Grant::allow(id, who, rights, target)))
-            .map(|_| ())
-    };
-    for scope in scopes {
-        grant(
-            format!("{name}@{}", scope.get()),
-            Rights::of(abilities),
-            GrantTarget::Scope(*scope),
-        )?;
-    }
-    let mut on_main = vec![Ability::Enter, Ability::Commit];
-    on_main.extend_from_slice(abilities);
-    grant(
-        format!("{name}@main"),
-        Rights::of(&on_main),
-        GrantTarget::Branch(MAIN),
-    )?;
-    home.session(who)
+#[worth_query_decl::role(
+    name = "shop.clerk",
+    main(Enter, Commit, Read, Write),
+    east(Read, Write)
+)]
+struct Clerk {
+    east: ScopeKey,
+}
+#[worth_query_decl::role(name = "shop.viewer", main(Enter, Commit, Read), east(Read))]
+struct Viewer {
+    east: ScopeKey,
+}
+#[worth_query_decl::role(
+    name = "shop.teller",
+    main(Enter, Commit, Read, Write),
+    east(Read, Write),
+    west(Read, Write)
+)]
+struct Teller {
+    east: ScopeKey,
+    west: ScopeKey,
 }
 
-/// A producer host that holds a memo writer, never the home.
 fn hours(
     writer: &MemoWriter<Shop>,
     pin: &PinnedSnapshot<Shop>,
@@ -144,12 +139,12 @@ fn hours(
 fn a_producer_host_persists_through_a_memo_writer_that_never_holds_the_home() -> Test {
     let disk = RamDisk::new();
     let home = open(&disk)?;
-    let clerk = member(
-        &home,
+    let clerk = home.session(home.enroll(
         "clerk",
-        &[Ability::Read, Ability::Write],
-        &[ScopeKey::named("east")],
-    )?;
+        Clerk {
+            east: ScopeKey::named("east"),
+        },
+    )?)?;
     let who = clerk.principal();
     let (_, ticket) = clerk
         .act(Run::fresh(FileTicket {
@@ -191,13 +186,15 @@ fn a_producer_host_persists_through_a_memo_writer_that_never_holds_the_home() ->
 #[test]
 fn a_ticket_moving_into_sight_names_its_desk_only_once_visible() -> Test {
     let home = open(&RamDisk::new())?;
-    let teller = member(
-        &home,
+    let east = ScopeKey::named("east");
+    let teller = home.session(home.enroll(
         "teller",
-        &[Ability::Read, Ability::Write],
-        &[ScopeKey::named("east"), ScopeKey::named("west")],
-    )?;
-    let clerk = member(&home, "clerk", &[Ability::Read], &[ScopeKey::named("east")])?;
+        Teller {
+            east,
+            west: ScopeKey::named("west"),
+        },
+    )?)?;
+    let clerk = home.session(home.enroll("clerk", Viewer { east })?)?;
     let (desk, ticket) = teller
         .act(Run::fresh(FileTicket {
             scope: BoundedString::new("west")?,

@@ -34,7 +34,7 @@ impl<P> PinnedSnapshot<P> {
     }
 
     /// Disclosed rows with a broken selection in this field and owner partition.
-    pub fn broken<E, T: EmittedEntity, const I: u16>(
+    pub fn broken<E, T: EmittedEntity, I: worth_query_decl::lowering::FieldMarker + 'static>(
         &self,
         _: FieldRef<E, Ref<T>, I>,
         owner: EntityRef<E::Owner>,
@@ -77,7 +77,7 @@ impl super::PinnedCore {
         })
     }
 
-    pub(crate) fn picked<E: WorthEntity, F: NameField, const I: u16>(
+    pub(crate) fn picked<E: WorthEntity, F: NameField, I>(
         &self,
         row: EntityRef<E>,
         field: FieldRef<E, F, I>,

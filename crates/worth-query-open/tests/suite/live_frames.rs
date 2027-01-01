@@ -30,7 +30,7 @@ fn insert(session: &Session<Cad>, name: &str, x: i64, y: i64) -> EntityRef<Part>
         .0
 }
 
-pub(super) fn edit<const F: u16>(
+pub(super) fn edit<F>(
     session: &Session<Cad>,
     row: EntityRef<Part>,
     field: worth_query_decl::lowering::FieldRef<Part, i64, F>,

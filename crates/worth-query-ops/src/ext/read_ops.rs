@@ -21,7 +21,7 @@ use crate::{JobContext, ManagedComputeJob};
 /// Operator provenance, compute, fold, history, and disclosure extensions on [`PinnedSnapshot`].
 // v2-guard: law-trait
 pub trait PinnedSnapshotOpsExt<P> {
-    fn why_changed<E: WorthEntity, T: FieldType, const I: u16>(
+    fn why_changed<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -30,7 +30,7 @@ pub trait PinnedSnapshotOpsExt<P> {
     where
         P: Declares<Entity, E>;
 
-    fn why_merged<E: WorthEntity, T: FieldType, const I: u16>(
+    fn why_merged<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -38,7 +38,7 @@ pub trait PinnedSnapshotOpsExt<P> {
     where
         P: Declares<Entity, E>;
 
-    fn why_derived<E: WorthEntity, T: FieldType, const I: u16>(
+    fn why_derived<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -47,7 +47,7 @@ pub trait PinnedSnapshotOpsExt<P> {
     where
         P: Declares<Entity, E>;
 
-    fn impact<E: WorthEntity, T: FieldType, const I: u16>(
+    fn impact<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -141,7 +141,7 @@ pub trait PinnedSnapshotOpsExt<P> {
 }
 
 impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
-    fn why_changed<E: WorthEntity, T: FieldType, const I: u16>(
+    fn why_changed<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -154,7 +154,7 @@ impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
             .revisions(entity.id(), field.id(), limit)
     }
 
-    fn why_merged<E: WorthEntity, T: FieldType, const I: u16>(
+    fn why_merged<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -165,7 +165,7 @@ impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
         self.runtime_pinned()?.field_merge(entity.id(), field.id())
     }
 
-    fn why_derived<E: WorthEntity, T: FieldType, const I: u16>(
+    fn why_derived<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -177,7 +177,7 @@ impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
         self.runtime_why_derived(entity, field, budget)
     }
 
-    fn impact<E: WorthEntity, T: FieldType, const I: u16>(
+    fn impact<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,

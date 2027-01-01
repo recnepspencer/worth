@@ -130,7 +130,7 @@ impl<P: ProgramScope> RuntimeSessionOps<P> for Session<P> {
         Ok(settled_driver(self.live_settled_inner::<I>(probe, pace)?))
     }
 
-    fn runtime_live_impact<E: WorthEntity, T: FieldType, const I: u16>(
+    fn runtime_live_impact<E: WorthEntity, T: FieldType, I>(
         &self,
         field: FieldRef<E, T, I>,
     ) -> Result<Vec<LiveId>, Error>

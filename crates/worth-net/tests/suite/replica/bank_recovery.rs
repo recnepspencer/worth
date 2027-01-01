@@ -1,12 +1,12 @@
 use super::*;
-use bank_program::{AttachDocument, BankOp, RatesHook, Update};
+use bank_program::{AttachDocument, RatesHook};
 use std::{
     env, fs,
     io::{Read, Write},
     path::Path,
     process::{ChildStderr, ChildStdin, Command, Stdio},
 };
-use worth_query_decl::{Ability, BoundedVec, EntityRef, InlineBytes};
+use worth_query_decl::{Ability, EntityRef, InlineBytes};
 use worth_query_host::KeyProvider;
 use worth_query_host::{GrantTarget, Run, SnapshotRead, MAIN};
 use worth_query_open::DirectoryMode;
@@ -26,13 +26,9 @@ pub(super) fn changes(w: &World) -> Test {
     let feature = session.branches().create("deposit")?;
     session.branches().switch(feature)?;
     session
-        .act(Run::fresh(Update {
-            scope: None,
-            ops: BoundedVec::new(vec![BankOp::SetBalance {
-                account: w.row,
-                balance: 85,
-            }])?,
-        }))?
+        .batch(worth_query_host::batch![
+            bank_program::Account::edit(w.row).balance(85)
+        ])?
         .executed()?;
     session.branches().switch(MAIN)?;
     session.branches().merge_branch(feature, None, None)?;
@@ -41,10 +37,9 @@ pub(super) fn changes(w: &World) -> Test {
     let ticket = upload.commit()?;
     let attachment = EntityRef::new(
         session
-            .act(Run::fresh(Update {
-                scope: None,
-                ops: BoundedVec::new(vec![BankOp::InsertAttachment])?,
-            }))?
+            .batch(worth_query_host::batch![bank_program::Attachment::insert(
+                bank_program::NewAttachment { file: None }
+            )])?
             .executed()?
             .0
             .into_iter()
@@ -58,15 +53,16 @@ pub(super) fn changes(w: &World) -> Test {
         }))?
         .executed()?;
     session
-        .act(Run::fresh(Update {
-            scope: None,
-            ops: BoundedVec::new(vec![BankOp::DeleteAttachment { attachment }])?,
-        }))?
+        .batch(worth_query_host::batch![bank_program::Attachment::delete(
+            attachment
+        )])?
         .executed()?;
     w.home.govern(|tx| {
         tx.revoke(
             GrantTarget::Scope(SCOPE),
-            worth_query_host::grant_named(b"view"),
+            worth_query_host::Home::<bank_program::Bank>::role_grant::<bank_program::Clerk>(
+                w.reader, "Account",
+            ),
         )
     })?;
     assert!(w.home.session(w.reader)?.pin()?.view(w.row).is_err());

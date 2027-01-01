@@ -66,7 +66,7 @@ pub trait RuntimeReadOps<P> {
         D: WorthNameDiscriminator<Role = S::Role>,
         P: Declares<Naming, S> + Declares<Entity, S::Target>;
 
-    fn runtime_picked<E: WorthEntity, F: NameField, const I: u16>(
+    fn runtime_picked<E: WorthEntity, F: NameField, I>(
         &self,
         row: EntityRef<E>,
         field: FieldRef<E, F, I>,

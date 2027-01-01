@@ -47,6 +47,7 @@ mod binary;
 mod branch;
 mod class;
 mod codec;
+mod edits;
 mod effect;
 mod entry;
 mod evolution;
@@ -397,4 +398,33 @@ pub fn host_approval_case(attr: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn host_admit(attr: TokenStream, item: TokenStream) -> TokenStream {
     emit(host_attrs::admit(attr, item))
+}
+
+mod native;
+
+#[proc_macro_attribute]
+pub fn part(attr: TokenStream, item: TokenStream) -> TokenStream {
+    emit(native::part(attr, item))
+}
+
+#[proc_macro_attribute]
+pub fn role(attr: TokenStream, item: TokenStream) -> TokenStream {
+    emit(native::role(attr, item))
+}
+
+#[proc_macro_attribute]
+pub fn entity(attr: TokenStream, item: TokenStream) -> TokenStream {
+    let (args, row) = (
+        proc_macro2::TokenStream::from(attr),
+        proc_macro2::TokenStream::from(item),
+    );
+    quote::quote!(#[derive(::worth_query_decl::WorthEntity)] #[worth(#args)] #row).into()
+}
+#[proc_macro_attribute]
+pub fn relation(attr: TokenStream, item: TokenStream) -> TokenStream {
+    let (args, row) = (
+        proc_macro2::TokenStream::from(attr),
+        proc_macro2::TokenStream::from(item),
+    );
+    quote::quote!(#[derive(::worth_query_decl::WorthRelation)] #[worth(#args)] #row).into()
 }

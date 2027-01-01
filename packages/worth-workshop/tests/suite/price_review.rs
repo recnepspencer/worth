@@ -11,9 +11,8 @@ use worth_query_host::{
     Acted, BranchId, FreshAuthProof, RefusalKind, ReviewedHead, Run, RunKey, Session,
 };
 use worth_query_ops::HomeWorker;
-use worth_workshop::{
-    line_ref, AcceptPrice, DraftLine, DraftOrder, Error, PriceEvent, RevisePrice, Sku, Workshop,
-};
+use worth_workshop::PoLine;
+use worth_workshop::{AcceptPrice, DraftLine, DraftOrder, Error, PriceEvent, Sku, Workshop};
 
 use super::desk_world::{Test, World, BOLTS, BOLT_PRICE, ORDER};
 
@@ -66,7 +65,7 @@ fn accept_bolts(
     price: i64,
     proof: Option<&FreshAuthProof>,
 ) -> Result<Acted<()>, worth_query_host::Error> {
-    let line = line_ref(BOLTS.0, BOLTS.1)?;
+    let line = PoLine::at((BOLTS.0, BOLTS.1))?;
     let acceptance = AcceptPrice { line, price };
     let run = Run::reviewed(reviewed, key, acceptance);
     let run = match proof {
@@ -171,7 +170,7 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
     assert_eq!(bolt(&w)?, (QUOTED, QUOTED));
     assert_eq!(
         w.order(ORDER)?.total_cents,
-        worth_query_host::Reduced::Complete(100 * QUOTED + 100 * 40)
+        worth_query_host::Whole::Known(100 * QUOTED + 100 * 40)
     );
     assert!(
         w.desk.price_intakes()?.is_empty(),
@@ -218,12 +217,9 @@ fn a_price_written_straight_onto_main_lands_only_once_stepped_up_to() -> Test {
     let mut w = World::open()?;
     w.draft(ORDER)?;
     let buyer = w.buyer_session()?;
-    let line = line_ref(BOLTS.0, BOLTS.1)?;
+    let line = PoLine::at((BOLTS.0, BOLTS.1))?;
     use worth_query_ops::OpsSessionExt;
-    let direct = buyer.act(Run::fresh(RevisePrice {
-        line,
-        price: QUOTED,
-    }));
+    let direct = buyer.act(Run::fresh(PoLine::edit(line).unit_price_cents(QUOTED)));
     assert!(
         matches!(&direct, Err(e) if gated(e)),
         "{:?}",
@@ -253,11 +249,8 @@ fn the_sync_plugins_own_session_writes_no_line_on_main() -> Test {
     let w = World::open()?;
     w.draft(ORDER)?;
     let sync = PluginHost::open_session(w.desk.home(), w.sync.installed.plugin_id())?;
-    let line = line_ref(BOLTS.0, BOLTS.1)?;
-    let revised = sync.act(RevisePrice {
-        line,
-        price: QUOTED,
-    });
+    let line = PoLine::at((BOLTS.0, BOLTS.1))?;
+    let revised = sync.act(PoLine::edit(line).unit_price_cents(QUOTED));
     assert!(
         matches!(&revised, Err(e) if unwritable_host(e)),
         "{:?}",
@@ -299,7 +292,7 @@ fn price_step_up_refuses_a_substituted_amount_without_spending_the_proof() -> Te
     let key = RunKey::unbounded([42; 32]);
     let changed = accept_bolts(&buyer, shown.head(), key, 100_000, Some(&proof));
     assert!(
-        matches!(changed, Err(ref e) if e.step_up_subject() == Some(line_ref(BOLTS.0,BOLTS.1)?.id())),
+        matches!(changed, Err(ref e) if e.step_up_subject() == Some(PoLine::at(BOLTS)?.id())),
         "{changed:?}"
     );
     accept_bolts(&buyer, shown.head(), key, 1_000, Some(&proof))?.executed()?;

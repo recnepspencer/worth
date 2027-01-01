@@ -19,10 +19,22 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 }
 
 pub(crate) fn derive_with_binding(input: DeriveInput, action_bound: bool) -> Result<TokenStream> {
+    derive_action(input, action_bound, TokenStream::new())
+}
+
+pub(crate) fn derive_action(
+    input: DeriveInput,
+    action_bound: bool,
+    edit: TokenStream,
+) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
     let mut fields = named_fields(&input, "action")?;
     let name = attrs.name("acme.open_account")?;
     let version = attrs.version()?;
+    let batchable = !attrs.has("fresh_auth")
+        && !attrs.has("quorum")
+        && !attrs.has("branch_quorum")
+        && (!attrs.has("basis") || attrs.get("basis")?.word()? == "latest");
     let mut posture = TokenStream::new();
     let basis = match attrs.take("basis")? {
         None => quote!(::worth_query_decl::lowering::Latest),
@@ -74,6 +86,9 @@ pub(crate) fn derive_with_binding(input: DeriveInput, action_bound: bool) -> Res
     }
     let ident = &input.ident;
     let mut binding = TokenStream::new();
+    if batchable {
+        binding.extend(quote!(#[diagnostic::do_not_recommend] impl ::worth_query_decl::lowering::Batchable for #ident {}));
+    }
     let mut case_path: Option<syn::Path> = None;
     if let Some(entry) = attrs.take("quorum")? {
         let quorum = entry.path()?;
@@ -156,7 +171,7 @@ pub(crate) fn derive_with_binding(input: DeriveInput, action_bound: bool) -> Res
                 <Self as ::worth_query_decl::lowering::WorthRow>::VERSION,
             )
             .fields(<Self as ::worth_query_decl::lowering::WorthRow>::FIELDS)
-            .writes(#writes_const)
+            .writes(#writes_const) #edit
             #reads_const
             #composed_const
             #posture;

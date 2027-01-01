@@ -73,3 +73,38 @@ verus_fn! {
         is_governance_tx == is_governed_record
     }
 }
+
+verus_fn! {
+    /// Pointwise confinement over attempts. A structural attempt (None)
+    /// always requires row authority. No effective-change predicate can
+    /// discharge a refused attempt, including an idempotent assignment.
+    pub fn covers_attempt(same_row: bool, declared: Option<usize>, attempted: Option<usize>) -> (allowed: bool);
+    ensures {
+        allowed <==> same_row && (declared.is_none() || declared == attempted),
+        attempted.is_none() && declared.is_some() ==> !allowed,
+    }
+    body {
+        same_row && match declared {
+            None => true,
+            Some(slot) => match attempted { Some(actual) => actual == slot, None => false },
+        }
+    }
+}
+
+verus_fn! {
+    /// A generated edit narrows ordinary declaration authority by verb.
+    pub fn covers_edit(slot_covered: bool, declared: Option<u8>, attempted: u8) -> (allowed: bool);
+    ensures {
+        allowed <==> slot_covered && (declared.is_none() || declared == Some(attempted)),
+    }
+    body {
+        slot_covered && match declared { None => true, Some(verb) => verb == attempted }
+    }
+}
+
+verus_fn! {
+    /// Equality of all 128 bits of the active principal, even for listed writers.
+    pub fn binds_actor(actor: u128, supplied: u128) -> (allowed: bool);
+    ensures { allowed <==> actor == supplied, }
+    body { actor == supplied }
+}

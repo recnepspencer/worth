@@ -134,7 +134,7 @@ impl<'a, E: WorthEntity> Row<'a, E> {
     /// The value of `field`, decoded as its declared type; refused for a
     /// deleted row, so a rule that never asks [`exists`](Self::exists)
     /// refuses a deletion rather than judge it as some other change.
-    pub fn get<T: FieldType, const I: u16>(&self, field: FieldRef<E, T, I>) -> Result<T, Error> {
+    pub fn get<T: FieldType, I>(&self, field: FieldRef<E, T, I>) -> Result<T, Error> {
         self.standing()?;
         let slot = self.row.values.get(field.index()).and_then(Option::as_ref);
         T::read_slot(slot, field.name()).map_err(|error| error.for_field(field.name()))

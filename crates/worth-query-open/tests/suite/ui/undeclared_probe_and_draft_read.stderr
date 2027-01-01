@@ -212,12 +212,12 @@ help: the following other types implement trait `worth_query_decl::__macro::Read
 49 |   #[derive(WorthRecipe)]
    |            ^^^^^^^^^^^
    |            |
-   |            `Measure` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 0, WorthRecipe>>`
+   |            `Measure` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 0, <Item as worth_query_decl::lowering::GroupField<WorthRecipe>>::Marker>>`
    |            `Measure` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 19>>`
    |
   ::: $WORKSPACE/crates/worth-query-decl/src/program/capabilities.rs
    |
-   | / impl<S, E, const F: u16> ReadAt<ReadSlot<E, 0, F>> for WitnessFields<S>
+   | / impl<S, E, F> ReadAt<ReadSlot<E, 0, F>> for WitnessFields<S>
    | | where
    | |     S: ReadAt<ReadSlot<E, 0, F>>,
    | |_________________________________^ `WitnessFields<S>` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<E, 0, F>>`
@@ -274,7 +274,7 @@ help: `Measure` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
 49 | #[derive(WorthRecipe)]
    |          ^^^^^^^^^^^
    |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 0>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 0, ItemFieldCODE>>`
    |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 19>>`
    = note: required for `Measure` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<ByCode, 5>>`
    = note: required for `Measure` to implement `worth_query_decl::lowering::Probes<ByCode>`
@@ -305,7 +305,7 @@ help: `Measure` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
 49 | #[derive(WorthRecipe)]
    |          ^^^^^^^^^^^
    |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 0>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 0, ItemFieldCODE>>`
    |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 19>>`
    = note: required for `Measure` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<ByCode, 5>>`
    = note: required for `Measure` to implement `worth_query_decl::lowering::Probes<ByCode>`

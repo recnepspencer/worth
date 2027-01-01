@@ -57,6 +57,14 @@ impl Error {
         self.0.inner
     }
 
+    /// The zero-based failing action and its original refusal, if item-local.
+    pub fn batch_item(&self) -> Option<(usize, &Self)> {
+        if let ErrorInner::BatchItem { index, source } = self.inner() {
+            Some((*index, source))
+        } else {
+            None
+        }
+    }
     /// Coarse S8-safe refusal kind from [`Self::spec`].
     pub fn kind(&self) -> RefusalKind {
         self.spec().kind

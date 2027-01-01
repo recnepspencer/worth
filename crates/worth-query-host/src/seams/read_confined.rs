@@ -65,7 +65,7 @@ impl<P, W> RuntimeReadOps<P> for Confined<'_, P, W> {
     {
         self.inner.resolve_side::<S, D>(bytes, role, side)
     }
-    fn runtime_picked<E: WorthEntity, F: NameField, const I: u16>(
+    fn runtime_picked<E: WorthEntity, F: NameField, I>(
         &self,
         row: EntityRef<E>,
         field: FieldRef<E, F, I>,

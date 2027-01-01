@@ -12,7 +12,7 @@ error[E0080]: evaluation panicked: overlaps requires a SpatialBox field
 10 | #[derive(WorthQuery)]
    |          ^^^^^^^^^^ evaluation of `<Rooms as worth_query_decl::lowering::WorthQuery>::QUERY` failed inside this call
    |
-note: inside `ParamDecl::overlaps::<Room, u64, 0>`
+note: inside `ParamDecl::overlaps::<Room, u64, RoomFieldAREA>`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here

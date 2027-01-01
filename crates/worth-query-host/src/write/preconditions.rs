@@ -37,7 +37,7 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     }
 
     #[inline]
-    pub(crate) fn expect_field_inner<E: WorthEntity, T: FieldType, const I: u16>(
+    pub(crate) fn expect_field_inner<E: WorthEntity, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,

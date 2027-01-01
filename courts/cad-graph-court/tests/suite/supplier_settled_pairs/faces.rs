@@ -406,13 +406,13 @@ fn supplier_viewport_hides_private_geometry_and_sensitive_pair_detail() {
                 .len(),
             2
         );
-        let Reduced::Complete(total) = all.fold::<TotalLength>(part).unwrap() else {
+        let Whole::Known(total) = all.fold::<TotalLength>(part).unwrap() else {
             panic!("integrator lost a part");
         };
         assert_eq!(total.total(), Some((2, 4 + i128::from(private_length))));
         assert!(matches!(
             view.fold::<TotalLength>(part).unwrap(),
-            Reduced::Undisclosed
+            Whole::Undisclosed
         ));
         (viewport(&all), viewport(&view))
     };

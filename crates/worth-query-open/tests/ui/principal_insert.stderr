@@ -1,0 +1,5 @@
+error: principal rows need a registered identity. Use place_principal instead of edits(insert)
+ --> crates/worth-query-open/tests/ui/principal_insert.rs:1:66
+  |
+1 | #[worth_query_decl::entity(name = "bank.entry", principal, edits(insert))]
+  |                                                                  ^^^^^^

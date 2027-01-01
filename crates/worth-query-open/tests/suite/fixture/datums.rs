@@ -151,7 +151,7 @@ pub fn seed_drawing(
     let right = d.insert(Face { model, area: 4 })?;
     let parent = d.name_entity(root, "pick.faces", b"root")?.0;
     let target = d.named::<Faces>(root)?;
-    let datum = d.insert(NewDatum { model, target }.build()?)?;
+    let datum = d.insert(NewDatum { model, target })?;
     Ok((model, root, left, right, parent, datum))
 }
 
@@ -205,13 +205,10 @@ pub fn replace_datum_with_anchor(
     target: NamedRef<Faces>,
 ) -> Result<EntityRef<Anchor>, Error> {
     d.delete(datum)?;
-    d.insert(
-        NewAnchor {
-            model,
-            target: Some(target),
-        }
-        .build()?,
-    )
+    d.insert(NewAnchor {
+        model,
+        target: Some(target),
+    })
 }
 
 #[worth_query_host::action(name = "pick.set_usage_target", writes(Usage::TARGET))]
@@ -394,14 +391,11 @@ pub fn edit_picks(d: &mut Draft<'_, Picks, Edit>, batch: PickOps) -> Result<Pick
                 part,
                 target,
             } => {
-                let u = d.insert(
-                    NewUsage {
-                        assembly,
-                        part,
-                        target,
-                    }
-                    .build()?,
-                )?;
+                let u = d.insert(NewUsage {
+                    assembly,
+                    part,
+                    target,
+                })?;
                 out.usages.push(u);
             }
             PickOp::InsertStudy {
@@ -409,14 +403,11 @@ pub fn edit_picks(d: &mut Draft<'_, Picks, Edit>, batch: PickOps) -> Result<Pick
                 part,
                 target,
             } => {
-                let s = d.insert(
-                    NewStudy {
-                        model,
-                        part,
-                        target,
-                    }
-                    .build()?,
-                )?;
+                let s = d.insert(NewStudy {
+                    model,
+                    part,
+                    target,
+                })?;
                 out.studies.push(s);
             }
             PickOp::SetStudyTarget { study, target } => d.set(study, Study::TARGET, target)?,
@@ -449,39 +440,30 @@ pub fn edit_picks(d: &mut Draft<'_, Picks, Edit>, batch: PickOps) -> Result<Pick
                 count,
             } => {
                 for _ in 0..count {
-                    d.insert(NewDatum { model, target }.build()?)?;
+                    d.insert(NewDatum { model, target })?;
                 }
             }
             PickOp::SetupTwoAssemblies { datum, model, root } => {
                 d.delete(datum)?;
                 let target = d.part::<Geometry>().named::<Faces>(root)?;
                 let simulation = d.insert(Model { revision: 3 })?;
-                let study = d.insert(
-                    NewStudy {
-                        model: simulation,
-                        part: model,
-                        target,
-                    }
-                    .build()?,
-                )?;
+                let study = d.insert(NewStudy {
+                    model: simulation,
+                    part: model,
+                    target,
+                })?;
                 let one = d.insert(Model { revision: 1 })?;
                 let two = d.insert(Model { revision: 2 })?;
-                let first = d.insert(
-                    NewUsage {
-                        assembly: one,
-                        part: model,
-                        target,
-                    }
-                    .build()?,
-                )?;
-                let second = d.insert(
-                    NewUsage {
-                        assembly: two,
-                        part: model,
-                        target,
-                    }
-                    .build()?,
-                )?;
+                let first = d.insert(NewUsage {
+                    assembly: one,
+                    part: model,
+                    target,
+                })?;
+                let second = d.insert(NewUsage {
+                    assembly: two,
+                    part: model,
+                    target,
+                })?;
                 out.models.extend([one, two, simulation]);
                 out.usages.extend([first, second]);
                 out.studies.push(study);
@@ -496,16 +478,11 @@ pub fn edit_picks(d: &mut Draft<'_, Picks, Edit>, batch: PickOps) -> Result<Pick
                 let target = d.named::<Faces>(root)?;
                 out.models.push(assembly);
                 for _ in 0..copies {
-                    out.usages.push(
-                        d.insert(
-                            NewUsage {
-                                assembly,
-                                part,
-                                target,
-                            }
-                            .build()?,
-                        )?,
-                    );
+                    out.usages.push(d.insert(NewUsage {
+                        assembly,
+                        part,
+                        target,
+                    })?);
                 }
             }
             PickOp::InsertPartFaceUsage { assembly, key } => {
@@ -516,14 +493,11 @@ pub fn edit_picks(d: &mut Draft<'_, Picks, Edit>, batch: PickOps) -> Result<Pick
                 })?;
                 d.name_entity(face, "pick.faces", key.as_str().as_bytes())?;
                 let target = d.named::<Faces>(face)?;
-                let row = d.insert(
-                    NewUsage {
-                        assembly,
-                        part,
-                        target,
-                    }
-                    .build()?,
-                )?;
+                let row = d.insert(NewUsage {
+                    assembly,
+                    part,
+                    target,
+                })?;
                 out.models.push(part);
                 out.faces.push(face);
                 out.usages.push(row);
@@ -537,7 +511,7 @@ pub fn edit_picks(d: &mut Draft<'_, Picks, Edit>, batch: PickOps) -> Result<Pick
             } => {
                 d.delete(datum)?;
                 let target = Some(d.named::<Faces>(root)?);
-                let anchor = d.insert(NewAnchor { model, target }.build()?)?;
+                let anchor = d.insert(NewAnchor { model, target })?;
                 let other = d.insert(Model { revision: 2 })?;
                 let hidden = d.insert(Face {
                     model: other,

@@ -7,7 +7,7 @@ use worth_query_decl::{BoundedString, EntityId, WorthBinaryValue};
 use worth_query_host::{FreshAuthProof, GrantTarget, RawBytes};
 use worth_query_ops::encode_column;
 use worth_sso::{step_up_challenge, IdentityHome, StepUpAssertion, SubjectId};
-use worth_workshop::{line_ref, StepUpIssuer};
+use worth_workshop::{PoLine, StepUpIssuer};
 
 use super::desk_world::Test;
 use super::passkey_device::Device;
@@ -132,7 +132,7 @@ impl Buyer {
     ) -> Test<FreshAuthProof> {
         let begun = door.post("/auth/stepup/begin", Some(&self.cookie), b"")?;
         let nonce = begun.decode::<CeremonyChallenge>()?.challenge;
-        let target = line_ref(number, line)?.id();
+        let target = PoLine::at((number, line))?.id();
         let coverage = [GrantTarget::Entity(target)];
         let challenge =
             step_up_challenge(&self.subject.principal_key(), &intent, &coverage, &nonce);

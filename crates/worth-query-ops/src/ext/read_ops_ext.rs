@@ -58,7 +58,7 @@ pub trait OpsReadExt<P> {
         D: WorthNameDiscriminator<Role = S::Role>,
         P: Declares<Naming, S> + Declares<Entity, S::Target>;
 
-    fn picked<E: WorthEntity, F: NameField, const I: u16>(
+    fn picked<E: WorthEntity, F: NameField, I>(
         &self,
         row: EntityRef<E>,
         field: FieldRef<E, F, I>,
@@ -206,7 +206,7 @@ macro_rules! impl_ops_read {
                     self.runtime_resolve_stored_side::<S, D>(bytes, role, side)
                 }
 
-                fn picked<E: WorthEntity, F: NameField, const I: u16>(
+                fn picked<E: WorthEntity, F: NameField, I>(
                     &self,
                     row: EntityRef<E>,
                     field: FieldRef<E, F, I>,

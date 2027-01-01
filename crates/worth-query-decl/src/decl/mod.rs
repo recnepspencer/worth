@@ -31,9 +31,9 @@ mod written;
 pub(crate) use ability::check_ability_sets;
 pub use ability::{AbilitySetDecl, WorthAbilities};
 pub use action::{
-    __EmptyAction, ActionDecl, ActionWrite, Composes, Latest, ReadableTarget, Reads, Reviewed,
-    Transition, WorthAction, WorthApprovalCase, WorthEmptyAction, WritableField, Writes,
-    WritesField,
+    __EmptyAction, ActionDecl, ActionWrite, AuthoredField, Batchable, Composes, EditVerb,
+    FieldWriter, Latest, ReadableTarget, Reads, Reviewed, Transition, WorthAction,
+    WorthApprovalCase, WorthEmptyAction, WritableField, Writes, WritesField,
 };
 pub use approval::{ApprovalRule, ApprovalTrigger};
 pub(crate) use branch::{check_branch_rules, protection_for};
@@ -41,7 +41,7 @@ pub use branch::{BranchPattern, BranchRuleDecl, WorthBranch};
 pub use effect::{EffectDecl, WorthEffect};
 pub use emission::{__Emission, Authored, Emitted, KeyDecl, KeyLife};
 pub use entity::{
-    AllOpen, DisclosedWith, EntityDecl, NoKey, OneOfDecl, Openness, OwnerDecl, RowScope,
+    AllOpen, DisclosedWith, EntityDecl, InsertRow, NoKey, OneOfDecl, Openness, OwnerDecl, RowScope,
     UniqueDecl, WorthEntity, WorthOwned, WorthPrincipal,
 };
 pub use expression::ManualCondition;
