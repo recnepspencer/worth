@@ -2842,6 +2842,11 @@ worth_program! {
 }
 ```
 
+A `read` route accepts a listing or an installed `#[read]` with a row
+output. A function read returns a single disclosed row on GET. SSE and
+WebSocket clients follow the same demand through a recorded watch.
+Generated `edits` actions mount with `act`.
+
 Use `Desk::router()?` with `WorthHttpServer::new`. Each whole path
 placeholder supplies one declared query parameter or action input.
 Supply the remaining query parameters as unpadded base64url JSON in
@@ -2865,10 +2870,12 @@ The workshop buyer server decodes a base64url WebAuthn assertion.
 Changing the amount changes the challenge.
 
 A quorum action exposes three POST paths. Send the action input to
-`/plan` for `{digest, review}`. A reviewer sends `{payload, digest}`
+`/plan` for `{digest, review}`. The `review` fields come from the read
+named by `reviewing`. A reviewer sends `{payload, digest}`
 to `/approve`. Send the same envelope to `/execute` to commit. Here
 `payload` is the original request body. The server reconstructs the
-proposal for each request and refuses a changed digest. The home
+proposal and refuses a changed digest. An exact retry of a committed keyed
+execution replays its receipt even when the write changed the review. The home
 records votes. Any worker serving that home can complete the operation.
 
 ### Pin the wire contract and generate clients
@@ -3322,11 +3329,14 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   let observed = answer.explain();
   ```
 
-  Use `session.read(TaskCost { task })?` for the value alone. A refused read
-  also has `explain()`. A foreign key with `inverse = lines` gives the parent
+  Declare `TaskCost` in the program. Pass the same request to `session.read`,
+  `session.explain`, `session.watch` or `world.read`. Use `world.inspect`
+  for callback inspection. A refused read also has `explain()`. A foreign key with `inverse = lines` gives the parent
   cursor a `lines()` method. Use `po.lines().order_by(PoLine::LINE).select::<LineView>()?`
   with a `#[worth_query_decl::view(of = PoLine)]` containing the order field.
-  The host projects all children in a batch. Use `r.fold::<OrderTotal>(first)?`
+  To bound the projection, insert `.page(after, limit)` before `.select`.
+  Start with `None` and resume after the last child entity on the same pin.
+  Use `r.fold::<OrderTotal>(first)?`
   for a declared reader fold on that snapshot. It returns `Whole::Undisclosed`
   when the fold requires a line the reader cannot see.
 - **Lists.** Use `query_all(query)` for all disclosed rows in order.
@@ -4060,8 +4070,9 @@ match live.poll()? {
   discards pending notices without a callback. Use a change stream when the
   display needs to recover from lag. Keep callbacks short and drop the watch
   to unsubscribe.
-- **A computed value.** Open `session.watch(|reader, as_of| ..., wake)?`.
-  Use the supplied reader for all inputs and the supplied time for validity.
+- **A computed value.** Open `let mut watch = session.watch(OrderPage { order })?`
+  and register `watch.on_dirty(wake)?`. For a clock-dependent calculation use
+  `session.watch_sample(|reader, as_of| ..., wake)?` with the supplied time.
   The computation may be retried. Keep it free of side effects. Poll once,
   then schedule a poll on each wake and at the earliest `watch.next_wake()?`.
   WORTH tracks changes to the rows and relations read on each turn, including
@@ -4070,9 +4081,11 @@ match live.poll()? {
   contention. `Live::Refused` replaces it with a refusal and keeps watching.
   Clear the display on `Live::Withdrawn`. For a separate renderer handoff,
   use `let frame = watch.frames()?` and call `frame.accept()?` at delivery.
-  An abandoned frame leaves the answer due.
+  An abandoned frame leaves the answer due. `frame.revision()` reports the
+  last accepted revision of this watch. It reveals no branch commit count.
+  Call `watch.close()` to unsubscribe.
 - **A screen with several sources.** Open `session.frames()?` and
-  schedule polls with `on_dirty` and `next_wake`. Handle withdrawal first.
+  schedule polls with `display.changes().on_dirty(wake)?` and `next_wake`. Handle withdrawal first.
   Read all siblings from the offered pin and call `display.accept(offer)?`.
   Pass a failed question to `display.refuse(offer, error)`. A delivered
   decline clears the offer and its old answer. A transient failure can retry.

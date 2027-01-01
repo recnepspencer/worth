@@ -451,7 +451,7 @@ async function purchase() {
 void purchase();
 "#,
     )?;
-    let tsc = std::process::Command::new("tsc")
+    let tsc = std::process::Command::new(if cfg!(windows) { "tsc.cmd" } else { "tsc" })
         .current_dir(&root)
         .args([
             "--strict",

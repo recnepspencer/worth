@@ -757,8 +757,8 @@ the one an absent branch gives, whatever the tokens say.
 
 ### Show one bundle from one pin
 
-Open one `DisplayFrames` with `session.frames()?`. Register `on_dirty`
-to schedule a poll and arm `next_wake()?` after each turn. It returns the
+Open one `DisplayFrames` with `session.frames()?`. Register
+`display.changes().on_dirty(wake)?` to schedule a poll and arm `next_wake()?` after each turn. It returns the
 earlier of the next grant boundary and the earliest accepted answer deadline.
 Poll immediately after changing branch or purpose.
 
