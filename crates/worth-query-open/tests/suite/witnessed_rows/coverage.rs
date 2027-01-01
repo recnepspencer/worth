@@ -2,7 +2,6 @@
 //! the pairs that could have met and of no others, and of what each of those
 //! was itself waiting for.
 use worth_query_decl::lowering::WitnessedProducer;
-use worth_query_ops::OpsReadExt;
 mod receipts;
 
 use worth_query_decl::lowering::*;
@@ -328,7 +327,7 @@ impl World {
         ];
         let pin = author.pin().unwrap();
         let page = pin
-            .pairs::<ReviewPaths>(worth_query_ops::PairQuery::Right(review))
+            .pairs::<ReviewPaths>(worth_query_host::PairQuery::Right(review))
             .unwrap();
         let rows = page.complete().unwrap();
         let reviewed = [100, 20, 23].map(|pose| {
@@ -379,7 +378,8 @@ fn an_end_keyed_by_two_fields_is_told_only_of_partners_with_both() {
     let pin = world.reader().pin().unwrap();
     // All three share their review, and each names its own inspector.
     let of = |at: usize| {
-        let page = pin.pairs::<Countersign>(worth_query_ops::PairQuery::Right(world.approvals[at]));
+        let page =
+            pin.pairs::<Countersign>(worth_query_host::PairQuery::Right(world.approvals[at]));
         page.unwrap()
     };
     assert_eq!(of(0).complete().unwrap()[0].1.decode().unwrap().grade, 7);
@@ -400,7 +400,7 @@ fn an_undecided_end_tells_what_it_was_itself_waiting_for() {
     let pin = world.reader().pin().unwrap();
     let of = |at: usize| {
         let page = pin
-            .pairs::<ApprovePaths>(worth_query_ops::PairQuery::Left(world.reviewed[at]))
+            .pairs::<ApprovePaths>(worth_query_host::PairQuery::Left(world.reviewed[at]))
             .unwrap();
         let (rows, gaps) = page.into_parts();
         (rows.len(), told(&gaps))
@@ -423,7 +423,7 @@ fn an_undecided_end_the_reader_cannot_see_is_told_of_to_nobody() {
         let pin = session.pin().unwrap();
         [1, 2].map(|at| {
             let page =
-                pin.pairs::<ApprovePaths>(worth_query_ops::PairQuery::Left(world.reviewed[at]));
+                pin.pairs::<ApprovePaths>(worth_query_host::PairQuery::Left(world.reviewed[at]));
             told(&page.unwrap().into_parts().1).len()
         })
     };

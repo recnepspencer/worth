@@ -49,6 +49,47 @@ use neighborhood::neighborhood;
 
 macro_rules! disclosed_reads {
     ($program:ident) => {
+        /// Disclosed pair hits and undecided coverage from this snapshot.
+        pub fn pairs<W: worth_query_decl::lowering::WorthPairProducer>(
+            &self,
+            query: crate::PairQuery<W>,
+        ) -> Result<super::SettledPage<W::Row>, Error>
+        where
+            $program: Declares<worth_query_decl::lowering::PairProducer, W>,
+        {
+            match self.door() {
+                Door::Pin(pin) => pin.paired::<W>(
+                    &super::PairsOf::from_query::<W>(query)?,
+                    &mut Default::default(),
+                ),
+                Door::Reads(c) => c.pairs::<W>(query),
+            }
+        }
+
+        /// One hop of disclosed history, even after the selected row retired.
+        pub fn lineage<T: worth_query_decl::lowering::EmittedEntity>(
+            &self,
+            selection: worth_query_decl::FollowRef<T>,
+        ) -> Result<Option<crate::FollowLineage<T>>, Error>
+        where
+            $program: Declares<Entity, T>,
+        {
+            use worth_query_decl::lowering::EmittedNames;
+            let worth_value::Value::Name(name) = selection.to_value()? else {
+                return Err(Error::undeclared(T::ROW_NAME));
+            };
+            match self.door() {
+                Door::Pin(pin) => pin.lineage(
+                    *name,
+                    pin.pinned()?
+                        .core
+                        .lowered
+                        .typed_scheme::<EmittedNames<T>>()?,
+                ),
+                Door::Reads(c) => c.lineage::<T>(*name),
+            }
+        }
+
         /// Read a followed field and its complete disclosed lineage at this snapshot.
         pub fn followed<
             E,
@@ -57,26 +98,17 @@ macro_rules! disclosed_reads {
         >(
             &self,
             row: EntityRef<E>,
-            field: FieldRef<E, worth_query_decl::Ref<T>, I>,
+            field: FieldRef<E, worth_query_decl::FollowRef<T>, I>,
         ) -> Result<super::Followed<EntityRef<T>>, Error>
         where
             E: worth_query_decl::lowering::Follows<I>,
             $program: Declares<Entity, E> + Declares<Entity, T>,
         {
-            use super::{Followed, Picked};
             let picked = match self.door() {
                 Door::Pin(pin) => pin.picked(row, field),
                 Door::Reads(c) => c.picked(row, field),
             }?;
-            Ok(match picked {
-                Picked::Holder(id) => Followed::Live(id),
-                Picked::Choose(mut candidates) => {
-                    candidates.sort_unstable();
-                    Followed::Broken { candidates }
-                }
-                Picked::Gone => Followed::Retired,
-                Picked::Cleared | Picked::Withheld => Followed::Withheld,
-            })
+            Ok(super::picks::followed(picked))
         }
 
         pub fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {

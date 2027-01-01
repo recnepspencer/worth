@@ -279,6 +279,18 @@ impl<'r, E: WorthEntity> CursorAt<'r, E> {
         }
     }
 
+    pub fn followed<T: worth_query_decl::lowering::EmittedEntity, I>(
+        self,
+        field: FieldRef<E, worth_query_decl::FollowRef<T>, I>,
+    ) -> Answer<crate::Followed<EntityRef<T>>>
+    where
+        E: worth_query_decl::lowering::Follows<I>,
+    {
+        Ok(crate::read::picks::followed(
+            self.source.picked(self.id, field)?,
+        ))
+    }
+
     pub fn follow<T: CursorEntity, I>(
         self,
         field: FieldRef<E, EntityRef<T>, I>,

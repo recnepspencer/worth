@@ -13,7 +13,7 @@ use worth_value::RawBytes;
 use worth_value::Value;
 
 mod follows;
-pub use follows::{EmittedNames, KeyRole, Ref};
+pub use follows::{EmittedNames, FollowRef, KeyRole};
 
 pub enum OwnerKeyed {}
 pub enum SubjectKeyed {}

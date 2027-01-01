@@ -5,11 +5,12 @@ use worth_query_ops::OpsReadExt;
 use worth_query_ops::ReferenceBreach;
 const MODEL: &str = include_str!("../../../../../proofs/lean/relational/ReferenceCohort.lean");
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthKey,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer, WorthRelation,
+    advanced_naming::WorthNameDiscriminator, advanced_naming::WorthNameRole,
+    advanced_naming::WorthNamingScheme, worth_program, BranchAuthorization, EntityRef, RebacPolicy,
+    WorthAction, WorthEntity, WorthKey, WorthProducer, WorthRelation,
 };
 use worth_query_host::{Error, Home};
-use worth_query_open::{NamePlan, RamDisk, RamMedia};
+use worth_query_open::{advanced_naming::NamePlan, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
 #[worth(name = "ledger.book")]

@@ -37,6 +37,53 @@ impl<P: worth_query_decl::lowering::ProgramScope, A> Draft<'_, P, A> {
         self.inner.named::<S>(row)
     }
 
+    /// Replace a broken selection with one of its currently visible candidates.
+    pub fn repair<E, T, I>(
+        &mut self,
+        row: EntityRef<E>,
+        field: worth_query_decl::lowering::FieldRef<E, worth_query_decl::FollowRef<T>, I>,
+        candidate: EntityRef<T>,
+    ) -> Result<(), Error>
+    where
+        E: worth_query_decl::lowering::Follows<I>,
+        T: worth_query_decl::lowering::EmittedEntity,
+        I: super::rows::Settable<E, A>,
+        P: Declares<Entity, E> + Declares<Entity, T>,
+    {
+        use worth_query_decl::lowering::{EmittedNames, FieldType};
+        use worth_value::Value;
+        let layout = self.inner.core.lowered.layout(row.id().table())?;
+        let (standing, _, _) = layout
+            .fields()
+            .get(field.index())
+            .and_then(|f| f.pick())
+            .ok_or_else(|| Error::undeclared(field.name()))?;
+        let cells = self
+            .inner
+            .fields()?
+            .read_slots((row.id().table(), row.id()), &[field.index(), standing])?
+            .ok_or_else(|| Error::not_found_entity(row.id()))?;
+        let invalid = || Error::unsupported(field.name(), "repair requires a broken selection");
+        let [Some(Value::Name(name)), Some(value)] = cells.as_slice() else {
+            return Err(invalid());
+        };
+        if worth_query_decl::NameStanding::from_value(value)?
+            != worth_query_decl::NameStanding::Choose
+        {
+            return Err(invalid());
+        }
+        let scheme = self.inner.core.lowered.typed_scheme::<EmittedNames<T>>()?;
+        let chosen = self
+            .inner
+            .tx
+            .repair_candidate(**name, candidate.id(), scheme)?;
+        self.set(
+            row,
+            field,
+            worth_query_decl::FollowRef::from_value(&Value::name(chosen))?,
+        )
+    }
+
     /// Require this followed field to resolve throughout the owner's scope,
     /// including at publication of this action's settled destination.
     pub fn unbroken<
@@ -45,14 +92,14 @@ impl<P: worth_query_decl::lowering::ProgramScope, A> Draft<'_, P, A> {
         I: worth_query_decl::lowering::FieldMarker + 'static,
     >(
         &mut self,
-        _: worth_query_decl::lowering::FieldRef<E, worth_query_decl::Ref<T>, I>,
+        _: worth_query_decl::lowering::FieldRef<E, worth_query_decl::FollowRef<T>, I>,
         owner: EntityRef<E::Owner>,
     ) -> Result<(), Error>
     where
         E: worth_query_decl::lowering::ClassChild + worth_query_decl::lowering::Follows<I>,
         P: Declares<Entity, E> + Declares<Entity, E::Owner>,
     {
-        self.require_unbroken_inner::<worth_query_decl::lowering::FieldRef<E, worth_query_decl::Ref<T>, I>, _>(owner)
+        self.require_unbroken_inner::<worth_query_decl::lowering::FieldRef<E, worth_query_decl::FollowRef<T>, I>, _>(owner)
     }
 
     #[inline]

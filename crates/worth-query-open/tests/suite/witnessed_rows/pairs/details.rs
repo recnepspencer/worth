@@ -3,7 +3,7 @@
 use super::*;
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::lowering::WitnessedProducer;
-use worth_query_ops::{OpsReadExt, OpsSessionExt, ReadHeadOpsExt};
+use worth_query_ops::{OpsSessionExt, ReadHeadOpsExt};
 
 /// A shop with one pair, and readers of its owners with and without the
 /// right to sensitive fields.
@@ -29,7 +29,7 @@ fn price(session: &Session<Floor>, block: EntityRef<Block>) -> Disclosed<Detaile
     let page = session
         .pin()
         .unwrap()
-        .pairs::<FindNear>(worth_query_ops::PairQuery::Left(block))
+        .pairs::<FindNear>(worth_query_host::PairQuery::Left(block))
         .unwrap();
     let rows = page.complete().unwrap();
     rows[0].1.value(Near::PRICE).unwrap()
@@ -128,7 +128,7 @@ fn every_reader_is_told_exactly_what_lean_tells_it() {
         let page = reader
             .pin()
             .unwrap()
-            .pairs::<FindNear>(worth_query_ops::PairQuery::Left(ids[0]))
+            .pairs::<FindNear>(worth_query_host::PairQuery::Left(ids[0]))
             .unwrap();
         let (rows, gaps) = page.into_parts();
         let payload = rows

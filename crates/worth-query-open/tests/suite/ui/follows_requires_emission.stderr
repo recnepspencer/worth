@@ -1,8 +1,8 @@
 error[E0277]: follows requires `addresses::Book` to be declared emitted
   --> tests/suite/ui/follows_requires_emission.rs:11:17
    |
-11 |     pub target: Ref<Book>,
-   |                 ^^^^^^^^^ unsatisfied trait bound
+11 |     pub target: FollowRef<Book>,
+   |                 ^^^^^^^^^^^^^^^ unsatisfied trait bound
    |
 help: the trait `EmittedEntity` is not implemented for `addresses::Book`
   --> tests/suite/ui/../compile_fences/addresses.rs
@@ -17,11 +17,11 @@ help: the following other types implement trait `EmittedEntity`
 ...
    | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ `Note`
-note: required by a bound in `worth_query_decl::Ref`
+note: required by a bound in `worth_query_decl::FollowRef`
   --> $WORKSPACE/crates/worth-query-decl/src/pending/follows.rs
    |
-   | pub struct Ref<E: EmittedEntity>(NamedRef<EmittedNames<E>>);
-   |                   ^^^^^^^^^^^^^ required by this bound in `Ref`
+   | pub struct FollowRef<E: EmittedEntity>(NamedRef<EmittedNames<E>>);
+   |                         ^^^^^^^^^^^^^ required by this bound in `FollowRef`
    = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: follows requires `addresses::Book` to be declared emitted
@@ -43,7 +43,7 @@ help: the following other types implement trait `EmittedEntity`
 ...
   | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^ `Note`
-  = note: required for `worth_query_decl::Ref<addresses::Book>` to implement `worth_query_decl::__macro::__DerivedFieldMarker`
+  = note: required for `worth_query_decl::FollowRef<addresses::Book>` to implement `worth_query_decl::__macro::__DerivedFieldMarker`
 note: required by a bound in `write_slot`
  --> $WORKSPACE/crates/worth-query-decl/src/field/mod.rs
   |
@@ -73,9 +73,9 @@ help: the following other types implement trait `EmittedEntity`
 ...
   | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^ `Note`
-note: required by a bound in `worth_query_decl::Ref`
+note: required by a bound in `worth_query_decl::FollowRef`
  --> $WORKSPACE/crates/worth-query-decl/src/pending/follows.rs
   |
-  | pub struct Ref<E: EmittedEntity>(NamedRef<EmittedNames<E>>);
-  |                   ^^^^^^^^^^^^^ required by this bound in `Ref`
+  | pub struct FollowRef<E: EmittedEntity>(NamedRef<EmittedNames<E>>);
+  |                         ^^^^^^^^^^^^^ required by this bound in `FollowRef`
   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -7,11 +7,12 @@ use super::fixture::{config, entrant, principal, OWNER};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthEntity,
-    WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer,
+    advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, worth_program,
+    BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthEntity, WorthIndex,
+    WorthProducer,
 };
 use worth_query_host::{Home, Session, MAIN};
-use worth_query_open::{NamePlan, RamDisk, RamMedia};
+use worth_query_open::{advanced_naming::NamePlan, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
 #[worth(name = "document")]

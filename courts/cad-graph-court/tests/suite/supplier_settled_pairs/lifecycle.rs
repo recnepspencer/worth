@@ -4,7 +4,7 @@
 //!    pre-existing witnessed rows on subsequent anchor moves.
 
 use super::*;
-use worth_query_ops::{OpsReadExt, PairQuery};
+use worth_query_host::PairQuery;
 
 #[test]
 fn moving_anchor_across_clusters_preserves_surviving_pair_child_tracking() {

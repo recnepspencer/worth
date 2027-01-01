@@ -59,7 +59,10 @@ impl<P: ProgramScope> Session<P> {
     /// retried and must have no side effects or independent data sources.
     pub fn watch<T: Clone + Eq + 'static>(
         &self,
-        evaluate: impl Fn(&Reads<'_, P, ()>, Timestamp) -> Result<T, Error> + Send + Sync + 'static,
+        evaluate: impl Fn(&Reads<'_, P, worth_query_decl::lowering::Transition>, Timestamp) -> Result<T, Error>
+            + Send
+            + Sync
+            + 'static,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Watch<T>, Error> {
         let mut display = LiveDisplay::new(self.changes()?);
@@ -241,6 +244,7 @@ fn footprint(shown: &Shown<()>, reads: &RecordedReads) -> Result<WatchFootprint,
     let pin = shown.pin().pinned()?;
     let view = pin.origin();
     let mut watch = WatchFootprint::new();
+    let mut areas = std::collections::BTreeMap::<_, Option<worth_relational::Selector>>::new();
     for read in reads.reads() {
         watch = match read {
             Read::Row { row, aspects } => watch.row(view, *row, aspects.clone()),
@@ -265,9 +269,9 @@ fn footprint(shown: &Shown<()>, reads: &RecordedReads) -> Result<WatchFootprint,
                 watch
             }
             Read::Relation { relation } => watch.relation(view, *relation, None)?,
-            Read::Query { table, .. }
+            Read::Group { table, .. }
+            | Read::Query { table, .. }
             | Read::Index { table, .. }
-            | Read::Area { table, .. }
             | Read::Table { table, .. } => {
                 watch = watch.table(*table);
                 for slot in pin.core.lowered.layout(*table)?.field_slots() {
@@ -280,14 +284,47 @@ fn footprint(shown: &Shown<()>, reads: &RecordedReads) -> Result<WatchFootprint,
                 }
                 watch
             }
-            Read::Witness { .. }
-            | Read::Group { .. }
-            | Read::Resolution(..)
-            | Read::HeldName(_)
-            | Read::Coverage { .. }
-            | Read::Pairs { .. }
-            | Read::Asked { .. } => return Ok(WatchFootprint::broad()),
+            Read::Area {
+                table,
+                aspect,
+                partition,
+                corners,
+                ..
+            } => {
+                let selector = worth_relational::Selector::Area {
+                    aspect: *aspect,
+                    partition: (!partition.is_empty()).then(|| partition.clone()),
+                    corners: Box::new(*corners),
+                };
+                areas
+                    .entry(*table)
+                    .and_modify(|prior| {
+                        if prior.as_ref() != Some(&selector) {
+                            *prior = None;
+                        }
+                    })
+                    .or_insert(Some(selector));
+                watch
+            }
+            Read::Pairs { routes, .. } => routes.watch(view, watch, false)?,
+            Read::Coverage {
+                partition, routes, ..
+            } => routes.watch(view, watch, partition.is_none())?,
+            Read::Resolution(..) | Read::HeldName(_) | Read::Lineage(..) => {
+                watch.watch_name(view, read)?
+            }
+            Read::Witness { .. } | Read::Asked { .. } => return Ok(WatchFootprint::broad()),
         };
+    }
+    for (table, selector) in areas {
+        let narrow = !watch.watches_table(table);
+        watch = watch.table(table);
+        for slot in pin.core.lowered.layout(table)?.field_slots() {
+            watch = watch.with(table, slot.aspect());
+        }
+        if narrow && let Some(selector) = selector {
+            watch = watch.select(table, selector);
+        }
     }
     Ok(watch)
 }

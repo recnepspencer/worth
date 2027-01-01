@@ -60,14 +60,14 @@ fn merge_preview_joins_coincident_paths_from_opposite_branches() {
             assert_eq!(paths.len(), 2);
             for end in [survivor, deleted, distant] {
                 assert!(pin
-                    .pairs::<FindNeighbours>(worth_query_ops::PairQuery::Left(end))?
+                    .pairs::<FindNeighbours>(worth_query_host::PairQuery::Left(end))?
                     .complete()
                     .unwrap()
                     .is_empty());
             }
             for end in [source, target] {
                 let (rows, gaps) = pin
-                    .pairs::<FindNeighbours>(worth_query_ops::PairQuery::Left(end))?
+                    .pairs::<FindNeighbours>(worth_query_host::PairQuery::Left(end))?
                     .into_parts();
                 assert_eq!(gaps, []);
                 assert_eq!(rows.len(), 1);
@@ -109,7 +109,7 @@ fn merge_preview_joins_coincident_paths_from_opposite_branches() {
             assert_eq!(paths.iter().map(|row| row.0).collect::<Vec<_>>(), [target]);
             for end in [source, target] {
                 assert!(pin
-                    .pairs::<FindNeighbours>(worth_query_ops::PairQuery::Left(end))?
+                    .pairs::<FindNeighbours>(worth_query_host::PairQuery::Left(end))?
                     .complete()
                     .unwrap()
                     .is_empty());

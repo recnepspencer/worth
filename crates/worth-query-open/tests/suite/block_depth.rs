@@ -7,8 +7,9 @@ use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Scope, ScopeRows,
-    Violation, WorthEntity, WorthNameRole, WorthNamingScheme,
+    advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, worth_program,
+    BranchAuthorization, EntityId, EntityRef, RebacPolicy, Scope, ScopeRows, Violation,
+    WorthEntity,
 };
 use worth_query_host::{Draft, Error, NameSelection, ResolvedName, Session, MAIN};
 use worth_query_open::FsMedia;

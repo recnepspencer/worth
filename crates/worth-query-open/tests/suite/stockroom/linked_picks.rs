@@ -5,9 +5,9 @@ use worth_query_decl::lowering::{
     BranchGateDecl, BranchPolicyDecl, FoldLaw, Whole, WorthBranchPolicy,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, NameStanding, NamedRef, RebacPolicy, ScopeKey,
-    WorthBinaryValue, WorthEntity, WorthFold, WorthNameRole, WorthNamingScheme, WorthReferenceGate,
-    WorthSummary,
+    advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, worth_program,
+    BranchAuthorization, EntityRef, NameStanding, NamedRef, RebacPolicy, ScopeKey,
+    WorthBinaryValue, WorthEntity, WorthFold, WorthReferenceGate, WorthSummary,
 };
 use worth_query_decl::{ReductionLeaf, WorthReduction};
 use worth_query_host::Disclosed;

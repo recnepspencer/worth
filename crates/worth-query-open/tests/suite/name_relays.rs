@@ -14,11 +14,11 @@ use super::fixture::{config, principal, OWNER};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthNameRole,
-    WorthNamingScheme, WorthProducer,
+    advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, worth_program,
+    BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
 };
 use worth_query_host::{Draft, EntityName, Error, Home, NameSelection, ResolvedName};
-use worth_query_open::{NamePlan, ProducerReads, ProducerStop, RamDisk, RamMedia};
+use worth_query_open::{advanced_naming::NamePlan, ProducerReads, ProducerStop, RamDisk, RamMedia};
 
 use worth_query_ops::OpsDraftExt;
 use worth_query_ops::{NameInput, NamingBatch};

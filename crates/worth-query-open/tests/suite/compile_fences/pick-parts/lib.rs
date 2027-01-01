@@ -1,7 +1,9 @@
 #![forbid(unsafe_code)]
 //! Imported declarations for host compile fences and program assembly.
 
-use worth_query_decl::{EntityRef, WorthEntity, WorthNameRole, WorthNamingScheme};
+use worth_query_decl::{
+    advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, EntityRef, WorthEntity,
+};
 
 #[derive(WorthEntity)]
 #[worth(name = "pick.part")]

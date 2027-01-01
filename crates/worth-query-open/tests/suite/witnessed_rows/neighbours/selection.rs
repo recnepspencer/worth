@@ -10,7 +10,7 @@ fn partitioned_join_restricts_both_ends_and_retains_upstream_gaps() {
     let probe = |root| (root, SpatialBox::new([1.; 3], [2.; 3]).unwrap());
     let pin = reader.pin().unwrap();
     let (rows, gaps) = pin
-        .pairs::<FindNeighbours>(worth_query_ops::PairQuery::Window {
+        .pairs::<FindNeighbours>(worth_query_host::PairQuery::Window {
             probe: probe(root),
             clearance: 1.,
         })
@@ -31,7 +31,7 @@ fn partitioned_join_restricts_both_ends_and_retains_upstream_gaps() {
     }]);
     let pin = reader.pin().unwrap();
     let (rows, gaps) = pin
-        .pairs::<FindNeighbours>(worth_query_ops::PairQuery::Window {
+        .pairs::<FindNeighbours>(worth_query_host::PairQuery::Window {
             probe: probe(chain.root),
             clearance: 1.,
         })

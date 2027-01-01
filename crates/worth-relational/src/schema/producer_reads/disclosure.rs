@@ -84,10 +84,10 @@ impl DerivedReads<'_, '_> {
     /// subject. The target must release its presence for linked reads.
     pub(crate) fn name_scope(
         &mut self,
-        link: Option<SchemaAspectId>,
+        link: Option<(EntityId, SchemaAspectId)>,
         scheme: u32,
     ) -> Result<Option<EntityId>, ProducerStop> {
-        let Some(aspect) = link else {
+        let Some((row, aspect)) = link else {
             return self.subject_scope().map(Some);
         };
         let schema = self.schema;
@@ -98,20 +98,19 @@ impl DerivedReads<'_, '_> {
             return Err(self.undisclosed_link());
         };
         let relation = schema.relations().find(|r| {
-            r.from() == self.subject.table()
+            r.from() == row.table()
                 && r.to() == class.owner
                 && r.linked_field() == Some((aspect, false))
         });
         let Some(relation) = relation else {
             return Err(self.undisclosed_link());
         };
-        let cell = self.get(self.subject, aspect)?;
+        let cell = self.get(row, aspect)?;
         let Some([worth_value::Value::Entity(owner)]) = cell.as_deref() else {
             return Ok(None);
         };
         let owner = *owner;
-        if !self.has_edge(self.subject, relation.kind(), owner)? || self.placement(owner)?.is_none()
-        {
+        if !self.has_edge(row, relation.kind(), owner)? || self.placement(owner)?.is_none() {
             return Ok(None);
         }
         Ok(Some(owner))

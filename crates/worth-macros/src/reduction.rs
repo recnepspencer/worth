@@ -32,6 +32,30 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let ident = &input.ident;
     let vis = &input.vis;
     let name = attrs.name("stock.on_hand")?;
+    if let Some(totals) = attrs.take("totals")? {
+        let Value::Partitioned(field, by) = totals.value else {
+            return Err(Error::new(
+                totals.span(),
+                "expected totals(Row::FIELD by owner)",
+            ));
+        };
+        let mut entity = field.clone();
+        entity.segments.pop();
+        entity.segments.pop_punct();
+        if entity.segments.is_empty() {
+            return Err(Error::new(
+                ident.span(),
+                "qualify the total field with its entity",
+            ));
+        }
+        let shorthand = Attrs::parse(
+            &[syn::parse_quote!(#[worth(on = #entity, by = #by, leaf(#field))])],
+            ident.span(),
+        )?;
+        for entry in shorthand.into_entries() {
+            attrs.restore(entry);
+        }
+    }
     let summary = attrs.required("summary", "a reduction")?.path()?.clone();
     let on = attrs.take("on")?.map(|e| e.path().cloned()).transpose()?;
     let by = attrs.take("by")?;

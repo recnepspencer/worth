@@ -6,11 +6,12 @@ mod scale;
 use super::{config, principal, OWNER};
 use worth_query_decl::lowering::WorthProducer;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
-    WorthEntity, WorthGroup, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer,
+    advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, worth_program,
+    BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity,
+    WorthGroup, WorthKey, WorthProducer,
 };
 use worth_query_host::{Draft, Error, Home, InstalledAction, NameSelection, ResolvedName, Session};
-use worth_query_open::{NamePlan, RamDisk, RamMedia};
+use worth_query_open::{advanced_naming::NamePlan, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
 #[worth(name = "stock.order")]

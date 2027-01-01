@@ -71,6 +71,25 @@ impl super::Recording<'_> {
         })
     }
 
+    pub(in crate::read) fn lineage<T: worth_query_decl::lowering::EmittedEntity>(
+        &self,
+        name: worth_value::PersistentNameId,
+    ) -> Result<Option<crate::FollowLineage<T>>, Error> {
+        self.call.read(|| {
+            self.admit(T::ROW_NAME)?;
+            let pin = self.snapshot.pinned()?;
+            let scheme = pin
+                .core
+                .lowered
+                .typed_scheme::<worth_query_decl::lowering::EmittedNames<T>>()?;
+            self.call
+                .evidence
+                .borrow_mut()
+                .observe(pin, RecordedRead::Lineage(name, scheme));
+            self.snapshot.lineage(name, scheme)
+        })
+    }
+
     fn admit_resolution(&self) -> Result<(), Error> {
         match self.reads.fields {
             Some(_) => Err(self.outside("persistent name")),

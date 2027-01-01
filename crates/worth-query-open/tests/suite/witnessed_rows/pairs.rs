@@ -2,7 +2,6 @@
 //! owns them. A test's own loop over every two blocks says which rows those
 //! are; the callbacks record exactly which pairs they were handed.
 
-use worth_query_ops::OpsReadExt;
 mod boundaries;
 mod branches;
 mod deletion;
@@ -23,8 +22,8 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{Draft, Error, GrantTarget, Home, ReadHead, Reads, Session, MAIN};
+use worth_query_host::{Gap, SettledPage};
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
-use worth_query_ops::{Gap, SettledPage};
 
 use super::{APART, DENIED, OWNERS};
 use crate::suite::fixture::{config, entrant, grant, OWNER};
@@ -318,7 +317,7 @@ fn found(c: &Reads<'_, Floor, Found>, asked: &Finding) -> Result<u64, Error> {
         for page in 0..asked.pages {
             let clearance = f64::from(page) * f64::EPSILON;
             let (rows, _) = c
-                .pairs::<FindNear>(worth_query_ops::PairQuery::Within {
+                .pairs::<FindNear>(worth_query_host::PairQuery::Within {
                     end: block,
                     clearance,
                 })?
@@ -328,14 +327,14 @@ fn found(c: &Reads<'_, Floor, Found>, asked: &Finding) -> Result<u64, Error> {
     }
     let clearance = asked.clearance.map(CanonicalF64::to_f64);
     let page = match (asked.of, clearance) {
-        (Some(block), None) => c.pairs::<FindNear>(worth_query_ops::PairQuery::Left(block))?,
+        (Some(block), None) => c.pairs::<FindNear>(worth_query_host::PairQuery::Left(block))?,
         (Some(block), Some(clearance)) => {
-            c.pairs::<FindNear>(worth_query_ops::PairQuery::Within {
+            c.pairs::<FindNear>(worth_query_host::PairQuery::Within {
                 end: block,
                 clearance,
             })?
         }
-        (None, clearance) => c.pairs::<FindNear>(worth_query_ops::PairQuery::Window {
+        (None, clearance) => c.pairs::<FindNear>(worth_query_host::PairQuery::Window {
             probe: asked.within,
             clearance: clearance.unwrap_or(PAD),
         })?,
@@ -506,7 +505,7 @@ fn shown(page: SettledPage<Near>) -> Shown {
 
 fn near(pin: &ReadHead<Floor>, block: EntityRef<Block>) -> Shown {
     shown(
-        pin.pairs::<FindNear>(worth_query_ops::PairQuery::Left(block))
+        pin.pairs::<FindNear>(worth_query_host::PairQuery::Left(block))
             .unwrap(),
     )
 }

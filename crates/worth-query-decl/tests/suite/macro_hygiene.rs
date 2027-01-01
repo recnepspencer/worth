@@ -1,4 +1,5 @@
 //! A declaration-only consumer with a domain result and shadowed prelude.
+use worth_query_decl::advanced_naming::{WorthNameDiscriminator, WorthNameRole, WorthNamingScheme};
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 

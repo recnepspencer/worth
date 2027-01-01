@@ -125,6 +125,26 @@ pub(super) fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
                 value: Value::List(fields),
             });
         }
+        if path.is_ident("totals") {
+            let content;
+            parenthesized!(content in meta.input);
+            let field = content.call(Path::parse_mod_style)?;
+            let keyword: syn::Ident = content.parse()?;
+            if keyword != "by" {
+                return Err(Error::new(
+                    keyword.span(),
+                    "expected totals(Row::FIELD by owner)",
+                ));
+            }
+            let by: syn::Ident = content.parse()?;
+            if !content.is_empty() {
+                return Err(content.error("expected one grouping field"));
+            }
+            return Ok(Entry {
+                path,
+                value: Value::Partitioned(field, by.into()),
+            });
+        }
         if path.is_ident("reasons") {
             let content;
             parenthesized!(content in meta.input);

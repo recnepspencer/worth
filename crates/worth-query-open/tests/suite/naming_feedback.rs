@@ -5,11 +5,12 @@ use crate::suite::fixture::Ordinal;
 use worth_query_decl::lowering::ProgramScope;
 use worth_query_decl::lowering::{Declares, Entity};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
-    WorthEntity, WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer,
+    advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, worth_program,
+    BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity,
+    WorthIndex, WorthProducer,
 };
 use worth_query_host::{Draft, Error, InstalledAction};
-use worth_query_open::{NamePlan, RamDisk, RamMedia};
+use worth_query_open::{advanced_naming::NamePlan, RamDisk, RamMedia};
 #[derive(WorthEntity)]
 #[worth(name = "seesaw.board")]
 pub struct Board {

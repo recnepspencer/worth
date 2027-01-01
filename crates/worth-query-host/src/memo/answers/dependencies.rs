@@ -180,6 +180,11 @@ fn same_direct(
                     return Ok(false);
                 }
             }
+            Read::Lineage(name, scheme) => {
+                if old.lineage_links(*name, *scheme)? != new.lineage_links(*name, *scheme)? {
+                    return Ok(false);
+                }
+            }
             Read::HeldName(id) => {
                 if old.name_of(*id)? != new.name_of(*id)? {
                     return Ok(false);

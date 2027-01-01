@@ -16,7 +16,7 @@ fn spatial_self_join_discloses_each_pair_once_with_fewer_projections() {
         let mut oracle = BTreeMap::new();
         for &id in &ids {
             let (pairs, gaps) = shown(
-                pin.pairs::<FindNear>(worth_query_ops::PairQuery::Within {
+                pin.pairs::<FindNear>(worth_query_host::PairQuery::Within {
                     end: id,
                     clearance: 0.,
                 })
@@ -28,7 +28,7 @@ fn spatial_self_join_discloses_each_pair_once_with_fewer_projections() {
         assert_eq!(oracle.len(), expected);
         let baseline = pin.rows_projected();
         let selected = || {
-            pin.pairs::<FindNear>(worth_query_ops::PairQuery::Window {
+            pin.pairs::<FindNear>(worth_query_host::PairQuery::Window {
                 probe,
                 clearance: 0.,
             })
@@ -43,7 +43,7 @@ fn spatial_self_join_discloses_each_pair_once_with_fewer_projections() {
         assert_eq!(shown(page), (oracle, vec![]));
         assert_eq!(selected().into_parts().0.len(), expected);
         assert!(pin
-            .pairs::<FindNear>(worth_query_ops::PairQuery::Window {
+            .pairs::<FindNear>(worth_query_host::PairQuery::Window {
                 probe,
                 clearance: PAD + 0.1
             })

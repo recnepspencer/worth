@@ -65,9 +65,9 @@ pub use live::{
 pub use query::{Cursor, QueryPage, Ranked};
 pub use read::{
     Answer, ChangeKind, ChildrenOf, CursorAt, CursorEntity, Disclose, DisplayQuestion, EdgeChange,
-    Explained, Followed, JobEnd, JobStanding, JobTicket, OrderedChildren, Read, ReadHead,
-    ReadRefusal, ReadSource, ReadStop, Reads, ReviewedHead, RowChange, Shown, Standing,
-    StandingAnswer, Walk, WorldRead,
+    Explained, FollowLineage, Followed, JobEnd, JobStanding, JobTicket, OrderedChildren, Read,
+    ReadHead, ReadRefusal, ReadSource, ReadStop, Reads, ReviewedHead, RowChange, SettledPage,
+    Shown, Standing, StandingAnswer, Walk, WorldRead,
 };
 pub use session::{
     reveal_intent, Approval, BlobUpload, Conflict, ConflictReview, ConflictSeal, HistoryOperation,
@@ -119,3 +119,5 @@ pub use worth_value::{KeyProvider, KeyVersion, KmsScope, RawBytes, RevealedSecre
 pub use worth_query_decl::Made;
 /// The usual signature of an installed action.
 pub type Done<M = ()> = Result<M, Error>;
+
+pub use worth_query_runtime::{Gap, PairQuery};

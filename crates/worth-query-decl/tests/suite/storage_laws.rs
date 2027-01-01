@@ -7,11 +7,11 @@ use worth_query_decl::lowering::{
     WorthRecord,
 };
 use worth_query_decl::{
-    lowering::IndexDecl, lowering::IndexKind, lowering::NamingSchemeDecl, lowering::OrderDecl,
-    lowering::ProducerDecl, lowering::ProgramParts, lowering::QueryDecl, lowering::RankOrder,
-    lowering::SplitRule, lowering::TypeFingerprint, BoundedString, Counter, Error, ProgramDecl,
-    Scope, ScopeRows, SecretField, Violation, WorthAbilities, WorthEntity, WorthNameRole,
-    WorthRecord,
+    advanced_naming::WorthNameRole, lowering::IndexDecl, lowering::IndexKind,
+    lowering::NamingSchemeDecl, lowering::OrderDecl, lowering::ProducerDecl,
+    lowering::ProgramParts, lowering::QueryDecl, lowering::RankOrder, lowering::SplitRule,
+    lowering::TypeFingerprint, BoundedString, Counter, Error, ProgramDecl, Scope, ScopeRows,
+    SecretField, Violation, WorthAbilities, WorthEntity, WorthRecord,
 };
 
 #[derive(WorthEntity)]

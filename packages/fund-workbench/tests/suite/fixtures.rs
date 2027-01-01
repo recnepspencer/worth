@@ -218,7 +218,7 @@ pub(super) fn hedge(s: &User, m: &Market, number: u64) -> Result<EntityRef<Hedge
     }))?)
 }
 
-pub(super) fn lot_name(s: &User, number: u64) -> Result<worth_query_decl::Ref<PositionLot>> {
+pub(super) fn lot_name(s: &User, number: u64) -> Result<worth_query_decl::FollowRef<PositionLot>> {
     let pin = s.pin()?;
     for row in pin.query(Positions)?.rows() {
         let lot = row.id()?;

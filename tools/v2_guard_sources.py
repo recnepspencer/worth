@@ -107,6 +107,15 @@ def check_source(guard: Findings, name: str, local: str, rel: str, raw: str) -> 
     each(r"\w*_for_test(?:s|ing)?\b", "`*_for_test` items are banned in non-test code")
 
     def declaration_facade(offset: int) -> bool:
+        # Opt-in manual naming is a closed export list in each role facade.
+        naming = {
+            "crates/worth-query-decl/src/lib.rs":
+                "worth_macros::{WorthNameDiscriminator,WorthNameRole,WorthNamingScheme}",
+            "crates/worth-query-open/src/lib.rs": "worth_query_settle::NamePlan",
+        }
+        if rel in naming and code.startswith("pub mod advanced_naming", offset):
+            expected = "pubmodadvanced_naming{pubuse" + naming[rel] + ";}"
+            return "".join(code[offset:].split()).startswith(expected)
         if rel != "crates/worth-query-decl/src/lib.rs":
             return False
         return bool(re.match(r"pub mod lowering;", code[offset:]) or (

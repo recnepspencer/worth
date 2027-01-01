@@ -1,4 +1,4 @@
-use worth_query_decl::{BoundedString, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthEntity};
+use worth_query_decl::{BoundedString, advanced_naming::WorthNameDiscriminator, advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, WorthEntity};
 use worth_query_decl::lowering::{WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthEntity};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]

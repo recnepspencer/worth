@@ -24,6 +24,7 @@ pub enum EmittedEndpoint {
 pub(crate) enum Occurrence {
     Authored(RawBytes),
     Renewable(RawBytes),
+    Native(RawBytes),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -103,6 +104,11 @@ impl WorthBinaryValue for PlannedName {
                 out.write(scheme)?;
                 out.write(key)
             }
+            Self::Birth((scheme, Occurrence::Native(key))) => {
+                out.write_tag_u8(6);
+                out.write(scheme)?;
+                out.write(key)
+            }
             Self::Birth((scheme, Occurrence::Renewable(key))) => {
                 out.write_tag_u8(5);
                 out.write(scheme)?;
@@ -135,6 +141,10 @@ impl WorthBinaryValue for PlannedName {
             0 => Ok(Self::Birth((
                 input.read()?,
                 Occurrence::Authored(input.read()?),
+            ))),
+            6 => Ok(Self::Birth((
+                input.read()?,
+                Occurrence::Native(input.read()?),
             ))),
             5 => Ok(Self::Birth((
                 input.read()?,
@@ -337,6 +347,30 @@ impl DerivedReads<'_, '_> {
             table,
             key,
             PlannedName::Birth((scheme, Occurrence::Authored(occurrence))),
+        )
+    }
+
+    /// An automatic name is tied to the subject and key. It can never
+    /// request another writer's root, so a rank cut can bind it immediately.
+    pub fn emit_native_name(
+        &mut self,
+        table: TableId,
+        key: RawBytes,
+        scheme: u32,
+    ) -> Result<(), ProducerStop> {
+        if !self.schema.disclosed_output(table) {
+            self.emission_failed = true;
+            return Err(ProducerDefect::InvalidEmission.into());
+        }
+        let occurrence = worth_id::derive(
+            worth_id::Domain::Occurrence,
+            &[&self.subject.to_le_bytes(), key.as_bytes()],
+        );
+        let bytes = RawBytes::try_new(occurrence.as_slice()).map_err(|_| ProducerDefect::Codec)?;
+        self.plan(
+            table,
+            key,
+            PlannedName::Birth((scheme, Occurrence::Native(bytes))),
         )
     }
 

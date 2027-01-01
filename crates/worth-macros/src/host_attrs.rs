@@ -137,11 +137,57 @@ pub(crate) fn producer(
     attr: proc_macro::TokenStream,
     item: proc_macro::TokenStream,
 ) -> Result<TokenStream> {
+    if let Ok(decl) = syn::parse::<syn::ItemStruct>(item.clone()) {
+        let args = TokenStream::from(attr);
+        return Ok(quote! {
+            #[derive(::worth_query_decl::WorthReduction)]
+            #[worth(#args)]
+            #decl
+        });
+    }
     let func: ItemFn = syn::parse(item)?;
     let fn_ident = &func.sig.ident;
     let vis = &func.vis;
     let mut attrs = parse_attr_args(attr, fn_ident.span())?;
     let ty_ident = struct_ident(&mut attrs, fn_ident)?;
+    if let Some(mut pair) = attrs.group("pairs")? {
+        let detail = attrs
+            .take("with_detail")?
+            .map(|d| d.path().cloned())
+            .transpose()?;
+        let handler = detail.map_or_else(|| quote!(()), |f| quote!(::std::boxed::Box::new(#f)));
+        for entry in attrs.into_entries() {
+            pair.restore(entry);
+        }
+        let args = pair.into_tokens();
+        let decl = crate::pairs::derive(syn::parse_quote! {
+            #[worth(#args)]
+            #vis struct #ty_ident;
+        })?;
+        return Ok(quote! {
+            #func
+            #vis struct #ty_ident;
+            #decl
+            impl ::worth_query_decl::__macro::WorthDeclaration for #ty_ident {
+                type Kind = ::worth_query_decl::lowering::PairProducer;
+                type Binding = ::worth_query_decl::__macro::HostBound;
+                const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+                    ::worth_query_decl::__macro::ProgramEntry::PairProducer(
+                        <Self as ::worth_query_decl::lowering::WorthPairProducer>::PAIRS
+                    );
+            }
+            impl<P> ::worth_query_open::AutoInstall<P> for #ty_ident
+            where P: ::worth_query_decl::WorthProgram
+                + ::worth_query_decl::lowering::Declares<::worth_query_decl::lowering::PairProducer, Self>
+                + ::worth_query_decl::lowering::Declares<::worth_query_decl::lowering::Settled,
+                    <Self as ::worth_query_decl::lowering::WorthPairProducer>::Row>
+            {
+                fn install(builder: ::worth_query_open::HomeBuilder<P>) -> ::worth_query_open::HomeBuilder<P> {
+                    builder.bind_pair_producer::<Self>(#fn_ident, #handler)
+                }
+            }
+        });
+    }
     let args: Vec<&Type> = func
         .sig
         .inputs

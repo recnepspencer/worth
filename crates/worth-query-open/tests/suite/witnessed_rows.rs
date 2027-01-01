@@ -1,8 +1,7 @@
 //! A clash is settled from three owners' parts and read by whoever may read
 //! all three. To anyone else every door answers as if it never settled.
 
-use worth_query_ops::ReadHeadOpsExt;
-use worth_query_ops::{OpsReadExt, OpsSessionExt};
+use worth_query_ops::{OpsSessionExt, ReadHeadOpsExt};
 mod access_table;
 mod asked;
 mod authored;
@@ -25,12 +24,13 @@ use worth_query_decl::{
     SpatialBox, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthPairProducer,
     WorthSettledRow,
 };
+use worth_query_host::SettledPage;
 use worth_query_host::{
     BranchId, Draft, Error, Frame, GrantTarget, Home, InstalledAction, Pace, ReadHead, Session,
     MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
-use worth_query_ops::{DisclosureFingerprint, LiveSettled, OpsDraftAdvancedExt, SettledPage};
+use worth_query_ops::{DisclosureFingerprint, LiveSettled, OpsDraftAdvancedExt};
 
 use super::fixture::{config, entrant, grant, text, Seen, TextKey};
 use authored::{Chunk, Chunks};
@@ -597,7 +597,7 @@ impl World {
     /// What the reader is shown of the clash by its third part.
     fn clashes(&self, pin: &ReadHead<Yard>) -> Vec<(EntityId, u64)> {
         shown(
-            pin.pairs::<Meet>(worth_query_ops::PairQuery::Right(self.parts[2]))
+            pin.pairs::<Meet>(worth_query_host::PairQuery::Right(self.parts[2]))
                 .unwrap(),
         )
     }

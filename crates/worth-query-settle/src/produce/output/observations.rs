@@ -88,6 +88,12 @@ impl SettlementBindings {
                     .filter(|f| f.row() == input)
                 {
                     let id = layout.aspect_of(field.index())?;
+                    if let Some((standing, _, _)) =
+                        layout.fields().get(field.index()).and_then(|f| f.pick())
+                    {
+                        observations
+                            .push((Observed::Aspect(layout.aspect_of(standing)?), reach(true)));
+                    }
                     let computed = layout
                         .fields()
                         .get(field.index())

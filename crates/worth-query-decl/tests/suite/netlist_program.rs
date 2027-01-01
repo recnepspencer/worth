@@ -6,9 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_query_decl::lowering::{WorthIndex, WorthNameRole, WorthProducer, WorthRelation};
 use worth_query_decl::{
-    lowering::GraphLaw, lowering::IndexKind, worth_program, BlobField, BoundedString,
-    BranchAuthorization, EntityRef, ProgramDecl, RebacPolicy, SpatialBox, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthIndex, WorthNameDiscriminator, WorthNameRole,
+    advanced_naming::WorthNameDiscriminator, advanced_naming::WorthNameRole, lowering::GraphLaw,
+    lowering::IndexKind, worth_program, BlobField, BoundedString, BranchAuthorization, EntityRef,
+    ProgramDecl, RebacPolicy, SpatialBox, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex,
     WorthProducer, WorthRecord,
 };
 

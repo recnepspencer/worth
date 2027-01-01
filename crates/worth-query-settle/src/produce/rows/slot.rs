@@ -17,6 +17,7 @@ pub struct Slot<E: EmittedEntity> {
     address: RawBytes,
     batch: Arc<()>,
     lineage: Option<(u32, Rc<Cell<Donors>>)>,
+    failed: Rc<Cell<Option<worth_relational::ProducerStop>>>,
 }
 
 impl<E: EmittedEntity> Slot<E> {
@@ -25,13 +26,19 @@ impl<E: EmittedEntity> Slot<E> {
         address: RawBytes,
         batch: Arc<()>,
         lineage: Option<(u32, Rc<Cell<Donors>>)>,
+        failed: Rc<Cell<Option<worth_relational::ProducerStop>>>,
     ) -> Self {
         Self {
             key,
             address,
             batch,
             lineage,
+            failed,
         }
+    }
+
+    pub(super) fn is_named(&self) -> bool {
+        self.lineage.is_some()
     }
 
     pub fn key(&self) -> &<E as EmittedEntity>::Key {
@@ -54,12 +61,12 @@ impl<E: EmittedEntity> Slot<E> {
     }
 
     /// Join at least two distinct departing keys into this row.
-    pub fn merged_from<const N: usize>(
+    pub fn merged_from<K: std::borrow::Borrow<<E as EmittedEntity>::Key>>(
         &self,
-        parents: [<E as EmittedEntity>::Key; N],
+        parents: impl IntoIterator<Item = K>,
     ) -> Result<(), ProducerStop> {
         self.assign(|_| {
-            let keys = distinct(&parents, 2)?;
+            let keys = distinct(parents.into_iter().map(|p| p.borrow().encode_key()), 2)?;
             Ok(Box::new(move |reads, key| {
                 reads.emit_merge(E::ENTITY.table(), key, keys)
             }))
@@ -71,7 +78,12 @@ impl<E: EmittedEntity> Slot<E> {
         build: impl FnOnce(u32) -> super::Engine<ApplyName>,
     ) -> Result<(), ProducerStop> {
         let invalid = ProducerStop::defect(ProducerDefect::InvalidEmission);
-        let (scheme, donors) = self.lineage.as_ref().ok_or(invalid)?;
+        let Some((scheme, donors)) = &self.lineage else {
+            if self.failed.get().is_none() {
+                self.failed.set(Some(invalid.0));
+            }
+            return Err(invalid);
+        };
         // Poison first. Catching an invalid or repeated declaration must never
         // turn it back into an implicit birth.
         if !matches!(donors.replace(Donors::Invalid), Donors::Birth) {
@@ -89,6 +101,7 @@ impl<E: EmittedEntity> Clone for Slot<E> {
             self.address.clone(),
             self.batch.clone(),
             self.lineage.clone(),
+            self.failed.clone(),
         )
     }
 }

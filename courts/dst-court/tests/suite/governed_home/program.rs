@@ -9,8 +9,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::{
-    worth_program, BoundedVec, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeKey,
-    ScopeRows, Violation, WorthEntity, WorthNameRole, WorthNamingScheme,
+    advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, worth_program, BoundedVec,
+    BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeKey, ScopeRows, Violation,
+    WorthEntity,
 };
 use worth_query_host::{Draft, EntityName, Error};
 use worth_query_open::MergePosture;
