@@ -45,33 +45,14 @@ pub(super) fn open(disk: &RamDisk) -> Test<(Home<Workshop>, OpenReport)> {
 }
 
 pub(super) fn buyer(home: &Home<Workshop>, name: &str) -> Test<Session<Workshop>> {
-    let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
-    for (i, target) in [
-        GrantTarget::Scope(PurchaseOrder::scope()),
-        GrantTarget::Scope(PoLine::scope()),
-        GrantTarget::Branch(MAIN),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let rights = Rights::of(&[
-            Ability::Enter,
-            Ability::Commit,
-            Ability::Read,
-            Ability::ReadSensitive,
-            Ability::Write,
-            Ability::Fork,
-            Ability::Merge,
-        ]);
-        home.govern(|tx| {
-            tx.grant(&Grant::allow(
-                worth_query_host::grant_named(format!("{name}-{i}").as_bytes()),
-                who,
-                rights,
-                target,
-            ))
-        })?;
-    }
+    #[worth_query_decl::role(
+        name = "workshop.merger",
+        main(Enter, Commit, Read, ReadSensitive, Write, Fork, Merge),
+        PurchaseOrder(Enter, Commit, Read, ReadSensitive, Write, Fork, Merge),
+        PoLine(Enter, Commit, Read, ReadSensitive, Write, Fork, Merge)
+    )]
+    struct Merger;
+    let who = home.enroll(name, Merger)?;
     Ok(home.session(who)?)
 }
 

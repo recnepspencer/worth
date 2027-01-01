@@ -8,6 +8,10 @@ pub use worth_query_decl::{BoundedString, EntityRef, Label};
 use worth_query_host::{Draft, Error, StagedBlobId, Tick, TickSpan};
 use worth_query_ops::{MissedTicks, OpsDraftExt, Temporal};
 
+/// A clerk can work on accounts while sensitive columns stay withheld.
+#[worth_query_decl::role(name = "bank.clerk", main(Enter, Commit), Account(Read, Write))]
+pub struct Clerk;
+
 #[derive(WorthEntity)]
 #[worth(name = "bank.customer", edits(insert), structural)]
 pub struct Customer {

@@ -60,7 +60,9 @@ pub(super) fn changes(w: &World) -> Test {
     w.home.govern(|tx| {
         tx.revoke(
             GrantTarget::Scope(SCOPE),
-            worth_query_host::grant_named(b"view"),
+            worth_query_host::Home::<bank_program::Bank>::role_grant::<bank_program::Clerk>(
+                w.reader, "Account",
+            ),
         )
     })?;
     assert!(w.home.session(w.reader)?.pin()?.view(w.row).is_err());

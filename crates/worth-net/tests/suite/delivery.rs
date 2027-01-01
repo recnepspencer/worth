@@ -183,7 +183,9 @@ fn permission_loss_purges_the_backlog_before_the_terminal_record() -> Test {
                 .govern(|tx| {
                     tx.revoke(
                         GrantTarget::Scope(SCOPE),
-                        worth_query_host::grant_named(b"view"),
+                        worth_query_host::Home::<bank_program::Bank>::role_grant::<
+                            bank_program::Clerk,
+                        >(w.reader, "Account"),
                     )
                 })
                 .map(|_| ())?,
@@ -192,7 +194,9 @@ fn permission_loss_purges_the_backlog_before_the_terminal_record() -> Test {
                 .govern(|tx| {
                     tx.revoke(
                         GrantTarget::Branch(MAIN),
-                        worth_query_host::grant_named(b"enter"),
+                        worth_query_host::Home::<bank_program::Bank>::role_grant::<
+                            bank_program::Clerk,
+                        >(w.reader, "main"),
                     )
                 })
                 .map(|_| ())?,
@@ -258,7 +262,9 @@ fn authority_loss_mid_record_aborts_instead_of_finishing_stale_ciphertext() -> T
                 .govern(|tx| {
                     tx.revoke(
                         GrantTarget::Scope(SCOPE),
-                        worth_query_host::grant_named(b"view"),
+                        worth_query_host::Home::<bank_program::Bank>::role_grant::<
+                            bank_program::Clerk,
+                        >(w.reader, "Account"),
                     )
                 })
                 .map(|_| ())?,
@@ -267,7 +273,9 @@ fn authority_loss_mid_record_aborts_instead_of_finishing_stale_ciphertext() -> T
                 .govern(|tx| {
                     tx.revoke(
                         GrantTarget::Branch(MAIN),
-                        worth_query_host::grant_named(b"enter"),
+                        worth_query_host::Home::<bank_program::Bank>::role_grant::<
+                            bank_program::Clerk,
+                        >(w.reader, "main"),
                     )
                 })
                 .map(|_| ())?,

@@ -18,7 +18,7 @@ use worth_query_decl::{
     RebacPolicy, Rights, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
-    Acted, Confined, Draft, Grant, GrantTarget, Home, Run, Session, SnapshotRead, Standing, MAIN,
+    Acted, Confined, Draft, GrantTarget, Home, Run, Session, SnapshotRead, Standing, MAIN,
 };
 use worth_query_open::{HomeConfig, RamMedia};
 use worth_query_ops::OpsSessionExt;
@@ -40,7 +40,7 @@ pub struct Parcels;
 
 /// An order the relay hands on.
 #[derive(WorthEntity)]
-#[worth(name = "relay.handoff")]
+#[worth(name = "relay.handoff", placed_in = "workshop.orders")]
 pub struct Handoff {
     pub number: u64,
 }
@@ -95,8 +95,7 @@ pub fn create_handoff(
     d: &mut Draft<'_, Relay, CreateHandoff>,
     number: u64,
 ) -> Result<EntityRef<Handoff>, worth_query_host::Error> {
-    d.in_scope(PurchaseOrder::scope())
-        .insert(Handoff { number })
+    d.insert(Handoff { number })
 }
 
 #[worth_query_host::action(
@@ -133,27 +132,21 @@ pub struct ParcelSend {
     pub number: u64,
 }
 
+#[worth_query_decl::part(
+    entities(Parcel, Handoff, Synced),
+    queries(Parcels, Syncs),
+    effects(ParcelSend),
+    questions(Handing),
+    actions(Ship, CreateHandoff, AskSync, Receive)
+)]
+impl Handovers {}
+
 worth_program! {
     pub struct Relay;
     name: "relay",
     version: 1,
     resources: [JobDispatcher<Relay>],
-    declare: [
-        Parcels,
-        Syncs,
-        JobRun,
-        PluginRecord,
-        JobDispatch<ReviewedSync>,
-        ParcelSend,
-        Parcel,
-        Handoff,
-        Synced,
-        Handing,
-        Ship,
-        CreateHandoff,
-        AskSync,
-        Receive,
-    ],
+    parts:[Handovers],records:[JobRun,PluginRecord],effects:[JobDispatch<ReviewedSync>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -180,16 +173,9 @@ impl AdmissionPluginBench for Bench {
     }
 
     fn send(&self, home: &Home<Relay>, number: u64) -> Result<(), worth_query_host::Error> {
-        let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
-        let rights = Rights::of(&[Ability::Enter, Ability::Commit]);
-        home.govern(|tx| {
-            tx.grant(&Grant::allow(
-                worth_query_host::grant_named(b"clerk@main"),
-                clerk,
-                rights,
-                GrantTarget::Branch(MAIN),
-            ))
-        })?;
+        #[worth_query_decl::role(name = "relay.clerk", main(Enter, Commit))]
+        struct Clerk;
+        let clerk = home.enroll("clerk", Clerk)?;
         let shipped = home.session(clerk)?.act(Run::fresh(Ship { number }));
         shipped.and_then(Acted::executed).map(|_| ())
     }
@@ -314,36 +300,20 @@ pub(super) fn install_staged(w: &World, home: &Home<Relay>) -> Test<worth_jobs::
 
 pub(super) fn reviewers(home: &Home<Relay>) -> Test<(Session<Relay>, Session<Relay>)> {
     let g = worth_query_ops::OpsHome::new(home).governance();
-    let buyer = home.govern(|tx| tx.set_principal(b"buyer", true))?.0;
-    let lead = home.govern(|tx| tx.set_principal(b"lead", true))?.0;
-    for (name, who, ability) in [
-        ("buyer", buyer, Ability::Approve),
-        ("lead", lead, Ability::Merge),
-    ] {
-        home.govern(|tx| {
-            tx.grant(&Grant::allow(
-                worth_query_host::grant_named(name.as_bytes()),
-                who,
-                Rights::of(&[
-                    Ability::Read,
-                    Ability::Enter,
-                    Ability::Commit,
-                    Ability::Write,
-                    Ability::Delete,
-                    ability,
-                ]),
-                GrantTarget::Branch(MAIN),
-            ))
-        })?;
-        home.govern(|tx| {
-            tx.grant(&Grant::allow(
-                worth_query_host::grant_named(format!("{name}-orders").as_bytes()),
-                who,
-                Rights::of(&[Ability::Read, Ability::Write]),
-                GrantTarget::Scope(PurchaseOrder::scope()),
-            ))
-        })?;
-    }
+    #[worth_query_decl::role(
+        name = "relay.buyer",
+        main(Read, Enter, Commit, Write, Delete, Approve),
+        Handoff(Read, Write)
+    )]
+    struct Buyer;
+    #[worth_query_decl::role(
+        name = "relay.lead",
+        main(Read, Enter, Commit, Write, Delete, Merge),
+        Handoff(Read, Write)
+    )]
+    struct Lead;
+    let buyer = home.enroll("buyer", Buyer)?;
+    let lead = home.enroll("lead", Lead)?;
     g.protect(MAIN, g.protection(MAIN)?.require_distinct_approver())?;
     let buyer = home.session(buyer)?;
     let lead = home.session(lead)?;

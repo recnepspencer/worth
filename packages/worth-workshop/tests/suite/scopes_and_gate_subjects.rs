@@ -1,10 +1,10 @@
 //! A facade-only parts catalog. Grants and keyed references survive reopening.
 use std::sync::Arc;
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, EntityRef, Landing, RebacPolicy, Rights, ScopeKey,
-    ScopeRows, Timestamp, Violation, WorthBranch, WorthEntity, WorthKey, WorthPolicy,
+    worth_program, BranchAuthorization, EntityRef, Landing, RebacPolicy, ScopeKey, ScopeRows,
+    Timestamp, Violation, WorthBranch, WorthEntity, WorthKey, WorthPolicy,
 };
-use worth_query_host::{Draft, Error, Grant, GrantTarget, Home, HomeId, Run, SnapshotRead, MAIN};
+use worth_query_host::{Draft, Error, Home, HomeId, Run, SnapshotRead};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
@@ -65,10 +65,18 @@ pub struct Ready;
 #[worth(name = "main", policy = Ready)]
 pub struct Main;
 
+#[worth_query_decl::part(
+    entities(Part),
+    actions(InsertParts, MarkIncomplete),
+    branches(Main),
+    policies(Ready)
+)]
+impl Parts {}
+
 worth_program! {
     pub struct Catalog;
     name: "catalog",
-    declare: [Part, InsertParts, MarkIncomplete, Main, Ready],
+    parts:[Parts],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -87,31 +95,24 @@ fn scoped_grants_reopen_and_a_refusal_names_the_exact_part(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let disk = RamDisk::new();
     let home = open(&disk)?;
-    let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
+    #[worth_query_decl::role(
+        name = "catalog.clerk",
+        main(Enter, Commit),
+        Part(Read, Write),
+        commercial(Read, Write),
+        vendor(Read, Write)
+    )]
+    struct Clerk {
+        commercial: ScopeKey,
+        vendor: ScopeKey,
+    }
     let scopes = [
         ScopeKey::DEFAULT,
         ScopeKey::named("commercial"),
         ScopeKey::derived("vendor", b"42"),
     ];
-    home.govern(|tx| {
-        tx.grant(&Grant::allow(
-            worth_query_host::grant_named(b"main"),
-            clerk,
-            Rights::of(&[Ability::Enter, Ability::Commit]),
-            GrantTarget::Branch(MAIN),
-        ))
-    })?;
-    for scope in scopes {
-        let id = worth_query_host::grant_named(&scope.get().to_le_bytes());
-        home.govern(|tx| {
-            tx.grant(&Grant::allow(
-                id,
-                clerk,
-                Rights::of(&[Ability::Read, Ability::Write]),
-                GrantTarget::Scope(scope),
-            ))
-        })?;
-    }
+    let [_, commercial, vendor] = scopes;
+    let clerk = home.enroll("clerk", Clerk { commercial, vendor })?;
     home.session(clerk)?
         .act(Run::fresh(InsertParts {}))?
         .executed()?;

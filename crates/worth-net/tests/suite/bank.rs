@@ -2,8 +2,8 @@ pub use super::keys::{caller, Keys, Test};
 use bank_program::{Account, Bank, Board, EntityRef, RatesHook};
 use std::sync::Arc;
 use worth_net::*;
-use worth_query_decl::{Ability, EntityId, Rights, ScopeKey, Timestamp};
-use worth_query_host::{Grant, GrantTarget, Home, HomeId, MAIN};
+use worth_query_decl::{EntityId, ScopeKey, Timestamp};
+use worth_query_host::{Home, HomeId};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 pub type Server = WorthNetServer<Bank>;
@@ -33,26 +33,8 @@ impl World {
                 .provide(hook)
                 .bind_schedule::<bank_program::RunRates>()
                 .open()?;
-        let reader = home.govern(|tx| tx.set_principal(b"reader", true))?.0;
-        let author = home.govern(|tx| tx.set_principal(b"author", true))?.0;
-        for (who, branch, scope) in [(reader, b"enter", b"view"), (author, b"write", b"edit")] {
-            home.govern(|tx| {
-                tx.grant(&Grant::allow(
-                    worth_query_host::grant_named(branch),
-                    who,
-                    Rights::of(&[Ability::Enter, Ability::Commit]),
-                    GrantTarget::Branch(MAIN),
-                ))
-            })?;
-            home.govern(|tx| {
-                tx.grant(&Grant::allow(
-                    worth_query_host::grant_named(scope),
-                    who,
-                    Rights::of(&[Ability::Read, Ability::Write]),
-                    GrantTarget::Scope(SCOPE),
-                ))
-            })?;
-        }
+        let reader = home.enroll("reader", bank_program::Clerk)?;
+        let author = home.enroll("author", bank_program::Clerk)?;
         let row = insert(&home, author, 50)?;
         Ok(Self {
             home,

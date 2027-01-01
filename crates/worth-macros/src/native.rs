@@ -99,22 +99,23 @@ pub(crate) fn role(
             .iter()
             .find(|f| f.ident.as_ref().is_some_and(|id| target.is_ident(id)))
         {
+            let invalid =
+                || Error::new_spanned(field, "a role target must be ScopeKey or EntityRef<Entity>");
             let syn::Type::Path(path) = &field.ty else {
-                return Err(Error::new_spanned(field, "expected EntityRef<Entity>"));
+                return Err(invalid());
             };
-            let Some(syn::PathSegment {
-                ident,
-                arguments: syn::PathArguments::AngleBracketed(args),
-            }) = path.path.segments.last()
-            else {
-                return Err(Error::new_spanned(field, "expected EntityRef<Entity>"));
-            };
-            if ident != "EntityRef" {
-                return Err(Error::new_spanned(field, "expected EntityRef<Entity>"));
+            let last = path.path.segments.last().ok_or_else(invalid)?;
+            match (&last.arguments, last.ident.to_string().as_str()) {
+                (syn::PathArguments::None, "ScopeKey") => {
+                    quote!(::worth_query_host::GrantTarget::Scope(self.#target))
+                }
+                (syn::PathArguments::AngleBracketed(args), "EntityRef") => {
+                    let entity = &args.args;
+                    bounds.push(quote!(::worth_query_decl::lowering::Declares<::worth_query_decl::lowering::Entity,#entity>));
+                    quote!(::worth_query_host::GrantTarget::Entity(self.#target.id()))
+                }
+                _ => return Err(invalid()),
             }
-            let entity = &args.args;
-            bounds.push(quote!(::worth_query_decl::lowering::Declares<::worth_query_decl::lowering::Entity,#entity>));
-            quote!(::worth_query_host::GrantTarget::Entity(self.#target.id()))
         } else {
             bounds.push(quote!(::worth_query_decl::lowering::Declares<::worth_query_decl::lowering::Entity,#target>));
             quote!(::worth_query_host::GrantTarget::Scope(<#target as ::worth_query_decl::lowering::WorthEntity>::placement_scope().unwrap_or(::worth_query_decl::ScopeKey::DEFAULT)))

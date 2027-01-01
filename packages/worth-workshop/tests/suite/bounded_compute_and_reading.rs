@@ -10,12 +10,12 @@ use std::sync::Arc;
 use worth_query_host::Interruption;
 
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BoundedVec, BranchAuthorization, EntityRef, RebacPolicy,
-    Rights, ScopeKey, Timestamp, WorthEntity,
+    worth_program, BoundedString, BoundedVec, BranchAuthorization, EntityRef, RebacPolicy,
+    Timestamp, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ChargedBytes, Draft, Error, ExecutionBudget, ExecutionStop, Grant, GrantTarget, HomeId,
-    QueryOptions, Run, Session, SnapshotRead, Work, MAIN,
+    Acted, ChargedBytes, Draft, Error, ExecutionBudget, ExecutionStop, HomeId, QueryOptions, Run,
+    Session, SnapshotRead, Work,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
@@ -69,14 +69,19 @@ pub struct Packed;
 #[worth(name = "bench.weight", question = Selection, output = u64, reads(Crate::LABEL), memo = none)]
 pub struct Weight;
 
+#[worth_query_decl::part(
+    entities(Crate),
+    queries(Packed),
+    questions(Weight),
+    actions(Pack, Reweigh)
+)]
+impl Packing {}
+
 worth_program! {
     pub struct Bench;
     name: "bench",
     version: 1,
-
-
-
-    declare: [Packed, Crate, Weight, Pack, Reweigh],
+    parts:[Packing],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -110,26 +115,9 @@ fn packer(max_job: ExecutionBudget, runs: Arc<AtomicU64>) -> Test<Session<Bench>
                 }
             })
             .open()?;
-    let packer = home.govern(|tx| tx.set_principal(b"packer", true))?.0;
-    let data = Rights::of(&[Ability::Read, Ability::Write]);
-    let branch = Rights::of(&[Ability::Enter, Ability::Commit]);
-    let scope = GrantTarget::Scope(ScopeKey::DEFAULT);
-    home.govern(|tx| {
-        tx.grant(&Grant::allow(
-            worth_query_host::grant_named(b"packer"),
-            packer,
-            data,
-            scope,
-        ))
-    })?;
-    home.govern(|tx| {
-        tx.grant(&Grant::allow(
-            worth_query_host::grant_named(b"packer@main"),
-            packer,
-            branch,
-            GrantTarget::Branch(MAIN),
-        ))
-    })?;
+    #[worth_query_decl::role(name = "bench.packer", main(Enter, Commit), Crate(Read, Write))]
+    struct Packer;
+    let packer = home.enroll("packer", Packer)?;
     Ok(home.session(packer)?)
 }
 
