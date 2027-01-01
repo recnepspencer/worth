@@ -23,3 +23,17 @@ note: required by a bound in `Slot::<E>::merged_from`
   |
   |     pub fn merged_from<K: std::borrow::Borrow<<E as EmittedEntity>::Key>>(
   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Slot::<E>::merged_from`
+
+error[E0308]: mismatched types
+ --> tests/suite/ui/donor_key.rs:8:27
+  |
+8 |     let _ = row.kept_from(7_u64);
+  |                 --------- ^^^^^ expected `Number`, found `u64`
+  |                 |
+  |                 arguments to this method are incorrect
+  |
+note: method defined here
+ --> $WORKSPACE/crates/worth-query-settle/src/produce/rows/slot.rs
+  |
+  |     pub fn kept_from(&self, keeper: <E as EmittedEntity>::Key) -> Result<(), ProducerStop> {
+  |            ^^^^^^^^^

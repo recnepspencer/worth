@@ -16,8 +16,8 @@ pub use bound::{RuleBinding, RuleCheck, WorthBoundChangeRule, WorthBoundInvarian
 pub use changes::{Delta, LinkChange, LinkDelta, RuleChanges, Watch, WorthRule};
 pub use follow::{EdgeDirection, Follow, FollowDecl, FollowHop, FollowPath, MAX_FOLLOW_HOPS};
 pub use gate::{
-    BranchGateDecl, Follows, Landing, LoweredGate, PolicyGate, RefMove, WorthGate,
-    WorthReferenceGate,
+    AllFollows, BranchGateDecl, Follows, Landing, LoweredGate, PolicyGate, RefMove, ReferenceScope,
+    WorthGate, WorthReferenceGate,
 };
 pub use policy::{BranchPolicyDecl, WorthBranchPolicy};
 pub use projected::{Projected, ProjectedRow};

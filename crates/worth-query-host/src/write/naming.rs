@@ -84,6 +84,16 @@ impl<P: worth_query_decl::lowering::ProgramScope, A> Draft<'_, P, A> {
         )
     }
 
+    /// Require every `#[worth(follows)]` field in this owner's partition
+    /// to resolve, both now and at publication of the settled destination.
+    /// Use `AllFollows` in a branch policy to enforce this on every ref move.
+    pub fn require_all_unbroken<O: WorthEntity>(&mut self, owner: EntityRef<O>) -> Result<(), Error>
+    where
+        P: Declares<Entity, O>,
+    {
+        self.require_unbroken_inner::<worth_query_decl::AllFollows, _>(owner)
+    }
+
     /// Require this followed field to resolve throughout the owner's scope,
     /// including at publication of this action's settled destination.
     pub fn unbroken<

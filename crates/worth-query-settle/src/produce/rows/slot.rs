@@ -1,9 +1,10 @@
 //! A pending address and its optional explicit lineage, local to this emission.
 use super::{
-    codec, distinct, ApplyName, Cell, EmittedEntity, Endpoint, ProducerDefect, ProducerStop,
-    RawBytes, Rc, Target, WorthKey,
+    codec, distinct, ApplyName, Cell, EmittedEntity, Endpoint, NamePlan, ProducerDefect,
+    ProducerStop, RawBytes, Rc, Target, WorthKey,
 };
 use std::sync::Arc;
+use worth_query_decl::lowering::EmittedNames;
 
 pub(super) enum Donors {
     Birth,
@@ -71,6 +72,34 @@ impl<E: EmittedEntity> Slot<E> {
                 reads.emit_merge(E::ENTITY.table(), key, keys)
             }))
         })
+    }
+
+    /// Move the keeper to this new key. Omitted pieces retire independently.
+    pub fn kept_from(&self, keeper: <E as EmittedEntity>::Key) -> Result<(), ProducerStop> {
+        self.merge_keeping(keeper, &[])
+    }
+
+    /// Continue the keeper's name. Only the listed departing keys redirect
+    /// to it. The keeper may stay in place when it absorbs another row.
+    pub fn merge_keeping(
+        &self,
+        keeper: <E as EmittedEntity>::Key,
+        absorbed: &[<E as EmittedEntity>::Key],
+    ) -> Result<(), ProducerStop> {
+        self.assign(|_| {
+            if absorbed.is_empty() && keeper == self.key {
+                return Err(ProducerDefect::InvalidEmission.into());
+            }
+            Ok(NamePlan::<E>::keeping(keeper, absorbed)?.apply)
+        })
+    }
+
+    /// Give a root a stable occurrence, unique within its scheme and disclosure
+    /// scope. Repeat it from the first birth to restore after omission, even
+    /// under a new key. Consumed roots start a new life. To restore a split
+    /// child instead, repeat its original key and [`Self::split_from`].
+    pub fn renewable_birth(&self, occurrence: &impl WorthKey) -> Result<(), ProducerStop> {
+        self.assign(|_| Ok(NamePlan::<E>::renewable_birth::<EmittedNames<E>>(occurrence).apply))
     }
 
     fn assign(
