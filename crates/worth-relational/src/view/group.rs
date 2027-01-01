@@ -88,6 +88,32 @@ impl ReadView {
         aspect: worth_id::SchemaAspectId,
         key: &[u8],
     ) -> Result<(), Error> {
+        if self.deadlines.is_none()
+            || !self
+                .schema
+                .deadlines()
+                .contains_key(&self.schema.aspect(aspect)?.table())
+        {
+            return Ok(());
+        }
+        let slot = self.schema.group_slot(aspect)?;
+        // A replay has only the logical address. Recheck disclosure before
+        // collecting any deadline from independently placed members.
+        if self.schema.reduction(aspect)?.reference_owner.is_some()
+            && (!self.exists(owner)? || !self.members_visible(self, slot, aspect, owner, key)?)
+        {
+            return Ok(());
+        }
+        self.disclosed_group_deadlines(slot, owner, aspect, key)
+    }
+
+    fn disclosed_group_deadlines(
+        &self,
+        slot: usize,
+        owner: EntityId,
+        aspect: worth_id::SchemaAspectId,
+        key: &[u8],
+    ) -> Result<(), Error> {
         let Some(display) = &self.deadlines else {
             return Ok(());
         };
@@ -99,10 +125,6 @@ impl ReadView {
         if plan.reference_owner.is_some() {
             // Equal totals may have different contributors. Only the group
             // address belongs in the memo, so rediscover current members.
-            let slot = self.schema.group_slot(aspect)?;
-            if !self.exists(owner)? || !self.members_visible(self, slot, aspect, owner, key)? {
-                return Ok(());
-            }
             let selected = Self {
                 deadline_sources: None,
                 ..self.share()
@@ -128,7 +150,6 @@ impl ReadView {
                 .observes_sources(rights, at.row(), plan.sources.iter().chain([&deadline]))
         })?;
         if visible {
-            let slot = self.schema.group_slot(aspect)?;
             let first = |after| {
                 self.selected
                     .snapshot
@@ -167,16 +188,27 @@ impl ReadView {
         key: &[u8],
     ) -> Result<bool, Error> {
         let slot = self.schema.group_slot(aspect)?;
-        let compare = |view: &Self| -> Result<Option<Vec<u8>>, Error> {
-            if !view.exists(owner)? || !view.members_visible(view, slot, aspect, owner, key)? {
+        let compare = |view: &Self| -> Result<Option<_>, Error> {
+            // Both heads use the same instant. Keep comparison reads out of
+            // the caller's deadline bounds and recorded memo sources.
+            let selected = Self {
+                deadline_sources: None,
+                ..view.for_display(self.audience.at())
+            };
+            if !selected.exists(owner)? || !view.members_visible(view, slot, aspect, owner, key)? {
                 return Ok(None);
             }
-            Ok(Some(view.selected.snapshot.indexes.reduction(
-                &view.schema,
-                slot,
-                owner,
-                key,
-            )?))
+            let bytes = view
+                .selected
+                .snapshot
+                .indexes
+                .reduction(&view.schema, slot, owner, key)?;
+            selected.disclosed_group_deadlines(slot, owner, aspect, key)?;
+            Ok(Some((
+                bytes,
+                selected.valid_until()?,
+                selected.next_deadline()?,
+            )))
         };
         Ok(compare(old)? == compare(self)?)
     }
