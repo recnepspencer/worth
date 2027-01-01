@@ -17,8 +17,11 @@ fn during_last_sync(build: impl Fn(&World) -> Test<Vec<u8>>) -> Test {
     let reply = exchange(&w, &build(&w)?, 404)?;
     assert_eq!(disk.crashes(), 1);
     let problem: serde_json::Value = serde_json::from_slice(split(&reply)?.1)?;
-    assert_eq!(problem["code"], "NOT_AVAILABLE");
-    assert_eq!(problem["status"], 404);
+    assert_eq!(
+        problem.get("code"),
+        Some(&serde_json::json!("NOT_AVAILABLE"))
+    );
+    assert_eq!(problem.get("status"), Some(&serde_json::json!(404)));
     assert!(problem.get("say").is_none());
     Ok(())
 }
