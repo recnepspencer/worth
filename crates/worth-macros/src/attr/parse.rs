@@ -167,6 +167,23 @@ pub(super) fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
                 value: Value::List(entries),
             });
         }
+        if path.is_ident("gates") {
+            // Gate types can have generic arguments, unlike nested attribute keys.
+            let content;
+            parenthesized!(content in meta.input);
+            let gates = content.parse_terminated(Path::parse, Token![,])?;
+            let entries = gates
+                .into_iter()
+                .map(|path| Entry {
+                    path,
+                    value: Value::Flag,
+                })
+                .collect();
+            return Ok(Entry {
+                path,
+                value: Value::List(entries),
+            });
+        }
         if path.is_ident("reasons") {
             let content;
             parenthesized!(content in meta.input);

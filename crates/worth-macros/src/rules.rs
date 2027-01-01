@@ -312,7 +312,13 @@ pub(crate) fn attr_gate(
     let reasons = parse_string_list(attrs.take("reasons")?)?;
     let follows = parse_follows(attrs.take("follows")?)?;
     let ty = struct_ident(&mut attrs, fn_ident)?;
-    attrs.finish("name, on, scope, reasons(..), follows(..), as")?;
+    let bypass = if let Some(entry) = attrs.take("bypassable_by")? {
+        let ability = crate::ability_expr::domain_id(entry.path()?)?;
+        quote!(.bypassable_by(#ability))
+    } else {
+        TokenStream::new()
+    };
+    attrs.finish("name, on, scope, reasons(..), follows(..), bypassable_by, as")?;
     let call = match func.sig.inputs.len() {
         2 => quote!(#fn_ident(landing, rows)),
         3 => quote!(#fn_ident(landing, scope, rows)),
@@ -346,7 +352,7 @@ pub(crate) fn attr_gate(
         }
         impl ::worth_query_decl::lowering::PolicyGate for #ty {
             const GATE: ::worth_query_decl::lowering::BranchGateDecl =
-                ::worth_query_decl::lowering::BranchGateDecl::of::<Self>();
+                ::worth_query_decl::lowering::BranchGateDecl::of::<Self>() #bypass;
         }
     })
 }

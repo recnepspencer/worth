@@ -46,12 +46,15 @@ pub(crate) fn ability(path: &Path) -> Result<TokenStream> {
 /// The identity of `path`, a `#[derive(WorthAbilities)]` variant, as a
 /// constant expression; a built-in ability is refused.
 pub(crate) fn domain_id(path: &Path) -> Result<TokenStream> {
-    let segments: Vec<&Ident> = path.segments.iter().map(|s| &s.ident).collect();
-    match segments.as_slice() {
-        [_] => Err(Error::new_spanned(path, "a capability field is gated by a domain ability: name a #[derive(WorthAbilities)] variant such as `AcmeAbility::SeeSalary`")),
-        [qualifier, _] if *qualifier == "Ability" => Err(Error::new_spanned(path, "a capability field is gated by a domain ability, not a built-in one: name a #[derive(WorthAbilities)] variant such as `AcmeAbility::SeeSalary`")),
-        _ => Ok(quote!((#path).id())),
+    if path.segments.len() == 1
+        || (path.segments.len() == 2 && path.segments.first().is_some_and(|s| s.ident == "Ability"))
+    {
+        return Err(Error::new_spanned(
+            path,
+            "expected a domain ability from #[derive(WorthAbilities)] such as `AcmeAbility::Override`",
+        ));
     }
+    Ok(quote!((#path).id()))
 }
 
 /// The rights holding `paths`, as a constant expression.

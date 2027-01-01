@@ -1,0 +1,5 @@
+error: expected a domain ability from #[derive(WorthAbilities)] such as `AcmeAbility::Override`
+ --> tests/suite/ui/gate_bypass_with_builtin_ability.rs:9:57
+  |
+9 | #[gate(name = "shop.priced", on = Item, bypassable_by = Ability::Write)]
+  |                                                         ^^^^^^^^^^^^^^
