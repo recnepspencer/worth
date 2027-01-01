@@ -16,6 +16,12 @@
             "worth_query_host",
             "Work",
             "byte_ceiling"
+          ],
+          [
+            "worth",
+            "prelude",
+            "Work",
+            "byte_ceiling"
           ]
         ]
       },

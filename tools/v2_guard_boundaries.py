@@ -4,6 +4,8 @@ from __future__ import annotations
 import pathlib
 import tomllib
 
+from v2_guard_rules import CORE, USERLAND_FACADE
+
 HOST, OPEN, OPS, RUNTIME = (
     "worth-query-" + role for role in ("host", "open", "ops", "runtime")
 )
@@ -67,6 +69,21 @@ def check(guard, root, members):
             if "path" in dep:
                 base = root if dep.get("workspace") else path.parent
                 paths.append(base / dep["path"] / "Cargo.toml")
+
+    # Stop at the public entry point. A local adapter cannot smuggle in a
+    # second platform dependency. CAD also exercises the lower kernel directly.
+    public_graph = {**graph, **{name: (set(), set()) for name in USERLAND_FACADE}}
+    for member in members:
+        if not (member.startswith("packages/") or member == "courts/cad-graph-court"):
+            continue
+        name = pathlib.Path(member).name
+        forbidden = CORE.keys() - USERLAND_FACADE
+        if name == "cad-graph-court":
+            forbidden = {n for n in forbidden if n.startswith("worth-query-")} | {
+                "worth-macros", "worth-http", "worth-jobs", "worth-sso", "worth-net", "worth-devtools"
+            }
+        for dep in sorted(forbidden & reachable(public_graph, name)):
+            guard.error(name, f"application reaches {dep} outside worth")
 
     runtime_callers = load_runtime_callers(root)
     for name, (prod, dev) in sorted(graph.items()):

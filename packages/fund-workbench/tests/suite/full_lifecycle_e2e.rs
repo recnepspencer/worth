@@ -3,11 +3,9 @@ use super::{
     fixtures::*,
 };
 use fund_workbench::*;
-use worth_jobs::ReadPin;
-use worth_query_decl::{EntityRef, Label, Reply};
-use worth_query_host::{Followed, Whole};
-use worth_query_host::{Home, LandingOutcome, ReadHead, ReviewTarget, Standing};
-use worth_query_ops::{CancellationSource, OpsHome, OpsReadinessExt, ReadHeadOpsExt};
+use worth::ops::{CancellationSource, OpsHome, OpsReadinessExt, ReadHeadOpsExt};
+use worth::prelude::*;
+use worth::worker::ReadPin;
 
 fn consolidate(s: &User, m: &Market, t: EntityRef<Trade>) -> Result {
     let original = lot_name(s, 7)?;
@@ -123,7 +121,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
     consolidate(&desk, &m, t)?;
     assert_eq!(
         risk.watch(FundReadiness { portfolio })?.poll()?,
-        worth_query_host::Live::Value(5800)
+        Live::Value(5800)
     );
     let mut custody = Custody::open(&home, &mut None)?;
     let (run, id, frame) = custody.dispatch(&risk, &worker, scenario(&risk, &m, 10_000, 300)?)?;
@@ -131,7 +129,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
     for actor in [broker, vendor] {
         assert!(matches!(
             custody.jobs.status(&actor, id),
-            Err(worth_jobs::Error::UnknownJob)
+            Err(worth::worker::Error::UnknownJob)
         ));
         assert!(matches!(
             actor.pin()?.reduction::<DeskNav>(m.desk)?,
@@ -182,7 +180,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
         dated_order(&desk, m.buyer, 100 + n, 10, "January fill")?;
     }
     let january = desk.pin()?.reduction::<DeskNav>(m.buyer)?;
-    assert!(matches!(january,worth_query_host::Whole::Known(sum) if sum.total()==Some((500,5000))));
+    assert!(matches!(january,Whole::Known(sum) if sum.total()==Some((500,5000))));
     let readiness = desk.branches().approval_readiness(plan.proposal()?)?;
     let approvals = readiness.details();
     let [(_, votes)] = approvals.approvals.as_slice() else {

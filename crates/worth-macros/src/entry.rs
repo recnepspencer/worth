@@ -1,9 +1,81 @@
 use proc_macro::TokenStream;
+use proc_macro2::{Group, TokenTree};
 use quote::quote;
 use syn::DeriveInput;
 
 pub(crate) fn emit(result: syn::Result<proc_macro2::TokenStream>) -> TokenStream {
-    result.unwrap_or_else(syn::Error::into_compile_error).into()
+    let tokens = result.unwrap_or_else(syn::Error::into_compile_error);
+    // Only the platform and its kernel courts compile against the lower crates.
+    // Cargo gives a trybuild fixture its owning package's name plus "-tests".
+    let package = std::env::var("CARGO_PKG_NAME").unwrap_or_default();
+    match package.strip_suffix("-tests").unwrap_or(&package) {
+        "worth-macros"
+        | "worth-query-decl"
+        | "worth-query-settle"
+        | "worth-query-runtime"
+        | "worth-query-host"
+        | "worth-query-open"
+        | "worth-query-ops"
+        | "worth-http"
+        | "worth-net"
+        | "worth-jobs"
+        | "worth-sso"
+        | "worth-devtools"
+        | "dst-court"
+        | "composed-program-court"
+        | "signal-perf-court"
+        | "part-model"
+        | "part-assembly"
+        | "cad-model"
+        | "cad-assembly"
+        | "pick-parts" => tokens.into(),
+        _ => qualify(tokens).into(),
+    }
+}
+
+// Keep spans (including quote_spanned! field diagnostics) and literal contents intact.
+// Only crate paths have the leading double colon used by our emitters.
+fn qualify(tokens: proc_macro2::TokenStream) -> proc_macro2::TokenStream {
+    let mut out = proc_macro2::TokenStream::new();
+    let mut colons = 0;
+    let mut private = false;
+    for token in tokens {
+        let in_private = private;
+        if let TokenTree::Ident(id) = &token {
+            private = id == "__private";
+        }
+        match token {
+            TokenTree::Group(group) => {
+                let mut nested = Group::new(group.delimiter(), qualify(group.stream()));
+                nested.set_span(group.span());
+                out.extend([TokenTree::Group(nested)]);
+            }
+            TokenTree::Ident(id)
+                if !in_private
+                    && colons >= 2
+                    && matches!(
+                        id.to_string().as_str(),
+                        "worth_query_decl"
+                            | "worth_query_host"
+                            | "worth_query_open"
+                            | "worth_http"
+                            | "worth_jobs"
+                    ) =>
+            {
+                out.extend(quote!(worth::__private::#id));
+            }
+            TokenTree::Punct(ref p) if p.as_char() == ':' => {
+                colons += 1;
+                out.extend([token]);
+                continue;
+            }
+            TokenTree::Ident(_) | TokenTree::Punct(_) | TokenTree::Literal(_) => {
+                out.extend([token])
+            }
+        }
+        colons = 0;
+    }
+    out
 }
 
 pub(crate) fn plain(

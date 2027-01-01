@@ -11,7 +11,7 @@ pub const MAX_BUCKETS: u32 = 340;
 /// One bucket of the simulated losses, sorted from the largest gain to the
 /// largest loss and cut into nearly equal shares. `(horizon_days,
 /// quantile_bucket)` is its key.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, worth::prelude::WorthBinaryValue)]
 #[worth(name = "fund.varscenarioslice")]
 pub struct VarScenarioSlice {
     pub horizon_days: u32,

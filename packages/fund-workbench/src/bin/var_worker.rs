@@ -1,10 +1,10 @@
 //! Feed the private pipe from serve_var. Both lanes ask the same VarRun.
 #![forbid(unsafe_code)]
 use fund_workbench::{compute_monte_carlo_var, AdmissionError, Calibration, ComputeVarJob};
-use worth_query_ops::{decode_admitted, DecodeBudget};
+use worth::ops::{decode_admitted, DecodeBudget};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    worth_jobs::serve::<ComputeVarJob>(|job| {
+    worth::worker::serve::<ComputeVarJob>(|job| {
         let [input] = job.inputs() else {
             return Err("expected one calibration".into());
         };

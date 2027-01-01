@@ -1,23 +1,19 @@
 //! Shared application declarations for the two transport suites.
 #![forbid(unsafe_code)]
-use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, SecretField, WorthBinaryValue, WorthEffect,
-    WorthEntity,
-};
-pub use worth_query_decl::{BoundedString, EntityRef, Label};
-use worth_query_host::{Answer, Draft, Error, Reads, StagedBlobId, Tick, TickSpan};
-use worth_query_ops::{MissedTicks, OpsDraftExt, Temporal};
+use worth::ops::{MissedTicks, OpsDraftExt, Temporal};
+use worth::prelude::*;
+pub use worth::prelude::{BoundedString, EntityRef, Label};
 
 /// A clerk can work on accounts while sensitive columns stay withheld.
-#[worth_query_decl::role(name = "bank.clerk", main(Enter, Commit), Account(Read, Write))]
+#[role(name = "bank.clerk", main(Enter, Commit), Account(Read, Write))]
 pub struct Clerk;
 
-#[worth_query_decl::entity(name = "bank.customer", edits(insert), structural)]
+#[entity(name = "bank.customer", edits(insert), structural)]
 pub struct Customer {
     pub number: i64,
 }
 
-#[worth_query_decl::entity(
+#[entity(
     name = "bank.account",
     edits(insert, delete, set(balance, note, tax, region))
 )]
@@ -31,12 +27,12 @@ pub struct Account {
     pub tax: i64,
 }
 
-#[worth_query_host::read(program = Bank, name = "bank.account_balance")]
+#[read(program = Bank, name = "bank.account_balance")]
 pub fn account_balance(r: &Reads, account: EntityRef<Account>) -> Answer<i64> {
     r.at(account).balance()
 }
 
-#[derive(worth_query_decl::WorthRelation)]
+#[derive(WorthRelation)]
 #[worth(name = "bank.backed_by",edits(link,unlink), from = Account, to = Account)]
 pub struct BackedBy;
 
@@ -48,7 +44,7 @@ pub struct Document {
 #[derive(WorthEntity)]
 #[worth(name = "bank.attachment", edits(insert, delete))]
 pub struct Attachment {
-    pub file: Option<worth_query_decl::BlobField<Document>>,
+    pub file: Option<BlobField<Document>>,
 }
 
 /// Optional target account + delta for scheduled rate updates.
@@ -77,10 +73,10 @@ pub struct RatesHook {
     pub pause_on_call: RatesPauseGate,
 }
 
-#[worth_query_decl::listing(name="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
+#[listing(name="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
 pub struct Board;
 
-#[worth_query_decl::listing(name="bank.minimum",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
+#[listing(name="bank.minimum",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
 pub struct Minimum {
     #[worth(on=balance,cmp=">=")]
     pub amount: i64,
@@ -104,7 +100,7 @@ pub struct Statement {
     pub detail: Label<16384>,
 }
 
-#[worth_query_decl::listing(name="bank.statements",from=Statement,public,limit=2)]
+#[listing(name="bank.statements",from=Statement,public,limit=2)]
 pub struct Statements;
 
 /// A safe deposit box: its combination is sealed, and revealed only to a
@@ -115,13 +111,13 @@ pub struct Safe {
     pub combination: Option<SecretField<BoundedString<64>>>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, worth_query_decl::WorthAbilities)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(name = "bank.operations")]
 pub enum Operations {
     Replicate,
 }
 
-#[worth_query_decl::part(
+#[part(
     entities(Customer, Account, Statement, Attachment, Safe),
     relations(BackedBy),
     effects(AlertOne, AlertTwo),
@@ -130,7 +126,7 @@ pub enum Operations {
     abilities(Operations)
 )]
 impl Banking {
-    #[worth_query_host::action(name = "bank.attach_blob", writes(Attachment::FILE))]
+    #[action(name = "bank.attach_blob", writes(Attachment::FILE))]
     pub fn attach_document(
         d: &mut Draft<'_, Bank, AttachDocument>,
         attachment: EntityRef<Attachment>,
@@ -139,7 +135,7 @@ impl Banking {
         d.attach_blob(attachment, Attachment::FILE, staged)
     }
 
-    #[worth_query_host::action(name = "bank.schedule_rates", writes(Account))]
+    #[action(name = "bank.schedule_rates", writes(Account))]
     pub fn schedule_rates(
         d: &mut Draft<'_, Bank, ScheduleRates>,
         name: BoundedString<64>,
@@ -165,7 +161,7 @@ impl Banking {
         Ok(())
     }
 
-    #[worth_query_host::action(
+    #[action(
     name = "bank.run_rates",
     writes(Account),
     schedule,
@@ -205,7 +201,7 @@ impl Banking {
         Ok(())
     }
 
-    #[worth_query_host::action(name = "bank.notify", subject = account, writes(Account), effect = external)]
+    #[action(name = "bank.notify", subject = account, writes(Account), effect = external)]
     pub fn notify(
         d: &mut Draft<'_, Bank, Notify>,
         account: EntityRef<Account>,
@@ -222,7 +218,7 @@ impl Banking {
         Ok(())
     }
 
-    #[worth_query_host::action(name = "bank.print", writes(Statement))]
+    #[action(name = "bank.print", writes(Statement))]
     pub fn print(
         d: &mut Draft<'_, Bank, Print>,
         replace: Option<EntityRef<Statement>>,
@@ -234,13 +230,13 @@ impl Banking {
         d.insert(Statement { detail })
     }
 
-    #[worth_query_host::action(name = "bank.seal", writes(Safe))]
+    #[action(name = "bank.seal", writes(Safe))]
     pub fn seal(d: &mut Draft<'_, Bank, Seal>) -> Result<EntityRef<Safe>, Error> {
         d.insert(Safe { combination: None })
     }
 }
 
-worth_program! {
+program! {
     pub struct Bank;
     name: "bank",
     resources: [RatesHook],

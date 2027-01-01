@@ -5,12 +5,9 @@
 //! revision on `MAIN` surfaces as a conflict in the review. Nothing sets a
 //! price on `MAIN` around the step-up: not a bare revision, and not the
 //! sync plugin, which writes no line at all.
-use worth_jobs::{InboxStatus, PluginHost};
-use worth_query_decl::{BoundedVec, Label};
-use worth_query_host::{
-    BranchId, FreshAuthProof, IdempotencyKey, RefusalKind, ReviewedHead, Session,
-};
-use worth_query_ops::HomeWorker;
+use worth::ops::HomeWorker;
+use worth::prelude::*;
+use worth::worker::{InboxStatus, PluginHost};
 use worth_workshop::PoLine;
 use worth_workshop::{AcceptPrice, DraftLine, DraftOrder, Error, PriceEvent, Sku, Workshop};
 
@@ -49,12 +46,12 @@ fn bolt(w: &World) -> Test<(i64, i64)> {
 }
 
 /// Whether `refusal` is `MAIN`'s price gate refusing an unapproved price.
-fn gated(refusal: &worth_query_host::Error) -> bool {
+fn gated(refusal: &worth::prelude::Error) -> bool {
     gated_for(refusal, "unapproved_price")
 }
 
 /// Whether `refusal` is `MAIN`'s price gate, refusing for `reason`.
-fn gated_for(refusal: &worth_query_host::Error, reason: &str) -> bool {
+fn gated_for(refusal: &worth::prelude::Error, reason: &str) -> bool {
     refusal.kind() == RefusalKind::Gate && refusal.spec().gate_reason == Some(reason)
 }
 
@@ -64,7 +61,7 @@ fn accept_bolts(
     key: IdempotencyKey,
     price: i64,
     proof: Option<&FreshAuthProof>,
-) -> Result<(), worth_query_host::Error> {
+) -> Result<(), worth::prelude::Error> {
     let plan = buyer.plan((
         reviewed,
         key,
@@ -79,7 +76,7 @@ fn accept_bolts(
 /// Whether `refusal` is a write to rows its writer's grants do not open,
 /// refused before any gate: an insert as out of reach, a change to a row
 /// as though the row were not there.
-fn unwritable_host(refusal: &worth_query_host::Error) -> bool {
+fn unwritable_host(refusal: &worth::prelude::Error) -> bool {
     let kinds = [RefusalKind::Authz, RefusalKind::NotFound];
     kinds.contains(&refusal.kind())
 }
@@ -87,14 +84,14 @@ fn unwritable_host(refusal: &worth_query_host::Error) -> bool {
 fn unwritable(refusal: &Error) -> bool {
     match refusal {
         Error::Home(e) => unwritable_host(e),
-        Error::Jobs(e) => matches!(&**e, worth_jobs::Error::Home(h) if unwritable_host(h)),
+        Error::Jobs(e) => matches!(&**e, worth::worker::Error::Home(h) if unwritable_host(h)),
         Error::Identity(_) | Error::Http(_) | Error::Wire(_) | Error::UnknownOrder(_) => false,
     }
 }
 
 fn refused_by_gate<T>(result: Result<T, Error>) -> bool {
     match result {
-        Err(Error::Jobs(e)) => matches!(&*e, worth_jobs::Error::Home(h) if gated(h)),
+        Err(Error::Jobs(e)) => matches!(&*e, worth::worker::Error::Home(h) if gated(h)),
         Err(Error::Home(e)) => gated(&e),
         _ => false,
     }
@@ -127,7 +124,7 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
             .is_err(),
         "nor lands its own"
     );
-    use worth_query_ops::OpsSessionExt;
+    use worth::ops::OpsSessionExt;
     // Standing behind it takes a step-up, which is spent once.
     let shown = buyer.durable_shown()?;
     let saved = shown.review_token()?;
@@ -166,8 +163,8 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
     assert!(matches!(
         buyer
             .execute(&changed, Some(&changed_proof))
-            .map_err(worth_query_host::Refused::from),
-        Err(worth_query_host::Refused::IdempotencyConflict {})
+            .map_err(Refused::from),
+        Err(Refused::IdempotencyConflict {})
     ));
     // A fresh request still needs an unspent step-up.
     let next = buyer.durable_shown()?;
@@ -188,7 +185,7 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
     assert_eq!(bolt(&w)?, (QUOTED, QUOTED));
     assert_eq!(
         w.order(ORDER)?.total_cents,
-        worth_query_host::Whole::Known(100 * QUOTED + 100 * 40)
+        Whole::Known(100 * QUOTED + 100 * 40)
     );
     assert!(
         w.desk.price_intakes()?.is_empty(),
@@ -202,7 +199,7 @@ fn a_concurrent_revision_on_main_surfaces_a_conflict_in_the_review() -> Test {
     let mut w = World::open()?;
     let (_worker, intake) = quarantined(&w)?;
     let buyer = w.buyer_session()?;
-    use worth_query_ops::OpsSessionExt;
+    use worth::ops::OpsSessionExt;
     let stale = buyer.durable_shown()?;
     w.draft(ORDER + 1)?;
     let key = IdempotencyKey::unbounded([21; 32]);
@@ -250,7 +247,7 @@ fn a_price_written_straight_onto_main_lands_only_once_stepped_up_to() -> Test {
     w.draft(ORDER)?;
     let buyer = w.buyer_session()?;
     let line = PoLine::at((BOLTS.0, BOLTS.1))?;
-    use worth_query_ops::OpsSessionExt;
+    use worth::ops::OpsSessionExt;
     let direct = buyer.act(PoLine::edit(line).unit_price_cents(QUOTED));
     assert!(
         matches!(&direct, Err(e) if gated(e)),
@@ -302,6 +299,7 @@ fn the_sync_plugins_own_session_writes_no_line_on_main() -> Test {
         budget_cents: 1,
         internal_note: Label::new("rogue")?,
         lines: BoundedVec::new(vec![DraftLine {
+            line: 1,
             sku,
             quantity: 1,
             unit_price_cents: 1,
@@ -321,7 +319,7 @@ fn the_sync_plugins_own_session_writes_no_line_on_main() -> Test {
 
 #[test]
 fn price_step_up_refuses_a_substituted_amount_without_spending_the_proof() -> Test {
-    use worth_query_ops::OpsSessionExt;
+    use worth::ops::OpsSessionExt;
     let mut w = World::open()?;
     w.draft(ORDER)?;
     let buyer = w.buyer_session()?;
@@ -389,7 +387,7 @@ fn reviewed_http_price_requires_the_disclosed_page_and_a_passkey_for_exact_cents
     let challenge = post(1000, true, "")?;
     assert_eq!(challenge.status, 401, "{}", challenge.text()?);
     let (assertion, intent, target) = w.buyer.assertion(&w.buyer_door, &price_plan(1000)?)?;
-    let expected = worth_http::StepUpChallenge::new(intent, [target]).header_value();
+    let expected = worth::http::StepUpChallenge::new(intent, [target]).header_value();
     assert_eq!(
         challenge.header("WWW-Authenticate"),
         Some(expected.as_str())

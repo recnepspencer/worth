@@ -1,10 +1,9 @@
 //! A desk owns its settlement order, cash entries and persistent position names.
 use crate::FundProgram;
-use worth_query_decl::*;
-use worth_query_host::{ChargedBytes, CommitId, Draft, Error, Receipt, Session};
-use worth_query_open::{ProducerReads, RowSet, Unproduced};
+use worth::open::Unproduced;
+use worth::prelude::*;
 
-#[worth_query_decl::entity(name = "fund.fund", edits(insert), structural)]
+#[entity(name = "fund.fund", edits(insert), structural)]
 pub struct Fund {
     pub name: Label<64>,
 }
@@ -27,7 +26,7 @@ pub enum DeskKind {
     Trading = 3,
 }
 
-#[worth_query_decl::entity(name = "fund.desk",edits(insert,set(alpha_cents)), in_class(Fund via fund))]
+#[entity(name = "fund.desk",edits(insert,set(alpha_cents)), in_class(Fund via fund))]
 pub struct Desk {
     pub kind: DeskKind,
     pub fund: EntityRef<Fund>,
@@ -39,7 +38,7 @@ pub struct Desk {
 
 /// WORTH partitions emitted addresses at a disclosure root. Each desk
 /// has a separate settlement account, linked to its fund directory entry.
-#[worth_query_decl::entity(name = "fund.account", edits(insert, delete), unique(desk))]
+#[entity(name = "fund.account", edits(insert, delete), unique(desk))]
 pub struct DeskAccount {
     #[worth(fk(name = "fund.account_desk", on_delete = block))]
     pub desk: EntityRef<Desk>,
@@ -133,7 +132,7 @@ pub enum RiskRefusal {
     Invalid,
 }
 
-#[worth_query_decl::entity(name = "fund.book",edits(insert,delete,set(limit_cents,watch)), in_class(DeskAccount via desk))]
+#[entity(name = "fund.book",edits(insert,delete,set(limit_cents,watch)), in_class(DeskAccount via desk))]
 pub struct Book {
     pub desk: EntityRef<DeskAccount>,
     pub limit_cents: i64,
@@ -163,7 +162,7 @@ pub enum LimitBreach {
     Unknown,
 }
 
-#[worth_query_decl::listing(name = "fund.positions", from = PositionLot, public, order_by(number))]
+#[listing(name = "fund.positions", from = PositionLot, public, order_by(number))]
 pub struct Positions;
 
 mod producers;
@@ -176,8 +175,8 @@ pub use trades::{
     cancel_trade, precede, rebook, reinstate_trade, CancelledTrade, Rebook, TradeActions,
 };
 
-impl From<worth_query_host::ReadStop> for RiskRefusal {
-    fn from(_: worth_query_host::ReadStop) -> Self {
+impl From<ReadStop> for RiskRefusal {
+    fn from(_: ReadStop) -> Self {
         Self::Missing
     }
 }

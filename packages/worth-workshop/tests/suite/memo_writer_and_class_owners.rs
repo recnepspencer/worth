@@ -6,13 +6,9 @@
 use crate::suite::one_job::{answered, SaveOnce};
 use std::sync::Arc;
 
-use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, Timestamp,
-    WorthEntity,
-};
-use worth_query_host::{ChangeKind, ClassOwner, Draft, Error, Home, HomeId, ReadHead};
-use worth_query_open::{HomeConfig, ManualClock, RamDisk, RamMedia};
-use worth_query_ops::{MemoWriter, OpsHome, OpsReadExt, ReadHeadOpsExt};
+use worth::open::{HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth::ops::{MemoWriter, OpsHome, OpsReadExt, ReadHeadOpsExt};
+use worth::prelude::*;
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -35,7 +31,7 @@ pub struct Label {
     pub text: BoundedString<16>,
 }
 
-#[worth_query_host::action(name = "shop.file_ticket", writes(Desk, Ticket))]
+#[action(name = "shop.file_ticket", writes(Desk, Ticket))]
 pub fn file_ticket(
     w: &mut Draft<'_, Shop, FileTicket>,
     scope: BoundedString<16>,
@@ -48,7 +44,7 @@ pub fn file_ticket(
     Ok((desk, ticket))
 }
 
-#[worth_query_host::action(name = "shop.file_label", writes(Label))]
+#[action(name = "shop.file_label", writes(Label))]
 pub fn file_label(
     w: &mut Draft<'_, Shop, FileLabel>,
     scope: BoundedString<16>,
@@ -58,7 +54,7 @@ pub fn file_label(
     w.insert(Label { text })
 }
 
-#[worth_query_host::action(name = "shop.move_and_relabel", writes(Desk, Label))]
+#[action(name = "shop.move_and_relabel", writes(Desk, Label))]
 pub fn move_and_relabel(
     w: &mut Draft<'_, Shop, MoveAndRelabel>,
     desk: EntityRef<Desk>,
@@ -71,17 +67,17 @@ pub fn move_and_relabel(
 }
 
 /// The hours of the tickets the reader sees.
-#[worth_query_decl::question(name = "shop.hours", question = EntityRef<Ticket>, output = i64,)]
+#[worth::platform::question(name = "shop.hours", question = EntityRef<Ticket>, output = i64,)]
 pub struct Hours;
 
-#[worth_query_decl::part(
+#[part(
     entities(Desk, Ticket, Label),
     questions(Hours),
     actions(FileTicket, FileLabel, MoveAndRelabel)
 )]
 impl Tickets {}
 
-worth_program! {
+program! {
     pub struct Shop;
     name: "shop",
     version: 1,
@@ -91,17 +87,17 @@ worth_program! {
 
 fn open(disk: &RamDisk) -> Result<Home<Shop>, Error> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
-    let key = worth_query_open::CursorKey::new([5; 32]);
+    let key = worth::open::CursorKey::new([5; 32]);
     let config = HomeConfig::new(HomeId::from_bytes([5; 16]), clock, key);
     Ok(
-        worth_query_open::HomeBuilder::<Shop>::new(RamMedia::new(disk), config)
+        worth::open::HomeBuilder::<Shop>::new(RamMedia::new(disk), config)
             .bind_recipe::<Hours>(|reads, ticket| Ok(reads.row(*ticket)?.hours))
             .open()?
             .0,
     )
 }
 
-#[worth_query_decl::role(
+#[role(
     name = "shop.clerk",
     main(Enter, Commit, Read, Write),
     east(Read, Write)
@@ -109,11 +105,11 @@ fn open(disk: &RamDisk) -> Result<Home<Shop>, Error> {
 struct Clerk {
     east: ScopeKey,
 }
-#[worth_query_decl::role(name = "shop.viewer", main(Enter, Commit, Read), east(Read))]
+#[role(name = "shop.viewer", main(Enter, Commit, Read), east(Read))]
 struct Viewer {
     east: ScopeKey,
 }
-#[worth_query_decl::role(
+#[role(
     name = "shop.teller",
     main(Enter, Commit, Read, Write),
     east(Read, Write),
@@ -161,7 +157,7 @@ fn a_producer_host_persists_through_a_memo_writer_that_never_holds_the_home() ->
     let stale = hours(&writer, &pin, ticket);
     assert!(stale.is_err(), "a dropped home's writer refuses");
     let sample = || {
-        worth_query_ops::OpsHome::new(&home)
+        worth::ops::OpsHome::new(&home)
             .diagnostics()
             .question_stats::<Hours>(&pin, Some(&ticket))
     };

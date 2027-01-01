@@ -1,8 +1,8 @@
 //! The `/auth` routes' binary bodies the buyer's browser exchanges,
 //! declared here from their documented layout, so a test that decodes one
 //! checks the wire and not the provider's own types.
-use worth_query_decl::{BoundedString, Timestamp, WorthBinaryValue};
-use worth_query_host::RawBytes;
+use worth::platform::host::RawBytes;
+use worth::prelude::*;
 
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]

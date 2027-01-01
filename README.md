@@ -69,9 +69,7 @@ In WORTH, moving a row is one primitive, `draft.reparent(row, new_parent)`:
   the old owner edge removed and the new one added.
 
 ```rust
-use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, Counter};
-use worth_query_decl::{EntityRef, RebacPolicy, entity};
-use worth_query_host::{read, Answer, Disclosed, Draft, Error, Pace, Reads, Session};
+use worth::prelude::*;
 
 #[entity(name = "pm.project")]
 pub struct Project { pub name: BoundedString<64> }
@@ -85,7 +83,7 @@ pub struct Task {
     pub edits: Counter,     // concurrent increments merge by summing
 }
 
-#[worth_query_host::action(name = "pm.move_task", subject = task, writes(Project, Task))]
+#[action(name = "pm.move_task", subject = task, writes(Project, Task))]
 pub fn move_task_action(
     draft: &mut Draft<'_, Planner, MoveTaskAction>,
     task: EntityRef<Task>,
@@ -94,7 +92,7 @@ pub fn move_task_action(
     draft.reparent(task, to)
 }
 
-#[worth_query_decl::listing(name = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number))]
+#[listing(name = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number))]
 pub struct Tasks;
 
 #[read(name = "pm.task_cost")]
@@ -102,7 +100,7 @@ pub fn task_cost(r: &Reads, task: EntityRef<Task>) -> Answer<Disclosed<i64>> {
     r.at(task).cost().disclosed()
 }
 
-worth_program! {
+program! {
     pub struct Planner;
     name: "pm.planner",
     declare: [Project, Task, MoveTaskAction, Tasks],
@@ -139,7 +137,7 @@ both write the application and operate inside it.
 
 **When an agent writes the code:**
 
-- **One readable source of truth.** A single typed `worth_program!`
+- **One readable source of truth.** A single typed `program!`
   declaration lists every entity, field policy (open, `sensitive`,
   `capability`, `SecretField`), ownership edge, action write-set, invariant,
   query ability and branch rule. An agent or a human auditor reads one place,
@@ -192,7 +190,7 @@ Correctness is checked at four independent layers. See
 
 ## Workspace layout
 
-The workspace is a single strictly acyclic Cargo DAG of 24 core packages.
+The workspace is a single strictly acyclic Cargo DAG of 25 core packages.
 `tools/v2_guard.py` and `tools/v2_guard_boundaries.py` enforce the dependency
 edges and the banned tokens on every PR.
 
@@ -210,24 +208,28 @@ edges and the banned tokens on every PR.
 | | `worth-schema` | Aspect, relation, index, disclosure, naming, invariant and branch policy declarations | 2.6k |
 | | `worth-relational` | Installed schemas, MVCC rows, commit validation, tracked producers, indexes, naming and read views | 84.6k |
 | | `worth-home` | Home runtime, commit publication, recovery, subscriptions, effect dispatch and schedules | 23.7k |
-| | `worth-macros` | Declaration derives and `worth_program!` | 6.5k |
-| | `worth-query-decl` | **Consumer facade:** declarations as types | 18.0k |
+| | `worth-macros` | Declaration derives and `program!` | 6.5k |
+| | `worth-query-decl` | **Platform role:** declarations as types | 18.0k |
 | | `worth-query-settle` | Governed lowering, producer bindings and confined settlement | 8.8k |
 | | `worth-query-runtime` | Internal shared core behind `host`, `open`, and `ops` (allowlisted callers only) | 8.5k |
-| | `worth-query-host` | **Consumer facade:** `Home`, `Session`, the write/read/live doors, opaque 8-byte `Error` | 27.1k |
+| | `worth-query-host` | **Platform role:** `Home`, `Session`, the write/read/live doors, opaque 8-byte `Error` | 27.1k |
 | | `worth-query-open` | **Composition & boot facade:** `HomeBuilder`, `PartBuilder`, `HomeConfig`, `IsolatedHome`, recovery | 1.4k |
 | | `worth-query-ops` | **Operator facade:** `OpsHome`, `HomeWorkerBuilder`, backups, archives, effects, schedules, diagnostics, replicas | 2.9k |
 | | `worth-http` | Typed HTTP, SSE, WebSocket and shared binary framing | 8.2k |
 | | `worth-net` | Mutual TLS, binary live projections and the daemon | 3.3k |
 | | `worth-devtools` | Governed inspector dock, transaction tap, effect provider checks, offline store inspection CLI | 5.3k |
 | | `worth-sso` | Access tokens signed by ML-DSA-65 and Ed25519 together, the signing key ring and HTTP admission | 10.2k |
+| | `worth` | Application prelude and feature-gated integrations | 0.1k |
 | | `worth-jobs` | External job leases and admission of signed results | 8.8k |
 | `courts/` | `dst-court`, `store-perf-court`, `signal-perf-court`, `cad-graph-court` | Deterministic simulation and allocation/perf gates, outside the core | — |
 | `proofs/` | — | Lean 4 projects and Quint models with recorded ITF traces | — |
 | `tools/` | — | `v2_guard*.py`, `query_host_surface.py`, `proof_scope.py`, Verus/Lean/Quint runners | — |
 | `skills/` | — | Repository review and QA skills for agents | — |
 
-**Application domain logic depends on `worth-query-decl` and `worth-query-host` only; entrypoints add `worth-query-open` to boot/recover homes and `worth-query-ops` for operator maintenance, workers, backups, and diagnostics.**
+**Applications depend on `worth`.** Import `worth::prelude::*` for domain code,
+`worth::open` to open a home and `worth::ops` for operations. Enable the
+`http` or `worker` feature for those integrations. The
+[application guide](docs/build-an-application.md) starts with a runnable example.
 
 ## Quick start
 

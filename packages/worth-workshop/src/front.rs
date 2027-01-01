@@ -5,9 +5,9 @@
 //! other, admitted only on a plugin workload's PQ-hybrid token. Each
 //! reader sees the orders as its own grants and purpose disclose them.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use worth_http::{HttpLimits, WorthHttpServer};
-use worth_jobs::PluginHost;
-use worth_sso::TokenPolicy;
+use worth::http::{HttpLimits, WorthHttpServer};
+use worth::platform::sso::TokenPolicy;
+use worth::worker::PluginHost;
 
 use crate::desk::PurchaseDesk;
 use crate::integration::{PriceMount, ShipmentMount};
@@ -31,12 +31,14 @@ impl PurchaseDesk {
         let issuer = self.issuer.clone();
         routes.step_up(move |principal, challenge, credential| {
             let bytes = URL_SAFE_NO_PAD.decode(credential).ok()?;
-            worth_sso::StepUpAssertion::decode(&bytes).ok()?.prove(
-                &issuer,
-                principal,
-                challenge.intent(),
-                challenge.coverage().iter().copied(),
-            )
+            worth::platform::sso::StepUpAssertion::decode(&bytes)
+                .ok()?
+                .prove(
+                    &issuer,
+                    principal,
+                    challenge.intent(),
+                    challenge.coverage().iter().copied(),
+                )
         });
         self.sso().mount(&mut routes)?;
         let tokens = self.sso().authenticator();

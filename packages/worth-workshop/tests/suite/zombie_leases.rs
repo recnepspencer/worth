@@ -4,7 +4,7 @@
 //! it is answered as a replay, and nothing lands twice.
 use std::time::Duration;
 
-use worth_jobs::{JobCompletionReceipt, JobStatus};
+use worth::worker::{JobCompletionReceipt, JobStatus};
 use worth_workshop::{ERP_SYNCED, SYNC_LEASE};
 
 use super::desk_world::{Test, World, ORDER};

@@ -12,10 +12,9 @@
 use std::path::PathBuf;
 
 use cad_graph_court::{allocations_during, Allocated};
-use worth_query_decl::EntityRef;
-use worth_query_host::Home;
-use worth_query_open::{DirectoryMode, RamDisk, RamMedia};
-use worth_query_ops::MediaCounterSnapshot;
+use worth::open::{DirectoryMode, RamDisk, RamMedia};
+use worth::ops::MediaCounterSnapshot;
+use worth::prelude::*;
 
 use super::program::{
     corrupt_blob_files, corrupt_blobs, directory, open, principal, text, AssemblyPart, Parts,
@@ -78,9 +77,9 @@ fn ops(moved: &MediaCounterSnapshot) -> u64 {
 }
 
 fn measure<T>(home: &Home<Parts>, work: impl FnOnce() -> T) -> Cost {
-    let before = worth_query_ops::OpsHome::new(home).media_counters();
+    let before = worth::ops::OpsHome::new(home).media_counters();
     let (_, allocated) = allocations_during(work);
-    let moved = worth_query_ops::OpsHome::new(home)
+    let moved = worth::ops::OpsHome::new(home)
         .media_counters()
         .since(&before);
     Cost {
@@ -145,7 +144,7 @@ pub(super) fn small_costs(
                 },
             )
             .unwrap();
-            worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
+            worth::ops::OpsHome::new(&home).checkpoint().unwrap();
             taken += 1;
         }
         drop(session);

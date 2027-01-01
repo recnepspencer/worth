@@ -1,13 +1,9 @@
 //! Purchase order links remain consistent after a refused edit and replay.
 use std::sync::Arc;
-use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, ProgramDecl, RebacPolicy, ScopeKey, Timestamp,
-    WorthEntity, WorthKey,
-};
-use worth_query_host::{Draft, Error, HomeId};
-use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
-use worth_query_ops::{Direction, OpsReadExt, Watch};
-use worth_workshop::{LineOf, NextLine, PoLine, PurchaseOrder, Workshop};
+use worth::open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth::ops::{Direction, OpsReadExt, Watch};
+use worth::prelude::*;
+use worth_workshop::{LineOf, PoLine, PurchaseOrder, Workshop};
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -33,7 +29,7 @@ pub struct Line {
     number: u64,
 }
 
-#[worth_query_host::action(name = "seal.create", writes(Order, Line))]
+#[action(name = "seal.create", writes(Order, Line))]
 pub fn create(
     d: &mut Draft<'_, Orders, Create>,
 ) -> Result<(EntityRef<Order>, EntityRef<Line>), Error> {
@@ -42,7 +38,7 @@ pub fn create(
     Ok((po, line))
 }
 
-#[worth_query_host::action(name = "seal.move_line", subject = line, writes(Line::PO))]
+#[action(name = "seal.move_line", subject = line, writes(Line::PO))]
 pub fn move_line(
     d: &mut Draft<'_, Orders, MoveLine>,
     line: EntityRef<Line>,
@@ -51,10 +47,10 @@ pub fn move_line(
     d.set(line, Line::PO, po)
 }
 
-#[worth_query_decl::part(entities(Order, Line), actions(Create, MoveLine))]
+#[part(entities(Order, Line), actions(Create, MoveLine))]
 impl OrderLines {}
 
-worth_program! {
+program! {
     pub struct Orders;
     name: "seal.orders",
     parts:[OrderLines],
@@ -68,10 +64,7 @@ fn purchase_lines_cannot_move_one_side_of_the_link() -> Test {
         Direction::Incoming,
         [Watch::links::<LineOf>()],
     )?;
-    program.require_relation_coverage::<PoLine>(
-        Direction::Outgoing,
-        [Watch::links::<LineOf>(), Watch::links::<NextLine>()],
-    )?;
+    program.require_relation_coverage::<PoLine>(Direction::Outgoing, [Watch::links::<LineOf>()])?;
     assert!(program
         .require_relation_coverage::<PurchaseOrder>(Direction::Incoming, [])
         .is_err());
@@ -87,8 +80,8 @@ fn purchase_lines_cannot_move_one_side_of_the_link() -> Test {
         Ok(HomeBuilder::<Orders>::new(RamMedia::new(&disk), cfg).open()?)
     };
     let (home, _) = open()?;
-    let grant = |home: &worth_query_host::Home<Orders>, name: &str| -> Test<_> {
-        #[worth_query_decl::role(
+    let grant = |home: &Home<Orders>, name: &str| -> Test<_> {
+        #[role(
             name = "seal.buyer",
             main(Enter, Commit, Read, Write),
             Order(Enter, Commit, Read, Write)

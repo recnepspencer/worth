@@ -3,22 +3,21 @@
 //! from the reader reads as `None`, never as a guess.
 use crate::ErpSync;
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{Answer, ReadHead, Reads, Session, Whole};
+use worth::prelude::*;
 
 use crate::desk::PurchaseDesk;
 use crate::program::{
-    OrderTotal, PoLine, PurchaseOrder, PurchaseOrders, Sku, Workshop, ERP_SYNCED,
+    OrderUnits, PoLine, PurchaseOrder, PurchaseOrders, Sku, Workshop, ERP_SYNCED,
 };
 use crate::Error;
 
 /// One order as a reader sees it.
 // v2-guard: plain-data
-#[derive(Clone, Debug, PartialEq, Eq, worth_query_decl::WorthBinaryValue)]
+#[derive(Clone, Debug, PartialEq, Eq, WorthBinaryValue)]
 #[worth(name = "workshop.order_view")]
 pub struct OrderView {
     pub number: u64,
-    pub supplier: worth_query_decl::Label<64>,
+    pub supplier: Label<64>,
     pub erp_status: u64,
     /// The ERP's own number for it; 0 until its sync is acknowledged.
     pub erp_order: u64,
@@ -32,8 +31,8 @@ pub struct OrderView {
 
 /// One line as a reader sees it.
 // v2-guard: plain-data
-#[derive(Clone, Debug, PartialEq, Eq, worth_query_decl::WorthBinaryValue)]
-#[worth(name = "workshop.line_view")]
+#[view(of = PoLine, name = "workshop.line_view")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LineView {
     pub line: u64,
     pub sku: Sku,
@@ -63,7 +62,7 @@ impl PurchaseDesk {
         Ok(Some(
             pinned
                 .read(OrderPage { order })
-                .map_err(worth_query_host::Error::from)?,
+                .map_err(worth::prelude::Error::from)?,
         ))
     }
 }
@@ -77,47 +76,33 @@ pub fn read_orders(pinned: &ReadHead<Workshop>) -> Result<Vec<OrderView>, Error>
         .map(|row| {
             Ok(pinned
                 .read(OrderPage { order: row.id()? })
-                .map_err(worth_query_host::Error::from)?)
+                .map_err(worth::prelude::Error::from)?)
         })
         .collect()
 }
 
-#[worth_query_decl::view(of=PoLine)]
-struct LineFields {
-    line: u64,
-    sku: Sku,
-    quantity: i64,
-    unit_price_cents: i64,
-    approved_unit_price_cents: i64,
-    line_total_cents: i64,
-}
-
 /// Order fields and ordered line projections. Includes the current ERP receipt.
-#[worth_query_host::read(program = Workshop, name = "workshop.order_page")]
+#[read(program = Workshop, name = "workshop.order_page")]
 pub fn order_page(r: &Reads, order: EntityRef<PurchaseOrder>) -> Answer<OrderView> {
     let po = r.at(order);
     let number = po.number()?;
-    let mut lines = Vec::new();
-    for line in po.lines().order_by(PoLine::LINE).select::<LineFields>()? {
-        lines.push(LineView {
-            line: line.line,
-            sku: line.sku,
-            quantity: line.quantity,
-            unit_price_cents: line.unit_price_cents,
-            approved_unit_price_cents: line.approved_unit_price_cents,
-            line_total_cents: line.line_total_cents,
-        });
-    }
-    let first = PoLine::at((number, 1)).map_err(worth_query_host::Error::from)?;
-    let total_cents = r.fold::<OrderTotal>(first)?.try_map(|sum| {
-        let (_, total) = sum
-            .total()
-            .ok_or(worth_query_host::Error::invariant_violation(
+    let lines = po.lines().order_by(PoLine::LINE).select::<LineView>()?;
+    // A visible suffix is indistinguishable from a sparse order. Require
+    // evidence for the complete group on this pin before adding its prices.
+    let total_cents = r.total::<OrderUnits>(order)?.try_map(|units| {
+        let count = units.total().and_then(|(n, _)| usize::try_from(n).ok());
+        if count != Some(lines.len()) {
+            return Err(worth::prelude::Error::invariant_violation(
                 "workshop.order_page",
-                "order line count overflow",
-            ))?;
+                "line projection differs from the order membership",
+            ));
+        }
+        let total: i128 = lines
+            .iter()
+            .map(|line| i128::from(line.line_total_cents))
+            .sum();
         i64::try_from(total).map_err(|_| {
-            worth_query_host::Error::invariant_violation(
+            worth::prelude::Error::invariant_violation(
                 "workshop.order_page",
                 "order total exceeds the range of cents",
             )
@@ -139,10 +124,7 @@ pub fn order_page(r: &Reads, order: EntityRef<PurchaseOrder>) -> Answer<OrderVie
     })
 }
 
-#[worth_query_host::read(program = Workshop, name = "workshop.required_budget")]
-pub fn required_budget(
-    r: &worth_query_host::Reads,
-    order: worth_query_decl::EntityRef<PurchaseOrder>,
-) -> worth_query_host::Answer<i64> {
+#[read(program = Workshop, name = "workshop.required_budget")]
+pub fn required_budget(r: &Reads, order: EntityRef<PurchaseOrder>) -> Answer<i64> {
     r.at(order).budget_cents()
 }

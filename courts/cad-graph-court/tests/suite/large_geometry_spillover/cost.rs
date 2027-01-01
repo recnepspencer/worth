@@ -7,9 +7,8 @@ use std::process::Command;
 use std::time::Duration;
 
 use cad_graph_court::allocations_during;
-use worth_query_decl::EntityRef;
-use worth_query_host::{HomeId, MAIN};
-use worth_query_open::{Clock, DirectoryMode, FsMedia, SystemClock};
+use worth::open::{Clock, DirectoryMode, FsMedia, SystemClock};
+use worth::prelude::*;
 
 use super::program::{
     config_of, directory, principal, scratch, sweep_solid, text, wrap_cut_solid, Quote,
@@ -137,7 +136,7 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
             },
         )
         .unwrap();
-        worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
+        worth::ops::OpsHome::new(&home).checkpoint().unwrap();
     }
     drop(session);
     home.close().unwrap();
@@ -156,10 +155,10 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
     drop(pin);
 
     let fork_dir = scratch("lgs-cost-ceiling-fork");
-    let source = worth_query_ops::OpsHome::new(&home).media_counters();
+    let source = worth::ops::OpsHome::new(&home).media_counters();
     let (fork, forked) = timed(|| {
         let media = FsMedia::open(&fork_dir).unwrap();
-        worth_query_ops::OpsHome::new(&home)
+        worth::ops::OpsHome::new(&home)
             .environment_fork(media, config_of(FORKED))
             .unwrap()
             .0
@@ -170,8 +169,8 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
         wrap_cut_solid(34, 0)
     );
     // The fork copies every page its root reaches, history included.
-    let copied = worth_query_ops::OpsHome::new(&fork).media_counters();
-    let read = worth_query_ops::OpsHome::new(&home)
+    let copied = worth::ops::OpsHome::new(&fork).media_counters();
+    let read = worth::ops::OpsHome::new(&home)
         .media_counters()
         .since(&source);
     // Pages go out in runs of adjacent slots and blobs in batches, so
@@ -184,7 +183,7 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
     drop((pin, fork));
     let (_, branched) = timed(|| session.branches().create("probe").unwrap());
 
-    let before = worth_query_ops::OpsHome::new(&home).media_counters();
+    let before = worth::ops::OpsHome::new(&home).media_counters();
     let ((_, allocated), committed) = timed(|| {
         allocations_during(|| {
             for (at, quote) in quotes.iter().enumerate().take(COMMITS) {
@@ -200,7 +199,7 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
             }
         })
     });
-    let moved = worth_query_ops::OpsHome::new(&home)
+    let moved = worth::ops::OpsHome::new(&home)
         .media_counters()
         .since(&before);
     let per = COMMITS as u64;

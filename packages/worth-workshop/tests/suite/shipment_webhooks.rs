@@ -2,7 +2,7 @@
 //! arriving late is superseded, a repeated delivery deduplicated, and
 //! neither changes once an operator undoes the newest admission on
 //! `MAIN`, since the inbox and its cursor are not the order's history.
-use worth_jobs::{InboxKey, InboxStatus};
+use worth::worker::{InboxKey, InboxStatus};
 use worth_workshop::{SHIPMENT_CONFIRMED, SHIPMENT_DELIVERED, SHIPMENT_NONE, SHIPMENT_SHIPPED};
 
 use super::desk_world::{Test, World, ORDER};
@@ -101,8 +101,8 @@ fn connector_and_job_admission_authenticate_with_public_webhook_signer() -> Test
         seq: 1,
         status: SHIPMENT_CONFIRMED,
     };
-    let body = worth_query_ops::encode_column(&event)?.into_vec();
-    let headers = worth_jobs::sign_webhook_request(
+    let body = worth::ops::encode_column(&event)?.into_vec();
+    let headers = worth::worker::sign_webhook_request(
         w.sync.connector.key(),
         "evt-public-signer",
         w.desk.home().clock()?,

@@ -107,6 +107,10 @@ def check_source(guard: Findings, name: str, local: str, rel: str, raw: str) -> 
     each(r"\w*_for_test(?:s|ing)?\b", "`*_for_test` items are banned in non-test code")
 
     def declaration_facade(offset: int) -> bool:
+        if rel == "crates/worth/src/lib.rs":
+            return bool(re.match(r"pub mod (?:prelude;|(?:platform|testing) \{)", code[offset:]) or (
+                code.startswith("pub mod __private {", offset)
+                and code[:offset].rstrip().endswith("#[doc(hidden)]")))
         # Opt-in manual naming is a closed export list in each role facade.
         naming = {
             "crates/worth-query-decl/src/lib.rs":
@@ -124,6 +128,8 @@ def check_source(guard: Findings, name: str, local: str, rel: str, raw: str) -> 
 
     each(r"\bpub\s+mod\b", "`pub mod` is banned; re-export a curated surface", declaration_facade)
     each(r"\bpub\s+use\b[^;]*\*", "glob `pub use` is banned")
+    if rel == "crates/worth/src/prelude.rs":
+        each(r"\b(?:Value|lowering|__\w+)\b", "raw values and macro plumbing are banned in the prelude")
     if rel == "crates/worth-query-decl/src/lib.rs":
         each(r"\bpub\s+use\b[^;]*\b__\w+", "macro plumbing belongs in the hidden __macro module")
     each(r"#\s*\[\s*test\s*\]", "tests live in tests/suite, not src")
@@ -364,15 +370,16 @@ class SourceChecks(Findings):
             exports = re.finditer(r"\bpub\s+use\s+worth_relational\s*::\s*Error\s*;", root)
             if sum(root[:m.start()].count("{") == root[:m.start()].count("}") for m in exports) != 1:
                 self.error(self.rel(crate / "src/lib.rs"), "must re-export the spine Error at the crate root")
-        elif name in ("worth-query-host", "worth-query-open", "worth-query-ops"):
-            root = sanitize(self.tree.read(crate / "src/lib.rs"))
+        elif name in ("worth-query-host", "worth-query-open", "worth-query-ops", "worth"):
+            surface = crate / ("src/prelude.rs" if name == "worth" else "src/lib.rs")
+            root = sanitize(self.tree.read(surface))
             reexported = bool(re.search(
                 r"\bpub\s+use\s+worth_query_(?:runtime|host)\s*::\s*(?:Error\b|\{[^;]*\bError\b)",
                 root,
             ))
             if not reexported or error_enums != 0:
-                self.error(self.rel(crate / "src/lib.rs"),
-                           "must re-export the shared opaque Error at the crate root without declaring a second Error")
+                self.error(self.rel(surface),
+                           "must re-export the shared opaque Error without declaring a second Error")
         elif name == "worth-query-runtime":
             if error_enums != 1:
                 self.error(f"crates/{name}/src", f"{error_enums} public opaque `Error` structs; exactly one is required")

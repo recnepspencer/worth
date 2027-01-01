@@ -34,18 +34,18 @@ pub fn rebook(
     s: &Session<FundProgram>,
     trade: EntityRef<Trade>,
     destination: EntityRef<DeskAccount>,
-) -> Result<worth_query_decl::BoundedVec<EntityRef<Trade>, 2>, Error> {
+) -> Result<worth::prelude::BoundedVec<EntityRef<Trade>, 2>, Error> {
     s.act(Rebook { trade, destination })
 }
 
-#[worth_query_decl::part()]
+#[worth::prelude::part()]
 impl TradeActions {
-    #[worth_query_host::action(as=Rebook,name="fund.rebook",writes(Trade))]
+    #[worth::prelude::action(as=Rebook,name="fund.rebook",writes(Trade))]
     pub fn rebook_in(
         d: &mut Draft<'_, FundProgram, Rebook>,
         trade: EntityRef<Trade>,
         destination: EntityRef<DeskAccount>,
-    ) -> Result<worth_query_decl::BoundedVec<EntityRef<Trade>, 2>, Error> {
+    ) -> Result<worth::prelude::BoundedVec<EntityRef<Trade>, 2>, Error> {
         let mut moved = d
             .get_row(trade)?
             .ok_or_else(|| Error::not_found_entity(trade.id()))?;
@@ -109,6 +109,6 @@ impl TradeActions {
 
             booked.push(next);
         }
-        Ok(worth_query_decl::BoundedVec::new(booked)?)
+        Ok(worth::prelude::BoundedVec::new(booked)?)
     }
 }

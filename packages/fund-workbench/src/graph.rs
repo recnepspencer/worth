@@ -4,11 +4,10 @@ use crate::{
     convert_fx, Cents, Currency, Desk, DeskAccount, DeskNav, Fund, FundProgram, FxMicros, FxRate,
     LotKey, Money, RiskRefusal, Trade,
 };
-use worth_query_decl::*;
-use worth_query_host::Demanded::{self, Refused};
-use worth_query_host::{ComponentRef, Draft, Error, Reads, Session, Whole};
-use worth_query_open::{ProducerReads, RowSet, Unproduced};
-use worth_query_ops::OpsPreviewExt;
+use worth::open::Unproduced;
+use worth::ops::OpsPreviewExt;
+use worth::prelude::Demanded::Refused;
+use worth::prelude::*;
 
 #[derive(WorthRelation)]
 #[worth(name = "fund.owns",edits(link,unlink), from = Desk, to = Desk, acyclic)]
@@ -48,7 +47,7 @@ pub struct CollateralLink {
     joined_by(CollateralLink(CollateralLink::POSTED, CollateralLink::RECEIVED, CollateralLink::ACTIVE))
 )]
 pub struct NettingCluster;
-#[worth_query_host::settle(name = "fund.counterparties")]
+#[settle(name = "fund.counterparties")]
 pub fn counterparties(
     r: &mut ProducerReads<'_, Counterparties>,
     c: ComponentRef<NettingCluster>,
@@ -57,15 +56,15 @@ pub fn counterparties(
 }
 
 /// Identity of a row created by a heterogeneous batch.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, WorthKey)]
 #[worth(name="fund.created",version=1,life=owner)]
 pub struct Created([u8; 16]);
 impl Created {
-    pub(crate) fn row(id: worth_query_decl::EntityId) -> Self {
+    pub(crate) fn row(id: EntityId) -> Self {
         Self(id.to_le_bytes())
     }
-    pub fn id(self) -> worth_query_decl::EntityId {
-        worth_query_decl::EntityId::from_le_bytes(self.0)
+    pub fn id(self) -> EntityId {
+        EntityId::from_le_bytes(self.0)
     }
 }
 
@@ -93,7 +92,7 @@ pub struct ReceiveLeg {
     #[worth(fk(name = "fund.payable", on_delete = block))]
     pub counter: EntityRef<SwapLeg>,
 }
-#[worth_query_host::settle(
+#[settle(
     name = "fund.pay",
     reads(FxSwap::{NUMBER, PAY_CENTS}),
     emits(SwapLeg),
@@ -110,7 +109,7 @@ pub fn pay_leg(
     rows.put(key, NewSwapLeg { cents, counter })?;
     Ok(cents)
 }
-#[worth_query_host::settle(
+#[settle(
     name = "fund.receive",
     reads(FxSwap::{NUMBER, RECEIVE_CENTS}),
     emits(ReceiveLeg),
@@ -128,7 +127,7 @@ pub fn receive(
     Ok(cents)
 }
 
-#[worth_query_decl::listing(name = "fund.payments", from = SwapLeg, public, order_by(cents))]
+#[listing(name = "fund.payments", from = SwapLeg, public, order_by(cents))]
 pub struct Payments;
 
 fn currency_code_rule(code: &str) -> Result<(), &'static str> {
@@ -143,7 +142,7 @@ fn currency_code_rule(code: &str) -> Result<(), &'static str> {
 #[worth(name = "fund.currency_code", max = 3, check = currency_code_rule)]
 pub struct CurrencyCode(BoundedString<3>);
 
-#[worth_query_decl::entity(name = "fund.dealer_quote",edits(insert,delete,set(currency,fx_micros,spread,expires_at)), in_class(DeskAccount via desk))]
+#[entity(name = "fund.dealer_quote",edits(insert,delete,set(currency,fx_micros,spread,expires_at)), in_class(DeskAccount via desk))]
 pub struct DealerQuote {
     pub desk: EntityRef<DeskAccount>,
     /// Base currency of the desk (EUR, GBP, CHF, JPY or USD).
@@ -155,7 +154,7 @@ pub struct DealerQuote {
     #[worth(valid_until)]
     pub expires_at: Timestamp,
 }
-#[worth_query_decl::entity(name = "fund.portfolio", edits(insert))]
+#[entity(name = "fund.portfolio", edits(insert))]
 pub struct Portfolio {
     #[worth(fk(name = "fund.root_allocation", on_delete = block))]
     pub root: EntityRef<Desk>,
@@ -211,7 +210,7 @@ fn desk_mark(hundredths: i128, base: &str, micros: i64) -> Result<i64, RiskRefus
     Ok(converted.amount.0)
 }
 
-#[worth_query_host::question(name = "fund.fx_band", reductions(DeskNav))]
+#[question(name = "fund.fx_band", reductions(DeskNav))]
 pub fn fx_band_question(
     r: &Reads<'_, FundProgram, FxBandQuestion>,
     q: &EntityRef<DealerQuote>,
@@ -224,7 +223,7 @@ pub fn fx_band_question(
     desk_mark(nav, base.as_str(), fx).map_err(Refused)
 }
 
-#[worth_query_host::question(name = "fund.mark", uses(FxBandQuestion))]
+#[question(name = "fund.mark", uses(FxBandQuestion))]
 pub fn desk_mark_to_market_question(
     r: &Reads<'_, FundProgram, DeskMarkToMarketQuestion>,
     q: &EntityRef<DealerQuote>,
@@ -235,7 +234,7 @@ pub fn desk_mark_to_market_question(
     })
 }
 
-#[worth_query_host::question(
+#[question(
     name = "fund.readiness",
     outgoing(Prices),
     uses(DeskMarkToMarketQuestion),
@@ -265,9 +264,9 @@ pub fn fund_readiness_question(
 mod trades;
 pub use trades::{preview_trade, stage_trade, Blotter, FundReadiness};
 
-#[worth_query_decl::part()]
+#[part()]
 impl GraphActions {
-    #[worth_query_host::action(name = "fund.build_ring", writes(Clearinghouse, CollateralLink))]
+    #[action(name = "fund.build_ring", writes(Clearinghouse, CollateralLink))]
     pub fn build_ring(
         d: &mut Draft<'_, FundProgram, BuildRing>,
         fund: EntityRef<Fund>,
@@ -303,7 +302,7 @@ impl GraphActions {
         )?)
     }
 
-    #[worth_query_host::action(name = "fund.replace", writes(FxSwap))]
+    #[action(name = "fund.replace", writes(FxSwap))]
     pub fn replace(
         d: &mut Draft<'_, FundProgram, Replace>,
         old: EntityRef<FxSwap>,

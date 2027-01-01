@@ -2,12 +2,9 @@ use super::fixtures::*;
 use fund_workbench::*;
 
 use std::sync::Arc;
-use worth_query_decl::{EntityRef, Label, Reply, SpatialBox, Timestamp};
-use worth_query_host::Home;
-use worth_query_open::{ManualClock, RamDisk};
-use worth_query_ops::{
-    CancellationSource, CheckVerdict, OpsHome, OpsReadExt, ReadHeadOpsExt, Whole,
-};
+use worth::open::{ManualClock, RamDisk};
+use worth::ops::{CancellationSource, CheckVerdict, OpsHome, OpsReadExt, ReadHeadOpsExt, Whole};
+use worth::prelude::*;
 
 fn open(disk: &RamDisk) -> Result<Home<FundProgram>> {
     open_at(
@@ -137,7 +134,7 @@ fn ranked_reach_and_margin_cutoff() -> Result {
     assert!(cancelled.is_err_and(|e| e.interruption().is_some()));
     assert_eq!(s.pin()?.row(a)?.value_cents, 1000);
     let gesture = stage_trade(&s, a, 1100)?;
-    let read = |pin: worth_query_host::ReadHead<FundProgram>| -> Result<u64> {
+    let read = |pin: ReadHead<FundProgram>| -> Result<u64> {
         let before = stats
             .question_stats::<Blotter>(&pin, None)?
             .settlement
@@ -216,20 +213,18 @@ fn diamond_and_equal_fx_bands_cut_off_after_reopen() -> Result {
     let portfolio = diamond(&s, &m, q)?;
     let root = s.pin()?.row(portfolio)?.root;
     let later = EntityRef::new(
-        s.batch(worth_query_host::batch![DealerQuote::insert(
-            NewDealerQuote {
-                desk: m.buyer,
-                currency: CurrencyCode::new("CHF")?,
-                fx_micros: 1_123_000,
-                spread: 80,
-                expires_at: Timestamp::from_unix_micros(12_000_000),
-            }
-        )])?
+        s.batch(batch![DealerQuote::insert(NewDealerQuote {
+            desk: m.buyer,
+            currency: CurrencyCode::new("CHF")?,
+            fx_micros: 1_123_000,
+            spread: 80,
+            expires_at: Timestamp::from_unix_micros(12_000_000),
+        })])?
         .into_iter()
         .next()
         .ok_or("missing quote")?,
     )?;
-    s.batch(worth_query_host::batch![Prices::link(portfolio, later)])?;
+    s.batch(batch![Prices::link(portfolio, later)])?;
     let fold = |s: &User| {
         s.pin()?
             .compute_job(budget(), CancellationSource::new().token())?
@@ -280,14 +275,14 @@ fn diamond_and_equal_fx_bands_cut_off_after_reopen() -> Result {
     };
     assert_eq!(ask(&h, &s)?, [2, 2, 1]);
     let tick = |s: &User, fx| -> Result {
-        s.batch(worth_query_host::batch![DealerQuote::edit(q).fx_micros(fx)])?;
+        s.batch(batch![DealerQuote::edit(q).fx_micros(fx)])?;
         Ok(())
     };
     tick(&s, 1_200_001)?;
     assert_eq!(ask(&h, &s)?, [1, 0, 0]);
     {
         let mut screen = s.watch(FundReadiness { portfolio })?;
-        assert_eq!(screen.poll()?, worth_query_host::Live::Value(7000));
+        assert_eq!(screen.poll()?, Live::Value(7000));
         assert_eq!(
             screen.next_wake()?,
             Some(Timestamp::from_unix_micros(9_000_000))
@@ -304,13 +299,13 @@ fn diamond_and_equal_fx_bands_cut_off_after_reopen() -> Result {
     assert_eq!(ask(&h, &s)?, [1, 0, 0]);
     {
         let mut screen = s.watch(FundReadiness { portfolio })?;
-        assert_eq!(screen.poll()?, worth_query_host::Live::Value(7000));
+        assert_eq!(screen.poll()?, Live::Value(7000));
         assert_eq!(
             screen.next_wake()?,
             Some(Timestamp::from_unix_micros(9_000_000))
         );
         clock.advance(std::time::Duration::from_secs(8))?;
-        assert_eq!(screen.poll()?, worth_query_host::Live::Withdrawn);
+        assert_eq!(screen.poll()?, Live::Withdrawn);
     }
     Ok(())
 }
@@ -380,7 +375,7 @@ fn desk_marks_preserve_every_rate_digit_until_the_final_cent() -> Result {
         ("EUR", -7, 500_000),
     ] {
         stage_trade(&s, trade, nav)?.adopt(None)?;
-        s.batch(worth_query_host::batch![
+        s.batch(batch![
             DealerQuote::edit(q).currency(CurrencyCode::new(currency)?),
             DealerQuote::edit(q).fx_micros(micros),
         ])?;
@@ -408,7 +403,7 @@ fn a_yen_desk_converts_the_net_without_rounding_individual_lots() -> Result {
     let s = user(&home, "lead", true)?;
     let m = market(&s)?;
     let q = quote(&s, &m)?;
-    s.batch(worth_query_host::batch![
+    s.batch(batch![
         DealerQuote::edit(q).currency(CurrencyCode::new("JPY")?),
         DealerQuote::edit(q).fx_micros(6_656),
     ])?;
@@ -442,13 +437,13 @@ fn a_declined_readiness_offer_is_delivered_once_then_a_quote_reopens_it() -> Res
     let mut screen = s.watch(FundReadiness { portfolio })?;
     let refused = screen.poll();
     assert!(
-        matches!(refused, Ok(worth_query_host::Live::Refused(error)) if error.code == "HOST_QUESTION_DECLINED"),
+        matches!(refused, Ok(Live::Refused(error)) if error.code == "HOST_QUESTION_DECLINED"),
         "{refused:?}"
     );
-    assert_eq!(screen.poll()?, worth_query_host::Live::Pending(None));
+    assert_eq!(screen.poll()?, Live::Pending(None));
     let quote = quote(&s, &m)?;
     s.act(Prices::link(portfolio, quote))?;
-    assert!(matches!(screen.poll()?, worth_query_host::Live::Value(_)));
+    assert!(matches!(screen.poll()?, Live::Value(_)));
     Ok(())
 }
 
@@ -460,7 +455,7 @@ fn visible_quote_overflow_refuses_partial_valuation_and_expiry() -> Result {
     order(&s, m.desk, 1, 5000)?;
     let portfolio = diamond(&s, &m, quote(&s, &m)?)?;
     for _ in 0..16 {
-        let mut quotes = worth_query_host::Batch::default();
+        let mut quotes = Batch::default();
         for _ in 0..256 {
             quotes.push(DealerQuote::insert(NewDealerQuote {
                 desk: m.desk,
@@ -470,7 +465,7 @@ fn visible_quote_overflow_refuses_partial_valuation_and_expiry() -> Result {
                 expires_at: Timestamp::from_unix_micros(12_000_000),
             }));
         }
-        let mut links = worth_query_host::Batch::default();
+        let mut links = Batch::default();
         for id in s.batch(quotes)? {
             links.push(Prices::link(portfolio, EntityRef::new(id)?));
         }

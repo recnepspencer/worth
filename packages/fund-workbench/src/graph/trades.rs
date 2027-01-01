@@ -1,6 +1,6 @@
 use super::*;
 
-#[worth_query_host::question(name = "fund.blotter")]
+#[worth::prelude::question(name = "fund.blotter")]
 pub fn blotter(
     r: &Reads<'_, FundProgram, Blotter>,
     t: &EntityRef<Trade>,
@@ -31,7 +31,7 @@ pub fn stage_trade(
 }
 
 /// The rendered amount depends on the complete readiness question.
-#[worth_query_host::read(program=FundProgram,name="fund.readiness_screen")]
-pub fn fund_readiness(r: &Reads, portfolio: EntityRef<Portfolio>) -> worth_query_host::Answer<i64> {
+#[worth::prelude::read(program=FundProgram,name="fund.readiness_screen")]
+pub fn fund_readiness(r: &Reads, portfolio: EntityRef<Portfolio>) -> worth::prelude::Answer<i64> {
     Ok(r.current::<FundReadinessQuestion>(&portfolio)?.cents)
 }

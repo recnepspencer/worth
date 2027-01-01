@@ -15,6 +15,12 @@ use crate::row::FieldRef;
 use crate::row::WorthRow;
 use crate::{decl::EntityDecl, Error};
 
+/// A floor covers the whole disclosure owner or one integer bucket within it.
+// v2-guard: law-trait
+pub trait FloorKey<O: WorthEntity>: crate::group::GroupKey {}
+impl<O: WorthEntity> FloorKey<O> for (i64,) {}
+impl<O: WorthEntity> FloorKey<O> for crate::EntityRef<O> {}
+
 /// Why a rule refused a candidate, and the declared fields that witness it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Violation {
@@ -267,7 +273,8 @@ impl RuleDecl {
     /// Protect each bucket of the installed index, including blind writes.
     pub const fn nonnegative<I: crate::reduction::WorthReduction>(name: &'static str) -> Self
     where
-        I::Group: crate::group::WorthGroup<Key = (i64,)>,
+        <I::Group as crate::group::WorthGroup>::Key:
+            FloorKey<<I::Group as crate::group::WorthGroup>::Owner>,
     {
         let index = crate::decl::ReductionDecl::of::<I>();
         Self {

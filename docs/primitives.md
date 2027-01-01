@@ -5,14 +5,18 @@ a ref move, a merge rule, a budget or a codec, find its row here and call
 that owner; a second implementation is a review blocker. Paths are under
 `crates/`, as `file::item` or `file::Type::method`.
 
-In the 20-package core, `worth-schema` owns declarations and their laws.
-`worth-relational` binds them to tracked reads, extractors and commit checks.
-Import declaration vocabulary, including `EntityId`, `ScopeKey`, `Timestamp`,
-and typed field/probe declarations, from `worth-query-decl`. Use its `InlineBytes<N>`
-for a field with a declared bound. The runtime facade `worth-query-host`
-provides Home, sessions, drafts, typed probe helpers (`OrderedProbe`, `SetProbe`),
-fn-attached pure host attributes (`#[producer]`, `#[recipe]`, `#[read]`,
-`#[admit]`), and the dynamically sized codec buffer `RawBytes` from `worth-value`.
+Applications import `worth::prelude::*`. The [application guide](build-an-application.md)
+shows how to compose declarations, preview edits and publish. Use
+`worth::open` for boot, `worth::ops` for operator capabilities and
+`worth::testing` for fixtures. The `http` and `worker` features expose their
+respective modules. The paths below identify implementation owners for
+contributors. The facade owns no state or consistency decisions.
+
+`worth-schema` owns declarations and their laws. `worth-relational` binds
+them to tracked reads, extractors and commit checks. Use typed fields
+and probes, `InlineBytes<N>` for bounded bytes and `EntityRef<E>` for a row.
+Use `FollowRef<E>` for a selection that may split or merge. Treat
+`Whole::Undisclosed` as an unknown total even when visible entries sum to zero.
 
 ## 1. Graph traversals and edge scans
 
@@ -233,7 +237,7 @@ to retained outputs.
 | Operation admission | `worth-relational/src/lifecycle/pass.rs::admit` | One `GatePass` per operation; refused once the home closes. |
 | Writer fence | `worth-relational/src/commit/fence.rs::admit_prepared` | Admits the sealed commit or rebases its writes after checking branch continuity, home and branch reads, index predicates and derived dependencies. Home-only effects retain their branch dependencies on both admission passes. |
 | Index predicates | `worth-relational/src/commit/probes.rs::probes_hold` | Repeat every probe in its own lane against the receiving root, and compare the disclosed IDs, gap entries and ranks it answered, found or empty. The box of each grid candidate is an ordinary read, so a move inside one bin refuses the commit too. Recheck each measured aspect, owner and bucket against the receiving root. Compare the original count and signed sum, including empty ranges. Live queries use the same closed overlap law on disclosed sources. |
-| Staged group total | `worth-relational/src/commit/group.rs::Tx::group_total` | `OpsDraftAdvancedExt::staged_total` returns an admitted `SignedTotal` with `count()` and `sum()`. It resolves the same signed reduction as a pin. Track owner visibility and affected member inputs, then apply staged edits to a temporary root in `worth-relational/src/schema/reduction.rs`. |
+| Staged group total | `worth-relational/src/commit/group.rs::Tx::group_total` | `OpsDraftAdvancedExt::staged_total` returns an admitted `SignedTotal` with `count()` and `sum()`. It resolves the same signed reduction as a pin. For `totals(Entry::CENTS by account)` on entries disclosed with their account, pass the account reference directly. The floor accepts this owner key or one signed integer bucket. Independently disclosed contributors cannot be used for a floor. Track owner visibility and affected member inputs, then apply staged edits to a temporary root in `worth-relational/src/schema/reduction.rs`. |
 | Commit boundary | `worth-home/src/session.rs::Home::commit_with` | Every commit: rechecks admission and rollout, judges the actor as of the seal, seals and publishes under its lanes. |
 | Commit seal | `worth-relational/src/commit/seal.rs::seal` | Turns a transaction into one prepared, sealed commit. |
 | Ref publication | `worth-home/src/publish.rs::Home::publish` | Decides a delta under its lanes and moves heads behind the admitted operation's fence. |

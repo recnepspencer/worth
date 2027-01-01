@@ -61,7 +61,7 @@ pub use worth_query_decl::lowering::{
     EdgeDirection, FoldLaw, GroupRef, NoRefusal, RefOrigin, RelationId, Sealed, SettledRef,
     ValueError, Watch, Whole,
 };
-pub use worth_query_host::{Error, IdempotencyKey};
+pub use worth_query_host::Error;
 pub use worth_query_runtime::{
     audit_publications, inspect_audit, BackupArchive, BrokenPick, CommitLogPage, CommitRecord,
     Coverage, DisclosureFingerprint, EffectField, FieldRevision, Gap, HomeConfig,

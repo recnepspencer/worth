@@ -1,5 +1,5 @@
 //! The refusal type stays small, and consumers reach every capability
-//! through this crate and `worth-query-decl` alone.
+//! through the single application dependency.
 
 use worth_query_host::Error;
 
@@ -14,7 +14,7 @@ fn front_door_error_fits_in_sixty_four_bytes() {
 }
 
 #[test]
-fn consumer_manifest_names_only_the_facade_crates() {
+fn consumer_manifest_names_only_the_application_facade() {
     let manifest = include_str!("../../../../packages/bank-program/Cargo.toml");
     let deps: Vec<&str> = (manifest.lines())
         .skip_while(|line| !line.starts_with("[dependencies]"))
@@ -26,14 +26,5 @@ fn consumer_manifest_names_only_the_facade_crates() {
                 .filter(|name| !name.is_empty())
         })
         .collect();
-    assert!(!deps.is_empty());
-    for dep in deps {
-        assert!(
-            matches!(
-                dep,
-                "worth-query-decl" | "worth-query-host" | "worth-query-ops" | "worth-macros"
-            ),
-            "consumer depends on {dep}"
-        );
-    }
+    assert_eq!(deps, ["worth"]);
 }

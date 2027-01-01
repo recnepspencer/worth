@@ -2,7 +2,7 @@
 //! result lands, not when the job was submitted: a buyer deactivated, or
 //! a delegation revoked, mid-job leaves the plugin's write-back refused
 //! and the order as it was.
-use worth_jobs::{JobAuthority, JobStatus};
+use worth::worker::{JobAuthority, JobStatus};
 use worth_workshop::{ERP_SUBMITTED, ERP_SYNCED};
 
 use super::desk_world::{Test, World, ORDER};
@@ -24,13 +24,13 @@ fn a_buyer_deactivated_mid_job_refuses_its_delegated_write_back() -> Test {
     let (mut worker, leases) = w.worker()?;
     worker.drain_due()?;
     let lease = leases.try_recv()?;
-    worth_query_ops::OpsHome::new(w.desk.home())
+    worth::ops::OpsHome::new(w.desk.home())
         .governance()
         .deactivate_principal(w.buyer.principal)?;
     assert_eq!(w.complete(&lease, ORDER, 7001)?.status, 409);
     assert!(matches!(
         w.desk.jobs().status(&w.buyer_session()?, job),
-        Err(worth_jobs::Error::UnknownJob)
+        Err(worth::worker::Error::UnknownJob)
     ));
     assert_eq!(as_lead(&w)?, (ERP_SUBMITTED, 0));
     Ok(())
@@ -63,7 +63,7 @@ fn a_delegation_lands_while_it_stands_and_is_refused_once_revoked() -> Test {
 
 #[test]
 fn order_page_batches_lines_and_tolerates_only_explicit_withholding() -> Test {
-    use worth_query_host::{ReadStop, RecordedRead};
+    use worth::prelude::{ReadStop, RecordedRead};
     use worth_workshop::{OrderPage, PurchaseOrder, RequiredBudget};
     let w = World::open()?;
     let order = PurchaseOrder::at(ORDER)?;
@@ -86,10 +86,7 @@ fn order_page_batches_lines_and_tolerates_only_explicit_withholding() -> Test {
     assert!(matches!(withheld.stop, ReadStop::Withheld("budget_cents")));
     let page = lead.read_with_explain(OrderPage { order })?;
     assert_eq!(page.value.budget_cents, None);
-    assert_eq!(
-        page.value.total_cents,
-        worth_query_host::Whole::Known(16_500)
-    );
+    assert_eq!(page.value.total_cents, worth::prelude::Whole::Known(16_500));
     assert_eq!(
         page.value
             .lines

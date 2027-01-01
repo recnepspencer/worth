@@ -8,20 +8,19 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 use worth_workshop::PurchaseOrder;
 
-use worth_devtools::{
+use worth::open::{RamDisk, RamMedia};
+use worth::ops::HomeWorker;
+use worth::prelude::*;
+use worth::testing::devtools::{
     check_workload_admission_plugin, AdmissionCheck, AdmissionFault, AdmissionLease,
     Error as Unchecked, QuarantineObservation, WorkloadAdmissionBench,
     WorkloadAdmissionCheck as Check, WorkloadAdmissionFault as Fault,
     WorkloadAdmissionStatus as Status, WorkloadAdmissionWorld,
 };
-use worth_jobs::{
+use worth::worker::{
     Error, Heartbeat, InstalledPlugin, JobAuthority, JobHost, JobId, JobOptions, LeasedJob,
     PluginHost, SignedJobLease,
 };
-use worth_query_decl::{Ability, BoundedString, EntityId, Rights, ScopeKey};
-use worth_query_host::{BranchId, Grant, GrantTarget, Home, HomeId, Standing, MAIN};
-use worth_query_open::{RamDisk, RamMedia};
-use worth_query_ops::HomeWorker;
 use worth_workshop::{ErpAck, PRICE_INTAKES, SYNC_LEASE};
 
 use super::certification::{
@@ -70,7 +69,7 @@ impl Site {
         let worker = PluginHost::serve_jobs(
             &jobs,
             plugin.plugin_id(),
-            worth_query_ops::HomeWorkerBuilder::new(&home),
+            worth::ops::HomeWorkerBuilder::new(&home),
             deliver,
         )?;
         Ok(Self {
@@ -139,7 +138,7 @@ impl Certified {
         let vault = ScopeKey::named("relay.vault");
         home.govern(|tx| {
             tx.grant(&Grant::allow(
-                worth_query_host::grant_named(b"buyer-vault"),
+                grant_named(b"buyer-vault"),
                 buyer.principal(),
                 Rights::of(&[Ability::Read, Ability::Write]),
                 GrantTarget::Scope(vault),
@@ -254,7 +253,7 @@ impl Certified {
 
     fn enter_fork(&mut self) -> Test {
         let media = RamMedia::new(&RamDisk::new());
-        let (fork, _) = worth_query_ops::OpsHome::new(&self.site.home)
+        let (fork, _) = worth::ops::OpsHome::new(&self.site.home)
             .environment_fork(media, config(FORK, &self.w.clock))?;
         let fork = Site::open(&self.w, &self.plugin, fork)?;
         self.production = Some(std::mem::replace(&mut self.site, fork));
@@ -277,14 +276,14 @@ impl Certified {
 fn write(home: &Home<Relay>, who: EntityId, scope: ScopeKey, label: String) -> Test {
     let label = BoundedString::new(label)?;
     let session = home.session(who)?;
-    let key = worth_query_ops::Derivation::application("relay.test.write")
+    let key = worth::ops::Derivation::application("relay.test.write")
         .framed(label.as_str().as_bytes())
         .finish();
-    use worth_query_ops::OpsSessionExt;
+    use worth::ops::OpsSessionExt;
     session.execute(
         &session.plan((
             session.durable_shown()?.head(),
-            worth_query_host::IdempotencyKey::unbounded(key),
+            IdempotencyKey::unbounded(key),
             Receive {
                 in_vault: scope == ScopeKey::named("relay.vault"),
                 label,

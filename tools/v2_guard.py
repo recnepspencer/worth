@@ -87,7 +87,7 @@ from v2_guard_sources import SourceChecks
 from v2_guard_syntax import line_of, sanitize
 from v2_guard_tree import Tree
 
-EDGE_SHELLS = {"worth-http", "worth-net", "worth-sso", "worth-jobs"}
+EDGE_SHELLS = {"worth", "worth-http", "worth-net", "worth-sso", "worth-jobs"}
 TEST_ONLY_FACADE_DEV = {
     "worth-query-open": frozenset({"worth-query-ops"}),
     "worth-http": frozenset({"worth-query-open", "worth-query-ops"}),
@@ -241,7 +241,7 @@ class Guard(SourceChecks):
         for dep in prod:
             if name == "worth-net" and dep not in allowed | {"mio", "rustls", "aws-lc-rs", "zeroize"}:
                 self.error(where, f"{dep} is not an allowed dependency of worth-net")
-            if dep.startswith("worth-") and dep not in allowed:
+            if (dep == "worth" or dep.startswith("worth-")) and dep not in allowed:
                 self.error(where, f"{dep} is not an allowed dependency of {name} (allowed: {sorted(allowed) or 'none'})")
         upstream = self.closure(name)
         allowed_dev = upstream | TEST_ONLY_FACADE_DEV.get(name, frozenset())
@@ -249,7 +249,7 @@ class Guard(SourceChecks):
             path = str(spec.get("path", ""))
             if dep in courts or "courts/" in path:
                 self.error(where, f"core package depends on Tier-2 court {dep}")
-            elif dep.startswith("worth-") and dep not in allowed_dev:
+            elif (dep == "worth" or dep.startswith("worth-")) and dep not in allowed_dev:
                 self.error(where, f"dev-dependency {dep} is not upstream of {name}")
             features = spec.get("features", [])
             if name != "worth-http" and "serde_json" in dep:
@@ -273,8 +273,14 @@ class Guard(SourceChecks):
                 self.error(where, "serde_json is banned behind the consumer facade")
             elif dep.startswith("worth-") and dep not in USERLAND_FACADE:
                 self.error(where, f"userland package depends on {dep}; import only {sorted(USERLAND_FACADE)}")
-        for path in self.tree.rust(ROOT / member / "src"):
-            check_unit_locks(self, self.rel(path), sanitize(self.tree.read(path)))
+        internal = {dep.replace("-", "_") for dep in CORE.keys() - USERLAND_FACADE}
+        forbidden = re.compile(r"\b(" + "|".join(sorted(internal | {"__private"})) + r")\b")
+        for path in self.tree.rust(ROOT / member):
+            code = sanitize(self.tree.read(path))
+            if found := forbidden.search(code):
+                self.error(self.rel(path), f"userland names {found[0]}; import worth::prelude instead")
+            if path.is_relative_to(ROOT / member / "src"):
+                check_unit_locks(self, self.rel(path), code)
 
     def closure(self, name: str) -> set[str]:
         seen: set[str] = set()

@@ -1,4 +1,5 @@
-#[worth_query_decl::entity(name = "bank.account", placd_in = "public")]
+use worth::prelude::*;
+#[entity(name = "bank.account", placd_in = "public")]
 pub struct Account {
     pub amount: i64,
 }

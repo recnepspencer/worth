@@ -9,14 +9,11 @@
 //! commit carried both solids, which it could not apply without them.
 
 use std::time::Duration;
-use worth_query_decl::{Ability, EntityId, EntityRef, Rights};
-use worth_query_host::{CommitId, Grant, GrantTarget, Home, HomeId, ReadHead, MAIN};
-use worth_query_open::{
-    RamDisk, RamMedia, ReadReplica, RecoveryLimits, RecoveryOptions, ReplicaSite,
-};
-use worth_query_ops::{
+use worth::open::{RamDisk, RamMedia, ReadReplica, RecoveryLimits, RecoveryOptions, ReplicaSite};
+use worth::ops::{
     ArchivePlan, BackupArchive, BackupId, BackupRequest, OpsHome, OpsSessionExt, RangeReceipt,
 };
+use worth::prelude::*;
 
 use super::program::{
     config, config_of, open, principal, scratch, solvers, sweep_solid, wrap_cut_solid, Operations,
@@ -92,7 +89,7 @@ fn head(home: &Home<Parts>, who: EntityId) -> CommitId {
 fn ship(home: &Home<Parts>, archive: &mut BackupArchive) -> Option<RangeReceipt> {
     let mut shipped: Option<RangeReceipt> = None;
     loop {
-        let status = worth_query_ops::OpsHome::new(home)
+        let status = worth::ops::OpsHome::new(home)
             .archive_step(archive, 64)
             .unwrap();
         let through = status.acknowledged.map(|tip| tip.through());
@@ -130,7 +127,7 @@ fn a_backup_inspected_offline_restores_both_solids_apart() {
         limits,
     };
     let mut archive = BackupArchive::create(&dir).unwrap();
-    let receipt = worth_query_ops::OpsHome::new(&home)
+    let receipt = worth::ops::OpsHome::new(&home)
         .backup(&mut archive, request)
         .unwrap();
     assert_eq!(receipt.cut.main, head(&home, who));
@@ -142,7 +139,7 @@ fn a_backup_inspected_offline_restores_both_solids_apart() {
         .verify(BackupId::from_bytes(receipt.id.to_bytes()), limits)
         .unwrap();
     // The release the backup was cut under: the source home's.
-    let source = solvers(worth_query_open::HomeBuilder::<Parts>::new(
+    let source = solvers(worth::open::HomeBuilder::<Parts>::new(
         RamMedia::new(&source),
         config(),
     ));
@@ -150,7 +147,7 @@ fn a_backup_inspected_offline_restores_both_solids_apart() {
     let report = verified.inspect(&release, limits).unwrap();
     assert_eq!(report.cut, receipt.cut);
     let restored = RamMedia::new(&RamDisk::new());
-    let (child, _) = solvers(worth_query_open::HomeBuilder::<Parts>::new(
+    let (child, _) = solvers(worth::open::HomeBuilder::<Parts>::new(
         restored,
         config_of(RESTORED),
     ))
@@ -167,7 +164,7 @@ fn a_backup_inspected_offline_restores_both_solids_apart() {
 
 /// A follower with nothing yet, which takes a base first.
 fn follower(site: &ReplicaSite) -> ReadReplica<Parts> {
-    solvers(worth_query_open::HomeBuilder::<Parts>::new(
+    solvers(worth::open::HomeBuilder::<Parts>::new(
         RamMedia::new(&RamDisk::new()),
         config(),
     ))
@@ -183,7 +180,7 @@ fn read_through(
     replica: &ReadReplica<Parts>,
     solids: &Solids,
 ) {
-    let source = worth_query_ops::OpsHome::new(home)
+    let source = worth::ops::OpsHome::new(home)
         .replica_source(site.clone())
         .unwrap();
     let released = source.released_rows();
@@ -228,7 +225,7 @@ fn replicate(
 ) -> (usize, usize) {
     let (mut parts, mut bytes) = (0, 0);
     loop {
-        let source = worth_query_ops::OpsHome::new(home)
+        let source = worth::ops::OpsHome::new(home)
             .replica_source(site.clone())
             .unwrap();
         let packet = match source.next(peer, &replica.resume().unwrap()) {
@@ -266,7 +263,7 @@ fn an_archive_and_a_replica_carry_a_base_and_a_tail_of_solids_in_parts() {
         ),
         ("peer@replica", Rights::of(&[ability]), site.target(HOME)),
     ] {
-        let id = worth_query_host::grant_named(label.as_bytes());
+        let id = grant_named(label.as_bytes());
         home.govern(|tx| tx.grant(&Grant::allow(id, peer, rights, target)))
             .unwrap();
     }
@@ -297,7 +294,7 @@ fn an_archive_and_a_replica_carry_a_base_and_a_tail_of_solids_in_parts() {
     let prefix = coverage
         .select(coverage.at_lsn(tip.through()).unwrap())
         .unwrap();
-    let (child, _) = solvers(worth_query_open::HomeBuilder::<Parts>::new(
+    let (child, _) = solvers(worth::open::HomeBuilder::<Parts>::new(
         RamMedia::new(&RamDisk::new()),
         config_of(RESTORED),
     ))

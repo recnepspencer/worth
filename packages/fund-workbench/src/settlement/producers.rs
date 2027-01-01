@@ -1,6 +1,6 @@
 use super::*;
 
-#[worth_query_host::settle(
+#[worth::prelude::settle(
     name = "fund.settle",
     rank = Trade::RANK,
     owner = Trade::DESK,
@@ -61,7 +61,7 @@ pub fn trade_settle(
     Ok(value)
 }
 
-#[worth_query_host::settle(
+#[worth::prelude::settle(
     name = "fund.exposure",
     reads(Book::{DESK, WATCH}, PositionLot::VALUE_CENTS),
     probes(RiskBuckets),
@@ -89,7 +89,7 @@ pub fn book_exposure(
     })
 }
 
-#[worth_query_host::settle(name = "fund.risk_check", reads(Book::LIMIT_CENTS), uses(BookExposure))]
+#[worth::prelude::settle(name = "fund.risk_check", reads(Book::LIMIT_CENTS), uses(BookExposure))]
 pub fn risk_limit_check(
     r: &mut ProducerReads<'_, RiskLimitCheck>,
     book: EntityRef<Book>,
@@ -109,7 +109,7 @@ pub fn risk_limit_check(
     })
 }
 
-#[worth_query_host::settle(name = "fund.margin", uses(RiskLimitCheck))]
+#[worth::prelude::settle(name = "fund.margin", uses(RiskLimitCheck))]
 pub fn margin_call_active(
     r: &mut ProducerReads<'_, MarginCallActive>,
     book: EntityRef<Book>,
@@ -120,7 +120,7 @@ pub fn margin_call_active(
     ))
 }
 
-#[worth_query_host::settle(
+#[worth::prelude::settle(
     name = "fund.collateral_required",
     reads(Book::LIMIT_CENTS),
     uses(MarginCallActive)

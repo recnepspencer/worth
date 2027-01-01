@@ -1,5 +1,5 @@
 error: unknown option `placd_in`. Replace it with `placed_in`
- --> crates/worth-query-open/tests/ui/unknown_key.rs:1:51
+ --> crates/worth-query-open/tests/ui/unknown_key.rs:2:33
   |
-1 | #[worth_query_decl::entity(name = "bank.account", placd_in = "public")]
-  |                                                   ^^^^^^^^
+2 | #[entity(name = "bank.account", placd_in = "public")]
+  |                                 ^^^^^^^^

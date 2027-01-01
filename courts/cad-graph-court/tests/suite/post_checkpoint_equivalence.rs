@@ -5,11 +5,9 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use worth_query_decl::lowering::*;
-use worth_query_decl::*;
-use worth_query_host::PairQuery;
-use worth_query_host::{Draft, Error, Grant, GrantTarget, Home, HomeId, Session, MAIN};
-use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth::open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth::platform::{Disclosed, Footprint, NoRefusal};
+use worth::prelude::*;
 
 mod lean_vector;
 
@@ -52,7 +50,7 @@ pub struct EquivClash {
     pub joint_cost: Detailed<i64, NoRefusal>,
 }
 
-#[worth_query_decl::settle_inputs(reads(EquivPart::COST))]
+#[settle_inputs(reads(EquivPart::COST))]
 pub struct CheckClashDetail;
 
 #[derive(WorthPairProducer)]
@@ -95,10 +93,10 @@ pub struct PlacedPart {
     pub cost: i64,
 }
 
-#[worth_query_host::action(name = "equiv.seed_500", writes(EquivPart))]
+#[action(name = "equiv.seed_500", writes(EquivPart))]
 pub fn seed_five_hundred(
     d: &mut Draft<'_, EquivProgram, SeedFiveHundred>,
-) -> Result<worth_query_decl::BoundedVec<EntityRef<EquivPart>, 65536>, Error> {
+) -> Result<BoundedVec<EntityRef<EquivPart>, 65536>, Error> {
     let mut ids = Vec::with_capacity(250);
     for i in 0..250usize {
         let scope = if i % 2 == 0 { SCOPE_A } else { SCOPE_B };
@@ -115,14 +113,14 @@ pub fn seed_five_hundred(
         })?;
         ids.push(id);
     }
-    Ok(worth_query_decl::BoundedVec::new(ids)?)
+    Ok(BoundedVec::new(ids)?)
 }
 
-#[worth_query_host::action(name = "equiv.seed_placed", writes(EquivPart))]
+#[action(name = "equiv.seed_placed", writes(EquivPart))]
 pub fn seed_placed(
     d: &mut Draft<'_, EquivProgram, SeedPlaced>,
     placed: BoundedVec<PlacedPart, 16>,
-) -> Result<worth_query_decl::BoundedVec<EntityRef<EquivPart>, 65536>, Error> {
+) -> Result<BoundedVec<EntityRef<EquivPart>, 65536>, Error> {
     let rows = placed
         .as_slice()
         .iter()
@@ -136,10 +134,10 @@ pub fn seed_placed(
             })
         })
         .collect::<Result<Vec<EntityRef<EquivPart>>, Error>>()?;
-    Ok(worth_query_decl::BoundedVec::new(rows)?)
+    Ok(BoundedVec::new(rows)?)
 }
 
-#[worth_query_host::action(name = "equiv.mutate_500", writes(EquivPart))]
+#[action(name = "equiv.mutate_500", writes(EquivPart))]
 pub fn mutate_five_hundred(
     d: &mut Draft<'_, EquivProgram, MutateFiveHundred>,
     a: EntityRef<EquivPart>,
@@ -151,7 +149,7 @@ pub fn mutate_five_hundred(
     d.set(c, EquivPart::LOAD, 999)
 }
 
-#[worth_query_host::action(name = "equiv.commit_lean", writes(EquivPart))]
+#[action(name = "equiv.commit_lean", writes(EquivPart))]
 pub fn commit_lean(
     d: &mut Draft<'_, EquivProgram, CommitLean>,
     edited: EntityRef<EquivPart>,
@@ -165,7 +163,7 @@ pub fn commit_lean(
     d.set(entering, EquivPart::AREA, there)
 }
 
-worth_program! {
+program! {
     pub struct EquivProgram;
     name: "equiv.program",
 
@@ -191,7 +189,7 @@ fn open_equiv(
         CursorKey::new([0xE2; 32]),
     )
     .birth_key(super::paired_key());
-    worth_query_open::HomeBuilder::<EquivProgram>::new(RamMedia::new(disk), config)
+    worth::open::HomeBuilder::<EquivProgram>::new(RamMedia::new(disk), config)
         .bind_footprint(EquivStep::POSITION, 1, |at| Footprint::Keys(vec![at]))
         .bind_producer::<StepOrder>(|reads, id| Ok(reads.read_field(id, EquivStep::POSITION)?))
         .bind_producer::<QuadLoad>(move |reads, id| {
@@ -239,7 +237,7 @@ fn grant_user(
     if abilities.contains(&Ability::Write) {
         branch_rights.push(Ability::Commit);
     }
-    let bid = worth_query_host::grant_named(format!("{label}@main").as_bytes());
+    let bid = grant_named(format!("{label}@main").as_bytes());
     home.govern(|tx| {
         tx.grant(&Grant::allow(
             bid,
@@ -250,7 +248,7 @@ fn grant_user(
     })
     .unwrap();
     for (idx, &scope) in scopes.iter().enumerate() {
-        let sid = worth_query_host::grant_named(format!("{label}@scope{idx}").as_bytes());
+        let sid = grant_named(format!("{label}@scope{idx}").as_bytes());
         home.govern(|tx| {
             tx.grant(&Grant::allow(
                 sid,
@@ -328,20 +326,18 @@ fn warm_and_post_checkpoint_commits_match_across_five_hundred_derived_nodes_regi
 
     // Checkpoint, close, and reopen the second home while keeping `warm_home` in RAM.
     drop(cold_sess);
-    worth_query_ops::OpsHome::new(&cold_home)
-        .checkpoint()
-        .unwrap();
+    worth::ops::OpsHome::new(&cold_home).checkpoint().unwrap();
     cold_home.close().unwrap();
     drop(cold_home);
 
     let cold_home = open_equiv(&cold_disk, cold_quad.clone(), cold_pair.clone());
     let cold_sess = cold_home.session(cold_admin_id).unwrap();
 
-    let warm_before = worth_query_ops::OpsHome::new(&warm_home)
+    let warm_before = worth::ops::OpsHome::new(&warm_home)
         .diagnostics()
         .settlement_stats::<QuadLoad>(None)
         .unwrap();
-    let cold_before = worth_query_ops::OpsHome::new(&cold_home)
+    let cold_before = worth::ops::OpsHome::new(&cold_home)
         .diagnostics()
         .settlement_stats::<QuadLoad>(None)
         .unwrap();
@@ -398,11 +394,11 @@ fn warm_and_post_checkpoint_commits_match_across_five_hundred_derived_nodes_regi
     let cold_out = snapshot_state(&cold_sess, &cold_ids);
     assert_eq!(warm_out, cold_out);
 
-    let warm_after = worth_query_ops::OpsHome::new(&warm_home)
+    let warm_after = worth::ops::OpsHome::new(&warm_home)
         .diagnostics()
         .settlement_stats::<QuadLoad>(None)
         .unwrap();
-    let cold_after = worth_query_ops::OpsHome::new(&cold_home)
+    let cold_after = worth::ops::OpsHome::new(&cold_home)
         .diagnostics()
         .settlement_stats::<QuadLoad>(None)
         .unwrap();

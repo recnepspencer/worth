@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/worth",
     "crates/worth-id",
     "crates/worth-value",
     "crates/worth-expr",
@@ -42,6 +43,7 @@ rust-version = "1.99.1"
 license-file = "LICENSE"
 
 [workspace.dependencies]
+worth = { path = "crates/worth" }
 worth-id = { path = "crates/worth-id" }
 worth-value = { path = "crates/worth-value" }
 worth-expr = { path = "crates/worth-expr" }

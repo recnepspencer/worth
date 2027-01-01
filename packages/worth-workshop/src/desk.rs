@@ -6,16 +6,15 @@ use crate::program::PoLine;
 use crate::program::PurchaseOrder;
 use std::sync::Arc;
 
-use worth_jobs::{
+use worth::open::{FreshAuthIssuer, HomeBuilder, HomeConfig, Media};
+use worth::ops::{OpsHome, OpsSessionExt};
+use worth::platform::sso::{
+    HybridSigningKey, Identity, KeyCustody, SsoConfig, SsoStepUpAuthenticator, SubjectId, WorthSso,
+};
+use worth::prelude::*;
+use worth::worker::{
     InstalledPlugin, JobAuthority, JobDispatcher, JobHost, JobId, PluginHost,
     VerifiedPluginManifest, WorthWebhookIngress,
-};
-use worth_query_decl::{Ability, BoundedVec, EntityId, Label, Rights};
-use worth_query_host::{Grant, GrantTarget, Home, Session, MAIN};
-use worth_query_open::{FreshAuthIssuer, HomeBuilder, HomeConfig, Media};
-use worth_query_ops::{OpsHome, OpsSessionExt};
-use worth_sso::{
-    HybridSigningKey, Identity, KeyCustody, SsoConfig, SsoStepUpAuthenticator, SubjectId, WorthSso,
 };
 
 use crate::program::{
@@ -165,7 +164,7 @@ impl PurchaseDesk {
             plugin.plugin_id().as_str()
         )
         .into_bytes();
-        let grant = worth_query_host::grant_named(&label);
+        let grant = grant_named(&label);
         let rows = Rights::of(&[Ability::Read, Ability::Write]);
         let target = GrantTarget::Scope(PurchaseOrder::scope());
         let child = Grant::allow(grant, plugin.principal(), rows, target).delegated_from(parent);
@@ -180,8 +179,9 @@ impl PurchaseDesk {
     /// `buyer` drafts `order` on its session's branch.
     pub fn draft(&self, buyer: &Session<Workshop>, order: &NewOrder) -> Result<(), Error> {
         let mut lines = Vec::with_capacity(order.lines.len());
-        for new in &order.lines {
+        for (line, new) in (1_u64..).zip(&order.lines) {
             lines.push(DraftLine {
+                line,
                 sku: Sku::new(&new.sku)?,
                 quantity: new.quantity,
                 unit_price_cents: new.unit_price_cents,
@@ -236,14 +236,14 @@ pub fn workshop_home(media: impl Media + 'static, config: HomeConfig) -> HomeBui
     HomeBuilder::new(media, config).provide_from(JobDispatcher::open)
 }
 
-#[worth_query_decl::role(
+#[role(
     name = "workshop.buyer",
     main(Enter, Commit, Read, Write, Approve, Fork),
     PurchaseOrder(Read, ReadSensitive, Write, delegable),
     PoLine(Read, Write)
 )]
 struct Buyer;
-#[worth_query_decl::role(
+#[role(
     name = "workshop.lead",
     main(Enter, Read, Merge, Delete),
     PurchaseOrder(Read),

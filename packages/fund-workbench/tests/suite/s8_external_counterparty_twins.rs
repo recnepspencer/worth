@@ -4,12 +4,10 @@ use super::{
 };
 use fund_workbench::*;
 use std::time::Duration;
-use worth_jobs::Error as JobError;
-use worth_query_decl::{EntityId, EntityRef, SpatialBox, Timestamp};
-use worth_query_host::{Accepted, DisplayChange, DisplayFrame, DisplayFrames, Standing};
-use worth_query_host::{Disclosed, Whole};
-use worth_query_ops::encode_column;
-use worth_query_ops::{CancellationSource, ReadHeadOpsExt};
+use worth::ops::encode_column;
+use worth::ops::{CancellationSource, ReadHeadOpsExt};
+use worth::prelude::*;
+use worth::worker::Error as JobError;
 
 /// Compare WORTH encodings and the actual ledger returned to the caller.
 /// Include a disclosed position so an empty result cannot pass as privacy.
@@ -77,7 +75,7 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     let leaf = desk.pin()?.row(m.desk)?.desk;
     let public = order(&desk, m.buyer, 1, 150)?;
     let book = EntityRef::new(
-        desk.batch(worth_query_host::batch![Book::insert(NewBook {
+        desk.batch(batch![Book::insert(NewBook {
             desk: m.buyer,
             limit_cents: 5000,
             watch: SpatialBox::new([0., 90.], [30., 110.])?,
@@ -95,7 +93,7 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     let public_model = scenario(&desk, &agency, 1000, 10)?;
     // Establish every public identity before the private histories diverge.
     let partner = EntityRef::<LimitedPartner>::new(
-        desk.batch(worth_query_host::batch![
+        desk.batch(batch![
             Desk::edit(leaf).alpha_cents(if alternate { -9500 } else { 350 }),
             LimitedPartner::insert(NewLimitedPartner {
                 fund: m.fund,
@@ -109,7 +107,7 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     let amount = if alternate { 8600 } else { -400 };
     let private = order(&desk, m.desk, 5, amount)?;
     let hidden = quote(&desk, &m)?;
-    desk.batch(worth_query_host::batch![
+    desk.batch(batch![
         DealerQuote::edit(hidden).spread(if alternate { 250 } else { 25 }),
         DealerQuote::edit(hidden).expires_at(Timestamp::from_unix_micros(if alternate {
             4_000_000
@@ -150,7 +148,7 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     let mut screens = Vec::new();
     for name in ["external prime broker", "external risk vendor"] {
         let viewer = counterparty(&home, name, &m)?;
-        #[worth_query_decl::role(name = "fund.viewer", model(Read))]
+        #[role(name = "fund.viewer", model(Read))]
         struct Viewer {
             model: EntityRef<Scenario>,
         }
@@ -192,9 +190,11 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     }
     // A broad branch notice may trigger a new offer. No private delta
     // or earlier private deadline may accompany it.
-    desk.batch(worth_query_host::batch![
-        DealerQuote::edit(hidden).spread(if alternate { 300 } else { 15 })
-    ])?;
+    desk.batch(batch![DealerQuote::edit(hidden).spread(if alternate {
+        300
+    } else {
+        15
+    })])?;
     for (screen, out) in screens.iter_mut().zip(&mut transcripts) {
         sample(screen, visible, out)?;
         assert_eq!(
@@ -229,7 +229,7 @@ fn public_birth(name: &str, alpha: i64, fee: u32) -> Result<(EntityId, [EntityId
     let m = market(&desk)?;
     let leaf = desk.pin()?.row(m.desk)?.desk;
     let partner = EntityRef::<LimitedPartner>::new(
-        desk.batch(worth_query_host::batch![
+        desk.batch(batch![
             Desk::edit(leaf).alpha_cents(alpha),
             LimitedPartner::insert(NewLimitedPartner {
                 fund: m.fund,

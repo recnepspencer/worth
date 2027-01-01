@@ -1,16 +1,16 @@
 error[E0277]: `Account` is outside `Banking`
-  --> crates/worth-query-open/tests/ui/outside_part.rs:17:12
+  --> crates/worth-query-open/tests/ui/outside_part.rs:18:12
    |
-17 |         tx.set(id, Account::AMOUNT, 1)
+18 |         tx.set(id, Account::AMOUNT, 1)
    |            ^^^ declare `Account` in `Banking` before using it here
    |
-help: the trait `Declares<worth_query_decl::lowering::Entity, Account>` is not implemented for `Banking`
-  --> crates/worth-query-open/tests/ui/outside_part.rs:10:1
+help: the trait `Declares<worth::platform::Entity, Account>` is not implemented for `Banking`
+  --> crates/worth-query-open/tests/ui/outside_part.rs:11:1
    |
-10 | #[worth_query_decl::part(entities(Ledger))]
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+11 | #[part(entities(Ledger))]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: add `Account` to the declaration of `Banking` or include its part
-note: required by a bound in `Tx::<'a, P, A>::set`
+note: required by a bound in `worth::prelude::Tx::<'a, P, A>::set`
   --> crates/worth-query-host/src/write/tx.rs:86:12
    |
 79 |     pub fn set<E: WorthEntity, T: FieldType>(
@@ -18,6 +18,6 @@ note: required by a bound in `Tx::<'a, P, A>::set`
 ...
 86 |         P: Declares<Entity, E>,
    |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `Tx::<'a, P, A>::set`
-   = note: this error originates in the attribute macro `worth_query_decl::part` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the attribute macro `part` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 For more information about this error, try `rustc --explain E0277`.

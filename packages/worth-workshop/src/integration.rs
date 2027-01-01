@@ -3,13 +3,13 @@
 //! plugin owns the price provider. Each mount admits as its plugin's own
 //! principal through the platform's fenced doors, so a suspended plugin's
 //! work stops at the next commit whatever it still holds.
-use worth_jobs::{
+use worth::ops::HomeWorkerBuilder;
+use worth::platform::sso::HybridVerifyingKey;
+use worth::prelude::*;
+use worth::worker::{
     HybridWebhookVerifier, InstalledPlugin, JobCompletions, LeasedJob, PluginHost, WebhookConfig,
     WebhookMount,
 };
-use worth_query_host::{Approval, BranchId, ConflictReview, Session};
-use worth_query_ops::HomeWorkerBuilder;
-use worth_sso::HybridVerifyingKey;
 
 use crate::desk::PurchaseDesk;
 use crate::erp::{ErpPrices, ErpShipments, SyncPurchaseOrderToErp, PRICE_INTAKES};
@@ -24,14 +24,14 @@ pub type PriceMount = WebhookMount<Workshop, ErpPrices, HybridWebhookVerifier>;
 impl PurchaseDesk {
     /// Serves the sync jobs to `plugin` on `worker`: `deliver` hands each
     /// PQ-signed lease to the plugin, which completes it at
-    /// [`COMPLETE_PATH`](worth_jobs::COMPLETE_PATH). The jobs' ledger, not
+    /// [`COMPLETE_PATH`](worth::worker::COMPLETE_PATH). The jobs' ledger, not
     /// `deliver`, holds the work: a lease lost on the way expires and is
     /// handed out again.
     pub fn serve_sync<'a>(
         &self,
         plugin: &InstalledPlugin,
         worker: HomeWorkerBuilder<'a, Workshop>,
-        deliver: impl Fn(LeasedJob<SyncPurchaseOrderToErp>) -> Result<(), worth_jobs::Error>
+        deliver: impl Fn(LeasedJob<SyncPurchaseOrderToErp>) -> Result<(), worth::worker::Error>
             + Send
             + Sync
             + 'static,

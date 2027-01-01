@@ -23,11 +23,8 @@ worth-relational.workspace = true
 worth-home.workspace = true
 
 [dev-dependencies]
+worth.workspace = true
 sha2.workspace = true
-worth-query-decl.workspace = true
-worth-query-host.workspace = true
-worth-query-open.workspace = true
-worth-query-ops.workspace = true
 
 # The court installs a counting global allocator, which needs `unsafe impl
 # GlobalAlloc`; worth-relational itself stays `#![forbid(unsafe_code)]`.
