@@ -10,29 +10,146 @@
 //! runs them again on the new head. A reviewed action permits neither.
 //! The session never holds a lock across the caller's closure.
 
-use std::sync::Arc;
+use std::{cell::OnceCell, sync::Arc};
 
-use worth_authz::FreshAuthProof;
 use worth_home::CommitOutcome;
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::lowering::{ProgramScope, WorthAction};
-use worth_relational::{ActionPlan, Reader};
+use worth_relational::{BranchHead, ReadView, Reader};
 
 use super::action::ActionRun;
 use super::preview::{self, Staging};
-use super::{keyed, Delivery, Draft, Repeat};
+use super::{keyed, Delivery, Draft, InstalledAction, PreparedAction, Request};
 
-use crate::home::Core;
-use crate::Error;
+use crate::home::{Core, Fenced};
+use crate::{Error, Shown};
 
 use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
 
 pub(super) type Write<'a, P, A, R, E> = &'a mut dyn FnMut(&mut Draft<'_, P, A>) -> Result<R, E>;
 
-/// Runs action `A` on `subject` on `branch` for `actor`, as `run` says;
-/// a refusal `write` raises lands nothing and is answered as raised. With
-/// `staging` the run settles once and is handed there instead of published;
-/// `T` is what that answers, and a key's own answer passes through it.
+/// Pair the derived value with the only handler allowed to consume it.
+pub(crate) struct Preparation<'a, P: ProgramScope, A: InstalledAction<P>, V, E> {
+    prepare: Box<dyn FnOnce(&Shown<P>) -> Result<V, E> + 'a>,
+    apply: fn(&mut Draft<'_, P, A>, A, &V, &P::Resources) -> Result<A::Made, A::Refusal>,
+}
+
+impl<'a, P: ProgramScope, A: PreparedAction<P>, E> Preparation<'a, P, A, A::Prepared, E> {
+    pub(crate) fn new(prepare: impl FnOnce(&Shown<P>) -> Result<A::Prepared, E> + 'a) -> Self {
+        Self {
+            prepare: Box::new(prepare),
+            apply: A::apply_prepared,
+        }
+    }
+}
+
+/// A plan is admitted once. Only a miss prepares and drafts. Both ways of
+/// finishing use the same request, including its review and receipt identity.
+pub(crate) fn run_plan<P, A, V, T, E>(
+    core: &Arc<Core>,
+    resources: &P::Resources,
+    target: (BranchId, Reader),
+    request: Request<'_, A>,
+    preparation: Option<Preparation<'_, P, A, V, E>>,
+    mut check: impl FnMut(&A::Made) -> Result<(), E>,
+    staging: Option<Staging<'_, A::Made, T, E>>,
+) -> Result<T, E>
+where
+    P: ProgramScope,
+    A: InstalledAction<P>,
+    T: From<(A::Made, Option<Delivery>)>,
+    E: From<Error> + From<A::Refusal>,
+{
+    let decl = A::ACTION;
+    if preparation.is_none() {
+        request.require_ordinary::<P>()?;
+    } else if decl.approval_rule().is_some() || decl.fresh_auth_policy().is_some() {
+        return Err(Error::unsupported(
+            decl.name(),
+            "quorum and fresh_auth cannot authorize prepared values",
+        )
+        .into());
+    }
+    let action = ActionRun::admit(
+        core,
+        target,
+        (decl, request.subject, request.plan.intent()),
+        request.proof,
+        request.approved.map(|(plan, _)| plan),
+        request.repeat,
+    )?;
+    action.perform(staging, |action, staging| {
+        let (branch, reader) = target;
+        let prepared = OnceCell::new();
+        let work = preparation.map(
+            |Preparation { prepare, apply }| -> keyed::Preparation<'_, E> {
+                let (request, prepared) = (&request, &prepared);
+                Box::new(move |head: BranchHead, view: ReadView| {
+                    action.check_preparation(&view)?;
+                    request.check_preparation_head(head)?;
+                    let posture = view.posture().map_err(Error::from)?.into();
+                    let shown =
+                        Shown::from_view(core, reader, head, Fenced { posture, view }, core.now()?);
+                    let value = prepare(&shown)?;
+                    prepared
+                        .set((*shown.head(), value, apply))
+                        .map_err(|_| Error::release_unavailable())?;
+                    Ok(())
+                })
+            },
+        );
+        let needs_value = work.is_some();
+        let mut write = |draft: &mut Draft<'_, P, A>| {
+            let value = prepared.get();
+            let fence = value.map(|(head, _, _)| (action, head));
+            request.apply(draft, fence, |draft, input| {
+                let made = match value {
+                    Some((_, value, apply)) => apply(draft, input, value, resources)?,
+                    None if needs_value => return Err(Error::release_unavailable().into()),
+                    None => A::apply(draft, input, resources)?,
+                };
+                check(&made)?;
+                Ok(made)
+            })
+        };
+        if let Some(retry) = request.repeat {
+            keyed::run(
+                core,
+                resources,
+                target,
+                (retry.key, retry.request, request.reviewed),
+                action,
+                &mut write,
+                work,
+                staging,
+            )
+        } else {
+            if let Some(work) = work {
+                let view = core.open_view(branch, reader, None)?.view;
+                let (head, _) = view.branch_head().map_err(Error::from)?;
+                work(head, view)?;
+            }
+            unkeyed(core, resources, target, action, &mut write, staging)
+        }
+    })
+}
+
+impl ActionRun<'_> {
+    /// Publication must recheck the admission view as well as the draft view.
+    fn perform<R, T, E>(
+        self,
+        mut staging: Option<Staging<'_, R, T, E>>,
+        run: impl FnOnce(&Self, Option<&mut Staging<'_, R, T, E>>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let answer = run(&self, staging.as_mut())?;
+        if let Some(staging) = staging {
+            staging.views.extend(self.into_view());
+        }
+        Ok(answer)
+    }
+}
+
+/// Non-plan writes (batches, ephemeral and platform actions) have no receipt.
 pub(crate) fn act<
     P: ProgramScope,
     A: WorthAction,
@@ -42,63 +159,30 @@ pub(crate) fn act<
 >(
     core: &Arc<Core>,
     resources: &P::Resources,
-    (branch, actor): (BranchId, Reader),
-    (subject, proof, reviewed): (
-        EntityId,
-        Option<&FreshAuthProof>,
-        Option<&crate::ReviewedHead>,
-    ),
-    approved: Option<(&worth_home::ApprovalProposal, ActionPlan)>,
+    target: (BranchId, Reader),
+    subject: EntityId,
     intent: worth_authz::IntentDigest,
-    run: Option<Repeat>,
-    codec: Option<Codec<R>>,
     write: Write<'_, P, A, R, E>,
-    mut staging: Option<Staging<'_, R, T, E>>,
+    staging: Option<Staging<'_, R, T, E>>,
 ) -> Result<T, E> {
-    let declared = (A::ACTION, subject, intent);
-    let action = ActionRun::admit(
-        core,
-        (branch, actor),
-        declared,
-        proof,
-        approved.map(|(plan, _)| plan),
-        run,
-    )?;
-    let answer = match run {
-        None => match staging.as_mut() {
-            Some(staging) => {
-                preview::fresh(core, resources, (branch, actor), &action, write, staging)
-            }
-            None => attempt(core, (branch, actor), &action, resources, write).map(T::from),
-        },
-        Some(Repeat { key, request, .. }) => {
-            let run = (key, request, reviewed);
-            keyed::run(
-                core,
-                resources,
-                (branch, actor),
-                run,
-                &action,
-                codec.ok_or_else(Error::release_unavailable)?,
-                write,
-                None,
-                staging.as_mut(),
-            )
-        }
-    }?;
-    if let Some(staging) = staging {
-        staging.views.extend(action.into_view());
-    }
-    Ok(answer)
+    let action = ActionRun::admit(core, target, (A::ACTION, subject, intent), None, None, None)?;
+    action.perform(staging, |action, staging| {
+        unkeyed(core, resources, target, action, write, staging)
+    })
 }
 
-pub(crate) fn attempt<P: ProgramScope, A, R, E: From<Error>>(
+fn unkeyed<P: ProgramScope, A, R, T: From<(R, Option<Delivery>)>, E: From<Error>>(
     core: &Arc<Core>,
-    (branch, actor): (BranchId, Reader),
-    action: &ActionRun<'_>,
     resources: &P::Resources,
+    target: (BranchId, Reader),
+    action: &ActionRun<'_>,
     write: Write<'_, P, A, R, E>,
-) -> Result<(R, Option<Delivery>), E> {
+    staging: Option<&mut Staging<'_, R, T, E>>,
+) -> Result<T, E> {
+    if let Some(staging) = staging {
+        return preview::fresh(core, resources, target, action, write, staging);
+    }
+    let (branch, actor) = target;
     for attempts in 1..=DEFAULT_RACE_RETRY_LIMIT {
         let mut tx = core.open_tx(branch, actor)?;
         let view = tx.view().map_err(Error::from)?;
@@ -114,7 +198,7 @@ pub(crate) fn attempt<P: ProgramScope, A, R, E: From<Error>>(
             Ok((written, _, outcome)) => fresh(attempts, written, outcome)?.map_err(E::from),
             Err(refused) => Err(refused),
         };
-        return withheld(action.release_after(core, Some(&view), || Ok(answer)));
+        return withheld(action.release_after(core, Some(&view), || Ok(answer))).map(T::from);
     }
     Err(
         worth_query_runtime::error_from_inner(worth_query_runtime::ErrorInner::Contended {
@@ -148,23 +232,4 @@ pub(super) fn fresh<W>(
 
 pub(super) fn withheld<T, E: From<Error>>(released: Result<Result<T, E>, Error>) -> Result<T, E> {
     released.map_err(|_| E::from(Error::release_unavailable()))?
-}
-
-/// Available only at a receipt-bearing entry point.
-pub(crate) struct Codec<R> {
-    pub(super) encode: fn(&R) -> Result<Vec<u8>, Error>,
-    pub(super) decode: fn(&[u8]) -> Result<R, Error>,
-}
-impl<R: worth_query_decl::Made> Codec<R> {
-    pub(crate) fn identity() -> Self {
-        Self {
-            encode: |made| Ok(worth_value::encode_column(made)?.into_vec()),
-            decode: |bytes| {
-                Ok(worth_value::decode_admitted(
-                    bytes,
-                    worth_value::DecodeBudget::STORED,
-                )?)
-            },
-        }
-    }
 }

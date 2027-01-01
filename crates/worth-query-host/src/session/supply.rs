@@ -61,13 +61,11 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
         }
         let resources = self.resources_ref()?;
         let target = (self.current_branch()?, self.inner.actor);
-        let claim = (row.id(), None, None);
         crate::write::act(
             &self.inner.core,
             resources,
             target,
-            claim,
-            None,
+            row.id(),
             worth_query_runtime::plan_intent(
                 self.program().name(),
                 S::ACTION,
@@ -76,8 +74,6 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
                 None,
                 None,
             ),
-            None,
-            None,
             &mut write,
             None,
         )

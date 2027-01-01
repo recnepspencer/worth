@@ -372,12 +372,14 @@ impl<A: WorthAction + WorthRow> Request<'_, A> {
         if A::REQUIRES_PREPARATION {
             return Err(Error::unsupported(
                 A::ACTION.name(),
-                "use Session::execute_prepared for this action",
+                "use Session::execute_prepared or Session::with_prepared for this action",
             ));
         }
         Ok(())
     }
 
+    // Keyed reviews pass their position to Home for receipt-first admission.
+    // Unkeyed reviews carry the position as a query fence instead.
     pub(crate) fn check_preparation_head(
         &self,
         head: worth_relational::BranchHead,
@@ -409,6 +411,9 @@ impl<A: WorthAction + WorthRow> Request<'_, A> {
         if let Some((budget, stop)) = &self.plan.settlement_limit {
             draft.limit_settlement_inner(*budget, stop.clone());
         }
+        if let Some((action, _)) = prepared {
+            action.check_preparation(draft.inner.view)?;
+        }
         if let Some(head) = prepared
             .map(|(_, head)| head)
             .or(self.plan.query_fence.as_ref())
@@ -418,9 +423,6 @@ impl<A: WorthAction + WorthRow> Request<'_, A> {
                 .tx
                 .expect_head(head.position())
                 .map_err(Error::from)?;
-        }
-        if let Some((action, _)) = prepared {
-            action.check_preparation(draft.inner.view)?;
         }
         if let Some(guard) = self.plan.precondition.as_ref()
             && !(guard.0)(&mut draft.inner)?

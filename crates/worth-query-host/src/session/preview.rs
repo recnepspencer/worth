@@ -12,6 +12,28 @@ impl<P: ProgramScope> Session<P> {
         input.stage(self)
     }
 
+    pub(super) fn stage_plan<A: InstalledAction<P>, V, E: From<A::Refusal> + From<Error>>(
+        &self,
+        plan: &Plan<A>,
+        proof: Option<&crate::FreshAuthProof>,
+        preparation: Option<crate::write::Preparation<'_, P, A, V, E>>,
+    ) -> Result<Proposal<P, A::Made, ()>, E> {
+        let target = (self.current_branch()?, self.reader());
+        let request = plan.resolve(self.program().name(), target.0, target.1, proof)?;
+        let core = &self.inner.core;
+        crate::write::stage(core, target, self.publication.clone(), |staging| {
+            crate::write::run_plan(
+                core,
+                self.resources_ref()?,
+                target,
+                request,
+                preparation,
+                |_| Ok(()),
+                Some(staging),
+            )
+        })
+    }
+
     /// Read a commit in the current branch's history.
     pub fn at(&self, commit: worth_id::CommitId) -> Result<World<P>, Error> {
         self.pin_at(super::PinTarget::Commit(commit))
@@ -64,7 +86,7 @@ impl<P: ProgramScope> Stage<P, crate::Batch<P>> for crate::Batch<P> {
     }
 }
 
-impl<P: ProgramScope, A: InstalledAction<P, Basis = Latest>> Stage<P, Plan<A>>
+impl<P: ProgramScope, A: InstalledAction<P>> Stage<P, Plan<A>>
     for (&Plan<A>, Option<&crate::FreshAuthProof>)
 where
     P: Declares<Action, A>,
@@ -73,13 +95,6 @@ where
     type Refusal = A::Refusal;
     fn stage(self, s: &Session<P>) -> Result<Self::Output, Self::Refusal> {
         let (plan, proof) = self;
-        let branch = s.current_branch()?;
-        crate::write::stage_action(
-            &s.inner.core,
-            s.resources_ref()?,
-            (branch, s.inner.actor),
-            s.publication.clone(),
-            plan.resolve(s.program().name(), branch, s.reader(), proof)?,
-        )
+        s.stage_plan::<A, (), _>(plan, proof, None)
     }
 }

@@ -129,8 +129,27 @@ fn prepared(
     result
 }
 
+fn staged_prepared(
+    session: &Session<Ops>,
+    key: Option<IdempotencyKey>,
+    _subject: EntityId,
+    n: u64,
+) -> Result<OpsOut, Error> {
+    let plan = session.plan(send_n(n))?.keyed(key.unwrap());
+    let mut called = false;
+    let result = session.with_prepared(&plan, |_| {
+        called = true;
+        Ok::<_, Error>(())
+    });
+    assert_eq!(called, matches!(result, Ok(Proposal::Settled(..))));
+    match result? {
+        Proposal::Settled((), staged) => staged.publish(),
+        Proposal::Answered(made) => Ok(made),
+    }
+}
+
 /// Every door the model's `run` stands for.
-const DOORS: [Door; 3] = [acted, staged, prepared];
+const DOORS: [Door; 4] = [acted, staged, prepared, staged_prepared];
 
 /// Runs the Lean `Op` script `name` through `door` of a real ops home:
 /// `.run p k req n true` is a keyed `Notify` run sending `n` effects as

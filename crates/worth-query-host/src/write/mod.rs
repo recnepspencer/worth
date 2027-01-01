@@ -1,8 +1,7 @@
-//! [`Session::act`](crate::Session::act) runs both `Latest` and `Reviewed`
-//! declared actions through one write path. Each call runs an installed action's
-//! typed writes through one relational transaction; the action's declaration bounds what it may
-//! write at compile time, the spine decides the program's invariants as it seals the commit, and
-//! each landed commit carries its own account.
+//! [`run_plan`] admits latest and reviewed actions for immediate execution
+//! or staging. Each attempt applies the installed handler in one transaction.
+//! The declaration bounds the writes at compile time. The spine checks the
+//! program's invariants at sealing, and each landed commit carries its account.
 
 mod account;
 mod answer;
@@ -47,14 +46,13 @@ use worth_id::EntityId;
 use worth_query_decl::lowering::{ActionDecl, ProgramScope};
 
 pub(crate) use account::note;
-pub(crate) use act::{act, attempt, Codec};
+pub(crate) use act::{act, run_plan, Preparation};
 pub(crate) use action::{sends_effects, ActionRun};
 pub use draft::Draft;
 pub(crate) use draft::DraftCore;
 pub use installed::{
     EphemeralAction, InstalledAction, InstalledTransition, PreparedAction, ScheduledAction,
 };
-pub(crate) use keyed::run as run_keyed;
 pub use keyed::{Delivery, IdempotencyKey, ReplayReceipt};
 pub use ordered::{EditStage, EditView};
 use ordered::{EditStageCore, EditViewCore};
@@ -63,7 +61,7 @@ pub(crate) use outcome::Repeat;
 mod plan;
 pub(crate) use plan::Request;
 pub use plan::{Plan, QueryCondition, RetryPolicy};
-pub(crate) use preview::{stage, stage_action};
+pub(crate) use preview::stage;
 pub use preview::{Proposal, ProposedWorld, World, WorldDiff};
 pub(crate) use secret::secret_binding;
 

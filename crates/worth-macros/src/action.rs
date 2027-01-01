@@ -44,6 +44,14 @@ pub(crate) fn derive_action(
         Some(entry) => match entry.word()?.as_str() {
             "latest" => quote!(::worth_query_decl::lowering::Latest),
             "reviewed" => {
+                for key in ["quorum", "branch_quorum"] {
+                    if attrs.has(key) {
+                        return Err(Error::new(
+                            attrs.get(key)?.span(),
+                            format!("reviewed actions cannot declare `{key}`; quorum requires the latest basis"),
+                        ));
+                    }
+                }
                 posture.extend(quote!(.reviewed()));
                 quote!(::worth_query_decl::lowering::Reviewed)
             }

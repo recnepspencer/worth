@@ -314,31 +314,30 @@ impl<P: ProgramScope> Session<P> {
         &self,
         plan: &Plan<A>,
         proof: Option<&worth_authz::FreshAuthProof>,
-        mut check: impl FnMut(&A::Made) -> Result<(), E>,
+        check: impl FnMut(&A::Made) -> Result<(), E>,
     ) -> Result<A::Made, E>
     where
         P: Declares<Action, A>,
     {
-        let branch = self.current_branch()?;
-        let resources = self.resources_ref()?;
-        let request = plan.resolve(self.program().name(), branch, self.reader(), proof)?;
-        request.require_ordinary::<P>()?;
-        let (made, delivery) = crate::write::act(
+        self.commit_plan::<A, (), E>(plan, proof, None, check)
+    }
+
+    fn commit_plan<A: InstalledAction<P>, V, E: From<A::Refusal> + From<Error>>(
+        &self,
+        plan: &Plan<A>,
+        proof: Option<&worth_authz::FreshAuthProof>,
+        preparation: Option<crate::write::Preparation<'_, P, A, V, E>>,
+        mut check: impl FnMut(&A::Made) -> Result<(), E>,
+    ) -> Result<A::Made, E> {
+        let target = (self.current_branch()?, self.reader());
+        let request = plan.resolve(self.program().name(), target.0, target.1, proof)?;
+        let (made, delivery) = crate::write::run_plan(
             &self.inner.core,
-            resources,
-            (branch, self.inner.actor),
-            (request.subject, proof, request.reviewed),
-            request.approved,
-            plan.intent(),
-            request.repeat,
-            Some(crate::write::Codec::identity()),
-            &mut |draft| {
-                request.apply(draft, None, |draft, input| {
-                    let output = A::apply(draft, input, resources)?;
-                    check(&output)?;
-                    Ok::<_, E>(output)
-                })
-            },
+            self.resources_ref()?,
+            target,
+            request,
+            preparation,
+            &mut check,
             None,
         )?;
         if matches!(delivery, Some(Delivery::Replayed(_))) {
@@ -363,11 +362,8 @@ impl<P: ProgramScope> Session<P> {
             &self.inner.core,
             resources,
             (branch, self.inner.actor),
-            (plan.subject().into(), None, None),
-            None,
+            plan.subject().into(),
             plan.intent(),
-            None,
-            None,
             &mut |draft| A::apply(draft, plan.input()?, resources),
             None,
         )?;

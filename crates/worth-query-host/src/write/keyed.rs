@@ -127,16 +127,16 @@ impl<E: From<Error>> AttemptError<E> {
     }
 }
 
-type Preparation<'a, E> =
+pub(super) type Preparation<'a, E> =
     Box<dyn FnOnce(worth_relational::BranchHead, worth_relational::ReadView) -> Result<(), E> + 'a>;
 
 /// Runs `write` as admitted `action` under idempotency `key` for
 /// `request`. Only latest actions can retry on movement. Staged writes
 /// hand the settlement to the caller for separate publication.
-pub(crate) fn run<
+pub(super) fn run<
     P: worth_query_decl::lowering::ProgramScope,
     A,
-    R,
+    R: worth_query_decl::Made,
     T: From<(R, Option<Delivery>)>,
     E: From<Error>,
 >(
@@ -145,7 +145,6 @@ pub(crate) fn run<
     (branch, actor): (BranchId, Reader),
     (key, request, reviewed): (IdempotencyKey, [u8; 32], Option<&crate::ReviewedHead>),
     action: &ActionRun,
-    codec: super::act::Codec<R>,
     write: Write<'_, P, A, R, E>,
     prepare: Option<Preparation<'_, E>>,
     mut staging: Option<&mut Staging<'_, R, T, E>>,
@@ -174,7 +173,9 @@ pub(crate) fn run<
             let view = basis.insert(tx.view()?);
             let drafted = action.draft(core, (tx, &*view), resources, &mut *write);
             let answer = drafted.map_err(AttemptError::Caller)?;
-            *made = (codec.encode)(&answer)?;
+            *made = worth_value::encode_column(&answer)
+                .map_err(Error::from)?
+                .into_vec();
             Ok::<_, AttemptError<E>>(answer)
         });
         let acted = match outcome? {
@@ -198,7 +199,8 @@ pub(crate) fn run<
                 effects,
                 ..
             } => (
-                (codec.decode)(made.as_bytes())?,
+                worth_value::decode_admitted(made.as_bytes(), worth_value::DecodeBudget::STORED)
+                    .map_err(Error::from)?,
                 Some(Delivery::Replayed(ReplayReceipt {
                     stamp,
                     issued_at,

@@ -76,8 +76,7 @@ impl<P: ProgramScope> Batch<P> {
             core,
             resources,
             (branch, reader),
-            (principal, None, None),
-            None,
+            principal,
             worth_query_runtime::plan_intent(
                 core.program.name(),
                 BatchRoot::ACTION,
@@ -86,8 +85,6 @@ impl<P: ProgramScope> Batch<P> {
                 None,
                 None,
             ),
-            None,
-            None,
             &mut |draft: &mut Draft<'_, P, BatchRoot>| {
                 draft.inner.log.fields.birth_order = Some(Vec::new());
                 let mut basis = Some(Vec::with_capacity(batch.items.len()));

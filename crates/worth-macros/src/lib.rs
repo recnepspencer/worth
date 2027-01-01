@@ -364,7 +364,7 @@ pub fn gate(attr: TokenStream, item: TokenStream) -> TokenStream {
 
 /// Install an action. With `prepared = T`, the handler takes the draft,
 /// then any `with` resources, then `&T`, then its ordinary input fields.
-/// Only the input fields enter the plan. Use `Session::execute_prepared`.
+/// Only the input fields enter the plan. Use `Session::execute_prepared` or `Session::with_prepared`.
 #[proc_macro_attribute]
 pub fn host_action(attr: TokenStream, item: TokenStream) -> TokenStream {
     emit(host_attrs::action(attr, item))

@@ -13,6 +13,14 @@ pub struct Case {
 
 #[part(entities(Case))]
 impl Drawings {
+    #[action(name = "files.revise", writes(Case), basis = reviewed)]
+    pub fn revise(
+        draft: &mut Draft<'_, Drawings, Revise>,
+        row: EntityRef<Case>,
+    ) -> Result<(), Error> {
+        draft.set(row, Case::VALUE, 99)
+    }
+
     #[action(name = "files.submit", writes(Case), basis = reviewed, prepared = StagedBlobId)]
     pub fn submit(
         draft: &mut Draft<'_, Drawings, Submit>,
@@ -64,18 +72,39 @@ fn a_cold_retry_replays_without_staging_a_replacement_ticket(
         let plan = s
             .plan((shown.head(), key, Submit { row }))?
             .receipt_context([44; 32]);
-        let (_, delivery) = s.observe_delivery(|s| {
-            s.execute_prepared(&plan, |shown| {
+        let stage = |s: &Session<Model>| {
+            s.with_prepared(&plan, |shown| {
                 let value = shown.pin().view(row)?.value;
                 let mut upload = s.upload_blob()?;
                 upload.push(&value.to_le_bytes())?;
                 upload.commit()
-            })
-        })?;
+            })?
+            .inspect(|made, world| {
+                assert_eq!(*made, row);
+                Ok(world.view(row)?.drawing.is_some())
+            })?
+            .settled()
+        };
+        let ((attached, pending), delivery) = s.observe_delivery(stage)?;
+        assert!(attached && delivery.is_none());
+        drop(pending);
+        assert_eq!(s.branch_head()?, *shown.head().position());
+        assert!(s.open_blob(row, Case::DRAWING)?.is_none());
+        let (_, delivery) = s.observe_delivery(|s| stage(s)?.1.publish())?;
         let Some(Delivery::Published(original)) = delivery else {
             return Err("missing publication".into());
         };
-        s.act(Case::edit(row).value(99))?;
+        let review = s.plan((
+            &s.review_position()?,
+            IdempotencyKey::unbounded([18; 32]),
+            Revise { row },
+        ))?;
+        let (value, next) = s
+            .with((&review, None))?
+            .inspect(|_, world| Ok(world.view(row)?.value))?
+            .settled()?;
+        assert_eq!(value, 99);
+        next.publish()?;
         (who, token, row, original.stamp())
     };
     disk.crash();
@@ -85,6 +114,13 @@ fn a_cold_retry_replays_without_staging_a_replacement_ticket(
     let plan = s
         .plan((&basis, key, Submit { row }))?
         .receipt_context([44; 32]);
+    let (replay, delivery) = s.observe_delivery(|s| {
+        s.with_prepared(&plan, |_| {
+            Err(Error::unsupported("upload", "unexpected preparation"))
+        })
+    })?;
+    assert!(matches!(replay, Proposal::Answered(made) if made == row));
+    assert!(matches!(delivery, Some(Delivery::Replayed(receipt)) if receipt.stamp() == original));
     let (retried, delivery) = s.observe_delivery(|s| {
         s.execute_prepared(&plan, |_| {
             Err(Error::unsupported("upload", "a replay must skip staging"))
