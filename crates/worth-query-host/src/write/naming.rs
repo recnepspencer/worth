@@ -84,22 +84,37 @@ impl<P: worth_query_decl::lowering::ProgramScope, A> Draft<'_, P, A> {
         )
     }
 
-    /// Require every `#[worth(follows)]` field in this owner's partition
-    /// to resolve, both now and at publication of the settled destination.
-    /// Pass the disclosure owner itself. A child declared with `disclosed_with`
-    /// is rejected. A branch policy can also enforce `AllFollows` on updates
-    /// to an existing branch, including fast-forwards.
+    /// Require every registered `#[worth(follows)]` field for this immediate
+    /// disclosure owner to resolve now and at publication. The owner may itself
+    /// be a child. Tables with no matching `AllFollows` obligations are refused.
     pub fn require_all_unbroken<O: WorthEntity>(&mut self, owner: EntityRef<O>) -> Result<(), Error>
     where
         P: Declares<Entity, O>,
     {
-        if O::ENTITY.disclosure_owner().is_some() {
-            return Err(Error::unsupported(
-                O::ROW_NAME,
-                "pass this child row's disclosure owner to require_all_unbroken",
-            ));
+        use worth_query_decl::{lowering::BranchGateDecl, AllFollows};
+        use worth_relational::PolicyGate;
+
+        let core = &self.inner.core;
+        let gate = BranchGateDecl::reference::<AllFollows>().id();
+        for declared in core.program.parts().installed_policies() {
+            let Some(policy) = core.lowered.schema().branch_policy(Some(declared.id()))? else {
+                continue;
+            };
+            for rule in policy.gates() {
+                if let PolicyGate::References(id, fields) = rule
+                    && *id == gate
+                    && fields
+                        .iter()
+                        .any(|field| field.owner.unwrap_or(field.table) == O::ENTITY.table())
+                {
+                    return self.require_unbroken_inner::<AllFollows, _>(owner);
+                }
+            }
         }
-        self.require_unbroken_inner::<worth_query_decl::AllFollows, _>(owner)
+        Err(Error::unsupported(
+            O::ROW_NAME,
+            "require_all_unbroken expects the immediate disclosure owner of a registered followed field",
+        ))
     }
 
     /// Require this followed field to resolve throughout the owner's scope,

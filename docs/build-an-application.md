@@ -361,8 +361,10 @@ Save `pin.follow(face_id)?` as the selection. Resolve it with
 List outstanding problems with `pin.broken(Dimension::FACE, part)?`.
 In a release action, `draft.unbroken(Dimension::FACE, part)?` checks one
 field. Use `draft.require_all_unbroken(owner)?` to check every registered
-`#[worth(follows)]` field owned by that disclosure owner, both now and
-at publication. Pass the owner (`part`), never a child (`dimension_id`).
+`#[worth(follows)]` field for its immediate disclosure owner, both now and
+at publication. Pass `part` here. If a dimension belongs to a sheet inside
+a drawing, pass the sheet. A table with no matching obligations returns
+`HOST_UNSUPPORTED`.
 
 The action requires an installed policy declaring `AllFollows`. Assembly
 installs one automatically for followed fields if none declares it.

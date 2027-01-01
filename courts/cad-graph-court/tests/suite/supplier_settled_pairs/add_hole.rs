@@ -1,6 +1,9 @@
 //! One assembly from ranked stock to a watched bill of materials.
+mod sheet_release;
+
 use super::faces::FaceKey;
 use super::*;
+use sheet_release::Drafting;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use worth::open::HomeBuilder;
 use worth::ops::OpsHome;
@@ -396,7 +399,7 @@ pub fn inventory(d: &mut Draft<'_, Design, Inventory>) -> Result<(), Error> {
 program! {
     pub struct Design;
     name:"bore.program",
-    parts:[Machining],
+    parts:[Machining, Drafting],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
