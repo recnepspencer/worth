@@ -360,8 +360,8 @@ where
         + Declares<worth_query_decl::lowering::Relation, Award>,
 {
     home.bind_recipe::<Schedule>(|c, slot| {
-        Ok(c.neighbor_ids::<Next>(*slot, 1)?.is_empty()
-            && c.neighbor_ids::<Award>(*slot, 1)?.is_empty())
+        Ok(c.neighbor_ids::<Next>(*slot, 1)?.into_prefix().is_empty()
+            && c.neighbor_ids::<Award>(*slot, 1)?.into_prefix().is_empty())
     })
 }
 

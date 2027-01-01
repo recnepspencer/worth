@@ -269,10 +269,7 @@ fn footprint(shown: &Shown<()>, reads: &RecordedReads) -> Result<WatchFootprint,
                 watch
             }
             Read::Relation { relation } => watch.relation(view, *relation, None)?,
-            Read::Group { table, .. }
-            | Read::Query { table, .. }
-            | Read::Index { table, .. }
-            | Read::Table { table, .. } => {
+            Read::Query { table, .. } | Read::Index { table, .. } | Read::Table { table, .. } => {
                 watch = watch.table(*table);
                 for slot in pin.core.lowered.layout(*table)?.field_slots() {
                     watch = watch.with(*table, slot.aspect());
@@ -284,6 +281,12 @@ fn footprint(shown: &Shown<()>, reads: &RecordedReads) -> Result<WatchFootprint,
                 }
                 watch
             }
+            Read::Group {
+                table,
+                aspect,
+                owner,
+                key,
+            } => watch.group(*table, *aspect, *owner, key.clone()),
             Read::Area {
                 table,
                 aspect,
@@ -313,7 +316,7 @@ fn footprint(shown: &Shown<()>, reads: &RecordedReads) -> Result<WatchFootprint,
             Read::Resolution(..) | Read::HeldName(_) | Read::Lineage(..) => {
                 watch.watch_name(view, read)?
             }
-            Read::Witness { .. } | Read::Asked { .. } => return Ok(WatchFootprint::broad()),
+            Read::Witness { .. } | Read::Asked { .. } => watch.union(&WatchFootprint::broad()),
         };
     }
     for (table, selector) in areas {

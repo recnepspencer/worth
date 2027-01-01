@@ -70,6 +70,7 @@ pub struct FieldDecl {
     written_by: &'static [&'static str],
     initial: Option<InitialValue>,
     actor: bool,
+    address: bool,
     structs: StructVisitor,
 }
 
@@ -95,6 +96,7 @@ impl FieldDecl {
             written_by: &[],
             initial: None,
             actor: false,
+            address: false,
             structs: StructVisitor::of::<T>(),
         }
     }
@@ -107,6 +109,17 @@ impl FieldDecl {
             ..Self::of::<[u8; 32]>(name)
         }
     }
+    /// This field participates in the permanent row address.
+    pub const fn address(self) -> Self {
+        Self {
+            address: true,
+            ..self
+        }
+    }
+    pub const fn is_address(&self) -> bool {
+        self.address
+    }
+
     /// External spelling only. Persisted schemas keep the declared field name.
     pub const fn wire(mut self, name: &'static str) -> Self {
         self.wire = Some(name);

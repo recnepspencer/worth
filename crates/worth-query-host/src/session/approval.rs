@@ -8,14 +8,14 @@ use worth_authz::{Ability, ApprovalSubject};
 use worth_home::ApprovalProposal as RawProposal;
 use worth_id::{BranchMergePair, EntityId};
 use worth_merge::ApprovalDigest;
-use worth_query_decl::lowering::{Action, Declares, Latest, WorthAction, WorthRow};
+use worth_query_decl::lowering::{Action, Declares, Latest, WorthAction};
 
 use worth_relational::{ApprovalOutcome, ApprovalProgress, GateReadiness, ReadinessReason};
 
 impl<P: worth_query_decl::WorthProgram> super::SessionBranches<'_, P> {
     /// Bind a standalone action to a source contribution under this
     /// branch intent. No merge is requested by this action.
-    pub fn plan<A: WorthAction<Basis = Latest> + WorthRow>(
+    pub fn plan<A: crate::InstalledAction<P, Basis = Latest>>(
         &self,
         source: crate::BranchId,
         input: A,
@@ -32,7 +32,7 @@ impl<P: worth_query_decl::WorthProgram> super::SessionBranches<'_, P> {
         }
         let target = self.session.current_branch()?;
         self.require_review(target, source)?;
-        let plan = Plan::bind(
+        let plan = Plan::installed::<P>(
             self.core().program.name(),
             target,
             self.session.principal(),

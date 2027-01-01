@@ -140,6 +140,11 @@ impl<'a, P: ProgramScope, A> Draft<'a, P, A> {
         P: Declares<Action, B>,
     {
         let decl = B::ACTION;
+        if decl.declares_once_per() || input.once_per()?.is_some() {
+            return Err(
+                Error::unsupported(decl.name(), "once_per requires session.act(input)").into(),
+            );
+        }
         let actor = self.inner.view.audience().principal();
         let subject: EntityId = input.subject(actor).into();
         let bits = |id: EntityId| u128::from_le_bytes(id.to_le_bytes());
@@ -407,10 +412,7 @@ impl crate::write::EditStageCore<'_> {
                 matches_initial,
             });
         }
-        self.log.created.insert(entity);
-        if let Some(ids) = &mut self.log.birth_order {
-            ids.push(entity);
-        }
+        self.log.born(entity);
         Ok(entity)
     }
 }

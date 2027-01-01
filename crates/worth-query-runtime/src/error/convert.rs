@@ -23,6 +23,7 @@ impl From<worth_relational::Error> for Error {
                 why,
             },
             Rel::LeaseChanged => ErrorInner::LeaseChanged,
+            Rel::OutcomeUnknown(_) => ErrorInner::Indeterminate,
             Rel::ReleaseUnavailable => ErrorInner::ReleaseUnavailable,
             Rel::ForeignView => ErrorInner::ForeignView,
             Rel::Frozen { owner } => ErrorInner::Frozen { owner },
@@ -51,7 +52,6 @@ impl From<worth_relational::Error> for Error {
             | Rel::ContestedKey { .. }
             | Rel::TimeUnavailable
             | Rel::DecisionUnavailable
-            | Rel::OutcomeUnknown(_)
             | Rel::AggregateOverflow
             | Rel::Ptree(_)
             | Rel::Exec(_)

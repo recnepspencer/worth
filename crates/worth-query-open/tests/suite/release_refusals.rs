@@ -318,3 +318,31 @@ fn a_field_merge_revoked_at_release_is_decided_again_under_the_new_authority() {
     );
     assert!(matches!(raced, Ok(None)), "{raced:?}");
 }
+
+#[test]
+fn a_staged_receipt_is_withheld_when_the_release_loses_authority() {
+    let (published, receipt) = at_release(
+        |clock| {
+            let (home, who) = editor_on(clock, EDITOR);
+            let editor = home.session(who).unwrap();
+            (home, editor)
+        },
+        |(home, _)| revoke_editor(home),
+        |(_, editor)| {
+            editor.observe_publication(|session| {
+                let (_, proposed) = session
+                    .with(super::fixture::InsertPart {
+                        scope: None,
+                        name: text("bolt"),
+                        x: 0,
+                        y: 1,
+                    })?
+                    .settled()?;
+                Ok(proposed.publish().map(drop))
+            })
+        },
+    )
+    .unwrap();
+    unavailable(published);
+    assert!(receipt.is_none());
+}

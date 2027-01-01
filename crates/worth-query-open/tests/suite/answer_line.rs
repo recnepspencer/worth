@@ -81,6 +81,8 @@ pub struct BatchMeasurement {
 
 #[worth_query_decl::question(name = "inspection.batch_length", question = EntityRef<Batch>, output = u64, memo(Batch::COUNT), uses(Measure))]
 pub struct BatchLength;
+#[worth_query_decl::question(name="inspection.batch_standing",question=EntityRef<Batch>,output=bool,memo=none)]
+pub struct BatchStanding;
 
 /// Reading a relation also observes its ends, so they live apart from the
 /// part that stores the evidence.
@@ -256,7 +258,7 @@ worth_program! {
     name: "inspection",
     resources: [Interlude],
 
-    declare: [current_answer::SyncValue, current_answer::ErpSync, current_answer::RequestSync, current_answer::MarkSync, current_answer::SyncStatus, Nearby, Part, Station, Measurement, Connections, Batch, BatchMeasurement, Edit, RequestMeasurement, RequestConnections, RequestBatchMeasurement, Joined, Measure, Links, BatchLength, Link],
+    declare: [current_answer::SyncValue, current_answer::ErpSync, current_answer::RequestSync, current_answer::MarkSync, current_answer::SyncStatus, Nearby, Part, Station, Measurement, Connections, Batch, BatchMeasurement, Edit, RequestMeasurement, RequestConnections, RequestBatchMeasurement, Joined, Measure, Links, BatchLength, BatchStanding, Link],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -303,6 +305,9 @@ fn open_with_pause(disk: &RamDisk, time: Arc<ManualClock>, pause: Interlude) -> 
                 assert!(c.probe_ids::<Nearby>(beside)?.is_empty());
             }
             Ok(c.field(*asked, Part::LENGTH)?.present().unwrap())
+        })
+        .bind_recipe::<BatchStanding>(|c, row| {
+            Ok(c.current_answer::<BatchMeasurement>(*row)?.is_some())
         })
         .bind_recipe::<BatchLength>(|c, batch| {
             let mut total = 0;
@@ -512,3 +517,28 @@ fn ask_links(s: &Editor, row: Row) -> EntityRef<Connections> {
 
 mod current_answer;
 mod history_evidence;
+
+#[test]
+fn selected_answer_is_never_reused_on_a_merge_candidate() {
+    use crate::suite::one_job::{AskOnce, SaveOnce};
+    for warm in [false, true] {
+        let (home, s, row) = world(&RamDisk::new(), clock());
+        let batch = apply(&s, InspectOp::SeedBatch { count: 0 }).batches[0];
+        s.act(RequestBatchMeasurement { batch }).unwrap();
+        let fork = s.branches().create("other").unwrap();
+        s.branches().switch(fork).unwrap();
+        apply(&s, InspectOp::SetPartColor { row, color: 3 });
+        s.branches().switch(MAIN).unwrap();
+        if warm {
+            assert!(home
+                .save::<BatchStanding>(&s.pin().unwrap(), batch)
+                .unwrap());
+        }
+        let review = s
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(fork))
+            .unwrap();
+        let preview = review.with_candidate(|c| c.once::<BatchStanding>(batch));
+        assert!(preview.is_err(), "warm={warm} {preview:?}");
+    }
+}

@@ -5,7 +5,7 @@ fn scalar(kind: Scalar) -> &'static str {
         Scalar::Bool => "boolean",
         Scalar::Text | Scalar::Decimal | Scalar::Entity => "string",
         Scalar::Signed | Scalar::Unsigned | Scalar::Timestamp => "bigint",
-        Scalar::I32 | Scalar::U32 => "number",
+        Scalar::I8 | Scalar::U8 | Scalar::I16 | Scalar::U16 | Scalar::I32 | Scalar::U32 => "number",
     }
 }
 
@@ -47,16 +47,17 @@ pub(super) fn emit(route: &Operation<'_>, types: &mut String, exports: &mut Stri
     } = route;
     let row = format!("{slug}_row");
     if types.is_empty() {
-        types.push_str("import { record } from '../runtime';\n");
+        types.push_str("import * as runtime from '../runtime';\n");
     }
     let mut fields = String::new();
     let mut guard = String::new();
     for &(name, kind) in &projection.fields {
         let key = quote(name);
         let ty = scalar(kind);
+        let valid = check(kind, "value", "runtime.");
         fields.push_str(&format!("    {key}: {ty} | null;\n"));
         guard.push_str(&format!(
-            "\n      case {key}: return value === null || typeof value === '{ty}';"
+            "\n      case {key}: return value === null || {valid};"
         ));
     }
     let count = projection.fields.len();
@@ -69,12 +70,12 @@ export interface {row} {{
 }}
 
 export function is_{row}(v: unknown): v is {row} {{
-  if (!record(v) || Object.keys(v).length !== 2 || typeof v.id !== 'string') return false;
+  if (!runtime.record(v) || Object.keys(v).length !== 2 || typeof v.id !== 'string') return false;
   return is_{slug}_patch(v.fields) && Object.keys(v.fields).length === {count};
 }}
 
 export function is_{slug}_patch(f: unknown): f is Partial<{row}['fields']> {{
-  return record(f) && Object.entries(f).every(([key, value]) => {{
+  return runtime.record(f) && Object.entries(f).every(([key, value]) => {{
     switch (key) {{{guard}
       default: return false;
     }}
@@ -91,7 +92,11 @@ export function is_{slug}_patch(f: unknown): f is Partial<{row}['fields']> {{
         (
             format!(
                 "export interface {slug}_params {{\n{}}}\n",
-                members(&projection.params, &[], &[])
+                members(
+                    &projection.params,
+                    &[],
+                    &super::body_fields(route.path, &projection.nullable)
+                )
             ),
             format!("params: {slug}_params, "),
             "params",
@@ -110,10 +115,12 @@ export const {slug}_path = {path};
     )
 }
 
-fn check(kind: Scalar, value: &str) -> String {
+fn check(kind: Scalar, value: &str, prefix: &str) -> String {
+    if let Some((min, max)) = kind.bounds() {
+        return format!("{prefix}integer({value}, {min}, {max})");
+    }
     match scalar(kind) {
-        "number" => format!("integer({value}, {})", kind == Scalar::U32),
-        "bigint" => format!("wideInteger({value}, {})", kind == Scalar::Unsigned),
+        "bigint" => format!("{prefix}wideInteger({value}, {})", kind == Scalar::Unsigned),
         ty => format!("typeof {value} === '{ty}'"),
     }
 }
@@ -123,7 +130,7 @@ fn record(name: &str, fields: &[(&str, Scalar)], optional: &[&str], nullable: &[
     let mut keys = Vec::new();
     for &(field, kind) in fields {
         let key = quote(field);
-        let valid = check(kind, &format!("value[{key}]"));
+        let valid = check(kind, &format!("value[{key}]"), "");
         let own = format!("Object.prototype.hasOwnProperty.call(value, {key})");
         guard.push_str(&if optional.contains(&field) {
             format!(" &&\n    (!{own} || value[{key}] === null || {valid})")
@@ -157,11 +164,16 @@ pub(super) fn action(route: &Post<'_>, exports: &mut String) -> String {
     let path = quote(route.path);
     let shape = route.shape;
     exports.push_str(&format!("export * from './routes/{slug}';\n"));
-    let input = record(&format!("{slug}_input"), &shape.input, &shape.optional, &[]);
+    let input = record(
+        &format!("{slug}_input"),
+        &shape.input,
+        &super::body_fields(route.path, &shape.optional),
+        &[],
+    );
     let output = if shape.output.is_empty() {
         let (ty, guard) = shape.scalar.map_or_else(
             || ("null", "value === null".to_owned()),
-            |kind| (scalar(kind), check(kind, "value")),
+            |kind| (scalar(kind), check(kind, "value", "")),
         );
         format!("export type {slug}_output = {ty};\nfunction is_{slug}_output(value: unknown): value is {slug}_output {{ return {guard}; }}\n")
     } else {

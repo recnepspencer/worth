@@ -128,7 +128,7 @@ impl<P: ProgramScope> Session<P> {
             &mut |draft| draft.attach_blob(id, field, staged),
             None,
         )
-        .map(|(made, _)| made)
+        .map(|result| self.released(result))
     }
 
     /// Opens the attachment at a fresh session head. For a row selected

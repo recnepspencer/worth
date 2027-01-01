@@ -155,10 +155,11 @@ pub(super) fn run<
             KeyedOutcome::Conflict => {
                 return Err(Error::from(super::Refused::IdempotencyConflict {}).into())
             }
-            KeyedOutcome::Indeterminate(error) => {
-                return Err(
-                    Error::from(worth_relational::Error::OutcomeUnknown(Box::new(error))).into(),
+            KeyedOutcome::Indeterminate(_) => {
+                return Err(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::Indeterminate,
                 )
+                .into())
             }
             KeyedOutcome::IdempotencyUnknown => {
                 let reason = IdempotencyUnknownReason::RetentionExpired;
@@ -173,6 +174,7 @@ pub(super) fn run<
     // A failed home refuses every caller alike, whatever any of them may
     // see: told without a release, as an unkeyed run's is.
     let answer = match attempt() {
+        Err(AttemptError::Host(error)) if error.is_indeterminate() => return Err(error.into()),
         Err(AttemptError::Home(error)) if error.is_fatal() => return Err(Error::from(error).into()),
         answer => answer.map_err(AttemptError::raised),
     };

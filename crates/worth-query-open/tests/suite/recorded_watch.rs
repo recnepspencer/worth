@@ -26,11 +26,23 @@ fn edge_only_links_and_unlinks_wake_only_the_recorded_endpoint() {
     let (a, b) = (rows[0], rows[1]);
     let (out, wake) = counter();
     let mut outgoing = s
-        .watch(move |r, _| r.neighbor_ids::<Contact>(a, 8), wake)
+        .watch(
+            move |r, _| {
+                r.neighbor_ids::<Contact>(a, 8)
+                    .map(worth_query_host::NeighborIds::into_prefix)
+            },
+            wake,
+        )
         .unwrap();
     let (incoming, wake) = counter();
     let mut reverse = s
-        .watch(move |r, _| r.neighbor_ids_in::<Contact>(b, 8), wake)
+        .watch(
+            move |r, _| {
+                r.neighbor_ids_in::<Contact>(b, 8)
+                    .map(worth_query_host::NeighborIds::into_prefix)
+            },
+            wake,
+        )
         .unwrap();
     assert_eq!(outgoing.poll().unwrap(), Live::Value(vec![]));
     assert_eq!(reverse.poll().unwrap(), Live::Value(vec![]));
@@ -250,8 +262,10 @@ fn moving_an_endpoint_retracts_and_restores_a_surviving_edge_in_either_direction
                 move |r, _| {
                     if incoming {
                         r.neighbor_ids_in::<Link>(owner, 8)
+                            .map(worth_query_host::NeighborIds::into_prefix)
                     } else {
                         r.neighbor_ids::<Link>(owner, 8)
+                            .map(worth_query_host::NeighborIds::into_prefix)
                     }
                 },
                 wake,

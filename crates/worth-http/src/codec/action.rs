@@ -57,7 +57,7 @@ macro_rules! scalar_outputs {
         }
     )*}
 }
-scalar_outputs!(bool, i32, u32, i64, u64);
+scalar_outputs!(bool, i8, u8, i16, u16, i32, u32, i64, u64);
 
 type Fields = Vec<(&'static str, Scalar)>;
 
@@ -137,6 +137,10 @@ fn valid(scalar: Scalar, field: &Json, nullable: bool) -> bool {
     match scalar {
         Scalar::Bool => field.is_boolean(),
         Scalar::Text | Scalar::Decimal | Scalar::Entity => field.is_string(),
+        Scalar::I8 => field.as_i64().is_some_and(|v| i8::try_from(v).is_ok()),
+        Scalar::U8 => field.as_i64().is_some_and(|v| u8::try_from(v).is_ok()),
+        Scalar::I16 => field.as_i64().is_some_and(|v| i16::try_from(v).is_ok()),
+        Scalar::U16 => field.as_i64().is_some_and(|v| u16::try_from(v).is_ok()),
         Scalar::I32 => field
             .as_i64()
             .is_some_and(|number| i32::try_from(number).is_ok()),

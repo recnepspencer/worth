@@ -240,6 +240,14 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
         timeout: Duration::from_secs(60),
         max_attempts: 3,
     };
+    let fractional = JobOptions {
+        timeout: Duration::from_nanos(1_001),
+        ..options(agent)
+    };
+    assert!(matches!(
+        request_var(&s, scenario, fractional, VarMode::Intraday),
+        Err(worth_jobs::Error::InvalidConfig)
+    ));
     let (row, id) = request_var(&s, scenario, options(agent), VarMode::Intraday)?;
     worker.drain_due()?;
     let ((), result) = drive(frames.try_recv()?, |listener| {

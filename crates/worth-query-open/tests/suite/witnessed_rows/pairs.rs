@@ -346,6 +346,7 @@ fn found(c: &Reads<'_, Floor, Found>, asked: &Finding) -> Result<u64, Error> {
 /// The pairs each callback was handed, in order.
 #[derive(Clone, Default)]
 struct Runs {
+    captured: Arc<std::sync::OnceLock<(bool, std::sync::Weak<ReadHead<Floor>>)>>,
     decided: Arc<Mutex<Vec<Pair>>>,
     priced: Arc<Mutex<Vec<Pair>>>,
     /// Makes the next pair decided say so, then wait to go on.
@@ -367,10 +368,17 @@ impl Runs {
 fn open(disk: &RamDisk, runs: &Runs, hooks: &FloorHooks, config: HomeConfig) -> Home<Floor> {
     let (decided, priced) = (runs.decided.clone(), runs.priced.clone());
     let pause = runs.pause.clone();
+    let decision = runs.captured.clone();
+    let detail = runs.captured.clone();
     worth_query_open::HomeBuilder::<Floor>::new(RamMedia::new(disk), config)
         .provide(hooks.clone())
         .bind_pair_producer::<FindNear>(
             move |reads, left, right| {
+                if let Some((false, pin)) = decision.get()
+                    && let Some(pin) = pin.upgrade()
+                {
+                    let _ = pin.view(left);
+                }
                 let paused = pause.lock().unwrap().take();
                 if let Some((reached, go_on)) = paused {
                     reached.send(()).unwrap();
@@ -390,6 +398,11 @@ fn open(disk: &RamDisk, runs: &Runs, hooks: &FloorHooks, config: HomeConfig) -> 
                 Ok(Some(NearOpen { load }))
             },
             Box::new(move |reads, left, right, open| {
+                if let Some((true, pin)) = detail.get()
+                    && let Some(pin) = pin.upgrade()
+                {
+                    let _ = pin.view(left);
+                }
                 priced.lock().unwrap().push((left.id(), right.id()));
                 let cost = [
                     reads.read_field(left, Block::COST)?,
@@ -551,3 +564,30 @@ impl Scatter {
 }
 
 mod clearance;
+
+#[test]
+fn pair_decision_and_detail_refuse_outer_pins() {
+    for detail in [false, true] {
+        let shop = Shop::new();
+        let area = cube([0.; 3], 2.);
+        let blocks = shop.insert(&[(OWNERS[0], area), (OWNERS[1], cube([8.; 3], 2.))]);
+        let pin = Arc::new(shop.author.pin().unwrap());
+        assert!(shop
+            .runs
+            .captured
+            .set((detail, Arc::downgrade(&pin)))
+            .is_ok());
+        let op = FloorOp::SetArea {
+            block: blocks[1],
+            area,
+        };
+        let result = shop.author.act(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![op]).unwrap(),
+        });
+        let refused = result.err().map(Error::from).unwrap();
+        assert!(refused.is_release_unavailable(), "{refused:?}");
+        assert_eq!(shop.author.pin().unwrap().commit(), pin.commit());
+        drop(pin);
+        shop.place(blocks[1], area);
+    }
+}

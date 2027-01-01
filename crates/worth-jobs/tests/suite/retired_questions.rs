@@ -73,7 +73,7 @@ impl Load {
     > {
         let pallet = *pallet;
         let load = r.neighbor_ids_in::<Stacked>(pallet, 8)?;
-        Ok(u64::try_from(load.len()).unwrap_or(u64::MAX))
+        Ok(u64::try_from(load.complete()?.len()).unwrap_or(u64::MAX))
     }
 }
 

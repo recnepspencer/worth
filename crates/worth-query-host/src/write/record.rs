@@ -259,6 +259,7 @@ impl crate::write::DraftCore<'_> {
             ));
         }
         self.tx.put_record(id, home.encode(row.into_slots()?)?)?;
+        self.log.fields.born(id);
         Ok(worth_query_decl::EntityRef::new(id)?)
     }
 

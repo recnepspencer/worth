@@ -79,6 +79,11 @@ fn partial_choices_survive_reopen_without_moving_heads_and_land_once() {
         _r.refresh().unwrap();
         _r
     };
+    assert_eq!(choices.digest().unwrap(), preview.digest().unwrap());
+    assert_eq!(
+        choices.proposal().unwrap().digest(),
+        preview.digest().unwrap()
+    );
     assert_eq!(preview.conflicts().len(), 1);
     let _ = branches.save_merge_review_choices(&choices).unwrap();
     assert_eq!(actor.pin().unwrap().commit(), before);

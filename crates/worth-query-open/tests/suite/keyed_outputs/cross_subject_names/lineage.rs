@@ -17,7 +17,7 @@ fn a_shelf_whose_plan_stays_is_neither_rerun_nor_rewritten_by_a_siblings_split()
     let landed = w.plan(&[(0, "ll<left#1"), (1, "lr<left#2")]).unwrap();
     let runs = w.runs.lock().unwrap().clone();
     assert_eq!(runs.get(&w.shelves[2].id()), None, "{runs:?}");
-    assert_eq!(landed.derived().evaluated, 2);
+    assert_eq!(landed.unwrap().derived().evaluated, 2);
     let after = w.s.pin().unwrap();
     assert_eq!(after.stamp(right).unwrap(), before.stamp(right).unwrap());
     let moved = after.diff_from(&before).unwrap();

@@ -120,7 +120,7 @@ fn library() -> Library {
     let home = worth_query_open::HomeBuilder::<Papers>::new(media, config)
         .bind_recipe::<Citations>(move |reads, paper| {
             ran.fetch_add(1, Ordering::Relaxed);
-            Ok(reads.neighbor_ids::<Cites>(*paper, 8)?.len() as u64)
+            Ok(reads.neighbor_ids::<Cites>(*paper, 8)?.into_prefix().len() as u64)
         });
     let home = home.open().unwrap().0;
     let editor = home

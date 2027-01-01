@@ -236,11 +236,10 @@ crates/worth-query-host/src/write/observed.rs reference ObservedValue
 crates/worth-query-host/src/write/observed.rs write::observed::DraftCore::require_fresh ObservedValue ObservedValue ObservedValue
 crates/worth-query-host/src/write/outcome.rs reference IdempotencyKey
 crates/worth-query-host/src/write/outcome.rs write::outcome::Repeat IdempotencyKey Keyed
-crates/worth-query-host/src/write/plan.rs write::plan::Plan IdempotencyKey
-crates/worth-query-host/src/write/plan.rs write::plan::Plan::installed IdempotencyKey
 crates/worth-query-host/src/write/plan.rs write::plan::Plan::keyed IdempotencyKey
-crates/worth-query-host/src/write/plan.rs write::plan::Plan::resolve Keyed
+crates/worth-query-host/src/write/plan.rs write::plan::Plan::resolve IdempotencyKey Keyed
 crates/worth-query-host/src/write/plan.rs write::plan::Request::apply expect_head
+crates/worth-query-host/src/write/plan.rs write::plan::Retry IdempotencyKey
 crates/worth-query-open/src/lib.rs reference EffectRetry
 crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::ReadHead::lease LeaseState
 crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::ReadHeadOpsExt::lease LeaseState

@@ -184,7 +184,7 @@ fn a_settled_plan_is_undone_reverted_and_recovered_with_its_names() {
     let silent = w.plan(&[(0, "right")]).unwrap();
     w.refuse(&[(0, "right<<right+l")], MISSING);
     w.s.branches()
-        .revert_commit(silent.commit().unwrap())
+        .revert_commit(silent.unwrap().commit().unwrap())
         .unwrap();
     assert!(kept(&w));
 

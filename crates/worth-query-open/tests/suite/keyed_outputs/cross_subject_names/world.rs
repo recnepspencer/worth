@@ -166,7 +166,7 @@ impl World {
         &self,
         gone: &[usize],
         plans: &[(usize, &str)],
-    ) -> Result<worth_query_host::Receipt, Error> {
+    ) -> Result<Option<worth_query_host::Receipt>, Error> {
         let mut ops: Vec<_> = plans
             .iter()
             .map(|&(shelf, plan)| ArrangeOp::SetShelfParcels {
@@ -183,7 +183,6 @@ impl World {
                     ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
                 })
             })
-            .map(|(made, receipt)| (made, receipt.unwrap()))
             .map(|(_, receipt)| receipt)
     }
 
@@ -211,7 +210,10 @@ impl World {
             .map(drop)
     }
 
-    pub(super) fn plan(&self, plans: &[(usize, &str)]) -> Result<worth_query_host::Receipt, Error> {
+    pub(super) fn plan(
+        &self,
+        plans: &[(usize, &str)],
+    ) -> Result<Option<worth_query_host::Receipt>, Error> {
         self.change(&[], plans)
     }
 

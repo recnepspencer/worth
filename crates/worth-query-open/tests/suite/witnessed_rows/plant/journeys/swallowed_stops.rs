@@ -32,6 +32,14 @@ fn a_path_or_pair_callback_that_hides_its_overcharge_ends_the_preview() {
     let integrator = home.session(who).unwrap();
     let head = integrator.pin().unwrap().commit();
     let branches = integrator.branches();
+    let pin = Arc::new(integrator.pin().unwrap());
+    assert!(charges.captured.set(Arc::downgrade(&pin)).is_ok());
+    let refused = branches
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .err()
+        .unwrap();
+    assert!(refused.is_release_unavailable(), "{refused:?}");
+    drop(pin);
     for charge in [&charges.path, &charges.pair] {
         charge.store(EXCESS, Ordering::Relaxed);
         let refused = branches

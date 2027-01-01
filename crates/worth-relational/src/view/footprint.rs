@@ -30,6 +30,7 @@ pub struct WatchFootprint {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct Points {
+    groups: BTreeSet<(TableId, SchemaAspectId, EntityId, Vec<u8>)>,
     rows: BTreeMap<EntityId, FieldSelection>,
     relations: BTreeSet<(u32, Option<(EntityId, bool)>)>,
     /// Directory moves only. No field or birth dependency on unrelated rows.
@@ -123,6 +124,33 @@ impl WatchFootprint {
         }
     }
 
+    /// A reference reduction may lose disclosure on an otherwise hidden birth.
+    pub fn group(
+        mut self,
+        table: TableId,
+        aspect: SchemaAspectId,
+        owner: EntityId,
+        key: Vec<u8>,
+    ) -> Self {
+        self.points
+            .get_or_insert_with(Box::default)
+            .groups
+            .insert((table, aspect, owner, key));
+        self
+    }
+    pub fn has_groups(&self) -> bool {
+        self.points.as_ref().is_some_and(|p| !p.groups.is_empty())
+    }
+    pub fn groups_changed(&self, old: &ReadView, new: &ReadView) -> Result<bool, Error> {
+        if let Some(points) = &self.points {
+            for (_, aspect, owner, key) in &points.groups {
+                if !new.same_group(old, *aspect, *owner, key)? {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
     pub fn is_broad(&self) -> bool {
         self.broad
     }
@@ -232,6 +260,7 @@ impl WatchFootprint {
                 .keys()
                 .map(|r| r.table())
                 .chain(p.placements.iter().copied())
+                .chain(p.groups.iter().map(|g| g.0))
         }))
     }
 
@@ -265,6 +294,7 @@ impl WatchFootprint {
             .collect();
         if let Some(points) = &next.points {
             let held = both.points.get_or_insert_with(Box::default);
+            held.groups.extend(points.groups.iter().cloned());
             held.relations.extend(&points.relations);
             held.placements.extend(&points.placements);
             held.postings.extend(&points.postings);

@@ -66,8 +66,8 @@ pub use query::{Cursor, QueryPage, Ranked};
 pub use read::{
     Answer, CacheDisposition, ChangeKind, ChildrenOf, CursorAt, CursorEntity, Disclose,
     DisplayQuestion, EdgeChange, Explained, FollowLineage, Followed, JobEnd, JobStanding,
-    JobTicket, OrderedChildren, Read, ReadHead, ReadRefusal, ReadSource, ReadStop, Reads,
-    ReviewedHead, RowChange, SettledPage, Shown, Standing, StandingAnswer, Walk, WorldRead,
+    JobTicket, NeighborIds, OrderedChildren, Read, ReadHead, ReadRefusal, ReadSource, ReadStop,
+    Reads, ReviewedHead, RowChange, SettledPage, Shown, Standing, StandingAnswer, Walk, WorldRead,
 };
 pub use session::{
     reveal_intent, Approval, BlobUpload, Conflict, ConflictReview, ConflictSeal, HistoryOperation,

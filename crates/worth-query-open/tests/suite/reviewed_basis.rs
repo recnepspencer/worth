@@ -143,10 +143,9 @@ fn an_empty_fresh_action_has_no_publication_stamp_but_a_keyed_receipt_does() {
                 batch: CadOps::default(),
             })
         })
-        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap()
         .1;
-    assert_eq!(fresh.stamp(), Stamp::ZERO);
+    assert!(fresh.is_none());
     let receipt = session
         .observe_publication(|session| {
             session.execute(

@@ -69,9 +69,9 @@ impl<P: ProgramScope> Batch<P> {
         resources: &P::Resources,
         (branch, reader): (worth_id::BranchId, worth_relational::Reader),
         principal: EntityId,
-    ) -> Result<Vec<EntityId>, Error> {
+    ) -> Result<(Vec<EntityId>, Option<worth_home::Receipt>), Error> {
         let batch = self;
-        let (made, _): (_, Option<worth_home::Receipt>) = super::act(
+        super::act(
             core,
             resources,
             (branch, reader),
@@ -126,8 +126,7 @@ impl<P: ProgramScope> Batch<P> {
                     .unwrap_or_default())
             },
             None,
-        )?;
-        Ok(made)
+        )
     }
 }
 

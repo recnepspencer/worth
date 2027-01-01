@@ -230,3 +230,27 @@ fn finished_tickets_survive_lost_acknowledgements_until_expiry() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn upload_losing_wal_reply_is_indeterminate_and_recovers_attached() -> Test {
+    // The first WAL sync finishes custody. The second attaches the blob.
+    for sync in [1, 2] {
+        let disk = RamDisk::new();
+        let (media, arm) = crate::suite::wal_reply::on(&disk);
+        let w = open_on(media, 1, true)?;
+        let token = create(&w)?;
+        arm(sync);
+        let reply = exchange(&w, &append(&token, 0, "finish", b"landed"), 503)?;
+        crate::suite::wal_reply::check(&reply)?;
+        let (owner, viewer, vault) = (w.owner, w.viewer, w.vault);
+        drop(w);
+        disk.crash();
+        let (home, issuer) = database(RamMedia::new(&disk), 1, true)?;
+        let w = make(home, owner, viewer, vault, issuer, MAIN)?;
+        check_completion(&w, &token, false)?;
+        if sync == 2 {
+            assert_eq!(split(&get(&w, "", 200)?)?.1, b"landed");
+        }
+    }
+    Ok(())
+}

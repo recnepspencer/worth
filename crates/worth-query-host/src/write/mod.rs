@@ -103,6 +103,12 @@ struct FieldLog {
 }
 
 impl FieldLog {
+    fn born(&mut self, entity: EntityId) {
+        self.created.insert(entity);
+        if let Some(ids) = &mut self.birth_order {
+            ids.push(entity);
+        }
+    }
     fn attempts(&self) -> impl Iterator<Item = &SlotWrite> {
         self.wrote.iter()
     }
@@ -154,4 +160,14 @@ pub(crate) fn write_in<P: ProgramScope, A, R, E: From<Error>>(
         confine::confine(core, decl, &log)?;
     }
     Ok((answer, log))
+}
+
+pub(crate) fn observe_receipt<R>(
+    slot: Option<&std::sync::OnceLock<worth_home::Receipt>>,
+    (made, receipt): (R, Option<worth_home::Receipt>),
+) -> R {
+    if let (Some(slot), Some(receipt)) = (slot, receipt.filter(worth_home::Receipt::changed)) {
+        drop(slot.set(receipt));
+    }
+    made
 }

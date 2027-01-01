@@ -130,7 +130,8 @@ impl Tx {
             }
             *work
         } else {
-            issue_root_work(policy, self.budget, stop)
+            self.schema
+                .settlement_work(issue_root_work(policy, self.budget, stop))
         };
         work.checkpoint()?;
         Ok(work)

@@ -354,6 +354,9 @@ fn resolved_credit_is_checked_before_preview_or_landing() {
             Side::Source,
         )
         .unwrap();
+    floor(choices.digest());
+    floor(choices.proposal());
+    floor(choices.readiness());
     floor(choices.clone_merge().unwrap().refresh());
     floor(
         branches

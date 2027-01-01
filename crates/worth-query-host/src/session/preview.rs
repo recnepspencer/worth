@@ -5,7 +5,7 @@ use worth_query_decl::lowering::{Action, Declares, Latest, ProgramScope, WorthAc
 
 use super::Session;
 use crate::read::WorldRead;
-use crate::write::{InstalledAction, Plan, Proposal, ProposedWorld, World};
+use crate::write::{InstalledAction, Plan, Proposal, World};
 use crate::Error;
 
 impl<P: ProgramScope> Session<P> {
@@ -48,7 +48,7 @@ impl<P: ProgramScope> Session<P> {
     }
 
     /// Stages `run` for read-only inspection before publication. Consume the
-    /// returned [`ProposedWorld`] with [`ProposedWorld::publish`] to publish
+    /// returned [`crate::ProposedWorld`] with [`crate::ProposedWorld::publish`] to publish
     /// without re-running settlement if neither head, authority, nor policy
     /// has moved.
     #[inline]
@@ -75,28 +75,25 @@ impl<P: ProgramScope> Session<P> {
     }
 
     /// Settle one installed action without publishing it. The result owns
-    /// the exact settlement it exposes to readers.
+    /// the exact settlement it exposes to readers. A replay returns Proposal::Answered.
     pub fn with<A: InstalledAction<P> + WorthAction<Basis = Latest>>(
         &self,
         action: A,
-    ) -> Result<ProposedWorld<P, A::Made>, A::Refusal>
+    ) -> Result<Proposal<P, A::Made, ()>, A::Refusal>
     where
         P: Declares<Action, A>,
     {
-        let (_, proposed) = self
-            .prepare_preview(
-                &Plan::installed::<P>(
-                    self.program().name(),
-                    self.current_branch()?,
-                    self.principal(),
-                    action,
-                    None,
-                )?,
+        self.prepare_preview(
+            &Plan::installed::<P>(
+                self.program().name(),
+                self.current_branch()?,
+                self.principal(),
+                action,
                 None,
-                |_, _| Ok(()),
-            )?
-            .settled()?;
-        Ok(proposed)
+            )?,
+            None,
+            |_, _| Ok(()),
+        )
     }
 
     /// Read a commit in the current branch's history.

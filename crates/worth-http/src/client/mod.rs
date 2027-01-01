@@ -149,6 +149,14 @@ fn validate<'a>(
     Ok(mount)
 }
 
+fn body_fields(path: &str, names: &[&'static str]) -> Vec<&'static str> {
+    names
+        .iter()
+        .copied()
+        .filter(|name| !path.contains(&format!("{{{name}}}")))
+        .collect()
+}
+
 #[derive(Default)]
 struct Names {
     exports: BTreeSet<String>,

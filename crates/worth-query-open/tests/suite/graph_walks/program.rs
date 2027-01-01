@@ -495,6 +495,7 @@ pub enum Around {
     Labelled(EntityRef<Node>) = 7,
     /// The length of a tag's name, seeing whether another tag exists.
     Named(EntityRef<Tag>, EntityRef<Tag>) = 8,
+    WalkLimit(EntityRef<Node>, u8) = 9,
 }
 
 #[worth_query_decl::question(name = "graph.degree", question = Around, output = u64, outgoing(Link),)]
@@ -561,6 +562,9 @@ fn count(n: usize) -> u64 {
 pub fn walked(home: HomeBuilder<Graph>) -> HomeBuilder<Graph> {
     home.bind_recipe::<Degree>(|c, around| {
         Ok(match *around {
+            Around::WalkLimit(node, limit) => {
+                u64::from(c.neighbors::<Link>(node, usize::from(limit))?.truncated())
+            }
             Around::Out(node) => {
                 let batch = c.neighbors_many::<Link, Label>(&[node], 5)?;
                 count(c.project_many::<Label>(batch.unique_targets())?.len())
@@ -608,4 +612,30 @@ pub fn graph_home() -> (Home<Graph>, Session<Graph>, Session<Graph>) {
     let editor = home.session(editor).unwrap();
     let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
     (home, editor, reader)
+}
+
+#[test]
+fn visible_overflow_changes_a_memo_even_when_the_prefix_is_unchanged() {
+    use crate::suite::one_job::{AskOnce, SaveOnce};
+    for limit in [0, 1] {
+        let (home, editor, reader) = graph_home();
+        let rows = act(&editor, SeedSortedLink {});
+        let from = rows[0];
+        if limit == 0 {
+            act(&editor, UnrelateLink { from, to: rows[1] });
+        }
+        let ask = || Around::WalkLimit(from, limit);
+        assert_eq!(
+            home.save::<Degree>(&reader.pin().unwrap(), ask()).unwrap(),
+            0
+        );
+        act(&editor, LinkNewHidden { from });
+        assert_eq!(reader.pin().unwrap().once::<Degree>(ask()).unwrap(), 0);
+        act(&editor, RelateLink { from, to: rows[2] });
+        assert_eq!(
+            reader.pin().unwrap().once::<Degree>(ask()).unwrap(),
+            1,
+            "limit {limit}"
+        );
+    }
 }

@@ -71,6 +71,10 @@ impl QueryParams {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Scalar {
     Bool,
+    I8,
+    U8,
+    I16,
+    U16,
     I32,
     U32,
     Signed,
@@ -82,15 +86,34 @@ pub(crate) enum Scalar {
 }
 
 impl Scalar {
+    pub(crate) fn bounds(self) -> Option<(i64, i64)> {
+        match self {
+            Self::I8 => Some((i64::from(i8::MIN), i64::from(i8::MAX))),
+            Self::I16 => Some((i64::from(i16::MIN), i64::from(i16::MAX))),
+            Self::I32 => Some((i64::from(i32::MIN), i64::from(i32::MAX))),
+            Self::U8 => Some((0, i64::from(u8::MAX))),
+            Self::U16 => Some((0, i64::from(u16::MAX))),
+            Self::U32 => Some((0, i64::from(u32::MAX))),
+            Self::Signed
+            | Self::Unsigned
+            | Self::Timestamp
+            | Self::Decimal
+            | Self::Entity
+            | Self::Text
+            | Self::Bool => None,
+        }
+    }
     pub(crate) fn of_field(decl: &FieldDecl) -> Option<Self> {
-        use worth_query_decl::WorthBinaryValue;
+        use worth_query_decl::lowering::FieldType;
         let id = decl.identity().identity_tag();
-        if id == i32::FINGERPRINT.identity_tag() {
-            return Some(Self::I32);
+        macro_rules! narrow {
+            ($($ty:ty => $kind:ident),*)=>{$(
+                if id==<$ty>::IDENTITY.identity_tag() || id==<Option<$ty>>::IDENTITY.identity_tag(){
+                    return Some(Self::$kind);
+                }
+            )*}
         }
-        if id == u32::FINGERPRINT.identity_tag() {
-            return Some(Self::U32);
-        }
+        narrow!(i8=>I8,u8=>U8,i16=>I16,u16=>U16,i32=>I32,u32=>U32);
         Self::of(decl.shape().kind())
     }
 
@@ -147,6 +170,7 @@ pub(crate) enum Projection {
 #[derive(Debug)]
 pub(crate) struct PageShape {
     pub(crate) params: Vec<(&'static str, Scalar)>,
+    pub(crate) nullable: Vec<&'static str>,
     pub(crate) entity: &'static str,
     pub(crate) fields: Vec<(&'static str, Scalar)>,
 }
@@ -158,6 +182,7 @@ pub(crate) enum Unsupported {
 }
 
 pub(crate) fn projection<Q: PageSpec>() -> Result<Projection, Unsupported> {
+    let mut nullable = Vec::new();
     let params = Q::QUERY
         .param_decls()
         .iter()
@@ -168,6 +193,9 @@ pub(crate) fn projection<Q: PageSpec>() -> Result<Projection, Unsupported> {
             let field = Q::From::FIELDS
                 .get(param.field().index())
                 .ok_or(Unsupported::Shape(param.name()))?;
+            if field.shape().is_optional() {
+                nullable.push(param.wire_name());
+            }
             Ok((
                 param.wire_name(),
                 Scalar::of_field(field).ok_or(Unsupported::Shape(param.name()))?,
@@ -185,6 +213,7 @@ pub(crate) fn projection<Q: PageSpec>() -> Result<Projection, Unsupported> {
         .collect::<Result<_, Unsupported>>()?;
     Ok(Projection::Page(PageShape {
         params,
+        nullable,
         entity: Q::From::ROW_NAME,
         fields,
     }))
@@ -310,3 +339,5 @@ pub(crate) fn groups<P, Q: PageSpec, K: FieldType + Ord + Clone>(
         None,
     ))
 }
+
+pub(crate) const QUORUM_VERBS: [&str; 3] = ["plan", "approve", "execute"];

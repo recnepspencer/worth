@@ -277,6 +277,7 @@ fn open(disk: &RamDisk, runs: &Arc<AtomicUsize>) -> Home<Plant> {
 /// at the refusal.
 #[derive(Clone, Default)]
 struct Charges {
+    captured: Arc<std::sync::OnceLock<std::sync::Weak<worth_query_host::ReadHead<Plant>>>>,
     path: Arc<AtomicU64>,
     pair: Arc<AtomicU64>,
 }
@@ -292,10 +293,17 @@ fn open_charging(
         move || runs.fetch_add(1, Ordering::Relaxed)
     };
     let (placed, met, drawn) = (counted(), counted(), counted());
-    let Charges { path, pair } = charges.clone();
+    let Charges {
+        path,
+        pair,
+        captured,
+    } = charges.clone();
     worth_query_open::HomeBuilder::<Plant>::new(RamMedia::new(disk), config)
         .bind_path_producer::<Place>(move |reads, at| {
             placed();
+            if let Some(pin) = captured.get().and_then(std::sync::Weak::upgrade) {
+                let _ = pin.view(at.step);
+            }
             let _ = reads.with_work(|_, work| {
                 Ok(work.charge(path.load(Ordering::Relaxed), ChargedBytes::ZERO)?)
             });

@@ -15,15 +15,21 @@ const KEYS: &str =
     "name, version, basis, subject, probes(..), writes(..), writes_from(..), effect, fresh_auth(..), requires, quorum, approves, branch_quorum, bypassable_by";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
-    derive_action(input, TokenStream::new())
+    derive_action(input, TokenStream::new(), false)
 }
 
-pub(crate) fn derive_action(input: DeriveInput, edit: TokenStream) -> Result<TokenStream> {
+pub(crate) fn derive_action(
+    input: DeriveInput,
+    edit: TokenStream,
+    once_per: bool,
+) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
     let mut fields = named_fields(&input, "action")?;
     let name = attrs.name("acme.open_account")?;
     let version = attrs.version()?;
-    let admission = if attrs.has("fresh_auth") {
+    let admission = if once_per {
+        quote!(::worth_query_decl::lowering::OncePer)
+    } else if attrs.has("fresh_auth") {
         quote!(::worth_query_decl::lowering::FreshAuthentication)
     } else if attrs.has("quorum") || attrs.has("branch_quorum") {
         quote!(::worth_query_decl::lowering::QuorumApproval)
@@ -83,6 +89,9 @@ pub(crate) fn derive_action(input: DeriveInput, edit: TokenStream) -> Result<Tok
     }
     let ident = &input.ident;
     let mut binding = TokenStream::new();
+    if once_per {
+        posture.extend(quote!(.once_per()));
+    }
     binding.extend(quote!(impl ::worth_query_decl::lowering::BatchPolicy for #ident {type Admission=#admission;}));
     let mut case_path: Option<syn::Path> = None;
     if let Some(entry) = attrs.take("quorum")? {

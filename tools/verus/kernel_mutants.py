@@ -94,6 +94,8 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "head && (common || (identical && held))", "head && (common || held)"),
     ("reduction: trust a detached basis", "relational", "reduction_view.rs",
      "head && (common || (identical && held))", "head && (common || identical)"),
+    ("collapse: mask uncertain WAL publication", "query_host", "refusal_collapse.rs",
+     "Cause::Indeterminate => Some(unknown),", "Cause::Indeterminate => None,"),
     ("collapse: distinguish missing from withheld", "query_host", "refusal_collapse.rs",
      "Cause::Missing(_) => None,", "Cause::Missing(detail) => Some(detail),"),
     ("collapse: leak hidden producer field and value", "query_host", "refusal_collapse.rs",

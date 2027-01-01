@@ -323,7 +323,7 @@ fn held(disk: &RamDisk) -> (Home<Parts>, Interlude) {
                     target,
                     other,
                 } => {
-                    let ids = c.neighbor_ids::<Link>(*owner, 8)?;
+                    let ids = c.neighbor_ids::<Link>(*owner, 8)?.into_prefix();
                     assert!(ids.is_empty() || ids == [*target]);
                     value(*target)? + value(*other)? + 2 * ids.len() as u64
                 }
@@ -332,21 +332,21 @@ fn held(disk: &RamDisk) -> (Home<Parts>, Interlude) {
                 }
                 Tally::TwoHops(root) => {
                     let mut paths = 0;
-                    for owner in c.neighbor_ids::<Link>(*root, 64)? {
-                        paths += c.neighbor_ids::<Link>(owner, 8)?.len() as u64;
+                    for owner in c.neighbor_ids::<Link>(*root, 64)?.into_prefix() {
+                        paths += c.neighbor_ids::<Link>(owner, 8)?.into_prefix().len() as u64;
                     }
                     paths
                 }
                 Tally::Incoming(to) => {
                     let mut total = 0;
-                    for id in c.neighbor_ids_in::<Link>(*to, 8)? {
+                    for id in c.neighbor_ids_in::<Link>(*to, 8)?.into_prefix() {
                         total += c.get_row(id)?.unwrap().value;
                     }
                     total
                 }
                 Tally::Linked { id, incoming } => match incoming {
-                    true => c.neighbor_ids_in::<Link>(*id, 8)?.len() as u64,
-                    false => c.neighbor_ids::<Link>(*id, 8)?.len() as u64,
+                    true => c.neighbor_ids_in::<Link>(*id, 8)?.into_prefix().len() as u64,
+                    false => c.neighbor_ids::<Link>(*id, 8)?.into_prefix().len() as u64,
                 },
                 Tally::Drawing(id, bound) => c
                     .decode_blob(*id, Vault::DRAWING, *bound, |reader| {
@@ -372,8 +372,12 @@ fn held(disk: &RamDisk) -> (Home<Parts>, Interlude) {
         })
         .bind_recipe::<Audit>(|c, asked| {
             let ids = c.get_view(asked.id).and_then(|_| match asked.incoming {
-                true => c.neighbor_ids_in::<Link>(asked.id, 8),
-                false => c.neighbor_ids::<Link>(asked.id, 8),
+                true => c
+                    .neighbor_ids_in::<Link>(asked.id, 8)
+                    .map(worth_query_host::NeighborIds::into_prefix),
+                false => c
+                    .neighbor_ids::<Link>(asked.id, 8)
+                    .map(worth_query_host::NeighborIds::into_prefix),
             });
             let ids = match asked.declines {
                 true => ids.map_err(|_| Demanded::Refused(TurnedDown::Because { code: 1 }))?,
@@ -383,7 +387,9 @@ fn held(disk: &RamDisk) -> (Home<Parts>, Interlude) {
         })
         .bind_recipe::<Single>(|c, tally| match tally {
             Tally::Node(id) => Ok(c.get_view(*id)?.map_or(0, |node| node.value)),
-            Tally::Linked { id, .. } => Ok(c.neighbor_ids::<Link>(*id, 8)?.len() as u64),
+            Tally::Linked { id, .. } => {
+                Ok(c.neighbor_ids::<Link>(*id, 8)?.into_prefix().len() as u64)
+            }
             other @ (Tally::Traced { .. }
             | Tally::Keyed(_)
             | Tally::Incoming(_)

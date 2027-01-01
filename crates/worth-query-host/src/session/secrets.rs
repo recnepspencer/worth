@@ -93,7 +93,7 @@ impl<P: ProgramScope> Session<P> {
             },
             None,
         )
-        .map(|(made, _)| made)
+        .map(|result| self.released(result))
     }
 
     /// Reveals secret `field` of `id` as its declared plaintext type, with

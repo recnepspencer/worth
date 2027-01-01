@@ -372,6 +372,9 @@ fn one_more_target_changes_truncation_but_leaves_the_id_prefix_alone() {
         },
     );
     assert_eq!(read(true), (1, Memo::Produced));
+    // The identity result also exposes completeness, even when this
+    // consumer chooses to take only its prefix.
+    assert_eq!(read(false), (1, Memo::Produced));
     assert_eq!(read(false), (1, Memo::Reused));
 }
 

@@ -256,7 +256,13 @@ fn receive<P: WorthProgram>(
             let lease = writer.lease();
             let result = writer
                 .commit()
-                .map_err(|_| Error::Transport)
+                .map_err(|error| {
+                    if error.is_indeterminate() {
+                        Error::Indeterminate
+                    } else {
+                        Error::Transport
+                    }
+                })
                 .and_then(|staged| attach(&session, staged));
             if result.is_err() && !matches!(result, Err(Error::Indeterminate)) {
                 drop(BlobUpload::abort_staged(&session, lease));

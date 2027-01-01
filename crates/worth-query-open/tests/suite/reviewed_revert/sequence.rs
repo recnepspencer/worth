@@ -214,10 +214,7 @@ fn torn_frame_and_lost_reply_recover_only_matching_prefixes() {
         );
         let error = shown.commit(None, None).unwrap_err();
         if landed {
-            assert!(
-                matches!(&error, __e if __e.code() == "REL_OUTCOME_UNKNOWN"),
-                "{error:?}"
-            );
+            assert!(error.is_indeterminate(), "{error:?}");
         }
         drop((s, home));
         let home = open_on(RamMedia::new(&disk), config());

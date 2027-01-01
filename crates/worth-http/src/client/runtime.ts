@@ -44,9 +44,9 @@ export function wideInteger(value: unknown, unsigned: boolean): value is bigint 
     : value >= -(1n << 63n) && value < (1n << 63n));
 }
 
-export function integer(value: unknown, unsigned: boolean): value is number {
+export function integer(value: unknown, min: number, max: number): value is number {
   return typeof value === 'number' && Number.isInteger(value) &&
-    (unsigned ? value >= 0 && value <= 4294967295 : value >= -2147483648 && value <= 2147483647);
+    value >= min && value <= max;
 }
 
 // Keep integer tokens exact. Engines without source access or rawJSON must
@@ -77,6 +77,7 @@ export function wire(value: unknown): string {
 export function bind(template: string, input: object) {
   const body: Record<string, unknown> = {...input};
   const path = template.replace(/\{([^}]+)\}/g, (_, name: string) => {
+    if (body[name] == null) throw Error("missing path parameter");
     const part = String(body[name]);
     delete body[name];
     if (!part || part === '.' || part === '..') throw Error('invalid path parameter');

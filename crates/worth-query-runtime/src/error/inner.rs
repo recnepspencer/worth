@@ -59,6 +59,7 @@ pub enum ErrorInner {
         attempts: u8,
     },
     ReleaseUnavailable,
+    Indeterminate,
     IdempotencyConflict,
     InFlight,
     UnknownBookmark,

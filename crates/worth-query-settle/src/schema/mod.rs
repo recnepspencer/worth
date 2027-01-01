@@ -110,6 +110,7 @@ impl Lowered {
         let inherited = policy.inheriting().to_vec();
         let policy = class::inheriting(program.parts().entities, policy);
         let mut builder = Schema::builder()
+            .settlement_helpers(settlement.helpers.clone())
             .program_name(program.name())
             .policy(policy);
         if let Some(binding) = class::profile_binding(program.parts())? {

@@ -133,6 +133,16 @@ pub(super) fn compare(
 ) -> Result<Compared, Error> {
     // A branch frontier selects direct comparisons only. Even when it
     // selected no edges, an answer with children still owes validation.
+    // A merge borrows the target commit id, but cannot certify an
+    // answer selected from that commit's first-parent history.
+    if disclosure.view.is_candidate()
+        && recorded
+            .reads()
+            .iter()
+            .any(|r| matches!(r, Read::Witness { selected: true, .. }))
+    {
+        return Ok(Compared::Moved);
+    }
     if !same_direct(pinned, disclosure, recorded, old, selection)? {
         return Ok(Compared::Moved);
     }

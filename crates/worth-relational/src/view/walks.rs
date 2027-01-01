@@ -345,9 +345,9 @@ impl ReadView {
                 for &(route, owner, limit) in probes {
                     from.schema.relation(route.0)?;
                     self.schema.relation(route.0)?;
-                    if adjacent(&mut old, route, owner, limit)?.steps()
-                        != adjacent(&mut new, route, owner, limit)?.steps()
-                    {
+                    let before = adjacent(&mut old, route, owner, limit)?;
+                    let after = adjacent(&mut new, route, owner, limit)?;
+                    if before.steps() != after.steps() || before.truncated() != after.truncated() {
                         return Ok(false);
                     }
                 }
