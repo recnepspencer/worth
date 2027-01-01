@@ -49,12 +49,10 @@ fn score(rng: &mut Rng) -> Vec<Value> {
     int(i64::try_from(rng.below(16)).expect("a small number") - 4)
 }
 
-/// Mostly a row of the cell's own sheet, else any row, or one that never was.
+/// A live target must share the cell's disclosure class. An absent target is a miss.
 fn pointer(rng: &mut Rng, inputs: &Inputs, sheet: EntityId) -> Vec<Value> {
     let mut pool: Vec<EntityId> = inputs.rows.keys().copied().collect();
-    if rng.chance(4, 5) {
-        pool.retain(|row| *row == sheet || inputs.sheet_of(*row) == Some(sheet));
-    }
+    pool.retain(|row| *row == sheet || inputs.sheet_of(*row) == Some(sheet));
     let never = EntityId::new(CELL, 1 << 40, 0);
     let target = if rng.chance(1, 12) {
         None
@@ -107,16 +105,21 @@ impl Edit {
         }
     }
 
-    /// Points a cell of another sheet at a number `written` changes, so that
-    /// an output nobody read when it was sealed now follows from it.
+    /// Add a new dependency on a changing number from another cell of its sheet.
     pub(super) fn new_reader(rng: &mut Rng, inputs: &Inputs, written: &[Self]) -> Option<Self> {
         let row = written.iter().find_map(|edit| match edit {
             Self::Put(row, SCORE | TITLE, _) => Some(*row),
             _ => None,
         })?;
         let sheet = inputs.sheet_of(row).unwrap_or(row);
-        let readers: Vec<EntityId> = (inputs.of(CELL).map(|(id, _)| *id))
-            .filter(|cell| inputs.sheet_of(*cell) != Some(sheet))
+        let readers: Vec<EntityId> = inputs
+            .of(CELL)
+            .filter(|(cell, (_, fields))| {
+                **cell != row
+                    && inputs.sheet_of(**cell) == Some(sheet)
+                    && fields.get(&POINTS).map(Vec::as_slice) != Some(&[Value::Entity(row)])
+            })
+            .map(|(id, _)| *id)
             .collect();
         let reader = *rng.pick(&readers)?;
         Some(Self::Put(reader, POINTS, vec![Value::Entity(row)]))
@@ -189,7 +192,11 @@ impl Edit {
                 rank,
             } => {
                 let mut fields = vec![(RANK, vec![Value::UInt(*rank)])];
-                for aspect in [SCORE, POINTS, AREA, FLOOR] {
+                // A pointer into the old sheet cannot follow the cell across classes.
+                if tx.get(*cell, OWNER)?.as_deref() == Some(&[Value::Entity(*sheet)]) {
+                    fields.extend(tx.get(*cell, POINTS)?.map(|value| (POINTS, value)));
+                }
+                for aspect in [SCORE, AREA, FLOOR] {
                     fields.extend(tx.get(*cell, aspect)?.map(|value| (aspect, value)));
                 }
                 tx.delete(*cell)?;

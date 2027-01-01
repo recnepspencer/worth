@@ -1,9 +1,9 @@
 //! The court's co-disclosure classes: each cell owns the formulas and
 //! stages created under it, placed in its scope and its own cluster and
 //! deleted with it. A derived output reads its own row and the rows of its
-//! class; any other row reads as one never written (S8). Formulas and
+//! class. A live target outside it must stop the commit. Formulas and
 //! stages point within their class or across it, so a run checks real
-//! propagation `cell -> formula -> stage` and non-interference between
+//! propagation `cell -> formula -> stage` and refusal across
 //! classes alike, through crashes, races and merges.
 
 use worth_authz::{RebacPolicy, RelationKind};
@@ -11,7 +11,8 @@ use worth_id::{EntityId, TableId};
 use worth_relational::{Error, RelationDecl, SchemaBuilder, Tx};
 use worth_value::{DeleteRule, GraphLaw, Value};
 
-use super::model::{entity_of, int_of, Rows, DIR};
+use super::model::{entities, entity_of, int_of, Model, Rows, DIR};
+use super::{landed, Crash, Receipt, Sim};
 use super::{CELL, FORMULA, STAGE, TARGET, UPSTREAM, VALUE};
 
 /// The model's row naming a child's owner: the class edge, no aspect.
@@ -82,6 +83,43 @@ fn discloser(rows: &Rows, entity: EntityId) -> Option<EntityId> {
 pub(super) fn reads(rows: &Rows, subject: EntityId, entity: EntityId) -> bool {
     subject == entity
         || discloser(rows, subject).is_some_and(|o| discloser(rows, entity) == Some(o))
+}
+
+/// Only a live target in another class traps. A dangling pointer is a miss.
+/// A refused edit leaves both the working branch and crash oracle unchanged.
+pub(super) fn commit(
+    sim: &mut Sim,
+    tx: Tx,
+    rows: &Rows,
+    after: &Model,
+) -> Result<Option<Receipt>, Crash> {
+    let outside = |subject: EntityId| {
+        let pointer = match subject.table() {
+            FORMULA => TARGET,
+            STAGE => UPSTREAM,
+            _ => return false,
+        };
+        entity_of(rows.get(&(subject, pointer.get()))).is_some_and(|target| {
+            rows.contains_key(&(target, DIR)) && !reads(rows, subject, target)
+        })
+    };
+    let invalid = entities(rows).any(|(subject, _)| outside(subject));
+    let outcome = sim.home().commit(tx);
+    match landed(outcome, if invalid { &sim.model } else { after })? {
+        Ok(receipt) => {
+            assert!(!invalid, "a producer read a live row outside its class");
+            Ok(Some(receipt))
+        }
+        Err(Error::ProducerDefect {
+            subject,
+            defect: worth_relational::ProducerDefect::OutsideClass,
+            ..
+        }) if invalid && outside(subject) => {
+            sim.tally.note("outside class refused");
+            Ok(None)
+        }
+        Err(error) => panic!("unexpected edit refusal: {error:?}"),
+    }
 }
 
 /// The cold recomputation of a formula: `TARGET -> VALUE` within its

@@ -3,7 +3,7 @@
 use dst_court::Trace;
 use worth_home::{DeleteNote, ForkNote, MergeOptions, ReplayActor};
 use worth_id::BranchId;
-use worth_relational::{ConflictKind, DurabilityPolicy, Error, Side, MAIN};
+use worth_relational::{ConflictKind, DurabilityPolicy, Error, ProducerDefect, Side, MAIN};
 
 use super::super::unbounded_work;
 use super::edits::write_all;
@@ -89,12 +89,35 @@ impl World {
                 assert!(choices < 1_000, "{conflict:?} outlives either choice");
             }
         };
+        let before = self.must(|home| home.branch(into))?.head();
         let merged = self.run(|home| home.merge_branch(into, from, &options, None))?;
         let ended = match (shown, merged) {
             (Ok(preview), Ok(_)) if preview.up_to_date => Merged::Nothing,
             (Ok(preview), Ok(_)) if preview.fast_forward => Merged::FastForward,
             (Ok(_), Ok(_)) => Merged::ThreeWay,
             (_, Err(Error::Law { .. })) => Merged::Refused,
+            // Resolving row and edge conflicts can separate a live target from
+            // its class. Preview and publication must refuse the same reader.
+            (
+                preview,
+                Err(Error::ProducerDefect {
+                    subject,
+                    defect: ProducerDefect::OutsideClass,
+                    ..
+                }),
+            ) => {
+                assert!(choices > 0);
+                assert!(matches!(
+                    preview,
+                    Err(Error::ProducerDefect {
+                        subject: reader,
+                        defect: ProducerDefect::OutsideClass,
+                        ..
+                    }) if reader == subject
+                ));
+                assert_eq!(self.must(|home| home.branch(into))?.head(), before);
+                Merged::Refused
+            }
             (
                 _,
                 Err(

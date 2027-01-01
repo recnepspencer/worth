@@ -16,7 +16,7 @@ use worth_query_host::{ChargedBytes, Draft, Error, ExecutionStop, Home, Session}
 use worth_query_open::{ExecutionRequestPolicy, ProducerReads, ProducerStop, RamDisk, RamMedia};
 use worth_query_ops::CancellationSource;
 
-use super::fixture::{budget, config, principal, EDITOR};
+use super::fixture::{budget, config, principal, Ordinal, EDITOR};
 use super::one_job::AskOnce;
 
 #[derive(WorthEntity)]
@@ -31,8 +31,17 @@ pub struct Lot {
 #[worth(name = "freight.by_route", on = Lot, each(routes))]
 pub struct ByRoute;
 
+// Impact reports expose declared row fields. Give Weigh a visible result
+// so the historical read can distinguish a reconstructed graph from an empty one.
+#[derive(WorthEntity)]
+#[worth(name = "freight.weight", disclosed_with = Lot, via = lot, local_key = Ordinal)]
+pub struct Weight {
+    pub lot: EntityRef<Lot>,
+    pub mass: u64,
+}
+
 #[derive(WorthProducer)]
-#[worth(name = "freight.weigh", subject = Lot, output = u64, reads(Lot::CRATES))]
+#[worth(name = "freight.weigh", subject = Lot, output = u64, reads(Lot::CRATES), emits(Weight))]
 pub struct Weigh;
 
 #[derive(WorthBinaryValue, worth_query_decl::WorthQuestion)]
@@ -84,7 +93,7 @@ worth_program! {
     name: "freight.program",
 
 
-    declare: [ByRoute, Lot, Weigh, LoadLot, LoadPair, Lots, Manifest],
+    declare: [ByRoute, Lot, Weight, Weigh, LoadLot, LoadPair, Lots, Manifest],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -203,7 +212,7 @@ fn world(workers: usize) -> World {
         RamMedia::new(&RamDisk::new()),
         config().workers(policy),
     )
-    .bind_producer::<Weigh>(move |reads, lot| {
+    .bind_row_producer::<Weigh>(move |reads, lot, _| {
         let crates = reads.read_field(lot, Lot::CRATES)?;
         let armed = told.lock().unwrap().clone();
         if let Some((caught, stop)) = armed {
@@ -347,7 +356,7 @@ fn a_settlement_helper_can_share_its_producers_work() {
         RamMedia::new(&RamDisk::new()),
         config().workers(policy),
     )
-    .bind_producer::<Weigh>(move |reads, lot| {
+    .bind_row_producer::<Weigh>(move |reads, lot, _| {
         let crates = reads.read_field(lot, Lot::CRATES)?;
         // Neither side can consume both ready lots. The wave may
         // also include other nodes, so both lots can be on helpers.
@@ -419,7 +428,7 @@ fn capturing_session() -> (Session<Freight>, Arc<Capture>) {
         RamMedia::new(&RamDisk::new()),
         config().workers(policy),
     )
-    .bind_producer::<Weigh>(move |reads, lot| {
+    .bind_row_producer::<Weigh>(move |reads, lot, rows| {
         let crates = reads.read_field(lot, Lot::CRATES)?;
         if let Some(pin) = outer.pin.get().and_then(Weak::upgrade) {
             let parent = thread::current().id();
@@ -450,6 +459,7 @@ fn capturing_session() -> (Session<Freight>, Arc<Capture>) {
                 Ok(())
             })?;
         }
+        rows.put(Ordinal(0), NewWeight { mass: crates })?;
         Ok(crates)
     })
     .bind_recipe::<Manifest>(|_, _| panic!("unexpected question"))
@@ -517,6 +527,10 @@ fn historical_settlement_confines_helpers_and_never_caches_a_failed_graph() {
         capture.assert_helpers_confined();
     }
     drop(current);
-    impact().unwrap();
+    assert!(impact()
+        .unwrap()
+        .derived
+        .iter()
+        .any(|(_, field)| *field == Weight::MASS.id()));
     assert_eq!(session.pin().unwrap().commit(), head);
 }

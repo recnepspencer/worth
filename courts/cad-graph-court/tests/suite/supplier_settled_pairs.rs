@@ -430,7 +430,7 @@ fn supplier_receipt_hides_different_operator_commit_work() {
                 partners: BoundedVec::new(partners).unwrap(),
             })
             .unwrap();
-        let feed = worth_query_ops::OpsHome::new(&home)
+        let feed = worth::ops::OpsHome::new(&home)
             .diagnostics()
             .subscribe_transactions()
             .unwrap();
@@ -446,12 +446,12 @@ fn supplier_receipt_hides_different_operator_commit_work() {
         let receipt = receipt.unwrap();
         let event = feed.poll().unwrap().unwrap().pop().unwrap();
         assert_eq!(event.commit, receipt.commit());
-        let work = event.work.unwrap();
+        let work: Arc<worth::ops::CommitWork> = event.work.unwrap();
         assert!(work.spatial_probes > 0, "{work:?}");
         assert_eq!(work.pair_checks, u64::from(hidden), "{work:?}");
         let pin = supplier.pin().unwrap();
         let pairs = pin
-            .pairs::<CheckFit>(worth_query_host::PairQuery::Left(anchor))
+            .pairs::<CheckFit>(PairQuery::Left(anchor))
             .unwrap()
             .complete()
             .unwrap();
