@@ -1,8 +1,8 @@
-error[E0277]: the trait bound `FieldRef<Item, i64, ItemFieldAMOUNT>: ReductionKey<_>` is not satisfied
+error[E0277]: the trait bound `FieldRef<Item, i64, ItemAmountField>: ReductionKey<_>` is not satisfied
   --> tests/suite/ui/read_undeclared_total.rs:16:13
    |
 16 |     r.total(Item::AMOUNT)
-   |       ----- ^^^^^^^^^^^^ the trait `ReductionKey<_>` is not implemented for `FieldRef<Item, i64, ItemFieldAMOUNT>`
+   |       ----- ^^^^^^^^^^^^ the trait `ReductionKey<_>` is not implemented for `FieldRef<Item, i64, ItemAmountField>`
    |       |
    |       required by a bound introduced by this call
    |

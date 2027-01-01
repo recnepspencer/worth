@@ -1,4 +1,4 @@
-error[E0277]: `Receive` needs `OncePer`. Run it separately from the batch
+error[E0277]: `Receive` needs `worth_query_decl::lowering::OncePer`. Run it separately from the batch
   --> tests/suite/ui/batch_once_per.rs:23:70
    |
 23 |     let _: worth_query_host::Batch<Stock> = worth_query_host::batch![Receive { ticket: 1 }];
@@ -7,7 +7,7 @@ error[E0277]: `Receive` needs `OncePer`. Run it separately from the batch
    |                                             |                        remove `Receive` from this batch
    |                                             required by a bound introduced by this call
    |
-   = help: the trait `Batchable<Receive>` is not implemented for `OncePer`
+   = help: the trait `Batchable<Receive>` is not implemented for `worth_query_decl::lowering::OncePer`
 note: required by a bound in `Batch::<P>::push`
   --> $WORKSPACE/crates/worth-query-host/src/write/batch.rs
    |
