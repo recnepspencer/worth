@@ -44,6 +44,7 @@ pub use crate::invariant::{
     WorthBoundInvariant, WorthBranchPolicy, WorthGate, WorthInvariant, WorthReferenceGate,
     WorthRule, MAX_FOLLOW_HOPS,
 };
+pub use crate::kernel::ReferenceCheck;
 pub use crate::key::{KeyPart, WorthKey};
 pub use crate::names::name_digest;
 pub use crate::naming::{NamingSchemeDecl, SplitRule, WorthNameDiscriminator, WorthNameRole};

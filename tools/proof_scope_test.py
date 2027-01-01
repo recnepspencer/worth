@@ -89,6 +89,14 @@ class ProofScope(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIn("query_host", scope.select([path])[1])
 
+    def test_weak_reference_inputs_and_draft_checks_select_declaration_kernel(self):
+        for path in ("crates/worth-query-decl/src/program/references.rs",
+                     "crates/worth-query-decl/src/decl/group.rs",
+                     "crates/worth-query-host/src/write/draft/placement.rs",
+                     "crates/worth-query-host/src/write/record/operations.rs"):
+            with self.subTest(path=path):
+                self.assertIn("query_decl", scope.select([path])[1])
+
     def test_discovered_reads_and_stale_contract_input(self):
         replay = "crates/worth-query-open/tests/suite/footprint_memo/discovered.rs"
         self.assertIn("HostSoundness", scope.select([replay])[0])

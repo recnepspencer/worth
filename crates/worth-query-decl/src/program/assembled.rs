@@ -84,10 +84,23 @@ impl ProgramDecl {
     pub fn reference_fields(&self, name: &str) -> Option<&[(worth_id::TableId, usize)]> {
         self.expressions.references.get(name).map(Vec::as_slice)
     }
-    /// Whether a required producer can read this weak reference. New targets
-    /// must be visible to the writer before settlement can observe them.
-    pub fn producer_weak_ref(&self, row: &'static str, index: usize) -> bool {
-        self.producer_refs.contains(&(row, index))
+    /// The single authority check for a branch field endpoint. Both images
+    /// participate in Home reference tracking, even on a partial edit.
+    pub fn reference_check(
+        &self,
+        slot: (&'static str, usize),
+        home: bool,
+        link: bool,
+        written: bool,
+        after: bool,
+    ) -> crate::kernel::ReferenceCheck {
+        crate::kernel::reference_check(
+            home,
+            link,
+            self.producer_refs.contains(&slot),
+            written,
+            after,
+        )
     }
     /// Gate names are local to their branch policy.
     pub fn gate(

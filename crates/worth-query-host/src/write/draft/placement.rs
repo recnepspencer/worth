@@ -220,26 +220,10 @@ impl crate::write::EditStageCore<'_> {
                 _ => None,
             }))
         })?;
-        for (index, field) in layout.fields().iter().enumerate() {
-            if !written.contains(index) {
-                continue;
-            }
-            let link = field.linked_relation().is_some();
-            if link && let Some(Some(Value::Entity(target))) = before.0.get(index) {
-                self.visible(*target)?;
-            }
-            // A producer must never distinguish a guessed hidden target from
-            // an unborn one. Weak references may still outlive their targets.
-            if let Some(Some(Value::Entity(target))) = after.0.get(index)
-                && (link || self.core.program.producer_weak_ref(layout.name(), index))
-            {
-                self.visible(*target)?;
-            }
-        }
         Ok(Prepared {
             written,
             attachment,
-            references: self.prepare_references(before.0, after.0)?,
+            references: self.prepare_references(layout, written, before.0, after.0)?,
             cells: layout
                 .writes(before, after, moved, written)
                 .map_err(|error| {

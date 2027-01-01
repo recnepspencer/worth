@@ -1,6 +1,11 @@
 //! Reference posture is checked for every persisted field, including edge payloads.
 use super::assemble::Catalog;
-use crate::{decl::RowScope, row::Posture, Error};
+use crate::{
+    decl::{Read, RowScope},
+    kernel::{weak_input, WeakInput},
+    row::Posture,
+    Error,
+};
 use std::collections::BTreeSet;
 use worth_value::GraphLaw;
 use worth_value::References;
@@ -9,7 +14,8 @@ use worth_value::{DeleteRule, ValueKind};
 pub(super) type ProducerRefs = BTreeSet<(&'static str, usize)>;
 
 pub(super) fn check(catalog: &Catalog<'_>) -> Result<ProducerRefs, Error> {
-    let producer_refs = check_inputs(catalog)?;
+    let (inputs, keys) = check_inputs(catalog)?;
+    let mut producer_refs = ProducerRefs::new();
     let mut bound = BTreeSet::new();
     for (&row, &fields) in &catalog.rows {
         let entity = catalog.entities.get(row).copied();
@@ -27,6 +33,23 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<ProducerRefs, Error> {
                 return Err(invalid(
                     "a public projection requires an open authored entity field",
                 ));
+            }
+            let slot = (row, index);
+            match weak_input(
+                matches!(field.posture, Posture::Weak(_)),
+                inputs.contains(&slot),
+                keys.contains(&slot),
+                shape.kind() == ValueKind::Entity,
+            ) {
+                WeakInput::Unused => {}
+                WeakInput::Guard => {
+                    producer_refs.insert(slot);
+                }
+                WeakInput::Opaque => {
+                    return Err(invalid(
+                        "a required producer can read a weak_ref only as a scalar entity reference",
+                    ))
+                }
             }
             let content = field.references();
             let valid = match (via == Some(index), field.posture) {
@@ -160,24 +183,57 @@ fn admits_link(field: &crate::row::FieldDecl, relation: &crate::decl::RelationDe
         && relation.on_delete() != DeleteRule::Detach
 }
 
-fn check_inputs(catalog: &Catalog<'_>) -> Result<ProducerRefs, Error> {
+/// Enumerate the authored values a required callback can receive. Group keys
+/// are supplied separately from the flattened read manifest. Witnessed paths
+/// and pairs have their own endpoint disclosure contract.
+fn check_inputs(catalog: &Catalog<'_>) -> Result<(ProducerRefs, ProducerRefs), Error> {
     let parts = catalog.parts;
-    let mut refs = ProducerRefs::new();
-    // Required callbacks can dereference a field through ProducerReads.
-    // Witnessed paths and pairs have their own endpoint disclosure contract.
+    let mut fields = ProducerRefs::new();
+    let mut keys = ProducerRefs::new();
     for producer in parts.producers {
         let inputs = producer.inputs();
-        if producer.is_required() {
-            let linked = inputs.linked.iter().map(|link| link.field());
-            for id in inputs.fields.into_iter().chain(linked) {
-                if let Some(field) = catalog
-                    .rows
-                    .get(id.row())
-                    .and_then(|fields| fields.get(id.index()))
-                    && matches!(field.posture, Posture::Weak(_))
-                {
-                    refs.insert((id.row(), id.index()));
-                }
+        if let Some(subject) = producer.subject_entity() {
+            if let Some(group) = producer.group {
+                keys.extend(
+                    group
+                        .fields
+                        .iter()
+                        .map(|&pos| (subject.name(), usize::from(pos))),
+                );
+            }
+            for read in inputs.manifest {
+                let id = match read {
+                    Read::Field(id) | Read::Earlier(id) | Read::Departing(id) => id,
+                    Read::Linked(link) => link.field(),
+                    Read::Rank(_, owner) => owner,
+                    Read::Reduces(reduction) => {
+                        fields.extend(
+                            reduction
+                                .leaf
+                                .iter()
+                                .map(|&pos| (reduction.row.name(), usize::from(pos))),
+                        );
+                        continue;
+                    }
+                    // These return admitted endpoints, names, computed results
+                    // or membership, never a stored weak field. Included sets
+                    // have already been expanded by ProducerDecl::inputs.
+                    Read::Outgoing(_)
+                    | Read::Incoming(_)
+                    | Read::Predecessor(_)
+                    | Read::Disputes(_)
+                    | Read::Reaches(_)
+                    | Read::Names(_)
+                    | Read::Probes(_)
+                    | Read::ProbesEarlier(_)
+                    | Read::Uses(..)
+                    | Read::UsesEarlier(..)
+                    | Read::Evaluates(_)
+                    | Read::Asks(_)
+                    | Read::Folds(_)
+                    | Read::Includes(_) => continue,
+                };
+                fields.insert((id.row(), id.index()));
             }
         }
         for input in &inputs.linked {
@@ -220,5 +276,5 @@ fn check_inputs(catalog: &Catalog<'_>) -> Result<ProducerRefs, Error> {
             }
         }
     }
-    Ok(refs)
+    Ok((fields, keys))
 }

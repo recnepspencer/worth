@@ -320,10 +320,14 @@ read across classes. Scoped name resolution only searches its authorized
 scope, so a name outside that scope still has no match. The consuming
 output must protect all fields the upstream output protects.
 
-When writing a `weak_ref` entity field that a required `WorthProducer` reads,
-name a target the writer can see or has already created in this draft.
-A hidden target and an unborn target both return `HOST_NOT_FOUND`. A
-stored reference can outlive its target and then reads as a genuine miss.
+A required `WorthProducer` can consume a `weak_ref` only as a scalar
+entity reference, including an optional one. This also applies to group
+keys. Assembly rejects composite inputs whose codec hides the targets.
+When writing a branch target, name a row the writer can see or has
+already created in this draft. Hidden and unborn targets both return
+`HOST_NOT_FOUND`. A stored reference can outlive its branch target and
+then reads as a genuine miss. A Home target must exist in the shared
+record store and remains held while a branch references it.
 
 Required outputs whose encoded columns exceed one store page materialize
 as blobs. Both producer and snapshot reads return the declared output type.

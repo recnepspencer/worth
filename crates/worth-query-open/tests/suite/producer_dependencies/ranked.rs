@@ -3,6 +3,7 @@
 mod boundaries;
 mod footprint;
 mod producer_class;
+mod reference_admission;
 use super::{config, principal, EDITOR, VIEWER};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,

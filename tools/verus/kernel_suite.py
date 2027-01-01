@@ -50,7 +50,7 @@ KERNELS: dict[str, tuple[str, int]] = {
     "home": ("crates/worth-home/src/kernel/mod.rs", 1),
     "exec": ("crates/worth-exec/src/kernel/mod.rs", 29),
     "authz": ("crates/worth-authz/src/kernel/mod.rs", 58),
-    "query_decl": ("crates/worth-query-decl/src/kernel/mod.rs", 2),
+    "query_decl": ("crates/worth-query-decl/src/kernel/mod.rs", 5),
     "query_host": ("crates/worth-query-runtime/src/kernel/mod.rs", 36),
     "query_settle": ("crates/worth-query-settle/src/kernel/mod.rs", 5),
     "answer_family": ("crates/worth-jobs/src/kernel/mod.rs", 14),

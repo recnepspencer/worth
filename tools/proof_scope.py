@@ -345,6 +345,17 @@ SHARED_EVAL_INPUTS = (
     "crates/worth-query-open/tests/suite/shared_inputs.rs",
     "crates/worth-query-open/tests/suite/shared_inputs/",
 )
+REFERENCE_ADMISSION_INPUTS = (
+    "crates/worth-query-decl/src/decl/group.rs",
+    "crates/worth-query-decl/src/decl/producer.rs",
+    "crates/worth-query-decl/src/decl/producer/",
+    "crates/worth-query-decl/src/decl/read.rs",
+    "crates/worth-query-decl/src/program/assembled.rs",
+    "crates/worth-query-decl/src/program/references.rs",
+    "crates/worth-query-host/src/write/draft/placement.rs",
+    "crates/worth-query-host/src/write/record/operations.rs",
+    "crates/worth-query-open/tests/suite/producer_dependencies/ranked/reference_admission.rs",
+)
 NATIVE_WRITE_INPUTS = (
     "crates/worth-macros/src/edits.rs",
     "crates/worth-macros/src/fields/authority.rs",
@@ -819,6 +830,7 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
     every_kernel = touches(changed, VERUS_INPUTS)
     verus = [name for name, read in kernels.items()
              if every_kernel or touches(changed, read) or ((ranked or split or references or confinement) and name == "relational")
+             or (name == "query_decl" and touches(changed, REFERENCE_ADMISSION_INPUTS))
              or (policy and name == "authz")
              or (name == "query_settle" and (producer_reads or touches(changed, FOLD_INPUTS)))
              or (name == "query_host" and touches(changed, PLATFORM_RECORD_INPUTS + REFUSAL_COLLAPSE_INPUTS + NATIVE_WRITE_INPUTS))]
