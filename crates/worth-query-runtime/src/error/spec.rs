@@ -118,6 +118,7 @@ pub(super) fn error_kind(error: &Error) -> ErrorKind {
         | ErrorInner::SpeculativeBranches
         | ErrorInner::SpeculativeCut { .. }
         | ErrorInner::RevokedLater(_)
+        | ErrorInner::DerivedWrite { .. }
         | ErrorInner::Unsupported { .. }
         | ErrorInner::Undeclared { .. }
         | ErrorInner::Frozen { .. }
@@ -152,6 +153,7 @@ pub(super) fn refusal_spec(error: &Error) -> RefusalSpec {
         ErrorInner::Declaration(_) => ErrorSpec::new("HOST_DECLARATION", Validation, FINAL, SAFE, 422, "Fix the program declaration or the typed value it names."),
         ErrorInner::Authz(e) => e.spec(),
         ErrorInner::Exec(_) | ErrorInner::DemandStopped(_) => ErrorSpec::new("HOST_EXECUTION_STOPPED", Unavailable, FINAL, SAFE, 503, "Raise the work budget or deadline, or narrow the request."),
+        ErrorInner::DerivedWrite { .. } => ErrorSpec::new("HOST_DERIVED_WRITE", Validation, FINAL, SAFE, 422, "Omit computed fields from the authored input."),
         ErrorInner::Unsupported { .. } => ErrorSpec::new("HOST_UNSUPPORTED", Validation, FINAL, SAFE, 501, "Drop or remodel the declaration the front door cannot lower."),
         ErrorInner::Undeclared { .. } => ErrorSpec::new("HOST_UNDECLARED", Validation, FINAL, SAFE, 404, "Add the declaration to worth_program!."),
         ErrorInner::Frozen { owner } => worth_relational::Error::Frozen { owner: *owner }.spec(),
@@ -216,6 +218,7 @@ pub(super) fn fmt_inner(inner: &ErrorInner, f: &mut fmt::Formatter<'_>) -> fmt::
         ErrorInner::Authz(e) => write!(f, "authorization: {e}"),
         ErrorInner::Exec(e) => write!(f, "execution stopped: {e}"),
         ErrorInner::DemandStopped(stop) => write!(f, "execution stopped: {stop:?}"),
+        ErrorInner::DerivedWrite { row, field } => write!(f, "only settlement may supply `{row}.{field}`"),
         ErrorInner::Unsupported { item, why } => write!(f, "`{item}` cannot open: {why}"),
         ErrorInner::Undeclared { name } => write!(f, "`{name}` is not declared by the program; add it to worth_program!"),
         ErrorInner::Frozen { owner } => worth_relational::Error::Frozen { owner: *owner }.fmt(f),

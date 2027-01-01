@@ -216,6 +216,7 @@ impl From<worth_query_settle::SettleError> for Error {
         let inner = match error {
             SettleError::Declaration(error) => return Self::from(*error),
             SettleError::Relational(error) => return Self::from(*error),
+            SettleError::DerivedWrite { row, field } => ErrorInner::DerivedWrite { row, field },
             SettleError::Unsupported { item, why } => ErrorInner::Unsupported { item, why },
             SettleError::Undeclared { name } => ErrorInner::Undeclared { name },
             SettleError::UnlawfulSummary { reduction, law } => {
