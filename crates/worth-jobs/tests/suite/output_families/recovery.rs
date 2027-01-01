@@ -64,7 +64,13 @@ fn recover(trace: &mut Trace, cut: Cut) -> Test {
         assert_eq!(token.job(), job);
         trace.step("dispatch", 0, usize::try_from(token.attempt())?);
         if matches!(cut, Cut::Part | Cut::Committed) {
-            let (upload, _) = s.w.jobs.upload::<Solve>(&token, &wire(&[1])?)?;
+            // Distinct bytes prevent deduplication from hiding an orphan.
+            let packed = if cut == Cut::Part {
+                Parts::<Field>::pack(&[(1, Body::new(999u64.to_le_bytes())?)])?
+            } else {
+                wire(&[1])?
+            };
+            let (upload, _) = s.w.jobs.upload::<Solve>(&token, &packed)?;
             let pin = s.session(s.w.people.reader)?.pin()?;
             trace.step("part", 0, pin.query(Tiles)?.rows().len());
             if cut == Cut::Committed {
@@ -118,6 +124,18 @@ fn recover(trace: &mut Trace, cut: Cut) -> Test {
     assert_eq!(pin.query(Tiles)?.rows().len(), 1);
     assert_eq!(pin.part::<Tile>(owner, 1)?.as_bytes(), 101u64.to_le_bytes());
     require_family(&pin, owner)?;
+    drop(pin);
+    s.w.advance(Duration::from_secs(86_401))?;
+    let storage = worth_query_ops::OpsHome::new(&s.w.home);
+    let reclaimed = storage.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
+    assert_eq!(reclaimed.chunks_removed, u64::from(cut == Cut::Part));
+    assert_eq!(
+        storage
+            .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
+            .chunks_removed,
+        0
+    );
+    require_family(&reader.pin()?, owner)?;
     Ok(())
 }
 

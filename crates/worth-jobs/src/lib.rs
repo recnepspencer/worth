@@ -72,6 +72,8 @@ mod uploads;
 mod verify;
 mod webhook;
 mod wire;
+mod worker;
+pub use worker::{serve, WorkerJob};
 
 pub use admission::admit_direct;
 pub use admit::JobAdmission;
