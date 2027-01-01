@@ -188,6 +188,33 @@ CUTOFF_INPUTS = (
     "crates/worth-relational/src/readings/",
     "crates/worth-relational/src/memo/stored.rs",
 )
+WATCH_RETRY_INPUTS = (
+    "crates/worth-query-host/src/live/watch.rs",
+    "crates/worth-query-runtime/src/kernel/display.rs",
+    "crates/worth-query-open/tests/suite/host_quint_trace/recorded.rs",
+)
+LIVE_FOOTPRINT_INPUTS = (
+    "crates/worth-query-settle/src/schema/entity.rs",
+    "crates/worth-relational/src/view/footprint.rs",
+    "crates/worth-relational/src/readings/recorded/",
+    "crates/worth-home/src/live/footprint.rs",
+    "crates/worth-home/src/live/range.rs",
+    "crates/worth-home/src/live/registration.rs",
+    "crates/worth-home/src/live/release.rs",
+    "crates/worth-query-host/src/live/cursor.rs",
+    "crates/worth-query-host/src/live/display.rs",
+    "crates/worth-query-host/src/live/watch.rs",
+    "crates/worth-home/tests/suite/formal_vectors.rs",
+    "crates/worth-home/tests/suite/live_footprints.rs",
+    "crates/worth-query-open/tests/suite/recorded_watch.rs",
+)
+DYNAMIC_READ_INPUTS = (
+    "crates/worth-query-host/src/query/recording.rs",
+    "crates/worth-relational/src/view/group.rs",
+    "crates/worth-relational/src/view/witnessed.rs",
+    "crates/worth-query-open/tests/suite/answer_line/current_answer.rs",
+    "crates/worth-query-open/tests/suite/stockroom/reference_totals.rs",
+)
 MEMO_SELECTION_INPUTS = (
     "crates/worth-relational/src/selection.rs",
     "crates/worth-relational/src/readings/",
@@ -532,6 +559,12 @@ REFUSAL_COLLAPSE_INPUTS = (
     "crates/worth-relational/src/commit/emissions/cohort.rs",
     "crates/worth-http/src/error.rs",
 )
+REFUSAL_RULING_INPUTS = (
+    *REFUSAL_COLLAPSE_INPUTS,
+    "crates/worth-query-runtime/src/error/inner.rs",
+    "crates/worth-query-runtime/src/error/convert.rs",
+    "crates/worth-query-runtime/tests/suite/refusal_rulings.rs",
+)
 
 
 def verus_kernel_roots() -> dict[str, str]:
@@ -792,7 +825,8 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
             "crates/worth-query-open/tests/suite/actions_and_producers.rs",
         )),
         ("composition/witnessed_settlement", WITNESSED_INPUTS),
-        ("live_footprint", ("crates/worth-query-settle/src/schema/entity.rs",)),
+        ("live_footprint", LIVE_FOOTPRINT_INPUTS),
+        ("HostSoundness", DYNAMIC_READ_INPUTS + REFUSAL_RULING_INPUTS),
         ("relational", ("crates/worth-query-settle/src/schema/spatial.rs",)),
         ("composition/durable_answers", ("crates/worth-query-settle/src/kernel/frozen.rs",)),
     ):
@@ -843,7 +877,8 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
         "crates/worth-query-runtime/src/lib.rs",
     )):
         verus.append("query_host")
-    if "query_host" not in verus and touches(changed, FOLD_INPUTS):
+    retry = touches(changed, WATCH_RETRY_INPUTS)
+    if "query_host" not in verus and (retry or touches(changed, FOLD_INPUTS)):
         verus.append("query_host")
     if "relational" not in verus and touches(changed, FOLD_INPUTS):
         verus.append("relational")
@@ -857,7 +892,7 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
              if every_track or track in registered or touches(changed, claims)
              or ((ranked or signed) and track == "relational")
              or (references and track in ("host", "relational"))]
-    if settlement and "host" not in quint:
+    if (settlement or retry) and "host" not in quint:
         quint.extend(["host verify", "host mutants-reads"])
     if touches(changed, REFUSAL_INPUTS + COMPONENT_INPUTS + ANSWER_LINE_INPUTS + SHARED_EVAL_INPUTS) and "relational" not in verus:
         verus.append("relational")

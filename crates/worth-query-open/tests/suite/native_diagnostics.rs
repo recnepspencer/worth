@@ -68,27 +68,7 @@ fn native_declaration_errors_are_single_and_named() {
             .unwrap();
         assert!(!output.status.success(), "{bin} compiled");
         let stderr = String::from_utf8(output.stderr).unwrap();
-        let footer = format!(
-            "error: could not compile `native-ui` (bin \"{bin}\") due to 1 previous error\n"
-        );
-        // Rustc uses native paths. Snapshots are repository-relative with
-        // forward slashes and Git may check them out with CRLF on Windows.
-        let actual = stderr
-            .strip_suffix(&footer)
-            .unwrap_or_else(|| panic!("{stderr}"))
-            .lines()
-            .map(|line| {
-                // Only normalize rustc's location headers. Preserve source
-                // excerpts, including backslashes in string literals.
-                if line.trim_start().starts_with("--> ") || line.trim_start().starts_with("::: ") {
-                    line.replace('\\', "/").replace(&prefix, "")
-                } else {
-                    line.to_owned()
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        let actual = actual.trim_end();
+        let actual = diagnostic(&stderr, bin, &prefix);
         assert_eq!(
             actual
                 .lines()
@@ -123,4 +103,40 @@ fn native_declaration_errors_are_single_and_named() {
             format!("{actual}\n")
         );
     }
+}
+
+// Compare the full human diagnostic. Only location headers use repository
+// paths. Backslashes in excerpts, notes and help are part of the contract.
+fn diagnostic(stderr: &str, bin: &str, prefix: &str) -> String {
+    let mut lines = stderr.lines();
+    let footer =
+        format!("error: could not compile `native-ui` (bin \"{bin}\") due to 1 previous error");
+    assert_eq!(lines.next_back(), Some(footer.as_str()), "{stderr}");
+    lines
+        .map(|line| {
+            if line.trim_start().starts_with("--> ") || line.trim_start().starts_with("::: ") {
+                line.replace('\\', "/").replace(prefix, "")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim_end()
+        .to_owned()
+}
+
+#[test]
+fn windows_diagnostics_preserve_backslashes_outside_location_headers() {
+    let stderr = concat!(
+        "error: bad input\r\n",
+        "  --> C:\\Work Tree\\input.rs:1:2\r\n",
+        "  ::: C:\\Work Tree\\bound.rs:3:4\r\n",
+        "1 | \"a\\nb\"\r\n",
+        "error: could not compile `native-ui` (bin \"input\") due to 1 previous error\r\n"
+    );
+    assert_eq!(
+        diagnostic(stderr, "input", "C:/Work Tree/"),
+        "error: bad input\n  --> input.rs:1:2\n  ::: bound.rs:3:4\n1 | \"a\\nb\""
+    );
 }
