@@ -30,6 +30,17 @@ impl Drawings {
         draft.attach_blob(row, Case::DRAWING, *staged)?;
         Ok(row)
     }
+
+    #[action(name = "files.revise_and_submit", writes_from(Revise, Submit),
+        basis = reviewed, prepared = StagedBlobId)]
+    pub fn revise_and_submit(
+        draft: &mut Draft<'_, Drawings, ReviseAndSubmit>,
+        staged: &StagedBlobId,
+        row: EntityRef<Case>,
+    ) -> Result<EntityRef<Case>, Error> {
+        draft.subaction(Revise { row })?;
+        draft.subaction_prepared(Submit { row }, staged)
+    }
 }
 
 #[role(
@@ -159,5 +170,31 @@ fn a_deferred_edit_returns_the_position_for_the_next_history_step(
     assert_eq!(head, s.branch_head()?);
     s.history().undo(&head)?;
     assert_eq!(s.pin()?.view(row)?.value, 7);
+    Ok(())
+}
+
+#[test]
+fn a_reviewed_part_composes_ordinary_and_prepared_edits() -> Result<(), Box<dyn std::error::Error>>
+{
+    let home = open(&RamDisk::new())?;
+    let s = home.session(home.enroll("editor", Editor)?)?;
+    let row = s.act(Case::insert(NewCase {
+        value: 7,
+        drawing: None,
+    }))?;
+    let plan = s.plan((
+        &s.review_position()?,
+        IdempotencyKey::unbounded([8; 32]),
+        ReviseAndSubmit { row },
+    ))?;
+    let made = s.execute_prepared(&plan, |shown| {
+        let mut upload = s.upload_blob()?;
+        upload.push(&shown.pin().view(row)?.value.to_le_bytes())?;
+        upload.commit()
+    })?;
+    assert_eq!(made, row);
+    let updated = s.pin()?.view(row)?;
+    assert_eq!(updated.value, 99);
+    assert!(updated.drawing.is_some());
     Ok(())
 }

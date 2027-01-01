@@ -199,8 +199,14 @@ For `Some(Delivery::Published(receipt))`, save `receipt.head()` as the exact
 published position and `receipt.stamp()` as its WAL stamp. This works after
 `observe_delivery` has returned. An unchanged action has no delivery.
 
+To compose edits in one transaction, declare `writes_from(Child)` on the
+parent. Call `draft.subaction(child)?` for an ordinary child or
+`draft.subaction_prepared(child, &value)?` for a prepared child. Derive the
+value during the parent's preparation. Each child checks its own authority.
+Catching a child refusal still prevents the whole transaction from committing.
+
 Quorum requires a latest action. Neither quorum nor fresh authentication
-can authorize a prepared value outside the plan.
+can authorize a prepared value, even through nested subactions.
 
 ## Read exactly what this principal may see
 

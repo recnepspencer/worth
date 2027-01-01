@@ -88,6 +88,8 @@ pub(crate) struct WriteLog {
     pub(crate) summary: Option<String>,
     /// Whether the attempt runs an action declaring an external effect.
     effects_admitted: bool,
+    /// The root's evidence limits every descendant, even across ordinary subactions.
+    preparation_allowed: bool,
     /// Set when any composed subaction returned `Err`; prevents committing
     /// partial writes even if the caller caught the refusal.
     poisoned: bool,
@@ -144,6 +146,7 @@ pub(crate) fn write_in<P: ProgramScope, A, R, E: From<Error>>(
 ) -> Result<(R, WriteLog), E> {
     let mut log = WriteLog {
         effects_admitted: decl.is_some_and(action::sends_effects),
+        preparation_allowed: decl.is_some_and(act::allows_preparation),
         ..WriteLog::default()
     };
     let active = decl.map(ActionDecl::name);

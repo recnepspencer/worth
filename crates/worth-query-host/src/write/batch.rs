@@ -54,7 +54,7 @@ impl<P: ProgramScope> Batch<P> {
             A::ACTION,
             Box::new(move |draft, scope| {
                 let input = A::from_slots(slots.as_ref().map_err(Clone::clone)?)?;
-                let (_, requirement) = draft.apply_subaction(input, scope)?;
+                let (_, requirement) = draft.apply_subaction(input, scope, A::apply)?;
                 super::confine::confine(draft.inner.core, &A::ACTION, draft.inner.log)?;
                 draft.inner.log.fields.wrote.clear();
                 Ok(requirement)
