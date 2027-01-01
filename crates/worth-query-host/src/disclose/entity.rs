@@ -100,34 +100,11 @@ pub(crate) fn projected<M: WorthProjection>(
         .map(|(row, verdicts)| {
             slots.clear();
             for (&field, verdict) in M::FIELDS.iter().zip(verdicts) {
-                slots.push(match layout.slot(field)?.disclosed(verdict)? {
-                    None => None,
-                    Some(DisclosedField::Value(value)) => Some(value),
-                    Some(_) => {
-                        let name = layout
-                            .fields()
-                            .get(field)
-                            .map_or(layout.name(), FieldDecl::name);
-                        return Err(worth_query_runtime::error_from_inner(
-                            worth_query_runtime::ErrorInner::Withheld { field: name },
-                        ));
-                    }
-                });
+                slots.push(layout.slot(field)?.disclosed(verdict)?);
             }
             Ok((EntityRef::new(row.entity())?, M::from_slots(&slots)?))
         })
         .collect()
-}
-
-/// A field as the reader observes it, from its disclosed `slot`.
-pub(crate) fn observed<T: FieldType>(slot: Option<&DisclosedField>) -> Result<Disclosed<T>, Error> {
-    Ok(match slot {
-        None => Disclosed::Absent,
-        Some(DisclosedField::Value(value)) => Disclosed::Present(T::from_value(value)?),
-        Some(
-            DisclosedField::Withheld | DisclosedField::Redacted(_) | DisclosedField::Revealable(_),
-        ) => Disclosed::Withheld,
-    })
 }
 
 /// The declared fields of a disclosed aspect record, which keeps every
@@ -231,7 +208,10 @@ impl<E: WorthRow> DisclosedEntity<E> {
         &self,
         field: FieldRef<E, T, I>,
     ) -> Result<Disclosed<T>, Error> {
-        observed(self.field(field))
+        Ok(worth_query_decl::lowering::disclosed_slot(
+            self.field(field),
+            field.name(),
+        )?)
     }
 
     /// The whole row, when every present field is disclosed in full (a

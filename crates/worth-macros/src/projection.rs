@@ -1,7 +1,6 @@
 //! `#[derive(WorthProjection)]`: a typed subset of one entity's fields,
 //! read by its aspects alone. Each projected field names the entity's field
-//! of the same name, and must declare that field's own type: a mismatch
-//! does not compile.
+//! of the same name, either as T or Disclosed<T>.
 
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
@@ -30,18 +29,11 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     for (at, field) in fields.iter().enumerate() {
         let (name, ty, handle) = (&field.ident, &field.ty, constant(&field.ident));
         let persisted = persisted(&field.ident);
-        positions.push(quote_spanned! {ty.span()=>
-            {
-                const HANDLE: ::worth_query_decl::lowering::FieldRef<#of, #ty, { #of::#handle.position() }> =
-                    #of::#handle;
-                HANDLE.index()
-            }
-        });
+        positions.push(quote_spanned! {ty.span()=> #of::#handle.index() });
         reads.push(quote! {
-            #name: <#ty as ::worth_query_decl::lowering::FieldType>::read_slot(
-                slots.get(#at).and_then(::core::option::Option::as_ref),
-                #persisted,
-            )?
+            #name: <#ty as ::worth_query_decl::lowering::ProjectionField<
+                <#of as ::worth_query_decl::lowering::GroupField<{#of::#handle.position()}>>::Value
+            >>::project(slots.get(#at).and_then(::core::option::Option::as_ref), #persisted)?
         });
     }
     Ok(quote! {
@@ -49,7 +41,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             type Of = #of;
             const FIELDS: &'static [usize] = &[#(#positions),*];
             fn from_slots(
-                slots: &[::core::option::Option<::worth_query_decl::lowering::Value>],
+                slots: &[::core::option::Option<::worth_query_decl::lowering::DisclosedField>],
             ) -> ::core::result::Result<Self, ::worth_query_decl::Error> {
                 ::core::result::Result::Ok(Self { #(#reads),* })
             }

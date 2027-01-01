@@ -16,7 +16,7 @@ use worth_relational::Reader;
 
 use super::page::{advance, Held, State, Ties};
 use super::Frame;
-use crate::disclose::{observed, DisclosedEntity, Slots};
+use crate::disclose::{DisclosedEntity, Slots};
 use crate::home::Core;
 use crate::query::{Paging, QueryPage};
 use crate::session::{changed_fields, PageRows, Point};
@@ -124,7 +124,14 @@ impl<E: WorthRow> FieldPatch<E> {
         field: FieldRef<E, T, I>,
     ) -> Result<Option<Disclosed<T>>, Error> {
         let changed = self.fields.iter().find(|(at, _)| *at == field.index());
-        changed.map(|(_, now)| observed(now.as_ref())).transpose()
+        changed
+            .map(|(_, now)| {
+                Ok(worth_query_decl::lowering::disclosed_slot(
+                    now.as_ref(),
+                    field.name(),
+                )?)
+            })
+            .transpose()
     }
 }
 

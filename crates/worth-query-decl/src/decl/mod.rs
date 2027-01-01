@@ -54,7 +54,7 @@ pub use producer::{
     Answer, ClassifiedInputs, Emits, MemoFootprint, ProducerDecl, Reproducibility, SharedDecl,
     WorthProducer, WorthQuestion, WorthRecipe, WorthShared,
 };
-pub use projection::WorthProjection;
+pub use projection::{ProjectionField, WorthProjection};
 pub use query::{OrderDecl, ParamDecl, ParamOp, QueryAuthority, QueryDecl, QueryParam, WorthQuery};
 pub use record::{
     ActionWritten, AdmitsReader, BranchRead, Expiring, GovernanceWritten, Owned, Permanent,
