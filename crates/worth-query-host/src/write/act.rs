@@ -50,7 +50,7 @@ pub(crate) fn act<
     ),
     approved: Option<(&worth_home::ApprovalProposal, ActionPlan)>,
     intent: worth_authz::IntentDigest,
-    run: Repeat,
+    run: Option<Repeat>,
     codec: Option<Codec<R>>,
     write: Write<'_, P, A, R, E>,
     mut staging: Option<Staging<'_, R, T, E>>,
@@ -65,13 +65,13 @@ pub(crate) fn act<
         run,
     )?;
     let answer = match run {
-        Repeat::Fresh => match staging.as_mut() {
+        None => match staging.as_mut() {
             Some(staging) => {
                 preview::fresh(core, resources, (branch, actor), &action, write, staging)
             }
             None => attempt(core, (branch, actor), &action, resources, write).map(T::from),
         },
-        Repeat::Keyed { key, request, .. } => {
+        Some(Repeat { key, request, .. }) => {
             let run = (key, request, reviewed);
             keyed::run(
                 core,

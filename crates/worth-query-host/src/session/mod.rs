@@ -342,7 +342,7 @@ impl<P: ProgramScope> Session<P> {
             (plan.subject().into(), None, None),
             None,
             plan.intent(),
-            crate::write::Repeat::Fresh,
+            None,
             None,
             &mut |draft| A::apply(draft, plan.input()?, resources),
             None,

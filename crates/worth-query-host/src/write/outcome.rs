@@ -4,13 +4,10 @@ use crate::Error;
 use worth_query_runtime::{error_from_inner, error_inner, ErrorInner, IdempotencyUnknownReason};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Repeat {
-    Fresh,
-    Keyed {
-        key: IdempotencyKey,
-        intent: [u8; 32],
-        request: [u8; 32],
-    },
+pub(crate) struct Repeat {
+    pub key: IdempotencyKey,
+    pub intent: [u8; 32],
+    pub request: [u8; 32],
 }
 
 /// A refused action never substitutes a default identity for an unknown outcome.

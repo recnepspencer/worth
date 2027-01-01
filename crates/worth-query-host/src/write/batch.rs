@@ -1,7 +1,7 @@
 //! One fresh transaction for heterogeneous, replayable, latest-basis inputs.
 //! Only the write attempts are scoped to an item. The relational read set,
 //! created rows and settlement remain on the same transaction throughout.
-use super::{Draft, InstalledAction, Repeat};
+use super::{Draft, InstalledAction};
 use crate::Error;
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
@@ -86,7 +86,7 @@ impl<P: ProgramScope> Batch<P> {
                 None,
                 None,
             ),
-            Repeat::Fresh,
+            None,
             None,
             &mut |draft: &mut Draft<'_, P, BatchRoot>| {
                 draft.inner.log.fields.birth_order = Some(Vec::new());

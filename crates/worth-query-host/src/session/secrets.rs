@@ -19,7 +19,7 @@ use worth_value::{KeyProvider, KeyVersion, KmsScope, RevealedSecret, Timestamp};
 
 use super::Session;
 
-use crate::write::{secret_binding, Repeat};
+use crate::write::secret_binding;
 use crate::Error;
 
 /// The intent a step-up proof must be issued for to reveal `field` of
@@ -75,7 +75,7 @@ impl<P: ProgramScope> Session<P> {
                 None,
                 None,
             ),
-            Repeat::Fresh,
+            None,
             None,
             &mut |draft| match (value, rotate_to) {
                 (Some(plain), _) => {

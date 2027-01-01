@@ -3,7 +3,7 @@ use super::{ConflictReview, RefTransaction, Session};
 use crate::home::ApprovalReadiness;
 use crate::{
     read::{ReadHead, WorldRead},
-    write::{self, ActionRun, InstalledAction, Repeat},
+    write::{self, ActionRun, InstalledAction},
     ApprovalDigest, Error, FreshAuthProof,
 };
 use std::sync::Arc;
@@ -303,7 +303,7 @@ impl super::SessionCore {
             (decl, plan.subject, plan.candidate.proposal().intent()),
             proof,
             Some(plan.candidate.proposal()),
-            Repeat::Fresh,
+            None,
         )?;
         let preview =
             plan.candidate

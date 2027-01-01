@@ -217,35 +217,6 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         self
     }
 
-    fn retry_key(&self, reader: worth_relational::Reader) -> Option<super::IdempotencyKey> {
-        let retry = self.key.as_ref()?;
-        let mut key = match retry {
-            Retry::Explicit(key) => *key,
-            Retry::Declared(part) => super::IdempotencyKey::unbounded(worth_id::derive(
-                worth_id::Domain::ActionPlan,
-                &[
-                    b"once-per/v1",
-                    &reader.principal().to_le_bytes(),
-                    self.program.as_bytes(),
-                    A::ACTION.name().as_bytes(),
-                    part,
-                ],
-            )),
-        };
-        if self.query_fence.is_some() {
-            let purpose = reader.purpose().map(|p| p.get().to_le_bytes());
-            key.raw = worth_id::derive(
-                worth_id::Domain::QueryReviewKey,
-                &[
-                    &key.raw,
-                    &reader.principal().to_le_bytes(),
-                    purpose.as_slice().as_flattened(),
-                ],
-            );
-        }
-        Some(key)
-    }
-
     /// Probe a committed request before evaluating a review that the action
     /// itself may have changed. A miss restores the original action intent.
     pub(crate) fn answered(
@@ -254,15 +225,17 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         reader: worth_relational::Reader,
         digest: ApprovalDigest,
     ) -> Result<bool, Error> {
-        let Some(key) = self.retry_key(reader) else {
+        self.intent = IntentDigest::new(digest.to_bytes());
+        let request = self.resolve(self.program, self.branch, reader, None)?;
+        let Some(Repeat { key, request, .. }) = request.repeat else {
+            self.intent = self.input_intent;
             return Ok(false);
         };
-        self.intent = IntentDigest::new(digest.to_bytes());
         let answered = core.rel.answered_action(
             self.branch,
             reader,
             key.raw(),
-            self.receipt_digest(),
+            request,
             key.issued(),
             A::ACTION
                 .required_ability()
@@ -340,15 +313,37 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         if self.retry == RetryPolicy::ConflictingKeys {
             return Err(crate::Refused::IdempotencyConflict {}.into());
         }
-        let repeat = if let Some(key) = self.retry_key(reader) {
-            Repeat::Keyed {
+        let repeat = self.key.as_ref().map(|retry| {
+            let mut key = match retry {
+                Retry::Explicit(key) => *key,
+                Retry::Declared(part) => super::IdempotencyKey::unbounded(worth_id::derive(
+                    worth_id::Domain::ActionPlan,
+                    &[
+                        b"once-per/v1",
+                        &reader.principal().to_le_bytes(),
+                        self.program.as_bytes(),
+                        A::ACTION.name().as_bytes(),
+                        part,
+                    ],
+                )),
+            };
+            if self.query_fence.is_some() {
+                let purpose = reader.purpose().map(|p| p.get().to_le_bytes());
+                key.raw = worth_id::derive(
+                    worth_id::Domain::QueryReviewKey,
+                    &[
+                        &key.raw,
+                        &reader.principal().to_le_bytes(),
+                        purpose.as_slice().as_flattened(),
+                    ],
+                );
+            }
+            Repeat {
                 key,
                 intent: *self.intent.as_bytes(),
                 request: self.receipt_digest(),
             }
-        } else {
-            Repeat::Fresh
-        };
+        });
         Ok(Request {
             plan: self,
             subject: self.subject.into(),
@@ -366,7 +361,7 @@ pub(crate) struct Request<'a, A: WorthAction> {
     pub proof: Option<&'a FreshAuthProof>,
     pub reviewed: Option<&'a ReviewedHead>,
     pub approved: Option<(&'a worth_home::ApprovalProposal, BoundAction)>,
-    pub repeat: Repeat,
+    pub repeat: Option<Repeat>,
 }
 impl<A: WorthAction + WorthRow> Request<'_, A> {
     /// Shared execution body for `Session::act*`,

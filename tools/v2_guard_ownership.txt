@@ -221,9 +221,7 @@ crates/worth-query-host/src/session/shared.rs session::shared::Transition::new S
 crates/worth-query-host/src/session/watches.rs reference Watches
 crates/worth-query-host/src/session/watches.rs session::watches::Watches SharedPage Watches
 crates/worth-query-host/src/session/watches.rs session::watches::Watches::shared_page SharedPage shared_page
-crates/worth-query-host/src/write/act.rs write::act::act Keyed
 crates/worth-query-host/src/write/act.rs write::act::fresh CommitOutcome::Committed
-crates/worth-query-host/src/write/action.rs write::action::ActionRun::admit Keyed
 crates/worth-query-host/src/write/keyed.rs reference IdempotencyKey KeyedOutcome KeyedRun
 crates/worth-query-host/src/write/keyed.rs write::keyed::IdempotencyKey IdempotencyKey
 crates/worth-query-host/src/write/keyed.rs write::keyed::IdempotencyKey::issued KeyedRun
@@ -235,9 +233,9 @@ crates/worth-query-host/src/write/mod.rs reference IdempotencyKey
 crates/worth-query-host/src/write/observed.rs reference ObservedValue
 crates/worth-query-host/src/write/observed.rs write::observed::DraftCore::require_fresh ObservedValue ObservedValue ObservedValue
 crates/worth-query-host/src/write/outcome.rs reference IdempotencyKey
-crates/worth-query-host/src/write/outcome.rs write::outcome::Repeat IdempotencyKey Keyed
+crates/worth-query-host/src/write/outcome.rs write::outcome::Repeat IdempotencyKey
 crates/worth-query-host/src/write/plan.rs write::plan::Plan::keyed IdempotencyKey
-crates/worth-query-host/src/write/plan.rs write::plan::Plan::resolve IdempotencyKey Keyed
+crates/worth-query-host/src/write/plan.rs write::plan::Plan::resolve IdempotencyKey
 crates/worth-query-host/src/write/plan.rs write::plan::Request::apply expect_head
 crates/worth-query-host/src/write/plan.rs write::plan::Retry IdempotencyKey
 crates/worth-query-open/src/lib.rs reference EffectRetry

@@ -36,12 +36,12 @@ impl<'a> ActionRun<'a> {
         (decl, subject, intent): (ActionDecl, EntityId, IntentDigest),
         proof: Option<&'a FreshAuthProof>,
         approved: Option<&'a worth_home::ApprovalProposal>,
-        mode: Repeat,
+        keyed: Option<Repeat>,
     ) -> Result<Self, Error> {
         core.require_open()?;
         if let Some(rule) = decl.approval_rule()
             && approved.is_none()
-            && matches!(mode, Repeat::Fresh)
+            && keyed.is_none()
         {
             return Err(worth_authz::Error::QuorumUnmet {
                 branch,
@@ -65,14 +65,6 @@ impl<'a> ActionRun<'a> {
             proof,
             admission: None,
             view: None,
-        };
-        let keyed = match mode {
-            Repeat::Fresh => None,
-            Repeat::Keyed {
-                key,
-                request,
-                intent,
-            } => Some((key, request, intent)),
         };
         if keyed.is_none()
             && decl.required_ability().is_none()
@@ -114,7 +106,7 @@ impl<'a> ActionRun<'a> {
                         core.release_after(ReleaseFence::Views(&[&view]), None, || {
                             let answered = match keyed {
                                 None => false,
-                                Some((key, request, _)) => core.rel.answered_action(
+                                Some(Repeat { key, request, .. }) => core.rel.answered_action(
                                     branch,
                                     actor,
                                     key.raw(),
@@ -135,7 +127,7 @@ impl<'a> ActionRun<'a> {
         };
         // Compare only admitted evidence. A declined step-up has already
         // taken the normal challenge path, before any keyed lookup.
-        let commit = keyed.map_or(*intent.as_bytes(), |(_, _, commitment)| commitment);
+        let commit = keyed.map_or(*intent.as_bytes(), |retry| retry.intent);
         let authenticated = admission.and(proof).map(|p| *p.intent().as_bytes());
         if !worth_query_runtime::plan_agrees(
             *intent.as_bytes(),
