@@ -106,7 +106,7 @@ Unmodeled Rust paths: the content of lane rows beyond their count and
 Conformance: `crates/worth-query-open/tests/suite/lean_vectors.rs` reads
 `aliceHome`, `aliceReads` and the grant and revocation that
 `revocation_moves_posture` and `bob_grant_keeps_alice_posture` state from
-this file and replays them through `PinnedSnapshot::disclosure_fingerprint`
+this file and replays them through `ReadHead::disclosure_fingerprint`
 (`ReadView::posture`) on a real home.
 
 Rust witnesses:
