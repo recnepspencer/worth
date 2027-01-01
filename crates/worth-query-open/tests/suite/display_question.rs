@@ -12,7 +12,7 @@ mod itf;
 fn edit_while_screening() {
     let (_home, s) = editor_home();
     let row = insert(&s, "subject", 1);
-    let mut d = s.live_display().unwrap();
+    let mut d = s.frames().unwrap();
     install(&mut d);
     let mut q = DisplayQuestion::<Cad, Screening, i64>::new();
     let mut launches = Vec::new();
@@ -203,7 +203,7 @@ fn a_reply_needs_its_own_offer_and_current_authority() {
     let (home, editor) = editor_home();
     let row = insert(&editor, "subject", 1);
     let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
-    let mut d = reader.live_display().unwrap();
+    let mut d = reader.frames().unwrap();
     let offer = offered(&mut d);
     let mut q = DisplayQuestion::<Cad, Screening, i64>::new();
     let mut launched = None;

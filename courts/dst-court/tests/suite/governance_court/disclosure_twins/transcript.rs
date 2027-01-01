@@ -18,7 +18,7 @@ use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::{
-    Aggregate, BranchId, CommitId, DisclosedEntity, Error, Frame, Home, Live, Pace, Session,
+    Aggregate, BranchId, CommitId, DisclosedEntity, Error, Frame, Home, LivePage, Pace, Session,
 };
 use worth_query_ops::Changes;
 
@@ -30,9 +30,9 @@ pub struct Reader {
     stream: Changes,
     /// How often the stream's dirty callback ran.
     woken: Arc<AtomicUsize>,
-    watch: Live<Gov, Items>,
+    watch: LivePage<Gov, Items>,
     held: Vec<DisclosedEntity<Item>>,
-    total: Live<Gov, Items>,
+    total: LivePage<Gov, Items>,
     seen: CommitId,
 }
 
@@ -154,7 +154,7 @@ impl Reader {
 }
 
 /// The fold as of a poll now.
-fn folded(live: &mut Live<Gov, Items>) -> Result<Aggregate, Error> {
+fn folded(live: &mut LivePage<Gov, Items>) -> Result<Aggregate, Error> {
     live.poll()?;
     Ok(live.folded().unwrap_or_default())
 }

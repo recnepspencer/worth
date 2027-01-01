@@ -64,7 +64,7 @@ fn a_carried_badge_tracks_entering_and_departing_deadlines() -> Result<(), Error
     let home = open(&RamDisk::new(), 1)?;
     let (s, owner) = setup(&home)?;
     receipt(&s, owner, 1_000_004)?;
-    let mut display = s.live_display()?;
+    let mut display = s.frames()?;
     let mut question = DisplayQuestion::<Inventory, ReorderBadge>::new();
     let mut starts = 0;
     let mut show = |end| -> Result<(), Error> {
@@ -119,7 +119,7 @@ fn large_groups_keep_complete_evidence_for_display_memo_and_draft() -> Result<()
         .unwrap(),
     }))?
     .executed()?;
-    let mut display = s.live_display()?;
+    let mut display = s.frames()?;
     let mut question = DisplayQuestion::<Inventory, ReorderBadge>::new();
     let offer = offered(&mut display);
     question.want(offer.shown(), warehouse, |_, below, _| {
@@ -148,7 +148,7 @@ fn undisclosed_cost_members_cannot_change_a_clerks_wake() -> Result<(), Error> {
     for end in [1_000_008, 1_000_002] {
         receipt(&s, owner, end)?;
         for (viewer, visible) in [(&clerk, false), (&s, true)] {
-            let mut display = viewer.live_display()?;
+            let mut display = viewer.frames()?;
             let offer = offered(&mut display);
             let value = offer.shown().pin().once::<CostReading>(owner)?;
             assert_eq!(matches!(value, Whole::Known(_)), visible);
@@ -186,7 +186,7 @@ fn a_public_reduction_keeps_sensitive_member_deadlines_private() -> Result<(), E
             .executed()?;
         let at = worth_query_decl::lowering::GroupRef::<Reservations>::new(warehouse, (7,));
         let observe = |viewer: &Session<Inventory>, wake| -> Result<Vec<u8>, Error> {
-            let mut display = viewer.live_display()?;
+            let mut display = viewer.frames()?;
             let offer = offered(&mut display);
             let total = offer.shown().pin().reduction::<Reserved>(&at)?;
             assert_eq!(total, Whole::Known(ExactSum::of(3)));
@@ -227,7 +227,7 @@ fn a_cold_group_skips_expired_deadlines_and_drops_departed_members() -> Result<(
     drop(home);
     let home = open(&disk, 1)?;
     let s = home.session(who)?;
-    let mut display = s.live_display()?;
+    let mut display = s.frames()?;
     for end in [1_000_004, 1_000_009] {
         if end == 1_000_009 {
             s.act(Run::fresh(Post {

@@ -5,7 +5,7 @@
 use std::ops::{Deref, DerefMut};
 
 use worth_query_decl::lowering::PageSpec;
-use worth_query_host::{DisclosedEntity, Error, Frame, Live, RowDelta};
+use worth_query_host::{DisclosedEntity, Error, Frame, LivePage, RowDelta};
 
 /// What one poll showed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -18,12 +18,12 @@ pub enum Seen {
 
 /// A live query and the page its frames built.
 pub struct Held<P, Q: PageSpec> {
-    live: Live<P, Q>,
+    live: LivePage<P, Q>,
     rows: Vec<DisclosedEntity<Q::From>>,
 }
 
 impl<P, Q: PageSpec> Held<P, Q> {
-    pub fn new(live: Live<P, Q>) -> Self {
+    pub fn new(live: LivePage<P, Q>) -> Self {
         Self {
             live,
             rows: Vec::new(),
@@ -83,7 +83,7 @@ impl<P, Q: PageSpec> Held<P, Q> {
 }
 
 impl<P, Q: PageSpec> Deref for Held<P, Q> {
-    type Target = Live<P, Q>;
+    type Target = LivePage<P, Q>;
 
     fn deref(&self) -> &Self::Target {
         &self.live

@@ -8,7 +8,7 @@ use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::lowering::{Declares, PageSpec, Query};
 use worth_query_host::{
-    Aggregate, ChangeKind, Error, Frame, GroupDelta, Live, LiveStreamController, Pace, Session,
+    Aggregate, ChangeKind, Error, Frame, GroupDelta, LivePage, LiveStreamController, Pace, Session,
 };
 use worth_query_ops::Changes;
 
@@ -63,7 +63,7 @@ pub enum Source<'a> {
 }
 
 impl Source<'_> {
-    fn live<Q: PageSpec>(self, query: Q) -> Live<Moves, Q>
+    fn live<Q: PageSpec>(self, query: Q) -> LivePage<Moves, Q>
     where
         Moves: Declares<Query, Q>,
     {
@@ -105,7 +105,7 @@ where
 fn page<Q: PageSpec<From = Item> + 'static>(
     label: &'static str,
     kind: Kind,
-    live: Live<Moves, Q>,
+    live: LivePage<Moves, Q>,
 ) -> View {
     let (dirty, wake) = flag();
     live.on_dirty(wake).unwrap();
@@ -119,7 +119,7 @@ fn page<Q: PageSpec<From = Item> + 'static>(
     View::new(label, dirty, Box::new(turn))
 }
 
-fn folded(live: Live<Moves, Lowest>) -> View {
+fn folded(live: LivePage<Moves, Lowest>) -> View {
     let (dirty, wake) = flag();
     let live = live.with_fold(Item::RANK);
     live.on_dirty(wake).unwrap();
@@ -135,7 +135,7 @@ fn folded(live: Live<Moves, Lowest>) -> View {
     View::new("folded lowest", dirty, Box::new(turn))
 }
 
-fn grouped(live: Live<Moves, Lowest>) -> View {
+fn grouped(live: LivePage<Moves, Lowest>) -> View {
     let (dirty, wake) = flag();
     let mut live = live.grouped(Item::CODE, Item::RANK);
     live.live().on_dirty(wake).unwrap();

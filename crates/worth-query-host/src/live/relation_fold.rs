@@ -65,6 +65,12 @@ impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     }
 }
 
+/// Stage the replacement before a cursor pays delivery debt or releases a
+/// value. Neither user comparison nor cloning belongs after that fence.
+pub(super) fn replacement<T: Clone + Eq>(held: Option<&T>, value: &T, reset: bool) -> Option<T> {
+    worth_query_runtime::fold_notify(reset, held == Some(value)).then(|| value.clone())
+}
+
 impl<T: Clone + Eq> LiveFold<T> {
     pub fn notifications(&self) -> &Changes {
         &self.changes
@@ -78,12 +84,12 @@ impl<T: Clone + Eq> LiveFold<T> {
             return Ok(Frame::Quiet);
         }
         let value = (self.evaluate)(&self.changes, work)?;
-        let notify = worth_query_runtime::fold_notify(reset, self.held.as_ref() == Some(&value));
+        let next = replacement(self.held.as_ref(), &value, reset);
         self.changes.cursor.delivered();
-        if !notify {
+        let Some(next) = next else {
             return Ok(Frame::Quiet);
-        }
-        self.held = Some(value.clone());
+        };
+        self.held = Some(next);
         Ok(if reset {
             Frame::Reset(value)
         } else {

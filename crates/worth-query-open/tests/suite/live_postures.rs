@@ -237,7 +237,7 @@ fn losing_and_regaining_inherited_read_both_withdraw_the_display() {
     use super::live_frames::install;
     use worth_query_host::DisplayFrame;
     let (_home, editor, reader, (first, second, doc)) = super::posture_isolation::drive();
-    let mut d = reader.live_display().unwrap();
+    let mut d = reader.frames().unwrap();
     install(&mut d);
     for (from, to, visible) in [(first, second, false), (second, first, true)] {
         refile(&editor, doc, (from, to));
@@ -254,7 +254,7 @@ fn display_withdraws_when_access_opens_without_a_commit() {
     use worth_query_host::DisplayFrame;
     let start = Timestamp::from_unix_micros(2_000_000);
     let (clock, _home, reader) = window(start, true);
-    let mut d = reader.live_display().unwrap();
+    let mut d = reader.frames().unwrap();
     install(&mut d);
     assert!(d
         .shown()

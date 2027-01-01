@@ -316,7 +316,7 @@ fn close_signed_period(
     let period = begin_period(s, run, quote, Label::new("December")?)?;
     let hedge = split_hedged_lot(s, m)?;
     let signoff = request_signoff(s, period)?;
-    let mut display = s.live_display()?;
+    let mut display = s.frames()?;
     let DisplayFrame::Offered(offer) = display.poll()? else {
         return Err("missing signoff offer".into());
     };

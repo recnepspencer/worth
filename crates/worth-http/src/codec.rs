@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use worth_query_decl::lowering::{FieldType, PageSpec, Value, ValueKind, WorthAction, WorthRow};
 use worth_query_decl::{lowering::DisclosedField, lowering::FieldDecl};
 use worth_query_host::{
-    Aggregate, DisclosedEntity, Frame, GroupDelta, Live, LiveGroup, QueryPage, RowDelta,
+    Aggregate, DisclosedEntity, Frame, GroupDelta, LiveGroup, LivePage, QueryPage, RowDelta,
 };
 
 /// A parameterless GET using the built-in scalar encoder. The same typed
@@ -163,7 +163,7 @@ pub trait ActionCodec<A: WorthAction + WorthRow>: 'static {
 // v2-guard: law-trait
 pub trait GroupCodec<Q: PageSpec>: QueryCodec<Q> {
     type Key: FieldType + Ord + Send + 'static;
-    fn group<P>(live: Live<P, Q>) -> LiveGroup<P, Q, Self::Key>;
+    fn group<P>(live: LivePage<P, Q>) -> LiveGroup<P, Q, Self::Key>;
     const KEY: JsonGroupKey<Self::Key>;
 }
 

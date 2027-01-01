@@ -428,3 +428,62 @@ fn rows_moved_among_hidden_scopes_wake_and_change_nothing() {
     );
 }
 mod revert;
+
+/// Force the editor to finish a publication between the final read and
+/// registration. The selector starts on A (rank 1) and switches to B (rank 0).
+pub(super) fn switch_during_watch(
+    flips: usize,
+    publish_hidden: bool,
+) -> (worth_query_host::Live<Option<i64>>, u64) {
+    use std::sync::mpsc::{channel, Sender};
+    let w = world();
+    let (selector, a, b, hidden) = (w.rows[0], w.rows[1], w.rows[2], w.hidden[0]);
+    let editor = &w.editor;
+    let wakes = Arc::new(AtomicU64::default());
+    let calls = wakes.clone();
+    std::thread::scope(|threads| {
+        let (request, edits) = channel::<Sender<()>>();
+        threads.spawn(move || {
+            for (step, done) in edits.into_iter().enumerate() {
+                let change = |row, value| {
+                    act(
+                        editor,
+                        SetItemField {
+                            row,
+                            field: 1,
+                            value,
+                        },
+                    )
+                    .unwrap()
+                };
+                if step < flips {
+                    change(selector, i64::from(step % 2 == 0));
+                } else if step == flips && publish_hidden {
+                    change(hidden, 9);
+                }
+                done.send(()).unwrap();
+            }
+        });
+        let mut watch = w
+            .reader
+            .watch(
+                move |r, _| {
+                    let target = if r.field(selector, Item::RANK)?.present() == Some(0) {
+                        a
+                    } else {
+                        b
+                    };
+                    let answer = r.field(target, Item::RANK)?.present();
+                    let (done, published) = channel();
+                    request.send(done).unwrap();
+                    published.recv().unwrap();
+                    Ok(answer)
+                },
+                move || {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                },
+            )
+            .unwrap();
+        (watch.poll().unwrap(), wakes.load(Ordering::SeqCst))
+    })
+}

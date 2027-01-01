@@ -21,7 +21,7 @@ use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::lowering::{Declares, Entity, FieldRef, PageSpec, ProgramScope, Query};
 use worth_query_decl::Timestamp;
-use worth_query_host::{Aggregate, DisclosedEntity, Error, Live, Pace, Session, TickSpan};
+use worth_query_host::{Aggregate, DisclosedEntity, Error, LivePage, Pace, Session, TickSpan};
 use worth_query_ops::LiveStats;
 
 use super::grouped::{self, By, Groups};
@@ -48,7 +48,7 @@ fn pace(index: usize) -> Pace {
 /// A live page, the rows its frames built, and those rows rendered as of
 /// its last frame.
 type Page<P, Q> = (
-    Live<P, Q>,
+    LivePage<P, Q>,
     Vec<DisclosedEntity<<Q as PageSpec>::From>>,
     Option<Vec<String>>,
 );
@@ -57,7 +57,7 @@ type Page<P, Q> = (
 pub struct Lens<P: ProgramScope, Q: PageSpec> {
     query: fn() -> Q,
     pages: Vec<Page<P, Q>>,
-    fold: Option<(Live<P, Q>, FieldRef<Q::From, i64>)>,
+    fold: Option<(LivePage<P, Q>, FieldRef<Q::From, i64>)>,
     groups: Option<Groups<P, Q>>,
     chain: Option<[FieldRef<Q::From, i64>; 2]>,
 }
@@ -242,7 +242,7 @@ where
     fn fresh_fold(
         reader: &Session<P>,
         query: fn() -> Q,
-        (live, field): (&mut Live<P, Q>, FieldRef<Q::From, i64>),
+        (live, field): (&mut LivePage<P, Q>, FieldRef<Q::From, i64>),
     ) -> Result<Aggregate, String> {
         let kept = Self::fold_of(live)?;
         let fresh = Self::fold_of(
@@ -260,7 +260,7 @@ where
     }
 
     /// The fold `live` holds after polling it.
-    fn fold_of(live: &mut Live<P, Q>) -> Result<Aggregate, String> {
+    fn fold_of(live: &mut LivePage<P, Q>) -> Result<Aggregate, String> {
         live.poll().map_err(e)?;
         live.folded()
             .ok_or_else(|| "fresh view: a polled fold holds no value".to_owned())

@@ -1,0 +1,9 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "start", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 1 }, "op": "flip", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 2 }, "op": "finish", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "value", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } }
+  ]
+}

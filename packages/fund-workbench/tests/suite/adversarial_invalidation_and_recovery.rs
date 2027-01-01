@@ -298,7 +298,7 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
         Ok(plan)
     };
     let plan = approve(21)?;
-    let mut display = risk.live_display()?;
+    let mut display = risk.frames()?;
     let mut question = DisplayQuestion::<FundProgram, FundReadinessQuestion>::new();
     let DisplayFrame::Offered(first) = display.poll()? else {
         return Err("no display".into());

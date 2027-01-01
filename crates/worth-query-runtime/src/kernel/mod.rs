@@ -22,7 +22,7 @@ pub use child_cutoff::{
     accept_flight, child_cutoff, covers_answer, replayable_leaf, retain_answer, Cut, Retention,
 };
 mod display;
-pub use display::{can_carry, can_serve, refusal_does_not_wedge, same_question, OfferDisposition};
+pub use display::{can_carry, can_serve, refusal_does_not_wedge, same_question, watch_retry, OfferDisposition};
 mod fold;
 pub use fold::{fold_notify, fold_save};
 mod pacer_kernel;

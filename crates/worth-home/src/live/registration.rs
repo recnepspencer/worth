@@ -29,6 +29,7 @@ type Groups = BTreeMap<(Reader, SelectorSource, AuthorityPosture), Tree>;
 #[derive(Default)]
 pub(super) struct BranchRoutes {
     pub(super) unrouted: BTreeSet<Destination>,
+    pub(super) relations: BTreeMap<u32, BTreeSet<Destination>>,
     pub(super) groups: BTreeMap<TableId, Groups>,
     /// Queries told of any changed row of a table they read.
     pub(super) tables: BTreeMap<TableId, BTreeSet<Destination>>,
@@ -64,6 +65,7 @@ impl Route {
 /// changed row of which concerns it. A query of no table is posted nowhere.
 #[derive(Clone, Default, Eq, PartialEq)]
 pub(super) struct Routes {
+    relations: Box<[u32]>,
     selected: Box<[Route]>,
     tables: Box<[TableId]>,
 }
@@ -72,7 +74,7 @@ impl From<Route> for Routes {
     fn from(route: Route) -> Self {
         Self {
             selected: Box::new([route]),
-            tables: Box::default(),
+            ..Self::default()
         }
     }
 }
@@ -80,7 +82,7 @@ impl From<Route> for Routes {
 impl Routes {
     pub(super) fn of(schema: &Schema, reader: Reader, watch: &WatchFootprint) -> Self {
         let (mut narrowed, mut whole) = (Vec::new(), Vec::new());
-        for table in watch.tables() {
+        for table in watch.routed_tables().collect::<BTreeSet<_>>() {
             let selected = watch
                 .selector(table)
                 .and_then(|s| Route::new(schema, reader, table, s.clone(), Some(watch)));
@@ -90,6 +92,11 @@ impl Routes {
             }
         }
         Self {
+            relations: watch
+                .relations()
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect(),
             selected: narrowed.into_boxed_slice(),
             tables: whole.into_boxed_slice(),
         }
@@ -136,7 +143,10 @@ impl<'a> Posting<'a> {
 
 impl BranchRoutes {
     pub(super) fn is_empty(&self) -> bool {
-        self.unrouted.is_empty() && self.groups.is_empty() && self.tables.is_empty()
+        self.unrouted.is_empty()
+            && self.relations.is_empty()
+            && self.groups.is_empty()
+            && self.tables.is_empty()
     }
 
     pub(super) fn replace(
@@ -151,6 +161,14 @@ impl BranchRoutes {
         // Retire first: two selectors may occupy the same lower bound.
         match old {
             Some(Posting(Some(routes), held)) => {
+                for kind in &routes.relations {
+                    if let Some(held) = self.relations.get_mut(kind) {
+                        held.remove(&id);
+                        if held.is_empty() {
+                            self.relations.remove(kind);
+                        }
+                    }
+                }
                 for route in &routes.selected {
                     self.retire(id, route, held);
                 }
@@ -170,6 +188,9 @@ impl BranchRoutes {
         }
         match next {
             Some(Posting(Some(routes), held)) => {
+                for &kind in &routes.relations {
+                    self.relations.entry(kind).or_default().insert(id);
+                }
                 for route in &routes.selected {
                     self.post(id, route, held);
                 }

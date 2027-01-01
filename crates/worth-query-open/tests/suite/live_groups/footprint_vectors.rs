@@ -12,7 +12,7 @@ use worth_query_ops::OpsLiveGroupExt;
 
 use worth_query_decl::lowering::PageSpec;
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{Frame, GroupDelta, Live, Pace, RowDelta, Session};
+use worth_query_host::{Frame, GroupDelta, LivePage, Pace, RowDelta, Session};
 
 use super::super::fixture::{text, SCOPE};
 use super::{
@@ -132,7 +132,7 @@ fn ids(rows: &[EntityRef<Account>]) -> BTreeMap<EntityId, u64> {
 }
 
 /// A live page and the wakes its `on_dirty` delivered.
-fn watched<Q: PageSpec>(live: Live<Desk, Q>) -> (Live<Desk, Q>, Arc<AtomicU64>) {
+fn watched<Q: PageSpec>(live: LivePage<Desk, Q>) -> (LivePage<Desk, Q>, Arc<AtomicU64>) {
     let wakes = Arc::new(AtomicU64::new(0));
     let woken = wakes.clone();
     (live.on_dirty(move || {
@@ -150,8 +150,8 @@ fn production_wakes_exactly_as_the_footprint_model_proves() {
     let (mut accounts, accounts_woken) =
         watched(viewer.live(OpenAccounts, Pace::immediate()).unwrap());
     let mut board = region_board(&viewer);
-    let mut poll = |labels: &mut Live<Desk, OpenLabels>,
-                    accounts: &mut Live<Desk, OpenAccounts>| {
+    let mut poll = |labels: &mut LivePage<Desk, OpenLabels>,
+                    accounts: &mut LivePage<Desk, OpenAccounts>| {
         labels.poll().unwrap();
         accounts.poll().unwrap();
         board.poll();
@@ -173,7 +173,7 @@ fn production_wakes_exactly_as_the_footprint_model_proves() {
 }
 
 /// The frame `live` delivers now, as the model's `frameCode` writes it.
-fn frame_code(rows: &[EntityRef<Account>], live: &mut Live<Desk, OpenAccounts>) -> Vec<u64> {
+fn frame_code(rows: &[EntityRef<Account>], live: &mut LivePage<Desk, OpenAccounts>) -> Vec<u64> {
     let id = ids(rows);
     let mut told = Vec::new();
     match live.poll().unwrap() {

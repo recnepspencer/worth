@@ -1,6 +1,6 @@
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity};
 use worth_query_decl::lowering::{decode_admitted, DecodeBudget, WorthAction, PageSpec, WorthEntity};
-use worth_query_host::{Draft, Error, Live, LiveGroup, Precondition};
+use worth_query_host::{Draft, Error, LivePage, LiveGroup, Precondition};
 use worth_query_ops::OpsDraftAdvancedExt;
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
@@ -43,12 +43,12 @@ pub fn guard(draft: &mut Draft<'_, Records, Change>, row: EntityRef<Row>) -> Res
 }
 
 // A key holding no evolving type groups rows by value.
-pub fn by_rank(live: Live<(), Rows>) -> LiveGroup<(), Rows, i64> {
+pub fn by_rank(live: LivePage<(), Rows>) -> LiveGroup<(), Rows, i64> {
     live.grouped(Row::RANK, Row::RANK)
 }
 
 fn main() {
     let _: fn(&mut Draft<'_, Records, Change>, EntityRef<Row>) -> Result<(), Error> = guard;
-    let _: fn(Live<(), Rows>) -> LiveGroup<(), Rows, i64> = by_rank;
+    let _: fn(LivePage<(), Rows>) -> LiveGroup<(), Rows, i64> = by_rank;
     let _ = decode_admitted::<[u8; 1]>(&[], DecodeBudget::STORED);
 }

@@ -1,4 +1,4 @@
-//! Live queries: a debounced one coalesces a burst of commits into one
+//! LivePage queries: a debounced one coalesces a burst of commits into one
 //! evaluation on the monotonic clock, a page and a fold each answer only what
 //! their principal observes and move when its authority does, a closed
 //! one refuses, and a fold updates only changed contributions.
@@ -49,7 +49,7 @@ pub(super) fn live(session: &Session<Cad>, pace: Pace) -> Held<Cad, PartsByName>
 fn fold<F>(
     session: &Session<Cad>,
     field: worth_query_decl::lowering::FieldRef<Part, i64, F>,
-) -> worth_query_host::Live<Cad, PartsByName> {
+) -> worth_query_host::LivePage<Cad, PartsByName> {
     let mut live = session
         .live(PartsByName, Pace::immediate())
         .unwrap()
@@ -59,7 +59,7 @@ fn fold<F>(
 }
 
 /// The fold as of a poll now.
-fn refresh(live: &mut worth_query_host::Live<Cad, PartsByName>) -> Aggregate {
+fn refresh(live: &mut worth_query_host::LivePage<Cad, PartsByName>) -> Aggregate {
     live.poll().unwrap();
     live.folded().unwrap()
 }

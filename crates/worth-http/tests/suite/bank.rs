@@ -12,7 +12,7 @@ use worth_query_decl::{
     WorthAction, WorthBranch, WorthEntity, WorthKey,
 };
 use worth_query_host::{
-    Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, Live, LiveGroup, Pace, Run,
+    Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, LiveGroup, LivePage, Pace, Run,
     Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
@@ -396,7 +396,7 @@ impl QueryCodec<Board> for Json {
 }
 impl GroupCodec<Board> for Json {
     type Key = i64;
-    fn group<P>(live: Live<P, Board>) -> LiveGroup<P, Board, i64> {
+    fn group<P>(live: LivePage<P, Board>) -> LiveGroup<P, Board, i64> {
         live.grouped(Account::REGION, Account::BALANCE)
     }
     const KEY: JsonGroupKey<i64> = JsonGroupKey::scalar();

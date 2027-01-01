@@ -26,7 +26,7 @@ use worth_query_decl::{
     lowering::DisclosedField, lowering::WritableField, worth_program, BoundedString,
     BranchAuthorization, EntityId, EntityRef, RebacPolicy, ScopeKey, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, Home, Live, Run, Session};
+use worth_query_host::{Acted, Draft, Error, Home, LivePage, Run, Session};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::fixture::{clock, principal, text, Held, EDITOR, HOME, VIEWER};
@@ -587,7 +587,7 @@ pub fn set<T, F>(
 }
 
 /// `live` held, with the wakes its `on_dirty` delivered.
-pub fn held<Q: PageSpec>(live: Live<Ledger, Q>) -> (Held<Ledger, Q>, Arc<AtomicU64>) {
+pub fn held<Q: PageSpec>(live: LivePage<Ledger, Q>) -> (Held<Ledger, Q>, Arc<AtomicU64>) {
     let wakes = Arc::new(AtomicU64::new(0));
     let woken = wakes.clone();
     live.on_dirty(move || {

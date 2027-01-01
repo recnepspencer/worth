@@ -388,7 +388,7 @@ fn disclosed_meet_wakes_once_then_withdraws_at_the_grant_boundary() {
     );
     home.govern(|tx| tx.grant(&grant.expiring_at(at(5))))
         .unwrap();
-    let mut display = home.session(reader).unwrap().live_display().unwrap();
+    let mut display = home.session(reader).unwrap().frames().unwrap();
     let first = offered(&mut display);
     let token = *first.shown().head();
     let prior = first.shown().as_of();
@@ -423,7 +423,7 @@ fn page_binds_only_the_selected_row_even_when_the_deadline_is_unprojected() {
     let (time, _home, s) = world();
     let loser = quote(&s, 10, Some(at(1)));
     let winner = quote(&s, 9, Some(at(3)));
-    let mut display = s.live_display().unwrap();
+    let mut display = s.frames().unwrap();
     let abandoned = offered(&mut display);
     assert_eq!(abandoned.shown().pin().row(loser).unwrap().price, 10);
     drop(abandoned);
@@ -475,8 +475,7 @@ fn hidden_transcript(end: i64) -> Vec<u64> {
     let mut transcript = Vec::new();
     let supplier = entrant(&home, "supplier");
     let limited = principal(&home, "limited", VIEWER);
-    let mut displays =
-        [supplier, limited].map(|who| home.session(who).unwrap().live_display().unwrap());
+    let mut displays = [supplier, limited].map(|who| home.session(who).unwrap().frames().unwrap());
     for d in &mut displays {
         let offer = offered(d);
         let pin = offer.shown().pin();
@@ -490,7 +489,7 @@ fn hidden_transcript(end: i64) -> Vec<u64> {
         assert_eq!(d.accept(offer).unwrap(), Accepted::Shown);
         assert_eq!(d.next_wake().unwrap(), None);
     }
-    let mut owner = s.live_display().unwrap();
+    let mut owner = s.frames().unwrap();
     let offer = offered(&mut owner);
     assert!(offer.shown().pin().exists(term).unwrap());
     assert_eq!(owner.accept(offer).unwrap(), Accepted::Shown);
@@ -639,3 +638,32 @@ fn rollback() -> bool {
 
 mod deadlines;
 mod selection;
+
+#[test]
+fn recorded_watch_resamples_at_equality_and_tracks_a_changed_deadline() {
+    use worth_query_host::Live;
+    let (time, _home, s) = world();
+    let row = quote(&s, 1, Some(at(4)));
+    let mut watch = s
+        .watch(
+            move |r, now| Ok(r.row(row)?.until.is_some_and(|until| now >= until)),
+            || {},
+        )
+        .unwrap();
+    assert_eq!(watch.poll().unwrap(), Live::Value(false));
+    assert_eq!(watch.next_wake().unwrap(), Some(at(4)));
+    time.advance(Duration::from_micros(3)).unwrap();
+    assert_eq!(watch.poll().unwrap(), Live::Pending(Some(at(4))));
+    time.advance(Duration::from_micros(1)).unwrap();
+    assert_eq!(watch.poll().unwrap(), Live::Value(true));
+    assert_eq!(watch.poll().unwrap(), Live::Pending(None));
+    s.act(Run::fresh(SetQuoteUntil {
+        row,
+        value: Some(at(6)),
+    }))
+    .unwrap();
+    assert_eq!(watch.poll().unwrap(), Live::Value(false));
+    assert_eq!(watch.next_wake().unwrap(), Some(at(6)));
+    time.advance(Duration::from_micros(2)).unwrap();
+    assert_eq!(watch.poll().unwrap(), Live::Value(true));
+}

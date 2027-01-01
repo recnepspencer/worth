@@ -131,6 +131,15 @@ impl LiveCursor {
         }
     }
 
+    /// Whether these exact routes were already posted at the last poll.
+    /// A watch owns its cursor exclusively across evaluation and acceptance.
+    pub(super) fn registered(&self, footprint: &WatchFootprint) -> Result<bool, Error> {
+        match &self.footprint {
+            Some(posted) => Ok(*posted.lock()? == *footprint),
+            None => Ok(false),
+        }
+    }
+
     /// Narrows the cursor to `footprint` from now on.
     pub(crate) fn narrow(
         &mut self,
