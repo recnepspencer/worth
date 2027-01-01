@@ -118,6 +118,8 @@ where
         let question = asking::encoded::<Q>(&subject)?;
         let settled = engine::answer(held, &work, &question, Mode::Ask)?;
         let cached = covered(settled)?;
+        // A refusal also depends on this answer's witnesses and deadline.
+        bind(pinned, &cached)?;
         let input = match asking::decoded::<Q>(&cached.value)? {
             Answer::Answered(input) => input,
             Answer::Declined(_) => {
@@ -129,7 +131,6 @@ where
             }
         };
         let until = deadline(shown, &cached.deadline_sources)?;
-        bind(pinned, &cached)?;
         let (claim, ticket, stop) = self
             .pool
             .ask(UNTIMED)

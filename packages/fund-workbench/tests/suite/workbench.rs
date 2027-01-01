@@ -509,3 +509,32 @@ fn a_yen_desk_converts_the_net_without_rounding_individual_lots() -> Result {
     ));
     Ok(())
 }
+
+#[test]
+fn a_declined_readiness_offer_is_delivered_once_then_a_quote_reopens_it() -> Result {
+    let home = open(&RamDisk::new())?;
+    let s = user(&home, "lead", true)?;
+    let m = market(&s)?;
+    let root = s.pin()?.row(m.desk)?.desk;
+    let ids = s
+        .act(Run::fresh(Allocate {
+            ops: BoundedVec::new(vec![AllocateOp::CreatePortfolio { root }])?,
+        }))?
+        .executed()?
+        .0;
+    let portfolio = EntityRef::new(*ids.first().ok_or("missing portfolio")?)?;
+    let mut screen = ReadinessDisplay::new(&s, portfolio)?;
+    let refused = screen.poll();
+    assert!(
+        matches!(refused, Err(ref error) if error.code() == "HOST_QUESTION_DECLINED"),
+        "{refused:?}"
+    );
+    assert_eq!(screen.poll()?, None);
+    let quote = quote(&s, &m)?;
+    s.act(Run::fresh(Allocate {
+        ops: BoundedVec::new(vec![AllocateOp::LinkPrice { portfolio, quote }])?,
+    }))?
+    .executed()?;
+    assert!(screen.poll()?.is_some());
+    Ok(())
+}

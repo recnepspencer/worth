@@ -60,15 +60,22 @@ impl ReadinessDisplay {
             DisplayFrame::Withdrawn => self.question.withdraw(),
             DisplayFrame::Offered(offer) => {
                 let mut prepared = None;
-                self.question
-                    .want(offer.shown(), self.portfolio, |ticket, value, _| {
-                        prepared = Some((ticket, value));
-                        Ok(())
-                    })?;
-                if let Some((ticket, value)) = prepared {
-                    self.question.finish(ticket, JobEnd::Answered(value))?;
-                }
-                match self.display.accept(offer)? {
+                let preparation =
+                    self.question
+                        .want(offer.shown(), self.portfolio, |ticket, value, _| {
+                            prepared = Some((ticket, value));
+                            Ok(())
+                        });
+                let delivery = match preparation {
+                    Err(error) => self.display.refuse(offer, error)?,
+                    Ok(()) => {
+                        if let Some((ticket, value)) = prepared {
+                            self.question.finish(ticket, JobEnd::Answered(value))?;
+                        }
+                        self.display.accept(offer)?
+                    }
+                };
+                match delivery {
                     Accepted::Superseded => return Ok(None),
                     Accepted::Shown => {}
                     Accepted::Withdrawn => self.question.withdraw(),

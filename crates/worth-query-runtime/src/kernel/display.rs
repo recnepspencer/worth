@@ -33,3 +33,31 @@ verus_fn! {
         same_offer && same_posture && released
     }
 }
+
+verus_items! {
+    pub enum OfferDisposition {
+        Offered,
+        Shown,
+        Refused,
+    }
+}
+
+verus_fn! {
+    /// A delivered refusal pays the same cursor debt as an answer. An
+    /// interrupted preparation must leave the exact offer available.
+    pub fn refusal_does_not_wedge(failed: bool, declined: bool) -> (next: OfferDisposition);
+    ensures {
+        next == OfferDisposition::Offered <==> failed && !declined,
+        next == OfferDisposition::Refused <==> failed && declined,
+        next == OfferDisposition::Shown <==> !failed,
+    }
+    body {
+        if !failed {
+            OfferDisposition::Shown
+        } else if declined {
+            OfferDisposition::Refused
+        } else {
+            OfferDisposition::Offered
+        }
+    }
+}
