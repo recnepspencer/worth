@@ -2094,13 +2094,20 @@ has a null cursor. Send the signed, unpadded base64url value as `cursor` on
 the same query with the same `params` (unpadded base64url JSON). Each
 page checks disclosure again. A `limit` from 1 through 1000 can narrow
 the declared page size (100 by default). Invalid or foreign cursors and
-invalid limits return HTTP 400. The ETag covers the disclosed rows.
-Live streams use a separate resume cursor. POST uses JSON. A keyed action binds the principal,
-route, action, subject, canonical input and optional precondition. A replay
-acknowledges the earlier commit without inventing its return value.
-`conditional_action` checks the strong ETag in each transaction attempt.
-The validator is a domain-separated SHA-256 digest of canonical disclosed
-page bytes. It carries no commit position.
+invalid limits return HTTP 400.
+
+The strong page ETag covers the disclosed rows and `next_cursor`, including
+a null continuation on the last page. A live stream cursor covers the
+disclosed rows alone. Both bind the principal, purpose and query name.
+Each token carries a distinct prefix included in its SHA-256 digest.
+HTTP `If-Match` and WebSocket `ExpectedHead` accept either token.
+In each transaction attempt, `conditional_action` checks the representation
+named by the token. Adding a continuation invalidates a last-page ETag even
+when the rows stay the same.
+
+POST uses JSON. A keyed action binds the principal, route, action, subject,
+canonical input and optional precondition. A replay acknowledges the earlier
+commit without inventing its return value.
 
 A blob mount selects a branch, entity and declared field. The edge signs
 the host staging ticket together with those coordinates, the route,

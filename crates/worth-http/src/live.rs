@@ -77,7 +77,7 @@ impl<P: ProgramScope> Streams<P> {
                 return Err(Error::Busy);
             };
             let validator = wire::Validator::new(&session, projection.0);
-            let cursor = validator.cursor(&page, None)?;
+            let cursor = validator.stream(&page)?;
             let slot = Arc::new(Slot {
                 dirty,
                 // Only a peer one revision behind is sent a sparse change.
@@ -203,7 +203,7 @@ impl State {
             Change::Quiet => return Ok(None),
             Change::Page(page, changes) => (page, changes),
         };
-        let cursor = self.validator.cursor(&page, None)?;
+        let cursor = self.validator.stream(&page)?;
         if cursor == self.latest.cursor {
             return Ok(None);
         }

@@ -34,14 +34,46 @@ impl Validator {
         )
     }
 
-    pub(crate) fn cursor(&self, rows: &Value, next: Option<&str>) -> Result<String, Error> {
-        Ok(BASE.encode(
-            self.0
-                .clone()
-                .framed(&canonical(rows)?)
-                .framed(&canonical(&Value::from(next))?)
-                .finish(),
-        ))
+    const PAGE: &str = "page.";
+    const STREAM: &str = "stream.";
+
+    // The prefix selects the representation on either transport. Bind it
+    // inside the digest too, so a caller cannot relabel a last-page ETag.
+    fn rows(&self, prefix: &str, rows: &Value) -> Result<Derivation, Error> {
+        Ok(self
+            .0
+            .clone()
+            .framed(prefix.as_bytes())
+            .framed(&canonical(rows)?))
+    }
+
+    pub(crate) fn page(&self, rows: &Value, next: Option<&str>) -> Result<String, Error> {
+        let digest = self
+            .rows(Self::PAGE, rows)?
+            .framed(&canonical(&Value::from(next))?)
+            .finish();
+        Ok(format!("{}{}", Self::PAGE, BASE.encode(digest)))
+    }
+
+    pub(crate) fn stream(&self, rows: &Value) -> Result<String, Error> {
+        let digest = self.rows(Self::STREAM, rows)?.finish();
+        Ok(format!("{}{}", Self::STREAM, BASE.encode(digest)))
+    }
+
+    pub(crate) fn matches(
+        &self,
+        token: &str,
+        rows: &Value,
+        next: Option<&[u8]>,
+    ) -> Result<bool, Error> {
+        if token.starts_with(Self::PAGE) {
+            let cursor = next.map(|bytes| BASE.encode(bytes));
+            Ok(token == self.page(rows, cursor.as_deref())?)
+        } else if token.starts_with(Self::STREAM) {
+            Ok(token == self.stream(rows)?)
+        } else {
+            Ok(false)
+        }
     }
 }
 

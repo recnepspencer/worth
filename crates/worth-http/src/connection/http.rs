@@ -216,7 +216,7 @@ impl ParkedConn {
                 path: head.path,
                 input,
                 key: key.map(str::to_owned),
-                expected: expected.map(crate::router::Expected::Page),
+                expected,
             };
             let result = server.router.write(&session, action)?;
             ("application/json", Cow::Owned(result.to_string()), None)

@@ -33,35 +33,16 @@ type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Valu
 type Write<P> =
     dyn Fn(&Session<P>, Action, Option<&ActionShape>) -> Result<Value, Error> + Send + Sync;
 type PreconditionAttacher<P, A> = Box<
-    dyn Fn(
-            Run<'static, A>,
-            &Value,
-            &Expected,
-            &Session<P>,
-            Arc<Mutex<Option<Error>>>,
-        ) -> Run<'static, A>
+    dyn Fn(Run<'static, A>, &Value, &str, &Session<P>, Arc<Mutex<Option<Error>>>) -> Run<'static, A>
         + Send
         + Sync,
 >;
-
-#[derive(Clone)]
-pub(crate) enum Expected {
-    Page(String),
-    Stream(String),
-}
-impl Expected {
-    fn token(&self) -> &str {
-        match self {
-            Self::Page(token) | Self::Stream(token) => token,
-        }
-    }
-}
 
 pub(crate) struct Action {
     pub path: String,
     pub input: Value,
     pub key: Option<String>,
-    pub expected: Option<Expected>,
+    pub expected: Option<String>,
 }
 
 pub(crate) struct Query<P: ProgramScope> {
@@ -89,7 +70,7 @@ impl<P: WorthProgram> Query<P> {
             let rows = codec::page::<Q, C>(page.rows())?;
             let next_cursor = page.next().map(|cursor| BASE.encode(cursor.as_bytes()));
             let validator = wire::Validator::new(session, Q::QUERY.name())
-                .cursor(&rows, next_cursor.as_deref())?;
+                .page(&rows, next_cursor.as_deref())?;
             Ok((json!({"rows":rows,"next_cursor":next_cursor}), validator))
         };
         let subscribe = move |controller: Arc<worth_query_host::LiveStreamController<P>>,
@@ -267,16 +248,10 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                             }
                         },
                         move |page| match codec::page::<Q, D>(page.rows()).and_then(|rows| {
-                            let next = match &expected {
-                                Expected::Page(_) => {
-                                    page.next().map(|cursor| BASE.encode(cursor.as_bytes()))
-                                }
-                                Expected::Stream(_) => None,
-                            };
-                            validator.cursor(&rows, next.as_deref())
+                            validator.matches(&expected, &rows, page.next().map(|c| c.as_bytes()))
                         }) {
-                            Ok(actual) if actual == expected.token() => Ok(true),
-                            Ok(_) => {
+                            Ok(true) => Ok(true),
+                            Ok(false) => {
                                 if let Ok(mut slot) = failed_check.lock() {
                                     *slot = Some(Error::Precondition);
                                 }
@@ -450,10 +425,7 @@ impl Action {
             .framed(A::ACTION.name().as_bytes())
             .fixed(&subject.to_le_bytes())
             .framed(&wire::canonical(&self.input)?)
-            .framed(&wire::canonical(&json!(self
-                .expected
-                .as_ref()
-                .map(Expected::token)))?)
+            .framed(&wire::canonical(&json!(self.expected))?)
             .finish();
         Ok(run.with_request_key(RunKey::unbounded(raw).with_request(request)))
     }

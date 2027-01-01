@@ -1,10 +1,12 @@
 //! What a socket and an event stream hold after a row moves between two
 //! scopes their reader sees: every frame applied in turn is the page a
-//! fresh request answers, in order, and its cursor is that page's.
+//! fresh request answers, in order. Both transports accept either validator.
 
 use std::sync::Arc;
 
-use super::bank::{binary, payload, request, subscribe, upgrade, Auth, Test, HIDDEN, MAIN_SCOPE};
+use super::bank::{
+    self, binary, payload, request, subscribe, upgrade, Auth, Test, HIDDEN, MAIN_SCOPE,
+};
 use serde_json::{json, Value};
 use worth_http::{
     ConnectionId, Error, HttpLimits, QueryCodec, Reactor, WorthBin, WorthFrame, WorthHttpRouter,
@@ -12,7 +14,7 @@ use worth_http::{
 };
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Rights, Timestamp,
-    WorthEntity, WorthQuery,
+    WorthEntity, WorthProgram, WorthQuery,
 };
 use worth_query_host::{Draft, Grant, GrantTarget, HomeId, Pace, Run, Session, SnapshotRead, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
@@ -114,7 +116,7 @@ fn shelf(count: i64) -> Test<World> {
     })
 }
 
-fn turn(r: &mut Reactor<'_, Shelf>, id: ConnectionId, input: &[u8]) -> Test<Vec<u8>> {
+fn turn<P: WorthProgram>(r: &mut Reactor<'_, P>, id: ConnectionId, input: &[u8]) -> Test<Vec<u8>> {
     let mut out = Vec::new();
     assert!(
         !r.step(id, input, &mut out)?.closed,
@@ -172,7 +174,7 @@ impl Mirror {
 }
 
 /// The page and its tag as a fresh request answers them.
-fn fresh(r: &mut Reactor<'_, Shelf>) -> Test<(Mirror, Value)> {
+fn fresh<P: WorthProgram>(r: &mut Reactor<'_, P>) -> Test<(Mirror, Value)> {
     let id = r.connect(None)?;
     let answer = String::from_utf8(turn(r, id, &request("GET", "/board", "", ""))?)?;
     r.disconnect(id);
@@ -221,7 +223,7 @@ fn a_visible_move_preserves_the_socket_order_through_the_next_patch() -> Test {
     assert_ne!(binary_page.cursor, opened.cursor);
     let last = *w.books.get(3).ok_or("missing book")?;
     for (at, &book) in w.books.iter().enumerate() {
-        let (before, continuation) = fresh(&mut r)?;
+        let before = fresh(&mut r)?;
         for scope in [HIDDEN, MAIN_SCOPE, HIDDEN] {
             w.editor
                 .act(Run::fresh(MoveBook {
@@ -235,9 +237,7 @@ fn a_visible_move_preserves_the_socket_order_through_the_next_patch() -> Test {
                     "a move tells nothing"
                 );
             }
-            let (after, next) = fresh(&mut r)?;
-            assert_eq!(after.rows, before.rows);
-            assert_eq!(after.cursor == before.cursor, next == continuation);
+            assert_eq!(fresh(&mut r)?, before, "nor changes the page or its tag");
         }
         // Patch the last book on the page.
         let count = 100 + i64::try_from(at)?;
@@ -312,5 +312,105 @@ fn a_visible_move_under_inherited_rights_closes_the_socket_for_a_fresh_page() ->
     balances.sort_by_key(|(row, _)| row.id());
     assert_eq!(shown, balances.map(|(_, balance)| balance));
     assert!(step(&mut r, again, &[])?.is_empty());
+    Ok(())
+}
+
+fn socket_credit(r: &mut Reactor<'_, bank::Bank>, token: String) -> Test<Value> {
+    let id = r.connect(None)?;
+    bank::step(r, id, &upgrade())?;
+    let frame = WorthFrame::Action {
+        path: "/deposit".into(),
+        input: json!(4),
+        key: "socket-credit".into(),
+        expected: Some(worth_http::ExpectedHead::new(token)),
+    };
+    let reply = bank::step(r, id, &binary(&frame)?)?;
+    let WorthFrame::Answer(answer) = WorthBin::decode(payload(&reply)?)? else {
+        return Err("missing action answer".into());
+    };
+    Ok(answer)
+}
+
+fn http_credit(r: &mut Reactor<'_, bank::Bank>, token: &str) -> Test<String> {
+    let id = r.connect(None)?;
+    let headers = format!("If-Match: \"{token}\"\r\nIdempotency-Key: http-credit\r\n");
+    Ok(String::from_utf8(bank::step(
+        r,
+        id,
+        &request("POST", "/deposit", &headers, "4"),
+    )?)?)
+}
+
+fn paged_board() -> Test<bank::World> {
+    let w = bank::open()?;
+    w.home
+        .session(w.teller)?
+        .act(Run::fresh(bank::BulkAccounts { start: 51, end: 71 }))?
+        .executed()?;
+    Ok(w)
+}
+
+#[test]
+fn a_paged_http_etag_authorizes_the_same_socket_write() -> Test {
+    let w = paged_board()?;
+    let mut r = w.server.reactor()?;
+    let (page, next) = fresh(&mut r)?;
+    assert!(next.is_string());
+    assert_eq!(
+        socket_credit(&mut r, page.cursor)?,
+        json!({"outcome":"Executed","result":54})
+    );
+    Ok(())
+}
+
+#[test]
+fn a_paged_event_stream_cursor_authorizes_the_same_http_write() -> Test {
+    let w = paged_board()?;
+    let mut r = w.server.reactor()?;
+    let (page, next) = fresh(&mut r)?;
+    assert!(next.is_string());
+    let (_, reset) = bank::sse(&mut r)?;
+    let WorthFrame::Reset { cursor, page: rows } = event(&reset)? else {
+        return Err("missing reset".into());
+    };
+    assert_eq!(rows, Value::Array(page.rows));
+    let response = http_credit(&mut r, &cursor)?;
+    assert!(response.starts_with("HTTP/1.1 200 "), "{response}");
+    assert!(response.ends_with(r#"{"outcome":"Executed","result":54}"#));
+    Ok(())
+}
+
+#[test]
+fn a_new_continuation_invalidates_the_last_page_etag_on_both_transports() -> Test {
+    let w = bank::open()?;
+    let teller = w.home.session(w.teller)?;
+    // Fill the declared page with region 4 so region 5 sorts strictly after it.
+    for balance in 51..70 {
+        bank::create(&teller, MAIN_SCOPE, balance)?;
+    }
+    let mut r = w.server.reactor()?;
+    let (before, next) = fresh(&mut r)?;
+    assert!(next.is_null());
+    let (_, reset) = bank::sse(&mut r)?;
+    let WorthFrame::Reset { cursor, .. } = event(&reset)? else {
+        return Err("missing reset".into());
+    };
+    assert_ne!(before.cursor, cursor);
+    teller
+        .act(Run::fresh(bank::BulkAccounts { start: 70, end: 71 }))?
+        .executed()?;
+    let (after, next) = fresh(&mut r)?;
+    assert!(next.is_string());
+    assert_eq!(before.rows, after.rows);
+    assert_ne!(before.cursor, after.cursor);
+    let response = http_credit(&mut r, &before.cursor)?;
+    assert!(response.starts_with("HTTP/1.1 412 "), "{response}");
+    assert_eq!(
+        socket_credit(&mut r, before.cursor)?.get("status"),
+        Some(&json!(412))
+    );
+    // The same change preserves the stream's representation.
+    let accepted = http_credit(&mut r, &cursor)?;
+    assert!(accepted.starts_with("HTTP/1.1 200 "), "{accepted}");
     Ok(())
 }
