@@ -1,4 +1,4 @@
-//! S8 non-interference regression proofs through the public `PinnedSnapshot` API:
+//! S8 non-interference regression proofs through the public `ReadHead` API:
 //! - Blocker 1: Mixed-scope batch creations never perturb public `EntityId`s or
 //!   set bit 63 of any minted entity slot.
 //! - Blocker 3: Hidden-only graph changes (both traversal-budget exhaustion
@@ -13,11 +13,10 @@ use worth_query_decl::lowering::{Action, Declares, Entity, Relation};
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, Hop, PathRule,
     PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthBinaryValue,
-    WorthEntity, WorthProgram, WorthQuery,
+    WorthEntity, WorthProgram,
 };
 use worth_query_host::{
-    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, Run, Session,
-    SnapshotRead, MAIN,
+    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, Run, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
@@ -44,8 +43,7 @@ pub struct Parent;
 #[worth(name = "s8reg.conflict", from = Node, to = Node)]
 pub struct Conflict;
 
-#[derive(WorthQuery)]
-#[worth(name = "s8reg.all_nodes", from = Node, public, order_by(label))]
+#[worth_query_decl::listing(name = "s8reg.all_nodes", from = Node, public, order_by(label))]
 pub struct AllNodes;
 
 #[derive(Clone, Debug, WorthBinaryValue)]

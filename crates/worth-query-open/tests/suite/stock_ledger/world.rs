@@ -5,7 +5,7 @@ use std::sync::{
 };
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthKey,
-    WorthProducer, WorthQuery,
+    WorthProducer,
 };
 use worth_query_decl::{WorthNameRole, WorthNamingScheme};
 use worth_query_host::{Draft, Error, Home};
@@ -404,11 +404,9 @@ pub fn set_allocation_lot(
     d.set(allocation, Allocation::LOT, lot)
 }
 
-#[derive(WorthQuery)]
-#[worth(name="stock.postings",from=Posting,public,order_by(units),limit=500)]
+#[worth_query_decl::listing(name="stock.postings",from=Posting,public,order_by(units),limit=500)]
 pub struct Postings;
-#[derive(WorthQuery)]
-#[worth(name="stock.lots",from=Lot,public,order_by(units),limit=100)]
+#[worth_query_decl::listing(name="stock.lots",from=Lot,public,order_by(units),limit=100)]
 pub struct Lots;
 worth_program! {
     pub struct Ledger;

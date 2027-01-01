@@ -14,11 +14,11 @@ use worth_query_decl::lowering::Declares;
 use worth_query_decl::{
     worth_program, Ability, BlobField, BoundedString, BoundedVec, BranchAuthorization, EntityId,
     EntityRef, EvidenceRef, InlineBytes, ProducerRefusal, PurposeId, RebacPolicy, Rights, ScopeKey,
-    Timestamp, WorthBinaryValue, WorthEntity, WorthKey, WorthQuery, WorthRecipe,
+    Timestamp, WorthBinaryValue, WorthEntity, WorthKey,
 };
 use worth_query_host::{
-    ChargedBytes, Confined, Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, KmsScope,
-    Run, Session, SnapshotRead, StagedBlobId, Standing, MAIN,
+    ChargedBytes, Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, KmsScope, Reads,
+    Run, Session, StagedBlobId, Standing, MAIN,
 };
 use worth_query_open::{
     AnswerRejection, CursorKey, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk,
@@ -102,16 +102,14 @@ pub enum Refused {
     Blank { quote: u64 },
 }
 
-#[derive(WorthRecipe)]
-#[worth(name = "desk.briefing", question = EntityRef<Quote>,  output = Brief, refusal = Refused,
-        reads(Quote::{NUMBER, FIRST, SECOND, SEALED}, Artifact::DATA, Restricted::DATA),
+#[worth_query_decl::question(name = "desk.briefing", question = EntityRef<Quote>,  output = Brief, refusal = Refused,
         memo(Quote::NUMBER, Quote::FIRST, Quote::SECOND, Quote::SEALED, Artifact::DATA,
         Restricted::DATA))]
 pub struct Briefing;
 
 /// The files `quote` names, in order.
 pub(super) fn files<P, W>(
-    r: &Confined<'_, P, W>,
+    r: &Reads<'_, P, W>,
     quote: EntityRef<Quote>,
 ) -> Result<Vec<BlobField<Sheet>>, worth_query_host::Error>
 where
@@ -136,7 +134,7 @@ where
 
 impl Briefing {
     fn evaluate<P>(
-        r: &Confined<'_, P, Self>,
+        r: &Reads<'_, P, Self>,
         quote: &EntityRef<Quote>,
     ) -> Result<
         Brief,
@@ -167,8 +165,7 @@ pub struct Rendering {
     pub pages: Option<u32>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "desk.renderings", from = Rendering, ability = Read, order_by(quote))]
+#[worth_query_decl::listing(name = "desk.renderings", from = Rendering, ability = Read, order_by(quote))]
 pub struct Renderings;
 
 /// Optional test hooks resource for `Desk` actions (aborted id capture & foreign grant probe).

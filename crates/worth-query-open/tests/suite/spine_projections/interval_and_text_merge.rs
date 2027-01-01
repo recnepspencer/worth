@@ -4,7 +4,6 @@
 //! answer for the merged fields at once.
 
 use super::{edit, fork, found, insert, merge, on, slate, slot, stabbed, text, SlateOp};
-use worth_query_host::SnapshotRead;
 
 #[test]
 fn bounds_moved_apart_on_two_branches_merge_into_the_merged_interval() {

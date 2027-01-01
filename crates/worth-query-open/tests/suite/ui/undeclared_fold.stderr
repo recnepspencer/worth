@@ -18,32 +18,30 @@ error[E0119]: conflicting implementations of trait `FoldLaw` for type `Weight`
    = note: this error originates in the derive macro `WorthFold` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: declare folds(Weight) on Loose
-  --> tests/suite/ui/undeclared_fold.rs:42:15
+  --> tests/suite/ui/undeclared_fold.rs:41:15
    |
-42 |     let _ = c.fold::<Weight>(part);
+41 |     let _ = c.fold::<Weight>(part);
    |               ^^^^ unsatisfied trait bound
    |
 help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Weight, 22>>` is not implemented for `Loose`
-  --> tests/suite/ui/undeclared_fold.rs:26:1
+  --> tests/suite/ui/undeclared_fold.rs:25:1
    |
-26 | pub struct Loose;
+25 | pub struct Loose;
    | ^^^^^^^^^^^^^^^^
-help: `Loose` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
-  --> tests/suite/ui/undeclared_fold.rs:24:10
+help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<E, 0, F>>` is implemented for `WitnessFields<S>`
+  --> $WORKSPACE/crates/worth-query-decl/src/program/capabilities.rs
    |
-24 | #[derive(worth_query_decl::WorthRecipe)]
-   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Part, 0, PartFieldMASS>>`
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Part, 19>>`
+   | / impl<S, E, F> ReadAt<ReadSlot<E, 0, F>> for WitnessFields<S>
+   | | where
+   | |     S: ReadAt<ReadSlot<E, 0, F>>,
+   | |_________________________________^
    = note: required for `Loose` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<Weight, 22>>`
    = note: required for `Loose` to implement `ReadsFold<Weight>`
-note: required by a bound in `worth_query_host::read::answers::fold::<impl Confined<'_, P, W>>::fold`
+note: required by a bound in `worth_query_host::read::answers::fold::<impl Reads<'_, P, W>>::fold`
   --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/fold.rs
    |
    |     pub fn fold<F: WorthFold<Audience = ReaderFold>>(
    |            ---- required by a bound in this associated function
 ...
    |         W: ReadsFold<F>,
-   |            ^^^^^^^^^^^^ required by this bound in `worth_query_host::read::answers::fold::<impl Confined<'_, P, W>>::fold`
-   = note: this error originates in the derive macro `worth_query_decl::WorthRecipe` (in Nightly builds, run with -Z macro-backtrace for more info)
+   |            ^^^^^^^^^^^^ required by this bound in `worth_query_host::read::answers::fold::<impl Reads<'_, P, W>>::fold`

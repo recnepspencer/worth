@@ -11,7 +11,7 @@ use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session};
 use worth_query_open::{ProducerStop, RamDisk, RamMedia};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_store::Media;
 
 use super::fixture::{config, grant, principal, EDITED_ELSEWHERE, OWNER, SCOPE};
@@ -80,8 +80,7 @@ pub struct Bearing {
     pub price: Detailed<i64, Unpriced>,
 }
 
-#[derive(WorthReads)]
-#[worth(reads(Wall::QUOTE))]
+#[worth_query_decl::settle_inputs(reads(Wall::QUOTE))]
 pub struct BearingPrice;
 
 #[derive(WorthPairProducer)]

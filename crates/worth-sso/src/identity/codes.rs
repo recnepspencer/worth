@@ -4,8 +4,8 @@ use super::{
     ledger::{end_action, ended, read_family},
     program::IdentityStore,
     records::{
-        bytes, key, CodeGrant, Counter, Family, GovCounter, OidcCode, RefreshGrant,
-        RevocationEntry, WorkloadFamily, AUDIENCE, PRINCIPAL_KEY, USED_CODE,
+        bytes, key, CodeGrant, Counter, Family, OidcCode, RefreshGrant, RevocationEntry, AUDIENCE,
+        PRINCIPAL_KEY, USED_CODE,
     },
     sessions::{after, begin, draw_family_id, Terms},
     subjects::require_active,
@@ -86,7 +86,6 @@ pub(crate) fn issue_code_action(
 
 #[worth_query_host::action(
     name = "worth.sso.exchange_code",
-    reads(WorkloadFamily, GovCounter),
     writes(CodeGrant, OidcCode, Family, RefreshGrant, Counter, RevocationEntry)
 )]
 pub(crate) fn exchange_code_action(

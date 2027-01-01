@@ -1,6 +1,6 @@
 use super::fixture::{principal, ram_home, text, Cad, CadOp, CadOps, EditCad, Part, OWNER};
 use worth_query_decl::{Ability, BranchProtection, EntityRef};
-use worth_query_host::{Acted, CommitId, Error, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, CommitId, Error, Run, Session, MAIN};
 use worth_query_ops::OpsSessionExt;
 use worth_query_ops::TransactionKind;
 

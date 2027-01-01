@@ -4,19 +4,16 @@ use crate::suite::fixture::{config, principal, OWNER};
 use crate::suite::one_job::{answered, SaveOnce};
 use worth_query_decl::lowering::Whole;
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy};
-use worth_query_host::SnapshotRead;
+
 use worth_query_host::{Acted, Run};
 use worth_query_open::{RamDisk, RamMedia};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="cost.freight", question=EntityRef<Item>, output=u64, folds(Mass))]
+#[worth_query_decl::question(name="cost.freight", question=EntityRef<Item>, output=u64, folds(Mass))]
 pub struct FreightBand;
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="cost.landed", question=EntityRef<Item>, output=u64, uses(FreightBand))]
+#[worth_query_decl::question(name="cost.landed", question=EntityRef<Item>, output=u64, uses(FreightBand))]
 pub struct LandedCost;
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="cost.quote", question=EntityRef<Item>, output=u64, uses(LandedCost))]
+#[worth_query_decl::question(name="cost.quote", question=EntityRef<Item>, output=u64, uses(LandedCost))]
 pub struct KitQuote;
 
 worth_program! {
@@ -148,7 +145,7 @@ fn a_folded_question_matches_the_cold_diamond() {
 }
 
 use super::on_hand::{ByBin, Movement, OnHand, StockRights, Warehouse};
-use worth_query_decl::WorthRecipe;
+
 use worth_query_host::Error;
 
 #[worth_query_host::action(name = "cost.post", writes(Warehouse, Movement))]
@@ -172,11 +169,9 @@ pub fn post(
     }
 }
 
-#[derive(WorthRecipe)]
-#[worth(name ="cost.stock", question=EntityRef<Warehouse>,reads(Warehouse::REORDER),memo(Warehouse::REORDER),reductions(OnHand),output=i64)]
+#[worth_query_decl::question(name ="cost.stock", question=EntityRef<Warehouse>,memo(Warehouse::REORDER),reductions(OnHand),output=i64)]
 pub struct Stock;
-#[derive(WorthRecipe)]
-#[worth(name ="cost.limited", question=EntityRef<Warehouse>,reads(Warehouse::REORDER),memo(Warehouse::REORDER),output=i64)]
+#[worth_query_decl::question(name ="cost.limited", question=EntityRef<Warehouse>,memo(Warehouse::REORDER),output=i64)]
 pub struct Limited;
 #[derive(Clone, worth_query_decl::WorthBinaryValue)]
 #[worth(name = "cost.parcel")]
@@ -185,8 +180,7 @@ pub struct Parcel {
     owner: EntityRef<Warehouse>,
 }
 impl worth_query_decl::lowering::WorthQuestion for Parcel {}
-#[derive(WorthRecipe)]
-#[worth(name ="cost.shipment", question=Parcel,uses(FreightBand,Stock),output=u64)]
+#[worth_query_decl::question(name ="cost.shipment", question=Parcel,uses(FreightBand,Stock),output=u64)]
 pub struct Shipment;
 
 worth_program! {

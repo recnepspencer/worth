@@ -2,7 +2,7 @@
 //! edge on a live target. Prefix scans see graph-only rank postings.
 use super::*;
 use std::sync::OnceLock;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsCommittedExt;
 
 #[derive(worth_query_decl::WorthRelation)]
@@ -25,8 +25,7 @@ pub struct Count;
 #[worth(name="links.prefix", subject = Span, output=u64, emits(Marker), rank=Booking::POSITION, owner=Booking::TRACK, reads(Span::LABEL))]
 pub struct Prefix;
 
-#[derive(WorthQuery)]
-#[worth(name="links.spans",from=Span,public,order_by(label))]
+#[worth_query_decl::listing(name="links.spans",from=Span,public,order_by(label))]
 pub struct Spans;
 
 #[derive(Clone, Default)]

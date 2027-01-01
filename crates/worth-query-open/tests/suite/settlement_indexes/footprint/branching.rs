@@ -2,7 +2,6 @@
 //! length at its parents' cursors and publishes an indexed span. A terminal
 //! projection publishes a marker for each span after the ranks settle.
 use super::*;
-use worth_query_host::SnapshotRead;
 
 #[derive(WorthEntity)]
 #[worth(name="document.revision",disclosed_with=Track)]

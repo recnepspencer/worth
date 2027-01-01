@@ -97,7 +97,7 @@ impl Home {
         };
         Ok(HolderCensus {
             sessions: admission.holders(Role::Session),
-            pinned_snapshots: admission.holders(Role::PinnedSnapshot),
+            pinned_snapshots: admission.holders(Role::ReadHead),
             workspace_gestures: usize_to_u64(gestures),
             live_subscriptions: usize_to_u64(subscriptions),
             blob_staging_leases: usize_to_u64(self.shared.store.blobs().active_holders()),

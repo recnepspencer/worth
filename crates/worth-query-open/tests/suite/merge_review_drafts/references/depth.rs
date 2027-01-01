@@ -2,7 +2,7 @@ use super::withdrawal::keep_lot;
 use super::*;
 use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::Session;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 fn inactive_receipt(

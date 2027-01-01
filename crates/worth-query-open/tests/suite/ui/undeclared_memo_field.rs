@@ -9,8 +9,8 @@ pub struct Item { pub sku: u64 }
 #[worth(name = "stock.order")]
 pub struct Order { pub sku: u64 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "stock.codes", question = worth_query_decl::EntityRef<Item>, output = u64, memo(Order::SKU), reads(Item::SKU))]
+#[derive(worth_query_decl::WorthProducer)]
+#[worth(name = "stock.codes", subject = Item, output = u64, reads(Item::SKU), memo(Order::SKU))]
 pub struct Codes;
 
 fn main() {}

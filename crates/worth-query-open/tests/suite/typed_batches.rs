@@ -3,7 +3,7 @@
 
 use worth_query_decl::lowering::DisclosedField;
 use worth_query_decl::lowering::Value;
-use worth_query_host::{Acted, Run, SnapshotRead};
+use worth_query_host::{Acted, Run};
 use worth_query_ops::OpsSessionExt;
 
 use super::fixture::{editor_home, text, CadOp, CadOps, EditCad, SCOPE};

@@ -1,4 +1,3 @@
-#[derive(worth_query_decl::WorthReads)]
-#[worth(reads(Account::CREDIT))]
+#[worth_query_decl::settle_inputs(reads(Account::CREDIT))]
 struct Invalid { state: u64 }
 fn main() {}

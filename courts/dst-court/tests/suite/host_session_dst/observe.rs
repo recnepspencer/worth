@@ -17,11 +17,11 @@
 use crate::suite::one_job;
 use std::collections::BTreeMap;
 use worth_query_ops::OpsSessionExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{ChangeKind, DisclosedEntity, Error, Frame, RowChange, SnapshotRead};
+use worth_query_host::{ChangeKind, DisclosedEntity, Error, Frame, RowChange};
 use worth_query_ops::DisclosureFingerprint;
 
 use super::ops::Op;
@@ -213,7 +213,7 @@ fn read(
 /// Whether `doc` exists for the pin's reader, and its memoized size,
 /// which must equal a direct read.
 pub(super) fn memo(
-    pin: &worth_query_host::PinnedSnapshot<Vault>,
+    pin: &worth_query_host::ReadHead<Vault>,
     doc: EntityRef<Doc>,
 ) -> Result<(bool, i64), String> {
     let memoized = one_job::ask::<_, Seen>(pin, &doc).map_err(e)?;
@@ -259,7 +259,7 @@ fn held(world: &mut World, (plan, twin): (&Plan, usize)) -> Result<(), String> {
 /// What `pin` answers alice: the docs page, and per known doc whether it
 /// exists, its size and its memoized size, each read's refusal by code.
 fn answers(
-    pin: &worth_query_host::PinnedSnapshot<Vault>,
+    pin: &worth_query_host::ReadHead<Vault>,
     plan: &Plan,
     twin: usize,
 ) -> Result<Vec<String>, String> {

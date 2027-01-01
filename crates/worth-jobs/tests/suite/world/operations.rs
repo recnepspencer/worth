@@ -332,10 +332,7 @@ asks!(
 pub(in super::super) fn rendered(session: &Session<Desk>) -> Test<Vec<u32>> {
     let pin = session.pin()?;
     let mut pages = Vec::new();
-    for row in pin
-        .query_with(Renderings, worth_query_host::QueryOptions::All)?
-        .rows()
-    {
+    for row in pin.query_all(Renderings)?.rows() {
         match pin.standing(row.id()?)? {
             Some(Standing::Current { value, .. }) => pages.push(value),
             Some(Standing::Retired { historical, .. }) => pages.extend(historical),

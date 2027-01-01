@@ -3,8 +3,7 @@
 use std::sync::Arc;
 use worth_query_decl::{Ability, BoundedVec, Label, Rights, Timestamp};
 use worth_query_host::{
-    Acted, BranchId, Error, Grant, GrantTarget, Home, HomeId, RefusalKind, Run, Session, Side,
-    SnapshotRead, MAIN,
+    Acted, BranchId, Error, Grant, GrantTarget, Home, HomeId, RefusalKind, Run, Session, Side, MAIN,
 };
 use worth_query_open::{
     AuthenticatedEvent, CursorKey, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator,

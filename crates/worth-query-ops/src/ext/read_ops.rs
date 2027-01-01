@@ -1,15 +1,15 @@
 //! Operator provenance, compute, fold, history, and disclosure extensions on
-//! [`PinnedSnapshot`].
+//! [`ReadHead`].
 
 use worth_exec::{CancellationSource, CancellationToken, ExecutionBudget};
 use worth_id::{CommitId, EntityId};
 use worth_query_decl::lowering::{
     Declares, Entity, FamilyAnswer, FamilyPart, FieldId, FieldRef, FieldType, Fold, FoldSubject,
-    Naming, PartKey, Producer, ProgramScope, ReaderFold, ReleasedFold, Whole, WorthEntity,
-    WorthFold, WorthNamingScheme, WorthRecipe,
+    Naming, PartKey, Producer, ProgramScope, QuestionSpec, ReaderFold, ReleasedFold, Whole,
+    WorthEntity, WorthFold, WorthNamingScheme,
 };
 use worth_query_decl::{EntityRef, NamedRef};
-use worth_query_host::{Error, Home, PinnedSnapshot, Walk};
+use worth_query_host::{Error, Home, ReadHead, Walk};
 use worth_query_runtime::{
     commit_log_page, CommitLogPage, CommitRecord, DisclosureFingerprint, FieldRevision,
     ProducerStats, RuntimeComputeOps, RuntimeHome, RuntimeSnapshot, WalkRelation,
@@ -18,9 +18,9 @@ use worth_relational::{CausalBudget, ClassOwner, DerivedCauseTree, FieldMerge, I
 
 use crate::{JobContext, ManagedComputeJob};
 
-/// Operator provenance, compute, fold, history, and disclosure extensions on [`PinnedSnapshot`].
+/// Operator provenance, compute, fold, history, and disclosure extensions on [`ReadHead`].
 // v2-guard: law-trait
-pub trait PinnedSnapshotOpsExt<P> {
+pub trait ReadHeadOpsExt<P> {
     fn why_changed<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
@@ -62,7 +62,7 @@ pub trait PinnedSnapshotOpsExt<P> {
         budget: CausalBudget,
     ) -> Result<Vec<ImpactReport<FieldId>>, Error>;
 
-    fn question_stats<W: WorthRecipe>(
+    fn question_stats<W: QuestionSpec>(
         &self,
         home: &Home<P>,
         question: Option<&W::Question>,
@@ -140,7 +140,7 @@ pub trait PinnedSnapshotOpsExt<P> {
         P: Declares<Entity, C>;
 }
 
-impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
+impl<P> ReadHeadOpsExt<P> for ReadHead<P> {
     fn why_changed<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
@@ -197,7 +197,7 @@ impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
         self.runtime_impact_many(seeds, budget)
     }
 
-    fn question_stats<W: WorthRecipe>(
+    fn question_stats<W: QuestionSpec>(
         &self,
         home: &Home<P>,
         question: Option<&W::Question>,

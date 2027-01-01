@@ -1,7 +1,7 @@
 use super::{
     ActionWritten, AdmitsReader, Declares, Draft, EntityRef, Error, Expiring, Permanent,
-    PlatformRecord, PlatformRecordGrant, ProgramScope, Reads, Record, RecordKey, RecordPage,
-    Timestamp, WorthAspect, WorthRecord, Writes,
+    PlatformRecord, PlatformRecordGrant, ProgramScope, Record, RecordKey, RecordPage, Timestamp,
+    WorthAspect, WorthRecord, Writes,
 };
 
 impl<P: ProgramScope, A> Draft<'_, P, A> {
@@ -90,7 +90,6 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     ) -> Result<RecordPage<R>, Error>
     where
         P: Declares<Record, R>,
-        A: Reads<R>,
         R::Access: AdmitsReader<A, R>,
     {
         match at {
@@ -120,7 +119,6 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     pub fn record<R: WorthRecord>(&mut self, key: &R::Key) -> Result<Option<R>, Error>
     where
         P: Declares<Record, R>,
-        A: Reads<R>,
         R::Access: AdmitsReader<A, R>,
     {
         let encoded = R::encode_record_key(key)?;

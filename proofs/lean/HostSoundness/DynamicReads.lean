@@ -19,8 +19,8 @@ A group exposes whether every contributor is disclosed. Hidden requires
 the same coverage bit and the same disclosed input rows. Losing coverage
 changes a known total into a refusal, even when visible rows are unchanged.
 
-In crates/worth-query-host/src/memo/answers/confined.rs, ConfinedCore::get_view and
-crates/worth-query-host/src/memo/answers/neighbors.rs::ConfinedCore::neighbor_ids
+In crates/worth-query-host/src/memo/answers/recording.rs, Recording::get_view and
+crates/worth-query-host/src/memo/answers/neighbors.rs::Recording::neighbor_ids
 record attempted addresses, including misses (absent-row
 and empty-range mutants). An address includes the oriented relation
 kind and prefix length. crates/worth-query-host/src/memo/answers/dependencies.rs compare compares ordered prefixes
@@ -37,8 +37,8 @@ dynamic_vector exercises all four seams through crates/worth-query-open/tests/su
 
 selection_release_refines covers a released observation through pointwise
 disclosed equivalence, including withholding and an empty region. The host
-records attempts in crates/worth-query-host/src/memo/answers/record.rs::ConfinedCore::observe_fields
-and crates/worth-query-host/src/memo/answers/predicates.rs::ConfinedCore::probe_ids.
+records attempts in crates/worth-query-host/src/memo/answers/record.rs::Recording::observe_fields
+and crates/worth-query-host/src/memo/answers/predicates.rs::Recording::probe_ids.
 The table algebra covers their union. The release premise models
 crates/worth-query-host/src/memo/answers/disclosure.rs::MemoDisclosure::relying
 and crates/worth-query-host/src/memo/answers/dependencies.rs::compare. Geometry, the disclosure kernel and

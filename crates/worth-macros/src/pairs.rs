@@ -33,8 +33,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         let set = quote::format_ident!("{}DetailReads", ident);
         let vis = &input.vis;
         inline = quote! {
-            #[derive(::worth_query_decl::WorthReads)]
-            #[worth(reads(#(#fields),*))]
+            #[::worth_query_decl::settle_inputs(reads(#(#fields),*))]
             #vis struct #set;
         };
         quote!(#set)

@@ -1,6 +1,6 @@
 use super::*;
 use worth_query_decl::lowering::NoRefusal;
-use worth_query_host::SnapshotRead;
+
 use worth_query_open::Unproduced;
 use worth_query_ops::OpsCommittedExt;
 
@@ -8,8 +8,7 @@ use worth_query_ops::OpsCommittedExt;
 #[worth(name="layers.cells", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::AREA))]
 pub struct Cells;
 
-#[derive(worth_query_decl::WorthReads)]
-#[worth(reads(Booking::{AREA, TRACK}),probes(Areas))]
+#[worth_query_decl::settle_inputs(reads(Booking::{AREA, TRACK}),probes(Areas))]
 pub struct Sibling;
 #[derive(WorthProducer)]
 #[worth(name="layers.mesh", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, includes(Sibling))]

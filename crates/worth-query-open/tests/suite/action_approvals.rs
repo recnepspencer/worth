@@ -16,7 +16,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, ActionPlan, ApprovalDiscard, ApprovalOutcome, Draft, Error, GrantTarget, Home,
-    InstalledAction, RefusalKind, Run, RunKey, Session, SnapshotRead, MAIN,
+    InstalledAction, RefusalKind, Run, RunKey, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{ApprovalProgress, GateReadiness};
@@ -329,7 +329,7 @@ fn configured(disk: &RamDisk, config: HomeConfig) -> (Home<Qms>, QmsHooks) {
 }
 
 fn revision<'read>(
-    reads: &worth_query_host::Confined<'read, Qms, RevisionOf>,
+    reads: &worth_query_host::Reads<'read, Qms, RevisionOf>,
     eco: EntityRef<Eco>,
 ) -> Result<worth_query_host::CaseOutput<'read, Revision>, Error> {
     let revision = reads

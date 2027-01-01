@@ -1,7 +1,7 @@
-use worth_query_decl::lowering::WorthRecipe;
+use worth_query_decl::lowering::QuestionSpec;
 use worth_query_host::JobTicket;
 
-fn duplicate<P, Q: WorthRecipe>(ticket: JobTicket<P, Q>) {
+fn duplicate<P, Q: QuestionSpec>(ticket: JobTicket<P, Q>) {
     let _ = ticket.clone();
 }
 fn main() {}

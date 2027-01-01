@@ -4,7 +4,6 @@ use super::{
     editor_home, principal, read_all, text, upload, vault_with, CadOp, CadOps, EditCad, Run, Vault,
 };
 use worth_query_decl::Ability;
-use worth_query_host::SnapshotRead;
 
 #[test]
 fn row_and_field_edits_keep_disclosed_blobs_but_cannot_copy_another() {

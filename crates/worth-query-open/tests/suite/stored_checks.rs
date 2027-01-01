@@ -7,7 +7,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ExactSum, ProducerRefusal, RebacPolicy, Verdict,
     WorthEntity, WorthGroup, WorthProducer, WorthReduction,
 };
-use worth_query_host::{Acted, Draft, Error, Home, InstalledAction, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Home, InstalledAction, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{config, entrant, principal, OWNER, VIEWER};
@@ -370,14 +370,12 @@ mod managed_outputs {
     #[worth(name="stock.ready", subject=Bundle, uses(Size, CheckLot), output=u64)]
     pub struct Ready;
 
-    #[derive(worth_query_decl::WorthRecipe)]
-    #[worth(name="stock.inspect", question=EntityRef<Carton>,
+    #[worth_query_decl::question(name="stock.inspect", question=EntityRef<Carton>,
         uses(Size, CheckLot, CheckCost), output=Inspection)]
     pub struct Inspect;
 
-    #[derive(worth_query_decl::WorthRecipe)]
-    #[worth(name="stock.only_lot", question=EntityRef<Carton>,
-        reads(Carton::LOT), output=bool)]
+    #[worth_query_decl::question(name="stock.only_lot", question=EntityRef<Carton>,
+        output=bool)]
     pub struct OnlyLot;
 
     #[worth_query_host::action(name = "stock.seed_bundle", writes(Room, Carton, Tied))]

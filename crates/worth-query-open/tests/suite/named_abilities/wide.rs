@@ -7,7 +7,7 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Rights,
     WorthAbilities, WorthAction, WorthEntity,
 };
-use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, SnapshotRead};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, Run};
 use worth_query_open::RamDisk;
 
 use super::super::fixture::{principal, EDITOR, SCOPE};

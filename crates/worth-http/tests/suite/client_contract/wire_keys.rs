@@ -43,8 +43,8 @@ impl WorthEntity for Label {
     }
 }
 
-#[derive(Default, WorthQuery)]
-#[worth(name="bank.labels",from=Label,public,limit=10)]
+#[worth_query_decl::listing(name="bank.labels",from=Label,public,limit=10)]
+#[derive(Default)]
 struct Labels;
 
 worth_program! {

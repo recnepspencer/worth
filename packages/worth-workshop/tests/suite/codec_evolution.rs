@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use worth_query_decl::{BoundedString, EntityId, EntityRef, Timestamp, WorthBinaryValue};
-use worth_query_host::{Acted, ChangeKind, HomeId, Run, SnapshotRead, MAIN};
+use worth_query_host::{Acted, ChangeKind, HomeId, Run, MAIN};
 use worth_query_open::{CursorKey, FsMedia, HomeConfig, ManualClock, Media, RamDisk, RamMedia};
 
 use super::desk_world::Test;
@@ -143,12 +143,11 @@ mod current {
 /// The version-3 desk with a query selecting bays by their inspection: a
 /// byte comparison the inspection's earlier layouts would miss.
 mod by_inspection {
-    use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthQuery};
+    use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy};
 
     use super::current::{Bay, Garage, Inspection};
 
-    #[derive(WorthQuery)]
-    #[worth(name = "workshop.bays_inspected", from = Bay, ability = Read)]
+    #[worth_query_decl::listing(name = "workshop.bays_inspected", from = Bay, ability = Read)]
     pub struct BaysInspected {
         pub inspection: Inspection,
     }

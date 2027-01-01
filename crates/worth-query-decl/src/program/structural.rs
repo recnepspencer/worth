@@ -153,6 +153,11 @@ pub(super) fn check(
             .rows
             .iter()
             .copied()
+            .chain(
+                p.memo_footprint()
+                    .into_iter()
+                    .flat_map(|memo| memo.fields().iter().map(|field| field.row())),
+            )
             .chain(p.emitted())
             .chain(inputs.upstream.iter().chain(&inputs.earlier).copied())
             .chain(p.footprint_source())
@@ -282,7 +287,8 @@ fn labels(catalog: &Catalog<'_>, p: &ProducerDecl) -> Result<(), Error> {
     let inputs = p.inputs();
     for &id in p.label_fields() {
         if !is_label(catalog, id)
-            || !(inputs.rows.contains(&id.row())
+            || !(p.is_asked()
+                || inputs.rows.contains(&id.row())
                 || p.emitted().any(|n| n == id.row())
                 || inputs.linked.iter().any(|i| i.field() == id))
         {

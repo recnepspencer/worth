@@ -2,10 +2,10 @@
 mod declared;
 use declared::*;
 use worth_query_decl::EntityRef;
-use worth_query_host::Confined;
+use worth_query_host::Reads;
 use worth_query_ops::JobContext;
 
-fn asks(job: &JobContext<'_, Jobs>, c: &Confined<'_, Jobs, Bill>, board: EntityRef<Board>) {
+fn asks(job: &JobContext<'_, Jobs>, c: &Reads<'_, Jobs, Bill>, board: EntityRef<Board>) {
     let _ = job.ask::<Price>(&board);
     let _ = c.ask_each::<Price>(&[board]);
 }

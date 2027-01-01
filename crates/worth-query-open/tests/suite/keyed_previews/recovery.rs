@@ -1,7 +1,7 @@
 //! A publication interrupted anywhere recovers with its commit and its
 //! receipt together, or with neither.
 
-use worth_query_host::{Acted, Proposal, SnapshotRead};
+use worth_query_host::{Acted, Proposal};
 use worth_query_open::RamMedia;
 use worth_store::{FaultEffect, FaultPlan};
 

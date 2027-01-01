@@ -3,7 +3,7 @@ use super::fixture::config;
 use worth_query_decl::{
     self as worth, worth_program, BranchAuthorization, EntityRef, Principal, RebacPolicy,
 };
-use worth_query_host::{batch, Error, Run, SnapshotRead, Tx};
+use worth_query_host::{batch, Error, Run, Tx};
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
 
 #[worth::entity(

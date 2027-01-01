@@ -5,9 +5,9 @@ use crate::suite::one_job::{answered, AskOnce, SaveOnce};
 use std::sync::Arc;
 use worth_query_decl::{
     worth_program, BoundedString, BoundedVec, BranchAuthorization, EntityRef, RebacPolicy,
-    Timestamp, WorthBinaryValue, WorthEntity, WorthProducer, WorthProjection,
+    Timestamp, WorthBinaryValue, WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, EntityName, Error, Home, HomeId, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, EntityName, Error, Home, HomeId, Run, Session};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, OpenReport, RamDisk, RamMedia};
 use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
@@ -24,14 +24,12 @@ pub struct Occurrence {
 #[worth(name="assembly.member",from=Occurrence,to=Occurrence)]
 pub struct Member;
 
-#[derive(WorthProjection)]
-#[worth(of=Occurrence)]
+#[worth_query_decl::view(of=Occurrence)]
 struct Mass {
     weight: u64,
 }
 
-#[derive(WorthProjection)]
-#[worth(of=Occurrence)]
+#[worth_query_decl::view(of=Occurrence)]
 struct Position {
     transform: u64,
 }
@@ -161,8 +159,7 @@ pub fn edit_action(
     Ok(out)
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="assembly.weight", question=Inspection, uses(Weight, Placed), output=u64, memo(Occurrence::WEIGHT), reads(Occurrence::WEIGHT), outgoing(Member))]
+#[worth_query_decl::question(name="assembly.weight", question=Inspection, uses(Weight, Placed), output=u64, memo(Occurrence::WEIGHT), outgoing(Member))]
 pub struct Weight;
 
 type Part = EntityRef<Occurrence>;
@@ -189,7 +186,7 @@ pub enum Inspection {
 }
 
 fn weigh(
-    c: &worth_query_host::Confined<'_, Assembly, Weight>,
+    c: &worth_query_host::Reads<'_, Assembly, Weight>,
     &question: &Inspection,
 ) -> Result<u64, worth_query_host::Demanded> {
     let ask = |q| c.ask::<Weight>(&q).map(answered);

@@ -2,7 +2,7 @@
 //! work that was never adopted does not.
 
 use crate::suite::fixture::cad;
-use worth_query_host::{Acted, Run, RunKey, SnapshotRead};
+use worth_query_host::{Acted, Run, RunKey};
 use worth_query_open::{FsMedia, RamDisk, RamMedia};
 use worth_query_ops::OpsReadExt;
 use worth_store::{FaultEffect, FaultPlan, MediaOp};

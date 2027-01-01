@@ -1,7 +1,7 @@
 use super::shop::{pages, probe};
 use super::*;
 use worth_query_decl::WorthBinaryValue;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 /// What the low solids or those in the region add up to, for a note.
 #[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
@@ -11,11 +11,10 @@ pub struct Noting {
     pages: bool,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "shop.noted", question = Noting, publishes = Note::NUMBER, output = u64, reads(Solid::AREA, Solid::HEIGHT), probes(Areas), memo = none)]
+#[worth_query_decl::question(name = "shop.noted", question = Noting, publishes = Note::NUMBER, output = u64, probes(Areas),)]
 pub struct Noted;
 
-pub(super) fn noted(r: &Confined<'_, Shop, Noted>, asked: &Noting) -> Result<u64, Error> {
+pub(super) fn noted(r: &Reads<'_, Shop, Noted>, asked: &Noting) -> Result<u64, Error> {
     match asked.pages {
         true => pages(r),
         false => probe(r),
@@ -56,7 +55,7 @@ fn persisted_causes_follow_only_disclosed_spatial_and_ordered_hits() {
         let noted = home.save::<Noted>(&pin, Noting { on, pages });
         assert_eq!(noted.unwrap(), 3);
     }
-    let inspect = |pin: &PinnedSnapshot<Shop>| {
+    let inspect = |pin: &ReadHead<Shop>| {
         let budget = worth_query_ops::CausalBudget {
             max_depth: 2,
             max_nodes: 10,

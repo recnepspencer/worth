@@ -15,11 +15,9 @@ use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthNameRole,
-    WorthNamingScheme, WorthProducer, WorthQuery,
+    WorthNamingScheme, WorthProducer,
 };
-use worth_query_host::{
-    Acted, Draft, EntityName, Error, Home, NameSelection, ResolvedName, Run, SnapshotRead,
-};
+use worth_query_host::{Acted, Draft, EntityName, Error, Home, NameSelection, ResolvedName, Run};
 use worth_query_open::{NamePlan, ProducerReads, ProducerStop, RamDisk, RamMedia};
 use worth_query_ops::OpsCommittedExt;
 use worth_query_ops::OpsDraftExt;
@@ -65,12 +63,10 @@ pub enum Role {
 #[worth(name = "relay.batons", entity = Baton, role = Role)]
 pub struct BatonNames;
 
-#[derive(WorthQuery)]
-#[worth(name = "relay.all_batons", from = Baton, public, order_by(leg))]
+#[worth_query_decl::listing(name = "relay.all_batons", from = Baton, public, order_by(leg))]
 pub struct Batons;
 
-#[derive(WorthQuery)]
-#[worth(name = "relay.all_flags", from = Flag, public, order_by(leg))]
+#[worth_query_decl::listing(name = "relay.all_flags", from = Flag, public, order_by(leg))]
 pub struct Flags;
 
 /// Writes the runner's flag from the line, or from the previous runner's

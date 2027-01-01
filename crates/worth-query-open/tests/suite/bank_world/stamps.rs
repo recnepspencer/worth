@@ -4,7 +4,7 @@
 //! the clerk's after an edit the clerk observes, both move.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Home, SnapshotRead, Stamp};
+use worth_query_host::{Home, Stamp};
 
 use super::super::fixture::text;
 use super::program::{

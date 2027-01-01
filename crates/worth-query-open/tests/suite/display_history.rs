@@ -10,7 +10,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     BranchHead, BranchId, CommitId, Draft, EntityName, Error, HistoryStep, Home, NameSelection,
-    PinnedSnapshot, ResolvedName, Run, Session, SnapshotRead, StagedBlobId,
+    ReadHead, ResolvedName, Run, Session, StagedBlobId,
 };
 use worth_query_open::{FsMedia, Media, OpenReport, RamDisk, RamMedia};
 use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
@@ -84,8 +84,7 @@ pub struct Scaled {
     by: u32,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "sheet.outline", question = Scaled, output = Bounds, memo(Face::WIDTH, Face::HEIGHT), reads(Face::{WIDTH, HEIGHT}))]
+#[worth_query_decl::question(name = "sheet.outline", question = Scaled, output = Bounds, memo(Face::WIDTH, Face::HEIGHT),)]
 pub struct Outline;
 
 #[worth_query_host::action(name = "sheet.display.set_face_width", writes(Face::WIDTH))]
@@ -136,7 +135,7 @@ fn sheet(home: &Home<Sheet>) -> (Session<Sheet>, Vec<Selection>) {
 /// Observe actual computations, including misses that go through both memo tiers.
 fn display(
     home: &Home<Sheet>,
-    pin: &PinnedSnapshot<Sheet>,
+    pin: &ReadHead<Sheet>,
     faces: &[Selection],
     first_width: u32,
     scale: u32,
@@ -173,7 +172,7 @@ fn check_history(s: &Session<Sheet>, expected: BranchHead, redo: &[BranchId]) {
 fn display_edit_then_undo(
     home: &Home<Sheet>,
     scale: u32,
-) -> (Session<Sheet>, Vec<Selection>, PinnedSnapshot<Sheet>) {
+) -> (Session<Sheet>, Vec<Selection>, ReadHead<Sheet>) {
     let (s, faces) = sheet(home);
     let line = s.current_branch().unwrap();
     let original = s.pin().unwrap().commit();
@@ -210,7 +209,7 @@ fn display_edit_then_undo(
     (s, faces, edited)
 }
 
-fn check_retained_edit(edited: &PinnedSnapshot<Sheet>, face: EntityRef<Face>) {
+fn check_retained_edit(edited: &ReadHead<Sheet>, face: EntityRef<Face>) {
     let old = edited.once::<Outline>(Scaled { face, by: 2 }).unwrap();
     assert_eq!(old, Bounds { right: 34, top: 2 });
 }

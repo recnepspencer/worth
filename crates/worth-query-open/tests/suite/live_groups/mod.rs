@@ -17,14 +17,12 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::lowering::{Disclosed, FieldType, WorthQuery};
+use worth_query_decl::lowering::{Disclosed, FieldType, PageSpec};
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, Counter, EntityRef, RebacPolicy,
-    ScopeKey, WorthBinaryValue, WorthEntity, WorthQuery,
+    ScopeKey, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{
-    Acted, Aggregate, Draft, Error, Frame, GroupDelta, Home, Run, Session, SnapshotRead,
-};
+use worth_query_host::{Acted, Aggregate, Draft, Error, Frame, GroupDelta, Home, Run, Session};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::fixture::{clock, grant, principal, text, EDITOR, HOME, VIEWER};
@@ -59,30 +57,25 @@ pub struct Order {
 }
 
 /// Every account's label: it reads no region, balance or credit.
-#[derive(WorthQuery)]
-#[worth(name = "desk.labels", from = Account, public, order_by(label), select(label))]
+#[worth_query_decl::listing(name = "desk.labels", from = Account, public, order_by(label), select(label))]
 pub struct Labels;
 
 /// The open accounts' labels.
-#[derive(WorthQuery)]
-#[worth(name = "desk.open_labels", from = Account, public, filter = "open > 0",
+#[worth_query_decl::listing(name = "desk.open_labels", from = Account, public, filter = "open > 0",
         order_by(label), select(label))]
 pub struct OpenLabels;
 
 /// Every field of every open account: what a fresh grouping reads.
-#[derive(WorthQuery)]
-#[worth(name = "desk.open_accounts", from = Account, public, filter = "open > 0",
+#[worth_query_decl::listing(name = "desk.open_accounts", from = Account, public, filter = "open > 0",
         order_by(label), limit = 500)]
 pub struct OpenAccounts;
 
 /// The first three of them.
-#[derive(WorthQuery)]
-#[worth(name = "desk.first_accounts", from = Account, public, filter = "open > 0",
+#[worth_query_decl::listing(name = "desk.first_accounts", from = Account, public, filter = "open > 0",
         order_by(label), limit = 3)]
 pub struct FirstAccounts;
 
-#[derive(WorthQuery)]
-#[worth(name = "desk.orders", from = Order, public, order_by(color), select(color))]
+#[worth_query_decl::listing(name = "desk.orders", from = Order, public, order_by(color), select(color))]
 pub struct Orders;
 
 #[derive(WorthEntity)]
@@ -93,8 +86,7 @@ pub struct Line {
     pub band: i8,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "desk.lines", from = Line, public, order_by(quantity), select(quantity))]
+#[worth_query_decl::listing(name = "desk.lines", from = Line, public, order_by(quantity), select(quantity))]
 pub struct Lines;
 
 #[derive(Clone, Debug, WorthBinaryValue)]
@@ -418,13 +410,13 @@ pub fn fold(values: &[i64]) -> Aggregate {
 
 /// A grouped view a consumer holds: the buckets its frames built, and the
 /// wakes its `on_dirty` delivered.
-pub struct Board<Q: WorthQuery, K> {
+pub struct Board<Q: PageSpec, K> {
     pub live: worth_query_host::LiveGroup<Desk, Q, K>,
     pub groups: BTreeMap<K, Aggregate>,
     pub wakes: Arc<AtomicU64>,
 }
 
-impl<Q: WorthQuery, K: FieldType + Ord + Clone + std::fmt::Debug> Board<Q, K> {
+impl<Q: PageSpec, K: FieldType + Ord + Clone + std::fmt::Debug> Board<Q, K> {
     pub fn new(live: worth_query_host::LiveGroup<Desk, Q, K>) -> Self {
         let wakes = Arc::new(AtomicU64::new(0));
         let woken = wakes.clone();

@@ -1,22 +1,19 @@
-warning: unused imports: `WorthEntity` and `WorthProjection`
+warning: unused imports: `RowSelection` and `WorthEntity`
  --> tests/suite/ui/projection_wrong_field_type.rs:2:34
   |
-2 | use worth_query_decl::lowering::{WorthProjection, WorthEntity};
-  |                                  ^^^^^^^^^^^^^^^  ^^^^^^^^^^^
+2 | use worth_query_decl::lowering::{RowSelection, WorthEntity};
+  |                                  ^^^^^^^^^^^^  ^^^^^^^^^^^
   |
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
-error[E0308]: mismatched types
-  --> tests/suite/ui/projection_wrong_field_type.rs:18:14
+error[E0277]: the trait bound `u32: ProjectionField<i64>` is not satisfied
+  --> tests/suite/ui/projection_wrong_field_type.rs:18:16
    |
-18 |   #[worth(of = Account)]
-   |  ______________^
-19 | | pub struct Limited {
-20 | |     pub limit: u32,
-   | |                --^
-   | |________________|_|
-   |                  | expected `FieldRef<Account, u32>`, found `FieldRef<Account, i64>`
-   |                  expected because of the type of the constant
+18 |     pub limit: u32,
+   |                ^^^ the trait `ProjectionField<i64>` is not implemented for `u32`
    |
-   = note: expected struct `FieldRef<Account, u32>`
-              found struct `FieldRef<Account, i64>`
+help: the trait `ProjectionField<T>` is implemented for `worth_authz::disclosure::optional::DisclosedOptional<T>`
+  --> src/decl/projection.rs
+   |
+   | impl<T: FieldType> ProjectionField<T> for Disclosed<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

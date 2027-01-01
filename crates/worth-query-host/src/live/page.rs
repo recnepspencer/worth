@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use worth_id::BranchId;
 use worth_query_decl::lowering::QueryParam;
-use worth_query_decl::lowering::{Declares, FieldRef, Query, WorthQuery};
+use worth_query_decl::lowering::{Declares, FieldRef, PageSpec, Query};
 use worth_relational::Reader;
 use worth_value::Timestamp;
 
@@ -27,7 +27,7 @@ use super::{Aggregate, Foldable, Frame, LiveCursor, LiveStats, Pace};
 use crate::home::Pinned;
 use crate::home::{Core, DisclosureFingerprint, Mark};
 use crate::query::{self, Matcher, QueryPage, Serves};
-use crate::read::PinnedSnapshot;
+use crate::read::ReadHead;
 use crate::session::{LiveId, PageRows, Session, Watches};
 use crate::Error;
 use worth_query_runtime::plan_poll;
@@ -63,7 +63,7 @@ impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     /// poll after the move evaluates there at once, and delivers what
     /// differs from the page last delivered.
     #[inline]
-    pub fn live<Q: WorthQuery>(&self, query: Q, pace: Pace) -> Result<Live<P, Q>, Error>
+    pub fn live<Q: PageSpec>(&self, query: Q, pace: Pace) -> Result<Live<P, Q>, Error>
     where
         P: Declares<Query, Q>,
     {
@@ -78,7 +78,7 @@ impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     }
 }
 
-impl<P, Q: WorthQuery> Live<P, Q> {
+impl<P, Q: PageSpec> Live<P, Q> {
     pub(super) fn open(
         mut cursor: LiveCursor,
         watches: &Mutex<Watches>,
@@ -161,7 +161,7 @@ impl<P, Q: WorthQuery> Live<P, Q> {
 pub(super) type Evaluate<D> =
     fn(&(Arc<Core>, BranchId, Reader), &mut State<'_>) -> Result<Option<D>, Error>;
 
-impl<P, Q: WorthQuery> Live<P, Q> {
+impl<P, Q: PageSpec> Live<P, Q> {
     /// Authority moves and first reads bypass pacing.
     pub(super) fn evaluate<R, D>(
         &mut self,
@@ -265,7 +265,7 @@ impl<P, Q: WorthQuery> Live<P, Q> {
 /// How a page orders rows alike under the query's declared keys.
 #[derive(Clone, Copy)]
 pub(super) enum Ties {
-    /// By row handle, as [`crate::SnapshotRead::query`] pages them, for
+    /// By row handle, as [`crate::ReadHead::query`] pages them, for
     /// a consumer that is given the handles.
     Handle,
     /// By what the consumer was already shown, for one that is not.
@@ -284,12 +284,12 @@ pub(super) struct State<'l> {
 /// Brings `Q`'s admitted rows to the branch's head as the reader observes
 /// it: the snapshot it read, the posture it read under, and what `then`
 /// made of the query's admission there before the rows moved.
-pub(super) fn advance<P, Q: WorthQuery, T>(
+pub(super) fn advance<P, Q: PageSpec, T>(
     (core, branch, reader): &(Arc<Core>, BranchId, Reader),
     state: &mut State<'_>,
     then: impl FnOnce(&Pinned, &Matcher<'_>, &[QueryParam]) -> Result<T, Error>,
-) -> Result<(PinnedSnapshot<P>, DisclosureFingerprint, T), Error> {
-    let snapshot = PinnedSnapshot::<P>::head(core, *branch, *reader)?;
+) -> Result<(ReadHead<P>, DisclosureFingerprint, T), Error> {
+    let snapshot = ReadHead::<P>::head(core, *branch, *reader)?;
     let pinned = snapshot.pinned()?;
     let folding = state.admitted.folding();
     let serves = state.admitted.serves(&folding);

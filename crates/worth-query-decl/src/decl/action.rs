@@ -59,7 +59,6 @@ pub struct ActionDecl {
     fields: &'static [FieldDecl],
     writes: &'static [ActionWrite],
     edit: Option<EditVerb>,
-    reads: &'static [&'static str],
     composed: &'static [ActionDecl],
     external: bool,
     reviewed: bool,
@@ -87,7 +86,6 @@ impl ActionDecl {
             fields: &[],
             writes: &[],
             edit: None,
-            reads: &[],
             composed: &[],
             external: false,
             reviewed: false,
@@ -113,11 +111,6 @@ impl ActionDecl {
     }
     pub const fn edit_verb(&self) -> Option<EditVerb> {
         self.edit
-    }
-
-    /// Rows the action declares it reads.
-    pub const fn reads(self, reads: &'static [&'static str]) -> Self {
-        Self { reads, ..self }
     }
 
     /// Subactions this action composes via `writes_from(..)`.
@@ -231,10 +224,6 @@ impl ActionDecl {
         self.writes
     }
 
-    pub const fn read_rows(&self) -> &'static [&'static str] {
-        self.reads
-    }
-
     pub const fn composed_actions(&self) -> &'static [ActionDecl] {
         self.composed
     }
@@ -303,7 +292,6 @@ pub enum Transition {}
 // v2-guard: law-trait
 pub trait Batchable: WorthAction<Basis = Latest> {}
 
-impl<T: ?Sized> Reads<T> for Transition {}
 impl<T: ?Sized> Writes<T> for Transition {}
 impl<E: ?Sized, F> WritesField<E, F> for Transition {}
 
@@ -343,23 +331,6 @@ pub trait WorthApprovalCase: 'static {
 // v2-guard: law-trait
 pub trait Composes<A: WorthAction>: WorthAction {}
 
-/// Target type accepted in an action's `reads(...)` clause: any declared row
-/// (entity, record, relation) or observed channel.
-// v2-guard: law-trait
-pub trait ReadableTarget: 'static {
-    const TARGET_NAME: &'static str;
-}
-
-/// The action may read the rows of `T`: every type its
-/// `writes(..)` or `reads(..)` names.
-#[diagnostic::on_unimplemented(
-    message = "action `{Self}` does not declare that it reads `{T}`",
-    label = "this read is outside the action's declared `reads(..)` or `writes(..)`",
-    note = "add `{T}` to the action's `reads(..)` or `writes(..)`"
-)]
-// v2-guard: law-trait
-pub trait Reads<T: ?Sized>: 'static {}
-
 /// The action may write rows of `T` (an entity, an aspect or keyed record,
 /// or a relation): `#[derive(WorthAction)]` implements it for every type
 /// its `writes(..)` names, so a draft of the action writing anything else
@@ -370,7 +341,7 @@ pub trait Reads<T: ?Sized>: 'static {}
     note = "add `{T}` to the action's `#[worth(writes(..))]`, or run the write as an action that declares it"
 )]
 // v2-guard: law-trait
-pub trait Writes<T: ?Sized>: Reads<T> {}
+pub trait Writes<T: ?Sized>: 'static {}
 
 /// The action may write field `F` (its declared position) of entity `E`:
 /// `#[worth(writes(Account::LABEL))]` implements it for that field alone,

@@ -13,7 +13,7 @@ use worth_jobs::{
 use worth_query_decl::{
     EntityRef, EvidenceRef, ProducerRefusal, PurposeId, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Confined, Demanded, Draft, SnapshotRead, Work};
+use worth_query_host::{Demanded, Draft, Reads, Work};
 use worth_query_open::{AnswerRejection, UploadedParts};
 
 use crate::program::{
@@ -59,14 +59,15 @@ pub enum SyncRefused {
 
 /// Tells the ERP which order to take up. It reads the order's number alone,
 /// so nothing that happens to the order meanwhile unsettles its sync.
-#[worth_query_host::recipe(name = "workshop.erp_handoff", reads(PurchaseOrder::NUMBER))]
+#[worth_query_host::question(name = "workshop.erp_handoff")]
 pub fn erp_handoff(
-    reads: &Confined<'_, Workshop, ErpHandoff>,
+    reads: &Reads<'_, Workshop, ErpHandoff>,
     order: &EntityRef<PurchaseOrder>,
 ) -> Result<PoRef, Demanded<SyncRefused>> {
-    let order = *order;
-    let number = reads.field(order, PurchaseOrder::NUMBER)?.present();
-    let number = number.ok_or(worth_query_host::Error::not_found_entity(order.id()))?;
+    let number = reads
+        .at(*order)
+        .number()
+        .map_err(worth_query_host::Error::from)?;
     Ok(PoRef { number })
 }
 

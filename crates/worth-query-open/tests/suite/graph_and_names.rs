@@ -5,7 +5,7 @@ use worth_query_ops::OpsReadExt;
 mod resolution_failures;
 
 use worth_query_decl::lowering::EdgeDirection;
-use worth_query_host::{Acted, NameSelection, ResolvedName, Run, SnapshotRead};
+use worth_query_host::{Acted, NameSelection, ResolvedName, Run};
 use worth_query_ops::WalkLimit;
 
 use super::fixture::{editor_home, entrant, text, Attached, CadOp, CadOps, EditCad};

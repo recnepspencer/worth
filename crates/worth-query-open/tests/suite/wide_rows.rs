@@ -2,11 +2,10 @@
 
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, RebacPolicy, ScopeKey, WorthAction, WorthEntity,
-    WorthQuery,
 };
 use worth_query_host::{Acted, ChangeKind, Frame, GrantTarget, Pace, Run, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 use super::fixture::{clock, grant, HOME};
@@ -91,8 +90,7 @@ pub struct Wide {
 #[worth(name = "wide.edit", writes(Wide))]
 pub struct Edit {}
 
-#[derive(WorthQuery)]
-#[worth(name = "wide.all", from = Wide, ability = Read, order_by(f00))]
+#[worth_query_decl::listing(name = "wide.all", from = Wide, ability = Read, order_by(f00))]
 pub struct AllWide;
 
 #[worth_query_host::action(

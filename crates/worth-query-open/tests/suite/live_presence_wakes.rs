@@ -13,9 +13,9 @@ use worth_query_ops::{OpsLiveExt, OpsSessionExt};
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
-    WorthEntity, WorthQuery,
+    WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, Frame, GrantTarget, Pace, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Frame, GrantTarget, Pace, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{
@@ -43,16 +43,13 @@ pub struct Seal {
     pub level: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "beacon.markers", from = Marker, public)]
+#[worth_query_decl::listing(name = "beacon.markers", from = Marker, public)]
 pub struct Markers;
 
-#[derive(WorthQuery)]
-#[worth(name = "beacon.pins", from = Pin, public)]
+#[worth_query_decl::listing(name = "beacon.pins", from = Pin, public)]
 pub struct Pins;
 
-#[derive(WorthQuery)]
-#[worth(name = "beacon.seals", from = Seal, public)]
+#[worth_query_decl::listing(name = "beacon.seals", from = Seal, public)]
 pub struct Seals;
 
 #[worth_query_host::action(name = "beacon.place", writes(Marker, Pin, Seal))]
@@ -281,7 +278,7 @@ fn empty_query_and_coverage_producer_gain_the_first_match() {
         assert_eq!(
             n,
             v.pin()
-                .query_with(PartsByName, worth_query_host::QueryOptions::All)
+                .query_all(PartsByName)
                 .unwrap()
                 .rows()
                 .first()

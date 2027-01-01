@@ -5,7 +5,7 @@ use super::super::fixture::{grant, EDITED_ELSEWHERE};
 use super::*;
 use crate::suite::one_job::{runs, SaveOnce};
 use worth_query_decl::Ability;
-use worth_query_host::{GrantTarget, SnapshotRead};
+use worth_query_host::GrantTarget;
 use worth_query_ops::OpsCommittedExt;
 use worth_query_ops::ProducerStats;
 
@@ -49,8 +49,7 @@ pub struct Sign;
 #[worth(name = "yard.height")]
 pub struct Height(u64);
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "yard.report", question = Height, probes(Crates), output = u64, reads(Crate::SITE), memo = none)]
+#[worth_query_decl::question(name = "yard.report", question = Height, probes(Crates), output = u64,)]
 pub struct Survey;
 
 #[derive(Clone, Default)]

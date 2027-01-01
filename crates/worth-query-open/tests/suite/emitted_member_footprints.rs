@@ -24,11 +24,9 @@ use worth_query_decl::lowering::{
 use worth_query_decl::{
     lowering::Emits, worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy,
     WorthAction, WorthBinaryValue, WorthEntity, WorthNameDiscriminator, WorthNameRole,
-    WorthNamingScheme, WorthProducer, WorthProgram, WorthQuery,
+    WorthNamingScheme, WorthProducer, WorthProgram,
 };
-use worth_query_host::{
-    Acted, Committed, Draft, Error, Home, InstalledAction, Run, Session, SnapshotRead,
-};
+use worth_query_host::{Acted, Committed, Draft, Error, Home, InstalledAction, Run, Session};
 use worth_query_open::{
     ExecutionRequestPolicy, HomeBuilder, NamePlan, ProducerStop, RamDisk, RamMedia, RowSet,
     Unproduced,
@@ -80,8 +78,7 @@ pub struct Side {
 #[worth(name = "framing.stud_names", entity = Stud, role = Role, split(Side = Side))]
 pub struct StudNames;
 
-#[derive(WorthQuery)]
-#[worth(name = "framing.studs", from = Stud, public, order_by(length))]
+#[worth_query_decl::listing(name = "framing.studs", from = Stud, public, order_by(length))]
 pub struct Studs;
 
 #[derive(WorthProducer)]

@@ -3,10 +3,10 @@
 use super::super::fixture::budget;
 use super::*;
 use crate::suite::one_job::AskOnce;
-use worth_query_host::SnapshotRead;
+
 use worth_query_open::{ExecutionProfile, MemoBudget};
 use worth_query_ops::CancellationSource;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 const EDITS: u64 = 32;
 const HIDDEN: worth_query_decl::ScopeKey = EDITED_ELSEWHERE[0];
@@ -221,7 +221,7 @@ fn earlier_reads_never_sway_a_line_over_witnessed_rows() {
 #[test]
 fn a_warm_nested_reading_still_binds_the_rights_it_needed() {
     let (home, s, lot) = world(&RamDisk::new());
-    let price = |pin: &PinnedSnapshot<Bank>| {
+    let price = |pin: &ReadHead<Bank>| {
         assert_eq!(pin.once::<Price>(lot).unwrap(), 14);
     };
     let pin = s.pin().unwrap();

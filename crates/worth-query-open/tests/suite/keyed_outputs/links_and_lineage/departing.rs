@@ -15,7 +15,7 @@ use std::sync::{
     Arc,
 };
 use worth_query_decl::ScopeKey;
-use worth_query_host::{Side as MergeSide, SnapshotRead};
+use worth_query_host::Side as MergeSide;
 use worth_query_ops::EntityLineage;
 
 type History = EntityLineage<EntityRef<Package>>;
@@ -105,9 +105,10 @@ fn counted(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Shipping> {
 }
 
 fn histories(
-    view: &(impl SnapshotRead<Shipping> + OpsReadExt<Shipping>),
+    view: &(impl worth_query_host::ReadSource<Shipping> + OpsReadExt<Shipping>),
 ) -> Result<Vec<History>, Error> {
-    view.query(Packages)?
+    view.as_view()
+        .query(Packages)?
         .rows()
         .iter()
         .map(|p| Ok(view.lineage_of(p.id().unwrap())?.unwrap()))

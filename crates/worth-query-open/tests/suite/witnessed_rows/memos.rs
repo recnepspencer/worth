@@ -5,7 +5,7 @@ use super::reports::{reporting, ClashesOf};
 use super::*;
 use crate::suite::fixture::{observed, Memo};
 use crate::suite::one_job::{AskOnce, SaveOnce};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 const EVERYWHERE: [ScopeKey; 4] = [OWNERS[0], OWNERS[1], OWNERS[2], APART];
 
@@ -14,7 +14,7 @@ pub(super) fn clashes([shown_on, _, part]: Parts) -> ClashesOf {
     ClashesOf { part, shown_on }
 }
 
-pub(super) fn counted(world: &World, pin: &PinnedSnapshot<Yard>) -> (u64, Memo) {
+pub(super) fn counted(world: &World, pin: &ReadHead<Yard>) -> (u64, Memo) {
     let (answer, memo) = observed(&world.home, || pin.once::<ClashCount>(clashes(world.parts)));
     (answer.unwrap(), memo)
 }
@@ -125,7 +125,7 @@ fn memos_stay_while_rows_the_reader_never_sees_come_and_go() {
 }
 
 /// The band the reader is shown of the clash, 0 while it is shown none.
-fn band(world: &World, pin: &PinnedSnapshot<Yard>) -> u64 {
+fn band(world: &World, pin: &ReadHead<Yard>) -> u64 {
     pin.once::<Report>(world.band(0)).unwrap()
 }
 
@@ -158,7 +158,7 @@ fn a_row_read_while_its_witness_is_away_never_passes_for_an_older_value() {
 fn an_answer_reused_while_a_row_is_hidden_is_not_stored_without_it() {
     let world = world(false, &EVERYWHERE);
     let asked = clashes(world.parts);
-    let matches = |pin: &PinnedSnapshot<Yard>| {
+    let matches = |pin: &ReadHead<Yard>| {
         let (answer, memo) = observed(&world.home, || world.home.save::<ClashCount>(pin, asked));
         (answer.unwrap(), memo)
     };

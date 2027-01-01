@@ -26,5 +26,5 @@ pub use crate::program::{
     PartAt, Place, Policy, ProgramEntry, ReadAt, ReadSlot, ScopeKind, WorthDeclaration,
 };
 pub use worth_macros::{
-    host_action, host_admit, host_approval_case, host_producer, host_recipe, host_transition,
+    host_action, host_admit, host_approval_case, host_producer, host_question, host_transition,
 };

@@ -17,7 +17,7 @@ use worth_value::Timestamp;
 use super::action::ActionRun;
 use super::{Acted, Draft, Repeat};
 use crate::home::Core;
-use crate::read::{PinnedSnapshot, WorldRead};
+use crate::read::{ReadHead, WorldRead};
 use crate::Error;
 
 /// A published or proposed state. Inspection lends only the disclosed
@@ -27,7 +27,7 @@ pub struct World<P> {
 }
 
 enum Source<P> {
-    Published(PinnedSnapshot<P>),
+    Published(ReadHead<P>),
     Proposed(Box<Candidate>),
 }
 
@@ -39,7 +39,7 @@ struct Candidate {
 }
 
 impl<P> World<P> {
-    pub(crate) fn published(pin: PinnedSnapshot<P>) -> Self {
+    pub(crate) fn published(pin: ReadHead<P>) -> Self {
         Self {
             source: Source::Published(pin),
         }
@@ -60,7 +60,7 @@ impl<P> World<P> {
                     actor,
                     deadline,
                 } = candidate.as_ref();
-                let pin = PinnedSnapshot::previewed(
+                let pin = ReadHead::previewed(
                     (core, preview.blobs().clone()),
                     core.preview_view(preview, *actor)?,
                     *actor,
@@ -195,7 +195,7 @@ fn inspected<P, R>(
     inspect: impl FnOnce(&WorldRead<'_, P>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     let settled = core.preview_view(preview, actor)?;
-    let snapshot = PinnedSnapshot::previewed(
+    let snapshot = ReadHead::previewed(
         (core, preview.blobs().clone()),
         settled,
         actor,

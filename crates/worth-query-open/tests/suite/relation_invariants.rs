@@ -7,7 +7,6 @@
 //! the rule declares (S8).
 
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::SnapshotRead;
 
 use super::fixture::{
     edit, plan_home, plan_home_with, planner, refused_by, text, Plan, PlanEdit, PlanOp, PlanOps,

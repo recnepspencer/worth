@@ -13,7 +13,7 @@ mod search;
 use worth_authz::{DisclosedField, PageCursor, RowOrder, SortDirection, SortKey};
 use worth_exec::CancellationSource;
 use worth_id::EntityId;
-use worth_query_decl::lowering::WorthQuery;
+use worth_query_decl::lowering::PageSpec;
 use worth_query_decl::{lowering::QueryDecl, lowering::QueryParam};
 use worth_value::encode_column;
 
@@ -76,7 +76,7 @@ impl<E> QueryPage<E> {
 /// footprints as `Q::From`, so each asks this before it evaluates, reads
 /// or records anything: a query borrowing a registered name reads a
 /// registered entity's rows only as that entity.
-pub(crate) fn registered<Q: WorthQuery>(core: &Core) -> Result<&EntityLayout, Error> {
+pub(crate) fn registered<Q: PageSpec>(core: &Core) -> Result<&EntityLayout, Error> {
     let (_, layout) = core
         .lowered
         .registered_query(&core.program, Q::QUERY.name())?;
@@ -101,7 +101,7 @@ pub(crate) struct QueryCall<'q> {
 
 impl<'q> QueryCall<'q> {
     /// The call `query` makes, after [`registered`] admits `Q`.
-    pub(crate) fn of<Q: WorthQuery>(
+    pub(crate) fn of<Q: PageSpec>(
         core: &Core,
         query: Q,
         window: Window<'q>,

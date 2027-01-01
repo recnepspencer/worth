@@ -6,7 +6,7 @@
 
 use worth_query_decl::lowering::DisclosedField;
 use worth_query_decl::lowering::Value;
-use worth_query_host::{Acted, CommitId, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, CommitId, Run, Session, MAIN};
 use worth_query_ops::TransactionKind;
 use worth_query_ops::{OpsCommittedExt, OpsSessionExt};
 

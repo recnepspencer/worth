@@ -2,7 +2,6 @@
 //! status events, and ledger rows in a vault no plugin is granted.
 use std::sync::Arc;
 use std::time::Duration;
-use worth_query_host::SnapshotRead;
 
 use worth_jobs::{
     admit_direct, AdmissionMode, AppendWebhook, ExternalCursor, ExternalVersion, GrantSpec,
@@ -12,9 +11,9 @@ use worth_jobs::{
 };
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, EntityRef, EvidenceRef, PurposeId,
-    RebacPolicy, Rights, ScopeKey, WorthBinaryValue, WorthEntity, WorthQuery,
+    RebacPolicy, Rights, ScopeKey, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Confined, Draft, GrantTarget, HomeId, KmsScope, MAIN};
+use worth_query_host::{Draft, GrantTarget, HomeId, KmsScope, Reads, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, LocalKmsProvider, ManualClock};
 use worth_sso::HybridSigningKey;
 use worth_value::{MasterKey, SecretBinding};
@@ -47,13 +46,12 @@ pub struct Item {
     pub known: Row,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "shop.due", question = EntityRef<Item>, reads(Item::KNOWN), memo(Item::KNOWN), output = Row)]
+#[worth_query_decl::question(name = "shop.due", question = EntityRef<Item>, memo(Item::KNOWN), output = Row)]
 pub struct Due;
 
 impl Due {
     pub(crate) fn evaluate(
-        reads: &Confined<'_, Shop, Self>,
+        reads: &Reads<'_, Shop, Self>,
         item: &EntityRef<Item>,
     ) -> Result<
         Row,
@@ -84,16 +82,13 @@ pub struct Ledger {
     pub secret: u64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "shop.mirrors", from = Mirror, ability = Read, order_by(seq))]
+#[worth_query_decl::listing(name = "shop.mirrors", from = Mirror, ability = Read, order_by(seq))]
 pub struct Mirrors;
 
-#[derive(WorthQuery)]
-#[worth(name = "shop.syncs", from = Synced, ability = Read, order_by(item))]
+#[worth_query_decl::listing(name = "shop.syncs", from = Synced, ability = Read, order_by(item))]
 pub struct Syncs;
 
-#[derive(WorthQuery)]
-#[worth(name = "shop.ledgers", from = Ledger, ability = Read, order_by(secret))]
+#[worth_query_decl::listing(name = "shop.ledgers", from = Ledger, ability = Read, order_by(secret))]
 pub struct Ledgers;
 
 #[worth_query_host::action(

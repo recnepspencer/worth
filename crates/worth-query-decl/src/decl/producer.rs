@@ -252,15 +252,6 @@ impl ProducerDecl {
         }
     }
 
-    /// Sets the field-only memo ceiling when `fields` is non-empty.
-    pub const fn memo_if_nonempty(self, fields: &'static [FieldId]) -> Self {
-        if fields.is_empty() {
-            self
-        } else {
-            self.memo(MemoFootprint::new(fields))
-        }
-    }
-
     pub const fn subject<S: crate::decl::WorthSubject>(self) -> Self {
         Self {
             subject: Some(S::Input::ENTITY),
@@ -359,13 +350,12 @@ pub enum Answer<T, R> {
     Declined(R),
 }
 
-/// A fresh producer answered by one recipe installed on a home. Derived by
-/// `WorthRecipe` with `question = MyQuestion`.
+/// A question answered by one implementation installed on a home.
 #[diagnostic::on_unimplemented(
-    note = "declare a WorthRecipe with `question = ...` (or `#[worth_query_host::recipe]`) and list it in `declare: [...]`"
+    note = "declare a QuestionSpec with `question = ...` (or `#[worth_query_host::question]`) and list it in `declare: [...]`"
 )]
 // v2-guard: law-trait
-pub trait WorthRecipe: WorthProducer {
+pub trait QuestionSpec: WorthProducer {
     type Question: WorthQuestion;
 }
 

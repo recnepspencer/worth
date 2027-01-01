@@ -6,7 +6,7 @@
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{Acted, BranchId, CommitId, Error, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, BranchId, CommitId, Error, Home, Run, Session, MAIN};
 use worth_query_open::RamDisk;
 
 use super::super::governed_home::{

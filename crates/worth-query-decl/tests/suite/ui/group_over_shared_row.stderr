@@ -7,18 +7,6 @@ warning: unused imports: `WorthEntity` and `WorthGroup`
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
 error[E0277]: the trait bound `Line: ClassChild` is not satisfied
-  --> tests/suite/ui/group_over_shared_row.rs:15:37
-   |
-15 | #[worth(name = "stock.wave", groups(Line by (Line::CODE)))]
-   |                                     ^^^^ unsatisfied trait bound
-   |
-help: the trait `ClassChild` is not implemented for `Line`
-  --> tests/suite/ui/group_over_shared_row.rs:10:1
-   |
-10 | struct Line {
-   | ^^^^^^^^^^^
-
-error[E0277]: the trait bound `Line: ClassChild` is not satisfied
   --> tests/suite/ui/group_over_shared_row.rs:14:10
    |
 14 | #[derive(WorthGroup)]
@@ -53,3 +41,15 @@ note: required by a bound in `worth_query_decl::lowering::WorthSubject::Ref`
    |     type Ref: Clone + Ord + Send + Sync + 'static;
    |                                    ^^^^ required by this bound in `WorthSubject::Ref`
    = note: this error originates in the derive macro `WorthGroup` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Line: ClassChild` is not satisfied
+  --> tests/suite/ui/group_over_shared_row.rs:15:37
+   |
+15 | #[worth(name = "stock.wave", groups(Line by (Line::CODE)))]
+   |                                     ^^^^ unsatisfied trait bound
+   |
+help: the trait `ClassChild` is not implemented for `Line`
+  --> tests/suite/ui/group_over_shared_row.rs:10:1
+   |
+10 | struct Line {
+   | ^^^^^^^^^^^

@@ -6,8 +6,7 @@ use worth_query_host::{Draft, Error, Standing};
 #[worth(name = "bank.lot")]
 pub struct Lot { pub size: u64 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.price", question = EntityRef<Lot>, output = u64, reads(Lot::SIZE))]
+#[worth_query_decl::question(name = "bank.price", question = EntityRef<Lot>, output = u64,)]
 pub struct Price;
 
 #[derive(WorthEntity)]

@@ -13,7 +13,7 @@ use std::time::Duration;
 use worth_query_ops::BreakGlassReason;
 
 use worth_query_decl::{Ability, Rights, ScopeKey, Timestamp};
-use worth_query_host::{Acted, GrantTarget, Live, Pace, PinnedSnapshot, Run, SnapshotRead, MAIN};
+use worth_query_host::{Acted, GrantTarget, Live, Pace, ReadHead, Run, MAIN};
 use worth_query_open::{Clock, RamDisk, RamMedia};
 use worth_query_ops::BreakGlassRequest;
 use worth_value::MonotonicInstant;
@@ -54,7 +54,7 @@ fn count(fold: &mut Live<Cad, PartsByName>) -> u64 {
 }
 
 /// A memoized count of the parts the snapshot's reader may see.
-fn counted(snapshot: &PinnedSnapshot<Cad>) -> u64 {
+fn counted(snapshot: &ReadHead<Cad>) -> u64 {
     snapshot.once::<PartCount>(Count::Page).unwrap()
 }
 

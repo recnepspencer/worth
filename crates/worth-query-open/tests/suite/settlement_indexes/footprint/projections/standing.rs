@@ -5,7 +5,7 @@ use crate::suite::fixture::{
     OWNER,
 };
 use worth_query_decl::{NameStanding, NamedRef};
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsDraftAdvancedExt;
 
 #[derive(WorthEntity)]
@@ -56,8 +56,7 @@ pub struct PickFace;
     rank=Request::POSITION, owner=Request::MODEL, reads_earlier(Pick::STATE))]
 pub struct Prior;
 
-#[derive(WorthQuery)]
-#[worth(name="drawing.picks", from=Pick, public, order_by(position))]
+#[worth_query_decl::listing(name="drawing.picks", from=Pick, public, order_by(position))]
 pub struct Picks;
 
 #[worth_query_host::action(name = "drawing.delete_face", writes(Face))]

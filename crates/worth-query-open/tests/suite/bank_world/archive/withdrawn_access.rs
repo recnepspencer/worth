@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::SnapshotRead;
+
 use worth_query_open::{
     HomeBuilder, IsolatedHome, LaterAuthority, PrefixReport, RestoreReport, VerifiedPrefix,
 };

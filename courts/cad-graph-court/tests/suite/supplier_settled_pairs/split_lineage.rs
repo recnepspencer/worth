@@ -3,7 +3,7 @@
 //! and the opaque selection, and refuse an ambiguous parent atomically.
 use super::faces::{FaceKey, Part, Shape};
 use super::*;
-use worth_query_host::{Followed, SnapshotRead};
+use worth_query_host::Followed;
 use worth_query_open::{HomeBuilder, ProducerReads, RowSet, Unproduced};
 
 #[derive(WorthEntity)]
@@ -22,8 +22,7 @@ pub struct Patch {
     pub number: u64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "trace.patches", from = Patch, public, order_by(number))]
+#[worth_query_decl::listing(name = "trace.patches", from = Patch, public, order_by(number))]
 pub struct Patches;
 
 #[derive(WorthEntity)]
@@ -34,7 +33,7 @@ pub struct Dimension {
     pub face: Ref<Patch>,
 }
 
-#[worth_query_host::producer(name = "trace.build", reads(Feature::{SHELF, MASK}), emits(Patch))]
+#[worth_query_host::settle(name = "trace.build", reads(Feature::{SHELF, MASK}), emits(Patch))]
 pub fn build(
     r: &mut ProducerReads<'_, Build>,
     feature: EntityRef<Feature>,

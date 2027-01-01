@@ -2,7 +2,7 @@
 //! links belong to the shelf and leave with it, whichever way its deletion
 //! reaches a branch.
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
 #[derive(worth_query_decl::WorthRelation)]

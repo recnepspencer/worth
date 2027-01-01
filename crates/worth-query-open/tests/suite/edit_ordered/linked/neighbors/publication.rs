@@ -39,7 +39,6 @@ impl Clock for GrantClock {
 #[worth_query_host::action(
     name = "ledger.hidden_closer_step",
     writes(Book),
-    reads(Entry),
     probes(Position),
     with = LedgerHooks
 )]
@@ -213,7 +212,6 @@ pub fn grant_after_open_step(
 #[worth_query_host::action(
     name = "ledger.reveal_step",
     writes(Book),
-    reads(Entry),
     probes(ByTag, Position),
     with = LedgerHooks
 )]

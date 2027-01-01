@@ -1,7 +1,7 @@
 //! Inspection and publication through the application facade.
 use super::fixture::{config, open_on, principal, Cad, CadOp, EditCad, Part, OWNER};
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, CommitId, Run, Session, Side, SnapshotRead};
+use worth_query_host::{Acted, CommitId, Run, Session, Side};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsSessionExt;
 use worth_query_ops::TransactionKind;

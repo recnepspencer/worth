@@ -10,7 +10,7 @@ use std::time::Duration;
 use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::{
     worth_program, BoundedVec, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeKey,
-    ScopeRows, Violation, WorthEntity, WorthNameRole, WorthNamingScheme, WorthQuery,
+    ScopeRows, Violation, WorthEntity, WorthNameRole, WorthNamingScheme,
 };
 use worth_query_host::{Draft, EntityName, Error};
 use worth_query_open::MergePosture;
@@ -35,8 +35,7 @@ pub struct Chain {
     pub output: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "gov.chains", from = Chain, public, order_by(input))]
+#[worth_query_decl::listing(name = "gov.chains", from = Chain, public, order_by(input))]
 pub struct Chains;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -81,13 +80,11 @@ pub struct Linked;
 #[worth(name = "gov.filed_in", from = Item, to = Folder)]
 pub struct FiledIn;
 
-#[derive(WorthQuery)]
-#[worth(name = "gov.items", from = Item, public, order_by(amount))]
+#[worth_query_decl::listing(name = "gov.items", from = Item, public, order_by(amount))]
 pub struct Items;
 
 /// The items three at a time.
-#[derive(WorthQuery)]
-#[worth(name = "gov.item_pages", from = Item, public, order_by(amount), limit = 3)]
+#[worth_query_decl::listing(name = "gov.item_pages", from = Item, public, order_by(amount), limit = 3)]
 pub struct ItemPages;
 
 #[derive(
@@ -101,8 +98,7 @@ pub enum Tally {
 }
 
 /// What a reader memoizes over items.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "gov.seen", question = Tally, output = i64, reads(Item::{AMOUNT,COST}), memo = none)]
+#[worth_query_decl::question(name = "gov.seen", question = Tally, output = i64,)]
 pub struct Seen;
 
 /// The most one account may be debited in total.

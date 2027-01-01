@@ -87,7 +87,7 @@ Unmodeled Rust paths: LRU eviction (`MemoStore::record` past the budget;
   of an older commit may move versions on: it only reruns a producer),
   observational and `require_fresh_occurrence` producers (never reused),
   concurrent lookups sharing one production (`MemoStore::acquire`), nested
-  demands on other workers (`Confined::ask_each`,
+  demands on other workers (`Reads::ask_each`,
   crates/worth-query-host/src/memo/answers/asking.rs, whose ordered child evidence
   crates/worth-query-open/tests/suite/ordered_demands/footprints.rs compares
   with a serial loop's), memo

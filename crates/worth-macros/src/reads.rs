@@ -36,12 +36,6 @@ pub(crate) struct Permissions {
 }
 
 impl Permissions {
-    pub(crate) fn fields_is_empty(&self) -> bool {
-        self.fields.is_empty()
-    }
-    pub(crate) fn includes_is_empty(&self) -> bool {
-        self.includes.is_empty()
-    }
     pub(crate) fn push(&mut self, slot: TokenStream, read: TokenStream) {
         self.slots
             .push(quote!(::worth_query_decl::__macro::ReadSlot<#slot>));

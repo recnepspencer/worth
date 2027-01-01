@@ -1,6 +1,6 @@
 use super::*;
 use stages::{Add, Amount, CopyAmount, SharedRank, StageAddOp};
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsCommittedExt;
 
 fn mixed(disk: &RamDisk) -> Home<SharedRank> {

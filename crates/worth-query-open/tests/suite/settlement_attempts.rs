@@ -5,17 +5,16 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_query_ops::{AttemptStats, Attempts};
 use worth_relational::ProducerDefect;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthEntity,
-    WorthProducer, WorthQuery,
+    WorthProducer,
 };
 use worth_query_host::{
-    Acted, BranchId, ChargedBytes, Draft, Error, Home, HomeId, Proposal, Run, Session,
-    SnapshotRead, MAIN,
+    Acted, BranchId, ChargedBytes, Draft, Error, Home, HomeId, Proposal, Run, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::CancellationSource;
@@ -48,8 +47,7 @@ pub struct Busy;
 #[worth(name = "depot.insured", subject = Bay, output = u64, reads(Bay::VALUE))]
 pub struct Insured;
 
-#[derive(WorthQuery)]
-#[worth(name = "depot.bays", from = Bay, public, order_by(pallets))]
+#[worth_query_decl::listing(name = "depot.bays", from = Bay, public, order_by(pallets))]
 pub struct Bays;
 
 #[worth_query_host::action(name = "depot.program.seed_bays", writes(Bay))]

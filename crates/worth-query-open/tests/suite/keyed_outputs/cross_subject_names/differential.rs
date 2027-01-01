@@ -3,7 +3,6 @@
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_query_host::HistoryStep;
-use worth_query_host::SnapshotRead;
 
 const SHELVES: usize = 4;
 

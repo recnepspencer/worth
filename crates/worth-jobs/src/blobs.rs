@@ -10,7 +10,7 @@ use std::num::NonZeroU64;
 use worth_query_decl::lowering::{Declares, Effect};
 use worth_query_decl::InlineBytes;
 use worth_query_host::{CancellationToken, ExecutionBudget, RefusalKind, WorkLedger};
-use worth_query_ops::{OpsHome, PinnedSnapshotOpsExt};
+use worth_query_ops::{OpsHome, ReadHeadOpsExt};
 use worth_value::encode_column;
 
 impl<P: JobProgram> JobHost<P> {

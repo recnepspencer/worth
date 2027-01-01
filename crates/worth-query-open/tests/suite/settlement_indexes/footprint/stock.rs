@@ -7,7 +7,6 @@ mod reads;
 mod recovery;
 mod restart;
 use super::*;
-use worth_query_host::SnapshotRead;
 
 #[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::ProducerRefusal)]
 #[worth(name = "stock.unplaced")]

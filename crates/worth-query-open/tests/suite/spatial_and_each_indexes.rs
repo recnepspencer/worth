@@ -5,7 +5,7 @@
 //! not see.
 
 use std::collections::BTreeSet;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::{BoundedString, SpatialBox};
 use worth_query_host::SetProbe;

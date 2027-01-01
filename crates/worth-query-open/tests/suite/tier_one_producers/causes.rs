@@ -1,6 +1,6 @@
 use super::*;
 use crate::suite::one_job::SaveOnce;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 #[test]
 fn causal_required_output_connects_a_memo_to_authored_inputs() {
     let (home, s) = sheet();

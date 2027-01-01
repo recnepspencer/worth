@@ -1,13 +1,14 @@
 //! The signatory confirms a specific run on a reviewed head. Two other
 //! officers approve the latest close case. The transaction relies on both
 //! durable answers and the quote through publication.
+use crate::settlement::risk_stop;
 use crate::{Book, DealerQuote, FundProgram, Hedge, RiskLimitCheck, RiskRefusal, Scenario, VarRun};
 use std::num::NonZeroU8;
 use worth_query_decl::*;
 use worth_query_host::{
-    Acted, ActionPlan, ChargedBytes, Confined,
+    Acted, ActionPlan, ChargedBytes,
     Demanded::{self, Refused},
-    Draft, Error, ReviewedHead, Run, RunKey, Session, SnapshotRead, Work,
+    Draft, Error, Reads, ReviewedHead, Run, RunKey, Session, Work,
 };
 use worth_query_open::{AnswerRejection, UploadedParts};
 
@@ -19,8 +20,7 @@ pub enum PeriodState {
     Closed = 2,
 }
 
-#[derive(WorthEntity)]
-#[worth(name = "fund.period", frozen_when(STATE = PeriodState::Closed))]
+#[worth_query_decl::entity(name = "fund.period", frozen_when(STATE = PeriodState::Closed))]
 pub struct AccountingPeriod {
     pub name: Label<64>,
     #[worth(written_by(CloseAccountingPeriod), initial = PeriodState::Open)]
@@ -43,7 +43,6 @@ pub struct PeriodNote {
     as = BeginPeriod,
     name = "fund.begin_period",
     subject = run,
-    reads(VarRun, DealerQuote),
     writes(AccountingPeriod)
 )]
 pub fn begin_period_action(
@@ -90,52 +89,39 @@ pub struct SignoffBasis {
     pub expires_at: Timestamp,
 }
 
-#[worth_query_host::recipe(
-    name = "fund.signoff",
-    reads(AccountingPeriod::{RUN, QUOTE}, DealerQuote::{FX_MICROS, EXPIRES_AT}, VarRun::SCENARIO, Scenario::BOOK, Book::LIMIT_CENTS)
-)]
+#[worth_query_host::read(name = "fund.period_fx")]
+pub fn period_fx(r: &Reads, period: EntityRef<AccountingPeriod>) -> worth_query_host::Answer<i64> {
+    r.at(period).quote()?.fx_micros()
+}
+
+#[worth_query_host::question(name = "fund.signoff")]
 pub fn signoff_question(
-    r: &Confined<'_, FundProgram, SignoffQuestion>,
+    r: &Reads<'_, FundProgram, SignoffQuestion>,
     period: &EntityRef<AccountingPeriod>,
 ) -> Result<SignoffBasis, Demanded<RiskRefusal>> {
-    let quote = r
-        .field(*period, AccountingPeriod::QUOTE)?
-        .present()
-        .ok_or(Refused(RiskRefusal::Missing))?;
-    let fx = r
-        .field(quote, DealerQuote::FX_MICROS)?
-        .present()
-        .ok_or(Refused(RiskRefusal::Missing))?;
+    let p = r.at(*period);
+    let quote = p.quote().map_err(risk_stop)?;
+    let fx = quote.fx_micros().map_err(risk_stop)?;
     if fx <= 0 {
         return Err(Refused(RiskRefusal::Invalid));
     }
-    let run = r
-        .field(*period, AccountingPeriod::RUN)?
-        .present()
-        .ok_or(Refused(RiskRefusal::Missing))?;
-    let scenario = r
-        .field(run, VarRun::SCENARIO)?
-        .present()
-        .ok_or(Refused(RiskRefusal::Missing))?;
-    let book = r
-        .field(scenario, Scenario::BOOK)?
-        .present()
-        .ok_or(Refused(RiskRefusal::Missing))?;
-    let Some(Verdict::Proved(crate::WithinLimits(net_cents))) = r.output::<RiskLimitCheck>(book)?
+    let book = p
+        .run()
+        .map_err(risk_stop)?
+        .scenario()
+        .map_err(risk_stop)?
+        .book()
+        .map_err(risk_stop)?;
+    let Some(Verdict::Proved(crate::WithinLimits(net_cents))) =
+        r.output::<RiskLimitCheck>(book.reference())?
     else {
         return Err(Refused(RiskRefusal::Invalid));
     };
     Ok(SignoffBasis {
         net_cents,
-        limit_cents: r
-            .field(book, Book::LIMIT_CENTS)?
-            .present()
-            .ok_or(Refused(RiskRefusal::Missing))?,
+        limit_cents: book.limit_cents().map_err(risk_stop)?,
         fx_micros: fx,
-        expires_at: r
-            .field(quote, DealerQuote::EXPIRES_AT)?
-            .present()
-            .ok_or(Refused(RiskRefusal::Missing))?,
+        expires_at: quote.expires_at().map_err(risk_stop)?,
     })
 }
 
@@ -166,7 +152,6 @@ pub fn admit_risk_signoff(
     as = RequestSignoff,
     name = "fund.request_signoff",
     subject = period,
-    reads(AccountingPeriod, VarRun, DealerQuote),
     writes(RiskSignoff)
 )]
 pub fn request_signoff_action(
@@ -186,7 +171,6 @@ pub fn request_signoff_action(
     name = "fund.record_signoff",
     basis = reviewed,
     subject = signoff,
-    reads(AccountingPeriod, VarRun, DealerQuote),
     writes(RiskSignoff)
 )]
 pub fn record_risk_signoff(
@@ -220,31 +204,17 @@ pub struct CloseCase {
     reads(AccountingPeriod::{RUN, STATE, QUOTE}, DealerQuote::{FX_MICROS, EXPIRES_AT})
 )]
 pub fn close_case_of(
-    r: &Confined<'_, FundProgram, CloseCaseOf>,
+    r: &Reads<'_, FundProgram, CloseCaseOf>,
     period: EntityRef<AccountingPeriod>,
     _: &CloseAccountingPeriod,
 ) -> Result<CloseCase, Error> {
-    let quote = r
-        .field(period, AccountingPeriod::QUOTE)?
-        .present()
-        .ok_or_else(blocked)?;
+    let p = r.at(period);
+    let quote = p.quote()?;
     Ok(CloseCase {
-        state: r
-            .field(period, AccountingPeriod::STATE)?
-            .present()
-            .ok_or_else(blocked)?,
-        run: r
-            .field(period, AccountingPeriod::RUN)?
-            .present()
-            .ok_or_else(blocked)?,
-        fx_micros: r
-            .field(quote, DealerQuote::FX_MICROS)?
-            .present()
-            .ok_or_else(blocked)?,
-        expiry: r
-            .field(quote, DealerQuote::EXPIRES_AT)?
-            .present()
-            .ok_or_else(blocked)?,
+        state: p.state()?,
+        run: p.run()?.reference(),
+        fx_micros: quote.fx_micros()?,
+        expiry: quote.expires_at()?,
     })
 }
 
@@ -257,7 +227,6 @@ pub const TWO_OFFICERS: QuorumExpr = QuorumExpr::AtLeast {
 #[worth_query_host::action(
     name = "fund.close",
     subject = period,
-    reads(RiskSignoff, VarRun, Scenario, Book, DealerQuote),
     writes(AccountingPeriod::STATE),
     quorum = TWO_OFFICERS,
     approves = CloseCaseOf

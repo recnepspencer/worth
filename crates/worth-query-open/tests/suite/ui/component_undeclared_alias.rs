@@ -1,7 +1,7 @@
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity};
 use worth_query_decl::lowering::{WorthEntity};
-use worth_query_host::PinnedSnapshot;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_host::ReadHead;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "fence.part")]
@@ -24,7 +24,7 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn component(pin: &PinnedSnapshot<Store>, part: EntityRef<Part>, alias: EntityRef<Alias>) {
+fn component(pin: &ReadHead<Store>, part: EntityRef<Part>, alias: EntityRef<Alias>) {
     let _ = pin.component(part, &[], 1, 0);
     let _ = pin.component::<Alias>(alias, &[], 1, 0);
 }

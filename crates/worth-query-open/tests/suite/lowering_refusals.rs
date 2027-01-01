@@ -83,14 +83,11 @@ fn structural_closure_names_the_full_path_to_an_ordinary_input() {
     struct Line {
         list: EntityRef<List>,
     }
-    #[derive(worth_query_decl::WorthRecipe)]
-    #[worth(name="stock.project", question = worth_query_decl::EntityRef<Line>, output=u64, reads(Line::LIST, Face::LABEL))]
+    #[worth_query_decl::question(name="stock.project", question = worth_query_decl::EntityRef<Line>, output=u64, memo(Line::LIST, Face::LABEL))]
     struct Project;
-    #[derive(worth_query_decl::WorthRecipe)]
-    #[worth(name="stock.sum", question = worth_query_decl::EntityRef<Line>, output=u64, reads(Line::LIST))]
+    #[worth_query_decl::question(name="stock.sum", question = worth_query_decl::EntityRef<Line>, output=u64, memo(Line::LIST))]
     struct Sum;
-    #[derive(worth_query_decl::WorthRecipe)]
-    #[worth(name="stock.raw", question = worth_query_decl::EntityRef<Line>, output=String, reads(Line::LIST))]
+    #[worth_query_decl::question(name="stock.raw", question = worth_query_decl::EntityRef<Line>, output=String, memo(Line::LIST))]
     struct Raw;
     let parts = ProgramParts::new().entities(&[Line::ENTITY, Face::ENTITY, List::ENTITY]);
     let assemble = |decls| ProgramDecl::assemble("stock", 1, &parts.producers(decls));

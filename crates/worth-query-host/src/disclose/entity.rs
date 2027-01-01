@@ -7,7 +7,7 @@ use worth_authz::{DisclosedField, DisclosedRow, RowRef};
 use worth_exec::{ChargedBytes, Work};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::lowering::{
-    Disclosed, FieldRef, FieldType, WorthEntity, WorthProjection, WorthRow,
+    Disclosed, FieldRef, FieldType, RowSelection, WorthEntity, WorthRow,
 };
 use worth_query_decl::{lowering::FieldDecl, EntityRef};
 use worth_relational::{DisclosedFields, ReadView};
@@ -106,7 +106,7 @@ pub(crate) fn decode(
 
 /// Decode a projection in its own field order without allocating slots
 /// for unrequested fields. Keep the entity reference for graph joins.
-pub(crate) fn projected<M: WorthProjection>(
+pub(crate) fn projected<M: RowSelection>(
     view: &ReadView,
     layout: &EntityLayout,
     ids: &[EntityId],
@@ -202,7 +202,7 @@ impl<E: WorthEntity> DisclosedEntity<E> {
     }
 
     /// The row as its [`WorthEntity::View`]: what
-    /// [`crate::SnapshotRead::view`](crate::SnapshotRead::view) answers for it.
+    /// [`crate::ReadHead::view`](crate::ReadHead::view) answers for it.
     pub fn view(&self) -> Result<E::View, Error> {
         Ok(E::view(&self.slots)?)
     }
@@ -219,10 +219,7 @@ impl<E: WorthRow> DisclosedEntity<E> {
     /// and holding nothing, and [`Disclosed::Withheld`] when the reader may
     /// not observe it (a secret seen only as its summary included), which
     /// never tells whether it holds a value.
-    pub fn value<T: FieldType, I>(
-        &self,
-        field: FieldRef<E, T, I>,
-    ) -> Result<Disclosed<T>, Error> {
+    pub fn value<T: FieldType, I>(&self, field: FieldRef<E, T, I>) -> Result<Disclosed<T>, Error> {
         Ok(worth_query_decl::lowering::disclosed_slot(
             self.field(field),
             field.name(),

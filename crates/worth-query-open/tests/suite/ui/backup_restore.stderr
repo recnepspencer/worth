@@ -50,8 +50,14 @@ error[E0599]: no method named `governance` found for struct `IsolatedHome<P>` in
 13 |     child.governance();
    |           ^^^^^^^^^^ method not found in `IsolatedHome<P>`
 
-error[E0599]: no method named `reveal` found for struct `PinnedSnapshot<P>` in the current scope
+error[E0599]: no method named `reveal` found for struct `ReadHead<P>` in the current scope
   --> tests/suite/ui/backup_restore.rs:14:33
    |
 14 |     child.inspect(who).unwrap().reveal();
-   |                                 ^^^^^^ method not found in `PinnedSnapshot<P>`
+   |                                 ^^^^^^
+   |
+help: there is a method `read` with a similar name, but with different arguments
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/native.rs
+   |
+   |     pub fn read<Q: Read<P>>(&self, query: Q) -> Result<Q::Output, Refused> {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

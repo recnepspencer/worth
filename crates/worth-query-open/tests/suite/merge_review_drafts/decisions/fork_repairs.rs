@@ -294,7 +294,7 @@ fn a_fork_needs_current_history_access_even_when_the_rows_remain_visible() {
 
 #[test]
 fn refresh_replays_earlier_answers_before_reopening_a_changed_question() {
-    use worth_query_host::{LandingOutcome, SnapshotRead};
+    use worth_query_host::LandingOutcome;
     for [left, right, pending, landed_x] in carry_cases("refreshCases") {
         let (_home, actor, source, bolt) = diverged(&RamDisk::new(), 42);
         let b = actor.branches();

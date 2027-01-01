@@ -5,10 +5,10 @@ use std::sync::{Arc, Mutex, Weak};
 use worth_home::{LiveDispatch, TransactionEvent};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
-    Declares, Producer, WorthPairProducer, WorthPathProducer, WorthProducer, WorthRecipe,
+    Declares, Producer, QuestionSpec, WorthPairProducer, WorthPathProducer, WorthProducer,
     WorthShared,
 };
-use worth_query_host::{Error, PinnedSnapshot};
+use worth_query_host::{Error, ReadHead};
 use worth_query_runtime::{Core, MemoStore, ProducerStats, ReadingStats, RuntimeSnapshot};
 use worth_query_settle::{Lowered, SettledWork};
 
@@ -95,9 +95,9 @@ impl Diagnostics {
     }
 
     /// Operator-only demand/memo counters for recipe `W` on `pin`.
-    pub fn question_stats<W: WorthRecipe>(
+    pub fn question_stats<W: QuestionSpec>(
         &self,
-        pin: &PinnedSnapshot<impl Declares<Producer, W>>,
+        pin: &ReadHead<impl Declares<Producer, W>>,
         question: Option<&W::Question>,
     ) -> Result<ProducerStats, Error> {
         let core = self

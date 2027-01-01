@@ -6,8 +6,8 @@
 
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::EntityRef;
-use worth_query_host::{Home, Session, SnapshotRead, MAIN};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_host::{Home, Session, MAIN};
+use worth_query_ops::ReadHeadOpsExt;
 
 use super::program::{
     act_teller, decimal, home, member, merge, open_account, open_hub, Account, Bank, BankOp, NORTH,

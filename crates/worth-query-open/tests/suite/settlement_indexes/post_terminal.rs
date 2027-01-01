@@ -5,7 +5,7 @@ use super::*;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::OnceLock;
 use worth_query_decl::{WorthNameRole, WorthNamingScheme, WorthRelation};
-use worth_query_host::{Draft, SnapshotRead};
+use worth_query_host::Draft;
 use worth_query_open::{HomeBuilder, NamePlan, ProducerReads, ProducerStop, RowSet, Unproduced};
 
 #[derive(WorthEntity)]
@@ -92,8 +92,7 @@ pub struct PieceAreas;
 #[worth(name ="tiling.bucket_times",on=Bucket,ordered(time))]
 pub struct BucketTimes;
 
-#[derive(worth_query_decl::WorthReads)]
-#[worth(
+#[worth_query_decl::settle_inputs(
     probes(PieceWindows, PieceStarts, PieceAreas, BucketTimes),
     names(Names),
     outgoing(Capped),
@@ -291,14 +290,11 @@ impl worth_query_host::InstalledAction<Tiling> for Arrange {
         Ok(out)
     }
 }
-#[derive(WorthQuery)]
-#[worth(name ="tiling.pieces",from=Piece,public,order_by(start))]
+#[worth_query_decl::listing(name ="tiling.pieces",from=Piece,public,order_by(start))]
 pub struct Pieces;
-#[derive(WorthQuery)]
-#[worth(name ="tiling.all_caps",from=Cap,public,order_by(time))]
+#[worth_query_decl::listing(name ="tiling.all_caps",from=Cap,public,order_by(time))]
 pub struct AllCaps;
-#[derive(WorthQuery)]
-#[worth(name ="tiling.buckets",from=Bucket,public,order_by(time))]
+#[worth_query_decl::listing(name ="tiling.buckets",from=Bucket,public,order_by(time))]
 pub struct Buckets;
 
 worth_program! {

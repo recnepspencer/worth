@@ -1,7 +1,7 @@
 use worth_query_decl::lowering::{
     FieldRef, FieldType, Read, WorthEntity, WorthIndex, WorthReadSet, WorthRow,
 };
-use worth_query_decl::{lowering::ReadsField, WorthEntity, WorthReads};
+use worth_query_decl::{lowering::ReadsField, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "billing.account")]
@@ -10,8 +10,7 @@ struct Account {
     credit: u64,
 }
 
-#[derive(WorthReads)]
-#[worth(reads(Account::CREDIT))]
+#[worth_query_decl::settle_inputs(reads(Account::CREDIT))]
 struct Balance;
 
 #[test]
@@ -33,12 +32,10 @@ struct Entry {
     amount: u64,
 }
 
-#[derive(WorthReads)]
-#[worth(reads(Entry::AMOUNT))]
+#[worth_query_decl::settle_inputs(reads(Entry::AMOUNT))]
 struct Amount;
 
-#[derive(WorthReads)]
-#[worth(includes(Amount))]
+#[worth_query_decl::settle_inputs(includes(Amount))]
 struct Amounts;
 
 #[derive(WorthProducer)]
@@ -65,8 +62,7 @@ fn recursive_earlier_outputs_inherit_the_gate_of_a_nested_set_in_either_order() 
     }
 }
 
-#[derive(WorthReads)]
-#[worth(reads_earlier(Entry::AMOUNT))]
+#[worth_query_decl::settle_inputs(reads_earlier(Entry::AMOUNT))]
 struct Previous;
 
 #[derive(WorthProducer)]
@@ -112,8 +108,7 @@ fn probing_a_sensitive_key_protects_a_unit_result() {
 
 #[test]
 fn current_reads_dominate_an_included_prefix_probe_in_either_order() {
-    #[derive(WorthReads)]
-    #[worth(probes_earlier(ByAmount))]
+    #[worth_query_decl::settle_inputs(probes_earlier(ByAmount))]
     struct Prefix;
 
     #[derive(WorthProducer)]

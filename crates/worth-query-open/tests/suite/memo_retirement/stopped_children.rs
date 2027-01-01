@@ -4,7 +4,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Barrier;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::Answer;
 use worth_query_host::{ChargedBytes, ExecutionBudget, ExecutionStop, Work};
@@ -35,8 +35,7 @@ pub enum Meets {
     CancelOutsideScope = 7,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "desk.child", question = Meets, output = i64, reads(Plate::SIZE))]
+#[worth_query_decl::question(name = "desk.child", question = Meets, output = i64,)]
 pub struct Child;
 
 /// A demand of the child, asked for by one parent or by its own parent too.
@@ -48,13 +47,11 @@ pub struct Around {
 }
 
 /// Answers 0 where the demand below it refuses.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "desk.untyped", question = Around, output = i64, uses(Untyped, Child))]
+#[worth_query_decl::question(name = "desk.untyped", question = Around, output = i64, uses(Untyped, Child))]
 pub struct Untyped;
 
 /// The same by a recipe that declares a refusal.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "desk.typed", question = Around, output = i64, refusal = TurnedDown, uses(Typed, Child))]
+#[worth_query_decl::question(name = "desk.typed", question = Around, output = i64, refusal = TurnedDown, uses(Typed, Child))]
 pub struct Typed;
 
 /// Three demands whose runs overlap once.
@@ -72,8 +69,7 @@ pub enum Overlap {
     Charges = 4,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "desk.overlapping", question = Overlap, output = i64, uses(Overlapping))]
+#[worth_query_decl::question(name = "desk.overlapping", question = Overlap, output = i64, uses(Overlapping))]
 pub struct Overlapping;
 
 worth_program! {
@@ -129,10 +125,10 @@ fn child(work: &Work, meets: Meets, hand: &Hand) -> Result<i64, Error> {
     Ok(CHILD)
 }
 
-fn around<W>(c: &Confined<'_, Desk, W>, asked: &Around) -> Result<i64, Demanded<W::Refusal>>
+fn around<W>(c: &Reads<'_, Desk, W>, asked: &Around) -> Result<i64, Demanded<W::Refusal>>
 where
     Desk: Declares<Producer, W>,
-    W: WorthRecipe<Question = Around, Output = i64> + Uses<W> + Uses<Child>,
+    W: QuestionSpec<Question = Around, Output = i64> + Uses<W> + Uses<Child>,
 {
     let (meets, twice) = (asked.meets, false);
     Ok(match asked.twice {
@@ -146,7 +142,7 @@ where
 }
 
 fn overlapping(
-    c: &Confined<'_, Desk, Overlapping>,
+    c: &Reads<'_, Desk, Overlapping>,
     asked: Overlap,
     hand: &Hand,
 ) -> Result<i64, Demanded<NoRefusal>> {

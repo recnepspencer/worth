@@ -6,9 +6,7 @@
 //! front-door `Result` through `?` with their owners' rows.
 
 use worth_query_decl::{BranchProtection, ScopeKey};
-use worth_query_host::{
-    Acted, ApprovalDigest, Error, RefusalKind, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, ApprovalDigest, Error, RefusalKind, Run, Session, MAIN};
 use worth_query_open::FsMedia;
 
 use super::fixture::{

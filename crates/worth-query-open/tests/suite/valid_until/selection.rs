@@ -125,7 +125,7 @@ fn equal_memo_output_cannot_hide_a_new_deadline_or_release_a_late_offer() {
     let (time, home, s) = world();
     let row = quote(&s, 8, None);
     let ran = std::cell::Cell::new(0);
-    let price = |pin: &worth_query_host::PinnedSnapshot<Orders>| {
+    let price = |pin: &worth_query_host::ReadHead<Orders>| {
         let ask = || pin.once::<Price>(row).unwrap();
         let (price, executions) = runs::<_, Price, _>(&home, pin, ask);
         ran.set(ran.get() + executions);

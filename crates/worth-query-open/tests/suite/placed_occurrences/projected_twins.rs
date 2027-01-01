@@ -4,7 +4,6 @@
 //! librarian never learns whose occurrences refused its edit.
 
 use super::*;
-use worth_query_host::SnapshotRead;
 
 /// What a designer sees of its placed occurrence, and of each library row
 /// behind it, in a library keeping `recipe` for both parts.

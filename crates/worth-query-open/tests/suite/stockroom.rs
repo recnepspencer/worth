@@ -20,9 +20,9 @@ use worth_query_decl::lowering::{
 use worth_query_decl::{
     lowering::FieldDecl, lowering::ProgramParts, lowering::References, worth_program, BoundedVec,
     BranchAuthorization, CanonicalF64, EntityRef, Label, ProgramDecl, RebacPolicy, Timestamp,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthProducer, WorthQuery,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthProducer,
 };
-use worth_query_host::{Acted, Home, Run, SnapshotRead};
+use worth_query_host::{Acted, Home, Run};
 use worth_query_open::{RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -72,8 +72,7 @@ use lines::{PickLine, PicksFrom};
 #[worth(name = "stock.titles", on = PickLine, bm25(title))]
 pub struct Titles;
 
-#[derive(WorthQuery)]
-#[worth(name = "stock.lines", from = PickLine, public, order_by(title), select(title), limit = 20)]
+#[worth_query_decl::listing(name = "stock.lines", from = PickLine, public, order_by(title), select(title), limit = 20)]
 pub struct Lines;
 
 #[derive(WorthProducer)]

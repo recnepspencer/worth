@@ -6,7 +6,7 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy, WorthAction,
     WorthApprovalCase, WorthEntity,
 };
-use worth_query_host::Confined;
+use worth_query_host::Reads;
 use worth_query_open::HomeBuilder;
 
 #[derive(WorthEntity)]
@@ -52,7 +52,7 @@ worth_program! {
 
 fn wrong_case_subject(builder: HomeBuilder<Ap>) {
     let _ = builder.bind_case::<Close>(
-        |reads: &Confined<'_, Ap, CloseCase>, _subject: EntityRef<Other>, _action: &Close| {
+        |reads: &Reads<'_, Ap, CloseCase>, _subject: EntityRef<Other>, _action: &Close| {
             Ok(reads.case(CaseRow { value: 1 }))
         },
     );

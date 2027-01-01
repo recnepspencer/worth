@@ -22,7 +22,7 @@ fn a_second_crossing_survives_restoring_the_first_and_reading_an_old_pin() {
     use super::*;
     let (home, editor) = editor_home();
     let ids = parts(&editor, 2);
-    let read = |pin: &PinnedSnapshot<Cad>| {
+    let read = |pin: &ReadHead<Cad>| {
         observed(&home, || {
             pin.once::<PartCount>(Count::SumX(ids.clone())).unwrap()
         })

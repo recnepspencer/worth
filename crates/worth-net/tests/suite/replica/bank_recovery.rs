@@ -8,7 +8,7 @@ use std::{
 };
 use worth_query_decl::{Ability, EntityRef, InlineBytes};
 use worth_query_host::KeyProvider;
-use worth_query_host::{GrantTarget, Run, SnapshotRead, MAIN};
+use worth_query_host::{GrantTarget, Run, MAIN};
 use worth_query_open::DirectoryMode;
 use worth_query_open::{LocalKmsProvider, ManualClock};
 use worth_query_ops::{encode_column, OpsSessionExt};

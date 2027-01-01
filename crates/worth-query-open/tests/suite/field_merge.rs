@@ -3,9 +3,9 @@
 //! differently conflicts.
 
 use worth_query_decl::Ability;
-use worth_query_host::{Acted, Conflict, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Conflict, Run, Session, MAIN};
 use worth_query_ops::MergeDecision;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_query_ops::{OpsSessionBranchesExt, OpsSessionExt};
 
 use super::fixture::{editor_home, principal, Cad, Part, EDITOR};

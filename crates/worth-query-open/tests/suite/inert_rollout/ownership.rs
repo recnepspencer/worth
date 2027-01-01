@@ -7,7 +7,7 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
     SecretField, WorthEntity,
 };
-use worth_query_host::{Home, KmsScope, LandingOutcome, SnapshotRead};
+use worth_query_host::{Home, KmsScope, LandingOutcome};
 use worth_query_open::{CursorKey, HomeConfig, LocalKmsProvider};
 use worth_query_ops::{OpsConflictReviewExt, OpsSessionBranchesExt};
 

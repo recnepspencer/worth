@@ -7,9 +7,7 @@ pub struct Item {
     pub cost: u64,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "shop.quote", reads(Item::COST),
-        memo(Item::COST), question = EntityRef<Item>, output = u64)]
+#[worth_query_decl::question(name = "shop.quote", memo(Item::COST), question = EntityRef<Item>, output = u64)]
 pub struct Quote;
 
 #[derive(WorthEntity)]

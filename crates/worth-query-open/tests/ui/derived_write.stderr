@@ -16,13 +16,13 @@ help: the trait `AuthoredField<AccountFieldTOTAL>` is not implemented for `Accou
    = note: required for `Account` to implement `WritableField<AccountFieldTOTAL, Adjust>`
    = note: required for `AccountFieldTOTAL` to implement `worth_query_host::write::rows::Settable<Account, Adjust>`
 note: required by a bound in `Tx::<'a, P, A>::set`
-  --> crates/worth-query-host/src/write/tx.rs:77:36
+  --> crates/worth-query-host/src/write/tx.rs:75:36
    |
-74 |     pub fn set<E: WorthEntity, T: FieldType>(
+72 |     pub fn set<E: WorthEntity, T: FieldType>(
    |            --- required by a bound in this associated function
 ...
-77 |         field: FieldRef<E, T, impl Settable<E, A>>,
+75 |         field: FieldRef<E, T, impl Settable<E, A>>,
    |                                    ^^^^^^^^^^^^^^ required by this bound in `Tx::<'a, P, A>::set`
-   = note: this error originates in the derive macro `::worth_query_decl::WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the attribute macro `worth_query_decl::entity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 For more information about this error, try `rustc --explain E0277`.

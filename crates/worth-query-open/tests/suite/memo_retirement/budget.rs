@@ -2,7 +2,7 @@
 //! the home is within it.
 
 use super::*;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 fn budgeted(disk: &RamDisk, ran: &Ran, rows: u64) -> Home<Press> {
     ran.open(

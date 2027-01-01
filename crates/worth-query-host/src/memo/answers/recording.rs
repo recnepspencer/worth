@@ -1,9 +1,8 @@
-//! What a recipe reads through: its own declared reads, each recorded as it
-//! is made, and the answers of the questions it declares.
+//! A read records each observation on the request snapshot.
 
 use worth_exec::Work;
 use worth_query_decl::lowering::{
-    AllOpen, ClassChild, FieldId, ReductionDecl, WorthEntity, WorthKey, WorthProjection, WorthRow,
+    AllOpen, ClassChild, FieldId, ReductionDecl, RowSelection, WorthEntity, WorthKey, WorthRow,
 };
 use worth_query_decl::EntityRef;
 use worth_relational::FieldSelection;
@@ -12,24 +11,28 @@ use super::super::PinnedCore;
 use crate::home::Call;
 use crate::{Demanded, Error};
 
-/// The reads of one recipe `W` of program `P` on one snapshot. It reads the
-/// rows, relations and indexes `W` declares, asks the questions `W` declares
-/// it uses, and refuses the rest. A refusal the recipe handles still counts:
-/// nothing that rests on an unreadable input is kept.
-pub struct Confined<'s, P, W> {
-    pub(crate) inner: ConfinedCore<'s>,
+/// A direct function read has no installed producer or declared refusal.
+pub enum FunctionRead {}
+
+/// Read-only access to one snapshot. Direct functions and installed questions
+/// discover rows as they run. An explicit memo ceiling still limits fields.
+/// Approvals retain their declared inputs.
+pub struct Reads<'s, P = (), W = FunctionRead> {
+    pub(crate) inner: Recording<'s>,
     pub(super) program: std::marker::PhantomData<fn(P, W) -> (P, W)>,
 }
 
 #[derive(Clone, Copy)]
-pub struct ConfinedCore<'s> {
+pub struct Recording<'s> {
     pub(super) call: &'s Call<'s>,
     pub(super) snapshot: &'s PinnedCore,
     pub(super) reads: &'s Footprint,
 }
 
 /// The reads one declaration admits.
+#[derive(Default)]
 pub(super) struct Footprint {
+    pub(super) dynamic: bool,
     pub(super) recipe: &'static str,
     pub(super) rows: Vec<&'static str>,
     pub(super) reductions: Vec<ReductionDecl>,
@@ -43,6 +46,7 @@ impl Footprint {
         let inputs = decl.inputs();
         Self {
             recipe: decl.name(),
+            dynamic: decl.is_asked(),
             rows: inputs.rows,
             outputs: inputs.upstream,
             reductions: inputs.reductions,
@@ -51,9 +55,9 @@ impl Footprint {
     }
 }
 
-impl<'a, P, W> Confined<'a, P, W> {
+impl<'a, P, W> Reads<'a, P, W> {
     #[inline]
-    pub(super) fn new(inner: ConfinedCore<'a>) -> Self {
+    pub(super) fn new(inner: Recording<'a>) -> Self {
         Self {
             inner,
             program: std::marker::PhantomData,
@@ -62,11 +66,11 @@ impl<'a, P, W> Confined<'a, P, W> {
 
     /// The same reads, for a domain crate that names only its own part.
     #[inline]
-    pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Confined<'a, M, W>
+    pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Reads<'a, M, W>
     where
         P: worth_query_decl::lowering::Contains<M>,
     {
-        Confined::new(self.inner)
+        Reads::new(self.inner)
     }
 
     /// Lends the work of the request asking this question, for a callback
@@ -74,7 +78,7 @@ impl<'a, P, W> Confined<'a, P, W> {
     /// every one around it, whatever `run` answers.
     pub fn with_work<T, R>(
         &self,
-        run: impl FnOnce(&Confined<'_, P, W>, &Work) -> Result<T, Demanded<R>>,
+        run: impl FnOnce(&Reads<'_, P, W>, &Work) -> Result<T, Demanded<R>>,
     ) -> Result<T, Demanded<R>> {
         let call = self.inner.call;
         call.running().map_err(Demanded::Stopped)?;
@@ -84,7 +88,7 @@ impl<'a, P, W> Confined<'a, P, W> {
     }
 }
 
-impl ConfinedCore<'_> {
+impl Recording<'_> {
     /// Refuses a read of a whole `row` the recipe does not declare, or of
     /// any under a field ceiling.
     pub(super) fn admit(&self, row: &'static str) -> Result<(), Error> {
@@ -99,7 +103,7 @@ impl ConfinedCore<'_> {
     }
 
     pub(super) fn admit_source(&self, row: &'static str, allowed: bool) -> Result<(), Error> {
-        match allowed && self.reads.rows.contains(&row) {
+        match allowed && (self.reads.dynamic || self.reads.rows.contains(&row)) {
             true => Ok(()),
             false => Err(self.outside(row)),
         }
@@ -174,14 +178,14 @@ impl ConfinedCore<'_> {
         })
     }
 
-    pub(crate) fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error> {
+    pub(crate) fn project<M: RowSelection>(&self, id: EntityRef<M::Of>) -> Result<M, Error> {
         self.call.read(|| {
             self.observe_fields(id.id(), M::FIELDS)?;
             self.snapshot.project::<M>(id)
         })
     }
 
-    pub(crate) fn project_many<M: WorthProjection>(
+    pub(crate) fn project_many<M: RowSelection>(
         &self,
         refs: &[EntityRef<M::Of>],
     ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error> {

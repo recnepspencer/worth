@@ -5,10 +5,8 @@
 //! observation is the same whatever principals and grants it may not see.
 
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::{
-    Acted, Grant, GrantTarget, Home, PrincipalStatus, Run, Session, SnapshotRead, MAIN,
-};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_host::{Acted, Grant, GrantTarget, Home, PrincipalStatus, Run, Session, MAIN};
+use worth_query_ops::ReadHeadOpsExt;
 
 use super::fixture::{
     entrant, grant, principal, ram_home, rights_on, Cad, Part, PartsByName, EDITED_ELSEWHERE,

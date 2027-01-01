@@ -12,9 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_decl::{EntityId, Timestamp};
-use worth_query_host::{
-    Acted, Error, Home, Proposal, ProposedWorld, Run, RunKey, Session, SnapshotRead, Stamp,
-};
+use worth_query_host::{Acted, Error, Home, Proposal, ProposedWorld, Run, RunKey, Session, Stamp};
 use worth_query_open::RamDisk;
 
 use super::fixture::{principal, EDITOR};

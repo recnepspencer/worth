@@ -10,7 +10,7 @@ use std::sync::Arc;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthBinaryValue, WorthEntity,
-    WorthIndex, WorthKey, WorthProducer, WorthQuery, WorthScalar,
+    WorthIndex, WorthKey, WorthProducer, WorthScalar,
 };
 use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session, MAIN};
 use worth_query_open::{
@@ -92,8 +92,7 @@ pub struct PartSheet {
 #[worth(name = "cad.cuts_by_name", on = WrapCutFeature, ordered(name))]
 pub struct CutsByName;
 
-#[derive(WorthQuery)]
-#[worth(name = "cad.quotes", from = Quote, public, order_by(name))]
+#[worth_query_decl::listing(name = "cad.quotes", from = Quote, public, order_by(name))]
 pub struct Quotes;
 
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
@@ -107,8 +106,7 @@ pub struct CutShell {
     pub faces: u32,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "cad.cut_shells", from = CutShell, public, order_by(faces))]
+#[worth_query_decl::listing(name = "cad.cut_shells", from = CutShell, public, order_by(faces))]
 pub struct CutShells;
 
 #[derive(WorthProducer)]

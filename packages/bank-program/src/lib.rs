@@ -2,24 +2,22 @@
 #![forbid(unsafe_code)]
 use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, SecretField, WorthBinaryValue, WorthEffect,
-    WorthEntity, WorthQuery,
+    WorthEntity,
 };
 pub use worth_query_decl::{BoundedString, EntityRef, Label};
-use worth_query_host::{Draft, Error, StagedBlobId, Tick, TickSpan};
+use worth_query_host::{Answer, Draft, Error, Reads, StagedBlobId, Tick, TickSpan};
 use worth_query_ops::{MissedTicks, OpsDraftExt, Temporal};
 
 /// A clerk can work on accounts while sensitive columns stay withheld.
 #[worth_query_decl::role(name = "bank.clerk", main(Enter, Commit), Account(Read, Write))]
 pub struct Clerk;
 
-#[derive(WorthEntity)]
-#[worth(name = "bank.customer", edits(insert), structural)]
+#[worth_query_decl::entity(name = "bank.customer", edits(insert), structural)]
 pub struct Customer {
     pub number: i64,
 }
 
-#[derive(WorthEntity)]
-#[worth(
+#[worth_query_decl::entity(
     name = "bank.account",
     edits(insert, delete, set(balance, note, tax, region))
 )]
@@ -31,6 +29,11 @@ pub struct Account {
     pub note: i64,
     #[worth(sensitive)]
     pub tax: i64,
+}
+
+#[worth_query_host::read(name = "bank.account_balance")]
+pub fn account_balance(r: &Reads, account: EntityRef<Account>) -> Answer<i64> {
+    r.at(account).balance()
 }
 
 #[derive(worth_query_decl::WorthRelation)]
@@ -154,12 +157,10 @@ pub fn run_rates(d: &mut Draft<'_, Bank, RunRates>, hook: &RatesHook) -> Result<
     Ok(())
 }
 
-#[derive(WorthQuery)]
-#[worth(name="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
+#[worth_query_decl::listing(name="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
 pub struct Board;
 
-#[derive(WorthQuery)]
-#[worth(name="bank.minimum",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
+#[worth_query_decl::listing(name="bank.minimum",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
 pub struct Minimum {
     #[worth(on=balance,cmp=">=")]
     pub amount: i64,
@@ -200,8 +201,7 @@ pub struct Statement {
     pub detail: Label<16384>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name="bank.statements",from=Statement,public,limit=2)]
+#[worth_query_decl::listing(name="bank.statements",from=Statement,public,limit=2)]
 pub struct Statements;
 
 #[worth_query_host::action(name = "bank.print", writes(Statement))]

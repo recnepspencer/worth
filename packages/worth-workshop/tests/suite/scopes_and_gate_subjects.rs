@@ -4,7 +4,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, Landing, RebacPolicy, ScopeKey, ScopeRows,
     Timestamp, Violation, WorthBranch, WorthEntity, WorthKey, WorthPolicy,
 };
-use worth_query_host::{Draft, Error, Home, HomeId, Run, SnapshotRead};
+use worth_query_host::{Draft, Error, Home, HomeId, Run};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]

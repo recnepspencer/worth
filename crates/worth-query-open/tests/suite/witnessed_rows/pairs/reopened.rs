@@ -56,8 +56,7 @@ mod undeclared {
 /// The same join under another clearance.
 mod wider {
     use super::*;
-    #[derive(worth_query_decl::WorthReads)]
-    #[worth(reads(Block::COST))]
+    #[worth_query_decl::settle_inputs(reads(Block::COST))]
     pub struct FindNearDetail;
 
     #[derive(WorthPairProducer)]

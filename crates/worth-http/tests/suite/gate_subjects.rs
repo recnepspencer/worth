@@ -9,7 +9,7 @@ use worth_query_decl::lowering::WorthGate;
 use worth_query_decl::{
     BoundedString, BoundedVec, BranchProtection, EntityRef, Landing, Scope, ScopeRows, Violation,
 };
-use worth_query_host::{Run, SnapshotRead, MAIN};
+use worth_query_host::{Run, MAIN};
 
 pub struct Number<const EARLY: bool>;
 

@@ -2,7 +2,7 @@
 //! commits each edit.
 use super::*;
 use crate::suite::fixture::{principal, OWNER};
-use worth_query_host::{Acted, Committed, Error, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Committed, Error, Run, Session};
 
 /// An edit of one member, or the member's removal.
 pub(super) enum Edit<'a> {
@@ -123,7 +123,7 @@ impl Rig {
         key_of: fn(Q::From) -> String,
     ) -> EntityRef<Q::From>
     where
-        Q: WorthQuery,
+        Q: PageSpec,
         Q::From: AllOpen,
         Rigging: Declares<Query, Q> + Declares<Entity, Q::From>,
     {

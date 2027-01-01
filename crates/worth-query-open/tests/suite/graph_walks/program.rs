@@ -4,10 +4,10 @@
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
-    WorthBinaryValue, WorthEntity, WorthProjection,
+    WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::SnapshotRead;
-use worth_query_host::{Acted, Confined, Draft, Error, GrantTarget, Home, Run, Session};
+
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Reads, Run, Session};
 use worth_query_open::{HomeBuilder, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
@@ -470,8 +470,7 @@ pub enum Around {
     Named(EntityRef<Tag>, EntityRef<Tag>) = 8,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "graph.degree", question = Around, output = u64, reads(Node::LABEL, Tag::NAME), outgoing(Link), memo = none)]
+#[worth_query_decl::question(name = "graph.degree", question = Around, output = u64, outgoing(Link),)]
 pub struct Degree;
 
 /// The nodes linked with one node either way, published as another's label.
@@ -482,14 +481,12 @@ pub struct Publishing {
     pub shown: EntityRef<Node>,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "graph.neighbours", question = Publishing, publishes = Node::LABEL, output = u64, reads(Node::LABEL), outgoing(Link))]
+#[worth_query_decl::question(name = "graph.neighbours", question = Publishing, publishes = Node::LABEL, output = u64, outgoing(Link))]
 pub struct Neighbours;
 
 /// The length of the label a node's first link leads to, and one more where
 /// it has others.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "graph.label_length", question = EntityRef<Node>, output = u64, memo(Node::LABEL, Node::WEIGHT), reads(Node::{LABEL, WEIGHT}), outgoing(Link))]
+#[worth_query_decl::question(name = "graph.label_length", question = EntityRef<Node>, output = u64, memo(Node::LABEL, Node::WEIGHT), outgoing(Link))]
 pub struct LabelLength;
 
 worth_program! {
@@ -515,13 +512,13 @@ worth_program! {
 pub const HIDDEN: ScopeKey = ScopeKey::__from_raw_storage(1);
 
 /// The labels of nodes, read through an edge.
-#[derive(Debug, Eq, PartialEq, WorthProjection)]
-#[worth(of = Node)]
+#[worth_query_decl::view(of = Node)]
+#[derive(Debug, Eq, PartialEq)]
 pub struct Label {
     pub label: BoundedString<16>,
 }
 
-fn both<W>(c: &Confined<'_, Graph, W>, node: EntityRef<Node>) -> Result<u64, Error> {
+fn both<W>(c: &Reads<'_, Graph, W>, node: EntityRef<Node>) -> Result<u64, Error> {
     let out = c.neighbors_many::<Link, Label>(&[node], 5)?;
     let incoming = c.neighbors_in_many::<Link, Label>(&[node], 5)?;
     Ok(count(

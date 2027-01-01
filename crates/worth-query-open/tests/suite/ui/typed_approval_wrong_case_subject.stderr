@@ -3,11 +3,11 @@ error[E0631]: type mismatch in closure arguments
    |
 54 |     let _ = builder.bind_case::<Close>(
    |                     ^^^^^^^^^ expected due to this
-55 |         |reads: &Confined<'_, Ap, CloseCase>, _subject: EntityRef<Other>, _action: &Close| {
-   |         ---------------------------------------------------------------------------------- found signature defined here
+55 |         |reads: &Reads<'_, Ap, CloseCase>, _subject: EntityRef<Other>, _action: &Close| {
+   |         ------------------------------------------------------------------------------- found signature defined here
    |
-   = note: expected closure signature `for<'a, 'b, 'read> fn(&'a Confined<'read, Ap, CloseCase>, EntityRef<Book>, &'b Close) -> _`
-              found closure signature `fn(&Confined<'_, Ap, CloseCase>, EntityRef<Other>, &Close) -> _`
+   = note: expected closure signature `for<'a, 'b, 'read> fn(&'a Reads<'read, Ap, CloseCase>, EntityRef<Book>, &'b Close) -> _`
+              found closure signature `fn(&Reads<'_, Ap, CloseCase>, EntityRef<Other>, &Close) -> _`
 note: required by a bound in `worth_query_open::builder::registrations::<impl HomeBuilder<P>>::bind_case`
   --> src/builder/registrations.rs
    |
@@ -16,7 +16,7 @@ note: required by a bound in `worth_query_open::builder::registrations::<impl Ho
    |           mut self,
    |           produce: impl for<'read> Fn(
    |  _______________________^
-   | |                 &Confined<'read, P, A::Case>,
+   | |                 &Reads<'read, P, A::Case>,
    | |                 EntityRef<<A::Case as WorthApprovalCase>::Subject>,
    | |                 &A,
 ...  |

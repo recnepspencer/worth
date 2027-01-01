@@ -10,7 +10,7 @@ use worth_store::{BlobId, BlobReader};
 use worth_value::Value;
 
 use super::Session;
-use crate::{write::Repeat, Acted, Error, SnapshotRead};
+use crate::{write::Repeat, Acted, Error};
 
 /// A principal-bound resumable blob upload.
 pub struct BlobUpload(worth_home::BlobUpload);
@@ -122,7 +122,7 @@ impl<P: ProgramScope> Session<P> {
     }
 
     /// Opens the attachment at a fresh session head. For a row selected
-    /// earlier, use [`crate::SnapshotRead::open_blob`] on the selecting snapshot.
+    /// earlier, use [`crate::ReadHead::open_blob`] on the selecting snapshot.
     pub fn open_blob<E: WorthEntity + WorthRow, F: BlobSlot, I>(
         &self,
         id: EntityRef<E>,

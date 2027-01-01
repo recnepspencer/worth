@@ -6,7 +6,7 @@ use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity,
 };
-use worth_query_host::{Acted, Run, SnapshotRead};
+use worth_query_host::{Acted, Run};
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
 
 use super::fixture::{clock, principal, text, EDITOR, HOME, VIEWER};

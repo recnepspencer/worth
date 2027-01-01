@@ -7,12 +7,12 @@ use super::{
     EDITOR, VIEWER,
 };
 use worth_query_decl::Ability;
-use worth_query_host::{GrantTarget, PinnedSnapshot, SnapshotRead};
+use worth_query_host::{GrantTarget, ReadHead};
 use worth_query_open::FsMedia;
 use worth_query_ops::OpsReadExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
-fn drawing(pin: &PinnedSnapshot<Cad>, vault: EntityRef<Vault>) -> Vec<u8> {
+fn drawing(pin: &ReadHead<Cad>, vault: EntityRef<Vault>) -> Vec<u8> {
     bytes(pin.open_blob(vault, Vault::DRAWING).unwrap().unwrap())
 }
 

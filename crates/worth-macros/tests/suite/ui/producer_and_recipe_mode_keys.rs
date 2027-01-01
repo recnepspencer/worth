@@ -2,8 +2,10 @@
 #[worth(name = "acme.settled", subject = Order, question = Ask, output = u64)]
 pub struct SettledWithQuestion;
 
-#[derive(worth_macros::WorthRecipe)]
-#[worth(name = "acme.recipe", question = Ask, subject = Order, output = u64)]
+#[worth_macros::question(name = "acme.recipe", question = Ask, subject = Order, output = u64)]
 pub struct RecipeWithSubject;
+
+#[worth_macros::read(name = "acme.item", reads(Order::NUMBER))]
+pub fn item(r: &Reads) -> Answer<u64> { Ok(0) }
 
 fn main() {}

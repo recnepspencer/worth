@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Home, Session, SnapshotRead, StagedBlobId};
+use worth_query_host::{Home, Session, StagedBlobId};
 use worth_query_open::DirectoryMode::{CreateOnly, ExistingOnly};
 
 use super::super::directory_open::in_directory;

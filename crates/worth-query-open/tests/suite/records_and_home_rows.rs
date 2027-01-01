@@ -4,7 +4,7 @@
 //! row keeps the home entity it names alive.
 
 use worth_query_decl::{lowering::DisclosedField, Ability, PurposeId, Rights};
-use worth_query_host::{Acted, Grant, GrantTarget, Run, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Grant, GrantTarget, Run, MAIN};
 use worth_query_ops::OpsSessionExt;
 
 use super::fixture::{

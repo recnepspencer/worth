@@ -301,7 +301,7 @@ pub enum QueryParam {
 
 /// A query type; its fields are the query's parameters.
 // v2-guard: law-trait
-pub trait WorthQuery: 'static {
+pub trait PageSpec: 'static {
     type From: WorthEntity;
     const QUERY: QueryDecl;
 

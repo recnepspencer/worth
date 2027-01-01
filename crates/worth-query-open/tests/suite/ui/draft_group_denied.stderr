@@ -35,7 +35,7 @@ note: required by a bound in `staged_total`
    |     fn staged_total<R: WorthReduction>(
    |        ------------ required by a bound in this associated function
 ...
-   |         P: Declares<Reduction, R>,
+   |         P: Declares<Reduction, R>;
    |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `OpsDraftAdvancedExt::staged_total`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
@@ -58,7 +58,7 @@ note: required by a bound in `staged_total`
    |     fn staged_total<R: WorthReduction>(
    |        ------------ required by a bound in this associated function
 ...
-   |         P: Declares<Reduction, R>,
+   |         P: Declares<Reduction, R>;
    |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `OpsDraftAdvancedExt::staged_total`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 

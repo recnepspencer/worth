@@ -19,11 +19,9 @@ use worth_jobs::{
 use worth_query_decl::lowering::WorthEffect;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, PurposeId, RebacPolicy, Rights,
-    ScopeKey, Timestamp, WorthBinaryValue, WorthEntity, WorthQuery,
+    ScopeKey, Timestamp, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{
-    BranchId, Draft, Grant, GrantTarget, Home, HomeId, KmsScope, SnapshotRead, MAIN,
-};
+use worth_query_host::{BranchId, Draft, Grant, GrantTarget, Home, HomeId, KmsScope, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::HomeWorker;
 use worth_value::{MasterKey, SecretBinding};

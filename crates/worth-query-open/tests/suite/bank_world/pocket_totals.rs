@@ -9,7 +9,7 @@ use super::sub_accounts::reader_of;
 use crate::suite::bank_world::program::Memos;
 use crate::suite::bank_world::program::Pockets;
 use worth_query_decl::EntityRef;
-use worth_query_host::{GrantTarget, Home, PinnedSnapshot, Session, SnapshotRead};
+use worth_query_host::{GrantTarget, Home, ReadHead, Session};
 
 pub(super) fn opened() -> (Home<Bank>, Session<Bank>, EntityRef<Account>) {
     let home = home();
@@ -43,11 +43,7 @@ pub(super) fn add(
     .allocations[0]
 }
 
-pub(super) fn pair(
-    pin: &PinnedSnapshot<Bank>,
-    owner: EntityRef<Account>,
-    bucket: i64,
-) -> (u64, i128) {
+pub(super) fn pair(pin: &ReadHead<Bank>, owner: EntityRef<Account>, bucket: i64) -> (u64, i128) {
     let result = pin
         .reduction::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(
             owner,
@@ -59,7 +55,7 @@ pub(super) fn pair(
     };
     sum.total().unwrap()
 }
-fn stale(pin: &PinnedSnapshot<Bank>, owner: EntityRef<Account>) {
+fn stale(pin: &ReadHead<Bank>, owner: EntityRef<Account>) {
     assert!(
         matches!(pin.reduction::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(owner,(7,))).map_err(worth_query_runtime::error_into_inner),Err(worth_query_runtime::ErrorInner::SnapshotStale{commit}) if commit==pin.commit())
     );

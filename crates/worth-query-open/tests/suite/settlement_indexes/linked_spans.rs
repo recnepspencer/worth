@@ -1,6 +1,5 @@
 //! Only the booking has producers. Its linked span has no index of its own.
 use super::*;
-use worth_query_host::SnapshotRead;
 
 #[derive(worth_query_decl::WorthRelation)]
 #[worth(name="timetable.has_span",from=Booking,to=Span)]

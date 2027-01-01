@@ -2,7 +2,7 @@
 
 use worth_id::{Derivation, Domain};
 use worth_query_decl::EntityId;
-use worth_query_host::{NameSelection, ResolvedName, Side, SnapshotRead, MAIN};
+use worth_query_host::{NameSelection, ResolvedName, Side, MAIN};
 use worth_query_open::RamDisk;
 use worth_query_ops::OpsReadExt;
 

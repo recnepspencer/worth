@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsCommittedExt;
 
 mod descendants;
@@ -351,7 +351,7 @@ fn single_edit(n: u64) -> Result<(), Error> {
     let markers = || {
         s.pin()
             .unwrap()
-            .query_with(Markers, worth_query_host::QueryOptions::All)
+            .query_all(Markers)
             .unwrap()
             .rows()
             .iter()

@@ -201,8 +201,6 @@ fn restoring_a_bound_chain_is_independent_of_source_order() -> Test {
 
 #[test]
 fn keeping_an_edited_stop_does_not_revive_its_deleted_transfer_destination() -> Test {
-    use worth_query_host::SnapshotRead;
-
     let (s, [_, b, c]) = route(true)?;
     s.act(Run::fresh(Route {
         ops: worth_query_decl::BoundedVec::new(vec![RouteOp::RelateTransfer { from: b, to: c }])

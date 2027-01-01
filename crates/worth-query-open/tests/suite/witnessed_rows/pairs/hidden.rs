@@ -3,7 +3,7 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use worth_query_ops::OpsSessionExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 /// What the reader is told of `ids` now, with its posture's movement and the
 /// wakes since the last look.

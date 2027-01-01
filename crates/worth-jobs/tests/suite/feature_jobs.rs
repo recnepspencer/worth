@@ -9,7 +9,7 @@ use worth_jobs::{
 };
 use worth_query_decl::lowering::{Declares, Effect};
 use worth_query_decl::{Ability, BranchProtection, InlineBytes, Rights};
-use worth_query_host::{BranchId, Grant, GrantTarget, SnapshotRead, MAIN};
+use worth_query_host::{BranchId, Grant, GrantTarget, MAIN};
 
 fn lease(s: &Staging, branch: BranchId) -> Test<SignedJobLease> {
     lease_of::<Render>(s, branch)

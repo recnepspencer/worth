@@ -19,7 +19,7 @@ use worth_jobs::{
     PluginHost, SignedJobLease,
 };
 use worth_query_decl::{Ability, BoundedString, EntityId, Rights, ScopeKey};
-use worth_query_host::{BranchId, Grant, GrantTarget, Home, HomeId, SnapshotRead, Standing, MAIN};
+use worth_query_host::{BranchId, Grant, GrantTarget, Home, HomeId, Standing, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::HomeWorker;
 use worth_workshop::{ErpAck, PRICE_INTAKES, SYNC_LEASE};
@@ -96,10 +96,7 @@ impl Site {
             for row in pin.query(Parcels)?.rows() {
                 labels.push(row.decode()?.label.to_string());
             }
-            for sync in pin
-                .query_with(Syncs, worth_query_host::QueryOptions::All)?
-                .into_rows()
-            {
+            for sync in pin.query_all(Syncs)?.into_rows() {
                 if let Some(Standing::Current { value: found, .. }) = pin.standing(sync.id()?)? {
                     labels.push(found.erp_order.to_string());
                 }

@@ -8,9 +8,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy, ScopeKey,
     WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{
-    Acted, Demanded, Draft, Error, GrantTarget, Home, PinnedSnapshot, Run, Session, SnapshotRead,
-};
+use worth_query_host::{Acted, Demanded, Draft, Error, GrantTarget, Home, ReadHead, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsReadExt;
 
@@ -56,13 +54,11 @@ pub enum Tally {
     TwoHops(Id) = 8,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="parts.total", question=Tally, output=u64, reads(Node::VALUE, Child::PARENT, Vault::LABEL), outgoing(Link), uses(Audit), memo = none)]
+#[worth_query_decl::question(name="parts.total", question=Tally, output=u64, outgoing(Link), uses(Audit),)]
 pub struct Total;
 
-/// A total that may be declined. It names no relation.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="parts.audit", question=Handling, output=u64, refusal=TurnedDown, reads(Node::VALUE), memo = none)]
+/// The audit has an explicit field ceiling, so it cannot inspect the whole node.
+#[worth_query_decl::question(name="parts.audit", question=Handling, output=u64, refusal=TurnedDown, memo(Node::VALUE))]
 pub struct Audit;
 
 /// Links to count, and whether a refusal to is declined or taken for none.
@@ -74,8 +70,7 @@ pub struct Handling {
     pub declines: bool,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="parts.single", question=Tally, output=u64, reads(Node::VALUE), memo = none)]
+#[worth_query_decl::question(name="parts.single", question=Tally, output=u64,)]
 pub struct Single;
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
@@ -375,10 +370,10 @@ fn held(disk: &RamDisk) -> (Home<Parts>, Interlude) {
             })
         })
         .bind_recipe::<Audit>(|c, asked| {
-            let ids = match asked.incoming {
+            let ids = c.get_view(asked.id).and_then(|_| match asked.incoming {
                 true => c.neighbor_ids_in::<Link>(asked.id, 8),
                 false => c.neighbor_ids::<Link>(asked.id, 8),
-            };
+            });
             let ids = match asked.declines {
                 true => ids.map_err(|_| Demanded::Refused(TurnedDown::Because { code: 1 }))?,
                 false => ids.unwrap_or_default(),
@@ -408,7 +403,7 @@ fn edit(s: &Session<Parts>, ops: Vec<BatchOp>) -> EditOut {
 }
 
 /// How often the total of `tally` ran to be saved for `pin`, and its value.
-fn total(home: &Home<Parts>, pin: &PinnedSnapshot<Parts>, tally: &Tally) -> (u64, u64) {
+fn total(home: &Home<Parts>, pin: &ReadHead<Parts>, tally: &Tally) -> (u64, u64) {
     let save = || home.save::<Total>(pin, tally.clone()).unwrap();
     let (value, ran) = runs::<Parts, Total, _>(home, pin, save);
     (ran, value)
@@ -527,7 +522,7 @@ fn disclosed_rows_and_incident_prefixes_match_the_proved_trace_across_reopens() 
 }
 
 #[test]
-fn a_missing_row_is_an_answer_and_an_undeclared_relation_is_refused() {
+fn a_question_records_a_missing_row_and_an_empty_relation() {
     let home = open(&RamDisk::new());
     let reader = principal(&home, "reader", VIEWER);
     let pin = home.session(reader).unwrap().pin().unwrap();
@@ -537,8 +532,9 @@ fn a_missing_row_is_an_answer_and_an_undeclared_relation_is_refused() {
         id,
         incoming: false,
     };
-    let denied = pin.once::<Single>(links);
-    assert!(matches!(denied, Err(ref e) if e.code() == "HOST_OUTSIDE_FOOTPRINT"));
+    let answer = pin.explain::<Single>(&links).unwrap();
+    assert_eq!(answer.value, worth_query_decl::Answer::Answered(0));
+    assert!(answer.explain().iter().any(|read|matches!(read,worth_query_host::RecordedRead::Neighbours{owner,incoming:false,limit:8,..} if *owner==id.id())));
 }
 
 #[test]

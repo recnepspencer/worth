@@ -2,7 +2,6 @@ use super::landings::{beside, landings};
 use super::*;
 use std::collections::BTreeMap;
 use worth_query_host::CommitId;
-use worth_query_host::SnapshotRead;
 
 #[test]
 fn adopting_a_reborn_slot_keeps_its_new_name() {

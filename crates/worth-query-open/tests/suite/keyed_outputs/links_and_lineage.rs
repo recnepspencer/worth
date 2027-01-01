@@ -12,7 +12,7 @@ use crate::suite::fixture::PlanKey;
 use worth_query_decl::{
     ProducerRefusal, Rights, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
 };
-use worth_query_host::{Grant, GrantTarget, NameSelection, ResolvedName, SnapshotRead};
+use worth_query_host::{Grant, GrantTarget, NameSelection, ResolvedName};
 use worth_query_open::NamePlan;
 
 #[derive(WorthEntity)]
@@ -87,8 +87,7 @@ pub struct Side {
 #[worth(name="shipping.names",entity=Package,role=Role,split(Side=Side))]
 pub struct Names;
 
-#[derive(WorthQuery)]
-#[worth(name="shipping.packages",from=Package,public,order_by(part))]
+#[worth_query_decl::listing(name="shipping.packages",from=Package,public,order_by(part))]
 pub struct Packages;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
@@ -181,7 +180,6 @@ pub struct ShipOut {
 #[derive(worth_query_decl::WorthAction)]
 #[worth(
     name = "shipping.edit",
-    reads(Package),
     writes(Account, Order, Manifest, Note, Reserved)
 )]
 pub struct Ship {

@@ -43,12 +43,10 @@ fn a_predicate_too_long_for_its_row_does_not_hide_a_revised_producer() {
     revised_under_a_quote_of(1 << 13);
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "press.render", question = Rendering, output = i64, reads(Plate::SIZE), memo = none)]
+#[worth_query_decl::question(name = "press.render", question = Rendering, output = i64,)]
 pub struct NumericRender;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "press.quote", question = Quoting, output = i64, reads(Plate::SIZE), uses(NumericQuote, NumericRender))]
+#[worth_query_decl::question(name = "press.quote", question = Quoting, output = i64, uses(NumericQuote, NumericRender))]
 pub struct NumericQuote;
 
 impl Measured for i64 {
@@ -68,7 +66,7 @@ fn quoted_through() -> Quoting {
 fn quotes<P, W>(home: &Home<P>, who: EntityId) -> (i64, u64)
 where
     P: worth_query_decl::lowering::ProgramScope + Declares<Producer, W>,
-    W: WorthRecipe<Question = Quoting, Output = i64, Refusal = NoRefusal>,
+    W: QuestionSpec<Question = Quoting, Output = i64, Refusal = NoRefusal>,
 {
     let pin = home.session(who).unwrap().pin().unwrap();
     let save = || home.save::<W>(&pin, quoted_through()).unwrap();

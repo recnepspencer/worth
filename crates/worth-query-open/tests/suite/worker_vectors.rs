@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use worth_query_decl::EntityId;
-use worth_query_host::{Acted, Error, Home, Run, Session, SnapshotRead, Tick};
+use worth_query_host::{Acted, Error, Home, Run, Session, Tick};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{HomeTask, HomeTurn, HomeWork, Temporal};
 

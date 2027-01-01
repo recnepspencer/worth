@@ -1,8 +1,8 @@
 error: labels(Entity::FIELD) requires fields and cannot be combined with targets(...)
- --> tests/suite/ui/label_reader_targets.rs:7:90
+ --> tests/suite/ui/label_reader_targets.rs:6:111
   |
-7 | #[worth(name = "stock.read", question = worth_query_decl::EntityRef<List>, output = u64, labels(List::TITLE), targets(List), reads(Li...
-  |                                                                                          ^^^^^^
+6 | #[worth_query_decl::question(name = "stock.read", question = worth_query_decl::EntityRef<List>, output = u64, labels(List::TITLE), ta...
+  |                                                                                                               ^^^^^^
 
 warning: unused import: `WorthEntity`
  --> tests/suite/ui/label_reader_targets.rs:2:34

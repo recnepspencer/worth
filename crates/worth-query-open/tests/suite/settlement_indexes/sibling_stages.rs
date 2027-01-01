@@ -1,7 +1,7 @@
 //! A booking either supplies a time window or schedules two independent checks.
 //! Each check publishes a segment, then resolves its own event against segments.
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsCommittedExt;
 
 #[derive(WorthEntity)]
@@ -36,11 +36,9 @@ pub struct Inspect;
 #[derive(WorthProducer)]
 #[worth(name="schedule.resolve", subject = Segment, output=Vec<u64>, emits(Marker), rank=Booking::POSITION, owner=Booking::TRACK, reads(Segment::{START, TRACK}), probes(Times, Cover))]
 pub struct Event;
-#[derive(WorthQuery)]
-#[worth(name="schedule.checks",from=Inspection,public,order_by(time))]
+#[worth_query_decl::listing(name="schedule.checks",from=Inspection,public,order_by(time))]
 pub struct Checks;
-#[derive(WorthQuery)]
-#[worth(name="schedule.segments",from=Segment,public,order_by(start))]
+#[worth_query_decl::listing(name="schedule.segments",from=Segment,public,order_by(start))]
 pub struct Segments;
 
 worth_program! {

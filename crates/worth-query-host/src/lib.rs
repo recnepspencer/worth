@@ -1,5 +1,5 @@
 //! The userland runtime front door of WORTH: [`Home`], [`Session`],
-//! [`PinnedSnapshot`], [`Draft`], branches, merges,
+//! [`ReadHead`], [`Draft`], branches, merges,
 //! history trees, keyset-paged queries, live queries, managed compute, and
 //! the opaque 8-byte [`Error`].
 //!
@@ -9,11 +9,10 @@
 //!
 //! ```
 //! use worth_query_decl::{
-//!     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity,
+//!     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, entity,
 //! };
-//! use worth_query_host::{Acted, Draft, Error, Run, Session, SnapshotRead};
-//! #[derive(WorthEntity)]
-//! #[worth(name = "notes.note")]
+//! use worth_query_host::{read, Acted, Answer, Draft, Error, Reads, Run, Session};
+//! #[entity(name = "notes.note")]
 //! pub struct Note {
 //!     pub title: BoundedString<64>,
 //! }
@@ -23,6 +22,10 @@
 //!     title: BoundedString<64>,
 //! ) -> Result<EntityRef<Note>, Error> {
 //!     draft.insert(Note { title })
+//! }
+//! #[read(name = "notes.title")]
+//! pub fn note_title(r: &Reads, note: EntityRef<Note>) -> Answer<BoundedString<64>> {
+//!     r.at(note).title()
 //! }
 //! worth_program! {
 //!     pub struct Notes;
@@ -34,7 +37,7 @@
 //!     let title = BoundedString::new("hello")?;
 //!     let acted: Acted<EntityRef<Note>> = session.act(Run::fresh(WriteNote { title }))?;
 //!     let (id, _receipt) = acted.executed()?;
-//!     let _row = session.pin()?.row(id)?;
+//!     let _title = session.read(NoteTitle { note: id })?;
 //!     Ok(id)
 //! }
 //! ```
@@ -61,9 +64,10 @@ pub use live::{
 };
 pub use query::{Cursor, QueryPage, Ranked};
 pub use read::{
-    ChangeKind, Confined, DisplayQuestion, EdgeChange, Followed, JobEnd, JobStanding, JobTicket,
-    PinnedSnapshot, QueryOptions, ReviewedHead, RowChange, Shown, SnapshotRead, Standing, StandingAnswer, Walk,
-    WorldRead,
+    Answer, ChangeKind, ChildrenOf, CursorAt, CursorEntity, Disclose, DisplayQuestion, EdgeChange,
+    Explained, Followed, JobEnd, JobStanding, JobTicket, OrderedChildren, Read, ReadHead,
+    ReadSource, ReadStop, Reads, Refused, ReviewedHead, RowChange, Shown, Standing, StandingAnswer,
+    Walk, WorldRead,
 };
 pub use session::{
     reveal_intent, Approval, BlobUpload, Conflict, ConflictReview, ConflictSeal, HistoryOperation,
@@ -72,12 +76,13 @@ pub use session::{
 };
 pub use worth_query_decl::__macro::{
     host_action as action, host_admit as admit, host_approval_case as approval_case,
-    host_producer as producer, host_recipe as recipe, host_transition as transition,
+    host_producer as settle, host_question as question, host_transition as transition,
 };
+pub use worth_query_decl::read;
 pub use write::{
-    Acted, ActionPlan, Asked, Batch, Committed, Draft, EditStage, EditView,
-    InstalledAction, InstalledTransition, Proposal, ProposedWorld, RowCursor, Run, RunKey,
-    ScheduledAction, Tx, World,
+    Acted, ActionPlan, Asked, Batch, Committed, Draft, EditStage, EditView, InstalledAction,
+    InstalledTransition, Proposal, ProposedWorld, RowCursor, Run, RunKey, ScheduledAction, Tx,
+    World,
 };
 
 // Curated opaque error & runtime vocabulary (ZERO raw internal engine errors,
@@ -103,9 +108,9 @@ pub use worth_query_runtime::{
 pub use worth_query_runtime::{SignedMergeReceipt, SignedMergeStatus};
 pub use worth_relational::{
     grant_named, ApprovalOutcome, BranchHead, ClassOwner, DerivedChoice, DerivedReport,
-    DurabilityPolicy, EdgeChangeKind, EffectRecord, EntityName, ForkGrantCeiling, LeaseGrant,
-    NameSelection, OfEntity, PersistentName, ProducerDefect, ResolvedName, Side, SplitLabel,
-    StagedBlobId, TraversalLimit, MAIN,
+    DurabilityPolicy, EdgeChangeKind, EffectRecord, EntityName, FieldSelection, ForkGrantCeiling,
+    LeaseGrant, NameSelection, OfEntity, PersistentName, ProducerDefect, RecordedRead,
+    ResolvedName, Side, SplitLabel, StagedBlobId, TraversalLimit, MAIN,
 };
 pub use worth_signal::{Tick, TickSpan};
 pub use worth_store::BlobReader;

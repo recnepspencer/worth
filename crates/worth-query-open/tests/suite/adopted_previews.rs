@@ -9,16 +9,16 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use worth_query_decl::lowering::{
     ApprovalRule, ApprovalTrigger, BranchPolicyDecl, Declares, Entity, NoRefusal, Producer, Query,
-    WorthBranchPolicy, WorthProducer, WorthQuestion, WorthRecipe,
+    QuestionSpec, WorthBranchPolicy, WorthProducer, WorthQuestion,
 };
 use worth_query_decl::{
     lowering::FieldId, lowering::Uses, worth_program, Ability, Answer, BranchAuthorization,
     EntityId, EntityRef, QuorumExpr, RebacPolicy, WorthAction, WorthBinaryValue, WorthBranch,
-    WorthEntity, WorthProgram, WorthQuery,
+    WorthEntity, WorthProgram,
 };
 use worth_query_host::{
-    Acted, BranchId, Confined, Demanded, Error, Home, PinnedSnapshot, Proposal, Run, Session,
-    SnapshotRead, WorldRead, MAIN,
+    Acted, BranchId, Demanded, Error, Home, Proposal, ReadHead, Reads, Run, Session, WorldRead,
+    MAIN,
 };
 use worth_query_open::{HomeBuilder, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::{CausalBudget, DerivedCauseTree, ImpactReport};
@@ -101,20 +101,17 @@ where
     }
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "mill.sided", from = Blank, public, select(side))]
+#[worth_query_decl::listing(name = "mill.sided", from = Blank, public, select(side))]
 pub struct Sided {
     #[worth(on = side)]
     pub side: i64,
 }
 
 /// The area of one blank.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "mill.area", question = EntityRef<Blank>, output = i64, reads(Blank::SIDE), publishes = Blank::AREA)]
+#[worth_query_decl::question(name = "mill.area", question = EntityRef<Blank>, output = i64, publishes = Blank::AREA)]
 pub struct Area;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "mill.area", version = 2, question = EntityRef<Blank>, output = i64, reads(Blank::SIDE), publishes = Blank::AREA)]
+#[worth_query_decl::question(name = "mill.area", version = 2, question = EntityRef<Blank>, output = i64, publishes = Blank::AREA)]
 pub struct RevisedArea;
 
 /// A sum published to the first blank, so its causes can be asked for.
@@ -135,12 +132,10 @@ impl WorthQuestion for Totalled {
     }
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "mill.total", question = Totalled, output = i64, reads(Blank::SIDE), uses(Area, Passes), publishes = Blank::TOTAL)]
+#[worth_query_decl::question(name = "mill.total", question = Totalled, output = i64, uses(Area, Passes), publishes = Blank::TOTAL)]
 pub struct Total;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "mill.total", question = Totalled, output = i64, reads(Blank::SIDE), uses(RevisedArea), publishes = Blank::TOTAL)]
+#[worth_query_decl::question(name = "mill.total", question = Totalled, output = i64, uses(RevisedArea), publishes = Blank::TOTAL)]
 pub struct RevisedTotal;
 
 /// The total of some areas, `declined` once it was worked out.
@@ -158,8 +153,7 @@ impl WorthQuestion for Appraising {
 }
 
 /// A total that may be declined.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "mill.appraise", question = Appraising, output = i64, refusal = TurnedDown, reads(Blank::SIDE), uses(Area), publishes = Blank::TOTAL)]
+#[worth_query_decl::question(name = "mill.appraise", question = Appraising, output = i64, refusal = TurnedDown, uses(Area), publishes = Blank::TOTAL)]
 pub struct Appraise;
 
 #[derive(WorthBinaryValue, worth_query_decl::WorthQuestion)]
@@ -173,8 +167,7 @@ pub enum Passing {
 }
 
 /// Answers what others publish, and publishes nothing.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "mill.pass", question = Passing, output = i64, refusal = TurnedDown, reads(Blank::SIDE), uses(Total, Area))]
+#[worth_query_decl::question(name = "mill.pass", question = Passing, output = i64, refusal = TurnedDown, uses(Total, Area))]
 pub struct Passes;
 
 /// What nobody publishes.
@@ -190,13 +183,11 @@ pub enum Plainly {
     Sided(i64) = 3,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "mill.plain", question = Plainly, output = i64, reads(Blank::SIDE), uses(Plain))]
+#[worth_query_decl::question(name = "mill.plain", question = Plainly, output = i64, uses(Plain))]
 pub struct Plain;
 
 /// The same from a producer that asks another.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "mill.apart", question = Plainly, output = i64, reads(Blank::SIDE), uses(Plain))]
+#[worth_query_decl::question(name = "mill.apart", question = Plainly, output = i64, uses(Plain))]
 pub struct Apart;
 
 pub struct Reviewed;
@@ -240,7 +231,7 @@ where
 {
     fn installed(home: HomeBuilder<Self>, ran: &Ran) -> HomeBuilder<Self>;
     /// The total `pin` shows, saved with all it asks.
-    fn saved(home: &Home<Self>, pin: &PinnedSnapshot<Self>, ids: &[Id]) -> i64;
+    fn saved(home: &Home<Self>, pin: &ReadHead<Self>, ids: &[Id]) -> i64;
 }
 
 macro_rules! mill {
@@ -257,7 +248,7 @@ macro_rules! mill {
                 asked_of_all(home, ran)
             }
 
-            fn saved(home: &Home<Self>, pin: &PinnedSnapshot<Self>, ids: &[Id]) -> i64 {
+            fn saved(home: &Home<Self>, pin: &ReadHead<Self>, ids: &[Id]) -> i64 {
                 home.save::<Total>(pin, Totalled::Areas(ids.to_vec())).unwrap()
             }
         }
@@ -327,7 +318,7 @@ impl Floor for RevisedMill {
             })
     }
 
-    fn saved(home: &Home<Self>, pin: &PinnedSnapshot<Self>, ids: &[Id]) -> i64 {
+    fn saved(home: &Home<Self>, pin: &ReadHead<Self>, ids: &[Id]) -> i64 {
         let total = Totalled::Areas(ids.to_vec());
         home.save::<RevisedTotal>(pin, total).unwrap()
     }
@@ -410,7 +401,7 @@ impl Ran {
 
     fn area<P: Declares<Entity, Blank>, W>(
         &self,
-        c: &Confined<'_, P, W>,
+        c: &Reads<'_, P, W>,
         blank: Id,
     ) -> Result<i64, Error> {
         let side = c.field(blank, Blank::SIDE)?.present().unwrap_or(0);
@@ -419,11 +410,11 @@ impl Ran {
     }
 
     /// The areas of `blanks` summed, each asked of `A` on its own.
-    fn total<P, W, A, R>(&self, c: &Confined<'_, P, W>, blanks: &[Id]) -> Result<i64, Demanded<R>>
+    fn total<P, W, A, R>(&self, c: &Reads<'_, P, W>, blanks: &[Id]) -> Result<i64, Demanded<R>>
     where
         P: WorthProgram + Declares<Producer, A>,
         W: WorthProducer<Refusal = R> + Uses<A>,
-        A: WorthRecipe<Question = Id, Output = i64, Refusal = NoRefusal>,
+        A: QuestionSpec<Question = Id, Output = i64, Refusal = NoRefusal>,
     {
         let mut total = 0;
         for blank in blanks {
@@ -435,7 +426,7 @@ impl Ran {
 
     fn plainly<P, W>(
         &self,
-        c: &Confined<'_, P, W>,
+        c: &Reads<'_, P, W>,
         asked: &Plainly,
     ) -> Result<i64, Demanded<NoRefusal>>
     where
@@ -457,9 +448,7 @@ impl Ran {
             }
             Plainly::Sided(side) => {
                 self.finished(None);
-                c.query_with(Sided { side: *side }, worth_query_host::QueryOptions::All)?
-                    .into_rows()
-                    .len() as i64
+                c.query_all(Sided { side: *side })?.into_rows().len() as i64
             }
         })
     }

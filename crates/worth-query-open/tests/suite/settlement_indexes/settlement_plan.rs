@@ -1,7 +1,7 @@
 //! Through the public Home builder and transaction boundary.
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsCommittedExt;
 
 #[derive(WorthEntity)]
@@ -345,8 +345,7 @@ pub struct Place;
 #[derive(WorthProducer)]
 #[worth(name="plan.assigned", subject = Booking, output=u64, reads(Booking::{POSITION, TRACK}, Track::SUPPORT), outgoing(Assignment))]
 pub struct Assigned;
-#[derive(worth_query_decl::WorthReads)]
-#[worth(outgoing(Assignment))]
+#[worth_query_decl::settle_inputs(outgoing(Assignment))]
 pub struct AttemptClaims;
 type Attempt = crate::suite::Unlisted<AttemptClaims>;
 

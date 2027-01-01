@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::sync::Barrier;
 use worth_query_decl::{Ability, EntityId};
-use worth_query_host::{Acted, Error, GrantTarget, PinnedSnapshot, SnapshotRead};
+use worth_query_host::{Acted, Error, GrantTarget, ReadHead};
 use worth_query_open::IsolatedHome;
 
 fn create(path: &Path) -> (Home<Drive>, EntityId) {
@@ -307,7 +307,7 @@ fn a_held_pin_reads_its_cold_rows_after_checkpoints_replace_them() {
             .unwrap()
             .0
             .docs;
-        let sizes = |pin: &PinnedSnapshot<Drive>| {
+        let sizes = |pin: &ReadHead<Drive>| {
             let sizes = docs.iter().map(|doc| pin.row(*doc).unwrap().size);
             sizes.collect::<BTreeSet<_>>()
         };

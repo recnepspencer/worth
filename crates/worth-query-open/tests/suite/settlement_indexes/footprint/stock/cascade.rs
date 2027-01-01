@@ -2,7 +2,7 @@
 //! order of the authored dependency and the spatial dependency.
 use super::*;
 use std::sync::OnceLock;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsCommittedExt;
 
 fn edit(workers: usize, first: u64) -> ([i64; 3], usize) {

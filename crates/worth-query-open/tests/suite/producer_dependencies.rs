@@ -10,7 +10,7 @@ use crate::suite::one_job::{runs, AskOnce};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Home, Run, SnapshotRead};
+use worth_query_host::{Acted, Home, Run};
 use worth_query_open::{RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -339,6 +339,5 @@ fn a_new_row_disclosed_with_its_scope_leaves_other_readings_cached() {
     }
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "mail.probe", question = EntityRef<Message>, output = u64, reads(Message::SIZE), memo = none)]
+#[worth_query_decl::question(name = "mail.probe", question = EntityRef<Message>, output = u64,)]
 pub struct Probe;

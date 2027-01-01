@@ -1,6 +1,6 @@
 use super::*;
 use worth_query_decl::lowering::WorthQuestion;
-use worth_query_decl::{WorthRecipe, WorthRelation};
+use worth_query_decl::WorthRelation;
 use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
@@ -51,8 +51,7 @@ pub struct Audited {
 
 impl WorthQuestion for Audited {}
 
-#[derive(WorthRecipe)]
-#[worth(name ="stock.price",  question=Priced, output=u64, memo(Bin::PRICE,Bin::AREA), reads(Bin::{PRICE, AREA}), probes(Areas))]
+#[worth_query_decl::question(name ="stock.price",  question=Priced, output=u64, memo(Bin::PRICE,Bin::AREA), probes(Areas))]
 pub struct Price;
 
 #[derive(worth_query_decl::WorthProducer)]
@@ -63,8 +62,7 @@ pub struct Qty;
 #[worth(name ="stock.inventory", subject = Item, output=u64, linked(Located,Bin::COUNT), reads(Item::{SKU, TARE_GRAMS}))]
 pub struct Inventory;
 
-#[derive(WorthRecipe)]
-#[worth(name ="stock.audit",  question=Audited, output=u64, reads(Item::{SKU, TARE_GRAMS}), memo = none)]
+#[worth_query_decl::question(name ="stock.audit",  question=Audited, output=u64,)]
 pub struct Audit;
 
 #[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
@@ -314,8 +312,7 @@ pub(in super::super) fn selection_trace(ops: &[u64], reopen: bool) -> Vec<(u64, 
     trace
 }
 
-#[derive(WorthProjection)]
-#[worth(of = Bin)]
+#[worth_query_decl::view(of = Bin)]
 struct Amount {
     price: u64,
 }

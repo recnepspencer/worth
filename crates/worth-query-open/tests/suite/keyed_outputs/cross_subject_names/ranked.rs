@@ -1,8 +1,7 @@
 //! Ranked subjects settle one rank at a time. A successor may settle
 //! before or after the rack that drops its parent.
 use super::*;
-use worth_query_host::PinnedSnapshot;
-use worth_query_host::SnapshotRead;
+use worth_query_host::ReadHead;
 
 #[derive(WorthEntity)]
 #[worth(name = "storage.rack", disclosed_with = Warehouse)]
@@ -131,7 +130,7 @@ fn racks(plans: [&str; 3]) -> (Home<Racks>, Session<Racks>, Vec<EntityRef<Rack>>
     (home, s, racks)
 }
 
-fn live(pin: &PinnedSnapshot<Racks>) -> Vec<EntityId> {
+fn live(pin: &ReadHead<Racks>) -> Vec<EntityId> {
     let page = pin.query(Parcels).unwrap();
     page.rows().iter().map(|r| r.id().unwrap().id()).collect()
 }

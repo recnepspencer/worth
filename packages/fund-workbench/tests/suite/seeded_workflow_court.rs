@@ -13,7 +13,7 @@ use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
 use worth_jobs::ReadPin;
 use worth_query_decl::{Label, Timestamp};
 use worth_query_host::Whole;
-use worth_query_host::{LandingOutcome, QueryOptions, ReviewTarget, Run, SnapshotRead, Standing};
+use worth_query_host::{LandingOutcome, ReviewTarget, Run, Standing};
 use worth_query_open::MemoBudget;
 use worth_query_ops::{CheckVerdict, OpsReadinessExt};
 
@@ -38,7 +38,7 @@ impl Ledger {
         let net = self.net();
         let pin = s.pin()?;
         let mut actual = BTreeMap::new();
-        for row in pin.query_with(Positions, QueryOptions::All)?.into_rows() {
+        for row in pin.query_all(Positions)?.into_rows() {
             let lot = pin.row(row.id()?)?;
             if lot.desk == m.desk {
                 assert!(actual.insert(lot.number, lot.value_cents).is_none());

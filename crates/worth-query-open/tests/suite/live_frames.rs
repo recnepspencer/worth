@@ -8,7 +8,7 @@
 
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{Acted, Frame, Live, Pace, RowDelta, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Frame, Live, Pace, RowDelta, Run, Session};
 use worth_query_ops::Changes;
 
 use super::fixture::{
@@ -372,7 +372,7 @@ fn supplier_accepts_the_same_frame_across_a_hidden_commit() {
         assert!(offer
             .shown()
             .pin()
-            .query_with(PartsByName, worth_query_host::QueryOptions::All)
+            .query_all(PartsByName)
             .unwrap()
             .rows()
             .is_empty());
@@ -384,7 +384,7 @@ fn supplier_accepts_the_same_frame_across_a_hidden_commit() {
         assert_eq!(shown.head(), &head);
         assert!(shown
             .pin()
-            .query_with(PartsByName, worth_query_host::QueryOptions::All)
+            .query_all(PartsByName)
             .unwrap()
             .into_rows()
             .is_empty());

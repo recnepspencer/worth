@@ -8,7 +8,7 @@
 //! relation, which would hand the target's audience rights on the source.
 
 use worth_query_decl::{worth_program, Ability, BranchAuthorization, RebacPolicy};
-use worth_query_host::{Acted, GrantTarget, Run, SnapshotRead, MAIN};
+use worth_query_host::{Acted, GrantTarget, Run, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::OpsReadExt;
 

@@ -38,12 +38,7 @@ pub enum ChangeKey {
     Pivot = 10,
 }
 
-#[worth_query_host::action(
-    name = "ledger.probe_owned_pred",
-    writes(Book),
-    reads(Entry),
-    probes(Position)
-)]
+#[worth_query_host::action(name = "ledger.probe_owned_pred", writes(Book), probes(Position))]
 pub fn probe_owned_pred(
     d: &mut Draft<'_, Ledger, ProbeOwnedPred>,
     book: EntityRef<Book>,

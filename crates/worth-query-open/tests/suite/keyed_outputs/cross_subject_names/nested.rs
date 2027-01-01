@@ -5,7 +5,7 @@ mod linked_withdrawals;
 
 use super::handoffs::PinsParcel;
 use super::*;
-use worth_query_host::{PinnedSnapshot, SnapshotRead};
+use worth_query_host::ReadHead;
 
 #[derive(WorthEntity)]
 #[worth(name = "storage.case", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]
@@ -23,8 +23,7 @@ pub struct TagsCase;
 #[worth(name = "storage.cases", entity = Case, role = Role, split(Side = Side))]
 pub struct CaseNames;
 
-#[derive(WorthQuery)]
-#[worth(name = "storage.all_cases", from = Case, public, order_by(key))]
+#[worth_query_decl::listing(name = "storage.all_cases", from = Case, public, order_by(key))]
 pub struct AllCases;
 
 #[derive(WorthProducer)]
@@ -103,7 +102,7 @@ fn open_cases() -> Home<Cases> {
 }
 
 /// The only case and the only parcel.
-fn ids(pin: &PinnedSnapshot<Cases>) -> (EntityRef<Case>, EntityRef<Parcel>) {
+fn ids(pin: &ReadHead<Cases>) -> (EntityRef<Case>, EntityRef<Parcel>) {
     let (cases, parcels) = (pin.query(AllCases).unwrap(), pin.query(Parcels).unwrap());
     let ([case], [parcel]) = (cases.rows(), parcels.rows()) else {
         panic!("one case and one parcel");
@@ -112,10 +111,7 @@ fn ids(pin: &PinnedSnapshot<Cases>) -> (EntityRef<Case>, EntityRef<Parcel>) {
 }
 
 /// Both by identity and key, and whether the warehouse tags each.
-fn held(
-    pin: &PinnedSnapshot<Cases>,
-    warehouse: EntityRef<Warehouse>,
-) -> [(EntityId, String, bool); 2] {
+fn held(pin: &ReadHead<Cases>, warehouse: EntityRef<Warehouse>) -> [(EntityId, String, bool); 2] {
     let (case, parcel) = ids(pin);
     let keys = [&pin.row(case).unwrap().key, &pin.row(parcel).unwrap().key];
     let [first, second] = keys.map(|key| key.to_string());

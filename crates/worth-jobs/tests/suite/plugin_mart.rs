@@ -1,7 +1,6 @@
 //! The market plugins sync: what is due, the jobs that ask a plugin to sync
 //! or ship it, and the ERP's status events.
 use std::time::Duration;
-use worth_query_host::SnapshotRead;
 
 use worth_jobs::{
     admit_direct, AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion,
@@ -12,9 +11,9 @@ use worth_jobs::{
 use worth_query_decl::lowering::{Declares, Entity};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, EvidenceRef, PurposeId, RebacPolicy,
-    ScopeKey, WorthBinaryValue, WorthEntity, WorthProgram, WorthQuery,
+    ScopeKey, WorthBinaryValue, WorthEntity, WorthProgram,
 };
-use worth_query_host::{Confined, Draft, HomeId};
+use worth_query_host::{Draft, HomeId, Reads};
 use worth_query_open::HomeBuilder;
 
 pub const HOME: HomeId = HomeId::from_bytes([61; 16]);
@@ -50,14 +49,12 @@ pub struct OrderRef {
     pub order: u64,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "mart.ticketing", question = EntityRef<Due>, output = OrderRef, reads(Due::ORDER),
-        memo(Due::ORDER))]
+#[worth_query_decl::question(name = "mart.ticketing", question = EntityRef<Due>, output = OrderRef, memo(Due::ORDER))]
 pub struct Ticketing;
 
 impl Ticketing {
     fn evaluate<P>(
-        r: &Confined<'_, P, Self>,
+        r: &Reads<'_, P, Self>,
         due: &EntityRef<Due>,
     ) -> Result<
         OrderRef,
@@ -84,8 +81,7 @@ pub struct Filing {
     pub seq: Option<u64>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "mart.filings", from = Filing, ability = Read, order_by(due))]
+#[worth_query_decl::listing(name = "mart.filings", from = Filing, ability = Read, order_by(due))]
 pub struct Filings;
 
 /// `builder` with the market's check of a filing: every sequence will do.
@@ -115,8 +111,7 @@ pub struct Vault {
     pub code: u64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "mart.orders", from = Order, ability = Read, order_by(seq))]
+#[worth_query_decl::listing(name = "mart.orders", from = Order, ability = Read, order_by(seq))]
 pub struct Orders;
 
 #[worth_query_host::action(

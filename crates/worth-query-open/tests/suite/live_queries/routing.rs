@@ -1,7 +1,7 @@
 use super::super::fixture::{config, principal, text, EDITOR};
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
-    SpatialBox, WorthBinaryValue, WorthEntity, WorthIndex, WorthQuery,
+    SpatialBox, WorthBinaryValue, WorthEntity, WorthIndex,
 };
 use worth_query_host::{Acted, Draft, Error, Frame, Home, Pace, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
@@ -19,33 +19,28 @@ pub struct Site {
 #[derive(WorthIndex)]
 #[worth(name = "town.sites", on = Site, spatial(area))]
 pub struct Sites;
-#[derive(WorthQuery)]
-#[worth(name = "town.named", from = Site, public)]
+#[worth_query_decl::listing(name = "town.named", from = Site, public)]
 pub struct Named {
     name: BoundedString<32>,
 }
-#[derive(WorthQuery)]
-#[worth(name = "town.between", from = Site, public)]
+#[worth_query_decl::listing(name = "town.between", from = Site, public)]
 pub struct Between {
     #[worth(on = height, cmp = ">=")]
     low: i64,
     #[worth(on = height, cmp = "<")]
     high: i64,
 }
-#[derive(WorthQuery)]
-#[worth(name = "town.inside", from = Site, public, require_index)]
+#[worth_query_decl::listing(name = "town.inside", from = Site, public, require_index)]
 pub struct Inside {
     #[worth(overlaps)]
     area: SpatialBox<3>,
 }
-#[derive(WorthQuery)]
-#[worth(name = "town.heights", from = Site, public)]
+#[worth_query_decl::listing(name = "town.heights", from = Site, public)]
 pub struct Heights {
     #[worth(on = height, cmp = "in")]
     heights: Vec<i64>,
 }
-#[derive(WorthQuery)]
-#[worth(name = "town.tagged", from = Site, public)]
+#[worth_query_decl::listing(name = "town.tagged", from = Site, public)]
 pub struct Tagged {
     tags: std::collections::BTreeSet<i64>,
 }
@@ -134,7 +129,7 @@ fn insert(editor: &Session<Town>) -> worth_query_decl::EntityRef<Site> {
         .unwrap()
         .0[0]
 }
-fn one_hit<Q: worth_query_decl::lowering::WorthQuery<From = Site>>(query: impl Fn(i32) -> Q)
+fn one_hit<Q: worth_query_decl::lowering::PageSpec<From = Site>>(query: impl Fn(i32) -> Q)
 where
     Town: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Query, Q>,
 {

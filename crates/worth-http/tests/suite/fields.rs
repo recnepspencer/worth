@@ -4,7 +4,7 @@ use worth_http::*;
 use worth_query_decl::AuthChallengePolicy;
 use worth_query_decl::{
     worth_program, Ability, BlobField, BoundedString, BranchAuthorization, EntityId, EntityRef,
-    RebacPolicy, Rights, ScopeKey, SecretField, Timestamp, WorthAction, WorthEntity, WorthQuery,
+    RebacPolicy, Rights, ScopeKey, SecretField, Timestamp, WorthAction, WorthEntity,
 };
 use worth_query_host::{
     BranchId, Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, KmsScope, Run, MAIN,
@@ -57,8 +57,7 @@ fn delete_vault(
     d.delete(vault)
 }
 
-#[derive(WorthQuery)]
-#[worth(name="files.list",from=Vault,public,order_by(number),select(number,pin),limit=10)]
+#[worth_query_decl::listing(name="files.list",from=Vault,public,order_by(number),select(number,pin),limit=10)]
 struct List;
 
 worth_program! {

@@ -4,7 +4,7 @@
 use std::marker::PhantomData;
 
 use worth_query_decl::lowering::{FamilyAnswer, Latest, WorthAction, WorthRow, Writes};
-use worth_query_decl::{lowering::ActionDecl, lowering::ActionWrite, lowering::Reads};
+use worth_query_decl::{lowering::ActionDecl, lowering::ActionWrite};
 
 use crate::WorthJob;
 
@@ -23,7 +23,6 @@ impl<J: WorthJob> WorthAction for SupplyAnswer<J> {
         actor
     }
 }
-impl<J: WorthJob> Reads<J::Answer> for SupplyAnswer<J> {}
 impl<J: WorthJob> Writes<J::Answer> for SupplyAnswer<J> {}
 
 impl<J: WorthJob<Answer: FamilyAnswer>> WorthAction for SupplyFamily<J> {
@@ -37,5 +36,4 @@ impl<J: WorthJob<Answer: FamilyAnswer>> WorthAction for SupplyFamily<J> {
         actor
     }
 }
-impl<J: WorthJob<Answer: FamilyAnswer>> Reads<J::Answer> for SupplyFamily<J> {}
 impl<J: WorthJob<Answer: FamilyAnswer>> Writes<J::Answer> for SupplyFamily<J> {}

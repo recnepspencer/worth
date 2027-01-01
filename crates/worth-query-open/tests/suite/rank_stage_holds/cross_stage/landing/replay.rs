@@ -1,7 +1,7 @@
 //! Replaying edits selects only their writes. A retired birth visible
 //! elsewhere in the source snapshot cannot supply an incoming row.
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsReadExt;
 
 #[test]

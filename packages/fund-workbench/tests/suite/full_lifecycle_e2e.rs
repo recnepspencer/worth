@@ -6,10 +6,8 @@ use fund_workbench::*;
 use worth_jobs::ReadPin;
 use worth_query_decl::{Answer, EntityRef, Label};
 use worth_query_host::{Followed, Whole};
-use worth_query_host::{
-    Home, LandingOutcome, PinnedSnapshot, ReviewTarget, Run, SnapshotRead, Standing,
-};
-use worth_query_ops::{CancellationSource, OpsHome, OpsReadinessExt, PinnedSnapshotOpsExt};
+use worth_query_host::{Home, LandingOutcome, ReadHead, ReviewTarget, Run, Standing};
+use worth_query_ops::{CancellationSource, OpsHome, OpsReadinessExt, ReadHeadOpsExt};
 
 fn consolidate(s: &User, m: &Market, t: EntityRef<Trade>) -> Result {
     let original = lot_name(s, 7)?;
@@ -70,7 +68,7 @@ fn what_if(h: &Home<FundProgram>, s: &User, t: EntityRef<Trade>) -> Result {
     let desk = h.session(s.principal())?;
     desk.branches().switch(fork)?;
     let gesture = stage_trade(&desk, t, 4200)?;
-    let ask = |pin: PinnedSnapshot<FundProgram>| -> Result<u64> {
+    let ask = |pin: ReadHead<FundProgram>| -> Result<u64> {
         let count = || {
             OpsHome::new(h)
                 .diagnostics()

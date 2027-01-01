@@ -10,7 +10,7 @@ use crate::suite::fixture::{principal, OWNER};
 use std::sync::OnceLock;
 use worth_query_decl::lowering::{Action, NoRefusal, Producer, Relation};
 use worth_query_decl::{WorthIndex, WorthProgram};
-use worth_query_host::{Acted, Run, SnapshotRead};
+use worth_query_host::{Acted, Run};
 use worth_query_open::{HomeBuilder, ProducerStop};
 
 #[derive(worth_query_decl::WorthRelation)]

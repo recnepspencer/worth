@@ -1,6 +1,5 @@
 //! Independent row edges survive imports across several wide tables.
 use std::collections::BTreeSet;
-use worth_query_host::SnapshotRead;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthBinaryValue,
@@ -50,8 +49,7 @@ pub enum First {
     Roof(EntityRef<Roof>) = 3,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "ledger.sum", question = First, output = u64, reads(Wall::A, Door::A, Roof::A), memo = none)]
+#[worth_query_decl::question(name = "ledger.sum", question = First, output = u64,)]
 pub struct Sum;
 
 #[worth_query_host::action(name = "ledger.seed_rows", writes(Wall, Door, Roof))]

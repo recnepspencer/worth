@@ -1,4 +1,4 @@
-//! `#[derive(WorthProjection)]`: a typed subset of one entity's fields,
+//! `#[view(...)]`: a typed subset of one entity's fields,
 //! read by its aspects alone. Each projected field names the entity's field
 //! of the same name, either as T or Disclosed<T>.
 
@@ -24,11 +24,17 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     };
     attrs.finish("of = Entity")?;
     let ident = &input.ident;
+    let mut keys = Vec::new();
     let mut positions = Vec::new();
     let mut reads = Vec::new();
     for (at, field) in fields.iter().enumerate() {
         let (name, ty, handle) = (&field.ident, &field.ty, constant(&field.ident));
         let persisted = persisted(&field.ident);
+        keys.push(quote! {
+            impl ::worth_query_decl::lowering::SelectedField<#ty,<#of as ::worth_query_decl::lowering::GroupField<{#of::#handle.position()}>>::Marker> for #ident {
+                fn selected(&self,_: ::worth_query_decl::lowering::FieldRef<#of,#ty,<#of as ::worth_query_decl::lowering::GroupField<{#of::#handle.position()}>>::Marker>)->&#ty{ &self.#name }
+            }
+        });
         positions.push(quote_spanned! {ty.span()=> #of::#handle.index() });
         reads.push(quote! {
             #name: <#ty as ::worth_query_decl::lowering::ProjectionField<
@@ -37,7 +43,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         });
     }
     Ok(quote! {
-        impl ::worth_query_decl::lowering::WorthProjection for #ident {
+        #(#keys)*
+        impl ::worth_query_decl::lowering::RowSelection for #ident {
             type Of = #of;
             const FIELDS: &'static [usize] = &[#(#positions),*];
             fn from_slots(

@@ -3,7 +3,7 @@
 //! action declares no entity, so no entity operation accepts it.
 use worth_query_decl::{worth_program, BranchAuthorization, lowering::DisclosedField, EntityRef, Error, lowering::Openness, RebacPolicy, WorthAction, WorthEntity};
 use worth_query_decl::lowering::{EntityDecl, WorthEntity};
-use worth_query_host::PinnedSnapshot;
+use worth_query_host::ReadHead;
 
 #[derive(WorthEntity)]
 #[worth(name = "fence.posted")]
@@ -38,14 +38,12 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn listed(snapshot: &PinnedSnapshot<Board>, id: EntityRef<Posted>) {
+fn listed(snapshot: &ReadHead<Board>, id: EntityRef<Posted>) {
     let _ = snapshot.view::<Posted>(id);
 }
 
-fn forged(snapshot: &PinnedSnapshot<Board>, id: EntityRef<Note>) {
+fn forged(snapshot: &ReadHead<Board>, id: EntityRef<Note>) {
     let _ = snapshot.view::<Note>(id);
 }
 
 fn main() {}
-
-use worth_query_host::SnapshotRead;

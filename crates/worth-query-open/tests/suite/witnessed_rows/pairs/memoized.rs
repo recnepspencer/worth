@@ -3,7 +3,7 @@
 use super::*;
 use crate::suite::fixture::{observed, Memo};
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 /// Pairs and gaps within a quarter of the first of two blocks that far apart.
 /// Each computation reads `more` empty pages of a block far from both first.

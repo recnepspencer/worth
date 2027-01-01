@@ -156,6 +156,7 @@ mod suite {
     mod named_abilities;
     mod naming_feedback;
     mod native_diagnostics;
+    mod native_reads;
     mod native_writes;
     mod observed_channels;
     mod ordered_demands;

@@ -1,12 +1,12 @@
-use super::{Confined, Error};
+use super::{Error, Reads};
 use crate::read::NeighborBatch;
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
-    Declares, Relation, WorthEntity, WorthProjection, WorthRelation, WorthRow,
+    Declares, Relation, RowSelection, WorthEntity, WorthRelation, WorthRow,
 };
 use worth_query_decl::EntityRef;
 use worth_relational::EdgeDirection;
-impl<P, W> Confined<'_, P, W> {
+impl<P, W> Reads<'_, P, W> {
     /// Outgoing neighbor identities only, without reading any row fields.
     #[inline]
     pub fn neighbor_ids<R: WorthRelation>(
@@ -36,7 +36,7 @@ impl<P, W> Confined<'_, P, W> {
     }
 }
 
-impl super::ConfinedCore<'_> {
+impl super::Recording<'_> {
     /// Adjacency requires the declared relation and both endpoint tables.
     fn admit_relation<R: WorthRelation>(&self) -> Result<(), Error> {
         self.admit_source(R::ROW_NAME, true)?;
@@ -109,7 +109,7 @@ impl super::ConfinedCore<'_> {
         })
     }
 
-    pub(crate) fn batch<R: WorthRelation, S: WorthEntity, M: WorthProjection>(
+    pub(crate) fn batch<R: WorthRelation, S: WorthEntity, M: RowSelection>(
         &self,
         sources: &[EntityRef<S>],
         direction: EdgeDirection,

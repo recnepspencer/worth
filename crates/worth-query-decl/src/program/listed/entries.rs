@@ -5,10 +5,10 @@ use std::any::{type_name, TypeId};
 use super::sealed::Entries;
 use super::{
     AbilitySet, Action, Binding, Branch, Effect, Entity, Fold, Index, Listing, Naming, Observed,
-    PairProducer, PathProducer, Policy, Producer, ProgramParts, Query, Reach, Record, Reduction,
-    Relation, Rule, Seen, Settled, WorthAbilities, WorthAction, WorthBranch, WorthBranchPolicy,
-    WorthEntity, WorthFold, WorthIndex, WorthNamingScheme, WorthObservedChannel, WorthPairProducer,
-    WorthPathProducer, WorthProducer, WorthQuery, WorthReach, WorthRecord, WorthRelation,
+    PageSpec, PairProducer, PathProducer, Policy, Producer, ProgramParts, Query, Reach, Record,
+    Reduction, Relation, Rule, Seen, Settled, WorthAbilities, WorthAction, WorthBranch,
+    WorthBranchPolicy, WorthEntity, WorthFold, WorthIndex, WorthNamingScheme, WorthObservedChannel,
+    WorthPairProducer, WorthPathProducer, WorthProducer, WorthReach, WorthRecord, WorthRelation,
     WorthRule, WorthSettledRow,
 };
 use crate::decl::EffectDecl;
@@ -49,7 +49,7 @@ listed_kinds! {
     Fold: WorthFold, folds, FOLD;
     Reach: WorthReach, reaches, REACH;
     Action: WorthAction, actions, ACTION;
-    Query: WorthQuery, queries, QUERY;
+    Query: PageSpec, queries, QUERY;
     Naming: WorthNamingScheme, naming, SCHEME;
 }
 

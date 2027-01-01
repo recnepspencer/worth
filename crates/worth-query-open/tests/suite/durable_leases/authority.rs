@@ -1,8 +1,7 @@
 //! A lease is a Home row. Only MAIN supplies its authority.
 
-use worth_query_host::SnapshotRead;
 use worth_query_host::MAIN;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use super::super::fixture::org::{OrgOp, Organize, TEAM_B};
 use super::{

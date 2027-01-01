@@ -89,7 +89,7 @@ macro_rules! producers {
                     <Self as ::worth_query_decl::lowering::WorthProducer>::PRODUCER,
                 );
         }
-        impl worth_query_decl::lowering::WorthRecipe for $producer {
+        impl worth_query_decl::lowering::QuestionSpec for $producer {
             type Question = EntityRef<Body>;
         }
         impl WorthProducer for $producer {

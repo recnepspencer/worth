@@ -10,9 +10,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use worth_query_ops::OpsLiveGroupExt;
 
-use worth_query_decl::lowering::WorthQuery;
+use worth_query_decl::lowering::PageSpec;
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{Frame, GroupDelta, Live, Pace, RowDelta, Session, SnapshotRead};
+use worth_query_host::{Frame, GroupDelta, Live, Pace, RowDelta, Session};
 
 use super::super::fixture::{text, SCOPE};
 use super::{
@@ -132,7 +132,7 @@ fn ids(rows: &[EntityRef<Account>]) -> BTreeMap<EntityId, u64> {
 }
 
 /// A live page and the wakes its `on_dirty` delivered.
-fn watched<Q: WorthQuery>(live: Live<Desk, Q>) -> (Live<Desk, Q>, Arc<AtomicU64>) {
+fn watched<Q: PageSpec>(live: Live<Desk, Q>) -> (Live<Desk, Q>, Arc<AtomicU64>) {
     let wakes = Arc::new(AtomicU64::new(0));
     let woken = wakes.clone();
     (live.on_dirty(move || {
@@ -234,11 +234,7 @@ fn production_keeps_tied_rows_and_cursors_in_place_as_the_move_model_proves() {
         let pin = viewer.pin().unwrap();
         for page in [
             pin.query(FirstAccounts).unwrap(),
-            (pin.query_with(
-                FirstAccounts,
-                worth_query_host::QueryOptions::After(before.next().unwrap()),
-            ))
-            .unwrap(),
+            (pin.query_after(FirstAccounts, before.next().unwrap())).unwrap(),
         ] {
             told.push(page.rows().len() as u64);
             told.extend(page.rows().iter().map(|row| id[&row.entity()]));

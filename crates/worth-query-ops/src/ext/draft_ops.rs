@@ -6,10 +6,10 @@ use worth_home::{RecordKey, RecordPage};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
     ActionWritten, AdmitsReader, Declares, Entity, Expiring, FieldRef, FieldType, GroupRef,
-    IdentifiableRelation, Naming, Observed, Reach, Reads, Record, Reduction, Relation, RelationId,
-    SplitsWith, WorthAction, WorthAspect, WorthEntity, WorthGroup, WorthNameDiscriminator,
-    WorthNamingScheme, WorthObservedChannel, WorthPrincipal, WorthReach, WorthRecord,
-    WorthReduction, WorthReferenceGate, WritableField, Writes, WritesField,
+    IdentifiableRelation, Naming, Observed, Reach, Record, Reduction, Relation, RelationId,
+    SplitsWith, WorthAction, WorthAspect, WorthEntity, WorthNameDiscriminator, WorthNamingScheme,
+    WorthObservedChannel, WorthPrincipal, WorthReach, WorthRecord, WorthReduction,
+    WorthReferenceGate, WritableField, Writes, WritesField,
 };
 use worth_query_decl::{EntityRef, NamedRef, PurposeId, Timestamp, WorthProgram};
 use worth_query_host::Error;
@@ -81,8 +81,7 @@ pub trait OpsDraftAdvancedExt<P, A> {
         id: RelationId<R>,
     ) -> Result<Option<(EntityRef<R::From>, EntityRef<R::To>, R)>, Error>
     where
-        P: Declares<Relation, R>,
-        A: Reads<R>;
+        P: Declares<Relation, R>;
 
     fn set_aspect<R: WorthAspect>(
         &mut self,
@@ -111,7 +110,6 @@ pub trait OpsDraftAdvancedExt<P, A> {
     ) -> Result<RecordPage<R>, Error>
     where
         P: Declares<Record, R>,
-        A: Reads<R>,
         R::Access: AdmitsReader<A, R>;
 
     fn staged_total<R: WorthReduction>(
@@ -119,8 +117,7 @@ pub trait OpsDraftAdvancedExt<P, A> {
         at: &GroupRef<R::Group>,
     ) -> Result<SignedTotal, Error>
     where
-        P: Declares<Reduction, R>,
-        A: Reads<<R::Group as WorthGroup>::Row>;
+        P: Declares<Reduction, R>;
 
     fn spend_nonce(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error>
     where
@@ -145,8 +142,7 @@ pub trait OpsDraftAdvancedExt<P, A> {
         row: EntityRef<S::Target>,
     ) -> Result<NamedRef<S>, Error>
     where
-        P: Declares<Naming, S> + Declares<Entity, S::Target>,
-        A: Reads<S::Target>;
+        P: Declares<Naming, S> + Declares<Entity, S::Target>;
 
     fn verify_name(&self, bytes: [u8; 32]) -> Result<EntityName, Error>;
 
@@ -173,7 +169,7 @@ pub trait OpsDraftAdvancedExt<P, A> {
     fn require_fresh<C: WorthObservedChannel>(&mut self, subject: EntityId) -> Result<C, Error>
     where
         P: WorthProgram + Declares<Observed, C>,
-        A: WorthAction + Reads<C>;
+        A: WorthAction;
 
     fn require_principal_key_active(&mut self, key: &[u8]) -> Result<EntityId, Error>;
 
@@ -187,8 +183,7 @@ pub trait OpsDraftAdvancedExt<P, A> {
         to: EntityRef<R::Over>,
     ) -> Result<bool, Error>
     where
-        P: Declares<Reach, R>,
-        A: Reads<R::Over>;
+        P: Declares<Reach, R>;
 
     fn undo_group(&mut self, group: u64);
     fn limit_settlement(&mut self, budget: ExecutionBudget, stop: CancellationToken);
@@ -200,6 +195,5 @@ pub trait OpsDraftAdvancedExt<P, A> {
         expected: Option<T>,
     ) -> Result<(), Error>
     where
-        P: Declares<Entity, E>,
-        A: Reads<E>;
+        P: Declares<Entity, E>;
 }

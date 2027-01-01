@@ -1,7 +1,5 @@
 use worth_http::{ActionCodec, Error, QueryCodec};
-use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity, WorthQuery,
-};
+use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "mount.item")]
@@ -11,8 +9,7 @@ pub struct Item {
     pub token: Option<worth_query_decl::SecretField<i64>>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name="mount.stock",from=Item,public,order_by(count),select(count),limit=5)]
+#[worth_query_decl::listing(name="mount.stock",from=Item,public,order_by(count),select(count),limit=5)]
 pub struct Stock;
 
 #[worth_query_host::action(name = "mount.order", writes(Item))]
@@ -52,8 +49,7 @@ impl ActionCodec<Order> for Json {
     type Output = ();
 }
 
-#[derive(WorthQuery)]
-#[worth(name="mount.audit",from=Item,public,order_by(count),select(count),limit=5)]
+#[worth_query_decl::listing(name="mount.audit",from=Item,public,order_by(count),select(count),limit=5)]
 pub struct Audit;
 
 pub struct OtherCodec;

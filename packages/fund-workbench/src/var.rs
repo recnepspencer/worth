@@ -1,4 +1,5 @@
 //! The calibrated two-factor mandate given to the external risk worker.
+use crate::settlement::risk_stop;
 use crate::{
     verify_var_result, AdmissionError, Book, BookExposure, CovarianceMatrix, ExposureVector,
     FundProgram, MathError, RiskRefusal, VarInput, VarScenarioSlice, VarSpec, VarSummary,
@@ -10,9 +11,9 @@ use worth_jobs::{
 };
 use worth_query_decl::*;
 use worth_query_host::{
-    ChargedBytes, Confined,
+    ChargedBytes,
     Demanded::{self, Refused},
-    Draft, Error, GrantTarget, Run, Session, SnapshotRead, StagedBlobId, Work,
+    Draft, Error, GrantTarget, Reads, Run, Session, StagedBlobId, Work,
 };
 use worth_query_open::{AnswerRejection, UploadedParts};
 use worth_query_ops::{decode_admitted, DecodeBudget};
@@ -26,8 +27,7 @@ pub struct Calibration {
     pub fx_delta_cents: i64,
 }
 
-#[derive(WorthEntity)]
-#[worth(name = "fund.scenario")]
+#[worth_query_decl::entity(name = "fund.scenario")]
 pub struct Scenario {
     #[worth(fk(name = "fund.scenario_book", on_delete = block))]
     pub book: EntityRef<Book>,
@@ -74,26 +74,20 @@ impl Mandate {
     }
 }
 
-#[worth_query_host::recipe(
-    name = "fund.var",
-    reads(Scenario::{BOOK, CALIBRATION, PATHS, BUCKETS, HORIZON, SEED}, Book::DESK)
-)]
+#[worth_query_host::question(name = "fund.var")]
 pub fn var_question(
-    r: &Confined<'_, FundProgram, VarQuestion>,
+    r: &Reads<'_, FundProgram, VarQuestion>,
     id: &EntityRef<Scenario>,
 ) -> Result<Mandate, Demanded<RiskRefusal>> {
     let missing = Refused(RiskRefusal::Missing);
-    let book = r
-        .field(*id, Scenario::BOOK)?
-        .present()
-        .ok_or_else(|| missing.clone())?;
+    let scenario = r.at(*id);
+    let book = scenario.book().map_err(risk_stop)?.reference();
     let exposure = r
         .output::<BookExposure>(book)?
         .ok_or_else(|| missing.clone())?;
-    let source = r
-        .field(*id, Scenario::CALIBRATION)?
-        .present()
-        .flatten()
+    let source = scenario
+        .calibration()
+        .map_err(risk_stop)?
         .ok_or_else(|| missing.clone())?;
     let model = r
         .decode_blob(*id, Scenario::CALIBRATION, 256, |reader| {
@@ -108,26 +102,16 @@ pub fn var_question(
         model,
         source,
         exposure: exposure.net_cents,
-        paths: r
-            .field(*id, Scenario::PATHS)?
-            .present()
-            .ok_or_else(|| missing.clone())?,
-        buckets: r
-            .field(*id, Scenario::BUCKETS)?
-            .present()
-            .ok_or_else(|| missing.clone())?,
-        horizon: r
-            .field(*id, Scenario::HORIZON)?
-            .present()
-            .ok_or_else(|| missing.clone())?,
-        seed: r.field(*id, Scenario::SEED)?.present().ok_or(missing)?,
+        paths: scenario.paths().map_err(risk_stop)?,
+        buckets: scenario.buckets().map_err(risk_stop)?,
+        horizon: scenario.horizon().map_err(risk_stop)?,
+        seed: scenario.seed().map_err(risk_stop)?,
     };
     q.input().map_err(|_| Refused(RiskRefusal::Invalid))?;
     Ok(q)
 }
 
-#[derive(WorthEntity)]
-#[worth(name = "fund.var_run", answers = VarQuestion)]
+#[worth_query_decl::entity(name = "fund.var_run", answers = VarQuestion)]
 pub struct VarRun {
     pub scenario: EntityRef<Scenario>,
     #[worth(evidence)]

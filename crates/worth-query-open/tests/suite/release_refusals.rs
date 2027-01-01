@@ -8,7 +8,7 @@ use crate::suite::one_job::SaveOnce;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use worth_query_ops::OpsSessionExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use worth_id::EntityId;
 use worth_query_decl::Ability;

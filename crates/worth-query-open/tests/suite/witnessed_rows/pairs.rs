@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{
-    Acted, Confined, Draft, Error, GrantTarget, Home, PinnedSnapshot, Run, Session, MAIN,
+    Acted, Draft, Error, GrantTarget, Home, ReadHead, Reads, Run, Session, MAIN,
 };
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::{Gap, SettledPage};
@@ -76,8 +76,7 @@ pub struct Near {
 }
 
 /// The open load may be read again beside the cost it does not disclose.
-#[derive(worth_query_decl::WorthReads)]
-#[worth(reads(Block::COST, Block::LOAD))]
+#[worth_query_decl::settle_inputs(reads(Block::COST, Block::LOAD))]
 pub struct FindNearDetail;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
@@ -157,8 +156,7 @@ impl Finding {
 }
 
 /// Ten for each pair found, and one for each gap.
-#[derive(WorthRecipe)]
-#[worth(name = "floor.found",  question = Finding, output = u64, reads(Near::LEFT), memo = none)]
+#[worth_query_decl::question(name = "floor.found",  question = Finding, output = u64,)]
 pub struct Found;
 
 #[derive(Clone, Default)]
@@ -316,7 +314,7 @@ fn canonical(number: f64) -> CanonicalF64 {
     CanonicalF64::from_f64(number).unwrap()
 }
 
-fn found(c: &Confined<'_, Floor, Found>, asked: &Finding) -> Result<u64, Error> {
+fn found(c: &Reads<'_, Floor, Found>, asked: &Finding) -> Result<u64, Error> {
     if let Some(block) = asked.empty {
         for page in 0..asked.pages {
             let clearance = f64::from(page) * f64::EPSILON;
@@ -507,7 +505,7 @@ fn shown(page: SettledPage<Near>) -> Shown {
     (rows.collect(), gaps)
 }
 
-fn near(pin: &PinnedSnapshot<Floor>, block: EntityRef<Block>) -> Shown {
+fn near(pin: &ReadHead<Floor>, block: EntityRef<Block>) -> Shown {
     shown(
         pin.pairs::<FindNear>(worth_query_ops::PairQuery::Left(block))
             .unwrap(),

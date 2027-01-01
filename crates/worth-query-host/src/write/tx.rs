@@ -5,8 +5,8 @@ use crate::{Error, QueryPage};
 use std::cell::RefCell;
 use worth_query_decl::{
     lowering::{
-        Declares, Entity, FieldRef, FieldType, InsertRow, ProgramScope, Query, Reads, WorthEntity,
-        WorthQuery, Writes,
+        Declares, Entity, FieldRef, FieldType, InsertRow, PageSpec, ProgramScope, Query,
+        WorthEntity, Writes,
     },
     EntityRef,
 };
@@ -51,10 +51,9 @@ impl<'a, P: ProgramScope, A> Tx<'a, P, A> {
         self.draft()?.insert(row)
     }
     /// Materialize the page before releasing the draft to the next write.
-    pub fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error>
+    pub fn query<Q: PageSpec>(&self, query: Q) -> Result<QueryPage<Q::From>, Error>
     where
         P: Declares<Query, Q>,
-        A: Reads<Q::From>,
     {
         self.draft()?.query(query)
     }
@@ -66,7 +65,6 @@ impl<'a, P: ProgramScope, A> Tx<'a, P, A> {
     ) -> Result<Option<T>, Error>
     where
         P: Declares<Entity, E>,
-        A: Reads<E>,
     {
         self.draft()?.read_field(id, field)
     }
@@ -98,9 +96,7 @@ impl<'a, P: ProgramScope, A> Tx<'a, P, A> {
 impl<P: ProgramScope + Declares<Entity, E>, A, E: WorthEntity> RowCursor<'_, '_, P, A, E> {
     /// Read the slot as of this call.
     pub fn get<T: FieldType, I>(self, field: FieldRef<E, T, I>) -> Result<Option<T>, Error>
-    where
-        A: Reads<E>,
-    {
+where {
         self.tx.read_field(self.id, field)
     }
     /// Update this row without invalidating other cursors.

@@ -1,9 +1,10 @@
 //! The same tuple lookup that seals program membership proves each read.
 //! A claimed position alone cannot satisfy a capability bound.
 use super::listed::sealed::Lookup;
+use crate::decl::QuestionSpec;
 use crate::decl::Read;
 use crate::decl::WorthProducer;
-use crate::decl::WorthRecipe;
+
 use crate::decl::WorthSubject;
 use crate::row::WorthRow;
 use std::marker::PhantomData;
@@ -40,7 +41,7 @@ impl<I> HasRead<ReadSlot<I, 5>> for crate::decl::Transition {}
 /// Only a settled producer has a subject: an entity, a group or a
 /// component. The registration door is fixed by its emission list.
 #[diagnostic::on_unimplemented(
-    note = "WorthRecipe declarations belong in recipes:; list only settled producers in producers:"
+    note = "QuestionSpec declarations belong in recipes:; list only settled producers in producers:"
 )]
 // v2-guard: law-trait
 pub trait SettledProducer: WorthProducer + WorthReadSet {
@@ -136,7 +137,7 @@ pub trait __UsedQuestion {
     const READ: Read;
 }
 
-impl<T: WorthRecipe> __UsedQuestion for __Used<T> {
+impl<T: QuestionSpec> __UsedQuestion for __Used<T> {
     const READ: Read = Read::Asks(crate::decl::ProducerRef::of::<T>());
 }
 

@@ -7,12 +7,16 @@
 /// allowed to observe them.
 use worth_query_ops::OpsCommittedExt;
 fn seen(
-    snapshot: &impl worth_query_host::SnapshotRead<Sheets>,
+    snapshot: &impl worth_query_host::ReadSource<Sheets>,
     sheet: worth_query_decl::EntityRef<Sheet>,
 ) -> String {
-    let view = snapshot.view(sheet).map(|view| (view.kind, view.size));
-    let rendering = snapshot.output::<Render>(sheet);
+    let view = snapshot
+        .as_view()
+        .view(sheet)
+        .map(|view| (view.kind, view.size));
+    let rendering = snapshot.as_view().output::<Render>(sheet);
     let drawing = snapshot
+        .as_view()
         .open_blob(sheet, Sheet::DRAWING)
         .map(|reader| reader.map(read_out));
     format!("{view:?} {rendering:?} {drawing:?}")

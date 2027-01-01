@@ -6,7 +6,7 @@ use std::time::Duration;
 use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{Ability, Rights, Timestamp};
-use worth_query_host::{Acted, Error, Grant, GrantTarget, Run, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Error, Grant, GrantTarget, Run, MAIN};
 use worth_query_open::{Clock, ManualClock};
 use worth_value::MonotonicInstant;
 

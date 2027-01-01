@@ -7,9 +7,9 @@ use worth_query_decl::ReductionLeaf;
 use worth_query_decl::{
     lowering::ReductionDecl, worth_program, BranchAuthorization, EntityId, EntityRef,
     ProducerRefusal, ProgramDecl, RebacPolicy, WorthAction, WorthEntity, WorthGroup, WorthKey,
-    WorthProducer, WorthProgram, WorthQuery, WorthReduction,
+    WorthProducer, WorthProgram, WorthReduction,
 };
-use worth_query_host::{Acted, Pace, Run, SnapshotRead};
+use worth_query_host::{Acted, Pace, Run};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
 use worth_query_ops::OpsReadExt;
 
@@ -55,8 +55,7 @@ pub struct Radial;
 #[worth(name="rim.next",from=BoundaryUse,to=BoundaryUse,max_out=1,on_delete=block)]
 pub struct Next;
 
-#[derive(worth_query_decl::WorthReads)]
-#[worth(uses(Uses))]
+#[worth_query_decl::settle_inputs(uses(Uses))]
 pub struct AttemptClaims;
 type Attempt = crate::suite::Unlisted<AttemptClaims>;
 
@@ -79,8 +78,7 @@ pub struct Inspect;
 #[derive(WorthAction)]
 #[worth(name = "rim.make", writes(Definition))]
 pub struct Make {}
-#[derive(WorthQuery)]
-#[worth(name="rim.all",from=BoundaryUse,public,order_by(number),limit=100)]
+#[worth_query_decl::listing(name="rim.all",from=BoundaryUse,public,order_by(number),limit=100)]
 pub struct All;
 #[worth_query_host::action(name = "rim.world.insert_definition", writes(Definition))]
 pub fn insert_definition(

@@ -9,7 +9,7 @@ use worth_query_decl::{
     lowering::DisclosedField, lowering::SecretEnvelope, worth_program, Ability, BoundedString,
     BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthEntity, WorthRecord,
 };
-use worth_query_host::{Acted, Draft, Error, Home, HomeId, KmsScope, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Home, HomeId, KmsScope, Run, Session};
 use worth_query_open::{
     CursorKey, HomeConfig, LocalKmsProvider, RamDisk, RamMedia, RecoveryLimits,
 };
@@ -43,7 +43,7 @@ pub fn put_locker(
     w.put_record(Locker { name, combination })
 }
 
-#[worth_query_host::action(name = "vault.read_locker", reads(Locker), writes(Note))]
+#[worth_query_host::action(name = "vault.read_locker", writes(Note))]
 pub fn read_locker(
     w: &mut Draft<'_, Vaults, ReadLocker>,
     name: BoundedString<8>,

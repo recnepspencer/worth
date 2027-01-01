@@ -13,11 +13,10 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
-    WorthEntity, WorthIndex, WorthProjection, WorthQuery,
+    WorthEntity, WorthIndex,
 };
 use worth_query_host::{
-    Acted, Draft, Error, GrantTarget, Home, InstalledAction, Pace, Run, Session, Side,
-    SnapshotRead, MAIN,
+    Acted, Draft, Error, GrantTarget, Home, InstalledAction, Pace, Run, Session, Side, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::QueryPlan;
@@ -40,8 +39,7 @@ pub struct Item {
 #[worth(name = "twin.links", from = Item, to = Item, cross_context)]
 pub struct Links;
 
-#[derive(WorthProjection)]
-#[worth(of = Item)]
+#[worth_query_decl::view(of = Item)]
 pub struct Ranked {
     pub rank: i64,
 }
@@ -125,22 +123,19 @@ pub struct Codes;
 #[worth(name = "twin.text", on = Item, bm25(body))]
 pub struct Text;
 
-#[derive(WorthQuery)]
-#[worth(name = "twin.in_codes", from = Item, public, order_by(rank = desc, weight), limit = 3)]
+#[worth_query_decl::listing(name = "twin.in_codes", from = Item, public, order_by(rank = desc, weight), limit = 3)]
 pub struct InCodes {
     #[worth(on = code, cmp = "in")]
     pub codes: Vec<i64>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "twin.from_code", from = Item, public, order_by(weight = desc), limit = 2)]
+#[worth_query_decl::listing(name = "twin.from_code", from = Item, public, order_by(weight = desc), limit = 2)]
 pub struct FromCode {
     #[worth(on = code, cmp = ">=")]
     pub least: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "twin.everything", from = Item, public, order_by(risk = desc, rank), limit = 3)]
+#[worth_query_decl::listing(name = "twin.everything", from = Item, public, order_by(risk = desc, rank), limit = 3)]
 pub struct Everything;
 
 worth_program! {

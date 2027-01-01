@@ -2,7 +2,7 @@
 //! through public pins. Only births and splits may introduce new identities.
 use super::*;
 use std::collections::BTreeMap;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsReadExt;
 
 const FIRST: &str = "a<w#1 b<w#2";

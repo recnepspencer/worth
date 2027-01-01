@@ -5,12 +5,12 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, PinnedSnapshot, Run, Session};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, ReadHead, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::CausalBudget;
 
@@ -150,7 +150,7 @@ impl World {
         (answer, self.runs.load(Ordering::SeqCst) - before)
     }
 
-    fn impacts(&self, pin: impl Fn() -> PinnedSnapshot<Press>) -> Vec<Cells> {
+    fn impacts(&self, pin: impl Fn() -> ReadHead<Press>) -> Vec<Cells> {
         let ask = |&plate| pin().impact(plate, Plate::WIDTH, BUDGET).unwrap().derived;
         self.plates.iter().map(ask).collect()
     }
@@ -211,7 +211,7 @@ fn a_revocation_reaches_a_pin_whose_graph_is_already_open() {
         assert_eq!(world.impacts(|| audit.clone()), priced);
         assert_eq!(world.impacts(|| view.clone()), open);
     }
-    let price = |pin: &PinnedSnapshot<Press>| {
+    let price = |pin: &ReadHead<Press>| {
         let cause = pin.why_derived(world.plates[0], Plate::PRICE, BUDGET);
         cause.unwrap().is_some()
     };
@@ -239,8 +239,7 @@ fn a_new_pin_answers_from_its_own_commit() {
         .unwrap()
         .0;
     let after = world.owner.pin().unwrap();
-    let derived =
-        |pin: &PinnedSnapshot<Press>, id| pin.impact(id, Plate::WIDTH, BUDGET).unwrap().derived;
+    let derived = |pin: &ReadHead<Press>, id| pin.impact(id, Plate::WIDTH, BUDGET).unwrap().derived;
     assert!(derived(&after, plate).is_empty());
     assert_eq!(derived(&after, added), affected(&[added], true)[0]);
     assert!(derived(&before, added).is_empty());

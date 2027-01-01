@@ -6,12 +6,10 @@ use fund_workbench::*;
 use std::time::Duration;
 use worth_jobs::Error as JobError;
 use worth_query_decl::{EntityId, EntityRef, SpatialBox, Timestamp};
-use worth_query_host::{
-    Accepted, DisplayChange, DisplayFrame, LiveDisplay, QueryOptions, SnapshotRead, Standing,
-};
+use worth_query_host::{Accepted, DisplayChange, DisplayFrame, LiveDisplay, Standing};
 use worth_query_host::{Disclosed, Whole};
 use worth_query_ops::encode_column;
-use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
+use worth_query_ops::{CancellationSource, ReadHeadOpsExt};
 
 /// Compare WORTH encodings and the actual ledger returned to the caller.
 /// Include a disclosed position so an empty result cannot pass as privacy.
@@ -32,7 +30,7 @@ pub(super) fn observations(s: &User, m: &Market, leaf: EntityRef<Desk>) -> Resul
     ] {
         bytes.extend(n.to_le_bytes());
     }
-    let visible = pin.query_with(Positions, QueryOptions::All)?.into_rows();
+    let visible = pin.query_all(Positions)?.into_rows();
     assert_eq!(visible.len(), 1);
     for row in visible {
         let id = row.id()?;
@@ -256,7 +254,7 @@ fn public_birth(name: &str, alpha: i64, fee: u32) -> Result<(EntityId, [EntityId
         assert_eq!(p.view(leaf)?.alpha_cents, Disclosed::Withheld);
         assert_eq!(p.view(partner)?.management_fee_bps, Disclosed::Withheld);
         assert_eq!(p.row(trade)?.value_cents, 150);
-        let positions = p.query_with(Positions, QueryOptions::All)?.into_rows();
+        let positions = p.query_all(Positions)?.into_rows();
         let [row] = positions.as_slice() else {
             return Err("expected one agency position".into());
         };

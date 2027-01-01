@@ -3,15 +3,14 @@
 //! only once the home's own check admits it.
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use worth_query_host::SnapshotRead;
 
 use super::fixture::{clock, config_at, grant, principal, OWNER, SCOPE, VIEWER};
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, EntityRef, EvidenceRef, ProducerRefusal,
-    RebacPolicy, SpatialBox, Timestamp, WorthEntity, WorthIndex, WorthQuery,
+    RebacPolicy, SpatialBox, Timestamp, WorthEntity, WorthIndex,
 };
 use worth_query_host::{
-    Acted, ChargedBytes, Confined, Draft, Error, GrantTarget, Home, InstalledAction, Run, Session,
+    Acted, ChargedBytes, Draft, Error, GrantTarget, Home, InstalledAction, Reads, Run, Session,
     Standing, Work,
 };
 use worth_query_open::{AnswerRejection, HomeBuilder, RamDisk, RamMedia, UploadedParts};
@@ -31,8 +30,7 @@ pub struct Part {
 #[worth(name = "floor.areas", on = Part, spatial(area))]
 pub struct Areas;
 
-#[derive(WorthQuery)]
-#[worth(name = "floor.parts", from = Part, public, order_by(note), select(note))]
+#[worth_query_decl::listing(name = "floor.parts", from = Part, public, order_by(note), select(note))]
 pub struct Parts;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
@@ -43,23 +41,19 @@ pub enum Refused {
 }
 
 /// What an inspector is told: the part's nominal size.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "floor.size", question = EntityRef<Part>, output = u64, reads(Part::SIZE), memo(Part::SIZE))]
+#[worth_query_decl::question(name = "floor.size", question = EntityRef<Part>, output = u64, memo(Part::SIZE))]
 pub struct Size;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "floor.inspect", uses(Size), question = EntityRef<Part>, output = u64, refusal = Refused,
-        reads(Part::SIZE), memo(Part::SIZE))]
+#[worth_query_decl::question(name = "floor.inspect", uses(Size), question = EntityRef<Part>, output = u64, refusal = Refused,
+        memo(Part::SIZE))]
 pub struct Inspect;
 
 /// How many parts stand near the origin.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "floor.crowd", question = EntityRef<Part>, output = u64, reads(Part::AREA), probes(Areas), memo(Part::AREA))]
+#[worth_query_decl::question(name = "floor.crowd", question = EntityRef<Part>, output = u64, probes(Areas), memo(Part::AREA))]
 pub struct Crowd;
 
 /// How many parts the inspector can see across the entire floor.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "floor.inventory", question = EntityRef<Part>, output = u64, reads(Part::NOTE))]
+#[worth_query_decl::question(name = "floor.inventory", question = EntityRef<Part>, output = u64,)]
 pub struct Inventory;
 
 #[derive(WorthEntity)]
@@ -248,7 +242,7 @@ pub fn answer_fixing(
     d.answer(row, value)
 }
 
-#[worth_query_host::action(name = "floor.rely_inspection", reads(Inspection), writes(Part))]
+#[worth_query_host::action(name = "floor.rely_inspection", writes(Part))]
 pub fn rely_inspection(
     d: &mut Draft<'_, Floor, RelyInspection>,
     row: EntityRef<Inspection>,
@@ -276,7 +270,7 @@ type PartRef = EntityRef<Part>;
 
 impl Size {
     fn evaluate(
-        r: &Confined<'_, Floor, Self>,
+        r: &Reads<'_, Floor, Self>,
         part: &EntityRef<Part>,
     ) -> Result<
         u64,
@@ -292,7 +286,7 @@ impl Size {
 
 impl Crowd {
     fn evaluate(
-        r: &Confined<'_, Floor, Self>,
+        r: &Reads<'_, Floor, Self>,
         _: &EntityRef<Part>,
     ) -> Result<
         u64,
@@ -306,15 +300,13 @@ impl Crowd {
 
 impl Inventory {
     fn evaluate(
-        r: &Confined<'_, Floor, Self>,
+        r: &Reads<'_, Floor, Self>,
         _: &EntityRef<Part>,
     ) -> Result<
         u64,
         worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
     > {
-        Ok(r.query_with(Parts, worth_query_host::QueryOptions::All)?
-            .into_rows()
-            .len() as u64)
+        Ok(r.query_all(Parts)?.into_rows().len() as u64)
     }
 }
 

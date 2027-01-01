@@ -21,11 +21,11 @@ use crate::suite::fixture::Ordinal;
 use worth_query_decl::lowering::WorthProducer;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthBinaryValue,
-    WorthEntity, WorthProducer, WorthQuery,
+    WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Committed, Error, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Committed, Error, Home, Run, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "billing.invoice")]
@@ -54,12 +54,10 @@ pub struct Charge {
     pub invoice: worth_query_decl::EntityRef<Invoice>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "billing.lines", from = Line, public, order_by(number))]
+#[worth_query_decl::listing(name = "billing.lines", from = Line, public, order_by(number))]
 pub struct Lines;
 
-#[derive(WorthQuery)]
-#[worth(name = "billing.charges", from = Charge, public, order_by(total))]
+#[worth_query_decl::listing(name = "billing.charges", from = Charge, public, order_by(total))]
 pub struct Charges;
 
 #[derive(WorthProducer)]
@@ -89,8 +87,7 @@ pub struct Taxed {
     shown_on: EntityRef<Invoice>,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "billing.summary", question = Taxed, publishes = Invoice::REVISION, output = u64, reads(Charge::TOTAL))]
+#[worth_query_decl::question(name = "billing.summary", question = Taxed, publishes = Invoice::REVISION, output = u64,)]
 pub struct Summary;
 
 #[derive(Clone, Copy, Debug, WorthBinaryValue)]

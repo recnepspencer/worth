@@ -1,6 +1,6 @@
 use super::*;
 
-#[worth_query_host::action(as=Rebook,name="fund.rebook",reads(DeskAccount,Desk,Precedes),writes(Trade))]
+#[worth_query_host::action(as=Rebook,name="fund.rebook",writes(Trade))]
 pub fn rebook_in(
     d: &mut Draft<'_, FundProgram, Rebook>,
     trade: EntityRef<Trade>,

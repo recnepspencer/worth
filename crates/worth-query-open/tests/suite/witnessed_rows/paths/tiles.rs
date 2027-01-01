@@ -37,12 +37,10 @@ impl Unresolved {
     }
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "assembly.missing", question = Unresolved, output = u64, reads(PlacedPath::ROOT), memo = none)]
+#[worth_query_decl::question(name = "assembly.missing", question = Unresolved, output = u64,)]
 pub struct Missing;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "assembly.hidden_lines", question = Tile, output = Option<bool>, reads(PlacedPath::ROOT), memo = none)]
+#[worth_query_decl::question(name = "assembly.hidden_lines", question = Tile, output = Option<bool>,)]
 pub struct HiddenLines;
 
 /// The tiles drawn, in order.

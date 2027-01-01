@@ -3,7 +3,7 @@
 use super::claim_transfer::{NewStud, Stud, Studs};
 use super::quint_traces::Observation;
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
@@ -224,8 +224,7 @@ pub struct About;
 #[worth(name="assembly.bookmark",from=Frame,to=Note,on_delete=detach)]
 pub struct Bookmark;
 
-#[derive(WorthQuery)]
-#[worth(name="assembly.notes",from=Note,public,order_by(number))]
+#[worth_query_decl::listing(name="assembly.notes",from=Note,public,order_by(number))]
 pub struct Notes;
 
 #[derive(WorthProducer)]

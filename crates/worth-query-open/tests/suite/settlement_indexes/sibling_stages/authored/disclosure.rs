@@ -5,7 +5,7 @@ use super::*;
 fn review(hidden_count: u64) -> Result<(Vec<u8>, Vec<EntityRef<Task>>), Error> {
     use crate::suite::fixture::{grant, OWNER, VIEWER};
     use worth_query_decl::{Ability, ScopeKey};
-    use worth_query_host::{GrantTarget, SnapshotRead};
+    use worth_query_host::GrantTarget;
     let hidden = ScopeKey::__from_raw_storage(7);
     let runs = Runs::default();
     let home = open_tasks(&RamDisk::new(), runs.clone());

@@ -2,7 +2,7 @@ use fund_workbench::*;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 use worth_query_decl::{EntityRef, Label, SpatialBox, Timestamp};
-use worth_query_host::{ExecutionBudget, Home, HomeId, Run, Session, SnapshotRead};
+use worth_query_host::{ExecutionBudget, Home, HomeId, Run, Session};
 use worth_query_open::{
     BirthKey, CursorKey, FsMedia, HomeBuilder, HomeConfig, ManualClock, MemoBudget, RamDisk,
     RamMedia,
@@ -258,8 +258,7 @@ pub(super) fn reviewed(
     key: u8,
 ) -> Result<EntityRef<RiskSignoff>> {
     use worth_query_host::{
-        Accepted, Acted, DisplayFrame, DisplayQuestion, JobEnd, JobStanding, RunKey, SnapshotRead,
-        Standing,
+        Accepted, Acted, DisplayFrame, DisplayQuestion, JobEnd, JobStanding, RunKey, Standing,
     };
     let signoff = request_signoff(s, period)?;
     let mut screen = s.live_display()?;

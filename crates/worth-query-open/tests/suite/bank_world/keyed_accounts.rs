@@ -4,7 +4,7 @@
 //! about the fields they disagree on.
 
 use worth_query_decl::{Counter, EntityRef};
-use worth_query_host::{Side, SnapshotRead};
+use worth_query_host::Side;
 
 use super::super::fixture::{text, TextKey};
 use super::program::{

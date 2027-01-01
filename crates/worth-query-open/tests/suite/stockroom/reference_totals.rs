@@ -5,7 +5,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ExactSum, RebacPolicy, WorthEntity,
     WorthReduction,
 };
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Run, SnapshotRead, Whole};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Run, Whole};
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -50,8 +50,7 @@ pub fn bill(
     Ok(())
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "sales.quoted", question = EntityRef<Order>, output = Option<i64>, reads(Order::NUMBER), reductions(Total))]
+#[worth_query_decl::question(name = "sales.quoted", question = EntityRef<Order>, output = Option<i64>, reductions(Total))]
 pub struct Quoted;
 
 worth_program! {

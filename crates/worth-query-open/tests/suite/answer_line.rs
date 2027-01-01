@@ -11,12 +11,10 @@ use worth_query_decl::{
     ExactSum, RebacPolicy, ScopeKey, SpatialBox, Timestamp, WorthBinaryValue, WorthEntity,
     WorthFold, WorthIndex, WorthKey,
 };
-use worth_query_host::{
-    Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead, Standing, MAIN,
-};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, Standing, MAIN};
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 use worth_query_ops::CancellationSource;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_query_ops::StandingVerdict;
 use StandingVerdict::{Current, Expired, ForeignLine, Retired};
 
@@ -62,8 +60,7 @@ pub struct Connections {
     pub result: Option<u64>,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "inspection.measure", question = EntityRef<Part>, output = u64, reads(Part::{LENGTH, AREA}), memo(Part::LENGTH, Part::AREA), probes(Nearby))]
+#[worth_query_decl::question(name = "inspection.measure", question = EntityRef<Part>, output = u64, memo(Part::LENGTH, Part::AREA), probes(Nearby))]
 pub struct Measure;
 
 #[derive(WorthEntity)]
@@ -82,8 +79,7 @@ pub struct BatchMeasurement {
     pub result: Option<u64>,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "inspection.batch_length", question = EntityRef<Batch>, output = u64, reads(Batch::COUNT), memo(Batch::COUNT), uses(Measure))]
+#[worth_query_decl::question(name = "inspection.batch_length", question = EntityRef<Batch>, output = u64, memo(Batch::COUNT), uses(Measure))]
 pub struct BatchLength;
 
 /// Reading a relation also observes its ends, so they live apart from the
@@ -108,8 +104,7 @@ impl FoldLaw for Joined {
 }
 
 /// Reads every link, none of which joins a part.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "inspection.links", question = EntityRef<Part>, output = u64, reads(Part::LENGTH), folds(Joined))]
+#[worth_query_decl::question(name = "inspection.links", question = EntityRef<Part>, output = u64, folds(Joined))]
 pub struct Links;
 
 #[derive(Clone, Debug, PartialEq, Eq, WorthBinaryValue)]

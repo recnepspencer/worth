@@ -74,7 +74,7 @@ impl<P: ProgramScope> Batch<P> {
             core,
             resources,
             (branch, reader),
-            (principal, None, None),
+            (principal, None, None, None),
             None,
             Repeat::Fresh,
             &mut |draft: &mut Draft<'_, P, BatchRoot>| {

@@ -9,11 +9,11 @@ use worth_query_decl::lowering::{Action, Declares, Entity, Relation};
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, Hop, PathRule,
     PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthBinaryValue,
-    WorthEntity, WorthProgram, WorthQuery,
+    WorthEntity, WorthProgram,
 };
 use worth_query_host::{
     Acted, CommitId, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, Run, Session,
-    SnapshotRead, MAIN,
+    MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
@@ -40,8 +40,7 @@ pub struct Parent;
 #[worth(name = "s8hist.conflict", from = Node, to = Node)]
 pub struct Conflict;
 
-#[derive(WorthQuery)]
-#[worth(name = "s8hist.all_nodes", from = Node, public, order_by(label))]
+#[worth_query_decl::listing(name = "s8hist.all_nodes", from = Node, public, order_by(label))]
 pub struct AllNodes;
 
 #[derive(Clone, Debug, WorthBinaryValue)]

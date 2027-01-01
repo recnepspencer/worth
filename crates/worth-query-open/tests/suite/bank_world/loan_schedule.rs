@@ -2,9 +2,9 @@
 use crate::suite::fixture::{config, principal, OWNER};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthKey,
-    WorthProducer, WorthQuery,
+    WorthProducer,
 };
-use worth_query_host::{Acted, ApprovalDigest, Home, Run, SnapshotRead, MAIN};
+use worth_query_host::{Acted, ApprovalDigest, Home, Run, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsReadExt;
 
@@ -46,8 +46,7 @@ pub fn issue(
         Loan { months },
     )
 }
-#[derive(WorthQuery)]
-#[worth(name="bank.payments",from=Instalment,public,order_by(month), limit = 1000)]
+#[worth_query_decl::listing(name="bank.payments",from=Instalment,public,order_by(month), limit = 1000)]
 pub struct Payments;
 #[worth_query_host::action(name = "bank.lending.insert_loan", writes(Loan))]
 pub fn insert_loan(

@@ -7,9 +7,7 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
     Rights, WorthEntity,
 };
-use worth_query_host::{
-    Acted, Error, Grant, GrantTarget, HomeId, RefusalKind, Run, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, Error, Grant, GrantTarget, HomeId, RefusalKind, Run, MAIN};
 use worth_query_open::{RamDisk, RamMedia, RolloutPosture};
 
 use super::super::causal_inspection::{Detail, Trace};

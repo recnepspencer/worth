@@ -12,8 +12,7 @@ use worth_jobs::{
 };
 use worth_query_decl::{Ability, EntityId, Rights, Timestamp};
 use worth_query_host::{
-    Grant, GrantTarget, Home, KeyProvider, KmsScope, PinnedSnapshot, Run, SnapshotRead, Standing,
-    MAIN,
+    Grant, GrantTarget, Home, KeyProvider, KmsScope, ReadHead, Run, Standing, MAIN,
 };
 use worth_query_open::{LocalKmsProvider, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::HomeWorker;
@@ -92,19 +91,13 @@ fn binding(scope: &KmsScope) -> worth_value::SecretBinding<'_> {
 
 /// The rows `pinned` shows mirrored: those written, and those a sync
 /// supplied, whether or not its item changed since.
-fn mirrored(pinned: &PinnedSnapshot<Shop>) -> Result<Vec<(u64, u64)>, Unchecked> {
+fn mirrored(pinned: &ReadHead<Shop>) -> Result<Vec<(u64, u64)>, Unchecked> {
     let mut rows = Vec::new();
-    for row in pinned
-        .query_with(Mirrors, worth_query_host::QueryOptions::All)?
-        .into_rows()
-    {
+    for row in pinned.query_all(Mirrors)?.into_rows() {
         let mirror = row.decode()?;
         rows.push((mirror.key, mirror.seq));
     }
-    for row in pinned
-        .query_with(Syncs, worth_query_host::QueryOptions::All)?
-        .into_rows()
-    {
+    for row in pinned.query_all(Syncs)?.into_rows() {
         let synced = match pinned.standing(row.id()?)? {
             Some(Standing::Current { value, .. }) => Some(value),
             Some(Standing::Retired { historical, .. }) => historical,
@@ -292,7 +285,7 @@ impl Shopfront {
     }
 
     /// Mirrored rows and ledger entries, as `session` reads them.
-    fn read(session: Result<worth_query_host::PinnedSnapshot<Shop>, String>) -> Vec<u8> {
+    fn read(session: Result<worth_query_host::ReadHead<Shop>, String>) -> Vec<u8> {
         let pinned = match session {
             Ok(pinned) => pinned,
             Err(refused) => return refused.into_bytes(),

@@ -5,9 +5,9 @@ use crate::suite::lean_vectors::{definition, numbers};
 use worth_query_decl::lowering::{Disclosed, FieldPolicy, Read, WorthProducer};
 use worth_query_decl::{
     lowering::ProducerDecl, lowering::ProgramScope, worth_program, BranchAuthorization,
-    ProgramDecl, RebacPolicy, WorthProducer, WorthReads,
+    ProgramDecl, RebacPolicy, WorthProducer,
 };
-use worth_query_host::{Acted, Run, SnapshotRead};
+use worth_query_host::{Acted, Run};
 use worth_query_open::{RamDisk, RamMedia};
 
 #[worth_query_host::action(name = "bank.hold", writes(Account, Customer, ClearingHub))]
@@ -26,8 +26,7 @@ pub fn hold(
     }
 }
 
-#[derive(WorthReads)]
-#[worth(reads(Account::{AVAILABLE_CREDIT}))]
+#[worth_query_decl::settle_inputs(reads(Account::{AVAILABLE_CREDIT}))]
 pub struct Credit;
 
 #[derive(WorthProducer)]
@@ -82,8 +81,7 @@ fn a_hold_settles_available_credit_beside_a_sealed_pin() {
     );
 }
 
-#[derive(WorthReads)]
-#[worth(reads(Account::TAX_ID))]
+#[worth_query_decl::settle_inputs(reads(Account::TAX_ID))]
 struct Tax;
 
 #[derive(WorthProducer)]

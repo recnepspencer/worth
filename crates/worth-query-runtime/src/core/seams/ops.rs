@@ -7,8 +7,7 @@ use worth_id::{BranchId, CommitId, EntityId};
 
 use worth_query_decl::lowering::{
     Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, RawIndexProbe, ReaderFold,
-    Record, ReleasedFold, Whole, WorthEntity, WorthFold, WorthIndex, WorthRecord,
-    WorthSettledRow,
+    Record, ReleasedFold, Whole, WorthEntity, WorthFold, WorthIndex, WorthRecord, WorthSettledRow,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_relational::{BranchHead, DerivedReport, ExpectedSharingToken, Sharing};

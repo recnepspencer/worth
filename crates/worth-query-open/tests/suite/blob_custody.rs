@@ -8,9 +8,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::time::Duration;
 use worth_query_decl::lowering::{BlobRef, FieldType, Value};
 use worth_query_decl::{BlobField, EntityRef, InlineBytes};
-use worth_query_host::{
-    Acted, Error, Home, Run, RunKey, Session, SnapshotRead, StagedBlobId, MAIN,
-};
+use worth_query_host::{Acted, Error, Home, Run, RunKey, Session, StagedBlobId, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::ReclaimLimits;
 

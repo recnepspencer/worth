@@ -1,7 +1,7 @@
 //! Interleave changes inside the action, after its transaction opened.
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use worth_query_host::{Error, GrantTarget, Run, SnapshotRead};
+use worth_query_host::{Error, GrantTarget, Run};
 use worth_query_ops::ReportStatus;
 use worth_query_ops::{OpsCommittedExt, OpsSessionExt};
 

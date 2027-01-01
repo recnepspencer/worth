@@ -14,8 +14,7 @@ pub struct Seat {
 #[worth(name = "cad.fits", from = Seat, to = Body)]
 pub struct Fits {}
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "cad.clearance", question = worth_query_decl::EntityRef<Seat>, output = i64, reads(Seat::DEPTH, Body::VOLUME))]
+#[worth_query_decl::question(name = "cad.clearance", question = worth_query_decl::EntityRef<Seat>, output = i64,)]
 pub struct Clearance;
 
 pub struct Positive;

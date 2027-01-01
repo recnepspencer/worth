@@ -4,7 +4,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProgramDecl, RebacPolicy, ScopeKey, Timestamp,
     WorthEntity, WorthKey,
 };
-use worth_query_host::{Draft, Error, HomeId, Run, SnapshotRead};
+use worth_query_host::{Draft, Error, HomeId, Run};
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{Direction, OpsReadExt, Watch};
 use worth_workshop::{LineOf, NextLine, PoLine, PurchaseOrder, Workshop};

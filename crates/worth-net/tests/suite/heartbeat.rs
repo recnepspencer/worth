@@ -72,7 +72,7 @@ enum PlaceOut {
     Leased(LeaseGrant),
 }
 
-#[worth_query_host::action(name = "cell.place", reads(Health), writes(Worker, Link))]
+#[worth_query_host::action(name = "cell.place", writes(Worker, Link))]
 fn place(d: &mut Draft<'_, Cell, Place>, op: PlaceOp) -> Result<PlaceOut, HostError> {
     let decode = |b: InlineBytes<16>| -> Result<EntityId, HostError> {
         let raw: [u8; 16] = b

@@ -12,7 +12,7 @@ use std::marker::PhantomData;
 use std::sync::{Arc, Weak};
 
 use worth_id::{CommitId, Derivation, Domain, EntityId, SchemaAspectId, SystemTable};
-use worth_query_decl::lowering::{Declares, Producer, WorthRecipe};
+use worth_query_decl::lowering::{Declares, Producer, QuestionSpec};
 use worth_query_decl::{lowering::ProducerDecl, Answer, ProgramDecl};
 
 use super::dependencies::{self, Compared};
@@ -59,7 +59,7 @@ impl<P> MemoWriter<P> {
     /// jobs answer from what is saved and save nothing themselves.
     /// Refused as closed once the home is dropped or closing, and refused
     /// for a snapshot of another home.
-    pub fn persist_answer<W: WorthRecipe>(
+    pub fn persist_answer<W: QuestionSpec>(
         &self,
         job: &JobContext<'_, P>,
         question: &W::Question,

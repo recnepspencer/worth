@@ -3,14 +3,14 @@
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use worth_query_decl::lowering::{
-    Declares, Index, Probes, RawIndexProbe, WorthEntity, WorthIndex, WorthPairProducer, WorthQuery,
+    Declares, Index, PageSpec, Probes, RawIndexProbe, WorthEntity, WorthIndex, WorthPairProducer,
     WorthRow,
 };
 use worth_query_decl::EntityRef;
 use worth_relational::{FieldSelection, ReadView, RecordedRead as Read, WatchFootprint};
 use worth_value::encode_column;
 
-use super::{Confined, Error, MemoDisclosure, Pinned};
+use super::{Error, MemoDisclosure, Pinned, Reads};
 use crate::disclose::{disclose_fields, DisclosedEntity};
 use crate::query::{self, Matcher, QueryCall, QueryPage, Window};
 use crate::read::{
@@ -25,7 +25,7 @@ pub(super) enum Probe<'a> {
     Query(&'static str, &'a FieldSelection),
 }
 
-impl<P, W> Confined<'_, P, W> {
+impl<P, W> Reads<'_, P, W> {
     /// Probe declared index `I` within `W`'s declared `probes(..)` footprint.
     #[inline]
     pub fn probe<I: WorthIndex<On: WorthEntity>>(
@@ -56,7 +56,7 @@ impl<P, W> Confined<'_, P, W> {
     }
 }
 
-impl super::ConfinedCore<'_> {
+impl super::Recording<'_> {
     pub(crate) fn settled<I: WorthIndex<On: worth_query_decl::lowering::WorthSettledRow>>(
         &self,
         probe: &RawIndexProbe,
@@ -163,7 +163,7 @@ impl super::ConfinedCore<'_> {
         }
     }
 
-    pub(in crate::read) fn run_query<Q: WorthQuery>(
+    pub(in crate::read) fn run_query<Q: PageSpec>(
         &self,
         query: Q,
         window: Window<'_>,

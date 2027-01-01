@@ -77,7 +77,7 @@ fn the_seventeenth_confirmation_retires_only_the_earliest_span() {
     )
     .solids[0];
     let first = reader.pin().unwrap();
-    let read = |pin: &PinnedSnapshot<Shop>| pin.once::<Measure>(Look::Heights(vec![id])).unwrap();
+    let read = |pin: &ReadHead<Shop>| pin.once::<Measure>(Look::Heights(vec![id])).unwrap();
     assert_eq!(read(&first), 0);
     let diag = worth_query_ops::OpsHome::new(&home).diagnostics();
     for n in 2..=17 {
@@ -220,7 +220,7 @@ fn a_newer_old_pin_variant_does_not_expose_a_hidden_edit() {
             }],
         )
         .solids[0];
-        let read = |pin: &PinnedSnapshot<Shop>| {
+        let read = |pin: &ReadHead<Shop>| {
             let both = Look::Exist(vec![public, hidden]);
             pin.once::<Measure>(both).unwrap()
         };

@@ -48,12 +48,12 @@ positive and two negative cases per rule.
 |---|---|---|
 | `facade-only` | error | Cargo dependencies (`[workspace.dependencies]`, `package =` aliases and `target.'..'` tables resolved) on a `worth-*` package other than a userland facade (`v2_guard_rules.USERLAND_FACADE`) or the app's own code, which is a `path` dependency inside the root. A git, registry or outside path dependency is never exempt, even if a local crate has the same name. Rust paths are checked against the dependencies of the file's own package. Import derives from `worth_query_decl`. Direct `worth-macros` dependencies and imports of `worth_query_decl::lowering` or `worth_query_decl::__macro` are rejected. |
 | `memo-smuggle` | error | Ignoring the recipe arguments to probe with `Err(Error::NotExecuted { .. })` or put a bare precomputed value with `Ok(mass)`. Compute inside the callback. |
-| | advisory | An installed `recipe` closure mentions an outer `pin`, `snapshot`, `session` or `home`. Use `Confined::ask` for child readings. The scan checks common inline forms by name and cannot resolve aliases or local shadowing. |
+| | advisory | An installed `recipe` closure mentions an outer `pin`, `snapshot`, `session` or `home`. Use `Reads::ask` for child readings. The scan checks common inline forms by name and cannot resolve aliases or local shadowing. |
 | `conflict-ladder` | error | Comparing a field conflict's `.row` or `.field` to a string or `ROW_NAME`, or calling `choose_field`. Use `conflict.matches_field(Task::DUE_DATE)` for typed dispatch. |
 | `landing-door` | error | Calls to `ref_transaction`, `merge_branch`, `land`, `.merge(...)` or `RefTransaction::merge` outside the exact Rust files listed in the manifest's `landing_doors` array. The default is empty. |
 | `raw-scope` | error | `ScopeKey::__from_raw_storage` in application code |
 | `unbounded-compute` | error | `ExecutionBudget::new(None, ..)`, `::UNLIMITED`, `::default()`, `CancellationToken::never()` / `::default()`, a `compute_job` run never calling `.work()`, `.check_stop` or `.charge`, directly or through a function in the same file |
-| `shadow-authority` | error | outside `composition_root`, a struct keeping `Arc`/`Weak` of a `Home` beside a `PinnedSnapshot` or `Session`, or an `impl Deref` targeting one |
+| `shadow-authority` | error | outside `composition_root`, a struct keeping `Arc`/`Weak` of a `Home` beside a `ReadHead` or `Session`, or an `impl Deref` targeting one |
 | `unclassed-ref` | advisory | an `EntityRef<..>` field without a link, weak reason or class owner |
 | `action-breadth` | advisory | a writes list naming at least eight distinct rows |
 | `manual-codec` | error | a hand-written `impl` of `WorthBinaryValue` or `FieldType`, renamed or qualified (its `FINGERPRINT` could delegate another type's); bounds by either trait and reading a derived fingerprint stay free |
@@ -64,7 +64,7 @@ positive and two negative cases per rule.
 | `act-outer-pin` | advisory | an outer `pin` identifier referenced inside a `.act(` / `.act_checked(` call |
 
 The names `ScopeKey`, `ExecutionBudget`, `CancellationToken`,
-`Arc`, `Weak`, `Home`, `PinnedSnapshot`, `Session`, `EntityRef`,
+`Arc`, `Weak`, `Home`, `ReadHead`, `Session`, `EntityRef`,
 `WorthEntity`, `WorthRelation`, `WorthBinaryValue` and `FieldType` are followed through
 `use .. as` renames and `type` aliases (`names.py`). A binding applies only where it is in scope: inside the block
 that writes it or, when written at a file's top level, in that file and

@@ -3,7 +3,7 @@ System guarantee: hidden_edit_is_quiet, fork_reuse_is_authorized,
 adopted_answer_is_fresh, carried_child_is_fresh and adoption_is_noninterfering.
 Assumptions: the view supplies a deterministic disclosed projection. A raw
 crossing can change work even when disclosed content is equal. A producer
-reads only what it recorded (Computed), which Confined enforces, and a parent
+reads only what it recorded (Computed), which Reads enforces, and a parent
 records the answers it received in Engine::below.
 Modeled Rust paths: crates/worth-query-host/src/memo/answers/dependencies.rs
 compare, crates/worth-query-host/src/memo/answers/engine/recall.rs

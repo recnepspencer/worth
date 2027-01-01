@@ -2,7 +2,7 @@
 use super::*;
 use worth_query_decl::lowering::{Action, Declares, Entity, Producer};
 use worth_query_decl::{lowering::Emits, WorthProgram};
-use worth_query_host::SnapshotRead;
+
 use worth_query_open::{ProducerReads, ProducerStop, RowSet};
 use worth_query_ops::OpsCommittedExt;
 

@@ -4,14 +4,14 @@ use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::FormulaField;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows, Violation,
-    WorthEntity, WorthNameRole, WorthNamingScheme, WorthQuery,
+    WorthEntity, WorthNameRole, WorthNamingScheme,
 };
-use worth_query_host::{Acted, Draft, Error, Home, Pace, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Home, Pace, Run, Session};
 use worth_query_open::{CursorKey, FsMedia, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::CausalBudget;
 use worth_query_ops::OpsLiveGroupExt;
 use worth_query_ops::OpsSessionExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_query_ops::{OpsDraftAdvancedExt, OpsLiveExt, OpsReadExt};
 
 use super::fixture::{clock, entrant, principal, EDITOR, HOME, VIEWER};
@@ -89,8 +89,7 @@ pub fn add_details(
     w.insert(Detail { parent, hidden: 0 })
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "trace.rows", from = Row, public, order_by(x))]
+#[worth_query_decl::listing(name = "trace.rows", from = Row, public, order_by(x))]
 pub struct Rows;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -180,8 +179,8 @@ fn add_private_readers(writer: &Session<Trace>, id: EntityRef<Row>) -> EntityRef
 }
 
 fn check_budget_vector(
-    absent: &worth_query_host::PinnedSnapshot<Trace>,
-    hidden: &worth_query_host::PinnedSnapshot<Trace>,
+    absent: &worth_query_host::ReadHead<Trace>,
+    hidden: &worth_query_host::ReadHead<Trace>,
     id: EntityRef<Row>,
 ) {
     // Replay the kernel-checked budget, truncation and field ordinals
@@ -259,7 +258,7 @@ fn hidden_fanout_cannot_consume_a_visible_budget_or_change_truncation() {
     assert!(none.derived.is_empty() && none.invariants.is_empty() && !none.truncated);
 }
 
-fn check_truncation(pin: &worth_query_host::PinnedSnapshot<Trace>, id: EntityRef<Row>) {
+fn check_truncation(pin: &worth_query_host::ReadHead<Trace>, id: EntityRef<Row>) {
     let y = (id.id(), Row::Y.id());
     let z = (id.id(), Row::Z.id());
     let one = CausalBudget {

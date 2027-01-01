@@ -20,7 +20,7 @@ use worth_query_decl::{
 use worth_query_host::{
     Acted, ApprovalDigest, ApprovalDiscard, ApprovalProposal, BranchId, BranchIntent, Error,
     ExtraClauses, FreshAuthProof, GrantTarget, Home, IntentDigest, Receipt, RefTransaction, Run,
-    Session, SnapshotRead, MAIN,
+    Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::OpsReadinessExt;
@@ -513,7 +513,6 @@ mod signed_merge;
 
 #[test]
 fn inspecting_a_pick_cannot_spend_a_merge_approval() {
-    use worth_query_host::SnapshotRead;
     let w = Release::new();
     let b = w.actor.branches();
     let selected = w.writers[1].pin().unwrap().commit();
@@ -545,7 +544,7 @@ fn inspecting_a_pick_cannot_spend_a_merge_approval() {
 
 #[test]
 fn governed_review_commit_enforces_branch_intent_and_fresh_auth_proof() {
-    use worth_query_host::{IntentDigest, LandingOutcome, ReviewTarget, SnapshotRead};
+    use worth_query_host::{IntentDigest, LandingOutcome, ReviewTarget};
 
     let mut r = Release::new();
     r.intent.payload = Some(IntentDigest::new([7; 32]));

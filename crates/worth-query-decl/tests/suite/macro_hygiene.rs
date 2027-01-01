@@ -61,8 +61,7 @@ pub struct Pair {
 #[worth(name = "local.pairs", left = ByBin, right = ByBin, row = Pair)]
 pub struct Pairs;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "local.quote", question = EntityRef<Shop>, reads(Shop::NUMBER), output = u64)]
+#[worth_query_decl::question(name = "local.quote", question = EntityRef<Shop>, output = u64)]
 pub struct Quote;
 
 #[derive(WorthEntity)]
@@ -107,22 +106,19 @@ fn job_family_and_managed_rows_need_only_declarations() {
     assert_eq!(Total::NAME, "local.total");
 }
 
-#[derive(WorthReads)]
-#[worth(reads(Shop::NUMBER))]
+#[worth_query_decl::settle_inputs(reads(Shop::NUMBER))]
 pub struct Numbers;
 
 #[derive(WorthAction)]
 #[worth(name = "local.add", writes(Shop))]
 pub struct Add {}
 
-#[derive(WorthProjection)]
-#[worth(of = Shop)]
+#[worth_query_decl::view(of = Shop)]
 pub struct Number {
     pub number: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "local.shops", from = Shop, ability = Read, order_by(number))]
+#[worth_query_decl::listing(name = "local.shops", from = Shop, ability = Read, order_by(number))]
 pub struct Shops {}
 
 #[derive(WorthReach)]

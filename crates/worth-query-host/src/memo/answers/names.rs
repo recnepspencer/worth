@@ -11,7 +11,7 @@ use worth_query_decl::EntityRef;
 use worth_relational::RecordedRead;
 use worth_relational::{EntityName, NameSelection, ResolvedName};
 
-impl super::ConfinedCore<'_> {
+impl super::Recording<'_> {
     pub(in crate::read) fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
         self.call.read(|| {
             let pinned = self.snapshot.pinned()?;

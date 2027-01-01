@@ -185,7 +185,7 @@ impl Home {
     /// lists never tear.
     pub fn home_records(&self) -> Result<HomeRecords, Error> {
         let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
-        let held = self.hold(&pass, Role::PinnedSnapshot)?;
+        let held = self.hold(&pass, Role::ReadHead)?;
         let root = self.shared.published.read().map_err(|_| Error::Poisoned)?;
         Ok(HomeRecords {
             root: root.clone(),

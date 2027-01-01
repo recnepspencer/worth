@@ -11,8 +11,8 @@ use worth_query_ops::OpsSessionExt;
 use worth_devtools::{DevToolsDock, TransactionTapConfig};
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights, Timestamp};
 use worth_query_host::{
-    Acted, DurabilityPolicy, ForkGrantCeiling, Grant, GrantTarget, Home, PinnedSnapshot, Run,
-    Session, MAIN,
+    Acted, DurabilityPolicy, ForkGrantCeiling, Grant, GrantTarget, Home, ReadHead, Run, Session,
+    MAIN,
 };
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 use worth_query_ops::Changes;
@@ -62,7 +62,7 @@ pub struct Surfaces {
     /// the certification kit's lens.
     pub docs: Lens<Vault, Docs>,
     pub changes: Changes,
-    pub held: PinnedSnapshot<Vault>,
+    pub held: ReadHead<Vault>,
     pub dock: DevToolsDock<Vault>,
     pub postures: DeliveryCursor<PostureChange>,
 }

@@ -1,6 +1,6 @@
 //! A source can introduce a new holder or converge on an existing slot.
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
 #[test]

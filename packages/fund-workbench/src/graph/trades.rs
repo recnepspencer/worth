@@ -1,8 +1,8 @@
 use super::*;
 
-#[worth_query_host::recipe(name = "fund.blotter", reads(Trade::VALUE_CENTS))]
+#[worth_query_host::question(name = "fund.blotter")]
 pub fn blotter(
-    r: &Confined<'_, FundProgram, Blotter>,
+    r: &Reads<'_, FundProgram, Blotter>,
     t: &EntityRef<Trade>,
 ) -> Result<i64, Demanded<RiskRefusal>> {
     r.output::<crate::TradeSettle>(*t)?

@@ -6,7 +6,7 @@ use super::super::fixture::{
 };
 use crate::suite::fixture::cad;
 use worth_query_decl::PurposeId;
-use worth_query_host::{Acted, HomeId, RunKey, SnapshotRead};
+use worth_query_host::{Acted, HomeId, RunKey};
 use worth_query_open::{CursorKey, FsMedia, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::OpsSessionExt;
 

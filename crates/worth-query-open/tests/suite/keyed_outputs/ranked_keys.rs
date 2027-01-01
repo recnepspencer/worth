@@ -4,7 +4,7 @@ use crate::suite::fixture::{grant, EDITED_ELSEWHERE, OWNER, SCOPE};
 use std::sync::{Arc, OnceLock};
 use worth_query_decl::lowering::Footprint;
 use worth_query_decl::{EntityId, WorthKey, WorthNameRole, WorthNamingScheme};
-use worth_query_host::{EntityName, GrantTarget, NameSelection, ResolvedName, SnapshotRead};
+use worth_query_host::{EntityName, GrantTarget, NameSelection, ResolvedName};
 use worth_query_open::NamePlan;
 use worth_query_ops::OpsReadExt;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -74,8 +74,7 @@ pub enum Unprinted {
 #[derive(WorthProducer)]
 #[worth(name="labels.bind", subject = Request, emits(Tag), targets(Label), output=u64, reads(Request::NUMBER))]
 pub struct Bind;
-#[derive(WorthQuery)]
-#[worth(name="labels.tags",from=Tag,public,order_by(label))]
+#[worth_query_decl::listing(name="labels.tags",from=Tag,public,order_by(label))]
 pub struct Tags;
 #[derive(WorthProducer)]
 #[worth(name="labels.print", subject = Order, output=u64, refusal=Unprinted, emits(Label), rank=Order::POSITION, owner=Order::ACCOUNT, linked(Uses,Policy::COMBINE), reads(Order::{NUMBER, POSITION}), names(LabelNames))]
@@ -131,8 +130,7 @@ pub fn edit(
     }
     Ok(out)
 }
-#[derive(WorthQuery)]
-#[worth(name="labels.all",from=Label,public,order_by(position))]
+#[worth_query_decl::listing(name="labels.all",from=Label,public,order_by(position))]
 pub struct Labels;
 #[worth_query_host::action(name = "labels.shop.set_policy_combine", writes(Policy::COMBINE))]
 pub fn set_policy_combine(

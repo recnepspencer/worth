@@ -7,7 +7,7 @@
 //! landing meanwhile withholds nothing it did not take away.
 
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::{Acted, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Error, GrantTarget, Home, Run, Session, MAIN};
 use worth_query_ops::OpsReadExt;
 
 use super::super::fixture::{

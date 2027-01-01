@@ -3,7 +3,7 @@
 use super::quint_traces::Observation;
 use super::*;
 use worth_query_decl::EntityId;
-use worth_query_host::{Session, SnapshotRead};
+use worth_query_host::Session;
 use worth_relational::ProducerDefect;
 
 #[derive(WorthEntity)]
@@ -13,8 +13,7 @@ pub struct Stud {
     pub position: u64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name="assembly.studs",from=Stud,public,order_by(position))]
+#[worth_query_decl::listing(name="assembly.studs",from=Stud,public,order_by(position))]
 pub struct Studs;
 
 #[derive(WorthProducer)]

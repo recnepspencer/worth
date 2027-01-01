@@ -1,6 +1,6 @@
 //! Every way a draft can move one parcel, landed by a gesture and a merge.
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsReadExt;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -2,7 +2,7 @@ use super::fixtures::*;
 use fund_workbench::*;
 use std::{num::NonZeroU64, sync::Arc};
 use worth_query_decl::{BranchProtection, EntityId, EntityRef, InlineBytes, Label, Timestamp};
-use worth_query_host::{ExecutionBudget, Home, HomeId, Run, SnapshotRead, MAIN};
+use worth_query_host::{ExecutionBudget, Home, HomeId, Run, MAIN};
 use worth_query_open::{
     CursorKey, ExecutionProfile, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk,
     RamMedia,
@@ -311,7 +311,7 @@ fn close_signed_period(
     m: &Market,
     run: EntityRef<VarRun>,
 ) -> Result {
-    use worth_query_host::{Accepted, Acted, DisplayFrame, RunKey, SnapshotRead};
+    use worth_query_host::{Accepted, Acted, DisplayFrame, RunKey};
     let quote = quote(s, m)?;
     let period = begin_period(s, run, quote, Label::new("December")?)?;
     let hedge = split_hedged_lot(s, m)?;

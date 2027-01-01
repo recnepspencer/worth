@@ -66,7 +66,8 @@ pub(super) fn pair_names(
                 quote_spanned!(span=> .named::<#ty, ::worth_query_decl::NameStanding>(#target,
                 ::worth_query_decl::lowering::OnBroken::Block(#gate), #within)),
             );
-            let marker = quote!(<#ident as ::worth_query_decl::lowering::GroupField<#index>>::Marker);
+            let marker =
+                quote!(<#ident as ::worth_query_decl::lowering::GroupField<#index>>::Marker);
             markers.extend(quote! {
                 impl ::worth_query_decl::lowering::Follows<#marker> for #ident {
                     const GATE: &'static str = #gate;

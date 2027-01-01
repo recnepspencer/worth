@@ -3,7 +3,7 @@
 //! solid is reclaimed whole once nothing reads it.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Home, PinnedSnapshot, Session, SnapshotRead, MAIN};
+use worth_query_host::{Home, ReadHead, Session, MAIN};
 use worth_query_open::{DirectoryMode, RamDisk, RamMedia};
 use worth_query_ops::{ReclaimLimits, ReclaimReport};
 
@@ -17,14 +17,14 @@ use super::program::{
 /// The chunks a blob of a wrap cut's shell is kept in.
 const CUT_CHUNKS: u64 = WRAP_CUT.div_ceil(64 << 10) as u64;
 
-fn cut_of(pin: &PinnedSnapshot<Parts>, cut: EntityRef<WrapCutFeature>) -> (u32, u32) {
+fn cut_of(pin: &ReadHead<Parts>, cut: EntityRef<WrapCutFeature>) -> (u32, u32) {
     let solid = pin.output::<WrapCutSolver>(cut).unwrap().unwrap();
     let row = pin.row(cut).unwrap();
     assert_eq!(solid, wrap_cut_solid(row.slot_count, row.revision));
     (row.slot_count, row.revision)
 }
 
-fn sweep_of(pin: &PinnedSnapshot<Parts>, part: EntityRef<SweepFeature>) -> u32 {
+fn sweep_of(pin: &ReadHead<Parts>, part: EntityRef<SweepFeature>) -> u32 {
     let solid = pin.output::<SweepSolver>(part).unwrap().unwrap();
     assert_eq!(solid.shell_bytes.as_bytes().len(), SWEEP);
     let row = pin.row(part).unwrap();

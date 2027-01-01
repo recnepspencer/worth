@@ -7,7 +7,7 @@ use super::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{lowering::NamingSchemeDecl, lowering::SplitsWith};
-use worth_query_host::SnapshotRead;
+
 use worth_query_open::ProducerReads;
 
 /// Claims the crates' target, but the parcels' scheme.
@@ -37,8 +37,7 @@ struct Probe {
     answers: Mutex<BTreeMap<&'static str, String>>,
 }
 
-#[derive(worth_query_decl::WorthReads)]
-#[worth(names(ParcelNames, Forged))]
+#[worth_query_decl::settle_inputs(names(ParcelNames, Forged))]
 pub struct NameClaims;
 
 impl Probe {

@@ -21,13 +21,12 @@ use crate::suite::one_job::AskOnce;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::lowering::{FieldRef, WorthQuery};
+use worth_query_decl::lowering::{FieldRef, PageSpec};
 use worth_query_decl::{
     lowering::DisclosedField, lowering::WritableField, worth_program, BoundedString,
     BranchAuthorization, EntityId, EntityRef, RebacPolicy, ScopeKey, WorthBinaryValue, WorthEntity,
-    WorthQuery,
 };
-use worth_query_host::{Acted, Draft, Error, Home, Live, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Home, Live, Run, Session};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::fixture::{clock, principal, text, Held, EDITOR, HOME, VIEWER};
@@ -43,8 +42,7 @@ pub struct Entry {
     pub risk: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "ledger.entries", from = Entry, public, select(amount, label, tags, risk))]
+#[worth_query_decl::listing(name = "ledger.entries", from = Entry, public, select(amount, label, tags, risk))]
 pub struct Entries;
 
 #[derive(Debug, WorthEntity)]
@@ -99,28 +97,24 @@ impl Sheet {
 }
 
 /// The three lowest-ranked accounts: their label, rank and risk.
-#[derive(WorthQuery)]
-#[worth(name = "ledger.top_accounts", from = Account, public, order_by(rank),
+#[worth_query_decl::listing(name = "ledger.top_accounts", from = Account, public, order_by(rank),
         select(label, rank, risk), limit = 3)]
 pub struct TopAccounts;
 
 /// The open accounts of one code by label, showing their rank: it
 /// compares `code`, filters on `open`, orders by `label` and selects `rank`.
-#[derive(WorthQuery)]
-#[worth(name = "ledger.open_by_code", from = Account, public, filter = "open > 0",
+#[worth_query_decl::listing(name = "ledger.open_by_code", from = Account, public, filter = "open > 0",
         order_by(label), select(rank))]
 pub struct OpenByCode {
     pub code: i64,
 }
 
 /// Every sheet's title, by title: one field of ten.
-#[derive(WorthQuery)]
-#[worth(name = "ledger.titles", from = Sheet, public, order_by(title), select(title))]
+#[worth_query_decl::listing(name = "ledger.titles", from = Sheet, public, order_by(title), select(title))]
 pub struct Titles;
 
 /// Every account's label, by label.
-#[derive(WorthQuery)]
-#[worth(name = "ledger.labels", from = Account, public, order_by(label), select(label))]
+#[worth_query_decl::listing(name = "ledger.labels", from = Account, public, order_by(label), select(label))]
 pub struct Labels;
 
 #[derive(WorthEntity)]
@@ -130,8 +124,7 @@ pub struct Member {
     pub rank: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "ledger.members_by_code", from = Member, public, select(rank))]
+#[worth_query_decl::listing(name = "ledger.members_by_code", from = Member, public, select(rank))]
 pub struct MembersByCode {
     pub code: i64,
 }
@@ -139,8 +132,7 @@ pub struct MembersByCode {
 #[derive(worth_query_decl::WorthIndex)]
 #[worth(name = "ledger.member_code", on = Member, ordered(code))]
 pub struct MemberCode;
-#[derive(WorthQuery)]
-#[worth(name = "ledger.codes", from = Account, public, order_by(code), select(code))]
+#[worth_query_decl::listing(name = "ledger.codes", from = Account, public, order_by(code), select(code))]
 pub struct Codes;
 
 #[derive(Clone, Debug, WorthBinaryValue)]
@@ -338,14 +330,12 @@ pub struct ByCode;
 #[worth(name = "ledger.by_risk", on = Account, ordered(risk))]
 pub struct ByRisk;
 
-#[derive(WorthQuery)]
-#[worth(name = "ledger.by_rank", from = Account, public, select(code))]
+#[worth_query_decl::listing(name = "ledger.by_rank", from = Account, public, select(code))]
 pub struct ByRank {
     pub rank: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "ledger.at_risk", from = Account, public, select(rank))]
+#[worth_query_decl::listing(name = "ledger.at_risk", from = Account, public, select(rank))]
 pub struct AtRisk {
     pub risk: i64,
 }
@@ -597,7 +587,7 @@ pub fn set<T, F>(
 }
 
 /// `live` held, with the wakes its `on_dirty` delivered.
-pub fn held<Q: WorthQuery>(live: Live<Ledger, Q>) -> (Held<Ledger, Q>, Arc<AtomicU64>) {
+pub fn held<Q: PageSpec>(live: Live<Ledger, Q>) -> (Held<Ledger, Q>, Arc<AtomicU64>) {
     let wakes = Arc::new(AtomicU64::new(0));
     let woken = wakes.clone();
     live.on_dirty(move || {

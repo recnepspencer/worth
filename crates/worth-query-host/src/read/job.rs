@@ -3,11 +3,11 @@ use std::marker::PhantomData;
 
 use worth_exec::Work;
 
-use super::{PinnedCore, PinnedSnapshot};
+use super::{PinnedCore, ReadHead};
 
 /// A running job reads its snapshot, a pinned one or a preview, under the
 /// work budget it owns.
-pub(crate) struct JobContext<'j, P, S = PinnedSnapshot<P>> {
+pub(crate) struct JobContext<'j, P, S = ReadHead<P>> {
     pub(crate) head: &'j PinnedCore,
     work: &'j Work,
     program: PhantomData<fn(P, S) -> (P, S)>,

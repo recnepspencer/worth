@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::{OpsSessionExt, PinnedSnapshotOpsExt};
+use worth_query_ops::{OpsSessionExt, ReadHeadOpsExt};
 
 #[test]
 fn opening_one_of_256_after_reopen_reads_one_blob() -> Test {
@@ -64,11 +64,7 @@ fn packed_admission_fences_changed_inputs_but_replays_a_landed_receipt() -> Test
             assert!(matches!(complete(), Err(Error::JobEnded)));
             assert!(matches!(s.status(job)?, JobStatus::RefusedAuthority { .. }));
             assert!(solved(&reader)?.is_empty());
-            assert!(reader
-                .pin()?
-                .query_with(Tiles, worth_query_host::QueryOptions::All)?
-                .into_rows()
-                .is_empty());
+            assert!(reader.pin()?.query_all(Tiles)?.into_rows().is_empty());
         } else {
             let first = complete()?;
             let intake = first.intake.ok_or("no intake")?;
@@ -85,14 +81,7 @@ fn packed_admission_fences_changed_inputs_but_replays_a_landed_receipt() -> Test
                 }
             );
             assert!(solved(&reader)?.is_empty(), "the edit retired the field");
-            assert_eq!(
-                reader
-                    .pin()?
-                    .query_with(Tiles, worth_query_host::QueryOptions::All)?
-                    .into_rows()
-                    .len(),
-                2
-            );
+            assert_eq!(reader.pin()?.query_all(Tiles)?.into_rows().len(), 2);
         }
         assert!(s.open(BULK)?.is_empty());
     }
@@ -113,11 +102,7 @@ fn family_answer_job_without_family_limits_is_refused() -> Test {
         .is_err_and(|error| matches!(error.downcast_ref::<Error>(), Some(Error::InvalidConfig)));
     assert!(refused, "dispatched");
     let reader = s.session(s.w.people.reader)?;
-    assert!(reader
-        .pin()?
-        .query_with(Fields, worth_query_host::QueryOptions::All)?
-        .into_rows()
-        .is_empty());
+    assert!(reader.pin()?.query_all(Fields)?.into_rows().is_empty());
 
     let mounted = jobs.completions().kind::<Unlimited>();
     assert!(matches!(mounted, Err(Error::InvalidConfig)));

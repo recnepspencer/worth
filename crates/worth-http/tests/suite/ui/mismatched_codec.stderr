@@ -16,5 +16,5 @@ help: the trait `QueryCodec<program::Stock>` is not implemented for `program::Ot
 note: required by a bound in `WorthHttpRouter::<P>::query`
  --> src/router.rs
   |
-  |     pub fn query<Q: WorthQuery, C: QueryCodec<Q>>(
-  |                                    ^^^^^^^^^^^^^ required by this bound in `WorthHttpRouter::<P>::query`
+  |     pub fn query<Q: PageSpec, C: QueryCodec<Q>>(&mut self, path: &'static str) -> Result<(), Error>
+  |                                  ^^^^^^^^^^^^^ required by this bound in `WorthHttpRouter::<P>::query`

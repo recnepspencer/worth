@@ -3,7 +3,7 @@
 mod refusal;
 use super::*;
 use std::sync::OnceLock;
-use worth_query_host::{Proposal, SnapshotRead};
+use worth_query_host::Proposal;
 
 #[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::ProducerRefusal)]
 #[worth(name = "document.unsummarized")]

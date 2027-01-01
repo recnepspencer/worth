@@ -12,7 +12,7 @@ use dst_court::Rng;
 use worth_query_host::CommitId;
 use worth_query_ops::DisclosureFingerprint;
 use worth_query_ops::MediaCounterSnapshot;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use super::{e, writes, Certifiable, Twin};
 

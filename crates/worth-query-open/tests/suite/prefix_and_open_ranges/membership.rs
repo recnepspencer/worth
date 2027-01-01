@@ -1,10 +1,9 @@
-use super::{lexicon, QueryPlan, Word, WorthQuery, RANKS, TEXTS};
-use worth_query_host::SnapshotRead;
-use worth_query_ops::OpsQueryPageExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use super::{lexicon, QueryPlan, Word, RANKS, TEXTS};
 
-#[derive(WorthQuery)]
-#[worth(name = "lex.ranks", from = Word, public, require_index, select(rank))]
+use worth_query_ops::OpsQueryPageExt;
+use worth_query_ops::ReadHeadOpsExt;
+
+#[worth_query_decl::listing(name = "lex.ranks", from = Word, public, require_index, select(rank))]
 pub struct Ranks {
     #[worth(on = rank, cmp = "in")]
     pub ranks: Vec<i64>,

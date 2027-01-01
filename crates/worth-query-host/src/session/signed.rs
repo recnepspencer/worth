@@ -2,7 +2,7 @@
 use super::{ConflictReview, RefTransaction, Session};
 use crate::home::ApprovalReadiness;
 use crate::{
-    read::{PinnedSnapshot, WorldRead},
+    read::{ReadHead, WorldRead},
     write::{self, ActionRun, InstalledAction, Repeat},
     ApprovalDigest, Error, FreshAuthProof,
 };
@@ -191,7 +191,7 @@ impl<P: WorthProgram> Session<P> {
     {
         let plan = &plan.state;
         let (ready, preview) = self.inner.inspect_signed(plan)?;
-        PinnedSnapshot::inspect_preview(&self.inner.core, &preview, self.reader(), |v| {
+        ReadHead::inspect_preview(&self.inner.core, &preview, self.reader(), |v| {
             Ok((ready, inspect(&A::from_slots(&plan.slots)?, v)?))
         })
     }
@@ -210,8 +210,7 @@ impl<P: WorthProgram> Session<P> {
             Ok(p) => p,
             Err(status) => return Ok(SignedMergePreparation::Answered(status)),
         };
-        let answer =
-            PinnedSnapshot::inspect_preview(&self.inner.core, &preview, self.reader(), inspect)?;
+        let answer = ReadHead::inspect_preview(&self.inner.core, &preview, self.reader(), inspect)?;
         Ok(SignedMergePreparation::Staged(
             StagedSignedMerge {
                 program: PhantomData,

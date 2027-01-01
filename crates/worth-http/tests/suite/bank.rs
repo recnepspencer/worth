@@ -9,7 +9,7 @@ use worth_query_decl::lowering::{BranchGateDecl, BranchPolicyDecl, WorthBranchPo
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BoundedVec, BranchAuthorization, EntityId, EntityRef,
     Landing, PurposeId, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp, Violation,
-    WorthAction, WorthBranch, WorthEntity, WorthKey, WorthQuery,
+    WorthAction, WorthBranch, WorthEntity, WorthKey,
 };
 use worth_query_host::{
     Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, Live, LiveGroup, Pace, Run,
@@ -290,16 +290,16 @@ pub fn seed_hidden_customers(
     Ok(())
 }
 
-#[derive(Default, WorthQuery)]
-#[worth(name="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
+#[worth_query_decl::listing(name="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
+#[derive(Default)]
 pub struct Board;
 
-#[derive(Default, WorthQuery)]
-#[worth(name="bank.owners",from=Account,public,order_by(region),select(owner),limit=20)]
+#[worth_query_decl::listing(name="bank.owners",from=Account,public,order_by(region),select(owner),limit=20)]
+#[derive(Default)]
 pub struct Owners;
 
-#[derive(Default, WorthQuery)]
-#[worth(name="bank.flags",from=Account,public,order_by(region),select(r#type,r#class),limit=20)]
+#[worth_query_decl::listing(name="bank.flags",from=Account,public,order_by(region),select(r#type,r#class),limit=20)]
+#[derive(Default)]
 pub struct Flags;
 
 pub struct BalanceLimit;

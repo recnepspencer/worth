@@ -6,7 +6,7 @@ mod references;
 
 use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
-    Acted, BranchId, Grant, GrantTarget, Home, RefusalKind, Run, Session, Side, SnapshotRead, MAIN,
+    Acted, BranchId, Grant, GrantTarget, Home, RefusalKind, Run, Session, Side, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 

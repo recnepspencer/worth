@@ -2,7 +2,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
     WorthReach,
 };
-use worth_query_host::{Error, PinnedSnapshot};
+use worth_query_host::{Error, ReadHead};
 use worth_query_ops::OpsReadExt;
 #[derive(WorthEntity)]
 #[worth(name = "pick.order")]
@@ -37,10 +37,6 @@ worth_program! {
     declare: [Path, Task,Order, Slot, Member,Before],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
-pub fn lawful(
-    p: &PinnedSnapshot<Picks>,
-    a: EntityRef<Task>,
-    b: EntityRef<Task>,
-) -> Result<bool, Error> {
+pub fn lawful(p: &ReadHead<Picks>, a: EntityRef<Task>, b: EntityRef<Task>) -> Result<bool, Error> {
     p.reaches::<Path>(a, b)
 }

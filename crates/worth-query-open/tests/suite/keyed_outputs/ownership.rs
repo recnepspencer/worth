@@ -53,7 +53,6 @@ fn overlapping_writers_action_writes_and_owned_placement_are_rejected() {
 }
 
 // Hand-written marker implementations must not confer ownership.
-impl worth_query_decl::lowering::Reads<Line> for ForgedLineProbe {}
 impl worth_query_decl::lowering::Writes<Line> for ForgedLineProbe {}
 impl<I> worth_query_decl::lowering::WritesField<Line, I> for ForgedLineProbe {}
 impl worth_query_decl::lowering::WorthOwned for Line {

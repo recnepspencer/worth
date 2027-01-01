@@ -8,8 +8,7 @@ use worth_query_ops::OpsSessionBranchesExt;
 use worth_query_decl::lowering::RefOrigin;
 use worth_query_decl::{Ability, BranchProtection, EntityRef, ScopeKey};
 use worth_query_host::{
-    Acted, BranchId, Error, GrantTarget, Home, Receipt, RefTransaction, Run, Session, SnapshotRead,
-    Stamp, MAIN,
+    Acted, BranchId, Error, GrantTarget, Home, Receipt, RefTransaction, Run, Session, Stamp, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use RefOrigin::{BranchHead, LandedCommit};

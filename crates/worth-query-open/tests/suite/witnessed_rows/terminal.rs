@@ -95,8 +95,7 @@ pub struct Shown {
 #[worth(name = "tree.show", left = Views, right = ByRoot, row = Shown, reads(Path::OFFSET))]
 pub struct Show;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "tree.report", question = EntityRef<View>, output = Vec<i64>, reads(Shown::VIEW, Entry::PATH), memo = none)]
+#[worth_query_decl::question(name = "tree.report", question = EntityRef<View>, output = Vec<i64>,)]
 pub struct Report;
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]

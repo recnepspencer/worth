@@ -5,7 +5,7 @@
 use super::super::fixture::grant;
 use super::*;
 use worth_query_host::GrantTarget;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 /// A way to show an unpublished head, then to land what it showed. Answers
 /// the total the preview showed, and what ran for it.
@@ -31,12 +31,7 @@ fn picked(w: &World) -> (i64, Vec<usize>) {
         .unwrap();
     let total = shown
         .with_candidate(|head| {
-            assert_eq!(
-                head.query_with(Sided { side: 10 }, worth_query_host::QueryOptions::All)?
-                    .into_rows()
-                    .len(),
-                1
-            );
+            assert_eq!(head.query_all(Sided { side: 10 })?.into_rows().len(), 1);
             previewed(head, &w.ids)
         })
         .unwrap();
@@ -134,7 +129,7 @@ pub(super) const CAUSES: CausalBudget = CausalBudget {
 
 /// Why the total is what it is, and what a change to a side reaches.
 pub(super) fn causes(
-    pin: &PinnedSnapshot<Mill>,
+    pin: &ReadHead<Mill>,
     ids: &[Id],
 ) -> (DerivedCauseTree<FieldId>, ImpactReport<FieldId>) {
     let why = pin.why_derived(ids[0], Blank::TOTAL, CAUSES).unwrap();

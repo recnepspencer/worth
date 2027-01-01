@@ -1,5 +1,5 @@
 error: `filter_profile` requires `filter = "..."`
- --> tests/suite/ui/query_filter_profile_without_filter.rs:8:5
+ --> tests/suite/ui/query_filter_profile_without_filter.rs:6:5
   |
-8 |     filter_profile = ExpressionProfile::engineering(),
+6 |     filter_profile = ExpressionProfile::engineering(),
   |     ^^^^^^^^^^^^^^

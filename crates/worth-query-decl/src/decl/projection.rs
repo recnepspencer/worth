@@ -1,4 +1,4 @@
-//! `WorthProjection`: a typed subset of one entity's fields, read through
+//! `RowSelection`: a typed subset of one entity's fields, read through
 //! their own aspects and nothing else.
 
 use crate::{
@@ -32,10 +32,10 @@ impl<T: FieldType> ProjectionField<T> for Disclosed<T> {
 use super::entity::WorthEntity;
 use crate::Error;
 
-/// A projection of entity [`WorthProjection::Of`]: each field is the
+/// A projection of entity [`RowSelection::Of`]: each field is the
 /// entity's field of the same name, typed as T or Disclosed<T>, checked when it compiles.
 // v2-guard: law-trait
-pub trait WorthProjection: Sized + 'static {
+pub trait RowSelection: Sized + 'static {
     type Of: WorthEntity;
 
     /// The projected fields' positions in the entity's declared fields, in
@@ -44,4 +44,10 @@ pub trait WorthProjection: Sized + 'static {
 
     /// The projection of `slots`, one per projected field in order.
     fn from_slots(slots: &[Option<DisclosedField>]) -> Result<Self, Error>;
+}
+
+/// Proof that sorting a selection can use the projected value without a second fetch.
+// v2-guard: law-trait
+pub trait SelectedField<T, I>: RowSelection {
+    fn selected(&self, field: crate::row::FieldRef<Self::Of, T, I>) -> &T;
 }

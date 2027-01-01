@@ -21,7 +21,7 @@ use std::{
     },
 };
 use worth_query_decl::{Ability, Timestamp};
-use worth_query_host::{Acted, CommitId, GrantTarget, Run, RunKey, SnapshotRead, MAIN};
+use worth_query_host::{Acted, CommitId, GrantTarget, Run, RunKey, MAIN};
 use worth_query_open::{Clock, CursorKey, DirectoryMode, HomeConfig, RecoveryLimits};
 use worth_query_ops::{
     ArchiveEnd, ArchivePlan, BackupArchive, BackupRequest, Dispatch, DriverOutcome, EffectDriver,

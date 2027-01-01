@@ -5,7 +5,7 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy, ScopeKey,
     WorthEntity, WorthKey,
 };
-use worth_query_host::{Draft, Error, PinnedSnapshot};
+use worth_query_host::{Draft, Error, ReadHead};
 use worth_query_ops::OpsReadExt;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
@@ -39,7 +39,7 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn raw_keys_and_display(pin: &PinnedSnapshot<App>, parent: EntityRef<Parent>, id: EntityId) {
+fn raw_keys_and_display(pin: &ReadHead<App>, parent: EntityRef<Parent>, id: EntityId) {
     let _ = EntityRef::<Parent>::keyed(ScopeKey::DEFAULT, b"raw");
     let _ = pin.get_child::<Child>(parent, b"raw");
     let _ = id.to_string();

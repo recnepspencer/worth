@@ -23,7 +23,7 @@ note: erroneous constant encountered
   | |_______^
 
 note: the above error was encountered while instantiating `fn worth_query_host::live::grouped::<impl worth_query_host::Live<(), Rows>>::grouped::<Option<Reading>, i64, RowFieldREADING, RowFieldRANK>`
-  --> tests/suite/ui/group_by_an_evolving_key.rs:25:5
+  --> tests/suite/ui/group_by_an_evolving_key.rs:24:5
    |
-25 |     live.grouped(Row::READING, Row::RANK)
+24 |     live.grouped(Row::READING, Row::RANK)
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -10,7 +10,7 @@ use std::{
     marker::PhantomData,
     sync::{Arc, Mutex, Weak},
 };
-use worth_http::{Declares, Query, WorthQuery};
+use worth_http::{Declares, PageSpec, Query};
 use worth_query_decl::lowering::{ProgramScope, Value};
 use worth_query_decl::{lowering::DisclosedField, EntityId, PurposeId, Timestamp};
 use worth_query_host::{
@@ -22,7 +22,7 @@ pub struct ProjectionStream<Q> {
     pub(crate) params: Vec<u8>,
     query: PhantomData<fn() -> Q>,
 }
-impl<Q: WorthQuery> ProjectionStream<Q> {
+impl<Q: PageSpec> ProjectionStream<Q> {
     /// Parameters use the program's registered binary parameter codec.
     pub fn new(params: Vec<u8>) -> Self {
         Self {
@@ -51,7 +51,7 @@ impl<P: ProgramScope> Routes<P> {
             audiences: BTreeMap::new(),
         }
     }
-    pub fn register<Q: WorthQuery>(
+    pub fn register<Q: PageSpec>(
         &mut self,
         decode: impl Fn(&[u8]) -> Option<Q> + Send + Sync + 'static,
     ) -> Result<(), Error>
@@ -165,7 +165,7 @@ impl<E> Page<E> {
         Ok(u128::from(self.next).to_be_bytes())
     }
 
-    fn update<Q: WorthQuery<From = E>>(
+    fn update<Q: PageSpec<From = E>>(
         &mut self,
         frame: Frame<QueryPage<E>, Vec<RowDelta<E>>>,
         rows: Vec<DisclosedEntity<E>>,
@@ -234,7 +234,7 @@ impl<E> Page<E> {
         }))
     }
 
-    fn apply<Q: WorthQuery<From = E>>(
+    fn apply<Q: PageSpec<From = E>>(
         &mut self,
         deltas: Vec<RowDelta<E>>,
         ids: &mut Vec<u64>,
@@ -293,7 +293,7 @@ impl<E> Page<E> {
         Ok(changes)
     }
 }
-fn fields<'a, Q: WorthQuery>(
+fn fields<'a, Q: PageSpec>(
     slots: impl Iterator<Item = (usize, Option<&'a DisclosedField>)>,
 ) -> Result<Vec<(u16, Scalar)>, worth_http::Error> {
     use worth_http::Error::Encoding;
@@ -326,7 +326,7 @@ fn fields<'a, Q: WorthQuery>(
         .collect()
 }
 
-fn projection<P: 'static, Q: WorthQuery>(
+fn projection<P: 'static, Q: PageSpec>(
     mut relayed: RelayedPage<P, Q>,
     recent: Pool<Q::From>,
 ) -> impl FnMut(bool) -> Result<(Option<Snapshot>, LiveDelivery), worth_http::Error> + Send {

@@ -3,9 +3,9 @@
 //! [`lowering::SchemaDescriptor`] per row shape.
 //!
 //! Derive `WorthEntity`, `WorthRelation`, `WorthRecord`, `WorthAction`,
-//! `WorthQuery`, `WorthIndex`, `WorthReduction`, `WorthFold`, `WorthPolicy`
-//! or attach `#[rule]`, `#[invariant]`, `#[gate]` (and `#[worth_query_host::producer]`,
-//! `::recipe`, `::approval_case`, `::admit`), then assemble them in one flat
+//! `WorthIndex`, `WorthReduction`, `WorthFold`, `WorthPolicy`
+//! or attach `#[listing]`, `#[rule]`, `#[invariant]`, `#[gate]` (and `#[worth_query_host::settle]`,
+//! `::question`, `::approval_case`, `::admit`), then assemble them in one flat
 //! [`worth_program!`] `declare: [...]` list with a typed [`BranchAuthorization`].
 //!
 //! ```
@@ -85,12 +85,12 @@ pub mod lowering;
 
 // --- Declaration & rule macros (41) ---
 pub use worth_macros::{
-    entity, gate, invariant, part, relation, role, rule, worth_part, worth_program,
-    ProducerRefusal, WorthAbilities, WorthAction, WorthApprovalCase, WorthBinaryValue,
-    WorthBoundInvariant, WorthBoundRule, WorthBranch, WorthComponents, WorthEffect, WorthEntity,
-    WorthFold, WorthGroup, WorthIndex, WorthKey, WorthNameDiscriminator, WorthNameRole,
-    WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthPolicy,
-    WorthProducer, WorthProjection, WorthQuery, WorthQuestion, WorthReach, WorthReads, WorthRecipe,
+    entity, gate, invariant, listing, part, question, read, relation, role, rule, settle_inputs,
+    view, worth_part, worth_program, ProducerRefusal, WorthAbilities, WorthAction,
+    WorthApprovalCase, WorthBinaryValue, WorthBoundInvariant, WorthBoundRule, WorthBranch,
+    WorthComponents, WorthEffect, WorthEntity, WorthFold, WorthGroup, WorthIndex, WorthKey,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthObservedChannel,
+    WorthPairProducer, WorthPathProducer, WorthPolicy, WorthProducer, WorthQuestion, WorthReach,
     WorthRecord, WorthReduction, WorthReferenceGate, WorthRelation, WorthScalar, WorthSettledRow,
     WorthShared,
 };

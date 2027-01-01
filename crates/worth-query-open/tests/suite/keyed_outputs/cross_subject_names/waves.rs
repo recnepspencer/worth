@@ -1,6 +1,5 @@
 //! The crate writer closes before the shelf reads it. Only the final plan runs.
 use super::*;
-use worth_query_host::SnapshotRead;
 
 /// Gives shelves new plans and the first shelf a crate, in one commit.
 pub(super) fn crated(w: &World, plans: &[(usize, &str)]) -> Result<(), Error> {

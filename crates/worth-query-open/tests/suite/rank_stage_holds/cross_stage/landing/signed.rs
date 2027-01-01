@@ -2,7 +2,7 @@
 use super::*;
 use crate::suite::fixture::grant;
 use worth_query_decl::Ability;
-use worth_query_host::{GrantTarget, SnapshotRead};
+use worth_query_host::GrantTarget;
 use worth_query_host::{SignedMergePreparation, SignedMergeStatus};
 use worth_query_ops::OpsReadExt;
 

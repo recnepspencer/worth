@@ -4,8 +4,7 @@ use worth_query_decl::*;
 use worth_query_host::{Acted, ChargedBytes, CommitId, Draft, Error, Receipt, Run, Session};
 use worth_query_open::{ProducerReads, RowSet, Unproduced};
 
-#[derive(WorthEntity)]
-#[worth(name = "fund.fund", edits(insert), structural)]
+#[worth_query_decl::entity(name = "fund.fund", edits(insert), structural)]
 pub struct Fund {
     pub name: Label<64>,
 }
@@ -28,8 +27,7 @@ pub enum DeskKind {
     Trading = 3,
 }
 
-#[derive(WorthEntity)]
-#[worth(name = "fund.desk",edits(insert,set(alpha_cents)), in_class(Fund via fund))]
+#[worth_query_decl::entity(name = "fund.desk",edits(insert,set(alpha_cents)), in_class(Fund via fund))]
 pub struct Desk {
     pub kind: DeskKind,
     pub fund: EntityRef<Fund>,
@@ -41,8 +39,7 @@ pub struct Desk {
 
 /// WORTH partitions emitted addresses at a disclosure root. Each desk
 /// has a separate settlement account, linked to its fund directory entry.
-#[derive(WorthEntity)]
-#[worth(name = "fund.account", edits(insert, delete), unique(desk))]
+#[worth_query_decl::entity(name = "fund.account", edits(insert, delete), unique(desk))]
 pub struct DeskAccount {
     #[worth(fk(name = "fund.account_desk", on_delete = block))]
     pub desk: EntityRef<Desk>,
@@ -136,8 +133,7 @@ pub enum RiskRefusal {
     Invalid,
 }
 
-#[derive(WorthEntity)]
-#[worth(name = "fund.book",edits(insert,delete,set(limit_cents,watch)), in_class(DeskAccount via desk))]
+#[worth_query_decl::entity(name = "fund.book",edits(insert,delete,set(limit_cents,watch)), in_class(DeskAccount via desk))]
 pub struct Book {
     pub desk: EntityRef<DeskAccount>,
     pub limit_cents: i64,
@@ -167,8 +163,7 @@ pub enum LimitBreach {
     Unknown,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "fund.positions", from = PositionLot, public, order_by(number))]
+#[worth_query_decl::listing(name = "fund.positions", from = PositionLot, public, order_by(number))]
 pub struct Positions;
 
 mod producers;
@@ -178,3 +173,13 @@ pub use producers::{
 
 mod trades;
 pub use trades::{cancel_trade, precede, rebook, reinstate_trade, CancelledTrade, Rebook};
+
+pub(crate) fn risk_stop(
+    stop: worth_query_host::ReadStop,
+) -> worth_query_host::Demanded<RiskRefusal> {
+    use worth_query_host::{Demanded, ReadStop};
+    match stop {
+        ReadStop::Host(error) => Demanded::Host(error),
+        ReadStop::Missing(_) | ReadStop::Withheld(_) => Demanded::Refused(RiskRefusal::Missing),
+    }
+}

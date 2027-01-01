@@ -1,23 +1,23 @@
 error[E0277]: declare probes(declared::ByCost) on Prefix
-  --> tests/suite/ui/producer_undeclared_probe.rs:14:19
+  --> tests/suite/ui/producer_undeclared_probe.rs:13:19
    |
-14 |     let _ = reads.probe::<ByCost>(board, probe.clone());
+13 |     let _ = reads.probe::<ByCost>(board, probe.clone());
    |                   ^^^^^ unsatisfied trait bound
    |
 help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>` is not implemented for `Prefix`
-  --> tests/suite/ui/producer_undeclared_probe.rs:9:1
+  --> tests/suite/ui/producer_undeclared_probe.rs:8:1
    |
- 9 | pub struct Prefix;
+ 8 | pub struct Prefix;
    | ^^^^^^^^^^^^^^^^^
 help: `Prefix` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
-  --> tests/suite/ui/producer_undeclared_probe.rs:7:10
+  --> tests/suite/ui/producer_undeclared_probe.rs:7:1
    |
- 7 | #[derive(WorthReads)]
-   |          ^^^^^^^^^^
-   |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 10>>`
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskFieldCOST>>`
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
+ 7 | #[worth_query_decl::settle_inputs(probes_earlier(ByCost), reads(Task::COST))]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   | |
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 10>>`
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskFieldCOST>>`
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `Prefix` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>`
    = note: required for `Prefix` to implement `worth_query_decl::lowering::Probes<declared::ByCost>`
 note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`
@@ -28,28 +28,28 @@ note: required by a bound in `worth_query_settle::produce::dispatch::reads::<imp
 ...
    |         C: d::lowering::Probes<I>,
    |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe`
-   = note: this error originates in the derive macro `WorthReads` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the attribute macro `worth_query_decl::settle_inputs` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: declare probes(declared::ByCost) on Prefix
-  --> tests/suite/ui/producer_undeclared_probe.rs:15:19
+  --> tests/suite/ui/producer_undeclared_probe.rs:14:19
    |
-15 |     let _ = reads.probe_first::<ByCost>(board, probe);
+14 |     let _ = reads.probe_first::<ByCost>(board, probe);
    |                   ^^^^^^^^^^^ unsatisfied trait bound
    |
 help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>` is not implemented for `Prefix`
-  --> tests/suite/ui/producer_undeclared_probe.rs:9:1
+  --> tests/suite/ui/producer_undeclared_probe.rs:8:1
    |
- 9 | pub struct Prefix;
+ 8 | pub struct Prefix;
    | ^^^^^^^^^^^^^^^^^
 help: `Prefix` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
-  --> tests/suite/ui/producer_undeclared_probe.rs:7:10
+  --> tests/suite/ui/producer_undeclared_probe.rs:7:1
    |
- 7 | #[derive(WorthReads)]
-   |          ^^^^^^^^^^
-   |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 10>>`
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskFieldCOST>>`
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
+ 7 | #[worth_query_decl::settle_inputs(probes_earlier(ByCost), reads(Task::COST))]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   | |
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 10>>`
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskFieldCOST>>`
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `Prefix` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>`
    = note: required for `Prefix` to implement `worth_query_decl::lowering::Probes<declared::ByCost>`
 note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe_first`
@@ -60,4 +60,4 @@ note: required by a bound in `worth_query_settle::produce::dispatch::reads::<imp
 ...
    |         C: d::lowering::Probes<I>,
    |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::probe_first`
-   = note: this error originates in the derive macro `WorthReads` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the attribute macro `worth_query_decl::settle_inputs` (in Nightly builds, run with -Z macro-backtrace for more info)

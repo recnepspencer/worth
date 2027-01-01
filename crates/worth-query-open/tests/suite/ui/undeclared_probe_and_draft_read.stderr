@@ -1,180 +1,19 @@
-error[E0308]: mismatched types
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:69:23
-   |
-69 |     let _ = d.get_row(item)?;
-   |               ------- ^^^^ expected `EntityRef<Other>`, found `EntityRef<Item>`
-   |               |
-   |               arguments to this method are incorrect
-   |
-   = note: expected struct `EntityRef<Other>`
-              found struct `EntityRef<Item>`
-note: method defined here
-  --> $WORKSPACE/crates/worth-query-host/src/write/reads.rs
-   |
-   |     pub fn get_row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<E>, Error>
-   |            ^^^^^^^
-
-error[E0271]: type mismatch resolving `<Other as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:70:15
-   |
-70 |     let _ = d.read_answer(reading)?;
-   |               ^^^^^^^^^^^ type mismatch resolving `<Other as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
-   |
-note: expected this to be `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:31:10
-   |
-31 | #[derive(WorthEntity)]
-   |          ^^^^^^^^^^^
-   = note: expected struct `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
-                found enum `worth_query_decl::lowering::Authored`
-   = note: required for `Other` to implement `WorthAnswer`
-   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0271]: type mismatch resolving `<Other as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:70:27
-   |
-70 |     let _ = d.read_answer(reading)?;
-   |               ----------- ^^^^^^^ type mismatch resolving `<Other as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
-   |               |
-   |               required by a bound introduced by this call
-   |
-note: expected this to be `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:31:10
-   |
-31 | #[derive(WorthEntity)]
-   |          ^^^^^^^^^^^
-   = note: expected struct `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
-                found enum `worth_query_decl::lowering::Authored`
-   = note: required for `Other` to implement `WorthAnswer`
-note: required by a bound in `worth_query_host::write::answer::<impl Draft<'_, P, W>>::read_answer`
-  --> $WORKSPACE/crates/worth-query-host/src/write/answer.rs
-   |
-   |     pub fn read_answer<A: WorthAnswer>(&mut self, row: EntityRef<A>) -> Result<A::Value, Error>
-   |                           ^^^^^^^^^^^ required by this bound in `worth_query_host::write::answer::<impl Draft<'_, P, W>>::read_answer`
-   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0271]: type mismatch resolving `<Other as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:70:13
-   |
-70 |     let _ = d.read_answer(reading)?;
-   |             ^^^^^^^^^^^^^^^^^^^^^^ type mismatch resolving `<Other as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
-   |
-note: expected this to be `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:31:10
-   |
-31 | #[derive(WorthEntity)]
-   |          ^^^^^^^^^^^
-   = note: expected struct `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
-                found enum `worth_query_decl::lowering::Authored`
-   = note: required for `Other` to implement `WorthAnswer`
-   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0308]: mismatched types
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:70:27
-   |
-70 |     let _ = d.read_answer(reading)?;
-   |               ----------- ^^^^^^^ expected `EntityRef<Other>`, found `EntityRef<Reading>`
-   |               |
-   |               arguments to this method are incorrect
-   |
-   = note: expected struct `EntityRef<Other>`
-              found struct `EntityRef<Reading>`
-note: method defined here
-  --> $WORKSPACE/crates/worth-query-host/src/write/answer.rs
-   |
-   |     pub fn read_answer<A: WorthAnswer>(&mut self, row: EntityRef<A>) -> Result<A::Value, Error>
-   |            ^^^^^^^^^^^
-
-error[E0308]: arguments to this method are incorrect
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:71:15
-   |
-71 |     let _ = d.read_field(item, Item::UNTIL)?;
-   |               ^^^^^^^^^^
-   |
-note: expected `EntityRef<Other>`, found `EntityRef<Item>`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:71:26
-   |
-71 |     let _ = d.read_field(item, Item::UNTIL)?;
-   |                          ^^^^
-   = note: expected struct `EntityRef<Other>`
-              found struct `EntityRef<Item>`
-note: expected `FieldRef<Other, _, _>`, found `FieldRef<Item, Option<Timestamp>, 1>`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:71:32
-   |
-71 |     let _ = d.read_field(item, Item::UNTIL)?;
-   |                                ^^^^^^^^^^^
-   = note: expected struct `FieldRef<Other, _, _>`
-              found struct `FieldRef<Item, Option<worth_query_decl::Timestamp>, 1>`
-note: method defined here
-  --> $WORKSPACE/crates/worth-query-host/src/write/reads.rs
-   |
-   |     pub fn read_field<E: WorthEntity, T: FieldType, const I: u16>(
-   |            ^^^^^^^^^^
-
-error[E0277]: action `Touch` does not declare that it reads `Item`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:72:23
-   |
-72 |     let _ = d.named::<Names>(item)?;
-   |                       ^^^^^ this read is outside the action's declared `reads(..)` or `writes(..)`
-   |
-   = note: add `Item` to the action's `reads(..)` or `writes(..)`
-help: the trait `Reads<Item>` is not implemented for `Touch`
-      but trait `Reads<Other>` is implemented for it
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:63:1
-   |
-63 | #[worth_query_host::action(name = "perm.touch", writes(Other))]
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: for that trait implementation, expected `Other`, found `Item`
-note: required by a bound in `worth_query_ops::OpsDraftAdvancedExt::named`
-  --> $WORKSPACE/crates/worth-query-ops/src/ext/draft_ops.rs
-   |
-   |     fn named<S: WorthNamingScheme<Target: WorthEntity>>(
-   |        ----- required by a bound in this associated function
-...
-   |         A: Reads<S::Target>;
-   |            ^^^^^^^^^^^^^^^^ required by this bound in `OpsDraftAdvancedExt::named`
-   = note: this error originates in the attribute macro `worth_query_host::action` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0277]: action `Touch` does not declare that it reads `Health`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:73:31
-   |
-73 |     let _ = d.require_fresh::<Health>(d.principal())?;
-   |                               ^^^^^^ this read is outside the action's declared `reads(..)` or `writes(..)`
-   |
-   = note: add `Health` to the action's `reads(..)` or `writes(..)`
-help: the trait `Reads<Health>` is not implemented for `Touch`
-      but trait `Reads<Other>` is implemented for it
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:63:1
-   |
-63 | #[worth_query_host::action(name = "perm.touch", writes(Other))]
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: for that trait implementation, expected `Other`, found `Health`
-note: required by a bound in `require_fresh`
-  --> $WORKSPACE/crates/worth-query-ops/src/ext/draft_ops.rs
-   |
-   |     fn require_fresh<C: WorthObservedChannel>(&mut self, subject: EntityId) -> Result<C, Error>
-   |        ------------- required by a bound in this associated function
-...
-   |         A: WorthAction + Reads<C>;
-   |                          ^^^^^^^^ required by this bound in `OpsDraftAdvancedExt::require_fresh`
-   = note: this error originates in the attribute macro `worth_query_host::action` (in Nightly builds, run with -Z macro-backtrace for more info)
-
 error[E0277]: declare probes(ByCode) on Touch
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:77:26
+  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:75:26
    |
-77 |             let _ = view.probe::<ByCode>(OrderedProbe::Exact(1))?;
+75 |             let _ = view.probe::<ByCode>(OrderedProbe::Exact(1))?;
    |                          ^^^^^ unsatisfied trait bound
    |
 help: the trait `WorthReadSet` is not implemented for `Touch`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:63:1
+  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:61:1
    |
-63 | #[worth_query_host::action(name = "perm.touch", writes(Other))]
+61 | #[worth_query_host::action(name = "perm.touch", writes(Other))]
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 help: the following other types implement trait `WorthReadSet`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:49:10
+  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:48:1
    |
-49 | #[derive(WorthRecipe)]
-   |          ^^^^^^^^^^^ `Measure`
+48 | #[worth_query_decl::question(name = "perm.measure", question = EntityRef<Item>, output = u64,)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Measure`
    |
   ::: $WORKSPACE/crates/worth-query-decl/src/program/capabilities.rs
    |
@@ -193,34 +32,26 @@ note: required by a bound in `worth_query_host::write::neighborhood::<impl EditV
 ...
    |         A: Probes<I>,
    |            ^^^^^^^^^ required by this bound in `worth_query_host::write::neighborhood::<impl EditView<'_, P, A>>::probe`
-   = note: this error originates in the attribute macro `worth_query_host::action` which comes from the expansion of the derive macro `WorthRecipe` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the attribute macro `worth_query_host::action` which comes from the expansion of the attribute macro `worth_query_decl::question` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: declare probes(ByCode) on Touch
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:77:26
+  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:75:26
    |
-77 |             let _ = view.probe::<ByCode>(OrderedProbe::Exact(1))?;
+75 |             let _ = view.probe::<ByCode>(OrderedProbe::Exact(1))?;
    |                          ^^^^^ unsatisfied trait bound
    |
 help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<ByCode, 5>>` is not implemented for `Touch`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:63:1
+  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:61:1
    |
-63 | #[worth_query_host::action(name = "perm.touch", writes(Other))]
+61 | #[worth_query_host::action(name = "perm.touch", writes(Other))]
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-help: the following other types implement trait `worth_query_decl::__macro::ReadAt<Slot>`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:49:10
-   |
-49 |   #[derive(WorthRecipe)]
-   |            ^^^^^^^^^^^
-   |            |
-   |            `Measure` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 0, <Item as worth_query_decl::lowering::GroupField<WorthRecipe>>::Marker>>`
-   |            `Measure` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 19>>`
-   |
-  ::: $WORKSPACE/crates/worth-query-decl/src/program/capabilities.rs
+help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<E, 0, F>>` is implemented for `WitnessFields<S>`
+  --> $WORKSPACE/crates/worth-query-decl/src/program/capabilities.rs
    |
    | / impl<S, E, F> ReadAt<ReadSlot<E, 0, F>> for WitnessFields<S>
    | | where
    | |     S: ReadAt<ReadSlot<E, 0, F>>,
-   | |_________________________________^ `WitnessFields<S>` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<E, 0, F>>`
+   | |_________________________________^
    = note: required for `Touch` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<ByCode, 5>>`
    = note: required for `Touch` to implement `worth_query_decl::lowering::Probes<ByCode>`
 note: required by a bound in `worth_query_host::write::neighborhood::<impl EditView<'_, P, A>>::probe`
@@ -231,90 +62,62 @@ note: required by a bound in `worth_query_host::write::neighborhood::<impl EditV
 ...
    |         A: Probes<I>,
    |            ^^^^^^^^^ required by this bound in `worth_query_host::write::neighborhood::<impl EditView<'_, P, A>>::probe`
-   = note: this error originates in the attribute macro `worth_query_host::action` which comes from the expansion of the derive macro `WorthRecipe` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0277]: action `Touch` does not declare that it reads `Link`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:78:26
-   |
-78 |             let _ = view.neighbors::<Link>(item, 10)?;
-   |                          ^^^^^^^^^ this read is outside the action's declared `reads(..)` or `writes(..)`
-   |
-   = note: add `Link` to the action's `reads(..)` or `writes(..)`
-help: the trait `Reads<Link>` is not implemented for `Touch`
-      but trait `Reads<Other>` is implemented for it
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:63:1
-   |
-63 | #[worth_query_host::action(name = "perm.touch", writes(Other))]
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: for that trait implementation, expected `Other`, found `Link`
-note: required by a bound in `worth_query_host::write::neighborhood::<impl EditView<'_, P, A>>::neighbors`
-  --> $WORKSPACE/crates/worth-query-host/src/write/neighborhood.rs
-   |
-   |     pub fn neighbors<R: WorthRelation>(
-   |            --------- required by a bound in this associated function
-...
-   |         A: Reads<R> + Reads<R::To>,
-   |            ^^^^^^^^ required by this bound in `worth_query_host::write::neighborhood::<impl EditView<'_, P, A>>::neighbors`
    = note: this error originates in the attribute macro `worth_query_host::action` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: declare probes(ByCode) on Measure
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:94:15
+  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:92:15
    |
-94 |     let _ = r.probe::<ByCode>(OrderedProbe::Exact(1));
+92 |     let _ = r.probe::<ByCode>(OrderedProbe::Exact(1));
    |               ^^^^^ unsatisfied trait bound
    |
 help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<ByCode, 5>>` is not implemented for `Measure`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:51:1
+  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:49:1
    |
-51 | pub struct Measure;
+49 | pub struct Measure;
    | ^^^^^^^^^^^^^^^^^^
-help: `Measure` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:49:10
+help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<E, 0, F>>` is implemented for `WitnessFields<S>`
+  --> $WORKSPACE/crates/worth-query-decl/src/program/capabilities.rs
    |
-49 | #[derive(WorthRecipe)]
-   |          ^^^^^^^^^^^
-   |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 0, ItemFieldCODE>>`
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 19>>`
+   | / impl<S, E, F> ReadAt<ReadSlot<E, 0, F>> for WitnessFields<S>
+   | | where
+   | |     S: ReadAt<ReadSlot<E, 0, F>>,
+   | |_________________________________^
    = note: required for `Measure` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<ByCode, 5>>`
    = note: required for `Measure` to implement `worth_query_decl::lowering::Probes<ByCode>`
-note: required by a bound in `worth_query_host::read::answers::predicates::<impl Confined<'_, P, W>>::probe`
+note: required by a bound in `worth_query_host::read::answers::predicates::<impl Reads<'_, P, W>>::probe`
   --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/predicates.rs
    |
    |     pub fn probe<I: WorthIndex<On: WorthEntity>>(
    |            ----- required by a bound in this associated function
 ...
    |         W: Probes<I>,
-   |            ^^^^^^^^^ required by this bound in `worth_query_host::read::answers::predicates::<impl Confined<'_, P, W>>::probe`
-   = note: this error originates in the derive macro `WorthRecipe` (in Nightly builds, run with -Z macro-backtrace for more info)
+   |            ^^^^^^^^^ required by this bound in `worth_query_host::read::answers::predicates::<impl Reads<'_, P, W>>::probe`
 
 error[E0277]: declare probes(ByCode) on Measure
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:95:15
+  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:93:15
    |
-95 |     let _ = r.probe_ids::<ByCode>(OrderedProbe::Exact(1));
+93 |     let _ = r.probe_ids::<ByCode>(OrderedProbe::Exact(1));
    |               ^^^^^^^^^ unsatisfied trait bound
    |
 help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<ByCode, 5>>` is not implemented for `Measure`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:51:1
+  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:49:1
    |
-51 | pub struct Measure;
+49 | pub struct Measure;
    | ^^^^^^^^^^^^^^^^^^
-help: `Measure` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:49:10
+help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<E, 0, F>>` is implemented for `WitnessFields<S>`
+  --> $WORKSPACE/crates/worth-query-decl/src/program/capabilities.rs
    |
-49 | #[derive(WorthRecipe)]
-   |          ^^^^^^^^^^^
-   |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 0, ItemFieldCODE>>`
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 19>>`
+   | / impl<S, E, F> ReadAt<ReadSlot<E, 0, F>> for WitnessFields<S>
+   | | where
+   | |     S: ReadAt<ReadSlot<E, 0, F>>,
+   | |_________________________________^
    = note: required for `Measure` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<ByCode, 5>>`
    = note: required for `Measure` to implement `worth_query_decl::lowering::Probes<ByCode>`
-note: required by a bound in `worth_query_host::read::answers::predicates::<impl Confined<'_, P, W>>::probe_ids`
+note: required by a bound in `worth_query_host::read::answers::predicates::<impl Reads<'_, P, W>>::probe_ids`
   --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/predicates.rs
    |
    |     pub fn probe_ids<I: WorthIndex<On: WorthEntity>>(
    |            --------- required by a bound in this associated function
 ...
    |         W: Probes<I>,
-   |            ^^^^^^^^^ required by this bound in `worth_query_host::read::answers::predicates::<impl Confined<'_, P, W>>::probe_ids`
-   = note: this error originates in the derive macro `WorthRecipe` (in Nightly builds, run with -Z macro-backtrace for more info)
+   |            ^^^^^^^^^ required by this bound in `worth_query_host::read::answers::predicates::<impl Reads<'_, P, W>>::probe_ids`

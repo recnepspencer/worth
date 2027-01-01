@@ -6,7 +6,7 @@
 //! checkpoint and a cold reopen, and nothing of it is reclaimable.
 
 use worth_query_decl::{EntityRef, InlineBytes};
-use worth_query_host::{PinnedSnapshot, SnapshotRead, MAIN};
+use worth_query_host::{ReadHead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::{ReclaimLimits, ReclaimReport};
 
@@ -42,7 +42,7 @@ fn assembly() -> Vec<(AssemblyPart, Vec<Vec<u8>>)> {
 type Landed = Vec<(EntityRef<AssemblyPart>, Vec<EntityRef<PartSheet>>)>;
 
 /// Whether `pin` holds the whole assembly as written, or none of it.
-fn holds(pin: &PinnedSnapshot<Parts>, rows: &[(AssemblyPart, Vec<Vec<u8>>)], ids: &Landed) -> bool {
+fn holds(pin: &ReadHead<Parts>, rows: &[(AssemblyPart, Vec<Vec<u8>>)], ids: &Landed) -> bool {
     let mut held = 0;
     for ((part, sheets), (id, sheet_ids)) in rows.iter().zip(ids) {
         if !pin.exists(*id).unwrap() {

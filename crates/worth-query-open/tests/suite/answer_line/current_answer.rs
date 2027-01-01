@@ -4,8 +4,7 @@ use crate::suite::lean_vectors::{definition, numbers};
 use worth_query_decl::lowering::encode_column;
 
 // A supplier may have a private measurement overriding the shared part.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "inspection.sync_value", question = EntityRef<Part>, output = u64, reads(Part::{LENGTH, AREA}), probes(Nearby))]
+#[worth_query_decl::question(name = "inspection.sync_value", question = EntityRef<Part>, output = u64, probes(Nearby))]
 pub struct SyncValue;
 
 #[derive(WorthEntity)]
@@ -26,11 +25,10 @@ pub fn request_sync(
     Ok(d.request_answer::<ErpSync>(row)?.row())
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "inspection.sync_status", question = EntityRef<Part>, output = u64, reads(ErpSync::PART), memo = none)]
+#[worth_query_decl::question(name = "inspection.sync_status", question = EntityRef<Part>, output = u64, memo = none)]
 pub struct SyncStatus;
 
-#[worth_query_host::action(name = "inspection.mark_sync", reads(ErpSync), writes(Part), with = Interlude)]
+#[worth_query_host::action(name = "inspection.mark_sync", writes(Part), with = Interlude)]
 pub fn mark_sync(
     d: &mut Draft<'_, Inspection, MarkSync>,
     pause: &Interlude,

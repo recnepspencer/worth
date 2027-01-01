@@ -15,7 +15,7 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Timestamp,
     WorthBinaryValue, WorthEntity, WorthObservedChannel,
 };
-use worth_query_host::{Acted, Error, Home, HomeId, Run, RunKey, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Error, Home, HomeId, Run, RunKey, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{ObservedValue, ReportStatus};
 
@@ -97,7 +97,7 @@ pub(super) struct AssignOut {
     pub(super) health: Option<Health>,
 }
 
-#[worth_query_host::action(name = "cell.assign", reads(Health, Label), writes(Worker), with = CellHooks)]
+#[worth_query_host::action(name = "cell.assign", writes(Worker), with = CellHooks)]
 fn assign(
     d: &mut worth_query_host::Draft<'_, Cell, Assign>,
     hooks: &CellHooks,

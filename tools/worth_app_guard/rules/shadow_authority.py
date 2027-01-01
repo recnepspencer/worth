@@ -3,7 +3,7 @@
 Outside the manifest's `composition_root`, refused: a struct (braced, tuple,
 generic or multiline) that keeps a shared `Home` handle (`Arc<..Home..>` or
 `Weak<..Home..>`, through any path, rename of `Arc`, `Weak` or `Home`, or
-alias of the handle) beside a `PinnedSnapshot` or `Session`, and an
+alias of the handle) beside a `ReadHead` or `Session`, and an
 `impl Deref` whose `Target` is one of those views. Either lets code reach
 the home's authority around the session it was handed.
 """
@@ -26,7 +26,7 @@ class Handles:
 
     def __init__(self, app: App):
         self.pointer, self.home = app.names("Arc", "Weak"), app.names("Home")
-        self.view = resolve(app.sources, frozenset({"PinnedSnapshot", "Session"}),
+        self.view = resolve(app.sources, frozenset({"ReadHead", "Session"}),
                             lambda names, s, a, b: names.any(s, a, b))
         self.shared = resolve(app.sources, frozenset(), self.shares_home)
 
@@ -62,10 +62,10 @@ def check(app: App):
             a, b = struct_body(s.code, m)
             if handles.shares_home(handles.shared, s, a, b) and handles.view.any(s, a, b):
                 yield Finding(s.path, s.line(m.start()),
-                              f"`{m.group(1)}` keeps a shared Home beside a PinnedSnapshot/Session; "
+                              f"`{m.group(1)}` keeps a shared Home beside a ReadHead/Session; "
                               "hold the session you were handed, or move it to the composition root")
         for m in DEREF.finditer(s.code):
             target = TARGET.search(s.code, m.end() - 1, matching(s.code, m.end() - 1) + 1)
             if target and handles.view.any(s, target.start(1), target.end(1)):
                 yield Finding(s.path, s.line(m.start()),
-                              "`Deref` to a PinnedSnapshot/Session outside the composition root")
+                              "`Deref` to a ReadHead/Session outside the composition root")

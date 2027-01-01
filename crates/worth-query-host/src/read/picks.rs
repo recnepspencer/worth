@@ -1,5 +1,5 @@
 //! A pick is read under one disclosure fence, including every successor.
-use super::PinnedSnapshot;
+use super::ReadHead;
 use crate::Error;
 use worth_authz::DisclosedOptional;
 
@@ -23,7 +23,7 @@ pub enum Followed<T> {
     Withheld,
 }
 
-impl<P> PinnedSnapshot<P> {
+impl<P> ReadHead<P> {
     /// Select the persistent identity of a disclosed emitted row.
     pub fn follow<E: EmittedEntity>(&self, row: EntityRef<E>) -> Result<Ref<E>, Error>
     where

@@ -9,10 +9,9 @@ use worth_query_decl::lowering::Seal;
 use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::{
     reveal_intent, Acted, FreshAuthProof, GrantTarget, Home, KeyVersion, KmsScope, Run, Session,
-    SnapshotRead,
 };
 use worth_query_open::{LocalKmsProvider, RamDisk, RamMedia};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use super::fixture::{
     config, editor_home, guarded_home as step_up_home, issuer, open_on_with_hooks, principal, text,

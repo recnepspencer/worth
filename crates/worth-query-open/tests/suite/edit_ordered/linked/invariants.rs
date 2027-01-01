@@ -7,7 +7,7 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::{Scope, ScopeRows, Violation};
 use worth_query_host::GrantTarget;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsCommittedExt;
 
 mod merges;
@@ -96,7 +96,6 @@ pub fn replace_leaf_ordered(
 
 #[worth_query_host::action(
     name = "checked.twins_ordered",
-    reads(Link),
     writes(Entry),
     probes(ByArea, BySpan),
     with = CheckedHooks

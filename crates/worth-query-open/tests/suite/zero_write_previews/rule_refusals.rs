@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use worth_query_host::{Home, Session, SnapshotRead};
+use worth_query_host::{Home, Session};
 use worth_query_open::DirectoryMode::CreateOnly;
 
 use super::super::directory_open::in_directory;

@@ -7,9 +7,9 @@
 use worth_query_decl::lowering::{WorthAction, Writes};
 use worth_query_decl::{lowering::ActionWrite, lowering::WritesField, Ability, Counter};
 use worth_query_host::Error;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsReadExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use super::super::fixture::text;
 use super::program::{

@@ -8,8 +8,7 @@ mod recovery;
 use crate::suite::fixture::cad;
 use worth_query_decl::Ability;
 use worth_query_host::{
-    Acted, Error, GrantTarget, HomeId, ReviewedHead, Run, RunKey, Session, SnapshotRead, Stamp,
-    MAIN,
+    Acted, Error, GrantTarget, HomeId, ReviewedHead, Run, RunKey, Session, Stamp, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 

@@ -7,9 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
-use worth_query_host::{
-    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{OpsCommittedExt, OpsReadExt, PairQuery};
 
@@ -54,8 +52,7 @@ pub struct EquivClash {
     pub joint_cost: Detailed<i64, NoRefusal>,
 }
 
-#[derive(worth_query_decl::WorthReads)]
-#[worth(reads(EquivPart::COST))]
+#[worth_query_decl::settle_inputs(reads(EquivPart::COST))]
 pub struct CheckClashDetail;
 
 #[derive(WorthPairProducer)]

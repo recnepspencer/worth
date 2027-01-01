@@ -14,9 +14,9 @@ use worth_http::{
 };
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Rights, Timestamp,
-    WorthEntity, WorthProgram, WorthQuery,
+    WorthEntity, WorthProgram,
 };
-use worth_query_host::{Draft, Grant, GrantTarget, HomeId, Pace, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Draft, Grant, GrantTarget, HomeId, Pace, Run, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -55,8 +55,8 @@ pub fn set_copies(
 }
 
 /// Four of the books; every one ties on its rank.
-#[derive(Default, WorthQuery)]
-#[worth(name = "shelf.top", from = Book, public, order_by(rank), select(rank, copies), limit = 4)]
+#[worth_query_decl::listing(name = "shelf.top", from = Book, public, order_by(rank), select(rank, copies), limit = 4)]
+#[derive(Default)]
 pub struct Top;
 
 // No right is inherited through a relation here, so a move between readable

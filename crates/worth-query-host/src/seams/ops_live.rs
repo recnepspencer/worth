@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use worth_query_decl::lowering::{FieldType, WorthQuery, WorthSettledRow};
+use worth_query_decl::lowering::{FieldType, PageSpec, WorthSettledRow};
 use worth_query_runtime::{
     ChangesDriver, LiveFoldDriver, LiveId, LiveSettledDriver, LiveStats, QueryPlan,
     RawSettledFrame, RuntimeCommitted, RuntimeLive, RuntimeLiveGroup, RuntimeQueryPage,
@@ -34,7 +34,7 @@ impl<E> RuntimeQueryPage for QueryPage<E> {
     }
 }
 
-impl<P, Q: WorthQuery> RuntimeLive for Live<P, Q> {
+impl<P, Q: PageSpec> RuntimeLive for Live<P, Q> {
     fn runtime_stats(&self) -> LiveStats {
         self.stats_inner()
     }
@@ -43,7 +43,7 @@ impl<P, Q: WorthQuery> RuntimeLive for Live<P, Q> {
     }
 }
 
-impl<P, Q: WorthQuery, K: FieldType + Ord> RuntimeLiveGroup for LiveGroup<P, Q, K> {
+impl<P, Q: PageSpec, K: FieldType + Ord> RuntimeLiveGroup for LiveGroup<P, Q, K> {
     fn runtime_stats(&self) -> LiveStats {
         self.stats_inner()
     }

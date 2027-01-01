@@ -5,7 +5,7 @@
 //! inserted would be told nowhere else.
 
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::{Acted, GrantTarget, Run, SnapshotRead, MAIN};
+use worth_query_host::{Acted, GrantTarget, Run, MAIN};
 
 use super::super::fixture::{
     editor_home, grant, principal, text, DriveEdit, DriveOp, DriveOps, InsertPartKeyed, Part,

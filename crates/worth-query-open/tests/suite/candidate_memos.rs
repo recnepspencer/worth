@@ -5,11 +5,10 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use worth_query_host::SnapshotRead;
 
 use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
-    Acted, BranchId, Error, Grant, GrantTarget, Home, PinnedSnapshot, Run, Session, MAIN,
+    Acted, BranchId, Error, Grant, GrantTarget, Home, ReadHead, Run, Session, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 
@@ -110,7 +109,7 @@ impl Ran {
         positions(&self.parts, read)
     }
 
-    fn persist(&self, home: &Home<Cad>, pin: &PinnedSnapshot<Cad>) -> Vec<u64> {
+    fn persist(&self, home: &Home<Cad>, pin: &ReadHead<Cad>) -> Vec<u64> {
         self.positions(|x| home.save::<PartCount>(pin, x)).unwrap()
     }
 

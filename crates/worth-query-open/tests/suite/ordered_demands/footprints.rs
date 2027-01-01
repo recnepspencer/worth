@@ -241,7 +241,7 @@ fn a_handled_refusal_is_the_first_a_serial_loop_meets_and_is_never_kept() {
 fn a_parent_is_recorded_alike_in_whatever_order_it_read_its_rows() {
     let logged = |order: &'static [usize]| {
         let disk = RamDisk::new();
-        let tallest = move |c: &worth_query_host::Confined<'_, _, Report>, fan: &Fan| {
+        let tallest = move |c: &worth_query_host::Reads<'_, _, Report>, fan: &Fan| {
             (order.iter()).try_fold(0, |sum: u64, &at| match fan.of[at] {
                 Gauge::Height(id) => Ok(sum.max(height(c, id)?)),
                 Gauge::Child(..)

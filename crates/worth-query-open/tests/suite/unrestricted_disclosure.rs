@@ -1,7 +1,7 @@
 //! Release eligibility is a property of governance alone.
 use std::time::Duration;
 use worth_query_ops::OpsSessionExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::{
     Ability::{Enter, Read, ReadSensitive, Write},
@@ -11,7 +11,7 @@ use worth_query_host::Disclosed;
 use worth_query_host::{
     Grant,
     GrantTarget::{Branch, Entity, Scope},
-    SnapshotRead, MAIN,
+    MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 

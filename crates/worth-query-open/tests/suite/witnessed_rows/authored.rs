@@ -6,8 +6,8 @@ use super::*;
 use crate::suite::fixture::Ordinal;
 use crate::suite::fixture::{Drawing, Held, Seen, EDITOR, OWNER, VIEWER};
 use std::io::Read;
-use worth_query_decl::{BlobField, WorthQuery};
-use worth_query_host::{Pace, RowChange, SnapshotRead};
+use worth_query_decl::BlobField;
+use worth_query_host::{Pace, RowChange};
 
 #[derive(WorthEntity)]
 #[worth(name = "yard.chunk", witnessed)]
@@ -16,8 +16,7 @@ pub struct Chunk {
     pub data: Option<BlobField<Drawing>>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "yard.chunks", from = Chunk, public, order_by(gap))]
+#[worth_query_decl::listing(name = "yard.chunks", from = Chunk, public, order_by(gap))]
 pub struct Chunks;
 
 fn user(w: &World, name: &str, case: &[Ability], supplier: &[Ability]) -> Session<Yard> {
@@ -67,7 +66,7 @@ fn publish(w: &World, writer: &Session<Yard>, gap: u64) -> Result<EntityRef<Chun
         .map(|(out, _)| out.chunks[0])
 }
 
-fn bytes(pin: &PinnedSnapshot<Yard>, id: EntityRef<Chunk>) -> Result<Vec<u8>, Error> {
+fn bytes(pin: &ReadHead<Yard>, id: EntityRef<Chunk>) -> Result<Vec<u8>, Error> {
     let mut result = Vec::new();
     pin.open_blob(id, Chunk::DATA)?
         .unwrap()

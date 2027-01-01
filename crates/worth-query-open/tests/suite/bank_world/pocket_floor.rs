@@ -6,7 +6,7 @@ use super::program::*;
 use crate::suite::bank_world::program::Pockets;
 use std::sync::{Arc, Mutex, OnceLock};
 use worth_query_decl::{worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy};
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 
 #[derive(Clone, Default)]

@@ -7,11 +7,11 @@ use std::sync::Arc;
 use super::{Draft, DraftCore};
 use crate::home::{read_part, BoundPart, Fenced};
 use crate::read::{column_of, inspect_answer, Asking, PinnedCore};
-use crate::{Error, PinnedSnapshot};
+use crate::{Error, ReadHead};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
     encode_atomic, Declares, Entity, FamilyAnswer, FamilyPart, JobAnswered, PartKey, Person,
-    Producer, Reads, WorthAnswer, Writes,
+    Producer, WorthAnswer, Writes,
 };
 use worth_query_decl::{EntityRef, PurposeId};
 use worth_query_settle::answer_aspect;
@@ -50,14 +50,14 @@ impl<A: WorthAnswer> Asked<A> {
 use worth_query_runtime::Supplying;
 
 impl<P: worth_query_decl::lowering::ProgramScope, W> Draft<'_, P, W> {
-    fn question_basis(&self) -> Result<PinnedSnapshot<P>, Error> {
+    fn question_basis(&self) -> Result<ReadHead<P>, Error> {
         let core = self.inner.core;
         let view = self.inner.view;
         let fenced = Fenced {
             posture: view.posture()?.into(),
             view: view.revision(view.commit())?,
         };
-        Ok(PinnedSnapshot::previewed(
+        Ok(ReadHead::previewed(
             (core, core.rel.blobs().clone()),
             fenced,
             view.audience().into(),
@@ -281,7 +281,6 @@ impl<P: worth_query_decl::lowering::ProgramScope, W> Draft<'_, P, W> {
     ) -> Result<Option<crate::StandingAnswer<A>>, Error>
     where
         P: Declares<Entity, A> + Declares<Producer, A::Question>,
-        W: Reads<A>,
     {
         let (answer, reads, deadline) = self.question_basis()?.recorded_current::<A>(subject)?;
         self.inner.tx.observe_answers(&reads)?;
@@ -296,7 +295,6 @@ impl<P: worth_query_decl::lowering::ProgramScope, W> Draft<'_, P, W> {
     pub fn read_answer<A: WorthAnswer>(&mut self, row: EntityRef<A>) -> Result<A::Value, Error>
     where
         P: Declares<Entity, A> + Declares<Producer, A::Question>,
-        W: Reads<A>,
     {
         let pin = self.question_basis()?;
         let Some(answer) = pin.standing_detail(row)? else {

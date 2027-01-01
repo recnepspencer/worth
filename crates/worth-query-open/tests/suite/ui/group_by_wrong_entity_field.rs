@@ -1,5 +1,5 @@
-use worth_query_decl::{BoundedString, WorthQuery, WorthEntity};
-use worth_query_decl::lowering::{WorthQuery, WorthEntity};
+use worth_query_decl::{BoundedString, WorthEntity};
+use worth_query_decl::lowering::{PageSpec, WorthEntity};
 use worth_query_host::{Live, LiveGroup};
 
 #[derive(WorthEntity)]
@@ -15,8 +15,7 @@ pub struct Customer {
     pub country: BoundedString<8>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "fence.accounts", from = Account, public, order_by(region))]
+#[worth_query_decl::listing(name = "fence.accounts", from = Account, public, order_by(region))]
 pub struct Accounts;
 
 /// The lawful twin: a field of the query's own entity.

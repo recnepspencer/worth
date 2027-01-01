@@ -3,8 +3,8 @@
 //! closure around [`count_parts`].
 use worth_query_decl::lowering::{decode_admitted, encode_column, DecodeBudget, NoRefusal};
 use worth_query_decl::{EntityId, EntityRef, WorthBinaryValue};
-use worth_query_host::SnapshotRead;
-use worth_query_host::{Confined, Demanded, Home, RawBytes};
+
+use worth_query_host::{Demanded, Home, RawBytes, Reads};
 use worth_query_open::{HomeBuilder, HomeConfig, Media};
 
 use super::{Cad, Costly, Part, PartsAtX, PartsByName, TurnedDown};
@@ -77,39 +77,27 @@ impl From<Count> for Counting {
 }
 
 /// How many parts the reader sees, one way or another.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "cad.part_count", question = Counting, output = u64, reads(Part::NAME), memo = none, uses(PartCount))]
+#[worth_query_decl::question(name = "cad.part_count", question = Counting, output = u64, uses(PartCount))]
 pub struct PartCount;
 
 /// The same count, asked for by a recipe that may decline.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "cad.part_audit", question = Counting, output = u64, refusal = TurnedDown, reads(Part::NAME), memo = none, uses(PartCount))]
+#[worth_query_decl::question(name = "cad.part_audit", question = Counting, output = u64, refusal = TurnedDown, uses(PartCount))]
 pub struct PartAudit;
 
 pub fn count_parts(
-    c: &Confined<'_, Cad, PartCount>,
+    c: &Reads<'_, Cad, PartCount>,
     asked: &Counting,
 ) -> Result<u64, Demanded<NoRefusal>> {
     let x = |x: i64| u64::from_ne_bytes(x.to_ne_bytes());
     let len = |n: usize| u64::try_from(n).unwrap();
     Ok(match &asked.count {
         Count::Page => len(c.query(PartsByName)?.rows().len()),
-        Count::All => len(c
-            .query_with(PartsByName, worth_query_host::QueryOptions::All)?
-            .into_rows()
-            .len()),
-        Count::First => match c
-            .query_with(PartsByName, worth_query_host::QueryOptions::All)?
-            .into_rows()
-            .first()
-        {
+        Count::All => len(c.query_all(PartsByName)?.into_rows().len()),
+        Count::First => match c.query_all(PartsByName)?.into_rows().first() {
             Some(row) => x(row.view()?.x),
             None => 0,
         },
-        Count::AtX(x) => len(c
-            .query_with(PartsAtX { x: *x }, worth_query_host::QueryOptions::All)?
-            .into_rows()
-            .len()),
+        Count::AtX(x) => len(c.query_all(PartsAtX { x: *x })?.into_rows().len()),
         Count::Costly => len(c.query(Costly { at_least: 0 })?.rows().len()),
         Count::X(id) => x(c.view(*id)?.x),
         Count::Cost(id) => x(c.field(*id, Part::COST)?.present().unwrap_or_default()),
@@ -147,7 +135,7 @@ pub use crate::suite::one_job::answered;
 /// Asks [`PartCount`] for whatever [`Count::Sum`] adds up, or for the count
 /// itself.
 pub fn audit_parts(
-    c: &Confined<'_, Cad, PartAudit>,
+    c: &Reads<'_, Cad, PartAudit>,
     asked: &Counting,
 ) -> Result<u64, Demanded<TurnedDown>> {
     let of = match &asked.count {
@@ -176,7 +164,7 @@ pub fn audit_parts(
 pub fn counting_home(
     media: impl Media + 'static,
     config: HomeConfig,
-    count: impl Fn(&Confined<'_, Cad, PartCount>, &Counting) -> Result<u64, Demanded<NoRefusal>>
+    count: impl Fn(&Reads<'_, Cad, PartCount>, &Counting) -> Result<u64, Demanded<NoRefusal>>
         + Send
         + Sync
         + 'static,
@@ -189,18 +177,14 @@ pub fn counting_home(
 }
 
 /// What a screen shows of one part, beside the parts still pending.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "cad.screening", question = EntityRef<Part>, output = u64, reads(Part::NAME), memo = none)]
+#[worth_query_decl::question(name = "cad.screening", question = EntityRef<Part>, output = u64,)]
 pub struct Screening;
 
 /// `home` with the recipe for [`Screening`].
 pub fn screened(home: HomeBuilder<Cad>) -> HomeBuilder<Cad> {
     home.bind_recipe::<Screening>(|c, row| {
         let x = c.field(*row, Part::X)?.present().unwrap_or_default();
-        let pending = c
-            .query_with(PartsAtX { x: -1 }, worth_query_host::QueryOptions::All)?
-            .into_rows()
-            .len();
+        let pending = c.query_all(PartsAtX { x: -1 })?.into_rows().len();
         Ok(u64::try_from(x).unwrap() + u64::try_from(pending).unwrap())
     })
 }

@@ -6,14 +6,13 @@
 use std::sync::{Arc, Mutex};
 use worth_query_ops::OpsReadExt;
 
-use worth_query_decl::lowering::{Declares, Entity, NoRefusal, Producer, Query, WorthRecipe};
+use worth_query_decl::lowering::{Declares, Entity, NoRefusal, Producer, Query, QuestionSpec};
 use worth_query_decl::{
     lowering::Uses, worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthProgram, WorthProjection, WorthQuery,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthProgram,
 };
 use worth_query_host::{
-    Acted, BranchId, Confined, Demanded, Error, Home, PinnedSnapshot, RawBytes, Run, Session,
-    SnapshotRead, MAIN,
+    Acted, BranchId, Demanded, Error, Home, RawBytes, ReadHead, Reads, Run, Session, MAIN,
 };
 use worth_query_open::{HomeBuilder, HomeConfig, Media, MemoBudget, RamDisk, RamMedia};
 use worth_query_ops::{MemoRetirement, MemoSweepLimits};
@@ -74,8 +73,7 @@ impl<P: worth_query_decl::lowering::ProgramScope + Declares<Entity, Plate>>
     }
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "press.sized", from = Plate, public, select(size))]
+#[worth_query_decl::listing(name = "press.sized", from = Plate, public, select(size))]
 pub struct Sized {
     #[worth(on = size, cmp = "in")]
     pub sizes: Vec<i64>,
@@ -93,16 +91,13 @@ pub enum Rendering {
     Blank(i64) = 2,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "press.render", question = Rendering, output = Sheet, reads(Plate::SIZE), memo = none)]
+#[worth_query_decl::question(name = "press.render", question = Rendering, output = Sheet,)]
 pub struct Render;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "press.render", version = 2, question = Rendering, output = Sheet, reads(Plate::SIZE), memo = none)]
+#[worth_query_decl::question(name = "press.render", version = 2, question = Rendering, output = Sheet,)]
 pub struct RevisedRender;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "press.weigh", question = EntityRef<Plate>, output = i64, reads(Plate::SIZE), memo = none)]
+#[worth_query_decl::question(name = "press.weigh", question = EntityRef<Plate>, output = i64,)]
 pub struct Weigh;
 
 /// What a quote adds up.
@@ -121,12 +116,10 @@ pub enum Quoting {
 }
 
 /// Measures the rendered sheet, so its memo depends on the render's.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "press.quote", question = Quoting, output = i64, reads(Plate::SIZE), uses(Quote, Render))]
+#[worth_query_decl::question(name = "press.quote", question = Quoting, output = i64, uses(Quote, Render))]
 pub struct Quote;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "press.quote", question = Quoting, output = i64, reads(Plate::SIZE), uses(RevisedQuote, RevisedRender))]
+#[worth_query_decl::question(name = "press.quote", question = Quoting, output = i64, uses(RevisedQuote, RevisedRender))]
 pub struct RevisedQuote;
 
 /// The plates to total.
@@ -148,8 +141,7 @@ pub struct Totalling {
     of: Plates,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "press.total", question = Totalling, publishes = Plate::SIZE, output = i64, reads(Plate::SIZE))]
+#[worth_query_decl::question(name = "press.total", question = Totalling, publishes = Plate::SIZE, output = i64,)]
 pub struct Total;
 
 /// A sheet engraved from one plate and shown as the size of another.
@@ -161,8 +153,7 @@ pub struct Engraving {
     nth: u8,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "press.engrave", question = Engraving, publishes = Plate::SIZE, output = Sheet, reads(Plate::SIZE), memo = none)]
+#[worth_query_decl::question(name = "press.engrave", question = Engraving, publishes = Plate::SIZE, output = Sheet,)]
 pub struct Engrave;
 
 /// What a quote makes of a rendered sheet.
@@ -222,7 +213,7 @@ press!(RevisedPress, 1, RevisedRender, RevisedQuote, |size| {
 mod revisions;
 
 fn quote<P, W, R>(
-    c: &Confined<'_, P, W>,
+    c: &Reads<'_, P, W>,
     asked: &Quoting,
     ran: &Ran,
 ) -> Result<i64, Demanded<NoRefusal>>
@@ -232,16 +223,10 @@ where
         + Declares<Query, Sized>
         + Declares<Producer, W>
         + Declares<Producer, R>,
-    W: WorthRecipe<Question = Quoting, Output = i64, Refusal = NoRefusal> + Uses<W> + Uses<R>,
-    R: WorthRecipe<Question = Rendering, Refusal = NoRefusal, Output: Measured>,
+    W: QuestionSpec<Question = Quoting, Output = i64, Refusal = NoRefusal> + Uses<W> + Uses<R>,
+    R: QuestionSpec<Question = Rendering, Refusal = NoRefusal, Output: Measured>,
 {
-    let like = |sizes| {
-        Ok::<_, Error>(
-            c.query_with(Sized { sizes }, worth_query_host::QueryOptions::All)?
-                .into_rows()
-                .len() as i64,
-        )
-    };
+    let like = |sizes| Ok::<_, Error>(c.query_all(Sized { sizes })?.into_rows().len() as i64);
     Ok(match asked {
         Quoting::Sheet(sheet, below) => {
             let sheet = answered(c.ask::<R>(sheet)?).measure();
@@ -259,24 +244,20 @@ where
     })
 }
 
-#[derive(WorthProjection)]
-#[worth(of = Plate)]
+#[worth_query_decl::view(of = Plate)]
 struct Size {
     size: i64,
 }
 
 fn total<P: Declares<Entity, Plate> + Declares<Query, Sized>>(
-    c: &Confined<'_, P, Total>,
+    c: &Reads<'_, P, Total>,
     asked: &Totalling,
 ) -> Result<i64, Error> {
     let mut total = 0;
     match &asked.of {
         Plates::Sizes(from, to) => {
             let sizes = (*from..*to).collect();
-            for row in c
-                .query_with(Sized { sizes }, worth_query_host::QueryOptions::All)?
-                .into_rows()
-            {
+            for row in c.query_all(Sized { sizes })?.into_rows() {
                 total += c.field(row.id()?, Plate::SIZE)?.present().unwrap();
             }
         }
@@ -396,7 +377,7 @@ impl Ran {
 
     fn size<P: Declares<Entity, Plate>, W>(
         &self,
-        reads: &Confined<'_, P, W>,
+        reads: &Reads<'_, P, W>,
         plate: Id,
     ) -> Result<i64, Error> {
         let size = reads.row(plate)?.size;
@@ -413,7 +394,7 @@ impl Ran {
 /// Persists the weight of each plate of `pin`.
 fn persist<P: worth_query_decl::lowering::ProgramScope + Declares<Producer, Weigh>>(
     home: &Home<P>,
-    pin: &PinnedSnapshot<P>,
+    pin: &ReadHead<P>,
     plates: &[Id],
 ) -> Vec<i64> {
     let weigh = |plate: &Id| home.save::<Weigh>(pin, *plate).unwrap();
@@ -421,7 +402,7 @@ fn persist<P: worth_query_decl::lowering::ProgramScope + Declares<Producer, Weig
 }
 
 /// The weight of each plate as a plain read answers it, saving none.
-fn weights<P: Declares<Producer, Weigh>>(pin: &PinnedSnapshot<P>, plates: &[Id]) -> Vec<i64> {
+fn weights<P: Declares<Producer, Weigh>>(pin: &ReadHead<P>, plates: &[Id]) -> Vec<i64> {
     let weigh = |plate: &Id| pin.once::<Weigh>(*plate).unwrap();
     plates.iter().map(weigh).collect()
 }

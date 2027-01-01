@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsCommittedExt;
 
 #[worth_query_host::action(
@@ -259,7 +259,6 @@ pub fn grid_cell_move_step(
 #[worth_query_host::action(
     name = "records.remove_omitted_edge_step",
     writes(Link),
-    reads(Entry),
     with = RecordsHooks
 )]
 pub fn remove_omitted_edge_step(

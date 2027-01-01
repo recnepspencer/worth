@@ -1,6 +1,6 @@
 use super::*;
 use crate::suite::one_job::SaveOnce;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[test]
 fn causal_tax_reads_the_emitted_charge_total_before_its_writer() {

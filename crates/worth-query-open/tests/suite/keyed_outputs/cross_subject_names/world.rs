@@ -1,7 +1,7 @@
 use super::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use worth_query_host::{PinnedSnapshot, SnapshotRead};
+use worth_query_host::ReadHead;
 use worth_query_open::ProducerStop;
 
 /// How often each shelf's parcel producer ran.
@@ -269,7 +269,7 @@ pub(super) fn named<
     P: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Query, Parcels>
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Parcel>,
 >(
-    pin: &PinnedSnapshot<P>,
+    pin: &ReadHead<P>,
 ) -> BTreeMap<String, EntityName> {
     let page = pin.query(Parcels).unwrap();
     let ids = page.rows().iter().map(|r| r.id().unwrap());

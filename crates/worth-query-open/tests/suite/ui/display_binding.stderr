@@ -84,7 +84,7 @@ error[E0599]: the method `finish` exists for mutable reference `&mut DisplayQues
    |               ^^^^^^ method cannot be called on `&mut DisplayQuestion<P, Q>` due to unsatisfied trait bounds
    |
    = note: the following trait bounds were not satisfied:
-           `<Q as WorthRecipe>::Question = EntityRef<_>`
+           `<Q as QuestionSpec>::Question = EntityRef<_>`
            `<Q as WorthProducer>::Output: Clone`
            `<Q as WorthProducer>::Output: PartialEq`
            `<Q as WorthProducer>::Output: Send`
@@ -103,7 +103,7 @@ error[E0599]: the method `want` exists for mutable reference `&mut DisplayQuesti
    |               ^^^^ method cannot be called on `&mut DisplayQuestion<P, Q>` due to unsatisfied trait bounds
    |
    = note: the following trait bounds were not satisfied:
-           `<Q as WorthRecipe>::Question = EntityRef<_>`
+           `<Q as QuestionSpec>::Question = EntityRef<_>`
            `<Q as WorthProducer>::Output: Clone`
            `<Q as WorthProducer>::Output: PartialEq`
            `<Q as WorthProducer>::Output: Send`
@@ -122,7 +122,7 @@ error[E0599]: the method `standing` exists for mutable reference `&mut DisplayQu
    |               ^^^^^^^^ method cannot be called on `&mut DisplayQuestion<P, Q>` due to unsatisfied trait bounds
    |
    = note: the following trait bounds were not satisfied:
-           `<Q as WorthRecipe>::Question = EntityRef<_>`
+           `<Q as QuestionSpec>::Question = EntityRef<_>`
            `<Q as WorthProducer>::Output: Clone`
            `<Q as WorthProducer>::Output: PartialEq`
            `<Q as WorthProducer>::Output: Send`

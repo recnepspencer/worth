@@ -3,8 +3,8 @@
 //! snapshot counts as disclosed never move with rows it may not see.
 
 use worth_query_decl::lowering::Disclosed;
-use worth_query_host::{Acted, Run, SnapshotRead};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_host::{Acted, Run};
+use worth_query_ops::ReadHeadOpsExt;
 
 use super::fixture::{
     editor_home, entrant, principal, text, CadOp, CadOps, DeletePart, EditCad, InsertPart,
@@ -14,17 +14,16 @@ use super::fixture::{
 #[test]
 fn batch_projects_visible_fields_without_revealing_hidden_values() {
     use super::fixture::Part;
-    use worth_query_decl::WorthProjection;
     use worth_query_ops::OpsReadExt;
-    #[derive(WorthProjection, Debug)]
-    #[worth(of = Part)]
+    #[worth_query_decl::view(of = Part)]
+    #[derive(Debug)]
     struct Offered {
         x: i64,
         cost: Disclosed<i64>,
         y: i64,
     }
-    #[derive(WorthProjection, Debug)]
-    #[worth(of = Part)]
+    #[worth_query_decl::view(of = Part)]
+    #[derive(Debug)]
     struct Required {
         cost: i64,
     }

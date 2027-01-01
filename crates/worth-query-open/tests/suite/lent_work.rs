@@ -10,11 +10,9 @@ use worth_relational::ProducerDefect;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue, WorthEntity,
-    WorthIndex, WorthProducer, WorthQuery,
+    WorthIndex, WorthProducer,
 };
-use worth_query_host::{
-    Acted, ChargedBytes, Draft, Error, ExecutionStop, Home, Run, Session, SnapshotRead,
-};
+use worth_query_host::{Acted, ChargedBytes, Draft, Error, ExecutionStop, Home, Run, Session};
 use worth_query_open::{ExecutionRequestPolicy, ProducerReads, ProducerStop, RamDisk, RamMedia};
 use worth_query_ops::CancellationSource;
 
@@ -45,12 +43,10 @@ pub enum Shipment {
 }
 
 /// A memoized total over every lot.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "freight.manifest", question = Shipment, output = u64, reads(Lot::CRATES), memo = none)]
+#[worth_query_decl::question(name = "freight.manifest", question = Shipment, output = u64,)]
 pub struct Manifest;
 
-#[derive(WorthQuery)]
-#[worth(name = "freight.lots", from = Lot, public, order_by(code))]
+#[worth_query_decl::listing(name = "freight.lots", from = Lot, public, order_by(code))]
 pub struct Lots;
 
 #[worth_query_host::action(name = "freight.load_lot", writes(Lot))]

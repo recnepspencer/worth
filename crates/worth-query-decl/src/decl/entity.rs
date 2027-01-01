@@ -270,10 +270,7 @@ impl EntityDecl {
             matches!(S::ENTITY.scope(), RowScope::Branch),
             "answer subjects live on a branch"
         );
-        assert!(
-            question.reads_row(S::ROW_NAME),
-            "the question must declare its subject in reads(...)"
-        );
+        assert!(question.is_asked(), "answers require an installed question");
         self.answers = Some(question.name());
         self.witnessed()
     }

@@ -13,7 +13,7 @@ use worth_query_decl::{
     lowering::Emits, lowering::IndexDecl, lowering::IndexKind, worth_program, BranchAuthorization,
     EntityRef, RebacPolicy, WorthEntity, WorthIndex, WorthProducer,
 };
-use worth_query_host::{Acted, Error, Home, Run, SnapshotRead};
+use worth_query_host::{Acted, Error, Home, Run};
 use worth_query_open::{ProducerReads, RamDisk, RamMedia, Unproduced};
 use worth_relational::ProducerDefect;
 
@@ -125,8 +125,7 @@ pub struct ForeignBuckets;
 #[worth(name="desk.weight_sum",group=ForeignBuckets,leaf(ForeignCard::WEIGHT),summary=worth_query_decl::ExactSum<i64>)]
 pub struct TwinWeightSum;
 
-#[derive(worth_query_decl::WorthReads)]
-#[worth(probes(TwinByWeight, ProxyByWeight), reads(TwinCard::WEIGHT))]
+#[worth_query_decl::settle_inputs(probes(TwinByWeight, ProxyByWeight), reads(TwinCard::WEIGHT))]
 pub struct AttemptClaims;
 type Attempt = crate::suite::Unlisted<AttemptClaims>;
 

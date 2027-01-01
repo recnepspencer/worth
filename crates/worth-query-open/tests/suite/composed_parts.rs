@@ -7,8 +7,7 @@ use worth_query_decl::{
     WorthBinaryValue, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
-    Acted, Draft, Error, Home, InstalledAction, Occurrence, Run, ScheduledAction, Session,
-    SnapshotRead, MAIN,
+    Acted, Draft, Error, Home, InstalledAction, Occurrence, Run, ScheduledAction, Session, MAIN,
 };
 use worth_query_open::{PartBuilder, RamDisk, RamMedia};
 
@@ -92,8 +91,7 @@ where
 #[worth(name = "model.width", subject = Body, output = i64, reads(Body::LENGTH))]
 pub struct Width;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "model.measure", question = EntityRef<Body>, output = i64, reads(Body::{COST, HEIGHT, LENGTH}))]
+#[worth_query_decl::question(name = "model.measure", question = EntityRef<Body>, output = i64,)]
 pub struct Measure;
 
 worth_part! {
@@ -111,12 +109,10 @@ fn model(builder: PartBuilder<Model>) -> PartBuilder<Model> {
 #[worth(name = "assembly.height", subject = Body, output = i64, reads(Body::HEIGHT))]
 pub struct Height;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "assembly.total", question = EntityRef<Body>, output = i64, reads(Body::{COST, HEIGHT, LENGTH}), uses(Measure))]
+#[worth_query_decl::question(name = "assembly.total", question = EntityRef<Body>, output = i64, uses(Measure))]
 pub struct Total;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "assembly.offer", question = EntityRef<Body>, output = Vec<u8>, reads(Body::{COST, HEIGHT, LENGTH}), memo = none)]
+#[worth_query_decl::question(name = "assembly.offer", question = EntityRef<Body>, output = Vec<u8>,)]
 pub struct Offer;
 
 worth_part! {

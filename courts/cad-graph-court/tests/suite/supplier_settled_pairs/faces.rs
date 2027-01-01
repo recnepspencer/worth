@@ -2,9 +2,9 @@
 //! inspect clearance pairs whose two witnesses it may read.
 use super::*;
 use sha2::{Digest, Sha256};
-use worth_query_host::{Followed, SnapshotRead};
+use worth_query_host::Followed;
 use worth_query_open::{HomeBuilder, ProducerReads, RowSet, Unproduced};
-use worth_query_ops::{OpsReadExt, PairQuery, PinnedSnapshotOpsExt};
+use worth_query_ops::{OpsReadExt, PairQuery, ReadHeadOpsExt};
 
 #[derive(Clone, Copy, WorthBinaryValue)]
 #[worth(name = "drawing.shape")]
@@ -49,8 +49,7 @@ pub struct Face {
 #[worth(name = "drawing.faces", on = Face, spatial(bounds))]
 pub struct FaceBoxes;
 
-#[derive(WorthQuery)]
-#[worth(name = "drawing.scene", from = Face, public, order_by(number))]
+#[worth_query_decl::listing(name = "drawing.scene", from = Face, public, order_by(number))]
 pub struct Scene;
 
 #[derive(WorthEntity)]
@@ -61,7 +60,7 @@ pub struct Dimension {
     pub face: Ref<Face>,
 }
 
-#[worth_query_host::producer(name = "drawing.regenerate", reads(Part::{SHAPE, LENGTH}), emits(Face))]
+#[worth_query_host::settle(name = "drawing.regenerate", reads(Part::{SHAPE, LENGTH}), emits(Face))]
 pub fn regenerate(
     r: &mut ProducerReads<'_, Regenerate>,
     part: EntityRef<Part>,
@@ -206,8 +205,12 @@ fn drawing() -> Home<Drawing> {
         .0
 }
 
-fn faces(pin: &impl SnapshotRead<Drawing>, part: EntityRef<Part>) -> Vec<EntityRef<Face>> {
-    pin.query(Scene)
+fn faces(
+    pin: &impl worth_query_host::ReadSource<Drawing>,
+    part: EntityRef<Part>,
+) -> Vec<EntityRef<Face>> {
+    pin.as_view()
+        .query(Scene)
         .unwrap()
         .rows()
         .iter()
@@ -217,9 +220,9 @@ fn faces(pin: &impl SnapshotRead<Drawing>, part: EntityRef<Part>) -> Vec<EntityR
 }
 
 /// Encode the actual released coordinates, identities and pair payloads.
-fn viewport(pin: &(impl SnapshotRead<Drawing> + OpsReadExt<Drawing>)) -> Vec<u8> {
+fn viewport(pin: &(impl worth_query_host::ReadSource<Drawing> + OpsReadExt<Drawing>)) -> Vec<u8> {
     let mut bytes = Vec::new();
-    for row in pin.query(Scene).unwrap().rows() {
+    for row in pin.as_view().query(Scene).unwrap().rows() {
         let id = row.id().unwrap();
         let face = row.decode().unwrap();
         bytes.extend(id.id().to_le_bytes());

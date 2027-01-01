@@ -1,7 +1,7 @@
 //! Both ends of a merged link can be emitted rows. The link stands only
 //! if the merged layouts place them both.
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsReadExt;
 
 #[test]

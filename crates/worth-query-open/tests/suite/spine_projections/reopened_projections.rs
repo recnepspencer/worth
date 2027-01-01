@@ -7,7 +7,7 @@ use worth_query_decl::{
     __macro::Member, lowering::ProgramParts, lowering::ProgramScope, worth_program,
     BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthIndex, WorthProgram,
 };
-use worth_query_host::{Acted, Error, Home, Run, SnapshotRead};
+use worth_query_host::{Acted, Error, Home, Run};
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, RamDisk, RamMedia};
 
 use super::{
@@ -313,8 +313,7 @@ pub struct Next;
 #[worth(name = "slate.award", from = Slot, to = Badge)]
 pub struct Award;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "slate.schedule", question = EntityRef<Slot>, output = bool, reads(Slot::START, Badge::HOLDER), outgoing(Next, Award))]
+#[worth_query_decl::question(name = "slate.schedule", question = EntityRef<Slot>, output = bool, outgoing(Next, Award))]
 pub struct Schedule;
 
 worth_program! {

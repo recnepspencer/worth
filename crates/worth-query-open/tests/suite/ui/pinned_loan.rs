@@ -1,8 +1,8 @@
-use worth_query_host::{CancellationToken, Error, ExecutionBudget, PinnedSnapshot, WorkLedger};
-use worth_query_ops::{Loan, MeterReading, PinnedSnapshotOpsExt};
+use worth_query_host::{CancellationToken, Error, ExecutionBudget, ReadHead, WorkLedger};
+use worth_query_ops::{Loan, MeterReading, ReadHeadOpsExt};
 
 fn solve<P>(
-    shown: &PinnedSnapshot<P>,
+    shown: &ReadHead<P>,
     budget: ExecutionBudget,
     stop: CancellationToken,
     adapter: impl Fn(&Loan<'_>, u64) -> (MeterReading, Result<u64, String>) + Sync,

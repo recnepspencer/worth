@@ -1,7 +1,7 @@
 use super::{
     asking, column_of, corrupt, decode_evolved, encode_column, engine, inspect, Answer,
     CurrentStanding, Declares, DecodeBudget, Entity, EntityRef, Error, FamilyAnswer, Observation,
-    PinnedSnapshot, Producer, RawBytes, Standing, StandingVerdict, Work, WorthAnswer,
+    Producer, RawBytes, ReadHead, Standing, StandingVerdict, Work, WorthAnswer,
 };
 use worth_id::CommitId;
 use worth_query_decl::lowering::WorthProducer;
@@ -14,7 +14,7 @@ pub struct StandingAnswer<A: WorthAnswer> {
     pub asked_on: CommitId,
 }
 
-impl<P> PinnedSnapshot<P> {
+impl<P> ReadHead<P> {
     /// A newer disclosed ask supersedes the previous one even while open.
     /// Hidden asks do not participate in the choice.
     pub fn current_answer<A: WorthAnswer>(
@@ -225,7 +225,7 @@ fn current<A: WorthAnswer>(
     })
 }
 
-impl<P> PinnedSnapshot<P> {
+impl<P> ReadHead<P> {
     pub(crate) fn recorded_current<A: WorthAnswer>(
         &self,
         subject: EntityRef<A::Subject>,
@@ -235,7 +235,7 @@ impl<P> PinnedSnapshot<P> {
     }
 }
 
-impl<P, W> super::super::Confined<'_, P, W> {
+impl<P, W> super::super::Reads<'_, P, W> {
     /// The same lookup as on a pin, with the reverse prefix in the memo
     /// even if no row qualified. A time-limited line must be checked afresh.
     pub fn current_answer<A: WorthAnswer>(

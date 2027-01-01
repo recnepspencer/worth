@@ -2,7 +2,6 @@
 //! value, a set of neighbours or a region of space, an edit made and undone
 //! since it was asked ends the job, and asking again is another job.
 use std::sync::{mpsc, Arc};
-use worth_query_host::SnapshotRead;
 
 use super::plugin_world::key;
 use super::world::{config, Test, HOME, LEASE, SCOPE};
@@ -15,7 +14,7 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, EvidenceRef, PurposeId, RebacPolicy,
     Rights, SpatialBox, Timestamp, WorthEntity, WorthIndex,
 };
-use worth_query_host::{Confined, Draft, Grant, GrantTarget, Home, Run, Session, Standing, MAIN};
+use worth_query_host::{Draft, Grant, GrantTarget, Home, Reads, Run, Session, Standing, MAIN};
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 
 type Host<T> = Result<T, worth_query_host::Error>;
@@ -37,27 +36,23 @@ pub struct Areas;
 pub struct Stacked;
 
 /// What a pallet weighs.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "yard.scale", question = EntityRef<Pallet>, output = u64, reads(Pallet::WEIGHT), memo(Pallet::WEIGHT))]
+#[worth_query_decl::question(name = "yard.scale", question = EntityRef<Pallet>, output = u64, memo(Pallet::WEIGHT))]
 pub struct Scale;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "yard.weight", uses(Scale), question = EntityRef<Pallet>, output = u64, reads(Pallet::WEIGHT), memo(Pallet::WEIGHT))]
+#[worth_query_decl::question(name = "yard.weight", uses(Scale), question = EntityRef<Pallet>, output = u64, memo(Pallet::WEIGHT))]
 pub struct Weight;
 
 /// How many pallets are stacked on it.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "yard.load", question = EntityRef<Pallet>, output = u64, reads(Pallet::WEIGHT), incoming(Stacked), memo(Pallet::WEIGHT))]
+#[worth_query_decl::question(name = "yard.load", question = EntityRef<Pallet>, output = u64, incoming(Stacked), memo(Pallet::WEIGHT))]
 pub struct Load;
 
 /// How many pallets stand at the gate.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "yard.gate", question = EntityRef<Pallet>, output = u64, reads(Pallet::AREA), probes(Areas), memo(Pallet::AREA))]
+#[worth_query_decl::question(name = "yard.gate", question = EntityRef<Pallet>, output = u64, probes(Areas), memo(Pallet::AREA))]
 pub struct Gate;
 
 impl Scale {
     fn evaluate(
-        r: &Confined<'_, Yard, Self>,
+        r: &Reads<'_, Yard, Self>,
         pallet: &EntityRef<Pallet>,
     ) -> Result<
         u64,
@@ -70,7 +65,7 @@ impl Scale {
 
 impl Load {
     fn evaluate(
-        r: &Confined<'_, Yard, Self>,
+        r: &Reads<'_, Yard, Self>,
         pallet: &EntityRef<Pallet>,
     ) -> Result<
         u64,
@@ -84,7 +79,7 @@ impl Load {
 
 impl Gate {
     fn evaluate(
-        r: &Confined<'_, Yard, Self>,
+        r: &Reads<'_, Yard, Self>,
         _: &EntityRef<Pallet>,
     ) -> Result<
         u64,

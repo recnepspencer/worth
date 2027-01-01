@@ -4,9 +4,9 @@
 use cad_model::{Body, Diameter, ModelPart, ModelRead};
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{worth_part, EntityRef, ProducerRefusal, WorthEntity, WorthProducer};
-use worth_query_host::{Error, ExecutionBudget, PinnedSnapshot, SnapshotRead};
+use worth_query_host::{Error, ExecutionBudget, ReadHead};
 use worth_query_open::{PartBuilder, ProducerReads, Unproduced};
-use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
+use worth_query_ops::{CancellationSource, ReadHeadOpsExt};
 
 #[derive(WorthEntity)]
 #[worth(name = "cad.seat", disclosed_with = Body)]
@@ -28,8 +28,7 @@ pub enum ClearanceRefusal {
 #[worth(name = "cad.clearance", refusal = ClearanceRefusal, subject = Seat, output = i64, uses(Diameter), reads(Seat::{BODY, BORE}))]
 pub struct Clearance;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "cad.quote", question = EntityRef<Body>, output = Vec<u8>, reads(Body::COST), memo = none)]
+#[worth_query_decl::question(name = "cad.quote", question = EntityRef<Body>, output = Vec<u8>,)]
 pub struct Quote;
 
 worth_part! {
@@ -64,11 +63,11 @@ pub fn install_assembly(builder: PartBuilder<AssemblyPart>) -> PartBuilder<Assem
 }
 
 pub struct AssemblyRead {
-    at: PinnedSnapshot<AssemblyPart>,
+    at: ReadHead<AssemblyPart>,
 }
 
 impl AssemblyRead {
-    pub fn new(at: PinnedSnapshot<AssemblyPart>) -> Self {
+    pub fn new(at: ReadHead<AssemblyPart>) -> Self {
         Self { at }
     }
 

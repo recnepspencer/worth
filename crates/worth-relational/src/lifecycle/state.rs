@@ -80,7 +80,7 @@ impl HolderCensus {
 #[derive(Clone, Copy, Debug)]
 pub enum Role {
     Session,
-    PinnedSnapshot,
+    ReadHead,
 }
 
 /// The home's lifecycle state and the refcounted holder counts.
@@ -96,7 +96,7 @@ impl Admission {
     fn count(&self, role: Role) -> &AtomicU64 {
         match role {
             Role::Session => &self.sessions,
-            Role::PinnedSnapshot => &self.snapshots,
+            Role::ReadHead => &self.snapshots,
         }
     }
 
@@ -125,7 +125,7 @@ pub struct Holder {
 impl Holder {
     /// A transaction view may outlive its session, including during drain.
     pub(crate) fn snapshot(&self) -> Self {
-        let role = Role::PinnedSnapshot;
+        let role = Role::ReadHead;
         self.admission.count(role).fetch_add(1, Ordering::SeqCst);
         Self {
             admission: self.admission.clone(),

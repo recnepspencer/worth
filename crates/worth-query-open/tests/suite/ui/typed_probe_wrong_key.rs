@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, SpatialBox, WorthEntity, WorthIndex,
 };
-use worth_query_host::{PinnedSnapshot, SnapshotRead};
+use worth_query_host::{ReadHead};
 use worth_query_host::{OrderedProbe, SetProbe};
 
 #[derive(WorthEntity)]
@@ -40,7 +40,7 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn wrong_probes(pin: &PinnedSnapshot<Probes>) {
+fn wrong_probes(pin: &ReadHead<Probes>) {
     let _ = pin.probe::<ByTag>(SetProbe::Exact(3u64));
     let _ = pin.probe::<ByTag>(SetProbe::Exact(String::from("3")));
     let _ = pin.probe::<BySpan>(3u64);

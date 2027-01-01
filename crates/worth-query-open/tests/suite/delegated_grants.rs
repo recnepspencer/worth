@@ -5,8 +5,7 @@
 
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights};
 use worth_query_host::{
-    DurabilityPolicy, Error, ForkGrantCeiling, Grant, GrantTarget, Home, Session, SnapshotRead,
-    MAIN,
+    DurabilityPolicy, Error, ForkGrantCeiling, Grant, GrantTarget, Home, Session, MAIN,
 };
 use worth_query_ops::OpsSessionExt;
 use worth_query_ops::MAX_DELEGATION_DEPTH;

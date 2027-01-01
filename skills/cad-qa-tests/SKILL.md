@@ -118,7 +118,7 @@ until it ships. Never simulate the missing guarantee in a fixture.
 
 1. **Persisted derivations.** Install a recipe on the home and use
    `MemoWriter::persist_answer` for reusable geometry. Include every operand in the
-   typed question and read snapshot inputs through `Confined`. Edit one
+   typed question and read snapshot inputs through `Reads`. Edit one
    dependency and verify the changed geometry and reuse of independent
    results. Reject process-local caches and read-path `Author` commits.
 2. **Incremental edits and branches.** Check the affected objects for

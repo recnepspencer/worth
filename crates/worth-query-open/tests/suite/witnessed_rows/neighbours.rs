@@ -10,9 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
-use worth_query_host::{
-    Acted, Draft, Error, GrantTarget, Home, PinnedSnapshot, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, ReadHead, Run, Session, MAIN};
 use worth_query_open::{Below, RamDisk, RamMedia, Reached};
 use worth_query_ops::{Gap, SettledPage, UndecidedReason};
 
@@ -345,7 +343,7 @@ fn step(container: EntityRef<Container>, offset: i64) -> Step {
 
 /// How far each neighbour stands from `end`, and what the page misses.
 fn neighbours(
-    pin: &PinnedSnapshot<Assembled>,
+    pin: &ReadHead<Assembled>,
     end: SettledRef<PlacedPath>,
 ) -> (BTreeSet<(Pair, i64)>, Vec<Gap>) {
     let (rows, gaps) = pin

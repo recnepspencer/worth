@@ -9,9 +9,7 @@ use worth_query_decl::lowering::{
     WorthObservedChannel, WorthRecord, WorthSettledRow,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
-use worth_query_host::{
-    Acted, DisclosedEntity, Error, Pace, ReviewedHead, Session, Shown, SnapshotRead,
-};
+use worth_query_host::{Acted, DisclosedEntity, Error, Pace, ReviewedHead, Session, Shown};
 use worth_query_runtime::{
     session_history_page, CommitLogPage, CommitRecord, LiveId, PlatformRecordGrant, ReplicaRow,
     RuntimeSession, RuntimeSessionOps, RuntimeSessionSupply,

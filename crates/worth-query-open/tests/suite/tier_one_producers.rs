@@ -10,9 +10,7 @@ use worth_query_decl::{
     Error as DeclError, ProducerRefusal, ProgramDecl, RebacPolicy, SecretField, WorthBinaryValue,
     WorthEntity, WorthProducer,
 };
-use worth_query_host::{
-    Acted, Draft, Error, Grant, GrantTarget, Home, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Home, Run, Session, MAIN};
 use worth_query_open::{HomeBuilder, ProducerReads, ProducerStop, RamDisk, RamMedia};
 use worth_relational::ProducerDefect;
 
@@ -40,8 +38,7 @@ pub struct Measured {
     shown_on: EntityRef<Panel>,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "sheet.measure", question = Measured, publishes = Panel::COST, output = i64, reads(Panel::{COST, HEIGHT, WIDTH}))]
+#[worth_query_decl::question(name = "sheet.measure", question = Measured, publishes = Panel::COST, output = i64,)]
 pub struct Measure;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
@@ -164,8 +161,7 @@ pub struct Locker {
     pub code: Option<SecretField<BoundedString<16>>>,
 }
 
-#[derive(worth_query_decl::WorthReads)]
-#[worth(reads(Locker::CODE))]
+#[worth_query_decl::settle_inputs(reads(Locker::CODE))]
 pub struct LockerCode;
 
 /// Whether a locker is locked: it reads the secret code.

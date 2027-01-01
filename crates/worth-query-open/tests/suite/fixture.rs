@@ -9,8 +9,7 @@ use worth_query_decl::AuthChallengePolicy;
 use worth_query_decl::{
     worth_program, BlobField, BoundedString, BranchAuthorization, Counter, EntityRef,
     ProducerRefusal, RebacPolicy, Scope, ScopeKey, ScopeRows, SecretField, SpatialBox, Timestamp,
-    Violation, WorthBinaryValue, WorthBranch, WorthEntity, WorthIndex, WorthQuery, WorthRecord,
-    WorthRelation,
+    Violation, WorthBinaryValue, WorthBranch, WorthEntity, WorthIndex, WorthRecord, WorthRelation,
 };
 use worth_query_host::{GrantTarget, Home, HomeId, Session};
 use worth_query_open::{
@@ -181,18 +180,15 @@ pub struct Holds;
 #[worth(name = "cad.attached", from = Part, to = Part, acyclic, no_self_edge)]
 pub struct Attached;
 
-#[derive(WorthQuery)]
-#[worth(name = "cad.parts_at_x", from = Part, ability = Read, order_by(y), limit = 2)]
+#[worth_query_decl::listing(name = "cad.parts_at_x", from = Part, ability = Read, order_by(y), limit = 2)]
 pub struct PartsAtX {
     pub x: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "cad.parts_by_name", from = Part, public, order_by(name), limit = 2)]
+#[worth_query_decl::listing(name = "cad.parts_by_name", from = Part, public, order_by(name), limit = 2)]
 pub struct PartsByName;
 
-#[derive(WorthQuery)]
-#[worth(name = "cad.costly", from = Part, ability = ReadSensitive, order_by(name))]
+#[worth_query_decl::listing(name = "cad.costly", from = Part, ability = ReadSensitive, order_by(name))]
 pub struct Costly {
     #[worth(on = cost, cmp = ">=")]
     pub at_least: i64,

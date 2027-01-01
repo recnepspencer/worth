@@ -1,7 +1,7 @@
 //! Producers on separate floors occupy the same coordinates without
 //! ordering each other. A wide perimeter coalesces without its interior.
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsCommittedExt;
 
 #[derive(WorthEntity)]

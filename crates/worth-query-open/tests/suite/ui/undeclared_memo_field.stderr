@@ -9,5 +9,5 @@ warning: unused import: `WorthEntity`
 error[E0080]: evaluation panicked: memo field is missing from reads(...)
   --> tests/suite/ui/undeclared_memo_field.rs:12:10
    |
-12 | #[derive(worth_query_decl::WorthRecipe)]
-   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `_` failed here
+12 | #[derive(worth_query_decl::WorthProducer)]
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `_` failed here

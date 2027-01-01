@@ -6,11 +6,9 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::lowering::WorthProducer;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthIndex, WorthProducer, WorthQuery,
+    WorthBinaryValue, WorthEntity, WorthIndex, WorthProducer,
 };
-use worth_query_host::{
-    Acted, Draft, Error, Home, InstalledAction, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, Draft, Error, Home, InstalledAction, Run, Session, MAIN};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -60,8 +58,7 @@ pub struct Areas;
 #[derive(WorthProducer)]
 #[worth(name="timetable.assign", subject = Booking, output=u64, emits(Span,Marker), rank=Booking::POSITION, owner=Booking::TRACK, uses(Early), reads(Booking::{AREA, END, MARKER, POSITION, START}, Span::LABEL))]
 pub struct Assign;
-#[derive(worth_query_decl::WorthReads)]
-#[worth(probes(Starts, Windows))]
+#[worth_query_decl::settle_inputs(probes(Starts, Windows))]
 pub struct AttemptClaims;
 type Attempt = crate::suite::Unlisted<AttemptClaims>;
 
@@ -371,8 +368,7 @@ fn marker_on_op(track_idx: u64, position: u64, x: f64) -> TimetableOp {
         marker: true,
     }
 }
-#[derive(WorthQuery)]
-#[worth(name="timetable.markers",from=Marker,public,order_by(time))]
+#[worth_query_decl::listing(name="timetable.markers",from=Marker,public,order_by(time))]
 pub struct Markers;
 #[worth_query_host::action(name = "timetable.delete_booking", writes(Booking))]
 pub fn delete_booking(

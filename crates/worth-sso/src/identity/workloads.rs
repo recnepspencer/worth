@@ -6,8 +6,8 @@ use super::{
     program::IdentityStore,
     provisioning::propagate,
     records::{
-        bytes, key, Counter, Family, GovCounter, Workload, WorkloadCert, WorkloadDelegations,
-        WorkloadFamily, DELEGATIONS, REVOKED_WORKLOAD, USED_ASSERTION, WORKLOAD_NAME,
+        bytes, key, Family, Workload, WorkloadCert, WorkloadDelegations, WorkloadFamily,
+        DELEGATIONS, REVOKED_WORKLOAD, USED_ASSERTION, WORKLOAD_NAME,
     },
     revocation::Login,
     roster::enlist,
@@ -67,7 +67,6 @@ fn registered_active<A>(
 
 #[worth_query_host::action(
     name = "worth.sso.delegate_workload",
-    reads(Workload, WorkloadFamily, Counter, GovCounter),
     writes(Family, WorkloadDelegations)
 )]
 pub(crate) fn delegate_workload_action(
@@ -124,11 +123,7 @@ pub(crate) fn delegate_workload_action(
         .map_err(|_| Error::WorkloadRefused)
 }
 
-#[worth_query_host::action(
-    name = "worth.sso.issue_workload_token",
-    reads(Workload, WorkloadDelegations, WorkloadFamily, Counter, GovCounter),
-    writes(Family)
-)]
+#[worth_query_host::action(name = "worth.sso.issue_workload_token", writes(Family))]
 pub(crate) fn issue_workload_token_action(
     w: &mut Draft<'_, IdentityStore, IssueWorkloadTokenAction>,
     workload_name: BoundedString<WORKLOAD_NAME>,

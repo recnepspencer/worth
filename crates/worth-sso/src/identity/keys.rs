@@ -249,7 +249,6 @@ pub(crate) fn retire_signing_key_action(
 
 #[worth_query_host::action(
     name = "worth.sso.allow_interop",
-    reads(KeyRing),
     writes(SigningKey),
     with = KeyCustody
 )]

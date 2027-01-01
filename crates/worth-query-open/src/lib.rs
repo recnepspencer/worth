@@ -9,7 +9,7 @@
 //!     ScopeKey, Timestamp, WorthEntity,
 //! };
 //! use worth_query_host::{
-//!     grant_named, Draft, Error, Grant, GrantTarget, HomeId, Run, SnapshotRead, MAIN,
+//!     grant_named, Draft, Error, Grant, GrantTarget, HomeId, Run, MAIN,
 //! };
 //! use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 //! #[derive(WorthEntity)]

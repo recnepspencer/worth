@@ -8,11 +8,11 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 use worth_query_ops::OpsSessionExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{Ability, EntityRef, Rights, Timestamp};
-use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, Run, Session};
 use worth_query_open::ManualClock;
 
 use super::fixture::{

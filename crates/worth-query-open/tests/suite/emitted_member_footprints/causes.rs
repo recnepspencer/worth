@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 #[test]
 fn causal_emitted_fields_follow_their_writer_across_reopen_and_disclosure() {
     use crate::suite::fixture::entrant;

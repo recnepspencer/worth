@@ -47,6 +47,7 @@ mod binary;
 mod branch;
 mod class;
 mod codec;
+mod declarations;
 mod edits;
 mod effect;
 mod entry;
@@ -60,6 +61,7 @@ mod host_attrs;
 mod index;
 mod key;
 mod naming;
+mod native;
 mod observed;
 mod opaque;
 mod pairs;
@@ -109,9 +111,9 @@ pub fn worth_action(input: TokenStream) -> TokenStream {
     plain(input, action::derive)
 }
 
-#[proc_macro_derive(WorthProjection, attributes(worth))]
-pub fn worth_projection(input: TokenStream) -> TokenStream {
-    plain(input, projection::derive)
+#[proc_macro_attribute]
+pub fn view(attr: TokenStream, item: TokenStream) -> TokenStream {
+    emit(declarations::declare(attr, item, None, projection::derive))
 }
 
 #[proc_macro_derive(WorthQuestion, attributes(worth))]
@@ -149,9 +151,9 @@ pub fn worth_reference_gate(input: TokenStream) -> TokenStream {
     plain(input, scheme::gate)
 }
 
-#[proc_macro_derive(WorthReads, attributes(worth))]
-pub fn worth_reads(input: TokenStream) -> TokenStream {
-    plain(input, reads::derive)
+#[proc_macro_attribute]
+pub fn settle_inputs(attr: TokenStream, item: TokenStream) -> TokenStream {
+    emit(declarations::declare(attr, item, None, reads::derive))
 }
 
 #[proc_macro_derive(WorthEntity, attributes(worth))]
@@ -175,9 +177,14 @@ pub fn worth_record(input: TokenStream) -> TokenStream {
     declared_assoc(input, "Record", "WorthRecord", "RECORD", record::derive)
 }
 
-#[proc_macro_derive(WorthQuery, attributes(worth))]
-pub fn worth_query(input: TokenStream) -> TokenStream {
-    declared_assoc(input, "Query", "WorthQuery", "QUERY", query::derive)
+#[proc_macro_attribute]
+pub fn listing(attr: TokenStream, item: TokenStream) -> TokenStream {
+    emit(declarations::declare(
+        attr,
+        item,
+        Some("Query"),
+        query::derive,
+    ))
 }
 
 #[proc_macro_derive(WorthProducer, attributes(worth))]
@@ -187,11 +194,11 @@ pub fn worth_producer(input: TokenStream) -> TokenStream {
     })
 }
 
-#[proc_macro_derive(WorthRecipe, attributes(worth))]
-pub fn worth_recipe(input: TokenStream) -> TokenStream {
-    declared_assoc(input, "Producer", "WorthProducer", "PRODUCER", |i| {
+#[proc_macro_attribute]
+pub fn question(attr: TokenStream, item: TokenStream) -> TokenStream {
+    emit(declarations::declare(attr, item, Some("Producer"), |i| {
         producer::derive(i, producer::Mode::Recipe)
-    })
+    }))
 }
 
 #[proc_macro_derive(WorthIndex, attributes(worth))]
@@ -386,7 +393,7 @@ pub fn host_producer(attr: TokenStream, item: TokenStream) -> TokenStream {
 }
 
 #[proc_macro_attribute]
-pub fn host_recipe(attr: TokenStream, item: TokenStream) -> TokenStream {
+pub fn host_question(attr: TokenStream, item: TokenStream) -> TokenStream {
     emit(host_attrs::recipe(attr, item))
 }
 
@@ -400,8 +407,6 @@ pub fn host_admit(attr: TokenStream, item: TokenStream) -> TokenStream {
     emit(host_attrs::admit(attr, item))
 }
 
-mod native;
-
 #[proc_macro_attribute]
 pub fn part(attr: TokenStream, item: TokenStream) -> TokenStream {
     emit(native::part(attr, item))
@@ -413,12 +418,13 @@ pub fn role(attr: TokenStream, item: TokenStream) -> TokenStream {
 }
 
 #[proc_macro_attribute]
+pub fn read(attr: TokenStream, item: TokenStream) -> TokenStream {
+    emit(native::read(attr, item))
+}
+
+#[proc_macro_attribute]
 pub fn entity(attr: TokenStream, item: TokenStream) -> TokenStream {
-    let (args, row) = (
-        proc_macro2::TokenStream::from(attr),
-        proc_macro2::TokenStream::from(item),
-    );
-    quote::quote!(#[derive(::worth_query_decl::WorthEntity)] #[worth(#args)] #row).into()
+    emit(declarations::declare(attr, item, None, native::entity))
 }
 #[proc_macro_attribute]
 pub fn relation(attr: TokenStream, item: TokenStream) -> TokenStream {

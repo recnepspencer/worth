@@ -5,10 +5,10 @@ use worth_query_decl::{
     Timestamp, WorthEntity,
 };
 use worth_query_host::{
-    Acted, Draft, Error, ExecutionBudget, Grant, GrantTarget, HomeId, Run, SnapshotRead, MAIN,
+    Acted, Draft, Error, ExecutionBudget, Grant, GrantTarget, HomeId, Run, MAIN,
 };
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
-use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
+use worth_query_ops::{CancellationSource, ReadHeadOpsExt};
 
 #[derive(WorthEntity)]
 #[worth(name = "meter.item")]
@@ -32,8 +32,7 @@ pub fn resize(
     w.set(item, Item::SIZE, size)
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="meter.measure", question=worth_query_decl::EntityRef<Item>, output=i64, reads(Item::SIZE), memo = none)]
+#[worth_query_decl::question(name="meter.measure", question=worth_query_decl::EntityRef<Item>, output=i64,)]
 pub struct Measure;
 worth_program! {
  pub struct Meter;

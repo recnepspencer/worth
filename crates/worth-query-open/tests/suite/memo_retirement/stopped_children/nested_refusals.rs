@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 /// The model of `StoppedAttempt.lean` proves how a job ends (0 an answer, 1 a
 /// local refusal, 2 the request's stop) and how many of its three demands

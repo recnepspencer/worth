@@ -12,7 +12,7 @@ use super::super::conflict::{ConflictKey, Disputes, Entry};
 use super::super::{Conflict, LandingOutcome, Resolution};
 use super::{ConflictReview, ReviewKind};
 use crate::home::{Core, Fenced, Standing};
-use crate::read::{PinnedSnapshot, WorldRead};
+use crate::read::{ReadHead, WorldRead};
 use crate::Error;
 
 pub(in crate::session) struct RevertState<P: WorthProgram> {
@@ -105,7 +105,7 @@ impl<P: WorthProgram> RevertState<P> {
             &core.rel,
             Some(&mut |tx| crate::write::note(&core, tx, actor, None)),
         )?;
-        let answer = PinnedSnapshot::inspect_preview(&core, &shown, self.reader, f)?;
+        let answer = ReadHead::inspect_preview(&core, &shown, self.reader, f)?;
         *self.settled.lock()? = Some(shown);
         Ok(answer)
     }
@@ -119,7 +119,7 @@ impl<P: WorthProgram> RevertState<P> {
             let [current, selected, before] = views.map(|view| {
                 let posture = view.posture()?.into();
                 let side = Fenced { view, posture };
-                Ok::<_, Error>(PinnedSnapshot::side(&core, side, self.reader))
+                Ok::<_, Error>(ReadHead::side(&core, side, self.reader))
             });
             let snapshots = [current?, selected?, before?];
             let [a, b, c] = snapshots.each_ref().map(WorldRead::lend);
@@ -165,7 +165,7 @@ impl<P: WorthProgram> CherryPickState<P> {
         let shown = self.shown.lock()?;
         let fence = ReleaseFence::Settled(&shown, &[], &[]);
         core.release_after(fence, None, || Ok::<_, Error>(()))?;
-        PinnedSnapshot::inspect_preview(&core, &shown, self.reader, f)
+        ReadHead::inspect_preview(&core, &shown, self.reader, f)
     }
 
     pub(super) fn commit(self) -> Result<LandingOutcome<P>, Error> {

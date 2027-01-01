@@ -6,7 +6,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, WorthBinaryValue,
     WorthEntity, WorthProducer, WorthReach,
 };
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session};
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
 use worth_query_ops::OpsDraftAdvancedExt;
 use worth_query_ops::OpsReadExt;
@@ -178,8 +178,7 @@ pub fn edit_stock(
     }
     Ok(out)
 }
-#[derive(worth_query_decl::WorthReads)]
-#[worth(reaches(Unlisted, Short))]
+#[worth_query_decl::settle_inputs(reaches(Unlisted, Short))]
 pub struct AttemptClaims;
 type Attempt = crate::suite::Unlisted<AttemptClaims>;
 
@@ -191,8 +190,7 @@ pub struct Ready;
 #[worth(name = "stock.precedes")]
 pub struct Precedes(Task, Task);
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="stock.order_answer", question=Precedes, output=bool, reads(PickTask::START), outgoing(AuthoredBefore, AisleBefore), reaches(PickOrder), memo = none)]
+#[worth_query_decl::question(name="stock.order_answer", question=Precedes, output=bool, outgoing(AuthoredBefore, AisleBefore), reaches(PickOrder),)]
 pub struct Answer;
 
 worth_program! {

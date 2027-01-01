@@ -3,10 +3,10 @@ use fund_workbench::*;
 
 use std::sync::Arc;
 use worth_query_decl::{Answer, EntityRef, Label, SpatialBox, Timestamp};
-use worth_query_host::{Home, Run, SnapshotRead};
+use worth_query_host::{Home, Run};
 use worth_query_open::{ManualClock, RamDisk};
 use worth_query_ops::{
-    CancellationSource, CheckVerdict, OpsHome, OpsReadExt, PinnedSnapshotOpsExt, Whole,
+    CancellationSource, CheckVerdict, OpsHome, OpsReadExt, ReadHeadOpsExt, Whole,
 };
 
 fn open(disk: &RamDisk) -> Result<Home<FundProgram>> {
@@ -142,7 +142,7 @@ fn ranked_reach_and_margin_cutoff() -> Result {
     assert!(cancelled.is_err_and(|e| e.interruption().is_some()));
     assert_eq!(s.pin()?.row(a)?.value_cents, 1000);
     let gesture = stage_trade(&s, a, 1100)?;
-    let read = |pin: worth_query_host::PinnedSnapshot<FundProgram>| -> Result<u64> {
+    let read = |pin: worth_query_host::ReadHead<FundProgram>| -> Result<u64> {
         let before = stats
             .question_stats::<Blotter>(&pin, None)?
             .settlement
@@ -451,13 +451,10 @@ fn a_declined_readiness_offer_is_delivered_once_then_a_quote_reopens_it() -> Res
     let s = user(&home, "lead", true)?;
     let m = market(&s)?;
     let root = s.pin()?.row(m.desk)?.desk;
-    let ids = s
-        .act(Run::fresh(Allocate {
-            ops: BoundedVec::new(vec![AllocateOp::CreatePortfolio { root }])?,
-        }))?
+    let portfolio = s
+        .act(Run::fresh(Portfolio::insert(NewPortfolio { root })))?
         .executed()?
         .0;
-    let portfolio = EntityRef::new(*ids.first().ok_or("missing portfolio")?)?;
     let mut screen = ReadinessDisplay::new(&s, portfolio)?;
     let refused = screen.poll();
     assert!(
@@ -466,10 +463,8 @@ fn a_declined_readiness_offer_is_delivered_once_then_a_quote_reopens_it() -> Res
     );
     assert_eq!(screen.poll()?, None);
     let quote = quote(&s, &m)?;
-    s.act(Run::fresh(Allocate {
-        ops: BoundedVec::new(vec![AllocateOp::LinkPrice { portfolio, quote }])?,
-    }))?
-    .executed()?;
+    s.act(Run::fresh(Prices::link(portfolio, quote)))?
+        .executed()?;
     assert!(screen.poll()?.is_some());
     Ok(())
 }

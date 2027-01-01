@@ -6,7 +6,7 @@
 //! two doors.
 use worth_query_decl::lowering::{Action, Declares, Latest, ProgramScope, WorthRow};
 use worth_query_decl::{EntityId, PurposeId};
-use worth_query_host::{InstalledAction, PinnedSnapshot, Run, Session};
+use worth_query_host::{InstalledAction, ReadHead, Run, Session};
 
 use crate::Error;
 
@@ -32,7 +32,7 @@ impl<P: ProgramScope> PluginSession<P> {
     }
 
     /// A snapshot of `MAIN` as disclosure lets the plugin read it.
-    pub fn pin(&self) -> Result<PinnedSnapshot<P>, Error> {
+    pub fn pin(&self) -> Result<ReadHead<P>, Error> {
         Ok(self.session.pin()?)
     }
 

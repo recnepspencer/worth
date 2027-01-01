@@ -6,10 +6,10 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy,
     WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Home, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::CancellationSource;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use super::fixture::{budget, config, principal, OWNER};
 
@@ -144,7 +144,6 @@ impl World {
                 size: 0,
             }),
             |(), preview| {
-                use worth_query_host::SnapshotRead;
                 let quote = preview.output::<Quote>(self.casting);
                 Ok(format!("{quote:?}"))
             },

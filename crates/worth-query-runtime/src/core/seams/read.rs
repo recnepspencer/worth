@@ -1,5 +1,5 @@
 //! Operator read, compute, and memo-persistence internal seams implemented by
-//! `PinnedSnapshot`, `WorldRead`, and `Confined`.
+//! `ReadHead`, `WorldRead`, and `Reads`.
 
 use std::sync::Arc;
 
@@ -7,10 +7,10 @@ use worth_exec::Work;
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::lowering::{
     ClassChild, Declares, Entity, FamilyAnswer, FieldRef, Fold, FoldSubject, Index, NameField,
-    Naming, PairProducer, Producer, RawIndexProbe, Reach, ReaderFold, Relation, ReleasedFold,
-    SplitsWith, Whole, WorthAnswer, WorthEntity, WorthFold, WorthIndex, WorthKey,
-    WorthNameDiscriminator, WorthNamingScheme, WorthPairProducer, WorthProjection, WorthReach,
-    WorthRecipe, WorthReferenceGate, WorthRelation, WorthSettledRow,
+    Naming, PairProducer, Producer, QuestionSpec, RawIndexProbe, Reach, ReaderFold, Relation,
+    ReleasedFold, RowSelection, SplitsWith, Whole, WorthAnswer, WorthEntity, WorthFold, WorthIndex,
+    WorthKey, WorthNameDiscriminator, WorthNamingScheme, WorthPairProducer, WorthReach,
+    WorthReferenceGate, WorthRelation, WorthSettledRow,
 };
 use worth_query_decl::{Answer, EntityRef, NamedRef};
 use worth_relational::{
@@ -22,8 +22,8 @@ use crate::{
     BrokenPick, Core, DisclosureFingerprint, Error, NeighborBatch, PairQuery, Picked, WalkRelation,
 };
 
-/// Operator and advanced read seam implemented by `PinnedSnapshot`, `WorldRead`,
-/// and `Confined`.
+/// Operator and advanced read seam implemented by `ReadHead`, `WorldRead`,
+/// and `Reads`.
 // v2-guard: law-trait
 pub trait RuntimeReadOps<P> {
     type Snapshot;
@@ -82,11 +82,11 @@ pub trait RuntimeReadOps<P> {
     where
         P: Declares<Entity, O>;
 
-    fn runtime_project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
+    fn runtime_project<M: RowSelection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
     where
         P: Declares<Entity, M::Of>;
 
-    fn runtime_project_many<M: WorthProjection>(
+    fn runtime_project_many<M: RowSelection>(
         &self,
         refs: &[EntityRef<M::Of>],
     ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error>
@@ -100,7 +100,7 @@ pub trait RuntimeReadOps<P> {
     ) -> Result<NeighborBatch<R::From, M>, Error>
     where
         R: WorthRelation,
-        M: WorthProjection<Of = R::To>,
+        M: RowSelection<Of = R::To>,
         P: Declares<Relation, R>;
 
     fn runtime_neighbors_in_many<R, M>(
@@ -110,7 +110,7 @@ pub trait RuntimeReadOps<P> {
     ) -> Result<NeighborBatch<R::To, M>, Error>
     where
         R: WorthRelation,
-        M: WorthProjection<Of = R::From>,
+        M: RowSelection<Of = R::From>,
         P: Declares<Relation, R>;
 
     fn runtime_edge<R: WorthRelation>(
@@ -168,7 +168,7 @@ pub trait RuntimeReadOps<P> {
 }
 
 /// Internal compute, fold, memo-persistence, and pin inspection seam implemented
-/// by `PinnedSnapshot` (and `WorldRead` for compute jobs).
+/// by `ReadHead` (and `WorldRead` for compute jobs).
 // v2-guard: law-trait
 pub trait RuntimeComputeOps<P> {
     type Walk<E>;
@@ -182,7 +182,7 @@ pub trait RuntimeComputeOps<P> {
     where
         P: Declares<Entity, A> + Declares<Producer, A::Question>;
 
-    fn runtime_ask<W: WorthRecipe>(
+    fn runtime_ask<W: QuestionSpec>(
         &self,
         work: &Work,
         question: &W::Question,
@@ -190,7 +190,7 @@ pub trait RuntimeComputeOps<P> {
     where
         P: Declares<Producer, W>;
 
-    fn runtime_ask_each<W: WorthRecipe>(
+    fn runtime_ask_each<W: QuestionSpec>(
         &self,
         work: &Work,
         questions: &[W::Question],
@@ -206,7 +206,7 @@ pub trait RuntimeComputeOps<P> {
     where
         P: Declares<Fold, F>;
 
-    fn runtime_persist_ask<W: WorthRecipe>(
+    fn runtime_persist_ask<W: QuestionSpec>(
         &self,
         core: &Arc<Core>,
         work: &Work,

@@ -7,11 +7,10 @@ use super::{config, principal, OWNER};
 use worth_query_decl::lowering::WorthProducer;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
-    WorthEntity, WorthGroup, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    WorthEntity, WorthGroup, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer,
 };
 use worth_query_host::{
     Acted, Draft, Error, Home, InstalledAction, NameSelection, ResolvedName, Run, Session,
-    SnapshotRead,
 };
 use worth_query_open::{NamePlan, RamDisk, RamMedia};
 
@@ -206,8 +205,7 @@ pub struct Badge {
     pub previous: u64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name="stock.badges",from=Badge,public,order_by(count))]
+#[worth_query_decl::listing(name="stock.badges",from=Badge,public,order_by(count))]
 pub struct Badges;
 
 #[derive(WorthEntity)]
@@ -251,8 +249,7 @@ pub struct Names;
 #[worth(name="stock.issue",subject=Wave,emits(Ticket,Zone),output=u64)]
 pub struct Issue;
 
-#[derive(WorthQuery)]
-#[worth(name="stock.tickets",from=Ticket,public,order_by(carrier))]
+#[worth_query_decl::listing(name="stock.tickets",from=Ticket,public,order_by(carrier))]
 pub struct Tickets;
 
 #[derive(WorthGroup)]
@@ -283,8 +280,7 @@ pub struct Paired;
     reads(Order::NUMBER,Ticket::CARRIER),departing(Manifest::TOTAL))]
 pub struct Publish;
 
-#[derive(WorthQuery)]
-#[worth(name="stock.manifests",from=Manifest,public,order_by(size))]
+#[worth_query_decl::listing(name="stock.manifests",from=Manifest,public,order_by(size))]
 pub struct Manifests;
 
 worth_program! {

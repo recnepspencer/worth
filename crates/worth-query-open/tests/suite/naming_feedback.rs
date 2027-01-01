@@ -6,9 +6,9 @@ use worth_query_decl::lowering::ProgramScope;
 use worth_query_decl::lowering::{Declares, Entity};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
-    WorthEntity, WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    WorthEntity, WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, InstalledAction, Run, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, InstalledAction, Run};
 use worth_query_open::{NamePlan, RamDisk, RamMedia};
 #[derive(WorthEntity)]
 #[worth(name = "seesaw.board")]
@@ -49,12 +49,10 @@ pub struct LeftNames;
 #[worth(name = "seesaw.right_names", entity = RightPeg, role = Role)]
 pub struct RightNames;
 
-#[derive(WorthQuery)]
-#[worth(name = "seesaw.lefts", from = LeftPeg, public, order_by(board))]
+#[worth_query_decl::listing(name = "seesaw.lefts", from = LeftPeg, public, order_by(board))]
 pub struct Lefts;
 
-#[derive(WorthQuery)]
-#[worth(name = "seesaw.rights", from = RightPeg, public, order_by(board))]
+#[worth_query_decl::listing(name = "seesaw.rights", from = RightPeg, public, order_by(board))]
 pub struct Rights;
 
 /// Reads the right peg to decide whether the left peg stands.

@@ -9,7 +9,7 @@ use worth_devtools::{
     DevToolsDock, FieldCell, RowView, TapOutcome, TransactionTapConfig, REDACTED,
 };
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Home, Run, Session};
 
 use super::fixture::{
     contractor, insert_in, owner, ram_home, seal_pin, tapped_insert, task, DeleteTask, Desk,

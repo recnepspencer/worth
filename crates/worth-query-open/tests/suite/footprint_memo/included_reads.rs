@@ -1,15 +1,9 @@
-//! A recipe combining `reads(..)` with `includes(..)` gets a default memo
-//! ceiling covering the union of direct and included fields: it reads both
-//! without `OutsideFootprint`, skips unrelated edits, invalidates on included
-//! field edits, and still refuses whole-row reads outside that ceiling.
+//! Questions record the fields actually touched, including whole-row reads.
 
 use crate::suite::fixture::{config, principal, OWNER};
 use crate::suite::one_job::AskOnce;
-use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthReads,
-    WorthRecipe,
-};
-use worth_query_host::{Acted, Error, Run, SnapshotRead};
+use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity};
+use worth_query_host::{Acted, Error, Run};
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -36,40 +30,19 @@ pub fn edit(
     Ok(())
 }
 
-#[derive(WorthReads)]
-#[worth(reads(Item::INCLUDED))]
-pub struct IncludedFields;
-
-#[derive(WorthRecipe)]
-#[worth(
-    name = "inc.combined",
+#[worth_query_decl::question(name = "inc.combined",
     question = EntityRef<Item>,
-    output = i64,
-    reads(Item::DIRECT),
-    includes(IncludedFields)
-)]
+    output = i64)]
 pub struct Combined;
 
-#[derive(WorthRecipe)]
-#[worth(
-    name = "inc.overstepping",
+#[worth_query_decl::question(name = "inc.whole",
     question = EntityRef<Item>,
-    output = i64,
-    reads(Item::DIRECT),
-    includes(IncludedFields)
-)]
-pub struct Overstepping;
+    output = i64)]
+pub struct WholeItem;
 
-#[worth_query_host::action(
-    name = "inc.app.act_recipe_with_reads_and_includes_memoizes_both_and_refuses_undeclared_reads",
-    writes(Item)
-)]
-pub fn act_recipe_with_reads_and_includes_memoizes_both_and_refuses_undeclared_reads(
-    w: &mut worth_query_host::Draft<
-        '_,
-        IncApp,
-        ActRecipeWithReadsAndIncludesMemoizesBothAndRefusesUndeclaredReads,
-    >,
+#[worth_query_host::action(name = "inc.app.add_item", writes(Item))]
+pub fn add_item(
+    w: &mut worth_query_host::Draft<'_, IncApp, AddItem>,
 ) -> Result<worth_query_decl::EntityRef<Item>, worth_query_host::Error> {
     w.insert(Item {
         direct: 10,
@@ -81,12 +54,12 @@ pub fn act_recipe_with_reads_and_includes_memoizes_both_and_refuses_undeclared_r
 worth_program! {
     pub struct IncApp;
     name: "inc.app",
-    declare: [Item, Edit, Combined, Overstepping, ActRecipeWithReadsAndIncludesMemoizesBothAndRefusesUndeclaredReads],
+    declare: [Item, Edit, Combined, WholeItem, AddItem],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 #[test]
-fn recipe_with_reads_and_includes_memoizes_both_and_refuses_undeclared_reads() {
+fn recorded_fields_control_reuse_without_static_ceilings() {
     let disk = RamDisk::new();
     let (home, _) = HomeBuilder::<IncApp>::new(RamMedia::new(&disk), config())
         .bind_recipe::<Combined>(|reads, item| {
@@ -100,8 +73,7 @@ fn recipe_with_reads_and_includes_memoizes_both_and_refuses_undeclared_reads() {
                 .ok_or_else(|| Error::not_found_entity(item.id()))?;
             Ok(d + i)
         })
-        .bind_recipe::<Overstepping>(|reads, item| {
-            // Whole-row read exceeds the default field-only memo ceiling.
+        .bind_recipe::<WholeItem>(|reads, item| {
             let view = reads.view(*item)?;
             Ok(view.direct)
         })
@@ -110,9 +82,7 @@ fn recipe_with_reads_and_includes_memoizes_both_and_refuses_undeclared_reads() {
 
     let session = home.session(principal(&home, "editor", OWNER)).unwrap();
     let item = session
-        .act(Run::fresh(
-            ActRecipeWithReadsAndIncludesMemoizesBothAndRefusesUndeclaredReads {},
-        ))
+        .act(Run::fresh(AddItem {}))
         .and_then(Acted::executed)
         .unwrap()
         .0;
@@ -147,13 +117,5 @@ fn recipe_with_reads_and_includes_memoizes_both_and_refuses_undeclared_reads() {
     let pin3 = session.pin().unwrap();
     assert_eq!(pin3.once::<Combined>(item).unwrap(), 30);
 
-    // Whole-row read on a recipe with default memo ceiling is still refused.
-    let err = pin3.once::<Overstepping>(item).unwrap_err();
-    assert!(
-        matches!(
-            worth_query_runtime::error_inner(&err),
-            worth_query_runtime::ErrorInner::OutsideFootprint { .. }
-        ),
-        "expected OutsideFootprint, got {err:?}"
-    );
+    assert_eq!(pin3.once::<WholeItem>(item).unwrap(), 10);
 }
