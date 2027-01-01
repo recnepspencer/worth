@@ -127,7 +127,7 @@ pub(super) fn fed(
             }
             Read::Names(s) => {
                 // Name and holder existence are open within their disclosure class.
-                if !catalog.parts.naming.contains(s) {
+                if !catalog.naming.contains(s) {
                     return Err(invalid());
                 }
             }

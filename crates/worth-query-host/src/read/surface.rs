@@ -45,6 +45,32 @@ pub enum QueryOptions<'a> {
 /// and a confined recipe.
 // v2-guard: law-trait
 pub trait SnapshotRead<P>: source::Source<P> {
+    /// Read a followed field and its complete disclosed lineage at this snapshot.
+    fn followed<E, T: worth_query_decl::lowering::EmittedEntity, const I: u16>(
+        &self,
+        row: EntityRef<E>,
+        field: FieldRef<E, worth_query_decl::Ref<T>, I>,
+    ) -> Result<super::Followed<EntityRef<T>>, Error>
+    where
+        E: worth_query_decl::lowering::Follows<I>,
+        P: Declares<Entity, E> + Declares<Entity, T>,
+    {
+        use super::{Followed, Picked};
+        let picked = match self.door() {
+            source::Door::Pin(pin) => pin.picked(row, field),
+            source::Door::Confined(c) => c.picked(row, field),
+        }?;
+        Ok(match picked {
+            Picked::Holder(id) => Followed::Live(id),
+            Picked::Choose(mut candidates) => {
+                candidates.sort_unstable();
+                Followed::Broken { candidates }
+            }
+            Picked::Gone => Followed::Retired,
+            Picked::Cleared | Picked::Withheld => Followed::Withheld,
+        })
+    }
+
     fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
         match self.door() {
             source::Door::Pin(pin) => pin.name_of(entity),

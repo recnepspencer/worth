@@ -16,6 +16,7 @@ mod job;
 mod answers;
 mod pairs;
 mod picks;
+pub use picks::Followed;
 pub(crate) use picks::Picked;
 mod preview;
 mod settled;

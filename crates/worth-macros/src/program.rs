@@ -147,12 +147,17 @@ fn members(scope: &Ident, imports: &[Type], span: Span) -> Result<(TokenStream, 
 /// Collect one bucket of `ProgramParts` at `const` time from `ENTRIES`.
 fn collect_bucket(field: &str) -> TokenStream {
     let f = Ident::new(field, Span::call_site());
+    let entries = if field == "policies" {
+        quote!(POLICIES)
+    } else {
+        quote!(ENTRIES)
+    };
     let count = Ident::new(&format!("count_{field}"), Span::call_site());
     let collect = Ident::new(&format!("collect_{field}"), Span::call_site());
     quote! {
         .#f({
-            const N: usize = ::worth_query_decl::__macro::#count(ENTRIES);
-            match &const { ::worth_query_decl::__macro::#collect::<N>(ENTRIES) } {
+            const N: usize = ::worth_query_decl::__macro::#count(#entries);
+            match &const { ::worth_query_decl::__macro::#collect::<N>(#entries) } {
                 ::core::option::Option::Some(items) => items,
                 ::core::option::Option::None => &[],
             }
@@ -272,6 +277,10 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
                 const ENTRIES: &[::worth_query_decl::__macro::ProgramEntry] = &[
                     #(<#declared as ::worth_query_decl::__macro::WorthDeclaration>::ENTRY,)*
                     #(#floor_entries,)*
+                ];
+                const POLICIES: &[::worth_query_decl::__macro::ProgramEntry] = &[
+                    #(<#declared as ::worth_query_decl::__macro::WorthDeclaration>::ENTRY,
+                      <#declared as ::worth_query_decl::__macro::WorthDeclaration>::REFERENCE_POLICY,)*
                 ];
                 ::worth_query_decl::lowering::ProgramParts::new()
                     #(#buckets)*

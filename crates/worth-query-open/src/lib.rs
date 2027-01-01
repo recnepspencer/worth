@@ -74,7 +74,7 @@ pub use worth_query_runtime::{
 };
 pub use worth_query_settle::{
     Below, Departing, EarlierReads, NamePlan, PathStep, ProducerReads, ProducerStop, Reached,
-    RowSet, Unproduced,
+    RowSet, Slot, Unproduced,
 };
 pub use worth_relational::{
     EffectRetry, MergePosture, RelationalLimits, RolloutPosture, SplitPosture, MAX_FOLLOW_NODES,

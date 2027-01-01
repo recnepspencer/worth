@@ -64,5 +64,6 @@ pub use record::{
 pub use relation::{
     IdentifiableRelation, ReachDecl, RelationDecl, TopologicalRank, WorthReach, WorthRelation,
 };
+pub(crate) use scheme::sealed::Name;
 pub use scheme::{NameField, NamedRef, SplitsWith, WorthNamingScheme};
 pub use written::{admit_written, reads_itself};

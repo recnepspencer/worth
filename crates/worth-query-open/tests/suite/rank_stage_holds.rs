@@ -253,7 +253,7 @@ fn lay<W, S, E>(
     rows: &mut RowSet<W>,
     plan: &str,
     row: impl Fn(&str, u64) -> worth_query_decl::lowering::New<E>,
-) -> Result<Vec<worth_query_decl::lowering::Slot<E>>, ProducerStop>
+) -> Result<Vec<worth_query_open::Slot<E>>, ProducerStop>
 where
     W: WorthProducer + Emits<E>,
     E: worth_query_decl::lowering::EmittedEntity<Key = PlanKey>,

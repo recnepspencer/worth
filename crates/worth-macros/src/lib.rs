@@ -155,7 +155,7 @@ pub fn worth_reads(input: TokenStream) -> TokenStream {
 
 #[proc_macro_derive(WorthEntity, attributes(worth))]
 pub fn worth_entity(input: TokenStream) -> TokenStream {
-    declared_assoc(input, "Entity", "WorthEntity", "ENTITY", schema::derive)
+    plain(input, schema::derive)
 }
 
 #[proc_macro_derive(WorthRelation, attributes(worth))]

@@ -62,7 +62,7 @@ pub use live::{
 };
 pub use query::{Cursor, QueryPage, Ranked};
 pub use read::{
-    ChangeKind, Confined, DisplayQuestion, EdgeChange, JobEnd, JobStanding, JobTicket,
+    ChangeKind, Confined, DisplayQuestion, EdgeChange, Followed, JobEnd, JobStanding, JobTicket,
     PinnedSnapshot, PreviewSnapshot, QueryOptions, ReviewedHead, RowChange, Shown, SnapshotRead,
     Standing, Walk,
 };

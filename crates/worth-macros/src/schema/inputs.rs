@@ -28,11 +28,56 @@ pub(super) fn generated_name(
 }
 
 /// Resolve both ends before generating the authored input or write handles.
-pub(super) fn pair_names(fields: &mut [Field], emitted: bool) -> Result<()> {
+pub(super) fn pair_names(
+    ident: &Ident,
+    row: &str,
+    fields: &mut [Field],
+    emitted: bool,
+) -> Result<(TokenStream, TokenStream)> {
+    let mut markers = TokenStream::new();
+    let mut gates = Vec::new();
+    let count = fields.len();
     for index in 0..fields.len() {
         let Some(field) = fields.get_mut(index) else {
             continue;
         };
+        if field.attrs.flag("follows")? {
+            if field.standing_for.is_some()
+                || field.attrs.has("derived")
+                || field.attrs.has("weak_ref")
+            {
+                return Err(Error::new(
+                    field.ident.span(),
+                    "a followed reference cannot be weak or derived",
+                ));
+            }
+            let ty = field.ty.clone();
+            let span = field.ident.span();
+            let gate = format!("{row}.{}.unbroken", persisted(&field.ident));
+            let target = count + gates.len();
+            let via = field.attrs.take("within")?;
+            field.follow = true;
+            let within = within(fields, via, &ty)?;
+            let index = crate::fields::declared_index(index, span)?;
+            let Some(field) = fields.get_mut(usize::from(index)) else {
+                continue;
+            };
+            field.named = Some(
+                quote_spanned!(span=> .named::<#ty, ::worth_query_decl::NameStanding>(#target,
+                ::worth_query_decl::lowering::OnBroken::Block(#gate), #within)),
+            );
+            markers.extend(quote! {
+                impl ::worth_query_decl::lowering::Follows<#index> for #ident {
+                    const GATE: &'static str = #gate;
+                }
+            });
+            gates.push(
+                quote!(::worth_query_decl::lowering::BranchGateDecl::reference::<
+                ::worth_query_decl::lowering::FieldRef<Self, #ty, #index>
+            >()),
+            );
+            continue;
+        }
         let Some(entry) = field.attrs.take("on_broken")? else {
             if field.attrs.has("standing") || field.attrs.has("within") || field.attrs.has("named")
             {
@@ -77,22 +122,7 @@ pub(super) fn pair_names(fields: &mut [Field], emitted: bool) -> Result<()> {
             | Value::GlobalBarrier(_) => return Err(Error::new(entry.span(), syntax)),
         };
         let ty = field.ty.clone();
-        let within = if let Some(via) = via {
-            let pos = usize::from(position(fields, via.path()?)?);
-            let link = fields
-                .get(pos)
-                .filter(|f| f.attrs.has("link") || f.fk_link.is_some())
-                .ok_or_else(|| {
-                    Error::new(
-                        via.span(),
-                        "within requires a mandatory bound owner link on this row",
-                    )
-                })?;
-            let owner = &link.ty;
-            quote_spanned!(via.span()=> ::core::option::Option::Some(::worth_query_decl::lowering::FieldDecl::within::<#ty, #owner>(#pos)))
-        } else {
-            quote!(::core::option::Option::None)
-        };
+        let within = within(fields, via, &ty)?;
         let target = usize::from(position(fields, standing.path()?)?);
         let slot = fields
             .get_mut(target)
@@ -115,7 +145,38 @@ pub(super) fn pair_names(fields: &mut [Field], emitted: bool) -> Result<()> {
             );
         }
     }
-    Ok(())
+    if gates.is_empty() {
+        return Ok((markers, TokenStream::new()));
+    }
+    let policy = format!("{row}.references");
+    Ok((
+        markers,
+        quote! {
+            const REFERENCE_POLICY: ::worth_query_decl::__macro::ProgramEntry =
+                ::worth_query_decl::__macro::ProgramEntry::Policy(
+                    ::worth_query_decl::lowering::BranchPolicyDecl::new(#policy, &[#(#gates),*], &[]));
+        },
+    ))
+}
+
+fn within(fields: &[Field], via: Option<Entry>, ty: &syn::Type) -> Result<TokenStream> {
+    let within = if let Some(via) = via {
+        let pos = usize::from(position(fields, via.path()?)?);
+        let link = fields
+            .get(pos)
+            .filter(|f| f.attrs.has("link") || f.fk_link.is_some())
+            .ok_or_else(|| {
+                Error::new(
+                    via.span(),
+                    "within requires a mandatory bound owner link on this row",
+                )
+            })?;
+        let owner = &link.ty;
+        quote_spanned!(via.span()=> ::core::option::Option::Some(::worth_query_decl::lowering::FieldDecl::within::<#ty, #owner>(#pos)))
+    } else {
+        quote!(::core::option::Option::None)
+    };
+    Ok(within)
 }
 
 /// Entities with computed or `initial`-guarded slots get a `New{Entity}` literal.
@@ -166,19 +227,35 @@ pub(super) fn new_entity(
     })
 }
 
-/// The declared `scope = branch | home`, or `default`.
+/// Lower the typed pending row and its key into the settlement declaration.
 pub(super) fn pending(
-    ident: &Ident,
-    vis: &Visibility,
+    input: &DeriveInput,
     fields: &[Field],
     attrs: &mut Attrs,
+    row: &str,
 ) -> Result<(TokenStream, TokenStream, TokenStream)> {
-    let wide = attrs.has("emitted_key");
-    let entry = attrs.required(
-        if wide { "emitted_key" } else { "local_key" },
-        "expected a WorthKey",
-    )?;
-    let key = entry.path()?;
+    let (ident, vis) = (&input.ident, &input.vis);
+    let native = attrs.flag("emitted")?;
+    let wide = native || attrs.has("emitted_key");
+    let key = if native {
+        let entry = attrs.required("key", "emitted requires key(KeyType)")?;
+        let [path] = entry
+            .names()?
+            .try_into()
+            .map_err(|_: Vec<_>| Error::new(entry.span(), "emitted requires key(KeyType)"))?;
+        path
+    } else {
+        attrs
+            .required(
+                if wide { "emitted_key" } else { "local_key" },
+                "expected a WorthKey",
+            )?
+            .path()?
+            .clone()
+    };
+    let scheme = format!("{row}.lineage");
+    let names =
+        quote!(.lineage(&<Self as ::worth_query_decl::lowering::EmittedEntity>::NAMES, #native));
     let reach = if wide {
         quote!(OwnerKeyed)
     } else {
@@ -186,7 +263,7 @@ pub(super) fn pending(
     };
     if !attrs.has("disclosed_with") || !attrs.has("via") {
         return Err(Error::new(
-            entry.span(),
+            key.span(),
             "emitted tables require disclosed_with = Owner, via = field",
         ));
     }
@@ -222,12 +299,18 @@ pub(super) fn pending(
             }
             impl ::worth_query_decl::__macro::__Emission for #ident {type Allowed=::worth_query_decl::lowering::Openness<true>; const ADDRESSABLE: bool = #wide;}
             impl ::worth_query_decl::lowering::EmittedEntity for #ident {
+                const NAMES: ::worth_query_decl::lowering::NamingSchemeDecl =
+                    ::worth_query_decl::lowering::NamingSchemeDecl::new::<::worth_query_decl::__macro::KeyRole>(
+                        #scheme, <Self as ::worth_query_decl::lowering::WorthRow>::VERSION, #row
+                    ).splits(&[::worth_query_decl::lowering::SplitRule::new(
+                        1, <#key as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT
+                    )]);
                 type New=#new;
                 type Key=#key;
                 type Reach=::worth_query_decl::lowering::#reach;
             }
         },
         quote!(::worth_query_decl::lowering::Emitted),
-        quote!(.emitted(<#key as ::worth_query_decl::lowering::WorthKey>::KEY,#wide)),
+        quote!(.emitted(<#key as ::worth_query_decl::lowering::WorthKey>::KEY,#wide) #names),
     ))
 }

@@ -6,6 +6,7 @@ pub use crate::field::{
 };
 pub use crate::key::__KeyRecord;
 pub use crate::parts::Unpacked;
+pub use crate::pending::KeyRole;
 pub use crate::pending::{__LinkField, __LowerRow, __unbound, PendingRow, PendingValue, RowSink};
 pub use crate::probe::KeyDomain;
 pub use crate::program::declaration::{

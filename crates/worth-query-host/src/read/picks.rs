@@ -7,13 +7,49 @@ use worth_query_decl::lowering::{
     BranchGateDecl, Declares, Entity, FieldRef, FieldType, NameField, Naming, OnBroken,
     WorthEntity, WorthNamingScheme, WorthReferenceGate,
 };
-use worth_query_decl::{EntityRef, NameStanding, NamedRef};
+use worth_query_decl::lowering::{EmittedEntity, EmittedNames};
+use worth_query_decl::{EntityRef, NameStanding, NamedRef, Ref};
 use worth_relational::{NameSelection, ResolvedName};
 use worth_value::Value;
 
 pub(crate) use worth_query_runtime::{BrokenPick, Picked};
 
+/// An exact disclosed resolution, an explicit choice, or no disclosable answer.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Followed<T> {
+    Live(T),
+    Broken { candidates: Vec<T> },
+    Retired,
+    Withheld,
+}
+
 impl<P> PinnedSnapshot<P> {
+    /// Select the persistent identity of a disclosed emitted row.
+    pub fn follow<E: EmittedEntity>(&self, row: EntityRef<E>) -> Result<Ref<E>, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        let name = self.inner.named::<EmittedNames<E>>(row)?;
+        Ok(Ref::from_value(&name.to_value()?)?)
+    }
+
+    /// Disclosed rows with a broken selection in this field and owner partition.
+    pub fn broken<E, T: EmittedEntity, const I: u16>(
+        &self,
+        _: FieldRef<E, Ref<T>, I>,
+        owner: EntityRef<E::Owner>,
+    ) -> Result<Vec<EntityRef<E>>, Error>
+    where
+        E: worth_query_decl::lowering::ClassChild + worth_query_decl::lowering::Follows<I>,
+        P: Declares<Entity, E> + Declares<Entity, E::Owner>,
+    {
+        self.inner
+            .broken_references::<FieldRef<E, Ref<T>, I>, _>(owner)?
+            .into_iter()
+            .map(|hit| Ok(EntityRef::new(hit.row)?))
+            .collect()
+    }
+
     /// Mint from a disclosed live holder of this exact scheme.
     #[inline]
     pub(crate) fn named_inner<S: WorthNamingScheme<Target: WorthEntity>>(

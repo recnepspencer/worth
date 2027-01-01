@@ -141,6 +141,9 @@ fn check_policy(
             for entity in catalog.parts.entities {
                 for (index, field) in entity.field_decls().iter().enumerate() {
                     if let Some((_, policy, _)) = field.pick()
+                        && gate.reference_field.is_none_or(|(name, i)| {
+                            name == entity.name() && usize::from(i) == index
+                        })
                         && !matches!(policy, crate::row::OnBroken::Block(other) if other != gate.name())
                     {
                         fields.push((entity.table(), index));

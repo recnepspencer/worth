@@ -17,7 +17,7 @@ use error::Error;
 pub use error::Error as SettleError;
 pub use produce::{
     Below, Departing, EarlierReads, NamePlan, PathStep, ProducerReads, ProducerStop, Reached,
-    RowSet, SettlementBindings, Unproduced,
+    RowSet, SettlementBindings, Slot, Unproduced,
 };
 pub use schema::{
     answer_aspect, bounds, check_written, digest_u32_after_u64, digest_u64, empty_slot, evaluate,

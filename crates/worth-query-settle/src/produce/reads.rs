@@ -34,7 +34,6 @@ pub(super) struct Inputs {
     pub(super) linked: Vec<super::fetch::Link>,
     /// Exact read and emission declarations exclude same-named twins.
     pub(super) declared: BTreeMap<TableId, EntityDecl>,
-    pub(super) naming: &'static [worth_query_decl::lowering::NamingSchemeDecl],
     /// Each declared naming scheme, lowered, by scheme name.
     pub(super) schemes: crate::schema::Schemes,
     /// Each readable index paired with its declaration.

@@ -140,7 +140,7 @@ impl<S: WorthNamingScheme> FieldType for NamedRef<S> {
     }
 }
 
-mod sealed {
+pub(crate) mod sealed {
     // v2-guard: law-trait
     pub trait Name {}
     impl<S: super::WorthNamingScheme> Name for super::NamedRef<S> {}

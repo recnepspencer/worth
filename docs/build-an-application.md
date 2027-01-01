@@ -2471,6 +2471,54 @@ policy and cannot be combined with this declaration.
 - When any one alternative suffices, select one row and rely on that row
   alone. A blanket current gate would require every alternative to stand.
 
+### Following emitted rows
+
+Declare an emitted table with its typed key. A field that follows it stores a
+selection across regenerations. WORTH maintains the standing, the reverse
+index and the observations that invalidate the resolution.
+
+```rust
+#[derive(WorthEntity)]
+#[worth(name = "drawing.face", disclosed_with = Part, via = part, emitted, key(FaceKey))]
+pub struct Face {
+    pub part: EntityRef<Part>,
+    pub bounds: SpatialBox<3>,
+}
+
+#[derive(WorthEntity)]
+#[worth(name = "drawing.dimension", disclosed_with = Part)]
+pub struct Dimension {
+    pub part: EntityRef<Part>,
+    #[worth(follows)]
+    pub face: Ref<Face>,
+}
+```
+
+In a producer declaring `emits(Face)`, a plain `rows.put(key, row)?` registers
+a birth. Supply donors only for a topology change. Each split side uses its
+own emitted key as its discriminator. A merge requires distinct inputs.
+
+```rust
+rows.put(FaceKey(1), left)?.split_from(FaceKey(0))?;
+rows.put(FaceKey(2), right)?.split_from(FaceKey(0))?;
+
+// A later regeneration joins the two sides.
+rows.put(FaceKey(3), joined)?.merged_from([FaceKey(1), FaceKey(2)])?;
+```
+
+Select a disclosed face with `pin.follow(face_id)?`. Read the selection with
+`pin.followed(dimension_id, Dimension::FACE)?`. A split returns
+`Followed::Broken { candidates }`. Let the caller explicitly select a
+replacement. A unique live successor returns `Followed::Live(id)`. Handle
+`Retired` and `Withheld` separately. To require unbroken dimensions at
+publication, call `draft.unbroken(Dimension::FACE, part)?` in the action.
+Use `pin.broken(Dimension::FACE, part)?` to list disclosed failures.
+
+A spatial index on `bounds` can drive a `WorthPairProducer`. Declare restricted
+detail inputs with `sensitive_detail(PartnerPart::UNIT_COST)` and place the
+result in a sensitive `Detailed` field. The open evaluator reads only its
+declared open inputs.
+
 ### Persistent entity names and typed splits
 
 A branch entity can have a persistent name. List its scheme in the program's

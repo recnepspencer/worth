@@ -24,7 +24,7 @@ pub use paths::{Below, PathStep, Reached};
 mod ranks;
 mod reads;
 mod rows;
-pub use rows::{NamePlan, RowSet};
+pub use rows::{NamePlan, RowSet, Slot};
 
 use std::any::TypeId;
 use std::collections::BTreeMap;
@@ -192,7 +192,7 @@ impl SettlementBindings {
                 }
                 tracked.borrow_mut().admit_origin(id)
             };
-            let mut rows = RowSet::new(owner, &admit);
+            let mut rows = RowSet::new(owner, &admit, &inputs.schemes);
             let value = dispatch::evaluate(
                 &inputs.manifest,
                 dispatch::Source::Ordinary(reads),
