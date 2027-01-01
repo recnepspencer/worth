@@ -24,7 +24,7 @@ help: the following other types implement trait `NameField`
  ::: src/pending/follows.rs
   |
   | impl<E: EmittedEntity> NameField for FollowRef<E> {
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `worth_query_decl::FollowRef<E>`
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `FollowRef<E>`
 note: required by a bound in `worth_query_decl::decl::scheme::<impl FieldDecl>::named`
  --> src/decl/scheme.rs
   |

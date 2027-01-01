@@ -12,8 +12,14 @@ note: method defined here
   |     pub fn split_from(&self, parent: <E as EmittedEntity>::Key) -> Result<(), ProducerStop> {
   |            ^^^^^^^^^^
 
-error[E0308]: mismatched types
- --> tests/suite/ui/donor_key.rs:7:30
+error[E0277]: the trait bound `u64: Borrow<Number>` is not satisfied
+ --> tests/suite/ui/donor_key.rs:7:17
   |
 7 |     let _ = row.merged_from([1_u64, 2_u64]);
-  |                              ^^^^^ expected `Number`, found `u64`
+  |                 ^^^^^^^^^^^ the trait `Borrow<Number>` is not implemented for `u64`
+  |
+note: required by a bound in `Slot::<E>::merged_from`
+ --> $WORKSPACE/crates/worth-query-settle/src/produce/rows/slot.rs
+  |
+  |     pub fn merged_from<K: std::borrow::Borrow<<E as EmittedEntity>::Key>>(
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Slot::<E>::merged_from`
