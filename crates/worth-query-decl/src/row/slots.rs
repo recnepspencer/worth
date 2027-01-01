@@ -19,9 +19,9 @@ pub trait WorthRow: Sized + 'static {
     const FIELDS: &'static [FieldDecl];
     /// Additional row names automatically written whenever a whole row of
     /// this type is written (such as inline foreign-key relations).
-    /// Requesting a worker answer also stages an external dispatch.
-    const DISPATCHES_JOB: bool = false;
     const INLINE_WRITES: &'static [&'static str] = &[];
+    /// Whether requesting an answer for this row stages an external job.
+    const DISPATCHES_JOB: bool = false;
 
     /// Locate a failed typed conversion without retaining the rejected value.
     fn invalid_input(_slots: &[Option<Value>]) -> Option<&'static FieldDecl> {
