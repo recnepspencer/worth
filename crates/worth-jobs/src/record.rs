@@ -43,6 +43,8 @@ pub(crate) struct Origin {
     pub requester: EntityId,
     pub requested_for: Option<PurposeId>,
     pub row: EntityId,
+    pub subject: EntityId,
+    pub evidence: [u8; 32],
 }
 
 fn question_digest(question: &[u8]) -> [u8; 32] {
@@ -112,6 +114,8 @@ impl RunState for JobRun {
             ordinal: origin.ordinal,
             requested_for: origin.requested_for.map(|p| p.get()),
             answer_row: InlineBytes::new(origin.row.to_le_bytes())?,
+            subject: InlineBytes::new(origin.subject.to_le_bytes())?,
+            evidence: InlineBytes::new(origin.evidence)?,
             purpose: J::PURPOSE.get(),
             requester: InlineBytes::new(origin.requester.to_le_bytes())?,
             runtime,
@@ -168,6 +172,12 @@ impl RunState for JobRun {
             JobAuthority::Workload(_) => None,
         };
         let question = EffectQuestion {
+            subject: entity(self.subject.as_bytes())?,
+            digest: self
+                .evidence
+                .as_bytes()
+                .try_into()
+                .map_err(|_| Error::Corrupt)?,
             effect,
             origin: self.origin(),
             kind: self.kind(),
@@ -234,9 +244,13 @@ impl RunState for JobRun {
             return Err(Error::JobEnded);
         }
         let live = matches!(self.state, RUNNING | CANCELLING)
-            && self.attempt == attempt.generation
-            && self.fenced < attempt.generation
-            && self.expires_at == attempt.expires_at;
+            && worth_query_ops::job_attempt(
+                self.attempt,
+                self.fenced,
+                attempt.generation,
+                self.expires_at.unix_micros(),
+                attempt.expires_at.unix_micros(),
+            );
         live.then_some(()).ok_or(Error::StaleAttempt)
     }
 

@@ -13,6 +13,8 @@ pub struct JobRun {
     pub requester: InlineBytes<16>,
     pub requested_for: Option<u32>,
     pub answer_row: InlineBytes<16>,
+    pub subject: InlineBytes<16>,
+    pub evidence: InlineBytes<32>,
     pub purpose: u32,
     pub runtime: u64,
     pub until: Timestamp,

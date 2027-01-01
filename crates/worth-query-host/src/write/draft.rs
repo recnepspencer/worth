@@ -108,7 +108,7 @@ impl<'a, P: ProgramScope, A> Draft<'a, P, A> {
         let Some(bound) = worth_query_runtime::admit_subaction(
             decl.approval_rule().is_some(),
             decl.fresh_auth_policy().is_some(),
-            self.inner.tx.action_subject().map(bits),
+            self.inner.tx.frame_subject().map(bits),
             bits(subject),
         ) else {
             return Err(Error::unsupported(

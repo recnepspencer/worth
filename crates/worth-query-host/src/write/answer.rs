@@ -23,6 +23,7 @@ use worth_value::{BlobRef, RawBytes, Value, ValueKind};
 /// dispatch it.
 pub struct Asked<A: WorthAnswer> {
     row: EntityRef<A>,
+    binding: (EntityId, [u8; 32]),
     question: RawBytes,
     blobs: Vec<BlobRef>,
     witnesses: Arc<std::collections::BTreeSet<MemoWitness>>,
@@ -31,6 +32,12 @@ pub struct Asked<A: WorthAnswer> {
 impl<A: WorthAnswer> Asked<A> {
     pub fn row(&self) -> EntityRef<A> {
         self.row
+    }
+
+    /// Identity of the subject and exact evidence stored by this ask.
+    #[doc(hidden)]
+    pub fn binding(&self) -> (EntityId, [u8; 32]) {
+        self.binding
     }
 
     /// The canonical column of the question's output, as its answerer is
@@ -109,6 +116,7 @@ impl<P: worth_query_decl::lowering::ProgramScope, W> Draft<'_, P, W> {
         )?;
         tx.require_answer_line(line.clone(), observation.below.clone());
         let payload = observation.encode(&line, view)?;
+        let binding = (subject.id(), evidence::digest(&payload)?);
         let mut writes = tx.field_writes();
         writes.put(id, layout.aspect_of(0)?, vec![Value::Entity(subject.id())])?;
         writes.put(id, answer_aspect(layout.name()), payload)?;
@@ -118,6 +126,7 @@ impl<P: worth_query_decl::lowering::ProgramScope, W> Draft<'_, P, W> {
             .wrote(layout.name(), self.inner.active_action);
         self.inner.log.fields.created.insert(id);
         Ok(Asked {
+            binding,
             row: EntityRef::new(id)?,
             question: observation.question.0,
             blobs: observation.question.1,

@@ -35,7 +35,9 @@ mod kernel;
 
 #[path = "kernel/job_admission.rs"]
 mod job_admission;
-pub use job_admission::{job_access, job_admission, job_disclosure, job_identity, JobDecision};
+pub use job_admission::{
+    job_access, job_admission, job_attempt, job_disclosure, job_identity, JobDecision,
+};
 mod leases;
 mod lifecycle;
 mod memo;

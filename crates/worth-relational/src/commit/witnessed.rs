@@ -192,7 +192,7 @@ impl Tx {
         Ok(())
     }
 
-    pub fn action_subject(&self) -> Option<EntityId> {
+    pub fn frame_subject(&self) -> Option<EntityId> {
         self.governed.subject
     }
 

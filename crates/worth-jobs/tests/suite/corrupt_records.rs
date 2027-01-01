@@ -48,6 +48,8 @@ pub(super) struct RawJobRun {
     requester: InlineBytes<16>,
     requested_for: Option<u32>,
     answer_row: InlineBytes<16>,
+    subject: InlineBytes<16>,
+    evidence: InlineBytes<32>,
     purpose: u32,
     runtime: u64,
     until: Timestamp,
@@ -166,6 +168,35 @@ fn unknown_job_status_byte_is_refused_never_decoded_as_dead_lettered_or_closed()
         leases.try_recv().is_err(),
         "probe of corrupt 0xFE job state must not decode as Closed and re-lease the job"
     );
+    Ok(())
+}
+
+#[test]
+fn substituted_subject_or_evidence_never_releases_a_lease() -> Test {
+    for subject in [false, true] {
+        let w = World::new()?;
+        let job = w.request(1, w.workload())?;
+        let other = InlineBytes::new(w.people.ana.to_le_bytes())?;
+        let empty = InlineBytes::new([0; 32])?;
+        let w = w.changed(|disk, cfg| {
+            tamper_desk(disk, cfg, job, |raw| {
+                if subject {
+                    raw.subject = other.clone();
+                } else {
+                    raw.evidence = empty.clone();
+                }
+            })
+        })?;
+        let (mut worker, leases) = w.worker()?;
+        worker.drain_due()?;
+        assert!(leases.try_recv().is_err());
+        let viewer = w.home.session(w.people.ana)?;
+        assert!(matches!(
+            w.jobs.status(&viewer, job)?,
+            worth_jobs::JobStatus::RefusedAuthority { .. }
+        ));
+        assert_eq!(w.renderings()?, 0);
+    }
     Ok(())
 }
 

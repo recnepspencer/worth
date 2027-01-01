@@ -120,7 +120,10 @@ impl<P: crate::JobProgram> JobDispatcher<P> {
             existing.validate_state()?;
             return Err(Error::JobExists);
         }
+        let (subject, evidence) = asked.binding();
         let origin = Origin {
+            subject,
+            evidence,
             branch,
             ordinal,
             requester: draft.principal(),
