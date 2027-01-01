@@ -59,8 +59,8 @@ SCHEDULES = "ScheduleNonJammingAndDefinerIsolation"
 
 # Apalache step bounds per operation family (the FOCUS of its configs): every
 # run of VERIFY steps on the as-built config, and REFUTE steps for its mutants.
-VERIFY = {"Recorded": "7", "Readings": "5", "Delivery": "6", "Memo": "5", "Watch": "4", "Aggregate": "4", "Keyed": "5", "Effects": "5", "Schedules": "5"}
-REFUTE = {"Recorded": "3", "Readings": "5", "Delivery": "4", "Memo": "5", "Watch": "4", "Aggregate": "5", "Keyed": "5", "Effects": "5", "Schedules": "5"}
+VERIFY = {"Retry": "5", "Recorded": "7", "Readings": "5", "Delivery": "6", "Memo": "5", "Watch": "4", "Aggregate": "4", "Keyed": "5", "Effects": "5", "Schedules": "5"}
+REFUTE = {"Retry": "2", "Recorded": "3", "Readings": "5", "Delivery": "4", "Memo": "5", "Watch": "4", "Aggregate": "5", "Keyed": "5", "Effects": "5", "Schedules": "5"}
 
 # (as-built config, family), each simulated and then verified against `safety`.
 PRODUCTION: list[tuple[str, str | None]] = [
@@ -70,6 +70,7 @@ PRODUCTION: list[tuple[str, str | None]] = [
     ("ProductionWatch", "Watch"),
     ("ProductionDelivery", "Delivery"),
     ("ProductionRecorded", "Recorded"),
+    ("ProductionRetry", "Retry"),
     ("ProductionAggregate", "Aggregate"),
     ("ProductionKeyed", "Keyed"),
     ("ProductionEffects", "Effects"),
@@ -88,6 +89,7 @@ MUTANTS: list[tuple[str, str, str]] = [
     ("WindowExpiryUntracked", NO_STALE, "Memo"),
     ("IndeterminateSkipsPostureAdvance", NO_STALE, "Memo"),
     ("RelationMoveSkipsWatchOrPin", NO_STALE, "Aggregate"),
+    ("ChargeRawRetry", "HiddenRetryS8", "Retry"),
     ("ReleaseAfterRevoke", "NoRevokedFrame", "Recorded"),
     ("RefusalLeavesOffer", "SettlesRefusal", "Recorded"),
     ("WatchLeavesTail", "safety", "Delivery"),
@@ -121,6 +123,8 @@ WITNESSES: list[tuple[str, str]] = [
     ("ProductionMemo", "witnessIndeterminateRecovery"),
     ("ProductionKeyed", "witnessRetiredKeyUnknown"),
     ("ProductionKeyed", "witnessUnboundedSurvives"),
+    ("ProductionRetry", "witnessHiddenSwitch"),
+    ("ProductionRetry", "witnessYield"),
     ("ProductionRecorded", "witnessWithdrawal"),
     ("ProductionRecorded", "witnessRecovery"),
     ("ProductionRecorded", "witnessSuppression"),
@@ -143,7 +147,7 @@ TRACES = [HERE / "readings.itf.json", HERE / "drive_session.itf.json", HERE / "o
 Row = tuple[str, str, str, list[str], str, str]
 
 PARTS = ("child-cutoff", "verify", "schedules", "fork-schedules", "mutants-reads", "mutants-writes")
-READS = {"Recorded", "Readings", "Delivery", "Memo", "Watch", "Aggregate"}
+READS = {"Retry", "Recorded", "Readings", "Delivery", "Memo", "Watch", "Aggregate"}
 
 
 def part_of(row: Row) -> str:
@@ -214,6 +218,8 @@ def rows() -> list[Row]:
                       "quint test (TypeScript), 1 sample"))
     recorded = ["trace", str(HERE / "RecordedTrace.qnt"), str(HERE / "recorded.itf.json")]
     table.append(("trace", "RecordedTrace", "recorded.itf.json", recorded, "replayed", "quint test"))
+    retry = ["trace", str(HERE / "WatchRetryTrace.qnt"), str(HERE / "watch_retry.itf.json")]
+    table.append(("trace", "WatchRetryTrace", "watch_retry.itf.json", retry, "replayed", "quint test"))
     delivery = ["trace", str(HERE / "WatchDeliveryTrace.qnt"), str(HERE / "delivery.itf.json")]
     table.append(("trace", "WatchDeliveryTrace", "delivery.itf.json", delivery, "replayed",
                   "quint test (TypeScript), 1 sample"))

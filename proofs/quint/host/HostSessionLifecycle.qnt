@@ -1105,3 +1105,58 @@ module RecordedProtocol {
   val witnessRecovery = s.recovered and s.result == "value"
   val witnessSuppression = s.result == "pending"
 }
+
+// Assumptions & Code-Path Map (recorded watch retry budget)
+// HiddenRetryS8 compares a cold watch with a twin receiving an extra hidden
+// commit at handoff. The environment chooses selector flips (A=1, B=0) and
+// hidden publications. Reads are deterministic, storage succeeds, and each
+// twin sees the same disclosed edits. The selector is posted after the first
+// attempt. A raw retry with no selector flip has identical inputs and closes
+// under the installed union, even if another hidden edit lands. Authority,
+// deadlines, and refusal are covered separately from this projection.
+// Watch::deliver and WatchFrame::accept (crates/worth-query-host/src/live/watch.rs)
+// detect the gap and retry. LiveDisplay::withdrawn (crates/worth-query-host/src/live/display.rs)
+// invalidates the offer on a disclosed change. watch_retry in
+// crates/worth-query-runtime/src/kernel/display.rs spends only that retry.
+// ChargeRawRetry charges every attempt. witnessHiddenSwitch and witnessYield
+// reach the extra retry and the disclosed bound. WatchRetryTrace replays the
+// paired delivery from watch_retry.itf.json.
+// Rust witnesses:
+//   crates/worth-query-open/tests/suite/host_quint_trace/recorded.rs::recorded_watch_hidden_commit_during_a_target_switch_preserves_the_delivered_value
+//   crates/worth-query-open/tests/suite/host_quint_trace/recorded.rs::recorded_watch_yields_after_two_disclosed_supersessions
+module RetryProtocol {
+  const CHARGE_RAW: bool
+  type Turn = { target: int, posted: int, spent: bool, result: str, wakes: int }
+  type Twins = { still: Turn, edited: Turn, event: str, extra: bool }
+  pure val cold: Turn = { target: 1, posted: -1, spent: false, result: "ok", wakes: 0 }
+  pure val initial: Twins = { still: cold, edited: cold, event: "start", extra: false }
+  pure def attempt(t: Turn, flip: bool, hidden: bool): Turn = {
+    val disclosed = flip and t.posted != -1
+    val retry = flip or (hidden and t.posted != t.target)
+    val charge = disclosed or CHARGE_RAW
+    { target: if (flip) 1 - t.target else t.target, posted: t.target,
+      spent: t.spent or (retry and charge),
+      result: if (not(retry)) "value" else if (charge and t.spent) "pending" else "ok",
+      wakes: if (disclosed) t.wakes + 1 else t.wakes }
+  }
+  pure def advance(m: Twins, flip: bool, hidden: bool): Twins = {
+    val plain = attempt(m.still, flip, false)
+    val raced = attempt(m.edited, flip, hidden)
+    val again = not(flip) and raced.result == "ok"
+    { still: plain, edited: if (again) attempt(raced, false, hidden) else raced,
+      event: if (flip) "flip" else "finish", extra: again }
+  }
+  var pair: Twins
+  action init = pair' = initial
+  action step = {
+    nondet flip = Bool.oneOf()
+    nondet hidden = Bool.oneOf()
+    pair' = if (pair.still.result == "ok") advance(pair, flip, hidden) else pair
+  }
+  val HiddenRetryS8 = pair.still.result == pair.edited.result and
+    pair.still.wakes == pair.edited.wakes and
+    (pair.still.result == "value" implies pair.still.target == pair.edited.target)
+  val safety = HiddenRetryS8
+  val witnessHiddenSwitch = pair.extra and pair.still.target == 0 and pair.edited.result == "value"
+  val witnessYield = pair.still.result == "pending" and pair.still.wakes == 2
+}

@@ -39,7 +39,7 @@ pub(super) fn judged(footprint: &WatchFootprint, changes: &[RowChange]) -> Vec<R
     (changes.iter())
         .filter(|change| {
             let key = &change.key;
-            (moved(change) && footprint.watches_row(key.entity()))
+            (moved(change) && footprint.watches_placement(key.entity()))
                 || footprint.covers(key)
                 || key.cluster() < RESERVED_CLUSTERS && born.contains(&key.entity())
         })

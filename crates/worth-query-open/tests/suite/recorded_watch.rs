@@ -117,7 +117,7 @@ fn a_write_to_the_new_target_before_installation_forces_a_fresh_read() {
             retired,
             installed
         ],
-        vector()[4..]
+        vector()[4..8]
     );
 }
 
@@ -228,4 +228,53 @@ fn continuous_hidden_publication_cannot_delay_the_first_disclosed_value() {
         assert_eq!(watch.poll().unwrap(), Live::Value(None));
         assert_eq!(wakes.load(SeqCst), 0);
     });
+}
+
+#[test]
+fn moving_an_endpoint_retracts_and_restores_a_surviving_edge_in_either_direction() {
+    use super::graph_walks::program::{
+        act, graph_home, Link, MoveNodeScope, SeedTwoLinked, HIDDEN,
+    };
+    let placements: [u64; 2] = vector()[8..].try_into().unwrap();
+    for (incoming, expected) in [false, true].into_iter().zip(placements) {
+        let (_home, editor, reader) = graph_home();
+        let rows = act(&editor, SeedTwoLinked {});
+        let (owner, other) = if incoming {
+            (rows[1], rows[0])
+        } else {
+            (rows[0], rows[1])
+        };
+        let (wakes, wake) = counter();
+        let mut watch = reader
+            .watch(
+                move |r, _| {
+                    if incoming {
+                        r.neighbor_ids_in::<Link>(owner, 8)
+                    } else {
+                        r.neighbor_ids::<Link>(owner, 8)
+                    }
+                },
+                wake,
+            )
+            .unwrap();
+        assert_eq!(watch.poll().unwrap(), Live::Value(vec![other]));
+        act(
+            &editor,
+            MoveNodeScope {
+                node: other,
+                scope: HIDDEN,
+            },
+        );
+        assert_eq!(wakes.load(SeqCst), expected);
+        assert_eq!(watch.poll().unwrap(), Live::Value(vec![]));
+        act(
+            &editor,
+            MoveNodeScope {
+                node: other,
+                scope: SCOPE,
+            },
+        );
+        assert_eq!(wakes.load(SeqCst), 2 * expected);
+        assert_eq!(watch.poll().unwrap(), Live::Value(vec![other]));
+    }
 }

@@ -43,6 +43,11 @@ pub struct WatchFrame<'a, T> {
     turn: Turn<T>,
 }
 
+enum Delivery<T> {
+    Done(Live<T>),
+    Retry { disclosed: bool },
+}
+
 enum Turn<T> {
     Quiet,
     Withdrawn,
@@ -129,18 +134,18 @@ impl<T: Clone + Eq> Watch<T> {
         Live::Withdrawn
     }
 
-    fn deliver(&mut self, turn: Turn<T>) -> Result<Option<Live<T>>, Error> {
+    fn deliver(&mut self, turn: Turn<T>) -> Result<Delivery<T>, Error> {
         let (offer, answer, next) = match turn {
             Turn::Quiet => {
                 if self.display.withdrawn()? {
-                    return Ok(Some(self.withdraw()));
+                    return Ok(Delivery::Done(self.withdraw()));
                 }
                 if self.display.changes.cursor.owed().any() {
-                    return Ok(None);
+                    return Ok(Delivery::Retry { disclosed: true });
                 }
-                return Ok(Some(Live::Pending(self.next_wake()?)));
+                return Ok(Delivery::Done(Live::Pending(self.next_wake()?)));
             }
-            Turn::Withdrawn => return Ok(Some(self.withdraw())),
+            Turn::Withdrawn => return Ok(Delivery::Done(self.withdraw())),
             Turn::Candidate(offer, answer, next) => (offer, answer, next),
         };
         // Run user Eq and Clone before the fence, never after it.
@@ -167,20 +172,21 @@ impl<T: Clone + Eq> Watch<T> {
             // A newly read row could have changed before it was registered.
             // Invalidate the dropped-offer identity, even without a wake.
             if self.display.withdrawn()? {
-                return Ok(Some(self.withdraw()));
+                return Ok(Delivery::Done(self.withdraw()));
             }
+            let disclosed = !self.display.holds(&offer);
             self.display.renew();
-            return Ok(None);
+            return Ok(Delivery::Retry { disclosed });
         }
         if retire {
             cursor.narrow(next.clone())?;
         }
         match self.display.accept(offer)? {
-            Accepted::Withdrawn => return Ok(Some(self.withdraw())),
-            Accepted::Superseded => return Ok(None),
+            Accepted::Withdrawn => return Ok(Delivery::Done(self.withdraw())),
+            Accepted::Superseded => return Ok(Delivery::Retry { disclosed: true }),
             Accepted::Shown => self.installed = next,
         }
-        Ok(Some(match answer {
+        Ok(Delivery::Done(match answer {
             Ok(value) if keep.is_some() => {
                 self.held = keep;
                 Live::Value(value)
@@ -200,16 +206,22 @@ impl<T: Clone + Eq> WatchFrame<'_, T> {
     pub fn accept(self) -> Result<Live<T>, Error> {
         let Self { watch, turn } = self;
         let finish = |watch: &mut Watch<T>| {
-            if let Some(answer) = watch.deliver(turn)? {
-                return Ok(answer);
+            let mut spent = false;
+            let mut candidate = turn;
+            loop {
+                match watch.deliver(candidate)? {
+                    Delivery::Done(answer) => return Ok(answer),
+                    Delivery::Retry { disclosed } => {
+                        let Some(next) = worth_query_runtime::watch_retry(spent, disclosed) else {
+                            return Ok(Live::Pending(Some(
+                                watch.display.changes.cursor.core().now()?,
+                            )));
+                        };
+                        spent = next;
+                        candidate = watch.evaluate_turn()?;
+                    }
+                }
             }
-            let fresh = watch.evaluate_turn()?;
-            if let Some(answer) = watch.deliver(fresh)? {
-                return Ok(answer);
-            }
-            Ok(Live::Pending(Some(
-                watch.display.changes.cursor.core().now()?,
-            )))
         };
         match finish(watch) {
             Err(ref e) if denied(e) => Ok(watch.withdraw()),
@@ -240,7 +252,7 @@ fn footprint(shown: &Shown<()>, reads: &RecordedReads) -> Result<WatchFootprint,
                 owner,
                 incoming,
                 ..
-            } => watch.relation(*relation, Some((*owner, *incoming))),
+            } => watch.relation(view, *relation, Some((*owner, *incoming)))?,
             Read::NeighbourBatch {
                 relation,
                 sources,
@@ -248,11 +260,11 @@ fn footprint(shown: &Shown<()>, reads: &RecordedReads) -> Result<WatchFootprint,
                 ..
             } => {
                 for &owner in sources {
-                    watch = watch.relation(*relation, Some((owner, *incoming)));
+                    watch = watch.relation(view, *relation, Some((owner, *incoming)))?;
                 }
                 watch
             }
-            Read::Relation { relation } => watch.relation(*relation, None),
+            Read::Relation { relation } => watch.relation(view, *relation, None)?,
             Read::Query { table, .. }
             | Read::Index { table, .. }
             | Read::Area { table, .. }

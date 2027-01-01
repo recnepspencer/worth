@@ -179,16 +179,18 @@ impl<P> LiveDisplay<P> {
         Ok(DisplayFrame::Offered(Offer { shown, change }))
     }
 
+    pub(super) fn holds(&self, offer: &Offer<P>) -> bool {
+        self.offered
+            .as_ref()
+            .is_some_and(|s| s.same_offer(&offer.shown))
+    }
+
     /// Install only the exact state read, with the earliest sibling deadline.
     pub fn accept(&mut self, offer: Offer<P>) -> Result<Accepted, Error> {
         if self.withdrawn()? {
             return Ok(Accepted::Withdrawn);
         }
-        if !self
-            .offered
-            .as_ref()
-            .is_some_and(|s| s.same_offer(&offer.shown))
-        {
+        if !self.holds(&offer) {
             return Ok(Accepted::Superseded);
         }
         let pinned = offer.shown.pin().pinned()?;

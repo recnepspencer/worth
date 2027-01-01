@@ -261,11 +261,8 @@ impl Pinned {
         &self.origin
     }
 
-    /// Recheck the disclosure of the originally offered view
-    /// at the same clock sample that judges the bundle's earliest deadline.
+    /// Fence the original offer and its borrowed views at the bundle deadline.
     pub fn release_offer(&self, deadline: Option<worth_value::Timestamp>) -> Result<(), Error> {
-        // A recorded computation lends its confined views to the offer.
-        // They carry the row and witness decisions made during evaluation.
         let views = self.answer_views()?;
         let observed: Vec<_> = std::iter::once(self.origin())
             .chain(views.iter().map(Arc::as_ref))

@@ -25,6 +25,8 @@ MUTANTS: list[tuple[str, str, str]] = [
     ("retire old routes before revalidation", "List Key := old ++ next", "List Key := next"),
     ("omit relation and edge keys", "(keys c).any fun k => fp.contains k",
      "match c with | .write e a => fp.contains (.row e a) | _ => false"),
+    ("omit endpoint placement routes", "key :: .placement src :: .placement dst :: identified.toList.map Key.placement",
+     "key :: identified.toList.map Key.placement"),
     ("skip installed head check", "Bool := sample != head", "Bool := false"),
     ("route on the new value only", "moved || old.matchesRegion || new.matchesRegion\n\ndef fullJudge", "moved || new.matchesRegion\n\ndef fullJudge"),
     ("skip undecidable positions", "!eligible || uncertain || moved", "!eligible || moved"),

@@ -67,3 +67,29 @@ fn refusal_settles_and_recovery_needs_no_new_subscription() {
     }
     same_as_committed("recorded.itf.json", TRACE, &trace.render());
 }
+
+#[test]
+fn recorded_watch_hidden_commit_during_a_target_switch_preserves_the_delivered_value() {
+    use super::super::scope_twins::switch_during_watch;
+    const RETRIES: &str = include_str!("../../../../../proofs/quint/host/watch_retry.itf.json");
+    let mut trace = Trace::new();
+    let still = switch_during_watch(1, false);
+    let hidden = switch_during_watch(1, true);
+    assert_eq!(still, (Live::Value(Some(0)), 0));
+    assert_eq!(hidden, still);
+    let (Live::Value(Some(left)), Live::Value(Some(right))) = (still.0, hidden.0) else {
+        panic!("both watches must deliver a disclosed value");
+    };
+    trace.push(op("flip", 0, (0, 0, 0)), ("ok", 0, 0));
+    trace.push(op("finish", 0, (0, 0, 0)), ("value", left, right));
+    same_as_committed("watch_retry.itf.json", RETRIES, &trace.render());
+}
+
+#[test]
+fn recorded_watch_yields_after_two_disclosed_supersessions() {
+    // The first publication precedes registration. The next two flip a
+    // selector already covered by the installed union.
+    let (answer, wakes) = super::super::scope_twins::switch_during_watch(3, false);
+    assert!(matches!(answer, Live::Pending(Some(_))));
+    assert_eq!(wakes, 2);
+}

@@ -32,6 +32,8 @@ pub struct WatchFootprint {
 struct Points {
     rows: BTreeMap<EntityId, FieldSelection>,
     relations: BTreeSet<(u32, Option<(EntityId, bool)>)>,
+    /// Directory moves only. No field or birth dependency on unrelated rows.
+    placements: BTreeSet<TableId>,
 }
 
 /// Adds `item` to an ascending set. A parked query holds its footprint for
@@ -139,12 +141,23 @@ impl WatchFootprint {
 
     /// None observes the whole relation. A point names the owner and whether
     /// the read followed incoming rather than outgoing edges.
-    pub fn relation(mut self, kind: u32, owner: Option<(EntityId, bool)>) -> Self {
-        self.points
-            .get_or_insert_with(Box::default)
-            .relations
-            .insert((kind, owner));
-        self
+    /// An unchanged link can cross the disclosure boundary when either end
+    /// or its identifying row moves. Hidden neighbours have no recorded id.
+    pub fn relation(
+        mut self,
+        view: &ReadView,
+        kind: u32,
+        owner: Option<(EntityId, bool)>,
+    ) -> Result<Self, Error> {
+        let schema = view.schema();
+        let relation = schema.relation(kind)?;
+        let points = self.points.get_or_insert_with(Box::default);
+        points.relations.insert((kind, owner));
+        points.placements.extend([relation.from(), relation.to()]);
+        if let Some(aspect) = relation.identified() {
+            points.placements.insert(schema.aspect(aspect)?.table());
+        }
+        Ok(self)
     }
 
     pub fn relations(&self) -> impl Iterator<Item = u32> + '_ {
@@ -154,19 +167,20 @@ impl WatchFootprint {
     }
 
     pub fn routed_tables(&self) -> impl Iterator<Item = TableId> + '_ {
-        self.tables().chain(
-            self.points
-                .iter()
-                .flat_map(|p| p.rows.keys().map(|r| r.table())),
-        )
+        self.tables().chain(self.points.iter().flat_map(|p| {
+            p.rows
+                .keys()
+                .map(|r| r.table())
+                .chain(p.placements.iter().copied())
+        }))
     }
 
-    pub fn watches_row(&self, row: EntityId) -> bool {
+    pub fn watches_placement(&self, row: EntityId) -> bool {
         self.watches_table(row.table())
             || self
                 .points
                 .as_ref()
-                .is_some_and(|p| p.rows.contains_key(&row))
+                .is_some_and(|p| p.rows.contains_key(&row) || p.placements.contains(&row.table()))
     }
 
     /// During revalidation retain every route of the last delivered answer.
@@ -192,6 +206,7 @@ impl WatchFootprint {
         if let Some(points) = &next.points {
             let held = both.points.get_or_insert_with(Box::default);
             held.relations.extend(&points.relations);
+            held.placements.extend(&points.placements);
             for (&row, fields) in &points.rows {
                 held.rows
                     .entry(row)
