@@ -243,8 +243,10 @@ can have a disclosed read total, but cannot use this transactional floor.
 | Named branch | `let trial = s.branches().create("trial")?;` then `s.branches().switch(trial)?;` before writing. | Independent committed history. Switching back leaves the trial intact. |
 | Committed history | Undo from the head the user actually saw, or apply the inverse of a specific commit. | Undo moves through history. Revert lands another commit. |
 
-For a history button, show the log from `let shown = s.durable_shown()?;`
-and retain `let seen = shown.head().position();`. Call
+For a history button, import `use worth::ops::OpsSessionExt;`. Capture
+`let shown = s.durable_shown()?;`, render from `shown.pin()` and retain
+`let seen = shown.head().position();`. Page through the disclosed log
+separately with `s.history().commit_log(None, 20)?`. Call
 `s.history().undo(seen)?` or `s.history().redo(seen)?`. Refresh the shown
 head after a move. On `HistoryStep::ChoiceRequired(lines)`, show the
 choices and call `s.history().redo_line(seen, line)?` with the chosen line.
