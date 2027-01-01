@@ -224,6 +224,7 @@ pub(crate) fn page<Q: PageSpec>(rows: &[DisclosedEntity<Q::From>]) -> Result<Jso
 pub(crate) enum Change {
     Page(Json, Option<Vec<Json>>, Option<worth_query_host::Cursor>),
     Pending,
+    Retry,
     Quiet,
 }
 

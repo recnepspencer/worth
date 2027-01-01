@@ -285,14 +285,11 @@ impl PinnedCore {
                 let reads = if !result.complete() {
                     None
                 } else {
-                    let mut reads = Vec::new();
-                    engine.dependencies(
+                    Some(engine.dependencies(
                         at,
                         &Arc::new(result.evidence.session.finish()),
                         left,
-                        &mut reads,
-                    )?;
-                    Some(reads)
+                    )?)
                 };
                 Ok(((result.value, reads), None))
             },
@@ -320,7 +317,7 @@ impl PinnedCore {
                     if let Some(reads) = watch.as_deref_mut() {
                         super::display::bind(pinned, &answer.cached)?;
                         if answer.covered {
-                            engine.dependencies(at, &answer.cached.reads, left, reads)?;
+                            *reads = engine.dependencies(at, &answer.cached.reads, left)?;
                         }
                     }
                     Ok((answer, lead))
@@ -329,7 +326,7 @@ impl PinnedCore {
                     if let Some(reads) = watch.as_deref_mut() {
                         pinned.lend(left.observed.clone())?;
                         if let Some(direct) = left.refused.clone() {
-                            engine.dependencies(at, &direct, left, reads)?;
+                            *reads = engine.dependencies(at, &direct, left)?;
                         }
                     }
                     refused = left.refused.take();

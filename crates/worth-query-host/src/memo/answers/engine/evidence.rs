@@ -11,8 +11,8 @@ impl Engine<'_> {
         at: &super::Descent<'_>,
         root: &Arc<RecordedReads>,
         left: &mut super::Left,
-        out: &mut Vec<Arc<RecordedReads>>,
-    ) -> Result<(), Ended> {
+    ) -> Result<Vec<Arc<RecordedReads>>, Ended> {
+        let mut out = Vec::new();
         let mut pending = vec![root.clone()];
         let mut witnesses = std::collections::BTreeSet::new();
         let mut seen = std::collections::BTreeSet::new();
@@ -52,7 +52,7 @@ impl Engine<'_> {
             }
             out.push(reads);
         }
-        Ok(())
+        Ok(out)
     }
 
     /// What every answer settled so far read itself, but `root`'s. For a

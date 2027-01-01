@@ -45,6 +45,25 @@ pub fn revision(
         .ok_or_else(|| worth_query_host::Error::not_found_entity(item.id()))?;
     Ok(Basis { revision })
 }
+#[worth_query_decl::question(name="stock.count",question=EntityRef<Item>,output=u32,memo(Item::QUANTITY))]
+pub struct Count;
+
+#[derive(WorthEntity, Clone, Eq, PartialEq)]
+#[worth(binary, name = "stock.level")]
+pub struct Level {
+    quantity: u32,
+}
+
+#[worth_query_host::read(program=Warehouse,name="stock.inventory")]
+pub fn inventory(
+    reads: &worth_query_host::Reads,
+    item: EntityRef<Item>,
+) -> worth_query_host::Answer<Level> {
+    Ok(Level {
+        quantity: reads.current::<Count>(&item)?,
+    })
+}
+
 #[derive(WorthAction)]
 #[worth(name="stock.release",subject=item,writes(Item::QUANTITY,Item::REVISION),quorum(RULE,reviewing=revision))]
 pub struct Release {
@@ -128,10 +147,11 @@ pub fn adjust(
 worth_program! {
     pub struct Warehouse;
     name:"warehouse",
-    declare:[Revision,Item,Role,Create,Release,Items,Recount,Adjust,Check],
+    declare:[Revision,Inventory,Count,Item,Role,Create,Release,Items,Recount,Adjust,Check],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
     expose Dispatch at "/v1" {
         watch Revision => "items/{item}/revision",
+        watch Inventory => "items/{item}/inventory",
         read Items => "revisions/{revision}",
         act NewItem => "new",
         act EditItem => "update/{target}",
@@ -277,12 +297,26 @@ fn optional_result_is_a_required_nullable_field_on_the_wire() -> Test {
 }
 
 fn warehouse() -> Test<(Home<Warehouse>, EntityRef<Item>, worth_query_decl::EntityId)> {
+    warehouse_with_count(|_| {})
+}
+
+fn warehouse_with_count(
+    on_count: impl Fn(u32) + Send + Sync + 'static,
+) -> Test<(Home<Warehouse>, EntityRef<Item>, worth_query_decl::EntityId)> {
     let config = HomeConfig::new(
         HomeId::from_bytes([31; 16]),
         Arc::new(ManualClock::new(Timestamp::from_unix_micros(100))),
         CursorKey::new([3; 32]),
     );
     let (home, _) = HomeBuilder::<Warehouse>::new(RamMedia::new(&RamDisk::new()), config)
+        .bind_recipe::<Count>(move |reads, item| {
+            let value = reads
+                .field(*item, Item::QUANTITY)?
+                .present()
+                .ok_or_else(|| Error::not_found_entity(item.id()))?;
+            on_count(value);
+            Ok(value)
+        })
         .bind_producer::<Check>(|reads, id| {
             let value = reads.read_field(id, Item::QUANTITY)?;
             if value > 50 {
@@ -378,6 +412,70 @@ fn generated_edits_mount_from_entity_membership() -> Test {
         200,
     )?;
     assert!(!page()?.contains(id));
+    Ok(())
+}
+
+#[test]
+fn native_read_stream_retries_two_superseded_evaluations_without_revocation() -> Test {
+    use std::{sync::mpsc, time::Duration};
+    let (request, edits) = mpsc::channel::<(u32, mpsc::Sender<()>)>();
+    let (home, item, author) = warehouse_with_count(move |value| {
+        if matches!(value, 1 | 2) {
+            let (done, committed) = mpsc::channel();
+            assert!(request.send((value, done)).is_ok());
+            assert!(committed.recv_timeout(Duration::from_secs(10)).is_ok());
+        }
+    })?;
+    let writer = home.session(author)?;
+    let server = WorthHttpServer::new(home, Dispatch::router()?, Auth, HttpLimits::default())?;
+    let mut reactor = server.reactor()?;
+    let connection = reactor.connect(None)?;
+    let path = format!(
+        "/v1/items/{}/inventory",
+        BASE.encode(item.id().to_le_bytes())
+    );
+    let get = bank::request("GET", &path, "Accept: text/event-stream\r\n", "");
+    let mut wire = Vec::new();
+    reactor.step(connection, &get, &mut wire)?;
+    assert!(std::str::from_utf8(&wire)?.contains(r#""quantity":0"#));
+    wire.clear();
+    writer.act(Recount { item, quantity: 1 })?;
+    assert!(reactor.wait(Some(Duration::ZERO))?);
+    std::thread::scope(|scope| -> Test {
+        let commits = scope.spawn(move || -> Result<(), &'static str> {
+            // Supersede both the first read and its inline retry before handoff.
+            for expected in [1, 2] {
+                let (seen, done) = edits
+                    .recv_timeout(Duration::from_secs(10))
+                    .map_err(|_| "missing evaluation")?;
+                assert_eq!(seen, expected);
+                writer
+                    .act(Recount {
+                        item,
+                        quantity: seen + 1,
+                    })
+                    .map_err(|_| "recount failed")?;
+                done.send(()).map_err(|_| "abandoned evaluation")?;
+            }
+            Ok(())
+        });
+        let progress = reactor.step(connection, &[], &mut wire)?;
+        commits.join().map_err(|_| "writer failed")??;
+        assert!(
+            !progress.closed && wire.is_empty(),
+            "{:?}",
+            std::str::from_utf8(&wire)?
+        );
+        Ok(())
+    })?;
+    assert!(reactor.wait(Some(Duration::ZERO))? || reactor.next_timeout()? == Some(Duration::ZERO));
+    let progress = reactor.step(connection, &[], &mut wire)?;
+    let response = std::str::from_utf8(&wire)?;
+    assert!(
+        !progress.closed && !response.contains("Revoked"),
+        "{response}"
+    );
+    assert!(response.contains(r#""quantity":3"#), "{response}");
     Ok(())
 }
 

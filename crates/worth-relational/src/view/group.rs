@@ -95,9 +95,19 @@ impl ReadView {
         let Some(&deadline) = self.schema.deadlines().get(&table) else {
             return Ok(());
         };
-        // Every member is co-disclosed with this owner. As for the scalar,
-        // all inputs must be visible. The deadline can be withheld separately.
         let plan = self.schema.reduction(aspect)?;
+        let slot = self.schema.group_slot(aspect)?;
+        if plan.reference_owner.is_some() {
+            // Visibility of the owner says nothing about independent members.
+            // Withhold all their deadlines when the total is withheld.
+            if matches!(self.locate(owner)?, DisclosedLookup::Visible(_))
+                && self.members_visible(self, slot, aspect, owner, key)?
+            {
+                self.member_deadlines(slot, owner, key)?;
+            }
+            return Ok(());
+        }
+        // Class members are co-disclosed. Their deadline may still be withheld.
         let visible = self.disclose(|rights| {
             let DisclosedLookup::Visible(at) = self.locate_in(owner, rights)? else {
                 return Ok(false);
@@ -106,7 +116,6 @@ impl ReadView {
                 .observes_sources(rights, at.row(), plan.sources.iter().chain([&deadline]))
         })?;
         if visible {
-            let slot = self.schema.group_slot(aspect)?;
             let first = |after| {
                 self.selected
                     .snapshot
@@ -169,6 +178,18 @@ impl ReadView {
             )?))
         };
         Ok(compare(old)? == compare(self)?)
+    }
+
+    fn member_deadlines(&self, slot: usize, owner: EntityId, key: &[u8]) -> Result<(), Error> {
+        self.selected
+            .snapshot
+            .indexes
+            .reduction_index(&self.schema, slot)?
+            .every_member(owner, key, &mut |row| {
+                self.collect_selected(std::iter::once(row))?;
+                Ok(true)
+            })?;
+        Ok(())
     }
 
     fn members_visible(
@@ -296,15 +317,7 @@ impl ReadView {
             origin.collect_selected(std::iter::once(owner))?;
             if origin.tracks_deadlines() && self.schema.deadlines().contains_key(&table) {
                 if plan.reference_owner.is_some() {
-                    origin
-                        .selected
-                        .snapshot
-                        .indexes
-                        .reduction_index(&self.schema, position)?
-                        .every_member(owner, &key, &mut |row| {
-                            origin.collect_selected(std::iter::once(row))?;
-                            Ok(true)
-                        })?;
+                    origin.member_deadlines(position, owner, &key)?;
                 } else {
                     origin.group_deadline(owner, *aspect, &key)?;
                     origin.record_deadline(MemoDeadline::Group(owner, *aspect, key))?;

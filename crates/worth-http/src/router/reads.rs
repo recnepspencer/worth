@@ -78,18 +78,25 @@ impl ReadRoute<Producer> {
                 let fence = watch.delivery()?;
                 Ok(Source::recorded(fence, move || {
                     let _audience = &controller;
-                    let change = match watch.frames()?.accept()? {
+                    let turn = watch.frames()?.accept()?;
+                    let boundary = watch.next_wake()?;
+                    let change = match turn {
                         worth_query_host::Live::Value(value) => {
                             codec::Change::Page(rows(&id, value)?, None, None)
                         }
-                        worth_query_host::Live::Pending(at) => {
-                            return Ok((codec::Change::Quiet, at))
+                        // A superseded turn asks for an earlier retry. It does
+                        // not shorten the accepted value's authority window.
+                        worth_query_host::Live::Pending(Some(at))
+                            if boundary.is_none_or(|end| at < end) =>
+                        {
+                            codec::Change::Retry
                         }
+                        worth_query_host::Live::Pending(_) => codec::Change::Quiet,
                         worth_query_host::Live::Refused(_) | worth_query_host::Live::Withdrawn => {
                             return Err(Error::Unauthorized)
                         }
                     };
-                    Ok((change, watch.next_wake()?))
+                    Ok((change, boundary))
                 }))
             }),
         };

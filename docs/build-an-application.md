@@ -972,7 +972,7 @@ let (groups, grants) = home.govern_read(|g| {
 })?;
 ```
 
-Inside either `govern_read` or `govern` (with `worth_query_ops::OpsGovernanceTxExt` in scope), `g.list_grants(target)` lists
+Inside either `govern_read` or `govern`, `g.list_grants(target)` lists
 installed grants on a target. `g.grants_held_by(ada)` lists direct grants
 across all targets, including inherited branch grants. `grants_reaching`
 also includes grants held by transitive groups. These lists include expired
