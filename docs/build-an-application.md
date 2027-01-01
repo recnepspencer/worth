@@ -3540,8 +3540,10 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   session may not see answers `false`, as an absent one does.
 - **History.** `session.pin_at(PinTarget::Commit(commit))` reads history, disclosed under
   today's authority; `session.pin_at(PinTarget::Commit(to))?.diff_from(&session.pin_at(PinTarget::Commit(from))?)?`
-  (via `worth_query_ops::OpsReadExt`) lists the rows two commits differ by. `session.history().commit_log(after, limit)` and `session.history().commit_info(commit)`
-  (via `worth_query_ops::OpsSessionExt`) list commits. `record.replayed_from()` names the original commit of a
+  (via `worth_query_ops::OpsReadExt`) lists the rows two commits differ by.
+  Use `session.history().commit_log(after, limit)?` to page through commits.
+  Follow a parent with `session.history().commit_info(commit)?`.
+  `record.replayed_from()` names the original commit of a
   cherry-pick, revert or reapplied merge.
 - **Snapshot differences.** With `worth_query_ops::OpsReadExt` in scope, `let changes = pin.diff_from(&earlier)?` works
   across branches. A different home, principal or purpose returns
@@ -4541,7 +4543,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   Both branches require `Enter` and `Read`, and the target also requires
   `Merge` or `Approve`. Changed heads return `MergePlanChanged`. Missing
   and withheld drafts both return `None`. Start a new review in either case. Use
-  `branches.discard_merge_review(source)?` (via `worth_query_ops::OpsSessionBranchesExt`) to delete your own draft.
+  `branches.discard_merge_review(source)?` to delete your own draft.
   Landing clears all reviewers' drafts for that branch pair atomically.
 - **Carry choices after repair.** Use
   `let reopened = review.refresh()?;` to rebuild on the
