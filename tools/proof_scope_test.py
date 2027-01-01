@@ -54,6 +54,27 @@ class ProofScope(unittest.TestCase):
             self.assertIn("merge_candidate", lean, path)
             self.assertIn("relational", quint, path)
 
+    def test_recorded_watch_routes_and_retry_select_their_models(self):
+        for path in ("worth-relational/src/view/footprint.rs",
+                     "worth-relational/src/readings/recorded/names.rs",
+                     "worth-relational/src/readings/recorded/page.rs",
+                     "worth-home/src/live/registration.rs",
+                     "worth-home/src/live/range.rs",
+                     "worth-query-open/tests/suite/recorded_watch.rs"):
+            self.assertIn("live_footprint", scope.select(["crates/" + path])[0], path)
+        lean, verus, quint = scope.select(["crates/worth-query-host/src/live/watch.rs"])
+        self.assertIn("live_footprint", lean)
+        self.assertIn("query_host", verus)
+        self.assertEqual(quint, ["host verify", "host mutants-reads"])
+
+    def test_disclosed_reads_and_safe_refusals_select_host_soundness(self):
+        for path in ("worth-relational/src/view/group.rs",
+                     "worth-relational/src/view/witnessed.rs",
+                     "worth-query-host/src/query/recording.rs",
+                     "worth-query-runtime/src/error/spec.rs",
+                     "worth-query-runtime/tests/suite/refusal_rulings.rs"):
+            self.assertIn("HostSoundness", scope.select(["crates/" + path])[0], path)
+
     def test_dispatch_selects_both_sides_of_the_settlement_boundary(self):
         lean, verus, quint = scope.select(["crates/worth-query-settle/src/produce/dispatch.rs"])
         self.assertIn("HostSoundness", lean)
