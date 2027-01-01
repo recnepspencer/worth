@@ -15,9 +15,7 @@ pub fn preview_trade(
     value: i64,
 ) -> Result<Answer<i64, RiskRefusal>, Error> {
     s.preview(
-        Run::fresh(TradeOrder {
-            op: TradeOp::SetValue { trade, value },
-        }),
+        Run::fresh(Trade::edit(trade).value_cents(value)),
         |_, preview| preview.with_job(|job| job.ask::<Blotter>(&trade)),
     )
 }
@@ -29,9 +27,7 @@ pub fn stage_trade(
 ) -> Result<WorkspaceGesture<FundProgram>, Error> {
     let gesture = s.begin_gesture()?;
     gesture
-        .act(Run::fresh(TradeOrder {
-            op: TradeOp::SetValue { trade, value },
-        }))?
+        .act(Run::fresh(Trade::edit(trade).value_cents(value)))?
         .executed()?;
     Ok(gesture)
 }

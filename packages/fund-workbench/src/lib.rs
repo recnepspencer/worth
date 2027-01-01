@@ -58,27 +58,27 @@ pub use math::{
 };
 
 pub use close::{
-    begin_period, close_period, request_signoff, sign, AccountingPeriod, AnnotateOp,
-    AnnotatePeriod, BeginPeriod, CloseAccountingPeriod, CloseCaseOf, NewAccountingPeriod,
-    PeriodNote, PeriodState, RecordRiskSignoff, RenamePeriod, RequestSignoff, RiskSignoff,
-    SignoffBasis, SignoffQuestion, TWO_OFFICERS,
+    begin_period, close_period, request_signoff, sign, AccountingPeriod, BeginPeriod,
+    CloseAccountingPeriod, CloseCaseOf, NewAccountingPeriod, NewPeriodNote, PeriodNote,
+    PeriodState, RecordRiskSignoff, RenamePeriod, RequestSignoff, RiskSignoff, SignoffBasis,
+    SignoffQuestion, TWO_OFFICERS,
 };
 pub use graph::{
-    preview_trade, stage_trade, Allocate, AllocateOp, Blotter, Clearinghouse, CollateralLink,
-    Counterparties, CurrencyCode, DealerQuote, DeskMarkToMarketQuestion, FundReadinessQuestion,
-    FxBandQuestion, FxSwap, LookThroughExposure, MarkedNav, Net, NetOp, NettingCluster, Owns,
-    PayLeg, Payments, Portfolio, Prices, ReadinessDisplay, Receive, ReceiveLeg, Swap, SwapLeg,
-    SwapOp,
+    preview_trade, stage_trade, Blotter, BuildRing, Clearinghouse, CollateralLink, Counterparties,
+    CurrencyCode, DealerQuote, DeskMarkToMarketQuestion, FundReadinessQuestion, FxBandQuestion,
+    FxSwap, LookThroughExposure, MarkedNav, NettingCluster, NewClearinghouse, NewCollateralLink,
+    NewDealerQuote, NewFxSwap, NewPortfolio, Owns, PayLeg, Payments, Portfolio, Prices,
+    ReadinessDisplay, Receive, ReceiveLeg, Replace, SwapLeg,
 };
 pub use landing::{land_var, review_var};
-pub use program::{install, FundProgram, OpenFund, OpenFundOp};
+pub use program::{install, FundProgram};
 pub use settlement::{
-    cancel_trade, precede, rebook, reinstate_trade, Allocation, Book, BookExposure, BookHedge,
-    CancelledTrade, CashLedger, CollateralRequired, Desk, DeskAccount, DeskKind, DeskNav, Exposure,
-    Fill, Fund, Hedge, HedgeOp, LimitBreach, LimitedPartner, LotKey, LotNames, LotRole,
-    MarginCallActive, Membership, NewHedge, PeriodCloseReferences, PositionLot, Positions,
-    Precedes, RiskBuckets, RiskLimitCheck, RiskRefusal, SettlementDep, ShortProbe, Trade, TradeOp,
-    TradeOrder, TradeSettle, WithinLimits,
+    cancel_trade, precede, rebook, reinstate_trade, Allocation, Book, BookExposure, CancelledTrade,
+    CashLedger, CollateralRequired, Desk, DeskAccount, DeskKind, DeskNav, Exposure, Fill, Fund,
+    Hedge, LimitBreach, LimitedPartner, LotKey, LotNames, LotRole, MarginCallActive, Membership,
+    NewBook, NewDesk, NewDeskAccount, NewFund, NewHedge, NewLimitedPartner, NewTrade,
+    PeriodCloseReferences, PositionLot, Positions, Precedes, Rebook, RiskBuckets, RiskLimitCheck,
+    RiskRefusal, SettlementDep, ShortProbe, Trade, TradeSettle, WithinLimits,
 };
 pub use var::{
     request_var, Calibrate, Calibration, ComputeIntradayVarJob, ComputeVarJob, Mandate, RequestVar,

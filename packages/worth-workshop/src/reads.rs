@@ -8,8 +8,8 @@ use worth_query_host::{PinnedSnapshot, Session, SnapshotRead, Standing};
 
 use crate::desk::PurchaseDesk;
 use crate::program::{
-    order_ref, ErpSyncs, LineOf, PoLine, PurchaseOrder, PurchaseOrderView, PurchaseOrders,
-    Workshop, ERP_SYNCED,
+    ErpSyncs, LineOf, PoLine, PurchaseOrder, PurchaseOrderView, PurchaseOrders, Workshop,
+    ERP_SYNCED,
 };
 use crate::Error;
 
@@ -57,7 +57,7 @@ impl PurchaseDesk {
     ) -> Result<Option<OrderView>, Error> {
         let pinned = reader.pin()?;
         pinned
-            .get_view(order_ref(number)?)?
+            .get_view(PurchaseOrder::at(number)?)?
             .map(|row| read_order(&pinned, row, &acknowledged(&pinned)?))
             .transpose()
     }
@@ -98,7 +98,7 @@ fn read_order(
 ) -> Result<OrderView, Error> {
     let mut lines = Vec::new();
     let mut total = 0_i128;
-    let order = order_ref(row.number)?;
+    let order = PurchaseOrder::at(row.number)?;
     for source in pinned.neighbors_in::<LineOf>(order, usize::MAX)?.rows() {
         let line: PoLine = source.decode()?;
         total += i128::from(line.line_total_cents);

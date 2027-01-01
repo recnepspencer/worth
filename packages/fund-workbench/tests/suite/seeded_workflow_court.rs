@@ -11,7 +11,7 @@ use super::{
 use fund_workbench::*;
 use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
 use worth_jobs::ReadPin;
-use worth_query_decl::{BoundedVec, Label, NameStanding, Timestamp};
+use worth_query_decl::{Label, NameStanding, Timestamp};
 use worth_query_host::Reduced;
 use worth_query_host::{LandingOutcome, QueryOptions, ReviewTarget, Run, SnapshotRead, Standing};
 use worth_query_open::MemoBudget;
@@ -251,13 +251,11 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                 Swap => {
                     ledger.pay = -i64::try_from(seed.draw() % 2000)?;
                     ledger.receive = i64::try_from(seed.draw() % 2000)?;
-                    s.act(Run::fresh(fund_workbench::Swap {
-                        op: SwapOp::Update {
-                            swap: legs,
-                            pay_cents: ledger.pay,
-                            receive_cents: ledger.receive,
-                        },
-                    }))?
+                    s.act(Run::fresh(
+                        FxSwap::edit(legs)
+                            .pay_cents(ledger.pay)
+                            .receive_cents(ledger.receive),
+                    ))?
                     .executed()?;
                 }
                 Edit => {
@@ -295,12 +293,9 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                 Refresh => {
                     let deadline =
                         Timestamp::from_unix_micros(h.clock()?.unix_micros() + 8_000_000);
-                    s.act(Run::fresh(Allocate {
-                        ops: BoundedVec::new(vec![AllocateOp::SetQuoteExpiry {
-                            quote: q,
-                            expires_at: deadline,
-                        }])?,
-                    }))?
+                    s.batch(worth_query_host::batch![
+                        DealerQuote::edit(q).expires_at(deadline)
+                    ])?
                     .executed()?;
                 }
                 Dispatch => {

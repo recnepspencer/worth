@@ -2,9 +2,9 @@
 //! different handles for identical inputs. Page order and membership
 //! must agree across those Homes.
 use super::bank::*;
-use bank_program::{Account, BankOp, EntityRef, Label, Print, Statements, Update};
+use bank_program::{Account, EntityRef, Label, Print, Statements};
 use worth_net::*;
-use worth_query_decl::BoundedVec;
+
 use worth_query_host::Run;
 
 /// Enough that handle order would have to agree by chance in every world.
@@ -14,33 +14,26 @@ fn accounts(w: &World, balances: &[i64]) -> Test<Vec<EntityRef<Account>>> {
     let session = w.home.session(w.author)?;
     let owner = EntityRef::new(
         session
-            .act(Run::fresh(Update {
-                scope: None,
-                ops: BoundedVec::new(vec![BankOp::InsertCustomer { number: 1 }])?,
-            }))?
+            .batch(worth_query_host::batch![bank_program::Customer::insert(
+                bank_program::NewCustomer { number: 1 }
+            )])?
             .executed()?
             .0
             .into_iter()
             .next()
             .ok_or("missing customer")?,
     )?;
-    let ops = balances
-        .iter()
-        .map(|&balance| BankOp::InsertAccount {
+    let mut ops = worth_query_host::Batch::default();
+    for &balance in balances {
+        ops.push(bank_program::Account::insert(bank_program::NewAccount {
             owner,
             region: 4,
             balance,
             note: 9,
             tax: 42,
-        })
-        .collect();
-    let created = session
-        .act(Run::fresh(Update {
-            scope: None,
-            ops: BoundedVec::new(ops)?,
-        }))?
-        .executed()?
-        .0;
+        }));
+    }
+    let created = session.batch(ops)?.executed()?.0;
     created
         .into_iter()
         .map(|id| Ok(EntityRef::new(id)?))
@@ -51,13 +44,9 @@ fn hide(w: &World, commits: i64) -> Test {
     for n in 0..commits {
         w.home
             .session(w.author)?
-            .act(Run::fresh(Update {
-                scope: None,
-                ops: BoundedVec::new(vec![BankOp::SetNote {
-                    account: w.row,
-                    note: 1000 + n,
-                }])?,
-            }))?
+            .batch(worth_query_host::batch![
+                bank_program::Account::edit(w.row).note(1000 + n)
+            ])?
             .executed()?;
     }
     Ok(())
@@ -83,13 +72,10 @@ fn board(server: &Keys, client: &Keys, hidden: i64) -> Test<Vec<Vec<u8>>> {
     for region in [5, 4, 3] {
         w.home
             .session(w.author)?
-            .act(Run::fresh(Update {
-                scope: None,
-                ops: BoundedVec::new(vec![BankOp::SetRegion {
-                    account: *first,
-                    region,
-                }])?,
-            }))?
+            .batch(worth_query_host::batch![bank_program::Account::edit(
+                *first
+            )
+            .region(region)])?
             .executed()?;
         frames.push(read(&mut c, &mut s, id)?);
     }

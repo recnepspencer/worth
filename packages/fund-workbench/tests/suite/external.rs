@@ -1,12 +1,8 @@
 use super::fixtures::*;
 use fund_workbench::*;
 use std::{num::NonZeroU64, sync::Arc};
-use worth_query_decl::{
-    Ability, BranchProtection, EntityId, EntityRef, InlineBytes, Label, Rights, ScopeKey, Timestamp,
-};
-use worth_query_host::{
-    ExecutionBudget, Grant, GrantTarget, Home, HomeId, Run, SnapshotRead, MAIN,
-};
+use worth_query_decl::{BranchProtection, EntityId, EntityRef, InlineBytes, Label, Timestamp};
+use worth_query_host::{ExecutionBudget, Home, HomeId, Run, SnapshotRead, MAIN};
 use worth_query_open::{
     CursorKey, ExecutionProfile, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk,
     RamMedia,
@@ -221,28 +217,9 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
         (10, 299, 17)
     );
     close_signed_period(&s, &reviewer, &user(&h, "second", true)?, &m, row)?;
-    let staged = h.govern(|tx| tx.set_principal(b"staged", true))?.0;
-    for (key, target, rights) in [
-        (
-            b"origin".as_slice(),
-            GrantTarget::Branch(MAIN),
-            [Ability::Read, Ability::Enter],
-        ),
-        (
-            b"scope",
-            GrantTarget::Scope(ScopeKey::DEFAULT),
-            [Ability::Read, Ability::Write],
-        ),
-    ] {
-        h.govern(|tx| {
-            tx.grant(&Grant::allow(
-                worth_query_host::grant_named(key),
-                staged,
-                Rights::of(&rights),
-                target,
-            ))
-        })?;
-    }
+    #[worth_query_decl::role(name = "fund.staged", main(Read, Enter), Fund(Read, Write))]
+    struct Staged;
+    let staged = h.enroll("staged", Staged)?;
     let (second, id) = request_var(&s, scenario, options(staged), VarMode::Staged)?;
     OpsHome::new(&h)
         .governance()
@@ -296,26 +273,20 @@ fn split_hedged_lot(s: &User, m: &Market) -> Result<EntityRef<Hedge>> {
         .id()?;
     let name = pin.named::<LotNames>(lot)?;
     let hedge = s
-        .act(Run::fresh(BookHedge {
-            op: HedgeOp::Book {
-                buyer: m.desk,
-                desk: m.buyer,
-                target_lot: name,
-            },
-        }))?
+        .act(Run::fresh(Hedge::insert(NewHedge {
+            buyer: m.desk,
+            desk: m.buyer,
+            target_lot: name,
+        })))?
         .executed()?
-        .0
-        .ok_or("booked hedge")?;
-    s.act(Run::fresh(TradeOrder {
-        op: TradeOp::SetAllocation {
-            trade: target,
-            allocation: Allocation::Split {
-                first: 44,
-                second: 45,
-                first_cents: 75,
-            },
+        .0;
+    s.act(Run::fresh(Trade::edit(target).allocation(
+        Allocation::Split {
+            first: 44,
+            second: 45,
+            first_cents: 75,
         },
-    }))?
+    )))?
     .executed()?;
     Ok(hedge)
 }
@@ -377,13 +348,8 @@ fn close_signed_period(
         .ok_or("missing split lot")?
         .id()?;
     let pick = pin.named::<LotNames>(replacement)?;
-    s.act(Run::fresh(BookHedge {
-        op: HedgeOp::Retarget {
-            hedge,
-            target_lot: pick,
-        },
-    }))?
-    .executed()?;
+    s.act(Run::fresh(Hedge::edit(hedge).target_lot(pick)))?
+        .executed()?;
     close_period(s, &plan)?.executed()?;
     assert_eq!(s.pin()?.row(period)?.state, PeriodState::Closed);
     assert!(matches!(

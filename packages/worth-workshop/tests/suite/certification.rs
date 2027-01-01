@@ -22,9 +22,8 @@ use worth_query_host::{
 };
 use worth_query_open::{HomeConfig, RamMedia};
 use worth_query_ops::OpsSessionExt;
-use worth_workshop::{
-    erp_sync_manifest, order_scope, ErpAck, PoRef, ERP_SYNC, PRICE_INTAKES, SYNC_LEASE,
-};
+use worth_workshop::PurchaseOrder;
+use worth_workshop::{erp_sync_manifest, ErpAck, PoRef, ERP_SYNC, PRICE_INTAKES, SYNC_LEASE};
 
 use super::certification_world::{Behaviour, Certified};
 
@@ -96,7 +95,8 @@ pub fn create_handoff(
     d: &mut Draft<'_, Relay, CreateHandoff>,
     number: u64,
 ) -> Result<EntityRef<Handoff>, worth_query_host::Error> {
-    d.in_scope(order_scope()).insert(Handoff { number })
+    d.in_scope(PurchaseOrder::scope())
+        .insert(Handoff { number })
 }
 
 #[worth_query_host::action(
@@ -237,7 +237,7 @@ pub fn receive(
     let scope = if in_vault {
         worth_query_decl::ScopeKey::named("relay.vault")
     } else {
-        order_scope()
+        PurchaseOrder::scope()
     };
     d.in_scope(scope).insert(Parcel { label })
 }
@@ -340,7 +340,7 @@ pub(super) fn reviewers(home: &Home<Relay>) -> Test<(Session<Relay>, Session<Rel
                 worth_query_host::grant_named(format!("{name}-orders").as_bytes()),
                 who,
                 Rights::of(&[Ability::Read, Ability::Write]),
-                GrantTarget::Scope(order_scope()),
+                GrantTarget::Scope(PurchaseOrder::scope()),
             ))
         })?;
     }
