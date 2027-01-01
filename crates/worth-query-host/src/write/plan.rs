@@ -59,8 +59,8 @@ impl<A: WorthAction + WorthRow> Plan<A> {
             A::ACTION,
             subject.into(),
             worth_value::encode_column(&slots)?.as_bytes(),
-            reviewed.map(|head| head.position().bind_request([0; 32])),
-            None,
+            reviewed.map(|head| head.position().head().to_bytes()),
+            reviewed.map(|head| head.read_digest()),
         );
         Ok(Self {
             subject,

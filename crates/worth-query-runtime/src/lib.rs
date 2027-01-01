@@ -53,6 +53,7 @@ pub use error::{
     ErrorKind, FormulaFault, GateRefusal, IdempotencyUnknownReason, Interruption, OpenErrorExt,
     RefusalSpec, RefusedProducer, Unknown, Violation,
 };
+pub use kernel::plan_digest::plan_agrees;
 pub use kernel::{
     accept_flight, admit_page, admit_platform_record_write, admit_record_writer, admit_review,
     admit_schedule_claim, admit_slot_write, admit_subaction, can_carry, can_serve, child_cutoff,

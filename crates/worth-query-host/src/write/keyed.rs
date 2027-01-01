@@ -2,9 +2,8 @@
 //! idempotency key commits it at most once, and learns honestly what its
 //! call met. A windowed key carries when its caller first issued it, so a
 //! retry after its receipt was retired is answered as unknown rather than
-//! run twice; an unbounded key is never retired. A replay reports the live
-//! state of every effect the first run sent, never a settled-looking
-//! stand-in. An executed run carries its account like a fresh one.
+//! run twice. Unbounded keys never retire. A replay decodes the original
+//! identities after admission. Effect status is read separately.
 
 use std::sync::Arc;
 

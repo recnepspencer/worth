@@ -22,11 +22,15 @@ pub enum Refused {
 }
 impl From<Error> for Refused {
     fn from(error: Error) -> Self {
-        match error_inner(&error) {
-            ErrorInner::IdempotencyUnknown { .. } => Self::IdempotencyExpired,
-            ErrorInner::IdempotencyConflict => Self::IdempotencyConflict {},
-            ErrorInner::InFlight => Self::InFlight,
-            _ => Self::Failed(error),
+        let inner = error_inner(&error);
+        if matches!(inner, ErrorInner::IdempotencyUnknown { .. }) {
+            Self::IdempotencyExpired
+        } else if matches!(inner, ErrorInner::IdempotencyConflict) {
+            Self::IdempotencyConflict {}
+        } else if matches!(inner, ErrorInner::InFlight) {
+            Self::InFlight
+        } else {
+            Self::Failed(error)
         }
     }
 }

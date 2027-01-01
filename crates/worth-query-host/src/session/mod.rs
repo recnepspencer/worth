@@ -232,7 +232,7 @@ impl<P: ProgramScope> Session<P> {
 
     fn observe(&self, receipt: Option<worth_home::Receipt>) {
         if let (Some(slot), Some(receipt)) = (&self.publication, receipt) {
-            let _ = slot.set(receipt);
+            drop(slot.set(receipt));
         }
     }
 
