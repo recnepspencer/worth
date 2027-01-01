@@ -130,14 +130,10 @@ fn redo_asks_to_choose_when_two_lines_wait_at_one_head() {
         panic!("two futures wait at the head")
     };
     assert_eq!(choices.len(), 2, "each future once: {choices:?}");
-    assert!(
-        choices.contains(&kept) && choices.contains(&MAIN),
-        "{choices:?}"
-    );
-    let moved = session
-        .history()
-        .redo_line(&session.branch_head().unwrap(), MAIN)
-        .unwrap();
+    let main = choices.iter().find(|o| o.line() == MAIN).unwrap();
+    let local = choices.iter().find(|o| o.line() == kept).unwrap();
+    assert_eq!(main.kind(), worth_query_host::RedoKind::NextGroup);
+    let moved = session.history().redo_to(main).unwrap();
     assert_eq!(session.current_branch().unwrap(), MAIN);
     assert_eq!(head_y(&session, bolt), 7);
     assert_eq!(
@@ -148,15 +144,14 @@ fn redo_asks_to_choose_when_two_lines_wait_at_one_head() {
             selected: true,
         }
     );
-    let stale_head = session.branch_head().unwrap();
-    session.history().checkout(kept).unwrap();
-    let from = session.branch_head().unwrap();
+    let landed = session.branch_head().unwrap();
     assert!(matches!(
-        session.history().redo_line(&stale_head, MAIN),
-        Err(ref __e) if __e.code() == "REL_HEAD_MOVED"
+        session.history().redo_to(local),
+        Err(ref e) if e.code() == "REL_HEAD_MOVED"
     ));
-    assert_eq!(session.branch_head().unwrap(), from);
-    session.history().redo_line(&from, kept).unwrap();
+    assert_eq!(session.branch_head().unwrap(), landed);
+    session.history().checkout(kept).unwrap();
+    session.history().redo_to(local).unwrap();
     assert_eq!(head_y(&session, bolt), 1);
 }
 

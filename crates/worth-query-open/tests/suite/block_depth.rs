@@ -202,7 +202,12 @@ fn reopen(path: &Path, input: &mut dyn Read) {
     let s = home.session(editor).unwrap();
     selection.check(&s, 10, 8_000);
     assert_eq!(
-        s.history().futures(&s.branch_head().unwrap()).unwrap(),
+        s.history()
+            .futures(&s.branch_head().unwrap())
+            .unwrap()
+            .iter()
+            .map(|o| o.line())
+            .collect::<Vec<_>>(),
         [MAIN]
     );
     s.history().redo(&s.branch_head().unwrap()).unwrap();
@@ -239,7 +244,12 @@ fn prepare(path: &Path) -> Vec<u8> {
     s.history().undo(&s.branch_head().unwrap()).unwrap();
     selection.check(&s, 10, 8_000);
     assert_eq!(
-        s.history().futures(&s.branch_head().unwrap()).unwrap(),
+        s.history()
+            .futures(&s.branch_head().unwrap())
+            .unwrap()
+            .iter()
+            .map(|o| o.line())
+            .collect::<Vec<_>>(),
         [MAIN]
     );
     drop(s);

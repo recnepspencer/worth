@@ -8,7 +8,7 @@ use worth_query_runtime::Unknown;
 use worth_relational::BranchHead;
 
 use super::Session;
-use crate::history::{self, Bookmark, BookmarkOp, HistoryLine, HistoryStep};
+use crate::history::{self, Bookmark, BookmarkOp, HistoryLine, HistoryStep, RedoKind, RedoOffer};
 use crate::home::Standing;
 use crate::Error;
 
@@ -133,131 +133,76 @@ impl<P: worth_query_decl::WorthProgram> SessionHistory<'_, P> {
         })
     }
 
-    fn visible_futures(&self, from: &BranchHead) -> Result<Vec<BranchHead>, Error> {
+    /// Offer each readable future of the observed head once, current line first.
+    pub fn futures(&self, from: &BranchHead) -> Result<Vec<RedoOffer>, Error> {
         self.source(from)?;
         let core = &self.session.inner.core;
         core.require_open()?;
-        let branch = from.branch();
-        if !self.session.readable(branch)? {
+        if !self.session.readable(from.branch())? {
             return Ok(Vec::new());
         }
-        let futures = core.rel.home_records()?.redo_futures(branch)?;
-        if futures.from != *from {
-            return Err(worth_query_runtime::error_from_inner(
-                worth_query_runtime::ErrorInner::HeadMoved {
-                    branch,
-                    heads: None,
-                },
-            ));
-        }
-        let mut visible = Vec::new();
-        let mut seen = std::collections::BTreeSet::new();
-        for (to, future) in futures.candidates {
-            if !seen.contains(&future) && self.session.readable(to.branch())? {
-                seen.insert(future);
-                visible.push(to);
-            }
-        }
-        Ok(visible)
+        history::choices(core, from, &|line| self.session.readable(line))
     }
 
-    fn apply_future(&self, from: &BranchHead, to: &BranchHead) -> Result<HistoryStep, Error> {
-        let line = to.branch();
-        if let Some(boundary) = self.reachable(line)? {
-            return Ok(boundary);
-        }
-        let core = &self.session.inner.core;
-        let Some(target) = Standing::claim(core, line)? else {
-            return Ok(HistoryStep::TruncatedBoundary);
-        };
-        self.may_read(from.branch())?;
-        self.apply_claimed_future(from, to, target)
-    }
-
-    fn apply_claimed_future(
-        &self,
-        from: &BranchHead,
-        to: &BranchHead,
-        target: Standing,
-    ) -> Result<HistoryStep, Error> {
-        let line = to.branch();
-        let core = &self.session.inner.core;
-        if from.head() != to.head() {
-            let futures = core.rel.home_records()?.redo_futures(from.branch())?;
-            if futures.from != *from {
-                return Err(worth_query_runtime::error_from_inner(
-                    worth_query_runtime::ErrorInner::HeadMoved {
-                        branch: from.branch(),
-                        heads: None,
-                    },
-                ));
-            }
-            if !futures.candidates.iter().any(|(cand, _)| cand == to) {
-                return Err(worth_query_runtime::error_from_inner(
-                    worth_query_runtime::ErrorInner::HeadMoved {
-                        branch: line,
-                        heads: None,
-                    },
-                ));
-            }
-            self.session.settle_from(target, Some(from.branch()))?;
-            Ok(HistoryStep::Selected { line, head: *to })
-        } else {
-            self.may_move(line)?;
-            let receipt = history::redo(core, from, to, self.session.reader())?;
-            let head = receipt
-                .head()
-                .ok_or(worth_relational::Error::Corrupt("redo without head"))?;
-            let selected = self
-                .session
-                .settle_from(target, Some(from.branch()))
-                .is_ok();
-            Ok(HistoryStep::Moved {
-                line,
-                head,
-                selected,
-            })
-        }
-    }
-
-    /// Visible redo lines branching from `from`, without moving any head.
-    pub fn futures(&self, from: &BranchHead) -> Result<Vec<BranchId>, Error> {
-        let choices = self.visible_futures(from)?;
-        Ok(choices.iter().map(BranchHead::branch).collect())
-    }
-
-    /// Continue the observed head, or return `HistoryStep::ChoiceRequired(lines)`
-    /// when multiple undone futures branch from `from`.
+    /// Continue the observed head, asking for a choice if several futures remain.
     pub fn redo(&self, from: &BranchHead) -> Result<HistoryStep, Error> {
-        let choices = self.visible_futures(from)?;
+        let choices = self.futures(from)?;
         match choices.as_slice() {
-            [only] => self.apply_future(from, only),
+            [only] => self.redo_to(only),
             [] => {
                 self.may_read(from.branch())?;
                 Err(worth_relational::Error::NothingToRedo.into())
             }
-            many => Ok(HistoryStep::ChoiceRequired(
-                many.iter().map(BranchHead::branch).collect(),
-            )),
+            _ => Ok(HistoryStep::ChoiceRequired(choices)),
         }
     }
 
-    /// Continue along a chosen redo `line` returned by `HistoryStep::ChoiceRequired`.
-    pub fn redo_line(&self, from: &BranchHead, line: BranchId) -> Result<HistoryStep, Error> {
+    /// Resume the offered future only if both observed heads still match.
+    /// A switch never replays a group, even if a peer rewinds the target.
+    pub fn redo_to(&self, offer: &RedoOffer) -> Result<HistoryStep, Error> {
+        let from = offer.from();
+        self.source(from)?;
+        let core = &self.session.inner.core;
+        // Reject a stale readable source before resolving the target. Never
+        // reveal a move to a caller who has lost access to the source.
+        let branch = from.branch();
+        core.require_open()?;
+        let current = Unknown::Branch.absent(core.rel.branch_head(branch).map_err(Error::from))?;
+        if current != Some(*from) && self.session.readable(branch)? {
+            return Err(worth_relational::Error::HeadMoved {
+                branch,
+                heads: None,
+            }
+            .into());
+        }
+        let line = offer.line();
         if let Some(boundary) = self.reachable(line)? {
             return Ok(boundary);
         }
-        let core = &self.session.inner.core;
         let Some(target) = Standing::claim(core, line)? else {
             return Ok(HistoryStep::TruncatedBoundary);
         };
-        self.may_read(from.branch())?;
-        let choices = self.visible_futures(from)?;
-        let chosen = choices
-            .iter()
-            .find(|c| c.branch() == line)
-            .ok_or(worth_relational::Error::NothingToRedo)?;
-        self.apply_claimed_future(from, chosen, target)
+        self.may_read(branch)?;
+        match offer.kind() {
+            RedoKind::AlreadyAhead => {
+                let head = offer.selection(core)?;
+                self.session.settle_from(target, Some(branch))?;
+                Ok(HistoryStep::Selected { line, head })
+            }
+            RedoKind::NextGroup => {
+                self.may_move(line)?;
+                let receipt = history::redo(core, from, offer.to(), self.session.reader())?;
+                let head = receipt
+                    .head()
+                    .ok_or(worth_relational::Error::Corrupt("redo without head"))?;
+                let selected = self.session.settle_from(target, Some(branch)).is_ok();
+                Ok(HistoryStep::Moved {
+                    line,
+                    head,
+                    selected,
+                })
+            }
+        }
     }
 
     /// Moves the session onto `line` at its head in O(1), without moving any head.

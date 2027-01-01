@@ -195,7 +195,7 @@ fn a_session_shut_out_of_its_own_line_learns_nothing_of_a_truncated_one() {
         .history()
         .futures(&editor.branch_head().unwrap())
         .unwrap();
-    assert!(offers.contains(&truncated));
+    let offer = offers.iter().find(|o| o.line() == truncated).unwrap();
     for y in 1..4 {
         set(y);
         editor
@@ -208,6 +208,9 @@ fn a_session_shut_out_of_its_own_line_learns_nothing_of_a_truncated_one() {
         lines.iter().all(|line| line.line() != truncated),
         "{lines:?}"
     );
+    let stale = editor.history().redo_to(offer).unwrap_err();
+    assert_eq!(stale.code(), "REL_HEAD_MOVED");
+    assert_eq!(stale.head_moved_branch(), Some(MAIN));
     let stranger = entrant(&home, "stranger");
     let session = home.session(stranger).unwrap();
     let seen = session.branch_head().unwrap();
@@ -223,11 +226,7 @@ fn a_session_shut_out_of_its_own_line_learns_nothing_of_a_truncated_one() {
         );
     }
     assert_eq!(
-        missing(
-            undo.history().redo_line(&seen, truncated),
-            stranger,
-            truncated
-        ),
+        missing(undo.history().redo_to(offer), stranger, truncated),
         Ability::Enter
     );
     assert!(undo.history().futures(&seen).unwrap().is_empty());

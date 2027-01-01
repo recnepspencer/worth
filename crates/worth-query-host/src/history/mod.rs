@@ -15,6 +15,10 @@
 //! Closing it discards its memory-only lines with their records.
 
 mod lines;
+mod redo;
+
+pub(crate) use redo::choices;
+pub use redo::{RedoKind, RedoOffer, RedoWire};
 
 use worth_home::{ForkPlan, ForkProtection, Receipt};
 use worth_id::{BranchId, EntityId};
@@ -38,10 +42,9 @@ pub enum HistoryStep {
     },
     /// A line selection without a head movement.
     Selected { line: BranchId, head: BranchHead },
-    /// More than one future continues from the head; pick a line with
-    /// [`SessionHistory::checkout`](crate::SessionHistory::checkout) or
-    /// [`SessionHistory::redo_line`](crate::SessionHistory::redo_line).
-    ChoiceRequired(Vec<BranchId>),
+    /// More than one future continues from the head. Pass the chosen offer to
+    /// [`redo_to(&offer)`](crate::SessionHistory::redo_to) to check both heads.
+    ChoiceRequired(Vec<RedoOffer>),
     /// The target lies on a line truncated past the home's retention.
     TruncatedBoundary,
 }

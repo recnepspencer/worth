@@ -178,7 +178,7 @@ fn undo_keeps_the_exact_future_across_publication_and_truncation() {
                     let snapshot = history.history().lines().expect("before viewer");
                     let observed = editor.branch_head().expect("rewound head");
                     let choices = history.history().futures(&observed).expect("choices");
-                    assert!(choices.contains(&MAIN), "in place");
+                    let main = choices.iter().find(|o| o.line() == MAIN).expect("in place");
                     assert!(matches!(
                         reader.history().bookmark(worth_query_host::BookmarkOp::Goto("saved")),
                         Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
@@ -196,7 +196,7 @@ fn undo_keeps_the_exact_future_across_publication_and_truncation() {
                     let redone = if rng.chance(1, 2) {
                         history.history().redo(&observed)
                     } else {
-                        peer.history().redo_line(&observed, MAIN)
+                        peer.history().redo_to(main)
                     };
                     assert_eq!(position(redone.expect("redo")), (MAIN, future));
                     let returned = history
@@ -217,6 +217,64 @@ fn undo_keeps_the_exact_future_across_publication_and_truncation() {
                 .bookmark(worth_query_host::BookmarkOp::Remove("saved"))
                 .expect("remove via pin");
             assert!(history.history().bookmarks().expect("empty").is_empty());
+        },
+    );
+}
+
+#[test]
+fn redo_selection_checks_the_offered_head_after_a_racing_edit() {
+    run_matrix(
+        &Matrix::new("redo_selection", 4, 3),
+        |seed, steps, trace| {
+            let mut rng = Rng::new(seed);
+            let (home, clock) = home_keeping(3);
+            let ids = setup(&home);
+            let session = home.session(ids.editor).expect("editor");
+            let history = session.history();
+            edit(&session, 1);
+            history
+                .undo(&session.branch_head().expect("edited"))
+                .expect("undo");
+            let from = session.branch_head().expect("rewound");
+            let line = history.lines().expect("lines")[0].line();
+            let peer = Arc::new(home.session(ids.editor).expect("peer"));
+            peer.history().checkout(line).expect("keeper");
+            edit(&peer, 2);
+            let offer = || {
+                history
+                    .futures(&from)
+                    .expect("choices")
+                    .into_iter()
+                    .find(|o| o.line() == line)
+                    .expect("ahead")
+            };
+            let first = rng.index(3);
+            for step in 0..steps {
+                let reading = (first + step) % 3;
+                trace.op(step, format!("move target at clock reading {reading}"));
+                let shown = peer.branch_head().expect("offered position");
+                let delayed = offer();
+                let writer = peer.clone();
+                let (send, receive) = mpsc::channel();
+                clock.arm(reading, move || {
+                    send.send(edit(&writer, 3 + step as i64))
+                        .expect("report edit");
+                });
+                let result = history.redo_to(&delayed);
+                let moved = receive.try_recv().expect("peer edited during redo_to");
+                assert_ne!(moved, shown.head());
+                let error = result.expect_err("stale selection");
+                assert_eq!(error.code(), "REL_HEAD_MOVED");
+                assert_eq!(error.head_moved_branch(), Some(line));
+                assert_eq!(session.branch_head().expect("still on source"), from);
+
+                let head = peer.branch_head().expect("new position");
+                assert_eq!(
+                    history.redo_to(&offer()).expect("fresh selection"),
+                    HistoryStep::Selected { line, head }
+                );
+                history.checkout(MAIN).expect("return to source");
+            }
         },
     );
 }

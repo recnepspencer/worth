@@ -55,21 +55,27 @@ fn undos_pruning_at_once_on_two_branches_always_leave_a_line() {
 }
 
 /// Make the keeper a distinct future from the current redo tip.
-fn ahead(session: &Session<Cad>, line: BranchId) -> worth_query_host::BranchHead {
+fn ahead(session: &Session<Cad>, line: BranchId) -> worth_query_host::RedoOffer {
     let original = session.current_branch().unwrap();
     session.history().checkout(line).unwrap();
     edit(session, "further");
     session.history().checkout(original).unwrap();
-    session.branch_head().unwrap()
+    session
+        .history()
+        .futures(&session.branch_head().unwrap())
+        .unwrap()
+        .into_iter()
+        .find(|o| o.line() == line)
+        .unwrap()
 }
 
 fn step(
     session: &Session<Cad>,
     line: BranchId,
-    from: Option<worth_query_host::BranchHead>,
+    offer: Option<worth_query_host::RedoOffer>,
 ) -> Result<HistoryStep, Error> {
-    match from {
-        Some(from) => session.history().redo_line(&from, line),
+    match offer {
+        Some(offer) => session.history().redo_to(&offer),
         None => session.history().checkout(line),
     }
 }
@@ -184,6 +190,7 @@ fn a_line_a_session_stands_on_outlives_every_prune_until_it_leaves() {
         .undo(&tested.branch_head().unwrap())
         .unwrap();
     let line = tested.history().lines().unwrap()[0].line();
+    let offer = ahead(&tested, line);
     tested.history().checkout(line).unwrap();
     for round in 0..3 {
         edit(&racing, &format!("round {round}"));
@@ -201,6 +208,10 @@ fn a_line_a_session_stands_on_outlives_every_prune_until_it_leaves() {
         .unwrap();
     assert_eq!(
         tested.history().checkout(line).unwrap(),
+        HistoryStep::TruncatedBoundary
+    );
+    assert_eq!(
+        tested.history().redo_to(&offer).unwrap(),
         HistoryStep::TruncatedBoundary
     );
     assert_eq!(tested.history().lines().unwrap().len(), 1);

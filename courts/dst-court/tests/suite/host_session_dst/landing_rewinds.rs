@@ -212,12 +212,11 @@ fn rewinds(landing: Landing, count: usize, steps: &[(bool, bool, Since)]) {
                     .history()
                     .futures(&observed)
                     .expect("redo choices");
-                assert!(choices.contains(&MAIN), "in-place redo");
-                let redone = world
-                    .alice
-                    .history()
-                    .redo_line(&observed, MAIN)
-                    .expect("redo");
+                let main = choices
+                    .iter()
+                    .find(|o| o.line() == MAIN)
+                    .expect("in-place redo");
+                let redone = world.alice.history().redo_to(main).expect("redo");
                 assert_eq!(
                     world
                         .alice

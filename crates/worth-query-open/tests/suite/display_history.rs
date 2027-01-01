@@ -166,7 +166,15 @@ fn display(
 
 fn check_history(s: &Session<Sheet>, expected: BranchHead, redo: &[BranchId]) {
     assert_eq!(s.branch_head().unwrap(), expected);
-    assert_eq!(s.history().futures(&expected).unwrap(), redo);
+    assert_eq!(
+        s.history()
+            .futures(&expected)
+            .unwrap()
+            .iter()
+            .map(|o| o.line())
+            .collect::<Vec<_>>(),
+        redo
+    );
 }
 
 fn display_edit_then_undo(
@@ -223,7 +231,7 @@ fn display_misses_leave_the_authored_undo_and_redo_intact_across_reopen() {
     let pending = s.pin().unwrap();
     let original = pending.commit();
     let after_undo = s.branch_head().unwrap();
-    assert_eq!(s.history().futures(&after_undo).unwrap(), [line]);
+    check_history(&s, after_undo, &[line]);
     assert_eq!(display(&home, &pending, &faces, 10, 2), [0, 1, 2, 3, 4, 5]);
     // Both doors must use the retained edit even while the session shows the original.
     check_retained_edit(&edited, faces[0].0);
@@ -273,7 +281,7 @@ fn first_display_after_undo(path: &Path) -> Vec<u8> {
     let line = edited.branch();
     let after_undo = s.branch_head().unwrap();
     assert_eq!(after_undo.head(), pending.commit());
-    assert_eq!(s.history().futures(&after_undo).unwrap(), [line]);
+    check_history(&s, after_undo, &[line]);
     // Same scale and rows as the edit. Only the first face changed on undo.
     assert_eq!(display(&home, &pending, &faces, 10, 2), [0]);
     check_history(&s, after_undo, &[line]);
@@ -316,7 +324,7 @@ fn cold_display_and_redo(path: &Path, input: &mut dyn Read) {
         .collect();
     let pending = s.branch_head().unwrap();
     assert_eq!(pending.head(), original);
-    assert_eq!(s.history().futures(&pending).unwrap(), [line]);
+    check_history(&s, pending, &[line]);
     assert_eq!(
         worth_query_ops::OpsHome::new(&home)
             .memo_stats()
