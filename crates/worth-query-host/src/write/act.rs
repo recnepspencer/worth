@@ -12,19 +12,17 @@
 
 use std::{cell::OnceCell, sync::Arc};
 
-use worth_home::CommitOutcome;
+use worth_home::{CommitOutcome, RunBasis};
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::lowering::{ProgramScope, WorthAction};
 use worth_relational::{BranchHead, ReadView, Reader};
 
 use super::action::ActionRun;
-use super::preview::{self, Staging};
+use super::preview::Staging;
 use super::{keyed, Delivery, Draft, InstalledAction, PreparedAction, Request};
 
 use crate::home::{Core, Fenced};
 use crate::{Error, Shown};
-
-use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
 
 pub(super) type Write<'a, P, A, R, E> = &'a mut dyn FnMut(&mut Draft<'_, P, A>) -> Result<R, E>;
 
@@ -77,22 +75,22 @@ where
         request.proof,
         request.approved.map(|(plan, _)| plan),
         request.repeat,
+        preparation.is_some() || request.plan.reviewed_head().is_some(),
     )?;
     action.perform(staging, |action, staging| {
-        let (branch, reader) = target;
+        let (_, reader) = target;
         let prepared = OnceCell::new();
         let work = preparation.map(
             |Preparation { prepare, apply }| -> keyed::Preparation<'_, E> {
-                let (request, prepared) = (&request, &prepared);
+                let prepared = &prepared;
                 Box::new(move |head: BranchHead, view: ReadView| {
                     action.check_preparation(&view)?;
-                    request.check_preparation_head(head)?;
                     let posture = view.posture().map_err(Error::from)?.into();
                     let shown =
                         Shown::from_view(core, reader, head, Fenced { posture, view }, core.now()?);
                     let value = prepare(&shown)?;
                     prepared
-                        .set((*shown.head(), value, apply))
+                        .set((value, apply))
                         .map_err(|_| Error::release_unavailable())?;
                     Ok(())
                 })
@@ -101,10 +99,9 @@ where
         let needs_value = work.is_some();
         let mut write = |draft: &mut Draft<'_, P, A>| {
             let value = prepared.get();
-            let fence = value.map(|(head, _, _)| (action, head));
-            request.apply(draft, fence, |draft, input| {
+            request.apply(draft, |draft, input| {
                 let made = match value {
-                    Some((_, value, apply)) => apply(draft, input, value, resources)?,
+                    Some((value, apply)) => apply(draft, input, value, resources)?,
                     None if needs_value => return Err(Error::release_unavailable().into()),
                     None => A::apply(draft, input, resources)?,
                 };
@@ -112,25 +109,17 @@ where
                 Ok(made)
             })
         };
-        if let Some(retry) = request.repeat {
-            keyed::run(
-                core,
-                resources,
-                target,
-                (retry.key, retry.request, request.reviewed),
-                action,
-                &mut write,
-                work,
-                staging,
-            )
-        } else {
-            if let Some(work) = work {
-                let view = core.open_view(branch, reader, None)?.view;
-                let (head, _) = view.branch_head().map_err(Error::from)?;
-                work(head, view)?;
-            }
-            unkeyed(core, resources, target, action, &mut write, staging)
-        }
+        keyed::run(
+            core,
+            resources,
+            target,
+            request.plan.basis,
+            request.repeat.map(keyed::Replay::new),
+            action,
+            &mut write,
+            work,
+            staging,
+        )
     })
 }
 
@@ -165,47 +154,28 @@ pub(crate) fn act<
     write: Write<'_, P, A, R, E>,
     staging: Option<Staging<'_, R, T, E>>,
 ) -> Result<T, E> {
-    let action = ActionRun::admit(core, target, (A::ACTION, subject, intent), None, None, None)?;
+    let action = ActionRun::admit(
+        core,
+        target,
+        (A::ACTION, subject, intent),
+        None,
+        None,
+        None,
+        false,
+    )?;
     action.perform(staging, |action, staging| {
-        unkeyed(core, resources, target, action, write, staging)
+        keyed::run(
+            core,
+            resources,
+            target,
+            RunBasis::Latest,
+            None,
+            action,
+            write,
+            None,
+            staging,
+        )
     })
-}
-
-fn unkeyed<P: ProgramScope, A, R, T: From<(R, Option<Delivery>)>, E: From<Error>>(
-    core: &Arc<Core>,
-    resources: &P::Resources,
-    target: (BranchId, Reader),
-    action: &ActionRun<'_>,
-    write: Write<'_, P, A, R, E>,
-    staging: Option<&mut Staging<'_, R, T, E>>,
-) -> Result<T, E> {
-    if let Some(staging) = staging {
-        return preview::fresh(core, resources, target, action, write, staging);
-    }
-    let (branch, actor) = target;
-    for attempts in 1..=DEFAULT_RACE_RETRY_LIMIT {
-        let mut tx = core.open_tx(branch, actor)?;
-        let view = tx.view().map_err(Error::from)?;
-        let attempt_result = (|| -> Result<(R, bool, CommitOutcome), E> {
-            let answer = action.draft(core, (&mut tx, &view), resources, &mut *write)?;
-            let named = tx.names_head();
-            Ok((answer, named, core.rel.commit(tx)))
-        })();
-        let answer = match attempt_result {
-            Ok((_, false, CommitOutcome::ProvenNoEffect(ref error))) if error.is_lost_race() => {
-                continue
-            }
-            Ok((written, _, outcome)) => fresh(attempts, written, outcome)?.map_err(E::from),
-            Err(refused) => Err(refused),
-        };
-        return withheld(action.release_after(core, Some(&view), || Ok(answer))).map(T::from);
-    }
-    Err(
-        worth_query_runtime::error_from_inner(worth_query_runtime::ErrorInner::Contended {
-            attempts: DEFAULT_RACE_RETRY_LIMIT,
-        })
-        .into(),
-    )
 }
 
 /// Both immediate and inspected writes release a definitive result through

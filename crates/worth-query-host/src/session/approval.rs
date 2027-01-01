@@ -5,7 +5,7 @@ use crate::home::{ApprovalProposal, ApprovalReadiness};
 use crate::Error;
 use crate::Plan;
 use worth_authz::{Ability, ApprovalSubject};
-use worth_home::ApprovalProposal as RawProposal;
+use worth_home::{ApprovalProposal as RawProposal, RunBasis};
 use worth_id::{BranchMergePair, EntityId};
 use worth_merge::ApprovalDigest;
 use worth_query_decl::lowering::{Action, Declares, Latest, WorthAction};
@@ -37,7 +37,7 @@ impl<P: worth_query_decl::WorthProgram> super::SessionBranches<'_, P> {
             target,
             self.session.principal(),
             input,
-            None,
+            RunBasis::Latest,
         )?;
         let bound = self
             .core()
@@ -222,7 +222,7 @@ impl<P: worth_query_decl::lowering::ProgramScope, A: crate::InstalledAction<P, B
     PlanInput<P, A> for A
 {
     fn bind(self, session: &Session<P>) -> Result<Plan<A>, crate::Refused> {
-        session.review_plan(session.install_plan(self, None)?)
+        session.review_plan(session.install_plan(self, RunBasis::Latest)?)
     }
 }
 /// A key names either a reviewed head or an exact retry of a quorum request.
@@ -256,10 +256,12 @@ impl<
     fn bind(self, session: &Session<P>) -> Result<Plan<A>, crate::Refused> {
         let (basis, key, input) = self;
         match basis.bind() {
-            Basis::Reviewed(head) => Ok(session.install_plan(input, Some(head))?.keyed(key)),
+            Basis::Reviewed(head) => Ok(session
+                .install_plan(input, RunBasis::Reviewed(head))?
+                .keyed(key)),
             Basis::Retry(digest, context) => {
                 let mut plan = session
-                    .install_plan(input, None)?
+                    .install_plan(input, RunBasis::Latest)?
                     .keyed(key)
                     .receipt_context(context);
                 if plan.answered(&session.inner.core, session.reader(), digest)? {
@@ -280,7 +282,7 @@ impl<
         if head.reader() != session.reader() {
             return Err(Error::release_unavailable().into());
         }
-        Ok(session.install_plan(input, None)?.fence_query(*head))
+        session.install_plan(input, RunBasis::Query(*head))
     }
 }
 impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
@@ -297,18 +299,13 @@ impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     fn install_plan<A: crate::InstalledAction<P>>(
         &self,
         input: A,
-        reviewed: Option<crate::ReviewedHead>,
+        basis: RunBasis<crate::ReviewedHead>,
     ) -> Result<Plan<A>, crate::Refused> {
         let core = &self.inner.core;
         core.require_open()?;
         let branch = self.current_branch()?;
-        let plan = Plan::installed::<P>(
-            core.program.name(),
-            branch,
-            self.principal(),
-            input,
-            reviewed,
-        )?;
+        let plan =
+            Plan::installed::<P>(core.program.name(), branch, self.principal(), input, basis)?;
         Ok(plan)
     }
 

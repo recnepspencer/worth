@@ -257,7 +257,7 @@ impl<P: ProgramScope> Session<P> {
     }
 
     fn released<R>(&self, result: (R, Option<Delivery>)) -> R {
-        crate::write::record_delivery(self.publication.as_deref(), result)
+        crate::write::record_delivery(self.publication.as_deref(), result).0
     }
 
     /// Commit the action, deriving the key when it declares once_per.
@@ -273,7 +273,7 @@ impl<P: ProgramScope> Session<P> {
             self.current_branch()?,
             self.principal(),
             input,
-            None,
+            worth_home::RunBasis::Latest,
         )?;
         self.execute(&plan, None)
     }
@@ -292,7 +292,7 @@ impl<P: ProgramScope> Session<P> {
             self.current_branch()?,
             self.principal(),
             input,
-            None,
+            worth_home::RunBasis::Latest,
         )?
         .keyed(key);
         self.execute(&plan, None)
@@ -357,7 +357,13 @@ impl<P: ProgramScope> Session<P> {
     {
         let branch = self.current_branch()?;
         let resources = self.resources_ref()?;
-        let plan = Plan::bind(self.program().name(), branch, self.principal(), input, None)?;
+        let plan = Plan::bind(
+            self.program().name(),
+            branch,
+            self.principal(),
+            input,
+            worth_home::RunBasis::Latest,
+        )?;
         let (answer, delivery) = crate::write::act(
             &self.inner.core,
             resources,

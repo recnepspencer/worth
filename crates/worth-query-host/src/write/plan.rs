@@ -4,6 +4,7 @@ use crate::home::ApprovalProposal;
 use crate::query::QueryPage;
 use crate::{Error, ReviewedHead};
 use worth_authz::{FreshAuthProof, IntentDigest};
+use worth_home::RunBasis;
 use worth_id::{BranchId, EntityId};
 use worth_merge::ApprovalDigest;
 use worth_query_decl::lowering::{
@@ -53,11 +54,10 @@ pub struct Plan<A: WorthAction> {
     input_intent: IntentDigest,
     intent: IntentDigest,
     approval: Option<(ApprovalProposal, BoundAction)>,
-    reviewed: Option<ReviewedHead>,
+    pub(super) basis: RunBasis<ReviewedHead>,
     key: Option<Retry>,
     retry: RetryPolicy,
     receipt_context: Option<[u8; 32]>,
-    query_fence: Option<ReviewedHead>,
     precondition: Option<QueryCondition>,
     settlement_limit: Option<(worth_exec::ExecutionBudget, worth_exec::CancellationToken)>,
 }
@@ -72,11 +72,10 @@ impl<A: WorthAction> Clone for Plan<A> {
             input_intent: self.input_intent,
             intent: self.intent,
             approval: self.approval.clone(),
-            reviewed: self.reviewed,
+            basis: self.basis,
             key: self.key.clone(),
             retry: self.retry,
             receipt_context: self.receipt_context,
-            query_fence: self.query_fence,
             precondition: self.precondition.clone(),
             settlement_limit: self.settlement_limit.clone(),
         }
@@ -89,10 +88,16 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         branch: BranchId,
         actor: EntityId,
         input: A,
-        reviewed: Option<ReviewedHead>,
+        basis: RunBasis<ReviewedHead>,
     ) -> Result<Self, Error> {
         let subject = input.subject(actor);
         let slots = input.into_slots()?;
+        // Only a direct review signs the head. Query fences constrain a
+        // fresh attempt without changing the original intent or replay.
+        let reviewed = match basis {
+            RunBasis::Reviewed(head) => Some(head),
+            RunBasis::Latest | RunBasis::Query(_) => None,
+        };
         let intent = worth_query_runtime::plan_intent(
             program,
             A::ACTION,
@@ -109,11 +114,10 @@ impl<A: WorthAction + WorthRow> Plan<A> {
             input_intent: intent,
             intent,
             approval: None,
-            reviewed,
+            basis,
             key: None,
             retry: RetryPolicy::Fresh,
             receipt_context: None,
-            query_fence: None,
             precondition: None,
             settlement_limit: None,
         })
@@ -123,7 +127,7 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         branch: BranchId,
         actor: EntityId,
         input: A,
-        reviewed: Option<ReviewedHead>,
+        basis: RunBasis<ReviewedHead>,
     ) -> Result<Self, Error>
     where
         A: InstalledAction<P>,
@@ -135,7 +139,7 @@ impl<A: WorthAction + WorthRow> Plan<A> {
                 "missing declared once_per key",
             ));
         }
-        let mut plan = Self::bind(program, branch, actor, input, reviewed)?;
+        let mut plan = Self::bind(program, branch, actor, input, basis)?;
         if let Some(key) = key {
             plan.key = Some(key);
             plan.retry = RetryPolicy::OncePer;
@@ -151,7 +155,7 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         self.branch
     }
     pub fn reviewed_head(&self) -> Option<&ReviewedHead> {
-        self.reviewed.as_ref()
+        self.basis.head()
     }
     pub fn retry_policy(&self) -> RetryPolicy {
         self.retry
@@ -278,10 +282,6 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         self.precondition = Some(condition);
         self
     }
-    pub(crate) fn fence_query(mut self, head: ReviewedHead) -> Self {
-        self.query_fence = Some(head);
-        self
-    }
     pub(crate) fn resolve<'a>(
         &'a self,
         program: &str,
@@ -302,7 +302,7 @@ impl<A: WorthAction + WorthRow> Plan<A> {
             )
             .into());
         }
-        if let Some(head) = self.query_fence
+        if let RunBasis::Query(head) = self.basis
             && (head.reader() != reader || self.precondition.is_none())
         {
             return Err(worth_relational::Error::StalePlan(
@@ -327,7 +327,7 @@ impl<A: WorthAction + WorthRow> Plan<A> {
                     ],
                 )),
             };
-            if self.query_fence.is_some() {
+            if matches!(self.basis, RunBasis::Query(_)) {
                 let purpose = reader.purpose().map(|p| p.get().to_le_bytes());
                 key.raw = worth_id::derive(
                     worth_id::Domain::QueryReviewKey,
@@ -348,7 +348,6 @@ impl<A: WorthAction + WorthRow> Plan<A> {
             plan: self,
             subject: self.subject.into(),
             proof,
-            reviewed: self.reviewed.as_ref(),
             approved: self.approval.as_ref().map(|(p, b)| (p.inner(), *b)),
             repeat,
         })
@@ -359,7 +358,6 @@ pub(crate) struct Request<'a, A: WorthAction> {
     pub plan: &'a Plan<A>,
     pub subject: EntityId,
     pub proof: Option<&'a FreshAuthProof>,
-    pub reviewed: Option<&'a ReviewedHead>,
     pub approved: Option<(&'a worth_home::ApprovalProposal, BoundAction)>,
     pub repeat: Option<Repeat>,
 }
@@ -378,30 +376,10 @@ impl<A: WorthAction + WorthRow> Request<'_, A> {
         Ok(())
     }
 
-    // Keyed reviews pass their position to Home for receipt-first admission.
-    // Unkeyed reviews carry the position as a query fence instead.
-    pub(crate) fn check_preparation_head(
-        &self,
-        head: worth_relational::BranchHead,
-    ) -> Result<(), Error> {
-        if let Some(expected) = self.plan.query_fence
-            && *expected.position() != head
-        {
-            return Err(worth_relational::Error::HeadMoved {
-                branch: self.plan.branch,
-                heads: Some(Box::new((*expected.position(), head))),
-            }
-            .into());
-        }
-        Ok(())
-    }
-
-    /// Apply the same limits, head fences, query preconditions and canonical
-    /// decoding before ordinary, staged and prepared handlers.
+    /// Home has already fenced this attempt, including any preparation.
     pub(crate) fn apply<P: worth_query_decl::lowering::ProgramScope, E>(
         &self,
         draft: &mut super::Draft<'_, P, A>,
-        prepared: Option<(&super::ActionRun<'_>, &ReviewedHead)>,
         apply: impl FnOnce(&mut super::Draft<'_, P, A>, A) -> Result<A::Made, E>,
     ) -> Result<A::Made, E>
     where
@@ -410,19 +388,6 @@ impl<A: WorthAction + WorthRow> Request<'_, A> {
     {
         if let Some((budget, stop)) = &self.plan.settlement_limit {
             draft.limit_settlement_inner(*budget, stop.clone());
-        }
-        if let Some((action, _)) = prepared {
-            action.check_preparation(draft.inner.view)?;
-        }
-        if let Some(head) = prepared
-            .map(|(_, head)| head)
-            .or(self.plan.query_fence.as_ref())
-        {
-            draft
-                .inner
-                .tx
-                .expect_head(head.position())
-                .map_err(Error::from)?;
         }
         if let Some(guard) = self.plan.precondition.as_ref()
             && !(guard.0)(&mut draft.inner)?

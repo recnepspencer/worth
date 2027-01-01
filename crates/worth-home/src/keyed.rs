@@ -10,9 +10,9 @@ use std::{
 };
 use worth_id::{BranchId, Derivation, Domain, EntityId, SchemaAspectId, Stamp};
 use worth_relational::{
-    admit, expectation_digest, key_entities, Error, Expectation, KeyDecision, KeyedRunOp, Reader,
-    ReplayEffects, RetireKeyedRunsOp, RowKey, SystemCluster, Tx, DEFAULT_RACE_RETRY_LIMIT,
-    PRESENCE,
+    admit, expectation_digest, key_entities, ActAsPrincipalOp, CommitOp, Error, Expectation,
+    GatePass, KeyDecision, KeyedRunOp, Reader, ReplayEffects, RetireKeyedRunsOp, RowKey,
+    SystemCluster, Tx, DEFAULT_RACE_RETRY_LIMIT, PRESENCE,
 };
 use worth_value::{Timestamp, Value};
 
@@ -20,20 +20,47 @@ use worth_value::{Timestamp, Value};
 type Preparation<'a, E> =
     Box<dyn FnOnce(worth_relational::BranchHead, worth_relational::ReadView) -> Result<(), E> + 'a>;
 
-/// One keyed request: who runs it, under which key, the caller's digest of its payload, when the
-/// caller first issued it, and the preconditions it states. Everything a retry is compared on is
-/// here, so a replay or a conflict is decided without running the action.
+/// A direct review binds the position into the request and scopes the key
+/// to its reader. A query review only fences a miss: its key is already scoped.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RunBasis<H> {
+    Latest,
+    Reviewed(H),
+    Query(H),
+}
+impl<H> RunBasis<H> {
+    pub fn head(&self) -> Option<&H> {
+        match self {
+            Self::Latest => None,
+            Self::Reviewed(head) | Self::Query(head) => Some(head),
+        }
+    }
+    pub fn map<T>(self, f: impl FnOnce(H) -> T) -> RunBasis<T> {
+        match self {
+            Self::Latest => RunBasis::Latest,
+            Self::Reviewed(head) => RunBasis::Reviewed(f(head)),
+            Self::Query(head) => RunBasis::Query(f(head)),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Request {
+    key: [u8; 32],
+    digest: [u8; 32],
+    issued: Timestamp,
+}
+
+/// One principal's action, optionally bound to a durable request.
 #[derive(Clone, Debug, PartialEq)]
 pub struct KeyedRun {
     branch: BranchId,
     reader: Reader,
-    key: [u8; 32],
-    request: [u8; 32],
-    issued: Timestamp,
+    request: Option<Request>,
+    basis: RunBasis<worth_relational::BranchHead>,
     expectations: Vec<Expectation>,
     required: Option<(worth_authz::Ability, EntityId)>,
     staged: bool,
-    reviewed: Option<worth_relational::BranchHead>,
 }
 impl KeyedRun {
     /// The issue instant of a key that is never retired: it lies past every retention watermark.
@@ -46,22 +73,33 @@ impl KeyedRun {
         request: [u8; 32],
         issued: Timestamp,
     ) -> Self {
+        Self::action(
+            branch,
+            reader,
+            Some((key, request, issued)),
+            RunBasis::Latest,
+        )
+    }
+
+    pub fn action(
+        branch: BranchId,
+        reader: Reader,
+        request: Option<([u8; 32], [u8; 32], Timestamp)>,
+        basis: RunBasis<worth_relational::BranchHead>,
+    ) -> Self {
         Self {
             branch,
             reader,
-            key,
-            request,
-            issued,
+            request: request.map(|(key, digest, issued)| Request {
+                key,
+                digest,
+                issued,
+            }),
+            basis,
             expectations: Vec::new(),
             required: None,
             staged: false,
-            reviewed: None,
         }
-    }
-    /// The receipt binds the review even when the live head has since moved.
-    pub fn reviewed(mut self, head: worth_relational::BranchHead) -> Self {
-        self.reviewed = Some(head);
-        self
     }
     /// A typed action checks its declared right on the receipt snapshot too.
     pub fn requiring(mut self, right: Option<(worth_authz::Ability, EntityId)>) -> Self {
@@ -193,11 +231,12 @@ fn run_key(branch: BranchId, key: [u8; 32], reviewed_by: Option<Reader>) -> RowK
 
 /// The digest a receipt binds: the principal, the caller's request digest
 /// and every precondition the run states.
-fn bound(run: &KeyedRun) -> Result<[u8; 32], Error> {
-    let request = run
-        .reviewed
-        .map_or(run.request, |head| head.bind_request(run.request));
-    binding(run.reader.principal(), request, &run.expectations)
+fn bound(run: &KeyedRun, request: Request) -> Result<[u8; 32], Error> {
+    let digest = match run.basis {
+        RunBasis::Reviewed(head) => head.bind_request(request.digest),
+        RunBasis::Latest | RunBasis::Query(_) => request.digest,
+    };
+    binding(run.reader.principal(), digest, &run.expectations)
 }
 fn binding(
     principal: EntityId,
@@ -228,10 +267,12 @@ impl Home {
         let mut tx = self.begin_tx(&pass, branch, Some(reader))?;
         let principal = reader.principal();
         let decision = tx.decide_key(
-            run_key(branch, key, None),
+            Some((
+                run_key(branch, key, None),
+                issued,
+                binding(principal, request, &[])?,
+            )),
             principal,
-            issued,
-            binding(principal, request, &[])?,
             required,
             None,
         )?;
@@ -248,36 +289,44 @@ impl Home {
         prepare: Option<Preparation<'_, E>>,
         mut action: impl FnMut(&mut Tx, &mut Vec<u8>) -> Result<R, E>,
     ) -> Result<KeyedOutcome<R>, E> {
-        self.run_keyed(run, prepare, &mut action)
+        // Admit before claiming. Ordinary writes keep their own lifecycle
+        // operation, including through settlement and publication.
+        if run.request.is_some() {
+            let pass = admit::<KeyedRunOp>(&self.shared.admission)?;
+            self.run_keyed(&pass, run, prepare, &mut action)
+        } else {
+            let pass = admit::<ActAsPrincipalOp>(&self.shared.admission)?;
+            self.run_keyed(&pass, run, prepare, &mut action)
+        }
     }
-    fn run_keyed<R, E: From<Error>>(
+    fn run_keyed<Op: CommitOp, R, E: From<Error>>(
         &self,
+        pass: &GatePass<Op>,
         run: KeyedRun,
         prepare: Option<Preparation<'_, E>>,
         action: &mut dyn FnMut(&mut Tx, &mut Vec<u8>) -> Result<R, E>,
     ) -> Result<KeyedOutcome<R>, E> {
-        // Admitted before the key is claimed: a closing home answers
-        // `HomeClosed`, never `InFlight`, and claims nothing.
-        let pass = admit::<KeyedRunOp>(&self.shared.admission)?;
-        let key = run_key(run.branch, run.key, run.reviewed.map(|_| run.reader));
-        let Some(hold) = self.shared.keyed.claim(key)? else {
-            return Ok(KeyedOutcome::InFlight);
-        };
-        let digest = bound(&run)?;
-        let decide = |tx: &mut Tx, head| {
-            tx.decide_key(
-                key,
-                run.reader.principal(),
-                run.issued,
-                digest,
-                run.required,
-                head,
+        let principal = run.reader.principal();
+        let (receipt, hold) = if let Some(request) = run.request {
+            let scope = matches!(run.basis, RunBasis::Reviewed(_)).then_some(run.reader);
+            let key = run_key(run.branch, request.key, scope);
+            let Some(hold) = self.shared.keyed.claim(key)? else {
+                return Ok(KeyedOutcome::InFlight);
+            };
+            (
+                Some((key, request.issued, bound(&run, request)?)),
+                Some(hold),
             )
-            .map(KeyedOutcome::decided)
+        } else {
+            (None, None)
         };
-        let mut fence = run.reviewed;
+        let decide = |tx: &mut Tx, head| {
+            tx.decide_key(receipt, principal, run.required, head)
+                .map(KeyedOutcome::decided)
+        };
+        let mut fence = run.basis.head().copied();
         if let Some(prepare) = prepare {
-            let mut tx = self.begin_tx(&pass, run.branch, Some(run.reader))?;
+            let mut tx = self.begin_tx(pass, run.branch, Some(run.reader))?;
             if let Some(answer) = decide(&mut tx, fence)? {
                 return Ok(answer);
             }
@@ -289,7 +338,7 @@ impl Home {
             fence = Some(head);
         }
         for _ in 0..DEFAULT_RACE_RETRY_LIMIT {
-            let mut tx = self.begin_tx(&pass, run.branch, Some(run.reader))?;
+            let mut tx = self.begin_tx(pass, run.branch, Some(run.reader))?;
             if let Some(answer) = decide(&mut tx, fence)? {
                 return Ok(answer);
             }
@@ -297,14 +346,16 @@ impl Home {
             let mut made = Vec::new();
             let answer = action(&mut tx, &mut made)?;
             // The commit's application records the effects it sends.
-            tx.record_keyed_receipt(key, run.reader.principal(), run.issued, digest, made)?;
+            if let Some((key, issued, digest)) = receipt {
+                tx.record_keyed_receipt(key, principal, issued, digest, made)?;
+            }
             if run.staged {
-                let preview = self.preview_action(&pass, tx, Some(hold))?;
+                let preview = self.preview_action(pass, tx, hold)?;
                 let staged = Landed::Staged(Box::new(preview));
                 return Ok(KeyedOutcome::Executed(answer, staged));
             }
             let named = tx.names_head();
-            match self.commit_checked(&pass, tx, super::publish::group::FenceCheck::Ordinary) {
+            match self.commit_checked(pass, tx, super::publish::group::FenceCheck::Ordinary) {
                 CommitOutcome::Committed(receipt) => {
                     return Ok(KeyedOutcome::Executed(answer, Landed::Published(receipt)))
                 }
@@ -382,7 +433,7 @@ impl SignedClaim {
         let key = run_key(branch, ticket, None);
         let issued = worth_relational::NEVER_RETIRED;
         if !matches!(
-            tx.decide_key(key, principal, issued, binding, None, None)?,
+            tx.decide_key(Some((key, issued, binding)), principal, None, None)?,
             KeyDecision::Run
         ) {
             return Err(Error::ActionPlanSpent);
@@ -441,10 +492,12 @@ impl Home {
         let mut tx = self.begin_tx(&pass, branch, Some(principal.into()))?;
         Ok(
             match tx.decide_key(
-                run_key(branch, key, None),
+                Some((
+                    run_key(branch, key, None),
+                    worth_relational::NEVER_RETIRED,
+                    bound,
+                )),
                 principal,
-                worth_relational::NEVER_RETIRED,
-                bound,
                 None,
                 None,
             )? {

@@ -16,6 +16,14 @@ use worth_query_decl::lowering::ActionDecl;
 use worth_relational::{ReadView, Reader, StepUp, Tx};
 use worth_value::Timestamp;
 
+/// A signed candidate is drafted before voting. Its ability must be
+/// checked before calling the handler, but no approval can be spent yet.
+#[derive(Clone, Copy)]
+pub(crate) enum DraftAuthority<'a> {
+    Admitted(&'a ActionRun<'a>),
+    SignedCandidate(ActionDecl, EntityId),
+}
+
 /// An admitted action about to run.
 pub(crate) struct ActionRun<'a> {
     proof: Option<&'a FreshAuthProof>,
@@ -37,6 +45,7 @@ impl<'a> ActionRun<'a> {
         proof: Option<&'a FreshAuthProof>,
         approved: Option<&'a worth_home::ApprovalProposal>,
         keyed: Option<Repeat>,
+        needs_entry: bool,
     ) -> Result<Self, Error> {
         core.require_open()?;
         if let Some(rule) = decl.approval_rule()
@@ -67,6 +76,7 @@ impl<'a> ActionRun<'a> {
             view: None,
         };
         if keyed.is_none()
+            && !needs_entry
             && decl.required_ability().is_none()
             && decl.fresh_auth_policy().is_none()
         {
@@ -199,29 +209,41 @@ impl<'a> ActionRun<'a> {
             (None, _) | (Some(_), None) => Ok(None),
         }
     }
+    pub(super) fn has_view(&self) -> bool {
+        self.view.is_some()
+    }
     pub(super) fn into_view(self) -> Option<ReadView> {
         self.view
     }
-    /// Drafts the admitted action in `tx`, one attempt: `write` runs judged through `view`, the
-    /// transaction's own, and the commit it drafts is fenced and noted.
-    pub(super) fn draft<P: worth_query_decl::lowering::ProgramScope, A, R, E: From<Error>>(
-        &self,
+    /// Bind, confine and account for a single draft on the supplied view.
+    pub(crate) fn draft<P: worth_query_decl::lowering::ProgramScope, A, R, E: From<Error>>(
+        authority: DraftAuthority<'_>,
         core: &Arc<Core>,
         (tx, view): (&mut Tx, &ReadView),
         resources: &P::Resources,
         write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<R, E>,
     ) -> Result<R, E> {
         let principal = view.audience().principal();
-        self.seal(core, tx, view)?;
-        tx.bind_action_subject(self.subject).map_err(Error::from)?;
-        let (answer, log) =
-            super::write_in(core, (&mut *tx, view), Some(&self.decl), resources, write)?;
-        self.fence(tx, principal)?;
+        let (decl, subject) = match authority {
+            DraftAuthority::Admitted(run) => {
+                run.seal(core, tx, view)?;
+                (run.decl, run.subject)
+            }
+            DraftAuthority::SignedCandidate(decl, subject) => {
+                Self::require_ability(tx, &decl, subject, None)?;
+                (decl, subject)
+            }
+        };
+        tx.bind_action_subject(subject).map_err(Error::from)?;
+        let (answer, log) = super::write_in(core, (&mut *tx, view), Some(&decl), resources, write)?;
+        if let DraftAuthority::Admitted(run) = authority {
+            run.fence(tx, principal)?;
+        }
         super::note(core, tx, principal, log.summary).map_err(Error::from)?;
         Ok(answer)
     }
     /// Seal approvals against the committed subject before any caller writes.
-    pub(super) fn seal(&self, core: &Arc<Core>, tx: &mut Tx, view: &ReadView) -> Result<(), Error> {
+    fn seal(&self, core: &Arc<Core>, tx: &mut Tx, view: &ReadView) -> Result<(), Error> {
         // A receipt-only plan never authorizes a new attempt, even if the
         // key retired or a transport changed its context since the probe.
         if self.decl.approval_rule().is_some() && self.approved.is_none() {
@@ -260,17 +282,30 @@ impl<'a> ActionRun<'a> {
         }
         Ok(())
     }
+    /// Candidate planning withholds a denial until the joint review is authorized.
+    fn require_ability(
+        tx: &mut Tx,
+        decl: &ActionDecl,
+        subject: EntityId,
+        disclose_to: Option<EntityId>,
+    ) -> Result<(), Error> {
+        if let Some(ability) = decl.required_ability() {
+            if !tx.permits(ability, subject)? {
+                let principal = disclose_to.ok_or_else(Error::release_unavailable)?;
+                Self::decide(decl, subject, false, principal)?;
+            }
+            tx.require(ability, subject);
+        }
+        Ok(())
+    }
+
     /// Fences the admitted action into `tx`: decides its required ability on its subject again
     /// through the transaction's tracked facts, and requires it of the commit's seal, so a
     /// revocation landing since admission, or a grant lapsing before the seal, refuses the
     /// commit; and spends the admitted proof, so it is spent exactly when the action commits; a
     /// proof spent meanwhile refuses as missing.
     pub(crate) fn fence(&self, tx: &mut Tx, principal: EntityId) -> Result<(), Error> {
-        if let Some(ability) = self.decl.required_ability() {
-            let permitted = tx.permits(ability, self.subject)?;
-            Self::decide(&self.decl, self.subject, permitted, principal)?;
-            tx.require(ability, self.subject);
-        }
+        Self::require_ability(tx, &self.decl, self.subject, Some(principal))?;
         if self.approved.is_some() {
             return Ok(());
         }

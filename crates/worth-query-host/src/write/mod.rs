@@ -47,7 +47,7 @@ use worth_query_decl::lowering::{ActionDecl, ProgramScope};
 
 pub(crate) use account::note;
 pub(crate) use act::{act, run_plan, Preparation};
-pub(crate) use action::{sends_effects, ActionRun};
+pub(crate) use action::{sends_effects, ActionRun, DraftAuthority};
 pub use draft::Draft;
 pub(crate) use draft::DraftCore;
 pub use installed::{
@@ -177,15 +177,17 @@ pub(crate) struct DeliverySlot {
 pub(crate) fn record_delivery<R>(
     slot: Option<&DeliverySlot>,
     (made, delivery): (R, Option<Delivery>),
-) -> R {
-    if let (Some(slot), Some(delivery)) = (slot, delivery) {
-        if let Delivery::Published(receipt) = &delivery {
-            if !receipt.changed() {
-                return made;
-            }
+) -> (R, Option<Delivery>) {
+    if let Some(Delivery::Published(receipt)) = &delivery {
+        if !receipt.changed() {
+            return (made, None);
+        }
+        if let Some(slot) = slot {
             slot.published.get_or_init(|| receipt.clone());
         }
-        drop(slot.first.set(delivery));
     }
-    made
+    if let (Some(slot), Some(value)) = (slot, &delivery) {
+        slot.first.get_or_init(|| value.clone());
+    }
+    (made, delivery)
 }

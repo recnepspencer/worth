@@ -35,6 +35,14 @@ pub fn create(
     })
 }
 
+#[action(name = "files.review_edit", writes(Document), basis = reviewed)]
+pub fn review_edit(
+    d: &mut Draft<'_, Files, ReviewEdit>,
+    doc: EntityRef<Document>,
+) -> Result<(), Error> {
+    d.set(doc, Document::REVISION, 1)
+}
+
 pub struct Offset(u64);
 
 #[action(name = "files.upload", writes(Document), effect = external, subject = doc,
@@ -149,7 +157,7 @@ worth_program! {
     pub struct Files;
     name: "files",
     resources: [Offset],
-    declare: [Document, Create, Upload, Review, Vote, Verify, OpsEffect, Documents, Doubled, ReviewRevise, ReviewUpload, Revise],
+    declare: [Document, Create, Upload, Review, Vote, Verify, OpsEffect, Documents, Doubled, ReviewEdit, ReviewRevise, ReviewUpload, Revise],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

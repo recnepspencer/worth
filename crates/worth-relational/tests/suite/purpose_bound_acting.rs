@@ -203,10 +203,8 @@ fn purpose_bound_custom_ability_refuses_keyed_receipt_replay() {
     let audience = Audience::new(ACTOR, MAIN, AT).with_purpose(Some(PURPOSE));
     let mut tx = world.begin(&head, Some(audience), 2);
     let refused = tx.decide_key(
-        key,
+        Some((key, NEVER_RETIRED, digest)),
         ACTOR,
-        NEVER_RETIRED,
-        digest,
         Some((APPROVE, entity)),
         None,
     );

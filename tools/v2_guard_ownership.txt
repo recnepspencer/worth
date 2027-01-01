@@ -225,7 +225,7 @@ crates/worth-query-host/src/write/act.rs write::act::fresh CommitOutcome::Commit
 crates/worth-query-host/src/write/keyed.rs reference IdempotencyKey KeyedOutcome KeyedRun
 crates/worth-query-host/src/write/keyed.rs write::keyed::IdempotencyKey IdempotencyKey
 crates/worth-query-host/src/write/keyed.rs write::keyed::IdempotencyKey::issued KeyedRun
-crates/worth-query-host/src/write/keyed.rs write::keyed::run IdempotencyKey KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedRun run_with_key
+crates/worth-query-host/src/write/keyed.rs write::keyed::run KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedRun run_with_key
 crates/worth-query-host/src/write/leases.rs write::leases::Draft::acquire_lease acquire_lease acquire_lease
 crates/worth-query-host/src/write/leases.rs write::leases::Draft::release_lease release_lease release_lease
 crates/worth-query-host/src/write/leases.rs write::leases::Draft::renew_lease renew_lease renew_lease
@@ -236,7 +236,6 @@ crates/worth-query-host/src/write/outcome.rs reference IdempotencyKey
 crates/worth-query-host/src/write/outcome.rs write::outcome::Repeat IdempotencyKey
 crates/worth-query-host/src/write/plan.rs write::plan::Plan::keyed IdempotencyKey
 crates/worth-query-host/src/write/plan.rs write::plan::Plan::resolve IdempotencyKey
-crates/worth-query-host/src/write/plan.rs write::plan::Request::apply expect_head
 crates/worth-query-host/src/write/plan.rs write::plan::Retry IdempotencyKey
 crates/worth-query-open/src/lib.rs reference EffectRetry
 crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::ReadHead::lease LeaseState

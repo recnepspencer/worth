@@ -136,3 +136,28 @@ fn a_cold_retry_replays_without_staging_a_replacement_ticket(
     assert_eq!(s.pin()?.view(row)?.value, 99);
     Ok(())
 }
+
+#[test]
+fn a_deferred_edit_returns_the_position_for_the_next_history_step(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let home = open(&RamDisk::new())?;
+    let s = home.session(home.enroll("editor", Editor)?)?;
+    let row = s.act(Case::insert(NewCase {
+        value: 7,
+        drawing: None,
+    }))?;
+    let basis = s.review_position()?;
+    let plan = s.plan((&basis, IdempotencyKey::unbounded([18; 32]), Revise { row }))?;
+    let (_, pending): (_, ProposedWorld<Model>) = s.with((&plan, None))?.settled()?;
+    assert_eq!(pending.inspect(|world| Ok(world.view(row)?.value))?, 99);
+    assert_eq!(s.branch_head()?, *basis.position());
+
+    let ((), Some(Delivery::Published(published))) = pending.publish_observed()? else {
+        return Err("missing deferred publication".into());
+    };
+    let head = published.head().ok_or("missing branch position")?;
+    assert_eq!(head, s.branch_head()?);
+    s.history().undo(&head)?;
+    assert_eq!(s.pin()?.view(row)?.value, 7);
+    Ok(())
+}

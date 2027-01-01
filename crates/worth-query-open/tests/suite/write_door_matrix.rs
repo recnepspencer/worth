@@ -489,3 +489,114 @@ fn abandoned_preparation_and_interrupted_settlement_release_the_claim() {
         .publish()
         .unwrap();
 }
+
+#[test]
+fn deferred_publication_returns_its_own_receipt() {
+    for case in cases() {
+        let (home, s, doc) = setup(&RamDisk::new());
+        let head = s.review_position().unwrap();
+        let plan = case.plan(&s, doc, &head, 3, KEY);
+        let (proposal, delivery) = s
+            .observe_delivery(|s| plan.stage(s, |shown| stage(s, shown, doc)))
+            .unwrap();
+        let (_, pending) = proposal.settled().unwrap();
+        assert!(delivery.is_none());
+        let (made, delivery) = pending.publish_observed().unwrap();
+        assert_eq!(made, doc);
+        let current = s.branch_head().unwrap();
+        assert_ne!(current, *head.position());
+        let Some(Delivery::Published(receipt)) = delivery else {
+            panic!("publish moved the head to {current:?} but returned no receipt for {case:?}")
+        };
+        assert_eq!(receipt.head(), Some(current));
+        let ops = OpsHome::new(&home);
+        assert_eq!(receipt.stamp().epoch(), ops.recovery_epoch());
+        assert_eq!(receipt.stamp().seq().get(), ops.fence_tail().unwrap());
+    }
+}
+
+#[test]
+fn revoked_entry_hides_a_moved_head_for_reviews_without_a_required_ability() {
+    use super::prepared_replay::ReviewEdit;
+    let (home, s, doc) = setup(&RamDisk::new());
+    let head = s.review_position().unwrap();
+    let plan = s
+        .plan((&head, ReviewEdit { doc }))
+        .unwrap()
+        .require_query(condition(0));
+    move_head(&s, false);
+    revoke(&home, GrantTarget::Branch(MAIN), b"owner@main");
+    // Keep Commit so a missing write grant cannot mask an entry leak.
+    let blind = worth_query_host::Grant::allow(
+        worth_query_host::grant_named(b"commit-only"),
+        s.principal(),
+        worth_query_decl::Rights::of(&[Ability::Commit]),
+        GrantTarget::Branch(MAIN),
+    );
+    home.govern(|tx| tx.grant(&blind)).unwrap();
+    let immediate = s.execute(&plan, None).unwrap_err();
+    let staged = s.with((&plan, None)).err().unwrap();
+    for err in [&immediate, &staged] {
+        assert_eq!(
+            err.category(),
+            ErrorKind::Unauthorized,
+            "execute {immediate:?}, with {staged:?}"
+        );
+        assert!(err.moved_heads().is_none());
+    }
+}
+
+#[test]
+fn both_reviewed_receipt_addresses_survive_cold_reopen() {
+    use worth_id::{Derivation, Domain};
+    use worth_query_runtime::RuntimeHome;
+    use worth_relational::{key_entities, RowKey, SystemCluster, PRESENCE};
+
+    for query in [false, true] {
+        let disk = RamDisk::new();
+        let (home, s, doc) = setup(&disk);
+        let who = s.principal();
+        let head = s.review_position().unwrap();
+        let plan = |s: &Session<Files>| {
+            let input = ReviewRevise { doc, number: 3 };
+            if query {
+                s.plan((&head, input))
+                    .unwrap()
+                    .require_query(condition(0))
+                    .keyed(KEY)
+            } else {
+                s.plan((&head, KEY, input)).unwrap()
+            }
+        };
+        let (_, published) = s
+            .observe_publication(|s| s.execute(&plan(s), None))
+            .unwrap();
+        let stamp = published.unwrap().stamp();
+        drop(s);
+        drop(home);
+        disk.crash();
+        let home = open(&disk);
+        let s = home.session(who).unwrap();
+
+        // Persisted address layouts on 1b0b76c5. Looking up the actual row
+        // catches a coordinated change to both the writer and the replay path.
+        let principal = who.to_le_bytes();
+        let branch = Derivation::new(Domain::KeyedRun).fixed(&MAIN.get().to_le_bytes());
+        let digest = if query {
+            let raw = worth_id::derive(Domain::QueryReviewKey, &[&[42; 32], &principal, &[]]);
+            branch.fixed(&raw)
+        } else {
+            branch.fixed(&[42; 32]).fixed(&principal)
+        }
+        .finish();
+        let (entity, item) = key_entities(digest);
+        let address = RowKey::system(SystemCluster::KeyedRuns, entity, PRESENCE).with_item(item);
+        let tx = home.runtime_core().open_tx(MAIN, who.into()).unwrap();
+        let row = tx.opening_root().home_rows.get(&address).unwrap().unwrap();
+        assert_eq!(row.stamp(), stamp);
+        drop(tx);
+        let (answer, delivery) = s.observe_delivery(|s| s.execute(&plan(s), None)).unwrap();
+        assert_eq!(answer, doc);
+        assert!(matches!(delivery, Some(Delivery::Replayed(r)) if r.stamp() == stamp));
+    }
+}

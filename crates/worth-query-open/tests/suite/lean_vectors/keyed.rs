@@ -82,7 +82,7 @@ fn acted(
 }
 
 /// The same run settled as a preview, then published.
-fn staged(
+fn staged<const OBSERVED: bool>(
     session: &Session<Ops>,
     run: Option<worth_query_host::IdempotencyKey>,
     _subject: EntityId,
@@ -93,6 +93,11 @@ fn staged(
         .with((&session.plan(request)?.keyed(run.unwrap()), None))
         .and_then(|proposal| proposal.inspect(|_, _| Ok(())))?;
     match prepared {
+        Proposal::Settled((), staged) if OBSERVED => {
+            let (made, delivery) = staged.publish_observed()?;
+            assert!(matches!(delivery, Some(Delivery::Published(_))));
+            Ok(made)
+        }
         Proposal::Settled((), staged) => staged.publish(),
         Proposal::Answered(acted) => Ok(acted),
     }
@@ -149,7 +154,13 @@ fn staged_prepared(
 }
 
 /// Every door the model's `run` stands for.
-const DOORS: [Door; 4] = [acted, staged, prepared, staged_prepared];
+const DOORS: [Door; 5] = [
+    acted,
+    staged::<false>,
+    staged::<true>,
+    prepared,
+    staged_prepared,
+];
 
 /// Runs the Lean `Op` script `name` through `door` of a real ops home:
 /// `.run p k req n true` is a keyed `Notify` run sending `n` effects as
