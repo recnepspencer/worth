@@ -415,10 +415,12 @@ class SourceChecks(Findings):
                         self.error(self.rel(case), "Tier-1 tests live in tests/suite.rs")
                     elif case.suffix == ".stderr":
                         text = case.read_text(encoding="utf-8")
-                        if (len(text.splitlines()) > 8 or text.count(": error") != 1
-                                or any(noise in text for noise in ("_, _, _", "__", "JobRun"))
-                                or re.search(r"(?:FieldRef|WritesField|WritableField|GroupField)<[^>]*\b[0-9]+\s*>", text)):
-                            self.error(self.rel(case), "expected one named field diagnostic in at most eight lines")
+                        if (len(text.splitlines()) > 28
+                                or len(re.findall(r"^error(?:\[E\d+\])?:", text, re.MULTILINE)) != 1
+                                or f"--> {self.rel(case.with_suffix('.rs'))}:" not in text
+                                or any(noise in text for noise in ("_, _, _", "__", "JobRun", "Assignment<"))
+                                or re.search(r"(?:FieldRef|WritesField|WritableField|GroupField)<(?:[^>]*,)?\s*\d+\s*[,>]", text)):
+                            self.error(self.rel(case), "expected one human-readable rustc error in at most 28 lines")
                 continue
             if path.name not in ("suite.rs", "suite"):
                 self.error(self.rel(path), "only tests/suite.rs and tests/suite/ are allowed")

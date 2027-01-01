@@ -210,26 +210,13 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     pub fn set<E: WorthEntity, T: FieldType>(
         &mut self,
         id: EntityRef<E>,
-        field: impl super::tx::Assignment<P, A, E, T>,
-        value: T,
-    ) -> Result<(), Error> {
-        field.assign(self, id, value)
-    }
-
-    pub(super) fn assign_field<E: WorthEntity + WritableField<I, A>, T: FieldType, I>(
-        &mut self,
-        id: EntityRef<E>,
-        field: FieldRef<E, T, I>,
+        field: FieldRef<E, T, impl Settable<E, A>>,
         value: T,
     ) -> Result<(), Error>
     where
         P: Declares<Entity, E>,
-        A: WritesField<E, I>,
     {
-        if self.inner.core.lowered.home(E::ROW_NAME).is_ok() {
-            return self.inner.set_home::<E, T, I>(id, field, value);
-        }
-        self.inner.field_stage().set::<E, T, I>(id, field, value)
+        Settable::assign(self, id, field, value)
     }
 
     /// Adds `delta` to counter `field` of row `id`. Concurrent additions on
@@ -313,3 +300,32 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
 }
 
 mod mutation;
+
+/// Check the marker on the supplied handle after argument inference.
+/// Binding the marker directly can infer the only allowed field instead.
+// v2-guard: law-trait
+pub trait Settable<E: WorthEntity, A>: Sized {
+    fn assign<P: ProgramScope + Declares<Entity, E>, T: FieldType>(
+        draft: &mut Draft<'_, P, A>,
+        id: EntityRef<E>,
+        field: FieldRef<E, T, Self>,
+        value: T,
+    ) -> Result<(), Error>;
+}
+impl<E, A, I> Settable<E, A> for I
+where
+    A: WritesField<E, I>,
+    E: WorthEntity + WritableField<I, A>,
+{
+    fn assign<P: ProgramScope + Declares<Entity, E>, T: FieldType>(
+        draft: &mut Draft<'_, P, A>,
+        id: EntityRef<E>,
+        field: FieldRef<E, T, Self>,
+        value: T,
+    ) -> Result<(), Error> {
+        if draft.inner.core.lowered.home(E::ROW_NAME).is_ok() {
+            return draft.inner.set_home(id, field, value);
+        }
+        draft.inner.field_stage().set(id, field, value)
+    }
+}

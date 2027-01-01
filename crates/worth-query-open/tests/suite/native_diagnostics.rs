@@ -1,9 +1,8 @@
-//! Snapshot complete rustc short-format diagnostics in one check-only build.
-//! Keep the legacy multi-error trybuild cases in suite/ui at full verbosity.
+//! Snapshot every line of rustc's default human diagnostics, including help and notes.
 use std::{collections::BTreeSet, fmt::Write, fs, path::Path, process::Command};
 
 #[test]
-fn native_declaration_errors_are_single_short_and_named() {
+fn native_declaration_errors_are_single_and_named() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let ui = root.join("tests/ui");
     let target = std::env::current_exe().unwrap();
@@ -12,7 +11,9 @@ fn native_declaration_errors_are_single_short_and_named() {
     // A concurrent build in the checkout must not consume the UI timeout.
     let project = target.join("tests/native-ui");
     fs::create_dir_all(&project).unwrap();
-    let mut manifest=String::from("[workspace]\n[package]\nname=\"native-ui\"\nedition=\"2024\"\nversion=\"0.0.0\"\n[dependencies]\n");
+    let mut manifest = String::from(
+        "[workspace]\n[package]\nname=\"native-ui\"\nedition=\"2024\"\nversion=\"0.0.0\"\n[dependencies]\n",
+    );
     for name in ["worth-query-decl", "worth-query-host"] {
         writeln!(
             manifest,
@@ -47,35 +48,51 @@ fn native_declaration_errors_are_single_short_and_named() {
     }
     fs::write(project.join("Cargo.toml"), manifest).unwrap();
     fs::copy(root.join("../../Cargo.lock"), project.join("Cargo.lock")).unwrap();
-    let output = Command::new(env!("CARGO"))
-        .current_dir(&project)
-        .env("CARGO_TARGET_DIR", target.join("tests/trybuild"))
-        .args([
-            "check",
-            "--quiet",
-            "--offline",
-            "--bins",
-            "--keep-going",
-            "--color=never",
-            "--message-format=short",
-        ])
-        .output()
-        .unwrap();
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(!output.status.success());
+    let workspace = root.parent().unwrap().parent().unwrap();
+    // Cargo deduplicates explanations across bins. Give each input its full
+    // diagnostic while sharing the compiled dependencies across all cases.
     for path in cases {
-        let file = path.file_name().unwrap().to_str().unwrap();
-        let lines: Vec<_> = stderr
-            .lines()
-            .filter_map(|s| s.find(file).map(|at| &s[at..]))
-            .collect();
-        let actual = lines.join("\n");
-        assert_eq!(actual.matches(": error").count(), 1, "{file}\n{stderr}");
-        assert!(lines.len() <= 8, "{actual}");
-        assert!(
-            !actual.contains("_, _, _") && !actual.contains("__") && !actual.contains("JobRun"),
+        let bin = path.file_stem().unwrap().to_str().unwrap();
+        let output = Command::new(env!("CARGO"))
+            .current_dir(&project)
+            .env("CARGO_TARGET_DIR", target.join("tests/trybuild"))
+            .args([
+                "check",
+                "--quiet",
+                "--offline",
+                "--color=never",
+                "--message-format=human",
+                "--bin",
+                bin,
+            ])
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{bin} compiled");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        let footer = format!(
+            "error: could not compile `native-ui` (bin \"{bin}\") due to 1 previous error\n"
+        );
+        let actual = stderr
+            .strip_suffix(&footer)
+            .unwrap_or_else(|| panic!("{stderr}"))
+            .replace(&format!("{}/", workspace.display()), "");
+        let actual = actual.trim_end();
+        assert_eq!(
+            actual
+                .lines()
+                .filter(|line| line.starts_with("error"))
+                .count(),
+            1,
             "{actual}"
         );
+        assert!(
+            actual.contains(&format!("--> crates/worth-query-open/tests/ui/{bin}.rs:")),
+            "{actual}"
+        );
+        assert!(actual.lines().count() <= 28, "{actual}");
+        for noise in ["_, _, _", "__", "JobRun", "Assignment<"] {
+            assert!(!actual.contains(noise), "{actual}");
+        }
         for name in ["FieldRef<", "WritesField<", "WritableField<", "GroupField<"] {
             for suffix in actual.split(name).skip(1) {
                 let arguments = suffix.split('>').next().unwrap();

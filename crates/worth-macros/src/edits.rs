@@ -4,7 +4,7 @@ use crate::attr::{Attrs, Value};
 use crate::fields::{constant, Field};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use syn::{Error, Ident, Result, Visibility};
+use syn::{spanned::Spanned, Error, Ident, Result, Visibility};
 
 pub(crate) fn expand(
     row: &Ident,
@@ -79,6 +79,10 @@ pub(crate) fn expand(
             ("link", "Link", quote!(relate)),
             ("unlink", "Unlink", quote!(unrelate)),
         ] {
+            if attrs.has("identifiable") && edits.has(verb) {
+                return Err(Error::new(edits.get(verb)?.span(),
+                    format!("identifiable relations require an edge identity. Use a custom action instead of edits({verb})")));
+            }
             if !edits.flag(verb)? {
                 continue;
             }
@@ -98,6 +102,18 @@ pub(crate) fn expand(
         edits.finish("link, unlink")?;
     } else {
         let reference = quote!(::worth_query_decl::EntityRef<#row>);
+        if let Ok(insert) = edits.get("insert") {
+            if attrs.has("owned_by") {
+                return Err(Error::new(
+                    insert.span(),
+                    "owned_by rows need a parent. Use insert_owned instead of edits(insert)",
+                ));
+            }
+            if attrs.has("principal") {
+                return Err(Error::new(insert.span(),
+                    "principal rows need a registered identity. Use place_principal instead of edits(insert)"));
+            }
+        }
         if edits.flag("insert")? {
             let ty = if let Ok(new) = attrs.get("new") {
                 syn::parse_str(&new.str()?)?
@@ -142,11 +158,19 @@ pub(crate) fn expand(
             let mut defaults = Vec::new();
             let mut setters = Vec::new();
             let mut assignments = Vec::new();
+            let keys = match attrs.get("key") {
+                Ok(key) if matches!(key.value, Value::List(_)) => key.names()?,
+                _ => Vec::new(),
+            };
             for path in set.names()? {
                 let i = crate::fields::position(fields, &path)?;
                 let field = fields
                     .get(usize::from(i))
                     .ok_or_else(|| Error::new(set.span(), "missing field"))?;
+                if keys.iter().any(|key| key.is_ident(&field.ident)) {
+                    return Err(Error::new(path.span(),
+                        "edits(set(..)) cannot change a key field. Insert a row with the new key instead"));
+                }
                 if field.attrs.has("derived") || field.standing_for.is_some() {
                     return Err(Error::new(
                         field.ident.span(),

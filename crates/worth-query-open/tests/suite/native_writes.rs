@@ -23,7 +23,13 @@ pub struct Invoice {
     pub author: Principal,
 }
 
-#[worth::part(entities(Invoice))]
+#[worth::entity(name = "native.supplier", scope = home, edits(insert, set(code), delete))]
+pub struct Supplier {
+    pub code: u64,
+    pub tier: u64,
+}
+
+#[worth::part(entities(Invoice, Supplier))]
 impl Invoices {
     #[action(name = "native.issue", writes(Invoice))]
     pub fn issue(
@@ -196,4 +202,36 @@ fn idempotent_undeclared_assignment_refuses_the_batch() {
     assert_eq!((index, cause.code()), (1, "HOST_UNDECLARED_WRITE"));
     assert_eq!(s.branch_head().unwrap(), head);
     assert_eq!(s.pin().unwrap().row(id).unwrap().amount, 3);
+}
+
+#[test]
+fn home_edits_commit_only_the_declared_verb_and_slot() {
+    use worth_query_ops::OpsSessionExt;
+
+    let home = HomeBuilder::<Billing>::new(RamMedia::new(&RamDisk::new()), config())
+        .open()
+        .unwrap()
+        .0;
+    let s = home.session(home.enroll("clerk", Clerk).unwrap()).unwrap();
+    let (id, _) = s
+        .act(Run::fresh(Supplier::insert(NewSupplier {
+            code: 7,
+            tier: 2,
+        })))
+        .unwrap()
+        .executed()
+        .unwrap();
+    let inserted = s.home_row(id).unwrap().decode().unwrap();
+    assert_eq!((inserted.code, inserted.tier), (7, 2));
+    s.act(Run::fresh(Supplier::edit(id).code(9)))
+        .unwrap()
+        .executed()
+        .unwrap();
+    let edited = s.home_row(id).unwrap().decode().unwrap();
+    assert_eq!((edited.code, edited.tier), (9, 2));
+    s.act(Run::fresh(Supplier::delete(id)))
+        .unwrap()
+        .executed()
+        .unwrap();
+    assert_eq!(s.home_row(id).err().unwrap().code(), "HOST_NOT_FOUND");
 }

@@ -1,12 +1,12 @@
 //! Short borrows of one draft. A cursor retains only the row identity and
 //! shared transaction reference, never a read guard across a subsequent write.
-use super::Draft;
+use super::{rows::Settable, Draft};
 use crate::{Error, QueryPage};
 use std::cell::RefCell;
 use worth_query_decl::{
     lowering::{
         Declares, Entity, FieldRef, FieldType, InsertRow, ProgramScope, Query, Reads, WorthEntity,
-        WorthQuery, WritableField, Writes, WritesField,
+        WorthQuery, Writes,
     },
     EntityRef,
 };
@@ -74,10 +74,13 @@ impl<'a, P: ProgramScope, A> Tx<'a, P, A> {
     pub fn set<E: WorthEntity, T: FieldType>(
         &self,
         id: EntityRef<E>,
-        field: impl Assignment<P, A, E, T>,
+        field: FieldRef<E, T, impl Settable<E, A>>,
         value: T,
-    ) -> Result<(), Error> {
-        field.assign(&mut *self.draft()?, id, value)
+    ) -> Result<(), Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.draft()?.set(id, field, value)
     }
     /// Delete a row under whole-row authority.
     pub fn delete<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
@@ -103,27 +106,9 @@ impl<P: ProgramScope + Declares<Entity, E>, A, E: WorthEntity> RowCursor<'_, '_,
     /// Update this row without invalidating other cursors.
     pub fn set<T: FieldType>(
         self,
-        field: impl Assignment<P, A, E, T>,
+        field: FieldRef<E, T, impl Settable<E, A>>,
         value: T,
     ) -> Result<(), Error> {
         self.tx.set(self.id, field, value)
-    }
-}
-
-/// Resolve the supplied handle before checking the action bounds. Otherwise
-/// rustc infers the only allowed field and reports an unrelated type mismatch.
-// v2-guard: law-trait
-pub trait Assignment<P: ProgramScope, A, E, T> {
-    fn assign(self, draft: &mut Draft<'_, P, A>, id: EntityRef<E>, value: T) -> Result<(), Error>;
-}
-impl<P, A, E, T, I> Assignment<P, A, E, T> for FieldRef<E, T, I>
-where
-    P: ProgramScope + Declares<Entity, E>,
-    A: WritesField<E, I>,
-    E: WorthEntity + WritableField<I, A>,
-    T: FieldType,
-{
-    fn assign(self, draft: &mut Draft<'_, P, A>, id: EntityRef<E>, value: T) -> Result<(), Error> {
-        draft.assign_field(id, self, value)
     }
 }

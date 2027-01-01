@@ -73,11 +73,12 @@ use crate::{
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not declare `{D}` as `{K}`",
     label = "not declared as `{K}` by this program",
-    note = "add `{D}` to the worth_program! list of kind `{K}`; a listing in another list declares another kind"
+    note = "include the part declaring `{D}` or declare it directly as `{K}`"
 )]
 // v2-guard: law-trait
 pub trait Declares<K, D>: sealed::Holds<K, D> {}
 
+#[diagnostic::do_not_recommend]
 impl<P: sealed::Holds<K, D>, K, D> Declares<K, D> for P {}
 
 /// The declarations a check of the list has met, by kind and name.

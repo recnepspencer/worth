@@ -1251,11 +1251,14 @@ its index, cause, category and disclosure ruling. Settlement can also
 refuse the transaction as a whole.
 
 The native compile-fail inputs in `crates/worth-query-open/tests/ui`
-snapshot complete short-format diagnostics. Each fixture must produce
-one error in at most eight lines. The other compile fences retain their
-full diagnostics. On rustc 1.99.1 the `do_not_recommend` probe suppressed
-the list of other implementations when applied to both candidate impls.
-The bound note alone still took the normal report past eight lines.
+snapshot rustc’s default human diagnostics. Each input runs separately
+so Cargo cannot deduplicate explanations. Only the checkout prefix,
+trailing whitespace and Cargo’s final build summary are removed. The
+budget is one error and at most 28 lines on rustc 1.99.1, including
+source spans, help, notes and the `rustc --explain` hint. The longest
+cases are an undeclared assignment and a derived field write. Both the
+test and source guard reject internal assignment dumps, platform rows,
+generated helper names, placeholder lists and numeric field indices.
 
 The field-marker comparison used `cargo check -p fund-workbench` with
 eight build jobs and warmed dependencies. After a package-only clean,

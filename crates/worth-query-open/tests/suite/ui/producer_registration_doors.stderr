@@ -79,25 +79,15 @@ error[E0277]: `declared::Jobs` does not declare `Demand` as `worth_query_decl::l
   --> tests/suite/ui/producer_registration_doors.rs:20:21
    |
 20 |     let _ = builder.bind_producer::<Demand>(|_, _| Ok(0));
-   |                     ^^^^^^^^^^^^^ not declared as `worth_query_decl::lowering::Producer` by this scope
+   |                     ^^^^^^^^^^^^^ not declared as `worth_query_decl::lowering::Producer` by this program
    |
-help: the trait `worth_query_decl::__macro::ListedIn<declared::Jobs, worth_query_decl::lowering::Producer>` is not implemented for `Demand`
-  --> tests/suite/ui/producer_registration_doors.rs:9:1
+help: the trait `Declares<worth_query_decl::lowering::Producer, Demand>` is not implemented for `declared::Jobs`
+  --> tests/suite/ui/../compile_fences/declared.rs
    |
- 9 | pub struct Demand;
-   | ^^^^^^^^^^^^^^^^^
-   = note: list `Demand` as `worth_query_decl::lowering::Producer` directly or include its part
-   = help: the following other types implement trait `worth_query_decl::__macro::ListedIn<P, K>`:
-             `Bill` implements `worth_query_decl::__macro::ListedIn<declared::Jobs, <Bill as WorthDeclaration>::Kind>`
-             `Board` implements `worth_query_decl::__macro::ListedIn<declared::Jobs, <Board as WorthDeclaration>::Kind>`
-             `Edit` implements `worth_query_decl::__macro::ListedIn<declared::Jobs, <Edit as WorthDeclaration>::Kind>`
-             `Item` implements `worth_query_decl::__macro::ListedIn<declared::Jobs, <Item as WorthDeclaration>::Kind>`
-             `Price` implements `worth_query_decl::__macro::ListedIn<declared::Jobs, <Price as WorthDeclaration>::Kind>`
-             `declared::Cost` implements `worth_query_decl::__macro::ListedIn<declared::Jobs, <declared::Cost as WorthDeclaration>::Kind>`
-             `declared::Lines` implements `worth_query_decl::__macro::ListedIn<declared::Jobs, <declared::Lines as WorthDeclaration>::Kind>`
-             `declared::Task` implements `worth_query_decl::__macro::ListedIn<declared::Jobs, <declared::Task as WorthDeclaration>::Kind>`
-   = note: required for `declared::Jobs` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Producer, Demand>`
-   = note: required for `declared::Jobs` to implement `Declares<worth_query_decl::lowering::Producer, Demand>`
+   | / worth_program! {
+   | |     pub struct Jobs;
+   | |___________________^
+   = note: include the part declaring `Demand` or declare it directly as `worth_query_decl::lowering::Producer`
 note: required by a bound in `worth_query_open::builder::registrations::<impl HomeBuilder<P>>::bind_producer`
   --> src/builder/registrations.rs
    |
@@ -106,6 +96,7 @@ note: required by a bound in `worth_query_open::builder::registrations::<impl Ho
 ...
    |         P: Declares<Producer, W> + Declares<Entity, <W::Subject as WorthSubject>::Input>,
    |            ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_open::builder::registrations::<impl HomeBuilder<P>>::bind_producer`
+   = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0107]: method takes 1 generic argument but 2 generic arguments were supplied
   --> tests/suite/ui/producer_registration_doors.rs:24:21

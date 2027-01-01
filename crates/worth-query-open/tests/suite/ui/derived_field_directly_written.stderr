@@ -1,42 +1,23 @@
-warning: unused imports: `WorthAction` and `WorthEntity`
- --> tests/suite/ui/derived_field_directly_written.rs:2:34
-  |
-2 | use worth_query_decl::lowering::{WorthAction, WorthEntity};
-  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^
-  |
-  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
-
 error[E0277]: field `AccountFieldHEADROOM` is derived or maintained by WORTH. Write its source fields instead
-  --> tests/suite/ui/derived_field_directly_written.rs:34:19
+  --> tests/suite/ui/derived_field_directly_written.rs:33:19
    |
-34 |     draft.set(id, Account::HEADROOM, 20)
+33 |     draft.set(id, Account::HEADROOM, 20)
    |           ---     ^^^^^^^^^^^^^^^^^ unsatisfied trait bound
    |           |
    |           required by a bound introduced by this call
    |
 help: the trait `AuthoredField<AccountFieldHEADROOM>` is not implemented for `Account`
-  --> tests/suite/ui/derived_field_directly_written.rs:7:1
+  --> tests/suite/ui/derived_field_directly_written.rs:6:1
    |
- 7 | pub struct Account {
+ 6 | pub struct Account {
    | ^^^^^^^^^^^^^^^^^^
-help: the trait `worth_query_host::write::tx::Assignment<P, A, E, T>` is conditionally implemented for `FieldRef<E, T, I>`
-  --> $WORKSPACE/crates/worth-query-host/src/write/tx.rs
-   |
-   | / impl<P, A, E, T, I> Assignment<P, A, E, T> for FieldRef<E, T, I>
-   | | where
-   | |     P: ProgramScope + Declares<Entity, E>,
-   | |     A: WritesField<E, I>,
-   | |     E: WorthEntity + WritableField<I, A>,
-   | |                      ------------------- unsatisfied requirement introduced here: `Account: WritableField<AccountFieldHEADROOM, Teller>`
-   | |     T: FieldType,
-   | |_________________^
    = note: required for `Account` to implement `WritableField<AccountFieldHEADROOM, Teller>`
-   = note: required for `FieldRef<Account, i64, AccountFieldHEADROOM>` to implement `worth_query_host::write::tx::Assignment<Bank, Teller, Account, i64>`
+   = note: required for `AccountFieldHEADROOM` to implement `worth_query_host::write::rows::Settable<Account, Teller>`
 note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
   --> $WORKSPACE/crates/worth-query-host/src/write/rows.rs
    |
    |     pub fn set<E: WorthEntity, T: FieldType>(
    |            --- required by a bound in this associated function
 ...
-   |         field: impl super::tx::Assignment<P, A, E, T>,
-   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
+   |         field: FieldRef<E, T, impl Settable<E, A>>,
+   |                                    ^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
