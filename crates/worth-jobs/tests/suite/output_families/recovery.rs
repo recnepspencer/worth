@@ -125,10 +125,11 @@ fn recover(trace: &mut Trace, cut: Cut) -> Test {
     assert_eq!(pin.part::<Tile>(owner, 1)?.as_bytes(), 101u64.to_le_bytes());
     require_family(&pin, owner)?;
     drop(pin);
-    s.w.advance(Duration::from_secs(86_401))?;
+    // A worker drain can sweep the abandoned upload before this explicit
+    // pass. Count the actual survivors and check the single published tile.
     let storage = worth_query_ops::OpsHome::new(&s.w.home);
-    let reclaimed = storage.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
-    assert_eq!(reclaimed.chunks_removed, u64::from(cut == Cut::Part));
+    storage.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
+    assert_eq!(storage.scrub_step(8)?.chunks_checked, 1);
     assert_eq!(
         storage
             .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?

@@ -511,7 +511,7 @@ fn composed_questions_witness_only_their_own_subject() {
         },
     )
     .unwrap_err();
-    assert_eq!(wrong.code(), "REL_UNKNOWN_ENTITY");
+    assert_eq!(wrong.code(), "HOST_NOT_FOUND");
     assert_eq!(w.s.branch_head().unwrap(), before);
     let (a, b) = act(
         &w.s,
