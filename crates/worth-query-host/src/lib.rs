@@ -77,8 +77,8 @@ pub use worth_query_decl::__macro::{
 };
 pub use write::{
     action_intent, Acted, ActionPlan, Asked, Committed, Draft, EditStage, EditView,
-    InstalledAction, InstalledTransition, PreparedPreview, Run, RunKey, ScheduledAction,
-    StagedPreview,
+    InstalledAction, InstalledTransition, PreparedPreview, QueryCondition, Run, RunKey,
+    ScheduledAction, StagedPreview,
 };
 
 // Curated opaque error & runtime vocabulary (ZERO raw internal engine errors,

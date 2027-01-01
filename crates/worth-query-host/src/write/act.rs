@@ -18,7 +18,7 @@ use worth_id::{derive, BranchId, Domain, EntityId};
 use worth_query_decl::lowering::{ProgramScope, WorthAction};
 use worth_relational::{ActionPlan, Reader};
 
-use super::action::{action_intent, ActionRun};
+use super::action::ActionRun;
 use super::preview::{self, Staging};
 use super::{keyed, Acted, Draft, Repeat};
 
@@ -38,17 +38,18 @@ pub(crate) fn act<P: ProgramScope, A: WorthAction, R, T: From<Acted<R>>, E: From
     core: &Arc<Core>,
     resources: &P::Resources,
     (branch, actor): (BranchId, Reader),
-    (subject, proof, reviewed): (
+    (subject, proof, reviewed, intent): (
         EntityId,
         Option<&FreshAuthProof>,
         Option<&crate::ReviewedHead>,
+        worth_authz::IntentDigest,
     ),
     approved: Option<(&worth_home::ApprovalProposal, ActionPlan)>,
     run: Repeat,
     write: Write<'_, P, A, R, E>,
     mut staging: Option<Staging<'_, R, T, E>>,
 ) -> Result<T, E> {
-    let intent = approved.map_or_else(|| action_intent::<A>(subject), |(plan, _)| plan.intent());
+    let intent = approved.map_or(intent, |(plan, _)| plan.intent());
     let declared = (A::ACTION, subject, intent);
     let action = ActionRun::admit(
         core,

@@ -65,7 +65,12 @@ impl<P: ProgramScope> Session<P> {
             &self.inner.core,
             resources,
             (branch, self.inner.actor),
-            (id.id(), None, None),
+            (
+                id.id(),
+                None,
+                None,
+                crate::write::action::input_intent::<A>(id.id(), &Vec::new())?,
+            ),
             None,
             Repeat::Fresh,
             &mut |draft| match (value, rotate_to) {

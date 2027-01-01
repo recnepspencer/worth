@@ -222,7 +222,7 @@ pub(super) fn evaluate_page<P, Q: WorthQuery>(
     let point = state.admitted.point();
     let folded = state.admitted.folded();
     let last = match &*state.held {
-        Some(Held::Page { rows, folded }) => Some((rows, *folded)),
+        Some(Held::Page { rows, folded, .. }) => Some((rows, *folded)),
         Some(Held::Groups(_)) | None => None,
     };
     let page = || match state.ties {
@@ -244,7 +244,9 @@ pub(super) fn evaluate_page<P, Q: WorthQuery>(
             (rows, Some(page))
         }
     };
-    let repeats = last.is_some_and(|(prior, total)| *prior == rows && total == folded);
+    let next = built.as_ref().and_then(|page| page.next().cloned());
+    let repeats = last.is_some_and(|(prior, total)| *prior == rows && total == folded)
+        && matches!(&*state.held,Some(Held::Page{next:previous,..}) if previous==&next);
     match admit_page(pinned.holds(posture)?, repeats) {
         PageAdmission::Deliver => {
             let frame = match (last, point) {
@@ -260,7 +262,7 @@ pub(super) fn evaluate_page<P, Q: WorthQuery>(
                     }
                 }
             };
-            *state.held = Some(Held::Page { rows, folded });
+            *state.held = Some(Held::Page { rows, folded, next });
             Ok(Some(frame))
         }
         PageAdmission::Suppress => Ok(Some(Frame::Quiet)),

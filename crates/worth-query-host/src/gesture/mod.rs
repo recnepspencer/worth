@@ -103,7 +103,7 @@ impl<P: ProgramScope> WorkspaceGesture<P> {
         })?;
         let target = (self.gesture, self.actor);
         let mut request = run.resolve(self.gesture, self.actor.principal())?;
-        let claim = (request.subject, request.proof, None);
+        let claim = (request.subject, request.proof, None, request.intent);
         crate::write::act(
             &self.core,
             resources,

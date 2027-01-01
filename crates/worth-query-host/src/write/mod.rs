@@ -9,7 +9,7 @@ mod answer;
 pub(crate) use answer::effect_fence;
 pub use answer::Asked;
 mod act;
-mod action;
+pub(crate) mod action;
 mod confine;
 mod draft;
 mod edges;
@@ -54,7 +54,7 @@ mod run;
 pub(crate) use preview::{prepare_preview, preview};
 pub use preview::{PreparedPreview, StagedPreview};
 pub(crate) use run::Request;
-pub use run::{ActionPlan, Run};
+pub use run::{ActionPlan, QueryCondition, Run};
 pub(crate) use secret::secret_binding;
 
 use crate::{home::Core, Error};

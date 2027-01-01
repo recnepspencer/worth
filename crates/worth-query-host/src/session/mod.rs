@@ -245,7 +245,7 @@ impl<P: ProgramScope> Session<P> {
             &self.inner.core,
             resources,
             (branch, self.inner.actor),
-            (subject, request.proof, request.reviewed),
+            (subject, request.proof, request.reviewed, request.intent),
             request.approved,
             request.repeat,
             &mut |draft| request.apply(draft, resources, &mut check),

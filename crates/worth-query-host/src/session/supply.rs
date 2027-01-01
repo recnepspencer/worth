@@ -61,7 +61,12 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
         }
         let resources = self.resources_ref()?;
         let target = (self.branch()?, self.inner.actor);
-        let claim = (row.id(), None, None);
+        let claim = (
+            row.id(),
+            None,
+            None,
+            crate::write::action::input_intent::<S>(row.id(), &Vec::new())?,
+        );
         crate::write::act(
             &self.inner.core,
             resources,

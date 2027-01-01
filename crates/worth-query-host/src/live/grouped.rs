@@ -70,6 +70,19 @@ impl<P, Q: WorthQuery, K: FieldType + Ord> LiveGroup<P, Q, K> {
         self.live.evaluate(evaluate_groups::<P, Q, K>)
     }
 
+    /// The buckets delivered through the last poll, in typed key order.
+    pub fn admitted_groups(&self) -> Result<BTreeMap<K, Aggregate>, Error> {
+        let Some(Held::Groups(groups)) = &self.live.held else {
+            return Ok(BTreeMap::new());
+        };
+        groups
+            .iter()
+            .filter_map(|(bucket, aggregate)| {
+                Some(typed::<K>(bucket)?.map(|key| (key, *aggregate)))
+            })
+            .collect()
+    }
+
     pub fn next_wake(&self) -> Option<worth_signal::Tick> {
         self.live.next_wake()
     }

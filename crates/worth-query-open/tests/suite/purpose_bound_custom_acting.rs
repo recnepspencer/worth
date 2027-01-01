@@ -248,7 +248,7 @@ fn purpose_bound_custom_grant_cannot_pass_action_step_up() {
         .issue(
             &42,
             who,
-            action_intent::<CertifyOrder>(order.id()),
+            action_intent(who, CertifyOrder { order }).unwrap(),
             [GrantTarget::Entity(order.id())],
         )
         .unwrap();

@@ -149,7 +149,15 @@ fn a_preview_demands_a_single_use_step_up_without_spending_it() {
         }))
         .and_then(Acted::executed)
         .unwrap();
-    let intent = action_intent::<Invoice>(bolt.id());
+    let intent = action_intent(
+        editor.principal(),
+        Invoice {
+            part: bolt,
+            set_x: Some(2),
+            set_cost: None,
+        },
+    )
+    .unwrap();
     let target = [GrantTarget::Entity(bolt.id())];
     let once = issuer()
         .issue(&7, editor.principal(), intent, target)

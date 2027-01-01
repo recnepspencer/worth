@@ -33,7 +33,15 @@ fn proof(
     session: &Session<Cad>,
     part: EntityRef<Part>,
 ) -> worth_query_host::FreshAuthProof {
-    let intent = action_intent::<Invoice>(part.id());
+    let intent = action_intent(
+        session.principal(),
+        Invoice {
+            part,
+            set_x: Some(2),
+            set_cost: None,
+        },
+    )
+    .unwrap();
     let target = [GrantTarget::Entity(part.id())];
     issuer()
         .issue(&nonce, session.principal(), intent, target)

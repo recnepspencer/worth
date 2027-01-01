@@ -16,12 +16,33 @@ use worth_query_decl::lowering::{ActionDecl, WorthAction};
 use worth_relational::{ReadView, Reader, StepUp, Tx};
 use worth_value::Timestamp;
 
-/// The intent a step-up proof must be issued for to run action `A` on `subject`.
-pub fn action_intent<A: WorthAction>(subject: EntityId) -> IntentDigest {
-    IntentDigest::new(derive(
+/// The step-up intent for this exact canonical input and declared subject.
+pub fn action_intent<A: WorthAction + worth_query_decl::lowering::WorthRow>(
+    actor: EntityId,
+    input: A,
+) -> Result<IntentDigest, Error> {
+    let subject = input.subject(actor).into();
+    input_intent::<A>(subject, &input.into_slots()?)
+}
+
+pub(crate) fn input_intent<A: WorthAction>(
+    subject: EntityId,
+    slots: &Vec<Option<worth_value::Value>>,
+) -> Result<IntentDigest, Error> {
+    let payload = if A::ACTION.fresh_auth_policy().is_some() {
+        Some(worth_value::encode_column(slots)?)
+    } else {
+        None
+    };
+    Ok(IntentDigest::new(derive(
         Domain::Action,
-        &[A::ACTION.name().as_bytes(), &subject.to_le_bytes()],
-    ))
+        &[
+            A::ACTION.name().as_bytes(),
+            &A::ACTION.version().to_le_bytes(),
+            &subject.to_le_bytes(),
+            payload.as_ref().map_or(&[][..], |p| p.as_bytes()),
+        ],
+    )))
 }
 
 /// An admitted action about to run.
