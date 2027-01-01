@@ -112,6 +112,7 @@ fn a_delayed_redo_cannot_follow_a_peers_edit() -> Result<(), Box<dyn std::error:
 }
 
 mod suite {
+    mod capabilities;
     mod faces;
     #[cfg(feature = "worker")]
     mod handoff;
