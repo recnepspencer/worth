@@ -23,7 +23,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         }
     };
     let codec = if attrs.has("name") {
-        crate::binary::row_codec(&input, attrs.name("acme.projection")?, attrs.version()?)?
+        crate::binary::projection_codec(&input, attrs.name("acme.projection")?, attrs.version()?)?
     } else {
         TokenStream::new()
     };

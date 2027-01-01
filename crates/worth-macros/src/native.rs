@@ -90,20 +90,7 @@ pub(crate) fn read(
         &mut operands,
         crate::fields::RowMode::Action,
     )?;
-    let codec = if names.is_empty() {
-        quote! {
-            impl ::worth_query_decl::WorthBinaryValue for #request {
-                const FINGERPRINT: ::worth_query_decl::lowering::TypeFingerprint = ::worth_query_decl::lowering::TypeFingerprint::__derived_new(#name,#version);
-                const MIN_WIRE_BYTES:usize=1;
-                fn encode(&self,out:&mut ::worth_query_decl::lowering::ColumnWriter)->::core::result::Result<(),::worth_query_decl::lowering::ValueError>{out.write(&())}
-                fn decode(input:&mut ::worth_query_decl::lowering::ColumnReader<'_>)->::core::result::Result<Self,::worth_query_decl::lowering::ValueError>{
-                    let _:()=input.read()?;Ok(Self{})
-                }
-            }
-        }
-    } else {
-        crate::binary::row_codec(&shape, name.clone(), version)?
-    };
+    let codec = crate::binary::slot_codec(&shape, &operands, &name, version);
     let generics = if program.is_none() {
         sig.generics.params.push(syn::parse_quote!(__Program: ::worth_query_decl::lowering::ProgramScope #(+ #membership)*));
         quote!(<__Program: ::worth_query_decl::lowering::ProgramScope #(+ #membership)* + ::worth_query_decl::lowering::Declares<::worth_query_decl::lowering::Producer,#request>>)

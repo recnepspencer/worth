@@ -148,9 +148,9 @@ fn bindings(fields: &Fields) -> (TokenStream, TokenStream) {
     (bindings, quote!(#(out.write(#names)?;)*))
 }
 
-/// A review entity encodes its declared slots. In particular an AnswerRef
+/// Read requests and review entities encode their declared slots. In particular an AnswerRef
 /// stays a named field, never a binary value usable inside an opaque container.
-pub(crate) fn entity_codec(
+pub(crate) fn slot_codec(
     input: &DeriveInput,
     fields: &[crate::fields::Field],
     name: &str,
@@ -159,7 +159,7 @@ pub(crate) fn entity_codec(
     let names = fields.iter().map(|field| &field.ident);
     let row = quote!(<Self as ::worth_query_decl::lowering::WorthRow>);
     let invalid = quote!(::worth_query_decl::lowering::ValueError::NonCanonical {
-        reason: "invalid entity slots"
+        reason: "invalid row slots"
     });
     let codec = Codec {
         fingerprint: quote! {{
@@ -186,7 +186,11 @@ pub(crate) fn entity_codec(
     crate::codec::value_impl(input, codec, &quote!(true))
 }
 
-pub(crate) fn row_codec(input: &DeriveInput, name: String, version: u16) -> Result<TokenStream> {
+pub(crate) fn projection_codec(
+    input: &DeriveInput,
+    name: String,
+    version: u16,
+) -> Result<TokenStream> {
     let Data::Struct(data) = &input.data else {
         return Err(Error::new(input.ident.span(), "expected a record"));
     };
