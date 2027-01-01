@@ -18,9 +18,14 @@ fn consolidate(s: &User, m: &Market, t: EntityRef<Trade>) -> Result {
     let check = |broken: bool, count| -> Result {
         let p = s.pin()?;
         match p.followed(pick, Hedge::TARGET_LOT)? {
-            Followed::Live(_) if !broken => {}
-            Followed::Broken { candidates } if broken => assert_eq!(candidates.len(), 2),
-            other => return Err(format!("unexpected hedge resolution {other:?}").into()),
+            Followed::Live(_) => assert!(!broken),
+            Followed::Broken { candidates } => {
+                assert!(broken);
+                assert_eq!(candidates.len(), 2);
+            }
+            other @ (Followed::Retired | Followed::Withheld) => {
+                return Err(format!("unexpected hedge resolution {other:?}").into());
+            }
         }
         assert_eq!(p.broken(Hedge::TARGET_LOT, m.buyer)?.len(), count);
         Ok(())
