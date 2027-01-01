@@ -28,6 +28,8 @@ pub use fold::{fold_notify, fold_save};
 mod pacer_kernel;
 mod platform_record;
 pub use platform_record::admit_platform_record_write;
+mod refusal_collapse;
+pub(crate) use refusal_collapse::{collapse, Cause};
 mod review;
 pub use review::admit_review;
 mod schedule_claim;

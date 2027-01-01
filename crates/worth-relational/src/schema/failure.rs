@@ -41,4 +41,6 @@ pub struct RefusedProducer {
     pub version: u16,
     pub subject: EntityId,
     pub refusal: Refusal,
+    /// Only populated for the reader whose author check succeeded.
+    pub shown: Option<String>,
 }

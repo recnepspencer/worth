@@ -28,15 +28,15 @@ pub enum Told {
 
 /// Not a refusal: the request is served.
 pub const EXECUTED: &str = "executed";
-const ABSENT: Told = Alike("HOST_NOT_FOUND");
+const ABSENT: Told = Alike("NOT_AVAILABLE");
 
 /// Writes a clerk may ask for, each by its wire name.
 pub const EDITS: &[(&str, Told)] = &[
     ("contest the table", Withheld),
     ("pass the public cap", Alike("REL_GATE_REFUSED")),
     ("expect a moved head", Alike("REL_HEAD_MOVED")),
-    ("read the withheld field", Alike("HOST_WITHHELD")),
-    ("expect the withheld field", Alike("HOST_WITHHELD")),
+    ("read the withheld field", Alike("NOT_AVAILABLE")),
+    ("expect the withheld field", Alike("NOT_AVAILABLE")),
     ("take the hidden code", Withheld),
     ("insert the hidden code", Withheld),
     ("take the hidden name", Withheld),
@@ -48,7 +48,7 @@ pub const EDITS: &[(&str, Told)] = &[
     ("expect the hidden stamp", ABSENT),
     ("delete the hidden row", ABSENT),
     ("move the hidden row", ABSENT),
-    ("move into the hidden scope", Alike("NOT_FOUND")),
+    ("move into the hidden scope", Alike("NOT_AVAILABLE")),
     ("point at the hidden row", Alike(EXECUTED)),
     ("tie to the hidden row", ABSENT),
     ("tie from the hidden row", ABSENT),
@@ -62,10 +62,10 @@ pub const EDITS: &[(&str, Told)] = &[
 /// and the routes that reach it without an action.
 pub const ROUTES: &[(&str, Told)] = &[
     ("act about the hidden row", Alike(EXECUTED)),
-    ("download from the hidden row", Alike("NOT_FOUND")),
+    ("download from the hidden row", Alike("NOT_AVAILABLE")),
     ("upload to the hidden row", ABSENT),
     ("upload beside the hidden row", Alike(EXECUTED)),
-    ("no such route", Alike("NOT_FOUND")),
+    ("no such route", Alike("NOT_AVAILABLE")),
     ("no such method", Alike("INVALID_REQUEST")),
     ("malformed input", Alike("INVALID_REQUEST")),
     ("no credentials", Alike("UNAUTHENTICATED")),

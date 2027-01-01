@@ -486,6 +486,15 @@ def load_tool(name: str, relative: str):
     return module
 
 
+# The external refusal boundary consumes reader-scoped disclosure decisions.
+REFUSAL_COLLAPSE_INPUTS = (
+    "crates/worth-query-runtime/src/error/external.rs",
+    "crates/worth-query-runtime/src/error/spec.rs",
+    "crates/worth-relational/src/commit/emissions/cohort.rs",
+    "crates/worth-http/src/error.rs",
+)
+
+
 def verus_kernel_roots() -> dict[str, str]:
     """Verus kernel -> its root file, read from the suite itself."""
     return {name: root for name, (root, _) in load_tool("kernel_suite", "tools/verus/kernel_suite.py").KERNELS.items()}
@@ -765,7 +774,7 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
              if every_kernel or touches(changed, read) or ((ranked or split or references) and name == "relational")
              or (policy and name == "authz")
              or (name == "query_settle" and (producer_reads or touches(changed, FOLD_INPUTS)))
-             or (name == "query_host" and touches(changed, PLATFORM_RECORD_INPUTS))]
+             or (name == "query_host" and touches(changed, PLATFORM_RECORD_INPUTS + REFUSAL_COLLAPSE_INPUTS))]
     if "query_host" not in verus and touches(changed, FOLD_INPUTS):
         verus.append("query_host")
     if "relational" not in verus and touches(changed, FOLD_INPUTS):

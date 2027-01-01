@@ -73,6 +73,20 @@ fn every_answer_is_alike_whatever_stands_in_rows_the_caller_may_not_read() -> Te
     Ok(())
 }
 
+#[test]
+fn missing_withheld_and_hidden_rule_share_the_entire_response() -> Test {
+    let absent = answer_of_an_absent_route()?;
+    for what in [
+        "read the hidden row",
+        "read the withheld field",
+        "contest the table",
+    ] {
+        let worlds = answers(what)?;
+        assert_eq!(worlds.get(&Sealed::Alarmed), Some(&absent), "{what}");
+    }
+    Ok(())
+}
+
 /// Every owned code the server told a principal is one the refusal model
 /// rules a principal may be told, not one only the operating process meets.
 #[test]
@@ -106,7 +120,7 @@ fn answer_of_an_absent_route() -> Test<Vec<u8>> {
 fn a_write_is_refused_alike_by_a_rule_and_by_a_gate_over_unread_rows() -> Test {
     let answers = answers("contest the table")?;
     let answer = |sealed| answers.get(&sealed).ok_or("a sealed world");
-    assert_eq!(code(answer(Sealed::Alarmed)?)?, "NOT_FOUND");
+    assert_eq!(code(answer(Sealed::Alarmed)?)?, "NOT_AVAILABLE");
     assert_eq!(answer(Sealed::Alarmed)?, answer(Sealed::Frozen)?);
     assert_eq!(code(answer(Sealed::Plain)?)?, EXECUTED);
     Ok(())

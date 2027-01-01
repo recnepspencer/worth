@@ -69,7 +69,7 @@ def media(method, path, body, headers):
 
 
 missing = media_file.download(media)
-assert missing.error == "problem" and missing.problem.status == 404 and missing.problem.code == "NOT_FOUND"
+assert missing.error == "problem" and missing.problem.status == 404 and missing.problem.code == "NOT_AVAILABLE"
 assert live_flags.decode(json.dumps({"Answer": {k: v for k, v in asdict(missing.problem).items() if v is not None}})).problem == missing.problem
 data = b"\x00\xff\r\n\x80"
 assert media_file.upload(media, data).value == 204

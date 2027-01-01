@@ -52,6 +52,7 @@ pub(crate) struct EmissionKey {
 pub struct DerivedDecl {
     pub(crate) output: SchemaAspectId,
     label: ProducerLabel,
+    say: Option<fn(&super::Refusal) -> Option<String>>,
     version: u16,
     pub(crate) producer: Producer,
     pub(crate) occupancy: Option<Arc<super::GroupInputs>>,
@@ -105,6 +106,13 @@ impl DerivedDecl {
         self
     }
 
+    /// Open the declared refusal only when the author is disclosed.
+    #[must_use]
+    pub fn with_refusal_text(mut self, say: fn(&super::Refusal) -> Option<String>) -> Self {
+        self.say = Some(say);
+        self
+    }
+
     /// This index projection could not read its fields. It names no row.
     pub(crate) fn unindexed(&self) -> Error {
         Error::IndexSource {
@@ -113,7 +121,7 @@ impl DerivedDecl {
     }
 
     /// `fault` of this output for `subject`, to a reader it is disclosed to.
-    pub(crate) fn failed(&self, subject: EntityId, fault: Fault) -> Error {
+    pub(crate) fn failed(&self, subject: EntityId, fault: Fault, reader_bound: bool) -> Error {
         let label = self.label;
         match fault {
             Fault::Stopped(stop) => Error::Exec(stop),
@@ -129,6 +137,10 @@ impl DerivedDecl {
                 label,
                 version: self.version,
                 subject,
+                shown: self
+                    .say
+                    .filter(|_| reader_bound)
+                    .and_then(|say| say(&refusal)),
                 refusal,
             })),
         }
@@ -281,6 +293,7 @@ impl DerivedDecl {
         Self {
             output,
             label: ProducerLabel::default(),
+            say: None,
             version: 1,
             producer: Arc::new(producer),
             occupancy: None,
