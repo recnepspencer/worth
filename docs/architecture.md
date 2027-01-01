@@ -1061,7 +1061,7 @@ Inspection never publishes a revision or wakes subscribers.
   can supply a subject. Scoped actions track the partition predicate for
   optimistic concurrency and check it again after settlement.
 - `Picked` presents an optional clear without a second authored write.
-  Undo restores the original intent. Reads reads track resolution as
+  Undo restores the original intent. Reads track resolution as
   well as the referencing row, so a new holder matters even when both
   standings are live.
 

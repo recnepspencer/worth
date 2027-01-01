@@ -233,7 +233,7 @@ impl Engine<'_> {
                 .recipe(worth_query_runtime::stored_stamp(kind.decl));
         }
         let traced = kind.is_some_and(|kind| kind.traced);
-        let typed = kind.is_none_or(|kind| kind.typed);
+        let typed = kind.is_some_and(|kind| kind.typed);
         let snapshot =
             Arc::new(pinned.for_producer(self.disclosure.posture, &self.disclosure.view));
         let evidence = RefCell::new(evidence);
