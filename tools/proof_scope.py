@@ -196,7 +196,18 @@ MEMO_SELECTION_INPUTS = (
     "crates/worth-query-open/tests/suite/footprint_memo/selection.rs",
     "crates/worth-query-open/tests/suite/footprint_memo/selection/",
 )
+SIGNED_MERGE_INPUTS = (
+    "crates/worth-query-host/src/session/signed.rs",
+    "crates/worth-home/src/signed.rs",
+    "crates/worth-home/tests/suite/signed_merge/",
+    "crates/worth-query-open/tests/suite/approved_publication/signed_merge.rs",
+)
 MERGE_REVIEW_INPUTS = (
+    *SIGNED_MERGE_INPUTS,
+    "crates/worth-query-host/src/session/preview.rs",
+    "crates/worth-query-host/src/write/preview.rs",
+    "crates/worth-query-runtime/src/core/pinned/comparison.rs",
+    "crates/worth-query-open/tests/suite/preview_publish.rs",
     "crates/worth-query-host/src/session/review.rs",
     "crates/worth-query-host/src/session/review/",
     "crates/worth-query-host/src/session/conflict.rs",
@@ -776,7 +787,7 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
     unclaimed = [path for path in changed if path.startswith(QUINT_ROOT) and path not in claimed]
     every_track = touches(changed, QUINT_INPUTS) or bool(unclaimed)
     quint = [track for track, claims in QUINT_TRACKS.items()
-             if every_track or track in registered or touches(changed, claims) or (ranked and track == "relational")
+             if every_track or track in registered or touches(changed, claims) or ((ranked or touches(changed, SIGNED_MERGE_INPUTS)) and track == "relational")
              or (references and track in ("host", "relational"))]
     if settlement and "host" not in quint:
         quint.extend(["host verify", "host mutants-reads"])
