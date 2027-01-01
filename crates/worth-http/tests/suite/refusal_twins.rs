@@ -106,7 +106,7 @@ fn answer_of_an_absent_route() -> Test<Vec<u8>> {
 fn a_write_is_refused_alike_by_a_rule_and_by_a_gate_over_unread_rows() -> Test {
     let answers = answers("contest the table")?;
     let answer = |sealed| answers.get(&sealed).ok_or("a sealed world");
-    assert_eq!(code(answer(Sealed::Alarmed)?)?, "NOT_FOUND");
+    assert_eq!(code(answer(Sealed::Alarmed)?)?, "NOT_AVAILABLE");
     assert_eq!(answer(Sealed::Alarmed)?, answer(Sealed::Frozen)?);
     assert_eq!(code(answer(Sealed::Plain)?)?, EXECUTED);
     Ok(())

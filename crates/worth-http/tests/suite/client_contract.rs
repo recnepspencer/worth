@@ -9,20 +9,10 @@ mod feed;
 mod subscriptions;
 mod wire_keys;
 
-struct Page;
-impl<Q: WorthQuery + Default> DescribableCodec<Q> for Page {
-    fn query() -> Q {
-        Q::default()
-    }
-}
-impl<Q: WorthQuery + Default> QueryCodec<Q> for Page {
-    const PAGE: Option<JsonPage<Q>> = Some(JsonPage::of::<Self>());
-}
-
 fn router(path: &'static str) -> Test<WorthHttpRouter<Bank>> {
     let mut routes = WorthHttpRouter::new();
-    routes.query::<Owners, Page>("/owners")?;
-    routes.query::<Flags, Page>(path)?;
+    routes.query::<Owners>("/owners")?;
+    routes.query::<Flags>(path)?;
     Ok(routes)
 }
 
@@ -30,18 +20,14 @@ fn router(path: &'static str) -> Test<WorthHttpRouter<Bank>> {
 fn contract_is_exactly_the_successful_mounts_in_canonical_order() -> Test {
     let a = router("/flags")?;
     let mut b = WorthHttpRouter::<Bank>::new();
-    b.query::<Flags, Page>("/flags")?;
-    b.query::<Owners, Page>("/owners")?;
-    assert!(b.query::<Board, Json>("/owners").is_err());
-    assert!(b.query::<Board, Page>("bad").is_err());
+    b.query::<Flags>("/flags")?;
+    b.query::<Owners>("/owners")?;
+    assert!(b.query::<Board>("/owners").is_err());
+    assert!(b.query::<Board>("bad").is_err());
     let a = a.client_contract()?;
     let b = b.client_contract()?;
     assert_eq!(a.contract_digest(), b.contract_digest());
-    for target in [
-        ClientTarget::TypeScript,
-        ClientTarget::Python,
-        ClientTarget::OpenApi,
-    ] {
+    for target in [ClientTarget::TypeScript, ClientTarget::OpenApi] {
         let bundle = a.plan(target)?;
         assert_eq!(bundle, b.plan(target)?);
         for body in bundle.files().values() {
@@ -66,34 +52,9 @@ fn contract_is_exactly_the_successful_mounts_in_canonical_order() -> Test {
 }
 
 #[test]
-fn partial_and_ambiguous_contracts_are_refused_before_emission() -> Test {
-    let mut routes = router("/flags")?;
-    routes.query::<Board, Json>("/custom")?;
-    assert!(matches!(
-        routes.client_contract(),
-        Err(ClientContractError::UnsupportedCodec {
-            method: "GET",
-            path: "/custom",
-            ..
-        })
-    ));
-    let mut routes = router("/flags")?;
-    routes.action::<Deposit, Json>("/deposit")?;
-    let dir = Output::new("unsupported-action")?;
-    assert!(matches!(
-        routes
-            .client_contract()
-            .and_then(|contract| contract.plan(ClientTarget::Python))
-            .map(|bundle| bundle.sync_dir(&dir.0)),
-        Err(ClientContractError::UnsupportedCodec {
-            method: "POST",
-            path: "/deposit",
-            ..
-        })
-    ));
-    assert_eq!(fs::read_dir(&dir.0)?.count(), 0);
+fn ambiguous_contracts_are_refused_before_emission() -> Test {
     let mut routes = router("/some-flags")?;
-    routes.query::<Owners, Page>("/some_flags")?;
+    routes.query::<Owners>("/some_flags")?;
     assert!(matches!(
         routes.client_contract(),
         Err(ClientContractError::NameCollision {
@@ -102,7 +63,7 @@ fn partial_and_ambiguous_contracts_are_refused_before_emission() -> Test {
             ..
         })
     ));
-    let mut routes = router("/owners-path")?;
+    let routes = router("/owners-path")?;
     assert!(matches!(
         routes.client_contract(),
         Err(ClientContractError::NameCollision {
@@ -110,33 +71,19 @@ fn partial_and_ambiguous_contracts_are_refused_before_emission() -> Test {
             ..
         })
     ));
-    routes = router("/flags")?;
-    routes.grouped::<Board, Json>("/groups", worth_query_host::Pace::immediate())?;
-    assert!(matches!(
-        routes.client_contract(),
-        Err(ClientContractError::UnsupportedCodec {
-            method: "GET",
-            path: "/groups",
-            ..
-        })
-    ));
     Ok(())
 }
 
 #[test]
-fn losslessness_depends_on_the_target_and_selected_fields() -> Test {
+fn wide_read_fields_use_exact_integer_tokens() -> Test {
     let mut routes = router("/flags")?;
-    routes.query::<Board, Page>("/board")?;
+    routes.query::<Board>("/board")?;
     let contract = routes.client_contract()?;
-    assert!(matches!(
-        contract.plan(ClientTarget::TypeScript),
-        Err(ClientContractError::LossyNumber {
-            method: "GET",
-            path: "/board",
-            reason: "region"
-        })
-    ));
-    contract.plan(ClientTarget::Python)?;
+    let bundle = contract.plan(ClientTarget::TypeScript)?;
+    assert!(bundle
+        .files()
+        .values()
+        .any(|s| s.contains(r#""region": bigint | null"#)));
     contract.plan(ClientTarget::OpenApi)?;
     Ok(())
 }
@@ -192,7 +139,7 @@ fn sync_changes_only_affected_modules_and_verify_observes_real_bytes() -> Test {
     let handwritten = root.join("routes/custom.ts");
     fs::write(&handwritten, "mine")?;
     let mut routes = WorthHttpRouter::<Bank>::new();
-    routes.query::<Owners, Page>("/owners")?;
+    routes.query::<Owners>("/owners")?;
     let last = routes.client_contract()?.plan(ClientTarget::TypeScript)?;
     let mut damaged = fs::read(&owner)?;
     *damaged.first_mut().ok_or("empty route")? = b'!';
@@ -259,21 +206,21 @@ fn symlinks_in_current_and_retired_paths_abort_the_entire_sync() -> Test {
     fs::create_dir(&root)?;
     let bundle = router("/flags")?
         .client_contract()?
-        .plan(ClientTarget::Python)?;
+        .plan(ClientTarget::TypeScript)?;
     symlink(&dir.0, root.join("types"))?;
     assert!(bundle.sync_dir(&root).is_err());
     assert_eq!(fs::read_dir(&root)?.count(), 1);
     fs::remove_file(root.join("types"))?;
     bundle.sync_dir(&root)?;
-    let owner = root.join("routes/get_owners.py");
+    let owner = root.join("routes/get_owners.ts");
     fs::remove_file(&owner)?;
-    symlink(root.join("runtime.py"), &owner)?;
+    symlink(root.join("runtime.ts"), &owner)?;
     let empty = WorthHttpRouter::<Bank>::new()
         .client_contract()?
-        .plan(ClientTarget::Python)?;
+        .plan(ClientTarget::TypeScript)?;
     assert!(empty.sync_dir(&root).is_err());
     assert!(owner.is_symlink());
-    assert!(root.join("routes/get_flags.py").is_file());
+    assert!(root.join("routes/get_flags.ts").is_file());
     assert!(bundle.verify_dir(&root).is_err());
     Ok(())
 }

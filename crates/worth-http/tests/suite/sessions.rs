@@ -58,8 +58,8 @@ impl Logins {
 fn bank() -> Test<(World, Logins)> {
     let mut w = open()?;
     let mut routes = WorthHttpRouter::<Bank>::new();
-    routes.paced_query::<Board, Json>("/board", Pace::immediate())?;
-    routes.action::<Deposit, Json>("/deposit")?;
+    routes.paced_query::<Board>("/board", Pace::immediate())?;
+    routes.action::<Deposit>("/deposit")?;
     let logins = Logins::default();
     w.server = WorthHttpServer::new(
         w.home.clone(),
@@ -213,7 +213,7 @@ fn a_session_that_expires_before_its_body_ends_commits_nothing() -> Test {
         let (w, _) = bank()?;
         let mut r = w.server.reactor()?;
         let id = r.connect(None)?;
-        let post = login("short", request("POST", "/deposit", "", "77"))?;
+        let post = login("short", request("POST", "/deposit", "", r#"{"amount":77}"#))?;
         let (first, last) = post.split_at(post.len() - 1);
         assert!(step(&mut r, id, first)?.is_empty());
         w.clock.advance(waited)?;

@@ -137,7 +137,7 @@ fn a_silently_adopted_hidden_relation_preserves_the_visible_delta() -> Test {
 fn deposit(key: &str) -> Test<Vec<u8>> {
     binary(&WorthFrame::Action {
         path: "/deposit".into(),
-        input: json!(1),
+        input: json!({"amount":1}),
         key: key.into(),
         expected: None,
     })

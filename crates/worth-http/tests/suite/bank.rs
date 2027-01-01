@@ -1,5 +1,5 @@
 use serde::Serialize;
-use serde_json::Value;
+
 use std::{
     io::{self, Write},
     sync::{Arc, OnceLock},
@@ -12,8 +12,7 @@ use worth_query_decl::{
     WorthAction, WorthBranch, WorthEntity, WorthKey, WorthQuery,
 };
 use worth_query_host::{
-    Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, Live, LiveGroup, Pace, Run,
-    Session, MAIN,
+    Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, Pace, Run, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
@@ -64,24 +63,24 @@ impl BankContext {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, worth_query_decl::WorthOutput)]
 pub struct FlagReceipt {
     pub applied: bool,
     pub revision: u32,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, worth_query_decl::WorthOutput)]
 pub struct WideReceipt {
     pub signed: i64,
     pub unsigned: u64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, worth_query_decl::WorthOutput)]
 pub struct ChangeReceipt {
     pub enabled: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, worth_query_decl::WorthOutput)]
 pub struct SequenceReceipt {
     pub next: u64,
 }
@@ -384,64 +383,6 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through::<BackedBy>())
 }
 
-pub struct Json;
-impl QueryCodec<Board> for Json {
-    fn decode(params: &Value) -> Result<Board, Error> {
-        if params.is_null() {
-            Ok(Board)
-        } else {
-            Err(Error::Invalid)
-        }
-    }
-}
-impl GroupCodec<Board> for Json {
-    type Key = i64;
-    fn group<P>(live: Live<P, Board>) -> LiveGroup<P, Board, i64> {
-        live.grouped(Account::REGION, Account::BALANCE)
-    }
-    const KEY: JsonGroupKey<i64> = JsonGroupKey::scalar();
-}
-fn decode_amount(json: &Value) -> Result<i64, Error> {
-    if let Some(amount) = json.as_i64() {
-        Ok(amount)
-    } else {
-        let map = json.as_object().ok_or(Error::Invalid)?;
-        if map.len() != 1 {
-            return Err(Error::Invalid);
-        }
-        map.get("amount")
-            .and_then(Value::as_i64)
-            .ok_or(Error::Invalid)
-    }
-}
-
-impl ActionCodec<Deposit> for Json {
-    type Output = i64;
-    fn decode_input(json: &Value) -> Result<Deposit, Error> {
-        Ok(Deposit {
-            amount: decode_amount(json)?,
-        })
-    }
-}
-
-impl ActionCodec<Refuse> for Json {
-    type Output = i64;
-    fn decode_input(json: &Value) -> Result<Refuse, Error> {
-        Ok(Refuse {
-            amount: decode_amount(json)?,
-        })
-    }
-}
-
-impl ActionCodec<DepositCustomer> for Json {
-    type Output = i64;
-    fn decode_input(json: &Value) -> Result<DepositCustomer, Error> {
-        Ok(DepositCustomer {
-            amount: decode_amount(json)?,
-        })
-    }
-}
-
 pub struct Auth;
 impl HttpAuthenticator for Auth {
     fn authenticate(&self, headers: &http::HeaderMap, _: Timestamp) -> Option<AuthenticatedCaller> {
@@ -545,10 +486,12 @@ pub fn world(
     let account = create(&home.session(teller)?, MAIN_SCOPE, 50)?;
     ctx.account.get_or_init(|| account);
     let mut routes = WorthHttpRouter::<Bank>::new();
-    routes.paced_query::<Board, Json>("/board", pace)?;
-    routes.grouped::<Board, Json>("/regions", Pace::immediate())?;
-    routes.conditional_action::<Deposit, Json, Board, Json>("/deposit", |_| Board)?;
-    routes.action::<Refuse, Json>("/refuse")?;
+    routes.paced_query::<Board>("/board", pace)?;
+    routes.grouped::<Board, _>("/regions", Pace::immediate(), |live| {
+        live.grouped(Account::REGION, Account::BALANCE)
+    })?;
+    routes.action::<Deposit>("/deposit")?;
+    routes.action::<Refuse>("/refuse")?;
     let server = WorthHttpServer::new(home.clone(), routes, Auth, limits)?;
     Ok(World {
         server,
@@ -603,13 +546,19 @@ pub fn upgrade() -> Vec<u8> {
 pub fn subscribe() -> WorthFrame {
     WorthFrame::Subscribe {
         path: "/board".into(),
-        params: Value::Null,
+        params: serde_json::Value::Null,
     }
 }
 
 pub fn masked(op: u8, body: &[u8]) -> Test<Vec<u8>> {
-    assert!(body.len() < 126);
-    let mut out = vec![op, 128 | u8::try_from(body.len())?, 1, 2, 3, 4];
+    let mut out = vec![op];
+    if body.len() < 126 {
+        out.push(128 | u8::try_from(body.len())?);
+    } else {
+        out.push(128 | 126);
+        out.extend(u16::try_from(body.len())?.to_be_bytes());
+    }
+    out.extend([1, 2, 3, 4]);
     out.extend(
         body.iter()
             .zip([1, 2, 3, 4].into_iter().cycle())

@@ -1,7 +1,7 @@
 use super::{ClientContract, Media, Scalar};
 use serde_json::{json, Map, Value};
 
-/// A JSON string literal, which generated TypeScript and Python both accept.
+/// A JSON string literal, which generated TypeScript accepts.
 pub(super) fn quote(value: &str) -> String {
     Value::from(value).to_string()
 }
@@ -40,9 +40,14 @@ fn properties(fields: &[(&str, Scalar)], nullable: bool) -> Value {
     Value::Object(properties)
 }
 
-fn subscription(path: &str, item: &Value, change: Value) -> Value {
+fn subscription(path: &str, item: &Value, change: Value, params: &Value) -> Value {
     let cursor = json!({"type":"string"});
-    let target = json!({"path":{"const":path},"params":{"type":"null"}});
+    let actual = if path.contains('{') {
+        json!({"type":"string"})
+    } else {
+        json!({"const":path})
+    };
+    let target = json!({"path":actual,"params":params});
     let mut resume = target.clone();
     if let Value::Object(fields) = &mut resume {
         fields.insert("cursor".into(), cursor.clone());
@@ -61,7 +66,7 @@ fn subscription(path: &str, item: &Value, change: Value) -> Value {
     })
 }
 
-fn page(path: &str, row: &Value, fields: &Value) -> Value {
+fn page(path: &str, row: &Value, fields: &Value, params: &Value) -> Value {
     let id = json!({"type":"string"});
     let patch =
         json!({"type":"object","minProperties":1,"additionalProperties":false,"properties":fields});
@@ -70,7 +75,7 @@ fn page(path: &str, row: &Value, fields: &Value) -> Value {
         object(json!({"Leave":object(json!({"id":id}))})),
         object(json!({"Update":object(json!({"id":id,"patch":patch}))}))
     ]});
-    subscription(path, row, changes)
+    subscription(path, row, changes, params)
 }
 
 fn grouped(path: &str, key: Scalar) -> Value {
@@ -82,7 +87,7 @@ fn grouped(path: &str, key: Scalar) -> Value {
     );
     let changes = json!({"oneOf":[object(json!({"Upsert":bucket})),
         object(json!({"Remove":object(json!({"key":key}))}))]});
-    subscription(path, &bucket, changes)
+    subscription(path, &bucket, changes, &json!({"type":"null"}))
 }
 
 fn media(route: &Media, refusal: &Value) -> Value {
@@ -121,6 +126,111 @@ fn media(route: &Media, refusal: &Value) -> Value {
     json!({"get":download,"post":upload})
 }
 
+fn inputs(path: &str, fields: &[(&str, Scalar)], optional: &[&str]) -> (Vec<Value>, Value) {
+    let mut params = Vec::new();
+    let mut body = Map::new();
+    let mut required = Vec::new();
+    for &(name, kind) in fields {
+        let mut ty = schema(kind);
+        if path.contains(&format!("{{{name}}}")) {
+            params.push(json!({"in":"path","name":name,"required":true,"schema":ty}));
+        } else {
+            if optional.contains(&name) {
+                ty = json!({"anyOf":[ty,{"type":"null"}]});
+            } else {
+                required.push(name);
+            }
+            body.insert(name.to_owned(), ty);
+        }
+    }
+    (
+        params,
+        json!({"type":"object","properties":body,"required":required,"additionalProperties":false}),
+    )
+}
+
+fn post(paths: &mut Map<String, Value>, route: &super::Post<'_>, refusal: &Value) {
+    let shape = route.shape;
+    let (params, input) = inputs(route.path, &shape.input, &shape.optional);
+    let output = match shape.scalar {
+        Some(ty) => schema(ty),
+        None if shape.output.is_empty() => json!({"type":"null"}),
+        None => object(properties(&shape.output, false)),
+    };
+    let digest = json!({"type":"string"});
+    let verbs: &[&str] = if shape.quorum {
+        &["plan", "approve", "execute"]
+    } else {
+        &[""]
+    };
+    for &verb in verbs {
+        let (path, id) = if verb.is_empty() {
+            (route.path.to_owned(), route.slug.clone())
+        } else {
+            (
+                format!("{}/{verb}", route.path),
+                format!("{}_{verb}", route.slug),
+            )
+        };
+        let mut params = params.clone();
+        let body = if matches!(verb, "approve" | "execute") {
+            object(json!({"payload":input,"digest":digest}))
+        } else {
+            input.clone()
+        };
+        let executes = matches!(verb, "" | "execute");
+        let result = match verb {
+            "plan" => {
+                object(json!({"digest":digest,"review":inputs("",&shape.input,&shape.optional).1}))
+            }
+            "approve" => object(
+                json!({"digest":digest,"outcome":{"enum":["Recorded","Counted","AlreadyCounted"]}}),
+            ),
+            _ => {
+                params.push(json!({"name":"Idempotency-Key","in":"header","schema":{"type":"string","minLength":1,"maxLength":256}}));
+                params.push(json!({"name":"If-Match","in":"header","required":shape.reviewed,"schema":{"type":"string"}}));
+                if shape.fresh {
+                    params.push(
+                        json!({"name":"Worth-Proof","in":"header","schema":{"type":"string"}}),
+                    );
+                }
+                let executed = object(json!({"outcome":{"const":"Executed"},"result":output}));
+                let actual = if path.contains('{') {
+                    json!({"type":"string"})
+                } else {
+                    json!({"const":path})
+                };
+                let replayed = object(
+                    json!({"outcome":{"const":"Replayed"},"committed":{"const":true},"route":actual}),
+                );
+                json!({"oneOf":[executed,replayed]})
+            }
+        };
+        let mut responses = Map::from_iter([
+            (
+                "200".into(),
+                json!({"description":"Action outcome","content":{"application/json":{"schema":result}}}),
+            ),
+            ("409".into(), refusal.clone()),
+            ("412".into(), refusal.clone()),
+            ("default".into(), refusal.clone()),
+        ]);
+        if executes && shape.reviewed {
+            responses.insert("428".into(), refusal.clone());
+        }
+        if executes && shape.fresh {
+            responses.insert("401".into(),json!({"description":"Fresh authentication required",
+                "headers":{"WWW-Authenticate":{"schema":{"type":"string","pattern":"^WorthStepUp intent="}}},
+                "content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}}}));
+        }
+        let operation = json!({"operationId":id,"parameters":params,
+            "requestBody":{"required":true,"content":{"application/json":{"schema":body}}},"responses":responses});
+        if let Value::Object(item) = paths.entry(path).or_insert_with(|| json!({})) {
+            item.insert("post".into(), operation);
+        }
+    }
+}
+
 pub(super) fn document(contract: &ClientContract<'_>) -> String {
     let mut paths = Map::new();
     let mut live = Map::new();
@@ -128,13 +238,25 @@ pub(super) fn document(contract: &ClientContract<'_>) -> String {
     for route in &contract.routes {
         let fields = properties(&route.projection.fields, true);
         let row = object(json!({"id":{"type":"string"},"fields":object(fields.clone())}));
-        live.insert(route.live.clone(), page(route.path, &row, &fields));
-        paths.insert(route.path.to_owned(),json!({"get":{"operationId":route.slug,"parameters":[
-            {"in":"query","name":"cursor","schema":{"type":"string","pattern":"^[A-Za-z0-9_-]+$"}},
-            {"in":"query","name":"limit","schema":{"type":"integer","minimum":1,"maximum":1000}}
-        ],"responses":{
-            "200":{"description":"Disclosed page","headers":{"ETag":{"required":true,"schema":{"type":"string"}}},
-                "content":{"application/json":{"schema":object(json!({"rows":{"type":"array","items":row},"next_cursor":{"type":["string","null"]}}))}}},
+        let (mut params, remaining) = inputs(route.path, &route.projection.params, &[]);
+        let has_params = route.projection.params.len() > params.len();
+        let wire_params = if has_params {
+            params.push(json!({"in":"query","name":"params","required":true,"schema":{
+                "type":"string","contentEncoding":"base64url","contentMediaType":"application/json","contentSchema":remaining
+            }}));
+            remaining
+        } else {
+            json!({"type":"null"})
+        };
+        live.insert(
+            route.live.clone(),
+            page(route.path, &row, &fields, &wire_params),
+        );
+        params.push(json!({"in":"query","name":"cursor","schema":{"type":"string","pattern":"^[A-Za-z0-9_-]+$"}}));
+        params.push(json!({"in":"query","name":"limit","schema":{"type":"integer","minimum":1,"maximum":1000}}));
+        paths.insert(route.path.to_owned(),json!({"get":{"operationId":route.slug,"parameters":params,
+            "responses":{"200":{"description":"Disclosed page or SSE live frames","headers":{"ETag":{"schema":{"type":"string"}}},
+                "content":{"text/event-stream":{"schema":{"type":"string"}},"application/json":{"schema":object(json!({"rows":{"type":"array","items":row},"next_cursor":{"type":["string","null"]}}))}}},
             "default":refusal
         }}}));
     }
@@ -145,26 +267,12 @@ pub(super) fn document(contract: &ClientContract<'_>) -> String {
         paths.insert(route.path.to_owned(), media(route, &refusal));
     }
     for route in &contract.actions {
-        let executed = object(
-            json!({"outcome":{"const":"Executed"},"result":object(properties(&route.shape.output,false))}),
-        );
-        let replayed = object(
-            json!({"outcome":{"const":"Replayed"},"committed":{"const":true},"route":{"const":route.path}}),
-        );
-        let operation = json!({"operationId":route.slug,"parameters":[
-            {"name":"Idempotency-Key","in":"header","schema":{"type":"string","minLength":1,"maxLength":256}},
-            {"name":"If-Match","in":"header","schema":{"type":"string"}}],
-            "requestBody":{"required":true,"content":{"application/json":{"schema":object(properties(&route.shape.input,false))}}},
-            "responses":{"200":{"description":"Action outcome","content":{"application/json":{"schema":{"oneOf":[executed,replayed]}}}},
-                "409":refusal,"412":refusal,"default":refusal}});
-        if let Value::Object(item) = paths.entry(route.path).or_insert_with(|| json!({})) {
-            item.insert("post".into(), operation);
-        }
+        post(&mut paths, route, &refusal);
     }
     let problem = json!({"type":"object","required":["type","title","status","code","kind","retryable","fix_hint"],
         "properties":{"type":{"type":"string"},"title":{"type":"string"},"status":{"type":"integer"},
             "code":{"type":"string"},"kind":{"type":"string"},"retryable":{"type":"boolean"},
-            "fix_hint":{"type":"string"},"gate_reason":{"type":"string"},"gate_subject":{"type":"string"}}});
+            "fix_hint":{"type":"string"},"say":{"type":"string"},"refusal":{"type":"string"},"gate_reason":{"type":"string"},"gate_subject":{"type":"string"}}});
     let mut doc = json!({"openapi":"3.1.0","info":{"title":"WORTH","version":"1"},"paths":paths,"components":{"schemas":{"Problem":problem}}});
     if !live.is_empty()
         && let Value::Object(root) = &mut doc

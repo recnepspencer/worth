@@ -331,7 +331,12 @@ def relocate_action_requests(counts):
     outcome = write + "outcome.rs"
     keyed = write + "keyed.rs"
     run = write + "run.rs"
+    # The HTTP key import and constructor moved together into the shared
+    # key function for ordinary, reviewed and approved requests.
+    http_key = ("crates/worth-http/src/router/actions.rs", "router::actions::Action::key", "RunKey")
     for old, new in [
+        (("crates/worth-http/src/router.rs", "reference", "RunKey"), http_key),
+        (("crates/worth-http/src/router.rs", "router::Action::run", "RunKey"), http_key),
         ((outcome, "write::outcome::Run", "Run"),
          (run, "write::run::Run::with_request_key", "RunKey")),
         ((outcome, "write::outcome::Run", "RunKey"),

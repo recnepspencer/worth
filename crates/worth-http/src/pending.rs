@@ -48,7 +48,7 @@ pub(crate) struct Answer {
 impl Answer {
     fn refused(e: &Error) -> Self {
         Self {
-            bytes: framing::problem(e),
+            bytes: framing::problem(e, None),
             close: true,
         }
     }

@@ -220,7 +220,8 @@ impl ParkedConn {
                         break;
                     }
                     if let Err(e) = self.dispatch(server, input, shared, verified_chunk) {
-                        self.out.control(framing::problem(&e));
+                        self.out
+                            .control(framing::problem(&e, Some(crate::error::declared::<P>)));
                         self.mode = Mode::Closing(None);
                         self.request = None;
                         break;
@@ -297,7 +298,9 @@ impl ParkedConn {
         let response = match result {
             Ok(Some(frame)) => frame,
             Ok(None) => return,
-            Err(e) => WorthFrame::Answer(e.problem().1),
+            Err(e) => WorthFrame::Answer(
+                crate::error::collapse_for_wire(&e, Some(crate::error::declared::<P>)).1,
+            ),
         };
         if let Ok(encoded) = Encoded::new(&response) {
             let bytes = if op == 1 {
@@ -347,6 +350,7 @@ impl ParkedConn {
                 let action = Action {
                     path,
                     input,
+                    credential: None,
                     key: Some(key),
                     expected: expected.map(crate::ExpectedHead::into_cursor),
                 };
@@ -373,7 +377,7 @@ impl ParkedConn {
         self.peer = Some(server.router.subscribe(
             server.open_session(&server.standing(caller)?)?,
             &path,
-            &params,
+            params,
             reactor,
         )?);
         self.text = text;

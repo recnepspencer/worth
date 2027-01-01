@@ -21,6 +21,10 @@ impl StepUpChallenge {
         Self { intent, coverage }
     }
 
+    pub fn coverage(&self) -> &[GrantTarget] {
+        &self.coverage
+    }
+
     pub fn intent(&self) -> IntentDigest {
         self.intent
     }

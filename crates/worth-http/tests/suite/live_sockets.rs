@@ -7,8 +7,7 @@ use std::sync::Arc;
 use super::bank::{binary, payload, request, subscribe, upgrade, Auth, Test, HIDDEN, MAIN_SCOPE};
 use serde_json::{json, Value};
 use worth_http::{
-    ConnectionId, Error, HttpLimits, QueryCodec, Reactor, WorthBin, WorthFrame, WorthHttpRouter,
-    WorthHttpServer,
+    ConnectionId, HttpLimits, Reactor, WorthBin, WorthFrame, WorthHttpRouter, WorthHttpServer,
 };
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Rights, Timestamp,
@@ -67,12 +66,6 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-impl QueryCodec<Top> for Auth {
-    fn decode(_: &Value) -> Result<Top, Error> {
-        Ok(Top)
-    }
-}
-
 struct World {
     server: WorthHttpServer<Shelf>,
     editor: Session<Shelf>,
@@ -106,7 +99,7 @@ fn shelf(count: i64) -> Test<World> {
     let mut books = editor.act(Run::fresh(SeedBooks { count }))?.executed()?.0;
     books.sort_by_key(|book| book.id());
     let mut routes = WorthHttpRouter::<Shelf>::new();
-    routes.paced_query::<Top, Auth>("/board", Pace::immediate())?;
+    routes.paced_query::<Top>("/board", Pace::immediate())?;
     Ok(World {
         server: WorthHttpServer::new(home, routes, Auth, HttpLimits::default())?,
         editor,

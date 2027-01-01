@@ -1,4 +1,4 @@
-import {problem, record, type Failure} from './runtime';
+import {bind, parseWire, wire, problem, record, type Failure} from './runtime';
 
 export type LiveFrame<T, D> =
   | {Reset: {page: T[]; cursor: string}}
@@ -51,17 +51,17 @@ export class LiveRoute<T, D> {
   readonly keepAlive = '"KeepAlive"';
 
   constructor(readonly path: string, private item: Guard<T>, private delta: Guard<D>,
-              private grouped = false) {}
+              private grouped = false, private params: object | null = null, private wide: string[] = []) {}
 
   subscribe(cursor?: string): string {
-    const path = this.path, params = null;
-    return JSON.stringify(cursor === undefined ? {Subscribe: {path, params}} : {Resume: {path, params, cursor}});
+    const path = this.path, params = this.params;
+    return wire(cursor === undefined ? {Subscribe: {path, params}} : {Resume: {path, params, cursor}});
   }
 
   decode(raw: unknown): {ok: true; value: LiveFrame<T, D>} | Failure {
     if (typeof raw !== 'string') return {ok: false, error: 'decode'};
     let v: unknown;
-    try { v = JSON.parse(raw, this.grouped ? aggregate : undefined); }
+    try { v = this.grouped ? JSON.parse(raw, aggregate) : parseWire(raw, this.wide); }
     catch { return {ok: false, error: 'decode'}; }
     if (frame(v, this.item, this.delta)) return {ok: true, value: v};
     if (size(v, 1) && record(v.Answer) && typeof v.Answer.status === 'number' &&
@@ -72,7 +72,7 @@ export class LiveRoute<T, D> {
 }
 
 export function pageRoute<R extends {fields: object}>(path: string, row: Guard<R>,
-    patch: Guard<Partial<R['fields']>>): LiveRoute<R, RowDelta<R>> {
+    patch: Guard<Partial<R['fields']>>, params: object, wide: string[]): LiveRoute<R, RowDelta<R>> {
   function change(v: unknown): v is RowDelta<R> {
     if (!size(v, 1)) return false;
     const {Enter, Leave, Update} = v;
@@ -82,7 +82,8 @@ export function pageRoute<R extends {fields: object}>(path: string, row: Guard<R
            (size(Update, 2) && typeof Update.id === 'string' && patch(Update.patch) &&
             Object.keys(Update.patch).length > 0);
   }
-  return new LiveRoute(path, row, change);
+  const bound = bind(path, params);
+  return new LiveRoute(bound.path, row, change, false, Object.keys(bound.body).length ? bound.body : null, wide);
 }
 
 function signed(n: unknown): n is bigint {

@@ -5,8 +5,7 @@ use super::fixture::*;
 use bank_program::{Account, Bank, BankOp, Board, EntityRef, RatesHook, Update};
 use std::time::Duration;
 use worth_http::{
-    ConnectionId, DescribableCodec, HttpLimits, JsonPage, QueryCodec, Reactor, WorthBin,
-    WorthFrame, WorthHttpRouter, WorthHttpServer,
+    ConnectionId, HttpLimits, Reactor, WorthBin, WorthFrame, WorthHttpRouter, WorthHttpServer,
 };
 use worth_query_decl::BoundedVec;
 use worth_query_decl::{Ability, EntityId, Rights, ScopeKey};
@@ -21,16 +20,6 @@ pub const REVOKED: [u8; 8] = [0x82, 2, 1, 9, 0x88, 2, 0x0f, 0xa3];
 /// The clerk, and a teller the clerk's sign-outs must leave alone.
 pub const CLERK: u8 = 1;
 pub const TELLER: u8 = 2;
-
-struct Page;
-impl DescribableCodec<Board> for Page {
-    fn query() -> Board {
-        Board
-    }
-}
-impl QueryCodec<Board> for Page {
-    const PAGE: Option<JsonPage<Board>> = Some(JsonPage::of::<Self>());
-}
 
 pub struct World {
     pub server: WorthHttpServer<Bank>,
@@ -113,7 +102,7 @@ impl World {
                 .ok_or("missing account")?,
         )?;
         let mut routes = WorthHttpRouter::<Bank>::new();
-        routes.paced_query::<Board, Page>("/board", Pace::immediate())?;
+        routes.paced_query::<Board>("/board", Pace::immediate())?;
         let credentials = credentials(&idp)?;
         let limits = HttpLimits::default();
         Ok(Self {

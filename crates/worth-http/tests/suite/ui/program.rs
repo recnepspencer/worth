@@ -1,4 +1,3 @@
-use worth_http::{ActionCodec, Error, QueryCodec};
 use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity, WorthQuery,
 };
@@ -40,25 +39,4 @@ worth_program! {
 
     declare: [Item],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
-}
-
-pub struct Json;
-impl QueryCodec<Stock> for Json {
-    fn decode(_: &serde_json::Value) -> Result<Stock, Error> {
-        Ok(Stock)
-    }
-}
-impl ActionCodec<Order> for Json {
-    type Output = ();
-}
-
-#[derive(WorthQuery)]
-#[worth(name="mount.audit",from=Item,public,order_by(count),select(count),limit=5)]
-pub struct Audit;
-
-pub struct OtherCodec;
-impl QueryCodec<Audit> for OtherCodec {
-    fn decode(_: &serde_json::Value) -> Result<Audit, Error> {
-        Ok(Audit)
-    }
 }

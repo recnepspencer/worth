@@ -117,11 +117,15 @@ fn transcript(hidden: bool) -> Test<Vec<Vec<u8>>> {
     assert!(response.starts_with(b"HTTP/1.1 200 "));
     assert!(std::str::from_utf8(&response)?.contains("ETag: "));
     bytes.push(response);
-    let refusal = step(&mut r, id, &request("POST", "/refuse", "", "0"))?;
+    let refusal = step(
+        &mut r,
+        id,
+        &request("POST", "/refuse", "", r#"{"amount":0}"#),
+    )?;
     let text = std::str::from_utf8(&refusal)?;
     assert!(
         text.contains("application/problem+json")
-            && text.contains("NOT_FOUND")
+            && text.contains("NOT_AVAILABLE")
             && !text.contains("hidden")
     );
     bytes.push(refusal);

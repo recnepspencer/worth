@@ -101,12 +101,6 @@ impl HttpAuthenticator for Auth {
     }
 }
 
-impl QueryCodec<List> for Auth {
-    fn decode(_: &serde_json::Value) -> Result<List, Error> {
-        Ok(List)
-    }
-}
-
 impl FreshAuthenticator for Auth {
     type Credential = [u8];
     fn authenticate(
@@ -218,7 +212,7 @@ fn make(
     branch: BranchId,
 ) -> Test<World> {
     let mut routes = WorthHttpRouter::<Files>::new();
-    routes.query::<List, Auth>("/list")?;
+    routes.query::<List>("/list")?;
     routes.blob::<Edit, _, _, _>(
         "/file",
         BlobTarget::Fixed(branch, vault),

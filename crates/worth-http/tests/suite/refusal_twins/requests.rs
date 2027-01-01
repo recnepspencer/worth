@@ -2,7 +2,7 @@
 
 use serde_json::json;
 use worth_http::*;
-use worth_query_decl::{BoundedString, EntityId, EntityRef, Timestamp};
+use worth_query_decl::{EntityRef, Timestamp};
 use worth_query_host::{Draft, Error as Refused, Precondition, MAIN};
 use worth_query_ops::OpsDraftAdvancedExt;
 
@@ -28,15 +28,15 @@ pub enum Told {
 
 /// Not a refusal: the request is served.
 pub const EXECUTED: &str = "executed";
-const ABSENT: Told = Alike("HOST_NOT_FOUND");
+const ABSENT: Told = Alike("NOT_AVAILABLE");
 
 /// Writes a clerk may ask for, each by its wire name.
 pub const EDITS: &[(&str, Told)] = &[
     ("contest the table", Withheld),
     ("pass the public cap", Alike("REL_GATE_REFUSED")),
     ("expect a moved head", Alike("REL_HEAD_MOVED")),
-    ("read the withheld field", Alike("HOST_WITHHELD")),
-    ("expect the withheld field", Alike("HOST_WITHHELD")),
+    ("read the withheld field", Alike("NOT_AVAILABLE")),
+    ("expect the withheld field", Alike("NOT_AVAILABLE")),
     ("take the hidden code", Withheld),
     ("insert the hidden code", Withheld),
     ("take the hidden name", Withheld),
@@ -48,7 +48,7 @@ pub const EDITS: &[(&str, Told)] = &[
     ("expect the hidden stamp", ABSENT),
     ("delete the hidden row", ABSENT),
     ("move the hidden row", ABSENT),
-    ("move into the hidden scope", Alike("NOT_FOUND")),
+    ("move into the hidden scope", Alike("NOT_AVAILABLE")),
     ("point at the hidden row", Alike(EXECUTED)),
     ("tie to the hidden row", ABSENT),
     ("tie from the hidden row", ABSENT),
@@ -62,38 +62,15 @@ pub const EDITS: &[(&str, Told)] = &[
 /// and the routes that reach it without an action.
 pub const ROUTES: &[(&str, Told)] = &[
     ("act about the hidden row", Alike(EXECUTED)),
-    ("download from the hidden row", Alike("NOT_FOUND")),
+    ("download from the hidden row", Alike("NOT_AVAILABLE")),
     ("upload to the hidden row", ABSENT),
     ("upload beside the hidden row", Alike(EXECUTED)),
-    ("no such route", Alike("NOT_FOUND")),
+    ("no such route", Alike("NOT_AVAILABLE")),
     ("no such method", Alike("INVALID_REQUEST")),
     ("malformed input", Alike("INVALID_REQUEST")),
     ("no credentials", Alike("UNAUTHENTICATED")),
     ("unknown principal", Alike("UNAUTHENTICATED")),
 ];
-
-struct Wire;
-
-impl ActionCodec<EditOp> for Wire {
-    type Output = ();
-    fn decode_input(json: &serde_json::Value) -> Result<EditOp, Error> {
-        let s = json.as_str().ok_or(Error::Invalid)?;
-        Ok(EditOp {
-            what: BoundedString::new(s).map_err(|_| Error::Invalid)?,
-        })
-    }
-}
-
-struct About;
-
-impl ActionCodec<AboutOp> for About {
-    type Output = ();
-    fn decode_input(json: &serde_json::Value) -> Result<AboutOp, Error> {
-        let bytes: [u8; 16] = serde_json::from_value(json.clone()).map_err(|_| Error::Invalid)?;
-        let target = EntityRef::new(EntityId::from_le_bytes(bytes)).map_err(|_| Error::Invalid)?;
-        Ok(AboutOp { target })
-    }
-}
 
 struct Auth;
 
@@ -154,8 +131,8 @@ pub fn apply(d: &mut Draft<'_, Twin, EditOp>, what: &str, rows: Rows) -> Result<
 pub fn server(world: &World) -> Test<WorthHttpServer<Twin>> {
     let rows = world.rows;
     let mut routes = WorthHttpRouter::<Twin>::new();
-    routes.action::<EditOp, Wire>("/edit")?;
-    routes.action::<AboutOp, About>("/about")?;
+    routes.action::<EditOp>("/edit")?;
+    routes.action::<AboutOp>("/about")?;
     for (path, row) in [("/hidden-file", rows.hidden), ("/shown-file", rows.shown)] {
         let target = BlobTarget::Fixed(MAIN, row);
         routes.blob::<Edit, _, _, _>(path, target, Note::FILE, [6; 32])?;
@@ -186,7 +163,7 @@ pub fn bytes(what: &str, hidden: EntityRef<Note>) -> Vec<u8> {
     let edit = json!("set the hidden row").to_string();
     match what {
         "act about the hidden row" => {
-            let id = json!(hidden.id().to_le_bytes()).to_string();
+            let id = json!({"target":base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD,hidden.id().to_le_bytes())}).to_string();
             request("POST /about", clerk, JSON, &id)
         }
         "download from the hidden row" => request("GET /hidden-file", clerk, "", ""),
@@ -197,7 +174,7 @@ pub fn bytes(what: &str, hidden: EntityRef<Note>) -> Vec<u8> {
         "malformed input" => request("POST /edit", clerk, JSON, "{"),
         "no credentials" => request("POST /edit", None, JSON, &edit),
         "unknown principal" => request("POST /edit", Some("ghost"), JSON, &edit),
-        edit => request("POST /edit", clerk, JSON, &json!(edit).to_string()),
+        edit => request("POST /edit", clerk, JSON, &json!({"what":edit}).to_string()),
     }
 }
 

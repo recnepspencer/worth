@@ -1,102 +1,89 @@
-use super::{ActionCodec, Json, Scalar, WorthAction, WorthRow};
+use super::{Json, Scalar, WorthAction, WorthRow};
 use crate::{entity_id::decode_id, Error};
-use std::marker::PhantomData;
 use std::sync::Arc;
+use worth_query_decl::lowering::FieldDecl;
 use worth_query_decl::lowering::{Value, ValueKind};
 use worth_query_decl::{CanonicalF64, Decimal, Timestamp};
 
-/// Required scalar fields of the codec's serde record. Selectors check field
-/// types at compile time; no sample values or runtime reflection are needed.
-pub struct JsonRecord<T>(Fields, PhantomData<fn(&T)>);
+/// The declared JSON output of an installed action. Derive WorthOutput on records.
+// v2-guard: law-trait
+pub trait WireOutput: serde::Serialize {
+    const FIELDS: &'static [FieldDecl] = &[];
+    const SCALAR: Option<FieldDecl> = None;
+}
+impl WireOutput for () {}
+macro_rules! scalar_outputs {
+    ($($ty:ty),*) => {$(
+        impl WireOutput for $ty {
+            const SCALAR: Option<FieldDecl> = Some(FieldDecl::of::<$ty>("result"));
+        }
+    )*}
+}
+scalar_outputs!(bool, i32, u32, i64, u64);
 
 type Fields = Vec<(&'static str, Scalar)>;
-
-impl<T> Default for JsonRecord<T> {
-    fn default() -> Self {
-        Self(Vec::new(), PhantomData)
-    }
-}
-
-macro_rules! field {
-    ($name:ident, $ty:ty, $kind:ident) => {
-        pub fn $name(mut self, key: &'static str, _: fn(&T) -> &$ty) -> Self {
-            self.0.push((key, Scalar::$kind));
-            self
-        }
-    };
-}
-
-impl<T> JsonRecord<T> {
-    field!(boolean, bool, Bool);
-    field!(text, String, Text);
-    field!(i32, i32, I32);
-    field!(u32, u32, U32);
-    field!(i64, i64, Signed);
-    field!(u64, u64, Unsigned);
-}
-
-/// Output record descriptor for client contract generation. Input fields are
-/// derived automatically from `A: WorthAction + WorthRow` (`A::FIELDS`).
-// v2-guard: law-trait
-pub trait DescribableActionCodec<A: WorthAction + WorthRow>: ActionCodec<A> {
-    fn output() -> JsonRecord<Self::Output>;
-}
-
-pub struct JsonAction<A, C: ?Sized>(fn() -> Result<ActionShape, Error>, PhantomData<fn(&C) -> A>);
-
-impl<A: WorthAction + WorthRow, C: DescribableActionCodec<A>> JsonAction<A, C> {
-    pub const fn of() -> Self {
-        Self(
-            || {
-                let mut input = Vec::with_capacity(A::FIELDS.len());
-                for field in A::FIELDS {
-                    if field.shape().is_optional() {
-                        return Err(Error::Encoding);
-                    }
-                    let scalar = Scalar::of_field(field).ok_or(Error::Encoding)?;
-                    input.push((field.name(), scalar));
-                }
-                Ok(ActionShape {
-                    input,
-                    output: C::output().0,
-                })
-            },
-            PhantomData,
-        )
-    }
-}
 
 #[derive(Debug)]
 pub(crate) struct ActionShape {
     pub(crate) input: Fields,
+    pub(crate) optional: Vec<&'static str>,
     pub(crate) output: Fields,
+    pub(crate) scalar: Option<Scalar>,
+    pub(crate) reviewed: bool,
+    pub(crate) fresh: bool,
+    pub(crate) quorum: bool,
 }
 
 impl ActionShape {
-    pub(crate) fn of<A: WorthAction + WorthRow, C: ActionCodec<A>>() -> Result<Option<Self>, Error>
-    {
-        C::JSON.map(|descriptor| (descriptor.0)()).transpose()
+    pub(crate) fn of<A: WorthAction + WorthRow, O: WireOutput>() -> Result<Self, Error> {
+        let record = |fields: &'static [FieldDecl]| {
+            fields
+                .iter()
+                .map(|f| Ok((f.wire_name(), Scalar::of_field(f).ok_or(Error::Encoding)?)))
+                .collect::<Result<_, Error>>()
+        };
+        Ok(Self {
+            input: record(A::FIELDS)?,
+            optional: A::FIELDS
+                .iter()
+                .filter(|f| f.shape().is_optional())
+                .map(FieldDecl::wire_name)
+                .collect(),
+            output: record(O::FIELDS)?,
+            scalar: O::SCALAR.as_ref().and_then(Scalar::of_field),
+            reviewed: A::ACTION.is_reviewed(),
+            fresh: A::ACTION.fresh_auth_policy().is_some(),
+            quorum: A::ACTION.approval_rule().is_some(),
+        })
     }
 
-    pub(crate) fn accepts(fields: &Fields, value: &Json) -> bool {
-        let Some(object) = value.as_object() else {
-            return false;
-        };
-        object.len() == fields.len()
-            && fields.iter().all(|(key, scalar)| {
-                object.get(*key).is_some_and(|field| match scalar {
-                    Scalar::Bool => field.is_boolean(),
-                    Scalar::Text | Scalar::Decimal | Scalar::Entity => field.is_string(),
-                    Scalar::I32 => field
-                        .as_i64()
-                        .is_some_and(|number| i32::try_from(number).is_ok()),
-                    Scalar::U32 => field
-                        .as_u64()
-                        .is_some_and(|number| u32::try_from(number).is_ok()),
-                    Scalar::Signed | Scalar::Timestamp => field.is_i64(),
-                    Scalar::Unsigned => field.is_u64(),
+    pub(crate) fn accepts(&self, value: &Json) -> bool {
+        if let Some(scalar) = self.scalar {
+            return valid(scalar, value);
+        }
+        if self.output.is_empty() {
+            return value.is_null();
+        }
+        value.as_object().is_some_and(|object| {
+            object.len() == self.output.len()
+                && self.output.iter().all(|(key, scalar)| {
+                    object.get(*key).is_some_and(|field| valid(*scalar, field))
                 })
-            })
+        })
+    }
+}
+fn valid(scalar: Scalar, field: &Json) -> bool {
+    match scalar {
+        Scalar::Bool => field.is_boolean(),
+        Scalar::Text | Scalar::Decimal | Scalar::Entity => field.is_string(),
+        Scalar::I32 => field
+            .as_i64()
+            .is_some_and(|number| i32::try_from(number).is_ok()),
+        Scalar::U32 => field
+            .as_u64()
+            .is_some_and(|number| u32::try_from(number).is_ok()),
+        Scalar::Signed | Scalar::Timestamp => field.is_i64(),
+        Scalar::Unsigned => field.is_u64(),
     }
 }
 
@@ -113,14 +100,14 @@ pub(crate) fn decode_action<A: WorthAction + WorthRow>(json: &Json) -> Result<A,
     };
     if let Some(map) = object {
         for key in map.keys() {
-            if !fields.iter().any(|decl| decl.name() == key.as_str()) {
+            if !fields.iter().any(|decl| decl.wire_name() == key.as_str()) {
                 return Err(Error::Invalid);
             }
         }
     }
     let mut slots = Vec::with_capacity(fields.len());
     for decl in fields {
-        let raw = object.and_then(|map| map.get(decl.name()));
+        let raw = object.and_then(|map| map.get(decl.wire_name()));
         match raw {
             None | Some(Json::Null) if decl.shape().is_optional() => slots.push(None),
             None | Some(Json::Null) => return Err(Error::Invalid),
@@ -130,7 +117,7 @@ pub(crate) fn decode_action<A: WorthAction + WorthRow>(json: &Json) -> Result<A,
     A::from_slots(&slots).map_err(|_| Error::Invalid)
 }
 
-fn decode_field_value(kind: ValueKind, value: &Json) -> Result<Value, Error> {
+pub(crate) fn decode_field_value(kind: ValueKind, value: &Json) -> Result<Value, Error> {
     match kind {
         ValueKind::Bool => value.as_bool().map(Value::Bool).ok_or(Error::Invalid),
         ValueKind::Int => value.as_i64().map(Value::Int).ok_or(Error::Invalid),

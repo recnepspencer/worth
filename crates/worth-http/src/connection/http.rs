@@ -213,6 +213,7 @@ impl ParkedConn {
             let expected = expected.map(strong_tag).transpose()?;
             let input = wire::json(&body)?;
             let action = Action {
+                credential: get(headers, "worth-proof")?.map(str::to_owned),
                 path: head.path,
                 input,
                 key: key.map(str::to_owned),
@@ -236,7 +237,7 @@ impl ParkedConn {
                 let peer = server.router.subscribe(
                     session,
                     head.route(),
-                    &QueryParams::of(&head)?.0,
+                    QueryParams::of(&head)?.0,
                     &shared.live,
                 )?;
                 self.mode = Mode::Live(caller, Via::Events);

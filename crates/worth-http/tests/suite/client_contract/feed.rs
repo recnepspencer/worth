@@ -6,10 +6,12 @@ fn feed_is_absent_by_default_and_never_serves_unlisted_paths() -> Test {
         let world = open()?;
         let mut routes = subscriptions::bank(&world, "/by-owner", "/file")?;
         if enabled {
-            routes.mount_dev_client_feed(ClientTarget::Python)?;
+            routes.mount_dev_client_feed(ClientTarget::TypeScript)?;
             routes.mount_dev_client_feed(ClientTarget::OpenApi)?;
-            assert!(routes.query::<Owners, Page>("/late").is_err());
-            assert!(routes.mount_dev_client_feed(ClientTarget::Python).is_err());
+            assert!(routes.query::<Owners>("/late").is_err());
+            assert!(routes
+                .mount_dev_client_feed(ClientTarget::TypeScript)
+                .is_err());
         }
         let server = WorthHttpServer::new(world.home, routes, Auth, HttpLimits::default())?;
         let mut reactor = server.reactor()?;
@@ -17,27 +19,27 @@ fn feed_is_absent_by_default_and_never_serves_unlisted_paths() -> Test {
         let reply = step(
             &mut reactor,
             anonymous,
-            b"GET /_devtools/client-contract/python/manifest HTTP/1.1\r\nHost: bank\r\n\r\n",
+            b"GET /_devtools/client-contract/typescript/manifest HTTP/1.1\r\nHost: bank\r\n\r\n",
         )?;
         assert!(reply.starts_with(b"HTTP/1.1 401 "));
         reactor.disconnect(anonymous);
         for (suffix, status) in [
-            ("python/manifest", 200),
+            ("typescript/manifest", 200),
             ("openapi/file?path=openapi.json", 200),
-            ("python/file?path=routes%2Fpost_flags.py", 200),
-            ("python/file?path=routes%2Flive_by_owner.py", 200),
-            ("python/file?path=routes%2Fmedia_file.py", 200),
-            ("typescript/manifest", 404),
-            ("python/file?path=missing.py", 404),
-            ("python/file?path=../runtime.py", 400),
-            ("python/file?path=/runtime.py", 400),
-            ("python/file?path=%2Fruntime.py", 400),
-            ("python/file?path=routes\\post_flags.py", 400),
-            ("python/file?path=%2e%2e%2fruntime.py", 400),
-            ("python/file?path=.worth-client-manifest.json", 404),
-            ("python/file?path=missing.py&path=runtime.py", 400),
-            ("python/file?name=runtime.py", 400),
-            ("python/file?path=%zz", 400),
+            ("typescript/file?path=routes%2Fpost_flags.ts", 200),
+            ("typescript/file?path=routes%2Flive_by_owner.ts", 200),
+            ("typescript/file?path=routes%2Fmedia_file.ts", 200),
+            ("unknown/manifest", 404),
+            ("typescript/file?path=missing.ts", 404),
+            ("typescript/file?path=../runtime.ts", 400),
+            ("typescript/file?path=/runtime.ts", 400),
+            ("typescript/file?path=%2Fruntime.ts", 400),
+            ("typescript/file?path=routes\\post_flags.ts", 400),
+            ("typescript/file?path=%2e%2e%2fruntime.ts", 400),
+            ("typescript/file?path=.worth-client-manifest.json", 404),
+            ("typescript/file?path=missing.py&path=runtime.ts", 400),
+            ("typescript/file?name=runtime.ts", 400),
+            ("typescript/file?path=%zz", 400),
         ] {
             let id = reactor.connect(None)?;
             let path = format!("/_devtools/client-contract/{suffix}");
@@ -51,8 +53,8 @@ fn feed_is_absent_by_default_and_never_serves_unlisted_paths() -> Test {
             reactor.disconnect(id);
         }
         // A client builds the file target with the same encoder.
-        let file = "/_devtools/client-contract/python/file";
-        let path = append_query_param(file, "path", "routes/post_flags.py");
+        let file = "/_devtools/client-contract/typescript/file";
+        let path = append_query_param(file, "path", "routes/post_flags.ts");
         let id = reactor.connect(None)?;
         let reply = step(&mut reactor, id, &request("GET", &path, "", ""))?;
         let expected = if enabled { 200 } else { 404 };
@@ -64,7 +66,7 @@ fn feed_is_absent_by_default_and_never_serves_unlisted_paths() -> Test {
             id,
             &request(
                 "POST",
-                "/_devtools/client-contract/python/manifest",
+                "/_devtools/client-contract/typescript/manifest",
                 "",
                 "{}",
             ),
@@ -75,7 +77,7 @@ fn feed_is_absent_by_default_and_never_serves_unlisted_paths() -> Test {
 }
 
 #[test]
-fn python_syncs_only_changed_feed_bytes_and_prunes_retired_routes() -> Test {
+fn typescript_feed_syncs_only_changed_feed_bytes_and_prunes_retired_routes() -> Test {
     let dir = Output::new("feed")?;
     for revision in ["first", "edited"] {
         let world = open()?;
@@ -87,12 +89,12 @@ fn python_syncs_only_changed_feed_bytes_and_prunes_retired_routes() -> Test {
             actions::extra(&mut routes, "/set_flag")?;
         }
         let contract = routes.client_contract()?;
-        let expected = contract.plan(ClientTarget::Python)?;
+        let expected = contract.plan(ClientTarget::TypeScript)?;
         let digest = contract
             .contract_digest()
             .map(|byte| format!("{byte:02x}"))
             .concat();
-        routes.mount_dev_client_feed(ClientTarget::Python)?;
+        routes.mount_dev_client_feed(ClientTarget::TypeScript)?;
         let mut python = consumers::python();
         python
             .current_dir(&dir.0)

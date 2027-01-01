@@ -34,10 +34,6 @@ const fn paths(target: ClientTarget) -> (&'static str, &'static str) {
             "/_devtools/client-contract/typescript/manifest",
             "/_devtools/client-contract/typescript/file",
         ),
-        ClientTarget::Python => (
-            "/_devtools/client-contract/python/manifest",
-            "/_devtools/client-contract/python/file",
-        ),
         ClientTarget::OpenApi => (
             "/_devtools/client-contract/openapi/manifest",
             "/_devtools/client-contract/openapi/file",

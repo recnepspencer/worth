@@ -85,7 +85,7 @@ fn keyed_deposits_bind_request_and_transactional_disclosed_validator() -> Test {
             "POST",
             "/deposit",
             &format!("Idempotency-Key: {key}\r\nIf-Match: {tag}\r\n"),
-            n,
+            &format!(r#"{{"amount":{n}}}"#),
         )
     };
     let reply = String::from_utf8(step(&mut r, id, &post("a", "5"))?)?;
@@ -113,7 +113,7 @@ fn chunk_boundaries_and_keep_alive_do_not_splice_requests() -> Test {
     let head =
         format!("POST /deposit HTTP/1.1\r\nHost: bank\r\n{AUTH}Transfer-Encoding: chunked\r\n\r\n");
     let mut out = Vec::new();
-    for b in format!("{head}1\r\n1\r\n1\r\n5\r\n0\r\n\r\n").bytes() {
+    for b in format!("{head}b\r\n{{\"amount\":1\r\n2\r\n5}}\r\n0\r\n\r\n").bytes() {
         out.extend(step(&mut r, id, &[b])?);
     }
     assert!(String::from_utf8(out)?.contains("\"result\":65"));
@@ -139,7 +139,12 @@ fn in_flight_retries_and_shutdown_never_fence_the_admitted_writer() -> Test {
             .lock()
             .is_ok_and(|rx| rx.recv_timeout(Duration::from_secs(15)).is_ok()));
     })?;
-    let post = request("POST", "/deposit", "Idempotency-Key: shared\r\n", "3");
+    let post = request(
+        "POST",
+        "/deposit",
+        "Idempotency-Key: shared\r\n",
+        r#"{"amount":3}"#,
+    );
     std::thread::scope(|scope| -> Test {
         let worker = scope.spawn(|| -> Result<Vec<u8>, Error> {
             let mut r = world.server.reactor()?;
@@ -184,7 +189,7 @@ fn a_refused_deposit_returns_only_the_declared_rule_tag() -> Test {
         "POST",
         "/deposit",
         "Idempotency-Key: overdraft-check\r\n",
-        "-51",
+        r#"{"amount":-51}"#,
     );
     let response = String::from_utf8(step(&mut reactor, id, &action)?)?;
     assert!(response.starts_with("HTTP/1.1 409 "), "{response}");

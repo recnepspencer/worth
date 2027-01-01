@@ -293,8 +293,8 @@ impl Chunk {
     }
 }
 
-pub(crate) fn problem(e: &Error) -> Bytes {
-    let (status, body) = e.problem();
+pub(crate) fn problem(e: &Error, reader: Option<crate::error::Reader>) -> Bytes {
+    let (status, body) = crate::error::collapse_for_wire(e, reader);
     let challenge = if let Error::StepUp(challenge) = e {
         format!("WWW-Authenticate: {}\r\n", challenge.header_value())
     } else {

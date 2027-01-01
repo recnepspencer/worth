@@ -129,7 +129,7 @@ impl<P: ProgramScope> WorthHttpRouter<P> {
     }
 
     pub(super) fn query_at(&self, path: &str) -> Result<(&'static str, &Query<P>), Error> {
-        match self.routes.get_key_value(path) {
+        match self.lookup(path) {
             Some((
                 path,
                 RouteEntry::Json(Methods {
@@ -140,19 +140,108 @@ impl<P: ProgramScope> WorthHttpRouter<P> {
         }
     }
 
-    pub(super) fn action_at(&self, path: &str) -> Result<&MountedAction<P>, Error> {
-        match self.routes.get(path) {
-            Some(RouteEntry::Json(Methods {
-                post: Some(action), ..
-            })) => Ok(action),
+    fn lookup(&self, path: &str) -> Option<(&'static str, &RouteEntry<P>)> {
+        if let Some((key, value)) = self.routes.get_key_value(path) {
+            return Some((*key, value));
+        }
+        self.routes.iter().find_map(|(&key, entry)| {
+            if !matches!(entry, RouteEntry::Json(_)) || !key.contains('{') {
+                return None;
+            }
+            let mut segments = path.split('/');
+            let matched = key.split('/').all(|part| {
+                segments.next().is_some_and(|actual| {
+                    part == actual || (part.starts_with('{') && !actual.is_empty())
+                })
+            });
+            (matched && segments.next().is_none()).then_some((key, entry))
+        })
+    }
+    pub(super) fn action_at<'a>(
+        &self,
+        path: &'a str,
+    ) -> Result<(&'static str, &MountedAction<P>, Option<&'a str>), Error> {
+        let (found, verb) = match self.lookup(path) {
+            Some(entry) => (entry, None),
+            None => {
+                let (base, verb) = path.rsplit_once('/').ok_or(Error::Missing)?;
+                if !matches!(verb, "plan" | "approve" | "execute") {
+                    return Err(Error::Missing);
+                }
+                (self.lookup(base).ok_or(Error::Missing)?, Some(verb))
+            }
+        };
+        match found {
+            (
+                path,
+                RouteEntry::Json(Methods {
+                    post: Some(action), ..
+                }),
+            ) if action.shape.quorum == verb.is_some() => Ok((path, action, verb)),
             _ => Err(Error::Missing),
         }
     }
 
     pub(crate) fn feed_at(&self, path: &str) -> Result<Option<&Feed>, Error> {
-        match self.routes.get(path).ok_or(Error::Missing)? {
+        match self.lookup(path).ok_or(Error::Missing)?.1 {
             RouteEntry::Feed(feed) => Ok(Some(feed)),
             RouteEntry::Json(_) | RouteEntry::Field(_) | RouteEntry::Protocol(_) => Ok(None),
         }
     }
+}
+
+/// Bind each placeholder once. A body or query parameter cannot shadow a path field.
+pub(super) fn bind(
+    template: &str,
+    path: &str,
+    fields: &[(&str, crate::codec::Scalar)],
+    input: &mut serde_json::Value,
+) -> Result<(), Error> {
+    use crate::codec::Scalar;
+    use serde_json::Value;
+    for (part, actual) in template.split('/').zip(path.split('/')) {
+        let Some(name) = part.strip_prefix('{').and_then(|s| s.strip_suffix('}')) else {
+            continue;
+        };
+        let (_, scalar) = fields
+            .iter()
+            .find(|(field, _)| *field == name)
+            .ok_or(Error::Configuration)?;
+        let actual = crate::framing::target::decode(actual)?;
+        let value = match scalar {
+            Scalar::Entity | Scalar::Decimal | Scalar::Text => Value::String(actual),
+            Scalar::Signed
+            | Scalar::Unsigned
+            | Scalar::I32
+            | Scalar::U32
+            | Scalar::Timestamp
+            | Scalar::Bool => serde_json::from_str(&actual).map_err(|_| Error::Invalid)?,
+        };
+        if input.is_null() {
+            *input = Value::Object(serde_json::Map::new());
+        }
+        if input
+            .as_object_mut()
+            .ok_or(Error::Invalid)?
+            .insert(name.to_owned(), value)
+            .is_some()
+        {
+            return Err(Error::Invalid);
+        }
+    }
+    Ok(())
+}
+
+#[doc(hidden)]
+pub const fn path_parameter_eq(a: &str, b: &str) -> bool {
+    let mut left = a.as_bytes();
+    let mut right = b.as_bytes();
+    while let ([x, xs @ ..], [y, ys @ ..]) = (left, right) {
+        if *x != *y {
+            return false;
+        }
+        left = xs;
+        right = ys;
+    }
+    left.is_empty() && right.is_empty()
 }
