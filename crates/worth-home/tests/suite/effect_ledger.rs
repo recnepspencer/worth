@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use worth_home::{CommitOutcome, Dispatch, EffectDriver, HomeConfig, Probe, ReplayActor};
 use worth_id::HomeId;
 use worth_relational::{
-    ConflictReason, DriverOutcome, EffectIntent, EffectPayload, EffectState, Error, IdempotencyKey,
+    ConflictReason, DriverOutcome, EffectIntent, EffectKey, EffectPayload, EffectState, Error,
     ReconcileOutcome, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
@@ -28,7 +28,7 @@ pub(super) fn intent(operation: u64) -> EffectIntent {
 /// Answers each dispatch with `outcome` and records the keys it was sent.
 pub(super) struct Provider {
     outcome: DriverOutcome,
-    pub(super) sent: Mutex<Vec<IdempotencyKey>>,
+    pub(super) sent: Mutex<Vec<EffectKey>>,
 }
 
 impl EffectDriver for Provider {

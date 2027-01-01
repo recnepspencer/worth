@@ -1,5 +1,5 @@
 //! Frozen canonical input, review evidence and admission identity of one operation.
-use super::{DraftCore, IdempotencyKey, InstalledAction, Repeat};
+use super::{DraftCore, InstalledAction, Repeat};
 use crate::home::ApprovalProposal;
 use crate::query::QueryPage;
 use crate::{Error, ReviewedHead};
@@ -38,7 +38,8 @@ pub struct Plan<A: WorthAction> {
     intent: IntentDigest,
     approval: Option<(ApprovalProposal, BoundAction)>,
     reviewed: Option<ReviewedHead>,
-    key: Option<IdempotencyKey>,
+    key: Option<super::IdempotencyKey>,
+    receipt_context: Option<[u8; 32]>,
     query_fence: Option<ReviewedHead>,
     precondition: Option<QueryCondition>,
     settlement_limit: Option<(worth_exec::ExecutionBudget, worth_exec::CancellationToken)>,
@@ -55,6 +56,7 @@ impl<A: WorthAction> Clone for Plan<A> {
             approval: self.approval.clone(),
             reviewed: self.reviewed,
             key: self.key,
+            receipt_context: self.receipt_context,
             query_fence: self.query_fence,
             precondition: self.precondition.clone(),
             settlement_limit: self.settlement_limit.clone(),
@@ -69,7 +71,6 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         actor: EntityId,
         input: A,
         reviewed: Option<ReviewedHead>,
-        key: Option<IdempotencyKey>,
     ) -> Result<Self, Error> {
         let subject = input.subject(actor);
         let slots = input.into_slots()?;
@@ -89,7 +90,8 @@ impl<A: WorthAction + WorthRow> Plan<A> {
             intent,
             approval: None,
             reviewed,
-            key,
+            key: None,
+            receipt_context: None,
             query_fence: None,
             precondition: None,
             settlement_limit: None,
@@ -106,17 +108,20 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         A: InstalledAction<P>,
     {
         let key = input.once_per()?.map(|part| {
-            IdempotencyKey::unbounded(worth_id::derive(
+            super::IdempotencyKey::unbounded(worth_id::derive(
                 worth_id::Domain::ActionPlan,
                 &[
                     b"once-per/v1",
+                    &actor.to_le_bytes(),
                     program.as_bytes(),
                     A::ACTION.name().as_bytes(),
                     &part,
                 ],
             ))
         });
-        Self::bind(program, branch, actor, input, reviewed, key)
+        let mut plan = Self::bind(program, branch, actor, input, reviewed)?;
+        plan.key = key;
+        Ok(plan)
     }
     pub(crate) fn approved(mut self, proposal: ApprovalProposal, bound: BoundAction) -> Self {
         self.intent = proposal.intent();
@@ -148,10 +153,25 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         self.intent
     }
     #[must_use]
-    pub fn keyed(mut self, key: IdempotencyKey) -> Self {
+    pub fn keyed(mut self, key: super::IdempotencyKey) -> Self {
         self.key.get_or_insert(key);
         self
     }
+    /// Bind the representation and route to a transport retry. The typed
+    /// action commitment still determines the authorized write.
+    #[must_use]
+    pub fn receipt_context(mut self, context: [u8; 32]) -> Self {
+        self.receipt_context = Some(context);
+        self
+    }
+
+    fn receipt_digest(&self) -> [u8; 32] {
+        let intent = self.intent.as_bytes();
+        self.receipt_context.map_or(*intent, |context| {
+            worth_id::derive(worth_id::Domain::KeyedReceipt, &[intent, &context])
+        })
+    }
+
     #[must_use]
     pub fn limit_settlement(
         mut self,
@@ -201,7 +221,7 @@ impl<A: WorthAction + WorthRow> Plan<A> {
             Repeat::Keyed {
                 key,
                 intent: *self.intent.as_bytes(),
-                request: *self.intent.as_bytes(),
+                request: self.receipt_digest(),
             }
         } else {
             Repeat::Fresh

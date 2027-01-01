@@ -12,7 +12,7 @@ use worth_query_ops::{Dispatch, EffectPin, Probe};
 use worth_query_host::{HomeId, TickSpan, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::{
-    DriveReport, DriverOutcome, EffectDriver, EffectIntent, EffectPosture, IdempotencyKey, Inbound,
+    DriveReport, DriverOutcome, EffectDriver, EffectIntent, EffectKey, EffectPosture, Inbound,
     MissedTicks, ReconcileOutcome, Temporal,
 };
 
@@ -25,7 +25,7 @@ struct Provider<'a> {
     ledger: &'a worth_query_host::Home<super::effects_and_schedules::Ops>,
     id: u64,
     answer: DriverOutcome,
-    calls: Mutex<Vec<IdempotencyKey>>,
+    calls: Mutex<Vec<EffectKey>>,
 }
 
 impl EffectDriver for Provider<'_> {

@@ -16,7 +16,7 @@ use cad_graph_court::{
 };
 use worth_home::{EffectDriver, Home, OpenReport};
 use worth_relational::{
-    DriverOutcome, EffectIntent, EffectPayload, EffectState, Error, IdempotencyKey, Tx, MAIN,
+    DriverOutcome, EffectIntent, EffectKey, EffectPayload, EffectState, Error, Tx, MAIN,
 };
 use worth_store::FsMedia;
 use worth_value::{RawBytes, Value};
@@ -261,8 +261,8 @@ fn a_truncated_acknowledged_wal_tail_refuses_without_mutating_the_log() {
 #[derive(Default)]
 struct Provider {
     kill: bool,
-    sent: Mutex<Vec<IdempotencyKey>>,
-    reconciled: Mutex<Vec<IdempotencyKey>>,
+    sent: Mutex<Vec<EffectKey>>,
+    reconciled: Mutex<Vec<EffectKey>>,
 }
 
 impl EffectDriver for Provider {

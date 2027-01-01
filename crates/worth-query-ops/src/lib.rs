@@ -63,7 +63,7 @@ pub use worth_query_decl::lowering::{
     EdgeDirection, FoldLaw, GroupRef, NoRefusal, RefOrigin, RelationId, Sealed, SettledRef,
     ValueError, Watch, Whole,
 };
-pub use worth_query_host::Error;
+pub use worth_query_host::{Error, IdempotencyKey};
 pub use worth_query_runtime::{
     audit_publications, inspect_audit, BackupArchive, BrokenPick, CommitLogPage, CommitRecord,
     Coverage, DisclosureFingerprint, EffectField, FieldRevision, Gap, HomeConfig,
@@ -78,9 +78,9 @@ pub use worth_query_settle::{SettledWork, UndecidedReason};
 pub use worth_relational::{
     job_access, job_admission, job_attempt, job_disclosure, job_identity, ApprovalProgress,
     AttemptStats, Attempts, Birth, CausalBudget, ClassOwner, CommitMeta, DerivedCauseTree,
-    DriverOutcome, EffectDisposition, EffectInput, EffectIntent, EffectPayload, EffectPosture,
-    EffectQuestion, EffectRecord, EffectStanding, EffectState, EntityLineage, ExpectedSharingToken,
-    Fence, FieldMerge, GateReadiness, HeadWire, HolderCensus, IdempotencyKey, ImpactReport,
+    DriverOutcome, EffectDisposition, EffectInput, EffectIntent, EffectKey, EffectPayload,
+    EffectPosture, EffectQuestion, EffectRecord, EffectStanding, EffectState, EntityLineage,
+    ExpectedSharingToken, Fence, FieldMerge, GateReadiness, HeadWire, HolderCensus, ImpactReport,
     Inbound, InvariantSetDigest, JobDecision, LeaseState, MemoSweepLimits, MergeDecision,
     MergePosture, NameInput, NameKind, NameSpec, NamingBatch, OfEntity, ReadinessReason,
     ReconcileOutcome, ReferenceBreach, SchedulePosture, SettlementCounts, Sharing, SplitPosture,

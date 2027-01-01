@@ -102,6 +102,33 @@ fn keyed_deposits_report_replay_and_bind_request_and_disclosed_validator() -> Te
     let id = r.connect(None)?;
     let after = String::from_utf8(step(&mut r, id, &get)?)?;
     assert!(!after.contains(tag) && after.contains("\"balance\":55"));
+    let alternate = request(
+        "POST",
+        "/credit",
+        &format!("Idempotency-Key: a\r\nIf-Match: {tag}\r\n"),
+        r#"{"amount":5}"#,
+    );
+    let conflict = String::from_utf8(step(&mut r, id, &alternate)?)?;
+    assert!(
+        conflict.starts_with("HTTP/1.1 409 ") && conflict.contains("KEY_CONFLICT"),
+        "{conflict}"
+    );
+    let id = r.connect(None)?;
+    let current = after
+        .lines()
+        .find_map(|line| line.strip_prefix("ETag: "))
+        .ok_or("no new validator")?;
+    let changed = request(
+        "POST",
+        "/deposit",
+        &format!("Idempotency-Key: a\r\nIf-Match: {current}\r\n"),
+        r#"{"amount":5}"#,
+    );
+    let conflict = String::from_utf8(step(&mut r, id, &changed)?)?;
+    assert!(
+        conflict.starts_with("HTTP/1.1 409 ") && conflict.contains("KEY_CONFLICT"),
+        "{conflict}"
+    );
     Ok(())
 }
 

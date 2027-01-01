@@ -38,7 +38,6 @@ impl<P: worth_query_decl::WorthProgram> super::SessionBranches<'_, P> {
             self.session.principal(),
             input,
             None,
-            None,
         )?;
         let bound = self
             .core()

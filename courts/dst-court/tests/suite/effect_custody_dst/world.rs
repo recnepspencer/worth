@@ -11,8 +11,8 @@ use worth_authz::FieldPolicy;
 use worth_home::{DeleteNote, ForkNote, Home, HomeConfig, MergeOptions};
 use worth_id::{BranchId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
-    AspectDecl, DurabilityPolicy, EffectDisposition, EffectIntent, EffectPayload, EffectRecord,
-    EffectRetry, EffectState, Error, IdempotencyKey, Schema, Tx, MAIN,
+    AspectDecl, DurabilityPolicy, EffectDisposition, EffectIntent, EffectKey, EffectPayload,
+    EffectRecord, EffectRetry, EffectState, Error, Schema, Tx, MAIN,
 };
 use worth_store::{FaultPlan, RamDisk, RamMedia};
 use worth_value::{ManualClock, RawBytes, Timestamp, Value};
@@ -148,7 +148,7 @@ impl World {
         rows
     }
 
-    pub(super) fn key(&self, row: &EffectRecord) -> IdempotencyKey {
+    pub(super) fn key(&self, row: &EffectRecord) -> EffectKey {
         row.intent().key(HOME)
     }
 

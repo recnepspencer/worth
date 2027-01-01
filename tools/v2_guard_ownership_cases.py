@@ -17,6 +17,7 @@ def consumer(name, code):
 
 
 OWNERSHIP_CASES = [
+    plant("internal action key", "fn issue(k: crate::IdempotencyKey) {}"),
     ("application frozen caller", None, {"packages/bank-program/src/nested/ownership_probe.rs":
      "fn extend(h: &Home) { h.drive_effects(); }"}, None, ISSUE),
     ("application internal report", None, {"packages/bank-program/src/ownership_probe.rs":
@@ -53,10 +54,10 @@ OWNERSHIP_CASES = [
 OWNERSHIP_CONTROLS = [
     ("application report", None, {"packages/bank-program/src/ownership_probe.rs":
      "fn submit(session: &Session<P>) { session.report(1, sample)?; Session::report(session, 2, sample)?; }"}, None, ISSUE),
-    consumer("public reviewed action", "use worth_query_host::{Run, RunKey};\n"
-             "fn issue(s: &Session<P>, k: RunKey) { s.act(Run::reviewed(head, k, id, req), f); }"),
-    consumer("public keyed run", "fn issue(key: RunKey) { Run::fresh(id, req).with_request_key(key); }"),
-    consumer("imported keyed run", "use worth_query_host::Run; fn issue(key: RunKey) { Run::fresh(id, req).with_request_key(key); }"),
+    consumer("public reviewed action", "use worth_query_host::IdempotencyKey;\n"
+             "fn issue(s: &Session<P>, k: IdempotencyKey) { s.plan_reviewed(head, k, req); }"),
+    consumer("public keyed run", "fn issue(key: worth_query_host::IdempotencyKey) { s.act_keyed(key, req); }"),
+    consumer("imported keyed run", "use worth_query_host::IdempotencyKey; fn issue(key: IdempotencyKey) { s.act_keyed(key, req); }"),
     plant("graph subscription", "fn observe(graph: &mut Graph) { graph.subscribe(node)?; }"),
     plant("generic graph wake", "fn arm(g: &Graph, w: &Waker) { w.arm(g.next_wake()); }"),
     plant("comments and labels", 'fn label() { /* drive_effects */ let _ = "EffectState"; }'),

@@ -61,7 +61,7 @@ impl From<host::Error> for Error {
         match e.code() {
             "HOST_IDEMPOTENCY_CONFLICT" => Self::Conflict,
             "HOST_IN_FLIGHT" => Self::InFlight,
-            "OUTCOME_UNKNOWN" => Self::Indeterminate,
+            "REL_OUTCOME_UNKNOWN" => Self::Indeterminate,
             _ => Self::Host(e),
         }
     }

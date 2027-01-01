@@ -16,7 +16,7 @@ use std::fmt;
 
 use worth_query_host::Home;
 use worth_query_open::{HomeConfig, RamMedia};
-use worth_query_ops::{EffectDriver, IdempotencyKey};
+use worth_query_ops::{EffectDriver, EffectKey};
 
 pub use admission::{
     check_admission_plugin, AdmissionCheck, AdmissionFault, AdmissionFinding, AdmissionLease,
@@ -46,7 +46,7 @@ pub trait ProviderBench: EffectDriver {
     fn deliver_held(&self);
 
     /// How often the operation of `key` took effect.
-    fn executions(&self, key: &IdempotencyKey) -> u64;
+    fn executions(&self, key: &EffectKey) -> u64;
 }
 
 /// What one check does to a send.

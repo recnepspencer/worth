@@ -6,7 +6,7 @@ use worth_id::EntityId;
 use worth_query_decl::{PurposeId, WorthProgram};
 use worth_query_host::{Error, Home};
 use worth_query_runtime::{corrupt, error_from_inner, ErrorInner, RuntimeHome, RuntimeSnapshot};
-use worth_relational::{EffectPosture, IdempotencyKey, Inbound, Reader, ReconcileOutcome};
+use worth_relational::{EffectKey, EffectPosture, Inbound, Reader, ReconcileOutcome};
 use worth_store::{BlobId, BlobReader};
 use worth_value::Timestamp;
 
@@ -57,7 +57,7 @@ impl<P: WorthProgram> OpsHome<'_, P> {
     }
 
     /// Correlate a completion only.
-    pub fn effect_pin(&self, id: u64, key: &IdempotencyKey) -> Result<EffectPin, Error> {
+    pub fn effect_pin(&self, id: u64, key: &EffectKey) -> Result<EffectPin, Error> {
         self.core().require_open()?;
         Ok(self.core().rel.effect_pin(id, key)?)
     }
@@ -72,7 +72,7 @@ impl<P: WorthProgram> OpsHome<'_, P> {
     }
 
     /// Confirms an unsettled effect directly by id and idempotency key.
-    pub fn confirm_effect(&self, id: u64, key: &IdempotencyKey) -> Result<Inbound<Receipt>, Error> {
+    pub fn confirm_effect(&self, id: u64, key: &EffectKey) -> Result<Inbound<Receipt>, Error> {
         self.core().require_open()?;
         Ok(self.core().rel.confirm_effect(id, key)?)
     }

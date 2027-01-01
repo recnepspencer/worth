@@ -69,8 +69,8 @@ pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
 pub use derived::{DepartingRow, DerivedReport};
 pub use effects::record::{decode_effect, encode_effect, EffectRecord, ReplayEffects};
 pub use effects::{
-    DriverOutcome, EffectIntent, EffectPayload, EffectRetry, EffectStanding, EffectState,
-    IdempotencyKey, Inbound, ReconcileOutcome, AUDIT_DESTINATION,
+    DriverOutcome, EffectIntent, EffectKey, EffectPayload, EffectRetry, EffectStanding,
+    EffectState, Inbound, ReconcileOutcome, AUDIT_DESTINATION,
 };
 pub use error::{
     BrokenReference, ConflictReason, Error, ReferenceBreach, DEFAULT_RACE_RETRY_LIMIT,

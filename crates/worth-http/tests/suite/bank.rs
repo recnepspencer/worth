@@ -537,6 +537,7 @@ pub fn world(
         live.grouped(Account::REGION, Account::BALANCE)
     })?;
     routes.action::<Deposit>("/deposit")?;
+    routes.action::<Deposit>("/credit")?;
     routes.action::<Refuse>("/refuse")?;
     let server = WorthHttpServer::new(home.clone(), routes, Auth, limits)?;
     Ok(World {

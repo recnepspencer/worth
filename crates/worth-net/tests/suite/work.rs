@@ -7,7 +7,7 @@ use std::{
 use worth_net::*;
 use worth_query_host::MAIN;
 use worth_query_ops::{
-    Dispatch, DriverOutcome, EffectDriver, EffectIntent, IdempotencyKey, Probe, ReconcileOutcome,
+    Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectKey, Probe, ReconcileOutcome,
 };
 
 fn schedule(w: &World, name: &str, at: u64) -> Test {
@@ -122,7 +122,7 @@ fn schedule_conflict_and_handler_failure_back_off_without_losing_subscriber() ->
     Ok(())
 }
 
-struct Provider(mpsc::Sender<(bool, IdempotencyKey)>);
+struct Provider(mpsc::Sender<(bool, EffectKey)>);
 impl EffectDriver for Provider {
     fn dispatch(&self, send: &Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
         let _result = self.0.send((false, *send.key()));

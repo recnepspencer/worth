@@ -193,7 +193,15 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         Error: From<A::Refusal>,
     {
         let proof = self.authenticate::<A>(session, &action, subject, run.intent())?;
-        if let Some(key) = action.key::<A>(session.principal(), subject)? {
+        let context = Derivation::new(Domain::HttpRequest)
+            .framed(action.path.as_bytes())
+            .framed(A::ACTION.name().as_bytes())
+            .fixed(&subject.to_le_bytes())
+            .framed(&wire::canonical(&action.input)?)
+            .framed(action.expected.as_deref().unwrap_or_default().as_bytes())
+            .finish();
+        run = run.receipt_context(context);
+        if let Some(key) = action.key(session.principal())? {
             run = run.keyed(key);
         }
         // Only a comparison of this audience's disclosed page can produce
@@ -265,24 +273,13 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
 }
 
 impl Action {
-    fn key<A: WorthAction>(
-        &self,
-        caller: EntityId,
-        subject: EntityId,
-    ) -> Result<Option<worth_query_host::IdempotencyKey>, Error> {
+    fn key(&self, caller: EntityId) -> Result<Option<worth_query_host::IdempotencyKey>, Error> {
         let Some(key) = &self.key else {
             return Ok(None);
         };
         if key.trim().is_empty() || key.len() > 256 {
             return Err(Error::Invalid);
         }
-        let _request = Derivation::new(Domain::HttpRequest)
-            .framed(self.path.as_bytes())
-            .framed(A::ACTION.name().as_bytes())
-            .fixed(&subject.to_le_bytes())
-            .framed(&wire::canonical(&self.input)?)
-            .framed(self.expected.as_deref().unwrap_or_default().as_bytes())
-            .finish();
         let raw = Derivation::new(Domain::HttpKey)
             .fixed(&caller.to_le_bytes())
             .framed(key.as_bytes())

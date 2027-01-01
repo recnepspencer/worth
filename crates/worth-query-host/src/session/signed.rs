@@ -141,7 +141,6 @@ impl<P: WorthProgram> ConflictReview<P> {
             reader.principal(),
             input,
             None,
-            None,
         )?;
         let subject: EntityId = operation.subject().into();
         let slots = operation.slots().clone();

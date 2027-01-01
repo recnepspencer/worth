@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use worth_query_ops::{
-    Dispatch, DriverOutcome, EffectDriver, EffectIntent, IdempotencyKey, Probe, ReconcileOutcome,
+    Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectKey, Probe, ReconcileOutcome,
 };
 
 use super::ProviderBench;
@@ -19,14 +19,14 @@ struct Operation {
 
 #[derive(Default)]
 struct State {
-    operations: BTreeMap<IdempotencyKey, Operation>,
+    operations: BTreeMap<EffectKey, Operation>,
     to_hold: usize,
-    held: Vec<(IdempotencyKey, u64)>,
+    held: Vec<(EffectKey, u64)>,
 }
 
 impl State {
     /// A send reaches the provider.
-    fn arrive(&mut self, key: IdempotencyKey, generation: u64) -> DriverOutcome {
+    fn arrive(&mut self, key: EffectKey, generation: u64) -> DriverOutcome {
         let operation = self.operations.entry(key).or_default();
         if operation.executed {
             return DriverOutcome::Completed;
@@ -92,7 +92,7 @@ impl ProviderBench for SandboxProvider {
         }
     }
 
-    fn executions(&self, key: &IdempotencyKey) -> u64 {
+    fn executions(&self, key: &EffectKey) -> u64 {
         let state = self.state();
         u64::from(
             state

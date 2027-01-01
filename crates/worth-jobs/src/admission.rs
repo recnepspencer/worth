@@ -9,7 +9,7 @@ use worth_query_decl::lowering::{Action, Declares, Effect, WorthAction, Writes};
 use worth_query_decl::PurposeId;
 use worth_query_host::{BranchId, Draft, GrantTarget, InstalledAction, RefusalKind};
 use worth_query_ops::{
-    DriverOutcome, HomeWorkerBuilder, IdempotencyKey, OpsDraftExt, OpsHome, ReconcileOutcome,
+    DriverOutcome, EffectKey, HomeWorkerBuilder, OpsDraftExt, OpsHome, ReconcileOutcome,
 };
 use worth_value::{decode_admitted, DecodeBudget};
 
@@ -348,7 +348,7 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
     /// Whether `correlation` names an outbound webhook this home sent: its
     /// event id must be the one the effect's own idempotency key gives, so
     /// a reply cannot name an effect by id alone.
-    fn answers(&self, correlation: Correlation) -> Result<Option<IdempotencyKey>, Error> {
+    fn answers(&self, correlation: Correlation) -> Result<Option<EffectKey>, Error> {
         match OpsHome::new(&self.home).effect(correlation.effect) {
             Ok(record) => {
                 let key = record.intent().key(self.home.home_id());
@@ -363,7 +363,7 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
 
     /// Reports the correlated outbound effect confirmed immediately after
     /// the reply's admission commit; propagates errors so recovery retries.
-    fn confirm_effect(&self, effect: u64, key: &IdempotencyKey) -> Result<(), Error> {
+    fn confirm_effect(&self, effect: u64, key: &EffectKey) -> Result<(), Error> {
         OpsHome::new(&self.home).confirm_effect(effect, key)?;
         Ok(())
     }

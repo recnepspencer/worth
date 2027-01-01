@@ -24,7 +24,7 @@ def run(*argv):
     if OWNERSHIP_ONLY:
         guard = SCRATCH.guard.Guard()
         SCRATCH.guard.v2_guard_ownership.check(guard, S)
-        return '\n'.join([*guard.errors, f'{len(guard.errors)} ownership errors'])
+        return '\n'.join([*guard.errors, f'ownership, {len(guard.errors)} errors'])
     return SCRATCH.run(*argv)
 
 def hits(out, expect):

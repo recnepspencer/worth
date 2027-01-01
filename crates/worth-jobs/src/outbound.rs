@@ -13,9 +13,7 @@ use aws_lc_rs::hmac;
 use bytes::Bytes;
 use http::{HeaderMap, HeaderName, HeaderValue};
 use worth_query_decl::lowering::{Declares, Derivation, Effect, WorthEffect};
-use worth_query_ops::{
-    Dispatch, DriverOutcome, HomeWorkerBuilder, IdempotencyKey, ReconcileOutcome,
-};
+use worth_query_ops::{Dispatch, DriverOutcome, EffectKey, HomeWorkerBuilder, ReconcileOutcome};
 use worth_sso::HybridSigningKey;
 use worth_value::{encode_column, KeyProvider};
 
@@ -149,7 +147,7 @@ impl<P: WebhookProgram> OutboundWebhooks<P> {
 }
 
 /// The event id an outbound webhook carrying the effect keyed `key` has.
-pub(crate) fn outbound_event(key: &IdempotencyKey) -> [u8; 32] {
+pub(crate) fn outbound_event(key: &EffectKey) -> [u8; 32] {
     Derivation::application("worth.jobs.webhook.outbound.v1")
         .fixed(&key.home.to_bytes())
         .u64(key.destination)

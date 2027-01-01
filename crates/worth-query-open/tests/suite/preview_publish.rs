@@ -187,7 +187,11 @@ fn session_prepare_and_publish_settles_once_and_persists() {
         .unwrap();
 
     assert_eq!(preview_mesh, vec![17; 20 << 10]);
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "prepare_preview settles once");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "prepare_preview settles once"
+    );
 
     let landed_part = staged.publish().unwrap();
     assert_eq!(landed_part, part);
@@ -414,4 +418,17 @@ fn once_per_returns_the_original_identity_across_reopen_and_rejects_changed_inpu
         Err(Refused::IdempotencyConflict { .. })
     ));
     assert_eq!(session.pin().unwrap().view(original).unwrap().tag, 8);
+}
+
+#[test]
+fn once_per_delivery_is_private_to_the_acting_principal() {
+    let home = open_ram(&RamDisk::new(), Arc::new(AtomicUsize::new(0)));
+    let first = home.session(principal(&home, "first", EDITOR)).unwrap();
+    let second = home.session(principal(&home, "second", EDITOR)).unwrap();
+    let request = |tag| ImportPart { delivery: 51, tag };
+    let a = first.act(request(8)).unwrap();
+    let b = second.act(request(9)).unwrap();
+    assert_ne!(a, b);
+    assert_eq!(second.act(request(9)).unwrap(), b);
+    assert_eq!(first.act(request(8)).unwrap(), a);
 }

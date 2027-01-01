@@ -52,7 +52,7 @@ pub(crate) use watches::{LiveId, Watches};
 use crate::{
     home::{Core, Home, Standing},
     read::{Explained, Read, ReadHead, ReadRefusal},
-    write::{IdempotencyKey, InstalledAction, Plan, Refused},
+    write::{InstalledAction, Plan, Refused},
     Error,
 };
 
@@ -267,7 +267,7 @@ impl<P: ProgramScope> Session<P> {
     /// Reusing a key with identical input returns the original identities.
     pub fn act_keyed<A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest>>(
         &self,
-        key: IdempotencyKey,
+        key: crate::IdempotencyKey,
         input: A,
     ) -> Result<A::Made, Refused>
     where
@@ -340,14 +340,7 @@ impl<P: ProgramScope> Session<P> {
     {
         let branch = self.current_branch()?;
         let resources = self.resources_ref()?;
-        let plan = Plan::bind(
-            self.program().name(),
-            branch,
-            self.principal(),
-            input,
-            None,
-            None,
-        )?;
+        let plan = Plan::bind(self.program().name(), branch, self.principal(), input, None)?;
         let (answer, receipt) = crate::write::act(
             &self.inner.core,
             resources,

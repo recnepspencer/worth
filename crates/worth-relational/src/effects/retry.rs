@@ -1,6 +1,6 @@
 //! Immutable Home retry settings. A policy edit appends a new version
 //! in the first enqueue using it. An unspecified edit keeps the installed one.
-use super::IdempotencyKey;
+use super::EffectKey;
 use crate::rows::{cell, policy_key, LoggedWrite, RowSpace};
 use crate::Error;
 use std::time::Duration;
@@ -76,7 +76,7 @@ impl EffectRetry {
         let micros = u64::try_from(now.unix_micros()).unwrap_or(0);
         deadline(micros, self.cap.max(self.max_runtime)).map(drop)
     }
-    pub(crate) fn delay(self, key: &IdempotencyKey, generation: u64, probe: bool, n: u32) -> u64 {
+    pub(crate) fn delay(self, key: &EffectKey, generation: u64, probe: bool, n: u32) -> u64 {
         let digest = Derivation::new(Domain::Effect)
             .fixed(b"retry\0")
             .fixed(&key.home.to_bytes())

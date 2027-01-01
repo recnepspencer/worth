@@ -1847,35 +1847,35 @@
       "file": "crates/worth-home/src/publish/cut.rs",
       "item": "Receipt.stamp",
       "max": "private",
-      "why": "only canonical planning may bind a proof to the reviewed input"
+      "why": "only the publication owner may issue evidence or release a decision for this position"
     },
     {
       "id": "receipt-support",
       "file": "crates/worth-home/src/publish/cut.rs",
       "item": "Receipt.need",
       "max": "private",
-      "why": "only canonical planning may bind a proof to the reviewed input"
+      "why": "only the publication owner may issue evidence or release a decision for this position"
     },
     {
       "id": "publication-candidate",
       "file": "crates/worth-home/src/publish/cut.rs",
       "item": "Candidate",
       "max": "private",
-      "why": "only canonical planning may bind a proof to the reviewed input"
+      "why": "only the publication owner may issue evidence or release a decision for this position"
     },
     {
       "id": "publication-release",
       "file": "crates/worth-home/src/publish/cut.rs",
       "item": "Released",
       "max": "private",
-      "why": "only canonical planning may bind a proof to the reviewed input"
+      "why": "only the publication owner may issue evidence or release a decision for this position"
     },
     {
       "id": "publication-resolve",
       "file": "crates/worth-home/src/publish/cut.rs",
       "item": "Cut::resolve",
       "max": "private",
-      "why": "only canonical planning may bind a proof to the reviewed input"
+      "why": "only the publication owner may issue evidence or release a decision for this position"
     },
     {
       "id": "archive-custody",
@@ -1896,21 +1896,21 @@
       "file": "crates/worth-home/src/publish/cut/provider.rs",
       "item": "Dispatch.pin",
       "max": "private",
-      "why": "only canonical planning may bind a proof to the reviewed input"
+      "why": "only the publication owner may issue evidence or release a decision for this position"
     },
     {
       "id": "provider-probe",
       "file": "crates/worth-home/src/publish/cut/provider.rs",
       "item": "Probe.pin",
       "max": "private",
-      "why": "only canonical planning may bind a proof to the reviewed input"
+      "why": "only the publication owner may issue evidence or release a decision for this position"
     },
     {
       "id": "home-store",
       "file": "crates/worth-home/src/lib.rs",
       "item": "Home::store",
       "max": "private",
-      "why": "only canonical planning may bind a proof to the reviewed input"
+      "why": "only the publication owner may issue evidence or release a decision for this position"
     },
     {
       "id": "plan-intent",

@@ -12,7 +12,7 @@ use crate::Error;
 pub use inbound::report;
 pub use inbound::{Inbound, ReconcileOutcome};
 pub use record::effect_key;
-pub use record::{EffectIntent, EffectPayload, EffectState, IdempotencyKey, AUDIT_DESTINATION};
+pub use record::{EffectIntent, EffectKey, EffectPayload, EffectState, AUDIT_DESTINATION};
 pub use retry::deadline;
 pub use retry::EffectRetry;
 pub use transition::{cancel, inherit, reinstate};

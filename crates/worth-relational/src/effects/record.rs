@@ -85,7 +85,7 @@ impl EffectState {
 /// provider account never share a key.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct IdempotencyKey {
+pub struct EffectKey {
     pub home: HomeId,
     pub destination: u64,
     pub operation: u64,
@@ -176,7 +176,7 @@ impl EffectIntent {
     }
 
     /// The key this intent is sent under from `home`.
-    pub fn key(&self, home: HomeId) -> IdempotencyKey {
+    pub fn key(&self, home: HomeId) -> EffectKey {
         let hash = Derivation::new(Domain::Effect);
         let hash = match &self.payload {
             EffectPayload::Inline(bytes) => hash.fixed(b"inline\0").fixed(bytes.as_bytes()),
@@ -186,7 +186,7 @@ impl EffectIntent {
                 .fixed(bytes.as_bytes()),
             EffectPayload::Blob(blob) => hash.fixed(b"blob\0").fixed(&blob.to_bytes()),
         };
-        IdempotencyKey {
+        EffectKey {
             home,
             destination: self.destination,
             operation: self.operation,

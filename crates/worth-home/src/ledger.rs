@@ -1,12 +1,12 @@
 //! Correlation evidence is issued by the Home that controls dispatch.
 use worth_id::{BranchId, HomeId, HomeIncarnation};
-use worth_relational::{effect_key, DbRoot, Error, IdempotencyKey, LoggedWrite, RootDelta};
+use worth_relational::{effect_key, DbRoot, EffectKey, Error, LoggedWrite, RootDelta};
 
 /// Correlates an authenticated provider reply. Issued only at the
 /// provider boundary, before I/O. This is never permission to send.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EffectPin {
-    pub(crate) key: IdempotencyKey,
+    pub(crate) key: EffectKey,
     pub(crate) branch: BranchId,
     pub(crate) incarnation: HomeIncarnation,
     pub(crate) effect: u64,

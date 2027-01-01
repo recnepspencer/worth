@@ -728,7 +728,7 @@ impl OpsEffect {
             max_sends: None,
         }
     }
-    pub fn key(&self, home: worth_query_host::HomeId) -> worth_relational::IdempotencyKey {
+    pub fn key(&self, home: worth_query_host::HomeId) -> worth_relational::EffectKey {
         self.to_intent().key(home)
     }
 }

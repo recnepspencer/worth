@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use dst_court::Trace;
-use worth_relational::{EffectDisposition, EffectRecord, EffectState, IdempotencyKey, MAIN};
+use worth_relational::{EffectDisposition, EffectKey, EffectRecord, EffectState, MAIN};
 
 use super::provider::Operation;
 use super::world::World;
@@ -68,7 +68,7 @@ impl World {
     /// Checked once the network has healed and every deadline passed.
     pub(super) fn check_settled(&mut self, trace: &mut Trace) {
         self.check(trace);
-        let mut keys: BTreeMap<IdempotencyKey, Vec<EffectRecord>> = BTreeMap::new();
+        let mut keys: BTreeMap<EffectKey, Vec<EffectRecord>> = BTreeMap::new();
         for row in self.rows() {
             keys.entry(self.key(&row)).or_default().push(row);
         }

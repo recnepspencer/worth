@@ -14,8 +14,7 @@ use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_home::{EffectDriver, HomeConfig};
 use worth_id::{EntityId, HomeId, ScopeKey, TableId};
 use worth_relational::{
-    DriverOutcome, EffectIntent, EffectPayload, EffectState, Error, IdempotencyKey, ScheduleSpec,
-    MAIN,
+    DriverOutcome, EffectIntent, EffectKey, EffectPayload, EffectState, Error, ScheduleSpec, MAIN,
 };
 use worth_signal::{MissedTicks, Temporal, TickSpan};
 use worth_store::{RamDisk, RamMedia};
@@ -48,7 +47,7 @@ fn enqueue(court: &Court, operation: u64) -> u64 {
 /// Sends nothing anywhere; counts what it was asked to send, and runs
 /// `during` at the moment of sending.
 struct Provider<F: Fn()> {
-    sent: Mutex<Vec<IdempotencyKey>>,
+    sent: Mutex<Vec<EffectKey>>,
     during: F,
 }
 

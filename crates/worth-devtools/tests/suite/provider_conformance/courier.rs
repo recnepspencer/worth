@@ -8,7 +8,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use worth_devtools::ProviderBench;
 use worth_query_ops::{
-    Dispatch, DriverOutcome, EffectDriver, EffectIntent, IdempotencyKey, Probe, ReconcileOutcome,
+    Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectKey, Probe, ReconcileOutcome,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -61,15 +61,15 @@ impl Default for Parcel {
 
 #[derive(Default)]
 struct State {
-    parcels: BTreeMap<IdempotencyKey, Parcel>,
+    parcels: BTreeMap<EffectKey, Parcel>,
     /// The closed operation every other one waits for.
-    stalled_by: Option<IdempotencyKey>,
+    stalled_by: Option<EffectKey>,
     hold: bool,
-    held: Vec<(IdempotencyKey, u64)>,
+    held: Vec<(EffectKey, u64)>,
 }
 
 impl State {
-    fn arrive(&mut self, (key, generation): (IdempotencyKey, u64)) -> DriverOutcome {
+    fn arrive(&mut self, (key, generation): (EffectKey, u64)) -> DriverOutcome {
         let parcel = self.parcels.entry(key).or_default();
         let stalled = self.stalled_by.is_some_and(|other| other != key);
         if stalled || parcel.closed.contains(&generation) {
@@ -173,7 +173,7 @@ impl ProviderBench for Courier {
         state.deliver();
     }
 
-    fn executions(&self, key: &IdempotencyKey) -> u64 {
+    fn executions(&self, key: &EffectKey) -> u64 {
         let state = self.state();
         state.parcels.get(key).map_or(0, |parcel| parcel.executions)
     }

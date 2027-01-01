@@ -21,7 +21,7 @@ ReportStatus ObservedValue ReportConnection LeaseState LeaseExpiries
 ArchiveState ArchiveStatus FlightState SharedPage WorthNetDaemon
 RollbackState CampaignStatus VoterStatus DrainStatus
 Subscription Keyed Pacer LiveCursor Watches LiveReport LiveStreamController EntryWatch
-DueWork FlightKey RunKey ObservationRevision Observations ReconciliationStatus
+DueWork FlightKey IdempotencyKey ObservationRevision Observations ReconciliationStatus
 ReplicaConnection ReplicaGrant RangeReceipt ArchivePressure BackupIndeterminate
 shared_page live_streams plan_poll subscribe_range watch_entry
 next_posture_boundary continuous_posture assignment_withdrawn fire_due
@@ -50,7 +50,6 @@ LOCAL = {
     "worth-query-runtime/src/core/replica/read.rs": {"Pending", "Lane", "Route"},
     "worth-query-runtime/src/core/due.rs": {"Listeners"},
     "worth-query-runtime/src/core/observed.rs": {"Slot", "Entry", "BranchSlots", "Channel", "Channels"},
-    "worth-query-host/src/write/outcome.rs": {"Run", "Committed"},
     "worth-query-host/src/write/act.rs": {"landed"},
     "worth-home/src/schedules.rs": {"next_wake", "frontier"},
     "worth-home/src/reconcile.rs": {"Watchers"},
@@ -113,7 +112,7 @@ def each_entry(u):
         u.rel.startswith("packages/") and u.rel.split("/")[2:3] == ["src"]
     )
     if consumer:
-        watched -= {"act_reviewed", "RunKey"}
+        watched -= {"act_reviewed", "IdempotencyKey"}
     if u.crate in {"worth-query-runtime", "worth-query-host", "worth-query-open", "worth-query-ops", "worth-query-settle", "worth-net"}:
         watched |= {"take_request"}
     if u.crate in {"worth-relational", "worth-home"}:
@@ -531,11 +530,48 @@ def relocate_host_surface_collapse(counts):
     return counts
 
 
+def relocate_plan_keys(counts, root, rev):
+    """Follow the existing keyed entry points across the Plan cutover."""
+    host = "crates/worth-query-host/src/"
+    write = host + "write/"
+    plan = write + "plan.rs"
+    keyed = write + "keyed.rs"
+    run = write + "run.rs"
+    moves = {
+        (run, "write::run::Run::reviewed"): (host + "session/approval.rs", "session::approval::Session::plan_reviewed"),
+        (run, "write::run::Run::with_request_key"): (plan, "write::plan::Plan::keyed"),
+        (keyed, "write::keyed::RunKey"): (keyed, "write::keyed::IdempotencyKey"),
+    }
+    if not counts[keyed, "write::keyed::RunKey", "RunKey"]:
+        return counts
+    for (path, item, name), count in list(counts.items()):
+        if name == "RunKey" and count:
+            counts[path, item, name] -= count
+            new_path, new_item = moves.get((path, item), (path, item))
+            counts[new_path, new_item, "IdempotencyKey"] += count
+    # The host installs the key instead of asking the key to bind itself.
+    bind = (keyed, "write::keyed::RunKey::bind", "Keyed")
+    if counts[bind]:
+        counts[bind] -= 1
+        counts[plan, "write::plan::Plan::installed", "IdempotencyKey"] += 1
+    # These previously carried the key inside Repeat or Run. Check the
+    # original declaration before counting the now-explicit key argument.
+    for before, token, after, item in [
+        (run, b"    repeat: Repeat,", plan, "write::plan::Plan"),
+        (host + "session/mod.rs", b"run: Run<'_, A>", host + "session/mod.rs", "session::Session::act_keyed"),
+        ("crates/worth-query-ops/src/lib.rs", b"IdempotencyKey,", "crates/worth-query-ops/src/lib.rs", "reference"),
+    ]:
+        if token in git(root, "show", f"{rev}:{before}"):
+            counts[after, item, "IdempotencyKey"] += 1
+    return counts
+
+
 def previous_counts(root, rev):
     if git(root, "ls-tree", rev, "--", BASE):
         counts = inventory(git(root, "show", f"{rev}:{BASE}").decode())
         counts = relocate_reviewed_writes(relocate_host_handles(relocate_page_interests(counts)), root, rev)
-        return relocate_host_surface_collapse(relocate_query_role_split(relocate_action_requests(counts)))
+        counts = relocate_host_surface_collapse(relocate_query_role_split(relocate_action_requests(counts)))
+        return relocate_plan_keys(counts, root, rev)
     # First landing: count only what was already in the target branch.
     archive = git(root, "archive", rev, "--", "crates/*/src/*.rs", "packages/*/src/*.rs")
     with tarfile.open(fileobj=io.BytesIO(archive)) as tree:
