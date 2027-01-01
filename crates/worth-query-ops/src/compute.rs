@@ -11,7 +11,7 @@ use worth_query_decl::lowering::{
     Contains, Declares, Entity, Fold, FoldSubject, Producer, QuestionSpec, ReaderFold, Whole,
     WorthAnswer, WorthFold, WorthPart,
 };
-use worth_query_decl::{Answer, EntityRef};
+use worth_query_decl::{EntityRef, Reply};
 use worth_query_host::{Error, ReadHead, WorldRead};
 use worth_query_runtime::{Core, RuntimeComputeOps};
 
@@ -116,7 +116,7 @@ impl<P, S: RuntimeComputeOps<P>> JobContext<'_, P, S> {
     pub fn ask<W: QuestionSpec>(
         &self,
         question: &W::Question,
-    ) -> Result<Answer<W::Output, W::Refusal>, Error>
+    ) -> Result<Reply<W::Output, W::Refusal>, Error>
     where
         P: Declares<Producer, W>,
     {
@@ -126,7 +126,7 @@ impl<P, S: RuntimeComputeOps<P>> JobContext<'_, P, S> {
     pub fn ask_each<W: QuestionSpec>(
         &self,
         questions: &[W::Question],
-    ) -> Result<Vec<Answer<W::Output, W::Refusal>>, Error>
+    ) -> Result<Vec<Reply<W::Output, W::Refusal>>, Error>
     where
         P: Declares<Producer, W>,
     {
@@ -193,7 +193,7 @@ impl<P> MemoWriter<P> {
         &self,
         job: &JobContext<'_, P>,
         question: &W::Question,
-    ) -> Result<Answer<W::Output, W::Refusal>, Error>
+    ) -> Result<Reply<W::Output, W::Refusal>, Error>
     where
         P: Declares<Producer, W>,
     {

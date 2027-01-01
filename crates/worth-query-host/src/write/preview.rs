@@ -15,7 +15,7 @@ use worth_relational::{ReadView, Reader};
 use worth_value::Timestamp;
 
 use super::action::ActionRun;
-use super::{Draft, Repeat};
+use super::Draft;
 use crate::home::Core;
 use crate::read::{ReadHead, WorldRead};
 use crate::Error;
@@ -60,7 +60,13 @@ impl<P> World<P> {
 
     /// Inspect this world under the opening principal and purpose. Check
     /// authority before lending an unpublished view and again on release.
-    pub fn read<R>(
+    pub fn read<Q: crate::Read<P>>(&self, query: Q) -> Result<Q::Output, Error>
+    where
+        P: ProgramScope,
+    {
+        self.inspect(|world| Ok(world.read(query)?))
+    }
+    pub fn inspect<R>(
         &self,
         inspect: impl FnOnce(&WorldRead<'_, P>) -> Result<R, Error>,
     ) -> Result<R, Error> {
@@ -88,8 +94,8 @@ impl<P> World<P> {
 
     /// Disclosed row and edge changes from `earlier` to this world.
     pub fn diff(&self, earlier: &World<P>) -> Result<WorldDiff, Error> {
-        self.read(|to| {
-            earlier.read(|from| {
+        self.inspect(|to| {
+            earlier.inspect(|from| {
                 Ok(WorldDiff {
                     rows: to.settled.row_changes(from.settled)?,
                     edges: to.settled.edge_changes(from.settled)?,
@@ -150,13 +156,40 @@ impl<P, W> ProposedWorld<P, W> {
     }
 }
 
-/// What [`crate::Session::prepare_preview`] came to.
+/// What [`crate::Session::with`] came to.
 pub enum Proposal<P, W, R> {
     /// The action was drafted, settled once and inspected: `inspect`'s
     /// answer, and the settlement to publish.
     Settled(R, ProposedWorld<P, W>),
     /// A matching key answered with the stored identities before drafting.
     Answered(W),
+}
+
+impl<P, W> Proposal<P, W, ()> {
+    /// Consume this settlement after inspecting its output and world.
+    pub fn into_inspected<R>(
+        self,
+        inspect: impl FnOnce(W, &WorldRead<'_, P>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        let (_, staged) = self.settled()?;
+        staged.world.inspect(|head| inspect(staged.written, head))
+    }
+
+    /// Inspect a new settlement. A replay carries only its committed output.
+    pub fn inspect<R>(
+        self,
+        inspect: impl FnOnce(&W, &WorldRead<'_, P>) -> Result<R, Error>,
+    ) -> Result<Proposal<P, W, R>, Error> {
+        match self {
+            Self::Settled((), staged) => {
+                let answer = staged
+                    .world
+                    .inspect(|head| inspect(&staged.written, head))?;
+                Ok(Proposal::Settled(answer, staged))
+            }
+            Self::Answered(written) => Ok(Proposal::Answered(written)),
+        }
+    }
 }
 
 impl<P, W, R> Proposal<P, W, R> {
@@ -212,96 +245,48 @@ pub(super) fn fresh<P: ProgramScope, A, W, T, E: From<Error>>(
     Ok(answer)
 }
 
-/// What `inspect` reads of `preview`'s settled head, handed over only while
-/// it may be released.
-fn inspected<P, R>(
-    core: &Arc<Core>,
-    (action, actor): (&ActionRun<'_>, Reader),
-    (preview, view): (&CommitPreview, &ReadView),
-    inspect: impl FnOnce(&WorldRead<'_, P>) -> Result<R, Error>,
-) -> Result<R, Error> {
-    let settled = core.preview_view(preview, actor)?;
-    let snapshot = ReadHead::previewed(
-        (core, preview.blobs().clone()),
-        settled,
-        actor,
-        worth_relational::AttemptScope::CommitPreview,
-    );
-    let answer = inspect(&WorldRead::lend(&snapshot));
-    let deadline = action.deadline(&[view])?;
-    snapshot.release_preview(preview, deadline, answer)
-}
-
-/// Previews action `A` on `subject` on `branch` for `actor`: `write`
-/// drafts it, and `inspect` reads its settled head with what `write`
-/// answered. What `inspect` answers, a refusal included, is handed over
-/// only when every disclosure behind it may still be released, as a
-/// committed action's would be: the attempt's own, and every row and edge
-/// `inspect` observed on the settled head.
-pub(crate) fn preview<P: ProgramScope, A: super::InstalledAction<P>, R>(
-    core: &Arc<Core>,
-    resources: &P::Resources,
-    (branch, actor): (BranchId, Reader),
-    mut run: super::Request<'_, A>,
-    inspect: impl FnOnce(A::Made, &WorldRead<'_, P>) -> Result<R, Error>,
-) -> Result<R, A::Refusal> {
-    let declared = (A::ACTION, run.subject, run.plan.intent());
-    let action = ActionRun::admit(
-        core,
-        (branch, actor),
-        declared,
-        run.proof,
-        run.approved.map(|(p, _)| p),
-        Repeat::Fresh,
-    )?;
-    let mut inspect = once(inspect);
-    let mut settle = |action: &ActionRun<'_>, written, preview: CommitPreview, view: &ReadView| {
-        let inspect = inspect().map_err(A::Refusal::from)?;
-        inspected(core, (action, actor), (&preview, view), |head| {
-            inspect(written, head)
-        })
-        .map_err(A::Refusal::from)
-    };
-    let staging = &mut Staging {
-        settle: &mut settle,
-        views: &mut Vec::new(),
-    };
-    fresh(
-        core,
-        resources,
-        (branch, actor),
-        &action,
-        |draft: &mut Draft<'_, P, A>| run.apply::<P, A::Refusal>(draft, resources, |_| Ok(())),
-        staging,
-    )
-}
-
-/// Drafts, settles once, and inspects action `A` as [`preview`] does, under
-/// `run`, keeping the settlement for [`ProposedWorld::publish`] to land. It
-/// passes the one write door, so a key already committed answers before
-/// anything is drafted.
-pub(crate) fn prepare_preview<P: ProgramScope, A: super::InstalledAction<P>, R>(
+/// A keyed settlement can answer before anything is drafted.
+pub(crate) fn stage_action<P: ProgramScope, A: super::InstalledAction<P>>(
     core: &Arc<Core>,
     resources: &P::Resources,
     (branch, actor): (BranchId, Reader),
     publication: Option<Arc<std::sync::OnceLock<worth_home::Receipt>>>,
     mut run: super::Request<'_, A>,
-    inspect: impl FnOnce(&A::Made, &WorldRead<'_, P>) -> Result<R, Error>,
-) -> Result<Proposal<P, A::Made, R>, A::Refusal> {
-    let mut inspect = once(inspect);
+) -> Result<Proposal<P, A::Made, ()>, A::Refusal> {
+    stage(core, (branch, actor), publication, |staging| {
+        let subject = (run.subject, run.proof, None);
+        super::act::act(
+            core,
+            resources,
+            (branch, actor),
+            subject,
+            run.approved,
+            run.plan.intent(),
+            run.repeat,
+            Some(super::Codec::identity()),
+            &mut |draft: &mut Draft<'_, P, A>| {
+                run.apply::<P, A::Refusal>(draft, resources, |_| Ok(()))
+            },
+            Some(staging),
+        )
+    })
+}
+
+pub(crate) fn stage<P: ProgramScope, W, E: From<Error>>(
+    core: &Arc<Core>,
+    (branch, actor): (BranchId, Reader),
+    publication: Option<Arc<std::sync::OnceLock<worth_home::Receipt>>>,
+    perform: impl FnOnce(Staging<'_, W, Proposal<P, W, ()>, E>) -> Result<Proposal<P, W, ()>, E>,
+) -> Result<Proposal<P, W, ()>, E> {
     let mut settle = |action: &ActionRun<'_>, written, preview: CommitPreview, view: &ReadView| {
-        let inspect = inspect().map_err(A::Refusal::from)?;
         let world = World {
             source: Source::Proposed(Box::new(Candidate {
                 core: core.clone(),
                 actor,
                 preview,
-                deadline: action.deadline(&[view]).map_err(A::Refusal::from)?,
+                deadline: action.deadline(&[view]).map_err(E::from)?,
             })),
         };
-        let answer = world
-            .read(|head| inspect(&written, head))
-            .map_err(A::Refusal::from)?;
         let staged = ProposedWorld {
             world,
             branch,
@@ -309,35 +294,17 @@ pub(crate) fn prepare_preview<P: ProgramScope, A: super::InstalledAction<P>, R>(
             publication: publication.clone(),
             views: Vec::new(),
         };
-        Ok(Proposal::Settled(answer, staged))
+        Ok(Proposal::Settled((), staged))
     };
     let mut views = Vec::with_capacity(2);
     let staging = Staging {
         settle: &mut settle,
         views: &mut views,
     };
-    let subject = (run.subject, run.proof, None);
-    let mut prepared: Proposal<P, A::Made, R> = super::act::act(
-        core,
-        resources,
-        (branch, actor),
-        subject,
-        run.approved,
-        run.plan.intent(),
-        run.repeat,
-        Some(super::Codec::identity()),
-        &mut |draft: &mut Draft<'_, P, A>| run.apply::<P, A::Refusal>(draft, resources, |_| Ok(())),
-        Some(staging),
-    )?;
+    let mut prepared = perform(staging)?;
     // Released through these; publishing releases through them again.
     if let Proposal::Settled(_, staged) = &mut prepared {
         staged.views = views;
     }
     Ok(prepared)
-}
-
-/// `run` for the single call a staged attempt makes of it.
-fn once<F>(run: F) -> impl FnMut() -> Result<F, Error> {
-    let mut run = Some(run);
-    move || run.take().ok_or(Error::release_unavailable())
 }

@@ -104,7 +104,7 @@ pub struct Replica {
     published: RwLock<Option<Applied>>,
     schema: Schema,
     home: HomeId,
-    workers: worth_exec::ExecutionRequestPolicy,
+    workers: worth_exec::SharedWorkers,
     limits: worth_relational::RelationalLimits,
     declarations: Declarations,
     deployment: [u8; 32],
@@ -141,7 +141,7 @@ impl Replica {
         let received = store.point();
         let replica = Self {
             stream: Mutex::default(),
-            workers: config.worker_pool().policy(),
+            workers: config.worker_pool().clone(),
             clock: crate::clock::AuthorityClock::recovered(config.clock, i64::MIN),
             import: Mutex::new(Import {
                 store,
@@ -191,7 +191,7 @@ impl Replica {
                 return Err(Error::Corrupt("replica blob length"));
             }
         }
-        replay.root.workers = Some(self.workers);
+        replay.root.workers = Some(self.workers.clone());
         replay.root.graph.limits = self.limits;
         Ok(Applied {
             root: Arc::new(replay.root),

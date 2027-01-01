@@ -224,7 +224,7 @@ fn a_question_records_a_row_discovered_outside_its_operands() {
     assert_eq!(again.cache, worth_query_host::CacheDisposition::Hit);
     assert_eq!(again.explain(), answer.explain());
     assert_eq!(again.valid_until, answer.valid_until);
-    assert_eq!(answer.value, worth_query_decl::Answer::Answered(1));
+    assert_eq!(answer.value, worth_query_decl::Reply::Answered(1));
     assert!(answer.explain().iter().any(
         |read| matches!(read,worth_query_host::RecordedRead::Row{row,..} if *row==stored.id())
     ));

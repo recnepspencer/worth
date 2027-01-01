@@ -1,6 +1,6 @@
 //! Recorded computation on a display offer. Installation and release are
 //! separate so an abandoned renderer turn never acknowledges a value.
-use super::{Accepted, DisplayFrame, LiveDisplay, Offer};
+use super::{Accepted, Changes, DisplayFrame, DisplayFrames, Offer};
 use crate::{Error, Reads, Session, Shown};
 use worth_query_decl::lowering::ProgramScope;
 use worth_relational::{FieldSelection, RecordedRead, RecordedReads, WatchFootprint};
@@ -22,17 +22,20 @@ pub enum Live<T> {
     Withdrawn,
 }
 
-type Evaluate<T> =
-    dyn Fn(&Shown<()>) -> Result<(Result<T, Error>, Option<RecordedReads>), Error> + Send + Sync;
+type Evaluate<T> = dyn Fn(&Shown<()>) -> Result<(Result<T, Error>, Option<Vec<std::sync::Arc<RecordedReads>>>), Error>
+    + Send
+    + Sync;
 
 /// Follows the session's branch and purpose, remembering only the last
 /// delivered value and its dependencies.
 pub struct Watch<T> {
-    display: LiveDisplay<()>,
+    display: DisplayFrames<()>,
     evaluate: Box<Evaluate<T>>,
     held: Option<T>,
     installed: WatchFootprint,
     withdrawal_due: bool,
+    revision: u64,
+    sampled: bool,
 }
 
 /// The candidate stays private until acceptance rechecks the release fence.
@@ -57,7 +60,7 @@ enum Turn<T> {
 impl<P: ProgramScope> Session<P> {
     /// Compute from recorded reads at one time sample. The callback may be
     /// retried and must have no side effects or independent data sources.
-    pub fn watch<T: Clone + Eq + 'static>(
+    pub fn watch_sample<T: Clone + Eq + 'static>(
         &self,
         evaluate: impl Fn(&Reads<'_, P, worth_query_decl::lowering::Transition>, Timestamp) -> Result<T, Error>
             + Send
@@ -65,20 +68,64 @@ impl<P: ProgramScope> Session<P> {
             + 'static,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Watch<T>, Error> {
-        let mut display = LiveDisplay::new(self.changes()?);
+        let watch = Watch::follow(self.changes()?, true, move |shown| {
+            shown
+                .pin()
+                .inner
+                .sampled(|read| evaluate(read, shown.as_of()))
+        })?;
+        watch.display.changes.cursor.rouse(wake)?;
+        Ok(watch)
+    }
+
+    pub fn watch<Q: crate::Read<P>>(&self, query: Q) -> Result<Watch<Q::Output>, Error>
+    where
+        Q::Output: Clone + Eq,
+    {
+        Watch::open::<P, Q>(self.changes()?, query)
+    }
+}
+impl<T: Clone + Eq + 'static> Watch<T> {
+    pub(super) fn open<P: ProgramScope, Q: crate::Read<P, Output = T>>(
+        changes: Changes,
+        query: Q,
+    ) -> Result<Self, Error> {
+        Self::follow(changes, false, move |shown| {
+            let mut reads = Vec::new();
+            let result = shown
+                .pin()
+                .inner
+                .evaluate::<P, Q>(&query, false, Some(&mut reads));
+            let value = match result {
+                Ok(answer) => Ok(answer.value),
+                Err(refusal) => Err(Error::from(refusal)),
+            };
+            let covered = (!reads.is_empty()).then_some(reads);
+            Ok((value, covered))
+        })
+    }
+
+    fn follow(
+        changes: Changes,
+        sampled: bool,
+        evaluate: impl Fn(
+                &Shown<()>,
+            )
+                -> Result<(Result<T, Error>, Option<Vec<std::sync::Arc<RecordedReads>>>), Error>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Result<Watch<T>, Error> {
+        let mut display = DisplayFrames::new(changes);
         display.changes.cursor.narrow(WatchFootprint::new())?;
-        display.changes.rouse(wake)?;
         Ok(Watch {
             display,
-            evaluate: Box::new(move |shown| {
-                shown
-                    .pin()
-                    .inner
-                    .record_watch(|read| evaluate(read, shown.as_of()))
-            }),
+            evaluate: Box::new(evaluate),
             held: None,
             installed: WatchFootprint::new(),
             withdrawal_due: false,
+            revision: 0,
+            sampled,
         })
     }
 }
@@ -92,6 +139,19 @@ fn denied(error: &Error) -> bool {
 }
 
 impl<T: Clone + Eq> Watch<T> {
+    pub fn on_dirty(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
+        self.display.changes.cursor.rouse(wake)
+    }
+    pub fn delivery(&self) -> Result<super::LiveDelivery, Error> {
+        self.display.changes.cursor.delivery(None)
+    }
+    pub fn close(self) {
+        drop(self)
+    }
+    /// Counts released value changes and refusals on this handle only.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
     /// Arm the host's clock for the earliest authority or validity boundary.
     pub fn next_wake(&self) -> Result<Option<Timestamp>, Error> {
         self.display.next_wake()
@@ -124,7 +184,13 @@ impl<T: Clone + Eq> Watch<T> {
         };
         let (answer, reads) = (self.evaluate)(offer.shown())?;
         let next = match reads {
-            Some(reads) => footprint(offer.shown(), &reads)?,
+            Some(reads) => {
+                let mut next = WatchFootprint::new();
+                for observed in reads {
+                    next = footprint(offer.shown(), &observed, next)?;
+                }
+                next
+            }
             None => WatchFootprint::broad(),
         };
         Ok(Turn::Candidate(offer, answer, next))
@@ -184,10 +250,15 @@ impl<T: Clone + Eq> Watch<T> {
         if retire {
             cursor.narrow(next.clone())?;
         }
+        let expired = !self.sampled && !offer.shown().is_current()?;
         match self.display.accept(offer)? {
             Accepted::Withdrawn => return Ok(Delivery::Done(self.withdraw())),
             Accepted::Superseded => return Ok(Delivery::Retry { disclosed: true }),
             Accepted::Shown => self.installed = next,
+        }
+        if expired {
+            self.held = None;
+            return Ok(Delivery::Done(Live::Withdrawn));
         }
         Ok(Delivery::Done(match answer {
             Ok(value) if keep.is_some() => {
@@ -204,6 +275,10 @@ impl<T: Clone + Eq> Watch<T> {
 }
 
 impl<T: Clone + Eq> WatchFrame<'_, T> {
+    /// Last accepted revision. A dropped turn never advances it.
+    pub fn revision(&self) -> u64 {
+        self.watch.revision()
+    }
     /// Release exactly one answer. A stale evaluation is retried from a
     /// fresh offer. Sustained contention yields an immediate clock wake.
     pub fn accept(self) -> Result<Live<T>, Error> {
@@ -234,16 +309,24 @@ impl<T: Clone + Eq> WatchFrame<'_, T> {
                 watch.display.renew();
                 Err(error)
             }
-            Ok(result) => Ok(result),
+            Ok(result) => {
+                if !matches!(result, Live::Pending(_)) {
+                    watch.revision = watch.revision.saturating_add(1);
+                }
+                Ok(result)
+            }
         }
     }
 }
 
-fn footprint(shown: &Shown<()>, reads: &RecordedReads) -> Result<WatchFootprint, Error> {
+fn footprint(
+    shown: &Shown<()>,
+    reads: &RecordedReads,
+    mut watch: WatchFootprint,
+) -> Result<WatchFootprint, Error> {
     use RecordedRead as Read;
     let pin = shown.pin().pinned()?;
     let view = pin.origin();
-    let mut watch = WatchFootprint::new();
     let mut areas = std::collections::BTreeMap::<_, Option<worth_relational::Selector>>::new();
     for read in reads.reads() {
         watch = match read {
@@ -281,12 +364,14 @@ fn footprint(shown: &Shown<()>, reads: &RecordedReads) -> Result<WatchFootprint,
                 }
                 watch
             }
+            Read::Asked { .. } => watch,
+            Read::Witness { subject, table, .. } => watch.witness(*subject, *table),
             Read::Group {
                 table,
                 aspect,
                 owner,
                 key,
-            } => watch.group(*table, *aspect, *owner, key.clone()),
+            } => watch.group(*table, *aspect, *owner, key),
             Read::Area {
                 table,
                 aspect,
@@ -316,7 +401,6 @@ fn footprint(shown: &Shown<()>, reads: &RecordedReads) -> Result<WatchFootprint,
             Read::Resolution(..) | Read::HeldName(_) | Read::Lineage(..) => {
                 watch.watch_name(view, read)?
             }
-            Read::Witness { .. } | Read::Asked { .. } => watch.union(&WatchFootprint::broad()),
         };
     }
     for (table, selector) in areas {

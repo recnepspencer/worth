@@ -1,4 +1,4 @@
-//! A keyed run staged by `Session::prepare_preview` settles once and lands
+//! A keyed run staged by `Session::with` settles once and lands
 //! that settlement with its receipt in one commit. Its key means what it
 //! means to `Session::act`: a committed one replays at either door whatever
 //! moved since, live or reopened, and only a commit uses one.
@@ -76,9 +76,11 @@ fn prepare(
     } else {
         plan
     };
-    session.prepare_preview(&plan, None, |part, head| {
-        assert_eq!(head.view(*part)?.tag, tag);
-        Ok(())
+    session.with((&plan, None)).and_then(|proposal| {
+        proposal.inspect(|part, head| {
+            assert_eq!(head.view(*part)?.tag, tag);
+            Ok(())
+        })
     })
 }
 
@@ -115,8 +117,8 @@ fn replayed(session: &Session<PreviewCad>, run: Option<IdempotencyKey>, tag: i64
         .plan(InsertPreviewPart { scope: None, tag })
         .unwrap()
         .keyed(run.unwrap());
-    let prepared = session.prepare_preview(&plan, None, |_, _| -> Result<(), Error> {
-        panic!("a replay was inspected")
+    let prepared = session.with((&plan, None)).and_then(|proposal| {
+        proposal.inspect(|_, _| -> Result<(), Error> { panic!("a replay was inspected") })
     });
     assert!(matches!(prepared, Ok(Proposal::Answered(other)) if part == other));
     part
@@ -216,17 +218,18 @@ fn a_refused_or_dropped_preview_uses_its_key_no_more_than_a_refused_action() {
     let undrafted = prepare(&session, keyed(2), 2);
     assert!(matches!(undrafted.err(), Some(ref __e) if __e.code() == "HOST_RELEASE_UNAVAILABLE"));
     w.hooks.refuse_on_apply.store(false, Ordering::SeqCst);
-    let rejected = session.prepare_preview(
-        &session
-            .plan(InsertPreviewPart {
-                scope: None,
-                tag: 3,
-            })
-            .unwrap()
-            .keyed(keyed(3).unwrap()),
-        None,
-        |_, _| -> Result<(), Error> { Err(refusal()) },
-    );
+    let rejected = session
+        .with((
+            &session
+                .plan(InsertPreviewPart {
+                    scope: None,
+                    tag: 3,
+                })
+                .unwrap()
+                .keyed(keyed(3).unwrap()),
+            None,
+        ))
+        .and_then(|proposal| proposal.inspect(|_, _| -> Result<(), Error> { Err(refusal()) }));
     assert!(matches!(rejected.err(), Some(ref __e) if __e.code() == "HOST_RELEASE_UNAVAILABLE"));
     drop(stage(&session, keyed(4), 4));
     assert_eq!(session.branch_head().unwrap(), head);

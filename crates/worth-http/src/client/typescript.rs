@@ -190,6 +190,7 @@ pub(super) fn action(route: &Post<'_>, exports: &mut String) -> String {
             .input
             .iter()
             .chain(&shape.output)
+            .chain(&shape.review)
             .any(|(_, kind)| scalar(*kind) == ty)
             || shape.scalar.is_some_and(|k| scalar(k) == ty)
         {
@@ -206,11 +207,18 @@ pub(super) fn action(route: &Post<'_>, exports: &mut String) -> String {
     let (mut helpers, mut suffix, mut digest, mut argument) = (String::new(), "", "", "");
     if shape.quorum {
         imports.push_str("plan, approve, type Vote, ");
-        let wide_input = wide(&shape.input);
+        let wide_review = wide(&shape.review);
+        let review = record(
+            &format!("{slug}_review"),
+            &shape.review,
+            &[],
+            &shape.review_nullable,
+        );
         helpers = format!(
             r#"
+{review}
 export function {slug}_plan(request: ActionAdapter, input: {slug}_input) {{
-  return plan(request, {slug}_path, input, is_{slug}_input, {wide_input});
+  return plan(request, {slug}_path, input, is_{slug}_input, is_{slug}_review, {wide_review});
 }}
 export async function {slug}_approve(request: ActionAdapter, input: {slug}_input, digest: string): Promise<Vote> {{
   if (!is_{slug}_input(input)) return {{ok: false, error: 'decode'}};

@@ -12,7 +12,7 @@ use crate::fields::{emit_row, named_fields, RowMode};
 use parts::{composed_writes, emit_probes, fresh_auth, resolve_subject, written};
 
 const KEYS: &str =
-    "name, version, basis, subject, probes(..), writes(..), writes_from(..), effect, fresh_auth(..), requires, quorum, approves, branch_quorum, bypassable_by";
+    "name, version, basis, subject, probes(..), writes(..), writes_from(..), effect, fresh_auth(..), requires, quorum(RULE, reviewing = some_read), branch_quorum, bypassable_by";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     derive_action(input, TokenStream::new(), false)
@@ -95,18 +95,37 @@ pub(crate) fn derive_action(
     binding.extend(quote!(impl ::worth_query_decl::lowering::BatchPolicy for #ident {type Admission=#admission;}));
     let mut case_path: Option<syn::Path> = None;
     if let Some(entry) = attrs.take("quorum")? {
-        let quorum = entry.path()?;
-        let producer = attrs.required("approves", "an entity quorum")?;
-        let case = producer.path()?.clone();
-        posture.extend(quote!(.quorum::<#case>(#quorum)));
+        let shape = "quorum(RULE, reviewing = some_read)";
+        let [rule, review, extra @ ..] = entry.list(shape)? else {
+            return Err(Error::new(entry.span(), shape));
+        };
+        if !matches!(rule.value, crate::attr::Value::Flag) || !review.path.is_ident("reviewing") {
+            return Err(Error::new(entry.span(), shape));
+        }
+        let quorum = &rule.path;
+        let mut case = review.path()?.clone();
+        let last = case
+            .segments
+            .last_mut()
+            .ok_or_else(|| Error::new(review.span(), shape))?;
+        last.ident = crate::fields::snake_to_pascal(&last.ident);
+        let subject = subject_entry
+            .as_ref()
+            .ok_or_else(|| Error::new(entry.span(), "a quorum requires subject = field"))?
+            .path()?;
+        let args = match extra {
+            [] => Vec::new(),
+            [args] if args.path.is_ident("inputs") => args.names()?,
+            _ => return Err(Error::new(entry.span(), shape)),
+        };
+        posture.extend(quote!(.quorum::<#case>(#quorum,Self::Subject::TARGET)));
         binding.extend(quote! {
             impl ::worth_query_decl::lowering::Approves for #ident {
-                type Case = #case;
+                type Review = #case;
+                fn reviewing(&self)->#case {#case{#subject:self.#subject,#(#args:self.#args.clone()),*}}
             }
         });
         case_path = Some(case);
-    } else if let Some(entry) = attrs.take("approves")? {
-        return Err(Error::new(entry.span(), "approves requires quorum"));
     } else if let Some(entry) = attrs.take("branch_quorum")? {
         let quorum = entry.path()?;
         posture.extend(quote!(.branch_quorum(#quorum)));
@@ -122,9 +141,10 @@ pub(crate) fn derive_action(
     }
     let (subject_ty, subject_body) =
         resolve_subject(subject_entry, case_path.as_ref(), &fields, attrs.span())?;
-    let host_binding = match &case_path {
-        None => quote!(::worth_query_decl::__macro::ManualBound),
-        Some(case) => quote!(<#case as ::worth_query_decl::__macro::CaseBinding>::Binding),
+    let host_binding = if case_path.is_some() {
+        quote!(::worth_query_decl::__macro::ReviewBound)
+    } else {
+        quote!(::worth_query_decl::__macro::ManualBound)
     };
     attrs.finish(KEYS)?;
     let is_empty = fields.is_empty();

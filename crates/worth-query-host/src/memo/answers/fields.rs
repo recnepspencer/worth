@@ -162,36 +162,22 @@ impl super::Recording<'_> {
                 },
             );
             let result = self.snapshot.reduction::<R>(at)?;
-            if !decl.co_disclosed() {
-                let (_, aspect) = pin.core.reduction_slot::<R>()?;
-                let values = worth_query_decl::lowering::GroupKey::values(at.key())?;
-                self.call.evidence.borrow_mut().observe(
-                    pin,
-                    RecordedRead::Group {
-                        table: decl.row.table(),
-                        aspect,
-                        owner,
-                        key: worth_value::encode_column(&values)?.into_vec(),
-                    },
-                );
-            } else if matches!(&result, worth_value::Whole::Known(_)) {
-                let table = decl.row.table();
-                let layout = pin.core.lowered.layout(table)?;
-                let columns = std::iter::once(&decl.via)
-                    .chain(decl.keys)
-                    .chain(decl.order)
-                    .chain(decl.leaf)
-                    .map(|&i| layout.aspect_of(usize::from(i)))
-                    .collect::<Result<_, _>>()?;
-                self.call.evidence.borrow_mut().observe(
-                    pin,
-                    RecordedRead::Table {
-                        table,
-                        aspects: FieldSelection::Fields(columns),
-                        outputs: Default::default(),
-                    },
-                );
+            // Co-disclosure is decided at the owner. A denied reader did
+            // not consult the group and must not be woken by its members.
+            if decl.co_disclosed() && matches!(&result, worth_value::Whole::Undisclosed) {
+                return Ok(result);
             }
+            let (_, aspect) = pin.core.reduction_slot::<R>()?;
+            let values = worth_query_decl::lowering::GroupKey::values(at.key())?;
+            self.call.evidence.borrow_mut().observe(
+                pin,
+                RecordedRead::Group {
+                    table: decl.row.table(),
+                    aspect,
+                    owner,
+                    key: worth_value::encode_column(&values)?.into_vec(),
+                },
+            );
             Ok(result)
         })
     }

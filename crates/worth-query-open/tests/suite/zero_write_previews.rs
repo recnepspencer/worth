@@ -313,12 +313,11 @@ pub fn preview<R>(
     ops: Vec<DrawOp>,
     inspect: impl FnOnce(DrawOut, &WorldRead<'_, Sheets>) -> Result<R, Error>,
 ) -> Result<R, Error> {
-    session.preview(
-        Draw {
+    session
+        .with(Draw {
             ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        },
-        inspect,
-    )
+        })
+        .and_then(|staged| staged.into_inspected(inspect))
 }
 
 /// Previews `ops`, failing the test if a refused preview still inspects.

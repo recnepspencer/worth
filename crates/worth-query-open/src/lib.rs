@@ -67,9 +67,9 @@ pub use worth_query_decl::lowering::{
 };
 pub use worth_query_host::Error;
 pub use worth_query_runtime::{
-    AnswerRejection, CaseOutput, CommitLogPage, CommitRecord, CursorKey, ExecutionProfile,
-    HomeConfig, InstalledRelease, OpenErrorExt, QueryPolicy, ReadReplica, ReplicaRoutingPolicy,
-    ReplicaSite, UploadedParts, VerifiedBase, VerifiedPrefix,
+    AnswerRejection, CommitLogPage, CommitRecord, CursorKey, ExecutionProfile, HomeConfig,
+    InstalledRelease, OpenErrorExt, QueryPolicy, ReadReplica, ReplicaRoutingPolicy, ReplicaSite,
+    UploadedParts, VerifiedBase, VerifiedPrefix,
 };
 /// Manual lineage plans for address-only emissions.
 pub mod advanced_naming {

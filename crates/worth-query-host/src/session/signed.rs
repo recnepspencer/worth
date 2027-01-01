@@ -107,7 +107,7 @@ impl<P: WorthProgram> ConflictReview<P> {
         let decl = A::ACTION;
         if decl.declares_once_per()
             || input.once_per()?.is_some()
-            || decl.approval_case().is_some()
+            || decl.reviewing().is_some()
             || state.intent.source_pinned
             || write::sends_effects(&decl)
         {

@@ -66,19 +66,20 @@ fn previews_open_across_a_retirement_still_answer_and_the_merge_lands() {
     assert_eq!(merged.unwrap(), sheet(7).unwrap());
 
     render(&home, &presser.pin().unwrap(), &ids).unwrap();
-    let previewed = presser.preview(
-        Cut {
+    let previewed = presser
+        .with(Cut {
             op: CutOp::SetSize {
                 plate: first,
                 size: 8,
             },
-        },
-        |_, candidate| {
-            assert!(retire(&home, WHOLE).rows_retired > 0);
-            assert!(reclaim(&home) > 0);
-            candidate.once::<Render>(sheet_of())
-        },
-    );
+        })
+        .and_then(|staged| {
+            staged.into_inspected(|_, candidate| {
+                assert!(retire(&home, WHOLE).rows_retired > 0);
+                assert!(reclaim(&home) > 0);
+                candidate.once::<Render>(sheet_of())
+            })
+        });
     assert_eq!(previewed.unwrap(), sheet(8).unwrap());
 
     let landed = presser.branches().merge_branch(trial, None, None);

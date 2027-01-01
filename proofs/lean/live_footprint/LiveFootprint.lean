@@ -5,7 +5,7 @@ discloses, and why a grouped fold kept incrementally is exactly a fresh
 grouping, touching at most two buckets per changed row; and why none of it
 depends on a field withheld from the audience.
 
-A live view (`Session::live`, `Live::with_fold`, `Live::grouped`) watches the
+A live view (`Session::live`, `LivePage::with_fold`, `LivePage::grouped`) watches the
 aspects of the fields its evaluation reads (`query::footprint`), so the
 release fence judges only changes to them, and tells only those the
 audience observes. An evaluation reads only rows whose read fields'
@@ -47,7 +47,7 @@ System guarantees:
      Rust's && gap checks raw head movement only when the union was missing.
      With LiveCursor::registered (crates/worth-query-host/src/live/cursor.rs)
      the pre-install gap is empty and all overlapping edits are in during.
-     LiveDisplay::accept (crates/worth-query-host/src/live/display.rs) drains
+     DisplayFrames::accept (crates/worth-query-host/src/live/display.rs) drains
      disclosed supersessions. The retry budget is modeled separately in Quint.
      Watch::deliver (crates/worth-query-host/src/live/watch.rs) installs
      WatchFootprint::union via LiveCursor::narrow, checks the full BranchHead,
@@ -107,8 +107,8 @@ between two evaluations; the mutant negating it):
      admits a row, its key and folded field (`Serves::Page`,
      `Serves::Groups`, `query::footprint`, `Matcher::reading` in
      crates/worth-query-host/src/query/matcher.rs). Paths: `Session::live`
-     narrows on open; `Live::refold` (`with_fold`, `grouped`) re-narrows, and a
-     fresh view narrows again at its first poll (`Live::watch`, `drive` in
+     narrows on open; `LivePage::refold` (`with_fold`, `grouped`) re-narrows, and a
+     fresh view narrows again at its first poll (`LivePage::watch`, `drive` in
      crates/worth-query-host/src/live/page.rs) through `LiveCursor::narrow` and
      `Subscription::narrow`. Mutants: a page's / a grouped view's footprint omits
      its filter field.
@@ -185,7 +185,7 @@ between two evaluations; the mutant negating it):
      `LiveCursor::poll`, which tools/choke_audit/chokepoints.json confines:
      `Changes::poll` (crates/worth-query-host/src/live/changes.rs),
      `RecordWatch::changed` (crates/worth-query-ops/src/ops_home/mod.rs) and
-     `Live::drive` (crates/worth-query-host/src/live/page.rs), whose pages call
+     `LivePage::drive` (crates/worth-query-host/src/live/page.rs), whose pages call
      `Changes::settle` to keep a held change and a refused evaluation owed.
      Reachability: `stream_vector_conforms` and `held_vector_conforms` refuse a
      poll at each of those steps and are replayed by the Rust suite. Mutants:
@@ -195,7 +195,7 @@ between two evaluations; the mutant negating it):
      changed keys before updating Held::Groups. `band_vector_conforms` reaches
      a post-drain conversion error twice, then delivers from the old bucket.
      Mutant: a failed poll installs its candidate before conversion succeeds.
-  A13 Pacing hears `fresh` alone (`Live::drive` into `plan_poll`), and a
+  A13 Pacing hears `fresh` alone (`LivePage::drive` into `plan_poll`), and a
      posture readopted through nothing the reader observes is neither movement
      nor debt (`Moved::any`, `Moved::disclosed`). Mutants: pacing hears what is
      owed; a readoption counts as movement.
@@ -213,9 +213,9 @@ Modeled Rust paths: worth-relational `WatchFootprint::covers`,
   `ReadView::changed_rows_within`; worth-query-host `query::footprint`,
   `Matcher::reading`, `Admitted::update` (`apply`, `rebuild`),
   `Fold::set`, `Fold::rebuild`, `delta::frame`,
-  `shared::changed_fields`, `RowDelta::apply`, `Live::poll`,
+  `shared::changed_fields`, `RowDelta::apply`, `LivePage::poll`,
   `LiveCursor::poll`, `LiveCursor::follow`, `LiveCursor::delivered`,
-  `Changes::poll`, `Changes::settle`, `Live::drive`, `evaluate_groups` (the
+  `Changes::poll`, `Changes::settle`, `LivePage::drive`, `evaluate_groups` (the
   delivered baseline, with a single derived i8 key in the replay). The
   disclosure-to-debt proofs classify one commit per poll at fixed posture.
   The general reader takes evaluation outcomes and candidate answers as
@@ -2206,7 +2206,7 @@ def Cursor.poll (c : Cursor) (p : Poll) : Cursor × Option Wake :=
 
 def Cursor.run (c : Cursor) (ps : List Poll) : Cursor := ps.foldl (fun c p => (c.poll p).1) c
 
-/-- `Live::drive`: the paced change's generation moves on fresh movement. -/
+/-- `LivePage::drive`: the paced change's generation moves on fresh movement. -/
 def pace (generation : Nat) (w : Wake) : Nat :=
   if w.fresh.any then generation + 1 else generation
 

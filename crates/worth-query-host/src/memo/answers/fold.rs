@@ -183,12 +183,15 @@ impl<P, W: WorthProducer> Reads<'_, P, W> {
     }
 }
 
-impl Reads<'_> {
+impl<P: worth_query_decl::lowering::ProgramScope> Reads<'_, P> {
     /// Read an installed reader fold on the same snapshot as the cursor fields.
     pub fn fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> super::Answer<Whole<F::Summary>> {
+    ) -> super::Answer<Whole<F::Summary>>
+    where
+        P: Declares<Fold, F>,
+    {
         let pin = self.inner.snapshot.pinned()?;
         worth_query_settle::installed_fold::<F>(&pin.core.program, false).map_err(Error::from)?;
         Ok(ask_fold::<F>(self.inner.call, root).map_err(Error::from)?)

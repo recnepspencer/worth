@@ -200,9 +200,10 @@ impl State {
         let (change, boundary) = self.source.evaluate()?;
         self.boundary = boundary;
         let (page, changes, next) = match change {
-            // The reactor observes the live graph directly through the fence.
-            Change::Pending => return Ok(None),
-            Change::Quiet => return Ok(None),
+            // Recorded reads have no graph timer. Notify after releasing the slot.
+            Change::Retry => return Ok(Some(slot.dirty.publish(()))),
+            // The reactor observes paced listing retries through the fence.
+            Change::Pending | Change::Quiet => return Ok(None),
             Change::Page(page, changes, next) => (page, changes, next),
         };
         let cursor = (self.validator)(&page, next.as_ref())?;

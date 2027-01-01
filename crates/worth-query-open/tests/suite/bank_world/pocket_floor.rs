@@ -66,7 +66,7 @@ worth_program! {
         super::program::DailyTeller,
         Relabel,
         Draw,
-        Reprice,
+        super::program::PriceOf, Reprice,
         Reserve,
         BlindRivalHold,
         ByPocket,

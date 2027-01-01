@@ -54,4 +54,4 @@ pub use program::{
     SubmitAuthority, SubmitOrder, Workshop, ERP_DRAFT, ERP_PRICING, ERP_SUBMITTED, ERP_SYNC,
     ERP_SYNCED, SHIPMENT_CONFIRMED, SHIPMENT_DELIVERED, SHIPMENT_NONE, SHIPMENT_SHIPPED,
 };
-pub use reads::{read_orders, LineView, OrderPage, OrderView};
+pub use reads::{read_orders, LineView, OrderPage, OrderView, RequiredBudget};

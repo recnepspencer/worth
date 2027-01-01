@@ -12,12 +12,11 @@ use worth_query_decl::lowering::{
     WorthNameDiscriminator, WorthNamingScheme, WorthReach, WorthReferenceGate, WorthRelation,
     WorthSettledRow,
 };
-use worth_query_decl::{Answer, EntityRef, NamedRef};
+use worth_query_decl::{EntityRef, NamedRef, Reply};
 use worth_relational::{
     ClassOwner, EdgeDirection, EntityLineage, EntityName, NameSelection, ResolvedName, WalkLimit,
 };
 
-use super::drivers::RawSettledPage;
 use crate::{BrokenPick, Core, DisclosureFingerprint, Error, NeighborBatch, Picked, WalkRelation};
 
 /// Operator and advanced read seam implemented by `ReadHead`, `WorldRead`,
@@ -26,6 +25,7 @@ use crate::{BrokenPick, Core, DisclosureFingerprint, Error, NeighborBatch, Picke
 pub trait RuntimeReadOps<P> {
     type Snapshot;
     type Disclosed<E>;
+    type Page<R: WorthSettledRow>;
     type Walk<E>;
     type RowChange;
     type EdgeChange;
@@ -147,7 +147,7 @@ pub trait RuntimeReadOps<P> {
     fn runtime_settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,
         probe: &RawIndexProbe,
-    ) -> Result<RawSettledPage<I::On, Self::Disclosed<I::On>>, Error>
+    ) -> Result<Self::Page<I::On>, Error>
     where
         P: Declares<Index, I>;
 
@@ -177,7 +177,7 @@ pub trait RuntimeComputeOps<P> {
         &self,
         work: &Work,
         question: &W::Question,
-    ) -> Result<Answer<W::Output, W::Refusal>, Error>
+    ) -> Result<Reply<W::Output, W::Refusal>, Error>
     where
         P: Declares<Producer, W>;
 
@@ -185,7 +185,7 @@ pub trait RuntimeComputeOps<P> {
         &self,
         work: &Work,
         questions: &[W::Question],
-    ) -> Result<Vec<Answer<W::Output, W::Refusal>>, Error>
+    ) -> Result<Vec<Reply<W::Output, W::Refusal>>, Error>
     where
         P: Declares<Producer, W>;
 
@@ -202,7 +202,7 @@ pub trait RuntimeComputeOps<P> {
         core: &Arc<Core>,
         work: &Work,
         question: &W::Question,
-    ) -> Result<Answer<W::Output, W::Refusal>, Error>
+    ) -> Result<Reply<W::Output, W::Refusal>, Error>
     where
         P: Declares<Producer, W>;
 

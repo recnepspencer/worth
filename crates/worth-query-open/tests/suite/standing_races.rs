@@ -193,17 +193,16 @@ fn previewed(c: &Chain, race: impl Fn() + Send + Sync + 'static) -> Result<(), E
             race();
         }
     });
-    c.bot.preview(
-        StandingCheck {
+    c.bot
+        .with(StandingCheck {
             op: StandingOp::GrantStandsAndPutUnit {
                 subject: bot,
                 target_scope: LENT_RAW,
                 grant_label: text("leaf"),
                 purpose: None,
             },
-        },
-        |(), _| Ok(()),
-    )
+        })
+        .and_then(|staged| staged.into_inspected(|(), _| Ok(())))
 }
 
 #[test]

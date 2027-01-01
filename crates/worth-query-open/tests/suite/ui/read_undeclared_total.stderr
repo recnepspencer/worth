@@ -1,5 +1,40 @@
-error[E0599]: no method named `total` found for reference `&Reads<'_>` in the current scope
-  --> tests/suite/ui/read_undeclared_total.rs:10:7
+error[E0277]: the trait bound `FieldRef<Item, i64, ItemFieldAMOUNT>: ReductionKey<_>` is not satisfied
+  --> tests/suite/ui/read_undeclared_total.rs:16:13
    |
-10 |     r.total(Item::AMOUNT)
-   |       ^^^^^ method not found in `&Reads<'_>`
+16 |     r.total(Item::AMOUNT)
+   |       ----- ^^^^^^^^^^^^ the trait `ReductionKey<_>` is not implemented for `FieldRef<Item, i64, ItemFieldAMOUNT>`
+   |       |
+   |       required by a bound introduced by this call
+   |
+help: the following other types implement trait `ReductionKey<G>`
+  --> $WORKSPACE/crates/worth-query-decl/src/group.rs
+   |
+   |   impl<G: WorthGroup> ReductionKey<G> for &GroupRef<G> {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `&GroupRef<G>`
+...
+   |   impl<G: WorthGroup> ReductionKey<G> for GroupRef<G> {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `GroupRef<G>`
+...
+   | / impl<G: WorthGroup> ReductionKey<G> for EntityRef<G::Owner>
+   | | where
+   | |     G::Key: OwnerGroupKey<G::Owner>,
+   | |____________________________________^ `EntityRef<<G as WorthGroup>::Owner>`
+note: required by a bound in `worth_query_host::read::answers::native::<impl Reads<'_, P>>::total`
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/native.rs
+   |
+   |     pub fn total<R: worth_query_decl::lowering::WorthReduction>(
+   |            ----- required by a bound in this associated function
+   |         &self,
+   |         at: impl worth_query_decl::lowering::ReductionKey<R::Group>,
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::read::answers::native::<impl Reads<'_, P>>::total`
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/read_undeclared_total.rs:16:5
+   |
+15 | pub fn amount(r: &Reads) -> Answer<i64> {
+   |                             ----------- expected `Result<i64, ReadStop>` because of return type
+16 |     r.total(Item::AMOUNT)
+   |     ^^^^^^^^^^^^^^^^^^^^^ expected `Result<i64, ReadStop>`, found `Result<Whole<_>, ReadStop>`
+   |
+   = note: expected enum `Result<i64, ReadStop>`
+              found enum `Result<worth_query_host::Whole<_>, ReadStop>`

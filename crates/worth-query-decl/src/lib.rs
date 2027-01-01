@@ -5,7 +5,7 @@
 //! Derive `WorthEntity`, `WorthRelation`, `WorthRecord`, `WorthAction`,
 //! `WorthIndex`, `WorthReduction`, `WorthFold`, `WorthPolicy`
 //! or attach `#[listing]`, `#[rule]`, `#[invariant]`, `#[gate]` (and `#[worth_query_host::settle]`,
-//! `::question`, `::approval_case`, `::admit`), then assemble them in one flat
+//! `::question`, `::read`, `::admit`), then assemble them in one flat
 //! [`worth_program!`] `declare: [...]` list with a typed [`BranchAuthorization`].
 //!
 //! ```
@@ -94,15 +94,15 @@ pub mod advanced_naming {
 pub use worth_macros::{
     entity, gate, invariant, listing, part, question, read, relation, role, rule, settle_inputs,
     view, worth_part, worth_program, ProducerRefusal, WorthAbilities, WorthAction,
-    WorthApprovalCase, WorthBinaryValue, WorthBoundInvariant, WorthBoundRule, WorthBranch,
-    WorthComponents, WorthEffect, WorthEntity, WorthFold, WorthGroup, WorthIndex, WorthKey,
-    WorthObservedChannel, WorthOutput, WorthPairProducer, WorthPathProducer, WorthPolicy,
-    WorthProducer, WorthQuestion, WorthReach, WorthRecord, WorthReduction, WorthReferenceGate,
-    WorthRelation, WorthScalar, WorthSettledRow, WorthShared,
+    WorthBinaryValue, WorthBoundInvariant, WorthBoundRule, WorthBranch, WorthComponents,
+    WorthEffect, WorthEntity, WorthFold, WorthGroup, WorthIndex, WorthKey, WorthObservedChannel,
+    WorthOutput, WorthPairProducer, WorthPathProducer, WorthPolicy, WorthProducer, WorthQuestion,
+    WorthReach, WorthRecord, WorthReduction, WorthReferenceGate, WorthRelation, WorthScalar,
+    WorthSettledRow, WorthShared,
 };
 
 // --- Field & value types (18) ---
-pub use decl::Answer;
+pub use decl::Reply;
 pub use field::{
     BlobField, BoundedString, BoundedVec, Counter, FormulaField, InlineBytes, Label, NameStanding,
     SpatialBox,

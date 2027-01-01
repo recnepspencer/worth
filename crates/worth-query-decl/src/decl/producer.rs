@@ -345,7 +345,7 @@ pub trait WorthQuestion: WorthBinaryValue + Send + Sync + 'static {
 /// A domain refusal is a deterministic answer. Platform failures travel
 /// separately through the host's Result.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Answer<T, R> {
+pub enum Reply<T, R> {
     Answered(T),
     Declined(R),
 }

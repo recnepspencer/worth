@@ -89,10 +89,9 @@ fn staged(
     n: u64,
 ) -> Result<OpsOut, Error> {
     let request = send_n(n);
-    let prepared =
-        session.prepare_preview(&session.plan(request)?.keyed(run.unwrap()), None, |_, _| {
-            Ok(())
-        })?;
+    let prepared = session
+        .with((&session.plan(request)?.keyed(run.unwrap()), None))
+        .and_then(|proposal| proposal.inspect(|_, _| Ok(())))?;
     match prepared {
         Proposal::Settled((), staged) => staged.publish(),
         Proposal::Answered(acted) => Ok(acted),

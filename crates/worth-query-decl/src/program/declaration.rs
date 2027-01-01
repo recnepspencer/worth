@@ -18,23 +18,17 @@ use crate::reduction::ReductionRegistry;
 pub enum ManualBound {}
 
 /// Marker for fn-attached pure declarations (`#[worth_query_host::settle]`,
-/// `::question`, `::approval_case`, `::admit`, `::action`) that auto-install on `Home::open`.
+/// `::question`, `::read`, `::admit`, `::action`) that auto-install on `Home::open`.
 pub enum HostBound {}
+/// A native read installs its canonical question implementation.
+pub enum ReadBound {}
 
-/// Marker for an action whose approval case `C` is fn-attached and auto-installs
-/// on `C` rather than on the action type itself.
-pub struct CaseBound<C>(std::marker::PhantomData<C>);
+/// Installs the declared read as a quorum review.
+pub enum ReviewBound {}
 
 /// Marker combining two auto-install bindings (e.g. an installed action that
 /// also carries a fn-attached approval case).
 pub struct BothBound<A, B>(std::marker::PhantomData<(A, B)>);
-
-/// Reports whether an approval case type is manually wired or fn-attached.
-#[doc(hidden)]
-// v2-guard: law-trait
-pub trait CaseBinding: 'static {
-    type Binding: 'static;
-}
 
 /// One tagged declaration descriptor routed at `const` time into [`super::ProgramParts`].
 #[derive(Clone, Copy)]

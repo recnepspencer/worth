@@ -17,6 +17,18 @@ impl Held {
     pub(super) fn recording(reads: &RecordedReads) -> Self {
         let mut regions = Vec::new();
         for (i, read) in reads.reads().iter().enumerate() {
+            if let RecordedRead::Group {
+                aspect, owner, key, ..
+            } = read
+            {
+                regions.push((
+                    i,
+                    crate::regions::RowRegion::whole(
+                        crate::regions::Lane::Global(*aspect),
+                        crate::regions::Extent::Reduction(*owner, key.clone()),
+                    ),
+                ));
+            }
             if let RecordedRead::Area {
                 aspect,
                 partition,

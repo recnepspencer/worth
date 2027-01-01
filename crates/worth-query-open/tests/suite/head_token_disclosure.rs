@@ -87,7 +87,7 @@ fn a_refused_conditional_action_can_renew_a_silently_moved_token() {
     commit_hidden_part(&editor);
     assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
     assert!(matches!(
-        s.execute(&s.plan_reviewed(
+        s.execute(&s.plan((
             &token,
             worth_query_host::IdempotencyKey::unbounded([1; 32]),
             ApplyBatch {
@@ -95,7 +95,7 @@ fn a_refused_conditional_action_can_renew_a_silently_moved_token() {
                 insert_x: Some(2),
                 ..ApplyBatch::empty()
             }
-        ).unwrap(),None),
+        )).unwrap(),None),
         Err(ref __e) if __e.code() == "REL_HEAD_MOVED"
     ));
     d.renew();

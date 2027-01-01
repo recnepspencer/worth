@@ -176,12 +176,8 @@ pub use trades::{
     cancel_trade, precede, rebook, reinstate_trade, CancelledTrade, Rebook, TradeActions,
 };
 
-pub(crate) fn risk_stop(
-    stop: worth_query_host::ReadStop,
-) -> worth_query_host::Demanded<RiskRefusal> {
-    use worth_query_host::{Demanded, ReadStop};
-    match stop {
-        ReadStop::Host(error) => Demanded::Host(error),
-        ReadStop::Missing(_) | ReadStop::Withheld(_) => Demanded::Refused(RiskRefusal::Missing),
+impl From<worth_query_host::ReadStop> for RiskRefusal {
+    fn from(_: worth_query_host::ReadStop) -> Self {
+        Self::Missing
     }
 }

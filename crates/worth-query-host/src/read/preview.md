@@ -1,7 +1,7 @@
 A borrowed read of a single snapshot. During [selection](crate::Shown::select)
 it shows the offered commit for comparing alternatives at the display sample.
 
-For writes it shows the settled head lent by [`Session::preview`](crate::Session::preview)
+For writes it shows the settled head lent by [`Session::with`](crate::Session::with)
 or [`ConflictReview::with_candidate`](crate::ConflictReview::with_candidate) for
 the call alone. That head was never published: it reads as a
 [`ReadHead`] does, yet it is no snapshot of the home. It cannot be

@@ -464,7 +464,7 @@ pub(super) fn switch_during_watch(
         });
         let mut watch = w
             .reader
-            .watch(
+            .watch_sample(
                 move |r, _| {
                     let target = if r.field(selector, Item::RANK)?.present() == Some(0) {
                         a

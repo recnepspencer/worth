@@ -55,7 +55,7 @@ impl Cases {
             ));
         }
         for action in program.parts().actions {
-            if action.approval_case().is_some()
+            if action.reviewing().is_some()
                 && self
                     .producers
                     .get(action.name())

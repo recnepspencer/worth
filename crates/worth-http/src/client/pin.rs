@@ -40,7 +40,7 @@ impl ClientContract<'_> {
                 format!("POST {}", route.path),
                 json!({
                     "input":record(&shape.input,&super::body_fields(route.path,&shape.optional)),"output":output,
-                    "reviewed":shape.reviewed,"fresh_auth":shape.fresh,"quorum":shape.quorum
+                    "reviewed":shape.reviewed,"fresh_auth":shape.fresh,"quorum":shape.quorum, "review":record(&shape.review,&shape.review_nullable)
                 }),
             );
         }

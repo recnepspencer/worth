@@ -6,7 +6,9 @@ use crate::{Error, ReviewedHead};
 use worth_authz::{FreshAuthProof, IntentDigest};
 use worth_id::{BranchId, EntityId};
 use worth_merge::ApprovalDigest;
-use worth_query_decl::lowering::{PageSpec, ProgramScope, WorthAction, WorthRow};
+use worth_query_decl::lowering::{
+    Approves, PageSpec, ProgramScope, WorthAction, WorthProducer, WorthRow,
+};
 use worth_relational::ActionPlan as BoundAction;
 use worth_value::Value;
 
@@ -48,6 +50,7 @@ pub struct Plan<A: WorthAction> {
     slots: Vec<Option<Value>>,
     branch: BranchId,
     program: &'static str,
+    input_intent: IntentDigest,
     intent: IntentDigest,
     approval: Option<(ApprovalProposal, BoundAction)>,
     reviewed: Option<ReviewedHead>,
@@ -66,6 +69,7 @@ impl<A: WorthAction> Clone for Plan<A> {
             slots: self.slots.clone(),
             branch: self.branch,
             program: self.program,
+            input_intent: self.input_intent,
             intent: self.intent,
             approval: self.approval.clone(),
             reviewed: self.reviewed,
@@ -102,6 +106,7 @@ impl<A: WorthAction + WorthRow> Plan<A> {
             slots,
             branch,
             program,
+            input_intent: intent,
             intent,
             approval: None,
             reviewed,
@@ -167,6 +172,20 @@ impl<A: WorthAction + WorthRow> Plan<A> {
     pub(crate) fn slots(&self) -> &Vec<Option<Value>> {
         &self.slots
     }
+    /// The disclosed output evaluated on the reviewed head.
+    pub fn review(&self) -> Result<<A::Review as WorthProducer>::Output, Error>
+    where
+        A: Approves,
+    {
+        let slots =
+            self.proposal()?
+                .inner()
+                .review_output()
+                .ok_or(worth_relational::Error::StalePlan(
+                    worth_relational::StalePlanReason::EvidenceChanged,
+                ))?;
+        Ok(WorthRow::from_slots(slots)?)
+    }
     pub fn deadline(&self) -> Option<worth_query_decl::Timestamp> {
         self.approval.as_ref()?.0.inner().case_deadline()
     }
@@ -198,8 +217,74 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         self
     }
 
+    fn retry_key(&self, reader: worth_relational::Reader) -> Option<super::IdempotencyKey> {
+        let retry = self.key.as_ref()?;
+        let mut key = match retry {
+            Retry::Explicit(key) => *key,
+            Retry::Declared(part) => super::IdempotencyKey::unbounded(worth_id::derive(
+                worth_id::Domain::ActionPlan,
+                &[
+                    b"once-per/v1",
+                    &reader.principal().to_le_bytes(),
+                    self.program.as_bytes(),
+                    A::ACTION.name().as_bytes(),
+                    part,
+                ],
+            )),
+        };
+        if self.query_fence.is_some() {
+            let purpose = reader.purpose().map(|p| p.get().to_le_bytes());
+            key.raw = worth_id::derive(
+                worth_id::Domain::QueryReviewKey,
+                &[
+                    &key.raw,
+                    &reader.principal().to_le_bytes(),
+                    purpose.as_slice().as_flattened(),
+                ],
+            );
+        }
+        Some(key)
+    }
+
+    /// Probe a committed request before evaluating a review that the action
+    /// itself may have changed. A miss restores the original action intent.
+    pub(crate) fn answered(
+        &mut self,
+        core: &crate::home::Core,
+        reader: worth_relational::Reader,
+        digest: ApprovalDigest,
+    ) -> Result<bool, Error> {
+        let Some(key) = self.retry_key(reader) else {
+            return Ok(false);
+        };
+        self.intent = IntentDigest::new(digest.to_bytes());
+        let answered = core.rel.answered_action(
+            self.branch,
+            reader,
+            key.raw(),
+            self.receipt_digest(),
+            key.issued(),
+            A::ACTION
+                .required_ability()
+                .map(|ability| (ability, self.subject.into())),
+        )?;
+        if !answered {
+            self.intent = self.input_intent;
+        }
+        Ok(answered)
+    }
+
     fn receipt_digest(&self) -> [u8; 32] {
-        let intent = self.intent.as_bytes();
+        let bound;
+        let intent = if A::ACTION.reviewing().is_some() {
+            bound = worth_id::derive(
+                worth_id::Domain::KeyedReceipt,
+                &[self.input_intent.as_bytes(), self.intent.as_bytes()],
+            );
+            &bound
+        } else {
+            self.intent.as_bytes()
+        };
         self.receipt_context.map_or(*intent, |context| {
             worth_id::derive(worth_id::Domain::KeyedReceipt, &[intent, &context])
         })
@@ -255,31 +340,7 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         if self.retry == RetryPolicy::ConflictingKeys {
             return Err(crate::Refused::IdempotencyConflict {}.into());
         }
-        let repeat = if let Some(retry) = &self.key {
-            let mut key = match retry {
-                Retry::Explicit(key) => *key,
-                Retry::Declared(part) => super::IdempotencyKey::unbounded(worth_id::derive(
-                    worth_id::Domain::ActionPlan,
-                    &[
-                        b"once-per/v1",
-                        &reader.principal().to_le_bytes(),
-                        program.as_bytes(),
-                        A::ACTION.name().as_bytes(),
-                        part,
-                    ],
-                )),
-            };
-            if self.query_fence.is_some() {
-                let purpose = reader.purpose().map(|p| p.get().to_le_bytes());
-                key.raw = worth_id::derive(
-                    worth_id::Domain::QueryReviewKey,
-                    &[
-                        &key.raw,
-                        &reader.principal().to_le_bytes(),
-                        purpose.as_slice().as_flattened(),
-                    ],
-                );
-            }
+        let repeat = if let Some(key) = self.retry_key(reader) {
             Repeat::Keyed {
                 key,
                 intent: *self.intent.as_bytes(),
@@ -309,7 +370,7 @@ pub(crate) struct Request<'a, A: WorthAction> {
 }
 impl<A: WorthAction + WorthRow> Request<'_, A> {
     /// Shared execution body for `Session::act*`,
-    /// `preview`, and `prepare_preview`: applies `settlement_limit`, runs any
+    /// `Session::with`: applies `settlement_limit`, runs any
     /// read-only query precondition, decodes canonical slots, runs `A::apply`,
     /// and validates the output before commit.
     pub(crate) fn apply<P: worth_query_decl::lowering::ProgramScope, E>(

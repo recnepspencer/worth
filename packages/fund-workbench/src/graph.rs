@@ -1,16 +1,12 @@
 //! A fund directory contains aggregate and leaf desks. An allocation reached
 //! through both subfunds contributes twice to the parent's gross allocation.
-use crate::settlement::risk_stop;
 use crate::{
     convert_fx, Cents, Currency, Desk, DeskAccount, DeskNav, Fund, FundProgram, FxMicros, FxRate,
     LotKey, Money, RiskRefusal, Trade,
 };
 use worth_query_decl::*;
 use worth_query_host::Demanded::{self, Refused};
-use worth_query_host::{
-    Accepted, ComponentRef, DisplayFrame, DisplayFrames, DisplayQuestion, Draft, Error, JobEnd,
-    JobStanding, Reads, Session, Whole,
-};
+use worth_query_host::{ComponentRef, Draft, Error, Reads, Session, Whole};
 use worth_query_open::{ProducerReads, RowSet, Unproduced};
 use worth_query_ops::OpsPreviewExt;
 
@@ -186,10 +182,10 @@ fn amount(sum: Whole<ExactSum<i64>>) -> Result<i128, Demanded<RiskRefusal>> {
         Whole::Undisclosed => Err(Refused(RiskRefusal::Missing)),
     }
 }
-fn accepted<T>(a: Answer<T, RiskRefusal>) -> Result<T, Demanded<RiskRefusal>> {
+fn accepted<T>(a: Reply<T, RiskRefusal>) -> Result<T, Demanded<RiskRefusal>> {
     match a {
-        Answer::Answered(v) => Ok(v),
-        Answer::Declined(r) => Err(Refused(r)),
+        Reply::Answered(v) => Ok(v),
+        Reply::Declined(r) => Err(Refused(r)),
     }
 }
 
@@ -221,9 +217,9 @@ pub fn fx_band_question(
     q: &EntityRef<DealerQuote>,
 ) -> Result<i64, Demanded<RiskRefusal>> {
     let quote = r.at(*q);
-    let fx = quote.fx_micros().map_err(risk_stop)?;
-    let desk = quote.desk().map_err(risk_stop)?.reference();
-    let base = quote.currency().map_err(risk_stop)?;
+    let fx = quote.fx_micros()?;
+    let desk = quote.desk()?.reference();
+    let base = quote.currency()?;
     let nav = amount(r.reduction::<DeskNav>(desk)?)?;
     desk_mark(nav, base.as_str(), fx).map_err(Refused)
 }
@@ -235,7 +231,7 @@ pub fn desk_mark_to_market_question(
 ) -> Result<MarkedNav, Demanded<RiskRefusal>> {
     Ok(MarkedNav {
         cents: accepted(r.ask::<FxBandQuestion>(q)?)?,
-        expires_at: r.at(*q).expires_at().map_err(risk_stop)?,
+        expires_at: r.at(*q).expires_at()?,
     })
 }
 
@@ -249,7 +245,7 @@ pub fn fund_readiness_question(
     r: &Reads<'_, FundProgram, FundReadinessQuestion>,
     root: &EntityRef<Portfolio>,
 ) -> Result<MarkedNav, Demanded<RiskRefusal>> {
-    let node = r.at(*root).root().map_err(risk_stop)?.reference();
+    let node = r.at(*root).root()?.reference();
     let mut total = amount(r.fold::<LookThroughExposure>(node)?)?;
     let quotes = r.neighbor_ids::<Prices>(*root, 4096)?.complete()?;
     let mut expiry = None;
@@ -267,7 +263,7 @@ pub fn fund_readiness_question(
 }
 
 mod trades;
-pub use trades::{preview_trade, stage_trade, Blotter, ReadinessDisplay};
+pub use trades::{preview_trade, stage_trade, Blotter, FundReadiness};
 
 #[worth_query_decl::part()]
 impl GraphActions {

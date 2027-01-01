@@ -279,15 +279,17 @@ fn discovered_footprint_settlement_equals_fresh() -> Result<(), Error> {
     assert_eq!(value(&s, reader), initial);
     assert!(calls.lock().unwrap().is_empty());
     let (preview, pending) = s
-        .prepare_preview(
+        .with((
             &s.plan(Edit::one(TimetableOp::SetBookingMarker {
                 booking: reader,
                 marker: true,
             }))
             .unwrap(),
             None,
-            |_, pin| Ok(pin.output::<Summarize>(reader)?.unwrap()),
-        )
+        ))
+        .and_then(|proposal| {
+            proposal.inspect(|_, pin| Ok(pin.output::<Summarize>(reader)?.unwrap()))
+        })
         .and_then(Proposal::settled)?;
     assert_eq!(preview, 5);
     let runs = || {

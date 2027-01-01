@@ -14,7 +14,13 @@ pub struct PurchaseOrder {
     pub quote: EntityRef<DealerQuote>,
 }
 
-#[read(name = "shop.order_page")]
+worth_query_decl::worth_program! {
+    pub struct Shop;
+    name:"shop",
+    declare:[DealerQuote,PurchaseOrder,OrderPage],
+    authorization:worth_query_decl::BranchAuthorization::all_from(worth_query_decl::RebacPolicy::new()),
+}
+#[read(program = Shop,name = "shop.order_page")]
 pub fn order_page(r: &Reads, order: EntityRef<PurchaseOrder>) -> Answer<(u64, i64, Disclosed<i64>)> {
     let po = r.at(order);
     let copy = po;

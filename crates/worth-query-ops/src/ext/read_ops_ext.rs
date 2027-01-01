@@ -316,8 +316,7 @@ macro_rules! impl_ops_read {
                     P: Declares<Index, I>,
                 {
                     let raw = I::lower_probe(probe.into())?;
-                    let (rows, gaps) = self.runtime_settled::<I>(&raw)?;
-                    Ok(SettledPage { rows, gaps })
+                    self.runtime_settled::<I>(&raw)
                 }
 
                 fn diff_from(&self, earlier: &ReadHead<P>) -> Result<Vec<RowChange>, Error> {

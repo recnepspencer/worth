@@ -61,17 +61,18 @@ fn losing_inherited_access_withholds_a_producer_only_action_preview() -> Test {
     .first()
     .ok_or("missing part")?;
     let s = inspector(&home, GrantTarget::Entity(owner.id()))?;
-    let answer = s.preview(
-        Edit {
+    let answer = s
+        .with(Edit {
             ops: BoundedVec::new(vec![])?,
-        },
-        |_, p| {
-            let value = p.once::<Weight>(super::Inspection::Mass(part))?;
-            assert_eq!(value, 9);
-            detach(&editor, part, owner)?;
-            Ok(value)
-        },
-    );
+        })
+        .and_then(|staged| {
+            staged.into_inspected(|_, p| {
+                let value = p.once::<Weight>(super::Inspection::Mass(part))?;
+                assert_eq!(value, 9);
+                detach(&editor, part, owner)?;
+                Ok(value)
+            })
+        });
     assert!(
         matches!(answer, Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"),
         "{answer:?}"
@@ -93,17 +94,18 @@ fn revoking_access_on_the_base_branch_withholds_the_preview_difference() -> Test
     s.branches().switch(source)?;
     let base = s.pin()?;
     s.branches().switch(MAIN)?;
-    let answer = s.preview(
-        Edit {
+    let answer = s
+        .with(Edit {
             ops: BoundedVec::new(vec![])?,
-        },
-        |_, p| {
-            let edges = p.edge_diff_from(&base)?;
-            assert_eq!(edges.len(), 1);
-            detach(&editor, part, owner)?;
-            Ok(edges)
-        },
-    );
+        })
+        .and_then(|staged| {
+            staged.into_inspected(|_, p| {
+                let edges = p.edge_diff_from(&base)?;
+                assert_eq!(edges.len(), 1);
+                detach(&editor, part, owner)?;
+                Ok(edges)
+            })
+        });
     assert!(
         matches!(answer, Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"),
         "{answer:?}"

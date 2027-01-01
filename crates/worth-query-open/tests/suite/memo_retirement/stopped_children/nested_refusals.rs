@@ -59,6 +59,28 @@ fn a_siblings_nested_refusal_leaves_the_grandchild_cached() {
 }
 
 #[test]
+fn top_level_siblings_overlap_and_return_in_input_order() {
+    let asker = asker();
+    let job = asker
+        .session
+        .pin()
+        .unwrap()
+        .compute_job(bytes(AMPLE), asker.hand.cancel.token())
+        .unwrap();
+    // Charges and Overruns rendezvous on both sides of the nested refusal.
+    let (answers, _) = job
+        .run(|ctx| {
+            ctx.ask_each::<Overlapping>(&[Overlap::Twice, Overlap::Overruns, Overlap::Twice])
+        })
+        .unwrap();
+    assert_eq!(
+        answers.into_iter().map(answered).collect::<Vec<_>>(),
+        [CHILD, 0, CHILD]
+    );
+    assert_eq!(asker.hand.runs.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn competing_job_stops_keep_the_first() {
     let lean = include_str!(
         "../../../../../../proofs/lean/composition/stopped_attempt/StoppedAttempt.lean"

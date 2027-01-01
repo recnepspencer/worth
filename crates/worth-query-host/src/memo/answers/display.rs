@@ -14,7 +14,7 @@ use worth_id::{CommitId, EntityId};
 use worth_query_decl::lowering::{
     Declares, Entity, Producer, QuestionSpec, WorthEntity, WorthProducer,
 };
-use worth_query_decl::{Answer, EntityRef, Timestamp};
+use worth_query_decl::{EntityRef, Reply, Timestamp};
 use worth_query_runtime::Cached;
 use worth_signal::{Completion, Obligation, ObligationPool, ObligationTicket, Serving, Tick};
 
@@ -121,8 +121,8 @@ where
         // A refusal also depends on this answer's witnesses and deadline.
         bind(pinned, &cached)?;
         let input = match asking::decoded::<Q>(&cached.value)? {
-            Answer::Answered(input) => input,
-            Answer::Declined(_) => {
+            Reply::Answered(input) => input,
+            Reply::Declined(_) => {
                 return Err(worth_query_runtime::error_from_inner(
                     worth_query_runtime::ErrorInner::QuestionDeclined {
                         recipe: Q::PRODUCER.name(),
@@ -281,7 +281,7 @@ fn deadline<P>(
 // acceptance and later releases observe changes in witness visibility.
 // Arm its deadlines without judging them. Refusing an expired offer here
 // would keep the caller from `accept`, which alone renews the display.
-fn bind(pinned: &Pinned, input: &Cached) -> Result<(), Error> {
+pub(super) fn bind(pinned: &Pinned, input: &Cached) -> Result<(), Error> {
     let origin = pinned.origin();
     let read = disclosure::witnesses(&input.witnesses).ok_or(Error::release_unavailable())?;
     if !origin.rely_on_witnesses(read)? {

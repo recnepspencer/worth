@@ -1,14 +1,14 @@
 //! One question as one request: a job of its own, held only to the home's
 //! ceiling and never cancelled. A test of budgets or stops runs its own job.
 use worth_query_decl::lowering::{Declares, NoRefusal, Producer, QuestionSpec};
-use worth_query_decl::Answer;
+use worth_query_decl::Reply;
 use worth_query_host::{Error, ExecutionBudget, Home, ReadHead, WorldRead};
 use worth_query_ops::{
     CancellationSource, JobContext, MemoWriter, OpsHome, OpsPreviewExt, ReadHeadOpsExt,
 };
 
-pub fn answered<T>(answer: Answer<T, NoRefusal>) -> T {
-    let Answer::Answered(value) = answer;
+pub fn answered<T>(answer: Reply<T, NoRefusal>) -> T {
+    let Reply::Answered(value) = answer;
     value
 }
 
@@ -29,7 +29,7 @@ pub trait AskOnce<P> {
     fn demand<W: QuestionSpec>(
         &self,
         question: &W::Question,
-    ) -> Result<Answer<W::Output, W::Refusal>, Error>
+    ) -> Result<Reply<W::Output, W::Refusal>, Error>
     where
         P: Declares<Producer, W>;
 
@@ -49,7 +49,7 @@ impl<P> AskOnce<P> for ReadHead<P> {
     fn demand<W: QuestionSpec>(
         &self,
         question: &W::Question,
-    ) -> Result<Answer<W::Output, W::Refusal>, Error>
+    ) -> Result<Reply<W::Output, W::Refusal>, Error>
     where
         P: Declares<Producer, W>,
     {
@@ -61,7 +61,7 @@ impl<P> AskOnce<P> for WorldRead<'_, P> {
     fn demand<W: QuestionSpec>(
         &self,
         question: &W::Question,
-    ) -> Result<Answer<W::Output, W::Refusal>, Error>
+    ) -> Result<Reply<W::Output, W::Refusal>, Error>
     where
         P: Declares<Producer, W>,
     {
@@ -75,7 +75,7 @@ pub trait SaveOnce<P> {
         &self,
         pin: &ReadHead<P>,
         question: &W::Question,
-    ) -> Result<Answer<W::Output, W::Refusal>, Error>
+    ) -> Result<Reply<W::Output, W::Refusal>, Error>
     where
         P: Declares<Producer, W>;
 
@@ -97,7 +97,7 @@ impl<P: worth_query_decl::lowering::ProgramScope> SaveOnce<P> for MemoWriter<P> 
         &self,
         pin: &ReadHead<P>,
         question: &W::Question,
-    ) -> Result<Answer<W::Output, W::Refusal>, Error>
+    ) -> Result<Reply<W::Output, W::Refusal>, Error>
     where
         P: Declares<Producer, W>,
     {
@@ -110,7 +110,7 @@ impl<P: worth_query_decl::lowering::ProgramScope> SaveOnce<P> for Home<P> {
         &self,
         pin: &ReadHead<P>,
         question: &W::Question,
-    ) -> Result<Answer<W::Output, W::Refusal>, Error>
+    ) -> Result<Reply<W::Output, W::Refusal>, Error>
     where
         P: Declares<Producer, W>,
     {

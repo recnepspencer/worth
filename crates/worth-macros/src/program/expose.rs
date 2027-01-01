@@ -62,7 +62,7 @@ impl Exposure {
         while !content.is_empty() {
             let verb: Ident = content.parse()?;
             let read = match verb.to_string().as_str() {
-                "read" => true,
+                "read" | "watch" => true,
                 "act" => false,
                 _ => return Err(Error::new(verb.span(), "expected `read` or `act`")),
             };
@@ -143,7 +143,7 @@ impl Exposure {
             let listed = declared.iter().any(|item| {
                 matches!(item, Type::Path(t) if t.path.segments.last().is_some_and(|s| s.ident == *ty))
             });
-            if !parts && !listed {
+            if !parts && !listed && *read {
                 let role = if *read { "read" } else { "action" };
                 return Err(Error::new(
                     ty.span(),
@@ -154,27 +154,30 @@ impl Exposure {
             }
             let action = quote!(<#ty as ::worth_query_decl::lowering::WorthAction>::ACTION);
             for key in params {
-                let fields = if *read {
-                    quote!(<#ty as ::worth_query_decl::lowering::PageSpec>::QUERY.param_decls())
+                let found = if *read {
+                    quote!(::worth_http::ReadRoute::<<#ty as ::worth_query_decl::__macro::WorthDeclaration>::Kind>::parameter::<#ty>(#key))
                 } else {
-                    quote!(#action.field_decls())
-                };
-                let message =
-                    format!("unbound path parameter `{{{key}}}`: {ty} has no `{key}` input");
-                mounts.extend(quote_spanned! {path.span()=>
-                    const _: () = {
-                        let mut fields=#fields;
+                    quote!({
+                        let mut fields=#action.field_decls();
                         let mut found=false;
                         while let [f,rest @ ..]=fields {
                             if ::worth_http::path_parameter_eq(f.wire_name(),#key) {found=true;break;}
                             fields=rest;
                         }
+                        found
+                    })
+                };
+                let message =
+                    format!("unbound path parameter `{{{key}}}`: {ty} has no `{key}` input");
+                mounts.extend(quote_spanned! {path.span()=>
+                    const _: () = {
+                        let found=#found;
                         ::core::assert!(found,"{}",#message);
                     };
                 });
             }
             mounts.extend(if *read {
-                quote_spanned!(ty.span()=> routes.query::<#ty>(#path)?;)
+                quote_spanned!(ty.span()=> ::worth_http::ReadRoute::<<#ty as ::worth_query_decl::__macro::WorthDeclaration>::Kind>::mount::<#program,#ty>(&mut routes,#path)?;)
             } else {
                 quote_spanned! {ty.span()=>
                     ::worth_http::ActionRoute::<

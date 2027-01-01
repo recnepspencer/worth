@@ -195,7 +195,19 @@ impl ReadView {
                 deadline_sources: None,
                 ..view.for_display(self.audience.at())
             };
-            if !selected.exists(owner)? || !view.members_visible(view, slot, aspect, owner, key)? {
+            let DisclosedLookup::Visible(at) = view.locate(owner)? else {
+                return Ok(None);
+            };
+            let plan = view.schema.reduction(aspect)?;
+            let visible = if plan.reference_owner.is_some() {
+                view.members_visible(view, slot, aspect, owner, key)?
+            } else {
+                view.disclose(|rights| {
+                    view.schema
+                        .observes_sources(rights, at.row(), &plan.sources)
+                })?
+            };
+            if !visible {
                 return Ok(None);
             }
             let bytes = view

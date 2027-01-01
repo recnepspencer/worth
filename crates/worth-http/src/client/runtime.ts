@@ -89,14 +89,14 @@ export function bind(template: string, input: object) {
 export type Review<T> = {ok: true; digest: string; review: T} | Failure;
 export type Vote = {ok: true; digest: string; outcome: 'Recorded' | 'Counted' | 'AlreadyCounted'} | Failure;
 
-export async function plan<T extends object>(request: ActionAdapter, template: string, input: T,
-    check: (value: unknown) => value is T, wide: string[]): Promise<Review<T>> {
+export async function plan<T extends object, R>(request: ActionAdapter, template: string, input: T,
+    check: (value: unknown) => value is T, checkReview: (value: unknown) => value is R, wide: string[]): Promise<Review<R>> {
   if (!check(input)) return {ok: false, error: 'decode'};
   const {path, body} = bind(template, input);
   const reply = await request('POST', path + '/plan', wire(body), {'Content-Type': 'application/json'});
   try {
     const value = parseWire(reply.body, reply.status === 200 ? wide : []);
-    if (reply.status === 200 && record(value) && typeof value.digest === 'string' && check(value.review))
+    if (reply.status === 200 && record(value) && typeof value.digest === 'string' && checkReview(value.review))
       return {ok: true, digest: value.digest, review: value.review};
     if (problem(value, reply.status)) return {ok: false, error: 'problem', problem: value};
   } catch {}

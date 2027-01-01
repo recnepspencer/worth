@@ -1,6 +1,6 @@
 //! Demand an installed, infallible question at the held revision.
 use worth_query_decl::lowering::{Declares, NoRefusal, Producer, QuestionSpec};
-use worth_query_decl::Answer;
+use worth_query_decl::Reply;
 use worth_query_host::{Error, ReadHead};
 use worth_query_ops::ReadHeadOpsExt;
 
@@ -11,6 +11,6 @@ pub(super) fn ask<P, W: QuestionSpec<Refusal = NoRefusal>>(
 where
     P: Declares<Producer, W>,
 {
-    let Answer::Answered(value) = pin.with_job(|job| job.ask::<W>(question))?;
+    let Reply::Answered(value) = pin.with_job(|job| job.ask::<W>(question))?;
     Ok(value)
 }

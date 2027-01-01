@@ -152,24 +152,26 @@ fn a_zero_write_preview_refuses_an_expired_or_superseded_observation_as_its_comm
     let previewed = |after: Option<Box<dyn FnMut() -> Result<(), Error> + Send>>| {
         let run_hook_after = after.is_some();
         *w.hooks.on_after_require.lock().unwrap() = after;
-        let res = w.planner.preview(
-            Assign {
+        let res = w
+            .planner
+            .with(Assign {
                 op: AssignOp::RequireHealth {
                     subject_bytes: w.row.id().to_le_bytes(),
                     run_hook_before: false,
                     run_hook_after,
                 },
-            },
-            |_, _| {
-                Ok(w.hooks
-                    .observed
-                    .lock()
-                    .unwrap()
-                    .as_ref()
-                    .unwrap()
-                    .free_millis)
-            },
-        );
+            })
+            .and_then(|staged| {
+                staged.into_inspected(|_, _| {
+                    Ok(w.hooks
+                        .observed
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .unwrap()
+                        .free_millis)
+                })
+            });
         *w.hooks.on_after_require.lock().unwrap() = None;
         res
     };

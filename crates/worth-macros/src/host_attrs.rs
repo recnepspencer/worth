@@ -3,7 +3,6 @@
 //! - `#[worth_query_host::transition]`
 //! - `#[worth_query_host::settle(...)]`
 //! - `#[worth_query_host::question(...)]`
-//! - `#[worth_query_host::approval_case(...)]`
 //! - `#[worth_query_host::admit(for = AnswerEntity)]`
 
 mod action;
@@ -352,86 +351,6 @@ pub(crate) fn recipe(
                 ::worth_query_decl::__macro::ProgramEntry::Producer(
                     <Self as ::worth_query_decl::lowering::WorthProducer>::PRODUCER
                 );
-        }
-        #auto_install
-    })
-}
-
-/// `#[worth_query_host::approval_case(name = "...", reads(...))]`
-pub(crate) fn approval_case(
-    attr: proc_macro::TokenStream,
-    item: proc_macro::TokenStream,
-) -> Result<TokenStream> {
-    let func: ItemFn = syn::parse(item)?;
-    let fn_ident = &func.sig.ident;
-    let vis = &func.vis;
-    let mut attrs = parse_attr_args(attr, fn_ident.span())?;
-    let ty_ident = struct_ident(&mut attrs, fn_ident)?;
-    let args: Vec<&Type> = func
-        .sig
-        .inputs
-        .iter()
-        .map(fn_arg_type)
-        .collect::<Result<_>>()?;
-    let [confined_ty, subject_arg, action_arg] = args.as_slice() else {
-        return Err(Error::new(
-            fn_ident.span(),
-            "an approval_case fn takes `(r: &Reads<'_, Program, Case>, subject: EntityRef<Subject>, input: &Action)`",
-        ));
-    };
-    let subject_ty = infer_subject(subject_arg)?;
-    let action_ty = strip_ref(action_arg).clone();
-    let (ok_ty, _) = unwrap_result(&func.sig.output)?;
-    let program_ty = infer_confined_program(confined_ty)?;
-    let (output_ty, returns_case_output) =
-        match extract_generic_args(ok_ty, "CaseOutput").as_deref() {
-            Some([inner]) => ((*inner).clone(), true),
-            _ => (ok_ty.clone(), false),
-        };
-
-    let mut extra = Vec::new();
-    if !attrs.has("subject") {
-        extra.push(quote!(subject = #subject_ty));
-    }
-    if !attrs.has("output") {
-        extra.push(quote!(output = #output_ty));
-    }
-    let raw_attr = attrs.into_tokens();
-    let synthetic: syn::DeriveInput = syn::parse_quote! {
-        #[worth(#raw_attr #(, #extra)*)]
-        #vis struct #ty_ident;
-    };
-    let decl_impls = crate::producer::approval(synthetic)?;
-    let body = if returns_case_output {
-        quote!(#fn_ident(r, subject, input))
-    } else {
-        quote!(::core::result::Result::Ok(r.case(#fn_ident(r, subject, input)?)))
-    };
-    let auto_install = if is_generic_param(&func, &program_ty) {
-        let generics = &func.sig.generics;
-        let where_clause = &func.sig.generics.where_clause;
-        quote! {
-            impl #generics ::worth_query_open::AutoInstall<#program_ty> for #ty_ident #where_clause {
-                fn install(builder: ::worth_query_open::HomeBuilder<#program_ty>) -> ::worth_query_open::HomeBuilder<#program_ty> {
-                    builder.bind_case::<#action_ty>(|r, subject, input| { #body })
-                }
-            }
-        }
-    } else {
-        quote! {
-            impl ::worth_query_open::AutoInstall<#program_ty> for #ty_ident {
-                fn install(builder: ::worth_query_open::HomeBuilder<#program_ty>) -> ::worth_query_open::HomeBuilder<#program_ty> {
-                    builder.bind_case::<#action_ty>(|r, subject, input| { #body })
-                }
-            }
-        }
-    };
-    Ok(quote! {
-        #func
-        #vis struct #ty_ident;
-        #decl_impls
-        impl ::worth_query_decl::__macro::CaseBinding for #ty_ident {
-            type Binding = ::worth_query_decl::__macro::CaseBound<#ty_ident>;
         }
         #auto_install
     })

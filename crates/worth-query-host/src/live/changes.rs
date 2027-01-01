@@ -15,7 +15,7 @@ use crate::Error;
 use worth_query_runtime::Unknown;
 
 /// One principal's change stream over the branch its session stands on.
-pub(crate) struct Changes {
+pub struct Changes {
     pub(crate) cursor: LiveCursor,
     // A page has no disclosed baseline until its first successful evaluation.
     pub(super) seen: Option<Mark>,
@@ -45,14 +45,14 @@ impl Changes {
     /// Calls `wake` whenever a commit the principal may observe lands on
     /// the branch, or its authority there moves; `wake` should only
     /// schedule a poll.
-    pub(crate) fn rouse(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
+    pub fn on_dirty(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
         self.cursor.rouse(wake)
     }
 
     /// When the principal's authority on the branch next moves with no
     /// commit at all (a grant window opening or lapsing): a stream held
     /// idle polls then, and resets.
-    pub(crate) fn earliest_wake(&self) -> Result<Option<Timestamp>, Error> {
+    pub fn next_posture_boundary(&self) -> Result<Option<Timestamp>, Error> {
         self.cursor.earliest_wake(None)
     }
 

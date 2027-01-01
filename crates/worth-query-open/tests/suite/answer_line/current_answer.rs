@@ -199,7 +199,7 @@ fn current_answer_watch_wakes_at_expiry_without_publication() {
     let (_home, s, row) = world(&RamDisk::new(), time.clone());
     sync(&s, row);
     let mut watch = s
-        .watch(
+        .watch_sample(
             move |r, _| Ok(r.current_answer::<ErpSync>(row)?.map(|a| a.value)),
             || {},
         )

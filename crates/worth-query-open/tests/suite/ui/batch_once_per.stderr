@@ -1,24 +1,18 @@
-error[E0277]: cannot batch Receive: once_per, quorum, fresh_auth and reviewed actions require individual admission
+error[E0277]: `Receive` needs `OncePer`. Run it separately from the batch
   --> tests/suite/ui/batch_once_per.rs:23:70
    |
 23 |     let _: worth_query_host::Batch<Stock> = worth_query_host::batch![Receive { ticket: 1 }];
    |                                             -------------------------^^^^^^^^^^^^^^^^^^^^^-
    |                                             |                        |
-   |                                             |                        unsatisfied trait bound
+   |                                             |                        remove `Receive` from this batch
    |                                             required by a bound introduced by this call
    |
-help: the trait `Batchable` is not implemented for `Receive`
-  --> tests/suite/ui/batch_once_per.rs:9:1
-   |
- 9 | #[worth_query_host::action(name = "stock.receive", once_per = ticket, writes(Item))]
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = note: If Receive declares once_per = ..., submit it with session.act(input)
+   = help: the trait `Batchable<Receive>` is not implemented for `OncePer`
 note: required by a bound in `Batch::<P>::push`
   --> $WORKSPACE/crates/worth-query-host/src/write/batch.rs
    |
    |     pub fn push<A>(&mut self, action: A)
    |            ---- required by a bound in this associated function
-   |     where
-   |         A: InstalledAction<P, Refusal = Error> + Batchable,
-   |                                                  ^^^^^^^^^ required by this bound in `Batch::<P>::push`
-   = note: this error originates in the attribute macro `worth_query_host::action` (in Nightly builds, run with -Z macro-backtrace for more info)
+...
+   |         A::Admission: Batchable<A>,
+   |                       ^^^^^^^^^^^^ required by this bound in `Batch::<P>::push`

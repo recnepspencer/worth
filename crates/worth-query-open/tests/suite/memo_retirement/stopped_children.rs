@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Barrier;
 use worth_query_ops::ReadHeadOpsExt;
 
-use worth_query_decl::Answer;
+use worth_query_decl::Reply;
 use worth_query_host::{ChargedBytes, ExecutionBudget, ExecutionStop, Work};
 use worth_query_ops::{CancellationSource, JobContext};
 
@@ -133,8 +133,8 @@ where
     let (meets, twice) = (asked.meets, false);
     Ok(match asked.twice {
         true => match c.ask::<W>(&Around { meets, twice }) {
-            Ok(Answer::Answered(answer)) => answer,
-            Ok(Answer::Declined(_)) => panic!("nobody declines"),
+            Ok(Reply::Answered(answer)) => answer,
+            Ok(Reply::Declined(_)) => panic!("nobody declines"),
             Err(_) => 0,
         },
         false => c.ask::<Child>(&meets).map_or(0, answered),
@@ -190,8 +190,8 @@ fn quoted(ctx: &JobContext<'_, Desk>, typed: bool, meets: Meets) -> Result<i64, 
     let asked = Around { meets, twice: true };
     if typed {
         return Ok(match ctx.ask::<Typed>(&asked)? {
-            Answer::Answered(answer) => answer,
-            Answer::Declined(refusal) => panic!("nobody declined: {refusal}"),
+            Reply::Answered(answer) => answer,
+            Reply::Declined(refusal) => panic!("nobody declined: {refusal}"),
         });
     }
     Ok(answered(ctx.ask::<Untyped>(&asked)?))

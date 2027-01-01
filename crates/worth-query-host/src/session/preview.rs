@@ -1,99 +1,15 @@
-//! The zero-write preview door, [`Session::preview`], and the staged
-//! publication helper.
+//! Settle an action, a batch, or a plan for inspection and optional publication.
 
-use worth_query_decl::lowering::{Action, Declares, Latest, ProgramScope, WorthAction};
+use worth_query_decl::lowering::{Action, Declares, Latest, ProgramScope};
 
 use super::Session;
-use crate::read::WorldRead;
-use crate::write::{InstalledAction, Plan, Proposal, World};
+use crate::write::{InstalledAction, Plan, Proposal, ProposedWorld, World};
 use crate::Error;
 
 impl<P: ProgramScope> Session<P> {
-    /// Runs installed declared action `A` on the session's branch without
-    /// committing: drafts, settles every derived output and law, lends
-    /// `inspect` a read-only [`WorldRead`], and drops the candidate.
-    #[inline]
-    pub fn preview<A: InstalledAction<P> + WorthAction<Basis = Latest>, R>(
-        &self,
-        input: A,
-        inspect: impl FnOnce(A::Made, &WorldRead<'_, P>) -> Result<R, Error>,
-    ) -> Result<R, A::Refusal>
-    where
-        P: Declares<Action, A>,
-    {
-        let plan = Plan::installed::<P>(
-            self.program().name(),
-            self.current_branch()?,
-            self.principal(),
-            input,
-            None,
-        )?;
-        self.preview_plan(&plan, None, inspect)
-    }
-    /// Inspect precisely the operation covered by a step-up proof without spending it.
-    pub fn preview_plan<A: InstalledAction<P, Basis = Latest>, R>(
-        &self,
-        plan: &Plan<A>,
-        proof: Option<&crate::FreshAuthProof>,
-        inspect: impl FnOnce(A::Made, &WorldRead<'_, P>) -> Result<R, Error>,
-    ) -> Result<R, A::Refusal>
-    where
-        P: Declares<Action, A>,
-    {
-        let branch = self.current_branch()?;
-        let resources = self.resources_ref()?;
-        let request = plan.resolve(self.program().name(), branch, self.reader(), proof)?;
-        let target = (branch, self.inner.actor);
-        crate::write::preview(&self.inner.core, resources, target, request, inspect)
-    }
-
-    /// Stages `run` for read-only inspection before publication. Consume the
-    /// returned [`crate::ProposedWorld`] with [`crate::ProposedWorld::publish`] to publish
-    /// without re-running settlement if neither head, authority, nor policy
-    /// has moved.
-    #[inline]
-    pub fn prepare_preview<A: InstalledAction<P> + WorthAction<Basis = Latest>, R>(
-        &self,
-        plan: &Plan<A>,
-        proof: Option<&crate::FreshAuthProof>,
-        inspect: impl FnOnce(&A::Made, &WorldRead<'_, P>) -> Result<R, Error>,
-    ) -> Result<Proposal<P, A::Made, R>, A::Refusal>
-    where
-        P: Declares<Action, A>,
-    {
-        let branch = self.current_branch()?;
-        let resources = self.resources_ref()?;
-        let target = (branch, self.inner.actor);
-        crate::write::prepare_preview(
-            &self.inner.core,
-            resources,
-            target,
-            self.publication.clone(),
-            plan.resolve(self.program().name(), branch, self.reader(), proof)?,
-            inspect,
-        )
-    }
-
-    /// Settle one installed action without publishing it. The result owns
-    /// the exact settlement it exposes to readers. A replay returns Proposal::Answered.
-    pub fn with<A: InstalledAction<P> + WorthAction<Basis = Latest>>(
-        &self,
-        action: A,
-    ) -> Result<Proposal<P, A::Made, ()>, A::Refusal>
-    where
-        P: Declares<Action, A>,
-    {
-        self.prepare_preview(
-            &Plan::installed::<P>(
-                self.program().name(),
-                self.current_branch()?,
-                self.principal(),
-                action,
-                None,
-            )?,
-            None,
-            |_, _| Ok(()),
-        )
+    /// Settle one installed action or an atomic batch without publishing.
+    pub fn with<K, I: Stage<P, K>>(&self, input: I) -> Result<I::Output, I::Refusal> {
+        input.stage(self)
     }
 
     /// Read a commit in the current branch's history.
@@ -107,5 +23,63 @@ impl<P: ProgramScope> Session<P> {
         let branch = self.branches().lookup(name)?;
         self.pin_at(super::PinTarget::Branch(branch))
             .map(World::published)
+    }
+}
+
+/// Inputs whose writes can be inspected together on a private settlement.
+// v2-guard: law-trait
+pub trait Stage<P: ProgramScope, K> {
+    type Output;
+    type Refusal: From<Error>;
+    fn stage(self, session: &Session<P>) -> Result<Self::Output, Self::Refusal>;
+}
+impl<P: ProgramScope, A: InstalledAction<P, Basis = Latest>> Stage<P, Latest> for A
+where
+    P: Declares<Action, A>,
+{
+    type Output = Proposal<P, A::Made, ()>;
+    type Refusal = A::Refusal;
+    fn stage(self, s: &Session<P>) -> Result<Self::Output, A::Refusal> {
+        let plan = s.plan(self).map_err(Error::from)?;
+        s.with((&plan, None))
+    }
+}
+impl<P: ProgramScope> Stage<P, crate::Batch<P>> for crate::Batch<P> {
+    type Output = ProposedWorld<P, Vec<worth_id::EntityId>>;
+    type Refusal = Error;
+    fn stage(self, s: &Session<P>) -> Result<Self::Output, Error> {
+        let target = (s.current_branch()?, s.reader());
+        let core = &s.inner.core;
+        let (_, world) = crate::write::stage(core, target, s.publication.clone(), |staging| {
+            self.execute(
+                core,
+                s.resources_ref()?,
+                target,
+                s.principal(),
+                Some(staging),
+            )
+        })?
+        .settled()?;
+        Ok(world)
+    }
+}
+
+impl<P: ProgramScope, A: InstalledAction<P, Basis = Latest>> Stage<P, Plan<A>>
+    for (&Plan<A>, Option<&crate::FreshAuthProof>)
+where
+    P: Declares<Action, A>,
+{
+    type Output = Proposal<P, A::Made, ()>;
+    type Refusal = A::Refusal;
+    fn stage(self, s: &Session<P>) -> Result<Self::Output, Self::Refusal> {
+        let (plan, proof) = self;
+        let branch = s.current_branch()?;
+        crate::write::stage_action(
+            &s.inner.core,
+            s.resources_ref()?,
+            (branch, s.inner.actor),
+            s.publication.clone(),
+            plan.resolve(s.program().name(), branch, s.reader(), proof)?,
+        )
     }
 }

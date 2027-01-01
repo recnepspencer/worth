@@ -1,0 +1,7 @@
+error[E0308]: mismatched types
+  --> tests/suite/ui/review_output.rs:64:19
+   |
+64 |     let _:Other = session.plan(Close { book: other }).unwrap().review().unwrap();
+   |           -----   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Other`, found `CaseRow`
+   |           |
+   |           expected due to this

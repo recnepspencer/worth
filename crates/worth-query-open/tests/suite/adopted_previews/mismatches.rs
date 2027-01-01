@@ -22,16 +22,16 @@ fn a_commit_between_the_preview_and_the_landing_reruns_only_what_it_reached() {
 #[test]
 fn a_commit_landing_at_the_previewed_position_is_not_taken_for_the_preview() {
     let w = World::new();
-    let shown = w.maker.preview(
-        Cut {
+    let shown = w
+        .maker
+        .with(Cut {
             ops: worth_query_decl::BoundedVec::new(vec![CutOp::SetBlankSide {
                 blank: w.ids[0],
                 side: 10,
             }])
             .unwrap(),
-        },
-        |_, head| previewed(head, &w.ids),
-    );
+        })
+        .and_then(|staged| staged.into_inspected(|_, head| previewed(head, &w.ids)));
     assert_eq!((shown.unwrap(), w.ran.take().len()), (113, 4));
     w.set(MAIN, 0, 11);
     assert_eq!(w.read(), (121 + 4 + 9, vec![0, TOTAL]));

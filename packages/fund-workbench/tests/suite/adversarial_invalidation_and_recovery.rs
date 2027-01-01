@@ -5,7 +5,7 @@ use super::{
 use fund_workbench::*;
 use std::{num::NonZeroUsize, time::Duration};
 use worth_jobs::{Error as JobError, JobStatus, ReadPin};
-use worth_query_decl::{Answer, EntityRef, Label, SpatialBox, Timestamp};
+use worth_query_decl::{EntityRef, Label, Reply, SpatialBox, Timestamp};
 use worth_query_host::{Accepted, DisplayFrame, DisplayQuestion, Home, JobEnd, Standing};
 use worth_query_open::MemoBudget;
 use worth_query_ops::{CancellationSource, OpsHome, ReadHeadOpsExt};
@@ -21,12 +21,12 @@ pub(super) fn evict(
         .compute_job(budget(), CancellationSource::new().token())?;
     assert!(matches!(
         job.run(|j| j.ask::<VarQuestion>(&model))?.0,
-        Answer::Answered(_)
+        Reply::Answered(_)
     ));
     let before = OpsHome::new(h).memo_stats()?.evictions;
     assert!(matches!(
         job.run(|j| j.ask::<Blotter>(&trade))?.0,
-        Answer::Answered(_)
+        Reply::Answered(_)
     ));
     assert!(OpsHome::new(h).memo_stats()?.evictions > before);
     Ok(())
@@ -271,7 +271,7 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
             .0;
         assert_eq!(
             value,
-            Answer::Answered(MarkedNav {
+            Reply::Answered(MarkedNav {
                 cents: 7000,
                 expires_at: Timestamp::from_unix_micros(9_000_000)
             })
@@ -405,7 +405,7 @@ fn invalid_fx_declines_before_reading_the_run_scenario_or_book() -> Result {
     let fx = risk.read_with_explain(PeriodFx { period })?;
     assert_eq!(fx.value, 0);
     let answer = risk.pin()?.explain::<SignoffQuestion>(&period)?;
-    assert_eq!(answer.value, Answer::Declined(RiskRefusal::Invalid));
+    assert_eq!(answer.value, Reply::Declined(RiskRefusal::Invalid));
     assert_eq!(answer.explain(), fx.explain());
     assert_eq!(answer.explain().len(), 2);
     for expected in [period.id(), q.id()] {

@@ -8,9 +8,9 @@ use worth_query_decl::{
     BranchAuthorization, Detailed, EntityRef, Error, ExactSum, ExpressionProfile, FollowPath,
     FormulaField, Hop, Landing, PathRule, ProducerRefusal, ProgramDecl, PublicationEdit,
     QuorumExpr, RebacPolicy, ReductionLeaf, Rights, RuleId, ScopeRows, SpatialBox, Violation,
-    WorthAction, WorthApprovalCase, WorthBinaryValue, WorthBoundInvariant, WorthBoundRule,
-    WorthBranch, WorthEffect, WorthEntity, WorthExtractor, WorthIndex, WorthPolicy, WorthProducer,
-    WorthReduction, WorthRelation, WorthScalar, WorthShared, WorthSummary,
+    WorthAction, WorthBinaryValue, WorthBoundInvariant, WorthBoundRule, WorthBranch, WorthEffect,
+    WorthEntity, WorthExtractor, WorthIndex, WorthPolicy, WorthProducer, WorthReduction,
+    WorthRelation, WorthScalar, WorthShared, WorthSummary,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
@@ -268,22 +268,12 @@ pub struct WriteDocCaseRow {
     pub score: i64,
 }
 
-#[derive(WorthApprovalCase)]
-#[worth(
-    name = "userland.write_doc_case",
-    subject = Doc,
-    reads(Doc::SCORE),
-    output = WriteDocCaseRow
-)]
-pub struct WriteDocCase;
-
 #[derive(WorthAction)]
 #[worth(
     name = "userland.write_doc",
     subject = doc,
     writes(Doc, Review, Note, Tag),
-    quorum = DUAL_QUORUM,
-    approves = WriteDocCase
+    branch_quorum = DUAL_QUORUM
 )]
 pub struct WriteDoc {
     pub doc: EntityRef<Doc>,

@@ -159,3 +159,43 @@ pub enum Followed<T> {
     Retired,
     Withheld,
 }
+
+impl<T: worth_value::WorthBinaryValue> worth_value::WorthBinaryValue for Followed<T> {
+    const FINGERPRINT: worth_value::TypeFingerprint =
+        worth_value::TypeFingerprint::__derived_new("worth.followed", 1)
+            .__derived_variant(0, "Live")
+            .__derived_field("0", T::FINGERPRINT)
+            .__derived_variant(1, "Broken")
+            .__derived_field("candidates", Vec::<T>::FINGERPRINT)
+            .__derived_variant(2, "Retired")
+            .__derived_variant(3, "Withheld");
+    const MIN_WIRE_BYTES: usize = 1;
+
+    fn encode(&self, out: &mut worth_value::ColumnWriter) -> Result<(), worth_value::Error> {
+        match self {
+            Self::Live(value) => {
+                out.write_tag_u8(0);
+                out.write(value)?;
+            }
+            Self::Broken { candidates } => {
+                out.write_tag_u8(1);
+                out.write(candidates)?;
+            }
+            Self::Retired => out.write_tag_u8(2),
+            Self::Withheld => out.write_tag_u8(3),
+        }
+        Ok(())
+    }
+
+    fn decode(input: &mut worth_value::ColumnReader<'_>) -> Result<Self, worth_value::Error> {
+        match input.read_tag_u8()? {
+            0 => Ok(Self::Live(input.read()?)),
+            1 => Ok(Self::Broken {
+                candidates: input.read()?,
+            }),
+            2 => Ok(Self::Retired),
+            3 => Ok(Self::Withheld),
+            tag => Err(worth_value::Error::UnknownTag { tag: tag.into() }),
+        }
+    }
+}

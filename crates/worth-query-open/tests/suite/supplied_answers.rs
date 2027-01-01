@@ -342,8 +342,8 @@ fn builder(
         .provide(race)
         .bind_recipe::<Size>(Size::evaluate)
         .bind_recipe::<Inspect>(|r, subject| match r.ask::<Size>(subject)? {
-            worth_query_decl::Answer::Answered(value) => Ok(value),
-            worth_query_decl::Answer::Declined(never) => match never {},
+            worth_query_decl::Reply::Answered(value) => Ok(value),
+            worth_query_decl::Reply::Declined(never) => match never {},
         })
         .bind_recipe::<Crowd>(Crowd::evaluate)
         .bind_recipe::<Inventory>(Inventory::evaluate)

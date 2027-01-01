@@ -9,7 +9,7 @@ use worth_query_decl::lowering::{
     Declares, Entity, FamilyAnswer, Fold, FoldSubject, Naming, Producer, QuestionSpec, ReaderFold,
     ReleasedFold, Whole, WorthAnswer, WorthEntity, WorthFold, WorthNamingScheme, WorthRow,
 };
-use worth_query_decl::{Answer, EntityRef, NamedRef};
+use worth_query_decl::{EntityRef, NamedRef, Reply};
 use worth_query_runtime::{Core, DisclosureFingerprint, Error, RuntimeComputeOps, WalkRelation};
 use worth_relational::ClassOwner;
 
@@ -34,7 +34,7 @@ impl<P> RuntimeComputeOps<P> for ReadHead<P> {
         &self,
         work: &Work,
         question: &W::Question,
-    ) -> Result<Answer<W::Output, W::Refusal>, Error>
+    ) -> Result<Reply<W::Output, W::Refusal>, Error>
     where
         P: Declares<Producer, W>,
     {
@@ -45,7 +45,7 @@ impl<P> RuntimeComputeOps<P> for ReadHead<P> {
         &self,
         work: &Work,
         questions: &[W::Question],
-    ) -> Result<Vec<Answer<W::Output, W::Refusal>>, Error>
+    ) -> Result<Vec<Reply<W::Output, W::Refusal>>, Error>
     where
         P: Declares<Producer, W>,
     {
@@ -68,7 +68,7 @@ impl<P> RuntimeComputeOps<P> for ReadHead<P> {
         core: &Arc<Core>,
         work: &Work,
         question: &W::Question,
-    ) -> Result<Answer<W::Output, W::Refusal>, Error>
+    ) -> Result<Reply<W::Output, W::Refusal>, Error>
     where
         P: Declares<Producer, W>,
     {
@@ -171,7 +171,7 @@ impl<P> RuntimeComputeOps<P> for WorldRead<'_, P> {
         &self,
         work: &Work,
         question: &W::Question,
-    ) -> Result<Answer<W::Output, W::Refusal>, Error>
+    ) -> Result<Reply<W::Output, W::Refusal>, Error>
     where
         P: Declares<Producer, W>,
     {
@@ -182,7 +182,7 @@ impl<P> RuntimeComputeOps<P> for WorldRead<'_, P> {
         &self,
         work: &Work,
         questions: &[W::Question],
-    ) -> Result<Vec<Answer<W::Output, W::Refusal>>, Error>
+    ) -> Result<Vec<Reply<W::Output, W::Refusal>>, Error>
     where
         P: Declares<Producer, W>,
     {
@@ -205,7 +205,7 @@ impl<P> RuntimeComputeOps<P> for WorldRead<'_, P> {
         _core: &Arc<Core>,
         _work: &Work,
         _question: &W::Question,
-    ) -> Result<Answer<W::Output, W::Refusal>, Error>
+    ) -> Result<Reply<W::Output, W::Refusal>, Error>
     where
         P: Declares<Producer, W>,
     {

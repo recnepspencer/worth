@@ -25,7 +25,7 @@ fn action_approval_digest_depends_on_the_subject_and_not_its_index() {
             .review_case(
                 plan,
                 &[],
-                ("bank.price", 1),
+                ("bank.price", 1, &[]),
                 (vec![value], vec![Some("price")]),
                 (vec![], vec![], None),
             )

@@ -66,7 +66,7 @@ where
     {
         let key = worth_query_host::IdempotencyKey::unbounded(key);
         let plan = session
-            .plan_reviewed(review, key, input)
+            .plan((review, key, input))
             .map_err(worth_query_host::Error::from)?;
         session.execute_checked(&plan, None, |_| Ok(()))
     }

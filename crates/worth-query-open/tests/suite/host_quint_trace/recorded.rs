@@ -24,7 +24,7 @@ fn refusal_settles_and_recovery_needs_no_new_subscription() {
     } = world();
     let row = insert(&editor, "answer", 1);
     let mut watch = viewer
-        .watch(
+        .watch_sample(
             move |r, _| {
                 let rank = r
                     .field(row, Account::RANK)?

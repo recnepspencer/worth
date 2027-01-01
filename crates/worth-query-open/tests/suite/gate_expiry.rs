@@ -158,7 +158,7 @@ fn a_preview_sealed_before_expiry_cannot_publish_at_the_deadline_or_consume_its_
     let waiver = insert(&session, END);
     let before = session.branch_head().unwrap();
     let ((), staged) = session
-        .prepare_preview(
+        .with((
             &session
                 .plan(Edit {
                     row: waiver,
@@ -167,11 +167,13 @@ fn a_preview_sealed_before_expiry_cannot_publish_at_the_deadline_or_consume_its_
                 .unwrap()
                 .keyed(keyed().unwrap()),
             None,
-            |(), snap| {
+        ))
+        .and_then(|proposal| {
+            proposal.inspect(|(), snap| {
                 assert_eq!(snap.view(waiver)?.revision, 1);
                 Ok(())
-            },
-        )
+            })
+        })
         .and_then(Proposal::settled)
         .unwrap();
     time.advance(Duration::from_micros(1)).unwrap();
@@ -288,7 +290,7 @@ fn an_expired_sensitive_deadline_cannot_identify_its_waiver_to_a_writer() {
     let writer = home.session(who).unwrap();
     let before = writer.branch_head().unwrap();
     let ((), staged) = writer
-        .prepare_preview(
+        .with((
             &writer
                 .plan(Edit {
                     row: waiver,
@@ -296,8 +298,8 @@ fn an_expired_sensitive_deadline_cannot_identify_its_waiver_to_a_writer() {
                 })
                 .unwrap(),
             None,
-            |(), _| Ok(()),
-        )
+        ))
+        .and_then(|proposal| proposal.inspect(|(), _| Ok(())))
         .and_then(Proposal::settled)
         .unwrap();
     time.advance(Duration::from_micros(1)).unwrap();

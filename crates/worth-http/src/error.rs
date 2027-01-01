@@ -72,9 +72,8 @@ impl From<host::Error> for Error {
             host::Refused::InFlight => Self::InFlight,
             host::Refused::Failed(error) if error.is_indeterminate() => Self::Indeterminate,
             host::Refused::Failed(error) => Self::Host(error),
-            host::Refused::IdempotencyExpired => {
-                Self::Host(host::Refused::IdempotencyExpired.into())
-            }
+            refusal @ (host::Refused::IdempotencyExpired
+            | host::Refused::UnbornQuestionSubject(_)) => Self::Host(refusal.into()),
         }
     }
 }

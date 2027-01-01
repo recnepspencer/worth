@@ -68,7 +68,7 @@ fn reverted(w: &World) -> (i64, Vec<usize>) {
 fn published(w: &World) -> (i64, Vec<usize>) {
     let (total, staged) = w
         .maker
-        .prepare_preview(
+        .with((
             &w.maker
                 .plan(Cut {
                     ops: worth_query_decl::BoundedVec::new(vec![
@@ -85,8 +85,8 @@ fn published(w: &World) -> (i64, Vec<usize>) {
                 })
                 .unwrap(),
             None,
-            |_, head| previewed(head, &w.ids),
-        )
+        ))
+        .and_then(|proposal| proposal.inspect(|_, head| previewed(head, &w.ids)))
         .and_then(Proposal::settled)
         .unwrap();
     let ran = w.ran.take();
@@ -105,12 +105,12 @@ fn acted_again(w: &World) -> (i64, Vec<usize>) {
             side: 20,
         },
     ];
-    let shown = w.maker.preview(
-        Cut {
+    let shown = w
+        .maker
+        .with(Cut {
             ops: worth_query_decl::BoundedVec::new(ops.clone()).unwrap(),
-        },
-        |_, head| previewed(head, &w.ids),
-    );
+        })
+        .and_then(|staged| staged.into_inspected(|_, head| previewed(head, &w.ids)));
     let ran = w.ran.take();
     cut(&w.maker, MAIN, ops);
     (shown.unwrap(), ran)

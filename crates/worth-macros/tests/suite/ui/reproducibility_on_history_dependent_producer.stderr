@@ -1,4 +1,4 @@
-error: remove evaluation; derive WorthProducer for settlement, QuestionSpec for demand or WorthApprovalCase for approvals
+error: remove evaluation; derive WorthProducer for settlement, QuestionSpec for demand or use a native read for review
  --> tests/suite/ui/reproducibility_on_history_dependent_producer.rs:2:38
   |
 2 | #[worth(name = "acme.running_total", evaluation = history_dependent, output = u64,

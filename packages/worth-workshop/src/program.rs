@@ -171,7 +171,12 @@ pub struct ErpSyncs;
     relations(NextLine),
     folds(OrderTotal),
     queries(PurchaseOrders, PoLines, ErpSyncs),
-    questions(ErpHandoff, AdmitAck),
+    questions(
+        ErpHandoff,
+        AdmitAck,
+        crate::reads::RequiredBudget,
+        crate::reads::OrderPage
+    ),
     branches(Main),
     policies(PriceReview)
 )]

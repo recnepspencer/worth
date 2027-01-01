@@ -1,23 +1,24 @@
 //! What a session reads of the desk: each order with its lines and total,
 //! as that session's grants and purpose disclose them. A field withheld
 //! from the reader reads as `None`, never as a guess.
-use std::collections::BTreeMap;
+use crate::ErpSync;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Answer, ReadHead, Reads, Session, Standing, Whole};
+use worth_query_host::{Answer, ReadHead, Reads, Session, Whole};
 
 use crate::desk::PurchaseDesk;
 use crate::program::{
-    ErpSyncs, OrderTotal, PoLine, PurchaseOrder, PurchaseOrders, Sku, Workshop, ERP_SYNCED,
+    OrderTotal, PoLine, PurchaseOrder, PurchaseOrders, Sku, Workshop, ERP_SYNCED,
 };
 use crate::Error;
 
 /// One order as a reader sees it.
 // v2-guard: plain-data
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "workshop.order_view")]
 pub struct OrderView {
     pub number: u64,
-    pub supplier: String,
+    pub supplier: worth_query_decl::Label<64>,
     pub erp_status: u64,
     /// The ERP's own number for it; 0 until its sync is acknowledged.
     pub erp_order: u64,
@@ -31,10 +32,11 @@ pub struct OrderView {
 
 /// One line as a reader sees it.
 // v2-guard: plain-data
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "workshop.line_view")]
 pub struct LineView {
     pub line: u64,
-    pub sku: String,
+    pub sku: Sku,
     pub quantity: i64,
     pub unit_price_cents: i64,
     pub approved_unit_price_cents: i64,
@@ -58,48 +60,26 @@ impl PurchaseDesk {
         if !pinned.exists(order)? {
             return Ok(None);
         }
-        read_order(&pinned, order, &acknowledged(&pinned)?).map(Some)
+        Ok(Some(
+            pinned
+                .read(OrderPage { order })
+                .map_err(worth_query_host::Error::from)?,
+        ))
     }
 }
 
 /// Every order disclosed on this snapshot in number order.
 pub fn read_orders(pinned: &ReadHead<Workshop>) -> Result<Vec<OrderView>, Error> {
-    let synced = acknowledged(pinned)?;
     pinned
         .query_all(PurchaseOrders)?
         .rows()
         .iter()
-        .map(|row| read_order(pinned, row.id()?, &synced))
+        .map(|row| {
+            Ok(pinned
+                .read(OrderPage { order: row.id()? })
+                .map_err(worth_query_host::Error::from)?)
+        })
         .collect()
-}
-
-/// The ERP's number for every order whose acknowledged sync still stands.
-type Acknowledged = BTreeMap<EntityRef<PurchaseOrder>, u64>;
-
-fn acknowledged(pinned: &ReadHead<Workshop>) -> Result<Acknowledged, Error> {
-    let mut synced = Acknowledged::new();
-    for sync in pinned.query_all(ErpSyncs)?.rows() {
-        let sync = sync.id()?;
-        if let Some(Standing::Current { value, .. }) = pinned.standing(sync)? {
-            synced.insert(pinned.view(sync)?, value.erp_order);
-        }
-    }
-    Ok(synced)
-}
-
-fn read_order(
-    head: &ReadHead<Workshop>,
-    order: EntityRef<PurchaseOrder>,
-    synced: &Acknowledged,
-) -> Result<OrderView, Error> {
-    let mut page = head
-        .read(OrderPage { order })
-        .map_err(worth_query_host::Error::from)?;
-    if let Some(&number) = synced.get(&order) {
-        page.erp_status = ERP_SYNCED;
-        page.erp_order = number;
-    }
-    Ok(page)
 }
 
 #[worth_query_decl::view(of=PoLine)]
@@ -112,8 +92,8 @@ struct LineFields {
     line_total_cents: i64,
 }
 
-/// Order fields and ordered line projections. The desk adds any current ERP receipt.
-#[worth_query_host::read(name = "workshop.order_page")]
+/// Order fields and ordered line projections. Includes the current ERP receipt.
+#[worth_query_host::read(program = Workshop, name = "workshop.order_page")]
 pub fn order_page(r: &Reads, order: EntityRef<PurchaseOrder>) -> Answer<OrderView> {
     let po = r.at(order);
     let number = po.number()?;
@@ -121,7 +101,7 @@ pub fn order_page(r: &Reads, order: EntityRef<PurchaseOrder>) -> Answer<OrderVie
     for line in po.lines().order_by(PoLine::LINE).select::<LineFields>()? {
         lines.push(LineView {
             line: line.line,
-            sku: line.sku.as_str().to_owned(),
+            sku: line.sku,
             quantity: line.quantity,
             unit_price_cents: line.unit_price_cents,
             approved_unit_price_cents: line.approved_unit_price_cents,
@@ -129,31 +109,40 @@ pub fn order_page(r: &Reads, order: EntityRef<PurchaseOrder>) -> Answer<OrderVie
         });
     }
     let first = PoLine::at((number, 1)).map_err(worth_query_host::Error::from)?;
-    let total_cents = match r.fold::<OrderTotal>(first)? {
-        Whole::Undisclosed => Whole::Undisclosed,
-        Whole::Known(sum) => {
-            let (_, total) = sum
-                .total()
-                .ok_or(worth_query_host::Error::invariant_violation(
-                    "workshop.order_page",
-                    "order line count overflow",
-                ))?;
-            Whole::Known(i64::try_from(total).map_err(|_| {
-                worth_query_host::Error::invariant_violation(
-                    "workshop.order_page",
-                    "order total exceeds the range of cents",
-                )
-            })?)
-        }
+    let total_cents = r.fold::<OrderTotal>(first)?.try_map(|sum| {
+        let (_, total) = sum
+            .total()
+            .ok_or(worth_query_host::Error::invariant_violation(
+                "workshop.order_page",
+                "order line count overflow",
+            ))?;
+        i64::try_from(total).map_err(|_| {
+            worth_query_host::Error::invariant_violation(
+                "workshop.order_page",
+                "order total exceeds the range of cents",
+            )
+        })
+    })?;
+    let (erp_status, erp_order) = match po.current::<ErpSync>()? {
+        Some(ack) => (ERP_SYNCED, ack.erp_order),
+        None => (po.erp_status()?, 0),
     };
     Ok(OrderView {
         number,
-        supplier: po.supplier()?.as_str().to_owned(),
-        erp_status: po.erp_status()?,
-        erp_order: 0,
+        supplier: po.supplier()?,
+        erp_status,
+        erp_order,
         shipment: po.shipment()?,
         budget_cents: po.budget_cents().disclosed()?.present(),
         total_cents,
         lines,
     })
+}
+
+#[worth_query_host::read(program = Workshop, name = "workshop.required_budget")]
+pub fn required_budget(
+    r: &worth_query_host::Reads,
+    order: worth_query_decl::EntityRef<PurchaseOrder>,
+) -> worth_query_host::Answer<i64> {
+    r.at(order).budget_cents()
 }

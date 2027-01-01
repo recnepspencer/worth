@@ -35,15 +35,15 @@ fn publishing_a_preview_keeps_the_departing_image_and_runs_nothing() {
     let w = start_with(counted(&RamDisk::new(), calls.clone()), 1);
     let root = current(&w.s)[0].name;
     let (shown, prepared) =
-        w.s.prepare_preview(
+        w.s.with((
             &w.s.plan(Ship::one(ShipOp::SetOrderMode {
                 order: w.order,
                 mode: 2,
             }))
             .unwrap(),
             None,
-            |_, head| histories(head),
-        )
+        ))
+        .and_then(|proposal| proposal.inspect(|_, head| histories(head)))
         .and_then(worth_query_host::Proposal::settled)
         .unwrap();
     assert_eq!(shown.len(), 2);

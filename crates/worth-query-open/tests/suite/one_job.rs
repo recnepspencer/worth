@@ -4,7 +4,7 @@ mod question_job;
 
 pub use question_job::{answered, on_pin, AskOnce, SaveOnce};
 use worth_query_decl::lowering::{Declares, Producer, QuestionSpec};
-use worth_query_decl::Answer;
+use worth_query_decl::Reply;
 use worth_query_host::{Home, ReadHead};
 
 /// `ask`'s answer, and how often `W` ran for whoever holds `pin` meanwhile.
@@ -31,9 +31,9 @@ where
 }
 
 /// The answer of a recipe that did not decline.
-pub fn taken<T, R: std::fmt::Debug>(answer: Answer<T, R>) -> T {
+pub fn taken<T, R: std::fmt::Debug>(answer: Reply<T, R>) -> T {
     match answer {
-        Answer::Answered(answer) => answer,
-        Answer::Declined(refusal) => panic!("declined: {refusal:?}"),
+        Reply::Answered(answer) => answer,
+        Reply::Declined(refusal) => panic!("declined: {refusal:?}"),
     }
 }

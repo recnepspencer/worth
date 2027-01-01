@@ -323,9 +323,8 @@ fn staged_approved_preview_refuses_after_vote_withdrawal_or_expired_approver() {
             .unwrap();
         let prepared = r
             .actor
-            .prepare_preview(&plan, Some(&proof), |_, preview| {
-                Ok(preview.row(anchor)?.amount)
-            })
+            .with((&plan, Some(&proof)))
+            .and_then(|proposal| proposal.inspect(|_, preview| Ok(preview.row(anchor)?.amount)))
             .unwrap();
         let Proposal::Settled(seen, staged) = prepared else {
             panic!("expected settled preview");

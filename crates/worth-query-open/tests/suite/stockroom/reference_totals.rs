@@ -4,7 +4,7 @@ use crate::suite::one_job::AskOnce;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::Arc;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, ExactSum, RebacPolicy, WorthEntity,
+    worth_program, BranchAuthorization, EntityRef, ExactSum, RebacPolicy, Timestamp, WorthEntity,
     WorthReduction,
 };
 use worth_query_host::{Draft, Error, GrantTarget, Home, Live, Session, Watch, Whole};
@@ -23,7 +23,7 @@ pub struct Line {
     pub order: EntityRef<Order>,
     pub line_total_cents: i64,
     #[worth(valid_until)]
-    pub until: worth_query_decl::Timestamp,
+    pub until: Timestamp,
 }
 
 #[derive(WorthReduction)]
@@ -63,13 +63,27 @@ pub fn reschedule(
     d.set(line, Line::UNTIL, until)
 }
 
+#[worth_query_host::action(name = "sales.extend", writes(Line::UNTIL))]
+pub fn extend(d: &mut Draft<'_, Sales, Extend>, line: EntityRef<Line>) -> Result<(), Error> {
+    d.in_scope(EDITED_ELSEWHERE[0])
+        .set(line, Line::UNTIL, Timestamp::from_unix_micros(3_000_000))
+}
+
+#[worth_query_host::read(program=Sales, name="sales.balance")]
+pub fn balance(
+    r: &worth_query_host::Reads,
+    order: EntityRef<Order>,
+) -> worth_query_host::Answer<Whole<ExactSum<i64>>> {
+    r.total::<Total>(order)
+}
+
 #[worth_query_decl::question(name = "sales.quoted", question = EntityRef<Order>, output = Option<i64>, reductions(Total))]
 pub struct Quoted;
 
 worth_program! {
     pub struct Sales;
     name: "sales",
-    declare: [Order, Line, Seed, Bill, Total, Quoted, ReplaceLine, Reschedule],
+    declare: [Order, Line, Seed, Bill, Total, Quoted, ReplaceLine, Reschedule, Extend, Balance],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -80,7 +94,7 @@ fn watch_total(
 ) -> Watch<Option<(u64, i128)>> {
     let wake = calls.clone();
     session
-        .watch(
+        .watch_sample(
             move |r, _| {
                 Ok(match r.reduction::<Total>(order)? {
                     Whole::Known(sum) => sum.total(),
@@ -92,6 +106,56 @@ fn watch_total(
             },
         )
         .unwrap()
+}
+
+#[test]
+fn reference_deadline_changes_wake_only_readers_of_the_whole_group() -> Result<(), Error> {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering::SeqCst},
+        Arc,
+    };
+    let home = sales();
+    let who = principal(&home, "sales", EDITOR);
+    grant(
+        &home,
+        ("remote", who),
+        EDITOR,
+        GrantTarget::Scope(EDITED_ELSEWHERE[0]),
+    );
+    let writer = home.session(who)?;
+    let supplier = home.session(principal(&home, "supplier", VIEWER))?;
+    let order = writer.act(Seed { number: 7 })?;
+    let line = writer.act(Bill {
+        order,
+        cents: 15,
+        remote: true,
+    })?;
+    let follow = |reader: &worth_query_host::Session<Sales>| -> Result<_, Error> {
+        let watch = reader.watch(Balance { order })?;
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let count = wakes.clone();
+        watch.on_dirty(move || {
+            count.fetch_add(1, SeqCst);
+        })?;
+        Ok((watch, wakes))
+    };
+    let (mut hidden, withheld) = follow(&supplier)?;
+    let (mut visible, disclosed) = follow(&writer)?;
+    assert_eq!(hidden.poll()?, Live::Value(Whole::Undisclosed));
+    assert_eq!(visible.poll()?, Live::Value(Whole::Known(ExactSum::of(15))));
+    assert_eq!(hidden.next_wake()?, None);
+    assert_eq!(
+        visible.next_wake()?,
+        Some(Timestamp::from_unix_micros(2_000_000))
+    );
+    writer.act(Extend { line })?;
+    assert_eq!((withheld.load(SeqCst), disclosed.load(SeqCst)), (0, 1));
+    assert_eq!(hidden.poll()?, Live::Pending(None));
+    assert_eq!(
+        visible.poll()?,
+        Live::Pending(Some(Timestamp::from_unix_micros(3_000_000)))
+    );
+    Ok(())
 }
 
 #[test]

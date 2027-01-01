@@ -36,6 +36,8 @@ impl<E: WorthEntity> WorthQuestion for EntityRef<E> {
 }
 
 impl<E: WorthEntity> EntityRef<E> {
+    #[doc(hidden)]
+    pub const TARGET: crate::decl::EntityDecl = E::ENTITY;
     /// Admits `id` as a row of `E`, refusing ids of any other table.
     pub fn new(id: EntityId) -> Result<Self, Error> {
         if id.table() != E::ENTITY.table() {
@@ -310,15 +312,17 @@ impl FieldType for Principal {
     }
 }
 
-/// The producer selected by an entity action's `approves` declaration.
+/// Project canonical operands for the read a quorum reviews.
 // v2-guard: law-trait
 pub trait Approves:
-    crate::decl::WorthAction<
-        Basis = crate::decl::Latest,
-        Subject = EntityRef<<Self::Case as crate::decl::WorthApprovalCase>::Subject>,
-    > + crate::row::WorthRow
+    crate::decl::WorthAction<Basis = crate::decl::Latest> + crate::row::WorthRow
 {
-    type Case: crate::decl::WorthApprovalCase;
+    type Review: crate::decl::QuestionSpec<
+        Question = Self::Review,
+        Refusal = crate::refusal::NoRefusal,
+        Output: WorthEntity,
+    >;
+    fn reviewing(&self) -> Self::Review;
 }
 
 impl crate::row::FieldDecl {

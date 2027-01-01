@@ -243,7 +243,7 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
     }
 
     fn changes(&self) -> Result<Changes, Error> {
-        Ok(Changes::from_driver(self.runtime_changes()?))
+        self.runtime_changes()
     }
 
     fn live_fold<F: WorthFold<Audience = ReaderFold>>(
@@ -253,7 +253,7 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
     where
         P: Declares<Fold, F>,
     {
-        Ok(LiveFold::from_driver(self.runtime_live_fold::<F>(root)?))
+        self.runtime_live_fold::<F>(root)
     }
 
     fn live_released<F: WorthFold<Audience = ReleasedFold>>(
@@ -263,9 +263,7 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
     where
         P: Declares<Fold, F>,
     {
-        Ok(LiveFold::from_driver(
-            self.runtime_live_released::<F>(root)?,
-        ))
+        self.runtime_live_released::<F>(root)
     }
 
     fn live_settled<I: WorthIndex<On: WorthSettledRow>>(
@@ -277,9 +275,7 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
         P: Declares<Index, I>,
     {
         let raw = I::lower_probe(probe.into())?;
-        Ok(LiveSettled::from_driver(
-            self.runtime_live_settled::<I>(raw, pace)?,
-        ))
+        self.runtime_live_settled::<I>(raw, pace)
     }
 
     fn branch_moves(&self) -> worth_signal::DeliveryCursor<BranchId> {

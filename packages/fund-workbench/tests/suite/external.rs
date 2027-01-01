@@ -373,7 +373,7 @@ fn close_signed_period(
     assert_eq!(s.branch_head()?, before);
     assert!(matches!(
         s.execute(
-            &s.plan_reviewed(&s.review_position()?, key, RecordRiskSignoff { signoff })?,
+            &s.plan((&s.review_position()?, key, RecordRiskSignoff { signoff }))?,
             None
         )
         .map_err(worth_query_host::Refused::from),

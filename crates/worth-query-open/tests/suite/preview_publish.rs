@@ -1,4 +1,4 @@
-//! End-to-end `Session::prepare_preview` + `ProposedWorld::publish` settles
+//! End-to-end `Session::with` + `ProposedWorld::publish` settles
 //! once and persists across crash/reopen, refuses stale heads and revoked
 //! authority cleanly, and `TailFence::WalDurable` commits persist and expose
 //! snapshots on demand via `Home::fence_tail`.
@@ -170,7 +170,7 @@ fn session_prepare_and_publish_settles_once_and_persists() {
     let session = home.session(actor).unwrap();
 
     let ((part, preview_mesh), staged) = session
-        .prepare_preview(
+        .with((
             &session
                 .plan(InsertPreviewPart {
                     scope: None,
@@ -178,20 +178,18 @@ fn session_prepare_and_publish_settles_once_and_persists() {
                 })
                 .unwrap(),
             None,
-            |part, snap| {
+        ))
+        .and_then(|proposal| {
+            proposal.inspect(|part, snap| {
                 let mesh = snap.output::<PreviewMesh>(*part)?.unwrap();
                 Ok((*part, mesh))
-            },
-        )
+            })
+        })
         .and_then(Proposal::settled)
         .unwrap();
 
     assert_eq!(preview_mesh, vec![17; 20 << 10]);
-    assert_eq!(
-        calls.load(Ordering::SeqCst),
-        1,
-        "prepare_preview settles once"
-    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "with settles once");
 
     let landed_part = staged.publish().unwrap();
     assert_eq!(landed_part, part);
@@ -241,7 +239,7 @@ fn sibling_proposals_compare_private_rows_and_land_only_the_inspected_one() {
         .settled()
         .unwrap();
     assert_eq!(second.diff(&first).unwrap().rows[0].entity, row.id());
-    let shown = second.read(|view| Ok(view.row(row)?.tag)).unwrap();
+    let shown = second.inspect(|view| Ok(view.row(row)?.tag)).unwrap();
     assert_eq!(shown, 3);
     second.publish().unwrap();
     assert_eq!(s.pin().unwrap().row(row).unwrap().tag, shown);
@@ -271,7 +269,7 @@ fn session_publish_refuses_stale_head_and_revoked_authority() {
     let sibling = admin_sess.branch("comparison").unwrap();
     // Case 1: concurrent head move refuses without re-settling.
     let (_, staged_head) = admin_sess
-        .prepare_preview(
+        .with((
             &admin_sess
                 .plan(SetPreviewPartTag {
                     row: seed,
@@ -279,12 +277,13 @@ fn session_publish_refuses_stale_head_and_revoked_authority() {
                 })
                 .unwrap(),
             None,
-            |_, _| Ok(()),
-        )
+        ))
+        .and_then(|proposal| proposal.inspect(|_, _| Ok(())))
         .and_then(Proposal::settled)
         .unwrap();
-    let tag =
-        |world: &worth_query_host::World<PreviewCad>| world.read(|v| Ok(v.row(seed)?.tag)).unwrap();
+    let tag = |world: &worth_query_host::World<PreviewCad>| {
+        world.inspect(|v| Ok(v.row(seed)?.tag)).unwrap()
+    };
     assert_eq!([tag(&before), tag(&sibling), tag(&staged_head)], [1, 1, 2]);
     assert!(before.diff(&sibling).unwrap().is_empty());
     assert_eq!(staged_head.diff(&before).unwrap().rows[0].entity, seed.id());
@@ -306,7 +305,7 @@ fn session_publish_refuses_stale_head_and_revoked_authority() {
     // Case 2: actor deactivated before publish refuses without re-settling.
     let user = home.session(actor).unwrap();
     let (_, staged_auth) = user
-        .prepare_preview(
+        .with((
             &user
                 .plan(SetPreviewPartTag {
                     row: seed,
@@ -314,8 +313,8 @@ fn session_publish_refuses_stale_head_and_revoked_authority() {
                 })
                 .unwrap(),
             None,
-            |_, _| Ok(()),
-        )
+        ))
+        .and_then(|proposal| proposal.inspect(|_, _| Ok(())))
         .and_then(Proposal::settled)
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 4);
@@ -325,7 +324,7 @@ fn session_publish_refuses_stale_head_and_revoked_authority() {
         .unwrap();
 
     assert!(staged_auth
-        .read::<()>(|_| panic!("revoked reader"))
+        .inspect::<()>(|_| panic!("revoked reader"))
         .is_err());
     let outcome = staged_auth.publish();
     assert!(

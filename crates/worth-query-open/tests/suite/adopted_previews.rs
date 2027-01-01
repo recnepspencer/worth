@@ -12,8 +12,8 @@ use worth_query_decl::lowering::{
     QuestionSpec, WorthBranchPolicy, WorthProducer, WorthQuestion,
 };
 use worth_query_decl::{
-    lowering::FieldId, lowering::Uses, worth_program, Ability, Answer, BranchAuthorization,
-    EntityId, EntityRef, QuorumExpr, RebacPolicy, WorthAction, WorthBinaryValue, WorthBranch,
+    lowering::FieldId, lowering::Uses, worth_program, Ability, BranchAuthorization, EntityId,
+    EntityRef, QuorumExpr, RebacPolicy, Reply, WorthAction, WorthBinaryValue, WorthBranch,
     WorthEntity, WorthProgram,
 };
 use worth_query_host::{
@@ -279,7 +279,7 @@ where
             Totalled::Areas(blanks) => total.total::<_, _, Area, _>(c, blanks),
             Totalled::Around(blanks) => {
                 let declined = c.ask::<Passes>(&Passing::Declining(blanks[1]))?;
-                assert!(matches!(declined, Answer::Declined(_)), "{declined:?}");
+                assert!(matches!(declined, Reply::Declined(_)), "{declined:?}");
                 Ok(5)
             }
         })

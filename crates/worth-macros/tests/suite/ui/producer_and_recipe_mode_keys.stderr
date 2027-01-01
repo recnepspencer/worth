@@ -10,7 +10,7 @@ error: unknown key `subject`; this derive accepts: name, version, question, outp
 5 | #[worth_macros::question(name = "acme.recipe", question = Ask, subject = Order, output = u64)]
   |                                                                ^^^^^^^
 
-error: unknown key `reads`; this derive accepts: name
+error: unknown key `reads`; this derive accepts: name, program, version
  --> tests/suite/ui/producer_and_recipe_mode_keys.rs:8:42
   |
 8 | #[worth_macros::read(name = "acme.item", reads(Order::NUMBER))]

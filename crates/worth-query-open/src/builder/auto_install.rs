@@ -1,16 +1,26 @@
 //! Static auto-installation for fn-attached pure host declarations
-//! (`#[worth_query_host::settle]`, `::question`, `::approval_case`, `::admit`).
+//! (`#[worth_query_host::settle]`, `::question`, `::read`, `::admit`).
 //!
 //! `worth_program!` marks each listing in `ProgramScope::Declared` with either
 //! `ManualBound` (no-op) or `HostBound` (calls `D::install(builder)`). Walking
 //! `P::Parts` monomorphizes every auto-install statically at `Home::open` with
 //! zero dynamic dispatch and zero global state.
 
-use worth_query_decl::__macro::{BothBound, CaseBound, HostBound, Listing, ManualBound, Member};
+use worth_query_decl::__macro::{BothBound, HostBound, Listing, ManualBound, Member, ReviewBound};
 use worth_query_decl::lowering::ProgramScope;
 use worth_query_decl::WorthProgram;
 
 use crate::HomeBuilder;
+use worth_query_decl::__macro::ReadBound;
+use worth_query_decl::lowering::{Declares, Producer};
+use worth_query_host::Read;
+impl<P: WorthProgram + Declares<Producer, Q>, Q: Read<P>> InstallEntries<P>
+    for Listing<Producer, Q, ReadBound>
+{
+    fn install_entries(builder: HomeBuilder<P>) -> HomeBuilder<P> {
+        builder.bind_recipe::<Q>(|r, q| r.answer_read(q))
+    }
+}
 
 /// Implemented by fn-attached pure host declarations so [`HomeBuilder::open`](crate::HomeBuilder::open)
 /// installs them automatically without manual builder wiring.
@@ -62,10 +72,20 @@ impl<P: WorthProgram, K, D: AutoInstall<P>> InstallEntries<P> for Listing<K, D, 
     }
 }
 
-impl<P: WorthProgram, K, D, C: AutoInstall<P>> InstallEntries<P> for Listing<K, D, CaseBound<C>> {
-    #[inline]
-    fn install_entries(builder: HomeBuilder<P>) -> HomeBuilder<P> {
-        C::install(builder)
+impl<P, A> InstallEntries<P> for Listing<worth_query_decl::lowering::Action, A, ReviewBound>
+where
+    P: WorthProgram + Declares<Producer, A::Review>,
+    A: worth_query_decl::lowering::Approves,
+    A::Review: Read<P>,
+{
+    fn install_entries(mut builder: HomeBuilder<P>) -> HomeBuilder<P> {
+        let cases = &mut builder.bindings().installed.cases;
+        let name = A::ACTION.name();
+        let review=<worth_query_host::Home<P> as worth_query_runtime::RuntimeCaseBuilder<P,A>>::build_review();
+        if cases.producers.insert(name, (A::ACTION, review)).is_some() {
+            cases.invalid = Some(name);
+        }
+        builder
     }
 }
 

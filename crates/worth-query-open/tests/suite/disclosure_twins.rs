@@ -239,10 +239,11 @@ fn supplier_displays_have_equal_wakes_frames_and_boundaries() {
         let mut d = reader.frames().unwrap();
         let wakes = Arc::new(AtomicUsize::default());
         let n = wakes.clone();
-        d.on_dirty(move || {
-            n.fetch_add(1, Ordering::Relaxed);
-        })
-        .unwrap();
+        d.changes()
+            .on_dirty(move || {
+                n.fetch_add(1, Ordering::Relaxed);
+            })
+            .unwrap();
         install(&mut d);
         if hidden {
             s.act(InsertPart {

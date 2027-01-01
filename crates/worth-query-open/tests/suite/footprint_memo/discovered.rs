@@ -538,7 +538,7 @@ fn a_question_records_a_missing_row_and_an_empty_relation() {
         incoming: false,
     };
     let answer = pin.explain::<Single>(&links).unwrap();
-    assert_eq!(answer.value, worth_query_decl::Answer::Answered(0));
+    assert_eq!(answer.value, worth_query_decl::Reply::Answered(0));
     assert!(answer.explain().iter().any(|read|matches!(read,worth_query_host::RecordedRead::Neighbours{owner,incoming:false,limit:8,..} if *owner==id.id())));
 }
 

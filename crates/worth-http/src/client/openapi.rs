@@ -197,7 +197,7 @@ fn post(paths: &mut Map<String, Value>, route: &super::Post<'_>, refusal: &Value
         let executes = matches!(verb, "" | "execute");
         let result = match verb {
             "plan" => object(
-                json!({"digest":digest,"review":inputs("",&shape.input,&super::body_fields(route.path,&shape.optional),&[]).1}),
+                json!({"digest":digest,"review":object(properties(&shape.review,|name|shape.review_nullable.contains(&name)))}),
             ),
             "approve" => object(
                 json!({"digest":digest,"outcome":{"enum":["Recorded","Counted","AlreadyCounted"]}}),

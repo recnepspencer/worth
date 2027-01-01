@@ -266,11 +266,9 @@ fn step_up_checks_the_lean_action_vector() {
             .finish();
         let proof = proof(7, &session, part, Some(issued));
         assert_eq!(proof.intent().as_bytes(), &expected);
-        let result = session.preview_plan(
-            &session.plan(invoice(submitted)).unwrap(),
-            Some(&proof),
-            |(), pin| Ok(pin.view(part)?.x),
-        );
+        let result = session
+            .with((&session.plan(invoice(submitted)).unwrap(), Some(&proof)))
+            .and_then(|proposal| proposal.into_inspected(|(), pin| Ok(pin.view(part)?.x)));
         match items(case).last().copied() {
             Some("true") => assert_eq!(result.unwrap(), submitted),
             Some("false") => {
@@ -293,9 +291,9 @@ fn a_proposed_world_publishes_only_the_input_authorized_by_step_up() {
             set_x: Some(x),
             set_cost: None,
         };
-        editor.prepare_preview(&editor.plan(input).unwrap(), Some(&once), |(), world| {
-            Ok(world.view(part)?.x)
-        })
+        editor
+            .with((&editor.plan(input).unwrap(), Some(&once)))
+            .and_then(|proposal| proposal.inspect(|(), world| Ok(world.view(part)?.x)))
     };
     assert!(matches!(propose(3), Err(e) if e.step_up_subject() == Some(part.id())));
     let (seen, proposed) = propose(2).unwrap().settled().unwrap();

@@ -41,16 +41,16 @@ fn keyed_children_follow_the_owner_across_preview_and_commit() {
         })],
     );
     assert_eq!(observe(), (0, 0));
-    s.preview(
-        Batch {
-            ops: worth_query_decl::BoundedVec::new(vec![insert_op(a)]).unwrap(),
-        },
-        |out, p| {
+    s.with(Batch {
+        ops: worth_query_decl::BoundedVec::new(vec![insert_op(a)]).unwrap(),
+    })
+    .and_then(|staged| {
+        staged.into_inspected(|out, p| {
             let id = out.children[0];
             assert_eq!(p.get_child::<Child>(a, &TextKey::new("x"))?, Some(id));
             Ok(())
-        },
-    )
+        })
+    })
     .unwrap();
     assert_eq!(observe(), (0, 0));
     let id = edit(&s, vec![insert_op(a)]).children[0];

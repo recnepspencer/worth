@@ -205,8 +205,10 @@ fn same_direct(
                 table,
                 selected,
             } => {
-                if (*selected && old.commit() != new.commit())
-                    || !new.same_answers(old, *subject, *table)?
+                if !new.same_answers(old, *subject, *table)?
+                    || (*selected
+                        && old.commit() != new.commit()
+                        && !super::answer::same_standing(pinned, old, new, *subject, *table)?)
                 {
                     return Ok(false);
                 }

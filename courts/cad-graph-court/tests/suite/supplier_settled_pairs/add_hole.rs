@@ -109,7 +109,7 @@ pub struct Hole {
     pub diameter: i64,
 }
 
-#[worth_query_host::read(name = "bore.anchor")]
+#[worth_query_host::read(program = Design, name = "bore.anchor")]
 pub fn selected_face(r: &Reads, hole: EntityRef<Hole>) -> Answer<Followed<EntityRef<Face>>> {
     r.at(hole).anchor_followed()
 }
@@ -232,6 +232,7 @@ pub struct Fit {
     entities(Assembly, Part, Feature, Face, Mate, Hole, Cut, Line, Solid, Fit),
     indexes(Boxes),
     queries(Scene),
+    questions(SelectedFace),
     reductions(Removed, Minutes, Bom),
     producers(Build, Drill, Place, Weigh),
     actions(Stock, Stack, Constrain, AddHole, Rebuild, Repair, MovePart)
@@ -448,7 +449,7 @@ fn add_a_hole_in_an_assembly() {
         let wakes = Arc::new(AtomicUsize::new(0));
         let wake = wakes.clone();
         let mut viewport = user
-            .watch(
+            .watch_sample(
                 move |r, _| {
                     let probe = cube(-1., -1., -1., 6.);
                     let solids = r.probe::<Boxes>(probe)?.len();
@@ -482,7 +483,7 @@ fn add_a_hole_in_an_assembly() {
         let name_wakes = Arc::new(AtomicUsize::new(0));
         let signal = name_wakes.clone();
         let mut selection = user
-            .watch(
+            .watch_sample(
                 move |r, _| {
                     Ok((
                         r.followed(mate, Mate::ANCHOR)?,

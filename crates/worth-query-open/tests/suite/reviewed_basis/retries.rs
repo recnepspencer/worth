@@ -66,7 +66,7 @@ fn a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase() {
         let request = IdempotencyKey::unbounded([raw; 32]);
         session.execute(
             &session
-                .plan_reviewed(
+                .plan((
                     shown.head(),
                     request,
                     ApplyBatch {
@@ -74,7 +74,7 @@ fn a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase() {
                         insert_x: Some(i64::from(payload)),
                         ..ApplyBatch::empty()
                     },
-                )
+                ))
                 .unwrap(),
             None,
         )
@@ -109,14 +109,14 @@ fn a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase() {
     let newer = session.durable_shown().unwrap();
     let reused = session.execute(
         &session
-            .plan_reviewed(
+            .plan((
                 newer.head(),
                 IdempotencyKey::unbounded([1; 32]),
                 ApplyBatch {
                     panic_if_ran: true,
                     ..ApplyBatch::empty()
                 },
-            )
+            ))
             .unwrap(),
         None,
     );
@@ -137,14 +137,14 @@ fn the_same_key_is_independent_across_readers_and_branches() {
     let review = editor.durable_shown().unwrap();
     let foreign = second.execute(
         &second
-            .plan_reviewed(
+            .plan((
                 review.head(),
                 key(),
                 ApplyBatch {
                     panic_if_ran: true,
                     ..ApplyBatch::empty()
                 },
-            )
+            ))
             .unwrap(),
         None,
     );
@@ -156,7 +156,7 @@ fn the_same_key_is_independent_across_readers_and_branches() {
             .observe_publication(|session| {
                 session.execute(
                     &session
-                        .plan_reviewed(shown.head(), key(), ApplyBatch::empty())
+                        .plan((shown.head(), key(), ApplyBatch::empty()))
                         .unwrap(),
                     None,
                 )
@@ -167,7 +167,7 @@ fn the_same_key_is_independent_across_readers_and_branches() {
         stamps.push(receipt.stamp());
         let replayed = session.execute(
             &session
-                .plan_reviewed(shown.head(), key(), ApplyBatch::empty())
+                .plan((shown.head(), key(), ApplyBatch::empty()))
                 .unwrap(),
             None,
         );
@@ -175,7 +175,7 @@ fn the_same_key_is_independent_across_readers_and_branches() {
     }
     let replayed = editor.execute(
         &editor
-            .plan_reviewed(review.head(), key(), ApplyBatch::empty())
+            .plan((review.head(), key(), ApplyBatch::empty()))
             .unwrap(),
         None,
     );
@@ -200,14 +200,14 @@ fn another_editors_in_flight_claim_does_not_hide_a_stale_review() {
     let probe = || {
         peer.execute(
             &peer
-                .plan_reviewed(
+                .plan((
                     stale.head(),
                     key(),
                     ApplyBatch {
                         panic_if_ran: true,
                         ..ApplyBatch::empty()
                     },
-                )
+                ))
                 .unwrap(),
             None,
         )
@@ -218,14 +218,14 @@ fn another_editors_in_flight_claim_does_not_hide_a_stale_review() {
         let acting = scope.spawn(|| {
             editor.execute(
                 &editor
-                    .plan_reviewed(
+                    .plan((
                         shown.head(),
                         key(),
                         ApplyBatch {
                             pause: true,
                             ..ApplyBatch::empty()
                         },
-                    )
+                    ))
                     .unwrap(),
                 None,
             )

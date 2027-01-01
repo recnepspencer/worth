@@ -1,6 +1,6 @@
 //! One audience shares a single relational watch. The spine routes each
 //! disclosed change to just the matching query windows before counting lag.
-use super::{Live, LiveCursor, Pace, RelayedPage};
+use super::{LiveCursor, LivePage, Pace, RelayedPage};
 use crate::home::Core;
 use crate::session::Watches;
 use crate::{Error, Session};
@@ -37,13 +37,27 @@ impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
 
 impl<P> LiveStreamController<P> {
     /// Open a query on the shared audience watch, tracked by the opening session.
-    pub fn live<Q: PageSpec>(&self, query: Q, pace: Pace) -> Result<Live<P, Q>, Error>
+    pub fn live<Q: PageSpec>(&self, query: Q, pace: Pace) -> Result<LivePage<P, Q>, Error>
     where
         P: Declares<Query, Q>,
     {
-        Live::open(self.cursor()?, &self.watches, query, pace)
+        LivePage::open(self.cursor()?, &self.watches, query, pace)
     }
 
+    /// A recorded read on the same fixed audience as page subscriptions.
+    pub fn watch<Q: crate::Read<P>>(
+        &self,
+        query: Q,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<crate::Watch<Q::Output>, Error>
+    where
+        P: worth_query_decl::lowering::ProgramScope,
+        Q::Output: Clone + Eq,
+    {
+        let cursor = self.cursor()?;
+        cursor.rouse(wake)?;
+        crate::Watch::open::<P, Q>(super::Changes { cursor, seen: None }, query)
+    }
     pub fn relayed<Q: PageSpec>(
         self: &Arc<Self>,
         query: Q,

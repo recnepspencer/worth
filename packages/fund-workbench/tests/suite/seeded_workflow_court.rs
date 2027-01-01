@@ -283,10 +283,10 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                     ledger.trades.insert(ticket, -amount);
                 }
                 Expire => {
-                    let mut screen = ReadinessDisplay::new(&s, portfolio)?;
-                    assert!(screen.poll()?.is_some());
+                    let mut screen = s.watch(FundReadiness { portfolio })?;
+                    assert!(matches!(screen.poll()?, worth_query_host::Live::Value(_)));
                     disk.clock.advance(Duration::from_secs(8))?;
-                    assert_eq!(screen.poll()?, None);
+                    assert_eq!(screen.poll()?, worth_query_host::Live::Withdrawn);
                     assert_eq!(s.pin()?.view(q)?.expires_at, h.clock()?);
                 }
                 Refresh => {

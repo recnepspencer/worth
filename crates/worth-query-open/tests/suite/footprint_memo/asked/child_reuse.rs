@@ -111,7 +111,16 @@ fn one_of_five_thousand_answers_changes_without_a_look_at_the_others() {
         .diagnostics()
         .reading_stats();
     weigh(&s, ids[0], 8);
+    let probes = || {
+        worth_query_ops::OpsHome::new(&home)
+            .memo_stats()
+            .unwrap()
+            .lookup_probes
+    };
+    let initial = probes();
     assert_eq!(ask(&s, &asked), Answered(0));
+    let used = probes() - initial;
+    assert!(used <= 6, "one changed child took {used} memo lookups");
     assert_eq!(ran.take(), [2_500]);
     let after = worth_query_ops::OpsHome::new(&home)
         .diagnostics()

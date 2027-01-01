@@ -16,8 +16,8 @@ error[E0616]: field `0` of struct `AnswerRef` is private
 10 |     reference.0 = row;
    |               ^ private field
 
-error[E0616]: field `row` of struct `CaseOutput` is private
-  --> tests/suite/ui/approval_evidence.rs:14:12
+error[E0616]: field `approval` of struct `Plan` is private
+  --> tests/suite/ui/approval_evidence.rs:14:10
    |
-14 |     output.row = row;
-   |            ^^^ private field
+14 |     plan.approval=None;
+   |          ^^^^^^^^ private field

@@ -71,10 +71,8 @@ pub struct ActionDecl {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct CaseDecl {
-    producer: std::any::TypeId,
-    name: &'static str,
-    version: u16,
-    reads: &'static [crate::decl::Read],
+    output: &'static [FieldDecl],
+    producer: &'static crate::decl::ProducerDecl,
     subject_name: &'static str,
     subject_table: worth_id::TableId,
 }
@@ -169,16 +167,17 @@ impl ActionDecl {
     }
 
     /// Require a fresh evaluation of this case for each attempt.
-    pub const fn quorum<C: WorthApprovalCase>(self, quorum: QuorumExpr) -> Self {
-        assert!(!C::READS.is_empty(), "an approval case declares its reads");
+    pub const fn quorum<Q: crate::decl::QuestionSpec<Output: crate::row::WorthRow>>(
+        self,
+        quorum: QuorumExpr,
+        subject: crate::decl::EntityDecl,
+    ) -> Self {
         Self {
             case: Some(CaseDecl {
-                producer: std::any::TypeId::of::<C>(),
-                name: C::NAME,
-                version: C::VERSION,
-                reads: C::READS,
-                subject_name: <C::Subject as crate::decl::WorthEntity>::ENTITY.name(),
-                subject_table: <C::Subject as crate::decl::WorthEntity>::ENTITY.table(),
+                output: <Q::Output as crate::row::WorthRow>::FIELDS,
+                producer: &Q::PRODUCER,
+                subject_name: subject.name(),
+                subject_table: subject.table(),
             }),
             ..self.branch_quorum(quorum)
         }
@@ -191,15 +190,11 @@ impl ActionDecl {
         }
     }
 
-    pub fn approval_case(&self) -> Option<(std::any::TypeId, crate::decl::ProducerDecl)> {
-        let case = self.case?;
-        let producer = crate::decl::ProducerDecl::new::<Vec<Option<worth_value::Value>>>(
-            case.name,
-            case.version,
-        )
-        .reads(case.reads)
-        .require_fresh_occurrence();
-        Some((case.producer, producer))
+    pub fn review_fields(&self) -> &'static [FieldDecl] {
+        self.case.map_or(&[], |case| case.output)
+    }
+    pub fn reviewing(&self) -> Option<&'static crate::decl::ProducerDecl> {
+        self.case.map(|case| case.producer)
     }
 
     /// Allow an audited bypass of the declared quorum.
@@ -339,17 +334,6 @@ pub trait __EmptyAction {}
 pub trait WorthEmptyAction: WorthAction + crate::row::WorthRow + __EmptyAction {
     /// Construct the zero-field action value without fallible slot decoding.
     fn empty() -> Self;
-}
-
-/// A required, read-bound producer of a case row. Its canonical slots
-/// and issued answer references travel together through the host.
-// v2-guard: law-trait
-pub trait WorthApprovalCase: 'static {
-    type Subject: crate::decl::WorthEntity;
-    type Output: crate::decl::WorthEntity;
-    const NAME: &'static str;
-    const VERSION: u16;
-    const READS: &'static [crate::decl::Read];
 }
 
 /// This action includes the entire declared write set of A.

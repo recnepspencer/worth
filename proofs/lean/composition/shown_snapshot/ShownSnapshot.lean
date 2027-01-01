@@ -3,7 +3,7 @@ reviewed_before_head models Tx::decide_key (crates/worth-relational/src/keyed.rs
 and decide_write (crates/worth-relational/src/kernel/idempotency.rs). After authorization
 and retention checks, a receipt binds the reviewed request and survives movement.
 The head-first mutant loses the acknowledgement. reviewedVector is replayed
-through Session::act (with Session::plan_reviewed) in the Rust witnesses below.
+through Session::act (with Session::plan) in the Rust witnesses below.
 Receipt persistence, digest construction and concurrent sealing are outside this model.
 System guarantees: quiet_display_preserves_answers, unwoken_commit_leaves_producer,
 current_is_complete. A display with an accepted baseline polls after zero or
@@ -11,7 +11,7 @@ more drains. Held offers and failed reads never replace that baseline.
 Modeled Rust paths: crates/worth-home/src/live/release.rs Home::observes
 and crates/worth-home/src/live/posture.rs edge_visible, crates/worth-relational/src/naming/visibility.rs
 Record::disclosed_at, crates/worth-query-host/src/live/cursor.rs LiveCursor::poll
-and delivered, crates/worth-query-host/src/live/display.rs LiveDisplay::poll, withdrawn and accept.
+and delivered, crates/worth-query-host/src/live/display.rs DisplayFrames::poll, withdrawn and accept.
 Assumptions: canonical raw row order and aligned record slots. The hidden
 set summarizes placement decisions, including absent owners.
 Live group members are expanded, and row fields are readable or absent.

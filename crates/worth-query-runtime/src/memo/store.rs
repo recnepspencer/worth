@@ -32,6 +32,8 @@ pub struct MemoStats {
     /// Reusable producers elected to run, including unsuccessful attempts.
     pub misses: u64,
     pub evictions: u64,
+    /// Resident graph lookups, including unsuccessful probes.
+    pub lookup_probes: u64,
 }
 
 /// The resident entries, by key and by last use, and the flights under way.

@@ -73,6 +73,8 @@ fn native_declaration_errors_are_single_and_named() {
         let footer = format!(
             "error: could not compile `native-ui` (bin \"{bin}\") due to 1 previous error\n"
         );
+        // Rustc uses native paths. Snapshots are repository-relative with
+        // forward slashes and Git may check them out with CRLF on Windows.
         let actual = stderr
             .strip_suffix(&footer)
             .unwrap_or_else(|| panic!("{stderr}"))

@@ -531,7 +531,7 @@ module RewindableDedupe {
 //   (`Intakes::intake` in crates/worth-jobs/src/staging.rs).
 // - NoForkHeadFence: the intake commit runs only at the intake's fork head,
 //   read before the intake is found unmoved, so a retry after a crash never
-//   writes it again (`Intakes::at_fork_head`; `Session::act` with `Session::plan_reviewed`).
+//   writes it again (`Intakes::at_fork_head`; `Session::act` with `Session::plan`).
 // - UnrecordedLand: `Intakes::land` refuses an intake its record does not
 //   name.
 // Environment: the intake commit and the record commit each decide the

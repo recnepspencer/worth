@@ -8,9 +8,7 @@ use worth_query_decl::lowering::{
     WorthNamingScheme, WorthReach, WorthReferenceGate, WorthRelation, WorthSettledRow,
 };
 use worth_query_decl::EntityRef;
-use worth_query_runtime::{
-    BrokenPick, Error, NeighborBatch, Picked, RawSettledPage, RuntimeReadOps,
-};
+use worth_query_runtime::{BrokenPick, Error, NeighborBatch, Picked, RuntimeReadOps};
 use worth_relational::{
     EdgeDirection, EntityLineage, EntityName, NameSelection, ResolvedName, WalkLimit,
 };
@@ -40,6 +38,7 @@ macro_rules! impl_pin_read_ops {
         impl<P> RuntimeReadOps<P> for $ty {
             type Snapshot = ReadHead<P>;
             type Disclosed<E> = DisclosedEntity<E>;
+            type Page<R: WorthSettledRow> = crate::SettledPage<R>;
             type Walk<E> = Walk<E>;
             type RowChange = RowChange;
             type EdgeChange = EdgeChange;
@@ -197,12 +196,11 @@ macro_rules! impl_pin_read_ops {
             fn runtime_settled<I: WorthIndex<On: WorthSettledRow>>(
                 &self,
                 probe: &RawIndexProbe,
-            ) -> Result<RawSettledPage<I::On, Self::Disclosed<I::On>>, Error>
+            ) -> Result<Self::Page<I::On>, Error>
             where
                 P: Declares<Index, I>,
             {
-                let page = $pin(self).settled::<I>(probe)?;
-                Ok((page.rows, page.gaps))
+                $pin(self).settled::<I>(probe)
             }
             fn runtime_diff_from(
                 &self,

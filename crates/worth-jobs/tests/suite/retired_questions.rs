@@ -284,8 +284,8 @@ impl World {
             .provide_from(worth_jobs::JobDispatcher::open)
             .bind_recipe::<Scale>(Scale::evaluate)
             .bind_recipe::<Weight>(|r, subject| match r.ask::<Scale>(subject)? {
-                worth_query_decl::Answer::Answered(value) => Ok(value),
-                worth_query_decl::Answer::Declined(never) => match never {},
+                worth_query_decl::Reply::Answered(value) => Ok(value),
+                worth_query_decl::Reply::Declined(never) => match never {},
             })
             .bind_recipe::<Load>(Load::evaluate)
             .bind_recipe::<Gate>(Gate::evaluate)

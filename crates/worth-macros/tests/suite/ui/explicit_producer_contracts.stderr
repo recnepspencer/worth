@@ -15,9 +15,3 @@ error: declare output = Type for a scalar producer or recipe
   |
 9 | struct Estimate;
   |        ^^^^^^^^
-
-error: an approval case requires `output`
-  --> tests/suite/ui/explicit_producer_contracts.rs:13:8
-   |
-13 | struct Review;
-   |        ^^^^^^

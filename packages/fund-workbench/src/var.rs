@@ -1,5 +1,4 @@
 //! The calibrated two-factor mandate given to the external risk worker.
-use crate::settlement::risk_stop;
 use crate::{
     verify_var_result, AdmissionError, Book, BookExposure, CovarianceMatrix, ExposureVector,
     FundProgram, MathError, RiskRefusal, VarInput, VarScenarioSlice, VarSpec, VarSummary,
@@ -84,14 +83,11 @@ pub fn var_question(
 ) -> Result<Mandate, Demanded<RiskRefusal>> {
     let missing = Refused(RiskRefusal::Missing);
     let scenario = r.at(*id);
-    let book = scenario.book().map_err(risk_stop)?.reference();
+    let book = scenario.book()?.reference();
     let exposure = r
         .output::<BookExposure>(book)?
         .ok_or_else(|| missing.clone())?;
-    let source = scenario
-        .calibration()
-        .map_err(risk_stop)?
-        .ok_or_else(|| missing.clone())?;
+    let source = scenario.calibration()?.ok_or_else(|| missing.clone())?;
     let model = r
         .decode_blob(*id, Scenario::CALIBRATION, 256, |reader| {
             let mut bytes = Vec::new();
@@ -105,10 +101,10 @@ pub fn var_question(
         model,
         source,
         exposure: exposure.net_cents,
-        paths: scenario.paths().map_err(risk_stop)?,
-        buckets: scenario.buckets().map_err(risk_stop)?,
-        horizon: scenario.horizon().map_err(risk_stop)?,
-        seed: scenario.seed().map_err(risk_stop)?,
+        paths: scenario.paths()?,
+        buckets: scenario.buckets()?,
+        horizon: scenario.horizon()?,
+        seed: scenario.seed()?,
     };
     q.input().map_err(|_| Refused(RiskRefusal::Invalid))?;
     Ok(q)

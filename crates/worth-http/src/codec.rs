@@ -1,9 +1,10 @@
 mod action;
 use crate::{entity_id::id, framing::Head, Error};
 pub(crate) use action::ActionShape;
-pub(crate) use action::{decode_action, decode_field_value};
-pub use action::{OutputField, WireOutput};
+pub(crate) use action::{decode_action, decode_field_value, encode_row};
+pub use action::{serialize_output, OutputField, WireOutput};
 use serde::de::DeserializeOwned;
+pub use serde_json::Value as OutputJson;
 use serde_json::{json, Value as Json};
 
 use worth_query_decl::lowering::{FieldType, PageSpec, Value, ValueKind, WorthAction, WorthRow};
@@ -141,8 +142,8 @@ impl Scalar {
     fn encode(self, value: &Value) -> Result<Json, Error> {
         match (self, value) {
             (Self::Bool, Value::Bool(v)) => Ok(json!(v)),
-            (Self::Signed, Value::Int(v)) => Ok(json!(v)),
-            (Self::Unsigned, Value::UInt(v)) => Ok(json!(v)),
+            (Self::I32 | Self::Signed, Value::Int(v)) => Ok(json!(v)),
+            (Self::U32 | Self::Unsigned, Value::UInt(v)) => Ok(json!(v)),
             (Self::Text, Value::Text(v)) => Ok(json!(v.as_ref())),
             (Self::Entity, Value::Entity(v)) => Ok(json!(id(*v))),
             (Self::Timestamp, Value::Timestamp(v)) => Ok(json!(v.unix_micros())),
@@ -252,6 +253,7 @@ pub(crate) fn page<Q: PageSpec>(rows: &[DisclosedEntity<Q::From>]) -> Result<Jso
 pub(crate) enum Change {
     Page(Json, Option<Vec<Json>>, Option<worth_query_host::Cursor>),
     Pending,
+    Retry,
     Quiet,
 }
 
@@ -341,3 +343,25 @@ pub(crate) fn groups<P, Q: PageSpec, K: FieldType + Ord + Clone>(
 }
 
 pub(crate) const QUORUM_VERBS: [&str; 3] = ["plan", "approve", "execute"];
+pub(crate) fn native_projection<Q: WorthRow, R: WorthRow>() -> Result<Projection, Unsupported> {
+    let describe = |f: &FieldDecl| {
+        Ok((
+            f.wire_name(),
+            Scalar::of_field(f).ok_or(Unsupported::Shape(f.wire_name()))?,
+        ))
+    };
+    Ok(Projection::Page(PageShape {
+        nullable: Q::FIELDS
+            .iter()
+            .filter(|field| field.shape().is_optional())
+            .map(FieldDecl::wire_name)
+            .collect(),
+        params: Q::FIELDS.iter().map(describe).collect::<Result<_, _>>()?,
+        entity: R::ROW_NAME,
+        fields: R::FIELDS
+            .iter()
+            .filter(|f| action::disclosed(f))
+            .map(describe)
+            .collect::<Result<_, _>>()?,
+    }))
+}

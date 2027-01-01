@@ -90,6 +90,7 @@ impl Subscription {
             footprint.as_deref(),
         );
         interest.footprint = footprint;
+        live.narrowed = live.narrowed.wrapping_add(1);
         Ok(())
     }
 }
