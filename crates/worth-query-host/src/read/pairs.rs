@@ -9,7 +9,7 @@ use worth_query_decl::WorthBinaryValue;
 use worth_relational::{PageRoutes, ReadView};
 use worth_value::Value;
 
-use super::coverage::{corrupt, coverage, Gap};
+use super::coverage::{corrupt, coverage_for, Gap};
 use super::SettledPage;
 use crate::disclose::{disclose_fields, disclose_rows, Slots};
 use crate::Error;
@@ -160,11 +160,10 @@ impl PairsOf {
             routes.posting(aspect, id);
             ids.extend(named(aspect)?);
         }
-        for &side in self.sides() {
-            for undecided in named(by.gap(side))? {
-                ids.remove(&undecided);
-            }
-        }
+        let ends = self.sides().iter().map(|&side| (by.table(), side, id));
+        let gaps = coverage_for(view, lowered, ends, routes, |row| {
+            ids.remove(&row);
+        })?;
         let ids: Vec<_> = ids.into_iter().collect();
         let mut rows = Vec::new();
         for (row, slots) in disclose_rows(view, lowered.layout(by.table())?, &ids)? {
@@ -173,7 +172,6 @@ impl PairsOf {
                 rows.push((row.entity(), slots));
             }
         }
-        let gaps = coverage(view, lowered, (by.table(), self.sides(), id), routes)?;
         Ok((rows, gaps))
     }
 
@@ -209,14 +207,20 @@ impl PairsOf {
                 selected.insert(row.entity(), (area, grown(area, clearance)));
             }
         }
-        let ids = view.settled_pairs_in(by.sides(), by.gap(0), &selected, routes)?;
-        let rows = disclose_rows(view, lowered.layout(by.table())?, &ids)?;
+        let mut ids = view.pair_candidates_in(by.sides(), &selected, routes)?;
         let ends = selected
             .keys()
             .flat_map(|&id| [(by.table(), 0, id), (by.table(), 1, id)]);
         let upstream = super::settled::partitioned(lowered, end.index(), probe)?
             .map(|(by, side, key)| (by.table(), side, key));
-        let gaps = super::coverage::coverage_for(view, lowered, ends.chain(upstream), routes)?;
+        let gaps = coverage_for(view, lowered, ends.chain(upstream), routes, |row| {
+            ids.remove(&row);
+        })?;
+        let ids: Vec<_> = ids.into_iter().collect();
+        for &id in &ids {
+            routes.row(id);
+        }
+        let rows = disclose_rows(view, lowered.layout(by.table())?, &ids)?;
         Ok((
             rows.into_iter().map(|(r, s)| (r.entity(), s)).collect(),
             gaps,

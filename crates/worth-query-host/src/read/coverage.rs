@@ -52,27 +52,14 @@ struct Search<'a> {
     below: BTreeMap<(TableId, EntityId), BTreeSet<Vec<u8>>>,
 }
 
-/// Every visible gap that could hide a row of `table` naming `key` on one of
-/// `sides`, in producer and key order.
-pub(super) fn coverage(
-    view: &ReadView,
-    lowered: &Lowered,
-    (table, sides, key): (TableId, &[usize], EntityId),
-    routes: &mut PageRoutes,
-) -> Result<Vec<Gap>, Error> {
-    coverage_for(
-        view,
-        lowered,
-        sides.iter().map(|&side| (table, side, key)),
-        routes,
-    )
-}
-
+/// Visit each root gap posting before checking its disclosed name. A pair
+/// query must exclude even a gap whose reason cannot be disclosed.
 pub(super) fn coverage_for(
     view: &ReadView,
     lowered: &Lowered,
     ends: impl Iterator<Item = (TableId, usize, EntityId)>,
     routes: &mut PageRoutes,
+    mut on_gap: impl FnMut(EntityId),
 ) -> Result<Vec<Gap>, Error> {
     let asked = ends.map(|(table, side, key)| Asked {
         table,
@@ -82,15 +69,20 @@ pub(super) fn coverage_for(
         view,
         lowered,
         routes,
-        asked: asked.collect(),
+        asked: Vec::new(),
         seen: BTreeSet::new(),
         followed: BTreeSet::new(),
         gaps: BTreeMap::new(),
         below: BTreeMap::new(),
     };
+    for next in asked {
+        if search.seen.insert(next.clone()) {
+            search.answer(&next, &mut on_gap)?;
+        }
+    }
     while let Some(next) = search.asked.pop() {
         if search.seen.insert(next.clone()) {
-            search.answer(&next)?;
+            search.answer(&next, &mut |_| {})?;
         }
     }
     search.ancestors()?;
@@ -108,7 +100,7 @@ impl Search<'_> {
         Ok(Some(*id))
     }
 
-    fn answer(&mut self, asked: &Asked) -> Result<(), Error> {
+    fn answer(&mut self, asked: &Asked, on_gap: &mut dyn FnMut(EntityId)) -> Result<(), Error> {
         let lowered = self.lowered;
         let (Some(by), Some((&side, &key))) =
             (lowered.settling(asked.table), asked.sides.first_key_value())
@@ -118,6 +110,7 @@ impl Search<'_> {
         self.routes.posting(by.gap(side), key);
         let value = Value::Entity(key);
         for row in self.view.ordered(by.gap(side), 0, value.clone()..=value)? {
+            on_gap(row);
             if self.names(by, row, asked)? {
                 self.follow(by.table(), row)?;
             }
