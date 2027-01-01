@@ -237,6 +237,14 @@ impl ProducerDecl {
         self.emitted_rows().map(|(name, _, _)| name)
     }
 
+    /// Whether settlement writes `relation` for this producer, either as an
+    /// explicit emission or as the link bound to a field of an emitted row.
+    pub fn emits_relation(&self, relation: &str) -> bool {
+        self.emitted_rows().any(|(name, fields, _)| {
+            name == relation || fields.iter().any(|f| f.linked_relation() == Some(relation))
+        })
+    }
+
     pub(crate) fn emitted_rows(
         &self,
     ) -> impl Iterator<Item = (&'static str, &'static [FieldDecl], u16)> {

@@ -2,6 +2,7 @@
 //! stage zero needs both that output and its materialized spatial posting.
 
 mod admission;
+mod bound_links;
 pub(super) mod cascade;
 mod reads;
 mod recovery;
