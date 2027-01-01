@@ -144,9 +144,10 @@ impl Live {
         home: &Home,
         branch: BranchId,
         roots: (&DbRoot, &DbRoot),
-        changes: &[RowChange],
+        touched: &Touched<'_>,
         at: Option<Timestamp>,
     ) -> Matches {
+        let changes = touched.rows.as_deref().unwrap_or_default();
         let mut hits = Matches::default();
         let Some(routes) = self.ranges.get(&branch) else {
             return hits;
@@ -188,7 +189,7 @@ impl Live {
                     let postures = alike.iter().map(|&(&(_, _, held), tree)| (held, tree));
                     let postures: Vec<_> = postures.collect();
                     let audience = at.map(|at| reader.on(branch, at));
-                    hits.route(home, roots, audience, (source, &postures), &rows, changes);
+                    hits.route(home, roots, audience, (source, &postures), &rows, touched);
                 }
             }
         }
@@ -206,7 +207,7 @@ impl Matches {
         audience: Option<Audience>,
         (source, postures): (SelectorSource, &[(AuthorityPosture, &Tree)]),
         rows: &ChangedRows,
-        changes: &[RowChange],
+        touched: &Touched<'_>,
     ) {
         let policy = home.shared.schema.policy();
         let mut uncertain = Vec::new();
@@ -226,8 +227,7 @@ impl Matches {
                     if posture != posture_of(roots.1, policy, audience, old)? {
                         return Ok(None);
                     }
-                    let touched = Touched::from_changes(&home.shared.schema, Some(branch), changes);
-                    if home.sees_any(audience, roots, &touched)? != super::Impact::Hidden {
+                    if home.sees_any(audience, roots, touched)? != super::Impact::Hidden {
                         return Ok(None);
                     }
                 }

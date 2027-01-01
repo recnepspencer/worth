@@ -60,7 +60,7 @@ impl Preview {
                 std::collections::btree_map::Entry::Vacant(entry) => {
                     let sides = [old.rows(), staged.rows()];
                     let mut changes = crate::commit::diff_rows(old.rows(), staged.rows())?;
-                    let moved = staged.schema().regrounded(&changes, sides)?;
+                    let (moved, _) = staged.schema().regrounded(&changes, sides)?;
                     changes.extend(moved);
                     let changed = Arc::new(recorded::changed(&changes, staged.rows())?);
                     (entry.insert(changed).clone(), true)

@@ -431,33 +431,26 @@ impl Branch {
                 }
             }
         }
+        let mut crossed = Vec::new();
         for crossing in areas {
-            let seed = ImpactSeed::Region(self.source, crossing.clone());
-            let impact = self
-                .graph
-                .impact(
-                    &[seed],
-                    CausalBudget {
-                        max_depth: 1,
-                        max_nodes: self.nodes.len(),
-                    },
-                )
+            self.graph
+                .region_readers(self.source, &crossing, |id, ordinal| {
+                    crossed.push((id, ordinal))
+                })
                 .map_err(signal)?;
-            for (_, id) in impact.readers {
+            for (id, ordinal) in crossed.drain(..) {
                 let held = self
                     .graph
                     .peek(id)
                     .map_err(signal)?
                     .ok_or(Error::Poisoned)?;
-                let indices: Vec<_> = held
-                    .1
-                    .iter()
-                    .filter_map(|(i, r)| crossing.crosses(r).then_some(*i))
-                    .collect();
+                // Both link and hydration record the distinct point keys first.
+                let region = ordinal.checked_sub(held.0.len()).ok_or(Error::Poisoned)?;
+                let &(index, _) = held.1.get(region).ok_or(Error::Poisoned)?;
                 let id = self.owners.get(&id).copied().unwrap_or(id);
                 let node = self.nodes.get_mut(&id).ok_or(Error::Poisoned)?;
-                if node.tracked.is_some() && !indices.is_empty() {
-                    node.cross(self.position, &indices);
+                if node.tracked.is_some() {
+                    node.cross(self.position, &[index]);
                     marked.insert(id);
                 }
             }

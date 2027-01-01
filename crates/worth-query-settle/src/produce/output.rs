@@ -126,7 +126,8 @@ impl SettlementBindings {
             producer: name,
             field: None,
         })
-        .with_version(decl.version());
+        .with_version(decl.version())
+        .with_refusal_text(registration.say);
         for (_, input) in linked {
             derived = derived.linked_input(input);
         }

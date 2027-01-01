@@ -4617,7 +4617,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   tag and a subject in those rows can reach `ErrorSpec::gate_reason` and
   `ErrorSpec::gate_subject`. HTTP uses `gate_reason` and `gate_subject`,
   with the usual URL-safe base64 entity id. An untagged refusal reaches
-  HTTP as `404 NOT_FOUND`. Hidden-only failures give the ordinary read
+  HTTP as `404 NOT_AVAILABLE`. Hidden-only failures give the ordinary read
   denial in process and over HTTP, without a gate id, reason or subject.
   Pick tags that every caller may see. Never select distinct tags based
   on a hidden value, identity or row's existence.

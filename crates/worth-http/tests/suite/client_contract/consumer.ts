@@ -82,7 +82,7 @@ async function media() {
   };
   const missing = await media_file.download(send);
   if (missing.ok || missing.error !== 'problem' || missing.problem.status !== 404 ||
-      missing.problem.code !== 'NOT_FOUND') throw Error('missing');
+      missing.problem.code !== 'NOT_AVAILABLE') throw Error('missing');
   const answer = live_flags.decode(JSON.stringify({Answer: missing.problem}));
   if (answer.ok || answer.error !== 'problem' || answer.problem.status !== 404) throw Error('answer');
   const bytes = Uint8Array.of(0, 255, 13, 10, 128);

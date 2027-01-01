@@ -172,6 +172,14 @@ impl World {
 #[test]
 fn a_hidden_refusal_says_nothing() {
     let worlds = [5, 6, LIMIT + 1].map(world);
+    let missing = Error::not_found_entity(worlds[0].casting.id());
+    let withheld = Error::from(worth_query_decl::Error::Withheld { field: "cost" });
+    let expected = (Error::NOT_AVAILABLE, None);
+    assert_eq!(missing.external_refusal(), expected);
+    assert_eq!(withheld.external_refusal(), expected);
+    for world in &worlds {
+        assert_eq!(world.shrink(&world.caster).external_refusal(), expected);
+    }
     let told = worlds.each_ref().map(World::told);
     assert!(told[0].contains("Withheld"), "{}", told[0]);
     for told in &told[1..] {
@@ -199,6 +207,12 @@ fn a_hidden_refusal_says_nothing() {
             evidence
         );
         assert!(refused.producer_refusal_checked::<Label>().is_none());
+        let (spec, declared) = refused.external_refusal();
+        assert_eq!(spec.code, "HOST_PRODUCER_REFUSED");
+        assert_eq!(
+            declared,
+            Some(("mill.quote", evidence.to_string().as_str()))
+        );
         assert_eq!(world.buyer.pin().unwrap().commit(), head);
     }
 }

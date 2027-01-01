@@ -386,7 +386,9 @@ impl Cohort {
                         Refused::Producer { fault, .. } => {
                             let declared = tx.schema.producer(author.output);
                             let (_, decl) = declared.ok_or(Error::Corrupt("missing writer"))?;
-                            decl.failed(author.subject, fault)
+                            let bound = tx.previewer.is_some()
+                                || tx.authority.account_principal().is_some();
+                            decl.failed(author.subject, fault, bound)
                         }
                     })
                 }

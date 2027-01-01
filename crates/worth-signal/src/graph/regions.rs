@@ -214,15 +214,18 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         Ok(entered)
     }
 
-    /// The direct readers of a region of `source` that `change` crosses.
-    pub(super) fn region_readers(
+    /// Each region dependency crossed by `change`, with its ordinal
+    /// among all the reader's dependencies, including point reads.
+    pub fn region_readers(
         &self,
         source: SourceId,
         change: &Crossing<G>,
-        mut each: impl FnMut(usize),
+        mut each: impl FnMut(NodeId, usize),
     ) -> Result<(), Error> {
         let state = self.source_state(source.index())?;
-        let Ok(_) = state.regions.crossed(change, |(node, _), _| each(*node));
+        let Ok(_) = state.regions.crossed(change, |&(node, ordinal), _| {
+            each(self.id(node), worth_id::u32_to_usize(ordinal));
+        });
         Ok(())
     }
 }

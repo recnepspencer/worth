@@ -72,7 +72,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                     node.index()
                 }
                 ImpactSeed::Region(source, change) => {
-                    self.region_readers(*source, change, &mut add)?;
+                    self.region_readers(*source, change, |id, _| add(id.index()))?;
                     continue;
                 }
                 ImpactSeed::Row(source, key) => {

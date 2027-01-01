@@ -125,6 +125,22 @@ every_variant! {
 }
 
 #[test]
+fn external_refusals_keep_input_detail_and_hide_undisclosed_evidence() {
+    let input = AnswerRefusal::new("survey", &TestReason(true)).unwrap();
+    let input = error_from_inner(ErrorInner::AnswerRefused(Box::new(input)));
+    assert_eq!(
+        input.external_refusal(),
+        (input.spec(), Some(("survey", "r")))
+    );
+    let hidden = Error::invariant_violation("private.rate", "rate was 120");
+    let withheld = Error::from(worth_query_decl::Error::Withheld { field: "salary" });
+    let absent = Error::not_found_entity(SUBJECT);
+    for refusal in [hidden, withheld, absent, Error::release_unavailable()] {
+        assert_eq!(refusal.external_refusal(), (Error::NOT_AVAILABLE, None));
+    }
+}
+
+#[test]
 fn every_safe_code_of_the_front_door_is_ruled_on() {
     let samples = every_variant();
     let safe: BTreeSet<&str> = samples

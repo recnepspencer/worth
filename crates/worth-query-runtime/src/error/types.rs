@@ -202,6 +202,10 @@ impl RefusedProducer {
         Self(refused)
     }
 
+    pub(super) fn shown(&self) -> Option<&str> {
+        self.0.shown.as_deref()
+    }
+
     pub fn producer(&self) -> &'static str {
         self.0.label.producer
     }
@@ -239,6 +243,10 @@ impl AnswerRefusal {
     }
 
     /// The answer entity whose check refused.
+    pub(super) fn shown(&self) -> &str {
+        &self.shown
+    }
+
     pub fn answer(&self) -> &'static str {
         self.answer
     }

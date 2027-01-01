@@ -7,12 +7,11 @@ use std::collections::BTreeSet;
 
 use worth_id::EntityId;
 
-use super::diff_scope::{affected_entities, cap_for, reached};
+use super::diff_scope::{cap_for, reached};
 use super::posture::relation_bound;
 use super::{ClassOwner, ReadView};
 use crate::rows::{
-    directory_key, settled_from, witness_list, RowChange, RowDiffed, RowKey, RowSpace, Scope,
-    SystemCluster,
+    directory_key, settled_from, witness_list, RowChange, RowKey, RowSpace, Scope, SystemCluster,
 };
 use crate::schema::{EdgeDirection, Schema};
 use crate::Error;
@@ -47,12 +46,13 @@ impl Schema {
 
     /// The rows that stand on both `sides` of a commit while a witness
     /// moved in `changes`, each told as a directory change that changes
-    /// nothing: who may read the row has to be judged again.
+    /// nothing: who may read the row has to be judged again. Return the
+    /// full reverse image too, including births and removals, for posture.
     pub fn regrounded(
         &self,
         changes: &[RowChange],
         [old, new]: [&RowSpace; 2],
-    ) -> Result<Vec<RowChange>, Error> {
+    ) -> Result<(Vec<RowChange>, BTreeSet<EntityId>), Error> {
         let moved = (changes.iter()).filter(|change| {
             change.key == directory_key(change.key.entity())
                 && change.before.is_some()
@@ -60,7 +60,7 @@ impl Schema {
         });
         let settled = self.settled_from(moved.map(|change| change.key.entity()), [old, new])?;
         let mut regrounded = Vec::new();
-        for row in settled {
+        for &row in &settled {
             let key = directory_key(row);
             if let (Some(before), Some(after)) = (old.get(&key)?, new.get(&key)?) {
                 regrounded.push(RowChange {
@@ -71,7 +71,7 @@ impl Schema {
                 });
             }
         }
-        Ok(regrounded)
+        Ok((regrounded, settled))
     }
 }
 
@@ -111,22 +111,6 @@ impl ReadView {
             .unwrap_or(self)
             .adjacent_many(route, sources, rows)
     }
-}
-
-/// [`affected_entities`], with the rows settled from them.
-pub(super) fn affected_rows(
-    view: &ReadView,
-    from: &ReadView,
-    rows: &[RowDiffed],
-    same_filter: bool,
-) -> Result<Option<BTreeSet<EntityId>>, Error> {
-    let Some(mut affected) = affected_entities(view, from, rows, same_filter)? else {
-        return Ok(None);
-    };
-    let settled =
-        (view.schema).settled_from(affected.iter().copied(), [from.rows(), view.rows()])?;
-    affected.extend(settled);
-    Ok(Some(affected))
 }
 
 /// `keys` with the placement of every settled row whose readers their

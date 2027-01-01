@@ -121,7 +121,7 @@ fn transcript(hidden: bool) -> Test<Vec<Vec<u8>>> {
     let text = std::str::from_utf8(&refusal)?;
     assert!(
         text.contains("application/problem+json")
-            && text.contains("NOT_FOUND")
+            && text.contains("NOT_AVAILABLE")
             && !text.contains("hidden")
     );
     bytes.push(refusal);

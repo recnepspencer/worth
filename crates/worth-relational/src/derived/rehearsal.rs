@@ -108,12 +108,13 @@ fn held(row: &Option<Atom>) -> Option<&StoredCell> {
 impl Offer {
     fn new(prior: Arc<Rehearsed>, now: &RowSpace) -> Result<Self, Error> {
         let mut differing = PTree::new(HeapNodeStore::new());
-        for row in prior.rows.diff(now)?.0 {
-            if held(&row.before) != held(&row.after) {
+        prior.rows.diff(now, |row| {
+            if held(&row.before) != row.after.as_ref() {
                 let Ok(next) = differing.insert(row.key, ());
                 differing = next;
             }
-        }
+            Ok(())
+        })?;
         let moved = Moved::new(&prior, &differing, now)?;
         Ok(Self {
             prior,

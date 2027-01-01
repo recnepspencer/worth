@@ -119,6 +119,7 @@ every_variant! {
         version: 1,
         subject: entity(),
         refusal: worth_relational::Refusal::encode(&7u64).unwrap(),
+        shown: None,
     })),
     Error::ProducerDefect { .. } => Error::ProducerDefect {
         label: worth_relational::ProducerLabel { producer: "bank.hold", field: None },

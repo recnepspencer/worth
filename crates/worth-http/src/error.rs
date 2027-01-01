@@ -126,13 +126,8 @@ impl Error {
     pub(crate) fn problem(&self) -> (StatusCode, Value) {
         use host::RefusalKind::*;
         let mut gate_reason = None;
+        let mut domain = None;
         let (status, code, kind, retryable, hint) = match self {
-            Self::Host(error) if error.code() == "HOST_RELEASE_UNAVAILABLE" => {
-                return (
-                    StatusCode::FORBIDDEN,
-                    json!({"code":"RELEASE_UNAVAILABLE","status":403}),
-                );
-            }
             Self::InvalidPage => (
                 400,
                 "INVALID_PAGE",
@@ -147,11 +142,13 @@ impl Error {
                 false,
                 "Use the next cursor from this query and a limit from 1 to 1000.",
             ),
-            Self::Host(error) => {
-                let spec = error.spec();
-                if !spec.s8_oracle_safe {
-                    return Self::Missing.problem();
-                }
+            Self::Host(_) | Self::Missing => {
+                let (spec, shown) = if let Self::Host(error) = self {
+                    error.external_refusal()
+                } else {
+                    (host::Error::NOT_AVAILABLE, None)
+                };
+                domain = shown;
                 gate_reason = spec.gate_reason.map(|reason| (reason, spec.gate_subject));
                 (
                     spec.http_status,
@@ -161,13 +158,6 @@ impl Error {
                     spec.fix_hint,
                 )
             }
-            Self::Missing => (
-                404,
-                "NOT_FOUND",
-                NotFound,
-                false,
-                "Check the resource and its visibility.",
-            ),
             Self::Invalid => (
                 400,
                 "INVALID_REQUEST",
@@ -257,6 +247,10 @@ impl Error {
             if let Some(id) = subject {
                 fields.insert("gate_subject".into(), Value::from(crate::entity_id::id(id)));
             }
+        }
+        if let (Some((name, say)), Some(fields)) = (domain, body.as_object_mut()) {
+            fields.insert("refusal".into(), Value::from(name));
+            fields.insert("say".into(), Value::from(say));
         }
         (status, body)
     }

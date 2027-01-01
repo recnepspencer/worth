@@ -24,7 +24,8 @@ where
     let mut found = Vec::new();
     let entered = before
         .diff(after, |key, old, new| {
-            found.push((*key, old.copied(), new.copied()))
+            found.push((*key, old.copied(), new.copied()));
+            Ok(())
         })
         .expect("diff");
     (found, entered)
@@ -82,6 +83,20 @@ fn a_diff_reports_exactly_the_changed_entries_in_key_order() {
             "a clone shares its root"
         );
     }
+}
+
+#[test]
+fn a_refused_diff_stops_before_visiting_another_key() {
+    use crate::paged_store::Fault;
+    let empty = Paged::<u64, u64, Count>::new(PageStore::default());
+    let after = empty.edit_batch((0..100).map(|k| Edit::Put(k, k))).unwrap();
+    let mut visited = Vec::new();
+    let result = empty.diff(&after, |key, _, _| {
+        visited.push(*key);
+        Err(Fault::Injected)
+    });
+    assert_eq!(result, Err(Fault::Injected));
+    assert_eq!(visited, [0]);
 }
 
 #[test]
@@ -203,7 +218,10 @@ fn scoped_diff_skips_unrelated_subtrees_across_different_tree_heights() {
                     .iter()
                     .any(|range| lo <= *range.end() && hi.is_none_or(|k| k >= range.start()))
             },
-            |key, _, _| found.push(*key),
+            |key, _, _| {
+                found.push(*key);
+                Ok(())
+            },
         );
         assert_eq!(found, [0, 47, 48, 49, 50, 51, 52, 19_999]);
         assert!(entered < changes(a, b).1 / 2);
