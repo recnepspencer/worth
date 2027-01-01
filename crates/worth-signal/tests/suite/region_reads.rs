@@ -41,6 +41,32 @@ fn impact_of_a_moved_row_names_the_readers_it_left_and_entered() {
 }
 
 #[test]
+fn crossed_regions_keep_their_dependency_ordinals_after_a_point_read() {
+    let mut plane = Plane::new();
+    let source = plane.source;
+    let reader = plane
+        .graph
+        .add(Signal::derive(move |reads| {
+            reads.row(source, &7)?;
+            reads.region(source, span(1, 0, 5))?;
+            reads.region(source, span(2, 0, 5))?;
+            reads.region(source, span(1, 2, 8))?;
+            Ok(0)
+        }))
+        .unwrap();
+    plane.graph.settle_eager(&serial()).unwrap();
+    let mut hits = Vec::new();
+    plane
+        .graph
+        .region_readers(source, &moved(None, Some((1, 3))), |id, at| {
+            hits.push((id, at));
+        })
+        .unwrap();
+    hits.sort_unstable();
+    assert_eq!(hits, [(reader, 1), (reader, 3)]);
+}
+
+#[test]
 fn a_region_that_held_nothing_runs_once_when_a_row_enters_it() {
     let mut plane = Plane::new();
     let reader = plane.watch(span(1, 0, 10));
