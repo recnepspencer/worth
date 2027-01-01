@@ -52,7 +52,8 @@ pub use kind::{
     Settled,
 };
 pub use listed::{
-    Contains, Declares, InlineIndexOf, InlineRelationOf, ListedIn, Listing, Member, PartAt, Place,
+    Contains, Declares, InlineEdit, InlineIndexOf, InlineRelationOf, ListedIn, Listing, Member,
+    PartAt, Place,
 };
 pub use parts::ProgramParts;
 pub use plan::QueryAccessPlan;

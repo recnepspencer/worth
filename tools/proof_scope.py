@@ -324,6 +324,13 @@ SHARED_EVAL_INPUTS = (
     "crates/worth-query-open/tests/suite/shared_inputs.rs",
     "crates/worth-query-open/tests/suite/shared_inputs/",
 )
+NATIVE_WRITE_INPUTS = (
+    "crates/worth-macros/src/edits.rs",
+    "crates/worth-macros/src/fields/authority.rs",
+    "crates/worth-query-decl/src/decl/action.rs",
+    "crates/worth-query-host/src/write/",
+)
+
 PLATFORM_RECORD_INPUTS = (
     "crates/worth-query-decl/src/decl/job.rs",
     "crates/worth-query-host/src/session/supply.rs",
@@ -765,7 +772,7 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
              if every_kernel or touches(changed, read) or ((ranked or split or references) and name == "relational")
              or (policy and name == "authz")
              or (name == "query_settle" and (producer_reads or touches(changed, FOLD_INPUTS)))
-             or (name == "query_host" and touches(changed, PLATFORM_RECORD_INPUTS))]
+             or (name == "query_host" and touches(changed, PLATFORM_RECORD_INPUTS + NATIVE_WRITE_INPUTS))]
     if "query_host" not in verus and touches(changed, FOLD_INPUTS):
         verus.append("query_host")
     if "relational" not in verus and touches(changed, FOLD_INPUTS):

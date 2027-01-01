@@ -54,7 +54,7 @@ mod write;
 pub use disclose::DisclosedEntity;
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, BookmarkOp, HistoryLine, HistoryStep};
-pub use home::{ApprovalProposal, ApprovalReadiness, GovernanceTx, Home, Precondition};
+pub use home::{ApprovalProposal, ApprovalReadiness, GovernanceTx, Home, Precondition, Role};
 pub use live::{
     Accepted, Aggregate, CommitWatch, DisplayChange, DisplayFrame, FieldPatch, Foldable, Frame,
     GroupDelta, Live, LiveDelivery, LiveDisplay, LiveGroup, LiveStreamController, Offer, Pace,
@@ -76,9 +76,9 @@ pub use worth_query_decl::__macro::{
     host_producer as producer, host_recipe as recipe, host_transition as transition,
 };
 pub use write::{
-    action_intent, Acted, ActionPlan, Asked, Committed, Draft, EditStage, EditView,
-    InstalledAction, InstalledTransition, PreparedPreview, Run, RunKey, ScheduledAction,
-    StagedPreview,
+    action_intent, Acted, ActionPlan, Asked, Batch, Committed, Draft, EditStage, EditView,
+    InstalledAction, InstalledTransition, PreparedPreview, RowCursor, Run, RunKey, ScheduledAction,
+    StagedPreview, Tx,
 };
 
 // Curated opaque error & runtime vocabulary (ZERO raw internal engine errors,

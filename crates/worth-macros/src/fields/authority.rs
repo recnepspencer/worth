@@ -48,9 +48,13 @@ pub(super) fn emit(
     if let Some(entry) = initial {
         let expr = entry.expr()?;
         let span = entry.span();
-        decl_calls.extend(quote_spanned! {span=>
+        if matches!(expr,syn::Expr::Path(p) if p.path.is_ident("actor")) {
+            decl_calls.extend(quote_spanned! {span=> .initial_actor() });
+        } else {
+            decl_calls.extend(quote_spanned! {span=>
             .initial(|| <#field_ty as ::worth_query_decl::lowering::FieldType>::write_slot(#expr))
         });
+        }
     }
     let writable_impls = if !can_write {
         TokenStream::new()

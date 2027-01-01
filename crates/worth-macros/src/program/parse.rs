@@ -70,7 +70,7 @@ impl Program {
             face_of: None,
             span,
         };
-        let mut seen_declare = false;
+        let mut seen_declare = std::collections::BTreeSet::new();
         let mut seen_imports = false;
         let mut seen_resources = false;
         let mut seen_types = std::collections::BTreeSet::new();
@@ -139,11 +139,11 @@ impl Program {
                     }
                     program.imports = types;
                 }
-                "declare" => {
-                    if seen_declare {
+                "declare" | "records" | "effects" | "actions" => {
+                    if !seen_declare.insert(name.clone()) {
                         return Err(repeated());
                     }
-                    seen_declare = true;
+
                     let content;
                     bracketed!(content in input);
                     let items = Punctuated::<DeclItem, Token![,]>::parse_terminated(&content)?;

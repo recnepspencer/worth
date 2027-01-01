@@ -149,6 +149,10 @@ pub trait InlineIndexOf<E: WorthEntity>: WorthIndex<On = E> {}
 // v2-guard: law-trait
 pub trait InlineRelationOf<E: WorthEntity>: WorthRelation<From = E> {}
 
+/// The edit occupies the listing of its declaring entity or relation.
+#[doc(hidden)]
+// v2-guard: law-trait
+pub trait InlineEdit<K, R> {}
 pub(super) mod sealed {
     use super::{
         Contains, Entity, Error, Index, InlineIndexOf, InlineRelationOf, ListedIn, Listing, Member,
@@ -163,6 +167,14 @@ pub(super) mod sealed {
     // v2-guard: law-trait
     pub trait OwnedListing<K, D> {}
 
+    impl<E, A: super::InlineEdit<Entity, E>, B> OwnedListing<crate::program::Action, A>
+        for Listing<Entity, E, B>
+    {
+    }
+    impl<R, A: super::InlineEdit<Relation, R>, B> OwnedListing<crate::program::Action, A>
+        for Listing<Relation, R, B>
+    {
+    }
     impl<K, D, B> OwnedListing<K, D> for Listing<K, D, B> {}
     impl<E: WorthEntity, I: InlineIndexOf<E>, B> OwnedListing<Index, I> for Listing<Entity, E, B> {}
     impl<E: WorthEntity, R: InlineRelationOf<E>, B> OwnedListing<Relation, R>

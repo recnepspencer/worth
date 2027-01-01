@@ -124,10 +124,13 @@ pub(super) fn new_entity(
     vis: &Visibility,
     fields: &[Field],
     attrs: &mut Attrs,
+    edited: bool,
 ) -> Result<TokenStream> {
-    if !fields.iter().any(|field| {
-        field.attrs.has("derived") || field.standing_for.is_some() || field.attrs.has("initial")
-    }) {
+    if !edited
+        && !fields.iter().any(|field| {
+            field.attrs.has("derived") || field.standing_for.is_some() || field.attrs.has("initial")
+        })
+    {
         if let Some(entry) = attrs.take("new")? {
             return Err(Error::new(
                 entry.span(),
@@ -147,7 +150,11 @@ pub(super) fn new_entity(
             );
         } else if let Ok(entry) = field.attrs.get("initial") {
             let expr = entry.expr()?;
-            values.push(quote!(#name: #expr));
+            if matches!(expr,syn::Expr::Path(p) if p.path.is_ident("actor")) {
+                values.push(quote!(#name: ::worth_query_decl::Principal::admitted(actor)));
+            } else {
+                values.push(quote!(#name: #expr));
+            }
         } else {
             members.push(quote!(#visibility #name: #ty));
             values.push(quote!(#name: self.#name));
@@ -156,10 +163,9 @@ pub(super) fn new_entity(
     Ok(quote! {
         /// The authored fields of a new row (omitting derived and `initial` fields).
         #vis struct #new { #(#members),* }
-        impl #new {
-            /// Build the row for insertion. The commit computes derived fields and
-            /// checks `initial` values for `written_by`-guarded fields.
-            #vis fn build(self) -> ::core::result::Result<#ident, ::worth_query_decl::Error> {
+        impl ::worth_query_decl::lowering::InsertRow for #new {
+            type Entity = #ident;
+            fn into_row(self,actor: ::worth_query_decl::EntityId) -> ::core::result::Result<#ident, ::worth_query_decl::Error> {
                 ::core::result::Result::Ok(#ident { #(#values),* })
             }
         }
@@ -230,4 +236,92 @@ pub(super) fn pending(
         quote!(::worth_query_decl::lowering::Emitted),
         quote!(.emitted(<#key as ::worth_query_decl::lowering::WorthKey>::KEY,#wide)),
     ))
+}
+
+/// `key(a,b)` uses the same nominal key codec for both insertion and lookup.
+pub(super) fn placement(
+    row: &Ident,
+    vis: &Visibility,
+    name: &str,
+    fields: &[Field],
+    attrs: &mut Attrs,
+) -> Result<(TokenStream, TokenStream)> {
+    let mut methods = TokenStream::new();
+    let mut items = TokenStream::new();
+    let scoped = attrs.has("placed_in") || attrs.has("keyed") || attrs.has("key");
+    let scope = match attrs.take("placed_in")? {
+        Some(e) => {
+            let scope = e.str()?;
+            if scope.is_empty() || attrs.has("disclosed_with") {
+                return Err(Error::new(
+                    e.span(),
+                    "placed_in requires a named scope on a disclosure root",
+                ));
+            }
+            methods.extend(quote!(fn placement_scope()->Option<::worth_query_decl::ScopeKey>{Some(::worth_query_decl::ScopeKey::named(#scope))}));
+            quote!(::worth_query_decl::ScopeKey::named(#scope))
+        }
+        None => quote!(::worth_query_decl::ScopeKey::DEFAULT),
+    };
+    if scoped {
+        items.extend(quote!(impl #row {#vis fn scope()->::worth_query_decl::ScopeKey{#scope}}));
+    }
+    if attrs.has("key")
+        && !attrs.has("owned_by")
+        && matches!(attrs.get("key")?.value, Value::List(_))
+    {
+        let key = attrs.required("key", "key")?;
+        if attrs.has("disclosed_with") || attrs.has("keyed") {
+            return Err(Error::new(
+                key.span(),
+                "key(..) requires a standalone row without another key",
+            ));
+        }
+        let keys = key.names()?;
+        let mut names = Vec::new();
+        let mut types = Vec::new();
+        for path in keys {
+            let i = position(fields, &path)?;
+            let field = fields
+                .get(usize::from(i))
+                .ok_or_else(|| Error::new(key.span(), "unknown key field"))?;
+            names.push(&field.ident);
+            types.push(&field.ty);
+        }
+        let ty = format_ident!("{row}Key");
+        let key_name = format!("{name}.key");
+        attrs.restore(Entry {
+            path: syn::parse_quote!(keyed),
+            value: Value::Path(ty.clone().into()),
+        });
+        let (args, parts) = match types.as_slice() {
+            [one] => (quote!(#one), quote!(key)),
+            _ => (quote!((#(#types),*)), quote!(key)),
+        };
+        let tuple = if names.len() == 1 {
+            quote!(let key=#ty(#parts);)
+        } else {
+            quote!(let (#(#names),*)=#parts;let key=#ty(#(#names),*);)
+        };
+        items.extend(quote!{
+            #[derive(Clone,Eq,PartialEq,Ord,PartialOrd,::worth_query_decl::WorthKey)]
+            #[worth(name=#key_name,version=1,life=owner)]
+            #vis struct #ty(#(#types),*);
+            impl #row{
+                #vis fn at(key:#args)->::core::result::Result<::worth_query_decl::EntityRef<Self>,::worth_query_decl::Error>{
+                    #tuple
+                    ::worth_query_decl::EntityRef::<Self>::keyed(Self::scope(),&key)
+                }
+            }
+        });
+        methods.extend(quote!{
+            fn placement_key(&self)->::core::result::Result<Option<::worth_query_decl::lowering::RawBytes>,::worth_query_decl::Error>{
+                #ty(#(self.#names.clone()),*).encode_key().map(Some)
+            }
+        });
+    } else if let Ok(entry) = attrs.get("keyed") {
+        let ty = entry.path()?;
+        items.extend(quote!(impl #row{#vis fn at(key:#ty)->::core::result::Result<::worth_query_decl::EntityRef<Self>,::worth_query_decl::Error>{::worth_query_decl::EntityRef::<Self>::keyed(Self::scope(),&key)}}));
+    }
+    Ok((methods, items))
 }

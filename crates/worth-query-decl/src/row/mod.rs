@@ -68,6 +68,7 @@ pub struct FieldDecl {
     snapshot: Option<&'static str>,
     written_by: &'static [&'static str],
     initial: Option<InitialValue>,
+    actor: bool,
     structs: StructVisitor,
 }
 
@@ -91,6 +92,7 @@ impl FieldDecl {
             snapshot: None,
             written_by: &[],
             initial: None,
+            actor: false,
             structs: StructVisitor::of::<T>(),
         }
     }
@@ -121,7 +123,17 @@ impl FieldDecl {
 
     /// Whether this field has a declared `initial = ...` value.
     pub const fn has_initial(&self) -> bool {
-        self.initial.is_some()
+        self.actor || self.initial.is_some()
+    }
+
+    pub const fn initial_actor(self) -> Self {
+        Self {
+            actor: true,
+            ..self
+        }
+    }
+    pub const fn initializes_actor(&self) -> bool {
+        self.actor
     }
 
     /// Evaluates the declared `initial = ...` slot value, if any.

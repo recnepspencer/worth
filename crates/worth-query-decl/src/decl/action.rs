@@ -25,6 +25,30 @@ impl ActionWrite {
     }
 }
 
+/// Exact operation authorized by an opt-in edit. Other writes are never
+/// emitted by generated handlers, even when they target the same row.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum EditVerb {
+    Insert,
+    Set,
+    Delete,
+    Link,
+    Unlink,
+    Other,
+}
+impl EditVerb {
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::Insert => 1,
+            Self::Set => 2,
+            Self::Delete => 3,
+            Self::Link => 4,
+            Self::Unlink => 5,
+            Self::Other => 0,
+        }
+    }
+}
+
 /// The declaration of one action: its typed input, the rows or fields it may write,
 /// its effect posture and any step-up authentication it demands. Writes are
 /// authorized per row by the program's `BranchAuthorization`.
@@ -34,6 +58,7 @@ pub struct ActionDecl {
     version: u16,
     fields: &'static [FieldDecl],
     writes: &'static [ActionWrite],
+    edit: Option<EditVerb>,
     reads: &'static [&'static str],
     composed: &'static [ActionDecl],
     external: bool,
@@ -61,6 +86,7 @@ impl ActionDecl {
             version,
             fields: &[],
             writes: &[],
+            edit: None,
             reads: &[],
             composed: &[],
             external: false,
@@ -79,6 +105,14 @@ impl ActionDecl {
     /// Whole entities, records, relations or individual fields the action writes.
     pub const fn writes(self, writes: &'static [ActionWrite]) -> Self {
         Self { writes, ..self }
+    }
+
+    pub const fn edit(mut self, verb: EditVerb) -> Self {
+        self.edit = Some(verb);
+        self
+    }
+    pub const fn edit_verb(&self) -> Option<EditVerb> {
+        self.edit
     }
 
     /// Rows the action declares it reads.
@@ -261,6 +295,13 @@ pub trait WorthAction: 'static {
 /// transition ability on the branch ever runs it through an installed
 /// `#[worth_query_host::transition]`.
 pub enum Transition {}
+
+/// Only unreviewed actions without step-up or approval may share an attempt.
+#[diagnostic::on_unimplemented(
+    message = "cannot batch `{Self}`: run quorum, fresh_auth and reviewed actions individually"
+)]
+// v2-guard: law-trait
+pub trait Batchable: WorthAction<Basis = Latest> {}
 
 impl<T: ?Sized> Reads<T> for Transition {}
 impl<T: ?Sized> Writes<T> for Transition {}

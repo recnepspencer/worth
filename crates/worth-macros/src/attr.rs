@@ -205,6 +205,9 @@ impl Attrs {
         self.span
     }
 
+    pub(crate) fn into_entries(self) -> Vec<Entry> {
+        self.entries
+    }
     pub(crate) fn into_tokens(self) -> proc_macro2::TokenStream {
         use quote::quote;
         fn render(entry: &Entry) -> proc_macro2::TokenStream {

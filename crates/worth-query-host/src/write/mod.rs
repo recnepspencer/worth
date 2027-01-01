@@ -10,8 +10,12 @@ pub(crate) use answer::effect_fence;
 pub use answer::Asked;
 mod act;
 mod action;
+mod batch;
+pub use batch::Batch;
 mod confine;
 mod draft;
+mod tx;
+pub use tx::{RowCursor, Tx};
 mod edges;
 mod effect;
 mod installed;
@@ -36,7 +40,6 @@ mod stored;
 use std::{collections::BTreeSet, sync::Arc};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{ActionDecl, ProgramScope};
-use worth_relational::Tx;
 
 pub(crate) use account::note;
 pub(crate) use act::{act, publish_preview};
@@ -63,6 +66,7 @@ use crate::{home::Core, Error};
 /// program transition) that performed it.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) struct SlotWrite {
+    verb: worth_query_decl::lowering::EditVerb,
     pub(super) row: &'static str,
     pub(super) slot: Option<usize>,
     pub(super) writer: Option<&'static str>,
@@ -89,6 +93,7 @@ pub(crate) struct WriteLog {
 #[derive(Default)]
 struct FieldLog {
     created: BTreeSet<EntityId>,
+    birth_order: Option<Vec<EntityId>>,
     /// Each formula field the attempt wrote: its writer knows its source,
     /// whatever it may read of the row.
     formulas: BTreeSet<(EntityId, usize)>,
@@ -98,9 +103,15 @@ struct FieldLog {
     wrote: BTreeSet<SlotWrite>,
 }
 
+impl FieldLog {
+    fn attempts(&self) -> impl Iterator<Item = &SlotWrite> {
+        self.wrote.iter()
+    }
+}
 impl WriteLog {
     fn wrote(&mut self, name: &'static str, writer: Option<&'static str>) {
         self.fields.wrote.insert(SlotWrite {
+            verb: worth_query_decl::lowering::EditVerb::Other,
             row: name,
             slot: None,
             writer,
@@ -115,7 +126,7 @@ impl WriteLog {
 /// only what it declares; the spine decides the program's invariants when the commit seals.
 pub(crate) fn write_in<P: ProgramScope, A, R, E: From<Error>>(
     core: &Arc<Core>,
-    (tx, view): (&mut Tx, &worth_relational::ReadView),
+    (tx, view): (&mut worth_relational::Tx, &worth_relational::ReadView),
     decl: Option<&ActionDecl>,
     resources: &P::Resources,
     write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<R, E>,

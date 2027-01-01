@@ -324,6 +324,7 @@ impl crate::write::DraftCore<'_> {
         }
         self.admit_durable(name, home.key().is_some())?;
         self.log.fields.wrote.insert(super::SlotWrite {
+            verb: worth_query_decl::lowering::EditVerb::Other,
             row: name,
             slot,
             writer: self.active_action,

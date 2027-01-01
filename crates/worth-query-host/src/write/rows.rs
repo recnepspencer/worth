@@ -3,8 +3,9 @@
 
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::lowering::{
-    Declares, Entity, FamilyPart, FieldRef, FieldType, ProgramScope, Relation, UnboundRelation,
-    WorthEntity, WorthKey, WorthOwned, WorthPrincipal, WritableField, Writes, WritesField,
+    Declares, Entity, FamilyPart, FieldRef, FieldType, InsertRow, ProgramScope, Relation,
+    UnboundRelation, WorthEntity, WorthKey, WorthOwned, WorthPrincipal, WritableField, Writes,
+    WritesField,
 };
 use worth_query_decl::{Counter, EntityRef};
 use worth_value::Value;
@@ -31,34 +32,44 @@ impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
 impl<P: ProgramScope, A> Draft<'_, P, A> {
     /// Inserts `row` as a new entity (branch entity or home entity).
     #[inline]
-    pub fn insert<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
+    pub fn insert<R: InsertRow<Entity: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>>(
         &mut self,
-        row: E,
-    ) -> Result<EntityRef<E>, Error>
+        row: R,
+    ) -> Result<EntityRef<R::Entity>, Error>
     where
-        P: Declares<Entity, E>,
-        A: Writes<E>,
+        P: Declares<Entity, R::Entity>,
+        A: Writes<R::Entity>,
     {
-        if self.inner.core.lowered.home(E::ROW_NAME).is_ok() {
-            return self.inner.insert_home::<E>(row);
+        let row = row.into_row(self.inner.principal())?;
+        if self
+            .inner
+            .core
+            .lowered
+            .home(<R::Entity as worth_query_decl::lowering::WorthRow>::ROW_NAME)
+            .is_ok()
+        {
+            return self.inner.insert_home::<R::Entity>(row);
         }
-        self.inner.field_stage().insert::<E>(row)
+        self.inner.field_stage().insert::<R::Entity>(row)
     }
 
     /// Inserts `row` as the entity typed `key` names in the draft's scope
     /// ([`EditStage::insert_keyed`](super::EditStage::insert_keyed)).
     #[inline]
-    pub fn insert_keyed<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
+    pub fn insert_keyed<
+        R: InsertRow<Entity: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>,
+    >(
         &mut self,
-        key: &E::Key,
-        row: E,
-    ) -> Result<EntityRef<E>, Error>
+        key: &<R::Entity as WorthEntity>::Key,
+        row: R,
+    ) -> Result<EntityRef<R::Entity>, Error>
     where
-        P: Declares<Entity, E>,
-        A: Writes<E>,
-        E::Key: WorthKey,
+        P: Declares<Entity, R::Entity>,
+        A: Writes<R::Entity>,
+        <R::Entity as WorthEntity>::Key: WorthKey,
     {
-        self.inner.field_stage().insert_keyed::<E>(key, row)
+        let row = row.into_row(self.inner.principal())?;
+        self.inner.field_stage().insert_keyed::<R::Entity>(key, row)
     }
 
     #[inline]
@@ -141,16 +152,19 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     /// Inserts `row` owned by `parent`: deleting the parent deletes it, and
     /// its owned key is unique under the parent.
     #[inline]
-    pub fn insert_owned<E: WorthOwned>(
+    pub fn insert_owned<R: InsertRow<Entity: WorthOwned>>(
         &mut self,
-        parent: EntityRef<E::Parent>,
-        row: E,
-    ) -> Result<EntityRef<E>, Error>
+        parent: EntityRef<<R::Entity as WorthOwned>::Parent>,
+        row: R,
+    ) -> Result<EntityRef<R::Entity>, Error>
     where
-        P: Declares<Entity, E>,
-        A: Writes<E>,
+        P: Declares<Entity, R::Entity>,
+        A: Writes<R::Entity>,
     {
-        self.inner.field_stage().insert_owned::<E>(parent, row)
+        let row = row.into_row(self.inner.principal())?;
+        self.inner
+            .field_stage()
+            .insert_owned::<R::Entity>(parent, row)
     }
 
     /// Moves owned row `id` under `parent` in one write: its owner edge

@@ -55,9 +55,10 @@ pub use error::{
 };
 pub use kernel::{
     accept_flight, admit_page, admit_platform_record_write, admit_record_writer, admit_review,
-    admit_schedule_claim, admit_slot_write, admit_subaction, can_carry, can_serve, child_cutoff,
-    covers_answer, fold_notify, fold_save, plan_poll, release_schedule_claim, replayable_leaf,
-    retain_answer, same_question, stack_room, Cut, PageAdmission, PollPlan, Retention,
+    admit_schedule_claim, admit_slot_write, admit_subaction, batch_basis_join, binds_actor,
+    can_carry, can_serve, child_cutoff, covers_answer, covers_attempt, covers_edit, fold_notify,
+    fold_save, plan_poll, release_schedule_claim, replayable_leaf, retain_answer, same_question,
+    stack_room, Cut, PageAdmission, PollPlan, Retention,
 };
 pub use memo::{
     stored_decode, stored_encode, stored_generation, stored_metadata, stored_producer,

@@ -197,6 +197,7 @@ impl crate::write::DraftCore<'_> {
         ))?;
         self.tx.put(id.id(), aspect, vec![Value::Int(total)])?;
         self.log.fields.wrote.insert(crate::write::SlotWrite {
+            verb: worth_query_decl::lowering::EditVerb::Other,
             row: layout.name(),
             slot: Some(field.index()),
             writer: self.active_action,

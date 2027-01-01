@@ -316,6 +316,14 @@ pub enum NoKey {}
 /// An entity table: rows with generational [`worth_id::EntityId`]s.
 // v2-guard: law-trait
 pub trait WorthEntity: WorthRow<Kind = ()> {
+    const EDITS: &'static [crate::decl::ActionDecl] = &[];
+    /// Fixed disclosure scope and optional key derived from authored fields.
+    fn placement_scope() -> Option<worth_id::ScopeKey> {
+        None
+    }
+    fn placement_key(&self) -> Result<Option<worth_value::RawBytes>, crate::Error> {
+        Ok(None)
+    }
     type Origin;
     type Profile: crate::field::Profile;
     /// Declared typed key for keyed insertion and [`EntityRef::keyed`](crate::EntityRef::keyed).
@@ -363,3 +371,17 @@ pub trait WorthOwned: WorthEntity {
 }
 
 mod properties;
+
+/// An insert accepts an authored row or its generated input. The host supplies
+/// the authenticated principal after decoding the action on each attempt.
+// v2-guard: law-trait
+pub trait InsertRow {
+    type Entity: WorthEntity;
+    fn into_row(self, actor: worth_id::EntityId) -> Result<Self::Entity, crate::Error>;
+}
+impl<E: WorthEntity> InsertRow for E {
+    type Entity = E;
+    fn into_row(self, _: worth_id::EntityId) -> Result<E, crate::Error> {
+        Ok(self)
+    }
+}

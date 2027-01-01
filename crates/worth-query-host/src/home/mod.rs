@@ -17,7 +17,7 @@ use worth_query_decl::lowering::{ProgramScope, ProjectResources};
 use worth_query_decl::{ProgramDecl, WorthProgram};
 use worth_value::Timestamp;
 
-pub use govern::GovernanceTx;
+pub use govern::{GovernanceTx, Role};
 pub use preconditions::Precondition;
 pub use readiness::{ApprovalProposal, ApprovalReadiness};
 

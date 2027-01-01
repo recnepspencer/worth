@@ -251,7 +251,15 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
             )
         })
     });
-    let buckets = LISTS.iter().map(|name| collect_bucket(name));
+    let buckets = LISTS.iter().map(|name| {
+        if *name!="actions"{return collect_bucket(name);}
+        quote!{.actions({
+            const DIRECT:usize=::worth_query_decl::__macro::count_actions(ENTRIES);
+            const ITEMS:&[::worth_query_decl::lowering::ActionDecl]=match &const {::worth_query_decl::__macro::collect_actions::<DIRECT>(ENTRIES)} {Some(items)=>items,None=>&[]};
+            const N:usize=DIRECT #(+ <#declared as ::worth_query_decl::__macro::WorthDeclaration>::EDITS.len())*;
+            match &const {::worth_query_decl::lowering::ProgramParts::concat::<_,N>(&[ITEMS,#(<#declared as ::worth_query_decl::__macro::WorthDeclaration>::EDITS,)*])} {Some(items)=>items,None=>&[]}
+        })}
+    });
     let whole = kind == Kind::Whole;
     let included = if whole { imports.as_slice() } else { &[] };
     let scope = quote! {

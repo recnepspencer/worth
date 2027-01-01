@@ -277,6 +277,7 @@ impl FieldDecl {
 /// A relation from [`WorthRelation::From`] rows to [`WorthRelation::To`] rows.
 // v2-guard: law-trait
 pub trait WorthRelation: WorthRow {
+    const EDITS: &'static [crate::decl::ActionDecl] = &[];
     type From: WorthEntity;
     type To: WorthEntity;
     const RELATION: RelationDecl;

@@ -1,0 +1,188 @@
+//! Opt-in edits are ordinary installed actions. Their declaration and
+//! membership come from the row, so a program cannot forget an edit.
+use crate::attr::{Attrs, Value};
+use crate::fields::{constant, Field};
+use proc_macro2::TokenStream;
+use quote::{format_ident, quote};
+use syn::{Error, Ident, Result, Visibility};
+
+pub(crate) fn expand(
+    row: &Ident,
+    vis: &Visibility,
+    name: &str,
+    attrs: &mut Attrs,
+    fields: &[Field],
+    relation: bool,
+) -> Result<(TokenStream, TokenStream)> {
+    let Some(entry) = attrs.take("edits")? else {
+        return Ok(Default::default());
+    };
+    let mut edits = Attrs::empty(entry.span());
+    let Value::List(entries) = entry.value else {
+        return Err(Error::new(
+            entry.span(),
+            "expected edits(insert, delete, set(field))",
+        ));
+    };
+    if entries.is_empty() {
+        return Err(Error::new(row.span(), "edits must declare a verb"));
+    }
+    for e in entries {
+        edits.restore(e);
+    }
+    let mut output = TokenStream::new();
+    let mut actions = Vec::new();
+    let kind = if relation {
+        quote!(Relation)
+    } else {
+        quote!(Entity)
+    };
+    let mut install = |ty: &Ident,
+                       verb: &str,
+                       members: TokenStream,
+                       writes: TokenStream,
+                       result: TokenStream,
+                       body: TokenStream|
+     -> Result<()> {
+        let persisted = format!("{name}.{verb}");
+        let operation = crate::rules::snake_to_pascal(&format_ident!("{verb}"));
+        let decl = crate::action::derive_action(
+            syn::parse_quote! {
+                #[worth(name=#persisted,writes(#writes))]
+                #vis struct #ty { #members }
+            },
+            false,
+            quote!(.edit(::worth_query_decl::lowering::EditVerb::#operation)),
+        )?;
+        actions.push(quote!(<#ty as ::worth_query_decl::lowering::WorthAction>::ACTION));
+        output.extend(quote! {
+            #decl
+            impl ::worth_query_decl::__macro::InlineEdit<::worth_query_decl::lowering::#kind,#row> for #ty {}
+            impl<P> ::worth_query_decl::__macro::ListedIn<P,::worth_query_decl::lowering::Action> for #ty
+            where #row: ::worth_query_decl::__macro::ListedIn<P,::worth_query_decl::lowering::#kind>{
+                type Part=<#row as ::worth_query_decl::__macro::ListedIn<P,::worth_query_decl::lowering::#kind>>::Part;
+                type At=<#row as ::worth_query_decl::__macro::ListedIn<P,::worth_query_decl::lowering::#kind>>::At;
+            }
+            impl<P: ::worth_query_decl::lowering::ProgramScope + ::worth_query_decl::lowering::Declares<::worth_query_decl::lowering::#kind,#row>> ::worth_query_host::InstalledAction<P> for #ty {
+                type Output=#result;
+                type Refusal=::worth_query_host::Error;
+                fn apply(tx:&mut ::worth_query_host::Draft<'_,P,Self>, input:Self, _: &P::Resources)->::core::result::Result<Self::Output,Self::Refusal>{#body}
+            }
+        });
+        Ok(())
+    };
+    let mut items = TokenStream::new();
+    if relation {
+        let from = attrs.get("from")?.path()?;
+        let to = attrs.get("to")?.path()?;
+        for (verb, prefix, method) in [
+            ("link", "Link", quote!(relate)),
+            ("unlink", "Unlink", quote!(unrelate)),
+        ] {
+            if !edits.flag(verb)? {
+                continue;
+            }
+            let ty = format_ident!("{prefix}{row}");
+            let ctor = format_ident!("{verb}");
+            let args = quote!(from: ::worth_query_decl::EntityRef<#from>,to: ::worth_query_decl::EntityRef<#to>);
+            install(
+                &ty,
+                verb,
+                args.clone(),
+                quote!(#row),
+                quote!(()),
+                quote!(tx.#method::<#row>(input.from,input.to)),
+            )?;
+            items.extend(quote!{#vis struct #ty{#args} impl #row { #vis fn #ctor(#args)->#ty {#ty{from,to}} }});
+        }
+        edits.finish("link, unlink")?;
+    } else {
+        let reference = quote!(::worth_query_decl::EntityRef<#row>);
+        if edits.flag("insert")? {
+            let ty = if let Ok(new) = attrs.get("new") {
+                syn::parse_str(&new.str()?)?
+            } else {
+                format_ident!("New{row}")
+            };
+            let args = fields
+                .iter()
+                .filter(|f| {
+                    !f.attrs.has("initial") && !f.attrs.has("derived") && f.standing_for.is_none()
+                })
+                .map(|f| {
+                    let (n, t) = (&f.ident, &f.ty);
+                    quote!(#n:#t)
+                });
+            install(
+                &ty,
+                "insert",
+                quote!(#(#args),*),
+                quote!(#row),
+                reference.clone(),
+                quote!(tx.insert(input)),
+            )?;
+            items.extend(quote! {impl #row {#vis fn insert(input:#ty)->#ty{input}}});
+        }
+        if edits.flag("delete")? {
+            let ty = format_ident!("Delete{row}");
+            install(
+                &ty,
+                "delete",
+                quote!(target:#reference),
+                quote!(#row),
+                quote!(()),
+                quote!(tx.delete(input.target)),
+            )?;
+            items.extend(quote!{#vis struct #ty{target:#reference} impl #row {#vis fn delete(target:#reference)->#ty{#ty{target}}}});
+        }
+        if let Some(set) = edits.take("set")? {
+            let ty = format_ident!("Edit{row}");
+            let mut names = Vec::new();
+            let mut handles = Vec::new();
+            let mut types = Vec::new();
+            for path in set.names()? {
+                let i = crate::fields::position(fields, &path)?;
+                let field = fields
+                    .get(usize::from(i))
+                    .ok_or_else(|| Error::new(set.span(), "missing field"))?;
+                if field.attrs.has("derived") || field.standing_for.is_some() {
+                    return Err(Error::new(
+                        field.ident.span(),
+                        "derived fields cannot appear in edits(set(..))",
+                    ));
+                }
+                if field.attrs.has("written_by") {
+                    return Err(Error::new(
+                        field.ident.span(),
+                        "written_by restricts this field to its named actions",
+                    ));
+                }
+                names.push(&field.ident);
+                handles.push(constant(&field.ident));
+                types.push(&field.ty);
+            }
+            let args = quote!(target:#reference,#(#names:Option<#types>),*);
+            install(
+                &ty,
+                "set",
+                args.clone(),
+                quote!(#(#row::#handles),*),
+                quote!(()),
+                quote! {
+                    #(if let Some(value)=input.#names{tx.set(input.target,#row::#handles,value)?;})*
+                    Ok(())
+                },
+            )?;
+            items.extend(quote!{
+                #vis struct #ty{#args}
+                impl #row {#vis fn edit(target:#reference)->#ty{#ty{target,#(#names:None),*}}}
+                impl #ty {#(#[must_use] #vis fn #names(mut self,value:#types)->Self{self.#names=Some(value);self})*}
+            });
+        }
+        edits.finish("insert, delete, set(..)")?;
+    }
+    Ok((
+        quote!(#items #output),
+        quote!(const EDITS:&'static [::worth_query_decl::lowering::ActionDecl]=&[#(#actions),*];),
+    ))
+}
