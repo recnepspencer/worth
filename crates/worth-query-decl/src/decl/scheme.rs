@@ -149,7 +149,7 @@ pub(crate) mod sealed {
 
 /// A pick and its derived standing have identical optionality.
 #[diagnostic::on_unimplemented(
-    message = "a named field requires NamedRef<S> or Option<NamedRef<S>>"
+    message = "a named field requires Ref<E>, NamedRef<S> or Option<NamedRef<S>>"
 )]
 // v2-guard: law-trait
 pub trait NameField: sealed::Name + FieldType {
