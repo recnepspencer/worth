@@ -20,6 +20,8 @@ Use `use worth::prelude::*;` in domain modules. Add `worth::open` at startup,
 `worth::ops` in operator code and `worth::testing` in fixtures. Enable the
 `http` feature for routes, `worker` for jobs and signed integrations (includes
 HTTP), or `testing` for additional devtools. The RAM fixtures need no feature.
+Each expandable example below runs independently in `src/main.rs`. When
+copying from Markdown, omit rustdoc harness lines beginning with `# `.
 
 ## Run a complete inventory program
 
@@ -101,9 +103,11 @@ context become the input fields.
 
 Use `Label<N>` or `BoundedString<N>` for bounded text, integer cents for money
 and `Timestamp` for time. A key identifies a row. A list position does not.
-For a compound key, declare `key(order_number, line)`. Deleting line 1 must
-leave lines 2 and 9 addressable. Use `#[worth(sensitive)]` for protected
-fields and `#[worth(written_by(Approve))]` to reserve a field for an action.
+Use `key(order_number, line)` on a standalone row. A `disclosed_with`
+child inherits its owner's disclosure and cannot add that standalone key.
+Keep a sparse position field for ordering and retain the child's returned ID.
+Use `#[worth(sensitive)]` for protected fields and
+`#[worth(written_by(Approve))]` to reserve a field for an action.
 Omit derived and automatically initialized fields from generated insert inputs. A sensitive field alone still
 needs a value on insert.
 
@@ -142,12 +146,131 @@ read and use `r.at(item).cost().disclosed()`. Match `Present(value)`,
 `Absent` and `Withheld` under `Disclosed`. Only `Absent` proves there is no
 value. A missing row and an inaccessible row can have the same refusal.
 
-A page contains disclosed rows. Summing the page answers “how much is on
-this page?” A whole-group read answers “how much is in the order?” Match
-`Whole::Known(value)` and `Whole::Undisclosed`. Never label a visible
-subtotal as a whole. For a derived line price, keep the formula on the
-line. Read the ordered rows, check a whole-group reduction's member count
-against the rows, then sum the derived amounts with checked arithmetic.
+A page contains only disclosed rows. For an order total, reduce stored
+line amounts. Compute each amount with checked multiplication on insert.
+`r.total::<Total>(order)?` returns `Whole<ExactSum<i64>>`. Match
+`Whole::Known(sum)` before calling `sum.total()`, which returns
+`Some((count, cents))` with an `i128` sum, or `None` on count overflow.
+`Whole::Undisclosed` must never display as zero.
+
+### Give a vendor exactly one order
+
+In `#[role]`, `order(Read)` names the role's `order: EntityRef<Order>`
+field. `Order(Read)` would grant the entire placement scope. Enroll
+`Vendor { order: a }` without any broader row grant. The vendor can total
+A's lines but cannot read its sensitive margin or even tell that B is empty.
+
+For a watch, `poll()?` accepts one turn. In this synchronous check the
+hidden edit yields `Live::Pending(None)` (no new value or scheduled wake).
+The visible edit proves the watch is still live. Run both worlds with
+different hidden margins.
+
+<details>
+<summary>Run the scoped grant, 717-cent total and five-line watch check</summary>
+
+```rust
+use std::sync::Arc;
+use worth::open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth::prelude::*;
+
+#[entity(name = "po.order", key(number), edits(insert, set(version, margin)))]
+pub struct Order {
+    pub number: u64,
+    pub version: u64,
+    #[worth(sensitive)]
+    pub margin: i64,
+}
+
+#[derive(WorthEntity)]
+#[worth(name = "po.line", disclosed_with = Order, via = order)]
+pub struct Line {
+    pub order: EntityRef<Order>,
+    pub position: u64,
+    pub cents: i64,
+}
+
+#[derive(WorthReduction)]
+#[worth(name = "po.total", totals(Line::CENTS by order), summary = ExactSum<i64>)]
+pub struct Total;
+
+#[action(name = "po.add", writes(Line))]
+pub fn add(d: &mut Draft<'_, Shop, Add>, order: EntityRef<Order>, position: u64,
+           quantity: i64, price: i64) -> Result<(), Error> {
+    let cents = quantity.checked_mul(price)
+        .ok_or_else(|| Error::invariant_violation("po.price", "price overflow"))?;
+    d.insert(Line { order, position, cents })?;
+    Ok(())
+}
+
+#[read(program = Shop, name = "po.bill")]
+pub fn bill(r: &Reads, order: EntityRef<Order>) -> Answer<Whole<ExactSum<i64>>> {
+    r.total::<Total>(order)
+}
+
+#[read(program = Shop, name = "po.margin")]
+pub fn margin(r: &Reads, order: EntityRef<Order>) -> Answer<Disclosed<i64>> {
+    r.at(order).margin().disclosed()
+}
+
+#[read(program = Shop, name = "po.revision")]
+pub fn revision(r: &Reads, order: EntityRef<Order>) -> Answer<u64> {
+    r.at(order).version()
+}
+
+program! {
+    pub struct Shop;
+    name: "po",
+    declare: [Order, Line, Total, Add, Bill, Margin, Revision],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[role(name = "po.buyer", main(Enter, Commit, Read, Write), Order(Read, Write, ReadSensitive))]
+pub struct Buyer;
+
+#[role(name = "po.vendor", main(Enter, Read), order(Read))]
+pub struct Vendor { pub order: EntityRef<Order> }
+
+fn shop() -> Result<(Home<Shop>, Session<Shop>, EntityRef<Order>), Box<dyn std::error::Error>> {
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
+    let config = HomeConfig::new(HomeId::from_bytes([1; 16]), clock, CursorKey::new([7; 32]));
+    let (home, _) = HomeBuilder::<Shop>::new(RamMedia::new(&RamDisk::new()), config).open()?;
+    let buyer = home.session(home.enroll("buyer", Buyer)?)?;
+    let order = buyer.act(Order::insert(NewOrder { number: 1, version: 1, margin: 0 }))?;
+    Ok((home, buyer, order))
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let (home, buyer, a) = shop()?;
+    let b = buyer.act(Order::insert(NewOrder { number: 2, version: 1, margin: 0 }))?;
+    for (position, quantity, price) in [(10, 3, 101), (20, 2, 207)] {
+        buyer.act(Add { order: a, position, quantity, price })?;
+    }
+    let vendor = home.session(home.enroll("vendor-a", Vendor { order: a })?)?;
+    let Whole::Known(sum) = vendor.read(Bill { order: a })? else { return Err("hidden total".into()) };
+    assert_eq!(sum.total(), Some((2, 717_i128)));
+    assert_eq!(vendor.read(Margin { order: a })?, Disclosed::Withheld);
+    assert_eq!(buyer.read(Bill { order: b })?, Whole::Known(ExactSum::empty()));
+    assert_eq!(vendor.read(Bill { order: b })?, Whole::Undisclosed);
+    assert!(vendor.read(Revision { order: b }).is_err());
+    assert!(vendor.act(Order::edit(a).version(2)).is_err());
+
+    for hidden in [432101, 876509] {
+        let (home, buyer, order) = shop()?;
+        let vendor = home.session(home.enroll("vendor-a", Vendor { order })?)?;
+        let mut watch = vendor.watch(Revision { order })?;
+        assert_eq!(watch.poll()?, Live::Value(1));
+        buyer.act(Order::edit(order).margin(hidden))?;
+        assert_eq!(watch.poll()?, Live::Pending(None));
+        buyer.act(Order::edit(order).version(2))?;
+        assert_eq!(watch.poll()?, Live::Value(2));
+        assert_eq!(buyer.read(Margin { order })?, Disclosed::Present(hidden));
+        assert_eq!(vendor.read(Margin { order })?, Disclosed::Withheld);
+    }
+    Ok(())
+}
+```
+
+</details>
 
 For a watch, render `Live::Value(v)`. On `Live::Withdrawn`, clear the
 previous value. Show `Live::Pending(_)` and `Live::Refused(_)` explicitly.
@@ -312,61 +435,173 @@ session responses because it includes hidden rows and producers.
 
 ## Follow generated rows across a split or merge
 
-Use an ordinary `EntityRef` for a stable row. Use `FollowRef` for a user's
-selection of an emitted row, such as a dimension attached to a face.
-These fragments assume an existing owner `Part`, its row emitter `rows`
-and a `Dimension` with a `part: EntityRef<Part>` field.
+Use `pin.follow(face_id)?` to capture a selection. Declare `emits(Face)` on
+the producer. Pass only the payload in `NewFace`. Here `rows.put` supplies
+the part owner and returns a `Slot<Face>`. This example advances one stage at a
+time, moving a name, splitting it, then merging the pieces with a keeper.
+For a renewable root, repeat its birth occurrence after omission. A
+consumed root starts a new life.
 
-```text
+`FacePick` belongs to the part. A dimension belongs to a sheet inside a
+drawing. Its `within = part` uses a checked cross-context link to the face
+owner. The public projection deliberately releases the face number.
+`AllFollows` checks the dimension on its immediate owner, so release calls
+`draft.require_all_unbroken(sheet)?`. Passing the drawing would give
+`HOST_UNSUPPORTED` because it has no such obligations.
+
+<details>
+<summary>Run the face producer, nested sheet release and commit work check</summary>
+
+```rust
+use std::sync::Arc;
+use worth::open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth::ops::{CommitWork, OpsHome};
+use worth::prelude::*;
+
+#[entity(name = "cad.part", edits(insert, set(stage)))]
+pub struct Part { pub stage: u64 }
+
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd, WorthKey)]
-#[worth(name = "drawing.face_key", version = 1, life = owner)]
+#[worth(name = "cad.face_key", version = 1, life = owner)]
 pub struct FaceKey(pub u64);
 
 #[derive(WorthEntity)]
-#[worth(name = "drawing.face", disclosed_with = Part, via = part, emitted, key(FaceKey))]
-pub struct Face { pub part: EntityRef<Part>, pub depth: i64 }
+#[worth(name = "cad.face", disclosed_with = Part, via = part, emitted, key(FaceKey))]
+pub struct Face {
+    pub part: EntityRef<Part>,
+    #[worth(public_projection)]
+    pub number: u64,
+}
 
-// In Dimension
-#[worth(follows, within = part)]
-pub face: FollowRef<Face>,
+#[listing(name = "cad.faces", from = Face, ability = Read, order_by(number))]
+pub struct Faces {}
 
-// During one regeneration
-rows.put(FaceKey(1), left)?.split_from(FaceKey(0))?;
-rows.put(FaceKey(2), right)?.split_from(FaceKey(0))?;
+#[settle(name = "cad.build", reads(Part::STAGE), emits(Face))]
+pub fn build(r: &mut ProducerReads<'_, Build>, part: EntityRef<Part>, rows: &mut RowSet<Build>)
+    -> Result<u64, Unproduced>
+{
+    let stage = r.read_field(part, Part::STAGE)?;
+    let mut put = |number| rows.put(FaceKey(number), NewFace { number });
+    match stage {
+        0 => {
+            let root: Slot<Face> = put(0)?;
+            root.renewable_birth(&FaceKey(99))?;
+        }
+        1 => put(1)?.kept_from(FaceKey(0))?,
+        2 => {
+            put(2)?.split_from(FaceKey(1))?;
+            put(3)?.split_from(FaceKey(1))?;
+        }
+        3 => put(4)?.merge_keeping(FaceKey(2), &[FaceKey(3)])?,
+        _ => {}
+    }
+    Ok(stage)
+}
 
-// In a later regeneration
-rows.put(FaceKey(3), joined)?.merged_from([FaceKey(1), FaceKey(2)])?;
+#[entity(name = "cad.pick", disclosed_with = Part)]
+pub struct FacePick {
+    pub part: EntityRef<Part>,
+    #[worth(follows)]
+    pub face: FollowRef<Face>,
+}
+
+#[entity(name = "cad.drawing")]
+pub struct Drawing { pub revision: u64 }
+
+#[entity(name = "cad.sheet", disclosed_with = Drawing)]
+pub struct Sheet { pub drawing: EntityRef<Drawing> }
+
+#[derive(WorthEntity)]
+#[worth(name = "cad.dimension", disclosed_with = Sheet, via = sheet)]
+pub struct Dimension {
+    pub sheet: EntityRef<Sheet>,
+    #[worth(fk(name = "cad.measures", cross_context, on_delete = block, target_ability = Read))]
+    pub part: EntityRef<Part>,
+    #[worth(follows, within = part)]
+    pub face: FollowRef<Face>,
+}
+
+#[action(name = "cad.measure", writes(FacePick, Drawing, Sheet, Dimension))]
+pub fn measure(d: &mut Draft<'_, Design, Measure>, part: EntityRef<Part>, face: FollowRef<Face>)
+    -> Result<(EntityRef<FacePick>, EntityRef<Sheet>, EntityRef<Dimension>), Error>
+{
+    let pick = d.insert(FacePick { part, face })?;
+    let drawing = d.insert(Drawing { revision: 0 })?;
+    let sheet = d.insert(Sheet { drawing })?;
+    let dim = d.insert(Dimension { sheet, part, face })?;
+    Ok((pick, sheet, dim))
+}
+
+#[derive(WorthPolicy)]
+#[worth(name = "cad.clean", gates(AllFollows))]
+pub struct Clean;
+
+#[action(name = "cad.release", writes(Drawing::REVISION))]
+pub fn release(draft: &mut Draft<'_, Design, Release>, sheet: EntityRef<Sheet>) -> Result<(), Error> {
+    draft.require_all_unbroken(sheet)?;
+    let drawing = draft.read_field(sheet, Sheet::DRAWING)?
+        .ok_or_else(|| Error::not_found_entity(sheet.id()))?;
+    draft.set(drawing, Drawing::REVISION, 1)
+}
+
+program! {
+    pub struct Design;
+    name: "cad",
+    declare: [Part, Face, Faces, Build, FacePick, Drawing, Sheet, Dimension, Measure, Clean, Release],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[role(name = "cad.designer", main(Enter, Commit, Read, Write), Part(Read, Write), Drawing(Read, Write))]
+pub struct Designer;
+
+fn only_face(pin: &ReadHead<Design>) -> Result<EntityRef<Face>, Box<dyn std::error::Error>> {
+    let page = pin.query(Faces {})?;
+    let [face] = page.rows() else { return Err("expected one face".into()) };
+    Ok(face.id()?)
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
+    let config = HomeConfig::new(HomeId::from_bytes([1; 16]), clock, CursorKey::new([7; 32]));
+    let (home, _) = HomeBuilder::<Design>::new(RamMedia::new(&RamDisk::new()), config).open()?;
+    let s = home.session(home.enroll("designer", Designer)?)?;
+    let part = s.act(Part::insert(NewPart { stage: 0 }))?;
+    let pin = s.pin()?;
+    let original = only_face(&pin)?;
+    let (pick, sheet, dim) = s.act(Measure { part, face: pin.follow(original)? })?;
+    s.act(Part::edit(part).stage(1))?;
+    let kept = only_face(&s.pin()?)?;
+    assert_eq!(s.pin()?.followed(pick, FacePick::FACE)?, Followed::Live(kept));
+    let feed = OpsHome::new(&home).diagnostics().subscribe_transactions()?;
+    let (_, receipt) = s.observe_publication(|s| s.act(Part::edit(part).stage(2)))?;
+    let event = feed.poll()?.map_err(|_| "feed lagged")?.pop().ok_or("missing event")?;
+    assert_eq!(event.commit, receipt.ok_or("missing receipt")?.commit());
+    let work: &CommitWork = event.work.as_deref().ok_or("missing report")?;
+    assert!(work.producers_run.get("cad.build").is_some_and(|n| *n > 0));
+    assert_eq!(work.global_scans, 0);
+    assert_eq!(s.pin()?.broken(Dimension::FACE, sheet)?, [dim]);
+    let err = s.act(Release { sheet }).err().ok_or("released broken sheet")?;
+    assert_eq!(err.spec().gate_reason, Some("broken_reference"));
+    s.act(Part::edit(part).stage(3))?;
+    let pin = s.pin()?;
+    let joined = only_face(&pin)?;
+    assert_eq!(pin.followed(pick, FacePick::FACE)?, Followed::Live(joined));
+    assert_eq!(pin.followed(dim, Dimension::FACE)?, Followed::Live(joined));
+    s.act(Release { sheet })?;
+    Ok(())
+}
 ```
 
-Keep surviving keys stable. Use the `Slot` returned by `rows.put(...)?` to
-describe how a name survives regeneration.
+</details>
 
-- `Slot::kept_from` moves one keeper's name to a new key.
-- `Slot::merge_keeping` preserves the keeper's name and redirects only
-  the departing keys you list.
-- `Slot::renewable_birth` takes a stable occurrence key. Supply it at
-  first birth and repeat it to restore an omitted root under a new key.
-  A consumed root starts a new life.
+Resolve a pick with `pin.followed(pick, FacePick::FACE)?`. For
+`Followed::Broken { candidates }`, show the disclosed options and use
+`draft.repair(pick, FacePick::FACE, chosen)?` in an action declaring
+`writes(FacePick::FACE)`. Never select a candidate automatically.
+`Retired` means there is no survivor. `Withheld` hides the answer.
 
-Save `pin.follow(face_id)?` as the selection. Resolve it with
-`pin.followed(dimension_id, Dimension::FACE)?`.
-
-- `Followed::Live(id)` gives one usable successor.
-- `Followed::Broken { candidates }` requires a choice. Show the disclosed
-  candidates and call `d.repair(dimension_id, Dimension::FACE, candidate)?`
-  in an action with that field in its write set. Never pick the first.
-- `Followed::Retired` means no survivor. `Followed::Withheld` means the
-  caller cannot see the answer.
-
-List outstanding problems with `pin.broken(Dimension::FACE, part)?`.
-In a release action, `draft.unbroken(Dimension::FACE, part)?` checks one
-field. Use `draft.require_all_unbroken(owner)?` to check every registered
-`#[worth(follows)]` field for its immediate disclosure owner, both now and
-at publication. Pass `part` here. If a dimension belongs to a sheet inside
-a drawing, pass the sheet. A table with no matching obligations returns
-`HOST_UNSUPPORTED`.
-
-The action requires an installed policy declaring `AllFollows`. Assembly
+To check just one field, call `draft.unbroken(Dimension::FACE, sheet)?`.
+The release action requires an installed policy declaring `AllFollows`. Assembly
 installs one automatically for followed fields if none declares it.
 To enforce the gate on updates to a protected branch, including
 fast-forwards, list `gates(AllFollows)` in that branch's `WorthPolicy`.
@@ -374,19 +609,49 @@ Creating a fork does not run this gate.
 
 ## Ask a worker and admit the reply
 
-Enable `features = ["worker"]` and import `use worth::worker;`. A
-`#[read]` answers locally. A worker-backed `#[question]` computes a
-disclosed input, records its evidence and gives the worker one answer
-to supply. Keep the input small. In this fragment `Shop` has an `Order`
-with a `number: u64`. Define `OrderNumber` and `Ack` as named
-`WorthBinaryValue` structs with a public `number: u64`. Define `Reject`
-as a named `ProducerRefusal` enum with a `WrongOrder` variant carrying
-`#[worth(say = "order mismatch")]`. `SYNC` is a purpose granted to the agent, for example `const SYNC: PurposeId = PurposeId::new(51);`.
+Enable `features = ["worker"]`. A `#[question]` records the inputs a
+worker may see. The action takes a `Principal` and builds
+`JobAuthority::Workload(agent.into())` inside the draft. Dispatch is
+external work, so omit `effect = pure`. Give the agent a branch grant and
+bind its order grant to the job purpose. The trusted host signs the lease,
+then verifies it before accepting the declared reply value. Here `Reply`
+is the application's own binary record. Derive `Clone` and `Debug` on
+the refusal along with `ProducerRefusal`.
 
-```text
+<details>
+<summary>Run one dispatch, admission and stale-on-edit check</summary>
+
+```rust
+# #[cfg(feature = "worker")] mod example {
+use std::sync::{mpsc, Arc};
+use worth::open::*;
+use worth::prelude::*;
+use worth::worker::{HomeWorkerBuilder, HybridSigningKey, JobAuthority, JobDispatch,
+    JobDispatcher, JobHost, JobRun, MasterKey, SecretBinding};
+
+const SYNC: PurposeId = PurposeId::new(51);
+
+#[entity(name = "shop.order", edits(insert, set(number)))]
+pub struct Order { pub number: u64 }
+
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "shop.number")]
+pub struct OrderNumber { pub number: u64 }
+
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(name = "shop.reply")]
+pub struct Reply { pub number: u64 }
+
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(name = "shop.reject")]
+pub enum Reject {
+    #[worth(say = "order mismatch")]
+    WrongOrder,
+}
+
 #[question(name = "shop.handoff", about = Order,
     answered_by = worker(row = Sync, name = "shop.sync", field = order,
-        value = Ack, job = SendOrder, destination = 71, operation = 1, purpose = SYNC),
+        value = Reply, job = SendOrder, destination = 71, operation = 1, purpose = SYNC),
     lease = "60s", attempts = 3)]
 pub fn handoff(r: &Reads<'_, Shop, Handoff>, id: &EntityRef<Order>)
     -> Result<OrderNumber, Demanded<Reject>>
@@ -395,7 +660,7 @@ pub fn handoff(r: &Reads<'_, Shop, Handoff>, id: &EntityRef<Order>)
 }
 
 #[admit(for = Sync)]
-pub fn admit_ack(asked: &OrderNumber, ack: &Ack, _: &UploadedParts<'_, Sync>, _: &Work)
+pub fn admit_ack(asked: &OrderNumber, ack: &Reply, _: &UploadedParts<'_, Sync>, _: &Work)
     -> Result<(), AnswerRejection<Reject>>
 {
     if asked.number != ack.number {
@@ -403,64 +668,237 @@ pub fn admit_ack(asked: &OrderNumber, ack: &Ack, _: &UploadedParts<'_, Sync>, _:
     }
     Ok(())
 }
+
+#[action(name = "shop.send", subject = order, writes(Handoff))]
+pub fn send(d: &mut Draft<'_, Shop, Send>, order: EntityRef<Order>, agent: Principal)
+    -> Result<(), Error>
+{
+    d.ask::<Handoff>((order, JobAuthority::Workload(agent.into())))?;
+    Ok(())
+}
+
+#[read(program = Shop, name = "shop.answer")]
+pub fn received(r: &Reads, order: EntityRef<Order>) -> Answer<Option<Reply>> {
+    r.at(order).current::<Sync>()
+}
+
+#[part(entities(Order, Sync), questions(Handoff, AdmitAck, Received), actions(Send))]
+impl Orders {}
+
+program! {
+    pub struct Shop;
+    name: "shop",
+    resources: [JobDispatcher<Shop>],
+    parts: [Orders],
+    records: [JobRun],
+    effects: [JobDispatch<SendOrder>],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[role(name = "shop.buyer", main(Enter, Commit, Read, Write), Order(Read, Write))]
+pub struct Buyer;
+
+#[role(name = "shop.agent", main(Enter, Commit, Read, Write))]
+pub struct Agent;
+
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let id = HomeId::from_bytes([1; 16]);
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
+    let config = HomeConfig::new(id, clock, CursorKey::new([7; 32]));
+    let (home, _) = HomeBuilder::<Shop>::new(RamMedia::new(&RamDisk::new()), config)
+        .provide_from(JobDispatcher::open).open()?;
+    let s = home.session(home.enroll("buyer", Buyer)?)?;
+    let order = s.act(Order::insert(NewOrder { number: 7 }))?;
+    let bot = home.enroll("sync", Agent)?;
+    let grant = Grant::allow(grant_named(b"sync.order"), bot,
+        Rights::of(&[Ability::Read, Ability::Write]), GrantTarget::Entity(order.id()));
+    home.govern(|tx| tx.grant(&grant.for_purpose(SYNC)))?;
+    let kms = LocalKmsProvider::from_master_key(MasterKey::hybrid([3; 32]));
+    let (key, _sealed) = HybridSigningKey::create(&kms, SecretBinding {
+        home: id, entity: bot, aspect: "shop.lease", field: "seeds", scope: &KmsScope::new("shop.jobs")?,
+    })?;
+    let jobs = JobHost::open(home.clone(), key)?;
+    let (tx, rx) = mpsc::channel();
+    let mut worker = jobs.serve::<SendOrder>(HomeWorkerBuilder::new(&home),
+        move |frame| tx.send(frame).map_err(|_| worth::worker::Error::InvalidConfig))?.build()?;
+    s.act(Send { order, agent: Principal::new(bot)? })?;
+    assert_eq!(s.read(Received { order })?, None);
+    worker.drain_due()?;
+    let frame = rx.try_recv()?;
+    assert_eq!(frame.question.number, 7);
+    let token = jobs.verify(&frame.lease)?;
+    jobs.complete::<SendOrder>(token, &Reply { number: frame.question.number })?;
+    assert_eq!(s.read(Received { order })?, Some(Reply { number: 7 }));
+    s.act(Order::edit(order).number(8))?;
+    assert_eq!(s.read(Received { order })?, None);
+    Ok(())
+}
+# }
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+#     #[cfg(feature = "worker")] example::main()?;
+#     Ok(())
+# }
 ```
 
-1. Include `Sync` in the part's `entities(...)` and `Handoff, AdmitAck` in
-   `questions(...)`. In `program!`, include `resources: [worker::JobDispatcher<Shop>]`,
-   `records: [worker::JobRun]` and `effects: [worker::JobDispatch<SendOrder>]`.
-2. On the home builder call `.provide_from(worker::JobDispatcher::open)`
-   before `.open()?`. Open `worker::JobHost::open(home.clone(), lease_key)?`
-   for the trusted dispatcher. Both requester and purpose-bound agent
-   need access to all inputs.
-3. Include `Handoff` in the action's `writes(...)`. Call
-   `let (answer, job) = d.ask::<Handoff>((order, authority))?;` with
-   `worker::JobAuthority::Workload(agent)` for a workload principal. The edit and dispatch commit together.
-4. Pass the leased frame to the external process on private stdin with
-   the loopback custody address as its first argument. Its `main` returns
-   `Result<(), Box<dyn std::error::Error>>`. For an echo worker the body is
-   `worker::serve::<SendOrder>(|job| Ok(Ack { number: job.question().number }))`.
-   For long work use `job.checkpoint()?` and report progress.
-5. Validate the reply in the admission callback. A changed input or lost
-   authority can invalidate the job. Read the current result in a read
-   with `r.at(order).current::<Sync>()?`. For an action that relies on
-   it, bind `let current_ack = d.read_answer(answer)?;` and check its fields
-   in that transaction. A cached display value cannot authorize a write.
+</details>
+
+The RAM example uses a fixed test master key. In a service, protect the
+master key and retain the sealed envelope for `HybridSigningKey::open`.
+Keep the signer in the host. For an external process, send the leased
+frame on private stdin with the loopback custody address as its first
+argument. Use `worth::worker::serve::<SendOrder>` and checkpoint long work.
+An input change or lost authority can invalidate the job. In a dependent
+write, check `d.read_answer(answer)?` inside that transaction.
 
 ## Collect a quorum over a specific review
 
-For a period close, define `#[read]` on `close_case_of(r, period)` returning
-an `Answer<CloseCase>` with the state, run, quote and deadline reviewers
-will see. Include the read in the program. Attach the rule to the action
-with the same `period` subject.
+Enable `features = ["http"]`. A review is a row. `WorthEntity` with
+`#[worth(binary, ...)]` supplies `WorthBinaryValue` too.
+Bind the fresh issuer to the action with `action_issuer::<Close, _>`.
+The HTTP authenticator identifies each caller. The step-up callback
+separately verifies a fresh event for that principal, intent and coverage.
 
-```text
-pub const TWO_OFFICERS: QuorumExpr = QuorumExpr::AtLeast {
+POST `{}` to `/plan` because the period is in the path. Show the returned
+review to both officers. For each `/approve` and the author's `/execute`,
+send `{"digest":"<returned digest>","payload":{}}`. A 401 with
+`WWW-Authenticate: WorthStepUp` requests a credential in `Worth-Proof`.
+The fixture checks the HTTP digest against the typed plan. Its fixed
+tokens and confirmation simulate trusted test identities only. In a
+service, verify real credentials and use the event's own nonce and time.
+
+<details>
+<summary>Run two approvals and single-use step-up through the HTTP reactor</summary>
+
+```rust
+# #[cfg(feature = "http")] mod example {
+use std::sync::Arc;
+use worth::http::{AuthenticatedCaller, HeaderMap, HttpAuthenticator, HttpLimits, WireOutput, WorthHttpServer};
+use worth::open::*;
+use worth::prelude::*;
+
+#[entity(name = "fund.period", edits(insert))]
+pub struct Period { pub revision: u32, pub closed: bool }
+
+#[derive(Clone, Eq, PartialEq, WorthEntity)]
+#[worth(name = "fund.case", binary)]
+pub struct CloseCase { pub revision: u32 }
+
+#[read(program = Fund, name = "fund.review")]
+pub fn close_case_of(r: &Reads, period: EntityRef<Period>) -> Answer<CloseCase> {
+    Ok(CloseCase { revision: r.at(period).revision()? })
+}
+
+const TWO: QuorumExpr = QuorumExpr::AtLeast {
     count: std::num::NonZeroU8::MIN.saturating_add(1),
     ability: Ability::Approve,
     distinct_from_authors: true,
 };
 
-#[action(name = "fund.close", subject = period, writes(AccountingPeriod::STATE),
-         quorum(TWO_OFFICERS, reviewing = close_case_of))]
-// fn close_accounting_period(d, period, signoff) ...
+#[action(name = "fund.close", subject = period, writes(Period::CLOSED),
+    fresh_auth(max_age_secs = 300, single_use), quorum(TWO, reviewing = close_case_of))]
+pub fn close(d: &mut Draft<'_, Fund, Close>, period: EntityRef<Period>) -> Result<(), Error> {
+    d.set(period, Period::CLOSED, true)
+}
 
-let plan = desk.plan(CloseAccountingPeriod { period, signoff })?;
-let case_for_review = plan.review()?;
-first.branches().approve(plan.proposal()?)?;
-second.branches().approve(plan.proposal()?)?;
-let readiness = desk.branches().approval_readiness(plan.proposal()?)?;
-desk.execute(&plan, None)?;
+program! {
+    pub struct Fund;
+    name: "fund",
+    declare: [Period, CloseCaseOf, Close],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    expose Api at "/v1" { act Close => "periods/{period}/close", }
+}
+
+#[role(name = "fund.desk", main(Enter, Commit, Read, Write), Period(Read, Write))]
+pub struct Desk;
+#[role(name = "fund.officer", main(Enter, Read, Approve), Period(Read))]
+pub struct Officer;
+
+struct Tokens;
+impl HttpAuthenticator for Tokens {
+    fn authenticate(&self, headers: &HeaderMap, _: Timestamp) -> Option<AuthenticatedCaller> {
+        let key = match headers.get("authorization")?.to_str().ok()? {
+            "Bearer desk-token" => "desk",
+            "Bearer first-token" => "first",
+            "Bearer second-token" => "second",
+            _ => return None,
+        };
+        Some(AuthenticatedCaller { principal_key: key.as_bytes().into(),
+            purpose: None, session_id: None, expires_at: None, standing: None })
+    }
+}
+
+struct Confirmation;
+impl FreshAuthenticator for Confirmation {
+    type Credential = (EntityId, IntentDigest, GrantTarget);
+    fn authenticate(&self, r: FreshAuthRequest<'_>, c: &Self::Credential) -> Option<AuthenticatedEvent> {
+        (r.principal == c.0 && r.intent == c.1 && r.coverage == [c.2])
+            .then(|| AuthenticatedEvent::new(42, Timestamp::from_unix_micros(1)))
+    }
+}
+
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let issuer = FreshAuthIssuer::new(Confirmation);
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
+    let config = HomeConfig::new(HomeId::from_bytes([1; 16]), clock, CursorKey::new([7; 32]))
+        .action_issuer::<Close, _>(&issuer);
+    let (home, _) = HomeBuilder::<Fund>::new(RamMedia::new(&RamDisk::new()), config).open()?;
+    let desk = home.enroll("desk", Desk)?;
+    home.enroll("first", Officer)?;
+    home.enroll("second", Officer)?;
+    let s = home.session(desk)?;
+    let period = s.act(Period::insert(NewPeriod { revision: 3, closed: false }))?;
+    let plan = s.plan(Close { period })?;
+    let event = (desk, plan.intent(), GrantTarget::Entity(period.id()));
+    let mut routes = Api::router()?;
+    routes.step_up(move |who, challenge, credential| {
+        if credential != "confirmed" { return None; }
+        issuer.issue(&event, who, challenge.intent(), challenge.coverage().iter().copied()).ok()
+    });
+    let server = WorthHttpServer::new(home, routes, Tokens, HttpLimits::default())?;
+    let id = EntityRef::<Period>::ENCODE(&period)?;
+    let path = format!("/v1/periods/{}/close", id.as_str().ok_or("id")?);
+    let post = |who: &str, verb: &str, body: &str, proof: &str, status: u16|
+        -> Result<String, Box<dyn std::error::Error>> {
+        let request = format!("POST {path}/{verb} HTTP/1.1\r\nHost: fund\r\n\
+            Authorization: Bearer {who}-token\r\n{proof}Content-Type: application/json\r\n\
+            Content-Length: {}\r\n\r\n{body}", body.len());
+        let mut reactor = server.reactor()?;
+        let connection = reactor.connect(None)?;
+        let mut bytes = Vec::new();
+        reactor.step(connection, request.as_bytes(), &mut bytes)?;
+        let response = String::from_utf8(bytes)?;
+        assert!(response.starts_with(&format!("HTTP/1.1 {status} ")), "{response}");
+        Ok(response)
+    };
+    let review = post("desk", "plan", "{}", "", 200)?;
+    assert!(review.contains(r#""review":{"revision":3}"#));
+    let digest = plan.digest();
+    assert!(review.contains(&format!(r#""digest":"{digest}""#)));
+    let body = format!(r#"{{"digest":"{digest}","payload":{{}}}}"#);
+    let proof = "Worth-Proof: confirmed\r\n";
+    post("first", "approve", &body, "", 200)?;
+    post("desk", "execute", &body, proof, 404)?;
+    post("second", "approve", &body, "", 200)?;
+    assert!(post("desk", "execute", &body, "", 401)?.contains("WorthStepUp"));
+    assert!(!s.pin()?.view(period)?.closed);
+    post("desk", "execute", &body, proof, 200)?;
+    assert!(s.pin()?.view(period)?.closed);
+    assert!(post("desk", "execute", &body, proof, 401)?.contains("WorthStepUp"));
+    Ok(())
+}
+# }
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+#     #[cfg(feature = "http")] example::main()?;
+#     Ok(())
+# }
 ```
 
-Use different authorized reviewer sessions. Present the same case to both.
-The action must check the signoff belongs to this period and still approves
-it. Bind evidence explicitly, for example `let _current_run = d.read_answer(run)?;`
-and `let deadline = d.read_field(quote, DealerQuote::EXPIRES_AT)?;`.
-Require the deadline to exist and enforce time validity at landing if the
-business rule requires it. Reading a timestamp alone proves no time condition.
-Refresh a changed case and collect fresh votes. For an action declared
-`basis = reviewed`, take `let reviewed_head = s.review_position()?;` when
-reviewing the data and plan with `s.plan((&reviewed_head, idempotency_key, action))?`.
+</details>
+
+A changed review needs fresh votes. Bind any required current answers
+with `d.read_answer(answer)?` and enforce deadlines at landing. For
+`basis = reviewed`, capture `let head = s.review_position()?;` when
+showing the data and plan with `s.plan((&head, idempotency_key, action))?`.
 
 ## Expose a small HTTP API
 
@@ -501,7 +939,7 @@ same other supplier, compare disclosed rows, refusal details, totals,
 live frames and exported bytes. A hidden change must not create a visible
 count, a diagnostic naming the hidden row or a notification revealing it.
 
-- Assign separate scopes and issue grants to each supplier. Read and
+- Use the per-order role above or grant each supplier a separate scope. Read and
   watch through each supplier's own session. Exercise revocation while a
   view is open. Use `Whole::Undisclosed` when the whole group is unavailable.
 - For a clash between parts, use a `WorthSettledRow` with

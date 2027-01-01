@@ -120,3 +120,5 @@ pub use wire::{
 };
 pub use worth_query_decl::lowering::JobAnswered;
 pub use worth_query_decl::lowering::{FamilyAnswer, PartLayout};
+pub use worth_query_ops::HomeWorkerBuilder;
+pub use worth_sso::{HybridSigningKey, MasterKey, SecretBinding, SecretEnvelope};

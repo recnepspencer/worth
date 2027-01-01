@@ -59,3 +59,12 @@ fn only_a_published_edit_updates_the_watch() -> Result<(), Box<dyn std::error::E
     assert_eq!(before.read(Quantity { item })?, 2);
     Ok(())
 }
+
+mod suite {
+    mod faces;
+    #[cfg(feature = "worker")]
+    mod handoff;
+    #[cfg(feature = "http")]
+    mod review;
+    mod vendor;
+}
