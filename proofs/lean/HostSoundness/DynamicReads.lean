@@ -13,6 +13,12 @@ Index traversal, authority, tie rejection and chronology are outside this
 model. The following Rust reader replays unifiedVector.
   crates/worth-query-open/tests/suite/answer_line/current_answer.rs::current_answer_replays_the_newest_disclosed_ask_and_retirement
 
+The partly authorized reader replays mixedVector in
+  crates/worth-query-open/tests/suite/answer_line/current_answer.rs::current_answer_preserves_the_older_disclosed_ask
+A group exposes whether every contributor is disclosed. Hidden requires
+the same coverage bit and the same disclosed input rows. Losing coverage
+changes a known total into a refusal, even when visible rows are unchanged.
+
 In crates/worth-query-host/src/memo/answers/confined.rs, ConfinedCore::get_view and
 crates/worth-query-host/src/memo/answers/neighbors.rs::ConfinedCore::neighbor_ids
 record attempted addresses, including misses (absent-row
@@ -66,7 +72,7 @@ inductive Key where
 abbrev Post := List Nat
 
 def newest (p : Post) (xs : List (Nat × Option Nat)) : List Nat :=
-  match xs.find? (fun x => p.contains x.1) with
+  match (xs.filter (fun x => p.contains x.1)).head? with
   | some (id, some value) => [id, value]
   | _ => []
 
@@ -145,12 +151,14 @@ theorem unified_recorded_read_soundness (p q : Post) (a b : World) (ks : List Ke
   have equal := clean key hk
   cases key <;> simp [fenceChanged] at equal <;> simp [changed, observe, equal]
 
+def mixedVector : List Nat := [1, 7]
+
 def unifiedVector : List Nat := [0, 7, 7, 0]
 
 theorem unified_vector :
     [[], [(1, some 7)], [(2, some 7), (1, some 7)], [(2, none), (1, some 7)]].map
       (fun xs => ((newest [1,2] xs)[1]?).getD 0) = unifiedVector ∧
-    newest [1] [(2, some 9), (1, some 7)] = [1,7] ∧
+    newest [1] [(2, some 9), (1, some 7)] = mixedVector ∧
     total [1] [(1,15),(2,18)] = [] ∧ total [1,2] [(1,15),(2,18)] = [2,33] := by decide
 
 def Hidden (p : Post) (a b : World) : Prop :=
@@ -158,8 +166,12 @@ def Hidden (p : Post) (a b : World) : Prop :=
   (∀ k i, i ∈ p → (a.edges k i).filter p.contains = (b.edges k i).filter p.contains) ∧
   (∀ i, (a.queries i).filter p.contains = (b.queries i).filter p.contains) ∧
   (∀ i, (a.areas i).filter p.contains = (b.areas i).filter p.contains) ∧
-  (∀ i, newest p (a.answers i) = newest p (b.answers i)) ∧
-  (∀ i, total p (a.groups i) = total p (b.groups i))
+  (∀ i, (a.answers i).filter (fun x => p.contains x.1) =
+        (b.answers i).filter (fun x => p.contains x.1)) ∧
+  (∀ i, (a.groups i).filter (fun x => p.contains x.1) =
+        (b.groups i).filter (fun x => p.contains x.1) ∧
+        (a.groups i).all (fun x => p.contains x.1) =
+        (b.groups i).all (fun x => p.contains x.1))
 
 theorem dynamic_s8_noninterference (p : Post) (a b : World) (ks : List Key)
     (h : Hidden p a b) :
@@ -171,8 +183,21 @@ theorem dynamic_s8_noninterference (p : Post) (a b : World) (ks : List Key)
     | incident k i n => by_cases hi : i ∈ p <;> simp [observe, hi, h.2.1]
     | query i => exact h.2.2.1 i
     | area i => exact h.2.2.2.1 i
-    | witness i => exact h.2.2.2.2.1 i
-    | whole i => exact h.2.2.2.2.2 i
+    | witness i => simp only [observe, newest, h.2.2.2.2.1 i]
+    | whole i =>
+      obtain ⟨visible, coverage⟩ := h.2.2.2.2.2 i
+      cases ha : (a.groups i).all (fun x => p.contains x.1) with
+      | false =>
+        simp only [observe, total]
+        rw [← coverage, ha]
+        rfl
+      | true =>
+        have hb := coverage.symm.trans ha
+        have same : a.groups i = b.groups i := by
+          rw [List.filter_eq_self.mpr (List.all_eq_true.mp ha),
+              List.filter_eq_self.mpr (List.all_eq_true.mp hb)] at visible
+          exact visible
+        simp only [observe, same]
   constructor
   · rw [eq]
   · simp [reuse, List.any_eq_false]

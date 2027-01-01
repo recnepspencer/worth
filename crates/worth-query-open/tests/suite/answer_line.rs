@@ -231,7 +231,7 @@ worth_program! {
     name: "inspection",
     resources: [Interlude],
 
-    declare: [current_answer::ErpSync, current_answer::RequestSync, current_answer::MarkSync, current_answer::SyncStatus, Nearby, Part, Station, Measurement, Connections, Batch, BatchMeasurement, Edit, RequestMeasurement, RequestConnections, RequestBatchMeasurement, Joined, Measure, Links, BatchLength, Link],
+    declare: [current_answer::SyncValue, current_answer::ErpSync, current_answer::RequestSync, current_answer::MarkSync, current_answer::SyncStatus, Nearby, Part, Station, Measurement, Connections, Batch, BatchMeasurement, Edit, RequestMeasurement, RequestConnections, RequestBatchMeasurement, Joined, Measure, Links, BatchLength, Link],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -265,6 +265,11 @@ fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Home<Inspection> {
 fn open_with_pause(disk: &RamDisk, time: Arc<ManualClock>, pause: Interlude) -> Home<Inspection> {
     worth_query_open::HomeBuilder::new(RamMedia::new(disk), config_at(time))
         .provide(pause)
+        .bind_recipe::<current_answer::SyncValue>(|c, subject| {
+            let overrides = c.probe_ids::<Nearby>(area(0.))?;
+            let source = overrides.first().unwrap_or(subject);
+            Ok(c.field(*source, Part::LENGTH)?.present().unwrap())
+        })
         .bind_recipe::<current_answer::SyncStatus>(|c, row| {
             Ok(c.current_answer::<current_answer::ErpSync>(*row)?
                 .map_or(0, |answer| answer.value))

@@ -28,8 +28,7 @@ impl Schema {
             .ok_or(Error::Schema("missing reduction binding"))
     }
 
-    /// Every reduction source is a scalar on a co-disclosed child.
-    /// Check its policy at the owner before even probing an empty bucket.
+    /// Check static source policies on the class owner or independent member.
     pub(crate) fn observes_sources<'a>(
         &self,
         rights: &Disclosure<'_>,
@@ -56,6 +55,17 @@ pub(super) fn install(catalog: &mut Catalog) -> Result<(), Error> {
             .get(&aspect)
             .ok_or(Error::Schema("missing reduction binding"))?;
         let sources = plan.sources.clone();
+        // Class summaries check only the class owner. That cannot establish
+        // authority over an independently linked supplier for each member.
+        if plan.reference_owner.is_none()
+            && sources
+                .iter()
+                .any(|source| catalog.pick_links.contains_key(source))
+        {
+            return Err(Error::Schema(
+                "a class reduction cannot read a linked pick or its standing",
+            ));
+        }
         if unit.is_empty()
             || plan.keys == 0
             || sources.len() <= plan.prefix()

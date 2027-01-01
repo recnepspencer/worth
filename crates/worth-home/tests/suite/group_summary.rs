@@ -66,6 +66,22 @@ fn complete(head: &ReadView, pin: &ReadView, owner: EntityId, bucket: i64) -> (u
     };
     sum.total().unwrap()
 }
+#[test]
+fn class_groups_refuse_independently_linked_picks_and_standing() {
+    for (pick, standing) in [(PRICE, MEMO), (MEMO, PRICE)] {
+        let schema = builder()
+            .pick_within(pick, standing, OWNER)
+            .reduction(measure("bank.cent"))
+            .build();
+        assert!(matches!(
+            schema,
+            Err(Error::Schema(
+                "a class reduction cannot read a linked pick or its standing"
+            ))
+        ));
+    }
+}
+
 pub(super) fn schema() -> Schema {
     builder().reduction(measure("bank.cent")).build().unwrap()
 }

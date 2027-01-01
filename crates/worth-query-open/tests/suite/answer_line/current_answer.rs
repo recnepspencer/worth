@@ -1,13 +1,19 @@
 use super::*;
 use crate::suite::fixture::entrant;
 use crate::suite::lean_vectors::{definition, numbers};
+use worth_query_decl::lowering::encode_column;
+
+// A supplier may have a private measurement overriding the shared part.
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "inspection.sync_value", question = EntityRef<Part>, output = u64, reads(Part::{LENGTH, AREA}), probes(Nearby))]
+pub struct SyncValue;
 
 #[derive(WorthEntity)]
-#[worth(name = "inspection.erp_sync", answers = Measure)]
+#[worth(name = "inspection.erp_sync", answers = SyncValue)]
 pub struct ErpSync {
     pub part: EntityRef<Part>,
     #[worth(evidence)]
-    pub asked: EvidenceRef<Measure>,
+    pub asked: EvidenceRef<SyncValue>,
     #[worth(answer)]
     pub result: Option<u64>,
 }
@@ -107,6 +113,66 @@ fn current_answer_replays_the_newest_disclosed_ask_and_retirement() {
     observe(None);
     assert!(!hidden());
     assert_eq!(observations, numbers(definition(MODEL, "unifiedVector")));
+}
+
+#[test]
+fn current_answer_preserves_the_older_disclosed_ask() {
+    const MODEL: &str = include_str!("../../../../../proofs/lean/HostSoundness/DynamicReads.lean");
+    let (home, supplier, subject) = world(&RamDisk::new(), clock());
+    let clerk = home.session(principal(&home, "clerk", OWNER)).unwrap();
+    let private = movable(&home, &supplier);
+    apply(
+        &supplier,
+        InspectOp::SetPartLength {
+            row: private,
+            length: 9,
+        },
+    );
+    apply(
+        &supplier,
+        InspectOp::SetPartArea {
+            row: private,
+            x: CanonicalF64::from_f64(0.).unwrap(),
+        },
+    );
+    apply(
+        &supplier,
+        InspectOp::MovePartScope {
+            row: private,
+            scope: EDITED_ELSEWHERE[0].get(),
+        },
+    );
+    assert!(clerk.pin().unwrap().exists(subject).unwrap());
+    assert!(!clerk.pin().unwrap().exists(private).unwrap());
+
+    let older = sync(&clerk, subject);
+    let observe = |asks: &[EntityRef<ErpSync>]| {
+        let answer = clerk
+            .pin()
+            .unwrap()
+            .current_answer::<ErpSync>(subject)
+            .unwrap()
+            .unwrap();
+        assert_eq!(answer.row, older);
+        let index = asks.iter().position(|&id| id == answer.row).unwrap();
+        let vector = [u64::try_from(index + 1).unwrap(), answer.value];
+        assert_eq!(vector.as_slice(), numbers(definition(MODEL, "mixedVector")));
+        encode_column(&(answer.row, (answer.value, answer.asked_on.to_bytes())))
+            .unwrap()
+            .into_vec()
+    };
+    let before = observe(&[older]);
+    let newer = sync(&supplier, subject);
+    assert_ne!(older, newer);
+    let full = supplier
+        .pin()
+        .unwrap()
+        .current_answer::<ErpSync>(subject)
+        .unwrap()
+        .unwrap();
+    assert_eq!((full.row, full.value), (newer, 9));
+    assert!(clerk.pin().unwrap().standing(newer).unwrap().is_none());
+    assert_eq!(observe(&[older, newer]), before);
 }
 
 #[test]

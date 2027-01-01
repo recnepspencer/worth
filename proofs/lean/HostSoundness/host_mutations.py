@@ -54,6 +54,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("selection: include every output", F, "fun i => a.outputs i || b.outputs i", "fun _ => true"),
     ("selection: skip withheld", D, "| .authored _, none => true", "| .authored _, none => false"),
     ("selection: skip empty probe", D, "| .region, some 0 => true", "| .region, some 0 => false"),
+    ("dynamic: choose newest before disclosure", D,
+     "(xs.filter (fun x => p.contains x.1)).head?", "xs.head?.filter (fun x => p.contains x.1)"),
     ("dynamic: omit empty query", D, "| .query _ => true", "| .query i => !(_s.queries i).isEmpty"),
     ("dynamic: omit current answer from conflict checks", D, "| .witness i => a.answers i != b.answers i", "| .witness _ => false"),
     ("dynamic: absent rows omitted", D, "| .row _ => true", "| .row i => (_s.row i).isSome"),

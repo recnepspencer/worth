@@ -170,6 +170,14 @@ impl ReadView {
                 let DisclosedLookup::Visible(at) = origin.locate_in(member, rights)? else {
                     return Ok(false);
                 };
+                for &source in &plan.sources {
+                    if !self
+                        .schema
+                        .pick_disclosed(origin.rows(), rights, member, source)?
+                    {
+                        return Ok(false);
+                    }
+                }
                 self.schema
                     .observes_sources(rights, at.row(), &plan.sources)
             })
