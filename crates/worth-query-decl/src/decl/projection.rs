@@ -51,3 +51,17 @@ pub trait RowSelection: Sized + 'static {
 pub trait SelectedField<T, I>: RowSelection {
     fn selected(&self, field: crate::row::FieldRef<Self::Of, T, I>) -> &T;
 }
+
+// v2-guard: law-trait
+pub trait SelectAt<T, S>: RowSelection {
+    fn selected_at(&self) -> &T;
+}
+
+impl<M, T, I: crate::row::FieldMarker> SelectedField<T, I> for M
+where
+    M: SelectAt<T, I::Slot>,
+{
+    fn selected(&self, _: crate::row::FieldRef<Self::Of, T, I>) -> &T {
+        self.selected_at()
+    }
+}

@@ -28,9 +28,9 @@ error[E0277]: the trait bound `worth_query_open::ProducerStop: From<worth_relati
   |             ^^^^^^^^^^^^ the trait `From<worth_relational::ProducerDefect>` is not implemented for `worth_query_open::ProducerStop`
   |
 help: the trait `From<worth_relational::ProducerDefect>` is not implemented for `worth_query_open::ProducerStop`
-      but trait `From<worth_exec::error::Error>` is implemented for it
+      but trait `From<worth_query_ops::ExecError>` is implemented for it
  --> $WORKSPACE/crates/worth-query-settle/src/produce/refusal.rs
   |
   | impl From<worth_exec::Error> for ProducerStop {
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: for that trait implementation, expected `worth_exec::error::Error`, found `worth_relational::ProducerDefect`
+  = help: for that trait implementation, expected `worth_query_ops::ExecError`, found `worth_relational::ProducerDefect`

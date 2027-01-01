@@ -37,3 +37,14 @@ pub struct Imported {
     pub face: worth_query_decl::NamedRef<Names>,
     pub state: worth_query_decl::NameStanding,
 }
+
+#[derive(WorthEntity)]
+#[worth(name = "catalog.definition")]
+pub struct Definition {
+    #[worth(public_projection)]
+    pub address: u32,
+    #[worth(public_projection)]
+    pub kind: u32,
+    #[worth(public_projection)]
+    pub revision: u32,
+}

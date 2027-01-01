@@ -85,7 +85,7 @@ pub(crate) fn read(
     let shape: DeriveInput = syn::parse_quote!(#vis struct #request {#(#fields),*});
     let mut operands = named_fields(&shape, "read")?;
     let row = crate::fields::emit_row(
-        &request,
+        &shape,
         &name,
         version,
         &mut operands,

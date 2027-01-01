@@ -11,12 +11,12 @@ help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::Re
   | ^^^^^^^^^^^^^^^^
   = help: the following other types implement trait `worth_query_decl::__macro::ReadAt<Slot>`:
             `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<(), 16>>`
-            `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<(Next,), 7, <Task as worth_query_decl::lowering::GroupField<WorthProducer>>::Marker>>`
+            `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<(Next,), 7, worth_query_decl::__macro::FieldSlot<Task, WorthProducer>>>`
             `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<ByCost, 10>>`
             `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<ByCost, 5>>`
             `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Cost, 4>>`
             `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Cost, 9>>`
-            `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 11, <Item as worth_query_decl::lowering::GroupField<WorthProducer>>::Marker>>`
+            `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 11, worth_query_decl::__macro::FieldSlot<Item, WorthProducer>>>`
             `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 18>>`
           and $N others
   = note: required for `declared::Price` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Bill, 4>>`
@@ -43,12 +43,12 @@ help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::Re
    | ^^^^^^^^^^^^^^^^
    = help: the following other types implement trait `worth_query_decl::__macro::ReadAt<Slot>`:
              `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<(), 16>>`
-             `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<(Next,), 7, <Task as worth_query_decl::lowering::GroupField<WorthProducer>>::Marker>>`
+             `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<(Next,), 7, worth_query_decl::__macro::FieldSlot<Task, WorthProducer>>>`
              `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<ByCost, 10>>`
              `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<ByCost, 5>>`
              `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Cost, 4>>`
              `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Cost, 9>>`
-             `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 11, <Item as worth_query_decl::lowering::GroupField<WorthProducer>>::Marker>>`
+             `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 11, worth_query_decl::__macro::FieldSlot<Item, WorthProducer>>>`
              `Claims` implements `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Item, 18>>`
            and $N others
    = note: required for `declared::Price` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Bill, 4>>`

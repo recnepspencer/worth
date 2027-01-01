@@ -22,11 +22,11 @@ error[E0425]: cannot find function `unbounded_budget` in crate `worth_query_host
 16 |     let _unmetered = worth_query_host::unbounded_budget();
    |                                        ^^^^^^^^^^^^^^^^ not found in `worth_query_host`
 
-error[E0599]: no associated function or constant named `new` found for struct `Work` in the current scope
+error[E0599]: no associated function or constant named `new` found for struct `worth_query_host::Work` in the current scope
  --> tests/suite/ui/root_work_doors.rs:9:23
   |
 9 |     let _root = Work::new(Serial, budget, CancellationSource::new().token());
-  |                       ^^^ associated function or constant not found in `Work`
+  |                       ^^^ associated function or constant not found in `worth_query_host::Work`
 
 error[E0599]: no associated function or constant named `default` found for struct `CancellationToken` in the current scope
   --> tests/suite/ui/root_work_doors.rs:10:39

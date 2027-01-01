@@ -1,26 +1,26 @@
 error[E0277]: the trait bound `declared::Position: worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskCostField>>` is not satisfied
-  --> tests/suite/ui/producer_forged_capability.rs:10:88
+  --> tests/suite/ui/producer_forged_capability.rs:11:88
    |
-10 | impl ReadsField<Task, <Task as worth_query_decl::lowering::GroupField<2>>::Marker> for Position {}
+11 | impl ReadsField<Task, <Task as worth_query_decl::lowering::GroupField<2>>::Marker> for Position {}
    |                                                                                        ^^^^^^^^ unsatisfied trait bound
    |
-help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskCostField>>` is not implemented for `declared::Position`
+help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, worth_query_decl::__macro::FieldSlot<declared::Task, 2>>>` is not implemented for `declared::Position`
   --> tests/suite/ui/../compile_fences/declared.rs
    |
    | pub struct Position;
    | ^^^^^^^^^^^^^^^^^^^
 help: `declared::Position` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
-  --> tests/suite/ui/producer_forged_capability.rs:13:1
+  --> tests/suite/ui/producer_forged_capability.rs:14:1
    |
-13 | impl ReadAt<ReadSlot<Task, 0, TaskRuleField>> for Position {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, declared::TaskRuleField>>`
+14 | impl ReadAt<ReadSlot<Task, 0, FieldSlot<Task, { Task::RULE.position() }>>> for Position {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, worth_query_decl::__macro::FieldSlot<declared::Task, 3>>>`
    |
   ::: tests/suite/ui/../compile_fences/declared.rs
    |
    | #[worth_query_decl::settle_inputs(reads(Task::POSITION))]
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    | |
-   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, declared::TaskPositionField>>`
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, worth_query_decl::__macro::FieldSlot<declared::Task, 1>>>`
    | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskCostField>>`
 note: required by a bound in `ReadsField`
@@ -44,35 +44,47 @@ note: required by a bound in `ReadsField`
              worth_query_decl::lowering::Transition
    = note: this error originates in the attribute macro `worth_query_decl::settle_inputs` which comes from the expansion of the macro `read_capabilities` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error: cannot construct `ProducerReads<'_, _>` with struct literal syntax due to private fields
-  --> tests/suite/ui/producer_forged_capability.rs:21:5
+error[E0271]: type mismatch resolving `<FieldSlot<Task, 1> as Slot>::Marker == Counterfeit`
+  --> tests/suite/ui/producer_forged_capability.rs:38:17
    |
-21 |     ProducerReads { set: PhantomData }
+38 |     type Slot = FieldSlot<Task, { Task::POSITION.position() }>;
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Counterfeit`, found `TaskPositionField`
+   |
+note: required by a bound in `worth_query_decl::lowering::FieldMarker::Slot`
+  --> $WORKSPACE/crates/worth-query-decl/src/row/field_ref.rs
+   |
+   |     type Slot: Slot<Marker = Self>;
+   |                     ^^^^^^^^^^^^^ required by this bound in `FieldMarker::Slot`
+
+error: cannot construct `ProducerReads<'_, _>` with struct literal syntax due to private fields
+  --> tests/suite/ui/producer_forged_capability.rs:22:5
+   |
+22 |     ProducerReads { set: PhantomData }
    |     ^^^^^^^^^^^^^   ---------------- private field
    |
    = note: ...and other private fields `read`, `work` and `departures` that were not provided
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/producer_forged_capability.rs:25:41
+  --> tests/suite/ui/producer_forged_capability.rs:26:41
    |
-25 |     ProducerReads { set: PhantomData, ..reads }
+26 |     ProducerReads { set: PhantomData, ..reads }
    |                                         ^^^^^ expected `ProducerReads<'_, Claims>`, found `ProducerReads<'_, Position>`
    |
    = note: expected struct `ProducerReads<'_, declared::Claims>`
               found struct `ProducerReads<'_, declared::Position>`
 
-error[E0271]: type mismatch resolving `<(((ReadSlot<Task, 19>, ReadSlot<Task, 0, TaskPositionField>, (), (), (), (), (), (), (), (), (), (), (), (), (), ()), (), (), (), (), (), (), (), (), (), (), (), (), (), (), ()), (), (), (), (), (), (), (), (), (), (), (), (), (), (), ()) as Lookup<Place<0, 0, 1>>>::Entry == ReadSlot<Task, 0, TaskRuleField>`
-  --> tests/suite/ui/producer_forged_capability.rs:31:14
+error[E0271]: type mismatch resolving `<(((ReadSlot<Task, 19>, ReadSlot<Task, 0, FieldSlot<Task, 1>>, (), (), (), (), (), (), (), (), (), (), (), (), (), ()), (), (), (), (), (), (), (), (), (), (), (), (), (), (), ()), (), (), (), (), (), (), (), (), (), (), (), (), (), (), ()) as Lookup<Place<0, 0, 1>>>::Entry == ReadSlot<Task, 0, FieldSlot<Task, 3>>`
+  --> tests/suite/ui/producer_forged_capability.rs:32:14
    |
-31 |     proven::<Position, TaskRuleField>();
-   |              ^^^^^^^^ expected `ReadSlot<Task, 0, TaskRuleField>`, found `ReadSlot<Task, 0, TaskPositionField>`
+32 |     proven::<Position, TaskRuleField>();
+   |              ^^^^^^^^ expected `3`, found `1`
    |
-   = note: expected struct `ReadSlot<Task, 0, declared::TaskRuleField>`
-              found struct `ReadSlot<Task, 0, declared::TaskPositionField>`
+   = note: expected struct `ReadSlot<Task, 0, FieldSlot<Task, 3>>`
+              found struct `ReadSlot<Task, 0, FieldSlot<Task, 1>>`
    = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Task, 0, declared::TaskRuleField>>`
    = note: required for `declared::Position` to implement `ReadsField<declared::Task, declared::TaskRuleField>`
 note: required by a bound in `proven`
-  --> tests/suite/ui/producer_forged_capability.rs:17:14
+  --> tests/suite/ui/producer_forged_capability.rs:18:14
    |
-17 | fn proven<C: ReadsField<Task, F>, F>() {}
+18 | fn proven<C: ReadsField<Task, F>, F>() {}
    |              ^^^^^^^^^^^^^^^^^^^ required by this bound in `proven`

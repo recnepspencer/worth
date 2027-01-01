@@ -31,7 +31,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let version = attrs.version()?;
     let name = attrs.name("acme.account")?;
     if let Some(question) = attrs.take("answers")? {
-        let answer = crate::answer::derive(ident, &name, version, question.path()?, attrs, fields)?;
+        let answer =
+            crate::answer::derive(&input, &name, version, question.path()?, attrs, fields)?;
         let entry = declaration(TokenStream::new());
         return Ok(quote!(#answer #entry));
     }
@@ -107,7 +108,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     } else {
         RowMode::Stored
     };
-    let row = emit_row(ident, &name, version, &mut fields, row_mode)?;
+    let row = emit_row(&input, &name, version, &mut fields, row_mode)?;
     let entity = entity(
         (ident, &input.vis, origin, key_decl, edit_const),
         &name,

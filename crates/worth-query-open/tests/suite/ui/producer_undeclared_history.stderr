@@ -23,21 +23,32 @@ note: required by a bound in `worth_query_settle::produce::dispatch::reads::<imp
    |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::predecessor_named`
    = note: this error originates in the attribute macro `worth_query_decl::settle_inputs` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0308]: mismatched types
+error[E0271]: type mismatch resolving `<ItemBoardField as FieldMarker>::Slot == FieldSlot<Item, 1>`
   --> tests/suite/ui/producer_undeclared_history.rs:25:23
    |
 25 |     let _ = row.field(Item::BOARD);
-   |                 ----- ^^^^^^^^^^^ expected `FieldRef<Item, _, ItemCostField>`, found `FieldRef<Item, EntityRef<Board>, _>`
+   |                 ----- ^^^^^^^^^^^ type mismatch resolving `<ItemBoardField as FieldMarker>::Slot == FieldSlot<Item, 1>`
    |                 |
-   |                 arguments to this method are incorrect
+   |                 required by a bound introduced by this call
    |
-   = note: expected struct `FieldRef<Item, _, ItemCostField>`
-              found struct `FieldRef<Item, EntityRef<Board>, ItemBoardField>`
-note: method defined here
+note: expected this to be `worth_query_decl::__macro::FieldSlot<declared::Item, 1>`
+  --> tests/suite/ui/../compile_fences/declared.rs
+   |
+   | #[derive(WorthEntity)]
+   |          ^^^^^^^^^^^
+   = note: expected struct `FieldSlot<Item, 1>`
+              found struct `FieldSlot<Item, 0>`
+   = note: required for `Costs` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Item, 11, ItemBoardField>>`
+   = note: required for `Costs` to implement `ReadsDeparting<declared::Item, ItemBoardField>`
+note: required by a bound in `worth_query_open::Departing::<E, C>::field`
   --> $WORKSPACE/crates/worth-query-settle/src/produce/departing.rs
    |
    |     pub fn field<T: FieldType, I>(&self, field: FieldRef<E, T, I>) -> Result<T, ProducerStop>
-   |            ^^^^^
+   |            ----- required by a bound in this associated function
+   |     where
+   |         C: worth_query_decl::lowering::ReadsDeparting<E, I>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Departing::<E, C>::field`
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: declare predecessor(declared::Next) on Costs
   --> tests/suite/ui/producer_undeclared_history.rs:26:19
@@ -57,7 +68,7 @@ help: `Costs` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    | |
    | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>`
-   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Item, 11, ItemCostField>>`
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Item, 11, worth_query_decl::__macro::FieldSlot<declared::Item, 1>>>`
    | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Item, 18>>`
    = note: required for `Costs` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Next, 12>>`
    = note: required for `Costs` to implement `ReadsPredecessor<declared::Next>`
@@ -88,7 +99,7 @@ help: `declared::Position` implements trait `worth_query_decl::__macro::ReadAt<S
    | #[worth_query_decl::settle_inputs(reads(Task::POSITION))]
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    | |
-   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskPositionField>>`
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, worth_query_decl::__macro::FieldSlot<declared::Task, 1>>>`
    | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Item, 18>>`
    = note: required for `declared::Position` to implement `Departures<declared::Item>`

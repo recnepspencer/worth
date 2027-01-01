@@ -1,4 +1,5 @@
 use super::{Entry, Value};
+use syn::ext::IdentExt;
 use syn::meta::ParseNestedMeta;
 use syn::parse::Parse;
 use syn::spanned::Spanned;
@@ -80,7 +81,7 @@ pub(super) fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
             }
         }
     } else if meta.input.peek(syn::token::Paren) {
-        if ["reads", "reads_earlier", "evaluates", "departing"]
+        if ["reads", "reads_earlier", "evaluates", "departing", "writes"]
             .iter()
             .any(|k| path.is_ident(k))
         {
@@ -88,7 +89,9 @@ pub(super) fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
             parenthesized!(content in meta.input);
             let mut fields = Vec::new();
             while !content.is_empty() {
-                let mut owner = Path::from(content.parse::<syn::Ident>()?);
+                let leading_colon = content.parse::<Option<Token![::]>>()?;
+                let mut owner = Path::from(content.call(syn::Ident::parse_any)?);
+                owner.leading_colon = leading_colon;
                 let mut grouped = false;
                 while content.peek(Token![::]) {
                     content.parse::<Token![::]>()?;
@@ -108,7 +111,9 @@ pub(super) fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
                         }
                         break;
                     }
-                    owner.segments.push(content.parse::<syn::Ident>()?.into());
+                    owner
+                        .segments
+                        .push(content.call(syn::Ident::parse_any)?.into());
                 }
                 if !content.is_empty() {
                     content.parse::<Token![,]>()?;

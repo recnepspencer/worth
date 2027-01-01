@@ -18,7 +18,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let version = attrs.version()?;
     let ident = &input.ident;
     let indexes = field_index::take(&name, &mut fields, None)?.builder();
-    let row = emit_row(ident, &name, version, &mut fields, RowMode::Record)?;
+    let row = emit_row(&input, &name, version, &mut fields, RowMode::Record)?;
     let mut owned = false;
     let mut governed = false;
     let mut expiring: Option<Option<u64>> = None;

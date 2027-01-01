@@ -1,18 +1,29 @@
-error[E0308]: mismatched types
+error[E0271]: type mismatch resolving `<TaskPositionField as FieldMarker>::Slot == FieldSlot<Task, 2>`
   --> tests/suite/ui/producer_undeclared_field.rs:11:36
    |
 11 |     let _ = reads.read_field(task, Task::POSITION);
-   |                   ----------       ^^^^^^^^^^^^^^ expected `FieldRef<Task, _, TaskCostField>`, found `FieldRef<Task, u64, TaskPositionField>`
+   |                   ----------       ^^^^^^^^^^^^^^ type mismatch resolving `<TaskPositionField as FieldMarker>::Slot == FieldSlot<Task, 2>`
    |                   |
-   |                   arguments to this method are incorrect
+   |                   required by a bound introduced by this call
    |
-   = note: expected struct `FieldRef<Task, _, TaskCostField>`
-              found struct `FieldRef<Task, u64, TaskPositionField>`
-note: method defined here
+note: expected this to be `worth_query_decl::__macro::FieldSlot<declared::Task, 2>`
+  --> tests/suite/ui/../compile_fences/declared.rs
+   |
+   | #[derive(WorthEntity)]
+   |          ^^^^^^^^^^^
+   = note: expected struct `FieldSlot<Task, 2>`
+              found struct `FieldSlot<Task, 1>`
+   = note: required for `declared::Cost` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskPositionField>>`
+   = note: required for `declared::Cost` to implement `ReadsField<declared::Task, TaskPositionField>`
+note: required by a bound in `worth_query_settle::produce::dispatch::fields::<impl ProducerReads<'_, C>>::read_field`
   --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/fields.rs
    |
    |     pub fn read_field<E: JoinEnd, T: FieldType, I>(
-   |            ^^^^^^^^^^
+   |            ---------- required by a bound in this associated function
+...
+   |         C: d::lowering::ReadsField<E, I>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::fields::<impl ProducerReads<'_, C>>::read_field`
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0308]: mismatched types
   --> tests/suite/ui/producer_undeclared_field.rs:12:26
@@ -47,7 +58,7 @@ help: `declared::Cost` implements trait `worth_query_decl::__macro::ReadAt<Slot>
    | #[derive(WorthProducer)]
    |          ^^^^^^^^^^^^^
    |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskCostField>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, worth_query_decl::__macro::FieldSlot<declared::Task, 2>>>`
    |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `declared::Cost` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<_, 1, _>>`
    = note: required for `declared::Cost` to implement `EvaluatesField<_, _>`
@@ -78,7 +89,7 @@ help: `declared::Cost` implements trait `worth_query_decl::__macro::ReadAt<Slot>
    | #[derive(WorthProducer)]
    |          ^^^^^^^^^^^^^
    |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskCostField>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, worth_query_decl::__macro::FieldSlot<declared::Task, 2>>>`
    |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `declared::Cost` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<(declared::Next,), 7, _>>`
    = note: required for `declared::Cost` to implement `ReadsLinked<(declared::Next,), _>`

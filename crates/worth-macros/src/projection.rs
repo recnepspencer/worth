@@ -35,9 +35,10 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     for (at, field) in fields.iter().enumerate() {
         let (name, ty, handle) = (&field.ident, &field.ty, constant(&field.ident));
         let persisted = persisted(&field.ident);
+        let slot = crate::fields::field_slot(&syn::parse_quote!(#of::#handle));
         keys.push(quote! {
-            impl ::worth_query_decl::lowering::SelectedField<#ty,<#of as ::worth_query_decl::lowering::GroupField<{#of::#handle.position()}>>::Marker> for #ident {
-                fn selected(&self,_: ::worth_query_decl::lowering::FieldRef<#of,#ty,<#of as ::worth_query_decl::lowering::GroupField<{#of::#handle.position()}>>::Marker>)->&#ty{ &self.#name }
+            impl ::worth_query_decl::__macro::SelectAt<#ty,#slot> for #ident {
+                fn selected_at(&self)->&#ty { &self.#name }
             }
         });
         positions.push(quote_spanned! {ty.span()=> #of::#handle.index() });

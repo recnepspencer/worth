@@ -1,18 +1,29 @@
-error[E0308]: mismatched types
+error[E0271]: type mismatch resolving `<TaskCostField as FieldMarker>::Slot == FieldSlot<Task, 1>`
  --> tests/suite/ui/producer_helper_exceeds_set.rs:9:28
   |
 9 |     reads.read_field(task, Task::COST)
-  |           ----------       ^^^^^^^^^^ expected `FieldRef<Task, i64, TaskPositionField>`, found `FieldRef<Task, i64, TaskCostField>`
+  |           ----------       ^^^^^^^^^^ type mismatch resolving `<TaskCostField as FieldMarker>::Slot == FieldSlot<Task, 1>`
   |           |
-  |           arguments to this method are incorrect
+  |           required by a bound introduced by this call
   |
-  = note: expected struct `FieldRef<Task, i64, TaskPositionField>`
-             found struct `FieldRef<Task, i64, TaskCostField>`
-note: method defined here
+note: expected this to be `worth_query_decl::__macro::FieldSlot<declared::Task, 1>`
+ --> tests/suite/ui/../compile_fences/declared.rs
+  |
+  | #[derive(WorthEntity)]
+  |          ^^^^^^^^^^^
+  = note: expected struct `FieldSlot<Task, 1>`
+             found struct `FieldSlot<Task, 2>`
+  = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskCostField>>`
+  = note: required for `declared::Position` to implement `ReadsField<declared::Task, TaskCostField>`
+note: required by a bound in `worth_query_settle::produce::dispatch::fields::<impl ProducerReads<'_, C>>::read_field`
  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/fields.rs
   |
   |     pub fn read_field<E: JoinEnd, T: FieldType, I>(
-  |            ^^^^^^^^^^
+  |            ---------- required by a bound in this associated function
+...
+  |         C: d::lowering::ReadsField<E, I>,
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::fields::<impl ProducerReads<'_, C>>::read_field`
+  = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: declare includes(_) on declared::Cost
   --> tests/suite/ui/producer_helper_exceeds_set.rs:19:32
@@ -31,7 +42,7 @@ help: `declared::Cost` implements trait `worth_query_decl::__macro::ReadAt<Slot>
    | #[derive(WorthProducer)]
    |          ^^^^^^^^^^^^^
    |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskCostField>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, worth_query_decl::__macro::FieldSlot<declared::Task, 2>>>`
    |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `declared::Cost` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<_, 15>>`
    = note: required for `declared::Cost` to implement `worth_query_decl::lowering::Includes<_>`
