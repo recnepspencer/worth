@@ -5,6 +5,7 @@
 //! 2. 4-supplier CAD assembly settled-pair clearance with per-supplier
 //!    disclosure, restricted cost pricing, and warm vs post-checkpoint parity.
 
+mod add_hole;
 mod cutoff_vectors;
 mod faces;
 mod four_suppliers;

@@ -17,6 +17,7 @@ pub enum Shape {
     Empty = 5,
     Invalid = 6,
     WrongDonors = 7,
+    Reshaped = 8,
 }
 
 #[derive(WorthEntity)]
@@ -90,6 +91,9 @@ pub fn regenerate(
         }
         Shape::Joined => {
             emit(3, 0., length)?.merged_from([FaceKey(2), FaceKey(1)])?;
+        }
+        Shape::Reshaped => {
+            emit(3, 0., length)?;
         }
         Shape::WrongDonors => {
             emit(3, 0., length)?.merged_from([FaceKey(4), FaceKey(5)])?;
@@ -353,12 +357,17 @@ fn split_undo_and_merge_preserve_the_selected_face_and_preview_digest() {
     let before = user.branch_head().unwrap();
     assert!(user.act(change(Shape::WrongDonors, false)).is_err());
     assert_eq!(user.branch_head().unwrap(), before);
+    // Plain put takes the unranked, deferred naming path on this table.
+    let selection = user.pin().unwrap().follow(merged[0]).unwrap();
+    apply(Shape::Reshaped);
     let resize = || Resize { part, length: 2 };
     let what_if = user
         .preview(resize(), |(), p| Ok(Sha256::digest(viewport(p))))
         .unwrap();
     assert_ne!(what_if, Sha256::digest(viewport(&user.pin().unwrap())));
     user.act(resize()).unwrap();
+    assert_eq!(state(dimension), Followed::Live(merged[0]));
+    assert_eq!(user.pin().unwrap().follow(merged[0]).unwrap(), selection);
     assert_eq!(what_if, Sha256::digest(viewport(&user.pin().unwrap())));
 }
 
