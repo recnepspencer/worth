@@ -15,7 +15,7 @@ use worth_home::{RecordKey, RecordPage};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
     ActionWritten, AdmitsReader, Declares, Expiring, Permanent, PlatformRecord, ProgramScope,
-    Reads, Record, RecordWriter, RowScope, WorthAspect, WorthRecord, Writes,
+    Record, RecordWriter, RowScope, WorthAspect, WorthRecord, Writes,
 };
 use worth_query_decl::EntityRef;
 use worth_value::{Timestamp, Value};

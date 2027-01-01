@@ -75,7 +75,6 @@ pub fn annotate_period(
     as = BeginPeriod,
     name = "fund.begin_period",
     subject = run,
-    reads(VarRun, DealerQuote),
     writes(AccountingPeriod)
 )]
 pub fn begin_period_action(
@@ -198,7 +197,6 @@ pub fn admit_risk_signoff(
     as = RequestSignoff,
     name = "fund.request_signoff",
     subject = period,
-    reads(AccountingPeriod, VarRun, DealerQuote),
     writes(RiskSignoff)
 )]
 pub fn request_signoff_action(
@@ -218,7 +216,6 @@ pub fn request_signoff_action(
     name = "fund.record_signoff",
     basis = reviewed,
     subject = signoff,
-    reads(AccountingPeriod, VarRun, DealerQuote),
     writes(RiskSignoff)
 )]
 pub fn record_risk_signoff(
@@ -289,7 +286,6 @@ pub const TWO_OFFICERS: QuorumExpr = QuorumExpr::AtLeast {
 #[worth_query_host::action(
     name = "fund.close",
     subject = period,
-    reads(RiskSignoff, VarRun, Scenario, Book, DealerQuote),
     writes(AccountingPeriod::STATE),
     quorum = TWO_OFFICERS,
     approves = CloseCaseOf

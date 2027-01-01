@@ -15,7 +15,7 @@ use crate::suite::bank_world::program::Pockets;
 use worth_query_decl::EntityRef;
 use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead};
 
-fn current<A: worth_query_decl::lowering::Reads<Allocation>>(
+fn current<A>(
     w: &mut Draft<'_, Bank, A>,
     owner: EntityRef<Account>,
     k: i64,
@@ -89,8 +89,7 @@ impl From<Error> for Withdrawal {
     name = "bank.two_holds_withdrawal",
     subject = owner,
     writes(Allocation),
-    reads(Account)
-)]
+    )]
 pub fn two_holds_withdrawal(
     w: &mut Draft<'_, Bank, TwoHoldsWithdrawal>,
     owner: EntityRef<Account>,
@@ -112,7 +111,6 @@ pub fn two_holds_withdrawal(
     name = "bank.rebase_rival_holds",
     subject = owner,
     writes(Allocation),
-    reads(Account),
     with = BankHooks
 )]
 pub fn rebase_rival_holds(
@@ -160,7 +158,6 @@ pub fn rebase_rival_holds(
     name = "bank.empty_probe_check",
     subject = owner,
     writes(Account::LABEL),
-    reads(Allocation),
     with = BankHooks
 )]
 pub fn empty_probe_check(
@@ -250,7 +247,6 @@ pub fn equal_pair_substitution(
 #[worth_query_host::action(
     name = "bank.revocation_fence_check",
     writes(Allocation),
-    reads(Account),
     with = BankHooks
 )]
 pub fn revocation_fence_check(

@@ -111,9 +111,6 @@ pub(crate) fn derive(
             #vis const #handle: ::worth_query_decl::lowering::FieldRef<Self, #reference, 0> =
                 ::worth_query_decl::lowering::FieldRef::new(0);
         }
-        impl ::worth_query_decl::lowering::ReadableTarget for #ident {
-            const TARGET_NAME: &'static str = #name;
-        }
         impl ::worth_query_decl::lowering::WorthRow for #ident {
             type Kind = ();
             const ROW_NAME: &'static str = #name;

@@ -4,9 +4,7 @@
 use super::{
     ledger::{read_family, RecordReader},
     program::IdentityStore,
-    records::{
-        bytes, key, CookieGrant, Counter, Family, GovCounter, RefreshGrant, AUDIENCE, PRINCIPAL_KEY,
-    },
+    records::{bytes, key, CookieGrant, Family, RefreshGrant, AUDIENCE, PRINCIPAL_KEY},
     revocation::Login,
     sessions::{begin, draw_family_id, Terms},
     subjects::require_active,
@@ -27,7 +25,6 @@ pub(crate) struct BrowserAccess {
 
 #[worth_query_host::action(
     name = "worth.sso.sign_in_browser",
-    reads(Counter, GovCounter),
     writes(Family, RefreshGrant, CookieGrant)
 )]
 pub(crate) fn sign_in_browser_action(

@@ -126,7 +126,7 @@ pub fn schedule_recur(w: &mut Draft<'_, Day, ScheduleRecur>) -> Result<(), Error
     Ok(())
 }
 
-#[worth_query_host::action(name = "day.count_templates_into_task", reads(Template), writes(Task), with = DayHooks)]
+#[worth_query_host::action(name = "day.count_templates_into_task", writes(Task), with = DayHooks)]
 pub fn count_templates_into_task(
     w: &mut Draft<'_, Day, CountTemplatesIntoTask>,
     hooks: &DayHooks,
@@ -153,7 +153,7 @@ pub fn count_templates_into_task(
 }
 
 /// What the recurrence does each period: copy every active template.
-#[worth_query_host::action(name = "day.recur", reads(Template), writes(Task), schedule, with = DayHooks)]
+#[worth_query_host::action(name = "day.recur", writes(Task), schedule, with = DayHooks)]
 pub fn recur(
     w: &mut Draft<'_, Day, Recur>,
     hooks: &DayHooks,

@@ -6,7 +6,7 @@ use super::{
     ledger::{Chain, RecordReader},
     passkeys::random,
     program::IdentityStore,
-    records::{bytes, key, Counter, GovCounter, TotpSeed, PRINCIPAL_KEY, USED_TOTP_STEP},
+    records::{bytes, key, Counter, TotpSeed, PRINCIPAL_KEY, USED_TOTP_STEP},
     subjects::require_active,
     IdentityHome, SubjectId,
 };
@@ -68,11 +68,7 @@ pub(crate) fn enroll_totp_action(
     Ok(())
 }
 
-#[worth_query_host::action(
-    name = "worth.sso.record_totp_attempt",
-    reads(TotpSeed, GovCounter),
-    writes(Counter)
-)]
+#[worth_query_host::action(name = "worth.sso.record_totp_attempt", writes(Counter))]
 pub(crate) fn record_totp_attempt_action(
     w: &mut Draft<'_, IdentityStore, RecordTotpAttemptAction>,
     principal_key: InlineBytes<PRINCIPAL_KEY>,

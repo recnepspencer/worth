@@ -883,7 +883,6 @@ pub struct AllocSpec {
     name = "bank.reserve",
     subject = owner,
     writes(Allocation),
-    reads(Account),
     effect = external
 )]
 pub struct Reserve {
@@ -1059,11 +1058,7 @@ pub enum RelabelOp {
 
 /// Renames an account and annotates it, and writes nothing else.
 #[derive(WorthAction)]
-#[worth(
-    name = "bank.relabel",
-    writes(Account::LABEL, Account::NOTE),
-    reads(Allocation)
-)]
+#[worth(name = "bank.relabel", writes(Account::LABEL, Account::NOTE))]
 pub struct Relabel {
     pub ops: worth_query_decl::BoundedVec<RelabelOp, 4096>,
 }

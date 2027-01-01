@@ -10,8 +10,8 @@
 use worth_authz::{Ability, DisclosedOptional, GrantTarget};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::lowering::{
-    Declares, Entity, FieldRef, FieldType, GroupKey, ProgramScope, Query, Reads, Reduction,
-    WorthEntity, WorthGroup, WorthQuery, WorthReduction,
+    Declares, Entity, FieldRef, FieldType, GroupKey, ProgramScope, Query, Reduction, WorthEntity,
+    WorthQuery, WorthReduction,
 };
 use worth_query_decl::{lowering::FormulaRead, EntityRef};
 use worth_relational::{FieldReader, Reader};
@@ -33,7 +33,6 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     pub fn get_row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<E>, Error>
     where
         P: Declares<Entity, E>,
-        A: Reads<E>,
     {
         self.inner.get_row::<E>(id)
     }
@@ -49,7 +48,6 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     ) -> Result<Option<T>, Error>
     where
         P: Declares<Entity, E>,
-        A: Reads<E>,
     {
         self.inner.fields()?.field::<E, T, I>(id, field)
     }
@@ -61,7 +59,6 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     ) -> Result<SignedTotal, Error>
     where
         P: Declares<Reduction, R>,
-        A: Reads<<R::Group as WorthGroup>::Row>,
     {
         let at = at.into_group_ref();
         let owner = at.owner().id();
@@ -86,7 +83,6 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     pub fn query<Q: WorthQuery>(&mut self, query: Q) -> Result<QueryPage<Q::From>, Error>
     where
         P: Declares<Query, Q>,
-        A: Reads<Q::From>,
     {
         self.inner.query::<Q>(query)
     }

@@ -11,7 +11,7 @@ use crate::{Error, PinnedSnapshot};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
     encode_atomic, Declares, Entity, FamilyAnswer, FamilyPart, JobAnswered, PartKey, Person,
-    Producer, Reads, WorthAnswer, Writes,
+    Producer, WorthAnswer, Writes,
 };
 use worth_query_decl::{EntityRef, PurposeId};
 use worth_query_settle::answer_aspect;
@@ -263,7 +263,6 @@ impl<P: worth_query_decl::lowering::ProgramScope, W> Draft<'_, P, W> {
     pub fn rely_on<A: WorthAnswer>(&mut self, row: EntityRef<A>) -> Result<A::Value, Error>
     where
         P: Declares<Entity, A> + Declares<Producer, A::Question>,
-        W: Reads<A>,
     {
         let pin = self.question_basis()?;
         let Some(answer) = pin.standing_detail(row)? else {

@@ -10,7 +10,7 @@
 //! is the shadow or a hand-written one claiming the sensor's declaration
 //! over other fields.
 
-use worth_query_decl::lowering::{EntityDecl, Reads, WorthEntity, WorthRow};
+use worth_query_decl::lowering::{EntityDecl, WorthEntity, WorthRow};
 use worth_query_decl::{
     lowering::DisclosedField, lowering::FieldDecl, lowering::Openness, worth_program,
     BranchAuthorization, Error as DeclError, InlineBytes, RebacPolicy, WorthBinaryValue,
@@ -129,9 +129,6 @@ pub fn record(w: &mut Draft<'_, Station, Record>, query: Option<Over>) -> Result
         Some(Over::Sensor) => Ok(w.query(Sensors)?.rows().len()),
     }
 }
-
-impl Reads<Shadow> for Record {}
-impl Reads<Forged> for Record {}
 
 worth_program! {
     pub struct Station;

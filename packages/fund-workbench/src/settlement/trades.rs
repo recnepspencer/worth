@@ -51,11 +51,7 @@ pub enum TradeOp {
     } = 9,
 }
 
-#[worth_query_host::action(
-    name = "fund.order",
-    reads(DeskAccount, Desk),
-    writes(Trade, Membership, Precedes)
-)]
+#[worth_query_host::action(name = "fund.order", writes(Trade, Membership, Precedes))]
 pub fn trade_order(
     d: &mut Draft<'_, FundProgram, TradeOrder>,
     op: TradeOp,

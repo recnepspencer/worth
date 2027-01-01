@@ -97,7 +97,7 @@ pub(super) struct AssignOut {
     pub(super) health: Option<Health>,
 }
 
-#[worth_query_host::action(name = "cell.assign", reads(Health, Label), writes(Worker), with = CellHooks)]
+#[worth_query_host::action(name = "cell.assign", writes(Worker), with = CellHooks)]
 fn assign(
     d: &mut worth_query_host::Draft<'_, Cell, Assign>,
     hooks: &CellHooks,

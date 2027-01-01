@@ -10,8 +10,8 @@ use worth_authz::{Ability, FreshAuthDecision, FreshAuthProof, IntentDigest, Righ
 use worth_home::ReleaseFence;
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
-    Action, Declares, Entity, FieldRef, FieldType, Latest, ProgramScope, Reads, SecretSlot,
-    WorthAction, WorthEntity, WritableField, WritesField,
+    Action, Declares, Entity, FieldRef, FieldType, Latest, ProgramScope, SecretSlot, WorthAction,
+    WorthEntity, WritableField, WritesField,
 };
 use worth_query_decl::{EntityRef, WorthEmptyAction};
 use worth_relational::{FreshAuthSpend, ReadView, RevealAuthorization, RevealRequest, StepUp};
@@ -55,7 +55,7 @@ impl<P: ProgramScope> Session<P> {
     ) -> Result<Acted<bool>, Error>
     where
         P: Declares<Entity, E> + Declares<Action, A>,
-        A: WorthAction<Basis = Latest> + WorthEmptyAction + WritesField<E, I> + Reads<E>,
+        A: WorthAction<Basis = Latest> + WorthEmptyAction + WritesField<E, I>,
         E: WorthEntity + WritableField<I, A>,
         S: SecretSlot,
     {

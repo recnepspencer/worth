@@ -21,7 +21,6 @@ worth_program! {
 #[worth_query_host::action(
     name = "records.hidden_selection_step",
     writes(Book),
-    reads(Entry),
     probes(ByTag, BySpan, ByArea),
     with = RecordsHooks
 )]

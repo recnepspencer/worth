@@ -179,7 +179,7 @@ pub fn set_model_revision(
     d.set(model, Model::REVISION, revision)
 }
 
-#[worth_query_host::action(name = "pick.retarget_datum_face", reads(Face), writes(Datum::TARGET))]
+#[worth_query_host::action(name = "pick.retarget_datum_face", writes(Datum::TARGET))]
 pub fn retarget_datum_face(
     d: &mut Draft<'_, Picks, RetargetDatumFace>,
     datum: EntityRef<Datum>,

@@ -43,7 +43,7 @@ pub fn put_locker(
     w.put_record(Locker { name, combination })
 }
 
-#[worth_query_host::action(name = "vault.read_locker", reads(Locker), writes(Note))]
+#[worth_query_host::action(name = "vault.read_locker", writes(Note))]
 pub fn read_locker(
     w: &mut Draft<'_, Vaults, ReadLocker>,
     name: BoundedString<8>,

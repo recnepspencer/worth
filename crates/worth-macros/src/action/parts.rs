@@ -1,7 +1,7 @@
 //! Helpers for `#[derive(WorthAction)]`: subject resolution, probes, write/read
 //! capability generation, and `fresh_auth` parsing.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use proc_macro2::{Span, TokenStream};
 use quote::quote;
@@ -123,13 +123,12 @@ pub(super) fn composed_writes(
 pub(super) struct Written {
     pub(super) targets: Vec<TokenStream>,
     pub(super) whole_rows: Vec<Path>,
-    pub(super) row_keys: BTreeSet<String>,
     pub(super) impls: TokenStream,
 }
 
 /// The targets `writes(..)` names, and the write impls: `Writes<Row>` and every
 /// field for a whole row, `WritesField<Entity, F>` alone for a field
-/// (`Entity::FIELD`). Both grant `Reads<Row>`. A row named both ways, or twice
+/// (`Entity::FIELD`). A row named both ways, or twice
 /// whole, is refused.
 pub(super) fn written(action: &Ident, writes: &[Path]) -> Result<Written> {
     let key = |path: &Path| quote!(#path).to_string();
@@ -163,11 +162,7 @@ pub(super) fn written(action: &Ident, writes: &[Path]) -> Result<Written> {
             });
         }
         match rows.insert(key(&row), field) {
-            None => {
-                impls.extend(quote! {
-                    impl ::worth_query_decl::lowering::Reads<#row> for #action {}
-                });
-            }
+            None => {}
             Some(previous_field) => {
                 if previous_field != field {
                     return Err(Error::new_spanned(
@@ -187,37 +182,8 @@ pub(super) fn written(action: &Ident, writes: &[Path]) -> Result<Written> {
     Ok(Written {
         targets,
         whole_rows,
-        row_keys: rows.into_keys().collect(),
         impls,
     })
-}
-
-/// The impls of `reads(..)`: each names a row (entity, record, or relation)
-/// the action reads and does not write, since `writes(..)` declares the read too.
-pub(super) fn read(
-    action: &Ident,
-    reads: &[Path],
-    written_rows: &BTreeSet<String>,
-) -> Result<TokenStream> {
-    let key = |path: &Path| quote!(#path).to_string();
-    let mut named = written_rows.clone();
-    let mut impls = TokenStream::new();
-    for path in reads {
-        if !named.insert(key(path)) {
-            return Err(Error::new_spanned(
-                path,
-                "this row is already declared; `writes(..)` declares the read too",
-            ));
-        }
-        impls.extend(quote! {
-            impl ::worth_query_decl::lowering::Reads<#path> for #action
-            where
-                #path: ::worth_query_decl::lowering::ReadableTarget,
-            {
-            }
-        });
-    }
-    Ok(impls)
 }
 
 /// `fresh_auth(max_age_secs = 300, single_use)`: the step-up policy every

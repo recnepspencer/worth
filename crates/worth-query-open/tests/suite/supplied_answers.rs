@@ -215,7 +215,7 @@ pub fn answer_fixing(
     d.answer(row, value)
 }
 
-#[worth_query_host::action(name = "floor.rely_inspection", reads(Inspection), writes(Part))]
+#[worth_query_host::action(name = "floor.rely_inspection", writes(Part))]
 pub fn rely_inspection(
     d: &mut Draft<'_, Floor, RelyInspection>,
     row: EntityRef<Inspection>,

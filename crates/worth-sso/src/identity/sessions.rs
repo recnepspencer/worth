@@ -21,7 +21,7 @@ use crate::{
 };
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use std::time::Duration;
-use worth_query_decl::lowering::{Reads, Writes};
+use worth_query_decl::lowering::Writes;
 use worth_query_decl::{BoundedString, InlineBytes, PurposeId, Timestamp};
 use worth_query_host::{Draft, Run};
 use worth_query_ops::OpsDraftAdvancedExt;
@@ -124,7 +124,7 @@ pub(super) fn begin<A>(
     now: Timestamp,
 ) -> Result<Family, Error>
 where
-    A: Reads<Counter> + Reads<GovCounter> + Writes<Family> + Writes<RefreshGrant>,
+    A: Writes<Family> + Writes<RefreshGrant>,
 {
     let family = Family {
         family: bytes(&id)?,
@@ -156,11 +156,7 @@ pub(crate) enum Rotation {
     Reused,
 }
 
-#[worth_query_host::action(
-    name = "worth.sso.issue_session",
-    reads(Counter, GovCounter),
-    writes(Family, RefreshGrant)
-)]
+#[worth_query_host::action(name = "worth.sso.issue_session", writes(Family, RefreshGrant))]
 pub(crate) fn issue_session_action(
     w: &mut Draft<'_, IdentityStore, IssueSessionAction>,
     family_id_bytes: InlineBytes<16>,
@@ -190,7 +186,6 @@ pub(crate) fn issue_session_action(
 
 #[worth_query_host::action(
     name = "worth.sso.rotate_refresh",
-    reads(WorkloadFamily, GovCounter),
     writes(RefreshGrant, Family, Counter, RevocationEntry)
 )]
 pub(crate) fn rotate_refresh_action(
@@ -221,11 +216,7 @@ pub(crate) fn rotate_refresh_action(
     Ok((Rotation::Rotated(family), now))
 }
 
-#[worth_query_host::action(
-    name = "worth.sso.logout_family",
-    reads(Family, WorkloadFamily, GovCounter),
-    writes(Counter, RevocationEntry)
-)]
+#[worth_query_host::action(name = "worth.sso.logout_family", writes(Counter, RevocationEntry))]
 pub(crate) fn logout_family_action(
     w: &mut Draft<'_, IdentityStore, LogoutFamilyAction>,
     family_id_bytes: InlineBytes<16>,
@@ -240,7 +231,6 @@ pub(crate) fn logout_family_action(
 
 #[worth_query_host::action(
     name = "worth.sso.sign_out_principal",
-    reads(GovCounter),
     writes(Counter, RevocationEntry)
 )]
 pub(crate) fn sign_out_principal_action(

@@ -3,7 +3,7 @@
 
 use worth_value::SchemaDescriptor;
 
-use super::action::Reads;
+use super::action::Writes;
 use super::entity::{RowScope, WorthEntity};
 use super::index::IndexDecl;
 use crate::row::{lower, FieldDecl, WorthRow};
@@ -29,7 +29,7 @@ pub enum RecordAccess {
     /// Every session holding `Read` on its branch.
     #[default]
     BranchRead,
-    /// Only the record's owner: an action declaring that it reads or writes
+    /// Only the record's owner: an action declaring that it writes
     /// the record. No session reads one, whatever rights it holds.
     Owned,
 }
@@ -44,12 +44,12 @@ pub enum Owned {}
 
 /// Action `A` may read record `R`, whose [`WorthRecord::Access`] implements
 /// this: any action where a branch read suffices, and only one that
-/// [`Reads`] the record where it is owned.
+/// can write the record where it is owned.
 // v2-guard: law-trait
 pub trait AdmitsReader<A: ?Sized, R: ?Sized> {}
 
 impl<A: ?Sized, R: ?Sized> AdmitsReader<A, R> for BranchRead {}
-impl<A: Reads<R> + ?Sized, R: ?Sized> AdmitsReader<A, R> for Owned {}
+impl<A: Writes<R> + ?Sized, R: ?Sized> AdmitsReader<A, R> for Owned {}
 
 /// Whether a keyed home record requires an explicit expiry timestamp at write time.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

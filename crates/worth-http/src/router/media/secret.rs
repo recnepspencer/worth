@@ -10,8 +10,8 @@ use http::StatusCode;
 use std::sync::Arc;
 use worth_query_decl::lowering::SecretSlot;
 use worth_query_decl::lowering::{
-    decode_admitted, encode_column, Action, Declares, DecodeBudget, Entity, FieldRef, Reads,
-    WorthAction, WorthEntity,
+    decode_admitted, encode_column, Action, Declares, DecodeBudget, Entity, FieldRef, WorthAction,
+    WorthEntity,
 };
 use worth_query_decl::{
     lowering::WritableField, lowering::WritesField, EntityId, EntityRef, WorthEmptyAction,
@@ -46,8 +46,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         P: worth_query_decl::lowering::ProgramScope + Declares<Entity, E> + Declares<Action, A>,
         A: WorthAction<Basis = worth_query_decl::lowering::Latest>
             + WorthEmptyAction
-            + WritesField<E, I>
-            + Reads<E>,
+            + WritesField<E, I>,
         E: WorthEntity + WritableField<I, A> + 'static,
         S: SecretSlot + 'static,
     {
@@ -124,8 +123,7 @@ impl Authority {
         P: worth_query_decl::lowering::ProgramScope + Declares<Entity, E> + Declares<Action, A>,
         A: WorthAction<Basis = worth_query_decl::lowering::Latest>
             + WorthEmptyAction
-            + WritesField<E, I>
-            + Reads<E>,
+            + WritesField<E, I>,
         E: WorthEntity + WritableField<I, A>,
         S: SecretSlot,
     {

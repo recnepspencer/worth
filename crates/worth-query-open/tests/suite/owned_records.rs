@@ -1,8 +1,5 @@
-//! An owned record opens only inside an action that declares it, by
-//! `reads(..)` or by `writes(..)`: a session is refused it before anything
-//! is read, whatever rights it holds. A record without `access` stays
-//! readable by every session holding `Read`. That an action declaring
-//! neither does not compile is the `undeclared_owned_record` fence.
+//! Owned records are restricted to their writers. Branch records remain readable
+//! to sessions with Read. The undeclared_owned_record fixture checks the boundary.
 
 use worth_query_decl::lowering::WorthRecord;
 use worth_query_decl::{
@@ -52,7 +49,7 @@ pub fn inspect_custody(
 }
 
 /// Reads who holds a parcel and changes nothing of it.
-#[worth_query_host::action(name = "depot.price", reads(Custody), writes(Tariff))]
+#[worth_query_host::action(name = "depot.price", writes(Custody, Tariff))]
 pub fn price(
     d: &mut Draft<'_, Depot, Price>,
     code: BoundedString<8>,
@@ -114,7 +111,7 @@ fn a_session_reads_a_branch_read_record_and_never_an_owned_one() {
 }
 
 #[test]
-fn an_action_reads_an_owned_record_it_declares_to_read_or_to_write() {
+fn only_custody_writers_can_read_an_owned_record() {
     let (_home, session) = depot();
     let key = text("a");
     let (held, _) = session

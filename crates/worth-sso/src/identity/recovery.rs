@@ -3,7 +3,7 @@
 use super::{
     ledger::Chain,
     program::IdentityStore,
-    records::{bytes, Counter, GovCounter, RecoveryGrant, PRINCIPAL_KEY, USED_RECOVERY},
+    records::{bytes, Counter, RecoveryGrant, PRINCIPAL_KEY, USED_RECOVERY},
     subjects::require_active,
     IdentityHome, SubjectId,
 };
@@ -23,7 +23,6 @@ fn sets(subject: &[u8]) -> Chain<'_> {
 
 #[worth_query_host::action(
     name = "worth.sso.issue_recovery_codes",
-    reads(GovCounter),
     writes(Counter, RecoveryGrant)
 )]
 pub(crate) fn issue_recovery_codes_action(
@@ -43,11 +42,7 @@ pub(crate) fn issue_recovery_codes_action(
     Ok(())
 }
 
-#[worth_query_host::action(
-    name = "worth.sso.redeem_recovery_code",
-    reads(Counter, GovCounter),
-    writes(RecoveryGrant)
-)]
+#[worth_query_host::action(name = "worth.sso.redeem_recovery_code", writes(RecoveryGrant))]
 pub(crate) fn redeem_recovery_code_action(
     w: &mut Draft<'_, IdentityStore, RedeemRecoveryCodeAction>,
     digest: InlineBytes<48>,

@@ -1,7 +1,7 @@
 //! Persistent names assigned by a declared writer.
 
 use worth_query_decl::lowering::{
-    Declares, Entity, Naming, Reads, WorthEntity, WorthNameDiscriminator, WorthNameRole, Writes,
+    Declares, Entity, Naming, WorthEntity, WorthNameDiscriminator, WorthNameRole, Writes,
 };
 use worth_query_decl::{lowering::SplitsWith, EntityRef};
 use worth_relational::{Birth, EntityName, NameSpec, NamingBatch, OfEntity};
@@ -33,7 +33,6 @@ impl<P: worth_query_decl::lowering::ProgramScope, A> Draft<'_, P, A> {
     ) -> Result<worth_query_decl::NamedRef<S>, Error>
     where
         P: Declares<Naming, S> + Declares<Entity, S::Target>,
-        A: Reads<S::Target>,
     {
         self.inner.named::<S>(row)
     }

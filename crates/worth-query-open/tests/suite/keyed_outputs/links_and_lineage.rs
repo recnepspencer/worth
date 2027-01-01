@@ -181,7 +181,6 @@ pub struct ShipOut {
 #[derive(worth_query_decl::WorthAction)]
 #[worth(
     name = "shipping.edit",
-    reads(Package),
     writes(Account, Order, Manifest, Note, Reserved)
 )]
 pub struct Ship {

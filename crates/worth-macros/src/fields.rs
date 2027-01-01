@@ -362,9 +362,6 @@ pub(crate) fn emit_row(
     let inline_writes_const = authority::inline_writes_const(fields);
     Ok(quote! {
         const _: () = { let _ = <#ty as ::worth_query_decl::lowering::WorthRow>::FIELDS; };
-        impl ::worth_query_decl::lowering::ReadableTarget for #ty {
-            const TARGET_NAME: &'static str = #name;
-        }
         impl ::worth_query_decl::lowering::WorthRow for #ty {
             type Kind = #kind;
             const ROW_NAME: &'static str = #name;

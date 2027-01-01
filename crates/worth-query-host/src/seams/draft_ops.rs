@@ -5,10 +5,10 @@ use worth_home::{RecordKey, RecordPage};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
     ActionWritten, AdmitsReader, Declares, Entity, Expiring, FieldRef, FieldType, GroupRef,
-    IdentifiableRelation, Naming, Observed, ProgramScope, Reach, Reads, Record, Reduction,
-    Relation, RelationId, SplitsWith, WorthAction, WorthAspect, WorthEntity, WorthGroup,
-    WorthNameDiscriminator, WorthNamingScheme, WorthObservedChannel, WorthPrincipal, WorthReach,
-    WorthRecord, WorthReduction, WorthReferenceGate, WritableField, Writes, WritesField,
+    IdentifiableRelation, Naming, Observed, ProgramScope, Reach, Record, Reduction, Relation,
+    RelationId, SplitsWith, WorthAction, WorthAspect, WorthEntity, WorthNameDiscriminator,
+    WorthNamingScheme, WorthObservedChannel, WorthPrincipal, WorthReach, WorthRecord,
+    WorthReduction, WorthReferenceGate, WritableField, Writes, WritesField,
 };
 use worth_query_decl::{EntityRef, NamedRef, PurposeId, Timestamp, WorthProgram};
 use worth_query_runtime::{RuntimeDraftOps, SignedTotal};
@@ -103,7 +103,6 @@ impl<P: ProgramScope, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
     ) -> Result<Option<(EntityRef<R::From>, EntityRef<R::To>, R)>, Error>
     where
         P: Declares<Relation, R>,
-        A: Reads<R>,
     {
         self.edge_inner(id)
     }
@@ -141,7 +140,6 @@ impl<P: ProgramScope, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
     ) -> Result<RecordPage<R>, Error>
     where
         P: Declares<Record, R>,
-        A: Reads<R>,
         R::Access: AdmitsReader<A, R>,
     {
         self.scan_records_inner(prefix, after, limit, at)
@@ -153,7 +151,6 @@ impl<P: ProgramScope, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
     ) -> Result<SignedTotal, Error>
     where
         P: Declares<Reduction, R>,
-        A: Reads<<R::Group as WorthGroup>::Row>,
     {
         self.staged_total_inner::<R>(at)
     }
@@ -191,7 +188,6 @@ impl<P: ProgramScope, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
     ) -> Result<NamedRef<S>, Error>
     where
         P: Declares<Naming, S> + Declares<Entity, S::Target>,
-        A: Reads<S::Target>,
     {
         self.named_inner::<S>(row)
     }
@@ -232,7 +228,7 @@ impl<P: ProgramScope, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
     ) -> Result<C, Error>
     where
         P: WorthProgram + Declares<Observed, C>,
-        A: WorthAction + Reads<C>,
+        A: WorthAction,
     {
         self.require_fresh_inner::<C>(subject)
     }
@@ -255,7 +251,6 @@ impl<P: ProgramScope, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
     ) -> Result<bool, Error>
     where
         P: Declares<Reach, R>,
-        A: Reads<R::Over>,
     {
         self.reaches_inner::<R>(from, to)
     }
@@ -276,7 +271,6 @@ impl<P: ProgramScope, A> RuntimeDraftOps<P, A> for Draft<'_, P, A> {
     ) -> Result<(), Error>
     where
         P: Declares<Entity, E>,
-        A: Reads<E>,
     {
         self.expect_field_inner(id, field, expected)
     }

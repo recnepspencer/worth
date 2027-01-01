@@ -152,7 +152,7 @@ pub fn insert_two_items(
     Ok((Principal::of(a), Principal::of(b)))
 }
 
-#[worth_query_host::action(name = "auth.scan_one_item_note", reads(ItemNote), writes(Item))]
+#[worth_query_host::action(name = "auth.scan_one_item_note", writes(Item))]
 pub fn scan_one_item_note(
     d: &mut Draft<'_, Auth, ScanOneItemNote>,
 ) -> Result<(Vec<(Principal, String)>, bool), Error> {
@@ -165,7 +165,7 @@ pub fn scan_one_item_note(
     Ok((notes, page.next.is_some()))
 }
 
-#[worth_query_host::action(name = "auth.scan_all_item_notes", reads(ItemNote), writes(Item))]
+#[worth_query_host::action(name = "auth.scan_all_item_notes", writes(Item))]
 pub fn scan_all_item_notes(
     d: &mut Draft<'_, Auth, ScanAllItemNotes>,
 ) -> Result<Vec<Principal>, Error> {
@@ -184,7 +184,7 @@ pub fn scan_all_item_notes(
     Ok(out)
 }
 
-#[worth_query_host::action(name = "auth.count_branch_audits", reads(BranchAudit), writes(Item))]
+#[worth_query_host::action(name = "auth.count_branch_audits", writes(Item))]
 pub fn count_branch_audits(d: &mut Draft<'_, Auth, CountBranchAudits>) -> Result<usize, Error> {
     Ok(d.scan_records::<BranchAudit>(b"", None, 16, None)?
         .items

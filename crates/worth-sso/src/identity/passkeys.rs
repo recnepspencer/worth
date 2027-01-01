@@ -18,7 +18,7 @@ use aws_lc_rs::{
     digest::{digest, SHA256},
     rand::{SecureRandom, SystemRandom},
 };
-use worth_query_decl::lowering::{Reads, Writes};
+use worth_query_decl::lowering::Writes;
 use worth_query_decl::{InlineBytes, Timestamp};
 use worth_query_host::{Draft, Run};
 use worth_query_ops::OpsDraftAdvancedExt;
@@ -51,7 +51,7 @@ pub(super) fn answer<A>(
     now: Timestamp,
 ) -> Result<Option<InlineBytes<PRINCIPAL_KEY>>, Error>
 where
-    A: Reads<Ceremony> + Writes<Ceremony>,
+    A: Writes<Ceremony>,
 {
     let ceremony = w.record::<Ceremony>(&key(challenge)?)?;
     let ceremony = ceremony.ok_or(Error::CredentialRefused)?;

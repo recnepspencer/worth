@@ -52,7 +52,6 @@ impl WorthAction for Inspect {
         actor
     }
 }
-impl worth_query_decl::lowering::Reads<Allocation> for Inspect {}
 
 worth_program! {
     pub struct Bank;

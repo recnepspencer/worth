@@ -143,11 +143,6 @@ pub(super) fn check_uses(
                 "an action declares the rows it writes: `writes(Entity, ...)`",
             ));
         }
-        for &read_row in action.read_rows() {
-            if !parts.observed.iter().any(|c| c.name() == read_row) {
-                catalog.row(action.name(), read_row)?;
-            }
-        }
         for target in action.written() {
             if emitted.contains(target.row()) {
                 return Err(Error::invalid(

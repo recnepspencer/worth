@@ -4,8 +4,7 @@ use std::marker::PhantomData;
 use worth_exec::{unbounded_budget, uncancellable_token, Work};
 use worth_id::ScopeKey;
 use worth_query_decl::lowering::{
-    Declares, Entity, FieldRef, FieldType, ProgramScope, Reads, WorthEntity, WritableField,
-    WritesField,
+    Declares, Entity, FieldRef, FieldType, ProgramScope, WorthEntity, WritableField, WritesField,
 };
 use worth_query_decl::EntityRef;
 use worth_relational::{FieldReader, FieldWrites};
@@ -42,7 +41,6 @@ impl<P, A> EditView<'_, P, A> {
     ) -> Result<Option<T>, Error>
     where
         P: Declares<Entity, E>,
-        A: Reads<E>,
     {
         self.inner.fields.field::<E, T, I>(id, field)
     }

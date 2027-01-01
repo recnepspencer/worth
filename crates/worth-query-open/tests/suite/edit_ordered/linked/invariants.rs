@@ -96,7 +96,6 @@ pub fn replace_leaf_ordered(
 
 #[worth_query_host::action(
     name = "checked.twins_ordered",
-    reads(Link),
     writes(Entry),
     probes(ByArea, BySpan),
     with = CheckedHooks

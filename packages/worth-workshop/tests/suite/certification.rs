@@ -102,7 +102,6 @@ pub fn create_handoff(
 #[worth_query_host::action(
     name = "relay.ask_sync",
     subject = handoff,
-    reads(Handoff),
     writes(Synced),
     effect = external,
     with = JobDispatcher<Relay>
