@@ -1,3 +1,7 @@
+pub use crate::platform::{
+    WorthAction, WorthEntity, WorthIndex, WorthPairProducer, WorthQuestion, WorthRecord,
+    WorthRelation, WorthSettledRow,
+};
 pub use worth_query_decl::{
     entity, gate, invariant, listing, part, read, relation, role, rule, settle_inputs, view,
     worth_program as program, Ability, AllFollows, ApprovalClause, AuthChallengePolicy, BigInt,

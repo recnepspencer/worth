@@ -46,12 +46,26 @@ pub mod testing {
 /// Explicit opt-ins for manual bindings, integrations and platform work.
 pub mod platform {
     pub use worth_query_decl::lowering::{
-        Action, Batchable, Declares, Disclosed, Entity, FieldWriter, Footprint,
-        FreshAuthentication, Latest, NoRefusal, Producer, ProgramScope, QuestionSpec,
-        QuorumApproval, WorthProducer, WorthRow, WritableField,
+        decode_atomic, encode_atomic, Action, ActionDecl, ActionWrite, AllOpen, ApprovalRule,
+        ApprovalTrigger, Batchable, BlobRef, BranchGateDecl, BranchPolicyDecl, CheckReads,
+        ColumnReader, ColumnWriter, Composes, Contains, Declares, Disclosed, DisclosedField, Emits,
+        EmittedEntity, Endpoint, Entity, EntityDecl, FieldDecl, FieldId, FieldMarker, FieldRef,
+        FieldType, FieldWriter, Footprint, FreshAuthentication, GateReads, GraphLaw, Index,
+        InvariantScope, Latest, Naming, New, NoRefusal, PageSpec, PairProducer, PendingRow,
+        PersistentNameId, Prior, Producer, ProgramScope, PublicationEdits, Query, QuestionSpec,
+        QuorumApproval, RankedFootprint, RawIndexProbe, Record, RecordDecl, References, Relation,
+        RelationDecl, RowScope, RowSelection, Rule, RuleBinding, RuleCheck, RuleDecl,
+        SecretEnvelope, SelectedField, StoredRow, TableId, TopologicalRank, TypeFingerprint,
+        UnboundRelation, ValueKind, WorthAction, WorthBoundChangeRule, WorthBranchPolicy,
+        WorthEntity, WorthGate, WorthIndex, WorthInvariant, WorthPairProducer, WorthPart,
+        WorthProducer, WorthQuestion, WorthRecord, WorthRelation, WorthRow, WorthRule,
+        WorthSettledRow, WritableField, Writes, WritesField, MAX_COLUMN_BYTES,
     };
     pub use worth_query_decl::{advanced_naming, question, worth_part};
     pub use worth_query_host as host;
+    pub use worth_query_ops::{
+        signal, ApprovalFreshness, ApprovalSubject, ConflictKind, Domain, ExecError,
+    };
     #[cfg(feature = "worker")]
     pub use worth_sso as sso;
 }

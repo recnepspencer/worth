@@ -42,11 +42,14 @@ pub use routes::HomeWorkerBuilder;
 pub use work::{HomeTask, HomeTurn, HomeWork, IssuedWork};
 pub use worker::{HomeWorker, RunningHomeWorker};
 pub use worth_authz::{
-    plugin_forbidden_rights, AuthenticatedEvent, BranchOperation, FreshAuthRequest,
-    FreshAuthenticator, PrincipalStatus, ProtectionRule, MAX_DELEGATION_DEPTH,
+    plugin_forbidden_rights, ApprovalFreshness, ApprovalSubject, AuthenticatedEvent,
+    BranchOperation, FreshAuthRequest, FreshAuthenticator, PrincipalStatus, ProtectionRule,
+    MAX_DELEGATION_DEPTH,
 };
 pub use worth_exec::BackgroundWorker;
-pub use worth_exec::{CancellationSource, Loan, Reading as MeterReading, Usage};
+pub use worth_exec::{
+    CancellationSource, Error as ExecError, Loan, Reading as MeterReading, Usage,
+};
 pub use worth_home::{
     tick_of, timestamp_of, try_tick_of, AuditEffect, AuditEvent, AuditPublication, AuditWrite,
     BreakGlassAudit, BreakGlassReason, BreakGlassRequest, Dispatch, DriveReport, EffectDriver,
@@ -55,7 +58,7 @@ pub use worth_home::{
     RecordPage, RecordedAccount, ReplicaStatus, ScheduleTick, TransactionEvent, TransactionKind,
     WorkDue, WorkLaneMask, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
-pub use worth_id::RecoveryEpoch;
+pub use worth_id::{Domain, RecoveryEpoch};
 pub use worth_query_decl::lowering::{
     decode_admitted, encode_column, AnswerRef, CheckVerdict, DecodeBudget, Derivation, Direction,
     EdgeDirection, FoldLaw, GroupRef, NoRefusal, RefOrigin, RelationId, Sealed, SettledRef,
@@ -75,7 +78,7 @@ pub use worth_query_runtime::{
 pub use worth_query_settle::{SettledWork, UndecidedReason};
 pub use worth_relational::{
     job_access, job_admission, job_attempt, job_disclosure, job_identity, ApprovalProgress,
-    AttemptStats, Attempts, Birth, CausalBudget, ClassOwner, CommitMeta, CommitWork,
+    AttemptStats, Attempts, Birth, CausalBudget, ClassOwner, CommitMeta, CommitWork, ConflictKind,
     DerivedCauseTree, DriverOutcome, EffectDisposition, EffectInput, EffectIntent, EffectKey,
     EffectPayload, EffectPosture, EffectQuestion, EffectRecord, EffectStanding, EffectState,
     EntityLineage, ExpectedSharingToken, Fence, FieldMerge, GateReadiness, HeadWire, HolderCensus,
@@ -84,6 +87,7 @@ pub use worth_relational::{
     ReadinessReason, ReconcileOutcome, ReferenceBreach, SchedulePosture, SettlementCounts, Sharing,
     SplitPosture, StandingVerdict, TraversalLimit, WalkLimit, DEFAULT_RACE_RETRY_LIMIT,
 };
+pub use worth_signal as signal;
 pub use worth_signal::{MissedTicks, Temporal};
 pub use worth_store::{
     AnchorRequest, ArchiveEnd, ArchiveId, ArchivePlan, ArchiveState, ArchiveStatus, AuditInterval,
