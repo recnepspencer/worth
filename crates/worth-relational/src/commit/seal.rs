@@ -132,11 +132,10 @@ impl Tx {
         } else if let Some(team) = &self.base.workers {
             team.issue_root_work(self.budget, stop)
         } else {
-            self.schema
-                .settlement_work(issue_root_work(policy, self.budget, stop))
+            issue_root_work(policy, self.budget, stop)
         };
         work.checkpoint()?;
-        Ok(work)
+        Ok(self.schema.settlement_work(work))
     }
 
     pub(super) fn prepare_with(

@@ -177,6 +177,7 @@ impl ReadView {
                 Some(team) => team.issue_root_work(budget, uncancellable_token()),
                 None => issue_root_work(self.root.worker_policy(), budget, uncancellable_token()),
             };
+            let work = self.schema.settlement_work(work);
             let lookups =
                 state.settle_history(&self.schema, rows, &self.selected.snapshot.indexes, &work)?;
             if lookups != 0 {

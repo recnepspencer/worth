@@ -408,10 +408,24 @@ fn a_captured_pin_on_a_nested_settlement_helper_refuses_the_write() {
         if let Some(pin) = outer.get().and_then(Weak::upgrade) {
             let parent = thread::current().id();
             reads.with_work(|_, work| {
-                let helpers = work.map_ordered(&[1, 2, 3, 4], |_, _| {
+                // A pooled caller can otherwise claim all four items before a
+                // helper starts. Bound the wait so a serial regression fails.
+                let arrived = Mutex::new(false);
+                let ready = std::sync::Condvar::new();
+                let helpers = work.map_ordered(&[1, 2, 3, 4], |_, &item| {
                     let helper = thread::current().id() != parent;
                     if helper {
                         let _ = pin.query(Lots);
+                        *arrived.lock().unwrap() = true;
+                        ready.notify_one();
+                    } else if item == 1 {
+                        let _joined = ready
+                            .wait_timeout_while(
+                                arrived.lock().unwrap(),
+                                std::time::Duration::from_secs(10),
+                                |started| !*started,
+                            )
+                            .unwrap();
                     }
                     Ok::<_, worth_exec::Error>(helper)
                 })?;
