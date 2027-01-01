@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use worth_home::{KeyedOutcome, KeyedRun, Landed, Receipt};
+use worth_home::{KeyedOutcome, KeyedRun, Landed, Receipt, RunBasis};
 use worth_id::{BranchId, Stamp};
 use worth_relational::{Reader, Tx};
 use worth_value::Timestamp;
@@ -130,34 +130,57 @@ impl<E: From<Error>> AttemptError<E> {
 pub(super) type Preparation<'a, E> =
     Box<dyn FnOnce(worth_relational::BranchHead, worth_relational::ReadView) -> Result<(), E> + 'a>;
 
-/// Runs `write` as admitted `action` under idempotency `key` for
-/// `request`. Only latest actions can retry on movement. Staged writes
-/// hand the settlement to the caller for separate publication.
+/// Only installed, replayable results have a stored representation.
+/// Ephemeral outputs and batch results never need a codec.
+pub(super) struct Replay<R> {
+    repeat: super::Repeat,
+    encode: fn(&R) -> Result<Vec<u8>, Error>,
+    decode: fn(&[u8]) -> Result<R, Error>,
+}
+impl<R: worth_query_decl::Made> Replay<R> {
+    pub(super) fn new(repeat: super::Repeat) -> Self {
+        Self {
+            repeat,
+            encode: |made| Ok(worth_value::encode_column(made)?.into_vec()),
+            decode: |bytes| {
+                Ok(worth_value::decode_admitted(
+                    bytes,
+                    worth_value::DecodeBudget::STORED,
+                )?)
+            },
+        }
+    }
+}
+
+/// Run one admitted action. Home owns receipt lookup, preparation, head
+/// fencing, retries and settlement. Release through the final attempt.
 pub(super) fn run<
     P: worth_query_decl::lowering::ProgramScope,
     A,
-    R: worth_query_decl::Made,
+    R,
     T: From<(R, Option<Delivery>)>,
     E: From<Error>,
 >(
     core: &Arc<Core>,
     resources: &P::Resources,
     (branch, actor): (BranchId, Reader),
-    (key, request, reviewed): (IdempotencyKey, [u8; 32], Option<&crate::ReviewedHead>),
+    review: RunBasis<crate::ReviewedHead>,
+    replay: Option<Replay<R>>,
     action: &ActionRun,
     write: Write<'_, P, A, R, E>,
     prepare: Option<Preparation<'_, E>>,
     mut staging: Option<&mut Staging<'_, R, T, E>>,
 ) -> Result<T, E> {
     core.require_open()?;
-    let mut run =
-        KeyedRun::new(branch, actor, key.raw, request, key.issued()).requiring(action.required());
-    if let Some(review) = reviewed {
-        if review.reader() != actor {
-            return Err(Error::from(worth_relational::Error::ForeignView).into());
-        }
-        run = run.reviewed(*review.position());
+    if review.head().is_some_and(|head| head.reader() != actor) {
+        return Err(Error::from(worth_relational::Error::ForeignView).into());
     }
+    let request = replay.as_ref().map(|codec| {
+        let super::Repeat { key, request, .. } = codec.repeat;
+        (key.raw, request, key.issued())
+    });
+    let mut run = KeyedRun::action(branch, actor, request, review.map(|h| *h.position()))
+        .requiring(action.required());
     if staging.is_some() {
         run = run.staged();
     }
@@ -171,11 +194,17 @@ pub(super) fn run<
         let outcome = core.rel.run_with_key(run, prepare, |tx: &mut Tx, made| {
             attempts = attempts.saturating_add(1);
             let view = basis.insert(tx.view()?);
-            let drafted = action.draft(core, (tx, &*view), resources, &mut *write);
+            let drafted = ActionRun::draft(
+                super::DraftAuthority::Admitted(action),
+                core,
+                (tx, &*view),
+                resources,
+                &mut *write,
+            );
             let answer = drafted.map_err(AttemptError::Caller)?;
-            *made = worth_value::encode_column(&answer)
-                .map_err(Error::from)?
-                .into_vec();
+            if let Some(codec) = &replay {
+                *made = (codec.encode)(&answer)?;
+            }
             Ok::<_, AttemptError<E>>(answer)
         });
         let acted = match outcome? {
@@ -199,8 +228,10 @@ pub(super) fn run<
                 effects,
                 ..
             } => (
-                worth_value::decode_admitted(made.as_bytes(), worth_value::DecodeBudget::STORED)
-                    .map_err(Error::from)?,
+                (replay
+                    .as_ref()
+                    .ok_or_else(Error::release_unavailable)?
+                    .decode)(made.as_bytes())?,
                 Some(Delivery::Replayed(ReplayReceipt {
                     stamp,
                     issued_at,
@@ -227,11 +258,15 @@ pub(super) fn run<
         };
         Ok(acted.into())
     };
-    // A failed home refuses every caller alike, whatever any of them may
-    // see: told without a release, as an unkeyed run's is.
+    // Opening an ordinary transaction can fail before it supplies a view.
+    // There is no caller output to release in that case.
     let answer = match attempt() {
         Err(AttemptError::Host(error)) if error.is_indeterminate() => return Err(error.into()),
-        Err(AttemptError::Home(error)) if error.is_fatal() => return Err(Error::from(error).into()),
+        Err(AttemptError::Home(error))
+            if error.is_fatal() || (basis.is_none() && !action.has_view()) =>
+        {
+            return Err(Error::from(error).into())
+        }
         answer => answer.map_err(AttemptError::raised),
     };
     let released = action.release_after(core, basis.as_ref(), || Ok(answer));

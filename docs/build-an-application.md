@@ -194,6 +194,11 @@ or `Proposal::Answered(made)`. A replay skips preparation and inspection.
 Drop `next` to free the key or call `next.publish()?` to land the inspected
 settlement once. Even an undo back to the same commit invalidates it.
 
+When confirmation comes later, use `let (made, delivery) = next.publish_observed()?;`.
+For `Some(Delivery::Published(receipt))`, save `receipt.head()` as the exact
+published position and `receipt.stamp()` as its WAL stamp. This works after
+`observe_delivery` has returned. An unchanged action has no delivery.
+
 Quorum requires a latest action. Neither quorum nor fresh authentication
 can authorize a prepared value outside the plan.
 

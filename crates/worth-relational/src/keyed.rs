@@ -63,23 +63,27 @@ fn issued_before(fields: &StoredCell, mark: Timestamp) -> bool {
 }
 
 impl Tx {
+    /// Without a key there is no receipt or watermark to read. A review
+    /// still requires entry before comparing or disclosing the current head.
     pub fn decide_key(
         &mut self,
-        key: RowKey,
+        request: Option<(RowKey, Timestamp, [u8; 32])>,
         principal: EntityId,
-        issued: Timestamp,
-        digest: [u8; 32],
         required: Option<(worth_authz::Ability, EntityId)>,
         reviewed: Option<crate::BranchHead>,
     ) -> Result<KeyDecision, Error> {
-        let found = self.home.get(&key)?;
-        let watermark = self.home.get(&watermark_key())?;
-        let mark = watermark_of(watermark.as_ref()).map(Timestamp::unix_micros);
-        let admission = admit_key(found.is_some(), issued.unix_micros(), mark);
-        if admission == KeyAdmission::Unknown {
-            return Ok(KeyDecision::IdempotencyUnknown);
-        }
-        if admission == KeyAdmission::Answer || reviewed.is_some() {
+        let found = if let Some((key, issued, _)) = request {
+            let found = self.home.get(&key)?;
+            let watermark = self.home.get(&watermark_key())?;
+            let mark = watermark_of(watermark.as_ref()).map(Timestamp::unix_micros);
+            if admit_key(found.is_some(), issued.unix_micros(), mark) == KeyAdmission::Unknown {
+                return Ok(KeyDecision::IdempotencyUnknown);
+            }
+            found
+        } else {
+            None
+        };
+        if found.is_some() || reviewed.is_some() {
             let view = self.view()?;
             view.require_on_branch(worth_authz::Ability::Enter)?;
             view.require_on_branch(worth_authz::Ability::Commit)?;
@@ -102,7 +106,10 @@ impl Tx {
             return Ok(KeyDecision::Foreign);
         }
         // Never consult the current head for a receipt, even on a conflict.
-        let matches = receipt.as_ref().is_some_and(|row| row.bound == digest);
+        let matches = receipt
+            .as_ref()
+            .zip(request)
+            .is_some_and(|(row, (_, _, digest))| row.bound == digest);
         let current = receipt.is_none()
             && reviewed.is_none_or(|head| self.reference.token(self.base.home) == head);
         let row = match decide_write(receipt.is_some(), matches, current) {
@@ -122,6 +129,7 @@ impl Tx {
             }
             WriteDecision::Replay => receipt.ok_or(Error::Corrupt("missing keyed receipt"))?,
         };
+        let (key, _, _) = request.ok_or(Error::Corrupt("receipt without key"))?;
         let stamp = self
             .home
             .base()

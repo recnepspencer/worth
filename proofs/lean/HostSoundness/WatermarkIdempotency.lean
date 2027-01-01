@@ -9,7 +9,7 @@ claims, settlements and reconciliation reports
 (`crates/worth-relational/src/effects/inbound.rs` `report`,
 `crates/worth-relational/src/effects/transition.rs`), over unbounded timestamps.
 
-A receipt row per `(branch, raw key)` binds the principal and request and
+A receipt row per `(branch, effective key)` binds the principal and request and
 records the ledger ids of the effects its run's commit sent. Retiring
 raises a durable watermark that never falls and deletes every receipt
 issued before it, with the ids it records. A run whose key has no receipt
@@ -56,7 +56,10 @@ Assumptions:
      `ProvenNotExecuted` returns to pending, `StillUncertain` keeps or makes it
      uncertain, a settled state answers or conflicts and is never rewritten.
      Mutant: `StillUncertain` returns it to pending.
-  A5 Environment: one branch, sequential calls, timestamps within `i64`
+  A5 The effective key abstracts the stored namespace. Direct reviews scope
+     run_key by reader, query reviews use QueryReviewKey in Plan::resolve.
+     Unkeyed runs take ActAsPrincipalOp and never enter the receipt model.
+     Environment: one branch, sequential calls, timestamps within `i64`
      (clamped to `MAXT`), an indeterminate commit either landed or not, as
      recovery decides (`lands`). A run is one step because the claim set
      `InFlight` serializes runs of one key. For Session::execute_prepared and
@@ -75,7 +78,8 @@ Modeled Rust paths:
   crates/worth-query-host/src/write/keyed.rs: IdempotencyKey, run (a keyed
     `Session::act`, `Session::act_keyed`)
   crates/worth-query-host/src/write/act.rs: run_plan
-  crates/worth-query-host/src/write/preview.rs: stage, ProposedWorld::publish
+  crates/worth-query-host/src/write/preview.rs: stage, ProposedWorld::publish,
+    ProposedWorld::publish_observed
     (a keyed `Session::with` or `Session::with_prepared`)
   crates/worth-query-host/src/session/prepared.rs: Session::execute_prepared,
     Session::with_prepared
@@ -101,8 +105,9 @@ Conformance: `crates/worth-query-open/tests/suite/lean_vectors/keyed.rs`
 reads `keyedScript`, `reuseScript`, `keyed_vector` and `reuse_vector` from
 this file and replays the scripts through `Session::act_keyed`,
 `Session::execute_prepared`, `Session::with` and `Session::with_prepared`.
-Both staged paths use `ProposedWorld::publish` on a miss. All four use
-`retire_keyed_runs` on a real home.
+The staged paths use `ProposedWorld::publish` on a miss and the ordinary
+stage also exercises `ProposedWorld::publish_observed`. All five scripts
+use `retire_keyed_runs` on a real home.
 `crates/worth-query-open/tests/suite/keyed_idempotency.rs` drives the same
 behaviours by hand, and HostSessionLifecycle.qnt's trace replays them too.
 

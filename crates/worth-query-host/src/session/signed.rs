@@ -143,7 +143,7 @@ impl<P: WorthProgram> ConflictReview<P> {
             pair.target,
             reader.principal(),
             input,
-            None,
+            worth_home::RunBasis::Latest,
         )?;
         let subject: EntityId = operation.subject().into();
         let slots = operation.slots().clone();
@@ -158,19 +158,14 @@ impl<P: WorthProgram> ConflictReview<P> {
             action,
             ticket,
             &work,
-            |tx, view| -> Result<(), Error> {
-                if let Some(right) = decl.required_ability() {
-                    if !tx.permits(right, subject)? {
-                        return Err(Error::release_unavailable());
-                    }
-                    tx.require(right, subject);
-                }
-                tx.bind_action_subject(subject)?;
-                let (_, log) = write::write_in(&core, (tx, view), Some(&decl), resources, |d| {
-                    A::apply(d, A::from_slots(&slots)?, resources).map(drop)
-                })?;
-                write::note(&core, tx, reader.principal(), log.summary)?;
-                Ok(())
+            |tx, view| {
+                ActionRun::draft(
+                    write::DraftAuthority::SignedCandidate(decl, subject),
+                    &core,
+                    (tx, view),
+                    resources,
+                    |d| A::apply(d, A::from_slots(&slots)?, resources).map(drop),
+                )
             },
         )?;
         Ok(SignedMergePlan {
@@ -304,6 +299,7 @@ impl super::SessionCore {
             proof,
             Some(plan.candidate.proposal()),
             None,
+            false,
         )?;
         let preview =
             plan.candidate

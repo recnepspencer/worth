@@ -136,7 +136,7 @@ pub use divergence::Divergence;
 pub use due::WorkDue;
 pub use home_records::{keyed_record_write, HomeRecords, RecordKey, RecordPage};
 pub use inventory::{recovery_lineage, recovery_release};
-pub use keyed::{KeyedOutcome, KeyedRun, Landed, SignedClaim, SignedLookup};
+pub use keyed::{KeyedOutcome, KeyedRun, Landed, RunBasis, SignedClaim, SignedLookup};
 pub use later_revocations::LaterRevocations;
 pub use live::{CommitNotice, DispatchMeter, EntryWatch, LiveDispatch, Polled, Subscription};
 pub use merge_inputs::MergeOptions;

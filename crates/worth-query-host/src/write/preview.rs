@@ -12,7 +12,6 @@ use worth_relational::{ReadView, Reader};
 use worth_value::Timestamp;
 
 use super::action::ActionRun;
-use super::Draft;
 use crate::home::Core;
 use crate::read::{ReadHead, WorldRead};
 use crate::Error;
@@ -130,6 +129,13 @@ impl<P, W> ProposedWorld<P, W> {
     /// Publish exactly once. The preview fence rejects any intervening
     /// movement. There is no action or retry loop on this path.
     pub fn publish(self) -> Result<W, Error> {
+        self.publish_observed().map(|(written, _)| written)
+    }
+
+    /// Return the publication with the written value even when the session's
+    /// observation scope ended before confirmation. An unchanged action has
+    /// no delivery. Publication still reports to the original observer.
+    pub fn publish_observed(self) -> Result<(W, Option<super::Delivery>), Error> {
         let Source::Proposed(candidate) = self.world.source else {
             return Err(Error::release_unavailable());
         };
@@ -224,26 +230,6 @@ pub(crate) struct Staging<'a, W, T, E> {
 type Settle<'a, W, T, E> =
     dyn FnMut(&ActionRun<'_>, W, CommitPreview, &ReadView) -> Result<T, E> + 'a;
 
-/// Drafts and settles admitted `action` once, under no key.
-pub(super) fn fresh<P: ProgramScope, A, W, T, E: From<Error>>(
-    core: &Arc<Core>,
-    resources: &P::Resources,
-    (branch, actor): (BranchId, Reader),
-    action: &ActionRun<'_>,
-    write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<W, E>,
-    staging: &mut Staging<'_, W, T, E>,
-) -> Result<T, E> {
-    let mut tx = core.open_tx(branch, actor)?;
-    let view = tx.view().map_err(Error::from)?;
-    let answer = action.release_after(core, Some(&view), || {
-        let written = action.draft(core, (&mut tx, &view), resources, write)?;
-        let preview = core.rel.preview_commit(tx).map_err(Error::from)?;
-        (staging.settle)(action, written, preview, &view)
-    })?;
-    staging.views.push(view);
-    Ok(answer)
-}
-
 pub(crate) fn stage<P: ProgramScope, W, E: From<Error>>(
     core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
@@ -278,8 +264,5 @@ pub(crate) fn stage<P: ProgramScope, W, E: From<Error>>(
     if let Proposal::Settled(_, staged) = &mut prepared {
         staged.views = views;
     }
-    Ok(super::record_delivery(
-        publication.as_deref(),
-        (prepared, delivery),
-    ))
+    Ok(super::record_delivery(publication.as_deref(), (prepared, delivery)).0)
 }
