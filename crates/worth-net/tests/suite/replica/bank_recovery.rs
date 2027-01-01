@@ -8,7 +8,7 @@ use std::{
 };
 use worth_query_decl::{Ability, BoundedVec, EntityRef, InlineBytes};
 use worth_query_host::KeyProvider;
-use worth_query_host::{GrantTarget, Run, SnapshotRead, MAIN};
+use worth_query_host::{GrantTarget, SnapshotRead, MAIN};
 use worth_query_open::DirectoryMode;
 use worth_query_open::{LocalKmsProvider, ManualClock};
 use worth_query_ops::{encode_column, OpsSessionExt};
@@ -25,15 +25,13 @@ pub(super) fn changes(w: &World) -> Test {
     let session = w.home.session(w.author)?;
     let feature = session.branches().create("deposit")?;
     session.branches().switch(feature)?;
-    session
-        .act(Run::fresh(Update {
-            scope: None,
-            ops: BoundedVec::new(vec![BankOp::SetBalance {
-                account: w.row,
-                balance: 85,
-            }])?,
-        }))?
-        .executed()?;
+    session.act(Update {
+        scope: None,
+        ops: BoundedVec::new(vec![BankOp::SetBalance {
+            account: w.row,
+            balance: 85,
+        }])?,
+    })?;
     session.branches().switch(MAIN)?;
     session.branches().merge_branch(feature, None, None)?;
     let mut upload = session.upload_blob()?;
@@ -41,28 +39,23 @@ pub(super) fn changes(w: &World) -> Test {
     let ticket = upload.commit()?;
     let attachment = EntityRef::new(
         session
-            .act(Run::fresh(Update {
+            .act(Update {
                 scope: None,
                 ops: BoundedVec::new(vec![BankOp::InsertAttachment])?,
-            }))?
-            .executed()?
-            .0
+            })?
             .into_iter()
             .next()
-            .ok_or("missing attachment")?,
+            .ok_or("missing attachment")?
+            .id(),
     )?;
-    session
-        .act(Run::fresh(AttachDocument {
-            attachment,
-            staged_bytes: InlineBytes::new(encode_column(&ticket)?.into_vec())?,
-        }))?
-        .executed()?;
-    session
-        .act(Run::fresh(Update {
-            scope: None,
-            ops: BoundedVec::new(vec![BankOp::DeleteAttachment { attachment }])?,
-        }))?
-        .executed()?;
+    session.act(AttachDocument {
+        attachment,
+        staged_bytes: InlineBytes::new(encode_column(&ticket)?.into_vec())?,
+    })?;
+    session.act(Update {
+        scope: None,
+        ops: BoundedVec::new(vec![BankOp::DeleteAttachment { attachment }])?,
+    })?;
     w.home.govern(|tx| {
         tx.revoke(
             GrantTarget::Scope(SCOPE),

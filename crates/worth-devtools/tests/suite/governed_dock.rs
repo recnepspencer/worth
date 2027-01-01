@@ -9,7 +9,7 @@ use worth_devtools::{
     DevToolsDock, FieldCell, RowView, TapOutcome, TransactionTapConfig, REDACTED,
 };
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Home, Session, SnapshotRead};
 
 use super::fixture::{
     contractor, insert_in, owner, ram_home, seal_pin, tapped_insert, task, DeleteTask, Desk,
@@ -190,16 +190,12 @@ fn an_updated_row_turns_stale_and_a_deleted_row_leaves_the_dock() {
     dock.inspect(row_view(&owner, first));
     dock.inspect(row_view(&owner, second));
     owner
-        .act(Run::fresh(UpdateBudget {
+        .act(UpdateBudget {
             task: first,
             budget: 5,
-        }))
-        .and_then(Acted::executed)
+        })
         .expect("updates");
-    owner
-        .act(Run::fresh(DeleteTask { task: second }))
-        .and_then(Acted::executed)
-        .expect("deletes");
+    owner.act(DeleteTask { task: second }).expect("deletes");
     dock.refresh(&owner).expect("refreshes");
     let rows = &dock.model().view.as_ref().expect("refreshed").rows;
     assert_eq!(rows.len(), 1);
@@ -306,13 +302,13 @@ fn disclosed_text_is_escaped_in_json_and_html() {
     let label = "say \"hi\" \\ \u{0}\u{1f}\n\r\t é <b>&";
     let row = task("x", 1);
     let refused = dock.tap().run(&contractor, label, |s| {
-        s.act(Run::fresh(InsertTask {
+        s.act(InsertTask {
             hidden: false,
             summary: None,
             title: row.title.clone(),
             budget: row.budget,
-        }))
-        .and_then(Acted::executed)
+        })
+        .map_err(worth_query_host::Error::from)
         .map(|_| ())
     });
     refused.expect_err("read-only");

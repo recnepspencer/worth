@@ -14,7 +14,7 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
     Rights, ScopeKey, SecretField, WorthBinaryValue, WorthEntity, WorthProgram,
 };
-use worth_query_host::{Draft, Grant, GrantTarget, Home, HomeId, KmsScope, Run, MAIN};
+use worth_query_host::{Draft, Grant, GrantTarget, Home, HomeId, KmsScope, MAIN};
 use worth_query_open::{
     CursorKey, FreshAuthIssuer, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia,
 };
@@ -179,10 +179,14 @@ impl World {
         let kms = KmsScope::new("vault")?;
         let pin = Pin::new(CANARY)?;
         let session = app.session(owner)?;
-        let locker = session.act(Run::fresh(Edit {}))?.executed()?.0;
-        session
-            .write_secret::<Edit, _, _, _>(locker, Locker::PIN, Some(&pin), None, (&*keys, &kms))?
-            .executed()?;
+        let locker = session.act(Edit {})?;
+        session.write_secret::<Edit, _, _, _>(
+            locker,
+            Locker::PIN,
+            Some(&pin),
+            None,
+            (&*keys, &kms),
+        )?;
         let mut routes = WorthHttpRouter::<Vault>::new();
         sso.mount(&mut routes)?;
         let reveal = Arc::clone(&issuer);

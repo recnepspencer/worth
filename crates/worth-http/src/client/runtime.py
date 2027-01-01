@@ -47,10 +47,8 @@ class ClientResult(Generic[T]):
 
 @dataclass(frozen=True, slots=True)
 class ActionResult(Generic[T]):
-    outcome: Literal["Executed", "Replayed"] | None = None
+    outcome: Literal["Executed"] | None = None
     value: T | None = None
-    route: str | None = None
-    committed: bool | None = None
     problem: Problem | None = None
     error: Literal["problem", "decode"] | None = None
 
@@ -125,9 +123,6 @@ def post(request: ActionAdapter, path: str, data: dict[str, object], output: Cal
             raise ValueError
         if value["outcome"] == "Executed" and len(value) == 2:
             return ActionResult(outcome="Executed", value=output(value["result"]))
-        if (value["outcome"] == "Replayed" and len(value) == 3 and
-                value["committed"] is True and value["route"] == path):
-            return ActionResult(outcome="Replayed", committed=True, route=path)
         raise ValueError
     except (KeyError, ValueError, RecursionError):
         return ActionResult(error="decode")

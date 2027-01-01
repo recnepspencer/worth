@@ -5,16 +5,12 @@ use bank_program::{BankOp, Minimum, Update};
 use std::time::Duration;
 use worth_net::*;
 use worth_query_decl::BoundedVec;
-use worth_query_host::Run;
 
 fn commit(w: &World, op: BankOp) -> Test {
-    w.home
-        .session(w.author)?
-        .act(Run::fresh(Update {
-            scope: None,
-            ops: BoundedVec::new(vec![op])?,
-        }))?
-        .executed()?;
+    w.home.session(w.author)?.act(Update {
+        scope: None,
+        ops: BoundedVec::new(vec![op])?,
+    })?;
     Ok(())
 }
 

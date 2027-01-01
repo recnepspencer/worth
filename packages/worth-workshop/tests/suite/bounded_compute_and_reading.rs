@@ -14,8 +14,8 @@ use worth_query_decl::{
     Rights, ScopeKey, Timestamp, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ChargedBytes, Draft, Error, ExecutionBudget, ExecutionStop, Grant, GrantTarget, HomeId,
-    QueryOptions, Run, Session, SnapshotRead, Work, MAIN,
+    ChargedBytes, Draft, Error, ExecutionBudget, ExecutionStop, Grant, GrantTarget, HomeId,
+    QueryOptions, Session, SnapshotRead, Work, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
@@ -33,13 +33,13 @@ pub struct Crate {
 pub fn pack_action(
     w: &mut Draft<'_, Bench, Pack>,
     weights: BoundedVec<u64, 16>,
-) -> Result<Vec<EntityRef<Crate>>, Error> {
+) -> Result<BoundedVec<EntityRef<Crate>, 16>, Error> {
     let mut out = Vec::new();
     for &weight in weights.as_slice() {
         let label = BoundedString::new("crate")?;
         out.push(w.insert(Crate { label, weight })?);
     }
-    Ok(out)
+    Ok(BoundedVec::new(out)?)
 }
 
 #[worth_query_host::action(name = "bench.reweigh", subject = target, writes(Crate::WEIGHT))]
@@ -135,10 +135,10 @@ fn packer(max_job: ExecutionBudget, runs: Arc<AtomicU64>) -> Test<Session<Bench>
 
 /// Packs crates of `weights`, returning the first two.
 fn pack(session: &Session<Bench>, weights: &[u64]) -> Test<Vec<EntityRef<Crate>>> {
-    let packed = session.act(Run::fresh(Pack {
+    let packed = session.act(Pack {
         weights: BoundedVec::new(weights.to_vec())?,
-    }));
-    Ok(packed.and_then(Acted::executed)?.0)
+    });
+    Ok(packed?.to_vec())
 }
 
 /// The run's refusal, if it refused.
@@ -224,12 +224,10 @@ fn a_row_reading_survives_an_edit_a_whole_table_reading_does_not() -> Test {
     };
     assert_eq!(both()?, 2, "both readings ran once");
     assert_eq!(both()?, 0, "both were reused");
-    session
-        .act(Run::fresh(Reweigh {
-            target: other,
-            weight: 7,
-        }))
-        .and_then(Acted::executed)?;
+    session.act(Reweigh {
+        target: other,
+        weight: 7,
+    })?;
     assert_eq!(both()?, 1, "only the whole-table reading ran again");
     Ok(())
 }

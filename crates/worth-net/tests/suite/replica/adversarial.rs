@@ -2,7 +2,7 @@ use super::*;
 use bank_program::{BankOp, Update};
 use worth_net::{WorthBin, WorthFrame, LIVE, MAX_FRAME_BYTES};
 use worth_query_decl::BoundedVec;
-use worth_query_host::Run;
+
 use worth_query_ops::OpsSessionExt;
 
 #[test]
@@ -178,16 +178,13 @@ fn twin(server: &Keys, client: &Keys, hidden: bool) -> Test<Vec<Vec<u8>>> {
     c.credit(LIVE, 2)?;
     send(&mut c, &mut link.s, id)?;
     if hidden {
-        w.home
-            .session(w.author)?
-            .act(Run::fresh(Update {
-                scope: None,
-                ops: BoundedVec::new(vec![BankOp::SetTax {
-                    account: w.row,
-                    tax: 12345,
-                }])?,
-            }))?
-            .executed()?;
+        w.home.session(w.author)?.act(Update {
+            scope: None,
+            ops: BoundedVec::new(vec![BankOp::SetTax {
+                account: w.row,
+                tax: 12345,
+            }])?,
+        })?;
     }
     link.sync(&r)?;
     link.read(&w, &site, false)?;

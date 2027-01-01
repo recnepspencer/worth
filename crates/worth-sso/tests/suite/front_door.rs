@@ -10,7 +10,7 @@ use worth_http::{
 };
 use worth_query_decl::BoundedVec;
 use worth_query_decl::{Ability, EntityId, Rights, ScopeKey};
-use worth_query_host::{Grant, GrantTarget, Home, HomeId, Pace, Run, MAIN};
+use worth_query_host::{Grant, GrantTarget, Home, HomeId, Pace, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_sso::*;
 
@@ -84,19 +84,18 @@ impl World {
         let session = home.session(clerk)?;
         let owner = EntityRef::new(
             session
-                .act(Run::fresh(Update {
+                .act(Update {
                     scope: None,
                     ops: BoundedVec::new(vec![BankOp::InsertCustomer { number: 1 }])?,
-                }))?
-                .executed()?
-                .0
+                })?
                 .into_iter()
                 .next()
-                .ok_or("missing customer")?,
+                .ok_or("missing customer")?
+                .id(),
         )?;
         let account = EntityRef::new(
             session
-                .act(Run::fresh(Update {
+                .act(Update {
                     scope: None,
                     ops: BoundedVec::new(vec![BankOp::InsertAccount {
                         owner,
@@ -105,12 +104,11 @@ impl World {
                         note: 9,
                         tax: 42,
                     }])?,
-                }))?
-                .executed()?
-                .0
+                })?
                 .into_iter()
                 .next()
-                .ok_or("missing account")?,
+                .ok_or("missing account")?
+                .id(),
         )?;
         let mut routes = WorthHttpRouter::<Bank>::new();
         routes.paced_query::<Board, Page>("/board", Pace::immediate())?;
@@ -127,16 +125,13 @@ impl World {
 
     /// A change every open stream of the board is sent.
     pub fn set_balance(&self, balance: i64) -> Test {
-        self.home
-            .session(self.clerk)?
-            .act(Run::fresh(Update {
-                scope: None,
-                ops: BoundedVec::new(vec![BankOp::SetBalance {
-                    account: self.account,
-                    balance,
-                }])?,
-            }))?
-            .executed()?;
+        self.home.session(self.clerk)?.act(Update {
+            scope: None,
+            ops: BoundedVec::new(vec![BankOp::SetBalance {
+                account: self.account,
+                balance,
+            }])?,
+        })?;
         Ok(())
     }
 

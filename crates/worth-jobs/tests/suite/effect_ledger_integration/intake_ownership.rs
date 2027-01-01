@@ -7,15 +7,14 @@ use worth_query_host::SnapshotRead;
 use worth_jobs::{
     admit_staged, AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion,
     InboxDelivery, InboxStatus, JobAuthority, JobDispatch, JobDispatcher, JobHost, JobId,
-    JobOptions, JobRun, JobStatus, OutOfOrderPolicy, StagingPolicy, WebhookAdmitOutput,
-    WebhookConfig, WebhookDelivery, WebhookInbox, WebhookReply, WorthJob, WorthWebhook,
-    WorthWebhookIngress,
+    JobOptions, JobRun, JobStatus, OutOfOrderPolicy, StagingPolicy, WebhookConfig, WebhookDelivery,
+    WebhookInbox, WebhookReply, WorthJob, WorthWebhook, WorthWebhookIngress,
 };
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, EvidenceRef,
     PurposeId, RebacPolicy, Rights, Timestamp, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Confined, Draft, Grant, GrantTarget, HomeId, Run, MAIN};
+use worth_query_host::{Confined, Draft, Grant, GrantTarget, HomeId, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::signing_key;
@@ -104,7 +103,7 @@ fn request_job(
 fn admit_hook(
     d: &mut Draft<'_, Mixed, AdmitHook>,
     delivery: WebhookDelivery,
-) -> Result<WebhookAdmitOutput, Error> {
+) -> Result<worth_jobs::InboxKey, Error> {
     admit_staged::<StagedHook>(d, delivery)
 }
 
@@ -239,19 +238,18 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
         )?
         .build()?;
     let req = home.session(requester)?;
-    let entry = req
-        .act(Run::fresh(File {
-            tag: BoundedString::new("staged-job")?,
-        }))?
-        .executed()?
-        .0;
-    let job = req
-        .act(Run::fresh(RequestJob {
+    let entry = req.act(File {
+        tag: BoundedString::new("staged-job")?,
+    })?;
+    let job = req.execute_checked(
+        &req.plan(RequestJob {
             entry,
             worker: worker.to_le_bytes(),
-        }))?
-        .executed()?
-        .0;
+        })
+        .unwrap(),
+        None,
+        |_| Ok::<(), worth_jobs::Error>(()),
+    )?;
     runner.drain_due()?;
     let lease = rx.try_recv()?;
     let token = jobs.verify(&lease)?;

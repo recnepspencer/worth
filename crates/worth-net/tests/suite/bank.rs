@@ -3,7 +3,7 @@ use bank_program::{Account, Bank, BankOp, Board, EntityRef, RatesHook, Update};
 use std::sync::Arc;
 use worth_net::*;
 use worth_query_decl::{Ability, BoundedVec, EntityId, Rights, ScopeKey, Timestamp};
-use worth_query_host::{Grant, GrantTarget, Home, HomeId, Run, MAIN};
+use worth_query_host::{Grant, GrantTarget, Home, HomeId, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 pub type Server = WorthNetServer<Bank>;
@@ -75,45 +75,36 @@ impl World {
         Ok(s)
     }
     pub fn balance(&self, n: i64) -> Test {
-        self.home
-            .session(self.author)?
-            .act(Run::fresh(Update {
-                scope: None,
-                ops: BoundedVec::new(vec![BankOp::SetBalance {
-                    account: self.row,
-                    balance: n,
-                }])?,
-            }))?
-            .executed()?;
+        self.home.session(self.author)?.act(Update {
+            scope: None,
+            ops: BoundedVec::new(vec![BankOp::SetBalance {
+                account: self.row,
+                balance: n,
+            }])?,
+        })?;
         Ok(())
     }
     pub fn hidden(&self) -> Test {
-        self.home
-            .session(self.author)?
-            .act(Run::fresh(Update {
-                scope: None,
-                ops: BoundedVec::new(vec![
-                    BankOp::SetTax {
-                        account: self.row,
-                        tax: 9988,
-                    },
-                    BankOp::SetNote {
-                        account: self.row,
-                        note: 99,
-                    },
-                ])?,
-            }))?
-            .executed()?;
+        self.home.session(self.author)?.act(Update {
+            scope: None,
+            ops: BoundedVec::new(vec![
+                BankOp::SetTax {
+                    account: self.row,
+                    tax: 9988,
+                },
+                BankOp::SetNote {
+                    account: self.row,
+                    note: 99,
+                },
+            ])?,
+        })?;
         Ok(())
     }
     pub fn remove(&self, row: EntityRef<Account>) -> Test {
-        self.home
-            .session(self.author)?
-            .act(Run::fresh(Update {
-                scope: None,
-                ops: BoundedVec::new(vec![BankOp::DeleteAccount { account: row }])?,
-            }))?
-            .executed()?;
+        self.home.session(self.author)?.act(Update {
+            scope: None,
+            ops: BoundedVec::new(vec![BankOp::DeleteAccount { account: row }])?,
+        })?;
         Ok(())
     }
 }
@@ -121,19 +112,18 @@ pub fn insert(home: &Home<Bank>, author: EntityId, n: i64) -> Test<EntityRef<Acc
     let session = home.session(author)?;
     let owner = EntityRef::new(
         session
-            .act(Run::fresh(Update {
+            .act(Update {
                 scope: None,
                 ops: BoundedVec::new(vec![BankOp::InsertCustomer { number: 1 }])?,
-            }))?
-            .executed()?
-            .0
+            })?
             .into_iter()
             .next()
-            .ok_or("missing customer")?,
+            .ok_or("missing customer")?
+            .id(),
     )?;
     Ok(EntityRef::new(
         session
-            .act(Run::fresh(Update {
+            .act(Update {
                 scope: None,
                 ops: BoundedVec::new(vec![BankOp::InsertAccount {
                     owner,
@@ -142,12 +132,11 @@ pub fn insert(home: &Home<Bank>, author: EntityId, n: i64) -> Test<EntityRef<Acc
                     note: 9,
                     tax: 42,
                 }])?,
-            }))?
-            .executed()?
-            .0
+            })?
             .into_iter()
             .next()
-            .ok_or("missing account")?,
+            .ok_or("missing account")?
+            .id(),
     )?)
 }
 pub fn now() -> Timestamp {

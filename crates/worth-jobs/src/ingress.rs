@@ -14,7 +14,7 @@ use http::{HeaderMap, Method};
 use worth_http::WorthHttpRouter;
 use worth_query_decl::lowering::{Declares, Effect, ProgramScope};
 use worth_query_decl::{Ability, EntityId, Rights, WorthProgram};
-use worth_query_host::{GovernanceTx, Grant, GrantTarget, Home, PrincipalStatus, Run, MAIN};
+use worth_query_host::{GovernanceTx, Grant, GrantTarget, Home, PrincipalStatus, MAIN};
 use worth_query_ops::OpsGovernanceTxExt;
 use worth_value::DecodeBudget;
 
@@ -346,8 +346,22 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
     {
         let session = self.home.session(self.ingress)?;
         let action = AppendWebhook::append(key, self.provider, body, H::DESTINATION, H::OPERATION)?;
-        let acted = session.act(Run::fresh(action))?;
-        Ok(acted.executed()?.0 .0)
+        Ok(
+            if session
+                .execute_checked(
+                    &session
+                        .plan(action)
+                        .map_err(worth_query_host::Error::from)?,
+                    None,
+                    |_| Ok::<(), Error>(()),
+                )?
+                .is_some()
+            {
+                InboxStatus::Accepted
+            } else {
+                InboxStatus::Deduplicated
+            },
+        )
     }
 
     /// The inbox's entry for the delivery under `key`.

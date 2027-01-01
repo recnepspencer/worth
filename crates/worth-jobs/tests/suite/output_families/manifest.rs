@@ -1,7 +1,7 @@
 //! Compare Lean's admission and retirement decisions with actual stored rows.
 use super::{
     field, lease, publish, require_family, solved, stage, wire, Body, Error, Field, Flawed, Parts,
-    Quote, ReadPin, Run, Solve, Staging, Test, Tile, Tiles,
+    Quote, ReadPin, Solve, Staging, Test, Tile, Tiles,
 };
 use crate::suite::formal_vectors::lean_vector;
 use worth_id::Domain;
@@ -86,23 +86,25 @@ fn lean_family_vector_matches_atomic_publication_membership_and_shared_retiremen
     let writer = s.session(s.w.people.ana)?;
     let quote = pin.view(id)?;
     let release = || -> Result<_, Error> {
-        Ok(writer
-            .act(Run::fresh(crate::suite::world::ReleaseTiles {
-                quote,
-                field: id,
-                keys: worth_query_decl::BoundedVec::new(vec![1])
-                    .map_err(|_| Error::InvalidConfig)?,
-            }))?
-            .executed()?)
+        Ok(writer.execute_checked(
+            &writer
+                .plan(crate::suite::world::ReleaseTiles {
+                    quote,
+                    field: id,
+                    keys: worth_query_decl::BoundedVec::new(vec![1])
+                        .map_err(|_| Error::InvalidConfig)?,
+                })
+                .unwrap(),
+            None,
+            |_| Ok::<(), worth_jobs::Error>(()),
+        )?)
     };
     // Only an answer whose question was edited gives up its payloads.
     assert!(matches!(release(), Err(Error::PartsMismatch)));
-    writer
-        .act(Run::fresh(crate::suite::world::SetQuoteWanted {
-            quote,
-            wanted: vec![3].into(),
-        }))?
-        .executed()?;
+    writer.act(crate::suite::world::SetQuoteWanted {
+        quote,
+        wanted: vec![3].into(),
+    })?;
     let last = reader.pin()?;
     release()?;
     let retired = reader.pin()?;
@@ -231,19 +233,21 @@ fn picking_only_a_release_cannot_strip_a_current_family() -> Test {
     let quote = writer.pin()?.view(id)?;
     let fork = crate::suite::staging_world::feature(&s)?;
     writer.branches().switch(fork)?;
-    writer
-        .act(Run::fresh(crate::suite::world::SetQuoteWanted {
-            quote,
-            wanted: vec![3].into(),
-        }))?
-        .executed()?;
-    writer
-        .act(Run::fresh(crate::suite::world::ReleaseTiles {
-            quote,
-            field: id,
-            keys: worth_query_decl::BoundedVec::new(vec![1])?,
-        }))?
-        .executed()?;
+    writer.act(crate::suite::world::SetQuoteWanted {
+        quote,
+        wanted: vec![3].into(),
+    })?;
+    writer.execute_checked(
+        &writer
+            .plan(crate::suite::world::ReleaseTiles {
+                quote,
+                field: id,
+                keys: worth_query_decl::BoundedVec::new(vec![1])?,
+            })
+            .unwrap(),
+        None,
+        |_| Ok::<(), worth_jobs::Error>(()),
+    )?;
     let release = writer.branch_head()?.head();
     writer.branches().switch(worth_query_host::MAIN)?;
     let before = writer.branch_head()?;
@@ -262,12 +266,10 @@ fn picking_only_a_release_cannot_strip_a_current_family() -> Test {
     // The fork restores the input, so its net change only removes a tile.
     // Force a three-way merge onto a target whose question still stands.
     writer.branches().switch(fork)?;
-    writer
-        .act(Run::fresh(crate::suite::world::SetQuoteWanted {
-            quote,
-            wanted: vec![1, 2].into(),
-        }))?
-        .executed()?;
+    writer.act(crate::suite::world::SetQuoteWanted {
+        quote,
+        wanted: vec![1, 2].into(),
+    })?;
     writer.branches().switch(worth_query_host::MAIN)?;
     s.grant_main(s.w.people.ana, "merge", &[worth_query_decl::Ability::Merge])?;
     crate::suite::world::quoted(&writer, Quote::of(8))?;
@@ -284,12 +286,10 @@ fn picking_only_a_release_cannot_strip_a_current_family() -> Test {
     require_family(&writer.pin()?, id)?;
 
     // The same release is legal once this destination retires the owner.
-    writer
-        .act(Run::fresh(crate::suite::world::SetQuoteWanted {
-            quote,
-            wanted: vec![4].into(),
-        }))?
-        .executed()?;
+    writer.act(crate::suite::world::SetQuoteWanted {
+        quote,
+        wanted: vec![4].into(),
+    })?;
     writer.branches().cherry_pick(release)?;
     let pin = writer.pin()?;
     assert!(pin.row(pin.part_ref::<Tile>(id, 1)?)?.data.is_none());
@@ -306,19 +306,21 @@ fn a_merge_can_retire_an_answer_and_release_its_tile_together() -> Test {
     let quote = writer.pin()?.view(id)?;
     let fork = crate::suite::staging_world::feature(&s)?;
     writer.branches().switch(fork)?;
-    writer
-        .act(Run::fresh(crate::suite::world::SetQuoteWanted {
-            quote,
-            wanted: vec![3].into(),
-        }))?
-        .executed()?;
-    writer
-        .act(Run::fresh(crate::suite::world::ReleaseTiles {
-            quote,
-            field: id,
-            keys: worth_query_decl::BoundedVec::new(vec![1])?,
-        }))?
-        .executed()?;
+    writer.act(crate::suite::world::SetQuoteWanted {
+        quote,
+        wanted: vec![3].into(),
+    })?;
+    writer.execute_checked(
+        &writer
+            .plan(crate::suite::world::ReleaseTiles {
+                quote,
+                field: id,
+                keys: worth_query_decl::BoundedVec::new(vec![1])?,
+            })
+            .unwrap(),
+        None,
+        |_| Ok::<(), worth_jobs::Error>(()),
+    )?;
     writer.branches().switch(worth_query_host::MAIN)?;
     s.grant_main(s.w.people.ana, "merge", &[worth_query_decl::Ability::Merge])?;
     crate::suite::world::quoted(&writer, Quote::of(8))?;
@@ -376,12 +378,10 @@ fn reverting_publication_after_an_input_edit_withdraws_the_retired_family() -> T
     let writer = s.session(s.w.people.ana)?;
     let published = writer.branch_head()?.head();
     let quote = writer.pin()?.view(id)?;
-    writer
-        .act(Run::fresh(crate::suite::world::SetQuoteWanted {
-            quote,
-            wanted: vec![3].into(),
-        }))?
-        .executed()?;
+    writer.act(crate::suite::world::SetQuoteWanted {
+        quote,
+        wanted: vec![3].into(),
+    })?;
     let before = writer.pin()?;
     assert!(matches!(
         before.standing(id)?,

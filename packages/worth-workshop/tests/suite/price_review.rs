@@ -8,7 +8,7 @@
 use worth_jobs::{InboxStatus, PluginHost};
 use worth_query_decl::{BoundedVec, Label};
 use worth_query_host::{
-    Acted, BranchId, FreshAuthProof, RefusalKind, ReviewedHead, Run, RunKey, Session,
+    BranchId, FreshAuthProof, IdempotencyKey, RefusalKind, ReviewedHead, Session,
 };
 use worth_query_ops::HomeWorker;
 use worth_workshop::{
@@ -62,18 +62,19 @@ fn gated_for(refusal: &worth_query_host::Error, reason: &str) -> bool {
 fn accept_bolts(
     buyer: &Session<Workshop>,
     reviewed: &ReviewedHead,
-    key: RunKey,
+    key: IdempotencyKey,
     price: i64,
     proof: Option<&FreshAuthProof>,
-) -> Result<Acted<()>, worth_query_host::Error> {
-    let line = line_ref(BOLTS.0, BOLTS.1)?;
-    let acceptance = AcceptPrice { line, price };
-    let run = Run::reviewed(reviewed, key.with_request(acceptance.request()), acceptance);
-    let run = match proof {
-        Some(proof) => run.with_proof(proof),
-        None => run,
-    };
-    buyer.act(run)
+) -> Result<(), worth_query_host::Error> {
+    let plan = buyer.plan_reviewed(
+        reviewed,
+        key,
+        AcceptPrice {
+            line: line_ref(BOLTS.0, BOLTS.1)?,
+            price,
+        },
+    )?;
+    Ok(buyer.execute(&plan, proof)?)
 }
 
 /// Whether `refusal` is a write to rows its writer's grants do not open,
@@ -131,28 +132,48 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
     // Standing behind it takes a step-up, which is spent once.
     let shown = buyer.durable_shown()?;
     let saved = shown.review_token()?;
-    let key = RunKey::unbounded([18; 32]);
+    let key = IdempotencyKey::unbounded([18; 32]);
     let unproven = accept_bolts(&buyer, shown.head(), key, QUOTED, None);
     assert!(matches!(
         &unproven,
         Err(e) if e.step_up_subject().is_some()
     ));
-    let proof = w.step_up(BOLTS)?;
-    let (_, committed) =
-        accept_bolts(&buyer, shown.head(), key, QUOTED, Some(&proof))?.executed()?;
+    let plan = buyer.plan_reviewed(
+        shown.head(),
+        key,
+        AcceptPrice {
+            line: line_ref(BOLTS.0, BOLTS.1)?,
+            price: QUOTED,
+        },
+    )?;
+    let proof = w.step_up(&plan)?;
+    accept_bolts(&buyer, shown.head(), key, QUOTED, Some(&proof))?;
     drop(shown);
     let reviewed = buyer.decode_reviewed_head(&saved)?;
     // Current step-up authorization precedes receipt lookup.
-    let fresh = w.step_up(BOLTS)?;
-    let retry = |price| accept_bolts(&buyer, &reviewed, key, price, Some(&fresh));
-    assert!(matches!(retry(QUOTED)?, Acted::Replayed { stamp, .. } if stamp == committed.stamp()));
-    assert!(matches!(retry(QUOTED + 1)?, Acted::Conflict));
+    let fresh = w.step_up(&plan)?;
+    let (_, publication) =
+        buyer.observe_publication(|s| accept_bolts(s, &reviewed, key, QUOTED, Some(&fresh)))?;
+    assert!(publication.is_none());
+    let changed = buyer.plan_reviewed(
+        &reviewed,
+        key,
+        AcceptPrice {
+            line: line_ref(BOLTS.0, BOLTS.1)?,
+            price: QUOTED + 1,
+        },
+    )?;
+    let changed_proof = w.step_up(&changed)?;
+    assert!(matches!(
+        buyer.execute(&changed, Some(&changed_proof)),
+        Err(worth_query_host::Refused::IdempotencyConflict {})
+    ));
     // A fresh request still needs an unspent step-up.
     let next = buyer.durable_shown()?;
     assert!(accept_bolts(
         &buyer,
         next.head(),
-        RunKey::unbounded([19; 32]),
+        IdempotencyKey::unbounded([19; 32]),
         QUOTED,
         Some(&proof)
     )
@@ -180,21 +201,35 @@ fn a_concurrent_revision_on_main_surfaces_a_conflict_in_the_review() -> Test {
     use worth_query_ops::OpsSessionExt;
     let stale = buyer.durable_shown()?;
     w.draft(ORDER + 1)?;
-    let proof = w.step_up(BOLTS)?;
-    let key = RunKey::unbounded([21; 32]);
+    let key = IdempotencyKey::unbounded([21; 32]);
+    let proof = w.step_up(&buyer.plan_reviewed(
+        stale.head(),
+        key,
+        AcceptPrice {
+            line: line_ref(BOLTS.0, BOLTS.1)?,
+            price: 130,
+        },
+    )?)?;
     let moved = accept_bolts(&buyer, stale.head(), key, 130, Some(&proof));
     assert!(matches!(
         moved,
         Err(ref e) if e.is_lost_race()
     ));
+    let proof = w.step_up(&buyer.plan_reviewed(
+        buyer.durable_shown()?.head(),
+        key,
+        AcceptPrice {
+            line: line_ref(BOLTS.0, BOLTS.1)?,
+            price: 130,
+        },
+    )?)?;
     accept_bolts(
         &buyer,
         buyer.durable_shown()?.head(),
         key,
         130,
         Some(&proof),
-    )?
-    .executed()?;
+    )?;
     w.desk.revise_price(&buyer, BOLTS, 130)?;
     let review = w.desk.review(&buyer, intake)?;
     let conflicts = review.conflicts().len();
@@ -212,12 +247,12 @@ fn a_price_written_straight_onto_main_lands_only_once_stepped_up_to() -> Test {
     let buyer = w.buyer_session()?;
     let line = line_ref(BOLTS.0, BOLTS.1)?;
     use worth_query_ops::OpsSessionExt;
-    let direct = buyer.act(Run::fresh(RevisePrice {
+    let direct = buyer.act(RevisePrice {
         line,
         price: QUOTED,
-    }));
+    });
     assert!(
-        matches!(&direct, Err(e) if gated(e)),
+        matches!(&direct, Err(e) if gated(&e.clone().into())),
         "{:?}",
         direct.map(drop)
     );
@@ -226,15 +261,21 @@ fn a_price_written_straight_onto_main_lands_only_once_stepped_up_to() -> Test {
     assert!(refused_by_gate(revised), "a revision is gated too");
     assert_eq!(bolt(&w)?, (BOLT_PRICE, BOLT_PRICE));
     // Once the buyer steps up to approve it, the revision lands.
-    let proof = w.step_up(BOLTS)?;
+    let proof = w.step_up(&buyer.plan_reviewed(
+        buyer.durable_shown()?.head(),
+        IdempotencyKey::unbounded([21; 32]),
+        AcceptPrice {
+            line: line_ref(BOLTS.0, BOLTS.1)?,
+            price: QUOTED,
+        },
+    )?)?;
     accept_bolts(
         &buyer,
         buyer.durable_shown()?.head(),
-        RunKey::unbounded([21; 32]),
+        IdempotencyKey::unbounded([21; 32]),
         QUOTED,
         Some(&proof),
-    )?
-    .executed()?;
+    )?;
     w.desk.revise_price(&buyer, BOLTS, QUOTED)?;
     assert_eq!(bolt(&w)?, (QUOTED, QUOTED));
     Ok(())

@@ -6,8 +6,8 @@ use worth_query_host::SnapshotRead;
 use worth_jobs::{
     admit_direct, AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion,
     InboxDelivery, JobAuthority, JobDispatch, JobDispatcher, JobId, JobOptions, JobRun,
-    OutOfOrderPolicy, PluginRecord, WebhookAdmitOutput, WebhookDelivery, WebhookInbox,
-    WebhookReply, WorthJob, WorthWebhook,
+    OutOfOrderPolicy, PluginRecord, WebhookDelivery, WebhookInbox, WebhookReply, WorthJob,
+    WorthWebhook,
 };
 use worth_query_decl::lowering::{Declares, Entity};
 use worth_query_decl::{
@@ -205,7 +205,7 @@ pub fn file_vault(
 pub fn status(
     d: &mut Draft<'_, Mart, Status>,
     delivery: WebhookDelivery,
-) -> Result<WebhookAdmitOutput, Error> {
+) -> Result<worth_jobs::InboxKey, Error> {
     admit_direct::<ErpEvents>(d, delivery)
 }
 

@@ -104,7 +104,7 @@ fn limit_page(n: usize, cursor: usize) -> WorthFrame {
 #[test]
 fn cursor_space_and_oversized_delta_use_exact_signed_frame_limit() -> Test {
     use bank_program::{Print, Statement, Statements};
-    use worth_query_host::Run;
+
     let w = World::new()?;
     let (server, client) = (Keys::new()?, Keys::new()?);
     let mut s = w.server(&server, &client, b"reader")?;
@@ -116,13 +116,10 @@ fn cursor_space_and_oversized_delta_use_exact_signed_frame_limit() -> Test {
     let replace = |previous: Option<bank_program::EntityRef<Statement>>, len| -> Test<_> {
         let text = "s".repeat(len);
         let detail = bank_program::Label::new(&text)?;
-        Ok(session
-            .act(Run::fresh(Print {
-                replace: previous,
-                detail,
-            }))?
-            .executed()?
-            .0)
+        Ok(session.act(Print {
+            replace: previous,
+            detail,
+        })?)
     };
     let row = replace(None, size)?;
     let mut c = Client::new(

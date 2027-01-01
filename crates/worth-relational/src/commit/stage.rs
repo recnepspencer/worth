@@ -125,9 +125,12 @@ pub(super) fn prepare(
             if intents.len() > usize::from(u16::MAX) + 1 {
                 return Err(Error::Corrupt("effect ordinal overflow"));
             }
-            let node = staged.steps.iter().find_map(|step| match step {
-                Step::Graph(Node::Staged(n)) => Some(n),
-                _ => None,
+            let node = staged.steps.iter().find_map(|step| {
+                if let Step::Graph(Node::Staged(n)) = step {
+                    Some(n)
+                } else {
+                    None
+                }
             });
             let signed = if let Some(n) = node
                 && let Some(meta) = n.meta.account()

@@ -202,7 +202,7 @@ def adjudicated : List (String × Ruling) := [
   ("HOST_FORMULA_REFUSED", .request), ("HOST_OUTSIDE_FOOTPRINT", .request),
   ("HOST_UNDECLARED_EFFECT", .request), ("HOST_INVALID_REPORT", .request),
   ("HOST_LIVE_CLOSED", .request), ("HOST_IDEMPOTENCY_UNKNOWN", .shown),
-  ("HOST_NOT_EXECUTED", .shown), ("HOST_RELEASE_UNAVAILABLE", .request),
+  ("HOST_IDEMPOTENCY_CONFLICT", .shown), ("HOST_IN_FLIGHT", .shown), ("HOST_RELEASE_UNAVAILABLE", .request),
   ("REL_RELEASE_UNAVAILABLE", .request),
   ("HOST_ACCESS_DENIED", .request), ("HOST_UNCONFINED_READ", .request),
   ("MERGE_DUPLICATE_PLAN_SUBJECT", .request), ("MERGE_MALFORMED_PLAN_DIGEST", .request),

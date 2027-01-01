@@ -148,14 +148,11 @@ pub(super) fn document(contract: &ClientContract<'_>) -> String {
         let executed = object(
             json!({"outcome":{"const":"Executed"},"result":object(properties(&route.shape.output,false))}),
         );
-        let replayed = object(
-            json!({"outcome":{"const":"Replayed"},"committed":{"const":true},"route":{"const":route.path}}),
-        );
         let operation = json!({"operationId":route.slug,"parameters":[
             {"name":"Idempotency-Key","in":"header","schema":{"type":"string","minLength":1,"maxLength":256}},
             {"name":"If-Match","in":"header","schema":{"type":"string"}}],
             "requestBody":{"required":true,"content":{"application/json":{"schema":object(properties(&route.shape.input,false))}}},
-            "responses":{"200":{"description":"Action outcome","content":{"application/json":{"schema":{"oneOf":[executed,replayed]}}}},
+            "responses":{"200":{"description":"Action outcome","content":{"application/json":{"schema":executed}}},
                 "409":refusal,"412":refusal,"default":refusal}});
         if let Value::Object(item) = paths.entry(route.path).or_insert_with(|| json!({})) {
             item.insert("post".into(), operation);

@@ -52,6 +52,19 @@ pub enum OpenFundOp {
     } = 9,
 }
 
+/// Identity of a row created by a heterogeneous batch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="fund.created",version=1,life=owner)]
+pub struct Created([u8; 16]);
+impl Created {
+    pub(crate) fn row(id: worth_query_decl::EntityId) -> Self {
+        Self(id.to_le_bytes())
+    }
+    pub fn id(self) -> worth_query_decl::EntityId {
+        worth_query_decl::EntityId::from_le_bytes(self.0)
+    }
+}
+
 #[worth_query_host::action(
     name = "fund.open",
     writes(Fund, LimitedPartner, Desk, DeskAccount, Book)
@@ -59,7 +72,7 @@ pub enum OpenFundOp {
 pub fn open_fund(
     d: &mut Draft<'_, FundProgram, OpenFund>,
     ops: BoundedVec<OpenFundOp, 32>,
-) -> Result<Vec<EntityId>, Error> {
+) -> Result<worth_query_decl::BoundedVec<Created, 32>, Error> {
     let mut created = Vec::new();
     for op in ops.as_slice().iter().cloned() {
         match op {
@@ -128,7 +141,9 @@ pub fn open_fund(
             }
         }
     }
-    Ok(created)
+    Ok(worth_query_decl::BoundedVec::new(
+        created.into_iter().map(Created::row).collect(),
+    )?)
 }
 
 worth_program! {

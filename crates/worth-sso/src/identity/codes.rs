@@ -14,7 +14,7 @@ use super::{
 use crate::{grant::AuthCode, Error, RefreshTokenSecret};
 use worth_query_decl::lowering::Writes;
 use worth_query_decl::{BoundedString, InlineBytes, Timestamp};
-use worth_query_host::{Draft, Run};
+use worth_query_host::Draft;
 use worth_query_ops::OpsDraftAdvancedExt;
 
 /// Issues the code digested as `digest` for `terms` in this attempt,
@@ -53,7 +53,7 @@ pub(crate) enum Exchange {
     Replayed,
 }
 
-#[worth_query_host::action(name = "worth.sso.issue_code", writes(CodeGrant))]
+#[worth_query_host::action(ephemeral, name = "worth.sso.issue_code", writes(CodeGrant))]
 pub(crate) fn issue_code_action(
     w: &mut Draft<'_, IdentityStore, IssueCodeAction>,
     digest: InlineBytes<48>,
@@ -85,6 +85,7 @@ pub(crate) fn issue_code_action(
 }
 
 #[worth_query_host::action(
+    ephemeral,
     name = "worth.sso.exchange_code",
     reads(WorkloadFamily, GovCounter),
     writes(CodeGrant, OidcCode, Family, RefreshGrant, Counter, RevocationEntry)
@@ -145,18 +146,16 @@ impl IdentityHome {
     pub fn issue_code(&self, auth: SubjectAuth<'_>) -> Result<AuthCode, Error> {
         let terms = Terms::new(&auth)?;
         let code = AuthCode::draw()?;
-        self.session()?
-            .act(Run::fresh(IssueCodeAction {
-                digest: bytes(&code.digest())?,
-                subject: terms.subject,
-                purpose: terms.purpose,
-                audience: terms.audience,
-                ttl: terms.ttl,
-                refresh_ttl: terms.refresh_ttl,
-                code_exchange_us: self.0.lifetimes.code_exchange.get(),
-                code_retention_us: self.0.lifetimes.code_retention.get(),
-            }))?
-            .executed()?;
+        self.session()?.act_ephemeral(IssueCodeAction {
+            digest: bytes(&code.digest())?,
+            subject: terms.subject,
+            purpose: terms.purpose,
+            audience: terms.audience,
+            ttl: terms.ttl,
+            refresh_ttl: terms.refresh_ttl,
+            code_exchange_us: self.0.lifetimes.code_exchange.get(),
+            code_retention_us: self.0.lifetimes.code_retention.get(),
+        })?;
         Ok(code)
     }
 
@@ -166,16 +165,12 @@ impl IdentityHome {
     pub fn exchange_code(&self, code: &AuthCode, audience: &str) -> Result<IssuedSession, Error> {
         let digest = code.digest();
         let (id, refresh) = (draw_family_id()?, RefreshTokenSecret::draw()?);
-        let (exchange, now) = self
-            .session()?
-            .act(Run::fresh(ExchangeCodeAction {
-                code_digest: bytes(&digest)?,
-                audience: BoundedString::new(audience).map_err(|_| Error::AudienceRefused)?,
-                family_id_bytes: bytes(&id)?,
-                refresh_digest: bytes(&refresh.digest().to_bytes())?,
-            }))?
-            .executed()?
-            .0;
+        let (exchange, now) = self.session()?.act_ephemeral(ExchangeCodeAction {
+            code_digest: bytes(&digest)?,
+            audience: BoundedString::new(audience).map_err(|_| Error::AudienceRefused)?,
+            family_id_bytes: bytes(&id)?,
+            refresh_digest: bytes(&refresh.digest().to_bytes())?,
+        })?;
         match exchange {
             Exchange::Began(family) => self.issued(&family, refresh, now),
             Exchange::Replayed => Err(Error::TokenReuseDetected),

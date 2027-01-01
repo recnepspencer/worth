@@ -12,7 +12,7 @@ use worth_jobs::{
     LeasedJob, SignedJobLease, WorthJob, DOWNLOAD_PATH, MAX_DOWNLOAD_BYTES,
 };
 use worth_query_decl::{EntityRef, Timestamp};
-use worth_query_host::{BranchId, ExecutionBudget, GrantTarget, RawBytes, Run, SnapshotRead, MAIN};
+use worth_query_host::{BranchId, ExecutionBudget, GrantTarget, RawBytes, SnapshotRead, MAIN};
 use worth_query_open::{DirectoryMode, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::EffectState;
 use worth_query_ops::ReclaimLimits;
@@ -30,13 +30,10 @@ pub(super) fn attach(
     let mut writer = session.upload_blob()?;
     writer.push(bytes)?;
     let ticket = writer.commit()?;
-    Ok(session
-        .act(Run::fresh(super::world::AttachArtifact {
-            existing,
-            staged_bytes: super::world::encode_staged(&ticket)?,
-        }))?
-        .executed()?
-        .0)
+    Ok(session.act(super::world::AttachArtifact {
+        existing,
+        staged_bytes: super::world::encode_staged(&ticket)?,
+    })?)
 }
 
 /// Ana's question of kind `J` about a quote with files `rows`, on `branch`.
@@ -270,8 +267,7 @@ fn hidden_missing_undeclared_and_foreign_slots_have_one_refusal() -> Test {
     }
     w.home
         .session(w.people.ana)?
-        .act(Run::fresh(super::world::ClearArtifact { artifact: second }))?
-        .executed()?;
+        .act(super::world::ClearArtifact { artifact: second })?;
     // The question named both files, so losing one retires all of it.
     let cleared = *leased.blobs.get(1).ok_or("second slot")?;
     let refused = (409, Vec::new());

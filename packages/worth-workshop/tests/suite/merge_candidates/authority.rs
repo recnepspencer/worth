@@ -90,7 +90,7 @@ fn revocation_during_inspection_withholds_the_answer() -> Test {
 #[test]
 fn price_review_with_moving_target() -> Test {
     use std::sync::atomic::{AtomicU64, Ordering};
-    use worth_query_host::{action_intent, LandingOutcome, RunKey};
+    use worth_query_host::{IdempotencyKey, LandingOutcome};
     use worth_query_ops::OpsSessionExt;
     let nonce = AtomicU64::new(1);
     for reverse in [false, true] {
@@ -105,28 +105,21 @@ fn price_review_with_moving_target() -> Test {
             branches.switch(branch)?;
             let shown = reviewer.durable_shown()?;
             let n = nonce.fetch_add(1, Ordering::Relaxed);
+            let mut key_bytes = [0u8; 32];
+            key_bytes[..8].copy_from_slice(&n.to_le_bytes());
+            let plan = reviewer.plan_reviewed(
+                shown.head(),
+                IdempotencyKey::unbounded(key_bytes),
+                AcceptPrice { line, price: cents },
+            )?;
             let proof = issuer.issue(
                 &n,
                 reviewer.principal(),
-                action_intent::<AcceptPrice>(line.id()),
+                plan.intent(),
                 [GrantTarget::Entity(line.id())],
             )?;
-            let acceptance = AcceptPrice { line, price: cents };
-            let mut key_bytes = [0u8; 32];
-            key_bytes[..8].copy_from_slice(&n.to_le_bytes());
-            reviewer
-                .act(
-                    Run::reviewed(
-                        shown.head(),
-                        RunKey::unbounded(key_bytes).with_request(acceptance.request()),
-                        acceptance,
-                    )
-                    .with_proof(&proof),
-                )
-                .and_then(Acted::executed)?;
-            reviewer
-                .act(Run::fresh(RevisePrice { line, price: cents }))
-                .and_then(Acted::executed)?;
+            reviewer.execute(&plan, Some(&proof))?;
+            reviewer.act(RevisePrice { line, price: cents })?;
             Ok(())
         };
         price(proposal, 12)?;

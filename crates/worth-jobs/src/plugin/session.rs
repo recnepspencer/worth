@@ -6,7 +6,7 @@
 //! two doors.
 use worth_query_decl::lowering::{Action, Declares, Latest, ProgramScope, WorthRow};
 use worth_query_decl::{EntityId, PurposeId};
-use worth_query_host::{InstalledAction, PinnedSnapshot, Run, Session};
+use worth_query_host::{InstalledAction, PinnedSnapshot, Session};
 
 use crate::Error;
 
@@ -38,12 +38,18 @@ impl<P: ProgramScope> PluginSession<P> {
 
     /// Runs installed declared action `A` as the plugin, in one commit.
     /// Refused if the action's subject is not the plugin's own principal.
-    pub fn act<A>(&self, input: A) -> Result<A::Output, A::Refusal>
+    pub fn act<A>(&self, input: A) -> Result<A::Made, A::Refusal>
     where
         P: Declares<Action, A>,
         A: InstalledAction<P, Basis = Latest> + WorthRow,
     {
-        let acted = self.session.act(Run::fresh(input))?;
-        Ok(acted.executed()?.0)
+        self.session.execute_checked(
+            &self
+                .session
+                .plan(input)
+                .map_err(worth_query_host::Error::from)?,
+            None,
+            |_| Ok(()),
+        )
     }
 }

@@ -114,12 +114,25 @@ pub struct RatesHook {
     pub pause_on_call: RatesPauseGate,
 }
 
+/// Identity of a row created by a heterogeneous batch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="bank.created",version=1,life=owner)]
+pub struct Created([u8; 16]);
+impl Created {
+    pub(crate) fn row(id: worth_query_decl::EntityId) -> Self {
+        Self(id.to_le_bytes())
+    }
+    pub fn id(self) -> worth_query_decl::EntityId {
+        worth_query_decl::EntityId::from_le_bytes(self.0)
+    }
+}
+
 #[worth_query_host::action(name = "bank.update", writes(Customer, Account, BackedBy, Attachment))]
 pub fn update(
     d: &mut Draft<'_, Bank, Update>,
     scope: Option<BoundedString<64>>,
     ops: worth_query_decl::BoundedVec<BankOp, 32>,
-) -> Result<Vec<worth_query_decl::EntityId>, Error> {
+) -> Result<worth_query_decl::BoundedVec<Created, 32>, Error> {
     if let Some(name) = scope {
         d.in_scope(ScopeKey::named(name.as_str()));
     }
@@ -176,7 +189,9 @@ pub fn update(
             }
         }
     }
-    Ok(created)
+    Ok(worth_query_decl::BoundedVec::new(
+        created.into_iter().map(Created::row).collect(),
+    )?)
 }
 
 #[worth_query_host::action(name = "bank.attach_blob", writes(Attachment::FILE))]

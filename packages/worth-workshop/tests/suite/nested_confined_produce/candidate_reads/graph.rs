@@ -6,7 +6,7 @@ use super::{reviewer, withdraw, Part};
 use crate::suite::one_job::AskOnce;
 use worth_query_decl::{Ability, BoundedVec, Rights, ScopeKey};
 use worth_query_host::{
-    ChangeKind, EdgeChangeKind, Error, Grant, GrantTarget, Home, ReviewTarget, Run, Session,
+    ChangeKind, EdgeChangeKind, Error, Grant, GrantTarget, Home, ReviewTarget, Session,
     SnapshotRead, MAIN,
 };
 use worth_query_open::RamDisk;
@@ -36,11 +36,9 @@ fn inspector(home: &Home<Assembly>, reads: GrantTarget) -> Test<Session<Assembly
 // Removing membership changes only the relation that granted this read.
 // Revoking a grant outright would invalidate even an empty observation.
 fn detach(editor: &Session<Assembly>, part: Part, owner: Part) -> Result<(), Error> {
-    editor
-        .act(Run::fresh(Edit {
-            ops: BoundedVec::new(vec![EditOp::Unrelate { child: part, owner }])?,
-        }))?
-        .executed()?;
+    editor.act(Edit {
+        ops: BoundedVec::new(vec![EditOp::Unrelate { child: part, owner }])?,
+    })?;
     Ok(())
 }
 
@@ -65,9 +63,9 @@ fn losing_inherited_access_withholds_a_producer_only_action_preview() -> Test {
     .ok_or("missing part")?;
     let s = inspector(&home, GrantTarget::Entity(owner.id()))?;
     let answer = s.preview(
-        Run::fresh(Edit {
+        Edit {
             ops: BoundedVec::new(vec![])?,
-        }),
+        },
         |_, p| {
             let value = p.once::<Weight>(super::Inspection::Mass(part))?;
             assert_eq!(value, 9);
@@ -97,9 +95,9 @@ fn revoking_access_on_the_base_branch_withholds_the_preview_difference() -> Test
     let base = s.pin()?;
     s.branches().switch(MAIN)?;
     let answer = s.preview(
-        Run::fresh(Edit {
+        Edit {
             ops: BoundedVec::new(vec![])?,
-        }),
+        },
         |_, p| {
             let edges = p.edge_diff_from(&base)?;
             assert_eq!(edges.len(), 1);

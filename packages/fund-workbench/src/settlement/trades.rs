@@ -59,7 +59,7 @@ pub enum TradeOp {
 pub fn trade_order(
     d: &mut Draft<'_, FundProgram, TradeOrder>,
     op: TradeOp,
-) -> Result<Vec<EntityRef<Trade>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Trade>, 2>, Error> {
     match op {
         TradeOp::Book {
             desk,
@@ -81,27 +81,27 @@ pub fn trade_order(
                 mark,
             })?;
             d.relate::<Membership>(id, desk)?;
-            Ok(vec![id])
+            Ok(worth_query_decl::BoundedVec::new(vec![id])?)
         }
         TradeOp::SetValue { trade, value } => {
             d.set(trade, Trade::VALUE_CENTS, value)?;
-            Ok(vec![trade])
+            Ok(worth_query_decl::BoundedVec::new(vec![trade])?)
         }
         TradeOp::SetNote { trade, note } => {
             d.set(trade, Trade::NOTE, note)?;
-            Ok(vec![trade])
+            Ok(worth_query_decl::BoundedVec::new(vec![trade])?)
         }
         TradeOp::SetMark { trade, mark } => {
             d.set(trade, Trade::MARK, mark)?;
-            Ok(vec![trade])
+            Ok(worth_query_decl::BoundedVec::new(vec![trade])?)
         }
         TradeOp::SetAllocation { trade, allocation } => {
             d.set(trade, Trade::ALLOCATION, allocation)?;
-            Ok(vec![trade])
+            Ok(worth_query_decl::BoundedVec::new(vec![trade])?)
         }
         TradeOp::SetRiskBucket { trade, risk_bucket } => {
             d.set(trade, Trade::RISK_BUCKET, risk_bucket)?;
-            Ok(vec![trade])
+            Ok(worth_query_decl::BoundedVec::new(vec![trade])?)
         }
         TradeOp::Precede { first, next } => {
             if d.reaches::<SettlementDep>(next, first)? {
@@ -111,15 +111,15 @@ pub fn trade_order(
                 ));
             }
             d.relate::<Precedes>(first, next)?;
-            Ok(Vec::new())
+            Ok(worth_query_decl::BoundedVec::new(Vec::new())?)
         }
         TradeOp::Unprecede { first, next } => {
             d.unrelate::<Precedes>(first, next)?;
-            Ok(Vec::new())
+            Ok(worth_query_decl::BoundedVec::new(Vec::new())?)
         }
         TradeOp::Cancel { trade } => {
             d.delete(trade)?;
-            Ok(Vec::new())
+            Ok(worth_query_decl::BoundedVec::new(Vec::new())?)
         }
         TradeOp::Rebook { trade, destination } => rebook_in(d, trade, destination),
     }
@@ -129,7 +129,7 @@ fn rebook_in(
     d: &mut Draft<'_, FundProgram, TradeOrder>,
     trade: EntityRef<Trade>,
     destination: EntityRef<DeskAccount>,
-) -> Result<Vec<EntityRef<Trade>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Trade>, 2>, Error> {
     let mut moved = d
         .get_row(trade)?
         .ok_or_else(|| Error::not_found_entity(trade.id()))?;
@@ -193,7 +193,7 @@ fn rebook_in(
         d.relate::<Membership>(next, destination)?;
         booked.push(next);
     }
-    Ok(booked)
+    Ok(worth_query_decl::BoundedVec::new(booked)?)
 }
 
 /// Add an ordering constraint only when the reverse path is absent.
@@ -202,10 +202,11 @@ pub fn precede(
     s: &Session<FundProgram>,
     first: EntityRef<Trade>,
     next: EntityRef<Trade>,
-) -> Result<Acted<Vec<EntityRef<Trade>>>, Error> {
-    s.act(Run::fresh(TradeOrder {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Trade>, 2>, Error> {
+    s.act(TradeOrder {
         op: TradeOp::Precede { first, next },
-    }))
+    })
+    .map_err(worth_query_host::Error::from)
 }
 
 pub struct CancelledTrade(CommitId);
@@ -214,13 +215,13 @@ pub fn cancel_trade(
     s: &Session<FundProgram>,
     trade: EntityRef<Trade>,
 ) -> Result<CancelledTrade, Error> {
-    let (_, receipt) = s
-        .act(Run::fresh(TradeOrder {
+    let (_, receipt) = s.observe_publication(|s| {
+        s.act(TradeOrder {
             op: TradeOp::Cancel { trade },
-        }))?
-        .executed()?;
+        })
+    })?;
     receipt
-        .commit()
+        .and_then(|r| r.commit())
         .map(CancelledTrade)
         .ok_or_else(|| Error::not_found_entity(trade.id()))
 }
@@ -237,8 +238,9 @@ pub fn rebook(
     s: &Session<FundProgram>,
     trade: EntityRef<Trade>,
     destination: EntityRef<DeskAccount>,
-) -> Result<Acted<Vec<EntityRef<Trade>>>, Error> {
-    s.act(Run::fresh(TradeOrder {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Trade>, 2>, Error> {
+    s.act(TradeOrder {
         op: TradeOp::Rebook { trade, destination },
-    }))
+    })
+    .map_err(worth_query_host::Error::from)
 }

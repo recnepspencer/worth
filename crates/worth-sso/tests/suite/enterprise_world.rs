@@ -18,7 +18,7 @@ use worth_http::{
 };
 use worth_query_decl::BoundedVec;
 use worth_query_decl::{Ability, AuthChallengePolicy, EntityId, PurposeId, Rights, ScopeKey};
-use worth_query_host::{Grant, GrantTarget, Home, HomeId, KmsScope, Pace, Run, MAIN};
+use worth_query_host::{Grant, GrantTarget, Home, HomeId, KmsScope, Pace, MAIN};
 use worth_query_open::{
     CursorKey, FreshAuthIssuer, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia,
 };
@@ -188,19 +188,18 @@ impl Enterprise {
         let session = bank.session(clerk)?;
         let owner = EntityRef::new(
             session
-                .act(Run::fresh(Update {
+                .act(Update {
                     scope: None,
                     ops: BoundedVec::new(vec![BankOp::InsertCustomer { number: 1 }])?,
-                }))?
-                .executed()?
-                .0
+                })?
                 .into_iter()
                 .next()
-                .ok_or("missing customer")?,
+                .ok_or("missing customer")?
+                .id(),
         )?;
         let account = EntityRef::new(
             session
-                .act(Run::fresh(Update {
+                .act(Update {
                     scope: None,
                     ops: BoundedVec::new(vec![BankOp::InsertAccount {
                         owner,
@@ -209,26 +208,23 @@ impl Enterprise {
                         note: 9,
                         tax: 42,
                     }])?,
-                }))?
-                .executed()?
-                .0
+                })?
                 .into_iter()
                 .next()
-                .ok_or("missing account")?,
+                .ok_or("missing account")?
+                .id(),
         )?;
         let keys = Arc::new(LocalKmsProvider::from_master_key([3; 32]));
         let kms = KmsScope::new("bank")?;
         let combination = BoundedString::<64>::new(COMBINATION)?;
-        let safe = session.act(Run::fresh(Seal {}))?.executed()?.0;
-        session
-            .write_secret::<Seal, _, _, _>(
-                safe,
-                Safe::COMBINATION,
-                Some(&combination),
-                None,
-                (&*keys, &kms),
-            )?
-            .executed()?;
+        let safe = session.act(Seal {})?;
+        session.write_secret::<Seal, _, _, _>(
+            safe,
+            Safe::COMBINATION,
+            Some(&combination),
+            None,
+            (&*keys, &kms),
+        )?;
         let mut routes = WorthHttpRouter::<Bank>::new();
         routes.paced_query::<Board, Page>("/board", Pace::immediate())?;
         sso.mount(&mut routes)?;
@@ -264,15 +260,13 @@ impl Enterprise {
 
     /// A change every open stream of the board is sent.
     pub fn set_balance(&self, balance: i64) -> Test {
-        (self.bank.session(self.clerk)?)
-            .act(Run::fresh(Update {
-                scope: None,
-                ops: BoundedVec::new(vec![BankOp::SetBalance {
-                    account: self.account,
-                    balance,
-                }])?,
-            }))?
-            .executed()?;
+        (self.bank.session(self.clerk)?).act(Update {
+            scope: None,
+            ops: BoundedVec::new(vec![BankOp::SetBalance {
+                account: self.account,
+                balance,
+            }])?,
+        })?;
         Ok(())
     }
 

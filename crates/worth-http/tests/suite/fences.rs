@@ -129,7 +129,7 @@ fn socket_actions_share_the_rest_replay_fence_and_require_the_disclosed_head() -
     let reply = step(&mut r, id, &action("credit")?)?;
     assert_eq!(
         WorthBin::decode(payload(&reply)?)?,
-        WorthFrame::Answer(json!({"outcome":"Executed","result":54}))
+        WorthFrame::Answer(json!({"outcome":"Executed","result":null}))
     );
     let http = r.connect(None)?;
     let headers = format!("If-Match: \"{cursor}\"\r\nIdempotency-Key: credit\r\n");
@@ -138,7 +138,7 @@ fn socket_actions_share_the_rest_replay_fence_and_require_the_disclosed_head() -
         http,
         &request("POST", "/deposit", &headers, "4"),
     )?)?;
-    assert!(replay.contains("Replayed") && !replay.contains("result"));
+    assert!(replay.ends_with(r#"{"outcome":"Executed","result":null}"#));
     let stale = step(&mut r, id, &action("fresh")?)?;
     let WorthFrame::Answer(problem) = WorthBin::decode(payload(&stale)?)? else {
         return Err("missing problem".into());

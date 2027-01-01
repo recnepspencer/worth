@@ -14,7 +14,7 @@ use worth_query_decl::{
     BlobField, EntityRef, EvidenceRef, InlineBytes, ProducerRefusal, PurposeId, WorthBinaryValue,
     WorthEntity, WorthQuery, WorthRecipe,
 };
-use worth_query_host::{Confined, Run, Session, SnapshotRead, Standing, Work};
+use worth_query_host::{Confined, Session, SnapshotRead, Standing, Work};
 use worth_query_open::{AnswerRejection, UploadedParts};
 use worth_query_ops::ReclaimLimits;
 

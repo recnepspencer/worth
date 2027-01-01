@@ -8,7 +8,7 @@ use worth_query_decl::*;
 use worth_query_host::Demanded::{self, Refused};
 use worth_query_host::{
     Accepted, ComponentRef, Confined, DisplayFrame, DisplayQuestion, Draft, Error, JobEnd,
-    JobStanding, LiveDisplay, Reduced, Run, Session, SnapshotRead, WorkspaceGesture,
+    JobStanding, LiveDisplay, Reduced, Session, SnapshotRead, WorkspaceGesture,
 };
 use worth_query_open::{ProducerReads, RowSet, Unproduced};
 use worth_query_ops::OpsPreviewExt;
@@ -95,7 +95,7 @@ pub enum NetOp {
 pub fn net(
     d: &mut Draft<'_, FundProgram, Net>,
     ops: BoundedVec<NetOp, 32>,
-) -> Result<Vec<EntityId>, Error> {
+) -> Result<worth_query_decl::BoundedVec<crate::program::Created, 65536>, Error> {
     let mut created = Vec::new();
     for op in ops.as_slice().iter().cloned() {
         match op {
@@ -169,7 +169,12 @@ pub fn net(
             }
         }
     }
-    Ok(created)
+    Ok(worth_query_decl::BoundedVec::new(
+        created
+            .into_iter()
+            .map(crate::program::Created::row)
+            .collect(),
+    )?)
 }
 
 #[derive(WorthEntity)]
@@ -400,7 +405,7 @@ pub enum AllocateOp {
 pub fn allocate(
     d: &mut Draft<'_, FundProgram, Allocate>,
     ops: BoundedVec<AllocateOp, 32>,
-) -> Result<Vec<EntityId>, Error> {
+) -> Result<worth_query_decl::BoundedVec<crate::program::Created, 65536>, Error> {
     let mut created = Vec::new();
     for op in ops.as_slice().iter().cloned() {
         match op {
@@ -450,7 +455,12 @@ pub fn allocate(
             }
         }
     }
-    Ok(created)
+    Ok(worth_query_decl::BoundedVec::new(
+        created
+            .into_iter()
+            .map(crate::program::Created::row)
+            .collect(),
+    )?)
 }
 
 /// A mark can only be displayed while all contributing quotes are live.

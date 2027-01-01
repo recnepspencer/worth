@@ -14,8 +14,8 @@ use http::{HeaderMap, HeaderName, HeaderValue};
 use worth_jobs::{
     admit_direct, admit_staged, AdmissionMode, AppendWebhook, Correlation, Error, ExternalCursor,
     ExternalVersion, HmacAlg, HmacVerifier, InboxDelivery, OutOfOrderPolicy, SealedSecret,
-    WebhookAdmitOutput, WebhookConfig, WebhookDelivery, WebhookInbox, WebhookMount, WebhookReply,
-    WebhookVerifier, WorthWebhook, WorthWebhookIngress,
+    WebhookConfig, WebhookDelivery, WebhookInbox, WebhookMount, WebhookReply, WebhookVerifier,
+    WorthWebhook, WorthWebhookIngress,
 };
 use worth_query_decl::lowering::WorthEffect;
 use worth_query_decl::{
@@ -89,7 +89,7 @@ pub fn record_payment(
     d: &mut Draft<'_, Shop, RecordPayment>,
     hook: &ShopHook,
     delivery: WebhookDelivery,
-) -> Result<WebhookAdmitOutput, Error> {
+) -> Result<worth_jobs::InboxKey, Error> {
     hook.run_once()?;
     admit_direct::<Billing>(d, delivery)
 }
@@ -102,7 +102,7 @@ pub fn record_payment(
 pub fn record_mirror(
     d: &mut Draft<'_, Shop, RecordMirror>,
     delivery: WebhookDelivery,
-) -> Result<WebhookAdmitOutput, Error> {
+) -> Result<worth_jobs::InboxKey, Error> {
     admit_direct::<Mirror>(d, delivery)
 }
 
@@ -117,7 +117,7 @@ pub fn stage_record_payment(
     d: &mut Draft<'_, Shop, StageRecordPayment>,
     hook: &ShopHook,
     delivery: WebhookDelivery,
-) -> Result<WebhookAdmitOutput, Error> {
+) -> Result<worth_jobs::InboxKey, Error> {
     hook.run_once()?;
     admit_staged::<Staged>(d, delivery)
 }
@@ -151,7 +151,7 @@ pub fn send_partner_ack(
 pub fn acknowledge(
     d: &mut Draft<'_, Shop, Acknowledge>,
     delivery: WebhookDelivery,
-) -> Result<WebhookAdmitOutput, Error> {
+) -> Result<worth_jobs::InboxKey, Error> {
     admit_direct::<Partner>(d, delivery)
 }
 
@@ -163,7 +163,7 @@ pub fn acknowledge(
 pub fn acknowledge_notice(
     d: &mut Draft<'_, Shop, AcknowledgeNotice>,
     delivery: WebhookDelivery,
-) -> Result<WebhookAdmitOutput, Error> {
+) -> Result<worth_jobs::InboxKey, Error> {
     admit_direct::<Notices>(d, delivery)
 }
 
@@ -176,7 +176,7 @@ pub fn acknowledge_notice(
 pub fn stage_acknowledge(
     d: &mut Draft<'_, Shop, StageAcknowledge>,
     delivery: WebhookDelivery,
-) -> Result<WebhookAdmitOutput, Error> {
+) -> Result<worth_jobs::InboxKey, Error> {
     admit_staged::<StagedReplies>(d, delivery)
 }
 

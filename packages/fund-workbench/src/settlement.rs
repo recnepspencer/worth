@@ -1,7 +1,7 @@
 //! A desk owns its settlement order, cash entries and persistent position names.
 use crate::FundProgram;
 use worth_query_decl::*;
-use worth_query_host::{Acted, ChargedBytes, CommitId, Draft, Error, Receipt, Run, Session};
+use worth_query_host::{ChargedBytes, CommitId, Draft, Error, Receipt, Session};
 use worth_query_open::{NamePlan, ProducerReads, RowSet, Unproduced};
 
 #[derive(WorthEntity)]

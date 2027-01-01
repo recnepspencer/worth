@@ -55,6 +55,7 @@ impl<P: ProgramScope> Session<P> {
     pub fn prepare_preview<A: InstalledAction<P> + WorthAction<Basis = Latest>, R>(
         &self,
         plan: &Plan<A>,
+        proof: Option<&crate::FreshAuthProof>,
         inspect: impl FnOnce(&A::Made, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
     ) -> Result<PreparedPreview<P, A::Made, R>, A::Refusal>
     where
@@ -67,7 +68,7 @@ impl<P: ProgramScope> Session<P> {
             &self.inner.core,
             resources,
             target,
-            plan.resolve(self.program().name(), branch, None)?,
+            plan.resolve(self.program().name(), branch, proof)?,
             inspect,
         )
     }

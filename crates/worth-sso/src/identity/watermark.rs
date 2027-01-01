@@ -20,7 +20,7 @@ use std::time::Duration;
 use worth_net::{ProjectionStream, WorthNetServer};
 use worth_query_decl::lowering::{Reads, Writes};
 use worth_query_decl::{InlineBytes, ScopeKey, Timestamp};
-use worth_query_host::{Draft, Run, TickSpan};
+use worth_query_host::{Draft, TickSpan};
 use worth_query_ops::{
     DriverOutcome, HomeWorker, HomeWorkerBuilder, MissedTicks, OpsDraftAdvancedExt,
     ReconcileOutcome, RecordKey, Temporal,
@@ -258,7 +258,7 @@ fn host_err(error: Error) -> worth_query_host::Error {
 }
 
 /// Scheduled & callable action publishing the identity home's signed revocation watermark.
-#[worth_query_host::action(
+#[worth_query_host::action(ephemeral,
     name = "worth.sso.publish_watermark",
     reads(
         KeyRing,
@@ -284,11 +284,7 @@ impl IdentityHome {
     /// Signs every live revocation with the keys this home trusts and retired,
     /// publishes all bounded watermark pages, and returns every signed page.
     pub fn publish_watermark_pages(&self) -> Result<Vec<SignedRevocationDelta>, Error> {
-        Ok(self
-            .session()?
-            .act(Run::fresh(PublishWatermark {}))?
-            .executed()?
-            .0)
+        Ok(self.session()?.act_ephemeral(PublishWatermark {})?)
     }
 
     /// Signs and publishes the latest revocation watermark (spanning multiple

@@ -11,8 +11,8 @@ use worth_query_decl::{
     ScopeKey, Timestamp, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ChangeKind, ClassOwner, Draft, Error, Grant, GrantTarget, Home, HomeId, PinnedSnapshot,
-    Run, Session, SnapshotRead, MAIN,
+    ChangeKind, ClassOwner, Draft, Error, Grant, GrantTarget, Home, HomeId, PinnedSnapshot,
+    Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{MemoWriter, OpsHome, OpsReadExt, PinnedSnapshotOpsExt};
@@ -151,14 +151,11 @@ fn a_producer_host_persists_through_a_memo_writer_that_never_holds_the_home() ->
         &[ScopeKey::named("east")],
     )?;
     let who = clerk.principal();
-    let (_, ticket) = clerk
-        .act(Run::fresh(FileTicket {
-            scope: BoundedString::new("east")?,
-            desk_name: BoundedString::new("front")?,
-            hours: 3,
-        }))
-        .and_then(Acted::executed)?
-        .0;
+    let (_, ticket) = clerk.act(FileTicket {
+        scope: BoundedString::new("east")?,
+        desk_name: BoundedString::new("front")?,
+        hours: 3,
+    })?;
     let writer = OpsHome::new(&home).memo_writer();
     let pin = clerk.pin()?;
     let worker = writer.clone();
@@ -198,30 +195,22 @@ fn a_ticket_moving_into_sight_names_its_desk_only_once_visible() -> Test {
         &[ScopeKey::named("east"), ScopeKey::named("west")],
     )?;
     let clerk = member(&home, "clerk", &[Ability::Read], &[ScopeKey::named("east")])?;
-    let (desk, ticket) = teller
-        .act(Run::fresh(FileTicket {
-            scope: BoundedString::new("west")?,
-            desk_name: BoundedString::new("back")?,
-            hours: 1,
-        }))
-        .and_then(Acted::executed)?
-        .0;
-    let label = teller
-        .act(Run::fresh(FileLabel {
-            scope: BoundedString::new("east")?,
-            text: BoundedString::new("rush")?,
-        }))
-        .and_then(Acted::executed)?
-        .0;
+    let (desk, ticket) = teller.act(FileTicket {
+        scope: BoundedString::new("west")?,
+        desk_name: BoundedString::new("back")?,
+        hours: 1,
+    })?;
+    let label = teller.act(FileLabel {
+        scope: BoundedString::new("east")?,
+        text: BoundedString::new("rush")?,
+    })?;
     let before = clerk.pin()?;
-    teller
-        .act(Run::fresh(MoveAndRelabel {
-            desk,
-            to_scope: BoundedString::new("east")?,
-            label,
-            text: BoundedString::new("calm")?,
-        }))
-        .and_then(Acted::executed)?;
+    teller.act(MoveAndRelabel {
+        desk,
+        to_scope: BoundedString::new("east")?,
+        label,
+        text: BoundedString::new("calm")?,
+    })?;
     let changes = clerk.pin()?.diff_from(&before)?;
     let of = |id| {
         (changes.iter())

@@ -77,16 +77,13 @@ fn post_and_get_share_a_path_without_order_or_failed_mount_drift() -> Test {
         Some(&json!(u32::MAX))
     );
     let outcomes = post
-        .pointer("/responses/200/content/application~1json/schema/oneOf")
+        .pointer("/responses/200/content/application~1json/schema")
         .ok_or("outcomes")?;
     assert_eq!(
-        outcomes.pointer("/0/properties/result/properties/applied/type"),
+        outcomes.pointer("/properties/result/properties/applied/type"),
         Some(&json!("boolean"))
     );
-    assert_eq!(
-        outcomes.pointer("/1/properties/route/const"),
-        Some(&json!("/flags"))
-    );
+    assert!(outcomes.get("oneOf").is_none());
     assert!(post
         .pointer("/responses/412/content/application~1problem+json/schema")
         .is_some());

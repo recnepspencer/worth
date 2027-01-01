@@ -22,9 +22,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 use worth_id::Domain;
-use worth_query_decl::lowering::{Declares, Derivation, ProgramScope, WorthAction, WorthQuery};
+use worth_query_decl::lowering::{Declares, Derivation, ProgramScope, WorthQuery};
 use worth_query_decl::WorthProgram;
-use worth_query_host::{Acted, InstalledAction, Pace, Run, RunKey, Session, SnapshotRead};
+use worth_query_host::{IdempotencyKey, InstalledAction, Pace, Plan, Session, SnapshotRead};
 
 type Read<P> = dyn Fn(&Session<P>, PageRequest) -> Result<(Value, String), Error> + Send + Sync;
 type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Value, Arc<Alarm>) -> Result<Source, Error>
@@ -32,11 +32,8 @@ type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Valu
     + Sync;
 type Write<P> =
     dyn Fn(&Session<P>, Action, Option<&ActionShape>) -> Result<Value, Error> + Send + Sync;
-type PreconditionAttacher<A> = Box<
-    dyn Fn(Run<'static, A>, &Value, &str, Arc<Mutex<Option<Error>>>) -> Run<'static, A>
-        + Send
-        + Sync,
->;
+type PreconditionAttacher<A> =
+    Box<dyn Fn(Plan<A>, &Value, &str, Arc<Mutex<Option<Error>>>) -> Plan<A> + Send + Sync>;
 
 pub(crate) struct Action {
     pub path: String,
@@ -189,7 +186,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
 
     /// An unconditional action rejects every If-Match.
     pub fn action<
-        A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest, Output = C::Output>
+        A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest, Made = C::Output>
             + worth_query_decl::lowering::WorthRow,
         C: ActionCodec<A>,
     >(
@@ -207,7 +204,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     /// joins table and authorization reads to the commit fence. Replays
     /// bypass the precondition, preserving the original successful attempt.
     pub fn conditional_action<
-        A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest, Output = C::Output>
+        A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest, Made = C::Output>
             + worth_query_decl::lowering::WorthRow,
         C: ActionCodec<A>,
         Q: WorthQuery,
@@ -267,7 +264,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     }
 
     fn mount<
-        A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest, Output = C::Output>
+        A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest, Made = C::Output>
             + worth_query_decl::lowering::WorthRow,
         C: ActionCodec<A>,
     >(
@@ -285,8 +282,17 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                 return Err(Error::Invalid);
             }
             let input = C::decode_input(&action.input)?;
-            let subject = input.subject(session.principal()).into();
-            let mut run = action.run::<A>(session.principal(), subject, input)?;
+            let mut run = session.plan(input).map_err(worth_query_host::Error::from)?;
+            if let Some(key) = &action.key {
+                if key.trim().is_empty() || key.len() > 256 {
+                    return Err(Error::Invalid);
+                }
+                let raw = Derivation::new(Domain::HttpKey)
+                    .fixed(&session.principal().to_le_bytes())
+                    .framed(key.as_bytes())
+                    .finish();
+                run = run.keyed(IdempotencyKey::unbounded(raw));
+            }
             let precondition_err = Arc::new(Mutex::new(None));
             let reject_if_match = action.expected.is_some();
             let mut unconditional_if_match = false;
@@ -298,7 +304,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                 }
             }
             let mut encoded: Option<Value> = None;
-            let outcome = session.act_checked::<A, Error>(run, |output| {
+            let outcome = session.execute_checked::<A, Error>(&run, None, |output| {
                 if unconditional_if_match {
                     return Err(Error::Precondition);
                 }
@@ -309,8 +315,8 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                 encoded = Some(value);
                 Ok(())
             });
-            let acted = match outcome {
-                Ok(acted) => acted,
+            match outcome {
+                Ok(_) => (),
                 Err(err) => {
                     if let Ok(mut slot) = precondition_err.lock()
                         && let Some(pre) = slot.take()
@@ -325,16 +331,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                     return Err(err);
                 }
             };
-            Ok(match acted_error(acted)? {
-                Some(output) => {
-                    let result = match encoded {
-                        Some(v) => v,
-                        None => serde_json::to_value(&output).map_err(|_| Error::Encoding)?,
-                    };
-                    json!({"outcome":"Executed","result":result})
-                }
-                None => json!({"outcome":"Replayed","committed":true,"route":path}),
-            })
+            Ok(json!({"outcome":"Executed","result":encoded.ok_or(Error::Encoding)?}))
         });
         let action = MountedAction { shape, write };
         self.insert(path, RouteEntry::Json(Methods::post(action)))
@@ -369,50 +366,5 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             reactor,
             |controller, dirty| (query.subscribe)(controller, params, dirty),
         )
-    }
-}
-
-/// What a committed action returned, `None` for a replay of an earlier
-/// commit, or the refusal for one that did not commit.
-pub(crate) fn acted_error<T>(outcome: Acted<T>) -> Result<Option<T>, Error> {
-    match outcome {
-        Acted::Executed(result, _) => Ok(Some(result)),
-        Acted::Replayed { .. } => Ok(None),
-        Acted::InFlight => Err(Error::InFlight),
-        Acted::Conflict => Err(Error::Conflict),
-        Acted::Withheld => Err(worth_query_host::Error::release_unavailable().into()),
-        Acted::Indeterminate(_) => Err(Error::Indeterminate),
-    }
-}
-
-impl Action {
-    fn run<
-        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
-            + worth_query_decl::lowering::WorthRow,
-    >(
-        &self,
-        caller: worth_query_decl::EntityId,
-        subject: worth_query_decl::EntityId,
-        input: A,
-    ) -> Result<Run<'static, A>, Error> {
-        let run = Run::fresh(input);
-        let Some(key) = &self.key else {
-            return Ok(run);
-        };
-        if key.trim().is_empty() || key.len() > 256 {
-            return Err(Error::Invalid);
-        }
-        let raw = Derivation::new(Domain::HttpKey)
-            .fixed(&caller.to_le_bytes())
-            .framed(key.as_bytes())
-            .finish();
-        let request = Derivation::new(Domain::HttpRequest)
-            .framed(self.path.as_bytes())
-            .framed(A::ACTION.name().as_bytes())
-            .fixed(&subject.to_le_bytes())
-            .framed(&wire::canonical(&self.input)?)
-            .framed(&wire::canonical(&json!(self.expected))?)
-            .finish();
-        Ok(run.with_request_key(RunKey::unbounded(raw).with_request(request)))
     }
 }

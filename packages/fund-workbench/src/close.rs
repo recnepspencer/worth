@@ -8,9 +8,9 @@ use crate::{
 use std::num::NonZeroU8;
 use worth_query_decl::*;
 use worth_query_host::{
-    Acted, ActionPlan, ChargedBytes, Confined,
+    ChargedBytes, Confined,
     Demanded::{self, Refused},
-    Draft, Error, ReviewedHead, Run, RunKey, Session, SnapshotRead, Work,
+    Draft, Error, IdempotencyKey, Plan, ReviewedHead, Session, SnapshotRead, Work,
 };
 use worth_query_open::{AnswerRejection, UploadedParts};
 use worth_query_ops::OpsDraftAdvancedExt;
@@ -108,9 +108,7 @@ pub fn begin_period(
     quote: EntityRef<DealerQuote>,
     name: Label<64>,
 ) -> Result<EntityRef<AccountingPeriod>, Error> {
-    Ok(s.act(Run::fresh(BeginPeriod { run, quote, name }))?
-        .executed()?
-        .0)
+    Ok(s.act(BeginPeriod { run, quote, name })?)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
@@ -331,21 +329,25 @@ pub fn request_signoff(
     s: &Session<FundProgram>,
     period: EntityRef<AccountingPeriod>,
 ) -> Result<EntityRef<RiskSignoff>, Error> {
-    Ok(s.act(Run::fresh(RequestSignoff { period }))?.executed()?.0)
+    Ok(s.act(RequestSignoff { period })?)
 }
 
 pub fn sign(
     s: &Session<FundProgram>,
     head: &ReviewedHead,
-    key: RunKey,
+    key: IdempotencyKey,
     signoff: EntityRef<RiskSignoff>,
-) -> Result<Acted<()>, Error> {
-    s.act(Run::reviewed(head, key, RecordRiskSignoff { signoff }))
+) -> Result<(), Error> {
+    s.execute(
+        &s.plan_reviewed(head, key, RecordRiskSignoff { signoff })?,
+        None,
+    )
+    .map_err(worth_query_host::Error::from)
 }
 
 pub fn close_period(
     s: &Session<FundProgram>,
-    plan: &ActionPlan<CloseAccountingPeriod>,
-) -> Result<Acted<()>, Error> {
-    s.act(Run::approved(plan))
+    plan: &Plan<CloseAccountingPeriod>,
+) -> Result<(), Error> {
+    s.execute(plan, None).map_err(worth_query_host::Error::from)
 }

@@ -18,7 +18,7 @@ use worth_query_decl::{
     RebacPolicy, Rights, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
-    Acted, Confined, Draft, Grant, GrantTarget, Home, Run, Session, SnapshotRead, Standing, MAIN,
+    Confined, Draft, Grant, GrantTarget, Home, Session, SnapshotRead, Standing, MAIN,
 };
 use worth_query_open::{HomeConfig, RamMedia};
 use worth_query_ops::OpsSessionExt;
@@ -190,8 +190,8 @@ impl AdmissionPluginBench for Bench {
                 GrantTarget::Branch(MAIN),
             ))
         })?;
-        let shipped = home.session(clerk)?.act(Run::fresh(Ship { number }));
-        shipped.and_then(Acted::executed).map(|_| ())
+        let shipped = home.session(clerk)?.act(Ship { number });
+        shipped.map(|_| ()).map_err(worth_query_host::Error::from)
     }
 
     fn world(&self, secret: u64) -> Result<Certified, Unchecked> {
@@ -271,21 +271,19 @@ pub(super) fn ask(
     number: u64,
     options: JobOptions,
 ) -> Test<EntityRef<Synced>> {
-    let handoff = buyer
-        .act(Run::fresh(CreateHandoff { number }))?
-        .executed()?
-        .0;
+    let handoff = buyer.act(CreateHandoff { number })?;
     let authority = worth_workshop::SubmitAuthority::from_job_authority(options.authority)?;
     let timeout_micros = u64::try_from(options.timeout.as_micros())?;
-    let asked = buyer
-        .act(Run::fresh(AskSync {
+    let asked = buyer.execute_checked(
+        &buyer.plan(AskSync {
             handoff,
             authority,
             timeout_micros,
             max_attempts: options.max_attempts,
-        }))?
-        .executed()?
-        .0;
+        })?,
+        None,
+        |_| Ok::<(), worth_jobs::Error>(()),
+    )?;
     Ok(asked)
 }
 

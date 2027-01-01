@@ -5,7 +5,6 @@ use super::bank::*;
 use bank_program::{Account, BankOp, EntityRef, Label, Print, Statements, Update};
 use worth_net::*;
 use worth_query_decl::BoundedVec;
-use worth_query_host::Run;
 
 /// Enough that handle order would have to agree by chance in every world.
 const HIDDEN: std::ops::Range<i64> = 1..9;
@@ -14,15 +13,14 @@ fn accounts(w: &World, balances: &[i64]) -> Test<Vec<EntityRef<Account>>> {
     let session = w.home.session(w.author)?;
     let owner = EntityRef::new(
         session
-            .act(Run::fresh(Update {
+            .act(Update {
                 scope: None,
                 ops: BoundedVec::new(vec![BankOp::InsertCustomer { number: 1 }])?,
-            }))?
-            .executed()?
-            .0
+            })?
             .into_iter()
             .next()
-            .ok_or("missing customer")?,
+            .ok_or("missing customer")?
+            .id(),
     )?;
     let ops = balances
         .iter()
@@ -34,31 +32,25 @@ fn accounts(w: &World, balances: &[i64]) -> Test<Vec<EntityRef<Account>>> {
             tax: 42,
         })
         .collect();
-    let created = session
-        .act(Run::fresh(Update {
-            scope: None,
-            ops: BoundedVec::new(ops)?,
-        }))?
-        .executed()?
-        .0;
+    let created = session.act(Update {
+        scope: None,
+        ops: BoundedVec::new(ops)?,
+    })?;
     created
         .into_iter()
-        .map(|id| Ok(EntityRef::new(id)?))
+        .map(|id| Ok(EntityRef::new(id.id())?))
         .collect()
 }
 
 fn hide(w: &World, commits: i64) -> Test {
     for n in 0..commits {
-        w.home
-            .session(w.author)?
-            .act(Run::fresh(Update {
-                scope: None,
-                ops: BoundedVec::new(vec![BankOp::SetNote {
-                    account: w.row,
-                    note: 1000 + n,
-                }])?,
-            }))?
-            .executed()?;
+        w.home.session(w.author)?.act(Update {
+            scope: None,
+            ops: BoundedVec::new(vec![BankOp::SetNote {
+                account: w.row,
+                note: 1000 + n,
+            }])?,
+        })?;
     }
     Ok(())
 }
@@ -81,16 +73,13 @@ fn board(server: &Keys, client: &Keys, hidden: i64) -> Test<Vec<Vec<u8>>> {
         return Err("missing row".into());
     };
     for region in [5, 4, 3] {
-        w.home
-            .session(w.author)?
-            .act(Run::fresh(Update {
-                scope: None,
-                ops: BoundedVec::new(vec![BankOp::SetRegion {
-                    account: *first,
-                    region,
-                }])?,
-            }))?
-            .executed()?;
+        w.home.session(w.author)?.act(Update {
+            scope: None,
+            ops: BoundedVec::new(vec![BankOp::SetRegion {
+                account: *first,
+                region,
+            }])?,
+        })?;
         frames.push(read(&mut c, &mut s, id)?);
     }
     hide(&w, hidden)?;
@@ -119,13 +108,10 @@ fn statements(server: &Keys, client: &Keys, hidden: i64) -> Test<ProjectionValue
     let w = World::new()?;
     for detail in ["d", "b", "e", "a", "c"] {
         hide(&w, hidden)?;
-        w.home
-            .session(w.author)?
-            .act(Run::fresh(Print {
-                replace: None,
-                detail: Label::new(detail)?,
-            }))?
-            .executed()?;
+        w.home.session(w.author)?.act(Print {
+            replace: None,
+            detail: Label::new(detail)?,
+        })?;
     }
     let mut s = w.server(server, client, b"reader")?;
     s.register::<Statements>(|params| params.is_empty().then_some(Statements))?;

@@ -12,8 +12,8 @@ use worth_query_decl::{
     WorthAction, WorthBranch, WorthEntity, WorthKey, WorthQuery,
 };
 use worth_query_host::{
-    Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, Live, LiveGroup, Pace, Run,
-    Session, MAIN,
+    Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, Live, LiveGroup, Pace, Session,
+    MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
@@ -64,24 +64,28 @@ impl BankContext {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone, Eq, PartialEq, PartialOrd, Ord, worth_query_decl::WorthKey)]
+#[worth(name="bank.flagreceipt", version=1, life=owner)]
 pub struct FlagReceipt {
     pub applied: bool,
     pub revision: u32,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone, Eq, PartialEq, PartialOrd, Ord, worth_query_decl::WorthKey)]
+#[worth(name="bank.widereceipt", version=1, life=owner)]
 pub struct WideReceipt {
     pub signed: i64,
     pub unsigned: u64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone, Eq, PartialEq, PartialOrd, Ord, worth_query_decl::WorthKey)]
+#[worth(name="bank.changereceipt", version=1, life=owner)]
 pub struct ChangeReceipt {
     pub enabled: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone, Eq, PartialEq, PartialOrd, Ord, worth_query_decl::WorthKey)]
+#[worth(name="bank.sequencereceipt", version=1, life=owner)]
 pub struct SequenceReceipt {
     pub next: u64,
 }
@@ -99,7 +103,7 @@ pub fn deposit(
     d: &mut Draft<'_, Bank, Deposit>,
     ctx: &BankContext,
     amount: i64,
-) -> Result<i64, HostError> {
+) -> Result<(), HostError> {
     if let Some(before) = ctx.before.get() {
         before();
     }
@@ -109,11 +113,11 @@ pub fn deposit(
         .ok_or_else(|| HostError::not_found_entity(account.id()))?
         + amount;
     d.set(account, Account::BALANCE, balance)?;
-    Ok(balance)
+    Ok(())
 }
 
 #[worth_query_host::action(name = "bank.refuse", writes(Account))]
-pub fn refuse(_d: &mut Draft<'_, Bank, Refuse>, amount: i64) -> Result<i64, HostError> {
+pub fn refuse(_d: &mut Draft<'_, Bank, Refuse>, amount: i64) -> Result<(), HostError> {
     let _ = amount;
     Err(HostError::invariant_violation("hidden", "hidden"))
 }
@@ -122,12 +126,12 @@ pub fn refuse(_d: &mut Draft<'_, Bank, Refuse>, amount: i64) -> Result<i64, Host
 pub fn deposit_customer(
     d: &mut Draft<'_, Bank, DepositCustomer>,
     amount: i64,
-) -> Result<i64, HostError> {
+) -> Result<(), HostError> {
     let key = CustomerKey(
         BoundedString::new("visible").map_err(|_| HostError::unsupported("key", "invalid"))?,
     );
     d.insert_keyed(&key, Customer { number: amount })?;
-    Ok(amount)
+    Ok(())
 }
 
 #[worth_query_host::action(
@@ -416,7 +420,7 @@ fn decode_amount(json: &Value) -> Result<i64, Error> {
 }
 
 impl ActionCodec<Deposit> for Json {
-    type Output = i64;
+    type Output = ();
     fn decode_input(json: &Value) -> Result<Deposit, Error> {
         Ok(Deposit {
             amount: decode_amount(json)?,
@@ -425,7 +429,7 @@ impl ActionCodec<Deposit> for Json {
 }
 
 impl ActionCodec<Refuse> for Json {
-    type Output = i64;
+    type Output = ();
     fn decode_input(json: &Value) -> Result<Refuse, Error> {
         Ok(Refuse {
             amount: decode_amount(json)?,
@@ -434,7 +438,7 @@ impl ActionCodec<Refuse> for Json {
 }
 
 impl ActionCodec<DepositCustomer> for Json {
-    type Output = i64;
+    type Output = ();
     fn decode_input(json: &Value) -> Result<DepositCustomer, Error> {
         Ok(DepositCustomer {
             amount: decode_amount(json)?,
@@ -561,24 +565,18 @@ pub fn world(
 }
 
 pub fn create(session: &Session<Bank>, scope: ScopeKey, balance: i64) -> Test<EntityRef<Account>> {
-    Ok(session
-        .act(Run::fresh(CreateAccount {
-            hidden: scope == HIDDEN,
-            balance,
-        }))?
-        .executed()?
-        .0)
+    Ok(session.act(CreateAccount {
+        hidden: scope == HIDDEN,
+        balance,
+    })?)
 }
 
 impl World {
     pub fn balance(&self, n: i64) -> Test {
-        self.home
-            .session(self.teller)?
-            .act(Run::fresh(SetBalance {
-                account: self.account,
-                balance: n,
-            }))?
-            .executed()?;
+        self.home.session(self.teller)?.act(SetBalance {
+            account: self.account,
+            balance: n,
+        })?;
         Ok(())
     }
 }

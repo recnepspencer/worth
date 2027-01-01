@@ -12,7 +12,7 @@ use worth_jobs::{
 };
 use worth_query_decl::lowering::{Declares, Effect, WorthEffect};
 use worth_query_decl::{Ability, PurposeId, Rights};
-use worth_query_host::{Grant, GrantTarget, HomeId, Run, MAIN};
+use worth_query_host::{Grant, GrantTarget, HomeId, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::{DriverOutcome, EffectPosture, EffectState, HomeWorker};
 use worth_sso::HybridSigningKey;
@@ -74,17 +74,13 @@ fn key(w: &World, label: &'static str) -> Test<HybridSigningKey> {
 
 fn emit_notice(w: &World, order: u64) -> Test {
     let session = w.home.session(w.people.partner)?;
-    session
-        .act(Run::fresh(SendShipmentNotice { order }))?
-        .executed()?;
+    session.act(SendShipmentNotice { order })?;
     Ok(())
 }
 
 fn emit_ack(w: &World, effect: u64, event: [u8; 32]) -> Test {
     let session = w.home.session(w.people.partner)?;
-    session
-        .act(Run::fresh(SendPartnerAck { effect, event }))?
-        .executed()?;
+    session.act(SendPartnerAck { effect, event })?;
     Ok(())
 }
 

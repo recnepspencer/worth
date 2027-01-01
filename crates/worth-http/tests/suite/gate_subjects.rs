@@ -9,7 +9,7 @@ use worth_query_decl::lowering::WorthGate;
 use worth_query_decl::{
     BoundedString, BoundedVec, BranchProtection, EntityRef, Landing, Scope, ScopeRows, Violation,
 };
-use worth_query_host::{Run, SnapshotRead, MAIN};
+use worth_query_host::{SnapshotRead, MAIN};
 
 pub struct Number<const EARLY: bool>;
 
@@ -68,13 +68,9 @@ fn reply(count: usize, number: i64) -> Test<Vec<u8>> {
     }
     assert_eq!(keys.len(), count);
     if count > 0 {
-        world
-            .home
-            .session(world.teller)?
-            .act(Run::fresh(SeedHiddenCustomers {
-                keys: BoundedVec::new(keys)?,
-            }))?
-            .executed()?;
+        world.home.session(world.teller)?.act(SeedHiddenCustomers {
+            keys: BoundedVec::new(keys)?,
+        })?;
     }
     g.protect(MAIN, policy)?;
     let mut routes = WorthHttpRouter::<Bank>::new();

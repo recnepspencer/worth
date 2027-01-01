@@ -11,7 +11,7 @@ use worth_query_decl::{
     Landing, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp, Violation, WorthAction,
     WorthBranch, WorthEntity, WorthNameRole, WorthNamingScheme,
 };
-use worth_query_host::{Draft, Grant, GrantTarget, Home, HomeId, ReviewedHead, Run, MAIN};
+use worth_query_host::{Draft, Grant, GrantTarget, Home, HomeId, ReviewedHead, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt};
 
@@ -234,13 +234,16 @@ pub fn edit_op(
             .get()
             .ok_or_else(worth_query_host::Error::live_closed)?;
         let clerk = home.session(*clerk_id)?;
-        clerk
-            .act(Run::reviewed(
-                stale,
-                worth_query_host::RunKey::unbounded([8; 32]),
-                Review {},
-            ))?
-            .executed()?;
+        clerk.execute(
+            &clerk
+                .plan_reviewed(
+                    stale,
+                    worth_query_host::IdempotencyKey::unbounded([8; 32]),
+                    Review {},
+                )
+                .unwrap(),
+            None,
+        )?;
         return Ok(());
     }
     let rows = *ctx
@@ -377,20 +380,18 @@ pub fn world(sealed: Sealed) -> Test<World> {
         home.govern(|tx| tx.grant(&Grant::allow(id, who, Rights::of(rights), target)))?;
     }
     let keeper = home.session(teller)?;
-    let (shown, other) = keeper.act(Run::fresh(SeedOpen {}))?.executed()?.0;
+    let (shown, other) = keeper.act(SeedOpen {})?;
     let clerk_sess = home.session(clerk)?;
     let stale = *clerk_sess.durable_shown()?.head();
-    keeper
-        .act(Run::fresh(SetupLabel {
-            target: other,
-            label: 2,
-        }))?
-        .executed()?;
+    keeper.act(SetupLabel {
+        target: other,
+        label: 2,
+    })?;
     let hidden = if sealed == Sealed::Absent {
         // The shared birth key lets us ask for the same ID even when the row is absent.
         world(Sealed::Plain)?.rows.hidden
     } else {
-        keeper.act(Run::fresh(SeedHidden {}))?.executed()?.0
+        keeper.act(SeedHidden {})?
     };
     let mode = match sealed {
         Sealed::Absent => 0,
@@ -400,13 +401,11 @@ pub fn world(sealed: Sealed) -> Test<World> {
         Sealed::Linked => 4,
         Sealed::Erased => 5,
     };
-    keeper
-        .act(Run::fresh(SetupSealed {
-            mode,
-            hidden,
-            shown,
-        }))?
-        .executed()?;
+    keeper.act(SetupSealed {
+        mode,
+        hidden,
+        shown,
+    })?;
     let rows = Rows {
         shown,
         other,

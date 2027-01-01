@@ -171,7 +171,7 @@ impl<P: JobProgram> Inner<P> {
         let session = session.with_purpose(Some(J::PURPOSE));
         session.branches().switch(intake.branch)?;
         let purpose = Some(token.purpose());
-        let acted = session.try_supply(
+        session.try_supply(
             &self.grant,
             StagedSupply {
                 intakes: &self.intakes,
@@ -182,7 +182,6 @@ impl<P: JobProgram> Inner<P> {
                 _marker: std::marker::PhantomData,
             },
         )?;
-        acted.executed()?;
         Ok(())
     }
 

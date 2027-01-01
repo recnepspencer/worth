@@ -73,9 +73,7 @@ fn only_a_fresh_reveal_returns_plaintext_even_after_rotation() -> Test {
 #[test]
 fn a_reveal_refuses_a_deleted_row_as_it_refuses_a_withheld_one() -> Test {
     let (kept, gone) = (world()?, world()?);
-    (gone.home.session(gone.owner)?)
-        .act(Run::fresh(DeleteVault { vault: gone.vault }))?
-        .executed()?;
+    (gone.home.session(gone.owner)?).act(DeleteVault { vault: gone.vault })?;
     for body in [&b""[..], b"first", b"invalid"] {
         assert_eq!(
             secret(&gone, "viewer", "reveal", body, 401)?,

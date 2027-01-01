@@ -2,7 +2,7 @@
 //! the program's list of declarations apart.
 
 use worth_query_decl::{__macro::Listing, lowering::ProgramScope};
-use worth_query_host::{Error, Run, Session};
+use worth_query_host::{Error, Session};
 use worth_sso::Identity;
 
 trait First { type Is; }
@@ -24,7 +24,7 @@ type Internal =
     <<<<<Identity as ProgramScope>::Declared as First>::Is as Second>::Is as Ninth>::Is as Declaration>::Is;
 
 fn write(session: &Session<Identity>, input: Internal) -> Result<(), Error> {
-    session.act(Run::fresh(input))?;
+    session.act(input)?;
     Ok(())
 }
 

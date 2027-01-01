@@ -14,7 +14,7 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Rights, Timestamp,
     WorthEntity, WorthQuery,
 };
-use worth_query_host::{Draft, Grant, GrantTarget, HomeId, Pace, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Draft, Grant, GrantTarget, HomeId, Pace, Session, SnapshotRead, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -28,10 +28,13 @@ pub struct Book {
 pub fn seed_books(
     d: &mut Draft<'_, Shelf, SeedBooks>,
     count: i64,
-) -> Result<Vec<EntityRef<Book>>, worth_query_host::Error> {
-    (0..count)
-        .map(|copies| d.insert(Book { rank: 1, copies }))
-        .collect()
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Book>, 65536>, worth_query_host::Error> {
+    let rows = (|| -> Result<Vec<EntityRef<Book>>, worth_query_host::Error> {
+        (0..count)
+            .map(|copies| d.insert(Book { rank: 1, copies }))
+            .collect()
+    })()?;
+    Ok(worth_query_decl::BoundedVec::new(rows)?)
 }
 
 #[worth_query_host::action(name = "shelf.move_book", writes(Book))]
@@ -103,14 +106,14 @@ fn shelf(count: i64) -> Test<World> {
         }
     }
     let editor = home.session(teller)?;
-    let mut books = editor.act(Run::fresh(SeedBooks { count }))?.executed()?.0;
+    let mut books = editor.act(SeedBooks { count })?;
     books.sort_by_key(|book| book.id());
     let mut routes = WorthHttpRouter::<Shelf>::new();
     routes.paced_query::<Top, Auth>("/board", Pace::immediate())?;
     Ok(World {
         server: WorthHttpServer::new(home, routes, Auth, HttpLimits::default())?,
         editor,
-        books,
+        books: books.into_iter().collect(),
     })
 }
 
@@ -215,12 +218,10 @@ fn a_visible_move_preserves_the_socket_order_through_the_next_patch() -> Test {
     for (at, &book) in w.books.iter().enumerate() {
         let before = fresh(&mut r)?;
         for scope in [HIDDEN, MAIN_SCOPE, HIDDEN] {
-            w.editor
-                .act(Run::fresh(MoveBook {
-                    book,
-                    hidden: scope == HIDDEN,
-                }))?
-                .executed()?;
+            w.editor.act(MoveBook {
+                book,
+                hidden: scope == HIDDEN,
+            })?;
             for stream in [socket, events] {
                 assert!(
                     turn(&mut r, stream, &[])?.is_empty(),
@@ -231,12 +232,10 @@ fn a_visible_move_preserves_the_socket_order_through_the_next_patch() -> Test {
         }
         // Patch the last book on the page.
         let count = 100 + i64::try_from(at)?;
-        w.editor
-            .act(Run::fresh(SetCopies {
-                book: last,
-                copies: count,
-            }))?
-            .executed()?;
+        w.editor.act(SetCopies {
+            book: last,
+            copies: count,
+        })?;
         let update = turn(&mut r, socket, &[])?;
         let update = WorthBin::decode(payload(&update)?)?;
         let WorthFrame::Delta { changes, .. } = &update else {
@@ -278,12 +277,10 @@ fn a_visible_move_under_inherited_rights_closes_the_socket_for_a_fresh_page() ->
     let first = std::cmp::min_by_key(second, w.account, |row| row.id());
     let mut r = w.server.reactor()?;
     let (socket, _) = ws(&mut r)?;
-    editor
-        .act(Run::fresh(MoveAccountScope {
-            account: first,
-            hidden: true,
-        }))?
-        .executed()?;
+    editor.act(MoveAccountScope {
+        account: first,
+        hidden: true,
+    })?;
     let mut out = Vec::new();
     assert!(r.step(socket, &[], &mut out)?.closed);
     assert_eq!(out, [0x82, 2, 1, 9, 0x88, 2, 0x0f, 0xa3]);

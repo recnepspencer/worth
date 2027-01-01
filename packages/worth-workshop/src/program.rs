@@ -3,8 +3,8 @@
 //! the installed actions that write them.
 use worth_jobs::{
     admit_direct, admit_staged, AppendWebhook, ExternalCursor, InboxDelivery, JobAuthority,
-    JobDispatch, JobDispatcher, JobId, JobOptions, JobRun, PluginRecord, WebhookAdmitOutput,
-    WebhookDelivery, WebhookInbox, WebhookReply,
+    JobDispatch, JobDispatcher, JobId, JobOptions, JobRun, PluginRecord, WebhookDelivery,
+    WebhookInbox, WebhookReply,
 };
 use worth_query_decl::{
     worth_program, BoundedString, BoundedVec, BranchAuthorization, EntityId, EntityRef, Label,
@@ -258,7 +258,7 @@ pub fn submit_order(
 pub fn shipment_update(
     d: &mut Draft<'_, Workshop, ShipmentUpdate>,
     delivery: WebhookDelivery,
-) -> Result<WebhookAdmitOutput, worth_jobs::Error> {
+) -> Result<worth_jobs::InboxKey, worth_jobs::Error> {
     admit_direct::<ErpShipments>(d, delivery)
 }
 
@@ -271,7 +271,7 @@ pub fn shipment_update(
 pub fn supplier_price(
     d: &mut Draft<'_, Workshop, SupplierPrice>,
     delivery: WebhookDelivery,
-) -> Result<WebhookAdmitOutput, worth_jobs::Error> {
+) -> Result<worth_jobs::InboxKey, worth_jobs::Error> {
     admit_staged::<ErpPrices>(d, delivery)
 }
 

@@ -332,9 +332,12 @@ impl World {
     }
 
     /// A fresh step-up for the buyer's acceptance of a price on `line`.
-    pub fn step_up(&mut self, line: (u64, u64)) -> Test<FreshAuthProof> {
+    pub fn step_up(
+        &mut self,
+        plan: &worth_query_host::Plan<worth_workshop::AcceptPrice>,
+    ) -> Test<FreshAuthProof> {
         self.buyer
-            .step_up(&self.buyer_door, self.desk.issuer(), line)
+            .step_up(&self.buyer_door, self.desk.issuer(), plan)
     }
 
     /// `plugin`'s workload token, from the provider's `/oauth/token`.

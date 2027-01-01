@@ -59,16 +59,13 @@ fn loopback_heartbeats_cost_no_wal_and_gate_a_durable_placement() -> Test {
             0
         );
         assert_eq!(planner.pin()?.commit(), head);
-        let PlaceOut::Leased(grant) = planner
-            .act(Run::fresh(Place {
-                op: PlaceOp::LeaseIfFresh {
-                    worker: InlineBytes::new(w.worker.to_le_bytes())?,
-                    min_free: 1000,
-                    secs: 5,
-                },
-            }))?
-            .executed()?
-            .0
+        let PlaceOut::Leased(grant) = planner.act_ephemeral(Place {
+            op: PlaceOp::LeaseIfFresh {
+                worker: InlineBytes::new(w.worker.to_le_bytes())?,
+                min_free: 1000,
+                secs: 5,
+            },
+        })?
         else {
             return Err("expected lease".into());
         };

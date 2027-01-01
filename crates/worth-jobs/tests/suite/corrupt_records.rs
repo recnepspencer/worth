@@ -15,7 +15,7 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, InlineBytes, RebacPolicy, Rights, Timestamp,
     WorthRecord,
 };
-use worth_query_host::{Grant, GrantTarget, Home, Run, MAIN};
+use worth_query_host::{Grant, GrantTarget, Home, MAIN};
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::attempt_custody::Worker;
@@ -285,19 +285,20 @@ fn corrupt_job_dispatched_to_mismatched_plugin_lane_is_not_overwritten_as_refuse
         ))
     })?;
     let session = home.session(requester)?;
-    let due = session
-        .act(Run::fresh(FileDue { order: 77 }))?
-        .executed()?
-        .0;
+    let due = session.act(FileDue { order: 77 })?;
     let jobs = JobHost::open(home.clone(), plugin_world::key("lease-signer")?)?;
-    let (job, _) = session
-        .act(Run::fresh(RequestSync {
-            due,
-            workload: other_agent.to_le_bytes(),
-            timeout_micros: u64::try_from(LEASE.as_micros()).unwrap_or(u64::MAX),
-            max_attempts: 2,
-        }))?
-        .executed()?;
+    let job = session.execute_checked(
+        &session
+            .plan(RequestSync {
+                due,
+                workload: other_agent.to_le_bytes(),
+                timeout_micros: u64::try_from(LEASE.as_micros()).unwrap_or(u64::MAX),
+                max_attempts: 2,
+            })
+            .unwrap(),
+        None,
+        |_| Ok::<(), worth_jobs::Error>(()),
+    )?;
     drop(session);
     drop(jobs);
     home.close()?;

@@ -7,7 +7,7 @@ use std::time::Duration;
 use worth_jobs::Error as JobError;
 use worth_query_decl::{Ability, BoundedVec, EntityId, EntityRef, Rights, SpatialBox, Timestamp};
 use worth_query_host::{
-    Accepted, DisplayChange, DisplayFrame, Grant, GrantTarget, LiveDisplay, QueryOptions, Run,
+    Accepted, DisplayChange, DisplayFrame, Grant, GrantTarget, LiveDisplay, QueryOptions,
     SnapshotRead, Standing,
 };
 use worth_query_host::{Disclosed, Reduced};
@@ -80,18 +80,17 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     let leaf = desk.pin()?.row(m.desk)?.desk;
     let public = order(&desk, m.buyer, 1, 150)?;
     let book = EntityRef::new(
-        desk.act(Run::fresh(OpenFund {
+        desk.act(OpenFund {
             ops: BoundedVec::new(vec![OpenFundOp::CreateBook {
                 desk: m.buyer,
                 limit_cents: 5000,
                 watch: SpatialBox::new([0., 90.], [30., 110.])?,
             }])?,
-        }))?
-        .executed()?
-        .0
+        })?
         .into_iter()
         .next()
-        .ok_or("missing book")?,
+        .ok_or("missing book")?
+        .id(),
     )?;
     let agency = Market {
         book,
@@ -102,7 +101,7 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     let public_model = scenario(&desk, &agency, 1000, 10)?;
     // Establish every public identity before the private histories diverge.
     let partner = EntityRef::<LimitedPartner>::new(
-        desk.act(Run::fresh(OpenFund {
+        desk.act(OpenFund {
             ops: BoundedVec::new(vec![
                 OpenFundOp::SetDeskAlpha {
                     desk: leaf,
@@ -113,17 +112,16 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
                     management_fee_bps: if alternate { 175 } else { 30 },
                 },
             ])?,
-        }))?
-        .executed()?
-        .0
+        })?
         .into_iter()
         .next()
-        .ok_or("missing partner")?,
+        .ok_or("missing partner")?
+        .id(),
     )?;
     let amount = if alternate { 8600 } else { -400 };
     let private = order(&desk, m.desk, 5, amount)?;
     let hidden = quote(&desk, &m)?;
-    desk.act(Run::fresh(Allocate {
+    desk.act(Allocate {
         ops: BoundedVec::new(vec![
             AllocateOp::SetQuoteSpread {
                 quote: hidden,
@@ -138,8 +136,7 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
                 }),
             },
         ])?,
-    }))?
-    .executed()?;
+    })?;
     let mut c = Custody::open(&home, &mut None)?;
     let (run, id, frame) = c.dispatch(
         &desk,
@@ -212,13 +209,12 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     }
     // A broad branch notice may trigger a new offer. No private delta
     // or earlier private deadline may accompany it.
-    desk.act(Run::fresh(Allocate {
+    desk.act(Allocate {
         ops: BoundedVec::new(vec![AllocateOp::SetQuoteSpread {
             quote: hidden,
             spread: if alternate { 300 } else { 15 },
         }])?,
-    }))?
-    .executed()?;
+    })?;
     for (screen, out) in screens.iter_mut().zip(&mut transcripts) {
         sample(screen, visible, out)?;
         assert_eq!(
@@ -253,7 +249,7 @@ fn public_birth(name: &str, alpha: i64, fee: u32) -> Result<(EntityId, [EntityId
     let m = market(&desk)?;
     let leaf = desk.pin()?.row(m.desk)?.desk;
     let partner = EntityRef::<LimitedPartner>::new(
-        desk.act(Run::fresh(OpenFund {
+        desk.act(OpenFund {
             ops: BoundedVec::new(vec![
                 OpenFundOp::SetDeskAlpha {
                     desk: leaf,
@@ -264,12 +260,11 @@ fn public_birth(name: &str, alpha: i64, fee: u32) -> Result<(EntityId, [EntityId
                     management_fee_bps: fee,
                 },
             ])?,
-        }))?
-        .executed()?
-        .0
+        })?
         .into_iter()
         .next()
-        .ok_or("missing partner")?,
+        .ok_or("missing partner")?
+        .id(),
     )?;
     let trade = order(&desk, m.buyer, 1, 150)?;
     let visible_lot = |role| -> Result<EntityId> {

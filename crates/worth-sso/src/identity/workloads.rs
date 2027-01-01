@@ -28,7 +28,7 @@ use aws_lc_rs::digest::{digest, SHA256};
 use std::collections::BTreeSet;
 use worth_http::AuthenticatedCaller;
 use worth_query_decl::{Ability, BoundedString, InlineBytes, PurposeId, Rights, Timestamp};
-use worth_query_host::{Draft, Grant, GrantTarget, Run, MAIN};
+use worth_query_host::{Draft, Grant, GrantTarget, MAIN};
 use worth_query_ops::{OpsDraftAdvancedExt, OpsGovernanceWriteExt};
 
 /// A workload's access token and its expiry.
@@ -66,6 +66,7 @@ fn registered_active<A>(
 }
 
 #[worth_query_host::action(
+    ephemeral,
     name = "worth.sso.delegate_workload",
     reads(Workload, WorkloadFamily, Counter, GovCounter),
     writes(Family, WorkloadDelegations)
@@ -125,6 +126,7 @@ pub(crate) fn delegate_workload_action(
 }
 
 #[worth_query_host::action(
+    ephemeral,
     name = "worth.sso.issue_workload_token",
     reads(Workload, WorkloadDelegations, WorkloadFamily, Counter, GovCounter),
     writes(Family)
@@ -342,16 +344,12 @@ impl IdentityHome {
         until: Timestamp,
     ) -> Result<[u8; 16], Error> {
         let id = draw_family_id()?;
-        Ok(self
-            .session()?
-            .act(Run::fresh(DelegateWorkloadAction {
-                workload_name: BoundedString::new(name).map_err(|_| Error::ClientRefused)?,
-                user_family: bytes(&user_family)?,
-                delegation_id: bytes(&id)?,
-                until,
-            }))?
-            .executed()?
-            .0)
+        Ok(self.session()?.act_ephemeral(DelegateWorkloadAction {
+            workload_name: BoundedString::new(name).map_err(|_| Error::ClientRefused)?,
+            user_family: bytes(&user_family)?,
+            delegation_id: bytes(&id)?,
+            until,
+        })?)
     }
 
     /// Exchanges a workload's client assertion, signed for
@@ -377,16 +375,12 @@ impl IdentityHome {
         let token_jti = draw_family_id()?;
         let used = [client_id.as_bytes(), &[0], &jti].concat();
         let used_digest = digest(&SHA256, &used);
-        let claims = self
-            .session()?
-            .act(Run::fresh(IssueWorkloadTokenAction {
-                workload_name: BoundedString::new(client_id).map_err(|_| Error::ClientRefused)?,
-                used_jti_digest: bytes(used_digest.as_ref())?,
-                delegation: delegation.map(|d| bytes(&d)).transpose()?,
-                token_jti: bytes(&token_jti)?,
-            }))?
-            .executed()?
-            .0;
+        let claims = self.session()?.act_ephemeral(IssueWorkloadTokenAction {
+            workload_name: BoundedString::new(client_id).map_err(|_| Error::ClientRefused)?,
+            used_jti_digest: bytes(used_digest.as_ref())?,
+            delegation: delegation.map(|d| bytes(&d)).transpose()?,
+            token_jti: bytes(&token_jti)?,
+        })?;
         Ok(WorkloadToken {
             access: encode(&self.0.ring, &claims)?,
             expires_at: claims.expires_at,

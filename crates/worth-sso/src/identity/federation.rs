@@ -28,7 +28,7 @@ use crate::{
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use std::collections::BTreeSet;
 use worth_query_decl::{BoundedString, EntityId, InlineBytes, Timestamp};
-use worth_query_host::{Draft, GovernanceTx, PrincipalStatus, Run};
+use worth_query_host::{Draft, GovernanceTx, PrincipalStatus};
 use worth_query_ops::{OpsDraftAdvancedExt, OpsGovernanceWriteExt, OpsHome};
 
 /// A provider this home accepts sign-ins from.
@@ -67,7 +67,7 @@ fn group_names(names: &[Box<str>]) -> Result<BTreeSet<BoundedString<GROUP>>, Err
     Ok(names)
 }
 
-#[worth_query_host::action(name = "worth.sso.register_federation", writes(Federation))]
+#[worth_query_host::action(ephemeral, name = "worth.sso.register_federation", writes(Federation))]
 pub(crate) fn register_federation_action(
     w: &mut Draft<'_, IdentityStore, RegisterFederationAction>,
     id: InlineBytes<PROVIDER>,
@@ -90,10 +90,9 @@ pub(crate) fn register_federation_action(
     Ok(())
 }
 
-// SAFETY: `BeginFederationAction` MUST remain unkeyed (`Run::fresh` without
-// `with_request_key`) because its input carries the ephemeral PKCE verifier
+// SAFETY: `BeginFederationAction` must remain ephemeral because its input carries the ephemeral PKCE verifier
 // and OIDC nonce, which must never be hashed into durable keyed-request digests.
-#[worth_query_host::action(name = "worth.sso.begin_federation", writes(FederatedTx))]
+#[worth_query_host::action(ephemeral, name = "worth.sso.begin_federation", writes(FederatedTx))]
 pub(crate) fn begin_federation_action(
     w: &mut Draft<'_, IdentityStore, BeginFederationAction>,
     state_digest: InlineBytes<48>,
@@ -115,7 +114,7 @@ pub(crate) fn begin_federation_action(
     Ok(())
 }
 
-#[worth_query_host::action(name = "worth.sso.take_federation", writes(FederatedTx))]
+#[worth_query_host::action(ephemeral, name = "worth.sso.take_federation", writes(FederatedTx))]
 pub(crate) fn take_federation_action(
     w: &mut Draft<'_, IdentityStore, TakeFederationAction>,
     provider: BoundedString<PROVIDER>,
@@ -151,15 +150,13 @@ impl IdentityHome {
         {
             return Err(Error::FederationRefused);
         }
-        self.session()?
-            .act(Run::fresh(RegisterFederationAction {
-                id: bytes(config.id.as_bytes())?,
-                issuer: text(config.issuer)?,
-                client_id: text(config.client_id)?,
-                algs: InteropAlg::encode_bits(algs),
-                group_claim: config.group_claim.map(text).transpose()?,
-            }))?
-            .executed()?;
+        self.session()?.act_ephemeral(RegisterFederationAction {
+            id: bytes(config.id.as_bytes())?,
+            issuer: text(config.issuer)?,
+            client_id: text(config.client_id)?,
+            algs: InteropAlg::encode_bits(algs),
+            group_claim: config.group_claim.map(text).transpose()?,
+        })?;
         Ok(())
     }
 
@@ -189,15 +186,13 @@ impl IdentityHome {
             verifier: secret()?,
         };
         let expires_at = after(self.now()?, self.0.lifetimes.transaction.get())?;
-        self.session()?
-            .act(Run::fresh(BeginFederationAction {
-                state_digest: bytes(&state.digest())?,
-                provider: text(provider)?,
-                nonce: text(&pending.nonce)?,
-                verifier: text(&pending.verifier)?,
-                expires_at,
-            }))?
-            .executed()?;
+        self.session()?.act_ephemeral(BeginFederationAction {
+            state_digest: bytes(&state.digest())?,
+            provider: text(provider)?,
+            nonce: text(&pending.nonce)?,
+            verifier: text(&pending.verifier)?,
+            expires_at,
+        })?;
         Ok((state, pending))
     }
 
@@ -209,14 +204,10 @@ impl IdentityHome {
         state: &FederationState,
     ) -> Result<Pending, Error> {
         let digest = state.digest();
-        Ok(self
-            .session()?
-            .act(Run::fresh(TakeFederationAction {
-                provider: text(provider)?,
-                state_digest: bytes(&digest)?,
-            }))?
-            .executed()?
-            .0)
+        Ok(self.session()?.act_ephemeral(TakeFederationAction {
+            provider: text(provider)?,
+            state_digest: bytes(&digest)?,
+        })?)
     }
 
     /// The principal an external provider's user is, and its standing.

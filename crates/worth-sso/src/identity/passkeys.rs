@@ -20,7 +20,7 @@ use aws_lc_rs::{
 };
 use worth_query_decl::lowering::{Reads, Writes};
 use worth_query_decl::{InlineBytes, Timestamp};
-use worth_query_host::{Draft, Run};
+use worth_query_host::Draft;
 use worth_query_ops::OpsDraftAdvancedExt;
 
 /// What a ceremony's challenge was drawn for.
@@ -86,7 +86,7 @@ pub(super) fn verify_passkey_assertion(
     Ok(u64::from(count.ok_or(Error::CredentialRefused)?))
 }
 
-#[worth_query_host::action(name = "worth.sso.begin_ceremony", writes(Ceremony))]
+#[worth_query_host::action(ephemeral, name = "worth.sso.begin_ceremony", writes(Ceremony))]
 pub(crate) fn begin_ceremony_action(
     w: &mut Draft<'_, IdentityStore, BeginCeremonyAction>,
     challenge: InlineBytes<32>,
@@ -110,7 +110,11 @@ pub(crate) fn begin_ceremony_action(
     Ok(())
 }
 
-#[worth_query_host::action(name = "worth.sso.register_passkey", writes(Ceremony, Passkey))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "worth.sso.register_passkey",
+    writes(Ceremony, Passkey)
+)]
 pub(crate) fn register_passkey_action(
     w: &mut Draft<'_, IdentityStore, RegisterPasskeyAction>,
     challenge: InlineBytes<32>,
@@ -137,7 +141,11 @@ pub(crate) fn register_passkey_action(
     Ok(())
 }
 
-#[worth_query_host::action(name = "worth.sso.accept_passkey_sign_in", writes(Ceremony, Passkey))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "worth.sso.accept_passkey_sign_in",
+    writes(Ceremony, Passkey)
+)]
 pub(crate) fn accept_passkey_sign_in_action(
     w: &mut Draft<'_, IdentityStore, AcceptPasskeySignInAction>,
     challenge: InlineBytes<32>,
@@ -169,14 +177,12 @@ impl IdentityHome {
     ) -> Result<[u8; 32], Error> {
         let challenge = random()?;
         let subject = subject.map(bytes).transpose()?;
-        self.session()?
-            .act(Run::fresh(BeginCeremonyAction {
-                challenge: bytes(&challenge)?,
-                kind,
-                subject,
-                ceremony_ttl_us: self.0.lifetimes.ceremony.get(),
-            }))?
-            .executed()?;
+        self.session()?.act_ephemeral(BeginCeremonyAction {
+            challenge: bytes(&challenge)?,
+            kind,
+            subject,
+            ceremony_ttl_us: self.0.lifetimes.ceremony.get(),
+        })?;
         Ok(challenge)
     }
 
@@ -194,17 +200,15 @@ impl IdentityHome {
         let new = rp.register(demands, &challenge, attestation_object, client_data_json);
         let new = new.ok_or(Error::CredentialRefused)?;
         let credential = credential_key(&new.id)?;
-        self.session()?
-            .act(Run::fresh(RegisterPasskeyAction {
-                challenge: bytes(&challenge)?,
-                credential,
-                subject: bytes(subject)?,
-                alg: new.key.alg.id(),
-                public_key: bytes(&new.key.public)?,
-                sign_count: u64::from(new.sign_count),
-                backed_up: new.backed_up,
-            }))?
-            .executed()?;
+        self.session()?.act_ephemeral(RegisterPasskeyAction {
+            challenge: bytes(&challenge)?,
+            credential,
+            subject: bytes(subject)?,
+            alg: new.key.alg.id(),
+            public_key: bytes(&new.key.public)?,
+            sign_count: u64::from(new.sign_count),
+            backed_up: new.backed_up,
+        })?;
         Ok(())
     }
 
@@ -224,15 +228,11 @@ impl IdentityHome {
             .ok_or(Error::CredentialRefused)?;
         let expected_sign_count = stored.sign_count;
         let new_sign_count = verify_passkey_assertion(rp, demands, &challenge, &stored, assertion)?;
-        Ok(self
-            .session()?
-            .act(Run::fresh(AcceptPasskeySignInAction {
-                challenge: bytes(&challenge)?,
-                credential,
-                expected_sign_count,
-                new_sign_count,
-            }))?
-            .executed()?
-            .0)
+        Ok(self.session()?.act_ephemeral(AcceptPasskeySignInAction {
+            challenge: bytes(&challenge)?,
+            credential,
+            expected_sign_count,
+            new_sign_count,
+        })?)
     }
 }

@@ -9,7 +9,7 @@ use worth_jobs::{
     AdmissionMode, Error, JobAdmission, JobOptions, JobStatus, WorthJob, MAX_JOB_TIMEOUT,
 };
 use worth_query_decl::PurposeId;
-use worth_query_host::Run;
+
 use worth_query_ops::EffectState;
 
 use super::world::{quoted, Quote, Render, Rendering, Test, World};
@@ -138,12 +138,18 @@ fn a_job_lands_only_with_the_commit_that_asks_it() -> Test {
         timeout: Duration::from_secs(5),
         max_attempts: 2,
     };
-    let rolled_back = session.act(Run::fresh(super::world::AskAbortedRender {
-        quote,
-        workload: w.people.robot.to_le_bytes(),
-        timeout_micros: u64::try_from(options.timeout.as_micros()).unwrap_or(u64::MAX),
-        max_attempts: options.max_attempts,
-    }));
+    let rolled_back = session.execute_checked(
+        &session
+            .plan(super::world::AskAbortedRender {
+                quote,
+                workload: w.people.robot.to_le_bytes(),
+                timeout_micros: u64::try_from(options.timeout.as_micros()).unwrap_or(u64::MAX),
+                max_attempts: options.max_attempts,
+            })
+            .unwrap(),
+        None,
+        |_| Ok::<(), worth_jobs::Error>(()),
+    );
     assert!(matches!(rolled_back, Err(Error::InvalidConfig)));
     let job = w
         .hooks
@@ -306,7 +312,7 @@ fn ledger_grants_are_bound_to_the_issuing_home() -> Test {
         let other = World::opened(source.clock.clone(), disk, builder)?;
         *other.hooks.foreign_grant.lock().map_err(|_| "lock")? = Some((grant.clone(), row.clone()));
         let session = other.home.session(other.people.ana)?;
-        let attempt = session.act(Run::fresh(super::world::ProbeForeignGrant {}));
+        let attempt = session.act(super::world::ProbeForeignGrant {});
         assert!(matches!(
             attempt,
             Err(ref err) if err.code() == "HOST_ACCESS_DENIED"

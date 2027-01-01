@@ -6,7 +6,7 @@ use std::{
 };
 use worth_http::*;
 use worth_query_decl::{Ability, Rights, Timestamp};
-use worth_query_host::{Grant, GrantTarget, Pace, Run};
+use worth_query_host::{Grant, GrantTarget, Pace};
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 struct FirstByte<'a> {
@@ -109,13 +109,11 @@ fn through_relation(hidden: bool) -> Test<Vec<u8>> {
     let mut r = w.server.reactor()?;
     let (id, _) = sse(&mut r)?;
     if hidden {
-        teller
-            .act(Run::fresh(RelateBackedBy {
-                a,
-                b,
-                balance_a: None,
-            }))?
-            .executed()?;
+        teller.act(RelateBackedBy {
+            a,
+            b,
+            balance_a: None,
+        })?;
         assert_ne!(before, viewer.pin()?.disclosure_fingerprint()?);
         assert!(step(&mut r, id, &[])?.is_empty());
     }
@@ -143,9 +141,9 @@ fn deposit(key: &str) -> Test<Vec<u8>> {
     })
 }
 
-fn answer(balance: i64) -> Test<Vec<u8>> {
+fn answer() -> Test<Vec<u8>> {
     let data = WorthBin::encode(&WorthFrame::Answer(
-        json!({"outcome":"Executed","result":balance}),
+        json!({"outcome":"Executed","result":null}),
     ))?;
     Ok([&[0x82, u8::try_from(data.len())?][..], &data].concat())
 }
@@ -157,7 +155,7 @@ fn unsubscribe_client_close_and_drain_preserve_admitted_answers() -> Test {
         let mut r = w.server.reactor()?;
         let (id, _) = ws(&mut r)?;
         let mut input = deposit("admitted")?;
-        let mut expected = answer(51)?;
+        let mut expected = answer()?;
         if let Some(code) = code {
             expected.extend([0x88, 2]);
             expected.extend(code.to_be_bytes());
@@ -249,7 +247,7 @@ fn a_commit_between_each_delivery_and_flush_cannot_starve_answers_or_pongs() -> 
         let mut input = deposit(&format!("deposit-{n}"))?;
         input.extend(masked(0x89, b"ok")?);
         let bytes = step(&mut r, id, &input)?;
-        let mut expected = answer(50 + n)?;
+        let mut expected = answer()?;
         expected.extend(b"\x8a\x02ok");
         assert!(bytes.ends_with(&expected), "missing reply at {n}");
         if n > 1 {
@@ -278,7 +276,7 @@ fn revocation_before_or_during_drain_replaces_stalled_answers_with_only_a_4003_c
                     step(&mut r, id, &binary(&subscribe())?)?;
                 }
                 let p = r.step(id, &deposit("queued")?, &mut Stalled)?;
-                assert_eq!(p.queued_bytes, answer(51)?.len());
+                assert_eq!(p.queued_bytes, answer()?.len());
                 if during {
                     w.server.begin_drain();
                     let p = r.step(id, &[], &mut Stalled)?;

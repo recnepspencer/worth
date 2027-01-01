@@ -23,7 +23,7 @@ use std::{
 };
 use worth_query_decl::lowering::{SecretEnvelope, TableId};
 use worth_query_decl::{EntityId, InlineBytes};
-use worth_query_host::{Draft, Home, HomeId, KeyProvider, KmsScope, Run, Tick};
+use worth_query_host::{Draft, Home, HomeId, KeyProvider, KmsScope, Tick};
 use worth_query_ops::{OpsDraftAdvancedExt, OpsDraftExt, OpsSessionExt, Temporal};
 use worth_value::SecretBinding;
 
@@ -184,7 +184,11 @@ impl Unsealed {
     }
 }
 
-#[worth_query_host::action(name = "worth.sso.init_key_ring", writes(SigningKey, KeyRing))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "worth.sso.init_key_ring",
+    writes(SigningKey, KeyRing)
+)]
 pub(crate) fn init_key_ring(
     w: &mut Draft<'_, IdentityStore, InitKeyRing>,
     key_id: InlineBytes<32>,
@@ -206,7 +210,11 @@ pub(crate) fn init_key_ring(
     Ok(())
 }
 
-#[worth_query_host::action(name = "worth.sso.rotate_signing_key", writes(SigningKey, KeyRing))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "worth.sso.rotate_signing_key",
+    writes(SigningKey, KeyRing)
+)]
 pub(crate) fn rotate_signing_key_action(
     w: &mut Draft<'_, IdentityStore, RotateSigningKeyAction>,
     key_id: InlineBytes<32>,
@@ -228,7 +236,7 @@ pub(crate) fn rotate_signing_key_action(
     Ok(id_of(&replaced))
 }
 
-#[worth_query_host::action(name = "worth.sso.retire_signing_key", writes(KeyRing))]
+#[worth_query_host::action(ephemeral, name = "worth.sso.retire_signing_key", writes(KeyRing))]
 pub(crate) fn retire_signing_key_action(
     w: &mut Draft<'_, IdentityStore, RetireSigningKeyAction>,
     key_id: InlineBytes<32>,
@@ -247,7 +255,7 @@ pub(crate) fn retire_signing_key_action(
     Ok(())
 }
 
-#[worth_query_host::action(
+#[worth_query_host::action(ephemeral,
     name = "worth.sso.allow_interop",
     reads(KeyRing),
     writes(SigningKey),
@@ -287,12 +295,10 @@ pub(super) fn open_ring(
     let session = home.session(service)?;
     if session.record::<KeyRing>(&RING)?.is_none() {
         let (_, row) = custody.create()?;
-        session
-            .act(Run::fresh(InitKeyRing {
-                key_id: row.key,
-                seeds: row.seeds,
-            }))?
-            .executed()?;
+        session.act_ephemeral(InitKeyRing {
+            key_id: row.key,
+            seeds: row.seeds,
+        })?;
     }
     let unsealed = Arc::new(Unsealed::new(custody.clone()));
     let (home, reader) = (home.clone(), unsealed.clone());
@@ -307,14 +313,10 @@ impl IdentityHome {
     /// retired.
     pub fn rotate_signing_key(&self) -> Result<KeyId, Error> {
         let (next, row) = self.0.custody.create()?;
-        let replaced = self
-            .session()?
-            .act(Run::fresh(RotateSigningKeyAction {
-                key_id: row.key,
-                seeds: row.seeds,
-            }))?
-            .executed()?
-            .0;
+        let replaced = self.session()?.act_ephemeral(RotateSigningKeyAction {
+            key_id: row.key,
+            seeds: row.seeds,
+        })?;
         self.0.unsealed.remember(next);
         Ok(replaced)
     }
@@ -324,8 +326,7 @@ impl IdentityHome {
     pub fn retire_signing_key(&self, id: KeyId) -> Result<(), Error> {
         let key_id = bytes::<32>(&id.to_bytes())?;
         self.session()?
-            .act(Run::fresh(RetireSigningKeyAction { key_id }))?
-            .executed()?;
+            .act_ephemeral(RetireSigningKeyAction { key_id })?;
         Ok(())
     }
 
@@ -341,13 +342,11 @@ impl IdentityHome {
         alg: InteropAlg,
         public_key: &[u8],
     ) -> Result<(), Error> {
-        self.session()?
-            .act(Run::fresh(AllowInteropAction {
-                key_id: bytes(&id.to_bytes())?,
-                wire_bit: alg.descriptor().wire_bit,
-                public_key: bytes(public_key)?,
-            }))?
-            .executed()?;
+        self.session()?.act_ephemeral(AllowInteropAction {
+            key_id: bytes(&id.to_bytes())?,
+            wire_bit: alg.descriptor().wire_bit,
+            public_key: bytes(public_key)?,
+        })?;
         Ok(())
     }
 }

@@ -56,7 +56,12 @@ pub enum Error {
 
 impl From<host::Error> for Error {
     fn from(e: host::Error) -> Self {
-        Self::Host(e)
+        match e.code() {
+            "HOST_IDEMPOTENCY_CONFLICT" => Self::Conflict,
+            "HOST_IN_FLIGHT" => Self::InFlight,
+            "OUTCOME_UNKNOWN" => Self::Indeterminate,
+            _ => Self::Host(e),
+        }
     }
 }
 
