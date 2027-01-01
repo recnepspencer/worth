@@ -174,7 +174,7 @@ enum Foreign {
 /// A marker on the visible track asks, at both stages, whether a span
 /// emitted on another track exists. Twin worlds differ only in whether
 /// that span does.
-fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), String> {
+fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), Error> {
     let span = Arc::<OnceLock<EntityRef<Span>>>::default();
     let (input, linked) = (span.clone(), span.clone());
     let home =
@@ -184,7 +184,8 @@ fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), St
             .bind_stage_footprint::<Link>(1, |_| Footprint::All.into())
             .bind_producer::<Place>(move |r, id| {
                 let seen = r.read_field(id, Booking::MARKER)?
-                    && r.earlier().exists(*input.get().unwrap())?;
+                    // Catching the refusal cannot turn it into a published miss.
+                    && r.earlier().exists(*input.get().unwrap()).unwrap_or(false);
                 Ok(area(if seen { 2. } else { 1. }))
             })
             .bind_row_producer::<Link>(move |r, id, rows| {
@@ -267,7 +268,7 @@ fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), St
     }
     ops.push(booking_row_op(marker(visible, 1, 0.)));
     let read = s.act(Edit::ops(ops));
-    let seeded = read.map_err(|e| format!("{e:?}"))?;
+    let seeded = read.inspect_err(|_| assert_eq!(s.pin().unwrap().commit(), before))?;
     let reader = seeded.bookings[0];
     assert_ne!(s.pin().unwrap().commit(), before);
     let kept = present && case != Foreign::SameWave;
@@ -281,10 +282,11 @@ fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), St
 }
 
 #[test]
-fn another_tracks_span_reads_absent_without_ordering_or_refusing_the_reader() {
+fn a_live_foreign_span_refuses_even_when_the_reader_catches_the_error() {
     for case in [Foreign::Lower, Foreign::Higher, Foreign::SameWave] {
         let absent = foreign_read(case, false);
-        assert_eq!(absent, Ok((area(1.), 1)), "{case:?}");
-        assert_eq!(foreign_read(case, true), absent, "{case:?}");
+        assert_eq!(absent.unwrap(), (area(1.), 1), "{case:?}");
+        let refused = foreign_read(case, true).unwrap_err();
+        crate::suite::fixture::assert_outside_class(&refused);
     }
 }

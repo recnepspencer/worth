@@ -278,6 +278,38 @@ assert!(!matches!(check, Ok(CheckVerdict::Pass)));
 A producer can return `Unproduced::Refused(reason)` for a domain refusal
 or `Unproduced::Stopped(stop)` when computation stopped.
 
+## Handle producer reads and weak references
+
+A direct read of a live row outside the subject's disclosure class stops
+settlement with `OutsideClass`, even if the producer catches the error.
+Use a declared projection to cross classes. Protect the consuming output
+at least as strictly as its upstream inputs. Only `MissingRow` permits a
+fallback. A scoped name outside the authorized scope has no match.
+For a ranked predecessor, an absent input or an in-class input without a
+direct edge gives an empty answer. A live input outside the class stops
+settlement even when there is no edge.
+
+A required producer may consume a `weak_ref` only as a scalar entity
+reference, optionally wrapped in `Option`. Assembly rejects composite
+inputs that hide targets. The checks include group keys and both
+endpoints of component links. A branch target must be visible to the
+writer or already created in the draft. Hidden and unborn targets both
+return `HOST_NOT_FOUND` on write. A stored reference can outlive a deleted
+branch target, producing a genuine miss on read. A Home target must exist
+in shared storage and stays held while a branch references it.
+
+## Inspect commit work as an operator
+
+Subscribe with `worth::ops::OpsHome::new(&home).diagnostics().subscribe_transactions()?`
+before editing. Use `session.observe_publication(...)` to capture the
+receipt and match its commit ID to an event from `feed.poll()?`.
+The event's optional `work` is a `worth::ops::CommitWork` for the sealed
+submission. Inspect `authored_writes`, `producers_run` by name, `executions()`,
+`derived_rows_changed`, `rows_read`, `spatial_probes`, `pair_checks` and
+`global_scans`. For a local edit, check `work.global_scans == 0`. A missing
+event or report means the work is unknown. Keep this telemetry out of
+session responses because it includes hidden rows and producers.
+
 ## Follow generated rows across a split or merge
 
 Use an ordinary `EntityRef` for a stable row. Use `FollowRef` for a user's

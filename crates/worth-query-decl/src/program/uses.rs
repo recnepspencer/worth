@@ -349,6 +349,21 @@ fn check_producer(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<(), 
             continue;
         }
         catalog.row(producer.name(), row)?;
+        // The flattened manifest includes both endpoints of adjacency,
+        // but only the anchor of an explicitly released projection.
+        if producer.is_required()
+            && let Some(subject) = producer.subject_entity()
+            && let Some(input) = catalog.parts.entities.iter().find(|e| e.name() == row)
+            && !subject.shares_disclosure_class(input)
+        {
+            return Err(Error::invalid(
+                producer.name(),
+                format!(
+                    "read of `{row}` outside disclosure class of `{}`: use a linked public projection",
+                    subject.name()
+                ),
+            ));
+        }
     }
     if let Some(field) = producer.undeclared_memo_field() {
         return Err(Error::invalid(

@@ -19,9 +19,7 @@ impl DerivedReads<'_, '_> {
             .placement(self.subject)?
             .ok_or_else(|| self.defect(ProducerDefect::MissingRow))?
             .cluster;
-        if !self.admit_cluster(cluster)? {
-            return Ok(Vec::new());
-        }
+        self.admit_cluster(cluster)?;
         let field = self
             .schema
             .rank_field(self.subject.table())
@@ -61,7 +59,7 @@ impl DerivedReads<'_, '_> {
         {
             return Err(self.defect(ProducerDefect::Undeclared));
         }
-        if !self.disclosed_with_subject(id)? || !self.has_edge(subject, kind, id)? {
+        if self.class_placement(id)?.is_none() || !self.has_edge(subject, kind, id)? {
             return Ok(false);
         }
         self.admit_table_order(id.table())?;

@@ -2,6 +2,8 @@
 
 mod boundaries;
 mod footprint;
+mod producer_class;
+mod reference_admission;
 use super::{config, principal, EDITOR, VIEWER};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
@@ -17,7 +19,7 @@ pub struct Account {
 }
 
 #[derive(WorthEntity)]
-#[worth(name = "ledger.entry", disclosed_with = Account)]
+#[worth(name = "ledger.entry", disclosed_with = Account, keyed = crate::suite::fixture::TextKey)]
 pub struct Entry {
     pub account: EntityRef<Account>,
     pub position: u64,
@@ -75,6 +77,9 @@ pub enum LedgerOp {
         reverse: bool,
     } = 8,
     SetCarryLastToPrev = 9,
+    KeyedPosting {
+        account: EntityRef<Account>,
+    } = 10,
 }
 
 #[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
@@ -141,6 +146,13 @@ where
                         row.carry = out.entries.last().copied();
                     }
                     out.entries.try_push(d.insert(row)?)?;
+                }
+                LedgerOp::KeyedPosting { account } => {
+                    out.entries.try_push(d.insert_child(
+                        account,
+                        &crate::suite::fixture::TextKey::new("opening"),
+                        entry(account, 1, 7),
+                    )?)?;
                 }
                 LedgerOp::SetPosition { entry, position } => {
                     d.set(entry, Entry::POSITION, position)?;
@@ -300,15 +312,12 @@ pub fn act_ties_and_forward_references_refuse_the_whole_commit_but_swaps_are_ato
 }
 
 #[worth_query_host::action(
-    name = "ledger.program.act_other_owners_have_independent_ranks_and_hidden_balances_read_as_absent",
+    name = "ledger.program.separate_accounts",
     writes(Account, Entry, Link)
 )]
-pub fn act_other_owners_have_independent_ranks_and_hidden_balances_read_as_absent(
-    d: &mut worth_query_host::Draft<
-        '_,
-        Ledger,
-        ActOtherOwnersHaveIndependentRanksAndHiddenBalancesReadAsAbsent,
-    >,
+pub fn separate_accounts(
+    d: &mut worth_query_host::Draft<'_, Ledger, SeparateAccounts>,
+    carry: bool,
 ) -> Result<
     (
         worth_query_decl::EntityRef<Entry>,
@@ -321,7 +330,9 @@ pub fn act_other_owners_have_independent_ranks_and_hidden_balances_read_as_absen
     let local = d.insert(entry(a, 2, 9))?;
     let hidden = d.insert(entry(b, 1, 7))?;
     d.insert(entry(b, 2, 5))?;
-    d.set(local, Entry::CARRY, Some(hidden))?;
+    if carry {
+        d.set(local, Entry::CARRY, Some(hidden))?;
+    }
     Ok((local, hidden))
 }
 
@@ -331,7 +342,7 @@ worth_program! {
 
 
 
-    declare: [Account, Entry, Posted, Statement, Write, Link, SetEntryPosition, SetEntryCarry, SetEntryAmount, ActEdits, ActFillGap, ActFillGap2, ActTiesAndForwardReferencesRefuseTheWholeCommitButSwapsAreAtomic, ActTiesAndForwardReferencesRefuseTheWholeCommitButSwapsAreAtomic2, ActTiesAndForwardReferencesRefuseTheWholeCommitButSwapsAreAtomic3, ActOtherOwnersHaveIndependentRanksAndHiddenBalancesReadAsAbsent],
+    declare: [Account, Entry, Posted, Statement, Write, Link, SetEntryPosition, SetEntryCarry, SetEntryAmount, ActEdits, ActFillGap, ActFillGap2, ActTiesAndForwardReferencesRefuseTheWholeCommitButSwapsAreAtomic, ActTiesAndForwardReferencesRefuseTheWholeCommitButSwapsAreAtomic2, ActTiesAndForwardReferencesRefuseTheWholeCommitButSwapsAreAtomic3, SeparateAccounts],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -568,14 +579,12 @@ fn ties_and_forward_references_refuse_the_whole_commit_but_swaps_are_atomic() {
 }
 
 #[test]
-fn other_owners_have_independent_ranks_and_hidden_balances_read_as_absent() {
+fn other_owners_have_independent_ranks_and_balances() {
     let home = open(&RamDisk::new(), 8);
     let who = principal(&home, "writer", EDITOR);
     let reader = principal(&home, "reader", VIEWER);
     let session = home.session(who).unwrap();
-    let (local, hidden) = session
-        .act(ActOtherOwnersHaveIndependentRanksAndHiddenBalancesReadAsAbsent {})
-        .unwrap();
+    let (local, hidden) = session.act(SeparateAccounts { carry: false }).unwrap();
     let shown = || session.pin().unwrap().output::<Statement>(local).unwrap();
     assert_eq!(shown(), Some(vec![9]));
     let (_, receipt) = session
@@ -602,3 +611,26 @@ fn other_owners_have_independent_ranks_and_hidden_balances_read_as_absent() {
 }
 
 mod peer_reads;
+
+#[test]
+fn foreign_carry_cannot_publish_an_understated_statement() {
+    let home = open(&RamDisk::new(), 8);
+    let session = home.session(principal(&home, "writer", EDITOR)).unwrap();
+    let before = session.pin().unwrap().commit();
+    let refused = session.act(SeparateAccounts { carry: true }).unwrap_err();
+    assert_eq!(refused.code(), "HOST_PRODUCER_DEFECT");
+    crate::suite::fixture::assert_outside_class(&refused);
+    assert_eq!(session.pin().unwrap().commit(), before);
+
+    let (local, hidden) = session.act(SeparateAccounts { carry: false }).unwrap();
+    let before = session.pin().unwrap().commit();
+    let refused = session
+        .act(SetEntryCarry {
+            row: local,
+            value: Some(hidden),
+        })
+        .unwrap_err();
+    assert_eq!(refused.code(), "HOST_PRODUCER_DEFECT");
+    crate::suite::fixture::assert_outside_class(&refused);
+    assert_eq!(session.pin().unwrap().commit(), before);
+}

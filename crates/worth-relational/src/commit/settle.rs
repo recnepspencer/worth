@@ -222,6 +222,10 @@ fn settle(tx: &mut Tx, work: &Work, scope: AttemptScope) -> Result<Option<Settle
     report.footprint_updates += stages.finish_footprints(tx)?;
     let scans = stages.state.footprints.take_directory_scans();
     report.footprint_directory_scans += scans;
+    let rebuilt = std::mem::take(&mut stages.state.rebuilt_directory);
+    if let Some(summary) = &mut stages.attempt.work {
+        summary.global_scans += scans + u64::from(rebuilt);
+    }
     if stages.attempt.canonical() {
         schema.record_directory_scans(scans);
     }

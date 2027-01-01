@@ -62,6 +62,7 @@ pub struct DerivedState {
     /// Whether rows that keyed children emitted may outlive the graph that
     /// knew them, until a settlement compares both.
     pub(crate) unowned_rows: bool,
+    pub(crate) rebuilt_directory: bool,
     /// Targets declared, forgotten or settled since the last capture.
     pub(crate) changed_targets: TargetSet,
     /// Only unpublished answers and gesture frames owe a callback debit.
@@ -95,6 +96,7 @@ impl DerivedState {
             backing: None,
             settled_head: None,
             unowned_rows: false,
+            rebuilt_directory: false,
             changed_targets: Default::default(),
             costs: None,
             departed: Vec::new(),
@@ -109,6 +111,7 @@ impl DerivedState {
     /// state of the head survives.
     pub(crate) fn rebuilt(schema: &Schema, rows: &RowSpace) -> Result<Self, Error> {
         let mut state = Self::fresh(schema, rows)?;
+        state.rebuilt_directory = true;
         for target in targets_of(schema, rows)? {
             state.unowned_rows |= schema.numbered(target.0)?.has_children();
             state.declare(schema, rows, target, None)?;
@@ -258,8 +261,9 @@ impl DerivedState {
         let child_input = child.clone();
         let bound: Bound = Arc::new(move |reads, roots, parent| {
             let fault = |key| deferred_fault(&deferred, &schema, key);
+            let mut pair_checks = 0;
             let reader = DerivedReads::new(
-                (&mut *reads, &pages),
+                (&mut *reads, &pages, &mut pair_checks),
                 source,
                 parent,
                 (entity, producer.output),
@@ -283,6 +287,7 @@ impl DerivedState {
             } else {
                 reader.evaluate(&producer, spec)?
             };
+            probes.pair_checks = pair_checks;
             Ok((value, probes))
         });
         let compute = bound.clone();

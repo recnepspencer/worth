@@ -71,6 +71,7 @@ impl SettlementCounts {
 type Selection = (u32, Option<EntityId>);
 #[derive(Default)]
 pub(super) struct Counters {
+    transaction_work: AtomicBool,
     shared: Mutex<BTreeMap<&'static str, (u64, u64)>>,
     entries: Mutex<BTreeMap<Selection, SettlementCounts>>,
     run: OnceLock<u64>,
@@ -198,6 +199,15 @@ impl Schema {
 
     pub(crate) fn stats_unavailable(&self) {
         self.1.failed.store(true, Ordering::Relaxed);
+    }
+
+    /// Subscribe before opening a transaction to include work in its operator event.
+    pub fn observe_transaction_work(&self) {
+        self.1.transaction_work.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn observing_work(&self) -> bool {
+        self.1.transaction_work.load(Ordering::Acquire)
     }
 
     pub(crate) fn tracing_settlement(&self) -> bool {

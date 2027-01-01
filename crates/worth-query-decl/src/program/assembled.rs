@@ -46,6 +46,7 @@ pub struct ProgramDecl {
     relations: Vec<RelationDecl>,
     indexes: Vec<IndexDecl>,
     abilities: Rights,
+    producer_refs: super::references::ProducerRefs,
     produced: BTreeMap<&'static str, FieldPolicy>,
 }
 
@@ -83,6 +84,24 @@ impl ProgramDecl {
     pub fn reference_fields(&self, name: &str) -> Option<&[(worth_id::TableId, usize)]> {
         self.expressions.references.get(name).map(Vec::as_slice)
     }
+    /// The single authority check for a branch field endpoint. Both images
+    /// participate in Home reference tracking, even on a partial edit.
+    pub fn reference_check(
+        &self,
+        slot: (&'static str, usize),
+        home: bool,
+        link: bool,
+        written: bool,
+        after: bool,
+    ) -> crate::kernel::ReferenceCheck {
+        crate::kernel::reference_check(
+            home,
+            link,
+            self.producer_refs.contains(&slot),
+            written,
+            after,
+        )
+    }
     /// Gate names are local to their branch policy.
     pub fn gate(
         &self,
@@ -102,7 +121,7 @@ impl ProgramDecl {
         super::pairs::check(&catalog)?;
         check_classes(&catalog)?;
         super::assemble::check_topological_ranks(&catalog)?;
-        super::references::check(&catalog)?;
+        let producer_refs = super::references::check(&catalog)?;
         super::outputs::check(&catalog)?;
         super::cohorts::check(&catalog)?;
         let mut expressions = Expressions::default();
@@ -182,6 +201,7 @@ impl ProgramDecl {
             expressions,
             indexes,
             abilities,
+            producer_refs,
             produced,
         })
     }

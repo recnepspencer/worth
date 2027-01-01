@@ -1,7 +1,7 @@
-//! A reader may name a stud of another frame. That frame's partition never
+//! A blind reader may name a stud of another frame in its footprint. That frame's partition never
 //! publishes to the reader, so whether the stud stands there changes neither
 //! the reader's schedule nor what a reviewer denied that frame sees. A
-//! tracer asking that stud's name learns it holds none, and nothing of the
+//! tracer asking that stud's name is refused and learns nothing of the
 //! stud's own edges, so no move of the stud wakes it. A merge reviewed by
 //! someone denied a frame settles the stages they see as if that frame's
 //! layout had not changed.
@@ -29,6 +29,10 @@ fn review(standing: bool) -> String {
     let (reader, first) = (w.members[1], w.members[0]);
     w.s.act(Build {
         ops: worth_query_decl::BoundedVec::new(vec![
+            FrameOp::SetBlind {
+                member: reader,
+                blind: true,
+            },
             FrameOp::SetHost {
                 member: reader,
                 host: Some(foreign),
@@ -93,7 +97,13 @@ fn a_reader_naming_a_foreign_stud_still_waits_for_its_own_frame() {
             .unwrap();
         let other = out.members[0];
         let foreign = w.stud("f");
-        w.edit(&[(1, Edit::Host(Some(foreign)))]).unwrap();
+        // A direct existence read would silently discount the other frame.
+        let before = w.s.pin().unwrap().commit();
+        let err = w.edit(&[(1, Edit::Host(Some(foreign)))]).err().unwrap();
+        crate::suite::fixture::assert_outside_class(&err);
+        assert_eq!(w.s.pin().unwrap().commit(), before);
+        w.edit(&[(1, Edit::Blind(true)), (1, Edit::Host(Some(foreign)))])
+            .unwrap();
         if !standing {
             w.s.act(Build {
                 ops: worth_query_decl::BoundedVec::new(vec![FrameOp::SetPlan {
@@ -187,9 +197,10 @@ fn told_by_name(named: bool) -> Vec<String> {
     let foreign = w.stud("f");
     w.edit(&[(1, Edit::Blind(true))]).unwrap();
     if named {
-        w.edit(&[(1, Edit::Host(Some(foreign)))]).unwrap();
+        let err = w.edit(&[(1, Edit::Host(Some(foreign)))]).err().unwrap();
+        crate::suite::fixture::assert_outside_class(&err);
         let pin = w.s.pin().unwrap();
-        assert_eq!(pin.output::<Trace>(w.members[1]).unwrap(), Some(0));
+        assert_eq!(pin.output::<Trace>(w.members[1]).unwrap(), Some(2));
     }
     let deny = Grant::deny(
         worth_query_host::grant_named(b"reader frame"),

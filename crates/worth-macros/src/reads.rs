@@ -24,7 +24,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 
 #[derive(Default)]
 pub(crate) struct Permissions {
-    pub(crate) settled: bool,
+    pub(crate) subject: Option<syn::Path>,
     witnessed: bool,
     fields: Vec<TokenStream>,
     includes: Vec<syn::Path>,
@@ -118,7 +118,18 @@ impl Permissions {
             11 => quote!(Departing),
             _ => quote!(Field),
         };
-        let settled = self.settled;
+        let settled = self.subject.is_some();
+        if let Some(subject) = &self.subject {
+            let l = quote!(::worth_query_decl::lowering);
+            self.checks.extend(quote! {
+                const _: () = {
+                    let subject = <<#subject as #l::WorthSubject>::Input as #l::WorthEntity>::ENTITY;
+                    let input = <#row as #l::WorthEntity>::ENTITY;
+                    ::core::assert!(subject.shares_disclosure_class(&input),
+                        "settled field outside disclosure class: declare a linked public projection");
+                };
+            });
+        }
         let evaluates = kind == 1;
         self.push(
             quote!(#row,#kind,<#row as ::worth_query_decl::lowering::GroupField<{#field.position()}>>::Marker),

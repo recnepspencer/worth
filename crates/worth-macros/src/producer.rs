@@ -82,7 +82,7 @@ pub(crate) fn derive(input: DeriveInput, mode: Mode) -> Result<TokenStream> {
         ),
     };
     let mut set = crate::reads::Permissions::default();
-    set.settled = subject.is_some();
+    set.subject = subject.clone();
     if question.is_some()
         && let Some(entry) = attrs.take("reads")?
     {

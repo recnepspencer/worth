@@ -137,10 +137,13 @@ pub struct RateCard {
     pub rate: i64,
 }
 
+#[worth_query_decl::settle_inputs(reads(RateCard::RATE))]
+pub struct RateInput;
+
 /// A panel's price from a rate card: it reads another entity's rows, whose
 /// scope its output, disclosed with the panel, would not carry.
 #[derive(WorthProducer)]
-#[worth(name = "sheet.list_price", subject = Panel, output = i64, reads(Panel::WIDTH, RateCard::RATE))]
+#[worth(name = "sheet.list_price", subject = Panel, output = i64, reads(Panel::WIDTH), includes(RateInput))]
 pub struct ListPrice;
 
 worth_program! {

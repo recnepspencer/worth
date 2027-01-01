@@ -133,6 +133,9 @@ impl Diagnostics {
     }
 
     /// Every transaction published from now on, until the feed is dropped.
+    /// Subscribe before the edit, then match the event to the publication receipt
+    /// by commit ID. The event's optional `work` includes hidden rows and producers.
+    /// Keep it with the operator, outside every session and disclosed response.
     pub fn subscribe_transactions(&self) -> Result<TransactionFeed, Error> {
         let core = self
             .home

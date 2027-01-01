@@ -37,8 +37,7 @@ impl Adjacency for Tracked<'_, '_, '_> {
             .map(|_| ())
     }
 
-    /// An entity outside the subject's co-disclosure class reads as absent,
-    /// so the walk never enters it, and never reads past it.
+    /// A live foreign endpoint invalidates the whole walk.
     fn admits(&mut self, entity: EntityId) -> Result<bool, ProducerStop> {
         self.0.exists(entity)
     }

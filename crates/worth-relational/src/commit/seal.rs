@@ -19,9 +19,16 @@ use crate::derived::{DerivedReport, Target};
 use crate::git::{BranchRef, Snapshot};
 use crate::lifecycle::Holder;
 use crate::naming::settle_postures;
-use crate::rows::{ReadSet, RowKey};
+use crate::rows::{directory_key, Edge, LoggedWrite, ReadSet, RowKey, AUTHORED};
 use crate::schema::Schema;
 use crate::Error;
+
+impl Prepared {
+    /// Raw work is for the operator transaction feed only.
+    pub fn work(&self) -> Option<&Arc<crate::CommitWork>> {
+        self.summary.as_ref()
+    }
+}
 
 /// A sealed commit waiting for the fence.
 pub struct Prepared {
@@ -46,6 +53,7 @@ pub struct Prepared {
     pub(crate) adopts: Option<(BranchId, CommitId)>,
     /// What settling derived outputs did.
     pub(crate) derived: DerivedReport,
+    summary: Option<Arc<crate::CommitWork>>,
     /// The stages sealing ran, in order.
     pub(crate) stages: Vec<CommitStage>,
     /// Index predicates the action ran, and the schema to re-run them under.
@@ -250,6 +258,19 @@ pub(crate) fn seal(
     tx.check_frozen(&writes)?;
     tx.retain_references(blobs, &writes, &home)?;
     let gesture = tx.gesture_evidence(settled.as_ref())?;
+    let mut settled = settled;
+    let summary = settled
+        .as_mut()
+        .map_or_else(
+            || tx.schema.observing_work().then(Box::default),
+            |s| s.attempt.work.take(),
+        )
+        .map(|mut summary| {
+            summary.global_scans += tx.rows.reads().table_scans;
+            summary.rows_read += tx.rows.reads().scanned_rows;
+            summary.writes(&tx, &writes);
+            Arc::from(summary)
+        });
     let (state, report, settled, materialized) = match settled {
         Some(result) => {
             result.attempt.keep();
@@ -376,6 +397,7 @@ pub(crate) fn seal(
         grant_reads: tx.grant_reads,
         adopts: tx.advancing.adopts,
         derived: report,
+        summary,
         stages,
         probes: (tx.probes.take(), tx.schema.clone()),
         settled,
@@ -399,4 +421,36 @@ pub(super) fn store_blob(
         id.to_bytes(),
         usize_to_u64(bytes.len()),
     ))
+}
+
+impl crate::CommitWork {
+    fn writes(&mut self, tx: &Tx, writes: &[LoggedWrite]) {
+        let schema = &tx.schema;
+        let (mut authored, mut derived) = (BTreeSet::new(), BTreeSet::new());
+        for write in writes.iter().filter(|w| !w.restamped) {
+            let key = write.key;
+            let id = key.entity();
+            if key.bundled() || key == directory_key(id) {
+                if schema.emitted(id.table()) || (key.bundled() && schema.produces(key.aspect())) {
+                    derived.insert(id);
+                } else if write.phase == AUTHORED {
+                    authored.insert(id);
+                }
+            } else if let Some(edge) = Edge::from_out_row(&key)
+                && write.phase == AUTHORED
+                && tx.edges.get(&key) == Some(&super::tx_graph::EdgeOrigin::Authored)
+                && !schema
+                    .classes()
+                    .child(id.table())
+                    .is_some_and(|c| c.via == edge.kind)
+                && let Ok(link) = schema.relation(edge.kind)
+                && link.linked_field().is_none()
+                && (!link.symmetric() || edge.from <= edge.to)
+            {
+                self.authored_writes += 1;
+            }
+        }
+        self.authored_writes += usize_to_u64(authored.len());
+        self.derived_rows_changed = usize_to_u64(derived.len());
+    }
 }

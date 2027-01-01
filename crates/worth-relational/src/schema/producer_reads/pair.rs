@@ -12,6 +12,11 @@ use crate::schema::ProducerDefect;
 use crate::schema::{IndexQuery, LinkedInput, PairInputs};
 
 impl DerivedReads<'_, '_> {
+    /// Count a decision callback separately from partner search and detail work.
+    pub fn record_pair_check(&mut self) {
+        *self.pair_checks += 1;
+    }
+
     fn pair_inputs(&mut self) -> Result<Arc<PairInputs>, ProducerStop> {
         let producer = self.schema.producer(self.output);
         match producer.and_then(|(_, decl)| decl.pairs.clone()) {

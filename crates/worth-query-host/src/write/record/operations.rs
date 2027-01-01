@@ -136,26 +136,46 @@ impl crate::write::EditStageCore<'_> {
     /// The reads stay in the attempt if the action catches a refusal.
     pub(in crate::write) fn prepare_references(
         &mut self,
+        layout: &worth_query_settle::EntityLayout,
+        written: worth_query_settle::Written,
         before: &[Option<worth_value::Value>],
         after: &[Option<worth_value::Value>],
     ) -> Result<HomeReferences, Error> {
-        let lowered = &self.core.lowered;
-        let homes =
-            |row: &[Option<worth_value::Value>]| -> std::collections::BTreeSet<worth_id::EntityId> {
-                row.iter()
-                    .flatten()
-                    .filter_map(|value| {
-                        if let worth_value::Value::Entity(target) = value
-                            && lowered.is_home_entity(target.table())
-                        {
-                            Some(*target)
-                        } else {
-                            None
-                        }
-                    })
-                    .collect()
-            };
-        let (before, after) = (homes(before), homes(after));
+        use worth_query_decl::lowering::ReferenceCheck;
+
+        let mut check_image = |row: &[Option<worth_value::Value>], new_image| {
+            let mut records = std::collections::BTreeSet::new();
+            for (index, (field, value)) in layout.fields().iter().zip(row).enumerate() {
+                // Assembly excluded opaque weak inputs. A scalar slot must
+                // still contain an endpoint or be empty, never encoded bytes.
+                if field.shape().kind() != worth_value::ValueKind::Entity {
+                    continue;
+                }
+                let Some(value) = value else { continue };
+                let worth_value::Value::Entity(target) = value else {
+                    return Err(Error::unsupported(
+                        layout.name(),
+                        "invalid entity reference",
+                    ));
+                };
+                match self.core.program.reference_check(
+                    (layout.name(), index),
+                    self.core.lowered.is_home_entity(target.table()),
+                    field.linked_relation().is_some(),
+                    written.contains(index),
+                    new_image,
+                ) {
+                    ReferenceCheck::Home => {
+                        records.insert(*target);
+                    }
+                    ReferenceCheck::Branch => self.visible(*target)?,
+                    ReferenceCheck::None => {}
+                }
+            }
+            Ok::<_, Error>(records)
+        };
+        let before = check_image(before, false)?;
+        let after = check_image(after, true)?;
         for target in after.difference(&before) {
             self.tx.require_record(*target)?;
         }

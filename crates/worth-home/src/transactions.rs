@@ -44,6 +44,9 @@ pub struct TransactionEvent {
     pub actor: Option<EntityId>,
     /// The WAL position; `0` when nothing was written.
     pub lsn: u64,
+    /// Raw work of the sealed submission, including undisclosed causes.
+    /// Unavailable for ref-only movements and attempts begun before subscription.
+    pub work: Option<std::sync::Arc<worth_relational::CommitWork>>,
 }
 
 impl TransactionEvent {
@@ -70,6 +73,7 @@ impl TransactionEvent {
             actor,
             commit: None,
             lsn: 0,
+            work: None,
         })
     }
 }
@@ -83,6 +87,7 @@ impl Home {
             .published
             .read()
             .map_err(|_| crate::Error::Poisoned)?;
+        self.shared.schema.observe_transaction_work();
         Ok(self.shared.transactions.cursor())
     }
 }

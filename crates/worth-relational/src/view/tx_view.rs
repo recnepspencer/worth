@@ -229,6 +229,7 @@ impl Tx {
             .scan_committed(&directory_range(table), |key, cell| {
                 placed.push(DirectoryRow::decode(cell).map(|at| (key.entity(), at)));
             })?;
+        self.rows.note_table_scan(placed.len());
         let placed = placed.into_iter().collect::<Result<Vec<_>, _>>()?;
         let clusters: BTreeSet<_> = placed.iter().map(|(_, at)| at.cluster).collect();
         for cluster in clusters {

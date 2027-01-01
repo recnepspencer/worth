@@ -352,12 +352,14 @@ impl DerivedReads<'_, '_> {
         {
             return Err(self.out_of_order());
         }
-        let disclosed = self.subject_discloser()? == Some(owner);
+        if self.subject_discloser()? != Some(owner) {
+            return Err(self.defect(ProducerDefect::OutsideClass));
+        }
         let Some(probe) = self.probe.as_mut() else {
             return Err(self.out_of_order());
         };
         // No rank precedes the first, so its own stage shows it nothing.
-        let (true, Some(limit)) = (disclosed, limit) else {
+        let Some(limit) = limit else {
             return Ok(());
         };
         match probe(Some(owner), aspect, query, limit, rows) {
