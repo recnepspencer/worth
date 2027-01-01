@@ -6,7 +6,7 @@ use worth_query_decl::{Answer, BoundedVec, EntityRef, Label, SpatialBox, Timesta
 use worth_query_host::{Home, Run, SnapshotRead};
 use worth_query_open::{ManualClock, RamDisk};
 use worth_query_ops::{
-    CancellationSource, CheckVerdict, OpsHome, OpsReadExt, PinnedSnapshotOpsExt, Reduced,
+    CancellationSource, CheckVerdict, OpsHome, OpsReadExt, PinnedSnapshotOpsExt, Whole,
 };
 
 fn open(disk: &RamDisk) -> Result<Home<FundProgram>> {
@@ -284,10 +284,10 @@ fn diamond_and_equal_fx_bands_cut_off_after_reopen() -> Result {
             .run(|job| job.fold::<LookThroughExposure>(root))
             .map(|x| x.0)
     };
-    assert!(matches!(fold(&s)?,Reduced::Complete(x) if x.total()==Some((5,1000))));
+    assert!(matches!(fold(&s)?,Whole::Known(x) if x.total()==Some((5,1000))));
     assert!(matches!(
         fold(&user(&h, "viewer", false)?)?,
-        Reduced::Undisclosed
+        Whole::Undisclosed
     ));
     let ask = |h: &Home<FundProgram>, s: &User| -> Result<[u64; 3]> {
         let pin = s.pin()?;

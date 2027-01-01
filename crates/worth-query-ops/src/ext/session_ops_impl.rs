@@ -5,7 +5,7 @@ use worth_home::ReleaseFence;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::lowering::{
     Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, Observed, ObservedChannelDecl,
-    ProgramScope, ReaderFold, Record, Reduced, ReleasedFold, WorthEntity, WorthFold, WorthIndex,
+    ProgramScope, ReaderFold, Record, ReleasedFold, Whole, WorthEntity, WorthFold, WorthIndex,
     WorthObservedChannel, WorthRecord, WorthSettledRow,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
@@ -251,7 +251,7 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
     fn live_fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<LiveFold<Reduced<F::Summary>>, Error>
+    ) -> Result<LiveFold<Whole<F::Summary>>, Error>
     where
         P: Declares<Fold, F>,
     {

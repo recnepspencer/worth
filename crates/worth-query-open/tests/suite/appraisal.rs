@@ -5,7 +5,7 @@ mod reuse;
 use super::fixture::{
     answered, clock, config_at, grant, principal, EDITED_ELSEWHERE, HOME, OWNER, SCOPE, VIEWER,
 };
-use worth_query_decl::lowering::{FoldLaw, Reduced};
+use worth_query_decl::lowering::{FoldLaw, Whole};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, EvidenceRef, ExactSum, RebacPolicy, SpatialBox,
     Timestamp, WorthEntity, WorthFold, WorthIndex, WorthQuery,
@@ -384,7 +384,7 @@ fn installed(bank: HomeBuilder<Bank>) -> HomeBuilder<Bank> {
         })
         .bind_recipe::<District>(|c, lot| {
             let adjoining = c.fold::<Adjoining>(*lot)?;
-            Ok(u64::from(adjoining == Reduced::Complete(ExactSum::of(1))))
+            Ok(u64::from(adjoining == Whole::Known(ExactSum::of(1))))
         })
         .bind_recipe::<Filed>(|c, _| {
             Ok(c.query_with(Filings, worth_query_host::QueryOptions::All)?

@@ -8,7 +8,7 @@ use std::marker::PhantomData;
 
 use crate::{ColumnReader, ColumnWriter, Error, TypeFingerprint, WorthBinaryValue};
 pub use fold::{FoldDisclosure, FoldLaw, FoldMode, FoldTypes};
-pub use reduced::Reduced;
+pub use reduced::Whole;
 
 /// An ordered monoid. Combining adjacent runs must be total and associative,
 /// with `empty()` a two-sided identity. Commutativity is not required.

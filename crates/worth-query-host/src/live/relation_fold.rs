@@ -2,7 +2,7 @@
 //! A failed computation leaves the movement owed for a later poll.
 use super::{Changes, Frame};
 use crate::{Error, PinnedSnapshot, Session, Work};
-use worth_query_decl::lowering::{Declares, Fold, Reduced, WorthFold};
+use worth_query_decl::lowering::{Declares, Fold, Whole, WorthFold};
 use worth_query_decl::{
     lowering::FoldMode, lowering::FoldSubject, lowering::ReaderFold, lowering::ReleasedFold,
     EntityRef,
@@ -23,7 +23,7 @@ impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     pub(crate) fn live_fold_inner<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<LiveFold<Reduced<F::Summary>>, Error>
+    ) -> Result<LiveFold<Whole<F::Summary>>, Error>
     where
         P: Declares<Fold, F>,
     {

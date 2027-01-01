@@ -185,6 +185,24 @@ fn same_direct(
                     return Ok(false);
                 }
             }
+            Read::Witness {
+                subject,
+                table,
+                selected,
+            } => {
+                if (*selected && old.commit() != new.commit())
+                    || !new.same_answers(old, *subject, *table)?
+                {
+                    return Ok(false);
+                }
+            }
+            Read::Group {
+                aspect, owner, key, ..
+            } => {
+                if !new.same_group(old, *aspect, *owner, key)? {
+                    return Ok(false);
+                }
+            }
             Read::Row { row, aspects } => {
                 let keys = columns.rows.entry(*row).or_default();
                 if !columns::include(lowered, row.table(), aspects, keys) {

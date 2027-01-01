@@ -16,9 +16,11 @@ const READS: SchemaAspectId = SchemaAspectId::new(28);
 type Ran = Arc<Mutex<BTreeSet<(EntityId, SchemaAspectId)>>>;
 
 fn vector() -> Vec<Vec<u64>> {
-    let model = MODEL.replace("\r\n", "\n");
-    let start = model.find("def rangeReplacementVector").unwrap();
-    let body = model[start..].split("\n\n").next().unwrap();
+    let start = MODEL.find("def rangeReplacementVector").unwrap();
+    let body: String = MODEL[start..]
+        .lines()
+        .take_while(|line| !line.is_empty())
+        .collect();
     let body = body.split(":=").nth(1).unwrap().trim();
     let inner = body.strip_prefix('[').unwrap().strip_suffix(']').unwrap();
     let lists = inner.split('[').skip(1);

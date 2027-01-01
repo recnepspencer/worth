@@ -1,7 +1,7 @@
 //! A warehouse's reorder signal stays public to clerks. Cost never does.
 use crate::suite::fixture::{budget, config, entrant, principal, OWNER, VIEWER};
 use crate::suite::one_job::{runs, AskOnce};
-use worth_query_decl::lowering::{encode_column, Reduced};
+use worth_query_decl::lowering::{encode_column, Whole};
 use worth_query_decl::ReductionLeaf;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ExactSum, RebacPolicy, WorthBinaryValue,
@@ -138,7 +138,7 @@ pub struct Decision {
 #[derive(WorthProducer)]
 #[worth(name="stock.expensive",subject=Warehouse,reductions(ReceiptCost),output=bool)]
 pub struct Expensive;
-type Cost = Reduced<ExactSum<i64>>;
+type Cost = Whole<ExactSum<i64>>;
 #[derive(worth_query_decl::WorthRecipe)]
 #[worth(name="stock.cost",question=EntityRef<Warehouse>,reads(Warehouse::REORDER),memo(Warehouse::REORDER),reductions(StockValue),output=Cost)]
 pub struct CostReading;
@@ -429,7 +429,7 @@ fn moves_deletes_and_tied_posts_are_deterministic_after_merge_and_reopen() -> Re
             let deleted = insert(&s, owner, 91, i64::MAX)?;
             assert_eq!(
                 s.pin()?.reduction::<OnHand>(&at)?,
-                Reduced::Complete(ExactSum::of(i64::MIN).combine(&ExactSum::of(i64::MAX)))
+                Whole::Known(ExactSum::of(i64::MIN).combine(&ExactSum::of(i64::MAX)))
             );
             s.act(Run::fresh(Post {
                 ops: worth_query_decl::BoundedVec::new(vec![
@@ -444,13 +444,13 @@ fn moves_deletes_and_tied_posts_are_deterministic_after_merge_and_reopen() -> Re
             .executed()?;
             assert_eq!(
                 s.pin()?.reduction::<OnHand>(&at)?,
-                Reduced::Complete(ExactSum::empty())
+                Whole::Known(ExactSum::empty())
             );
             assert_eq!(
                 s.pin()?.reduction::<OnHand>(
                     &worth_query_decl::lowering::GroupRef::<ByBin>::new(owner, (8,))
                 )?,
-                Reduced::Complete(ExactSum::of(i64::MIN))
+                Whole::Known(ExactSum::of(i64::MIN))
             );
             let branches = s.branches();
             let side = branches.create("side")?;
@@ -470,11 +470,11 @@ fn moves_deletes_and_tied_posts_are_deterministic_after_merge_and_reopen() -> Re
                 let pin = s.pin()?;
                 assert_eq!(
                     pin.reduction::<Last>(&at)?,
-                    Reduced::Complete(Latest(Some(if a.id() > b.id() { 4 } else { 5 })))
+                    Whole::Known(Latest(Some(if a.id() > b.id() { 4 } else { 5 })))
                 );
                 assert_eq!(
                     pin.reduction::<OnHand>(&at)?,
-                    Reduced::Complete(
+                    Whole::Known(
                         ExactSum::of(4)
                             .combine(&ExactSum::of(5))
                             .combine(&ExactSum::of(-1))

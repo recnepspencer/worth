@@ -923,8 +923,8 @@ addresses intact.
   combines adjacent runs in this order. Opening a home checks the summary
   laws on the declaration's samples. Before a range lookup, the view checks
   the owner at both placements and every input field under current rights.
-  Missing authority yields `Reduced::Undisclosed` without observing group
-  membership. A visible empty key yields `Reduced::Complete(S::empty())`.
+  Missing authority yields `Whole::Undisclosed` without observing group
+  membership. A visible empty key yields `Whole::Known(S::empty())`.
   Required producers consume complete summaries in settlement order and
   their outputs inherit the policies of all declared leaves. A retained
   head can survive repricing and bucket edits on its forward line.

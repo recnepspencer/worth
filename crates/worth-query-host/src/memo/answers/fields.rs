@@ -136,7 +136,7 @@ impl super::ConfinedCore<'_> {
     pub(in crate::read) fn reduction<R: WorthReduction>(
         &self,
         at: &GroupRef<R::Group>,
-    ) -> Result<worth_value::Reduced<R::Summary>, Error> {
+    ) -> Result<worth_value::Whole<R::Summary>, Error> {
         use worth_relational::{FieldSelection, RecordedRead};
         self.call.read(|| {
             let decl = worth_query_decl::lowering::ReductionDecl::of::<R>();
@@ -162,7 +162,19 @@ impl super::ConfinedCore<'_> {
                 },
             );
             let result = self.snapshot.reduction::<R>(at)?;
-            if matches!(&result, worth_value::Reduced::Complete(_)) {
+            if !decl.co_disclosed() {
+                let (_, aspect) = pin.core.reduction_slot::<R>()?;
+                let values = worth_query_decl::lowering::GroupKey::values(at.key())?;
+                self.call.evidence.borrow_mut().observe(
+                    pin,
+                    RecordedRead::Group {
+                        table: decl.row.table(),
+                        aspect,
+                        owner,
+                        key: worth_value::encode_column(&values)?.into_vec(),
+                    },
+                );
+            } else if matches!(&result, worth_value::Whole::Known(_)) {
                 let table = decl.row.table();
                 let layout = pin.core.lowered.layout(table)?;
                 let columns = std::iter::once(&decl.via)

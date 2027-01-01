@@ -180,11 +180,11 @@ fn group_pin_observes_a_deleted_older_edge_and_revocation() {
             }
             "release" => {
                 answer = match reading.take().unwrap() {
-                    Ok(worth_value::Reduced::Complete(value)) => {
+                    Ok(worth_value::Whole::Known(value)) => {
                         let (n, sum) = value.total().unwrap();
                         ("ok", i64::try_from(n).unwrap(), i64::try_from(sum).unwrap())
                     }
-                    Ok(worth_value::Reduced::Undisclosed) => ("missing", 0, 0),
+                    Ok(worth_value::Whole::Undisclosed) => ("missing", 0, 0),
                     Err(Error::SnapshotStale(_)) => ("stale", 0, 0),
                     other => panic!("unexpected result {other:?}"),
                 }

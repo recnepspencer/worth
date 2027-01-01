@@ -12,6 +12,84 @@ use super::fixture::{
 };
 
 #[test]
+fn batch_projects_visible_fields_without_revealing_hidden_values() {
+    use super::fixture::Part;
+    use worth_query_decl::WorthProjection;
+    use worth_query_ops::OpsReadExt;
+    #[derive(WorthProjection, Debug)]
+    #[worth(of = Part)]
+    struct Offered {
+        x: i64,
+        cost: Disclosed<i64>,
+        y: i64,
+    }
+    #[derive(WorthProjection, Debug)]
+    #[worth(of = Part)]
+    struct Required {
+        cost: i64,
+    }
+    let (home, editor) = editor_home();
+    let (part, _) = editor
+        .act(Run::fresh(InsertPart {
+            scope: None,
+            name: text("bracket"),
+            x: 3,
+            y: 4,
+        }))
+        .and_then(Acted::executed)
+        .unwrap();
+    let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
+    let batch = || {
+        let pin = viewer.pin().unwrap();
+        let rows = pin.project_many::<Offered>(&[part]).unwrap();
+        let [(id, row)] = rows.as_slice() else {
+            panic!("missing row")
+        };
+        assert_eq!(
+            (*id, row.x, &row.cost, row.y),
+            (part, 3, &Disclosed::Withheld, 4)
+        );
+        assert_eq!(
+            pin.project_many::<Required>(&[part])
+                .unwrap_err()
+                .withheld_field(),
+            Some("cost")
+        );
+        let mut bytes = id.id().to_le_bytes().to_vec();
+        bytes.extend(row.x.to_le_bytes());
+        match row.cost {
+            Disclosed::Withheld => bytes.push(0),
+            Disclosed::Absent => bytes.push(1),
+            Disclosed::Present(cost) => {
+                bytes.push(2);
+                bytes.extend(cost.to_le_bytes());
+            }
+        }
+        bytes.extend(row.y.to_le_bytes());
+        bytes
+    };
+    let before = batch();
+    editor
+        .act(Run::fresh(EditCad {
+            batch: CadOps {
+                ops: vec![CadOp::SetPartCost { part, cost: 47 }],
+            },
+        }))
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(
+        editor
+            .pin()
+            .unwrap()
+            .project::<Required>(part)
+            .unwrap()
+            .cost,
+        47
+    );
+    assert_eq!(before, batch());
+}
+
+#[test]
 fn sensitive_fields_are_withheld_from_a_plain_reader() {
     let (home, editor) = editor_home();
     let (bracket, _) = editor

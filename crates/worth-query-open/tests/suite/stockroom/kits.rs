@@ -4,7 +4,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
-use worth_query_decl::lowering::{FoldLaw, Reduced};
+use worth_query_decl::lowering::{FoldLaw, Whole};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, WorthAction,
     WorthBinaryValue, WorthEntity, WorthFold, WorthRelation, WorthSummary,
@@ -344,7 +344,7 @@ fn edit(s: &Session<Kits>, ops: impl Into<Vec<KitOp>>) -> KitOut {
         .unwrap()
         .0
 }
-fn mass(s: &Session<Kits>, root: EntityRef<Item>) -> Reduced<Grams> {
+fn mass(s: &Session<Kits>, root: EntityRef<Item>) -> Whole<Grams> {
     let pin = s.pin().unwrap();
     run(&pin, |w| w.fold::<Mass>(root))
 }
@@ -405,7 +405,7 @@ fn deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answe
         let before = worth_query_ops::OpsHome::new(&home).memo_stats().unwrap();
         assert_eq!(
             run(&pin, |w| writer.persist_fold::<Mass>(w, root)),
-            Reduced::Complete(Grams(31))
+            Whole::Known(Grams(31))
         );
         assert_eq!(
             worth_query_ops::OpsHome::new(&home)
@@ -433,7 +433,7 @@ fn deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answe
     let pin = session.pin().unwrap();
     let mut answers = vec![31];
     let mut refold = || {
-        let Reduced::Complete(Grams(total)) = mass(&session, root) else {
+        let Whole::Known(Grams(total)) = mass(&session, root) else {
             panic!()
         };
         answers.push(total);
@@ -470,7 +470,7 @@ fn deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answe
     let next = session.pin().unwrap();
     assert_eq!(
         run(&next, |w| w.fold::<Mass>(root)),
-        Reduced::Complete(Grams(31))
+        Whole::Known(Grams(31))
     );
     assert_eq!(
         worth_query_ops::OpsHome::new(&home)
@@ -539,7 +539,7 @@ fn hidden_targets_only_change_declared_answers_and_public_wakes() {
     );
     assert_eq!(
         run(&p, |w| shipping.poll(w.work())),
-        Frame::Reset(Reduced::Complete(Grams(7)))
+        Frame::Reset(Whole::Known(Grams(7)))
     );
     for count in [1_u32, 2] {
         let hidden = *edit(
@@ -558,14 +558,8 @@ fn hidden_targets_only_change_declared_answers_and_public_wakes() {
         .unwrap();
         let pin = reader.pin().unwrap();
         assert_eq!(pin.released_fold::<Policy>(hidden).unwrap(), None);
-        assert_eq!(
-            run(&pin, |w| w.fold::<Mass>(root)),
-            Reduced::Complete(Grams(7))
-        );
-        assert_eq!(
-            run(&pin, |w| w.fold::<Shipping>(root)),
-            Reduced::Undisclosed
-        );
+        assert_eq!(run(&pin, |w| w.fold::<Mass>(root)), Whole::Known(Grams(7)));
+        assert_eq!(run(&pin, |w| w.fold::<Shipping>(root)), Whole::Undisclosed);
         let expected = Word {
             own: 0,
             inherited: 8,
@@ -582,7 +576,7 @@ fn hidden_targets_only_change_declared_answers_and_public_wakes() {
         assert_eq!(
             run(&pin, |w| shipping.poll(w.work())),
             if count == 1 {
-                Frame::Delta(Reduced::Undisclosed)
+                Frame::Delta(Whole::Undisclosed)
             } else {
                 Frame::Quiet
             }

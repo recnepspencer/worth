@@ -58,8 +58,8 @@ fn open(disk: &RamDisk) -> Result<Home<Calendar>, Error> {
 
 #[test]
 fn emitted_totals_follow_replacements_and_hide_other_classes() -> Result<(), Error> {
-    let pair = |result: worth_query_decl::lowering::Reduced<worth_query_decl::ExactSum<i64>>| {
-        let worth_query_decl::lowering::Reduced::Complete(s) = result else {
+    let pair = |result: worth_query_decl::lowering::Whole<worth_query_decl::ExactSum<i64>>| {
+        let worth_query_decl::lowering::Whole::Known(s) = result else {
             panic!("missing span")
         };
         s.total().unwrap()
@@ -126,7 +126,7 @@ fn emitted_totals_follow_replacements_and_hide_other_classes() -> Result<(), Err
                 &worth_query_decl::lowering::GroupRef::<Starts>::new(track, (1,)),
             )?;
             assert_eq!(pair(after), pair(remaining));
-            assert_eq!(hidden?, worth_query_decl::lowering::Reduced::Undisclosed);
+            assert_eq!(hidden?, worth_query_decl::lowering::Whole::Undisclosed);
             Ok(())
         };
     world(1)?;

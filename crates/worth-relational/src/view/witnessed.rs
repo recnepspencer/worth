@@ -5,7 +5,9 @@
 
 use std::collections::BTreeSet;
 
-use worth_id::EntityId;
+use crate::kernel::{current_answer_unique_and_disclosed, AnswerChoice};
+use std::sync::atomic::Ordering;
+use worth_id::{EntityId, TableId};
 
 use super::diff_scope::{cap_for, reached};
 use super::posture::relation_bound;
@@ -76,6 +78,91 @@ impl Schema {
 }
 
 impl ReadView {
+    /// Physical work for operators. Counts include undisclosed candidates.
+    pub fn lookup_work(&self) -> (u64, u64) {
+        (
+            self.witness_postings.load(Ordering::Relaxed),
+            self.table_scans.load(Ordering::Relaxed),
+        )
+    }
+
+    fn answer_postings(&self, subject: EntityId, table: TableId) -> Result<Vec<EntityId>, Error> {
+        let mut rows = Vec::new();
+        self.rows().scan(&settled_from(subject), |key, _| {
+            self.witness_postings.fetch_add(1, Ordering::Relaxed);
+            if key.item().table() == table {
+                rows.push(key.item());
+            }
+        })?;
+        Ok(rows)
+    }
+
+    /// Compare even an empty prefix. Incidental postings are harmless
+    /// over-invalidation, never permission to disclose the posted row.
+    pub fn same_answers(
+        &self,
+        old: &Self,
+        subject: EntityId,
+        table: TableId,
+    ) -> Result<bool, Error> {
+        let rows = self.answer_postings(subject, table)?;
+        if rows != old.answer_postings(subject, table)? {
+            return Ok(false);
+        }
+        for row in rows {
+            if self.stamp(row)? != old.stamp(row)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// A posting may name a mere operand. Require the typed subject and
+    /// immutable header, and let the host check every recorded witness.
+    /// Compare ask bases, never the last supply or restamp. Only the
+    /// unique newest disclosed ask will undergo a standing walk.
+    pub fn latest_answer<T, E: From<Error>>(
+        &self,
+        subject: EntityId,
+        table: TableId,
+        mut disclose: impl FnMut(EntityId) -> Result<Option<(worth_id::CommitId, T)>, E>,
+    ) -> Result<Option<(EntityId, T)>, E> {
+        let aspect = self
+            .schema
+            .answer_subject(table)
+            .ok_or(Error::Schema("expected answer table"))?;
+        let mut newest = 0;
+        let mut candidate = None;
+        for row in self.answer_postings(subject, table)? {
+            let Some((header, _)) = self.rows().witnessed_action(row)? else {
+                continue;
+            };
+            let typed = self.get(row, aspect)?.is_some_and(|r| {
+                matches!(r.field(0).and_then(|f| f.value()), Some(worth_value::Value::Entity(id)) if *id == subject)
+            });
+            let opened = if typed { disclose(row)? } else { None };
+            let rank = match &opened {
+                Some((basis, _)) => self.root.commit(*basis)?.generation.saturating_add(1),
+                None => 0,
+            };
+            match current_answer_unique_and_disclosed(
+                u128::from_le_bytes(subject.to_le_bytes()),
+                u128::from_le_bytes(header.to_le_bytes()),
+                opened.is_some(),
+                newest,
+                rank,
+            ) {
+                AnswerChoice::Skip => (),
+                AnswerChoice::Tie => candidate = None,
+                AnswerChoice::Judge => {
+                    newest = rank;
+                    candidate = opened.map(|(_, value)| (row, value));
+                }
+            }
+        }
+        Ok(candidate)
+    }
+
     /// This view as its commit read while it was the head. The fence of a
     /// later head hides a settled row whose witness has left since, so a
     /// diff could not name the row to a reader still holding it. It names

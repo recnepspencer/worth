@@ -55,7 +55,7 @@ impl IndexSet {
         Ok(((owner, key_bytes(&keys)?), amount))
     }
 
-    fn reduction_index(
+    pub(crate) fn reduction_index(
         &self,
         schema: &Schema,
         position: usize,

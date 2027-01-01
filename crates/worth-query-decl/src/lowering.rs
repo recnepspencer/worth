@@ -15,11 +15,11 @@ pub use crate::decl::{
     IdentifiableRelation, IndexDecl, IndexKind, JobRun, KeyDecl, KeyLife, Latest, LinkedInput,
     ManualCondition, MemoFootprint, NameField, NoKey, OneOfDecl, Openness, OrderDecl, Owned,
     OwnerDecl, ParamDecl, ParamOp, Permanent, PlatformRecord, ProducerDecl, ProducerRef,
-    QueryAuthority, QueryDecl, QueryParam, RankOrder, ReachDecl, Read, ReadableTarget, Reads,
-    RecordAccess, RecordDecl, RecordExpiry, RecordPlacement, RecordWriter, ReductionDecl,
-    RelationDecl, Reproducibility, Reviewed, RowScope, SharedDecl, SplitsWith, TopologicalRank,
-    Transition, UniqueDecl, WorthAbilities, WorthAction, WorthApprovalCase, WorthAspect,
-    WorthBranch, WorthEffect, WorthEntity, WorthIndex, WorthNamingScheme, WorthOwned,
+    ProjectionField, QueryAuthority, QueryDecl, QueryParam, RankOrder, ReachDecl, Read,
+    ReadableTarget, Reads, RecordAccess, RecordDecl, RecordExpiry, RecordPlacement, RecordWriter,
+    ReductionDecl, RelationDecl, Reproducibility, Reviewed, RowScope, SharedDecl, SplitsWith,
+    TopologicalRank, Transition, UniqueDecl, WorthAbilities, WorthAction, WorthApprovalCase,
+    WorthAspect, WorthBranch, WorthEffect, WorthEntity, WorthIndex, WorthNamingScheme, WorthOwned,
     WorthPrincipal, WorthProducer, WorthProjection, WorthQuery, WorthQuestion, WorthReach,
     WorthRecipe, WorthRecord, WorthRelation, WorthShared, WorthSubject, WritableField, Writes,
     WritesField,
@@ -85,8 +85,8 @@ pub use worth_value::{
     BlobRef, CanonicalF32, ColumnReader, ColumnWriter, DecodeBudget, DeleteRule,
     Error as ValueError, FoldDisclosure, FoldLaw, FoldMode, FoldTypes, Footprint, GraphLaw,
     KeyReader, KeyWriter, MergeLaw, OpaqueLayout, OrderedKey, PersistentNameId, RankedFootprint,
-    RawBytes, Reduced, References, SchemaDescriptor, SecretEnvelope, TypeFingerprint, Value,
-    ValueKind,
+    RawBytes, References, SchemaDescriptor, SecretEnvelope, TypeFingerprint, Value, ValueKind,
+    Whole,
 };
 
 /// The largest column value: a `WorthBinaryValue` whose minimum encoding exceeds it does not build.

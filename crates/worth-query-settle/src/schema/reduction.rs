@@ -24,13 +24,18 @@ impl ReductionRegistry for Registry {
             R::NAME,
             (ReductionDecl::of::<R>(), |aspect, sources| {
                 let decl = ReductionDecl::of::<R>();
-                Ok(ReductionPlan::new::<Source<R>>(
+                let plan = ReductionPlan::new::<Source<R>>(
                     aspect,
                     decl.group,
                     sources,
                     decl.keys.len(),
                     decl.order.len(),
-                ))
+                );
+                Ok(if decl.co_disclosed() {
+                    plan
+                } else {
+                    plan.by_reference(decl.owner.table())
+                })
             }),
         );
     }

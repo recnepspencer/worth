@@ -62,7 +62,7 @@ pub use live::{
 pub use query::{Cursor, QueryPage, Ranked};
 pub use read::{
     ChangeKind, Confined, DisplayQuestion, EdgeChange, JobEnd, JobStanding, JobTicket,
-    PinnedSnapshot, QueryOptions, ReviewedHead, RowChange, Shown, SnapshotRead, Standing, Walk,
+    PinnedSnapshot, QueryOptions, ReviewedHead, RowChange, Shown, SnapshotRead, Standing, StandingAnswer, Walk,
     WorldRead,
 };
 pub use session::{
@@ -94,7 +94,7 @@ pub use worth_home::{
 };
 pub use worth_id::{BranchId, CommitId, ErrorSpec as RefusalSpec, HomeId, RefusalKind, Stamp};
 pub use worth_merge::ApprovalDigest;
-pub use worth_query_decl::lowering::{ComponentRef, GroupRef, OrderedProbe, Reduced, SetProbe};
+pub use worth_query_decl::lowering::{ComponentRef, GroupRef, OrderedProbe, SetProbe, Whole};
 pub use worth_query_runtime::{
     CaseOutput, CursorRefusal, Demanded, Error, ErrorKind, FormulaFault, GateRefusal, Interruption,
     Violation,

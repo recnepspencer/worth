@@ -54,7 +54,7 @@ pub(super) fn pair(
             (bucket,),
         ))
         .unwrap();
-    let worth_query_decl::lowering::Reduced::Complete(sum) = result else {
+    let worth_query_decl::lowering::Whole::Known(sum) = result else {
         panic!("missing pocket")
     };
     sum.total().unwrap()
@@ -82,7 +82,7 @@ fn exact_signed_extremes_and_empty_groups() {
         ))
         .unwrap();
     assert!(
-        matches!(by_memo,worth_query_decl::lowering::Reduced::Complete(s) if s.total()==Some((4,0)))
+        matches!(by_memo,worth_query_decl::lowering::Whole::Known(s) if s.total()==Some((4,0)))
     );
     assert_eq!(pair(&before, owner, 0), (0, 0));
     assert_eq!(pair(&before, owner, 7), (4, 0));
@@ -202,7 +202,7 @@ fn same_scope_is_not_the_same_owner_and_revocation_reaches_cached_pins() {
                 id,
                 (7,)
             )),
-            Ok(worth_query_decl::lowering::Reduced::Undisclosed)
+            Ok(worth_query_decl::lowering::Whole::Undisclosed)
         ))
     };
     unavailable(other);
@@ -395,7 +395,7 @@ fn release_discards_a_computed_total_on_rewind_or_revocation() {
             owner,
             (7,)
         )),
-        Ok(worth_query_decl::lowering::Reduced::Undisclosed)
+        Ok(worth_query_decl::lowering::Whole::Undisclosed)
     ));
     assert!(clock.ran());
 }

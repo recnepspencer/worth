@@ -6,8 +6,8 @@ use std::num::NonZeroUsize;
 use worth_id::{EntityId, Stamp};
 use worth_query_decl::lowering::{
     disclosed_slot, AllOpen, BlobSlot, CheckVerdict, ComponentRef, Declares, Disclosed, Entity,
-    FieldRef, FieldType, Index, Naming, Producer, Query, Record, Reduced, Reduction, ReductionKey,
-    Relation, SettledProducer, SplitsWith, SubjectRef, WorthAspect, WorthCheck, WorthComponents,
+    FieldRef, FieldType, Index, Naming, Producer, Query, Record, Reduction, ReductionKey, Relation,
+    SettledProducer, SplitsWith, SubjectRef, Whole, WorthAspect, WorthCheck, WorthComponents,
     WorthEntity, WorthIndex, WorthNameDiscriminator, WorthQuery, WorthReduction, WorthRelation,
     WorthRow,
 };
@@ -205,7 +205,7 @@ pub trait SnapshotRead<P>: source::Source<P> {
     fn reduction<R: WorthReduction>(
         &self,
         at: impl ReductionKey<R::Group>,
-    ) -> Result<Reduced<R::Summary>, Error>
+    ) -> Result<Whole<R::Summary>, Error>
     where
         P: Declares<Reduction, R>,
     {

@@ -216,8 +216,8 @@ fn floor<T>(answer: Result<T, Error>) {
     }
 }
 
-fn sum(result: worth_query_decl::lowering::Reduced<worth_query_decl::ExactSum<i64>>) -> i128 {
-    let worth_query_decl::lowering::Reduced::Complete(s) = result else {
+fn sum(result: worth_query_decl::lowering::Whole<worth_query_decl::ExactSum<i64>>) -> i128 {
+    let worth_query_decl::lowering::Whole::Known(s) = result else {
         panic!("missing pocket")
     };
     s.total().unwrap().1

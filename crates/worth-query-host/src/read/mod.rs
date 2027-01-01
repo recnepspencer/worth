@@ -39,7 +39,9 @@ pub(crate) use answers::{
     capture_gesture, install_families, installed, question_stats, register_part_folds,
 };
 pub(crate) use answers::{column_of, inspect_answer, Asking, MemoWriter};
-pub use answers::{Confined, DisplayQuestion, JobEnd, JobStanding, JobTicket, Standing};
+pub use answers::{
+    Confined, DisplayQuestion, JobEnd, JobStanding, JobTicket, Standing, StandingAnswer,
+};
 pub(crate) use graph::NeighborBatch;
 pub use graph::Walk;
 pub(crate) use job::JobContext;

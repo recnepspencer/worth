@@ -2,7 +2,7 @@
 use super::kits::{Edit, Grams, Item, KitOp, Line, Mass};
 use crate::suite::fixture::{config, principal, OWNER};
 use crate::suite::one_job::{answered, SaveOnce};
-use worth_query_decl::lowering::Reduced;
+use worth_query_decl::lowering::Whole;
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy};
 use worth_query_host::SnapshotRead;
 use worth_query_host::{Acted, Run};
@@ -38,7 +38,7 @@ fn a_folded_question_matches_the_cold_diamond() {
             .bind_recipe::<KitQuote>(|c, id| Ok(answered(c.ask::<LandedCost>(id)?) * 2))
             .bind_recipe::<LandedCost>(|c, id| Ok(answered(c.ask::<FreightBand>(id)?) + 10))
             .bind_recipe::<FreightBand>(move |c, &id| {
-                let Reduced::Complete(Grams(grams)) = c.fold::<Mass>(id)? else {
+                let Whole::Known(Grams(grams)) = c.fold::<Mass>(id)? else {
                     return Err(worth_query_host::Error::not_found_entity(id.id()).into());
                 };
                 record.lock().unwrap().push(grams);
@@ -203,13 +203,13 @@ fn a_preview_job_combines_a_nested_fold_with_the_drafted_reduction() -> Result<(
     let home =
         worth_query_open::HomeBuilder::<Shipping>::new(RamMedia::new(&RamDisk::new()), config())
             .bind_recipe::<FreightBand>(|c, &id| {
-                let Reduced::Complete(Grams(grams)) = c.fold::<Mass>(id)? else {
+                let Whole::Known(Grams(grams)) = c.fold::<Mass>(id)? else {
                     return Err(worth_query_host::Error::not_found_entity(id.id()).into());
                 };
                 Ok(grams / 50)
             })
             .bind_recipe::<Stock>(|c, &id| {
-                let Reduced::Complete(total) = c.reduction::<OnHand>(
+                let Whole::Known(total) = c.reduction::<OnHand>(
                     &worth_query_decl::lowering::GroupRef::<ByBin>::new(id, (7,)),
                 )?
                 else {

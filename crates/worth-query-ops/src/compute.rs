@@ -8,7 +8,7 @@ use worth_exec::{
     CancellationSource, CancellationToken, ChargedBytes, ExecutionBudget, Work, WorkLedger,
 };
 use worth_query_decl::lowering::{
-    Contains, Declares, Entity, Fold, FoldSubject, Producer, ReaderFold, Reduced, WorthAnswer,
+    Contains, Declares, Entity, Fold, FoldSubject, Producer, ReaderFold, Whole, WorthAnswer,
     WorthFold, WorthPart, WorthRecipe,
 };
 use worth_query_decl::{Answer, EntityRef};
@@ -136,7 +136,7 @@ impl<P, S: RuntimeComputeOps<P>> JobContext<'_, P, S> {
     pub fn fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {
@@ -209,7 +209,7 @@ impl<P> MemoWriter<P> {
         &self,
         job: &JobContext<'_, P>,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {

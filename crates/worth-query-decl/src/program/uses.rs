@@ -287,6 +287,7 @@ pub(super) fn check_uses(
         if let crate::invariant::RuleInput::Nonnegative { index, owner } = rule.input()
             && (entity != index.row
                 || index.owner != &owner
+                || !index.co_disclosed()
                 || !index.signed
                 || !parts.reductions.contains(&index)
                 || index.leaf.iter().any(|&pos| {

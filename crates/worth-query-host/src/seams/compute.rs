@@ -6,8 +6,8 @@ use std::sync::Arc;
 use worth_exec::Work;
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
-    Declares, Entity, FamilyAnswer, Fold, FoldSubject, Naming, Producer, ReaderFold, Reduced,
-    ReleasedFold, WorthAnswer, WorthEntity, WorthFold, WorthNamingScheme, WorthRecipe, WorthRow,
+    Declares, Entity, FamilyAnswer, Fold, FoldSubject, Naming, Producer, ReaderFold, ReleasedFold,
+    Whole, WorthAnswer, WorthEntity, WorthFold, WorthNamingScheme, WorthRecipe, WorthRow,
 };
 use worth_query_decl::{Answer, EntityRef, NamedRef};
 use worth_query_runtime::{Core, DisclosureFingerprint, Error, RuntimeComputeOps, WalkRelation};
@@ -56,7 +56,7 @@ impl<P> RuntimeComputeOps<P> for PinnedSnapshot<P> {
         &self,
         work: &Work,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {
@@ -81,7 +81,7 @@ impl<P> RuntimeComputeOps<P> for PinnedSnapshot<P> {
         core: &Arc<Core>,
         work: &Work,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {
@@ -193,7 +193,7 @@ impl<P> RuntimeComputeOps<P> for WorldRead<'_, P> {
         &self,
         work: &Work,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {
@@ -220,7 +220,7 @@ impl<P> RuntimeComputeOps<P> for WorldRead<'_, P> {
         _core: &Arc<Core>,
         _work: &Work,
         _root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {

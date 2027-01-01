@@ -35,6 +35,13 @@ impl ReductionDecl {
         self.name
     }
 
+    /// Only the actual class reference gives the owner authority over all rows.
+    pub fn co_disclosed(&self) -> bool {
+        self.row
+            .disclosure_owner()
+            .is_some_and(|d| d.owner() == self.owner.name() && d.via() == usize::from(self.via))
+    }
+
     pub(crate) fn check(&self, entities: &[EntityDecl]) -> Result<(), Error> {
         let invalid = || {
             Error::invalid(
@@ -44,10 +51,13 @@ impl ReductionDecl {
         };
         if !entities.contains(self.row)
             || !entities.contains(self.owner)
-            || !self
-                .row
-                .disclosure_owner()
-                .is_some_and(|d| d.owner() == self.owner.name() && d.via() == usize::from(self.via))
+            || (!self.co_disclosed()
+                && (self.keys != [self.via]
+                    || self
+                        .row
+                        .field_decls()
+                        .get(usize::from(self.via))
+                        .is_none_or(|f| f.shape().target() != Some(self.owner.name()))))
             || !(1..=4).contains(&self.keys.len())
             || self.leaf.is_empty()
         {

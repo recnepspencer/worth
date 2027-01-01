@@ -262,7 +262,7 @@ fn bad_child_is_detected_at_first_branch_load_and_never_probed_when_hidden() {
     for _ in 0..2 {
         assert_eq!(
             super::read(&hidden, &hidden, owner, 7),
-            Ok(worth_value::Reduced::Undisclosed)
+            Ok(worth_value::Whole::Undisclosed)
         );
     }
     let mut denied = home.begin(MAIN, Some(principal(2).into())).unwrap();

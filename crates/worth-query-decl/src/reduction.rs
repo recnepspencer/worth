@@ -3,8 +3,7 @@ use crate::decl::WorthEntity;
 use crate::decl::WorthSubject;
 use crate::group::WorthGroup;
 use crate::{
-    decl::ClassChild, decl::ReductionDecl, decl::ReductionLaw, Error, ExactSum, WorthBinaryValue,
-    WorthSummary,
+    decl::ReductionDecl, decl::ReductionLaw, Error, ExactSum, WorthBinaryValue, WorthSummary,
 };
 use std::any::TypeId;
 use worth_value::Value;
@@ -57,7 +56,7 @@ impl ReductionDecl {
             group: R::Group::NAME,
             row: &<R::Group as WorthGroup>::Row::ENTITY,
             owner: &<R::Group as WorthGroup>::Owner::ENTITY,
-            via: <R::Group as WorthGroup>::Row::VIA,
+            via: R::Group::VIA,
             keys: match R::Group::GROUP {
                 Some(g) => g.fields,
                 None => &[],

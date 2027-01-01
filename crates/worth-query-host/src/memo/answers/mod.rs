@@ -2,8 +2,8 @@
 //! recipe and its operands. The answer rests on the reads the recipe made
 //! itself, and on the digest of every answer it was given.
 mod answer;
-pub use answer::Standing;
 pub(crate) use answer::{column_of, inspect as inspect_answer, install_families};
+pub use answer::{Standing, StandingAnswer};
 pub(crate) use worth_query_runtime::Asking;
 mod answer_line;
 mod approved_case;

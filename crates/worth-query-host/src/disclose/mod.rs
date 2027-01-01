@@ -7,6 +7,6 @@ mod probe;
 
 pub use entity::DisclosedEntity;
 pub(crate) use entity::{
-    decode, disclose_fields, disclose_rows, disclose_scan, observed, projected, record_slots, Slots,
+    decode, disclose_fields, disclose_rows, disclose_scan, projected, record_slots, row_read, Slots,
 };
 pub(crate) use probe::{candidates, probe};

@@ -151,7 +151,7 @@ fn undisclosed_cost_members_cannot_change_a_clerks_wake() -> Result<(), Error> {
             let mut display = viewer.live_display()?;
             let offer = offered(&mut display);
             let value = offer.shown().pin().once::<CostReading>(owner)?;
-            assert_eq!(matches!(value, Reduced::Complete(_)), visible);
+            assert_eq!(matches!(value, Whole::Known(_)), visible);
             assert_eq!(display.accept(offer)?, Accepted::Shown);
             assert_eq!(
                 display.next_wake()?,
@@ -189,7 +189,7 @@ fn a_public_reduction_keeps_sensitive_member_deadlines_private() -> Result<(), E
             let mut display = viewer.live_display()?;
             let offer = offered(&mut display);
             let total = offer.shown().pin().reduction::<Reserved>(&at)?;
-            assert_eq!(total, Reduced::Complete(ExactSum::of(3)));
+            assert_eq!(total, Whole::Known(ExactSum::of(3)));
             assert_eq!(display.accept(offer)?, Accepted::Shown);
             let next = display.next_wake()?;
             assert_eq!(next, wake);
@@ -262,7 +262,7 @@ fn a_draft_reads_the_entire_tuple_before_and_after_a_move() -> Result<(), Error>
         .unwrap(),
     }))?
     .executed()?;
-    let Reduced::Complete(summary) = s.pin()?.reduction::<ByReceipt>(&to)? else {
+    let Whole::Known(summary) = s.pin()?.reduction::<ByReceipt>(&to)? else {
         panic!("owner lost the group")
     };
     assert_eq!(summary.total(), Some((2, 16)));

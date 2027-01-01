@@ -331,6 +331,10 @@ impl<P> RuntimeSnapshot<P> for PinnedSnapshot<P> {
         self.inner.aspects_read()
     }
 
+    fn runtime_lookup_work(&self) -> Result<(u64, u64), Error> {
+        Ok(self.inner.pinned()?.view()?.lookup_work())
+    }
+
     fn runtime_rows_projected(&self) -> u64 {
         self.inner.rows_projected()
     }

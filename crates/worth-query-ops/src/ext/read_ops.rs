@@ -5,7 +5,7 @@ use worth_exec::{CancellationSource, CancellationToken, ExecutionBudget};
 use worth_id::{CommitId, EntityId};
 use worth_query_decl::lowering::{
     Declares, Entity, FamilyAnswer, FamilyPart, FieldId, FieldRef, FieldType, Fold, FoldSubject,
-    Naming, PartKey, Producer, ProgramScope, ReaderFold, Reduced, ReleasedFold, WorthEntity,
+    Naming, PartKey, Producer, ProgramScope, ReaderFold, ReleasedFold, Whole, WorthEntity,
     WorthFold, WorthNamingScheme, WorthRecipe,
 };
 use worth_query_decl::{EntityRef, NamedRef};
@@ -71,6 +71,8 @@ pub trait PinnedSnapshotOpsExt<P> {
         P: ProgramScope + Declares<Producer, W>;
 
     fn aspects_read(&self) -> Result<u64, Error>;
+    /// Physical reverse postings visited and full table scans on this pin.
+    fn lookup_work(&self) -> Result<(u64, u64), Error>;
     fn rows_projected(&self) -> u64;
 
     fn commit_log(&self, after: Option<CommitId>, limit: usize) -> Result<CommitLogPage, Error>;
@@ -105,7 +107,7 @@ pub trait PinnedSnapshotOpsExt<P> {
     fn fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>;
 
@@ -211,6 +213,9 @@ impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
         self.runtime_aspects_read()
     }
 
+    fn lookup_work(&self) -> Result<(u64, u64), Error> {
+        self.runtime_lookup_work()
+    }
     fn rows_projected(&self) -> u64 {
         self.runtime_rows_projected()
     }
@@ -277,7 +282,7 @@ impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
     fn fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {

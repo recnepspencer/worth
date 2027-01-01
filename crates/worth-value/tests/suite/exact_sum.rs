@@ -1,5 +1,5 @@
 use worth_value::{
-    decode_admitted, encode_column, DecodeBudget, Error, ExactSum, Reduced, WorthSummary,
+    decode_admitted, encode_column, DecodeBudget, Error, ExactSum, Whole, WorthSummary,
 };
 
 type Sum = ExactSum<u8>;
@@ -73,8 +73,8 @@ fn stored_sums_cannot_change_units() {
 
 #[test]
 fn withheld_absorbs_on_either_side_and_has_no_payload() {
-    let hidden = Reduced::<Sum>::Undisclosed;
-    let shown = Reduced::Complete(Sum::of(7));
+    let hidden = Whole::<Sum>::Undisclosed;
+    let shown = Whole::Known(Sum::of(7));
     assert_eq!(shown.combine(&hidden), hidden);
     assert_eq!(hidden.combine(&shown), hidden);
     assert_eq!(encode_column(&hidden).unwrap().as_bytes().len(), 9);

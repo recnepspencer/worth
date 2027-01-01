@@ -28,8 +28,7 @@ impl Schema {
             .ok_or(Error::Schema("missing reduction binding"))
     }
 
-    /// Every reduction source is a scalar on a co-disclosed child.
-    /// Check its policy at the owner before even probing an empty bucket.
+    /// Check static source policies on the class owner or independent member.
     pub(crate) fn observes_sources<'a>(
         &self,
         rights: &Disclosure<'_>,
@@ -56,6 +55,17 @@ pub(super) fn install(catalog: &mut Catalog) -> Result<(), Error> {
             .get(&aspect)
             .ok_or(Error::Schema("missing reduction binding"))?;
         let sources = plan.sources.clone();
+        // Class summaries check only the class owner. That cannot establish
+        // authority over an independently linked supplier for each member.
+        if plan.reference_owner.is_none()
+            && sources
+                .iter()
+                .any(|source| catalog.pick_links.contains_key(source))
+        {
+            return Err(Error::Schema(
+                "a class reduction cannot read a linked pick or its standing",
+            ));
+        }
         if unit.is_empty()
             || plan.keys == 0
             || sources.len() <= plan.prefix()
@@ -72,7 +82,7 @@ pub(super) fn install(catalog: &mut Catalog) -> Result<(), Error> {
             &sources,
             plan.prefix(),
             Arc::make_mut(&mut catalog.aspects),
-            Arc::make_mut(&mut catalog.classes),
+            (Arc::make_mut(&mut catalog.classes), plan.reference_owner),
         )?;
         catalog
             .derived
@@ -204,15 +214,20 @@ impl Schema {
         aspect: SchemaAspectId,
         unit: &str,
     ) -> Result<Derivation, Error> {
-        let class = self
-            .classes()
-            .child(self.aspect(aspect)?.table())
-            .ok_or(Error::Schema("group class"))?;
+        let (owner, via) = if let Some(owner) = self.reduction(aspect)?.reference_owner {
+            (owner, None)
+        } else {
+            let class = self
+                .classes()
+                .child(self.aspect(aspect)?.table())
+                .ok_or(Error::Schema("group class"))?;
+            (class.owner, Some(class.via))
+        };
         Ok(hash
-            .fixed(&[7])
+            .fixed(&[if via.is_some() { 7 } else { 8 }])
             .u64(usize_to_u64(position))
-            .fixed(&class.owner.get().to_le_bytes())
-            .fixed(&class.via.to_le_bytes())
+            .fixed(&owner.get().to_le_bytes())
+            .fixed(&via.unwrap_or_default().to_le_bytes())
             .framed(unit.as_bytes())
             .u64(self.reduction(aspect)?.fingerprint)
             .u64(usize_to_u64(self.reduction(aspect)?.keys))

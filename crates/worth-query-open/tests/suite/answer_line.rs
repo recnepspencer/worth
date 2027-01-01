@@ -1,9 +1,11 @@
 //! A field, a negative point lookup and an empty region, recorded by a
 //! installed recipe. No reconstructed write lists or mock comparisons.
-use super::fixture::{budget, clock, config_at, grant, principal, EDITED_ELSEWHERE, OWNER, SCOPE};
+use super::fixture::{
+    budget, clock, config_at, grant, principal, Interlude, EDITED_ELSEWHERE, OWNER, SCOPE,
+};
 use std::sync::Arc;
 use std::time::Duration;
-use worth_query_decl::lowering::{Declares, Entity, FoldLaw, Producer, Reduced, WorthAnswer};
+use worth_query_decl::lowering::{Declares, Entity, FoldLaw, Producer, Whole, WorthAnswer};
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, CanonicalF64, EntityRef, EvidenceRef,
     ExactSum, RebacPolicy, ScopeKey, SpatialBox, Timestamp, WorthBinaryValue, WorthEntity,
@@ -227,8 +229,9 @@ pub fn request_batch_measurement(
 worth_program! {
     pub struct Inspection;
     name: "inspection",
+    resources: [Interlude],
 
-    declare: [Nearby, Part, Station, Measurement, Connections, Batch, BatchMeasurement, Edit, RequestMeasurement, RequestConnections, RequestBatchMeasurement, Joined, Measure, Links, BatchLength, Link],
+    declare: [current_answer::SyncValue, current_answer::ErpSync, current_answer::RequestSync, current_answer::MarkSync, current_answer::SyncStatus, Nearby, Part, Station, Measurement, Connections, Batch, BatchMeasurement, Edit, RequestMeasurement, RequestConnections, RequestBatchMeasurement, Joined, Measure, Links, BatchLength, Link],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -256,7 +259,21 @@ pub fn apply(s: &Editor, op: InspectOp) -> EditOut {
 }
 
 fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Home<Inspection> {
+    open_with_pause(disk, time, Default::default())
+}
+
+fn open_with_pause(disk: &RamDisk, time: Arc<ManualClock>, pause: Interlude) -> Home<Inspection> {
     worth_query_open::HomeBuilder::new(RamMedia::new(disk), config_at(time))
+        .provide(pause)
+        .bind_recipe::<current_answer::SyncValue>(|c, subject| {
+            let overrides = c.probe_ids::<Nearby>(area(0.))?;
+            let source = overrides.first().unwrap_or(subject);
+            Ok(c.field(*source, Part::LENGTH)?.present().unwrap())
+        })
+        .bind_recipe::<current_answer::SyncStatus>(|c, row| {
+            Ok(c.current_answer::<current_answer::ErpSync>(*row)?
+                .map_or(0, |answer| answer.value))
+        })
         .bind_recipe::<Measure>(|c, asked| {
             {
                 assert!(!c.exists(Row::keyed(SCOPE, &TextKey(text("missing"))).unwrap())?);
@@ -276,9 +293,7 @@ fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Home<Inspection> {
         })
         .bind_recipe::<Links>(|c, _| {
             let nowhere = EntityRef::<Station>::keyed(SCOPE, &TextKey(text("nowhere"))).unwrap();
-            Ok(u64::from(
-                c.fold::<Joined>(nowhere)? == Reduced::Undisclosed,
-            ))
+            Ok(u64::from(c.fold::<Joined>(nowhere)? == Whole::Undisclosed))
         })
         .open()
         .unwrap()
@@ -479,4 +494,5 @@ fn ask_links(s: &Editor, row: Row) -> EntityRef<Connections> {
         .0
 }
 
+mod current_answer;
 mod history_evidence;

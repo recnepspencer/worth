@@ -10,7 +10,7 @@ use worth_query_host::{
     Accepted, DisplayChange, DisplayFrame, Grant, GrantTarget, LiveDisplay, QueryOptions, Run,
     SnapshotRead, Standing,
 };
-use worth_query_host::{Disclosed, Reduced};
+use worth_query_host::{Disclosed, Whole};
 use worth_query_ops::encode_column;
 use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
 
@@ -19,11 +19,11 @@ use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
 pub(super) fn observations(s: &User, m: &Market, leaf: EntityRef<Desk>) -> Result<Vec<u8>> {
     let pin = s.pin()?;
     let nav = pin.reduction::<DeskNav>(m.desk)?;
-    assert!(matches!(nav, Reduced::Undisclosed));
+    assert!(matches!(nav, Whole::Undisclosed));
     let (fold, work) = pin
         .compute_job(budget(), CancellationSource::new().token())?
         .run(|j| j.fold::<LookThroughExposure>(leaf))?;
-    assert!(matches!(fold, Reduced::Undisclosed));
+    assert!(matches!(fold, Whole::Undisclosed));
     let mut bytes = encode_column(&nav)?.into_vec();
     bytes.extend(encode_column(&fold)?.as_bytes());
     for n in [

@@ -141,3 +141,37 @@ fn an_attempt_may_not_query_a_branch_its_writer_may_not_enter() {
     };
     assert_eq!(format!("{refused:?}"), format!("{kept_out:?}"));
 }
+
+#[test]
+fn inserting_into_an_empty_recorded_range_retries_the_write() {
+    let (home, writer, hooks) = two_scopes();
+    let other = home
+        .session(principal(&home, "concurrent", EDITOR))
+        .unwrap();
+    let (count, committed) = hooks.query_pause.during(
+        || {
+            writer
+                .act(Run::fresh(QueryPartsAtX {
+                    x: 42,
+                    pause_first: true,
+                    mark: true,
+                }))
+                .and_then(Acted::executed)
+                .unwrap()
+        },
+        || {
+            other
+                .act(Run::fresh(super::fixture::InsertPart {
+                    scope: None,
+                    name: text("new"),
+                    x: 42,
+                    y: 0,
+                }))
+                .and_then(Acted::executed)
+                .unwrap();
+        },
+    );
+    assert_eq!(count, 1);
+    assert_eq!(committed.attempts(), 2);
+    assert_eq!(*hooks.query_counts.lock().unwrap(), [0, 1]);
+}
