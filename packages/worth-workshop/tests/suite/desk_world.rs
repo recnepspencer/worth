@@ -332,9 +332,9 @@ impl World {
     }
 
     /// A fresh step-up for the buyer's acceptance of a price on `line`.
-    pub fn step_up(&mut self, line: (u64, u64)) -> Test<FreshAuthProof> {
+    pub fn step_up(&mut self, line: (u64, u64), price: i64) -> Test<FreshAuthProof> {
         self.buyer
-            .step_up(&self.buyer_door, self.desk.issuer(), line)
+            .step_up(&self.buyer_door, self.desk.issuer(), line, price)
     }
 
     /// `plugin`'s workload token, from the provider's `/oauth/token`.

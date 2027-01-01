@@ -128,16 +128,33 @@ impl Buyer {
         door: &impl Browser,
         issuer: &StepUpIssuer,
         (number, line): (u64, u64),
+        price: i64,
     ) -> Test<FreshAuthProof> {
+        let (assertion, intent, target) = self.assertion(door, (number, line), price)?;
+        let proof = assertion.prove(issuer, self.principal, intent, [target]);
+        Ok(proof.ok_or("the step-up proves nothing")?)
+    }
+
+    pub fn assertion(
+        &mut self,
+        door: &impl Browser,
+        (number, line): (u64, u64),
+        price: i64,
+    ) -> Test<(StepUpAssertion, worth_query_host::IntentDigest, GrantTarget)> {
         let begun = door.post("/auth/stepup/begin", Some(&self.cookie), b"")?;
         let nonce = begun.decode::<CeremonyChallenge>()?.challenge;
         let target = line_ref(number, line)?.id();
-        let intent = action_intent::<AcceptPrice>(target);
+        let intent = action_intent(
+            self.principal,
+            AcceptPrice {
+                line: line_ref(number, line)?,
+                price,
+            },
+        )?;
         let coverage = [GrantTarget::Entity(target)];
         let challenge =
             step_up_challenge(&self.subject.principal_key(), &intent, &coverage, &nonce);
         let assertion = StepUpAssertion::new(nonce, self.device.get(&challenge)?);
-        let proof = assertion.prove(issuer, self.principal, intent, coverage);
-        Ok(proof.ok_or("the step-up proves nothing")?)
+        Ok((assertion, intent, GrantTarget::Entity(target)))
     }
 }

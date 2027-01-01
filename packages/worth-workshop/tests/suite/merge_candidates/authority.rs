@@ -108,7 +108,7 @@ fn price_review_with_moving_target() -> Test {
             let proof = issuer.issue(
                 &n,
                 reviewer.principal(),
-                action_intent::<AcceptPrice>(line.id()),
+                action_intent(reviewer.principal(), AcceptPrice { line, price: cents })?,
                 [GrantTarget::Entity(line.id())],
             )?;
             let acceptance = AcceptPrice { line, price: cents };

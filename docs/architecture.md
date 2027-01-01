@@ -2094,13 +2094,24 @@ has a null cursor. Send the signed, unpadded base64url value as `cursor` on
 the same query with the same `params` (unpadded base64url JSON). Each
 page checks disclosure again. A `limit` from 1 through 1000 can narrow
 the declared page size (100 by default). Invalid or foreign cursors and
-invalid limits return HTTP 400. The ETag covers the disclosed rows.
-Live streams use a separate resume cursor. POST uses JSON. A keyed action binds the principal,
-route, action, subject, canonical input and optional precondition. A replay
-acknowledges the earlier commit without inventing its return value.
-`conditional_action` checks the strong ETag in each transaction attempt.
-The validator is a domain-separated SHA-256 digest of canonical disclosed
-page bytes. It carries no commit position.
+invalid limits return HTTP 400. An explicit `expose` block in `worth_program!` selects the HTTP
+surface. Its read routes serve GET, SSE and WebSocket subscriptions.
+The host holds the admitted page. The transport encodes frames and
+retains the reset and delta bytes needed for lagging peers.
+
+The ETag carries the read selector and a MAC over the principal, purpose,
+selector, canonical disclosed rows and continuation. It carries no commit
+position. A write with `If-Match` repeats that page in each transaction
+attempt. Reviewed writes require the header. POST binds keyed retries
+to the caller, route, action, subject, input and precondition. Step-up
+intents bind the canonical action inputs. Quorum requests carry their
+payload and digest across workers, which re-plan before voting or
+executing. Only the home records votes.
+
+The HTTP refusal boundary formats reader-visible producer evidence
+through the declared refusal type. Hidden and missing rows yield the
+same `NOT_AVAILABLE` problem. Wire pins, OpenAPI and TypeScript all
+derive from the mounted declarations.
 
 A blob mount selects a branch, entity and declared field. The edge signs
 the host staging ticket together with those coordinates, the route,

@@ -44,14 +44,14 @@ pub use erp::{
     PRICE_INTAKES, PRICE_TOLERANCE_BPS, SYNC_LEASE,
 };
 pub use error::Error;
-pub use front::{OrderPage, BUYER_ORDERS_PATH, ERP_ORDERS_PATH, PRICES_PATH, SHIPMENTS_PATH};
+pub use front::{BUYER_ORDERS_PATH, ERP_ORDERS_PATH, PRICES_PATH, SHIPMENTS_PATH};
 pub use gate::{ApprovedPrices, Main, PriceReview};
 pub use integration::{PriceMount, ShipmentMount};
 pub use manifest::{erp_pricing_manifest, erp_sync_manifest};
 pub use program::{
-    line_key, line_ref, line_scope, order_key, order_ref, order_scope, AcceptPrice, DraftLine,
-    DraftOrder, ErpSyncs, LineKey, LineOf, NewPurchaseOrder, OrderKey, PoLine, PoLines,
-    PurchaseOrder, PurchaseOrders, RevisePrice, ReviseQuantity, ShipmentUpdate, Sku,
+    line_key, line_ref, line_scope, order_key, order_ref, order_scope, AcceptPrice, Desk,
+    DraftLine, DraftOrder, Erp, ErpSyncs, LineKey, LineOf, NewPurchaseOrder, OrderKey, PoLine,
+    PoLines, PurchaseOrder, PurchaseOrders, RevisePrice, ReviseQuantity, ShipmentUpdate, Sku,
     SubmitAuthority, SubmitOrder, SupplierPrice, Workshop, ERP_DRAFT, ERP_PRICING, ERP_SUBMITTED,
     ERP_SYNC, ERP_SYNCED, SHIPMENT_CONFIRMED, SHIPMENT_DELIVERED, SHIPMENT_NONE, SHIPMENT_SHIPPED,
 };

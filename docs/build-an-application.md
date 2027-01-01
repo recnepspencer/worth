@@ -2737,141 +2737,98 @@ For maintenance, pass only the deletion limits to
 [their own retirement](memoization.md#retiring-durable-entries), which
 releases the blobs of their outputs. A running worker does both.
 
-### Keep HTTP clients in sync with the mounted router
+### Expose a program over HTTP
 
-Generate from the same router you pass to `WorthHttpServer::new`. For a
-parameterless query, opt its codec into the built-in JSON page format.
-For example, `Owners` selects `owner` and orders by `region`.
-
-```rust
-use worth_http::{ClientTarget, DescribableCodec, JsonPage, QueryCodec, WorthHttpRouter};
-
-struct Page;
-
-impl DescribableCodec<Owners> for Page {
-    fn query() -> Owners { Owners }
-}
-impl QueryCodec<Owners> for Page {
-    const PAGE: Option<JsonPage<Owners>> = Some(JsonPage::of::<Self>());
-}
-
-let mut routes = WorthHttpRouter::<Bank>::new();
-routes.query::<Owners, Page>("/owners")?;
-let contract = routes.client_contract()?;
-let bundle = contract.plan(ClientTarget::TypeScript)?;
-if check_only {
-    bundle.verify_dir("web/src/bank")?;
-} else {
-    let report = bundle.sync_dir("web/src/bank")?;
-    // report.written, report.unchanged and report.removed contain relative paths.
-}
-```
-
-Run sync on startup or rebuild and use the check-only branch in CI. Give
-each target its own output directory and a single writer. The generated
-`get_owners` takes a request adapter that supplies the service URL and
-credentials and returns status, body text and ETag. In TypeScript it
-returns a promise. In Python 3.10+ the adapter returns `Response` and
-the call is synchronous. A successful result has the ETag and a page of
-rows with `id` and `fields.owner`. Ordering alone never adds
-`fields.region`. Hidden and absent selected fields both arrive as null.
-Handle a server `Problem` separately from a local `decode` failure.
-Generated TypeScript uses extensionless imports for CommonJS or bundlers.
-NodeNext in ESM mode requires explicit file extensions.
-
-For an action, `worth-http` decodes the JSON request body directly into the
-declared `WorthAction` struct via its `A::FIELDS` schema (rejecting unknown
-fields strictly before admission). Describe only the serialized `Output` record
-beside the codec that uses it. For example, suppose `Update` is a declared
-`#[derive(WorthAction)]` with an `enabled: bool` field and `Receipt` serializes
-an `applied: bool` field. Mount the action before calling `client_contract()`:
+Add an `expose` block after the program's authorization. Only the named
+operations become routes. The application needs `worth-http` with the
+`http` feature. A program without an exposure has no HTTP dependency.
 
 ```rust
-use worth_http::{ActionCodec, DescribableActionCodec, JsonAction, JsonRecord};
-
-struct SetFlag;
-impl ActionCodec<Update> for SetFlag {
-    type Output = Receipt;
-    const JSON: Option<JsonAction<Update, Self>> = Some(JsonAction::of());
-}
-impl DescribableActionCodec<Update> for SetFlag {
-    fn output() -> JsonRecord<Receipt> {
-        JsonRecord::<Receipt>::default().boolean("applied", |receipt| &receipt.applied)
+worth_program! {
+    pub struct Shop;
+    name: "shop",
+    declare: [Order, OrderPage, DraftOrder, AcceptPrice],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    expose Desk at "/v1" {
+        read OrderPage => "orders/{order}",
+        act DraftOrder => "orders",
+        act AcceptPrice => "orders/{order}/accept-price",
     }
 }
-routes.action::<Update, SetFlag>("/flags", set_flag)?;
 ```
 
-The input schema comes straight from the action's declared fields, and the
-handler receives `&Update` directly. For `Output`, use the exact wire keys,
-including serde renames. The selectors check Rust field types without
-reflection. The supported output shape is a flat record of required `boolean`,
-`text` (`String`), `i32`, `u32`, `i64` or `u64` fields. The router checks
-incoming JSON against `A::FIELDS` before decoding and validates the serialized
-result before commit. Each `routes/post_flags` module owns both types and
-their validators, so changing this shape leaves other route modules alone.
+Use `Desk::router()?` with `WorthHttpServer::new`. Each whole path
+placeholder supplies one declared query parameter or action input.
+Supply the remaining query parameters as unpadded base64url JSON in
+`?params=` and the remaining action fields as a JSON object in POST.
+An entity ID is the unpadded base64url encoding of its 16 little-endian
+bytes. Duplicate path and body values are rejected.
 
-An `ActionAdapter` receives method, path, JSON body text and headers. Add
-authentication and forward the supplied headers unchanged. Call
-`await post_flags(send, {enabled: true}, {idempotencyKey: 'edit-1'})` in
-TypeScript or `post_flags(send, post_flags_input(True), idempotency_key="edit-1")`
-in Python. For `conditional_action`, pass the quoted ETag as `ifMatch` or
-`if_match`. Unconditional actions reject that header. An `Executed` result
-has a typed value; `Replayed` confirms the route and commit without returning
-the value again. Handle `problem` (including a 409 key conflict or 412 stale
-ETag) separately from `decode` (invalid input or malformed response).
+GET returns the disclosed `rows`, a nullable `next_cursor` and a strong
+ETag. Send the quoted ETag in `If-Match` to require the same disclosed
+page in the transaction. A mismatch returns 412. An action with
+`basis = reviewed` requires that header and returns 428 without it.
+Use `Idempotency-Key` to retry an ordinary write. A successful response
+has `outcome` equal to `Executed` with a `result`, or `Replayed` with
+`committed` and the route. Unit results are null. Derive `WorthOutput`
+and `serde::Serialize` on a record result.
 
-Use `ClientTarget::Python` for exact 64-bit integers or
-`ClientTarget::OpenApi` for an OpenAPI 3.1 document. TypeScript refuses
-signed and unsigned 64-bit action fields, selected query fields, group keys
-and microsecond timestamps with `LossyNumber`. Every mount must be
-describable. Custom codecs without `PAGE` or `JSON`, parameterized queries,
-custom group key encoders, custom blob resolvers, secret mounts and
-unsupported scalars fail generation with the method, path and reason.
-Names that collide after normalization also fail. These checks run before
-any output is written.
+For `fresh_auth`, configure the router's `step_up` callback with the
+trusted issuer bound when opening the home. A 401 response carries a
+`WWW-Authenticate: WorthStepUp` challenge. Sign its intent and coverage,
+then retry the same request with the credential in `Worth-Proof`.
+The workshop buyer server decodes a base64url WebAuthn assertion.
+Changing the amount changes the challenge.
 
-Commit `.worth-client-manifest.json` alongside generated files. It records
-a domain-separated SHA-256 digest from `worth_query_ops::Derivation` for each file.
-Verification compares actual bytes and reports missing, changed and retired paths.
-Sync preserves unchanged mtimes, replaces each changed file by a sibling
-rename, removes only retired manifest entries and publishes the manifest
-last. Each replacement is atomic. An I/O failure can leave a mix of old
-and new files, so rerun sync after resolving the failure. Keep handwritten
-files at distinct paths. Symlinks and parent traversal are refused.
-On macOS, canonicalize `/tmp` before joining the output path because
-`sync_dir` rejects symlinked ancestors.
+A quorum action exposes three POST paths. Send the action input to
+`/plan` for `{digest, review}`. A reviewer sends `{payload, digest}`
+to `/approve`. Send the same envelope to `/execute` to commit. Here
+`payload` is the original request body. The server reconstructs the
+proposal for each request and refuses a changed digest. The home
+records votes. Any worker serving that home can complete the operation.
+
+### Pin the wire contract and generate clients
+
+`Desk::wire_contract()?` returns deterministic JSON. Save it relative to
+the package manifest, then opt in by writing
+`expose Desk at "/v1", contract = "contracts/desk-v1.json" { ... }`.
+Building the router or generating a client checks the embedded file.
+Call `Desk::wire_contract()?` in a test to gate changes in CI. A removed
+or renamed field identifies its old path in the error. Use
+`#[worth(wire = "old")]` on the renamed field to keep its external name.
+A changed wire type requires restoring the type or versioning the route.
+Unpinned programs can rename fields freely.
+
+```rust
+std::fs::write("openapi.json", Desk::openapi()?)?;
+let bundle = Desk::typescript()?;
+bundle.sync_dir("generated")?;
+bundle.verify_dir("generated")?;
+```
+
+Mount additional media or group routes before generating with
+`routes.client_contract()?.plan(ClientTarget::TypeScript)?`.
+`ClientTarget::OpenApi` produces OpenAPI 3.1. Generated TypeScript uses
+extensionless imports for CommonJS or bundlers. The request adapter
+supplies authentication and returns the status, raw response body and
+ETag. The action adapter also forwards request headers and can return
+the challenge header. Handle `problem` separately from a local `decode`
+failure. Wide integer fields use `bigint`. Use a runtime with JSON
+source access and `JSON.rawJSON`, such as Node 24.
 
 ### Subscribe to pages and grouped totals
 
-A describable `query` or `paced_query` also emits a `routes/live_<slug>`
-module. To expose a live-only group, use the same parameterless page
-codec and choose the built-in scalar key encoder. For example, for a
-`Board` query on accounts with a customer reference and an integer balance,
-implement `DescribableCodec<Board>` and `QueryCodec<Board>` on `Page` as
-above, then add the group before planning.
+GET with `Accept: text/event-stream` streams the same read. For a live
+group, choose the key and the amount field before generating clients.
 
 ```rust
-use worth_http::{GroupCodec, JsonGroupKey};
-use worth_query_decl::EntityRef;
-use worth_query_host::{Live, LiveGroup, Pace};
-
-impl GroupCodec<Board> for Page {
-    type Key = EntityRef<Customer>;
-    const KEY: JsonGroupKey<Self::Key> = JsonGroupKey::scalar();
-
-    fn group<P>(live: Live<P, Board>) -> LiveGroup<P, Board, Self::Key> {
-        live.grouped(Account::OWNER, Account::BALANCE)
-    }
-}
-routes.grouped::<Board, Page>("/by-owner", Pace::immediate())?;
+routes.grouped::<Board, _>("/by-owner", Pace::immediate(), |live| {
+    live.grouped(Account::OWNER, Account::BALANCE)
+})?;
 ```
 
-A `grouped` mount emits only the key and aggregate. The selected row
-fields of the underlying query do not enter its contract.
-`JsonGroupKey::custom` accepts a fallible key encoder for server-only use.
-OpenAPI 3.1 lists JSON text commands and replies by route under
-`x-worth-live.subscriptions`.
+A group exposes only its key and aggregate. OpenAPI lists WebSocket
+commands and replies under `x-worth-live.subscriptions`.
 
 Use an authenticated WebSocket to `/ws` with one subscription per socket.
 Your adapter owns the connection. Send the generated command as text and
@@ -2893,26 +2850,11 @@ socket.onmessage = ({data}) => {
 socket.onclose = clearBeforeNotify;
 ```
 
-```python
-from client import live_owners, Reset, Delta, Revoked
-
-socket.send(live_owners.subscribe())
-result = live_owners.decode(socket.recv())
-if result.error:
-    handle_failure(result)
-elif isinstance(result.value, Revoked):
-    clear_before_notify()
-elif isinstance(result.value, Reset):
-    replace_all(result.value.page, result.value.cursor)
-elif isinstance(result.value, Delta):
-    apply_in_order(result.value.changes, result.value.cursor)
-```
-
 Apply row `Enter` at its index, `Leave` by ID and `Update` only to fields in
-the patch. An omitted key (Python `Omitted.FIELD`) leaves the previous
+the patch. An omitted key leaves the previous
 value intact. An explicit null clears it. Groups replace a bucket on
 `Upsert` and discard the key on `Remove`. Aggregate count, sum and non-null
-bounds decode to Python `int` or TypeScript `bigint`. The latter requires
+bounds decode to TypeScript `bigint`. This requires
 a JSON.parse reviver with source access, such as Node 24. Decoding fails
 on engines that cannot recover the original integer token.
 
@@ -2928,18 +2870,18 @@ delta after a decode failure. Subscribe afresh for a reset.
 ### Serve a development contract feed
 
 Only in a trusted development server, after mounting the application, call
-`routes.mount_dev_client_feed(ClientTarget::Python)?;`. Repeat for other
+`routes.mount_dev_client_feed(ClientTarget::TypeScript)?;`. Repeat for other
 targets as needed. The first successful plan freezes the application routes;
 rebuild the router to publish changes. The feed uses normal authentication,
 reads only the planned bundle in memory and is absent by default (404).
 
-For a mounted target (`python`, `typescript` or `openapi`), use:
+For a mounted target (`typescript` or `openapi`), use:
 
 - `GET /_devtools/client-contract/<target>/manifest` for JSON with a hex
   `contract_digest` and a `files` map from relative path to hex SHA-256 of
   the exact UTF-8 bytes. Unlike the local sync manifest, these file hashes
   are plain SHA-256 so a downloader can use `hashlib.sha256` directly.
-- `GET /_devtools/client-contract/<target>/file?path=routes%2Fpost_flags.py`
+- `GET /_devtools/client-contract/<target>/file?path=routes%2Fpost_flags.ts`
   for one listed file. Unknown targets and files are refused.
 
 Compare each digest with local bytes, fetch only missing or changed files,
@@ -2975,8 +2917,7 @@ resolver on a server-only router; it reads the request's parameters with
 The generated `media_drawing` takes a `MediaAdapter` that adds credentials,
 forwards method, path, optional raw body and headers, and returns status,
 raw response bytes and headers. TypeScript uses a `Uint8Array` and
-case-insensitive `headers.get(name)`. Python uses `MediaResponse(status,
-body, headers)` with `bytes` and a header mapping. Preserve Content-Length,
+case-insensitive `headers.get(name)`. Preserve Content-Length,
 Content-Type, ETag, Accept-Ranges, Content-Range and upload headers.
 
 ```ts
@@ -2986,20 +2927,11 @@ const read = await media_drawing.download(send, {range: 'bytes=0-99'});
 if (read.ok && read.value.status === 206) display(read.value.bytes, read.value.etag);
 ```
 
-```python
-saved = media_drawing.upload(send, data)
-if saved.error is None:
-    read = media_drawing.download(send, if_none_match=previous_etag)
-    if read.value and read.value.status == 200:
-        display(read.value.data, read.etag)
-```
-
 `upload` creates a ticket and finishes it with the supplied bytes. For
 resumable transfers use `create`, `append`, `inspect` and `finish` separately.
-Keep the returned token private. Offsets are decimal strings in TypeScript
-and integers in Python. Download options are `ifMatch`, `ifNoneMatch`,
-`ifRange` and `range` (Python `if_match`, `if_none_match`, `if_range`,
-`byte_range`). Check the returned status before consuming bytes. A 304
+Keep the returned token private. Offsets are decimal strings in TypeScript.
+Download options are `ifMatch`, `ifNoneMatch`,
+`ifRange` and `range`. Check the returned status before consuming bytes. A 304
 or 416 carries no file data. A normalized refusal such as 404 or 412
 returns `problem`. Malformed metadata or a malformed body returns `decode`.
 
