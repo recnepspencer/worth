@@ -12,7 +12,7 @@ help: the trait `AuthoredField<DatumStateField>` is not implemented for `Datum`
 19 | pub struct Datum {
    | ^^^^^^^^^^^^^^^^
    = note: required for `Datum` to implement `WritableField<DatumStateField, Edit>`
-   = note: required for `DatumStateField` to implement `worth_query_host::write::rows::Settable<Datum, Edit>`
+   = note: required for `DatumStateField` to implement `Settable<Datum, Edit>`
 note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
   --> $WORKSPACE/crates/worth-query-host/src/write/rows.rs
    |

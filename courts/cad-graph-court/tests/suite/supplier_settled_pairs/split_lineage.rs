@@ -3,7 +3,7 @@
 //! and the opaque selection, and refuse an ambiguous parent atomically.
 use super::faces::{FaceKey, Part, Shape};
 use super::*;
-use worth::open::{HomeBuilder, ProducerReads, RowSet, Unproduced};
+use worth::open::HomeBuilder;
 use worth::prelude::*;
 
 #[derive(WorthEntity)]

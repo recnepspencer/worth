@@ -30,7 +30,7 @@ pub enum ErrorKind {
 }
 
 /// Stable machine-readable refusal metadata, including S8 oracle posture.
-pub type RefusalSpec = worth_id::ErrorSpec;
+pub use worth_id::ErrorSpec as RefusalSpec;
 
 /// Why an operation was interrupted before producing an answer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -11,7 +11,7 @@ use super::{
 use fund_workbench::*;
 use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
 use worth::open::MemoBudget;
-use worth::ops::{CheckVerdict, OpsReadinessExt};
+use worth::ops::OpsReadinessExt;
 use worth::prelude::*;
 use worth::worker::ReadPin;
 

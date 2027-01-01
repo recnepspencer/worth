@@ -18,17 +18,17 @@ pub use worth_query_host::{
     action, admit, batch, grant_named, question, settle, transition, Accepted, Answer, Approval,
     ApprovalProposal, ApprovalReadiness, Batch, Bookmark, BookmarkOp, BranchId, BranchIntent,
     CacheDisposition, ChangeKind, ChargedBytes, ClassOwner, CommitId, ComponentRef, Conflict,
-    ConflictReview, Cursor, Demanded, DerivedReport, Disclose, Disclosed, DisclosedEntity,
-    DisplayChange, DisplayFrame, DisplayFrames, DisplayQuestion, Done, Draft, EdgeChangeKind,
-    EditStage, EditView, EntityName, Error, ErrorKind, ExecutionBudget, ExecutionStop, Explained,
-    FieldSelection, FollowLineage, Followed, Frame, FreshAuthProof, Gap, Grant, GrantTarget,
-    GroupRef, HistoryLine, HistoryStep, Home, HomeId, IdempotencyKey, InstalledAction,
-    IntentDigest, Interruption, JobEnd, JobStanding, JobTicket, KeyProvider, KmsScope,
-    LandingOutcome, Live, LivePage, NameSelection, OrderedProbe, Pace, PairQuery, PinTarget, Plan,
-    Proposal, ProposedWorld, QueryPage, Read, ReadHead, ReadRefusal, ReadSource, ReadStop, Reads,
-    Receipt, RecordedRead, RefusalKind, Refused, Resolution, ResolvedName, ReviewTarget,
-    ReviewedHead, RowDelta, Session, SetProbe, Shown, Side, Stage, StagedBlobId, Standing, Tick,
-    TickSpan, Tx, Watch, WatchFrame, Whole, Work, World, WorldDiff, MAIN,
+    ConflictReview, Cursor, Demanded, DerivedChoice, DerivedReport, Disclose, Disclosed,
+    DisclosedEntity, DisplayChange, DisplayFrame, DisplayFrames, DisplayQuestion, Done, Draft,
+    EdgeChangeKind, EditStage, EditView, EntityName, Error, ErrorKind, ExecutionBudget,
+    ExecutionStop, Explained, FieldSelection, FollowLineage, Followed, Frame, FreshAuthProof, Gap,
+    Grant, GrantTarget, GroupRef, HistoryLine, HistoryStep, Home, HomeId, IdempotencyKey,
+    InstalledAction, IntentDigest, Interruption, JobEnd, JobStanding, JobTicket, KeyProvider,
+    KmsScope, LandingOutcome, Live, LivePage, NameSelection, OrderedProbe, Pace, PairQuery,
+    PinTarget, Plan, Proposal, ProposedWorld, QueryPage, Read, ReadHead, ReadRefusal, ReadSource,
+    ReadStop, Reads, Receipt, RecordedRead, RefusalKind, Refused, Resolution, ResolvedName,
+    ReviewTarget, ReviewedHead, RowDelta, Session, SetProbe, Shown, Side, Stage, StagedBlobId,
+    Standing, Tick, TickSpan, Tx, Watch, WatchFrame, Whole, Work, World, WorldDiff, MAIN,
 };
-pub use worth_query_open::{AnswerRejection, ProducerReads, RowSet, UploadedParts};
-pub use worth_query_ops::OpsDraftAdvancedExt;
+pub use worth_query_open::{AnswerRejection, ProducerReads, RowSet, Unproduced, UploadedParts};
+pub use worth_query_ops::{CheckVerdict, OpsDraftAdvancedExt};

@@ -103,17 +103,17 @@ pub fn task_cost(r: &Reads, task: EntityRef<Task>) -> Answer<Disclosed<i64>> {
 program! {
     pub struct Planner;
     name: "pm.planner",
-    declare: [Project, Task, MoveTaskAction, Tasks],
+    declare: [Project, Task, MoveTaskAction, Tasks, TaskCost],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn move_task(s: &Session<Planner>, task: EntityRef<Task>, to: EntityRef<Project>) -> Result<(), Error> {
+pub fn move_task(s: &Session<Planner>, task: EntityRef<Task>, to: EntityRef<Project>) -> Result<(), Error> {
     // An installed action is authorized on its declared subject and both
     // parents, checked against every invariant, committed through the one fence.
     s.act(MoveTaskAction { task, to })?;
 
     let cost = s.read(TaskCost { task })?;
-    if let Disclosed::Present(cost) = cost { /* this reader may see it */ }
+    if let Disclosed::Present(_cost) = cost { /* this reader may see it */ }
 
     // The one live primitive: a query kept current, folded in O(k log N).
     let mut live = s.live(Tasks, Pace::immediate())?.with_fold(Task::COST);

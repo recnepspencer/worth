@@ -46,7 +46,7 @@ pub mod testing {
 /// Explicit opt-ins for manual bindings, integrations and platform work.
 pub mod platform {
     pub use worth_query_decl::lowering::{
-        Action, Batchable, CheckVerdict, Declares, Disclosed, Entity, FieldWriter, Footprint,
+        Action, Batchable, Declares, Disclosed, Entity, FieldWriter, Footprint,
         FreshAuthentication, Latest, NoRefusal, Producer, ProgramScope, QuestionSpec,
         QuorumApproval, WorthProducer, WorthRow, WritableField,
     };

@@ -4,7 +4,6 @@ use crate::{
     convert_fx, Cents, Currency, Desk, DeskAccount, DeskNav, Fund, FundProgram, FxMicros, FxRate,
     LotKey, Money, RiskRefusal, Trade,
 };
-use worth::open::Unproduced;
 use worth::ops::OpsPreviewExt;
 use worth::prelude::Demanded::Refused;
 use worth::prelude::*;

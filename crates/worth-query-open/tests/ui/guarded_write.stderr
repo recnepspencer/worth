@@ -14,7 +14,7 @@ note: required for `Account` to implement `FieldWriter<AccountStatusField, Adjus
  3 | pub struct Account {
    |            ^^^^^^^
    = note: required for `Account` to implement `WritableField<AccountStatusField, Adjust>`
-   = note: required for `AccountStatusField` to implement `host::write::rows::Settable<Account, Adjust>`
+   = note: required for `AccountStatusField` to implement `Settable<Account, Adjust>`
 note: required by a bound in `worth::prelude::Tx::<'a, P, A>::set`
   --> crates/worth-query-host/src/write/tx.rs:82:36
    |

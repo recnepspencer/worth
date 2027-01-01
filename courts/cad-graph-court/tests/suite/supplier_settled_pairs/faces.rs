@@ -2,7 +2,7 @@
 //! inspect clearance pairs whose two witnesses it may read.
 use super::*;
 use sha2::{Digest, Sha256};
-use worth::open::{HomeBuilder, ProducerReads, RowSet, Unproduced};
+use worth::open::HomeBuilder;
 use worth::ops::ReadHeadOpsExt;
 
 #[derive(Clone, Copy, WorthBinaryValue)]

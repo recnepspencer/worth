@@ -357,10 +357,7 @@ fn breaking_risk_limit_check_after_signoff_refuses_close_period_deterministicall
     // Standing::Current and the approval plan stays valid.
     s.batch(batch![Book::edit(m.book).limit_cents(1_000)])?;
     let pin = s.pin()?;
-    assert_eq!(
-        pin.check::<RiskLimitCheck>(m.book)?,
-        worth::ops::CheckVerdict::Fail
-    );
+    assert_eq!(pin.check::<RiskLimitCheck>(m.book)?, CheckVerdict::Fail);
     assert!(matches!(pin.standing(run)?, Some(Standing::Current { .. })));
     assert!(matches!(
         pin.standing(signoff)?,

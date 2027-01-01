@@ -33,6 +33,7 @@ mod reads;
 mod record;
 mod relations;
 mod rows;
+pub use rows::Settable;
 mod secret;
 mod standing;
 mod stored;

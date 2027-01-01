@@ -2,7 +2,7 @@
 use super::faces::FaceKey;
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use worth::open::{HomeBuilder, ProducerReads, RowSet, Unproduced};
+use worth::open::HomeBuilder;
 use worth::ops::OpsHome;
 use worth::prelude::*;
 

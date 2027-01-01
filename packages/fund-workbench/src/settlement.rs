@@ -1,6 +1,5 @@
 //! A desk owns its settlement order, cash entries and persistent position names.
 use crate::FundProgram;
-use worth::open::Unproduced;
 use worth::prelude::*;
 
 #[entity(name = "fund.fund", edits(insert), structural)]

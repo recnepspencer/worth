@@ -3,7 +3,7 @@ use fund_workbench::*;
 
 use std::sync::Arc;
 use worth::open::{ManualClock, RamDisk};
-use worth::ops::{CancellationSource, CheckVerdict, OpsHome, OpsReadExt, ReadHeadOpsExt, Whole};
+use worth::ops::{CancellationSource, OpsHome, OpsReadExt, ReadHeadOpsExt, Whole};
 use worth::prelude::*;
 
 fn open(disk: &RamDisk) -> Result<Home<FundProgram>> {

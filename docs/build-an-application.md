@@ -260,6 +260,22 @@ Resolve conflicts or satisfy the branch's review policy before retrying
 a refused merge. Compare disclosed versions with `after.diff(&before)?`
 where both values are `World`s.
 
+For a derived precedence dispute, distinguish target/source order from
+the order of the two endpoints. A check that did not run cannot prove
+clearance. The prelude provides all three types used here.
+
+```rust
+use worth::prelude::*;
+
+let choice = DerivedChoice::from(Side::Source);
+assert_eq!(choice, DerivedChoice::SourceBeforeTarget);
+let check: Result<CheckVerdict, Unproduced> = Ok(CheckVerdict::NotRun);
+assert!(!matches!(check, Ok(CheckVerdict::Pass)));
+```
+
+A producer can return `Unproduced::Refused(reason)` for a domain refusal
+or `Unproduced::Stopped(stop)` when computation stopped.
+
 ## Follow generated rows across a split or merge
 
 Use an ordinary `EntityRef` for a stable row. Use `FollowRef` for a user's

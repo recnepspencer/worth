@@ -15,7 +15,7 @@ mod split_lineage;
 use std::sync::{Arc, Mutex};
 
 use worth::open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
-use worth::platform::{CheckVerdict, Disclosed, NoRefusal, WorthProducer};
+use worth::platform::{Disclosed, NoRefusal, WorthProducer};
 use worth::prelude::*;
 
 const SUPPLIER_A: ScopeKey = ScopeKey::__from_raw_storage(0x5001);
