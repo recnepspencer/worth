@@ -113,7 +113,7 @@ impl<P: WorthProgram> ConflictReview<P> {
     /// Approval digest sealing this review's current plan and resolutions.
     pub fn digest(&self) -> Result<ApprovalDigest, Error> {
         match &self.kind {
-            ReviewKind::Merge(m) => Ok(m.binding.proposal.digest()),
+            ReviewKind::Merge(m) => Ok(m.proposal()?.digest()),
             ReviewKind::Revert(r) => Ok(r.plan.digest()),
             ReviewKind::CherryPick(_) => Err(Error::unsupported(
                 "cherry_pick",
@@ -125,7 +125,7 @@ impl<P: WorthProgram> ConflictReview<P> {
     /// The approval proposal for a merge review.
     pub fn proposal(&self) -> Result<&ApprovalProposal, Error> {
         match &self.kind {
-            ReviewKind::Merge(m) => Ok(&m.binding.proposal),
+            ReviewKind::Merge(m) => m.proposal(),
             ReviewKind::Revert(_) | ReviewKind::CherryPick(_) => Err(Error::unsupported(
                 "conflict_review",
                 "only merge reviews carry an approval proposal",
@@ -136,7 +136,7 @@ impl<P: WorthProgram> ConflictReview<P> {
     /// Disclosed gates and approval clauses for a merge review.
     pub fn readiness(&self) -> Result<&ApprovalReadiness, Error> {
         match &self.kind {
-            ReviewKind::Merge(m) => Ok(&m.readiness),
+            ReviewKind::Merge(m) => m.readiness(),
             ReviewKind::Revert(_) | ReviewKind::CherryPick(_) => Err(Error::unsupported(
                 "conflict_review",
                 "only merge reviews carry approval readiness",

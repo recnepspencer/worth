@@ -24,7 +24,7 @@ impl<P: WorthProgram> MergeState<P> {
         loop {
             let reviewed =
                 core.rel
-                    .refresh_merge(self.binding.proposal.inner(), reader, &accepted, &work)?;
+                    .refresh_merge(self.binding.origin.inner(), reader, &accepted, &work)?;
             let mut next = super::merge_review(
                 core,
                 reader,
@@ -174,7 +174,10 @@ impl<P: WorthProgram> MergeState<P> {
             }
             Ok((choices, reopened))
         })?;
-        self.choices = choices;
+        if self.choices != choices {
+            self.choices = choices;
+            self.seal.take();
+        }
         Ok(reopened)
     }
 }

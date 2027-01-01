@@ -131,7 +131,8 @@ impl<P: WorthProgram> ConflictReview<P> {
         }
         let refs = signing.refs.on(&core.rel)?;
         let work = core.review_work();
-        let ticket = state.ticket.unwrap_or_else(|| state.digest().to_bytes());
+        let proposal = state.proposal()?;
+        let ticket = state.ticket.unwrap_or_else(|| proposal.digest().to_bytes());
         if state.up_to_date {
             return Err(worth_query_runtime::error_from_inner(
                 worth_query_runtime::ErrorInner::NoMergeContribution,
@@ -152,7 +153,7 @@ impl<P: WorthProgram> ConflictReview<P> {
             .ok_or_else(Error::release_unavailable)?;
         let action = core.bind_action(decl, subject, operation.intent())?;
         let plan = refs.plan_signed(
-            (state.binding.proposal.inner(), &state.choices),
+            (proposal.inner(), &state.choices),
             &state.intent,
             action,
             ticket,

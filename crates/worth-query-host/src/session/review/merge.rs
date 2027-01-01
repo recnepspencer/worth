@@ -1,6 +1,6 @@
 //! Merge conflict review state and landing logic.
 
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 
 use worth_authz::{Ability, ApprovalSubject};
 use worth_home::ReleaseFence;
@@ -17,14 +17,14 @@ use crate::home::{ApprovalReadiness, Core};
 use crate::read::{ReadHead, WorldRead};
 use crate::{ApprovalProposal, Error};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in crate::session) struct Prerequisites {
     pub rows: Vec<RawConflict>,
     pub derived: Vec<worth_relational::DerivedDispute>,
 }
 
 pub(in crate::session) struct MergeBinding {
-    pub proposal: ApprovalProposal,
+    pub(super) origin: ApprovalProposal,
     pub target_head: CommitId,
     pub bases: Vec<CommitId>,
     pub reader: Reader,
@@ -42,7 +42,7 @@ impl MergeBinding {
     }
 
     pub fn branches(&self) -> Result<(BranchMergePair, CommitId), Error> {
-        match self.proposal.inner().subject() {
+        match self.origin.inner().subject() {
             ApprovalSubject::BranchSource {
                 target,
                 source,
@@ -54,6 +54,12 @@ impl MergeBinding {
     }
 }
 
+#[derive(Clone)]
+pub(super) struct Seal {
+    proposal: ApprovalProposal,
+    readiness: ApprovalReadiness,
+}
+
 pub(in crate::session) struct MergeState<P: WorthProgram> {
     core: Weak<Core>,
     pub(in crate::session) binding: Arc<MergeBinding>,
@@ -62,7 +68,7 @@ pub(in crate::session) struct MergeState<P: WorthProgram> {
     pub(in crate::session) fast_forward: bool,
     pub(in crate::session) up_to_date: bool,
     pub(in crate::session) has_landed: bool,
-    pub(in crate::session) readiness: ApprovalReadiness,
+    pub(super) seal: OnceLock<Result<Seal, Error>>,
     pub(in crate::session) signing: Option<Arc<super::super::signed::Signing<P>>>,
     pub(in crate::session) ticket: Option<[u8; 32]>,
 }
@@ -77,7 +83,7 @@ impl<P: WorthProgram> Clone for MergeState<P> {
             fast_forward: self.fast_forward,
             up_to_date: self.up_to_date,
             has_landed: self.has_landed,
-            readiness: self.readiness.clone(),
+            seal: self.seal.clone(),
             signing: self.signing.clone(),
             ticket: self.ticket,
         }
@@ -93,8 +99,39 @@ impl<P: WorthProgram> MergeState<P> {
         Ok(self.binding.branches()?.0.source)
     }
 
-    pub(in crate::session) fn digest(&self) -> worth_merge::ApprovalDigest {
-        self.binding.proposal.digest()
+    // A choice may be tentative and violate an invariant until the next edit.
+    // Keep issued conflicts stable, but never offer a seal from a prior choice.
+    fn sealed(&self) -> Result<&Seal, Error> {
+        self.seal
+            .get_or_init(|| {
+                let core = self.core()?;
+                let (landing, readiness) = core.rel.refresh_merge(
+                    self.binding.origin.inner(),
+                    self.binding.reader,
+                    &self.choices,
+                    &core.review_work(),
+                )?;
+                let proposal = ApprovalProposal::new(landing.preview.proposal);
+                if landing.target_head != self.binding.target_head
+                    || proposal.inner().subject() != self.binding.origin.inner().subject()
+                {
+                    return Err(MergePlanChanged.into());
+                }
+                Ok(Seal {
+                    proposal,
+                    readiness: ApprovalReadiness::new(readiness),
+                })
+            })
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+
+    pub(in crate::session) fn proposal(&self) -> Result<&ApprovalProposal, Error> {
+        Ok(&self.sealed()?.proposal)
+    }
+
+    pub(in crate::session) fn readiness(&self) -> Result<&ApprovalReadiness, Error> {
+        Ok(&self.sealed()?.readiness)
     }
 
     pub(in crate::session) fn heads(&self) -> Result<(CommitId, CommitId), Error> {
@@ -134,6 +171,12 @@ impl<P: WorthProgram> MergeState<P> {
     }
 
     pub(super) fn resolve(&mut self, conflict: &Conflict, choice: Resolution) -> Result<(), Error> {
+        self.choose(conflict, choice)?;
+        self.seal.take();
+        Ok(())
+    }
+
+    fn choose(&mut self, conflict: &Conflict, choice: Resolution) -> Result<(), Error> {
         let entry = self.binding.disputes.lookup(conflict)?.clone();
         match (entry, choice) {
             (Entry::Row(raw), Resolution::Side(side)) => {
@@ -255,7 +298,7 @@ impl<P: WorthProgram> MergeState<P> {
         let reader = binding.reader;
         super::super::merges::require_review(&core, reader, target, source)?;
         core.rel.with_merge_candidate(
-            binding.proposal.inner(),
+            binding.origin.inner(),
             binding.target_head,
             reader,
             &self.choices,
@@ -276,16 +319,11 @@ impl<P: WorthProgram> MergeState<P> {
         let (next, reopened) = self.refresh_on(&core)?;
         let refs = core.rel.ref_transaction(pair.target, reader);
         let work = core.review_work();
-        refs.check_review(
-            next.binding.proposal.inner(),
-            &next.intent,
-            next.heads()?,
-            &work,
-        )?;
+        refs.check_review(next.proposal()?.inner(), &next.intent, next.heads()?, &work)?;
         let changed_plan = self.heads()? != next.heads()? || self.choices != next.choices;
         let is_ready = next.binding.disputes.items.is_empty()
             && (next.has_landed || next.up_to_date)
-            && next.readiness.is_ready();
+            && next.readiness()?.is_ready();
         if changed_plan || !is_ready {
             return Ok(LandingOutcome::NotReady {
                 review: wrap_merge(next),
@@ -295,7 +333,7 @@ impl<P: WorthProgram> MergeState<P> {
         let plan = super::super::merges::Plan {
             resolutions: next.choices.clone(),
             reviewed_heads: Some(next.heads()?),
-            expected: Some(next.binding.proposal.digest()),
+            expected: Some(next.proposal()?.digest()),
             approval,
         };
         match super::super::merges::land(
@@ -350,10 +388,11 @@ pub(in crate::session) fn merge_review<P: WorthProgram>(
     (landing, readiness): (worth_home::MergeLanding, worth_home::ApprovalReadiness),
 ) -> Result<MergeState<P>, Error> {
     let preview = landing.preview;
+    let proposal = ApprovalProposal::new(preview.proposal);
     Ok(MergeState {
         core: Arc::downgrade(core),
         binding: Arc::new(MergeBinding {
-            proposal: ApprovalProposal::new(preview.proposal),
+            origin: proposal.clone(),
             reader,
             target_head: landing.target_head,
             bases: landing.bases,
@@ -366,7 +405,10 @@ pub(in crate::session) fn merge_review<P: WorthProgram>(
         fast_forward: preview.fast_forward,
         up_to_date: preview.up_to_date,
         has_landed: landing.landed.is_some(),
-        readiness: ApprovalReadiness::new(readiness),
+        seal: OnceLock::from(Ok(Seal {
+            proposal,
+            readiness: ApprovalReadiness::new(readiness),
+        })),
         signing: None,
         ticket: None,
     })
