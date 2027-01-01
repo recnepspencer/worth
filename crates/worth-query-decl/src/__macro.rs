@@ -1,5 +1,5 @@
 //! Implementation details named by declaration expansions.
-pub use crate::decl::{__Emission, __EmptyAction};
+pub use crate::decl::{__Emission, __EmptyAction, SelectAt, WriteAt};
 pub use crate::field::{
     __DerivedFallback, __DerivedFieldMarker, __DerivedKind, __DerivedLayout, __DerivedProbe,
     __DerivedSlot, __DerivedValue, __ScalarBacking, __ScalarCheck, __SingleWorthRole,
@@ -25,4 +25,5 @@ pub use crate::program::{
     InlineIndexOf, InlineRelationOf, ListedIn, Listing, ManualBound, Member, PartAt, Place, Policy,
     ProgramEntry, ReadAt, ReadBound, ReadSlot, ReviewBound, ScopeKind, WorthDeclaration,
 };
+pub use crate::row::FieldSlot;
 pub use worth_macros::{host_action, host_admit, host_producer, host_question, host_transition};

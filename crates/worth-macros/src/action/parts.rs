@@ -114,7 +114,7 @@ pub(super) struct Written {
 }
 
 /// The targets `writes(..)` names, and the write impls: `Writes<Row>` and every
-/// field for a whole row, `WritesField<Entity, F>` alone for a field
+/// field for a whole row, `WriteAt<Entity, Slot>` alone for a field
 /// (`Entity::FIELD`). A row named both ways, or twice
 /// whole, is refused.
 pub(super) fn written(action: &Ident, writes: &[Path]) -> Result<Written> {
@@ -132,12 +132,14 @@ pub(super) fn written(action: &Ident, writes: &[Path]) -> Result<Written> {
             });
         let mut row = path.clone();
         if field {
-            let marker = crate::fields::marker(path);
+            let slot = crate::fields::field_slot(path);
             row.segments.pop();
             row.segments.pop_punct();
-            targets.push(quote!(::worth_query_decl::lowering::ActionWrite::Field(#path.id())));
+            targets.push(quote!(::worth_query_decl::lowering::ActionWrite::Field(
+                ::worth_query_decl::lowering::FieldRef::<#row, _, _>::id(#path)
+            )));
             impls.extend(quote_spanned! {path.span()=>
-                #[diagnostic::do_not_recommend] impl ::worth_query_decl::lowering::WritesField<#row, #marker> for #action {}
+                #[diagnostic::do_not_recommend] impl ::worth_query_decl::__macro::WriteAt<#row, #slot> for #action {}
             });
         } else {
             let target = quote!(<#row as ::worth_query_decl::lowering::WriteTarget>::Row);
@@ -147,7 +149,7 @@ pub(super) fn written(action: &Ident, writes: &[Path]) -> Result<Written> {
             )));
             impls.extend(quote! {
                 impl ::worth_query_decl::lowering::Writes<#row> for #action {}
-                #[diagnostic::do_not_recommend] impl<F> ::worth_query_decl::lowering::WritesField<#row, F> for #action {}
+                #[diagnostic::do_not_recommend] impl<F> ::worth_query_decl::__macro::WriteAt<#row, F> for #action {}
             });
         }
         match rows.insert(key(&row), field) {

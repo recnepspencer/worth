@@ -12,21 +12,26 @@ error[E0599]: no method named `set` found for mutable reference `&mut EditView<'
 32 |     let _ = view.set(row, Row::RANK, 1);
    |                  ^^^ method not found in `&mut EditView<'_, Records, Change>`
 
-error[E0308]: mismatched types
-  --> tests/suite/ui/edit_ordered.rs:33:28
+error[E0277]: `Change` cannot write `RowTotalField`
+  --> tests/suite/ui/edit_ordered.rs:33:19
    |
 33 |     let _ = stage.set(row, Row::TOTAL, 1);
-   |                   ---      ^^^^^^^^^^ expected `FieldRef<Row, {integer}, RowRankField>`, found `FieldRef<Row, i64, RowTotalField>`
-   |                   |
-   |                   arguments to this method are incorrect
+   |                   ^^^ this field write is outside the action's declaration
    |
-   = note: expected struct `FieldRef<Row, {integer}, RowRankField>`
-              found struct `FieldRef<Row, i64, RowTotalField>`
-note: method defined here
+help: the trait `WritesField<Row, RowTotalField>` is not implemented for `Change`
+  --> tests/suite/ui/edit_ordered.rs:14:1
+   |
+14 | pub struct Change {}
+   | ^^^^^^^^^^^^^^^^^
+   = note: add the highlighted `Row` field to `writes(...)` on `Change`
+note: required by a bound in `EditStage::<'_, P, A>::set`
   --> $WORKSPACE/crates/worth-query-host/src/write/ordered.rs
    |
    |     pub fn set<E: WorthEntity + WritableField<I, A>, T: FieldType, I>(
-   |            ^^^
+   |            --- required by a bound in this associated function
+...
+   |         A: WritesField<E, I>,
+   |            ^^^^^^^^^^^^^^^^^ required by this bound in `EditStage::<'_, P, A>::set`
 
 error[E0277]: action `Change` does not declare that it writes `_`
   --> tests/suite/ui/edit_ordered.rs:34:26

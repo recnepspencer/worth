@@ -279,12 +279,13 @@ pub(crate) enum RowMode {
 
 /// `impl WorthRow` plus one typed `FieldRef` constant per field.
 pub(crate) fn emit_row(
-    ty: &Ident,
+    input: &DeriveInput,
     name: &str,
     version: u16,
     fields: &mut [Field],
     mode: RowMode,
 ) -> Result<TokenStream> {
+    let (ty, row_vis) = (&input.ident, &input.vis);
     let settled = mode == RowMode::Settled;
     let allow_authority = mode == RowMode::Stored;
     let kind = if settled {
@@ -356,12 +357,7 @@ pub(crate) fn emit_row(
             merging.extend(quote!(.derived(#expression)));
         }
         let declared = declared_index(index, field.ident.span())?;
-        let marker = format_ident!(
-            "{}{}Field",
-            ty,
-            snake_to_pascal(&field.ident),
-            span = field.ident.span()
-        );
+        let marker = field_marker(ty, &field.ident);
         if field.address {
             merging.extend(quote!(.address()));
         }
@@ -428,8 +424,11 @@ pub(crate) fn emit_row(
         writes.push(quote!(::worth_query_decl::lowering::FieldType::#write(self.#ident)?));
         let key_ty = crate::fields::option_inner(field_ty).unwrap_or(field_ty);
         writable.push(quote!(
-        #[doc(hidden)] #[allow(non_camel_case_types)] pub struct #marker;
-        impl ::worth_query_decl::lowering::FieldMarker for #marker { const POSITION:u16 = #declared; }
+        #[doc(hidden)] #[allow(non_camel_case_types)] #row_vis struct #marker;
+        impl ::worth_query_decl::lowering::FieldMarker for #marker {
+            type Slot = ::worth_query_decl::__macro::FieldSlot<#ty, #declared>;
+            const POSITION:u16 = #declared;
+        }
         impl ::worth_query_decl::lowering::GroupField<#declared> for #ty { type Marker = #marker; type Value = #field_ty; type Key = #key_ty; }));
         handles.push(quote! {
             #vis const #handle: ::worth_query_decl::lowering::FieldRef<#ty, #field_ty, #marker> =
@@ -487,11 +486,20 @@ pub(crate) fn emit_row(
 
 pub(crate) use authority::option_inner;
 
-pub(crate) fn marker(path: &syn::Path) -> TokenStream {
+pub(crate) fn field_marker(row: &Ident, field: &Ident) -> Ident {
+    format_ident!(
+        "{}{}Field",
+        row,
+        snake_to_pascal(field),
+        span = field.span()
+    )
+}
+
+pub(crate) fn field_slot(path: &syn::Path) -> TokenStream {
     let mut row = path.clone();
     row.segments.pop();
     row.segments.pop_punct();
-    quote!(<#row as ::worth_query_decl::lowering::GroupField<{#path.position()}>>::Marker)
+    quote!(::worth_query_decl::__macro::FieldSlot<#row, {#path.position()}>)
 }
 
 /// Wire spelling is independent of a field's stored name and field ID.

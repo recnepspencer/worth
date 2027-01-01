@@ -32,8 +32,8 @@ pub use crate::field::{
 };
 pub use crate::fold::{FoldDecl, FoldRegistry, FoldSubject, ReaderFold, ReleasedFold, WorthFold};
 pub use crate::group::{
-    ComponentEnd, ComponentRef, GroupField, GroupKey, GroupRef, MemberAddress, OwnerGroupKey,
-    ReductionKey, WorthComponents, WorthGroup,
+    ComponentEnd, ComponentRef, GroupKey, GroupRef, MemberAddress, OwnerGroupKey, ReductionKey,
+    WorthComponents, WorthGroup,
 };
 pub use crate::handles::{Approves, RelationId};
 pub use crate::invariant::{
@@ -75,8 +75,8 @@ pub use crate::program::{
 pub use crate::reduction::{ReductionRegistry, WorthReduction};
 pub use crate::refusal::{NoRefusal, ProducerRefusal};
 pub use crate::row::{
-    disclosed_slot, Disclosed, FieldDecl, FieldId, FieldMarker, FieldRef, OnBroken, RowSlots, Seal,
-    Sealed, Shown, ViewSlots, WorthRow,
+    disclosed_slot, Disclosed, FieldDecl, FieldId, FieldMarker, FieldRef, GroupField, OnBroken,
+    RowSlots, Seal, Sealed, Shown, ViewSlots, WorthRow,
 };
 pub use crate::verdict::CheckVerdict;
 pub use worth_authz::{

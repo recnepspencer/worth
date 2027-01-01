@@ -33,8 +33,8 @@ pub use ability::{AbilitySetDecl, WorthAbilities};
 pub use action::{
     __EmptyAction, ActionDecl, ActionWrite, AuthoredField, BatchPolicy, Batchable, Composes,
     EditVerb, FieldWriter, FreshAuthentication, HeadReview, Latest, OncePer, QuorumApproval,
-    Reviewed, Transition, WorthAction, WorthEmptyAction, WritableField, WriteTarget, Writes,
-    WritesField,
+    Reviewed, Transition, WorthAction, WorthEmptyAction, WritableField, WriteAt, WriteTarget,
+    Writes, WritesField,
 };
 pub use approval::{ApprovalRule, ApprovalTrigger};
 pub(crate) use branch::{check_branch_rules, protection_for};
@@ -55,7 +55,7 @@ pub use producer::{
     ClassifiedInputs, Emits, MemoFootprint, ProducerDecl, QuestionSpec, Reply, Reproducibility,
     SharedDecl, WorthProducer, WorthQuestion, WorthShared,
 };
-pub use projection::{ProjectionField, RowSelection, SelectedField};
+pub use projection::{ProjectionField, RowSelection, SelectAt, SelectedField};
 pub use query::{OrderDecl, PageSpec, ParamDecl, ParamOp, QueryAuthority, QueryDecl, QueryParam};
 pub use record::{
     ActionWritten, AdmitsReader, BranchRead, Expiring, GovernanceWritten, Owned, Permanent,

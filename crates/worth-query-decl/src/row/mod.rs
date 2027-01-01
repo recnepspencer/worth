@@ -11,7 +11,7 @@ mod slots;
 mod view;
 
 pub(crate) use field_ref::declared_field;
-pub use field_ref::{FieldId, FieldMarker, FieldRef};
+pub use field_ref::{FieldId, FieldMarker, FieldRef, FieldSlot, GroupField};
 pub(crate) use slots::{lower, row_shape};
 pub use slots::{OnBroken, RowSlots, WorthRow};
 pub use view::{disclosed_slot, Disclosed, Seal, Sealed, Shown, ViewSlots};

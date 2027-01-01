@@ -47,7 +47,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let roles = Roles::parse(&mut attrs)?;
     attrs.finish("name, version, key(..), witnessed_by(..)")?;
     let mut fields = named_fields(&input, "settled row")?;
-    let row = emit_row(ident, &name, version, &mut fields, RowMode::Settled)?;
+    let row = emit_row(&input, &name, version, &mut fields, RowMode::Settled)?;
     let type_of = |at: u16| fields.get(usize::from(at)).map(|field| &field.ty);
     let (keys, shape, args, key) = match &roles {
         Roles::Path(root, terminal) => {

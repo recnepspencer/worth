@@ -3,7 +3,7 @@ use crate::attr::{Attrs, Entry, Value};
 use crate::fields::{constant, persisted, Field};
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{Error, GenericArgument, Ident, Path, PathArguments, Result, Type};
+use syn::{Error, GenericArgument, Path, PathArguments, Result, Type};
 
 fn argument<'a>(ty: &'a Type, wrapper: &str) -> Result<&'a Type> {
     if let Type::Path(path) = ty
@@ -42,13 +42,14 @@ fn supplier(entry: &Entry) -> Result<(TokenStream, TokenStream)> {
 }
 
 pub(crate) fn derive(
-    ident: &Ident,
+    input: &syn::DeriveInput,
     name: &str,
     version: u16,
     question: &Path,
     mut attrs: Attrs,
     fields: Vec<Field>,
 ) -> Result<TokenStream> {
+    let (ident, row_vis) = (&input.ident, &input.vis);
     if let Some(scope) = attrs.take("scope")?
         && scope.word()? != "branch"
     {
@@ -94,7 +95,7 @@ pub(crate) fn derive(
     argument(&proof, "EvidenceRef")?;
     let output = argument(&optional, "Option")?;
     let handle = constant(&subject);
-    let marker = quote::format_ident!("{}{}Field", ident, crate::fields::snake_to_pascal(&subject));
+    let marker = crate::fields::field_marker(ident, &subject);
     let subject_name = persisted(&subject);
     let evidence_name = persisted(&asked);
     let table = worth_id::TableId::derive(name).get();
@@ -110,8 +111,11 @@ pub(crate) fn derive(
             fn typed<A: ::worth_query_decl::lowering::WorthAnswer>() {}
             typed::<#ident>();
         };
-        #[doc(hidden)] #[allow(non_camel_case_types)] pub struct #marker;
-        impl ::worth_query_decl::lowering::FieldMarker for #marker { const POSITION: u16=0; }
+        #[doc(hidden)] #[allow(non_camel_case_types)] #row_vis struct #marker;
+        impl ::worth_query_decl::lowering::FieldMarker for #marker {
+            type Slot = ::worth_query_decl::__macro::FieldSlot<#ident, 0>;
+            const POSITION: u16=0;
+        }
         impl ::worth_query_decl::lowering::GroupField<0> for #ident {type Marker=#marker;type Value=#reference;type Key=#reference;}
         impl #ident {
             #vis const #handle: ::worth_query_decl::lowering::FieldRef<Self, #reference,#marker> =

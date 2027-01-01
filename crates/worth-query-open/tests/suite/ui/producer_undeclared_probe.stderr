@@ -16,7 +16,7 @@ help: `Prefix` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    | |
    | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 10>>`
-   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskCostField>>`
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, worth_query_decl::__macro::FieldSlot<declared::Task, 2>>>`
    | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `Prefix` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>`
    = note: required for `Prefix` to implement `worth_query_decl::lowering::Probes<declared::ByCost>`
@@ -48,7 +48,7 @@ help: `Prefix` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    | |
    | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 10>>`
-   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskCostField>>`
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, worth_query_decl::__macro::FieldSlot<declared::Task, 2>>>`
    | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `Prefix` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>`
    = note: required for `Prefix` to implement `worth_query_decl::lowering::Probes<declared::ByCost>`

@@ -6,7 +6,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use worth_query_decl::lowering::{Transition, Writes, WritesField};
+use worth_query_decl::lowering::{Transition, Writes};
 use worth_query_decl::{
     BoundedString, Counter, EntityRef, InlineBytes, ScopeKey, SpatialBox, WorthBinaryValue,
 };
@@ -978,7 +978,7 @@ pub fn stray(d: &mut Draft<'_, Cad, Stray>, op: StrayOp) -> Result<(), Error> {
 }
 
 impl Writes<Part> for Stray {}
-impl<F> WritesField<Part, F> for Stray {}
+impl<F> worth_query_decl::__macro::WriteAt<Part, F> for Stray {}
 impl Writes<Supplier> for Stray {}
 
 #[worth_query_host::action(name = "cad.ordered_keyed_parts", writes(Part))]

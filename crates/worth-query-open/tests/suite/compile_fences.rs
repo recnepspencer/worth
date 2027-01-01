@@ -43,7 +43,7 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 183] = [
+const CHECK_ONLY_UI_FILES: [&str; 184] = [
     "batch_once_per.rs",
     "key_update.rs",
     "donor_key.rs",
@@ -79,6 +79,7 @@ const CHECK_ONLY_UI_FILES: [&str; 183] = [
     "producer_helper_exceeds_set.rs",
     "producer_registration_doors.rs",
     "producer_undeclared_field.rs",
+    "undeclared_foreign_field.rs",
     "producer_work_escape.rs",
     "producer_charge_unscoped.rs",
     "memo_without_job.rs",
@@ -303,4 +304,39 @@ fn part_actions_accept_only_their_declared_basis() {
         Ok(())
     }
     let _ = edit;
+}
+
+mod foreign_fields;
+
+#[test]
+fn foreign_fields_keep_distinct_permissions_and_manifest_entries() {
+    use foreign_fields::{Adjust, Direct, Grouped, History, Linked, Split, Summary};
+    use pick_parts::Definition;
+    use worth_query_decl::lowering::{ActionWrite, Read, RowSelection, WorthAction, WorthReadSet};
+    let a = Definition::ADDRESS.id();
+    let b = Definition::KIND.id();
+    let fields = [Read::Field(a), Read::Field(b)];
+    assert_eq!(Grouped::READS, fields);
+    assert_eq!(Split::READS, fields);
+    assert_eq!(Direct::READS, fields);
+    assert_eq!(Summary::FIELDS, [1, 0]);
+    assert_eq!(
+        Adjust::ACTION.written(),
+        [ActionWrite::Field(a), ActionWrite::Field(b)]
+    );
+    assert_eq!(
+        History::READS,
+        [
+            Read::Field(a),
+            Read::Field(b),
+            Read::Earlier(a),
+            Read::Earlier(b),
+            Read::Departing(a),
+            Read::Departing(b),
+        ]
+    );
+    assert!(
+        matches!(Linked::READS, [Read::Linked(first), Read::Linked(second)]
+        if first.field() == a && second.field() == b)
+    );
 }

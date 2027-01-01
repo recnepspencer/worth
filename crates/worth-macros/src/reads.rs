@@ -131,8 +131,9 @@ impl Permissions {
             });
         }
         let evaluates = kind == 1;
+        let slot = crate::fields::field_slot(field);
         self.push(
-            quote!(#row,#kind,<#row as ::worth_query_decl::lowering::GroupField<{#field.position()}>>::Marker),
+            quote!(#row,#kind,#slot),
             quote!(::worth_query_decl::lowering::Read::#read(
                 ::worth_query_decl::lowering::FieldRef::<#row,_,_>::__producer_id(#field,#settled,#evaluates)
             )),
@@ -151,10 +152,10 @@ impl Permissions {
                     "write linked(Relation, Target::FIELD)",
                 ));
             };
-            let marker = crate::fields::marker(field);
+            let field_slot = crate::fields::field_slot(field);
             let link = quote!(::worth_query_decl::lowering::ProducerDecl::linked_field::<#relation, _, _>(#field));
             self.push(
-                quote!((#relation,),7,#marker),
+                quote!((#relation,),7,#field_slot),
                 quote!(::worth_query_decl::lowering::Read::Linked(&#link)),
             );
             linked.push(link);
@@ -238,13 +239,13 @@ impl Permissions {
         for key in ["linked", "linked_keyed"] {
             for entry in attrs.take_all(key) {
                 let args = entry.names()?;
-                let marker = args.last().map(crate::fields::marker);
+                let field_slot = args.last().map(crate::fields::field_slot);
                 let (slot,link) = match (key,args.as_slice()) {
-                    ("linked",[r,f]) => (quote!((#r,), 7,#marker),quote!(linked_field::<#r,_,_>(#f))),
-                    ("linked",[r,b,f]) => (quote!((#r,#b),7,#marker),quote!(linked_through::<#r,#b,_,_>(#f))),
+                    ("linked",[r,f]) => (quote!((#r,), 7,#field_slot),quote!(linked_field::<#r,_,_>(#f))),
+                    ("linked",[r,b,f]) => (quote!((#r,#b),7,#field_slot),quote!(linked_through::<#r,#b,_,_>(#f))),
                     ("linked_keyed",[r,f]) => {
                         let mut row=f.clone();row.segments.pop();row.segments.pop_punct();
-                        (quote!((#r,#row,()),7,#marker),quote!(linked_keyed::<#r,_,_,_>(#f)))
+                        (quote!((#r,#row,()),7,#field_slot),quote!(linked_keyed::<#r,_,_,_>(#f)))
                     },
                     _=>return Err(syn::Error::new(entry.span(),"declare linked(Relation, Target::FIELD) or linked(Relation, Back, Source::FIELD)")),
                 };

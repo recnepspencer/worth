@@ -313,7 +313,7 @@ pub trait Batchable<A>: sealed::Batch {}
 impl<A: WorthAction<Basis = Latest>> Batchable<A> for () {}
 
 impl<T: ?Sized> Writes<T> for Transition {}
-impl<E: ?Sized, F> WritesField<E, F> for Transition {}
+impl<E: ?Sized, S> WriteAt<E, S> for Transition {}
 
 /// Sealed marker emitted solely by `#[derive(WorthAction)]` on zero-field
 /// action structs so external code cannot hand-implement [`WorthEmptyAction`]
@@ -372,6 +372,13 @@ pub trait Writes<T: ?Sized>: 'static {}
 )]
 // v2-guard: law-trait
 pub trait WritesField<E: ?Sized, F>: 'static {}
+
+#[diagnostic::do_not_recommend]
+impl<A, E: ?Sized, F: crate::row::FieldMarker> WritesField<E, F> for A where A: WriteAt<E, F::Slot> {}
+
+/// A field-scoped write names one concrete slot, a whole-row write covers all.
+// v2-guard: law-trait
+pub trait WriteAt<E: ?Sized, S>: 'static {}
 
 /// Only authored fields can be assigned directly.
 #[diagnostic::on_unimplemented(

@@ -13,7 +13,7 @@ help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::Re
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<(), 16>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Cost, 4>>
-             worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskCostField>>
+             worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, worth_query_decl::__macro::FieldSlot<declared::Task, 2>>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>
    = note: required for `Current` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<_, 8, _>>`
    = note: required for `Current` to implement `ReadsEarlierField<_, _>`
@@ -43,7 +43,7 @@ help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::Re
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<(), 16>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Cost, 4>>
-             worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskCostField>>
+             worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, worth_query_decl::__macro::FieldSlot<declared::Task, 2>>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>
    = note: required for `Current` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<_, 20>>`
    = note: required for `Current` to implement `EarlierPresence<_>`
@@ -71,7 +71,7 @@ help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::Re
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<(), 16>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Cost, 4>>
-             worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskCostField>>
+             worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, worth_query_decl::__macro::FieldSlot<declared::Task, 2>>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>
    = note: required for `Current` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Cost, 9>>`
    = note: required for `Current` to implement `worth_query_decl::lowering::UsesEarlier<declared::Cost>`
@@ -99,7 +99,7 @@ help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::Re
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<(), 16>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Cost, 4>>
-             worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskCostField>>
+             worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, worth_query_decl::__macro::FieldSlot<declared::Task, 2>>>
              worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>
    = note: required for `Current` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::ByCost, 10>>`
    = note: required for `Current` to implement `worth_query_decl::lowering::ProbesEarlier<declared::ByCost>`
@@ -129,7 +129,7 @@ help: `declared::Cost` implements trait `worth_query_decl::__macro::ReadAt<Slot>
    | #[derive(WorthProducer)]
    |          ^^^^^^^^^^^^^
    |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskCostField>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, worth_query_decl::__macro::FieldSlot<declared::Task, 2>>>`
    |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `declared::Cost` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<(), 16>>`
    = note: required for `declared::Cost` to implement `worth_query_decl::lowering::Ranked`
@@ -160,7 +160,7 @@ help: `declared::Cost` implements trait `worth_query_decl::__macro::ReadAt<Slot>
    | #[derive(WorthProducer)]
    |          ^^^^^^^^^^^^^
    |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskCostField>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, worth_query_decl::__macro::FieldSlot<declared::Task, 2>>>`
    |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `declared::Cost` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<(), 16>>`
    = note: required for `declared::Cost` to implement `worth_query_decl::lowering::Ranked`

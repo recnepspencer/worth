@@ -14,7 +14,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let version = attrs.version()?;
     let (edits, edit_const) =
         crate::edits::expand(ident, &input.vis, &name, &mut attrs, &fields, true)?;
-    let row = emit_row(ident, &name, version, &mut fields, RowMode::Stored)?;
+    let row = emit_row(&input, &name, version, &mut fields, RowMode::Stored)?;
     let relation = relation(ident, &mut attrs, edit_const)?;
     attrs.finish(RELATION_KEYS)?;
     Ok(quote!(#row #relation #edits))

@@ -353,12 +353,17 @@ pub(crate) fn action(
         let ty = &f.field_ty;
         quote!(pub #id: #ty)
     });
-    Ok(quote! {
-        #func
+    // Point missing write permissions at the authored action, including
+    // when a part expands the method through a hidden macro path.
+    let action = quote::quote_spanned! {fn_ident.span()=>
         #[derive(::core::clone::Clone)]
         #vis struct #ty_ident {
             #(#struct_fields,)*
         }
+    };
+    Ok(quote! {
+        #func
+        #action
         #decl_impls
         #installed_impl
         #scheduled_impl

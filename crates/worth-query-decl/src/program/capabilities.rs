@@ -29,10 +29,10 @@ pub trait ReadAt<Slot> {
 
 // v2-guard: law-trait
 pub trait HasRead<Slot> {}
-impl<C, Slot> HasRead<Slot> for C
+impl<C, E, const KIND: u8, F: crate::row::FieldMarker> HasRead<ReadSlot<E, KIND, F>> for C
 where
-    C: WorthReadSet + ReadAt<Slot>,
-    C::Permissions: Lookup<C::At, Entry = Slot>,
+    C: WorthReadSet + ReadAt<ReadSlot<E, KIND, F::Slot>>,
+    C::Permissions: Lookup<C::At, Entry = ReadSlot<E, KIND, F::Slot>>,
 {
 }
 

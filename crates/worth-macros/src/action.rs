@@ -148,7 +148,7 @@ pub(crate) fn derive_action(
     };
     attrs.finish(KEYS)?;
     let is_empty = fields.is_empty();
-    let row = emit_row(ident, &name, version, &mut fields, RowMode::Action)?;
+    let row = emit_row(&input, &name, version, &mut fields, RowMode::Action)?;
     let empty_impl = if is_empty {
         quote! {
             impl ::worth_query_decl::__macro::__EmptyAction for #ident {}
