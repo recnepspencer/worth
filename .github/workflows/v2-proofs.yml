@@ -523,6 +523,22 @@ jobs:
           refute proofs/quint/jobs/external_admission.qnt ForeignWake HiddenQuiet --verify 2
           refute proofs/quint/jobs/external_admission.qnt ForeignStatus HiddenQuiet --verify 1
           trace proofs/quint/jobs/external_admission.qnt proofs/quint/jobs/external_admission.itf.json --module ExternalAdmissionTrace
+          check proofs/quint/jobs/external_admission.qnt Recovery Safe --samples 10000 --steps 16 --verify 5
+          witness proofs/quint/jobs/external_admission.qnt Recovery witnessUnborn --samples 10000 --steps 16
+          witness proofs/quint/jobs/external_admission.qnt Recovery witnessUndo --samples 10000 --steps 16
+          witness proofs/quint/jobs/external_admission.qnt Recovery witnessBefore --samples 10000 --steps 16
+          witness proofs/quint/jobs/external_admission.qnt Recovery witnessRunning --samples 10000 --steps 16
+          witness proofs/quint/jobs/external_admission.qnt Recovery witnessPart --samples 10000 --steps 16
+          witness proofs/quint/jobs/external_admission.qnt Recovery witnessLostAck --samples 10000 --steps 16
+          witness proofs/quint/jobs/external_admission.qnt Recovery witnessReask --samples 10000 --steps 16
+          witness proofs/quint/jobs/external_admission.qnt Recovery witnessGap --samples 10000 --steps 16
+          witness proofs/quint/jobs/external_admission.qnt Recovery witnessDuplicate --samples 10000 --steps 16
+          refute proofs/quint/jobs/external_admission.qnt DuplicateSequence Safe --verify 2
+          refute proofs/quint/jobs/external_admission.qnt ZombieLease Safe --verify 3
+          refute proofs/quint/jobs/external_admission.qnt UndoneDispatch Safe --verify 2
+          refute proofs/quint/jobs/external_admission.qnt LateAnswer Safe --verify 3
+          refute proofs/quint/jobs/external_admission.qnt UnbornAsk Safe --verify 1
+          trace proofs/quint/jobs/external_admission.qnt proofs/quint/jobs/job_recovery.itf.json --module RecoveryTrace
           EOF
       - name: Page slots reused under pinned readers, with the store ITF trace replay
         if: matrix.track == 'pinned-page-reuse'

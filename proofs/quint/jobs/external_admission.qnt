@@ -1,4 +1,18 @@
 // Assumptions & Code-Path Map
+// Recovery.Safe covers recovery at each external attempt boundary. The
+// environment chooses the crash point and message order. Ghost "cut" records
+// the last crash point. "old" denotes a pre-crash or superseded delivery.
+// Draft::request_answer (crates/worth-query-host/src/write/answer.rs) refuses an
+// unborn subject. Inner::issue (crates/worth-jobs/src/host.rs) and effect_fence
+// (crates/worth-query-host/src/write/answer/evidence.rs) require a standing ask.
+// JobHost::verify (crates/worth-jobs/src/host.rs) fences recovery epochs.
+// JobHost::complete_with (crates/worth-jobs/src/family_custody.rs) publishes parts
+// with their owner. Admission uses the increasing ExternalCursor in
+// crates/worth-jobs/src/admission.rs. Gaps advance the cursor, late arrivals lose.
+// RecoveryTrace replays job_recovery.itf.json from crates/worth-jobs/tests/suite/output_families/recovery.rs::recovery_and_ordered_delivery_match_the_protocol.
+// Mutants DuplicateSequence, ZombieLease, UndoneDispatch, LateAnswer and
+// UnbornAsk remove the respective guards. Unmodeled here are wall time,
+// transport and physical reclamation. The other modules cover lease timing.
 // BoundAnswers projects the interval from issue through publication. An edit
 // is a commit since the ask that crossed something the question read, which
 // effect_fence and Draft::open_question
@@ -943,4 +957,81 @@ module ExternalAdmissionTrace {
     all { model' = after, staged' = desk, trace' = observe(after, desk, o) }
   }
   def matches(o: State): bool = trace == o and Model::safe(model) and Staging::stagedSafe(staged)
+}
+
+module RecoveryProtocol {
+  const defect: str
+  type Event = { op: str, seq: int, seen: int }
+  type State = {
+    pending: bool, undone: bool, leased: bool, packed: bool, landed: int,
+    old: bool, cut: str, cursor: int, payments: int, violation: bool, repeated: bool, event: Event,
+  }
+  pure val fresh: State = {
+    pending: true, undone: false, leased: false, packed: false, landed: 0,
+    old: false, cut: "", cursor: 0, payments: 0, violation: false, repeated: false,
+    event: {op: "ask", seq: 0, seen: 0},
+  }
+  pure def advance(w: State, op: str, seq: int): State = {
+    val ev = {op: op, seq: seq, seen: 0}
+    val s = { ...w, event: ev }
+    val canSend = w.pending and (not(w.undone) or defect == "undo")
+    val deliver = seq > w.cursor or (defect == "duplicate" and seq == w.cursor)
+    val nextCount = if (deliver) w.payments + 1 else w.payments
+    val stage = if (w.landed > 0) "committed" else if (w.packed) "part"
+      else if (w.leased) "running" else "pending"
+    if (op == "ask") fresh
+    else if (op == "unborn") { ...s, event: { ...ev, seen: if (defect == "birth") 1 else 0 } }
+    else if (op == "undo" and w.pending) { ...s, undone: true }
+    else if (op == "dispatch" and canSend)
+      { ...s, pending: false, leased: true, event: { ...ev, seen: 1 } }
+    else if (op == "part" and w.leased) { ...s, packed: true }
+    else if (op == "commit" and w.packed and w.leased)
+      { ...s, landed: w.landed + 1, leased: false, packed: false, event: { ...ev, seen: w.landed + 1 } }
+    else if (op == "crash") { ...s, cut: stage, old: w.leased or w.landed > 0,
+      leased: false, pending: w.landed == 0, packed: false, event: { ...ev, seen: w.landed } }
+    else if (op == "reask" and w.leased) { ...fresh, old: true, cut: "retired", event: ev }
+    else if (op == "late" and w.old) {
+      val accepted = if (w.cut == "retired") defect == "late" else defect == "epoch"
+      { ...s, event: { ...ev, seen: if (accepted) 1 else 0 } }
+    }
+    else if (op == "webhook") { ...s, cursor: if (deliver) seq else w.cursor,
+      payments: nextCount, repeated: seq == w.cursor, violation: deliver and seq <= w.cursor, event: { ...ev, seen: nextCount } }
+    else s
+  }
+  pure def safe(w: State): bool = and {
+    not(w.violation), w.landed <= 1, not(w.leased and w.undone),
+    w.packed implies w.leased,
+    (w.event.op == "late" or w.event.op == "unborn") implies w.event.seen == 0,
+  }
+  var s: State
+  action init = s' = fresh
+  action step = {
+    nondet op = Set("unborn","undo","dispatch","part","crash","commit","reask","late","webhook").oneOf()
+    nondet seq = Set(1,2,3).oneOf()
+    s' = advance(s, op, seq)
+  }
+  val Safe = safe(s)
+  val witnessUnborn = s.event.op == "unborn"
+  val witnessUndo = s.undone and s.event.op == "dispatch"
+  val witnessBefore = s.cut == "pending" and s.leased
+  val witnessRunning = s.cut == "running" and s.event.op == "late"
+  val witnessPart = s.cut == "part" and s.event.op == "late"
+  val witnessLostAck = s.cut == "committed" and s.event.op == "dispatch"
+  val witnessReask = s.cut == "retired" and s.event.op == "late"
+  val witnessGap = s.cursor == 3 and s.payments == 1 and s.event.op == "webhook" and s.event.seq == 2
+  val witnessDuplicate = s.repeated and s.cursor > 0 and s.event.op == "webhook" and s.event.seq == s.cursor and s.payments == 1
+}
+module Recovery { import RecoveryProtocol(defect="none").* }
+module DuplicateSequence { import RecoveryProtocol(defect="duplicate").* }
+module ZombieLease { import RecoveryProtocol(defect="epoch").* }
+module UndoneDispatch { import RecoveryProtocol(defect="undo").* }
+module LateAnswer { import RecoveryProtocol(defect="late").* }
+module UnbornAsk { import RecoveryProtocol(defect="birth").* }
+
+module RecoveryTrace {
+  import RecoveryProtocol(defect="none") as Model
+  var state: Model::State
+  action start = state' = Model::fresh
+  action replay(o: {trace: Model::Event}): bool = state' = Model::advance(state, o.trace.op, o.trace.seq)
+  def matches(o: {trace: Model::Event}): bool = state.event == o.trace and Model::safe(state)
 }

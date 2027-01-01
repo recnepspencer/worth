@@ -247,3 +247,4 @@ fn stage(s: &Staging, keys: &[u64], per_pack: usize) -> Test<(JobLeaseToken, Vec
 }
 
 mod publication;
+mod recovery;
