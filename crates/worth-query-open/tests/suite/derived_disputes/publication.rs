@@ -396,14 +396,13 @@ fn editing_either_rule_reopens_the_same_derived_edge() {
     for (branch, rule) in [(MAIN, local), (w.source, remote)] {
         branches.switch(branch).unwrap();
         w.actor
-            .act(Run::fresh(Edit {
+            .act(Edit {
                 ops: worth_query_decl::BoundedVec::new(vec![PolicyOp::SetRuleAction {
                     rule,
                     action: Ambiguous,
                 }])
                 .unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         branches.switch(MAIN).unwrap();
         let mut now = w.review();

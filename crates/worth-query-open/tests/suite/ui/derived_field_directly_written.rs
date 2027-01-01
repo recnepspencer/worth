@@ -1,5 +1,4 @@
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity};
-use worth_query_decl::lowering::{WorthAction, WorthEntity};
 use worth_query_host::{Draft, Error};
 
 #[derive(WorthEntity)]

@@ -1,6 +1,6 @@
 use super::*;
 use std::io::Read;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 fn receive(c: &mut Client, socket: &mut std::net::TcpStream) -> Test<Option<(u64, ReportStatus)>> {
     let mut buf = [0; 4096];
@@ -59,16 +59,13 @@ fn loopback_heartbeats_cost_no_wal_and_gate_a_durable_placement() -> Test {
             0
         );
         assert_eq!(planner.pin()?.commit(), head);
-        let PlaceOut::Leased(grant) = planner
-            .act(Run::fresh(Place {
-                op: PlaceOp::LeaseIfFresh {
-                    worker: InlineBytes::new(w.worker.to_le_bytes())?,
-                    min_free: 1000,
-                    secs: 5,
-                },
-            }))?
-            .executed()?
-            .0
+        let PlaceOut::Leased(grant) = planner.act_ephemeral(Place {
+            op: PlaceOp::LeaseIfFresh {
+                worker: InlineBytes::new(w.worker.to_le_bytes())?,
+                min_free: 1000,
+                secs: 5,
+            },
+        })?
         else {
             return Err("expected lease".into());
         };

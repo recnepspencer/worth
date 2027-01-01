@@ -73,6 +73,21 @@ impl Violation {
 // v2-guard: law-trait
 pub trait WorthReferenceGate: 'static {
     const NAME: &'static str;
+    const FIELD: Option<(&'static str, u16)> = None;
+}
+
+/// Generated only for a field declared with `#[worth(follows)]`.
+#[diagnostic::on_unimplemented(message = "this field requires #[worth(follows)]")]
+// v2-guard: law-trait
+pub trait Follows<I>: WorthEntity {
+    const GATE: &'static str;
+}
+
+impl<R: Follows<I>, E: crate::pending::EmittedEntity, I: crate::row::FieldMarker + 'static>
+    WorthReferenceGate for crate::row::FieldRef<R, crate::Ref<E>, I>
+{
+    const NAME: &'static str = R::GATE;
+    const FIELD: Option<(&'static str, u16)> = Some((R::ROW_NAME, I::POSITION));
 }
 
 /// Any gate (row gate or reference gate) that can be listed in `#[derive(WorthPolicy)]`.
@@ -141,6 +156,7 @@ pub struct BranchGateDecl {
     /// The exact declaration of the entity the gate decides, which the
     /// program must declare identically.
     rule: Option<(EntityDecl, Prepare, Decide)>,
+    pub(crate) reference_field: Option<(&'static str, u16)>,
     follows: fn() -> Vec<FollowDecl>,
     reasons: &'static [&'static str],
     bypass: Option<AbilityId>,
@@ -159,6 +175,7 @@ impl BranchGateDecl {
             follows: Vec::new,
             reasons: &["expired"],
             bypass: None,
+            reference_field: None,
         }
     }
 
@@ -173,6 +190,7 @@ impl BranchGateDecl {
             follows: || super::rule::follows(G::FOLLOWS),
             reasons: G::REASONS,
             bypass: None,
+            reference_field: None,
         }
     }
     pub const fn reference<G: WorthReferenceGate>() -> Self {
@@ -182,6 +200,7 @@ impl BranchGateDecl {
             follows: Vec::new,
             reasons: &["broken_reference"],
             bypass: None,
+            reference_field: G::FIELD,
         }
     }
     /// Gate `name` holds when every row of `E` in the scope `scope` chooses
@@ -205,6 +224,7 @@ impl BranchGateDecl {
             follows: Vec::new,
             reasons: &[],
             bypass: None,
+            reference_field: None,
         }
     }
     /// A movement this gate refuses lands anyway for a principal holding the domain ability in

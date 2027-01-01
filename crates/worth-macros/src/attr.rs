@@ -205,6 +205,9 @@ impl Attrs {
         self.span
     }
 
+    pub(crate) fn into_entries(self) -> Vec<Entry> {
+        self.entries
+    }
     pub(crate) fn into_tokens(self) -> proc_macro2::TokenStream {
         use quote::quote;
         fn render(entry: &Entry) -> proc_macro2::TokenStream {
@@ -327,13 +330,22 @@ impl Attrs {
     pub(crate) fn finish(self, accepted: &str) -> Result<()> {
         match self.entries.first() {
             None => Ok(()),
-            Some(entry) => Err(Error::new(
-                entry.span(),
-                format!(
-                    "unknown key `{}`; this derive accepts: {accepted}",
-                    entry.key()
-                ),
-            )),
+            Some(entry) => {
+                let key = entry.key();
+                let nearest = accepted
+                    .split(',')
+                    .filter_map(|s| s.trim().split([' ', '(', '=']).next())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| (distance(&key, s), s))
+                    .min();
+                let message = match nearest {
+                    Some((cost, word)) if cost <= 2 && cost * 2 <= key.len() => {
+                        format!("unknown key `{key}`. Did you mean `{word}`?")
+                    }
+                    _ => format!("unknown key `{key}`; this derive accepts: {accepted}"),
+                };
+                Err(Error::new(entry.span(), message))
+            }
         }
     }
 }
@@ -348,4 +360,20 @@ pub(crate) fn refuse_on(attrs: &[Attribute], what: &str) -> Result<()> {
         )),
         None => Ok(()),
     }
+}
+
+/// Only used on the error path, with ASCII attribute spellings.
+fn distance(left: &str, right: &str) -> usize {
+    let mut costs: Vec<_> = (0..=right.len()).collect();
+    for (i, a) in left.bytes().enumerate() {
+        let mut diag = i;
+        let mut prev = i + 1;
+        for (cell, b) in costs.iter_mut().skip(1).zip(right.bytes()) {
+            let next = (*cell + 1).min(prev + 1).min(diag + usize::from(a != b));
+            diag = *cell;
+            *cell = next;
+            prev = next;
+        }
+    }
+    costs.last().copied().unwrap_or(left.len())
 }

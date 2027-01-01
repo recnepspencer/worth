@@ -10,7 +10,7 @@ use worth_query_decl::{
     QuorumExpr, RebacPolicy, ReductionLeaf, Rights, RuleId, ScopeRows, SpatialBox, Violation,
     WorthAction, WorthApprovalCase, WorthBinaryValue, WorthBoundInvariant, WorthBoundRule,
     WorthBranch, WorthEffect, WorthEntity, WorthExtractor, WorthIndex, WorthPolicy, WorthProducer,
-    WorthQuery, WorthReduction, WorthRelation, WorthScalar, WorthShared, WorthSummary,
+    WorthReduction, WorthRelation, WorthScalar, WorthShared, WorthSummary,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
@@ -291,14 +291,11 @@ pub struct WriteDoc {
 
 const ENGINEERING: ExpressionProfile = ExpressionProfile::engineering();
 
-#[derive(WorthQuery)]
-#[worth(
-    name = "userland.ready_docs",
+#[worth_query_decl::listing(name = "userland.ready_docs",
     from = Doc,
     public,
     filter = "score >= 0",
-    filter_profile = ENGINEERING
-)]
+    filter_profile = ENGINEERING)]
 pub struct ReadyDocs;
 
 worth_program! {

@@ -10,7 +10,7 @@ use super::root::DbRoot;
 use super::splice::splice;
 use super::stage::prepare;
 use crate::git::Snapshot;
-use crate::rows::{Atom, LoggedWrite, RowChange, RowCursor, RowSpace};
+use crate::rows::{LoggedWrite, RowChange, RowCursor, RowSpace};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -59,18 +59,12 @@ pub fn apply(
 /// diffing their row trees: a row restamped with its fields unchanged is
 /// no change.
 pub fn diff_rows(before: &RowSpace, after: &RowSpace) -> Result<Vec<RowChange>, Error> {
-    Ok(before
-        .diff(after)?
-        .0
-        .into_iter()
-        .filter(|row| {
-            row.before.as_ref().map(|row| row.cell()) != row.after.as_ref().map(|row| row.cell())
-        })
-        .map(|row| RowChange {
-            key: row.key,
-            after: row.after.map(Atom::into_cell),
-            before: row.before,
-            phase: crate::rows::AUTHORED,
-        })
-        .collect())
+    let mut changes = Vec::new();
+    before.diff(after, |change| {
+        if change.before.as_ref().map(|row| row.cell()) != change.after.as_ref() {
+            changes.push(change);
+        }
+        Ok(())
+    })?;
+    Ok(changes)
 }

@@ -4,8 +4,7 @@ use declared::*;
 
 use worth_query_open::HomeBuilder;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "tasks.demand", question = worth_query_decl::EntityRef<Task>, output = i64, reads(Task::COST))]
+#[worth_query_decl::question(name = "tasks.demand", question = worth_query_decl::EntityRef<Task>, output = i64,)]
 pub struct Demand;
 
 fn scalar_door(builder: HomeBuilder<Jobs>) {

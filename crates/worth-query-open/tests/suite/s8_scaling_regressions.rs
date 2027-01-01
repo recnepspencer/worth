@@ -1,4 +1,4 @@
-//! S8 non-interference regression proofs through the public `PinnedSnapshot` API:
+//! S8 non-interference regression proofs through the public `ReadHead` API:
 //! - Blocker 1: Mixed-scope batch creations never perturb public `EntityId`s or
 //!   set bit 63 of any minted entity slot.
 //! - Blocker 3: Hidden-only graph changes (both traversal-budget exhaustion
@@ -13,11 +13,10 @@ use worth_query_decl::lowering::{Action, Declares, Entity, Relation};
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, Hop, PathRule,
     PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthBinaryValue,
-    WorthEntity, WorthProgram, WorthQuery,
+    WorthEntity, WorthProgram,
 };
 use worth_query_host::{
-    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, Run, Session,
-    SnapshotRead, MAIN,
+    Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
@@ -44,8 +43,7 @@ pub struct Parent;
 #[worth(name = "s8reg.conflict", from = Node, to = Node)]
 pub struct Conflict;
 
-#[derive(WorthQuery)]
-#[worth(name = "s8reg.all_nodes", from = Node, public, order_by(label))]
+#[worth_query_decl::listing(name = "s8reg.all_nodes", from = Node, public, order_by(label))]
 pub struct AllNodes;
 
 #[derive(Clone, Debug, WorthBinaryValue)]
@@ -82,16 +80,16 @@ where
         + Declares<Relation, Parent>
         + Declares<Relation, Conflict>,
 {
-    type Output = Vec<EntityRef<Node>>;
+    type Made = worth_query_decl::BoundedVec<EntityRef<Node>, 65536>;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Vec<EntityRef<Node>>, Error> {
+    ) -> Result<Self::Made, Error> {
         d.in_scope(input.scope);
-        match input.op {
+        let rows = match input.op {
             MutateOp::MixedBatch { interleave_private } => {
                 let a = d.insert(node("pub-00"))?;
                 assert_eq!(a.id().slot() >> 63, 0, "bit 63 must stay cleared");
@@ -107,7 +105,7 @@ where
                     let p = d.insert(node(&format!("pub-{i:02}")))?;
                     assert_eq!(p.id().slot() >> 63, 0, "bit 63 must stay cleared");
                 }
-                Ok(Vec::new())
+                Ok::<_, Error>(Vec::new())
             }
             MutateOp::SeedChainAndPair => {
                 let a = d.insert(node("priv-a"))?;
@@ -117,11 +115,11 @@ where
                 let y = d.insert(node("priv-y"))?;
                 d.relate::<Parent>(a, b)?;
                 d.relate::<Parent>(b, c)?;
-                Ok(vec![a, x, y])
+                Ok::<_, Error>(vec![a, x, y])
             }
             MutateOp::RelateConflict { from, to } => {
                 d.relate::<Conflict>(from, to)?;
-                Ok(Vec::new())
+                Ok::<_, Error>(Vec::new())
             }
             MutateOp::SeedChainAndSink => {
                 let a = d.insert(node("a"))?;
@@ -129,17 +127,18 @@ where
                 let c = d.insert(node("c"))?;
                 d.relate::<Parent>(a, b)?;
                 d.relate::<Parent>(b, c)?;
-                Ok(vec![d.insert(node("sink"))?])
+                Ok::<_, Error>(vec![d.insert(node("sink"))?])
             }
-            MutateOp::InsertSink => Ok(vec![d.insert(node("sink"))?]),
+            MutateOp::InsertSink => Ok::<_, Error>(vec![d.insert(node("sink"))?]),
             MutateOp::AddHiddenConflicts { target, count } => {
                 for i in 0..count {
                     let n = d.insert(node(&format!("h-{i}")))?;
                     d.relate::<Conflict>(n, target)?;
                 }
-                Ok(Vec::new())
+                Ok::<_, Error>(Vec::new())
             }
-        }
+        }?;
+        Ok(worth_query_decl::BoundedVec::new(rows)?)
     }
 }
 
@@ -248,11 +247,7 @@ where
         + Declares<Relation, Parent>
         + Declares<Relation, Conflict>,
 {
-    session
-        .act(Run::fresh(Mutate { scope, op }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    session.act(Mutate { scope, op }).unwrap().to_vec()
 }
 
 fn node(label: &str) -> Node {

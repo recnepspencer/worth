@@ -60,12 +60,14 @@ pub(crate) fn declared_assoc(
     let k = syn::Ident::new(kind, proc_macro2::Span::call_site());
     let t = syn::Ident::new(trait_name, proc_macro2::Span::call_site());
     let a = syn::Ident::new(assoc, proc_macro2::Span::call_site());
-    declared(
+    let extra = (kind == "Relation").then(||quote!(const EDITS:&'static [::worth_query_decl::lowering::ActionDecl]=<Self as ::worth_query_decl::lowering::#t>::EDITS;));
+    declared_with(
         input,
         quote!(#k),
         quote!(::worth_query_decl::__macro::ProgramEntry::#k(
             <Self as ::worth_query_decl::lowering::#t>::#a
         )),
+        quote!(#extra),
         expand,
     )
 }

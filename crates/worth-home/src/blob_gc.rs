@@ -252,7 +252,7 @@ impl Home {
         ) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
-        let _held = self.hold(&pass, Role::PinnedSnapshot)?;
+        let _held = self.hold(&pass, Role::ReadHead)?;
         self.log_incarnation(&pass)?;
         let poll = mode == Inventory::Replica;
         let guard = if poll {

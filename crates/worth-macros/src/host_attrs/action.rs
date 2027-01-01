@@ -17,6 +17,7 @@ pub(super) struct InputField {
 
 pub(super) fn infer_draft_program(arg_ty: &Type) -> Result<Type> {
     extract_generic_args(strip_ref(arg_ty), "Draft")
+        .or_else(|| extract_generic_args(strip_ref(arg_ty), "Tx"))
         .and_then(|args| args.first().copied().cloned())
         .ok_or_else(|| {
             Error::new(
@@ -85,6 +86,30 @@ pub(crate) fn action(
         Some(entry) => entry.types()?.to_vec(),
         None => Vec::new(),
     };
+    let projected = attrs.flag("part")?;
+    let ephemeral = attrs.flag("ephemeral")?;
+    let once = attrs.take("once_per")?;
+    if ephemeral && once.is_some() {
+        return Err(Error::new(
+            fn_ident.span(),
+            "ephemeral actions cannot declare once_per",
+        ));
+    }
+    let key = if let Some(field) = once {
+        let field = field.path()?;
+        quote! {
+            fn once_per(&self) -> Result<Option<Vec<u8>>, ::worth_query_host::Error> {
+                Ok(Some(::worth_query_decl::CanonicalEncode::canonical_encode(&self.#field)?))
+            }
+        }
+    } else {
+        TokenStream::new()
+    };
+    let (installed, output) = if ephemeral {
+        (quote!(EphemeralAction), quote!(Output))
+    } else {
+        (quote!(InstalledAction), quote!(Made))
+    };
     let scheduled_flag = attrs.flag("schedule")?;
 
     let mut inputs_iter = func.sig.inputs.iter_mut();
@@ -104,6 +129,17 @@ pub(crate) fn action(
         }
     };
     let program_ty = infer_draft_program(&first_ty)?;
+    let shared = extract_generic_args(strip_ref(&first_ty), "Tx").is_some();
+    let projected_arg = if shared {
+        quote!(&draft.part::<#program_ty>().transaction())
+    } else {
+        quote!(&mut draft.part::<#program_ty>())
+    };
+    let draft_arg = if shared {
+        quote!(&__draft.transaction())
+    } else {
+        quote!(__draft)
+    };
 
     for res_ty in &with_types {
         let Some(res_arg) = inputs_iter.next() else {
@@ -140,9 +176,15 @@ pub(crate) fn action(
         ));
     }
 
-    let (ok_ty, err_ty) = unwrap_result(&func.sig.output)?;
-    let ok_ty = ok_ty.clone();
-    let err_ty = err_ty.clone();
+    let (ok_ty, err_ty) = if let syn::ReturnType::Type(_, ty) = &func.sig.output
+        && let Some(args) = extract_generic_args(ty, "Done")
+        && let [ok] = args.as_slice()
+    {
+        ((*ok).clone(), syn::parse_quote!(::worth_query_host::Error))
+    } else {
+        let (ok, err) = unwrap_result(&func.sig.output)?;
+        (ok.clone(), err.clone())
+    };
 
     let field_defs = fields.iter().map(|f| {
         let id = &f.ident;
@@ -198,21 +240,39 @@ pub(crate) fn action(
     };
     let combined_where = combine_where(where_predicates, &extra_resource_bounds);
 
-    let installed_impl = if takes_occurrence {
+    let installed_impl = if projected {
+        if scheduled_flag || takes_occurrence || generic_program {
+            return Err(Error::new(
+                fn_ident.span(),
+                "a part action takes its concrete part draft",
+            ));
+        }
+        quote! {
+            impl<P: ::worth_query_decl::lowering::Contains<#program_ty> #(+ ::worth_query_decl::lowering::HasResource<#with_types>)*> ::worth_query_host::#installed<P> for #ty_ident {
+                type #output=#ok_ty; #key
+                type Refusal=#err_ty;
+                fn apply(draft:&mut ::worth_query_host::Draft<'_,P,Self>,__input:Self,resources:&P::Resources)->::core::result::Result<Self::#output,Self::Refusal>{
+                    let __resources=&<#program_ty as ::worth_query_decl::lowering::ProjectResources<P>>::project_resources(resources);
+                    #call_target(#projected_arg #(, #res_args)* #(, #field_args)*)
+                }
+            }
+        }
+    } else if takes_occurrence {
         TokenStream::new()
     } else {
         quote! {
-            impl #generics ::worth_query_host::InstalledAction<#program_ty> for #ty_ident #combined_where {
-                type Output = #ok_ty;
+            impl #generics ::worth_query_host::#installed<#program_ty> for #ty_ident #combined_where {
+                type #output = #ok_ty;
+                #key
                 type Refusal = #err_ty;
 
                 fn apply(
                     __draft: &mut ::worth_query_host::Draft<'_, #program_ty, Self>,
                     __input: Self,
                     __resources: &<#program_ty as ::worth_query_decl::lowering::ProgramScope>::Resources,
-                ) -> ::core::result::Result<Self::Output, Self::Refusal> {
+                ) -> ::core::result::Result<Self::#output, Self::Refusal> {
                     let _ = (&__input, __resources);
-                    #call_target(__draft #(, #res_args)* #(, #field_args)*)
+                    #call_target(#draft_arg #(, #res_args)* #(, #field_args)*)
                 }
             }
         }
@@ -220,9 +280,9 @@ pub(crate) fn action(
 
     let scheduled_impl = if scheduled_flag || takes_occurrence {
         let occ_call = if takes_occurrence {
-            quote!(#call_target(__draft #(, #res_args)*, __occ))
+            quote!(#call_target(#draft_arg #(, #res_args)*, __occ))
         } else {
-            quote!(#call_target(__draft #(, #res_args)*))
+            quote!(#call_target(#draft_arg #(, #res_args)*))
         };
         quote! {
             impl #generics ::worth_query_host::ScheduledAction<#program_ty> for #ty_ident #combined_where {

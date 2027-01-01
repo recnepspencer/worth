@@ -113,9 +113,7 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
         number: 1,
         active: true,
     });
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops(ops)))
-        .and_then(Acted::executed)?;
+    let seeded = s.act(Edit::ops(ops))?;
     let (writers, payment) = (seeded.invoices, seeded.payments[0]);
     let entries = || {
         let view = s.pin().unwrap();
@@ -143,7 +141,7 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
             payment,
             number: result,
         });
-        s.act(Run::fresh(Edit::ops(ops))).and_then(Acted::executed)
+        s.act(Edit::ops(ops))
     };
     advance(1)?;
     let current = entries();

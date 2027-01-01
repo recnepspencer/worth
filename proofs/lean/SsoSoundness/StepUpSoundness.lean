@@ -17,6 +17,8 @@ very intent and coverage, by the principal the passkey's active subject
 names, over a step-up challenge drawn for that subject and still
 unexpired; and the state the acceptance lands refuses the same assertion
 for every request ever after (`stepup_single_use_intent_bound`).
+For ordinary actions, `step_up_payload_binding` rules out admission of a
+different payload under the same proof.
 
 Assumptions:
   A1 The challenge is SHA-256 of the domain separator, the subject's
@@ -40,18 +42,31 @@ Assumptions:
   A4 The issuer records exactly the requested principal, intent and
      coverage in the proof it mints: `FreshAuthIssuer::issue`
      (crates/worth-authz/src/reauth/issuer.rs).
+  A5 Model the canonical plan frames by their tuples under A2. Nat labels
+     stand for subjects and distinct canonical payloads. Rust binds the
+     encoded slots in plan_intent alongside the program, versioned action,
+     subject and two absent review fields for this latest action.
+     AuthChallengePolicy::check requires equality with the issued intent.
+     Mutant: omit the payload from the action input. The positive and
+     negative cases in action_vector exercise the same subject and action.
   Reachability: `accepts_its_own_challenge` is an accepted step-up, and
   `stepUpVector` is the production preimage.
 
 Modeled Rust paths: crates/worth-sso/src/identity/stepup.rs,
-  crates/worth-sso/src/identity/passkeys.rs.
+  crates/worth-sso/src/identity/passkeys.rs,
+  crates/worth-query-runtime/src/lib.rs (plan_intent),
+  crates/worth-query-runtime/src/core/cases.rs (Core::bind_action),
+  crates/worth-query-host/src/write/action.rs (ActionRun::admit),
+  crates/worth-query-host/src/write/plan.rs (Plan::bind),
+  crates/worth-authz/src/reauth/policy.rs (AuthChallengePolicy::check).
 
-Unmodeled Rust paths: the WebAuthn checks of origin, relying party, flags
+Unmodeled Rust paths: column encoding, quorum proposals, the WebAuthn checks of origin, relying party, flags
   and counter (crates/worth-sso/src/webauthn/ceremony.rs), and the proof's
   consumption by a reveal: its age, coverage and single spend
   (crates/worth-relational/src/commit/fresh_auth.rs).
 
 Rust witnesses:
+  crates/worth-query-open/tests/suite/actions_and_producers.rs::step_up_checks_the_lean_action_vector
   crates/worth-sso/tests/suite/formal_vectors.rs::the_step_up_challenge_hashes_the_lean_preimage
 -/
 
@@ -241,5 +256,32 @@ theorem accepts_its_own_challenge :
         signed := preimage fixtureKey fixtureIntent fixtureCoverage fixtureNonce,
         signer := fixtureKey } = some (spend drawn fixtureNonce) := by
   rfl
+
+/-- Plan frames for a latest action without review evidence.
+    The proof models digest equality by preimage equality under A2. -/
+structure Action where
+  program : String
+  name : String
+  version : Nat
+  deriving DecidableEq
+
+def actionIntent (a : Action) (subject payloadDigest : Nat) :=
+  (a.program, (a.name, a.version), subject, payloadDigest, (none : Option Nat), (none : Option Nat))
+
+def admitsAction (a : Action) (subject issued submitted : Nat) : Bool :=
+  decide (actionIntent a subject issued = actionIntent a subject submitted)
+
+theorem step_up_payload_binding (a : Action) (subject issued submitted : Nat)
+    (different : issued ≠ submitted) :
+    admitsAction a subject issued submitted = false := by
+  simp [admitsAction, actionIntent, different]
+
+def actionVector : List (Nat × Nat × Bool) :=
+  [(1000, 1000, true), (1000, 100000, false), (100000, 1000, false)]
+
+theorem action_vector :
+    actionVector.all (fun (issued, submitted, expected) =>
+      admitsAction ⟨"cad.core", "cad.invoice", 1⟩ 1 issued submitted == expected) = true := by
+  decide
 
 end StepUpSoundness

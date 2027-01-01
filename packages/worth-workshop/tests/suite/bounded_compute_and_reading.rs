@@ -10,15 +10,14 @@ use std::sync::Arc;
 use worth_query_host::Interruption;
 
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BoundedVec, BranchAuthorization, EntityRef, RebacPolicy,
-    Rights, ScopeKey, Timestamp, WorthEntity,
+    worth_program, BoundedString, BoundedVec, BranchAuthorization, EntityRef, RebacPolicy,
+    Timestamp, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ChargedBytes, Draft, Error, ExecutionBudget, ExecutionStop, Grant, GrantTarget, HomeId,
-    QueryOptions, Run, Session, SnapshotRead, Work, MAIN,
+    ChargedBytes, Draft, Error, ExecutionBudget, ExecutionStop, HomeId, Session, Work,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
-use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
+use worth_query_ops::{CancellationSource, ReadHeadOpsExt};
 
 use super::desk_world::Test;
 
@@ -33,13 +32,13 @@ pub struct Crate {
 pub fn pack_action(
     w: &mut Draft<'_, Bench, Pack>,
     weights: BoundedVec<u64, 16>,
-) -> Result<Vec<EntityRef<Crate>>, Error> {
+) -> Result<BoundedVec<EntityRef<Crate>, 16>, Error> {
     let mut out = Vec::new();
     for &weight in weights.as_slice() {
         let label = BoundedString::new("crate")?;
         out.push(w.insert(Crate { label, weight })?);
     }
-    Ok(out)
+    Ok(BoundedVec::new(out)?)
 }
 
 #[worth_query_host::action(name = "bench.reweigh", subject = target, writes(Crate::WEIGHT))]
@@ -60,23 +59,26 @@ pub struct Selection {
     all: bool,
 }
 
-#[derive(worth_query_decl::WorthQuery)]
-#[worth(name = "bench.all", from = Crate, public, order_by(label))]
+#[worth_query_decl::listing(name = "bench.all", from = Crate, public, order_by(label))]
 pub struct Packed;
 
 /// The weight a reader sees.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bench.weight", question = Selection, output = u64, reads(Crate::LABEL), memo = none)]
+#[worth_query_decl::question(name = "bench.weight", question = Selection, output = u64,)]
 pub struct Weight;
+
+#[worth_query_decl::part(
+    entities(Crate),
+    queries(Packed),
+    questions(Weight),
+    actions(Pack, Reweigh)
+)]
+impl Packing {}
 
 worth_program! {
     pub struct Bench;
     name: "bench",
     version: 1,
-
-
-
-    declare: [Packed, Crate, Weight, Pack, Reweigh],
+    parts:[Packing],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -99,7 +101,7 @@ fn packer(max_job: ExecutionBudget, runs: Arc<AtomicU64>) -> Test<Session<Bench>
                 runs.fetch_add(1, Ordering::Relaxed);
                 let named = selection.named;
                 if selection.all {
-                    for row in reads.query_with(Packed, QueryOptions::All)?.into_rows() {
+                    for row in reads.query_all(Packed)?.into_rows() {
                         if row.id()? == named {
                             return Ok(row.view()?.weight);
                         }
@@ -110,35 +112,18 @@ fn packer(max_job: ExecutionBudget, runs: Arc<AtomicU64>) -> Test<Session<Bench>
                 }
             })
             .open()?;
-    let packer = home.govern(|tx| tx.set_principal(b"packer", true))?.0;
-    let data = Rights::of(&[Ability::Read, Ability::Write]);
-    let branch = Rights::of(&[Ability::Enter, Ability::Commit]);
-    let scope = GrantTarget::Scope(ScopeKey::DEFAULT);
-    home.govern(|tx| {
-        tx.grant(&Grant::allow(
-            worth_query_host::grant_named(b"packer"),
-            packer,
-            data,
-            scope,
-        ))
-    })?;
-    home.govern(|tx| {
-        tx.grant(&Grant::allow(
-            worth_query_host::grant_named(b"packer@main"),
-            packer,
-            branch,
-            GrantTarget::Branch(MAIN),
-        ))
-    })?;
+    #[worth_query_decl::role(name = "bench.packer", main(Enter, Commit), Crate(Read, Write))]
+    struct Packer;
+    let packer = home.enroll("packer", Packer)?;
     Ok(home.session(packer)?)
 }
 
 /// Packs crates of `weights`, returning the first two.
 fn pack(session: &Session<Bench>, weights: &[u64]) -> Test<Vec<EntityRef<Crate>>> {
-    let packed = session.act(Run::fresh(Pack {
+    let packed = session.act(Pack {
         weights: BoundedVec::new(weights.to_vec())?,
-    }));
-    Ok(packed.and_then(Acted::executed)?.0)
+    });
+    Ok(packed?.to_vec())
 }
 
 /// The run's refusal, if it refused.
@@ -224,12 +209,10 @@ fn a_row_reading_survives_an_edit_a_whole_table_reading_does_not() -> Test {
     };
     assert_eq!(both()?, 2, "both readings ran once");
     assert_eq!(both()?, 0, "both were reused");
-    session
-        .act(Run::fresh(Reweigh {
-            target: other,
-            weight: 7,
-        }))
-        .and_then(Acted::executed)?;
+    session.act(Reweigh {
+        target: other,
+        weight: 7,
+    })?;
     assert_eq!(both()?, 1, "only the whole-table reading ran again");
     Ok(())
 }

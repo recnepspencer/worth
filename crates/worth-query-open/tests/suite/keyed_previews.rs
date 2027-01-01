@@ -1,9 +1,8 @@
-//! A keyed run staged by `Session::with_run` settles once and lands
+//! A keyed run staged by `Session::prepare_preview` settles once and lands
 //! that settlement with its receipt in one commit. Its key means what it
 //! means to `Session::act`: a committed one replays at either door whatever
 //! moved since, live or reopened, and only a commit uses one.
 
-use worth_query_ops::OpsCommittedExt;
 mod races;
 mod recovery;
 
@@ -12,9 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_decl::{EntityId, Timestamp};
-use worth_query_host::{
-    Acted, Error, Home, Proposal, ProposedWorld, Run, RunKey, Session, SnapshotRead, Stamp,
-};
+use worth_query_host::{Error, Home, IdempotencyKey, Proposal, ProposedWorld, Session};
 use worth_query_open::RamDisk;
 
 use super::fixture::{principal, EDITOR};
@@ -62,30 +59,34 @@ impl World {
     }
 }
 
-fn keyed(key: u8) -> Option<worth_query_host::RunKey> {
-    Some(RunKey::unbounded([key; 32]).with_request([29; 32]))
+fn keyed(key: u8) -> Option<worth_query_host::IdempotencyKey> {
+    Some(IdempotencyKey::unbounded([key; 32]))
 }
 
 /// Stages an insert of `tag` under `run`.
 fn prepare(
     session: &Session<PreviewCad>,
-    run: Option<worth_query_host::RunKey>,
+    run: Option<worth_query_host::IdempotencyKey>,
     tag: i64,
 ) -> Result<Proposal<PreviewCad, Part, ()>, Error> {
-    let request = Run::fresh(InsertPreviewPart { scope: None, tag });
-    session.with_run(
-        match run {
-            Some(key) => request.with_request_key(key),
-            None => request,
-        },
-        |part, head| {
-            assert_eq!(head.view(*part)?.tag, tag);
-            Ok(())
-        },
-    )
+    let request = InsertPreviewPart { scope: None, tag };
+    let plan = session.plan(request)?;
+    let plan = if let Some(key) = run {
+        plan.keyed(key)
+    } else {
+        plan
+    };
+    session.prepare_preview(&plan, None, |part, head| {
+        assert_eq!(head.view(*part)?.tag, tag);
+        Ok(())
+    })
 }
 
-fn stage(session: &Session<PreviewCad>, run: Option<worth_query_host::RunKey>, tag: i64) -> Staged {
+fn stage(
+    session: &Session<PreviewCad>,
+    run: Option<worth_query_host::IdempotencyKey>,
+    tag: i64,
+) -> Staged {
     let ((), staged) = prepare(session, run, tag)
         .and_then(Proposal::settled)
         .unwrap();
@@ -94,68 +95,53 @@ fn stage(session: &Session<PreviewCad>, run: Option<worth_query_host::RunKey>, t
 
 fn insert(
     session: &Session<PreviewCad>,
-    run: Option<worth_query_host::RunKey>,
+    run: Option<worth_query_host::IdempotencyKey>,
     tag: i64,
-) -> Result<Acted<Part>, Error> {
-    let request = Run::fresh(InsertPreviewPart { scope: None, tag });
-    session.act(match run {
-        Some(key) => request.with_request_key(key),
-        None => request,
-    })
+) -> Result<Part, Error> {
+    let request = InsertPreviewPart { scope: None, tag };
+    match run {
+        Some(key) => session.act_keyed(key, request),
+        None => session.act(request),
+    }
+    .map_err(Error::from)
 }
 
-/// Retries `run` at both doors and answers the stamp both replay.
-fn replayed(
-    session: &Session<PreviewCad>,
-    run: Option<worth_query_host::RunKey>,
-    tag: i64,
-) -> Stamp {
-    let acted = session.act({
-        let request = Run::fresh(InsertPreviewPart { scope: None, tag });
-        match run {
-            Some(key) => request.with_request_key(key),
-            None => request,
-        }
+/// Both doors must return the original identity without publishing or inspecting.
+fn replayed(session: &Session<PreviewCad>, run: Option<IdempotencyKey>, tag: i64) -> Part {
+    let (part, publication) = session
+        .observe_publication(|session| insert(session, run, tag))
+        .unwrap();
+    assert!(publication.is_none());
+    let plan = session
+        .plan(InsertPreviewPart { scope: None, tag })
+        .unwrap()
+        .keyed(run.unwrap());
+    let prepared = session.prepare_preview(&plan, None, |_, _| -> Result<(), Error> {
+        panic!("a replay was inspected")
     });
-    let prepared = session.with_run(
-        {
-            let request = Run::fresh(InsertPreviewPart { scope: None, tag });
-            match run {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
-        },
-        |_, _| -> Result<(), Error> { panic!("a replay was inspected") },
-    );
-    match (acted, prepared) {
-        (
-            Ok(Acted::Replayed { stamp, .. }),
-            Ok(Proposal::Answered(Acted::Replayed { stamp: other, .. })),
-        ) => {
-            assert_eq!(stamp, other);
-            stamp
-        }
-        (acted, Ok(Proposal::Answered(prepared))) => {
-            panic!("no replay: {acted:?}, {prepared:?}")
-        }
-        (acted, prepared) => panic!("no replay: {acted:?}, {:?}", prepared.err()),
-    }
+    assert!(matches!(prepared, Ok(Proposal::Answered(other)) if part == other));
+    part
 }
 
 #[test]
 fn a_staged_keyed_run_settles_once_and_lands_its_receipt_with_the_commit() {
     let w = world();
     let session = w.session();
-    let staged = stage(&session, keyed(1), 17);
-    let part = *staged.written();
-    let (landed, committed) = staged.publish().and_then(Acted::executed).unwrap();
+    let ((part, landed), committed) = session
+        .observe_publication(|scoped| {
+            let staged = stage(scoped, keyed(1), 17);
+            let part = *staged.written();
+            staged.publish().map(|landed| (part, landed))
+        })
+        .unwrap();
+    let committed = committed.unwrap();
     assert_eq!(landed, part);
     assert_eq!(w.settled(), 1, "the run settled more than once");
     assert_eq!(committed.attempts(), 1);
     let head = session.branch_head().unwrap();
     assert_eq!(committed.commit(), Some(head.head()));
     w.hooks.panic_on_apply.store(true, Ordering::SeqCst);
-    assert_eq!(replayed(&session, keyed(1), 17), committed.stamp());
+    assert_eq!(replayed(&session, keyed(1), 17), part);
     w.hooks.panic_on_apply.store(false, Ordering::SeqCst);
     assert_eq!(session.branch_head().unwrap(), head);
     assert_eq!(w.settled(), 1, "a replay settled");
@@ -166,22 +152,14 @@ fn a_key_either_door_committed_replays_at_both_after_the_head_moves_and_a_cold_r
     for checkpoint in [false, true] {
         let w = world();
         let session = w.session();
-        let (staged_part, staged) = stage(&session, keyed(1), 17)
-            .publish()
-            .and_then(Acted::executed)
-            .unwrap();
-        let (_, acted) = insert(&session, keyed(2), 18)
-            .and_then(Acted::executed)
-            .unwrap();
+        let staged_part = stage(&session, keyed(1), 17).publish().unwrap();
+        let acted = insert(&session, keyed(2), 18).unwrap();
         // The row the first run made is gone, and no draft of it would land.
-        session
-            .act(Run::fresh(DeletePreviewPart { row: staged_part }))
-            .and_then(Acted::executed)
-            .unwrap();
+        session.act(DeletePreviewPart { row: staged_part }).unwrap();
         let head = session.branch_head().unwrap();
         w.hooks.panic_on_apply.store(true, Ordering::SeqCst);
-        assert_eq!(replayed(&session, keyed(1), 17), staged.stamp());
-        assert_eq!(replayed(&session, keyed(2), 18), acted.stamp());
+        assert_eq!(replayed(&session, keyed(1), 17), staged_part);
+        assert_eq!(replayed(&session, keyed(2), 18), acted);
         assert_eq!(session.branch_head().unwrap(), head);
         if checkpoint {
             worth_query_ops::OpsHome::new(&w.home).checkpoint().unwrap();
@@ -198,8 +176,8 @@ fn a_key_either_door_committed_replays_at_both_after_the_head_moves_and_a_cold_r
         let settled = calls.load(Ordering::SeqCst);
         let home = open_ram_with_hooks(&disk, calls.clone(), hooks);
         let session = home.session(who).unwrap();
-        assert_eq!(replayed(&session, keyed(1), 17), staged.stamp());
-        assert_eq!(replayed(&session, keyed(2), 18), acted.stamp());
+        assert_eq!(replayed(&session, keyed(1), 17), staged_part);
+        assert_eq!(replayed(&session, keyed(2), 18), acted);
         assert_eq!(session.branch_head().unwrap().head(), head.head());
         assert!(!session.pin().unwrap().exists(staged_part).unwrap());
         assert_eq!(calls.load(Ordering::SeqCst), settled);
@@ -223,10 +201,7 @@ fn a_moved_head_refuses_the_publication_and_leaves_the_key_unused() {
     assert_eq!(w.settled(), settled, "a refused publication settled again");
     assert!(!session.pin().unwrap().exists(lost).unwrap());
     // The key is unused: the same run stages afresh on the new head.
-    let (part, _) = stage(&session, keyed(1), 17)
-        .publish()
-        .and_then(Acted::executed)
-        .unwrap();
+    let part = stage(&session, keyed(1), 17).publish().unwrap();
     assert_eq!(session.pin().unwrap().view(part).unwrap().tag, 17);
 }
 
@@ -242,17 +217,15 @@ fn a_refused_or_dropped_preview_uses_its_key_no_more_than_a_refused_action() {
     let undrafted = prepare(&session, keyed(2), 2);
     assert!(matches!(undrafted.err(), Some(ref __e) if __e.code() == "HOST_RELEASE_UNAVAILABLE"));
     w.hooks.refuse_on_apply.store(false, Ordering::SeqCst);
-    let rejected = session.with_run(
-        {
-            let request = Run::fresh(InsertPreviewPart {
+    let rejected = session.prepare_preview(
+        &session
+            .plan(InsertPreviewPart {
                 scope: None,
                 tag: 3,
-            });
-            match keyed(3) {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
-        },
+            })
+            .unwrap()
+            .keyed(keyed(3).unwrap()),
+        None,
         |_, _| -> Result<(), Error> { Err(refusal()) },
     );
     assert!(matches!(rejected.err(), Some(ref __e) if __e.code() == "HOST_RELEASE_UNAVAILABLE"));
@@ -260,7 +233,6 @@ fn a_refused_or_dropped_preview_uses_its_key_no_more_than_a_refused_action() {
     assert_eq!(session.branch_head().unwrap(), head);
     for key in 1..=4 {
         insert(&session, keyed(key), i64::from(key))
-            .and_then(Acted::executed)
             .unwrap_or_else(|error| panic!("key {key} was used: {error:?}"));
     }
 }
@@ -270,14 +242,14 @@ fn a_key_bound_to_another_request_conflicts_at_the_preview_door() {
     let w = world();
     let session = w.session();
     let first = stage(&session, keyed(1), 17).publish();
-    first.and_then(Acted::executed).unwrap();
-    let other = Some(RunKey::unbounded([1; 32]).with_request([30; 32]));
-    let prepared = prepare(&session, other, 18).unwrap();
-    assert!(matches!(prepared, Proposal::Answered(Acted::Conflict)));
-    assert!(matches!(
-        insert(&session, other, 18).unwrap(),
-        Acted::Conflict
-    ));
+    first.unwrap();
+    let other = Some(IdempotencyKey::unbounded([1; 32]));
+    for error in [
+        prepare(&session, other, 18).err(),
+        insert(&session, other, 18).err(),
+    ] {
+        assert_eq!(error.unwrap().code(), "HOST_IDEMPOTENCY_CONFLICT");
+    }
 }
 
 #[test]
@@ -285,8 +257,7 @@ fn a_key_retired_while_its_preview_is_staged_never_publishes() {
     let (clock, calls) = (super::fixture::clock(), Arc::new(AtomicUsize::new(0)));
     let home = open_clocked(&RamDisk::new(), &clock, calls);
     let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let windowed =
-        |issued: Timestamp| Some(RunKey::windowed(issued, [1; 32]).with_request([29; 32]));
+    let windowed = |issued: Timestamp| Some(IdempotencyKey::windowed(issued, [1; 32]));
     let run = windowed(home.clock().unwrap());
     let staged = stage(&session, run, 17);
     let part = *staged.written();

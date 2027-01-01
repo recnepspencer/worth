@@ -6,10 +6,10 @@ use worth_home::{RecordKey, RecordPage};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
     ActionWritten, AdmitsReader, Declares, Entity, Expiring, FieldRef, FieldType, GroupRef,
-    IdentifiableRelation, Naming, Observed, Reach, Reads, Record, Reduction, Relation, RelationId,
-    SplitsWith, WorthAction, WorthAspect, WorthEntity, WorthGroup, WorthNameDiscriminator,
-    WorthNamingScheme, WorthObservedChannel, WorthPrincipal, WorthReach, WorthRecord,
-    WorthReduction, WorthReferenceGate, WritableField, Writes, WritesField,
+    IdentifiableRelation, Naming, Observed, Reach, Record, Reduction, Relation, RelationId,
+    SplitsWith, WorthAction, WorthAspect, WorthEntity, WorthNameDiscriminator, WorthNamingScheme,
+    WorthObservedChannel, WorthPrincipal, WorthReach, WorthRecord, WorthReduction,
+    WorthReferenceGate, WritableField, Writes, WritesField,
 };
 use worth_query_decl::{EntityRef, NamedRef, PurposeId, Timestamp, WorthProgram};
 use worth_relational::{Birth, EntityName};
@@ -58,11 +58,7 @@ pub trait RuntimeDraftOps<P, A> {
         P: Declares<Relation, R>,
         A: Writes<R>;
 
-    fn runtime_set_payload<
-        R: IdentifiableRelation + WritableField<I, A>,
-        T: FieldType,
-        const I: u16,
-    >(
+    fn runtime_set_payload<R: IdentifiableRelation + WritableField<I, A>, T: FieldType, I>(
         &mut self,
         id: RelationId<R>,
         field: FieldRef<R, T, I>,
@@ -85,8 +81,7 @@ pub trait RuntimeDraftOps<P, A> {
         id: RelationId<R>,
     ) -> Result<Option<(EntityRef<R::From>, EntityRef<R::To>, R)>, Error>
     where
-        P: Declares<Relation, R>,
-        A: Reads<R>;
+        P: Declares<Relation, R>;
 
     fn runtime_set_aspect<R: WorthAspect>(
         &mut self,
@@ -115,7 +110,6 @@ pub trait RuntimeDraftOps<P, A> {
     ) -> Result<RecordPage<R>, Error>
     where
         P: Declares<Record, R>,
-        A: Reads<R>,
         R::Access: AdmitsReader<A, R>;
 
     fn runtime_staged_total<R: WorthReduction>(
@@ -123,8 +117,7 @@ pub trait RuntimeDraftOps<P, A> {
         at: &GroupRef<R::Group>,
     ) -> Result<SignedTotal, Error>
     where
-        P: Declares<Reduction, R>,
-        A: Reads<<R::Group as WorthGroup>::Row>;
+        P: Declares<Reduction, R>;
 
     fn runtime_spend_nonce(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error>
     where
@@ -148,8 +141,7 @@ pub trait RuntimeDraftOps<P, A> {
         row: EntityRef<S::Target>,
     ) -> Result<NamedRef<S>, Error>
     where
-        P: Declares<Naming, S> + Declares<Entity, S::Target>,
-        A: Reads<S::Target>;
+        P: Declares<Naming, S> + Declares<Entity, S::Target>;
 
     fn runtime_verify_name(&self, bytes: [u8; 32]) -> Result<EntityName, Error>;
 
@@ -179,7 +171,7 @@ pub trait RuntimeDraftOps<P, A> {
     ) -> Result<C, Error>
     where
         P: WorthProgram + Declares<Observed, C>,
-        A: WorthAction + Reads<C>;
+        A: WorthAction;
 
     fn runtime_require_principal_key_active(&mut self, key: &[u8]) -> Result<EntityId, Error>;
     fn runtime_purpose(&self) -> Option<PurposeId>
@@ -192,19 +184,17 @@ pub trait RuntimeDraftOps<P, A> {
         to: EntityRef<R::Over>,
     ) -> Result<bool, Error>
     where
-        P: Declares<Reach, R>,
-        A: Reads<R::Over>;
+        P: Declares<Reach, R>;
 
     fn runtime_undo_group(&mut self, group: u64);
     fn runtime_limit_settlement(&mut self, budget: ExecutionBudget, stop: CancellationToken);
 
-    fn runtime_expect_field<E: WorthEntity, T: FieldType, const I: u16>(
+    fn runtime_expect_field<E: WorthEntity, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
         expected: Option<T>,
     ) -> Result<(), Error>
     where
-        P: Declares<Entity, E>,
-        A: Reads<E>;
+        P: Declares<Entity, E>;
 }

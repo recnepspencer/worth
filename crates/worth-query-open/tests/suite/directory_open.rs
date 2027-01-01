@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Barrier;
 
 use worth_query_decl::AuthChallengePolicy;
-use worth_query_host::{Error, Home, HomeId, PrincipalStatus, Run, SnapshotRead};
+use worth_query_host::{Error, Home, HomeId, PrincipalStatus};
 use worth_query_open::DirectoryMode::{CreateOnly, ExistingOnly};
 use worth_query_open::{CursorKey, DirectoryMode, FsMedia, HomeConfig, OpenReport};
 
@@ -236,9 +236,7 @@ fn race_to_enroll(path: &Path) {
                 assert_eq!(standing, PrincipalStatus::Active);
                 home.session(owner)
                     .unwrap()
-                    .act(Run::fresh(crate::suite::fixture::InsertDoc { size }))
-                    .unwrap()
-                    .executed()
+                    .act(crate::suite::fixture::InsertDoc { size })
                     .unwrap();
                 Some(home)
             }

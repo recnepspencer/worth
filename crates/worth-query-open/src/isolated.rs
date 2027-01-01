@@ -10,7 +10,7 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_query_host::{
-    ConflictReview, DisclosedEntity, Error, GovernanceTx, Home, PinnedSnapshot, MAIN,
+    ConflictReview, DisclosedEntity, Error, GovernanceTx, Home, ReadHead, MAIN,
 };
 use worth_query_runtime::{
     error_inner, CommitLogPage, Core, ErrorInner, RuntimeHome, RuntimeHomeReview,
@@ -128,7 +128,7 @@ impl<P: ProgramScope> IsolatedHome<P> {
     /// Inspect MAIN as the caller identified by a trusted key, such as the
     /// key supplied to `initial_owner`. The application authenticates the caller.
     /// Only a successful pin exposes its principal, never directory standing.
-    pub fn inspect_named(&self, key: &[u8]) -> Result<PinnedSnapshot<P>, Error> {
+    pub fn inspect_named(&self, key: &[u8]) -> Result<ReadHead<P>, Error> {
         self.inspect(self.core().lowered.schema().principal_named(key))
     }
 
@@ -177,7 +177,7 @@ impl<P: ProgramScope> IsolatedHome<P> {
         self.home.session(principal)?.branches().lookup(name)
     }
 
-    pub fn inspect(&self, principal: EntityId) -> Result<PinnedSnapshot<P>, Error> {
+    pub fn inspect(&self, principal: EntityId) -> Result<ReadHead<P>, Error> {
         self.inspect_branch(principal, MAIN)
     }
 
@@ -185,7 +185,7 @@ impl<P: ProgramScope> IsolatedHome<P> {
         &self,
         principal: EntityId,
         branch: BranchId,
-    ) -> Result<PinnedSnapshot<P>, Error> {
+    ) -> Result<ReadHead<P>, Error> {
         <Home<P> as RuntimeHome<P>>::pin_head(self.core(), branch, Reader::new(principal))
             .map_err(concealed)
     }
@@ -195,7 +195,7 @@ impl<P: ProgramScope> IsolatedHome<P> {
         principal: EntityId,
         branch: BranchId,
         commit: CommitId,
-    ) -> Result<PinnedSnapshot<P>, Error> {
+    ) -> Result<ReadHead<P>, Error> {
         <Home<P> as RuntimeHome<P>>::pin_at(self.core(), branch, Reader::new(principal), commit)
             .map_err(concealed)
     }

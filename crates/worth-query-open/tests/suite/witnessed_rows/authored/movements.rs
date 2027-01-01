@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_host::SnapshotRead;
 use worth_query_host::{SignedMergePreparation, SignedMergeStatus};
 use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
@@ -48,14 +47,14 @@ fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChang
     if matches!(movement, Movement::EditedRestore) {
         let row = id.unwrap();
         w.author
-            .act(Run::fresh(EditAs {
+            .act(EditAs {
                 subject: w.parts[0],
                 ops: worth_query_decl::BoundedVec::new(vec![YardOp::SetChunkGap {
                     chunk: row,
                     gap: 21,
                 }])
                 .unwrap(),
-            }))
+            })
             .unwrap();
     }
     let deletion = supplier.pin().unwrap().commit();
@@ -76,14 +75,14 @@ fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChang
         && let Some(row) = id
     {
         designer
-            .act(Run::fresh(EditAs {
+            .act(EditAs {
                 subject: w.parts[0],
                 ops: worth_query_decl::BoundedVec::new(vec![YardOp::SetChunkGap {
                     chunk: row,
                     gap: 12,
                 }])
                 .unwrap(),
-            }))
+            })
             .unwrap();
     }
     let reverting = matches!(movement, Movement::Revert);
@@ -167,14 +166,14 @@ fn keeping_a_witness_keeps_the_edited_dependent_on_either_side() {
             }],
         );
         w.author
-            .act(Run::fresh(EditAs {
+            .act(EditAs {
                 subject: w.parts[0],
                 ops: worth_query_decl::BoundedVec::new(vec![YardOp::SetChunkGap {
                     chunk: row,
                     gap: 12,
                 }])
                 .unwrap(),
-            }))
+            })
             .unwrap();
         branches.switch(MAIN).unwrap();
         let review = branches
@@ -294,7 +293,7 @@ fn adopting_gestures_preserves_the_subject_of_inserted_edited_and_deleted_rows()
     .unwrap();
     let gesture = designer.begin_gesture().unwrap();
     let row = gesture
-        .act(Run::fresh(EditAs {
+        .act(EditAs {
             subject,
             ops: worth_query_decl::BoundedVec::new(vec![YardOp::InsertWitnessedChunkWithBlob {
                 key: worth_query_decl::InlineBytes::new(b"draft").unwrap(),
@@ -303,33 +302,31 @@ fn adopting_gestures_preserves_the_subject_of_inserted_edited_and_deleted_rows()
                 blob,
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
         .chunks[0];
     gesture.adopt(None).unwrap();
     assert_eq!(bytes(&w.pin(), row).unwrap(), b"draft");
     let gesture = designer.begin_gesture().unwrap();
     gesture
-        .act(Run::fresh(EditAs {
+        .act(EditAs {
             subject,
             ops: worth_query_decl::BoundedVec::new(vec![YardOp::SetChunkGap {
                 chunk: row,
                 gap: 12,
             }])
             .unwrap(),
-        }))
+        })
         .unwrap();
     gesture.adopt(None).unwrap();
     assert_eq!(w.pin().get_row(row).unwrap().unwrap().gap, 12);
     let gesture = designer.begin_gesture().unwrap();
     gesture
-        .act(Run::fresh(EditAs {
+        .act(EditAs {
             subject,
             ops: worth_query_decl::BoundedVec::new(vec![YardOp::DeleteChunk { chunk: row }])
                 .unwrap(),
-        }))
+        })
         .unwrap();
     gesture.adopt(None).unwrap();
     assert!(!w.pin().exists(row).unwrap());
@@ -498,11 +495,11 @@ fn an_explicit_deletion_still_needs_the_original_subjects_write_right() {
         GrantTarget::Branch(source),
     );
     w.author
-        .act(Run::fresh(EditAs {
+        .act(EditAs {
             subject: w.parts[0],
             ops: worth_query_decl::BoundedVec::new(vec![YardOp::DeleteChunk { chunk: row }])
                 .unwrap(),
-        }))
+        })
         .unwrap();
     let deletion = w.author.pin().unwrap().commit();
     assert!(supplier.branches().cherry_pick(deletion).is_err());

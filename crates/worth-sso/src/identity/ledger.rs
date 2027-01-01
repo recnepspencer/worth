@@ -13,8 +13,7 @@ use super::{
 };
 use crate::claims::MAX_ACCESS_TTL;
 use worth_query_decl::lowering::{
-    ActionWritten, BranchRead, Declares, GovernanceWritten, Reads, Record as Kept, WorthRecord,
-    Writes,
+    ActionWritten, BranchRead, Declares, GovernanceWritten, Record as Kept, WorthRecord, Writes,
 };
 use worth_query_decl::{EntityId, Timestamp};
 use worth_query_host::{Draft, Error, GovernanceTx, Session, Tick};
@@ -29,8 +28,7 @@ pub(crate) trait NonceReader {
     fn spent(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error>;
 }
 
-/// Typed read of one `BranchRead` record `R`, statically enforcing `A: Reads<R>`
-/// on action drafts.
+/// A branch-readable record at an action or governance boundary.
 pub(crate) trait RecordReader<R: WorthRecord<Access = BranchRead>> {
     fn read_rec(&mut self, key: &R::Key) -> Result<Option<R>, Error>;
 }
@@ -45,7 +43,6 @@ impl<A, R> RecordReader<R> for Draft<'_, IdentityStore, A>
 where
     R: WorthRecord<Access = BranchRead>,
     IdentityStore: Declares<Kept, R>,
-    A: Reads<R>,
 {
     fn read_rec(&mut self, key: &R::Key) -> Result<Option<R>, Error> {
         self.record(key)
@@ -176,7 +173,7 @@ impl<'a> Chain<'a> {
     /// Adds one in this action attempt and returns the new count.
     pub(crate) fn bump_action<A>(&self, w: &mut Draft<'_, IdentityStore, A>) -> Result<u64, Error>
     where
-        A: Reads<Counter> + Reads<GovCounter> + Writes<Counter>,
+        A: Writes<Counter>,
         Counter: WorthRecord<Writer = ActionWritten>,
     {
         let n = self.count(w)? + 1;
@@ -222,7 +219,7 @@ pub(crate) fn end_action<A>(
     now: Timestamp,
 ) -> Result<(), crate::Error>
 where
-    A: Reads<Counter> + Reads<GovCounter> + Writes<Counter> + Writes<RevocationEntry>,
+    A: Writes<Counter> + Writes<RevocationEntry>,
 {
     end_all_action(w, std::slice::from_ref(family), now)
 }
@@ -235,7 +232,7 @@ pub(crate) fn end_all_action<A>(
     now: Timestamp,
 ) -> Result<(), crate::Error>
 where
-    A: Reads<Counter> + Reads<GovCounter> + Writes<Counter> + Writes<RevocationEntry>,
+    A: Writes<Counter> + Writes<RevocationEntry>,
 {
     if families.is_empty() {
         return Ok(());
@@ -302,7 +299,7 @@ pub(crate) fn sign_out_action<A>(
     now: Timestamp,
 ) -> Result<(), crate::Error>
 where
-    A: Reads<Counter> + Reads<GovCounter> + Writes<Counter> + Writes<RevocationEntry>,
+    A: Writes<Counter> + Writes<RevocationEntry>,
 {
     let sign_outs = logouts(principal_key).bump_action(w)?;
     let until = now

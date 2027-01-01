@@ -17,7 +17,7 @@ pub struct Edit {
     pub check_protected: Option<EntityRef<Memo>>,
 }
 
-impl<P> worth_query_host::InstalledAction<P> for Edit
+impl<P> worth_query_host::EphemeralAction<P> for Edit
 where
     P: worth_query_decl::WorthProgram
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Memo>
@@ -120,13 +120,12 @@ fn seeded(disk: &RamDisk) -> (Home<Notes>, worth_query_decl::EntityRef<Memo>) {
         .unwrap()
         .0;
     let who = principal(&home, "writer", EDITOR);
-    let ((id, _), _) = home
+    let (id, _) = home
         .session(who)
         .unwrap()
-        .act(Run::fresh(Edit {
+        .act_ephemeral(Edit {
             check_protected: None,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     (home, id.unwrap())
 }
@@ -173,13 +172,12 @@ fn a_checkpoint_refuses_changed_posting_extractor_keys_before_admission() {
 fn a_protected_posting_does_not_wake_an_ordered_selection() {
     let (home, id) = seeded(&RamDisk::new());
     let who = principal(&home, "reader", &[Ability::Read, Ability::Write]);
-    let ((_, calls), _) = home
+    let (_, calls) = home
         .session(who)
         .unwrap()
-        .act(Run::fresh(Edit {
+        .act_ephemeral(Edit {
             check_protected: Some(id),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(calls, 1);
 }

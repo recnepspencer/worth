@@ -11,7 +11,7 @@ fn measure(size: u64) -> u64 {
         let owner = principal(&home, "owner", OWNER);
         let session = home.session(owner).unwrap();
         session
-            .act(Run::fresh(EditCad {
+            .act(EditCad {
                 batch: CadOps {
                     ops: (0..size)
                         .map(|i| CadOp::InsertPart {
@@ -24,8 +24,7 @@ fn measure(size: u64) -> u64 {
                         })
                         .collect(),
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         for i in 0..size {
             let subject = EntityId::new(owner.table(), i + 100, 0);
@@ -185,15 +184,14 @@ fn retirement(size: u64) -> [u64; 3] {
         .unwrap();
         let send = |count| {
             session
-                .act(Run::fresh(SendEffect {
+                .act(SendEffect {
                     ops: worth_query_decl::BoundedVec::new(
                         (0..count)
                             .map(|i| OpsNotifyOp::SendOpsEffect { operation: i })
                             .collect(),
                     )
                     .unwrap(),
-                }))
-                .and_then(Acted::executed)
+                })
                 .unwrap();
         };
         send(size);
@@ -202,11 +200,10 @@ fn retirement(size: u64) -> [u64; 3] {
         let cancel = allocated(|| gesture.cancel().unwrap());
         let gesture = session.begin_gesture().unwrap();
         gesture
-            .act(Run::fresh(Edit::one(OpsEditOp::SetTicketSent {
+            .act(Edit::one(OpsEditOp::SetTicketSent {
                 ticket: row,
                 sent: 1,
-            })))
-            .and_then(Acted::executed)
+            }))
             .unwrap();
         let adopt = allocated(|| {
             gesture.adopt(None).unwrap();

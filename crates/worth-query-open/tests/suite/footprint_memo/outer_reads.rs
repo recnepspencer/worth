@@ -8,9 +8,9 @@ use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
-use worth_query_host::{Error, Home, PinnedSnapshot, Run, SnapshotRead};
+use worth_query_host::{Error, Home, ReadHead};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
 
 use crate::suite::fixture::{
@@ -25,18 +25,18 @@ fn unconfined<T: std::fmt::Debug>(answer: Result<T, Error>) {
     );
 }
 
-fn count(pin: &PinnedSnapshot<Cad>) -> Result<u64, Error> {
+fn count(pin: &ReadHead<Cad>) -> Result<u64, Error> {
     Ok(pin.query(PartsByName)?.rows().len() as u64)
 }
 
 /// A pin the installed recipe reads instead of what it is handed, while the
 /// test leaves one there.
-type Captured = Arc<Mutex<Option<Arc<PinnedSnapshot<Cad>>>>>;
+type Captured = Arc<Mutex<Option<Arc<ReadHead<Cad>>>>>;
 
 /// `Page` asks the captured pin and passes its refusal on, `All` answers
 /// seven in its place, `Constant` asks the pin the same question, and
 /// `Costly` has helpers alone read it.
-fn capturing() -> (Home<Cad>, Arc<PinnedSnapshot<Cad>>, Captured) {
+fn capturing() -> (Home<Cad>, Arc<ReadHead<Cad>>, Captured) {
     let captured = Captured::default();
     let outer = captured.clone();
     let four = ExecutionRequestPolicy::Automatic(NonZeroUsize::new(4).unwrap());
@@ -69,7 +69,7 @@ fn capturing() -> (Home<Cad>, Arc<PinnedSnapshot<Cad>>, Captured) {
 /// Has a helper of `work` read `pin`, which it may only do outside a recipe.
 fn on_a_helper(
     work: &worth_query_host::Work,
-    pin: &PinnedSnapshot<Cad>,
+    pin: &ReadHead<Cad>,
     refused: bool,
 ) -> Result<Vec<thread::ThreadId>, Error> {
     let here = thread::current().id();
@@ -148,12 +148,12 @@ fn a_reader_beside_a_running_recipe_still_reads_its_snapshot() {
     });
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("p"),
             x: 1,
             y: 0,
-        }))
+        })
         .unwrap();
     let pin = editor.pin().unwrap();
     let answer = interlude.during(

@@ -1,6 +1,5 @@
 //! One dirty signal per interest. Publication calls listeners outside the
 //! registry and writer locks, after checking disclosure at both heads.
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -233,6 +232,7 @@ impl Home {
         &self,
         live: &mut Live,
         step: &super::shown::Transition,
+        touched: &Touched<'_>,
         interrupted: &BTreeMap<u64, Impact>,
         wakes: &mut Vec<Wakes>,
     ) {
@@ -245,7 +245,7 @@ impl Home {
         let roots = (before, after);
         let mut lagged = Vec::new();
         let at = self.now();
-        let (mut changes, mut matched) = (Cow::Borrowed(&[][..]), range::Matches::default());
+        let mut matched = range::Matches::default();
         if let Some(branch) = staged.branch.filter(|_| !staged.changes.is_empty()) {
             let now = at.as_ref().ok().copied();
             // A home authority write can recheck only a subset of readers.
@@ -254,16 +254,15 @@ impl Home {
                 .change
                 .as_ref()
                 .is_some_and(|change| change.branches.binary_search(&branch).is_ok());
-            match self.with_regrounded(branch, roots, &staged.changes) {
-                Ok(all) => {
+            match touched.rows.as_deref() {
+                Some(_) => {
                     if !moved && !self.shared.schema.policy().inheriting().is_empty() {
-                        self.class_placements(live, step, interrupted, now, wakes);
+                        self.class_placements(live, step, touched, interrupted, now, wakes);
                     }
-                    matched = live.matched(self, branch, roots, &all, now);
-                    changes = all;
+                    matched = live.matched(self, branch, roots, touched, now);
                 }
                 // Which rows a witness took along is unknown: all resynchronize.
-                Err(_) => wakes.extend(live.interrupt_branch(branch)),
+                None => wakes.extend(live.interrupt_branch(branch)),
             }
         }
         for record in staged.home_records() {
@@ -271,7 +270,7 @@ impl Home {
                 matched.recorded(id);
             }
         }
-        let changes = &*changes;
+        let changes = touched.rows.as_deref().unwrap_or_default();
         let mut judged = 0;
         let mut selected = Vec::new();
         for (destination, coverage) in matched.destinations {

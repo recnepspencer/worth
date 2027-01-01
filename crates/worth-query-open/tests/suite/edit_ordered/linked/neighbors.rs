@@ -38,12 +38,7 @@ pub enum ChangeKey {
     Pivot = 10,
 }
 
-#[worth_query_host::action(
-    name = "ledger.probe_owned_pred",
-    writes(Book),
-    reads(Entry),
-    probes(Position)
-)]
+#[worth_query_host::action(name = "ledger.probe_owned_pred", writes(Book), probes(Position))]
 pub fn probe_owned_pred(
     d: &mut Draft<'_, Ledger, ProbeOwnedPred>,
     book: EntityRef<Book>,
@@ -202,18 +197,17 @@ fn predecessor_and_successor_choose_the_full_key_and_all_visible_ties_after_reop
     let disk = RamDisk::new();
     let home = ledger(&disk);
     let who = principal(&home, "writer", EDITOR);
-    let (seeded, _) = home
+    let seeded = home
         .session(who)
         .unwrap()
-        .act(Run::fresh(Change::ops([
+        .act(Change::ops([
             RecordOp::InsertBook { label: 1 },
             entry_on_last_op(event(1, 6)),
             entry_on_last_op(event(2, 6)),
             entry_on_last_op(event(0, 7)),
             RecordOp::InsertBook { label: 2 },
             entry_on_last_op(event(1, 6)),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (book, a, same, after, b) = (
         seeded.books[0],
@@ -254,10 +248,7 @@ fn predecessor_and_successor_choose_the_full_key_and_all_visible_ties_after_reop
         ids(worth_query_decl::lowering::OrderedProbe::succ(key(6, 2)).bounded_above(key(6, 3)))
             .is_empty()
     );
-    editor
-        .act(Run::fresh(ProbeOwnedPred { book, expected: a }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(ProbeOwnedPred { book, expected: a }).unwrap();
 }
 
 #[test]
@@ -281,12 +272,11 @@ fn predecessor_and_successor_retry_only_for_changes_in_the_adjacent_gap() {
             let who = principal(&home, "writer", EDITOR);
             let editor = home.session(who).unwrap();
             editor
-                .act(Run::fresh(AdjacentGapStep {
+                .act(AdjacentGapStep {
                     sign,
                     change,
                     expected: worth_query_decl::BoundedVec::new(expected).unwrap(),
-                }))
-                .and_then(Acted::executed)
+                })
                 .unwrap();
             assert_eq!(hooks.calls.load(Ordering::Relaxed), attempts);
         }

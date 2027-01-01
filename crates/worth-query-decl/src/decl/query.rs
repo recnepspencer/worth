@@ -27,37 +27,40 @@ pub enum ParamOp {
 /// and the field have the same type by construction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ParamDecl {
+    wire: Option<&'static str>,
     name: &'static str,
     field: FieldId,
     op: ParamOp,
 }
 
 impl ParamDecl {
-    pub const fn new<E: WorthEntity, T: FieldType, const I: u16>(
+    pub const fn new<E: WorthEntity, T: FieldType, I>(
         name: &'static str,
         field: FieldRef<E, T, I>,
         op: Comparison,
     ) -> Self {
         Self {
             name,
+            wire: None,
             field: field.id(),
             op: ParamOp::Compare(op),
         }
     }
 
     /// A parameter holding a set of values, one of which the field equals.
-    pub const fn member<E: WorthEntity, T: FieldType, const I: u16>(
+    pub const fn member<E: WorthEntity, T: FieldType, I>(
         name: &'static str,
         field: FieldRef<E, T, I>,
     ) -> Self {
         Self {
             name,
+            wire: None,
             field: field.id(),
             op: ParamOp::Member,
         }
     }
 
-    pub const fn overlaps<E: WorthEntity, T: FieldType, const I: u16>(
+    pub const fn overlaps<E: WorthEntity, T: FieldType, I>(
         name: &'static str,
         field: FieldRef<E, T, I>,
         partition: Option<u16>,
@@ -68,19 +71,30 @@ impl ParamDecl {
         );
         Self {
             name,
+            wire: None,
             field: field.id(),
             op: ParamOp::Overlaps { partition },
         }
     }
 
-    pub const fn partition<E: WorthEntity, T: FieldType, const I: u16>(
-        field: FieldRef<E, T, I>,
-    ) -> u16 {
+    pub const fn partition<E: WorthEntity, T: FieldType, I>(field: FieldRef<E, T, I>) -> u16 {
         field.position()
     }
 
     pub const fn name(&self) -> &'static str {
         self.name
+    }
+
+    /// External spelling of a query parameter, independent of its comparison field.
+    pub const fn wire(mut self, name: &'static str) -> Self {
+        self.wire = Some(name);
+        self
+    }
+    pub const fn wire_name(&self) -> &'static str {
+        match self.wire {
+            Some(name) => name,
+            None => self.name,
+        }
     }
 
     /// The compared field; assembly refuses one of another entity.
@@ -101,7 +115,7 @@ pub struct OrderDecl {
 }
 
 impl OrderDecl {
-    pub const fn new<E: WorthEntity, T: FieldType, const I: u16>(
+    pub const fn new<E: WorthEntity, T: FieldType, I>(
         field: FieldRef<E, T, I>,
         direction: SortDirection,
     ) -> Self {
@@ -303,7 +317,11 @@ pub enum QueryParam {
 
 /// A query type; its fields are the query's parameters.
 // v2-guard: law-trait
-pub trait WorthQuery: 'static {
+pub trait PageSpec: 'static {
+    /// Reconstruct a scalar query from its declared parameter slots.
+    fn from_params(slots: &[Option<worth_value::Value>]) -> Result<Self, Error>
+    where
+        Self: Sized;
     type From: WorthEntity;
     const QUERY: QueryDecl;
 

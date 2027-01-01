@@ -3,13 +3,13 @@
 //! end, it answers exactly as a row that never existed; an identified
 //! edge whose own row is hidden answers as an absent edge; and every row
 //! a walk or a neighbour read returns withholds what the reader may not
-//! see, as `PinnedSnapshot::view` does.
+//! see, as `ReadHead::view` does.
 
 use worth_query_decl::lowering::{Disclosed, EdgeDirection};
 use worth_query_decl::EntityRef;
-use worth_query_host::{Session, SnapshotRead};
+use worth_query_host::Session;
 use worth_query_ops::OpsReadExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_query_ops::{WalkLimit, WalkRelation};
 
 use super::program::{
@@ -44,13 +44,14 @@ fn world(crowded: bool) -> World {
                 seen3: seen[3],
                 seen4: seen[4],
             },
-        ),
+        )
+        .to_vec(),
     };
     drop(home);
     World {
         reader,
         editor,
-        seen,
+        seen: seen.to_vec(),
         hidden,
     }
 }

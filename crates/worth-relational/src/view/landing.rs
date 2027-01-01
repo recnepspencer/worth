@@ -116,7 +116,15 @@ impl ReadView {
         let sides = (self.rows(), merged);
         let judged =
             super::witnessed::with_settled(&self.schema, keys.clone(), [sides.0, sides.1])?;
-        let aspects = changed_aspects(sides, judged, |key| !self.schema.produces(key.aspect()))?;
+        let mut aspects = BTreeSet::new();
+        for key in judged {
+            changed_aspects(
+                sides,
+                key,
+                |key| !self.schema.produces(key.aspect()),
+                &mut aspects,
+            )?;
+        }
         let mut landing = Landing::default();
         let mut aspects = aspects.into_iter();
         self.disclose(|before| {

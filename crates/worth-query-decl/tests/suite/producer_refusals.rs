@@ -23,12 +23,10 @@ struct Account {
     pub total: i64,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.hold", question = worth_query_decl::EntityRef<Account>, reads(Account::TOTAL), output = i64, refusal = HoldRefusal)]
+#[worth_query_decl::question(name = "bank.hold", question = worth_query_decl::EntityRef<Account>, output = i64, refusal = HoldRefusal)]
 struct Hold;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.total", question = worth_query_decl::EntityRef<Account>, reads(Account::TOTAL), output = i64)]
+#[worth_query_decl::question(name = "bank.total", question = worth_query_decl::EntityRef<Account>, output = i64)]
 struct Total;
 
 #[test]

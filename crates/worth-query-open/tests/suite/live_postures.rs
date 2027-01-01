@@ -11,12 +11,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use worth_query_ops::OpsSessionExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::{Ability, EntityId, Rights, Timestamp};
-use worth_query_host::{
-    Acted, BranchId, Error, Frame, Grant, GrantTarget, Home, Pace, Run, Session, SnapshotRead,
-};
+use worth_query_host::{BranchId, Error, Frame, Grant, GrantTarget, Home, Pace, Session};
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 
 use super::fixture::{
@@ -37,13 +35,12 @@ fn window(boundary: Timestamp, opening: bool) -> (Arc<ManualClock>, Home<Cad>, S
     );
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("bolt"),
             x: 2,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let reader = entrant(&home, "reader");
     let id = worth_query_host::grant_named(b"reader until lapse");
@@ -182,7 +179,7 @@ fn told_beside_a_hidden_doc(refiled: bool, nth: u64) -> (Vec<String>, bool) {
     let clock = RefusedReads::new();
     let (_home, editor, reader, (_, second, shown)) = drive_on(config_at(clock.clone()));
     let res = editor
-        .act(Run::fresh(DriveEdit {
+        .act(DriveEdit {
             batch: DriveOps {
                 ops: vec![
                     DriveOp::InsertFolder {
@@ -196,10 +193,8 @@ fn told_beside_a_hidden_doc(refiled: bool, nth: u64) -> (Vec<String>, bool) {
                     },
                 ],
             },
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let (third, hidden) = (res.folders[0], res.docs[0]);
     let posture = || reader.pin().unwrap().disclosure_fingerprint().unwrap();
     let mut filed = (second, third);
@@ -209,11 +204,10 @@ fn told_beside_a_hidden_doc(refiled: bool, nth: u64) -> (Vec<String>, bool) {
         Docs,
         || {
             editor
-                .act(Run::fresh(crate::suite::fixture::SetDocSize {
+                .act(crate::suite::fixture::SetDocSize {
                     doc: shown,
                     size: 8,
-                }))
-                .and_then(Acted::executed)
+                })
                 .unwrap();
         },
         || {
@@ -260,7 +254,7 @@ fn display_withdraws_when_access_opens_without_a_commit() {
         .shown()
         .unwrap()
         .pin()
-        .query_with(PartsByName, worth_query_host::QueryOptions::All)
+        .query_all(PartsByName)
         .unwrap()
         .rows()
         .is_empty());
@@ -272,7 +266,7 @@ fn display_withdraws_when_access_opens_without_a_commit() {
         offered(&mut d)
             .shown()
             .pin()
-            .query_with(PartsByName, worth_query_host::QueryOptions::All)
+            .query_all(PartsByName)
             .unwrap()
             .rows()
             .len(),

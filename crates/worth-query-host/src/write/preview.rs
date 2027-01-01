@@ -14,10 +14,10 @@ use worth_query_decl::lowering::ProgramScope;
 use worth_relational::{ReadView, Reader};
 use worth_value::Timestamp;
 
-use super::action::{action_intent, ActionRun};
-use super::{Acted, Draft, Repeat};
+use super::action::ActionRun;
+use super::{Draft, Repeat};
 use crate::home::Core;
-use crate::read::{PinnedSnapshot, WorldRead};
+use crate::read::{ReadHead, WorldRead};
 use crate::Error;
 
 /// A published or proposed state. Inspection lends only the disclosed
@@ -27,7 +27,7 @@ pub struct World<P> {
 }
 
 enum Source<P> {
-    Published(PinnedSnapshot<P>),
+    Published(ReadHead<P>),
     Proposed(Box<Candidate>),
 }
 
@@ -39,7 +39,7 @@ struct Candidate {
 }
 
 impl<P> World<P> {
-    pub(crate) fn published(pin: PinnedSnapshot<P>) -> Self {
+    pub(crate) fn published(pin: ReadHead<P>) -> Self {
         Self {
             source: Source::Published(pin),
         }
@@ -60,7 +60,7 @@ impl<P> World<P> {
                     actor,
                     deadline,
                 } = candidate.as_ref();
-                let pin = PinnedSnapshot::previewed(
+                let pin = ReadHead::previewed(
                     (core, preview.blobs().clone()),
                     core.preview_view(preview, *actor)?,
                     *actor,
@@ -85,6 +85,7 @@ pub struct ProposedWorld<P, W = ()> {
     world: World<P>,
     branch: BranchId,
     written: W,
+    publication: Option<Arc<std::sync::OnceLock<worth_home::Receipt>>>,
     views: Vec<ReadView>,
 }
 
@@ -105,7 +106,7 @@ impl<P, W> ProposedWorld<P, W> {
 
     /// Publish exactly once. The preview fence rejects any intervening
     /// movement. There is no action or retry loop on this path.
-    pub fn publish(self) -> Result<Acted<W>, Error> {
+    pub fn publish(self) -> Result<W, Error> {
         let Source::Proposed(candidate) = self.world.source else {
             return Err(Error::release_unavailable());
         };
@@ -115,41 +116,46 @@ impl<P, W> ProposedWorld<P, W> {
             deadline,
             ..
         } = *candidate;
-        let result = super::act::fresh(self.branch, 1, self.written, preview.publish())?;
+        let result = super::act::fresh(1, self.written, preview.publish())?;
         let refs: Vec<_> = self.views.iter().collect();
         super::act::withheld(core.release_after(
             worth_home::ReleaseFence::Views(&refs),
             deadline,
-            || Ok(result),
+            || {
+                Ok(result.map(|(made, receipt)| {
+                    if let (Some(slot), Some(receipt)) = (self.publication, receipt) {
+                        drop(slot.set(receipt));
+                    }
+                    made
+                }))
+            },
         ))
     }
 }
 
-/// What [`crate::Session::with_run`] came to.
+/// What [`crate::Session::prepare_preview`] came to.
 pub enum Proposal<P, W, R> {
     /// The action was drafted, settled once and inspected: `inspect`'s
     /// answer, and the settlement to publish.
     Settled(R, ProposedWorld<P, W>),
-    /// A keyed run its key answered without drafting anything, exactly as
-    /// [`crate::Session::act`] answers it: replayed, in flight, a conflict,
-    /// or withheld.
-    Answered(Acted<W>),
+    /// A matching key answered with the stored identities before drafting.
+    Answered(W),
 }
 
 impl<P, W, R> Proposal<P, W, R> {
     /// The inspected answer and the settlement when this call drafted one;
-    /// otherwise the error [`Acted::executed`] gives for what answered.
+    /// a replay never has a staged transaction.
     pub fn settled(self) -> Result<(R, ProposedWorld<P, W>), Error> {
         match self {
             Self::Settled(inspected, staged) => Ok((inspected, staged)),
             // A key never answers with an execution.
-            Self::Answered(acted) => acted.executed().and(Err(Error::release_unavailable())),
+            Self::Answered(_) => Err(Error::release_unavailable()),
         }
     }
 }
 
-impl<P, W, R> From<Acted<W>> for Proposal<P, W, R> {
-    fn from(acted: Acted<W>) -> Self {
+impl<P, W, R> From<(W, Option<worth_home::Receipt>)> for Proposal<P, W, R> {
+    fn from((acted, _): (W, Option<worth_home::Receipt>)) -> Self {
         Self::Answered(acted)
     }
 }
@@ -195,7 +201,7 @@ fn inspected<P, R>(
     inspect: impl FnOnce(&WorldRead<'_, P>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     let settled = core.preview_view(preview, actor)?;
-    let snapshot = PinnedSnapshot::previewed(
+    let snapshot = ReadHead::previewed(
         (core, preview.blobs().clone()),
         settled,
         actor,
@@ -217,9 +223,9 @@ pub(crate) fn preview<P: ProgramScope, A: super::InstalledAction<P>, R>(
     resources: &P::Resources,
     (branch, actor): (BranchId, Reader),
     mut run: super::Request<'_, A>,
-    inspect: impl FnOnce(A::Output, &WorldRead<'_, P>) -> Result<R, Error>,
+    inspect: impl FnOnce(A::Made, &WorldRead<'_, P>) -> Result<R, Error>,
 ) -> Result<R, A::Refusal> {
-    let declared = (A::ACTION, run.subject, action_intent::<A>(run.subject));
+    let declared = (A::ACTION, run.subject, run.plan.intent());
     let action = ActionRun::admit(
         core,
         (branch, actor),
@@ -254,13 +260,14 @@ pub(crate) fn preview<P: ProgramScope, A: super::InstalledAction<P>, R>(
 /// `run`, keeping the settlement for [`ProposedWorld::publish`] to land. It
 /// passes the one write door, so a key already committed answers before
 /// anything is drafted.
-pub(crate) fn with_run<P: ProgramScope, A: super::InstalledAction<P>, R>(
+pub(crate) fn prepare_preview<P: ProgramScope, A: super::InstalledAction<P>, R>(
     core: &Arc<Core>,
     resources: &P::Resources,
     (branch, actor): (BranchId, Reader),
+    publication: Option<Arc<std::sync::OnceLock<worth_home::Receipt>>>,
     mut run: super::Request<'_, A>,
-    inspect: impl FnOnce(&A::Output, &WorldRead<'_, P>) -> Result<R, Error>,
-) -> Result<Proposal<P, A::Output, R>, A::Refusal> {
+    inspect: impl FnOnce(&A::Made, &WorldRead<'_, P>) -> Result<R, Error>,
+) -> Result<Proposal<P, A::Made, R>, A::Refusal> {
     let mut inspect = once(inspect);
     let mut settle = |action: &ActionRun<'_>, written, preview: CommitPreview, view: &ReadView| {
         let inspect = inspect().map_err(A::Refusal::from)?;
@@ -279,6 +286,7 @@ pub(crate) fn with_run<P: ProgramScope, A: super::InstalledAction<P>, R>(
             world,
             branch,
             written,
+            publication: publication.clone(),
             views: Vec::new(),
         };
         Ok(Proposal::Settled(answer, staged))
@@ -289,13 +297,15 @@ pub(crate) fn with_run<P: ProgramScope, A: super::InstalledAction<P>, R>(
         views: &mut views,
     };
     let subject = (run.subject, run.proof, None);
-    let mut prepared: Proposal<P, A::Output, R> = super::act::act(
+    let mut prepared: Proposal<P, A::Made, R> = super::act::act(
         core,
         resources,
         (branch, actor),
         subject,
         run.approved,
+        run.plan.intent(),
         run.repeat,
+        Some(super::Codec::identity()),
         &mut |draft: &mut Draft<'_, P, A>| run.apply::<P, A::Refusal>(draft, resources, |_| Ok(())),
         Some(staging),
     )?;

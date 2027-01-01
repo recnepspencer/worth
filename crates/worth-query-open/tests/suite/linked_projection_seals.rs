@@ -7,9 +7,7 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, ProducerRefusal,
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthEntity, WorthKey, WorthProducer,
 };
-use worth_query_host::{
-    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session, Side, SnapshotRead, MAIN,
-};
+use worth_query_host::{Draft, Error, Grant, GrantTarget, Home, HomeId, Session, Side, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -46,13 +44,11 @@ pub struct Bundle {
 #[worth(name = "parts.plugin", from = Definition, to = Bundle, max_out = 1, cross_context)]
 pub struct Plugin;
 
-#[derive(worth_query_decl::WorthReads)]
-#[worth(linked(Plugin, Bundle::REVISION))]
+#[worth_query_decl::settle_inputs(linked(Plugin, Bundle::REVISION))]
 pub struct RevisionClaims;
 type Revision = super::Unlisted<RevisionClaims>;
 
-#[derive(worth_query_decl::WorthReads)]
-#[worth(linked(Plugin, Bundle::INTERNAL))]
+#[worth_query_decl::settle_inputs(linked(Plugin, Bundle::INTERNAL))]
 pub struct InternalClaims;
 type Internal = super::Unlisted<InternalClaims>;
 
@@ -348,13 +344,13 @@ fn member(home: &Home<Parts>, writer: bool) -> Result<Session<Parts>, Error> {
     home.session(who)
 }
 
-fn act<A>(s: &Session<Parts>, input: A) -> Result<A::Output, Error>
+fn act<A>(s: &Session<Parts>, input: A) -> Result<A::Made, Error>
 where
     Parts: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: worth_query_host::InstalledAction<Parts, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    Ok(s.act(Run::fresh(input)).and_then(Acted::executed)?.0)
+    Ok(s.act(input)?)
 }
 
 fn definition(s: &Session<Parts>) -> Result<EntityRef<Definition>, Error> {

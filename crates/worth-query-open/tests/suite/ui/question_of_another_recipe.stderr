@@ -11,7 +11,7 @@ error[E0308]: mismatched types
 note: method defined here
  --> $WORKSPACE/crates/worth-query-ops/src/compute.rs
   |
-  |     pub fn ask<W: WorthRecipe>(
+  |     pub fn ask<W: QuestionSpec>(
   |            ^^^
 
 error[E0308]: mismatched types

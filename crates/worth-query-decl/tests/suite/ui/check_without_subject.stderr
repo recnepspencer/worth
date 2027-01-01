@@ -1,7 +1,7 @@
 error: a check is stored evidence: derive WorthProducer with `subject = Entity`
-  --> tests/suite/ui/check_without_subject.rs:19:12
+  --> tests/suite/ui/check_without_subject.rs:18:12
    |
-19 | pub struct Hold;
+18 | pub struct Hold;
    |            ^^^^
 
 warning: unused imports: `ProducerRefusal` and `WorthEntity`

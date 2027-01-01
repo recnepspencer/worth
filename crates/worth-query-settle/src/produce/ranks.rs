@@ -99,7 +99,7 @@ impl SettlementBindings {
     pub fn footprint<
         E: WorthEntity,
         T: FieldType + 'static,
-        const I: u16,
+        I: 'static,
         F: Into<RankedFootprint>,
     >(
         &mut self,

@@ -64,15 +64,6 @@ pub struct RowChange {
     pub phase: Phase,
 }
 
-/// One row that differs between two row spaces: its version on each side.
-#[derive(Clone, Debug)]
-// v2-guard: plain-data
-pub struct RowDiffed {
-    pub key: RowKey,
-    pub(crate) before: Option<Atom>,
-    pub(crate) after: Option<Atom>,
-}
-
 #[derive(Clone)]
 pub struct RowSpace(
     pub(super) RowTree,
@@ -282,92 +273,73 @@ impl RowSpace {
         result.map(drop)
     }
 
-    /// Every row that differs from `self` to `after`, in key order, with its
-    /// version on each side, and how many tree nodes it entered. Subtrees
-    /// the two spaces share are skipped unread, and a bundle that differs
-    /// is expanded into the aspects that differ, so two heads `k` rows
-    /// apart cost O(k log N).
-    pub fn diff(&self, after: &RowSpace) -> Result<(Vec<RowDiffed>, usize), Error> {
-        self.diff_entries(after, false)
+    /// Visit logical changes in key order, including restamps. Shared
+    /// subtrees stay unloaded. Returns the number of tree nodes entered.
+    pub fn diff(
+        &self,
+        after: &RowSpace,
+        mut each: impl FnMut(RowChange) -> Result<(), Error>,
+    ) -> Result<usize, Error> {
+        self.visit_diff(after, false, &mut each)
     }
 
-    /// A head move must also invalidate scans when a put followed by a
-    /// removal advanced a bundle's newest stamp but left every atom intact.
-    /// The physical key lies in the scanned cluster and names no declared
-    /// aspect. Both sides are absent so publication drops this marker.
+    /// A head move must invalidate scans even when a put followed by a
+    /// removal advanced a bundle stamp without changing any surviving atom.
     pub(crate) fn move_changes(&self, after: &RowSpace) -> Result<Vec<RowChange>, Error> {
-        let (rows, _) = self.diff_entries(after, true)?;
-        Ok(rows
-            .into_iter()
-            .map(|row| RowChange {
-                key: row.key,
-                after: row.after.map(Atom::into_cell),
-                before: row.before,
-                phase: AUTHORED,
-            })
-            .collect())
+        let mut changes = Vec::new();
+        self.visit_diff(after, true, &mut |change| {
+            changes.push(change);
+            Ok(())
+        })?;
+        Ok(changes)
     }
 
-    fn diff_entries(
+    fn visit_diff(
         &self,
         after: &RowSpace,
         include_bundle_stamps: bool,
-    ) -> Result<(Vec<RowDiffed>, usize), Error> {
-        let mut found = Vec::new();
-        let mut corrupt = None;
-        let entered = self.0.diff(&after.0, |key, before, now| {
+        each: &mut dyn FnMut(RowChange) -> Result<(), Error>,
+    ) -> Result<usize, Error> {
+        let mut emit = |key, mut before: Option<Atom>, mut now: Option<Atom>| {
+            for (atom, space) in [(&mut before, self), (&mut now, after)] {
+                if let Some(value) = atom
+                    && value.cell().cold()
+                {
+                    *value = Atom::read(&key, (value.stamp(), value.cell()), space.pages())?;
+                }
+            }
+            each(RowChange {
+                key,
+                before,
+                after: now.map(Atom::into_cell),
+                phase: AUTHORED,
+            })
+        };
+        self.0.diff(&after.0, |key, before, now| {
             if !key.bundled() {
-                match (as_cell(before), as_cell(now)) {
-                    (Ok(before), Ok(after)) => found.push(RowDiffed {
-                        key: *key,
-                        before,
-                        after,
-                    }),
-                    (Err(error), _) | (_, Err(error)) => {
-                        corrupt.get_or_insert(error);
-                    }
-                }
-                return;
+                return emit(*key, as_cell(before)?, as_cell(now)?);
             }
-            match (as_bundle(before), as_bundle(now)) {
-                (Ok(before), Ok(now)) => {
-                    let start = found.len();
-                    bundle_diff(
-                        before.map(Arc::as_ref),
-                        now.map(Arc::as_ref),
-                        |aspect, before, after| {
-                            found.push(RowDiffed {
-                                key: aspect_of(key, aspect),
-                                before,
-                                after,
-                            });
-                        },
-                    );
-                    if include_bundle_stamps
-                        && found.len() == start
-                        && let (Some(old), Some(new)) = (before, now)
-                        && old.newest() != new.newest()
-                    {
-                        found.push(RowDiffed {
-                            key: *key,
-                            before: None,
-                            after: None,
-                        });
-                    }
-                }
-                (Err(error), _) | (_, Err(error)) => {
-                    corrupt.get_or_insert(error);
-                }
+            let (before, now) = (as_bundle(before)?, as_bundle(now)?);
+            let mut changed = false;
+            bundle_diff(
+                before.map(Arc::as_ref),
+                now.map(Arc::as_ref),
+                |aspect, prior, current| {
+                    changed = true;
+                    emit(aspect_of(key, aspect), prior, current)
+                },
+            )?;
+            if include_bundle_stamps
+                && !changed
+                && let (Some(old), Some(new)) = (before, now)
+                && old.newest() != new.newest()
+            {
+                // The physical key names no declared aspect. Publication
+                // drops this scan marker because both sides are absent.
+                emit(*key, None, None)?;
             }
-        })?;
-        for row in &mut found {
-            for atom in [&mut row.before, &mut row.after].into_iter().flatten() {
-                if atom.cell().cold() {
-                    *atom = Atom::read(&row.key, (atom.stamp(), atom.cell()), self.pages())?;
-                }
-            }
-        }
-        corrupt.map_or(Ok((found, entered)), Err)
+            Ok(())
+        })
     }
 
     /// The bundle of every application aspect of the entity whose presence

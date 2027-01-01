@@ -5,21 +5,18 @@ use std::{
     time::Duration,
 };
 use worth_net::*;
-use worth_query_host::{Run, MAIN};
+use worth_query_host::MAIN;
 use worth_query_ops::{
-    Dispatch, DriverOutcome, EffectDriver, EffectIntent, IdempotencyKey, Probe, ReconcileOutcome,
+    Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectKey, Probe, ReconcileOutcome,
 };
 
 fn schedule(w: &World, name: &str, at: u64) -> Test {
-    w.home
-        .session(w.author)?
-        .act(Run::fresh(ScheduleRates {
-            name: BoundedString::new(name)?,
-            at_tick: None,
-            interval_micros: Some(at),
-            catch_up_all: true,
-        }))?
-        .executed()?;
+    w.home.session(w.author)?.act(ScheduleRates {
+        name: BoundedString::new(name)?,
+        at_tick: None,
+        interval_micros: Some(at),
+        catch_up_all: true,
+    })?;
     Ok(())
 }
 
@@ -125,7 +122,7 @@ fn schedule_conflict_and_handler_failure_back_off_without_losing_subscriber() ->
     Ok(())
 }
 
-struct Provider(mpsc::Sender<(bool, IdempotencyKey)>);
+struct Provider(mpsc::Sender<(bool, EffectKey)>);
 impl EffectDriver for Provider {
     fn dispatch(&self, send: &Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
         let _result = self.0.send((false, *send.key()));
@@ -145,13 +142,11 @@ fn bounded_driver_settles_and_reconciles_by_key_without_resending() -> Test {
     assert!(!d.pump()?);
     let session = w.home.session(w.author)?;
     for sequence in 0..17u64 {
-        session
-            .act(Run::fresh(Notify {
-                account: w.row,
-                alert_one: Some(sequence),
-                alert_two: None,
-            }))?
-            .executed()?;
+        session.act(Notify {
+            account: w.row,
+            alert_one: Some(sequence),
+            alert_two: None,
+        })?;
     }
     let ledger = &w.home;
     assert!(worth_query_ops::OpsHome::new(ledger)
@@ -216,14 +211,11 @@ fn a_driver_that_panics_stops_the_daemon_instead_of_losing_its_send() -> Test {
     let mut d = WorthNetDaemon::new(w.server(&Keys::new()?, &Keys::new()?, b"reader")?)?;
     d.set_effect_driver(Broken);
     assert!(!d.pump()?);
-    w.home
-        .session(w.author)?
-        .act(Run::fresh(Notify {
-            account: w.row,
-            alert_one: Some(0),
-            alert_two: None,
-        }))?
-        .executed()?;
+    w.home.session(w.author)?.act(Notify {
+        account: w.row,
+        alert_one: Some(0),
+        alert_two: None,
+    })?;
     for _ in 0..8 {
         match d.pump() {
             Ok(stopped) => assert!(!stopped),

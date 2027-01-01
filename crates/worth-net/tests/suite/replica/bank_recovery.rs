@@ -1,14 +1,14 @@
 use super::*;
-use bank_program::{AttachDocument, BankOp, RatesHook, Update};
+use bank_program::{AttachDocument, RatesHook};
 use std::{
     env, fs,
     io::{Read, Write},
     path::Path,
     process::{ChildStderr, ChildStdin, Command, Stdio},
 };
-use worth_query_decl::{Ability, BoundedVec, EntityRef, InlineBytes};
+use worth_query_decl::{Ability, EntityRef, InlineBytes};
 use worth_query_host::KeyProvider;
-use worth_query_host::{GrantTarget, Run, SnapshotRead, MAIN};
+use worth_query_host::{GrantTarget, MAIN};
 use worth_query_open::DirectoryMode;
 use worth_query_open::{LocalKmsProvider, ManualClock};
 use worth_query_ops::{encode_column, OpsSessionExt};
@@ -25,15 +25,9 @@ pub(super) fn changes(w: &World) -> Test {
     let session = w.home.session(w.author)?;
     let feature = session.branches().create("deposit")?;
     session.branches().switch(feature)?;
-    session
-        .act(Run::fresh(Update {
-            scope: None,
-            ops: BoundedVec::new(vec![BankOp::SetBalance {
-                account: w.row,
-                balance: 85,
-            }])?,
-        }))?
-        .executed()?;
+    session.batch(worth_query_host::batch![
+        bank_program::Account::edit(w.row).balance(85)
+    ])?;
     session.branches().switch(MAIN)?;
     session.branches().merge_branch(feature, None, None)?;
     let mut upload = session.upload_blob()?;
@@ -41,32 +35,26 @@ pub(super) fn changes(w: &World) -> Test {
     let ticket = upload.commit()?;
     let attachment = EntityRef::new(
         session
-            .act(Run::fresh(Update {
-                scope: None,
-                ops: BoundedVec::new(vec![BankOp::InsertAttachment])?,
-            }))?
-            .executed()?
-            .0
+            .batch(worth_query_host::batch![bank_program::Attachment::insert(
+                bank_program::NewAttachment { file: None }
+            )])?
             .into_iter()
             .next()
             .ok_or("missing attachment")?,
     )?;
-    session
-        .act(Run::fresh(AttachDocument {
-            attachment,
-            staged_bytes: InlineBytes::new(encode_column(&ticket)?.into_vec())?,
-        }))?
-        .executed()?;
-    session
-        .act(Run::fresh(Update {
-            scope: None,
-            ops: BoundedVec::new(vec![BankOp::DeleteAttachment { attachment }])?,
-        }))?
-        .executed()?;
+    session.act(AttachDocument {
+        attachment,
+        staged_bytes: InlineBytes::new(encode_column(&ticket)?.into_vec())?,
+    })?;
+    session.batch(worth_query_host::batch![bank_program::Attachment::delete(
+        attachment
+    )])?;
     w.home.govern(|tx| {
         tx.revoke(
             GrantTarget::Scope(SCOPE),
-            worth_query_host::grant_named(b"view"),
+            worth_query_host::Home::<bank_program::Bank>::role_grant::<bank_program::Clerk>(
+                w.reader, "Account",
+            ),
         )
     })?;
     assert!(w.home.session(w.reader)?.pin()?.view(w.row).is_err());

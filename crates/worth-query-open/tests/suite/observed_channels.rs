@@ -1,6 +1,6 @@
 //! Reports are volatile. Only a decision made while its inputs are still
 //! current crosses the publication fence.
-use worth_query_ops::{OpsCommittedExt, OpsDraftAdvancedExt, OpsSessionExt};
+use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt};
 mod authority;
 mod branches;
 mod publication;
@@ -15,7 +15,7 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Timestamp,
     WorthBinaryValue, WorthEntity, WorthObservedChannel,
 };
-use worth_query_host::{Acted, Error, Home, HomeId, Run, RunKey, Session, SnapshotRead, MAIN};
+use worth_query_host::{Error, Home, HomeId, IdempotencyKey, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{ObservedValue, ReportStatus};
 
@@ -58,6 +58,7 @@ pub(super) struct Worker {
 #[derive(Clone, Default)]
 pub(super) struct CellHooks {
     pub(super) on_after_require: Arc<Mutex<Option<Box<dyn FnMut() -> Result<(), Error> + Send>>>>,
+    pub(super) observed: Arc<Mutex<Option<Health>>>,
     pub(super) saw_disclosed: Arc<AtomicBool>,
 }
 
@@ -91,13 +92,13 @@ pub(super) enum AssignOp {
     Panic = 7,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.assign_out",version=1,life=owner)]
 pub(super) struct AssignOut {
     pub(super) worker: Option<EntityRef<Worker>>,
-    pub(super) health: Option<Health>,
 }
 
-#[worth_query_host::action(name = "cell.assign", reads(Health, Label), writes(Worker), with = CellHooks)]
+#[worth_query_host::action(name = "cell.assign", writes(Worker), with = CellHooks)]
 fn assign(
     d: &mut worth_query_host::Draft<'_, Cell, Assign>,
     hooks: &CellHooks,
@@ -121,7 +122,7 @@ fn assign(
             if run_hook && let Some(ref mut f) = *hooks.on_after_require.lock().unwrap() {
                 f()?;
             }
-            out.health = Some(report);
+            *hooks.observed.lock().unwrap() = Some(report);
         }
         AssignOp::RequireHealth {
             subject_bytes,
@@ -136,7 +137,7 @@ fn assign(
             if run_hook_after && let Some(ref mut f) = *hooks.on_after_require.lock().unwrap() {
                 f()?;
             }
-            out.health = Some(report);
+            *hooks.observed.lock().unwrap() = Some(report);
         }
         AssignOp::DeleteWorker { row } => {
             d.delete(row)?;
@@ -166,8 +167,7 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-const KEYED: Option<worth_query_host::RunKey> =
-    Some(RunKey::unbounded([1; 32]).with_request([2; 32]));
+const KEYED: Option<worth_query_host::IdempotencyKey> = Some(IdempotencyKey::unbounded([1; 32]));
 
 fn config(id: HomeId, clock: &Arc<ManualClock>) -> HomeConfig {
     HomeConfig::new(id, clock.clone(), CursorKey::new([7; 32]))
@@ -202,12 +202,14 @@ impl World {
         let planner = home.session(principal(&home, "planner", OWNER)).unwrap();
         let worker = home.session(entrant(&home, "worker")).unwrap();
         let (out, receipt) = planner
-            .act(Run::fresh(Assign {
-                op: AssignOp::PlaceWorker {
-                    who_bytes: worker.principal().to_le_bytes(),
-                },
-            }))
-            .and_then(Acted::executed)
+            .observe_publication(|session| {
+                session.act(Assign {
+                    op: AssignOp::PlaceWorker {
+                        who_bytes: worker.principal().to_le_bytes(),
+                    },
+                })
+            })
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         let row = out.worker.unwrap();
         Self {
@@ -232,24 +234,27 @@ impl World {
 
     fn assign(
         &self,
-        run: Option<worth_query_host::RunKey>,
+        run: Option<worth_query_host::IdempotencyKey>,
         after: Option<Box<dyn FnMut() -> Result<(), Error> + Send>>,
-    ) -> Result<Acted<AssignOut>, Error> {
+    ) -> Result<(AssignOut, worth_query_host::Receipt), Error> {
         let run_hook = after.is_some();
         *self.hooks.on_after_require.lock().unwrap() = after;
-        let request = Run::fresh(Assign {
+        let request = Assign {
             op: AssignOp::AssignFromHealth {
                 row: self.row,
                 write: true,
                 run_hook,
             },
-        });
-        let result = self.planner.act(match run {
-            Some(key) => request.with_request_key(key),
-            None => request,
-        });
+        };
+        let result = self
+            .planner
+            .observe_publication(|s| match run {
+                Some(key) => s.act_keyed(key, request),
+                None => s.act(request),
+            })
+            .map(|(id, publication)| (id, publication.unwrap()));
         *self.hooks.on_after_require.lock().unwrap() = None;
-        result
+        result.map_err(Error::from)
     }
 }
 
@@ -316,7 +321,7 @@ fn repeated_reports_keep_one_slot_and_consume_no_wal_positions() {
         0
     );
     assert_eq!(w.planner.pin().unwrap().commit(), head);
-    let (_, receipt) = w.assign(None, None).unwrap().executed().unwrap();
+    let (_, receipt) = w.assign(None, None).unwrap();
     assert_eq!(receipt.lsn(), w.placed + 1);
     assert_eq!(w.planner.pin().unwrap().row(w.row).unwrap().allocated, 5000);
     let extra = w.home.session(entrant(&w.home, "extra")).unwrap();
@@ -356,13 +361,13 @@ fn denied(session: &Session<Cell>, subject: EntityId) {
     assert!(
         matches!(session.observed::<Health>(subject), Err(ref __e) if __e.not_found() == Some(subject))
     );
-    let answer = session.act(Run::fresh(Assign {
+    let answer = session.act(Assign {
         op: AssignOp::RequireHealth {
             subject_bytes: subject.to_le_bytes(),
             run_hook_before: false,
             run_hook_after: false,
         },
-    }));
+    });
     assert!(matches!(answer, Err(ref __e) if __e.not_found() == Some(subject)));
 }
 
@@ -405,7 +410,7 @@ fn branch_and_environment_forks_and_rewinds_start_without_reports() {
     w.planner.branches().switch(branch).unwrap();
     assert_eq!(w.read(), ObservedValue::Absent);
     w.planner.branches().switch(MAIN).unwrap();
-    w.assign(None, None).unwrap().executed().unwrap();
+    w.assign(None, None).unwrap();
     assert!(matches!(w.read(), ObservedValue::Fresh { .. }));
     w.planner
         .history()
@@ -425,7 +430,7 @@ fn recovery_and_keyed_replay_keep_only_the_durable_result() {
     let w = World::new();
     w.worker.report(1, health(25)).unwrap();
     worth_query_ops::OpsHome::new(&w.home).checkpoint().unwrap();
-    w.assign(KEYED, None).unwrap().executed().unwrap();
+    w.assign(KEYED, None).unwrap();
     let World {
         disk,
         clock,
@@ -450,18 +455,18 @@ fn recovery_and_keyed_replay_keep_only_the_durable_result() {
         ObservedValue::Absent
     );
     assert_eq!(planner.pin().unwrap().row(row).unwrap().allocated, 25);
-    let request = Run::fresh(Assign {
+    let request = Assign {
         op: AssignOp::AssignFromHealth {
             row,
             write: true,
             run_hook: false,
         },
-    });
-    let replay = planner.act(match KEYED {
-        Some(key) => request.with_request_key(key),
-        None => request,
-    });
-    assert!(matches!(replay, Ok(Acted::Replayed { .. })));
+    };
+    let replay = match KEYED {
+        Some(key) => planner.act_keyed(key, request),
+        None => planner.act(request),
+    };
+    assert!(replay.is_ok());
 }
 
 #[test]

@@ -1,17 +1,17 @@
 //! Independent messages can settle together even without a workers override.
 use super::{
-    principal, Acted, Body, Edit, Mail, MailOp, Message, Probe, RamDisk, RamMedia, References, Run,
-    Total, EDITOR,
+    principal, Body, Edit, Mail, MailOp, Message, Probe, RamDisk, RamMedia, References, Total,
+    EDITOR,
 };
 use crate::suite::fixture::{budget, clock, HOME};
 use std::io::Write;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
-use worth_query_host::SnapshotRead;
+
 use worth_query_open::{CursorKey, ExecutionRequestPolicy, HomeConfig};
 use worth_query_ops::CancellationSource;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[derive(Default)]
 struct Overlap {
@@ -69,15 +69,14 @@ fn settle(config: HomeConfig, expected: ExecutionRequestPolicy) -> (Vec<Vec<u8>>
         .0;
     let who = principal(&home, "writer", EDITOR);
     let session = home.session(who).unwrap();
-    let (ids, _) = session
-        .act(Run::fresh(Edit {
+    let ids = session
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![MailOp::MailboxWithMessages {
                 label: 1,
                 count: 16,
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let observed = *overlap.arrivals.lock().unwrap();
     let job = session

@@ -122,15 +122,14 @@ use worth_value::Value;
 type Bounds = ([f64; 3], [f64; 3]);
 impl ReadView {
     /// Join a disclosed spatial selection against canonical left postings.
-    /// Each settled pair has exactly one left end. A gap is covered by its
-    /// own postings and never carries a decided payload.
-    pub fn settled_pairs_in(
+    /// Each pair candidate has exactly one left end. The caller subtracts
+    /// the gap postings it reads for coverage before disclosing any payload.
+    pub fn pair_candidates_in(
         &self,
         sides: &[SchemaAspectId],
-        gap: SchemaAspectId,
         selected: &BTreeMap<EntityId, (Bounds, Bounds)>,
         routes: &mut PageRoutes,
-    ) -> Result<Vec<EntityId>, Error> {
+    ) -> Result<BTreeSet<EntityId>, Error> {
         let [left, right] = sides else {
             return Err(Error::Corrupt("pair sides"));
         };
@@ -148,13 +147,11 @@ impl ReadView {
                 };
                 if let Some((area, _)) = selected.get(other)
                     && IndexQuery::overlaps((&[], grown), (&[], area))
-                    && self.get(pair, gap)?.is_none()
                 {
-                    routes.row(pair);
                     ids.insert(pair);
                 }
             }
         }
-        Ok(ids.into_iter().collect())
+        Ok(ids)
     }
 }

@@ -2,11 +2,11 @@
 use crate::suite::fixture::datums::*;
 use crate::suite::one_job::SaveOnce;
 use worth_query_decl::{Ability, NameStanding, Rights};
-use worth_query_host::{Grant, GrantTarget, SnapshotRead, MAIN};
+use worth_query_host::{Grant, GrantTarget, MAIN};
 use worth_query_open::RamDisk;
 use worth_query_ops::OpsReadExt;
 use worth_query_ops::Picked;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[test]
 fn clear_keeps_the_authored_birth_through_retirement_and_undo() {
@@ -51,9 +51,8 @@ fn clear_keeps_the_authored_birth_through_retirement_and_undo() {
 fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_local() {
     let home = open(&RamDisk::new());
     let (s, w) = drawing(&home);
-    let out = edit(
-        &s,
-        Edit {
+    let out = s
+        .act_ephemeral(Edit {
             batch: PickOps {
                 ops: vec![PickOp::SetupTwoAssemblies {
                     datum: w.datum,
@@ -61,37 +60,32 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
                     root: w.root,
                 }],
             },
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let (one, two, simulation) = (out.models[0], out.models[1], out.models[2]);
     let (first, second) = (out.usages[0], out.usages[1]);
     let study = out.studies[0];
-    assert!(edit(
-        &s,
-        Edit {
+    assert!(s
+        .act_ephemeral(Edit {
             batch: PickOps {
                 ops: vec![PickOp::SetUsagePart {
                     usage: first,
                     part: two,
                 }],
             },
-        },
-    )
-    .is_err());
-    let foreign = edit(
-        &s,
-        Edit {
+        },)
+        .is_err());
+    let foreign = s
+        .act_ephemeral(Edit {
             batch: PickOps {
                 ops: vec![PickOp::InsertNamedFaceAndReturn {
                     model: two,
                     area: 10,
                 }],
             },
-        },
-    )
-    .unwrap()
-    .targets[0];
+        })
+        .unwrap()
+        .targets[0];
     // Both standings are Live. The replacement still belongs to a different class.
     assert!(edit(
         &s,
@@ -172,11 +166,11 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
     let left = pin.named::<Faces>(w.left).unwrap();
     let right = pin.named::<Faces>(w.right).unwrap();
     s.preview(
-        worth_query_host::Run::fresh(SetUsageTarget {
+        SetUsageTarget {
             usage: first,
             target: left,
             require_unbroken: None,
-        }),
+        },
         |_, v| {
             let v = v.part::<Geometry>();
             assert!(matches!(v.picked(first,Usage::TARGET)?,Picked::Holder(id) if id == w.left));
@@ -267,32 +261,27 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
 fn live_picks_are_absent_from_the_broken_postings() {
     let home = open(&RamDisk::new());
     let (s, w) = drawing(&home);
-    let target = edit(
-        &s,
-        Edit {
+    let target = s
+        .act_ephemeral(Edit {
             batch: PickOps {
                 ops: vec![PickOp::InsertNamedFaceAndReturn {
                     model: w.model,
                     area: 7,
                 }],
             },
-        },
-    )
-    .unwrap()
-    .targets[0];
+        })
+        .unwrap()
+        .targets[0];
     for _ in 0..100 {
-        edit(
-            &s,
-            Edit {
-                batch: PickOps {
-                    ops: vec![PickOp::InsertDatumBatch {
-                        model: w.model,
-                        target,
-                        count: 1000,
-                    }],
-                },
+        s.act_ephemeral(Edit {
+            batch: PickOps {
+                ops: vec![PickOp::InsertDatumBatch {
+                    model: w.model,
+                    target,
+                    count: 1000,
+                }],
             },
-        )
+        })
         .unwrap();
     }
     w.split(&s);
@@ -309,9 +298,8 @@ fn scoped_release_rechecks_a_break_created_in_its_own_action() {
     let home = open(&RamDisk::new());
     let (s, w) = drawing(&home);
     let before = s.pin().unwrap().commit();
-    let refused = edit(
-        &s,
-        Edit {
+    let refused = s
+        .act_ephemeral(Edit {
             batch: PickOps {
                 ops: vec![
                     PickOp::RequireUnbrokenResolve {
@@ -321,9 +309,8 @@ fn scoped_release_rechecks_a_break_created_in_its_own_action() {
                     PickOp::DeleteFace { face: w.root },
                 ],
             },
-        },
-    )
-    .unwrap_err();
+        })
+        .unwrap_err();
     assert_eq!(
         refused.spec().gate_reason,
         Some("broken_reference"),
@@ -336,9 +323,8 @@ fn scoped_release_rechecks_a_break_created_in_its_own_action() {
 fn withheld_side_prevents_clear_and_blocks_release() {
     let home = open(&RamDisk::new());
     let (s, w) = drawing(&home);
-    let out = edit(
-        &s,
-        Edit {
+    let out = s
+        .act_ephemeral(Edit {
             batch: PickOps {
                 ops: vec![PickOp::SplitWithHiddenAnchor {
                     datum: w.datum,
@@ -348,9 +334,8 @@ fn withheld_side_prevents_clear_and_blocks_release() {
                     left: w.left,
                 }],
             },
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let (anchor, hidden) = (out.anchors[0], out.models[0]);
     let pin = s.pin().unwrap();
     assert_eq!(
@@ -391,35 +376,26 @@ fn withheld_side_prevents_clear_and_blocks_release() {
 
 #[test]
 fn a_prepared_release_tracks_an_initially_empty_owner_partition() {
-    use worth_query_host::{Proposal, Run};
+    use worth_query_host::Proposal;
     let home = open(&RamDisk::new());
     let (s, w) = drawing(&home);
-    let other = edit(
-        &s,
-        Edit {
+    let other = s
+        .act_ephemeral(Edit {
             batch: PickOps {
                 ops: vec![PickOp::InsertModel { revision: 0 }],
             },
-        },
-    )
-    .unwrap()
-    .models[0];
+        })
+        .unwrap()
+        .models[0];
     let (_, staged) = s
-        .with_run::<_, _>(
-            Run::fresh(Edit {
-                batch: PickOps {
-                    ops: vec![
-                        PickOp::RequireUnbrokenResolve {
-                            owner: w.model,
-                            via_part: false,
-                        },
-                        PickOp::SetModelRevision {
-                            model: other,
-                            revision: 9,
-                        },
-                    ],
-                },
-            }),
+        .prepare_preview::<_, _>(
+            &s.plan(crate::suite::fixture::datums::ReviseResolved {
+                owner: w.model,
+                model: other,
+                revision: 9,
+            })
+            .unwrap(),
+            None,
             |_, _| Ok(()),
         )
         .and_then(Proposal::settled)

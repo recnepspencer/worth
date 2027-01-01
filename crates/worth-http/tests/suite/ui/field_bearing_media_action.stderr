@@ -20,7 +20,7 @@ help: the trait `WorthEmptyAction` is implemented for `Order`
 note: required by a bound in `worth_http::router::media::upload::<impl WorthHttpRouter<P>>::blob`
   --> src/router/media/upload.rs
    |
-   |     pub fn blob<A, E, F, const I: u16>(
+   |     pub fn blob<A, E, F, I: 'static>(
    |            ---- required by a bound in this associated function
 ...
    |             + WorthEmptyAction

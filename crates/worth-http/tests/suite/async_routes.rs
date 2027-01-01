@@ -37,7 +37,7 @@ fn held(limits: HttpLimits) -> Test<(World, Receiver<Held>)> {
     let mut w = open()?;
     let (entered, held) = mpsc::channel();
     let mut routes = WorthHttpRouter::<Bank>::new();
-    routes.query::<Board, Json>("/board")?;
+    routes.query::<Board>("/board")?;
     routes.async_protocol_route(Method::POST, "/slow", 64, move |_, body, now, cancel| {
         let (release, released) = mpsc::channel();
         entered

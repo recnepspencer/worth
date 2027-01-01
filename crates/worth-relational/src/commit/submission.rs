@@ -83,6 +83,9 @@ impl Tx {
     }
     pub fn lease_deadline(&self) -> Option<Timestamp> {
         self.lease_deadline
+            .into_iter()
+            .chain(self.rows.reads().valid_until)
+            .min()
     }
     /// Seals the commit only strictly before `deadline`: the earliest
     /// deadline relied upon wins, judged under the writer lane.

@@ -2,7 +2,7 @@
 //! commits each edit.
 use super::*;
 use crate::suite::fixture::{principal, OWNER};
-use worth_query_host::{Acted, Committed, Error, Run, Session, SnapshotRead};
+use worth_query_host::{Error, Session};
 
 /// An edit of one member, or the member's removal.
 pub(super) enum Edit<'a> {
@@ -52,32 +52,31 @@ impl Rig {
                 pegs: text(pegs),
             })
             .collect();
-        let ((frames, members), _) = s
-            .act(Run::fresh(SeedRig {
+        let (frames, members) = s
+            .act(SeedRig {
                 frame_count: count as u64,
                 specs: worth_query_decl::BoundedVec::new(specs).unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         Self {
             shared,
             home,
             s,
-            frames,
-            members,
+            frames: frames.to_vec(),
+            members: members.to_vec(),
         }
     }
 
     /// Braces `from` on `to` in one commit.
     pub(super) fn brace(&self, from: EntityRef<Peg>, to: EntityRef<Peg>) {
-        self.s
-            .act(Run::fresh(BracePegs { from, to }))
-            .and_then(Acted::executed)
-            .unwrap();
+        self.s.act(BracePegs { from, to }).unwrap();
     }
 
     /// Apply `edits` in one commit.
-    pub(super) fn edit(&self, edits: &[(usize, Edit<'_>)]) -> Result<Committed, Error> {
+    pub(super) fn edit(
+        &self,
+        edits: &[(usize, Edit<'_>)],
+    ) -> Result<worth_query_host::Receipt, Error> {
         let ops = edits
             .iter()
             .map(|(at, edit)| {
@@ -108,10 +107,13 @@ impl Rig {
             })
             .collect();
         self.s
-            .act(Run::fresh(EditRig {
-                edits: worth_query_decl::BoundedVec::new(ops).unwrap(),
-            }))
-            .and_then(Acted::executed)
+            .observe_publication(|session| {
+                session.act(EditRig {
+                    edits: worth_query_decl::BoundedVec::new(ops).unwrap(),
+                })
+            })
+            .map_err(worth_query_host::Error::from)
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .map(|(_, receipt)| receipt)
     }
 
@@ -123,7 +125,7 @@ impl Rig {
         key_of: fn(Q::From) -> String,
     ) -> EntityRef<Q::From>
     where
-        Q: WorthQuery,
+        Q: PageSpec,
         Q::From: AllOpen,
         Rigging: Declares<Query, Q> + Declares<Entity, Q::From>,
     {

@@ -6,8 +6,8 @@ fn a_keeper_moves_between_keys_without_moving_its_cyclic_references() {
     let home = named_ledger(false);
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops([
+    let seeded = s
+        .act(Edit::ops([
             LedgerOp::InsertBook { year: 2026 },
             LedgerOp::InsertInvoiceOnLastBook {
                 number: 1,
@@ -17,29 +17,27 @@ fn a_keeper_moves_between_keys_without_moving_its_cyclic_references() {
                 number: 1,
                 active: true,
             },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (invoice, payment) = (seeded.invoices[0], seeded.payments[0]);
     let before = s.pin().unwrap();
     let id = before.query(Entries).unwrap().rows()[0].id().unwrap();
     let name = before.name_of(id.id()).unwrap().unwrap();
     let settlement = before.row(id).unwrap().payment;
-    s.act(Run::fresh(Edit::ops([
+    s.act(Edit::ops([
         LedgerOp::SetInvoiceNumber { invoice, number: 2 },
         LedgerOp::SetPaymentNumber { payment, number: 2 },
-    ])))
-    .and_then(Acted::executed)
+    ]))
     .unwrap();
     let after = s.pin().unwrap();
     assert_eq!(after.query(Entries).unwrap().rows()[0].id().unwrap(), id);
     assert_eq!(after.name_of(id.id()).unwrap(), Some(name));
     assert_eq!(after.row(settlement).unwrap().entry, id);
     assert!(after.edge::<SettledBy>(id, settlement).unwrap());
-    let stale = s.act(Run::fresh(Edit::ops([LedgerOp::SetPaymentNumber {
+    let stale = s.act(Edit::ops([LedgerOp::SetPaymentNumber {
         payment,
         number: 1,
-    }])));
+    }]));
     assert!(matches!(stale, Err(ref __e) if __e.code() == "REL_BROKEN_REFERENCE"));
     assert_eq!(s.pin().unwrap().commit(), after.commit());
 }
@@ -59,10 +57,7 @@ fn rename_and_refill(mutual: bool, allocation: [u64; 2]) -> (bool, Result<(), Er
             active: number == 1,
         });
     }
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops(ops)))
-        .and_then(Acted::executed)
-        .unwrap();
+    let seeded = s.act(Edit::ops(ops)).unwrap();
     let mut pairs: Vec<_> = allocation
         .into_iter()
         .zip(seeded.invoices.into_iter().zip(seeded.payments))
@@ -91,11 +86,9 @@ fn rename_and_refill(mutual: bool, allocation: [u64; 2]) -> (bool, Result<(), Er
             number: target,
         });
     }
-    let moved = s
-        .act(Run::fresh(Edit::ops(move_ops)))
-        .and_then(Acted::executed);
+    let moved = s.act(Edit::ops(move_ops));
     if let Err(error) = moved {
-        return (sibling_first, Err(error));
+        return (sibling_first, Err(error.into()));
     }
     let after = s.pin().unwrap();
     let current: Vec<_> = after

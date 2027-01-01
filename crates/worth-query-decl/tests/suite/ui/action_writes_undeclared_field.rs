@@ -14,7 +14,7 @@ pub struct Account {
 pub struct Relabel {}
 
 /// What a field write door asks of an action before it writes `field`.
-fn writes<A: WritesField<E, F>, E, T, const F: u16>(_field: FieldRef<E, T, F>) {}
+fn writes<A: WritesField<E, F>, E, T, F>(_field: FieldRef<E, T, F>) {}
 
 fn main() {
     writes::<Relabel, _, _, _>(Account::LABEL);

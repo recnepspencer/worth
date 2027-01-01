@@ -15,8 +15,7 @@ use crate::{
     git::{Attribution, BranchRef, CommitKind, CommitNode, Snapshot},
     pages::Spilled,
     rows::{
-        CommitWrite, KeyedReceiptRow, LoggedWrite, RowChange, RowKey, SystemCluster, AUTHORED,
-        KEYED_RECORD_TABLE,
+        CommitWrite, LoggedWrite, RowChange, RowKey, SystemCluster, AUTHORED, KEYED_RECORD_TABLE,
     },
     schema::InvariantSetDigest,
     Error,
@@ -196,7 +195,7 @@ impl Staged {
 }
 
 /// The ledger id of one effect at its commit position.
-pub(super) fn effect_id(lsn: u64, ordinal: u64) -> u64 {
+pub(crate) fn effect_id(lsn: u64, ordinal: u64) -> u64 {
     (lsn << 16) | ordinal
 }
 
@@ -236,17 +235,6 @@ pub fn splice(root: &mut DbRoot, staged: &mut Staged, at: LogPosition) -> Result
 /// Splices a delta [`splice`] already built onto another root: the root
 /// readers see, or a checkpoint's cold root.
 pub fn resplice(root: &mut DbRoot, staged: &Staged, at: LogPosition) -> Result<Vec<u64>, Error> {
-    let mut nodes = staged.steps.iter().filter_map(|step| {
-        if let Step::Graph(Node::Built(n)) = step {
-            Some(n.as_ref())
-        } else {
-            None
-        }
-    });
-    let node = nodes.next();
-    if nodes.next().is_some() {
-        return Err(Error::Corrupt("multiple published commits"));
-    }
     let mut ids = Vec::new();
     for step in &staged.steps {
         match step {
@@ -254,13 +242,13 @@ pub fn resplice(root: &mut DbRoot, staged: &Staged, at: LogPosition) -> Result<V
                 writes,
                 effects,
                 origin,
-            } => ids = apply_home(root, writes, effects, *origin, at, node)?,
+            } => ids = apply_home(root, writes, effects, *origin, at)?,
             Step::DropPlane(branch) => {
                 let mut plane = drop_plane(&root.home_rows, *branch)?;
                 if root.reference(*branch)?.gesture_of.is_none() {
                     crate::effects::dispose(&root.home_rows, *branch, &mut plane)?;
                 }
-                apply_home(root, &plane, &[], (*branch, 0), at, None)?;
+                apply_home(root, &plane, &[], (*branch, 0), at)?;
             }
             Step::Graph(Node::Retain(node)) => {
                 root.graph.by_ordinal = root.graph.by_ordinal.insert(node.ordinal, node.clone())?;
@@ -322,31 +310,11 @@ fn apply_home(
     effects: &[EffectIntent],
     origin: (BranchId, u64),
     at: LogPosition,
-    node: Option<&CommitNode>,
 ) -> Result<Vec<u64>, Error> {
     let ids: Vec<u64> = (0..usize_to_u64(effects.len()))
         .map(|ordinal| effect_id(at.lsn, ordinal))
         .collect();
-    // A keyed run's receipt records the ledger ids its commit's effects
-    // take here, in the same delta, so a replay names exactly them.
-    let signed = if let Some(n) = node
-        && let Some(meta) = n.meta.account()
-        && let Some(action) = &meta.signed
-    {
-        let nonce = crate::constraints::action_nonce_key(action.digest);
-        if n.branch != origin.0
-            || n.parents.len() != 2
-            || n.kind != CommitKind::Merge
-            || !writes.iter().any(|w| w.key == nonce && w.after.is_some())
-        {
-            return Err(Error::Corrupt("signed merge"));
-        }
-        Some((action, meta.actor, n.id))
-    } else {
-        None
-    };
-    let writes = KeyedReceiptRow::recording(writes, &ids, signed)?;
-    let mut changes = changes_of(&root.home_rows, &writes)?;
+    let mut changes = changes_of(&root.home_rows, writes)?;
     super::birth::advance(&mut changes)?;
     for (id, intent) in ids.iter().zip(effects) {
         let record = crate::EffectRecord {

@@ -16,7 +16,7 @@ fn undeclared<E>(_: E) -> ProducerDefect {
 impl<C> ProducerReads<'_, C> {
     /// Read one placed field. The row kind fixes the handle even for a
     /// pair whose ends mix authored entities and witnessed rows.
-    pub fn read_field<E: JoinEnd, T: FieldType, const I: u16>(
+    pub fn read_field<E: JoinEnd, T: FieldType, I>(
         &mut self,
         row: E::Ref,
         field: FieldRef<E, T, I>,
@@ -32,7 +32,7 @@ impl<C> ProducerReads<'_, C> {
             }),
         }
     }
-    fn column<E: JoinEnd, T: FieldType, const I: u16>(
+    fn column<E: JoinEnd, T: FieldType, I>(
         &mut self,
         id: EntityId,
         field: FieldRef<E, T, I>,
@@ -79,7 +79,7 @@ impl<C> ProducerReads<'_, C> {
         })
     }
     /// The settled result, independently of permission to inspect its source.
-    pub fn formula_value<E: WorthEntity, T: FieldType, const I: u16>(
+    pub fn formula_value<E: WorthEntity, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, FormulaField<T>, I>,
@@ -97,7 +97,7 @@ impl<C> ProducerReads<'_, C> {
             fetch::projected(cell.as_deref().and_then(|v| v.first()))
         })
     }
-    pub fn linked_field<R: WorthRelation, T: FieldType, const I: u16>(
+    pub fn linked_field<R: WorthRelation, T: FieldType, I>(
         &mut self,
         from: EntityRef<R::From>,
         field: FieldRef<R::To, T, I>,
@@ -129,12 +129,7 @@ impl<C> ProducerReads<'_, C> {
             fetch::projected(value.as_ref())
         })
     }
-    pub fn linked_through<
-        R: WorthRelation,
-        S: WorthRelation<To = R::To>,
-        T: FieldType,
-        const I: u16,
-    >(
+    pub fn linked_through<R: WorthRelation, S: WorthRelation<To = R::To>, T: FieldType, I>(
         &mut self,
         from: EntityRef<R::From>,
         field: FieldRef<S::From, T, I>,
@@ -151,7 +146,7 @@ impl<C> ProducerReads<'_, C> {
         R: WorthRelation,
         E: d::lowering::ClassChild<Owner = R::To>,
         T: FieldType,
-        const I: u16,
+        I,
     >(
         &mut self,
         from: EntityRef<R::From>,
@@ -177,7 +172,7 @@ impl<C> ProducerReads<'_, C> {
     }
 }
 impl<C> EarlierReads<'_, C> {
-    pub fn read_field<E: WorthEntity, T: FieldType, const I: u16>(
+    pub fn read_field<E: WorthEntity, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,

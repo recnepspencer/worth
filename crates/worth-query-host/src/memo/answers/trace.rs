@@ -12,7 +12,7 @@ use worth_query_runtime::StoredDemand as Demand;
 use worth_query_runtime::StoredInput as Input;
 use worth_relational::{MemoStanding, ReadView, RecordedRead, RecordedReads};
 
-impl super::ConfinedCore<'_> {
+impl super::Recording<'_> {
     pub(super) fn record(&self, id: EntityId, fields: impl IntoIterator<Item = usize>) {
         if self.call.traced {
             for i in fields {

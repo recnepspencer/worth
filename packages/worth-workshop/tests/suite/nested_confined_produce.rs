@@ -4,13 +4,10 @@ use super::desk_world::Test;
 use crate::suite::one_job::{answered, AskOnce, SaveOnce};
 use std::sync::Arc;
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BoundedVec, BranchAuthorization, EntityRef, RebacPolicy,
-    Rights, ScopeKey, Timestamp, WorthBinaryValue, WorthEntity, WorthProducer, WorthProjection,
+    worth_program, BoundedString, BoundedVec, BranchAuthorization, EntityRef, RebacPolicy,
+    Timestamp, WorthBinaryValue, WorthEntity, WorthProducer,
 };
-use worth_query_host::{
-    Acted, Draft, EntityName, Error, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead,
-    MAIN,
-};
+use worth_query_host::{Draft, EntityName, Error, Home, HomeId, Session};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, OpenReport, RamDisk, RamMedia};
 use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
@@ -27,14 +24,12 @@ pub struct Occurrence {
 #[worth(name="assembly.member",from=Occurrence,to=Occurrence)]
 pub struct Member;
 
-#[derive(WorthProjection)]
-#[worth(of=Occurrence)]
+#[worth_query_decl::view(of=Occurrence)]
 struct Mass {
     weight: u64,
 }
 
-#[derive(WorthProjection)]
-#[worth(of=Occurrence)]
+#[worth_query_decl::view(of=Occurrence)]
 struct Position {
     transform: u64,
 }
@@ -89,6 +84,10 @@ pub enum EditOp {
     } = 9,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, worth_query_decl::WorthKey)]
+#[worth(name="assembly.name_key",version=1,life=owner)]
+pub struct NameKey([u8; 32]);
+
 #[derive(Default)]
 pub struct EditOut {
     pub parts: Vec<Part>,
@@ -99,7 +98,7 @@ pub struct EditOut {
 pub fn edit_action(
     w: &mut Draft<'_, Assembly, Edit>,
     ops: BoundedVec<EditOp, 16>,
-) -> Result<EditOut, Error> {
+) -> Result<(BoundedVec<Part, 16>, BoundedVec<NameKey, 32>), Error> {
     let mut out = EditOut::default();
     for op in ops.as_slice().iter().cloned() {
         match op {
@@ -161,11 +160,18 @@ pub fn edit_action(
             }
         }
     }
-    Ok(out)
+    Ok((
+        BoundedVec::new(out.parts)?,
+        BoundedVec::new(
+            out.names
+                .into_iter()
+                .map(|name| NameKey(name.id().to_bytes()))
+                .collect(),
+        )?,
+    ))
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="assembly.weight", question=Inspection, uses(Weight, Placed), output=u64, memo(Occurrence::WEIGHT), reads(Occurrence::WEIGHT), outgoing(Member))]
+#[worth_query_decl::question(name="assembly.weight", question=Inspection, uses(Weight, Placed), output=u64, memo(Occurrence::WEIGHT), outgoing(Member))]
 pub struct Weight;
 
 type Part = EntityRef<Occurrence>;
@@ -192,7 +198,7 @@ pub enum Inspection {
 }
 
 fn weigh(
-    c: &worth_query_host::Confined<'_, Assembly, Weight>,
+    c: &worth_query_host::Reads<'_, Assembly, Weight>,
     &question: &Inspection,
 ) -> Result<u64, worth_query_host::Demanded> {
     let ask = |q| c.ask::<Weight>(&q).map(answered);
@@ -245,10 +251,19 @@ fn weigh(
 #[worth(name="assembly.position", subject = Occurrence, output=u64, reads(Occurrence::TRANSFORM))]
 pub struct Placed;
 
+#[worth_query_decl::part(
+    entities(Occurrence),
+    relations(Member),
+    actions(Edit),
+    producers(Placed, Weight),
+    naming(candidate_reads::Names)
+)]
+impl Occurrences {}
+
 worth_program! {
     pub struct Assembly;
     name: "assembly",
-    declare: [Occurrence, Member, Edit, Placed, Weight, candidate_reads::Names],
+    parts:[Occurrences],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new().inherit_through::<Member>()
     ),
@@ -270,37 +285,30 @@ fn open_with_report(disk: &RamDisk) -> Test<(Home<Assembly>, OpenReport)> {
 }
 
 fn editor(home: &Home<Assembly>) -> Test<Session<Assembly>> {
-    let who = home.govern(|tx| tx.set_principal(b"builder", true))?.0;
-    for (label, target, abilities) in [
-        (
-            "edit",
-            GrantTarget::Scope(ScopeKey::DEFAULT),
-            [Ability::Read, Ability::Write],
-        ),
-        (
-            "main",
-            GrantTarget::Branch(MAIN),
-            [Ability::Enter, Ability::Commit],
-        ),
-    ] {
-        home.govern(|tx| {
-            tx.grant(&Grant::allow(
-                worth_query_host::grant_named(label.as_bytes()),
-                who,
-                Rights::of(&abilities),
-                target,
-            ))
-        })?;
-    }
+    #[worth_query_decl::role(
+        name = "assembly.editor",
+        main(Enter, Commit),
+        Occurrence(Read, Write)
+    )]
+    struct Editor;
+    let who = home.enroll("builder", Editor)?;
     Ok(home.session(who)?)
 }
 
 fn apply(s: &Session<Assembly>, ops: Vec<EditOp>) -> Test<EditOut> {
-    Ok(s.act(Run::fresh(Edit {
+    use worth_query_ops::OpsReadExt;
+    let (parts, keys) = s.act(Edit {
         ops: BoundedVec::new(ops)?,
-    }))
-    .and_then(Acted::executed)?
-    .0)
+    })?;
+    let pin = s.pin()?;
+    let names = keys
+        .into_iter()
+        .map(|key| pin.verify_name(key.0))
+        .collect::<Result<_, _>>()?;
+    Ok(EditOut {
+        parts: parts.into_iter().collect(),
+        names,
+    })
 }
 
 fn ins(weight: u64) -> EditOp {

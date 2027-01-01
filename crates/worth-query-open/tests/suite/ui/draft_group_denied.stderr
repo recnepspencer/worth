@@ -17,62 +17,48 @@ help: the trait `WorthReduction` is implemented for `draft_group_read::ByPocket`
    = note: this error originates in the derive macro `worth_query_decl::WorthReduction` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `draft_group_read::Bank` does not declare `draft_group_read::ByCreditLimit` as `worth_query_decl::lowering::Reduction`
-  --> tests/suite/ui/draft_group_denied.rs:23:34
+  --> tests/suite/ui/draft_group_denied.rs:23:19
    |
 23 |     let _ = draft.staged_total::<ByCreditLimit>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(account,(7,)));
-   |                                  ^^^^^^^^^^^^^ not declared as `worth_query_decl::lowering::Reduction` by this scope
+   |                   ^^^^^^^^^^^^ not declared as `worth_query_decl::lowering::Reduction` by this program
    |
-   = note: list `draft_group_read::ByCreditLimit` as `worth_query_decl::lowering::Reduction` directly or include its part
-help: the trait `ListedIn<Bank, worth_query_decl::lowering::Reduction>` is not implemented for `draft_group_read::ByCreditLimit`
-      but trait `ListedIn<Bank, worth_query_decl::lowering::Index>` is implemented for it
+help: the trait `Declares<worth_query_decl::lowering::Reduction, draft_group_read::ByCreditLimit>` is not implemented for `draft_group_read::Bank`
   --> tests/suite/ui/draft_group_read.rs
    |
    | / worth_program! {
    | |     pub struct Bank;
-   | |     name: "bank",
-...  |
-   | |     declare: [ByCreditLimit, Account, Customer, Allocation, Inspect, ByPocket],
-   | |___________________________^
-   = help: for that trait implementation, expected `worth_query_decl::lowering::Index`, found `worth_query_decl::lowering::Reduction`
-   = note: required for `draft_group_read::Bank` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Reduction, draft_group_read::ByCreditLimit>`
-   = note: required for `draft_group_read::Bank` to implement `Declares<worth_query_decl::lowering::Reduction, draft_group_read::ByCreditLimit>`
+   | |___________________^
+   = note: include the part declaring `draft_group_read::ByCreditLimit` or declare it directly as `worth_query_decl::lowering::Reduction`
 note: required by a bound in `staged_total`
   --> $WORKSPACE/crates/worth-query-ops/src/ext/draft_ops.rs
    |
    |     fn staged_total<R: WorthReduction>(
    |        ------------ required by a bound in this associated function
 ...
-   |         P: Declares<Reduction, R>,
+   |         P: Declares<Reduction, R>;
    |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `OpsDraftAdvancedExt::staged_total`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `Other` does not declare `draft_group_read::ByPocket` as `worth_query_decl::lowering::Reduction`
-  --> tests/suite/ui/draft_group_denied.rs:24:36
+  --> tests/suite/ui/draft_group_denied.rs:24:21
    |
 24 |     let _ = foreign.staged_total::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(account,(7,)));
-   |                                    ^^^^^^^^ not declared as `worth_query_decl::lowering::Reduction` by this scope
+   |                     ^^^^^^^^^^^^ not declared as `worth_query_decl::lowering::Reduction` by this program
    |
-   = note: list `draft_group_read::ByPocket` as `worth_query_decl::lowering::Reduction` directly or include its part
-help: the trait `ListedIn<Other, Reduction>` is not implemented for `draft_group_read::ByPocket`
-      but trait `ListedIn<draft_group_read::Bank, Reduction>` is implemented for it
-  --> tests/suite/ui/draft_group_read.rs
+help: the trait `Declares<worth_query_decl::lowering::Reduction, draft_group_read::ByPocket>` is not implemented for `Other`
+  --> tests/suite/ui/draft_group_denied.rs:7:1
    |
-   | / worth_program! {
-   | |     pub struct Bank;
-   | |     name: "bank",
-...  |
-   | |     declare: [ByCreditLimit, Account, Customer, Allocation, Inspect, ByPocket],
-   | |_____________________________________________________________________________^
-   = help: for that trait implementation, expected `draft_group_read::Bank`, found `Other`
-   = note: required for `Other` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Reduction, draft_group_read::ByPocket>`
-   = note: required for `Other` to implement `Declares<worth_query_decl::lowering::Reduction, draft_group_read::ByPocket>`
+ 7 | / worth_program! {
+ 8 | |     pub struct Other;
+   | |____________________^
+   = note: include the part declaring `draft_group_read::ByPocket` or declare it directly as `worth_query_decl::lowering::Reduction`
 note: required by a bound in `staged_total`
   --> $WORKSPACE/crates/worth-query-ops/src/ext/draft_ops.rs
    |
    |     fn staged_total<R: WorthReduction>(
    |        ------------ required by a bound in this associated function
 ...
-   |         P: Declares<Reduction, R>,
+   |         P: Declares<Reduction, R>;
    |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `OpsDraftAdvancedExt::staged_total`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
@@ -114,8 +100,8 @@ help: the trait `Writes<T>` is implemented for `Transition`
 note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::insert`
   --> $WORKSPACE/crates/worth-query-host/src/write/rows.rs
    |
-   |     pub fn insert<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
+   |     pub fn insert<R: InsertRow<Entity: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>>(
    |            ------ required by a bound in this associated function
 ...
-   |         A: Writes<E>,
-   |            ^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::insert`
+   |         A: Writes<R::Entity>,
+   |            ^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::insert`

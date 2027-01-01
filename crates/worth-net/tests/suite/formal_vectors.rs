@@ -79,7 +79,9 @@ fn host_session_lifecycle_immediate_watch_and_revocation() -> Test {
     w.home.govern(|tx| {
         tx.revoke(
             GrantTarget::Branch(MAIN),
-            worth_query_host::grant_named(b"enter"),
+            worth_query_host::Home::<bank_program::Bank>::role_grant::<bank_program::Clerk>(
+                w.reader, "main",
+            ),
         )
     })?;
     observation(72, "revoke", 0, 0, "ok", (0, 0))?;

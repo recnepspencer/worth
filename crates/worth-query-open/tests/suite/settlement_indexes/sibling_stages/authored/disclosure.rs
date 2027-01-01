@@ -5,7 +5,7 @@ use super::*;
 fn review(hidden_count: u64) -> Result<(Vec<u8>, Vec<EntityRef<Task>>), Error> {
     use crate::suite::fixture::{grant, OWNER, VIEWER};
     use worth_query_decl::{Ability, ScopeKey};
-    use worth_query_host::{GrantTarget, SnapshotRead};
+    use worth_query_host::GrantTarget;
     let hidden = ScopeKey::__from_raw_storage(7);
     let runs = Runs::default();
     let home = open_tasks(&RamDisk::new(), runs.clone());
@@ -41,7 +41,7 @@ fn review(hidden_count: u64) -> Result<(Vec<u8>, Vec<EntityRef<Task>>), Error> {
             keyed: false,
         });
     }
-    let (seeded, _) = s.act(Run::fresh(Change::ops(ops)))?.executed()?;
+    let seeded = s.act(Change::ops(ops))?;
     let mut visible = [seeded.tasks[0], seeded.tasks[1]];
     let public = seeded.bookings[0];
     let private = seeded.bookings.get(1).copied();
@@ -53,11 +53,10 @@ fn review(hidden_count: u64) -> Result<(Vec<u8>, Vec<EntityRef<Task>>), Error> {
         VIEWER,
         GrantTarget::Branch(fork),
     );
-    s.act(Run::fresh(Change::ops([TaskOp::InsertTrack {
+    s.act(Change::ops([TaskOp::InsertTrack {
         calendar: 3,
         support: 1,
-    }])))?
-    .executed()?;
+    }]))?;
     branches.switch(fork)?;
     let mut fork_ops = vec![TaskOp::SetBookingPosition {
         booking: public,
@@ -69,7 +68,7 @@ fn review(hidden_count: u64) -> Result<(Vec<u8>, Vec<EntityRef<Task>>), Error> {
             position: 2,
         });
     }
-    s.act(Run::fresh(Change::ops(fork_ops)))?.executed()?;
+    s.act(Change::ops(fork_ops))?;
     visible.sort();
     branches.switch(MAIN)?;
     let preview = || -> Result<_, Error> {
@@ -159,7 +158,7 @@ fn ranked_previews_never_run_a_withheld_child_after_the_graph_grows() -> Result<
             ops.push(TaskOp::InsertTaskOnLast { value: rank });
         }
     }
-    let (seeded, _) = s.act(Run::fresh(Change::ops(ops)))?.executed()?;
+    let seeded = s.act(Change::ops(ops))?;
     let tasks = seeded.tasks;
     let branches = s.branches();
     let fork = branches.create("proposal")?;
@@ -169,11 +168,10 @@ fn ranked_previews_never_run_a_withheld_child_after_the_graph_grows() -> Result<
         VIEWER,
         GrantTarget::Branch(fork),
     );
-    s.act(Run::fresh(Change::ops([TaskOp::InsertTrack {
+    s.act(Change::ops([TaskOp::InsertTrack {
         calendar: 3,
         support: 1,
-    }])))?
-    .executed()?;
+    }]))?;
     branches.switch(fork)?;
     let (shown, private) = tasks.split_at(4);
     let mut fork_ops = Vec::new();
@@ -186,7 +184,7 @@ fn ranked_previews_never_run_a_withheld_child_after_the_graph_grows() -> Result<
             value: WITHHELD,
         });
     }
-    s.act(Run::fresh(Change::ops(fork_ops)))?.executed()?;
+    s.act(Change::ops(fork_ops))?;
     branches.switch(MAIN)?;
     let preview = || -> Result<_, Error> {
         take();

@@ -14,7 +14,9 @@ fn hidden_and_missing_parents_and_holders_refuse_alike() {
     );
     let fork = s.branches().create("private").unwrap();
     s.branches().switch(fork).unwrap();
-    let (hidden, row) = run(&s, InsertHiddenNamed { scope: secret }).unwrap();
+    let (hidden, row) = s
+        .act_ephemeral(InsertHiddenNamed { scope: secret })
+        .unwrap();
     let peer = home.session(principal(&home, "peer", EDITOR)).unwrap();
     grant(
         &home,
@@ -23,17 +25,14 @@ fn hidden_and_missing_parents_and_holders_refuse_alike() {
         GrantTarget::Branch(fork),
     );
     let attempt = |who: &Session<Lots>, name: EntityName, second| {
-        run(
-            who,
-            SplitOrdinal {
-                parent: name.id(),
-                role: Role::Side as u16,
-                left_index: 1,
-                left: a,
-                right_index: 2,
-                right: second,
-            },
-        )
+        who.act_ephemeral(SplitOrdinal {
+            parent: name.id(),
+            role: Role::Side as u16,
+            left_index: 1,
+            left: a,
+            right_index: 2,
+            right: second,
+        })
         .unwrap_err()
         .to_string()
     };
@@ -52,18 +51,16 @@ fn hidden_and_missing_parents_and_holders_refuse_alike() {
         missing,
         (attempt(&peer, hidden, b), attempt(&peer, parent, row))
     );
-    let refusal = run(
-        &other,
-        SplitOrdinal {
+    let refusal = other
+        .act_ephemeral(SplitOrdinal {
             parent: parent.id(),
             role: Role::Side as u16,
             left_index: 1,
             left: a,
             right_index: 2,
             right: b,
-        },
-    )
-    .unwrap_err();
+        })
+        .unwrap_err();
     assert!(
         matches!(worth_query_runtime::error_into_inner(refusal), worth_query_runtime::ErrorInner::Relational(inner)
         if matches!(*inner, worth_relational::Error::UnknownName(id) if id == parent.id()))

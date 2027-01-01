@@ -4,14 +4,13 @@ use worth_query_ops::OpsSessionBranchesExt;
 
 fn deny(w: &World, rule: RuleId) {
     w.actor
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![PolicyOp::SetRuleAction {
                 rule,
                 action: Deny,
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 
@@ -76,14 +75,13 @@ pub(super) fn activate_against_edit(w: &World, disagree: bool) -> BranchId {
     let a = insert(&w.actor, MAIN, w.reports, b"a", Allow);
     let b = insert(&w.actor, MAIN, w.reports, b"b", Allow);
     w.actor
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![PolicyOp::UnrelateApplies {
                 rule: b,
                 key: w.reports,
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let branches = w.actor.branches();
     let fork = branches.create("activate").unwrap();
@@ -94,14 +92,13 @@ pub(super) fn activate_against_edit(w: &World, disagree: bool) -> BranchId {
     }
     branches.switch(fork).unwrap();
     w.actor
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![PolicyOp::RelateApplies {
                 rule: b,
                 key: w.reports,
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(
         w.actor
@@ -199,14 +196,13 @@ fn reapplication_recognizes_a_pair_reported_by_the_original_source_before_it_mov
 
     branches.switch(w.source).unwrap();
     w.actor
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![PolicyOp::SetRuleAction {
                 rule: b,
                 action: Allow,
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(
         w.actor
@@ -230,14 +226,13 @@ fn reapplication_recognizes_a_pair_reported_by_the_original_source_before_it_mov
 
 fn rename_reports(w: &World, name: &str) {
     w.actor
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![PolicyOp::SetKeyName {
                 key: w.reports,
                 name: text(name),
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 

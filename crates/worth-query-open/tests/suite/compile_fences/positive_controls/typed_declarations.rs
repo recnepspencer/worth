@@ -45,11 +45,14 @@ fn positive_controls_compile_for_pair_producers() {
 
     fn reads_each_side<
         W: WorthPairProducer<Left = Part, Right = Part>
-            + worth_query_decl::lowering::ReadsField<Part, 0>,
+            + worth_query_decl::lowering::ReadsField<
+                Part,
+                <Part as worth_query_decl::lowering::GroupField<0>>::Marker,
+            >,
     >(
         reads: &mut ProducerReads<'_, W>,
         (left, right): (EntityRef<Part>, EntityRef<Part>),
-        size: FieldRef<Part, u64, 0>,
+        size: FieldRef<Part, u64, <Part as worth_query_decl::lowering::GroupField<0>>::Marker>,
     ) -> Result<u64, ProducerStop> {
         Ok(reads.read_field(left, size)? + reads.read_field(right, size)?)
     }
@@ -58,7 +61,10 @@ fn positive_controls_compile_for_pair_producers() {
     where
         P: WorthProgram + Declares<PairProducer, W> + Declares<Settled, Pair>,
         W: WorthPairProducer<Left = Part, Right = Part, Row = Pair>
-            + worth_query_decl::lowering::ReadsField<Part, 0>,
+            + worth_query_decl::lowering::ReadsField<
+                Part,
+                <Part as worth_query_decl::lowering::GroupField<0>>::Marker,
+            >,
     {
         builder.bind_pair_producer::<W>(
             |reads, left, right| {
@@ -74,7 +80,10 @@ fn positive_controls_compile_for_pair_producers() {
     where
         P: WorthProgram + Declares<PairProducer, W> + Declares<Settled, Pair>,
         W: WorthPairProducer<Left = Part, Right = Part, Row = Pair>
-            + worth_query_decl::lowering::ReadsField<Part, 0>,
+            + worth_query_decl::lowering::ReadsField<
+                Part,
+                <Part as worth_query_decl::lowering::GroupField<0>>::Marker,
+            >,
     {
         let _ = installs::<P, W>(builder);
     }
@@ -139,7 +148,7 @@ fn imported_ask_is_discovered_without_a_field_list() {
 fn structural_labels_and_nested_typed_values_compile() {
     use worth_query_decl::lowering::{WorthEntity, WorthProducer};
     use worth_query_decl::{
-        lowering::AdmittedIn, lowering::Structural, BoundedVec, Label, WorthEntity, WorthRecipe,
+        lowering::AdmittedIn, lowering::Structural, BoundedVec, Label, WorthEntity,
     };
     #[derive(WorthBinaryValue)]
     #[worth(name = "stock.point", structural)]
@@ -160,8 +169,7 @@ fn structural_labels_and_nested_typed_values_compile() {
         status: Status,
         points: BoundedVec<Option<Point>, 8>,
     }
-    #[derive(WorthRecipe)]
-    #[worth(name = "stock.show", question = EntityRef<Pick>, output = bool, labels(Pick::TITLE), reads(Pick::TITLE))]
+    #[worth_query_decl::question(name = "stock.show", question = EntityRef<Pick>, output = bool, labels(Pick::TITLE),)]
     struct Show;
     fn admitted<T: AdmittedIn<Structural>>() {}
     admitted::<BoundedVec<Option<Point>, 8>>();

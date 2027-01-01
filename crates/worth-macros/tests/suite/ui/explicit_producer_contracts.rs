@@ -2,12 +2,10 @@
 #[worth(name = "desk.total", subject = Book, reads(Book::PRICE))]
 struct Total;
 
-#[derive(worth_macros::WorthRecipe)]
-#[worth(name = "desk.quote", subject = Book, output = i64)]
+#[worth_macros::question(name = "desk.quote", subject = Book, output = i64)]
 struct Quote;
 
-#[derive(worth_macros::WorthRecipe)]
-#[worth(name = "desk.estimate", question = Selection)]
+#[worth_macros::question(name = "desk.estimate", question = Selection)]
 struct Estimate;
 
 #[derive(worth_macros::WorthApprovalCase)]

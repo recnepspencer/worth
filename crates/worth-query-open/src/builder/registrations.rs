@@ -1,11 +1,11 @@
 use worth_query_decl::lowering::{
     Action, Approves, Declares, EndRef, Entity, Fold, NoDetail, OpenOf, PairProducer, PathProducer,
-    Producer, ProgramScope, QuestionOf, RefusalOf, ReleasedFold, RowWriter, Scalar, Settled,
-    SettledProducer, WorthAnswer, WorthApprovalCase, WorthFold, WorthPairProducer,
-    WorthPathProducer, WorthRecipe, WorthSettledRow, WorthShared, WorthSubject,
+    Producer, ProgramScope, QuestionOf, QuestionSpec, RefusalOf, ReleasedFold, RowWriter, Scalar,
+    Settled, SettledProducer, WorthAnswer, WorthApprovalCase, WorthFold, WorthPairProducer,
+    WorthPathProducer, WorthSettledRow, WorthShared, WorthSubject,
 };
 use worth_query_decl::EntityRef;
-use worth_query_host::{Confined, Demanded, Error, Home, Work};
+use worth_query_host::{Demanded, Error, Home, Reads, Work};
 use worth_query_runtime::{
     AnswerRejection, CaseCallback, CaseOutput, RuntimeCaseBuilder, RuntimeHome,
     RuntimeRecipeBuilder, UploadedParts,
@@ -19,7 +19,7 @@ struct CaseFn<F>(F);
 impl<P: ProgramScope, A: Approves, F> CaseCallback<P, A, Home<P>> for CaseFn<F>
 where
     F: for<'r> Fn(
-            &Confined<'r, P, A::Case>,
+            &Reads<'r, P, A::Case>,
             EntityRef<<A::Case as WorthApprovalCase>::Subject>,
             &A,
         ) -> Result<CaseOutput<'r, <A::Case as WorthApprovalCase>::Output>, Error>
@@ -29,7 +29,7 @@ where
 {
     fn call<'r>(
         &self,
-        reads: &<Home<P> as RuntimeCaseBuilder<P, A>>::Confined<'r>,
+        reads: &<Home<P> as RuntimeCaseBuilder<P, A>>::Reads<'r>,
         subject: EntityRef<<A::Case as WorthApprovalCase>::Subject>,
         input: &A,
     ) -> Result<CaseOutput<'r, <A::Case as WorthApprovalCase>::Output>, Error> {
@@ -170,7 +170,7 @@ registrations! {
     ///     worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy,
     ///     WorthAction, WorthApprovalCase, WorthEntity,
     /// };
-    /// use worth_query_host::{Error, SnapshotRead};
+    /// use worth_query_host::{Error, ReadSource};
     /// use worth_query_open::HomeBuilder;
     ///
     /// #[derive(WorthEntity)]
@@ -207,7 +207,7 @@ registrations! {
     pub fn bind_case<A: Approves>(
         mut self,
         produce: impl for<'read> Fn(
-                &Confined<'read, P, A::Case>,
+                &Reads<'read, P, A::Case>,
                 EntityRef<<A::Case as WorthApprovalCase>::Subject>,
                 &A,
             ) -> Result<
@@ -283,14 +283,14 @@ registrations! {
     }
 
     /// Installs the one implementation of question `W`, reading only through
-    /// the [`Confined`] it is handed. An answer is reused until something it
+    /// the [`Reads`] it is handed. An answer is reused until something it
     /// read, or the answer to a question it asked, moves. Change `W`'s version
     /// when the meaning of its answer changes. Opening refuses a declared
     /// question without an implementation, or with two.
     #[must_use]
-    pub fn bind_recipe<W: WorthRecipe>(
+    pub fn bind_recipe<W: QuestionSpec>(
         mut self,
-        answer: impl Fn(&Confined<'_, P, W>, &W::Question) -> Result<W::Output, Demanded<W::Refusal>>
+        answer: impl Fn(&Reads<'_, P, W>, &W::Question) -> Result<W::Output, Demanded<W::Refusal>>
             + Send
             + Sync
             + 'static,

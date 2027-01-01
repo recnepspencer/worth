@@ -32,10 +32,9 @@ fn hand_down(from: usize, gesture: bool) -> Result<u64, Error> {
                 },
                 Edit::Bias(_) | Edit::Blind(_) => unreachable!(),
             };
-            g.act(Run::fresh(Build {
+            g.act(Build {
                 ops: worth_query_decl::BoundedVec::new(vec![op]).unwrap(),
-            }))
-            .and_then(Acted::executed)?;
+            })?;
         }
         g.adopt(None)?;
     } else {

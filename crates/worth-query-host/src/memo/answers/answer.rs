@@ -2,7 +2,7 @@
 //! answer it was given. Standing is decided by the ordinary answer-line
 //! walk. Only this reader opens the payload aspect, under the row's
 //! witnesses.
-use super::{asking, disclosure, engine, PinnedSnapshot};
+use super::{asking, disclosure, engine, ReadHead};
 use crate::{Error, Work};
 use std::sync::Arc;
 use worth_authz::Rights;
@@ -89,6 +89,39 @@ pub(crate) fn inspect(
     row: EntityId,
     work: &Work,
 ) -> Result<Option<Inspected>, Error> {
+    let Some(opened) = disclosed_answer(pinned, view, row)? else {
+        return Ok(None);
+    };
+    let Opened {
+        asking,
+        reads,
+        mut line,
+        witnesses,
+    } = opened;
+    let verdict = inspect_onward(pinned, view, &mut line, work)?;
+    Ok(
+        (verdict != StandingVerdict::ForeignLine).then_some(Inspected {
+            asking,
+            reads,
+            line,
+            witnesses,
+            verdict,
+        }),
+    )
+}
+
+struct Opened {
+    asking: Asking,
+    reads: Arc<RecordedReads>,
+    line: AnswerLine,
+    witnesses: Vec<(EntityId, ScopeKey, Rights)>,
+}
+
+fn disclosed_answer(
+    pinned: &super::Pinned,
+    view: &ReadView,
+    row: EntityId,
+) -> Result<Option<Opened>, Error> {
     let layout = pinned.core.lowered.layout(row.table())?;
     let cell = view.get(row, answer_aspect(layout.name()))?;
     let field = |at| cell.as_ref().and_then(|r| r.field(at)?.value());
@@ -110,7 +143,7 @@ pub(crate) fn inspect(
         return Ok(None);
     }
     let reads = Arc::new(metadata.reads);
-    let mut line = view.resume_answer_line(
+    let line = view.resume_answer_line(
         (row, layout.aspect_of(1)?),
         reads.clone(),
         (
@@ -119,16 +152,12 @@ pub(crate) fn inspect(
         ),
         worth_query_runtime::asking_until(&asking),
     );
-    let verdict = inspect_onward(pinned, view, &mut line, work)?;
-    Ok(
-        (verdict != StandingVerdict::ForeignLine).then_some(Inspected {
-            asking,
-            reads,
-            line,
-            witnesses,
-            verdict,
-        }),
-    )
+    Ok(Some(Opened {
+        asking,
+        reads,
+        line,
+        witnesses,
+    }))
 }
 
 /// Inspect a rehydrated line from where this reader's last finished walk
@@ -157,6 +186,7 @@ fn inspect_onward(
 }
 
 mod standing;
+pub use standing::StandingAnswer;
 
 pub(crate) fn column_of<T: WorthBinaryValue>(value: &T) -> Result<RawBytes, Error> {
     Ok(RawBytes::try_new(encode_column(value)?.into_vec())?)

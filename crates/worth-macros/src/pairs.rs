@@ -27,11 +27,23 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         .map(|pad| quote!(.padded(#pad)));
     let reads = attrs.optional_names("reads")?;
     let labels = attrs.optional_names("labels")?;
-    let detail = attrs
-        .take("detail")?
-        .map(|entry| entry.path().cloned())
-        .transpose()?
-        .map_or_else(|| quote!(()), |set| quote!(#set));
+    let mut inline = TokenStream::new();
+    let detail = if let Some(entry) = attrs.take("sensitive_detail")? {
+        let fields = entry.names()?;
+        let set = quote::format_ident!("{}DetailReads", ident);
+        let vis = &input.vis;
+        inline = quote! {
+            #[::worth_query_decl::settle_inputs(reads(#(#fields),*))]
+            #vis struct #set;
+        };
+        quote!(#set)
+    } else {
+        attrs
+            .take("detail")?
+            .map(|entry| entry.path().cloned())
+            .transpose()?
+            .map_or_else(|| quote!(()), |set| quote!(#set))
+    };
     let refusal = crate::producer::refusal(&mut attrs)?;
     let mut access = crate::reads::Permissions::witnessed();
     for field in &reads {
@@ -40,9 +52,10 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let linked = access.linked_fields(&mut attrs)?;
     let grants = access.emit(ident)?;
     attrs.finish(
-        "name, version, left = Index, right = Index, row, refusal, pad, reads(..), labels(..), detail = ReadSet, linked(..)",
+        "name, version, left = Index, right = Index, row, refusal, pad, reads(..), labels(..), detail = ReadSet, sensitive_detail(..), linked(..)",
     )?;
     Ok(quote! {
+        #inline
         #grants
         const _: () = ::core::assert!(
             <#detail as ::worth_query_decl::lowering::WorthReadSet>::READS.len()

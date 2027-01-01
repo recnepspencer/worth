@@ -24,7 +24,7 @@ pub use paths::{Below, PathStep, Reached};
 mod ranks;
 mod reads;
 mod rows;
-pub use rows::{NamePlan, RowSet};
+pub use rows::{NamePlan, RowSet, Slot};
 
 use std::any::TypeId;
 use std::collections::BTreeMap;
@@ -72,6 +72,7 @@ struct Registration {
     subject: EntityDecl,
     group: Option<(TypeId, worth_query_decl::lowering::GroupDecl)>,
     run: Run,
+    say: fn(&Refusal) -> Option<String>,
 }
 
 /// One shared order per subject table. Its owner is the table's
@@ -192,7 +193,7 @@ impl SettlementBindings {
                 }
                 tracked.borrow_mut().admit_origin(id)
             };
-            let mut rows = RowSet::new(owner, &admit);
+            let mut rows = RowSet::new(owner, &admit, &inputs.schemes);
             let value = dispatch::evaluate(
                 &inputs.manifest,
                 dispatch::Source::Ordinary(reads),
@@ -216,6 +217,7 @@ impl SettlementBindings {
         });
         let registration = Registration {
             decl: W::PRODUCER,
+            say: |reason| reason.decode::<W::Refusal>().ok().map(|r| r.to_string()),
             producer: TypeId::of::<W>(),
             subject: <W::Subject as WorthSubject>::Input::ENTITY,
             group: W::Subject::GROUP.map(|g| (TypeId::of::<W::Subject>(), g)),

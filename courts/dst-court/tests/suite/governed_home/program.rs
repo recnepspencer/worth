@@ -10,7 +10,7 @@ use std::time::Duration;
 use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::{
     worth_program, BoundedVec, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeKey,
-    ScopeRows, Violation, WorthEntity, WorthNameRole, WorthNamingScheme, WorthQuery,
+    ScopeRows, Violation, WorthEntity, WorthNameRole, WorthNamingScheme,
 };
 use worth_query_host::{Draft, EntityName, Error};
 use worth_query_open::MergePosture;
@@ -35,8 +35,7 @@ pub struct Chain {
     pub output: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "gov.chains", from = Chain, public, order_by(input))]
+#[worth_query_decl::listing(name = "gov.chains", from = Chain, public, order_by(input))]
 pub struct Chains;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -81,13 +80,11 @@ pub struct Linked;
 #[worth(name = "gov.filed_in", from = Item, to = Folder)]
 pub struct FiledIn;
 
-#[derive(WorthQuery)]
-#[worth(name = "gov.items", from = Item, public, order_by(amount))]
+#[worth_query_decl::listing(name = "gov.items", from = Item, public, order_by(amount))]
 pub struct Items;
 
 /// The items three at a time.
-#[derive(WorthQuery)]
-#[worth(name = "gov.item_pages", from = Item, public, order_by(amount), limit = 3)]
+#[worth_query_decl::listing(name = "gov.item_pages", from = Item, public, order_by(amount), limit = 3)]
 pub struct ItemPages;
 
 #[derive(
@@ -101,8 +98,7 @@ pub enum Tally {
 }
 
 /// What a reader memoizes over items.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "gov.seen", question = Tally, output = i64, reads(Item::{AMOUNT,COST}), memo = none)]
+#[worth_query_decl::question(name = "gov.seen", question = Tally, output = i64,)]
 pub struct Seen;
 
 /// The most one account may be debited in total.
@@ -157,7 +153,7 @@ pub fn insert_item(
     d.in_scope(scope_of(scope)).insert(Item { amount, cost })
 }
 
-#[worth_query_host::action(name = "gov.insert_cost_items", writes(Item))]
+#[worth_query_host::action(ephemeral, name = "gov.insert_cost_items", writes(Item))]
 pub fn insert_cost_items(
     d: &mut Draft<'_, Gov, InsertCostItems>,
     costs: BoundedVec<i64, 16>,
@@ -260,7 +256,7 @@ pub fn exceed_debit_ceiling(
         .insert_owned(account, Debit { slot: 1, amount: 1 })
 }
 
-#[worth_query_host::action(name = "gov.seed_chain", writes(Chain))]
+#[worth_query_host::action(ephemeral, name = "gov.seed_chain", writes(Chain))]
 pub fn seed_chain(
     d: &mut Draft<'_, Gov, SeedChain>,
 ) -> Result<(EntityRef<Chain>, EntityName, EntityName), Error> {
@@ -307,7 +303,7 @@ pub fn merge_hidden_chain(
     Ok(())
 }
 
-#[worth_query_host::action(name = "gov.seed_linked_items", writes(Item, Linked))]
+#[worth_query_host::action(ephemeral, name = "gov.seed_linked_items", writes(Item, Linked))]
 pub fn seed_linked_items(
     d: &mut Draft<'_, Gov, SeedLinkedItems>,
     hidden: i64,
@@ -325,7 +321,7 @@ pub fn seed_linked_items(
     Ok(visible)
 }
 
-#[worth_query_host::action(name = "gov.seed_disclosure_twin", writes(Item))]
+#[worth_query_host::action(ephemeral, name = "gov.seed_disclosure_twin", writes(Item))]
 pub fn seed_disclosure_twin(
     d: &mut Draft<'_, Gov, SeedDisclosureTwin>,
     amount: i64,
@@ -406,7 +402,7 @@ pub fn edit_hidden_conflict(
     Ok(())
 }
 
-#[worth_query_host::action(name = "gov.seed_landing", writes(Item, Account))]
+#[worth_query_host::action(ephemeral, name = "gov.seed_landing", writes(Item, Account))]
 pub fn seed_landing(
     d: &mut Draft<'_, Gov, SeedLanding>,
     hiding: bool,

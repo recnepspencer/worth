@@ -2,7 +2,7 @@
 //! its fields, are no more told to a writer who may not see it than the row is.
 use super::*;
 use worth_query_host::DerivedReport;
-use worth_query_ops::OpsCommittedExt;
+
 use worth_query_ops::OpsReadExt;
 
 /// What the writer is told of changing one inspector and adding another, and
@@ -29,14 +29,17 @@ fn inspected(within_reach: bool, cold: bool) -> ((u8, DerivedReport), usize) {
     let own = GrantTarget::Scope(OWNERS[0]);
     grant(&home, ("writer in own", who), OWNER, own);
     let writer = home.session(who).unwrap();
-    let acted = writer.act(Run::fresh(Approve {
-        ops: worth_query_decl::BoundedVec::new(vec![ApproveOp::UpdateAndInsertInspector {
-            inspector,
-            root,
-        }])
-        .unwrap(),
-    }));
-    let (_, committed) = acted.and_then(Acted::executed).unwrap();
+    let acted = writer.observe_publication(|s| {
+        s.act(Approve {
+            ops: worth_query_decl::BoundedVec::new(vec![ApproveOp::UpdateAndInsertInspector {
+                inspector,
+                root,
+            }])
+            .unwrap(),
+        })
+    });
+    let (_, committed) = acted.unwrap();
+    let committed = committed.unwrap();
     let pin = author.pin().unwrap();
     let page = pin
         .pairs::<Assign>(worth_query_ops::PairQuery::Right(review))

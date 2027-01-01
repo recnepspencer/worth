@@ -1,6 +1,6 @@
 //! A source can introduce a new holder or converge on an existing slot.
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
 #[test]
@@ -21,7 +21,7 @@ fn branch_link(concurrent: bool) {
     w.mode(2).unwrap();
     let id = packages(s)[0];
     let name = s.pin().unwrap().name_of(id.id()).unwrap().unwrap();
-    s.act(Run::fresh(Ship {
+    s.act(Ship {
         ops: worth_query_decl::BoundedVec::new(vec![
             ShipOp::SetManifestItem {
                 manifest: w.manifest,
@@ -33,15 +33,13 @@ fn branch_link(concurrent: bool) {
             },
         ])
         .unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     s.branches().switch(MAIN).unwrap();
-    s.act(Run::fresh(Ship::one(ShipOp::SetManifestRevision {
+    s.act(Ship::one(ShipOp::SetManifestRevision {
         manifest: w.manifest,
         revision: 1,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     let target = if concurrent {
         w.mode(2).unwrap();
@@ -89,7 +87,7 @@ fn merge_after_retraction(strong: bool) {
     let id = packages(s)[0];
     let branch = s.branches().create("receipt").unwrap();
     s.branches().switch(branch).unwrap();
-    s.act(Run::fresh(Ship {
+    s.act(Ship {
         ops: worth_query_decl::BoundedVec::new(vec![
             ShipOp::SetManifestRevision {
                 manifest: w.manifest,
@@ -108,8 +106,7 @@ fn merge_after_retraction(strong: bool) {
             },
         ])
         .unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     s.branches().switch(MAIN).unwrap();
     w.mode(0).unwrap();

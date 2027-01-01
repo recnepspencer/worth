@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 
 def fetch(endpoint):
     conn = HTTPConnection(os.environ["BANK"], timeout=5)
-    conn.request("GET", "/_devtools/client-contract/python/" + endpoint,
+    conn.request("GET", "/_devtools/client-contract/typescript/" + endpoint,
                  headers={"Authorization": "Bearer verified", "Connection": "close"})
     response = conn.getresponse()
     body = response.read()
@@ -42,18 +42,18 @@ def sync():
     return downloaded
 
 
-untouched = [Path("routes/get_flags.py"), Path("routes/post_flags.py"), Path("runtime.py")]
-sibling = Path("routes/handwritten.py")
-retired = Path("routes/post_retired.py")
+untouched = [Path("routes/get_flags.ts"), Path("routes/post_flags.ts"), Path("runtime.ts")]
+sibling = Path("routes/handwritten.ts")
+retired = Path("routes/post_retired.ts")
 old = 1_000_000_000_000_000_000
 if os.environ["REVISION"] == "first":
-    assert "routes/post_retired.py" in sync() and retired.exists()
+    assert "routes/post_retired.ts" in sync() and retired.exists()
     sibling.write_bytes(b"mine")
     for path in untouched + [sibling]:
         os.utime(path, ns=(old, old))
     assert not sync()
 else:
-    assert sync() == {"__init__.py", "routes/post_set_flag.py"}
+    assert sync() == {"index.ts", "routes/post_set_flag.ts"}
     assert not retired.exists() and sibling.read_bytes() == b"mine"
     assert not sync()
     assert all(path.stat().st_mtime_ns == old for path in untouched + [sibling])

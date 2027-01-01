@@ -2,7 +2,7 @@
 //! edits and cold opens must leave the entire opening graph intact.
 use crate::suite::fixture::{config, principal, OWNER};
 use crate::suite::stock_ledger::world::*;
-use worth_query_host::{Acted, Run, SnapshotRead};
+
 use worth_query_open::RamDisk;
 use worth_query_ops::OpsReadExt;
 #[test]
@@ -12,10 +12,7 @@ fn all_prefixes_preserve_the_requested_life() {
         let mut home = open(&disk, config(), &Default::default());
         let who = principal(&home, "clerk", OWNER);
         let mut s = home.session(who).unwrap();
-        let ((book, mut receipt), _) = s
-            .act(Run::fresh(SeedReceipt { number: 1 }))
-            .and_then(Acted::executed)
-            .unwrap();
+        let (book, mut receipt) = s.act(SeedReceipt { number: 1 }).unwrap();
         let mut state = seed;
         let mut holder = Some(
             s.pin().unwrap().query(Lots).unwrap().rows()[0]
@@ -38,26 +35,24 @@ fn all_prefixes_preserve_the_requested_life() {
                 1 | 2 if issue.is_none() && holder.is_some() => {
                     bound = state & 1 == 0;
                     issue = Some(
-                        s.act(Run::fresh(AddIssue {
+                        s.act(AddIssue {
                             book,
                             number: 1,
                             count: 1,
                             bound,
-                        }))
-                        .and_then(Acted::executed)
-                        .unwrap()
-                        .0,
+                        })
+                        .unwrap(),
                     );
                 }
                 3 if let Some(id) = issue => {
-                    s.act(Run::fresh(DeleteIssue { issue: id })).unwrap();
+                    s.act(DeleteIssue { issue: id }).unwrap();
                     issue = None;
                 }
                 4 | 5 => {
-                    let result = s.act(Run::fresh(SetReceiptActive {
+                    let result = s.act(SetReceiptActive {
                         receipt,
                         active: holder.is_none(),
-                    }));
+                    });
                     if issue.is_some() {
                         assert!(
                             matches!(result, Err(ref __e) if __e.code() == "REL_BROKEN_REFERENCE")
@@ -79,25 +74,22 @@ fn all_prefixes_preserve_the_requested_life() {
                 }
                 6 if holder.is_some() && step % 3 == 0 => {
                     receipt = s
-                        .act(Run::fresh(TransferReceipt {
+                        .act(TransferReceipt {
                             book,
                             old_receipt: receipt,
                             number: 1,
-                        }))
-                        .and_then(Acted::executed)
-                        .unwrap()
-                        .0;
+                        })
+                        .unwrap();
                 }
                 7 if let Some(id) = issue => {
                     bound = !bound;
-                    s.act(Run::fresh(SetIssueBound { issue: id, bound }))
-                        .unwrap();
+                    s.act(SetIssueBound { issue: id, bound }).unwrap();
                 }
                 0 if step % 5 == 0
                     && let Some(id) = issue =>
                 {
                     let gesture = s.begin_gesture().unwrap();
-                    gesture.act(Run::fresh(DeleteIssue { issue: id })).unwrap();
+                    gesture.act(DeleteIssue { issue: id }).unwrap();
                     gesture.cancel().unwrap();
                     assert_eq!(s.pin().unwrap().commit(), head);
                 }

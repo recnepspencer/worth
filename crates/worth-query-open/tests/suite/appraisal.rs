@@ -5,14 +5,13 @@ mod reuse;
 use super::fixture::{
     answered, clock, config_at, grant, principal, EDITED_ELSEWHERE, HOME, OWNER, SCOPE, VIEWER,
 };
-use worth_query_decl::lowering::{FoldLaw, Reduced};
+use worth_query_decl::lowering::{FoldLaw, Whole};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, EvidenceRef, ExactSum, RebacPolicy, SpatialBox,
-    Timestamp, WorthEntity, WorthFold, WorthIndex, WorthQuery,
+    Timestamp, WorthEntity, WorthFold, WorthIndex,
 };
 use worth_query_host::{
-    Acted, Confined, Draft, Error, GrantTarget, Home, HomeId, PinnedSnapshot, Run, Session,
-    SnapshotRead, Standing, MAIN,
+    Draft, Error, GrantTarget, Home, HomeId, ReadHead, Reads, Session, Standing, MAIN,
 };
 use worth_query_open::{
     CursorKey, DirectoryMode, HomeBuilder, HomeConfig, RamDisk, RamMedia, RecoveryLimits,
@@ -54,17 +53,14 @@ impl FoldLaw for Adjoining {
     }
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.price", question = EntityRef<Property>, output = u64, reads(Property::SIZE), memo(Property::SIZE))]
+#[worth_query_decl::question(name = "bank.price", question = EntityRef<Property>, output = u64, memo(Property::SIZE))]
 pub struct Price;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.count", question = EntityRef<Property>, output = Availability, reads(Property::AREA), probes(Areas), memo(Property::AREA))]
+#[worth_query_decl::question(name = "bank.count", question = EntityRef<Property>, output = Availability, probes(Areas), memo(Property::AREA))]
 pub struct Count;
 pub type Availability = Option<u64>;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.district", question = EntityRef<Property>, output = u64, reads(Property::NOTE), folds(Adjoining))]
+#[worth_query_decl::question(name = "bank.district", question = EntityRef<Property>, output = u64, folds(Adjoining))]
 pub struct District;
 
 #[derive(WorthEntity)]
@@ -104,12 +100,10 @@ pub struct Filing {
     number: u64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "bank.filings", from = Filing, public, order_by(number))]
+#[worth_query_decl::listing(name = "bank.filings", from = Filing, public, order_by(number))]
 pub struct Filings;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.filed", question = EntityRef<Property>, output = u64, reads(Property::NOTE, Filing::NUMBER), memo(Filing::NUMBER))]
+#[worth_query_decl::question(name = "bank.filed", question = EntityRef<Property>, output = u64, memo(Filing::NUMBER))]
 pub struct Filed;
 
 #[derive(WorthEntity)]
@@ -123,12 +117,10 @@ pub struct Search {
 }
 
 /// A second hop distinguishes direct from recursive question evidence.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.estimate", question = EntityRef<Property>, output = u64, uses(Price))]
+#[worth_query_decl::question(name = "bank.estimate", question = EntityRef<Property>, output = u64, uses(Price))]
 pub struct Estimate;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.quote", question = EntityRef<Property>, output = u64, reads(Property::SIZE), memo(Property::SIZE), uses(Estimate))]
+#[worth_query_decl::question(name = "bank.quote", question = EntityRef<Property>, output = u64, memo(Property::SIZE), uses(Estimate))]
 pub struct Quote;
 
 #[derive(WorthEntity)]
@@ -198,15 +190,43 @@ pub enum BankOp {
     } = 15,
 }
 
+pub type AppraisalIdentities = (
+    (
+        worth_query_decl::BoundedVec<Lot, 4096>,
+        worth_query_decl::BoundedVec<EntityRef<Office>, 4096>,
+        worth_query_decl::BoundedVec<Row, 4096>,
+    ),
+    (
+        worth_query_decl::BoundedVec<EntityRef<Nearby>, 4096>,
+        worth_query_decl::BoundedVec<EntityRef<Survey>, 4096>,
+        worth_query_decl::BoundedVec<EntityRef<Search>, 4096>,
+        worth_query_decl::BoundedVec<EntityRef<Offer>, 4096>,
+    ),
+);
 #[derive(Debug, Default)]
 pub struct BankOut {
-    pub lots: Vec<Lot>,
-    pub offices: Vec<EntityRef<Office>>,
-    pub appraisals: Vec<Row>,
-    pub nearby: Vec<EntityRef<Nearby>>,
-    pub surveys: Vec<EntityRef<Survey>>,
-    pub searches: Vec<EntityRef<Search>>,
-    pub offers: Vec<EntityRef<Offer>>,
+    pub lots: worth_query_decl::BoundedVec<Lot, 4096>,
+    pub offices: worth_query_decl::BoundedVec<EntityRef<Office>, 4096>,
+    pub appraisals: worth_query_decl::BoundedVec<Row, 4096>,
+    pub nearby: worth_query_decl::BoundedVec<EntityRef<Nearby>, 4096>,
+    pub surveys: worth_query_decl::BoundedVec<EntityRef<Survey>, 4096>,
+    pub searches: worth_query_decl::BoundedVec<EntityRef<Search>, 4096>,
+    pub offers: worth_query_decl::BoundedVec<EntityRef<Offer>, 4096>,
+}
+impl From<AppraisalIdentities> for BankOut {
+    fn from(
+        ((lots, offices, appraisals), (nearby, surveys, searches, offers)): AppraisalIdentities,
+    ) -> Self {
+        Self {
+            lots,
+            offices,
+            appraisals,
+            nearby,
+            surveys,
+            searches,
+            offers,
+        }
+    }
 }
 
 pub type Edit = EditAction;
@@ -217,16 +237,18 @@ pub type Edit = EditAction;
 pub fn edit_action(
     d: &mut Draft<'_, Bank, Edit>,
     ops: worth_query_decl::BoundedVec<BankOp, 4096>,
-) -> Result<BankOut, Error> {
+) -> Result<AppraisalIdentities, Error> {
     use worth_query_ops::OpsDraftAdvancedExt;
     let mut out = BankOut::default();
     for op in ops.as_slice().iter().cloned() {
         match op {
-            BankOp::InsertProperty => out.lots.push(d.insert(property())?),
+            BankOp::InsertProperty => out.lots.try_push(d.insert(property())?)?,
             BankOp::SetNote { lot, note } => d.set(lot, Property::NOTE, note)?,
             BankOp::SetSize { lot, size } => d.set(lot, Property::SIZE, size)?,
             BankOp::SetArea { lot, x } => d.set(lot, Property::AREA, area(x.to_f64()))?,
-            BankOp::InsertOffice { number } => out.offices.push(d.insert(Office { number })?),
+            BankOp::InsertOffice { number } => {
+                out.offices.try_push(d.insert(Office { number })?)?
+            }
             BankOp::MoveOfficeScope { office, scope } => d.move_scope(
                 office,
                 worth_query_decl::ScopeKey::__from_raw_storage(scope),
@@ -237,26 +259,29 @@ pub fn edit_action(
             }
             BankOp::RequestAppraisal { lot } => {
                 out.appraisals
-                    .push(d.request_answer::<Appraisal>(lot)?.row());
+                    .try_push(d.request_answer::<Appraisal>(lot)?.row())?;
             }
             BankOp::RequestNearby { lot } => {
-                out.nearby.push(d.request_answer::<Nearby>(lot)?.row());
+                out.nearby
+                    .try_push(d.request_answer::<Nearby>(lot)?.row())?;
             }
             BankOp::RequestSurvey { lot } => {
-                out.surveys.push(d.request_answer::<Survey>(lot)?.row());
+                out.surveys
+                    .try_push(d.request_answer::<Survey>(lot)?.row())?;
             }
             BankOp::RequestSearch { lot } => {
-                out.searches.push(d.request_answer::<Search>(lot)?.row());
+                out.searches
+                    .try_push(d.request_answer::<Search>(lot)?.row())?;
             }
             BankOp::RequestOffer { lot } => {
-                out.offers.push(d.request_answer::<Offer>(lot)?.row());
+                out.offers.try_push(d.request_answer::<Offer>(lot)?.row())?;
             }
             BankOp::RelyOnAppraisal {
                 row,
                 expect,
                 set_note_to_price,
             } => {
-                let price = d.rely_on(row)?;
+                let price = d.read_answer(row)?;
                 if let Some(exp) = expect {
                     assert_eq!(price, exp);
                 }
@@ -265,11 +290,14 @@ pub fn edit_action(
                 }
             }
             BankOp::RelyOnOffer { row, expect } => {
-                assert_eq!(d.rely_on(row)?, expect);
+                assert_eq!(d.read_answer(row)?, expect);
             }
         }
     }
-    Ok(out)
+    Ok((
+        (out.lots, out.offices, out.appraisals),
+        (out.nearby, out.surveys, out.searches, out.offers),
+    ))
 }
 
 #[worth_query_host::action(
@@ -291,7 +319,7 @@ pub fn edit_on_lot(
     d: &mut Draft<'_, Bank, EditOnLot>,
     lot: Lot,
     ops: worth_query_decl::BoundedVec<BankOp, 4096>,
-) -> Result<BankOut, Error> {
+) -> Result<AppraisalIdentities, Error> {
     let _ = lot;
     let mut out = BankOut::default();
     for op in ops.as_slice().iter().cloned() {
@@ -299,26 +327,29 @@ pub fn edit_on_lot(
             BankOp::SetSize { lot, size } => d.set(lot, Property::SIZE, size)?,
             BankOp::RequestAppraisal { lot } => {
                 out.appraisals
-                    .push(d.request_answer::<Appraisal>(lot)?.row());
+                    .try_push(d.request_answer::<Appraisal>(lot)?.row())?;
             }
             BankOp::RequestNearby { lot } => {
-                out.nearby.push(d.request_answer::<Nearby>(lot)?.row());
+                out.nearby
+                    .try_push(d.request_answer::<Nearby>(lot)?.row())?;
             }
             BankOp::RequestSurvey { lot } => {
-                out.surveys.push(d.request_answer::<Survey>(lot)?.row());
+                out.surveys
+                    .try_push(d.request_answer::<Survey>(lot)?.row())?;
             }
             BankOp::RequestSearch { lot } => {
-                out.searches.push(d.request_answer::<Search>(lot)?.row());
+                out.searches
+                    .try_push(d.request_answer::<Search>(lot)?.row())?;
             }
             BankOp::RequestOffer { lot } => {
-                out.offers.push(d.request_answer::<Offer>(lot)?.row());
+                out.offers.try_push(d.request_answer::<Offer>(lot)?.row())?;
             }
             BankOp::RelyOnAppraisal {
                 row,
                 expect,
                 set_note_to_price,
             } => {
-                let price = d.rely_on(row)?;
+                let price = d.read_answer(row)?;
                 if let Some(exp) = expect {
                     assert_eq!(price, exp);
                 }
@@ -336,7 +367,10 @@ pub fn edit_on_lot(
             | BankOp::RelyOnOffer { .. } => unreachable!("unsupported op in EditOnLot"),
         }
     }
-    Ok(out)
+    Ok((
+        (out.lots, out.offices, out.appraisals),
+        (out.nearby, out.surveys, out.searches, out.offers),
+    ))
 }
 
 #[worth_query_host::action(name = "bank.insert_filing_witnessed", subject = office, writes(Filing))]
@@ -363,7 +397,7 @@ worth_program! {
 type Lot = EntityRef<Property>;
 type Row = EntityRef<Appraisal>;
 
-fn price<W>(c: &Confined<'_, Bank, W>, lot: Lot) -> Result<u64, Error> {
+fn price<W>(c: &Reads<'_, Bank, W>, lot: Lot) -> Result<u64, Error> {
     let size = c.field(lot, Property::SIZE)?.present();
     Ok(2 * size.ok_or_else(|| worth_query_host::Error::not_found_entity(lot.id()))?)
 }
@@ -384,13 +418,9 @@ fn installed(bank: HomeBuilder<Bank>) -> HomeBuilder<Bank> {
         })
         .bind_recipe::<District>(|c, lot| {
             let adjoining = c.fold::<Adjoining>(*lot)?;
-            Ok(u64::from(adjoining == Reduced::Complete(ExactSum::of(1))))
+            Ok(u64::from(adjoining == Whole::Known(ExactSum::of(1))))
         })
-        .bind_recipe::<Filed>(|c, _| {
-            Ok(c.query_with(Filings, worth_query_host::QueryOptions::All)?
-                .into_rows()
-                .len() as u64)
-        })
+        .bind_recipe::<Filed>(|c, _| Ok(c.query_all(Filings)?.into_rows().len() as u64))
         .bind_recipe::<Estimate>(|c, lot| Ok(answered(c.ask::<Price>(lot)?)))
         .bind_recipe::<Quote>(|c, lot| Ok(answered(c.ask::<Estimate>(lot)?)))
 }
@@ -422,38 +452,32 @@ fn world_at(
 fn world_with(disk: &RamDisk, config: HomeConfig) -> (Home<Bank>, Session<Bank>, Lot) {
     let home = builder(disk, config).open().unwrap().0;
     let s = home.session(principal(&home, "owner", OWNER)).unwrap();
-    let lot = s
-        .act(Run::fresh(ActWorldWith {}))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+    let lot = s.act(ActWorldWith {}).unwrap();
     (home, s, lot)
 }
 
 fn edit(s: &Session<Bank>, ops: Vec<BankOp>) -> BankOut {
-    s.act(Run::fresh(Edit {
+    s.act(Edit {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
+    .into()
 }
 
 fn edit_lot(s: &Session<Bank>, lot: Lot, ops: Vec<BankOp>) -> BankOut {
-    s.act(Run::fresh(EditOnLot {
+    s.act(EditOnLot {
         lot,
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
+    .into()
 }
 
 fn ask(s: &Session<Bank>, lot: Lot) -> Row {
     edit_lot(s, lot, vec![BankOp::RequestAppraisal { lot }]).appraisals[0]
 }
 
-fn current(pin: &PinnedSnapshot<Bank>, row: Row) -> worth_query_host::CommitId {
+fn current(pin: &ReadHead<Bank>, row: Row) -> worth_query_host::CommitId {
     let Some(Standing::Current { value, asked_on }) = pin.standing(row).unwrap() else {
         panic!("expected current")
     };
@@ -461,7 +485,7 @@ fn current(pin: &PinnedSnapshot<Bank>, row: Row) -> worth_query_host::CommitId {
     asked_on
 }
 
-fn retired(pin: &PinnedSnapshot<Bank>, row: Row) {
+fn retired(pin: &ReadHead<Bank>, row: Row) {
     let Some(Standing::Retired { historical: price }) = pin.standing(row).unwrap() else {
         panic!("expected retired")
     };

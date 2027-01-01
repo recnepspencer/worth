@@ -4,9 +4,9 @@ use crate::suite::one_job::AskOnce;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
-use worth_query_host::Confined;
+use worth_query_host::Reads;
 
 use super::program::{
     each, report, request, rigged, summed, Assembly, Fan, Gauge, Measure, Report,
@@ -62,7 +62,7 @@ fn a_wait_cycle_through_another_worker_is_refused_instead_of_deadlocking() {
 #[test]
 fn a_child_asking_for_its_own_ancestor_is_refused_on_any_worker() {
     for count in [0, 2] {
-        let ancestor = |c: &Confined<'_, Assembly, Measure>, _: &Gauge| {
+        let ancestor = |c: &Reads<'_, Assembly, Measure>, _: &Gauge| {
             Ok(answered(c.ask::<Report>(&Fan::keys([0, 1]))?))
         };
         let (home, s) = rigged(count, ancestor, summed);

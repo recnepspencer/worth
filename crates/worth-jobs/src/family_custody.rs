@@ -31,9 +31,7 @@ type Payload<A> = <<A as FamilyAnswer>::Part as FamilyPart>::Payload;
 /// }
 ///
 /// /// What the solver is told, and so all its blocks can depend on.
-/// #[derive(worth_query_decl::WorthRecipe)]
-/// #[worth(name = "mesh.solve", question = EntityRef<Model>,
-///         reads(Model::STEPS),
+/// #[worth_query_decl::question(name = "mesh.solve", question = EntityRef<Model>,
 ///         memo(Model::STEPS), output = u64)]
 /// pub struct Solve;
 ///
@@ -94,9 +92,16 @@ impl<A: FamilyAnswer> Parts<A> {
     /// The output bytes of a remote `JobCompletion`. The replay digest
     /// covers both the typed value and the complete handle list.
     pub fn encode(self, value: &A::Value) -> Result<Vec<u8>, Error> {
-        let value = RawBytes::try_new(encode_column(value)?.into_vec())?;
-        Ok(encode_column(&(value, self.handles))?.into_vec())
+        encode_result(value, self.handles)
     }
+}
+
+pub(crate) fn encode_result(
+    value: &impl worth_value::WorthBinaryValue,
+    handles: Vec<JobBlob>,
+) -> Result<Vec<u8>, Error> {
+    let value = RawBytes::try_new(encode_column(value)?.into_vec())?;
+    Ok(encode_column(&(value, handles))?.into_vec())
 }
 
 struct FamilyValueWriter<'a, J: WorthJob<Answer: FamilyAnswer>> {

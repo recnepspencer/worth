@@ -14,11 +14,11 @@ use worth_query_decl::lowering::Declares;
 use worth_query_decl::{
     worth_program, Ability, BlobField, BoundedString, BoundedVec, BranchAuthorization, EntityId,
     EntityRef, EvidenceRef, InlineBytes, ProducerRefusal, PurposeId, RebacPolicy, Rights, ScopeKey,
-    Timestamp, WorthBinaryValue, WorthEntity, WorthKey, WorthQuery, WorthRecipe,
+    Timestamp, WorthBinaryValue, WorthEntity, WorthKey,
 };
 use worth_query_host::{
-    ChargedBytes, Confined, Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, KmsScope,
-    Run, Session, SnapshotRead, StagedBlobId, Standing, MAIN,
+    ChargedBytes, Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, KmsScope, Reads,
+    Session, StagedBlobId, Standing, MAIN,
 };
 use worth_query_open::{
     AnswerRejection, CursorKey, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk,
@@ -102,16 +102,14 @@ pub enum Refused {
     Blank { quote: u64 },
 }
 
-#[derive(WorthRecipe)]
-#[worth(name = "desk.briefing", question = EntityRef<Quote>,  output = Brief, refusal = Refused,
-        reads(Quote::{NUMBER, FIRST, SECOND, SEALED}, Artifact::DATA, Restricted::DATA),
+#[worth_query_decl::question(name = "desk.briefing", question = EntityRef<Quote>,  output = Brief, refusal = Refused,
         memo(Quote::NUMBER, Quote::FIRST, Quote::SECOND, Quote::SEALED, Artifact::DATA,
         Restricted::DATA))]
 pub struct Briefing;
 
 /// The files `quote` names, in order.
 pub(super) fn files<P, W>(
-    r: &Confined<'_, P, W>,
+    r: &Reads<'_, P, W>,
     quote: EntityRef<Quote>,
 ) -> Result<Vec<BlobField<Sheet>>, worth_query_host::Error>
 where
@@ -136,7 +134,7 @@ where
 
 impl Briefing {
     fn evaluate<P>(
-        r: &Confined<'_, P, Self>,
+        r: &Reads<'_, P, Self>,
         quote: &EntityRef<Quote>,
     ) -> Result<
         Brief,
@@ -167,8 +165,7 @@ pub struct Rendering {
     pub pages: Option<u32>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "desk.renderings", from = Rendering, ability = Read, order_by(quote))]
+#[worth_query_decl::listing(name = "desk.renderings", from = Rendering, ability = Read, order_by(quote))]
 pub struct Renderings;
 
 /// Optional test hooks resource for `Desk` actions (aborted id capture & foreign grant probe).
@@ -254,6 +251,10 @@ pub fn file_quote(
 }
 
 /// Asks for a job's answer and dispatches it in the same commit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="desk.answer_identity",version=1,life=owner)]
+pub struct AnswerIdentity([u8; 16]);
+
 #[worth_query_host::action(
     name = "desk.request",
     subject = quote,
@@ -270,7 +271,7 @@ pub fn request_job(
     timeout_secs: u64,
     timeout_nanos: u32,
     max_attempts: u32,
-) -> Result<(EntityId, JobId), Error> {
+) -> Result<(AnswerIdentity, JobId), Error> {
     let options = JobOptions {
         authority: authority.into_authority(),
         timeout: Duration::new(timeout_secs, timeout_nanos),
@@ -280,70 +281,70 @@ pub fn request_job(
         DeskJobKind::Render => {
             let asked = d.request_answer::<Rendering>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<Render>(d, &asked, options)?,
             ))
         }
         DeskJobKind::Unlimited => {
             let asked = d.request_answer::<Field>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<Unlimited>(d, &asked, options)?,
             ))
         }
         DeskJobKind::Proof => {
             let asked = d.request_answer::<Rendering>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<Proof>(d, &asked, options)?,
             ))
         }
         DeskJobKind::Extract => {
             let asked = d.request_answer::<Rendering>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<Extract>(d, &asked, options)?,
             ))
         }
         DeskJobKind::Import => {
             let asked = d.request_answer::<Rendering>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<Import>(d, &asked, options)?,
             ))
         }
         DeskJobKind::Single => {
             let asked = d.request_answer::<Rendering>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<Single>(d, &asked, options)?,
             ))
         }
         DeskJobKind::Solve => {
             let asked = d.request_answer::<Field>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<Solve>(d, &asked, options)?,
             ))
         }
         DeskJobKind::ImportField => {
             let asked = d.request_answer::<Field>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<ImportField>(d, &asked, options)?,
             ))
         }
         DeskJobKind::Export => {
             let asked = d.request_answer::<Field>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<Export>(d, &asked, options)?,
             ))
         }
         DeskJobKind::Archive => {
             let asked = d.request_answer::<Scan>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<Archive>(d, &asked, options)?,
             ))
         }

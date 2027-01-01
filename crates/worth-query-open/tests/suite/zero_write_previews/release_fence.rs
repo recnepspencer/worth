@@ -7,7 +7,7 @@
 //! landing meanwhile withholds nothing it did not take away.
 
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::{Acted, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Error, GrantTarget, Home, Session, MAIN};
 use worth_query_ops::OpsReadExt;
 
 use super::super::fixture::{
@@ -58,27 +58,20 @@ fn inspected(
     refuses: bool,
     meanwhile: impl FnOnce(),
 ) -> Result<i64, Error> {
-    filer.preview(
-        worth_query_host::Run::fresh(crate::suite::fixture::InsertDoc { size: 1 }),
-        |_, seen| {
-            let size = seen.row(doc)?.size;
-            meanwhile();
-            match refuses {
-                false => Ok(size),
-                true => Err(worth_query_host::Error::not_found_entity(doc.id())),
-            }
-        },
-    )
+    filer.preview(crate::suite::fixture::InsertDoc { size: 1 }, |_, seen| {
+        let size = seen.row(doc)?.size;
+        meanwhile();
+        match refuses {
+            false => Ok(size),
+            true => Err(worth_query_host::Error::not_found_entity(doc.id())),
+        }
+    })
 }
 
 /// Commits a new size for `doc`, moving the home's head and no edge.
 fn resize(editor: &Session<Drive>, doc: EntityRef<Doc>) {
     editor
-        .act(Run::fresh(crate::suite::fixture::SetDocSize {
-            doc,
-            size: 8,
-        }))
-        .and_then(Acted::executed)
+        .act(crate::suite::fixture::SetDocSize { doc, size: 8 })
         .unwrap();
 }
 
@@ -135,7 +128,7 @@ fn a_row_the_preview_files_is_released_though_another_commit_lands_meanwhile() {
     for moves in [false, true] {
         let (_, editor, filer, (first, _, doc)) = filing();
         let answer = filer.preview(
-            worth_query_host::Run::fresh(DriveEdit {
+            DriveEdit {
                 batch: DriveOps {
                     ops: vec![DriveOp::InsertFiledDoc {
                         scope: None,
@@ -143,7 +136,7 @@ fn a_row_the_preview_files_is_released_though_another_commit_lands_meanwhile() {
                         size: 3,
                     }],
                 },
-            }),
+            },
             |out, seen| {
                 let filed = out.docs[0];
                 let size = seen.row(filed)?.size;

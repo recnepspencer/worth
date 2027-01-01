@@ -2,7 +2,7 @@
 //! the declaration at fault and the fix.
 
 use worth_query_decl::lowering::{
-    Comparison, EntityDecl, SortDirection, WorthEntity, WorthIndex, WorthQuery, WorthRecord,
+    Comparison, EntityDecl, PageSpec, SortDirection, WorthEntity, WorthIndex, WorthRecord,
     WorthRelation, WorthRow,
 };
 use worth_query_decl::{
@@ -10,7 +10,7 @@ use worth_query_decl::{
     lowering::IndexKind, lowering::MemoFootprint, lowering::OneOfDecl, lowering::OrderDecl,
     lowering::ParamDecl, lowering::ProducerDecl, lowering::ProgramParts, lowering::QueryDecl,
     lowering::RelationDecl, lowering::RowScope, BoundedString, CanonicalF64, EntityRef, Error,
-    ProgramDecl, SecretField, WorthEntity, WorthQuery, WorthRecord,
+    ProgramDecl, SecretField, WorthEntity, WorthRecord,
 };
 
 #[derive(WorthEntity)]
@@ -84,8 +84,7 @@ impl WorthIndex for ByScore {
     }
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "refuse.counted", from = Task, public, filter = "rank + 1")]
+#[worth_query_decl::listing(name = "refuse.counted", from = Task, public, filter = "rank + 1")]
 pub struct Counted;
 
 const TASKS: &[EntityDecl] = &[Site::ENTITY, Task::ENTITY];

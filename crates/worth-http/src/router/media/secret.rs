@@ -10,8 +10,8 @@ use http::StatusCode;
 use std::sync::Arc;
 use worth_query_decl::lowering::SecretSlot;
 use worth_query_decl::lowering::{
-    decode_admitted, encode_column, Action, Declares, DecodeBudget, Entity, FieldRef, Reads,
-    WorthAction, WorthEntity,
+    decode_admitted, encode_column, Action, Declares, DecodeBudget, Entity, FieldRef, WorthAction,
+    WorthEntity,
 };
 use worth_query_decl::{
     lowering::WritableField, lowering::WritesField, EntityId, EntityRef, WorthEmptyAction,
@@ -31,7 +31,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     /// A reveal whose credential the issuer refuses, empty included, or
     /// whose proof is stale, spent or not enough for the row, answers
     /// `401` with the [`StepUpChallenge`] to authenticate for.
-    pub fn secret<A, E, S, const I: u16>(
+    pub fn secret<A, E, S, I: 'static>(
         &mut self,
         path: &'static str,
         target: impl Fn(&QueryParams) -> Result<EntityRef<E>, Error> + Send + Sync + 'static,
@@ -46,8 +46,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         P: worth_query_decl::lowering::ProgramScope + Declares<Entity, E> + Declares<Action, A>,
         A: WorthAction<Basis = worth_query_decl::lowering::Latest>
             + WorthEmptyAction
-            + WritesField<E, I>
-            + Reads<E>,
+            + WritesField<E, I>,
         E: WorthEntity + WritableField<I, A> + 'static,
         S: SecretSlot + 'static,
     {
@@ -112,7 +111,7 @@ struct Authority {
 }
 
 impl Authority {
-    fn execute<P, A, E, S, const I: u16>(
+    fn execute<P, A, E, S, I: 'static>(
         &self,
         session: &Session<P>,
         id: EntityRef<E>,
@@ -124,8 +123,7 @@ impl Authority {
         P: worth_query_decl::lowering::ProgramScope + Declares<Entity, E> + Declares<Action, A>,
         A: WorthAction<Basis = worth_query_decl::lowering::Latest>
             + WorthEmptyAction
-            + WritesField<E, I>
-            + Reads<E>,
+            + WritesField<E, I>,
         E: WorthEntity + WritableField<I, A>,
         S: SecretSlot,
     {
@@ -137,19 +135,27 @@ impl Authority {
                     decode_admitted::<S::Plain>(body, DecodeBudget::STORED)
                         .map_err(|_| Error::Invalid)?,
                 );
-                crate::router::acted_error(
-                    session
-                        .write_secret::<A, E, S, I>(id, field, Some(&plain), None, custody)
-                        .map_err(|_| Error::Missing)?,
-                )?;
+                session
+                    .write_secret::<A, E, S, I>(id, field, Some(&plain), None, custody)
+                    .map_err(|error| {
+                        if error.code() == "HOST_RELEASE_UNAVAILABLE" {
+                            Error::from(error)
+                        } else {
+                            Error::Missing
+                        }
+                    })?;
             }
             Operation::Rotate => {
                 let version = keys.active_version(kms).map_err(|_| Error::Transport)?;
-                crate::router::acted_error(
-                    session
-                        .write_secret::<A, E, S, I>(id, field, None, Some(version), custody)
-                        .map_err(|_| Error::Missing)?,
-                )?;
+                session
+                    .write_secret::<A, E, S, I>(id, field, None, Some(version), custody)
+                    .map_err(|error| {
+                        if error.code() == "HOST_RELEASE_UNAVAILABLE" {
+                            Error::from(error)
+                        } else {
+                            Error::Missing
+                        }
+                    })?;
             }
             Operation::Reveal => {
                 let (intent, target) = (reveal_intent(id, field), GrantTarget::Entity(id.id()));

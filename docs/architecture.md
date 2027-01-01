@@ -111,9 +111,8 @@ Signed merge uses the existing branch lanes and one transaction delta.
 The target publication, approval account, action rows, attachment claims,
 nonce spends, review cleanup and requested ref operations share one WAL
 position. A pending keyed row carries the admitted digest, publisher binding
-and action identity. Splice checks the action spend and both parents, then
-fills in the graph node ID before exposing the receipt. Replay and checkpoint
-resplice do the same work without executing the action or producers.
+and action identity. Staging checks the action spend and both parents and binds the graph node ID.
+Replay and checkpoint validate the stored binding without executing the action or producers.
 
 The current receipt format distinguishes ordinary outcomes (0), installed
 signed merges (1) and pending logged merges (2). Checkpoint decoding rejects
@@ -672,13 +671,14 @@ metadata, and caches that can be dropped (memos and live controllers).
 ### One write path for latest and reviewed actions
 
 ```rust
-session.act(Run::fresh(Edit { .. }).with_request_key(key).with_proof(proof))?
-session.act(Run::reviewed(shown.head(), key, ApplyBatch { .. }).with_proof(proof))?
+session.act_keyed(key, Edit { .. })?
+let plan = session.plan_reviewed(shown.head(), key, ApplyBatch { .. })?;
+session.execute(&plan, Some(proof))?
 ```
 
 - **Action basis.** The derive sets `WorthAction::Basis` to `Latest` by
   default. Declaring `basis = reviewed` sets it to `Reviewed`. These sealed
-  types select `Run::fresh` versus `Run::reviewed` at compile time. Both
+  types select `plan` or `plan_reviewed` at compile time. Both
   enter the same `Session::act` admission and publication path.
 - **Installed actions only.** `A: WorthAction + InstalledAction<P>`, declared
   with `#[worth_query_host::action(...)]` and listed in the program (`P: Declares<Action, A>`).
@@ -733,19 +733,13 @@ session.act(Run::reviewed(shown.head(), key, ApplyBatch { .. }).with_proof(proof
   within a cluster merges with independent field edits. Divergent destinations
   or a cluster change concurrent with an edit produce a directory
   `PlacementConflict`. Choosing a side selects its placement and fields together.
-- **Worlds.** `Session::at` pins a historical commit and `Session::branch`
-  pins a named head. `Session::with` owns one settled action. They share
-  `World::read` and `World::diff`. Only the proposed world can publish.
-  Publication consumes the settlement and refuses a moved head.
-  `ConflictReview::land_with` binds the accompanying action and all choices
-  to one approval digest before voting.
-- **Idempotency.** `Run::fresh(input)` commits anew on every call.
-  `.with_request_key(key.with_request(request))` commits at most once per branch key.
+- **Idempotency.** `act(input)` commits anew unless the action declares `once_per`.
+  `act_keyed(key, input)` commits at most once per branch key.
   The receipt binds the principal, action, subject and request. A matching
-  retry replays it (`Acted::Replayed`). Reusing the key with any of those
+  retry returns the original `Made` identities. Reusing the key with any of those
   changed is a conflict. Every keyed attempt requires both `Enter` and
   `Commit` on the branch before the host checks the key.
-  `Session::with_run` takes the same `Run`. It decides the key before
+  `Session::prepare_preview` takes the same `Plan`. It decides the key before
   drafting, seals the receipt into the previewed commit and holds the key
   until `publish` lands that one settlement or the preview is dropped.
 - **Effects on speculative branches.** An action declared with
@@ -798,7 +792,7 @@ session.act(Run::reviewed(shown.head(), key, ApplyBatch { .. }).with_proof(proof
   like any other edge, so a path rule over them decides, and wakes live
   reads, on that branch alone.
 - **Action approvals.** A declared `quorum` uses the same `QuorumExpr`,
-  tally and bypass rules as a merge. A typed `ActionPlan<A>` keeps the
+  tally and bypass rules as a merge. A typed `Plan<A>` keeps the
   subject, canonical input and digest together. Every entity quorum names a
   required case producer with `approves`. The producer runs with confined
   reads and returns a typed output bound to that call. Preview, approval
@@ -913,18 +907,18 @@ addresses intact.
 
 ### One read door: `Session::pin`
 
-- `session.pin()?` returns a `PinnedSnapshot`: one commit, disclosed to one
+- `session.pin()?` returns a `ReadHead`: one commit, disclosed to one
   principal, immutable and shareable. `pin_at(PinTarget::Commit(commit))` reads history,
   and `pin.diff_from(&earlier)` (via `worth_query_ops::OpsReadExt`) compares two pins, under the authority that
   holds today.
-- `pin.reduction::<R>(&at)` and `Confined::reduction::<R>(&at)` read one
+- `pin.reduction::<R>(&at)` and `Reads::reduction::<R>(&at)` read one
   co-disclosed group. Each registered reduction has a typed tree ordered
   by owner, key, declared order fields and immutable member id. Its fold
   combines adjacent runs in this order. Opening a home checks the summary
   laws on the declaration's samples. Before a range lookup, the view checks
   the owner at both placements and every input field under current rights.
-  Missing authority yields `Reduced::Undisclosed` without observing group
-  membership. A visible empty key yields `Reduced::Complete(S::empty())`.
+  Missing authority yields `Whole::Undisclosed` without observing group
+  membership. A visible empty key yields `Whole::Known(S::empty())`.
   Required producers consume complete summaries in settlement order and
   their outputs inherit the policies of all declared leaves. A retained
   head can survive repricing and bucket edits on its forward line.
@@ -942,7 +936,7 @@ addresses intact.
   both endpoints and any identified edge row. With equal disclosure
   filters and unchanged placements, only structurally changed forward
   edges need checking.
-- `pin.why_changed(id, field, limit)` (via `worth_query_ops::PinnedSnapshotOpsExt`) follows first parents from the pinned
+- `pin.why_changed(id, field, limit)` (via `worth_query_ops::ReadHeadOpsExt`) follows first parents from the pinned
   commit. The view filters writes by their disclosed effects. Branch read
   authority gates commit metadata and branch `ReadSensitive` gates the actor.
 - Answer evidence uses the same paged parent cursor. The asking action
@@ -993,7 +987,7 @@ usable path even when all optional parameters are absent.
 once per distinct visible ID in entity order.
 `neighbors_many` and `neighbors_in_many` reuse one-hop adjacency and
 count visible source-target pairs in canonical order. A shared target
-is projected once per batch. `PinnedSnapshotOpsExt::rows_projected()` (in `worth-query-ops`) counts
+is projected once per batch. `ReadHeadOpsExt::rows_projected()` (in `worth-query-ops`) counts
 only rows disclosed to the reader. Physical work on hidden candidates
 remains private to the engine.
 
@@ -1066,7 +1060,7 @@ Inspection never publishes a revision or wakes subscribers.
   can supply a subject. Scoped actions track the partition predicate for
   optimistic concurrency and check it again after settlement.
 - `Picked` presents an optional clear without a second authored write.
-  Undo restores the original intent. Confined reads track resolution as
+  Undo restores the original intent. Reads track resolution as
   well as the referencing row, so a new holder matters even when both
   standings are live.
 
@@ -1238,6 +1232,41 @@ time. They cover raw floats, raw byte vectors, unbounded text, forged
 `FieldRef`s, undeclared writes, ownership cycles, settled producers without
 `subject`, programs without `authorization`, and whole reads of gated
 rows.
+
+### Native write declarations
+
+An entity or relation installs only the verbs listed in `edits(..)`.
+The generated handlers go through the same installed action admission and
+field checks as handwritten actions. The host checks every attempted row,
+slot and edit verb, including assignments that keep the stored value.
+An actor initializer compares the full principal identity at birth even
+when the handler is a listed writer.
+
+A batch executes its items on one relational transaction. Their reads
+accumulate there. The verified join retains each additional action ability
+and subject for commit-time revalidation. A failed item drops the attempt,
+including earlier births and tentative writes. An item-local error retains
+its index, cause, category and disclosure ruling. Settlement can also
+refuse the transaction as a whole.
+
+The native compile-fail inputs in `crates/worth-query-open/tests/ui`
+snapshot rustc’s default human diagnostics. Each input runs separately
+so Cargo cannot deduplicate explanations. Only the checkout prefix,
+trailing whitespace and Cargo’s final build summary are removed. The
+budget is one error and at most 28 lines on rustc 1.99.1, including
+source spans, help, notes and the `rustc --explain` hint. The longest
+cases are an undeclared assignment and a derived field write. Both the
+test and source guard reject internal assignment dumps, platform rows,
+generated helper names, placeholder lists and numeric field indices.
+
+The field-marker comparison used `cargo check -p fund-workbench` with
+eight build jobs and warmed dependencies. After a package-only clean,
+the const-index version took 1.332 s and nominal markers took 1.412 s.
+Touching the library root for each of five incremental checks gave
+368, 357, 365, 361 and 352 ms before, then 410, 369, 355, 357 and
+349 ms after. The median dropped from 361 to 357 ms, within the 15%
+regression limit. These samples isolate the marker change before the
+consumer migration.
 
 ### Blob custody, publication and collection
 
@@ -1773,13 +1802,13 @@ the row. A pair of settled rows is witnessed by the witnesses of both.
   pair. It has no probe, so it cannot report a third row.
 - **Join regions belong to settlement.** A commit that crosses the region of
   another makes that one settle again on the newer head. The action does not
-  run again and `OpsCommittedExt::attempts()` does not move, unless something the
+  run again and `Receipt::attempts()` does not move, unless something the
   action itself read has changed. No lane is held while it settles, so other
   commits to the branch go on; each that crosses it makes it settle once more.
   Two suppliers placing overlapping parts at
   once both land, and the pair exists. A prepared preview never rebases, so
   any commit since refuses its publication, whether or not it came near.
-- **A receipt counts the writer's own outputs.** `OpsCommittedExt::derived()` leaves
+- **A receipt counts the writer's own outputs.** `Receipt::derived()` leaves
   out the work of settling path and pair rows and the keys of their indexes,
   which would tell of rows the
   writer may not see. `Diagnostics::path_stats` and `pair_stats` keep the
@@ -1853,7 +1882,7 @@ possible failure mode.
 - Every commit carries `CommitMeta`, readable through `commit_log` and
   `commit_info`.
 - Derived values answer `why_changed`.
-- Keyed runs replay their receipts.
+- Keyed writes return the original identities on replay.
 - `certify` checks non-interference mechanically.
 
 **Cheap, inert exploration.** An agent, or many agents in parallel, can
@@ -2098,13 +2127,24 @@ has a null cursor. Send the signed, unpadded base64url value as `cursor` on
 the same query with the same `params` (unpadded base64url JSON). Each
 page checks disclosure again. A `limit` from 1 through 1000 can narrow
 the declared page size (100 by default). Invalid or foreign cursors and
-invalid limits return HTTP 400. The ETag covers the disclosed rows.
-Live streams use a separate resume cursor. POST uses JSON. A keyed action binds the principal,
-route, action, subject, canonical input and optional precondition. A replay
-acknowledges the earlier commit without inventing its return value.
-`conditional_action` checks the strong ETag in each transaction attempt.
-The validator is a domain-separated SHA-256 digest of canonical disclosed
-page bytes. It carries no commit position.
+invalid limits return HTTP 400. An explicit `expose` block in `worth_program!` selects the HTTP
+surface. Its read routes serve GET, SSE and WebSocket subscriptions.
+The host holds the admitted page. The transport encodes frames and
+retains the reset and delta bytes needed for lagging peers.
+
+The ETag carries the read selector and a MAC over the principal, purpose,
+selector, canonical disclosed rows and continuation. It carries no commit
+position. A write with `If-Match` repeats that page in each transaction
+attempt. Reviewed writes require the header. POST binds keyed retries
+to the caller, route, action, subject, input and precondition. Step-up
+intents bind the canonical action inputs. Quorum requests carry their
+payload and digest across workers, which re-plan before voting or
+executing. Only the home records votes.
+
+The HTTP refusal boundary formats reader-visible producer evidence
+through the declared refusal type. Hidden and missing rows yield the
+same `NOT_AVAILABLE` problem. Wire pins, OpenAPI and TypeScript all
+derive from the mounted declarations.
 
 A blob mount selects a branch, entity and declared field. The edge signs
 the host staging ticket together with those coordinates, the route,

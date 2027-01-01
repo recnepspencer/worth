@@ -1,7 +1,7 @@
 use super::super::fixture::SCOPE;
 use super::super::live_footprints::{insert, set, world, Account, World};
 use super::{op, same_as_committed, Answer, Trace};
-use worth_query_host::{grant_named, Error, GrantTarget, Live, SnapshotRead};
+use worth_query_host::{grant_named, Error, GrantTarget, Live};
 
 const TRACE: &str = include_str!("../../../../../proofs/quint/host/recorded.itf.json");
 

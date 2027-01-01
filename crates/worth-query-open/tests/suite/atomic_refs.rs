@@ -4,12 +4,10 @@ use super::fixture::{
 };
 use worth_query_decl::lowering::RefOrigin;
 use worth_query_decl::{Ability, BranchProtection, EntityRef};
-use worth_query_host::{
-    Acted, BranchId, CommitId, Error, GrantTarget, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{BranchId, CommitId, Error, GrantTarget, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::OpsSessionBranchesExt;
 use worth_query_ops::TagChange;
-use worth_query_ops::{OpsCommittedExt, OpsSessionBranchesExt};
 use RefOrigin::{BranchHead, LandedCommit};
 
 fn freeze() -> BranchProtection {
@@ -17,24 +15,26 @@ fn freeze() -> BranchProtection {
 }
 
 fn change(s: &Session<Cad>, row: EntityRef<Part>, value: i64) -> Result<u64, Error> {
-    s.act(Run::fresh(SetPartY {
-        part: row,
-        y: value,
-    }))
-    .and_then(Acted::executed)
+    s.observe_publication(|session| {
+        session
+            .act(SetPartY {
+                part: row,
+                y: value,
+            })
+            .map_err(worth_query_host::Error::from)
+    })
+    .map(|(made, receipt)| (made, receipt.unwrap()))
     .map(|(_, receipt)| receipt.lsn())
 }
 
 fn seed(s: &Session<Cad>) -> EntityRef<Part> {
-    s.act(Run::fresh(InsertPart {
+    s.act(InsertPart {
         scope: None,
         name: text("gear"),
         x: 0,
         y: 0,
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
 }
 
 fn verify(
@@ -90,9 +90,7 @@ fn a_single_frame_pins_the_opening_and_landed_heads_through_replay_and_checkpoin
         let row = seed(&s);
         let source = s.branches().create("stage").unwrap();
         if diverge {
-            s.act(Run::fresh(SetPartX { part: row, x: 7 }))
-                .and_then(Acted::executed)
-                .unwrap();
+            s.act(SetPartX { part: row, x: 7 }).unwrap();
         }
         let before = s.pin().unwrap().commit();
         s.branches()
@@ -148,9 +146,7 @@ fn late_protection_denial_stale_tag_and_conflicts_leave_every_ref_untouched() {
     b.switch(source).unwrap();
     change(&s, row, 1).unwrap();
     b.switch(MAIN).unwrap();
-    s.act(Run::fresh(SetPartX { part: row, x: 3 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(SetPartX { part: row, x: 3 }).unwrap();
     let attempt = |expected| {
         b.ref_transaction()
             .unwrap()

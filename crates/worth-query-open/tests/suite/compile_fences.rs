@@ -43,7 +43,12 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 173] = [
+const CHECK_ONLY_UI_FILES: [&str; 181] = [
+    "donor_key.rs",
+    "unbroken_requires_follows.rs",
+    "follows_requires_emission.rs",
+    "read_cannot_write.rs",
+    "read_undeclared_total.rs",
     "typed_probe_wrong_key.rs",
     "typed_record_wrong_key.rs",
     "typed_approval_wrong_plan_subject.rs",
@@ -213,6 +218,9 @@ const CHECK_ONLY_UI_FILES: [&str; 173] = [
     "part_draft_alias.rs",
     "part_draft_custody.rs",
     "installed_action_only.rs",
+    "action_returns_value.rs",
+    "ephemeral_once_per.rs",
+    "ephemeral_keyed.rs",
     "written_by_and_put_denied.rs",
     "written_by_disallowed_targets.rs",
     "undeclared_probe_and_draft_read.rs",
@@ -248,7 +256,9 @@ fn compile_fences_enforce_facade_and_declaration_seals() {
 
 #[test]
 fn history_journey_compiles() {
-    trybuild::TestCases::new().pass("tests/suite/compile_fences/history_journey.rs");
+    let cases = trybuild::TestCases::new();
+    cases.pass("tests/suite/compile_fences/history_journey.rs");
+    cases.pass("tests/suite/compile_fences/action_returns_identity.rs");
 }
 
 mod addresses;
@@ -282,12 +292,15 @@ mod parts;
 #[test]
 fn part_actions_accept_only_their_declared_basis() {
     use parts::{App, Apply, Edit, Model};
-    use worth_query_host::{Error, Run, RunKey, Session};
-    fn edit(app: &Session<App>, key: RunKey) -> Result<(), Error> {
+    use worth_query_host::{Error, IdempotencyKey, Session};
+    fn edit(app: &Session<App>, key: IdempotencyKey) -> Result<(), Error> {
         let session = app.part::<Model>();
-        session.act(Run::fresh(Edit {}))?;
+        session.act(Edit {})?;
         let shown = session.durable_shown()?;
-        session.act(worth_query_host::Run::reviewed(shown.head(), key, Apply {}))?;
+        session.execute(
+            &session.plan_reviewed(shown.head(), key, Apply {}).unwrap(),
+            None,
+        )?;
         Ok(())
     }
     let _ = edit;

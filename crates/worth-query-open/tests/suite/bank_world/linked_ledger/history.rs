@@ -6,8 +6,8 @@ fn a_branch_dispute_cannot_silently_detach_a_posted_invoice() {
     let home = open(&RamDisk::new());
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops([
+    let seeded = s
+        .act(Edit::ops([
             LedgerOp::InsertBook { year: 2026 },
             LedgerOp::InsertInvoiceOnLastBook {
                 number: 2,
@@ -17,24 +17,23 @@ fn a_branch_dispute_cannot_silently_detach_a_posted_invoice() {
                 number: 2,
                 active: true,
             },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (book, invoice, payment) = (seeded.books[0], seeded.invoices[0], seeded.payments[0]);
     let branches = s.branches();
     let dispute = branches.create("dispute").unwrap();
     branches.switch(dispute).unwrap();
-    s.act(Run::fresh(Edit::ops([
+    s.act(Edit::ops([
         LedgerOp::DeleteInvoice { invoice },
         LedgerOp::SetPaymentActive {
             payment,
             active: false,
         },
-    ])))
+    ]))
     .unwrap();
     branches.switch(worth_query_host::MAIN).unwrap();
-    let (_posted, _) = s
-        .act(Run::fresh(Edit::ops([
+    let _posted = s
+        .act(Edit::ops([
             LedgerOp::InsertPayment {
                 book,
                 number: 1,
@@ -45,8 +44,7 @@ fn a_branch_dispute_cannot_silently_detach_a_posted_invoice() {
                 number: 1,
                 cents: 0,
             },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let head = s.pin().unwrap().commit();
     for result in [
@@ -69,16 +67,15 @@ fn cyclic_settlement_survives_history_moves_and_cold_replay() {
     let home = open(&disk);
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops([LedgerOp::InsertBook { year: 2026 }])))
-        .and_then(Acted::executed)
+    let seeded = s
+        .act(Edit::ops([LedgerOp::InsertBook { year: 2026 }]))
         .unwrap();
     let book = seeded.books[0];
     let branches = s.branches();
     let draft = branches.create("post").unwrap();
     let pick = branches.create("pick").unwrap();
     branches.switch(draft).unwrap();
-    s.act(Run::fresh(Edit::ops([
+    s.act(Edit::ops([
         LedgerOp::InsertInvoice {
             book,
             number: 7,
@@ -89,7 +86,7 @@ fn cyclic_settlement_survives_history_moves_and_cold_replay() {
             number: 7,
             active: true,
         },
-    ])))
+    ]))
     .unwrap();
     let pin = s.pin().unwrap();
     let entry = pin.query(Entries).unwrap().rows()[0].id().unwrap();

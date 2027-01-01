@@ -21,7 +21,7 @@ ReportStatus ObservedValue ReportConnection LeaseState LeaseExpiries
 ArchiveState ArchiveStatus FlightState SharedPage WorthNetDaemon
 RollbackState CampaignStatus VoterStatus DrainStatus
 Subscription Keyed Pacer LiveCursor Watches LiveReport LiveStreamController EntryWatch
-DueWork FlightKey RunKey ObservationRevision Observations ReconciliationStatus
+DueWork FlightKey IdempotencyKey ObservationRevision Observations ReconciliationStatus
 ReplicaConnection ReplicaGrant RangeReceipt ArchivePressure BackupIndeterminate
 shared_page live_streams plan_poll subscribe_range watch_entry
 next_posture_boundary continuous_posture assignment_withdrawn fire_due
@@ -50,7 +50,6 @@ LOCAL = {
     "worth-query-runtime/src/core/replica/read.rs": {"Pending", "Lane", "Route"},
     "worth-query-runtime/src/core/due.rs": {"Listeners"},
     "worth-query-runtime/src/core/observed.rs": {"Slot", "Entry", "BranchSlots", "Channel", "Channels"},
-    "worth-query-host/src/write/outcome.rs": {"Run", "Committed"},
     "worth-query-host/src/write/act.rs": {"landed"},
     "worth-home/src/schedules.rs": {"next_wake", "frontier"},
     "worth-home/src/reconcile.rs": {"Watchers"},
@@ -113,7 +112,7 @@ def each_entry(u):
         u.rel.startswith("packages/") and u.rel.split("/")[2:3] == ["src"]
     )
     if consumer:
-        watched -= {"act_reviewed", "RunKey"}
+        watched -= {"act_reviewed", "IdempotencyKey"}
     if u.crate in {"worth-query-runtime", "worth-query-host", "worth-query-open", "worth-query-ops", "worth-query-settle", "worth-net"}:
         watched |= {"take_request"}
     if u.crate in {"worth-relational", "worth-home"}:
@@ -331,7 +330,16 @@ def relocate_action_requests(counts):
     outcome = write + "outcome.rs"
     keyed = write + "keyed.rs"
     run = write + "run.rs"
+    # The HTTP key import and constructor moved together into the shared
+    # key function for ordinary, reviewed and approved requests.
+    http_key = ("crates/worth-http/src/router/actions.rs", "router::actions::Action::key", "RunKey")
     for old, new in [
+        # A review no longer owns a second key alongside Repeat. Its
+        # execution-only head fence now lives at the draft application.
+        ((run, "write::run::Run", "RunKey"),
+         (run, "write::run::Request::apply", "expect_head")),
+        (("crates/worth-http/src/router.rs", "reference", "RunKey"), http_key),
+        (("crates/worth-http/src/router.rs", "router::Action::run", "RunKey"), http_key),
         ((outcome, "write::outcome::Run", "Run"),
          (run, "write::run::Run::with_request_key", "RunKey")),
         ((outcome, "write::outcome::Run", "RunKey"),
@@ -450,6 +458,17 @@ def relocate_host_surface_collapse(counts):
     ops = "crates/worth-query-ops/src/"
     http = "crates/worth-http/src/"
     moves = [
+        # Native declarations move the same admission and receipt owners.
+        ((host + "write/run.rs", "write::run::Request::apply", "expect_head"),
+         (host + "write/plan.rs", "write::plan::Request::apply", "expect_head")),
+        (("crates/worth-query-host/src/write/keyed.rs", "write::keyed::RunKey::issued", "KeyedRun"),
+         ("crates/worth-query-host/src/write/keyed.rs", "write::keyed::IdempotencyKey::issued", "KeyedRun")),
+        (("crates/worth-query-host/src/write/run.rs", "write::run::Run::resolve", "Keyed"),
+         ("crates/worth-query-host/src/write/plan.rs", "write::plan::Plan::resolve", "Keyed")),
+        (("crates/worth-relational/src/commit/splice.rs", "commit::splice::apply_home", "KeyedReceiptRow"),
+         ("crates/worth-relational/src/commit/stage.rs", "commit::stage::prepare", "KeyedReceiptRow")),
+        (("crates/worth-relational/src/rows/codec/keyed.rs", "rows::codec::keyed::KeyedReceiptRow::recording", "KeyedRuns"),
+         ("crates/worth-relational/src/rows/codec/keyed.rs", "rows::codec::keyed::KeyedReceiptRow::bind_merge", "KeyedRuns")),
         ((http + "source.rs", "source::LiveSource::new", "on_dirty"),
          (http + "source.rs", "source::LiveSource::attach", "on_dirty")),
         ((http + "source.rs", "source::LiveSource::new", "next_posture_boundary"),
@@ -464,10 +483,15 @@ def relocate_host_surface_collapse(counts):
          (host + "write/run.rs", "write::run::Run", "RunKey")),
         ((host + "session/mod.rs", "session::Session::try_act_reviewed", "RunKey"),
          (host + "write/run.rs", "write::run::Run::reviewed", "RunKey")),
+        # The read head carries the same lease dependency after the surface cutover.
+        ((ops + "ext/read_ops.rs", "ext::read_ops::PinnedSnapshotOpsExt::lease", "LeaseState"),
+         (ops + "ext/read_ops.rs", "ext::read_ops::ReadHeadOpsExt::lease", "LeaseState")),
+        ((ops + "ext/read_ops.rs", "ext::read_ops::PinnedSnapshot::lease", "LeaseState"),
+         (ops + "ext/read_ops.rs", "ext::read_ops::ReadHead::lease", "LeaseState")),
         ((host + "read/access.rs", "reference", "LeaseState"),
-         (ops + "ext/read_ops.rs", "ext::read_ops::PinnedSnapshotOpsExt::lease", "LeaseState")),
+         (ops + "ext/read_ops.rs", "ext::read_ops::ReadHeadOpsExt::lease", "LeaseState")),
         ((host + "read/access.rs", "read::access::PinnedSnapshot::lease", "LeaseState"),
-         (ops + "ext/read_ops.rs", "ext::read_ops::PinnedSnapshot::lease", "LeaseState")),
+         (ops + "ext/read_ops.rs", "ext::read_ops::ReadHead::lease", "LeaseState")),
         ((host + "lib.rs", "reference", "ObservedValue"),
          (ops + "lib.rs", "reference", "ObservedValue")),
         ((host + "session/observed.rs", "reference", "ObservedValue"),
@@ -506,11 +530,48 @@ def relocate_host_surface_collapse(counts):
     return counts
 
 
+def relocate_plan_keys(counts, root, rev):
+    """Follow the existing keyed entry points across the Plan cutover."""
+    host = "crates/worth-query-host/src/"
+    write = host + "write/"
+    plan = write + "plan.rs"
+    keyed = write + "keyed.rs"
+    run = write + "run.rs"
+    moves = {
+        (run, "write::run::Run::reviewed"): (host + "session/approval.rs", "session::approval::Session::plan_reviewed"),
+        (run, "write::run::Run::with_request_key"): (plan, "write::plan::Plan::keyed"),
+        (keyed, "write::keyed::RunKey"): (keyed, "write::keyed::IdempotencyKey"),
+    }
+    if not counts[keyed, "write::keyed::RunKey", "RunKey"]:
+        return counts
+    for (path, item, name), count in list(counts.items()):
+        if name == "RunKey" and count:
+            counts[path, item, name] -= count
+            new_path, new_item = moves.get((path, item), (path, item))
+            counts[new_path, new_item, "IdempotencyKey"] += count
+    # The host installs the key instead of asking the key to bind itself.
+    bind = (keyed, "write::keyed::RunKey::bind", "Keyed")
+    if counts[bind]:
+        counts[bind] -= 1
+        counts[plan, "write::plan::Plan::installed", "IdempotencyKey"] += 1
+    # These previously carried the key inside Repeat or Run. Check the
+    # original declaration before counting the now-explicit key argument.
+    for before, token, after, item in [
+        (run, b"    repeat: Repeat,", plan, "write::plan::Plan"),
+        (host + "session/mod.rs", b"run: Run<'_, A>", host + "session/mod.rs", "session::Session::act_keyed"),
+        ("crates/worth-query-ops/src/lib.rs", b"IdempotencyKey,", "crates/worth-query-ops/src/lib.rs", "reference"),
+    ]:
+        if token in git(root, "show", f"{rev}:{before}"):
+            counts[after, item, "IdempotencyKey"] += 1
+    return counts
+
+
 def previous_counts(root, rev):
     if git(root, "ls-tree", rev, "--", BASE):
         counts = inventory(git(root, "show", f"{rev}:{BASE}").decode())
         counts = relocate_reviewed_writes(relocate_host_handles(relocate_page_interests(counts)), root, rev)
-        return relocate_host_surface_collapse(relocate_query_role_split(relocate_action_requests(counts)))
+        counts = relocate_host_surface_collapse(relocate_query_role_split(relocate_action_requests(counts)))
+        return relocate_plan_keys(counts, root, rev)
     # First landing: count only what was already in the target branch.
     archive = git(root, "archive", rev, "--", "crates/*/src/*.rs", "packages/*/src/*.rs")
     with tarfile.open(fileobj=io.BytesIO(archive)) as tree:

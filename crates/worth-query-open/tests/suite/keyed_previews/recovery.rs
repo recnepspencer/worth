@@ -1,7 +1,7 @@
 //! A publication interrupted anywhere recovers with its commit and its
 //! receipt together, or with neither.
 
-use worth_query_host::{Acted, Proposal, SnapshotRead};
+use worth_query_host::Proposal;
 use worth_query_open::RamMedia;
 use worth_store::{FaultEffect, FaultPlan};
 
@@ -51,22 +51,21 @@ fn a_crash_at_any_media_step_keeps_the_commit_and_its_receipt_together() {
             let session = home.session(who).unwrap();
             let exists = session.pin().unwrap().exists(part).unwrap();
             match &told {
-                Ok(Acted::Executed(..)) => assert!(exists, "step {step} {effect:?} lost a commit"),
-                Ok(Acted::Indeterminate(_) | Acted::Withheld) => {}
+                Ok(_) => assert!(exists, "step {step} {effect:?} lost a commit"),
+                Err(error)
+                    if error.code() == "HOST_RELEASE_UNAVAILABLE"
+                        || error.is_fatal()
+                        || error.code() == "REL_OUTCOME_UNKNOWN" => {}
                 Err(error) => assert!(!exists, "step {step} {effect:?} landed {error:?}"),
-                other => panic!("step {step} {effect:?}: {other:?}"),
             }
             if exists {
                 landed_interrupted += usize::from(!finished);
-                let stamp = replayed(&session, keyed(1), 17);
-                if let Ok(Acted::Executed(_, committed)) = told {
-                    assert_eq!(stamp, committed.stamp());
-                }
+                assert_eq!(replayed(&session, keyed(1), 17), part);
             } else {
                 lost += 1;
                 let retry = stage(&session, keyed(1), 17).publish();
-                let (_, committed) = retry.and_then(Acted::executed).unwrap();
-                assert_eq!(replayed(&session, keyed(1), 17), committed.stamp());
+                let new_part = retry.unwrap();
+                assert_eq!(replayed(&session, keyed(1), 17), new_part);
             }
             if finished {
                 break;

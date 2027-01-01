@@ -11,9 +11,7 @@
 use std::sync::Arc;
 
 use worth_query_decl::{Ability, EntityId};
-use worth_query_host::{
-    Acted, EdgeChange, EdgeChangeKind, GrantTarget, RowChange, Run, SnapshotRead, MAIN,
-};
+use worth_query_host::{EdgeChange, EdgeChangeKind, GrantTarget, RowChange, MAIN};
 use worth_query_open::RamDisk;
 use worth_query_ops::OpsReadExt;
 
@@ -102,9 +100,8 @@ fn preview(hiding: bool) -> Landed {
         GrantTarget::Branch(MAIN),
     );
     let author = home.session(admin).expect("a session opens");
-    let (history, _) = author
-        .act(Run::fresh(SeedLanding { hiding }))
-        .and_then(Acted::executed)
+    let history = author
+        .act_ephemeral(SeedLanding { hiding })
         .expect("the history lands");
     let (edited, linked, account, shown, sealed) = history;
     let granted = GrantTarget::Entity(shown.id());
@@ -114,15 +111,14 @@ fn preview(hiding: bool) -> Landed {
     let enter = GrantTarget::Branch(review);
     allow(&home, "reader review", reader, &[Ability::Enter], enter);
     author.branches().switch(review).expect("switches");
-    let (debit, _) = author
-        .act(Run::fresh(EditLanding {
+    let debit = author
+        .act(EditLanding {
             edited,
             linked,
             account,
             shown,
             sealed,
-        }))
-        .and_then(Acted::executed)
+        })
         .expect("the review edits land");
     let session = home.session(reader).expect("a session opens");
     let before = session.pin().expect("pins");

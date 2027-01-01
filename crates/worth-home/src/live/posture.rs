@@ -3,7 +3,9 @@
 //! A visible placement resets rows. Lost or undecidable rights also
 //! invalidate every pending publication head.
 
-use std::collections::BTreeMap;
+use std::borrow::Cow;
+use std::cell::OnceCell;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::{Ability, Audience, Disclosure, FactReader, RowRef};
 use worth_id::{BranchId, EntityId};
@@ -12,39 +14,102 @@ use worth_value::Timestamp;
 use super::{scope_of, BranchRoutes, Live, Subscription, Watch};
 use crate::shown::Transition;
 use crate::{Error, Home};
-use worth_relational::{moves_relation, DbRoot, Facts, Schema, Staged};
+use worth_relational::{directory_key, moves_relation, DbRoot, Facts, RowSpace, Schema};
 use worth_relational::{named, reached, RowChange, SystemCluster};
 use worth_relational::{posture_of, AuthorityPosture};
 
-/// What a delta moved that authorization reads from its branch: the branch
-/// it committed to, and its changes to placements, deciding edges and
-/// path-compared fields.
+/// One publication's expansion. Only the structural reach is shared.
+/// Each audience still checks its own disclosure on both heads.
 pub(crate) struct Touched<'a> {
     branch: Option<BranchId>,
-    changes: Vec<&'a RowChange>,
-    edges: Vec<&'a RowChange>,
+    pub(crate) rows: Option<Cow<'a, [RowChange]>>,
+    settled: BTreeSet<EntityId>,
+    edges: OnceCell<Vec<&'a RowChange>>,
+    changes: &'a [RowChange],
+    affected: OnceCell<Result<Option<BTreeSet<EntityId>>, Error>>,
 }
 
 impl<'a> Touched<'a> {
-    pub(crate) fn of(schema: &Schema, staged: &'a Staged) -> Self {
-        Self::from_changes(schema, staged.branch, &staged.changes)
+    pub(crate) fn of(schema: &Schema, transition: &'a Transition) -> Self {
+        let step = &transition.staged;
+        let changes = step.changes.as_slice();
+        let mut settled = BTreeSet::new();
+        let rows = step.branch.and_then(|branch| {
+            let (Ok(old), Ok(new)) = (
+                transition.before.head(branch),
+                transition.after.head(branch),
+            ) else {
+                return Some(Cow::Borrowed(changes));
+            };
+            let sides = [&old.snapshot.rows, &new.snapshot.rows];
+            let (extra, all) = schema.regrounded(changes, sides).ok()?;
+            settled = all;
+            Some(if extra.is_empty() {
+                Cow::Borrowed(changes)
+            } else {
+                Cow::Owned(changes.iter().cloned().chain(extra).collect())
+            })
+        });
+        Self {
+            branch: step.branch,
+            rows,
+            changes,
+            settled,
+            edges: OnceCell::new(),
+            affected: OnceCell::new(),
+        }
     }
 
-    pub(super) fn from_changes(
+    fn edges(&self, schema: &Schema) -> &[&RowChange] {
+        self.edges.get_or_init(|| {
+            let decides = moves_relation(schema);
+            self.changes
+                .iter()
+                .filter(|change| {
+                    change.key.cluster() == SystemCluster::RelationOut.id() && decides(change)
+                })
+                .collect()
+        })
+    }
+
+    fn affected(
+        &self,
         schema: &Schema,
-        branch: Option<BranchId>,
-        changes: &'a [RowChange],
-    ) -> Self {
-        let decides = moves_relation(schema);
-        let changes: Vec<_> = changes.iter().filter(|change| decides(change)).collect();
-        let edges = (changes.iter().copied())
-            .filter(|change| change.key.cluster() == SystemCluster::RelationOut.id())
-            .collect();
-        Self {
-            branch,
-            changes,
-            edges,
-        }
+        sides: (&RowSpace, &RowSpace),
+    ) -> Result<Option<&BTreeSet<EntityId>>, Error> {
+        self.affected
+            .get_or_init(|| {
+                if self.rows.is_none() {
+                    return Ok(None);
+                }
+                let policy = schema.policy();
+                let decides = moves_relation(schema);
+                let keys = self.changes.iter().filter(|c| decides(c)).map(|c| &c.key);
+                let Some(mut entities) = reached(policy, sides, keys, policy.traversal_budget())?
+                else {
+                    return Ok(None);
+                };
+                // Directory moves already contributed their complete reverse
+                // image. Only policy paths can add further witnesses.
+                let mut moved = BTreeSet::new();
+                for change in self.changes {
+                    let id = change.key.entity();
+                    if change.key == directory_key(id)
+                        && change.before.is_some()
+                        && change.after.is_some()
+                    {
+                        moved.insert(id);
+                    }
+                }
+                let remaining = entities.difference(&moved).copied();
+                let extra = schema.settled_from(remaining, [sides.0, sides.1])?;
+                entities.extend(extra);
+                entities.extend(&self.settled);
+                Ok(Some(entities))
+            })
+            .as_ref()
+            .map(Option::as_ref)
+            .map_err(Clone::clone)
     }
 }
 
@@ -209,12 +274,12 @@ impl Home {
         &self,
         live: &mut Live,
         transition: &Transition,
+        touched: &Touched<'_>,
         interrupted: &BTreeMap<u64, Impact>,
         audience_at: Option<Timestamp>,
         wakes: &mut Vec<worth_signal::Wakes>,
     ) {
-        let touched = Touched::of(&self.shared.schema, &transition.staged);
-        if touched.edges.is_empty() {
+        if touched.edges(&self.shared.schema).is_empty() {
             return;
         }
         let roots = (&*transition.before, &*transition.after);
@@ -227,7 +292,7 @@ impl Home {
             }
             let impact = audience_at.and_then(|at| {
                 let audience = watch.reader.on(watch.branch, at);
-                self.sees_any(audience, roots, &touched).ok()
+                self.sees_any(audience, roots, touched).ok()
             });
             if impact != Some(Impact::Hidden) {
                 watch.interrupt(impact.unwrap_or(Impact::Reset));
@@ -245,7 +310,6 @@ impl Home {
         roots: (&DbRoot, &DbRoot),
         touched: &Touched<'_>,
     ) -> Result<Impact, Error> {
-        let policy = self.shared.schema.policy();
         let changed = self.with_live_disclosures(
             audience,
             roots,
@@ -262,7 +326,7 @@ impl Home {
                 // changing rights. Check both endpoints and the optional
                 // identity together under the authority of that snapshot.
                 let mut impact = Impact::Hidden;
-                for change in &touched.edges {
+                for change in touched.edges(&self.shared.schema) {
                     if edge_visible(change, (old, new), (before, after))? {
                         impact = Impact::DisclosedEdge;
                         break;
@@ -275,15 +339,10 @@ impl Home {
                     return Ok(Some(impact));
                 }
                 let sides = (&old.snapshot.rows, &new.snapshot.rows);
-                let keys = touched.changes.iter().map(|change| &change.key);
-                let Some(mut entities) = reached(policy, sides, keys, policy.traversal_budget())?
-                else {
+                let Some(entities) = touched.affected(&self.shared.schema, sides)? else {
                     return Ok(None);
                 };
-                let sides = [sides.0, sides.1];
-                let settled = (self.shared.schema).settled_from(entities.iter().copied(), sides)?;
-                entities.extend(settled);
-                for entity in entities {
+                for &entity in entities {
                     let prior = visible(&old.snapshot.rows, before, entity)?;
                     let current = visible(&new.snapshot.rows, after, entity)?;
                     if prior == current {

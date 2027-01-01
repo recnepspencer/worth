@@ -56,12 +56,14 @@ fn governance_record_write_rejects_mismatched_encoded_key() {
     );
     let session = home.session(admin).unwrap();
     let (item_a, item_b) = session
-        .act(Run::fresh(InsertTwoItems {
-            scope,
-            first,
-            second,
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act_ephemeral(InsertTwoItems {
+                scope,
+                first,
+                second,
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap()
         .0;
     let branch = session
@@ -99,11 +101,7 @@ fn governance_record_write_rejects_mismatched_encoded_key() {
             .any(|(_, b)| b == branch),
         "rejected atomic delete must leave the branch intact"
     );
-    let rows = session
-        .act(Run::fresh(CountBranchAudits {}))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+    let rows = session.act_ephemeral(CountBranchAudits {}).unwrap();
     assert_eq!(rows, 0);
 }
 
@@ -130,10 +128,7 @@ fn a_waiting_worker_is_told_of_a_record_that_expires_before_its_next_turn() {
         .checked_add_whole_micros(Duration::from_secs(5))
         .unwrap();
     assert!(work.wake_deadline().unwrap() > soon);
-    session
-        .act(Run::fresh(SeedThreeCeremonies { soon }))
-        .and_then(Acted::executed)
-        .unwrap();
+    session.act(SeedThreeCeremonies { soon }).unwrap();
     assert!(work.advance(None, &|e| panic!("{e}")).unwrap().is_empty());
     assert_eq!(work.wake_deadline(), Some(soon));
     let never = |error: &worth_query_host::Error| panic!("{error}");

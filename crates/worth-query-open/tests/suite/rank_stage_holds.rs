@@ -31,12 +31,12 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
-    Declares, Entity, Footprint, Query, WorthEntity, WorthProducer, WorthQuery,
+    Declares, Entity, Footprint, PageSpec, Query, WorthEntity, WorthProducer,
 };
 use worth_query_decl::{
     lowering::AllOpen, lowering::Emits, lowering::SplitsWith, worth_program, BoundedString,
     BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue, WorthEntity,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer,
 };
 use worth_query_host::{EntityName, Home, NameSelection, ResolvedName};
 use worth_query_open::{
@@ -119,16 +119,13 @@ pub struct PegNames;
 #[worth(name = "rigging.tag_names", entity = Tag, role = Role, split(Side = Side))]
 pub struct TagNames;
 
-#[derive(WorthQuery)]
-#[worth(name = "rigging.studs", from = Stud, public, order_by(length))]
+#[worth_query_decl::listing(name = "rigging.studs", from = Stud, public, order_by(length))]
 pub struct Studs;
 
-#[derive(WorthQuery)]
-#[worth(name = "rigging.pegs", from = Peg, public, order_by(length))]
+#[worth_query_decl::listing(name = "rigging.pegs", from = Peg, public, order_by(length))]
 pub struct Pegs;
 
-#[derive(WorthQuery)]
-#[worth(name = "rigging.tags", from = Tag, public, order_by(length))]
+#[worth_query_decl::listing(name = "rigging.tags", from = Tag, public, order_by(length))]
 pub struct Tags;
 
 #[derive(WorthProducer)]
@@ -186,7 +183,13 @@ pub fn seed_rig(
     d: &mut worth_query_host::Draft<'_, Rigging, SeedRig>,
     frame_count: u64,
     specs: worth_query_decl::BoundedVec<MemberSpec, 4096>,
-) -> Result<(Vec<EntityRef<Frame>>, Vec<EntityRef<Member>>), worth_query_host::Error> {
+) -> Result<
+    (
+        worth_query_decl::BoundedVec<EntityRef<Frame>, 65536>,
+        worth_query_decl::BoundedVec<EntityRef<Member>, 65536>,
+    ),
+    worth_query_host::Error,
+> {
     let count = usize::try_from(frame_count).unwrap();
     let mut built = Vec::new();
     for _ in 0..count {
@@ -206,7 +209,11 @@ pub fn seed_rig(
         })?);
         next[at] += 1;
     }
-    Ok((built, members))
+    let (v0, v1) = (built, members);
+    Ok((
+        worth_query_decl::BoundedVec::new(v0)?,
+        worth_query_decl::BoundedVec::new(v1)?,
+    ))
 }
 
 #[worth_query_host::action(name = "rigging.brace_pegs", writes(Brace))]
@@ -253,7 +260,7 @@ fn lay<W, S, E>(
     rows: &mut RowSet<W>,
     plan: &str,
     row: impl Fn(&str, u64) -> worth_query_decl::lowering::New<E>,
-) -> Result<Vec<worth_query_decl::lowering::Slot<E>>, ProducerStop>
+) -> Result<Vec<worth_query_open::Slot<E>>, ProducerStop>
 where
     W: WorthProducer + Emits<E>,
     E: worth_query_decl::lowering::EmittedEntity<Key = PlanKey>,

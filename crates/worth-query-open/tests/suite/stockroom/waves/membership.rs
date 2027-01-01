@@ -93,11 +93,7 @@ fn branch_landing_and_reopen_bind_emitted_links_to_local_groups() {
                 .unwrap()
         };
         let printed = badge();
-        let receipt = s
-            .act(Run::fresh(Print { badge: printed }))
-            .and_then(Acted::executed)
-            .unwrap()
-            .0;
+        let receipt = s.act(Print { badge: printed }).unwrap();
         branches.switch(worth_query_host::MAIN).unwrap();
         edit(&s, vec![insert_line_op(order, 1)]);
         let local = zone(&s, 1).unwrap();
@@ -195,11 +191,9 @@ fn cross_group_targets_see_only_their_own_departing_image() {
     assert_eq!(image(pair[0]), (7, 4, pair[1]));
     assert_eq!(image(pair[1]), (4, 7, pair[0]));
     let head = s.pin().unwrap().commit();
-    let broken = s
-        .act(Run::fresh(Edit {
-            ops: worth_query_decl::BoundedVec::new(vec![WaveOp::DeleteLine { line: a }]).unwrap(),
-        }))
-        .and_then(Acted::executed);
+    let broken = s.act(Edit {
+        ops: worth_query_decl::BoundedVec::new(vec![WaveOp::DeleteLine { line: a }]).unwrap(),
+    });
     assert!(
         matches!(broken, Err(ref e) if e.code() == "REL_BROKEN_REFERENCE"),
         "{broken:?}"

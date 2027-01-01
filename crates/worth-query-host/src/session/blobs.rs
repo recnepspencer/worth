@@ -10,7 +10,7 @@ use worth_store::{BlobId, BlobReader};
 use worth_value::Value;
 
 use super::Session;
-use crate::{write::Repeat, Acted, Error, SnapshotRead};
+use crate::{write::Repeat, Error};
 
 /// A principal-bound resumable blob upload.
 pub struct BlobUpload(worth_home::BlobUpload);
@@ -95,12 +95,12 @@ impl<P: ProgramScope> Session<P> {
 
     /// Attaches a committed staged blob upload to declared blob `field` of `id`
     /// under zero-field action `A`, without exposing a `Draft` closure.
-    pub fn attach_blob<A, E, F, const I: u16>(
+    pub fn attach_blob<A, E, F, I>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,
         staged: StagedBlobId,
-    ) -> Result<Acted<()>, Error>
+    ) -> Result<(), Error>
     where
         P: Declares<Entity, E> + Declares<Action, A>,
         A: WorthAction<Basis = Latest> + WorthEmptyAction + WritesField<E, I>,
@@ -109,21 +109,31 @@ impl<P: ProgramScope> Session<P> {
     {
         let branch = self.current_branch()?;
         let resources = self.resources_ref()?;
-        crate::write::act::<P, A, (), Acted<()>, Error>(
+        crate::write::act::<P, A, (), ((), Option<worth_home::Receipt>), Error>(
             &self.inner.core,
             resources,
             (branch, self.inner.actor),
             (id.id(), None, None),
             None,
+            worth_query_runtime::plan_intent(
+                self.program().name(),
+                A::ACTION,
+                id.id(),
+                &[],
+                None,
+                None,
+            ),
             Repeat::Fresh,
+            None,
             &mut |draft| draft.attach_blob(id, field, staged),
             None,
         )
+        .map(|(made, _)| made)
     }
 
     /// Opens the attachment at a fresh session head. For a row selected
-    /// earlier, use [`crate::SnapshotRead::open_blob`] on the selecting snapshot.
-    pub fn open_blob<E: WorthEntity + WorthRow, F: BlobSlot, const I: u16>(
+    /// earlier, use [`crate::ReadHead::open_blob`] on the selecting snapshot.
+    pub fn open_blob<E: WorthEntity + WorthRow, F: BlobSlot, I>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,
@@ -136,7 +146,7 @@ impl<P: ProgramScope> Session<P> {
 }
 
 impl crate::read::PinnedCore {
-    pub(crate) fn open_blob<E: WorthEntity + WorthRow, F: BlobSlot, const I: u16>(
+    pub(crate) fn open_blob<E: WorthEntity + WorthRow, F: BlobSlot, I>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,

@@ -2,7 +2,7 @@
 //! Lost checkpoint history, in contrast, requires a fresh base.
 use super::*;
 use bank_program::{Print, RatesHook};
-use worth_query_host::Run;
+
 use worth_query_ops::{OpsSessionExt, ReclaimLimits, ReseedReason};
 
 fn decline(
@@ -54,12 +54,10 @@ fn oversized_disclosed_row_falls_back_and_shipping_continues() -> Test {
     let session = w.home.session(w.author)?;
     let text = "s".repeat(16384);
     let detail = worth_query_decl::Label::new(&text)?;
-    let (row, _) = session
-        .act(Run::fresh(Print {
-            replace: None,
-            detail: detail.clone(),
-        }))?
-        .executed()?;
+    let row = session.act(Print {
+        replace: None,
+        detail: detail.clone(),
+    })?;
     let r = open_replica(&w, &RamDisk::new(), &site)?;
     let mut link = Link::new(&w, &server, &client, &r)?;
     link.sync(&r)?;

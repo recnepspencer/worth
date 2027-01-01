@@ -2,8 +2,6 @@
 //! edge on a live target. Prefix scans see graph-only rank postings.
 use super::*;
 use std::sync::OnceLock;
-use worth_query_host::SnapshotRead;
-use worth_query_ops::OpsCommittedExt;
 
 #[derive(worth_query_decl::WorthRelation)]
 #[worth(name="links.track",from=Span,to=Track)]
@@ -25,8 +23,7 @@ pub struct Count;
 #[worth(name="links.prefix", subject = Span, output=u64, emits(Marker), rank=Booking::POSITION, owner=Booking::TRACK, reads(Span::LABEL))]
 pub struct Prefix;
 
-#[derive(WorthQuery)]
-#[worth(name="links.spans",from=Span,public,order_by(label))]
+#[worth_query_decl::listing(name="links.spans",from=Span,public,order_by(label))]
 pub struct Spans;
 
 #[derive(Clone, Default)]
@@ -172,12 +169,10 @@ fn exercise(read: Read, retract: bool, cold: bool) -> Result<u64, Error> {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who)?;
     let capture_clean = matches!(read, Read::Cold | Read::Target | Read::Independent);
-    let ((a, b), _) = s
-        .act(Run::fresh(SeedLinks {
-            retract,
-            capture_clean,
-        }))?
-        .executed()?;
+    let (a, b) = s.act(SeedLinks {
+        retract,
+        capture_clean,
+    })?;
     drop(s);
     let home = if cold {
         worth_query_ops::OpsHome::new(&home).checkpoint()?;
@@ -187,17 +182,20 @@ fn exercise(read: Read, retract: bool, cold: bool) -> Result<u64, Error> {
         home
     };
     let s = home.session(who)?;
-    let change = s.act(Run::fresh(Edit::ops(vec![
-        TimetableOp::SetBookingStart {
-            booking: a,
-            start: if retract { 0 } else { 2 },
-        },
-        TimetableOp::SetBookingStart {
-            booking: b,
-            start: 2,
-        },
-    ])));
-    let (_, receipt) = change?.executed()?;
+    let change = s.observe_publication(|s| {
+        s.act(Edit::ops(vec![
+            TimetableOp::SetBookingStart {
+                booking: a,
+                start: if retract { 0 } else { 2 },
+            },
+            TimetableOp::SetBookingStart {
+                booking: b,
+                start: 2,
+            },
+        ]))
+    });
+    let (_, receipt) = change?;
+    let receipt = receipt.unwrap();
     assert_eq!(receipt.derived().footprint_updates, 2);
     let pin = s.pin()?;
     if matches!(read, Read::Prefix) {

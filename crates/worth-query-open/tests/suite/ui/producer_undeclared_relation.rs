@@ -1,11 +1,10 @@
 #[path = "../compile_fences/declared.rs"]
 mod declared;
 use declared::*;
-use worth_query_decl::{EntityRef, WorthReads};
+use worth_query_decl::{EntityRef};
 use worth_query_open::ProducerReads;
 
-#[derive(WorthReads)]
-#[worth(incoming(Next))]
+#[worth_query_decl::settle_inputs(incoming(Next))]
 pub struct Callers;
 
 /// `incoming` grants one direction, and no other question about the edge.

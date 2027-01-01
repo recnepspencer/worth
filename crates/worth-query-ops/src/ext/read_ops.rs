@@ -1,15 +1,15 @@
 //! Operator provenance, compute, fold, history, and disclosure extensions on
-//! [`PinnedSnapshot`].
+//! [`ReadHead`].
 
 use worth_exec::{CancellationSource, CancellationToken, ExecutionBudget};
 use worth_id::{CommitId, EntityId};
 use worth_query_decl::lowering::{
     Declares, Entity, FamilyAnswer, FamilyPart, FieldId, FieldRef, FieldType, Fold, FoldSubject,
-    Naming, PartKey, Producer, ProgramScope, ReaderFold, Reduced, ReleasedFold, WorthEntity,
-    WorthFold, WorthNamingScheme, WorthRecipe,
+    Naming, PartKey, Producer, ProgramScope, QuestionSpec, ReaderFold, ReleasedFold, Whole,
+    WorthEntity, WorthFold, WorthNamingScheme,
 };
 use worth_query_decl::{EntityRef, NamedRef};
-use worth_query_host::{Error, Home, PinnedSnapshot, Walk};
+use worth_query_host::{Error, Home, ReadHead, Walk};
 use worth_query_runtime::{
     commit_log_page, CommitLogPage, CommitRecord, DisclosureFingerprint, FieldRevision,
     ProducerStats, RuntimeComputeOps, RuntimeHome, RuntimeSnapshot, WalkRelation,
@@ -18,10 +18,10 @@ use worth_relational::{CausalBudget, ClassOwner, DerivedCauseTree, FieldMerge, I
 
 use crate::{JobContext, ManagedComputeJob};
 
-/// Operator provenance, compute, fold, history, and disclosure extensions on [`PinnedSnapshot`].
+/// Operator provenance, compute, fold, history, and disclosure extensions on [`ReadHead`].
 // v2-guard: law-trait
-pub trait PinnedSnapshotOpsExt<P> {
-    fn why_changed<E: WorthEntity, T: FieldType, const I: u16>(
+pub trait ReadHeadOpsExt<P> {
+    fn why_changed<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -30,7 +30,7 @@ pub trait PinnedSnapshotOpsExt<P> {
     where
         P: Declares<Entity, E>;
 
-    fn why_merged<E: WorthEntity, T: FieldType, const I: u16>(
+    fn why_merged<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -38,7 +38,7 @@ pub trait PinnedSnapshotOpsExt<P> {
     where
         P: Declares<Entity, E>;
 
-    fn why_derived<E: WorthEntity, T: FieldType, const I: u16>(
+    fn why_derived<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -47,7 +47,7 @@ pub trait PinnedSnapshotOpsExt<P> {
     where
         P: Declares<Entity, E>;
 
-    fn impact<E: WorthEntity, T: FieldType, const I: u16>(
+    fn impact<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -62,7 +62,7 @@ pub trait PinnedSnapshotOpsExt<P> {
         budget: CausalBudget,
     ) -> Result<Vec<ImpactReport<FieldId>>, Error>;
 
-    fn question_stats<W: WorthRecipe>(
+    fn question_stats<W: QuestionSpec>(
         &self,
         home: &Home<P>,
         question: Option<&W::Question>,
@@ -71,6 +71,8 @@ pub trait PinnedSnapshotOpsExt<P> {
         P: ProgramScope + Declares<Producer, W>;
 
     fn aspects_read(&self) -> Result<u64, Error>;
+    /// Physical reverse postings visited and full table scans on this pin.
+    fn lookup_work(&self) -> Result<(u64, u64), Error>;
     fn rows_projected(&self) -> u64;
 
     fn commit_log(&self, after: Option<CommitId>, limit: usize) -> Result<CommitLogPage, Error>;
@@ -105,7 +107,7 @@ pub trait PinnedSnapshotOpsExt<P> {
     fn fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>;
 
@@ -138,8 +140,8 @@ pub trait PinnedSnapshotOpsExt<P> {
         P: Declares<Entity, C>;
 }
 
-impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
-    fn why_changed<E: WorthEntity, T: FieldType, const I: u16>(
+impl<P> ReadHeadOpsExt<P> for ReadHead<P> {
+    fn why_changed<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -152,7 +154,7 @@ impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
             .revisions(entity.id(), field.id(), limit)
     }
 
-    fn why_merged<E: WorthEntity, T: FieldType, const I: u16>(
+    fn why_merged<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -163,7 +165,7 @@ impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
         self.runtime_pinned()?.field_merge(entity.id(), field.id())
     }
 
-    fn why_derived<E: WorthEntity, T: FieldType, const I: u16>(
+    fn why_derived<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -175,7 +177,7 @@ impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
         self.runtime_why_derived(entity, field, budget)
     }
 
-    fn impact<E: WorthEntity, T: FieldType, const I: u16>(
+    fn impact<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -195,7 +197,7 @@ impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
         self.runtime_impact_many(seeds, budget)
     }
 
-    fn question_stats<W: WorthRecipe>(
+    fn question_stats<W: QuestionSpec>(
         &self,
         home: &Home<P>,
         question: Option<&W::Question>,
@@ -211,6 +213,9 @@ impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
         self.runtime_aspects_read()
     }
 
+    fn lookup_work(&self) -> Result<(u64, u64), Error> {
+        self.runtime_lookup_work()
+    }
     fn rows_projected(&self) -> u64 {
         self.runtime_rows_projected()
     }
@@ -277,7 +282,7 @@ impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
     fn fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {

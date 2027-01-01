@@ -3,7 +3,7 @@
 use super::*;
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::lowering::WitnessedProducer;
-use worth_query_ops::{OpsReadExt, OpsSessionExt, PinnedSnapshotOpsExt};
+use worth_query_ops::{OpsReadExt, OpsSessionExt, ReadHeadOpsExt};
 
 /// A shop with one pair, and readers of its owners with and without the
 /// right to sensitive fields.

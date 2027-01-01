@@ -30,7 +30,7 @@ enum InboundEffect<'a> {
     },
     Confirmed {
         id: u64,
-        key: &'a worth_relational::IdempotencyKey,
+        key: &'a worth_relational::EffectKey,
     },
 }
 
@@ -178,7 +178,7 @@ impl Home {
     pub fn effect_pin(
         &self,
         id: u64,
-        key: &worth_relational::IdempotencyKey,
+        key: &worth_relational::EffectKey,
     ) -> Result<EffectPin, Error> {
         let root = self.root()?;
         let row = record(&root, id)?;
@@ -208,7 +208,7 @@ impl Home {
     pub fn confirm_effect(
         &self,
         id: u64,
-        key: &worth_relational::IdempotencyKey,
+        key: &worth_relational::EffectKey,
     ) -> Result<Inbound<Receipt>, Error> {
         self.publish_effect_outcome(InboundEffect::Confirmed { id, key })
     }

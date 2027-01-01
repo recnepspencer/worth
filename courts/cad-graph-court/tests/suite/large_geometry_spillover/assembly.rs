@@ -6,7 +6,7 @@
 //! checkpoint and a cold reopen, and nothing of it is reclaimable.
 
 use worth_query_decl::{EntityRef, InlineBytes};
-use worth_query_host::{PinnedSnapshot, SnapshotRead, MAIN};
+use worth_query_host::{ReadHead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::{ReclaimLimits, ReclaimReport};
 
@@ -42,7 +42,7 @@ fn assembly() -> Vec<(AssemblyPart, Vec<Vec<u8>>)> {
 type Landed = Vec<(EntityRef<AssemblyPart>, Vec<EntityRef<PartSheet>>)>;
 
 /// Whether `pin` holds the whole assembly as written, or none of it.
-fn holds(pin: &PinnedSnapshot<Parts>, rows: &[(AssemblyPart, Vec<Vec<u8>>)], ids: &Landed) -> bool {
+fn holds(pin: &ReadHead<Parts>, rows: &[(AssemblyPart, Vec<Vec<u8>>)], ids: &Landed) -> bool {
     let mut held = 0;
     for ((part, sheets), (id, sheet_ids)) in rows.iter().zip(ids) {
         if !pin.exists(*id).unwrap() {
@@ -77,17 +77,15 @@ fn a_300_part_assembly_lands_in_one_commit_and_survives_merge_checkpoint_and_reo
     let line = branches.create("assembly").unwrap();
     branches.switch(line).unwrap();
     let (head, log) = (session.pin().unwrap().commit(), logged(&disk));
-    let ids: Landed = run_action(
-        &session,
-        InsertAssembly {
+    let ids: Landed = session
+        .act_ephemeral(InsertAssembly {
             parts: PARTS as u32,
             sheets_per_part: SHEETS_PER_PART as u32,
             mesh_len: MESH as u32,
             sheet_len: SHEET as u32,
             cost_layout: false,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let wrote = logged(&disk) - log;
     assert!(wrote > 20 * MIB as u64, "the sheets are logged: {wrote}");
     assert!(holds(&session.pin().unwrap(), &rows, &ids));

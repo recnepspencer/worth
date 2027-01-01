@@ -9,16 +9,11 @@ use super::{
     sso_world::{exchange, BrowserSession, Front, Reply},
     workloads::workload_key,
 };
-use bank_program::{
-    Account, Bank, BankOp, Board, BoundedString, EntityRef, RatesHook, Safe, Seal, Update,
-};
+use bank_program::{Account, Bank, Board, BoundedString, EntityRef, RatesHook, Safe, Seal};
 use std::{sync::Arc, time::Duration};
-use worth_http::{
-    DescribableCodec, HttpLimits, JsonPage, QueryCodec, WorthHttpRouter, WorthHttpServer,
-};
-use worth_query_decl::BoundedVec;
+use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
 use worth_query_decl::{Ability, AuthChallengePolicy, EntityId, PurposeId, Rights, ScopeKey};
-use worth_query_host::{Grant, GrantTarget, Home, HomeId, KmsScope, Pace, Run, MAIN};
+use worth_query_host::{Grant, GrantTarget, Home, HomeId, KmsScope, Pace, MAIN};
 use worth_query_open::{
     CursorKey, FreshAuthIssuer, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia,
 };
@@ -32,16 +27,6 @@ pub const COMBINATION: &str = "31-7-22-never-in-a-page";
 const SCOPE: ScopeKey = ScopeKey::DEFAULT;
 /// How old a step-up proof may be, in microseconds.
 const MAX_AGE: u64 = 60_000_000;
-
-pub struct Page;
-impl DescribableCodec<Board> for Page {
-    fn query() -> Board {
-        Board
-    }
-}
-impl QueryCodec<Board> for Page {
-    const PAGE: Option<JsonPage<Board>> = Some(JsonPage::of::<Self>());
-}
 
 /// A sign-in begun at a provider: where the browser was sent, and the
 /// state cookie it was given.
@@ -188,30 +173,24 @@ impl Enterprise {
         let session = bank.session(clerk)?;
         let owner = EntityRef::new(
             session
-                .act(Run::fresh(Update {
-                    scope: None,
-                    ops: BoundedVec::new(vec![BankOp::InsertCustomer { number: 1 }])?,
-                }))?
-                .executed()?
-                .0
+                .batch(worth_query_host::batch![bank_program::Customer::insert(
+                    bank_program::NewCustomer { number: 1 }
+                )])?
                 .into_iter()
                 .next()
                 .ok_or("missing customer")?,
         )?;
         let account = EntityRef::new(
             session
-                .act(Run::fresh(Update {
-                    scope: None,
-                    ops: BoundedVec::new(vec![BankOp::InsertAccount {
+                .batch(worth_query_host::batch![bank_program::Account::insert(
+                    bank_program::NewAccount {
                         owner,
                         region: 4,
                         balance: 50,
                         note: 9,
                         tax: 42,
-                    }])?,
-                }))?
-                .executed()?
-                .0
+                    }
+                )])?
                 .into_iter()
                 .next()
                 .ok_or("missing account")?,
@@ -219,18 +198,16 @@ impl Enterprise {
         let keys = Arc::new(LocalKmsProvider::from_master_key([3; 32]));
         let kms = KmsScope::new("bank")?;
         let combination = BoundedString::<64>::new(COMBINATION)?;
-        let safe = session.act(Run::fresh(Seal {}))?.executed()?.0;
-        session
-            .write_secret::<Seal, _, _, _>(
-                safe,
-                Safe::COMBINATION,
-                Some(&combination),
-                None,
-                (&*keys, &kms),
-            )?
-            .executed()?;
+        let safe = session.act(Seal {})?;
+        session.write_secret::<Seal, _, _, _>(
+            safe,
+            Safe::COMBINATION,
+            Some(&combination),
+            None,
+            (&*keys, &kms),
+        )?;
         let mut routes = WorthHttpRouter::<Bank>::new();
-        routes.paced_query::<Board, Page>("/board", Pace::immediate())?;
+        routes.paced_query::<Board>("/board", Pace::immediate())?;
         sso.mount(&mut routes)?;
         mount_scim_routes(&mut routes, idp, SCIM)?;
         routes.secret::<Seal, _, _, _>(
@@ -264,15 +241,9 @@ impl Enterprise {
 
     /// A change every open stream of the board is sent.
     pub fn set_balance(&self, balance: i64) -> Test {
-        (self.bank.session(self.clerk)?)
-            .act(Run::fresh(Update {
-                scope: None,
-                ops: BoundedVec::new(vec![BankOp::SetBalance {
-                    account: self.account,
-                    balance,
-                }])?,
-            }))?
-            .executed()?;
+        (self.bank.session(self.clerk)?).batch(worth_query_host::batch![
+            bank_program::Account::edit(self.account).balance(balance)
+        ])?;
         Ok(())
     }
 

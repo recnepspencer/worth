@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[test]
 fn persisted_lines_match_the_lean_vector() {
@@ -142,11 +142,7 @@ fn an_unrelated_history_page_costs_the_same_for_one_or_fifty_children() {
     let measure = |count: u64, unrelated| {
         let (_home, s, subject) = world(&RamDisk::new(), clock());
         let batch = apply(&s, InspectOp::SeedBatch { count }).batches[0];
-        let line = s
-            .act(Run::fresh(RequestBatchMeasurement { batch }))
-            .and_then(Acted::executed)
-            .unwrap()
-            .0;
+        let line = s.act(RequestBatchMeasurement { batch }).unwrap();
         if unrelated {
             apply(
                 &s,

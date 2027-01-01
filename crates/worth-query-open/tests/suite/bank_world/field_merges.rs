@@ -6,10 +6,10 @@
 
 use std::collections::BTreeSet;
 use worth_query_ops::MergeDecision;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::{lowering::MergeLaw, BoundedString, Counter, EntityRef};
-use worth_query_host::{Session, Side, SnapshotRead, MAIN};
+use worth_query_host::{Session, Side, MAIN};
 
 use super::super::fixture::text;
 use super::program::{

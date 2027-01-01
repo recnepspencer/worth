@@ -4,7 +4,7 @@
 use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity,
 };
-use worth_query_host::{Draft, Error, Run, Session};
+use worth_query_host::{Draft, Error, Session};
 
 #[derive(WorthEntity)]
 #[worth(name = "inst.item")]
@@ -30,8 +30,8 @@ worth_program! {
 }
 
 fn rejected(session: &Session<App>) {
-    let _ = session.act(Run::fresh(Edit {}), |_d, _| Ok(()));
-    let _ = session.act(Run::fresh(Uninstalled {}));
+    let _ = session.act(Edit {}, |_d, _| Ok(()));
+    let _ = session.act(Uninstalled {});
 }
 
 fn main() {}

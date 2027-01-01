@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use worth_query_ops::OpsSessionExt;
 
-use worth_query_decl::lowering::{Declares, Query, WorthQuery};
+use worth_query_decl::lowering::{Declares, PageSpec, Query};
 use worth_query_host::{
     Aggregate, ChangeKind, Error, Frame, GroupDelta, LivePage, LiveStreamController, Pace, Session,
 };
@@ -63,7 +63,7 @@ pub enum Source<'a> {
 }
 
 impl Source<'_> {
-    fn live<Q: WorthQuery>(self, query: Q) -> LivePage<Moves, Q>
+    fn live<Q: PageSpec>(self, query: Q) -> LivePage<Moves, Q>
     where
         Moves: Declares<Query, Q>,
     {
@@ -94,7 +94,7 @@ impl Source<'_> {
 
 fn polled<Q>(held: &mut Held<Moves, Q>, woken: bool)
 where
-    Q: WorthQuery<From = Item>,
+    Q: PageSpec<From = Item>,
 {
     if woken {
         held.poll();
@@ -102,7 +102,7 @@ where
     }
 }
 
-fn page<Q: WorthQuery<From = Item> + 'static>(
+fn page<Q: PageSpec<From = Item> + 'static>(
     label: &'static str,
     kind: Kind,
     live: LivePage<Moves, Q>,

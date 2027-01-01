@@ -13,11 +13,10 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
-    WorthEntity, WorthIndex, WorthProjection, WorthQuery,
+    WorthEntity, WorthIndex,
 };
 use worth_query_host::{
-    Acted, Draft, Error, GrantTarget, Home, InstalledAction, Pace, Run, Session, Side,
-    SnapshotRead, MAIN,
+    Draft, Error, GrantTarget, Home, InstalledAction, Pace, Session, Side, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::QueryPlan;
@@ -40,8 +39,7 @@ pub struct Item {
 #[worth(name = "twin.links", from = Item, to = Item, cross_context)]
 pub struct Links;
 
-#[derive(WorthProjection)]
-#[worth(of = Item)]
+#[worth_query_decl::view(of = Item)]
 pub struct Ranked {
     pub rank: i64,
 }
@@ -50,7 +48,7 @@ pub struct Ranked {
 pub fn seed_scope(
     w: &mut Draft<'_, Twin, SeedScope>,
     scope: ScopeKey,
-) -> Result<Vec<EntityRef<Item>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Item>, 65536>, Error> {
     w.in_scope(scope);
     let rows = (0..14_i64)
         .map(|i| {
@@ -68,7 +66,7 @@ pub fn seed_scope(
             w.relate::<Links>(row, rows[(at + step) % rows.len()])?;
         }
     }
-    Ok(rows)
+    Ok(worth_query_decl::BoundedVec::new(rows)?)
 }
 
 #[worth_query_host::action(name = "twin.move_batch", writes(Item))]
@@ -125,22 +123,19 @@ pub struct Codes;
 #[worth(name = "twin.text", on = Item, bm25(body))]
 pub struct Text;
 
-#[derive(WorthQuery)]
-#[worth(name = "twin.in_codes", from = Item, public, order_by(rank = desc, weight), limit = 3)]
+#[worth_query_decl::listing(name = "twin.in_codes", from = Item, public, order_by(rank = desc, weight), limit = 3)]
 pub struct InCodes {
     #[worth(on = code, cmp = "in")]
     pub codes: Vec<i64>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "twin.from_code", from = Item, public, order_by(weight = desc), limit = 2)]
+#[worth_query_decl::listing(name = "twin.from_code", from = Item, public, order_by(weight = desc), limit = 2)]
 pub struct FromCode {
     #[worth(on = code, cmp = ">=")]
     pub least: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "twin.everything", from = Item, public, order_by(risk = desc, rank), limit = 3)]
+#[worth_query_decl::listing(name = "twin.everything", from = Item, public, order_by(risk = desc, rank), limit = 3)]
 pub struct Everything;
 
 worth_program! {
@@ -189,15 +184,13 @@ impl Rng {
     }
 }
 
-fn act<A>(who: &Session<Twin>, input: A) -> Result<A::Output, Error>
+fn act<A>(who: &Session<Twin>, input: A) -> Result<A::Made, Error>
 where
     Twin: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: InstalledAction<Twin, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    who.act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(value, _)| value)
+    who.act(input).map_err(worth_query_host::Error::from)
 }
 
 const WORDS: [&str; 4] = [
@@ -230,8 +223,8 @@ fn world() -> World {
         home,
         editor,
         reader,
-        rows,
-        hidden,
+        rows: rows.to_vec(),
+        hidden: hidden.to_vec(),
     }
 }
 

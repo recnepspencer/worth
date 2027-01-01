@@ -23,6 +23,28 @@ use crate::Error;
 // v2-guard: law-trait
 pub trait InstalledAction<P: ProgramScope>: WorthAction + WorthRow {
     /// Typed value returned when the action commits.
+    type Made: worth_query_decl::Made;
+    /// Optional canonical address declared by once_per.
+    fn once_per(&self) -> Result<Option<Vec<u8>>, Error> {
+        Ok(None)
+    }
+    /// Application or host refusal returned when the action declines to commit.
+    type Refusal: From<Error>;
+
+    /// Execute the action's declared writes inside `draft`, reading any
+    /// declared `with` resources from `resources`.
+    fn apply(
+        draft: &mut Draft<'_, P, Self>,
+        input: Self,
+        resources: &P::Resources,
+    ) -> Result<Self::Made, Self::Refusal>;
+}
+
+/// Platform actions that return credentials and cannot have a receipt.
+#[doc(hidden)]
+// v2-guard: law-trait
+pub trait EphemeralAction<P: ProgramScope>: WorthAction + WorthRow {
+    /// Typed value returned when the action commits.
     type Output: 'static;
     /// Application or host refusal returned when the action declines to commit.
     type Refusal: From<Error>;

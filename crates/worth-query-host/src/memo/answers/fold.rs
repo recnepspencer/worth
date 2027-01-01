@@ -13,10 +13,10 @@ use worth_query_decl::{
     EntityRef,
 };
 use worth_relational::{FieldSelection, FoldEvidence, RecordedRead, RelationFold};
-use worth_value::{RawBytes, Reduced, Value};
+use worth_value::{RawBytes, Value, Whole};
 
 use super::engine::{settled, Ended, Mode};
-use super::{Confined, MemoWriter, PinnedSnapshot};
+use super::{MemoWriter, ReadHead, Reads};
 use crate::home::{Asks, Call, Pinned, Question, Recipe, Recipes};
 use crate::read::JobContext;
 use crate::Error;
@@ -54,7 +54,7 @@ fn walk<F: WorthFold>(
     work: &Work,
     root: EntityId,
     mut node: impl FnMut(Question, Inputs<F>) -> Result<Arc<Value>, Ended>,
-) -> Result<Reduced<F::Summary>, Ended> {
+) -> Result<Whole<F::Summary>, Ended> {
     let decl = worth_query_settle::installed_fold::<F>(&pinned.core.program, false)
         .map_err(Error::from)?;
     let lowered = &pinned.core.lowered;
@@ -167,7 +167,7 @@ fn observe<F: WorthFold>(call: &Call<'_>, pinned: &Pinned) -> Result<(), Error> 
     Ok(())
 }
 
-impl<P, W: WorthProducer> Confined<'_, P, W> {
+impl<P, W: WorthProducer> Reads<'_, P, W> {
     /// The fold this recipe declares it reads, over what its reader may see
     /// below `root`. A hidden or absent root is undisclosed, and hidden
     /// lines and targets are treated as the fold's declared mode says. Holds
@@ -175,21 +175,38 @@ impl<P, W: WorthProducer> Confined<'_, P, W> {
     pub fn fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Demanded<W::Refusal>>
+    ) -> Result<Whole<F::Summary>, Demanded<W::Refusal>>
     where
         W: ReadsFold<F>,
     {
-        let call = self.inner.call;
-        let question = call.read(|| asked::<F>(ROOT, &root.id().to_le_bytes()))?;
-        let answers = call
-            .ask(Asks::Questions(vec![question]))
-            .map_err(Demanded::widen)?;
-        let missing = || Error::from(worth_relational::Error::Corrupt("fold answer"));
-        Ok(call.read(|| {
-            let value = answers.first().ok_or_else(missing)?;
-            Ok(decode_atomic(value)?)
-        })?)
+        ask_fold::<F>(self.inner.call, root).map_err(Demanded::widen)
     }
+}
+
+impl Reads<'_> {
+    /// Read an installed reader fold on the same snapshot as the cursor fields.
+    pub fn fold<F: WorthFold<Audience = ReaderFold>>(
+        &self,
+        root: EntityRef<FoldSubject<F>>,
+    ) -> super::Answer<Whole<F::Summary>> {
+        let pin = self.inner.snapshot.pinned()?;
+        worth_query_settle::installed_fold::<F>(&pin.core.program, false).map_err(Error::from)?;
+        Ok(ask_fold::<F>(self.inner.call, root).map_err(Error::from)?)
+    }
+}
+
+fn ask_fold<F: WorthFold<Audience = ReaderFold>>(
+    call: &Call<'_>,
+    root: EntityRef<FoldSubject<F>>,
+) -> Result<Whole<F::Summary>, Demanded> {
+    let question = call.read(|| asked::<F>(ROOT, &root.id().to_le_bytes()))?;
+    let answers = call.ask(Asks::Questions(vec![question]))?;
+    Ok(call.read(|| {
+        let value = answers
+            .first()
+            .ok_or(worth_relational::Error::Corrupt("fold answer"))?;
+        Ok(decode_atomic(value)?)
+    })?)
 }
 
 impl<P> MemoWriter<P> {
@@ -198,7 +215,7 @@ impl<P> MemoWriter<P> {
         &self,
         job: &JobContext<'_, P>,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {
@@ -207,7 +224,7 @@ impl<P> MemoWriter<P> {
     }
 }
 
-impl<P> PinnedSnapshot<P> {
+impl<P> ReadHead<P> {
     pub(crate) fn released_fold_inner<F: WorthFold<Audience = ReleasedFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
@@ -235,7 +252,7 @@ impl<P, S> JobContext<'_, P, S> {
     pub fn fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {
@@ -248,7 +265,7 @@ impl<P, S> JobContext<'_, P, S> {
         &self,
         root: EntityId,
         mode: Mode,
-    ) -> Result<Reduced<F::Summary>, Error> {
+    ) -> Result<Whole<F::Summary>, Error> {
         let pinned = &self.head.pinned;
         let work = self.work();
         let answer = settled(pinned, work, mode, |engine, at, left| {

@@ -9,7 +9,7 @@ use std::sync::{
     mpsc, Arc,
 };
 use worth_query_decl::Timestamp;
-use worth_query_host::{Acted, BranchId, CommitId, HistoryStep, Home, Run, Session, MAIN};
+use worth_query_host::{BranchId, CommitId, HistoryStep, Home, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::OpsSessionExt;
 
@@ -28,10 +28,10 @@ fn home_keeping(lines: usize) -> (Home<Vault>, Arc<Interleave>) {
 
 fn edit(writer: &Session<Vault>, amount: i64) -> CommitId {
     writer
-        .act(Run::fresh(InsertLedger { amount }))
-        .and_then(Acted::executed)
+        .observe_publication(|s| s.act(InsertLedger { amount }))
         .expect("edit")
         .1
+        .expect("new publication")
         .commit()
         .expect("new head")
 }

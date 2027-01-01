@@ -264,7 +264,7 @@ pub(in super::super) fn quoted(session: &Session<Desk>, quote: Quote) -> Test<En
     if session.pin()?.exists(row)? {
         return Ok(row);
     }
-    let acted = session.act(Run::fresh(FileQuote {
+    let acted = session.act(FileQuote {
         key,
         number: quote.number,
         wanted: quote.wanted,
@@ -272,8 +272,8 @@ pub(in super::super) fn quoted(session: &Session<Desk>, quote: Quote) -> Test<En
         first: quote.first,
         second: quote.second,
         sealed: quote.sealed,
-    }))?;
-    Ok(acted.executed()?.0)
+    })?;
+    Ok(acted)
 }
 
 /// A kind asked about a quote.
@@ -296,18 +296,16 @@ macro_rules! asks {
                 quote: EntityRef<Quote>,
                 options: JobOptions,
             ) -> Result<(EntityRef<Self::Answer>, JobId), Error> {
-                let (row_id, job) = session
-                    .act(Run::fresh(RequestJob {
+                let plan = session.plan(RequestJob {
                         quote,
                         kind: DeskJobKind::$kind,
                         authority: DeskAuthority::from_authority(options.authority)?,
                         timeout_secs: options.timeout.as_secs(),
                         timeout_nanos: options.timeout.subsec_nanos(),
                         max_attempts: options.max_attempts,
-                    }))?
-                    .executed()?
-                    .0;
-                let row = EntityRef::new(row_id).map_err(worth_query_host::Error::from)?;
+                    }).map_err(worth_query_host::Error::from)?;
+                let (row_id,job)=session.execute_checked(&plan,None,|_|Ok::<(),Error>(()))?;
+                let row = EntityRef::new(worth_query_decl::EntityId::from_le_bytes(row_id.0)).map_err(worth_query_host::Error::from)?;
                 Ok((row, job))
             }
         }
@@ -332,10 +330,7 @@ asks!(
 pub(in super::super) fn rendered(session: &Session<Desk>) -> Test<Vec<u32>> {
     let pin = session.pin()?;
     let mut pages = Vec::new();
-    for row in pin
-        .query_with(Renderings, worth_query_host::QueryOptions::All)?
-        .rows()
-    {
+    for row in pin.query_all(Renderings)?.rows() {
         match pin.standing(row.id()?)? {
             Some(Standing::Current { value, .. }) => pages.push(value),
             Some(Standing::Retired { historical, .. }) => pages.extend(historical),

@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_host::SnapshotRead;
+
 pub(super) struct World {
     pub(super) home: Home<Shipping>,
     pub(super) s: Session<Shipping>,
@@ -21,10 +21,7 @@ fn setup_mode(disk: &RamDisk, mode: u64) -> World {
 pub(super) fn start_with(home: Home<Shipping>, mode: u64) -> World {
     let who = principal(&home, "packer", OWNER);
     let s = home.session(who).unwrap();
-    let (out, _) = s
-        .act(Run::fresh(Ship::one(ShipOp::SeedWorld { mode })))
-        .and_then(Acted::executed)
-        .unwrap();
+    let out = s.act(Ship::one(ShipOp::SeedWorld { mode })).unwrap();
     let (owner, order, manifest) = (out.accounts[0], out.orders[0], out.manifests[0]);
     World {
         home,
@@ -49,11 +46,11 @@ pub(super) fn packages(s: &Session<Shipping>) -> Vec<EntityRef<Package>> {
 impl World {
     pub(super) fn mode(&self, mode: u64) -> Result<(), Error> {
         self.s
-            .act(Run::fresh(Ship::one(ShipOp::SetOrderMode {
+            .act(Ship::one(ShipOp::SetOrderMode {
                 order: self.order,
                 mode,
-            })))
-            .and_then(Acted::executed)
+            }))
+            .map_err(worth_query_host::Error::from)
             .map(drop)
     }
 }

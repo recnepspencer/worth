@@ -5,7 +5,7 @@ mod linked_withdrawals;
 
 use super::handoffs::PinsParcel;
 use super::*;
-use worth_query_host::{PinnedSnapshot, SnapshotRead};
+use worth_query_host::ReadHead;
 
 #[derive(WorthEntity)]
 #[worth(name = "storage.case", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]
@@ -23,8 +23,7 @@ pub struct TagsCase;
 #[worth(name = "storage.cases", entity = Case, role = Role, split(Side = Side))]
 pub struct CaseNames;
 
-#[derive(WorthQuery)]
-#[worth(name = "storage.all_cases", from = Case, public, order_by(key))]
+#[worth_query_decl::listing(name = "storage.all_cases", from = Case, public, order_by(key))]
 pub struct AllCases;
 
 #[derive(WorthProducer)]
@@ -103,7 +102,7 @@ fn open_cases() -> Home<Cases> {
 }
 
 /// The only case and the only parcel.
-fn ids(pin: &PinnedSnapshot<Cases>) -> (EntityRef<Case>, EntityRef<Parcel>) {
+fn ids(pin: &ReadHead<Cases>) -> (EntityRef<Case>, EntityRef<Parcel>) {
     let (cases, parcels) = (pin.query(AllCases).unwrap(), pin.query(Parcels).unwrap());
     let ([case], [parcel]) = (cases.rows(), parcels.rows()) else {
         panic!("one case and one parcel");
@@ -112,10 +111,7 @@ fn ids(pin: &PinnedSnapshot<Cases>) -> (EntityRef<Case>, EntityRef<Parcel>) {
 }
 
 /// Both by identity and key, and whether the warehouse tags each.
-fn held(
-    pin: &PinnedSnapshot<Cases>,
-    warehouse: EntityRef<Warehouse>,
-) -> [(EntityId, String, bool); 2] {
+fn held(pin: &ReadHead<Cases>, warehouse: EntityRef<Warehouse>) -> [(EntityId, String, bool); 2] {
     let (case, parcel) = ids(pin);
     let keys = [&pin.row(case).unwrap().key, &pin.row(parcel).unwrap().key];
     let [first, second] = keys.map(|key| key.to_string());
@@ -127,12 +123,8 @@ fn held(
 /// Two shelves, of which `full` holds a case.
 fn shelves(s: &Session<Cases>, full: usize) -> (EntityRef<Warehouse>, Vec<EntityRef<Shelf>>) {
     let warehouse = s
-        .act(Run::fresh(Arrange::one(ArrangeOp::InsertWarehouse {
-            revision: 0,
-        })))
-        .and_then(Acted::executed)
+        .act(Arrange::one(ArrangeOp::InsertWarehouse { revision: 0 }))
         .unwrap()
-        .0
         .warehouses[0];
     let ops = (0..2)
         .map(|number| {
@@ -146,14 +138,12 @@ fn shelves(s: &Session<Cases>, full: usize) -> (EntityRef<Warehouse>, Vec<Entity
         })
         .collect();
     let shelves = s
-        .act(Run::fresh(Arrange {
+        .act(Arrange {
             ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
         .shelves;
-    (warehouse, shelves)
+    (warehouse, shelves.to_vec())
 }
 
 #[test]
@@ -206,14 +196,13 @@ fn check_restored_cases(open: impl Fn() -> Home<Cases>) {
             let (warehouse, shelves) = shelves(&s, from);
             let (case, parcel) = ids(&s.pin().unwrap());
             if before {
-                s.act(Run::fresh(Tag {
+                s.act(Tag {
                     op: TagOp::TagBoth {
                         warehouse,
                         case,
                         parcel,
                     },
-                }))
-                .and_then(Acted::executed)
+                })
                 .unwrap();
             }
             let gesture = s.begin_gesture().unwrap();
@@ -228,24 +217,20 @@ fn check_restored_cases(open: impl Fn() -> Home<Cases>) {
                         parcels: text(plan),
                     }
                 };
-                gesture
-                    .act(Run::fresh(Arrange::one(op)))
-                    .and_then(Acted::executed)
-                    .unwrap();
+                gesture.act(Arrange::one(op)).unwrap();
             }
             let drafted = gesture.pin().unwrap();
             let (restored, inside) = ids(&drafted);
             assert_eq!((restored, inside), (case, parcel));
             if after {
                 gesture
-                    .act(Run::fresh(Tag {
+                    .act(Tag {
                         op: TagOp::TagBoth {
                             warehouse,
                             case,
                             parcel,
                         },
-                    }))
-                    .and_then(Acted::executed)
+                    })
                     .unwrap();
             }
             let drafted = held(&gesture.pin().unwrap(), warehouse);
@@ -275,14 +260,11 @@ fn a_preview_shows_the_pin_that_keeps_a_parcel_inside_its_case() {
                 parcels: text(""),
             },
         };
-        s.act(Run::fresh(Arrange::one(op)))
-            .and_then(Acted::executed)
-            .unwrap();
+        s.act(Arrange::one(op)).unwrap();
         s.branches().switch(MAIN).unwrap();
-        s.act(Run::fresh(Tag {
+        s.act(Tag {
             op: TagOp::PinParcel { warehouse, parcel },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
         let preview = s
             .branches()

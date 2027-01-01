@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use worth_query_decl::Ability;
-use worth_query_host::{Acted, GrantTarget, Run, SnapshotRead, MAIN};
+use worth_query_host::{GrantTarget, MAIN};
 use worth_query_open::RamDisk;
 
 use super::super::governed_home::{
@@ -47,9 +47,8 @@ fn preview(hiding: bool) -> (usize, String) {
         GrantTarget::Branch(MAIN),
     );
     let author = home.session(admin).expect("a session opens");
-    let ((public, sealed), _) = author
-        .act(Run::fresh(SeedHiddenConflict { hiding }))
-        .and_then(Acted::executed)
+    let (public, sealed) = author
+        .act(SeedHiddenConflict { hiding })
         .expect("the history lands");
     let review = author.branches().create("review").expect("forks");
     administer(&home, admin, review);
@@ -62,13 +61,11 @@ fn preview(hiding: bool) -> (usize, String) {
     );
     for (branch, amount) in [(MAIN, 2), (review, 3)] {
         author.branches().switch(branch).expect("switches");
-        let edit = author
-            .act(Run::fresh(EditHiddenConflict {
-                public: (branch == MAIN).then_some(public),
-                sealed,
-                amount,
-            }))
-            .and_then(Acted::executed);
+        let edit = author.act(EditHiddenConflict {
+            public: (branch == MAIN).then_some(public),
+            sealed,
+            amount,
+        });
         edit.expect("the edit lands");
     }
     use worth_query_ops::OpsReadExt;

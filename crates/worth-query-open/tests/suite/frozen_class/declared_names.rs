@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[test]
 fn persistent_names_cannot_change_while_a_class_is_frozen() {
@@ -8,14 +8,12 @@ fn persistent_names_cannot_change_while_a_class_is_frozen() {
     let a = create(&s).unwrap();
     let b = create(&s).unwrap();
     let c = create(&s).unwrap();
-    let (named, _parent, unnamed) = act(
-        &s,
-        SetupNames {
+    let (named, _parent, unnamed) = s
+        .act_ephemeral(SetupNames {
             note: a.note,
             section: a.section,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     state(&s, a.item, ItemState::Released);
     let before = s.pin().unwrap().commit();
     frozen(
@@ -86,14 +84,12 @@ fn declared_names_stay_on_their_table_and_keep_their_identity_across_branch_abso
     let s = home.session(principal(&home, "editor", OWNER)).unwrap();
     let a = create(&s).unwrap();
     let b = create(&s).unwrap();
-    let (first, _second) = act(
-        &s,
-        NameTwoNotes {
+    let (first, _second) = s
+        .act_ephemeral(NameTwoNotes {
             first_note: a.note,
             second_note: b.note,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let pick = s.pin().unwrap().named::<Notes>(a.note).unwrap();
     let refusal = act(
         &s,

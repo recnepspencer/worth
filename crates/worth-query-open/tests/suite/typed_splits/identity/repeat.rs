@@ -1,6 +1,6 @@
 //! A losing split can change again after its first merge became a base.
 
-use worth_query_host::{NameSelection, PinnedSnapshot, ResolvedName, Side, SnapshotRead, MAIN};
+use worth_query_host::{NameSelection, ReadHead, ResolvedName, Side, MAIN};
 use worth_query_open::RamDisk;
 use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
@@ -24,18 +24,16 @@ fn repeat(side: Side) -> Vec<u8> {
     let fork = branches.create("alternate").unwrap();
     let local = split(&s, parent, a, b, false);
     branches.switch(fork).unwrap();
-    let (incoming, c, d) = run(
-        &s,
-        SplitInsertPair {
+    let (incoming, c, d) = s
+        .act_ephemeral(SplitInsertPair {
             parent: parent.id(),
             role: Role::End as u16,
             left_area: 7,
             left_index: 8,
             right_area: 13,
             right_index: 9,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     branches.switch(MAIN).unwrap();
     let initial = branches
         .review(worth_query_host::ReviewTarget::Merge(fork))
@@ -91,7 +89,7 @@ fn repeat(side: Side) -> Vec<u8> {
         .unwrap()
         .land(choice.clone_merge().unwrap(), None)
         .unwrap();
-    let inspect = |pin: &PinnedSnapshot<Lots>| {
+    let inspect = |pin: &ReadHead<Lots>| {
         let rows = [a, b, c, d, e, f];
         let ResolvedName::Plural(all) = pin
             .resolve_name(parent, NameSelection::AllDescendants)
@@ -148,18 +146,16 @@ fn reverting_a_nested_split_disputes_the_nearest_shared_parent() {
     let home = open(&RamDisk::new());
     let (s, outer, [_, p, sibling]) = setup(&home);
     let pair = split(&s, outer, p, sibling, false);
-    let [a, b, c, d, e, f, x, y] = run(&s, InsertEight { area: 1 }).unwrap();
-    let grandchild = run(
-        &s,
-        NestedGrandchild {
+    let [a, b, c, d, e, f, x, y] = s.act_ephemeral(InsertEight { area: 1 }).unwrap();
+    let grandchild = s
+        .act_ephemeral(NestedGrandchild {
             parent: pair[0].id(),
             a,
             b,
             c,
             d_row: d,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let original = s.pin().unwrap().commit();
     let branches = s.branches();
     let fork = branches.create("keep").unwrap();

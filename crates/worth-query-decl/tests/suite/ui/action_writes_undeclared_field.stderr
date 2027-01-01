@@ -6,29 +6,25 @@ warning: unused imports: `WorthAction` and `WorthEntity`
   |
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
-error[E0277]: action `Relabel` does not declare that it writes field 2 of `Account`
+error[E0277]: action `Relabel` does not declare that it writes field AccountFieldLIMIT of `Account`
   --> tests/suite/ui/action_writes_undeclared_field.rs:22:14
    |
 22 |     writes::<Relabel, _, _, _>(Account::LIMIT);
    |              ^^^^^^^ this field write is outside the action's declaration
    |
-help: the trait `WritesField<Account, 2>` is not implemented for `Relabel`
+help: the trait `WritesField<Account, AccountFieldLIMIT>` is not implemented for `Relabel`
   --> tests/suite/ui/action_writes_undeclared_field.rs:14:1
    |
 14 | pub struct Relabel {}
    | ^^^^^^^^^^^^^^^^^^
    = note: add the field (`Entity::FIELD`) or the whole entity to the action's `#[worth(writes(..))]`
-help: `Relabel` implements trait `WritesField<E, F>`
-  --> tests/suite/ui/action_writes_undeclared_field.rs:12:10
+help: the trait `WritesField<E, F>` is implemented for `Transition`
+  --> src/decl/action.rs
    |
-12 | #[derive(WorthAction)]
-   |          ^^^^^^^^^^^
-   |          |
-   |          `WritesField<Account, 0>`
-   |          `WritesField<Account, 1>`
+   | impl<E: ?Sized, F> WritesField<E, F> for Transition {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: required by a bound in `writes`
   --> tests/suite/ui/action_writes_undeclared_field.rs:17:14
    |
-17 | fn writes<A: WritesField<E, F>, E, T, const F: u16>(_field: FieldRef<E, T, F>) {}
+17 | fn writes<A: WritesField<E, F>, E, T, F>(_field: FieldRef<E, T, F>) {}
    |              ^^^^^^^^^^^^^^^^^ required by this bound in `writes`
-   = note: this error originates in the derive macro `WorthAction` (in Nightly builds, run with -Z macro-backtrace for more info)

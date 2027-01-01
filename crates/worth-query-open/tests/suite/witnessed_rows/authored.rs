@@ -6,8 +6,8 @@ use super::*;
 use crate::suite::fixture::Ordinal;
 use crate::suite::fixture::{Drawing, Held, Seen, EDITOR, OWNER, VIEWER};
 use std::io::Read;
-use worth_query_decl::{BlobField, WorthQuery};
-use worth_query_host::{Pace, RowChange, SnapshotRead};
+use worth_query_decl::BlobField;
+use worth_query_host::{Pace, RowChange};
 
 #[derive(WorthEntity)]
 #[worth(name = "yard.chunk", witnessed)]
@@ -16,8 +16,7 @@ pub struct Chunk {
     pub data: Option<BlobField<Drawing>>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "yard.chunks", from = Chunk, public, order_by(gap))]
+#[worth_query_decl::listing(name = "yard.chunks", from = Chunk, public, order_by(gap))]
 pub struct Chunks;
 
 fn user(w: &World, name: &str, case: &[Ability], supplier: &[Ability]) -> Session<Yard> {
@@ -53,7 +52,7 @@ fn publish(w: &World, writer: &Session<Yard>, gap: u64) -> Result<EntityRef<Chun
     .unwrap();
     let [case, supplier, _] = w.parts;
     writer
-        .act(Run::fresh(EditAs {
+        .act(EditAs {
             subject: case,
             ops: worth_query_decl::BoundedVec::new(vec![YardOp::InsertWitnessedChunkWithBlob {
                 key: worth_query_decl::InlineBytes::new(b"field").unwrap(),
@@ -62,12 +61,12 @@ fn publish(w: &World, writer: &Session<Yard>, gap: u64) -> Result<EntityRef<Chun
                 blob,
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
-        .map(|(out, _)| out.chunks[0])
+        })
+        .map_err(worth_query_host::Error::from)
+        .map(|out| out.chunks[0])
 }
 
-fn bytes(pin: &PinnedSnapshot<Yard>, id: EntityRef<Chunk>) -> Result<Vec<u8>, Error> {
+fn bytes(pin: &ReadHead<Yard>, id: EntityRef<Chunk>) -> Result<Vec<u8>, Error> {
     let mut result = Vec::new();
     pin.open_blob(id, Chunk::DATA)?
         .unwrap()
@@ -152,19 +151,19 @@ fn writes_require_the_subject_and_reading_each_contributor() {
     }
     let case = w.parts[0];
     let act = |subject, id| {
-        w.author.act(Run::fresh(EditAs {
+        w.author.act(EditAs {
             subject,
             ops: worth_query_decl::BoundedVec::new(vec![YardOp::DeleteChunk { chunk: id }])
                 .unwrap(),
-        }))
+        })
     };
     assert!(w
         .author
-        .act(Run::fresh(EditAs {
+        .act(EditAs {
             subject: case,
             ops: worth_query_decl::BoundedVec::new(vec![YardOp::InsertUnwitnessedChunk { gap: 7 }])
                 .unwrap(),
-        }))
+        })
         .is_err());
     let id = publish(&w, &w.author, 7).unwrap();
     assert!(act(w.parts[1], id).is_err());

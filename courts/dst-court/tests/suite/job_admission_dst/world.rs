@@ -13,11 +13,10 @@ use worth_jobs::{
 };
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, BranchProtection, EntityId, EntityRef,
-    EvidenceRef, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthEntity, WorthQuery,
+    EvidenceRef, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthEntity,
 };
 use worth_query_host::{
-    BranchId, Confined, Grant, GrantTarget, Home, HomeId, KmsScope, Run, SnapshotRead, Standing,
-    MAIN,
+    BranchId, Grant, GrantTarget, Home, HomeId, KmsScope, Reads, Standing, MAIN,
 };
 use worth_query_open::{
     CursorKey, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia,
@@ -159,15 +158,21 @@ impl World {
         let clerk = self.people.clerk;
         let session = self.live().home.session(clerk).expect("a session");
         session.branches().switch(branch).expect("origin");
-        let quoted = session.act(Run::fresh(InsertQuote { number }));
-        let quote = quoted.expect("a quote").executed().expect("committed").0;
-        let acted = session.act(Run::fresh(RequestRender {
-            quote,
-            agent_bytes: agent.to_le_bytes(),
-            delegated,
-            staged,
-        }));
-        let id = acted.expect("a dispatch").executed().expect("committed").0;
+        let quoted = session.act(InsertQuote { number });
+        let quote = quoted.expect("a quote");
+        let acted = session.execute_checked(
+            &session
+                .plan(RequestRender {
+                    quote,
+                    agent_bytes: agent.to_le_bytes(),
+                    delegated,
+                    staged,
+                })
+                .expect("plan render request"),
+            None,
+            |_| Ok::<(), worth_jobs::Error>(()),
+        );
+        let id = acted.expect("a dispatch");
         self.jobs.push(Job {
             id,
             kind,
@@ -195,8 +200,8 @@ impl World {
         session.branches().switch(origin).expect("origin");
         let there = number + 100;
         for number in [there, if back { number } else { there + 1 }] {
-            let edited = session.act(Run::fresh(SetQuoteNumber { quote, number }));
-            edited.expect("an edit").executed().expect("committed");
+            let edited = session.act(SetQuoteNumber { quote, number });
+            edited.expect("an edit");
         }
         self.jobs[i].edited = true;
     }
@@ -277,10 +282,7 @@ impl World {
         let session = self.live().home.session(reader).expect("a session");
         session.branches().switch(branch).expect("the branch");
         let pin = session.pin().expect("a pin");
-        let rows = pin
-            .query_with(Renderings, worth_query_host::QueryOptions::All)
-            .expect("rows")
-            .into_rows();
+        let rows = pin.query_all(Renderings).expect("rows").into_rows();
         let landed = rows.iter().filter_map(|row| {
             let row = row.id().expect("a rendering");
             match pin.standing(row).expect("its standing").expect("a row") {

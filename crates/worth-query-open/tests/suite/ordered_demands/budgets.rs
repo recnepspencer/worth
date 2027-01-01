@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use worth_query_host::{ChargedBytes, Confined, Demanded, Error, Work};
+use worth_query_host::{ChargedBytes, Demanded, Error, Reads, Work};
 
 use super::program::{
     brought, each, job, report, request, rigged, saved, summed, Assembly, Fan, Gauge, Measure, Said,
@@ -19,7 +19,7 @@ pub(super) fn metered(work: &Work, units: u64) -> Result<u64, Error> {
 
 /// Charges `units` in the request of the recipe `c` answers for.
 pub(super) fn charged<W: worth_query_decl::lowering::WorthProducer>(
-    c: &Confined<'_, Assembly, W>,
+    c: &Reads<'_, Assembly, W>,
     units: u64,
 ) -> Result<u64, Demanded<W::Refusal>> {
     c.with_work(|_, work| Ok(metered(work, units)?))
@@ -40,7 +40,7 @@ fn await_sibling(flag: &AtomicBool) {
 fn family(
     count: usize,
     batch: bool,
-) -> impl Fn(&Confined<'_, Assembly, Measure>, &Gauge) -> Said + Send + Sync {
+) -> impl Fn(&Reads<'_, Assembly, Measure>, &Gauge) -> Said + Send + Sync {
     let first = Arc::new(AtomicBool::new(false));
     move |c, gauge| {
         let Gauge::Key(key) = gauge else {
@@ -97,7 +97,7 @@ fn a_run_ahead_that_did_not_count_leaves_no_grandchild_to_find_for_free() {
 fn a_question_repeated_after_a_refused_batch_pays_for_what_ran_ahead_of_it() {
     let spent = |count| {
         let ahead = AtomicBool::new(false);
-        let measure = move |c: &Confined<'_, Assembly, Measure>, gauge: &Gauge| match gauge {
+        let measure = move |c: &Reads<'_, Assembly, Measure>, gauge: &Gauge| match gauge {
             Gauge::Key(1) => {
                 if count > 0 {
                     await_sibling(&ahead);
@@ -157,7 +157,7 @@ fn an_answer_over_a_scopes_spent_budget_is_not_kept() {
     for count in [0, 2] {
         for by in [Handler::Parent, Handler::Child] {
             // The key is what the scope may spend on five units.
-            let measure = move |c: &Confined<'_, Assembly, Measure>, gauge: &Gauge| {
+            let measure = move |c: &Reads<'_, Assembly, Measure>, gauge: &Gauge| {
                 let Gauge::Key(ceiling) = gauge else {
                     panic!("{gauge:?}")
                 };
@@ -209,7 +209,7 @@ fn an_answer_over_a_scopes_spent_budget_is_not_kept() {
 
 #[test]
 fn an_answer_over_the_requests_spent_budget_is_not_kept_for_the_next() {
-    let measure = |c: &Confined<'_, Assembly, Measure>, _: &Gauge| charged(c, 5);
+    let measure = |c: &Reads<'_, Assembly, Measure>, _: &Gauge| charged(c, 5);
     let (_home, s) = rigged(0, measure, |c, fan| Ok(brought(c, fan).unwrap_or(0)));
     let ask = |units| job(&s, units).run(|ctx| report(ctx, &Fan::keys([1])));
     let stop = Some(worth_query_host::Interruption::BudgetExceeded);

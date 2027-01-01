@@ -4,9 +4,7 @@
 //! single-use step-up it demands stays unspent until a commit spends it.
 
 use worth_query_decl::{Ability, BranchProtection};
-use worth_query_host::{
-    action_intent, Acted, Error, GrantTarget, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Error, GrantTarget, Session, MAIN};
 
 use super::super::fixture::{
     entrant, grant, guarded_home, issuer, principal, Invoice, EDITED_ELSEWHERE, EDITOR, OWNER,
@@ -140,33 +138,28 @@ fn a_preview_hides_and_withholds_exactly_what_the_committed_head_does() {
 fn a_preview_demands_a_single_use_step_up_without_spending_it() {
     let home = guarded_home();
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let (bolt, _) = editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let bolt = editor
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("bolt"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
-    let intent = action_intent::<Invoice>(bolt.id());
+    let plan = editor
+        .plan(Invoice {
+            part: bolt,
+            set_x: Some(2),
+            set_cost: None,
+        })
+        .unwrap();
+    let intent = plan.intent();
     let target = [GrantTarget::Entity(bolt.id())];
     let once = issuer()
         .issue(&7, editor.principal(), intent, target)
         .unwrap();
-    let previewed = |proof| {
-        let run = worth_query_host::Run::fresh(Invoice {
-            part: bolt,
-            set_x: Some(2),
-            set_cost: None,
-        });
-        let run = if let Some(proof) = proof {
-            run.with_proof(proof)
-        } else {
-            run
-        };
-        editor.preview(run, |(), snapshot| Ok(snapshot.view(bolt)?.x))
-    };
+    let previewed =
+        |proof| editor.preview_plan(&plan, proof, |(), snapshot| Ok(snapshot.view(bolt)?.x));
     let missing = previewed(None);
     assert!(
         matches!(missing, Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired),
@@ -176,15 +169,16 @@ fn a_preview_demands_a_single_use_step_up_without_spending_it() {
     assert_eq!(previewed(Some(&once)).unwrap(), 2);
     assert_eq!(editor.pin().unwrap().view(bolt).unwrap().x, 1);
     editor
-        .act(
-            Run::fresh(Invoice {
-                part: bolt,
-                set_x: Some(2),
-                set_cost: None,
-            })
-            .with_proof(&once),
+        .execute(
+            &editor
+                .plan(Invoice {
+                    part: bolt,
+                    set_x: Some(2),
+                    set_cost: None,
+                })
+                .unwrap(),
+            Some(&once),
         )
-        .and_then(Acted::executed)
         .unwrap();
     let spent = previewed(Some(&once));
     assert!(

@@ -20,6 +20,7 @@ function writer(identity: string): ActionAdapter {
 }
 
 async function run() {
+  if (live_flags.ssePath !== '/flags') throw Error('SSE path');
   const request = adapter('verified');
   const page = await get_owners(request);
   if (!page.ok || page.next_cursor !== null || page.value.length !== 1 || !/^".+"$/.test(page.etag)) throw Error('page');
@@ -44,15 +45,13 @@ async function run() {
   const flag = {enabled: true, revision: 4294967295};
   const options = {idempotencyKey: 'flag', ifMatch: hidden.etag};
   const result = await post_flags(write, flag, options);
-  if (!result.ok || result.outcome !== 'Executed' || !result.value.applied ||
+  if (!result.ok || result.outcome !== 'Executed' ||
       result.value.revision !== flag.revision) throw Error('execution');
   const current = await get_flags(request);
   if (!current.ok || current.value[0].fields.class !== true) throw Error('not committed');
   const replay = await post_flags(write, flag, options);
-  if (!replay.ok || replay.outcome !== 'Replayed' || replay.route !== '/flags' ||
-      !replay.committed) throw Error('replay');
-  // @ts-expect-error a replay has no result payload
-  if (replay.value !== undefined) throw Error('unexpected payload');
+  if (!replay.ok || replay.outcome !== result.outcome ||
+      JSON.stringify(replay.value) !== JSON.stringify(result.value)) throw Error('replay');
   const conflict = await post_flags(write, {...flag, enabled: false}, options);
   if (conflict.ok || conflict.error !== 'problem' || conflict.problem.status !== 409 ||
       conflict.problem.code !== 'KEY_CONFLICT') throw Error('conflict');
@@ -60,7 +59,7 @@ async function run() {
   if (stale.ok || stale.error !== 'problem' || stale.problem.status !== 412) throw Error('stale');
   const refused = await post_flags(writer('unknown'), flag);
   if (refused.ok || refused.error !== 'problem' || refused.problem.status !== 401) throw Error('auth');
-  for (const body of ['{', '{"outcome":"Executed","result":{"applied":true,"revision":-1}}',
+  for (const body of ['{', '{"outcome":"Executed","result":{"revision":-1}}',
                       '{"outcome":"Replayed","committed":true,"route":"/other"}']) {
     const bad = await post_flags(async () => ({status: 200, body}), flag);
     if (bad.ok || bad.error !== 'decode') throw Error('action decode');
@@ -82,7 +81,7 @@ async function media() {
   };
   const missing = await media_file.download(send);
   if (missing.ok || missing.error !== 'problem' || missing.problem.status !== 404 ||
-      missing.problem.code !== 'NOT_FOUND') throw Error('missing');
+      missing.problem.code !== 'NOT_AVAILABLE') throw Error('missing');
   const answer = live_flags.decode(JSON.stringify({Answer: missing.problem}));
   if (answer.ok || answer.error !== 'problem' || answer.problem.status !== 404) throw Error('answer');
   const bytes = Uint8Array.of(0, 255, 13, 10, 128);

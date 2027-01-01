@@ -1,7 +1,7 @@
 //! Compare whole HTTP answers, including status, headers and encoded id.
 use super::bank::{
-    open, request, step, Auth, Bank, Customer, CustomerKey, DepositCustomer, Json,
-    SeedHiddenCustomers, Test, HIDDEN, MAIN_SCOPE,
+    open, request, step, Auth, Bank, Customer, CustomerKey, DepositCustomer, SeedHiddenCustomers,
+    Test, HIDDEN, MAIN_SCOPE,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
@@ -9,7 +9,7 @@ use worth_query_decl::lowering::WorthGate;
 use worth_query_decl::{
     BoundedString, BoundedVec, BranchProtection, EntityRef, Landing, Scope, ScopeRows, Violation,
 };
-use worth_query_host::{Run, SnapshotRead, MAIN};
+use worth_query_host::MAIN;
 
 pub struct Number<const EARLY: bool>;
 
@@ -68,17 +68,13 @@ fn reply(count: usize, number: i64) -> Test<Vec<u8>> {
     }
     assert_eq!(keys.len(), count);
     if count > 0 {
-        world
-            .home
-            .session(world.teller)?
-            .act(Run::fresh(SeedHiddenCustomers {
-                keys: BoundedVec::new(keys)?,
-            }))?
-            .executed()?;
+        world.home.session(world.teller)?.act(SeedHiddenCustomers {
+            keys: BoundedVec::new(keys)?,
+        })?;
     }
     g.protect(MAIN, policy)?;
     let mut routes = WorthHttpRouter::<Bank>::new();
-    routes.action::<DepositCustomer, Json>("/number")?;
+    routes.action::<DepositCustomer>("/number")?;
     let server = WorthHttpServer::new(world.home.clone(), routes, Auth, HttpLimits::default())?;
     let mut reactor = server.reactor()?;
     let id = reactor.connect(None)?;
@@ -89,7 +85,7 @@ fn reply(count: usize, number: i64) -> Test<Vec<u8>> {
             "POST",
             "/number",
             "Idempotency-Key: number\r\n",
-            &number.to_string(),
+            &serde_json::json!({"amount":number}).to_string(),
         ),
     )?;
     assert!(!world.home.session(world.teller)?.pin()?.exists(vis)?);
@@ -124,7 +120,12 @@ fn hidden_only_is_the_uniform_read_denial() -> Test {
     let missing = step(
         &mut reactor,
         id,
-        &request("POST", "/refuse", "Idempotency-Key: denied\r\n", "0"),
+        &request(
+            "POST",
+            "/refuse",
+            "Idempotency-Key: denied\r\n",
+            r#"{"amount":0}"#,
+        ),
     )?;
     assert!(missing.starts_with(b"HTTP/1.1 404 "));
     for count in [1, 5] {

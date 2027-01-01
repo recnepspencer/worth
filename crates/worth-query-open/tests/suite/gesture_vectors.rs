@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_query_decl::{Ability, EntityId};
 use worth_query_host::{
-    Acted, BranchId, CommitId, DurabilityPolicy, Error, ForkGrantCeiling, Grant, GrantTarget, Home,
-    Run, Session, MAIN,
+    BranchId, CommitId, DurabilityPolicy, Error, ForkGrantCeiling, Grant, GrantTarget, Home,
+    Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 
@@ -162,9 +162,7 @@ impl World {
             }
             2 => {
                 let session = self.on(b)?;
-                session
-                    .act(Run::fresh(insert_op()))
-                    .and_then(Acted::executed)?;
+                session.act(insert_op())?;
             }
             3 => self.on(0)?.branches().delete(&name(b))?,
             4 => {
@@ -178,9 +176,7 @@ impl World {
             }
             5 => {
                 let gesture = &self.gestures[&b];
-                gesture
-                    .act(Run::fresh(insert_op()))
-                    .and_then(Acted::executed)?;
+                gesture.act(insert_op())?;
             }
             6 => drop(self.gestures.remove(&b).unwrap().adopt(None)?),
             7 => self.gestures.remove(&b).unwrap().cancel()?,
@@ -188,10 +184,12 @@ impl World {
             DISPATCH => {
                 let (_, committed) = self
                     .on(b)?
-                    .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
-                        operation: u64::try_from(at).unwrap(),
-                    })))
-                    .and_then(Acted::executed)?;
+                    .observe_publication(|session| {
+                        session.act(SendEffect::one(OpsNotifyOp::SendOpsEffect {
+                            operation: u64::try_from(at).unwrap(),
+                        }))
+                    })
+                    .map(|(made, receipt)| (made, receipt.unwrap()))?;
                 self.sent.extend(committed.effects());
             }
             other => panic!("the model has no step {other}"),

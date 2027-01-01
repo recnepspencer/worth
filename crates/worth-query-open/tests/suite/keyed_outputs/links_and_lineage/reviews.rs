@@ -1,7 +1,7 @@
 //! A hidden account and manifest cannot change what a reviewer sees.
 use super::*;
 use worth_query_decl::lowering::WorthRow;
-use worth_query_host::{BranchId, EdgeChange, RowChange, SnapshotRead};
+use worth_query_host::{BranchId, EdgeChange, RowChange};
 use worth_query_ops::OpsReadExt;
 
 fn candidate_diffs(
@@ -101,10 +101,9 @@ fn a_hidden_target_reservation_does_not_reveal_a_blocked_retraction() {
                 package: id,
             });
         }
-        w.s.act(Run::fresh(Ship {
+        w.s.act(Ship {
             ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
         manifest_hidden(&w, b, true);
     }
@@ -126,10 +125,9 @@ fn a_hidden_source_reservation_does_not_reveal_an_absent_package() {
                 package: id,
             });
         }
-        w.s.act(Run::fresh(Ship {
+        w.s.act(Ship {
             ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
         w.s.branches().switch(MAIN).unwrap();
         w.mode(0).unwrap();
@@ -147,11 +145,10 @@ fn a_hidden_duplicate_endpoint_is_private_until_admission() {
             w.mode(1).unwrap();
             let id = packages(&w.s)[0];
             if side == b || duplicate {
-                w.s.act(Run::fresh(Ship::one(ShipOp::RelateReserved {
+                w.s.act(Ship::one(ShipOp::RelateReserved {
                     manifest: w.manifest,
                     package: id,
-                })))
-                .and_then(Acted::executed)
+                }))
                 .unwrap();
             }
         }
@@ -206,7 +203,7 @@ fn restoring_a_manifest_does_not_reinstate_a_hidden_reservation() {
     let w = setup(&RamDisk::new());
     let id = packages(&w.s)[0];
     let b = w.fork();
-    w.s.act(Run::fresh(Ship {
+    w.s.act(Ship {
         ops: worth_query_decl::BoundedVec::new(vec![
             ShipOp::SetManifestRevision {
                 manifest: w.manifest,
@@ -218,14 +215,12 @@ fn restoring_a_manifest_does_not_reinstate_a_hidden_reservation() {
             },
         ])
         .unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     w.s.branches().switch(MAIN).unwrap();
-    w.s.act(Run::fresh(Ship::one(ShipOp::DeleteManifest {
+    w.s.act(Ship::one(ShipOp::DeleteManifest {
         manifest: w.manifest,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     w.mode(0).unwrap();
     deny(&w, b"account", GrantTarget::Entity(w.owner.id()));
@@ -287,11 +282,10 @@ fn reservation_preview(
         GrantTarget::Scope(scope),
     );
     let relocate = |to: worth_query_decl::ScopeKey| {
-        w.s.act(Run::fresh(Ship::one(ShipOp::MoveAccountScope {
+        w.s.act(Ship::one(ShipOp::MoveAccountScope {
             account: w.owner,
             scope: (to).get(),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     };
     relocate(scope);
@@ -341,11 +335,10 @@ fn a_visible_source_birth_cannot_reveal_the_moved_targets_name() {
             OWNER,
             GrantTarget::Scope(scope),
         );
-        w.s.act(Run::fresh(Ship::one(ShipOp::MoveAccountScope {
+        w.s.act(Ship::one(ShipOp::MoveAccountScope {
             account: w.owner,
             scope: (scope).get(),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
         deny(&w, b"moved", GrantTarget::Scope(scope));
         assert!(!w.s.pin().unwrap().exists(target).unwrap());
@@ -387,11 +380,10 @@ fn split_preview(
         GrantTarget::Scope(scope),
     );
     let relocate = |to: worth_query_decl::ScopeKey| {
-        w.s.act(Run::fresh(Ship::one(ShipOp::MoveAccountScope {
+        w.s.act(Ship::one(ShipOp::MoveAccountScope {
             account: w.owner,
             scope: (to).get(),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     };
     relocate(scope);
@@ -433,7 +425,7 @@ fn shared_birth_preview(
         GrantTarget::Scope(scope),
     );
     let b = w.fork();
-    w.s.act(Run::fresh(Ship {
+    w.s.act(Ship {
         ops: worth_query_decl::BoundedVec::new(vec![
             ShipOp::SetOrderPrice {
                 order: w.order,
@@ -445,17 +437,15 @@ fn shared_birth_preview(
             },
         ])
         .unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     w.s.branches().switch(MAIN).unwrap();
-    w.s.act(Run::fresh(Ship::one(ShipOp::SeedScopedOrder {
+    w.s.act(Ship::one(ShipOp::SeedScopedOrder {
         scope: scope.get(),
         code: 2,
         mode: u64::from(hidden_live),
         price: 56,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     deny(&w, b"hidden owner", GrantTarget::Scope(scope));
     let review =

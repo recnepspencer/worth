@@ -19,8 +19,8 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
     let home = open();
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
-    let (out, _) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let out = s
+        .act(Edit::ops(vec![
             TimetableOp::InsertTrack {
                 scope: None,
                 calendar: 1,
@@ -28,8 +28,7 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
             },
             marker_on_op(0, 20, 0.1),
             booking_on_op(0, 7, 8, 15, 0.1),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let left = out.bookings[1];
     assert_eq!(answer(&s), [7, 0, 7]);
@@ -40,11 +39,10 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
     let gesture = s.begin_gesture().unwrap();
     for start in [9, 11] {
         gesture
-            .act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
+            .act(Edit::one(TimetableOp::SetBookingStart {
                 booking: left,
                 start,
-            })))
-            .and_then(Acted::executed)
+            }))
             .unwrap();
         phases.push(take());
     }
@@ -116,13 +114,9 @@ fn draft_settlement_stop_survives_a_second_limit_and_releases_the_unique_key() {
     let home = open(&RamDisk::new(), 2, Calls::default());
     let who = principal(&home, "editor", EDITOR);
     let session = home.session(who).unwrap();
-    let write = |cancel_first: bool| {
-        session
-            .act(Run::fresh(DoubleLimitTrack { cancel_first }))
-            .and_then(Acted::executed)
-    };
+    let write = |cancel_first: bool| session.act(DoubleLimitTrack { cancel_first });
     assert_eq!(
-        write(true).err().unwrap().interruption(),
+        worth_query_host::Error::from(write(true).err().unwrap().clone()).interruption(),
         Some(worth_query_host::Interruption::Cancelled)
     );
     write(false).unwrap();

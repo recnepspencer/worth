@@ -14,13 +14,15 @@ fn during_last_sync(build: impl Fn(&World) -> Test<Vec<u8>>) -> Test {
     let disk = RamDisk::new();
     let fault = FaultPlan::crash_at(MediaOp::Sync, syncs, FaultEffect::CrashAfter);
     let w = open_on(RamMedia::with_faults(&disk, fault), 1, true)?;
-    let reply = exchange(&w, &build(&w)?, 403)?;
+    let reply = exchange(&w, &build(&w)?, 404)?;
     assert_eq!(disk.crashes(), 1);
     let problem: serde_json::Value = serde_json::from_slice(split(&reply)?.1)?;
     assert_eq!(
-        problem,
-        serde_json::json!({"code":"RELEASE_UNAVAILABLE","status":403})
+        problem.get("code"),
+        Some(&serde_json::json!("NOT_AVAILABLE"))
     );
+    assert_eq!(problem.get("status"), Some(&serde_json::json!(404)));
+    assert!(problem.get("say").is_none());
     Ok(())
 }
 

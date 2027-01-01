@@ -84,10 +84,7 @@ fn attachment_on_fork(preview: bool) {
     };
     session.branches().switch(branch).unwrap();
     let ticket = upload(&session, b"revision");
-    attach(&session, record, ticket, None)
-        .unwrap()
-        .executed()
-        .unwrap();
+    attach(&session, record, ticket, None).unwrap();
     assert_eq!(read_all(&session, record), b"revision");
     assert_eq!(
         worth_query_ops::OpsSessionExt::branch_effect_posture(&session).unwrap(),

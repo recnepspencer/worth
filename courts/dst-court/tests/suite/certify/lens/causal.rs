@@ -1,12 +1,12 @@
 //! Compare disclosed lineage and causal observations across the twins.
 
-use worth_query_decl::lowering::{Declares, Entity, FieldRef, ProgramScope, Query, WorthQuery};
-use worth_query_host::{DisclosedEntity, PinnedSnapshot, SnapshotRead};
-use worth_query_ops::{CausalBudget, OpsReadExt, PinnedSnapshotOpsExt};
+use worth_query_decl::lowering::{Declares, Entity, FieldRef, PageSpec, ProgramScope, Query};
+use worth_query_host::{DisclosedEntity, ReadHead};
+use worth_query_ops::{CausalBudget, OpsReadExt, ReadHeadOpsExt};
 
 use super::{e, Lens};
 
-impl<P: ProgramScope, Q: WorthQuery> Lens<P, Q>
+impl<P: ProgramScope, Q: PageSpec> Lens<P, Q>
 where
     P: Declares<Query, Q> + Declares<Entity, Q::From>,
 {
@@ -23,7 +23,7 @@ where
 
     fn check_chain(
         &self,
-        pin: &PinnedSnapshot<P>,
+        pin: &ReadHead<P>,
         rows: &[DisclosedEntity<Q::From>],
         budget: CausalBudget,
     ) -> Result<(), String> {
@@ -64,7 +64,7 @@ where
     /// ids but retaining field order, multiplicity and truncation.
     pub(super) fn causal(
         &self,
-        pin: &PinnedSnapshot<P>,
+        pin: &ReadHead<P>,
         rows: &[DisclosedEntity<Q::From>],
     ) -> Result<Vec<String>, String> {
         let mut causal = Vec::new();

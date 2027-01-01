@@ -1,4 +1,4 @@
-//! `#[derive(WorthQuery)]`: parameters bound to the fields they compare
+//! `#[listing(...)]`: parameters bound to the fields they compare
 //! with, a filter, an order, the fields its rows show and a limit.
 
 use proc_macro2::TokenStream;
@@ -46,12 +46,23 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         }
     };
     let mut decl = quote!(::worth_query_decl::lowering::QueryDecl::new(#name, <#from as ::worth_query_decl::lowering::WorthRow>::ROW_NAME) #authority);
+    let mut bindings = Vec::new();
+    for (index, field) in fields.iter().enumerate() {
+        let (ident, ty, name) = (&field.ident, &field.ty, persisted(&field.ident));
+        bindings.push(quote!(#ident: <#ty as ::worth_query_decl::lowering::FieldType>::read_slot(slots.get(#index).and_then(::core::option::Option::as_ref), #name)?));
+    }
+    let mut has_membership = false;
     let (params, values): (Vec<_>, Vec<_>) = fields
         .into_iter()
-        .map(|field| param(field, &from))
+        .map(|field| param(field, &from, &mut has_membership))
         .collect::<Result<Vec<_>>>()?
         .into_iter()
         .unzip();
+    let construct = if has_membership {
+        quote!(::core::result::Result::Err(::worth_query_decl::Error::InvalidDeclaration{item:#name.into(), reason:"expected scalar query parameters".into()}))
+    } else {
+        quote!(::core::result::Result::Ok(Self { #(#bindings),* }))
+    };
     decl.extend(quote!(.params(&[#(#params),*])));
     let has_filter = if let Some(entry) = attrs.take("filter")? {
         let source = entry.str()?;
@@ -106,8 +117,11 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     attrs.finish(KEYS)?;
     let ident = &input.ident;
     Ok(quote! {
-        impl ::worth_query_decl::lowering::WorthQuery for #ident {
+        impl ::worth_query_decl::lowering::PageSpec for #ident {
             type From = #from;
+            fn from_params(slots: &[::core::option::Option<::worth_query_decl::lowering::Value>]) -> ::core::result::Result<Self, ::worth_query_decl::Error> {
+                #construct
+            }
             const QUERY: ::worth_query_decl::lowering::QueryDecl = #decl;
             fn into_params(self) -> ::core::result::Result<::std::vec::Vec<::worth_query_decl::lowering::QueryParam>, ::worth_query_decl::Error> {
                 ::core::result::Result::Ok(::std::vec![#(#values),*])
@@ -119,7 +133,11 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 /// One parameter: the field it compares with (`on`, default its own name)
 /// and the comparison (`cmp`, default `==`; `starts_with` for a text
 /// prefix).
-fn param(mut field: Field, from: &Path) -> Result<(TokenStream, TokenStream)> {
+fn param(
+    mut field: Field,
+    from: &Path,
+    has_membership: &mut bool,
+) -> Result<(TokenStream, TokenStream)> {
     let reference = |path: &Path| match path.get_ident() {
         Some(id) => {
             let name = constant(id);
@@ -149,7 +167,7 @@ fn param(mut field: Field, from: &Path) -> Result<(TokenStream, TokenStream)> {
             None => quote!(Eq),
             Some(entry) => match entry.str().or_else(|_| entry.word())?.as_str() {
                 "in" => {
-                    membership = true;
+                    membership = true; *has_membership = true;
                     quote!(Eq)
                 }
                 "==" | "Eq" => quote!(Eq),
@@ -165,6 +183,7 @@ fn param(mut field: Field, from: &Path) -> Result<(TokenStream, TokenStream)> {
                 )),
             },
         };
+    let wire = crate::fields::wire(&mut field.attrs)?;
     field.attrs.finish(FIELD_KEYS)?;
     let (ty, ident, name) = (&field.ty, &field.ident, persisted(&field.ident));
     let (ty, value) = if membership {
@@ -197,7 +216,7 @@ fn param(mut field: Field, from: &Path) -> Result<(TokenStream, TokenStream)> {
             ::worth_query_decl::lowering::ParamDecl::new::<#from, #ty, _>(#name, #target, ::worth_query_decl::lowering::Comparison::#op)
         }
     };
-    Ok((param, value))
+    Ok((quote!(#param #wire), value))
 }
 
 /// The sort keys of `order_by(field, other = desc)`.

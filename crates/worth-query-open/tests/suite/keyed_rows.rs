@@ -7,7 +7,7 @@ mod disclosure;
 mod lifecycle;
 
 use worth_query_decl::{EntityRef, InlineBytes, ScopeKey};
-use worth_query_host::{Acted, Error, Run, Session, SnapshotRead};
+use worth_query_host::{Error, Session};
 use worth_relational::Error as Rel;
 use worth_value::GraphBreach;
 
@@ -20,11 +20,10 @@ use super::fixture::{
 /// Runs `ops` as one committed edit of `session`'s principal.
 pub(super) fn edit(session: &Session<Cad>, ops: Vec<CadOp>) -> Result<CadResult, Error> {
     session
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps { ops },
-        }))
-        .and_then(Acted::executed)
-        .map(|(answer, _)| answer)
+        })
+        .map_err(worth_query_host::Error::from)
 }
 
 pub(super) fn key_of(s: &str) -> TextKey {
@@ -179,14 +178,13 @@ fn a_taken_key_refuses_a_second_insert_and_keeps_its_row() {
 #[test]
 fn an_ordered_stage_inserts_by_key_as_its_draft_does() {
     let (_home, editor) = editor_home();
-    let (rows, _) = editor
-        .act(Run::fresh(OrderedKeyedParts {
+    let rows = editor
+        .act(OrderedKeyedParts {
             xs: InlineBytes::new([1, 2]).unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(
-        rows,
+        rows.as_slice(),
         ["bolt1", "bolt2"].map(|key| EntityRef::keyed(SCOPE, &key_of(key)).unwrap())
     );
     assert_eq!(editor.pin().unwrap().view(rows[1]).unwrap().x, 2);
@@ -204,17 +202,14 @@ fn writers_racing_for_one_key_land_one_row() {
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let rival = home.session(principal(&home, "rival", EDITOR)).unwrap();
     let race = |session: &Session<Cad>, x: i64| {
-        session
-            .act(Run::fresh(InsertPartKeyed {
-                scope: None,
-                key: text("bolt"),
-                name: text("bolt"),
-                x,
-                y: 0,
-                pause: true,
-            }))
-            .and_then(Acted::executed)
-            .map(|(row, _)| row)
+        session.act(InsertPartKeyed {
+            scope: None,
+            key: text("bolt"),
+            name: text("bolt"),
+            x,
+            y: 0,
+            pause: true,
+        })
     };
     let results = std::thread::scope(|scope| {
         let other = scope.spawn(|| race(&rival, 2));
@@ -232,7 +227,7 @@ fn writers_racing_for_one_key_land_one_row() {
         .collect::<Vec<_>>()
         .try_into()
         .unwrap();
-    taken(lost, bolt);
+    taken(lost.map_err(worth_query_host::Error::from), bolt);
     let x = editor.pin().unwrap().view(bolt).unwrap().x;
     assert!(x == 1 || x == 2);
 }

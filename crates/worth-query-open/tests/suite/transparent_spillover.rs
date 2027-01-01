@@ -9,9 +9,7 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy,
     WorthEntity, WorthIndex, WorthScalar,
 };
-use worth_query_host::{
-    Acted, Draft, Error, Home, HomeId, InstalledAction, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Draft, Error, Home, HomeId, InstalledAction, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::{MediaCounterSnapshot, ReclaimLimits};
 
@@ -148,16 +146,13 @@ fn body(shell: Vec<u8>, notes: &str) -> Body {
     }
 }
 
-fn act<A>(session: &Session<Solids>, input: A) -> Result<A::Output, Error>
+fn act<A>(session: &Session<Solids>, input: A) -> Result<A::Made, Error>
 where
     Solids: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: InstalledAction<Solids, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    session
-        .act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(done, _)| done)
+    session.act(input).map_err(worth_query_host::Error::from)
 }
 
 fn insert(session: &Session<Solids>, row: &Body) -> EntityRef<Body> {

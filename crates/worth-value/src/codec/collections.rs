@@ -188,3 +188,23 @@ impl<A: WorthBinaryValue, B: WorthBinaryValue> WorthBinaryValue for (A, B) {
         Ok((input.read()?, input.read()?))
     }
 }
+
+macro_rules! tuple {
+    ($name:literal, $($i:tt $T:ident),+) => {
+        impl<$($T: WorthBinaryValue),+> WorthBinaryValue for ($($T,)+) {
+            const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new($name, 1)
+                $(.__derived_field(stringify!($i), $T::FINGERPRINT))+;
+            const MIN_WIRE_BYTES: usize = 0 $(+ $T::MIN_WIRE_BYTES)+;
+            fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+                $(out.write(&self.$i)?;)+
+                Ok(())
+            }
+            fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+                Ok(($(input.read::<$T>()?,)+))
+            }
+        }
+    };
+}
+tuple!("worth.singleton", 0 A);
+tuple!("worth.triple", 0 A, 1 B, 2 C);
+tuple!("worth.quad", 0 A, 1 B, 2 C, 3 D);

@@ -6,7 +6,6 @@ use super::{
     edit, fork, insert, insert_slot_op, is_unique_refusal, merge, on, slate, slot, Conflict,
     SlateOp, Slot,
 };
-use worth_query_host::SnapshotRead;
 
 #[test]
 fn two_branches_completing_one_optional_key_merge_into_a_claimed_key() {

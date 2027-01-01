@@ -8,7 +8,7 @@ use worth_id::EntityId;
 use worth_relational::OrderedScan;
 use worth_value::KeyRange;
 
-use super::access::{ListedKeys, PageRead, RowSource};
+use super::access::{ListedKeys, RowSource};
 use super::matcher::Matcher;
 use super::{Paging, QueryPlan};
 use crate::disclose::{decode, Slots};
@@ -21,7 +21,8 @@ type Positioned = (SortKey, (EntityId, Slots));
 pub(super) struct Found {
     pub(super) rows: Vec<Positioned>,
     pub(super) plan: QueryPlan,
-    pub(super) read: PageRead,
+    pub(super) source: RowSource,
+    pub(super) ranges: Option<Vec<KeyRange>>,
 }
 
 impl Matcher<'_> {
@@ -42,7 +43,8 @@ impl Matcher<'_> {
             return Ok(Found {
                 rows,
                 plan: source.plan(),
-                read: source.read(Some(read)),
+                source,
+                ranges: Some(read),
             });
         }
         let (candidates, plan) = self.candidates(work)?;
@@ -59,7 +61,8 @@ impl Matcher<'_> {
         Ok(Found {
             rows,
             plan,
-            read: source.read(ranges),
+            source,
+            ranges,
         })
     }
 

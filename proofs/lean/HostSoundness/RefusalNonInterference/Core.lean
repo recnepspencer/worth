@@ -2,9 +2,8 @@
 # Refusals tell a caller nothing about rows it may not read (S8)
 
 Every operation is a list of checks; the first that refuses names the
-refusal, and the HTTP edge turns it into a problem response. A refusal marked
-safe is told in full; any other is answered exactly as a route that does not
-exist. Two homes are *twins* for a caller when everything the caller is shown
+refusal, and the HTTP edge turns it into a problem response. The model permits disclosing a safe refusal. The edge can withhold more
+by returning the same problem as a missing route. Two homes are *twins* for a caller when everything the caller is shown
 is the same in both, so they may differ only in rows, names and commits it
 may not read.
 
@@ -24,8 +23,9 @@ System guarantee: `replay_answers_alike`, `retire_answers_alike`,
 `withheld_is_an_absent_route` and `a_stage_keeps_its_posture`.
 
 Assumptions:
-  A1 The edge reads nothing of a refusal but its spec, and answers an unsafe
-     one as a missing route: `Error::problem` (crates/worth-http/src/error.rs)
+  A1 The edge withholds unsafe host refusals as a missing route in
+     `Error::problem` (crates/worth-http/src/error.rs) through
+     `Error::external_refusal` (crates/worth-query-runtime/src/error/external.rs)
      over `Error::spec` (crates/worth-relational/src/error/spec.rs,
      crates/worth-query-runtime/src/error/spec.rs, crates/worth-store/src/error.rs,
      crates/worth-merge/src/error.rs). Modelled by `answer`. The twin-world suite
@@ -84,6 +84,9 @@ Modeled Rust paths:
 Unmodeled Rust paths:
   - Authorization refusals (crates/worth-authz/src/error/spec.rs): every one is
     unsafe, so the edge withholds all of them.
+  - The text of a typed producer refusal. The edge can format it only after
+    `report_refusal` (crates/worth-relational/src/kernel/refusal_verdict.rs)
+    admits the author for that reader. The model covers the refusal code.
   - What a successful read returns: PostureSoundness and Tier1Exposure.
   - In-process callers see the full `Error`; only the edge is bounded.
   - The codes the HTTP edge answers with on its own, `PRECONDITION_FAILED`,

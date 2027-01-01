@@ -103,6 +103,8 @@ impl Tx {
 // v2-guard: plain-data
 #[derive(Clone)]
 pub struct EffectQuestion {
+    pub subject: EntityId,
+    pub digest: [u8; 32],
     pub effect: u64,
     pub origin: worth_id::BranchId,
     pub kind: (u64, u64),

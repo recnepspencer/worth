@@ -2,12 +2,12 @@ use crate::{ColumnReader, ColumnWriter, Error, TypeFingerprint, WorthBinaryValue
 
 /// The entire answer or a refusal independent of the existence of members.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Reduced<T> {
-    Complete(T),
+pub enum Whole<T> {
+    Known(T),
     Undisclosed,
 }
 
-impl<T> Reduced<T> {
+impl<T> Whole<T> {
     /// Supply the owner's visibility and each declared leaf field's access
     /// in that placement. Even opening the tree belongs inside `read`.
     pub fn read_if<E>(
@@ -19,24 +19,24 @@ impl<T> Reduced<T> {
             owner_visible,
             fields.into_iter().all(|visible| visible),
         ) {
-            read().map(Self::Complete)
+            read().map(Self::Known)
         } else {
             Ok(Self::Undisclosed)
         }
     }
 }
 
-impl<T: WorthBinaryValue> WorthBinaryValue for Reduced<T> {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.reduced", 1)
+impl<T: WorthBinaryValue> WorthBinaryValue for Whole<T> {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.whole", 1)
         .__derived_variant(0, "Undisclosed")
-        .__derived_variant(1, "Complete")
+        .__derived_variant(1, "Known")
         .__derived_field("answer", T::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         match self {
             Self::Undisclosed => out.write_tag_u8(0),
-            Self::Complete(value) => {
+            Self::Known(value) => {
                 out.write_tag_u8(1);
                 out.write(value)?;
             }
@@ -47,7 +47,7 @@ impl<T: WorthBinaryValue> WorthBinaryValue for Reduced<T> {
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         match input.read_tag_u8()? {
             0 => Ok(Self::Undisclosed),
-            1 => input.read().map(Self::Complete),
+            1 => input.read().map(Self::Known),
             tag => Err(Error::UnknownTag {
                 tag: u16::from(tag),
             }),
@@ -55,7 +55,7 @@ impl<T: WorthBinaryValue> WorthBinaryValue for Reduced<T> {
     }
 }
 
-impl<S: WorthSummary> WorthSummary for Reduced<S> {
+impl<S: WorthSummary> WorthSummary for Whole<S> {
     const MAX_WIRE_BYTES: usize =
         S::MAX_WIRE_BYTES
             .saturating_add(1)
@@ -66,19 +66,19 @@ impl<S: WorthSummary> WorthSummary for Reduced<S> {
             });
 
     fn empty() -> Self {
-        Self::Complete(S::empty())
+        Self::Known(S::empty())
     }
 
     fn combine(&self, later: &Self) -> Self {
         match (self, later) {
-            (Self::Complete(a), Self::Complete(b)) => Self::Complete(a.combine(b)),
+            (Self::Known(a), Self::Known(b)) => Self::Known(a.combine(b)),
             _ => Self::Undisclosed,
         }
     }
 
     fn samples() -> Vec<Self> {
         std::iter::once(Self::Undisclosed)
-            .chain(S::samples().into_iter().take(15).map(Self::Complete))
+            .chain(S::samples().into_iter().take(15).map(Self::Known))
             .collect()
     }
 }

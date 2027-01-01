@@ -1,13 +1,13 @@
 //! Quarantined admission of a staged provider's event, in two commits,
 //! since a fork may change no home record.
 use worth_query_decl::lowering::{Action, Declares, WorthAction};
-use worth_query_host::{BranchId, Draft, GrantTarget, Run};
+use worth_query_host::{BranchId, Draft, GrantTarget};
 use worth_value::{decode_admitted, DecodeBudget};
 
 use crate::admission::{Landed, Reads};
 use crate::inbox::{
-    cursor_key, decode_entity, Correlation, ExternalCursor, InboxKey, InboxStatus,
-    WebhookAdmitOutput, WebhookDelivery, WebhookInbox,
+    cursor_key, decode_entity, Correlation, ExternalCursor, InboxKey, InboxStatus, WebhookDelivery,
+    WebhookInbox,
 };
 use crate::ingress::{Mount, EVENT_DEPTH, EVENT_ITEMS};
 use crate::intake_records::hex;
@@ -22,7 +22,7 @@ use crate::{AppendWebhook, Error, StagingPolicy};
 pub fn admit_staged<H>(
     d: &mut Draft<'_, H::Program, H::Admit>,
     delivery: WebhookDelivery,
-) -> Result<WebhookAdmitOutput, Error>
+) -> Result<InboxKey, Error>
 where
     H: WorthWebhook,
     H::Program: WebhookProgram,
@@ -30,6 +30,13 @@ where
     if delivery.provider.as_str() != H::PROVIDER {
         return Err(Error::Corrupt);
     }
+    let key = InboxKey::from_bytes(
+        delivery
+            .inbox
+            .as_bytes()
+            .try_into()
+            .map_err(|_| Error::Corrupt)?,
+    );
     let inbox = d
         .record::<WebhookInbox>(&delivery.inbox)?
         .ok_or(Error::UnknownWebhook)?;
@@ -37,7 +44,7 @@ where
         return Err(Error::Corrupt);
     }
     if !inbox.is_accepted() {
-        return Ok(WebhookAdmitOutput((inbox.status()?, None)));
+        return Ok(key);
     }
     let max_body = usize::try_from(delivery.max_body_bytes).map_err(|_| Error::Corrupt)?;
     let budget = DecodeBudget::new(max_body, EVENT_DEPTH, EVENT_ITEMS);
@@ -49,7 +56,7 @@ where
         .record::<ExternalCursor>(&cursor_at)?
         .map(|c| c.last_seq());
     if seen.is_some_and(|seen| version.seq <= seen) {
-        return Ok(WebhookAdmitOutput((InboxStatus::Accepted, None)));
+        return Ok(key);
     }
     let agent = decode_entity(&delivery.intake_agent.ok_or(Error::Corrupt)?)?;
     let branch = BranchId::new(delivery.intake_branch.ok_or(Error::Corrupt)?);
@@ -61,7 +68,7 @@ where
         purpose: Some(H::PURPOSE),
     })?;
     H::admit(d, &event)?;
-    Ok(WebhookAdmitOutput((InboxStatus::Accepted, None)))
+    Ok(key)
 }
 
 impl<P, H, V> Mount<P, H, V>
@@ -163,7 +170,13 @@ where
             (intake.agent, intake.branch, intake.grant),
             H::PURPOSE,
         )?;
-        let acted = session.act(Run::fresh(action))?;
-        Ok(acted.executed()?.0)
+        session.execute_checked(
+            &session
+                .plan(action)
+                .map_err(worth_query_host::Error::from)?,
+            None,
+            |_| Ok::<(), Error>(()),
+        )?;
+        self.landed(reads.key)
     }
 }

@@ -3,10 +3,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 use worth_query_ops::LeaseState;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::{Ability, EntityId, EntityRef, Timestamp};
-use worth_query_host::{Error, GrantTarget, Home, HomeId, Session, SnapshotRead};
+use worth_query_host::{Error, GrantTarget, Home, HomeId, Session};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::fixture::org::{

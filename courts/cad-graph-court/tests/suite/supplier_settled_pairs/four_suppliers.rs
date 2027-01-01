@@ -26,7 +26,7 @@ fn four_supplier_cad_assembly_isolates_pair_settlement_and_disclosure_across_che
             &[SUPPLIER_A, SUPPLIER_C],
         );
         let (anchor, ps) = integrator
-            .act(Run::fresh(SeedScene {
+            .act(SeedScene {
                 anchor_bounds: cube(0.0, 0.0, 0.0, 5.0),
                 tolerance_um: 25,
                 rework_cost: 500,
@@ -57,10 +57,8 @@ fn four_supplier_cad_assembly_isolates_pair_settlement_and_disclosure_across_che
                     },
                 ])
                 .unwrap(),
-            }))
-            .and_then(Acted::executed)
-            .unwrap()
-            .0;
+            })
+            .unwrap();
         let parts = (anchor, [ps[0], ps[1], ps[2], ps[3]]);
         ([a_id, ab_id, ac_id, int_id], parts)
     };
@@ -90,13 +88,12 @@ fn four_supplier_cad_assembly_isolates_pair_settlement_and_disclosure_across_che
         (&cold_home, cold_users[3], cold_parts),
     ] {
         let sess = home.session(int_id).unwrap();
-        sess.act(Run::fresh(EditPartner {
+        sess.act(EditPartner {
             partner: parts[2],
             clearance_um: Some(125),
             unit_cost: None,
             bounds: None,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     }
 

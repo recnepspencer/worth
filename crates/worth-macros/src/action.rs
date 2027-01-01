@@ -9,20 +9,32 @@ use syn::{DeriveInput, Error, Result};
 use crate::ability_expr::{ability, domain_id};
 use crate::attr::Attrs;
 use crate::fields::{emit_row, named_fields, RowMode};
-use parts::{composed_writes, emit_probes, fresh_auth, read, resolve_subject, written};
+use parts::{composed_writes, emit_probes, fresh_auth, resolve_subject, written};
 
 const KEYS: &str =
-    "name, version, basis, subject, reads(..), probes(..), writes(..), writes_from(..), effect, fresh_auth(..), requires, quorum, approves, branch_quorum, bypassable_by";
+    "name, version, basis, subject, probes(..), writes(..), writes_from(..), effect, fresh_auth(..), requires, quorum, approves, branch_quorum, bypassable_by";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     derive_with_binding(input, false)
 }
 
 pub(crate) fn derive_with_binding(input: DeriveInput, action_bound: bool) -> Result<TokenStream> {
+    derive_action(input, action_bound, TokenStream::new())
+}
+
+pub(crate) fn derive_action(
+    input: DeriveInput,
+    action_bound: bool,
+    edit: TokenStream,
+) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
     let mut fields = named_fields(&input, "action")?;
     let name = attrs.name("acme.open_account")?;
     let version = attrs.version()?;
+    let batchable = !attrs.has("fresh_auth")
+        && !attrs.has("quorum")
+        && !attrs.has("branch_quorum")
+        && (!attrs.has("basis") || attrs.get("basis")?.word()? == "latest");
     let mut posture = TokenStream::new();
     let basis = match attrs.take("basis")? {
         None => quote!(::worth_query_decl::lowering::Latest),
@@ -50,7 +62,6 @@ pub(crate) fn derive_with_binding(input: DeriveInput, action_bound: bool) -> Res
             ))
         }
     };
-    let reads = attrs.optional_names("reads")?;
     let probes = attrs.optional_names("probes")?;
     let subject_entry = attrs.take("subject")?;
     if let Some(entry) = attrs.take("effect")? {
@@ -74,6 +85,9 @@ pub(crate) fn derive_with_binding(input: DeriveInput, action_bound: bool) -> Res
     }
     let ident = &input.ident;
     let mut binding = TokenStream::new();
+    if batchable {
+        binding.extend(quote!(#[diagnostic::do_not_recommend] impl ::worth_query_decl::lowering::Batchable for #ident {}));
+    }
     let mut case_path: Option<syn::Path> = None;
     if let Some(entry) = attrs.take("quorum")? {
         let quorum = entry.path()?;
@@ -130,14 +144,8 @@ pub(crate) fn derive_with_binding(input: DeriveInput, action_bound: bool) -> Res
         TokenStream::new()
     };
     let written_out = written(ident, &writes)?;
-    let read_impls = read(ident, &reads, &written_out.row_keys)?;
     let probe_impls = emit_probes(ident, &probes)?;
     let writes_const = composed_writes(&written_out.targets, &written_out.whole_rows, &sources);
-    let reads_const = if reads.is_empty() {
-        TokenStream::new()
-    } else {
-        quote!(.reads(&[#(<#reads as ::worth_query_decl::lowering::ReadableTarget>::TARGET_NAME),*]))
-    };
     let composed_const = if sources.is_empty() {
         TokenStream::new()
     } else {
@@ -156,8 +164,7 @@ pub(crate) fn derive_with_binding(input: DeriveInput, action_bound: bool) -> Res
                 <Self as ::worth_query_decl::lowering::WorthRow>::VERSION,
             )
             .fields(<Self as ::worth_query_decl::lowering::WorthRow>::FIELDS)
-            .writes(#writes_const)
-            #reads_const
+            .writes(#writes_const) #edit
             #composed_const
             #posture;
 
@@ -190,7 +197,6 @@ pub(crate) fn derive_with_binding(input: DeriveInput, action_bound: bool) -> Res
             }
         }
         #write_impls
-        #read_impls
         #probe_impls
     })
 }

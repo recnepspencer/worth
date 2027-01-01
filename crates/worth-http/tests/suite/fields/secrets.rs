@@ -1,6 +1,6 @@
 use super::*;
 use worth_query_decl::lowering::{encode_column, Seal};
-use worth_query_host::{reveal_intent, KeyVersion, SnapshotRead};
+use worth_query_host::{reveal_intent, KeyVersion};
 
 const CANARY: &str = "never-in-a-page-PIN-7302";
 fn secret(w: &World, who: &str, op: &str, bytes: &[u8], status: u16) -> Test<Vec<u8>> {
@@ -73,9 +73,7 @@ fn only_a_fresh_reveal_returns_plaintext_even_after_rotation() -> Test {
 #[test]
 fn a_reveal_refuses_a_deleted_row_as_it_refuses_a_withheld_one() -> Test {
     let (kept, gone) = (world()?, world()?);
-    (gone.home.session(gone.owner)?)
-        .act(Run::fresh(DeleteVault { vault: gone.vault }))?
-        .executed()?;
+    (gone.home.session(gone.owner)?).act(DeleteVault { vault: gone.vault })?;
     for body in [&b""[..], b"first", b"invalid"] {
         assert_eq!(
             secret(&gone, "viewer", "reveal", body, 401)?,

@@ -12,7 +12,7 @@ use worth_exec::{ChargedBytes, Work};
 use worth_id::{usize_to_u64, Derivation, Domain, EntityId, SchemaAspectId};
 use worth_value::Value;
 use worth_value::{
-    encode_column, summary_wire_bound, FoldDisclosure, FoldMode, GraphBreach, Reduced, WorthSummary,
+    encode_column, summary_wire_bound, FoldDisclosure, FoldMode, GraphBreach, Whole, WorthSummary,
 };
 
 use crate::kernel::{
@@ -39,7 +39,7 @@ struct Operand<E, S> {
     id: EntityId,
     target: EntityId,
     line: Option<E>,
-    child: Arc<Reduced<S>>,
+    child: Arc<Whole<S>>,
 }
 
 struct AdjacencyRow<N, E> {
@@ -129,8 +129,8 @@ where
     fn settle<S, Fault: From<Error>>(
         &mut self,
         root: EntityId,
-        mut resolve: impl FnMut(EntityId, FoldEvidence<N, E, S>) -> Result<Arc<Reduced<S>>, Fault>,
-    ) -> Result<Arc<Reduced<S>>, Fault> {
+        mut resolve: impl FnMut(EntityId, FoldEvidence<N, E, S>) -> Result<Arc<Whole<S>>, Fault>,
+    ) -> Result<Arc<Whole<S>>, Fault> {
         let mut stack = self.stack(root)?;
         let mut answers = BTreeMap::new();
         while let Some(id) = stack.pop() {
@@ -234,8 +234,8 @@ impl<'a, L: FoldDisclosure> RelationFold<'a, L> {
         resolve: impl FnMut(
             EntityId,
             FoldEvidence<N, E, L::Summary>,
-        ) -> Result<Arc<Reduced<L::Summary>>, Fault>,
-    ) -> Result<Reduced<L::Summary>, Fault> {
+        ) -> Result<Arc<Whole<L::Summary>>, Fault>,
+    ) -> Result<Whole<L::Summary>, Fault> {
         let mut graph = Discovery {
             relation: self.relation,
             rows: BTreeMap::new(),
@@ -292,14 +292,14 @@ impl<'a, L: FoldDisclosure> RelationFold<'a, L> {
         resolve: impl FnMut(
             EntityId,
             FoldEvidence<Vec<Value>, Vec<Value>, L::Summary>,
-        ) -> Result<Arc<Reduced<L::Summary>>, Fault>,
-    ) -> Result<Reduced<L::Summary>, Fault> {
+        ) -> Result<Arc<Whole<L::Summary>>, Fault>,
+    ) -> Result<Whole<L::Summary>, Fault> {
         work.checkpoint().map_err(Error::from)?;
         if Self::RELEASE {
             return Err(Error::ReleaseUnavailable.into());
         }
         if !view.exists(self.root)? {
-            return Ok(Reduced::Undisclosed);
+            return Ok(Whole::Undisclosed);
         }
         let load = |id| {
             work.charge(
@@ -377,7 +377,7 @@ impl<'a, L: FoldDisclosure> RelationFold<'a, L> {
                     id,
                     target,
                     line: Some(line),
-                    child: Arc::new(Reduced::Complete(value)),
+                    child: Arc::new(Whole::Known(value)),
                 });
             }
             let inputs = FoldEvidence {
@@ -388,7 +388,7 @@ impl<'a, L: FoldDisclosure> RelationFold<'a, L> {
             inputs.apply::<L>(project_node, project_edge)
         };
         match answer() {
-            Ok(Reduced::Complete(answer)) => Ok(answer),
+            Ok(Whole::Known(answer)) => Ok(answer),
             _ => Err(Error::ReleaseUnavailable),
         }
     }
@@ -441,17 +441,17 @@ impl<N, E, S: WorthSummary> FoldEvidence<N, E, S> {
         &self,
         node: impl Fn(&N) -> Result<L::Node, Error>,
         edge: impl Fn(&E) -> Result<L::Edge, Error>,
-    ) -> Result<Reduced<S>, Error> {
+    ) -> Result<Whole<S>, Error> {
         if !fold_apply(
             self.row.is_some() && !self.blocked,
             self.lines.iter().all(|op| op.line.is_some()),
-            (self.lines.iter()).all(|op| matches!(*op.child, Reduced::Complete(_))),
+            (self.lines.iter()).all(|op| matches!(*op.child, Whole::Known(_))),
         ) {
-            return Ok(Reduced::Undisclosed);
+            return Ok(Whole::Undisclosed);
         }
         let mut value = L::node(node(self.row.as_ref().ok_or(MISSING)?)?);
         for operand in &self.lines {
-            let Reduced::Complete(child) = operand.child.as_ref() else {
+            let Whole::Known(child) = operand.child.as_ref() else {
                 return Err(MISSING);
             };
             let lifted = L::edge(edge(operand.line.as_ref().ok_or(MISSING)?)?, child);
@@ -470,7 +470,7 @@ impl<N, E, S: WorthSummary> FoldEvidence<N, E, S> {
         if release {
             value = bytes.decode()?;
         }
-        Ok(Reduced::Complete(value))
+        Ok(Whole::Known(value))
     }
 }
 

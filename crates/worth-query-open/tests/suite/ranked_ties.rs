@@ -8,7 +8,7 @@ use worth_query_decl::{
     lowering::IndexDecl, lowering::IndexKind, lowering::RankOrder, worth_program, BoundedString,
     BranchAuthorization, RebacPolicy, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, Run, Session, SnapshotRead};
+use worth_query_host::{Draft, Error, Session};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{config, principal, text, EDITOR};
@@ -109,10 +109,9 @@ fn noted(priorities: &[i64]) -> Session<Ties> {
         .0;
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     editor
-        .act(Run::fresh(JotNotes {
+        .act(JotNotes {
             priorities: worth_query_decl::BoundedVec::new(priorities.to_vec()).unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     editor
 }

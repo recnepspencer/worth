@@ -10,7 +10,7 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
     WorthAbilities, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{Draft, Error, GrantTarget, Home, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::OpsDraftExt;
 
@@ -179,7 +179,8 @@ pub enum CurateOp {
     } = 11,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.curate_result",version=1,life=owner)]
 pub struct CurateResult {
     pub part: Option<EntityRef<CatalogPart>>,
     pub po: Option<EntityRef<PurchaseOrder>>,
@@ -355,14 +356,13 @@ pub const WRITE: &[Ability] = &[Ability::Read, Ability::Write];
 /// A curator holding the catalog alone, and one part it catalogued.
 pub fn catalogued(home: &Home<Shop>) -> (Session<Shop>, EntityRef<CatalogPart>) {
     let curator = member(home, "curator", (&[], WRITE));
-    let (res, _) = curator
-        .act(Run::fresh(Curate {
+    let res = curator
+        .act(Curate {
             op: CurateOp::InsertCatalogPart {
                 name: text("m6 bolt"),
                 cost: 12,
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     (curator, res.part.unwrap())
 }
@@ -370,13 +370,12 @@ pub fn catalogued(home: &Home<Shop>) -> (Session<Shop>, EntityRef<CatalogPart>) 
 /// A planner holding `catalog` on the catalog, and one work order of its.
 pub fn planning(home: &Home<Shop>, catalog: &[Ability]) -> (Session<Shop>, EntityRef<WorkOrder>) {
     let planner = member(home, "planner", (WRITE, catalog));
-    let (order, _) = planner
-        .act(Run::fresh(Plan {
+    let order = planner
+        .act(Plan {
             op: PlanOp::InsertWorkOrder {
                 title: text("rebuild press"),
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     (planner, order.unwrap())
 }
@@ -388,10 +387,10 @@ pub fn relate_uses(
     part: EntityRef<CatalogPart>,
 ) -> Result<(), Error> {
     planner
-        .act(Run::fresh(Plan {
+        .act(Plan {
             op: PlanOp::RelateUses { order, part },
-        }))
-        .and_then(Acted::executed)
+        })
+        .map_err(worth_query_host::Error::from)
         .map(drop)
 }
 
@@ -402,10 +401,10 @@ pub fn relate_cites(
     part: EntityRef<CatalogPart>,
 ) -> Result<(), Error> {
     planner
-        .act(Run::fresh(Plan {
+        .act(Plan {
             op: PlanOp::RelateCites { order, part },
-        }))
-        .and_then(Acted::executed)
+        })
+        .map_err(worth_query_host::Error::from)
         .map(drop)
 }
 
@@ -415,11 +414,10 @@ pub fn approving(home: &Home<Shop>) -> (Session<Shop>, EntityRef<PurchaseOrder>)
     let approver = member(home, "approver", (WRITE, &[]));
     let label = ("approver@po", approver.principal());
     grant(home, label, &[APPROVE_PO], GrantTarget::Scope(FLOOR));
-    let (res, _) = approver
-        .act(Run::fresh(Curate {
+    let res = approver
+        .act(Curate {
             op: CurateOp::InsertPurchaseOrder { approved: false },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     (approver, res.po.unwrap())
 }

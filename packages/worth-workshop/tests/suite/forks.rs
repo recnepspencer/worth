@@ -5,11 +5,12 @@
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::Duration;
+use worth_workshop::PurchaseOrder;
 
 use worth_jobs::{Error, JobHost, LeasedJob, PluginHost};
-use worth_query_host::{HomeId, SnapshotRead};
+use worth_query_host::HomeId;
 use worth_query_open::{RamDisk, RamMedia};
-use worth_workshop::{order_ref, SyncPurchaseOrderToErp, Workshop, SYNC_LEASE};
+use worth_workshop::{SyncPurchaseOrderToErp, Workshop, SYNC_LEASE};
 
 use super::desk_world::{config, order, Test, World, ORDER};
 
@@ -92,7 +93,7 @@ fn an_environment_branch_asks_for_no_sync() -> Test {
     assert!(refused.is_err(), "{refused:?}");
     let pinned = buyer.pin()?;
     assert_eq!(
-        pinned.view(order_ref(ORDER)?)?.erp_status,
+        pinned.view(PurchaseOrder::at(ORDER)?)?.erp_status,
         worth_workshop::ERP_DRAFT
     );
     Ok(())

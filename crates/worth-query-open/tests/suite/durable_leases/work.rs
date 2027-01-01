@@ -7,7 +7,7 @@ use super::{
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use worth_query_host::{Run, Tick};
+use worth_query_host::Tick;
 use worth_query_open::Clock;
 use worth_query_ops::{HomeTask, Temporal};
 
@@ -40,13 +40,11 @@ fn scheduled_home(time: Arc<dyn Clock>) -> Home<Ops> {
     let who = enroll(&home, "author");
     home.session(who)
         .unwrap()
-        .act(Run::fresh(Edit::one(OpsEditOp::DefineSchedule {
+        .act(Edit::one(OpsEditOp::DefineSchedule {
             kind: ScheduleActionKind::File,
             name: text("ready"),
             temporal: TemporalSpec::from_temporal(Temporal::AtOrAfter(Tick::ZERO)),
-        })))
-        .unwrap()
-        .executed()
+        }))
         .unwrap();
     home
 }

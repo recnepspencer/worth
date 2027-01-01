@@ -1,8 +1,8 @@
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity};
 use worth_query_decl::lowering::{WorthAction, WorthEntity};
-use worth_query_host::{Draft, Error, ExecutionBudget, PinnedSnapshot};
+use worth_query_host::{Draft, Error, ExecutionBudget, ReadHead};
 use worth_query_open::HomeConfig;
-use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
+use worth_query_ops::{CancellationSource, ReadHeadOpsExt};
 
 #[derive(WorthEntity)]
 #[worth(name = "escape.row")]
@@ -29,7 +29,7 @@ worth_program! {
 pub fn escape(
     draft: &mut Draft<'_, Records, Change>,
     config: HomeConfig,
-    pin: &PinnedSnapshot<Records>,
+    pin: &ReadHead<Records>,
 ) -> Result<(), Error> {
     let mut escaped = None;
     draft.edit_ordered(

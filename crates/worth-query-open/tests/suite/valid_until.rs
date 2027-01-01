@@ -1,5 +1,5 @@
-//! Deadlines are disclosed evidence. Only explicit reliance and the
-//! unconditional gate make their expiry a reason to refuse publication.
+//! Deadlines are disclosed evidence. Reading the field in an action
+//! binds publication. Displays wake on the earliest disclosed future bound.
 use super::fixture::datums::{inspecting, Datum, Face, Faces, Geometry, Model, NewDatum, Resolve};
 use super::fixture::{
     answered, clock, config_at, entrant, principal, rights_on, OWNER, SCOPE, VIEWER,
@@ -11,14 +11,13 @@ use std::time::Duration;
 use worth_query_decl::lowering::{BranchGateDecl, BranchPolicyDecl, Disclosed, WorthBranchPolicy};
 use worth_query_decl::{
     worth_part, worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Timestamp,
-    WorthBinaryValue, WorthBranch, WorthEntity, WorthQuery,
+    WorthBinaryValue, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
-    Accepted, Acted, DisplayFrame, Error, Grant, GrantTarget, Home, Proposal, Run, Session,
-    SnapshotRead, MAIN,
+    Accepted, DisplayFrame, Error, Grant, GrantTarget, Home, Proposal, Session, MAIN,
 };
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "orders.quote")]
@@ -101,12 +100,13 @@ pub enum OrdersOp {
     } = 11,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.orders_out",version=1,life=owner)]
 pub struct OrdersOut {
-    pub faces: Vec<EntityRef<Face>>,
-    pub datums: Vec<EntityRef<Datum>>,
-    pub waivers: Vec<EntityRef<Waiver>>,
-    pub quotes: Vec<EntityRef<Quote>>,
+    pub faces: worth_query_decl::BoundedVec<EntityRef<Face>, 4096>,
+    pub datums: worth_query_decl::BoundedVec<EntityRef<Datum>, 4096>,
+    pub waivers: worth_query_decl::BoundedVec<EntityRef<Waiver>, 4096>,
+    pub quotes: worth_query_decl::BoundedVec<EntityRef<Quote>, 4096>,
 }
 
 #[worth_query_host::action(
@@ -129,7 +129,7 @@ pub fn edit(
                 panic_if_entered,
             } => {
                 // A part's reliance must still fence writes through the outer draft.
-                d.part::<Quotes>().rely_on_valid(row)?;
+                d.part::<Quotes>().read_field(row, Quote::UNTIL)?;
                 if panic_if_entered {
                     panic!("expired draft");
                 }
@@ -140,7 +140,7 @@ pub fn edit(
                 d.set(row, Quote::PRICE, price + 1)?;
             }
             OrdersOp::RelyAndSetPrice { row, price } => {
-                d.rely_on_valid(row)?;
+                d.read_field(row, Quote::UNTIL)?;
                 d.set(row, Quote::PRICE, price)?;
             }
             OrdersOp::SeedReferenceAndTerm => {
@@ -148,14 +148,16 @@ pub fn edit(
                 let face = d.insert(Face { model, area: 1 })?;
                 d.name_entity(face, "pick.faces", b"original")?;
                 let target = d.named::<Faces>(face)?;
-                let datum = d.insert(NewDatum { model, target }.build()?)?;
+                let datum = d.insert(NewDatum { model, target })?;
                 d.insert(Term { until: Some(at(1)) })?;
-                out.faces.push(face);
-                out.datums.push(datum);
+                out.faces.try_push(face)?;
+                out.datums.try_push(datum)?;
             }
             OrdersOp::DeleteFace { face } => d.delete(face)?,
             OrdersOp::SetFaceArea { face, area } => d.set(face, Face::AREA, area)?,
-            OrdersOp::RelyOnTerm { term } => d.rely_on_valid(term)?,
+            OrdersOp::RelyOnTerm { term } => {
+                d.read_field(term, Term::UNTIL)?;
+            }
             OrdersOp::SetQuotePrice { row, price } => d.set(row, Quote::PRICE, price)?,
             OrdersOp::SetTermUntil { term, until } => d.set(term, Term::UNTIL, until)?,
             OrdersOp::CheckOlderRelyNewerSetOlder {
@@ -165,11 +167,12 @@ pub fn edit(
                 new_price,
             } => {
                 assert_eq!(d.get_row(older)?.unwrap().until, Some(expected_older_until));
-                d.rely_on_valid(newer)?;
+                d.read_field(newer, Quote::UNTIL)?;
                 d.set(older, Quote::PRICE, new_price)?;
             }
             OrdersOp::InsertWaiver { revision, until } => {
-                out.waivers.push(d.insert(Waiver { revision, until })?);
+                out.waivers
+                    .try_push(d.insert(Waiver { revision, until })?)?;
             }
             OrdersOp::CheckFirstWaiverRelySecondInsertQuote {
                 first,
@@ -177,27 +180,24 @@ pub fn edit(
                 second,
             } => {
                 assert_eq!(d.get_row(first)?.unwrap().until, expected_first_until);
-                d.rely_on_valid(second)?;
-                out.quotes.push(d.insert(Quote {
+                d.read_field(second, Waiver::UNTIL)?;
+                out.quotes.try_push(d.insert(Quote {
                     price: 1,
                     until: None,
-                })?);
+                })?)?;
             }
         }
     }
     Ok(out)
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "orders.cheapest", from = Quote, public, order_by(price), select(price), limit = 1)]
+#[worth_query_decl::listing(name = "orders.cheapest", from = Quote, public, order_by(price), select(price), limit = 1)]
 pub struct Cheapest {}
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "orders.price", question = EntityRef<Quote>, output = u64, memo(Quote::PRICE), reads(Quote::PRICE))]
+#[worth_query_decl::question(name = "orders.price", question = EntityRef<Quote>, output = u64, memo(Quote::PRICE),)]
 pub struct Price;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "orders.quantity", question = EntityRef<Note>, output = u64, reads(Note::QUANTITY), memo = none)]
+#[worth_query_decl::question(name = "orders.quantity", question = EntityRef<Note>, output = u64,)]
 pub struct Quantity;
 
 /// What to add up, asking for each of them.
@@ -210,8 +210,7 @@ pub enum Totalling {
     Repeated(EntityRef<Note>, u64) = 2,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "orders.total", question = Totalling, output = u64, reads(Note::QUANTITY), uses(Price, Quantity))]
+#[worth_query_decl::question(name = "orders.total", question = Totalling, output = u64, uses(Price, Quantity))]
 pub struct Total;
 
 const REFERENCES: BranchGateDecl = BranchGateDecl::reference::<Resolve>();
@@ -344,14 +343,12 @@ fn world() -> (Arc<ManualClock>, Home<Orders>, Session<Orders>) {
 }
 
 fn quote(s: &Session<Orders>, price: u64, until: Option<Timestamp>) -> Row {
-    s.act(Run::fresh(InsertQuote {
+    s.act(InsertQuote {
         scope: None,
         price,
         until,
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
 }
 
 fn rely_with(
@@ -360,15 +357,15 @@ fn rely_with(
     advance_micros: Option<u64>,
     panic_if_entered: bool,
 ) -> Result<(), Error> {
-    s.act(Run::fresh(Edit {
+    s.act(Edit {
         ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::RelyAndBump {
             row,
             advance_micros,
             panic_if_entered,
         }])
         .unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
+    .map_err(worth_query_host::Error::from)
     .map(drop)
 }
 
@@ -455,26 +452,22 @@ fn page_binds_only_the_selected_row_even_when_the_deadline_is_unprojected() {
 }
 
 fn create_note(s: &Session<Orders>) -> EntityRef<Note> {
-    s.act(Run::fresh(InsertNote {
+    s.act(InsertNote {
         scope: None,
         quantity: 3,
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
 }
 
 fn hidden_transcript(end: i64) -> Vec<u64> {
     let (time, home, s) = world();
     let quote = quote(&s, 1, Some(at(end)));
     let term = s
-        .act(Run::fresh(InsertTerm {
+        .act(InsertTerm {
             scope: None,
             until: Some(at(end)),
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let mut transcript = Vec::new();
     let supplier = entrant(&home, "supplier");
     let limited = principal(&home, "limited", VIEWER);
@@ -555,28 +548,26 @@ fn rollback() -> bool {
     assert_eq!(home.clock().unwrap(), at(1));
     let s = home.session(who).unwrap();
     assert_eq!(s.pin().unwrap().row(row).unwrap().until, Some(at(2)));
-    let refused = s.act(Run::fresh(Edit {
+    let refused = s.act(Edit {
         ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::RelyAndSetPrice { row, price: 7 }])
             .unwrap(),
-    }));
+    });
     assert!(
         matches!(&refused, Err(__e) if __e.code() == "REL_TIME_UNAVAILABLE"),
         "{refused:?}"
     );
     assert_eq!(s.branch_head().unwrap().head(), head.head());
-    s.act(Run::fresh(SetNoteQuantity {
+    s.act(SetNoteQuantity {
         row: note,
         value: 4,
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     assert_eq!(s.pin().unwrap().row(note).unwrap().quantity, 4);
     assert_eq!(s.pin().unwrap().row(old).unwrap().until, Some(at(1)));
-    s.act(Run::fresh(SetQuoteUntil {
+    s.act(SetQuoteUntil {
         row: old,
         value: Some(at(6)),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     assert_eq!(s.pin().unwrap().row(old).unwrap().until, Some(at(6)));
     assert!(worth_query_ops::OpsHome::new(&home)
@@ -588,10 +579,10 @@ fn rollback() -> bool {
         .governance()
         .grant_stands(target, grant, None)
         .unwrap());
-    let gated = s.act(Run::fresh(InsertTerm {
+    let gated = s.act(InsertTerm {
         scope: None,
         until: Some(at(5)),
-    }));
+    });
     assert!(
         matches!(&gated, Err(__e) if __e.code() == "REL_TIME_UNAVAILABLE"),
         "{gated:?}"
@@ -660,10 +651,10 @@ fn recorded_watch_resamples_at_equality_and_tracks_a_changed_deadline() {
     time.advance(Duration::from_micros(1)).unwrap();
     assert_eq!(watch.poll().unwrap(), Live::Value(true));
     assert_eq!(watch.poll().unwrap(), Live::Pending(None));
-    s.act(Run::fresh(SetQuoteUntil {
+    s.act(SetQuoteUntil {
         row,
         value: Some(at(6)),
-    }))
+    })
     .unwrap();
     assert_eq!(watch.poll().unwrap(), Live::Value(false));
     assert_eq!(watch.next_wake().unwrap(), Some(at(6)));

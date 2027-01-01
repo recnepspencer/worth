@@ -1,8 +1,8 @@
 //! A lease and its assignment share publication, but only the assignment
 //! participates in branch history.
 
-use worth_query_host::{DurabilityPolicy, ForkGrantCeiling, HomeId, SnapshotRead, MAIN};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_host::{DurabilityPolicy, ForkGrantCeiling, HomeId, MAIN};
+use worth_query_ops::ReadHeadOpsExt;
 
 use super::{
     acquire_op, clock, config, office, organize, release_op, text, Office, Org, OrgHooks, OrgOp,

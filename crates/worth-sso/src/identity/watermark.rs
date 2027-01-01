@@ -7,8 +7,8 @@ use super::{
     ledger::Chain,
     program::{Identity, IdentityStore},
     records::{
-        AllWatermarks, Counter, GovCounter, GovRevocationEntry, KeyRing, ReconcileStanding,
-        RevocationEntry, RevocationWatermark, SigningKey, Watermark, SIGNED_DELTA_BYTES,
+        AllWatermarks, Counter, GovRevocationEntry, ReconcileStanding, RevocationEntry,
+        RevocationWatermark, Watermark, SIGNED_DELTA_BYTES,
     },
     IdentityHome,
 };
@@ -18,9 +18,9 @@ use crate::{
 };
 use std::time::Duration;
 use worth_net::{ProjectionStream, WorthNetServer};
-use worth_query_decl::lowering::{Reads, Writes};
+use worth_query_decl::lowering::Writes;
 use worth_query_decl::{InlineBytes, ScopeKey, Timestamp};
-use worth_query_host::{Draft, Run, TickSpan};
+use worth_query_host::{Draft, TickSpan};
 use worth_query_ops::{
     DriverOutcome, HomeWorker, HomeWorkerBuilder, MissedTicks, OpsDraftAdvancedExt,
     ReconcileOutcome, RecordKey, Temporal,
@@ -113,10 +113,7 @@ fn push_revocation_entry(
 fn collect_entries<A>(
     w: &mut Draft<'_, IdentityStore, A>,
     cutoff: Timestamp,
-) -> Result<(Vec<[u8; 16]>, Vec<PrincipalCutoff>), Error>
-where
-    A: Reads<RevocationEntry> + Reads<GovRevocationEntry>,
-{
+) -> Result<(Vec<[u8; 16]>, Vec<PrincipalCutoff>), Error> {
     let mut families = Vec::new();
     let mut cutoffs = Vec::new();
     let mut after: Option<RecordKey> = None;
@@ -199,15 +196,7 @@ pub(super) fn publish_in<A>(
     now: Timestamp,
 ) -> Result<Vec<SignedRevocationDelta>, Error>
 where
-    A: Reads<KeyRing>
-        + Reads<SigningKey>
-        + Reads<RevocationEntry>
-        + Reads<GovRevocationEntry>
-        + Reads<Counter>
-        + Reads<GovCounter>
-        + Reads<Watermark>
-        + Writes<Counter>
-        + Writes<Watermark>,
+    A: Writes<Counter> + Writes<Watermark>,
 {
     let keys = unsealed.keys(w)?;
     let (families, cutoffs) = collect_entries(w, now)?;
@@ -258,15 +247,8 @@ fn host_err(error: Error) -> worth_query_host::Error {
 }
 
 /// Scheduled & callable action publishing the identity home's signed revocation watermark.
-#[worth_query_host::action(
+#[worth_query_host::action(ephemeral,
     name = "worth.sso.publish_watermark",
-    reads(
-        KeyRing,
-        SigningKey,
-        RevocationEntry,
-        GovRevocationEntry,
-        GovCounter
-    ),
     writes(Counter, Watermark),
     schedule,
     with = KeyCustody
@@ -284,11 +266,7 @@ impl IdentityHome {
     /// Signs every live revocation with the keys this home trusts and retired,
     /// publishes all bounded watermark pages, and returns every signed page.
     pub fn publish_watermark_pages(&self) -> Result<Vec<SignedRevocationDelta>, Error> {
-        Ok(self
-            .session()?
-            .act(Run::fresh(PublishWatermark {}))?
-            .executed()?
-            .0)
+        Ok(self.session()?.act_ephemeral(PublishWatermark {})?)
     }
 
     /// Signs and publishes the latest revocation watermark (spanning multiple

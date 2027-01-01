@@ -3,9 +3,9 @@
 //! [`lowering::SchemaDescriptor`] per row shape.
 //!
 //! Derive `WorthEntity`, `WorthRelation`, `WorthRecord`, `WorthAction`,
-//! `WorthQuery`, `WorthIndex`, `WorthReduction`, `WorthFold`, `WorthPolicy`
-//! or attach `#[rule]`, `#[invariant]`, `#[gate]` (and `#[worth_query_host::producer]`,
-//! `::recipe`, `::approval_case`, `::admit`), then assemble them in one flat
+//! `WorthIndex`, `WorthReduction`, `WorthFold`, `WorthPolicy`
+//! or attach `#[listing]`, `#[rule]`, `#[invariant]`, `#[gate]` (and `#[worth_query_host::settle]`,
+//! `::question`, `::approval_case`, `::admit`), then assemble them in one flat
 //! [`worth_program!`] `declare: [...]` list with a typed [`BranchAuthorization`].
 //!
 //! ```
@@ -65,6 +65,8 @@ mod handles;
 mod invariant;
 mod kernel;
 mod key;
+mod made;
+pub use made::{CanonicalDecode, CanonicalEncode, Made};
 mod names;
 mod naming;
 mod observed;
@@ -85,13 +87,14 @@ pub mod lowering;
 
 // --- Declaration & rule macros (41) ---
 pub use worth_macros::{
-    gate, invariant, rule, worth_part, worth_program, ProducerRefusal, WorthAbilities, WorthAction,
+    entity, gate, invariant, listing, part, question, read, relation, role, rule, settle_inputs,
+    view, worth_part, worth_program, ProducerRefusal, WorthAbilities, WorthAction,
     WorthApprovalCase, WorthBinaryValue, WorthBoundInvariant, WorthBoundRule, WorthBranch,
     WorthComponents, WorthEffect, WorthEntity, WorthFold, WorthGroup, WorthIndex, WorthKey,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthObservedChannel,
-    WorthPairProducer, WorthPathProducer, WorthPolicy, WorthProducer, WorthProjection, WorthQuery,
-    WorthQuestion, WorthReach, WorthReads, WorthRecipe, WorthRecord, WorthReduction,
-    WorthReferenceGate, WorthRelation, WorthScalar, WorthSettledRow, WorthShared,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthObservedChannel, WorthOutput,
+    WorthPairProducer, WorthPathProducer, WorthPolicy, WorthProducer, WorthQuestion, WorthReach,
+    WorthRecord, WorthReduction, WorthReferenceGate, WorthRelation, WorthScalar, WorthSettledRow,
+    WorthShared,
 };
 
 // --- Field & value types (18) ---
@@ -107,6 +110,7 @@ pub use worth_value::{BigInt, CanonicalF64, CivilDate, Decimal, ExactSum, Secret
 pub use answer::EvidenceRef;
 pub use decl::NamedRef;
 pub use handles::{EntityRef, Principal};
+pub use pending::Ref;
 pub use worth_id::EntityId;
 
 // --- Authorization & program (16) ---

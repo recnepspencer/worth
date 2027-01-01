@@ -1,5 +1,5 @@
-use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue, WorthQuery, WorthEntity};
-use worth_query_decl::lowering::{decode_admitted, DecodeBudget, WorthAction, WorthQuery, WorthEntity};
+use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity};
+use worth_query_decl::lowering::{decode_admitted, DecodeBudget, WorthAction, PageSpec, WorthEntity};
 use worth_query_host::{Draft, Error, LivePage, LiveGroup, Precondition};
 use worth_query_ops::OpsDraftAdvancedExt;
 
@@ -18,8 +18,7 @@ pub struct Row {
     pub reading: Option<Reading>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "expect.rows", from = Row, public, order_by(rank))]
+#[worth_query_decl::listing(name = "expect.rows", from = Row, public, order_by(rank))]
 pub struct Rows;
 
 #[derive(WorthAction)]

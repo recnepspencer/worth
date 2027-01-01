@@ -1,6 +1,6 @@
 use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, SecretField, WorthAbilities, WorthEntity};
 use worth_query_decl::lowering::{WorthAbilities, WorthEntity};
-use worth_query_host::PinnedSnapshot;
+use worth_query_host::ReadHead;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(name = "whole.abilities")]
@@ -44,22 +44,20 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn open(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Open>) {
+fn open(snapshot: &ReadHead<Shop>, id: EntityRef<Open>) {
     let _ = snapshot.get_row(id);
 }
 
-fn priced(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Priced>) {
+fn priced(snapshot: &ReadHead<Shop>, id: EntityRef<Priced>) {
     let _ = snapshot.get_row(id);
 }
 
-fn audited(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Audited>) {
+fn audited(snapshot: &ReadHead<Shop>, id: EntityRef<Audited>) {
     let _ = snapshot.row(id);
 }
 
-fn vault(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Vault>) {
+fn vault(snapshot: &ReadHead<Shop>, id: EntityRef<Vault>) {
     let _ = snapshot.row(id);
 }
 
 fn main() {}
-
-use worth_query_host::SnapshotRead;

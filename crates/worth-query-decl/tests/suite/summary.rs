@@ -1,4 +1,4 @@
-use worth_query_decl::lowering::{FoldDisclosure, FoldLaw, FoldMode, FoldTypes, Reduced};
+use worth_query_decl::lowering::{FoldDisclosure, FoldLaw, FoldMode, FoldTypes, Whole};
 use worth_query_decl::ReductionLeaf;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, Error, ExactSum, ProgramDecl, RebacPolicy,
@@ -86,14 +86,14 @@ mod reduced_fold_app {
         name = "summary.fold",
         along = Edge,
         node(Bin::LABEL),
-        summary = Reduced<ExactSum<u8>>,
+        summary = Whole<ExactSum<u8>>,
         withheld_targets = "test fold",
         custom_law
     )]
     pub struct FoldTotal;
     impl FoldLaw for FoldTotal {
-        fn node(n: FoldTotalNode) -> Reduced<ExactSum<u8>> {
-            Reduced::Complete(ExactSum::of(n.label))
+        fn node(n: FoldTotalNode) -> Whole<ExactSum<u8>> {
+            Whole::Known(ExactSum::of(n.label))
         }
     }
     worth_program! {

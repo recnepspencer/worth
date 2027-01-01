@@ -61,9 +61,9 @@ mod verdict;
 pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};
 pub use answer_line::StandingVerdict;
 pub(crate) use answer_line::{
-    admit_witnessed, checked_prefix, citable, line_crossings, line_epoch, line_origin, line_owes,
-    line_seals, line_step, line_verdict, line_write, release_family, same_subject, LineEpoch,
-    LineOrigin,
+    admit_witnessed, checked_prefix, citable, current_answer_unique_and_disclosed, line_crossings,
+    line_epoch, line_origin, line_owes, line_seals, line_step, line_verdict, line_write,
+    release_family, same_subject, AnswerChoice, LineEpoch, LineOrigin,
 };
 pub(crate) use approved_case::{admit_case, case_frames, case_principal, case_step, CaseStep};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};

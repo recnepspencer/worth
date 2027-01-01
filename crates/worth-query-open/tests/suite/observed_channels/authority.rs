@@ -6,7 +6,7 @@ use std::time::Duration;
 use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{Ability, Rights, Timestamp};
-use worth_query_host::{Acted, Error, Grant, GrantTarget, Run, SnapshotRead, MAIN};
+use worth_query_host::{Grant, GrantTarget, MAIN};
 use worth_query_open::{Clock, ManualClock};
 use worth_value::MonotonicInstant;
 
@@ -50,26 +50,26 @@ fn no_op_decisions_revalidate_home_and_branch_reads() {
                         "reporter" => g.deactivate_principal(worker_id),
                         "subject" => home
                             .session(planner_id)?
-                            .act(Run::fresh(Assign {
+                            .act(Assign {
                                 op: AssignOp::DeleteWorker { row },
-                            }))
-                            .and_then(Acted::executed)
-                            .map(|_| ()),
+                            })
+                            .map(|_| ())
+                            .map_err(worth_query_host::Error::from),
                         _ => unreachable!(),
                     }
                 }));
             }
-            let request = Run::fresh(Assign {
+            let request = Assign {
                 op: AssignOp::AssignFromHealth {
                     row: w.row,
                     write: false,
                     run_hook: true,
                 },
-            });
-            let answer = w.planner.act(match run {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            });
+            };
+            let answer = match run {
+                Some(key) => w.planner.act_keyed(key, request),
+                None => w.planner.act(request),
+            };
             *w.hooks.on_after_require.lock().unwrap() = None;
             assert!(changed.load(Ordering::SeqCst), "{change}: {answer:?}");
             if change == "reporter" {
@@ -91,8 +91,12 @@ fn no_op_decisions_revalidate_home_and_branch_reads() {
 /// whichever the publication race decides: rerun under the authority that
 /// stands now, which no longer sees `row`, or withheld whole on the
 /// authority it was decided under. Never the decision itself.
-fn refused_or_withheld<R>(answer: &Result<Acted<R>, Error>, row: worth_id::EntityId) -> bool {
-    matches!(answer, Err(e) if e.not_found() == Some(row)) || matches!(answer, Ok(Acted::Withheld))
+fn refused_or_withheld<R>(
+    answer: &Result<R, worth_query_host::Refused>,
+    row: worth_id::EntityId,
+) -> bool {
+    matches!(answer, Err(e) if e.not_found() == Some(row))
+        || matches!(answer, Err(error) if error.code()=="HOST_RELEASE_UNAVAILABLE")
 }
 
 /// After arming, allow exactly the account and seal samples through
@@ -151,7 +155,7 @@ fn limit(w: &World, ability: Ability) {
 fn expiring(
     ability: Ability,
     after_seal: bool,
-    run: Option<worth_query_host::RunKey>,
+    run: Option<worth_query_host::IdempotencyKey>,
     write: bool,
 ) {
     let timer = Arc::new(SealClock {
@@ -176,17 +180,17 @@ fn expiring(
             Ok(())
         }));
     }
-    let request = Run::fresh(Assign {
+    let request = Assign {
         op: AssignOp::AssignFromHealth {
             row: w.row,
             write,
             run_hook: true,
         },
-    });
-    let answer = w.planner.act(match run {
-        Some(key) => request.with_request_key(key),
-        None => request,
-    });
+    };
+    let answer = match run {
+        Some(key) => w.planner.act_keyed(key, request),
+        None => w.planner.act(request),
+    };
     *w.hooks.on_after_require.lock().unwrap() = None;
     assert!(read.load(Ordering::SeqCst), "{ability:?}: {answer:?}");
     assert_eq!(timer.remaining.load(Ordering::SeqCst), 0);
@@ -194,7 +198,7 @@ fn expiring(
         // Refused at publication, or that refusal withheld since the window
         // it was decided under has closed: never the decision.
         assert!(
-            matches!(answer, Ok(Acted::Withheld))
+            matches!(answer, Err(ref error) if error.code()=="HOST_RELEASE_UNAVAILABLE")
                 || matches!(answer, Err(ref e) if e.code() == "HOST_OBSERVATION_UNAVAILABLE"),
             "{ability:?}: {answer:?}"
         );
@@ -220,7 +224,7 @@ fn expiring(
         })
         .unwrap();
     assert_eq!(w.planner.pin().unwrap().row(w.row).unwrap().allocated, 0);
-    w.assign(run, None).and_then(Acted::executed).unwrap();
+    w.assign(run, None).unwrap();
 }
 
 #[test]

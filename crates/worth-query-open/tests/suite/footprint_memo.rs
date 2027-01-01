@@ -2,15 +2,14 @@
 //! 200 independent entities moves only the one reading whose footprint
 //! holds it (199 of 200 reused), an edit outside a producer's read set
 //! moves no table reading, the memo never holds more than its budget, a
-//! recipe that reads what it does not declare refuses, and a reading through
+//! question records the rows it discovers, and a reading through
 //! a commit whose edges differ from the head's is never served at the head.
 
 use crate::suite::one_job::AskOnce;
 use std::num::NonZeroUsize;
-use worth_query_host::SnapshotRead;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Error, Home, PinnedSnapshot, Run};
+use worth_query_host::{Error, Home, ReadHead};
 use worth_query_open::MemoBudget;
 
 use super::fixture::{
@@ -30,19 +29,18 @@ fn parts(session: &worth_query_host::Session<Cad>, count: usize) -> Vec<EntityRe
         })
         .collect();
     session
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps { ops },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
         .parts
+        .to_vec()
 }
 
 /// One reading per part, each of its own row alone.
 fn readings(
     home: &Home<Cad>,
-    snapshot: &PinnedSnapshot<Cad>,
+    snapshot: &ReadHead<Cad>,
     ids: &[EntityRef<Part>],
 ) -> Vec<(u64, Memo)> {
     ids.iter()
@@ -57,11 +55,10 @@ fn editing_one_of_two_hundred_entities_reuses_the_other_one_hundred_ninety_nine_
     let first = readings(&home, &editor.pin().unwrap(), &ids);
     assert!(first.iter().all(|(_, tag)| *tag == Memo::Produced));
     editor
-        .act(Run::fresh(crate::suite::fixture::SetPartX {
+        .act(crate::suite::fixture::SetPartX {
             part: ids[17],
             x: 999,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let before = worth_query_ops::OpsHome::new(&home).memo_stats().unwrap();
     let pin = editor.pin().unwrap();
@@ -115,11 +112,7 @@ fn an_answer_that_read_nothing_is_reused_only_for_an_equal_question() {
     };
     assert_eq!(constant(9), (9, Memo::Produced));
     editor
-        .act(Run::fresh(crate::suite::fixture::SetPartX {
-            part: id,
-            x: 7,
-        }))
-        .and_then(Acted::executed)
+        .act(crate::suite::fixture::SetPartX { part: id, x: 7 })
         .unwrap();
     assert_eq!(constant(9), (9, Memo::Reused));
     assert_eq!(constant(16), (16, Memo::Produced));
@@ -129,28 +122,23 @@ fn an_answer_that_read_nothing_is_reused_only_for_an_equal_question() {
 fn an_edit_outside_a_producers_read_set_reuses_its_table_reading() {
     let (home, editor) = editor_home();
     let ids = parts(&editor, 3);
-    let count = |snapshot: &PinnedSnapshot<Cad>| {
+    let count = |snapshot: &ReadHead<Cad>| {
         observed(&home, || snapshot.once::<PartCount>(Count::Page).unwrap())
     };
     assert_eq!(count(&editor.pin().unwrap()).1, Memo::Produced);
     editor
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![CadOp::InsertVault {
                     scope: None,
                     label: text("v"),
                 }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(count(&editor.pin().unwrap()).1, Memo::Reused);
     editor
-        .act(Run::fresh(crate::suite::fixture::SetPartY {
-            part: ids[0],
-            y: 4,
-        }))
-        .and_then(Acted::executed)
+        .act(crate::suite::fixture::SetPartY { part: ids[0], y: 4 })
         .unwrap();
     assert_eq!(count(&editor.pin().unwrap()).1, Memo::Produced);
 }
@@ -208,7 +196,7 @@ fn a_required_row_a_reader_may_not_see_is_not_found_and_an_optional_one_is_absen
 }
 
 #[test]
-fn a_recipe_that_reads_a_row_it_does_not_declare_refuses() {
+fn a_question_records_a_row_discovered_outside_its_operands() {
     let vaults: std::sync::Arc<std::sync::OnceLock<EntityRef<Vault>>> = Default::default();
     let stored = vaults.clone();
     let home = counting_home(
@@ -218,33 +206,23 @@ fn a_recipe_that_reads_a_row_it_does_not_declare_refuses() {
     );
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let stored = editor
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![CadOp::InsertVault {
                     scope: None,
                     label: text("v"),
                 }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
         .vaults[0];
     vaults.set(stored).unwrap();
-    let outside = editor.pin().unwrap().once::<PartCount>(Count::All);
-    assert!(
-        matches!(
-            outside,
-            Err(ref __e) if __e.code() == "HOST_OUTSIDE_FOOTPRINT"),
-        "{outside:?}"
-    );
-    assert_eq!(
-        worth_query_ops::OpsHome::new(&home)
-            .memo_stats()
-            .unwrap()
-            .resident,
-        0
-    );
+    let pin = editor.pin().unwrap();
+    let answer = pin.explain::<PartCount>(&Count::All.into()).unwrap();
+    assert_eq!(answer.value, worth_query_decl::Answer::Answered(1));
+    assert!(answer.explain().iter().any(
+        |read| matches!(read,worth_query_host::RecordedRead::Row{row,..} if *row==stored.id())
+    ));
 }
 
 #[test]
@@ -277,12 +255,9 @@ fn deleted_while_revoked(at: usize) -> Option<Result<u64, Error>> {
     let home = open_on(RamMedia::new(&RamDisk::new()), config_at(clock.clone()));
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let part = parts(&editor, 1)[0];
-    let count = |pin: &PinnedSnapshot<Cad>| pin.once::<PartCount>(Count::Exists(part));
+    let count = |pin: &ReadHead<Cad>| pin.once::<PartCount>(Count::Exists(part));
     assert_eq!(count(&editor.pin().unwrap()).unwrap(), 1);
-    editor
-        .act(Run::fresh(DeletePart { part }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(DeletePart { part }).unwrap();
     let pin = editor.pin().unwrap();
     clock.arm(at, move || {
         home.govern(|tx| {

@@ -72,6 +72,8 @@ mod uploads;
 mod verify;
 mod webhook;
 mod wire;
+mod worker;
+pub use worker::{serve, WorkerJob};
 
 pub use admission::admit_direct;
 pub use admit::JobAdmission;
@@ -88,7 +90,7 @@ pub use http::{
 };
 pub use inbox::{
     AppendWebhook, Correlation, ExternalCursor, InboxKey, InboxStatus, RejectReason,
-    WebhookAdmitOutput, WebhookDelivery, WebhookInbox, WebhookReply,
+    WebhookDelivery, WebhookInbox, WebhookReply,
 };
 pub use inbox_quarantine::admit_staged;
 pub use ingress::{Dedupe, WebhookConfig, WebhookMount, WebhookReceipt, WorthWebhookIngress};

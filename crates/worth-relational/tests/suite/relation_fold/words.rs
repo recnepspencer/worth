@@ -105,9 +105,7 @@ fn sparse_release_preserves_129_distinct_tags_and_reruns_only_the_edited_key() {
         let project = |row: &BTreeMap<u64, u32>| row.get(&key).copied().unwrap_or_default();
         let kept = records.entry(key).or_insert_with(Records::default);
         let (answer, steps) = drive::<Policy, _>(&relation(), id(0), g, project, kept).unwrap();
-        let Reduced::Complete(word) = answer else {
-            panic!()
-        };
+        let Whole::Known(word) = answer else { panic!() };
         (word, steps)
     };
     let mut bits = 0;
@@ -194,13 +192,13 @@ fn identified_line_order_and_plain_target_order_ignore_arrival() {
         .unwrap()
         .0
     };
-    assert_eq!(first(&relation(), &g), Reduced::Complete(First(Some(10))));
+    assert_eq!(first(&relation(), &g), Whole::Known(First(Some(10))));
     let identified = relation().identified_by(SchemaAspectId::new(7));
     let lines = &mut g.get_mut(&id(0)).unwrap().lines;
     lines.reverse();
     lines[0].id = Some(id(90));
     lines[1].id = Some(id(70));
-    assert_eq!(first(&identified, &g), Reduced::Complete(First(Some(20))));
+    assert_eq!(first(&identified, &g), Whole::Known(First(Some(20))));
 }
 
 #[test]

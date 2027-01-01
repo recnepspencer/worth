@@ -2,7 +2,7 @@
 //! `MAIN` holds none of it until a governed merge lands it, and the intake
 //! is gone once it lands or is rejected.
 use worth_jobs::{Error, IntakeDisposition, JobStatus};
-use worth_query_host::{Run, MAIN};
+use worth_query_host::MAIN;
 
 use super::staging_world::{Extract, Import, Staging, BULK, QUORATE};
 use super::world::{quoted, Quote, Render, Test, LEASE};
@@ -120,15 +120,16 @@ fn an_intake_whose_question_was_answered_meanwhile_never_replaces_the_answer() -
     let ana = s.session(s.w.people.ana)?;
     let quote = quoted(&ana, Quote::of(1))?;
     // One question, sent to a quarantined importer and to a trusted renderer.
-    let (staged, _direct) = ana
-        .act(Run::fresh(super::world::AskStagedAndDirect {
+    let (staged, _direct) = ana.execute_checked(
+        &ana.plan(super::world::AskStagedAndDirect {
             quote,
             importer: s.importer.to_le_bytes(),
             robot: s.w.people.robot.to_le_bytes(),
             timeout_micros: u64::try_from(LEASE.as_micros()).unwrap_or(u64::MAX),
-        }))?
-        .executed()?
-        .0;
+        })?,
+        None,
+        |_| Ok::<(), worth_jobs::Error>(()),
+    )?;
     let (imports, imported) = std::sync::mpsc::channel();
     let (renders, rendered) = std::sync::mpsc::channel();
     let worker = s.w.jobs.serve::<Import>(

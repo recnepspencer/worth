@@ -1,7 +1,7 @@
 //! Tag writes compare the branch-local target inside the publication fence.
 
 use std::sync::Barrier;
-use worth_query_host::{Acted, CommitId, Run, Session, MAIN};
+use worth_query_host::{CommitId, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsSessionBranchesExt;
 use worth_query_ops::TagChange;
@@ -10,13 +10,12 @@ use super::fixture::{config, open_on, principal, Cad, EDITOR};
 
 fn commit(session: &Session<Cad>, name: &str) -> CommitId {
     session
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text(name),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     session.pin().unwrap().commit()
 }

@@ -28,4 +28,4 @@ def check(app):
             if callback[1] == callback[2] == "_" and (PROBE.match(body) or PUT.fullmatch(body)):
                 yield Finding(source.path, line, "compute inside the installed recipe, without a probe or put")
             if any(m[1] not in callback.groups() for m in OUTER.finditer(body)):
-                yield Finding(source.path, line, "read through Confined inside the installed recipe", "advisory")
+                yield Finding(source.path, line, "read through Reads inside the installed recipe", "advisory")

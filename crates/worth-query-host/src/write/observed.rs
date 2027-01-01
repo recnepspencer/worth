@@ -1,6 +1,6 @@
 //! An action reads observations with its transaction's tracked authority.
 use worth_authz::Ability;
-use worth_query_decl::lowering::{Declares, Observed, Reads, WorthAction, WorthObservedChannel};
+use worth_query_decl::lowering::{Declares, Observed, WorthAction, WorthObservedChannel};
 use worth_query_decl::WorthProgram;
 use worth_relational::Reader;
 
@@ -17,7 +17,6 @@ impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
     ) -> Result<C, Error>
     where
         P: Declares<Observed, C>,
-        A: Reads<C>,
     {
         self.inner.require_fresh::<C>(subject)
     }

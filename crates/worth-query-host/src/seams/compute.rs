@@ -1,21 +1,21 @@
 //! Compute, fold, memo-persistence, and pin-inspection runtime trait
-//! implementations for `PinnedSnapshot` and `WorldRead`.
+//! implementations for `ReadHead` and `WorldRead`.
 
 use std::sync::Arc;
 
 use worth_exec::Work;
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
-    Declares, Entity, FamilyAnswer, Fold, FoldSubject, Naming, Producer, ReaderFold, Reduced,
-    ReleasedFold, WorthAnswer, WorthEntity, WorthFold, WorthNamingScheme, WorthRecipe, WorthRow,
+    Declares, Entity, FamilyAnswer, Fold, FoldSubject, Naming, Producer, QuestionSpec, ReaderFold,
+    ReleasedFold, Whole, WorthAnswer, WorthEntity, WorthFold, WorthNamingScheme, WorthRow,
 };
 use worth_query_decl::{Answer, EntityRef, NamedRef};
 use worth_query_runtime::{Core, DisclosureFingerprint, Error, RuntimeComputeOps, WalkRelation};
 use worth_relational::ClassOwner;
 
-use crate::read::{JobContext, MemoWriter, PinnedSnapshot, Standing, Walk, WorldRead};
+use crate::read::{JobContext, MemoWriter, ReadHead, Standing, Walk, WorldRead};
 
-impl<P> RuntimeComputeOps<P> for PinnedSnapshot<P> {
+impl<P> RuntimeComputeOps<P> for ReadHead<P> {
     type Walk<E> = Walk<E>;
     type Standing<A: WorthAnswer> = Standing<A>;
 
@@ -30,7 +30,7 @@ impl<P> RuntimeComputeOps<P> for PinnedSnapshot<P> {
         self.standing_with_work(row, work)
     }
 
-    fn runtime_ask<W: WorthRecipe>(
+    fn runtime_ask<W: QuestionSpec>(
         &self,
         work: &Work,
         question: &W::Question,
@@ -41,7 +41,7 @@ impl<P> RuntimeComputeOps<P> for PinnedSnapshot<P> {
         JobContext::<P>::new(&self.inner, self, work).ask::<W>(question)
     }
 
-    fn runtime_ask_each<W: WorthRecipe>(
+    fn runtime_ask_each<W: QuestionSpec>(
         &self,
         work: &Work,
         questions: &[W::Question],
@@ -56,14 +56,14 @@ impl<P> RuntimeComputeOps<P> for PinnedSnapshot<P> {
         &self,
         work: &Work,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {
         JobContext::<P>::new(&self.inner, self, work).fold::<F>(root)
     }
 
-    fn runtime_persist_ask<W: WorthRecipe>(
+    fn runtime_persist_ask<W: QuestionSpec>(
         &self,
         core: &Arc<Core>,
         work: &Work,
@@ -81,7 +81,7 @@ impl<P> RuntimeComputeOps<P> for PinnedSnapshot<P> {
         core: &Arc<Core>,
         work: &Work,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {
@@ -163,11 +163,11 @@ impl<P> RuntimeComputeOps<P> for WorldRead<'_, P> {
     {
         Err(Error::unsupported(
             A::ROW_NAME,
-            "standing requires a published PinnedSnapshot",
+            "standing requires a published ReadHead",
         ))
     }
 
-    fn runtime_ask<W: WorthRecipe>(
+    fn runtime_ask<W: QuestionSpec>(
         &self,
         work: &Work,
         question: &W::Question,
@@ -178,7 +178,7 @@ impl<P> RuntimeComputeOps<P> for WorldRead<'_, P> {
         JobContext::<P, Self>::new(self.settled, self, work).ask::<W>(question)
     }
 
-    fn runtime_ask_each<W: WorthRecipe>(
+    fn runtime_ask_each<W: QuestionSpec>(
         &self,
         work: &Work,
         questions: &[W::Question],
@@ -193,14 +193,14 @@ impl<P> RuntimeComputeOps<P> for WorldRead<'_, P> {
         &self,
         work: &Work,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {
         JobContext::<P, Self>::new(self.settled, self, work).fold::<F>(root)
     }
 
-    fn runtime_persist_ask<W: WorthRecipe>(
+    fn runtime_persist_ask<W: QuestionSpec>(
         &self,
         _core: &Arc<Core>,
         _work: &Work,
@@ -211,7 +211,7 @@ impl<P> RuntimeComputeOps<P> for WorldRead<'_, P> {
     {
         Err(Error::unsupported(
             W::PRODUCER.name(),
-            "memo persistence requires a published PinnedSnapshot",
+            "memo persistence requires a published ReadHead",
         ))
     }
 
@@ -220,13 +220,13 @@ impl<P> RuntimeComputeOps<P> for WorldRead<'_, P> {
         _core: &Arc<Core>,
         _work: &Work,
         _root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {
         Err(Error::unsupported(
             F::FOLD.name(),
-            "memo persistence requires a published PinnedSnapshot",
+            "memo persistence requires a published ReadHead",
         ))
     }
 
@@ -239,7 +239,7 @@ impl<P> RuntimeComputeOps<P> for WorldRead<'_, P> {
     {
         Err(Error::unsupported(
             F::FOLD.name(),
-            "released_fold requires a published PinnedSnapshot",
+            "released_fold requires a published ReadHead",
         ))
     }
 
@@ -255,7 +255,7 @@ impl<P> RuntimeComputeOps<P> for WorldRead<'_, P> {
     {
         Err(Error::unsupported(
             E::ROW_NAME,
-            "component walk requires a published PinnedSnapshot",
+            "component walk requires a published ReadHead",
         ))
     }
 
@@ -268,28 +268,28 @@ impl<P> RuntimeComputeOps<P> for WorldRead<'_, P> {
     {
         Err(Error::unsupported(
             <S::Target as WorthRow>::ROW_NAME,
-            "named requires a published PinnedSnapshot",
+            "named requires a published ReadHead",
         ))
     }
 
     fn runtime_disclosure_fingerprint(&self) -> Result<DisclosureFingerprint, Error> {
         Err(Error::unsupported(
             "disclosure",
-            "disclosure_fingerprint requires a published PinnedSnapshot",
+            "disclosure_fingerprint requires a published ReadHead",
         ))
     }
 
     fn runtime_has_unrestricted_read_disclosure(&self) -> Result<bool, Error> {
         Err(Error::unsupported(
             "disclosure",
-            "has_unrestricted_read_disclosure requires a published PinnedSnapshot",
+            "has_unrestricted_read_disclosure requires a published ReadHead",
         ))
     }
 
     fn runtime_class_owner(&self, _entity: EntityId) -> Result<ClassOwner, Error> {
         Err(Error::unsupported(
             "class_owner",
-            "class_owner requires a published PinnedSnapshot",
+            "class_owner requires a published ReadHead",
         ))
     }
 
@@ -302,7 +302,7 @@ impl<P> RuntimeComputeOps<P> for WorldRead<'_, P> {
     {
         Err(Error::unsupported(
             "answer_family",
-            "answer_family requires a published PinnedSnapshot",
+            "answer_family requires a published ReadHead",
         ))
     }
 

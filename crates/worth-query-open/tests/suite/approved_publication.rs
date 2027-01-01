@@ -18,9 +18,8 @@ use worth_query_decl::{
     RebacPolicy, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ApprovalDigest, ApprovalDiscard, ApprovalProposal, BranchId, BranchIntent, Error,
-    ExtraClauses, FreshAuthProof, GrantTarget, Home, IntentDigest, Receipt, RefTransaction, Run,
-    Session, SnapshotRead, MAIN,
+    ApprovalDigest, ApprovalDiscard, ApprovalProposal, BranchId, BranchIntent, Error, ExtraClauses,
+    FreshAuthProof, GrantTarget, Home, IntentDigest, Receipt, RefTransaction, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::OpsReadinessExt;
@@ -68,7 +67,7 @@ pub enum SignOp {
     } = 3,
 }
 
-#[worth_query_host::action(name = "release.edit", writes(Entry))]
+#[worth_query_host::action(ephemeral, name = "release.edit", writes(Entry))]
 pub fn edit(
     d: &mut worth_query_host::Draft<'_, Program, Edit>,
 ) -> Result<[EntityRef<Entry>; 2], Error> {
@@ -180,7 +179,7 @@ pub fn set_entry_amount(
     d.set(row, Entry::AMOUNT, value)
 }
 
-#[worth_query_host::action(name = "release.act_new", writes(Entry))]
+#[worth_query_host::action(ephemeral, name = "release.act_new", writes(Entry))]
 pub fn act_new(
     d: &mut worth_query_host::Draft<'_, Program, ActNew>,
 ) -> Result<[worth_query_decl::EntityRef<Entry>; 3], worth_query_host::Error> {
@@ -216,9 +215,7 @@ fn open_with_hooks(disk: &RamDisk, time: Arc<ManualClock>, hooks: ReleaseHooks) 
 }
 
 fn change(s: &Session<Program>, row: EntityRef<Entry>, value: i64) {
-    s.act(Run::fresh(SetEntryAmount { row, value }))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(SetEntryAmount { row, value }).unwrap();
 }
 
 struct Release {
@@ -267,13 +264,7 @@ impl Release {
         }
         home.govern(|tx| tx.set_member(second.principal(), additional, true))
             .unwrap();
-        let rows = seeded(&home, || {
-            actor
-                .act(Run::fresh(ActNew {}))
-                .and_then(Acted::executed)
-                .unwrap()
-                .0
-        });
+        let rows = seeded(&home, || actor.act_ephemeral(ActNew {}).unwrap());
         let source = actor.branches().create("feature").unwrap();
         for (s, row) in [&a, &b].into_iter().zip(rows) {
             s.branches().switch(source).unwrap();
@@ -513,7 +504,6 @@ mod signed_merge;
 
 #[test]
 fn inspecting_a_pick_cannot_spend_a_merge_approval() {
-    use worth_query_host::SnapshotRead;
     let w = Release::new();
     let b = w.actor.branches();
     let selected = w.writers[1].pin().unwrap().commit();
@@ -545,7 +535,7 @@ fn inspecting_a_pick_cannot_spend_a_merge_approval() {
 
 #[test]
 fn governed_review_commit_enforces_branch_intent_and_fresh_auth_proof() {
-    use worth_query_host::{IntentDigest, LandingOutcome, ReviewTarget, SnapshotRead};
+    use worth_query_host::{IntentDigest, LandingOutcome, ReviewTarget};
 
     let mut r = Release::new();
     r.intent.payload = Some(IntentDigest::new([7; 32]));

@@ -1,8 +1,8 @@
 use worth_query_host::Error;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::MergeDecision;
 use worth_query_ops::OpsReadExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 /// Observations of two histories differing in an inaccessible commit,
 /// a withheld write and the identity of a hidden source branch.
@@ -14,19 +14,17 @@ fn field_history_and_snapshot_diffs_hide_undisclosed_changes() -> Result<(), Err
     };
     use std::sync::Arc;
     use worth_query_decl::Ability;
-    use worth_query_host::{Acted, ChangeKind, GrantTarget, Run, MAIN};
+    use worth_query_host::{ChangeKind, GrantTarget, MAIN};
     use worth_query_open::RamDisk;
     let observe = |hidden: bool| -> Result<_, Error> {
         let home = open(&RamDisk::new(), &Arc::new(SetClock::at(START)));
         let admin = administrator(&home, MAIN);
         let writer = home.session(admin)?;
-        let (row, _) = writer
-            .act(Run::fresh(InsertItem {
-                scope: 0,
-                amount: 1,
-                cost: 2,
-            }))
-            .and_then(Acted::executed)?;
+        let row = writer.act(InsertItem {
+            scope: 0,
+            amount: 1,
+            cost: 2,
+        })?;
         if hidden {
             writer.branches().create("other")?;
         }
@@ -49,31 +47,25 @@ fn field_history_and_snapshot_diffs_hide_undisclosed_changes() -> Result<(), Err
         );
         let reader = home.session(who)?;
         let before = reader.pin()?;
-        writer
-            .act(Run::fresh(InsertItem {
-                scope: 2,
-                amount: 9,
-                cost: 9,
-            }))
-            .and_then(Acted::executed)?;
+        writer.act(InsertItem {
+            scope: 2,
+            amount: 9,
+            cost: 9,
+        })?;
         if hidden {
-            writer
-                .act(Run::fresh(InsertItem {
-                    scope: 2,
-                    amount: 7,
-                    cost: 8,
-                }))
-                .and_then(Acted::executed)?;
+            writer.act(InsertItem {
+                scope: 2,
+                amount: 7,
+                cost: 8,
+            })?;
         }
         assert!(reader.pin()?.diff_from(&before)?.is_empty());
         writer.branches().switch(source)?;
-        writer
-            .act(Run::fresh(EditItem {
-                item: row,
-                amount: Some(3),
-                cost: hidden.then_some(17),
-            }))
-            .and_then(Acted::executed)?;
+        writer.act(EditItem {
+            item: row,
+            amount: Some(3),
+            cost: hidden.then_some(17),
+        })?;
         writer.branches().switch(MAIN)?;
         writer.branches().merge_branch(source, None, None)?;
         let pin = reader.pin()?;

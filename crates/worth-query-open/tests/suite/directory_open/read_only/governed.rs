@@ -1,6 +1,6 @@
 use super::{
-    config, create, grant, in_directory, initial_owner, open, reader, unchanged, Acted, CreateOnly,
-    Doc, Drive, EntityId, Error, ExistingOnly, GrantTarget, IsolatedHome, Run, HOME,
+    config, create, grant, in_directory, initial_owner, open, reader, unchanged, CreateOnly, Doc,
+    Drive, EntityId, Error, ExistingOnly, GrantTarget, IsolatedHome, HOME,
 };
 use crate::suite::fixture::{OWNER, SCOPE};
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthRecord};
@@ -122,17 +122,15 @@ fn history_and_saved_choices_follow_the_selected_branch_without_main_access() {
         let (home, owner) = create(path);
         grant(&home, ("reviewer", owner), OWNER, GrantTarget::Branch(MAIN));
         let writer = home.session(owner).unwrap();
-        let (doc, _) = writer
-            .act(Run::fresh(crate::suite::fixture::InsertDoc { size: 1 }))
-            .and_then(Acted::executed)
+        let doc = writer
+            .act(crate::suite::fixture::InsertDoc { size: 1 })
             .unwrap();
         let work = writer.branches().create("work").unwrap();
         let peer = writer.branches().create("peer").unwrap();
         for (branch, size) in [(MAIN, 2), (work, 3), (peer, 4)] {
             writer.branches().switch(branch).unwrap();
             writer
-                .act(Run::fresh(crate::suite::fixture::SetDocSize { doc, size }))
-                .and_then(Acted::executed)
+                .act(crate::suite::fixture::SetDocSize { doc, size })
                 .unwrap();
         }
         let guest = home

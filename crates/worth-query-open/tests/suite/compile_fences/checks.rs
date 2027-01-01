@@ -3,8 +3,8 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, Verdict,
     WorthAction, WorthEntity, WorthGroup, WorthProducer,
 };
-use worth_query_host::SnapshotRead;
-use worth_query_host::{ChargedBytes, Error, PinnedSnapshot};
+
+use worth_query_host::{ChargedBytes, Error, ReadHead};
 use worth_query_open::{HomeBuilder, ProducerStop};
 
 #[derive(WorthEntity)]
@@ -70,7 +70,7 @@ worth_program! {
 /// Each refusal fixture gets one of these wrong.
 pub fn lawful(
     builder: HomeBuilder<Bins>,
-    pin: &PinnedSnapshot<Bins>,
+    pin: &ReadHead<Bins>,
     bin: EntityRef<Bin>,
 ) -> Result<[CheckVerdict; 2], Error> {
     let _ = builder

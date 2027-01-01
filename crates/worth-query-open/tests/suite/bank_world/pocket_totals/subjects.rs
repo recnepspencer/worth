@@ -1,7 +1,7 @@
 //! A measured child remains an ordinary subject for approvals and merge choices.
 use super::super::program::{BankOp, Reprice};
 use super::{act_teller, add, diverge, member, opened, pair, reader_of, TELLER};
-use worth_query_host::{Acted, ApprovalOutcome, Run, Side, SnapshotRead};
+use worth_query_host::{ApprovalOutcome, Side};
 use worth_query_ops::OpsReadinessExt;
 use worth_query_ops::{GateReadiness, ReadinessReason};
 #[test]
@@ -13,11 +13,11 @@ fn action_approval_on_a_measured_child_binds_its_source_fields() {
         allocation: row,
         cents: 70,
     };
-    let plan = author.review_action(request).unwrap();
+    let plan = author.plan(request).unwrap();
     assert_eq!(
         reviewer
             .branches()
-            .approve(plan.proposal())
+            .approve(plan.proposal().unwrap())
             .map(|vote| vote.outcome())
             .unwrap(),
         ApprovalOutcome::Counted
@@ -25,7 +25,7 @@ fn action_approval_on_a_measured_child_binds_its_source_fields() {
     assert_eq!(
         author
             .branches()
-            .approval_readiness(plan.proposal())
+            .approval_readiness(plan.proposal().unwrap())
             .unwrap()
             .details()
             .approvals[0]
@@ -34,16 +34,13 @@ fn action_approval_on_a_measured_child_binds_its_source_fields() {
             .verdict,
         GateReadiness::Pass
     );
-    author
-        .act(Run::approved(&plan))
-        .and_then(Acted::executed)
-        .unwrap();
+    author.execute(&plan, None).unwrap();
     let pin = author.pin().unwrap();
     assert_eq!(pin.row(row).unwrap().usd_cents, 70);
     assert_eq!(pair(&pin, owner, 7), (1, 70));
     let changed = author
         .branches()
-        .approval_readiness(plan.proposal())
+        .approval_readiness(plan.proposal().unwrap())
         .unwrap();
     assert_eq!(
         changed.details().approvals[0].1.verdict,
@@ -65,7 +62,7 @@ fn action_approval_hides_measured_children_exactly_like_absent_ones() {
     let absent = add(&author, owner, 20);
     let plans = [hidden, absent].map(|r| {
         author
-            .review_action(Reprice {
+            .plan(Reprice {
                 allocation: r,
                 cents: 7,
             })
@@ -75,14 +72,14 @@ fn action_approval_hides_measured_children_exactly_like_absent_ones() {
     for plan in plans {
         let id = plan.subject();
         assert!(
-            matches!(reader.review_action(Reprice { allocation: id, cents: 7 }), Err(ref __e) if __e.not_found() == Some(id.id()))
+            matches!(reader.plan(Reprice { allocation: id, cents: 7 }), Err(ref __e) if __e.not_found() == Some(id.id()))
         );
         assert!(
-            matches!(reader.branches().approve(plan.proposal()).map(|vote|vote.outcome()), Err(ref __e) if __e.not_found() == Some(id.id()))
+            matches!(reader.branches().approve(plan.proposal().unwrap()).map(|vote|vote.outcome()), Err(ref __e) if __e.not_found() == Some(id.id()))
         );
         let result = reader
             .branches()
-            .approval_readiness(plan.proposal())
+            .approval_readiness(plan.proposal().unwrap())
             .unwrap()
             .details()
             .approvals[0]

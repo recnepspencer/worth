@@ -1,5 +1,5 @@
 //! Decisions over the accepted prefix of an ordinary typed action.
-use worth_query_ops::{OpsCommittedExt, OpsDraftAdvancedExt};
+use worth_query_ops::OpsDraftAdvancedExt;
 mod keyed;
 
 use super::super::fixture::text;
@@ -13,9 +13,9 @@ use super::sub_accounts::reader_of;
 use crate::suite::bank_world::program::Memos;
 use crate::suite::bank_world::program::Pockets;
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Draft, Error, GrantTarget, Home, Session};
 
-fn current<A: worth_query_decl::lowering::Reads<Allocation>>(
+fn current<A>(
     w: &mut Draft<'_, Bank, A>,
     owner: EntityRef<Account>,
     k: i64,
@@ -85,12 +85,11 @@ impl From<Error> for Withdrawal {
     }
 }
 
-#[worth_query_host::action(
+#[worth_query_host::action(ephemeral,
     name = "bank.two_holds_withdrawal",
     subject = owner,
     writes(Allocation),
-    reads(Account)
-)]
+    )]
 pub fn two_holds_withdrawal(
     w: &mut Draft<'_, Bank, TwoHoldsWithdrawal>,
     owner: EntityRef<Account>,
@@ -112,7 +111,6 @@ pub fn two_holds_withdrawal(
     name = "bank.rebase_rival_holds",
     subject = owner,
     writes(Allocation),
-    reads(Account),
     with = BankHooks
 )]
 pub fn rebase_rival_holds(
@@ -160,7 +158,6 @@ pub fn rebase_rival_holds(
     name = "bank.empty_probe_check",
     subject = owner,
     writes(Account::LABEL),
-    reads(Allocation),
     with = BankHooks
 )]
 pub fn empty_probe_check(
@@ -250,7 +247,6 @@ pub fn equal_pair_substitution(
 #[worth_query_host::action(
     name = "bank.revocation_fence_check",
     writes(Allocation),
-    reads(Account),
     with = BankHooks
 )]
 pub fn revocation_fence_check(
@@ -288,14 +284,14 @@ fn new_owner_and_each_edited_prefix_have_their_own_exact_pair() {
 fn typed_batches_refusal_rolls_back_the_first_hold_too() {
     let (_home, teller, owner, _) = opened_with_hooks();
     add(&teller, owner, 100);
-    let debit = |second| teller.act(Run::fresh(TwoHoldsWithdrawal { owner, second }));
+    let debit = |second| teller.act_ephemeral(TwoHoldsWithdrawal { owner, second });
     match debit(60) {
         Err(Withdrawal::Insufficient) => {}
         Err(Withdrawal::Platform(error)) => panic!("{error}"),
         other => panic!("unexpected debit {other:?}"),
     }
     assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (1, 100));
-    assert!(matches!(debit(40), Ok(Acted::Executed((3, 0), _))));
+    assert!(matches!(debit(40), Ok((3, 0))));
     assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (3, 0));
 }
 
@@ -305,7 +301,13 @@ fn same_branch_rebase_retries_disjoint_holds_then_refuses_the_loser() {
     add(&teller, owner, 100);
     let left = add(&teller, owner, 0);
     let right = add(&teller, owner, 0);
-    let result = teller.act(Run::fresh(RebaseRivalHolds { owner, left, right }));
+    let result = teller.execute_checked(
+        &teller
+            .plan(RebaseRivalHolds { owner, left, right })
+            .unwrap(),
+        None,
+        |_| Ok::<(), Withdrawal>(()),
+    );
     assert!(matches!(result, Err(Withdrawal::Insufficient)));
     assert_eq!(*hooks.answers.lock().unwrap(), [100, 40]);
     assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (3, 40));
@@ -319,12 +321,14 @@ fn empty_probe_detects_zero_but_ignores_an_adjacent_bucket() {
         // during scope discovery. Use a genuinely unrelated row.
         let unrelated = open_account(&teller, NORTH, open_hub(&teller), "unrelated").account;
         let (_, receipt) = teller
-            .act(Run::fresh(EmptyProbeCheck {
-                owner,
-                unrelated,
-                bucket,
-            }))
-            .and_then(Acted::executed)
+            .observe_publication(|session| {
+                session.act(EmptyProbeCheck {
+                    owner,
+                    unrelated,
+                    bucket,
+                })
+            })
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         let counts = hooks.counts.lock().unwrap().clone();
         if bucket == 7 {
@@ -344,8 +348,10 @@ fn equal_pair_substitution_fences_only_a_member_used_by_the_prefix() {
         let a = add(&teller, owner, 100);
         let b = add(&teller, owner, 0);
         let (_, receipt) = teller
-            .act(Run::fresh(EqualPairSubstitution { owner, a, b, moved }))
-            .and_then(Acted::executed)
+            .observe_publication(|session| {
+                session.act(EqualPairSubstitution { owner, a, b, moved })
+            })
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         let seen = hooks.seen_pairs.lock().unwrap().clone();
         if moved {

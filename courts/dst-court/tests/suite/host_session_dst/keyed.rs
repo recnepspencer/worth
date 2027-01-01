@@ -6,7 +6,7 @@
 
 use dst_court::Rng;
 use worth_query_decl::Timestamp;
-use worth_query_host::{Acted, Error, Proposal, Run, RunKey};
+use worth_query_host::{Error, IdempotencyKey, Proposal};
 use worth_query_open::Clock;
 use worth_query_ops::EffectState;
 use worth_query_ops::{
@@ -69,11 +69,10 @@ pub fn run(world: &World, plan: &Plan, run: &KeyRun) -> Answer {
     let now = world.clock.wall().expect("a wall clock").unix_micros();
     let key = run.key(plan, now);
     let run_key = match key.issued {
-        Some(issued) => RunKey::windowed(Timestamp::from_unix_micros(issued), key.raw),
-        None => RunKey::unbounded(key.raw),
+        Some(issued) => IdempotencyKey::windowed(Timestamp::from_unix_micros(issued), key.raw),
+        None => IdempotencyKey::unbounded(key.raw),
     };
     let folder = world.ids.folders[0];
-    let mode = Some(run_key.with_request(key.raw));
     let input = || InsertDoc {
         folder,
         size: 1,
@@ -81,30 +80,18 @@ pub fn run(world: &World, plan: &Plan, run: &KeyRun) -> Answer {
     };
     // Every other operation settles the run as a preview, then publishes it.
     // A retry so meets keys committed at its own door and at the other.
-    let outcome = if plan.ops.is_multiple_of(2) {
-        world.editor.act({
-            let request = Run::fresh(input());
-            match mode {
-                Some(key) => request.with_request_key(key),
-                None => request,
+    let outcome = world
+        .editor
+        .observe_publication(|session| -> Result<_, Error> {
+            if plan.ops.is_multiple_of(2) {
+                return session.act_keyed(run_key, input()).map_err(Error::from);
             }
-        })
-    } else {
-        let prepared = world.editor.with_run(
-            {
-                let request = Run::fresh(input());
-                match mode {
-                    Some(key) => request.with_request_key(key),
-                    None => request,
-                }
-            },
-            |_, _| Ok(()),
-        );
-        prepared.and_then(|prepared| match prepared {
-            Proposal::Settled((), staged) => staged.publish(),
-            Proposal::Answered(acted) => Ok(acted),
-        })
-    };
+            let operation = session.plan(input())?.keyed(run_key);
+            match session.prepare_preview(&operation, None, |_, _| Ok(()))? {
+                Proposal::Settled((), staged) => staged.publish(),
+                Proposal::Answered(doc) => Ok(doc),
+            }
+        });
     let retired = key
         .issued
         .is_some_and(|issued| plan.watermark.is_some_and(|mark| issued < mark));
@@ -113,8 +100,8 @@ pub fn run(world: &World, plan: &Plan, run: &KeyRun) -> Answer {
         (Err(ref e), true, _) if e.code() == "HOST_IDEMPOTENCY_UNKNOWN" => {
             Answer::Refused("HOST_IDEMPOTENCY_UNKNOWN")
         }
-        (Ok(Acted::Replayed { .. }), false, true) => Answer::Note("replayed".into()),
-        (Ok(Acted::Executed(doc, _)), false, false) => Answer::Doc(doc),
+        (Ok((_,None)), false, true) => Answer::Note("replayed".into()),
+        (Ok((doc, Some(_))), false, false) => Answer::Doc(doc),
         (other, retired, retry) => panic!(
             "watermark consistency: key {key:?} (retired {retired}, retry {retry}) under {:?} answered {}",
             plan.watermark,
@@ -123,14 +110,10 @@ pub fn run(world: &World, plan: &Plan, run: &KeyRun) -> Answer {
     }
 }
 
-fn describe<R>(outcome: &Result<Acted<R>, Error>) -> String {
+fn describe<R>(outcome: &Result<(R, Option<worth_query_host::Receipt>), Error>) -> String {
     match outcome {
-        Ok(Acted::Executed(..)) => "executed".into(),
-        Ok(Acted::Replayed { .. }) => "replayed".into(),
-        Ok(Acted::InFlight) => "in flight".into(),
-        Ok(Acted::Conflict) => "conflict".into(),
-        Ok(Acted::Withheld) => "withheld".into(),
-        Ok(Acted::Indeterminate(error)) => format!("indeterminate: {error}"),
+        Ok((_, Some(_))) => "executed".into(),
+        Ok((_, None)) => "replayed".into(),
         Err(error) => format!("refused: {error}"),
     }
 }

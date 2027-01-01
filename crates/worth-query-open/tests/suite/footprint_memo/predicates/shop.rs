@@ -124,7 +124,7 @@ pub(super) fn region() -> SpatialBox<3> {
 }
 
 pub(super) fn probe<W: WorthProducer + worth_query_decl::lowering::Probes<Areas>>(
-    r: &Confined<'_, Shop, W>,
+    r: &Reads<'_, Shop, W>,
 ) -> Result<u64, Error> {
     let rows = r.probe::<Areas>(region())?;
     Ok(rows
@@ -133,7 +133,7 @@ pub(super) fn probe<W: WorthProducer + worth_query_decl::lowering::Probes<Areas>
         .sum())
 }
 
-pub(super) fn pages<W: WorthProducer>(r: &Confined<'_, Shop, W>) -> Result<u64, Error> {
+pub(super) fn pages<W: WorthProducer>(r: &Reads<'_, Shop, W>) -> Result<u64, Error> {
     let query = || Low { ceiling: 4 };
     let mut page = r.query(query())?;
     let mut answer = 0;
@@ -150,7 +150,7 @@ pub(super) fn pages<W: WorthProducer>(r: &Confined<'_, Shop, W>) -> Result<u64, 
         let Some(next) = page.next() else {
             return Ok(answer);
         };
-        page = r.query_with(query(), worth_query_host::QueryOptions::After(next))?;
+        page = r.query_after(query(), next)?;
     }
 }
 
@@ -163,7 +163,7 @@ fn count(
 }
 
 fn measure(
-    r: &Confined<'_, Shop, Measure>,
+    r: &Reads<'_, Shop, Measure>,
     asked: &Measuring,
     watch: &Watch,
 ) -> Result<u64, Demanded<NoRefusal>> {
@@ -184,27 +184,18 @@ fn measure(
             let first = r.query(query())?;
             let answer = probe(r)?;
             watch.hold.pause();
-            let rest = r.query_with(
-                query(),
-                worth_query_host::QueryOptions::After(first.next().unwrap()),
-            )?;
+            let rest = r.query_after(query(), first.next().unwrap())?;
             assert!(rest.rows().is_empty(), "shown under rights that are gone");
             answer
         }
         Look::After(cursor, ceiling) => {
             let cursor = Cursor::from_bytes(cursor.as_bytes());
-            let last = r.query_with(
-                Low { ceiling: *ceiling },
-                worth_query_host::QueryOptions::After(&cursor),
-            )?;
+            let last = r.query_after(Low { ceiling: *ceiling }, &cursor)?;
             last.rows()[0].value(Solid::HEIGHT)?.present().unwrap() as u64
         }
         Look::Digits => {
             let mut digits = 0;
-            for row in r
-                .query_with(Low { ceiling: 9 }, worth_query_host::QueryOptions::All)?
-                .into_rows()
-            {
+            for row in r.query_all(Low { ceiling: 9 })?.into_rows() {
                 digits = digits * 10 + row.value(Solid::HEIGHT)?.present().unwrap() as u64;
             }
             digits
@@ -233,7 +224,7 @@ fn measure(
 }
 
 fn appraise(
-    r: &Confined<'_, Shop, Appraise>,
+    r: &Reads<'_, Shop, Appraise>,
     asked: &Appraising,
     hold: &Interlude,
 ) -> Result<u64, Demanded<TurnedDown>> {

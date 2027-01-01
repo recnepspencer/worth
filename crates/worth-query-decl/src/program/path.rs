@@ -28,7 +28,7 @@ pub struct PathDecl {
     pub linked: &'static [LinkedInput],
 }
 impl PathDecl {
-    pub const fn new<W, R, const I: u16>(
+    pub const fn new<W, R, I>(
         root: FieldRef<W::Root, EntityRef<W::Container>, I>,
         max_depth: u16,
     ) -> Self

@@ -5,13 +5,11 @@ use worth_home::ReleaseFence;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::lowering::{
     Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, Observed, ObservedChannelDecl,
-    ProgramScope, ReaderFold, Record, Reduced, ReleasedFold, WorthEntity, WorthFold, WorthIndex,
+    ProgramScope, ReaderFold, Record, ReleasedFold, Whole, WorthEntity, WorthFold, WorthIndex,
     WorthObservedChannel, WorthRecord, WorthSettledRow,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
-use worth_query_host::{
-    Acted, DisclosedEntity, Error, Pace, ReviewedHead, Session, Shown, SnapshotRead,
-};
+use worth_query_host::{DisclosedEntity, Error, Pace, ReviewedHead, Session, Shown};
 use worth_query_runtime::{
     session_history_page, CommitLogPage, CommitRecord, LiveId, PlatformRecordGrant, ReplicaRow,
     RuntimeSession, RuntimeSessionOps, RuntimeSessionSupply,
@@ -128,7 +126,7 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
         &self,
         grant: &PlatformRecordGrant<P>,
         mut supply: U,
-    ) -> Result<Acted<U::Output>, U::Refusal>
+    ) -> Result<(U::Output, worth_home::Receipt), U::Refusal>
     where
         P: WorthProgram,
     {
@@ -251,7 +249,7 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
     fn live_fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<LiveFold<Reduced<F::Summary>>, Error>
+    ) -> Result<LiveFold<Whole<F::Summary>>, Error>
     where
         P: Declares<Fold, F>,
     {
@@ -314,7 +312,7 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
         })
     }
 
-    fn live_impact<E: WorthEntity, T: FieldType, const I: u16>(
+    fn live_impact<E: WorthEntity, T: FieldType, I>(
         &self,
         field: FieldRef<E, T, I>,
     ) -> Result<Vec<LiveId>, Error>

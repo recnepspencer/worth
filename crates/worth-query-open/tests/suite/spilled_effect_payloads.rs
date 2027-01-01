@@ -7,7 +7,7 @@
 use std::sync::{Arc, Mutex};
 use worth_query_ops::EffectState;
 
-use worth_query_host::{Acted, Home, HomeId, RawBytes, Run};
+use worth_query_host::{Home, HomeId, RawBytes};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia, RecoveryLimits};
 use worth_query_ops::{
     ArchivePlan, BackupArchive, BackupRequest, Dispatch, DriverOutcome, EffectDriver, EffectIntent,
@@ -115,10 +115,9 @@ fn a_long_effect_payload_survives_backup_replay_cold_reopen_driving_and_reclamat
         let session = home.session(enroll(&home, "oncall")).unwrap();
         let _row = ticket(&session);
         session
-            .act(Run::fresh(SendEffect::one(
-                OpsNotifyOp::SendPatternedLongEffect { len: 40_000 },
-            )))
-            .and_then(Acted::executed)
+            .act(SendEffect::one(OpsNotifyOp::SendPatternedLongEffect {
+                len: 40_000,
+            }))
             .unwrap();
         drop(session);
         let (id, sent) = ledgered(&home);
@@ -213,10 +212,9 @@ fn an_archived_range_carries_the_long_payload_an_effect_sends_in_it() {
             .activate_archive(&base)
             .unwrap();
         session
-            .act(Run::fresh(SendEffect::one(
-                OpsNotifyOp::SendPatternedLongEffect { len: 40_000 },
-            )))
-            .and_then(Acted::executed)
+            .act(SendEffect::one(OpsNotifyOp::SendPatternedLongEffect {
+                len: 40_000,
+            }))
             .unwrap();
         let tip = worth_query_ops::OpsHome::new(storage)
             .archive_step(&mut archive, 16)

@@ -1,7 +1,7 @@
 use worth_query_decl::lowering::{Declares, Index, WorthIndex, WorthSettledRow};
-use worth_query_host::PinnedSnapshot;
+use worth_query_host::ReadHead;
 
-fn without_coverage<P, I>(pin: &PinnedSnapshot<P>, probe: I::Probe)
+fn without_coverage<P, I>(pin: &ReadHead<P>, probe: I::Probe)
 where
     P: Declares<Index, I>,
     I: WorthIndex<On: WorthSettledRow>,
@@ -10,5 +10,3 @@ where
 }
 
 fn main() {}
-
-use worth_query_host::SnapshotRead;

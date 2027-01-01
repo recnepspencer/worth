@@ -1,24 +1,21 @@
 //! Reports summarize one real poll without driving the query themselves.
 
 use worth_devtools::{DevToolsDock, LiveFrame, LiveReport, LiveWork, TransactionTapConfig};
-use worth_query_decl::lowering::WorthQuery;
+use worth_query_decl::lowering::PageSpec;
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Frame, LivePage, Pace, Run, Session, TickSpan};
+use worth_query_host::{Frame, LivePage, Pace, Session, TickSpan};
 use worth_query_ops::{LiveStats, OpsLiveExt, OpsLiveGroupExt, QueryPlan};
 
 use super::inspection::{insert, trace, AtX, Row, Rows, SetRowX, Trace};
 
-fn poll<Q: WorthQuery>(live: &mut LivePage<Trace, Q>) -> LiveReport {
+fn poll<Q: PageSpec>(live: &mut LivePage<Trace, Q>) -> LiveReport {
     let before = live.stats();
     let frame = live.poll().expect("page poll");
     LiveReport::from_frame(before, live.stats(), &frame).expect("monotone counters")
 }
 
 fn change(writer: &Session<Trace>, id: EntityRef<Row>, value: i64) {
-    writer
-        .act(Run::fresh(SetRowX { row: id, x: value }))
-        .and_then(Acted::executed)
-        .expect("edits x");
+    writer.act(SetRowX { row: id, x: value }).expect("edits x");
 }
 
 #[test]

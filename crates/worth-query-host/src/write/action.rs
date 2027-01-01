@@ -11,27 +11,18 @@ use worth_authz::{
     Rights,
 };
 use worth_home::ReleaseFence;
-use worth_id::{derive, BranchId, Domain, EntityId};
-use worth_query_decl::lowering::{ActionDecl, WorthAction};
+use worth_id::{BranchId, EntityId};
+use worth_query_decl::lowering::ActionDecl;
 use worth_relational::{ReadView, Reader, StepUp, Tx};
 use worth_value::Timestamp;
-
-/// The intent a step-up proof must be issued for to run action `A` on `subject`.
-pub fn action_intent<A: WorthAction>(subject: EntityId) -> IntentDigest {
-    IntentDigest::new(derive(
-        Domain::Action,
-        &[A::ACTION.name().as_bytes(), &subject.to_le_bytes()],
-    ))
-}
 
 /// An admitted action about to run.
 pub(crate) struct ActionRun<'a> {
     proof: Option<&'a FreshAuthProof>,
     decl: ActionDecl,
     subject: EntityId,
-    intent: IntentDigest,
     view: Option<ReadView>,
-    pub(crate) admission: Option<FreshAuthAdmission>,
+    admission: Option<(FreshAuthAdmission, IntentDigest)>,
     approved: Option<&'a worth_home::ApprovalProposal>,
 }
 
@@ -69,20 +60,27 @@ impl<'a> ActionRun<'a> {
         let run = Self {
             decl,
             subject,
-            intent,
             approved,
             proof,
             admission: None,
             view: None,
         };
-        if mode == Repeat::Fresh
+        let keyed = match mode {
+            Repeat::Fresh => None,
+            Repeat::Keyed {
+                key,
+                request,
+                intent,
+            } => Some((key, request, intent)),
+        };
+        if keyed.is_none()
             && decl.required_ability().is_none()
             && decl.fresh_auth_policy().is_none()
         {
             return Ok(run);
         }
         let view = core.open_view(branch, actor, None)?.view;
-        if mode != Repeat::Fresh {
+        if keyed.is_some() {
             view.require_on_branch(Ability::Commit)?;
         }
         if let Some(ability) = decl.required_ability() {
@@ -103,7 +101,7 @@ impl<'a> ActionRun<'a> {
                         },
                         proof,
                     )? {
-                        FreshAuthDecision::Allowed(admission) => Some(admission),
+                        FreshAuthDecision::Allowed(admission) => Some((admission, intent)),
                         FreshAuthDecision::Denied(_) => None,
                     },
                     None => None,
@@ -113,14 +111,13 @@ impl<'a> ActionRun<'a> {
                         && let Some(case) = core.rel.reviewed_case(plan)?
                     {
                         core.release_after(ReleaseFence::Views(&[&view]), None, || {
-                            let answered = match mode {
-                                Repeat::Fresh => false,
-                                Repeat::Keyed { key, request } => core.rel.answered_action(
+                            let answered = match keyed {
+                                None => false,
+                                Some((key, request, _)) => core.rel.answered_action(
                                     branch,
                                     actor,
                                     key.raw(),
-                                    case.action()
-                                        .keyed_request(request, plan.digest().to_bytes()),
+                                    request,
                                     key.issued(),
                                     run.required(),
                                 )?,
@@ -135,11 +132,26 @@ impl<'a> ActionRun<'a> {
                 admission
             }
         };
+        // Compare only admitted evidence. A declined step-up has already
+        // taken the normal challenge path, before any keyed lookup.
+        let commit = keyed.map_or(*intent.as_bytes(), |(_, _, commitment)| commitment);
+        let authenticated = admission.and(proof).map(|p| *p.intent().as_bytes());
+        if !worth_query_runtime::plan_agrees(
+            *intent.as_bytes(),
+            authenticated,
+            approved.map(|proposal| *proposal.intent().as_bytes()),
+            commit,
+        ) {
+            return Err(worth_relational::Error::StalePlan.into());
+        }
         Ok(Self {
             view: Some(view),
             admission,
             ..run
         })
+    }
+    pub(crate) fn admission(&self) -> Option<FreshAuthAdmission> {
+        self.admission.map(|(admission, _)| admission)
     }
     pub(super) fn required(&self) -> Option<(Ability, EntityId)> {
         self.decl
@@ -174,8 +186,8 @@ impl<'a> ActionRun<'a> {
     /// released; `None` with no step-up, or no time limit.
     pub(super) fn deadline(&self, views: &[&ReadView]) -> Result<Option<Timestamp>, Error> {
         match (self.admission, views.first()) {
-            (Some(admission), Some(view)) => Ok(admission
-                .deadline(view.audience().principal(), self.intent)
+            (Some((admission, intent)), Some(view)) => Ok(admission
+                .deadline(view.audience().principal(), intent)
                 .map_err(worth_authz::Error::from)?),
             (None, _) | (Some(_), None) => Ok(None),
         }
@@ -214,7 +226,7 @@ impl<'a> ActionRun<'a> {
             };
             let work = core.review_work();
             core.rel
-                .spend_approval(tx, proposal, self.proof, self.admission, &work)
+                .spend_approval(tx, proposal, self.proof, self.admission(), &work)
                 .map_err(|e| {
                     if matches!(
                         e,
@@ -244,10 +256,10 @@ impl<'a> ActionRun<'a> {
         if self.approved.is_some() {
             return Ok(());
         }
-        let Some(admission) = self.admission else {
+        let Some((admission, intent)) = self.admission else {
             return Ok(());
         };
-        match tx.spend_fresh_auth(principal, self.intent, admission) {
+        match tx.spend_fresh_auth(principal, intent, admission) {
             Ok(_) => Ok(()),
             Err(worth_relational::Error::Authz(worth_authz::Error::FreshAuthRefused {
                 ..

@@ -5,7 +5,7 @@ use super::predicates::Probe;
 use super::{Error, MemoDisclosure, Pinned};
 use crate::home::Fenced;
 use crate::read::{
-    coverage::{coverage, watched},
+    coverage::{coverage_for, watched},
     pairs::PairsOf,
 };
 use columns::Columns;
@@ -18,7 +18,8 @@ use worth_id::CommitId;
 use worth_query_runtime::Unknown;
 use worth_query_settle::{Lowered, Settling};
 use worth_relational::{
-    EdgeDirection, ReadView, ReadsToCompare, RecordedRead as Read, RecordedReads, WatchFootprint,
+    EdgeDirection, PageRoutes, ReadView, ReadsToCompare, RecordedRead as Read, RecordedReads,
+    WatchFootprint,
 };
 use worth_value::{decode_admitted, DecodeBudget};
 
@@ -184,6 +185,24 @@ fn same_direct(
                     return Ok(false);
                 }
             }
+            Read::Witness {
+                subject,
+                table,
+                selected,
+            } => {
+                if (*selected && old.commit() != new.commit())
+                    || !new.same_answers(old, *subject, *table)?
+                {
+                    return Ok(false);
+                }
+            }
+            Read::Group {
+                aspect, owner, key, ..
+            } => {
+                if !new.same_group(old, *aspect, *owner, key)? {
+                    return Ok(false);
+                }
+            }
             Read::Row { row, aspects } => {
                 let keys = columns.rows.entry(*row).or_default();
                 if !columns::include(lowered, row.table(), aspects, keys) {
@@ -264,11 +283,12 @@ fn same_direct(
             } => {
                 let by = lowered.settled_by(producer)?;
                 let same = if let Some((side, key)) = partition {
-                    let asked = (by.table(), std::slice::from_ref(side), *key);
-                    let was = coverage(old, lowered, asked, &mut Default::default())?;
-                    routes.still_covers(new, |view, now| {
-                        coverage(view, lowered, asked, now).map(|g| g == was)
-                    })?
+                    let asked = (by.table(), *side, *key);
+                    let gaps = |view: &ReadView, routes: &mut PageRoutes| {
+                        coverage_for(view, lowered, std::iter::once(asked), routes, |_| {})
+                    };
+                    let was = gaps(old, &mut Default::default())?;
+                    routes.still_covers(new, |view, now| gaps(view, now).map(|g| g == was))?
                 } else {
                     routes.unchanged(old, new, page)?
                 };

@@ -79,7 +79,7 @@ note: required by a bound in `released_fold`
   --> $WORKSPACE/crates/worth-query-ops/src/ext/read_ops.rs
    |
    |     fn released_fold<F: WorthFold<Audience = ReleasedFold>>(
-   |                                   ^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `PinnedSnapshotOpsExt::released_fold`
+   |                                   ^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ReadHeadOpsExt::released_fold`
    = note: this error originates in the derive macro `WorthFold` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Shipping as WorthFold>::Audience == ReaderFold`
@@ -93,9 +93,9 @@ note: expected this to be `ReaderFold`
    |
 45 | #[derive(WorthFold)]
    |          ^^^^^^^^^
-note: required by a bound in `worth_query_ops::PinnedSnapshotOpsExt::fold`
+note: required by a bound in `worth_query_ops::ReadHeadOpsExt::fold`
   --> $WORKSPACE/crates/worth-query-ops/src/ext/read_ops.rs
    |
    |     fn fold<F: WorthFold<Audience = ReaderFold>>(
-   |                          ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `PinnedSnapshotOpsExt::fold`
+   |                          ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ReadHeadOpsExt::fold`
    = note: this error originates in the derive macro `WorthFold` (in Nightly builds, run with -Z macro-backtrace for more info)

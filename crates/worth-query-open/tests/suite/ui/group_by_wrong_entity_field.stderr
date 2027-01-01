@@ -1,23 +1,23 @@
-warning: unused imports: `WorthEntity` and `WorthQuery`
+warning: unused imports: `PageSpec` and `WorthEntity`
  --> tests/suite/ui/group_by_wrong_entity_field.rs:2:34
   |
-2 | use worth_query_decl::lowering::{WorthQuery, WorthEntity};
-  |                                  ^^^^^^^^^^  ^^^^^^^^^^^
+2 | use worth_query_decl::lowering::{PageSpec, WorthEntity};
+  |                                  ^^^^^^^^  ^^^^^^^^^^^
   |
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/group_by_wrong_entity_field.rs:30:18
+  --> tests/suite/ui/group_by_wrong_entity_field.rs:29:18
    |
-30 |     live.grouped(Customer::COUNTRY, Account::AMOUNT)
-   |          ------- ^^^^^^^^^^^^^^^^^ expected `FieldRef<Account, BoundedString<8>, _>`, found `FieldRef<Customer, BoundedString<8>, 0>`
+29 |     live.grouped(Customer::COUNTRY, Account::AMOUNT)
+   |          ------- ^^^^^^^^^^^^^^^^^ expected `FieldRef<Account, BoundedString<8>, _>`, found `FieldRef<Customer, BoundedString<8>, _>`
    |          |
    |          arguments to this method are incorrect
    |
    = note: expected struct `FieldRef<Account, BoundedString<8>, _>`
-              found struct `FieldRef<Customer, BoundedString<8>, 0>`
+              found struct `FieldRef<Customer, BoundedString<8>, CustomerFieldCOUNTRY>`
 note: method defined here
   --> $WORKSPACE/crates/worth-query-host/src/live/grouped.rs
    |
-   |     pub fn grouped<K: FieldType + Ord, T: Foldable, const KI: u16, const FI: u16>(
+   |     pub fn grouped<K: FieldType + Ord, T: Foldable, KI, FI>(
    |            ^^^^^^^

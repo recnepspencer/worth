@@ -8,10 +8,9 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use worth_query_ops::OpsCommittedExt;
 
 use worth_query_decl::{EntityRef, Rights, Timestamp};
-use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, Session};
+use worth_query_host::{Grant, GrantTarget, Home, Session};
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 
 use super::fixture::{
@@ -76,8 +75,8 @@ fn lapsing_reader() -> Lapsing {
         home.govern(|tx| tx.grant(grant)).unwrap();
     }
     let author = home.session(author).unwrap();
-    let (res, _) = author
-        .act(Run::fresh(EditCad {
+    let res = author
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![
                     CadOp::InsertPart {
@@ -114,14 +113,10 @@ fn lapsing_reader() -> Lapsing {
                     },
                 ],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let (nut, hidden, absent) = (res.parts[1], res.parts[2], res.parts[3]);
-    author
-        .act(Run::fresh(DeletePart { part: absent }))
-        .and_then(Acted::executed)
-        .unwrap();
+    author.act(DeletePart { part: absent }).unwrap();
     Lapsing {
         hooks,
         _clock: clock,
@@ -137,12 +132,14 @@ fn lapsing_reader() -> Lapsing {
 fn a_query_answered_under_a_lapsing_grant_reruns_at_seal_under_the_lapsed_one() {
     let Lapsing { hooks, reader, .. } = lapsing_reader();
     let (_, committed) = reader
-        .act(Run::fresh(QueryPartsAtX {
-            x: 1,
-            pause_first: true,
-            mark: true,
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(QueryPartsAtX {
+                x: 1,
+                pause_first: true,
+                mark: true,
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     let found = hooks.query_counts.lock().unwrap().clone();
     assert_eq!(
@@ -157,9 +154,7 @@ fn an_edge_to_a_row_seen_under_a_lapsing_grant_is_refused_at_seal() {
     let Lapsing {
         hooks, reader, nut, ..
     } = lapsing_reader();
-    let refused = reader
-        .act(Run::fresh(LapseAttach { target: nut }))
-        .and_then(Acted::executed);
+    let refused = reader.act(LapseAttach { target: nut });
     assert!(
         matches!(refused, Err(ref __e) if __e.not_found() == Some(nut.id())),
         "{refused:?}"
@@ -176,11 +171,7 @@ fn an_edge_to_a_row_seen_under_a_lapsing_grant_is_refused_at_seal() {
 fn read_while_lapsing(target: fn(&Lapsing) -> EntityRef<Part>) -> (bool, u32) {
     let world = lapsing_reader();
     let target = target(&world);
-    let (seen, _) = world
-        .reader
-        .act(Run::fresh(LapseReadRow { target }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let seen = world.reader.act_ephemeral(LapseReadRow { target }).unwrap();
     (
         seen,
         world.hooks.lapse_attempts.load(Ordering::SeqCst) as u32,

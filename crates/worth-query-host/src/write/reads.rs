@@ -8,10 +8,10 @@
 //! them, each read as the writer may read it.
 
 use worth_authz::{Ability, DisclosedOptional, GrantTarget};
-use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_id::{EntityId, TableId};
 use worth_query_decl::lowering::{
-    Declares, Entity, FieldRef, FieldType, GroupKey, ProgramScope, Query, Reads, Reduction,
-    WorthEntity, WorthGroup, WorthQuery, WorthReduction,
+    Declares, Entity, FieldRef, FieldType, GroupKey, PageSpec, ProgramScope, Query, Reduction,
+    WorthEntity, WorthReduction,
 };
 use worth_query_decl::{lowering::FormulaRead, EntityRef};
 use worth_relational::{FieldReader, Reader};
@@ -20,7 +20,7 @@ use worth_value::Value;
 use super::Draft;
 use crate::home::Pinned;
 use crate::home::{Core, Fenced};
-use crate::query::{self, PageRead, QueryCall, QueryPage, Window};
+use crate::query::{self, QueryCall, QueryPage, Window};
 use crate::Error;
 use worth_query_settle::{evaluate, EntityLayout};
 
@@ -33,7 +33,6 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     pub fn get_row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<E>, Error>
     where
         P: Declares<Entity, E>,
-        A: Reads<E>,
     {
         self.inner.get_row::<E>(id)
     }
@@ -42,14 +41,13 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     /// `None` when the field holds nothing; refused when the row is absent
     /// or the field is withheld from the writer.
     #[inline]
-    pub fn read_field<E: WorthEntity, T: FieldType, const I: u16>(
+    pub fn read_field<E: WorthEntity, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
     ) -> Result<Option<T>, Error>
     where
         P: Declares<Entity, E>,
-        A: Reads<E>,
     {
         self.inner.fields()?.field::<E, T, I>(id, field)
     }
@@ -61,7 +59,6 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     ) -> Result<SignedTotal, Error>
     where
         P: Declares<Reduction, R>,
-        A: Reads<<R::Group as WorthGroup>::Row>,
     {
         let at = at.into_group_ref();
         let owner = at.owner().id();
@@ -77,16 +74,15 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     }
 
     /// The first page of declared query `query`, run as
-    /// [`crate::SnapshotRead::query`](crate::SnapshotRead::query) runs it on
+    /// [`crate::ReadHead::query`](crate::ReadHead::query) runs it on
     /// the head this attempt began on, disclosed to the writer under the
     /// authority the attempt began with and the query's own: what a
     /// scheduled handler finds its rows by. The attempt's own writes are
     /// not among its rows. Refused unless the writer may enter the branch.
     #[inline]
-    pub fn query<Q: WorthQuery>(&mut self, query: Q) -> Result<QueryPage<Q::From>, Error>
+    pub fn query<Q: PageSpec>(&mut self, query: Q) -> Result<QueryPage<Q::From>, Error>
     where
         P: Declares<Query, Q>,
-        A: Reads<Q::From>,
     {
         self.inner.query::<Q>(query)
     }
@@ -115,10 +111,20 @@ impl crate::write::DraftCore<'_> {
         })
     }
 
-    pub(super) fn query<Q: WorthQuery>(&mut self, query: Q) -> Result<QueryPage<Q::From>, Error> {
+    pub(super) fn query<Q: PageSpec>(&mut self, query: Q) -> Result<QueryPage<Q::From>, Error> {
+        self.query_page(query, None, None)
+    }
+
+    pub(super) fn query_page<Q: PageSpec>(
+        &mut self,
+        query: Q,
+        after: Option<&crate::Cursor>,
+        limit: Option<std::num::NonZeroUsize>,
+    ) -> Result<QueryPage<Q::From>, Error> {
         // Admitted first: a query refused here records no read, so an
         // action that catches the refusal fences nothing it did not read.
-        let call = QueryCall::of(self.core, query, Window::First)?;
+        let mut call = QueryCall::of(self.core, query, after.map_or(Window::First, Window::After))?;
+        call.limit = limit;
         let audience = self.view.audience();
         // Reading the branch's grants for this fences them all, the
         // query's own branch right among them.
@@ -133,38 +139,26 @@ impl crate::write::DraftCore<'_> {
         let reader = Reader::new(audience.principal()).for_purpose(audience.purpose());
         let fenced = Fenced {
             posture: self.view.posture()?.into(),
-            view: self.view.revision(self.view.commit())?,
+            view: self.view.revision(self.view.commit())?.with_deadlines(None),
         };
         let pinned = Pinned::in_attempt(self.core.clone(), fenced, reader);
-        let answer = query::run_reading(&pinned, call);
-        // A refusal met while reading rows tells of rows, too.
-        match &answer {
-            Ok((_, (read, aspects))) => self.record_page(Q::From::ENTITY.table(), read, aspects)?,
-            Err(_) => self.tx.read_table(Q::From::ENTITY.table())?,
-        }
-        answer.map(|(page, _)| page)
-    }
-
-    /// Joins what decided a page to the attempt's read set.
-    fn record_page(
-        &mut self,
-        table: TableId,
-        read: &PageRead,
-        aspects: &[SchemaAspectId],
-    ) -> Result<(), Error> {
-        let mut reader = self.tx.field_reader()?;
-        let rows = match read {
-            PageRead::Table => return Ok(self.tx.read_table(table)?),
-            PageRead::Listed(index, ranges) => {
-                let mut rows = Vec::new();
-                for range in ranges {
-                    rows.extend(reader.list(*index, range.clone())?);
-                }
-                rows
+        match query::recorded(&pinned, call, |_, _| Ok(())).and_then(|(page, reading)| {
+            let reads_deadline = Q::From::ENTITY
+                .deadline()
+                .is_some_and(|(slot, _)| reading.fields.contains(&usize::from(slot)));
+            reading.fence(self.tx)?;
+            if reads_deadline && let Some(end) = pinned.origin().valid_until()? {
+                self.require_before(end)?;
             }
-            PageRead::Answered(index, query) => reader.probe(*index, query.clone(), None)?,
-        };
-        Ok(reader.observe(&rows, aspects)?)
+            Ok(page)
+        }) {
+            Ok(page) => Ok(page),
+            Err(error) => {
+                // A refusal caught by the action can also reveal a row.
+                self.tx.read_table(Q::From::ENTITY.table())?;
+                Err(error)
+            }
+        }
     }
 }
 
@@ -176,7 +170,7 @@ pub(super) struct Fields<'a> {
 }
 
 impl Fields<'_> {
-    pub(super) fn field<E: WorthEntity, T: FieldType, const I: u16>(
+    pub(super) fn field<E: WorthEntity, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -221,16 +215,14 @@ impl Fields<'_> {
         fields: &[usize],
     ) -> Result<Option<Vec<DisclosedOptional<Value>>>, Error> {
         let layout = self.core.lowered.layout(table)?;
-        let aspects = fields
-            .iter()
-            .map(|field| layout.aspect_of(*field))
-            .collect::<Result<Vec<_>, _>>()?;
-        let Some(allowed) = self.tx.disclosed_aspects(id, &aspects)? else {
+        let read = crate::disclose::row_read(layout, id, fields)?;
+        let Some(allowed) = self.tx.observe_row(&read)? else {
             return Ok(None);
         };
         let mut slots = Vec::with_capacity(fields.len());
-        for ((field, aspect), visible) in fields.iter().zip(aspects).zip(allowed) {
-            if !visible {
+        for field in fields {
+            let aspect = layout.aspect_of(*field)?;
+            if !allowed.contains(&aspect) {
                 slots.push(DisclosedOptional::Withheld);
                 continue;
             }
@@ -255,6 +247,9 @@ impl Fields<'_> {
             }
             let cell = self.tx.get(id, aspect)?.unwrap_or_default();
             let slot = layout.slot(*field)?.value(&cell)?;
+            if let Some(value) = &slot {
+                self.tx.observe_field(id, aspect, value)?;
+            }
             slots.push(slot.map_or(DisclosedOptional::Absent, DisclosedOptional::Present));
         }
         Ok(Some(slots))

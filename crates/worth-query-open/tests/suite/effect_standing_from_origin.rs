@@ -8,7 +8,7 @@
 use std::sync::atomic::Ordering;
 use worth_authz::Error::MissingRight;
 use worth_query_decl::{Ability, EntityId};
-use worth_query_host::{Acted, BranchId, Error, Grant, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{BranchId, Error, Grant, GrantTarget, Home, Session, MAIN};
 
 use super::effect_standing_races::{spine, Finishes};
 use super::effects_and_schedules::{
@@ -32,10 +32,10 @@ fn forked_twin(unsent: Option<u64>) -> (Home<Ops>, OpsHooks, Session<Ops>, Branc
         Some(id) => id,
         None => {
             let (_, sent) = session
-                .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
-                    operation: 1,
-                })))
-                .and_then(Acted::executed)
+                .observe_publication(|session| {
+                    session.act(SendEffect::one(OpsNotifyOp::SendOpsEffect { operation: 1 }))
+                })
+                .map(|(made, receipt)| (made, receipt.unwrap()))
                 .unwrap();
             sent.effects()[0]
         }
@@ -62,9 +62,9 @@ fn decide(
         pause,
     });
     let acted = match race {
-        None => session.act(Run::fresh(input)),
+        None => session.act(input),
         Some(race) => std::thread::scope(|scope| {
-            let running = scope.spawn(|| session.act(Run::fresh(input)));
+            let running = scope.spawn(|| session.act(input));
             hooks.edit_pause.wait_entered();
             race();
             hooks.edit_pause.release();
@@ -72,7 +72,7 @@ fn decide(
         }),
     };
     let runs = hooks.edit_runs.load(Ordering::SeqCst) as u32;
-    (acted.and_then(Acted::executed).map(drop), runs)
+    (acted.map(drop).map_err(worth_query_host::Error::from), runs)
 }
 
 fn closed(effect: u64) -> worth_relational::Error {
@@ -217,10 +217,10 @@ fn deleting_the_origin_mid_attempt_reruns_and_refuses() {
     sender.branches().switch(branch).unwrap();
     let _row = ticket(&sender);
     let (_, receipt) = sender
-        .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
-            operation: 1,
-        })))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(SendEffect::one(OpsNotifyOp::SendOpsEffect { operation: 1 }))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     let id = receipt.effects()[0];
     let (refused, runs) = decide(
@@ -245,17 +245,19 @@ fn undoing_the_emitting_commit_mid_attempt_reruns_and_refuses() {
     let (home, sender, who) = ops_with_hooks(&clock(), hooks.clone());
     let row = ticket(&sender);
     let (_, receipt) = sender
-        .act(Run::fresh(SendEffect {
-            ops: worth_query_decl::BoundedVec::new(vec![
-                OpsNotifyOp::SetTicketSent {
-                    ticket: row,
-                    sent: 1,
-                },
-                OpsNotifyOp::SendOpsEffect { operation: 1 },
-            ])
-            .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(SendEffect {
+                ops: worth_query_decl::BoundedVec::new(vec![
+                    OpsNotifyOp::SetTicketSent {
+                        ticket: row,
+                        sent: 1,
+                    },
+                    OpsNotifyOp::SendOpsEffect { operation: 1 },
+                ])
+                .unwrap(),
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     let id = receipt.effects()[0];
     let intake = sender.branches().create("intake").unwrap();

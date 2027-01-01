@@ -12,13 +12,15 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let ident = &input.ident;
     let name = attrs.name("acme.link")?;
     let version = attrs.version()?;
+    let (edits, edit_const) =
+        crate::edits::expand(ident, &input.vis, &name, &mut attrs, &fields, true)?;
     let row = emit_row(ident, &name, version, &mut fields, RowMode::Stored)?;
-    let relation = relation(ident, &mut attrs)?;
+    let relation = relation(ident, &mut attrs, edit_const)?;
     attrs.finish(RELATION_KEYS)?;
-    Ok(quote!(#row #relation))
+    Ok(quote!(#row #relation #edits))
 }
 
-fn relation(ident: &Ident, attrs: &mut Attrs) -> Result<TokenStream> {
+fn relation(ident: &Ident, attrs: &mut Attrs, edit_const: TokenStream) -> Result<TokenStream> {
     let endpoint = |attrs: &mut Attrs, key: &str| match attrs.take(key)? {
         Some(entry) => entry.path().cloned(),
         None => Err(Error::new(
@@ -97,7 +99,7 @@ fn relation(ident: &Ident, attrs: &mut Attrs) -> Result<TokenStream> {
             )}>;
         }
         impl ::worth_query_decl::lowering::WorthRelation for #ident {
-            type From = #from;
+            #edit_const type From = #from;
             type To = #to;
             const RELATION: ::worth_query_decl::lowering::RelationDecl = ::worth_query_decl::lowering::RelationDecl::new(
                 <Self as ::worth_query_decl::lowering::WorthRow>::ROW_NAME,

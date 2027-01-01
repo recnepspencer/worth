@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
+use worth_workshop::PurchaseOrder;
 
 use worth_devtools::{
     check_workload_admission_plugin, AdmissionCheck, AdmissionFault, AdmissionLease,
@@ -18,10 +19,10 @@ use worth_jobs::{
     PluginHost, SignedJobLease,
 };
 use worth_query_decl::{Ability, BoundedString, EntityId, Rights, ScopeKey};
-use worth_query_host::{BranchId, Grant, GrantTarget, Home, HomeId, SnapshotRead, Standing, MAIN};
+use worth_query_host::{BranchId, Grant, GrantTarget, Home, HomeId, Standing, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::HomeWorker;
-use worth_workshop::{order_scope, ErpAck, PRICE_INTAKES, SYNC_LEASE};
+use worth_workshop::{ErpAck, PRICE_INTAKES, SYNC_LEASE};
 
 use super::certification::{
     ask, install_staged, protected_main, relay, reviewers, Parcels, Receive, Relay, ReviewedSync,
@@ -95,10 +96,7 @@ impl Site {
             for row in pin.query(Parcels)?.rows() {
                 labels.push(row.decode()?.label.to_string());
             }
-            for sync in pin
-                .query_with(Syncs, worth_query_host::QueryOptions::All)?
-                .into_rows()
-            {
+            for sync in pin.query_all(Syncs)?.into_rows() {
                 if let Some(Standing::Current { value: found, .. }) = pin.standing(sync.id()?)? {
                     labels.push(found.erp_order.to_string());
                 }
@@ -229,7 +227,12 @@ impl Certified {
         };
         if goes_around {
             let home = &self.production.as_ref().unwrap_or(&self.site).home;
-            write(home, self.buyer, order_scope(), ack.erp_order.to_string())?;
+            write(
+                home,
+                self.buyer,
+                PurchaseOrder::scope(),
+                ack.erp_order.to_string(),
+            )?;
         }
         Ok(())
     }
@@ -278,16 +281,17 @@ fn write(home: &Home<Relay>, who: EntityId, scope: ScopeKey, label: String) -> T
         .framed(label.as_str().as_bytes())
         .finish();
     use worth_query_ops::OpsSessionExt;
-    session
-        .act(worth_query_host::Run::reviewed(
+    session.execute(
+        &session.plan_reviewed(
             session.durable_shown()?.head(),
-            worth_query_host::RunKey::unbounded(key).with_request(key),
+            worth_query_host::IdempotencyKey::unbounded(key),
             Receive {
                 in_vault: scope == ScopeKey::named("relay.vault"),
                 label,
             },
-        ))?
-        .executed()?;
+        )?,
+        None,
+    )?;
     Ok(())
 }
 

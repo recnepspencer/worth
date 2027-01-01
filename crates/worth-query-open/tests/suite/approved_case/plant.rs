@@ -4,13 +4,13 @@ use std::{
     num::NonZeroU8,
     sync::{Arc, Mutex},
 };
-use worth_query_decl::lowering::{AnswerRef, FoldLaw, Reduced};
+use worth_query_decl::lowering::{AnswerRef, FoldLaw, Whole};
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, EvidenceRef, ExactSum, QuorumExpr,
     RebacPolicy, Timestamp, WorthBinaryValue, WorthEntity, WorthFold,
 };
-use worth_query_host::SnapshotRead;
-use worth_query_host::{Acted, ActionPlan, Draft, Error, Home, Run, Session};
+
+use worth_query_host::{Draft, Error, Home, Session};
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -64,11 +64,25 @@ pub enum PlantOp {
     RequestConnections { row: Row } = 11,
 }
 
+pub type PlantIdentities = (
+    worth_query_decl::BoundedVec<Row, 4096>,
+    worth_query_decl::BoundedVec<EntityRef<Finding>, 4096>,
+    worth_query_decl::BoundedVec<EntityRef<Connections>, 4096>,
+);
 #[derive(Debug, Default)]
 pub struct PlantOut {
-    pub parts: Vec<Row>,
-    pub findings: Vec<EntityRef<Finding>>,
-    pub connections: Vec<EntityRef<Connections>>,
+    pub parts: worth_query_decl::BoundedVec<Row, 4096>,
+    pub findings: worth_query_decl::BoundedVec<EntityRef<Finding>, 4096>,
+    pub connections: worth_query_decl::BoundedVec<EntityRef<Connections>, 4096>,
+}
+impl From<PlantIdentities> for PlantOut {
+    fn from((parts, findings, connections): PlantIdentities) -> Self {
+        Self {
+            parts,
+            findings,
+            connections,
+        }
+    }
 }
 
 pub type Edit = EditAction;
@@ -76,13 +90,14 @@ pub type Edit = EditAction;
 pub fn edit_action(
     d: &mut Draft<'_, Plant, Edit>,
     ops: worth_query_decl::BoundedVec<PlantOp, 4096>,
-) -> Result<PlantOut, Error> {
+) -> Result<PlantIdentities, Error> {
     let mut out = PlantOut::default();
     for op in ops.as_slice().iter().cloned() {
         match op {
             PlantOp::InsertPart { until_micros } => {
-                out.parts
-                    .push(d.insert(part_until(until_micros.map(Timestamp::from_unix_micros)))?);
+                out.parts.try_push(
+                    d.insert(part_until(until_micros.map(Timestamp::from_unix_micros)))?,
+                )?;
             }
             PlantOp::SetColor { row, color } => d.set(row, Part::COLOR, color)?,
             PlantOp::SetMargin { row, margin } => d.set(row, Part::MARGIN, margin)?,
@@ -99,15 +114,16 @@ pub fn edit_action(
                     .insert_keyed(&TextKey(text("first")), station)?;
             }
             PlantOp::RequestFinding { row } => {
-                out.findings.push(d.request_answer::<Finding>(row)?.row());
+                out.findings
+                    .try_push(d.request_answer::<Finding>(row)?.row())?;
             }
             PlantOp::RequestConnections { row } => {
                 out.connections
-                    .push(d.request_answer::<Connections>(row)?.row());
+                    .try_push(d.request_answer::<Connections>(row)?.row())?;
             }
         }
     }
-    Ok(out)
+    Ok((out.parts, out.findings, out.connections))
 }
 
 #[derive(WorthEntity)]
@@ -131,12 +147,10 @@ impl FoldLaw for Joined {
 }
 
 /// Whether links join anything for a part, none of which is of it.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "release.links", question = EntityRef<Part>, output = u64, reads(Part::ANALYSIS), folds(Joined))]
+#[worth_query_decl::question(name = "release.links", question = EntityRef<Part>, output = u64, folds(Joined))]
 pub struct Links;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "release.analyze", question = EntityRef<Part>, output = u64, memo(Part::ANALYSIS), reads(Part::ANALYSIS))]
+#[worth_query_decl::question(name = "release.analyze", question = EntityRef<Part>, output = u64, memo(Part::ANALYSIS),)]
 pub struct Analyze;
 
 #[derive(WorthEntity)]
@@ -231,7 +245,7 @@ worth_program! {
 
 pub(super) type Row = EntityRef<Part>;
 pub(super) type User = Session<Plant>;
-pub(super) type Plan = ActionPlan<Release>;
+pub(super) type Plan = worth_query_host::Plan<Release>;
 
 pub(super) fn part() -> Part {
     part_until(None)
@@ -290,8 +304,8 @@ pub(super) fn open(disk: &RamDisk, clock: Arc<ManualClock>) -> (Home<Plant>, Pla
         .bind_recipe::<Links>(|reads, _| {
             let station = EntityRef::keyed(SCOPE, &TextKey(text("first")))?;
             Ok(match reads.fold::<Joined>(station)? {
-                Reduced::Complete(_) => 2,
-                Reduced::Undisclosed => 1,
+                Whole::Known(_) => 2,
+                Whole::Undisclosed => 1,
             })
         })
         .open()
@@ -301,33 +315,23 @@ pub(super) fn open(disk: &RamDisk, clock: Arc<ManualClock>) -> (Home<Plant>, Pla
 }
 
 pub(super) fn edit(user: &User, ops: Vec<PlantOp>) -> PlantOut {
-    user.act(Run::fresh(Edit {
+    user.act(Edit {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
+    .into()
 }
 
 pub(super) fn ask(user: &User, row: Row) -> EntityRef<Finding> {
-    let answer = user
-        .act(Run::fresh(RequestFinding { row }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+    let answer = user.act(RequestFinding { row }).unwrap();
     supply(user, row, answer, 7);
     answer
 }
 
 pub(super) fn supply(user: &User, _row: Row, answer: EntityRef<Finding>, value: u64) {
-    user.act(Run::fresh(ActSupply { answer, value }))
-        .and_then(Acted::executed)
-        .unwrap();
+    user.act(ActSupply { answer, value }).unwrap();
 }
 
 pub(super) fn ask_links(user: &User, row: Row) -> EntityRef<Connections> {
-    user.act(Run::fresh(RequestConnections { row }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    user.act(RequestConnections { row }).unwrap()
 }

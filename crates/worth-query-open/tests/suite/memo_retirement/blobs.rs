@@ -28,7 +28,7 @@ pub(super) fn reclaim<P: worth_query_decl::WorthProgram>(home: &Home<P>) -> u64 
 /// Persists the sheet of each plate of `pin`; whether each is right.
 pub(super) fn render<P: worth_query_decl::lowering::ProgramScope + Declares<Producer, Render>>(
     home: &Home<P>,
-    pin: &PinnedSnapshot<P>,
+    pin: &ReadHead<P>,
     plates: &[(Id, i64)],
 ) -> Result<(), Error> {
     for (plate, size) in plates {

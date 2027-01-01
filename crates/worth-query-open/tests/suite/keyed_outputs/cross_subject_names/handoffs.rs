@@ -3,7 +3,7 @@
 //! and with every authored link the draft or main gave it.
 use super::*;
 use worth_query_decl::lowering::{Action, Declares, Entity, Query, Relation};
-use worth_query_host::{Draft, PinnedSnapshot, SnapshotRead};
+use worth_query_host::{Draft, ReadHead};
 use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 mod every_case;
@@ -100,10 +100,11 @@ pub enum StockOp {
     } = 9,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.stock_out",version=1,life=owner)]
 pub struct StockOut {
     pub warehouse: Option<EntityRef<Warehouse>>,
-    pub bays: Vec<EntityRef<Bay>>,
+    pub bays: worth_query_decl::BoundedVec<EntityRef<Bay>, 4096>,
 }
 
 #[derive(worth_query_decl::WorthAction)]
@@ -127,14 +128,14 @@ where
         + Declares<Relation, Bonded>
         + Declares<Relation, Paired>,
 {
-    type Output = StockOut;
+    type Made = StockOut;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, P, Self>,
         input: Self,
         _: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = StockOut::default();
         for op in input.ops.as_slice().iter().cloned() {
             match op {
@@ -153,7 +154,7 @@ where
                         crates: text(""),
                     })?;
                     out.warehouse = Some(warehouse);
-                    out.bays.extend([b0, b1]);
+                    out.bays.try_extend([b0, b1])?;
                 }
                 StockOp::SetBayParcels { bay, parcels } => d.set(bay, Bay::PARCELS, parcels)?,
                 StockOp::SetBayCrated { bay, parcels } => {
@@ -291,16 +292,14 @@ impl<P: Depot> Site<P> {
         let who = principal(&home, "keeper", OWNER);
         let s = home.session(who).unwrap();
         let seeded = s
-            .act(Run::fresh(Stock {
+            .act(Stock {
                 ops: worth_query_decl::BoundedVec::new(vec![StockOp::SeedTwoBays {
                     plan0: text(plans[0]),
                     plan1: text(plans[1]),
                 }])
                 .unwrap(),
-            }))
-            .and_then(Acted::executed)
-            .unwrap()
-            .0;
+            })
+            .unwrap();
         Self {
             _home: home,
             s,
@@ -340,10 +339,10 @@ impl<P: Depot> Site<P> {
     fn commit(&self, steps: &[Step]) -> Result<(), Error> {
         let ops = steps.iter().map(|&step| self.op_of(step)).collect();
         self.s
-            .act(Run::fresh(Stock {
+            .act(Stock {
                 ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
+            .map_err(worth_query_host::Error::from)
             .map(drop)
     }
 
@@ -355,7 +354,7 @@ impl<P: Depot> Site<P> {
     /// Every live parcel with its bay, key and name, and whether the
     /// warehouse tags it.
     fn held(&self) -> Vec<(EntityId, u64, String, Option<EntityName>, bool)> {
-        let pin: PinnedSnapshot<P> = self.s.pin().unwrap();
+        let pin: ReadHead<P> = self.s.pin().unwrap();
         let page = pin.query(Parcels).unwrap();
         let ids = page.rows().iter().map(|r| r.id().unwrap());
         ids.map(|id| {
@@ -381,10 +380,9 @@ impl<P: Depot> Site<P> {
             let gesture = self.s.begin_gesture().unwrap();
             for &step in steps {
                 gesture
-                    .act(Run::fresh(Stock {
+                    .act(Stock {
                         ops: worth_query_decl::BoundedVec::new(vec![self.op_of(step)]).unwrap(),
-                    }))
-                    .and_then(Acted::executed)
+                    })
                     .unwrap_or_else(|e| panic!("{step:?}: {e:?}"));
             }
             main.iter().for_each(|&step| self.take(step));

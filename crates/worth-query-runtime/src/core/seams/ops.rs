@@ -7,22 +7,13 @@ use worth_id::{BranchId, CommitId, EntityId};
 
 use worth_query_decl::lowering::{
     Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, RawIndexProbe, ReaderFold,
-    Record, Reduced, ReleasedFold, WorthEntity, WorthFold, WorthIndex, WorthRecord,
-    WorthSettledRow,
+    Record, ReleasedFold, Whole, WorthEntity, WorthFold, WorthIndex, WorthRecord, WorthSettledRow,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
-use worth_relational::{BranchHead, DerivedReport, ExpectedSharingToken, Sharing};
+use worth_relational::{BranchHead, ExpectedSharingToken, Sharing};
 
 use super::drivers::{ChangesDriver, LiveFoldDriver, LiveSettledDriver};
 use crate::{Error, LiveId, LiveStats, QueryPlan, TagChange};
-
-/// Internal seam implemented by `worth_query_host::Committed`.
-// v2-guard: law-trait
-pub trait RuntimeCommitted {
-    fn runtime_lsn(&self) -> u64;
-    fn runtime_attempts(&self) -> u8;
-    fn runtime_derived(&self) -> DerivedReport;
-}
 
 /// Internal seam implemented by `worth_query_host::QueryPage<E>`.
 // v2-guard: law-trait
@@ -99,7 +90,7 @@ pub trait RuntimeSessionOps<P> {
     fn runtime_live_fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<LiveFoldDriver<Self::FoldFrame<Reduced<F::Summary>>, Self::ChangesFrame>, Error>
+    ) -> Result<LiveFoldDriver<Self::FoldFrame<Whole<F::Summary>>, Self::ChangesFrame>, Error>
     where
         P: Declares<Fold, F>;
 
@@ -118,7 +109,7 @@ pub trait RuntimeSessionOps<P> {
     where
         P: Declares<Index, I>;
 
-    fn runtime_live_impact<E: WorthEntity, T: FieldType, const I: u16>(
+    fn runtime_live_impact<E: WorthEntity, T: FieldType, I>(
         &self,
         field: FieldRef<E, T, I>,
     ) -> Result<Vec<LiveId>, Error>

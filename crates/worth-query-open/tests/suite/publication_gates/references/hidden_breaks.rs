@@ -1,6 +1,6 @@
 use super::*;
 use worth_query_ops::OpsReadExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[test]
 fn hidden_library_breaks_have_one_denial_and_no_disclosed_work_or_witness() {
@@ -21,9 +21,8 @@ fn hidden_library_breaks_have_one_denial_and_no_disclosed_work_or_witness() {
             .unwrap()
         };
         deny(b"read-only", Ability::Write);
-        let out = edit(
-            &s,
-            Edit {
+        let out = s
+            .act_ephemeral(Edit {
                 batch: PickOps {
                     ops: vec![PickOp::CreateUsageBatch {
                         revision: 3,
@@ -32,9 +31,8 @@ fn hidden_library_breaks_have_one_denial_and_no_disclosed_work_or_witness() {
                         copies: copies as u32,
                     }],
                 },
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
         let (assembly, uses) = (out.models[0], out.usages);
         home.govern(|tx| tx.revoke(part, worth_query_host::grant_named(b"read-only")))
             .unwrap();
@@ -81,44 +79,37 @@ fn hidden_library_breaks_have_one_denial_and_no_disclosed_work_or_witness() {
 fn a_private_break_before_a_public_one_does_not_change_the_scoped_witness() {
     let home = open(&RamDisk::new());
     let (s, w) = drawing(&home);
-    let assembly = edit(
-        &s,
-        Edit {
+    let assembly = s
+        .act_ephemeral(Edit {
             batch: PickOps {
                 ops: vec![PickOp::InsertModel { revision: 3 }],
             },
-        },
-    )
-    .unwrap()
-    .models[0];
+        })
+        .unwrap()
+        .models[0];
     let mut entries = ["first", "second"].map(|key| {
-        let out = edit(
-            &s,
-            Edit {
+        let out = s
+            .act_ephemeral(Edit {
                 batch: PickOps {
                     ops: vec![PickOp::InsertPartFaceUsage {
                         assembly,
                         key: crate::suite::fixture::text(key),
                     }],
                 },
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
         (out.usages[0], out.models[0], out.faces[0])
     });
     entries.sort_by_key(|(row, _, _)| row.id());
     let [(first, private, face), (second, _, other)] = entries;
-    edit(
-        &s,
-        Edit {
-            batch: PickOps {
-                ops: vec![
-                    PickOp::DeleteFace { face },
-                    PickOp::DeleteFace { face: other },
-                ],
-            },
+    s.act_ephemeral(Edit {
+        batch: PickOps {
+            ops: vec![
+                PickOp::DeleteFace { face },
+                PickOp::DeleteFace { face: other },
+            ],
         },
-    )
+    })
     .unwrap();
     let witness = || {
         edit(
@@ -163,9 +154,8 @@ fn a_hidden_supplier_break_neither_wakes_the_assembly_nor_creates_a_delta() {
     for split in [true, false] {
         let home = open(&RamDisk::new());
         let (s, w) = drawing(&home);
-        let usage = edit(
-            &s,
-            Edit {
+        let usage = s
+            .act_ephemeral(Edit {
                 batch: PickOps {
                     ops: vec![PickOp::CreateUsageBatch {
                         revision: 7,
@@ -174,10 +164,9 @@ fn a_hidden_supplier_break_neither_wakes_the_assembly_nor_creates_a_delta() {
                         copies: 1,
                     }],
                 },
-            },
-        )
-        .unwrap()
-        .usages[0];
+            })
+            .unwrap()
+            .usages[0];
         let who = principal(&home, "subscriber", VIEWER);
         grant(
             &home,
@@ -234,9 +223,8 @@ fn a_saved_pick_choice_disappears_with_supplier_authority() {
     use worth_query_host::Side;
     let home = open(&RamDisk::new());
     let (s, w) = drawing(&home);
-    let usage = edit(
-        &s,
-        Edit {
+    let usage = s
+        .act_ephemeral(Edit {
             batch: PickOps {
                 ops: vec![PickOp::CreateUsageBatch {
                     revision: 7,
@@ -245,22 +233,18 @@ fn a_saved_pick_choice_disappears_with_supplier_authority() {
                     copies: 1,
                 }],
             },
-        },
-    )
-    .unwrap()
-    .usages[0];
+        })
+        .unwrap()
+        .usages[0];
     w.split(&s);
     let fork = s.branches().create("other").unwrap();
     for (branch, face) in [(fork, w.left), (w.branch, w.right)] {
         s.branches().switch(branch).unwrap();
-        edit(
-            &s,
-            Edit {
-                batch: PickOps {
-                    ops: vec![PickOp::SetUsageTargetFromFace { usage, face }],
-                },
+        s.act_ephemeral(Edit {
+            batch: PickOps {
+                ops: vec![PickOp::SetUsageTargetFromFace { usage, face }],
             },
-        )
+        })
         .unwrap();
     }
     let branches = s.branches();

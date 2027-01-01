@@ -15,8 +15,7 @@ use worth_query_ops::OpsSessionExt;
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::{Ability, BoundedVec, EntityId, EntityRef, Rights};
 use worth_query_host::{
-    Acted, DisclosedEntity, Error, Frame, GrantTarget, Home, LivePage, Pace, PinnedSnapshot, Run,
-    Session, SnapshotRead, MAIN,
+    DisclosedEntity, Error, Frame, GrantTarget, Home, LivePage, Pace, ReadHead, Session, MAIN,
 };
 use worth_query_open::RamDisk;
 use worth_query_ops::BreakGlassRequest;
@@ -80,11 +79,10 @@ impl Elevated {
             .map(|_| rng.range(1, 500) as i64)
             .collect();
         let session = home.session(admin).expect("a session");
-        let (items, _) = session
-            .act(Run::fresh(InsertCostItems {
+        let items = session
+            .act_ephemeral(InsertCostItems {
                 costs: BoundedVec::new(costs).expect("at most 5 costs"),
-            }))
-            .and_then(Acted::executed)
+            })
             .expect("the items land");
         let ttl = Duration::from_secs(rng.range(5, 60));
         Self {
@@ -119,7 +117,7 @@ impl Elevated {
 }
 
 /// The costs `pin`'s reader is disclosed, item by item.
-fn costs(pin: &PinnedSnapshot<Gov>, items: &[EntityRef<Item>]) -> Result<Vec<Option<i64>>, Error> {
+fn costs(pin: &ReadHead<Gov>, items: &[EntityRef<Item>]) -> Result<Vec<Option<i64>>, Error> {
     (items.iter())
         .map(|item| Ok(pin.view(*item)?.cost.present()))
         .collect()
@@ -127,7 +125,7 @@ fn costs(pin: &PinnedSnapshot<Gov>, items: &[EntityRef<Item>]) -> Result<Vec<Opt
 
 /// A memoized sum of the costs `pin`'s reader is disclosed, with their
 /// count.
-fn memo(pin: &PinnedSnapshot<Gov>, items: &[EntityRef<Item>]) -> (i64, i64) {
+fn memo(pin: &ReadHead<Gov>, items: &[EntityRef<Item>]) -> (i64, i64) {
     let sum = one_job::ask::<_, Seen>(pin, &Tally::Costs(items.to_vec())).expect("memoizes");
     (sum / 1_000_000, sum % 1_000_000)
 }
@@ -185,7 +183,7 @@ struct Shown {
 fn shown(
     elevated: &Elevated,
     (pinned, total, watch, last): (
-        &PinnedSnapshot<Gov>,
+        &ReadHead<Gov>,
         &mut LivePage<Gov, Items>,
         &mut LivePage<Gov, Items>,
         (&mut Vec<DisclosedEntity<Item>>, &mut Option<String>),

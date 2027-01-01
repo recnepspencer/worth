@@ -27,11 +27,10 @@ fn a_merge_preserves_the_renewed_holder_and_its_authored_links() {
         assert_ne!(renewed.name, original.name);
         assert_ne!(renewed.entity, original.entity);
         let id = renewed.entity;
-        w.s.act(Run::fresh(Ship::one(ShipOp::RelateNote {
+        w.s.act(Ship::one(ShipOp::RelateNote {
             manifest: w.manifest,
             package: id,
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
         if strict {
             w.reserve(id);
@@ -214,11 +213,10 @@ fn a_superseded_whole_leaves_before_its_replacement_takes_the_same_slot() {
     assert_ne!(original[0].entity, renewed[0].entity);
     assert_ne!(original[0].name, renewed[0].name);
     w.s.branches().switch(MAIN).unwrap();
-    w.s.act(Run::fresh(Ship::one(ShipOp::SetManifestRevision {
+    w.s.act(Ship::one(ShipOp::SetManifestRevision {
         manifest: w.manifest,
         revision: 1,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     merge_held(&w, source, &renewed);
 }
@@ -333,19 +331,17 @@ fn merge_beside_successors(join: bool) {
     let renewed = &expected[0];
     assert_ne!(renewed.name, original[0].name);
     assert_ne!(renewed.entity, original[0].entity);
-    w.s.act(Run::fresh(Ship::one(ShipOp::RelateNote {
+    w.s.act(Ship::one(ShipOp::RelateNote {
         manifest: w.manifest,
         package: renewed.entity,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     let b = w.s.branches();
     b.switch(MAIN).unwrap();
-    w.s.act(Run::fresh(Ship::one(ShipOp::SetManifestRevision {
+    w.s.act(Ship::one(ShipOp::SetManifestRevision {
         manifest: w.manifest,
         revision: 1,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     let review = b
         .review(worth_query_host::ReviewTarget::Merge(source))

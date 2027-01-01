@@ -1,9 +1,7 @@
 use crate::{binary::bounded, Error};
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE, Engine as _};
+
 use bytes::Bytes;
 use serde_json::Value;
-use worth_id::Domain;
-use worth_query_decl::lowering::Derivation;
 
 pub type WorthFrame = crate::BinaryFrame<Value>;
 pub type WorthBin = crate::BinaryCodec<Value>;
@@ -15,14 +13,6 @@ pub(crate) fn json<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, Er
 
 pub(crate) fn canonical(value: &Value) -> Result<Vec<u8>, Error> {
     rmp_serde::to_vec(value).map_err(|_| Error::Encoding)
-}
-
-pub(crate) fn cursor(page: &Value) -> Result<String, Error> {
-    Ok(BASE.encode(
-        Derivation::new(Domain::HttpRepresentation)
-            .framed(&canonical(page)?)
-            .finish(),
-    ))
 }
 
 pub(crate) fn frame(op: u8, data: &[u8]) -> Bytes {

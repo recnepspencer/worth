@@ -50,7 +50,7 @@ pub(super) fn check_governance(catalog: &Catalog<'_>) -> Result<Rights, Error> {
         let required = action.required_ability().map(|a| Rights::NONE.with(a));
         require_declared(action.name(), declared, required.unwrap_or(Rights::NONE))?;
     }
-    for scheme in parts.naming {
+    for scheme in &catalog.naming {
         check_scheme(catalog, scheme)?;
     }
     Ok(declared)

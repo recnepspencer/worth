@@ -3,6 +3,10 @@
 pub enum Error {
     Declaration(Box<worth_query_decl::Error>),
     Relational(Box<worth_relational::Error>),
+    DerivedWrite {
+        row: &'static str,
+        field: &'static str,
+    },
     Unsupported {
         item: &'static str,
         why: &'static str,

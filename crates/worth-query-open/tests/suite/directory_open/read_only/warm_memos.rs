@@ -6,11 +6,11 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::lowering::{Declares, Entity, NoRefusal, Producer, WorthRecipe};
+use worth_query_decl::lowering::{Declares, Entity, NoRefusal, Producer, QuestionSpec};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthProgram,
 };
-use worth_query_host::{Acted, GrantTarget, Home, PinnedSnapshot, Run, MAIN};
+use worth_query_host::{GrantTarget, Home, ReadHead, MAIN};
 use worth_query_open::{HomeBuilder, IsolatedHome};
 
 use super::super::super::fixture::{
@@ -21,8 +21,7 @@ use super::super::{config, in_directory, ExistingOnly};
 use super::{create, unchanged};
 
 /// The drive's own producer, revised.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "drive.seen_size", version = 2, question = EntityRef<Doc>, output = i64, reads(Doc::SIZE), memo = none)]
+#[worth_query_decl::question(name = "drive.seen_size", version = 2, question = EntityRef<Doc>, output = i64,)]
 struct RevisedSize;
 
 worth_program! {
@@ -56,10 +55,8 @@ worth_program! {
 fn insert(home: &Home<Drive>, owner: EntityId, size: i64) -> EntityRef<Doc> {
     home.session(owner)
         .unwrap()
-        .act(Run::fresh(crate::suite::fixture::InsertDoc { size }))
-        .and_then(Acted::executed)
+        .act(crate::suite::fixture::InsertDoc { size })
         .unwrap()
-        .0
 }
 
 fn closed(home: Home<Drive>) {
@@ -70,7 +67,7 @@ fn closed(home: Home<Drive>) {
 type Sized = (i64, u64);
 
 /// The size `home` persists.
-fn persisted(home: &Home<Drive>, pin: &PinnedSnapshot<Drive>, doc: EntityRef<Doc>) -> Sized {
+fn persisted(home: &Home<Drive>, pin: &ReadHead<Drive>, doc: EntityRef<Doc>) -> Sized {
     let save = || home.save::<SeenSize>(pin, doc).unwrap();
     runs::<Drive, SeenSize, _>(home, pin, save)
 }
@@ -88,7 +85,7 @@ impl<P: WorthProgram + Declares<Entity, Doc>> Reopened<P> {
     where
         P: Declares<Producer, W>,
         P::Parts: worth_query_open::InstallParts<P>,
-        W: WorthRecipe<Question = EntityRef<Doc>, Output = i64, Refusal = NoRefusal>,
+        W: QuestionSpec<Question = EntityRef<Doc>, Output = i64, Refusal = NoRefusal>,
     {
         let ran = Arc::new(AtomicU64::new(0));
         let runs = ran.clone();
@@ -104,10 +101,10 @@ impl<P: WorthProgram + Declares<Entity, Doc>> Reopened<P> {
         Self { home, ran }
     }
 
-    fn ask<W>(&self, pin: &PinnedSnapshot<P>, doc: EntityRef<Doc>) -> Sized
+    fn ask<W>(&self, pin: &ReadHead<P>, doc: EntityRef<Doc>) -> Sized
     where
         P: Declares<Producer, W>,
-        W: WorthRecipe<Question = EntityRef<Doc>, Output = i64, Refusal = NoRefusal>,
+        W: QuestionSpec<Question = EntityRef<Doc>, Output = i64, Refusal = NoRefusal>,
     {
         let size = pin.once::<W>(doc).unwrap();
         (size, self.ran.swap(0, Ordering::SeqCst))
@@ -179,11 +176,7 @@ fn a_read_only_lookup_serves_only_the_revision_and_reader_a_memo_was_computed_fo
         let at = pin.commit();
         drop(pin);
         session
-            .act(Run::fresh(crate::suite::fixture::SetDocSize {
-                doc,
-                size: 8,
-            }))
-            .and_then(Acted::executed)
+            .act(crate::suite::fixture::SetDocSize { doc, size: 8 })
             .unwrap();
         drop(session);
         closed(home);
@@ -218,7 +211,7 @@ fn answered<P, W>(
 where
     P: WorthProgram + Declares<Entity, Doc> + Declares<Producer, W>,
     P::Parts: worth_query_open::InstallParts<P>,
-    W: WorthRecipe<Question = EntityRef<Doc>, Output = i64, Refusal = NoRefusal>,
+    W: QuestionSpec<Question = EntityRef<Doc>, Output = i64, Refusal = NoRefusal>,
 {
     let reader = Reopened::<P>::of::<W>(path, others);
     let pin = reader.home.inspect(owner).unwrap();

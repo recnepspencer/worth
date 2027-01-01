@@ -1,10 +1,10 @@
-error[E0277]: the trait bound `declared::Position: worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 2>>` is not satisfied
-  --> tests/suite/ui/producer_forged_capability.rs:10:30
+error[E0277]: the trait bound `declared::Position: worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskFieldCOST>>` is not satisfied
+  --> tests/suite/ui/producer_forged_capability.rs:10:88
    |
-10 | impl ReadsField<Task, 2> for Position {}
-   |                              ^^^^^^^^ unsatisfied trait bound
+10 | impl ReadsField<Task, <Task as worth_query_decl::lowering::GroupField<2>>::Marker> for Position {}
+   |                                                                                        ^^^^^^^^ unsatisfied trait bound
    |
-help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 2>>` is not implemented for `declared::Position`
+help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskFieldCOST>>` is not implemented for `declared::Position`
   --> tests/suite/ui/../compile_fences/declared.rs
    |
    | pub struct Position;
@@ -12,17 +12,17 @@ help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::Re
 help: `declared::Position` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
   --> tests/suite/ui/producer_forged_capability.rs:13:1
    |
-13 | impl ReadAt<ReadSlot<Task, 0, 3>> for Position {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 3>>`
+13 | impl ReadAt<ReadSlot<Task, 0, TaskFieldRULE>> for Position {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, declared::TaskFieldRULE>>`
    |
   ::: tests/suite/ui/../compile_fences/declared.rs
    |
-   | #[derive(WorthReads)]
-   |          ^^^^^^^^^^
-   |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 1>>`
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
-   = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 2>>`
+   | #[worth_query_decl::settle_inputs(reads(Task::POSITION))]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   | |
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, declared::TaskFieldPOSITION>>`
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
+   = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskFieldCOST>>`
 note: required by a bound in `ReadsField`
   --> $WORKSPACE/crates/worth-query-decl/src/program/capabilities.rs
    |
@@ -30,9 +30,9 @@ note: required by a bound in `ReadsField`
    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ReadsField`
 ...
    | / read_capabilities! {
-   | |     ReadsField<E, const F: u16> => 0, "declare reads({E}::FIELD) on {Self} for position {F}";
+   | |     ReadsField<E, F> => 0, "declare reads({E}::FIELD) on {Self} for {F}";
    | |     ---------- required by a bound in this trait
-   | |     EvaluatesField<E, const F: u16> => 1, "declare evaluates({E}::FIELD) on {Self} for position {F}";
+   | |     EvaluatesField<E, F> => 1, "declare evaluates({E}::FIELD) on {Self} for {F}";
    | |     ReadsOutgoing<R> => 2, "declare outgoing({R}) on {Self}";
 ...  |
    | |     Shares<Q> => 23, "declare shares({Q}) on {Self}";
@@ -42,7 +42,7 @@ note: required by a bound in `ReadsField`
    = help: the following types implement the trait:
              C
              worth_query_decl::lowering::Transition
-   = note: this error originates in the derive macro `WorthReads` which comes from the expansion of the macro `read_capabilities` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the attribute macro `worth_query_decl::settle_inputs` which comes from the expansion of the macro `read_capabilities` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error: cannot construct `ProducerReads<'_, _>` with struct literal syntax due to private fields
   --> tests/suite/ui/producer_forged_capability.rs:21:5
@@ -61,18 +61,18 @@ error[E0308]: mismatched types
    = note: expected struct `ProducerReads<'_, declared::Claims>`
               found struct `ProducerReads<'_, declared::Position>`
 
-error[E0271]: type mismatch resolving `<(((ReadSlot<Task, 19>, ReadSlot<Task, 0, 1>, (), (), (), (), (), (), (), (), (), (), (), (), (), ()), (), (), (), (), (), (), (), (), (), (), (), (), (), (), ()), (), (), (), (), (), (), (), (), (), (), (), (), (), (), ()) as Lookup<Place<0, 0, 1>>>::Entry == ReadSlot<Task, 0, 3>`
+error[E0271]: type mismatch resolving `<(((ReadSlot<Task, 19>, ReadSlot<Task, 0, TaskFieldPOSITION>, (), (), (), (), (), (), (), (), (), (), (), (), (), ()), (), (), (), (), (), (), (), (), (), (), (), (), (), (), ()), (), (), (), (), (), (), (), (), (), (), (), (), (), (), ()) as Lookup<Place<0, 0, 1>>>::Entry == ReadSlot<Task, 0, TaskFieldRULE>`
   --> tests/suite/ui/producer_forged_capability.rs:31:14
    |
-31 |     proven::<Position, 3>();
-   |              ^^^^^^^^ expected `3`, found `1`
+31 |     proven::<Position, TaskFieldRULE>();
+   |              ^^^^^^^^ expected `ReadSlot<Task, 0, TaskFieldRULE>`, found `ReadSlot<Task, 0, TaskFieldPOSITION>`
    |
-   = note: expected struct `ReadSlot<Task, 0, 3>`
-              found struct `ReadSlot<Task, 0, 1>`
-   = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 3>>`
-   = note: required for `declared::Position` to implement `ReadsField<declared::Task, 3>`
+   = note: expected struct `ReadSlot<Task, 0, declared::TaskFieldRULE>`
+              found struct `ReadSlot<Task, 0, declared::TaskFieldPOSITION>`
+   = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Task, 0, declared::TaskFieldRULE>>`
+   = note: required for `declared::Position` to implement `ReadsField<declared::Task, declared::TaskFieldRULE>`
 note: required by a bound in `proven`
   --> tests/suite/ui/producer_forged_capability.rs:17:14
    |
-17 | fn proven<C: ReadsField<Task, F>, const F: u16>() {}
+17 | fn proven<C: ReadsField<Task, F>, F>() {}
    |              ^^^^^^^^^^^^^^^^^^^ required by this bound in `proven`

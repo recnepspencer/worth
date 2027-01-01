@@ -3,7 +3,6 @@
 //! brace may go waits until both rows leave for good. A brace forbids the
 //! peg it rests on to leave while the braced peg stands.
 use super::*;
-use worth_query_host::SnapshotRead;
 
 /// Member 0's raise retires the peg name member 1's raise watches. Member 1
 /// drops peg `q` and, once woken by the retirement, lays it again if
@@ -13,7 +12,7 @@ fn braced(
     relays: bool,
 ) -> (
     Rig,
-    Result<worth_query_host::Committed, worth_query_host::Error>,
+    Result<worth_query_host::Receipt, worth_query_host::Error>,
 ) {
     let pegs = ["n:3=n0", "q:3=q0", "", "b:2=b0"];
     let rig = Rig::framed(&[0, 0, 0, 1], &["", "", "", ""], &pegs, &[]);

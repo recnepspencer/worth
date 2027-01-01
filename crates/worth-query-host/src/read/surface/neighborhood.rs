@@ -1,7 +1,7 @@
 //! Keep each relation's endpoint types and traversal direction together.
 macro_rules! neighborhood {
     ($single:ident, $from:ident, $to:ident, $direction:ident) => {
-        fn $single<R: WorthRelation>(
+        pub fn $single<R: WorthRelation>(
             &self,
             source: EntityRef<R::$from>,
             rows: usize,
@@ -10,10 +10,10 @@ macro_rules! neighborhood {
             P: Declares<Relation, R>,
         {
             match self.door() {
-                source::Door::Pin(pin) => {
+                Door::Pin(pin) => {
                     pin.adjacent::<R, R::$to>((source.id(), EdgeDirection::$direction), rows)
                 }
-                source::Door::Confined(c) => {
+                Door::Reads(c) => {
                     c.adjacent::<R, R::$to>(source.id(), EdgeDirection::$direction, rows)
                 }
             }

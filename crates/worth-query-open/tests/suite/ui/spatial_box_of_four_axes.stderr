@@ -31,6 +31,12 @@ note: erroneous constant encountered
   = note: this note originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
+ --> $WORKSPACE/crates/worth-query-decl/src/row/mod.rs
+  |
+  |             shape: T::SHAPE,
+  |                    ^^^^^^^^
+
+note: erroneous constant encountered
  --> $WORKSPACE/crates/worth-query-decl/src/field/spatial.rs
   |
   |         .__derived_variant(u16::from_le_bytes([Self::AXES, 0]), "axes")
@@ -56,27 +62,15 @@ note: erroneous constant encountered
   |                                                                                  ^^^^^^^^^^^
 
 note: erroneous constant encountered
- --> tests/suite/ui/spatial_box_of_four_axes.rs:9:95
+ --> tests/suite/ui/spatial_box_of_four_axes.rs:8:115
   |
-9 | #[worth(name = "bank.price", question = worth_query_decl::EntityRef<Lot>, output = u64, reads(Lot::AREA), memo(Lot::AREA))]
-  |                                                                                               ^^^^^^^^^
+8 | #[worth_query_decl::question(name = "bank.price", question = worth_query_decl::EntityRef<Lot>, output = u64, memo(Lot::AREA))]
+  |                                                                                                                   ^^^^^^^^^
 
 note: erroneous constant encountered
- --> $WORKSPACE/crates/worth-query-decl/src/row/mod.rs
+ --> tests/suite/ui/spatial_box_of_four_axes.rs:8:1
   |
-  |             shape: T::SHAPE,
-  |                    ^^^^^^^^
-
-note: erroneous constant encountered
- --> tests/suite/ui/spatial_box_of_four_axes.rs:8:10
+8 | #[worth_query_decl::question(name = "bank.price", question = worth_query_decl::EntityRef<Lot>, output = u64, memo(Lot::AREA))]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   |
-8 | #[derive(worth_query_decl::WorthRecipe)]
-  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  |
-  = note: this note originates in the derive macro `worth_query_decl::WorthRecipe` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-note: erroneous constant encountered
- --> tests/suite/ui/spatial_box_of_four_axes.rs:9:112
-  |
-9 | #[worth(name = "bank.price", question = worth_query_decl::EntityRef<Lot>, output = u64, reads(Lot::AREA), memo(Lot::AREA))]
-  |                                                                                                                ^^^^^^^^^
+  = note: this note originates in the attribute macro `worth_query_decl::question` (in Nightly builds, run with -Z macro-backtrace for more info)

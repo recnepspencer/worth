@@ -20,9 +20,9 @@ use worth_query_decl::lowering::{
 use worth_query_decl::{
     lowering::FieldDecl, lowering::ProgramParts, lowering::References, worth_program, BoundedVec,
     BranchAuthorization, CanonicalF64, EntityRef, Label, ProgramDecl, RebacPolicy, Timestamp,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthProducer, WorthQuery,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthProducer,
 };
-use worth_query_host::{Acted, Home, Run, SnapshotRead};
+use worth_query_host::Home;
 use worth_query_open::{RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -72,8 +72,7 @@ use lines::{PickLine, PicksFrom};
 #[worth(name = "stock.titles", on = PickLine, bm25(title))]
 pub struct Titles;
 
-#[derive(WorthQuery)]
-#[worth(name = "stock.lines", from = PickLine, public, order_by(title), select(title), limit = 20)]
+#[worth_query_decl::listing(name = "stock.lines", from = PickLine, public, order_by(title), select(title), limit = 20)]
 pub struct Lines;
 
 #[derive(WorthProducer)]
@@ -119,11 +118,12 @@ pub enum PackOp {
     } = 8,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.pack_out",version=1,life=owner)]
 pub struct PackOut {
-    pub bins: Vec<EntityRef<Bin>>,
-    pub lists: Vec<EntityRef<PickList>>,
-    pub lines: Vec<EntityRef<PickLine>>,
+    pub bins: worth_query_decl::BoundedVec<EntityRef<Bin>, 4096>,
+    pub lists: worth_query_decl::BoundedVec<EntityRef<PickList>, 4096>,
+    pub lines: worth_query_decl::BoundedVec<EntityRef<PickLine>, 4096>,
 }
 
 #[derive(WorthAction)]
@@ -141,14 +141,14 @@ impl Pack {
 }
 
 impl worth_query_host::InstalledAction<Stockroom> for Pack {
-    type Output = PackOut;
+    type Made = PackOut;
     type Refusal = worth_query_host::Error;
 
     fn apply(
         d: &mut worth_query_host::Draft<'_, Stockroom, Self>,
         input: Self,
         _resources: &(),
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = PackOut::default();
         for op in input.ops.as_slice().iter().cloned() {
             match op {
@@ -156,30 +156,33 @@ impl worth_query_host::InstalledAction<Stockroom> for Pack {
                     capacity,
                     private_count,
                 } => {
-                    out.bins.push(d.insert(Bin {
+                    out.bins.try_push(d.insert(Bin {
                         capacity,
                         private_count,
-                    })?);
+                    })?)?;
                 }
                 PackOp::InsertList => {
-                    out.lists.push(d.insert(list())?);
+                    out.lists.try_push(d.insert(list())?)?;
                 }
                 PackOp::InsertLine { list, bin, title } => {
-                    out.lines.push(d.insert(line(list, bin, title.as_str()))?);
+                    out.lines
+                        .try_push(d.insert(line(list, bin, title.as_str()))?)?;
                 }
                 PackOp::InsertLineOnLastListAndBin { list_idx, title } => {
                     let bin = *out.bins.last().unwrap();
                     let lst = out.lists[list_idx as usize];
-                    out.lines.push(d.insert(line(lst, bin, title.as_str()))?);
+                    out.lines
+                        .try_push(d.insert(line(lst, bin, title.as_str()))?)?;
                 }
                 PackOp::InsertUnrelatedLists { count } => {
                     let bin = *out.bins.last().unwrap();
                     for _ in 0..count {
                         let owner = d.insert(list())?;
-                        out.lines.push(d.insert(line(owner, bin, "Other"))?);
+                        out.lines.try_push(d.insert(line(owner, bin, "Other"))?)?;
                     }
                     let owner = d.insert(list())?;
-                    out.lines.push(d.insert(line(owner, bin, "Selected"))?);
+                    out.lines
+                        .try_push(d.insert(line(owner, bin, "Selected"))?)?;
                 }
                 PackOp::SetLineQuantity { line, quantity } => {
                     d.set(line, PickLine::QUANTITY, quantity)?;
@@ -386,14 +389,12 @@ mod payloads {
                     .0;
             let who = principal(&home, "buyer", OWNER);
             let s = home.session(who).unwrap();
-            let (ends, _) = s
-                .act(Run::fresh(wide::OrderFrom {
-                    vendor_name: BoundedString::new("Acme").unwrap(),
-                    title: Label::new("Blue crate").unwrap(),
-                }))
-                .and_then(Acted::executed)
-                .unwrap();
-            ends
+
+            s.act(wide::OrderFrom {
+                vendor_name: BoundedString::new("Acme").unwrap(),
+                title: Label::new("Blue crate").unwrap(),
+            })
+            .unwrap()
         };
         let error =
             worth_query_open::HomeBuilder::<narrow::Orders>::new(RamMedia::new(&disk), config())
@@ -423,3 +424,5 @@ mod payloads {
 }
 
 mod labels;
+
+mod reference_totals;

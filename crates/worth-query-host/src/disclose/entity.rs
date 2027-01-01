@@ -7,7 +7,7 @@ use worth_authz::{DisclosedField, DisclosedRow, RowRef};
 use worth_exec::{ChargedBytes, Work};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::lowering::{
-    Disclosed, FieldRef, FieldType, WorthEntity, WorthProjection, WorthRow,
+    Disclosed, FieldRef, FieldType, RowSelection, WorthEntity, WorthRow,
 };
 use worth_query_decl::{lowering::FieldDecl, EntityRef};
 use worth_relational::{DisclosedFields, ReadView};
@@ -60,6 +60,24 @@ pub(crate) fn disclose_scan(
     decode(selection, rows)
 }
 
+/// Canonical point selection for both a draft and a recorded question.
+/// It is built before the row is looked up, including on a miss.
+pub(crate) fn row_read(
+    layout: &EntityLayout,
+    row: EntityId,
+    fields: &[usize],
+) -> Result<worth_relational::RecordedRead, Error> {
+    Ok(worth_relational::RecordedRead::Row {
+        row,
+        aspects: worth_relational::FieldSelection::Fields(
+            fields
+                .iter()
+                .map(|&i| layout.aspect_of(i))
+                .collect::<Result<_, _>>()?,
+        ),
+    })
+}
+
 pub(super) fn aspects(
     (layout, reads): (&EntityLayout, &[usize]),
 ) -> Result<Vec<SchemaAspectId>, Error> {
@@ -88,7 +106,7 @@ pub(crate) fn decode(
 
 /// Decode a projection in its own field order without allocating slots
 /// for unrequested fields. Keep the entity reference for graph joins.
-pub(crate) fn projected<M: WorthProjection>(
+pub(crate) fn projected<M: RowSelection>(
     view: &ReadView,
     layout: &EntityLayout,
     ids: &[EntityId],
@@ -100,34 +118,11 @@ pub(crate) fn projected<M: WorthProjection>(
         .map(|(row, verdicts)| {
             slots.clear();
             for (&field, verdict) in M::FIELDS.iter().zip(verdicts) {
-                slots.push(match layout.slot(field)?.disclosed(verdict)? {
-                    None => None,
-                    Some(DisclosedField::Value(value)) => Some(value),
-                    Some(_) => {
-                        let name = layout
-                            .fields()
-                            .get(field)
-                            .map_or(layout.name(), FieldDecl::name);
-                        return Err(worth_query_runtime::error_from_inner(
-                            worth_query_runtime::ErrorInner::Withheld { field: name },
-                        ));
-                    }
-                });
+                slots.push(layout.slot(field)?.disclosed(verdict)?);
             }
             Ok((EntityRef::new(row.entity())?, M::from_slots(&slots)?))
         })
         .collect()
-}
-
-/// A field as the reader observes it, from its disclosed `slot`.
-pub(crate) fn observed<T: FieldType>(slot: Option<&DisclosedField>) -> Result<Disclosed<T>, Error> {
-    Ok(match slot {
-        None => Disclosed::Absent,
-        Some(DisclosedField::Value(value)) => Disclosed::Present(T::from_value(value)?),
-        Some(
-            DisclosedField::Withheld | DisclosedField::Redacted(_) | DisclosedField::Revealable(_),
-        ) => Disclosed::Withheld,
-    })
 }
 
 /// The declared fields of a disclosed aspect record, which keeps every
@@ -207,7 +202,7 @@ impl<E: WorthEntity> DisclosedEntity<E> {
     }
 
     /// The row as its [`WorthEntity::View`]: what
-    /// [`crate::SnapshotRead::view`](crate::SnapshotRead::view) answers for it.
+    /// [`crate::ReadHead::view`](crate::ReadHead::view) answers for it.
     pub fn view(&self) -> Result<E::View, Error> {
         Ok(E::view(&self.slots)?)
     }
@@ -215,10 +210,7 @@ impl<E: WorthEntity> DisclosedEntity<E> {
 
 impl<E: WorthRow> DisclosedEntity<E> {
     /// The field as disclosed; `None` when the field is absent.
-    pub fn field<T: FieldType, const I: u16>(
-        &self,
-        field: FieldRef<E, T, I>,
-    ) -> Option<&DisclosedField> {
+    pub fn field<T: FieldType, I>(&self, field: FieldRef<E, T, I>) -> Option<&DisclosedField> {
         self.slots.get(field.index()).and_then(Option::as_ref)
     }
 
@@ -227,11 +219,11 @@ impl<E: WorthRow> DisclosedEntity<E> {
     /// and holding nothing, and [`Disclosed::Withheld`] when the reader may
     /// not observe it (a secret seen only as its summary included), which
     /// never tells whether it holds a value.
-    pub fn value<T: FieldType, const I: u16>(
-        &self,
-        field: FieldRef<E, T, I>,
-    ) -> Result<Disclosed<T>, Error> {
-        observed(self.field(field))
+    pub fn value<T: FieldType, I>(&self, field: FieldRef<E, T, I>) -> Result<Disclosed<T>, Error> {
+        Ok(worth_query_decl::lowering::disclosed_slot(
+            self.field(field),
+            field.name(),
+        )?)
     }
 
     /// The whole row, when every present field is disclosed in full (a

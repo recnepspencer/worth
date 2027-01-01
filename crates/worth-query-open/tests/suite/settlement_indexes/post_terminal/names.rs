@@ -4,7 +4,7 @@
 //! name has retired.
 use super::*;
 use worth_id::EntityId;
-use worth_query_host::{EntityName, NameSelection, ResolvedName, SnapshotRead};
+use worth_query_host::{EntityName, NameSelection, ResolvedName};
 use worth_query_open::ProducerStop;
 
 /// The cap whose name `Roll` reads, once armed, and each answer it got.

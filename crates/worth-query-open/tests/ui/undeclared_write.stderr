@@ -1,0 +1,28 @@
+error[E0277]: action `Adjust` does not declare that it writes field AccountFieldFLOOR of `Account`
+  --> crates/worth-query-open/tests/ui/undeclared_write.rs:14:20
+   |
+14 |         tx.set(id, Account::FLOOR, 1)
+   |            ---     ^^^^^^^^^^^^^^ this field write is outside the action's declaration
+   |            |
+   |            required by a bound introduced by this call
+   |
+   = note: add the field (`Entity::FIELD`) or the whole entity to the action's `#[worth(writes(..))]`
+help: the trait `WritesField<Account, AccountFieldFLOOR>` is not implemented for `Adjust`
+      but trait `WritesField<Account, AccountFieldAMOUNT>` is implemented for it
+  --> crates/worth-query-open/tests/ui/undeclared_write.rs:7:1
+   |
+ 7 | #[worth_query_decl::part(entities(Account))]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `AccountFieldAMOUNT`, found `AccountFieldFLOOR`
+   = note: required for `AccountFieldFLOOR` to implement `worth_query_host::write::rows::Settable<Account, Adjust>`
+note: required by a bound in `Tx::<'a, P, A>::set`
+  --> crates/worth-query-host/src/write/tx.rs:75:36
+   |
+72 |     pub fn set<E: WorthEntity, T: FieldType>(
+   |            --- required by a bound in this associated function
+...
+75 |         field: FieldRef<E, T, impl Settable<E, A>>,
+   |                                    ^^^^^^^^^^^^^^ required by this bound in `Tx::<'a, P, A>::set`
+   = note: this error originates in the attribute macro `::worth_query_host::action` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+For more information about this error, try `rustc --explain E0277`.

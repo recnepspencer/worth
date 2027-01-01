@@ -60,6 +60,9 @@ impl Draft {
         if let Some(reads) = observed.release.into_inner() {
             self.reads.release.get_or_init(Arc::default).include(&reads);
         }
+        if let Some(end) = observed.valid_until {
+            self.bound_validity(end);
+        }
         self.reads.disclosure |= observed.disclosure;
         self.reads.points.extend(observed.points);
         self.reads.ranges.extend(observed.ranges);
@@ -270,6 +273,10 @@ impl Draft {
     /// Makes every later write take `phase` of the commit.
     pub(crate) fn enter_phase(&mut self, phase: Phase) {
         Arc::make_mut(&mut self.candidate).enter_phase(phase);
+    }
+
+    pub(crate) fn bound_validity(&mut self, end: worth_value::Timestamp) {
+        self.reads.valid_until = Some(self.reads.valid_until.map_or(end, |prior| prior.min(end)));
     }
 
     pub(crate) fn note_disclosure(&mut self) {

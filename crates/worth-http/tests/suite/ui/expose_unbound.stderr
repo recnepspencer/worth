@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: unbound path parameter `{missing}`: Stock has no `missing` input
+  --> tests/suite/ui/expose_unbound.rs:11:23
+   |
+11 |         read Stock => "items/{missing}",
+   |                       ^^^^^^^^^^^^^^^^^ evaluation of `Desk::router::_` failed here

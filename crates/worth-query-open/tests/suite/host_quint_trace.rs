@@ -21,7 +21,7 @@ mod recorded;
 mod scripts;
 mod standing_release;
 
-use worth_query_decl::lowering::WorthQuery;
+use worth_query_decl::lowering::PageSpec;
 use worth_query_host::{Pace, TickSpan};
 
 use super::fixture::{Held, Seen};
@@ -107,7 +107,7 @@ fn pace(code: i64) -> Pace {
 
 /// One poll: whether it delivered a frame, the row count of the page the
 /// frames built, and how many times the live page has evaluated.
-fn poll<P, Q: WorthQuery>(live: &mut Held<P, Q>) -> Answer {
+fn poll<P, Q: PageSpec>(live: &mut Held<P, Q>) -> Answer {
     let seen = live.poll();
     let evaluations = i64::try_from(live.stats().evaluations).unwrap();
     match seen {

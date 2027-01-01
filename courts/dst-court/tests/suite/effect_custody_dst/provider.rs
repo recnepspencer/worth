@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use dst_court::Rng;
 use worth_home::{Dispatch, EffectDriver, EffectPin, Probe};
-use worth_relational::{DriverOutcome, EffectIntent, IdempotencyKey, ReconcileOutcome};
+use worth_relational::{DriverOutcome, EffectIntent, EffectKey, ReconcileOutcome};
 use worth_store::RamDisk;
 use worth_value::ManualClock;
 
@@ -108,7 +108,7 @@ impl Operation {
         DriverOutcome::Completed
     }
 
-    fn check_contact(&self, key: &IdempotencyKey) {
+    fn check_contact(&self, key: &EffectKey) {
         if let Some(reason) = self.barred {
             panic!("operation {} was contacted: {reason}", key.operation);
         }
@@ -117,7 +117,7 @@ impl Operation {
 
 struct State {
     script: Script,
-    operations: BTreeMap<IdempotencyKey, Operation>,
+    operations: BTreeMap<EffectKey, Operation>,
     tally: Coverage,
 }
 
@@ -148,11 +148,11 @@ impl Network {
         self.state().script = script;
     }
 
-    pub(super) fn operations(&self) -> BTreeMap<IdempotencyKey, Operation> {
+    pub(super) fn operations(&self) -> BTreeMap<EffectKey, Operation> {
         self.state().operations.clone()
     }
 
-    pub(super) fn operation(&self, key: &IdempotencyKey) -> Operation {
+    pub(super) fn operation(&self, key: &EffectKey) -> Operation {
         self.state()
             .operations
             .get(key)
@@ -160,7 +160,7 @@ impl Network {
             .unwrap_or_default()
     }
 
-    pub(super) fn bar(&self, key: IdempotencyKey, reason: &'static str) {
+    pub(super) fn bar(&self, key: EffectKey, reason: &'static str) {
         let mut state = self.state();
         state
             .operations

@@ -6,9 +6,7 @@
 //! front-door `Result` through `?` with their owners' rows.
 
 use worth_query_decl::{BranchProtection, ScopeKey};
-use worth_query_host::{
-    Acted, ApprovalDigest, Error, RefusalKind, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{ApprovalDigest, Error, RefusalKind, Session, MAIN};
 use worth_query_open::FsMedia;
 
 use super::fixture::{
@@ -23,10 +21,10 @@ fn kind<T>(result: Result<T, Error>) -> RefusalKind {
 }
 
 fn edit(session: &Session<Cad>, ops: Vec<CadOp>) -> Result<CadResult, Error> {
-    let acted = session.act(Run::fresh(EditCad {
+    let acted = session.act(EditCad {
         batch: CadOps { ops },
-    }));
-    acted.and_then(Acted::executed).map(|(answer, _)| answer)
+    });
+    acted.map_err(worth_query_host::Error::from)
 }
 
 fn insert_op(scope: Option<u64>, name: &str, x: i64, y: i64) -> CadOp {

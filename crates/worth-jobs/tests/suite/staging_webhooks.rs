@@ -13,7 +13,7 @@ use worth_jobs::{
     RejectReason, StagingPolicy, WebhookConfig, WebhookDelivery, WebhookMount, WorthWebhook,
 };
 use worth_query_decl::{Ability, EntityId, Rights};
-use worth_query_host::{BranchId, Draft, Grant, GrantTarget, SnapshotRead, MAIN};
+use worth_query_host::{BranchId, Draft, Grant, GrantTarget, MAIN};
 use worth_query_ops::HomeWorker;
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 

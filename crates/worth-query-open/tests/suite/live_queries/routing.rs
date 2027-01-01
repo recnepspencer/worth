@@ -1,9 +1,9 @@
 use super::super::fixture::{config, principal, text, EDITOR};
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
-    SpatialBox, WorthBinaryValue, WorthEntity, WorthIndex, WorthQuery,
+    SpatialBox, WorthBinaryValue, WorthEntity, WorthIndex,
 };
-use worth_query_host::{Acted, Draft, Error, Frame, Home, Pace, Run, Session};
+use worth_query_host::{Draft, Error, Frame, Home, Pace, Session};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsLiveExt;
 
@@ -19,33 +19,28 @@ pub struct Site {
 #[derive(WorthIndex)]
 #[worth(name = "town.sites", on = Site, spatial(area))]
 pub struct Sites;
-#[derive(WorthQuery)]
-#[worth(name = "town.named", from = Site, public)]
+#[worth_query_decl::listing(name = "town.named", from = Site, public)]
 pub struct Named {
     name: BoundedString<32>,
 }
-#[derive(WorthQuery)]
-#[worth(name = "town.between", from = Site, public)]
+#[worth_query_decl::listing(name = "town.between", from = Site, public)]
 pub struct Between {
     #[worth(on = height, cmp = ">=")]
     low: i64,
     #[worth(on = height, cmp = "<")]
     high: i64,
 }
-#[derive(WorthQuery)]
-#[worth(name = "town.inside", from = Site, public, require_index)]
+#[worth_query_decl::listing(name = "town.inside", from = Site, public, require_index)]
 pub struct Inside {
     #[worth(overlaps)]
     area: SpatialBox<3>,
 }
-#[derive(WorthQuery)]
-#[worth(name = "town.heights", from = Site, public)]
+#[worth_query_decl::listing(name = "town.heights", from = Site, public)]
 pub struct Heights {
     #[worth(on = height, cmp = "in")]
     heights: Vec<i64>,
 }
-#[derive(WorthQuery)]
-#[worth(name = "town.tagged", from = Site, public)]
+#[worth_query_decl::listing(name = "town.tagged", from = Site, public)]
 pub struct Tagged {
     tags: std::collections::BTreeSet<i64>,
 }
@@ -70,7 +65,7 @@ pub enum TownOp {
 pub fn edit(
     d: &mut Draft<'_, Town, Edit>,
     ops: worth_query_decl::BoundedVec<TownOp, 4096>,
-) -> Result<Vec<EntityRef<Site>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Site>, 65536>, Error> {
     let mut ids = Vec::new();
     for op in ops.as_slice().iter().cloned() {
         match op {
@@ -96,7 +91,7 @@ pub fn edit(
             TownOp::SetSiteHeight { row, height } => d.set(row, Site::HEIGHT, height)?,
         }
     }
-    Ok(ids)
+    Ok(worth_query_decl::BoundedVec::new(ids)?)
 }
 worth_program! {
     pub struct Town;
@@ -120,7 +115,7 @@ fn area(i: i32) -> SpatialBox<3> {
 }
 fn insert(editor: &Session<Town>) -> worth_query_decl::EntityRef<Site> {
     editor
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![TownOp::InsertSite {
                 scope: None,
                 tags: [7, 8].into(),
@@ -129,12 +124,10 @@ fn insert(editor: &Session<Town>) -> worth_query_decl::EntityRef<Site> {
                 area: area(501),
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0[0]
+        })
+        .unwrap()[0]
 }
-fn one_hit<Q: worth_query_decl::lowering::WorthQuery<From = Site>>(query: impl Fn(i32) -> Q)
+fn one_hit<Q: worth_query_decl::lowering::PageSpec<From = Site>>(query: impl Fn(i32) -> Q)
 where
     Town: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Query, Q>,
 {
@@ -237,7 +230,7 @@ fn hidden_world(position: i32) -> (super::super::fixture::Seen, worth_query_ops:
         .diagnostics()
         .live_dispatch();
     editor
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![
                 TownOp::InsertSite {
                     scope: Some(scope.get()),
@@ -255,8 +248,7 @@ fn hidden_world(position: i32) -> (super::super::fixture::Seen, worth_query_ops:
                 },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     // A hidden image cannot even select a destination for judgement.
     assert_eq!(
@@ -291,14 +283,13 @@ fn changing_a_displayed_column_delivers_a_delta_inside_the_same_window() {
         .unwrap();
     assert!(matches!(page.poll().unwrap(),Frame::Reset(rows) if rows.rows().len()==1));
     editor
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![TownOp::SetSiteHeight {
                 row,
                 height: 502,
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert!(matches!(page.poll().unwrap(), Frame::Delta(_)));
 }
@@ -329,11 +320,10 @@ fn membership_keeps_sixty_four_disjoint_points_then_uses_one_inclusive_envelope(
             .diagnostics()
             .live_dispatch();
         editor
-            .act(Run::fresh(Edit {
+            .act(Edit {
                 ops: worth_query_decl::BoundedVec::new(vec![TownOp::SetSiteHeight { row, height }])
                     .unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         assert_eq!(
             worth_query_ops::OpsHome::new(&home)

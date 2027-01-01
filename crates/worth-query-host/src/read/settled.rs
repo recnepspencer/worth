@@ -1,5 +1,5 @@
 //! Hits and coverage are disclosed and released under one fence.
-use super::coverage::{corrupt, coverage, watched};
+use super::coverage::{corrupt, coverage_for, watched};
 use super::Gap;
 use crate::{
     disclose::{candidates, decode, disclose_fields, Slots},
@@ -148,11 +148,12 @@ impl<'l> Partition<'l> {
             row.matches(&self.predicate)
                 .then(|| (id, row.slots().clone()))
         });
-        let gaps = coverage(
+        let gaps = coverage_for(
             view,
             self.lowered,
-            (self.by.table(), &[self.side], self.key),
+            std::iter::once((self.by.table(), self.side, self.key)),
             routes,
+            |_| {},
         )?;
         SettledPage::disclosed(view, self.by, hits.collect(), gaps)
     }

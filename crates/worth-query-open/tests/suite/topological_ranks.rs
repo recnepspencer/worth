@@ -9,9 +9,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
     WorthReach,
 };
-use worth_query_host::{
-    Acted, BranchId, Draft, Error, Home, InstalledAction, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{BranchId, Draft, Error, Home, InstalledAction, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
@@ -54,7 +52,11 @@ pub struct Precedes;
 #[worth(name = "schedule.order", over = Task, along(Before, Precedes), rows = 16, edges = 32)]
 pub struct ScheduleOrder;
 
-#[worth_query_host::action(name = "schedule.seed", writes(Plan, Task, Member, Precedes))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "schedule.seed",
+    writes(Plan, Task, Member, Precedes)
+)]
 pub fn seed_schedule(w: &mut Draft<'_, Schedule, SeedSchedule>) -> Result<Tasks, Error> {
     let plan = w.insert(Plan { number: 1 })?;
     let mut insert = |position| {
@@ -227,27 +229,25 @@ fn open(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Schedule> {
 
 type Tasks = [EntityRef<Task>; 5];
 
-fn act<A>(s: &Session<Schedule>, input: A) -> Result<A::Output, Error>
+fn act<A>(s: &Session<Schedule>, input: A) -> Result<A::Made, Error>
 where
     Schedule: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: InstalledAction<Schedule, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    s.act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(result, _)| result)
+    s.act(input).map_err(worth_query_host::Error::from)
 }
 
 fn seed(home: &Home<Schedule>) -> (Session<Schedule>, Tasks) {
     let s = home.session(principal(home, "planner", OWNER)).unwrap();
-    let tasks = act(&s, SeedSchedule {}).unwrap();
+    let tasks = s.act_ephemeral(SeedSchedule {}).unwrap();
     (s, tasks)
 }
 
-fn ranks(pin: &impl SnapshotRead<Schedule>, tasks: Tasks) -> [u64; 5] {
+fn ranks(pin: &impl worth_query_host::ReadSource<Schedule>, tasks: Tasks) -> [u64; 5] {
     tasks.map(|id| {
-        let rank = pin.row(id).unwrap().position;
-        assert_eq!(pin.output::<Slot>(id).unwrap(), Some(rank));
+        let rank = pin.as_view().row(id).unwrap().position;
+        assert_eq!(pin.as_view().output::<Slot>(id).unwrap(), Some(rank));
         rank
     })
 }

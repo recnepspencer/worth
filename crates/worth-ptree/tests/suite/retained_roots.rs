@@ -47,7 +47,10 @@ fn a_four_page_cache_serves_two_thousand_retained_versions_without_holding_their
     }
     let mut delta = Vec::new();
     pins[1_998]
-        .diff(&tree, |key, _, _| delta.push(*key))
+        .diff(&tree, |key, _, _| {
+            delta.push(*key);
+            Ok(())
+        })
         .unwrap();
     assert_eq!(delta, [2_000]);
 }

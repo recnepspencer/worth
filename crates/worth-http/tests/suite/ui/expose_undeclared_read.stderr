@@ -1,0 +1,5 @@
+error: undeclared read `Unknown`; add it to declare: [...] before exposing it
+ --> tests/suite/ui/expose_undeclared_read.rs:9:14
+  |
+9 |         read Unknown => "items",
+  |              ^^^^^^^

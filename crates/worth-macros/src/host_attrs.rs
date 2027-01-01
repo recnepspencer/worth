@@ -1,8 +1,8 @@
 //! Fn-attached pure host attributes:
 //! - `#[worth_query_host::action(...)]`
 //! - `#[worth_query_host::transition]`
-//! - `#[worth_query_host::producer(...)]`
-//! - `#[worth_query_host::recipe(...)]`
+//! - `#[worth_query_host::settle(...)]`
+//! - `#[worth_query_host::question(...)]`
 //! - `#[worth_query_host::approval_case(...)]`
 //! - `#[worth_query_host::admit(for = AnswerEntity)]`
 
@@ -50,7 +50,10 @@ fn strip_ref(ty: &Type) -> &Type {
     }
 }
 
-fn extract_generic_args<'a>(ty: &'a Type, expected_ident: &str) -> Option<Vec<&'a Type>> {
+pub(crate) fn extract_generic_args<'a>(
+    ty: &'a Type,
+    expected_ident: &str,
+) -> Option<Vec<&'a Type>> {
     let Type::Path(path) = ty else {
         return None;
     };
@@ -112,12 +115,12 @@ fn infer_subject(ty: &Type) -> Result<Type> {
 }
 
 fn infer_confined_program(arg_ty: &Type) -> Result<Type> {
-    extract_generic_args(strip_ref(arg_ty), "Confined")
+    extract_generic_args(strip_ref(arg_ty), "Reads")
         .and_then(|args| args.first().copied().cloned())
         .ok_or_else(|| {
             Error::new(
                 arg_ty.span(),
-                "first parameter must be `&Confined<'_, Program, ThisType>`",
+                "first parameter must be `&Reads<'_, Program, ThisType>`",
             )
         })
 }
@@ -129,7 +132,7 @@ fn is_generic_param(func: &ItemFn, ty: &Type) -> bool {
         .any(|tp| matches!(ty, Type::Path(p) if p.path.is_ident(&tp.ident)))
 }
 
-/// `#[worth_query_host::producer(name = "...", reads(...), ...)]`
+/// `#[worth_query_host::settle(name = "...", reads(...), ...)]`
 pub(crate) fn producer(
     attr: proc_macro::TokenStream,
     item: proc_macro::TokenStream,
@@ -217,7 +220,7 @@ pub(crate) fn producer(
     })
 }
 
-/// `#[worth_query_host::recipe(name = "...", reads(...), ...)]`
+/// `#[worth_query_host::question(name = "...", ...)]`
 pub(crate) fn recipe(
     attr: proc_macro::TokenStream,
     item: proc_macro::TokenStream,
@@ -236,7 +239,7 @@ pub(crate) fn recipe(
     let [confined_ty, question_arg] = args.as_slice() else {
         return Err(Error::new(
             fn_ident.span(),
-            "a recipe fn takes `(r: &Confined<'_, Program, ThisRecipe>, question: &Q)`",
+            "a recipe fn takes `(r: &Reads<'_, Program, ThisRecipe>, question: &Q)`",
         ));
     };
     let question_ty = strip_ref(question_arg).clone();
@@ -317,7 +320,7 @@ pub(crate) fn approval_case(
     let [confined_ty, subject_arg, action_arg] = args.as_slice() else {
         return Err(Error::new(
             fn_ident.span(),
-            "an approval_case fn takes `(r: &Confined<'_, Program, Case>, subject: EntityRef<Subject>, input: &Action)`",
+            "an approval_case fn takes `(r: &Reads<'_, Program, Case>, subject: EntityRef<Subject>, input: &Action)`",
         ));
     };
     let subject_ty = infer_subject(subject_arg)?;

@@ -56,7 +56,7 @@ impl HttpAuthenticator for Fresh {
 fn fresh_bank() -> Test<(World, Fresh)> {
     let mut w = open()?;
     let mut routes = WorthHttpRouter::<Bank>::new();
-    routes.paced_query::<Board, Json>("/board", Pace::immediate())?;
+    routes.paced_query::<Board>("/board", Pace::immediate())?;
     let fresh = Fresh(Arc::new(Mutex::new(Timestamp::from_unix_micros(START))));
     fresh.refresh(w.home.clock()?)?;
     w.server = WorthHttpServer::new(w.home.clone(), routes, fresh.clone(), HttpLimits::default())?;

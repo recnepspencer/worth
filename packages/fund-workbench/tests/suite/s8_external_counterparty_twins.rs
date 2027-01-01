@@ -5,25 +5,22 @@ use super::{
 use fund_workbench::*;
 use std::time::Duration;
 use worth_jobs::Error as JobError;
-use worth_query_decl::{Ability, BoundedVec, EntityId, EntityRef, Rights, SpatialBox, Timestamp};
-use worth_query_host::{
-    Accepted, DisplayChange, DisplayFrame, DisplayFrames, Grant, GrantTarget, QueryOptions, Run,
-    SnapshotRead, Standing,
-};
-use worth_query_host::{Disclosed, Reduced};
+use worth_query_decl::{EntityId, EntityRef, SpatialBox, Timestamp};
+use worth_query_host::{Accepted, DisplayChange, DisplayFrame, DisplayFrames, Standing};
+use worth_query_host::{Disclosed, Whole};
 use worth_query_ops::encode_column;
-use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
+use worth_query_ops::{CancellationSource, ReadHeadOpsExt};
 
 /// Compare WORTH encodings and the actual ledger returned to the caller.
 /// Include a disclosed position so an empty result cannot pass as privacy.
 pub(super) fn observations(s: &User, m: &Market, leaf: EntityRef<Desk>) -> Result<Vec<u8>> {
     let pin = s.pin()?;
     let nav = pin.reduction::<DeskNav>(m.desk)?;
-    assert!(matches!(nav, Reduced::Undisclosed));
+    assert!(matches!(nav, Whole::Undisclosed));
     let (fold, work) = pin
         .compute_job(budget(), CancellationSource::new().token())?
         .run(|j| j.fold::<LookThroughExposure>(leaf))?;
-    assert!(matches!(fold, Reduced::Undisclosed));
+    assert!(matches!(fold, Whole::Undisclosed));
     let mut bytes = encode_column(&nav)?.into_vec();
     bytes.extend(encode_column(&fold)?.as_bytes());
     for n in [
@@ -33,7 +30,7 @@ pub(super) fn observations(s: &User, m: &Market, leaf: EntityRef<Desk>) -> Resul
     ] {
         bytes.extend(n.to_le_bytes());
     }
-    let visible = pin.query_with(Positions, QueryOptions::All)?.into_rows();
+    let visible = pin.query_all(Positions)?.into_rows();
     assert_eq!(visible.len(), 1);
     for row in visible {
         let id = row.id()?;
@@ -80,15 +77,11 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     let leaf = desk.pin()?.row(m.desk)?.desk;
     let public = order(&desk, m.buyer, 1, 150)?;
     let book = EntityRef::new(
-        desk.act(Run::fresh(OpenFund {
-            ops: BoundedVec::new(vec![OpenFundOp::CreateBook {
-                desk: m.buyer,
-                limit_cents: 5000,
-                watch: SpatialBox::new([0., 90.], [30., 110.])?,
-            }])?,
-        }))?
-        .executed()?
-        .0
+        desk.batch(worth_query_host::batch![Book::insert(NewBook {
+            desk: m.buyer,
+            limit_cents: 5000,
+            watch: SpatialBox::new([0., 90.], [30., 110.])?,
+        })])?
         .into_iter()
         .next()
         .ok_or("missing book")?,
@@ -102,20 +95,13 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     let public_model = scenario(&desk, &agency, 1000, 10)?;
     // Establish every public identity before the private histories diverge.
     let partner = EntityRef::<LimitedPartner>::new(
-        desk.act(Run::fresh(OpenFund {
-            ops: BoundedVec::new(vec![
-                OpenFundOp::SetDeskAlpha {
-                    desk: leaf,
-                    alpha_cents: if alternate { -9500 } else { 350 },
-                },
-                OpenFundOp::AddLp {
-                    fund: m.fund,
-                    management_fee_bps: if alternate { 175 } else { 30 },
-                },
-            ])?,
-        }))?
-        .executed()?
-        .0
+        desk.batch(worth_query_host::batch![
+            Desk::edit(leaf).alpha_cents(if alternate { -9500 } else { 350 }),
+            LimitedPartner::insert(NewLimitedPartner {
+                fund: m.fund,
+                management_fee_bps: if alternate { 175 } else { 30 },
+            }),
+        ])?
         .into_iter()
         .next()
         .ok_or("missing partner")?,
@@ -123,23 +109,14 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     let amount = if alternate { 8600 } else { -400 };
     let private = order(&desk, m.desk, 5, amount)?;
     let hidden = quote(&desk, &m)?;
-    desk.act(Run::fresh(Allocate {
-        ops: BoundedVec::new(vec![
-            AllocateOp::SetQuoteSpread {
-                quote: hidden,
-                spread: if alternate { 250 } else { 25 },
-            },
-            AllocateOp::SetQuoteExpiry {
-                quote: hidden,
-                expires_at: Timestamp::from_unix_micros(if alternate {
-                    4_000_000
-                } else {
-                    2_000_000
-                }),
-            },
-        ])?,
-    }))?
-    .executed()?;
+    desk.batch(worth_query_host::batch![
+        DealerQuote::edit(hidden).spread(if alternate { 250 } else { 25 }),
+        DealerQuote::edit(hidden).expires_at(Timestamp::from_unix_micros(if alternate {
+            4_000_000
+        } else {
+            2_000_000
+        })),
+    ])?;
     let mut c = Custody::open(&home, &mut None)?;
     let (run, id, frame) = c.dispatch(
         &desk,
@@ -173,14 +150,17 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     let mut screens = Vec::new();
     for name in ["external prime broker", "external risk vendor"] {
         let viewer = counterparty(&home, name, &m)?;
-        home.govern(|tx| {
-            tx.grant(&Grant::allow(
-                worth_query_host::grant_named(name.as_bytes()),
-                viewer.principal(),
-                Rights::of(&[Ability::Read]),
-                GrantTarget::Entity(public_model.id()),
-            ))
-        })?;
+        #[worth_query_decl::role(name = "fund.viewer", model(Read))]
+        struct Viewer {
+            model: EntityRef<Scenario>,
+        }
+        home.enroll(
+            name,
+            Viewer {
+                model: public_model,
+            },
+        )?;
+
         let pin = viewer.pin()?;
         assert_eq!(pin.view(leaf)?.alpha_cents, Disclosed::Withheld);
         assert_eq!(pin.view(partner)?.management_fee_bps, Disclosed::Withheld);
@@ -212,13 +192,9 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     }
     // A broad branch notice may trigger a new offer. No private delta
     // or earlier private deadline may accompany it.
-    desk.act(Run::fresh(Allocate {
-        ops: BoundedVec::new(vec![AllocateOp::SetQuoteSpread {
-            quote: hidden,
-            spread: if alternate { 300 } else { 15 },
-        }])?,
-    }))?
-    .executed()?;
+    desk.batch(worth_query_host::batch![
+        DealerQuote::edit(hidden).spread(if alternate { 300 } else { 15 })
+    ])?;
     for (screen, out) in screens.iter_mut().zip(&mut transcripts) {
         sample(screen, visible, out)?;
         assert_eq!(
@@ -253,20 +229,13 @@ fn public_birth(name: &str, alpha: i64, fee: u32) -> Result<(EntityId, [EntityId
     let m = market(&desk)?;
     let leaf = desk.pin()?.row(m.desk)?.desk;
     let partner = EntityRef::<LimitedPartner>::new(
-        desk.act(Run::fresh(OpenFund {
-            ops: BoundedVec::new(vec![
-                OpenFundOp::SetDeskAlpha {
-                    desk: leaf,
-                    alpha_cents: alpha,
-                },
-                OpenFundOp::AddLp {
-                    fund: m.fund,
-                    management_fee_bps: fee,
-                },
-            ])?,
-        }))?
-        .executed()?
-        .0
+        desk.batch(worth_query_host::batch![
+            Desk::edit(leaf).alpha_cents(alpha),
+            LimitedPartner::insert(NewLimitedPartner {
+                fund: m.fund,
+                management_fee_bps: fee,
+            }),
+        ])?
         .into_iter()
         .next()
         .ok_or("missing partner")?,
@@ -277,7 +246,7 @@ fn public_birth(name: &str, alpha: i64, fee: u32) -> Result<(EntityId, [EntityId
         assert_eq!(p.view(leaf)?.alpha_cents, Disclosed::Withheld);
         assert_eq!(p.view(partner)?.management_fee_bps, Disclosed::Withheld);
         assert_eq!(p.row(trade)?.value_cents, 150);
-        let positions = p.query_with(Positions, QueryOptions::All)?.into_rows();
+        let positions = p.query_all(Positions)?.into_rows();
         let [row] = positions.as_slice() else {
             return Err("expected one agency position".into());
         };

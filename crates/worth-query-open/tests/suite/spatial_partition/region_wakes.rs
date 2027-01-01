@@ -5,8 +5,8 @@ use super::super::fixture::{grant, EDITED_ELSEWHERE};
 use super::*;
 use crate::suite::one_job::{runs, SaveOnce};
 use worth_query_decl::Ability;
-use worth_query_host::{GrantTarget, SnapshotRead};
-use worth_query_ops::OpsCommittedExt;
+use worth_query_host::GrantTarget;
+
 use worth_query_ops::ProducerStats;
 
 #[derive(WorthEntity)]
@@ -49,8 +49,7 @@ pub struct Sign;
 #[worth(name = "yard.height")]
 pub struct Height(u64);
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "yard.report", question = Height, probes(Crates), output = u64, reads(Crate::SITE), memo = none)]
+#[worth_query_decl::question(name = "yard.report", question = Height, probes(Crates), output = u64,)]
 pub struct Survey;
 
 #[derive(Clone, Default)]
@@ -87,11 +86,12 @@ pub enum YardOp {
     ProbeCratesAndHook = 6,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.yard_out",version=1,life=owner)]
 pub struct YardOut {
-    pub sites: Vec<EntityRef<Site>>,
-    pub crates: Vec<EntityRef<Crate>>,
-    pub windows: Vec<EntityRef<Window>>,
+    pub sites: worth_query_decl::BoundedVec<EntityRef<Site>, 4096>,
+    pub crates: worth_query_decl::BoundedVec<EntityRef<Crate>, 4096>,
+    pub windows: worth_query_decl::BoundedVec<EntityRef<Window>, 4096>,
 }
 
 pub type Move = MoveAction;
@@ -117,20 +117,21 @@ pub fn move_action(
                     floor: 1,
                     area,
                 })?;
-                out.sites.push(site);
-                out.crates.push(moved);
+                out.sites.try_push(site)?;
+                out.crates.try_push(moved)?;
                 for n in 0..windows {
-                    out.windows.push(d.insert(Window {
+                    out.windows.try_push(d.insert(Window {
                         start: n * 10,
                         site,
-                    })?);
+                    })?)?;
                 }
             }
             YardOp::SetCrateArea { item, area } => {
                 d.set(item, Crate::AREA, area)?;
             }
             YardOp::InsertCrate { site, floor, area } => {
-                out.crates.push(d.insert(Crate { site, floor, area })?);
+                out.crates
+                    .try_push(d.insert(Crate { site, floor, area })?)?;
             }
             YardOp::SetWindowStart { window, start } => {
                 d.set(window, Window::START, start)?;
@@ -140,12 +141,12 @@ pub fn move_action(
                     .in_scope(worth_query_decl::ScopeKey::__from_raw_storage(scope))
                     .insert(Site { name })?;
                 let area = crate_at(low.to_f64());
-                out.sites.push(site);
-                out.crates.push(d.insert(Crate {
+                out.sites.try_push(site)?;
+                out.crates.try_push(d.insert(Crate {
                     site,
                     floor: 1,
                     area,
-                })?);
+                })?)?;
             }
             YardOp::ProbeCratesAndHook => {
                 let query = (1_u64, crate_at(0.));
@@ -224,12 +225,10 @@ fn taken(ran: &Ran) -> (Vec<u64>, Vec<u64>) {
 }
 
 fn act(s: &Session<Yard>, ops: Vec<YardOp>) -> YardOut {
-    s.act(Run::fresh(Move {
+    s.act(Move {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
 }
 
 type Placed = (EntityRef<Site>, EntityRef<Crate>, Vec<EntityRef<Window>>);
@@ -243,7 +242,11 @@ fn furnished(s: &Session<Yard>, windows: u64, low: f64) -> Placed {
             low: worth_query_decl::CanonicalF64::from_f64(low).unwrap(),
         }],
     );
-    (out.sites[0], out.crates[0], out.windows)
+    (
+        out.sites[0],
+        out.crates[0],
+        out.windows.into_iter().collect(),
+    )
 }
 
 fn stats(home: &Home<Yard>) -> ProducerStats {
@@ -335,8 +338,8 @@ fn a_dropped_preview_leaves_the_runs_and_outputs_of_a_home_that_never_made_one()
         if previewed {
             // One window reads another range and the crate reaches it.
             let staged = s
-                .with_run(
-                    Run::fresh(Move {
+                .prepare_preview(
+                    &s.plan(Move {
                         ops: worth_query_decl::BoundedVec::new(vec![
                             YardOp::SetWindowStart {
                                 window: windows[3],
@@ -348,7 +351,9 @@ fn a_dropped_preview_leaves_the_runs_and_outputs_of_a_home_that_never_made_one()
                             },
                         ])
                         .unwrap(),
-                    }),
+                    })
+                    .unwrap(),
+                    None,
                     |_, _| Ok(()),
                 )
                 .unwrap();
@@ -471,10 +476,13 @@ fn unseen(low: f64) -> Vec<(usize, u64, u64, ProducerStats, Vec<usize>, String)>
             }));
         }
         let (_, commit) = reader
-            .act(Run::fresh(Move {
-                ops: worth_query_decl::BoundedVec::new(vec![YardOp::ProbeCratesAndHook]).unwrap(),
-            }))
-            .and_then(Acted::executed)
+            .observe_publication(|session| {
+                session.act(Move {
+                    ops: worth_query_decl::BoundedVec::new(vec![YardOp::ProbeCratesAndHook])
+                        .unwrap(),
+                })
+            })
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         *hooks.on_probe.lock().unwrap() = None;
         let answers = answers.lock().unwrap().clone();

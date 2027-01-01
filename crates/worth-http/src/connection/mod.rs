@@ -347,6 +347,7 @@ impl ParkedConn {
                 let action = Action {
                     path,
                     input,
+                    credential: None,
                     key: Some(key),
                     expected: expected.map(crate::ExpectedHead::into_cursor),
                 };
@@ -373,7 +374,7 @@ impl ParkedConn {
         self.peer = Some(server.router.subscribe(
             server.open_session(&server.standing(caller)?)?,
             &path,
-            &params,
+            params,
             reactor,
         )?);
         self.text = text;

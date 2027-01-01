@@ -8,8 +8,7 @@ use worth_query_ops::OpsSessionBranchesExt;
 use worth_query_decl::lowering::RefOrigin;
 use worth_query_decl::{Ability, BranchProtection, EntityRef, ScopeKey};
 use worth_query_host::{
-    Acted, BranchId, Error, GrantTarget, Home, Receipt, RefTransaction, Run, Session, SnapshotRead,
-    Stamp, MAIN,
+    BranchId, Error, GrantTarget, Home, Receipt, RefTransaction, Session, Stamp, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use RefOrigin::{BranchHead, LandedCommit};
@@ -48,12 +47,10 @@ fn publisher(home: &Home<Cad>) -> Session<Cad> {
 
 fn edit(session: &Session<Cad>, ops: Vec<CadOp>) -> CadResult {
     session
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps { ops },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
 }
 
 fn insert_zero(session: &Session<Cad>, name: &str) -> EntityRef<Part> {

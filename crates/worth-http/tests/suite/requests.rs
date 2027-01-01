@@ -69,7 +69,7 @@ fn refused_heads_consume_no_body_or_pipelined_bytes() -> Test {
 }
 
 #[test]
-fn keyed_deposits_bind_request_and_transactional_disclosed_validator() -> Test {
+fn keyed_deposits_report_replay_and_bind_request_and_disclosed_validator() -> Test {
     let world = open()?;
     let mut r = world.server.reactor()?;
     let id = r.connect(None)?;
@@ -85,16 +85,16 @@ fn keyed_deposits_bind_request_and_transactional_disclosed_validator() -> Test {
             "POST",
             "/deposit",
             &format!("Idempotency-Key: {key}\r\nIf-Match: {tag}\r\n"),
-            n,
+            &format!(r#"{{"amount":{n}}}"#),
         )
     };
     let reply = String::from_utf8(step(&mut r, id, &post("a", "5"))?)?;
     assert!(
-        reply.ends_with(r#"{"outcome":"Executed","result":55}"#),
+        reply.ends_with(r#"{"outcome":"Executed","result":null}"#),
         "{reply}"
     );
     let replay = String::from_utf8(step(&mut r, id, &post("a", "5"))?)?;
-    assert!(replay.ends_with(r#"{"committed":true,"outcome":"Replayed","route":"/deposit"}"#));
+    assert_eq!(replay, reply);
     let conflict = String::from_utf8(step(&mut r, id, &post("a", "6"))?)?;
     assert!(conflict.starts_with("HTTP/1.1 409 ") && conflict.contains("KEY_CONFLICT"));
     let id = r.connect(None)?;
@@ -102,6 +102,33 @@ fn keyed_deposits_bind_request_and_transactional_disclosed_validator() -> Test {
     let id = r.connect(None)?;
     let after = String::from_utf8(step(&mut r, id, &get)?)?;
     assert!(!after.contains(tag) && after.contains("\"balance\":55"));
+    let alternate = request(
+        "POST",
+        "/credit",
+        &format!("Idempotency-Key: a\r\nIf-Match: {tag}\r\n"),
+        r#"{"amount":5}"#,
+    );
+    let conflict = String::from_utf8(step(&mut r, id, &alternate)?)?;
+    assert!(
+        conflict.starts_with("HTTP/1.1 409 ") && conflict.contains("KEY_CONFLICT"),
+        "{conflict}"
+    );
+    let id = r.connect(None)?;
+    let current = after
+        .lines()
+        .find_map(|line| line.strip_prefix("ETag: "))
+        .ok_or("no new validator")?;
+    let changed = request(
+        "POST",
+        "/deposit",
+        &format!("Idempotency-Key: a\r\nIf-Match: {current}\r\n"),
+        r#"{"amount":5}"#,
+    );
+    let conflict = String::from_utf8(step(&mut r, id, &changed)?)?;
+    assert!(
+        conflict.starts_with("HTTP/1.1 409 ") && conflict.contains("KEY_CONFLICT"),
+        "{conflict}"
+    );
     Ok(())
 }
 
@@ -113,10 +140,10 @@ fn chunk_boundaries_and_keep_alive_do_not_splice_requests() -> Test {
     let head =
         format!("POST /deposit HTTP/1.1\r\nHost: bank\r\n{AUTH}Transfer-Encoding: chunked\r\n\r\n");
     let mut out = Vec::new();
-    for b in format!("{head}1\r\n1\r\n1\r\n5\r\n0\r\n\r\n").bytes() {
+    for b in format!("{head}b\r\n{{\"amount\":1\r\n2\r\n5}}\r\n0\r\n\r\n").bytes() {
         out.extend(step(&mut r, id, &[b])?);
     }
-    assert!(String::from_utf8(out)?.contains("\"result\":65"));
+    assert!(String::from_utf8(out)?.contains("\"result\":null"));
     let got = step(&mut r, id, &request("GET", "/board", "", ""))?;
     assert!(String::from_utf8(got)?.contains("\"balance\":65"));
     let mut out = Vec::new();
@@ -139,7 +166,12 @@ fn in_flight_retries_and_shutdown_never_fence_the_admitted_writer() -> Test {
             .lock()
             .is_ok_and(|rx| rx.recv_timeout(Duration::from_secs(15)).is_ok()));
     })?;
-    let post = request("POST", "/deposit", "Idempotency-Key: shared\r\n", "3");
+    let post = request(
+        "POST",
+        "/deposit",
+        "Idempotency-Key: shared\r\n",
+        r#"{"amount":3}"#,
+    );
     std::thread::scope(|scope| -> Test {
         let worker = scope.spawn(|| -> Result<Vec<u8>, Error> {
             let mut r = world.server.reactor()?;
@@ -164,7 +196,7 @@ fn in_flight_retries_and_shutdown_never_fence_the_admitted_writer() -> Test {
         assert!(matches!(r.connect(None), Err(Error::Draining)));
         release.send(())?;
         let reply = String::from_utf8(worker.join().map_err(|_| "worker failed")??)?;
-        assert!(reply.contains("Connection: close") && reply.contains("\"result\":53"));
+        assert!(reply.contains("Connection: close") && reply.contains("\"result\":null"));
         Ok(())
     })?;
     assert_eq!(
@@ -184,7 +216,7 @@ fn a_refused_deposit_returns_only_the_declared_rule_tag() -> Test {
         "POST",
         "/deposit",
         "Idempotency-Key: overdraft-check\r\n",
-        "-51",
+        r#"{"amount":-51}"#,
     );
     let response = String::from_utf8(step(&mut reactor, id, &action)?)?;
     assert!(response.starts_with("HTTP/1.1 409 "), "{response}");
@@ -206,12 +238,10 @@ fn a_refused_deposit_returns_only_the_declared_rule_tag() -> Test {
 fn signed_pages_return_each_of_250_accounts_once() -> Test {
     let world = open()?;
     let teller = world.home.session(world.teller)?;
-    teller
-        .act(worth_query_host::Run::fresh(BulkAccounts {
-            start: 51,
-            end: 300,
-        }))?
-        .executed()?;
+    teller.act(BulkAccounts {
+        start: 51,
+        end: 300,
+    })?;
     let mut reactor = world.server.reactor()?;
     let mut get = |path: &str| -> Test<String> {
         let id = reactor.connect(None)?;
@@ -268,5 +298,80 @@ fn signed_pages_return_each_of_250_accounts_once() -> Test {
     for invalid in ["cursor=!", "limit=0", "limit=17&limit=1", "limit=999999"] {
         assert!(get(&format!("/board?{invalid}"))?.starts_with("HTTP/1.1 400 "));
     }
+    Ok(())
+}
+
+#[test]
+fn identical_page_rows_with_a_new_continuation_have_distinct_validators() -> Test {
+    let world = open()?;
+    let mut reactor = world.server.reactor()?;
+    let mut get = || -> Test<(String, serde_json::Value)> {
+        let id = reactor.connect(None)?;
+        let reply = String::from_utf8(step(
+            &mut reactor,
+            id,
+            &request("GET", "/board?limit=1", "", ""),
+        )?)?;
+        let tag = reply
+            .lines()
+            .find_map(|s| s.strip_prefix("ETag: "))
+            .ok_or("missing ETag")?;
+        Ok((
+            tag.to_owned(),
+            serde_json::from_str(reply.split_once("\r\n\r\n").ok_or("missing page")?.1)?,
+        ))
+    };
+    let (first, before) = get()?;
+    world
+        .home
+        .session(world.teller)?
+        .act(BulkAccounts { start: 50, end: 51 })?;
+    let (second, after) = get()?;
+    assert_eq!(
+        before.get("rows").ok_or("missing rows")?,
+        after.get("rows").ok_or("missing rows")?
+    );
+    assert_ne!(
+        before.get("next_cursor").ok_or("missing cursor")?,
+        after.get("next_cursor").ok_or("missing cursor")?
+    );
+    assert_ne!(first, second);
+    Ok(())
+}
+
+#[test]
+fn a_window_validator_survives_hidden_writes_but_cannot_cross_audiences_or_windows() -> Test {
+    let w = open()?;
+    let staff = w.home.session(w.teller)?;
+    create(&staff, MAIN_SCOPE, 60)?;
+    let send = |method, path, credential: &str, headers: &str, body: &str| -> Test<String> {
+        let mut r = w.server.reactor()?;
+        let id = r.connect(None)?;
+        let bytes = String::from_utf8(request(method, path, headers, body))?
+            .replace("Bearer verified", &format!("Bearer {credential}"));
+        Ok(String::from_utf8(step(&mut r, id, bytes.as_bytes())?)?)
+    };
+    let window = "/board?limit=1";
+    let before = send("GET", window, "verified", "", "")?;
+    let tag = before
+        .lines()
+        .find_map(|s| s.strip_prefix("ETag: "))
+        .ok_or("window validator")?;
+    assert!(before.contains(r#""next_cursor":""#));
+    create(&staff, HIDDEN, 444)?;
+    assert_eq!(before, send("GET", window, "verified", "", "")?);
+    let header = format!("If-Match: {tag}\r\n");
+    assert!(send("GET", "/board", "verified", &header, "")?.starts_with("HTTP/1.1 412 "));
+    for credential in ["staff", "auditing"] {
+        assert!(
+            send("POST", "/deposit", credential, &header, r#"{"amount":1}"#)?
+                .starts_with("HTTP/1.1 412 ")
+        );
+    }
+    let credited = send("POST", "/deposit", "verified", &header, r#"{"amount":1}"#)?;
+    assert!(
+        credited.ends_with(r#"{"outcome":"Executed","result":null}"#),
+        "{credited}"
+    );
     Ok(())
 }

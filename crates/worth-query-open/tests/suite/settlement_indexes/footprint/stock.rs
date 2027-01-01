@@ -1,13 +1,12 @@
 //! Rank zero publishes stock geometry at stage one. Every other rank's
 //! stage zero needs both that output and its materialized spatial posting.
-use worth_query_ops::OpsCommittedExt;
+
 mod admission;
 pub(super) mod cascade;
 mod reads;
 mod recovery;
 mod restart;
 use super::*;
-use worth_query_host::SnapshotRead;
 
 #[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::ProducerRefusal)]
 #[worth(name = "stock.unplaced")]
@@ -177,10 +176,10 @@ fn start(home: &Home<Shop>) -> (Session<Shop>, Vec<Id>, DerivedReport) {
         });
     }
     let (seeded, receipt) = s
-        .act(Run::fresh(Edit::ops(ops)))
-        .and_then(Acted::executed)
+        .observe_publication(|session| session.act(Edit::ops(ops)))
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
-    (s, seeded.bookings, receipt.derived())
+    (s, seeded.bookings.into_iter().collect(), receipt.derived())
 }
 
 fn observe(s: &Session<Shop>, ids: &[Id]) -> [i64; 3] {
@@ -212,11 +211,13 @@ pub(super) fn run(workers: usize, mixed: bool) -> (Snapshots, Vec<u8>) {
     assert!(log.peak.load(SeqCst) >= workers.min(2));
     if !mixed {
         let (_, receipt) = s
-            .act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
-                booking: ids[0],
-                start: 10,
-            })))
-            .and_then(Acted::executed)
+            .observe_publication(|session| {
+                session.act(Edit::one(TimetableOp::SetBookingStart {
+                    booking: ids[0],
+                    start: 10,
+                }))
+            })
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         record(&s, receipt.derived());
     }

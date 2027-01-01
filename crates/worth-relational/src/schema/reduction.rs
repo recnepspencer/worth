@@ -36,6 +36,7 @@ pub struct ReductionPlan {
     pub(crate) sources: Vec<SchemaAspectId>,
     pub(crate) keys: usize,
     pub(crate) order: usize,
+    pub(crate) reference_owner: Option<worth_id::TableId>,
     signed: bool,
     open: fn(Root, &mut Incoming<'_>) -> Result<Arc<dyn Index>, Error>,
 }
@@ -54,16 +55,25 @@ impl ReductionPlan {
             sources,
             keys,
             order,
+            reference_owner: None,
             signed: R::SIGNED.is_some(),
             fingerprint: R::Summary::FINGERPRINT.wire_tag(),
             open: Tree::<R>::open,
         }
     }
+    /// A reference groups rows across disclosure classes. Its target
+    /// does not confer permission to read the contributors.
+    #[must_use]
+    pub fn by_reference(mut self, owner: worth_id::TableId) -> Self {
+        self.reference_owner = Some(owner);
+        self
+    }
     pub(crate) fn prefix(&self) -> usize {
         1usize.saturating_add(self.keys).saturating_add(self.order)
     }
     pub(crate) fn signed_sources(&self) -> Result<&[SchemaAspectId], Error> {
-        if self.signed
+        if self.reference_owner.is_none()
+            && self.signed
             && (1..=4).contains(&self.keys)
             && self.order == 0
             && self.sources.len() == self.keys + 2
@@ -238,6 +248,12 @@ pub(crate) trait Index: Send + Sync {
     fn apply(&self, plan: &ReductionPlan, changes: Rows<'_>) -> Result<Arc<dyn Index>, Error>;
     fn staged(&self, changes: Vec<GroupEdit>) -> Result<Arc<dyn Index>, Error>;
     fn total(&self, group: &Group) -> Result<Total, Error>;
+    fn every_member(
+        &self,
+        owner: EntityId,
+        key: &[u8],
+        allow: &mut dyn FnMut(EntityId) -> Result<bool, Error>,
+    ) -> Result<bool, Error>;
     fn read(&self, owner: EntityId, key: &[u8]) -> Result<Vec<u8>, Error>;
     fn deadline(
         &self,
@@ -348,6 +364,19 @@ impl<R: ReductionSource> Index for Tree<R> {
         let pair = R::SIGNED.ok_or(Error::Schema("not a signed reduction"))?;
         let result = self.0.range_summary(range(*owner, key))?;
         pair(&result.value().0).ok_or(Error::AggregateOverflow)
+    }
+    fn every_member(
+        &self,
+        owner: EntityId,
+        key: &[u8],
+        allow: &mut dyn FnMut(EntityId) -> Result<bool, Error>,
+    ) -> Result<bool, Error> {
+        let mut allowed = Ok(true);
+        self.0.visit_while(range(owner, key), false, |member, _| {
+            allowed = allow(member.3);
+            matches!(allowed, Ok(true))
+        })?;
+        allowed
     }
     fn read(&self, owner: EntityId, key: &[u8]) -> Result<Vec<u8>, Error> {
         encode(&self.0.range_summary(range(owner, key))?.value().0)

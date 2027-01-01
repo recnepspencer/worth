@@ -6,7 +6,7 @@ mod signed;
 mod ties;
 
 use super::*;
-use worth_query_host::{Session, SnapshotRead, MAIN};
+use worth_query_host::{Session, MAIN};
 
 #[test]
 fn a_merged_unnamed_stud_keeps_its_note_across_a_probe_miss() {
@@ -178,11 +178,8 @@ fn setup_with_home(route: Route) -> (Home<Authored>, Landing) {
     if route == Route::Rekey {
         plans.push((3, text("")));
     }
-    let (out, _) = s
-        .act(Run::fresh(Annotate::one(AnnotateOp::SeedFrameMembers {
-            plans,
-        })))
-        .and_then(Acted::executed)
+    let out = s
+        .act(Annotate::one(AnnotateOp::SeedFrameMembers { plans }))
         .unwrap();
     let frame = out.frames[0];
     let first = out.members[0];
@@ -211,10 +208,9 @@ fn setup_with_home(route: Route) -> (Home<Authored>, Landing) {
         member: second,
         pegs: text("watch"),
     });
-    s.act(Run::fresh(Annotate {
+    s.act(Annotate {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
 
     (
@@ -241,7 +237,7 @@ fn merge(route: Route, block: bool) {
     let branches = s.branches();
     let draft = branches.create("annotated").unwrap();
     branches.switch(draft).unwrap();
-    s.act(Run::fresh(Annotate {
+    s.act(Annotate {
         ops: worth_query_decl::BoundedVec::new(vec![
             AnnotateOp::SetPlan {
                 member: first,
@@ -257,14 +253,13 @@ fn merge(route: Route, block: bool) {
             },
         ])
         .unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     let pin = s.pin().unwrap();
     let linked = pin.query(Studs).unwrap().rows()[1].id().unwrap();
     let name = pin.name_of(linked.id()).unwrap();
     assert_eq!(name.is_some(), route == Route::Rekey);
-    s.act(Run::fresh(Annotate::one(if block {
+    s.act(Annotate::one(if block {
         AnnotateOp::RelateAnchor {
             frame,
             stud: linked,
@@ -274,15 +269,13 @@ fn merge(route: Route, block: bool) {
             frame,
             stud: linked,
         }
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     branches.switch(MAIN).unwrap();
-    s.act(Run::fresh(Annotate::one(AnnotateOp::SetFrameRevision {
+    s.act(Annotate::one(AnnotateOp::SetFrameRevision {
         frame,
         revision: 1,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     assert_eq!(
         s.pin().unwrap().query(Studs).unwrap().rows().len(),
@@ -323,11 +316,10 @@ fn unnamed_rows_cannot_take_the_ids_of_withdrawn_birth_and_split_reservations() 
         ..
     } = setup(Route::Probe);
     let edit = |plan: &str| {
-        s.act(Run::fresh(Annotate::one(AnnotateOp::SetPlan {
+        s.act(Annotate::one(AnnotateOp::SetPlan {
             member: last,
             plan: text(plan),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     };
     edit("w:7=w0");
@@ -349,7 +341,7 @@ fn unnamed_rows_cannot_take_the_ids_of_withdrawn_birth_and_split_reservations() 
     seen.lock().unwrap().clear();
     // Reclaim all three retired IDs on the first hit. The miss withdraws
     // the whole set. On the final hit the same keys have no name plans.
-    s.act(Run::fresh(Annotate {
+    s.act(Annotate {
         ops: worth_query_decl::BoundedVec::new(vec![
             AnnotateOp::SetPlan {
                 member: first,
@@ -361,8 +353,7 @@ fn unnamed_rows_cannot_take_the_ids_of_withdrawn_birth_and_split_reservations() 
             },
         ])
         .unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     let mut probes = seen.lock().unwrap().clone();
     probes.dedup();

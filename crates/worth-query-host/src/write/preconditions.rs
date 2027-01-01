@@ -4,7 +4,7 @@
 use worth_authz::DisclosedOptional;
 use worth_id::{EntityId, Stamp};
 use worth_query_decl::lowering::{
-    Declares, Entity, FieldRef, FieldType, ProgramScope, Reads, WorthEntity,
+    Declares, Entity, FieldRef, FieldType, ProgramScope, WorthEntity,
 };
 use worth_query_decl::EntityRef;
 use worth_value::TypeFingerprint;
@@ -37,7 +37,7 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     }
 
     #[inline]
-    pub(crate) fn expect_field_inner<E: WorthEntity, T: FieldType, const I: u16>(
+    pub(crate) fn expect_field_inner<E: WorthEntity, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -45,7 +45,6 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     ) -> Result<(), Error>
     where
         P: Declares<Entity, E>,
-        A: Reads<E>,
     {
         const {
             assert!(

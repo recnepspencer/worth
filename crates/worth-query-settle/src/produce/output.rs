@@ -95,8 +95,9 @@ impl SettlementBindings {
                 .collect(),
             layouts: read,
             emitted,
-            naming: program.parts().naming,
-            schemes: (program.parts().naming.iter())
+            schemes: program
+                .naming_schemes()
+                .iter()
                 .map(|scheme| {
                     let lowered = crate::schema::lower_scheme(program, scheme)?;
                     Ok((scheme.name(), (lowered.id(), *scheme)))
@@ -126,7 +127,8 @@ impl SettlementBindings {
             producer: name,
             field: None,
         })
-        .with_version(decl.version());
+        .with_version(decl.version())
+        .with_refusal_text(registration.say);
         for (_, input) in linked {
             derived = derived.linked_input(input);
         }

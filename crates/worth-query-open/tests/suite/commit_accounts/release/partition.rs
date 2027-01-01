@@ -7,7 +7,7 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, ScopeKey,
     WorthEntity, WorthIndex,
 };
-use worth_query_host::{Acted, Grant, GrantTarget, Run, SnapshotRead};
+use worth_query_host::{Grant, GrantTarget};
 use worth_query_open::{RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -37,10 +37,11 @@ pub enum SearchOp {
     } = 2,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.search_out",version=1,life=owner)]
 pub struct SearchOut {
-    pub docs: Vec<worth_query_decl::EntityRef<Doc>>,
-    pub folders: Vec<worth_query_decl::EntityRef<Folder>>,
+    pub docs: worth_query_decl::BoundedVec<worth_query_decl::EntityRef<Doc>, 4096>,
+    pub folders: worth_query_decl::BoundedVec<worth_query_decl::EntityRef<Folder>, 4096>,
 }
 
 #[worth_query_host::action(name = "search.edit", writes(Doc, Folder, Filed))]
@@ -59,8 +60,8 @@ pub fn edit(
             let folder = w.insert(Folder {
                 label: text("denied"),
             })?;
-            out.docs.extend([a, b]);
-            out.folders.push(folder);
+            out.docs.try_extend([a, b])?;
+            out.folders.try_push(folder)?;
         }
         SearchOp::RelateFiled { doc, folder } => {
             w.relate::<Filed>(doc, folder)?;
@@ -100,13 +101,12 @@ fn a_newly_hidden_match_outside_the_limit_cannot_influence_the_returned_score() 
         EDITOR,
         GrantTarget::Scope(elsewhere),
     );
-    let (out, _) = editor
-        .act(Run::fresh(Edit {
+    let out = editor
+        .act(Edit {
             op: SearchOp::Seed {
                 scope: elsewhere.get(),
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let (a, b, folder) = (out.docs[0], out.docs[1], out.folders[0]);
     home.govern(|tx| {
@@ -129,10 +129,9 @@ fn a_newly_hidden_match_outside_the_limit_cannot_influence_the_returned_score() 
     let both = score();
     clock.arm(1, move || {
         editor
-            .act(Run::fresh(Edit {
+            .act(Edit {
                 op: SearchOp::RelateFiled { doc: b, folder },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
     });
     let raced = score();

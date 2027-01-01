@@ -10,9 +10,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use worth_query_ops::OpsLiveGroupExt;
 
-use worth_query_decl::lowering::WorthQuery;
+use worth_query_decl::lowering::PageSpec;
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{Frame, GroupDelta, LivePage, Pace, RowDelta, Session, SnapshotRead};
+use worth_query_host::{Frame, GroupDelta, LivePage, Pace, RowDelta, Session};
 
 use super::super::fixture::{text, SCOPE};
 use super::{
@@ -70,6 +70,7 @@ fn desk(editor: &Session<Desk>) -> Vec<EntityRef<Account>> {
             .collect(),
     )
     .accounts
+    .to_vec()
 }
 
 /// The model's `edit`: field `field` of row `row` set to `value`, or, for
@@ -132,7 +133,7 @@ fn ids(rows: &[EntityRef<Account>]) -> BTreeMap<EntityId, u64> {
 }
 
 /// A live page and the wakes its `on_dirty` delivered.
-fn watched<Q: WorthQuery>(live: LivePage<Desk, Q>) -> (LivePage<Desk, Q>, Arc<AtomicU64>) {
+fn watched<Q: PageSpec>(live: LivePage<Desk, Q>) -> (LivePage<Desk, Q>, Arc<AtomicU64>) {
     let wakes = Arc::new(AtomicU64::new(0));
     let woken = wakes.clone();
     (live.on_dirty(move || {
@@ -221,7 +222,8 @@ fn production_keeps_tied_rows_and_cursors_in_place_as_the_move_model_proves() {
         &editor,
         (0..6_u64).map(|i| account_op(10, i % 3, i + 1)).collect(),
     )
-    .accounts;
+    .accounts
+    .to_vec();
     rows.sort_by_key(|row| row.id());
     let id = ids(&rows);
     let mut live = viewer.live(OpenAccounts, Pace::immediate()).unwrap();
@@ -234,11 +236,7 @@ fn production_keeps_tied_rows_and_cursors_in_place_as_the_move_model_proves() {
         let pin = viewer.pin().unwrap();
         for page in [
             pin.query(FirstAccounts).unwrap(),
-            (pin.query_with(
-                FirstAccounts,
-                worth_query_host::QueryOptions::After(before.next().unwrap()),
-            ))
-            .unwrap(),
+            (pin.query_after(FirstAccounts, before.next().unwrap())).unwrap(),
         ] {
             told.push(page.rows().len() as u64);
             told.extend(page.rows().iter().map(|row| id[&row.entity()]));

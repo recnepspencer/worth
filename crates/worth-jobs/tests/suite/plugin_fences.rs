@@ -13,7 +13,7 @@ use worth_jobs::{
 };
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{Ability, PurposeId, Rights, Timestamp};
-use worth_query_host::{Grant, GrantTarget, SnapshotRead, MAIN};
+use worth_query_host::{Grant, GrantTarget, MAIN};
 use worth_query_open::ManualClock;
 use worth_sso::{WorkloadKind, WorkloadSpec};
 use worth_value::{Clock, MonotonicInstant};

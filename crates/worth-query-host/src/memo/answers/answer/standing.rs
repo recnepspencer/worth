@@ -1,12 +1,33 @@
 use super::{
     asking, column_of, corrupt, decode_evolved, encode_column, engine, inspect, Answer,
     CurrentStanding, Declares, DecodeBudget, Entity, EntityRef, Error, FamilyAnswer, Observation,
-    PinnedSnapshot, Producer, RawBytes, Standing, StandingVerdict, Work, WorthAnswer,
+    Producer, RawBytes, ReadHead, Standing, StandingVerdict, Work, WorthAnswer,
 };
 use worth_id::CommitId;
 use worth_query_decl::lowering::WorthProducer;
 
-impl<P> PinnedSnapshot<P> {
+/// The unique newest disclosed ask with a supplied value still standing.
+// v2-guard: plain-data
+pub struct StandingAnswer<A: WorthAnswer> {
+    pub row: EntityRef<A>,
+    pub value: A::Value,
+    pub asked_on: CommitId,
+}
+
+impl<P> ReadHead<P> {
+    /// A newer disclosed ask supersedes the previous one even while open.
+    /// Hidden asks do not participate in the choice.
+    pub fn current_answer<A: WorthAnswer>(
+        &self,
+        subject: EntityRef<A::Subject>,
+    ) -> Result<Option<StandingAnswer<A>>, Error>
+    where
+        P: Declares<Entity, A> + Declares<Producer, A::Question>,
+    {
+        self.recorded_current::<A>(subject)
+            .map(|(answer, _, _)| answer)
+    }
+
     /// Runs the declared question and everything it asks, on this pin alone.
     /// A kept answer never stands in for an observation the branch records.
     pub(crate) fn observe_question<A: WorthAnswer>(
@@ -77,6 +98,11 @@ impl<P> PinnedSnapshot<P> {
             let Some(found) = inspect(pinned, view, row.id(), work)? else {
                 return Ok(None);
             };
+            if found.verdict == StandingVerdict::Current
+                && let Some(end) = found.line.deadline()
+            {
+                view.observe_deadline(end)?;
+            }
             let value = worth_query_runtime::asking_value(&found.asking)
                 .map(|value| decode_evolved::<A::Value>(value.as_bytes(), DecodeBudget::STORED))
                 .transpose()?;
@@ -145,6 +171,93 @@ impl<P> PinnedSnapshot<P> {
                         worth_query_runtime::asking_into_family(found.asking),
                     )
                 }))
+        })
+    }
+}
+
+type Lookup<A> = (
+    Option<StandingAnswer<A>>,
+    worth_relational::RecordedReads,
+    Option<worth_value::Timestamp>,
+);
+
+fn current<A: WorthAnswer>(
+    pin: &super::super::Pinned,
+    subject: EntityRef<A::Subject>,
+    work: &Work,
+) -> Result<Lookup<A>, Error> {
+    use worth_relational::{ReadSession, RecordedRead};
+    let table = A::ENTITY.table();
+    let subject = subject.id();
+    pin.core.lowered.layout(table)?.admit_row_type::<A>()?;
+    pin.read(|view| {
+        let mut session = ReadSession::default();
+        let winner = view.latest_answer(subject, table, |row| {
+            let opened = super::disclosed_answer(pin, view, row)?;
+            Ok::<_, Error>(
+                opened.map(|value| (CommitId::from_bytes(value.line.evidence_stamp()), value)),
+            )
+        })?;
+        session.observe(RecordedRead::Witness {
+            subject,
+            table,
+            selected: winner.is_some(),
+        });
+        let reads = session.finish();
+        let Some((row, mut opened)) = winner else {
+            return Ok((None, reads, None));
+        };
+        if super::inspect_onward(pin, view, &mut opened.line, work)? != StandingVerdict::Current {
+            return Ok((None, reads, None));
+        }
+        let Some(raw) = worth_query_runtime::asking_value(&opened.asking) else {
+            return Ok((None, reads, None));
+        };
+        Ok((
+            Some(StandingAnswer {
+                row: EntityRef::new(row)?,
+                value: decode_evolved::<A::Value>(raw.as_bytes(), DecodeBudget::STORED)?,
+                asked_on: CommitId::from_bytes(opened.line.evidence_stamp()),
+            }),
+            reads,
+            opened.line.deadline(),
+        ))
+    })
+}
+
+impl<P> ReadHead<P> {
+    pub(crate) fn recorded_current<A: WorthAnswer>(
+        &self,
+        subject: EntityRef<A::Subject>,
+    ) -> Result<Lookup<A>, Error> {
+        let pin = self.pinned()?;
+        current::<A>(pin, subject, &pin.core.review_work())
+    }
+}
+
+impl<P, W> super::super::Reads<'_, P, W> {
+    /// The same lookup as on a pin, with the reverse prefix in the memo
+    /// even if no row qualified. A time-limited line must be checked afresh.
+    pub fn current_answer<A: WorthAnswer>(
+        &self,
+        subject: EntityRef<A::Subject>,
+    ) -> Result<Option<StandingAnswer<A>>, Error>
+    where
+        P: Declares<Entity, A> + Declares<Producer, A::Question>,
+    {
+        let inner = &self.inner;
+        inner.call.read(|| {
+            inner.admit(A::ROW_NAME)?;
+            let pin = inner.snapshot.pinned()?;
+            let result = current::<A>(pin, subject, inner.call.work);
+            let mut evidence = inner.call.evidence.borrow_mut();
+            let (answer, reads, deadline) = result.inspect_err(|_| evidence.incomplete = true)?;
+            if pin.records() && !evidence.incomplete {
+                evidence.session.include(&reads);
+                evidence.incomplete = deadline.is_some();
+                evidence.account(pin);
+            }
+            Ok(answer)
         })
     }
 }

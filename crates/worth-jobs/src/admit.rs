@@ -242,7 +242,7 @@ impl<P: JobProgram> Inner<P> {
                 _marker: std::marker::PhantomData,
             },
         )?;
-        let (fresh, committed) = acted.executed()?;
+        let (fresh, committed) = acted;
         Ok(fresh.then(|| committed.stamp()))
     }
 }

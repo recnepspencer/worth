@@ -14,8 +14,7 @@ use worth_query_decl::{
     RebacPolicy, RefMove, Scope, ScopeRows, Violation, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
-    Acted, Draft, Error, GrantTarget, Home, InstalledAction, RefusalKind, Run, Session,
-    SnapshotRead, MAIN,
+    Draft, Error, GrantTarget, Home, InstalledAction, RefusalKind, Session, MAIN,
 };
 use worth_query_ops::OpsSessionBranchesExt;
 
@@ -196,16 +195,13 @@ fn member(home: &Home<Reviews>, name: &str, abilities: &[Ability]) -> Session<Re
     home.session(who).unwrap()
 }
 
-fn act<A>(session: &Session<Reviews>, input: A) -> Result<A::Output, Error>
+fn act<A>(session: &Session<Reviews>, input: A) -> Result<A::Made, Error>
 where
     Reviews: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: InstalledAction<Reviews, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    session
-        .act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(answer, _)| answer)
+    session.act(input).map_err(worth_query_host::Error::from)
 }
 
 /// A document `session` submits, with a sensitive budget the author

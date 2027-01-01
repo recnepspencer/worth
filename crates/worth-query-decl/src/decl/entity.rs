@@ -170,6 +170,7 @@ pub struct EntityDecl {
     freeze: Option<FrozenWhen>,
     principal: bool,
     key: Option<(crate::decl::KeyDecl, bool)>,
+    pub(crate) lineage: Option<(&'static crate::naming::NamingSchemeDecl, bool)>,
 }
 
 impl EntityDecl {
@@ -226,6 +227,7 @@ impl EntityDecl {
             freeze: None,
             principal: false,
             key: None,
+            lineage: None,
         }
     }
 
@@ -237,6 +239,16 @@ impl EntityDecl {
 
     pub const fn deadline(&self) -> Option<(u16, &'static str)> {
         self.deadline
+    }
+
+    #[doc(hidden)]
+    pub const fn lineage(
+        mut self,
+        scheme: &'static crate::naming::NamingSchemeDecl,
+        native: bool,
+    ) -> Self {
+        self.lineage = Some((scheme, native));
+        self
     }
 
     pub const fn emitted(mut self, key: crate::decl::KeyDecl, owner_wide: bool) -> Self {
@@ -258,10 +270,7 @@ impl EntityDecl {
             matches!(S::ENTITY.scope(), RowScope::Branch),
             "answer subjects live on a branch"
         );
-        assert!(
-            question.reads_row(S::ROW_NAME),
-            "the question must declare its subject in reads(...)"
-        );
+        assert!(question.is_asked(), "answers require an installed question");
         self.answers = Some(question.name());
         self.witnessed()
     }
@@ -316,6 +325,14 @@ pub enum NoKey {}
 /// An entity table: rows with generational [`worth_id::EntityId`]s.
 // v2-guard: law-trait
 pub trait WorthEntity: WorthRow<Kind = ()> {
+    const EDITS: &'static [crate::decl::ActionDecl] = &[];
+    /// Fixed disclosure scope and optional key derived from authored fields.
+    fn placement_scope() -> Option<worth_id::ScopeKey> {
+        None
+    }
+    fn placement_key(&self) -> Result<Option<worth_value::RawBytes>, crate::Error> {
+        Ok(None)
+    }
     type Origin;
     type Profile: crate::field::Profile;
     /// Declared typed key for keyed insertion and [`EntityRef::keyed`](crate::EntityRef::keyed).
@@ -363,3 +380,17 @@ pub trait WorthOwned: WorthEntity {
 }
 
 mod properties;
+
+/// An insert accepts an authored row or its generated input. The host supplies
+/// the authenticated principal after decoding the action on each attempt.
+// v2-guard: law-trait
+pub trait InsertRow {
+    type Entity: WorthEntity;
+    fn into_row(self, actor: worth_id::EntityId) -> Result<Self::Entity, crate::Error>;
+}
+impl<E: WorthEntity> InsertRow for E {
+    type Entity = E;
+    fn into_row(self, _: worth_id::EntityId) -> Result<E, crate::Error> {
+        Ok(self)
+    }
+}

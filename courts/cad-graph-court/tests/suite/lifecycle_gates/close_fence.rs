@@ -40,7 +40,7 @@ fn a_closing_home_refuses_a_keyed_run_as_closed_rather_than_in_flight() {
     let (release, released) = mpsc::channel::<()>();
     let (home, item) = (world.home.clone(), world.item);
     let first = thread::spawn(move || {
-        home.run_with_key(run(), |tx| {
+        home.run_with_key(run(), |tx, _| {
             started.send(()).expect("signals");
             released.recv().expect("is released");
             tx.put(item, VALUE, vec![Value::Int(8)])
@@ -51,7 +51,7 @@ fn a_closing_home_refuses_a_keyed_run_as_closed_rather_than_in_flight() {
     assert!(matches!(world.home.close(), Err(Error::HoldersRemain(_))));
 
     let ran = AtomicBool::new(false);
-    let second = world.home.run_with_key(run(), |_| {
+    let second = world.home.run_with_key(run(), |_, _| {
         ran.store(true, Ordering::SeqCst);
         Ok(())
     });

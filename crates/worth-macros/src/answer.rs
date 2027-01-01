@@ -92,6 +92,7 @@ pub(crate) fn derive(
     argument(&proof, "EvidenceRef")?;
     let output = argument(&optional, "Option")?;
     let handle = constant(&subject);
+    let marker = quote::format_ident!("{}Field{}", ident, handle);
     let subject_name = persisted(&subject);
     let evidence_name = persisted(&asked);
     let table = worth_id::TableId::derive(name).get();
@@ -107,12 +108,12 @@ pub(crate) fn derive(
             fn typed<A: ::worth_query_decl::lowering::WorthAnswer>() {}
             typed::<#ident>();
         };
+        #[doc(hidden)] #[allow(non_camel_case_types)] pub struct #marker;
+        impl ::worth_query_decl::lowering::FieldMarker for #marker { const POSITION: u16=0; }
+        impl ::worth_query_decl::lowering::GroupField<0> for #ident {type Marker=#marker;type Value=#reference;type Key=#reference;}
         impl #ident {
-            #vis const #handle: ::worth_query_decl::lowering::FieldRef<Self, #reference, 0> =
+            #vis const #handle: ::worth_query_decl::lowering::FieldRef<Self, #reference,#marker> =
                 ::worth_query_decl::lowering::FieldRef::new(0);
-        }
-        impl ::worth_query_decl::lowering::ReadableTarget for #ident {
-            const TARGET_NAME: &'static str = #name;
         }
         impl ::worth_query_decl::lowering::WorthRow for #ident {
             type Kind = ();

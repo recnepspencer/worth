@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::{OpsSessionExt, PinnedSnapshotOpsExt};
+use worth_query_ops::{OpsSessionExt, ReadHeadOpsExt};
 
 #[test]
 fn backup_inspection_and_isolated_restore_preserve_129_released_tags() {
@@ -23,7 +23,7 @@ fn backup_inspection_and_isolated_restore_preserve_129_released_tags() {
                 run(&pin, |w| worth_query_ops::OpsHome::new(&home)
                     .memo_writer()
                     .persist_fold::<Mass>(w, root)),
-                Reduced::Complete(Grams(7))
+                Whole::Known(Grams(7))
             );
         }
         let receipt = worth_query_ops::OpsHome::new(&home)
@@ -62,7 +62,7 @@ fn backup_inspection_and_isolated_restore_preserve_129_released_tags() {
             tags += word.inherited.count_ones();
             assert_eq!(
                 run(&restored, |w| w.fold::<Mass>(root)),
-                Reduced::Complete(Grams(7))
+                Whole::Known(Grams(7))
             );
         }
         assert_eq!(tags, 129);
@@ -109,7 +109,7 @@ fn hidden_parts_and_lines_leave_the_reader_and_its_work_ledger_alone() {
         let before = reader.pin().unwrap();
         assert_eq!(
             run(&before, |w| shipping.poll(w.work())),
-            Frame::Reset(Reduced::Complete(Grams(13)))
+            Frame::Reset(Whole::Known(Grams(13)))
         );
         edit(
             &editor,
@@ -128,7 +128,7 @@ fn hidden_parts_and_lines_leave_the_reader_and_its_work_ledger_alone() {
             .compute_job(budget(100000, 10000000), stop.token())
             .unwrap();
         let (answer, ledger) = job.run(|j| j.fold::<Mass>(root)).unwrap();
-        assert_eq!(answer, Reduced::Complete(Grams(13)));
+        assert_eq!(answer, Whole::Known(Grams(13)));
         // Two nodes, one line and two evaluations, whatever is hidden.
         assert_eq!(ledger.work_units(), 5);
         let (withheld, spent) = job.run(|j| j.fold::<Shipping>(root)).unwrap();
@@ -136,21 +136,21 @@ fn hidden_parts_and_lines_leave_the_reader_and_its_work_ledger_alone() {
         assert_eq!(
             withheld,
             if hidden {
-                Reduced::Undisclosed
+                Whole::Undisclosed
             } else {
-                Reduced::Complete(Grams(13))
+                Whole::Known(Grams(13))
             }
         );
         assert_eq!(
             run(&pin, |w| shipping.poll(w.work())),
             if hidden {
-                Frame::Delta(Reduced::Undisclosed)
+                Frame::Delta(Whole::Undisclosed)
             } else {
                 Frame::Quiet
             }
         );
         // The editor sees every part, so omits none.
-        let full = Reduced::Complete(Grams(13 + 91 * count));
+        let full = Whole::Known(Grams(13 + 91 * count));
         assert_eq!(mass(&editor, root), full);
         worlds.push((ledger, spent));
     }
@@ -184,12 +184,12 @@ fn withheld_field_absorbs_upward_and_the_owner_still_sees_it() {
     };
     assert_eq!(
         seen(&editor),
-        Reduced::Complete(Word {
+        Whole::Known(Word {
             own: 3,
             inherited: 0
         })
     );
-    assert_eq!(seen(&reader), Reduced::Undisclosed);
+    assert_eq!(seen(&reader), Whole::Undisclosed);
 }
 
 #[test]
@@ -228,7 +228,7 @@ fn equal_child_answer_stops_the_wave_and_rewired_line_wakes_its_reader() {
         let pin = session.pin().unwrap();
         run(&pin, |w| watch.poll(w.work()))
     };
-    assert_eq!(poll(), Frame::Reset(Reduced::Complete(Grams(5))));
+    assert_eq!(poll(), Frame::Reset(Whole::Known(Grams(5))));
     let before = worth_query_ops::OpsHome::new(&home)
         .memo_stats()
         .unwrap()
@@ -263,7 +263,7 @@ fn equal_child_answer_stops_the_wave_and_rewired_line_wakes_its_reader() {
             to: spare,
         }],
     );
-    assert_eq!(poll(), Frame::Delta(Reduced::Complete(Grams(32))));
+    assert_eq!(poll(), Frame::Delta(Whole::Known(Grams(32))));
     // A stop is no answer, so the movement stays owed.
     edit(
         &session,
@@ -282,7 +282,7 @@ fn equal_child_answer_stops_the_wave_and_rewired_line_wakes_its_reader() {
     );
     assert_eq!(
         run(&pin, |w| watch.poll(w.work())),
-        Frame::Delta(Reduced::Complete(Grams(62)))
+        Frame::Delta(Whole::Known(Grams(62)))
     );
 }
 
@@ -329,7 +329,7 @@ fn merged_branches_refold_to_the_cold_answer_and_refuse_a_joint_cycle() {
             tare: 7,
         }],
     );
-    assert_eq!(mass(&session, root), Reduced::Complete(Grams(14)));
+    assert_eq!(mass(&session, root), Whole::Known(Grams(14)));
     let review = session
         .branches()
         .review(worth_query_host::ReviewTarget::Merge(side))
@@ -339,7 +339,7 @@ fn merged_branches_refold_to_the_cold_answer_and_refuse_a_joint_cycle() {
         .branches()
         .merge_branch(side, Some(review.digest().unwrap()), None)
         .unwrap();
-    assert_eq!(mass(&session, root), Reduced::Complete(Grams(24)));
+    assert_eq!(mass(&session, root), Whole::Known(Grams(24)));
     assert_eq!(
         session
             .pin()
@@ -367,13 +367,11 @@ fn merged_branches_refold_to_the_cold_answer_and_refuse_a_joint_cycle() {
     .items[0];
     session.branches().switch(MAIN).unwrap();
     let head = session.pin().unwrap().commit();
-    let cycle = session
-        .act(Run::fresh(Edit::ops([KitOp::RelateLine {
-            from: spare,
-            to: root,
-            quantity: 1,
-        }])))
-        .and_then(Acted::executed);
+    let cycle = session.act_ephemeral(Edit::ops([KitOp::RelateLine {
+        from: spare,
+        to: root,
+        quantity: 1,
+    }]));
     let Err(worth_query_runtime::ErrorInner::Relational(refused)) =
         cycle.as_ref().map_err(worth_query_runtime::error_inner)
     else {
@@ -439,5 +437,5 @@ fn merged_branches_refold_to_the_cold_answer_and_refuse_a_joint_cycle() {
         review.conflicts()
     );
     assert!(session.branches().merge_branch(joint, None, None).is_err());
-    assert_eq!(mass(&session, b), Reduced::Complete(Grams(2)));
+    assert_eq!(mass(&session, b), Whole::Known(Grams(2)));
 }

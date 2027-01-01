@@ -4,7 +4,7 @@
 //! the refusal lands nothing on the target.
 
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::{Acted, BranchId, CommitId, Error, Run, Session, MAIN};
+use worth_query_host::{BranchId, CommitId, Error, Session, MAIN};
 
 use super::fixture::{editor_home, principal, Cad, CadOp, CadOps, EditCad, Hole, Part, EDITOR};
 
@@ -14,14 +14,13 @@ fn plate_and_feature() -> (Session<Cad>, EntityRef<Part>, BranchId) {
     let (home, _) = editor_home();
     let rights = [EDITOR, &[Ability::Merge]].concat();
     let merger = home.session(principal(&home, "merger", &rights)).unwrap();
-    let (plate, _) = merger
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let plate = merger
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("plate"),
             x: 0,
             y: 0,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let feature = merger.branches().create("feature").unwrap();
     (merger, plate, feature)
@@ -36,17 +35,19 @@ fn drill(
     depth: i64,
 ) -> (EntityRef<Hole>, CommitId) {
     let (res, committed) = session
-        .act(Run::fresh(EditCad {
-            batch: CadOps {
-                ops: vec![CadOp::InsertHole {
-                    scope: None,
-                    part: plate,
-                    slot,
-                    depth,
-                }],
-            },
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(EditCad {
+                batch: CadOps {
+                    ops: vec![CadOp::InsertHole {
+                        scope: None,
+                        part: plate,
+                        slot,
+                        depth,
+                    }],
+                },
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     (res.holes[0], committed.commit().unwrap())
 }
@@ -101,12 +102,14 @@ fn a_revert_past_the_budget_refuses() {
     let (merger, plate, _) = plate_and_feature();
     let (hole, _) = drill(&merger, plate, 1, 60);
     let (_, shallower) = merger
-        .act(Run::fresh(crate::suite::fixture::EditCad {
-            batch: crate::suite::fixture::CadOps {
-                ops: vec![crate::suite::fixture::CadOp::SetHoleDepth { hole, depth: 30 }],
-            },
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(crate::suite::fixture::EditCad {
+                batch: crate::suite::fixture::CadOps {
+                    ops: vec![crate::suite::fixture::CadOp::SetHoleDepth { hole, depth: 30 }],
+                },
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     drill(&merger, plate, 2, 70);
     over_budget(

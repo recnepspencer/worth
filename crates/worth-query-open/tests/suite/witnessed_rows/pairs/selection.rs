@@ -1,6 +1,6 @@
 use super::*;
 use crate::suite::one_job::{runs, AskOnce};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[test]
 fn spatial_self_join_discloses_each_pair_once_with_fewer_projections() {

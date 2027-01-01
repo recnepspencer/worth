@@ -8,11 +8,10 @@
 //! branches nothing may fork from.
 
 use std::sync::Arc;
-use worth_query_host::SnapshotRead;
 
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Rights,
-    ScopeKey, SecretField, WorthAction, WorthBranch, WorthEntity, WorthProducer, WorthQuery,
+    ScopeKey, SecretField, WorthAction, WorthBranch, WorthEntity, WorthProducer,
 };
 use worth_query_host::{Draft, Error, HomeId, Occurrence, ScheduledAction, TickSpan};
 use worth_query_open::{HomeBuilder, HomeConfig, ManualClock};
@@ -57,12 +56,10 @@ pub struct Flagged;
 pub struct Weight;
 
 /// A doc's size as its reader sees it, memoized.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "dst.seen", question=worth_query_decl::EntityRef<Doc>, output = i64, reads(Doc::{COST, SIZE}), memo = none)]
+#[worth_query_decl::question(name = "dst.seen", question=worth_query_decl::EntityRef<Doc>, output = i64,)]
 pub struct Seen;
 
-#[derive(WorthQuery)]
-#[worth(name = "dst.docs", from = Doc, public, order_by(size))]
+#[worth_query_decl::listing(name = "dst.docs", from = Doc, public, order_by(size))]
 pub struct Docs;
 
 /// Notifies a doc's owner: an external effect.
@@ -98,7 +95,7 @@ impl ScheduledAction<Vault> for Book {
     }
 }
 
-#[worth_query_host::action(name = "dst.seed_vault", writes(Folder, Ledger))]
+#[worth_query_host::action(ephemeral, name = "dst.seed_vault", writes(Folder, Ledger))]
 pub fn seed_vault(
     d: &mut Draft<'_, Vault, SeedVault>,
 ) -> Result<(Vec<EntityRef<Folder>>, EntityRef<Ledger>), Error> {

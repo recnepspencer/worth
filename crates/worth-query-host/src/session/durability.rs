@@ -16,6 +16,32 @@ impl<P: worth_query_decl::lowering::ProgramScope> SessionBranches<'_, P> {
 }
 
 impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
+    /// MAC a disclosed representation under this home's key and this audience.
+    pub fn representation_signer(
+        &self,
+    ) -> impl Fn(&[u8], &[u8]) -> [u8; 32] + Send + Sync + use<P> {
+        let key = self.inner.core.cursor_key().clone();
+        let principal = self.principal();
+        let purpose = self.purpose().map(|p| p.get().to_le_bytes());
+        move |read, body| {
+            let payload = worth_id::derive(
+                worth_id::Domain::HttpRepresentation,
+                &[
+                    &principal.to_le_bytes(),
+                    purpose.as_slice().as_flattened(),
+                    read,
+                    body,
+                ],
+            );
+            key.tag(b"worth.http.representation/v1", &payload)
+        }
+    }
+
+    /// Fence a conditional write at the durable position sampled for its query guard.
+    pub fn review_position(&self) -> Result<ReviewedHead, Error> {
+        Ok(*self.durable_shown_inner()?.head())
+    }
+
     #[inline]
     pub(crate) fn is_speculative_inner(&self) -> Result<bool, Error> {
         self.inner.is_speculative()

@@ -7,7 +7,7 @@ use worth_query_decl::{
     worth_program, BlobField, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
     WorthAbilities, WorthEntity,
 };
-use worth_query_host::{Acted, Home, Run};
+use worth_query_host::Home;
 use worth_query_open::{
     CursorKey, HomeConfig, Media, RamDisk, RamMedia, ReadReplica, ReplicaConfig, ReplicaSite,
 };
@@ -85,11 +85,7 @@ pub fn draw(home: &Home<Sheets>, who: EntityId, number: u64, bytes: &[u8]) -> En
             .as_bytes(),
     )
     .unwrap();
-    session
-        .act(Run::fresh(Draw { number, staged }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    session.act(Draw { number, staged }).unwrap()
 }
 
 pub fn config() -> HomeConfig {

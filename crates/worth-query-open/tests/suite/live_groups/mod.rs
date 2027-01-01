@@ -17,14 +17,12 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::lowering::{Disclosed, FieldType, WorthQuery};
+use worth_query_decl::lowering::{Disclosed, FieldType, PageSpec};
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, Counter, EntityRef, RebacPolicy,
-    ScopeKey, WorthBinaryValue, WorthEntity, WorthQuery,
+    ScopeKey, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{
-    Acted, Aggregate, Draft, Error, Frame, GroupDelta, Home, Run, Session, SnapshotRead,
-};
+use worth_query_host::{Aggregate, Draft, Error, Frame, GroupDelta, Home, Session};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::fixture::{clock, grant, principal, text, EDITOR, HOME, VIEWER};
@@ -59,30 +57,25 @@ pub struct Order {
 }
 
 /// Every account's label: it reads no region, balance or credit.
-#[derive(WorthQuery)]
-#[worth(name = "desk.labels", from = Account, public, order_by(label), select(label))]
+#[worth_query_decl::listing(name = "desk.labels", from = Account, public, order_by(label), select(label))]
 pub struct Labels;
 
 /// The open accounts' labels.
-#[derive(WorthQuery)]
-#[worth(name = "desk.open_labels", from = Account, public, filter = "open > 0",
+#[worth_query_decl::listing(name = "desk.open_labels", from = Account, public, filter = "open > 0",
         order_by(label), select(label))]
 pub struct OpenLabels;
 
 /// Every field of every open account: what a fresh grouping reads.
-#[derive(WorthQuery)]
-#[worth(name = "desk.open_accounts", from = Account, public, filter = "open > 0",
+#[worth_query_decl::listing(name = "desk.open_accounts", from = Account, public, filter = "open > 0",
         order_by(label), limit = 500)]
 pub struct OpenAccounts;
 
 /// The first three of them.
-#[derive(WorthQuery)]
-#[worth(name = "desk.first_accounts", from = Account, public, filter = "open > 0",
+#[worth_query_decl::listing(name = "desk.first_accounts", from = Account, public, filter = "open > 0",
         order_by(label), limit = 3)]
 pub struct FirstAccounts;
 
-#[derive(WorthQuery)]
-#[worth(name = "desk.orders", from = Order, public, order_by(color), select(color))]
+#[worth_query_decl::listing(name = "desk.orders", from = Order, public, order_by(color), select(color))]
 pub struct Orders;
 
 #[derive(WorthEntity)]
@@ -93,8 +86,7 @@ pub struct Line {
     pub band: i8,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "desk.lines", from = Line, public, order_by(quantity), select(quantity))]
+#[worth_query_decl::listing(name = "desk.lines", from = Line, public, order_by(quantity), select(quantity))]
 pub struct Lines;
 
 #[derive(Clone, Debug, WorthBinaryValue)]
@@ -170,11 +162,12 @@ pub enum DeskOp {
     } = 16,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.desk_out",version=1,life=owner)]
 pub struct DeskOut {
-    pub accounts: Vec<EntityRef<Account>>,
-    pub lines: Vec<EntityRef<Line>>,
-    pub orders: Vec<EntityRef<Order>>,
+    pub accounts: worth_query_decl::BoundedVec<EntityRef<Account>, 4096>,
+    pub lines: worth_query_decl::BoundedVec<EntityRef<Line>, 4096>,
+    pub orders: worth_query_decl::BoundedVec<EntityRef<Order>, 4096>,
 }
 
 #[worth_query_host::action(name = "desk.edit", writes(Account, Customer, Order, Line))]
@@ -209,7 +202,7 @@ pub fn edit_desk(
                     Some(s) => w.in_scope(s).insert(row)?,
                     None => w.insert(row)?,
                 };
-                out.accounts.push(id);
+                out.accounts.try_push(id)?;
             }
             DeskOp::SetAccountLabel { row, value } => w.set(row, Account::LABEL, value)?,
             DeskOp::SetAccountRegion { row, value } => w.set(row, Account::REGION, value)?,
@@ -225,7 +218,7 @@ pub fn edit_desk(
                 w.insert(Customer { name })?;
             }
             DeskOp::InsertLine { quantity } => {
-                out.lines.push(w.insert(Line { quantity, band: 0 })?);
+                out.lines.try_push(w.insert(Line { quantity, band: 0 })?)?;
             }
             DeskOp::SetLineQuantity { row, quantity } => w.set(row, Line::QUANTITY, quantity)?,
             DeskOp::InsertOrderBatch { start, end } => {
@@ -239,7 +232,7 @@ pub fn edit_desk(
                     first = first.or(Some(row));
                 }
                 if let Some(first) = first {
-                    out.orders.push(first);
+                    out.orders.try_push(first)?;
                 }
             }
             DeskOp::SetOrderColor { row, color } => w.set(row, Order::COLOR, color)?,
@@ -248,7 +241,7 @@ pub fn edit_desk(
     Ok(out)
 }
 
-#[worth_query_host::action(name = "desk.oracle_round", writes(Account))]
+#[worth_query_host::action(ephemeral, name = "desk.oracle_round", writes(Account))]
 pub fn apply_oracle_round(
     w: &mut Draft<'_, Desk, ApplyOracleRound>,
     mut seed: u64,
@@ -372,12 +365,10 @@ pub fn account_op(scope: Option<ScopeKey>, label: &str, region: &str, balance: i
 /// Runs `ops` as one commit of `session`.
 pub fn run(session: &Session<Desk>, ops: Vec<DeskOp>) -> DeskOut {
     session
-        .act(Run::fresh(EditDesk {
+        .act(EditDesk {
             ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
 }
 
 pub fn insert(
@@ -418,13 +409,13 @@ pub fn fold(values: &[i64]) -> Aggregate {
 
 /// A grouped view a consumer holds: the buckets its frames built, and the
 /// wakes its `on_dirty` delivered.
-pub struct Board<Q: WorthQuery, K> {
+pub struct Board<Q: PageSpec, K> {
     pub live: worth_query_host::LiveGroup<Desk, Q, K>,
     pub groups: BTreeMap<K, Aggregate>,
     pub wakes: Arc<AtomicU64>,
 }
 
-impl<Q: WorthQuery, K: FieldType + Ord + Clone + std::fmt::Debug> Board<Q, K> {
+impl<Q: PageSpec, K: FieldType + Ord + Clone + std::fmt::Debug> Board<Q, K> {
     pub fn new(live: worth_query_host::LiveGroup<Desk, Q, K>) -> Self {
         let wakes = Arc::new(AtomicU64::new(0));
         let woken = wakes.clone();

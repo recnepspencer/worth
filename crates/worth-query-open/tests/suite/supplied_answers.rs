@@ -3,16 +3,14 @@
 //! only once the home's own check admits it.
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use worth_query_host::SnapshotRead;
 
 use super::fixture::{clock, config_at, grant, principal, OWNER, SCOPE, VIEWER};
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, EntityRef, EvidenceRef, ProducerRefusal,
-    RebacPolicy, SpatialBox, Timestamp, WorthEntity, WorthIndex, WorthQuery,
+    RebacPolicy, SpatialBox, Timestamp, WorthEntity, WorthIndex,
 };
 use worth_query_host::{
-    Acted, ChargedBytes, Confined, Draft, Error, GrantTarget, Home, InstalledAction, Run, Session,
-    Standing, Work,
+    ChargedBytes, Draft, Error, GrantTarget, Home, InstalledAction, Reads, Session, Standing, Work,
 };
 use worth_query_open::{AnswerRejection, HomeBuilder, RamDisk, RamMedia, UploadedParts};
 
@@ -31,8 +29,7 @@ pub struct Part {
 #[worth(name = "floor.areas", on = Part, spatial(area))]
 pub struct Areas;
 
-#[derive(WorthQuery)]
-#[worth(name = "floor.parts", from = Part, public, order_by(note), select(note))]
+#[worth_query_decl::listing(name = "floor.parts", from = Part, public, order_by(note), select(note))]
 pub struct Parts;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
@@ -43,23 +40,19 @@ pub enum Refused {
 }
 
 /// What an inspector is told: the part's nominal size.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "floor.size", question = EntityRef<Part>, output = u64, reads(Part::SIZE), memo(Part::SIZE))]
+#[worth_query_decl::question(name = "floor.size", question = EntityRef<Part>, output = u64, memo(Part::SIZE))]
 pub struct Size;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "floor.inspect", uses(Size), question = EntityRef<Part>, output = u64, refusal = Refused,
-        reads(Part::SIZE), memo(Part::SIZE))]
+#[worth_query_decl::question(name = "floor.inspect", uses(Size), question = EntityRef<Part>, output = u64, refusal = Refused,
+        memo(Part::SIZE))]
 pub struct Inspect;
 
 /// How many parts stand near the origin.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "floor.crowd", question = EntityRef<Part>, output = u64, reads(Part::AREA), probes(Areas), memo(Part::AREA))]
+#[worth_query_decl::question(name = "floor.crowd", question = EntityRef<Part>, output = u64, probes(Areas), memo(Part::AREA))]
 pub struct Crowd;
 
 /// How many parts the inspector can see across the entire floor.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "floor.inventory", question = EntityRef<Part>, output = u64, reads(Part::NOTE))]
+#[worth_query_decl::question(name = "floor.inventory", question = EntityRef<Part>, output = u64,)]
 pub struct Inventory;
 
 #[derive(WorthEntity)]
@@ -146,6 +139,39 @@ pub fn ask_inspection(
     Ok(d.request_answer::<Inspection>(part)?.row())
 }
 
+#[worth_query_host::action(name = "floor.ask_under", subject = frame, writes(Inspection))]
+pub fn ask_under(
+    d: &mut Draft<'_, Floor, AskUnder>,
+    frame: PartRef,
+    requested: PartRef,
+) -> Result<EntityRef<Inspection>, Error> {
+    let _ = frame;
+    Ok(d.request_answer::<Inspection>(requested)?.row())
+}
+
+#[worth_query_host::action(name = "floor.ask_pair", subject = first, writes_from(AskInspection, AskUnder))]
+pub fn ask_pair(
+    d: &mut Draft<'_, Floor, AskPair>,
+    first: PartRef,
+    second: PartRef,
+    requested: PartRef,
+) -> Result<(EntityRef<Inspection>, EntityRef<Inspection>), Error> {
+    Ok((
+        d.subaction(AskInspection { part: first })?,
+        d.subaction(AskUnder {
+            frame: second,
+            requested,
+        })?,
+    ))
+}
+
+#[worth_query_host::action(name = "floor.create_and_ask", writes(Part, Inspection))]
+pub fn create_and_ask(d: &mut Draft<'_, Floor, CreateAndAsk>, size: u64) -> Result<(), Error> {
+    let subject = d.insert(part(size))?;
+    d.request_answer::<Inspection>(subject)?;
+    Ok(())
+}
+
 #[worth_query_host::action(name = "floor.ask_clearance", subject = part, writes(Clearance))]
 pub fn ask_clearance(
     d: &mut Draft<'_, Floor, AskClearance>,
@@ -215,12 +241,12 @@ pub fn answer_fixing(
     d.answer(row, value)
 }
 
-#[worth_query_host::action(name = "floor.rely_inspection", reads(Inspection), writes(Part))]
+#[worth_query_host::action(ephemeral, name = "floor.rely_inspection", writes(Part))]
 pub fn rely_inspection(
     d: &mut Draft<'_, Floor, RelyInspection>,
     row: EntityRef<Inspection>,
 ) -> Result<u64, Error> {
-    d.rely_on(row)
+    d.read_answer(row)
 }
 
 worth_program! {
@@ -232,7 +258,7 @@ worth_program! {
     declare: [
         Areas, Part, Inspection, Clearance, Fixing, Nominal,
         ActNew, DeletePart, SetSize, SetNote, SetArea,
-        AskInspection, AskClearance, AskFixing,
+        AskInspection, AskUnder, AskPair, CreateAndAsk, AskClearance, AskFixing,
         AnswerInspection, AnswerAndMove, AnswerClearance, AnswerFixing, RelyInspection,
         Parts, Size, Inspect, Crowd, Inventory
     ],
@@ -243,7 +269,7 @@ type PartRef = EntityRef<Part>;
 
 impl Size {
     fn evaluate(
-        r: &Confined<'_, Floor, Self>,
+        r: &Reads<'_, Floor, Self>,
         part: &EntityRef<Part>,
     ) -> Result<
         u64,
@@ -259,7 +285,7 @@ impl Size {
 
 impl Crowd {
     fn evaluate(
-        r: &Confined<'_, Floor, Self>,
+        r: &Reads<'_, Floor, Self>,
         _: &EntityRef<Part>,
     ) -> Result<
         u64,
@@ -273,15 +299,13 @@ impl Crowd {
 
 impl Inventory {
     fn evaluate(
-        r: &Confined<'_, Floor, Self>,
+        r: &Reads<'_, Floor, Self>,
         _: &EntityRef<Part>,
     ) -> Result<
         u64,
         worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
     > {
-        Ok(r.query_with(Parts, worth_query_host::QueryOptions::All)?
-            .into_rows()
-            .len() as u64)
+        Ok(r.query_all(Parts)?.into_rows().len() as u64)
     }
 }
 
@@ -341,7 +365,7 @@ fn part(size: u64) -> Part {
         size,
         note: 0,
         area: area(10.),
-        until: Timestamp::from_unix_micros(90_000_000),
+        until: Timestamp::from_unix_micros(61_000_000),
     }
 }
 
@@ -404,15 +428,13 @@ impl World {
     }
 }
 
-fn act<A>(s: &Session<Floor>, input: A) -> Result<A::Output, Error>
+fn act<A>(s: &Session<Floor>, input: A) -> Result<A::Made, Error>
 where
     Floor: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: InstalledAction<Floor, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    s.act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(value, _)| value)
+    s.act(input).map_err(worth_query_host::Error::from)
 }
 
 fn standing(s: &Session<Floor>, row: EntityRef<Inspection>) -> String {
@@ -430,6 +452,80 @@ fn closed<T: std::fmt::Debug>(result: Result<T, Error>) {
         matches!(result, Err(ref __e) if __e.code() == "HOST_ANSWER_CLOSED"),
         "{result:?}"
     );
+}
+
+#[test]
+fn reading_answer_arms_its_nested_expiry_and_refuses_late_use() {
+    use worth_query_host::{Accepted, DisplayFrame};
+    let w = World::new();
+    let row = w.ask();
+    w.answer(row, 6).unwrap();
+    let mut display = w.s.frames().unwrap();
+    let DisplayFrame::Offered(first) = display.poll().unwrap() else {
+        panic!("initial offer")
+    };
+    assert!(matches!(
+        first.shown().pin().standing(row).unwrap(),
+        Some(Standing::Current { value: 6, .. })
+    ));
+    assert_eq!(display.accept(first).unwrap(), Accepted::Shown);
+    assert_eq!(
+        display.next_wake().unwrap(),
+        Some(Timestamp::from_unix_micros(61_000_000))
+    );
+    w.time.advance(std::time::Duration::from_secs(61)).unwrap();
+    let DisplayFrame::Offered(next) = display.poll().unwrap() else {
+        panic!("expiry wake")
+    };
+    assert!(matches!(
+        next.shown().pin().standing(row).unwrap(),
+        Some(Standing::Expired { .. })
+    ));
+    assert_eq!(display.accept(next).unwrap(), Accepted::Shown);
+    assert_eq!(display.next_wake().unwrap(), None);
+    assert!(w.s.act_ephemeral(RelyInspection { row }).is_err());
+}
+
+#[test]
+fn composed_questions_witness_only_their_own_subject() {
+    let w = World::new();
+    let second = act(&w.s, ActNew { size: 11 }).unwrap();
+    let before = w.s.branch_head().unwrap();
+    let wrong = act(
+        &w.s,
+        AskPair {
+            first: w.part,
+            second,
+            requested: w.part,
+        },
+    )
+    .unwrap_err();
+    assert_eq!(wrong.code(), "HOST_NOT_FOUND");
+    assert_eq!(w.s.branch_head().unwrap(), before);
+    let (a, b) = act(
+        &w.s,
+        AskPair {
+            first: w.part,
+            second,
+            requested: second,
+        },
+    )
+    .unwrap();
+    assert_ne!(a, b);
+    w.size(8);
+    closed(w.answer(a, 6));
+    w.answer(b, 11).unwrap();
+    assert_eq!(w.standing(b), "current 11");
+}
+
+#[test]
+fn unborn_question_subject_refuses_before_reading_the_parent() {
+    let w = World::new();
+    let error = act(&w.s, CreateAndAsk { size: 3 }).unwrap_err();
+    assert_eq!(error.code(), "HOST_UNBORN_QUESTION_SUBJECT");
+    assert!(error
+        .to_string()
+        .contains("commit the subject first, then ask in the next action"));
 }
 
 #[test]

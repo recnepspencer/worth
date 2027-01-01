@@ -13,11 +13,9 @@ use index_stats::page_index_stats;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthBinaryValue, WorthEntity, WorthIndex,
-    WorthProducer, WorthQuery, WorthScalar,
+    WorthProducer, WorthScalar,
 };
-use worth_query_host::{
-    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, SnapshotRead, MAIN,
-};
+use worth_query_host::{Draft, Error, Grant, GrantTarget, Home, HomeId, MAIN};
 use worth_query_open::{CursorKey, DirectoryMode, HomeConfig, ManualClock};
 use worth_query_ops::OpsReadExt;
 
@@ -70,8 +68,7 @@ pub struct PluginsByName;
 #[worth(name = "comp.parts_by_name", on = CompositePart, ordered(name))]
 pub struct PartsByName;
 
-#[derive(WorthQuery)]
-#[worth(name = "comp.list_plugins", from = Plugin, public, order_by(name))]
+#[worth_query_decl::listing(name = "comp.list_plugins", from = Plugin, public, order_by(name))]
 pub struct ListPlugins;
 
 #[derive(WorthProducer)]
@@ -228,10 +225,7 @@ fn composite_placement_scales_flat_across_25_roots() {
         let home = open_dir(&dir, DirectoryMode::CreateOnly);
         let who = setup_principal(&home);
         let session = home.session(who).unwrap();
-        session
-            .act(Run::fresh(SeedPlugins {}))
-            .and_then(Acted::executed)
-            .unwrap();
+        session.act(SeedPlugins {}).unwrap();
         drop(session);
         worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
         home.close().unwrap();
@@ -248,10 +242,7 @@ fn composite_placement_scales_flat_across_25_roots() {
         let before = session.pin().unwrap();
 
         let (_, commit_alloc) = allocations_during(|| {
-            session
-                .act(Run::fresh(PlaceRoot { k: k as u32 }))
-                .and_then(Acted::executed)
-                .unwrap();
+            session.act(PlaceRoot { k: k as u32 }).unwrap();
         });
 
         let after = session.pin().unwrap();

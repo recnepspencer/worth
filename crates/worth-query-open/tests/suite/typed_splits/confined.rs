@@ -1,11 +1,11 @@
 use super::*;
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_ops::OpsReadExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::lowering::{NoRefusal, PersistentNameId, WorthProducer};
 use worth_query_decl::WorthBinaryValue;
-use worth_query_host::{Confined, PinnedSnapshot};
+use worth_query_host::{ReadHead, Reads};
 use worth_query_open::HomeBuilder;
 use worth_query_ops::CausalBudget;
 
@@ -36,8 +36,7 @@ pub enum Lookup {
 const UNKNOWN: u64 = 1_000;
 const RETIRED: u64 = 1_001;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "lot.locate", question = Lookup, output = u64, reads(Parcel::AREA), memo = none)]
+#[worth_query_decl::question(name = "lot.locate", question = Lookup, output = u64,)]
 pub struct Locate;
 
 /// The same lookup, whose answer is shown as the area of a parcel.
@@ -48,17 +47,15 @@ pub struct ShownOn {
     lookup: Lookup,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "lot.shown", question = ShownOn, publishes = Parcel::AREA, output = u64, reads(Parcel::AREA), memo = none)]
+#[worth_query_decl::question(name = "lot.shown", question = ShownOn, publishes = Parcel::AREA, output = u64,)]
 pub struct Shown;
 
-/// One that declares no row to find holders among.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "lot.unread", question = Lookup, output = u64, uses(Locate))]
+/// A field-only ceiling excludes name lookups.
+#[worth_query_decl::question(name = "lot.unread", question = Lookup, output = u64, memo(Parcel::AREA))]
 pub struct Unread;
 
 fn look<W: WorthProducer<Refusal = NoRefusal>>(
-    c: &Confined<'_, Lots, W>,
+    c: &Reads<'_, Lots, W>,
     asked: &Lookup,
 ) -> Result<u64, Error> {
     let descendants = |name: &PersistentNameId| {
@@ -120,7 +117,7 @@ pub(super) fn locating(home: HomeBuilder<Lots>) -> Home<Lots> {
     home.open().unwrap().0
 }
 
-fn inspect(pin: &PinnedSnapshot<Lots>, root: Row, shown: Row, hidden: Row) {
+fn inspect(pin: &ReadHead<Lots>, root: Row, shown: Row, hidden: Row) {
     let source = (shown.id(), Parcel::AREA.id());
     let out = (root.id(), Parcel::AREA.id());
     assert_eq!(
@@ -214,7 +211,7 @@ fn withheld_successor_is_absent_from_results_and_persisted_causes_even_after_reo
 }
 
 #[test]
-fn a_recipe_resolves_names_only_to_rows_it_declares() {
+fn a_field_only_memo_ceiling_excludes_name_resolution() {
     let home = open(&RamDisk::new());
     let (s, name, [root, ..]) = setup(&home);
     let pin = s.pin().unwrap();
@@ -235,14 +232,11 @@ fn a_cached_absent_holder_lookup_observes_a_birth_without_a_row_edit() {
     let (s, _, [_, row, _]) = setup(&home);
     let lookup = || s.pin().unwrap().once::<Locate>(Lookup::Named(row)).unwrap();
     assert_eq!(lookup(), 0);
-    run(
-        &s,
-        NameParcel {
-            parcel: row,
-            scheme: text("lot.names"),
-            key: text("new"),
-        },
-    )
+    s.act_ephemeral(NameParcel {
+        parcel: row,
+        scheme: text("lot.names"),
+        key: text("new"),
+    })
     .unwrap();
     assert_eq!(lookup(), 1);
 }
@@ -371,7 +365,7 @@ fn live_frames_name_birth_wakes_a_cached_absence() {
     let home = open(&RamDisk::new());
     let (s, _, [_, row, _]) = setup(&home);
     let mut d = s.frames().unwrap();
-    let lookup = |pin: &PinnedSnapshot<Lots>| pin.once::<Locate>(Lookup::AreaByName(row)).unwrap();
+    let lookup = |pin: &ReadHead<Lots>| pin.once::<Locate>(Lookup::AreaByName(row)).unwrap();
     install(&mut d);
     let supplier = home
         .session(crate::suite::fixture::entrant(&home, "supplier"))
@@ -379,14 +373,11 @@ fn live_frames_name_birth_wakes_a_cached_absence() {
     let mut hidden = supplier.frames().unwrap();
     install(&mut hidden);
     let before = lookup(d.shown().unwrap().pin());
-    run(
-        &s,
-        NameParcel {
-            parcel: row,
-            scheme: text("lot.names"),
-            key: text("new"),
-        },
-    )
+    s.act_ephemeral(NameParcel {
+        parcel: row,
+        scheme: text("lot.names"),
+        key: text("new"),
+    })
     .unwrap();
     assert!(matches!(
         hidden.poll().unwrap(),

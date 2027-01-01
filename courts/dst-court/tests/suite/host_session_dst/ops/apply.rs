@@ -15,49 +15,49 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
             cost,
         } => answer(
             editor
-                .act(Run::fresh(InsertDoc {
+                .act(InsertDoc {
                     folder: folder(at),
                     size,
                     cost,
-                }))
-                .and_then(Acted::executed),
-            |(doc, _)| Answer::Doc(doc),
+                })
+                .map_err(worth_query_host::Error::from),
+            Answer::Doc,
         ),
         Op::Edit { doc, size } => done(
             editor
-                .act(Run::fresh(SetDocSize {
+                .act(SetDocSize {
                     doc: plan.doc(doc, twin),
                     size,
-                }))
-                .and_then(Acted::executed),
+                })
+                .map_err(worth_query_host::Error::from),
         ),
         Op::Refile { doc, to } => {
             let from = plan.folder_of[doc];
             done(
                 editor
-                    .act(Run::fresh(RefileDoc {
+                    .act(RefileDoc {
                         doc: plan.doc(doc, twin),
                         from: folder(from),
                         to: folder(to),
-                    }))
-                    .and_then(Acted::executed),
+                    })
+                    .map_err(worth_query_host::Error::from),
             )
         }
         Op::Flag { doc, folder: at } => done(
             editor
-                .act(Run::fresh(FlagDoc {
+                .act(FlagDoc {
                     doc: plan.doc(doc, twin),
                     folder: folder(at),
-                }))
-                .and_then(Acted::executed),
+                })
+                .map_err(worth_query_host::Error::from),
         ),
         Op::Delete { doc } => done(
             editor
-                .act(Run::fresh(DeleteDoc {
+                .act(DeleteDoc {
                     doc: plan.doc(doc, twin),
                     folder: folder(plan.folder_of[doc]),
-                }))
-                .and_then(Acted::executed),
+                })
+                .map_err(worth_query_host::Error::from),
         ),
         Op::Grant { folder: at } => {
             let id = worth_query_host::grant_named(&grant_label(at));
@@ -152,13 +152,13 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
             None => Answer::Note("no feature".into()),
             Some(feature) => answer(
                 feature
-                    .act(Run::fresh(InsertDoc {
+                    .act(InsertDoc {
                         folder: folder(at),
                         size,
                         cost: 1,
-                    }))
-                    .and_then(Acted::executed),
-                |(doc, _)| Answer::Doc(doc),
+                    })
+                    .map_err(worth_query_host::Error::from),
+                Answer::Doc,
             ),
         },
         Op::Merge => match plan.feature(twin) {
@@ -210,12 +210,12 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
         ),
         Op::Notify { doc, size } => {
             let id = plan.doc(doc, twin);
-            let notified = editor.act(Run::fresh(Notify {
+            let notified = editor.act(Notify {
                 doc: id,
                 size,
                 operation: plan.ops,
-            }));
-            done(notified.and_then(Acted::executed))
+            });
+            done(notified.map_err(Error::from))
         }
         Op::Drive { effect, choice } => keyed::drive(world, (plan, twin), effect, choice),
         Op::Tick => answer(

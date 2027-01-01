@@ -14,8 +14,7 @@ use worth_query_decl::{
     Violation, WorthBinaryValue, WorthEntity, WorthIndex, WorthScalar,
 };
 use worth_query_host::{
-    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, KmsScope, Run, Session, StagedBlobId,
-    MAIN,
+    Draft, Error, Grant, GrantTarget, Home, HomeId, KmsScope, Session, StagedBlobId, MAIN,
 };
 use worth_query_open::{
     FsMedia, HomeConfig, LocalKmsProvider, ManualClock, Media, RamDisk, RamMedia,
@@ -296,16 +295,13 @@ pub fn insert_in(
     summary: &str,
     row: Task,
 ) -> EntityRef<Task> {
-    let inserted = session.act(Run::fresh(InsertTask {
+    let inserted = session.act(InsertTask {
         hidden: scope == HIDDEN,
         summary: Some(text(summary)),
         title: row.title,
         budget: row.budget,
-    }));
-    inserted
-        .and_then(Acted::executed)
-        .expect("the insert commits")
-        .0
+    });
+    inserted.expect("the insert commits")
 }
 
 /// Runs an insert of a task titled `title` through `tap`, labelled and
@@ -317,23 +313,20 @@ pub fn tapped_insert(
 ) -> Result<(), Error> {
     let row = task(title, 1);
     tap.run(session, title, |s| {
-        s.act(Run::fresh(InsertTask {
+        s.act(InsertTask {
             hidden: false,
             summary: Some(text(title)),
             title: row.title.clone(),
             budget: row.budget,
-        }))
-        .and_then(Acted::executed)
+        })
+        .map_err(worth_query_host::Error::from)
         .map(|_| ())
     })
 }
 
 /// Seals `PIN` into the task's secret field.
 pub fn seal_pin(session: &Session<Desk>, task: EntityRef<Task>) {
-    session
-        .act(Run::fresh(SealTaskPin { task }))
-        .and_then(Acted::executed)
-        .expect("seals");
+    session.act(SealTaskPin { task }).expect("seals");
 }
 
 /// Held by every test that works in a directory. Those tests take the
@@ -394,11 +387,10 @@ pub fn closed_directory_home(dir: &TempDir) -> u64 {
     let length = u64::try_from(bytes.len()).expect("length");
     let staged = upload.commit().expect("commits the upload");
     session
-        .act(Run::fresh(AttachSketch {
+        .act(AttachSketch {
             name: text("sketch"),
             staged_bytes: encode_staged(&staged),
-        }))
-        .and_then(Acted::executed)
+        })
         .expect("attaches");
     drop(session);
     home.close().expect("the home closes cleanly");

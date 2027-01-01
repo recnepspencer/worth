@@ -5,7 +5,7 @@
 use dst_court::Rng;
 use worth_query_decl::lowering::Value;
 use worth_query_decl::{lowering::DisclosedField, Ability, EntityId, Rights};
-use worth_query_host::{Acted, CommitId, Error, Grant, GrantTarget, Run, RunKey, Session};
+use worth_query_host::{CommitId, Error, Grant, GrantTarget, IdempotencyKey, Session};
 use worth_query_ops::OpsSessionExt;
 
 use super::plan::Plan;
@@ -53,9 +53,8 @@ pub fn align_merge(twins: &[World], plan: &Plan) {
 }
 
 fn book(bob: &Session<Vault>, amount: i64) -> Result<worth_query_decl::EntityRef<Ledger>, Error> {
-    bob.act(Run::fresh(InsertLedger { amount }))
-        .and_then(Acted::executed)
-        .map(|(line, _)| line)
+    bob.act(InsertLedger { amount })
+        .map_err(worth_query_host::Error::from)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -110,8 +109,8 @@ impl Hidden {
             Self::Book { amount } => book(bob, amount).map(|_| ()),
             Self::Unbook { amount } => {
                 let line = book(bob, amount)?;
-                bob.act(Run::fresh(DeleteLedger { ledger: line }))
-                    .and_then(Acted::executed)
+                bob.act(DeleteLedger { ledger: line })
+                    .map_err(worth_query_host::Error::from)
                     .map(|_| ())
             }
             Self::Cost { doc, cost } => edit_costs(twins, plan, doc, cost, compare),
@@ -158,11 +157,9 @@ impl Hidden {
             Self::Keyed { at } => {
                 let mut raw = [0xB0; 32];
                 raw[..8].copy_from_slice(&at.to_be_bytes());
-                bob.act(
-                    Run::fresh(InsertLedger { amount: 1 })
-                        .with_request_key(RunKey::unbounded(raw).with_request(raw)),
-                )
-                .map(|_| ())
+                bob.act_keyed(IdempotencyKey::unbounded(raw), InsertLedger { amount: 1 })
+                    .map_err(worth_query_host::Error::from)
+                    .map(|_| ())
             }
         }
     }
@@ -179,11 +176,10 @@ fn edit_costs(
     // across draws and neither can match the original by accident.
     let edit = |world: &World, twin: usize, value| {
         let bob = &world.auditor;
-        bob.act(Run::fresh(SetDocCost {
+        bob.act(SetDocCost {
             doc: plan.doc(doc, twin),
             cost: value,
-        }))
-        .and_then(Acted::executed)
+        })
         .map(|_| ())
     };
     let hidden = edit(&twins[1], 1, -cost);
@@ -197,5 +193,5 @@ fn edit_costs(
         control.as_ref().err().map(|e| e.spec().code),
         "Bob's cost edits must agree on whether the doc is writable"
     );
-    hidden
+    hidden.map_err(worth_query_host::Error::from)
 }

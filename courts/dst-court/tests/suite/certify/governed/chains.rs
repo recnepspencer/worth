@@ -9,7 +9,9 @@ use super::super::super::governed_home::{Chain, Gov, MergeHiddenChain, SeedChain
 use super::world::write;
 
 pub(super) fn seed(admin: &Session<Gov>) -> (EntityRef<Chain>, EntityName) {
-    let (child, visible, hidden) = write(admin, SeedChain {}).expect("the visible merge lands");
+    let (child, visible, hidden) = admin
+        .act_ephemeral(SeedChain {})
+        .expect("the visible merge lands");
     let lineage = admin
         .pin()
         .expect("administrator pins")

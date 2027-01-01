@@ -24,6 +24,7 @@ pub(crate) struct Field {
     /// refused it.
     pub(crate) gated: bool,
     pub(crate) packed: bool,
+    pub(crate) follow: bool,
     pub(crate) standing_for: Option<usize>,
     pub(crate) named: Option<TokenStream>,
     pub(crate) fk_link: Option<TokenStream>,
@@ -32,6 +33,15 @@ pub(crate) struct Field {
 /// The named fields of a struct (none for a unit struct), refusing enums,
 /// unions, tuple structs and generic declarations.
 pub(crate) fn named_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field>> {
+    let fields = record_fields(input, what)?;
+    for field in &fields {
+        check_scalar(&field.ty)?;
+    }
+    Ok(fields)
+}
+
+/// A serialized response record need not satisfy the storage policy.
+pub(crate) fn record_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field>> {
     if !input.generics.params.is_empty() {
         return Err(Error::new(
             input.generics.span(),
@@ -57,7 +67,6 @@ pub(crate) fn named_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field>
     fields
         .into_iter()
         .map(|field| {
-            check_scalar(&field.ty)?;
             let ident = field
                 .ident
                 .clone()
@@ -69,6 +78,7 @@ pub(crate) fn named_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field>
                 attrs: Attrs::parse(&field.attrs, field.span())?,
                 gated: false,
                 packed: false,
+                follow: false,
                 standing_for: None,
                 named: None,
                 fk_link: None,
@@ -264,8 +274,11 @@ pub(crate) fn emit_row(
         quote!(())
     };
     let mut decls = Vec::new();
+    let mut standings = Vec::new();
+    let mut placeholders = Vec::new();
     let mut handles = Vec::new();
     let mut reads = Vec::new();
+    let mut writes = Vec::new();
     let mut writable = Vec::new();
     for (index, field) in fields.iter_mut().enumerate() {
         let field_ty = &field.ty;
@@ -278,6 +291,7 @@ pub(crate) fn emit_row(
         if let Some(source) = field.standing_for {
             merging.extend(quote!(.standing_for(#source)));
         }
+        merging.extend(wire(&mut field.attrs)?);
         if field.attrs.flag("cross_partition")? {
             merging.extend(quote!(.cross_partition()));
         }
@@ -303,12 +317,16 @@ pub(crate) fn emit_row(
             merging.extend(quote!(.derived(#expression)));
         }
         let declared = declared_index(index, field.ident.span())?;
-        let can_write =
-            !settled && !field.packed && derived.is_none() && field.standing_for.is_none();
+        let marker = format_ident!("{}Field{}", ty, constant(&field.ident));
+        let can_write = !matches!(mode, RowMode::Action | RowMode::Record)
+            && !settled
+            && !field.packed
+            && derived.is_none()
+            && field.standing_for.is_none();
         let auth = authority::emit(
             ty,
             field_ty,
-            declared,
+            &marker,
             &mut field.attrs,
             can_write,
             allow_authority,
@@ -339,16 +357,36 @@ pub(crate) fn emit_row(
         decls.push(quote_spanned! {field_ty.span()=>
             ::worth_query_decl::lowering::FieldDecl::of::<#field_ty>(#field_name) #disclosure #merging #check_name
         });
+        if field.follow {
+            let standing = format!("{field_name}_standing");
+            standings.push(quote! {
+                ::worth_query_decl::lowering::FieldDecl::of::<::worth_query_decl::NameStanding>(#standing)
+                    #disclosure .standing_for(#index).check_name()
+            });
+            // Only the host writes the standing of a followed name.
+            placeholders.push(quote!(::core::option::Option::None));
+        }
         let (vis, handle) = (&field.vis, constant(&field.ident));
         let ident = &field.ident;
         reads.push(quote!(#ident: slots.field(#index)?));
+        let write = if derived.is_some() || field.standing_for.is_some() {
+            quote!(write_derived_slot)
+        } else {
+            quote!(write_slot)
+        };
+        writes.push(quote!(::worth_query_decl::lowering::FieldType::#write(self.#ident)?));
         let key_ty = crate::fields::option_inner(field_ty).unwrap_or(field_ty);
-        writable.push(quote!(impl ::worth_query_decl::lowering::GroupField<#declared> for #ty { type Value = #field_ty; type Key = #key_ty; }));
+        writable.push(quote!(
+        #[doc(hidden)] #[allow(non_camel_case_types)] pub struct #marker;
+        impl ::worth_query_decl::lowering::FieldMarker for #marker { const POSITION:u16 = #declared; }
+        impl ::worth_query_decl::lowering::GroupField<#declared> for #ty { type Marker = #marker; type Value = #field_ty; type Key = #key_ty; }));
         handles.push(quote! {
-            #vis const #handle: ::worth_query_decl::lowering::FieldRef<#ty, #field_ty, #declared> =
+            #vis const #handle: ::worth_query_decl::lowering::FieldRef<#ty, #field_ty, #marker> =
                 ::worth_query_decl::lowering::FieldRef::new(#declared);
         });
-        writable.push(auth.writable_impls);
+        if !matches!(mode, RowMode::Action | RowMode::Record) {
+            writable.push(auth.writable_impls);
+        }
     }
     let idents: Vec<_> = fields.iter().map(|field| &field.ident).collect();
     let diagnostic = format!(
@@ -362,17 +400,14 @@ pub(crate) fn emit_row(
     let inline_writes_const = authority::inline_writes_const(fields);
     Ok(quote! {
         const _: () = { let _ = <#ty as ::worth_query_decl::lowering::WorthRow>::FIELDS; };
-        impl ::worth_query_decl::lowering::ReadableTarget for #ty {
-            const TARGET_NAME: &'static str = #name;
-        }
         impl ::worth_query_decl::lowering::WorthRow for #ty {
             type Kind = #kind;
             const ROW_NAME: &'static str = #name;
             const VERSION: u16 = #version;
-            const FIELDS: &'static [::worth_query_decl::lowering::FieldDecl] = &[#(#decls),*];
+            const FIELDS: &'static [::worth_query_decl::lowering::FieldDecl] = &[#(#decls,)* #(#standings),*];
             #inline_writes_const
             fn into_slots(self) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::lowering::Value>>, ::worth_query_decl::Error> {
-                ::core::result::Result::Ok(::std::vec![#(::worth_query_decl::lowering::FieldType::write_slot(self.#idents)?),*])
+                ::core::result::Result::Ok(::std::vec![#(#writes,)* #(#placeholders),*])
             }
             fn from_slots(slots: &[::core::option::Option<::worth_query_decl::lowering::Value>]) -> ::core::result::Result<Self, ::worth_query_decl::Error> {
                 let slots = ::worth_query_decl::lowering::RowSlots::admit::<Self>(slots)?;
@@ -392,3 +427,25 @@ pub(crate) fn emit_row(
 }
 
 pub(crate) use authority::option_inner;
+
+pub(crate) fn marker(path: &syn::Path) -> TokenStream {
+    let mut row = path.clone();
+    row.segments.pop();
+    row.segments.pop_punct();
+    quote!(<#row as ::worth_query_decl::lowering::GroupField<{#path.position()}>>::Marker)
+}
+
+/// Wire spelling is independent of a field's stored name and field ID.
+pub(crate) fn wire(attrs: &mut Attrs) -> Result<TokenStream> {
+    let Some(entry) = attrs.take("wire")? else {
+        return Ok(TokenStream::new());
+    };
+    let wire = entry.str()?;
+    if wire.is_empty() {
+        return Err(Error::new(
+            entry.span(),
+            "a wire field needs a nonempty name",
+        ));
+    }
+    Ok(quote!(.wire(#wire)))
+}

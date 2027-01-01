@@ -12,7 +12,7 @@ use std::sync::{
 };
 use worth_query_decl::lowering::WorthProducer;
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthProducer};
-use worth_query_host::{Acted, Run, SnapshotRead};
+
 use worth_query_open::{RamDisk, RamMedia};
 use worth_relational::ProducerDefect;
 
@@ -76,12 +76,12 @@ fn a_lying_marker_is_refused_and_latched() {
         let who = principal(&home, "editor", OWNER);
         let session = home.session(who).unwrap();
         let head = session.pin().unwrap().commit();
-        let result = session.act(Run::fresh(Edit {})).and_then(Acted::executed);
+        let result = session.act(Edit {});
         assert!(called.load(Ordering::SeqCst), "kind {kind}: {result:?}");
         let pin = session.pin().unwrap();
         assert_eq!(head == pin.commit(), result.is_err());
         match result {
-            Ok((id, _)) => {
+            Ok(id) => {
                 assert_eq!(pin.output::<Audit>(id).unwrap(), Some(7));
                 results.push(1);
             }
@@ -89,7 +89,7 @@ fn a_lying_marker_is_refused_and_latched() {
             Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE" && kind == 7 => results.push(0),
             Err(error) => {
                 let undeclared = matches!(
-                    worth_query_runtime::error_inner(&error),
+                    worth_query_runtime::error_inner(&worth_query_host::Error::from(error.clone())),
                     worth_query_runtime::ErrorInner::ProducerDefect {
                         producer,
                         defect: ProducerDefect::Undeclared,

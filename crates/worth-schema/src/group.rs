@@ -12,14 +12,17 @@ pub fn install_group(
     sources: &[SchemaAspectId],
     open_prefix: usize,
     aspects: &mut BTreeMap<SchemaAspectId, AspectDecl>,
-    classes: &mut CoDisclosure,
+    (classes, reference_owner): (&mut CoDisclosure, Option<TableId>),
 ) -> Result<TableId, Error> {
     let reference = *sources.first().ok_or(Error::Schema("missing owner"))?;
     let table = aspects
         .get(&reference)
         .ok_or(Error::UnknownAspect(reference))?
         .table();
-    let owner = classes.bind_reference(table, reference)?;
+    let owner = match reference_owner {
+        Some(owner) => owner,
+        None => classes.bind_reference(table, reference)?,
+    };
     let mut policies = Vec::new();
     for (i, &input) in sources.iter().enumerate() {
         let field = aspects.get(&input).ok_or(Error::UnknownAspect(input))?;

@@ -1,0 +1,5 @@
+error[E0599]: no method named `total` found for reference `&Reads<'_>` in the current scope
+  --> tests/suite/ui/read_undeclared_total.rs:10:7
+   |
+10 |     r.total(Item::AMOUNT)
+   |       ^^^^^ method not found in `&Reads<'_>`

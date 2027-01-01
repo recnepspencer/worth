@@ -7,7 +7,7 @@ use super::program::{
     Reserve, Teller, CLERK, NORTH, TELLER,
 };
 use worth_query_decl::{Ability, Rights};
-use worth_query_host::{Acted, GrantTarget, Home, Run, SnapshotRead, MAIN};
+use worth_query_host::{GrantTarget, Home, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia, RecoveryLimits};
 use worth_query_ops::BreakGlassReason;
 use worth_query_ops::{
@@ -67,11 +67,10 @@ fn audit_bank_window_preserves_every_durable_move() {
         merge(&teller, side, None);
         let gesture = teller.begin_gesture().unwrap();
         gesture
-            .act(Run::fresh(Teller::ops([BankOp::AddAccountBalance {
+            .act(Teller::ops([BankOp::AddAccountBalance {
                 account: owner,
                 delta: 2,
-            }])))
-            .and_then(Acted::executed)
+            }]))
             .unwrap();
         gesture.adopt(None).unwrap();
         grant(
@@ -131,7 +130,7 @@ fn audit_bank_window_preserves_every_durable_move() {
             })
             .unwrap();
         teller
-            .act(Run::fresh(Reserve {
+            .act(Reserve {
                 owner,
                 summary: Some(worth_query_decl::BoundedString::new("transfer").unwrap()),
                 allocations: worth_query_decl::BoundedVec::new(vec![AllocSpec {
@@ -142,8 +141,7 @@ fn audit_bank_window_preserves_every_durable_move() {
                 .unwrap(),
                 notice_operation: Some(60),
                 check_initial_sum: None,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         let drain = |home: &Home<Bank>, dst: &mut BackupArchive| {
             let mut tip = worth_query_ops::OpsHome::new(home)

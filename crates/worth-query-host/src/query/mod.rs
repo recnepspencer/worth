@@ -12,14 +12,15 @@ mod search;
 
 use worth_authz::{DisclosedField, PageCursor, RowOrder, SortDirection, SortKey};
 use worth_exec::CancellationSource;
-use worth_id::{EntityId, SchemaAspectId};
-use worth_query_decl::lowering::WorthQuery;
+use worth_id::EntityId;
+use worth_query_decl::lowering::PageSpec;
 use worth_query_decl::{lowering::QueryDecl, lowering::QueryParam};
 use worth_value::encode_column;
 
-pub(crate) use access::PageRead;
+mod recording;
 pub use cursor::Cursor;
 pub(crate) use matcher::{footprint, Matcher, Serves};
+pub(crate) use recording::{parameters, recorded};
 pub(crate) use search::search;
 pub use search::Ranked;
 
@@ -75,7 +76,7 @@ impl<E> QueryPage<E> {
 /// footprints as `Q::From`, so each asks this before it evaluates, reads
 /// or records anything: a query borrowing a registered name reads a
 /// registered entity's rows only as that entity.
-pub(crate) fn registered<Q: WorthQuery>(core: &Core) -> Result<&EntityLayout, Error> {
+pub(crate) fn registered<Q: PageSpec>(core: &Core) -> Result<&EntityLayout, Error> {
     let (_, layout) = core
         .lowered
         .registered_query(&core.program, Q::QUERY.name())?;
@@ -99,12 +100,8 @@ pub(crate) struct QueryCall<'q> {
 }
 
 impl<'q> QueryCall<'q> {
-    pub(crate) fn params(&self) -> &[QueryParam] {
-        &self.params
-    }
-
     /// The call `query` makes, after [`registered`] admits `Q`.
-    pub(crate) fn of<Q: WorthQuery>(
+    pub(crate) fn of<Q: PageSpec>(
         core: &Core,
         query: Q,
         window: Window<'q>,
@@ -121,25 +118,31 @@ impl<'q> QueryCall<'q> {
 }
 
 pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E>, Error> {
-    run_reading(pinned, call).map(|(page, _)| page)
+    execute(pinned, &call, |_, _| Ok(()), |_, _, _| Ok(())).map(|(page, ())| page)
 }
 
-/// [`run`], with what of the branch decided the page and the aspects it
-/// read of each row there.
-pub(crate) fn run_reading<E>(
+fn execute<E, R>(
     pinned: &Pinned,
-    call: QueryCall<'_>,
-) -> Result<(QueryPage<E>, (PageRead, Vec<SchemaAspectId>)), Error> {
+    call: &QueryCall<'_>,
+    admit: impl Fn(&'static str, &[usize]) -> Result<(), Error>,
+    observe: impl Fn(
+        &Matcher<'_>,
+        access::RowSource,
+        Option<Vec<worth_value::KeyRange>>,
+    ) -> Result<R, Error>,
+) -> Result<(QueryPage<E>, R), Error> {
     again(|| {
         let mut matcher = Matcher::new(pinned, call.decl, &call.params)?;
+        admit(matcher.layout.name(), matcher.selection().1)?;
         let view = matcher.view.clone();
         if let Some(candidates) = view.for_candidates() {
             matcher.view = candidates.into();
         }
         pinned.release_after(&view, || {
-            let (page, read) = page(pinned, &call, &matcher)?;
+            let (page, source, ranges) = page(pinned, call, &matcher)?;
             view.collect_selected(page.rows().iter().map(DisclosedEntity::entity))?;
-            Ok((page, (read, matcher.aspects()?)))
+            let reading = observe(&matcher, source, ranges)?;
+            Ok((page, reading))
         })
     })
 }
@@ -148,7 +151,14 @@ fn page<E>(
     pinned: &Pinned,
     call: &QueryCall<'_>,
     matcher: &Matcher<'_>,
-) -> Result<(QueryPage<E>, PageRead), Error> {
+) -> Result<
+    (
+        QueryPage<E>,
+        access::RowSource,
+        Option<Vec<worth_value::KeyRange>>,
+    ),
+    Error,
+> {
     let mut paging = Paging::new(pinned, matcher.decl, &call.params)?;
     if let Some(limit) = call.limit {
         paging.limit = paging.limit.min(limit.get());
@@ -174,7 +184,7 @@ fn page<E>(
     );
     let found = matcher.page_rows(&paging, after.as_ref(), &work)?;
     let page = paging.page(pinned, (found.rows, after.as_ref()), found.plan)?;
-    Ok((page, found.read))
+    Ok((page, found.source, found.ranges))
 }
 
 /// How one call of a query orders its admitted rows into a page, and binds

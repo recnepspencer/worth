@@ -6,9 +6,7 @@
 
 use worth_query_decl::lowering::WorthEntity;
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::{
-    GrantTarget, Pace, PrincipalStatus, RefusalKind, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{GrantTarget, Pace, PrincipalStatus, RefusalKind, Session, MAIN};
 use worth_query_ops::OpsReadExt;
 
 use super::fixture::org::{

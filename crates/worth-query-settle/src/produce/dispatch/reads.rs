@@ -168,9 +168,7 @@ impl<C> ProducerReads<'_, C> {
         C: d::lowering::ReadsReduction<R>,
     {
         let group = at.into_group_ref();
-        self.ordinary(Op::Reduced(R::NAME), None, |r| {
-            r.read_reduction::<R>(&group)
-        })
+        self.ordinary(Op::Whole(R::NAME), None, |r| r.read_reduction::<R>(&group))
     }
     pub fn name_of<S: WorthNamingScheme>(
         &mut self,

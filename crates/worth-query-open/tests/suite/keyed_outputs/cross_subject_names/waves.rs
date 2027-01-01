@@ -1,6 +1,5 @@
 //! The crate writer closes before the shelf reads it. Only the final plan runs.
 use super::*;
-use worth_query_host::SnapshotRead;
 
 /// Gives shelves new plans and the first shelf a crate, in one commit.
 pub(super) fn crated(w: &World, plans: &[(usize, &str)]) -> Result<(), Error> {
@@ -21,15 +20,14 @@ pub(super) fn crate_on(w: &World, at: usize, plans: &[(usize, &str)]) -> Result<
         crates: text("c=box"),
     });
     let result =
-        w.s.act(Run::fresh(Arrange {
+        w.s.act(Arrange {
             ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .map(drop);
     // Pack supplies Holds to Stow. Even if the shelf plan changed too,
     // Stow must run once with the final crate membership, including refusals.
     assert_eq!(w.runs.lock().unwrap().get(&w.shelves[at].id()), Some(&1));
-    result
+    result.map_err(worth_query_host::Error::from)
 }
 
 #[test]

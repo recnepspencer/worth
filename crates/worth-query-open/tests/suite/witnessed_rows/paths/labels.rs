@@ -37,14 +37,14 @@ where
         + Declares<Entity, Step>
         + Declares<Entity, Tag>,
 {
-    type Output = EntityRef<Root>;
+    type Made = EntityRef<Root>;
     type Refusal = worth_query_host::Error;
 
     fn apply(
         d: &mut worth_query_host::Draft<'_, P, Self>,
         _: Self,
         _: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let container = d.insert(Container { size: 3 })?;
         let root = d.insert(Root { container })?;
         d.insert(Step {
@@ -102,9 +102,8 @@ macro_rules! probe {
                 .0;
         let who = principal(&home, "builder", EDITOR);
         let s = home.session(who).unwrap();
-        s.act(Run::fresh(TagStep {}))
-        .and_then(worth_query_host::Acted::executed)
-        .map(|(root, _)| {
+        s.act(TagStep {})
+        .map(|root| {
             let query = (root, area(7));
             let pin = s.pin().unwrap();
             pin.settled::<ProjectedAreas>(query).unwrap().into_parts()
@@ -117,7 +116,7 @@ fn a_path_cannot_probe_an_undeclared_label_index() {
     let refused = probe!(Unlisted).err().unwrap();
     assert!(
         matches!(
-            worth_query_runtime::error_inner(&refused),
+            worth_query_runtime::error_inner(&worth_query_host::Error::from(refused.clone())),
             worth_query_runtime::ErrorInner::ProducerDefect {
                 producer: Unlisted::NAME,
                 defect: worth_relational::ProducerDefect::Undeclared,

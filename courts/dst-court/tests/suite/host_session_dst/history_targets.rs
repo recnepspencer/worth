@@ -4,9 +4,9 @@
 use super::hidden::Hidden;
 use super::program::Docs;
 use super::{ops, run, simulate, Answer, Op, Plan, Tally, Trace, World};
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsConflictReviewExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[test]
 fn merge_after_revert_preserves_twin_observations() {

@@ -7,10 +7,7 @@ fn unrelated_commits_do_not_run_the_producer() {
     assert_eq!(read(), [(0, super::Memo::Produced)]);
     let diagnostics = worth_query_ops::OpsHome::new(&home).diagnostics();
     for x in 2..=1001 {
-        editor
-            .act(super::Run::fresh(super::SetPartX { part: ids[1], x }))
-            .and_then(super::Acted::executed)
-            .unwrap();
+        editor.act(super::SetPartX { part: ids[1], x }).unwrap();
         let before = diagnostics.reading_stats();
         assert_eq!(read(), [(0, super::Memo::Reused)]);
         assert_eq!(diagnostics.reading_stats().compared - before.compared, 0);
@@ -22,19 +19,18 @@ fn a_second_crossing_survives_restoring_the_first_and_reading_an_old_pin() {
     use super::*;
     let (home, editor) = editor_home();
     let ids = parts(&editor, 2);
-    let read = |pin: &PinnedSnapshot<Cad>| {
+    let read = |pin: &ReadHead<Cad>| {
         observed(&home, || {
             pin.once::<PartCount>(Count::SumX(ids.clone())).unwrap()
         })
     };
     let set = |i: usize, x| {
         editor
-            .act(Run::fresh(crate::suite::fixture::EditCad {
+            .act(crate::suite::fixture::EditCad {
                 batch: crate::suite::fixture::CadOps {
                     ops: vec![crate::suite::fixture::CadOp::SetPartX { part: ids[i], x }],
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap()
     };
     let first = editor.pin().unwrap();
@@ -72,12 +68,11 @@ fn the_fork_compares_the_parent_once_and_then_tracks_its_own_edits() {
     assert_eq!(diag.reading_stats().compared - before.compared, 1);
     assert_eq!(diag.reading_stats().nodes, 2);
     editor
-        .act(Run::fresh(crate::suite::fixture::EditCad {
+        .act(crate::suite::fixture::EditCad {
             batch: crate::suite::fixture::CadOps {
                 ops: vec![crate::suite::fixture::CadOp::SetPartX { part: ids[0], x: 7 }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(read(), [(7, Memo::Produced)]);
     assert_eq!(readings(&home, &main, &ids), [(0, Memo::Reused)]);
@@ -93,12 +88,11 @@ fn eight_disjoint_versions_keep_their_pins_and_the_ninth_retires_the_oldest() {
     assert_eq!(readings(&home, &first, &ids), [(0, Memo::Produced)]);
     for n in 1..=8 {
         editor
-            .act(Run::fresh(crate::suite::fixture::EditCad {
+            .act(crate::suite::fixture::EditCad {
                 batch: crate::suite::fixture::CadOps {
                     ops: vec![crate::suite::fixture::CadOp::SetPartX { part: ids[0], x: n }],
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         assert_eq!(
             readings(&home, &editor.pin().unwrap(), &ids),
@@ -132,15 +126,14 @@ fn an_expired_position_still_hits_the_exact_basis() {
     let mut second = None;
     for n in 1..=4097 {
         editor
-            .act(Run::fresh(crate::suite::fixture::EditCad {
+            .act(crate::suite::fixture::EditCad {
                 batch: crate::suite::fixture::CadOps {
                     ops: vec![crate::suite::fixture::CadOp::SetPartX {
                         part: ids[1],
                         x: n + 1,
                     }],
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         if n == 1 {
             second = Some(editor.pin().unwrap());
@@ -289,12 +282,11 @@ fn undo_and_redo_reuse_exact_bases_without_comparison() {
     let read = || readings(&home, &editor.pin().unwrap(), &ids);
     assert_eq!(read(), [(0, Memo::Produced)]);
     editor
-        .act(Run::fresh(crate::suite::fixture::EditCad {
+        .act(crate::suite::fixture::EditCad {
             batch: crate::suite::fixture::CadOps {
                 ops: vec![crate::suite::fixture::CadOp::SetPartX { part: ids[0], x: 7 }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(read(), [(7, Memo::Produced)]);
     let diag = worth_query_ops::OpsHome::new(&home).diagnostics();
@@ -323,12 +315,11 @@ fn alternating_untracked_pins_hit_both_variants() {
         .map(|x| {
             let pin = editor.pin().unwrap();
             editor
-                .act(Run::fresh(crate::suite::fixture::EditCad {
+                .act(crate::suite::fixture::EditCad {
                     batch: crate::suite::fixture::CadOps {
                         ops: vec![crate::suite::fixture::CadOp::SetPartX { part: ids[0], x }],
                     },
-                }))
-                .and_then(Acted::executed)
+                })
                 .unwrap();
             pin
         })

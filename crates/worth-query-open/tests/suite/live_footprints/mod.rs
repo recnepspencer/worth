@@ -21,13 +21,12 @@ use crate::suite::one_job::AskOnce;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::lowering::{FieldRef, WorthQuery};
+use worth_query_decl::lowering::{FieldRef, PageSpec};
 use worth_query_decl::{
     lowering::DisclosedField, lowering::WritableField, worth_program, BoundedString,
     BranchAuthorization, EntityId, EntityRef, RebacPolicy, ScopeKey, WorthBinaryValue, WorthEntity,
-    WorthQuery,
 };
-use worth_query_host::{Acted, Draft, Error, Home, LivePage, Run, Session, SnapshotRead};
+use worth_query_host::{Draft, Error, Home, LivePage, Session};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::fixture::{clock, principal, text, Held, EDITOR, HOME, VIEWER};
@@ -43,8 +42,7 @@ pub struct Entry {
     pub risk: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "ledger.entries", from = Entry, public, select(amount, label, tags, risk))]
+#[worth_query_decl::listing(name = "ledger.entries", from = Entry, public, select(amount, label, tags, risk))]
 pub struct Entries;
 
 #[derive(Debug, WorthEntity)]
@@ -99,28 +97,24 @@ impl Sheet {
 }
 
 /// The three lowest-ranked accounts: their label, rank and risk.
-#[derive(WorthQuery)]
-#[worth(name = "ledger.top_accounts", from = Account, public, order_by(rank),
+#[worth_query_decl::listing(name = "ledger.top_accounts", from = Account, public, order_by(rank),
         select(label, rank, risk), limit = 3)]
 pub struct TopAccounts;
 
 /// The open accounts of one code by label, showing their rank: it
 /// compares `code`, filters on `open`, orders by `label` and selects `rank`.
-#[derive(WorthQuery)]
-#[worth(name = "ledger.open_by_code", from = Account, public, filter = "open > 0",
+#[worth_query_decl::listing(name = "ledger.open_by_code", from = Account, public, filter = "open > 0",
         order_by(label), select(rank))]
 pub struct OpenByCode {
     pub code: i64,
 }
 
 /// Every sheet's title, by title: one field of ten.
-#[derive(WorthQuery)]
-#[worth(name = "ledger.titles", from = Sheet, public, order_by(title), select(title))]
+#[worth_query_decl::listing(name = "ledger.titles", from = Sheet, public, order_by(title), select(title))]
 pub struct Titles;
 
 /// Every account's label, by label.
-#[derive(WorthQuery)]
-#[worth(name = "ledger.labels", from = Account, public, order_by(label), select(label))]
+#[worth_query_decl::listing(name = "ledger.labels", from = Account, public, order_by(label), select(label))]
 pub struct Labels;
 
 #[derive(WorthEntity)]
@@ -130,8 +124,7 @@ pub struct Member {
     pub rank: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "ledger.members_by_code", from = Member, public, select(rank))]
+#[worth_query_decl::listing(name = "ledger.members_by_code", from = Member, public, select(rank))]
 pub struct MembersByCode {
     pub code: i64,
 }
@@ -139,8 +132,7 @@ pub struct MembersByCode {
 #[derive(worth_query_decl::WorthIndex)]
 #[worth(name = "ledger.member_code", on = Member, ordered(code))]
 pub struct MemberCode;
-#[derive(WorthQuery)]
-#[worth(name = "ledger.codes", from = Account, public, order_by(code), select(code))]
+#[worth_query_decl::listing(name = "ledger.codes", from = Account, public, order_by(code), select(code))]
 pub struct Codes;
 
 #[derive(Clone, Debug, WorthBinaryValue)]
@@ -231,11 +223,12 @@ pub enum LedgerOp {
     } = 20,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.ledger_result",version=1,life=owner)]
 pub struct LedgerResult {
-    pub accounts: Vec<EntityRef<Account>>,
-    pub entries: Vec<EntityRef<Entry>>,
-    pub members: Vec<EntityRef<Member>>,
+    pub accounts: worth_query_decl::BoundedVec<EntityRef<Account>, 4096>,
+    pub entries: worth_query_decl::BoundedVec<EntityRef<Entry>, 4096>,
+    pub members: worth_query_decl::BoundedVec<EntityRef<Member>, 4096>,
 }
 
 #[worth_query_host::action(name = "ledger.edit", writes(Account, Customer, Sheet, Member, Entry))]
@@ -265,12 +258,12 @@ pub fn edit(
                     Some(raw) => d.in_scope(ScopeKey::__from_raw_storage(raw)).insert(row)?,
                     None => d.insert(row)?,
                 };
-                out.accounts.push(id);
+                out.accounts.try_push(id)?;
             }
             LedgerOp::FillAccounts { count } => {
                 for rank in 0..count {
                     out.accounts
-                        .push(d.insert(account(&format!("a{rank}"), rank))?);
+                        .try_push(d.insert(account(&format!("a{rank}"), rank))?)?;
                 }
             }
             LedgerOp::SetAccountLabel { row, value } => d.set(row, Account::LABEL, value)?,
@@ -294,12 +287,12 @@ pub fn edit(
                 tags,
                 risk,
             } => {
-                out.entries.push(d.insert(Entry {
+                out.entries.try_push(d.insert(Entry {
                     amount,
                     label,
                     tags,
                     risk,
-                })?);
+                })?)?;
             }
             LedgerOp::SetEntryAmount { row, value } => d.set(row, Entry::AMOUNT, value)?,
             LedgerOp::SetEntryLabel { row, value } => d.set(row, Entry::LABEL, value)?,
@@ -318,7 +311,7 @@ pub fn edit(
                         .place_principal(who, row)?,
                     None => d.place_principal(who, row)?,
                 };
-                out.members.push(id);
+                out.members.try_push(id)?;
             }
             LedgerOp::DeleteMember { row } => d.delete(row)?,
             LedgerOp::MoveMemberScope { row, scope } => {
@@ -338,14 +331,12 @@ pub struct ByCode;
 #[worth(name = "ledger.by_risk", on = Account, ordered(risk))]
 pub struct ByRisk;
 
-#[derive(WorthQuery)]
-#[worth(name = "ledger.by_rank", from = Account, public, select(code))]
+#[worth_query_decl::listing(name = "ledger.by_rank", from = Account, public, select(code))]
 pub struct ByRank {
     pub rank: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "ledger.at_risk", from = Account, public, select(rank))]
+#[worth_query_decl::listing(name = "ledger.at_risk", from = Account, public, select(rank))]
 pub struct AtRisk {
     pub risk: i64,
 }
@@ -408,12 +399,10 @@ pub fn account(label: &str, rank: i64) -> Account {
 /// Runs `ops` as one commit of `session`.
 pub fn apply(session: &Session<Ledger>, ops: Vec<LedgerOp>) -> LedgerResult {
     session
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
 }
 
 pub fn insert(session: &Session<Ledger>, label: &str, rank: i64) -> EntityRef<Account> {
@@ -522,45 +511,71 @@ pub fn with_entry_patches(
 
 /// Inserts `count` accounts ranked `0..count` in one commit.
 pub fn fill(session: &Session<Ledger>, count: i64) -> Vec<EntityRef<Account>> {
-    apply(session, vec![LedgerOp::FillAccounts { count }]).accounts
+    apply(session, vec![LedgerOp::FillAccounts { count }])
+        .accounts
+        .to_vec()
 }
 
-pub trait AccountFieldOp<const F: u16>: Sized {
+pub trait AccountFieldOp<F>: Sized {
     fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp;
 }
 
-impl AccountFieldOp<{ Account::LABEL.position() }> for BoundedString<32> {
+impl
+    AccountFieldOp<
+        <Account as worth_query_decl::lowering::GroupField<{ Account::LABEL.position() }>>::Marker,
+    > for BoundedString<32>
+{
     fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp {
         LedgerOp::SetAccountLabel { row, value: self }
     }
 }
-impl AccountFieldOp<{ Account::RANK.position() }> for i64 {
+impl
+    AccountFieldOp<
+        <Account as worth_query_decl::lowering::GroupField<{ Account::RANK.position() }>>::Marker,
+    > for i64
+{
     fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp {
         LedgerOp::SetAccountRank { row, value: self }
     }
 }
-impl AccountFieldOp<{ Account::NOTE.position() }> for BoundedString<64> {
+impl
+    AccountFieldOp<
+        <Account as worth_query_decl::lowering::GroupField<{ Account::NOTE.position() }>>::Marker,
+    > for BoundedString<64>
+{
     fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp {
         LedgerOp::SetAccountNote { row, value: self }
     }
 }
-impl AccountFieldOp<{ Account::RISK.position() }> for i64 {
+impl
+    AccountFieldOp<
+        <Account as worth_query_decl::lowering::GroupField<{ Account::RISK.position() }>>::Marker,
+    > for i64
+{
     fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp {
         LedgerOp::SetAccountRisk { row, value: self }
     }
 }
-impl AccountFieldOp<{ Account::CODE.position() }> for i64 {
+impl
+    AccountFieldOp<
+        <Account as worth_query_decl::lowering::GroupField<{ Account::CODE.position() }>>::Marker,
+    > for i64
+{
     fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp {
         LedgerOp::SetAccountCode { row, value: self }
     }
 }
-impl AccountFieldOp<{ Account::OPEN.position() }> for i64 {
+impl
+    AccountFieldOp<
+        <Account as worth_query_decl::lowering::GroupField<{ Account::OPEN.position() }>>::Marker,
+    > for i64
+{
     fn into_ledger_op(self, row: EntityRef<Account>) -> LedgerOp {
         LedgerOp::SetAccountOpen { row, value: self }
     }
 }
 
-pub fn set<T, const F: u16>(
+pub fn set<T, F>(
     session: &Session<Ledger>,
     row: EntityRef<Account>,
     _field: FieldRef<Account, T, F>,
@@ -573,7 +588,7 @@ pub fn set<T, const F: u16>(
 }
 
 /// `live` held, with the wakes its `on_dirty` delivered.
-pub fn held<Q: WorthQuery>(live: LivePage<Ledger, Q>) -> (Held<Ledger, Q>, Arc<AtomicU64>) {
+pub fn held<Q: PageSpec>(live: LivePage<Ledger, Q>) -> (Held<Ledger, Q>, Arc<AtomicU64>) {
     let wakes = Arc::new(AtomicU64::new(0));
     let woken = wakes.clone();
     live.on_dirty(move || {

@@ -15,7 +15,7 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, InlineBytes, RebacPolicy, Rights, Timestamp,
     WorthRecord,
 };
-use worth_query_host::{Grant, GrantTarget, Home, Run, MAIN};
+use worth_query_host::{Grant, GrantTarget, Home, MAIN};
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::attempt_custody::Worker;
@@ -48,6 +48,8 @@ pub(super) struct RawJobRun {
     requester: InlineBytes<16>,
     requested_for: Option<u32>,
     answer_row: InlineBytes<16>,
+    subject: InlineBytes<16>,
+    evidence: InlineBytes<32>,
     purpose: u32,
     runtime: u64,
     until: Timestamp,
@@ -169,6 +171,35 @@ fn unknown_job_status_byte_is_refused_never_decoded_as_dead_lettered_or_closed()
     Ok(())
 }
 
+#[test]
+fn substituted_subject_or_evidence_never_releases_a_lease() -> Test {
+    for subject in [false, true] {
+        let w = World::new()?;
+        let job = w.request(1, w.workload())?;
+        let other = InlineBytes::new(w.people.ana.to_le_bytes())?;
+        let empty = InlineBytes::new([0; 32])?;
+        let w = w.changed(|disk, cfg| {
+            tamper_desk(disk, cfg, job, |raw| {
+                if subject {
+                    raw.subject = other.clone();
+                } else {
+                    raw.evidence = empty.clone();
+                }
+            })
+        })?;
+        let (mut worker, leases) = w.worker()?;
+        worker.drain_due()?;
+        assert!(leases.try_recv().is_err());
+        let viewer = w.home.session(w.people.ana)?;
+        assert!(matches!(
+            w.jobs.status(&viewer, job)?,
+            worth_jobs::JobStatus::RefusedAuthority { .. }
+        ));
+        assert_eq!(w.renderings()?, 0);
+    }
+    Ok(())
+}
+
 fn open_mart_with_erp() -> Test<(RamDisk, HomeConfig, Home<Mart>, PluginId)> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(
         1_700_000_000_000_000,
@@ -285,19 +316,18 @@ fn corrupt_job_dispatched_to_mismatched_plugin_lane_is_not_overwritten_as_refuse
         ))
     })?;
     let session = home.session(requester)?;
-    let due = session
-        .act(Run::fresh(FileDue { order: 77 }))?
-        .executed()?
-        .0;
+    let due = session.act(FileDue { order: 77 })?;
     let jobs = JobHost::open(home.clone(), plugin_world::key("lease-signer")?)?;
-    let (job, _) = session
-        .act(Run::fresh(RequestSync {
+    let job = session.execute_checked(
+        &session.plan(RequestSync {
             due,
             workload: other_agent.to_le_bytes(),
             timeout_micros: u64::try_from(LEASE.as_micros()).unwrap_or(u64::MAX),
             max_attempts: 2,
-        }))?
-        .executed()?;
+        })?,
+        None,
+        |_| Ok::<(), worth_jobs::Error>(()),
+    )?;
     drop(session);
     drop(jobs);
     home.close()?;

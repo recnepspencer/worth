@@ -1,12 +1,14 @@
 //! Typed complete sets, local to one callback invocation.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use worth_id::TableId;
 use worth_query_decl::lowering::{
-    Endpoint, Slot, Target, WorthEntity, WorthKey, WorthNameDiscriminator, WorthNameRole,
+    Endpoint, Target, WorthEntity, WorthKey, WorthNameDiscriminator, WorthNameRole,
     WorthNamingScheme, WorthProducer,
 };
 use worth_query_decl::{
@@ -152,7 +154,12 @@ fn distinct(keys: &[impl WorthKey], minimum: usize) -> Engine<BTreeSet<RawBytes>
     Ok(found)
 }
 
+mod slot;
+use slot::Donors;
+pub use slot::Slot;
+
 struct Image {
+    lineage: Option<(u32, Rc<Cell<Donors>>)>,
     entity: &'static worth_query_decl::lowering::EntityDecl,
     slots: Vec<Option<PendingValue>>,
 }
@@ -161,6 +168,7 @@ struct Image {
 pub struct RowSet<'a, W: WorthProducer> {
     admit: &'a dyn Fn(TableId, worth_id::EntityId) -> Engine<()>,
     owner: worth_id::EntityId,
+    schemes: &'a crate::schema::Schemes,
     rows: BTreeMap<(TableId, RawBytes), Image>,
     batch: Arc<()>,
     links: Vec<(
@@ -234,7 +242,7 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
         W: Emits<E>,
     {
         let answer = self.standing().and_then(|()| {
-            let key = row.__address(&self.batch);
+            let key = row.address(&self.batch);
             let at = (
                 E::ENTITY.table(),
                 key.ok_or(ProducerDefect::InvalidEmission)?,
@@ -273,10 +281,28 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
         let slots = row.__slots(self.owner);
         let slots = slots.map_err(|_| ProducerDefect::InvalidEmission)?;
         let at = (entity.table(), address.clone());
-        if self.rows.insert(at, Image { entity, slots }).is_some() {
+        let scheme = N::Entity::NAMES;
+        let lineage = self
+            .schemes
+            .get(scheme.name())
+            .filter(|(_, decl)| *decl == scheme)
+            .map(|(id, _)| (*id, Rc::new(Cell::new(Donors::Birth))));
+        let slot = Slot::new(key, address, self.batch.clone(), lineage.clone());
+        if self
+            .rows
+            .insert(
+                at,
+                Image {
+                    entity,
+                    slots,
+                    lineage,
+                },
+            )
+            .is_some()
+        {
             return Err(ProducerDefect::InvalidEmission.into());
         }
-        Ok(Slot::__new(key, Target::__new(address, self.batch.clone())))
+        Ok(slot)
     }
 
     fn address<E: EmittedEntity>(&self, key: &<E as EmittedEntity>::Key) -> Engine<RawBytes> {
@@ -311,9 +337,11 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
     pub(super) fn new(
         owner: worth_id::EntityId,
         admit: &'a dyn Fn(TableId, worth_id::EntityId) -> Engine<()>,
+        schemes: &'a crate::schema::Schemes,
     ) -> Self {
         Self {
             owner,
+            schemes,
             admit,
             rows: BTreeMap::new(),
             links: Vec::new(),
@@ -333,7 +361,11 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
     pub(super) fn finish(mut self, reads: &mut Evaluation<'_, '_, '_>) -> Engine<()> {
         let mut engine = reads.reads.borrow_mut();
         for ((table, key), image) in std::mem::take(&mut self.rows) {
-            let Image { entity, slots } = image;
+            let Image {
+                entity,
+                slots,
+                lineage,
+            } = image;
             let layout = reads
                 .inputs
                 .emitted
@@ -371,7 +403,28 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
                     None => return Err(ProducerDefect::InvalidEmission.into()),
                 }
             }
-            engine.emit(table, key, fields)?;
+            if let Some((scheme, donors)) = lineage {
+                engine.emit(table, key.clone(), fields)?;
+                match donors.replace(Donors::Invalid) {
+                    Donors::Birth => {
+                        // A new subject reusing a withdrawn key is a different occurrence.
+                        let occurrence = worth_id::derive(
+                            worth_id::Domain::Occurrence,
+                            &[&reads.subject.to_le_bytes(), key.as_bytes()],
+                        );
+                        engine.emit_renewable_birth(
+                            table,
+                            key,
+                            scheme,
+                            RawBytes::try_new(occurrence.as_slice()).map_err(codec)?,
+                        )?;
+                    }
+                    Donors::Apply(apply) => apply(&mut engine, key)?,
+                    Donors::Invalid => return Err(ProducerDefect::InvalidEmission.into()),
+                }
+            } else {
+                engine.emit(table, key, fields)?;
+            }
         }
         for (link, from, to) in self.links {
             if !reads.inputs.emission_relations.contains(&link) {
@@ -380,7 +433,13 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
             engine.emit_link(link.kind().get(), from, to)?;
         }
         for ((_, key), (scheme, apply)) in self.names {
-            if scheme.is_some_and(|s| !reads.inputs.naming.contains(&s)) {
+            if scheme.is_some_and(|s| {
+                reads
+                    .inputs
+                    .schemes
+                    .get(s.name())
+                    .is_none_or(|(_, decl)| *decl != s)
+            }) {
                 return Err(ProducerDefect::InvalidEmission.into());
             }
             apply(&mut engine, key)?;

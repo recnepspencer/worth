@@ -5,10 +5,10 @@ use worth_home::{RecordKey, RecordPage};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
     ActionWritten, AdmitsReader, Declares, Entity, Expiring, FieldRef, FieldType, GroupRef,
-    IdentifiableRelation, Naming, Observed, ProgramScope, Reach, Reads, Record, Reduction,
-    Relation, RelationId, SplitsWith, WorthAction, WorthAspect, WorthEntity, WorthGroup,
-    WorthNameDiscriminator, WorthNamingScheme, WorthObservedChannel, WorthPrincipal, WorthReach,
-    WorthRecord, WorthReduction, WorthReferenceGate, WritableField, Writes, WritesField,
+    IdentifiableRelation, Naming, Observed, ProgramScope, Reach, Record, Reduction, Relation,
+    RelationId, SplitsWith, WorthAction, WorthAspect, WorthEntity, WorthNameDiscriminator,
+    WorthNamingScheme, WorthObservedChannel, WorthPrincipal, WorthReach, WorthRecord,
+    WorthReduction, WorthReferenceGate, WritableField, Writes, WritesField,
 };
 use worth_query_decl::{EntityRef, NamedRef, PurposeId, Timestamp, WorthProgram};
 use worth_query_host::{Draft, Error};
@@ -69,7 +69,7 @@ impl<P: ProgramScope, A> OpsDraftAdvancedExt<P, A> for Draft<'_, P, A> {
         self.runtime_rewire(id, from, to)
     }
 
-    fn set_payload<R: IdentifiableRelation + WritableField<I, A>, T: FieldType, const I: u16>(
+    fn set_payload<R: IdentifiableRelation + WritableField<I, A>, T: FieldType, I>(
         &mut self,
         id: RelationId<R>,
         field: FieldRef<R, T, I>,
@@ -99,7 +99,6 @@ impl<P: ProgramScope, A> OpsDraftAdvancedExt<P, A> for Draft<'_, P, A> {
     ) -> Result<Option<(EntityRef<R::From>, EntityRef<R::To>, R)>, Error>
     where
         P: Declares<Relation, R>,
-        A: Reads<R>,
     {
         self.runtime_edge(id)
     }
@@ -137,7 +136,6 @@ impl<P: ProgramScope, A> OpsDraftAdvancedExt<P, A> for Draft<'_, P, A> {
     ) -> Result<RecordPage<R>, Error>
     where
         P: Declares<Record, R>,
-        A: Reads<R>,
         R::Access: AdmitsReader<A, R>,
     {
         self.runtime_scan_records(prefix, after, limit, at)
@@ -149,7 +147,6 @@ impl<P: ProgramScope, A> OpsDraftAdvancedExt<P, A> for Draft<'_, P, A> {
     ) -> Result<SignedTotal, Error>
     where
         P: Declares<Reduction, R>,
-        A: Reads<<R::Group as WorthGroup>::Row>,
     {
         self.runtime_staged_total::<R>(at)
     }
@@ -187,7 +184,6 @@ impl<P: ProgramScope, A> OpsDraftAdvancedExt<P, A> for Draft<'_, P, A> {
     ) -> Result<NamedRef<S>, Error>
     where
         P: Declares<Naming, S> + Declares<Entity, S::Target>,
-        A: Reads<S::Target>,
     {
         self.runtime_named::<S>(row)
     }
@@ -225,7 +221,7 @@ impl<P: ProgramScope, A> OpsDraftAdvancedExt<P, A> for Draft<'_, P, A> {
     fn require_fresh<C: WorthObservedChannel>(&mut self, subject: EntityId) -> Result<C, Error>
     where
         P: WorthProgram + Declares<Observed, C>,
-        A: WorthAction + Reads<C>,
+        A: WorthAction,
     {
         self.runtime_require_fresh::<C>(subject)
     }
@@ -248,7 +244,6 @@ impl<P: ProgramScope, A> OpsDraftAdvancedExt<P, A> for Draft<'_, P, A> {
     ) -> Result<bool, Error>
     where
         P: Declares<Reach, R>,
-        A: Reads<R::Over>,
     {
         self.runtime_reaches::<R>(from, to)
     }
@@ -261,7 +256,7 @@ impl<P: ProgramScope, A> OpsDraftAdvancedExt<P, A> for Draft<'_, P, A> {
         self.runtime_limit_settlement(budget, stop);
     }
 
-    fn expect_field<E: WorthEntity, T: FieldType, const I: u16>(
+    fn expect_field<E: WorthEntity, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -269,7 +264,6 @@ impl<P: ProgramScope, A> OpsDraftAdvancedExt<P, A> for Draft<'_, P, A> {
     ) -> Result<(), Error>
     where
         P: Declares<Entity, E>,
-        A: Reads<E>,
     {
         self.runtime_expect_field(id, field, expected)
     }

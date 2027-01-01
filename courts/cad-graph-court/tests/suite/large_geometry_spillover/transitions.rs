@@ -3,30 +3,28 @@
 //! solid is reclaimed whole once nothing reads it.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Home, NameSelection, PinnedSnapshot, ResolvedName, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Home, ReadHead, Session, MAIN};
 use worth_query_open::{DirectoryMode, RamDisk, RamMedia};
 use worth_query_ops::{ReclaimLimits, ReclaimReport};
 
 use super::program::{
     directory, feature_name, open, principal, run_action, scratch, sweep_solid, text,
-    wrap_cut_solid, DeleteCut, InsertNamedCut, InsertSweep, InsertWrapCut, Parts, ReviseCut,
-    ReviseSweep, SweepFeature, SweepSolver, WrapCutFeature, WrapCutSolver, ENGINEER,
+    wrap_cut_solid, CutShells, DeleteCut, InsertNamedCut, InsertSweep, InsertWrapCut, Parts,
+    ReviseCut, ReviseSweep, SweepFeature, SweepSolver, WrapCutFeature, WrapCutSolver, ENGINEER,
     FACES_PER_SLOT, SWEEP, WRAP_CUT,
 };
 
 /// The chunks a blob of a wrap cut's shell is kept in.
 const CUT_CHUNKS: u64 = WRAP_CUT.div_ceil(64 << 10) as u64;
 
-fn cut_of(pin: &PinnedSnapshot<Parts>, cut: EntityRef<WrapCutFeature>) -> (u32, u32) {
+fn cut_of(pin: &ReadHead<Parts>, cut: EntityRef<WrapCutFeature>) -> (u32, u32) {
     let solid = pin.output::<WrapCutSolver>(cut).unwrap().unwrap();
     let row = pin.row(cut).unwrap();
     assert_eq!(solid, wrap_cut_solid(row.slot_count, row.revision));
     (row.slot_count, row.revision)
 }
 
-fn sweep_of(pin: &PinnedSnapshot<Parts>, part: EntityRef<SweepFeature>) -> u32 {
+fn sweep_of(pin: &ReadHead<Parts>, part: EntityRef<SweepFeature>) -> u32 {
     let solid = pin.output::<SweepSolver>(part).unwrap().unwrap();
     assert_eq!(solid.shell_bytes.as_bytes().len(), SWEEP);
     let row = pin.row(part).unwrap();
@@ -58,16 +56,17 @@ fn derived_solids_read_back_bit_identical_across_reopen_fork_merge_and_history()
         },
     )
     .unwrap();
-    let (cut, name) = run_action(
-        &session,
-        InsertNamedCut {
+    let cut = session
+        .act_ephemeral(InsertNamedCut {
             name: feature_name("wrap_cut_34"),
             slots: 34,
             note: text("34 slots"),
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let pin = session.pin().unwrap();
+    let shell = pin.query(CutShells).unwrap().rows()[0].id().unwrap();
+    let name = pin.follow(shell).unwrap();
+    assert_eq!(pin.row(shell).unwrap().cut, cut);
     let solid = pin.output::<WrapCutSolver>(cut).unwrap().unwrap();
     assert_eq!(solid.shell_bytes.as_bytes().len(), WRAP_CUT);
     assert_eq!((cut_of(&pin, cut), sweep_of(&pin, part)), ((34, 0), 0));
@@ -82,10 +81,9 @@ fn derived_solids_read_back_bit_identical_across_reopen_fork_merge_and_history()
     let cold = pin.output::<WrapCutSolver>(cut).unwrap().unwrap();
     assert_eq!(cold.face_count, 34 * FACES_PER_SLOT);
     assert_eq!(cold, solid);
-    assert_eq!(
-        pin.resolve_name(name, NameSelection::Exact).unwrap(),
-        ResolvedName::Exact(cut.id())
-    );
+    let restored = pin.query(CutShells).unwrap().rows()[0].id().unwrap();
+    assert_eq!(pin.follow(restored).unwrap(), name);
+    assert_eq!(pin.row(restored).unwrap().cut, cut);
     drop(pin);
 
     // A sibling part lands on a fork while main revises the sweep.

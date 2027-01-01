@@ -40,7 +40,7 @@ fn a_keyed_write_restarts_after_undo_and_replays_only_the_landing() {
         config, open_on_with_hooks, principal, CadHooks, CadOp, CadOps, EditCad, EDITOR,
     };
     use std::sync::atomic::Ordering;
-    use worth_query_host::{Acted, Run, RunKey};
+    use worth_query_host::IdempotencyKey;
     use worth_query_open::{RamDisk, RamMedia};
     let hooks = CadHooks::default();
     let home = open_on_with_hooks(RamMedia::new(&RamDisk::new()), config(), hooks.clone());
@@ -48,18 +48,18 @@ fn a_keyed_write_restarts_after_undo_and_replays_only_the_landing() {
     let session = home.session(who).unwrap();
     let part = bolt(&session);
     set_y(&session, part, 1);
-    let run = Some(RunKey::unbounded([4; 32]).with_request([5; 32]));
+    let run = Some(IdempotencyKey::unbounded([4; 32]));
     hooks.apply_batch_calls.store(0, Ordering::SeqCst);
     let write = || {
-        let request = Run::fresh(EditCad {
+        let request = EditCad {
             batch: CadOps {
                 ops: vec![CadOp::PauseFirstAttempt, CadOp::SetPartY { part, y: 3 }],
             },
-        });
-        session.act(match run {
-            Some(key) => request.with_request_key(key),
-            None => request,
-        })
+        };
+        match run {
+            Some(key) => session.act_keyed(key, request),
+            None => session.act(request),
+        }
     };
     let first = std::thread::scope(|scope| {
         let acting = scope.spawn(write);
@@ -69,8 +69,8 @@ fn a_keyed_write_restarts_after_undo_and_replays_only_the_landing() {
         hooks.apply_batch_pause.release();
         acting.join().unwrap()
     });
-    assert!(matches!(first.unwrap(), Acted::Executed(..)));
-    assert!(matches!(write().unwrap(), Acted::Replayed { .. }));
+    first.unwrap();
+    write().unwrap();
     assert_eq!(hooks.apply_batch_calls.load(Ordering::SeqCst), 2);
     assert_eq!(head_y(&session, part), 3);
 }

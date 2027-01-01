@@ -31,7 +31,7 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                 (true, Posture::Inferred) => {
                     shape.target() == entity.and_then(|e| e.disclosure_owner()).map(|o| o.owner())
                 }
-                (true, _) => false,
+
                 (false, Posture::Inferred) => {
                     content == References::None
                         && shape.target().is_none()
@@ -49,7 +49,9 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                         .flat_map(|p| p.gates())
                         .filter(|g| g.subject().is_none());
                     match policy {
-                        crate::row::OnBroken::Ask if gates.next().is_none() => {
+                        crate::row::OnBroken::Ask
+                            if !gates.any(|g| g.reference_field.is_none()) =>
+                        {
                             return Err(invalid("on_broken = ask requires a reference gate"))
                         }
                         crate::row::OnBroken::Block(name) if !gates.any(|g| g.name() == name) => {
@@ -94,7 +96,7 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                             } else {
                                 <crate::NameStanding as crate::field::FieldType>::IDENTITY
                             }
-                        && catalog.parts.naming.contains(scheme)
+                        && catalog.naming.contains(scheme)
                         && worth_authz::FieldPolicy::fed([shape.policy(), output.shape().policy()])
                             == Some(output.shape().policy())
                 }
@@ -108,14 +110,22 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                         && shape.kind() != ValueKind::Name
                         && !reason.trim().is_empty()
                 }
-                (false, Posture::Link(name, id, target)) => {
+                // A ranked child can bind its immutable owner column to the
+                // very same edge used for topological membership.
+                (owner, Posture::Link(name, id, target)) => {
                     let relation = catalog
                         .parts
                         .relations
                         .iter()
                         .find(|r| r.name() == name)
                         .ok_or_else(|| invalid("link requires a registered relation"))?;
-                    field.target_type == Some(target)
+                    (!owner
+                        || catalog
+                            .parts
+                            .topological_ranks
+                            .iter()
+                            .any(|rank| rank.owner() == relation && rank.rank_field().row() == row))
+                        && field.target_type == Some(target)
                         && relation.binding().is_some_and(|(registered, from, to)| {
                             registered == id
                                 && entity == Some(from)
@@ -128,6 +138,7 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                         && admits_link(field, relation)
                         && bound.insert(name)
                 }
+                (true, _) => false,
             };
             if !valid {
                 return Err(invalid("expected a single directed max_out = 1 link with block or cascade, a disclosure owner, a named field with its standing and registered scheme, or a justified weak_ref"));

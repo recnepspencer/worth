@@ -29,7 +29,13 @@ pub type DisclosedFields = (RowRef, Vec<DisclosedOptional<Arc<[Value]>>>);
 /// Shared only by the reads of one offer, including parallel and nested demands.
 pub(super) struct Deadlines {
     pub(super) sample: Option<Timestamp>,
-    pub(super) next: Mutex<Option<i64>>,
+    bounds: Mutex<TimeBounds>,
+}
+
+#[derive(Default)]
+struct TimeBounds {
+    valid_until: Option<i64>,
+    wake: Option<i64>,
 }
 
 /// A disclosed selection to resample at the current commit. Outputs can
@@ -75,7 +81,7 @@ impl ReadView {
         view.deadlines = (!self.schema.deadlines().is_empty()).then(|| {
             Arc::new(Deadlines {
                 sample,
-                next: Default::default(),
+                bounds: Mutex::default(),
             })
         });
         view
@@ -129,10 +135,38 @@ impl ReadView {
         let Some(d) = &self.deadlines else {
             return Ok(None);
         };
-        Ok(d.next
+        Ok(d.bounds
             .lock()
             .map_err(|_| Error::Poisoned)?
+            .wake
             .map(Timestamp::from_unix_micros))
+    }
+
+    /// Unlike a wake, an already elapsed validity bound still matters.
+    pub fn valid_until(&self) -> Result<Option<Timestamp>, Error> {
+        let Some(d) = &self.deadlines else {
+            return Ok(None);
+        };
+        Ok(d.bounds
+            .lock()
+            .map_err(|_| Error::Poisoned)?
+            .valid_until
+            .map(Timestamp::from_unix_micros))
+    }
+
+    /// A disclosed answer carries the earliest bound of its recorded inputs.
+    pub fn observe_deadline(&self, end: Timestamp) -> Result<(), Error> {
+        if let Some(d) = &self.deadlines {
+            let mut bounds = d.bounds.lock().map_err(|_| Error::Poisoned)?;
+            bounds.valid_until =
+                crate::kernel::deadline_meet(bounds.valid_until, end.unix_micros(), None);
+            bounds.wake = crate::kernel::deadline_meet(
+                bounds.wake,
+                end.unix_micros(),
+                d.sample.map(Timestamp::unix_micros),
+            );
+        }
+        Ok(())
     }
 
     /// A query can inspect many more rows than it returns. Bind only the
@@ -199,21 +233,16 @@ impl ReadView {
             return Ok(());
         };
         self.record_deadline(MemoDeadline::Row(row.entity()))?;
-        let Some(d) = &self.deadlines else {
+        if self.deadlines.is_none() {
             return Ok(());
-        };
+        }
         // Inspect only a fully disclosed deadline, even for a partial projection.
         let access = disclosure.row(row, &self.shape(aspect)?)?;
         if let DisclosedOptional::Present(cell) =
             access.optional(0, || bundle.and_then(|b| b.cell(aspect)))
             && let [Value::Timestamp(end)] = cell.fields()?
         {
-            let mut next = d.next.lock().map_err(|_| Error::Poisoned)?;
-            *next = crate::kernel::deadline_meet(
-                *next,
-                end.unix_micros(),
-                d.sample.map(|time| time.unix_micros()),
-            );
+            self.observe_deadline(*end)?;
         }
         Ok(())
     }
@@ -261,6 +290,7 @@ impl ReadView {
                 charge,
             );
         }
+        self.table_scans.fetch_add(1, Ordering::Relaxed);
         // The directory has exactly one placement per entity, in entity
         // order. Reuse it instead of descending the same tree per row.
         let mut placements = Vec::new();
@@ -422,6 +452,7 @@ impl ReadView {
         table: TableId,
         cluster: Option<u64>,
     ) -> Result<Vec<EntityId>, Error> {
+        self.table_scans.fetch_add(1, Ordering::Relaxed);
         Ok(match cluster {
             Some(cluster) => {
                 let range = RowKey::tables_range(Scope::Branch, cluster, [table, table]);

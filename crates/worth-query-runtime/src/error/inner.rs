@@ -30,6 +30,10 @@ pub enum ErrorInner {
     Authz(Box<worth_authz::Error>),
     Exec(worth_exec::Error),
     DemandStopped(worth_exec::ExecutionStop),
+    DerivedWrite {
+        row: &'static str,
+        field: &'static str,
+    },
     Unsupported {
         item: &'static str,
         why: &'static str,
@@ -57,9 +61,8 @@ pub enum ErrorInner {
         attempts: u8,
     },
     ReleaseUnavailable,
-    NotExecuted {
-        outcome: &'static str,
-    },
+    IdempotencyConflict,
+    InFlight,
     UnknownBookmark,
     BranchName {
         exists: bool,
@@ -74,6 +77,10 @@ pub enum ErrorInner {
     NoMergeContribution,
     SpeculativeEffect {
         action: &'static str,
+    },
+    BatchItem {
+        index: usize,
+        source: Error,
     },
     UndeclaredWrite {
         action: &'static str,
@@ -130,6 +137,7 @@ pub enum ErrorInner {
     EffectHandler {
         reason: Box<str>,
     },
+    UnbornQuestionSubject(EntityId),
     AnswerClosed(EntityId),
     AnswerRefused(Box<AnswerRefusal>),
     LiveClosed,

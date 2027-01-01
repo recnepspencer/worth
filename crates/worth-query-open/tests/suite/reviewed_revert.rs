@@ -1,7 +1,7 @@
 //! Inspection and publication through the application facade.
 use super::fixture::{config, open_on, principal, Cad, CadOp, EditCad, Part, OWNER};
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, CommitId, Run, Session, Side, SnapshotRead};
+use worth_query_host::{CommitId, Session, Side};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsSessionExt;
 use worth_query_ops::TransactionKind;
@@ -14,10 +14,12 @@ fn write(s: &Session<Cad>, row: EntityRef<Part>, x: Option<i64>, y: Option<i64>)
     if let Some(y) = y {
         ops.push(CadOp::SetPartY { part: row, y });
     }
-    s.act(Run::fresh(EditCad {
-        batch: super::fixture::CadOps { ops },
-    }))
-    .and_then(Acted::executed)
+    s.observe_publication(|session| {
+        session.act(EditCad {
+            batch: super::fixture::CadOps { ops },
+        })
+    })
+    .map(|(made, receipt)| (made, receipt.unwrap()))
     .unwrap()
     .1
     .commit()
@@ -27,14 +29,13 @@ fn write(s: &Session<Cad>, row: EntityRef<Part>, x: Option<i64>, y: Option<i64>)
 fn start(disk: &RamDisk) -> (worth_query_host::Home<Cad>, Session<Cad>, EntityRef<Part>) {
     let home = open_on(RamMedia::new(disk), config());
     let s = home.session(principal(&home, "maker", OWNER)).unwrap();
-    let (row, _) = s
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let row = s
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("plate"),
             x: 2,
             y: 0,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     (home, s, row)
 }
@@ -344,15 +345,13 @@ fn stale_and_revoked_expiring_write_and_wrong_purpose() {
     let home = open_on(RamMedia::new(&RamDisk::new()), config_at(time.clone()));
     let s = home.session(principal(&home, "owner", OWNER)).unwrap();
     let row = s
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("part"),
             x: 2,
             y: 0,
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let id = write(&s, row, Some(3), None);
     let who = home
         .govern(|tx| tx.set_principal(b"temporary", true))

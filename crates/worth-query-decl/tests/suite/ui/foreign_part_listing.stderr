@@ -4,38 +4,16 @@ error[E0277]: `Empty` does not declare `Body` as `worth_query_decl::lowering::En
 19 |     needs::<Empty>();
    |             ^^^^^ not declared as `worth_query_decl::lowering::Entity` by this program
    |
-help: the trait `worth_query_decl::__macro::PartAt<Model>` is not implemented for `Empty`
+help: the trait `Declares<worth_query_decl::lowering::Entity, Body>` is not implemented for `Empty`
   --> tests/suite/ui/foreign_part_listing.rs:5:1
    |
  5 | / worth_program! {
  6 | |     pub struct Empty;
    | |____________________^
-   = note: add `Body` to the worth_program! list of kind `worth_query_decl::lowering::Entity`; a listing in another list declares another kind
-   = note: required for `Empty` to implement `worth_query_decl::program::listed::sealed::Has<Model>`
-   = note: required for `Empty` to implement `Contains<Model>`
-   = note: required for `Empty` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Entity, Body>`
-   = note: required for `Empty` to implement `Declares<worth_query_decl::lowering::Entity, Body>`
+   = note: include the part declaring `Body` or declare it directly as `worth_query_decl::lowering::Entity`
 note: required by a bound in `needs`
   --> tests/suite/ui/foreign_part_listing.rs:18:17
    |
 18 |     fn needs<P: Declares<Entity, Body>>() {}
    |                 ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `needs`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0271]: type mismatch resolving `<(((Member<Empty>,),),) as Lookup<Place<0, 0, 0>>>::Entry == Member<Model>`
-  --> tests/suite/ui/foreign_part_listing.rs:19:13
-   |
-19 |     needs::<Empty>();
-   |             ^^^^^ expected `Member<Model>`, found `Member<Empty>`
-   |
-   = note: expected struct `Member<Model>`
-              found struct `Member<Empty>`
-   = note: required for `Empty` to implement `worth_query_decl::program::listed::sealed::Has<Model>`
-   = note: required for `Empty` to implement `Contains<Model>`
-   = note: required for `Empty` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Entity, Body>`
-   = note: required for `Empty` to implement `Declares<worth_query_decl::lowering::Entity, Body>`
-note: required by a bound in `needs`
-  --> tests/suite/ui/foreign_part_listing.rs:18:17
-   |
-18 |     fn needs<P: Declares<Entity, Body>>() {}
-   |                 ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `needs`

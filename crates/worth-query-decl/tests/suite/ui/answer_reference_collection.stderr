@@ -20,13 +20,13 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
    |
    = help: the following other types implement trait `WorthBinaryValue`:
              ()
+             (A,)
              (A, B)
+             (A, B, C)
+             (A, B, C, D)
              Arc<str>
              BTreeMap<K, V>
              BTreeSet<T>
-             BlobField<T>
-             BlobRef
-             BoundedString<N>
            and $N others
    = note: required for `[AnswerRef<Price>; 2]` to implement `FieldType`
 
@@ -38,13 +38,13 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
    |
    = help: the following other types implement trait `WorthBinaryValue`:
              ()
+             (A,)
              (A, B)
+             (A, B, C)
+             (A, B, C, D)
              Arc<str>
              BTreeMap<K, V>
              BTreeSet<T>
-             BlobField<T>
-             BlobRef
-             BoundedString<N>
            and $N others
    = note: required for `BoundedVec<AnswerRef<Price>, 4>` to implement `FieldType`
 
@@ -56,13 +56,13 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
    |
    = help: the following other types implement trait `WorthBinaryValue`:
              ()
+             (A,)
              (A, B)
+             (A, B, C)
+             (A, B, C, D)
              Arc<str>
              BTreeMap<K, V>
              BTreeSet<T>
-             BlobField<T>
-             BlobRef
-             BoundedString<N>
            and $N others
    = note: required for `BoundedVec<AnswerRef<Price>, 4>` to implement `FieldType`
    = note: required for `BoundedVec<AnswerRef<Price>, 4>` to implement `StoredField`
@@ -80,13 +80,13 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
    |
    = help: the following other types implement trait `WorthBinaryValue`:
              ()
+             (A,)
              (A, B)
+             (A, B, C)
+             (A, B, C, D)
              Arc<str>
              BTreeMap<K, V>
              BTreeSet<T>
-             BlobField<T>
-             BlobRef
-             BoundedString<N>
            and $N others
    = note: required for `[AnswerRef<Price>; 2]` to implement `FieldType`
    = note: required for `[AnswerRef<Price>; 2]` to implement `StoredField`
@@ -104,13 +104,13 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
   |
   = help: the following other types implement trait `WorthBinaryValue`:
             ()
+            (A,)
             (A, B)
+            (A, B, C)
+            (A, B, C, D)
             Arc<str>
             BTreeMap<K, V>
             BTreeSet<T>
-            BlobField<T>
-            BlobRef
-            BoundedString<N>
           and $N others
   = note: required for `BoundedVec<AnswerRef<Price>, 4>` to implement `FieldType`
   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
@@ -123,13 +123,13 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
   |
   = help: the following other types implement trait `WorthBinaryValue`:
             ()
+            (A,)
             (A, B)
+            (A, B, C)
+            (A, B, C, D)
             Arc<str>
             BTreeMap<K, V>
             BTreeSet<T>
-            BlobField<T>
-            BlobRef
-            BoundedString<N>
           and $N others
   = note: required for `BoundedVec<AnswerRef<Price>, 4>` to implement `FieldType`
 note: required by a bound in `RowSlots::<'a>::field`
@@ -147,22 +147,22 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
   |
   = help: the following other types implement trait `WorthBinaryValue`:
             ()
+            (A,)
             (A, B)
+            (A, B, C)
+            (A, B, C, D)
             Arc<str>
             BTreeMap<K, V>
             BTreeSet<T>
-            BlobField<T>
-            BlobRef
-            BoundedString<N>
           and $N others
   = note: required for `BoundedVec<AnswerRef<Price>, 4>` to implement `FieldType`
 note: required by a bound in `FieldRef::<R, T, F>::new`
  --> src/row/field_ref.rs
   |
-  | impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
+  | impl<R: WorthRow, T: FieldType, F> FieldRef<R, T, F> {
   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T, F>::new`
 ...
-  |     pub const fn new(index: u16) -> Self {
+  |     pub const fn new(index: u16) -> Self
   |                  --- required by a bound in this associated function
   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
@@ -174,21 +174,21 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
   |
   = help: the following other types implement trait `WorthBinaryValue`:
             ()
+            (A,)
             (A, B)
+            (A, B, C)
+            (A, B, C, D)
             Arc<str>
             BTreeMap<K, V>
             BTreeSet<T>
-            BlobField<T>
-            BlobRef
-            BoundedString<N>
           and $N others
   = note: required for `[AnswerRef<Price>; 2]` to implement `FieldType`
 note: required by a bound in `FieldRef::<R, T, F>::new`
  --> src/row/field_ref.rs
   |
-  | impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
+  | impl<R: WorthRow, T: FieldType, F> FieldRef<R, T, F> {
   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T, F>::new`
 ...
-  |     pub const fn new(index: u16) -> Self {
+  |     pub const fn new(index: u16) -> Self
   |                  --- required by a bound in this associated function
   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)

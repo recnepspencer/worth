@@ -1,5 +1,5 @@
-error: this row is already declared; `writes(..)` declares the read too
- --> tests/suite/ui/action_reading_what_it_writes.rs:2:36
+error: unknown key `reads`; this derive accepts: name, version, basis, subject, probes(..), writes(..), writes_from(..), effect, fresh_auth(..), requires, quorum, approves, branch_quorum, bypassable_by
+ --> tests/suite/ui/action_reading_what_it_writes.rs:2:30
   |
 2 | #[worth(name = "acme.place", reads(Order), writes(Order))]
-  |                                    ^^^^^
+  |                              ^^^^^

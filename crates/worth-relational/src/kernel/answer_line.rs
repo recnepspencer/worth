@@ -204,3 +204,37 @@ verus_fn! {
     ensures { ok == (standing == StandingVerdict::Current && supplied), }
     body { supplied && matches!(standing, StandingVerdict::Current) }
 }
+
+verus_items! {
+    /// Only Judge may start a standing walk. A tie disqualifies both rows.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub(crate) enum AnswerChoice {
+        Skip,
+        Tie,
+        Judge,
+    }
+}
+
+verus_fn! {
+    /// Fold a reverse posting into a single pending candidate. Rank zero
+    /// denotes an empty prefix. Never fall back to a superseded row if
+    /// the newest disclosed ask is open, expired or retired.
+    pub(crate) fn current_answer_unique_and_disclosed(
+        subject: u128, header: u128, disclosed: bool, newest: u64, rank: u64
+    ) -> (choice: AnswerChoice);
+    ensures {
+        (choice == AnswerChoice::Judge) == (disclosed && header == subject && rank > newest),
+        (choice == AnswerChoice::Tie) == (disclosed && header == subject && rank == newest),
+        (!disclosed || header != subject || rank < newest) ==> choice == AnswerChoice::Skip,
+        choice == AnswerChoice::Judge ==> disclosed && newest < rank,
+    }
+    body {
+        if !disclosed || !same_subject(subject, header) || rank < newest {
+            AnswerChoice::Skip
+        } else if rank == newest {
+            AnswerChoice::Tie
+        } else {
+            AnswerChoice::Judge
+        }
+    }
+}

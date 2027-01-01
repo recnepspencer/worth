@@ -11,11 +11,10 @@ mod views;
 
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Rights,
-    ScopeKey, WorthBinaryValue, WorthEntity, WorthIndex, WorthQuery,
+    ScopeKey, WorthBinaryValue, WorthEntity, WorthIndex,
 };
 use worth_query_host::{
-    Acted, Cursor, DisclosedEntity, Draft, Error, Grant, GrantTarget, Home, QueryPage, Run,
-    Session, SnapshotRead,
+    Cursor, DisclosedEntity, Draft, Error, Grant, GrantTarget, Home, QueryPage, Session,
 };
 use worth_query_open::{RamDisk, RamMedia};
 
@@ -69,7 +68,7 @@ pub enum MoveOp {
 pub fn edit_moves(
     w: &mut Draft<'_, Moves, EditMoves>,
     ops: worth_query_decl::BoundedVec<MoveOp, 4096>,
-) -> Result<Vec<EntityRef<Item>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Item>, 65536>, Error> {
     let mut created = Vec::new();
     for op in ops.as_slice().iter().cloned() {
         match op {
@@ -94,7 +93,7 @@ pub fn edit_moves(
             MoveOp::Delete { row } => w.delete(row)?,
         }
     }
-    Ok(created)
+    Ok(worth_query_decl::BoundedVec::new(created)?)
 }
 
 #[derive(WorthIndex)]
@@ -102,33 +101,28 @@ pub fn edit_moves(
 pub struct Codes;
 
 /// Every row of one code through the ordered index, by entity alone.
-#[derive(WorthQuery)]
-#[worth(name = "moves.of_code", from = Item, public, select(code, rank, risk))]
+#[worth_query_decl::listing(name = "moves.of_code", from = Item, public, select(code, rank, risk))]
 pub struct OfCode {
     pub code: i64,
 }
 
 /// The first three of one code through the ordered index.
-#[derive(WorthQuery)]
-#[worth(name = "moves.first_of_code", from = Item, public, order_by(rank),
+#[worth_query_decl::listing(name = "moves.first_of_code", from = Item, public, order_by(rank),
         select(code, rank, risk), limit = 3)]
 pub struct FirstOfCode {
     pub code: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "moves.lowest", from = Item, public, order_by(rank),
+#[worth_query_decl::listing(name = "moves.lowest", from = Item, public, order_by(rank),
         select(code, rank, risk), limit = 3)]
 pub struct Lowest;
 
-#[derive(WorthQuery)]
-#[worth(name = "moves.highest", from = Item, public, order_by(rank = desc),
+#[worth_query_decl::listing(name = "moves.highest", from = Item, public, order_by(rank = desc),
         select(code, rank, risk), limit = 3)]
 pub struct Highest;
 
 /// Ordered by a field only some scopes disclose, so withheld keys tie too.
-#[derive(WorthQuery)]
-#[worth(name = "moves.riskiest", from = Item, public, order_by(risk),
+#[worth_query_decl::listing(name = "moves.riskiest", from = Item, public, order_by(risk),
         select(code, rank, risk), limit = 3)]
 pub struct ByRisk;
 
@@ -201,11 +195,11 @@ pub fn world() -> World {
 impl World {
     pub fn run(&self, ops: Vec<MoveOp>) -> Result<Vec<EntityRef<Item>>, Error> {
         self.editor
-            .act(Run::fresh(EditMoves {
+            .act(EditMoves {
                 ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-            }))
-            .and_then(Acted::executed)
-            .map(|(value, _)| value)
+            })
+            .map(|ids| ids.to_vec())
+            .map_err(worth_query_host::Error::from)
     }
 
     /// `count` rows of code 1 in `scope`, alike in every field.
@@ -308,9 +302,7 @@ impl Kind {
         macro_rules! page {
             ($query:expr) => {
                 match cursor {
-                    Some(cursor) => {
-                        pin.query_with($query, worth_query_host::QueryOptions::After(cursor))
-                    }
+                    Some(cursor) => pin.query_after($query, cursor),
                     None => pin.query($query),
                 }
             };

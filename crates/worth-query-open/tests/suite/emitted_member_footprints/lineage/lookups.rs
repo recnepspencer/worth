@@ -3,7 +3,6 @@
 //! exactly as one of a name never born does, so a producer that catches it
 //! commits its fallback, before and after a cold reopen.
 use super::*;
-use worth_query_host::SnapshotRead;
 
 /// Which member looks up which stud's name.
 type Lookup = Arc<Mutex<Option<(EntityId, EntityId)>>>;
@@ -74,14 +73,13 @@ fn a_stud_born_in_the_commit_is_named_for_the_next_stage() {
 /// the second, each a commit.
 fn hand(w: &World, members: [EntityRef<Member>; 2], birth: &str) {
     for (member, plan) in [(members[0], ""), (members[1], birth)] {
-        w.s.act(Run::fresh(Build {
+        w.s.act(Build {
             ops: worth_query_decl::BoundedVec::new(vec![FrameOp::SetPlan {
                 member,
                 plan: text(plan),
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     }
 }
@@ -93,14 +91,13 @@ fn hand(w: &World, members: [EntityRef<Member>; 2], birth: &str) {
 fn a_stud_handed_over_keeps_its_name_only_for_its_own_frame() {
     let lookup = Lookup::default();
     let w = setup_in(looked_up(&lookup), &["a:3=a", "", ""]);
-    let (out, _) =
-        w.s.act(Run::fresh(Build {
+    let out =
+        w.s.act(Build {
             ops: worth_query_decl::BoundedVec::new(vec![FrameOp::SeedFrame {
                 plans: vec![text("f:3=f"), text("")],
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let hidden = [out.members[0], out.members[1]];
     for (key, members, bias) in [("a", [w.members[0], w.members[1]], 1), ("f", hidden, 2)] {
@@ -136,14 +133,13 @@ fn caught(hidden: bool) -> Vec<String> {
     let who = w.s.principal();
     let born = setup(&RamDisk::new(), &["f:3=f"]);
     let elsewhere = born.s.pin().unwrap().name_of(born.stud("f").id());
-    let (out, _) =
-        w.s.act(Run::fresh(Build {
+    let out =
+        w.s.act(Build {
             ops: worth_query_decl::BoundedVec::new(vec![FrameOp::SeedFrame {
                 plans: vec![text(if hidden { "f:3=f" } else { "f:3" })],
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let other = out.members[0];
     let name = if hidden {
@@ -156,14 +152,13 @@ fn caught(hidden: bool) -> Vec<String> {
     let mut seen = vec![format!("{:?}", w.edit(&[(2, Edit::Bias(1))]).map(drop))];
     let runs = tracer.runs();
     let moved = if hidden { "g:1<f#1 h:1<f#2" } else { "g:1 h:1" };
-    w.s.act(Run::fresh(Build {
+    w.s.act(Build {
         ops: worth_query_decl::BoundedVec::new(vec![FrameOp::SetPlan {
             member: other,
             plan: text(moved),
         }])
         .unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     seen.push(format!("{}", tracer.runs() - runs));
     let World {

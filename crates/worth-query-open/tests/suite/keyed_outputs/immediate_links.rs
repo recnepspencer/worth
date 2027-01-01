@@ -2,7 +2,7 @@
 //! issues receipts from the line's bound reference to the authored order.
 use super::*;
 use worth_query_decl::{WorthAction, WorthKey};
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
@@ -50,8 +50,7 @@ pub struct Total;
 #[derive(WorthAction)]
 #[worth(name = "receipt.place", writes(Order))]
 pub struct Place {}
-#[derive(WorthQuery)]
-#[worth(name="receipt.lines",from=Line,public)]
+#[worth_query_decl::listing(name="receipt.lines",from=Line,public)]
 pub struct Lines;
 #[worth_query_host::action(name = "receipt.shop.insert_order", writes(Order))]
 pub fn insert_order(
@@ -109,12 +108,11 @@ pub(in crate::suite) fn issue_receipt() -> (bool, bool) {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let head = s.pin().unwrap().commit();
-    let (order, _) = s
-        .act(Run::fresh(InsertOrder {
+    let order = s
+        .act(InsertOrder {
             scope: None,
             number: 7,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let pin = s.pin().unwrap();
     let line = pin.query(Lines).unwrap().rows()[0].id().unwrap();

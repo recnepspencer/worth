@@ -1,13 +1,13 @@
 //! Compare Lean's admission and retirement decisions with actual stored rows.
 use super::{
     field, lease, publish, require_family, solved, stage, wire, Body, Error, Field, Flawed, Parts,
-    Quote, ReadPin, Run, Solve, Staging, Test, Tile, Tiles,
+    Quote, ReadPin, Solve, Staging, Test, Tile, Tiles,
 };
 use crate::suite::formal_vectors::lean_vector;
 use worth_id::Domain;
 use worth_query_decl::lowering::Derivation;
-use worth_query_host::SnapshotRead;
-use worth_query_ops::PinnedSnapshotOpsExt;
+
+use worth_query_ops::ReadHeadOpsExt;
 
 const MODEL: &str = include_str!("../../../../../proofs/lean/AdmissionSoundness/AnswerFamily.lean");
 
@@ -54,11 +54,7 @@ fn lean_family_vector_matches_atomic_publication_membership_and_shared_retiremen
     assert!(matches!(replaced, Err(Error::PartsMismatch)));
     let reader = s.session(s.w.people.reader)?;
     assert!(solved(&reader)?.is_empty());
-    assert!(reader
-        .pin()?
-        .query_with(Tiles, worth_query_host::QueryOptions::All)?
-        .into_rows()
-        .is_empty());
+    assert!(reader.pin()?.query_all(Tiles)?.into_rows().is_empty());
     let result = jobs.complete_with::<Solve>(jobs.verify(&lease)?, &true, Parts::new(handles));
     observed.push(u8::from(result.is_ok()));
     result?;
@@ -86,23 +82,25 @@ fn lean_family_vector_matches_atomic_publication_membership_and_shared_retiremen
     let writer = s.session(s.w.people.ana)?;
     let quote = pin.view(id)?;
     let release = || -> Result<_, Error> {
-        Ok(writer
-            .act(Run::fresh(crate::suite::world::ReleaseTiles {
-                quote,
-                field: id,
-                keys: worth_query_decl::BoundedVec::new(vec![1])
-                    .map_err(|_| Error::InvalidConfig)?,
-            }))?
-            .executed()?)
+        writer.execute_checked(
+            &writer
+                .plan(crate::suite::world::ReleaseTiles {
+                    quote,
+                    field: id,
+                    keys: worth_query_decl::BoundedVec::new(vec![1])
+                        .map_err(|_| Error::InvalidConfig)?,
+                })
+                .map_err(worth_query_host::Error::from)?,
+            None,
+            |_| Ok::<(), worth_jobs::Error>(()),
+        )
     };
     // Only an answer whose question was edited gives up its payloads.
     assert!(matches!(release(), Err(Error::PartsMismatch)));
-    writer
-        .act(Run::fresh(crate::suite::world::SetQuoteWanted {
-            quote,
-            wanted: vec![3].into(),
-        }))?
-        .executed()?;
+    writer.act(crate::suite::world::SetQuoteWanted {
+        quote,
+        wanted: vec![3].into(),
+    })?;
     let last = reader.pin()?;
     release()?;
     let retired = reader.pin()?;
@@ -159,7 +157,7 @@ fn duplicate_cross_pack_keys_and_replayed_handles_cannot_publish_or_spend_ticket
     assert!(s
         .session(s.w.people.reader)?
         .pin()?
-        .query_with(Tiles, worth_query_host::QueryOptions::All)?
+        .query_all(Tiles)?
         .into_rows()
         .is_empty());
     Ok(())
@@ -194,11 +192,7 @@ fn the_check_reads_the_uploaded_parts_and_its_refusal_reaches_only_the_requester
             Err(Error::UnknownJob)
         ));
         assert!(solved(&reader)?.is_empty());
-        assert!(reader
-            .pin()?
-            .query_with(Tiles, worth_query_host::QueryOptions::All)?
-            .into_rows()
-            .is_empty());
+        assert!(reader.pin()?.query_all(Tiles)?.into_rows().is_empty());
     }
     Ok(())
 }
@@ -214,11 +208,7 @@ fn an_ill_typed_payload_publishes_no_part_of_its_answer() -> Test {
         .is_err());
     let reader = s.session(s.w.people.reader)?;
     assert!(solved(&reader)?.is_empty());
-    assert!(reader
-        .pin()?
-        .query_with(Tiles, worth_query_host::QueryOptions::All)?
-        .into_rows()
-        .is_empty());
+    assert!(reader.pin()?.query_all(Tiles)?.into_rows().is_empty());
     Ok(())
 }
 
@@ -231,19 +221,19 @@ fn picking_only_a_release_cannot_strip_a_current_family() -> Test {
     let quote = writer.pin()?.view(id)?;
     let fork = crate::suite::staging_world::feature(&s)?;
     writer.branches().switch(fork)?;
-    writer
-        .act(Run::fresh(crate::suite::world::SetQuoteWanted {
-            quote,
-            wanted: vec![3].into(),
-        }))?
-        .executed()?;
-    writer
-        .act(Run::fresh(crate::suite::world::ReleaseTiles {
+    writer.act(crate::suite::world::SetQuoteWanted {
+        quote,
+        wanted: vec![3].into(),
+    })?;
+    writer.execute_checked(
+        &writer.plan(crate::suite::world::ReleaseTiles {
             quote,
             field: id,
             keys: worth_query_decl::BoundedVec::new(vec![1])?,
-        }))?
-        .executed()?;
+        })?,
+        None,
+        |_| Ok::<(), worth_jobs::Error>(()),
+    )?;
     let release = writer.branch_head()?.head();
     writer.branches().switch(worth_query_host::MAIN)?;
     let before = writer.branch_head()?;
@@ -262,12 +252,10 @@ fn picking_only_a_release_cannot_strip_a_current_family() -> Test {
     // The fork restores the input, so its net change only removes a tile.
     // Force a three-way merge onto a target whose question still stands.
     writer.branches().switch(fork)?;
-    writer
-        .act(Run::fresh(crate::suite::world::SetQuoteWanted {
-            quote,
-            wanted: vec![1, 2].into(),
-        }))?
-        .executed()?;
+    writer.act(crate::suite::world::SetQuoteWanted {
+        quote,
+        wanted: vec![1, 2].into(),
+    })?;
     writer.branches().switch(worth_query_host::MAIN)?;
     s.grant_main(s.w.people.ana, "merge", &[worth_query_decl::Ability::Merge])?;
     crate::suite::world::quoted(&writer, Quote::of(8))?;
@@ -284,12 +272,10 @@ fn picking_only_a_release_cannot_strip_a_current_family() -> Test {
     require_family(&writer.pin()?, id)?;
 
     // The same release is legal once this destination retires the owner.
-    writer
-        .act(Run::fresh(crate::suite::world::SetQuoteWanted {
-            quote,
-            wanted: vec![4].into(),
-        }))?
-        .executed()?;
+    writer.act(crate::suite::world::SetQuoteWanted {
+        quote,
+        wanted: vec![4].into(),
+    })?;
     writer.branches().cherry_pick(release)?;
     let pin = writer.pin()?;
     assert!(pin.row(pin.part_ref::<Tile>(id, 1)?)?.data.is_none());
@@ -306,19 +292,19 @@ fn a_merge_can_retire_an_answer_and_release_its_tile_together() -> Test {
     let quote = writer.pin()?.view(id)?;
     let fork = crate::suite::staging_world::feature(&s)?;
     writer.branches().switch(fork)?;
-    writer
-        .act(Run::fresh(crate::suite::world::SetQuoteWanted {
-            quote,
-            wanted: vec![3].into(),
-        }))?
-        .executed()?;
-    writer
-        .act(Run::fresh(crate::suite::world::ReleaseTiles {
+    writer.act(crate::suite::world::SetQuoteWanted {
+        quote,
+        wanted: vec![3].into(),
+    })?;
+    writer.execute_checked(
+        &writer.plan(crate::suite::world::ReleaseTiles {
             quote,
             field: id,
             keys: worth_query_decl::BoundedVec::new(vec![1])?,
-        }))?
-        .executed()?;
+        })?,
+        None,
+        |_| Ok::<(), worth_jobs::Error>(()),
+    )?;
     writer.branches().switch(worth_query_host::MAIN)?;
     s.grant_main(s.w.people.ana, "merge", &[worth_query_decl::Ability::Merge])?;
     crate::suite::world::quoted(&writer, Quote::of(8))?;
@@ -346,23 +332,14 @@ fn reverting_publication_restores_the_open_question_without_its_tiles() -> Test 
     let published = writer.branch_head()?.head();
     let before = writer.pin()?;
     require_family(&before, id)?;
-    assert_eq!(
-        before
-            .query_with(Tiles, worth_query_host::QueryOptions::All)?
-            .into_rows()
-            .len(),
-        2
-    );
+    assert_eq!(before.query_all(Tiles)?.into_rows().len(), 2);
     writer.branches().revert_commit(published)?;
     let reverted = writer.pin()?;
     assert!(matches!(
         reverted.standing(id)?,
         Some(worth_query_host::Standing::Open)
     ));
-    assert!(reverted
-        .query_with(Tiles, worth_query_host::QueryOptions::All)?
-        .into_rows()
-        .is_empty());
+    assert!(reverted.query_all(Tiles)?.into_rows().is_empty());
     assert!(matches!(reverted.manifest(id), Err(Error::PartUnavailable)));
     require_family(&before, id)?;
     Ok(())
@@ -376,12 +353,10 @@ fn reverting_publication_after_an_input_edit_withdraws_the_retired_family() -> T
     let writer = s.session(s.w.people.ana)?;
     let published = writer.branch_head()?.head();
     let quote = writer.pin()?.view(id)?;
-    writer
-        .act(Run::fresh(crate::suite::world::SetQuoteWanted {
-            quote,
-            wanted: vec![3].into(),
-        }))?
-        .executed()?;
+    writer.act(crate::suite::world::SetQuoteWanted {
+        quote,
+        wanted: vec![3].into(),
+    })?;
     let before = writer.pin()?;
     assert!(matches!(
         before.standing(id)?,
@@ -390,13 +365,7 @@ fn reverting_publication_after_an_input_edit_withdraws_the_retired_family() -> T
             ..
         })
     ));
-    assert_eq!(
-        before
-            .query_with(Tiles, worth_query_host::QueryOptions::All)?
-            .into_rows()
-            .len(),
-        2
-    );
+    assert_eq!(before.query_all(Tiles)?.into_rows().len(), 2);
     writer.branches().revert_commit(published)?;
     let reverted = writer.pin()?;
     assert!(matches!(
@@ -407,10 +376,7 @@ fn reverting_publication_after_an_input_edit_withdraws_the_retired_family() -> T
         })
     ));
     assert_eq!(reverted.row(quote)?.wanted.tiles, [3]);
-    assert!(reverted
-        .query_with(Tiles, worth_query_host::QueryOptions::All)?
-        .into_rows()
-        .is_empty());
+    assert!(reverted.query_all(Tiles)?.into_rows().is_empty());
     assert!(matches!(reverted.manifest(id), Err(Error::PartUnavailable)));
     Ok(())
 }
@@ -440,13 +406,7 @@ fn reverting_publication_after_the_deadline_withdraws_the_expired_family() -> Te
         before.standing(id)?,
         Some(super::Standing::Expired { at }) if at == deadline
     ));
-    assert_eq!(
-        before
-            .query_with(Tiles, worth_query_host::QueryOptions::All)?
-            .into_rows()
-            .len(),
-        2
-    );
+    assert_eq!(before.query_all(Tiles)?.into_rows().len(), 2);
     assert!(before.answer_family(id)?.is_some());
     writer.branches().revert_commit(published)?;
     let reverted = writer.pin()?;
@@ -455,10 +415,7 @@ fn reverting_publication_after_the_deadline_withdraws_the_expired_family() -> Te
         Some(super::Standing::Expired { at }) if at == deadline
     ));
     assert!(reverted.answer_family(id)?.is_none());
-    assert!(reverted
-        .query_with(Tiles, worth_query_host::QueryOptions::All)?
-        .into_rows()
-        .is_empty());
+    assert!(reverted.query_all(Tiles)?.into_rows().is_empty());
     assert!(matches!(reverted.manifest(id), Err(Error::PartUnavailable)));
     Ok(())
 }

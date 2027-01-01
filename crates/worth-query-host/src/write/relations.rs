@@ -7,7 +7,7 @@
 
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::lowering::{
-    Declares, FieldRef, FieldType, IdentifiableRelation, ProgramScope, Reads, Relation, RelationId,
+    Declares, FieldRef, FieldType, IdentifiableRelation, ProgramScope, Relation, RelationId,
     WorthRelation, WritableField, Writes, WritesField,
 };
 use worth_query_decl::EntityRef;
@@ -55,7 +55,7 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     pub(crate) fn set_payload_inner<
         R: IdentifiableRelation + WritableField<I, A>,
         T: FieldType,
-        const I: u16,
+        I,
     >(
         &mut self,
         id: RelationId<R>,
@@ -88,7 +88,6 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     ) -> Result<Option<(EntityRef<R::From>, EntityRef<R::To>, R)>, Error>
     where
         P: Declares<Relation, R>,
-        A: Reads<R>,
     {
         self.inner.edge::<R>(id)
     }
@@ -123,7 +122,7 @@ impl crate::write::DraftCore<'_> {
         self.place::<R>(id.id(), (from.id(), to.id()))
     }
 
-    pub(super) fn set_payload<R: IdentifiableRelation, T: FieldType, const I: u16>(
+    pub(super) fn set_payload<R: IdentifiableRelation, T: FieldType, I>(
         &mut self,
         id: RelationId<R>,
         field: FieldRef<R, T, I>,

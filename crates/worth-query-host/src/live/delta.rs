@@ -11,12 +11,12 @@ use std::sync::Arc;
 
 use worth_authz::DisclosedField;
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::lowering::{Disclosed, FieldRef, FieldType, WorthQuery, WorthRow};
+use worth_query_decl::lowering::{Disclosed, FieldRef, FieldType, PageSpec, WorthRow};
 use worth_relational::Reader;
 
 use super::page::{advance, Held, State, Ties};
 use super::Frame;
-use crate::disclose::{observed, DisclosedEntity, Slots};
+use crate::disclose::{DisclosedEntity, Slots};
 use crate::home::Core;
 use crate::query::{Paging, QueryPage};
 use crate::session::{changed_fields, PageRows, Point};
@@ -119,12 +119,19 @@ impl<E> FieldPatch<E> {
 impl<E: WorthRow> FieldPatch<E> {
     /// The field as the reader observes it now, when it changed; `None`
     /// when it did not. Read as [`DisclosedEntity::value`] reads it.
-    pub fn get<T: FieldType, const I: u16>(
+    pub fn get<T: FieldType, I>(
         &self,
         field: FieldRef<E, T, I>,
     ) -> Result<Option<Disclosed<T>>, Error> {
         let changed = self.fields.iter().find(|(at, _)| *at == field.index());
-        changed.map(|(_, now)| observed(now.as_ref())).transpose()
+        changed
+            .map(|(_, now)| {
+                Ok(worth_query_decl::lowering::disclosed_slot(
+                    now.as_ref(),
+                    field.name(),
+                )?)
+            })
+            .transpose()
     }
 }
 
@@ -210,7 +217,7 @@ fn point_frame<E>(last: &PageRows, point: &Point) -> PageFrame<E> {
 /// with the fold when there is one; the frame, unless it repeats what was
 /// last evaluated, or the reader's posture moved while it ran: then it is
 /// discarded and the request fails without publishing.
-pub(super) fn evaluate_page<P, Q: WorthQuery>(
+pub(super) fn evaluate_page<P, Q: PageSpec>(
     audience: &(Arc<Core>, BranchId, Reader),
     state: &mut State<'_>,
 ) -> Result<Option<PageFrame<Q::From>>, Error> {
@@ -222,7 +229,7 @@ pub(super) fn evaluate_page<P, Q: WorthQuery>(
     let point = state.admitted.point();
     let folded = state.admitted.folded();
     let last = match &*state.held {
-        Some(Held::Page { rows, folded }) => Some((rows, *folded)),
+        Some(Held::Page { rows, folded, .. }) => Some((rows, *folded)),
         Some(Held::Groups(_)) | None => None,
     };
     let page = || match state.ties {
@@ -244,7 +251,9 @@ pub(super) fn evaluate_page<P, Q: WorthQuery>(
             (rows, Some(page))
         }
     };
-    let repeats = last.is_some_and(|(prior, total)| *prior == rows && total == folded);
+    let next = built.as_ref().and_then(|page| page.next().cloned());
+    let repeats = last.is_some_and(|(prior, total)| *prior == rows && total == folded)
+        && matches!(&*state.held,Some(Held::Page{next:previous,..}) if previous==&next);
     match admit_page(pinned.holds(posture)?, repeats) {
         PageAdmission::Deliver => {
             let frame = match (last, point) {
@@ -260,7 +269,7 @@ pub(super) fn evaluate_page<P, Q: WorthQuery>(
                     }
                 }
             };
-            *state.held = Some(Held::Page { rows, folded });
+            *state.held = Some(Held::Page { rows, folded, next });
             Ok(Some(frame))
         }
         PageAdmission::Suppress => Ok(Some(Frame::Quiet)),

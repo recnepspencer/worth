@@ -1,9 +1,9 @@
-//! Confined case evaluations cannot use a warm answer as seal evidence.
+//! Reads case evaluations cannot use a warm answer as seal evidence.
 use std::sync::Arc;
 
-use super::confined::{ConfinedCore, Footprint};
 use super::engine::{self, Kind, Mode};
-use super::{Confined, MemoDisclosure, Pinned, PinnedCore, PinnedSnapshot};
+use super::recording::{Footprint, Recording};
+use super::{MemoDisclosure, Pinned, PinnedCore, ReadHead, Reads};
 use crate::home::Call;
 use crate::{Error, Work};
 use worth_id::EntityId;
@@ -17,7 +17,7 @@ use worth_value::Value;
 
 use worth_query_runtime::CaseOutput;
 
-impl<'read, P, W> Confined<'read, P, W> {
+impl<'read, P, W> Reads<'read, P, W> {
     /// Seal the typed projection for this call. The derived field declarations
     /// identify every answer citation, in slot order.
     ///
@@ -26,7 +26,7 @@ impl<'read, P, W> Confined<'read, P, W> {
     ///     worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy,
     ///     WorthAction, WorthApprovalCase, WorthEntity,
     /// };
-    /// use worth_query_host::{CaseOutput, Confined, Error, SnapshotRead};
+    /// use worth_query_host::{CaseOutput, Reads, Error, ReadSource};
     ///
     /// #[derive(WorthEntity)]
     /// #[worth(name = "shop.item")]
@@ -51,7 +51,7 @@ impl<'read, P, W> Confined<'read, P, W> {
     ///     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     /// }
     /// fn produce<'r>(
-    ///     reads: &Confined<'r, Shop, QuoteOf>,
+    ///     reads: &Reads<'r, Shop, QuoteOf>,
     ///     item: EntityRef<Item>,
     /// ) -> Result<CaseOutput<'r, Quote>, Error> {
     ///     let price = reads.field(item, Item::PRICE)?
@@ -64,7 +64,7 @@ impl<'read, P, W> Confined<'read, P, W> {
     }
 }
 
-impl<P, W: WorthApprovalCase> Confined<'_, P, W> {
+impl<P, W: WorthApprovalCase> Reads<'_, P, W> {
     /// Cite a disclosed, supplied, current answer. Declare its subject
     /// field in the case producer's reads.
     pub fn answer_ref<A: WorthAnswer>(&self, row: EntityRef<A>) -> Result<AnswerRef<A>, Error>
@@ -99,7 +99,7 @@ fn current(
     Ok(found)
 }
 
-impl<P> PinnedSnapshot<P> {
+impl<P> ReadHead<P> {
     pub(crate) fn evaluate_case<W: WorthApprovalCase>(
         &self,
         producer: ProducerDecl,
@@ -107,7 +107,7 @@ impl<P> PinnedSnapshot<P> {
         input: &[Option<Value>],
         mut seal: Option<&mut worth_relational::Tx>,
         produce: impl for<'read> Fn(
-            &Confined<'read, P, W>,
+            &Reads<'read, P, W>,
             EntityRef<W::Subject>,
         ) -> Result<CaseOutput<'read, W::Output>, Error>,
     ) -> Result<CaseReview, Error> {
@@ -127,7 +127,7 @@ impl<P> PinnedSnapshot<P> {
         engine::settled(pinned, &work, mode, |engine, at, left| {
             let mut evaluate = |call: &Call<'_>, on: &Arc<Pinned>| {
                 let snapshot = PinnedCore { pinned: on.clone() };
-                let confined = Confined::new(ConfinedCore {
+                let confined = Reads::new(Recording {
                     call,
                     snapshot: &snapshot,
                     reads: &reads,
@@ -137,7 +137,7 @@ impl<P> PinnedSnapshot<P> {
                 // The slots stay typed here. Nothing keeps this answer.
                 Ok(Value::Bool(true))
             };
-            engine.execute(at, kind, &mut evaluate, left)?;
+            engine.execute(at, Some(kind), &mut evaluate, left)?;
             Ok(((), None))
         })?;
         let slots = evaluated.ok_or(worth_relational::Error::StalePlan)?;

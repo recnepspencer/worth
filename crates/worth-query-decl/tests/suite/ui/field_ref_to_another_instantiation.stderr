@@ -12,7 +12,7 @@ error[E0080]: evaluation panicked: FieldRef value type differs from the declared
 19 | const WRONG: FieldRef<Panel, Option<Gauge<u32>>> = FieldRef::new(0);
    |                                                    ^^^^^^^^^^^^^^^^ evaluation of `WRONG` failed inside this call
    |
-note: inside `FieldRef::<Panel, Option<Gauge<u32>>, u16::MAX>::new`
+note: inside `FieldRef::<Panel, Option<Gauge<u32>>>::new`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here

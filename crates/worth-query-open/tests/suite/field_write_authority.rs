@@ -21,9 +21,9 @@ use std::num::NonZeroU8;
 use worth_query_decl::lowering::JobRun;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, EvidenceRef, Principal, ProgramDecl,
-    QuorumExpr, RebacPolicy, ScopeKey, WorthAction, WorthBinaryValue, WorthEntity, WorthRecipe,
+    QuorumExpr, RebacPolicy, ScopeKey, WorthAction, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Run, SnapshotRead};
+use worth_query_host::{Draft, Error, GrantTarget};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::{OpsHome, OpsSessionExt, PlatformSupply};
 
@@ -59,8 +59,7 @@ pub struct Note {
     pub value: u64,
 }
 
-#[derive(WorthRecipe)]
-#[worth(name = "authority.score", question = EntityRef<Note>, output = u64, reads(Note::VALUE))]
+#[worth_query_decl::question(name = "authority.score", question = EntityRef<Note>, output = u64,)]
 pub struct Score;
 
 #[derive(WorthEntity)]
@@ -79,11 +78,13 @@ pub fn begin_period(
     code: u64,
     forge_closed: bool,
 ) -> Result<EntityRef<Period>, Error> {
-    let mut row = NewPeriod { code }.build()?;
     if forge_closed {
-        row.state = PeriodState::Closed;
+        return d.insert(Period {
+            code,
+            state: PeriodState::Closed,
+        });
     }
-    d.insert(row)
+    d.insert(NewPeriod { code })
 }
 
 #[worth_query_host::action(name = "authority.close_period", subject = period, writes(Period::STATE))]
@@ -101,12 +102,9 @@ pub fn delete_and_reinsert_period(
     reinsert_code: u64,
 ) -> Result<EntityRef<Period>, Error> {
     d.delete(period)?;
-    d.insert(
-        NewPeriod {
-            code: reinsert_code,
-        }
-        .build()?,
-    )
+    d.insert(NewPeriod {
+        code: reinsert_code,
+    })
 }
 
 #[worth_query_host::action(name = "authority.seed_ledger_row", writes(LedgerRow))]
@@ -237,12 +235,11 @@ fn begin_period_forging_closed_state_is_refused_at_runtime() {
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
 
     // Legitimate insert with initial = PeriodState::Open succeeds.
-    let (open_id, _) = editor
-        .act(Run::fresh(BeginPeriod {
+    let open_id = editor
+        .act(BeginPeriod {
             code: 1,
             forge_closed: false,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(
         editor.pin().unwrap().row(open_id).unwrap().state,
@@ -251,10 +248,10 @@ fn begin_period_forging_closed_state_is_refused_at_runtime() {
 
     // Post-.build() mutation forging state = PeriodState::Closed is refused by born/confine.
     let head = editor.pin().unwrap().commit();
-    let forged = editor.act(Run::fresh(BeginPeriod {
+    let forged = editor.act(BeginPeriod {
         code: 2,
         forge_closed: true,
-    }));
+    });
     assert!(
         forged.is_err(),
         "forged initial state must be refused at runtime, got {forged:?}"
@@ -269,30 +266,25 @@ fn delete_and_reinsert_of_moved_written_by_field_and_frozen_row_is_refused() {
     let s = home.session(who).unwrap();
 
     // Positive control: deleting a row whose written_by field is still at initial succeeds.
-    let (fresh_row, _) = s
-        .act(Run::fresh(SeedLedgerRow { tag: 10 }))
-        .and_then(Acted::executed)
-        .unwrap();
-    s.act(Run::fresh(DeleteLedgerRow { row: fresh_row }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let fresh_row = s.act(SeedLedgerRow { tag: 10 }).unwrap();
+    s.act(DeleteLedgerRow { row: fresh_row }).unwrap();
     assert!(!s.pin().unwrap().exists(fresh_row).unwrap());
 
     // Once SealLedgerRow moves `sealed` off initial (0 -> 7), an unlisted deleter is refused!
-    let (moved_row, _) = s
-        .act(Run::fresh(SeedLedgerRow { tag: 20 }))
-        .and_then(Acted::executed)
-        .unwrap();
-    s.act(Run::fresh(SealLedgerRow {
-        row: moved_row,
-        new_sealed: 7,
-        abort_after_write: false,
-    }))
-    .unwrap()
-    .executed()
+    let moved_row = s.act(SeedLedgerRow { tag: 20 }).unwrap();
+    s.execute_checked(
+        &s.plan(SealLedgerRow {
+            row: moved_row,
+            new_sealed: 7,
+            abort_after_write: false,
+        })
+        .unwrap(),
+        None,
+        |_| Ok::<(), SealRefusal>(()),
+    )
     .unwrap();
     let head = s.pin().unwrap().commit();
-    let refused = s.act(Run::fresh(DeleteLedgerRow { row: moved_row }));
+    let refused = s.act(DeleteLedgerRow { row: moved_row });
     assert!(
         refused.is_err(),
         "unlisted delete of moved written_by field must be refused, got {refused:?}"
@@ -301,21 +293,18 @@ fn delete_and_reinsert_of_moved_written_by_field_and_frozen_row_is_refused() {
     assert_eq!(s.pin().unwrap().row(moved_row).unwrap().sealed, 7);
 
     // Same for a frozen terminal Period row (delete + reinsert cannot unfreeze it).
-    let (period, _) = s
-        .act(Run::fresh(BeginPeriod {
+    let period = s
+        .act(BeginPeriod {
             code: 2026,
             forge_closed: false,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
-    s.act(Run::fresh(ClosePeriod { period }))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(ClosePeriod { period }).unwrap();
     let closed_head = s.pin().unwrap().commit();
-    let unfreeze = s.act(Run::fresh(DeleteAndReinsertPeriod {
+    let unfreeze = s.act(DeleteAndReinsertPeriod {
         period,
         reinsert_code: 2026,
-    }));
+    });
     assert!(
         unfreeze.is_err(),
         "delete+reinsert of frozen closed Period must be refused, got {unfreeze:?}"
@@ -350,19 +339,22 @@ fn subaction_resets_scope_checks_requires_credits_written_by_and_poisons_caught_
     let editor = home.session(editor_id).unwrap();
     let approver = home.session(approver_id).unwrap();
 
-    let (row, _) = approver
-        .act(Run::fresh(SeedLedgerRow { tag: 1 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let row = approver.act(SeedLedgerRow { tag: 1 }).unwrap();
 
     // 1. Subaction `B`'s `requires = Ability::Approve` is checked against `B`'s subject:
     //    `editor` lacks `Approve`, so `OuterCompose` (which itself has no `requires`) is refused.
-    let missing_right = editor.act(Run::fresh(OuterCompose {
-        row,
-        new_sealed: 42,
-        outer_scope: None,
-        catch_abort: false,
-    }));
+    let missing_right = editor.execute_checked(
+        &editor
+            .plan(OuterCompose {
+                row,
+                new_sealed: 42,
+                outer_scope: None,
+                catch_abort: false,
+            })
+            .unwrap(),
+        None,
+        |_| Ok::<(), SealRefusal>(()),
+    );
     assert!(
         missing_right.is_err(),
         "subaction must enforce B's requires on B's subject, got {missing_right:?}"
@@ -372,12 +364,18 @@ fn subaction_resets_scope_checks_requires_credits_written_by_and_poisons_caught_
     // 2. Caught failed subaction (`B` writes guarded field then returns Err; outer `A` catches
     //    and returns Ok): commit MUST be poisoned/refused and `row.sealed` MUST stay 0!
     let head = approver.pin().unwrap().commit();
-    let caught = approver.act(Run::fresh(OuterCompose {
-        row,
-        new_sealed: 99,
-        outer_scope: None,
-        catch_abort: true,
-    }));
+    let caught = approver.execute_checked(
+        &approver
+            .plan(OuterCompose {
+                row,
+                new_sealed: 99,
+                outer_scope: None,
+                catch_abort: true,
+            })
+            .unwrap(),
+        None,
+        |_| Ok::<(), SealRefusal>(()),
+    );
     assert!(
         caught.is_err(),
         "caught failed subaction writes must never commit, got {caught:?}"
@@ -391,15 +389,19 @@ fn subaction_resets_scope_checks_requires_credits_written_by_and_poisons_caught_
     let default_viewer_id = principal(&home, "default_viewer", &[Ability::Read]);
     let default_viewer = home.session(default_viewer_id).unwrap();
 
-    let (note, _) = approver
-        .act(Run::fresh(OuterCompose {
-            row,
-            new_sealed: 55,
-            outer_scope: Some(other_scope),
-            catch_abort: false,
-        }))
-        .unwrap()
-        .executed()
+    let note = approver
+        .execute_checked(
+            &approver
+                .plan(OuterCompose {
+                    row,
+                    new_sealed: 55,
+                    outer_scope: Some(other_scope),
+                    catch_abort: false,
+                })
+                .unwrap(),
+            None,
+            |_| Ok::<(), SealRefusal>(()),
+        )
         .unwrap();
     let note = note.expect("subaction inserted note");
     assert_eq!(approver.pin().unwrap().row(row).unwrap().sealed, 55);
@@ -581,10 +583,7 @@ fn principal_new_refuses_non_principal_table() {
     let home = open_books();
     let who = principal(&home, "editor", EDITOR);
     let session = home.session(who).unwrap();
-    let (note, _) = session
-        .act(Run::fresh(SeedNote { value: 7 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let note = session.act(SeedNote { value: 7 }).unwrap();
 
     // Real host principal succeeds.
     assert!(Principal::new(who).is_ok());
@@ -602,14 +601,8 @@ fn try_supply_refuses_forged_action_decl_shadowing_declared_action_or_writing_no
     let home = open_books();
     let who = principal(&home, "owner", OWNER);
     let s = home.session(who).unwrap();
-    let (note, _) = s
-        .act(Run::fresh(SeedNote { value: 5 }))
-        .and_then(Acted::executed)
-        .unwrap();
-    let (answer, _) = s
-        .act(Run::fresh(AskScore { note }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let note = s.act(SeedNote { value: 5 }).unwrap();
+    let answer = s.act(AskScore { note }).unwrap();
     let head = s.pin().unwrap().commit();
 
     let grant = OpsHome::new(&home)
@@ -712,16 +705,16 @@ fn field_scoped_home_entity_write_updates_declared_field_and_confines_siblings()
     }
 
     // Action whose `ActionDecl` declares only `Supplier::CODE`, with a forged
-    // `WritesField<Supplier, 1>` (`TIER`) impl to verify runtime confinement in `confine`.
+    // `WritesField<Supplier, SupplierFieldTIER>` (`TIER`) impl to verify runtime confinement in `confine`.
     #[derive(Clone, WorthAction)]
     #[worth(name = "fwa.forged_sibling_write", subject = supplier, writes(Supplier::CODE))]
     pub struct ForgedSiblingWrite {
         pub supplier: EntityRef<Supplier>,
         pub tier: u64,
     }
-    impl WritesField<Supplier, 1> for ForgedSiblingWrite {}
+    impl WritesField<Supplier, SupplierFieldTIER> for ForgedSiblingWrite {}
     impl InstalledAction<HomeProg> for ForgedSiblingWrite {
-        type Output = ();
+        type Made = ();
         type Refusal = Error;
         fn apply(
             draft: &mut Draft<'_, HomeProg, Self>,
@@ -744,20 +737,15 @@ fn field_scoped_home_entity_write_updates_declared_field_and_confines_siblings()
             .open()
             .unwrap();
     let s = home.session(principal(&home, "owner", OWNER)).unwrap();
-    let (supplier, _) = s
-        .act(Run::fresh(SeedSupplier { code: 10, tier: 1 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let supplier = s.act(SeedSupplier { code: 10, tier: 1 }).unwrap();
 
     // Legitimate field-scoped write `writes(Supplier::CODE)` succeeds on `scope = home`.
-    s.act(Run::fresh(RetagSupplier { supplier, code: 20 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(RetagSupplier { supplier, code: 20 }).unwrap();
     let row = s.home_row(supplier).unwrap().decode().unwrap();
     assert_eq!((row.code, row.tier), (20, 1));
 
     // Undeclared sibling field `Supplier::TIER` is refused by `confine` at runtime.
-    let refused = s.act(Run::fresh(ForgedSiblingWrite { supplier, tier: 99 }));
+    let refused = s.act(ForgedSiblingWrite { supplier, tier: 99 });
     assert!(
         refused.is_err(),
         "forged sibling field write on home entity must be refused, got {refused:?}"
@@ -789,7 +777,7 @@ fn unrelate_identified_refuses_resetting_moved_written_by_relation_payload_field
     #[worth(name = "fwa.endorsement_handle")]
     pub struct EndorsementHandle(pub EntityId);
 
-    #[worth_query_host::action(name = "fwa.seed_nodes", writes(RelNode, Endorsement))]
+    #[worth_query_host::action(ephemeral, name = "fwa.seed_nodes", writes(RelNode, Endorsement))]
     pub fn seed_nodes(
         d: &mut Draft<'_, RelProg, SeedNodes>,
     ) -> Result<
@@ -823,7 +811,7 @@ fn unrelate_identified_refuses_resetting_moved_written_by_relation_payload_field
         d.set_payload(id, Endorsement::LOCKED, locked)
     }
 
-    #[worth_query_host::action(name = "fwa.replace_endorsement", writes(Endorsement))]
+    #[worth_query_host::action(ephemeral, name = "fwa.replace_endorsement", writes(Endorsement))]
     pub fn replace_endorsement(
         d: &mut Draft<'_, RelProg, ReplaceEndorsement>,
         edge: EndorsementHandle,
@@ -848,38 +836,33 @@ fn unrelate_identified_refuses_resetting_moved_written_by_relation_payload_field
             .open()
             .unwrap();
     let s = home.session(principal(&home, "owner", OWNER)).unwrap();
-    let ((a, b, edge), _) = s
-        .act(Run::fresh(SeedNodes {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    let (a, b, edge) = s.act_ephemeral(SeedNodes {}).unwrap();
 
     // Positive control: replacing an identified edge whose guarded payload field is still
     // at `initial = 0` succeeds.
-    let (replaced, _) = s
-        .act(Run::fresh(ReplaceEndorsement {
+    let replaced = s
+        .act_ephemeral(ReplaceEndorsement {
             edge: EndorsementHandle(edge.id()),
             from: a,
             to: b,
             weight: 10,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 
     // Once `LockEndorsement` moves `locked` off `initial` (0 -> 1), an unlisted action
     // with `writes(Endorsement)` cannot reset it via `unrelate_identified` + `relate_identified`.
-    s.act(Run::fresh(LockEndorsement {
+    s.act(LockEndorsement {
         edge: EndorsementHandle(replaced.id()),
         locked: 1,
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     let head = s.pin().unwrap().commit();
-    let reset_attempt = s.act(Run::fresh(ReplaceEndorsement {
+    let reset_attempt = s.act_ephemeral(ReplaceEndorsement {
         edge: EndorsementHandle(replaced.id()),
         from: a,
         to: b,
         weight: 20,
-    }));
+    });
     assert!(
         reset_attempt.is_err(),
         "unrelate_identified on moved written_by relation payload field must be refused, got {reset_attempt:?}"
@@ -968,8 +951,8 @@ fn cascade_delete_refuses_wiping_moved_written_by_field_on_owned_descendant() {
         label: u64,
     ) -> Result<(EntityRef<Folder>, EntityRef<Clause>, EntityRef<SubClause>), Error> {
         let folder = d.insert(Folder { label })?;
-        let clause = d.insert_owned(folder, NewClause { tag: label }.build()?)?;
-        let sub = d.insert_owned(clause, NewSubClause { rank: label }.build()?)?;
+        let clause = d.insert_owned(folder, NewClause { tag: label })?;
+        let sub = d.insert_owned(clause, NewSubClause { rank: label })?;
         Ok((folder, clause, sub))
     }
 
@@ -1028,26 +1011,16 @@ fn cascade_delete_refuses_wiping_moved_written_by_field_on_owned_descendant() {
     let s = home.session(principal(&home, "owner", OWNER)).unwrap();
 
     // Positive control 1: deleting a parent whose owned descendants are all still at `initial` succeeds.
-    let ((f0, c0, sc0), _) = s
-        .act(Run::fresh(SeedTree { label: 1 }))
-        .and_then(Acted::executed)
-        .unwrap();
-    s.act(Run::fresh(DeleteFolder { folder: f0 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let (f0, c0, sc0) = s.act(SeedTree { label: 1 }).unwrap();
+    s.act(DeleteFolder { folder: f0 }).unwrap();
     let pin = s.pin().unwrap();
     assert!(!pin.exists(f0).unwrap() && !pin.exists(c0).unwrap() && !pin.exists(sc0).unwrap());
 
     // Adversarial 1: moving direct owned child's guarded field off `initial` blocks unlisted parent delete.
-    let ((f1, c1, _sc1), _) = s
-        .act(Run::fresh(SeedTree { label: 2 }))
-        .and_then(Acted::executed)
-        .unwrap();
-    s.act(Run::fresh(ApproveClause { clause: c1 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let (f1, c1, _sc1) = s.act(SeedTree { label: 2 }).unwrap();
+    s.act(ApproveClause { clause: c1 }).unwrap();
     let head1 = s.pin().unwrap().commit();
-    let refused1 = s.act(Run::fresh(DeleteFolder { folder: f1 }));
+    let refused1 = s.act(DeleteFolder { folder: f1 });
     assert!(
         refused1.is_err(),
         "cascade delete must refuse wiping moved written_by field on owned child, got {refused1:?}"
@@ -1056,15 +1029,10 @@ fn cascade_delete_refuses_wiping_moved_written_by_field_on_owned_descendant() {
     assert_eq!(s.pin().unwrap().row(c1).unwrap().approved, 1);
 
     // Adversarial 2: moving recursive grandchild's guarded field off `initial` also blocks unlisted parent delete.
-    let ((f2, c2, sc2), _) = s
-        .act(Run::fresh(SeedTree { label: 3 }))
-        .and_then(Acted::executed)
-        .unwrap();
-    s.act(Run::fresh(SealSubClause { sub: sc2 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let (f2, c2, sc2) = s.act(SeedTree { label: 3 }).unwrap();
+    s.act(SealSubClause { sub: sc2 }).unwrap();
     let head2 = s.pin().unwrap().commit();
-    let refused2 = s.act(Run::fresh(DeleteFolder { folder: f2 }));
+    let refused2 = s.act(DeleteFolder { folder: f2 });
     assert!(
         refused2.is_err(),
         "cascade delete must refuse wiping moved written_by field on owned grandchild, got {refused2:?}"
@@ -1073,9 +1041,7 @@ fn cascade_delete_refuses_wiping_moved_written_by_field_on_owned_descendant() {
     assert_eq!(s.pin().unwrap().row(sc2).unwrap().sealed, 1);
 
     // Positive control 2: a listed writer (`PurgeFolder`) may cascade-delete even after fields moved.
-    s.act(Run::fresh(PurgeFolder { folder: f2 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(PurgeFolder { folder: f2 }).unwrap();
     let pin2 = s.pin().unwrap();
     assert!(!pin2.exists(f2).unwrap() && !pin2.exists(c2).unwrap() && !pin2.exists(sc2).unwrap());
 }
@@ -1104,7 +1070,7 @@ fn cascade_delete_refusal_on_hidden_owned_child_is_value_independent_across_twin
         d: &mut Draft<'_, TwinProg, SeedDossier>,
     ) -> Result<(EntityRef<Dossier>, EntityRef<Attachment>), Error> {
         let dossier = d.insert(Dossier { code: 1 })?;
-        let attachment = d.insert_owned(dossier, NewAttachment { label: 7 }.build()?)?;
+        let attachment = d.insert_owned(dossier, NewAttachment { label: 7 })?;
         Ok((dossier, attachment))
     }
 
@@ -1145,10 +1111,7 @@ fn cascade_delete_refusal_on_hidden_owned_child_is_value_independent_across_twin
         let owner = home.session(owner_id).unwrap();
         let caller = home.session(caller_id).unwrap();
 
-        let ((dossier, attachment), _) = owner
-            .act(Run::fresh(SeedDossier {}))
-            .and_then(Acted::executed)
-            .unwrap();
+        let (dossier, attachment) = owner.act(SeedDossier {}).unwrap();
         home.govern(|tx| {
             tx.grant(&Grant::deny(
                 grant_named(b"hide-attachment"),
@@ -1159,17 +1122,14 @@ fn cascade_delete_refusal_on_hidden_owned_child_is_value_independent_across_twin
         })
         .unwrap();
         if move_hidden_field {
-            owner
-                .act(Run::fresh(ApproveAttachment { attachment }))
-                .and_then(Acted::executed)
-                .unwrap();
+            owner.act(ApproveAttachment { attachment }).unwrap();
         }
         assert!(caller.pin().unwrap().exists(dossier).unwrap());
         assert!(!caller.pin().unwrap().exists(attachment).unwrap());
 
         let head = caller.pin().unwrap().commit();
         let err = caller
-            .act(Run::fresh(DeleteDossier { dossier }))
+            .act(DeleteDossier { dossier })
             .expect_err("deleting parent with hidden guarded child must refuse");
         assert_eq!(caller.pin().unwrap().commit(), head);
         assert!(owner.pin().unwrap().exists(attachment).unwrap());
@@ -1225,7 +1185,7 @@ fn on_delete_cascade_source_enforces_written_by_guarded_fields() {
         code: u64,
     ) -> Result<(EntityRef<ParentTarget>, EntityRef<CascadedSource>), Error> {
         let target = d.insert(ParentTarget { code })?;
-        let source = d.insert(NewCascadedSource { tag: code }.build()?)?;
+        let source = d.insert(NewCascadedSource { tag: code })?;
         d.relate::<CascadesFrom>(source, target)?;
         Ok((target, source))
     }
@@ -1282,26 +1242,16 @@ fn on_delete_cascade_source_enforces_written_by_guarded_fields() {
     let s = home.session(principal(&home, "owner", OWNER)).unwrap();
 
     // Positive control: deleting target when cascaded source's guarded field is at `initial` succeeds.
-    let ((t0, src0), _) = s
-        .act(Run::fresh(SeedCascadePair { code: 1 }))
-        .and_then(Acted::executed)
-        .unwrap();
-    s.act(Run::fresh(DeleteParentTarget { target: t0 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let (t0, src0) = s.act(SeedCascadePair { code: 1 }).unwrap();
+    s.act(DeleteParentTarget { target: t0 }).unwrap();
     let pin0 = s.pin().unwrap();
     assert!(!pin0.exists(t0).unwrap() && !pin0.exists(src0).unwrap());
 
     // Adversarial: moving cascaded source's guarded field off `initial` blocks unlisted target delete.
-    let ((t1, src1), _) = s
-        .act(Run::fresh(SeedCascadePair { code: 2 }))
-        .and_then(Acted::executed)
-        .unwrap();
-    s.act(Run::fresh(LockCascadedSource { source: src1 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let (t1, src1) = s.act(SeedCascadePair { code: 2 }).unwrap();
+    s.act(LockCascadedSource { source: src1 }).unwrap();
     let head = s.pin().unwrap().commit();
-    let refused = s.act(Run::fresh(DeleteParentTarget { target: t1 }));
+    let refused = s.act(DeleteParentTarget { target: t1 });
     assert!(
         refused.is_err(),
         "deleting target must refuse cascading a moved written_by field on source, got {refused:?}"
@@ -1310,9 +1260,7 @@ fn on_delete_cascade_source_enforces_written_by_guarded_fields() {
     assert_eq!(s.pin().unwrap().row(src1).unwrap().locked, 1);
 
     // Positive control 2: listed writer (`PurgeParentTarget`) succeeds even after field moved.
-    s.act(Run::fresh(PurgeParentTarget { target: t1 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(PurgeParentTarget { target: t1 }).unwrap();
     let pin1 = s.pin().unwrap();
     assert!(!pin1.exists(t1).unwrap() && !pin1.exists(src1).unwrap());
 }
@@ -1346,6 +1294,7 @@ fn endpoint_delete_enforces_written_by_guarded_fields_on_incident_identified_edg
     pub struct EdgeHandle(pub EntityId);
 
     #[worth_query_host::action(
+        ephemeral,
         name = "authority.seed_endpoint_edge",
         writes(EndpointNode, EndpointEdge)
     )]
@@ -1424,29 +1373,20 @@ fn endpoint_delete_enforces_written_by_guarded_fields_on_incident_identified_edg
     let s = home.session(principal(&home, "owner", OWNER)).unwrap();
 
     // Positive control: deleting an endpoint when its incident identified edge is at `initial` succeeds.
-    let ((a0, _b0, _e0), _) = s
-        .act(Run::fresh(SeedEndpointEdge { label: 1 }))
-        .and_then(Acted::executed)
-        .unwrap();
-    s.act(Run::fresh(DeleteEndpointNode { node: a0 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let (a0, _b0, _e0) = s.act_ephemeral(SeedEndpointEdge { label: 1 }).unwrap();
+    s.act(DeleteEndpointNode { node: a0 }).unwrap();
     assert!(!s.pin().unwrap().exists(a0).unwrap());
 
     // Adversarial: once `SealEndpointEdge` moves `sealed` off `initial`, deleting either endpoint
     // with an unlisted action is refused.
-    let ((a1, b1, e1), _) = s
-        .act(Run::fresh(SeedEndpointEdge { label: 10 }))
-        .and_then(Acted::executed)
-        .unwrap();
-    s.act(Run::fresh(SealEndpointEdge {
+    let (a1, b1, e1) = s.act_ephemeral(SeedEndpointEdge { label: 10 }).unwrap();
+    s.act(SealEndpointEdge {
         edge: EdgeHandle(e1.id()),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     let head = s.pin().unwrap().commit();
     for endpoint in [a1, b1] {
-        let refused = s.act(Run::fresh(DeleteEndpointNode { node: endpoint }));
+        let refused = s.act(DeleteEndpointNode { node: endpoint });
         assert!(
             refused.is_err(),
             "deleting endpoint must refuse removing incident identified edge with moved written_by field, got {refused:?}"
@@ -1455,8 +1395,6 @@ fn endpoint_delete_enforces_written_by_guarded_fields_on_incident_identified_edg
     }
 
     // Positive control 2: listed writer (`PurgeEndpointNode`) succeeds even after field moved.
-    s.act(Run::fresh(PurgeEndpointNode { node: a1 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(PurgeEndpointNode { node: a1 }).unwrap();
     assert!(!s.pin().unwrap().exists(a1).unwrap());
 }

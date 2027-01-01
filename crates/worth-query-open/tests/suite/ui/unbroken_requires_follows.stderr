@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+ --> tests/suite/ui/unbroken_requires_follows.rs:8:28
+  |
+8 |     let _ = draft.unbroken(Page::NEXT, book);
+  |                   -------- ^^^^^^^^^^ expected `FieldRef<_, Ref<_>, _>`, found `FieldRef<Page, EntityRef<Page>, _>`
+  |                   |
+  |                   arguments to this method are incorrect
+  |
+  = note: expected struct `FieldRef<_, worth_query_decl::Ref<_>, _>`
+             found struct `FieldRef<addresses::Page, EntityRef<addresses::Page>, PageFieldNEXT>`
+note: method defined here
+ --> $WORKSPACE/crates/worth-query-host/src/write/naming.rs
+  |
+  |     pub fn unbroken<
+  |            ^^^^^^^^

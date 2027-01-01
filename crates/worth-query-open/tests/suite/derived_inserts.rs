@@ -4,15 +4,15 @@ use super::fixture::{config, principal, EDITOR};
 use worth_query_decl::lowering::{Action, Declares, Entity, ProgramScope};
 use worth_query_decl::{
     lowering::IndexKind, worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef,
-    ProgramDecl, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity, WorthProgram, WorthQuery,
+    ProgramDecl, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity, WorthProgram,
     WorthScalar,
 };
-use worth_query_host::{Acted, Draft, Error, InstalledAction, Run, SnapshotRead};
+use worth_query_host::{Draft, Error, InstalledAction};
 use worth_query_open::DirectoryMode::{CreateOnly, ExistingOnly};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsQueryPageExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::QueryPlan;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
 #[worth(name = "orders.sku", max = 16)]
@@ -54,46 +54,80 @@ impl<P> InstalledAction<P> for Add
 where
     P: ProgramScope + Declares<Entity, Line>,
 {
-    type Output = Vec<EntityRef<Line>>;
+    type Made = worth_query_decl::BoundedVec<EntityRef<Line>, 65536>;
     type Refusal = Error;
 
     fn apply(
         w: &mut Draft<'_, P, Self>,
         input: Self,
         _: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
-        let mut out = Vec::new();
-        for spec in input.lines.as_slice().iter().cloned() {
-            let row = NewLine {
-                number: spec.number,
-                sku: spec.sku,
-                revision: spec.revision,
-                quantity: 3,
-                unit_price: 25,
+    ) -> Result<Self::Made, Self::Refusal> {
+        let rows = {
+            let mut out = Vec::new();
+            for spec in input.lines.as_slice().iter().cloned() {
+                let row = NewLine {
+                    number: spec.number,
+                    sku: spec.sku,
+                    revision: spec.revision,
+                    quantity: 3,
+                    unit_price: 25,
+                };
+                out.push(w.insert(row)?);
             }
-            .build()?;
-            assert_eq!((row.amount, row.full), (0, false));
-            out.push(w.insert(row)?);
-        }
-        Ok(out)
+            out
+        };
+        Ok(worth_query_decl::BoundedVec::new(rows)?)
     }
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "orders.number", from = Line, public, require_index)]
+#[worth_query_host::action(name = "orders.supply_amount", writes(Line))]
+pub fn supply_amount(d: &mut Draft<'_, Orders, SupplyAmount>) -> Result<(), Error> {
+    d.insert(Line {
+        number: 1,
+        sku: sku("red"),
+        revision: 1,
+        quantity: 3,
+        unit_price: 25,
+        amount: 999,
+        full: false,
+    })?;
+    Ok(())
+}
+
+#[test]
+fn authored_insert_refuses_a_supplied_derived_amount() {
+    let home =
+        worth_query_open::HomeBuilder::<Orders>::new(RamMedia::new(&RamDisk::new()), config())
+            .open()
+            .unwrap()
+            .0;
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let result = editor.act(SupplyAmount {});
+    assert!(
+        matches!(result, Err(ref e) if e.code() == "HOST_DERIVED_WRITE"),
+        "{result:?}"
+    );
+    assert!(editor
+        .pin()
+        .unwrap()
+        .query(Number { number: 1 })
+        .unwrap()
+        .rows()
+        .is_empty());
+}
+
+#[worth_query_decl::listing(name = "orders.number", from = Line, public, require_index)]
 pub struct Number {
     pub number: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "orders.prefix", from = Line, public, require_index)]
+#[worth_query_decl::listing(name = "orders.prefix", from = Line, public, require_index)]
 pub struct Prefix {
     #[worth(cmp = "starts_with")]
     pub sku: OrderSku,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "orders.exact", from = Line, public, require_index)]
+#[worth_query_decl::listing(name = "orders.exact", from = Line, public, require_index)]
 pub struct Pair {
     pub sku: OrderSku,
     pub revision: i64,
@@ -107,7 +141,7 @@ macro_rules! orders {
 
 
 
-    declare: [Line, Add, $($query),+],
+    declare: [Line, Add, SupplyAmount, $($query),+],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
         }
     };
@@ -125,7 +159,7 @@ fn unique_probes_narrow_candidates_and_return_spine_computed_values() {
             .0;
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     editor
-        .act(Run::fresh(Add {
+        .act(Add {
             lines: worth_query_decl::BoundedVec::new(
                 [(1, "red", 1), (2, "red", 2), (3, "blue", 1)]
                     .into_iter()
@@ -137,8 +171,7 @@ fn unique_probes_narrow_candidates_and_return_spine_computed_values() {
                     .collect(),
             )
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let pin = editor.pin().unwrap();
     let one = pin.query(Number { number: 2 }).unwrap();
@@ -170,18 +203,17 @@ where
         .open()
         .unwrap();
     let who = principal(&home, "editor", EDITOR);
-    let (lines, _) = home
+    let lines = home
         .session(who)
         .unwrap()
-        .act(Run::fresh(Add {
+        .act(Add {
             lines: worth_query_decl::BoundedVec::new(vec![LineSpec {
                 number: 7,
                 sku: sku("red"),
                 revision: 2,
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let line = lines[0];
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
@@ -220,22 +252,19 @@ fn adding_an_earlier_query_sharing_a_unique_probe_preserves_the_directory() {
     });
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "orders.lookup", from = Line, public, require_index)]
+#[worth_query_decl::listing(name = "orders.lookup", from = Line, public, require_index)]
 pub struct Lookup {
     pub number: i64,
     pub sku: OrderSku,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "orders.prefix", from = Line, public, require_index)]
+#[worth_query_decl::listing(name = "orders.prefix", from = Line, public, require_index)]
 pub struct RenamedLookup {
     pub number: i64,
     pub sku: OrderSku,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "orders.lookup", from = Line, public, require_index)]
+#[worth_query_decl::listing(name = "orders.lookup", from = Line, public, require_index)]
 pub struct RenamedPrefix {
     #[worth(cmp = "starts_with")]
     pub sku: OrderSku,

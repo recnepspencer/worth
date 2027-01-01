@@ -1,5 +1,5 @@
 use serde::Serialize;
-use serde_json::Value;
+
 use std::{
     io::{self, Write},
     sync::{Arc, OnceLock},
@@ -9,11 +9,10 @@ use worth_query_decl::lowering::{BranchGateDecl, BranchPolicyDecl, WorthBranchPo
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BoundedVec, BranchAuthorization, EntityId, EntityRef,
     Landing, PurposeId, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp, Violation,
-    WorthAction, WorthBranch, WorthEntity, WorthKey, WorthQuery,
+    WorthAction, WorthBranch, WorthEntity, WorthKey,
 };
 use worth_query_host::{
-    Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, LiveGroup, LivePage, Pace, Run,
-    Session, MAIN,
+    Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, Pace, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
@@ -64,25 +63,64 @@ impl BankContext {
     }
 }
 
-#[derive(Serialize)]
-pub struct FlagReceipt {
-    pub applied: bool,
+#[derive(
+    Serialize,
+    worth_query_decl::WorthOutput,
+    Clone,
+    Eq,
+    PartialEq,
+    PartialOrd,
+    Ord,
+    worth_query_decl::WorthKey,
+)]
+#[worth(name="bank.flagrevision", version=1, life=owner)]
+pub struct FlagRevision {
     pub revision: u32,
 }
 
-#[derive(Serialize)]
-pub struct WideReceipt {
+#[derive(
+    Serialize,
+    worth_query_decl::WorthOutput,
+    Clone,
+    Eq,
+    PartialEq,
+    PartialOrd,
+    Ord,
+    worth_query_decl::WorthKey,
+)]
+#[worth(name="bank.transferkey", version=1, life=owner)]
+pub struct TransferKey {
     pub signed: i64,
     pub unsigned: u64,
 }
 
-#[derive(Serialize)]
-pub struct ChangeReceipt {
+#[derive(
+    Serialize,
+    worth_query_decl::WorthOutput,
+    Clone,
+    Eq,
+    PartialEq,
+    PartialOrd,
+    Ord,
+    worth_query_decl::WorthKey,
+)]
+#[worth(name="bank.classkey", version=1, life=owner)]
+pub struct ClassKey {
     pub enabled: bool,
 }
 
-#[derive(Serialize)]
-pub struct SequenceReceipt {
+#[derive(
+    Serialize,
+    worth_query_decl::WorthOutput,
+    Clone,
+    Eq,
+    PartialEq,
+    PartialOrd,
+    Ord,
+    worth_query_decl::WorthKey,
+)]
+#[worth(name="bank.sequencekey", version=1, life=owner)]
+pub struct SequenceKey {
     pub next: u64,
 }
 
@@ -99,7 +137,7 @@ pub fn deposit(
     d: &mut Draft<'_, Bank, Deposit>,
     ctx: &BankContext,
     amount: i64,
-) -> Result<i64, HostError> {
+) -> Result<(), HostError> {
     if let Some(before) = ctx.before.get() {
         before();
     }
@@ -109,11 +147,11 @@ pub fn deposit(
         .ok_or_else(|| HostError::not_found_entity(account.id()))?
         + amount;
     d.set(account, Account::BALANCE, balance)?;
-    Ok(balance)
+    Ok(())
 }
 
 #[worth_query_host::action(name = "bank.refuse", writes(Account))]
-pub fn refuse(_d: &mut Draft<'_, Bank, Refuse>, amount: i64) -> Result<i64, HostError> {
+pub fn refuse(_d: &mut Draft<'_, Bank, Refuse>, amount: i64) -> Result<(), HostError> {
     let _ = amount;
     Err(HostError::invariant_violation("hidden", "hidden"))
 }
@@ -122,12 +160,12 @@ pub fn refuse(_d: &mut Draft<'_, Bank, Refuse>, amount: i64) -> Result<i64, Host
 pub fn deposit_customer(
     d: &mut Draft<'_, Bank, DepositCustomer>,
     amount: i64,
-) -> Result<i64, HostError> {
+) -> Result<(), HostError> {
     let key = CustomerKey(
         BoundedString::new("visible").map_err(|_| HostError::unsupported("key", "invalid"))?,
     );
     d.insert_keyed(&key, Customer { number: amount })?;
-    Ok(amount)
+    Ok(())
 }
 
 #[worth_query_host::action(
@@ -141,13 +179,10 @@ pub fn set_flag(
     ctx: &BankContext,
     enabled: bool,
     revision: u32,
-) -> Result<FlagReceipt, HostError> {
+) -> Result<FlagRevision, HostError> {
     let account = ctx.account()?;
     d.set(account, Account::CLASS, Some(enabled))?;
-    Ok(FlagReceipt {
-        applied: enabled,
-        revision,
-    })
+    Ok(FlagRevision { revision })
 }
 
 #[worth_query_host::action(
@@ -161,10 +196,10 @@ pub fn wide_action(
     ctx: &BankContext,
     signed: i64,
     unsigned: u64,
-) -> Result<WideReceipt, HostError> {
+) -> Result<TransferKey, HostError> {
     let account = ctx.account()?;
     d.set(account, Account::NOTE, signed)?;
-    Ok(WideReceipt { signed, unsigned })
+    Ok(TransferKey { signed, unsigned })
 }
 
 #[worth_query_host::action(
@@ -177,11 +212,11 @@ pub fn change_action(
     d: &mut Draft<'_, Bank, ChangeAction>,
     ctx: &BankContext,
     enabled: bool,
-) -> Result<ChangeReceipt, HostError> {
+) -> Result<ClassKey, HostError> {
     let account = ctx.account()?;
     d.set(account, Account::CLASS, enabled.then_some(true))?;
     d.set(account, Account::BALANCE, i64::MAX - 1)?;
-    Ok(ChangeReceipt { enabled })
+    Ok(ClassKey { enabled })
 }
 
 #[worth_query_host::action(name = "bank.advance_sequence", writes(Account))]
@@ -189,9 +224,9 @@ pub fn advance_sequence(
     _d: &mut Draft<'_, Bank, AdvanceSequence>,
     enabled: bool,
     revision: u32,
-) -> Result<SequenceReceipt, HostError> {
+) -> Result<SequenceKey, HostError> {
     let _ = (enabled, revision);
-    Ok(SequenceReceipt { next: u64::MAX })
+    Ok(SequenceKey { next: u64::MAX })
 }
 
 #[worth_query_host::action(name = "bank.create_account", writes(Customer, Account))]
@@ -266,7 +301,7 @@ pub fn bulk_accounts(
     for balance in start..end {
         d.insert(Account {
             owner,
-            region: 4,
+            region: 5,
             balance,
             note: 9,
             tax: 42,
@@ -290,16 +325,19 @@ pub fn seed_hidden_customers(
     Ok(())
 }
 
-#[derive(Default, WorthQuery)]
-#[worth(name="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
+#[derive(Default)]
+#[worth_query_decl::listing(name="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
 pub struct Board;
 
-#[derive(Default, WorthQuery)]
-#[worth(name="bank.owners",from=Account,public,order_by(region),select(owner),limit=20)]
+#[worth_query_decl::listing(name="bank.audit",from=Account,ability=ReadSensitive,order_by(region),select(balance,tax))]
+pub struct Audit;
+
+#[derive(Default)]
+#[worth_query_decl::listing(name="bank.owners",from=Account,public,order_by(region),select(owner),limit=20)]
 pub struct Owners;
 
-#[derive(Default, WorthQuery)]
-#[worth(name="bank.flags",from=Account,public,order_by(region),select(r#type,r#class),limit=20)]
+#[derive(Default)]
+#[worth_query_decl::listing(name="bank.flags",from=Account,public,order_by(region),select(r#type,r#class),limit=20)]
 pub struct Flags;
 
 pub struct BalanceLimit;
@@ -377,68 +415,17 @@ worth_program! {
         BulkAccounts,
         SeedHiddenCustomers,
         Board,
+        Audit,
         Owners,
         Flags,
         BackedBy,
     ],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through::<BackedBy>())
-}
-
-pub struct Json;
-impl QueryCodec<Board> for Json {
-    fn decode(params: &Value) -> Result<Board, Error> {
-        if params.is_null() {
-            Ok(Board)
-        } else {
-            Err(Error::Invalid)
-        }
-    }
-}
-impl GroupCodec<Board> for Json {
-    type Key = i64;
-    fn group<P>(live: LivePage<P, Board>) -> LiveGroup<P, Board, i64> {
-        live.grouped(Account::REGION, Account::BALANCE)
-    }
-    const KEY: JsonGroupKey<i64> = JsonGroupKey::scalar();
-}
-fn decode_amount(json: &Value) -> Result<i64, Error> {
-    if let Some(amount) = json.as_i64() {
-        Ok(amount)
-    } else {
-        let map = json.as_object().ok_or(Error::Invalid)?;
-        if map.len() != 1 {
-            return Err(Error::Invalid);
-        }
-        map.get("amount")
-            .and_then(Value::as_i64)
-            .ok_or(Error::Invalid)
-    }
-}
-
-impl ActionCodec<Deposit> for Json {
-    type Output = i64;
-    fn decode_input(json: &Value) -> Result<Deposit, Error> {
-        Ok(Deposit {
-            amount: decode_amount(json)?,
-        })
-    }
-}
-
-impl ActionCodec<Refuse> for Json {
-    type Output = i64;
-    fn decode_input(json: &Value) -> Result<Refuse, Error> {
-        Ok(Refuse {
-            amount: decode_amount(json)?,
-        })
-    }
-}
-
-impl ActionCodec<DepositCustomer> for Json {
-    type Output = i64;
-    fn decode_input(json: &Value) -> Result<DepositCustomer, Error> {
-        Ok(DepositCustomer {
-            amount: decode_amount(json)?,
-        })
+    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through::<BackedBy>()),
+    expose Supplier at "/supply" {
+        read Board => "inventory",
+        read Audit => "audit",
+        act Deposit => "receive",
+        act SetBalance => "inventory/{account}",
     }
 }
 
@@ -545,10 +532,13 @@ pub fn world(
     let account = create(&home.session(teller)?, MAIN_SCOPE, 50)?;
     ctx.account.get_or_init(|| account);
     let mut routes = WorthHttpRouter::<Bank>::new();
-    routes.paced_query::<Board, Json>("/board", pace)?;
-    routes.grouped::<Board, Json>("/regions", Pace::immediate())?;
-    routes.conditional_action::<Deposit, Json, Board, Json>("/deposit", |_| Board)?;
-    routes.action::<Refuse, Json>("/refuse")?;
+    routes.paced_query::<Board>("/board", pace)?;
+    routes.grouped::<Board, _>("/regions", Pace::immediate(), |live| {
+        live.grouped(Account::REGION, Account::BALANCE)
+    })?;
+    routes.action::<Deposit>("/deposit")?;
+    routes.action::<Deposit>("/credit")?;
+    routes.action::<Refuse>("/refuse")?;
     let server = WorthHttpServer::new(home.clone(), routes, Auth, limits)?;
     Ok(World {
         server,
@@ -561,24 +551,18 @@ pub fn world(
 }
 
 pub fn create(session: &Session<Bank>, scope: ScopeKey, balance: i64) -> Test<EntityRef<Account>> {
-    Ok(session
-        .act(Run::fresh(CreateAccount {
-            hidden: scope == HIDDEN,
-            balance,
-        }))?
-        .executed()?
-        .0)
+    Ok(session.act(CreateAccount {
+        hidden: scope == HIDDEN,
+        balance,
+    })?)
 }
 
 impl World {
     pub fn balance(&self, n: i64) -> Test {
-        self.home
-            .session(self.teller)?
-            .act(Run::fresh(SetBalance {
-                account: self.account,
-                balance: n,
-            }))?
-            .executed()?;
+        self.home.session(self.teller)?.act(SetBalance {
+            account: self.account,
+            balance: n,
+        })?;
         Ok(())
     }
 }
@@ -603,13 +587,19 @@ pub fn upgrade() -> Vec<u8> {
 pub fn subscribe() -> WorthFrame {
     WorthFrame::Subscribe {
         path: "/board".into(),
-        params: Value::Null,
+        params: serde_json::Value::Null,
     }
 }
 
 pub fn masked(op: u8, body: &[u8]) -> Test<Vec<u8>> {
-    assert!(body.len() < 126);
-    let mut out = vec![op, 128 | u8::try_from(body.len())?, 1, 2, 3, 4];
+    let mut out = vec![op];
+    if body.len() < 126 {
+        out.push(128 | u8::try_from(body.len())?);
+    } else {
+        out.push(128 | 126);
+        out.extend(u16::try_from(body.len())?.to_be_bytes());
+    }
+    out.extend([1, 2, 3, 4]);
     out.extend(
         body.iter()
             .zip([1, 2, 3, 4].into_iter().cycle())

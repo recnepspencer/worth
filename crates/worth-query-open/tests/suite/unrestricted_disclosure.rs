@@ -1,7 +1,7 @@
 //! Release eligibility is a property of governance alone.
 use std::time::Duration;
 use worth_query_ops::OpsSessionExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::{
     Ability::{Enter, Read, ReadSensitive, Write},
@@ -11,7 +11,7 @@ use worth_query_host::Disclosed;
 use worth_query_host::{
     Grant,
     GrantTarget::{Branch, Entity, Scope},
-    SnapshotRead, MAIN,
+    MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 
@@ -77,19 +77,15 @@ fn an_entity_deny_withholds_certification_in_both_worlds_even_from_the_owner() {
         let owner = principal(&home, "owner", OWNER);
         let s = home.session(owner).unwrap();
         if exists {
-            let (placed, _) = s
-                .act(worth_query_host::Run::fresh(
-                    crate::suite::fixture::InsertPartKeyed {
-                        scope: None,
-                        key: crate::suite::fixture::text("identical target"),
-                        name: crate::suite::fixture::text("hidden"),
-                        x: 1,
-                        y: 2,
-                        pause: false,
-                    },
-                ))
-                .unwrap()
-                .executed()
+            let placed = s
+                .act(crate::suite::fixture::InsertPartKeyed {
+                    scope: None,
+                    key: crate::suite::fixture::text("identical target"),
+                    name: crate::suite::fixture::text("hidden"),
+                    x: 1,
+                    y: 2,
+                    pause: false,
+                })
                 .unwrap();
             assert_eq!(placed, id);
         }

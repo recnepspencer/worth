@@ -1,0 +1,18 @@
+error[E0277]: action `Edit` is not installed for program `App`
+  --> tests/suite/ui/ephemeral_keyed.rs:26:84
+   |
+26 |     let _ = session.act_keyed(worth_query_host::IdempotencyKey::unbounded([0;32]), Edit {});
+   |                     --------- required by a bound introduced by this call          ^^^^^^^ this action has no `InstalledAction<App>` implementation
+   |
+help: the trait `InstalledAction<App>` is not implemented for `Edit`
+  --> tests/suite/ui/ephemeral_keyed.rs:12:1
+   |
+12 | #[worth_query_host::action(ephemeral, name = "inst.edit", writes(Item))]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: attach `#[worth_query_host::action(...)]` to the action function, or implement `InstalledAction<App>`
+note: required by a bound in `Session::<P>::act_keyed`
+  --> $WORKSPACE/crates/worth-query-host/src/session/mod.rs
+   |
+   |     pub fn act_keyed<A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest>>(
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Session::<P>::act_keyed`
+   = note: this error originates in the attribute macro `worth_query_host::action` (in Nightly builds, run with -Z macro-backtrace for more info)

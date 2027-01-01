@@ -17,7 +17,7 @@ use worth_home::Occurrence;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::lowering::{
     Action, ActionDecl, Approves, Declares, Entity, FieldId, FieldRef, FieldType, Latest, Producer,
-    ProducerDecl, ProgramScope, Record, WorthAction, WorthEntity, WorthRecipe, WorthRecord,
+    ProducerDecl, ProgramScope, QuestionSpec, Record, WorthAction, WorthEntity, WorthRecord,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_query_runtime::{
@@ -31,13 +31,13 @@ use worth_relational::{
 };
 
 use crate::home::{GovernanceTx, Home};
-use crate::read::{Confined, PinnedSnapshot};
+use crate::read::{ReadHead, Reads};
 use crate::session::{ConflictReview, Session};
 use crate::write::{write_in, Draft};
 use crate::Error;
 
 impl<P: ProgramScope> RuntimeHome<P> for Home<P> {
-    type Snapshot = PinnedSnapshot<P>;
+    type Snapshot = ReadHead<P>;
     type LogPage = CommitLogPage;
 
     fn from_runtime(
@@ -93,7 +93,7 @@ impl<P: ProgramScope> RuntimeHome<P> for Home<P> {
         branch: BranchId,
         reader: Reader,
     ) -> Result<Self::Snapshot, Error> {
-        PinnedSnapshot::head(core, branch, reader)
+        ReadHead::head(core, branch, reader)
     }
 
     fn pin_at(
@@ -102,7 +102,7 @@ impl<P: ProgramScope> RuntimeHome<P> for Home<P> {
         reader: Reader,
         commit: CommitId,
     ) -> Result<Self::Snapshot, Error> {
-        PinnedSnapshot::at(core, branch, reader, commit)
+        ReadHead::at(core, branch, reader, commit)
     }
 
     fn history_page(
@@ -139,11 +139,11 @@ impl<P: WorthProgram> RuntimeHomeReview<P> for Home<P> {
     }
 }
 
-impl<P: ProgramScope, W: WorthRecipe> RuntimeRecipeBuilder<P, W> for Home<P> {
-    type Confined<'r> = Confined<'r, P, W>;
+impl<P: ProgramScope, W: QuestionSpec> RuntimeRecipeBuilder<P, W> for Home<P> {
+    type Reads<'r> = Reads<'r, P, W>;
 
     fn build_recipe(
-        answer: impl Fn(&Self::Confined<'_>, &W::Question) -> Result<W::Output, Demanded<W::Refusal>>
+        answer: impl Fn(&Self::Reads<'_>, &W::Question) -> Result<W::Output, Demanded<W::Refusal>>
             + Send
             + Sync
             + 'static,
@@ -153,7 +153,7 @@ impl<P: ProgramScope, W: WorthRecipe> RuntimeRecipeBuilder<P, W> for Home<P> {
 }
 
 impl<P: ProgramScope, A: Approves> RuntimeCaseBuilder<P, A> for Home<P> {
-    type Confined<'r> = Confined<'r, P, A::Case>;
+    type Reads<'r> = Reads<'r, P, A::Case>;
 
     fn build_case<F: CaseCallback<P, A, Self>>(decl: ProducerDecl, produce: F) -> CaseProducer {
         Arc::new(move |core, view, action, slots, seal| {
@@ -162,10 +162,13 @@ impl<P: ProgramScope, A: Approves> RuntimeCaseBuilder<P, A> for Home<P> {
                 posture: view.posture()?.into(),
                 view: view.with_deadlines(None),
             };
-            PinnedSnapshot::<P>::side(core, fenced, view.audience().into())
-                .evaluate_case::<A::Case>(decl, action, slots, seal, |reads, subject| {
-                    produce.call(reads, subject, &input)
-                })
+            ReadHead::<P>::side(core, fenced, view.audience().into()).evaluate_case::<A::Case>(
+                decl,
+                action,
+                slots,
+                seal,
+                |reads, subject| produce.call(reads, subject, &input),
+            )
         })
     }
 }
@@ -279,12 +282,12 @@ impl<P: ProgramScope> RuntimeSession<P> for Session<P> {
     }
 }
 
-impl<P> RuntimeSnapshot<P> for PinnedSnapshot<P> {
+impl<P> RuntimeSnapshot<P> for ReadHead<P> {
     fn runtime_pinned(&self) -> Result<&Arc<Pinned>, Error> {
         self.inner.pinned_arc()
     }
 
-    fn runtime_why_derived<E: WorthEntity, T: FieldType, const I: u16>(
+    fn runtime_why_derived<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -296,7 +299,7 @@ impl<P> RuntimeSnapshot<P> for PinnedSnapshot<P> {
         self.inner.why_derived::<E, T, I>(entity, field, budget)
     }
 
-    fn runtime_impact<E: WorthEntity, T: FieldType, const I: u16>(
+    fn runtime_impact<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -316,7 +319,7 @@ impl<P> RuntimeSnapshot<P> for PinnedSnapshot<P> {
         self.inner.impact_many(seeds, budget)
     }
 
-    fn runtime_question_stats<W: WorthRecipe>(
+    fn runtime_question_stats<W: QuestionSpec>(
         &self,
         core: &Arc<Core>,
         question: Option<&W::Question>,
@@ -329,6 +332,10 @@ impl<P> RuntimeSnapshot<P> for PinnedSnapshot<P> {
 
     fn runtime_aspects_read(&self) -> Result<u64, Error> {
         self.inner.aspects_read()
+    }
+
+    fn runtime_lookup_work(&self) -> Result<(u64, u64), Error> {
+        Ok(self.inner.pinned()?.view()?.lookup_work())
     }
 
     fn runtime_rows_projected(&self) -> u64 {

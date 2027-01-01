@@ -3,7 +3,8 @@
 //! delivery accepted but not yet admitted, new tokens and new dispatches.
 //! The pricing plugin and the buyer work on untouched.
 use worth_jobs::{InboxStatus, JobStatus, PluginHost, RejectReason};
-use worth_workshop::{line_ref, ReviseQuantity, ERP_ORDERS_PATH, SHIPMENT_CONFIRMED};
+use worth_workshop::PoLine;
+use worth_workshop::{ERP_ORDERS_PATH, SHIPMENT_CONFIRMED};
 
 use super::buyer::Browser;
 use super::desk_world::{Test, World, BOLTS, ORDER};
@@ -23,10 +24,7 @@ fn a_suspended_plugin_loses_its_token_session_lease_webhooks_and_dispatch() -> T
     let pending = w.ship("ship-1", (ORDER, 1), SHIPMENT_CONFIRMED)?;
     PluginHost::suspend(home, w.desk.sso().identity(), id)?;
     assert_eq!(w.erp_door.get(ERP_ORDERS_PATH, &token)?.status, 401);
-    let around = session.act(ReviseQuantity {
-        line: line_ref(ORDER, 1)?,
-        quantity: 9,
-    });
+    let around = session.act(PoLine::edit(PoLine::at((ORDER, 1))?).quantity(9));
     assert!(around.is_err(), "its open session is closed");
     assert_eq!(w.complete(&lease, ORDER, 7001)?.status, 409);
     w.pump(&mut worker, || {

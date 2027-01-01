@@ -1,7 +1,7 @@
 error[E0080]: evaluation panicked: expect_field compares stored bytes, and a field holding an evolving type keeps earlier layouts as written; expect the row's stamp instead
  --> $RUST/core/src/panic.rs
   |
-  = note: evaluation of `worth_query_host::write::preconditions::<impl worth_query_host::Draft<'_, Records, Change>>::expect_field_inner::<Row, std::option::Option<Reading>, 1>::{constant#0}` failed here
+  = note: evaluation of `worth_query_host::write::preconditions::<impl worth_query_host::Draft<'_, Records, Change>>::expect_field_inner::<Row, std::option::Option<Reading>, RowFieldREADING>::{constant#0}` failed here
   |
  ::: $WORKSPACE/crates/worth-query-host/src/write/preconditions.rs
   |
@@ -22,7 +22,7 @@ note: erroneous constant encountered
   | | ...   };
   | |_______^
 
-note: the above error was encountered while instantiating `fn worth_query_host::write::preconditions::<impl Draft<'_, Records, Change>>::expect_field_inner::<Row, Option<Reading>, 1>`
+note: the above error was encountered while instantiating `fn worth_query_host::write::preconditions::<impl Draft<'_, Records, Change>>::expect_field_inner::<Row, Option<Reading>, RowFieldREADING>`
  --> $WORKSPACE/crates/worth-query-host/src/seams/draft_ops.rs
   |
   |         self.expect_field_inner(id, field, expected)

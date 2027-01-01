@@ -1,5 +1,5 @@
 //! The userland runtime front door of WORTH: [`Home`], [`Session`],
-//! [`PinnedSnapshot`], [`Draft`], branches, merges,
+//! [`ReadHead`], [`Draft`], branches, merges,
 //! history trees, keyset-paged queries, live queries, managed compute, and
 //! the opaque 8-byte [`Error`].
 //!
@@ -9,11 +9,10 @@
 //!
 //! ```
 //! use worth_query_decl::{
-//!     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity,
+//!     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, entity,
 //! };
-//! use worth_query_host::{Acted, Draft, Error, Run, Session, SnapshotRead};
-//! #[derive(WorthEntity)]
-//! #[worth(name = "notes.note")]
+//! use worth_query_host::{read, Answer, Draft, Error, Reads, Session};
+//! #[entity(name = "notes.note")]
 //! pub struct Note {
 //!     pub title: BoundedString<64>,
 //! }
@@ -24,6 +23,10 @@
 //! ) -> Result<EntityRef<Note>, Error> {
 //!     draft.insert(Note { title })
 //! }
+//! #[read(name = "notes.title")]
+//! pub fn note_title(r: &Reads, note: EntityRef<Note>) -> Answer<BoundedString<64>> {
+//!     r.at(note).title()
+//! }
 //! worth_program! {
 //!     pub struct Notes;
 //!     name: "notes.program",
@@ -32,9 +35,8 @@
 //! }
 //! fn create_and_read(session: &Session<Notes>) -> Result<EntityRef<Note>, Error> {
 //!     let title = BoundedString::new("hello")?;
-//!     let acted: Acted<EntityRef<Note>> = session.act(Run::fresh(WriteNote { title }))?;
-//!     let (id, _receipt) = acted.executed()?;
-//!     let _row = session.pin()?.row(id)?;
+//! let id = session.act(WriteNote { title })?;
+//!     let _title = session.read(NoteTitle { note: id })?;
 //!     Ok(id)
 //! }
 //! ```
@@ -53,8 +55,8 @@ mod write;
 pub use disclose::DisclosedEntity;
 
 pub use history::{Bookmark, BookmarkOp, HistoryLine, HistoryStep};
-pub use home::{ApprovalProposal, ApprovalReadiness, GovernanceTx, Home, Precondition};
-pub use live::watch::{Live, Refused, Watch, WatchFrame};
+pub use home::{ApprovalProposal, ApprovalReadiness, GovernanceTx, Home, Precondition, Role};
+pub use live::watch::{Live, Watch, WatchFrame, WatchRefusal};
 pub use live::{
     Accepted, Aggregate, CommitWatch, DisplayChange, DisplayFrame, FieldPatch, Foldable, Frame,
     GroupDelta, Live as LivePage, LiveDelivery, LiveDisplay as DisplayFrames, LiveGroup,
@@ -62,9 +64,10 @@ pub use live::{
 };
 pub use query::{Cursor, QueryPage, Ranked};
 pub use read::{
-    ChangeKind, Confined, DisplayQuestion, EdgeChange, JobEnd, JobStanding, JobTicket,
-    PinnedSnapshot, QueryOptions, ReviewedHead, RowChange, Shown, SnapshotRead, Standing, Walk,
-    WorldRead,
+    Answer, ChangeKind, ChildrenOf, CursorAt, CursorEntity, Disclose, DisplayQuestion, EdgeChange,
+    Explained, Followed, JobEnd, JobStanding, JobTicket, OrderedChildren, Read, ReadHead,
+    ReadRefusal, ReadSource, ReadStop, Reads, ReviewedHead, RowChange, Shown, Standing,
+    StandingAnswer, Walk, WorldRead,
 };
 pub use session::{
     reveal_intent, Approval, BlobUpload, Conflict, ConflictReview, ConflictSeal, HistoryOperation,
@@ -73,12 +76,13 @@ pub use session::{
 };
 pub use worth_query_decl::__macro::{
     host_action as action, host_admit as admit, host_approval_case as approval_case,
-    host_producer as producer, host_recipe as recipe, host_transition as transition,
+    host_producer as settle, host_question as question, host_transition as transition,
 };
+pub use worth_query_decl::read;
 pub use write::{
-    action_intent, Acted, ActionPlan, Asked, Committed, Draft, EditStage, EditView,
-    InstalledAction, InstalledTransition, Proposal, ProposedWorld, Run, RunKey, ScheduledAction,
-    World,
+    Asked, Batch, Draft, EditStage, EditView, EphemeralAction, IdempotencyKey, InstalledAction,
+    InstalledTransition, Plan, Proposal, ProposedWorld, QueryCondition, Refused, RowCursor,
+    ScheduledAction, Tx, World,
 };
 
 // Curated opaque error & runtime vocabulary (ZERO raw internal engine errors,
@@ -96,7 +100,7 @@ pub use worth_home::{
 };
 pub use worth_id::{BranchId, CommitId, ErrorSpec as RefusalSpec, HomeId, RefusalKind, Stamp};
 pub use worth_merge::ApprovalDigest;
-pub use worth_query_decl::lowering::{ComponentRef, GroupRef, OrderedProbe, Reduced, SetProbe};
+pub use worth_query_decl::lowering::{ComponentRef, GroupRef, OrderedProbe, SetProbe, Whole};
 pub use worth_query_runtime::{
     CaseOutput, CursorRefusal, Demanded, Error, ErrorKind, FormulaFault, GateRefusal, Interruption,
     Violation,
@@ -104,10 +108,14 @@ pub use worth_query_runtime::{
 pub use worth_query_runtime::{SignedMergeReceipt, SignedMergeStatus};
 pub use worth_relational::{
     grant_named, ApprovalOutcome, BranchHead, ClassOwner, DerivedChoice, DerivedReport,
-    DurabilityPolicy, EdgeChangeKind, EffectRecord, EntityName, ForkGrantCeiling, LeaseGrant,
-    NameSelection, OfEntity, PersistentName, ProducerDefect, ResolvedName, Side, SplitLabel,
-    StagedBlobId, TraversalLimit, MAIN,
+    DurabilityPolicy, EdgeChangeKind, EffectRecord, EntityName, FieldSelection, ForkGrantCeiling,
+    LeaseGrant, NameSelection, OfEntity, PersistentName, ProducerDefect, RecordedRead,
+    ResolvedName, Side, SplitLabel, StagedBlobId, TraversalLimit, MAIN,
 };
 pub use worth_signal::{Tick, TickSpan};
 pub use worth_store::BlobReader;
 pub use worth_value::{KeyProvider, KeyVersion, KmsScope, RawBytes, RevealedSecret, Value};
+
+pub use worth_query_decl::Made;
+/// The usual signature of an installed action.
+pub type Done<M = ()> = Result<M, Error>;

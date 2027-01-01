@@ -10,9 +10,7 @@ use worth_query_decl::{
     WorthBinaryValue, WorthBranch, WorthEntity, WorthNameDiscriminator, WorthNameRole,
     WorthNamingScheme, WorthProgram,
 };
-use worth_query_host::{
-    Acted, BranchId, Draft, EntityName, Error, Home, InstalledAction, Run, Session, SnapshotRead,
-};
+use worth_query_host::{BranchId, Draft, EntityName, Error, Home, InstalledAction, Session};
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
 use worth_query_ops::OpsDraftAdvancedExt;
 use worth_query_ops::OpsReadExt;
@@ -86,8 +84,7 @@ pub struct Usage {
 #[worth(name = "pick.uses", from = Usage, to = Model, max_out = 1, on_delete = block, target_ability = Read)]
 pub struct Uses;
 
-#[derive(worth_query_decl::WorthQuery)]
-#[worth(name = "pick.usages", from = Usage, public, select(state))]
+#[worth_query_decl::listing(name = "pick.usages", from = Usage, public, select(state))]
 pub struct Usages;
 
 #[derive(worth_query_decl::WorthRelation)]
@@ -126,12 +123,11 @@ impl WorthBranchPolicy for StudyRelease {
     );
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "pick.inspect", question = EntityRef<Usage>, output = u64, reads(Usage::{ASSEMBLY, PART, TARGET, STATE}, Face::MODEL, Model::REVISION), names(Faces), memo = none)]
+#[worth_query_decl::question(name = "pick.inspect", question = EntityRef<Usage>, output = u64, names(Faces),)]
 pub struct Inspect;
 
 pub type Edit = EditPicks;
-#[worth_query_host::action(name = "pick.seed_drawing", writes(Model, Face, Datum))]
+#[worth_query_host::action(ephemeral, name = "pick.seed_drawing", writes(Model, Face, Datum))]
 pub fn seed_drawing(
     d: &mut Draft<'_, Picks, SeedDrawing>,
 ) -> Result<
@@ -151,11 +147,11 @@ pub fn seed_drawing(
     let right = d.insert(Face { model, area: 4 })?;
     let parent = d.name_entity(root, "pick.faces", b"root")?.0;
     let target = d.named::<Faces>(root)?;
-    let datum = d.insert(NewDatum { model, target }.build()?)?;
+    let datum = d.insert(NewDatum { model, target })?;
     Ok((model, root, left, right, parent, datum))
 }
 
-#[worth_query_host::action(name = "pick.split_drawing", writes(Face))]
+#[worth_query_host::action(ephemeral, name = "pick.split_drawing", writes(Face))]
 pub fn split_drawing(
     d: &mut Draft<'_, Picks, SplitDrawing>,
     parent_bytes: [u8; 32],
@@ -170,6 +166,17 @@ pub fn split_drawing(
     )
 }
 
+#[worth_query_host::action(name = "pick.revise_resolved", writes(Model::REVISION))]
+pub fn revise_resolved(
+    d: &mut Draft<'_, Picks, ReviseResolved>,
+    owner: EntityRef<Model>,
+    model: EntityRef<Model>,
+    revision: u64,
+) -> Result<(), Error> {
+    d.require_unbroken::<Resolve, _>(owner)?;
+    d.set(model, Model::REVISION, revision)
+}
+
 #[worth_query_host::action(name = "pick.set_model_revision", writes(Model::REVISION))]
 pub fn set_model_revision(
     d: &mut Draft<'_, Picks, SetModelRevision>,
@@ -179,7 +186,7 @@ pub fn set_model_revision(
     d.set(model, Model::REVISION, revision)
 }
 
-#[worth_query_host::action(name = "pick.retarget_datum_face", reads(Face), writes(Datum::TARGET))]
+#[worth_query_host::action(name = "pick.retarget_datum_face", writes(Datum::TARGET))]
 pub fn retarget_datum_face(
     d: &mut Draft<'_, Picks, RetargetDatumFace>,
     datum: EntityRef<Datum>,
@@ -205,13 +212,10 @@ pub fn replace_datum_with_anchor(
     target: NamedRef<Faces>,
 ) -> Result<EntityRef<Anchor>, Error> {
     d.delete(datum)?;
-    d.insert(
-        NewAnchor {
-            model,
-            target: Some(target),
-        }
-        .build()?,
-    )
+    d.insert(NewAnchor {
+        model,
+        target: Some(target),
+    })
 }
 
 #[worth_query_host::action(name = "pick.set_usage_target", writes(Usage::TARGET))]
@@ -375,6 +379,7 @@ pub struct PickResult {
 }
 
 #[worth_query_host::action(
+    ephemeral,
     name = "pick.edit",
     writes(Model, Face, Datum, Anchor, Usage, Uses, Study, StudiesPart)
 )]
@@ -394,14 +399,11 @@ pub fn edit_picks(d: &mut Draft<'_, Picks, Edit>, batch: PickOps) -> Result<Pick
                 part,
                 target,
             } => {
-                let u = d.insert(
-                    NewUsage {
-                        assembly,
-                        part,
-                        target,
-                    }
-                    .build()?,
-                )?;
+                let u = d.insert(NewUsage {
+                    assembly,
+                    part,
+                    target,
+                })?;
                 out.usages.push(u);
             }
             PickOp::InsertStudy {
@@ -409,14 +411,11 @@ pub fn edit_picks(d: &mut Draft<'_, Picks, Edit>, batch: PickOps) -> Result<Pick
                 part,
                 target,
             } => {
-                let s = d.insert(
-                    NewStudy {
-                        model,
-                        part,
-                        target,
-                    }
-                    .build()?,
-                )?;
+                let s = d.insert(NewStudy {
+                    model,
+                    part,
+                    target,
+                })?;
                 out.studies.push(s);
             }
             PickOp::SetStudyTarget { study, target } => d.set(study, Study::TARGET, target)?,
@@ -449,39 +448,30 @@ pub fn edit_picks(d: &mut Draft<'_, Picks, Edit>, batch: PickOps) -> Result<Pick
                 count,
             } => {
                 for _ in 0..count {
-                    d.insert(NewDatum { model, target }.build()?)?;
+                    d.insert(NewDatum { model, target })?;
                 }
             }
             PickOp::SetupTwoAssemblies { datum, model, root } => {
                 d.delete(datum)?;
                 let target = d.part::<Geometry>().named::<Faces>(root)?;
                 let simulation = d.insert(Model { revision: 3 })?;
-                let study = d.insert(
-                    NewStudy {
-                        model: simulation,
-                        part: model,
-                        target,
-                    }
-                    .build()?,
-                )?;
+                let study = d.insert(NewStudy {
+                    model: simulation,
+                    part: model,
+                    target,
+                })?;
                 let one = d.insert(Model { revision: 1 })?;
                 let two = d.insert(Model { revision: 2 })?;
-                let first = d.insert(
-                    NewUsage {
-                        assembly: one,
-                        part: model,
-                        target,
-                    }
-                    .build()?,
-                )?;
-                let second = d.insert(
-                    NewUsage {
-                        assembly: two,
-                        part: model,
-                        target,
-                    }
-                    .build()?,
-                )?;
+                let first = d.insert(NewUsage {
+                    assembly: one,
+                    part: model,
+                    target,
+                })?;
+                let second = d.insert(NewUsage {
+                    assembly: two,
+                    part: model,
+                    target,
+                })?;
                 out.models.extend([one, two, simulation]);
                 out.usages.extend([first, second]);
                 out.studies.push(study);
@@ -496,16 +486,11 @@ pub fn edit_picks(d: &mut Draft<'_, Picks, Edit>, batch: PickOps) -> Result<Pick
                 let target = d.named::<Faces>(root)?;
                 out.models.push(assembly);
                 for _ in 0..copies {
-                    out.usages.push(
-                        d.insert(
-                            NewUsage {
-                                assembly,
-                                part,
-                                target,
-                            }
-                            .build()?,
-                        )?,
-                    );
+                    out.usages.push(d.insert(NewUsage {
+                        assembly,
+                        part,
+                        target,
+                    })?);
                 }
             }
             PickOp::InsertPartFaceUsage { assembly, key } => {
@@ -516,14 +501,11 @@ pub fn edit_picks(d: &mut Draft<'_, Picks, Edit>, batch: PickOps) -> Result<Pick
                 })?;
                 d.name_entity(face, "pick.faces", key.as_str().as_bytes())?;
                 let target = d.named::<Faces>(face)?;
-                let row = d.insert(
-                    NewUsage {
-                        assembly,
-                        part,
-                        target,
-                    }
-                    .build()?,
-                )?;
+                let row = d.insert(NewUsage {
+                    assembly,
+                    part,
+                    target,
+                })?;
                 out.models.push(part);
                 out.faces.push(face);
                 out.usages.push(row);
@@ -537,7 +519,7 @@ pub fn edit_picks(d: &mut Draft<'_, Picks, Edit>, batch: PickOps) -> Result<Pick
             } => {
                 d.delete(datum)?;
                 let target = Some(d.named::<Faces>(root)?);
-                let anchor = d.insert(NewAnchor { model, target }.build()?)?;
+                let anchor = d.insert(NewAnchor { model, target })?;
                 let other = d.insert(Model { revision: 2 })?;
                 let hidden = d.insert(Face {
                     model: other,
@@ -634,7 +616,7 @@ worth_program! {
         DeleteFace,
         ReplaceDatumWithAnchor,
         SetUsageTarget,
-        RequireUnbrokenResolve,
+        RequireUnbrokenResolve, ReviseResolved,
         RequireUnbrokenStudies,
         StudiesPart,
     ],
@@ -670,14 +652,12 @@ pub fn held_by(face: EntityRef<Face>) -> u64 {
     face.id().slot() + 1000
 }
 
-pub fn edit<A>(s: &Session<Picks>, input: A) -> Result<A::Output, Error>
+pub fn edit<A>(s: &Session<Picks>, input: A) -> Result<A::Made, Error>
 where
     Picks: Declares<Action, A>,
     A: InstalledAction<Picks, Refusal = Error> + WorthAction<Basis = Latest>,
 {
-    s.act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(answer, _)| answer)
+    s.act(input).map_err(worth_query_host::Error::from)
 }
 
 pub struct Drawing {
@@ -692,7 +672,7 @@ pub struct Drawing {
 
 pub fn drawing(home: &Home<Picks>) -> (Session<Picks>, Drawing) {
     let s = home.session(principal(home, "designer", OWNER)).unwrap();
-    let (model, root, left, right, parent, datum) = edit(&s, SeedDrawing {}).unwrap();
+    let (model, root, left, right, parent, datum) = s.act_ephemeral(SeedDrawing {}).unwrap();
     let branch = s.branches().create("drawing").unwrap();
     s.branches().switch(branch).unwrap();
     (
@@ -711,14 +691,11 @@ pub fn drawing(home: &Home<Picks>) -> (Session<Picks>, Drawing) {
 
 impl Drawing {
     pub fn split(&self, s: &Session<Picks>) -> Vec<EntityName> {
-        edit(
-            s,
-            SplitDrawing {
-                parent_bytes: self.parent.id().to_bytes(),
-                left: self.left,
-                right: self.right,
-            },
-        )
+        s.act_ephemeral(SplitDrawing {
+            parent_bytes: self.parent.id().to_bytes(),
+            left: self.left,
+            right: self.right,
+        })
         .unwrap()
     }
 

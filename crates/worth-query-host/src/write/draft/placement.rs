@@ -226,7 +226,7 @@ impl crate::write::EditStageCore<'_> {
             written,
             attachment,
             references: self.prepare_references(before.0, after.0)?,
-            cells: layout.writes(before, after, moved)?,
+            cells: layout.writes(before, after, moved, written)?,
         })
     }
 
@@ -266,6 +266,13 @@ impl crate::write::EditStageCore<'_> {
         let named = (0..layout.fields().len()).filter(|f| written.contains(*f) && formula(f));
         self.log.formulas.extend(named.map(|field| (entity, field)));
         self.log.wrote.insert(super::super::SlotWrite {
+            verb: if born {
+                worth_query_decl::lowering::EditVerb::Insert
+            } else if written.slot().is_some() {
+                worth_query_decl::lowering::EditVerb::Set
+            } else {
+                worth_query_decl::lowering::EditVerb::Other
+            },
             row: layout.name(),
             slot: written.slot(),
             writer: self.active_action,

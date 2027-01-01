@@ -1,6 +1,6 @@
 //! Two optional relations with the same endpoints cannot stand in for one another.
 use super::*;
-use worth_query_host::{LandingOutcome, SnapshotRead};
+use worth_query_host::LandingOutcome;
 use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]

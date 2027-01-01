@@ -9,9 +9,9 @@ mod steps;
 
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session};
+use worth_query_host::{Draft, Error, GrantTarget, Home, Session};
 use worth_query_open::{ProducerStop, RamDisk, RamMedia};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_store::Media;
 
 use super::fixture::{config, grant, principal, EDITED_ELSEWHERE, OWNER, SCOPE};
@@ -80,8 +80,7 @@ pub struct Bearing {
     pub price: Detailed<i64, Unpriced>,
 }
 
-#[derive(WorthReads)]
-#[worth(reads(Wall::QUOTE))]
+#[worth_query_decl::settle_inputs(reads(Wall::QUOTE))]
 pub struct BearingPrice;
 
 #[derive(WorthPairProducer)]
@@ -288,16 +287,13 @@ fn site(disk: &RamDisk, wall: Standing) -> Site {
     }
 }
 
-fn act<A>(session: &Session<Quarry>, input: A) -> Result<A::Output, Error>
+fn act<A>(session: &Session<Quarry>, input: A) -> Result<A::Made, Error>
 where
     Quarry: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: worth_query_host::InstalledAction<Quarry, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    session
-        .act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(answer, _)| answer)
+    session.act(input).map_err(worth_query_host::Error::from)
 }
 
 const CLERK: &[Ability] = &[Ability::Read, Ability::Write];
@@ -331,10 +327,10 @@ impl Site {
             "{refused:?}"
         );
         let previewed = session.preview(
-            Run::fresh(SetBeamBay {
+            SetBeamBay {
                 beam: self.beam,
                 bay: 2,
-            }),
+            },
             |(), _| Ok(()),
         );
         format!(

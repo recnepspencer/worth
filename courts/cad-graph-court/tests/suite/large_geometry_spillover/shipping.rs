@@ -10,9 +10,7 @@
 
 use std::time::Duration;
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights};
-use worth_query_host::{
-    CommitId, Grant, GrantTarget, Home, HomeId, PinnedSnapshot, SnapshotRead, MAIN,
-};
+use worth_query_host::{CommitId, Grant, GrantTarget, Home, HomeId, ReadHead, MAIN};
 use worth_query_open::{
     RamDisk, RamMedia, ReadReplica, RecoveryLimits, RecoveryOptions, ReplicaSite,
 };
@@ -76,7 +74,7 @@ impl Solids {
     }
 
     /// Asserts `pin` holds both solids bit for bit.
-    fn held_by(&self, pin: &PinnedSnapshot<Parts>) {
+    fn held_by(&self, pin: &ReadHead<Parts>) {
         let swept = pin.output::<SweepSolver>(self.sweep).unwrap().unwrap();
         assert_eq!(swept.shell_bytes.as_bytes().len(), SWEEP);
         assert_eq!(swept, sweep_solid(3, self.revision));

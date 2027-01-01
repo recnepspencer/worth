@@ -89,10 +89,13 @@ impl<N: WorthEntity> ProjectedRow<'_, N> {
     }
 
     /// The value of a field `N` declares `public_projection`.
-    pub fn get<T: FieldType, const I: u16>(&self, field: FieldRef<N, T, I>) -> Result<T, Error> {
+    pub fn get<T: FieldType, I: crate::row::FieldMarker>(
+        &self,
+        field: FieldRef<N, T, I>,
+    ) -> Result<T, Error> {
         const {
             assert!(
-                matches!(declared_field::<N>(I), Some(field) if field.is_public_projection()),
+                matches!(declared_field::<N>(I::POSITION), Some(field) if field.is_public_projection()),
                 "a gate reads only `public_projection` fields of a row it follows; name one by its generated constant"
             )
         }

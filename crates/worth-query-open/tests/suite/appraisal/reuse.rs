@@ -3,10 +3,10 @@
 use super::super::fixture::budget;
 use super::*;
 use crate::suite::one_job::AskOnce;
-use worth_query_host::SnapshotRead;
+
 use worth_query_open::{ExecutionProfile, MemoBudget};
 use worth_query_ops::CancellationSource;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 const EDITS: u64 = 32;
 const HIDDEN: worth_query_decl::ScopeKey = EDITED_ELSEWHERE[0];
@@ -111,16 +111,18 @@ fn relying_on_an_answer_reuses_what_reading_it_checked() {
             BankOp::SetNote { lot, note: 0 },
         ],
     );
-    let refused = s.act(Run::fresh(Edit {
+    let refused = s.act(Edit {
         ops: worth_query_decl::BoundedVec::new(vec![BankOp::RelyOnAppraisal {
             row: unread,
             expect: None,
             set_note_to_price: None,
         }])
         .unwrap(),
-    }));
+    });
     assert_eq!(
-        refused.err().and_then(|error| error.interruption()),
+        refused
+            .err()
+            .and_then(|error| worth_query_host::Error::from(error.clone()).interruption()),
         Some(worth_query_host::Interruption::BudgetExceeded)
     );
 }
@@ -162,8 +164,7 @@ fn hidden_again(reads: &[usize]) -> Vec<Seen> {
     grant(&home, hidden, OWNER, GrantTarget::Scope(HIDDEN));
     let office = edit(&clerk, vec![BankOp::InsertOffice { number: 1 }]).offices[0];
     clerk
-        .act(Run::fresh(InsertFilingWitnessed { office, number: 1 }))
-        .and_then(Acted::executed)
+        .act(InsertFilingWitnessed { office, number: 1 })
         .unwrap();
     edit(
         &clerk,
@@ -221,7 +222,7 @@ fn earlier_reads_never_sway_a_line_over_witnessed_rows() {
 #[test]
 fn a_warm_nested_reading_still_binds_the_rights_it_needed() {
     let (home, s, lot) = world(&RamDisk::new());
-    let price = |pin: &PinnedSnapshot<Bank>| {
+    let price = |pin: &ReadHead<Bank>| {
         assert_eq!(pin.once::<Price>(lot).unwrap(), 14);
     };
     let pin = s.pin().unwrap();
@@ -255,13 +256,13 @@ fn a_grandchild_that_changed_back_retires_the_original_offer_after_recovery() {
     let who = s.principal();
     let row = edit_lot(&s, lot, vec![BankOp::RequestOffer { lot }]).offers[0];
     let before = s.pin().unwrap().commit();
-    let result = s.act(Run::fresh(Edit {
+    let result = s.act(Edit {
         ops: worth_query_decl::BoundedVec::new(vec![
             BankOp::RelyOnOffer { row, expect: 14 },
             BankOp::SetSize { lot, size: 9 },
         ])
         .unwrap(),
-    }));
+    });
     assert!(
         matches!(result, Err(ref __e) if __e.code() == "REL_ASKED_THEN_CHANGED"),
         "{result:?}"

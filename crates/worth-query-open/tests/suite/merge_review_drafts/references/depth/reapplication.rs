@@ -24,10 +24,10 @@ fn reapply_posting(replace: bool) {
             .unwrap()
     };
     let active = |value| {
-        s.act(Run::fresh(SetReceiptActive {
+        s.act(SetReceiptActive {
             receipt,
             active: value,
-        }))
+        })
         .unwrap();
     };
     let check_posting = |expected| {
@@ -64,14 +64,13 @@ fn reapply_posting(replace: bool) {
         assert_eq!(lot(), independent);
         branches.switch(dev).unwrap();
     }
-    let (issue, _) = s
-        .act(Run::fresh(AddIssue {
+    let issue = s
+        .act(AddIssue {
             book,
             number: 7,
             count: 1,
             bound: true,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let source = head();
     check_posting(other);
@@ -86,7 +85,7 @@ fn reapply_posting(replace: bool) {
     check_posting(original);
     if replace {
         // Make the intervening merge legal without a surviving posting.
-        s.act(Run::fresh(DeleteIssue { issue })).unwrap();
+        s.act(DeleteIssue { issue }).unwrap();
     }
     branches.switch(fork).unwrap();
     if replace {

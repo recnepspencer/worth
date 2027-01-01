@@ -1,4 +1,4 @@
-use worth_query_decl::{WorthBinaryValue, WorthQuery, WorthEntity};
+use worth_query_decl::{WorthBinaryValue, WorthEntity};
 use worth_query_host::{LivePage, LiveGroup};
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthBinaryValue)]
@@ -16,8 +16,7 @@ pub struct Row {
     pub reading: Option<Reading>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "expect.rows", from = Row, public, order_by(rank))]
+#[worth_query_decl::listing(name = "expect.rows", from = Row, public, order_by(rank))]
 pub struct Rows;
 
 // One value stored in two layouts would fall in two buckets.

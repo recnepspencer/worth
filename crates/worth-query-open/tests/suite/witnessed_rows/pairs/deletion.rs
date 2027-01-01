@@ -8,7 +8,7 @@ use std::sync::{
     Arc,
 };
 use worth_query_decl::*;
-use worth_query_host::{Home, Run};
+use worth_query_host::Home;
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsReadExt;
 
@@ -39,8 +39,7 @@ pub struct Overlap {
 #[worth(name = "layout.find", left = Areas, right = Areas, row = Overlap, pad = 0.0, reads(Block::AREA))]
 pub struct Find;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "layout.count", question = EntityRef<Block>, output = u64, reads(Overlap::LEFT), memo = none)]
+#[worth_query_decl::question(name = "layout.count", question = EntityRef<Block>, output = u64,)]
 pub struct Count;
 
 #[worth_query_host::action(name = "layout.edit", writes(Recipe, Block))]
@@ -120,12 +119,7 @@ fn removing_a_class_member_reruns_only_its_overlapping_group() {
     let home = open();
     let who = principal(&home, "writer", EDITOR);
     let writer = home.session(who).unwrap();
-    let (near, removed, far, cold) = writer
-        .act(Run::fresh(Edit {}))
-        .unwrap()
-        .executed()
-        .unwrap()
-        .0;
+    let (near, removed, far, cold) = writer.act(Edit {}).unwrap();
     let count = |home: &Home<Layout>, end: EntityRef<Block>| {
         let pin = home.session(who).unwrap().pin().unwrap();
         runs::<_, Count, _>(home, &pin, || home.save::<Count>(&pin, end).unwrap())
@@ -134,11 +128,7 @@ fn removing_a_class_member_reruns_only_its_overlapping_group() {
     assert_eq!(count(&home, far), (1, 1));
     assert_eq!(count(&home, cold), (1, 1));
     assert!(pairs.swap(0, Ordering::Relaxed) > 0);
-    writer
-        .act(Run::fresh(DeleteBlock { row: removed }))
-        .unwrap()
-        .executed()
-        .unwrap();
+    writer.act(DeleteBlock { row: removed }).unwrap();
     assert_eq!(count(&home, near), (0, 1));
     assert_eq!(count(&home, far), (1, 0));
     drop(writer);

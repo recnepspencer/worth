@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsReadExt;
 
 #[derive(worth_query_decl::WorthRelation)]
@@ -49,7 +49,7 @@ fn earlier_inspections_supply_assignments_from_a_later_stage() {
             .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    s.act(Run::fresh(Edit::ops(vec![
+    s.act(Edit::ops(vec![
         TimetableOp::InsertTrack {
             scope: None,
             calendar: 1,
@@ -65,8 +65,7 @@ fn earlier_inspections_supply_assignments_from_a_later_stage() {
             area: area(0.1),
             marker: true,
         },
-    ])))
-    .and_then(Acted::executed)
+    ]))
     .unwrap();
     let pin = s.pin().unwrap();
     let counts = pin
@@ -127,16 +126,15 @@ fn refused_assignment(dependency: Dependency) {
             .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (out, _) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let out = s
+        .act(Edit::ops(vec![
             TimetableOp::InsertTrack {
                 scope: None,
                 calendar: 1,
                 support: 1,
             },
             marker_on_op(0, 1, 0.1),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (track, booking) = (out.tracks[0], out.bookings[0]);
     let before = s.pin().unwrap();
@@ -146,10 +144,10 @@ fn refused_assignment(dependency: Dependency) {
         matches!(dependency, Dependency::Direct)
     );
     // Enable the read on the first inspection without replacing either endpoint.
-    let result = s.act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
+    let result = s.act(Edit::one(TimetableOp::SetBookingStart {
         booking,
         start: -1,
-    })));
+    }));
     assert!(
         matches!(
             &result,

@@ -3,15 +3,14 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use worth_query_ops::PinnedSnapshotOpsExt;
-use worth_query_ops::{OpsCommittedExt, OpsQueryPageExt};
+use worth_query_ops::OpsQueryPageExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthEntity, WorthIndex,
-    WorthQuery,
 };
-use worth_query_host::{Acted, Draft, Error, Frame, Home, Pace, SnapshotRead};
-use worth_query_host::{RowDelta, Run, Session};
+use worth_query_host::{Draft, Error, Frame, Home, Pace};
+use worth_query_host::{RowDelta, Session};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::QueryPlan;
 
@@ -33,22 +32,18 @@ pub struct ByStatus;
 pub struct ByRank;
 
 /// The waiting tasks: the status is a constant of the filter alone.
-#[derive(WorthQuery)]
-#[worth(name = "queue.waiting", from = Task, public, filter = "status == 1", select(status))]
+#[worth_query_decl::listing(name = "queue.waiting", from = Task, public, filter = "status == 1", select(status))]
 pub struct Waiting;
 
-#[derive(WorthQuery)]
-#[worth(name = "queue.in_status", from = Task, public, select(rank))]
+#[worth_query_decl::listing(name = "queue.in_status", from = Task, public, select(rank))]
 pub struct InStatus {
     pub status: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "queue.ranked", from = Task, public, order_by(rank), select(rank), limit = 20)]
+#[worth_query_decl::listing(name = "queue.ranked", from = Task, public, order_by(rank), select(rank), limit = 20)]
 pub struct Ranked;
 
-#[derive(WorthQuery)]
-#[worth(name = "queue.positive", from = Task, public, order_by(rank), select(rank), filter = "status + rank > 0")]
+#[worth_query_decl::listing(name = "queue.positive", from = Task, public, order_by(rank), select(rank), filter = "status + rank > 0")]
 pub struct Positive;
 
 #[derive(Clone, Default)]
@@ -145,15 +140,15 @@ fn queue() -> (Home<Queue>, Session<Queue>, QueueRace) {
     (home, editor, race)
 }
 
-fn act<A>(session: &Session<Queue>, input: A) -> (A::Output, u8)
+fn act<A>(session: &Session<Queue>, input: A) -> (A::Made, u8)
 where
     Queue: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: worth_query_host::InstalledAction<Queue, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
     let (result, committed) = session
-        .act(Run::fresh(input))
-        .and_then(Acted::executed)
+        .observe_publication(|session| session.act(input))
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     (result, committed.attempts())
 }
@@ -254,9 +249,7 @@ fn ten_thousand_matching_rows_page_twenty_at_a_time_reading_only_each_page() {
         let pages = ranks.len().div_ceil(20) as u64;
         assert!(read <= 22 * pages, "{read} rows read for {pages} pages");
         let Some(next) = page.next() else { break };
-        page = pin
-            .query_with(Ranked, worth_query_host::QueryOptions::After(next))
-            .unwrap();
+        page = pin.query_after(Ranked, next).unwrap();
     }
     assert!(ranks.into_iter().eq(0..10_000), "every row once, in order");
 }
@@ -299,20 +292,9 @@ fn ordered_batches_stop_growing_without_changing_declared_pages() {
         assert_eq!(page.rows().len(), 1);
         assert_eq!(page.rows()[0].value(Task::RANK).unwrap().present(), Some(1));
         assert_eq!(pin.rows_projected(), projected);
-        let next = pin
-            .query_with(
-                Positive,
-                worth_query_host::QueryOptions::After(page.next().unwrap()),
-            )
-            .unwrap();
+        let next = pin.query_after(Positive, page.next().unwrap()).unwrap();
         assert_eq!(next.rows()[0].value(Task::RANK).unwrap().present(), Some(2));
         assert_eq!(pin.query(Ranked).unwrap().rows().len(), 20);
-        assert_eq!(
-            pin.query_with(Positive, worth_query_host::QueryOptions::All)
-                .unwrap()
-                .into_rows()
-                .len(),
-            24
-        );
+        assert_eq!(pin.query_all(Positive).unwrap().into_rows().len(), 24);
     }
 }

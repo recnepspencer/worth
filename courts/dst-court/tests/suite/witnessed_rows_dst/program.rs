@@ -106,8 +106,7 @@ pub struct Close {
     pub price: Detailed<i64, Unpriced>,
 }
 
-#[derive(worth_query_decl::WorthReads)]
-#[worth(reads(Member::COST, Placed::MEMBER))]
+#[worth_query_decl::settle_inputs(reads(Member::COST, Placed::MEMBER))]
 pub struct FindCloseDetail;
 
 #[derive(WorthPairProducer)]
@@ -151,6 +150,7 @@ pub type FilledAssembly = (
 );
 
 #[worth_query_host::action(
+    ephemeral,
     name = "works.fill_assembly",
     writes(Container, Root, Member, Recipe, Inner, Supplied)
 )]

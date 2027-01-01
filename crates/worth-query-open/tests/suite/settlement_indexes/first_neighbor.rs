@@ -1,6 +1,5 @@
 //! A track elects one booking without depending on the rest of its ties.
 use super::*;
-use worth_query_host::SnapshotRead;
 
 #[derive(WorthIndex)]
 #[worth(name="booking.starts",on=Booking,ordered(start))]
@@ -63,10 +62,7 @@ fn election(predecessor: bool, workers: usize, tracks: u64) -> Vec<u8> {
     for rank in 1..=8 {
         ops.push(booking_on_op(0, rank, 30, 40, 0.1));
     }
-    let (out, _) = s
-        .act(Run::fresh(Edit::ops(ops)))
-        .and_then(Acted::executed)
-        .unwrap();
+    let out = s.act(Edit::ops(ops)).unwrap();
     let (track, mut rows) = (out.tracks[0], out.bookings);
     rows.sort_unstable_by_key(|row| row.id());
     let slot = |i: usize| rows[i].id().slot();
@@ -87,9 +83,7 @@ fn election(predecessor: bool, workers: usize, tracks: u64) -> Vec<u8> {
                 start: time,
             })
             .collect();
-        s.act(Run::fresh(Edit::ops(ops)))
-            .and_then(Acted::executed)
-            .unwrap();
+        s.act(Edit::ops(ops)).unwrap();
     };
     change(&[0], if predecessor { 20 } else { 0 });
     change(&[1], if predecessor { 9 } else { 11 });
@@ -104,30 +98,23 @@ fn election(predecessor: bool, workers: usize, tracks: u64) -> Vec<u8> {
     let home = open();
     let s = home.session(who).unwrap();
     let move_row = |i: usize, time| {
-        s.act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
+        s.act(Edit::one(TimetableOp::SetBookingStart {
             booking: rows[i],
             start: time,
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     };
     move_row(7, 10);
     assert!(take().is_empty());
-    s.act(Run::fresh(Edit::one(TimetableOp::DeleteBooking {
-        booking: rows[6],
-    })))
-    .and_then(Acted::executed)
-    .unwrap();
+    s.act(Edit::one(TimetableOp::DeleteBooking { booking: rows[6] }))
+        .unwrap();
     assert!(take().is_empty());
     assert_eq!(answer(&s), slot(2));
     move_row(1, 10);
     assert_eq!(take(), [slot(1)]);
     assert_eq!(answer(&s), slot(1));
-    s.act(Run::fresh(Edit::one(TimetableOp::DeleteBooking {
-        booking: rows[1],
-    })))
-    .and_then(Acted::executed)
-    .unwrap();
+    s.act(Edit::one(TimetableOp::DeleteBooking { booking: rows[1] }))
+        .unwrap();
     assert_eq!(take(), [slot(2)]);
     assert_eq!(answer(&s), slot(2));
     move_row(7, if predecessor { 15 } else { 5 });

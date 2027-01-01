@@ -3,15 +3,14 @@
 //! edit of any of its rows.
 
 use crate::suite::one_job::AskOnce;
-use worth_query_host::{Acted, Run};
 
 use super::fixture::{editor_home, observed, text, CadOp, CadOps, Count, EditCad, Memo, PartCount};
 
 #[test]
 fn an_edit_of_another_row_moves_only_the_answer_that_read_the_table() {
     let (home, editor) = editor_home();
-    let (res, _) = editor
-        .act(Run::fresh(EditCad {
+    let res = editor
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![
                     CadOp::InsertPart {
@@ -32,8 +31,7 @@ fn an_edit_of_another_row_moves_only_the_answer_that_read_the_table() {
                     },
                 ],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let [named, other] = [res.parts[0], res.parts[1]];
     let read = |count: Count| {
@@ -48,8 +46,7 @@ fn an_edit_of_another_row_moves_only_the_answer_that_read_the_table() {
     );
     let edit = |id, x| {
         editor
-            .act(Run::fresh(crate::suite::fixture::SetPartX { part: id, x }))
-            .and_then(Acted::executed)
+            .act(crate::suite::fixture::SetPartX { part: id, x })
             .unwrap();
     };
     edit(other, 9);

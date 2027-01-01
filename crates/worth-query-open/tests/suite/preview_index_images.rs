@@ -3,9 +3,9 @@ use super::fixture::{config, principal, Ordinal, OWNER};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, BranchProtection, EntityRef, RebacPolicy, SpatialBox,
-    WorthEntity, WorthIndex, WorthProducer, WorthReads,
+    WorthEntity, WorthIndex, WorthProducer,
 };
-use worth_query_host::{Acted, Run, MAIN};
+use worth_query_host::MAIN;
 use worth_query_open::{ProducerReads, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -52,8 +52,7 @@ pub struct Tags;
         reads(Contribution::{DEFINITION, LEFT}, Definition::ACTIVE), emits(Proposal))]
 pub struct Scatter;
 /// How a proposal finds the proposals that share its bucket.
-#[derive(WorthReads)]
-#[worth(reads(Proposal::{AREA, DEFINITION, POSTING}),
+#[worth_query_decl::settle_inputs(reads(Proposal::{AREA, DEFINITION, POSTING}),
         probes(Intervals, Starts, Areas, Positions, Tags))]
 pub struct Peers;
 #[derive(WorthProducer)]
@@ -197,20 +196,16 @@ fn review(probe: Probe) {
         .governance()
         .protect(MAIN, BranchProtection::open())
         .unwrap();
-    let (definition, _) = actor
-        .act(Run::fresh(InsertDefinition {
+    let definition = actor
+        .act(InsertDefinition {
             scope: None,
             active: false,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let source = actor.branches().create("other").unwrap();
     for (branch, left) in [(MAIN, true), (source, false)] {
         actor.branches().switch(branch).unwrap();
-        actor
-            .act(Run::fresh(Contribute { definition, left }))
-            .and_then(Acted::executed)
-            .unwrap();
+        actor.act(Contribute { definition, left }).unwrap();
     }
     actor.branches().switch(MAIN).unwrap();
     assert!(calls.lock().unwrap().contains(&(11, false)));

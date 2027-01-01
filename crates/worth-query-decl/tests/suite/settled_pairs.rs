@@ -51,8 +51,7 @@ pub struct Cluster {
     pub tight: bool,
 }
 
-#[derive(worth_query_decl::WorthReads)]
-#[worth(reads(Part::COST))]
+#[worth_query_decl::settle_inputs(reads(Part::COST))]
 pub struct FindNearDetail;
 
 #[derive(WorthPairProducer)]

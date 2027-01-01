@@ -11,9 +11,8 @@ use worth_jobs::{
 use worth_query_decl::lowering::{FamilyAnswer, PartLayout};
 use worth_query_decl::{
     BlobField, EntityRef, EvidenceRef, ProducerRefusal, PurposeId, Timestamp, WorthEntity,
-    WorthQuery, WorthRecipe,
 };
-use worth_query_host::{Confined, HomeId, PinnedSnapshot, Run, SnapshotRead, Standing};
+use worth_query_host::{HomeId, ReadHead, Reads, Standing};
 use worth_query_open::{
     AnswerRejection, CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia, RecoveryLimits,
 };
@@ -36,14 +35,13 @@ pub enum Miscounted {
     Blocks { asked: u32, told: u32 },
 }
 
-#[derive(WorthRecipe)]
-#[worth(name = "desk.grid", question = EntityRef<Model>,  reads(Model::COUNT), memo(Model::COUNT),
+#[worth_query_decl::question(name = "desk.grid", question = EntityRef<Model>,  memo(Model::COUNT),
         output = u32, refusal = Miscounted)]
 pub struct Grid;
 
 impl Grid {
     pub(crate) fn evaluate(
-        reads: &Confined<'_, Desk, Self>,
+        reads: &Reads<'_, Desk, Self>,
         model: &EntityRef<Model>,
     ) -> Result<
         u32,
@@ -96,11 +94,9 @@ impl FamilyAnswer for Mesh {
     }
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "desk.meshes", from = Mesh, ability = Read, order_by(model))]
+#[worth_query_decl::listing(name = "desk.meshes", from = Mesh, ability = Read, order_by(model))]
 pub struct Meshes;
-#[derive(WorthQuery)]
-#[worth(name = "desk.blocks", from = Block, ability = Read, order_by(step, region))]
+#[worth_query_decl::listing(name = "desk.blocks", from = Block, ability = Read, order_by(step, region))]
 pub struct Blocks;
 
 pub struct Solve;
@@ -157,16 +153,15 @@ impl Case {
         let home = self.jobs.home();
         let actor = self.people.clerk;
         let session = home.session(actor)?;
-        let model = session
-            .act(Run::fresh(InsertModel { count: n }))?
-            .executed()?
-            .0;
-        session
-            .act(Run::fresh(RequestSolve {
+        let model = session.act(InsertModel { count: n })?;
+        session.execute_checked(
+            &session.plan(RequestSolve {
                 model,
                 agent_bytes: self.people.robot.to_le_bytes(),
-            }))?
-            .executed()?;
+            })?,
+            None,
+            |_| Ok::<(), worth_jobs::Error>(()),
+        )?;
         let (send, recv) = mpsc::channel();
         let mut worker = self
             .jobs
@@ -207,18 +202,15 @@ impl Case {
         Ok(Self { jobs, ..self })
     }
 
-    fn pin(&self) -> Test<PinnedSnapshot<Desk>> {
+    fn pin(&self) -> Test<ReadHead<Desk>> {
         Ok(self.jobs.home().session(self.people.reader)?.pin()?)
     }
 }
 
 /// The one mesh solved, whose question still stands, and its count.
-fn mesh(pin: &PinnedSnapshot<Desk>) -> Test<Option<(EntityRef<Mesh>, u32)>> {
+fn mesh(pin: &ReadHead<Desk>) -> Test<Option<(EntityRef<Mesh>, u32)>> {
     let mut landed = Vec::new();
-    for row in pin
-        .query_with(Meshes, worth_query_host::QueryOptions::All)?
-        .into_rows()
-    {
+    for row in pin.query_all(Meshes)?.into_rows() {
         let row = row.id()?;
         if let Some(Standing::Current { value, .. }) = pin.standing(row)? {
             landed.push((row, value));
@@ -228,12 +220,10 @@ fn mesh(pin: &PinnedSnapshot<Desk>) -> Test<Option<(EntityRef<Mesh>, u32)>> {
     Ok(landed.pop())
 }
 
-fn verify(pin: &PinnedSnapshot<Desk>, n: u32) -> Test {
+fn verify(pin: &ReadHead<Desk>, n: u32) -> Test {
     let landed = mesh(pin)?;
     assert_eq!(landed.is_some(), n != 0);
-    let blocks = pin
-        .query_with(Blocks, worth_query_host::QueryOptions::All)?
-        .into_rows();
+    let blocks = pin.query_all(Blocks)?.into_rows();
     assert_eq!(blocks.len(), n as usize);
     if let Some((id, count)) = landed {
         assert_eq!(count, n);

@@ -2,7 +2,7 @@
 use worth_authz::DisclosedOptional;
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
-    Declares, Index, Probes, ProgramScope, Reads, Relation, WorthEntity, WorthIndex, WorthRelation,
+    Declares, Index, Probes, ProgramScope, Relation, WorthEntity, WorthIndex, WorthRelation,
 };
 use worth_query_decl::EntityRef;
 use worth_relational::EdgeDirection;
@@ -53,7 +53,6 @@ impl<P, A> EditView<'_, P, A> {
     ) -> Result<Walk<R::To>, Error>
     where
         P: Declares<Relation, R>,
-        A: Reads<R> + Reads<R::To>,
     {
         self.inner
             .adjacent::<R, _>(from.id(), EdgeDirection::Out, limit)
@@ -68,7 +67,6 @@ impl<P, A> EditView<'_, P, A> {
     ) -> Result<Walk<R::To>, Error>
     where
         P: Declares<Relation, R>,
-        A: Reads<R> + Reads<R::To>,
     {
         self.inner
             .before()?
@@ -84,7 +82,6 @@ impl<P, A> EditView<'_, P, A> {
     ) -> Result<Walk<R::From>, Error>
     where
         P: Declares<Relation, R>,
-        A: Reads<R> + Reads<R::From>,
     {
         self.inner
             .before()?
@@ -100,7 +97,6 @@ impl<P, A> EditView<'_, P, A> {
     ) -> Result<Walk<R::From>, Error>
     where
         P: Declares<Relation, R>,
-        A: Reads<R> + Reads<R::From>,
     {
         self.inner
             .adjacent::<R, _>(to.id(), EdgeDirection::In, limit)
@@ -190,7 +186,6 @@ impl<P: ProgramScope, A> super::Draft<'_, P, A> {
     ) -> Result<bool, Error>
     where
         P: Declares<worth_query_decl::lowering::Reach, R>,
-        A: Reads<R::Over>,
     {
         self.inner.reaches::<R>(from, to)
     }

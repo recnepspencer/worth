@@ -1,6 +1,5 @@
 //! A bill owns lines. Each line owns a charge and has a settled amount.
 
-use worth_query_ops::OpsCommittedExt;
 mod causes;
 mod cross_subject_names;
 mod cyclic_references;
@@ -21,11 +20,11 @@ use crate::suite::fixture::Ordinal;
 use worth_query_decl::lowering::WorthProducer;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthBinaryValue,
-    WorthEntity, WorthProducer, WorthQuery,
+    WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Committed, Error, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Error, Home, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "billing.invoice")]
@@ -54,12 +53,10 @@ pub struct Charge {
     pub invoice: worth_query_decl::EntityRef<Invoice>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "billing.lines", from = Line, public, order_by(number))]
+#[worth_query_decl::listing(name = "billing.lines", from = Line, public, order_by(number))]
 pub struct Lines;
 
-#[derive(WorthQuery)]
-#[worth(name = "billing.charges", from = Charge, public, order_by(total))]
+#[worth_query_decl::listing(name = "billing.charges", from = Charge, public, order_by(total))]
 pub struct Charges;
 
 #[derive(WorthProducer)]
@@ -89,8 +86,7 @@ pub struct Taxed {
     shown_on: EntityRef<Invoice>,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "billing.summary", question = Taxed, publishes = Invoice::REVISION, output = u64, reads(Charge::TOTAL))]
+#[worth_query_decl::question(name = "billing.summary", question = Taxed, publishes = Invoice::REVISION, output = u64,)]
 pub struct Summary;
 
 #[derive(Clone, Copy, Debug, WorthBinaryValue)]
@@ -260,15 +256,14 @@ fn start(disk: &RamDisk) -> (Home<Billing>, Session<Billing>, EntityRef<Invoice>
     let home = open(disk);
     let who = principal(&home, "writer", EDITOR);
     let session = home.session(who).unwrap();
-    let (id, _) = session
-        .act(Run::fresh(InsertInvoice {
+    let id = session
+        .act(InsertInvoice {
             scope: None,
             quantity: 2,
             price: 10,
             offset: 0,
             revision: 0,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     (home, session, id)
 }
@@ -297,26 +292,29 @@ fn charges(session: &Session<Billing>) -> Vec<EntityRef<Charge>> {
         .collect()
 }
 
-fn change<const I: u16>(
+fn change<I>(
     session: &Session<Billing>,
     id: EntityRef<Invoice>,
-    _field: worth_query_decl::lowering::FieldRef<Invoice, u64, I>,
+    handle: worth_query_decl::lowering::FieldRef<Invoice, u64, I>,
     value: u64,
-) -> Result<Committed, Error> {
-    let field = match I {
+) -> Result<worth_query_host::Receipt, Error> {
+    let field = match handle.position() {
         0 => InvoiceField::Quantity,
         1 => InvoiceField::Price,
         2 => InvoiceField::Offset,
         3 => InvoiceField::Revision,
-        _ => panic!("unknown invoice field {I}"),
+        _ => panic!("unknown invoice field {}", handle.position()),
     };
     session
-        .act(Run::fresh(SetInvoiceField {
-            invoice: id,
-            field,
-            value,
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(SetInvoiceField {
+                invoice: id,
+                field,
+                value,
+            })
+        })
+        .map_err(worth_query_host::Error::from)
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .map(|(_, receipt)| receipt)
 }
 
@@ -336,9 +334,7 @@ fn complete_sets_create_and_retract_descendants_in_the_same_commit() {
     assert!(!s.pin().unwrap().exists(fees[1]).unwrap());
     change(&s, invoice, Invoice::QUANTITY, 2).unwrap();
     assert_ne!(lines(&s)[1], ids[1]);
-    s.act(Run::fresh(DeleteInvoice { row: invoice }))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(DeleteInvoice { row: invoice }).unwrap();
     assert!(lines(&s).is_empty() && charges(&s).is_empty());
     assert_eq!(pin.output::<Tax>(fees[1]).unwrap(), Some(4));
 }
@@ -399,15 +395,14 @@ fn unique_values_exchange_without_exchanging_row_ids() {
 #[test]
 fn duplicate_local_keys_unique_collisions_and_late_refusals_publish_nothing() {
     let (_home, s, invoice) = start(&RamDisk::new());
-    let (other, _) = s
-        .act(Run::fresh(InsertInvoice {
+    let other = s
+        .act(InsertInvoice {
             scope: None,
             quantity: 1,
             price: 30,
             offset: 5,
             revision: 0,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let (ids, fees) = (lines(&s), charges(&s));
     assert_eq!(ids.len(), 3);

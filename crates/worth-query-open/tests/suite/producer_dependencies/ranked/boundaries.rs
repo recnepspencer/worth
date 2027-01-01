@@ -4,7 +4,7 @@ use super::{
     EDITOR,
 };
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthProducer};
-use worth_query_host::{Acted, Error, Home, Run, SnapshotRead};
+use worth_query_host::{Error, Home};
 use worth_query_open::{RamDisk, RamMedia};
 
 #[derive(Clone, Copy)]
@@ -56,19 +56,18 @@ fn cross_boundary(read: Peer) {
         Peer::In => ops.push(LedgerOp::RelateLastPair { reverse: true }),
         Peer::Exists => {}
     }
-    let (out, _) = session
-        .act(Run::fresh(Write {
+    let out = session
+        .act(Write {
             ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let (subject, other) = (out.entries[0], out.entries[1]);
     let pin = session.pin().unwrap();
     assert_eq!(pin.output::<Posted>(subject).unwrap(), Some(1));
-    let moved = session.act(Run::fresh(Write::one(LedgerOp::SetPosition {
+    let moved = session.act(Write::one(LedgerOp::SetPosition {
         entry: other,
         position: 20,
-    })));
+    }));
     assert!(
         matches!(
             moved,
@@ -133,8 +132,8 @@ fn a_caught_pending_output_still_waits_for_its_producer() {
     let home = reversed(&RamDisk::new()).unwrap();
     let who = principal(&home, "writer", EDITOR);
     let session = home.session(who).unwrap();
-    let (out, _) = session
-        .act(Run::fresh(Write {
+    let out = session
+        .act(Write {
             ops: worth_query_decl::BoundedVec::new(vec![
                 LedgerOp::InsertAccount { number: 1 },
                 LedgerOp::InsertEntryOnLastAccount {
@@ -144,8 +143,7 @@ fn a_caught_pending_output_still_waits_for_its_producer() {
                 },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let id = out.entries[0];
     assert_eq!(
@@ -153,11 +151,10 @@ fn a_caught_pending_output_still_waits_for_its_producer() {
         Some(7)
     );
     session
-        .act(Run::fresh(Write::one(LedgerOp::SetAmount {
+        .act(Write::one(LedgerOp::SetAmount {
             entry: id,
             amount: 9,
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     assert_eq!(
         session.pin().unwrap().output::<Balance>(id).unwrap(),
@@ -172,7 +169,7 @@ fn persisted_stages_cannot_be_reversed_on_reopen() {
     let who = principal(&home, "writer", EDITOR);
     home.session(who)
         .unwrap()
-        .act(Run::fresh(Write {
+        .act(Write {
             ops: worth_query_decl::BoundedVec::new(vec![
                 LedgerOp::InsertAccount { number: 1 },
                 LedgerOp::InsertEntryOnLastAccount {
@@ -182,8 +179,7 @@ fn persisted_stages_cannot_be_reversed_on_reopen() {
                 },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     drop(home);

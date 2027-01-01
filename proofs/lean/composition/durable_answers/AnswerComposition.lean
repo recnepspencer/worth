@@ -3,8 +3,8 @@ System guarantee: current_answer_matches_question. Compare the actual disclosed
 cells of the recorded question along the evidence parent, including absence
 and zero hits. The caller supplies a finite list of attempted columns and
 a deterministic recipe over them. Recording is independent of the result.
-crates/worth-query-host/src/memo/answers/record.rs::ConfinedCore::observe_fields
-and crates/worth-query-host/src/memo/answers/predicates.rs::ConfinedCore::probe_ids
+crates/worth-query-host/src/memo/answers/record.rs::Recording::observe_fields
+and crates/worth-query-host/src/memo/answers/predicates.rs::Recording::probe_ids
 supply coverage. crates/worth-query-host/src/memo/answers/dependencies.rs::compare
 compares the coarsened selection. crates/worth-relational/src/readings/answer_line.rs::ReadView::walk_answer
 chooses the evidence parent and accumulates changes, even across a merge.

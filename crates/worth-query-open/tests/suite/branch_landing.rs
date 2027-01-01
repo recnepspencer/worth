@@ -14,11 +14,10 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, Counter, EntityRef, QuorumExpr,
-    RebacPolicy, Rights, ScopeKey, WorthBinaryValue, WorthBranch, WorthEntity, WorthQuery,
+    RebacPolicy, Rights, ScopeKey, WorthBinaryValue, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
-    Acted, BranchId, Draft, Error, GrantTarget, Home, LandingOutcome, Pace, Run, Session,
-    SnapshotRead, MAIN,
+    BranchId, Draft, Error, GrantTarget, Home, LandingOutcome, Pace, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::BreakGlassRequest;
@@ -72,8 +71,7 @@ pub fn restock_action(
 
 pub type Restock = RestockAction;
 
-#[derive(WorthQuery)]
-#[worth(name = "depot.bins", from = Bin, public, order_by(name))]
+#[worth_query_decl::listing(name = "depot.bins", from = Bin, public, order_by(name))]
 pub struct Bins;
 
 const COUNTED: ApprovalRule = ApprovalRule::new(
@@ -141,21 +139,17 @@ fn member(home: &Home<Depot>, name: &str, rows: &[Ability], main: &[Ability]) ->
 }
 
 fn restock(session: &Session<Depot>, op: RestockOp) -> Option<EntityRef<Bin>> {
-    session
-        .act(Run::fresh(Restock { op }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    session.act(Restock { op }).unwrap()
 }
 
 /// A bin `session` stocks on main before main closes to direct writes.
 fn bin(home: &Home<Depot>, session: &Session<Depot>, name: &str) -> EntityRef<Bin> {
     let acted = seeded(home, || {
-        session.act(Run::fresh(Restock {
+        session.act(Restock {
             op: RestockOp::InsertBin { name: text(name) },
-        }))
+        })
     });
-    acted.and_then(Acted::executed).unwrap().0.unwrap()
+    acted.unwrap().unwrap()
 }
 
 /// A feature branch `session` forks from main and writes with `write`;

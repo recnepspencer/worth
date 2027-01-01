@@ -50,6 +50,28 @@ impl Read {
                 out.extend([Text("resolution".into()), Value::name(*name)]);
                 names::encode(selection, out)?;
             }
+            Read::Witness {
+                subject,
+                table,
+                selected,
+            } => out.extend([
+                Text("witness".into()),
+                Entity(*subject),
+                UInt(table.get().into()),
+                Bool(*selected),
+            ]),
+            Read::Group {
+                table,
+                aspect,
+                owner,
+                key,
+            } => out.extend([
+                Text("group".into()),
+                UInt(table.get().into()),
+                UInt(aspect.get().into()),
+                Entity(*owner),
+                bytes(key)?,
+            ]),
             Read::Row { row, aspects } => {
                 out.extend([Text("row".into()), Entity(*row)]);
                 selection(out, aspects);
@@ -292,6 +314,17 @@ impl<'a> StoredReads<'a> {
                     answer_digest: self.bytes()?.try_into().ok()?,
                 }
             }
+            "witness" => Read::Witness {
+                subject: self.entity()?,
+                table: TableId::new(self.id()?),
+                selected: self.flag()?,
+            },
+            "group" => Read::Group {
+                table: TableId::new(self.id()?),
+                aspect: SchemaAspectId::new(self.id()?),
+                owner: self.entity()?,
+                key: self.bytes()?,
+            },
             "row" => Read::Row {
                 row: self.entity()?,
                 aspects: self.selection()?,

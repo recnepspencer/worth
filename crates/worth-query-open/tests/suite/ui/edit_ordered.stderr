@@ -16,16 +16,16 @@ error[E0308]: mismatched types
   --> tests/suite/ui/edit_ordered.rs:33:28
    |
 33 |     let _ = stage.set(row, Row::TOTAL, 1);
-   |                   ---      ^^^^^^^^^^ expected `0`, found `1`
+   |                   ---      ^^^^^^^^^^ expected `FieldRef<Row, {integer}, RowFieldRANK>`, found `FieldRef<Row, i64, RowFieldTOTAL>`
    |                   |
    |                   arguments to this method are incorrect
    |
-   = note: expected struct `FieldRef<Row, {integer}, 0>`
-              found struct `FieldRef<Row, i64, 1>`
+   = note: expected struct `FieldRef<Row, {integer}, RowFieldRANK>`
+              found struct `FieldRef<Row, i64, RowFieldTOTAL>`
 note: method defined here
   --> $WORKSPACE/crates/worth-query-host/src/write/ordered.rs
    |
-   |     pub fn set<E: WorthEntity + WritableField<I, A>, T: FieldType, const I: u16>(
+   |     pub fn set<E: WorthEntity + WritableField<I, A>, T: FieldType, I>(
    |            ^^^
 
 error[E0277]: action `Change` does not declare that it writes `_`

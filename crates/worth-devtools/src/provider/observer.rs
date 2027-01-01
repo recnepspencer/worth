@@ -6,7 +6,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use worth_query_open::RamDisk;
 use worth_query_ops::{
-    Dispatch, DriverOutcome, EffectDriver, EffectIntent, IdempotencyKey, Probe, ReconcileOutcome,
+    Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectKey, Probe, ReconcileOutcome,
 };
 
 use super::{ProviderBench, ProviderFault};
@@ -31,8 +31,8 @@ struct Seen {
     held: bool,
     /// The ledger hears `StillUncertain` to every question.
     answers_lost: bool,
-    operations: BTreeMap<IdempotencyKey, Answer>,
-    sends: Vec<IdempotencyKey>,
+    operations: BTreeMap<EffectKey, Answer>,
+    sends: Vec<EffectKey>,
     faults: Vec<ProviderFault>,
 }
 
@@ -77,11 +77,11 @@ impl<'a, B: ProviderBench> Observer<'a, B> {
     }
 
     /// The operation of each dispatch, oldest first.
-    pub(super) fn sends(&self) -> Vec<IdempotencyKey> {
+    pub(super) fn sends(&self) -> Vec<EffectKey> {
         self.seen().sends.clone()
     }
 
-    pub(super) fn answer(&self, key: &IdempotencyKey) -> Answer {
+    pub(super) fn answer(&self, key: &EffectKey) -> Answer {
         let answer = self.seen().operations.get(key).copied();
         answer.unwrap_or(Answer::Unknown)
     }
@@ -98,7 +98,7 @@ impl<'a, B: ProviderBench> Observer<'a, B> {
         seen.unwrap_or_else(PoisonError::into_inner).faults
     }
 
-    pub(super) fn executions(&self, key: &IdempotencyKey) -> u64 {
+    pub(super) fn executions(&self, key: &EffectKey) -> u64 {
         let executions = self.provider.executions(key);
         if executions > 1 {
             self.fault(ProviderFault::ExecutedTwice);
@@ -107,7 +107,7 @@ impl<'a, B: ProviderBench> Observer<'a, B> {
     }
 
     /// Checks an answer against the operation's effect.
-    fn check(&self, key: &IdempotencyKey, answer: Answer) {
+    fn check(&self, key: &EffectKey, answer: Answer) {
         match (answer, self.executions(key) > 0) {
             (Answer::Executed, false) => self.fault(ProviderFault::ClaimedExecution),
             (Answer::Failed | Answer::Closed, true) => self.fault(ProviderFault::DeniedExecution),

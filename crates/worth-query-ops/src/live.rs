@@ -2,7 +2,7 @@
 //! and live-query telemetry extensions.
 
 use worth_exec::Work;
-use worth_query_decl::lowering::{FieldType, SettledRef, WorthQuery, WorthSettledRow};
+use worth_query_decl::lowering::{FieldType, PageSpec, SettledRef, WorthSettledRow};
 use worth_query_host::{DisclosedEntity, Error, Frame, LiveGroup, LivePage, RowChange};
 use worth_query_runtime::{
     ChangesDriver, Gap, LiveFoldDriver, LiveId, LiveSettledDriver, LiveStats, RawSettledFrame,
@@ -150,7 +150,7 @@ pub trait OpsLiveExt {
     fn id(&self) -> LiveId;
 }
 
-impl<P, Q: WorthQuery> OpsLiveExt for LivePage<P, Q> {
+impl<P, Q: PageSpec> OpsLiveExt for LivePage<P, Q> {
     fn stats(&self) -> LiveStats {
         self.runtime_stats()
     }
@@ -166,7 +166,7 @@ pub trait OpsLiveGroupExt {
     fn id(&self) -> LiveId;
 }
 
-impl<P, Q: WorthQuery, K: FieldType + Ord> OpsLiveGroupExt for LiveGroup<P, Q, K> {
+impl<P, Q: PageSpec, K: FieldType + Ord> OpsLiveGroupExt for LiveGroup<P, Q, K> {
     fn stats(&self) -> LiveStats {
         self.runtime_stats()
     }

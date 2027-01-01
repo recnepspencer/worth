@@ -168,11 +168,12 @@ pub(super) fn written(
     below: CommitId,
 ) -> Result<BTreeSet<RowKey>, Error> {
     let (head, below) = (root.commit(head)?, root.commit(below)?);
-    Ok(
-        (below.snapshot.rows.diff(&head.snapshot.rows)?.0.into_iter())
-            .map(|row| row.key)
-            .collect(),
-    )
+    let mut keys = BTreeSet::new();
+    below.snapshot.rows.diff(&head.snapshot.rows, |row| {
+        keys.insert(row.key);
+        Ok(())
+    })?;
+    Ok(keys)
 }
 
 /// Only the structural decisions. In particular no draft, view, pin,

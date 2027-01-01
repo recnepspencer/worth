@@ -1,16 +1,16 @@
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_open::{ProducerReads, ProducerStop};
 
 fn election<
-    C: worth_query_decl::lowering::ReadsField<Marker, { Marker::TIME.position() }>
-        + worth_query_decl::lowering::ReadsField<Marker, { Marker::TRACK.position() }>
+    C: worth_query_decl::lowering::ReadsField<Marker, <Marker as worth_query_decl::lowering::GroupField<{ Marker::TIME.position() }>>::Marker>
+        + worth_query_decl::lowering::ReadsField<Marker, <Marker as worth_query_decl::lowering::GroupField<{ Marker::TRACK.position() }>>::Marker>
         + worth_query_decl::lowering::Probes<Moments>,
 >(
     reads: &mut ProducerReads<'_, C>,
     id: EntityRef<Marker>,
     expected: [i64; 2],
-) -> Result<u64, ProducerStop> {
+) -> Result<u64, ProducerStop>{
     if reads.read_field(id, Marker::TIME)? != 15 {
         return Ok(0);
     }
@@ -50,9 +50,7 @@ fn ranked_and_terminal_readers_elect_the_minimum_id_at_their_nearest_visible_key
         ops.push(booking_on_op(0, rank + 50, 11, 19, 0.1));
     }
     ops.push(booking_on_op(0, 50, 15, 16, 0.1));
-    s.act(Run::fresh(Edit::ops(ops)))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Edit::ops(ops)).unwrap();
     let pin = s.pin().unwrap();
     let rows = pin.query(Markers).unwrap();
     let reader = rows
@@ -85,19 +83,17 @@ fn only_a_neighbour_probe_elects_a_first_row() {
         let who = principal(&home, "writer", EDITOR);
         let s = home.session(who).unwrap();
         let before = s.pin().unwrap().commit();
-        let refused = s
-            .act(Run::fresh(Edit::ops(vec![
-                TimetableOp::InsertTrack {
-                    scope: None,
-                    calendar: 1,
-                    support: 1,
-                },
-                booking_on_op(0, 1, 10, 20, 0.1),
-            ])))
-            .and_then(Acted::executed);
+        let refused = s.act(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
+                calendar: 1,
+                support: 1,
+            },
+            booking_on_op(0, 1, 10, 20, 0.1),
+        ]));
         assert!(
             matches!(
-                refused.as_ref().map_err(worth_query_runtime::error_inner),
+                refused.as_ref().map_err(|error|worth_query_host::Error::from(error.clone())).as_ref().map_err(worth_query_runtime::error_inner),
                 Err(worth_query_runtime::ErrorInner::ProducerDefect {
                     producer,
                     ..

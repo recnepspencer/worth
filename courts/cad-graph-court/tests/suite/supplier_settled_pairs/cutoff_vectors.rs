@@ -67,7 +67,7 @@ fn observe(
     let home = open(&RamDisk::new(), &reads);
     let (_, admin) = grant_user(&home, "integrator", ADMIN_RIGHTS, &ALL_SUPPLIERS);
     let (anchor, partners_vec) = admin
-        .act(Run::fresh(SeedScene {
+        .act(SeedScene {
             anchor_bounds: cube(0.0, 0.0, 0.0, 5.0),
             tolerance_um: 0,
             rework_cost: 0,
@@ -86,10 +86,8 @@ fn observe(
                 },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let partners = [partners_vec[0], partners_vec[1]];
     let take = || {
         let decided = std::mem::take(&mut *reads.decided.lock().unwrap());
@@ -105,13 +103,12 @@ fn observe(
     };
     let before = replayed();
     admin
-        .act(Run::fresh(EditPartner {
+        .act(EditPartner {
             partner: partners[0],
             clearance_um,
             unit_cost,
             bounds,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let (decided, priced) = take();
     // The sibling's inputs stand, so whatever its callbacks read again was

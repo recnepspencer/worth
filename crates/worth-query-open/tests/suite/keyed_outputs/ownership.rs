@@ -53,9 +53,8 @@ fn overlapping_writers_action_writes_and_owned_placement_are_rejected() {
 }
 
 // Hand-written marker implementations must not confer ownership.
-impl worth_query_decl::lowering::Reads<Line> for ForgedLineProbe {}
 impl worth_query_decl::lowering::Writes<Line> for ForgedLineProbe {}
-impl<const I: u16> worth_query_decl::lowering::WritesField<Line, I> for ForgedLineProbe {}
+impl<I> worth_query_decl::lowering::WritesField<Line, I> for ForgedLineProbe {}
 impl worth_query_decl::lowering::WorthOwned for Line {
     type Parent = Invoice;
 }
@@ -65,9 +64,7 @@ fn forged_action_markers_cannot_edit_even_an_unchanged_line() {
     let (_home, s, invoice) = start(&RamDisk::new());
     let id = lines(&s)[0];
     let before = s.pin().unwrap();
-    s.act(Run::fresh(ForgedLineProbe { invoice, id }))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(ForgedLineProbe { invoice, id }).unwrap();
     assert_eq!(s.pin().unwrap().commit(), before.commit());
 }
 

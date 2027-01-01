@@ -18,7 +18,7 @@ pub struct Edit {}
 pub struct Apply {}
 
 impl<P: ProgramScope> InstalledAction<P> for Edit {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
 
     fn apply(
@@ -31,7 +31,7 @@ impl<P: ProgramScope> InstalledAction<P> for Edit {
 }
 
 impl<P: ProgramScope> InstalledAction<P> for Apply {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
 
     fn apply(

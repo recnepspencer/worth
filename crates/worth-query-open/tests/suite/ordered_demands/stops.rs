@@ -2,9 +2,9 @@
 //! kept or served as an answer: not a child that carried on, not a parent
 //! that handled the refusal.
 use std::sync::{Arc, Mutex};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
-use worth_query_host::{ChargedBytes, Confined, Error, Home, Session, Work};
+use worth_query_host::{ChargedBytes, Error, Home, Reads, Session, Work};
 
 use super::program::{each, job, report, request, rigged, Assembly, Fan, Gauge};
 use crate::suite::fixture::budget;
@@ -30,7 +30,7 @@ impl Tolerant {
         let (child, runs, saw) = (doing.clone(), ran.clone(), seen.clone());
         let (home, s) = rigged(
             count,
-            move |c: &Confined<'_, Assembly, _>, gauge| {
+            move |c: &Reads<'_, Assembly, _>, gauge| {
                 let Gauge::Key(key) = gauge else {
                     panic!("{gauge:?}")
                 };

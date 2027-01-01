@@ -15,7 +15,7 @@ use std::sync::{
     Arc,
 };
 use worth_query_decl::ScopeKey;
-use worth_query_host::{Side as MergeSide, SnapshotRead};
+use worth_query_host::Side as MergeSide;
 use worth_query_ops::EntityLineage;
 
 type History = EntityLineage<EntityRef<Package>>;
@@ -105,9 +105,10 @@ fn counted(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Shipping> {
 }
 
 fn histories(
-    view: &(impl SnapshotRead<Shipping> + OpsReadExt<Shipping>),
+    view: &(impl worth_query_host::ReadSource<Shipping> + OpsReadExt<Shipping>),
 ) -> Result<Vec<History>, Error> {
-    view.query(Packages)?
+    view.as_view()
+        .query(Packages)?
         .rows()
         .iter()
         .map(|p| Ok(view.lineage_of(p.id().unwrap())?.unwrap()))
@@ -157,28 +158,19 @@ fn a_reunion_survives_cold_edits_and_parents_the_next_split() {
     };
     assert_eq!(calls.load(Ordering::Relaxed), 0);
     let baseline = stats();
-    s.act(Run::fresh(Ship::one(ShipOp::SetOrderPrice {
-        order,
-        price: 81,
-    })))
-    .and_then(Acted::executed)
-    .unwrap();
+    s.act(Ship::one(ShipOp::SetOrderPrice { order, price: 81 }))
+        .unwrap();
     assert_eq!(current(&s), joined);
     assert_eq!(s.pin().unwrap().output::<Pack>(order).unwrap(), Some(50));
-    s.act(Run::fresh(Ship::one(ShipOp::SetOrderMode {
-        order,
-        mode: 2,
-    })))
-    .and_then(Acted::executed)
-    .unwrap();
+    s.act(Ship::one(ShipOp::SetOrderMode { order, mode: 2 }))
+        .unwrap();
     assert_eq!(stats() - baseline, 2);
     let parts = current(&s);
     assert_eq!(parts.len(), 2);
     assert!(parts.iter().all(|p| p.parents == [joined[0].name]));
     assert_eq!(s.pin().unwrap().output::<Pack>(order).unwrap(), Some(81));
     for mode in [0, 1] {
-        s.act(Run::fresh(Ship::one(ShipOp::SetOrderMode { order, mode })))
-            .and_then(Acted::executed)
+        s.act(Ship::one(ShipOp::SetOrderMode { order, mode }))
             .unwrap();
     }
     let fresh = current(&s);
@@ -276,22 +268,20 @@ fn a_withheld_split_does_not_change_visible_occurrences_or_errors() {
             GrantTarget::Scope(private),
         );
         let s = w.home.session(other).unwrap();
-        let (out, _) = s
-            .act(Run::fresh(Ship::one(ShipOp::SeedScopedOrder {
+        let out = s
+            .act(Ship::one(ShipOp::SeedScopedOrder {
                 scope: private.get(),
                 code: 42,
                 mode: 1,
                 price: 999,
-            })))
-            .and_then(Acted::executed)
+            }))
             .unwrap();
         let hidden = out.orders[0];
         if split {
-            s.act(Run::fresh(Ship::one(ShipOp::SetOrderMode {
+            s.act(Ship::one(ShipOp::SetOrderMode {
                 order: hidden,
                 mode: 2,
-            })))
-            .and_then(Acted::executed)
+            }))
             .unwrap();
         }
         assert!(current(&w.s).is_empty());
@@ -327,13 +317,12 @@ fn a_withheld_split_does_not_change_visible_occurrences_or_errors() {
 fn sibling_slots_are_private_and_a_departing_id_cannot_read_current_output() {
     let w = start_with(terminal(&RamDisk::new()), 1);
     let before = current(&w.s);
-    let (out, _) =
-        w.s.act(Run::fresh(Ship::one(ShipOp::InsertOrder {
+    let out =
+        w.s.act(Ship::one(ShipOp::InsertOrder {
             account: w.owner,
             mode: 0,
             price: 100,
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     let other = out.orders[0];
     assert_eq!(w.s.pin().unwrap().output::<Pack>(other).unwrap(), Some(0));

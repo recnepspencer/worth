@@ -8,21 +8,21 @@ pub use crate::answer::{
 pub use crate::authz::{field_aspect_id, HopValue};
 pub use crate::decl::{
     admit_written, reads_itself, AbilitySetDecl, ActionDecl, ActionWrite, ActionWritten,
-    AdmitsReader, AllOpen, ApprovalRule, ApprovalTrigger, Authored, BranchPattern, BranchRead,
-    BranchRuleDecl, ClassChild, ClassifiedInputs, ComponentDecl, ComponentJoin, Composes,
-    DisclosedWith, EffectDecl, Emits, Emitted, EntityDecl, Expiring, ExtractFn, ExtractorDecl,
-    Formula, FormulaCause, FormulaRead, FormulaRefusal, GovernanceWritten, GroupDecl,
-    IdentifiableRelation, IndexDecl, IndexKind, JobRun, KeyDecl, KeyLife, Latest, LinkedInput,
-    ManualCondition, MemoFootprint, NameField, NoKey, OneOfDecl, Openness, OrderDecl, Owned,
-    OwnerDecl, ParamDecl, ParamOp, Permanent, PlatformRecord, ProducerDecl, ProducerRef,
-    QueryAuthority, QueryDecl, QueryParam, RankOrder, ReachDecl, Read, ReadableTarget, Reads,
-    RecordAccess, RecordDecl, RecordExpiry, RecordPlacement, RecordWriter, ReductionDecl,
-    RelationDecl, Reproducibility, Reviewed, RowScope, SharedDecl, SplitsWith, TopologicalRank,
+    AdmitsReader, AllOpen, ApprovalRule, ApprovalTrigger, Authored, AuthoredField, Batchable,
+    BranchPattern, BranchRead, BranchRuleDecl, ClassChild, ClassifiedInputs, ComponentDecl,
+    ComponentJoin, Composes, DisclosedWith, EditVerb, EffectDecl, Emits, Emitted, EntityDecl,
+    Expiring, ExtractFn, ExtractorDecl, FieldWriter, Formula, FormulaCause, FormulaRead,
+    FormulaRefusal, GovernanceWritten, GroupDecl, IdentifiableRelation, IndexDecl, IndexKind,
+    InsertRow, JobRun, KeyDecl, KeyLife, Latest, LinkedInput, ManualCondition, MemoFootprint,
+    NameField, NoKey, OneOfDecl, Openness, OrderDecl, Owned, OwnerDecl, PageSpec, ParamDecl,
+    ParamOp, Permanent, PlatformRecord, ProducerDecl, ProducerRef, ProjectionField, QueryAuthority,
+    QueryDecl, QueryParam, QuestionSpec, RankOrder, ReachDecl, Read, RecordAccess, RecordDecl,
+    RecordExpiry, RecordPlacement, RecordWriter, ReductionDecl, RelationDecl, Reproducibility,
+    Reviewed, RowScope, RowSelection, SelectedField, SharedDecl, SplitsWith, TopologicalRank,
     Transition, UniqueDecl, WorthAbilities, WorthAction, WorthApprovalCase, WorthAspect,
     WorthBranch, WorthEffect, WorthEntity, WorthIndex, WorthNamingScheme, WorthOwned,
-    WorthPrincipal, WorthProducer, WorthProjection, WorthQuery, WorthQuestion, WorthReach,
-    WorthRecipe, WorthRecord, WorthRelation, WorthShared, WorthSubject, WritableField, Writes,
-    WritesField,
+    WorthPrincipal, WorthProducer, WorthQuestion, WorthReach, WorthRecord, WorthRelation,
+    WorthShared, WorthSubject, WritableField, Writes, WritesField,
 };
 pub use crate::field::{
     decode_atomic, encode_atomic, AdmittedIn, BlobSlot, DeltaSum, ElementKeys, FieldShape,
@@ -37,10 +37,11 @@ pub use crate::group::{
 pub use crate::handles::{Approves, RelationId};
 pub use crate::invariant::{
     BranchGateDecl, BranchPolicyDecl, ChangedKey, ChangedRow, CheckReads, Delta, EdgeDirection,
-    Follow, FollowDecl, FollowHop, GateReads, InvariantScope, LinkChange, LinkDelta, LoweredGate,
-    PolicyGate, Prior, Projected, ProjectedRow, Row, RowsAreReadInCheck, RuleBinding, RuleChanges,
-    RuleCheck, RuleDecl, RuleInput, StoredRow, Watch, WorthBoundChangeRule, WorthBoundInvariant,
-    WorthBranchPolicy, WorthGate, WorthInvariant, WorthReferenceGate, WorthRule, MAX_FOLLOW_HOPS,
+    Follow, FollowDecl, FollowHop, Follows, GateReads, InvariantScope, LinkChange, LinkDelta,
+    LoweredGate, PolicyGate, Prior, Projected, ProjectedRow, Row, RowsAreReadInCheck, RuleBinding,
+    RuleChanges, RuleCheck, RuleDecl, RuleInput, StoredRow, Watch, WorthBoundChangeRule,
+    WorthBoundInvariant, WorthBranchPolicy, WorthGate, WorthInvariant, WorthReferenceGate,
+    WorthRule, MAX_FOLLOW_HOPS,
 };
 pub use crate::key::{KeyPart, WorthKey};
 pub use crate::names::name_digest;
@@ -48,7 +49,8 @@ pub use crate::naming::{NamingSchemeDecl, SplitRule, WorthNameDiscriminator, Wor
 pub use crate::observed::{ObservedChannelDecl, WorthObservedChannel};
 pub use crate::parts::{FamilyAnswer, FamilyPart, Packed, PartKey, PartLayout};
 pub use crate::pending::{
-    EmittedEntity, Endpoint, KeyReach, New, OwnerKeyed, Slot, SubjectKeyed, Target, UnboundRelation,
+    EmittedEntity, EmittedNames, Endpoint, KeyReach, New, OwnerKeyed, SubjectKeyed, Target,
+    UnboundRelation,
 };
 pub use crate::probe::{
     lower_interval_probe, lower_ordered_probe, lower_partitioned_spatial_probe, lower_set_probe,
@@ -71,8 +73,8 @@ pub use crate::program::{
 pub use crate::reduction::{ReductionRegistry, WorthReduction};
 pub use crate::refusal::{NoRefusal, ProducerRefusal};
 pub use crate::row::{
-    disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, OnBroken, RowSlots, Seal, Sealed,
-    Shown, ViewSlots, WorthRow,
+    disclosed_slot, Disclosed, FieldDecl, FieldId, FieldMarker, FieldRef, OnBroken, RowSlots, Seal,
+    Sealed, Shown, ViewSlots, WorthRow,
 };
 pub use crate::verdict::CheckVerdict;
 pub use worth_authz::{
@@ -85,8 +87,8 @@ pub use worth_value::{
     BlobRef, CanonicalF32, ColumnReader, ColumnWriter, DecodeBudget, DeleteRule,
     Error as ValueError, FoldDisclosure, FoldLaw, FoldMode, FoldTypes, Footprint, GraphLaw,
     KeyReader, KeyWriter, MergeLaw, OpaqueLayout, OrderedKey, PersistentNameId, RankedFootprint,
-    RawBytes, Reduced, References, SchemaDescriptor, SecretEnvelope, TypeFingerprint, Value,
-    ValueKind,
+    RawBytes, References, SchemaDescriptor, SecretEnvelope, TypeFingerprint, Value, ValueKind,
+    Whole,
 };
 
 /// The largest column value: a `WorthBinaryValue` whose minimum encoding exceeds it does not build.

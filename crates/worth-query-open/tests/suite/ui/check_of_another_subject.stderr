@@ -6,14 +6,18 @@ error[E0271]: type mismatch resolving `<EntityRef<Carton> as SubjectAddress>::Su
   |                 |
   |                 required by a bound introduced by this call
   |
-note: required by a bound in `worth_query_host::SnapshotRead::check`
+note: required by a bound in `worth_query_host::read::surface::<impl ReadHead<P>>::check`
  --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
   |
-  |     fn check<W: WorthCheck>(
-  |        ----- required by a bound in this associated function
-  |         &self,
-  |         subject: impl SubjectRef<P, Subject = W::Subject>,
-  |                                     ^^^^^^^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::check`
+  |         pub fn check<W: WorthCheck>(
+  |                ----- required by a bound in this associated function
+  |             &self,
+  |             subject: impl SubjectRef<$program, Subject = W::Subject>,
+  |                                                ^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::read::surface::<impl ReadHead<P>>::check`
+...
+  |     disclosed_reads!(P);
+  |     ------------------- in this macro invocation
+  = note: this error originates in the macro `disclosed_reads` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<&GroupRef<OtherLots> as SubjectAddress>::Subject == Lots`
   --> tests/suite/ui/check_of_another_subject.rs:14:35
@@ -23,14 +27,18 @@ error[E0271]: type mismatch resolving `<&GroupRef<OtherLots> as SubjectAddress>:
    |                 |
    |                 required by a bound introduced by this call
    |
-note: required by a bound in `worth_query_host::SnapshotRead::check`
+note: required by a bound in `worth_query_host::read::surface::<impl ReadHead<P>>::check`
   --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
    |
-   |     fn check<W: WorthCheck>(
-   |        ----- required by a bound in this associated function
-   |         &self,
-   |         subject: impl SubjectRef<P, Subject = W::Subject>,
-   |                                     ^^^^^^^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::check`
+   |         pub fn check<W: WorthCheck>(
+   |                ----- required by a bound in this associated function
+   |             &self,
+   |             subject: impl SubjectRef<$program, Subject = W::Subject>,
+   |                                                ^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::read::surface::<impl ReadHead<P>>::check`
+...
+   |     disclosed_reads!(P);
+   |     ------------------- in this macro invocation
+   = note: this error originates in the macro `disclosed_reads` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `checks::Weight: WorthCheck` is not satisfied
   --> tests/suite/ui/check_of_another_subject.rs:19:25
@@ -53,9 +61,12 @@ help: the following other types implement trait `WorthCheck`
 ...
    | #[derive(WorthProducer)]
    |          ^^^^^^^^^^^^^ `checks::CheckLot`
-note: required by a bound in `worth_query_host::SnapshotRead::check`
+note: required by a bound in `worth_query_host::read::surface::<impl ReadHead<P>>::check`
   --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
    |
-   |     fn check<W: WorthCheck>(
-   |                 ^^^^^^^^^^ required by this bound in `SnapshotRead::check`
-   = note: this error originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)
+   |         pub fn check<W: WorthCheck>(
+   |                         ^^^^^^^^^^ required by this bound in `worth_query_host::read::surface::<impl ReadHead<P>>::check`
+...
+   |     disclosed_reads!(P);
+   |     ------------------- in this macro invocation
+   = note: this error originates in the derive macro `WorthProducer` which comes from the expansion of the macro `disclosed_reads` (in Nightly builds, run with -Z macro-backtrace for more info)

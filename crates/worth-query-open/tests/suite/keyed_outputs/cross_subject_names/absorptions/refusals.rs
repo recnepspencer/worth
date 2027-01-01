@@ -127,7 +127,7 @@ fn a_parcel_of_another_warehouse_neither_keeps_nor_joins() {
 fn a_crate_neither_keeps_nor_joins_a_parcel() {
     let w = setup(&RamDisk::new(), &["right=r", ""]);
     let crates = |plan: &str, parcels: &str| {
-        w.s.act(Run::fresh(Arrange {
+        w.s.act(Arrange {
             ops: worth_query_decl::BoundedVec::new(vec![
                 ArrangeOp::SetShelfParcels {
                     shelf: w.shelves[0],
@@ -139,13 +139,15 @@ fn a_crate_neither_keeps_nor_joins_a_parcel() {
                 },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
     };
     crates("box=b", "right=r").unwrap();
     let held = w.names();
     for mine in ["right<<right+box", "m<<right+box", "m<<box+right"] {
-        assert_eq!(refusal(crates("", mine)), MISSING);
+        assert_eq!(
+            refusal(crates("", mine).map_err(worth_query_host::Error::from)),
+            MISSING
+        );
     }
     assert_eq!(w.names(), held);
 }

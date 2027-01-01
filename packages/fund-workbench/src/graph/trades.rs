@@ -1,8 +1,8 @@
 use super::*;
 
-#[worth_query_host::recipe(name = "fund.blotter", reads(Trade::VALUE_CENTS))]
+#[worth_query_host::question(name = "fund.blotter")]
 pub fn blotter(
-    r: &Confined<'_, FundProgram, Blotter>,
+    r: &Reads<'_, FundProgram, Blotter>,
     t: &EntityRef<Trade>,
 ) -> Result<i64, Demanded<RiskRefusal>> {
     r.output::<crate::TradeSettle>(*t)?
@@ -14,10 +14,8 @@ pub fn preview_trade(
     trade: EntityRef<Trade>,
     value: i64,
 ) -> Result<Answer<i64, RiskRefusal>, Error> {
-    s.with(TradeOrder {
-        op: TradeOp::SetValue { trade, value },
-    })?
-    .read(|preview| preview.with_job(|job| job.ask::<Blotter>(&trade)))
+    s.with(Trade::edit(trade).value_cents(value))?
+        .read(|preview| preview.with_job(|job| job.ask::<Blotter>(&trade)))
 }
 
 pub fn stage_trade(
@@ -26,11 +24,7 @@ pub fn stage_trade(
     value: i64,
 ) -> Result<Session<FundProgram>, Error> {
     let gesture = s.begin_gesture()?;
-    gesture
-        .act(Run::fresh(TradeOrder {
-            op: TradeOp::SetValue { trade, value },
-        }))?
-        .executed()?;
+    gesture.act(Trade::edit(trade).value_cents(value))?;
     Ok(gesture)
 }
 
@@ -58,15 +52,22 @@ impl ReadinessDisplay {
             DisplayFrame::Withdrawn => self.question.withdraw(),
             DisplayFrame::Offered(offer) => {
                 let mut prepared = None;
-                self.question
-                    .want(offer.shown(), self.portfolio, |ticket, value, _| {
-                        prepared = Some((ticket, value));
-                        Ok(())
-                    })?;
-                if let Some((ticket, value)) = prepared {
-                    self.question.finish(ticket, JobEnd::Answered(value))?;
-                }
-                match self.display.accept(offer)? {
+                let preparation =
+                    self.question
+                        .want(offer.shown(), self.portfolio, |ticket, value, _| {
+                            prepared = Some((ticket, value));
+                            Ok(())
+                        });
+                let delivery = match preparation {
+                    Err(error) => self.display.refuse(offer, error)?,
+                    Ok(()) => {
+                        if let Some((ticket, value)) = prepared {
+                            self.question.finish(ticket, JobEnd::Answered(value))?;
+                        }
+                        self.display.accept(offer)?
+                    }
+                };
+                match delivery {
                     Accepted::Superseded => return Ok(None),
                     Accepted::Shown => {}
                     Accepted::Withdrawn => self.question.withdraw(),

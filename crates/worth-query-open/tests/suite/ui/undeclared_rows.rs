@@ -1,6 +1,6 @@
 use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity};
 use worth_query_decl::lowering::{WorthAction, WorthEntity};
-use worth_query_host::{Draft, PinnedSnapshot};
+use worth_query_host::{Draft, ReadHead};
 
 #[derive(WorthEntity)]
 #[worth(name = "fence.listed")]
@@ -51,10 +51,8 @@ fn shelve(draft: &mut Draft<'_, Shop, List>, row: Shelf) {
     let _ = draft.insert(row);
 }
 
-fn read(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Unlisted>) {
+fn read(snapshot: &ReadHead<Shop>, id: EntityRef<Unlisted>) {
     let _ = snapshot.row(id);
 }
 
 fn main() {}
-
-use worth_query_host::SnapshotRead;

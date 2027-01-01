@@ -2,7 +2,6 @@ use super::landings::{beside, landings};
 use super::*;
 use std::collections::BTreeMap;
 use worth_query_host::CommitId;
-use worth_query_host::SnapshotRead;
 
 #[test]
 fn adopting_a_reborn_slot_keeps_its_new_name() {
@@ -181,11 +180,10 @@ fn stacked_rebirths_revert_newest_first() {
     assert_eq!(w.name(0, "p"), third);
     revert(newer).unwrap();
     assert_eq!(w.name(0, "p"), second);
-    w.s.act(Run::fresh(Arrange::one(ArrangeOp::SetShelfNumber {
+    w.s.act(Arrange::one(ArrangeOp::SetShelfNumber {
         shelf: w.shelves[0],
         number: 7,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     revert(older).unwrap();
     assert_eq!(w.names(), BTreeMap::from([("7/p".into(), first)]));

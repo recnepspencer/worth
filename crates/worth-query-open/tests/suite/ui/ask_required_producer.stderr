@@ -1,46 +1,46 @@
-error[E0277]: the trait bound `declared::Cost: WorthRecipe` is not satisfied
+error[E0277]: the trait bound `declared::Cost: QuestionSpec` is not satisfied
   --> tests/suite/ui/ask_required_producer.rs:10:17
    |
 10 |     let _ = job.ask::<Cost>(&task);
    |                 ^^^ unsatisfied trait bound
    |
-help: the trait `WorthRecipe` is not implemented for `declared::Cost`
+help: the trait `QuestionSpec` is not implemented for `declared::Cost`
   --> tests/suite/ui/../compile_fences/declared.rs
    |
    | pub struct Cost;
    | ^^^^^^^^^^^^^^^
-   = note: declare a WorthRecipe with `question = ...` (or `#[worth_query_host::recipe]`) and list it in `declare: [...]`
-help: the following other types implement trait `WorthRecipe`
+   = note: declare a QuestionSpec with `question = ...` (or `#[worth_query_host::question]`) and list it in `declare: [...]`
+help: the following other types implement trait `QuestionSpec`
   --> tests/suite/ui/../compile_fences/declared.rs
    |
-   | #[derive(worth_query_decl::WorthRecipe)]
-   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Price`
+   | #[worth_query_decl::question(name="tasks.price",question=EntityRef<Task>,output=i64,)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Price`
 ...
-   | #[derive(worth_query_decl::WorthRecipe)]
-   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `declared::Bill`
-   = note: this error originates in the derive macro `worth_query_decl::WorthRecipe` (in Nightly builds, run with -Z macro-backtrace for more info)
+   | #[worth_query_decl::question(name="tasks.bill",question=EntityRef<Board>,output=i64,uses(Price))]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `declared::Bill`
+   = note: this error originates in the attribute macro `worth_query_decl::question` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: the trait bound `declared::Cost: WorthRecipe` is not satisfied
+error[E0277]: the trait bound `declared::Cost: QuestionSpec` is not satisfied
   --> tests/suite/ui/ask_required_producer.rs:11:15
    |
 11 |     let _ = c.ask::<Cost>(&task);
    |               ^^^ unsatisfied trait bound
    |
-help: the trait `WorthRecipe` is not implemented for `declared::Cost`
+help: the trait `QuestionSpec` is not implemented for `declared::Cost`
   --> tests/suite/ui/../compile_fences/declared.rs
    |
    | pub struct Cost;
    | ^^^^^^^^^^^^^^^
-   = note: declare a WorthRecipe with `question = ...` (or `#[worth_query_host::recipe]`) and list it in `declare: [...]`
-help: the following other types implement trait `WorthRecipe`
+   = note: declare a QuestionSpec with `question = ...` (or `#[worth_query_host::question]`) and list it in `declare: [...]`
+help: the following other types implement trait `QuestionSpec`
   --> tests/suite/ui/../compile_fences/declared.rs
    |
-   | #[derive(worth_query_decl::WorthRecipe)]
-   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Price`
+   | #[worth_query_decl::question(name="tasks.price",question=EntityRef<Task>,output=i64,)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Price`
 ...
-   | #[derive(worth_query_decl::WorthRecipe)]
-   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `declared::Bill`
-   = note: this error originates in the derive macro `worth_query_decl::WorthRecipe` (in Nightly builds, run with -Z macro-backtrace for more info)
+   | #[worth_query_decl::question(name="tasks.bill",question=EntityRef<Board>,output=i64,uses(Price))]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `declared::Bill`
+   = note: this error originates in the attribute macro `worth_query_decl::question` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: declare uses(declared::Cost) on declared::Bill
   --> tests/suite/ui/ask_required_producer.rs:11:15
@@ -48,28 +48,21 @@ error[E0277]: declare uses(declared::Cost) on declared::Bill
 11 |     let _ = c.ask::<Cost>(&task);
    |               ^^^ unsatisfied trait bound
    |
-help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Cost, 4>>` is not implemented for `declared::Bill`
+help: the trait `ReadAt<ReadSlot<declared::Cost, 4>>` is not implemented for `declared::Bill`
+      but trait `ReadAt<ReadSlot<Price, 4>>` is implemented for it
   --> tests/suite/ui/../compile_fences/declared.rs
    |
-   | pub struct Bill;
-   | ^^^^^^^^^^^^^^^
-help: `declared::Bill` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
-  --> tests/suite/ui/../compile_fences/declared.rs
-   |
-   | #[derive(worth_query_decl::WorthRecipe)]
-   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Board, 0>>`
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Board, 19>>`
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Price, 4>>`
+   | #[worth_query_decl::question(name="tasks.bill",question=EntityRef<Board>,output=i64,uses(Price))]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `Price`, found `declared::Cost`
    = note: required for `declared::Bill` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Cost, 4>>`
    = note: required for `declared::Bill` to implement `worth_query_decl::lowering::Uses<declared::Cost>`
-note: required by a bound in `worth_query_host::read::answers::asking::<impl Confined<'_, P, W>>::ask`
+note: required by a bound in `worth_query_host::read::answers::asking::<impl Reads<'_, P, W>>::ask`
   --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/asking.rs
    |
-   |     pub fn ask<C: WorthRecipe>(
+   |     pub fn ask<C: QuestionSpec>(
    |            --- required by a bound in this associated function
 ...
    |         W: Uses<C>,
-   |            ^^^^^^^ required by this bound in `worth_query_host::read::answers::asking::<impl Confined<'_, P, W>>::ask`
-   = note: this error originates in the derive macro `worth_query_decl::WorthRecipe` (in Nightly builds, run with -Z macro-backtrace for more info)
+   |            ^^^^^^^ required by this bound in `worth_query_host::read::answers::asking::<impl Reads<'_, P, W>>::ask`
+   = note: this error originates in the attribute macro `worth_query_decl::question` (in Nightly builds, run with -Z macro-backtrace for more info)

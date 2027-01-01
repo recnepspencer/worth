@@ -3,8 +3,9 @@
 
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::lowering::{
-    Declares, Entity, FamilyPart, FieldRef, FieldType, ProgramScope, Relation, UnboundRelation,
-    WorthEntity, WorthKey, WorthOwned, WorthPrincipal, WritableField, Writes, WritesField,
+    Declares, Entity, FamilyPart, FieldRef, FieldType, InsertRow, ProgramScope, Relation,
+    UnboundRelation, WorthEntity, WorthKey, WorthOwned, WorthPrincipal, WritableField, Writes,
+    WritesField,
 };
 use worth_query_decl::{Counter, EntityRef};
 use worth_value::Value;
@@ -31,34 +32,44 @@ impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
 impl<P: ProgramScope, A> Draft<'_, P, A> {
     /// Inserts `row` as a new entity (branch entity or home entity).
     #[inline]
-    pub fn insert<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
+    pub fn insert<R: InsertRow<Entity: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>>(
         &mut self,
-        row: E,
-    ) -> Result<EntityRef<E>, Error>
+        row: R,
+    ) -> Result<EntityRef<R::Entity>, Error>
     where
-        P: Declares<Entity, E>,
-        A: Writes<E>,
+        P: Declares<Entity, R::Entity>,
+        A: Writes<R::Entity>,
     {
-        if self.inner.core.lowered.home(E::ROW_NAME).is_ok() {
-            return self.inner.insert_home::<E>(row);
+        let row = row.into_row(self.inner.principal())?;
+        if self
+            .inner
+            .core
+            .lowered
+            .home(<R::Entity as worth_query_decl::lowering::WorthRow>::ROW_NAME)
+            .is_ok()
+        {
+            return self.inner.insert_home::<R::Entity>(row);
         }
-        self.inner.field_stage().insert::<E>(row)
+        self.inner.field_stage().insert::<R::Entity>(row)
     }
 
     /// Inserts `row` as the entity typed `key` names in the draft's scope
     /// ([`EditStage::insert_keyed`](super::EditStage::insert_keyed)).
     #[inline]
-    pub fn insert_keyed<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
+    pub fn insert_keyed<
+        R: InsertRow<Entity: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>,
+    >(
         &mut self,
-        key: &E::Key,
-        row: E,
-    ) -> Result<EntityRef<E>, Error>
+        key: &<R::Entity as WorthEntity>::Key,
+        row: R,
+    ) -> Result<EntityRef<R::Entity>, Error>
     where
-        P: Declares<Entity, E>,
-        A: Writes<E>,
-        E::Key: WorthKey,
+        P: Declares<Entity, R::Entity>,
+        A: Writes<R::Entity>,
+        <R::Entity as WorthEntity>::Key: WorthKey,
     {
-        self.inner.field_stage().insert_keyed::<E>(key, row)
+        let row = row.into_row(self.inner.principal())?;
+        self.inner.field_stage().insert_keyed::<R::Entity>(key, row)
     }
 
     #[inline]
@@ -141,16 +152,19 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     /// Inserts `row` owned by `parent`: deleting the parent deletes it, and
     /// its owned key is unique under the parent.
     #[inline]
-    pub fn insert_owned<E: WorthOwned>(
+    pub fn insert_owned<R: InsertRow<Entity: WorthOwned>>(
         &mut self,
-        parent: EntityRef<E::Parent>,
-        row: E,
-    ) -> Result<EntityRef<E>, Error>
+        parent: EntityRef<<R::Entity as WorthOwned>::Parent>,
+        row: R,
+    ) -> Result<EntityRef<R::Entity>, Error>
     where
-        P: Declares<Entity, E>,
-        A: Writes<E>,
+        P: Declares<Entity, R::Entity>,
+        A: Writes<R::Entity>,
     {
-        self.inner.field_stage().insert_owned::<E>(parent, row)
+        let row = row.into_row(self.inner.principal())?;
+        self.inner
+            .field_stage()
+            .insert_owned::<R::Entity>(parent, row)
     }
 
     /// Moves owned row `id` under `parent` in one write: its owner edge
@@ -175,7 +189,7 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     pub fn attach_blob<
         E: WorthEntity + WritableField<I, A>,
         F: worth_query_decl::lowering::BlobSlot,
-        const I: u16,
+        I,
     >(
         &mut self,
         id: EntityRef<E>,
@@ -193,26 +207,22 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
 
     /// Sets one field of row `id`. Pass `None` to clear an optional field.
     #[inline]
-    pub fn set<E: WorthEntity + WritableField<I, A>, T: FieldType, const I: u16>(
+    pub fn set<E: WorthEntity, T: FieldType>(
         &mut self,
         id: EntityRef<E>,
-        field: FieldRef<E, T, I>,
+        field: FieldRef<E, T, impl Settable<E, A>>,
         value: T,
     ) -> Result<(), Error>
     where
         P: Declares<Entity, E>,
-        A: WritesField<E, I>,
     {
-        if self.inner.core.lowered.home(E::ROW_NAME).is_ok() {
-            return self.inner.set_home::<E, T, I>(id, field, value);
-        }
-        self.inner.field_stage().set::<E, T, I>(id, field, value)
+        Settable::assign(self, id, field, value)
     }
 
     /// Adds `delta` to counter `field` of row `id`. Concurrent additions on
     /// two branches merge by summing.
     #[inline]
-    pub fn add<E: WorthEntity + WritableField<I, A>, const I: u16>(
+    pub fn add<E: WorthEntity + WritableField<I, A>, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, Counter, I>,
@@ -290,3 +300,32 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
 }
 
 mod mutation;
+
+/// Check the marker on the supplied handle after argument inference.
+/// Binding the marker directly can infer the only allowed field instead.
+// v2-guard: law-trait
+pub trait Settable<E: WorthEntity, A>: Sized {
+    fn assign<P: ProgramScope + Declares<Entity, E>, T: FieldType>(
+        draft: &mut Draft<'_, P, A>,
+        id: EntityRef<E>,
+        field: FieldRef<E, T, Self>,
+        value: T,
+    ) -> Result<(), Error>;
+}
+impl<E, A, I> Settable<E, A> for I
+where
+    A: WritesField<E, I>,
+    E: WorthEntity + WritableField<I, A>,
+{
+    fn assign<P: ProgramScope + Declares<Entity, E>, T: FieldType>(
+        draft: &mut Draft<'_, P, A>,
+        id: EntityRef<E>,
+        field: FieldRef<E, T, Self>,
+        value: T,
+    ) -> Result<(), Error> {
+        if draft.inner.core.lowered.home(E::ROW_NAME).is_ok() {
+            return draft.inner.set_home(id, field, value);
+        }
+        draft.inner.field_stage().set(id, field, value)
+    }
+}

@@ -127,7 +127,7 @@ pub(super) fn fed(
             }
             Read::Names(s) => {
                 // Name and holder existence are open within their disclosure class.
-                if !catalog.parts.naming.contains(s) {
+                if !catalog.naming.contains(s) {
                     return Err(invalid());
                 }
             }
@@ -140,7 +140,7 @@ pub(super) fn fed(
                 }
             }
             Read::Reduces(d) => {
-                if !catalog.parts.reductions.contains(d) {
+                if !d.co_disclosed() || !catalog.parts.reductions.contains(d) {
                     return Err(Error::invalid(producer.name(), "undeclared reduction"));
                 }
                 for &position in d.keys.iter().chain(d.order).chain(d.leaf) {

@@ -19,5 +19,5 @@ error[E0308]: mismatched types
 note: method defined here
   --> $WORKSPACE/crates/worth-query-host/src/write/rows.rs
    |
-   |     pub fn set<E: WorthEntity + WritableField<I, A>, T: FieldType, const I: u16>(
+   |     pub fn set<E: WorthEntity, T: FieldType>(
    |            ^^^

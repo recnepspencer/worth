@@ -4,7 +4,7 @@ use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use peer::Peer;
 use std::{collections::BTreeMap, io::Write, sync::Arc, time::Duration};
 use worth_http::{
-    AuthenticatedCaller, Declares, Observed, Query, SlabReactor, WorthProgram, WorthQuery,
+    AuthenticatedCaller, Declares, Observed, PageSpec, Query, SlabReactor, WorthProgram,
 };
 use worth_query_decl::lowering::{ProgramScope, WorthObservedChannel};
 use worth_query_decl::{EntityId, Timestamp};
@@ -134,7 +134,7 @@ impl<P: WorthProgram> WorthNetServer<P> {
     }
     /// Register the decoder under the program's declared query name.
     /// A peer can subscribe once per connection.
-    pub fn register<Q: WorthQuery>(
+    pub fn register<Q: PageSpec>(
         &mut self,
         decode: impl Fn(&[u8]) -> Option<Q> + Send + Sync + 'static,
     ) -> Result<(), Error>

@@ -7,8 +7,8 @@ use worth_query_decl::lowering::{
     Declares, Entity, FamilyAnswer, FamilyPart, FieldType, PartKey, Writes,
 };
 use worth_query_decl::{BlobField, EntityRef, WorthBinaryValue};
-use worth_query_host::{Draft, PinnedSnapshot, Shown, SnapshotRead};
-use worth_query_ops::{OpsDraftExt, PinnedSnapshotOpsExt};
+use worth_query_host::{Draft, ReadHead, Shown};
+use worth_query_ops::{OpsDraftExt, ReadHeadOpsExt};
 use worth_value::{decode_admitted, DecodeBudget, RawBytes};
 
 /// Inspection only. A part of a retired answer carries no current-answer standing.
@@ -22,7 +22,7 @@ pub struct HistoricalChunk<T> {
 // v2-guard: law-trait
 pub trait ReadPin<P> {
     #[doc(hidden)]
-    fn snapshot(&self) -> &PinnedSnapshot<P>;
+    fn snapshot(&self) -> &ReadHead<P>;
 
     /// Verify and decode exactly one independently held payload.
     fn part<C: FamilyPart>(
@@ -86,13 +86,13 @@ pub trait ReadPin<P> {
     }
 }
 
-impl<P> ReadPin<P> for PinnedSnapshot<P> {
-    fn snapshot(&self) -> &PinnedSnapshot<P> {
+impl<P> ReadPin<P> for ReadHead<P> {
+    fn snapshot(&self) -> &ReadHead<P> {
         self
     }
 }
 impl<P> ReadPin<P> for Shown<P> {
-    fn snapshot(&self) -> &PinnedSnapshot<P> {
+    fn snapshot(&self) -> &ReadHead<P> {
         self.pin()
     }
 }
@@ -101,7 +101,7 @@ impl<P> ReadPin<P> for Shown<P> {
 /// is retired for a `historical` reader. Everything else, a row this pin
 /// may not see included, is the same refusal.
 fn directory<A: FamilyAnswer, P: Declares<Entity, A>>(
-    pin: &PinnedSnapshot<P>,
+    pin: &ReadHead<P>,
     owner: EntityRef<A>,
     historical: bool,
 ) -> Result<FamilyManifest, Error> {
@@ -128,7 +128,7 @@ fn admitted(found: Option<(bool, RawBytes)>, historical: bool) -> Result<FamilyM
 }
 
 fn member<C: FamilyPart, P: Declares<Entity, C>>(
-    pin: &PinnedSnapshot<P>,
+    pin: &ReadHead<P>,
     owner: EntityRef<C::Owner>,
     entry: &PartIdentity,
     key: <C as FamilyPart>::Key,
@@ -142,7 +142,7 @@ fn member<C: FamilyPart, P: Declares<Entity, C>>(
 }
 
 fn read_one<C: FamilyPart, P>(
-    pin: &PinnedSnapshot<P>,
+    pin: &ReadHead<P>,
     owner: EntityRef<C::Owner>,
     key: <C as FamilyPart>::Key,
     historical: bool,
@@ -163,7 +163,7 @@ where
 }
 
 fn verified<C: FamilyPart, P: Declares<Entity, C>>(
-    pin: &PinnedSnapshot<P>,
+    pin: &ReadHead<P>,
     owner: EntityRef<C::Owner>,
     part: &PartIdentity,
 ) -> Result<C::Payload, Error> {
@@ -190,7 +190,7 @@ fn verified<C: FamilyPart, P: Declares<Entity, C>>(
 
 /// Refuse reliance if any required attachment cannot be verified.
 pub fn require_family<A: FamilyAnswer, P>(
-    pin: &PinnedSnapshot<P>,
+    pin: &ReadHead<P>,
     owner: EntityRef<A>,
 ) -> Result<(), Error>
 where

@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_host::SnapshotRead;
 
 #[derive(WorthProducer)]
 #[worth(name="calendar.length", subject = Track, output=u64, reads(Track::SUPPORT))]
@@ -77,23 +76,21 @@ fn calendar() -> Session<Calendar> {
 #[test]
 fn scalar_feeds_an_unranked_writer_before_the_index_is_read() {
     let s = calendar();
-    let (track, _) = s
-        .act(Run::fresh(Change {
+    let track = s
+        .act(Change {
             op: ChangeOp::Insert {
                 calendar: 1,
                 support: 4,
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let track = track.unwrap();
     let pin = s.pin().unwrap();
     assert_eq!(pin.output::<Allocate>(track).unwrap(), Some(8));
     assert_eq!(pin.output::<Count>(track).unwrap(), Some(1));
-    s.act(Run::fresh(Change {
+    s.act(Change {
         op: ChangeOp::Delete { track },
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     assert!(s.pin().unwrap().probe::<Windows>(7).unwrap().is_empty());
 }
@@ -169,10 +166,7 @@ fn authored_indexed_child_scalar_feeds_an_unranked_emitter() {
     .unwrap()
     .0;
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let ((track, row), _) = s
-        .act(Run::fresh(ChangeAuthored {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    let (track, row) = s.act(ChangeAuthored {}).unwrap();
     let pin = s.pin().unwrap();
     assert_eq!(pin.output::<AllocateFromBooking>(row).unwrap(), Some(5));
     assert_eq!(pin.output::<CountSpans>(track).unwrap(), Some(1));
@@ -218,8 +212,8 @@ fn an_early_probe_sees_later_stage_spans_only_from_lower_ranks() {
     .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (out, _) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let out = s
+        .act(Edit::ops(vec![
             TimetableOp::InsertTrack {
                 scope: None,
                 calendar: 1,
@@ -234,8 +228,7 @@ fn an_early_probe_sees_later_stage_spans_only_from_lower_ranks() {
             booking_on_op(1, 1, 1, 9, 0.1),
             booking_on_op(0, 4, 1, 9, 0.1),
             booking_on_op(0, 2, 1, 9, 0.1),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let [first, second, last] = [out.bookings[3], out.bookings[2], out.bookings[0]];
     let totals = || {
@@ -243,11 +236,10 @@ fn an_early_probe_sees_later_stage_spans_only_from_lower_ranks() {
         [first, second, last].map(|id| pin.output::<Early>(id).unwrap().unwrap())
     };
     assert_eq!(totals(), [0, 2, 6]);
-    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
+    s.act(Edit::one(TimetableOp::SetBookingStart {
         booking: first,
         start: 6,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     assert_eq!(totals(), [0, 0, 4]);
 }

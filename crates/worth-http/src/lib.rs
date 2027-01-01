@@ -64,10 +64,7 @@ pub use caller::{AuthenticatedCaller, CredentialStanding};
 #[cfg(feature = "http")]
 pub use client::{ClientBundle, ClientContract, ClientTarget, SyncReport};
 #[cfg(feature = "http")]
-pub use codec::{
-    ActionCodec, DescribableActionCodec, DescribableCodec, GroupCodec, JsonAction, JsonGroupKey,
-    JsonPage, JsonRecord, QueryCodec, QueryParams,
-};
+pub use codec::{OutputField, QueryParams, WireOutput};
 pub use error::Error;
 /// Contract planning uses the same error enum as the HTTP mount it describes.
 #[cfg(feature = "http")]
@@ -78,7 +75,7 @@ pub use framing::{append_query_param, matches_media_type};
 #[cfg(feature = "http")]
 pub use reactor::Reactor;
 #[cfg(feature = "http")]
-pub use router::{BlobTarget, WorthHttpRouter};
+pub use router::{table::path_parameter_eq, ActionRoute, BlobTarget, WorthHttpRouter};
 #[cfg(feature = "http")]
 pub use server::WorthHttpServer;
 pub use slab_reactor::{ConnectionId, Progress, RecordStats, SlabReactor};
@@ -91,7 +88,7 @@ pub use tls::{post_quantum_provider, RecordLayer};
 #[cfg(feature = "http")]
 pub use wire::{WorthBin, WorthFrame};
 pub use worker::{Finished, Worker};
-pub use worth_query_decl::lowering::{Declares, Observed, Query, WorthQuery};
+pub use worth_query_decl::lowering::{Declares, Observed, PageSpec, Query};
 pub use worth_query_decl::WorthProgram;
 pub use worth_query_host::LiveStreamController;
 pub use worth_signal::{Backoff, FlightPolicy, RetryLimit, RetryPolicy};

@@ -6,7 +6,7 @@ use worth_id::{BranchId, CommitId, EntityId};
 
 use worth_query_decl::lowering::{
     Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, ProgramScope, RawIndexProbe,
-    ReaderFold, Record, Reduced, ReleasedFold, WorthEntity, WorthFold, WorthIndex, WorthRecord,
+    ReaderFold, Record, ReleasedFold, Whole, WorthEntity, WorthFold, WorthIndex, WorthRecord,
     WorthSettledRow,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
@@ -102,7 +102,7 @@ impl<P: ProgramScope> RuntimeSessionOps<P> for Session<P> {
     fn runtime_live_fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<LiveFoldDriver<Self::FoldFrame<Reduced<F::Summary>>, Self::ChangesFrame>, Error>
+    ) -> Result<LiveFoldDriver<Self::FoldFrame<Whole<F::Summary>>, Self::ChangesFrame>, Error>
     where
         P: Declares<Fold, F>,
     {
@@ -130,7 +130,7 @@ impl<P: ProgramScope> RuntimeSessionOps<P> for Session<P> {
         Ok(settled_driver(self.live_settled_inner::<I>(probe, pace)?))
     }
 
-    fn runtime_live_impact<E: WorthEntity, T: FieldType, const I: u16>(
+    fn runtime_live_impact<E: WorthEntity, T: FieldType, I>(
         &self,
         field: FieldRef<E, T, I>,
     ) -> Result<Vec<LiveId>, Error>

@@ -1,41 +1,10 @@
 //! The signed assignment travels over the worker's private input pipe.
 //! Only the jobs routes accept its lease. No application queue retries work.
-use crate::{ComputeIntradayVarJob, ComputeVarJob, FundProgram, Mandate, VarRun};
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use crate::{ComputeIntradayVarJob, ComputeVarJob, FundProgram};
+use std::sync::mpsc::{sync_channel, Receiver};
 use worth_http::WorthHttpRouter;
-use worth_jobs::{Error, JobHost, JobInput, LeasedJob, WorthJob};
-use worth_query_decl::WorthBinaryValue;
-use worth_query_host::RawBytes;
-use worth_query_ops::{encode_column, HomeWorker, HomeWorkerBuilder};
-
-#[derive(WorthBinaryValue)]
-#[worth(name = "fund.assignment")]
-pub struct Assignment {
-    pub lease: RawBytes,
-    pub question: Mandate,
-    pub input: JobInput,
-}
-
-fn deliver<J: WorthJob<Answer = VarRun>>(
-    to: &SyncSender<Vec<u8>>,
-    job: LeasedJob<J>,
-) -> Result<(), Error> {
-    let [input] = job.blobs.as_slice() else {
-        return Err(Error::InvalidConfig);
-    };
-    let assignment = Assignment {
-        lease: RawBytes::try_new(job.lease.as_bytes().to_vec())?,
-        question: job.question,
-        input: *input,
-    };
-    let bytes = encode_column(&assignment)?;
-    let mut frame = u32::try_from(bytes.as_bytes().len())
-        .map_err(|_| Error::BodyTooLarge)?
-        .to_be_bytes()
-        .to_vec();
-    frame.extend(bytes.as_bytes());
-    to.try_send(frame).map_err(|_| Error::InvalidConfig)
-}
+use worth_jobs::{Error, JobHost};
+use worth_query_ops::{HomeWorker, HomeWorkerBuilder};
 
 /// Forward each returned frame intact to a trusted var_worker subprocess.
 /// Expiry and reissue remain with the Home worker, including on pipe loss.
@@ -49,12 +18,16 @@ pub fn serve_var(
         .mount(routes)?;
     let (tx, rx) = sync_channel(16);
     let direct = tx.clone();
-    let worker = jobs
-        .serve::<ComputeIntradayVarJob>(HomeWorkerBuilder::new(jobs.home()), move |job| {
-            deliver(&direct, job)
+    let worker =
+        jobs.serve::<ComputeIntradayVarJob>(HomeWorkerBuilder::new(jobs.home()), move |job| {
+            direct
+                .try_send(job.frame()?)
+                .map_err(|_| Error::InvalidConfig)
         })?;
     let worker = jobs
-        .serve::<ComputeVarJob>(worker, move |job| deliver(&tx, job))?
+        .serve::<ComputeVarJob>(worker, move |job| {
+            tx.try_send(job.frame()?).map_err(|_| Error::InvalidConfig)
+        })?
         .build()?;
     Ok((worker, rx))
 }

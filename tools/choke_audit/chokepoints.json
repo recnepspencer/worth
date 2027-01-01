@@ -1913,11 +1913,11 @@
       "why": "only the publication owner may issue evidence or release a decision for this position"
     },
     {
-      "id": "committed-receipt",
-      "file": "crates/worth-query-host/src/write/act.rs",
-      "item": "Committed.receipt",
+      "id": "plan-intent",
+      "file": "crates/worth-query-host/src/write/plan.rs",
+      "item": "Plan.intent",
       "max": "private",
-      "why": "only the publication owner may issue evidence or release a decision for this position"
+      "why": "only canonical planning may bind a proof to the reviewed input"
     },
     {
       "id": "http-caller",

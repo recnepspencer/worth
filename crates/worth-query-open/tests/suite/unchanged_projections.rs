@@ -8,11 +8,9 @@ use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, WorthEntity,
-    WorthProducer, WorthQuery,
+    WorthProducer,
 };
-use worth_query_host::{
-    Acted, BranchId, CommitId, Draft, Error, Home, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{BranchId, CommitId, Draft, Error, Home, Session, MAIN};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
 
 mod merge_steps;
@@ -61,8 +59,7 @@ pub struct Shape;
 #[worth(name = "drive.annotate", subject = Dimension, output = u64, reads(Dimension::VALUE))]
 pub struct Annotate;
 
-#[derive(WorthQuery)]
-#[worth(name = "drive.dimensions", from = Dimension, public, order_by(value))]
+#[worth_query_decl::listing(name = "drive.dimensions", from = Dimension, public, order_by(value))]
 pub struct Dimensions;
 
 #[worth_query_host::action(name = "drive.core.act_set", writes(Settings::WIDTH, Settings::TRAVEL))]
@@ -76,7 +73,11 @@ pub fn act_set(
     d.set(settings, Settings::TRAVEL, travel)
 }
 
-#[worth_query_host::action(name = "drive.core.seed_rig", writes(Machine, Settings, Feature))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "drive.core.seed_rig",
+    writes(Machine, Settings, Feature)
+)]
 pub fn seed_rig(
     d: &mut Draft<'_, Drives, SeedRig>,
     scope: ScopeKey,
@@ -187,10 +188,7 @@ const WAYS: [(usize, u64); 4] = [(1, 0), (1, 1), (4, 0), (4, 1)];
 
 /// A machine in `scope` whose width-driven part has rank `idler`.
 fn rig(s: &Session<Drives>, scope: ScopeKey, idler: u64) -> Rig {
-    s.act(Run::fresh(SeedRig { scope, idler }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    s.act_ephemeral(SeedRig { scope, idler }).unwrap()
 }
 
 /// Commits both settings of `rig` on `branch`, if they change it, and
@@ -204,20 +202,28 @@ fn set(
 ) -> Option<CommitId> {
     s.branches().switch(branch).unwrap();
     let (_, receipt) = s
-        .act(Run::fresh(ActSet {
-            settings: rig.settings,
-            width,
-            travel,
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(ActSet {
+                settings: rig.settings,
+                width,
+                travel,
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     s.branches().switch(MAIN).unwrap();
     receipt.commit()
 }
 
-fn shapes<S: SnapshotRead<Drives>>(head: &S, rig: Rig) -> Result<[Option<u64>; 2], Error> {
+fn shapes<S: worth_query_host::ReadSource<Drives>>(
+    head: &S,
+    rig: Rig,
+) -> Result<[Option<u64>; 2], Error> {
     let [idler, driven] = rig.features;
-    Ok([head.output::<Shape>(idler)?, head.output::<Shape>(driven)?])
+    Ok([
+        head.as_view().output::<Shape>(idler)?,
+        head.as_view().output::<Shape>(driven)?,
+    ])
 }
 
 /// What a change of the travel alone runs: both projections read the row it

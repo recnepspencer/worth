@@ -4,9 +4,9 @@
 //! never changes, and closing the account closes them.
 
 use worth_query_decl::{Ability, EntityRef, Rights};
-use worth_query_host::{Frame, Grant, GrantTarget, SnapshotRead};
+use worth_query_host::{Frame, Grant, GrantTarget};
 use worth_query_ops::ClassOwner;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 use super::program::{

@@ -1,7 +1,7 @@
 //! Removing a row on main puts its ownership key in the merge plan.
 //! Only a source change, including a new reference, can bring it back.
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsReadExt;
 
 #[test]
@@ -67,23 +67,18 @@ fn land(change: Change) {
     let _who = s.principal();
     let branches = s.branches();
     let fixed = |bias| {
-        s.act(Run::fresh(Annotate::one(AnnotateOp::SetBias {
-            member: last,
-            bias,
-        })))
-        .and_then(Acted::executed)
-        .unwrap();
+        s.act(Annotate::one(AnnotateOp::SetBias { member: last, bias }))
+            .unwrap();
     };
     let crossed = matches!(change, Change::CrissCross | Change::ReverseCrissCross);
     let draft = if crossed {
         // Fork before z exists. Main changes the frame (base one), while
         // the draft gains z (base two). Merge the original heads both ways.
         let draft = branches.create("plans").unwrap();
-        s.act(Run::fresh(Annotate::one(AnnotateOp::SetFrameRevision {
+        s.act(Annotate::one(AnnotateOp::SetFrameRevision {
             frame,
             revision: 1,
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
         branches.switch(draft).unwrap();
         Some(draft)
@@ -98,11 +93,10 @@ fn land(change: Change) {
 
     let remove = matches!(change, Change::MergeRemoval | Change::PickRemoval);
     if remove {
-        s.act(Run::fresh(Annotate::one(AnnotateOp::RelateNote {
+        s.act(Annotate::one(AnnotateOp::RelateNote {
             frame,
             stud: original,
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
         assert!(s.pin().unwrap().edge::<Note>(frame, original).unwrap());
     }
@@ -152,10 +146,7 @@ fn land(change: Change) {
     };
     if change == Change::Adopt {
         let gesture = s.begin_gesture().unwrap();
-        gesture
-            .act(Run::fresh(plan()))
-            .and_then(Acted::executed)
-            .unwrap();
+        gesture.act(plan()).unwrap();
         assert_eq!(
             gesture.pin().unwrap().query(Studs).unwrap().rows()[2]
                 .id()
@@ -191,25 +182,23 @@ fn land(change: Change) {
         let with_note = if change == Change::PickRestamped {
             let with_note = branches.create("with-note").unwrap();
             branches.switch(with_note).unwrap();
-            s.act(Run::fresh(Annotate::one(AnnotateOp::RelateNote {
+            s.act(Annotate::one(AnnotateOp::RelateNote {
                 frame,
                 stud: original,
-            })))
-            .and_then(Acted::executed)
+            }))
             .unwrap();
             branches.switch(from).unwrap();
             // Advance one branch so the two edge writes have different stamps.
-            s.act(Run::fresh(Annotate::one(AnnotateOp::SetFrameRevision {
+            s.act(Annotate::one(AnnotateOp::SetFrameRevision {
                 frame,
                 revision: 1,
-            })))
-            .and_then(Acted::executed)
+            }))
             .unwrap();
             Some(with_note)
         } else {
             None
         };
-        s.act(Run::fresh(plan())).and_then(Acted::executed).unwrap();
+        s.act(plan()).unwrap();
         assert_eq!(
             s.pin().unwrap().query(Studs).unwrap().rows()[2]
                 .id()
@@ -290,8 +279,8 @@ fn resolve_note(side: worth_query_host::Side) {
     let _who = s.principal();
     let branches = s.branches();
     let keep = side == Side::Source;
-    let (out, _) = s
-        .act(Run::fresh(Annotate {
+    let out = s
+        .act(Annotate {
             ops: worth_query_decl::BoundedVec::new(vec![
                 AnnotateOp::SetBias {
                     member: last,
@@ -300,8 +289,7 @@ fn resolve_note(side: worth_query_host::Side) {
                 AnnotateOp::InsertFrame { revision: 0 },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let other = out.frames[0];
     let pin = s.pin().unwrap();
@@ -311,18 +299,16 @@ fn resolve_note(side: worth_query_host::Side) {
     if keep {
         // Only one of the two bases has the Note. Both merge heads
         // inherit it before main retires the stud and drops its link.
-        s.act(Run::fresh(Annotate::one(AnnotateOp::SetFrameRevision {
+        s.act(Annotate::one(AnnotateOp::SetFrameRevision {
             frame,
             revision: 1,
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
         branches.switch(draft).unwrap();
-        s.act(Run::fresh(Annotate::one(AnnotateOp::RelateNote {
+        s.act(Annotate::one(AnnotateOp::RelateNote {
             frame: other,
             stud: z,
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
         let linked = branches.create("linked").unwrap();
         branches.merge_branch(MAIN, None, None).unwrap();
@@ -350,10 +336,9 @@ fn resolve_note(side: worth_query_host::Side) {
             plan: text("y:8=z0|y:8"),
         });
     }
-    s.act(Run::fresh(Annotate {
+    s.act(Annotate {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     assert!(s.pin().unwrap().edge::<Note>(other, z).unwrap());
     branches.switch(MAIN).unwrap();
@@ -365,10 +350,9 @@ fn resolve_note(side: worth_query_host::Side) {
         member: last,
         bias: 0,
     });
-    s.act(Run::fresh(Annotate {
+    s.act(Annotate {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     assert_eq!(s.pin().unwrap().query(Studs).unwrap().rows().len(), 2);
     let review = branches

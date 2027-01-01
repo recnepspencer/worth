@@ -57,14 +57,13 @@ fn replacing_the_subject_releases_claims_but_never_reuses_its_keys() {
     let (_home, s, invoice) = start(&RamDisk::new());
     let ids = lines(&s);
     let fees = charges(&s);
-    s.act(Run::fresh(ReplaceInvoice {
+    s.act(ReplaceInvoice {
         old: invoice,
         quantity: 2,
         price: 15,
         offset: 0,
         revision: 0,
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     assert_eq!(lines(&s).len(), 2);
     assert_eq!(charges(&s).len(), 2);

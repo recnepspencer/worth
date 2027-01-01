@@ -14,7 +14,9 @@ fn view(w: &World, after: Duration) -> Test {
     w.home.govern(|tx| {
         tx.grant(
             &Grant::allow(
-                worth_query_host::grant_named(b"view"),
+                worth_query_host::Home::<bank_program::Bank>::role_grant::<bank_program::Clerk>(
+                    w.reader, "Account",
+                ),
                 w.reader,
                 Rights::of(&[Ability::Read, Ability::Write]),
                 GrantTarget::Scope(SCOPE),

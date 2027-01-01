@@ -108,8 +108,7 @@ pub struct SealedNames;
 #[worth(name = "storage.crates", entity = Crate, role = Role, split(Side = Side))]
 pub struct CrateNames;
 
-#[derive(WorthQuery)]
-#[worth(name = "storage.all_parcels", from = Parcel, public, order_by(shelf))]
+#[worth_query_decl::listing(name = "storage.all_parcels", from = Parcel, public, order_by(shelf))]
 pub struct Parcels;
 
 #[derive(WorthProducer)]
@@ -165,10 +164,11 @@ pub enum ArrangeOp {
     } = 10,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.arrange_out",version=1,life=owner)]
 pub struct ArrangeOut {
-    pub warehouses: Vec<EntityRef<Warehouse>>,
-    pub shelves: Vec<EntityRef<Shelf>>,
+    pub warehouses: worth_query_decl::BoundedVec<EntityRef<Warehouse>, 4096>,
+    pub shelves: worth_query_decl::BoundedVec<EntityRef<Shelf>, 4096>,
 }
 
 #[derive(worth_query_decl::WorthAction)]
@@ -192,19 +192,19 @@ where
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Shelf>
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, Arrange>,
 {
-    type Output = ArrangeOut;
+    type Made = ArrangeOut;
     type Refusal = worth_query_host::Error;
 
     fn apply(
         d: &mut worth_query_host::Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = ArrangeOut::default();
         for op in input.ops.as_slice().iter().cloned() {
             match op {
                 ArrangeOp::InsertWarehouse { revision } => {
-                    out.warehouses.push(d.insert(Warehouse { revision })?);
+                    out.warehouses.try_push(d.insert(Warehouse { revision })?)?;
                 }
                 ArrangeOp::InsertShelf {
                     warehouse,
@@ -212,12 +212,12 @@ where
                     parcels,
                     crates,
                 } => {
-                    out.shelves.push(d.insert(Shelf {
+                    out.shelves.try_push(d.insert(Shelf {
                         warehouse,
                         number,
                         parcels,
                         crates,
-                    })?);
+                    })?)?;
                 }
                 ArrangeOp::SetWarehouseRevision {
                     warehouse,

@@ -1,7 +1,7 @@
 //! Both ends of a merged link can be emitted rows. The link stands only
 //! if the merged layouts place them both.
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsReadExt;
 
 #[test]
@@ -45,8 +45,8 @@ fn land(tied: Tied) {
     let _who = s.principal();
     let branches = s.branches();
     let later = tied == Tied::Later;
-    let (out, _) = s
-        .act(Run::fresh(Annotate {
+    let out = s
+        .act(Annotate {
             ops: worth_query_decl::BoundedVec::new(vec![
                 AnnotateOp::SetBias {
                     member: last,
@@ -57,8 +57,7 @@ fn land(tied: Tied) {
                 },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let (near, far) = (out.members[0], out.members[1]);
     let z = stud(&s, "z").unwrap();
@@ -67,24 +66,22 @@ fn land(tied: Tied) {
     let draft = branches.create("plans").unwrap();
     branches.switch(draft).unwrap();
     if later {
-        s.act(Run::fresh(Annotate::one(AnnotateOp::SetPlan {
+        s.act(Annotate::one(AnnotateOp::SetPlan {
             member: far,
             plan: text("a:12"),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     }
     let a = stud(&s, "a").unwrap();
     let plan = if later { "z:9" } else { "y:8=z0|y:8" };
-    s.act(Run::fresh(Fasten {
+    s.act(Fasten {
         first,
         near: (tied == Tied::Omitted).then_some(near),
         last,
         last_plan: text(plan),
         a,
         z,
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     let source = s.pin().unwrap();
     assert!(source.exists(a).unwrap() && source.exists(z).unwrap());
@@ -107,10 +104,9 @@ fn land(tied: Tied) {
         member: last,
         bias: 0,
     });
-    s.act(Run::fresh(Annotate {
+    s.act(Annotate {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     let target = s.pin().unwrap();
     assert!(!target.exists(z).unwrap());

@@ -1,9 +1,9 @@
 //! One projection per distinct visible target, with per-source attribution.
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
-use worth_query_decl::{BoundedString, ScopeKey, WorthProjection};
-use worth_query_host::SnapshotRead;
+use worth_query_decl::{BoundedString, ScopeKey};
+
 use worth_query_ops::OpsReadExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use super::super::fixture::text;
 use super::program::{
@@ -14,14 +14,13 @@ use super::program::{
 
 const SHARED: ScopeKey = ScopeKey::DEFAULT;
 
-#[derive(WorthProjection)]
-#[worth(of = Node)]
+#[worth_query_decl::view(of = Node)]
 struct Weight {
     weight: i64,
 }
 
-#[derive(Debug, Eq, PartialEq, WorthProjection)]
-#[worth(of = Tag)]
+#[worth_query_decl::view(of = Tag)]
+#[derive(Debug, Eq, PartialEq)]
 struct Name {
     name: BoundedString<16>,
 }
@@ -62,8 +61,9 @@ fn missing_and_hidden_rows_are_absent_from_full_reads_and_keyed_projections() {
 #[test]
 fn fifty_sources_project_their_three_shared_targets_once() {
     let (_home, editor, reader) = graph_home();
-    let (mut sources, targets) = act(&editor, SeedFiftyToThree {});
+    let (sources, targets) = act(&editor, SeedFiftyToThree {});
     let pin = reader.pin().unwrap();
+    let mut sources = sources.to_vec();
     sources.reverse();
     sources.push(sources[0]);
     let batch = pin.neighbors_many::<Link, Label>(&sources, 50).unwrap();

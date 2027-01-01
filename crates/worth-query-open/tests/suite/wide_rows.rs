@@ -2,11 +2,10 @@
 
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, RebacPolicy, ScopeKey, WorthAction, WorthEntity,
-    WorthQuery,
 };
-use worth_query_host::{Acted, ChangeKind, Frame, GrantTarget, Pace, Run, Session, MAIN};
+use worth_query_host::{ChangeKind, Frame, GrantTarget, Pace, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 use super::fixture::{clock, grant, HOME};
@@ -91,8 +90,7 @@ pub struct Wide {
 #[worth(name = "wide.edit", writes(Wide))]
 pub struct Edit {}
 
-#[derive(WorthQuery)]
-#[worth(name = "wide.all", from = Wide, ability = Read, order_by(f00))]
+#[worth_query_decl::listing(name = "wide.all", from = Wide, ability = Read, order_by(f00))]
 pub struct AllWide;
 
 #[worth_query_host::action(
@@ -242,11 +240,7 @@ fn wide(value: i64) -> Wide {
 #[test]
 fn an_edit_of_the_last_field_of_a_wide_row_is_reported_and_folded() {
     let editor = editor();
-    let (row, _) = (editor.act(Run::fresh(
-        ActAnEditOfTheLastFieldOfAWideRowIsReportedAndFolded {},
-    )))
-    .and_then(Acted::executed)
-    .unwrap();
+    let row = (editor.act(ActAnEditOfTheLastFieldOfAWideRowIsReportedAndFolded {})).unwrap();
     let before = editor.pin().unwrap();
     let mut stream = editor.changes().unwrap();
     let mut fold = editor
@@ -255,11 +249,7 @@ fn an_edit_of_the_last_field_of_a_wide_row_is_reported_and_folded() {
         .with_fold(Wide::F70);
     fold.poll().unwrap();
     assert_eq!(fold.folded().unwrap().sum, 1);
-    (editor.act(Run::fresh(
-        ActAnEditOfTheLastFieldOfAWideRowIsReportedAndFolded2 { row },
-    )))
-    .and_then(Acted::executed)
-    .unwrap();
+    (editor.act(ActAnEditOfTheLastFieldOfAWideRowIsReportedAndFolded2 { row })).unwrap();
     let Frame::Delta(changed) = stream.poll().unwrap() else {
         panic!("the edit of the last field is a change");
     };

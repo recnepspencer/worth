@@ -22,18 +22,28 @@ pub use child_cutoff::{
     accept_flight, child_cutoff, covers_answer, replayable_leaf, retain_answer, Cut, Retention,
 };
 mod display;
-pub use display::{can_carry, can_serve, same_question, watch_retry};
+pub(crate) mod plan_digest;
+pub use display::{
+    can_carry, can_serve, refusal_does_not_wedge, same_question, watch_retry, OfferDisposition,
+};
 mod fold;
 pub use fold::{fold_notify, fold_save};
 mod pacer_kernel;
 mod platform_record;
 pub use platform_record::admit_platform_record_write;
+mod refusal_collapse;
+pub(crate) use refusal_collapse::{collapse, Cause};
 mod review;
 pub use review::admit_review;
 mod schedule_claim;
 pub use schedule_claim::{admit_schedule_claim, release_schedule_claim};
+mod batch_basis;
+pub use batch_basis::batch_basis_join;
 mod write_authority;
-pub use write_authority::{admit_record_writer, admit_slot_write, admit_subaction};
+pub use write_authority::{
+    admit_record_writer, admit_slot_write, admit_subaction, binds_actor, covers_attempt,
+    covers_edit,
+};
 
 pub use pacer_kernel::{admit_page, plan_poll, PageAdmission, PollPlan};
 

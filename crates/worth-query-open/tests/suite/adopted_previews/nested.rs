@@ -2,13 +2,13 @@
 //! home held it: beside a preview, in memory alone, or on another branch.
 
 use worth_query_open::MemoBudget;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use super::landing::{causes, CAUSES};
 use super::*;
 
 /// A door that persists the total of the blanks as `pin` shows them.
-type Totals = fn(&Home<Mill>, &PinnedSnapshot<Mill>, &[Id]) -> i64;
+type Totals = fn(&Home<Mill>, &ReadHead<Mill>, &[Id]) -> i64;
 
 /// What a cold home knows of the total on `w`'s main: its causes are whole,
 /// and an edit of blank 1 reruns that blank's area and the total alone.
@@ -158,7 +158,7 @@ fn a_typed_reading_is_saved_whole_whatever_the_budget() {
 /// The sum of the areas of all blanks, none of which publishes its answer.
 fn unpublished<W>(w: &World) -> (i64, Vec<usize>)
 where
-    W: WorthRecipe<Question = Plainly, Output = i64, Refusal = NoRefusal>,
+    W: QuestionSpec<Question = Plainly, Output = i64, Refusal = NoRefusal>,
     Mill: Declares<Producer, W>,
 {
     let sum = Plainly::Sum(w.ids.clone());
@@ -173,7 +173,7 @@ where
 fn saving_on_a_fork_saves_children_that_publish_nothing() {
     fn check<W>(reopened: bool)
     where
-        W: WorthRecipe<Question = Plainly, Output = i64, Refusal = NoRefusal>,
+        W: QuestionSpec<Question = Plainly, Output = i64, Refusal = NoRefusal>,
         Mill: Declares<Producer, W>,
     {
         let mut w = World::new();

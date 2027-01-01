@@ -4,11 +4,11 @@ error[E0599]: no method named `diagnostics` found for reference `&Session<declar
 18 |     let _ = session.diagnostics();
    |                     ^^^^^^^^^^^ method not found in `&Session<declared::Jobs>`
 
-error[E0599]: no method named `diagnostics` found for reference `&PinnedSnapshot<declared::Jobs>` in the current scope
+error[E0599]: no method named `diagnostics` found for reference `&ReadHead<declared::Jobs>` in the current scope
   --> tests/suite/ui/diagnostics_without_home.rs:19:17
    |
 19 |     let _ = pin.diagnostics();
-   |                 ^^^^^^^^^^^ method not found in `&PinnedSnapshot<declared::Jobs>`
+   |                 ^^^^^^^^^^^ method not found in `&ReadHead<declared::Jobs>`
 
 error[E0599]: no method named `diagnostics` found for reference `&WorldRead<'_, declared::Jobs>` in the current scope
   --> tests/suite/ui/diagnostics_without_home.rs:20:21
@@ -22,11 +22,11 @@ error[E0599]: no method named `diagnostics` found for reference `&JobContext<'_,
 21 |     let _ = job.diagnostics();
    |                 ^^^^^^^^^^^ method not found in `&JobContext<'_, declared::Jobs>`
 
-error[E0599]: no method named `diagnostics` found for reference `&Confined<'_, declared::Jobs, declared::Bill>` in the current scope
+error[E0599]: no method named `diagnostics` found for reference `&Reads<'_, declared::Jobs, declared::Bill>` in the current scope
   --> tests/suite/ui/diagnostics_without_home.rs:22:18
    |
 22 |     let _ = memo.diagnostics();
-   |                  ^^^^^^^^^^^ method not found in `&Confined<'_, declared::Jobs, declared::Bill>`
+   |                  ^^^^^^^^^^^ method not found in `&Reads<'_, declared::Jobs, declared::Bill>`
 
 error[E0599]: no method named `diagnostics` found for reference `&ProducerReads<'_, declared::Cost>` in the current scope
   --> tests/suite/ui/diagnostics_without_home.rs:23:19

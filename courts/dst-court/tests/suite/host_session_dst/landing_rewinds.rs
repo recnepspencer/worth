@@ -12,9 +12,7 @@ use super::program::Ledger;
 use super::run_matrix;
 use dst_court::{Matrix, Rng};
 use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Acted, BranchId, CommitId, Error, HistoryStep, Home, Receipt, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{BranchId, CommitId, Error, HistoryStep, Home, Receipt, Session, MAIN};
 use worth_query_open::RamDisk;
 use worth_query_ops::OpsSessionBranchesExt;
 
@@ -71,17 +69,13 @@ fn land(landing: Landing, count: usize) -> Landed {
             set(&named, shared, 20);
             insert(&named, false, 30)
         }
-        Landing::Adoption => {
-            gesture
-                .act(Run::fresh(OfficeEditAndInsert {
-                    row: shared,
-                    set_amount: 20,
-                    insert_amount: 30,
-                }))
-                .and_then(Acted::executed)
-                .expect("gesture edits")
-                .0
-        }
+        Landing::Adoption => gesture
+            .act(OfficeEditAndInsert {
+                row: shared,
+                set_amount: 20,
+                insert_amount: 30,
+            })
+            .expect("gesture edits"),
     };
     // A visible row lands too, so the histories part in both twins.
     insert(&alice, false, 40);
@@ -165,8 +159,7 @@ impl Landed {
         if self.private.len() > 1 {
             let (gone, _) = self.private.pop().expect("a second row");
             self.bob
-                .act(Run::fresh(OfficeDeleteLedger { row: gone }))
-                .and_then(Acted::executed)
+                .act(OfficeDeleteLedger { row: gone })
                 .expect("private delete");
         }
     }

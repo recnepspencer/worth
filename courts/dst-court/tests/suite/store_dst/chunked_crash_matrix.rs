@@ -18,7 +18,7 @@ mod seeded;
 mod world;
 
 use dst_court::Matrix;
-use worth_query_host::{CommitId, Home, SnapshotRead};
+use worth_query_host::{CommitId, Home};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::ReclaimLimits;
 
@@ -366,18 +366,16 @@ fn a_shell_committed_since_the_checkpoint_survives_a_sweep_right_after_power_los
     let home = open(RamMedia::new(&disk));
     let session = home.session(seed.who).expect("a session");
     let row = solid("late", SHELL, 3);
-    let (id, _) = edit(
-        &session,
-        world::InsertSolids {
+    let (id, _) = session
+        .act_ephemeral(world::InsertSolids {
             name: worth_query_decl::BoundedString::new("late").expect("fits"),
             len: SHELL as u32,
             count: 1,
             first_seed: 3,
-        },
-    )
-    .expect("the edit")
-    .pop()
-    .expect("one solid");
+        })
+        .expect("the edit")
+        .pop()
+        .expect("one solid");
     drop(session);
     drop(home);
     disk.crash();

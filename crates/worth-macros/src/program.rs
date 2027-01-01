@@ -49,6 +49,7 @@ impl Kind {
     }
 }
 
+mod expose;
 mod parse;
 mod resources;
 use parse::Program;
@@ -147,12 +148,17 @@ fn members(scope: &Ident, imports: &[Type], span: Span) -> Result<(TokenStream, 
 /// Collect one bucket of `ProgramParts` at `const` time from `ENTRIES`.
 fn collect_bucket(field: &str) -> TokenStream {
     let f = Ident::new(field, Span::call_site());
+    let entries = if field == "policies" {
+        quote!(POLICIES)
+    } else {
+        quote!(ENTRIES)
+    };
     let count = Ident::new(&format!("count_{field}"), Span::call_site());
     let collect = Ident::new(&format!("collect_{field}"), Span::call_site());
     quote! {
         .#f({
-            const N: usize = ::worth_query_decl::__macro::#count(ENTRIES);
-            match &const { ::worth_query_decl::__macro::#collect::<N>(ENTRIES) } {
+            const N: usize = ::worth_query_decl::__macro::#count(#entries);
+            match &const { ::worth_query_decl::__macro::#collect::<N>(#entries) } {
                 ::core::option::Option::Some(items) => items,
                 ::core::option::Option::None => &[],
             }
@@ -195,9 +201,14 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
         floors,
         authorization,
         face_of,
+        exposures,
         span,
     } = parser.parse(input)?;
 
+    let surfaces = exposures
+        .iter()
+        .map(|e| e.emit(&vis, &ident, &declared, !imports.is_empty()))
+        .collect::<Result<Vec<_>>>()?;
     let (places, listed) = declarations(&ident, kind, &declared, span)?;
     let (locations, parts) = members(&ident, &imports, span)?;
 
@@ -209,6 +220,7 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
             #places
             #locations
             #vis struct #ident;
+        #(#surfaces)*
             impl ::worth_query_decl::lowering::ProgramScope for #ident {
                 type Kind = ::worth_query_decl::__macro::ScopeKind<true>;
                 const OWN: ::worth_query_decl::lowering::ProgramParts = #whole::PARTS;
@@ -251,13 +263,22 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
             )
         })
     });
-    let buckets = LISTS.iter().map(|name| collect_bucket(name));
+    let buckets = LISTS.iter().map(|name| {
+        if *name!="actions"{return collect_bucket(name);}
+        quote!{.actions({
+            const DIRECT:usize=::worth_query_decl::__macro::count_actions(ENTRIES);
+            const ITEMS:&[::worth_query_decl::lowering::ActionDecl]=match &const {::worth_query_decl::__macro::collect_actions::<DIRECT>(ENTRIES)} {Some(items)=>items,None=>&[]};
+            const N:usize=DIRECT #(+ <#declared as ::worth_query_decl::__macro::WorthDeclaration>::EDITS.len())*;
+            match &const {::worth_query_decl::lowering::ProgramParts::concat::<_,N>(&[ITEMS,#(<#declared as ::worth_query_decl::__macro::WorthDeclaration>::EDITS,)*])} {Some(items)=>items,None=>&[]}
+        })}
+    });
     let whole = kind == Kind::Whole;
     let included = if whole { imports.as_slice() } else { &[] };
     let scope = quote! {
         #places
         #locations
         #vis struct #ident;
+        #(#surfaces)*
         impl ::worth_query_decl::lowering::ProgramScope for #ident {
             type Kind = ::worth_query_decl::__macro::ScopeKind<#whole>;
             fn register_reductions<V: ::worth_query_decl::lowering::ReductionRegistry>(registry: &mut V) {
@@ -272,6 +293,10 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
                 const ENTRIES: &[::worth_query_decl::__macro::ProgramEntry] = &[
                     #(<#declared as ::worth_query_decl::__macro::WorthDeclaration>::ENTRY,)*
                     #(#floor_entries,)*
+                ];
+                const POLICIES: &[::worth_query_decl::__macro::ProgramEntry] = &[
+                    #(<#declared as ::worth_query_decl::__macro::WorthDeclaration>::ENTRY,
+                      <#declared as ::worth_query_decl::__macro::WorthDeclaration>::REFERENCE_POLICY,)*
                 ];
                 ::worth_query_decl::lowering::ProgramParts::new()
                     #(#buckets)*

@@ -31,7 +31,7 @@ pub struct Pockets;
 pub struct ByPocket;
 
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy};
-use worth_query_host::{PinnedSnapshot, SnapshotRead};
+use worth_query_host::{ReadHead};
 
 #[derive(WorthIndex)]
 #[worth(name = "bank.ordinary", on = Allocation, ordered(pocket))]
@@ -47,7 +47,7 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn cannot_read(pin: &PinnedSnapshot<Bank>, owner: EntityRef<Account>) {
+fn cannot_read(pin: &ReadHead<Bank>, owner: EntityRef<Account>) {
     let _ = pin.reduction::<Ordinary>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(owner,(7,)));
     let _ = pin.reduction::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(owner,(7,)));
 }

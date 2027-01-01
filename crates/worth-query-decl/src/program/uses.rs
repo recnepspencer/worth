@@ -143,11 +143,6 @@ pub(super) fn check_uses(
                 "an action declares the rows it writes: `writes(Entity, ...)`",
             ));
         }
-        for &read_row in action.read_rows() {
-            if !parts.observed.iter().any(|c| c.name() == read_row) {
-                catalog.row(action.name(), read_row)?;
-            }
-        }
         for target in action.written() {
             if emitted.contains(target.row()) {
                 return Err(Error::invalid(
@@ -287,6 +282,7 @@ pub(super) fn check_uses(
         if let crate::invariant::RuleInput::Nonnegative { index, owner } = rule.input()
             && (entity != index.row
                 || index.owner != &owner
+                || !index.co_disclosed()
                 || !index.signed
                 || !parts.reductions.contains(&index)
                 || index.leaf.iter().any(|&pos| {
@@ -339,7 +335,7 @@ fn check_producer(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<(), 
             "it uses a question or fold the program does not list",
         ));
     }
-    if producer.read_set().is_empty() && !asks {
+    if !producer.is_asked() && producer.read_set().is_empty() {
         return Err(Error::invalid(
             producer.name(),
             "declare a field in `reads(Entity::FIELD)`",

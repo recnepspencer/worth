@@ -2,7 +2,6 @@
 
 use super::*;
 use worth_query_decl::WorthAction;
-use worth_query_host::SnapshotRead;
 
 #[derive(WorthEntity)]
 #[worth(name = "ordered.customer")]
@@ -37,8 +36,7 @@ pub struct Bill;
 #[derive(WorthProducer)]
 #[worth(name="ordered.tax", subject = Charge, rank=Order::POSITION,owner=Order::CUSTOMER,output=u64, reads(Charge::TOTAL))]
 pub struct Tax;
-#[derive(WorthQuery)]
-#[worth(name="ordered.charges",from=Charge,public,order_by(total))]
+#[worth_query_decl::listing(name="ordered.charges",from=Charge,public,order_by(total))]
 pub struct Charges;
 #[derive(WorthProducer)]
 #[worth(name = "ordered.itemize", subject = Order, output = u64, emits(Line), rank = Order::POSITION, owner = Order::CUSTOMER)]
@@ -111,20 +109,16 @@ fn authored_reorders_reach_multiple_levels_of_constant_rows() {
             .unwrap();
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (order, _) = s
-        .act(Run::fresh(
-            ActAuthoredReordersReachMultipleLevelsOfConstantRows {},
-        ))
-        .and_then(Acted::executed)
+    let order = s
+        .act(ActAuthoredReordersReachMultipleLevelsOfConstantRows {})
         .unwrap();
     let pin = s.pin().unwrap();
     let child = pin.query(Charges).unwrap().rows()[0].id().unwrap();
     assert_eq!(pin.output::<Tax>(child).unwrap(), Some(7));
-    s.act(Run::fresh(SetOrderPosition {
+    s.act(SetOrderPosition {
         row: order,
         value: 0,
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     assert_eq!(s.pin().unwrap().output::<Tax>(child).unwrap(), Some(0));
 }

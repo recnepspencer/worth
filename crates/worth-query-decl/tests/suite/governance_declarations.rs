@@ -54,16 +54,13 @@ pub struct Retitle {
     pub title: BoundedString<128>,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "review.exchange_rate", question = worth_query_decl::EntityRef<Paper>, output = u64, reproducibility = observational, reads(Paper::TITLE))]
+#[worth_query_decl::question(name = "review.exchange_rate", question = worth_query_decl::EntityRef<Paper>, output = u64, reproducibility = observational,)]
 pub struct ExchangeRate;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "review.sample", output = u64, question = worth_query_decl::EntityRef<Paper>, require_fresh_occurrence, reads(Paper::TITLE))]
+#[worth_query_decl::question(name = "review.sample", output = u64, question = worth_query_decl::EntityRef<Paper>, require_fresh_occurrence,)]
 pub struct Sample;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "review.count", question = worth_query_decl::EntityRef<Paper>, output = u64, reads(Paper::TITLE))]
+#[worth_query_decl::question(name = "review.count", question = worth_query_decl::EntityRef<Paper>, output = u64,)]
 pub struct Count;
 
 #[derive(WorthBranch)]

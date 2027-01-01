@@ -115,14 +115,13 @@ impl Hop {
 
     /// Keep only reached entities whose `field` satisfies `comparison` against `value`.
     #[must_use]
-    fn when<E: WorthEntity, T: HopValue, const I: u16>(
+    fn when<E: WorthEntity, T: HopValue, I>(
         self,
         field: FieldRef<E, T, I>,
         comparison: Comparison,
         value: T,
     ) -> Self {
-        let _ = field;
-        let decl = match E::FIELDS.get(usize::from(I)) {
+        let decl = match E::FIELDS.get(field.index()) {
             Some(decl) => decl,
             None => return self,
         };
@@ -136,7 +135,7 @@ impl Hop {
     }
 
     #[must_use]
-    pub fn when_eq<E: WorthEntity, T: HopValue, const I: u16>(
+    pub fn when_eq<E: WorthEntity, T: HopValue, I>(
         self,
         field: FieldRef<E, T, I>,
         value: T,
@@ -145,7 +144,7 @@ impl Hop {
     }
 
     #[must_use]
-    pub fn when_ne<E: WorthEntity, T: HopValue, const I: u16>(
+    pub fn when_ne<E: WorthEntity, T: HopValue, I>(
         self,
         field: FieldRef<E, T, I>,
         value: T,
@@ -154,7 +153,7 @@ impl Hop {
     }
 
     #[must_use]
-    pub fn when_lt<E: WorthEntity, T: HopValue, const I: u16>(
+    pub fn when_lt<E: WorthEntity, T: HopValue, I>(
         self,
         field: FieldRef<E, T, I>,
         value: T,
@@ -163,7 +162,7 @@ impl Hop {
     }
 
     #[must_use]
-    pub fn when_le<E: WorthEntity, T: HopValue, const I: u16>(
+    pub fn when_le<E: WorthEntity, T: HopValue, I>(
         self,
         field: FieldRef<E, T, I>,
         value: T,
@@ -172,7 +171,7 @@ impl Hop {
     }
 
     #[must_use]
-    pub fn when_gt<E: WorthEntity, T: HopValue, const I: u16>(
+    pub fn when_gt<E: WorthEntity, T: HopValue, I>(
         self,
         field: FieldRef<E, T, I>,
         value: T,
@@ -181,7 +180,7 @@ impl Hop {
     }
 
     #[must_use]
-    pub fn when_ge<E: WorthEntity, T: HopValue, const I: u16>(
+    pub fn when_ge<E: WorthEntity, T: HopValue, I>(
         self,
         field: FieldRef<E, T, I>,
         value: T,
@@ -190,7 +189,7 @@ impl Hop {
     }
 
     #[must_use]
-    pub fn when_starts_with<E: WorthEntity, T: HopValue, const I: u16>(
+    pub fn when_starts_with<E: WorthEntity, T: HopValue, I>(
         self,
         field: FieldRef<E, T, I>,
         prefix: T,

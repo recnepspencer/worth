@@ -144,22 +144,21 @@ fn refill(holder: u64, change: Refill) {
     let s = home.session(who).unwrap();
     let count = if holder == 2 { 3 } else { 2 };
     let members = s
-        .act(Run::fresh(Edit {
+        .act(Edit {
             op: TargetEditOp::SeedMembers { count },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
         .members;
     let before = s.pin().unwrap();
     let old = before.query(Studs).unwrap().rows()[0].id().unwrap();
     let name = before.name_of(old.id()).unwrap().unwrap();
     let biases = vec![1; members.len()];
-    let result = s
-        .act(Run::fresh(Edit {
-            op: TargetEditOp::SetBiases { members, biases },
-        }))
-        .and_then(Acted::executed);
+    let result = s.act(Edit {
+        op: TargetEditOp::SetBiases {
+            members: members.to_vec(),
+            biases,
+        },
+    });
     let after = s.pin().unwrap();
     if change == Refill::Duplicate {
         assert_eq!(result.unwrap_err().spec().code, "REL_DUPLICATE_BIRTH");

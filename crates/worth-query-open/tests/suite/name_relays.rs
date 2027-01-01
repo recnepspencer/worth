@@ -15,13 +15,11 @@ use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthNameRole,
-    WorthNamingScheme, WorthProducer, WorthQuery,
+    WorthNamingScheme, WorthProducer,
 };
-use worth_query_host::{
-    Acted, Draft, EntityName, Error, Home, NameSelection, ResolvedName, Run, SnapshotRead,
-};
+use worth_query_host::{Draft, EntityName, Error, Home, NameSelection, ResolvedName};
 use worth_query_open::{NamePlan, ProducerReads, ProducerStop, RamDisk, RamMedia};
-use worth_query_ops::OpsCommittedExt;
+
 use worth_query_ops::OpsDraftExt;
 use worth_query_ops::{NameInput, NamingBatch};
 
@@ -65,12 +63,10 @@ pub enum Role {
 #[worth(name = "relay.batons", entity = Baton, role = Role)]
 pub struct BatonNames;
 
-#[derive(WorthQuery)]
-#[worth(name = "relay.all_batons", from = Baton, public, order_by(leg))]
+#[worth_query_decl::listing(name = "relay.all_batons", from = Baton, public, order_by(leg))]
 pub struct Batons;
 
-#[derive(WorthQuery)]
-#[worth(name = "relay.all_flags", from = Flag, public, order_by(leg))]
+#[worth_query_decl::listing(name = "relay.all_flags", from = Flag, public, order_by(leg))]
 pub struct Flags;
 
 /// Writes the runner's flag from the line, or from the previous runner's
@@ -225,10 +221,7 @@ fn relay(legs: u64, flagged: bool) -> u64 {
     let home = open(&names, PendingRetire::default());
     let who = principal(&home, "coach", OWNER);
     let s = home.session(who).unwrap();
-    let (line, _) = s
-        .act(Run::fresh(SeedLine { legs }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let line = s.act(SeedLine { legs }).unwrap();
     let pin = s.pin().unwrap();
     let batons: Vec<_> = (pin.query(Batons).unwrap().rows().iter())
         .map(|row| row.id().unwrap().id())
@@ -248,11 +241,13 @@ fn relay(legs: u64, flagged: bool) -> u64 {
     drop(relayed);
 
     let (_, receipt) = s
-        .act(Run::fresh(SetLineDropped {
-            row: line,
-            value: true,
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(SetLineDropped {
+                row: line,
+                value: true,
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap_or_else(|e| panic!("a relay down {legs} legs settles: {e:?}"));
     let pin = s.pin().unwrap();
     for name in names.lock().unwrap().names.iter() {
@@ -294,16 +289,15 @@ fn an_authored_batch_cannot_retire_a_producers_baton() {
     let home = open(&Names::default(), pending.clone());
     let who = principal(&home, "coach", OWNER);
     let s = home.session(who).unwrap();
-    s.act(Run::fresh(ActAnAuthoredBatchCannotRetireAProducersBaton {}))
-        .and_then(Acted::executed)
+    s.act(ActAnAuthoredBatchCannotRetireAProducersBaton {})
         .unwrap();
     let pin = s.pin().unwrap();
     let baton = pin.query(Batons).unwrap().rows()[0].id().unwrap();
     let name = pin.name_of(baton.id()).unwrap().unwrap();
     *pending.0.lock().unwrap() = Some(name);
-    let result = s.act(Run::fresh(RetireBaton {}));
+    let result = s.act(RetireBaton {});
     assert!(
-        matches!(result.map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(inner))
+        matches!(result.map_err(worth_query_host::Error::from).map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(inner))
         if matches!(*inner, worth_relational::Error::UnknownName(id) if id == name.id()))
     );
     assert_eq!(s.pin().unwrap().commit(), pin.commit());

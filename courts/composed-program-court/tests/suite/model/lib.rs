@@ -6,7 +6,7 @@ use worth_query_decl::{
     worth_part, EntityRef, ProducerRefusal, Scope, ScopeRows, Violation, WorthEntity, WorthIndex,
     WorthProducer,
 };
-use worth_query_host::{Error, PinnedSnapshot, SnapshotRead};
+use worth_query_host::{Error, ReadHead};
 use worth_query_open::{PartBuilder, ProducerReads, Unproduced};
 
 #[derive(WorthEntity)]
@@ -79,11 +79,11 @@ pub fn install_model(builder: PartBuilder<ModelPart>) -> PartBuilder<ModelPart> 
 }
 
 pub struct ModelRead {
-    at: PinnedSnapshot<ModelPart>,
+    at: ReadHead<ModelPart>,
 }
 
 impl ModelRead {
-    pub fn new(at: PinnedSnapshot<ModelPart>) -> Self {
+    pub fn new(at: ReadHead<ModelPart>) -> Self {
         Self { at }
     }
 

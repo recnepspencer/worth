@@ -135,6 +135,10 @@ ANSWER_LINE_INPUTS = (
     "crates/worth-query-open/tests/suite/action_approvals/",
     "crates/worth-query-open/tests/suite/approved_case.rs",
     "crates/worth-query-open/tests/suite/approved_case/",
+    "crates/worth-relational/src/view/witnessed.rs",
+    "crates/worth-relational/src/rows/codec/witness.rs",
+    "crates/worth-query-host/src/memo/answers/answer/standing.rs",
+    "crates/worth-query-host/src/query/recording.rs",
     "crates/worth-relational/src/kernel/answer_line.rs",
     "crates/worth-relational/src/readings/answer_line.rs",
     "crates/worth-relational/src/readings/branch.rs",
@@ -341,6 +345,13 @@ SHARED_EVAL_INPUTS = (
     "crates/worth-query-open/tests/suite/shared_inputs.rs",
     "crates/worth-query-open/tests/suite/shared_inputs/",
 )
+NATIVE_WRITE_INPUTS = (
+    "crates/worth-macros/src/edits.rs",
+    "crates/worth-macros/src/fields/authority.rs",
+    "crates/worth-query-decl/src/decl/action.rs",
+    "crates/worth-query-host/src/write/",
+)
+
 PLATFORM_RECORD_INPUTS = (
     "crates/worth-query-decl/src/decl/job.rs",
     "crates/worth-query-host/src/session/supply.rs",
@@ -501,6 +512,15 @@ def load_tool(name: str, relative: str):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+# The external refusal boundary consumes reader-scoped disclosure decisions.
+REFUSAL_COLLAPSE_INPUTS = (
+    "crates/worth-query-runtime/src/error/external.rs",
+    "crates/worth-query-runtime/src/error/spec.rs",
+    "crates/worth-relational/src/commit/emissions/cohort.rs",
+    "crates/worth-http/src/error.rs",
+)
 
 
 def verus_kernel_roots() -> dict[str, str]:
@@ -691,6 +711,8 @@ def drift() -> list[str]:
         if track not in QUINT_PARTS:
             problems.append(f"QUINT_RUNNERS names a runner for `{track}`, which QUINT_PARTS does not split")
     projects = lean_projects()
+    if "SsoSoundness" not in projects:
+        problems.append("missing Lean project for action step-up binding")
     if "merge_candidate" not in projects:
         problems.append("missing Lean project for merge review replay")
     if not projects:
@@ -747,6 +769,17 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
     settlement = touches(changed, SETTLEMENT_INPUTS)
     producer_reads = touches(changed, PRODUCER_READ_INPUTS)
     for project, inputs in (
+        ("SsoSoundness", (
+            "crates/worth-authz/src/reauth/policy.rs",
+            "crates/worth-relational/src/approval.rs",
+            "crates/worth-query-runtime/src/core/cases.rs",
+            "crates/worth-query-host/src/session/approval.rs",
+            "crates/worth-query-host/src/write/action.rs",
+            "crates/worth-query-host/src/write/act.rs",
+            "crates/worth-query-host/src/write/preview.rs",
+            "crates/worth-query-host/src/write/run.rs",
+            "crates/worth-query-open/tests/suite/actions_and_producers.rs",
+        )),
         ("composition/witnessed_settlement", WITNESSED_INPUTS),
         ("live_footprint", ("crates/worth-query-settle/src/schema/entity.rs",)),
         ("relational", ("crates/worth-query-settle/src/schema/spatial.rs",)),
@@ -782,7 +815,16 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
              if every_kernel or touches(changed, read) or ((ranked or split or references) and name == "relational")
              or (policy and name == "authz")
              or (name == "query_settle" and (producer_reads or touches(changed, FOLD_INPUTS)))
-             or (name == "query_host" and touches(changed, PLATFORM_RECORD_INPUTS))]
+             or (name == "query_host" and touches(changed, PLATFORM_RECORD_INPUTS + REFUSAL_COLLAPSE_INPUTS + NATIVE_WRITE_INPUTS))]
+    if "query_host" not in verus and touches(changed, (
+        "crates/worth-query-host/src/write/plan.rs",
+        "crates/worth-query-host/src/write/act.rs",
+        "crates/worth-query-host/src/write/preview.rs",
+        "crates/worth-query-host/src/session/approval.rs",
+        "crates/worth-query-host/src/session/signed.rs",
+        "crates/worth-query-runtime/src/lib.rs",
+    )):
+        verus.append("query_host")
     if "query_host" not in verus and touches(changed, FOLD_INPUTS):
         verus.append("query_host")
     if "relational" not in verus and touches(changed, FOLD_INPUTS):

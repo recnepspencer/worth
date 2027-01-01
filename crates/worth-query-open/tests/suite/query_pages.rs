@@ -2,11 +2,11 @@
 //! cursors, refuse forged, tampered and foreign cursors, and disclose
 //! every page afresh.
 
-use worth_query_host::{Acted, Cursor, CursorRefusal, Error, GrantTarget, Run, SnapshotRead};
+use worth_query_host::{Cursor, CursorRefusal, Error, GrantTarget};
 use worth_query_ops::OpsQueryPageExt;
 
-use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::QueryPlan;
+use worth_query_ops::ReadHeadOpsExt;
 
 use super::fixture::{
     editor_home, entrant, grant, text, CadOp, CadOps, Costly, EditCad, PartsAtX, PartsByName,
@@ -27,7 +27,7 @@ where
 fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
     let (_home, session) = editor_home();
     session
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: [("a", 1, 3), ("b", 1, 1), ("c", 2, 2), ("d", 1, 2)]
                     .into_iter()
@@ -41,8 +41,7 @@ fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
                     })
                     .collect(),
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let first = session.pin().unwrap().query(PartsAtX { x: 1 }).unwrap();
     assert_eq!(
@@ -65,10 +64,7 @@ fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
     let second = session
         .pin()
         .unwrap()
-        .query_with(
-            PartsAtX { x: 1 },
-            worth_query_host::QueryOptions::After(first.next().expect("a second page")),
-        )
+        .query_after(PartsAtX { x: 1 }, first.next().expect("a second page"))
         .unwrap();
     let ys: Vec<i64> = second
         .rows()
@@ -96,7 +92,7 @@ fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
 fn forged_tampered_and_foreign_cursors_are_refused() {
     let (_home, session) = editor_home();
     session
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: ["a", "b", "c"]
                     .into_iter()
@@ -110,8 +106,7 @@ fn forged_tampered_and_foreign_cursors_are_refused() {
                     })
                     .collect(),
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let page = session.pin().unwrap().query(PartsAtX { x: 1 }).unwrap();
     let cursor = page.next().unwrap().clone();
@@ -122,33 +117,34 @@ fn forged_tampered_and_foreign_cursors_are_refused() {
         other => panic!("expected a cursor refusal, got {:?}", other.map(|_| ())),
     };
     assert_eq!(
-        refusal(session.pin().unwrap().query_with(
-            PartsAtX { x: 1 },
-            worth_query_host::QueryOptions::After(&Cursor::from_bytes(tampered))
-        )),
+        refusal(
+            session
+                .pin()
+                .unwrap()
+                .query_after(PartsAtX { x: 1 }, &Cursor::from_bytes(tampered))
+        ),
         CursorRefusal::Forged
-    );
-    assert_eq!(
-        refusal(session.pin().unwrap().query_with(
-            PartsAtX { x: 1 },
-            worth_query_host::QueryOptions::After(&Cursor::from_bytes(vec![1, 2, 3]))
-        )),
-        CursorRefusal::Malformed
-    );
-    assert_eq!(
-        refusal(session.pin().unwrap().query_with(
-            PartsAtX { x: 2 },
-            worth_query_host::QueryOptions::After(&cursor)
-        )),
-        CursorRefusal::Foreign
     );
     assert_eq!(
         refusal(
             session
                 .pin()
                 .unwrap()
-                .query_with(PartsByName, worth_query_host::QueryOptions::After(&cursor))
+                .query_after(PartsAtX { x: 1 }, &Cursor::from_bytes(vec![1, 2, 3]))
         ),
+        CursorRefusal::Malformed
+    );
+    assert_eq!(
+        refusal(
+            session
+                .pin()
+                .unwrap()
+                .query_after(PartsAtX { x: 2 }, &cursor)
+        ),
+        CursorRefusal::Foreign
+    );
+    assert_eq!(
+        refusal(session.pin().unwrap().query_after(PartsByName, &cursor)),
         CursorRefusal::Foreign
     );
 }
@@ -157,7 +153,7 @@ fn forged_tampered_and_foreign_cursors_are_refused() {
 fn revocation_between_pages_applies_to_the_next_page() {
     let (home, editor) = editor_home();
     editor
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: ["a", "b", "c", "d"]
                     .into_iter()
@@ -171,8 +167,7 @@ fn revocation_between_pages_applies_to_the_next_page() {
                     })
                     .collect(),
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     // Rows, and entry to the branch: the public query needs no other
     // right on the branch itself.
@@ -193,10 +188,7 @@ fn revocation_between_pages_applies_to_the_next_page() {
     let second = viewer
         .pin()
         .unwrap()
-        .query_with(
-            PartsByName,
-            worth_query_host::QueryOptions::After(first.next().unwrap()),
-        )
+        .query_after(PartsByName, first.next().unwrap())
         .unwrap();
     assert!(
         second.rows().is_empty(),
@@ -209,7 +201,7 @@ fn revocation_between_pages_applies_to_the_next_page() {
 fn bm25_search_ranks_only_rows_the_reader_may_see() {
     let (home, editor) = editor_home();
     editor
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![
                     CadOp::InsertPart {
@@ -230,8 +222,7 @@ fn bm25_search_ranks_only_rows_the_reader_may_see() {
                     },
                 ],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let hits = editor
         .pin()
@@ -268,7 +259,7 @@ fn bm25_search_ranks_only_rows_the_reader_may_see() {
 fn a_scan_and_a_ranked_search_each_project_three_matches_once() {
     let (_home, editor) = editor_home();
     editor
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: ["a", "b", "c"]
                     .into_iter()
@@ -282,8 +273,7 @@ fn a_scan_and_a_ranked_search_each_project_three_matches_once() {
                     })
                     .collect(),
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let scan = editor.pin().unwrap();
     let page = scan.query(Costly { at_least: 10 }).unwrap();

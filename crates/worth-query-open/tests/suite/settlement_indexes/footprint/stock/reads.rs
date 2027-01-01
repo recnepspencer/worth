@@ -1,7 +1,6 @@
 use super::super::super::linked_spans::HasSpan;
 use super::*;
 use std::sync::OnceLock;
-use worth_query_host::SnapshotRead;
 
 #[derive(WorthProducer)]
 #[worth(name="shop.place", subject = Booking, output=SpatialBox<2>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{MARKER, TRACK}), reads_earlier(Span::LABEL), incoming(HasSpan), outgoing(HasSpan), probes_earlier(Areas))]
@@ -73,28 +72,26 @@ fn read_clean(mode: Read, covered: bool) -> Result<(), Error> {
             .0;
     let who = principal(&home, "designer", EDITOR);
     let s = home.session(who)?;
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops(vec![
-            TimetableOp::InsertTrack {
-                scope: None,
-                calendar: 1,
-                support: 1,
-            },
-            TimetableOp::InsertBookingOnLastTrack {
-                position: 0,
-                start: 0,
-                end: 1,
-                area: area(0.),
-                marker: false,
-            },
-        ])))?
-        .executed()?;
+    let seeded = s.act(Edit::ops(vec![
+        TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 1,
+            support: 1,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 0,
+            start: 0,
+            end: 1,
+            area: area(0.),
+            marker: false,
+        },
+    ]))?;
     let (track, stock) = (seeded.tracks[0], seeded.bookings[0]);
     let pin = s.pin()?;
     let span = pin.probe::<Areas>(area(1.))?[0].id()?;
     ids.set((stock, span)).unwrap();
-    let result = s.act(Run::fresh(Edit::one(booking_op(track, 1, 0, 1, 0.))));
-    result?.executed()?;
+    let result = s.act(Edit::one(booking_op(track, 1, 0, 1, 0.)));
+    result?;
     assert_ne!(s.pin()?.commit(), pin.commit(), "{mode:?}");
     Ok(())
 }
@@ -139,7 +136,7 @@ fn a_new_uncovered_hit_restarts_placement() {
     let who = principal(&home, "designer", EDITOR);
     let s = home.session(who).unwrap();
     let before = s.pin().unwrap().commit();
-    let result = s.act(Run::fresh(Edit::ops(vec![
+    let result = s.act(Edit::ops(vec![
         TimetableOp::InsertTrack {
             scope: None,
             calendar: 1,
@@ -159,8 +156,8 @@ fn a_new_uncovered_hit_restarts_placement() {
             area: area(0.),
             marker: false,
         },
-    ])));
-    let (seeded, _) = result.unwrap().executed().unwrap();
+    ]));
+    let seeded = result.unwrap();
     let reader = seeded.bookings[1];
     let pin = s.pin().unwrap();
     assert_ne!(pin.commit(), before);
@@ -213,8 +210,8 @@ fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), St
     let who = principal(&home, "designer", EDITOR);
     let s = home.session(who).unwrap();
     let rank = if case == Foreign::Higher { 5 } else { 0 };
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let seeded = s
+        .act(Edit::ops(vec![
             TimetableOp::InsertTrack {
                 scope: None,
                 calendar: 1,
@@ -232,8 +229,7 @@ fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), St
                 area: area(0.),
                 marker: false,
             },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (visible, foreign) = (seeded.tracks[0], seeded.bookings[0]);
     let probe = area(7.);
@@ -254,9 +250,7 @@ fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), St
             end: 3,
         },
     };
-    s.act(Run::fresh(Edit::one(twin_op)))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Edit::one(twin_op)).unwrap();
     let before = s.pin().unwrap().commit();
     let mut ops = Vec::new();
     if case == Foreign::SameWave {
@@ -272,10 +266,8 @@ fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), St
         });
     }
     ops.push(booking_row_op(marker(visible, 1, 0.)));
-    let read = s.act(Run::fresh(Edit::ops(ops)));
-    let (seeded, _) = read
-        .and_then(Acted::executed)
-        .map_err(|e| format!("{e:?}"))?;
+    let read = s.act(Edit::ops(ops));
+    let seeded = read.map_err(|e| format!("{e:?}"))?;
     let reader = seeded.bookings[0];
     assert_ne!(s.pin().unwrap().commit(), before);
     let kept = present && case != Foreign::SameWave;

@@ -17,13 +17,11 @@ mod causal;
 mod field_history;
 
 use std::collections::BTreeMap;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
-use worth_query_decl::lowering::{Declares, Entity, FieldRef, ProgramScope, Query, WorthQuery};
+use worth_query_decl::lowering::{Declares, Entity, FieldRef, PageSpec, ProgramScope, Query};
 use worth_query_decl::Timestamp;
-use worth_query_host::{
-    Aggregate, DisclosedEntity, Error, LivePage, Pace, Session, SnapshotRead, TickSpan,
-};
+use worth_query_host::{Aggregate, DisclosedEntity, Error, LivePage, Pace, Session, TickSpan};
 use worth_query_ops::LiveStats;
 
 use super::grouped::{self, By, Groups};
@@ -51,12 +49,12 @@ fn pace(index: usize) -> Pace {
 /// its last frame.
 type Page<P, Q> = (
     LivePage<P, Q>,
-    Vec<DisclosedEntity<<Q as WorthQuery>::From>>,
+    Vec<DisclosedEntity<<Q as PageSpec>::From>>,
     Option<Vec<String>>,
 );
 
 /// A declared query a reader keeps live.
-pub struct Lens<P: ProgramScope, Q: WorthQuery> {
+pub struct Lens<P: ProgramScope, Q: PageSpec> {
     query: fn() -> Q,
     pages: Vec<Page<P, Q>>,
     fold: Option<(LivePage<P, Q>, FieldRef<Q::From, i64>)>,
@@ -112,7 +110,7 @@ fn rendered<E>(rows: &[DisclosedEntity<E>]) -> Vec<String> {
     rows.iter().map(|row| format!("{row:?}")).collect()
 }
 
-impl<P: ProgramScope, Q: WorthQuery> Lens<P, Q>
+impl<P: ProgramScope, Q: PageSpec> Lens<P, Q>
 where
     P: Declares<Query, Q> + Declares<Entity, Q::From>,
 {
@@ -278,11 +276,10 @@ fn hidden_neighbors_and_absent_neighbors_have_the_same_batch() {
     };
     use std::sync::Arc;
     use worth_query_decl::Ability;
-    use worth_query_host::{Acted, GrantTarget, Run, MAIN};
+    use worth_query_host::{GrantTarget, MAIN};
     use worth_query_open::RamDisk;
 
-    #[derive(worth_query_decl::WorthProjection)]
-    #[worth(of = Item)]
+    #[worth_query_decl::view(of = Item)]
     struct Amount {
         amount: i64,
     }
@@ -295,9 +292,8 @@ fn hidden_neighbors_and_absent_neighbors_have_the_same_batch() {
             .expect("the administrator session opens");
         let reader = register(&home, "reader");
         enter(&home, reader, MAIN);
-        let (visible, _) = writer
-            .act(Run::fresh(SeedLinkedItems { hidden }))
-            .and_then(Acted::executed)
+        let visible = writer
+            .act_ephemeral(SeedLinkedItems { hidden })
             .expect("the source and all linked targets commit");
         for (n, id) in visible.iter().enumerate() {
             allow(

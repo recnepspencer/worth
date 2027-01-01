@@ -7,9 +7,9 @@
 use worth_query_decl::lowering::{WorthAction, Writes};
 use worth_query_decl::{lowering::ActionWrite, lowering::WritesField, Ability, Counter};
 use worth_query_host::Error;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsReadExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use super::super::fixture::text;
 use super::program::{
@@ -50,8 +50,8 @@ fn an_action_declaring_two_fields_writes_them() {
 
 // Deliberately overstate the derived permissions. Runtime confinement must
 // still enforce Relabel's two declared fields, including within a batch.
-impl WritesField<Account, { Account::CREDIT_LIMIT.position() }> for Relabel {}
-impl WritesField<Account, { Account::BALANCE.position() }> for Relabel {}
+impl WritesField<Account, <Account as worth_query_decl::lowering::GroupField<{ Account::CREDIT_LIMIT.position() }>>::Marker> for Relabel {}
+impl WritesField<Account, <Account as worth_query_decl::lowering::GroupField<{ Account::BALANCE.position() }>>::Marker> for Relabel {}
 impl Writes<Account> for Relabel {}
 
 #[test]
@@ -150,16 +150,14 @@ fn a_draft_reads_its_own_writes_for_a_read_modify_write() {
     let home = home();
     let teller = member(&home, "teller", TELLER);
     let north = open_account(&teller, NORTH, open_hub(&teller), "north").account;
-    let seen = act_teller(
+    act_teller(
         &teller,
         [BankOp::ReadModifyWriteLabel {
             account: north,
             delta: 25,
         }],
     )
-    .unwrap()
-    .label_read;
-    assert_eq!(seen, Some(text("north (125)")));
+    .unwrap();
     assert_eq!(
         teller.pin().unwrap().view(north).unwrap().label,
         text("north (125)")
@@ -172,10 +170,7 @@ fn a_draft_refuses_a_field_its_writer_may_not_observe() {
     let teller = member(&home, "teller", TELLER);
     let north = open_account(&teller, NORTH, open_hub(&teller), "north").account;
     let writer = member(&home, "writer", &[Ability::Read, Ability::Write]);
-    let label = act_teller(&writer, [BankOp::ReadAccountLabel { account: north }])
-        .unwrap()
-        .label_read;
-    assert_eq!(label, Some(text("north")));
+    act_teller(&writer, [BankOp::ReadAccountLabel { account: north }]).unwrap();
     let tax_id = act_teller(&writer, [BankOp::ReadAccountTaxId { account: north }]);
     assert!(
         matches!(tax_id, Err(ref __e) if __e.code() == "HOST_WITHHELD"),

@@ -1,13 +1,10 @@
-use worth_macros::WorthQuery;
 
-#[derive(WorthQuery)]
-#[worth(
-    name = "desk.books",
+
+#[worth_macros::listing(name = "desk.books",
     from = Book,
     public,
     filter_profile = ExpressionProfile::engineering(),
-    select(Book::PRICE)
-)]
+    select(Book::PRICE))]
 struct Books;
 
 fn main() {}

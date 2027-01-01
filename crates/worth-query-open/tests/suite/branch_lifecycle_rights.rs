@@ -7,8 +7,8 @@
 use crate::suite::fixture::cad;
 use worth_query_decl::{Ability, BranchProtection, Rights};
 use worth_query_host::{
-    Acted, DurabilityPolicy, Error, ForkGrantCeiling, GrantTarget, RefusalKind, Run, RunKey,
-    Session, MAIN,
+    DurabilityPolicy, Error, ForkGrantCeiling, GrantTarget, IdempotencyKey, RefusalKind, Session,
+    MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::{BranchOperation, ProtectionRule};
@@ -20,13 +20,13 @@ use super::fixture::{
 mod expected_deletion;
 
 pub(super) fn insert(session: &Session<Cad>, label: &str) -> Result<(), Error> {
-    let acted = session.act(Run::fresh(InsertPart {
+    let acted = session.act(InsertPart {
         scope: None,
         name: text(label),
         x: 1,
         y: 1,
-    }));
-    acted.and_then(Acted::executed).map(drop)
+    });
+    acted.map(drop).map_err(worth_query_host::Error::from)
 }
 
 #[test]
@@ -122,40 +122,60 @@ fn an_open_reports_a_created_home_only_when_its_media_held_nothing() {
 fn a_write_refusing_with_the_applications_error_lands_nothing() {
     let (home, editor) = editor_home();
     let before = editor.pin().unwrap().commit();
-    let duplicate = editor.act(Run::fresh(FilePart {
-        name: text("duplicate"),
-        reject_duplicate: true,
-    }));
+    let duplicate = editor.execute_checked(
+        &editor
+            .plan(FilePart {
+                name: text("duplicate"),
+                reject_duplicate: true,
+            })
+            .unwrap(),
+        None,
+        |_| Ok::<(), Filing>(()),
+    );
     assert!(matches!(duplicate, Err(Filing::Duplicate)), "{duplicate:?}");
     assert_eq!(editor.pin().unwrap().commit(), before);
 
-    let keyed = RunKey::unbounded([1; 32]).with_request([2; 32]);
-    let once = editor.act(
-        Run::fresh(FilePart {
-            name: text("keyed"),
-            reject_duplicate: true,
-        })
-        .with_request_key(keyed),
+    let keyed = IdempotencyKey::unbounded([1; 32]);
+    let once = editor.execute_checked(
+        &editor
+            .plan(FilePart {
+                name: text("keyed"),
+                reject_duplicate: true,
+            })
+            .unwrap()
+            .keyed(keyed),
+        None,
+        |_| Ok::<(), Filing>(()),
     );
     assert!(matches!(once, Err(Filing::Duplicate)), "{once:?}");
     assert_eq!(editor.pin().unwrap().commit(), before);
-    let retried = editor.act(
-        Run::fresh(FilePart {
-            name: text("keyed"),
-            reject_duplicate: false,
-        })
-        .with_request_key(keyed),
+    let retried = editor.execute_checked(
+        &editor
+            .plan(FilePart {
+                name: text("keyed"),
+                reject_duplicate: false,
+            })
+            .unwrap()
+            .keyed(keyed),
+        None,
+        |_| Ok::<(), Filing>(()),
     );
-    assert!(matches!(retried, Ok(Acted::Executed(..))), "{retried:?}");
+    assert!(retried.is_ok(), "{retried:?}");
 
     let viewer = home
         .session(principal(&home, "viewer", &[Ability::Read]))
         .unwrap();
-    let refused = viewer.act(Run::fresh(FilePart {
-        name: text("by a viewer"),
-        reject_duplicate: false,
-    }));
-    let Err(Filing::Refused(error)) = refused.and_then(|acted| Ok(acted.executed()?)) else {
+    let refused = viewer.execute_checked(
+        &viewer
+            .plan(FilePart {
+                name: text("by a viewer"),
+                reject_duplicate: false,
+            })
+            .unwrap(),
+        None,
+        |_| Ok::<(), Filing>(()),
+    );
+    let Err(Filing::Refused(error)) = refused else {
         panic!("a viewer's write is the front door's refusal");
     };
     assert_eq!(error.kind(), RefusalKind::Authz);

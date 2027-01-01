@@ -58,6 +58,7 @@ every_variant! {
     unsampled: ErrorInner::SpeculativeCut { .. }
         | ErrorInner::RevokedLater(_)
         | ErrorInner::ProducerRefused(_),
+    ErrorInner::BatchItem { .. } => ErrorInner::BatchItem { index: 2, source: Error::from(Spine::NameTaken) },
     ErrorInner::ReachIncomplete { .. } => ErrorInner::ReachIncomplete { reach: "order", limit: worth_relational::TraversalLimit::Rows },
     ErrorInner::UnlawfulSummary { .. } => ErrorInner::UnlawfulSummary { reduction: "stock", law: "identity" },
     ErrorInner::Declaration(_) => ErrorInner::Declaration(Box::new(worth_query_decl::Error::InvalidName { name: String::new() })),
@@ -67,6 +68,7 @@ every_variant! {
     ErrorInner::Authz(_) => ErrorInner::Authz(Box::new(worth_authz::Error::ZeroLimit)),
     ErrorInner::Exec(_) => ErrorInner::Exec(worth_exec::Error::Cancelled),
     ErrorInner::DemandStopped(_) => ErrorInner::DemandStopped(worth_exec::ExecutionStop::Cancelled),
+    ErrorInner::DerivedWrite { .. } => ErrorInner::DerivedWrite { row: "orders.line", field: "amount" },
     ErrorInner::Unsupported { .. } => ErrorInner::Unsupported { item: "i", why: "w" },
     ErrorInner::Undeclared { .. } => ErrorInner::Undeclared { name: "n" },
     ErrorInner::NotFound(_) => ErrorInner::NotFound(SUBJECT),
@@ -78,7 +80,8 @@ every_variant! {
     ErrorInner::ForeignView => ErrorInner::ForeignView,
     ErrorInner::Contended { .. } => ErrorInner::Contended { attempts: 3 },
     ErrorInner::ReleaseUnavailable => ErrorInner::ReleaseUnavailable,
-    ErrorInner::NotExecuted { .. } => ErrorInner::NotExecuted { outcome: "replayed" },
+    ErrorInner::IdempotencyConflict => ErrorInner::IdempotencyConflict,
+    ErrorInner::InFlight => ErrorInner::InFlight,
     ErrorInner::UnknownBookmark => ErrorInner::UnknownBookmark,
     ErrorInner::BranchName { exists: true } => ErrorInner::BranchName { exists: true },
     ErrorInner::BranchName { exists: false } => ErrorInner::BranchName { exists: false },
@@ -116,11 +119,28 @@ every_variant! {
     ErrorInner::UnresolvedConflicts(_) => ErrorInner::UnresolvedConflicts(vec!["#2 field".into()]),
     ErrorInner::AccessDenied { .. } => ErrorInner::AccessDenied { record: "r" },
     ErrorInner::UnconfinedRead => ErrorInner::UnconfinedRead,
+    ErrorInner::UnbornQuestionSubject(_) => ErrorInner::UnbornQuestionSubject(SUBJECT),
     ErrorInner::AnswerClosed(_) => ErrorInner::AnswerClosed(SUBJECT),
     ErrorInner::AnswerRefused(_) => ErrorInner::AnswerRefused(Box::new(
         AnswerRefusal::new("a", &TestReason(true)).unwrap(),
     )),
     ErrorInner::EffectHandler { .. } => ErrorInner::EffectHandler { reason: "r".into() },
+}
+
+#[test]
+fn external_refusals_keep_input_detail_and_hide_undisclosed_evidence() {
+    let input = AnswerRefusal::new("survey", &TestReason(true)).unwrap();
+    let input = error_from_inner(ErrorInner::AnswerRefused(Box::new(input)));
+    assert_eq!(
+        input.external_refusal(),
+        (input.spec(), Some(("survey", "r")))
+    );
+    let hidden = Error::invariant_violation("private.rate", "rate was 120");
+    let withheld = Error::from(worth_query_decl::Error::Withheld { field: "salary" });
+    let absent = Error::not_found_entity(SUBJECT);
+    for refusal in [hidden, withheld, absent, Error::release_unavailable()] {
+        assert_eq!(refusal.external_refusal(), (Error::NOT_AVAILABLE, None));
+    }
 }
 
 #[test]

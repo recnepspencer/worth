@@ -320,13 +320,10 @@ fn losing_only_sensitive_field_access_hides_the_next_range_even_on_a_visible_row
     let mut writer = ana.upload_blob()?;
     writer.push(b"secret")?;
     let ticket = writer.commit()?;
-    let id = ana
-        .act(Run::fresh(super::super::world::AttachRestricted {
-            label: 23,
-            staged_bytes: super::super::world::encode_staged(&ticket)?,
-        }))?
-        .executed()?
-        .0;
+    let id = ana.act(super::super::world::AttachRestricted {
+        label: 23,
+        staged_bytes: super::super::world::encode_staged(&ticket)?,
+    })?;
     let ask = || -> Test<JobId> {
         let quote = Quote {
             sealed: Some(id),

@@ -9,7 +9,7 @@ use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::lowering::{
     IndexListing, ListedOrder, QueryAccess, QueryBound, QuerySource, RawIndexProbe, ValueRange,
 };
-use worth_relational::{IndexQuery, Selector};
+use worth_relational::Selector;
 use worth_value::{KeyRange, RawBytes, Value};
 
 use super::QueryPlan;
@@ -134,31 +134,6 @@ impl RowSource {
                 }
             }
         })
-    }
-
-    /// What decided a page read through this source, over `ranges` of its
-    /// keys. An index of derived values settles after an attempt's writes,
-    /// so an attempt records the rows themselves instead.
-    pub(super) fn read(self, ranges: Option<Vec<KeyRange>>) -> PageRead {
-        match (self, ranges) {
-            (
-                Self::Spatial {
-                    predicate,
-                    derived: false,
-                    ..
-                },
-                _,
-            ) => PageRead::Answered(predicate.aspect(), predicate.into_query()),
-            (
-                Self::Listed {
-                    keys,
-                    derived: false,
-                    ..
-                },
-                Some(ranges),
-            ) => PageRead::Listed(keys.aspect, ranges),
-            _ => PageRead::Table,
-        }
     }
 
     pub(super) fn plan(&self) -> QueryPlan {
@@ -334,14 +309,4 @@ fn crossed(low: &Bound<Value>, high: &Bound<Value>) -> bool {
         }
         _ => false,
     }
-}
-
-/// What of the branch decided a page, for an attempt to record.
-pub(crate) enum PageRead {
-    /// Every row of the entity.
-    Table,
-    /// The rows an ordered index lists in these ranges.
-    Listed(SchemaAspectId, Vec<KeyRange>),
-    /// The rows a spatial index answers.
-    Answered(SchemaAspectId, IndexQuery),
 }

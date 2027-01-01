@@ -2,14 +2,14 @@
 //! a tracked read: the tracer re-runs when a traced name is born, split,
 //! merged, kept by a merge or retired, never for a naming write elsewhere,
 //! and it reads each name exactly as a pinned snapshot does.
-use worth_query_ops::OpsCommittedExt;
+
 mod lookups;
 mod order;
 
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
-use worth_query_host::{EntityName, NameSelection, ResolvedName, SnapshotRead};
+use worth_query_host::{EntityName, NameSelection, ResolvedName};
 use worth_query_open::{ProducerReads, ProducerStop};
 
 #[derive(Clone, Copy)]
@@ -38,12 +38,12 @@ fn digest(resolved: impl IntoIterator<Item = ResolvedName<EntityId>>) -> u64 {
 impl Tracer {
     fn trace<
         C: worth_query_decl::lowering::ReadsNames<StudNames>
-            + worth_query_decl::lowering::ReadsField<Member, { Member::BIAS.position() }>,
+            + worth_query_decl::lowering::ReadsField<Member, <Member as worth_query_decl::lowering::GroupField<{ Member::BIAS.position() }>>::Marker>,
     >(
         &self,
         r: &mut ProducerReads<'_, C>,
         id: EntityRef<Member>,
-    ) -> Result<u64, ProducerStop> {
+    ) -> Result<u64, ProducerStop>{
         // The bias is read only so that editing it runs the tracer.
         r.read_field(id, Member::BIAS)?;
         let plan = self.plan.lock().unwrap().clone();
@@ -209,28 +209,26 @@ fn a_name_held_in_another_frame_reads_like_one_never_born() {
             let tracer = Arc::new(Tracer::default());
             let home = traced(&RamDisk::new(), &tracer);
             let w = setup_in(home, &["a:5=s", "", ""]);
-            let (out, _) =
-                w.s.act(Run::fresh(Build {
+            let out =
+                w.s.act(Build {
                     ops: worth_query_decl::BoundedVec::new(vec![FrameOp::SeedFrame {
                         plans: vec![text("f:3=f")],
                     }])
                     .unwrap(),
-                }))
-                .and_then(Acted::executed)
+                })
                 .unwrap();
             let other = out.members[0];
             tracer.plan(&w, 2, &["f"], Selection::All);
             let before = format!("{:?}", w.edit(&[(2, Edit::Bias(1))]).unwrap_err());
             let runs = tracer.runs();
             // The other frame's lineage moves without running the tracer.
-            w.s.act(Run::fresh(Build {
+            w.s.act(Build {
                 ops: worth_query_decl::BoundedVec::new(vec![FrameOp::SetPlan {
                     member: other,
                     plan: text(hidden),
                 }])
                 .unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
             assert_eq!(tracer.runs(), runs, "{hidden}");
             let after = format!("{:?}", w.edit(&[(2, Edit::Bias(2))]).unwrap_err());

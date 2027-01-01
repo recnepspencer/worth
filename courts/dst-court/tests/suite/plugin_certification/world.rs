@@ -11,10 +11,7 @@ use worth_jobs::{
     PluginManifest, SignedJobLease, WebhookConfig, WebhookMount, WorthWebhookIngress,
 };
 use worth_query_decl::{Ability, EntityId, Rights, Timestamp};
-use worth_query_host::{
-    Grant, GrantTarget, Home, KeyProvider, KmsScope, PinnedSnapshot, Run, SnapshotRead, Standing,
-    MAIN,
-};
+use worth_query_host::{Grant, GrantTarget, Home, KeyProvider, KmsScope, ReadHead, Standing, MAIN};
 use worth_query_open::{LocalKmsProvider, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::HomeWorker;
 use worth_sso::{HybridSigningKey, Identity, IdentityHome, KeyCustody};
@@ -92,19 +89,13 @@ fn binding(scope: &KmsScope) -> worth_value::SecretBinding<'_> {
 
 /// The rows `pinned` shows mirrored: those written, and those a sync
 /// supplied, whether or not its item changed since.
-fn mirrored(pinned: &PinnedSnapshot<Shop>) -> Result<Vec<(u64, u64)>, Unchecked> {
+fn mirrored(pinned: &ReadHead<Shop>) -> Result<Vec<(u64, u64)>, Unchecked> {
     let mut rows = Vec::new();
-    for row in pinned
-        .query_with(Mirrors, worth_query_host::QueryOptions::All)?
-        .into_rows()
-    {
+    for row in pinned.query_all(Mirrors)?.into_rows() {
         let mirror = row.decode()?;
         rows.push((mirror.key, mirror.seq));
     }
-    for row in pinned
-        .query_with(Syncs, worth_query_host::QueryOptions::All)?
-        .into_rows()
-    {
+    for row in pinned.query_all(Syncs)?.into_rows() {
         let synced = match pinned.standing(row.id()?)? {
             Some(Standing::Current { value, .. }) => Some(value),
             Some(Standing::Retired { historical, .. }) => historical,
@@ -229,10 +220,8 @@ impl Shopfront {
         .map(|_| ())
         .expect("a delegation");
         let session = home.session(owner).expect("a session");
-        let booked = session.act(Run::fresh(Book { secret }));
-        booked
-            .and_then(|acted| acted.executed())
-            .expect("the ledger");
+        let booked = session.act(Book { secret });
+        booked.expect("the ledger");
         let kms = LocalKmsProvider::from_master_key(MasterKey::hybrid([9; 32]));
         let lease_scope = KmsScope::new("shop.jobs").expect("a scope");
         let (_, sealed) =
@@ -292,7 +281,7 @@ impl Shopfront {
     }
 
     /// Mirrored rows and ledger entries, as `session` reads them.
-    fn read(session: Result<worth_query_host::PinnedSnapshot<Shop>, String>) -> Vec<u8> {
+    fn read(session: Result<worth_query_host::ReadHead<Shop>, String>) -> Vec<u8> {
         let pinned = match session {
             Ok(pinned) => pinned,
             Err(refused) => return refused.into_bytes(),
@@ -322,19 +311,25 @@ impl Shopfront {
     /// by a job on `authority` (staged when `reviewed`).
     fn ask(&self, seq: u64, authority: JobAuthority, reviewed: bool) -> Result<(), Unchecked> {
         let session = self.home.session(self.owner)?;
-        let stocked = session.act(Run::fresh(Stock { key: JOB_ROW, seq }));
-        let item = stocked?.executed()?.0;
+        let stocked = session.act(Stock { key: JOB_ROW, seq });
+        let item = stocked.map_err(worth_query_host::Error::from)?;
         let (agent, delegated) = match authority {
             JobAuthority::Workload(agent) => (agent, false),
             JobAuthority::Delegated { agent, .. } => (agent, true),
         };
-        let asked = session.act(Run::fresh(Request {
-            item,
-            agent_bytes: agent.to_le_bytes(),
-            delegated,
-            reviewed,
-        }));
-        asked.map_err(unchecked)?.executed()?;
+        let asked = session.execute_checked(
+            &session
+                .plan(Request {
+                    item,
+                    agent_bytes: agent.to_le_bytes(),
+                    delegated,
+                    reviewed,
+                })
+                .map_err(worth_query_host::Error::from)?,
+            None,
+            |_| Ok::<(), worth_jobs::Error>(()),
+        );
+        asked.map_err(unchecked)?;
         Ok(())
     }
 }

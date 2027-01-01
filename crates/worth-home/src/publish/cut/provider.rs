@@ -9,8 +9,7 @@ use crate::{
 use std::cell::Cell;
 use worth_id::BranchId;
 use worth_relational::{
-    DbRoot, DriveEffectsOp, EffectIntent, Error, GatePass, IdempotencyKey, ReportEffectOp,
-    RootDelta,
+    DbRoot, DriveEffectsOp, EffectIntent, EffectKey, Error, GatePass, ReportEffectOp, RootDelta,
 };
 use worth_value::Timestamp;
 
@@ -38,7 +37,7 @@ impl Dispatch<'_> {
     pub fn origin(&self) -> BranchId {
         self.pin.branch
     }
-    pub fn key(&self) -> &IdempotencyKey {
+    pub fn key(&self) -> &EffectKey {
         &self.pin.key
     }
     pub fn attempt(&self) -> ProviderAttempt<'_> {
@@ -84,7 +83,7 @@ impl Probe<'_> {
     pub fn intent(&self) -> &EffectIntent {
         self.intent
     }
-    pub fn key(&self) -> &IdempotencyKey {
+    pub fn key(&self) -> &EffectKey {
         &self.pin.key
     }
     pub fn attempt(&self) -> ProviderAttempt<'_> {

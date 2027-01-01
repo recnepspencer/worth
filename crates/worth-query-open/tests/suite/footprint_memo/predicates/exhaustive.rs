@@ -3,8 +3,8 @@
 use super::shop::Appraising;
 use super::*;
 use worth_query_decl::Answer::{Answered, Declined};
-use worth_query_host::SnapshotRead;
-use worth_query_ops::PinnedSnapshotOpsExt;
+
+use worth_query_ops::ReadHeadOpsExt;
 
 const DOWN: TurnedDown = TurnedDown::Because { code: 1 };
 
@@ -103,7 +103,7 @@ fn third_page_changes_invalidate_resident_and_reopened_answers_but_private_rows_
         assert_eq!(fresh.unwrap(), expected);
         assert_eq!(
             before
-                .query_with(Low { ceiling: 9 }, worth_query_host::QueryOptions::All)
+                .query_all(Low { ceiling: 9 })
                 .unwrap()
                 .into_rows()
                 .len(),
@@ -221,7 +221,7 @@ fn a_preview_drains_the_settled_rows_without_publishing_its_reading() {
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let digits = || Measuring::from(Look::Digits);
     s.preview(
-        worth_query_host::Run::fresh(Edit {
+        Edit {
             ops: worth_query_decl::BoundedVec::new(
                 (1..=5)
                     .map(|height| ShopOp::InsertSolid {
@@ -232,15 +232,9 @@ fn a_preview_drains_the_settled_rows_without_publishing_its_reading() {
                     .collect(),
             )
             .unwrap(),
-        }),
+        },
         |_, preview| {
-            assert_eq!(
-                preview
-                    .query_with(Low { ceiling: 9 }, worth_query_host::QueryOptions::All)?
-                    .into_rows()
-                    .len(),
-                5
-            );
+            assert_eq!(preview.query_all(Low { ceiling: 9 })?.into_rows().len(), 5);
             let through = Look::Through(packed(&digits()));
             assert_eq!(preview.once::<Measure>(through)?, 12345);
             Ok(())
@@ -331,14 +325,9 @@ fn exhaustive_order_matches_authenticated_pages_with_ties_and_hidden_rows() {
     loop {
         paged.extend(page.rows().iter().cloned());
         let Some(next) = page.next() else { break };
-        page = pin
-            .query_with(query(), worth_query_host::QueryOptions::After(next))
-            .unwrap();
+        page = pin.query_after(query(), next).unwrap();
     }
-    let all = pin
-        .query_with(query(), worth_query_host::QueryOptions::All)
-        .unwrap()
-        .into_rows();
+    let all = pin.query_all(query()).unwrap().into_rows();
     assert_eq!(all.len(), 7);
     assert_eq!(paged.len(), all.len());
     for (a, b) in all.iter().zip(paged) {
@@ -368,12 +357,6 @@ fn a_page_projects_only_its_rows_and_an_exhaustive_query_each_candidate_once() {
     assert_eq!(pin.query(query()).unwrap().rows().len(), 2);
     let one_page = pin.rows_projected();
     assert_eq!(one_page, 3, "the page's two rows and the one after them");
-    assert_eq!(
-        pin.query_with(query(), worth_query_host::QueryOptions::All)
-            .unwrap()
-            .into_rows()
-            .len(),
-        400
-    );
+    assert_eq!(pin.query_all(query()).unwrap().into_rows().len(), 400);
     assert_eq!(pin.rows_projected() - one_page, 400);
 }

@@ -1,17 +1,13 @@
 use super::fixtures::*;
 use fund_workbench::*;
 use std::{num::NonZeroU64, sync::Arc};
-use worth_query_decl::{
-    Ability, BranchProtection, EntityId, EntityRef, InlineBytes, Label, Rights, ScopeKey, Timestamp,
-};
-use worth_query_host::{
-    ExecutionBudget, Grant, GrantTarget, Home, HomeId, Run, SnapshotRead, MAIN,
-};
+use worth_query_decl::{BranchProtection, EntityId, EntityRef, InlineBytes, Label, Timestamp};
+use worth_query_host::{ExecutionBudget, Home, HomeId, MAIN};
 use worth_query_open::{
     CursorKey, ExecutionProfile, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk,
     RamMedia,
 };
-use worth_query_ops::{HomeWorker, OpsHome, PinnedSnapshotOpsExt};
+use worth_query_ops::{HomeWorker, OpsHome};
 
 use std::{
     io::{Read, Write},
@@ -46,16 +42,14 @@ pub(super) fn scenario(
     )?;
     let ticket = writer.commit()?;
     let staged_blob = InlineBytes::new(encode_column(&ticket)?.into_vec())?;
-    Ok(s.act(Run::fresh(Calibrate {
+    Ok(s.act(Calibrate {
         book: m.book,
         staged_blob,
         paths,
         buckets,
         horizon: 10,
         seed: 7,
-    }))?
-    .executed()?
-    .0)
+    })?)
 }
 
 fn open_host(
@@ -178,8 +172,10 @@ pub(super) fn drive<T>(
             drop(TcpStream::connect(address));
             result
         });
-        let value = serve(listener)?;
+        let served = serve(listener);
         let output = waiter.join().map_err(|_| "worker wait panicked")??;
+        let value = served
+            .map_err(|error| format!("{error}: {}", String::from_utf8_lossy(&output.stderr)))?;
         Ok((value, output))
     })
 }
@@ -206,7 +202,18 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
     };
     let (row, id) = request_var(&s, scenario, options(agent), VarMode::Intraday)?;
     worker.drain_due()?;
-    let result = external(&server, frames.try_recv()?)?;
+    let ((), result) = drive(frames.try_recv()?, |listener| {
+        // Commit the first completion, then drop the connection before its receipt.
+        let first = receive(&server, listener.try_clone()?)?;
+        let bytes = first.body()?.to_vec();
+        jobs.completions()
+            .family::<ComputeIntradayVarJob>()?
+            .complete(&bytes)?;
+        drop(first);
+        let retry = receive(&server, listener)?;
+        assert_eq!(retry.body()?, bytes);
+        retry.deliver(&server)
+    })?;
     assert!(
         result.status.success(),
         "{}",
@@ -221,28 +228,9 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
         (10, 299, 17)
     );
     close_signed_period(&s, &reviewer, &user(&h, "second", true)?, &m, row)?;
-    let staged = h.govern(|tx| tx.set_principal(b"staged", true))?.0;
-    for (key, target, rights) in [
-        (
-            b"origin".as_slice(),
-            GrantTarget::Branch(MAIN),
-            [Ability::Read, Ability::Enter],
-        ),
-        (
-            b"scope",
-            GrantTarget::Scope(ScopeKey::DEFAULT),
-            [Ability::Read, Ability::Write],
-        ),
-    ] {
-        h.govern(|tx| {
-            tx.grant(&Grant::allow(
-                worth_query_host::grant_named(key),
-                staged,
-                Rights::of(&rights),
-                target,
-            ))
-        })?;
-    }
+    #[worth_query_decl::role(name = "fund.staged", main(Read, Enter), Fund(Read, Write))]
+    struct Staged;
+    let staged = h.enroll("staged", Staged)?;
     let (second, id) = request_var(&s, scenario, options(staged), VarMode::Staged)?;
     OpsHome::new(&h)
         .governance()
@@ -294,29 +282,17 @@ fn split_hedged_lot(s: &User, m: &Market) -> Result<EntityRef<Hedge>> {
         .last()
         .ok_or("missing hedge target")?
         .id()?;
-    let name = pin.named::<LotNames>(lot)?;
-    let hedge = s
-        .act(Run::fresh(BookHedge {
-            op: HedgeOp::Book {
-                buyer: m.desk,
-                desk: m.buyer,
-                target_lot: name,
-            },
-        }))?
-        .executed()?
-        .0
-        .ok_or("booked hedge")?;
-    s.act(Run::fresh(TradeOrder {
-        op: TradeOp::SetAllocation {
-            trade: target,
-            allocation: Allocation::Split {
-                first: 44,
-                second: 45,
-                first_cents: 75,
-            },
-        },
-    }))?
-    .executed()?;
+    let name = pin.follow(lot)?;
+    let hedge = s.act(Hedge::insert(NewHedge {
+        buyer: m.desk,
+        desk: m.buyer,
+        target_lot: name,
+    }))?;
+    s.act(Trade::edit(target).allocation(Allocation::Split {
+        first: 44,
+        second: 45,
+        first_cents: 75,
+    }))?;
     Ok(hedge)
 }
 
@@ -327,7 +303,7 @@ fn close_signed_period(
     m: &Market,
     run: EntityRef<VarRun>,
 ) -> Result {
-    use worth_query_host::{Accepted, Acted, DisplayFrame, RunKey, SnapshotRead};
+    use worth_query_host::{Accepted, DisplayFrame, IdempotencyKey};
     let quote = quote(s, m)?;
     let period = begin_period(s, run, quote, Label::new("December")?)?;
     let hedge = split_hedged_lot(s, m)?;
@@ -342,29 +318,27 @@ fn close_signed_period(
     ));
     assert!(matches!(display.accept(offer)?, Accepted::Shown));
     let head = display.shown().ok_or("no head")?.head();
-    let key = RunKey::unbounded([5; 32]);
-    sign(s, head, key, signoff)?.executed()?;
+    let key = IdempotencyKey::unbounded([5; 32]);
+    sign(s, head, key, signoff)?;
+    let before = s.branch_head()?;
+    sign(s, head, key, signoff)?;
+    assert_eq!(s.branch_head()?, before);
     assert!(matches!(
-        sign(s, head, key, signoff)?,
-        Acted::Replayed { .. }
+        s.execute(
+            &s.plan_reviewed(&s.review_position()?, key, RecordRiskSignoff { signoff })?,
+            None
+        ),
+        Err(worth_query_host::Refused::IdempotencyConflict {})
     ));
-    assert!(matches!(
-        s.act(Run::reviewed(
-            head,
-            key.with_request([9; 32]),
-            RecordRiskSignoff { signoff },
-        ))?,
-        Acted::Conflict
-    ));
-    let plan = s.review_action(CloseAccountingPeriod { period, signoff })?;
+    let plan = s.plan(CloseAccountingPeriod { period, signoff })?;
     assert_eq!(
         plan.deadline(),
         Some(Timestamp::from_unix_micros(9_000_000))
     );
-    first.branches().approve(plan.proposal())?;
+    first.branches().approve(plan.proposal()?)?;
     let one = close_period(s, &plan).err().ok_or("one vote")?;
     assert_eq!(one.spec().code, "AUTHZ_QUORUM_UNMET");
-    second.branches().approve(plan.proposal())?;
+    second.branches().approve(plan.proposal()?)?;
     let failure = close_period(s, &plan).err().ok_or("unexpected close")?;
     assert_eq!(failure.spec().gate_reason, Some("broken_reference"));
     assert_eq!(failure.spec().gate_subject, Some(hedge.id()));
@@ -376,21 +350,15 @@ fn close_signed_period(
         .last()
         .ok_or("missing split lot")?
         .id()?;
-    let pick = pin.named::<LotNames>(replacement)?;
-    s.act(Run::fresh(BookHedge {
-        op: HedgeOp::Retarget {
-            hedge,
-            target_lot: pick,
-        },
-    }))?
-    .executed()?;
-    close_period(s, &plan)?.executed()?;
+    let pick = pin.follow(replacement)?;
+    s.act(Hedge::edit(hedge).target_lot(pick))?;
+    close_period(s, &plan)?;
     assert_eq!(s.pin()?.row(period)?.state, PeriodState::Closed);
     assert!(matches!(
-        s.act(Run::fresh(RenamePeriod {
+        s.act(RenamePeriod {
             period,
             name: Label::new("amended")?,
-        })),
+        }),
         Err(ref err) if err.code() == "REL_FROZEN"
     ));
     Ok(())

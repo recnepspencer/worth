@@ -1,20 +1,7 @@
 use super::*;
 
-struct SetFlag;
-impl ActionCodec<SetFlagAction> for SetFlag {
-    type Output = FlagReceipt;
-    const JSON: Option<JsonAction<SetFlagAction, Self>> = Some(JsonAction::of());
-}
-impl DescribableActionCodec<SetFlagAction> for SetFlag {
-    fn output() -> JsonRecord<FlagReceipt> {
-        JsonRecord::<FlagReceipt>::default()
-            .boolean("applied", |receipt| &receipt.applied)
-            .u32("revision", |receipt| &receipt.revision)
-    }
-}
-
 fn flags(routes: &mut WorthHttpRouter<Bank>, _world: &World) -> Test {
-    routes.conditional_action::<SetFlagAction, SetFlag, Flags, Page>("/flags", |_| Flags)?;
+    routes.action::<SetFlagAction>("/flags")?;
     Ok(())
 }
 
@@ -24,21 +11,8 @@ pub(super) fn bank(world: &World) -> Test<WorthHttpRouter<Bank>> {
     Ok(routes)
 }
 
-struct Wide;
-impl ActionCodec<WideAction> for Wide {
-    type Output = WideReceipt;
-    const JSON: Option<JsonAction<WideAction, Self>> = Some(JsonAction::of());
-}
-impl DescribableActionCodec<WideAction> for Wide {
-    fn output() -> JsonRecord<WideReceipt> {
-        JsonRecord::<WideReceipt>::default()
-            .i64("signed", |value| &value.signed)
-            .u64("unsigned", |value| &value.unsigned)
-    }
-}
-
 pub(super) fn wide(routes: &mut WorthHttpRouter<Bank>, _world: &World) -> Test {
-    routes.action::<WideAction, Wide>("/wide")?;
+    routes.action::<WideAction>("/wide")?;
     Ok(())
 }
 
@@ -48,18 +22,14 @@ fn post_and_get_share_a_path_without_order_or_failed_mount_drift() -> Test {
     let original = bank(&world)?;
     let mut reversed = WorthHttpRouter::new();
     flags(&mut reversed, &world)?;
-    reversed.query::<Flags, Page>("/flags")?;
-    reversed.query::<Owners, Page>("/owners")?;
-    assert!(reversed.action::<Deposit, Json>("/flags").is_err());
-    assert!(reversed.action::<SetFlagAction, SetFlag>("bad").is_err());
+    reversed.query::<Flags>("/flags")?;
+    reversed.query::<Owners>("/owners")?;
+    assert!(reversed.action::<Deposit>("/flags").is_err());
+    assert!(reversed.action::<SetFlagAction>("bad").is_err());
     let original = original.client_contract()?;
     let reversed = reversed.client_contract()?;
     assert_eq!(original.contract_digest(), reversed.contract_digest());
-    for target in [
-        ClientTarget::Python,
-        ClientTarget::TypeScript,
-        ClientTarget::OpenApi,
-    ] {
+    for target in [ClientTarget::TypeScript, ClientTarget::OpenApi] {
         assert_eq!(original.plan(target)?, reversed.plan(target)?);
     }
     let api = original.plan(ClientTarget::OpenApi)?;
@@ -76,16 +46,16 @@ fn post_and_get_share_a_path_without_order_or_failed_mount_drift() -> Test {
         post.pointer("/requestBody/content/application~1json/schema/properties/revision/maximum"),
         Some(&json!(u32::MAX))
     );
-    let outcomes = post
-        .pointer("/responses/200/content/application~1json/schema/oneOf")
-        .ok_or("outcomes")?;
+    let schema = post
+        .pointer("/responses/200/content/application~1json/schema")
+        .ok_or("action schema")?;
     assert_eq!(
-        outcomes.pointer("/0/properties/result/properties/applied/type"),
-        Some(&json!("boolean"))
+        schema.pointer("/properties/result/properties/revision/maximum"),
+        Some(&json!(u32::MAX))
     );
     assert_eq!(
-        outcomes.pointer("/1/properties/route/const"),
-        Some(&json!("/flags"))
+        schema.pointer("/properties/outcome/const"),
+        Some(&json!("Executed"))
     );
     assert!(post
         .pointer("/responses/412/content/application~1problem+json/schema")
@@ -94,22 +64,10 @@ fn post_and_get_share_a_path_without_order_or_failed_mount_drift() -> Test {
 }
 
 #[test]
-fn undeclared_input_and_mismatched_output_cannot_commit() -> Test {
-    struct WrongKey;
-    impl ActionCodec<SetFlagAction> for WrongKey {
-        type Output = FlagReceipt;
-        const JSON: Option<JsonAction<SetFlagAction, Self>> = Some(JsonAction::of());
-    }
-    impl DescribableActionCodec<SetFlagAction> for WrongKey {
-        fn output() -> JsonRecord<FlagReceipt> {
-            JsonRecord::<FlagReceipt>::default()
-                .boolean("wrong", |receipt| &receipt.applied)
-                .u32("revision", |receipt| &receipt.revision)
-        }
-    }
+fn undeclared_input_and_out_of_range_numbers_cannot_commit() -> Test {
     let world = open()?;
-    let mut routes = bank(&world)?;
-    routes.action::<SetFlagAction, WrongKey>("/wrong-key")?;
+    let routes = bank(&world)?;
+
     let server = WorthHttpServer::new(world.home, routes, Auth, HttpLimits::default())?;
     let mut reactor = server.reactor()?;
     let id = reactor.connect(None)?;
@@ -122,7 +80,7 @@ fn undeclared_input_and_mismatched_output_cannot_commit() -> Test {
             r#"{"enabled":true,"revision":1,"extra":0}"#,
             "400",
         ),
-        ("/wrong-key", r#"{"enabled":true,"revision":1}"#, "500"),
+        ("/flags", r#"{"enabled":true,"revision":-1}"#, "400"),
     ] {
         let writer = reactor.connect(None)?;
         let reply = step(&mut reactor, writer, &request("POST", path, "", input))?;
@@ -133,66 +91,28 @@ fn undeclared_input_and_mismatched_output_cannot_commit() -> Test {
 }
 
 #[test]
-fn unsigned_output_alone_blocks_typescript_but_not_python() -> Test {
-    struct Sequence;
-    impl ActionCodec<AdvanceSequence> for Sequence {
-        type Output = SequenceReceipt;
-        const JSON: Option<JsonAction<AdvanceSequence, Self>> = Some(JsonAction::of());
-    }
-    impl DescribableActionCodec<AdvanceSequence> for Sequence {
-        fn output() -> JsonRecord<SequenceReceipt> {
-            JsonRecord::<SequenceReceipt>::default().u64("next", |value| &value.next)
-        }
-    }
-    let mut routes = WorthHttpRouter::<Bank>::new();
-    routes.action::<AdvanceSequence, Sequence>("/advance")?;
-    let dir = Output::new("unsigned-output")?;
-    let contract = routes.client_contract()?;
-    assert!(matches!(
-        contract
-            .plan(ClientTarget::TypeScript)
-            .map(|bundle| bundle.sync_dir(&dir.0)),
-        Err(ClientContractError::LossyNumber {
-            method: "POST",
-            path: "/advance",
-            reason: "next"
-        })
-    ));
-    assert_eq!(fs::read_dir(&dir.0)?.count(), 0);
-    contract.plan(ClientTarget::Python)?;
-    assert!(routes
-        .mount_dev_client_feed(ClientTarget::TypeScript)
-        .is_err());
-    routes.query::<Owners, Page>("/after-refusal")?;
-    Ok(())
-}
-
-#[test]
-fn wide_action_refuses_lossy_plans_before_sync() -> Test {
+fn wide_action_inputs_and_receipts_are_bigints() -> Test {
     let world = open()?;
     let mut routes = bank(&world)?;
     wide(&mut routes, &world)?;
-    let dir = Output::new("wide")?;
+    routes.action::<AdvanceSequence>("/advance")?;
     let contract = routes.client_contract()?;
-    let plan = contract
-        .plan(ClientTarget::TypeScript)
-        .map(|bundle| bundle.sync_dir(&dir.0));
-    assert!(matches!(
-        plan,
-        Err(ClientContractError::LossyNumber {
-            method: "POST",
-            path: "/wide",
-            reason: "signed"
-        })
-    ));
-    assert_eq!(fs::read_dir(&dir.0)?.count(), 0);
-    contract.plan(ClientTarget::Python)?;
+    let bundle = contract.plan(ClientTarget::TypeScript)?;
+    let files = bundle.files();
+    assert!(files
+        .get("routes/post_advance.ts")
+        .ok_or("sequence")?
+        .contains(r#""next": bigint"#));
+    assert!(files
+        .get("routes/post_wide.ts")
+        .ok_or("wide")?
+        .contains(r#""signed": bigint"#));
     contract.plan(ClientTarget::OpenApi)?;
     Ok(())
 }
 
 pub(super) fn extra(routes: &mut WorthHttpRouter<Bank>, path: &'static str) -> Test {
-    routes.action::<SetFlagAction, SetFlag>(path)?;
+    routes.action::<SetFlagAction>(path)?;
     Ok(())
 }
 
@@ -203,10 +123,8 @@ fn changing_one_action_preserves_all_other_module_mtimes() -> Test {
     extra(&mut first, "/other-flag")?;
     let mut next = bank(&world)?;
     extra(&mut next, "/other_flag")?;
-    for (target, ext) in [
-        (ClientTarget::TypeScript, "ts"),
-        (ClientTarget::Python, "py"),
-    ] {
+    {
+        let (target, ext) = (ClientTarget::TypeScript, "ts");
         let dir = Output::new(ext)?;
         let bundle = first.client_contract()?.plan(target)?;
         let initial = bundle.sync_dir(&dir.0)?;

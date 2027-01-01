@@ -5,11 +5,11 @@ use worth_authz::{Grant, GrantTarget};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::lowering::{
     Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, Observed, ProgramScope,
-    ReaderFold, Record, Reduced, ReleasedFold, WorthAction, WorthAnswer, WorthEntity, WorthFold,
+    ReaderFold, Record, ReleasedFold, Whole, WorthAction, WorthAnswer, WorthEntity, WorthFold,
     WorthIndex, WorthObservedChannel, WorthRecord, WorthSettledRow, Writes,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
-use worth_query_host::{Acted, DisclosedEntity, Draft, Error, Pace, ReviewedHead, Shown};
+use worth_query_host::{DisclosedEntity, Draft, Error, Pace, ReviewedHead, Shown};
 use worth_query_runtime::{CommitLogPage, CommitRecord, LiveId, PlatformRecordGrant};
 use worth_relational::{BranchHead, ExpectedSharingToken};
 use worth_value::Timestamp;
@@ -56,7 +56,7 @@ pub trait OpsSessionExt<P: ProgramScope> {
         &self,
         grant: &PlatformRecordGrant<P>,
         supply: U,
-    ) -> Result<Acted<U::Output>, U::Refusal>
+    ) -> Result<(U::Output, worth_home::Receipt), U::Refusal>
     where
         P: WorthProgram;
 
@@ -107,7 +107,7 @@ pub trait OpsSessionExt<P: ProgramScope> {
     fn live_fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<LiveFold<Reduced<F::Summary>>, Error>
+    ) -> Result<LiveFold<Whole<F::Summary>>, Error>
     where
         P: Declares<Fold, F>;
 
@@ -130,7 +130,7 @@ pub trait OpsSessionExt<P: ProgramScope> {
     fn follows(&self, moves: &worth_signal::DeliveryCursor<BranchId>) -> bool;
     fn commit_log(&self, after: Option<CommitId>, limit: usize) -> Result<CommitLogPage, Error>;
     fn commit_info(&self, commit: CommitId) -> Result<Option<CommitRecord>, Error>;
-    fn live_impact<E: WorthEntity, T: FieldType, const I: u16>(
+    fn live_impact<E: WorthEntity, T: FieldType, I>(
         &self,
         field: FieldRef<E, T, I>,
     ) -> Result<Vec<LiveId>, Error>

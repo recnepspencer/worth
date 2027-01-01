@@ -10,8 +10,8 @@ use worth_authz::{Ability, FreshAuthDecision, FreshAuthProof, IntentDigest, Righ
 use worth_home::ReleaseFence;
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
-    Action, Declares, Entity, FieldRef, FieldType, Latest, ProgramScope, Reads, SecretSlot,
-    WorthAction, WorthEntity, WritableField, WritesField,
+    Action, Declares, Entity, FieldRef, FieldType, Latest, ProgramScope, SecretSlot, WorthAction,
+    WorthEntity, WritableField, WritesField,
 };
 use worth_query_decl::{EntityRef, WorthEmptyAction};
 use worth_relational::{FreshAuthSpend, ReadView, RevealAuthorization, RevealRequest, StepUp};
@@ -20,11 +20,11 @@ use worth_value::{KeyProvider, KeyVersion, KmsScope, RevealedSecret, Timestamp};
 use super::Session;
 
 use crate::write::{secret_binding, Repeat};
-use crate::{Acted, Error};
+use crate::Error;
 
 /// The intent a step-up proof must be issued for to reveal `field` of
 /// `id`.
-pub fn reveal_intent<E: WorthEntity, F: FieldType, const I: u16>(
+pub fn reveal_intent<E: WorthEntity, F: FieldType, I>(
     id: EntityRef<E>,
     field: FieldRef<E, F, I>,
 ) -> IntentDigest {
@@ -43,31 +43,40 @@ struct Cell {
 impl<P: ProgramScope> Session<P> {
     /// Seals `value` (`Some`) or rotates (`None`) secret `field` of `id` under
     /// zero-field action `A` without exposing a `Draft` closure. Returns
-    /// `Ok(Acted<bool>)` (`true` when sealed or rotated, `false` on no-op rotation).
+    /// `Ok(bool)` (`true` when sealed or rotated, `false` on no-op rotation).
     #[inline]
-    pub fn write_secret<A, E, S, const I: u16>(
+    pub fn write_secret<A, E, S, I>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,
         value: Option<&S::Plain>,
         rotate_to: Option<KeyVersion>,
         custody: (&dyn KeyProvider, &KmsScope),
-    ) -> Result<Acted<bool>, Error>
+    ) -> Result<bool, Error>
     where
         P: Declares<Entity, E> + Declares<Action, A>,
-        A: WorthAction<Basis = Latest> + WorthEmptyAction + WritesField<E, I> + Reads<E>,
+        A: WorthAction<Basis = Latest> + WorthEmptyAction + WritesField<E, I>,
         E: WorthEntity + WritableField<I, A>,
         S: SecretSlot,
     {
         let branch = self.current_branch()?;
         let resources = self.resources_ref()?;
-        crate::write::act::<P, A, bool, Acted<bool>, Error>(
+        crate::write::act::<P, A, bool, (bool, Option<worth_home::Receipt>), Error>(
             &self.inner.core,
             resources,
             (branch, self.inner.actor),
             (id.id(), None, None),
             None,
+            worth_query_runtime::plan_intent(
+                self.program().name(),
+                A::ACTION,
+                id.id(),
+                &[],
+                None,
+                None,
+            ),
             Repeat::Fresh,
+            None,
             &mut |draft| match (value, rotate_to) {
                 (Some(plain), _) => {
                     draft.seal(id, field, plain, custody)?;
@@ -84,6 +93,7 @@ impl<P: ProgramScope> Session<P> {
             },
             None,
         )
+        .map(|(made, _)| made)
     }
 
     /// Reveals secret `field` of `id` as its declared plaintext type, with
@@ -91,7 +101,7 @@ impl<P: ProgramScope> Session<P> {
     /// may not see, a field it may not reveal and a missing or spent proof
     /// refuse alike.
     #[inline]
-    pub fn reveal<E: WorthEntity, S: SecretSlot, const I: u16>(
+    pub fn reveal<E: WorthEntity, S: SecretSlot, I>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,
@@ -107,7 +117,7 @@ impl<P: ProgramScope> Session<P> {
 }
 
 impl super::SessionCore {
-    fn reveal<E: WorthEntity, S: worth_query_decl::lowering::SecretSlot, const I: u16>(
+    fn reveal<E: WorthEntity, S: worth_query_decl::lowering::SecretSlot, I>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,

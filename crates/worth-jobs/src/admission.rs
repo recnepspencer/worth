@@ -7,16 +7,15 @@
 //! entry and its subject's cursor.
 use worth_query_decl::lowering::{Action, Declares, Effect, WorthAction, Writes};
 use worth_query_decl::PurposeId;
-use worth_query_host::{BranchId, Draft, GrantTarget, InstalledAction, RefusalKind, Run};
+use worth_query_host::{BranchId, Draft, GrantTarget, InstalledAction, RefusalKind};
 use worth_query_ops::{
-    DriverOutcome, HomeWorkerBuilder, IdempotencyKey, OpsDraftExt, OpsHome, ReconcileOutcome,
+    DriverOutcome, EffectKey, HomeWorkerBuilder, OpsDraftExt, OpsHome, ReconcileOutcome,
 };
 use worth_value::{decode_admitted, DecodeBudget};
 
 use crate::inbox::{
     cursor_key, decode_entity, Correlation, ExternalCursor, InboxKey, InboxStatus, RejectReason,
-    WebhookAdmitOutput, WebhookDelivery, WebhookInbox, WebhookReply, OP_APPEND,
-    OP_RECORD_QUARANTINED, OP_REJECT,
+    WebhookDelivery, WebhookInbox, WebhookReply, OP_APPEND, OP_RECORD_QUARANTINED, OP_REJECT,
 };
 use crate::ingress::{Mount, WebhookMount, EVENT_DEPTH, EVENT_ITEMS};
 use crate::outbound::outbound_event;
@@ -29,7 +28,7 @@ use crate::{AppendWebhook, Error};
 pub fn admit_direct<H>(
     d: &mut Draft<'_, H::Program, H::Admit>,
     delivery: WebhookDelivery,
-) -> Result<WebhookAdmitOutput, Error>
+) -> Result<InboxKey, Error>
 where
     H: WorthWebhook,
     H::Program: WebhookProgram,
@@ -50,7 +49,7 @@ where
         return Err(Error::Corrupt);
     }
     if !inbox.is_accepted() {
-        return Ok(WebhookAdmitOutput((inbox.status()?, None)));
+        return Ok(key);
     }
     let max_body = usize::try_from(delivery.max_body_bytes).map_err(|_| Error::Corrupt)?;
     let budget = DecodeBudget::new(max_body, EVENT_DEPTH, EVENT_ITEMS);
@@ -74,14 +73,14 @@ where
     let seen = d
         .record::<ExternalCursor>(&reads.cursor_at)?
         .map(|c| c.last_seq());
-    let landed = match seen.filter(|&seen| reads.seq <= seen) {
+    match seen.filter(|&seen| reads.seq <= seen) {
         Some(seen) => supersede(d, inbox, seen)?,
         None => {
             H::admit(d, &event)?;
             book(d, inbox, (&reads, reply), None)?
         }
     };
-    Ok(WebhookAdmitOutput(landed))
+    Ok(key)
 }
 
 impl<P, H, V> WebhookMount<P, H, V>
@@ -220,11 +219,21 @@ where
             .session(self.integration)?
             .with_purpose(Some(H::PURPOSE));
         let delivery = WebhookDelivery::direct(key, self.provider, self.max_body, reply)?;
-        let acted = <<H::Admit as WorthAction>::Basis as crate::basis::AdmissionBasis<
+        let made = <<H::Admit as WorthAction>::Basis as crate::basis::AdmissionBasis<
             P,
             H::Admit,
         >>::direct(&session, H::action(delivery))?;
-        Ok(acted.executed()?.0 .0)
+        self.landed(made)
+    }
+
+    pub(crate) fn landed(&self, key: InboxKey) -> Result<Landed, Error> {
+        let status = self.entry(key)?.status()?;
+        let seen = if let InboxStatus::Superseded { seen_seq } = status {
+            Some(seen_seq)
+        } else {
+            None
+        };
+        Ok((status, seen))
     }
 
     /// What an admission commit of the delivery under `key` reads.
@@ -326,14 +335,20 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
     /// is still owed; answers where it stands.
     fn reject(&self, key: InboxKey, reason: RejectReason) -> Result<InboxStatus, Error> {
         let session = self.home.session(self.ingress)?;
-        let acted = session.act(Run::fresh(AppendWebhook::reject(key, reason)?))?;
-        Ok(acted.executed()?.0 .0)
+        session.execute_checked(
+            &session
+                .plan(AppendWebhook::reject(key, reason)?)
+                .map_err(worth_query_host::Error::from)?,
+            None,
+            |_| Ok::<(), Error>(()),
+        )?;
+        self.entry(key)?.status()
     }
 
     /// Whether `correlation` names an outbound webhook this home sent: its
     /// event id must be the one the effect's own idempotency key gives, so
     /// a reply cannot name an effect by id alone.
-    fn answers(&self, correlation: Correlation) -> Result<Option<IdempotencyKey>, Error> {
+    fn answers(&self, correlation: Correlation) -> Result<Option<EffectKey>, Error> {
         match OpsHome::new(&self.home).effect(correlation.effect) {
             Ok(record) => {
                 let key = record.intent().key(self.home.home_id());
@@ -348,21 +363,21 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
 
     /// Reports the correlated outbound effect confirmed immediately after
     /// the reply's admission commit; propagates errors so recovery retries.
-    fn confirm_effect(&self, effect: u64, key: &IdempotencyKey) -> Result<(), Error> {
+    fn confirm_effect(&self, effect: u64, key: &EffectKey) -> Result<(), Error> {
         OpsHome::new(&self.home).confirm_effect(effect, key)?;
         Ok(())
     }
 }
 
 impl<P: WebhookProgram> InstalledAction<P> for AppendWebhook {
-    type Output = Landed;
+    type Made = Option<InboxKey>;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, P, Self>,
         input: Self,
         _: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let key_bytes: [u8; 32] = input
             .key
             .as_bytes()
@@ -372,7 +387,7 @@ impl<P: WebhookProgram> InstalledAction<P> for AppendWebhook {
         match input.kind {
             OP_APPEND => {
                 if d.record::<WebhookInbox>(&input.key)?.is_some() {
-                    return Ok((InboxStatus::Deduplicated, None));
+                    return Ok(None);
                 }
                 let provider = input.provider.ok_or(Error::Corrupt)?;
                 let body = input.body.ok_or(Error::Corrupt)?;
@@ -384,7 +399,7 @@ impl<P: WebhookProgram> InstalledAction<P> for AppendWebhook {
                 )?)?;
                 let payload = crate::webhook::encode_inbox_delivery(key_bytes)?;
                 d.send_declared_effect(input.destination, input.operation, payload)?;
-                Ok((InboxStatus::Accepted, None))
+                Ok(Some(key))
             }
             OP_REJECT => {
                 let reason = RejectReason::from_code(input.reason).ok_or(Error::Corrupt)?;
@@ -395,7 +410,7 @@ impl<P: WebhookProgram> InstalledAction<P> for AppendWebhook {
                     inbox.reject(reason);
                     d.put_record(inbox.clone())?;
                 }
-                Ok((inbox.status()?, None))
+                Ok(Some(key))
             }
             OP_RECORD_QUARANTINED => {
                 let cursor_inline = input.cursor.ok_or(Error::Corrupt)?;
@@ -436,7 +451,8 @@ impl<P: WebhookProgram> InstalledAction<P> for AppendWebhook {
                     }
                     Opened::Stale(inbox, seen) => supersede(d, inbox, seen),
                     Opened::Settled(status) => Ok((status, None)),
-                }
+                }?;
+                Ok(Some(key))
             }
             _ => Err(Error::Corrupt),
         }

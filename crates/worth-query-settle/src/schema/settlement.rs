@@ -1,5 +1,5 @@
 //! The scope a producer's callback runs in. A producer's inputs are what it
-//! read through the `Confined` or
+//! read through the `Reads` or
 //! [`ProducerReads`](crate::ProducerReads) it was handed: a snapshot it
 //! captured is an input nothing tracked, so its answer would outlive a
 //! change to it. While a callback runs, every read of a home's snapshots

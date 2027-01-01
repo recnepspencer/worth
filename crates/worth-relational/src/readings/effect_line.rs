@@ -10,6 +10,19 @@ use worth_authz::{Ability, Audience, Authorizer, Rights};
 use worth_id::{CommitId, EntityId, ScopeKey};
 use worth_value::Timestamp;
 
+fn binding(subject: EntityId, digest: [u8; 32]) -> (u128, u128, u128) {
+    let (first, last) = digest.split_at(16);
+    let mut low = [0; 16];
+    let mut high = [0; 16];
+    low.copy_from_slice(first);
+    high.copy_from_slice(last);
+    (
+        u128::from_le_bytes(subject.to_le_bytes()),
+        u128::from_le_bytes(low),
+        u128::from_le_bytes(high),
+    )
+}
+
 impl EffectQuestion {
     fn closed(&self) -> Error {
         Error::EffectClosed {
@@ -30,7 +43,9 @@ impl EffectQuestion {
             candidate,
             authority,
             true,
-            self.transport_until.is_some_and(|until| at < until),
+            self.transport_until.is_some_and(|until| {
+                crate::job_admission::job_timely(at.unix_micros(), until.unix_micros())
+            }),
         );
         match decision {
             crate::JobDecision::Open => Ok(()),
@@ -80,6 +95,8 @@ impl EffectQuestion {
 // v2-guard: plain-data
 #[derive(Clone)]
 pub struct EffectEvidence {
+    pub subject: EntityId,
+    pub digest: [u8; 32],
     pub line: AnswerLine,
     pub below: Vec<Arc<crate::RecordedReads>>,
     pub witnesses: Vec<(EntityId, ScopeKey, Rights)>,
@@ -120,9 +137,17 @@ impl Tx {
         evidence: Option<EffectEvidence>,
         at: Timestamp,
     ) -> Result<EffectFence, Error> {
-        question.require(evidence.is_some(), true, true, at)?;
+        let origin = self.base.reference(question.origin)?;
+        let bound = evidence.as_ref().is_some_and(|held| {
+            crate::job_admission::job_binding(
+                binding(question.subject, question.digest),
+                binding(held.subject, held.digest),
+                origin.is_speculative(),
+            )
+        });
+        question.require(bound, true, true, at)?;
         let evidence = evidence.ok_or_else(|| question.closed())?;
-        let head = self.base.reference(question.origin)?.head;
+        let head = origin.head;
         let held = HeldQuestion {
             question,
             head,
@@ -158,7 +183,8 @@ impl HeldQuestion {
     ) -> Result<(), Error> {
         let q = &self.question;
         let line = &self.evidence.line;
-        let origin = base.reference(q.origin)?.head == self.head
+        let origin = !next.reference(q.origin)?.is_speculative()
+            && base.reference(q.origin)?.head == self.head
             && line.deadline().is_none_or(|until| at < until);
         let views = q.views(schema, next, at)?;
         let authorized = q.authorized(&views, at)?;

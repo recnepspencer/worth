@@ -1,16 +1,12 @@
 //! A reviewed action can publish once at its exact basis. After that,
 //! only current authority and the keyed request decide a replay.
 
-use worth_query_ops::OpsCommittedExt;
 use worth_query_ops::OpsSessionExt;
 mod recovery;
 
 use crate::suite::fixture::cad;
 use worth_query_decl::Ability;
-use worth_query_host::{
-    Acted, Error, GrantTarget, HomeId, ReviewedHead, Run, RunKey, Session, SnapshotRead, Stamp,
-    MAIN,
-};
+use worth_query_host::{GrantTarget, HomeId, IdempotencyKey, ReviewedHead, Session, Stamp, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 
 use super::effects_and_schedules::{
@@ -21,26 +17,35 @@ use super::fixture::{
     ApplyBatch, Cad, CadHooks, CadOp, CadOps, EditCad, Invoice, EDITOR, VIEWER,
 };
 
-fn key() -> RunKey {
-    RunKey::unbounded([17; 32]).with_request([29; 32])
+fn key() -> IdempotencyKey {
+    IdempotencyKey::unbounded([17; 32])
 }
 
-fn keyed() -> Option<worth_query_host::RunKey> {
-    Some(RunKey::unbounded([17; 32]).with_request([29; 32]))
+fn keyed() -> Option<worth_query_host::IdempotencyKey> {
+    Some(IdempotencyKey::unbounded([17; 32]))
 }
 
-fn replay(session: &Session<Cad>, basis: &ReviewedHead, original: Stamp) {
-    let retried = session.act(worth_query_host::Run::reviewed(
-        basis,
-        key(),
-        ApplyBatch {
-            insert_name: Some(text("reviewed")),
-            insert_x: Some(1),
-            ..ApplyBatch::empty()
-        },
-    ));
+fn replay(
+    session: &Session<Cad>,
+    basis: &ReviewedHead,
+    original: worth_query_decl::EntityRef<super::fixture::Part>,
+) {
+    let retried = session.execute(
+        &session
+            .plan_reviewed(
+                basis,
+                key(),
+                ApplyBatch {
+                    insert_name: Some(text("reviewed")),
+                    insert_x: Some(1),
+                    ..ApplyBatch::empty()
+                },
+            )
+            .unwrap(),
+        None,
+    );
     assert!(
-        matches!(retried, Ok(Acted::Replayed { stamp, .. }) if stamp == original),
+        matches!(retried, Ok(Some(id)) if id == original),
         "{retried:?}"
     );
 }
@@ -62,40 +67,49 @@ fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
             let token = shown.review_token().unwrap();
             let basis = *shown.head();
             let (row, committed) = session
-                .act(worth_query_host::Run::reviewed(
-                    &basis,
-                    key(),
-                    ApplyBatch {
-                        insert_name: Some(text("reviewed")),
-                        insert_x: Some(1),
-                        ..ApplyBatch::empty()
-                    },
-                ))
-                .and_then(Acted::executed)
+                .observe_publication(|session| {
+                    session.execute(
+                        &session
+                            .plan_reviewed(
+                                &basis,
+                                key(),
+                                ApplyBatch {
+                                    insert_name: Some(text("reviewed")),
+                                    insert_x: Some(1),
+                                    ..ApplyBatch::empty()
+                                },
+                            )
+                            .unwrap(),
+                        None,
+                    )
+                })
+                .map(|(made, receipt)| (made, receipt.unwrap()))
                 .unwrap();
             let row = row.unwrap();
             let original = committed.stamp();
             assert_ne!(original, Stamp::ZERO);
             assert_eq!(original.epoch().get(), opened.epoch);
             assert_eq!(original.seq().get(), committed.lsn());
-            replay(&session, &basis, original);
+            replay(&session, &basis, row);
             session
                 .history()
                 .undo(&session.branch_head().unwrap())
                 .unwrap();
             assert!(!session.pin().unwrap().exists(row).unwrap());
-            replay(&session, &basis, original);
+            replay(&session, &basis, row);
             let (divergent, later) = session
-                .act(Run::fresh(crate::suite::fixture::InsertPart {
-                    scope: None,
-                    name: crate::suite::fixture::text("different"),
-                    x: 3,
-                    y: 4,
-                }))
-                .and_then(Acted::executed)
+                .observe_publication(|session| {
+                    session.act(crate::suite::fixture::InsertPart {
+                        scope: None,
+                        name: crate::suite::fixture::text("different"),
+                        x: 3,
+                        y: 4,
+                    })
+                })
+                .map(|(made, receipt)| (made, receipt.unwrap()))
                 .unwrap();
             assert!(later.stamp() > original);
-            replay(&session, &basis, original);
+            replay(&session, &basis, row);
             if checkpoint {
                 worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
             }
@@ -112,7 +126,7 @@ fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
         assert!(opened.epoch > original.epoch().get());
         let session = home.session(who).unwrap();
         let basis = session.decode_reviewed_head(&token).unwrap();
-        replay(&session, &basis, original);
+        replay(&session, &basis, row);
         let view = session.pin().unwrap();
         assert!(!view.exists(row).unwrap());
         assert!(view.exists(divergent).unwrap());
@@ -124,46 +138,48 @@ fn an_empty_fresh_action_has_no_publication_stamp_but_a_keyed_receipt_does() {
     let (_home, session) = editor_home();
     let basis = *session.durable_shown().unwrap().head();
     let fresh = session
-        .act(Run::fresh(EditCad {
-            batch: CadOps::default(),
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(EditCad {
+                batch: CadOps::default(),
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap()
         .1;
     assert_eq!(fresh.stamp(), Stamp::ZERO);
     let receipt = session
-        .act(worth_query_host::Run::reviewed(
-            &basis,
-            key(),
-            ApplyBatch::empty(),
-        ))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.execute(
+                &session
+                    .plan_reviewed(&basis, key(), ApplyBatch::empty())
+                    .unwrap(),
+                None,
+            )
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap()
         .1;
     assert!(receipt.commit().is_none());
     assert_ne!(receipt.stamp(), Stamp::ZERO);
-    let replayed = session.act(worth_query_host::Run::reviewed(
-        &basis,
-        key(),
-        ApplyBatch::empty(),
-    ));
-    assert!(
-        matches!(replayed, Ok(Acted::Replayed { stamp, .. }) if stamp == receipt.stamp()),
-        "{replayed:?}"
+    let replayed = session.execute(
+        &session
+            .plan_reviewed(&basis, key(), ApplyBatch::empty())
+            .unwrap(),
+        None,
     );
+    assert!(matches!(replayed, Ok(None)), "{replayed:?}");
 }
 
 #[test]
 fn returning_to_the_same_commit_cannot_revive_a_review_or_consume_its_key() {
     let (_home, session) = editor_home();
-    let (row, _) = session
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let row = session
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("review"),
             x: 1,
             y: 2,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let basis = *session.durable_shown().unwrap().head();
     session
@@ -180,28 +196,37 @@ fn returning_to_the_same_commit_cannot_revive_a_review_or_consume_its_key() {
         now.position().movement_generation(),
         basis.position().movement_generation()
     );
-    let stale = session.act(worth_query_host::Run::reviewed(
-        &basis,
-        key(),
-        ApplyBatch {
-            panic_if_ran: true,
-            ..ApplyBatch::empty()
-        },
-    ));
+    let stale = session.execute(
+        &session
+            .plan_reviewed(
+                &basis,
+                key(),
+                ApplyBatch {
+                    panic_if_ran: true,
+                    ..ApplyBatch::empty()
+                },
+            )
+            .unwrap(),
+        None,
+    );
     assert!(matches!(stale, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"));
     assert_eq!(session.branch_head().unwrap(), *now.position());
     assert_eq!(session.pin().unwrap().view(row).unwrap().y, 2);
     session
-        .act(worth_query_host::Run::reviewed(
-            &now,
-            key(),
-            ApplyBatch {
-                set_part: Some(row),
-                set_y: Some(4),
-                ..ApplyBatch::empty()
-            },
-        ))
-        .and_then(Acted::executed)
+        .execute(
+            &session
+                .plan_reviewed(
+                    &now,
+                    key(),
+                    ApplyBatch {
+                        set_part: Some(row),
+                        set_y: Some(4),
+                        ..ApplyBatch::empty()
+                    },
+                )
+                .unwrap(),
+            None,
+        )
         .unwrap();
     assert_eq!(session.pin().unwrap().view(row).unwrap().y, 4);
 }
@@ -215,41 +240,40 @@ fn a_move_after_review_refuses_even_a_disjoint_write_without_rebase_or_retry() {
         let who = principal(&home, "editor", EDITOR);
         let session = home.session(who).unwrap();
         let peer = home.session(who).unwrap();
-        let (row, _) = session
-            .act(Run::fresh(crate::suite::fixture::InsertPart {
+        let row = session
+            .act(crate::suite::fixture::InsertPart {
                 scope: None,
                 name: crate::suite::fixture::text("basis"),
                 x: 1,
                 y: 2,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         let basis = *session.durable_shown().unwrap().head();
         let result = std::thread::scope(|scope| {
             let acting = scope.spawn(|| {
-                session.act(worth_query_host::Run::reviewed(
-                    &basis,
-                    key(),
-                    ApplyBatch {
-                        set_part: Some(row),
-                        set_y: Some(8),
-                        pause: true,
-                        ..ApplyBatch::empty()
-                    },
-                ))
+                session.execute(
+                    &session
+                        .plan_reviewed(
+                            &basis,
+                            key(),
+                            ApplyBatch {
+                                set_part: Some(row),
+                                set_y: Some(8),
+                                pause: true,
+                                ..ApplyBatch::empty()
+                            },
+                        )
+                        .unwrap(),
+                    None,
+                )
             });
             hooks.apply_batch_pause.wait_entered();
             if round_trip {
                 peer.history().undo(&peer.branch_head().unwrap()).unwrap();
                 peer.history().redo(&peer.branch_head().unwrap()).unwrap();
             } else {
-                peer.act(Run::fresh(crate::suite::fixture::SetPartX {
-                    part: row,
-                    x: 7,
-                }))
-                .unwrap()
-                .executed()
-                .unwrap();
+                peer.act(crate::suite::fixture::SetPartX { part: row, x: 7 })
+                    .unwrap();
             }
             hooks.apply_batch_pause.release();
             acting.join().unwrap()
@@ -266,16 +290,20 @@ fn a_move_after_review_refuses_even_a_disjoint_write_without_rebase_or_retry() {
         );
         assert_eq!(session.pin().unwrap().view(row).unwrap().y, 2);
         session
-            .act(worth_query_host::Run::reviewed(
-                &current,
-                key(),
-                ApplyBatch {
-                    set_part: Some(row),
-                    set_y: Some(9),
-                    ..ApplyBatch::empty()
-                },
-            ))
-            .and_then(Acted::executed)
+            .execute(
+                &session
+                    .plan_reviewed(
+                        &current,
+                        key(),
+                        ApplyBatch {
+                            set_part: Some(row),
+                            set_y: Some(9),
+                            ..ApplyBatch::empty()
+                        },
+                    )
+                    .unwrap(),
+                None,
+            )
             .unwrap();
         assert_eq!(session.pin().unwrap().view(row).unwrap().y, 9);
     }
@@ -306,24 +334,29 @@ fn a_matching_commit_in_another_home_or_branch_cannot_authorize_a_write() {
         *stranger.durable_shown().unwrap().head(),
     ] {
         assert_eq!(before.position().head(), token.position().head());
-        let refused = session.act(worth_query_host::Run::reviewed(
-            &token,
-            key(),
-            ApplyBatch {
-                panic_if_ran: true,
-                ..ApplyBatch::empty()
-            },
-        ));
+        let refused = session.execute(
+            &session
+                .plan_reviewed(
+                    &token,
+                    key(),
+                    ApplyBatch {
+                        panic_if_ran: true,
+                        ..ApplyBatch::empty()
+                    },
+                )
+                .unwrap(),
+            None,
+        );
         assert!(matches!(refused, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"));
         assert_eq!(session.branch_head().unwrap(), *before.position());
     }
     session
-        .act(worth_query_host::Run::reviewed(
-            &before,
-            key(),
-            ApplyBatch::empty(),
-        ))
-        .and_then(Acted::executed)
+        .execute(
+            &session
+                .plan_reviewed(&before, key(), ApplyBatch::empty())
+                .unwrap(),
+            None,
+        )
         .unwrap();
 }
 
@@ -333,41 +366,54 @@ fn two_contenders_leave_the_first_claim_intact_and_only_one_effect_lands() {
     let (home, writer, who) = ops_with_hooks(&clock(), hooks.clone());
     let row = ticket(&writer);
     let basis = *writer.durable_shown().unwrap().head();
-    let (_, committed) = std::thread::scope(|scope| {
+    let (original, committed) = std::thread::scope(|scope| {
         let first = scope.spawn(|| {
             writer
-                .act(worth_query_host::Run::reviewed(
-                    &basis,
-                    key(),
-                    ReviewNotify {
-                        ticket: row,
-                        ops: worth_query_decl::BoundedVec::new(vec![
-                            OpsNotifyOp::SetTicketSent {
-                                ticket: row,
-                                sent: 1,
-                            },
-                            OpsNotifyOp::SendOpsEffect { operation: 7 },
-                            OpsNotifyOp::Pause,
-                        ])
-                        .unwrap(),
-                    },
-                ))
-                .and_then(Acted::executed)
+                .observe_publication(|session| {
+                    session.execute(
+                        &writer
+                            .plan_reviewed(
+                                &basis,
+                                key(),
+                                ReviewNotify {
+                                    ticket: row,
+                                    ops: worth_query_decl::BoundedVec::new(vec![
+                                        OpsNotifyOp::SetTicketSent {
+                                            ticket: row,
+                                            sent: 1,
+                                        },
+                                        OpsNotifyOp::SendOpsEffect { operation: 7 },
+                                        OpsNotifyOp::Pause,
+                                    ])
+                                    .unwrap(),
+                                },
+                            )
+                            .unwrap(),
+                        None,
+                    )
+                })
+                .map(|(made, receipt)| (made, receipt.unwrap()))
         });
         hooks.notify_pause.wait_entered();
         for _ in 0..2 {
             let peer = home.session(who).unwrap();
             let other = peer
-                .act(worth_query_host::Run::reviewed(
-                    &basis,
-                    key(),
-                    ReviewNotify {
-                        ticket: row,
-                        ops: worth_query_decl::BoundedVec::new(vec![OpsNotifyOp::Panic]).unwrap(),
-                    },
-                ))
-                .unwrap();
-            assert!(matches!(other, Acted::InFlight));
+                .execute(
+                    &peer
+                        .plan_reviewed(
+                            &basis,
+                            key(),
+                            ReviewNotify {
+                                ticket: row,
+                                ops: worth_query_decl::BoundedVec::new(vec![OpsNotifyOp::Panic])
+                                    .unwrap(),
+                            },
+                        )
+                        .unwrap(),
+                    None,
+                )
+                .unwrap_err();
+            assert!(matches!(other, worth_query_host::Refused::InFlight));
         }
         hooks.notify_pause.release();
         first.join().unwrap()
@@ -382,24 +428,31 @@ fn two_contenders_leave_the_first_claim_intact_and_only_one_effect_lands() {
             .len(),
         1
     );
-    let retry = writer.act(worth_query_host::Run::reviewed(
-        &basis,
-        key(),
-        ReviewNotify {
-            ticket: row,
-            ops: worth_query_decl::BoundedVec::new(vec![
-                OpsNotifyOp::SetTicketSent {
+    let retry = writer.execute(
+        &writer
+            .plan_reviewed(
+                &basis,
+                key(),
+                ReviewNotify {
                     ticket: row,
-                    sent: 1,
+                    ops: worth_query_decl::BoundedVec::new(vec![
+                        OpsNotifyOp::SetTicketSent {
+                            ticket: row,
+                            sent: 1,
+                        },
+                        OpsNotifyOp::SendOpsEffect { operation: 7 },
+                        OpsNotifyOp::Pause,
+                    ])
+                    .unwrap(),
                 },
-                OpsNotifyOp::SendOpsEffect { operation: 7 },
-                OpsNotifyOp::Pause,
-            ])
+            )
             .unwrap(),
-        },
-    ));
-    assert!(matches!(retry, Ok(Acted::Replayed { stamp, effects, .. })
-        if stamp == committed.stamp() && effects.len() == 1 && effects[0].id() == committed.effects()[0]));
+        None,
+    );
+    assert_eq!(retry.unwrap(), original);
+    let due = worth_query_ops::OpsHome::new(&home).due_effects(8).unwrap();
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].id(), committed.effects()[0]);
 }
 
 #[test]
@@ -409,49 +462,77 @@ fn changing_payload_action_or_subject_cannot_replay_another_authorization() {
     let second = ticket(&writer);
     let basis = *writer.durable_shown().unwrap().head();
     writer
-        .act(worth_query_host::Run::reviewed(
-            &basis,
-            key(),
-            ReviewNotify {
-                ticket: first,
-                ops: worth_query_decl::BoundedVec::new(vec![OpsNotifyOp::SendOpsEffect {
-                    operation: 7,
-                }])
+        .execute(
+            &writer
+                .plan_reviewed(
+                    &basis,
+                    key(),
+                    ReviewNotify {
+                        ticket: first,
+                        ops: worth_query_decl::BoundedVec::new(vec![OpsNotifyOp::SendOpsEffect {
+                            operation: 7,
+                        }])
+                        .unwrap(),
+                    },
+                )
                 .unwrap(),
-            },
-        ))
-        .and_then(Acted::executed)
+            None,
+        )
         .unwrap();
-    let changed_action = writer.act(worth_query_host::Run::reviewed(
-        &basis,
-        key(),
-        ReviewEdit {
-            ops: worth_query_decl::BoundedVec::new(vec![OpsEditOp::Panic]).unwrap(),
-        },
+    let changed_action = writer.execute(
+        &writer
+            .plan_reviewed(
+                &basis,
+                key(),
+                ReviewEdit {
+                    ops: worth_query_decl::BoundedVec::new(vec![OpsEditOp::Panic]).unwrap(),
+                },
+            )
+            .unwrap(),
+        None,
+    );
+    assert!(matches!(
+        changed_action,
+        Err(worth_query_host::Refused::IdempotencyConflict {})
     ));
-    assert!(matches!(changed_action, Ok(Acted::Conflict)));
-    let changed_payload = writer.act(worth_query_host::Run::reviewed(
-        &basis,
-        key().with_request([8; 32]),
-        ReviewNotify {
-            ticket: first,
-            ops: worth_query_decl::BoundedVec::new(vec![OpsNotifyOp::Panic]).unwrap(),
-        },
-    ));
-    let changed_subject = writer.act(worth_query_host::Run::reviewed(
-        &basis,
-        key(),
-        ReviewNotify {
-            ticket: second,
-            ops: worth_query_decl::BoundedVec::new(vec![OpsNotifyOp::Panic]).unwrap(),
-        },
-    ));
+    let changed_payload = writer.execute(
+        &writer
+            .plan_reviewed(
+                &basis,
+                key(),
+                ReviewNotify {
+                    ticket: first,
+                    ops: worth_query_decl::BoundedVec::new(vec![OpsNotifyOp::Panic]).unwrap(),
+                },
+            )
+            .unwrap(),
+        None,
+    );
+    let changed_subject = writer.execute(
+        &writer
+            .plan_reviewed(
+                &basis,
+                key(),
+                ReviewNotify {
+                    ticket: second,
+                    ops: worth_query_decl::BoundedVec::new(vec![OpsNotifyOp::Panic]).unwrap(),
+                },
+            )
+            .unwrap(),
+        None,
+    );
     assert!(
-        matches!(changed_payload, Ok(Acted::Conflict)),
+        matches!(
+            changed_payload,
+            Err(worth_query_host::Refused::IdempotencyConflict {})
+        ),
         "{changed_payload:?}"
     );
     assert!(
-        matches!(changed_subject, Ok(Acted::Conflict)),
+        matches!(
+            changed_subject,
+            Err(worth_query_host::Refused::IdempotencyConflict {})
+        ),
         "{changed_subject:?}"
     );
 }
@@ -461,17 +542,22 @@ fn losing_branch_access_hides_the_receipt_even_without_a_declared_subject_abilit
     let (home, session) = editor_home();
     let basis = *session.durable_shown().unwrap().head();
     let apply = || {
-        session.act(worth_query_host::Run::reviewed(
-            &basis,
-            key(),
-            ApplyBatch {
-                insert_name: Some(text("restricted")),
-                insert_x: Some(1),
-                ..ApplyBatch::empty()
-            },
-        ))
+        session.execute(
+            &session
+                .plan_reviewed(
+                    &basis,
+                    key(),
+                    ApplyBatch {
+                        insert_name: Some(text("restricted")),
+                        insert_x: Some(1),
+                        ..ApplyBatch::empty()
+                    },
+                )
+                .unwrap(),
+            None,
+        )
     };
-    apply().and_then(Acted::executed).unwrap();
+    apply().unwrap();
     home.govern(|tx| {
         tx.revoke(
             GrantTarget::Branch(MAIN),
@@ -489,7 +575,7 @@ fn a_downgraded_editor_cannot_replay_with_only_read_access_to_the_branch() {
     let (home, session) = editor_home();
     let who = session.principal();
     let apply = || {
-        let request = Run::fresh(EditCad {
+        let request = EditCad {
             batch: CadOps {
                 ops: vec![CadOp::InsertPart {
                     scope: None,
@@ -500,13 +586,13 @@ fn a_downgraded_editor_cannot_replay_with_only_read_access_to_the_branch() {
                     notes: None,
                 }],
             },
-        });
-        session.act(match keyed() {
-            Some(key) => request.with_request_key(key),
-            None => request,
-        })
+        };
+        match keyed() {
+            Some(key) => session.act_keyed(key, request),
+            None => session.act(request),
+        }
     };
-    let (res, _) = apply().and_then(Acted::executed).unwrap();
+    let res = apply().unwrap();
     let row = res.parts[0];
     let target = GrantTarget::Branch(MAIN);
     grant(&home, ("reader", who), VIEWER, target);

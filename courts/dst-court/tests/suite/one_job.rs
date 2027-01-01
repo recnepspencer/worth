@@ -1,11 +1,11 @@
 //! Demand an installed, infallible question at the held revision.
-use worth_query_decl::lowering::{Declares, NoRefusal, Producer, WorthRecipe};
+use worth_query_decl::lowering::{Declares, NoRefusal, Producer, QuestionSpec};
 use worth_query_decl::Answer;
-use worth_query_host::{Error, PinnedSnapshot};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_host::{Error, ReadHead};
+use worth_query_ops::ReadHeadOpsExt;
 
-pub(super) fn ask<P, W: WorthRecipe<Refusal = NoRefusal>>(
-    pin: &PinnedSnapshot<P>,
+pub(super) fn ask<P, W: QuestionSpec<Refusal = NoRefusal>>(
+    pin: &ReadHead<P>,
     question: &W::Question,
 ) -> Result<W::Output, Error>
 where

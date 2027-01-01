@@ -6,7 +6,7 @@ use super::super::fixture::{
 };
 use crate::suite::fixture::cad;
 use worth_query_decl::PurposeId;
-use worth_query_host::{Acted, HomeId, RunKey, SnapshotRead};
+use worth_query_host::{HomeId, IdempotencyKey};
 use worth_query_open::{CursorKey, FsMedia, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::OpsSessionExt;
 
@@ -25,21 +25,25 @@ fn a_lost_reply_replays_from_bytes_in_a_fresh_process() {
             let shown = session.durable_shown().unwrap();
             let payload = [29; 32];
             let raw = [17u8; 32];
-            let key = RunKey::unbounded(raw).with_request(payload);
+            let key = IdempotencyKey::unbounded(raw);
             let mut saved = raw.to_vec();
             saved.extend_from_slice(&payload);
             saved.extend_from_slice(&shown.review_token().unwrap());
             session
-                .act(worth_query_host::Run::reviewed(
-                    shown.head(),
-                    key,
-                    ApplyBatch {
-                        insert_name: Some(text("reviewed")),
-                        insert_x: Some(i64::from(payload[0])),
-                        ..ApplyBatch::empty()
-                    },
-                ))
-                .and_then(Acted::executed)
+                .execute(
+                    &session
+                        .plan_reviewed(
+                            shown.head(),
+                            key,
+                            ApplyBatch {
+                                insert_name: Some(text("reviewed")),
+                                insert_x: Some(i64::from(payload[0])),
+                                ..ApplyBatch::empty()
+                            },
+                        )
+                        .unwrap(),
+                    None,
+                )
                 .unwrap();
             assert_ne!(session.branch_head().unwrap(), *shown.head().position());
             drop(shown);
@@ -66,21 +70,29 @@ fn a_lost_reply_replays_from_bytes_in_a_fresh_process() {
             let session = home.session(who).unwrap();
             let reviewed = session.decode_reviewed_head(&token).unwrap();
             assert_ne!(*reviewed.position(), session.branch_head().unwrap());
-            let retry = |digest| {
-                let key = RunKey::unbounded(raw).with_request(digest);
-                session.act(worth_query_host::Run::reviewed(
-                    &reviewed,
-                    key,
-                    ApplyBatch {
-                        insert_name: Some(text("reviewed")),
-                        insert_x: Some(i64::from(payload[0])),
-                        ..ApplyBatch::empty()
-                    },
-                ))
+            let retry = |digest: [u8; 32]| {
+                let key = IdempotencyKey::unbounded(raw);
+                session.execute(
+                    &session
+                        .plan_reviewed(
+                            &reviewed,
+                            key,
+                            ApplyBatch {
+                                insert_name: Some(text("reviewed")),
+                                insert_x: Some(i64::from(digest[0])),
+                                ..ApplyBatch::empty()
+                            },
+                        )
+                        .unwrap(),
+                    None,
+                )
             };
             let result = retry(payload);
-            assert!(matches!(result, Ok(Acted::Replayed { .. })), "{result:?}");
-            assert!(matches!(retry([30; 32]), Ok(Acted::Conflict)));
+            assert!(result.is_ok(), "{result:?}");
+            assert!(matches!(
+                retry([30; 32]),
+                Err(worth_query_host::Refused::IdempotencyConflict {})
+            ));
             assert_eq!(
                 hooks
                     .apply_batch_calls
@@ -172,18 +184,22 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
         let supplier = entrant(&home, "supplier");
         let shown = editor.durable_shown().unwrap();
         let token = shown.review_token().unwrap();
-        let key = RunKey::unbounded([31; 32]).with_request([17; 32]);
-        let (row, _) = editor
-            .act(worth_query_host::Run::reviewed(
-                shown.head(),
-                key,
-                ApplyBatch {
-                    insert_name: Some(text("reviewed")),
-                    insert_x: Some(17),
-                    ..ApplyBatch::empty()
-                },
-            ))
-            .and_then(Acted::executed)
+        let key = IdempotencyKey::unbounded([31; 32]);
+        let row = editor
+            .execute(
+                &editor
+                    .plan_reviewed(
+                        shown.head(),
+                        key,
+                        ApplyBatch {
+                            insert_name: Some(text("reviewed")),
+                            insert_x: Some(17),
+                            ..ApplyBatch::empty()
+                        },
+                    )
+                    .unwrap(),
+                None,
+            )
             .unwrap();
         let row = row.unwrap();
         let head = editor.pin().unwrap().commit();
@@ -198,18 +214,22 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
             .unwrap();
         assert_eq!(receipt.cut.main, head);
         let review = editor.decode_reviewed_head(&token).unwrap();
-        assert!(matches!(
-            editor.act(worth_query_host::Run::reviewed(
-                &review,
-                key,
-                ApplyBatch {
-                    insert_name: Some(text("reviewed")),
-                    insert_x: Some(17),
-                    ..ApplyBatch::empty()
-                },
-            )),
-            Ok(Acted::Replayed { .. })
-        ));
+        assert!(editor
+            .execute(
+                &editor
+                    .plan_reviewed(
+                        &review,
+                        key,
+                        ApplyBatch {
+                            insert_name: Some(text("reviewed")),
+                            insert_x: Some(17),
+                            ..ApplyBatch::empty()
+                        },
+                    )
+                    .unwrap(),
+                None
+            )
+            .is_ok());
         drop((shown, editor, archive));
         home.close().unwrap();
         let archive = BackupArchive::open(path).unwrap();

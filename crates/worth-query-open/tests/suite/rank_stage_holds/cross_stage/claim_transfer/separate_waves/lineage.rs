@@ -144,21 +144,18 @@ fn exchange(
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
     let members = s
-        .act(Run::fresh(Edit {
+        .act(Edit {
             op: TargetEditOp::SeedMembers { count: 3 },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
         .members;
     let advance = |step| {
-        s.act(Run::fresh(Edit {
+        s.act(Edit {
             op: TargetEditOp::SetBiases {
                 biases: vec![step; members.len()],
-                members: members.clone(),
+                members: members.to_vec(),
             },
-        }))
-        .and_then(Acted::executed)
+        })
     };
     advance(1).unwrap();
     let before = s.pin().unwrap();

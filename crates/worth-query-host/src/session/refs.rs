@@ -111,7 +111,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
         Ok(self)
     }
     /// Publish only if the newest stamp of `row` on the target is still `stamp`, as
-    /// [`crate::SnapshotRead::stamp`](crate::SnapshotRead::stamp) answered it to this principal;
+    /// [`crate::ReadHead::stamp`](crate::ReadHead::stamp) answered it to this principal;
     /// `None` expects a row absent or hidden. The fence judges it on the root it publishes onto,
     /// before the landing: a mismatch refuses the landing and every edit with
     /// `ExpectationFailed`. A preview seals it in the digest unjudged.

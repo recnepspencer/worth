@@ -19,7 +19,6 @@ use worth_query_ops::OpsSessionExt;
 use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::{
     Aggregate, BranchId, CommitId, DisclosedEntity, Error, Frame, Home, LivePage, Pace, Session,
-    SnapshotRead,
 };
 use worth_query_ops::Changes;
 

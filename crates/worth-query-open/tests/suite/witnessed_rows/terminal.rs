@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::lowering::*;
 use worth_query_decl::lowering::{PairDecl, WitnessedProducer};
 use worth_query_decl::*;
-use worth_query_host::{Draft, Error, GrantTarget, Home, Run, Session};
+use worth_query_host::{Draft, Error, GrantTarget, Home, Session};
 use worth_query_open::{Below, RamDisk, RamMedia, Reached};
 use worth_query_ops::OpsReadExt;
 use worth_query_ops::UndecidedReason;
@@ -95,8 +95,7 @@ pub struct Shown {
 #[worth(name = "tree.show", left = Views, right = ByRoot, row = Shown, reads(Path::OFFSET))]
 pub struct Show;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "tree.report", question = EntityRef<View>, output = Vec<i64>, reads(Shown::VIEW, Entry::PATH), memo = none)]
+#[worth_query_decl::question(name = "tree.report", question = EntityRef<View>, output = Vec<i64>,)]
 pub struct Report;
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
@@ -153,12 +152,13 @@ pub enum TreeOp {
     } = 13,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.tree_out",version=1,life=owner)]
 pub struct TreeOut {
     pub items: Option<Items>,
-    pub containers: Vec<EntityRef<Container>>,
-    pub children: Vec<EntityRef<Child>>,
-    pub views: Vec<EntityRef<View>>,
+    pub containers: worth_query_decl::BoundedVec<EntityRef<Container>, 4096>,
+    pub children: worth_query_decl::BoundedVec<EntityRef<Child>, 4096>,
+    pub views: worth_query_decl::BoundedVec<EntityRef<View>, 4096>,
 }
 
 pub type Edit = EditTree;
@@ -216,7 +216,7 @@ pub fn edit_tree(
                     Some(raw) => d.in_scope(ScopeKey::__from_raw_storage(raw)).insert(row)?,
                     None => d.insert(row)?,
                 };
-                out.children.push(id);
+                out.children.try_push(id)?;
             }
             TreeOp::SeedHiddenPrivate {
                 scope_raw,
@@ -232,8 +232,8 @@ pub fn edit_tree(
                 })?;
                 d.relate::<Inner>(step, item)?;
                 let child = d.in_scope(scope).insert(Child { owner, value: 9 })?;
-                out.containers.push(item);
-                out.children.push(child);
+                out.containers.try_push(item)?;
+                out.children.try_push(child)?;
             }
             TreeOp::SetChildValue { child, value } => d.set(child, Child::VALUE, value)?,
             TreeOp::MoveContainerScope {
@@ -249,7 +249,7 @@ pub fn edit_tree(
                     Some(raw) => d.in_scope(ScopeKey::__from_raw_storage(raw)).insert(row)?,
                     None => d.insert(row)?,
                 };
-                out.containers.push(id);
+                out.containers.try_push(id)?;
             }
             TreeOp::DeleteContainer { container } => d.delete(container)?,
             TreeOp::SeedSubstitutedView { target } => {
@@ -263,7 +263,7 @@ pub fn edit_tree(
                     offset: 5,
                     cost: 0,
                 })?;
-                out.views.push(d.insert(View { root })?);
+                out.views.try_push(d.insert(View { root })?)?;
             }
         }
     }
@@ -362,16 +362,14 @@ fn open(disk: &RamDisk, runs: &Arc<Mutex<Runs>>) -> Home<Tree> {
 }
 
 fn edit(s: &Session<Tree>, ops: Vec<TreeOp>) -> TreeOut {
-    s.act(Run::fresh(Edit {
+    s.act(Edit {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
+    })
     .unwrap()
-    .executed()
-    .unwrap()
-    .0
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="tree.items",version=1,life=owner)]
 pub struct Items {
     view: EntityRef<View>,
     parent: EntityRef<Container>,

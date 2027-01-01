@@ -13,12 +13,11 @@ use worth_jobs::{
 use worth_query_decl::{
     EntityRef, EvidenceRef, ProducerRefusal, PurposeId, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Confined, Demanded, Draft, SnapshotRead, Work};
+use worth_query_host::{Demanded, Draft, Reads, Work};
 use worth_query_open::{AnswerRejection, UploadedParts};
 
 use crate::program::{
-    line_ref, order_ref, PoLine, PurchaseOrder, ShipmentUpdate, SupplierPrice, Workshop,
-    ERP_PRICING, ERP_SYNC,
+    PoLine, PurchaseOrder, ShipmentUpdate, SupplierPrice, Workshop, ERP_PRICING, ERP_SYNC,
 };
 
 /// How long the ERP plugin holds one sync attempt.
@@ -60,14 +59,15 @@ pub enum SyncRefused {
 
 /// Tells the ERP which order to take up. It reads the order's number alone,
 /// so nothing that happens to the order meanwhile unsettles its sync.
-#[worth_query_host::recipe(name = "workshop.erp_handoff", reads(PurchaseOrder::NUMBER))]
+#[worth_query_host::question(name = "workshop.erp_handoff")]
 pub fn erp_handoff(
-    reads: &Confined<'_, Workshop, ErpHandoff>,
+    reads: &Reads<'_, Workshop, ErpHandoff>,
     order: &EntityRef<PurchaseOrder>,
 ) -> Result<PoRef, Demanded<SyncRefused>> {
-    let order = *order;
-    let number = reads.field(order, PurchaseOrder::NUMBER)?.present();
-    let number = number.ok_or(worth_query_host::Error::not_found_entity(order.id()))?;
+    let number = reads
+        .at(*order)
+        .number()
+        .map_err(worth_query_host::Error::from)?;
     Ok(PoRef { number })
 }
 
@@ -200,7 +200,7 @@ pub fn admit_shipment(
     d: &mut Draft<'_, Workshop, ShipmentUpdate>,
     event: &ShipmentEvent,
 ) -> Result<(), Error> {
-    let order = order_ref(event.number).map_err(|_| Error::InvalidConfig)?;
+    let order = PurchaseOrder::at(event.number).map_err(|_| Error::InvalidConfig)?;
     d.set(order, PurchaseOrder::SHIPMENT, event.status)?;
     d.set(order, PurchaseOrder::SHIPMENT_SEQ, event.seq)?;
     Ok(())
@@ -212,7 +212,7 @@ pub fn admit_price(
     d: &mut Draft<'_, Workshop, SupplierPrice>,
     event: &PriceEvent,
 ) -> Result<(), Error> {
-    let line = line_ref(event.number, event.line).map_err(|_| Error::InvalidConfig)?;
+    let line = PoLine::at((event.number, event.line)).map_err(|_| Error::InvalidConfig)?;
     d.set(line, PoLine::UNIT_PRICE_CENTS, event.unit_price_cents)?;
     Ok(())
 }

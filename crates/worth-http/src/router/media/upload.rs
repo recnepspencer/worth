@@ -41,7 +41,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     /// GET a disclosed file, POST one multipart file, or create, inspect
     /// and append to a resumable upload. Keep the route signing key
     /// stable across restarts. The host independently checks custody.
-    pub fn blob<A, E, F, const I: u16>(
+    pub fn blob<A, E, F, I: 'static>(
         &mut self,
         path: &'static str,
         target: BlobTarget<E>,
@@ -64,7 +64,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                 .framed(A::ACTION.name().as_bytes())
                 .framed(E::ROW_NAME.as_bytes())
                 .framed(field.name().as_bytes())
-                .fixed(&I.to_le_bytes())
+                .fixed(&field.position().to_le_bytes())
                 .finish(),
         };
         self.insert(
@@ -86,7 +86,7 @@ struct Destination {
 }
 
 impl Destination {
-    fn begin<P, A, E, F, const I: u16>(
+    fn begin<P, A, E, F, I: 'static>(
         &self,
         session: Session<P>,
         (branch, id): (BranchId, EntityRef<E>),
@@ -132,8 +132,9 @@ impl Destination {
             field.name(),
             session,
             move |session, staged| {
-                crate::router::acted_error(session.attach_blob::<A, E, F, I>(id, field, staged)?)
-                    .map(drop)
+                session
+                    .attach_blob::<A, E, F, I>(id, field, staged)
+                    .map_err(Error::from)
             },
         )
     }

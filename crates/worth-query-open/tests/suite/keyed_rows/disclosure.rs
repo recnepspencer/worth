@@ -5,7 +5,7 @@
 //! inserted would be told nowhere else.
 
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::{Acted, GrantTarget, Run, SnapshotRead, MAIN};
+use worth_query_host::{GrantTarget, MAIN};
 
 use super::super::fixture::{
     editor_home, grant, principal, text, DriveEdit, DriveOp, DriveOps, InsertPartKeyed, Part,
@@ -17,10 +17,7 @@ fn insert_keyed(
     session: &worth_query_host::Session<super::super::fixture::Cad>,
     input: InsertPartKeyed,
 ) -> Result<EntityRef<Part>, worth_query_host::Error> {
-    session
-        .act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(row, _)| row)
+    session.act(input).map_err(worth_query_host::Error::from)
 }
 
 #[test]
@@ -151,7 +148,7 @@ fn a_writer_reaching_a_scope_only_through_a_folder_is_refused_alike_whether_its_
         );
         let file = |session: &worth_query_host::Session<_>, size| {
             session
-                .act(Run::fresh(DriveEdit {
+                .act(DriveEdit {
                     batch: DriveOps {
                         ops: vec![DriveOp::InsertFiledDocKeyed {
                             scope: None,
@@ -160,9 +157,8 @@ fn a_writer_reaching_a_scope_only_through_a_folder_is_refused_alike_whether_its_
                             size,
                         }],
                     },
-                }))
-                .and_then(Acted::executed)
-                .map(|(res, _)| res.docs[0])
+                })
+                .map(|res| res.docs[0])
         };
         if taken {
             assert_eq!(

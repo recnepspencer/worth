@@ -150,15 +150,35 @@ pub(crate) fn take_fks(
         if fk_attrs.flag("cross_context")? {
             laws.push(quote!(::worth_query_decl::lowering::GraphLaw::CrossContext));
         }
-        fk_attrs.finish("name, handle, on_delete, target_ability, cross_context")?;
+        if let Some(entry) = fk_attrs.take("inverse")? {
+            let inverse = entry
+                .path()?
+                .get_ident()
+                .cloned()
+                .ok_or_else(|| Error::new(entry.span(), "inverse names one cursor method"))?;
+            let Type::Path(path) = &target else {
+                return Err(Error::new(target.span(), "expected a named entity"));
+            };
+            let mut parent = path.path.clone();
+            let segment = parent
+                .segments
+                .last_mut()
+                .ok_or_else(|| Error::new(target.span(), "expected a named entity"))?;
+            segment.ident = format_ident!("{}Cursor", segment.ident);
+            out.items.extend(quote! {
+                impl<'r> #parent<'r> {
+                    #rel_vis fn #inverse(self)->::worth_query_host::ChildrenOf<'r,#rel_ident>{
+                        self.0.children::<#rel_ident>()
+                    }
+                }
+            });
+        }
+        fk_attrs.finish("name, handle, inverse, on_delete, target_ability, cross_context")?;
 
         out.items.extend(quote! {
             #[allow(non_camel_case_types)]
             #[doc(hidden)]
             #rel_vis struct #rel_ident;
-            impl ::worth_query_decl::lowering::ReadableTarget for #rel_ident {
-                const TARGET_NAME: &'static str = #rel_name;
-            }
             impl ::worth_query_decl::lowering::WorthRow for #rel_ident {
                 type Kind = ();
                 const ROW_NAME: &'static str = #rel_name;

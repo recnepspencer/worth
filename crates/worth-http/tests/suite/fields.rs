@@ -4,10 +4,10 @@ use worth_http::*;
 use worth_query_decl::AuthChallengePolicy;
 use worth_query_decl::{
     worth_program, Ability, BlobField, BoundedString, BranchAuthorization, EntityId, EntityRef,
-    RebacPolicy, Rights, ScopeKey, SecretField, Timestamp, WorthAction, WorthEntity, WorthQuery,
+    RebacPolicy, Rights, ScopeKey, SecretField, Timestamp, WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    BranchId, Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, KmsScope, Run, MAIN,
+    BranchId, Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, KmsScope, MAIN,
 };
 use worth_query_open::{
     AuthenticatedEvent, CursorKey, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator,
@@ -57,8 +57,7 @@ fn delete_vault(
     d.delete(vault)
 }
 
-#[derive(WorthQuery)]
-#[worth(name="files.list",from=Vault,public,order_by(number),select(number,pin),limit=10)]
+#[worth_query_decl::listing(name="files.list",from=Vault,public,order_by(number),select(number,pin),limit=10)]
 struct List;
 
 worth_program! {
@@ -98,12 +97,6 @@ impl HttpAuthenticator for Auth {
 
     fn standing_deadline(&self, caller: &AuthenticatedCaller, _: Timestamp) -> Option<Timestamp> {
         caller.session_id.map(|_| LAPSE)
-    }
-}
-
-impl QueryCodec<List> for Auth {
-    fn decode(_: &serde_json::Value) -> Result<List, Error> {
-        Ok(List)
     }
 }
 
@@ -202,10 +195,7 @@ fn open_on(media: RamMedia, home: u8, once: bool) -> Test<World> {
         }
     }
     let session = home.session(owner)?;
-    let vault = session
-        .act(Run::fresh(InsertVault { number: 1 }))?
-        .executed()?
-        .0;
+    let vault = session.act(InsertVault { number: 1 })?;
     make(home, owner, viewer, vault, issuer, MAIN)
 }
 
@@ -218,7 +208,7 @@ fn make(
     branch: BranchId,
 ) -> Test<World> {
     let mut routes = WorthHttpRouter::<Files>::new();
-    routes.query::<List, Auth>("/list")?;
+    routes.query::<List>("/list")?;
     routes.blob::<Edit, _, _, _>(
         "/file",
         BlobTarget::Fixed(branch, vault),

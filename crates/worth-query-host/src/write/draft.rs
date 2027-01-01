@@ -69,6 +69,13 @@ impl<'a, P: ProgramScope, A> Draft<'a, P, A> {
         self.inner.tx.limit_settlement(budget, stop);
     }
 
+    /// Use short shared borrows of this attempt in a transaction handler.
+    pub fn transaction(&mut self) -> super::Tx<'_, P, A> {
+        super::Tx(std::cell::RefCell::new(
+            self.reborrow(self.resources.clone()),
+        ))
+    }
+
     /// Reborrow the same transaction and write log with the original action's rights.
     #[inline]
     pub fn part<M>(&mut self) -> Draft<'_, M, A>
@@ -76,7 +83,10 @@ impl<'a, P: ProgramScope, A> Draft<'a, P, A> {
         P: worth_query_decl::lowering::Contains<M>,
         M: worth_query_decl::lowering::WorthPart + ProjectResources<P>,
     {
-        let resources = M::project_resources(&self.resources);
+        self.reborrow(M::project_resources(&self.resources))
+    }
+
+    fn reborrow<M: ProgramScope>(&mut self, resources: M::Resources) -> Draft<'_, M, A> {
         Draft {
             inner: DraftCore {
                 tx: self.inner.tx,
@@ -96,24 +106,43 @@ impl<'a, P: ProgramScope, A> Draft<'a, P, A> {
     /// checks `B`'s `requires` ability on `B`'s subject inside the transaction,
     /// refuses composing quorum or fresh-auth actions, and credits all
     /// `written_by` slot writes made inside `B` to `B`.
-    pub fn subaction<B: InstalledAction<P>>(&mut self, input: B) -> Result<B::Output, B::Refusal>
+    pub fn subaction<B: InstalledAction<P>>(&mut self, input: B) -> Result<B::Made, B::Refusal>
     where
         P: Declares<Action, B>,
         A: Composes<B>,
     {
+        let (output, requirement) = self.apply_subaction(input, ScopeKey::DEFAULT)?;
+        if let Some((ability, subject)) = requirement {
+            self.inner.tx.require(ability, subject);
+        }
+        Ok(output)
+    }
+
+    pub(super) fn apply_subaction<B: InstalledAction<P>>(
+        &mut self,
+        input: B,
+        scope: ScopeKey,
+    ) -> Result<(B::Made, super::batch::Requirement), B::Refusal>
+    where
+        P: Declares<Action, B>,
+    {
         let decl = B::ACTION;
-        if !worth_query_runtime::admit_subaction(
+        let actor = self.inner.view.audience().principal();
+        let subject: EntityId = input.subject(actor).into();
+        let bits = |id: EntityId| u128::from_le_bytes(id.to_le_bytes());
+        let Some(bound) = worth_query_runtime::admit_subaction(
             decl.approval_rule().is_some(),
             decl.fresh_auth_policy().is_some(),
-        ) {
+            self.inner.tx.frame_subject().map(bits),
+            bits(subject),
+        ) else {
             return Err(Error::unsupported(
                 decl.name(),
                 "actions with quorum or fresh_auth cannot be composed as subactions",
             )
             .into());
-        }
-        let actor = self.inner.view.audience().principal();
-        let subject: EntityId = input.subject(actor).into();
+        };
+        let subject = EntityId::from_le_bytes(bound.to_le_bytes());
         if let Some(ability) = decl.required_ability() {
             let permitted = self
                 .inner
@@ -128,7 +157,6 @@ impl<'a, P: ProgramScope, A> Draft<'a, P, A> {
                 })
                 .into());
             }
-            self.inner.tx.require(ability, subject);
         }
         if decl.is_external() && !self.inner.log.effects_admitted {
             return Err(worth_query_runtime::error_from_inner(
@@ -137,23 +165,30 @@ impl<'a, P: ProgramScope, A> Draft<'a, P, A> {
             .into());
         }
         let resources = self.resources.clone();
-        let mut sub = Draft {
-            inner: DraftCore {
-                tx: self.inner.tx,
-                core: self.inner.core,
-                view: self.inner.view,
-                scope: ScopeKey::DEFAULT,
-                log: self.inner.log,
-                active_action: Some(decl.name()),
-            },
-            resources: resources.clone(),
-            program: PhantomData,
-        };
-        let result = B::apply(&mut sub, input, &resources);
+        let result = self.inner.tx.in_subaction(subject, |tx| {
+            let mut sub = Draft {
+                inner: DraftCore {
+                    tx,
+                    core: self.inner.core,
+                    view: self.inner.view,
+                    scope,
+                    log: self.inner.log,
+                    active_action: Some(decl.name()),
+                },
+                resources: resources.clone(),
+                program: PhantomData,
+            };
+            B::apply(&mut sub, input, &resources)
+        });
         if result.is_err() {
             self.inner.log.poisoned = true;
         }
-        result
+        result.map(|output| {
+            (
+                output,
+                decl.required_ability().map(|ability| (ability, subject)),
+            )
+        })
     }
 
     /// The disclosure scope rows inserted from now on belong to.
@@ -200,7 +235,7 @@ impl<'a> crate::write::DraftCore<'a> {
             self.scope,
             &mut self.log.fields,
             None,
-            self.active_action,
+            (self.view.audience().principal(), self.active_action),
         )
     }
 }
@@ -266,7 +301,18 @@ impl crate::write::EditStageCore<'_> {
             let writer_authorized = self
                 .active_action
                 .is_some_and(|name| writers.contains(&name));
-            let matches_initial = if has_initial {
+            let matches_initial = if field.initializes_actor() {
+                let exact = matches!(slots.get(index), Some(Some(Value::Entity(id))) if worth_query_runtime::binds_actor(u128::from_le_bytes(self.actor.to_le_bytes()),u128::from_le_bytes(id.to_le_bytes())));
+                if !exact {
+                    return Err(worth_query_runtime::error_from_inner(
+                        worth_query_runtime::ErrorInner::UndeclaredWrite {
+                            action: self.active_action.unwrap_or("transition"),
+                            wrote: field.name(),
+                        },
+                    ));
+                }
+                exact
+            } else if has_initial {
                 let expected = field.initial_value()?.flatten();
                 let actual = slots.get(index).cloned().flatten();
                 actual == expected
@@ -330,6 +376,7 @@ impl crate::write::EditStageCore<'_> {
         self.apply(layout, entity, prepared, true)?;
         for (index, matches_initial) in guarded_births {
             self.log.wrote.insert(super::SlotWrite {
+                verb: worth_query_decl::lowering::EditVerb::Insert,
                 row: layout.name(),
                 slot: Some(index),
                 writer: self.active_action,
@@ -338,6 +385,9 @@ impl crate::write::EditStageCore<'_> {
             });
         }
         self.log.created.insert(entity);
+        if let Some(ids) = &mut self.log.birth_order {
+            ids.push(entity);
+        }
         Ok(entity)
     }
 }

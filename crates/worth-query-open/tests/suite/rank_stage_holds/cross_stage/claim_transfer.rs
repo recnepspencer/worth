@@ -3,7 +3,7 @@
 use super::quint_traces::Observation;
 use super::*;
 use worth_query_decl::EntityId;
-use worth_query_host::{Session, SnapshotRead};
+use worth_query_host::Session;
 use worth_relational::ProducerDefect;
 
 #[derive(WorthEntity)]
@@ -13,8 +13,7 @@ pub struct Stud {
     pub position: u64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name="assembly.studs",from=Stud,public,order_by(position))]
+#[worth_query_decl::listing(name="assembly.studs",from=Stud,public,order_by(position))]
 pub struct Studs;
 
 #[derive(WorthProducer)]
@@ -57,10 +56,11 @@ pub enum ClaimEditOp {
     } = 4,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.claim_edit_out",version=1,life=owner)]
 pub struct ClaimEditOut {
     pub frame: Option<EntityRef<Frame>>,
-    pub members: Vec<EntityRef<Member>>,
+    pub members: worth_query_decl::BoundedVec<EntityRef<Member>, 4096>,
 }
 
 #[worth_query_host::action(name = "assembly.edit", writes(Frame, Member, Tether))]
@@ -74,7 +74,7 @@ pub fn edit(
             let frame = d.insert(Frame { revision: 0 })?;
             out.frame = Some(frame);
             for position in 0..count {
-                out.members.push(d.insert(Member {
+                out.members.try_push(d.insert(Member {
                     frame,
                     position,
                     plan: text(""),
@@ -82,7 +82,7 @@ pub fn edit(
                     host: None,
                     after: None,
                     bias,
-                })?);
+                })?)?;
             }
         }
         ClaimEditOp::SetBias { members, bias } => {
@@ -174,12 +174,10 @@ pub(super) fn move_peg(length: u64) -> Observation {
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
     let first = s
-        .act(Run::fresh(Edit {
+        .act(Edit {
             op: ClaimEditOp::SeedMembers { count: 2, bias: 3 },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
         .members[0];
     let standing = || {
         let pin = s.pin().unwrap();
@@ -200,14 +198,12 @@ pub(super) fn move_peg(length: u64) -> Observation {
     assert_eq!(standing(), (1, 3));
     let head = s.pin().unwrap().commit();
     trace.lock().unwrap().clear();
-    let result = s
-        .act(Run::fresh(Edit {
-            op: ClaimEditOp::SetBias {
-                members: vec![first],
-                bias: length,
-            },
-        }))
-        .and_then(Acted::executed);
+    let result = s.act(Edit {
+        op: ClaimEditOp::SetBias {
+            members: vec![first],
+            bias: length,
+        },
+    });
     // Discovery can repeat a callback. Check the stage transitions,
     // including the raise before a real refusal.
     let mut events = trace.lock().unwrap();
@@ -219,7 +215,7 @@ pub(super) fn move_peg(length: u64) -> Observation {
         assert_eq!(*events, [("layout", 0), ("raise", 4), ("layout", 1)]);
     } else {
         assert!(
-            matches!(result.map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(inner)) if matches!(inner.as_ref(), worth_relational::Error::ContestedKey{row:"assembly.stud",subject} if *subject == first.id()))
+            matches!(result.map_err(worth_query_host::Error::from).map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(inner)) if matches!(inner.as_ref(), worth_relational::Error::ContestedKey{row:"assembly.stud",subject} if *subject == first.id()))
         );
         assert_eq!(s.pin().unwrap().commit(), head);
         assert_eq!(standing(), (1, 3));
@@ -294,20 +290,20 @@ fn ranked_refill(move_birth: bool) {
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
     let members = s
-        .act(Run::fresh(Edit {
+        .act(Edit {
             op: ClaimEditOp::SeedMembers { count: 2, bias: 0 },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
         .members;
     let before = s.pin().unwrap();
     let parent = before.query(Studs).unwrap().rows()[0].id().unwrap();
     let name = before.name_of(parent.id()).unwrap().unwrap();
-    s.act(Run::fresh(Edit {
-        op: ClaimEditOp::SetBias { members, bias: 1 },
-    }))
-    .and_then(Acted::executed)
+    s.act(Edit {
+        op: ClaimEditOp::SetBias {
+            members: members.to_vec(),
+            bias: 1,
+        },
+    })
     .unwrap();
     let after = s.pin().unwrap();
     let studs = after.query(Studs).unwrap();
@@ -333,26 +329,23 @@ fn crew<const N: usize>(
     _who: EntityId,
 ) -> (EntityRef<Frame>, [EntityRef<Member>; N]) {
     let seeded = s
-        .act(Run::fresh(Edit {
+        .act(Edit {
             op: ClaimEditOp::SeedMembers {
                 count: N as u64,
                 bias: 0,
             },
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     (seeded.frame.unwrap(), seeded.members.try_into().unwrap())
 }
 
 fn advance(s: &Session<Assembly>, _who: EntityId, members: &[EntityRef<Member>], step: u64) {
-    s.act(Run::fresh(Edit {
+    s.act(Edit {
         op: ClaimEditOp::SetBias {
             members: members.to_vec(),
             bias: step,
         },
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
 }
 

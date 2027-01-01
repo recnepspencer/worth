@@ -7,7 +7,7 @@ use worth_query_decl::{Ability, EntityId, Rights, ScopeKey};
 use worth_query_host::{Grant, GrantTarget};
 use worth_query_ops::CausalBudget;
 use worth_query_ops::OpsReadExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 const HIDDEN: ScopeKey = ScopeKey::__from_raw_storage(0x7001);
 
@@ -20,8 +20,7 @@ pub struct PlacedAt {
     shown_on: EntityRef<Container>,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "assembly.placed", question = PlacedAt, publishes = Container::SIZE, output = u64, reads(PlacedPath::ROOT), memo = none)]
+#[worth_query_decl::question(name = "assembly.placed", question = PlacedAt, publishes = Container::SIZE, output = u64,)]
 pub struct Placed;
 
 pub(super) fn counting(home: HomeBuilder<Assembly>) -> HomeBuilder<Assembly> {
@@ -46,16 +45,13 @@ fn an_answer_over_a_three_level_path_names_every_step_that_led_to_it() {
     let outsider = principal(&home, "outsider", EDITOR);
     let session = home.session(who).unwrap();
     let seeded = session
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![AssemblyOp::SeedCausalThreeLevel {
                 scope_raw: HIDDEN.get(),
             }])
             .unwrap(),
-        }))
-        .unwrap()
-        .executed()
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let summary = seeded.containers[0];
     let root = seeded.roots[0];
     let steps: Vec<_> = seeded.steps.into_iter().map(|s| s.id()).collect();

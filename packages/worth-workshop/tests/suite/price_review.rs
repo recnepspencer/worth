@@ -8,12 +8,11 @@
 use worth_jobs::{InboxStatus, PluginHost};
 use worth_query_decl::{BoundedVec, Label};
 use worth_query_host::{
-    Acted, BranchId, FreshAuthProof, RefusalKind, ReviewedHead, Run, RunKey, Session,
+    BranchId, FreshAuthProof, IdempotencyKey, RefusalKind, ReviewedHead, Session,
 };
 use worth_query_ops::HomeWorker;
-use worth_workshop::{
-    line_ref, AcceptPrice, DraftLine, DraftOrder, Error, PriceEvent, RevisePrice, Sku, Workshop,
-};
+use worth_workshop::PoLine;
+use worth_workshop::{AcceptPrice, DraftLine, DraftOrder, Error, PriceEvent, Sku, Workshop};
 
 use super::desk_world::{Test, World, BOLTS, BOLT_PRICE, ORDER};
 
@@ -62,18 +61,19 @@ fn gated_for(refusal: &worth_query_host::Error, reason: &str) -> bool {
 fn accept_bolts(
     buyer: &Session<Workshop>,
     reviewed: &ReviewedHead,
-    key: RunKey,
+    key: IdempotencyKey,
     price: i64,
     proof: Option<&FreshAuthProof>,
-) -> Result<Acted<()>, worth_query_host::Error> {
-    let line = line_ref(BOLTS.0, BOLTS.1)?;
-    let acceptance = AcceptPrice { line, price };
-    let run = Run::reviewed(reviewed, key.with_request(acceptance.request()), acceptance);
-    let run = match proof {
-        Some(proof) => run.with_proof(proof),
-        None => run,
-    };
-    buyer.act(run)
+) -> Result<(), worth_query_host::Error> {
+    let plan = buyer.plan_reviewed(
+        reviewed,
+        key,
+        AcceptPrice {
+            line: PoLine::at(BOLTS)?,
+            price,
+        },
+    )?;
+    Ok(buyer.execute(&plan, proof)?)
 }
 
 /// Whether `refusal` is a write to rows its writer's grants do not open,
@@ -131,28 +131,48 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
     // Standing behind it takes a step-up, which is spent once.
     let shown = buyer.durable_shown()?;
     let saved = shown.review_token()?;
-    let key = RunKey::unbounded([18; 32]);
+    let key = IdempotencyKey::unbounded([18; 32]);
     let unproven = accept_bolts(&buyer, shown.head(), key, QUOTED, None);
     assert!(matches!(
         &unproven,
         Err(e) if e.step_up_subject().is_some()
     ));
-    let proof = w.step_up(BOLTS)?;
-    let (_, committed) =
-        accept_bolts(&buyer, shown.head(), key, QUOTED, Some(&proof))?.executed()?;
+    let plan = buyer.plan_reviewed(
+        shown.head(),
+        key,
+        AcceptPrice {
+            line: PoLine::at(BOLTS)?,
+            price: QUOTED,
+        },
+    )?;
+    let proof = w.step_up(&plan)?;
+    accept_bolts(&buyer, shown.head(), key, QUOTED, Some(&proof))?;
     drop(shown);
     let reviewed = buyer.decode_reviewed_head(&saved)?;
     // Current step-up authorization precedes receipt lookup.
-    let fresh = w.step_up(BOLTS)?;
-    let retry = |price| accept_bolts(&buyer, &reviewed, key, price, Some(&fresh));
-    assert!(matches!(retry(QUOTED)?, Acted::Replayed { stamp, .. } if stamp == committed.stamp()));
-    assert!(matches!(retry(QUOTED + 1)?, Acted::Conflict));
+    let fresh = w.step_up(&plan)?;
+    let (_, publication) =
+        buyer.observe_publication(|s| accept_bolts(s, &reviewed, key, QUOTED, Some(&fresh)))?;
+    assert!(publication.is_none());
+    let changed = buyer.plan_reviewed(
+        &reviewed,
+        key,
+        AcceptPrice {
+            line: PoLine::at(BOLTS)?,
+            price: QUOTED + 1,
+        },
+    )?;
+    let changed_proof = w.step_up(&changed)?;
+    assert!(matches!(
+        buyer.execute(&changed, Some(&changed_proof)),
+        Err(worth_query_host::Refused::IdempotencyConflict {})
+    ));
     // A fresh request still needs an unspent step-up.
     let next = buyer.durable_shown()?;
     assert!(accept_bolts(
         &buyer,
         next.head(),
-        RunKey::unbounded([19; 32]),
+        IdempotencyKey::unbounded([19; 32]),
         QUOTED,
         Some(&proof)
     )
@@ -164,7 +184,10 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
     w.desk
         .land(&lead, w.desk.review(&lead, intake)?, Some(&approval))?;
     assert_eq!(bolt(&w)?, (QUOTED, QUOTED));
-    assert_eq!(w.order(ORDER)?.total_cents, 100 * QUOTED + 100 * 40);
+    assert_eq!(
+        w.order(ORDER)?.total_cents,
+        worth_query_host::Whole::Known(100 * QUOTED + 100 * 40)
+    );
     assert!(
         w.desk.price_intakes()?.is_empty(),
         "the intake went with it"
@@ -180,21 +203,35 @@ fn a_concurrent_revision_on_main_surfaces_a_conflict_in_the_review() -> Test {
     use worth_query_ops::OpsSessionExt;
     let stale = buyer.durable_shown()?;
     w.draft(ORDER + 1)?;
-    let proof = w.step_up(BOLTS)?;
-    let key = RunKey::unbounded([21; 32]);
+    let key = IdempotencyKey::unbounded([21; 32]);
+    let proof = w.step_up(&buyer.plan_reviewed(
+        stale.head(),
+        key,
+        AcceptPrice {
+            line: PoLine::at(BOLTS)?,
+            price: 130,
+        },
+    )?)?;
     let moved = accept_bolts(&buyer, stale.head(), key, 130, Some(&proof));
     assert!(matches!(
         moved,
         Err(ref e) if e.is_lost_race()
     ));
+    let proof = w.step_up(&buyer.plan_reviewed(
+        buyer.durable_shown()?.head(),
+        key,
+        AcceptPrice {
+            line: PoLine::at(BOLTS)?,
+            price: 130,
+        },
+    )?)?;
     accept_bolts(
         &buyer,
         buyer.durable_shown()?.head(),
         key,
         130,
         Some(&proof),
-    )?
-    .executed()?;
+    )?;
     w.desk.revise_price(&buyer, BOLTS, 130)?;
     let review = w.desk.review(&buyer, intake)?;
     let conflicts = review.conflicts().len();
@@ -210,14 +247,11 @@ fn a_price_written_straight_onto_main_lands_only_once_stepped_up_to() -> Test {
     let mut w = World::open()?;
     w.draft(ORDER)?;
     let buyer = w.buyer_session()?;
-    let line = line_ref(BOLTS.0, BOLTS.1)?;
+    let line = PoLine::at((BOLTS.0, BOLTS.1))?;
     use worth_query_ops::OpsSessionExt;
-    let direct = buyer.act(Run::fresh(RevisePrice {
-        line,
-        price: QUOTED,
-    }));
+    let direct = buyer.act(PoLine::edit(line).unit_price_cents(QUOTED));
     assert!(
-        matches!(&direct, Err(e) if gated(e)),
+        matches!(&direct, Err(e) if gated(&e.clone().into())),
         "{:?}",
         direct.map(drop)
     );
@@ -226,15 +260,21 @@ fn a_price_written_straight_onto_main_lands_only_once_stepped_up_to() -> Test {
     assert!(refused_by_gate(revised), "a revision is gated too");
     assert_eq!(bolt(&w)?, (BOLT_PRICE, BOLT_PRICE));
     // Once the buyer steps up to approve it, the revision lands.
-    let proof = w.step_up(BOLTS)?;
+    let proof = w.step_up(&buyer.plan_reviewed(
+        buyer.durable_shown()?.head(),
+        IdempotencyKey::unbounded([21; 32]),
+        AcceptPrice {
+            line: PoLine::at(BOLTS)?,
+            price: QUOTED,
+        },
+    )?)?;
     accept_bolts(
         &buyer,
         buyer.durable_shown()?.head(),
-        RunKey::unbounded([21; 32]),
+        IdempotencyKey::unbounded([21; 32]),
         QUOTED,
         Some(&proof),
-    )?
-    .executed()?;
+    )?;
     w.desk.revise_price(&buyer, BOLTS, QUOTED)?;
     assert_eq!(bolt(&w)?, (QUOTED, QUOTED));
     Ok(())
@@ -245,11 +285,8 @@ fn the_sync_plugins_own_session_writes_no_line_on_main() -> Test {
     let w = World::open()?;
     w.draft(ORDER)?;
     let sync = PluginHost::open_session(w.desk.home(), w.sync.installed.plugin_id())?;
-    let line = line_ref(BOLTS.0, BOLTS.1)?;
-    let revised = sync.act(RevisePrice {
-        line,
-        price: QUOTED,
-    });
+    let line = PoLine::at((BOLTS.0, BOLTS.1))?;
+    let revised = sync.act(PoLine::edit(line).unit_price_cents(QUOTED));
     assert!(
         matches!(&revised, Err(e) if unwritable_host(e)),
         "{:?}",
@@ -277,5 +314,161 @@ fn the_sync_plugins_own_session_writes_no_line_on_main() -> Test {
     let order = w.order(ORDER)?;
     assert_eq!(order.lines.len(), 2, "no line was added");
     assert_eq!(order.total_cents, total);
+    Ok(())
+}
+
+#[test]
+fn price_step_up_refuses_a_substituted_amount_without_spending_the_proof() -> Test {
+    use worth_query_ops::OpsSessionExt;
+    let mut w = World::open()?;
+    w.draft(ORDER)?;
+    let buyer = w.buyer_session()?;
+    let shown = buyer.durable_shown()?;
+    let key = IdempotencyKey::unbounded([42; 32]);
+    let proof = w.step_up(&buyer.plan_reviewed(
+        shown.head(),
+        key,
+        AcceptPrice {
+            line: PoLine::at(BOLTS)?,
+            price: 1_000,
+        },
+    )?)?;
+    let changed = accept_bolts(&buyer, shown.head(), key, 100_000, Some(&proof));
+    assert!(
+        matches!(changed, Err(ref e) if e.step_up_subject() == Some(PoLine::at(BOLTS)?.id())),
+        "{changed:?}"
+    );
+    accept_bolts(&buyer, shown.head(), key, 1_000, Some(&proof))?;
+    assert_eq!(bolt(&w)?, (BOLT_PRICE, 1_000));
+    Ok(())
+}
+
+#[test]
+fn reviewed_http_price_requires_the_disclosed_page_and_a_passkey_for_exact_cents() -> Test {
+    use super::buyer::{binary, Browser};
+    use super::wire::request;
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE, Engine as _};
+    let mut w = World::open()?;
+    w.draft(ORDER)?;
+    let buyer = w.buyer_session()?;
+    let head = buyer.review_position()?;
+    let price_plan = |price| -> Test<_> {
+        Ok(buyer.plan_reviewed_query(
+            &head,
+            AcceptPrice {
+                line: PoLine::at(BOLTS)?,
+                price,
+            },
+        )?)
+    };
+    let token = w.buyer.token.clone();
+    let page = w.buyer_door.get("/desk/lines", &token)?;
+    assert_eq!(page.status, 200, "{}", page.text()?);
+    let tag = page.header("ETag").ok_or("missing page ETag")?;
+    let line = BASE.encode(PoLine::at(BOLTS)?.id().to_le_bytes());
+    let path = format!("/desk/lines/{line}/accept-price");
+    let post = |price: i64, review: bool, proof: &str| {
+        let mut head =
+            format!("Authorization: Bearer {token}\r\nContent-Type: application/json\r\n");
+        if review {
+            head.push_str(&format!("If-Match: {tag}\r\n"));
+        }
+        if !proof.is_empty() {
+            head.push_str(&format!("Worth-Proof: {proof}\r\n"));
+        }
+        w.buyer_door.exchange(&request(
+            "POST",
+            &path,
+            &head,
+            format!(r#"{{"price":{price}}}"#).as_bytes(),
+        ))
+    };
+    assert_eq!(post(1000, false, "")?.status, 428);
+    let challenge = post(1000, true, "")?;
+    assert_eq!(challenge.status, 401, "{}", challenge.text()?);
+    let (assertion, intent, target) = w.buyer.assertion(&w.buyer_door, &price_plan(1000)?)?;
+    let expected = worth_http::StepUpChallenge::new(intent, [target]).header_value();
+    assert_eq!(
+        challenge.header("WWW-Authenticate"),
+        Some(expected.as_str())
+    );
+    let wrong = post(100000, true, &BASE.encode(binary(&assertion)?))?;
+    assert_eq!(wrong.status, 401);
+    assert_ne!(
+        wrong.header("WWW-Authenticate"),
+        challenge.header("WWW-Authenticate")
+    );
+    assert_eq!(bolt(&w)?.1, BOLT_PRICE);
+    let (assertion, ..) = w.buyer.assertion(&w.buyer_door, &price_plan(1000)?)?;
+    let result = post(1000, true, &BASE.encode(binary(&assertion)?))?;
+    assert_eq!(result.status, 200, "{}", result.text()?);
+    assert_eq!(bolt(&w)?.1, 1000);
+    let (assertion, ..) = w.buyer.assertion(&w.buyer_door, &price_plan(100000)?)?;
+    assert_eq!(
+        post(100000, true, &BASE.encode(binary(&assertion)?))?.status,
+        412
+    );
+    assert_eq!(bolt(&w)?.1, 1000);
+    Ok(())
+}
+
+#[test]
+fn desk_client_requires_review_and_posts_exact_integer_tokens() -> Test {
+    use worth_workshop::Desk;
+    let api = Desk::openapi()?;
+    assert!(
+        api.contains("Worth-Proof") && api.contains("WWW-Authenticate") && api.contains("\"428\"")
+    );
+    let root = std::env::temp_dir()
+        .canonicalize()?
+        .join(format!("desk-client-{}", std::process::id()));
+    std::fs::create_dir(&root)?;
+    Desk::typescript()?.sync_dir(&root)?;
+    std::fs::write(
+        root.join("purchase.ts"),
+        r#"
+import {post_desk_lines_line_accept_price as accept, get_desk_lines as lines, type ActionAdapter} from './index';
+async function purchase() {
+  const price = 9223372036854775807n;
+  const send: ActionAdapter = async (_, path, body, headers) => {
+    if (path !== '/desk/lines/abc/accept-price' || body !== '{"price":9223372036854775807}' ||
+        headers['If-Match'] !== '"review"' || headers['Worth-Proof'] !== 'proof') throw Error('wrong wire request');
+    return {status: 200, body: '{"outcome":"Executed","result":null}'};
+  };
+  const input = {line:'abc', price};
+  if (false) {
+    // @ts-expect-error a reviewed action has no unguarded overload
+    await accept(send, input);
+    // @ts-expect-error cents never pass through a JS number
+    await accept(send, {line:'abc', price:42}, {ifMatch:'x'});
+  }
+  const result = await accept(send, input, {ifMatch:'"review"', proof:'proof'});
+  if (!result.ok || result.outcome !== 'Executed' || result.value !== null) throw Error('bad result');
+  const read = await lines(async () => ({status:200, etag:'"page"', body:
+    '{"rows":[{"id":"abc","fields":{"po":"ref","number":1,"line":1,"sku":"bolt","quantity":3,"unit_price_cents":10,"approved_unit_price_cents":9223372036854775807,"line_total_cents":30}}],"next_cursor":null}'}));
+  if (!read.ok || read.value[0].fields.approved_unit_price_cents !== price) throw Error('rounded price');
+}
+void purchase();
+"#,
+    )?;
+    let tsc = std::process::Command::new("tsc")
+        .current_dir(&root)
+        .args([
+            "--strict",
+            "--noUnusedLocals",
+            "--target",
+            "ES2022",
+            "--module",
+            "Node16",
+            "purchase.ts",
+        ])
+        .status()?;
+    assert!(tsc.success());
+    let node = std::process::Command::new("node")
+        .current_dir(&root)
+        .arg("purchase.js")
+        .status()?;
+    std::fs::remove_dir_all(root)?;
+    assert!(node.success());
     Ok(())
 }

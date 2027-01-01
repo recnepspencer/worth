@@ -6,10 +6,10 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy,
     WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Draft, Error, Home, Session};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::CancellationSource;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use super::fixture::{budget, config, principal, OWNER};
 
@@ -106,11 +106,7 @@ fn world(cost: i64) -> World {
     let buyer = home.session(principal(&home, "buyer", OWNER)).unwrap();
     let plain = [Ability::Read, Ability::Write];
     let caster = home.session(principal(&home, "caster", &plain)).unwrap();
-    let casting = buyer
-        .act(Run::fresh(InsertCasting { size: 1, cost }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+    let casting = buyer.act(InsertCasting { size: 1, cost }).unwrap();
     World {
         _home: home,
         buyer,
@@ -121,12 +117,12 @@ fn world(cost: i64) -> World {
 
 impl World {
     fn shrink(&self, by: &Session<Mill>) -> Error {
-        by.act(Run::fresh(SetSize {
+        by.act(SetSize {
             casting: self.casting,
             size: 0,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap_err()
+        .into()
     }
 
     /// All the caster can come by: what its commit and its preview were
@@ -139,12 +135,11 @@ impl World {
             "{refused:?}"
         );
         let previewed = self.caster.preview(
-            Run::fresh(SetSize {
+            SetSize {
                 casting: self.casting,
                 size: 0,
-            }),
+            },
             |(), preview| {
-                use worth_query_host::SnapshotRead;
                 let quote = preview.output::<Quote>(self.casting);
                 Ok(format!("{quote:?}"))
             },
@@ -172,6 +167,14 @@ impl World {
 #[test]
 fn a_hidden_refusal_says_nothing() {
     let worlds = [5, 6, LIMIT + 1].map(world);
+    let missing = Error::not_found_entity(worlds[0].casting.id());
+    let withheld = Error::from(worth_query_decl::Error::Withheld { field: "cost" });
+    let expected = (Error::NOT_AVAILABLE, None);
+    assert_eq!(missing.external_refusal(), expected);
+    assert_eq!(withheld.external_refusal(), expected);
+    for world in &worlds {
+        assert_eq!(world.shrink(&world.caster).external_refusal(), expected);
+    }
     let told = worlds.each_ref().map(World::told);
     assert!(told[0].contains("Withheld"), "{}", told[0]);
     for told in &told[1..] {
@@ -199,6 +202,12 @@ fn a_hidden_refusal_says_nothing() {
             evidence
         );
         assert!(refused.producer_refusal_checked::<Label>().is_none());
+        let (spec, declared) = refused.external_refusal();
+        assert_eq!(spec.code, "HOST_PRODUCER_REFUSED");
+        assert_eq!(
+            declared,
+            Some(("mill.quote", evidence.to_string().as_str()))
+        );
         assert_eq!(world.buyer.pin().unwrap().commit(), head);
     }
 }

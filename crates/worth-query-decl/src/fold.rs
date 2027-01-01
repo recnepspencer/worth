@@ -10,8 +10,8 @@ use std::any::TypeId;
 use worth_value::FoldDisclosure;
 use worth_value::FoldMode;
 use worth_value::GraphLaw;
-use worth_value::Reduced;
 use worth_value::Value;
+use worth_value::Whole;
 
 pub enum ReaderFold {}
 pub enum ReleasedFold {}
@@ -123,7 +123,7 @@ impl FoldDecl {
                 id: TypeId::of::<F>(),
                 check: crate::summary::validate_summary::<F::Summary>,
             },
-            producer: ProducerDecl::new::<Reduced<F::Summary>>(name, version),
+            producer: ProducerDecl::new::<Whole<F::Summary>>(name, version),
             along,
             mode: F::MODE,
             node,

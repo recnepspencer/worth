@@ -1,5 +1,4 @@
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, NameStanding, NamedRef, RebacPolicy, WorthAction, WorthEntity};
-use worth_query_decl::lowering::{WorthAction, WorthEntity};
 use worth_query_host::{Draft, Error};
 #[derive(Clone, Copy, Eq, PartialEq, worth_query_decl::WorthNameRole)]
 #[worth(name = "plan.roles")]

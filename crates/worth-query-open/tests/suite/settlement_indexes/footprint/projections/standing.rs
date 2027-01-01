@@ -5,7 +5,7 @@ use crate::suite::fixture::{
     OWNER,
 };
 use worth_query_decl::{NameStanding, NamedRef};
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsDraftAdvancedExt;
 
 #[derive(WorthEntity)]
@@ -37,14 +37,11 @@ pub fn plan(d: &mut worth_query_host::Draft<'_, Drawing, Plan>) -> Result<Entity
     d.name_entity(second, "pick.faces", b"second")?;
     for (position, face) in [(2, second), (1, first), (3, second)] {
         let target = d.named::<Faces>(face)?;
-        d.insert(
-            NewRequest {
-                model,
-                position,
-                target,
-            }
-            .build()?,
-        )?;
+        d.insert(NewRequest {
+            model,
+            position,
+            target,
+        })?;
     }
     Ok(first)
 }
@@ -59,8 +56,7 @@ pub struct PickFace;
     rank=Request::POSITION, owner=Request::MODEL, reads_earlier(Pick::STATE))]
 pub struct Prior;
 
-#[derive(WorthQuery)]
-#[worth(name="drawing.picks", from=Pick, public, order_by(position))]
+#[worth_query_decl::listing(name="drawing.picks", from=Pick, public, order_by(position))]
 pub struct Picks;
 
 #[worth_query_host::action(name = "drawing.delete_face", writes(Face))]
@@ -111,7 +107,7 @@ fn earlier_emitted_standings_follow_the_named_faces_retirement() -> Result<(), E
             .0;
     let who = principal(&home, "designer", OWNER);
     let s = home.session(who)?;
-    let (first, _) = s.act(Run::fresh(Plan {}))?.executed()?;
+    let first = s.act(Plan {})?;
     let counts = || {
         let pin = s.pin().unwrap();
         pin.query(Picks)
@@ -122,7 +118,7 @@ fn earlier_emitted_standings_follow_the_named_faces_retirement() -> Result<(), E
             .collect::<Vec<_>>()
     };
     assert_eq!(counts(), [vec![0, 0], vec![1, 0], vec![2, 0]]);
-    s.act(Run::fresh(DeleteFace { row: first }))?.executed()?;
+    s.act(DeleteFace { row: first })?;
     assert_eq!(counts(), [vec![0, 0], vec![0, 1], vec![1, 1]]);
     Ok(())
 }

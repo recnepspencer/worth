@@ -3,7 +3,7 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use worth_query_ops::OpsSessionExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 /// What the reader is told of `ids` now, with its posture's movement and the
 /// wakes since the last look.
@@ -44,10 +44,10 @@ impl Watcher {
 }
 
 fn edit_refused(session: &Session<Floor>, block: EntityRef<Block>) -> String {
-    let acted = session.act(Run::fresh(Edit {
+    let acted = session.act(Edit {
         ops: worth_query_decl::BoundedVec::new(vec![FloorOp::SetLoad { block, load: 9 }]).unwrap(),
-    }));
-    let refused = acted.and_then(Acted::executed).map(|_| ()).unwrap_err();
+    });
+    let refused = acted.map(|_| ()).unwrap_err();
     format!("{refused:?} {refused}")
 }
 
@@ -165,7 +165,7 @@ fn a_callback_that_names_a_third_block_refuses_its_commit() {
     let session = home.session(who).unwrap();
     let insert = |x: f64| {
         let area = cube([x, 0.0, 0.0], 1.0);
-        let acted = session.act(Run::fresh(Edit {
+        let acted = session.act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![FloorOp::InsertBlock {
                 scope_raw: None,
                 area,
@@ -174,8 +174,8 @@ fn a_callback_that_names_a_third_block_refuses_its_commit() {
                 run_hook: false,
             }])
             .unwrap(),
-        }));
-        acted.and_then(Acted::executed).map(|_| ())
+        });
+        acted.map(|_| ())
     };
     insert(0.0).unwrap();
     assert!(

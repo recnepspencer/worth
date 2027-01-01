@@ -11,7 +11,7 @@ use std::sync::{
 use worth_query_decl::Ability;
 use worth_query_host::{Demanded, Error, Home, MAIN};
 use worth_query_open::{MemoBudget, RamDisk, RamMedia};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[test]
 fn reading_elections_saves_and_branch_lifetimes_match_the_model() {

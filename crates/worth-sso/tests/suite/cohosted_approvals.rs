@@ -14,7 +14,7 @@ use worth_query_decl::{
     ScopeKey, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
-    ApprovalDiscard, Draft, Grant, GrantTarget, Home, HomeId, PrincipalStatus, Run, Session, MAIN,
+    ApprovalDiscard, Draft, Grant, GrantTarget, Home, HomeId, PrincipalStatus, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_sso::{FederatedSubject, RelyingParty};
@@ -155,7 +155,7 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
     let source = local.branches().create("proposal")?;
     local.branches().switch(source)?;
     for size in [5, 6] {
-        local.act(Run::fresh(Edit { size }))?.executed()?;
+        local.act(Edit { size })?;
     }
     let plan = lander
         .branches()

@@ -6,6 +6,7 @@ pub use crate::field::{
 };
 pub use crate::key::__KeyRecord;
 pub use crate::parts::Unpacked;
+pub use crate::pending::KeyRole;
 pub use crate::pending::{__LinkField, __LowerRow, __unbound, PendingRow, PendingValue, RowSink};
 pub use crate::probe::KeyDomain;
 pub use crate::program::declaration::{
@@ -21,9 +22,9 @@ pub use crate::program::declaration::{
 };
 pub use crate::program::{
     __Used, __UsedQuestion, AbilitySet, Binding, BothBound, Branch, CaseBinding, CaseBound,
-    HostBound, InlineIndexOf, InlineRelationOf, ListedIn, Listing, ManualBound, Member, PartAt,
-    Place, Policy, ProgramEntry, ReadAt, ReadSlot, ScopeKind, WorthDeclaration,
+    HostBound, InlineEdit, InlineIndexOf, InlineRelationOf, ListedIn, Listing, ManualBound, Member,
+    PartAt, Place, Policy, ProgramEntry, ReadAt, ReadSlot, ScopeKind, WorthDeclaration,
 };
 pub use worth_macros::{
-    host_action, host_admit, host_approval_case, host_producer, host_recipe, host_transition,
+    host_action, host_admit, host_approval_case, host_producer, host_question, host_transition,
 };

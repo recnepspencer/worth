@@ -12,19 +12,16 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 use worth_query_decl::{Ability, EntityRef, Rights};
-use worth_query_host::{
-    Acted, Demanded, Grant, GrantTarget, Home, PinnedSnapshot, Run, Session, SnapshotRead,
-};
+use worth_query_host::{Demanded, Grant, GrantTarget, Home, ReadHead, Session};
 use worth_query_open::{MemoBudget, RamDisk, RamMedia};
 
 fn change(editor: &Session<Cad>, part: EntityRef<Part>, x: i64) {
     editor
-        .act(Run::fresh(crate::suite::fixture::EditCad {
+        .act(crate::suite::fixture::EditCad {
             batch: crate::suite::fixture::CadOps {
                 ops: vec![crate::suite::fixture::CadOp::SetPartX { part, x }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 
@@ -147,7 +144,7 @@ fn durable_children_and_their_parents_survive_reopen_and_track_edits() {
     let part = parts(&home.session(actor).unwrap(), 1)[0];
     // Two parents of one child.
     let (first, second) = (Count::Below(part, 1), Count::Below(part, 0));
-    let audited = |home: &Home<Cad>, pin: &PinnedSnapshot<Cad>| {
+    let audited = |home: &Home<Cad>, pin: &ReadHead<Cad>| {
         runs::<Cad, PartCount, _>(home, pin, || {
             taken(
                 home.persist::<PartAudit>(pin, &second.clone().into())
@@ -155,7 +152,7 @@ fn durable_children_and_their_parents_survive_reopen_and_track_edits() {
             )
         })
     };
-    let counted = |home: &Home<Cad>, pin: &PinnedSnapshot<Cad>| {
+    let counted = |home: &Home<Cad>, pin: &ReadHead<Cad>| {
         runs::<Cad, PartCount, _>(home, pin, || {
             home.save::<PartCount>(pin, first.clone()).unwrap()
         })
@@ -355,7 +352,7 @@ fn a_waiter_validates_the_shared_parent_on_its_own_commit() {
     let before = editor.pin().unwrap();
     change(&editor, part, 19);
     let after = editor.pin().unwrap();
-    let ask = |pin: &PinnedSnapshot<Cad>| pin.once::<PartCount>(Count::Below(part, 1));
+    let ask = |pin: &ReadHead<Cad>| pin.once::<PartCount>(Count::Below(part, 1));
     let (tx, rx) = mpsc::channel();
     thread::scope(|s| {
         let first = interlude.during(

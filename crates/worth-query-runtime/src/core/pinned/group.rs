@@ -14,12 +14,12 @@ impl Pinned {
         slot: usize,
         owner: EntityId,
         key: &[worth_value::Value],
-    ) -> Result<worth_value::Reduced<S>, Error> {
+    ) -> Result<worth_value::Whole<S>, Error> {
         let stale = || Error::snapshot_stale(self.origin.commit());
         // A confined preview recipe is already part of settled release.
         // A published head would both miss the drafted members and
         // belong to a different access cache from this private view.
-        if matches!(&self.fence, Fence::Confined(_))
+        if matches!(&self.fence, Fence::Reads(_))
             && matches!(
                 self.scope(),
                 worth_relational::AttemptScope::CommitPreview

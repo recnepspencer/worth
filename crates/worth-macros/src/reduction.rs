@@ -1,5 +1,5 @@
 //! `#[derive(WorthReduction)]`: either over an explicit `group = MyGroup`,
-//! or directly over a disclosure class owner via `on = ChildEntity, by = owner`.
+//! or directly over a class owner or a required entity reference.
 
 use crate::attr::{Attrs, Value};
 use proc_macro2::TokenStream;
@@ -11,7 +11,8 @@ fn qualify_field(on: Option<&Path>, field: Path) -> Path {
         && let Some(entity) = on
     {
         let mut qualified = entity.clone();
-        if let Some(seg) = field.segments.into_iter().next() {
+        if let Some(mut seg) = field.segments.into_iter().next() {
+            seg.ident = crate::fields::constant(&seg.ident);
             qualified.segments.push(seg);
         }
         qualified
@@ -41,14 +42,23 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let (group_ty, owner_group_def) = match (explicit_group, &on, by) {
         (Some(group), None, None) => (quote!(#group), TokenStream::new()),
         (None, Some(entity), Some(by_entry)) => {
-            if by_entry.word()? != "owner" {
-                return Err(Error::new(
-                    by_entry.span(),
-                    "inline reduction grouping supports `by = owner`; for custom keys declare `#[derive(WorthGroup)]` and pass `group = Group`",
-                ));
-            }
-            let group_ident = format_ident!("__WorthOwnerGroup_{ident}", span = ident.span());
-            let group_name = format!("{name}.owner");
+            let by = by_entry.word()?;
+            let (owner, via) = if by == "owner" {
+                (
+                    quote!(<#entity as ::worth_query_decl::lowering::ClassChild>::Owner),
+                    quote!(<#entity as ::worth_query_decl::lowering::ClassChild>::VIA),
+                )
+            } else {
+                let handle =
+                    crate::fields::constant(by_entry.path()?.get_ident().ok_or_else(|| {
+                        Error::new(by_entry.span(), "expected a reference field")
+                    })?);
+                let via = quote!(#entity::#handle.group_position());
+                let owner = quote!(<<#entity as ::worth_query_decl::lowering::GroupField<{#via}>>::Value as ::worth_query_decl::lowering::SubjectAddress>::Subject);
+                (owner, via)
+            };
+            let group_ident = format_ident!("__WorthGroup_{ident}", span = ident.span());
+            let group_name = format!("{name}.{by}");
             let def = quote! {
                 #[allow(non_camel_case_types)]
                 #[doc(hidden)]
@@ -59,8 +69,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                     const GROUP: ::core::option::Option<::worth_query_decl::lowering::GroupDecl> =
                         ::core::option::Option::Some(::worth_query_decl::lowering::GroupDecl {
                             name: #group_name,
-                            owner: <<#entity as ::worth_query_decl::lowering::ClassChild>::Owner as ::worth_query_decl::lowering::WorthEntity>::ENTITY,
-                            fields: &[<#entity as ::worth_query_decl::lowering::ClassChild>::VIA],
+                            owner: <#owner as ::worth_query_decl::lowering::WorthEntity>::ENTITY,
+                            fields: &[#via],
                             components: ::core::option::Option::None,
                         });
                     fn bind(
@@ -75,8 +85,9 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 }
                 impl ::worth_query_decl::lowering::WorthGroup for #group_ident {
                     type Row = #entity;
-                    type Owner = <#entity as ::worth_query_decl::lowering::ClassChild>::Owner;
-                    type Key = ::worth_query_decl::EntityRef<<#entity as ::worth_query_decl::lowering::ClassChild>::Owner>;
+                    const VIA: u16 = #via;
+                    type Owner = #owner;
+                    type Key = ::worth_query_decl::EntityRef<#owner>;
                     const NAME: &'static str = #group_name;
                 }
             };
@@ -85,13 +96,13 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         (Some(_), Some(_), _) | (Some(_), _, Some(_)) => {
             return Err(Error::new(
                 attrs.span(),
-                "use either `group = Group` or `on = Entity, by = owner`, not both",
+                "use either `group = Group` or `on = Entity, by = owner_or_reference`, not both",
             ));
         }
         _ => {
             return Err(Error::new(
                 attrs.span(),
-                "a reduction requires `group = Group` or `on = Entity, by = owner`",
+                "a reduction requires `group = Group` or `on = Entity, by = owner_or_reference`",
             ));
         }
     };
@@ -141,7 +152,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         .map(|(t, v)| quote!(<#t as ::worth_query_decl::lowering::FieldType>::from_value(#v)?));
     Ok(quote! {
         #owner_group_def
-        #(const _: ::worth_query_decl::lowering::FieldRef<#row, <#row as ::worth_query_decl::lowering::GroupField<{#all.position()}>>::Value, {#all.position()}> = #all;)*
+        #(const _: ::worth_query_decl::lowering::FieldRef<#row, <#row as ::worth_query_decl::lowering::GroupField<{#all.position()}>>::Value> = #all.unplaced();)*
         const _: usize = ::worth_query_decl::lowering::summary_wire_bound::<#summary>();
         impl ::worth_query_decl::lowering::WorthReduction for #ident {
             type Group = #group_ty;

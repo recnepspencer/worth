@@ -45,6 +45,14 @@ pub(super) fn names() -> RowKey {
     RowKey::new(Scope::Branch, 8, crate::rows::NO_ITEM, PRESENCE)
 }
 
+pub(super) fn revision() -> RowKey {
+    RowKey::new(Scope::Branch, 10, crate::rows::NO_ITEM, PRESENCE)
+}
+
+pub(super) fn witness(subject: EntityId, table: TableId) -> RowKey {
+    RowKey::new(Scope::Branch, 9, subject, SchemaAspectId::new(table.get()))
+}
+
 fn posting(result: &mut Vec<RowKey>, key: RowKey, cell: &crate::StoredCell) {
     if let Some(worth_value::Value::Entity(end)) = cell.field(0) {
         result.push(page::posting(key.aspect(), *end));
@@ -60,12 +68,16 @@ pub(in crate::readings) fn changed(
     // of the large set and order the immutable result once.
     let mut common = BTreeSet::new();
     let mut result = Vec::with_capacity(changes.len());
+    if !changes.is_empty() {
+        result.push(revision());
+    }
     let mut last_row = None;
     for change in changes {
         let key = change.key;
         // A reverse witness posting is indexed under the input row.
         // Adding an answer does not edit the subject it points at.
         if key.cluster() == SystemCluster::Witnesses.id() && key.aspect() != PRESENCE {
+            result.push(witness(key.entity(), key.item().table()));
             continue;
         }
         // Home includes a directory change for each settled row whose

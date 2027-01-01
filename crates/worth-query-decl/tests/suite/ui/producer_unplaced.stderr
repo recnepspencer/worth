@@ -12,7 +12,7 @@ error[E0080]: evaluation panicked: use a placed field constant in producer reads
 15 | #[derive(WorthProducer)]
    |          ^^^^^^^^^^^^^ evaluation of `<Balance as worth_query_decl::lowering::WorthReadSet>::READS` failed inside this call
    |
-note: inside `FieldRef::<Account, u64, u16::MAX>::__producer_id`
+note: inside `FieldRef::<Account, u64>::__producer_id`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here
@@ -20,7 +20,7 @@ note: inside `FieldRef::<Account, u64, u16::MAX>::__producer_id`
   ::: src/row/field_ref.rs
    |
    | /         assert!(
-   | |             F != UNPLACED,
+   | |             F::POSITION != UNPLACED,
    | |             "use a placed field constant in producer reads"
    | |         );
    | |_________- in this macro invocation

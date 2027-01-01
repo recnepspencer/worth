@@ -39,8 +39,7 @@ pub struct Held;
 #[derive(worth_query_decl::WorthRelation)]
 #[worth(name="demo.required",from=Input,to=Piece)]
 pub struct Required;
-#[derive(WorthQuery)]
-#[worth(name="demo.pieces",from=Piece,public,order_by(number))]
+#[worth_query_decl::listing(name="demo.pieces",from=Piece,public,order_by(number))]
 pub struct Pieces;
 
 #[derive(WorthEntity)]
@@ -189,8 +188,11 @@ fn open(disk: &RamDisk, priced: bool, calls: Arc<AtomicUsize>) -> Home<Demo> {
 
 type PieceHistory = EntityLineage<EntityRef<Piece>>;
 
-fn pieces(v: &(impl SnapshotRead<Demo> + OpsReadExt<Demo>)) -> Result<Vec<PieceHistory>, Error> {
-    v.query(Pieces)?
+fn pieces(
+    v: &(impl worth_query_host::ReadSource<Demo> + OpsReadExt<Demo>),
+) -> Result<Vec<PieceHistory>, Error> {
+    v.as_view()
+        .query(Pieces)?
         .rows()
         .iter()
         .map(|row| Ok(v.lineage_of(row.id()?)?.unwrap()))
@@ -206,24 +208,24 @@ enum Reunion {
 }
 
 fn check(
-    v: &(impl SnapshotRead<Demo> + OpsReadExt<Demo>),
+    v: &(impl worth_query_host::ReadSource<Demo> + OpsReadExt<Demo>),
     input: EntityRef<Input>,
     root: &PieceHistory,
     expected: &[PieceHistory],
     links: (bool, bool),
 ) -> Result<(), Error> {
     assert_eq!(pieces(v)?, expected);
-    let edited = v.row(input)?;
+    let edited = v.as_view().row(input)?;
     assert_eq!((edited.left, edited.right), (10, 20));
     for part in expected {
-        assert_eq!(v.row(part.entity)?.number, 30);
+        assert_eq!(v.as_view().row(part.entity)?.number, 30);
     }
     if let [joined] = expected {
         assert_eq!(v.edge::<Held>(input, joined.entity)?, links.0);
         assert_eq!(v.edge::<Required>(input, joined.entity)?, links.1);
         for name in [root.name, joined.name] {
             assert_eq!(
-                v.resolve_name(name, NameSelection::Exact)?,
+                v.as_view().resolve_name(name, NameSelection::Exact)?,
                 ResolvedName::Exact(joined.entity.id())
             );
         }
@@ -236,22 +238,20 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
     let home = open(&disk, priced, Arc::default());
     let owner = principal(&home, "owner", OWNER);
     let session = home.session(owner).unwrap();
-    let (input, _) = session
-        .act(Run::fresh(InsertInput {
+    let input = session
+        .act(InsertInput {
             scope: None,
             split: false,
             left: 0,
             right: 0,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let set = |split| {
         session
-            .act(Run::fresh(SetInputSplit {
+            .act(SetInputSplit {
                 row: input,
                 value: split,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
     };
     let current = || pieces(&session.pin().unwrap()).unwrap();
@@ -280,14 +280,13 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
     };
     let source = (!matches!(history, Reunion::Target)).then(reunite);
     session
-        .act(Run::fresh(Edit {
+        .act(Edit {
             input,
             left: 10,
             joined: source.as_ref().map(|j| j.entity),
             link_held: links.0,
             link_required: links.1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     if let Some(joined) = &source {
         assert_eq!(current(), std::slice::from_ref(joined));
@@ -308,11 +307,10 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
         vec![source.unwrap_or_else(reunite)]
     };
     session
-        .act(Run::fresh(SetInputRight {
+        .act(SetInputRight {
             row: input,
             value: 20,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 
     let review = branches

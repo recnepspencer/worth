@@ -20,14 +20,13 @@ pub struct Quote {
     pub number: u64,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "desk.brief", question = EntityRef<Quote>, reads(Quote::NUMBER), memo(Quote::NUMBER),
+#[worth_query_decl::question(name = "desk.brief", question = EntityRef<Quote>, memo(Quote::NUMBER),
         output = u64)]
 pub struct Brief;
 
 impl Brief {
     fn evaluate(
-        reads: &Confined<'_, Desk, Self>,
+        reads: &Reads<'_, Desk, Self>,
         quote: &EntityRef<Quote>,
     ) -> Result<
         u64,
@@ -51,8 +50,7 @@ pub struct Rendering {
     pub pages: Option<u32>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "desk.renderings", from = Rendering, ability = Read, order_by(quote))]
+#[worth_query_decl::listing(name = "desk.renderings", from = Rendering, ability = Read, order_by(quote))]
 pub struct Renderings;
 
 #[worth_query_host::action(name = "desk.insert_quote", writes(Quote))]

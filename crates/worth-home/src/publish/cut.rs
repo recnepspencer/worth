@@ -25,6 +25,7 @@ use worth_relational::{
 /// What a committed delta did.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Receipt {
+    attempts: u8,
     head: Option<BranchHead>,
     stamp: Stamp,
     need: Option<Need>,
@@ -33,6 +34,16 @@ pub struct Receipt {
     stages: Vec<CommitStage>,
 }
 impl Receipt {
+    /// Number of transaction attempts that led to this publication.
+    pub fn attempts(&self) -> u8 {
+        self.attempts
+    }
+    #[must_use]
+    pub fn with_attempts(mut self, attempts: u8) -> Self {
+        self.attempts = attempts;
+        self
+    }
+
     /// The exact reference after this decision, before later writes in the same batch.
     pub fn head(&self) -> Option<BranchHead> {
         self.head
@@ -216,6 +227,7 @@ impl<'a, E, T> Cut<'a, E, T> {
                     details,
                 } = candidate;
                 let receipt = |change: Option<Change>| Receipt {
+                    attempts: 1,
                     head: change
                         .as_ref()
                         .and_then(|c| c.head)

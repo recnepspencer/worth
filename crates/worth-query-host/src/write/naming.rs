@@ -1,7 +1,7 @@
 //! Persistent names assigned by a declared writer.
 
 use worth_query_decl::lowering::{
-    Declares, Entity, Naming, Reads, WorthEntity, WorthNameDiscriminator, WorthNameRole, Writes,
+    Declares, Entity, Naming, WorthEntity, WorthNameDiscriminator, WorthNameRole, Writes,
 };
 use worth_query_decl::{lowering::SplitsWith, EntityRef};
 use worth_relational::{Birth, EntityName, NameSpec, NamingBatch, OfEntity};
@@ -33,9 +33,26 @@ impl<P: worth_query_decl::lowering::ProgramScope, A> Draft<'_, P, A> {
     ) -> Result<worth_query_decl::NamedRef<S>, Error>
     where
         P: Declares<Naming, S> + Declares<Entity, S::Target>,
-        A: Reads<S::Target>,
     {
         self.inner.named::<S>(row)
+    }
+
+    /// Require this followed field to resolve throughout the owner's scope,
+    /// including at publication of this action's settled destination.
+    pub fn unbroken<
+        E,
+        T: worth_query_decl::lowering::EmittedEntity,
+        I: worth_query_decl::lowering::FieldMarker + 'static,
+    >(
+        &mut self,
+        _: worth_query_decl::lowering::FieldRef<E, worth_query_decl::Ref<T>, I>,
+        owner: EntityRef<E::Owner>,
+    ) -> Result<(), Error>
+    where
+        E: worth_query_decl::lowering::ClassChild + worth_query_decl::lowering::Follows<I>,
+        P: Declares<Entity, E> + Declares<Entity, E::Owner>,
+    {
+        self.require_unbroken_inner::<worth_query_decl::lowering::FieldRef<E, worth_query_decl::Ref<T>, I>, _>(owner)
     }
 
     #[inline]

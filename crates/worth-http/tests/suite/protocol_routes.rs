@@ -32,7 +32,7 @@ fn hooked(limits: HttpLimits) -> Test<(World, Log)> {
     let mut w = open()?;
     let log = Log::default();
     let mut routes = WorthHttpRouter::<Bank>::new();
-    routes.query::<Board, Json>("/board")?;
+    routes.query::<Board>("/board")?;
     for method in [Method::GET, Method::POST] {
         let log = log.clone();
         routes.protocol_route(method, "/hook", CAP, move |head, body, now| {
@@ -198,7 +198,7 @@ fn unfinished_protocol_requests_count_against_the_request_limit() -> Test {
 fn only_the_mounted_methods_reach_a_handler_and_none_may_upgrade() -> Test {
     let mut w = open()?;
     let mut routes = WorthHttpRouter::<Bank>::new();
-    routes.query::<Board, Json>("/board")?;
+    routes.query::<Board>("/board")?;
     routes.protocol_route(Method::POST, "/hook", CAP, |_, body, _| {
         Ok(Response::new(body))
     })?;
@@ -298,9 +298,13 @@ fn one_path_has_one_kind_of_route_and_one_handler_for_each_method() -> Test {
     ) -> Result<(), Error> {
         routes.protocol_route(method, path, CAP, |_, body, _| Ok(Response::new(body)))
     }
-    let query: Mount = |r, p, _| r.query::<Board, Json>(p);
-    let grouped: Mount = |r, p, _| r.grouped::<Board, Json>(p, Pace::immediate());
-    let action: Mount = |r, p, _| r.action::<Deposit, Json>(p);
+    let query: Mount = |r, p, _| r.query::<Board>(p);
+    let grouped: Mount = |r, p, _| {
+        r.grouped::<Board, _>(p, Pace::immediate(), |live| {
+            live.grouped(Account::REGION, Account::BALANCE)
+        })
+    };
+    let action: Mount = |r, p, _| r.action::<Deposit>(p);
     let blob: Mount = |r, p, w| {
         let target = BlobTarget::Fixed(MAIN, w.account);
         r.blob::<Update, _, _, _>(p, target, Account::FILE, [4; 32])
@@ -364,9 +368,9 @@ fn one_path_has_one_kind_of_route_and_one_handler_for_each_method() -> Test {
 #[test]
 fn a_feed_cannot_take_a_mounted_path_and_leaves_the_router_open() -> Test {
     let mut routes = WorthHttpRouter::<Bank>::new();
-    let path = "/_devtools/client-contract/python/file";
+    let path = "/_devtools/client-contract/typescript/file";
     routes.protocol_route(Method::GET, path, CAP, |_, body, _| Ok(Response::new(body)))?;
-    let refused = routes.mount_dev_client_feed(ClientTarget::Python);
+    let refused = routes.mount_dev_client_feed(ClientTarget::TypeScript);
     assert!(matches!(refused, Err(Error::Configuration)));
     routes.protocol_route(Method::GET, "/hook", CAP, |_, body, _| {
         Ok(Response::new(body))

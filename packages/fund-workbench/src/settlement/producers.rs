@@ -1,6 +1,6 @@
 use super::*;
 
-#[worth_query_host::producer(
+#[worth_query_host::settle(
     name = "fund.settle",
     rank = Trade::RANK,
     owner = Trade::DESK,
@@ -22,23 +22,20 @@ pub fn trade_settle(
     let ticket = r.read_field(t, Trade::TICKET)?;
     let value = r.read_field(t, Trade::VALUE_CENTS)?;
     let risk_bucket = r.read_field(t, Trade::RISK_BUCKET)?;
-    let mut place = |number, value_cents, plan| {
-        let slot = rows.put(
+    let mut place = |number, value_cents| {
+        rows.put(
             LotKey(number),
             NewPositionLot {
                 number,
                 value_cents,
                 risk_bucket,
             },
-        )?;
-        rows.name(slot, plan)
+        )
     };
     match r.read_field(t, Trade::ALLOCATION)? {
-        Allocation::Fill => place(
-            ticket,
-            value,
-            NamePlan::renewable_birth::<LotNames>(&FillOccurrence(t)),
-        )?,
+        Allocation::Fill => {
+            place(ticket, value)?;
+        }
         Allocation::Split {
             first,
             second,
@@ -48,18 +45,12 @@ pub fn trade_settle(
                 .checked_sub(first_cents)
                 .ok_or(RiskRefusal::Overflow)?;
             for (number, cents) in [(first, first_cents), (second, other)] {
-                place(
-                    number,
-                    cents,
-                    NamePlan::split::<LotNames, _>(LotKey(ticket), LotRole::Fill, Fill { number }),
-                )?;
+                place(number, cents)?.split_from(LotKey(ticket))?;
             }
         }
-        Allocation::Consolidate { first, second } => place(
-            ticket,
-            value,
-            NamePlan::merge(&[LotKey(first), LotKey(second)]),
-        )?,
+        Allocation::Consolidate { first, second } => {
+            place(ticket, value)?.merged_from([LotKey(first), LotKey(second)])?;
+        }
     }
     rows.put(
         LotKey(ticket),
@@ -70,7 +61,7 @@ pub fn trade_settle(
     Ok(value)
 }
 
-#[worth_query_host::producer(
+#[worth_query_host::settle(
     name = "fund.exposure",
     reads(Book::{DESK, WATCH}, PositionLot::VALUE_CENTS),
     probes(RiskBuckets),
@@ -98,11 +89,7 @@ pub fn book_exposure(
     })
 }
 
-#[worth_query_host::producer(
-    name = "fund.risk_check",
-    reads(Book::LIMIT_CENTS),
-    uses(BookExposure)
-)]
+#[worth_query_host::settle(name = "fund.risk_check", reads(Book::LIMIT_CENTS), uses(BookExposure))]
 pub fn risk_limit_check(
     r: &mut ProducerReads<'_, RiskLimitCheck>,
     book: EntityRef<Book>,
@@ -122,7 +109,7 @@ pub fn risk_limit_check(
     })
 }
 
-#[worth_query_host::producer(name = "fund.margin", uses(RiskLimitCheck))]
+#[worth_query_host::settle(name = "fund.margin", uses(RiskLimitCheck))]
 pub fn margin_call_active(
     r: &mut ProducerReads<'_, MarginCallActive>,
     book: EntityRef<Book>,
@@ -133,7 +120,7 @@ pub fn margin_call_active(
     ))
 }
 
-#[worth_query_host::producer(
+#[worth_query_host::settle(
     name = "fund.collateral_required",
     reads(Book::LIMIT_CENTS),
     uses(MarginCallActive)

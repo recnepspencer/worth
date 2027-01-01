@@ -7,9 +7,15 @@ use worth_query_ops::OpsConflictReviewExt;
 
 /// The price of the shipment standing, and `Pack`'s answer: the price of the
 /// one it replaced.
-fn prices(w: &World, v: &impl SnapshotRead<Shipping>) -> Result<(u64, Option<u64>), Error> {
-    let standing = v.query(Packages)?.rows()[0].id().unwrap();
-    Ok((v.row(standing)?.price, v.output::<Pack>(w.order)?))
+fn prices(
+    w: &World,
+    v: &impl worth_query_host::ReadSource<Shipping>,
+) -> Result<(u64, Option<u64>), Error> {
+    let standing = v.as_view().query(Packages)?.rows()[0].id().unwrap();
+    Ok((
+        v.as_view().row(standing)?.price,
+        v.as_view().output::<Pack>(w.order)?,
+    ))
 }
 
 #[test]

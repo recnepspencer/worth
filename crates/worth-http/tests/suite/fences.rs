@@ -37,7 +37,12 @@ fn the_same_projection_and_action_key_are_isolated_across_principals() -> Test {
             .live_subscriptions,
         2
     );
-    let post = request("POST", "/deposit", "Idempotency-Key: overlap\r\n", "1");
+    let post = request(
+        "POST",
+        "/deposit",
+        "Idempotency-Key: overlap\r\n",
+        r#"{"amount":1}"#,
+    );
     for bytes in [post.clone(), staff(post)?] {
         let id = r.connect(None)?;
         let response = String::from_utf8(step(&mut r, id, &bytes)?)?;
@@ -121,7 +126,7 @@ fn socket_actions_share_the_rest_replay_fence_and_require_the_disclosed_head() -
     let action = |key: &str| {
         binary(&WorthFrame::Action {
             path: "/deposit".into(),
-            input: json!(4),
+            input: json!({"amount":4}),
             key: key.into(),
             expected: Some(ExpectedHead::new(cursor.clone())),
         })
@@ -129,16 +134,16 @@ fn socket_actions_share_the_rest_replay_fence_and_require_the_disclosed_head() -
     let reply = step(&mut r, id, &action("credit")?)?;
     assert_eq!(
         WorthBin::decode(payload(&reply)?)?,
-        WorthFrame::Answer(json!({"outcome":"Executed","result":54}))
+        WorthFrame::Answer(json!({"outcome":"Executed","result":null}))
     );
     let http = r.connect(None)?;
     let headers = format!("If-Match: \"{cursor}\"\r\nIdempotency-Key: credit\r\n");
     let replay = String::from_utf8(step(
         &mut r,
         http,
-        &request("POST", "/deposit", &headers, "4"),
+        &request("POST", "/deposit", &headers, r#"{"amount":4}"#),
     )?)?;
-    assert!(replay.contains("Replayed") && !replay.contains("result"));
+    assert!(replay.ends_with(r#"{"outcome":"Executed","result":null}"#));
     let stale = step(&mut r, id, &action("fresh")?)?;
     let WorthFrame::Answer(problem) = WorthBin::decode(payload(&stale)?)? else {
         return Err("missing problem".into());
@@ -212,7 +217,7 @@ fn a_draining_answer_rechecks_standing_between_short_writes_without_a_subscripti
     step(&mut r, id, &upgrade())?;
     let action = binary(&WorthFrame::Action {
         path: "/deposit".into(),
-        input: json!(1),
+        input: json!({"amount":1}),
         key: "drain".into(),
         expected: None,
     })?;

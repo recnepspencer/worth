@@ -3,14 +3,14 @@
 use super::{
     ledger::Chain,
     program::IdentityStore,
-    records::{bytes, Counter, GovCounter, RecoveryGrant, PRINCIPAL_KEY, USED_RECOVERY},
+    records::{bytes, Counter, RecoveryGrant, PRINCIPAL_KEY, USED_RECOVERY},
     subjects::require_active,
     IdentityHome, SubjectId,
 };
 use crate::{grant::RecoveryCode, Error};
 use std::collections::BTreeSet;
 use worth_query_decl::InlineBytes;
-use worth_query_host::{Draft, Run};
+use worth_query_host::Draft;
 use worth_query_ops::OpsDraftAdvancedExt;
 
 /// The most codes one set holds.
@@ -22,8 +22,8 @@ fn sets(subject: &[u8]) -> Chain<'_> {
 }
 
 #[worth_query_host::action(
+    ephemeral,
     name = "worth.sso.issue_recovery_codes",
-    reads(GovCounter),
     writes(Counter, RecoveryGrant)
 )]
 pub(crate) fn issue_recovery_codes_action(
@@ -44,8 +44,8 @@ pub(crate) fn issue_recovery_codes_action(
 }
 
 #[worth_query_host::action(
+    ephemeral,
     name = "worth.sso.redeem_recovery_code",
-    reads(Counter, GovCounter),
     writes(RecoveryGrant)
 )]
 pub(crate) fn redeem_recovery_code_action(
@@ -83,25 +83,19 @@ impl IdentityHome {
             .iter()
             .map(|c| bytes(&c.digest()))
             .collect::<Result<BTreeSet<_>, _>>()?;
-        self.session()?
-            .act(Run::fresh(IssueRecoveryCodesAction {
-                principal_key: bytes(&principal_key)?,
-                digests,
-            }))?
-            .executed()?;
+        self.session()?.act_ephemeral(IssueRecoveryCodesAction {
+            principal_key: bytes(&principal_key)?,
+            digests,
+        })?;
         Ok(codes)
     }
 
     /// The active subject `code` recovers, spending it.
     pub fn redeem_recovery_code(&self, code: &RecoveryCode) -> Result<SubjectId, Error> {
         let digest = code.digest();
-        let subject = self
-            .session()?
-            .act(Run::fresh(RedeemRecoveryCodeAction {
-                digest: bytes(&digest)?,
-            }))?
-            .executed()?
-            .0;
+        let subject = self.session()?.act_ephemeral(RedeemRecoveryCodeAction {
+            digest: bytes(&digest)?,
+        })?;
         SubjectId::from_principal_key(&subject).ok_or(Error::CredentialRefused)
     }
 }

@@ -70,17 +70,17 @@ impl LayoutChoice for ScoutedLayout {
 pub(super) fn check<P, L, W>(builder: HomeBuilder<P>, change: Change)
 where
     L: LayoutChoice
-        + worth_query_decl::lowering::ReadsField<Member, { Member::POSITION.position() }>
-        + worth_query_decl::lowering::ReadsField<Member, { Member::FRAME.position() }>
-        + worth_query_decl::lowering::ReadsField<Member, { Member::PLAN.position() }>,
+        + worth_query_decl::lowering::ReadsField<Member, <Member as worth_query_decl::lowering::GroupField<{ Member::POSITION.position() }>>::Marker>
+        + worth_query_decl::lowering::ReadsField<Member, <Member as worth_query_decl::lowering::GroupField<{ Member::FRAME.position() }>>::Marker>
+        + worth_query_decl::lowering::ReadsField<Member, <Member as worth_query_decl::lowering::GroupField<{ Member::PLAN.position() }>>::Marker>,
     W: worth_query_decl::lowering::SettledProducer<
             Subject = Member,
             Door = worth_query_decl::lowering::RowWriter,
             Output = u64,
         > + Emits<Peg>
-        + worth_query_decl::lowering::ReadsField<Member, { Member::POSITION.position() }>
-        + worth_query_decl::lowering::ReadsField<Member, { Member::PEGS.position() }>
-        + worth_query_decl::lowering::ReadsField<Stud, { Stud::LENGTH.position() }>,
+        + worth_query_decl::lowering::ReadsField<Member, <Member as worth_query_decl::lowering::GroupField<{ Member::POSITION.position() }>>::Marker>
+        + worth_query_decl::lowering::ReadsField<Member, <Member as worth_query_decl::lowering::GroupField<{ Member::PEGS.position() }>>::Marker>
+        + worth_query_decl::lowering::ReadsField<Stud, <Stud as worth_query_decl::lowering::GroupField<{ Stud::LENGTH.position() }>>::Marker>,
     P: WorthProgram
         + Declares<Entity, Member>
         + Declares<Entity, Frame>
@@ -145,14 +145,13 @@ where
     let s = home.session(who).unwrap();
     let unnamed = matches!(change, Change::MoveUnnamed { .. });
     let block = matches!(change, Change::MoveUnnamed { block: true });
-    let (out, _) = s
-        .act(Run::fresh(Annotate::one(AnnotateOp::SeedFrameMembers {
+    let out = s
+        .act(Annotate::one(AnnotateOp::SeedFrameMembers {
             plans: vec![
                 (0, text("t:1=t0")),
                 (1, text(if unnamed { "s:3" } else { "s:3=s0" })),
             ],
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     let (frame, first, second) = (out.frames[0], out.members[0], out.members[1]);
     let pin = s.pin().unwrap();
@@ -186,10 +185,9 @@ where
         frame,
         stud: linked,
     });
-    s.act(Run::fresh(Annotate {
+    s.act(Annotate {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     let links = || {
         s.pin()
@@ -227,10 +225,9 @@ where
         member: second,
         bias: 4,
     });
-    s.act(Run::fresh(Annotate {
+    s.act(Annotate {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     let attempts = seen.lock().unwrap();
     assert_eq!(attempts.first(), Some(&false));

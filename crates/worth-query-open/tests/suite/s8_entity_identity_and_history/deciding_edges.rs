@@ -1,9 +1,8 @@
 use super::*;
 use crate::suite::one_job::{runs, AskOnce};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="s8hist.visible", question=EntityRef<Node>, output=u64, reads(Node::LABEL), memo = none)]
+#[worth_query_decl::question(name="s8hist.visible", question=EntityRef<Node>, output=u64,)]
 pub struct Visible;
 
 worth_program! {

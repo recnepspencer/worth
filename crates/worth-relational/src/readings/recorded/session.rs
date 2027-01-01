@@ -76,7 +76,9 @@ impl ReadSession {
                 prior.extend(outputs);
                 self.units += selection_units(held, prior.len());
             }
-            RecordedRead::Resolution(..)
+            RecordedRead::Witness { .. }
+            | RecordedRead::Group { .. }
+            | RecordedRead::Resolution(..)
             | RecordedRead::HeldName(_)
             | RecordedRead::Neighbours { .. }
             | RecordedRead::NeighbourBatch { .. }

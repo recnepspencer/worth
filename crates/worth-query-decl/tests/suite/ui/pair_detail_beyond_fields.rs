@@ -23,8 +23,7 @@ pub struct Near {
     pub price: Detailed<i64, NoRefusal>,
 }
 
-#[derive(WorthReads)]
-#[worth(reads(Part::COST), probes(Zones))]
+#[worth_query_decl::settle_inputs(reads(Part::COST), probes(Zones))]
 pub struct Pricing;
 
 #[derive(WorthPairProducer)]

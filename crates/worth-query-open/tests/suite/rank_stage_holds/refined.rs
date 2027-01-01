@@ -3,7 +3,7 @@
 //! A stock and eight disjoint cuts. Each cut needs the stock's whole
 //! chain first. The cuts then share a frontier at each of seven stages,
 //! including the stage whose extent comes from Influence.
-use worth_query_ops::OpsCommittedExt;
+
 mod departures;
 use super::*;
 use crate::suite::fixture::{principal, OWNER};
@@ -12,7 +12,7 @@ use std::sync::{
     Condvar,
 };
 use std::time::Duration;
-use worth_query_host::{Acted, Run, SnapshotRead};
+
 use worth_query_open::ProducerStop;
 
 #[derive(WorthEntity)]
@@ -25,13 +25,13 @@ pub struct Contribution {
 #[worth_query_host::action(name = "cut.build", writes(Frame, Contribution))]
 pub fn cut(
     d: &mut worth_query_host::Draft<'_, Machining, Cut>,
-) -> Result<Vec<EntityRef<Contribution>>, worth_query_host::Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Contribution>, 65536>, worth_query_host::Error> {
     let frame = d.insert(Frame { revision: 0 })?;
     let mut ids = Vec::new();
     for position in 0..=8 {
         ids.push(d.insert(Contribution { frame, position })?);
     }
-    Ok(ids)
+    Ok(worth_query_decl::BoundedVec::new(ids)?)
 }
 
 #[derive(WorthEntity)]
@@ -160,7 +160,10 @@ impl Overlap {
 
 fn checked<
     C: worth_query_decl::lowering::ReadsNames<Parts>
-        + worth_query_decl::lowering::ReadsField<Part, { Part::POSITION.position() }>,
+        + worth_query_decl::lowering::ReadsField<
+            Part,
+            <Part as worth_query_decl::lowering::GroupField<{ Part::POSITION.position() }>>::Marker,
+        >,
 >(
     r: &mut ProducerReads<'_, C>,
     part: EntityRef<Part>,
@@ -278,7 +281,10 @@ fn separated_cuts(named: bool) {
     let home = machining(named, overlap.clone());
     let who = principal(&home, "machinist", OWNER);
     let s = home.session(who).unwrap();
-    let (ids, receipt) = s.act(Run::fresh(Cut {})).and_then(Acted::executed).unwrap();
+    let (ids, receipt) = s
+        .observe_publication(|session| session.act(Cut {}))
+        .map(|(made, receipt)| (made, receipt.unwrap()))
+        .unwrap();
     let report = receipt.derived();
     let peak = overlap.peak.load(SeqCst);
     assert_eq!(peak, 4, "named={named} {report:?}");

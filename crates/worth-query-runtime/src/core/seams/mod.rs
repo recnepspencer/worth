@@ -15,7 +15,7 @@ use worth_home::Occurrence;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::lowering::{
     Action, ActionDecl, Approves, Declares, Entity, FieldId, FieldRef, FieldType, Latest, Producer,
-    ProducerDecl, Record, WorthAction, WorthApprovalCase, WorthEntity, WorthRecipe, WorthRecord,
+    ProducerDecl, QuestionSpec, Record, WorthAction, WorthApprovalCase, WorthEntity, WorthRecord,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_relational::{CausalBudget, DerivedCauseTree, EffectQuestion, ImpactReport, Reader, Tx};
@@ -31,8 +31,8 @@ pub use drivers::{
     RawSettledPage,
 };
 pub use ops::{
-    RuntimeBranchesOps, RuntimeCommitted, RuntimeConflictReviewOps, RuntimeLive, RuntimeLiveGroup,
-    RuntimeQueryPage, RuntimeReadiness, RuntimeRefTxOps, RuntimeSessionOps,
+    RuntimeBranchesOps, RuntimeConflictReviewOps, RuntimeLive, RuntimeLiveGroup, RuntimeQueryPage,
+    RuntimeReadiness, RuntimeRefTxOps, RuntimeSessionOps,
 };
 pub use read::{RuntimeComputeOps, RuntimeReadOps};
 
@@ -44,7 +44,7 @@ pub struct CaseOutput<'read, C> {
 }
 
 /// Runtime-only constructor for [`CaseOutput`], called exclusively by
-/// `Confined::case`. Never re-exported on public facades.
+/// `Reads::case`. Never re-exported on public facades.
 pub fn case_output_from_confined<'read, C>(row: C) -> CaseOutput<'read, C> {
     CaseOutput {
         row,
@@ -72,7 +72,7 @@ pub struct EffectField {
 }
 
 impl EffectField {
-    pub fn new<E: WorthEntity, F: worth_query_decl::lowering::BlobSlot, const I: u16>(
+    pub fn new<E: WorthEntity, F: worth_query_decl::lowering::BlobSlot, I>(
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,
     ) -> Self {
@@ -159,11 +159,11 @@ pub trait RuntimeHomeReview<P: WorthProgram> {
 
 /// Internal seam for installing typed recipes from `worth-query-open`.
 // v2-guard: law-trait
-pub trait RuntimeRecipeBuilder<P, W: WorthRecipe> {
-    type Confined<'r>;
+pub trait RuntimeRecipeBuilder<P, W: QuestionSpec> {
+    type Reads<'r>;
 
     fn build_recipe(
-        answer: impl Fn(&Self::Confined<'_>, &W::Question) -> Result<W::Output, Demanded<W::Refusal>>
+        answer: impl Fn(&Self::Reads<'_>, &W::Question) -> Result<W::Output, Demanded<W::Refusal>>
             + Send
             + Sync
             + 'static,
@@ -175,7 +175,7 @@ pub trait RuntimeRecipeBuilder<P, W: WorthRecipe> {
 pub trait CaseCallback<P, A: Approves, B: RuntimeCaseBuilder<P, A>>: Send + Sync + 'static {
     fn call<'r>(
         &self,
-        reads: &B::Confined<'r>,
+        reads: &B::Reads<'r>,
         subject: EntityRef<<A::Case as WorthApprovalCase>::Subject>,
         input: &A,
     ) -> Result<CaseOutput<'r, <A::Case as WorthApprovalCase>::Output>, Error>;
@@ -184,7 +184,7 @@ pub trait CaseCallback<P, A: Approves, B: RuntimeCaseBuilder<P, A>>: Send + Sync
 /// Internal seam for installing typed approval cases from `worth-query-open`.
 // v2-guard: law-trait
 pub trait RuntimeCaseBuilder<P, A: Approves>: Sized {
-    type Confined<'r>;
+    type Reads<'r>;
 
     fn build_case<F: CaseCallback<P, A, Self>>(decl: ProducerDecl, produce: F) -> CaseProducer;
 }
@@ -239,12 +239,12 @@ pub trait RuntimeSession<P> {
     fn runtime_follows_moves(&self, moves: &worth_signal::DeliveryCursor<BranchId>) -> bool;
 }
 
-/// Internal seam implemented by `worth_query_host::PinnedSnapshot<P>` for ops provenance.
+/// Internal seam implemented by `worth_query_host::ReadHead<P>` for ops provenance.
 // v2-guard: law-trait
 pub trait RuntimeSnapshot<P> {
     fn runtime_pinned(&self) -> Result<&Arc<Pinned>, Error>;
 
-    fn runtime_why_derived<E: WorthEntity, T: FieldType, const I: u16>(
+    fn runtime_why_derived<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -253,7 +253,7 @@ pub trait RuntimeSnapshot<P> {
     where
         P: Declares<Entity, E>;
 
-    fn runtime_impact<E: WorthEntity, T: FieldType, const I: u16>(
+    fn runtime_impact<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -268,7 +268,7 @@ pub trait RuntimeSnapshot<P> {
         budget: CausalBudget,
     ) -> Result<Vec<ImpactReport<FieldId>>, Error>;
 
-    fn runtime_question_stats<W: WorthRecipe>(
+    fn runtime_question_stats<W: QuestionSpec>(
         &self,
         core: &Arc<Core>,
         question: Option<&W::Question>,
@@ -277,6 +277,7 @@ pub trait RuntimeSnapshot<P> {
         P: Declares<Producer, W>;
 
     fn runtime_aspects_read(&self) -> Result<u64, Error>;
+    fn runtime_lookup_work(&self) -> Result<(u64, u64), Error>;
     fn runtime_rows_projected(&self) -> u64;
 }
 

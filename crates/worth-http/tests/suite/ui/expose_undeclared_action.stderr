@@ -1,0 +1,5 @@
+error: undeclared action `Unknown`; add it to declare: [...] before exposing it
+ --> tests/suite/ui/expose_undeclared_action.rs:9:13
+  |
+9 |         act Unknown => "items",
+  |             ^^^^^^^

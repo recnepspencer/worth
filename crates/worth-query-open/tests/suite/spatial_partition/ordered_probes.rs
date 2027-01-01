@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_ops::OpsCommittedExt;
 
 #[test]
 fn an_empty_ordered_probe_retries_only_when_the_racing_write_enters_its_floor() {
@@ -36,15 +35,17 @@ fn an_empty_ordered_probe_retries_only_when_the_racing_write_enters_its_floor() 
             }));
         }
         let (_, commit) = editor
-            .act(Run::fresh(Edit {
-                ops: worth_query_decl::BoundedVec::new(vec![MapOp::ProbeFloorZonesAndHook {
-                    floor: 2,
-                    building,
-                    address: 18,
-                }])
-                .unwrap(),
-            }))
-            .and_then(Acted::executed)
+            .observe_publication(|session| {
+                session.act_ephemeral(Edit {
+                    ops: worth_query_decl::BoundedVec::new(vec![MapOp::ProbeFloorZonesAndHook {
+                        floor: 2,
+                        building,
+                        address: 18,
+                    }])
+                    .unwrap(),
+                })
+            })
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         *hooks.on_probe.lock().unwrap() = None;
         let answers = answers.lock().unwrap().clone();

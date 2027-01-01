@@ -1,0 +1,9 @@
+error[E0560]: struct `NewAccount` has no field named `total`
+  --> crates/worth-query-open/tests/ui/derived_input.rs:10:9
+   |
+10 |         total: 2,
+   |         ^^^^^ `NewAccount` does not have this field
+   |
+   = note: all struct fields are already assigned
+
+For more information about this error, try `rustc --explain E0560`.

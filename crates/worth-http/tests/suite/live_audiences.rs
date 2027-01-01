@@ -5,7 +5,7 @@ use super::bank::*;
 use serde_json::{json, Value};
 use worth_http::{ConnectionId, Reactor, WorthFrame};
 use worth_query_decl::{Ability, Rights};
-use worth_query_host::{Grant, GrantTarget, Run};
+use worth_query_host::{Grant, GrantTarget};
 
 /// What an event stream was told by `bytes`.
 fn event(bytes: &[u8]) -> Test<WorthFrame> {
@@ -67,12 +67,10 @@ fn a_stream_is_never_shared_with_the_same_principals_other_purpose() -> Test {
             "the plain stream shows an audited row"
         );
         // Nor does either ride the other's later frames.
-        teller
-            .act(Run::fresh(SetBalance {
-                account: concealed,
-                balance: 98,
-            }))?
-            .executed()?;
+        teller.act(SetBalance {
+            account: concealed,
+            balance: 98,
+        })?;
         assert!(step(&mut r, clerk.0, &[])?.is_empty());
         let told = event(&step(&mut r, auditor.0, &[])?)?;
         let WorthFrame::Delta { changes, .. } = told else {

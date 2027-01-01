@@ -42,7 +42,7 @@ pub(super) type Identity = [u8; 32];
 /// Why a question has no answer, once a recipe's own refusal became one.
 pub(super) type Ended = Demanded<NoRefusal>;
 /// Computes one answer on the snapshot it is handed.
-pub(super) type Body<'b> = dyn FnMut(&Call<'_>, &Arc<Pinned>) -> Result<Value, Ended> + 'b;
+pub(super) type Body<'b, T = Value> = dyn FnMut(&Call<'_>, &Arc<Pinned>) -> Result<T, Ended> + 'b;
 
 /// What one request may do with the answers of others.
 #[derive(Clone, Copy, Eq, PartialEq)]

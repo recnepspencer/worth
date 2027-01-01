@@ -126,7 +126,7 @@ fn ordinary_and_signed_requests_share_the_claim_and_never_replay_each_other() {
             issued,
         );
         w.home
-            .run_with_key(request, |_| Ok::<_, Error>(()))
+            .run_with_key(request, |_, _| Ok::<_, Error>(()))
             .unwrap()
     };
     let never = worth_relational::NEVER_RETIRED;
@@ -256,7 +256,7 @@ fn criss_cross_resolution_and_action_survive_the_same_reopen() {
     let (resolved, _) = refs
         .review_merge(w.source, &decisions, WHO, &terms, &unbounded_work())
         .unwrap();
-    let action = ActionPlan::new("register", 1, w.row, &[7], review(distinct(2)));
+    let action = ActionPlan::new("register", 1, w.row, [7; 32], review(distinct(2)));
     let p = refs
         .plan_signed(
             (&resolved.preview.proposal, &decisions),

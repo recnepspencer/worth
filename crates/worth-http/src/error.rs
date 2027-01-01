@@ -15,6 +15,8 @@ pub enum Error {
     TooLarge,
     Headers,
     Precondition,
+    ReviewRequired,
+    Contract(String),
     InFlight,
     Conflict,
     Offset,
@@ -56,7 +58,12 @@ pub enum Error {
 
 impl From<host::Error> for Error {
     fn from(e: host::Error) -> Self {
-        Self::Host(e)
+        match e.code() {
+            "HOST_IDEMPOTENCY_CONFLICT" => Self::Conflict,
+            "HOST_IN_FLIGHT" => Self::InFlight,
+            "REL_OUTCOME_UNKNOWN" => Self::Indeterminate,
+            _ => Self::Host(e),
+        }
     }
 }
 
@@ -71,6 +78,8 @@ impl std::fmt::Display for Error {
             Self::Missing => f.write_str("resource not found"),
             Self::TooLarge => f.write_str("request body exceeds limit"),
             Self::Headers => f.write_str("request headers exceed limit"),
+            Self::Contract(detail) => f.write_str(detail),
+            Self::ReviewRequired => f.write_str("review requires If-Match"),
             Self::Precondition => f.write_str("request precondition failed"),
             Self::InFlight => f.write_str("keyed request is already in flight"),
             Self::Conflict => f.write_str("keyed request conflicts with a prior request"),
@@ -126,13 +135,15 @@ impl Error {
     pub(crate) fn problem(&self) -> (StatusCode, Value) {
         use host::RefusalKind::*;
         let mut gate_reason = None;
+        let mut domain = None;
         let (status, code, kind, retryable, hint) = match self {
-            Self::Host(error) if error.code() == "HOST_RELEASE_UNAVAILABLE" => {
-                return (
-                    StatusCode::FORBIDDEN,
-                    json!({"code":"RELEASE_UNAVAILABLE","status":403}),
-                );
-            }
+            Self::ReviewRequired => (
+                428,
+                "PRECONDITION_REQUIRED",
+                Stale,
+                false,
+                "Send the ETag of the reviewed read in If-Match.",
+            ),
             Self::InvalidPage => (
                 400,
                 "INVALID_PAGE",
@@ -147,11 +158,13 @@ impl Error {
                 false,
                 "Use the next cursor from this query and a limit from 1 to 1000.",
             ),
-            Self::Host(error) => {
-                let spec = error.spec();
-                if !spec.s8_oracle_safe {
-                    return Self::Missing.problem();
-                }
+            Self::Host(_) | Self::Missing | Self::Contract(_) => {
+                let (spec, shown) = if let Self::Host(error) = self {
+                    error.external_refusal()
+                } else {
+                    (host::Error::NOT_AVAILABLE, None)
+                };
+                domain = shown;
                 gate_reason = spec.gate_reason.map(|reason| (reason, spec.gate_subject));
                 (
                     spec.http_status,
@@ -161,13 +174,6 @@ impl Error {
                     spec.fix_hint,
                 )
             }
-            Self::Missing => (
-                404,
-                "NOT_FOUND",
-                NotFound,
-                false,
-                "Check the resource and its visibility.",
-            ),
             Self::Invalid => (
                 400,
                 "INVALID_REQUEST",
@@ -257,6 +263,10 @@ impl Error {
             if let Some(id) = subject {
                 fields.insert("gate_subject".into(), Value::from(crate::entity_id::id(id)));
             }
+        }
+        if let (Some((name, say)), Some(fields)) = (domain, body.as_object_mut()) {
+            fields.insert("refusal".into(), Value::from(name));
+            fields.insert("say".into(), Value::from(say));
         }
         (status, body)
     }

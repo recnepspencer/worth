@@ -2,6 +2,8 @@
 //! its identity provider, and the jobs host and webhook ingress its ERP
 //! plugins work through. Every precondition a call depends on is read in
 //! the very draft that writes, so no check races the commit it guards.
+use crate::program::PoLine;
+use crate::program::PurchaseOrder;
 use std::sync::Arc;
 
 use worth_jobs::{
@@ -9,7 +11,7 @@ use worth_jobs::{
     VerifiedPluginManifest, WorthWebhookIngress,
 };
 use worth_query_decl::{Ability, BoundedVec, EntityId, Label, Rights};
-use worth_query_host::{Grant, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{Grant, GrantTarget, Home, Session, MAIN};
 use worth_query_open::{FreshAuthIssuer, HomeBuilder, HomeConfig, Media};
 use worth_query_ops::{OpsHome, OpsSessionExt};
 use worth_sso::{
@@ -17,8 +19,7 @@ use worth_sso::{
 };
 
 use crate::program::{
-    line_ref, line_scope, order_ref, order_scope, AcceptPrice, DraftLine, DraftOrder, RevisePrice,
-    Sku, SubmitAuthority, SubmitOrder, Workshop,
+    AcceptPrice, DraftLine, DraftOrder, Sku, SubmitAuthority, SubmitOrder, Workshop,
 };
 use crate::Error;
 
@@ -51,7 +52,7 @@ pub struct PurchaseDesk {
     sso: WorthSso,
     jobs: JobHost<Workshop>,
     ingress: WorthWebhookIngress<Workshop>,
-    issuer: Arc<StepUpIssuer>,
+    pub(crate) issuer: Arc<StepUpIssuer>,
 }
 
 /// The identity provider a desk opens over: its home, its key custody and
@@ -132,70 +133,12 @@ impl PurchaseDesk {
     /// `MAIN`, and may delegate its order rights, never its lines', to a
     /// plugin.
     pub fn enroll_buyer(&self, subject: SubjectId) -> Result<EntityId, Error> {
-        let on_main = [
-            Ability::Enter,
-            Ability::Commit,
-            Ability::Read,
-            Ability::Write,
-            Ability::Approve,
-            Ability::Fork,
-        ];
-        let orders = [Ability::Read, Ability::ReadSensitive, Ability::Write];
-        let lines = [Ability::Read, Ability::Write];
-        self.enroll(&subject.principal_key(), &on_main, (&orders, &lines), true)
+        Ok(self.home.enroll(subject.principal_key(), Buyer)?)
     }
 
-    /// Enrolls the procurement lead `subject` signs in as: it reads the
-    /// orders, lands reviewed price intakes into `MAIN` and retires them.
+    /// The procurement lead can land reviewed price intakes.
     pub fn enroll_lead(&self, subject: SubjectId) -> Result<EntityId, Error> {
-        let on_main = [
-            Ability::Enter,
-            Ability::Read,
-            Ability::Merge,
-            Ability::Delete,
-        ];
-        let lines = [Ability::Read, Ability::Write];
-        let rows = (&[Ability::Read][..], &lines[..]);
-        self.enroll(&subject.principal_key(), &on_main, rows, false)
-    }
-
-    /// Registers `key`'s principal with `main` on `MAIN` and `orders` and
-    /// `lines` on those scopes; its order rights are `delegable` or not.
-    fn enroll(
-        &self,
-        key: &[u8],
-        main: &[Ability],
-        (orders, lines): (&[Ability], &[Ability]),
-        delegable: bool,
-    ) -> Result<EntityId, Error> {
-        let who = self.home.govern(|tx| tx.set_principal(key, true))?.0;
-        let label = [b"workshop.main\0", key].concat();
-        self.home.govern(|tx| {
-            tx.grant(&Grant::allow(
-                worth_query_host::grant_named(&label),
-                who,
-                Rights::of(main),
-                GrantTarget::Branch(MAIN),
-            ))
-        })?;
-        let grant = Grant::allow(
-            worth_query_host::grant_named(&rows_label(who)),
-            who,
-            Rights::of(orders),
-            GrantTarget::Scope(order_scope()),
-        );
-        self.home
-            .govern(|tx| tx.grant(&if delegable { grant.delegable() } else { grant }))?;
-        let label = format!("workshop.lines\0{}", who.diagnostic()).into_bytes();
-        self.home.govern(|tx| {
-            tx.grant(&Grant::allow(
-                worth_query_host::grant_named(&label),
-                who,
-                Rights::of(lines),
-                GrantTarget::Scope(line_scope()),
-            ))
-        })?;
-        Ok(who)
+        Ok(self.home.enroll(subject.principal_key(), Lead)?)
     }
 
     /// `MAIN` merges only under an approval by someone other than its
@@ -215,7 +158,7 @@ impl PurchaseDesk {
         buyer: &Session<Workshop>,
         plugin: &InstalledPlugin,
     ) -> Result<JobAuthority, Error> {
-        let parent = worth_query_host::grant_named(&rows_label(buyer.principal()));
+        let parent = Home::<Workshop>::role_grant::<Buyer>(buyer.principal(), "PurchaseOrder");
         let label = format!(
             "workshop.delegation\0{}\0{}",
             buyer.principal().diagnostic(),
@@ -224,7 +167,7 @@ impl PurchaseDesk {
         .into_bytes();
         let grant = worth_query_host::grant_named(&label);
         let rows = Rights::of(&[Ability::Read, Ability::Write]);
-        let target = GrantTarget::Scope(order_scope());
+        let target = GrantTarget::Scope(PurchaseOrder::scope());
         let child = Grant::allow(grant, plugin.principal(), rows, target).delegated_from(parent);
         buyer.grant(&child.for_purpose(plugin.manifest().purpose()))?;
         Ok(JobAuthority::Delegated {
@@ -244,15 +187,16 @@ impl PurchaseDesk {
                 unit_price_cents: new.unit_price_cents,
             });
         }
-        let acted = buyer.act(Run::fresh(DraftOrder {
-            number: order.number,
-            supplier: Label::new(&order.supplier)?,
-            budget_cents: order.budget_cents,
-            internal_note: Label::new(&order.internal_note)?,
-            lines: BoundedVec::new(lines)?,
-        }))?;
-        acted.executed()?;
-        Ok(())
+        let plan = buyer
+            .plan(DraftOrder {
+                number: order.number,
+                supplier: Label::new(&order.supplier)?,
+                budget_cents: order.budget_cents,
+                internal_note: Label::new(&order.internal_note)?,
+                lines: BoundedVec::new(lines)?,
+            })
+            .map_err(worth_query_host::Error::from)?;
+        buyer.execute_checked(&plan, None, |_| Ok(()))
     }
 
     /// `buyer` submits order `number`: in one commit its status moves to
@@ -264,14 +208,16 @@ impl PurchaseDesk {
         number: u64,
         authority: JobAuthority,
     ) -> Result<JobId, Error> {
-        let order = order_ref(number)?;
+        let order = PurchaseOrder::at(number)?;
         let authority = SubmitAuthority::from_job_authority(authority)?;
-        let acted = buyer.act(Run::fresh(SubmitOrder {
-            order,
-            number,
-            authority,
-        }))?;
-        Ok(acted.executed()?.0)
+        let plan = buyer
+            .plan(SubmitOrder {
+                order,
+                number,
+                authority,
+            })
+            .map_err(worth_query_host::Error::from)?;
+        buyer.execute_checked(&plan, None, |_| Ok(()))
     }
 
     /// `buyer` renegotiates line `line` of order `number` to `price`
@@ -283,9 +229,10 @@ impl PurchaseDesk {
         (number, line): (u64, u64),
         price: i64,
     ) -> Result<(), Error> {
-        let line = line_ref(number, line)?;
-        let acted = buyer.act(Run::fresh(RevisePrice { line, price }))?;
-        acted.executed()?;
+        let line = PoLine::at((number, line))?;
+        buyer
+            .act(PoLine::edit(line).unit_price_cents(price))
+            .map_err(worth_query_host::Error::from)?;
         Ok(())
     }
 }
@@ -297,7 +244,17 @@ pub fn workshop_home(media: impl Media + 'static, config: HomeConfig) -> HomeBui
     HomeBuilder::new(media, config).provide_from(JobDispatcher::open)
 }
 
-/// The label of `who`'s grant on the orders' rows.
-fn rows_label(who: EntityId) -> Vec<u8> {
-    format!("workshop.orders\0{}", who.diagnostic()).into_bytes()
-}
+#[worth_query_decl::role(
+    name = "workshop.buyer",
+    main(Enter, Commit, Read, Write, Approve, Fork),
+    PurchaseOrder(Read, ReadSensitive, Write, delegable),
+    PoLine(Read, Write)
+)]
+struct Buyer;
+#[worth_query_decl::role(
+    name = "workshop.lead",
+    main(Enter, Read, Merge, Delete),
+    PurchaseOrder(Read),
+    PoLine(Read, Write)
+)]
+struct Lead;

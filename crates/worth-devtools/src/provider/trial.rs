@@ -7,7 +7,7 @@ use std::time::Duration;
 use worth_query_decl::Timestamp;
 use worth_query_host::{Home, HomeId};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
-use worth_query_ops::{HomeWorker, HomeWorkerBuilder, IdempotencyKey};
+use worth_query_ops::{EffectKey, HomeWorker, HomeWorkerBuilder};
 
 use super::observer::{Answer, Observer};
 use super::{ProviderBench, ProviderCheck, ProviderFault, ProviderReport};
@@ -145,14 +145,14 @@ where
 
     /// Commits effect `number` and sends it once, over a link that holds
     /// the send back if it is `held`.
-    fn start(&mut self, number: u64, held: bool) -> Result<IdempotencyKey, Error> {
+    fn start(&mut self, number: u64, held: bool) -> Result<EffectKey, Error> {
         (self.bench.send)(&self.home, number)?;
         self.bench.sent += 1;
         self.send(held)
     }
 
     /// Waits for the next send, whose operation it returns.
-    fn send(&mut self, held: bool) -> Result<IdempotencyKey, Error> {
+    fn send(&mut self, held: bool) -> Result<EffectKey, Error> {
         if held {
             self.bench.observer.hold();
         }
@@ -167,7 +167,7 @@ where
         Err(one_effect())
     }
 
-    fn still_held(&self, key: &IdempotencyKey, held: bool) -> Result<(), Error> {
+    fn still_held(&self, key: &EffectKey, held: bool) -> Result<(), Error> {
         if held && self.bench.observer.executions(key) > 0 {
             let misuse = "`hold_next_send` keeps the next send from the provider";
             return Err(Error::Unchecked(misuse.to_owned()));
@@ -177,7 +177,7 @@ where
 
     /// Asks until the provider settles the last send or the ledger gives
     /// up. True when it proved that no send will execute.
-    fn closed(&mut self, key: &IdempotencyKey) -> Result<bool, Error> {
+    fn closed(&mut self, key: &EffectKey) -> Result<bool, Error> {
         for _ in 0..TURNS {
             match self.bench.observer.answer(key) {
                 Answer::Closed => return Ok(true),
@@ -189,7 +189,7 @@ where
     }
 
     /// Delivers what is held. A closed send must not execute now.
-    fn deliver(&self, key: &IdempotencyKey, closed: bool) -> u64 {
+    fn deliver(&self, key: &EffectKey, closed: bool) -> u64 {
         let before = self.bench.observer.executions(key);
         self.bench.observer.deliver();
         let after = self.bench.observer.executions(key);
@@ -201,7 +201,7 @@ where
 
     /// Sends and asks for as long as the ledger does. True when the
     /// provider says the operation executed.
-    fn finish(&mut self, key: &IdempotencyKey) -> Result<bool, Error> {
+    fn finish(&mut self, key: &EffectKey) -> Result<bool, Error> {
         for _ in 0..TURNS {
             match self.bench.observer.answer(key) {
                 Answer::Executed | Answer::Failed => break,
@@ -213,7 +213,7 @@ where
     }
 
     /// Finishes an operation that no loss or open question holds back.
-    fn must_complete(&mut self, key: &IdempotencyKey) -> Result<(), Error> {
+    fn must_complete(&mut self, key: &EffectKey) -> Result<(), Error> {
         if !self.finish(key)? {
             self.bench.observer.fault(ProviderFault::Unsettled);
         }

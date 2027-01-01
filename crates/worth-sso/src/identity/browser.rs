@@ -4,9 +4,7 @@
 use super::{
     ledger::{read_family, RecordReader},
     program::IdentityStore,
-    records::{
-        bytes, key, CookieGrant, Counter, Family, GovCounter, RefreshGrant, AUDIENCE, PRINCIPAL_KEY,
-    },
+    records::{bytes, key, CookieGrant, Family, RefreshGrant, AUDIENCE, PRINCIPAL_KEY},
     revocation::Login,
     sessions::{begin, draw_family_id, Terms},
     subjects::require_active,
@@ -15,7 +13,7 @@ use super::{
 use crate::{grant::CookieSecret, Error, RefreshTokenSecret};
 use std::time::Duration;
 use worth_query_decl::{BoundedString, InlineBytes, Timestamp};
-use worth_query_host::{Draft, Run};
+use worth_query_host::Draft;
 use worth_query_ops::OpsDraftAdvancedExt;
 
 /// A browser's access token, minted from its cookie.
@@ -26,8 +24,8 @@ pub(crate) struct BrowserAccess {
 }
 
 #[worth_query_host::action(
+    ephemeral,
     name = "worth.sso.sign_in_browser",
-    reads(Counter, GovCounter),
     writes(Family, RefreshGrant, CookieGrant)
 )]
 pub(crate) fn sign_in_browser_action(
@@ -78,19 +76,15 @@ impl IdentityHome {
         let (id, cookie) = (draw_family_id()?, CookieSecret::draw()?);
         // The family's refresh token is never handed out.
         let refresh = RefreshTokenSecret::draw()?.digest();
-        let (family, now) = self
-            .session()?
-            .act(Run::fresh(SignInBrowserAction {
-                family_id_bytes: bytes(&id)?,
-                subject: terms.subject,
-                audience: terms.audience,
-                ttl: terms.ttl,
-                refresh_ttl: terms.refresh_ttl,
-                refresh_digest: bytes(&refresh.to_bytes())?,
-                cookie_digest: bytes(&cookie.digest())?,
-            }))?
-            .executed()?
-            .0;
+        let (family, now) = self.session()?.act_ephemeral(SignInBrowserAction {
+            family_id_bytes: bytes(&id)?,
+            subject: terms.subject,
+            audience: terms.audience,
+            ttl: terms.ttl,
+            refresh_ttl: terms.refresh_ttl,
+            refresh_digest: bytes(&refresh.to_bytes())?,
+            cookie_digest: bytes(&cookie.digest())?,
+        })?;
         Ok((cookie, self.browser_access(&family, now)?))
     }
 

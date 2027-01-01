@@ -5,7 +5,7 @@ use crate::suite::fixture::{
 use std::sync::Arc;
 use std::time::Duration;
 use worth_query_decl::{Ability, Rights, Timestamp};
-use worth_query_host::{Acted, Grant, GrantTarget, Run, RunKey, MAIN};
+use worth_query_host::{Grant, GrantTarget, IdempotencyKey, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia, RecoveryLimits};
 use worth_query_ops::BackupArchive;
 
@@ -38,11 +38,10 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
     upload.push(&[0xa5; 1024]).expect("payload");
     let staged = upload.commit().expect("staged");
     editor
-        .act(Run::fresh(AttachSketch {
+        .act(AttachSketch {
             name: text("audit blob"),
             staged_bytes: encode_staged(&staged),
-        }))
-        .and_then(Acted::executed)
+        })
         .expect("attach");
     let side = editor.branches().create("unreachable").expect("side");
     home.govern(|tx| {
@@ -56,22 +55,25 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
     .map(|_| ())
     .expect("delete");
     editor.branches().switch(side).expect("side");
-    let run = Some(RunKey::windowed(home.clock().expect("clock"), [6; 32]).with_request([7; 32]));
+    let run = Some(IdempotencyKey::windowed(
+        home.clock().expect("clock"),
+        [6; 32],
+    ));
     let insert = |run| {
         let item = task("item", 1);
-        let request = Run::fresh(InsertTask {
+        let request = InsertTask {
             hidden: false,
             summary: Some(text("deleted side")),
             title: item.title,
             budget: item.budget,
-        });
-        let request = match run {
-            Some(key) => request.with_request_key(key),
-            None => request,
         };
-        editor.act(request)
+
+        match run {
+            Some(key) => editor.act_keyed(key, request),
+            None => editor.act(request),
+        }
     };
-    insert(run).and_then(Acted::executed).expect("keyed");
+    insert(run).expect("keyed");
     clock.advance(Duration::from_secs(60)).expect("advance");
     assert_eq!(
         worth_query_ops::OpsHome::new(storage)
@@ -84,7 +86,7 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
         Err(ref err) if err.code() == "HOST_IDEMPOTENCY_UNKNOWN"
     ));
     for _ in 0..1025 {
-        insert(None).and_then(Acted::executed).expect("commit");
+        insert(None).expect("commit");
     }
     editor.branches().switch(MAIN).expect("main");
     editor.branches().delete("unreachable").expect("deleted");
@@ -132,6 +134,9 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
     use super::vectors::{LONG_ID0, LONG_ID1, LONG_SIG0, LONG_SIG1, RETAINED_KEY};
     use worth_devtools::{AuditVerifier, ExpectedInterval, TrustedAuditPolicy};
     use worth_query_ops::{AuditInterval, RecordedAccount, SignedAnchor};
+    // Distinguish archive drift from a failure to verify the detached signatures.
+    assert_eq!(start.id(), LONG_ID0, "enrollment anchor changed");
+    assert_eq!(end.id(), LONG_ID1, "retained history changed");
     let anchors = vec![
         SignedAnchor {
             request: start,

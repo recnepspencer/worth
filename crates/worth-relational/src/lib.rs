@@ -35,7 +35,9 @@ mod kernel;
 
 #[path = "kernel/job_admission.rs"]
 mod job_admission;
-pub use job_admission::{job_access, job_admission, job_disclosure, job_identity, JobDecision};
+pub use job_admission::{
+    job_access, job_admission, job_attempt, job_disclosure, job_identity, JobDecision,
+};
 mod leases;
 mod lifecycle;
 mod memo;
@@ -67,8 +69,8 @@ pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
 pub use derived::{DepartingRow, DerivedReport};
 pub use effects::record::{decode_effect, encode_effect, EffectRecord, ReplayEffects};
 pub use effects::{
-    DriverOutcome, EffectIntent, EffectPayload, EffectRetry, EffectStanding, EffectState,
-    IdempotencyKey, Inbound, ReconcileOutcome, AUDIT_DESTINATION,
+    DriverOutcome, EffectIntent, EffectKey, EffectPayload, EffectRetry, EffectStanding,
+    EffectState, Inbound, ReconcileOutcome, AUDIT_DESTINATION,
 };
 pub use error::{
     BrokenReference, ConflictReason, Error, ReferenceBreach, DEFAULT_RACE_RETRY_LIMIT,

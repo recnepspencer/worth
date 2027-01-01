@@ -7,8 +7,8 @@
 use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
-use worth_query_host::SnapshotRead;
-use worth_query_ops::{OpsSessionBranchesExt, PinnedSnapshotOpsExt};
+
+use worth_query_ops::{OpsSessionBranchesExt, ReadHeadOpsExt};
 
 use worth_id::HomeId;
 use worth_query_decl::lowering::{
@@ -21,8 +21,7 @@ use worth_query_decl::{
     WorthBinaryValue, WorthEntity, WorthProgram,
 };
 use worth_query_host::{
-    ChargedBytes, Committed, Draft, Error, ExecutionBudget, Grant, GrantTarget, Home, Receipt, Run,
-    Session, MAIN,
+    ChargedBytes, Draft, Error, ExecutionBudget, Grant, GrantTarget, Home, Receipt, Session, MAIN,
 };
 use worth_query_open::{
     CursorKey, HomeBuilder, HomeConfig, ManualClock, ProducerReads, ProducerStop, RamDisk,
@@ -116,7 +115,7 @@ fn positive_controls_compile_for_backup_and_job_doors() {
 
 #[test]
 fn positive_controls_compile_for_publication_schedule_and_effect_doors() {
-    fn consume_evidence(receipt: &Committed, send: &Dispatch<'_>) {
+    fn consume_evidence(receipt: &Receipt, send: &Dispatch<'_>) {
         let _ = receipt.stamp();
         let _ = send.attempt();
     }
@@ -124,7 +123,7 @@ fn positive_controls_compile_for_publication_schedule_and_effect_doors() {
     fn consume_publication(
         home: &worth_home::Home,
         receipt: &worth_home::Receipt,
-        action: &Committed,
+        action: &Receipt,
         send: &worth_home::Dispatch<'_>,
         probe: &worth_home::Probe<'_>,
     ) {
@@ -274,13 +273,11 @@ fn positive_control_spilled_field_round_trips_across_checkpoint_and_reopen() {
         shell_bytes: InlineBytes::new(vec![0xCD; 25_800_000]).unwrap(),
         face_count: 1_420,
     };
-    let (body, _) = session
-        .act(Run::fresh(CreateBody {
+    let body = session
+        .act(CreateBody {
             name: BoundedString::new("wrap_cut_34").unwrap(),
             solid: wrap_cut.clone(),
-        }))
-        .unwrap()
-        .executed()
+        })
         .unwrap();
     assert_eq!(session.pin().unwrap().row(body).unwrap().solid, wrap_cut);
 
@@ -289,13 +286,11 @@ fn positive_control_spilled_field_round_trips_across_checkpoint_and_reopen() {
         face_count: 1_428,
     };
     session
-        .act(Run::fresh(UpdateBody {
+        .act(UpdateBody {
             body,
             name: BoundedString::new("wrap_cut_34b").unwrap(),
             solid: recut.clone(),
-        }))
-        .unwrap()
-        .executed()
+        })
         .unwrap();
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     drop(session);

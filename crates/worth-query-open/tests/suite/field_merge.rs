@@ -3,9 +3,9 @@
 //! differently conflicts.
 
 use worth_query_decl::Ability;
-use worth_query_host::{Acted, Conflict, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Conflict, Session, MAIN};
 use worth_query_ops::MergeDecision;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_query_ops::{OpsSessionBranchesExt, OpsSessionExt};
 
 use super::fixture::{editor_home, principal, Cad, Part, EDITOR};
@@ -18,14 +18,13 @@ fn merger_and_bolt() -> (
     let (home, _) = editor_home();
     let rights = [EDITOR, &[Ability::Merge]].concat();
     let merger = home.session(principal(&home, "merger", &rights)).unwrap();
-    let (bolt, _) = merger
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let bolt = merger
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("bolt"),
             x: 0,
             y: 0,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     (home, merger, bolt)
 }
@@ -36,19 +35,11 @@ fn edits_of_different_fields_of_one_row_merge_without_conflict() {
     let feature = merger.branches().create("feature").unwrap();
     merger.branches().switch(feature).unwrap();
     merger
-        .act(Run::fresh(crate::suite::fixture::SetPartX {
-            part: bolt,
-            x: 5,
-        }))
-        .and_then(Acted::executed)
+        .act(crate::suite::fixture::SetPartX { part: bolt, x: 5 })
         .unwrap();
     merger.branches().switch(MAIN).unwrap();
     merger
-        .act(Run::fresh(crate::suite::fixture::SetPartY {
-            part: bolt,
-            y: 6,
-        }))
-        .and_then(Acted::executed)
+        .act(crate::suite::fixture::SetPartY { part: bolt, y: 6 })
         .unwrap();
     let review = merger
         .branches()
@@ -114,19 +105,11 @@ fn one_field_both_sides_changed_differently_still_conflicts() {
     let feature = merger.branches().create("feature").unwrap();
     merger.branches().switch(feature).unwrap();
     merger
-        .act(Run::fresh(crate::suite::fixture::SetPartX {
-            part: bolt,
-            x: 5,
-        }))
-        .and_then(Acted::executed)
+        .act(crate::suite::fixture::SetPartX { part: bolt, x: 5 })
         .unwrap();
     merger.branches().switch(MAIN).unwrap();
     merger
-        .act(Run::fresh(crate::suite::fixture::SetPartX {
-            part: bolt,
-            x: 7,
-        }))
-        .and_then(Acted::executed)
+        .act(crate::suite::fixture::SetPartX { part: bolt, x: 7 })
         .unwrap();
     let review = merger
         .branches()

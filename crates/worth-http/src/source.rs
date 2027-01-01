@@ -3,7 +3,7 @@ use crate::Error;
 use std::sync::Arc;
 #[cfg(feature = "http")]
 use worth_query_decl::lowering::FieldType;
-use worth_query_decl::lowering::WorthQuery;
+use worth_query_decl::lowering::PageSpec;
 use worth_query_decl::Timestamp;
 #[cfg(feature = "http")]
 use worth_query_host::LiveGroup;
@@ -15,26 +15,26 @@ pub struct LiveSource<T> {
     fence: LiveDelivery,
 }
 
-struct Handle<P, Q: WorthQuery>(LivePage<P, Q>);
+struct Handle<P, Q: PageSpec>(LivePage<P, Q>);
 
-impl<P, Q: WorthQuery> Drop for Handle<P, Q> {
+impl<P, Q: PageSpec> Drop for Handle<P, Q> {
     fn drop(&mut self) {
         self.0.close();
     }
 }
 
 #[cfg(feature = "http")]
-struct GroupHandle<P, Q: WorthQuery, K: FieldType + Ord>(LiveGroup<P, Q, K>);
+struct GroupHandle<P, Q: PageSpec, K: FieldType + Ord>(LiveGroup<P, Q, K>);
 
 #[cfg(feature = "http")]
-impl<P, Q: WorthQuery, K: FieldType + Ord> Drop for GroupHandle<P, Q, K> {
+impl<P, Q: PageSpec, K: FieldType + Ord> Drop for GroupHandle<P, Q, K> {
     fn drop(&mut self) {
         self.0.close();
     }
 }
 
 impl<T> LiveSource<T> {
-    fn attach<P: 'static, Q: WorthQuery, H: Send + 'static>(
+    fn attach<P: 'static, Q: PageSpec, H: Send + 'static>(
         keep: impl Send + 'static,
         mut handle: H,
         live_of: fn(&H) -> &LivePage<P, Q>,
@@ -55,7 +55,7 @@ impl<T> LiveSource<T> {
         })
     }
 
-    pub fn new<P: 'static, Q: WorthQuery>(
+    pub fn new<P: 'static, Q: PageSpec>(
         controller: Arc<LiveStreamController<P>>,
         live: LivePage<P, Q>,
         wake: impl Fn() + Send + Sync + 'static,
@@ -74,7 +74,7 @@ impl<T> LiveSource<T> {
     }
 
     #[cfg(feature = "http")]
-    pub(crate) fn new_group<P: 'static, Q: WorthQuery, K: FieldType + Ord + Send + 'static>(
+    pub(crate) fn new_group<P: 'static, Q: PageSpec, K: FieldType + Ord + Send + 'static>(
         controller: impl Send + 'static,
         live: LiveGroup<P, Q, K>,
         wake: impl Fn() + Send + Sync + 'static,

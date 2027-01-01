@@ -8,8 +8,8 @@ use worth_query_decl::{
     RebacPolicy, ScopeKey, WorthEntity, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
 };
 use worth_query_host::{
-    Acted, Draft, EntityName, Error, GrantTarget, Home, InstalledAction, NameSelection,
-    ResolvedName, Run, Session, SnapshotRead, MAIN,
+    Draft, EntityName, Error, GrantTarget, Home, InstalledAction, NameSelection, ResolvedName,
+    Session, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia, SplitPosture};
 use worth_query_ops::OpsDraftExt;
@@ -113,7 +113,7 @@ pub(super) fn text<const N: usize>(s: &str) -> BoundedString<N> {
     BoundedString::new(s).unwrap()
 }
 
-#[worth_query_host::action(name = "lot.setup_parcels", writes(Parcel))]
+#[worth_query_host::action(ephemeral, name = "lot.setup_parcels", writes(Parcel))]
 pub fn setup_parcels(
     w: &mut Draft<'_, Lots, SetupParcels>,
 ) -> Result<(EntityName, [Row; 3]), Error> {
@@ -155,7 +155,7 @@ pub fn insert_pair(
     Ok((w.insert(Parcel { area: a })?, w.insert(Parcel { area: b })?))
 }
 
-#[worth_query_host::action(name = "lot.insert_eight", writes(Parcel))]
+#[worth_query_host::action(ephemeral, name = "lot.insert_eight", writes(Parcel))]
 pub fn insert_eight(w: &mut Draft<'_, Lots, InsertEight>, area: i64) -> Result<[Row; 8], Error> {
     let mut row = || w.insert(Parcel { area });
     Ok([
@@ -198,7 +198,7 @@ pub fn move_scopes(
     Ok(())
 }
 
-#[worth_query_host::action(name = "lot.name_parcel", writes(Parcel))]
+#[worth_query_host::action(ephemeral, name = "lot.name_parcel", writes(Parcel))]
 pub fn name_parcel(
     w: &mut Draft<'_, Lots, NameParcel>,
     parcel: Row,
@@ -213,7 +213,7 @@ pub fn name_parcel(
     Ok(w.name_entity(parcel, scheme, key.as_str().as_bytes())?.0)
 }
 
-#[worth_query_host::action(name = "lot.insert_hidden_named", writes(Parcel))]
+#[worth_query_host::action(ephemeral, name = "lot.insert_hidden_named", writes(Parcel))]
 pub fn insert_hidden_named(
     w: &mut Draft<'_, Lots, InsertHiddenNamed>,
     scope: ScopeKey,
@@ -224,7 +224,7 @@ pub fn insert_hidden_named(
     Ok((w.name_entity(other, "lot.names", b"hidden")?.0, row))
 }
 
-#[worth_query_host::action(name = "lot.split_ordinal", writes(Parcel))]
+#[worth_query_host::action(ephemeral, name = "lot.split_ordinal", writes(Parcel))]
 pub fn split_ordinal(
     w: &mut Draft<'_, Lots, SplitOrdinal>,
     parent: PersistentNameId,
@@ -242,7 +242,7 @@ pub fn split_ordinal(
     )
 }
 
-#[worth_query_host::action(name = "lot.split_insert_pair", writes(Parcel))]
+#[worth_query_host::action(ephemeral, name = "lot.split_insert_pair", writes(Parcel))]
 pub fn split_insert_pair(
     w: &mut Draft<'_, Lots, SplitInsertPair>,
     parent: PersistentNameId,
@@ -263,6 +263,22 @@ pub fn split_insert_pair(
     Ok((names, c, d))
 }
 
+#[worth_query_host::action(name = "lot.split_sides", writes(Parcel))]
+pub fn split_sides(
+    w: &mut Draft<'_, Lots, SplitSides>,
+    parent: PersistentNameId,
+    left: Row,
+    right: Row,
+) -> Result<(), Error> {
+    let parent = w.verify_name(parent.to_bytes())?;
+    w.split_entity::<Names, _>(
+        parent,
+        Role::Side,
+        &[(ordinal(1), left), (ordinal(2), right)],
+    )?;
+    Ok(())
+}
+
 #[worth_query_host::action(name = "lot.split_and_move", writes(Parcel))]
 pub fn split_and_move(
     w: &mut Draft<'_, Lots, SplitAndMove>,
@@ -277,7 +293,7 @@ pub fn split_and_move(
     w.move_scope(plain, scope)
 }
 
-#[worth_query_host::action(name = "lot.split_insert_one", writes(Parcel))]
+#[worth_query_host::action(ephemeral, name = "lot.split_insert_one", writes(Parcel))]
 pub fn split_insert_one(
     w: &mut Draft<'_, Lots, SplitInsertOne>,
     parent: PersistentNameId,
@@ -296,7 +312,7 @@ pub fn split_insert_one(
     Ok((names, c))
 }
 
-#[worth_query_host::action(name = "lot.split_delete_hidden", writes(Parcel))]
+#[worth_query_host::action(ephemeral, name = "lot.split_delete_hidden", writes(Parcel))]
 pub fn split_delete_hidden(
     w: &mut Draft<'_, Lots, SplitDeleteHidden>,
     parent: PersistentNameId,
@@ -311,7 +327,7 @@ pub fn split_delete_hidden(
     Ok(children[1])
 }
 
-#[worth_query_host::action(name = "lot.nested_grandchild", writes(Parcel))]
+#[worth_query_host::action(ephemeral, name = "lot.nested_grandchild", writes(Parcel))]
 pub fn nested_grandchild(
     w: &mut Draft<'_, Lots, NestedGrandchild>,
     parent: PersistentNameId,
@@ -400,10 +416,10 @@ pub fn split_with_intervene(
     left: Row,
     right_index: u128,
     right: Row,
-) -> Result<Vec<EntityName>, Error> {
+) -> Result<(), Error> {
     hook.attempts.fetch_add(1, Ordering::SeqCst);
     let parent = w.verify_name(parent.to_bytes())?;
-    let children = w.split_entity::<Names, _>(
+    w.split_entity::<Names, _>(
         parent,
         Role::Side,
         &[(ordinal(left_index), left), (ordinal(right_index), right)],
@@ -425,7 +441,7 @@ pub fn split_with_intervene(
             }
         }
     }
-    Ok(children)
+    Ok(())
 }
 
 worth_program! {
@@ -446,7 +462,7 @@ worth_program! {
         InsertHiddenNamed,
         SplitOrdinal,
         SplitInsertPair,
-        SplitAndMove,
+        SplitAndMove, SplitSides,
         SplitInsertOne,
         SplitDeleteHidden,
         NestedGrandchild,
@@ -472,20 +488,18 @@ fn open_with_hook(disk: &RamDisk, hook: LotsHook) -> Home<Lots> {
     )
 }
 
-fn run<A>(s: &Session<Lots>, input: A) -> Result<A::Output, Error>
+fn run<A>(s: &Session<Lots>, input: A) -> Result<A::Made, Error>
 where
     Lots: Declares<Action, A>,
     A: InstalledAction<Lots, Refusal = Error> + WorthAction<Basis = Latest>,
 {
-    s.act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(answer, _)| answer)
+    s.act(input).map_err(worth_query_host::Error::from)
 }
 
 type Row = EntityRef<Parcel>;
 fn setup(home: &Home<Lots>) -> (Session<Lots>, EntityName, [Row; 3]) {
     let s = home.session(principal(home, "editor", OWNER)).unwrap();
-    let (parent, rows) = run(&s, SetupParcels {}).unwrap();
+    let (parent, rows) = s.act_ephemeral(SetupParcels {}).unwrap();
     (s, parent, rows)
 }
 
@@ -500,17 +514,14 @@ fn split(s: &Session<Lots>, parent: EntityName, a: Row, b: Row, reverse: bool) -
     } else {
         (1, a, HIGH, b)
     };
-    run(
-        s,
-        SplitOrdinal {
-            parent: parent.id(),
-            role: Role::Side as u16,
-            left_index,
-            left,
-            right_index,
-            right,
-        },
-    )
+    s.act_ephemeral(SplitOrdinal {
+        parent: parent.id(),
+        role: Role::Side as u16,
+        left_index,
+        left,
+        right_index,
+        right,
+    })
     .unwrap()
 }
 
@@ -595,18 +606,16 @@ fn nested_splits_and_retirement_rewind_with_their_holders() {
         .verify_name(children[0].id().to_bytes())
         .is_err());
     s.history().redo(&s.branch_head().unwrap()).unwrap();
-    let (_, c, d) = run(
-        &s,
-        SplitInsertPair {
+    let (_, c, d) = s
+        .act_ephemeral(SplitInsertPair {
             parent: children[0].id(),
             role: Role::End as u16,
             left_area: 5,
             left_index: 1,
             right_area: 4,
             right_index: 2,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let pin = s.pin().unwrap();
     let ResolvedName::Plural(mut all) = pin
         .resolve_name(parent, NameSelection::AllDescendants)

@@ -5,8 +5,8 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use worth_home::Subscription;
+use worth_query_decl::lowering::PageSpec;
 use worth_query_decl::lowering::QueryParam;
-use worth_query_decl::lowering::WorthQuery;
 use worth_signal::DirtySignal;
 
 use super::admitted::Admitted;
@@ -46,7 +46,7 @@ type Evaluated<E> = (
     Vec<DisclosedEntity<E>>,
 );
 
-impl<P, Q: WorthQuery> RelayedPage<P, Q> {
+impl<P, Q: PageSpec> RelayedPage<P, Q> {
     pub(super) fn open(
         audience: &Arc<LiveStreamController<P>>,
         query: Q,
@@ -121,6 +121,7 @@ impl<P, Q: WorthQuery> RelayedPage<P, Q> {
                         .map(|row| (row.entity(), row.slots().clone()))
                         .collect(),
                     folded: None,
+                    next: None,
                 });
                 let mut state = State {
                     params: &self.params,

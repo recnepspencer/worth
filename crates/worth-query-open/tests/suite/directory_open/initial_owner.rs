@@ -7,9 +7,7 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
     Rights, WorthEntity,
 };
-use worth_query_host::{
-    Acted, Error, Grant, GrantTarget, HomeId, RefusalKind, Run, SnapshotRead, MAIN,
-};
+use worth_query_host::{Error, Grant, GrantTarget, HomeId, RefusalKind, MAIN};
 use worth_query_open::{RamDisk, RamMedia, RolloutPosture};
 
 use super::super::causal_inspection::{Detail, Trace};
@@ -50,8 +48,8 @@ pub(super) fn check_grants<P: worth_query_decl::WorthProgram>(home: &Home<P>, ow
 
 fn edit(home: &Home<Drive>, owner: EntityId) -> Result<(), Error> {
     home.session(owner)?
-        .act(Run::fresh(crate::suite::fixture::InsertDoc { size: 17 }))
-        .and_then(Acted::executed)
+        .act(crate::suite::fixture::InsertDoc { size: 17 })
+        .map_err(worth_query_host::Error::from)
         .map(drop)
 }
 
@@ -89,9 +87,7 @@ fn creator_exit_before_first_action_preserves_authority() {
         session.branches().switch(branch).unwrap();
         assert_eq!(session.pin().unwrap().query(Docs).unwrap().rows().len(), 1);
         session
-            .act(Run::fresh(crate::suite::fixture::InsertDoc { size: 23 }))
-            .unwrap()
-            .executed()
+            .act(crate::suite::fixture::InsertDoc { size: 23 })
             .unwrap();
         assert_eq!(session.pin().unwrap().query(Docs).unwrap().rows().len(), 2);
     });
@@ -369,16 +365,14 @@ fn reopen_before_checkpoint_survives_adding_a_principal_entity() {
         reopened
             .session(owner)
             .unwrap()
-            .act(Run::fresh(DriveEdit {
+            .act(DriveEdit {
                 batch: crate::suite::fixture::DriveOps {
                     ops: vec![crate::suite::fixture::DriveOp::InsertDoc {
                         scope: None,
                         size: 31,
                     }],
                 },
-            }))
-            .unwrap()
-            .executed()
+            })
             .unwrap();
     });
 }

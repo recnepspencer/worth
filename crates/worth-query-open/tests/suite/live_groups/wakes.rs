@@ -4,7 +4,7 @@
 //! Any number of unrelated commits while it sleeps leaves a later move as
 //! sparse as it is.
 
-use worth_query_decl::lowering::{Declares, Query, WorthQuery};
+use worth_query_decl::lowering::{Declares, PageSpec, Query};
 use worth_query_decl::EntityRef;
 use worth_query_host::{Frame, GroupDelta, Pace};
 use worth_query_ops::OpsLiveGroupExt;
@@ -28,11 +28,12 @@ fn forty(editor: &worth_query_host::Session<Desk>) -> Vec<EntityRef<Account>> {
             .collect(),
     )
     .accounts
+    .to_vec()
 }
 
 /// A region board over `query` sleeps through one commit making `edit` to
 /// every one of forty rows, and a later move stays sparse.
-fn sleeps_through_every_row<Q: WorthQuery<From = Account>>(
+fn sleeps_through_every_row<Q: PageSpec<From = Account>>(
     query: Q,
     ops_for: fn(EntityRef<Account>, usize) -> Vec<DeskOp>,
 ) where

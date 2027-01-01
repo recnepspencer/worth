@@ -12,12 +12,12 @@ error[E0308]: mismatched types
 19 | #[derive(WorthProducer)]
    |          ------------- arguments to this function are incorrect
 20 | #[worth(name = "ledger.balance", subject = Account, reads(Account::OTHER), output = u64)]
-   |                                                           ^^^^^^^^^^^^^^ expected `FieldRef<Account, _, _>`, found `FieldRef<Other, u64, 0>`
+   |                                                           ^^^^^^^^^^^^^^ expected `FieldRef<Account, _, _>`, found `FieldRef<Other, u64, OtherFieldAMOUNT>`
    |
    = note: expected struct `FieldRef<Account, _, _>`
-              found struct `FieldRef<Other, u64, 0>`
+              found struct `FieldRef<Other, u64, OtherFieldAMOUNT>`
 note: method defined here
   --> src/row/field_ref.rs
    |
-   |     pub const fn __producer_id(self, settled: bool, evaluates: bool) -> FieldId {
+   |     pub const fn __producer_id(self, settled: bool, evaluates: bool) -> FieldId
    |                  ^^^^^^^^^^^^^

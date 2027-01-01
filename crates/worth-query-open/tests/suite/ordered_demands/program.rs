@@ -3,16 +3,16 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use worth_query_host::SnapshotRead;
-use worth_query_ops::PinnedSnapshotOpsExt;
+
+use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::lowering::{NoRefusal, WorthProducer, WorthQuestion};
 use worth_query_decl::{
     lowering::Uses, worth_program, BlobField, BoundedString, BranchAuthorization, EntityRef,
     InlineBytes, RebacPolicy, ScopeKey, SpatialBox, WorthBinaryValue, WorthEntity, WorthIndex,
-    WorthQuery, WorthRecipe, WorthRelation,
+    WorthRelation,
 };
-use worth_query_host::{Acted, Confined, Demanded, Draft, Error, Home, Run, Session};
+use worth_query_host::{Demanded, Draft, Error, Home, Reads, Session};
 use worth_query_open::{ExecutionRequestPolicy, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::JobContext;
 
@@ -42,8 +42,7 @@ pub struct Areas;
 #[worth(name = "assembly.height", on = Solid, ordered(height))]
 pub struct Heights;
 
-#[derive(WorthQuery)]
-#[worth(name = "assembly.low", from = Solid, public, order_by(height), select(height), limit = 2)]
+#[worth_query_decl::listing(name = "assembly.low", from = Solid, public, order_by(height), select(height), limit = 2)]
 pub struct Low {
     #[worth(on = height, cmp = "<=")]
     pub ceiling: i64,
@@ -94,8 +93,7 @@ impl Fan {
 }
 
 /// One child's answer.
-#[derive(WorthRecipe)]
-#[worth(name = "assembly.measure",  question = Gauge, output = u64, reads(Solid::AREA), probes(Areas), outgoing(Contact), uses(Measure, Report), memo = none)]
+#[worth_query_decl::question(name = "assembly.measure",  question = Gauge, output = u64, probes(Areas), outgoing(Contact), uses(Measure, Report),)]
 pub struct Measure;
 
 /// Waits for a flag another worker is certain to raise.
@@ -110,13 +108,11 @@ pub fn await_raised(flag: &AtomicBool) {
 }
 
 /// The parent over every child.
-#[derive(WorthRecipe)]
-#[worth(name = "assembly.report",  question = Fan, output = u64, reads(Solid::AREA), outgoing(Contact), uses(Measure), memo = none)]
+#[worth_query_decl::question(name = "assembly.report",  question = Fan, output = u64, outgoing(Contact), uses(Measure),)]
 pub struct Report;
 
 /// The same parent when it may decline.
-#[derive(WorthRecipe)]
-#[worth(name = "assembly.audit",  question = Fan, output = u64, refusal = TurnedDown, reads(Solid::AREA), outgoing(Contact), uses(Measure), memo = none)]
+#[worth_query_decl::question(name = "assembly.audit",  question = Fan, output = u64, refusal = TurnedDown, outgoing(Contact), uses(Measure),)]
 pub struct Audit;
 
 #[derive(Clone, Default)]
@@ -183,7 +179,7 @@ pub fn edit(
     d: &mut Draft<'_, Assembly, Edit>,
     hooks: &AssemblyHooks,
     ops: worth_query_decl::BoundedVec<AssemblyOp, 8192>,
-) -> Result<Vec<Id>, Error> {
+) -> Result<worth_query_decl::BoundedVec<Id, 65536>, Error> {
     let mut ids = Vec::new();
     for op in ops.as_slice().iter().cloned() {
         match op {
@@ -279,7 +275,7 @@ pub fn edit(
             AssemblyOp::UnrelateContact { from, to } => d.unrelate::<Contact>(from, to)?,
         }
     }
-    Ok(ids)
+    Ok(worth_query_decl::BoundedVec::new(ids)?)
 }
 
 worth_program! {
@@ -320,8 +316,8 @@ pub type Said = Result<u64, Demanded<NoRefusal>>;
 pub fn built(
     disk: &RamDisk,
     config: HomeConfig,
-    measure: impl Fn(&Confined<'_, Assembly, Measure>, &Gauge) -> Said + Send + Sync + 'static,
-    report: impl Fn(&Confined<'_, Assembly, Report>, &Fan) -> Said + Send + Sync + 'static,
+    measure: impl Fn(&Reads<'_, Assembly, Measure>, &Gauge) -> Said + Send + Sync + 'static,
+    report: impl Fn(&Reads<'_, Assembly, Report>, &Fan) -> Said + Send + Sync + 'static,
 ) -> Home<Assembly> {
     audited(disk, config, measure, report, brought)
 }
@@ -330,9 +326,9 @@ pub fn built(
 pub fn audited(
     disk: &RamDisk,
     config: HomeConfig,
-    measure: impl Fn(&Confined<'_, Assembly, Measure>, &Gauge) -> Said + Send + Sync + 'static,
-    report: impl Fn(&Confined<'_, Assembly, Report>, &Fan) -> Said + Send + Sync + 'static,
-    audit: impl Fn(&Confined<'_, Assembly, Audit>, &Fan) -> Result<u64, Demanded<TurnedDown>>
+    measure: impl Fn(&Reads<'_, Assembly, Measure>, &Gauge) -> Said + Send + Sync + 'static,
+    report: impl Fn(&Reads<'_, Assembly, Report>, &Fan) -> Said + Send + Sync + 'static,
+    audit: impl Fn(&Reads<'_, Assembly, Audit>, &Fan) -> Result<u64, Demanded<TurnedDown>>
         + Send
         + Sync
         + 'static,
@@ -350,8 +346,7 @@ pub fn assembly_with_hooks(
     hooks: AssemblyHooks,
 ) -> (Home<Assembly>, Session<Assembly>) {
     let runs = Runs::default();
-    let measure =
-        move |c: &Confined<'_, Assembly, Measure>, gauge: &Gauge| measured(c, gauge, &runs);
+    let measure = move |c: &Reads<'_, Assembly, Measure>, gauge: &Gauge| measured(c, gauge, &runs);
     let home = worth_query_open::HomeBuilder::<Assembly>::new(
         RamMedia::new(&RamDisk::new()),
         config().workers(policy),
@@ -370,8 +365,8 @@ pub fn assembly_with_hooks(
 /// workers, with these recipes.
 pub fn rigged(
     count: usize,
-    measure: impl Fn(&Confined<'_, Assembly, Measure>, &Gauge) -> Said + Send + Sync + 'static,
-    report: impl Fn(&Confined<'_, Assembly, Report>, &Fan) -> Said + Send + Sync + 'static,
+    measure: impl Fn(&Reads<'_, Assembly, Measure>, &Gauge) -> Said + Send + Sync + 'static,
+    report: impl Fn(&Reads<'_, Assembly, Report>, &Fan) -> Said + Send + Sync + 'static,
 ) -> (Home<Assembly>, Session<Assembly>) {
     let config = config().workers(workers(count));
     seated(built(&RamDisk::new(), config, measure, report))
@@ -385,8 +380,7 @@ fn seated(home: Home<Assembly>) -> (Home<Assembly>, Session<Assembly>) {
 /// The assembly, counting the children of its boards in `runs`.
 pub fn open(disk: &RamDisk, policy: ExecutionRequestPolicy, runs: &Runs) -> Home<Assembly> {
     let runs = runs.clone();
-    let measure =
-        move |c: &Confined<'_, Assembly, Measure>, gauge: &Gauge| measured(c, gauge, &runs);
+    let measure = move |c: &Reads<'_, Assembly, Measure>, gauge: &Gauge| measured(c, gauge, &runs);
     built(disk, config().workers(policy), measure, brought)
 }
 
@@ -404,12 +398,11 @@ pub fn boarded(policy: ExecutionRequestPolicy) -> (Home<Assembly>, Session<Assem
 }
 
 pub fn apply(s: &Session<Assembly>, ops: Vec<AssemblyOp>) -> Vec<Id> {
-    s.act(Run::fresh(Edit {
+    s.act(Edit {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
+    .to_vec()
 }
 
 pub fn f(v: f64) -> worth_query_decl::CanonicalF64 {
@@ -447,7 +440,7 @@ mod board;
 pub use board::{Board, Kind, KINDS};
 
 /// What `gauge` reads, counted in `runs` for a board's children.
-pub fn measured(c: &Confined<'_, Assembly, Measure>, gauge: &Gauge, runs: &Runs) -> Said {
+pub fn measured(c: &Reads<'_, Assembly, Measure>, gauge: &Gauge, runs: &Runs) -> Said {
     let count = |n: usize| u64::try_from(n).unwrap();
     let (kind, ids) = match gauge {
         Gauge::Child(kind, ids) => (*kind, ids),
@@ -481,10 +474,7 @@ pub fn measured(c: &Confined<'_, Assembly, Measure>, gauge: &Gauge, runs: &Runs)
             let first = c.query(Low { ceiling: 4 })?;
             let mut seen = first.rows().len();
             if let Some(next) = first.next() {
-                let page = c.query_with(
-                    Low { ceiling: 4 },
-                    worth_query_host::QueryOptions::After(next),
-                )?;
+                let page = c.query_after(Low { ceiling: 4 }, next)?;
                 for row in page.rows() {
                     let last = row.value(Solid::HEIGHT)?.present().unwrap();
                     seen += usize::try_from(last).unwrap();
@@ -503,7 +493,7 @@ pub fn measured(c: &Confined<'_, Assembly, Measure>, gauge: &Gauge, runs: &Runs)
 
 /// The answers of `gauges`, asked one by one or as one batch.
 pub fn each<W: WorthProducer + Uses<Measure>>(
-    c: &Confined<'_, Assembly, W>,
+    c: &Reads<'_, Assembly, W>,
     gauges: &[Gauge],
     batch: bool,
 ) -> Result<Vec<u64>, Demanded<W::Refusal>> {
@@ -518,7 +508,7 @@ pub fn each<W: WorthProducer + Uses<Measure>>(
 
 /// Every child's answer, brought together.
 pub fn brought<W: WorthProducer + Uses<Measure>>(
-    c: &Confined<'_, Assembly, W>,
+    c: &Reads<'_, Assembly, W>,
     fan: &Fan,
 ) -> Result<u64, Demanded<W::Refusal>> {
     let answers = each(c, &fan.of, fan.batch)?;
@@ -526,11 +516,11 @@ pub fn brought<W: WorthProducer + Uses<Measure>>(
 }
 
 /// Every child's answer, added up.
-pub fn summed(c: &Confined<'_, Assembly, Report>, fan: &Fan) -> Said {
+pub fn summed(c: &Reads<'_, Assembly, Report>, fan: &Fan) -> Said {
     Ok(each(c, &fan.of, fan.batch)?.into_iter().sum())
 }
 
-pub fn height<W>(c: &Confined<'_, Assembly, W>, id: Id) -> Result<u64, Error> {
+pub fn height<W>(c: &Reads<'_, Assembly, W>, id: Id) -> Result<u64, Error> {
     Ok(u64::try_from(c.view(id)?.height).unwrap())
 }
 

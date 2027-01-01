@@ -6,8 +6,7 @@ use worth_query_host::{Draft, Error, Standing};
 #[worth(name = "bank.lot")]
 pub struct Lot { pub size: u64 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.price", question = EntityRef<Lot>, output = u64, reads(Lot::SIZE))]
+#[worth_query_decl::question(name = "bank.price", question = EntityRef<Lot>, output = u64,)]
 pub struct Price;
 
 #[derive(WorthEntity)]
@@ -33,7 +32,7 @@ worth_program! {
 fn forge(d: &mut Draft<'_, Bank, Edit>, row: EntityRef<Appraisal>, lot: EntityRef<Lot>) -> Result<(), Error> {
     let _ = EvidenceRef::<Price>::new();
     d.set(row, Appraisal::AMOUNT, Some(9))?;
-    d.set(row, FieldRef::<Appraisal, [u8; 32], 1>::new(1), [0; 32])?;
+    d.set(row, FieldRef::<Appraisal, [u8; 32]>::new(1), [0; 32])?;
     d.request_answer::<Lot>(lot)?;
     Ok(())
 }

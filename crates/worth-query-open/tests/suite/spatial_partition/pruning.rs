@@ -1,8 +1,7 @@
 //! Exercise the public operator selection across a hit and a bin-only miss.
 use super::*;
 use std::io::Write;
-use worth_query_host::SnapshotRead;
-use worth_query_ops::OpsCommittedExt;
+
 use worth_relational::Aabb;
 
 #[test]
@@ -143,11 +142,15 @@ fn a_box_crossing_the_exact_edge_inside_one_bin_retries_the_waiting_commit() {
             }));
         }
         let (_, commit) = session
-            .act(Run::fresh(Edit {
-                ops: worth_query_decl::BoundedVec::new(vec![MapOp::ProbeRoomsAndHook { floor: 1 }])
+            .observe_publication(|session| {
+                session.act_ephemeral(Edit {
+                    ops: worth_query_decl::BoundedVec::new(vec![MapOp::ProbeRoomsAndHook {
+                        floor: 1,
+                    }])
                     .unwrap(),
-            }))
-            .and_then(Acted::executed)
+                })
+            })
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         *hooks.on_probe.lock().unwrap() = None;
         let answers = answers.lock().unwrap().clone();

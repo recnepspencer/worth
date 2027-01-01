@@ -54,7 +54,7 @@ enum Fence {
     Attempt(AttemptScope),
     // The snapshot owns refencing and counts every disclosed row. The
     // confined producer keeps separate evidence for its single answer.
-    Confined(Arc<Pinned>),
+    Reads(Arc<Pinned>),
 }
 
 /// The view a posture discloses the pinned commit through.
@@ -140,7 +140,7 @@ impl Pinned {
         match &self.fence {
             Fence::Head => AttemptScope::Canonical,
             Fence::Attempt(scope) => *scope,
-            Fence::Confined(source) => source.scope(),
+            Fence::Reads(source) => source.scope(),
         }
     }
 
@@ -166,7 +166,7 @@ impl Pinned {
         Self::fenced_by(
             (self.core.clone(), self.blobs.clone()),
             self.reader,
-            Fence::Confined(self.clone()),
+            Fence::Reads(self.clone()),
             posture,
             own,
         )
@@ -176,7 +176,7 @@ impl Pinned {
     /// unless it is the one the callback was handed.
     pub fn check_read(&self) -> Result<(), Error> {
         match self.fence {
-            Fence::Confined(_) => Ok(()),
+            Fence::Reads(_) => Ok(()),
             Fence::Head | Fence::Attempt(_) => {
                 self.core.lowered.confinement().check().map_err(Error::from)
             }
@@ -252,7 +252,7 @@ impl Pinned {
     ) -> Result<T, Error> {
         match &self.fence {
             Fence::Attempt(_) => compute(),
-            Fence::Confined(source) => source.release_after(view, compute),
+            Fence::Reads(source) => source.release_after(view, compute),
             Fence::Head => (self.core).release_after(ReleaseFence::Views(&[view]), None, compute),
         }
     }
@@ -313,7 +313,7 @@ impl Pinned {
                 let (posture, view) = self.disclosed()?;
                 Ok((posture, view.for_answer()))
             }
-            Fence::Confined(source) => {
+            Fence::Reads(source) => {
                 let (posture, view) = source.disclosed()?;
                 let current = self.current.read()?;
                 if current.posture == posture {

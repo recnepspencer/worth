@@ -5,7 +5,7 @@
 //! line and leaves main at the audit; and the audit stays on record.
 
 use dst_court::{Matrix, Rng, Trace};
-use worth_query_host::{Acted, CommitId, Error, Run, Session, MAIN};
+use worth_query_host::{CommitId, Error, Session, MAIN};
 
 use super::super::governed_home::{Gov, InsertItem};
 use super::super::matrix_run::run_matrix;
@@ -36,12 +36,11 @@ fn rewind(seed: u64, trace: &mut Trace) {
     trace.op(0, format!("{later} ordinary commits after the audit"));
     for amount in 0..later {
         admin
-            .act(Run::fresh(InsertItem {
+            .act(InsertItem {
                 scope: 0,
                 amount: amount as i64,
                 cost: 0,
-            }))
-            .and_then(Acted::executed)
+            })
             .expect("an ordinary commit lands");
     }
     for _ in 0..later {

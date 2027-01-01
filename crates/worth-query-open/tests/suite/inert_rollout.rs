@@ -7,7 +7,7 @@ use super::branch_lifecycle_rights::insert;
 use super::effects_and_schedules::{ops, ticket, OpsNotifyOp, SendEffect};
 use super::fixture::{clock, config, open_on, principal, OWNER};
 use worth_query_decl::{Ability, Rights};
-use worth_query_host::{Acted, Grant, GrantTarget, Run, MAIN};
+use worth_query_host::{Grant, GrantTarget, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::EffectPosture;
 
@@ -82,10 +82,10 @@ fn effect_only_preview_and_parent_claim_have_disjoint_custody() {
     .unwrap();
     let send = || {
         session
-            .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
-                operation: 9,
-            })))
-            .and_then(Acted::executed)
+            .observe_publication(|session| {
+                session.act(SendEffect::one(OpsNotifyOp::SendOpsEffect { operation: 9 }))
+            })
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap()
             .1
             .effects()[0]

@@ -1,0 +1,5 @@
+error: owned_by rows need a parent. Use insert_owned instead of edits(insert)
+ --> crates/worth-query-open/tests/ui/owned_insert.rs:1:74
+  |
+1 | #[worth_query_decl::entity(name = "bank.entry", owned_by = Parent, edits(insert))]
+  |                                                                          ^^^^^^

@@ -1,12 +1,11 @@
-//! Undeclared index probes (`Probes<I>`) and undeclared draft reads
-//! (`Reads<_>`) fail to compile.
+//! Index probes still require Probes<I> in actions and questions.
+//! Ordinary draft reads in the same action are positive controls.
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, EvidenceRef, RebacPolicy, Timestamp,
-    WorthEntity, WorthIndex, WorthNameRole, WorthNamingScheme, WorthObservedChannel, WorthRecipe,
-    WorthRelation,
+    WorthEntity, WorthIndex, WorthNameRole, WorthNamingScheme, WorthObservedChannel, WorthRelation,
 };
-use worth_query_host::{Confined, Draft, Error, OrderedProbe};
+use worth_query_host::{Reads, Draft, Error, OrderedProbe};
 use worth_query_ops::OpsDraftAdvancedExt;
 
 #[derive(WorthEntity)]
@@ -46,8 +45,7 @@ pub struct ByCode;
 #[worth(name = "perm.health", max_entries = 1, max_bytes = 64, stale_after_micros = 1)]
 pub struct Health(pub bool);
 
-#[derive(WorthRecipe)]
-#[worth(name = "perm.measure", question = EntityRef<Item>, output = u64, reads(Item::CODE))]
+#[worth_query_decl::question(name = "perm.measure", question = EntityRef<Item>, output = u64,)]
 pub struct Measure;
 
 #[derive(WorthEntity)]
@@ -67,8 +65,8 @@ pub fn touch(
     reading: EntityRef<Reading>,
 ) -> Result<(), Error> {
     let _ = d.get_row(item)?;
-    let _ = d.rely_on(reading)?;
-    let _ = d.rely_on_valid(item)?;
+    let _ = d.read_answer(reading)?;
+    let _ = d.read_field(item, Item::UNTIL)?;
     let _ = d.named::<Names>(item)?;
     let _ = d.require_fresh::<Health>(d.principal())?;
     d.edit_ordered(
@@ -90,7 +88,7 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn undeclared_confined_probe(r: &Confined<'_, App, Measure>) {
+fn undeclared_confined_probe(r: &Reads<'_, App, Measure>) {
     let _ = r.probe::<ByCode>(OrderedProbe::Exact(1));
     let _ = r.probe_ids::<ByCode>(OrderedProbe::Exact(1));
 }

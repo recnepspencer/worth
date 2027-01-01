@@ -79,7 +79,7 @@ pub use secrets::{
     SecretDigest, SecretEnvelope, SecretField, SecretInput, SecretSummary,
 };
 pub use summary::{
-    summary_wire_bound, ExactSum, FoldDisclosure, FoldLaw, FoldMode, FoldTypes, Reduced,
+    summary_wire_bound, ExactSum, FoldDisclosure, FoldLaw, FoldMode, FoldTypes, Whole,
     WorthSummary, MAX_SUMMARY_BYTES,
 };
 pub use value::{Value, ValueKind};

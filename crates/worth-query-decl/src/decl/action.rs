@@ -25,6 +25,30 @@ impl ActionWrite {
     }
 }
 
+/// Exact operation authorized by an opt-in edit. Other writes are never
+/// emitted by generated handlers, even when they target the same row.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum EditVerb {
+    Insert,
+    Set,
+    Delete,
+    Link,
+    Unlink,
+    Other,
+}
+impl EditVerb {
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::Insert => 1,
+            Self::Set => 2,
+            Self::Delete => 3,
+            Self::Link => 4,
+            Self::Unlink => 5,
+            Self::Other => 0,
+        }
+    }
+}
+
 /// The declaration of one action: its typed input, the rows or fields it may write,
 /// its effect posture and any step-up authentication it demands. Writes are
 /// authorized per row by the program's `BranchAuthorization`.
@@ -34,7 +58,7 @@ pub struct ActionDecl {
     version: u16,
     fields: &'static [FieldDecl],
     writes: &'static [ActionWrite],
-    reads: &'static [&'static str],
+    edit: Option<EditVerb>,
     composed: &'static [ActionDecl],
     external: bool,
     reviewed: bool,
@@ -61,7 +85,7 @@ impl ActionDecl {
             version,
             fields: &[],
             writes: &[],
-            reads: &[],
+            edit: None,
             composed: &[],
             external: false,
             reviewed: false,
@@ -81,9 +105,12 @@ impl ActionDecl {
         Self { writes, ..self }
     }
 
-    /// Rows the action declares it reads.
-    pub const fn reads(self, reads: &'static [&'static str]) -> Self {
-        Self { reads, ..self }
+    pub const fn edit(mut self, verb: EditVerb) -> Self {
+        self.edit = Some(verb);
+        self
+    }
+    pub const fn edit_verb(&self) -> Option<EditVerb> {
+        self.edit
     }
 
     /// Subactions this action composes via `writes_from(..)`.
@@ -197,10 +224,6 @@ impl ActionDecl {
         self.writes
     }
 
-    pub const fn read_rows(&self) -> &'static [&'static str] {
-        self.reads
-    }
-
     pub const fn composed_actions(&self) -> &'static [ActionDecl] {
         self.composed
     }
@@ -262,9 +285,15 @@ pub trait WorthAction: 'static {
 /// `#[worth_query_host::transition]`.
 pub enum Transition {}
 
-impl<T: ?Sized> Reads<T> for Transition {}
+/// Only unreviewed actions without step-up or approval may share an attempt.
+#[diagnostic::on_unimplemented(
+    message = "cannot batch `{Self}`: run quorum, fresh_auth and reviewed actions individually"
+)]
+// v2-guard: law-trait
+pub trait Batchable: WorthAction<Basis = Latest> {}
+
 impl<T: ?Sized> Writes<T> for Transition {}
-impl<E: ?Sized, const F: u16> WritesField<E, F> for Transition {}
+impl<E: ?Sized, F> WritesField<E, F> for Transition {}
 
 /// Sealed marker emitted solely by `#[derive(WorthAction)]` on zero-field
 /// action structs so external code cannot hand-implement [`WorthEmptyAction`]
@@ -302,23 +331,6 @@ pub trait WorthApprovalCase: 'static {
 // v2-guard: law-trait
 pub trait Composes<A: WorthAction>: WorthAction {}
 
-/// Target type accepted in an action's `reads(...)` clause: any declared row
-/// (entity, record, relation) or observed channel.
-// v2-guard: law-trait
-pub trait ReadableTarget: 'static {
-    const TARGET_NAME: &'static str;
-}
-
-/// The action may read the rows of `T`: every type its
-/// `writes(..)` or `reads(..)` names.
-#[diagnostic::on_unimplemented(
-    message = "action `{Self}` does not declare that it reads `{T}`",
-    label = "this read is outside the action's declared `reads(..)` or `writes(..)`",
-    note = "add `{T}` to the action's `reads(..)` or `writes(..)`"
-)]
-// v2-guard: law-trait
-pub trait Reads<T: ?Sized>: 'static {}
-
 /// The action may write rows of `T` (an entity, an aspect or keyed record,
 /// or a relation): `#[derive(WorthAction)]` implements it for every type
 /// its `writes(..)` names, so a draft of the action writing anything else
@@ -329,7 +341,7 @@ pub trait Reads<T: ?Sized>: 'static {}
     note = "add `{T}` to the action's `#[worth(writes(..))]`, or run the write as an action that declares it"
 )]
 // v2-guard: law-trait
-pub trait Writes<T: ?Sized>: Reads<T> {}
+pub trait Writes<T: ?Sized>: 'static {}
 
 /// The action may write field `F` (its declared position) of entity `E`:
 /// `#[worth(writes(Account::LABEL))]` implements it for that field alone,
@@ -341,23 +353,23 @@ pub trait Writes<T: ?Sized>: Reads<T> {}
     note = "add the field (`Entity::FIELD`) or the whole entity to the action's `#[worth(writes(..))]`"
 )]
 // v2-guard: law-trait
-pub trait WritesField<E: ?Sized, const F: u16>: 'static {}
+pub trait WritesField<E: ?Sized, F>: 'static {}
 
-/// Field `F` of a row is writable by action `A`: derived fields are never
-/// writable, and fields annotated with `#[worth(written_by(...))]` are
-/// writable only by the listed actions and [`Transition`].
+/// Only authored fields can be assigned directly.
 #[diagnostic::on_unimplemented(
-    message = "field {F} of `{Self}` cannot be written by action `{A}`",
-    label = "this field is derived or restricted by `#[worth(written_by(...))]`",
-    note = "if the field is guarded by `written_by(...)`, run one of the listed actions; if it is derived, write its source fields instead"
+    message = "field `{F}` is derived or maintained by WORTH. Write its source fields instead"
 )]
 // v2-guard: law-trait
-pub trait WritableField<const F: u16, A: ?Sized> {}
+pub trait AuthoredField<F> {}
 
-// Unconstructible sentinel slots (`FieldRef::new` refuses any index past
-// `R::FIELDS.len()`, and `UNPLACED` is `u16::MAX`) ensure every `(E, A)` pair
-// has at least two candidate impls of `WritableField<?F, A>`, so rustc never
-// eagerly infers `F = 0` on a single-unguarded-field entity and always emits
-// the `#[diagnostic::on_unimplemented]` message above.
-impl<E: ?Sized, A: ?Sized> WritableField<65_534, A> for E {}
-impl<E: ?Sized, A: ?Sized> WritableField<65_533, A> for E {}
+/// The field's declared writer policy, independent of action scope.
+#[diagnostic::on_unimplemented(
+    message = "field `{F}` is guarded by written_by. Action `{A}` is not a listed writer"
+)]
+// v2-guard: law-trait
+pub trait FieldWriter<F, A: ?Sized> {}
+
+/// Both assignment and the active writer must be admitted.
+// v2-guard: law-trait
+pub trait WritableField<F, A: ?Sized>: AuthoredField<F> + FieldWriter<F, A> {}
+impl<E: AuthoredField<F> + FieldWriter<F, A>, F, A: ?Sized> WritableField<F, A> for E {}

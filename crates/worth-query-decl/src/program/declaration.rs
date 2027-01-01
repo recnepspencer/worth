@@ -17,8 +17,8 @@ use crate::reduction::ReductionRegistry;
 /// (all schema types, and manually wired producers/recipes/cases/bound rules).
 pub enum ManualBound {}
 
-/// Marker for fn-attached pure declarations (`#[worth_query_host::producer]`,
-/// `::recipe`, `::approval_case`, `::admit`, `::action`) that auto-install on `Home::open`.
+/// Marker for fn-attached pure declarations (`#[worth_query_host::settle]`,
+/// `::question`, `::approval_case`, `::admit`, `::action`) that auto-install on `Home::open`.
 pub enum HostBound {}
 
 /// Marker for an action whose approval case `C` is fn-attached and auto-installs
@@ -65,11 +65,14 @@ pub enum ProgramEntry {
 /// Implemented by every declaration derive and fn-attached host attribute.
 // v2-guard: law-trait
 pub trait WorthDeclaration: 'static {
+    const EDITS: &'static [crate::decl::ActionDecl] = &[];
     /// The kind marker (`Entity`, `Action`, `Producer`, ...).
     type Kind: 'static;
     /// [`ManualBound`] or [`HostBound`].
     type Binding: 'static;
     const ENTRY: ProgramEntry;
+    #[doc(hidden)]
+    const REFERENCE_POLICY: ProgramEntry = ProgramEntry::None;
     #[doc(hidden)]
     fn register_reduction<V: ReductionRegistry>(_registry: &mut V) {}
     #[doc(hidden)]

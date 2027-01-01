@@ -14,8 +14,8 @@ use worth_authz::{Ability, FieldAccess, GrantTarget, RowShape};
 use worth_home::{RecordKey, RecordPage};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
-    ActionWritten, AdmitsReader, Declares, Expiring, Permanent, PlatformRecord, ProgramScope,
-    Reads, Record, RecordWriter, RowScope, WorthAspect, WorthRecord, Writes,
+    ActionWritten, AdmitsReader, Declares, EditVerb, Expiring, Permanent, PlatformRecord,
+    ProgramScope, Record, RecordWriter, RowScope, WorthAspect, WorthRecord, Writes,
 };
 use worth_query_decl::EntityRef;
 use worth_value::{Timestamp, Value};
@@ -244,7 +244,7 @@ impl crate::write::DraftCore<'_> {
         &mut self,
         row: E,
     ) -> Result<worth_query_decl::EntityRef<E>, Error> {
-        let home = self.home(E::ROW_NAME)?;
+        let home = self.home_slot(E::ROW_NAME, None, EditVerb::Insert)?;
         let slot = worth_id::Derivation::new(worth_id::Domain::HomeEntity)
             .fixed(&self.tx.base_head().to_bytes())
             .fixed(&self.view.audience().principal().to_le_bytes())
@@ -265,14 +265,14 @@ impl crate::write::DraftCore<'_> {
     pub(super) fn set_home<
         E: worth_query_decl::lowering::WorthEntity,
         T: worth_query_decl::lowering::FieldType,
-        const I: u16,
+        I,
     >(
         &mut self,
         id: worth_query_decl::EntityRef<E>,
         field: worth_query_decl::lowering::FieldRef<E, T, I>,
         value: T,
     ) -> Result<(), Error> {
-        let home = self.home_slot(E::ROW_NAME, Some(field.index()))?;
+        let home = self.home_slot(E::ROW_NAME, Some(field.index()), EditVerb::Set)?;
         let existing = self
             .tx
             .record(id.id())?
@@ -293,7 +293,7 @@ impl crate::write::DraftCore<'_> {
         &mut self,
         id: worth_query_decl::EntityRef<E>,
     ) -> Result<(), Error> {
-        self.home(E::ROW_NAME)?;
+        self.home_slot(E::ROW_NAME, None, EditVerb::Delete)?;
         self.tx
             .record(id.id())?
             .ok_or(Error::not_found_entity(id.id()))?;
@@ -303,13 +303,18 @@ impl crate::write::DraftCore<'_> {
     /// The layout of durable home row `name`, once this action may write
     /// it whole; the write is logged so the action's declaration confines it.
     fn home(&mut self, name: &'static str) -> Result<HomeLayout, Error> {
-        self.home_slot(name, None)
+        self.home_slot(name, None, EditVerb::Other)
     }
 
     /// The layout of durable home row `name`, logging a whole-row (`None`) or
     /// single-field (`Some(slot)`) write so field-scoped `writes(HomeRow::FIELD)`
     /// actions can update declared slots while still confining undeclared fields.
-    fn home_slot(&mut self, name: &'static str, slot: Option<usize>) -> Result<HomeLayout, Error> {
+    fn home_slot(
+        &mut self,
+        name: &'static str,
+        slot: Option<usize>,
+        verb: EditVerb,
+    ) -> Result<HomeLayout, Error> {
         let home = self.core.lowered.home(name)?.clone();
         if home.platform() {
             return Err(worth_query_runtime::error_from_inner(
@@ -324,6 +329,7 @@ impl crate::write::DraftCore<'_> {
         }
         self.admit_durable(name, home.key().is_some())?;
         self.log.fields.wrote.insert(super::SlotWrite {
+            verb,
             row: name,
             slot,
             writer: self.active_action,

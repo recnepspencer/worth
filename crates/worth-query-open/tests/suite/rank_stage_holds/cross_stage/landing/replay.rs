@@ -1,7 +1,7 @@
 //! Replaying edits selects only their writes. A retired birth visible
 //! elsewhere in the source snapshot cannot supply an incoming row.
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsReadExt;
 
 #[test]
@@ -31,7 +31,7 @@ fn replay(replay: Replay) {
     let _who = s.principal();
     let branches = s.branches();
     let change = |active: bool, fixed: bool| {
-        s.act(Run::fresh(Annotate {
+        s.act(Annotate {
             ops: worth_query_decl::BoundedVec::new(vec![
                 AnnotateOp::SetPlan {
                     member: first,
@@ -47,8 +47,7 @@ fn replay(replay: Replay) {
                 },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     };
     let z = || {
@@ -89,11 +88,10 @@ fn replay(replay: Replay) {
     assert_eq!(s.pin().unwrap().name_of(fresh.id()).unwrap(), None);
 
     // The old birth must still be available beside the new unnamed z.
-    s.act(Run::fresh(Annotate::one(AnnotateOp::SetPlan {
+    s.act(Annotate::one(AnnotateOp::SetPlan {
         member: last,
         plan: text("y:8=z0 z:9"),
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     let pin = s.pin().unwrap();
     let studs = pin.query(Studs).unwrap();
@@ -116,16 +114,15 @@ fn a_cherry_picked_note_brings_its_unnamed_stud_through_a_probe_miss() {
     let draft = branches.create("annotated").unwrap();
     branches.switch(draft).unwrap();
     // The pick excludes the fixed placement, but includes a reference to it.
-    s.act(Run::fresh(Annotate::one(AnnotateOp::SetBias {
+    s.act(Annotate::one(AnnotateOp::SetBias {
         member: last,
         bias: 2,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     let linked = s.pin().unwrap().query(Studs).unwrap().rows()[2]
         .id()
         .unwrap();
-    s.act(Run::fresh(Annotate {
+    s.act(Annotate {
         ops: worth_query_decl::BoundedVec::new(vec![
             AnnotateOp::SetPlan {
                 member: first,
@@ -141,8 +138,7 @@ fn a_cherry_picked_note_brings_its_unnamed_stud_through_a_probe_miss() {
             },
         ])
         .unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     let selected = s.pin().unwrap().commit();
     branches.switch(MAIN).unwrap();

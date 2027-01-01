@@ -4,7 +4,7 @@ use super::{
     WaveSeedLine, OWNER,
 };
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy};
-use worth_query_host::{Acted, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Home, Session};
 use worth_query_open::{RamDisk, RamMedia};
 
 worth_program! {
@@ -31,12 +31,10 @@ fn picking() -> (Home<Picking>, Session<Picking>) {
 }
 
 fn pick(s: &Session<Picking>, ops: Vec<WaveOp>) -> WaveOut {
-    s.act(Run::fresh(Edit {
+    s.act(Edit {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
 }
 
 #[test]

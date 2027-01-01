@@ -1,7 +1,7 @@
 //! Recorded computation on a display offer. Installation and release are
 //! separate so an abandoned renderer turn never acknowledges a value.
 use super::{Accepted, DisplayFrame, LiveDisplay, Offer};
-use crate::{Confined, Error, Session, Shown};
+use crate::{Error, Reads, Session, Shown};
 use worth_query_decl::lowering::ProgramScope;
 use worth_relational::{FieldSelection, RecordedRead, RecordedReads, WatchFootprint};
 use worth_value::Timestamp;
@@ -9,7 +9,7 @@ use worth_value::Timestamp;
 /// A stable, disclosed refusal. Raw error payloads never become watch values.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 // v2-guard: plain-data
-pub struct Refused {
+pub struct WatchRefusal {
     pub code: &'static str,
 }
 
@@ -17,7 +17,7 @@ pub struct Refused {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Live<T> {
     Value(T),
-    Refused(Refused),
+    Refused(WatchRefusal),
     Pending(Option<Timestamp>),
     Withdrawn,
 }
@@ -59,7 +59,7 @@ impl<P: ProgramScope> Session<P> {
     /// retried and must have no side effects or independent data sources.
     pub fn watch<T: Clone + Eq + 'static>(
         &self,
-        evaluate: impl Fn(&Confined<'_, P, ()>, Timestamp) -> Result<T, Error> + Send + Sync + 'static,
+        evaluate: impl Fn(&Reads<'_, P, ()>, Timestamp) -> Result<T, Error> + Send + Sync + 'static,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Watch<T>, Error> {
         let mut display = LiveDisplay::new(self.changes()?);
@@ -194,7 +194,7 @@ impl<T: Clone + Eq> Watch<T> {
             Ok(_) => Live::Pending(self.next_wake()?),
             Err(error) => {
                 self.held = None;
-                Live::Refused(Refused { code: error.code() })
+                Live::Refused(WatchRefusal { code: error.code() })
             }
         }))
     }
@@ -280,7 +280,9 @@ fn footprint(shown: &Shown<()>, reads: &RecordedReads) -> Result<WatchFootprint,
                 }
                 watch
             }
-            Read::Resolution(..)
+            Read::Witness { .. }
+            | Read::Group { .. }
+            | Read::Resolution(..)
             | Read::HeldName(_)
             | Read::Coverage { .. }
             | Read::Pairs { .. }

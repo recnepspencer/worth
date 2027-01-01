@@ -46,15 +46,15 @@ KERNELS: dict[str, tuple[str, int]] = {
     "ptree_plan": ("crates/worth-ptree/src/kernel/mod.rs", 33),
     "signal": ("crates/worth-signal/src/kernel/mod.rs", 48),
     "store": ("crates/worth-store/src/kernel/mod.rs", 78),
-    "relational": ("crates/worth-relational/src/kernel/mod.rs", 190),
+    "relational": ("crates/worth-relational/src/kernel/mod.rs", 192),
     "home": ("crates/worth-home/src/kernel/mod.rs", 1),
     "exec": ("crates/worth-exec/src/kernel/mod.rs", 29),
     "authz": ("crates/worth-authz/src/kernel/mod.rs", 58),
     "query_decl": ("crates/worth-query-decl/src/kernel/mod.rs", 2),
-    "query_host": ("crates/worth-query-runtime/src/kernel/mod.rs", 24),
+    "query_host": ("crates/worth-query-runtime/src/kernel/mod.rs", 36),
     "query_settle": ("crates/worth-query-settle/src/kernel/mod.rs", 5),
     "answer_family": ("crates/worth-jobs/src/kernel/mod.rs", 14),
-    "job_admission": ("crates/worth-relational/src/kernel/job_admission.rs", 5),
+    "job_admission": ("crates/worth-relational/src/kernel/job_admission.rs", 8),
 }
 
 # The mutants live beside this suite; it runs as a script and is loaded by
@@ -163,9 +163,14 @@ def parse_options(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("command", nargs="?", default="all", choices=["check", "mutants", "all"])
     parser.add_argument("label", nargs="?", help="mutants only: keep labels containing this text")
+    parser.add_argument("--kernel", action="append", help="one kernel name, repeatable")
     parser.add_argument("--kernels", default="all", help="comma-separated kernel names, or `all`")
     parser.add_argument("--jobs", type=int, default=default_jobs(), help="parallel Verus invocations")
     options = parser.parse_args(argv[1:])
+    if options.kernel:
+        if options.kernels != "all":
+            parser.error("use either --kernel or --kernels")
+        options.kernels = ",".join(options.kernel)
     if options.jobs < 1:
         parser.error("--jobs must be at least 1")
     if options.label is not None and options.command != "mutants":

@@ -1,11 +1,11 @@
-//! Operator read runtime trait implementations for `PinnedSnapshot`,
-//! `WorldRead`, and `Confined`.
+//! Operator read runtime trait implementations for `ReadHead`,
+//! `WorldRead`, and `Reads`.
 
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::lowering::{
     ClassChild, Declares, Entity, FieldRef, Index, NameField, Naming, PairProducer, RawIndexProbe,
-    Reach, Relation, SplitsWith, WorthEntity, WorthIndex, WorthKey, WorthNameDiscriminator,
-    WorthNamingScheme, WorthPairProducer, WorthProjection, WorthReach, WorthReferenceGate,
+    Reach, Relation, RowSelection, SplitsWith, WorthEntity, WorthIndex, WorthKey,
+    WorthNameDiscriminator, WorthNamingScheme, WorthPairProducer, WorthReach, WorthReferenceGate,
     WorthRelation, WorthSettledRow,
 };
 use worth_query_decl::EntityRef;
@@ -17,7 +17,7 @@ use worth_relational::{
 };
 
 use crate::disclose::DisclosedEntity;
-use crate::read::{EdgeChange, PairsOf, PinnedCore, PinnedSnapshot, RowChange, Walk, WorldRead};
+use crate::read::{EdgeChange, PairsOf, PinnedCore, ReadHead, RowChange, Walk, WorldRead};
 
 fn read_pin_get_child<E: ClassChild>(
     pin: &PinnedCore,
@@ -39,7 +39,7 @@ where
 macro_rules! impl_pin_read_ops {
     ($ty:ty, $pin:ident) => {
         impl<P> RuntimeReadOps<P> for $ty {
-            type Snapshot = PinnedSnapshot<P>;
+            type Snapshot = ReadHead<P>;
             type Disclosed<E> = DisclosedEntity<E>;
             type Walk<E> = Walk<E>;
             type RowChange = RowChange;
@@ -95,7 +95,7 @@ macro_rules! impl_pin_read_ops {
                     side,
                 )
             }
-            fn runtime_picked<E: WorthEntity, F: NameField, const I: u16>(
+            fn runtime_picked<E: WorthEntity, F: NameField, I>(
                 &self,
                 row: EntityRef<E>,
                 field: FieldRef<E, F, I>,
@@ -115,13 +115,13 @@ macro_rules! impl_pin_read_ops {
             {
                 $pin(self).broken_references::<G, O>(owner)
             }
-            fn runtime_project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
+            fn runtime_project<M: RowSelection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
             where
                 P: Declares<Entity, M::Of>,
             {
                 $pin(self).project::<M>(id)
             }
-            fn runtime_project_many<M: WorthProjection>(
+            fn runtime_project_many<M: RowSelection>(
                 &self,
                 refs: &[EntityRef<M::Of>],
             ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error>
@@ -137,7 +137,7 @@ macro_rules! impl_pin_read_ops {
             ) -> Result<NeighborBatch<R::From, M>, Error>
             where
                 R: WorthRelation,
-                M: WorthProjection<Of = R::To>,
+                M: RowSelection<Of = R::To>,
                 P: Declares<Relation, R>,
             {
                 $pin(self).batch::<R, _, M>(sources, EdgeDirection::Out, rows, |_| Ok(()))
@@ -149,7 +149,7 @@ macro_rules! impl_pin_read_ops {
             ) -> Result<NeighborBatch<R::To, M>, Error>
             where
                 R: WorthRelation,
-                M: WorthProjection<Of = R::From>,
+                M: RowSelection<Of = R::From>,
                 P: Declares<Relation, R>,
             {
                 $pin(self).batch::<R, _, M>(sources, EdgeDirection::In, rows, |_| Ok(()))
@@ -232,12 +232,12 @@ macro_rules! impl_pin_read_ops {
     };
 }
 
-fn pinned_core<P>(s: &PinnedSnapshot<P>) -> &PinnedCore {
+fn pinned_core<P>(s: &ReadHead<P>) -> &PinnedCore {
     &s.inner
 }
 fn preview_core<'a, P>(s: &'a WorldRead<'_, P>) -> &'a PinnedCore {
     s.settled
 }
 
-impl_pin_read_ops!(PinnedSnapshot<P>, pinned_core);
+impl_pin_read_ops!(ReadHead<P>, pinned_core);
 impl_pin_read_ops!(WorldRead<'_, P>, preview_core);

@@ -14,7 +14,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use worth_id::BranchId;
-use worth_query_decl::lowering::{FieldRef, FieldType, WorthQuery};
+use worth_query_decl::lowering::{FieldRef, FieldType, PageSpec};
 use worth_relational::Reader;
 
 use super::fold::{Bucket, Fold};
@@ -39,11 +39,11 @@ pub struct LiveGroup<P, Q, K> {
     key: PhantomData<fn() -> K>,
 }
 
-impl<P, Q: WorthQuery> Live<P, Q> {
+impl<P, Q: PageSpec> Live<P, Q> {
     /// Groups the rows the query admits by the disclosed value of `key` and
     /// folds `field` over each group, watching only the key, `field`, and what
     /// admits a row to the query.
-    pub fn grouped<K: FieldType + Ord, T: Foldable, const KI: u16, const FI: u16>(
+    pub fn grouped<K: FieldType + Ord, T: Foldable, KI, FI>(
         self,
         key: FieldRef<Q::From, K, KI>,
         field: FieldRef<Q::From, T, FI>,
@@ -62,12 +62,25 @@ impl<P, Q: WorthQuery> Live<P, Q> {
     }
 }
 
-impl<P, Q: WorthQuery, K: FieldType + Ord> LiveGroup<P, Q, K> {
+impl<P, Q: PageSpec, K: FieldType + Ord> LiveGroup<P, Q, K> {
     /// The frame since the last poll, as [`Live::poll`] paces it: a
     /// `Delta` names each bucket whose fold changed, in key order, and
     /// `Quiet` means no bucket's did.
     pub fn poll(&mut self) -> Result<Frame<BTreeMap<K, Aggregate>, Vec<GroupDelta<K>>>, Error> {
         self.live.evaluate(evaluate_groups::<P, Q, K>)
+    }
+
+    /// The buckets delivered through the last poll, in typed key order.
+    pub fn admitted_groups(&self) -> Result<BTreeMap<K, Aggregate>, Error> {
+        let Some(Held::Groups(groups)) = &self.live.held else {
+            return Ok(BTreeMap::new());
+        };
+        groups
+            .iter()
+            .filter_map(|(bucket, aggregate)| {
+                Some(typed::<K>(bucket)?.map(|key| (key, *aggregate)))
+            })
+            .collect()
     }
 
     pub fn next_wake(&self) -> Option<worth_signal::Tick> {
@@ -101,7 +114,7 @@ impl<P, Q: WorthQuery, K: FieldType + Ord> LiveGroup<P, Q, K> {
 /// reader's posture moved while it ran: then it is discarded and a retry
 /// follows. An incremental evaluation compares only the buckets it
 /// touched, a rebuild every one.
-fn evaluate_groups<P, Q: WorthQuery, K: FieldType + Ord>(
+fn evaluate_groups<P, Q: PageSpec, K: FieldType + Ord>(
     audience: &(Arc<Core>, BranchId, Reader),
     state: &mut State<'_>,
 ) -> Result<Option<Frame<BTreeMap<K, Aggregate>, Vec<GroupDelta<K>>>>, Error> {

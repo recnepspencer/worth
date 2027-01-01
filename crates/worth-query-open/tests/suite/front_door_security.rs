@@ -1,13 +1,13 @@
 //! Exercise each public operation against closing, denial and hidden rows.
-use worth_query_ops::{OpsSessionExt, PinnedSnapshotOpsExt};
+use worth_query_ops::{OpsSessionExt, ReadHeadOpsExt};
 mod operations;
 use operations::FrontDoorOp;
 use std::time::Duration;
 
 use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
-    reveal_intent, Acted, BranchId, CommitId, Error, Frame, Grant, GrantTarget, Home, KmsScope,
-    Pace, Run, RunKey, Session, SnapshotRead, MAIN,
+    reveal_intent, BranchId, CommitId, Error, Frame, Grant, GrantTarget, Home, IdempotencyKey,
+    KmsScope, Pace, Session, MAIN,
 };
 use worth_query_open::LocalKmsProvider;
 use worth_query_ops::{EffectPosture, MemoSweepLimits};
@@ -37,8 +37,8 @@ fn world(deleted: bool) -> World {
     let editor = home
         .session(principal(&home, "editor", &abilities))
         .unwrap();
-    let (res, _) = editor
-        .act(Run::fresh(EditCad {
+    let res = editor
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![
                     CadOp::InsertPart {
@@ -55,31 +55,28 @@ fn world(deleted: bool) -> World {
                     },
                 ],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let (part, vault) = (res.parts[0], res.vaults[0]);
     let commit = editor.pin().unwrap().commit();
     let feature = editor.branches().create("feature").unwrap();
     editor.branches().switch(feature).unwrap();
     editor
-        .act(Run::fresh(InsertPart {
+        .act(InsertPart {
             scope: None,
             name: text("nut"),
             x: 2,
             y: 2,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     editor.branches().switch(MAIN).unwrap();
     if deleted {
         editor
-            .act(Run::fresh(EditCad {
+            .act(EditCad {
                 batch: CadOps {
                     ops: vec![CadOp::DeletePart { part }, CadOp::DeleteVault { vault }],
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
     }
     World {
@@ -159,8 +156,8 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
         FrontDoorOp::Subscribe => outcome(session.changes()),
         FrontDoorOp::Act => outcome(
             session
-                .act(Run::fresh(crate::suite::fixture::SetPartX { part, x: 9 }))
-                .and_then(Acted::executed),
+                .act(crate::suite::fixture::SetPartX { part, x: 9 })
+                .map_err(worth_query_host::Error::from),
         ),
         FrontDoorOp::Transition => outcome(worth_query_ops::OpsHome::new(home).run_transition(
             session.principal(),
@@ -168,10 +165,12 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
             SetPartXTransition { part, x: 9 },
         )),
         FrontDoorOp::KeyedRun => outcome(
-            session.act(
-                Run::fresh(crate::suite::fixture::SetPartX { part, x: 9 })
-                    .with_request_key(RunKey::unbounded([1; 32]).with_request([2; 32])),
-            ),
+            session
+                .act_keyed(
+                    IdempotencyKey::unbounded([1; 32]),
+                    crate::suite::fixture::SetPartX { part, x: 9 },
+                )
+                .map_err(worth_query_host::Error::from),
         ),
         FrontDoorOp::HomeRows => {
             outcome(session.record::<Unit>(&worth_query_decl::BoundedString::new("mm").unwrap()))

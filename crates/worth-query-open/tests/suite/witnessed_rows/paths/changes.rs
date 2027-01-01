@@ -6,13 +6,10 @@ use worth_query_host::{GrantTarget, Session, MAIN};
 use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 pub(super) fn edit(s: &Session<Assembly>, ops: Vec<AssemblyOp>) -> AssemblyOut {
-    s.act(Run::fresh(Edit {
+    s.act(Edit {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
+    })
     .unwrap()
-    .executed()
-    .unwrap()
-    .0
 }
 fn poses(s: &Session<Assembly>, root: EntityRef<Root>, pose: i64) -> Vec<(EntityId, i64)> {
     let probe = (root, area(pose));
@@ -357,14 +354,16 @@ fn preview_and_memo_agree_on_coverage_only_after_publication() {
     };
     let initial = sample();
     let (preview, staged) = s
-        .with_run(
-            Run::fresh(Edit {
+        .prepare_preview(
+            &s.plan(Edit {
                 ops: worth_query_decl::BoundedVec::new(vec![AssemblyOp::SetStepOffset {
                     step: member,
                     offset: -1,
                 }])
                 .unwrap(),
-            }),
+            })
+            .unwrap(),
+            None,
             |_, pin| Ok(pin.settled::<ProjectedAreas>(probe)?.into_parts().1.len()),
         )
         .and_then(Proposal::settled)

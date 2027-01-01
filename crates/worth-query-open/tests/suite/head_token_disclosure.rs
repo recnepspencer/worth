@@ -5,7 +5,7 @@
 //! able to enter the branch; one that cannot enter gets no token at all.
 
 use worth_query_decl::{Ability, EntityId};
-use worth_query_host::{Acted, GrantTarget, RefusalKind, Run, Session, SnapshotRead};
+use worth_query_host::{GrantTarget, RefusalKind, Session};
 
 use super::fixture::{
     editor_home, grant, principal, text, ApplyBatch, Cad, InsertPart, PartsByName,
@@ -23,25 +23,23 @@ fn an_unshared_commit_moves_the_head_token_and_no_disclosed_row() {
     let (home, editor) = editor_home();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("shared"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let before = viewer.branch_head().unwrap();
     let rows_before = seen(&viewer);
 
     editor
-        .act(Run::fresh(InsertPart {
+        .act(InsertPart {
             scope: Some(EDITED_ELSEWHERE[0].get()),
             name: text("unshared"),
             x: 2,
             y: 2,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let after = viewer.branch_head().unwrap();
     let rows_after = seen(&viewer);
@@ -66,13 +64,12 @@ fn a_principal_that_cannot_enter_the_branch_gets_no_head_token() {
 
 fn commit_hidden_part(editor: &Session<Cad>) {
     editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: Some((EDITED_ELSEWHERE[0]).get()),
             name: crate::suite::fixture::text("hidden"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 
@@ -90,15 +87,15 @@ fn a_refused_conditional_action_can_renew_a_silently_moved_token() {
     commit_hidden_part(&editor);
     assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
     assert!(matches!(
-        s.act(worth_query_host::Run::reviewed(
+        s.execute(&s.plan_reviewed(
             &token,
-            worth_query_host::RunKey::unbounded([1; 32]),
+            worth_query_host::IdempotencyKey::unbounded([1; 32]),
             ApplyBatch {
                 insert_name: Some(text("mine")),
                 insert_x: Some(2),
                 ..ApplyBatch::empty()
             }
-        )),
+        ).unwrap(),None),
         Err(ref __e) if __e.code() == "REL_HEAD_MOVED"
     ));
     d.renew();

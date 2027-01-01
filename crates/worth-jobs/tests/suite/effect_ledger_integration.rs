@@ -15,7 +15,7 @@ use worth_jobs::{
     Error, HybridWebhookVerifier, IntakeDisposition, JobOptions, JobStatus, OutboundSigner,
     OutboundWebhooks, WebhookConfig,
 };
-use worth_query_host::{HomeId, Run, MAIN};
+use worth_query_host::{HomeId, MAIN};
 use worth_query_ops::EffectState;
 use worth_query_ops::{DriverOutcome, EffectDisposition};
 use worth_sso::HybridSigningKey;
@@ -30,17 +30,13 @@ use super::world::{Render, Test, World, LEASE};
 
 fn emit_notice(w: &WebhookWorld, order: u64) -> WebhookTest {
     let session = w.home.session(w.people.partner)?;
-    session
-        .act(Run::fresh(SendShipmentNotice { order }))?
-        .executed()?;
+    session.act(SendShipmentNotice { order })?;
     Ok(())
 }
 
 fn emit_ack(w: &WebhookWorld, effect: u64, event: [u8; 32]) -> WebhookTest {
     let session = w.home.session(w.people.partner)?;
-    session
-        .act(Run::fresh(SendPartnerAck { effect, event }))?
-        .executed()?;
+    session.act(SendPartnerAck { effect, event })?;
     Ok(())
 }
 

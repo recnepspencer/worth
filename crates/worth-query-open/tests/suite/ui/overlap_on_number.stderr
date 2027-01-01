@@ -1,18 +1,18 @@
-warning: unused imports: `WorthEntity` and `WorthQuery`
+warning: unused imports: `PageSpec` and `WorthEntity`
  --> tests/suite/ui/overlap_on_number.rs:2:34
   |
-2 | use worth_query_decl::lowering::{WorthQuery, WorthEntity};
-  |                                  ^^^^^^^^^^  ^^^^^^^^^^^
+2 | use worth_query_decl::lowering::{PageSpec, WorthEntity};
+  |                                  ^^^^^^^^  ^^^^^^^^^^^
   |
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
 error[E0080]: evaluation panicked: overlaps requires a SpatialBox field
-  --> tests/suite/ui/overlap_on_number.rs:10:10
+  --> tests/suite/ui/overlap_on_number.rs:10:1
    |
-10 | #[derive(WorthQuery)]
-   |          ^^^^^^^^^^ evaluation of `<Rooms as worth_query_decl::lowering::WorthQuery>::QUERY` failed inside this call
+10 | #[worth_query_decl::listing(name = "map.rooms", from = Room, public)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `<Rooms as worth_query_decl::lowering::PageSpec>::QUERY` failed inside this call
    |
-note: inside `ParamDecl::overlaps::<Room, u64, 0>`
+note: inside `ParamDecl::overlaps::<Room, u64, RoomFieldAREA>`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here
@@ -26,9 +26,9 @@ note: inside `ParamDecl::overlaps::<Room, u64, 0>`
    | |_________- in this macro invocation
 
 note: erroneous constant encountered
-  --> tests/suite/ui/overlap_on_number.rs:10:10
+  --> tests/suite/ui/overlap_on_number.rs:10:1
    |
-10 | #[derive(WorthQuery)]
-   |          ^^^^^^^^^^
+10 | #[worth_query_decl::listing(name = "map.rooms", from = Room, public)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
-   = note: this note originates in the derive macro `WorthQuery` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this note originates in the attribute macro `worth_query_decl::listing` (in Nightly builds, run with -Z macro-backtrace for more info)

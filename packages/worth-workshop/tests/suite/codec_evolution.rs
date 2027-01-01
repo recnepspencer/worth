@@ -7,13 +7,8 @@
 
 use std::sync::Arc;
 
-use worth_query_decl::{
-    Ability, BoundedString, EntityId, EntityRef, Rights, ScopeKey, Timestamp, WorthBinaryValue,
-    WorthProgram,
-};
-use worth_query_host::{
-    Acted, ChangeKind, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_decl::{BoundedString, EntityId, EntityRef, Timestamp, WorthBinaryValue};
+use worth_query_host::{ChangeKind, HomeId, MAIN};
 use worth_query_open::{CursorKey, FsMedia, HomeConfig, ManualClock, Media, RamDisk, RamMedia};
 
 use super::desk_world::Test;
@@ -67,11 +62,19 @@ mod earlier {
         })
     }
 
+    #[worth_query_decl::part(entities(Bay), actions(Book))]
+    impl Garage {}
+    #[worth_query_decl::role(
+        name = "workshop.foreman",
+        main(Read, Write, Merge, Enter, Fork, Commit),
+        Bay(Read, Write)
+    )]
+    pub struct Foreman;
     worth_program! {
         pub struct Bays;
         name: "workshop.bays", version: 1,
 
-    declare: [Bay, Book],
+    parts:[Garage],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 }
@@ -120,11 +123,19 @@ mod current {
         Ok(())
     }
 
+    #[worth_query_decl::part(entities(Bay), actions(Book))]
+    impl Garage {}
+    #[worth_query_decl::role(
+        name = "workshop.foreman",
+        main(Read, Write, Merge, Enter, Fork, Commit),
+        Bay(Read, Write)
+    )]
+    pub struct Foreman;
     worth_program! {
         pub struct Bays;
         name: "workshop.bays", version: 1,
 
-    declare: [Bay, Book],
+    parts:[Garage],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 }
@@ -132,22 +143,23 @@ mod current {
 /// The version-3 desk with a query selecting bays by their inspection: a
 /// byte comparison the inspection's earlier layouts would miss.
 mod by_inspection {
-    use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthQuery};
+    use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy};
 
-    use super::current::{Bay, Book, Inspection};
+    use super::current::{Bay, Garage, Inspection};
 
-    #[derive(WorthQuery)]
-    #[worth(name = "workshop.bays_inspected", from = Bay, ability = Read)]
+    #[worth_query_decl::listing(name = "workshop.bays_inspected", from = Bay, ability = Read)]
     pub struct BaysInspected {
         pub inspection: Inspection,
     }
 
+    #[worth_query_decl::part(queries(BaysInspected), uses(Garage))]
+    impl Checks {}
     worth_program! {
         pub struct Bays;
         name: "workshop.bays", version: 1,
 
 
-    declare: [BaysInspected, Bay, Book],
+    parts:[Garage,Checks],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 }
@@ -157,49 +169,20 @@ fn config() -> HomeConfig {
     HomeConfig::new(DESK, clock, CursorKey::new([6; 32]))
 }
 
-/// The foreman's session: the same key and grant labels name the same
-/// principal and grants again on every reopen.
-fn foreman<P: WorthProgram>(home: &Home<P>) -> Test<Session<P>> {
-    let who = home.govern(|tx| tx.set_principal(b"foreman", true))?.0;
-    let rows = [Ability::Read, Ability::Write];
-    let branch = [
-        Ability::Read,
-        Ability::Write,
-        Ability::Merge,
-        Ability::Enter,
-        Ability::Fork,
-        Ability::Commit,
-    ];
-    for (label, rights, target) in [
-        (
-            "rows",
-            Rights::of(&rows),
-            GrantTarget::Scope(ScopeKey::DEFAULT),
-        ),
-        ("main", Rights::of(&branch), GrantTarget::Branch(MAIN)),
-    ] {
-        let id = worth_query_host::grant_named(label.as_bytes());
-        home.govern(|tx| tx.grant(&Grant::allow(id, who, rights, target)))?;
-    }
-    Ok(home.session(who)?)
-}
-
 /// Books one bay under the version-2 build and forks `review` from it.
 fn book_before_the_evolution(media: impl Media + 'static) -> Test<EntityId> {
     let home = worth_query_open::HomeBuilder::<earlier::Bays>::new(media, config())
         .open()?
         .0;
-    let session = foreman(&home)?;
-    let (bay, _) = session
-        .act(Run::fresh(earlier::Book {
-            label: BoundedString::new("bay 4")?,
-            inspection: earlier::Inspection {
-                passed: true,
-                torque: 85,
-            },
-            invite: RawIcsPayload(INVITE.to_vec()),
-        }))
-        .and_then(Acted::executed)?;
+    let session = home.session(home.enroll("foreman", earlier::Foreman)?)?;
+    let bay = session.act(earlier::Book {
+        label: BoundedString::new("bay 4")?,
+        inspection: earlier::Inspection {
+            passed: true,
+            torque: 85,
+        },
+        invite: RawIcsPayload(INVITE.to_vec()),
+    })?;
     session.branches().create("review")?;
     worth_query_ops::OpsHome::new(&home).checkpoint()?;
     drop(session);
@@ -220,7 +203,9 @@ fn reads_back_in_child(path: std::ffi::OsString, bay: &str) -> Test<bool> {
     let home = worth_query_open::HomeBuilder::<current::Bays>::new(FsMedia::open(path)?, config())
         .open()?
         .0;
-    let pinned = foreman(&home)?.pin()?;
+    let pinned = home
+        .session(home.enroll("foreman", current::Foreman)?)?
+        .pin()?;
     let id = u128::from_str_radix(bay, 16)?.to_le_bytes();
     let view = pinned.view(EntityRef::<current::Bay>::new(EntityId::from_le_bytes(id))?)?;
     Ok(view.inspection == defaulted(true, 85) && view.invite == RawIcsPayload(INVITE.to_vec()))
@@ -263,20 +248,18 @@ fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one(
     let home = worth_query_open::HomeBuilder::<current::Bays>::new(RamMedia::new(&disk), config())
         .open()?
         .0;
-    let session = foreman(&home)?;
+    let session = home.session(home.enroll("foreman", current::Foreman)?)?;
     let bay = EntityRef::<current::Bay>::new(bay)?;
     let review = session.branches().lookup("review")?;
     // On review the stored inspection stays as version 2 wrote it; on main
     // it is rewritten in version 3.
     session.branches().switch(review)?;
     let east = BoundedString::new("bay 4 east")?;
-    session
-        .act(Run::fresh(current::Book {
-            bay,
-            label: Some(east),
-            inspection: None,
-        }))
-        .and_then(Acted::executed)?;
+    session.act(current::Book {
+        bay,
+        label: Some(east),
+        inspection: None,
+    })?;
     let reviewed = session.pin()?;
     assert_eq!(reviewed.view(bay)?.inspection, defaulted(true, 85));
     session.branches().switch(MAIN)?;
@@ -284,13 +267,11 @@ fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one(
         inspector: 9,
         ..defaulted(true, 85)
     };
-    session
-        .act(Run::fresh(current::Book {
-            bay,
-            label: None,
-            inspection: Some(signed.clone()),
-        }))
-        .and_then(Acted::executed)?;
+    session.act(current::Book {
+        bay,
+        label: None,
+        inspection: Some(signed.clone()),
+    })?;
     use worth_query_host::ReviewTarget;
     use worth_query_ops::OpsReadExt;
     let main = session.pin()?;
@@ -335,7 +316,8 @@ fn an_earlier_inspection_is_compared_by_value_never_by_its_stored_bytes() -> Tes
     let home = worth_query_open::HomeBuilder::<current::Bays>::new(FsMedia::open(&dir)?, config())
         .open()?
         .0;
-    let view = foreman(&home)?
+    let view = home
+        .session(home.enroll("foreman", current::Foreman)?)?
         .pin()?
         .view(EntityRef::<current::Bay>::new(bay)?)?;
     assert_eq!(view.inspection, defaulted(true, 85));

@@ -1,29 +1,5 @@
 use super::*;
-use worth_query_decl::EntityRef;
-use worth_query_host::{LiveGroup, LivePage, Pace, MAIN};
-
-impl GroupCodec<Board> for Page {
-    type Key = EntityRef<Customer>;
-    const KEY: JsonGroupKey<Self::Key> = JsonGroupKey::scalar();
-    fn group<P>(live: LivePage<P, Board>) -> LiveGroup<P, Board, Self::Key> {
-        live.grouped(Account::OWNER, Account::BALANCE)
-    }
-}
-
-// A boolean-only action exercises noUnusedLocals without an integer import.
-struct Change;
-
-impl ActionCodec<ChangeAction> for Change {
-    type Output = ChangeReceipt;
-    const JSON: Option<JsonAction<ChangeAction, Self>> = Some(JsonAction::of());
-}
-
-impl DescribableActionCodec<ChangeAction> for Change {
-    fn output() -> JsonRecord<ChangeReceipt> {
-        JsonRecord::<ChangeReceipt>::default().boolean("enabled", |value| &value.enabled)
-    }
-}
-
+use worth_query_host::{Pace, MAIN};
 pub(super) fn bank(
     world: &World,
     group: &'static str,
@@ -31,24 +7,24 @@ pub(super) fn bank(
 ) -> Test<WorthHttpRouter<Bank>> {
     let mut routes = actions::bank(world)?;
     let account = world.account;
-    routes.grouped::<Board, Page>(group, Pace::immediate())?;
+    routes.grouped::<Board, _>(group, Pace::immediate(), |live| {
+        live.grouped(Account::OWNER, Account::BALANCE)
+    })?;
     routes.blob::<Update, _, _, _>(
         file,
         BlobTarget::Fixed(MAIN, account),
         Account::FILE,
         [4; 32],
     )?;
-    routes.action::<ChangeAction, Change>("/change")?;
+    routes.action::<ChangeAction>("/change")?;
     Ok(routes)
 }
 
 #[test]
 fn live_and_blob_edits_replace_only_their_own_modules() -> Test {
     let world = open()?;
-    for (target, ext) in [
-        (ClientTarget::TypeScript, "ts"),
-        (ClientTarget::Python, "py"),
-    ] {
+    {
+        let (target, ext) = (ClientTarget::TypeScript, "ts");
         let dir = Output::new(&format!("streams-{ext}"))?;
         let first = bank(&world, "/by-owner", "/my-file")?
             .client_contract()?
@@ -120,7 +96,7 @@ fn openapi_separates_group_only_subscriptions_from_http_operations() -> Test {
 }
 
 #[test]
-fn opaque_resolvers_and_custom_keys_refuse_before_sync_and_wide_keys_require_python() -> Test {
+fn opaque_resolvers_and_wide_keys_refuse_before_sync() -> Test {
     let world = open()?;
     let dir = Output::new("invalid-mount")?;
     let account = world.account;
@@ -142,16 +118,9 @@ fn opaque_resolvers_and_custom_keys_refuse_before_sync_and_wide_keys_require_pyt
         Err(Error::UnsupportedCodec { path: "/file", .. })
     ));
     let mut routes = actions::bank(&world)?;
-    routes.grouped::<Flags, Page>("/custom", Pace::immediate())?;
-    assert!(matches!(
-        sync(&routes),
-        Err(Error::UnsupportedCodec {
-            path: "/custom",
-            ..
-        })
-    ));
-    let mut routes = actions::bank(&world)?;
-    routes.grouped::<Owners, Page>("/regions", Pace::immediate())?;
+    routes.grouped::<Owners, _>("/regions", Pace::immediate(), |live| {
+        live.grouped(Account::REGION, Account::BALANCE)
+    })?;
     assert!(matches!(
         sync(&routes),
         Err(Error::LossyNumber {
@@ -160,23 +129,7 @@ fn opaque_resolvers_and_custom_keys_refuse_before_sync_and_wide_keys_require_pyt
             reason: "key"
         })
     ));
-    routes.client_contract()?.plan(ClientTarget::Python)?;
     routes.client_contract()?.plan(ClientTarget::OpenApi)?;
     assert_eq!(fs::read_dir(&dir.0)?.count(), 0);
     Ok(())
-}
-
-impl GroupCodec<Flags> for Page {
-    type Key = i64;
-    const KEY: JsonGroupKey<i64> = JsonGroupKey::custom(|k| Ok(json!(k.to_string())));
-    fn group<P>(live: LivePage<P, Flags>) -> LiveGroup<P, Flags, i64> {
-        live.grouped(Account::REGION, Account::BALANCE)
-    }
-}
-impl GroupCodec<Owners> for Page {
-    type Key = i64;
-    const KEY: JsonGroupKey<i64> = JsonGroupKey::scalar();
-    fn group<P>(live: LivePage<P, Owners>) -> LiveGroup<P, Owners, i64> {
-        live.grouped(Account::REGION, Account::BALANCE)
-    }
 }

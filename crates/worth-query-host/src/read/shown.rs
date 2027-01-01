@@ -1,6 +1,6 @@
 //! The exact snapshot, audience and branch position of one review.
 use crate::home::Fenced;
-use crate::{Error, PinnedSnapshot, WorldRead};
+use crate::{Error, ReadHead, WorldRead};
 use std::sync::Arc;
 use worth_query_decl::lowering::{Declares, Entity, WorthEntity};
 use worth_query_decl::EntityRef;
@@ -71,12 +71,17 @@ impl ReviewedHead {
     pub(crate) fn reader(&self) -> Reader {
         self.reader
     }
+
+    /// Includes the audience and movement generation even on a speculative line.
+    pub(crate) fn read_digest(&self) -> [u8; 32] {
+        reader_binding(self.reader, &self.position.bind_request([0; 32]))
+    }
 }
 
 /// A snapshot and its own conditional head, sampled together.
 pub struct Shown<P> {
     head: ReviewedHead,
-    pin: PinnedSnapshot<P>,
+    pin: ReadHead<P>,
     as_of: Timestamp,
     view: Arc<()>,
 }
@@ -92,7 +97,7 @@ impl<P> Shown<P> {
         view.view = view.view.for_display(as_of);
         Self {
             head: ReviewedHead { position, reader },
-            pin: PinnedSnapshot::from_view(core, view, reader),
+            pin: ReadHead::from_view(core, view, reader),
             as_of,
             view: Arc::new(()),
         }
@@ -114,12 +119,23 @@ impl<P> Shown<P> {
         Ok(bytes)
     }
 
-    pub fn pin(&self) -> &PinnedSnapshot<P> {
+    pub fn pin(&self) -> &ReadHead<P> {
         &self.pin
     }
     pub fn as_of(&self) -> Timestamp {
         self.as_of
     }
+    /// Whether the disclosed reads so far still stand at this offer's sample.
+    /// Expired inputs remain inspectable without arming another wake.
+    pub fn is_current(&self) -> Result<bool, Error> {
+        Ok(self
+            .pin
+            .pinned()?
+            .origin()
+            .valid_until()?
+            .is_none_or(|end| self.as_of < end))
+    }
+
     /// Reduce alternatives at this offer's sample. Only the selected row
     /// contributes its deadline. Independent sibling reads remain armed.
     pub fn select<E: WorthEntity>(
@@ -146,22 +162,17 @@ impl<P> Shown<P> {
         })
     }
 
-    fn fresh_pin(&self) -> Result<PinnedSnapshot<P>, Error> {
+    fn fresh_pin(&self) -> Result<ReadHead<P>, Error> {
         let pinned = self.pin.pinned()?;
         let (posture, view) = pinned.disclosed()?;
         let fenced = Fenced {
             posture,
             view: view.for_display(self.as_of),
         };
-        Ok(PinnedSnapshot::from_view(
-            &pinned.core,
-            fenced,
-            pinned.reader,
-        ))
+        Ok(ReadHead::from_view(&pinned.core, fenced, pinned.reader))
     }
 
     pub(crate) fn same_offer(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.view, &other.view)
     }
 }
-use crate::SnapshotRead;

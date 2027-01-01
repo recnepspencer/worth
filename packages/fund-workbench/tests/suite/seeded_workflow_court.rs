@@ -11,9 +11,9 @@ use super::{
 use fund_workbench::*;
 use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
 use worth_jobs::ReadPin;
-use worth_query_decl::{BoundedVec, Label, NameStanding, Timestamp};
-use worth_query_host::Reduced;
-use worth_query_host::{LandingOutcome, QueryOptions, ReviewTarget, Run, SnapshotRead, Standing};
+use worth_query_decl::{Label, Timestamp};
+use worth_query_host::Whole;
+use worth_query_host::{LandingOutcome, ReviewTarget, Standing};
 use worth_query_open::MemoBudget;
 use worth_query_ops::{CheckVerdict, OpsReadinessExt};
 
@@ -38,7 +38,7 @@ impl Ledger {
         let net = self.net();
         let pin = s.pin()?;
         let mut actual = BTreeMap::new();
-        for row in pin.query_with(Positions, QueryOptions::All)?.into_rows() {
+        for row in pin.query_all(Positions)?.into_rows() {
             let lot = pin.row(row.id()?)?;
             if lot.desk == m.desk {
                 assert!(actual.insert(lot.number, lot.value_cents).is_none());
@@ -55,7 +55,7 @@ impl Ledger {
             }),
             "step {step}"
         );
-        let Reduced::Complete(nav) = pin.reduction::<DeskNav>(m.desk)? else {
+        let Whole::Known(nav) = pin.reduction::<DeskNav>(m.desk)? else {
             return Err("missing NAV".into());
         };
         assert_eq!(
@@ -251,14 +251,11 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                 Swap => {
                     ledger.pay = -i64::try_from(seed.draw() % 2000)?;
                     ledger.receive = i64::try_from(seed.draw() % 2000)?;
-                    s.act(Run::fresh(fund_workbench::Swap {
-                        op: SwapOp::Update {
-                            swap: legs,
-                            pay_cents: ledger.pay,
-                            receive_cents: ledger.receive,
-                        },
-                    }))?
-                    .executed()?;
+                    s.act(
+                        FxSwap::edit(legs)
+                            .pay_cents(ledger.pay)
+                            .receive_cents(ledger.receive),
+                    )?;
                 }
                 Edit => {
                     stage_trade(&s, current()?, -12_000)?.adopt(None)?;
@@ -295,13 +292,9 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                 Refresh => {
                     let deadline =
                         Timestamp::from_unix_micros(h.clock()?.unix_micros() + 8_000_000);
-                    s.act(Run::fresh(Allocate {
-                        ops: BoundedVec::new(vec![AllocateOp::SetQuoteExpiry {
-                            quote: q,
-                            expires_at: deadline,
-                        }])?,
-                    }))?
-                    .executed()?;
+                    s.batch(worth_query_host::batch![
+                        DealerQuote::edit(q).expires_at(deadline)
+                    ])?;
                 }
                 Dispatch => {
                     let (row, _, frame) = custody.as_mut().ok_or("no service")?.dispatch(
@@ -366,13 +359,13 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                     )?;
                     let signoff = reviewed(&h.session(officer)?, id, ledger.net(), month)?;
                     period = Some(id);
-                    plan = Some(s.review_action(CloseAccountingPeriod {
+                    plan = Some(s.plan(CloseAccountingPeriod {
                         period: id,
                         signoff,
                     })?);
                 }
                 VoteA | VoteB => {
-                    let proposal = plan.as_ref().ok_or("no case")?.proposal();
+                    let proposal = plan.as_ref().ok_or("no case")?.proposal()?;
                     let a = matches!(action, VoteA);
                     h.session(if a { first } else { second })?
                         .branches()
@@ -386,15 +379,15 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                 }
                 Freeze => {
                     state = PeriodState::Closed;
-                    close_period(&s, plan.as_ref().ok_or("no approvals")?)?.executed()?;
+                    close_period(&s, plan.as_ref().ok_or("no approvals")?)?;
                 }
                 FrozenEdit => {
                     let id = period.ok_or("missing period")?;
                     assert!(matches!(
-                        s.act(Run::fresh(RenamePeriod {
+                        s.act(RenamePeriod {
                             period: id,
                             name: Label::new("new")?,
-                        })),
+                        }),
                         Err(ref err) if err.code() == "REL_FROZEN"
                     ));
                 }
@@ -414,18 +407,18 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
             let reader = h.session(trader)?;
             ledger.verify(&reader, &m, step)?;
             if let Some(id) = pick {
-                let expected = if ledger.split.is_some() {
-                    NameStanding::Choose
+                use worth_query_host::Followed;
+                let actual = reader
+                    .pin()?
+                    .followed(id, fund_workbench::Hedge::TARGET_LOT)?;
+                let correct = if ledger.split.is_some() {
+                    matches!(&actual, Followed::Broken { candidates } if candidates.len() == 2)
                 } else if !ledger.trades.contains_key(&ticket) {
-                    NameStanding::Retired
+                    matches!(actual, Followed::Retired)
                 } else {
-                    NameStanding::Live
+                    matches!(actual, Followed::Live(_))
                 };
-                assert_eq!(
-                    reader.pin()?.row(id)?.lot_standing,
-                    expected,
-                    "step {step} {action:?}"
-                );
+                assert!(correct, "step {step} {action:?}: {actual:?}");
             }
             if let Some(id) = period {
                 assert_eq!(reader.pin()?.row(id)?.state, state, "step {step}");

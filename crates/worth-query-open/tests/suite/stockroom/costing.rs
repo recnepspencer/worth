@@ -2,21 +2,17 @@
 use super::kits::{Edit, Grams, Item, KitOp, Line, Mass};
 use crate::suite::fixture::{config, principal, OWNER};
 use crate::suite::one_job::{answered, SaveOnce};
-use worth_query_decl::lowering::Reduced;
+use worth_query_decl::lowering::Whole;
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy};
-use worth_query_host::SnapshotRead;
-use worth_query_host::{Acted, Run};
-use worth_query_open::{RamDisk, RamMedia};
-use worth_query_ops::PinnedSnapshotOpsExt;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="cost.freight", question=EntityRef<Item>, output=u64, folds(Mass))]
+use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::ReadHeadOpsExt;
+
+#[worth_query_decl::question(name="cost.freight", question=EntityRef<Item>, output=u64, folds(Mass))]
 pub struct FreightBand;
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="cost.landed", question=EntityRef<Item>, output=u64, uses(FreightBand))]
+#[worth_query_decl::question(name="cost.landed", question=EntityRef<Item>, output=u64, uses(FreightBand))]
 pub struct LandedCost;
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="cost.quote", question=EntityRef<Item>, output=u64, uses(LandedCost))]
+#[worth_query_decl::question(name="cost.quote", question=EntityRef<Item>, output=u64, uses(LandedCost))]
 pub struct KitQuote;
 
 worth_program! {
@@ -38,7 +34,7 @@ fn a_folded_question_matches_the_cold_diamond() {
             .bind_recipe::<KitQuote>(|c, id| Ok(answered(c.ask::<LandedCost>(id)?) * 2))
             .bind_recipe::<LandedCost>(|c, id| Ok(answered(c.ask::<FreightBand>(id)?) + 10))
             .bind_recipe::<FreightBand>(move |c, &id| {
-                let Reduced::Complete(Grams(grams)) = c.fold::<Mass>(id)? else {
+                let Whole::Known(Grams(grams)) = c.fold::<Mass>(id)? else {
                     return Err(worth_query_host::Error::not_found_entity(id.id()).into());
                 };
                 record.lock().unwrap().push(grams);
@@ -51,8 +47,8 @@ fn a_folded_question_matches_the_cold_diamond() {
     let home = open();
     let who = principal(&home, "packer", OWNER);
     let s = home.session(who).unwrap();
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops([
+    let seeded = s
+        .act_ephemeral(Edit::ops([
             KitOp::InsertItem { tare: 0, tags: 0 },
             KitOp::InsertItem { tare: 0, tags: 0 },
             KitOp::InsertItem { tare: 0, tags: 0 },
@@ -77,8 +73,7 @@ fn a_folded_question_matches_the_cold_diamond() {
                 to_idx: 3,
                 quantity: 7,
             },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (root, leaf) = (seeded.items[0], seeded.items[3]);
     assert_eq!(home.save::<KitQuote>(&s.pin().unwrap(), root).unwrap(), 20);
@@ -118,12 +113,8 @@ fn a_folded_question_matches_the_cold_diamond() {
         (1, 20, [1, 0, 0]),
     ] {
         if prices.len() > 1 {
-            s.act(Run::fresh(Edit::ops([KitOp::SetItemTare {
-                item: leaf,
-                tare,
-            }])))
-            .and_then(Acted::executed)
-            .unwrap();
+            s.act_ephemeral(Edit::ops([KitOp::SetItemTare { item: leaf, tare }]))
+                .unwrap();
         }
         let before = sample();
         assert_eq!(
@@ -148,7 +139,7 @@ fn a_folded_question_matches_the_cold_diamond() {
 }
 
 use super::on_hand::{ByBin, Movement, OnHand, StockRights, Warehouse};
-use worth_query_decl::WorthRecipe;
+
 use worth_query_host::Error;
 
 #[worth_query_host::action(name = "cost.post", writes(Warehouse, Movement))]
@@ -172,11 +163,9 @@ pub fn post(
     }
 }
 
-#[derive(WorthRecipe)]
-#[worth(name ="cost.stock", question=EntityRef<Warehouse>,reads(Warehouse::REORDER),memo(Warehouse::REORDER),reductions(OnHand),output=i64)]
+#[worth_query_decl::question(name ="cost.stock", question=EntityRef<Warehouse>,memo(Warehouse::REORDER),reductions(OnHand),output=i64)]
 pub struct Stock;
-#[derive(WorthRecipe)]
-#[worth(name ="cost.limited", question=EntityRef<Warehouse>,reads(Warehouse::REORDER),memo(Warehouse::REORDER),output=i64)]
+#[worth_query_decl::question(name ="cost.limited", question=EntityRef<Warehouse>,memo(Warehouse::REORDER),output=i64)]
 pub struct Limited;
 #[derive(Clone, worth_query_decl::WorthBinaryValue)]
 #[worth(name = "cost.parcel")]
@@ -185,8 +174,7 @@ pub struct Parcel {
     owner: EntityRef<Warehouse>,
 }
 impl worth_query_decl::lowering::WorthQuestion for Parcel {}
-#[derive(WorthRecipe)]
-#[worth(name ="cost.shipment", question=Parcel,uses(FreightBand,Stock),output=u64)]
+#[worth_query_decl::question(name ="cost.shipment", question=Parcel,uses(FreightBand,Stock),output=u64)]
 pub struct Shipment;
 
 worth_program! {
@@ -203,13 +191,13 @@ fn a_preview_job_combines_a_nested_fold_with_the_drafted_reduction() -> Result<(
     let home =
         worth_query_open::HomeBuilder::<Shipping>::new(RamMedia::new(&RamDisk::new()), config())
             .bind_recipe::<FreightBand>(|c, &id| {
-                let Reduced::Complete(Grams(grams)) = c.fold::<Mass>(id)? else {
+                let Whole::Known(Grams(grams)) = c.fold::<Mass>(id)? else {
                     return Err(worth_query_host::Error::not_found_entity(id.id()).into());
                 };
                 Ok(grams / 50)
             })
             .bind_recipe::<Stock>(|c, &id| {
-                let Reduced::Complete(total) = c.reduction::<OnHand>(
+                let Whole::Known(total) = c.reduction::<OnHand>(
                     &worth_query_decl::lowering::GroupRef::<ByBin>::new(id, (7,)),
                 )?
                 else {
@@ -233,18 +221,11 @@ fn a_preview_job_combines_a_nested_fold_with_the_drafted_reduction() -> Result<(
             .0;
     let who = principal(&home, "packer", OWNER);
     let s = home.session(who)?;
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops([KitOp::InsertItem {
-            tare: 100,
-            tags: 0,
-        }])))?
-        .executed()?;
+    let seeded = s.act_ephemeral(Edit::ops([KitOp::InsertItem { tare: 100, tags: 0 }]))?;
     let item = seeded.items[0];
-    let (owner, _) = s
-        .act(Run::fresh(Post {
-            movement_warehouse: None,
-        }))?
-        .executed()?;
+    let owner = s.act(Post {
+        movement_warehouse: None,
+    })?;
     let owner = owner.unwrap();
     let query = Parcel { item, owner };
     assert_eq!(
@@ -252,9 +233,9 @@ fn a_preview_job_combines_a_nested_fold_with_the_drafted_reduction() -> Result<(
         0
     );
     let quoted = s.preview(
-        worth_query_host::Run::fresh(Post {
+        Post {
             movement_warehouse: Some(owner),
-        }),
+        },
         |_, seen| {
             worth_query_ops::ManagedComputeJob::on_preview(seen, |job| {
                 Ok(answered(job.ask::<Shipment>(&query)?))

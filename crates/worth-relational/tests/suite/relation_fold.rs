@@ -6,7 +6,7 @@ use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{Error, FoldEvidence, FoldLine, FoldNode, RelationDecl, RelationFold};
 use worth_value::{
     encode_column, ColumnReader, ColumnWriter, FoldDisclosure, FoldLaw, FoldMode, FoldTypes,
-    GraphBreach, GraphLaw, Reduced, TypeFingerprint, WorthBinaryValue, WorthSummary,
+    GraphBreach, GraphLaw, TypeFingerprint, Whole, WorthBinaryValue, WorthSummary,
 };
 
 const TABLE: TableId = TableId::new(1);
@@ -92,7 +92,7 @@ type Graph = BTreeMap<EntityId, Part<Item, u64>>;
 type Evidence<L> =
     FoldEvidence<<L as FoldTypes>::Node, <L as FoldTypes>::Edge, <L as FoldTypes>::Summary>;
 /// The answers a question owner keeps, each with the evidence behind it.
-struct Records<L: FoldTypes>(BTreeMap<EntityId, (Evidence<L>, Arc<Reduced<L::Summary>>)>);
+struct Records<L: FoldTypes>(BTreeMap<EntityId, (Evidence<L>, Arc<Whole<L::Summary>>)>);
 impl<L: FoldTypes> Default for Records<L> {
     fn default() -> Self {
         Self(BTreeMap::new())
@@ -138,7 +138,7 @@ fn drive<L: FoldDisclosure, R>(
     g: &BTreeMap<EntityId, Part<R, L::Edge>>,
     project: impl Fn(&R) -> L::Node,
     records: &mut Records<L>,
-) -> Result<(Reduced<L::Summary>, usize), Error>
+) -> Result<(Whole<L::Summary>, usize), Error>
 where
     L::Node: Clone + PartialEq,
     L::Edge: Clone + PartialEq,
@@ -177,7 +177,7 @@ where
 fn settle<const MODE: u8>(
     g: &Graph,
     records: &mut Records<Mass<MODE>>,
-) -> Result<(Reduced<Amount>, usize, usize), Error> {
+) -> Result<(Whole<Amount>, usize, usize), Error> {
     let project = |row: &Item| (row.tare, row.calls.clone());
     let (answer, steps) = drive::<Mass<MODE>, _>(&relation(), id(0), g, project, records)?;
     let calls = g.values().map(|n| n.row.calls.replace(0)).sum();
@@ -209,7 +209,7 @@ fn diamond_counts_paths_but_evaluates_each_node_once() {
         g.get_mut(&id(3)).unwrap().row.tare = tare;
         let (answer, steps, calls) = settle(&g, &mut records).unwrap();
         assert_eq!((steps, calls), (expected, expected));
-        let Reduced::Complete(Amount(total)) = answer else {
+        let Whole::Known(Amount(total)) = answer else {
             panic!()
         };
         assert_eq!(total, tare * (2 * 5 + 3 * 7));
@@ -236,21 +236,18 @@ fn deep_chain_and_equal_child_cutoff() {
             g.get_mut(&id(n - 1)).unwrap().row.tare = tare;
             assert_eq!(
                 settle(&g, &mut records).unwrap(),
-                (Reduced::Complete(Amount(tare)), n as usize, n as usize)
+                (Whole::Known(Amount(tare)), n as usize, n as usize)
             );
         }
         // A shortcut to the same depth as its parent defeats reverse BFS alone.
         link(&mut g, n - 3, n - 1, 3);
-        assert_eq!(
-            settle(&g, &mut records).unwrap().0,
-            Reduced::Complete(Amount(8))
-        );
+        assert_eq!(settle(&g, &mut records).unwrap().0, Whole::Known(Amount(8)));
         let lines = &mut g.get_mut(&id(n - 3)).unwrap().lines;
         lines[0].row = 2;
         lines[1].row = 2;
         assert_eq!(
             settle(&g, &mut records).unwrap(),
-            (Reduced::Complete(Amount(8)), 1, 1)
+            (Whole::Known(Amount(8)), 1, 1)
         );
     }
 }
@@ -268,12 +265,12 @@ fn five_hundred_unread_edits_do_no_fold_work() {
     }
     assert_eq!(
         settle(&g, &mut records).unwrap(),
-        (Reduced::Complete(Amount(0)), 0, 0)
+        (Whole::Known(Amount(0)), 0, 0)
     );
     g.get_mut(&id(7)).unwrap().row.tare = 42;
     assert_eq!(
         settle(&g, &mut records).unwrap(),
-        (Reduced::Complete(Amount(42)), 2, 2)
+        (Whole::Known(Amount(42)), 2, 2)
     );
 }
 
@@ -313,10 +310,10 @@ fn missing_target_is_a_fault_to_readers_and_nameless_in_a_release() {
     link(&mut cyclic, 1, 0, 1);
 
     let reader = |g: &Graph| settle(g, &mut Records::<Mass<READER>>::default());
-    assert_eq!(reader(&hidden).unwrap().0, Reduced::Complete(Amount(0)));
+    assert_eq!(reader(&hidden).unwrap().0, Whole::Known(Amount(0)));
     assert!(matches!(reader(&missing), Err(Error::Schema(_))));
     let withheld = |g: &Graph| settle(g, &mut Records::<Mass<WITHHELD>>::default());
-    assert_eq!(withheld(&hidden).unwrap().0, Reduced::Undisclosed);
+    assert_eq!(withheld(&hidden).unwrap().0, Whole::Undisclosed);
     assert!(matches!(withheld(&missing), Err(Error::Schema(_))));
     // The cycle names an entity its reader may not know of.
     let mut records = Records::<Mass<RELEASED>>::default();
@@ -353,8 +350,8 @@ fn twins<const MODE: u8>() -> Vec<u64> {
             }
         }
         match answer {
-            Reduced::Complete(Amount(n)) => result.extend([1, n]),
-            Reduced::Undisclosed => result.extend([0, 0]),
+            Whole::Known(Amount(n)) => result.extend([1, n]),
+            Whole::Undisclosed => result.extend([0, 0]),
         }
     }
     result
@@ -386,19 +383,19 @@ fn denied_node_or_line_absorbs_upward_even_through_zero_weight() {
             settle(&g, &mut Records::<Mass<READER>>::default())
                 .unwrap()
                 .0,
-            Reduced::Undisclosed
+            Whole::Undisclosed
         );
         assert_eq!(
             settle(&g, &mut Records::<Mass<WITHHELD>>::default())
                 .unwrap()
                 .0,
-            Reduced::Undisclosed
+            Whole::Undisclosed
         );
         assert_eq!(
             settle(&g, &mut Records::<Mass<RELEASED>>::default())
                 .unwrap()
                 .0,
-            Reduced::Complete(Amount(0))
+            Whole::Known(Amount(0))
         );
     }
 }
@@ -468,8 +465,8 @@ fn seeded_dag_edits_match_cold_explosion_in_every_mode() {
             (WITHHELD, settle(&g, &mut withheld)),
             (RELEASED, settle(&g, &mut released)),
         ] {
-            let expected = explode(&g, id(0), mode)
-                .map_or(Reduced::Undisclosed, |n| Reduced::Complete(Amount(n)));
+            let expected =
+                explode(&g, id(0), mode).map_or(Whole::Undisclosed, |n| Whole::Known(Amount(n)));
             assert_eq!(result.unwrap().0, expected, "step {step}, mode {mode}");
         }
     }

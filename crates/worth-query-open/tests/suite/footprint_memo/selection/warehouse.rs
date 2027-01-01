@@ -1,6 +1,6 @@
 use super::*;
 use worth_query_decl::lowering::WorthQuestion;
-use worth_query_decl::{WorthRecipe, WorthRelation};
+use worth_query_decl::WorthRelation;
 use worth_query_ops::OpsReadExt;
 
 #[derive(WorthEntity)]
@@ -51,8 +51,7 @@ pub struct Audited {
 
 impl WorthQuestion for Audited {}
 
-#[derive(WorthRecipe)]
-#[worth(name ="stock.price",  question=Priced, output=u64, memo(Bin::PRICE,Bin::AREA), reads(Bin::{PRICE, AREA}), probes(Areas))]
+#[worth_query_decl::question(name ="stock.price",  question=Priced, output=u64, memo(Bin::PRICE,Bin::AREA), probes(Areas))]
 pub struct Price;
 
 #[derive(worth_query_decl::WorthProducer)]
@@ -63,8 +62,7 @@ pub struct Qty;
 #[worth(name ="stock.inventory", subject = Item, output=u64, linked(Located,Bin::COUNT), reads(Item::{SKU, TARE_GRAMS}))]
 pub struct Inventory;
 
-#[derive(WorthRecipe)]
-#[worth(name ="stock.audit",  question=Audited, output=u64, reads(Item::{SKU, TARE_GRAMS}), memo = none)]
+#[worth_query_decl::question(name ="stock.audit",  question=Audited, output=u64,)]
 pub struct Audit;
 
 #[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
@@ -97,10 +95,11 @@ pub enum WarehouseOp {
     SeedLocatedItemAndBin = 7,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.warehouse_out",version=1,life=owner)]
 pub struct WarehouseOut {
-    pub items: Vec<Id>,
-    pub bins: Vec<EntityRef<Bin>>,
+    pub items: worth_query_decl::BoundedVec<Id, 4096>,
+    pub bins: worth_query_decl::BoundedVec<EntityRef<Bin>, 4096>,
 }
 
 pub type Update = UpdateWarehouse;
@@ -112,7 +111,7 @@ pub fn update_warehouse(
     let mut out = WarehouseOut::default();
     for op in ops.as_slice().iter().cloned() {
         match op {
-            WarehouseOp::InsertBin { price } => out.bins.push(d.insert(bin(price))?),
+            WarehouseOp::InsertBin { price } => out.bins.try_push(d.insert(bin(price))?)?,
             WarehouseOp::SetBinArea { bin, area } => d.set(bin, Bin::AREA, area)?,
             WarehouseOp::SetBinPrice { bin, price } => d.set(bin, Bin::PRICE, price)?,
             WarehouseOp::SetBinQuantity { bin, quantity } => d.set(bin, Bin::QUANTITY, quantity)?,
@@ -122,8 +121,8 @@ pub fn update_warehouse(
                 let id = d.insert(item(1))?;
                 let at = d.insert(bin(7))?;
                 d.relate::<Located>(id, at)?;
-                out.items.push(id);
-                out.bins.push(at);
+                out.items.try_push(id)?;
+                out.bins.try_push(at)?;
             }
         }
     }
@@ -191,12 +190,10 @@ fn audited(disk: &RamDisk, item_first: bool) -> Home<Warehouse> {
 }
 
 fn update(s: &Session<Warehouse>, ops: Vec<WarehouseOp>) -> WarehouseOut {
-    s.act(Run::fresh(Update {
+    s.act(Update {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
 }
 
 fn area(x: f64) -> SpatialBox<2> {
@@ -314,8 +311,7 @@ pub(in super::super) fn selection_trace(ops: &[u64], reopen: bool) -> Vec<(u64, 
     trace
 }
 
-#[derive(WorthProjection)]
-#[worth(of = Bin)]
+#[worth_query_decl::view(of = Bin)]
 struct Amount {
     price: u64,
 }

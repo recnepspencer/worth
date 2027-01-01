@@ -26,15 +26,14 @@ fn work(n: u64) -> [u64; 2] {
     let changed = allocation_counter::measure(|| assert_eq!(gap(), 11));
     world
         .author
-        .act(Run::fresh(EditAs {
+        .act(EditAs {
             subject,
             ops: worth_query_decl::BoundedVec::new(vec![YardOp::InsertWitnessedChunksRange {
                 count: n,
                 witness: supplier.id(),
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let who = world.reader.principal();
     drop(world);

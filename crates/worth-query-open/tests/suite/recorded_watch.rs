@@ -4,7 +4,7 @@ use super::live_footprints::{insert, set, world, Account, World};
 use super::ordered_demands::program::{apply, assembly, f, workers, AssemblyOp, Contact};
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::sync::Arc;
-use worth_query_host::{grant_named, GrantTarget, Live, SnapshotRead};
+use worth_query_host::{grant_named, GrantTarget, Live};
 
 fn counter() -> (Arc<AtomicU64>, impl Fn() + Send + Sync + 'static) {
     let calls = Arc::new(AtomicU64::new(0));

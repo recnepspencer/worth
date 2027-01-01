@@ -213,9 +213,7 @@ fn reviewed_by_outsider(hidden: u64, owned: bool) -> ([Option<u64>; 2], Vec<u64>
     let (shown, dimensions, parts) = review
         .with_candidate(|head| {
             assert!(head.output::<Shape>(secret.features[1]).is_err());
-            let dimensions = head
-                .query_with(Dimensions, worth_query_host::QueryOptions::All)?
-                .into_rows();
+            let dimensions = head.query_all(Dimensions)?.into_rows();
             let values = dimensions
                 .iter()
                 .map(|row| Ok(row.decode()?.value))
@@ -300,10 +298,7 @@ fn any_history_of_edits_and_merges_shows_what_its_rows_say() {
             let pin = w.s.pin().unwrap();
             let shown = rigs.map(|rig| shapes(&pin, rig).unwrap());
             assert_eq!(shown, expected, "seed {seed}, round {round}");
-            let dimensions = pin
-                .query_with(Dimensions, worth_query_host::QueryOptions::All)
-                .unwrap()
-                .into_rows();
+            let dimensions = pin.query_all(Dimensions).unwrap().into_rows();
             let dimensions = dimensions.iter().map(|row| row.decode().unwrap().value);
             let mut values = main.concat();
             values.sort_unstable();

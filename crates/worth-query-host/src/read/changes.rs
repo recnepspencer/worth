@@ -9,7 +9,7 @@ use worth_query_decl::lowering::FieldId;
 use worth_relational::{AspectChange, ClassOwner, EdgeChangeKind, ReadView, RowDiff, PRESENCE};
 
 use crate::home::Core;
-use crate::{Error, PinnedSnapshot};
+use crate::{Error, ReadHead};
 
 /// How one row changed.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -53,7 +53,7 @@ pub struct EdgeChange {
     pub kind: EdgeChangeKind,
 }
 
-impl<P> PinnedSnapshot<P> {
+impl<P> ReadHead<P> {
     /// Resolve one class hop under this pin's current disclosure fence. A
     /// missing or hidden row answers [`ClassOwner::Undisclosed`].
     #[inline]

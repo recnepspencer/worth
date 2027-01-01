@@ -1,16 +1,14 @@
 #[path = "../compile_fences/declared.rs"]
 mod declared;
 use declared::*;
-use worth_query_decl::{EntityRef, WorthReads};
+use worth_query_decl::{EntityRef};
 use worth_query_host::EntityName;
 use worth_query_open::{Departing, ProducerReads};
 
-#[derive(WorthReads)]
-#[worth(departing(Item::COST), probes(ByCost))]
+#[worth_query_decl::settle_inputs(departing(Item::COST), probes(ByCost))]
 pub struct Costs;
 
-#[derive(WorthReads)]
-#[worth(predecessor(Next))]
+#[worth_query_decl::settle_inputs(predecessor(Next))]
 pub struct Before;
 
 /// A name finds a row, so the row itself must be declared.

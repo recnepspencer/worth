@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_query_decl::EntityId;
-use worth_query_host::{Error, PinnedSnapshot, SnapshotRead};
+use worth_query_host::{Error, ReadHead};
 
 use super::super::governed_home::{Gov, Linked};
 use super::world::World;
@@ -23,7 +23,7 @@ pub struct Facts {
 
 impl Facts {
     /// Every known item as `pin`'s reader observes it.
-    pub fn read(world: &World, pin: &PinnedSnapshot<Gov>) -> Result<Self, Error> {
+    pub fn read(world: &World, pin: &ReadHead<Gov>) -> Result<Self, Error> {
         let mut facts = Self::default();
         for (item, _) in &world.items {
             if !pin.exists(*item)? {

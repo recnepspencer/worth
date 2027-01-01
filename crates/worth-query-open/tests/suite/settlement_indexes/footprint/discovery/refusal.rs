@@ -12,45 +12,43 @@ fn execute(plan: Plan, start: i64, calls: Calls) -> Result<u64, Error> {
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
     let before = s.pin()?.commit();
-    let change = s
-        .act(Run::fresh(EditDoc {
-            ops: worth_query_decl::BoundedVec::new(vec![
-                TimetableOp::InsertTrack {
-                    scope: None,
-                    calendar: 1,
-                    support: 1,
-                },
-                TimetableOp::InsertBookingOnLastTrack {
-                    position: 1,
-                    start: 50,
-                    end: 51,
-                    area: area(0.),
-                    marker: false,
-                },
-                TimetableOp::InsertBookingOnLastTrack {
-                    position: 2,
-                    start,
-                    end: start + 1,
-                    area: area(0.),
-                    marker: false,
-                },
-                TimetableOp::InsertBookingOnLastTrack {
-                    position: 3,
-                    start: 40,
-                    end: 41,
-                    area: area(0.),
-                    marker: false,
-                },
-            ])
-            .unwrap(),
-            capture_first: true,
-            run_competitor: false,
-        }))
-        .and_then(Acted::executed);
+    let change = s.act(EditDoc {
+        ops: worth_query_decl::BoundedVec::new(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
+                calendar: 1,
+                support: 1,
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 1,
+                start: 50,
+                end: 51,
+                area: area(0.),
+                marker: false,
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 2,
+                start,
+                end: start + 1,
+                area: area(0.),
+                marker: false,
+            },
+            TimetableOp::InsertBookingOnLastTrack {
+                position: 3,
+                start: 40,
+                end: 41,
+                area: area(0.),
+                marker: false,
+            },
+        ])
+        .unwrap(),
+        capture_first: true,
+        run_competitor: false,
+    });
     if change.is_err() {
         assert_eq!(s.pin()?.commit(), before);
     }
-    let (seeded, _) = change?;
+    let seeded = change?;
     let reader = seeded.bookings[2];
     Ok(value(&s, reader))
 }

@@ -3,6 +3,7 @@ use crate::{FieldSelection, RowKey, Scope, SystemCluster, PRESENCE};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
+mod fence;
 mod page;
 pub use page::PageRoutes;
 pub(super) use page::Route;
@@ -49,6 +50,19 @@ pub enum RecordedRead {
         crate::naming::ResolutionSelection,
     ),
     HeldName(EntityId),
+    /// Reverse postings are observed even when no ask is disclosed.
+    Witness {
+        subject: EntityId,
+        table: TableId,
+        selected: bool,
+    },
+    /// Membership includes undisclosed contributors, unlike a query.
+    Group {
+        table: TableId,
+        aspect: SchemaAspectId,
+        owner: EntityId,
+        key: Vec<u8>,
+    },
     Row {
         row: EntityId,
         aspects: FieldSelection,
@@ -184,7 +198,9 @@ impl RecordedReads {
                 RecordedRead::Row { row, .. } | RecordedRead::Output { row, .. } => {
                     schema.witnessed(row.table())
                 }
-                RecordedRead::Table { table, .. }
+                RecordedRead::Witness { .. } => true,
+                RecordedRead::Group { table, .. }
+                | RecordedRead::Table { table, .. }
                 | RecordedRead::Index { table, .. }
                 | RecordedRead::Area { table, .. }
                 | RecordedRead::Query { table, .. } => schema.witnessed(*table),
@@ -251,6 +267,8 @@ impl RecordedRead {
         let bytes = match self {
             Self::Asked { question, .. } => return 2 + question.len().div_ceil(64),
             Self::HeldName(_) => 16,
+            Self::Witness { .. } => 24,
+            Self::Group { key, .. } => 32 + key.len(),
             Self::Resolution(_, selection) => {
                 32 + match selection {
                     crate::naming::ResolutionSelection::BoundedByCarriers(ids) => 16 * ids.len(),
@@ -302,7 +320,9 @@ impl RecordedRead {
                 partition: Some(_), ..
             }
             | Self::Pairs { .. } => Some(Category::Coverage),
-            Self::Asked { .. }
+            Self::Witness { .. }
+            | Self::Group { .. }
+            | Self::Asked { .. }
             | Self::Output { .. }
             | Self::Resolution(..)
             | Self::HeldName(_)
@@ -357,7 +377,9 @@ impl RecordedRead {
                     routes: routes.widen(),
                 });
             }
-            Self::Asked { .. }
+            Self::Witness { .. }
+            | Self::Group { .. }
+            | Self::Asked { .. }
             | Self::Output { .. }
             | Self::Resolution(..)
             | Self::HeldName(_)
@@ -368,6 +390,21 @@ impl RecordedRead {
     }
     fn route(&self, mut post: impl FnMut(RowKey)) {
         match self {
+            Self::Witness {
+                subject,
+                table,
+                selected,
+            } => {
+                // Standing includes intervening changes, even if undone.
+                if *selected {
+                    post(revision());
+                }
+                post(witness(*subject, *table));
+                post(whole(None, *table));
+            }
+            // Group membership, order and leaf values are independent
+            // source aspects. A hidden insertion changes a known total.
+            Self::Group { table, .. } => post(whole(None, *table)),
             Self::Row { row, aspects } => columns(Some(*row), row.table(), aspects, post),
             Self::Output { row, aspect, .. } => {
                 post(field(Some(*row), row.table(), PRESENCE));

@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_host::SnapshotRead;
 
 fn answers(s: &Session<Schedule>) -> Vec<Vec<u64>> {
     let pin = s.pin().unwrap();
@@ -29,15 +28,11 @@ fn recover(workers: usize) -> Vec<u8> {
     drop(home);
     let home = open();
     let s = home.session(who).unwrap();
-    s.act(Run::fresh(Edit::one(booking_op(track, 2, 9, 31, 0.1))))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Edit::one(booking_op(track, 2, 9, 31, 0.1))).unwrap();
     assert!(take(&checks).is_empty());
     assert!(take(&events).is_empty());
     assert_eq!(answers(&s), initial);
-    s.act(Run::fresh(Edit::one(booking_op(track, 0, 9, 11, 0.1))))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Edit::one(booking_op(track, 0, 9, 11, 0.1))).unwrap();
     assert_eq!(take(&checks), [10]);
     assert_eq!(take(&events), [10]);
     let edited = answers(&s);
@@ -63,12 +58,11 @@ fn moving_a_root_across_neighbor_gaps_repositions_all_descendants() {
     let (s, track) = start(&home);
     let who = s.principal();
     assert_eq!(take(&events), [10, 30]);
-    let (out, _) = s
-        .act(Run::fresh(Edit::one(booking_row_op(Booking {
+    let out = s
+        .act(Edit::one(booking_row_op(Booking {
             start: 11,
             ..marker(track, 2, 0.1)
-        }))))
-        .and_then(Acted::executed)
+        })))
         .unwrap();
     let later = out.bookings[0];
     assert_eq!(take(&events), [11, 31]);
@@ -88,11 +82,10 @@ fn moving_a_root_across_neighbor_gaps_repositions_all_descendants() {
     let home = open();
     let s = home.session(who).unwrap();
     let move_to = |rank| {
-        s.act(Run::fresh(Edit::one(TimetableOp::SetBookingPosition {
+        s.act(Edit::one(TimetableOp::SetBookingPosition {
             booking: later,
             position: rank,
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap()
     };
     move_to(0);

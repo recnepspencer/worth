@@ -9,11 +9,10 @@ use worth_query_decl::lowering::{Action, Declares, Entity, Relation};
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, Hop, PathRule,
     PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthBinaryValue,
-    WorthEntity, WorthProgram, WorthQuery,
+    WorthEntity, WorthProgram,
 };
 use worth_query_host::{
-    Acted, CommitId, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, Run, Session,
-    SnapshotRead, MAIN,
+    CommitId, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
@@ -40,8 +39,7 @@ pub struct Parent;
 #[worth(name = "s8hist.conflict", from = Node, to = Node)]
 pub struct Conflict;
 
-#[derive(WorthQuery)]
-#[worth(name = "s8hist.all_nodes", from = Node, public, order_by(label))]
+#[worth_query_decl::listing(name = "s8hist.all_nodes", from = Node, public, order_by(label))]
 pub struct AllNodes;
 
 #[derive(Clone, Debug, WorthBinaryValue)]
@@ -95,17 +93,17 @@ where
         + Declares<Relation, Parent>
         + Declares<Relation, Conflict>,
 {
-    type Output = Vec<EntityRef<Node>>;
+    type Made = worth_query_decl::BoundedVec<EntityRef<Node>, 65536>;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Vec<EntityRef<Node>>, Error> {
+    ) -> Result<Self::Made, Error> {
         d.in_scope(input.scope);
-        match input.op {
-            MutateOp::InsertNode { label } => Ok(vec![d.insert(Node { label })?]),
+        let rows = match input.op {
+            MutateOp::InsertNode { label } => Ok::<_, Error>(vec![d.insert(Node { label })?]),
             MutateOp::InsertChildrenWithOptionalHidden {
                 owner,
                 insert_hidden_owner,
@@ -117,7 +115,7 @@ where
                 }
                 let c2 = d.insert(node("child-2"))?;
                 d.relate::<Parent>(c2, owner)?;
-                Ok(Vec::new())
+                Ok::<_, Error>(Vec::new())
             }
             MutateOp::SeedBudgetGraph => {
                 let a = d.insert(node("priv-a"))?;
@@ -127,26 +125,26 @@ where
                 let x = d.insert(node("priv-x"))?;
                 let y = d.insert(node("priv-y"))?;
                 d.relate::<Parent>(a, b1)?;
-                Ok(vec![a, b1, b2, b3, x, y])
+                Ok::<_, Error>(vec![a, b1, b2, b3, x, y])
             }
             MutateOp::AddConflictAndPad { x, y, pad } => {
                 d.relate::<Conflict>(x, y)?;
                 for i in 0..pad {
                     d.insert(node(&format!("pad-{i}")))?;
                 }
-                Ok(Vec::new())
+                Ok::<_, Error>(Vec::new())
             }
             MutateOp::RelateTwoParents { a, b2, b3 } => {
                 d.relate::<Parent>(a, b2)?;
                 d.relate::<Parent>(a, b3)?;
-                Ok(Vec::new())
+                Ok::<_, Error>(Vec::new())
             }
             MutateOp::AddHiddenConflicts { sink, count } => {
                 for i in 0..count {
                     let n = d.insert(node(&format!("h-{i}")))?;
                     d.relate::<Conflict>(n, sink)?;
                 }
-                Ok(Vec::new())
+                Ok::<_, Error>(Vec::new())
             }
             MutateOp::SeedHiddenChain => {
                 let a = d.insert(node("a"))?;
@@ -156,12 +154,12 @@ where
                 d.relate::<Parent>(a, b1)?;
                 d.relate::<Parent>(a, b2)?;
                 d.relate::<Parent>(a, b3)?;
-                Ok(Vec::new())
+                Ok::<_, Error>(Vec::new())
             }
             MutateOp::InsertChildParent { row, label } => {
                 let middle = d.insert(Node { label })?;
                 d.relate::<Parent>(row, middle)?;
-                Ok(vec![middle])
+                Ok::<_, Error>(vec![middle])
             }
             MutateOp::InsertEndpointLink { target, as_parent } => {
                 let endpoint = d.insert(node("endpoint"))?;
@@ -170,9 +168,10 @@ where
                 } else {
                     d.relate::<Conflict>(target, endpoint)?;
                 }
-                Ok(vec![endpoint])
+                Ok::<_, Error>(vec![endpoint])
             }
-        }
+        }?;
+        Ok(worth_query_decl::BoundedVec::new(rows)?)
     }
 }
 
@@ -292,10 +291,10 @@ where
         + Declares<Relation, Conflict>,
 {
     let (val, receipt) = session
-        .act(Run::fresh(Mutate { scope, op }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| session.act(Mutate { scope, op }))
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
-    (val, receipt.commit().unwrap())
+    (val.to_vec(), receipt.commit().unwrap())
 }
 
 #[test]

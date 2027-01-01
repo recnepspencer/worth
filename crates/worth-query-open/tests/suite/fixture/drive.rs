@@ -4,9 +4,9 @@
 use worth_query_decl::lowering::{Declares, Entity, NoRefusal, Query};
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
-    WorthBinaryValue, WorthEntity, WorthQuery,
+    WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Confined, Demanded, Draft, Error, Home, SnapshotRead};
+use worth_query_host::{Demanded, Draft, Error, Home, Reads};
 use worth_query_open::HomeBuilder;
 
 use super::{answered, config, RamDisk, RamMedia, TextKey, SCOPE};
@@ -29,13 +29,11 @@ pub struct Doc {
 pub struct FiledIn;
 
 /// A doc's size as its reader sees it, or -1 where they see none.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "drive.seen_size", question = EntityRef<Doc>, output = i64, reads(Doc::SIZE), memo = none)]
+#[worth_query_decl::question(name = "drive.seen_size", question = EntityRef<Doc>, output = i64,)]
 pub struct SeenSize;
 
 /// Every doc its reader may see.
-#[derive(WorthQuery)]
-#[worth(name = "drive.docs", from = Doc, public, order_by(size))]
+#[worth_query_decl::listing(name = "drive.docs", from = Doc, public, order_by(size))]
 pub struct Docs;
 
 fn drive_scope(raw: Option<u64>) -> ScopeKey {
@@ -122,11 +120,11 @@ pub struct DriveOps {
     pub ops: Vec<DriveOp>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.drive_result",version=1,life=owner)]
 pub struct DriveResult {
-    pub folders: Vec<EntityRef<Folder>>,
-    pub docs: Vec<EntityRef<Doc>>,
-    pub read_value: Option<i64>,
+    pub folders: worth_query_decl::BoundedVec<EntityRef<Folder>, 4096>,
+    pub docs: worth_query_decl::BoundedVec<EntityRef<Doc>, 4096>,
 }
 
 /// Files and sizes docs.
@@ -144,30 +142,30 @@ where
         + Declares<Query, Docs>
         + Declares<worth_query_decl::lowering::Relation, FiledIn>,
 {
-    type Output = DriveResult;
+    type Made = DriveResult;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, P, Self>,
         input: Self,
         _: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = DriveResult::default();
         for op in input.batch.ops {
             match op {
                 DriveOp::InsertFolder { scope, label } => {
                     out.folders
-                        .push(d.in_scope(drive_scope(scope)).insert(Folder { label })?);
+                        .try_push(d.in_scope(drive_scope(scope)).insert(Folder { label })?)?;
                 }
                 DriveOp::InsertDoc { scope, size } => {
                     out.docs
-                        .push(d.in_scope(drive_scope(scope)).insert(Doc { size })?);
+                        .try_push(d.in_scope(drive_scope(scope)).insert(Doc { size })?)?;
                 }
                 DriveOp::InsertDocKeyed { scope, key, size } => {
                     let doc = d
                         .in_scope(drive_scope(scope))
                         .insert_keyed(&TextKey(key), Doc { size })?;
-                    out.docs.push(doc);
+                    out.docs.try_push(doc)?;
                 }
                 DriveOp::InsertFiledDoc {
                     scope,
@@ -176,7 +174,7 @@ where
                 } => {
                     let doc = d.in_scope(drive_scope(scope)).insert(Doc { size })?;
                     d.relate::<FiledIn>(doc, folder)?;
-                    out.docs.push(doc);
+                    out.docs.try_push(doc)?;
                 }
                 DriveOp::InsertFiledDocKeyed {
                     scope,
@@ -188,7 +186,7 @@ where
                         .in_scope(drive_scope(scope))
                         .insert_keyed(&TextKey(key), Doc { size })?;
                     d.relate::<FiledIn>(doc, folder)?;
-                    out.docs.push(doc);
+                    out.docs.try_push(doc)?;
                 }
                 DriveOp::SetDocSize { doc, size } => d.set(doc, Doc::SIZE, size)?,
                 DriveOp::DeleteDoc { doc } => d.delete(doc)?,
@@ -205,10 +203,10 @@ where
                     d.relate::<FiledIn>(doc, folder)?;
                 }
                 DriveOp::ReadDocRow { doc } => {
-                    out.read_value = d.get_row(doc)?.map(|row| row.size);
+                    let _ = d.get_row(doc)?;
                 }
                 DriveOp::CountDocs => {
-                    out.read_value = Some(d.query(Docs)?.rows().len() as i64);
+                    let _ = d.query(Docs)?;
                 }
                 DriveOp::OrderedIncrementDoc { doc } => {
                     d.edit_ordered(
@@ -282,8 +280,7 @@ pub fn insert_doc(d: &mut Draft<'_, Drive, InsertDoc>, size: i64) -> Result<Enti
 }
 
 /// The same size, as another recipe passes it on.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "drive.relayed_size", question = EntityRef<Doc>, output = i64, uses(SeenSize))]
+#[worth_query_decl::question(name = "drive.relayed_size", question = EntityRef<Doc>, output = i64, uses(SeenSize))]
 pub struct RelayedSize;
 
 worth_program! {
@@ -310,14 +307,14 @@ worth_program! {
 
 /// For any program that has docs.
 pub fn seen_size<P: Declares<Entity, Doc>, W>(
-    c: &Confined<'_, P, W>,
+    c: &Reads<'_, P, W>,
     doc: &EntityRef<Doc>,
 ) -> Result<i64, Demanded<NoRefusal>> {
     Ok(c.get_row(*doc)?.map_or(-1, |doc| doc.size))
 }
 
 pub fn relay_size(
-    c: &Confined<'_, Drive, RelayedSize>,
+    c: &Reads<'_, Drive, RelayedSize>,
     doc: &EntityRef<Doc>,
 ) -> Result<i64, Demanded<NoRefusal>> {
     Ok(answered(c.ask::<SeenSize>(doc)?))
@@ -331,7 +328,7 @@ pub fn sized(builder: HomeBuilder<Drive>) -> HomeBuilder<Drive> {
 
 /// A drive on a fresh RAM disk, sizing docs with `size`.
 pub fn drive_home(
-    size: impl Fn(&Confined<'_, Drive, SeenSize>, &EntityRef<Doc>) -> Result<i64, Demanded<NoRefusal>>
+    size: impl Fn(&Reads<'_, Drive, SeenSize>, &EntityRef<Doc>) -> Result<i64, Demanded<NoRefusal>>
         + Send
         + Sync
         + 'static,

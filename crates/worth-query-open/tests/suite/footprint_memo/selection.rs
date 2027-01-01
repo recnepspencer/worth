@@ -3,9 +3,9 @@ use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, SpatialBox,
-    WorthBinaryValue, WorthEntity, WorthProjection,
+    WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Draft, Error, GrantTarget, Home, Session, MAIN};
 use worth_query_open::{HomeConfig, Media, MemoBudget, RamDisk, RamMedia};
 use worth_query_ops::CancellationSource;
 use worth_query_ops::OpsReadExt;
@@ -41,8 +41,7 @@ pub enum Wanted {
     Interrupted(Id, u64) = 5,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "stock.codes", question = Wanted, output = u64, memo(Item::SKU), reads(Item::SKU), outgoing(KitLine))]
+#[worth_query_decl::question(name = "stock.codes", question = Wanted, output = u64, memo(Item::SKU), outgoing(KitLine))]
 pub struct Codes;
 
 #[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
@@ -87,7 +86,7 @@ pub type Edit = EditStockroom;
 pub fn edit_stockroom(
     d: &mut Draft<'_, Stockroom, Edit>,
     ops: worth_query_decl::BoundedVec<StockOp, 4096>,
-) -> Result<Vec<Id>, Error> {
+) -> Result<worth_query_decl::BoundedVec<Id, 65536>, Error> {
     let mut out = Vec::new();
     for op in ops.as_slice().iter().cloned() {
         match op {
@@ -118,7 +117,7 @@ pub fn edit_stockroom(
             }
         }
     }
-    Ok(out)
+    Ok(worth_query_decl::BoundedVec::new(out)?)
 }
 
 worth_program! {
@@ -177,12 +176,11 @@ fn asked(home: &Home<Stockroom>, s: &Session<Stockroom>, wanted: Wanted) -> (u64
 }
 
 fn edit(s: &Session<Stockroom>, ops: Vec<StockOp>) -> Vec<Id> {
-    s.act(Run::fresh(Edit {
+    s.act(Edit {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
+    .to_vec()
 }
 
 fn item(sku: u64) -> Item {
@@ -268,8 +266,7 @@ fn existence_ignores_every_field_and_a_replacement_identity() {
     assert_eq!(read(), (0, 0));
 }
 
-#[derive(WorthProjection)]
-#[worth(of = Item)]
+#[worth_query_decl::view(of = Item)]
 struct Code {
     sku: u64,
 }

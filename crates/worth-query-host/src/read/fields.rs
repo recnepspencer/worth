@@ -4,27 +4,24 @@
 
 use worth_authz::DisclosedField;
 use worth_id::{EntityId, ScopeKey};
-use worth_query_decl::lowering::{Disclosed, FieldRef, FieldType, WorthEntity, WorthProjection};
+use worth_query_decl::lowering::{Disclosed, FieldRef, FieldType, RowSelection, WorthEntity};
 use worth_query_decl::FormulaField;
 use worth_query_decl::{lowering::disclosed_slot, EntityRef};
 use worth_relational::cluster_of;
 
-use super::PinnedSnapshot;
 use crate::disclose::{disclose_scan, projected, DisclosedEntity};
 use crate::Error;
 use worth_query_settle::FieldSlot;
 
-impl<P> PinnedSnapshot<P> {}
-
 impl crate::read::PinnedCore {
-    pub(crate) fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error> {
+    pub(crate) fn project<M: RowSelection>(&self, id: EntityRef<M::Of>) -> Result<M, Error> {
         self.project_many::<M>(&[id])?
             .pop()
             .map(|(_, value)| value)
             .ok_or(Error::not_found_entity(id.id()))
     }
 
-    pub(crate) fn project_many<M: WorthProjection>(
+    pub(crate) fn project_many<M: RowSelection>(
         &self,
         refs: &[EntityRef<M::Of>],
     ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error> {
@@ -45,7 +42,7 @@ impl crate::read::PinnedCore {
         self.disclosed_cell(id.id(), layout.slot(index)?)
     }
 
-    pub(super) fn formula_value<E: WorthEntity, T: FieldType, const I: u16>(
+    pub(super) fn formula_value<E: WorthEntity, T: FieldType, I>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, FormulaField<T>, I>,
@@ -60,13 +57,22 @@ impl crate::read::PinnedCore {
         id: EntityId,
         slot: FieldSlot,
     ) -> Result<Option<DisclosedField>, Error> {
+        Ok(self.cursor_slot(id, slot)?.flatten())
+    }
+
+    /// The outer option denotes a visible row. A present row may have a null field.
+    pub(crate) fn cursor_slot(
+        &self,
+        id: EntityId,
+        slot: FieldSlot,
+    ) -> Result<Option<Option<DisclosedField>>, Error> {
         self.pinned()?.read(|view| {
             let Some((_, verdicts)) = view.fields(id, &[slot.aspect()])? else {
                 return Ok(None);
             };
             match verdicts.into_iter().next() {
-                Some(verdict) => slot.disclosed(verdict).map_err(Error::from),
-                None => Ok(None),
+                Some(verdict) => Ok(Some(slot.disclosed(verdict)?)),
+                None => Ok(Some(None)),
             }
         })
     }

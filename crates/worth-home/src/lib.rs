@@ -345,7 +345,7 @@ impl Home {
         at: Option<worth_id::CommitId>,
     ) -> Result<ReadView, Error> {
         let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
-        let held = self.hold(&pass, Role::PinnedSnapshot)?;
+        let held = self.hold(&pass, Role::ReadHead)?;
         let audience = reader.on(branch, self.now()?);
         // Register the snapshot before a ref move can retire its root.
         let root = self.shared.published.read().map_err(|_| Error::Poisoned)?;

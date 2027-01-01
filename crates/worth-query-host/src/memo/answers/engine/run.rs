@@ -32,9 +32,9 @@ pub(in crate::read::answers) struct Kind {
 }
 
 /// An answer just computed, with what it was computed from.
-pub(in crate::read::answers) struct Computed {
-    value: Value,
-    evidence: Evidence,
+pub(in crate::read::answers) struct Computed<T = Value> {
+    pub(in crate::read::answers) value: T,
+    pub(in crate::read::answers) evidence: Evidence,
     children: Children,
     dirty: bool,
     nested: bool,
@@ -103,7 +103,7 @@ impl Engine<'_> {
             stats::ran(self.pinned, request.decl, &self.disclosure, identity)?;
         }
         let (computed, cost) = match body {
-            Some(body) => (self.execute(at, request.kind(), body, left), None),
+            Some(body) => (self.execute(at, Some(request.kind()), body, left), None),
             None if at.depth > 0 && at.work.policy().max_workers().get() > 1 => {
                 at.work.record_cost(|| self.installed(at, request, left))
             }
@@ -196,7 +196,7 @@ impl Engine<'_> {
             let question = request.question.1.as_bytes();
             let mut recipe =
                 |call: &Call<'_>, on: &Arc<Pinned>| (request.recipe.run)(call, on, question);
-            self.execute(at, request.kind(), &mut recipe, left)
+            self.execute(at, Some(request.kind()), &mut recipe, left)
         };
         if at.room > 0 {
             return run(at, left);
@@ -217,19 +217,25 @@ impl Engine<'_> {
 
     /// Runs `body` as the callback of `kind`: confined to a view of its own,
     /// which records what it reads, and to the request's work.
-    pub(in crate::read::answers) fn execute(
+    pub(in crate::read::answers) fn execute<T>(
         &self,
         at: &Descent<'_>,
-        kind: Kind,
-        body: &mut Body<'_>,
+        kind: Option<Kind>,
+        body: &mut Body<'_, T>,
         left: &mut Left,
-    ) -> Result<Computed, Ended> {
+    ) -> Result<Computed<T>, Ended> {
         let pinned = self.pinned;
-        self.admit_labels(kind.decl)?;
+        let mut evidence = Evidence::default();
+        if let Some(kind) = kind {
+            self.admit_labels(kind.decl)?;
+            evidence
+                .session
+                .recipe(worth_query_runtime::stored_stamp(kind.decl));
+        }
+        let traced = kind.is_some_and(|kind| kind.traced);
+        let typed = kind.is_some_and(|kind| kind.typed);
         let snapshot =
             Arc::new(pinned.for_producer(self.disclosure.posture, &self.disclosure.view));
-        let mut evidence = Evidence::default();
-        (evidence.session).recipe(worth_query_runtime::stored_stamp(kind.decl));
         let evidence = RefCell::new(evidence);
         let asked = RefCell::new(Asked::default());
         let inside = Descent {
@@ -238,8 +244,8 @@ impl Engine<'_> {
             room: at.room.saturating_sub(1),
             depth: at.depth.saturating_add(1),
         };
-        let below = |asks: Asks<'_>| self.below(&inside, kind.traced, asks, (&asked, &evidence));
-        let call = Call::new(at.work, (kind.typed, kind.traced), &evidence, &below);
+        let below = |asks: Asks<'_>| self.below(&inside, traced, asks, (&asked, &evidence));
+        let call = Call::new(at.work, (typed, traced), &evidence, &below);
         call.running().map_err(Demanded::Stopped)?;
         let refusals = at.work.refusals();
         let before = refusals.seen();
@@ -266,7 +272,9 @@ impl Engine<'_> {
         } else {
             let own = snapshot.answer_views()?;
             evidence.incomplete |= hidden || unwound || own.len() != 1;
-            if self.mode == (Mode::Private { answering: true }) {
+            if let Some(kind) = kind
+                && self.mode == (Mode::Private { answering: true })
+            {
                 self.answer_rows(kind.decl, &own, &mut evidence)?;
             }
             if !self.inspecting_history() {

@@ -12,6 +12,9 @@ use std::{marker::PhantomData, sync::Arc};
 use worth_value::RawBytes;
 use worth_value::Value;
 
+mod follows;
+pub use follows::{EmittedNames, KeyRole, Ref};
+
 pub enum OwnerKeyed {}
 pub enum SubjectKeyed {}
 mod sealed {
@@ -33,8 +36,10 @@ impl KeyReach for SubjectKeyed {
     const OWNER_WIDE: bool = false;
 }
 
+#[diagnostic::on_unimplemented(message = "follows requires `{Self}` to be declared emitted")]
 // v2-guard: law-trait
 pub trait EmittedEntity: WorthEntity<Origin = Emitted> + ClassChild {
+    const NAMES: crate::naming::NamingSchemeDecl;
     type Key: WorthKey;
     type Reach: KeyReach;
     type New: PendingRow<Entity = Self>;
@@ -69,31 +74,6 @@ const fn same_name(mut a: &[u8], mut b: &[u8]) -> bool {
 pub trait UnboundRelation: WorthRelation + __Emission<Allowed = Openness<true>> {}
 impl<R: WorthRelation + __Emission<Allowed = Openness<true>>> UnboundRelation for R {}
 
-pub struct Slot<E: EmittedEntity> {
-    key: <E as EmittedEntity>::Key,
-    address: Target<E>,
-}
-impl<E: EmittedEntity> Slot<E> {
-    #[doc(hidden)]
-    pub fn __new(key: <E as EmittedEntity>::Key, address: Target<E>) -> Self {
-        Self { key, address }
-    }
-    pub fn key(&self) -> &<E as EmittedEntity>::Key {
-        &self.key
-    }
-    #[doc(hidden)]
-    pub fn __address(self, batch: &Arc<()>) -> Option<RawBytes> {
-        Arc::ptr_eq(batch, &self.address.batch).then_some(self.address.key)
-    }
-}
-impl<E: EmittedEntity> Clone for Slot<E> {
-    fn clone(&self) -> Self {
-        Self {
-            key: self.key.clone(),
-            address: self.address.clone(),
-        }
-    }
-}
 pub struct Target<E: EmittedEntity> {
     key: RawBytes,
     batch: Arc<()>,
@@ -124,12 +104,13 @@ impl<E: WorthEntity> Endpoint<E> {
         self.value
     }
 }
-impl<E: EmittedEntity> From<Slot<E>> for Endpoint<E> {
-    fn from(slot: Slot<E>) -> Self {
+impl<E: EmittedEntity> Endpoint<E> {
+    #[doc(hidden)]
+    pub fn __local(address: Target<E>) -> Self {
         Self {
             value: PendingValue::Local(LocalAddress {
-                key: slot.address.key,
-                batch: slot.address.batch,
+                key: address.key,
+                batch: address.batch,
                 table: E::ENTITY.table(),
             }),
             entity: PhantomData,
@@ -230,7 +211,7 @@ impl<E: EmittedEntity> RowSink<E> {
             }
         }
     }
-    fn push<T: FieldType, const I: u16>(
+    fn push<T: FieldType, I>(
         &mut self,
         field: FieldRef<E, T, I>,
         value: PendingValue,
@@ -248,7 +229,7 @@ impl<E: EmittedEntity> RowSink<E> {
         Ok(())
     }
     #[doc(hidden)]
-    pub fn field<T: FieldType, const I: u16>(
+    pub fn field<T: FieldType, I>(
         &mut self,
         field: FieldRef<E, T, I>,
         value: T,
@@ -256,7 +237,7 @@ impl<E: EmittedEntity> RowSink<E> {
         self.push(field, PendingValue::Field(value.write_slot()?), false)
     }
     #[doc(hidden)]
-    pub fn link<T: __LinkField, const I: u16>(
+    pub fn link<T: __LinkField, I>(
         &mut self,
         field: FieldRef<E, T, I>,
         value: T::Input,

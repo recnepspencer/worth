@@ -5,7 +5,7 @@
 //! history.
 
 use worth_query_decl::{BranchProtection, EntityId};
-use worth_query_host::{Acted, BranchId, Run, MAIN};
+use worth_query_host::{BranchId, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
@@ -139,13 +139,12 @@ fn a_crash_while_deleting_a_named_branch_never_leaves_its_name_behind() {
 fn a_branch_forbidding_branching_from_it_still_keeps_its_undo_history() {
     let (home, editor) = editor_home();
     editor
-        .act(Run::fresh(InsertPart {
+        .act(InsertPart {
             scope: None,
             name: text("bolt"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     worth_query_ops::OpsHome::new(&home)
         .governance()
@@ -180,13 +179,12 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
             let editor = principal(&home, "editor", OWNER);
             let session = home.session(editor).unwrap();
             session
-                .act(Run::fresh(InsertPart {
+                .act(InsertPart {
                     scope: None,
                     name: text("bolt"),
                     x: 1,
                     y: 1,
-                }))
-                .and_then(Acted::executed)
+                })
                 .unwrap();
             let head = session.pin().unwrap().commit();
             drop((session, home));

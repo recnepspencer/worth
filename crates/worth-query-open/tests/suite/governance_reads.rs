@@ -5,10 +5,8 @@
 //! observation is the same whatever principals and grants it may not see.
 
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::{
-    Acted, Grant, GrantTarget, Home, PrincipalStatus, Run, Session, SnapshotRead, MAIN,
-};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_host::{Grant, GrantTarget, Home, PrincipalStatus, Session, MAIN};
+use worth_query_ops::ReadHeadOpsExt;
 
 use super::fixture::{
     entrant, grant, principal, ram_home, rights_on, Cad, Part, PartsByName, EDITED_ELSEWHERE,
@@ -89,14 +87,13 @@ fn the_grants_on_a_target_list_as_installed_and_revoked() {
 fn world(crowded: bool) -> (Home<Cad>, Session<Cad>, EntityRef<Part>) {
     let home = ram_home();
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let (row, _) = editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let row = editor
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("bolt"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let stranger = entrant(&home, "stranger");
     grant(

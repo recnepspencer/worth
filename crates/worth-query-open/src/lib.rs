@@ -9,7 +9,7 @@
 //!     ScopeKey, Timestamp, WorthEntity,
 //! };
 //! use worth_query_host::{
-//!     grant_named, Draft, Error, Grant, GrantTarget, HomeId, Run, SnapshotRead, MAIN,
+//!     grant_named, Draft, Error, Grant, GrantTarget, HomeId, MAIN,
 //! };
 //! use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 //! #[derive(WorthEntity)]
@@ -41,9 +41,8 @@
 //! home.govern(|tx| tx.grant(&Grant::allow(grant_named(b"ada"), ada, rights, GrantTarget::Scope(ScopeKey::DEFAULT))))?;
 //! home.govern(|tx| tx.grant(&Grant::allow(grant_named(b"ada@main"), ada, Rights::of(&[Ability::Enter, Ability::Commit]), GrantTarget::Branch(MAIN))))?;
 //! let session = home.session(ada)?;
-//! let (note, _) = session
-//!     .act(Run::fresh(WriteNote { title: BoundedString::new("hello")? }))?
-//!     .executed()?;
+//! let note = session
+//!     .act(WriteNote { title: BoundedString::new("hello")? })?;
 //! assert_eq!(session.pin()?.row(note)?.title.as_str(), "hello");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -74,7 +73,7 @@ pub use worth_query_runtime::{
 };
 pub use worth_query_settle::{
     Below, Departing, EarlierReads, NamePlan, PathStep, ProducerReads, ProducerStop, Reached,
-    RowSet, Unproduced,
+    RowSet, Slot, Unproduced,
 };
 pub use worth_relational::{
     EffectRetry, MergePosture, RelationalLimits, RolloutPosture, SplitPosture, MAX_FOLLOW_NODES,

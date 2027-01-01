@@ -6,13 +6,10 @@ use std::sync::Arc;
 use cad_graph_court::allocations_during;
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
-use worth_query_host::{
-    Acted, DerivedReport, Draft, Error, Grant, GrantTarget, HomeId, Run, Session, MAIN,
-};
+use worth_query_host::{DerivedReport, Draft, Error, Grant, GrantTarget, HomeId, Session, MAIN};
 use worth_query_open::{
     CursorKey, ExecutionRequestPolicy, HomeConfig, ManualClock, RamDisk, RamMedia,
 };
-use worth_query_ops::OpsCommittedExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "history.plan")]
@@ -101,17 +98,15 @@ fn edit_last_of(steps: u64) -> (DerivedReport, u64) {
             .unwrap();
     }
     let s: Session<Steps> = home.session(who).unwrap();
-    let last = s
-        .act(Run::fresh(SeedSteps { steps }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+    let last = s.act(SeedSteps { steps }).unwrap();
     let (report, n) = allocations_during(|| {
-        s.act(Run::fresh(ResizeStep {
-            step: last,
-            size: 5,
-        }))
-        .and_then(Acted::executed)
+        s.observe_publication(|session| {
+            session.act(ResizeStep {
+                step: last,
+                size: 5,
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap()
         .1
         .derived()

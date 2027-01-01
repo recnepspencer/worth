@@ -11,7 +11,7 @@ mod slots;
 mod view;
 
 pub(crate) use field_ref::declared_field;
-pub use field_ref::{FieldId, FieldRef};
+pub use field_ref::{FieldId, FieldMarker, FieldRef};
 pub(crate) use slots::{lower, row_shape};
 pub use slots::{OnBroken, RowSlots, WorthRow};
 pub use view::{disclosed_slot, Disclosed, Seal, Sealed, Shown, ViewSlots};
@@ -52,6 +52,7 @@ impl Eq for InitialValue {}
 /// One declared field: its name and its type's shape.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FieldDecl {
+    wire: Option<&'static str>,
     name: &'static str,
     shape: FieldShape,
     content: crate::field::__DerivedLayout,
@@ -68,6 +69,7 @@ pub struct FieldDecl {
     snapshot: Option<&'static str>,
     written_by: &'static [&'static str],
     initial: Option<InitialValue>,
+    actor: bool,
     structs: StructVisitor,
 }
 
@@ -76,6 +78,7 @@ impl FieldDecl {
     pub const fn of<T: crate::field::StoredField>(name: &'static str) -> Self {
         Self {
             name,
+            wire: None,
             shape: T::SHAPE,
             content: T::CONTENT,
             structural: <T::Storage as crate::field::__DerivedKind>::STRUCTURAL,
@@ -91,7 +94,20 @@ impl FieldDecl {
             snapshot: None,
             written_by: &[],
             initial: None,
+            actor: false,
             structs: StructVisitor::of::<T>(),
+        }
+    }
+
+    /// External spelling only. Persisted schemas keep the declared field name.
+    pub const fn wire(mut self, name: &'static str) -> Self {
+        self.wire = Some(name);
+        self
+    }
+    pub const fn wire_name(&self) -> &'static str {
+        match self.wire {
+            Some(name) => name,
+            None => self.name,
         }
     }
 
@@ -121,7 +137,17 @@ impl FieldDecl {
 
     /// Whether this field has a declared `initial = ...` value.
     pub const fn has_initial(&self) -> bool {
-        self.initial.is_some()
+        self.actor || self.initial.is_some()
+    }
+
+    pub const fn initial_actor(self) -> Self {
+        Self {
+            actor: true,
+            ..self
+        }
+    }
+    pub const fn initializes_actor(&self) -> bool {
+        self.actor
     }
 
     /// Evaluates the declared `initial = ...` slot value, if any.

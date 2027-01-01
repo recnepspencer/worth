@@ -1,7 +1,7 @@
 use super::*;
 use crate::suite::fixture::SCOPE;
 use worth_query_host::BranchId;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsReadExt;
 
 impl World {
@@ -12,16 +12,15 @@ impl World {
     }
     pub(super) fn price(&self, value: u64) {
         self.s
-            .act(Run::fresh(Ship::one(ShipOp::SetOrderPrice {
+            .act(Ship::one(ShipOp::SetOrderPrice {
                 order: self.order,
                 price: value,
-            })))
-            .and_then(Acted::executed)
+            }))
             .unwrap();
     }
     pub(super) fn reserve(&self, item: EntityRef<Package>) {
         self.s
-            .act(Run::fresh(Ship {
+            .act(Ship {
                 ops: worth_query_decl::BoundedVec::new(vec![
                     ShipOp::SetManifestItem {
                         manifest: self.manifest,
@@ -33,8 +32,7 @@ impl World {
                     },
                 ])
                 .unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
     }
     fn land(&self, b: BranchId) {
@@ -140,10 +138,9 @@ fn restoring_a_modified_manifest_rewrites_its_reference_and_edge() {
     w.mode(2).unwrap();
     let local = packages(&w.s)[0];
     assert_ne!(source, local);
-    w.s.act(Run::fresh(Ship::one(ShipOp::DeleteManifest {
+    w.s.act(Ship::one(ShipOp::DeleteManifest {
         manifest: w.manifest,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     let preview =
         w.s.branches()
@@ -183,11 +180,10 @@ fn a_merge_preserves_the_split_between_the_original_and_merged_names() {
     let merged = packages(&w.s)[0];
     let lineage = w.s.pin().unwrap().lineage_of(merged).unwrap().unwrap();
     w.s.branches().switch(MAIN).unwrap();
-    w.s.act(Run::fresh(Ship::one(ShipOp::SetManifestRevision {
+    w.s.act(Ship::one(ShipOp::SetManifestRevision {
         manifest: w.manifest,
         revision: 1,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     w.land(b);
     let now = w.s.pin().unwrap();
@@ -212,11 +208,10 @@ fn adopting_a_gesture_keeps_the_intermediate_split() {
             .unwrap();
     let g = w.s.begin_gesture().unwrap();
     for mode in [2, 3] {
-        g.act(Run::fresh(Ship::one(ShipOp::SetOrderMode {
+        g.act(Ship::one(ShipOp::SetOrderMode {
             order: w.order,
             mode,
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     }
     g.adopt(None).unwrap();
@@ -253,11 +248,10 @@ fn weak_edge(restore: bool) {
         w.mode(1).unwrap();
     }
     let id = packages(&w.s)[0];
-    w.s.act(Run::fresh(Ship::one(ShipOp::RelateNote {
+    w.s.act(Ship::one(ShipOp::RelateNote {
         manifest: w.manifest,
         package: id,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     w.s.branches().switch(MAIN).unwrap();
     if restore {
@@ -300,25 +294,22 @@ fn consecutive_splits_keep_the_other_side_and_both_grandchildren() {
 fn restoring_the_manifest_keeps_its_edge_until_the_package_returns() {
     let w = setup(&RamDisk::new());
     let id = packages(&w.s)[0];
-    w.s.act(Run::fresh(Ship::one(ShipOp::RelateReserved {
+    w.s.act(Ship::one(ShipOp::RelateReserved {
         manifest: w.manifest,
         package: id,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     let b = w.fork();
     w.price(51);
-    w.s.act(Run::fresh(Ship::one(ShipOp::SetManifestRevision {
+    w.s.act(Ship::one(ShipOp::SetManifestRevision {
         manifest: w.manifest,
         revision: 1,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     w.s.branches().switch(MAIN).unwrap();
-    w.s.act(Run::fresh(Ship::one(ShipOp::DeleteManifest {
+    w.s.act(Ship::one(ShipOp::DeleteManifest {
         manifest: w.manifest,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     w.mode(0).unwrap();
     assert!(packages(&w.s).is_empty());
@@ -358,11 +349,10 @@ fn a_gesture_can_restore_then_split_a_retired_package() {
     w.mode(0).unwrap();
     let g = w.s.begin_gesture().unwrap();
     for mode in [1, 2] {
-        g.act(Run::fresh(Ship::one(ShipOp::SetOrderMode {
+        g.act(Ship::one(ShipOp::SetOrderMode {
             order: w.order,
             mode,
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     }
     g.adopt(None).unwrap();

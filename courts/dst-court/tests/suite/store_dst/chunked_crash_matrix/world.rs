@@ -10,7 +10,7 @@ use worth_query_decl::{
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthEntity,
 };
 use worth_query_host::{
-    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, Run, Session, MAIN,
+    Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, Media, RamDisk, RamMedia};
 
@@ -34,7 +34,7 @@ pub struct Solid {
     pub shell: InlineBytes<{ 32 << 20 }>,
 }
 
-#[worth_query_host::action(name = "crash.insert_plates", writes(Plate))]
+#[worth_query_host::action(ephemeral, name = "crash.insert_plates", writes(Plate))]
 pub fn insert_plates(
     d: &mut Draft<'_, Crashes, InsertPlates>,
     start: u32,
@@ -52,7 +52,7 @@ pub fn insert_plates(
     Ok(out)
 }
 
-#[worth_query_host::action(name = "crash.insert_solids", writes(Solid))]
+#[worth_query_host::action(ephemeral, name = "crash.insert_solids", writes(Solid))]
 pub fn insert_solids(
     d: &mut Draft<'_, Crashes, InsertSolids>,
     name: BoundedString<64>,
@@ -69,7 +69,7 @@ pub fn insert_solids(
     Ok(out)
 }
 
-#[worth_query_host::action(name = "crash.reshell_solid", writes(Solid::SHELL))]
+#[worth_query_host::action(ephemeral, name = "crash.reshell_solid", writes(Solid::SHELL))]
 pub fn reshell_solid(
     d: &mut Draft<'_, Crashes, ReshellSolid>,
     solid_ref: EntityRef<Solid>,
@@ -191,15 +191,12 @@ pub fn engineer(home: &Home<Crashes>) -> EntityId {
 }
 
 /// Runs one declared action as the session's principal.
-pub fn edit<A>(session: &Session<Crashes>, input: A) -> Result<A::Output, Error>
+pub fn edit<A>(session: &Session<Crashes>, input: A) -> Result<A::Made, Error>
 where
     Crashes: worth_query_decl::lowering::Declares<Action, A>,
     A: InstalledAction<Crashes, Refusal = Error> + WorthAction<Basis = Latest>,
 {
-    session
-        .act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(done, _)| done)
+    session.act(input).map_err(Error::from)
 }
 
 /// A label of exactly `len` bytes that names `rank`.
@@ -252,31 +249,27 @@ pub fn seed(disk: &RamDisk) -> Seed {
     let session = home.session(who).expect("a session");
     let plates = (0..4)
         .map(|rank| {
-            edit(
-                &session,
-                InsertPlates {
+            session
+                .act_ephemeral(InsertPlates {
                     start: rank,
                     count: 1,
                     len: 64,
-                },
-            )
-            .expect("the edit")
-            .pop()
-            .expect("one plate")
+                })
+                .expect("the edit")
+                .pop()
+                .expect("one plate")
         })
         .collect();
-    let kept = edit(
-        &session,
-        InsertSolids {
+    let kept = session
+        .act_ephemeral(InsertSolids {
             name: BoundedString::new("kept").expect("fits"),
             len: 3 * 64 * 1024 + 1,
             count: 1,
             first_seed: 0x5A,
-        },
-    )
-    .expect("the edit")
-    .pop()
-    .expect("one solid");
+        })
+        .expect("the edit")
+        .pop()
+        .expect("one solid");
     drop(session);
     worth_query_ops::OpsHome::new(&home)
         .checkpoint()

@@ -13,7 +13,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeKey, ScopeRows,
     Violation, WorthEntity, WorthIndex, WorthKey,
 };
-use worth_query_host::{Acted, CommitId, Error, Home, Run, Session};
+use worth_query_host::{CommitId, Error, Home, Session};
 use worth_query_open::RamDisk;
 
 use super::{config, OWNER};
@@ -234,10 +234,7 @@ fn seeded() -> RamDisk {
     let disk = RamDisk::new();
     let (home, _) = open(&disk);
     let planner = home.session(principal(&home, "planner", OWNER)).unwrap();
-    planner
-        .act(Run::fresh(Plan { sites: SITES }))
-        .and_then(Acted::executed)
-        .unwrap();
+    planner.act(Plan { sites: SITES }).unwrap();
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     drop(planner);
     home.close().unwrap();
@@ -257,11 +254,15 @@ fn reopened(disk: &RamDisk) -> (Home<Depot>, Session<Depot>, Script) {
 
 fn renumber(planner: &Session<Depot>, code: i64) -> Result<CommitId, Error> {
     planner
-        .act(Run::fresh(SetSiteCode {
-            row: near(),
-            value: code,
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session
+                .act(SetSiteCode {
+                    row: near(),
+                    value: code,
+                })
+                .map_err(worth_query_host::Error::from)
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .map(|(_, committed)| committed.commit().unwrap())
 }
 

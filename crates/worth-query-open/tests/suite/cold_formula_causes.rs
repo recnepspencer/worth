@@ -6,10 +6,10 @@
 
 use std::fmt::Debug;
 use std::path::Path;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::{BoundedString, EntityRef};
-use worth_query_host::{Error, Home, PinnedSnapshot, Session};
+use worth_query_host::{Error, Home, ReadHead, Session};
 use worth_query_open::DirectoryMode;
 use worth_query_ops::{CausalBudget, DerivedCauseTree};
 
@@ -22,7 +22,7 @@ const BUDGET: CausalBudget = CausalBudget {
     max_nodes: 8,
 };
 
-type Pin = PinnedSnapshot<Quotes>;
+type Pin = ReadHead<Quotes>;
 type Cells = Vec<(
     worth_query_decl::EntityId,
     worth_query_decl::lowering::FieldId,

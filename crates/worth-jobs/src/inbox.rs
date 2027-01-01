@@ -166,10 +166,6 @@ impl WebhookDelivery {
     }
 }
 
-/// Opaque return value of [`admit_direct`](crate::admit_direct) and
-/// [`admit_staged`](crate::admit_staged).
-pub struct WebhookAdmitOutput(pub(crate) (InboxStatus, Option<u64>));
-
 /// Appends deliveries and records refusals, as the ingress principal, and
 /// settles a staged provider's entries on `MAIN`. List it among the
 /// program's actions; only this crate can construct or run it, and it writes
@@ -332,7 +328,8 @@ impl RejectReason {
 /// The key of one delivery in the inbox: a digest of its provider and
 /// event id, or of its provider and body for a provider deduplicating by
 /// content.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="worth.jobs.inbox_key", version=1, life=owner)]
 pub struct InboxKey([u8; 32]);
 
 impl InboxKey {
