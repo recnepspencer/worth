@@ -49,6 +49,7 @@ fn native_declaration_errors_are_single_and_named() {
     fs::write(project.join("Cargo.toml"), manifest).unwrap();
     fs::copy(root.join("../../Cargo.lock"), project.join("Cargo.lock")).unwrap();
     let workspace = root.parent().unwrap().parent().unwrap();
+    let prefix = format!("{}/", workspace.display().to_string().replace('\\', "/"));
     // Cargo deduplicates explanations across bins. Give each input its full
     // diagnostic while sharing the compiled dependencies across all cases.
     for path in cases {
@@ -75,7 +76,18 @@ fn native_declaration_errors_are_single_and_named() {
         let actual = stderr
             .strip_suffix(&footer)
             .unwrap_or_else(|| panic!("{stderr}"))
-            .replace(&format!("{}/", workspace.display()), "");
+            .lines()
+            .map(|line| {
+                // Only normalize rustc's location headers. Preserve source
+                // excerpts, including backslashes in string literals.
+                if line.trim_start().starts_with("--> ") || line.trim_start().starts_with("::: ") {
+                    line.replace('\\', "/").replace(&prefix, "")
+                } else {
+                    line.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
         let actual = actual.trim_end();
         assert_eq!(
             actual
@@ -105,7 +117,9 @@ fn native_declaration_errors_are_single_and_named() {
             }
         }
         assert_eq!(
-            fs::read_to_string(path.with_extension("stderr")).unwrap(),
+            fs::read_to_string(path.with_extension("stderr"))
+                .unwrap()
+                .replace("\r\n", "\n"),
             format!("{actual}\n")
         );
     }
