@@ -126,7 +126,10 @@ fn audit_rehashed_account_even_with_valid_crc_and_local_range_is_not_witnessed()
     assert!(matches!(
         AuditVerifier::new(pins(), Default::default())
             .verify(&mut swapped.as_slice(), bank_expected()),
-        Err(worth_devtools::Error::AuditRange { after: 13 })
+        Err(worth_devtools::Error::Audit(
+            "invalid audit range",
+            worth_devtools::AuditLocation::Range { after: 13 }
+        ))
     ));
     let mut missing = BANK.to_vec();
     missing.drain(13707..13850);

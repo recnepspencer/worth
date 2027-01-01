@@ -131,90 +131,100 @@ pub struct AuditPublication {
     pub effects: Vec<AuditEffect>,
 }
 
-pub fn audit_publications(chain: &VerifiedChain) -> Result<Vec<AuditPublication>, Error> {
+/// A failed projection identifies the exact WAL record by its log sequence number.
+pub fn audit_publications(chain: &VerifiedChain) -> Result<Vec<AuditPublication>, (u64, Error)> {
     let mut result = Vec::new();
     for (records, inventory) in chain.ranges() {
         for record in records {
-            let logged = Reachability::logged(record.payload())?;
-            let refs = Reachability::direct(&logged.delta)?
-                .retained
-                .unwrap_or_default();
-            if refs.iter().any(|(id, n)| inventory.get(id) != Some(n)) {
-                return Err(Error::Corrupt("missing audit blob"));
-            }
-            let mut publication = AuditPublication {
-                stamp: record.stamp(),
-                clock: logged.clock,
-                event: AuditEvent::Home,
-                refs: Vec::new(),
-                target: None,
-                source_head: None,
-                account: RecordedAccount::Unattributed,
-                writes: Vec::new(),
-                effects: Vec::new(),
-            };
-            if let RootDelta::Incarnation { number, .. } = &logged.delta {
-                publication.event = AuditEvent::Incarnation(*number);
-            }
-            for op in logged.delta.ops() {
-                let edit = match op {
-                    RefOp::PublishCommit(commit) => {
-                        publication.source_head = commit.merge_source();
-                        if let Some(meta) = commit.meta.account() {
-                            publication.account = RecordedAccount::Recorded(meta.clone());
-                        }
-                        (
-                            commit.branch,
-                            match commit.advance {
-                                Advance::UserCommit => AuditEvent::Commit,
-                                Advance::Merge => AuditEvent::Merge,
-                                Advance::GestureAdopt => AuditEvent::Adopt,
-                            },
-                        )
-                    }
-                    RefOp::MoveRef { branch, movement } => (
-                        *branch,
-                        match movement {
-                            Move::FastForward { to, .. } => {
-                                publication.source_head = Some(*to);
-                                AuditEvent::FastForward
-                            }
-                            Move::Undo { .. } => AuditEvent::Undo,
-                            Move::Redo { .. } => AuditEvent::Redo,
-                        },
-                    ),
-                    RefOp::OpenRef { branch, .. } => (*branch, AuditEvent::Fork),
-                    RefOp::CloseRef { branch } => (*branch, AuditEvent::Delete),
-                    RefOp::UpdateGestureLink { branch, gesture } => {
-                        (*branch, AuditEvent::GestureLink(*gesture))
-                    }
-                    RefOp::SetSharing { branch, .. } => (*branch, AuditEvent::Share),
-                };
-                publication.refs.push(edit);
-            }
-            if let Some((branch, event)) = publication.refs.first() {
-                publication.target = Some(*branch);
-                publication.event = *event;
-            }
-            for row in logged.delta.writes() {
-                publication.writes.push(AuditWrite {
-                    key: worth_value::encode_column(&row.key)?.into_vec(),
-                    home: row.key.scope() == worth_relational::Scope::Home,
-                    phase: row.phase,
-                    after: row.after.as_ref().map(audited),
-                });
-            }
-            for intent in logged.delta.effects() {
-                let effect = AuditEffect::of(intent)?;
-                if let (RecordedAccount::Unattributed, AuditEffect::Elevated(audit)) =
-                    (&publication.account, &effect)
-                {
-                    publication.account = RecordedAccount::Elevated(audit.principal);
-                }
-                publication.effects.push(effect);
-            }
-            result.push(publication);
+            result.push(
+                audit_record(record, inventory).map_err(|error| (record.lsn().get(), error))?,
+            );
         }
     }
     Ok(result)
+}
+
+fn audit_record(
+    record: &worth_store::RecoveredRecord,
+    inventory: &worth_store::BlobCharges,
+) -> Result<AuditPublication, Error> {
+    let logged = Reachability::logged(record.payload())?;
+    let refs = Reachability::direct(&logged.delta)?
+        .retained
+        .unwrap_or_default();
+    if refs.iter().any(|(id, n)| inventory.get(id) != Some(n)) {
+        return Err(Error::Corrupt("missing audit blob"));
+    }
+    let mut publication = AuditPublication {
+        stamp: record.stamp(),
+        clock: logged.clock,
+        event: AuditEvent::Home,
+        refs: Vec::new(),
+        target: None,
+        source_head: None,
+        account: RecordedAccount::Unattributed,
+        writes: Vec::new(),
+        effects: Vec::new(),
+    };
+    if let RootDelta::Incarnation { number, .. } = &logged.delta {
+        publication.event = AuditEvent::Incarnation(*number);
+    }
+    for op in logged.delta.ops() {
+        let edit = match op {
+            RefOp::PublishCommit(commit) => {
+                publication.source_head = commit.merge_source();
+                if let Some(meta) = commit.meta.account() {
+                    publication.account = RecordedAccount::Recorded(meta.clone());
+                }
+                (
+                    commit.branch,
+                    match commit.advance {
+                        Advance::UserCommit => AuditEvent::Commit,
+                        Advance::Merge => AuditEvent::Merge,
+                        Advance::GestureAdopt => AuditEvent::Adopt,
+                    },
+                )
+            }
+            RefOp::MoveRef { branch, movement } => (
+                *branch,
+                match movement {
+                    Move::FastForward { to, .. } => {
+                        publication.source_head = Some(*to);
+                        AuditEvent::FastForward
+                    }
+                    Move::Undo { .. } => AuditEvent::Undo,
+                    Move::Redo { .. } => AuditEvent::Redo,
+                },
+            ),
+            RefOp::OpenRef { branch, .. } => (*branch, AuditEvent::Fork),
+            RefOp::CloseRef { branch } => (*branch, AuditEvent::Delete),
+            RefOp::UpdateGestureLink { branch, gesture } => {
+                (*branch, AuditEvent::GestureLink(*gesture))
+            }
+            RefOp::SetSharing { branch, .. } => (*branch, AuditEvent::Share),
+        };
+        publication.refs.push(edit);
+    }
+    if let Some((branch, event)) = publication.refs.first() {
+        publication.target = Some(*branch);
+        publication.event = *event;
+    }
+    for row in logged.delta.writes() {
+        publication.writes.push(AuditWrite {
+            key: worth_value::encode_column(&row.key)?.into_vec(),
+            home: row.key.scope() == worth_relational::Scope::Home,
+            phase: row.phase,
+            after: row.after.as_ref().map(audited),
+        });
+    }
+    for intent in logged.delta.effects() {
+        let effect = AuditEffect::of(intent)?;
+        if let (RecordedAccount::Unattributed, AuditEffect::Elevated(audit)) =
+            (&publication.account, &effect)
+        {
+            publication.account = RecordedAccount::Elevated(audit.principal);
+        }
+        publication.effects.push(effect);
+    }
+    Ok(publication)
 }

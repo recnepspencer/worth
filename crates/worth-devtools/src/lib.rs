@@ -75,7 +75,7 @@ pub use dock::{
     BranchView, CommitView, DevToolsDock, DockModel, DockPolicy, HealthView, InspectorView,
     LineView,
 };
-pub use error::Error;
+pub use error::{AuditLocation, Error};
 pub use field::{FieldCell, RowView, ABSENT, REDACTED, WITHHELD};
 pub use live::{LiveFrame, LiveReport, LiveWork};
 pub use provider::{
