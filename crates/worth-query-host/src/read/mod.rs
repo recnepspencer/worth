@@ -44,7 +44,7 @@ pub use answers::{Confined, DisplayQuestion, JobEnd, JobStanding, JobTicket, Sta
 pub(crate) use graph::NeighborBatch;
 pub use graph::Walk;
 pub(crate) use job::JobContext;
-pub use preview::PreviewSnapshot;
+pub use preview::WorldRead;
 pub use surface::{QueryOptions, SnapshotRead};
 
 use worth_authz::PurposeId;
@@ -149,7 +149,7 @@ impl<P> PinnedSnapshot<P> {
         core: &Arc<Core>,
         preview: &CommitPreview,
         reader: Reader,
-        inspect: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
+        inspect: impl FnOnce(&WorldRead<'_, P>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let view = core.preview_view(preview, reader)?;
         let snapshot = Self::previewed(
@@ -158,7 +158,7 @@ impl<P> PinnedSnapshot<P> {
             reader,
             worth_relational::AttemptScope::MergePreview,
         );
-        let answer = inspect(&PreviewSnapshot::lend(&snapshot));
+        let answer = inspect(&WorldRead::lend(&snapshot));
         snapshot.release_preview(preview, None, answer)
     }
 

@@ -3,9 +3,8 @@ use super::*;
 use crate::suite::fixture::grant;
 use worth_query_decl::Ability;
 use worth_query_host::{GrantTarget, SnapshotRead};
-use worth_query_ops::OpsRefTransactionExt;
-use worth_query_ops::{OpsReadExt, OpsSessionExt};
-use worth_query_ops::{SignedMergePreparation, SignedMergeStatus};
+use worth_query_host::{SignedMergePreparation, SignedMergeStatus};
+use worth_query_ops::OpsReadExt;
 
 #[test]
 fn deleting_a_frame_at_signing_withdraws_its_note_before_a_probe_miss() {
@@ -81,15 +80,12 @@ fn deleting_a_frame_at_signing_withdraws_its_note_before_a_probe_miss() {
     let review = refs.review(draft).unwrap();
     assert!(review.conflicts().is_empty());
     seen.lock().unwrap().clear();
-    let plan = refs
-        .plan_signed_merge(
-            &review,
-            [1; 32],
-            Sign {
-                frame,
-                delete: other,
-            },
-        )
+    let plan = review
+        .with_ticket([1; 32])
+        .land_with(Sign {
+            frame,
+            delete: other,
+        })
         .unwrap();
     home.session(reviewer)
         .unwrap()

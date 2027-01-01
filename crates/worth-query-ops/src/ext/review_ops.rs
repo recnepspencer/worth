@@ -3,7 +3,7 @@
 use worth_id::CommitId;
 use worth_query_decl::WorthProgram;
 use worth_query_host::{
-    ApprovalReadiness, Committed, Conflict, ConflictReview, Error, PreviewSnapshot, QueryPage,
+    ApprovalReadiness, Committed, Conflict, ConflictReview, Error, QueryPage, WorldRead,
 };
 use worth_query_runtime::{
     QueryPlan, RuntimeCommitted, RuntimeConflictReviewOps, RuntimeQueryPage, RuntimeReadiness,
@@ -54,11 +54,7 @@ pub trait OpsConflictReviewExt<P: WorthProgram>: Sized {
     fn revert_commits(&self) -> Result<(CommitId, CommitId, CommitId), Error>;
     fn inspect_revert_sides<R>(
         &self,
-        read: impl FnOnce(
-            &PreviewSnapshot<'_, P>,
-            &PreviewSnapshot<'_, P>,
-            &PreviewSnapshot<'_, P>,
-        ) -> Result<R, Error>,
+        read: impl FnOnce(&WorldRead<'_, P>, &WorldRead<'_, P>, &WorldRead<'_, P>) -> Result<R, Error>,
     ) -> Result<R, Error>;
 }
 
@@ -85,11 +81,7 @@ impl<P: WorthProgram> OpsConflictReviewExt<P> for ConflictReview<P> {
 
     fn inspect_revert_sides<R>(
         &self,
-        read: impl FnOnce(
-            &PreviewSnapshot<'_, P>,
-            &PreviewSnapshot<'_, P>,
-            &PreviewSnapshot<'_, P>,
-        ) -> Result<R, Error>,
+        read: impl FnOnce(&WorldRead<'_, P>, &WorldRead<'_, P>, &WorldRead<'_, P>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         self.runtime_inspect_revert_sides(read)
     }

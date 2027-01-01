@@ -11,7 +11,7 @@ use worth_relational::Error::MergePlanChanged;
 
 use super::{Approval, Conflict, HistoryOperation, LandingOutcome, Resolution};
 use crate::home::ApprovalReadiness;
-use crate::read::PreviewSnapshot;
+use crate::read::WorldRead;
 use crate::{ApprovalProposal, Error};
 
 pub(super) use merge::{merge_review, MergeState};
@@ -91,6 +91,25 @@ impl<P: WorthProgram> ConflictReview<P> {
         }
     }
 
+    /// Each unanswered conflict in display order. A stale review or
+    /// disclosure failure aborts the entire answer, including its count.
+    pub fn unresolved(&self) -> Result<Vec<&Conflict>, Error> {
+        self.unanswered()
+            .map(|entry| entry.map(|(_, conflict)| conflict))
+            .collect()
+    }
+
+    pub(super) fn unanswered(&self) -> impl Iterator<Item = Result<(usize, &Conflict), Error>> {
+        self.conflicts()
+            .iter()
+            .enumerate()
+            .filter_map(|(index, conflict)| {
+                self.chosen(conflict)
+                    .map(|choice| choice.is_none().then_some((index, conflict)))
+                    .transpose()
+            })
+    }
+
     /// Approval digest sealing this review's current plan and resolutions.
     pub fn digest(&self) -> Result<ApprovalDigest, Error> {
         match &self.kind {
@@ -155,7 +174,7 @@ impl<P: WorthProgram> ConflictReview<P> {
     /// Inspect the unpublished, settled candidate snapshot for this review.
     pub fn with_candidate<R>(
         &self,
-        f: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
+        f: impl FnOnce(&WorldRead<'_, P>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         match &self.kind {
             ReviewKind::Merge(m) => m.with_candidate(f),
@@ -222,11 +241,7 @@ impl<P: WorthProgram> ConflictReview<P> {
 
     pub(crate) fn inspect_revert_sides<R>(
         &self,
-        read: impl FnOnce(
-            &PreviewSnapshot<'_, P>,
-            &PreviewSnapshot<'_, P>,
-            &PreviewSnapshot<'_, P>,
-        ) -> Result<R, Error>,
+        read: impl FnOnce(&WorldRead<'_, P>, &WorldRead<'_, P>, &WorldRead<'_, P>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         match &self.kind {
             ReviewKind::Revert(r) => r.inspect_sides(read),

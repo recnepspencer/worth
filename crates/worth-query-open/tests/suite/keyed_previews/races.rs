@@ -3,7 +3,7 @@
 
 use std::sync::Barrier;
 
-use worth_query_host::{Acted, PreparedPreview};
+use worth_query_host::{Acted, Proposal};
 
 use super::{insert, keyed, prepare, replayed, stage, world, Part, World};
 use crate::suite::preview_publish::open_ram;
@@ -15,10 +15,7 @@ fn a_staged_run_holds_its_key_until_it_is_published_or_dropped() {
     let staged = stage(&session, keyed(1), 17);
     for _ in 0..2 {
         let prepared = prepare(&peer, keyed(1), 17).unwrap();
-        assert!(matches!(
-            prepared,
-            PreparedPreview::Answered(Acted::InFlight)
-        ));
+        assert!(matches!(prepared, Proposal::Answered(Acted::InFlight)));
         assert!(matches!(
             insert(&peer, keyed(1), 17).unwrap(),
             Acted::InFlight
@@ -27,10 +24,7 @@ fn a_staged_run_holds_its_key_until_it_is_published_or_dropped() {
     assert_eq!(w.settled(), 1, "a contender ran");
     // Another key is not held.
     drop(stage(&peer, keyed(2), 18));
-    let (_, committed) = session
-        .publish_preview(staged)
-        .and_then(Acted::executed)
-        .unwrap();
+    let (_, committed) = staged.publish().and_then(Acted::executed).unwrap();
     assert_eq!(replayed(&peer, keyed(1), 17), committed.stamp());
 }
 
@@ -49,8 +43,8 @@ fn writers_racing_one_key_at_both_doors_commit_it_once_and_agree_on_its_receipt(
                         insert(&session, keyed(1), 17)
                     } else {
                         match prepare(&session, keyed(1), 17).unwrap() {
-                            PreparedPreview::Settled((), staged) => session.publish_preview(staged),
-                            PreparedPreview::Answered(acted) => Ok(acted),
+                            Proposal::Settled((), staged) => staged.publish(),
+                            Proposal::Answered(acted) => Ok(acted),
                         }
                     };
                     match acted {
@@ -82,10 +76,10 @@ fn different_keys_racing_one_head_land_one_and_refuse_the_other_unused() {
         let start = Barrier::new(2);
         let told = std::thread::scope(|scope| {
             let writers = staged.map(|staged| {
-                let (session, start) = (w.session(), &start);
+                let start = &start;
                 scope.spawn(move || {
                     start.wait();
-                    session.publish_preview(staged)
+                    staged.publish()
                 })
             });
             writers.map(|writer| writer.join().unwrap())
@@ -102,7 +96,7 @@ fn different_keys_racing_one_head_land_one_and_refuse_the_other_unused() {
         for (key, stamp) in [1, 2].into_iter().zip(&mut stamps) {
             if stamp.is_none() {
                 let retry = stage(&sessions[1], keyed(key), i64::from(key));
-                let landed = sessions[1].publish_preview(retry);
+                let landed = retry.publish();
                 *stamp = Some(landed.and_then(Acted::executed).unwrap().1.stamp());
             }
         }

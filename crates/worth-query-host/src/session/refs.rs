@@ -16,13 +16,13 @@ pub struct RefTransaction<'s, P: worth_query_decl::lowering::ProgramScope> {
     pub(super) door: SessionBranches<'s, P>,
     pub(super) target: BranchId,
     pub(super) refs: worth_home::RefTransaction<'s>,
-    sharing: Vec<BranchId>,
+    pub(super) sharing: Vec<BranchId>,
 }
 
 impl<'s, P: worth_query_decl::WorthProgram> SessionBranches<'s, P> {
     /// Capture this session's target and principal for one atomic publication.
     pub fn ref_transaction(&self) -> Result<RefTransaction<'s, P>, Error> {
-        let target = self.session.branch()?;
+        let target = self.session.current_branch()?;
         let refs = self
             .session
             .inner
@@ -196,7 +196,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
             &self.door.intent,
             &self.door.core().review_work(),
         )?;
-        let state = super::review::merge_review(
+        let mut state = super::review::merge_review(
             &self.door.session.inner.core,
             reader,
             self.door.intent.clone(),
@@ -204,6 +204,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
             Default::default(),
             reviewed,
         )?;
+        state.signing = Some(self.signing());
         Ok(super::review::wrap_merge(state))
     }
 

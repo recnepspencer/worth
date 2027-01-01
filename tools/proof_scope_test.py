@@ -41,6 +41,19 @@ class ProofScope(unittest.TestCase):
             for source in scope.composition_sources(project):
                 self.assertIn(project, scope.select([source.relative_to(scope.ROOT).as_posix()])[0])
 
+    def test_candidate_identity_and_signed_recovery_follow_their_rust_seams(self):
+        for path in ("crates/worth-query-host/src/write/preview.rs",
+                     "crates/worth-query-open/tests/suite/preview_publish.rs"):
+            self.assertIn("merge_candidate", scope.select([path])[0], path)
+        for path in ("crates/worth-query-host/src/session/signed.rs",
+                     "crates/worth-home/src/signed.rs",
+                     "crates/worth-home/tests/suite/signed_merge.rs",
+                     "crates/worth-home/tests/suite/signed_merge/trace.rs",
+                     "crates/worth-query-open/tests/suite/approved_publication/signed_merge.rs"):
+            lean, _, quint = scope.select([path])
+            self.assertIn("merge_candidate", lean, path)
+            self.assertIn("relational", quint, path)
+
     def test_dispatch_selects_both_sides_of_the_settlement_boundary(self):
         lean, verus, quint = scope.select(["crates/worth-query-settle/src/produce/dispatch.rs"])
         self.assertIn("HostSoundness", lean)

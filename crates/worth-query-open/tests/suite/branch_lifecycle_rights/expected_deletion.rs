@@ -27,7 +27,7 @@ struct Seen {
 
 fn look(at: &Session<Cad>) -> Seen {
     Seen {
-        branch: at.branch().unwrap(),
+        branch: at.current_branch().unwrap(),
         head: at.branch_head().unwrap(),
         sharing: at.expected_sharing().unwrap(),
     }
@@ -200,10 +200,12 @@ fn a_hidden_branch_refuses_a_deletion_exactly_as_an_absent_one() {
     let home = ram_home();
     let (main, draft) = drafting(&home);
     let bo = principal(&home, "bo", OWNER);
-    let shared = GrantTarget::Branch(draft.branch().unwrap());
+    let shared = GrantTarget::Branch(draft.current_branch().unwrap());
     grant(&home, ("bo@draft", bo), OWNER, shared);
     let bo = home.session(bo).unwrap();
-    bo.branches().switch(draft.branch().unwrap()).unwrap();
+    bo.branches()
+        .switch(draft.current_branch().unwrap())
+        .unwrap();
     let seen = look(&bo);
     bo.branches().switch(MAIN).unwrap();
     // Bo is shut out holding tokens a commit has since made stale, and
@@ -234,7 +236,7 @@ fn matching_tokens_stand_in_for_no_right_protection_or_name() {
     let (main, draft) = drafting(&home);
     // Entering the branch hands out tokens, not the right to delete it.
     let editor = principal(&home, "editor", EDITOR);
-    let on_draft = GrantTarget::Branch(draft.branch().unwrap());
+    let on_draft = GrantTarget::Branch(draft.current_branch().unwrap());
     grant(&home, ("editor@draft", editor), EDITOR, on_draft);
     let editor = home.session(editor).unwrap();
     let refused = delete(&editor, &look(&draft)).unwrap_err();
@@ -243,7 +245,7 @@ fn matching_tokens_stand_in_for_no_right_protection_or_name() {
     let guarded = BranchProtection::open().forbid_delete();
     let governance = worth_query_ops::OpsHome::new(&home).governance();
     governance
-        .protect(draft.branch().unwrap(), guarded)
+        .protect(draft.current_branch().unwrap(), guarded)
         .unwrap();
     let refused = delete(&main, &look(&draft)).unwrap_err();
     assert_eq!(refused.kind(), RefusalKind::Protection);

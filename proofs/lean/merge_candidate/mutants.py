@@ -14,6 +14,11 @@ MUTANTS = [
 ]
 
 
+IDENTITY = [
+    ("omit accompanying action from digest", "c.choices, c.action, c.rows", "c.choices, c.rows"),
+    ("silently rebase on moved head", "∧ current = staged.basis then", "then"),
+]
+
 REFERENCES = [
     ("carry stale life", "a.life = b.life ∧", ""),
     ("carry hidden input", "left && right && decide", "left && decide"),
@@ -67,7 +72,7 @@ def main():
     proofs = proofs.split("-- Workshop quantity", 1)[0] + "end MergeCandidate\n"
     with tempfile.TemporaryDirectory(dir=ROOT / ".lake") as scratch:
         test = Path(scratch) / "Mutant.lean"
-        for name, before, after in MUTANTS + DIRECTED + CARRY + REFRESH + REFERENCES:
+        for name, before, after in MUTANTS + DIRECTED + CARRY + REFRESH + IDENTITY + REFERENCES:
             if (name, before, after) in CARRY + REFRESH:
                 section = base.split("def transfer", 1)[1].split("def approved", 1)[0]
                 if (name, before, after) in REFRESH:
@@ -77,6 +82,12 @@ def main():
                     # A vector failure alone must never kill a carry mutant.
                     changed = base.split("-- Host fixture:", 1)[0].replace(before, after, 1)
                     changed += "end MergeCandidate\n"
+            elif (name, before, after) in IDENTITY:
+                # Require the universal law to fail even without its example vector.
+                section = base.split("def sealCandidate", 1)[1].split(
+                    "theorem candidate_inspect_vote_land_identity", 1)[0]
+                changed = base.split("def sampleCandidate", 1)[0].replace(before, after, 1)
+                changed += "end MergeCandidate\n"
             elif (name, before, after) in REFERENCES:
                 section = base
                 changed = base.replace(before, after, 1)
@@ -116,6 +127,12 @@ def main():
                     if not any(int(line) > changed.count("\n", 0, vectors) for line in errors):
                         raise RuntimeError(f"{name} survived carry_vectors")
                 if not any(int(line) in lines for line in errors):
+                    raise RuntimeError(f"{name} did not break {proof}")
+            if (name, before, after) in IDENTITY:
+                proof = "candidate_inspect_vote_land_identity"
+                first = changed.split(f"theorem {proof}", 1)[0].count("\n") + 1
+                errors = re.findall(r"Mutant.lean:(\d+):\d+: error:", run.stdout)
+                if not errors or min(map(int, errors)) < first:
                     raise RuntimeError(f"{name} did not break {proof}")
             if run.returncode == 0 or not any(
                 failure in run.stdout for failure in

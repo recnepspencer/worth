@@ -19,7 +19,7 @@ use worth_id::EntityId;
 impl<P: worth_query_decl::WorthProgram> Session<P> {
     /// Makes `change` as the session's principal on [`MAIN`].
     fn change(&self, change: DelegatedChange) -> Result<(), Error> {
-        self.inner.core.require_live(self.branch()?)?;
+        self.inner.core.require_live(self.current_branch()?)?;
         for _ in 0..worth_relational::DEFAULT_RACE_RETRY_LIMIT {
             let mut tx = self.inner.core.open_tx(MAIN, self.reader())?;
             tx.govern(change)?;

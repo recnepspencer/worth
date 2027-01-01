@@ -82,7 +82,7 @@ fn commitment(tx: &Tx) -> Result<[u8; 32], Error> {
 impl RefTransaction<'_> {
     pub fn plan_signed<E: From<Error> + From<worth_value::Error>>(
         self,
-        shown: &ApprovalProposal,
+        (shown, choices): (&ApprovalProposal, &worth_relational::Resolutions),
         intent: &BranchIntent,
         action: ActionPlan,
         ticket: [u8; 32],
@@ -90,7 +90,7 @@ impl RefTransaction<'_> {
         draft: impl FnOnce(&mut Tx, &ReadView) -> Result<(), E>,
     ) -> Result<SignedPlan, E> {
         let (BranchMergePair { target, source }, from) = shown.merge_source()?;
-        let Operation::Branch(p, choices) = &shown.operation else {
+        let Operation::Branch(p, _) = &shown.operation else {
             return Err(Error::MergePlanChanged.into());
         };
         let home = self.home;

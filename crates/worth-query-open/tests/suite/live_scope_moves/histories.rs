@@ -272,7 +272,7 @@ fn history(seed: u64, reached: &mut Reached) {
             }
             _ => {
                 if let Some(side) = side {
-                    let here = world.editor.branch().unwrap();
+                    let here = world.editor.current_branch().unwrap();
                     world.editor.branches().switch(MAIN).unwrap();
                     let merged = (world.editor.branches()).merge_branch(side, None, None);
                     reached.merges += u64::from(merged.is_ok());
