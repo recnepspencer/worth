@@ -54,7 +54,7 @@ KERNELS: dict[str, tuple[str, int]] = {
     "query_host": ("crates/worth-query-runtime/src/kernel/mod.rs", 27),
     "query_settle": ("crates/worth-query-settle/src/kernel/mod.rs", 5),
     "answer_family": ("crates/worth-jobs/src/kernel/mod.rs", 14),
-    "job_admission": ("crates/worth-relational/src/kernel/job_admission.rs", 5),
+    "job_admission": ("crates/worth-relational/src/kernel/job_admission.rs", 8),
 }
 
 # The mutants live beside this suite; it runs as a script and is loaded by

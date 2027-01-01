@@ -56,6 +56,6 @@ def check(app: App):
                 yield Finding(
                     s.path,
                     s.line(call.start()),
-                    "outer `pin` used inside `.act(` closure; read through the draft or `rely_on` instead",
+                    "outer `pin` used inside `.act(` closure; read through the draft or `read_answer` instead",
                     "advisory",
                 )

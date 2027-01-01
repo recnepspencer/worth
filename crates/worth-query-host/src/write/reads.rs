@@ -133,13 +133,28 @@ impl crate::write::DraftCore<'_> {
         let reader = Reader::new(audience.principal()).for_purpose(audience.purpose());
         let fenced = Fenced {
             posture: self.view.posture()?.into(),
-            view: self.view.revision(self.view.commit())?,
+            view: self.view.revision(self.view.commit())?.with_deadlines(None),
         };
         let pinned = Pinned::in_attempt(self.core.clone(), fenced, reader);
         let answer = query::run_reading(&pinned, call);
         // A refusal met while reading rows tells of rows, too.
         match &answer {
-            Ok((_, (read, aspects))) => self.record_page(Q::From::ENTITY.table(), read, aspects)?,
+            Ok((_, (read, aspects))) => {
+                let table = Q::From::ENTITY.table();
+                self.record_page(table, read, aspects)?;
+                if let Some((slot, _)) = Q::From::ENTITY.deadline() {
+                    let deadline = self
+                        .core
+                        .lowered
+                        .layout(table)?
+                        .aspect_of(usize::from(slot))?;
+                    if aspects.contains(&deadline)
+                        && let Some(end) = pinned.origin().valid_until()?
+                    {
+                        self.require_before(end)?;
+                    }
+                }
+            }
             Err(_) => self.tx.read_table(Q::From::ENTITY.table())?,
         }
         answer.map(|(page, _)| page)
@@ -255,6 +270,9 @@ impl Fields<'_> {
             }
             let cell = self.tx.get(id, aspect)?.unwrap_or_default();
             let slot = layout.slot(*field)?.value(&cell)?;
+            if let Some(value) = &slot {
+                self.tx.observe_field(id, aspect, value)?;
+            }
             slots.push(slot.map_or(DisclosedOptional::Absent, DisclosedOptional::Present));
         }
         Ok(Some(slots))

@@ -29,16 +29,19 @@ fn selection_ignores_losing_quotes_and_replaces_an_expired_alternative() {
     assert_eq!(display.next_wake().unwrap(), Some(at(3)));
     time.advance(Duration::from_micros(1)).unwrap();
     assert!(matches!(display.poll().unwrap(), DisplayFrame::Quiet));
-    s.act(Run::fresh(Edit {
-        ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::CheckOlderRelyNewerSetOlder {
-            older,
-            expected_older_until: at(1),
-            newer,
-            new_price: 8,
-        }])
-        .unwrap(),
-    }))
-    .unwrap();
+    let refused = s
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::CheckOlderRelyNewerSetOlder {
+                older,
+                expected_older_until: at(1),
+                newer,
+                new_price: 8,
+            }])
+            .unwrap(),
+        }))
+        .unwrap_err();
+    assert_eq!(refused.code(), "REL_LEASE_CHANGED");
+    display.renew();
     let equal = offered(&mut display);
     assert_eq!(select(equal.shown()), Some(newer));
     assert_eq!(display.accept(equal).unwrap(), Accepted::Shown);
@@ -52,7 +55,7 @@ fn selection_ignores_losing_quotes_and_replaces_an_expired_alternative() {
 }
 
 #[test]
-fn latest_applicable_waiver_replaces_the_old_arm_and_alone_binds_publication() {
+fn display_selects_one_waiver_but_action_reads_bind_both() {
     let (time, _home, s) = world();
     let insert = |revision, until| {
         s.act(Run::fresh(Edit {
@@ -101,18 +104,20 @@ fn latest_applicable_waiver_replaces_the_old_arm_and_alone_binds_publication() {
     assert!(matches!(display.poll().unwrap(), DisplayFrame::Quiet));
     display.renew();
     select(&mut display);
-    s.act(Run::fresh(Edit {
-        ops: worth_query_decl::BoundedVec::new(vec![
-            OrdersOp::CheckFirstWaiverRelySecondInsertQuote {
-                first,
-                expected_first_until: at(1),
-                second,
-            },
-        ])
-        .unwrap(),
-    }))
-    .and_then(Acted::executed)
-    .unwrap();
+    let refused = s
+        .act(Run::fresh(Edit {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                OrdersOp::CheckFirstWaiverRelySecondInsertQuote {
+                    first,
+                    expected_first_until: at(1),
+                    second,
+                },
+            ])
+            .unwrap(),
+        }))
+        .and_then(Acted::executed)
+        .unwrap_err();
+    assert_eq!(refused.code(), "REL_LEASE_CHANGED");
 }
 
 #[test]

@@ -226,6 +226,7 @@ impl Tx {
         fields: Vec<Value>,
     ) -> Result<(), Error> {
         self.schema.authored(aspect)?;
+        self.record_writer(entity)?;
         let after = stored_cell(&self.schema, aspect, fields)?;
         check_shape(&self.schema, entity, aspect, &after)?;
         let placement = require(&mut self.rows, entity)?;
@@ -264,6 +265,7 @@ impl Tx {
     /// Removes `aspect` from `entity`.
     pub fn remove(&mut self, entity: EntityId, aspect: SchemaAspectId) -> Result<(), Error> {
         self.schema.authored(aspect)?;
+        self.record_writer(entity)?;
         let placement = require(&mut self.rows, entity)?;
         let key = aspect_key(placement, entity, aspect);
         let before = self.rows.get(&key)?;

@@ -178,8 +178,10 @@ pub(super) fn drive<T>(
             drop(TcpStream::connect(address));
             result
         });
-        let value = serve(listener)?;
+        let served = serve(listener);
         let output = waiter.join().map_err(|_| "worker wait panicked")??;
+        let value = served
+            .map_err(|error| format!("{error}: {}", String::from_utf8_lossy(&output.stderr)))?;
         Ok((value, output))
     })
 }
@@ -206,7 +208,18 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
     };
     let (row, id) = request_var(&s, scenario, options(agent), VarMode::Intraday)?;
     worker.drain_due()?;
-    let result = external(&server, frames.try_recv()?)?;
+    let ((), result) = drive(frames.try_recv()?, |listener| {
+        // Commit the first completion, then drop the connection before its receipt.
+        let first = receive(&server, listener.try_clone()?)?;
+        let bytes = first.body()?.to_vec();
+        jobs.completions()
+            .family::<ComputeIntradayVarJob>()?
+            .complete(&bytes)?;
+        drop(first);
+        let retry = receive(&server, listener)?;
+        assert_eq!(retry.body()?, bytes);
+        retry.deliver(&server)
+    })?;
     assert!(
         result.status.success(),
         "{}",

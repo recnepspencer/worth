@@ -131,6 +131,9 @@ where
             }
         };
         let until = deadline(shown, &cached.deadline_sources)?;
+        if until.is_some_and(|end| end.is_expired_at(shown.as_of())) {
+            return Ok(());
+        }
         let (claim, ticket, stop) = self
             .pool
             .ask(UNTIMED)
@@ -241,7 +244,9 @@ impl Question {
         };
         let until = deadline(shown, &input.deadline_sources)?;
         let shown_still = pinned.origin().exists(subject)?;
-        if !worth_query_runtime::can_carry(unchanged && shown_still, until == self.until) {
+        if until.is_some_and(|end| end.is_expired_at(shown.as_of()))
+            || !worth_query_runtime::can_carry(unchanged && shown_still, until == self.until)
+        {
             return Ok(false);
         }
         bind(pinned, &input)?;
@@ -269,7 +274,7 @@ fn deadline<P>(
 ) -> Result<Option<Timestamp>, Error> {
     let selected = shown.pin().pinned()?.origin().for_display(shown.as_of());
     selected.collect_deadlines(rows)?;
-    Ok(selected.next_deadline()?)
+    Ok(selected.valid_until()?)
 }
 
 // Install the recipe's witness obligations on the offer itself so

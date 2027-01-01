@@ -2478,7 +2478,11 @@ The quote is valid while `now < expires`. You can still inspect and renew it
 after expiry. Keyed record expiry (`RecordExpiry`) is a separate deletion
 policy and cannot be combined with this declaration.
 
-- In an action, call `draft.rely_on_valid(quote)?` for the row you use.
+- A display keeps two bounds. The earliest disclosed deadline determines
+  `shown.is_current()?`, including a deadline already passed. The earliest
+  future deadline wakes the display. Reading an answer's standing arms
+  the wake from the question's recorded inputs, including nested recipes.
+- Reading the marked field or the whole row in an action binds its deadline automatically.
   The draft checks disclosure and time. Publication checks the earliest
   relied deadline again, including after a prepared preview. Expiry
   returns `REL_LEASE_CHANGED` (`err.code() == "REL_LEASE_CHANGED"`). A clock below the durable floor withholds
@@ -3546,7 +3550,12 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 
   Register both entities and the producer in the program. Declare
   `writes(Appraisal)` on the action and run it with a writable branch
-  subject. Within the action, `let row = draft.request_answer::<Appraisal>(lot)?.row();`
+  subject. Each composed action asks on its own subject. For a new subject,
+  commit the subject first, then ask in the next action. A same-action ask
+  returns `HOST_UNBORN_QUESTION_SUBJECT`. The answer row stores the commit ID
+  of the observation. A candidate containing that row would need its own ID
+  before sealing its contents. The committed parent cannot witness a birth.
+  Within the action, `let row = draft.request_answer::<Appraisal>(lot)?.row();`
   records the question on the action's parent and writes the result, basis
   stamp and observed inputs together. Each new asking commit gives you
   a new row even if the price repeats. Spatial probes through
@@ -3560,7 +3569,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `Option<V>` can leave a question `Open` by returning `None`. A changed
   input yields `Standing::Retired { historical }`, and a reached deadline
   yields `Standing::Expired { at }`.
-  Use `draft.rely_on(row)?` to take a current value into another action.
+  Use `draft.read_answer(row)?` to take a current value into another action.
   Reading a row again, or relying on it, walks only the commits since the same
   reader last read it. Each row read holds one entry of the memo budget. An
   evicted entry, a changed grant, a pin behind the last one read or a
@@ -4700,6 +4709,25 @@ A local worker finishes with `jobs.complete::<Render>(token, &pages)?`. If the
 check refuses the value, nothing lands, the worker receives
 `HOST_ANSWER_REFUSED` (`err.answer_refusal::<Render>()`) and the job ends. The requester reads the typed
 reason with `jobs.refusal::<Render>(&viewer, job)?`.
+
+For an external Rust worker, forward each `LeasedJob::frame()?` intact on a
+private stdin pipe. Start the worker with the loopback custody address as
+its first argument. The worker supplies only the computation.
+
+```rust
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    worth_jobs::serve::<Render>(|job| Ok(render(job.question())?))
+}
+```
+
+The runner renews the lease while the callback runs. Use
+`job.inputs()` and `job.download(handle, offset, length)?` for files,
+`job.progress(3500)?` for progress and `job.checkpoint()?` to stop long
+computations on cancellation. For a family, call `job.part(key, slice)?`
+for each part and return its summary. The runner packs the parts, submits
+the result and checks the receipt. It retries an interrupted completion
+once with identical bytes. The host reissues failed attempts under the
+job's retry policy. Closing stdin drains the final assignment.
 
 The worker receives `LeasedJob::blobs` in the order they occur in the
 question. Pass one handle to

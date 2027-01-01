@@ -6,7 +6,7 @@ use worth_query_decl::WorthBinaryValue;
 
 mod pack;
 pub use pack::pack_v1;
-pub(crate) use pack::{content, encode_pack, Pack};
+pub(crate) use pack::{content, encode_pack, pack_prefix, Pack};
 
 /// The canonical directory on an answer. Pack ordering and ticket ids
 /// never enter its commitment.

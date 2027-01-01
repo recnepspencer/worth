@@ -111,6 +111,18 @@ impl DraftCore<'_> {
     }
 }
 
+/// Commit to the actual encoded ask (branch, asker, basis, deadline,
+/// question and all recorded reads), excluding the later family directory.
+pub(super) fn digest(fields: &[Value]) -> Result<[u8; 32], Error> {
+    let Some(Value::Bytes(payload)) = fields.first() else {
+        return Err(worth_relational::Error::Corrupt("question evidence").into());
+    };
+    Ok(worth_id::Derivation::new(worth_id::Domain::Effect)
+        .fixed(b"worth.jobs.evidence\0")
+        .framed(payload.as_bytes())
+        .finish())
+}
+
 pub(crate) fn effect_fence(
     core: &Arc<crate::home::Core>,
     tx: &mut worth_relational::Tx,
@@ -139,11 +151,27 @@ pub(crate) fn effect_fence(
             evidence = None;
             break;
         };
-        let held = evidence.get_or_insert_with(|| worth_relational::EffectEvidence {
-            line: found.line,
-            witnesses: found.witnesses,
-            below: Vec::new(),
-        });
+        if evidence.is_none() {
+            let layout = core.lowered.layout(row.table())?;
+            let view = pinned.origin();
+            let subject = view.get(row, layout.aspect_of(0)?)?;
+            let Some(Value::Entity(subject)) = subject.as_ref().and_then(|c| c.field(0)?.value())
+            else {
+                break;
+            };
+            let payload = view.get(row, answer_aspect(layout.name()))?;
+            let Some(payload) = payload.as_ref().and_then(|c| c.field(0)?.value()) else {
+                break;
+            };
+            evidence = Some(worth_relational::EffectEvidence {
+                subject: *subject,
+                digest: digest(std::slice::from_ref(payload))?,
+                line: found.line,
+                witnesses: found.witnesses,
+                below: Vec::new(),
+            });
+        }
+        let held = evidence.as_mut().ok_or(Error::release_unavailable())?;
         held.below.extend(pin.rests_on(&found.reads, &work)?);
     }
     work.require_running()?;

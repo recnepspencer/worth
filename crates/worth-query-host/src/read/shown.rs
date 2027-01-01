@@ -120,6 +120,17 @@ impl<P> Shown<P> {
     pub fn as_of(&self) -> Timestamp {
         self.as_of
     }
+    /// Whether the disclosed reads so far still stand at this offer's sample.
+    /// Expired inputs remain inspectable without arming another wake.
+    pub fn is_current(&self) -> Result<bool, Error> {
+        Ok(self
+            .pin
+            .pinned()?
+            .origin()
+            .valid_until()?
+            .is_none_or(|end| self.as_of < end))
+    }
+
     /// Reduce alternatives at this offer's sample. Only the selected row
     /// contributes its deadline. Independent sibling reads remain armed.
     pub fn select<E: WorthEntity>(

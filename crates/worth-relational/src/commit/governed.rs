@@ -60,6 +60,8 @@ pub(super) struct Supplied {
 pub(crate) struct Governed {
     required: BTreeSet<(GateId, EntityId)>,
     pub(super) subject: Option<EntityId>,
+    /// Retain each witnessed writer after its subaction returns.
+    pub(super) writers: BTreeMap<EntityId, EntityId>,
     /// The asked rows this attempt supplies a value for, with their parts.
     pub(super) supplies: BTreeMap<EntityId, Supplied>,
     pub(super) reviewing: bool,

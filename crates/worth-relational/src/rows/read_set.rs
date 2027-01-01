@@ -20,6 +20,7 @@ pub(crate) struct ReadSet {
     pub(crate) release: std::sync::OnceLock<Arc<worth_authz::DisclosureReads>>,
     /// Disclosure can change with time even if no row stamp moves.
     pub(crate) disclosure: bool,
+    pub(crate) valid_until: Option<worth_value::Timestamp>,
     // Fanout fences arrive in entity order; reverse keys keep node inserts fast.
     pub(super) points: BTreeMap<Reverse<RowKey>, Option<Stamp>>,
     pub(super) ranges: BTreeMap<Reverse<(RowKey, RowKey)>, RangeStamp>,

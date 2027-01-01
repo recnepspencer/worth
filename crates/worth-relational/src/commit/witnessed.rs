@@ -86,6 +86,7 @@ impl FieldWrites<'_> {
                 entity: row,
             });
         }
+        tx.record_writer(row)?;
         tx.rows.place(row, None, PLACE)?;
         for (key, record) in witness_records(row, &witnesses, Some(index)) {
             tx.rows.put(key, record)?;
@@ -127,6 +128,7 @@ impl FieldWrites<'_> {
                 entity: row,
             });
         }
+        tx.record_writer(row)?;
         tx.rows.place(row, None, PLACE)?;
         for (key, record) in witness_records(row, &witnesses, Some(index)) {
             tx.rows.put(key, record)?;
@@ -178,11 +180,40 @@ impl Tx {
         Ok(())
     }
 
-    /// Whether the outer action may write `row`, asked about `subject`: it
-    /// acts on that subject, or on the answer whose value or part `row` is.
+    /// A row never inherits the last active frame at seal. Reject a second
+    /// writer with a different subject even for a no-op or a cancelled edit.
+    pub(super) fn record_writer(&mut self, row: EntityId) -> Result<(), Error> {
+        if self.schema.authored_witnesses(row.table())
+            && let Some(subject) = self.governed.subject
+            && *self.governed.writers.entry(row).or_insert(subject) != subject
+        {
+            return Err(Error::UnknownEntity(row));
+        }
+        Ok(())
+    }
+
+    pub fn frame_subject(&self) -> Option<EntityId> {
+        self.governed.subject
+    }
+
+    /// Restore the parent on every exit, including a caught unwind.
+    pub fn in_subaction<R>(&mut self, subject: EntityId, apply: impl FnOnce(&mut Tx) -> R) -> R {
+        struct Frame<'a>(&'a mut Tx, Option<EntityId>);
+        impl Drop for Frame<'_> {
+            fn drop(&mut self) {
+                self.0.governed.subject = self.1;
+            }
+        }
+        let prior = self.governed.subject.replace(subject);
+        let frame = Frame(self, prior);
+        apply(frame.0)
+    }
+
+    /// A supplier can act on either the answer itself or its subject.
     fn acts_on(&self, row: EntityId, subject: Option<EntityId>) -> bool {
         let supplied = self.governed.supplies.get(&row).map(|s| s.answer);
-        self.governed.subject == subject || supplied.is_some() && self.governed.subject == supplied
+        let writer = self.governed.writers.get(&row).copied();
+        writer.is_some() && (writer == subject || writer == supplied)
     }
 
     /// Bind the outer action once, including through composed edits.

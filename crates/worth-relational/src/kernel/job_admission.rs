@@ -57,6 +57,37 @@ verus_fn! {
 }
 
 verus_fn! {
+    /// Both halves of the recorded evidence digest and the typed subject
+    /// must agree. No option supplied by a dispatcher enters this comparison.
+    pub(crate) fn job_binding(recorded: (u128, u128, u128), observed: (u128, u128, u128), speculative: bool) -> (bound: bool);
+    ensures {
+        bound == (!speculative && recorded == observed),
+    }
+    body {
+        !speculative && recorded.0 == observed.0
+            && recorded.1 == observed.1 && recorded.2 == observed.2
+    }
+}
+
+verus_fn! {
+    /// A heartbeat supersedes the prior deadline even within one generation.
+    pub fn job_attempt(issued: u64, fenced: u64, presented: u64, until: i64, claimed: i64) -> (current: bool);
+    ensures {
+        current == (issued == presented && presented > fenced && until == claimed),
+    }
+    body {
+        issued == presented && presented > fenced && until == claimed
+    }
+}
+
+verus_fn! {
+    /// The transport interval is open at its right endpoint.
+    pub(crate) fn job_timely(now: i64, until: i64) -> (live: bool);
+    ensures { live == (now < until), }
+    body { now < until }
+}
+
+verus_fn! {
     pub fn job_disclosure(present: bool, requester: bool, access: bool) -> (result: JobDecision);
     ensures {
         (result == JobDecision::Open) == (present && requester && access),

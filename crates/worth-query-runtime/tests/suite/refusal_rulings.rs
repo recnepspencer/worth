@@ -117,6 +117,7 @@ every_variant! {
     ErrorInner::UnresolvedConflicts(_) => ErrorInner::UnresolvedConflicts(vec!["#2 field".into()]),
     ErrorInner::AccessDenied { .. } => ErrorInner::AccessDenied { record: "r" },
     ErrorInner::UnconfinedRead => ErrorInner::UnconfinedRead,
+    ErrorInner::UnbornQuestionSubject(_) => ErrorInner::UnbornQuestionSubject(SUBJECT),
     ErrorInner::AnswerClosed(_) => ErrorInner::AnswerClosed(SUBJECT),
     ErrorInner::AnswerRefused(_) => ErrorInner::AnswerRefused(Box::new(
         AnswerRefusal::new("a", &TestReason(true)).unwrap(),

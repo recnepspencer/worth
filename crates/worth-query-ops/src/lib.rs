@@ -48,6 +48,7 @@ pub use worth_authz::{
     plugin_forbidden_rights, AuthenticatedEvent, BranchOperation, FreshAuthRequest,
     FreshAuthenticator, PrincipalStatus, ProtectionRule, MAX_DELEGATION_DEPTH,
 };
+pub use worth_exec::BackgroundWorker;
 pub use worth_exec::{CancellationSource, Loan, Reading as MeterReading, Usage};
 pub use worth_home::{
     tick_of, timestamp_of, try_tick_of, AuditEffect, AuditEvent, AuditPublication, AuditWrite,
@@ -76,15 +77,15 @@ pub use worth_query_runtime::{
 };
 pub use worth_query_settle::{SettledWork, UndecidedReason};
 pub use worth_relational::{
-    job_access, job_admission, job_disclosure, job_identity, ApprovalProgress, AttemptStats,
-    Attempts, Birth, CausalBudget, ClassOwner, CommitMeta, DerivedCauseTree, DriverOutcome,
-    EffectDisposition, EffectInput, EffectIntent, EffectPayload, EffectPosture, EffectQuestion,
-    EffectRecord, EffectStanding, EffectState, EntityLineage, ExpectedSharingToken, Fence,
-    FieldMerge, GateReadiness, HeadWire, HolderCensus, IdempotencyKey, ImpactReport, Inbound,
-    InvariantSetDigest, JobDecision, LeaseState, MemoSweepLimits, MergeDecision, MergePosture,
-    NameInput, NameKind, NameSpec, NamingBatch, OfEntity, ReadinessReason, ReconcileOutcome,
-    ReferenceBreach, SchedulePosture, SettlementCounts, Sharing, SplitPosture, StandingVerdict,
-    TraversalLimit, WalkLimit, DEFAULT_RACE_RETRY_LIMIT,
+    job_access, job_admission, job_attempt, job_disclosure, job_identity, ApprovalProgress,
+    AttemptStats, Attempts, Birth, CausalBudget, ClassOwner, CommitMeta, DerivedCauseTree,
+    DriverOutcome, EffectDisposition, EffectInput, EffectIntent, EffectPayload, EffectPosture,
+    EffectQuestion, EffectRecord, EffectStanding, EffectState, EntityLineage, ExpectedSharingToken,
+    Fence, FieldMerge, GateReadiness, HeadWire, HolderCensus, IdempotencyKey, ImpactReport,
+    Inbound, InvariantSetDigest, JobDecision, LeaseState, MemoSweepLimits, MergeDecision,
+    MergePosture, NameInput, NameKind, NameSpec, NamingBatch, OfEntity, ReadinessReason,
+    ReconcileOutcome, ReferenceBreach, SchedulePosture, SettlementCounts, Sharing, SplitPosture,
+    StandingVerdict, TraversalLimit, WalkLimit, DEFAULT_RACE_RETRY_LIMIT,
 };
 pub use worth_signal::{MissedTicks, Temporal};
 pub use worth_store::{

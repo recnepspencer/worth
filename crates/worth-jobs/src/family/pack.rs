@@ -25,6 +25,34 @@ pub fn pack_v1(parts: &[(u64, &[u8])]) -> Result<Vec<u8>, Error> {
     encode_pack(parts.iter().copied().map(Ok))
 }
 
+type EncodedPart = (u64, Vec<u8>);
+
+/// Largest prefix fitting the declared wire budget, including the directory.
+pub(crate) fn pack_prefix(
+    parts: &[EncodedPart],
+    limit: usize,
+) -> Result<(Vec<u8>, &[EncodedPart]), Error> {
+    let ceiling = size(limit)?;
+    let mut wire = MAGIC.len() + size_of::<u32>();
+    let mut count = 0;
+    for (_, bytes) in parts {
+        wire = wire.saturating_add(ENTRY).saturating_add(bytes.len());
+        if !kernel::pack_fits(size(wire)?, ceiling, count + 1) {
+            break;
+        }
+        count += 1;
+    }
+    let count = usize::try_from(count).map_err(|_| Error::FamilyTooLarge)?;
+    if count == 0 {
+        return Err(Error::FamilyTooLarge);
+    }
+    let (pack, tail) = parts.split_at_checked(count).ok_or(Error::PartsMismatch)?;
+    Ok((
+        encode_pack(pack.iter().map(|(key, bytes)| Ok((*key, bytes))))?,
+        tail,
+    ))
+}
+
 /// Check the directory and cumulative budget as each body becomes available.
 pub(crate) fn encode_pack<B: AsRef<[u8]>>(
     parts: impl ExactSizeIterator<Item = Result<(u64, B), Error>>,

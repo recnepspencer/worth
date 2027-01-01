@@ -77,6 +77,11 @@ impl<P> PinnedSnapshot<P> {
             let Some(found) = inspect(pinned, view, row.id(), work)? else {
                 return Ok(None);
             };
+            if found.verdict == StandingVerdict::Current
+                && let Some(end) = found.line.deadline()
+            {
+                view.observe_deadline(end)?;
+            }
             let value = worth_query_runtime::asking_value(&found.asking)
                 .map(|value| decode_evolved::<A::Value>(value.as_bytes(), DecodeBudget::STORED))
                 .transpose()?;

@@ -120,6 +120,25 @@ impl FieldSnapshot {
 }
 
 impl FieldReader<'_> {
+    /// Called only for disclosed action reads. Ordered evaluation adopts
+    /// this bound with the winning read set, never from a discarded suffix.
+    pub fn observe_field(
+        &mut self,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+        value: &Value,
+    ) -> Result<(), Error> {
+        if let Value::Timestamp(end) = value
+            && self.schema.deadlines().get(&entity.table()) == Some(&aspect)
+        {
+            if end.is_expired_at(self.audience.at()) {
+                return Err(Error::LeaseChanged);
+            }
+            self.rows.bound_validity(*end);
+        }
+        Ok(())
+    }
+
     pub(super) fn committed_at(&mut self, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
         let at = self.rows.get_committed(&directory_key(entity))?;
         at.map(|at| DirectoryRow::decode(&at)).transpose()

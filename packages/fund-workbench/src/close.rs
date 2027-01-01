@@ -29,7 +29,7 @@ pub struct AccountingPeriod {
     pub name: Label<64>,
     #[worth(written_by(CloseAccountingPeriod), initial = PeriodState::Open)]
     pub state: PeriodState,
-    #[worth(weak_ref = "answer identity is validated by Draft::rely_on")]
+    #[worth(weak_ref = "answer identity is validated by Draft::read_answer")]
     pub run: EntityRef<VarRun>,
     #[worth(fk(name = "fund.period_quote", on_delete = block))]
     pub quote: EntityRef<DealerQuote>,
@@ -84,8 +84,8 @@ pub fn begin_period_action(
     quote: EntityRef<DealerQuote>,
     name: Label<64>,
 ) -> Result<EntityRef<AccountingPeriod>, Error> {
-    d.rely_on(run)?;
-    d.rely_on_valid(quote)?;
+    d.read_answer(run)?;
+    d.read_field(quote, DealerQuote::EXPIRES_AT)?;
     d.insert(NewAccountingPeriod { name, run, quote }.build()?)
 }
 
@@ -209,8 +209,8 @@ pub fn request_signoff_action(
     if p.state != PeriodState::Open {
         return Err(blocked());
     }
-    d.rely_on(p.run)?;
-    d.rely_on_valid(p.quote)?;
+    d.read_answer(p.run)?;
+    d.read_field(p.quote, DealerQuote::EXPIRES_AT)?;
     Ok(d.request_answer::<RiskSignoff>(period)?.row())
 }
 
@@ -232,8 +232,8 @@ pub fn record_risk_signoff(
     if p.state != PeriodState::Open {
         return Err(blocked());
     }
-    d.rely_on(p.run)?;
-    d.rely_on_valid(p.quote)?;
+    d.read_answer(p.run)?;
+    d.read_field(p.quote, DealerQuote::EXPIRES_AT)?;
     d.answer(signoff, true)
 }
 
@@ -302,11 +302,11 @@ pub fn close_accounting_period(
     let p = d.get_row(period)?.ok_or_else(blocked)?;
     if p.state != PeriodState::Open
         || d.read_field(signoff, RiskSignoff::PERIOD)? != Some(period)
-        || !d.rely_on(signoff)?
+        || !d.read_answer(signoff)?
     {
         return Err(blocked());
     }
-    d.rely_on(p.run)?;
+    d.read_answer(p.run)?;
     let scenario = d.read_field(p.run, VarRun::SCENARIO)?.ok_or_else(blocked)?;
     let book = d
         .read_field(scenario, Scenario::BOOK)?
@@ -315,7 +315,7 @@ pub fn close_accounting_period(
     if d.read_field(p.quote, DealerQuote::DESK)? != Some(desk) {
         return Err(blocked());
     }
-    d.rely_on_valid(p.quote)?;
+    d.read_field(p.quote, DealerQuote::EXPIRES_AT)?;
     d.require_unbroken::<PeriodCloseReferences, _>(desk)?;
     d.set(period, AccountingPeriod::STATE, PeriodState::Closed)
 }

@@ -102,18 +102,22 @@ impl<'a, P: ProgramScope, A> Draft<'a, P, A> {
         A: Composes<B>,
     {
         let decl = B::ACTION;
-        if !worth_query_runtime::admit_subaction(
+        let actor = self.inner.view.audience().principal();
+        let subject: EntityId = input.subject(actor).into();
+        let bits = |id: EntityId| u128::from_le_bytes(id.to_le_bytes());
+        let Some(bound) = worth_query_runtime::admit_subaction(
             decl.approval_rule().is_some(),
             decl.fresh_auth_policy().is_some(),
-        ) {
+            self.inner.tx.frame_subject().map(bits),
+            bits(subject),
+        ) else {
             return Err(Error::unsupported(
                 decl.name(),
                 "actions with quorum or fresh_auth cannot be composed as subactions",
             )
             .into());
-        }
-        let actor = self.inner.view.audience().principal();
-        let subject: EntityId = input.subject(actor).into();
+        };
+        let subject = EntityId::from_le_bytes(bound.to_le_bytes());
         if let Some(ability) = decl.required_ability() {
             let permitted = self
                 .inner
@@ -137,19 +141,21 @@ impl<'a, P: ProgramScope, A> Draft<'a, P, A> {
             .into());
         }
         let resources = self.resources.clone();
-        let mut sub = Draft {
-            inner: DraftCore {
-                tx: self.inner.tx,
-                core: self.inner.core,
-                view: self.inner.view,
-                scope: ScopeKey::DEFAULT,
-                log: self.inner.log,
-                active_action: Some(decl.name()),
-            },
-            resources: resources.clone(),
-            program: PhantomData,
-        };
-        let result = B::apply(&mut sub, input, &resources);
+        let result = self.inner.tx.in_subaction(subject, |tx| {
+            let mut sub = Draft {
+                inner: DraftCore {
+                    tx,
+                    core: self.inner.core,
+                    view: self.inner.view,
+                    scope: ScopeKey::DEFAULT,
+                    log: self.inner.log,
+                    active_action: Some(decl.name()),
+                },
+                resources: resources.clone(),
+                program: PhantomData,
+            };
+            B::apply(&mut sub, input, &resources)
+        });
         if result.is_err() {
             self.inner.log.poisoned = true;
         }

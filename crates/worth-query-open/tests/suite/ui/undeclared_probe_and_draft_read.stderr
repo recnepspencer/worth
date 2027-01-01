@@ -17,8 +17,8 @@ note: method defined here
 error[E0271]: type mismatch resolving `<Other as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
   --> tests/suite/ui/undeclared_probe_and_draft_read.rs:70:15
    |
-70 |     let _ = d.rely_on(reading)?;
-   |               ^^^^^^^ type mismatch resolving `<Other as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
+70 |     let _ = d.read_answer(reading)?;
+   |               ^^^^^^^^^^^ type mismatch resolving `<Other as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
    |
 note: expected this to be `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
   --> tests/suite/ui/undeclared_probe_and_draft_read.rs:31:10
@@ -31,10 +31,10 @@ note: expected this to be `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
    = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Other as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:70:23
+  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:70:27
    |
-70 |     let _ = d.rely_on(reading)?;
-   |               ------- ^^^^^^^ type mismatch resolving `<Other as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
+70 |     let _ = d.read_answer(reading)?;
+   |               ----------- ^^^^^^^ type mismatch resolving `<Other as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
    |               |
    |               required by a bound introduced by this call
    |
@@ -46,18 +46,18 @@ note: expected this to be `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
    = note: expected struct `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
                 found enum `worth_query_decl::lowering::Authored`
    = note: required for `Other` to implement `WorthAnswer`
-note: required by a bound in `worth_query_host::write::answer::<impl Draft<'_, P, W>>::rely_on`
+note: required by a bound in `worth_query_host::write::answer::<impl Draft<'_, P, W>>::read_answer`
   --> $WORKSPACE/crates/worth-query-host/src/write/answer.rs
    |
-   |     pub fn rely_on<A: WorthAnswer>(&mut self, row: EntityRef<A>) -> Result<A::Value, Error>
-   |                       ^^^^^^^^^^^ required by this bound in `worth_query_host::write::answer::<impl Draft<'_, P, W>>::rely_on`
+   |     pub fn read_answer<A: WorthAnswer>(&mut self, row: EntityRef<A>) -> Result<A::Value, Error>
+   |                           ^^^^^^^^^^^ required by this bound in `worth_query_host::write::answer::<impl Draft<'_, P, W>>::read_answer`
    = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Other as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
   --> tests/suite/ui/undeclared_probe_and_draft_read.rs:70:13
    |
-70 |     let _ = d.rely_on(reading)?;
-   |             ^^^^^^^^^^^^^^^^^^ type mismatch resolving `<Other as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
+70 |     let _ = d.read_answer(reading)?;
+   |             ^^^^^^^^^^^^^^^^^^^^^^ type mismatch resolving `<Other as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
    |
 note: expected this to be `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
   --> tests/suite/ui/undeclared_probe_and_draft_read.rs:31:10
@@ -70,10 +70,10 @@ note: expected this to be `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
    = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:70:23
+  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:70:27
    |
-70 |     let _ = d.rely_on(reading)?;
-   |               ------- ^^^^^^^ expected `EntityRef<Other>`, found `EntityRef<Reading>`
+70 |     let _ = d.read_answer(reading)?;
+   |               ----------- ^^^^^^^ expected `EntityRef<Other>`, found `EntityRef<Reading>`
    |               |
    |               arguments to this method are incorrect
    |
@@ -82,24 +82,34 @@ error[E0308]: mismatched types
 note: method defined here
   --> $WORKSPACE/crates/worth-query-host/src/write/answer.rs
    |
-   |     pub fn rely_on<A: WorthAnswer>(&mut self, row: EntityRef<A>) -> Result<A::Value, Error>
-   |            ^^^^^^^
+   |     pub fn read_answer<A: WorthAnswer>(&mut self, row: EntityRef<A>) -> Result<A::Value, Error>
+   |            ^^^^^^^^^^^
 
-error[E0308]: mismatched types
-  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:71:29
+error[E0308]: arguments to this method are incorrect
+  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:71:15
    |
-71 |     let _ = d.rely_on_valid(item)?;
-   |               ------------- ^^^^ expected `EntityRef<Other>`, found `EntityRef<Item>`
-   |               |
-   |               arguments to this method are incorrect
+71 |     let _ = d.read_field(item, Item::UNTIL)?;
+   |               ^^^^^^^^^^
    |
+note: expected `EntityRef<Other>`, found `EntityRef<Item>`
+  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:71:26
+   |
+71 |     let _ = d.read_field(item, Item::UNTIL)?;
+   |                          ^^^^
    = note: expected struct `EntityRef<Other>`
               found struct `EntityRef<Item>`
-note: method defined here
-  --> $WORKSPACE/crates/worth-query-host/src/write/leases.rs
+note: expected `FieldRef<Other, _, _>`, found `FieldRef<Item, Option<Timestamp>, 1>`
+  --> tests/suite/ui/undeclared_probe_and_draft_read.rs:71:32
    |
-   |     pub fn rely_on_valid<E: WorthEntity>(&mut self, row: EntityRef<E>) -> Result<(), Error>
-   |            ^^^^^^^^^^^^^
+71 |     let _ = d.read_field(item, Item::UNTIL)?;
+   |                                ^^^^^^^^^^^
+   = note: expected struct `FieldRef<Other, _, _>`
+              found struct `FieldRef<Item, Option<worth_query_decl::Timestamp>, 1>`
+note: method defined here
+  --> $WORKSPACE/crates/worth-query-host/src/write/reads.rs
+   |
+   |     pub fn read_field<E: WorthEntity, T: FieldType, const I: u16>(
+   |            ^^^^^^^^^^
 
 error[E0277]: action `Touch` does not declare that it reads `Item`
   --> tests/suite/ui/undeclared_probe_and_draft_read.rs:72:23

@@ -29,6 +29,7 @@ pub struct LeasedJob<J: WorthJob> {
     pub question: QuestionOf<J::Answer>,
     /// One handle for each blob the question holds, in its encoding order.
     pub blobs: Vec<crate::JobInput>,
+    pub(crate) delivery: ([u8; 32], u64, u64, u64),
 }
 
 impl<P: JobProgram> JobHost<P> {
@@ -117,7 +118,8 @@ fn dispatch<P: JobProgram, J: WorthJob>(
         Ok(expires_at) => expires_at,
         Err(outcome) => return inner.retire_staged::<J>(job, |_| true).map(|()| outcome),
     };
-    let agent = inner.run(job)?.authority()?.agent();
+    let run = inner.run(job)?;
+    let agent = run.authority()?.agent();
     let lease = LeaseTerms {
         home: inner.home.home_id(),
         epoch: OpsHome::new(&inner.home).recovery_epoch(),
@@ -133,6 +135,7 @@ fn dispatch<P: JobProgram, J: WorthJob>(
     }
     .sign(&inner.signer)?;
     deliver(LeasedJob {
+        delivery: (job.to_bytes(), send.origin().get(), generation, run.lease),
         lease,
         question: message.question()?,
         blobs: (0..u64::try_from(inputs.len()).map_err(|_| Error::Corrupt)?)

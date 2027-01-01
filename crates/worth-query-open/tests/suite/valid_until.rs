@@ -1,5 +1,5 @@
-//! Deadlines are disclosed evidence. Only explicit reliance and the
-//! unconditional gate make their expiry a reason to refuse publication.
+//! Deadlines are disclosed evidence. Reading the field in an action
+//! binds publication. Displays wake on the earliest disclosed future bound.
 use super::fixture::datums::{inspecting, Datum, Face, Faces, Geometry, Model, NewDatum, Resolve};
 use super::fixture::{
     answered, clock, config_at, entrant, principal, rights_on, OWNER, SCOPE, VIEWER,
@@ -129,7 +129,7 @@ pub fn edit(
                 panic_if_entered,
             } => {
                 // A part's reliance must still fence writes through the outer draft.
-                d.part::<Quotes>().rely_on_valid(row)?;
+                d.part::<Quotes>().read_field(row, Quote::UNTIL)?;
                 if panic_if_entered {
                     panic!("expired draft");
                 }
@@ -140,7 +140,7 @@ pub fn edit(
                 d.set(row, Quote::PRICE, price + 1)?;
             }
             OrdersOp::RelyAndSetPrice { row, price } => {
-                d.rely_on_valid(row)?;
+                d.read_field(row, Quote::UNTIL)?;
                 d.set(row, Quote::PRICE, price)?;
             }
             OrdersOp::SeedReferenceAndTerm => {
@@ -155,7 +155,9 @@ pub fn edit(
             }
             OrdersOp::DeleteFace { face } => d.delete(face)?,
             OrdersOp::SetFaceArea { face, area } => d.set(face, Face::AREA, area)?,
-            OrdersOp::RelyOnTerm { term } => d.rely_on_valid(term)?,
+            OrdersOp::RelyOnTerm { term } => {
+                d.read_field(term, Term::UNTIL)?;
+            }
             OrdersOp::SetQuotePrice { row, price } => d.set(row, Quote::PRICE, price)?,
             OrdersOp::SetTermUntil { term, until } => d.set(term, Term::UNTIL, until)?,
             OrdersOp::CheckOlderRelyNewerSetOlder {
@@ -165,7 +167,7 @@ pub fn edit(
                 new_price,
             } => {
                 assert_eq!(d.get_row(older)?.unwrap().until, Some(expected_older_until));
-                d.rely_on_valid(newer)?;
+                d.read_field(newer, Quote::UNTIL)?;
                 d.set(older, Quote::PRICE, new_price)?;
             }
             OrdersOp::InsertWaiver { revision, until } => {
@@ -177,7 +179,7 @@ pub fn edit(
                 second,
             } => {
                 assert_eq!(d.get_row(first)?.unwrap().until, expected_first_until);
-                d.rely_on_valid(second)?;
+                d.read_field(second, Waiver::UNTIL)?;
                 out.quotes.push(d.insert(Quote {
                     price: 1,
                     until: None,
