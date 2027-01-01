@@ -39,10 +39,10 @@ pub use crate::handles::{Approves, RelationId};
 pub use crate::invariant::{
     BranchGateDecl, BranchPolicyDecl, ChangedKey, ChangedRow, CheckReads, Delta, EdgeDirection,
     Follow, FollowDecl, FollowHop, Follows, GateReads, InvariantScope, LinkChange, LinkDelta,
-    LoweredGate, PolicyGate, Prior, Projected, ProjectedRow, Row, RowsAreReadInCheck, RuleBinding,
-    RuleChanges, RuleCheck, RuleDecl, RuleInput, StoredRow, Watch, WorthBoundChangeRule,
-    WorthBoundInvariant, WorthBranchPolicy, WorthGate, WorthInvariant, WorthReferenceGate,
-    WorthRule, MAX_FOLLOW_HOPS,
+    LoweredGate, PolicyGate, Prior, Projected, ProjectedRow, ReferenceScope, Row,
+    RowsAreReadInCheck, RuleBinding, RuleChanges, RuleCheck, RuleDecl, RuleInput, StoredRow, Watch,
+    WorthBoundChangeRule, WorthBoundInvariant, WorthBranchPolicy, WorthGate, WorthInvariant,
+    WorthReferenceGate, WorthRule, MAX_FOLLOW_HOPS,
 };
 pub use crate::key::{KeyPart, WorthKey};
 pub use crate::names::name_digest;

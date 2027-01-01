@@ -131,21 +131,27 @@ impl<E: EmittedEntity> NamePlan<E> {
         keeper: <E as EmittedEntity>::Key,
         absorbed: &[<E as EmittedEntity>::Key],
     ) -> Self {
-        let keys = distinct(
-            std::iter::once(&keeper)
-                .chain(absorbed)
-                .map(WorthKey::encode_key),
-            1,
-        );
-        let keeper = keeper.encode_key();
-        Self::plan(None, move |reads, key| {
-            let (keeper, mut keys) = (keeper.map_err(codec)?, keys?);
-            keys.remove(&keeper);
+        Self::keeping(keeper, absorbed)
+            .unwrap_or_else(|stop| Self::plan(None, move |_, _| Err(stop)))
+    }
+
+    // Slot declarations report bad donors immediately. Manual plans carry
+    // the same refusal to application because construction is infallible.
+    fn keeping(
+        keeper: <E as EmittedEntity>::Key,
+        absorbed: &[<E as EmittedEntity>::Key],
+    ) -> Engine<Self> {
+        let keeper = keeper.encode_key().map_err(codec)?;
+        let keys = distinct(absorbed.iter().map(WorthKey::encode_key), 0)?;
+        if keys.contains(&keeper) {
+            return Err(ProducerDefect::InvalidEmission.into());
+        }
+        Ok(Self::plan(None, move |reads, key| {
             if keys.is_empty() && keeper == key {
                 return Err(ProducerDefect::InvalidEmission.into());
             }
             reads.emit_merge_keeping(E::ENTITY.table(), key, keeper, keys)
-        })
+        }))
     }
 }
 

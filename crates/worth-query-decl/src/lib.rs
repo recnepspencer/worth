@@ -129,7 +129,7 @@ pub use worth_id::ScopeKey;
 // --- Outcomes, rules, traits & error (14; 13 unique names + WorthBinaryValue trait) ---
 pub use decl::{WorthEmptyAction, WorthExtractor};
 pub use error::Error;
-pub use invariant::{FollowPath, Landing, RefMove, Scope, ScopeRows, Violation};
+pub use invariant::{AllFollows, FollowPath, Landing, RefMove, Scope, ScopeRows, Violation};
 pub use reduction::ReductionLeaf;
 pub use verdict::Verdict;
 pub use worth_expr::ExpressionProfile;

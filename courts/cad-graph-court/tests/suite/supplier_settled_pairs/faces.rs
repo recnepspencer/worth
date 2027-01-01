@@ -3,7 +3,8 @@
 use super::*;
 use sha2::{Digest, Sha256};
 use worth::open::HomeBuilder;
-use worth::ops::ReadHeadOpsExt;
+use worth::ops::{OpsReadExt, ReadHeadOpsExt};
+
 
 #[derive(Clone, Copy, WorthBinaryValue)]
 #[worth(name = "drawing.shape")]
@@ -267,7 +268,7 @@ fn viewport(pin: &impl ReadSource<Drawing>) -> Vec<u8> {
 fn split_undo_and_merge_preserve_the_selected_face_and_preview_digest() {
     let home = drawing();
     let (_, user) = grant_user(&home, "designer", ADMIN_RIGHTS, &ALL_SUPPLIERS);
-    let (part, _) = user
+    let (part, other) = user
         .act(Seed {
             private_length: 2,
             private_cost: 10,
@@ -319,6 +320,11 @@ fn split_undo_and_merge_preserve_the_selected_face_and_preview_digest() {
         split.broken(Dimension::FACE, part).unwrap(),
         vec![dimension]
     );
+    // No explicit branch policy in this program. Assembly still installs
+    // the whole set of obligations, partitioned by the exact owner.
+    let breaks = |owner| split.broken_references::<AllFollows, _>(owner).unwrap();
+    assert_eq!(breaks(part)[0].row, dimension.id());
+    assert!(breaks(other).is_empty());
     let children = faces(&split, part);
     assert_eq!(children.len(), 2);
     let mut expected = children.clone();

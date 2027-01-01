@@ -10,6 +10,7 @@ mod cutoff_vectors;
 mod faces;
 mod four_suppliers;
 mod lifecycle;
+mod release;
 mod split_lineage;
 
 use std::sync::{Arc, Mutex};

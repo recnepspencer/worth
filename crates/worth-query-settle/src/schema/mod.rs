@@ -149,7 +149,7 @@ impl Lowered {
             rules,
             abilities: _,
             branches: _,
-            policies,
+            policies: _,
         } = *program.parts();
         let mut layouts: BTreeMap<TableId, EntityLayout> = BTreeMap::new();
         let mut homes = BTreeMap::new();
@@ -250,7 +250,7 @@ impl Lowered {
             builder =
                 builder.invariant(rule::lower_rule(rule, program, &layouts, lookups.clone())?);
         }
-        for declared in policies {
+        for declared in program.parts().installed_policies() {
             builder =
                 builder.branch_policy(policy::lower_policy(declared, program, &layouts, &lookups)?);
         }

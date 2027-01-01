@@ -73,7 +73,28 @@ impl Violation {
 // v2-guard: law-trait
 pub trait WorthReferenceGate: 'static {
     const NAME: &'static str;
-    const FIELD: Option<(&'static str, u16)> = None;
+    const SCOPE: ReferenceScope = ReferenceScope::Named;
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReferenceScope {
+    Named,
+    Field(&'static str, u16),
+    AllFollows,
+}
+
+/// The union of every generated `#[worth(follows)]` field gate in the
+/// assembled program. List it in `#[worth(..., gates(AllFollows))]`
+/// to protect every destination of a branch, including fast-forwards.
+pub struct AllFollows;
+
+impl WorthReferenceGate for AllFollows {
+    const NAME: &'static str = "worth.all_follows";
+    const SCOPE: ReferenceScope = ReferenceScope::AllFollows;
+}
+
+impl PolicyGate for AllFollows {
+    const GATE: BranchGateDecl = BranchGateDecl::reference::<Self>();
 }
 
 /// Generated only for a field declared with `#[worth(follows)]`.
@@ -87,7 +108,7 @@ impl<R: Follows<I>, E: crate::pending::EmittedEntity, I: crate::row::FieldMarker
     WorthReferenceGate for crate::row::FieldRef<R, crate::FollowRef<E>, I>
 {
     const NAME: &'static str = R::GATE;
-    const FIELD: Option<(&'static str, u16)> = Some((R::ROW_NAME, I::POSITION));
+    const SCOPE: ReferenceScope = ReferenceScope::Field(R::ROW_NAME, I::POSITION);
 }
 
 /// Any gate (row gate or reference gate) that can be listed in `#[derive(WorthPolicy)]`.
@@ -156,7 +177,7 @@ pub struct BranchGateDecl {
     /// The exact declaration of the entity the gate decides, which the
     /// program must declare identically.
     rule: Option<(EntityDecl, Prepare, Decide)>,
-    pub(crate) reference_field: Option<(&'static str, u16)>,
+    pub(crate) reference: ReferenceScope,
     follows: fn() -> Vec<FollowDecl>,
     reasons: &'static [&'static str],
     bypass: Option<AbilityId>,
@@ -175,7 +196,7 @@ impl BranchGateDecl {
             follows: Vec::new,
             reasons: &["expired"],
             bypass: None,
-            reference_field: None,
+            reference: ReferenceScope::Named,
         }
     }
 
@@ -190,7 +211,7 @@ impl BranchGateDecl {
             follows: || super::rule::follows(G::FOLLOWS),
             reasons: G::REASONS,
             bypass: None,
-            reference_field: None,
+            reference: ReferenceScope::Named,
         }
     }
     pub const fn reference<G: WorthReferenceGate>() -> Self {
@@ -200,7 +221,7 @@ impl BranchGateDecl {
             follows: Vec::new,
             reasons: &["broken_reference"],
             bypass: None,
-            reference_field: G::FIELD,
+            reference: G::SCOPE,
         }
     }
     /// Gate `name` holds when every row of `E` in the scope `scope` chooses
@@ -224,7 +245,7 @@ impl BranchGateDecl {
             follows: Vec::new,
             reasons: &[],
             bypass: None,
-            reference_field: None,
+            reference: ReferenceScope::Named,
         }
     }
     /// A movement this gate refuses lands anyway for a principal holding the domain ability in

@@ -1,6 +1,6 @@
 //! Reference posture is checked for every persisted field, including edge payloads.
 use super::assemble::Catalog;
-use crate::{decl::RowScope, row::Posture, Error};
+use crate::{decl::RowScope, invariant::ReferenceScope, row::Posture, Error};
 use std::collections::BTreeSet;
 use worth_value::GraphLaw;
 use worth_value::References;
@@ -47,10 +47,12 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                         .policies
                         .iter()
                         .flat_map(|p| p.gates())
-                        .filter(|g| g.subject().is_none());
+                        .filter(|g| {
+                            g.subject().is_none() && g.reference != ReferenceScope::AllFollows
+                        });
                     match policy {
                         crate::row::OnBroken::Ask
-                            if !gates.any(|g| g.reference_field.is_none()) =>
+                            if !gates.any(|g| g.reference == ReferenceScope::Named) =>
                         {
                             return Err(invalid("on_broken = ask requires a reference gate"))
                         }
