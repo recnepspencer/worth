@@ -14,7 +14,7 @@ fold (`Fold::set`) and the page, and delivers a frame comparing
 disclosures (`delta::frame`, `shared::changed_fields`); a moved posture
 rebuilds.
 
-The model is one entity of `width` fields, each stored as an optional
+The fixed page model is one entity of `width` fields, each stored as an optional
 integer and disclosed as absent, withheld or a value; an audience is the
 fields withheld from it. A query admits rows whose filter field discloses
 a positive value, orders by one field and shows the fields it reads; a
@@ -23,6 +23,21 @@ grouped view folds one field's value per disclosed key.
 
 /- Assumptions & Code-Path Map
 System guarantees:
+  G7 Dynamic.dynamic_footprint_no_missed_change covers arbitrary sequences
+     of disclosed row writes and edge links/unlinks across a watch handoff.
+     Watch::deliver (crates/worth-query-host/src/live/watch.rs) installs
+     WatchFootprint::union via LiveCursor::narrow, checks the full BranchHead,
+     then retires old routes. Subscription::narrow serializes route replacement
+     with Home::notify_live. Environment assumptions are complete recorded
+     reads, a fresh position for each branch movement and disclosure at the
+     Home release fence. Each occurrence is classified by the registry lock
+     and validation read. The overlap preserves old wake debt even if the
+     candidate is abandoned. Mutants drop old postings, edge matching or
+     head validation. Dynamic.dynamic_vector_conforms is replayed by
+     crates/worth-query-open/tests/suite/recorded_watch.rs::edge_only_links_and_unlinks_wake_only_the_recorded_endpoint
+     crates/worth-query-open/tests/suite/recorded_watch.rs::a_write_to_the_new_target_before_installation_forces_a_fresh_read
+     Deadline scheduling, authority and value equality are outside this
+     handoff theorem.
   G1 Wake necessity and footprint soundness: `unjudged_commit_never_wakes`,
      `unwoken_commit_leaves_page`, `page_change_wakes`,
      `unwoken_commit_leaves_groups`, `posture_move_wakes`.
@@ -2651,5 +2666,83 @@ def bandVector : List Nat := [3, 2, 3, 1, 2, 3, 0, 1, 3, 5, 0]
 theorem band_vector_conforms : bandTrace ⟨2, {}⟩ 1 bandScript = bandVector := by decide
 
 end Delivery
+
+
+/- A commit is projected to each disclosed logical mutation separately.
+   Link and unlink publish the same outgoing key. The generation identifies
+   a branch position even when undo restores the same commit id. -/
+namespace Dynamic
+
+inductive Key where
+  | row (entity aspect : Nat)
+  | edge (relation owner : Nat) (incoming : Bool)
+  | relation (kind : Nat)
+  deriving DecidableEq
+
+inductive Change where
+  | write (entity aspect : Nat)
+  | link (kind src dst : Nat)
+  | unlink (kind src dst : Nat)
+
+def keys : Change → List Key
+  | .write e a => [.row e a]
+  | .link r s t | .unlink r s t => [.relation r, .edge r s false, .edge r t true]
+
+def matchesKey (fp : List Key) (c : Change) : Bool :=
+  (keys c).any fun k => fp.contains k
+
+def install (old next : List Key) : List Key := old ++ next
+
+def retry (sample head : Nat) : Bool := sample != head
+
+/-- `gap` commits landed after evaluation but before installation. `during`
+landed under the registry union. Validation is a position read after install.
+Delivery debt for the old answer must survive even an abandoned handoff. -/
+structure Swap where
+  sample : Nat
+  gap : List Change
+  during : List Change
+  after : List Change
+
+def Swap.head (s : Swap) : Nat := s.sample + s.gap.length + s.during.length
+
+def caught (old next : List Key) (s : Swap) (c : Change) : Prop :=
+  (c ∈ s.gap → retry s.sample s.head = true ∨ matchesKey old c = true) ∧
+  (c ∈ s.during → matchesKey (install old next) c = true) ∧
+  (c ∈ s.after → (∃ k ∈ keys c, k ∈ next) → matchesKey next c = true)
+
+private theorem routes (fp : List Key) (c : Change) (h : ∃ k ∈ keys c, k ∈ fp) :
+    matchesKey fp c = true := by
+  simpa [matchesKey, List.any_eq_true] using h
+
+theorem dynamic_footprint_no_missed_change (old next : List Key) (s : Swap) (c : Change)
+    (relevant : ∃ k ∈ keys c, k ∈ old ∨ k ∈ next) : caught old next s c := by
+  refine ⟨?_, ?_, fun _ h => routes next c h⟩
+  · intro landed
+    have positive := List.length_pos_of_mem landed
+    left
+    simp only [retry, bne_iff_ne, Swap.head]
+    omega
+  · intro _
+    apply routes
+    simpa [install] using relevant
+
+-- Observe links, unlinks, an unrelated source, the reverse endpoint, the
+-- switch gap and the retired and newly installed dependencies.
+def dynamicTrace : List Nat :=
+  let a := Key.row 1 0
+  let b := Key.row 2 0
+  let out := Key.edge 3 1 false
+  let raced : Swap := ⟨4, [.write 2 0], [], []⟩
+  [matchesKey [out] (.link 3 1 2), matchesKey [out] (.unlink 3 1 2),
+   matchesKey [out] (.link 3 2 1), matchesKey [.edge 3 2 true] (.link 3 1 2),
+   retry raced.sample raced.head, matchesKey (install [a] [b]) (.write 1 0),
+   matchesKey [b] (.write 1 0), matchesKey [b] (.write 2 0)].map Bool.toNat
+
+def dynamicVector : List Nat := [1, 1, 0, 1, 1, 1, 0, 1]
+
+theorem dynamic_vector_conforms : dynamicTrace = dynamicVector := by decide
+
+end Dynamic
 
 end LiveFootprint

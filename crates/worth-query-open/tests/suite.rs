@@ -178,6 +178,7 @@ mod suite {
     mod ranked_ties;
     mod readiness_disclosure;
     mod record_expiry;
+    mod recorded_watch;
     mod records_and_home_rows;
     mod refusal_audience;
     mod refusal_kinds;

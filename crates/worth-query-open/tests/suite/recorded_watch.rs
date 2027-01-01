@@ -1,0 +1,167 @@
+//! Real publication interleavings for the dynamic Lean footprint vector.
+use super::fixture::{entrant, SCOPE};
+use super::live_footprints::{insert, set, world, Account, World};
+use super::ordered_demands::program::{apply, assembly, f, workers, AssemblyOp, Contact};
+use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+use std::sync::Arc;
+use worth_query_host::{grant_named, GrantTarget, Live, SnapshotRead};
+
+fn counter() -> (Arc<AtomicU64>, impl Fn() + Send + Sync + 'static) {
+    let calls = Arc::new(AtomicU64::new(0));
+    let shared = calls.clone();
+    (calls, move || {
+        shared.fetch_add(1, SeqCst);
+    })
+}
+
+#[test]
+fn edge_only_links_and_unlinks_wake_only_the_recorded_endpoint() {
+    let (_, s) = assembly(workers(0));
+    let solid = |x| AssemblyOp::InsertSolid {
+        scope: None,
+        x: f(x),
+        height: 2,
+    };
+    let rows = apply(&s, vec![solid(1.), solid(2.)]);
+    let (a, b) = (rows[0], rows[1]);
+    let (out, wake) = counter();
+    let mut outgoing = s
+        .watch(move |r, _| r.neighbor_ids::<Contact>(a, 8), wake)
+        .unwrap();
+    let (incoming, wake) = counter();
+    let mut reverse = s
+        .watch(move |r, _| r.neighbor_ids_in::<Contact>(b, 8), wake)
+        .unwrap();
+    assert_eq!(outgoing.poll().unwrap(), Live::Value(vec![]));
+    assert_eq!(reverse.poll().unwrap(), Live::Value(vec![]));
+    apply(&s, vec![AssemblyOp::RelateContact { from: a, to: b }]);
+    let linked = out.load(SeqCst);
+    let back = incoming.load(SeqCst);
+    assert_eq!(outgoing.poll().unwrap(), Live::Value(vec![b]));
+    assert_eq!(reverse.poll().unwrap(), Live::Value(vec![a]));
+    apply(&s, vec![AssemblyOp::UnrelateContact { from: a, to: b }]);
+    let removed = out.load(SeqCst) - linked;
+    assert_eq!(outgoing.poll().unwrap(), Live::Value(vec![]));
+    assert_eq!(reverse.poll().unwrap(), Live::Value(vec![]));
+    apply(&s, vec![AssemblyOp::RelateContact { from: b, to: a }]);
+    assert_eq!(outgoing.poll().unwrap(), Live::Pending(None));
+    assert_eq!(reverse.poll().unwrap(), Live::Pending(None));
+    assert_eq!(
+        [linked, removed, out.load(SeqCst) - linked - removed, back],
+        vector()[..4]
+    );
+}
+
+fn vector() -> Vec<u64> {
+    let model = include_str!("../../../../proofs/lean/live_footprint/LiveFootprint.lean");
+    model
+        .split_once("def dynamicVector : List Nat := [")
+        .unwrap()
+        .1
+        .split_once(']')
+        .unwrap()
+        .0
+        .split(',')
+        .map(|s| s.trim().parse().unwrap())
+        .collect()
+}
+
+#[test]
+fn a_write_to_the_new_target_before_installation_forces_a_fresh_read() {
+    let World { editor, viewer, .. } = world();
+    let choose = insert(&editor, "selector", 1);
+    let a = insert(&editor, "A", 10);
+    let b = insert(&editor, "B", 20);
+    let (wakes, wake) = counter();
+    let mut watch = viewer
+        .watch(
+            move |r, _| {
+                let target = if r.field(choose, Account::RANK)?.present() == Some(1) {
+                    a
+                } else {
+                    b
+                };
+                Ok(r.field(target, Account::RANK)?.present())
+            },
+            wake,
+        )
+        .unwrap();
+    assert_eq!(watch.poll().unwrap(), Live::Value(Some(10)));
+    set(&editor, choose, Account::RANK, 2);
+    let candidate = watch.frames().unwrap();
+    let before = wakes.load(SeqCst);
+    std::thread::scope(|s| {
+        s.spawn(|| set(&editor, b, Account::RANK, 21));
+    });
+    assert_eq!(wakes.load(SeqCst), before, "B is outside the old footprint");
+    let raced = candidate.accept().unwrap();
+    assert_eq!(raced, Live::Value(Some(21)));
+    let prior = wakes.load(SeqCst);
+    set(&editor, a, Account::RANK, 11);
+    let retired = wakes.load(SeqCst) - prior;
+    set(&editor, b, Account::RANK, 22);
+    let installed = wakes.load(SeqCst) - prior - retired;
+    assert_eq!(watch.poll().unwrap(), Live::Value(Some(22)));
+    // Leave the renderer holding a new candidate. The old target still
+    // owes a wake until the handoff has been validated.
+    set(&editor, choose, Account::RANK, 1);
+    let offered = watch.frames().unwrap();
+    let prior = wakes.load(SeqCst);
+    set(&editor, b, Account::RANK, 23);
+    let held = wakes.load(SeqCst) - prior;
+    assert_eq!(offered.accept().unwrap(), Live::Value(Some(11)));
+    assert_eq!(
+        [
+            u64::from(raced == Live::Value(Some(21))),
+            held,
+            retired,
+            installed
+        ],
+        vector()[4..]
+    );
+}
+
+#[test]
+fn hidden_edits_are_silent_and_revocation_discards_an_evaluated_answer() {
+    let twin = |write| {
+        let World {
+            home,
+            editor,
+            viewer,
+            ..
+        } = world();
+        let row = insert(&editor, "private", 4);
+        let hidden = home.session(entrant(&home, "supplier")).unwrap();
+        let (calls, wake) = counter();
+        let mut supplier = hidden
+            .watch(move |r, _| Ok(r.field(row, Account::RANK)?.present()), wake)
+            .unwrap();
+        assert_eq!(supplier.poll().unwrap(), Live::Value(None));
+        if write {
+            set(&editor, row, Account::RANK, 99);
+        }
+        let quiet = supplier.poll().unwrap();
+        let mut reader = viewer
+            .watch(
+                move |r, _| Ok(r.field(row, Account::RANK)?.present()),
+                || {},
+            )
+            .unwrap();
+        let candidate = reader.frames().unwrap();
+        if write {
+            set(&editor, row, Account::RANK, 100);
+        }
+        home.govern(|tx| tx.revoke(GrantTarget::Scope(SCOPE), grant_named(b"viewer")))
+            .unwrap();
+        let mut bytes = Vec::new();
+        let released = candidate.accept().unwrap();
+        if let Live::Value(Some(value)) = released {
+            bytes.extend(value.to_le_bytes());
+        }
+        assert_eq!(released, Live::Withdrawn);
+        (calls.load(SeqCst), quiet, bytes)
+    };
+    let baseline = twin(false);
+    assert_eq!(baseline, (0, Live::Pending(None), vec![]));
+    assert_eq!(twin(true), baseline);
+}

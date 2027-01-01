@@ -641,3 +641,32 @@ fn rollback() -> bool {
 
 mod deadlines;
 mod selection;
+
+#[test]
+fn recorded_watch_resamples_at_equality_and_tracks_a_changed_deadline() {
+    use worth_query_host::Live;
+    let (time, _home, s) = world();
+    let row = quote(&s, 1, Some(at(4)));
+    let mut watch = s
+        .watch(
+            move |r, now| Ok(r.row(row)?.until.is_some_and(|until| now >= until)),
+            || {},
+        )
+        .unwrap();
+    assert_eq!(watch.poll().unwrap(), Live::Value(false));
+    assert_eq!(watch.next_wake().unwrap(), Some(at(4)));
+    time.advance(Duration::from_micros(3)).unwrap();
+    assert_eq!(watch.poll().unwrap(), Live::Pending(Some(at(4))));
+    time.advance(Duration::from_micros(1)).unwrap();
+    assert_eq!(watch.poll().unwrap(), Live::Value(true));
+    assert_eq!(watch.poll().unwrap(), Live::Pending(None));
+    s.act(Run::fresh(SetQuoteUntil {
+        row,
+        value: Some(at(6)),
+    }))
+    .unwrap();
+    assert_eq!(watch.poll().unwrap(), Live::Value(false));
+    assert_eq!(watch.next_wake().unwrap(), Some(at(6)));
+    time.advance(Duration::from_micros(2)).unwrap();
+    assert_eq!(watch.poll().unwrap(), Live::Value(true));
+}
