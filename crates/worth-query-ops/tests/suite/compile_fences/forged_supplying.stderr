@@ -1,54 +1,36 @@
 error[E0616]: field `row` of struct `Supplying` is private
- --> tests/suite/compile_fences/forged_supplying.rs:6:19
+ --> tests/suite/compile_fences/forged_supplying.rs:5:19
   |
-6 |     let _ = &open.row;
+5 |     let _ = &open.row;
   |                   ^^^ private field
   |
 help: a method `row` also exists, call it with parentheses
   |
-6 |     let _ = &open.row();
+5 |     let _ = &open.row();
   |                      ++
 
 error[E0616]: field `asking` of struct `Supplying` is private
- --> tests/suite/compile_fences/forged_supplying.rs:7:23
+ --> tests/suite/compile_fences/forged_supplying.rs:6:23
   |
-7 |     let _ = &mut open.asking;
+6 |     let _ = &mut open.asking;
   |                       ^^^^^^ private field
 
 error[E0616]: field `parts` of struct `Supplying` is private
- --> tests/suite/compile_fences/forged_supplying.rs:8:10
+ --> tests/suite/compile_fences/forged_supplying.rs:7:10
   |
-8 |     open.parts.clear();
+7 |     open.parts.clear();
   |          ^^^^^ private field
 
 error[E0616]: field `work` of struct `Supplying` is private
- --> tests/suite/compile_fences/forged_supplying.rs:9:19
+ --> tests/suite/compile_fences/forged_supplying.rs:8:19
   |
-9 |     let _ = &open.work;
+8 |     let _ = &open.work;
   |                   ^^^^ private field
 
-error[E0599]: no method named `into_row` found for struct `CaseOutput<'read, C>` in the current scope
-  --> tests/suite/compile_fences/forged_supplying.rs:13:22
-   |
-13 |     let _ = existing.into_row();
-   |                      ^^^^^^^^
-   |
-help: there is a method `into` with a similar name
-   |
-13 -     let _ = existing.into_row();
-13 +     let _ = existing.into();
-   |
-
-error[E0599]: no associated function or constant named `from_confined` found for struct `CaseOutput<'read, C>` in the current scope
-  --> tests/suite/compile_fences/forged_supplying.rs:14:17
-   |
-14 |     CaseOutput::from_confined(row)
-   |                 ^^^^^^^^^^^^^ associated function or constant not found in `CaseOutput<'_, _>`
-
 error[E0624]: method `cursor_secret` is private
-  --> tests/suite/compile_fences/forged_supplying.rs:18:12
+  --> tests/suite/compile_fences/forged_supplying.rs:12:12
    |
-18 |     config.cursor_secret()
+12 |     config.cursor_secret()
    |            ^^^^^^^^^^^^^ private method
    |
   ::: $WORKSPACE/crates/worth-query-runtime/src/config/mod.rs

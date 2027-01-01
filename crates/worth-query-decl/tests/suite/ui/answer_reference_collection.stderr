@@ -20,10 +20,10 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
    |
    = help: the following other types implement trait `WorthBinaryValue`:
              ()
-             (A,)
              (A, B)
              (A, B, C)
              (A, B, C, D)
+             (A,)
              Arc<str>
              BTreeMap<K, V>
              BTreeSet<T>
@@ -38,10 +38,10 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
    |
    = help: the following other types implement trait `WorthBinaryValue`:
              ()
-             (A,)
              (A, B)
              (A, B, C)
              (A, B, C, D)
+             (A,)
              Arc<str>
              BTreeMap<K, V>
              BTreeSet<T>
@@ -56,10 +56,10 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
    |
    = help: the following other types implement trait `WorthBinaryValue`:
              ()
-             (A,)
              (A, B)
              (A, B, C)
              (A, B, C, D)
+             (A,)
              Arc<str>
              BTreeMap<K, V>
              BTreeSet<T>
@@ -80,10 +80,10 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
    |
    = help: the following other types implement trait `WorthBinaryValue`:
              ()
-             (A,)
              (A, B)
              (A, B, C)
              (A, B, C, D)
+             (A,)
              Arc<str>
              BTreeMap<K, V>
              BTreeSet<T>
@@ -104,10 +104,10 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
   |
   = help: the following other types implement trait `WorthBinaryValue`:
             ()
-            (A,)
             (A, B)
             (A, B, C)
             (A, B, C, D)
+            (A,)
             Arc<str>
             BTreeMap<K, V>
             BTreeSet<T>
@@ -123,10 +123,10 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
   |
   = help: the following other types implement trait `WorthBinaryValue`:
             ()
-            (A,)
             (A, B)
             (A, B, C)
             (A, B, C, D)
+            (A,)
             Arc<str>
             BTreeMap<K, V>
             BTreeSet<T>
@@ -147,10 +147,10 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
   |
   = help: the following other types implement trait `WorthBinaryValue`:
             ()
-            (A,)
             (A, B)
             (A, B, C)
             (A, B, C, D)
+            (A,)
             Arc<str>
             BTreeMap<K, V>
             BTreeSet<T>
@@ -174,10 +174,10 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
   |
   = help: the following other types implement trait `WorthBinaryValue`:
             ()
-            (A,)
             (A, B)
             (A, B, C)
             (A, B, C, D)
+            (A,)
             Arc<str>
             BTreeMap<K, V>
             BTreeSet<T>
