@@ -2,7 +2,7 @@ error[E0308]: mismatched types
  --> tests/suite/ui/put_raw_id.rs:6:40
   |
 6 |     let _=rows.put(number,NewPage{next:id});
-  |                                        ^^ expected `Endpoint<Page>`, found `EntityRef<Page>`
+  |                                        ^^ expected `Endpoint<Page>`, found `Ref<Page>`
   |
   = note: expected struct `Endpoint<addresses::Page>`
              found struct `EntityRef<addresses::Page>`

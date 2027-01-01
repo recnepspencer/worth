@@ -80,7 +80,7 @@ error[E0308]: mismatched types
   --> tests/suite/ui/typed_split.rs:57:79
    |
 57 |     let _ = w.split_entity::<Names, Side>(name, Role::Part, &[(Side { n: 1 }, row)]);
-   |                                                                               ^^^ expected `EntityRef<Parcel>`, found `EntityRef<Owner>`
+   |                                                                               ^^^ expected `Ref<Parcel>`, found `Ref<Owner>`
    |
    = note: expected struct `EntityRef<Parcel>`
               found struct `EntityRef<Owner>`

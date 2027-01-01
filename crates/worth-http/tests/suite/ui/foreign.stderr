@@ -48,8 +48,8 @@ note: required by a bound in `WorthHttpRouter::<P>::action`
   |
   |     pub fn action<
   |            ------ required by a bound in this associated function
-  |         A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest, Output = C::Output>
-  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `WorthHttpRouter::<P>::action`
+  |         A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest, Made = C::Output>
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `WorthHttpRouter::<P>::action`
   = note: this error originates in the attribute macro `worth_query_host::action` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `program::Foreign` does not declare `program::Order` as `worth_query_decl::lowering::Action`

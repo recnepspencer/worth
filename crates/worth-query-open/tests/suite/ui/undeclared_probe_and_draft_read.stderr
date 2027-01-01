@@ -2,7 +2,7 @@ error[E0308]: mismatched types
   --> tests/suite/ui/undeclared_probe_and_draft_read.rs:69:23
    |
 69 |     let _ = d.get_row(item)?;
-   |               ------- ^^^^ expected `EntityRef<Other>`, found `EntityRef<Item>`
+   |               ------- ^^^^ expected `Ref<Other>`, found `Ref<Item>`
    |               |
    |               arguments to this method are incorrect
    |
@@ -73,7 +73,7 @@ error[E0308]: mismatched types
   --> tests/suite/ui/undeclared_probe_and_draft_read.rs:70:23
    |
 70 |     let _ = d.rely_on(reading)?;
-   |               ------- ^^^^^^^ expected `EntityRef<Other>`, found `EntityRef<Reading>`
+   |               ------- ^^^^^^^ expected `Ref<Other>`, found `Ref<Reading>`
    |               |
    |               arguments to this method are incorrect
    |
@@ -89,7 +89,7 @@ error[E0308]: mismatched types
   --> tests/suite/ui/undeclared_probe_and_draft_read.rs:71:29
    |
 71 |     let _ = d.rely_on_valid(item)?;
-   |               ------------- ^^^^ expected `EntityRef<Other>`, found `EntityRef<Item>`
+   |               ------------- ^^^^ expected `Ref<Other>`, found `Ref<Item>`
    |               |
    |               arguments to this method are incorrect
    |

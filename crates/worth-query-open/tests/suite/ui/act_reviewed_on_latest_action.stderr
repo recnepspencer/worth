@@ -1,22 +1,21 @@
 error[E0271]: type mismatch resolving `<Edit as WorthAction>::Basis == Reviewed`
- --> tests/suite/ui/act_reviewed_on_latest_action.rs:6:58
+ --> tests/suite/ui/act_reviewed_on_latest_action.rs:6:71
   |
-6 |     let _ = session.act(Run::reviewed(shown.head(), key, Edit {}));
-  |                         -------------                    ^^^^^^^ type mismatch resolving `<Edit as WorthAction>::Basis == Reviewed`
-  |                         |
-  |                         required by a bound introduced by this call
+6 |     let _ = session.execute(&session.plan_reviewed(shown.head(), key, Edit {}).unwrap(),None);
+  |                                      -------------                    ^^^^^^^ type mismatch resolving `<Edit as WorthAction>::Basis == Reviewed`
+  |                                      |
+  |                                      required by a bound introduced by this call
   |
 note: expected this to be `Reviewed`
  --> tests/suite/ui/parts/mod.rs
   |
   | #[derive(WorthAction)]
   |          ^^^^^^^^^^^
-note: required by a bound in `Run::<'a, A>::reviewed`
- --> $WORKSPACE/crates/worth-query-host/src/write/run.rs
+note: required by a bound in `worth_query_host::session::approval::<impl Session<P>>::plan_reviewed`
+ --> $WORKSPACE/crates/worth-query-host/src/session/approval.rs
   |
-  | impl<'a, A: WorthAction<Basis = Reviewed> + WorthRow> Run<'a, A> {
-  |                         ^^^^^^^^^^^^^^^^ required by this bound in `Run::<'a, A>::reviewed`
-  |     /// Publish once on the exact revision shown to this actor under `key`.
-  |     pub fn reviewed(head: &'a ReviewedHead, key: super::RunKey, input: A) -> Self {
-  |            -------- required by a bound in this associated function
+  |     pub fn plan_reviewed<
+  |            ------------- required by a bound in this associated function
+  |         A: crate::InstalledAction<P> + WorthAction<Basis = worth_query_decl::lowering::Reviewed>,
+  |                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::session::approval::<impl Session<P>>::plan_reviewed`
   = note: this error originates in the derive macro `WorthAction` (in Nightly builds, run with -Z macro-backtrace for more info)

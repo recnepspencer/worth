@@ -27,7 +27,7 @@ error[E0308]: mismatched types
   --> tests/suite/ui/graph_read_wrong_endpoint.rs:55:39
    |
 55 |     let _ = pin.neighbors::<StoredIn>(bin, 8);
-   |                 --------------------- ^^^ expected `EntityRef<Part>`, found `EntityRef<Bin>`
+   |                 --------------------- ^^^ expected `Ref<Part>`, found `Ref<Bin>`
    |                 |
    |                 arguments to this method are incorrect
    |
@@ -93,7 +93,7 @@ error[E0308]: mismatched types
   --> tests/suite/ui/graph_read_wrong_endpoint.rs:92:43
    |
 92 |     let _ = pin.project_many::<BinName>(&[part]);
-   |                                           ^^^^ expected `EntityRef<Bin>`, found `EntityRef<Part>`
+   |                                           ^^^^ expected `Ref<Bin>`, found `Ref<Part>`
    |
    = note: expected struct `EntityRef<Bin>`
               found struct `EntityRef<Part>`
@@ -122,7 +122,7 @@ error[E0308]: mismatched types
   --> tests/suite/ui/graph_read_wrong_endpoint.rs:94:55
    |
 94 |     let _ = pin.neighbors_many::<StoredIn, BinName>(&[bin], 8);
-   |                                                       ^^^ expected `EntityRef<Part>`, found `EntityRef<Bin>`
+   |                                                       ^^^ expected `Ref<Part>`, found `Ref<Bin>`
    |
    = note: expected struct `EntityRef<Part>`
               found struct `EntityRef<Bin>`

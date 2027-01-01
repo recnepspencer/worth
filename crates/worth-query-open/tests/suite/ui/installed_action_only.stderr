@@ -1,25 +1,25 @@
 error[E0061]: this method takes 1 argument but 2 arguments were supplied
   --> tests/suite/ui/installed_action_only.rs:33:21
    |
-33 |     let _ = session.act(Run::fresh(Edit {}), |_d, _| Ok(()));
-   |                     ^^^                      -------------- unexpected argument #2 of type `{closure@$DIR/tests/suite/ui/installed_action_only.rs:33:46: 33:53}`
+33 |     let _ = session.act(Edit {}, |_d, _| Ok(()));
+   |                     ^^^          -------------- unexpected argument #2 of type `{closure@$DIR/tests/suite/ui/installed_action_only.rs:33:34: 33:41}`
    |
 note: method defined here
   --> $WORKSPACE/crates/worth-query-host/src/session/mod.rs
    |
-   |     pub fn act<A: InstalledAction<P>>(
+   |     pub fn act<A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest>>(
    |            ^^^
 help: remove the extra argument
    |
-33 -     let _ = session.act(Run::fresh(Edit {}), |_d, _| Ok(()));
-33 +     let _ = session.act(Run::fresh(Edit {}));
+33 -     let _ = session.act(Edit {}, |_d, _| Ok(()));
+33 +     let _ = session.act(Edit {});
    |
 
 error[E0277]: action `Uninstalled` is not installed for program `App`
   --> tests/suite/ui/installed_action_only.rs:34:25
    |
-34 |     let _ = session.act(Run::fresh(Uninstalled {}));
-   |                     --- ^^^^^^^^^^^^^^^^^^^^^^^^^^ this action has no `InstalledAction<App>` implementation
+34 |     let _ = session.act(Uninstalled {});
+   |                     --- ^^^^^^^^^^^^^^ this action has no `InstalledAction<App>` implementation
    |                     |
    |                     required by a bound introduced by this call
    |
@@ -37,6 +37,6 @@ help: the trait `InstalledAction<App>` is implemented for `Edit`
 note: required by a bound in `Session::<P>::act`
   --> $WORKSPACE/crates/worth-query-host/src/session/mod.rs
    |
-   |     pub fn act<A: InstalledAction<P>>(
-   |                   ^^^^^^^^^^^^^^^^^^ required by this bound in `Session::<P>::act`
+   |     pub fn act<A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest>>(
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Session::<P>::act`
    = note: this error originates in the attribute macro `worth_query_host::action` (in Nightly builds, run with -Z macro-backtrace for more info)

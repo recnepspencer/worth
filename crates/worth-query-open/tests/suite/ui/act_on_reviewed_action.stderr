@@ -1,22 +1,19 @@
 error[E0271]: type mismatch resolving `<Apply as WorthAction>::Basis == Latest`
- --> tests/suite/ui/act_on_reviewed_action.rs:6:36
+ --> tests/suite/ui/act_on_reviewed_action.rs:6:25
   |
-6 |     let _ = session.act(Run::fresh(Apply {}));
-  |                         ---------- ^^^^^^^^ type mismatch resolving `<Apply as WorthAction>::Basis == Latest`
-  |                         |
-  |                         required by a bound introduced by this call
+6 |     let _ = session.act(Apply {});
+  |                     --- ^^^^^^^^ type mismatch resolving `<Apply as WorthAction>::Basis == Latest`
+  |                     |
+  |                     required by a bound introduced by this call
   |
 note: expected this to be `Latest`
  --> tests/suite/ui/parts/mod.rs
   |
   | #[derive(WorthAction)]
   |          ^^^^^^^^^^^
-note: required by a bound in `Run::<'a, A>::fresh`
- --> $WORKSPACE/crates/worth-query-host/src/write/run.rs
+note: required by a bound in `Session::<P>::act`
+ --> $WORKSPACE/crates/worth-query-host/src/session/mod.rs
   |
-  | impl<'a, A: WorthAction<Basis = Latest> + WorthRow> Run<'a, A> {
-  |                         ^^^^^^^^^^^^^^ required by this bound in `Run::<'a, A>::fresh`
-...
-  |     pub fn fresh(input: A) -> Self {
-  |            ----- required by a bound in this associated function
+  |     pub fn act<A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest>>(
+  |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Session::<P>::act`
   = note: this error originates in the derive macro `WorthAction` (in Nightly builds, run with -Z macro-backtrace for more info)

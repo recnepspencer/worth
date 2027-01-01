@@ -1,6 +1,6 @@
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthProgram, WorthEntity};
 use worth_query_decl::lowering::{ProgramScope, WorthAction, WorthEntity};
-use worth_query_host::{ActionPlan, ApprovalDigest, ConflictReview, Draft, Error, InstalledAction, RefTransaction, Session, StagedPreview};
+use worth_query_host::{Plan, ApprovalDigest, ConflictReview, Draft, Error, InstalledAction, RefTransaction, Session, StagedPreview};
 use worth_query_ops::{OpsRefTransactionExt, OpsSessionExt, SignedMergePlan, StagedSignedMerge};
 
 #[derive(WorthEntity)]
@@ -35,7 +35,7 @@ worth_program! {
 fn undeclared(r: RefTransaction<'_,Program>, m:&ConflictReview<Program>) {
     let _ = r.plan_signed_merge(m,[0;32], Extra{});
 }
-fn direct(s:&Session<Program>, a:&ActionPlan<Sign>) {
+fn direct(s:&Session<Program>, a:&Plan<Sign>) {
     let _ = s.prepare_signed_merge(a,None,|_|Ok(()));
 }
 fn escape(s:&Session<Program>, p:&SignedMergePlan<Program,Sign>) {

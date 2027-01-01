@@ -12,7 +12,7 @@ error[E0308]: mismatched types
 15 | #[derive(WorthGroup)]
    |          ---------- expected because of the type of the constant
 16 | #[worth(name = "stock.wave", groups(Line by (Depot::CODE)))]
-   |                                              ^^^^^^^^^^^ expected `FieldRef<Line, EntityRef<Depot>, 0>`, found `FieldRef<Depot, u64, 0>`
+   |                                              ^^^^^^^^^^^ expected `FieldRef<Line, Ref<Depot>, 0>`, found `FieldRef<Depot, u64, 0>`
    |
    = note: expected struct `FieldRef<Line, EntityRef<Depot>, 0>`
               found struct `FieldRef<Depot, u64, 0>`

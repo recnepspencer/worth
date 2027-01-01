@@ -14,8 +14,6 @@ pub fn edit(d: &mut Draft<'_, App, Edit>) -> Done<worth_query_decl::Ref<Item>> {
     d.insert(Item { count: 1 })
 }
 
-
-
 worth_program! {
     pub struct App;
     name: "inst.app",

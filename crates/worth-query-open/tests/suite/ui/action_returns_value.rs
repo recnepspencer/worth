@@ -15,8 +15,6 @@ pub fn edit(d: &mut Draft<'_, App, Edit>) -> Result<i64, Error> {
     Ok(1)
 }
 
-
-
 worth_program! {
     pub struct App;
     name: "inst.app",

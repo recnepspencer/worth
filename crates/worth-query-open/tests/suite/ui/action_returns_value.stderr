@@ -1,0 +1,13 @@
+error[E0277]: actions return only identities (`()`, `Ref<E>`, keys); read values afterward
+  --> tests/suite/ui/action_returns_value.rs:13:53
+   |
+13 | pub fn edit(d: &mut Draft<'_, App, Edit>) -> Result<i64, Error> {
+   |                                                     ^^^ the trait `WorthKey` is not implemented for `i64`
+   |
+   = note: required for `i64` to implement `worth_query_decl::made::sealed::Sealed`
+   = note: required for `<Edit as InstalledAction<App>>::Made` to implement `Made`
+note: required by a bound in `worth_query_host::InstalledAction::Made`
+  --> $WORKSPACE/crates/worth-query-host/src/write/installed.rs
+   |
+   |     type Made: worth_query_decl::Made;
+   |                ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `InstalledAction::Made`

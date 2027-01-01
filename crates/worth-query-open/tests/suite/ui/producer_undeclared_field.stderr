@@ -18,7 +18,7 @@ error[E0308]: mismatched types
   --> tests/suite/ui/producer_undeclared_field.rs:12:26
    |
 12 |     let _ = reads.exists(board);
-   |                   ------ ^^^^^ expected `EntityRef<Task>`, found `EntityRef<Board>`
+   |                   ------ ^^^^^ expected `Ref<Task>`, found `Ref<Board>`
    |                   |
    |                   arguments to this method are incorrect
    |

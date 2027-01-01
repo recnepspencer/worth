@@ -1,4 +1,4 @@
-error[E0271]: type mismatch resolving `<EntityRef<Carton> as SubjectAddress>::Subject == Bin`
+error[E0271]: type mismatch resolving `<Ref<Carton> as SubjectAddress>::Subject == Bin`
  --> tests/suite/ui/check_of_another_subject.rs:9:37
   |
 9 |     let _ = pin.check::<CheckCount>(carton);

@@ -70,11 +70,11 @@ error[E0308]: mismatched types
               found struct `PhantomData<EvidenceRef<Live>>`
    = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0271]: type mismatch resolving `<Price as WorthRecipe>::Question == EntityRef<Tax>`
+error[E0271]: type mismatch resolving `<Price as WorthRecipe>::Question == Ref<Tax>`
   --> tests/suite/ui/answer_subject.rs:38:12
    |
 38 | pub struct Swapped {
-   |            ^^^^^^^ type mismatch resolving `<Price as WorthRecipe>::Question == EntityRef<Tax>`
+   |            ^^^^^^^ type mismatch resolving `<Price as WorthRecipe>::Question == Ref<Tax>`
    |
 note: expected this to be `EntityRef<Tax>`
   --> tests/suite/ui/answer_subject.rs:13:41

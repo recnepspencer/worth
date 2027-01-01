@@ -80,7 +80,7 @@ error[E0308]: mismatched types
   --> tests/suite/ui/draft_group_denied.rs:25:98
    |
 25 |     let _ = draft.staged_total::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(customer,(7,)));
-   |                                             ---------------------------------------------------- ^^^^^^^^ expected `EntityRef<Account>`, found `EntityRef<Customer>`
+   |                                             ---------------------------------------------------- ^^^^^^^^ expected `Ref<Account>`, found `Ref<Customer>`
    |                                             |
    |                                             arguments to this function are incorrect
    |

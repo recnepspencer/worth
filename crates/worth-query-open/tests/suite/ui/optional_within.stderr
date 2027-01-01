@@ -12,7 +12,7 @@ error[E0080]: evaluation panicked: within requires a mandatory EntityRef to the 
 10 |     #[worth(within = part, on_broken = ask, standing = state)]
    |             ^^^^^^ evaluation of `<Datum as worth_query_decl::lowering::WorthRow>::FIELDS` failed inside this call
    |
-note: inside `worth_query_decl::handles::<impl FieldDecl>::within::<worth_query_decl::NamedRef<pick_parts::Names>, Option<worth_query_decl::EntityRef<pick_parts::Part>>>`
+note: inside `worth_query_decl::handles::<impl FieldDecl>::within::<worth_query_decl::NamedRef<pick_parts::Names>, Option<worth_query_decl::Ref<pick_parts::Part>>>`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here
