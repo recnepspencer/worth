@@ -69,7 +69,7 @@ const COMPILE_FAIL_CASES: [CompileFailCase; 12] = [
         crate_name: "ui_undeclared_dispatch",
         path: "tests/suite/ui/undeclared_dispatch.rs",
         expected_snippets: &[
-            "`Desk` does not declare `JobDispatch<Stray>`",
+            "`JobDispatch<Stray>` is outside `Desk`",
             "expected `&u64`, found `&Pages`",
         ],
     },

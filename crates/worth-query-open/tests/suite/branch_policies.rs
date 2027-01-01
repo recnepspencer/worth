@@ -183,11 +183,10 @@ fn member(home: &Home<Shop>, name: &str, rows: &[Ability], main: &[Ability]) -> 
 }
 
 fn stock(session: &Session<Shop>, name: &str, price: i64) -> Result<EntityRef<Item>, Error> {
-    let acted = session.act(Stock {
+    session.act(Stock {
         name: text(name),
         price,
-    });
-    acted
+    })
 }
 
 fn reprice(session: &Session<Shop>, item: EntityRef<Item>, price: i64) {

@@ -121,6 +121,17 @@ impl Core {
         prior: &CaseReview,
         seal: Option<&mut worth_relational::Tx>,
     ) -> Result<CaseReview, Error> {
+        // Re-evaluation can lose an expired input and report changed evidence.
+        // The reviewed deadline itself tells us why this approval is stale.
+        if prior
+            .deadline()
+            .is_some_and(|end| view.audience().at() >= end)
+        {
+            return Err(worth_relational::Error::StalePlan(
+                worth_relational::StalePlanReason::Expired,
+            )
+            .into());
+        }
         let (decl, produce) = self
             .installed
             .cases
