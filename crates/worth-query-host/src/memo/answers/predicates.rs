@@ -3,12 +3,12 @@
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use worth_query_decl::lowering::{
-    Declares, Index, Probes, QueryParam, RawIndexProbe, WorthEntity, WorthIndex, WorthPairProducer,
-    WorthQuery, WorthRow,
+    Declares, Index, Probes, RawIndexProbe, WorthEntity, WorthIndex, WorthPairProducer, WorthQuery,
+    WorthRow,
 };
 use worth_query_decl::EntityRef;
 use worth_relational::{FieldSelection, ReadView, RecordedRead as Read, WatchFootprint};
-use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
+use worth_value::encode_column;
 
 use super::{Confined, Error, MemoDisclosure, Pinned};
 use crate::disclose::{disclose_fields, DisclosedEntity};
@@ -78,11 +78,7 @@ impl super::ConfinedCore<'_> {
                 },
             );
             let operands = super::record::spatial_operands(name, probe)?;
-            self.track(
-                Probe::Spatial(name, &FieldSelection::Whole),
-                operands,
-                answer,
-            )
+            self.track(name, &FieldSelection::Whole, operands, answer)
         })
     }
 
@@ -122,11 +118,7 @@ impl super::ConfinedCore<'_> {
                 .map(|i| layout.aspect_of(i))
                 .collect::<Result<_, _>>()?;
             let answer = self.paired::<W>(Ok(asked));
-            self.track(
-                Probe::Spatial(name, &FieldSelection::Fields(keys)),
-                operands,
-                answer,
-            )
+            self.track(name, &FieldSelection::Fields(keys), operands, answer)
         })
     }
 
@@ -179,33 +171,22 @@ impl super::ConfinedCore<'_> {
     ) -> Result<QueryPage<Q::From>, Error> {
         self.call.read(|| {
             let pinned = self.snapshot.pinned()?;
-            let row = query::registered::<Q>(&pinned.core)?.name();
             let mut call = QueryCall::of(&pinned.core, query, window)?;
             call.limit = limit;
-
-            let matcher =
-                Matcher::reading(pinned, &Q::QUERY, call.params(), query::Serves::Page(&[]))?;
-            self.admit_fields(row, matcher.selection().1)?;
-            let projected = FieldSelection::Fields(matcher.aspects()?.into_iter().collect());
-            let params: Vec<_> = call
-                .params()
-                .iter()
-                .map(|param| match param {
-                    QueryParam::Scalar(value) => (false, value.iter().cloned().collect()),
-                    QueryParam::In(values) => (true, values.clone()),
-                })
-                .collect();
-            let answer = query::run(pinned, call);
-            if let Ok(page) = &answer {
-                for row in page.rows() {
-                    self.record(row.entity(), matcher.selection().1.iter().copied());
-                }
+            let result = query::recorded::<Q::From>(pinned, call, |row, fields| {
+                self.admit_fields(row, fields)
+            });
+            let (page, reading) =
+                result.inspect_err(|_| self.call.evidence.borrow_mut().incomplete = true)?;
+            for row in page.rows() {
+                self.record(row.entity(), reading.fields.iter().copied());
             }
-            self.track(
-                Probe::Query(Q::QUERY.name(), &projected),
-                encode_column(&params)?.into_vec(),
-                answer,
-            )
+            let mut evidence = self.call.evidence.borrow_mut();
+            if pinned.records() && !evidence.incomplete {
+                evidence.session.include(&reading.reads);
+                evidence.account(pinned);
+            }
+            Ok(page)
         })
     }
 
@@ -228,11 +209,7 @@ impl super::ConfinedCore<'_> {
             for row in answer.iter().flatten() {
                 self.record_row(row.entity());
             }
-            self.track(
-                Probe::Spatial(name, &FieldSelection::Whole),
-                operands,
-                answer,
-            )
+            self.track(name, &FieldSelection::Whole, operands, answer)
         })
     }
 
@@ -259,11 +236,7 @@ impl super::ConfinedCore<'_> {
                 .collect::<Result<_, _>>()?;
             let operands = super::record::spatial_operands(name, probe)?;
             let answer = crate::disclose::probe::<I::On>(pinned, name, probe, Some(&fields));
-            let rows = self.track(
-                Probe::Spatial(name, &FieldSelection::Fields(keys)),
-                operands,
-                answer,
-            )?;
+            let rows = self.track(name, &FieldSelection::Fields(keys), operands, answer)?;
             rows.into_iter()
                 .map(|row| {
                     self.record(row.entity(), fields.iter().copied());
@@ -275,7 +248,8 @@ impl super::ConfinedCore<'_> {
 
     fn track<T>(
         &self,
-        selector: Probe<'_>,
+        index: &'static str,
+        projected: &FieldSelection,
         operands: Vec<u8>,
         answer: Result<T, Error>,
     ) -> Result<T, Error> {
@@ -283,9 +257,14 @@ impl super::ConfinedCore<'_> {
         if answer.is_ok() {
             let pinned = self.snapshot.pinned()?;
             if pinned.records() && !evidence.incomplete {
-                evidence.incomplete =
-                    super::record::predicate(pinned, &mut evidence.session, selector, operands)
-                        .is_err();
+                evidence.incomplete = super::record::spatial(
+                    pinned,
+                    &mut evidence.session,
+                    index,
+                    projected,
+                    operands,
+                )
+                .is_err();
                 evidence.account(pinned);
             }
         } else {

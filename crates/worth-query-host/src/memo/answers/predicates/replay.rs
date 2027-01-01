@@ -1,24 +1,7 @@
 use super::{
-    decode_admitted, disclose_fields, query, BTreeMap, ControlFlow, DecodeBudget, DisclosedEntity,
-    EntityLayout, Error, FieldSelection, Matcher, MemoDisclosure, Pinned, Probe, QueryParam,
-    ReadView, Value, WatchFootprint,
+    disclose_fields, query, BTreeMap, ControlFlow, DisclosedEntity, EntityLayout, Error,
+    FieldSelection, Matcher, MemoDisclosure, Pinned, Probe, ReadView, WatchFootprint,
 };
-
-type Operands = Vec<(bool, Vec<Value>)>;
-
-fn parameters(bytes: &[u8]) -> Result<Vec<QueryParam>, Error> {
-    let encoded: Operands = decode_admitted(bytes, DecodeBudget::STORED)?;
-    Ok(encoded
-        .into_iter()
-        .map(|(membership, mut values)| {
-            if membership {
-                QueryParam::In(values)
-            } else {
-                QueryParam::Scalar(values.pop())
-            }
-        })
-        .collect())
-}
 
 pub(in crate::read::answers) fn valid(
     pinned: &Pinned,
@@ -65,7 +48,7 @@ pub(in crate::read::answers) fn valid(
                         Matcher::on_view(
                             core,
                             decl,
-                            &parameters(bytes)?,
+                            &query::parameters(bytes)?,
                             query::Serves::Page(&[]),
                             (disclosure.posture, disclosure.view.clone()),
                         )

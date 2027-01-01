@@ -60,6 +60,24 @@ pub(crate) fn disclose_scan(
     decode(selection, rows)
 }
 
+/// Canonical point selection for both a draft and a recorded question.
+/// It is built before the row is looked up, including on a miss.
+pub(crate) fn row_read(
+    layout: &EntityLayout,
+    row: EntityId,
+    fields: &[usize],
+) -> Result<worth_relational::RecordedRead, Error> {
+    Ok(worth_relational::RecordedRead::Row {
+        row,
+        aspects: worth_relational::FieldSelection::Fields(
+            fields
+                .iter()
+                .map(|&i| layout.aspect_of(i))
+                .collect::<Result<_, _>>()?,
+        ),
+    })
+}
+
 pub(super) fn aspects(
     (layout, reads): (&EntityLayout, &[usize]),
 ) -> Result<Vec<SchemaAspectId>, Error> {

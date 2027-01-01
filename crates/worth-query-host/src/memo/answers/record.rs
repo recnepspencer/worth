@@ -1,5 +1,4 @@
 //! Resolve the installed declarations while recording, never during a clean hit.
-use super::predicates::Probe;
 use super::{Error, Pinned};
 use std::collections::BTreeSet;
 use worth_id::EntityId;
@@ -25,11 +24,11 @@ impl super::ConfinedCore<'_> {
     pub(super) fn observe_fields(&self, row: EntityId, fields: &[usize]) -> Result<(), Error> {
         let layout = self.snapshot.pinned()?.core.lowered.layout(row.table())?;
         self.admit_fields(layout.name(), fields)?;
-        let aspects = fields
-            .iter()
-            .map(|&i| layout.aspect_of(i))
-            .collect::<Result<_, _>>()?;
-        self.observe_row(row, FieldSelection::Fields(aspects));
+        let read = crate::disclose::row_read(layout, row, fields)?;
+        self.call
+            .evidence
+            .borrow_mut()
+            .observe(&self.snapshot.pinned, read);
         self.record(row, fields.iter().copied());
         Ok(())
     }
@@ -47,49 +46,37 @@ pub(super) fn spatial_operands(
     })
 }
 
-pub(super) fn predicate(
+pub(super) fn spatial(
     pinned: &Pinned,
     session: &mut ReadSession,
-    probe: Probe<'_>,
+    index: &'static str,
+    projection: &FieldSelection,
     operands: Vec<u8>,
 ) -> Result<(), Error> {
     let core = &pinned.core;
-    match probe {
-        Probe::Spatial(index, projection) => {
-            let lower = core.lowered.index(index)?;
-            let table = lower.table();
-            let projected = projection.clone();
-            if session.covers_areas(index, table, &projected) {
-                return Ok(());
-            }
-            let predicate = lower.stored_spatial(index, &operands)?;
-            let aspect = predicate.aspect();
-            let (partition, (lo, hi)) =
-                predicate
-                    .into_region()
-                    .ok_or(worth_query_runtime::error_from_inner(
-                        worth_query_runtime::ErrorInner::Undeclared { name: index },
-                    ))?;
-            session.observe(Read::Area {
-                aspect,
-                partition,
-                corners: (lo.map(f64::to_bits), hi.map(f64::to_bits)),
-                index,
-                table,
-                operands,
-                projected,
-            });
-        }
-        Probe::Query(selector, projected) => {
-            let (_, layout) = core.lowered.registered_query(&core.program, selector)?;
-            session.observe(Read::Query {
-                selector,
-                table: layout.table(),
-                operands,
-                projected: projected.clone(),
-            });
-        }
+    let lower = core.lowered.index(index)?;
+    let table = lower.table();
+    let projected = projection.clone();
+    if session.covers_areas(index, table, &projected) {
+        return Ok(());
     }
+    let predicate = lower.stored_spatial(index, &operands)?;
+    let aspect = predicate.aspect();
+    let (partition, (lo, hi)) =
+        predicate
+            .into_region()
+            .ok_or(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::Undeclared { name: index },
+            ))?;
+    session.observe(Read::Area {
+        aspect,
+        partition,
+        corners: (lo.map(f64::to_bits), hi.map(f64::to_bits)),
+        index,
+        table,
+        operands,
+        projected,
+    });
     Ok(())
 }
 impl super::ConfinedCore<'_> {

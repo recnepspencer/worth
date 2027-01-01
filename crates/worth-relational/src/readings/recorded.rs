@@ -3,6 +3,7 @@ use crate::{FieldSelection, RowKey, Scope, SystemCluster, PRESENCE};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
+mod fence;
 mod page;
 pub use page::PageRoutes;
 pub(super) use page::Route;

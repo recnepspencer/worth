@@ -8,7 +8,7 @@
 //! them, each read as the writer may read it.
 
 use worth_authz::{Ability, DisclosedOptional, GrantTarget};
-use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_id::{EntityId, TableId};
 use worth_query_decl::lowering::{
     Declares, Entity, FieldRef, FieldType, GroupKey, ProgramScope, Query, Reads, Reduction,
     WorthEntity, WorthGroup, WorthQuery, WorthReduction,
@@ -20,7 +20,7 @@ use worth_value::Value;
 use super::Draft;
 use crate::home::Pinned;
 use crate::home::{Core, Fenced};
-use crate::query::{self, PageRead, QueryCall, QueryPage, Window};
+use crate::query::{self, QueryCall, QueryPage, Window};
 use crate::Error;
 use worth_query_settle::{evaluate, EntityLayout};
 
@@ -136,35 +136,17 @@ impl crate::write::DraftCore<'_> {
             view: self.view.revision(self.view.commit())?,
         };
         let pinned = Pinned::in_attempt(self.core.clone(), fenced, reader);
-        let answer = query::run_reading(&pinned, call);
-        // A refusal met while reading rows tells of rows, too.
-        match &answer {
-            Ok((_, (read, aspects))) => self.record_page(Q::From::ENTITY.table(), read, aspects)?,
-            Err(_) => self.tx.read_table(Q::From::ENTITY.table())?,
-        }
-        answer.map(|(page, _)| page)
-    }
-
-    /// Joins what decided a page to the attempt's read set.
-    fn record_page(
-        &mut self,
-        table: TableId,
-        read: &PageRead,
-        aspects: &[SchemaAspectId],
-    ) -> Result<(), Error> {
-        let mut reader = self.tx.field_reader()?;
-        let rows = match read {
-            PageRead::Table => return Ok(self.tx.read_table(table)?),
-            PageRead::Listed(index, ranges) => {
-                let mut rows = Vec::new();
-                for range in ranges {
-                    rows.extend(reader.list(*index, range.clone())?);
-                }
-                rows
+        match query::recorded(&pinned, call, |_, _| Ok(())).and_then(|(page, reading)| {
+            reading.fence(self.tx)?;
+            Ok(page)
+        }) {
+            Ok(page) => Ok(page),
+            Err(error) => {
+                // A refusal caught by the action can also reveal a row.
+                self.tx.read_table(Q::From::ENTITY.table())?;
+                Err(error)
             }
-            PageRead::Answered(index, query) => reader.probe(*index, query.clone(), None)?,
-        };
-        Ok(reader.observe(&rows, aspects)?)
+        }
     }
 }
 
@@ -221,16 +203,14 @@ impl Fields<'_> {
         fields: &[usize],
     ) -> Result<Option<Vec<DisclosedOptional<Value>>>, Error> {
         let layout = self.core.lowered.layout(table)?;
-        let aspects = fields
-            .iter()
-            .map(|field| layout.aspect_of(*field))
-            .collect::<Result<Vec<_>, _>>()?;
-        let Some(allowed) = self.tx.disclosed_aspects(id, &aspects)? else {
+        let read = crate::disclose::row_read(layout, id, fields)?;
+        let Some(allowed) = self.tx.observe_row(&read)? else {
             return Ok(None);
         };
         let mut slots = Vec::with_capacity(fields.len());
-        for ((field, aspect), visible) in fields.iter().zip(aspects).zip(allowed) {
-            if !visible {
+        for field in fields {
+            let aspect = layout.aspect_of(*field)?;
+            if !allowed.contains(&aspect) {
                 slots.push(DisclosedOptional::Withheld);
                 continue;
             }
