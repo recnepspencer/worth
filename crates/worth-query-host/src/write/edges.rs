@@ -127,18 +127,28 @@ impl<P, A> EditStage<'_, P, A> {
 
 impl crate::write::EditStageCore<'_> {
     pub(super) fn insert<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error> {
+        let key = row.placement_key()?;
+        self.insert_at(row, key.as_ref().map(|bytes| bytes.as_bytes()))
+    }
+
+    fn insert_at<E: WorthEntity>(
+        &mut self,
+        row: E,
+        key: Option<&[u8]>,
+    ) -> Result<EntityRef<E>, Error> {
         let layout = free_standing::<E>(self.core)?;
         let previous = self.scope;
         if let Some(scope) = E::placement_scope() {
             self.scope = scope;
         }
-        let result = (|| {
-            if let Some(encoded) = row.placement_key()? {
-                return self.place(row, Placement::ByKey(encoded.as_bytes()));
-            }
-            let entity = self.create(layout, row.into_slots()?, None)?;
-            Ok(EntityRef::new(entity)?)
-        })();
+        let result = match key {
+            Some(bytes) => self.place(row, Placement::ByKey(bytes)),
+            None => row
+                .into_slots()
+                .map_err(Error::from)
+                .and_then(|slots| self.create(layout, slots, None))
+                .and_then(|id| EntityRef::new(id).map_err(Error::from)),
+        };
         self.scope = previous;
         result
     }
@@ -151,9 +161,17 @@ impl crate::write::EditStageCore<'_> {
     where
         E::Key: WorthKey,
     {
-        free_standing::<E>(self.core)?;
         let encoded = WorthKey::encode_key(key)?;
-        self.place(row, Placement::ByKey(encoded.as_bytes()))
+        if row
+            .placement_key()?
+            .is_some_and(|declared| declared != encoded)
+        {
+            return Err(Error::unsupported(
+                E::ROW_NAME,
+                "explicit key differs from the declared key fields",
+            ));
+        }
+        self.insert_at(row, Some(encoded.as_bytes()))
     }
 
     /// Creates `row`, which no other row owns, where `placement` names it.

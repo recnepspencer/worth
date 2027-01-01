@@ -384,13 +384,21 @@ pub trait Writes<T: ?Sized>: Reads<T> {}
 // v2-guard: law-trait
 pub trait WritesField<E: ?Sized, F>: 'static {}
 
-/// Field `F` of a row is writable by action `A`: derived fields are never
-/// writable, and fields annotated with `#[worth(written_by(...))]` are
-/// writable only by the listed actions and [`Transition`].
+/// Only authored fields can be assigned directly.
 #[diagnostic::on_unimplemented(
-    message = "field {F} of `{Self}` cannot be written by action `{A}`",
-    label = "this field is derived or restricted by `#[worth(written_by(...))]`",
-    note = "if the field is guarded by `written_by(...)`, run one of the listed actions; if it is derived, write its source fields instead"
+    message = "field `{F}` is derived or maintained by WORTH. Write its source fields instead"
 )]
 // v2-guard: law-trait
-pub trait WritableField<F, A: ?Sized> {}
+pub trait AuthoredField<F> {}
+
+/// The field's declared writer policy, independent of action scope.
+#[diagnostic::on_unimplemented(
+    message = "field `{F}` is guarded by written_by. Action `{A}` is not a listed writer"
+)]
+// v2-guard: law-trait
+pub trait FieldWriter<F, A: ?Sized> {}
+
+/// Both assignment and the active writer must be admitted.
+// v2-guard: law-trait
+pub trait WritableField<F, A: ?Sized>: AuthoredField<F> + FieldWriter<F, A> {}
+impl<E: AuthoredField<F> + FieldWriter<F, A>, F, A: ?Sized> WritableField<F, A> for E {}

@@ -411,12 +411,10 @@ pub struct Line {
     pub amount_cents: i64,
 }
 
-let line = NewLine { quantity: 3, unit_price_cents: 25 }.build()?;
-let id = draft.insert(line)?;
+let id = draft.insert(NewLine { quantity: 3, unit_price_cents: 25 })?;
 ```
 
-`build()` returns `Result<Line, worth_query_decl::Error>`. The generated
-input uses `worth_query_decl::lowering::FieldType::derived_placeholder()` for each derived slot.
+Insertion fills each derived slot with a placeholder before settlement.
 By default it decodes zero or `false` through the field type and propagates
 any refusal. A custom type can supply its own placeholder. No `Default`
 implementation is required. Read the row after commit to see
@@ -488,6 +486,62 @@ blocking link to `Desk`. Declare both `Trade` and its emitted `PositionLot`
 directly under `DeskAccount`. If the writer instead belongs to
 `Fund → Desk → Trade`, its root is `Fund`. A lot requiring `Desk` as
 its immediate owner fails even with a single producer.
+
+### Native writes and reusable parts
+
+Use `worth_query_decl as worth` for declaration attributes. A row opts into
+individual operations. The key determines its address, and the named scope
+determines who can see it.
+
+```rust
+use worth_query_decl as worth;
+
+#[worth::entity(name = "sales.line", key(number), placed_in = "sales",
+                edits(insert, delete, set(quantity, price)))]
+pub struct Line {
+    pub number: u64,
+    pub quantity: i64,
+    pub price: i64,
+    #[worth(derived = "quantity * price")]
+    pub amount: i64,
+}
+
+#[worth::part(entities(Line))]
+impl Sales {}
+
+#[worth::role(name = "sales.buyer", main(Enter, Commit), Line(Read, Write))]
+pub struct Buyer;
+```
+
+Include `parts: [Sales]` in the program. One `home.enroll(subject, Buyer)?`
+registers the principal and both grants together. A row name in a role
+refers to its entire placement scope. Use a role field of type
+`EntityRef<Line>` for a grant on a single instance or a `ScopeKey` field for a scope chosen
+at enrollment. Import the `batch!` macro from
+`worth-query-host` to submit several actions together.
+
+```rust
+let line = Line::at(42)?;
+let receipt = session.batch(batch![
+    Line::insert(NewLine { number: 42, quantity: 2, price: 3 }),
+    Line::edit(line).quantity(4).price(5),
+])?.executed()?;
+```
+
+A batch shares one transaction and one commit. The returned IDs follow
+birth order. An item refusal exposes its zero-based index and original
+cause through `error.batch_item()`. Settlement checks the final transaction
+as a whole. Submit quorum, fresh-auth and reviewed actions individually.
+Relations can opt into `edits(link, unlink)`. For rows co-disclosed with an
+owner, declare `in_class(Owner via owner)`.
+
+Inside a part, put `#[action(name = "...", writes(Line::PRICE))]` on a
+function taking `&worth_query_host::Tx<'_, Sales, ChangePrice>` for a
+function named `change_price`. A copied `tx.row(line)` cursor observes the
+latest writes on each access. Query pages are materialized before iteration.
+Use `#[worth(written_by(Transfer), initial = actor)]` on a `Principal`
+field to stamp the author on creation and limit later changes to `Transfer`.
+Derived and initialized fields are omitted from the input literal.
 
 ## 3. Declare invariants, actions, queries and the program
 
@@ -2534,7 +2588,7 @@ pub struct ReleaseReferences;
 use worth_query_ops::OpsDraftAdvancedExt;
 
 let target = draft.named::<Names>(parcel)?;
-let datum = draft.insert(NewDatum { plan, target }.build()?)?;
+let datum = draft.insert(NewDatum { plan, target })?;
 ```
 
 List `ReleaseReferences` in the release policy's `#[worth(gates(ReleaseReferences))]`.

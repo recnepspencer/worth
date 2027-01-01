@@ -1234,6 +1234,38 @@ time. They cover raw floats, raw byte vectors, unbounded text, forged
 `subject`, programs without `authorization`, and whole reads of gated
 rows.
 
+### Native write declarations
+
+An entity or relation installs only the verbs listed in `edits(..)`.
+The generated handlers go through the same installed action admission and
+field checks as handwritten actions. The host checks every attempted row,
+slot and edit verb, including assignments that keep the stored value.
+An actor initializer compares the full principal identity at birth even
+when the handler is a listed writer.
+
+A batch executes its items on one relational transaction. Their reads
+accumulate there. The verified join retains each additional action ability
+and subject for commit-time revalidation. A failed item drops the attempt,
+including earlier births and tentative writes. An item-local error retains
+its index, cause, category and disclosure ruling. Settlement can also
+refuse the transaction as a whole.
+
+The native compile-fail inputs in `crates/worth-query-open/tests/ui`
+snapshot complete short-format diagnostics. Each fixture must produce
+one error in at most eight lines. The other compile fences retain their
+full diagnostics. On rustc 1.99.1 the `do_not_recommend` probe suppressed
+the list of other implementations when applied to both candidate impls.
+The bound note alone still took the normal report past eight lines.
+
+The field-marker comparison used `cargo check -p fund-workbench` with
+eight build jobs and warmed dependencies. After a package-only clean,
+the const-index version took 1.332 s and nominal markers took 1.412 s.
+Touching the library root for each of five incremental checks gave
+368, 357, 365, 361 and 352 ms before, then 410, 369, 355, 357 and
+349 ms after. The median dropped from 361 to 357 ms, within the 15%
+regression limit. These samples isolate the marker change before the
+consumer migration.
+
 ### Blob custody, publication and collection
 
 `Session` uses the home's existing content-addressed store. A

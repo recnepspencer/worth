@@ -1,0 +1,1 @@
+undeclared_write.rs:14:20: error[E0277]: action `Adjust` does not declare that it writes field AccountFieldFLOOR of `Account`: this field write is outside the action's declaration

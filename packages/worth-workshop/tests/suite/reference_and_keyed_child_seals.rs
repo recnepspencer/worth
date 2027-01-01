@@ -55,7 +55,7 @@ pub fn move_line(
 impl OrderLines {}
 
 worth_program! {
-    struct Orders;
+    pub struct Orders;
     name: "seal.orders",
     parts:[OrderLines],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),

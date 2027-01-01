@@ -31,9 +31,9 @@ mod written;
 pub(crate) use ability::check_ability_sets;
 pub use ability::{AbilitySetDecl, WorthAbilities};
 pub use action::{
-    __EmptyAction, ActionDecl, ActionWrite, Batchable, Composes, EditVerb, Latest, ReadableTarget,
-    Reads, Reviewed, Transition, WorthAction, WorthApprovalCase, WorthEmptyAction, WritableField,
-    Writes, WritesField,
+    __EmptyAction, ActionDecl, ActionWrite, AuthoredField, Batchable, Composes, EditVerb,
+    FieldWriter, Latest, ReadableTarget, Reads, Reviewed, Transition, WorthAction,
+    WorthApprovalCase, WorthEmptyAction, WritableField, Writes, WritesField,
 };
 pub use approval::{ApprovalRule, ApprovalTrigger};
 pub(crate) use branch::{check_branch_rules, protection_for};

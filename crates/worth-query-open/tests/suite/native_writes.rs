@@ -1,0 +1,199 @@
+//! The same part runs in two programs. Its handlers use only local declarations.
+use super::fixture::config;
+use worth_query_decl::{
+    self as worth, worth_program, BranchAuthorization, EntityRef, Principal, RebacPolicy,
+};
+use worth_query_host::{batch, Error, Run, SnapshotRead, Tx};
+use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
+
+#[worth::entity(
+    name = "native.invoice",
+    key(number),
+    placed_in = "invoices",
+    edits(insert, delete, set(amount, units, discount))
+)]
+pub struct Invoice {
+    pub number: u64,
+    pub amount: i64,
+    pub units: i64,
+    pub discount: Option<i64>,
+    #[worth(derived = "amount * units")]
+    pub total: i64,
+    #[worth(initial=actor,written_by(Issue))]
+    pub author: Principal,
+}
+
+#[worth::part(entities(Invoice))]
+impl Invoices {
+    #[action(name = "native.issue", writes(Invoice))]
+    pub fn issue(
+        tx: &Tx<'_, Invoices, Issue>,
+        number: u64,
+        author: Principal,
+    ) -> Result<(), Error> {
+        tx.insert(Invoice {
+            number,
+            amount: 1,
+            units: 1,
+            discount: None,
+            total: 0,
+            author,
+        })?;
+        Ok(())
+    }
+    #[action(name = "native.adjust", writes(Invoice::AMOUNT))]
+    pub fn adjust(tx: &Tx<'_, Invoices, Adjust>, id: EntityRef<Invoice>) -> Result<(), Error> {
+        let first = tx.row(id);
+        let second = first;
+        let amount = first
+            .get(Invoice::AMOUNT)?
+            .ok_or_else(|| Error::unsupported("invoice", "missing"))?;
+        second.set(Invoice::AMOUNT, amount + 1)?;
+        let next = first
+            .get(Invoice::AMOUNT)?
+            .ok_or_else(|| Error::unsupported("invoice", "missing"))?;
+        first.set(Invoice::AMOUNT, next + 1)
+    }
+    #[action(name = "native.repeat_units", writes(Invoice::AMOUNT))]
+    pub fn repeat_units(
+        tx: &Tx<'_, Invoices, RepeatUnits>,
+        id: EntityRef<Invoice>,
+    ) -> Result<(), Error> {
+        tx.set(id, Invoice::UNITS, 4)
+    }
+    #[action(name = "native.abort", writes(Invoice))]
+    pub fn abort(tx: &Tx<'_, Invoices, Abort>, id: EntityRef<Invoice>) -> Result<(), Error> {
+        tx.row(id).set(Invoice::AMOUNT, 999)?;
+        Err(Error::unsupported("abort", "declined after writing"))
+    }
+}
+#[worth::role(
+    name = "native.clerk",
+    main(Enter, Commit, Read, Write),
+    Invoice(Read, Write, Delete)
+)]
+pub struct Clerk;
+worth_program! {
+    pub struct Billing;
+    name:"native.billing",
+    parts:[Invoices],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+worth_program! {
+    pub struct Archive;
+    name:"native.archive",
+    parts:[Invoices],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn input(number: u64) -> NewInvoice {
+    NewInvoice {
+        number,
+        amount: 3,
+        units: 4,
+        discount: Some(2),
+    }
+}
+#[test]
+fn actor_stamp_placement_and_cursors_survive_part_projection() {
+    let home = HomeBuilder::<Billing>::new(RamMedia::new(&RamDisk::new()), config())
+        .open()
+        .unwrap()
+        .0;
+    let actor = home.enroll("author", Clerk).unwrap();
+    let other = home.enroll("other", Clerk).unwrap();
+    let s = home.session(actor).unwrap();
+    let (id, _) = s
+        .act(Run::fresh(Invoice::insert(input(1))))
+        .unwrap()
+        .executed()
+        .unwrap();
+    assert_eq!(id, Invoice::at(1).unwrap());
+    let invoice = s.pin().unwrap().row(id).unwrap();
+    assert_eq!(invoice.author.id(), actor);
+    assert_eq!(invoice.total, 12);
+    s.act(Run::fresh(Adjust { id }))
+        .unwrap()
+        .executed()
+        .unwrap();
+    assert_eq!(s.pin().unwrap().row(id).unwrap().total, 20);
+    let before = s.branch_head().unwrap();
+    assert!(s
+        .act(Run::fresh(Issue {
+            number: 2,
+            author: Principal::new(other).unwrap()
+        }))
+        .is_err());
+    assert_eq!(before, s.branch_head().unwrap());
+    assert!(s.pin().unwrap().row(Invoice::at(2).unwrap()).is_err());
+}
+
+#[test]
+fn refusal_reports_its_index_and_rolls_back_births_and_prior_changes() {
+    let home = HomeBuilder::<Archive>::new(RamMedia::new(&RamDisk::new()), config())
+        .open()
+        .unwrap()
+        .0;
+    let s = home.session(home.enroll("author", Clerk).unwrap()).unwrap();
+    let id = Invoice::at(1).unwrap();
+    let (born, _) = s
+        .batch(batch![
+            Invoice::insert(input(1)),
+            Invoice::edit(id).amount(7).units(8),
+            Adjust { id }
+        ])
+        .unwrap()
+        .executed()
+        .unwrap();
+    assert_eq!(born, [id.id()]);
+    assert_eq!(s.pin().unwrap().row(id).unwrap().total, 72);
+    assert_eq!(s.pin().unwrap().row(id).unwrap().discount, Some(2));
+    s.batch(batch![Invoice::edit(id).discount(None)])
+        .unwrap()
+        .executed()
+        .unwrap();
+    assert_eq!(s.pin().unwrap().row(id).unwrap().discount, None);
+    let head = s.branch_head().unwrap();
+    let failed = s
+        .batch(batch![
+            Invoice::edit(id).amount(5),
+            Invoice::insert(input(2)),
+            Abort { id },
+            Invoice::delete(id)
+        ])
+        .err()
+        .unwrap();
+    let (index, source) = failed.batch_item().unwrap();
+    assert_eq!(index, 2);
+    assert!(source.to_string().contains("declined after writing"));
+    assert_eq!(head, s.branch_head().unwrap());
+    assert_eq!(s.pin().unwrap().row(id).unwrap().total, 72);
+    assert!(s.pin().unwrap().row(Invoice::at(2).unwrap()).is_err());
+}
+
+// An inaccurate handwritten proof cannot exempt an attempted no-op from
+// the same runtime slot check as a change. Input 4 is already stored.
+impl worth::lowering::WritesField<Invoice, InvoiceFieldUNITS> for RepeatUnits {}
+
+#[test]
+fn idempotent_undeclared_assignment_refuses_the_batch() {
+    let home = HomeBuilder::<Billing>::new(RamMedia::new(&RamDisk::new()), config())
+        .open()
+        .unwrap()
+        .0;
+    let s = home.session(home.enroll("author", Clerk).unwrap()).unwrap();
+    let (id, _) = s
+        .act(Run::fresh(Invoice::insert(input(1))))
+        .unwrap()
+        .executed()
+        .unwrap();
+    let head = s.branch_head().unwrap();
+    let failure = s
+        .batch(batch![Invoice::edit(id).amount(8), RepeatUnits { id }])
+        .err()
+        .unwrap();
+    let (index, cause) = failure.batch_item().unwrap();
+    assert_eq!((index, cause.code()), (1, "HOST_UNDECLARED_WRITE"));
+    assert_eq!(s.branch_head().unwrap(), head);
+    assert_eq!(s.pin().unwrap().row(id).unwrap().amount, 3);
+}

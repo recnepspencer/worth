@@ -79,11 +79,13 @@ pub fn begin_period(
     code: u64,
     forge_closed: bool,
 ) -> Result<EntityRef<Period>, Error> {
-    let mut row = NewPeriod { code }.build()?;
     if forge_closed {
-        row.state = PeriodState::Closed;
+        return d.insert(Period {
+            code,
+            state: PeriodState::Closed,
+        });
     }
-    d.insert(row)
+    d.insert(NewPeriod { code })
 }
 
 #[worth_query_host::action(name = "authority.close_period", subject = period, writes(Period::STATE))]
@@ -101,12 +103,9 @@ pub fn delete_and_reinsert_period(
     reinsert_code: u64,
 ) -> Result<EntityRef<Period>, Error> {
     d.delete(period)?;
-    d.insert(
-        NewPeriod {
-            code: reinsert_code,
-        }
-        .build()?,
-    )
+    d.insert(NewPeriod {
+        code: reinsert_code,
+    })
 }
 
 #[worth_query_host::action(name = "authority.seed_ledger_row", writes(LedgerRow))]
@@ -712,17 +711,14 @@ fn field_scoped_home_entity_write_updates_declared_field_and_confines_siblings()
     }
 
     // Action whose `ActionDecl` declares only `Supplier::CODE`, with a forged
-    // `WritesField<Supplier, <Supplier as worth_query_decl::lowering::GroupField<1>>::Marker>` (`TIER`) impl to verify runtime confinement in `confine`.
+    // `WritesField<Supplier, SupplierFieldTIER>` (`TIER`) impl to verify runtime confinement in `confine`.
     #[derive(Clone, WorthAction)]
     #[worth(name = "fwa.forged_sibling_write", subject = supplier, writes(Supplier::CODE))]
     pub struct ForgedSiblingWrite {
         pub supplier: EntityRef<Supplier>,
         pub tier: u64,
     }
-    impl WritesField<Supplier, <Supplier as worth_query_decl::lowering::GroupField<1>>::Marker>
-        for ForgedSiblingWrite
-    {
-    }
+    impl WritesField<Supplier, SupplierFieldTIER> for ForgedSiblingWrite {}
     impl InstalledAction<HomeProg> for ForgedSiblingWrite {
         type Output = ();
         type Refusal = Error;
@@ -971,8 +967,8 @@ fn cascade_delete_refuses_wiping_moved_written_by_field_on_owned_descendant() {
         label: u64,
     ) -> Result<(EntityRef<Folder>, EntityRef<Clause>, EntityRef<SubClause>), Error> {
         let folder = d.insert(Folder { label })?;
-        let clause = d.insert_owned(folder, NewClause { tag: label }.build()?)?;
-        let sub = d.insert_owned(clause, NewSubClause { rank: label }.build()?)?;
+        let clause = d.insert_owned(folder, NewClause { tag: label })?;
+        let sub = d.insert_owned(clause, NewSubClause { rank: label })?;
         Ok((folder, clause, sub))
     }
 
@@ -1107,7 +1103,7 @@ fn cascade_delete_refusal_on_hidden_owned_child_is_value_independent_across_twin
         d: &mut Draft<'_, TwinProg, SeedDossier>,
     ) -> Result<(EntityRef<Dossier>, EntityRef<Attachment>), Error> {
         let dossier = d.insert(Dossier { code: 1 })?;
-        let attachment = d.insert_owned(dossier, NewAttachment { label: 7 }.build()?)?;
+        let attachment = d.insert_owned(dossier, NewAttachment { label: 7 })?;
         Ok((dossier, attachment))
     }
 
@@ -1228,7 +1224,7 @@ fn on_delete_cascade_source_enforces_written_by_guarded_fields() {
         code: u64,
     ) -> Result<(EntityRef<ParentTarget>, EntityRef<CascadedSource>), Error> {
         let target = d.insert(ParentTarget { code })?;
-        let source = d.insert(NewCascadedSource { tag: code }.build()?)?;
+        let source = d.insert(NewCascadedSource { tag: code })?;
         d.relate::<CascadesFrom>(source, target)?;
         Ok((target, source))
     }

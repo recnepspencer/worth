@@ -71,17 +71,13 @@ impl<'a, P: ProgramScope, A> Tx<'a, P, A> {
         self.draft()?.read_field(id, field)
     }
     /// Set a single declared slot.
-    pub fn set<E: WorthEntity + WritableField<I, A>, T: FieldType, I>(
+    pub fn set<E: WorthEntity, T: FieldType>(
         &self,
         id: EntityRef<E>,
-        field: FieldRef<E, T, I>,
+        field: impl Assignment<P, A, E, T>,
         value: T,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Entity, E>,
-        A: WritesField<E, I>,
-    {
-        self.draft()?.set(id, field, value)
+    ) -> Result<(), Error> {
+        field.assign(&mut *self.draft()?, id, value)
     }
     /// Delete a row under whole-row authority.
     pub fn delete<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
@@ -105,11 +101,29 @@ impl<P: ProgramScope + Declares<Entity, E>, A, E: WorthEntity> RowCursor<'_, '_,
         self.tx.read_field(self.id, field)
     }
     /// Update this row without invalidating other cursors.
-    pub fn set<T: FieldType, I>(self, field: FieldRef<E, T, I>, value: T) -> Result<(), Error>
-    where
-        E: WritableField<I, A>,
-        A: WritesField<E, I>,
-    {
+    pub fn set<T: FieldType>(
+        self,
+        field: impl Assignment<P, A, E, T>,
+        value: T,
+    ) -> Result<(), Error> {
         self.tx.set(self.id, field, value)
+    }
+}
+
+/// Resolve the supplied handle before checking the action bounds. Otherwise
+/// rustc infers the only allowed field and reports an unrelated type mismatch.
+// v2-guard: law-trait
+pub trait Assignment<P: ProgramScope, A, E, T> {
+    fn assign(self, draft: &mut Draft<'_, P, A>, id: EntityRef<E>, value: T) -> Result<(), Error>;
+}
+impl<P, A, E, T, I> Assignment<P, A, E, T> for FieldRef<E, T, I>
+where
+    P: ProgramScope + Declares<Entity, E>,
+    A: WritesField<E, I>,
+    E: WorthEntity + WritableField<I, A>,
+    T: FieldType,
+{
+    fn assign(self, draft: &mut Draft<'_, P, A>, id: EntityRef<E>, value: T) -> Result<(), Error> {
+        draft.assign_field(id, self, value)
     }
 }

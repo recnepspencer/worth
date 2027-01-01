@@ -27,16 +27,16 @@ error[E0308]: mismatched types
   --> tests/suite/ui/producer_undeclared_history.rs:27:23
    |
 27 |     let _ = row.field(Item::BOARD);
-   |                 ----- ^^^^^^^^^^^ expected `1`, found `0`
+   |                 ----- ^^^^^^^^^^^ expected `FieldRef<Item, _, ItemFieldCOST>`, found `FieldRef<Item, EntityRef<Board>, _>`
    |                 |
    |                 arguments to this method are incorrect
    |
-   = note: expected struct `FieldRef<Item, _, 1>`
-              found struct `FieldRef<Item, EntityRef<Board>, 0>`
+   = note: expected struct `FieldRef<Item, _, ItemFieldCOST>`
+              found struct `FieldRef<Item, EntityRef<Board>, ItemFieldBOARD>`
 note: method defined here
   --> $WORKSPACE/crates/worth-query-settle/src/produce/departing.rs
    |
-   |     pub fn field<T: FieldType, const I: u16>(
+   |     pub fn field<T: FieldType, I>(&self, field: FieldRef<E, T, I>) -> Result<T, ProducerStop>
    |            ^^^^^
 
 error[E0277]: declare predecessor(declared::Next) on Costs
@@ -57,7 +57,7 @@ help: `Costs` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
    |          ^^^^^^^^^^
    |          |
    |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>`
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Item, 11, 1>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Item, 11, ItemFieldCOST>>`
    |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Item, 18>>`
    = note: required for `Costs` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Next, 12>>`
    = note: required for `Costs` to implement `ReadsPredecessor<declared::Next>`
@@ -88,7 +88,7 @@ help: `declared::Position` implements trait `worth_query_decl::__macro::ReadAt<S
    | #[derive(WorthReads)]
    |          ^^^^^^^^^^
    |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 1>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskFieldPOSITION>>`
    |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Item, 18>>`
    = note: required for `declared::Position` to implement `Departures<declared::Item>`

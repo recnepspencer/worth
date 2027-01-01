@@ -6,8 +6,8 @@ error[E0277]: Find cannot check presence. Only ordinary reads(_::FIELD) grant ex
    |                  |
    |                  required by a bound introduced by this call
    |
-help: the trait `ReadAt<ReadSlot<_, 19>>` is not implemented for `Find`
-      but trait `ReadAt<ReadSlot<Block, 0>>` is implemented for it
+help: the trait `ReadAt<ReadSlot<_, 19, ()>>` is not implemented for `Find`
+      but trait `ReadAt<ReadSlot<Block, 0, BlockFieldAREA>>` is implemented for it
   --> tests/suite/ui/witnessed_field_cannot_call_exists.rs:30:10
    |
 30 | #[derive(WorthPairProducer)]
@@ -32,11 +32,11 @@ error[E0277]: WitnessFields<Price> cannot check presence. Only ordinary reads(_:
    |                    |
    |                    required by a bound introduced by this call
    |
-help: the trait `ReadAt<ReadSlot<_, 19, 0>>` is not implemented for `WitnessFields<Price>`
-      but trait `ReadAt<ReadSlot<Block, 0, 1>>` is implemented for it
+help: the trait `ReadAt<ReadSlot<_, 19, ()>>` is not implemented for `WitnessFields<Price>`
+      but trait `ReadAt<ReadSlot<Block, 0, BlockFieldCOST>>` is implemented for it
   --> $WORKSPACE/crates/worth-query-decl/src/program/capabilities.rs
    |
-   | / impl<S, E, const F: u16> ReadAt<ReadSlot<E, 0, F>> for WitnessFields<S>
+   | / impl<S, E, F> ReadAt<ReadSlot<E, 0, F>> for WitnessFields<S>
    | | where
    | |     S: ReadAt<ReadSlot<E, 0, F>>,
    | |_________________________________^
@@ -59,8 +59,8 @@ error[E0277]: Place cannot check presence. Only ordinary reads(_::FIELD) grant e
    |                  |
    |                  required by a bound introduced by this call
    |
-help: the trait `ReadAt<ReadSlot<_, 19, 0>>` is not implemented for `Place`
-      but trait `ReadAt<ReadSlot<Step, 0, 1>>` is implemented for it
+help: the trait `ReadAt<ReadSlot<_, 19, ()>>` is not implemented for `Place`
+      but trait `ReadAt<ReadSlot<Step, 0, StepFieldOFFSET>>` is implemented for it
   --> tests/suite/ui/witnessed_field_cannot_call_exists.rs:67:10
    |
 67 | #[derive(WorthPathProducer)]

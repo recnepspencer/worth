@@ -89,8 +89,7 @@ pub fn create_block(d: &mut Draft<'_, Stock, CreateBlock>) -> Result<Selection, 
         width: 40,
         length: 20,
         depth: 10,
-    }
-    .build()?;
+    };
     let block = d.insert_owned(part, stock)?;
     // An offset base makes a missed operand visible in the top position.
     let base = d.insert_owned(block, Face { top: false, z: 3 })?;

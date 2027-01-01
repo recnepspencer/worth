@@ -159,10 +159,10 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
 note: required by a bound in `FieldRef::<R, T, F>::new`
  --> src/row/field_ref.rs
   |
-  | impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
+  | impl<R: WorthRow, T: FieldType, F> FieldRef<R, T, F> {
   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T, F>::new`
 ...
-  |     pub const fn new(index: u16) -> Self {
+  |     pub const fn new(index: u16) -> Self
   |                  --- required by a bound in this associated function
   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
@@ -186,9 +186,9 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
 note: required by a bound in `FieldRef::<R, T, F>::new`
  --> src/row/field_ref.rs
   |
-  | impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
+  | impl<R: WorthRow, T: FieldType, F> FieldRef<R, T, F> {
   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T, F>::new`
 ...
-  |     pub const fn new(index: u16) -> Self {
+  |     pub const fn new(index: u16) -> Self
   |                  --- required by a bound in this associated function
   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)

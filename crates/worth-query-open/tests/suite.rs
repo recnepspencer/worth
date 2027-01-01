@@ -154,6 +154,8 @@ mod suite {
     mod name_relays;
     mod named_abilities;
     mod naming_feedback;
+    mod native_diagnostics;
+    mod native_writes;
     mod observed_channels;
     mod ordered_demands;
     mod owned_records;

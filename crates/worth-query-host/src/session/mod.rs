@@ -295,3 +295,15 @@ impl<P: ProgramScope> Session<P> {
 }
 
 mod standing;
+
+impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
+    /// Commit installed actions atomically and return new row IDs in insertion order.
+    pub fn batch(&self, batch: crate::Batch<P>) -> Result<crate::Acted<Vec<EntityId>>, Error> {
+        batch.execute(
+            &self.inner.core,
+            self.resources_ref()?,
+            (self.branch()?, self.reader()),
+            self.principal(),
+        )
+    }
+}

@@ -10,14 +10,14 @@ error[E0308]: mismatched types
   --> tests/suite/ui/field_history_wrong_entity.rs:19:26
    |
 19 |     pin.why_changed(row, Other::AMOUNT, 1)
-   |         -----------      ^^^^^^^^^^^^^ expected `FieldRef<Item, i64, _>`, found `FieldRef<Other, i64, 0>`
+   |         -----------      ^^^^^^^^^^^^^ expected `FieldRef<Item, i64, _>`, found `FieldRef<Other, i64, OtherFieldAMOUNT>`
    |         |
    |         arguments to this method are incorrect
    |
    = note: expected struct `FieldRef<Item, i64, _>`
-              found struct `FieldRef<Other, i64, 0>`
+              found struct `FieldRef<Other, i64, OtherFieldAMOUNT>`
 note: method defined here
   --> $WORKSPACE/crates/worth-query-ops/src/ext/read_ops.rs
    |
-   |     fn why_changed<E: WorthEntity, T: FieldType, const I: u16>(
+   |     fn why_changed<E: WorthEntity, T: FieldType, I>(
    |        ^^^^^^^^^^^

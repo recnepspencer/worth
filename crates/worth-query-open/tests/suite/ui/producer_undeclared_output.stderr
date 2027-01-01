@@ -15,7 +15,7 @@ help: `declared::Position` implements trait `worth_query_decl::__macro::ReadAt<S
   | #[derive(WorthReads)]
   |          ^^^^^^^^^^
   |          |
-  |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 1>>`
+  |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskFieldPOSITION>>`
   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
   = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Cost, 4>>`
   = note: required for `declared::Position` to implement `worth_query_decl::lowering::Uses<declared::Cost>`

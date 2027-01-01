@@ -34,7 +34,7 @@ help: `Loose` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
 24 | #[derive(worth_query_decl::WorthRecipe)]
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Part, 0>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Part, 0, PartFieldMASS>>`
    |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Part, 19>>`
    = note: required for `Loose` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<Weight, 22>>`
    = note: required for `Loose` to implement `ReadsFold<Weight>`

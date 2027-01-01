@@ -1,0 +1,1 @@
+fresh_batch.rs:17:72: error[E0277]: cannot batch `Adjust`: run quorum, fresh_auth and reviewed actions individually: unsatisfied trait bound

@@ -37,14 +37,11 @@ pub fn plan(d: &mut worth_query_host::Draft<'_, Drawing, Plan>) -> Result<Entity
     d.name_entity(second, "pick.faces", b"second")?;
     for (position, face) in [(2, second), (1, first), (3, second)] {
         let target = d.named::<Faces>(face)?;
-        d.insert(
-            NewRequest {
-                model,
-                position,
-                target,
-            }
-            .build()?,
-        )?;
+        d.insert(NewRequest {
+            model,
+            position,
+            target,
+        })?;
     }
     Ok(first)
 }

@@ -1,0 +1,1 @@
+initial_without_writer.rs:4:13: error: `initial = ...` requires `written_by(Action, ...)` to guard the field

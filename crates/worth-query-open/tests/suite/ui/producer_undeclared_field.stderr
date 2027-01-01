@@ -2,16 +2,16 @@ error[E0308]: mismatched types
   --> tests/suite/ui/producer_undeclared_field.rs:11:36
    |
 11 |     let _ = reads.read_field(task, Task::POSITION);
-   |                   ----------       ^^^^^^^^^^^^^^ expected `2`, found `1`
+   |                   ----------       ^^^^^^^^^^^^^^ expected `FieldRef<Task, _, TaskFieldCOST>`, found `FieldRef<Task, u64, TaskFieldPOSITION>`
    |                   |
    |                   arguments to this method are incorrect
    |
-   = note: expected struct `FieldRef<Task, _, 2>`
-              found struct `FieldRef<Task, u64, 1>`
+   = note: expected struct `FieldRef<Task, _, TaskFieldCOST>`
+              found struct `FieldRef<Task, u64, TaskFieldPOSITION>`
 note: method defined here
   --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/fields.rs
    |
-   |     pub fn read_field<E: JoinEnd, T: FieldType, const I: u16>(
+   |     pub fn read_field<E: JoinEnd, T: FieldType, I>(
    |            ^^^^^^^^^^
 
 error[E0308]: mismatched types
@@ -30,7 +30,7 @@ note: method defined here
    |     pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, ProducerStop>
    |            ^^^^^^
 
-error[E0277]: declare evaluates(_::FIELD) on declared::Cost for position _
+error[E0277]: declare evaluates(_::FIELD) on declared::Cost for _
   --> tests/suite/ui/producer_undeclared_field.rs:13:19
    |
 13 |     let _ = reads.formula_value(task, Task::RULE);
@@ -47,14 +47,14 @@ help: `declared::Cost` implements trait `worth_query_decl::__macro::ReadAt<Slot>
    | #[derive(WorthProducer)]
    |          ^^^^^^^^^^^^^
    |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 2>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskFieldCOST>>`
    |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `declared::Cost` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<_, 1, _>>`
    = note: required for `declared::Cost` to implement `EvaluatesField<_, _>`
 note: required by a bound in `worth_query_settle::produce::dispatch::fields::<impl ProducerReads<'_, C>>::formula_value`
   --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/fields.rs
    |
-   |     pub fn formula_value<E: WorthEntity, T: FieldType, const I: u16>(
+   |     pub fn formula_value<E: WorthEntity, T: FieldType, I>(
    |            ------------- required by a bound in this associated function
 ...
    |         C: d::lowering::EvaluatesField<E, I>,
@@ -78,14 +78,14 @@ help: `declared::Cost` implements trait `worth_query_decl::__macro::ReadAt<Slot>
    | #[derive(WorthProducer)]
    |          ^^^^^^^^^^^^^
    |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 2>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskFieldCOST>>`
    |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `declared::Cost` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<(declared::Next,), 7, _>>`
    = note: required for `declared::Cost` to implement `ReadsLinked<(declared::Next,), _>`
 note: required by a bound in `worth_query_settle::produce::dispatch::fields::<impl ProducerReads<'_, C>>::linked_field`
   --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/fields.rs
    |
-   |     pub fn linked_field<R: WorthRelation, T: FieldType, const I: u16>(
+   |     pub fn linked_field<R: WorthRelation, T: FieldType, I>(
    |            ------------ required by a bound in this associated function
 ...
    |         C: d::lowering::ReadsLinked<(R,), I>,

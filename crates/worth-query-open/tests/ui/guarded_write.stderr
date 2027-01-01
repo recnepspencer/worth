@@ -1,0 +1,1 @@
+guarded_write.rs:19:20: error[E0277]: field `AccountFieldSTATUS` is guarded by written_by. Action `Adjust` is not a listed writer: unsatisfied trait bound

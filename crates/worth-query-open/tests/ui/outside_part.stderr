@@ -1,0 +1,1 @@
+outside_part.rs:17:20: error[E0277]: `Banking` does not declare `Account` as `worth_query_decl::lowering::Entity`: not declared as `worth_query_decl::lowering::Entity` by this scope

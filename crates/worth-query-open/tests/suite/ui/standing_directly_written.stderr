@@ -6,29 +6,37 @@ warning: unused imports: `WorthAction` and `WorthEntity`
   |
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
-error[E0277]: field 2 of `Datum` cannot be written by action `Edit`
-  --> tests/suite/ui/standing_directly_written.rs:40:11
+error[E0277]: field `DatumFieldSTATE` is derived or maintained by WORTH. Write its source fields instead
+  --> tests/suite/ui/standing_directly_written.rs:40:19
    |
 40 |     draft.set(id, Datum::STATE, NameStanding::Live)
-   |           ^^^ this field is derived or restricted by `#[worth(written_by(...))]`
+   |           ---     ^^^^^^^^^^^^ unsatisfied trait bound
+   |           |
+   |           required by a bound introduced by this call
    |
-help: the trait `WritableField<2, Edit>` is not implemented for `Datum`
+help: the trait `AuthoredField<DatumFieldSTATE>` is not implemented for `Datum`
   --> tests/suite/ui/standing_directly_written.rs:20:1
    |
 20 | pub struct Datum {
    | ^^^^^^^^^^^^^^^^
-   = note: if the field is guarded by `written_by(...)`, run one of the listed actions; if it is derived, write its source fields instead
-help: `Datum` implements trait `WritableField<F, A>`
-  --> tests/suite/ui/standing_directly_written.rs:18:10
+help: the trait `worth_query_host::write::tx::Assignment<P, A, E, T>` is conditionally implemented for `FieldRef<E, T, I>`
+  --> $WORKSPACE/crates/worth-query-host/src/write/tx.rs
    |
-18 | #[derive(WorthEntity)]
-   |          ^^^^^^^^^^^
-   |          |
-   |          `WritableField<0, __WorthAction>`
-   |          `WritableField<1, __WorthAction>`
+   | / impl<P, A, E, T, I> Assignment<P, A, E, T> for FieldRef<E, T, I>
+   | | where
+   | |     P: ProgramScope + Declares<Entity, E>,
+   | |     A: WritesField<E, I>,
+   | |     E: WorthEntity + WritableField<I, A>,
+   | |                      ------------------- unsatisfied requirement introduced here: `Datum: WritableField<DatumFieldSTATE, Edit>`
+   | |     T: FieldType,
+   | |_________________^
+   = note: required for `Datum` to implement `WritableField<DatumFieldSTATE, Edit>`
+   = note: required for `FieldRef<Datum, NameStanding, DatumFieldSTATE>` to implement `worth_query_host::write::tx::Assignment<Picks, Edit, Datum, NameStanding>`
 note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
   --> $WORKSPACE/crates/worth-query-host/src/write/rows.rs
    |
-   |     pub fn set<E: WorthEntity + WritableField<I, A>, T: FieldType, const I: u16>(
-   |                                 ^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
-   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
+   |     pub fn set<E: WorthEntity, T: FieldType>(
+   |            --- required by a bound in this associated function
+...
+   |         field: impl super::tx::Assignment<P, A, E, T>,
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`

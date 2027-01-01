@@ -355,7 +355,9 @@ pub(crate) fn emit_row(
             #vis const #handle: ::worth_query_decl::lowering::FieldRef<#ty, #field_ty, #marker> =
                 ::worth_query_decl::lowering::FieldRef::new(#declared);
         });
-        writable.push(auth.writable_impls);
+        if !matches!(mode, RowMode::Action | RowMode::Record) {
+            writable.push(auth.writable_impls);
+        }
     }
     let idents: Vec<_> = fields.iter().map(|field| &field.ident).collect();
     let diagnostic = format!(

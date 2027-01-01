@@ -16,6 +16,7 @@ filter = '''
     (package(worth-query-open) & test(/^(suite::compile_fences::(compile_fences_enforce_facade_and_declaration_seals|history_journey_compiles)|suite::evolving_byte_uses::byte_uses_of_evolving_fields_and_zero_width_decodes_do_not_build)$/))
     | (package(worth-query-ops) & test(borrowed_drivers_and_sealed_runtime_handles_enforce_compile_fences))
     | (package(worth-macros) & test(grammar_diagnostics))
+    | (package(worth-query-open) & test(=suite::native_diagnostics::native_declaration_errors_are_single_short_and_named))
     | (package(worth-query-decl) & test(compile_fences_refuse_unfaithful_declarations_with_actionable_diagnostics))
     | (package(worth-relational) & test(retired_dual_head_state_fails_to_compile))
     | (package(worth-signal) & test(only_owned_requests_and_issued_completions_cross_the_driver_boundary))

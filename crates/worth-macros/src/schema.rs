@@ -87,8 +87,11 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         fks,
         ranks,
     )?;
-    attrs.finish(ENTITY_KEYS)?;
-    Ok(quote!(#row #entity #new #admission #family #edits))
+    let diagnostic = attrs
+        .finish(ENTITY_KEYS)
+        .err()
+        .map(|e| e.into_compile_error());
+    Ok(quote!(#diagnostic #row #entity #new #admission #family #edits))
 }
 
 /// Keep diagnostics on the use site even when an alias or an imported

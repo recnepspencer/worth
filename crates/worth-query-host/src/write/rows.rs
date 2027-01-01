@@ -207,7 +207,16 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
 
     /// Sets one field of row `id`. Pass `None` to clear an optional field.
     #[inline]
-    pub fn set<E: WorthEntity + WritableField<I, A>, T: FieldType, I>(
+    pub fn set<E: WorthEntity, T: FieldType>(
+        &mut self,
+        id: EntityRef<E>,
+        field: impl super::tx::Assignment<P, A, E, T>,
+        value: T,
+    ) -> Result<(), Error> {
+        field.assign(self, id, value)
+    }
+
+    pub(super) fn assign_field<E: WorthEntity + WritableField<I, A>, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,

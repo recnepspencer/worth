@@ -137,9 +137,11 @@ pub(crate) fn expand(
         }
         if let Some(set) = edits.take("set")? {
             let ty = format_ident!("Edit{row}");
-            let mut names = Vec::new();
             let mut handles = Vec::new();
-            let mut types = Vec::new();
+            let mut members = Vec::new();
+            let mut defaults = Vec::new();
+            let mut setters = Vec::new();
+            let mut assignments = Vec::new();
             for path in set.names()? {
                 let i = crate::fields::position(fields, &path)?;
                 let field = fields
@@ -157,11 +159,40 @@ pub(crate) fn expand(
                         "written_by restricts this field to its named actions",
                     ));
                 }
-                names.push(&field.ident);
-                handles.push(constant(&field.ident));
-                types.push(&field.ty);
+                let name = &field.ident;
+                let value = &field.ty;
+                let handle = constant(name);
+                if handles.contains(&handle) {
+                    return Err(Error::new(
+                        name.span(),
+                        "field is repeated in edits(set(..))",
+                    ));
+                }
+                handles.push(handle.clone());
+                let slot = format_ident!("value_{name}");
+                defaults.push(quote!(#slot:None));
+                // An optional field needs three states. A nested Option
+                // would lose an explicit clear when lowered to row slots.
+                let update = if crate::fields::option_inner(value).is_some() {
+                    let supplied = format_ident!("set_{name}");
+                    members.push(quote!(#supplied:bool,#slot:#value));
+                    defaults.push(quote!(#supplied:false));
+                    assignments.push(quote! {
+                        if input.#supplied {tx.set(input.target,#row::#handle,input.#slot)?;}
+                    });
+                    quote! {self.#supplied=true;self.#slot=value;}
+                } else {
+                    members.push(quote!(#slot:Option<#value>));
+                    assignments.push(quote! {
+                        if let Some(value)=input.#slot {tx.set(input.target,#row::#handle,value)?;}
+                    });
+                    quote!(self.#slot=Some(value);)
+                };
+                setters.push(quote! {
+                    #[must_use] #vis fn #name(mut self,value:#value)->Self{#update self}
+                });
             }
-            let args = quote!(target:#reference,#(#names:Option<#types>),*);
+            let args = quote!(target:#reference,#(#members),*);
             install(
                 &ty,
                 "set",
@@ -169,14 +200,14 @@ pub(crate) fn expand(
                 quote!(#(#row::#handles),*),
                 quote!(()),
                 quote! {
-                    #(if let Some(value)=input.#names{tx.set(input.target,#row::#handles,value)?;})*
+                    #(#assignments)*
                     Ok(())
                 },
             )?;
-            items.extend(quote!{
+            items.extend(quote! {
                 #vis struct #ty{#args}
-                impl #row {#vis fn edit(target:#reference)->#ty{#ty{target,#(#names:None),*}}}
-                impl #ty {#(#[must_use] #vis fn #names(mut self,value:#types)->Self{self.#names=Some(value);self})*}
+                impl #row {#vis fn edit(target:#reference)->#ty{#ty{target,#(#defaults),*}}}
+                impl #ty {#(#setters)*}
             });
         }
         edits.finish("insert, delete, set(..)")?;

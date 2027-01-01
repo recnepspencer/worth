@@ -70,9 +70,7 @@ where
                 revision: spec.revision,
                 quantity: 3,
                 unit_price: 25,
-            }
-            .build()?;
-            assert_eq!((row.amount, row.full), (0, false));
+            };
             out.push(w.insert(row)?);
         }
         Ok(out)

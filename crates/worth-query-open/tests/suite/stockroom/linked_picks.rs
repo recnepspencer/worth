@@ -129,16 +129,11 @@ pub fn edit_picks(
             }
             PickOp::InsertOrder { supplier, item } => {
                 let buyer = d.insert(Buyer { revision: 0 })?;
-                out.order = Some(
-                    d.insert(
-                        NewOrder {
-                            buyer,
-                            supplier,
-                            item,
-                        }
-                        .build()?,
-                    )?,
-                );
+                out.order = Some(d.insert(NewOrder {
+                    buyer,
+                    supplier,
+                    item,
+                })?);
             }
             PickOp::RelateBundle { from, to } => d.relate::<Bundles>(from, to)?,
         }

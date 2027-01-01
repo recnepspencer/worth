@@ -12,7 +12,7 @@ error[E0080]: evaluation panicked: FieldRef value type differs from the declared
 42 | const OTHER_PAYLOAD: FieldRef<Asset, BlobField<Scan>> = FieldRef::new(0);
    |                                                         ^^^^^^^^^^^^^^^^ evaluation of `OTHER_PAYLOAD` failed inside this call
    |
-note: inside `FieldRef::<Asset, BlobField<Scan>, u16::MAX>::new`
+note: inside `FieldRef::<Asset, BlobField<Scan>>::new`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here
@@ -31,7 +31,7 @@ error[E0080]: evaluation panicked: FieldRef value type differs from the declared
 43 | const ENVELOPE: FieldRef<Asset, SecretEnvelope> = FieldRef::new(1);
    |                                                   ^^^^^^^^^^^^^^^^ evaluation of `ENVELOPE` failed inside this call
    |
-note: inside `FieldRef::<Asset, SecretEnvelope, u16::MAX>::new`
+note: inside `FieldRef::<Asset, SecretEnvelope>::new`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here
@@ -50,7 +50,7 @@ error[E0080]: evaluation panicked: FieldRef value type differs from the declared
 44 | const OTHER_ENTITY: FieldRef<Asset, EntityRef<Vendor>> = FieldRef::new(2);
    |                                                          ^^^^^^^^^^^^^^^^ evaluation of `OTHER_ENTITY` failed inside this call
    |
-note: inside `FieldRef::<Asset, EntityRef<Vendor>, u16::MAX>::new`
+note: inside `FieldRef::<Asset, EntityRef<Vendor>>::new`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here
@@ -69,7 +69,7 @@ error[E0080]: evaluation panicked: FieldRef value type differs from the declared
 45 | const WIDER_TEXT: FieldRef<Asset, BoundedString<64>> = FieldRef::new(3);
    |                                                        ^^^^^^^^^^^^^^^^ evaluation of `WIDER_TEXT` failed inside this call
    |
-note: inside `FieldRef::<Asset, BoundedString<64>, u16::MAX>::new`
+note: inside `FieldRef::<Asset, BoundedString<64>>::new`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here
@@ -88,7 +88,7 @@ error[E0080]: evaluation panicked: FieldRef value type differs from the declared
 46 | const BOX_AS_BYTES: FieldRef<Asset, InlineBytes<64>> = FieldRef::new(4);
    |                                                        ^^^^^^^^^^^^^^^^ evaluation of `BOX_AS_BYTES` failed inside this call
    |
-note: inside `FieldRef::<Asset, InlineBytes<64>, u16::MAX>::new`
+note: inside `FieldRef::<Asset, InlineBytes<64>>::new`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here
@@ -107,7 +107,7 @@ error[E0080]: evaluation panicked: FieldRef value type differs from the declared
 47 | const WIDER_INT: FieldRef<Asset, u64> = FieldRef::new(5);
    |                                         ^^^^^^^^^^^^^^^^ evaluation of `WIDER_INT` failed inside this call
    |
-note: inside `FieldRef::<Asset, u64, u16::MAX>::new`
+note: inside `FieldRef::<Asset, u64>::new`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here
@@ -126,7 +126,7 @@ error[E0080]: evaluation panicked: FieldRef value type differs from the declared
 48 | const WIDER_LABELS: FieldRef<Asset, BTreeSet<BoundedString<64>>> = FieldRef::new(6);
    |                                                                    ^^^^^^^^^^^^^^^^ evaluation of `WIDER_LABELS` failed inside this call
    |
-note: inside `FieldRef::<Asset, BTreeSet<BoundedString<64>>, u16::MAX>::new`
+note: inside `FieldRef::<Asset, BTreeSet<BoundedString<64>>>::new`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here

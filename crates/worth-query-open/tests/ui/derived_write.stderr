@@ -1,0 +1,1 @@
+derived_write.rs:15:20: error[E0277]: field `AccountFieldTOTAL` is derived or maintained by WORTH. Write its source fields instead: unsatisfied trait bound
