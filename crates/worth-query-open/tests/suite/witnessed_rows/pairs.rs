@@ -584,7 +584,7 @@ fn pair_decision_and_detail_refuse_outer_pins() {
         let result = shop.author.act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![op]).unwrap(),
         });
-        let refused = result.err().map(Error::from).unwrap();
+        let refused = result.err().unwrap();
         assert!(refused.is_release_unavailable(), "{refused:?}");
         assert_eq!(shop.author.pin().unwrap().commit(), pin.commit());
         drop(pin);

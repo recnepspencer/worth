@@ -70,7 +70,7 @@ fn writer(path: &Path, after: bool) -> ! {
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     armed.store(true, Ordering::SeqCst);
     let lost = reserve(&teller, owner);
-    let lost = worth_query_host::Error::from(lost.unwrap_err());
+    let lost = lost.unwrap_err();
     assert!(lost.is_indeterminate() && lost.is_fatal());
     assert!(!lost.is_retryable());
     assert_eq!(lost.external_refusal().1, None);

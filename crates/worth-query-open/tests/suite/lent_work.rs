@@ -429,7 +429,7 @@ fn a_captured_pin_on_a_nested_settlement_helper_refuses_the_write() {
     let pin = Arc::new(session.pin().unwrap());
     assert!(capture.set(Arc::downgrade(&pin)).is_ok());
     let load = || session.act(LoadLot { code: 1, crates: 2 });
-    let error = Error::from(load().unwrap_err());
+    let error = load().unwrap_err();
     assert!(
         matches!(
             worth_query_runtime::error_inner(&error),
