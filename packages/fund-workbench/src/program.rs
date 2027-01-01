@@ -153,7 +153,7 @@ worth_program! {
         BeginPeriod, AnnotatePeriod, RenamePeriod, RequestSignoff, RecordRiskSignoff,
         CloseAccountingPeriod,
         JobRun, JobDispatch<ComputeVarJob>, JobDispatch<ComputeIntradayVarJob>,
-        Positions, Payments, LotNames, ClosePolicy,
+        Positions, Payments,
     ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

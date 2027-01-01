@@ -263,13 +263,12 @@ pub(super) fn hedge(s: &User, m: &Market, number: u64) -> Result<EntityRef<Hedge
     .ok_or("booked hedge")?)
 }
 
-pub(super) fn lot_name(s: &User, number: u64) -> Result<worth_query_decl::NamedRef<LotNames>> {
-    use worth_query_ops::PinnedSnapshotOpsExt;
+pub(super) fn lot_name(s: &User, number: u64) -> Result<worth_query_decl::Ref<PositionLot>> {
     let pin = s.pin()?;
     for row in pin.query(Positions)?.rows() {
         let lot = row.id()?;
         if pin.row(lot)?.number == number {
-            return Ok(pin.named::<LotNames>(lot)?);
+            return Ok(pin.follow(lot)?);
         }
     }
     Err("missing position".into())

@@ -4,30 +4,28 @@ use super::{
 };
 use fund_workbench::*;
 use worth_jobs::ReadPin;
-use worth_query_decl::{Answer, EntityRef, Label, NameStanding};
-use worth_query_host::Reduced;
+use worth_query_decl::{Answer, EntityRef, Label};
+use worth_query_host::{Followed, Reduced};
 use worth_query_host::{
     Home, LandingOutcome, PinnedSnapshot, ReviewTarget, Run, SnapshotRead, Standing,
 };
-use worth_query_ops::{
-    CancellationSource, OpsHome, OpsReadExt, OpsReadinessExt, PinnedSnapshotOpsExt,
-};
+use worth_query_ops::{CancellationSource, OpsHome, OpsReadinessExt, PinnedSnapshotOpsExt};
 
 fn consolidate(s: &User, m: &Market, t: EntityRef<Trade>) -> Result {
     let original = lot_name(s, 7)?;
     let pick = hedge(s, m, 7)?;
     let untouched = hedge(s, m, 7)?;
-    let check = |state, count| -> Result {
+    let check = |broken: bool, count| -> Result {
         let p = s.pin()?;
-        assert_eq!(p.row(pick)?.lot_standing, state);
-        assert_eq!(
-            p.broken_references::<PeriodCloseReferences, _>(m.buyer)?
-                .len(),
-            count
-        );
+        match p.followed(pick, Hedge::TARGET_LOT)? {
+            Followed::Live(_) if !broken => {}
+            Followed::Broken { candidates } if broken => assert_eq!(candidates.len(), 2),
+            other => return Err(format!("unexpected hedge resolution {other:?}").into()),
+        }
+        assert_eq!(p.broken(Hedge::TARGET_LOT, m.buyer)?.len(), count);
         Ok(())
     };
-    check(NameStanding::Live, 0)?;
+    check(false, 0)?;
     allocate(
         s,
         t,
@@ -37,7 +35,7 @@ fn consolidate(s: &User, m: &Market, t: EntityRef<Trade>) -> Result {
             first_cents: 2000,
         },
     )?;
-    check(NameStanding::Choose, 2)?;
+    check(true, 2)?;
     let child = lot_name(s, 8)?;
     s.act(Run::fresh(BookHedge {
         op: HedgeOp::Retarget {
@@ -46,7 +44,7 @@ fn consolidate(s: &User, m: &Market, t: EntityRef<Trade>) -> Result {
         },
     }))?
     .executed()?;
-    check(NameStanding::Live, 1)?;
+    check(false, 1)?;
     allocate(
         s,
         t,
@@ -55,11 +53,14 @@ fn consolidate(s: &User, m: &Market, t: EntityRef<Trade>) -> Result {
             second: 9,
         },
     )?;
-    check(NameStanding::Live, 0)?;
+    check(false, 0)?;
     assert_eq!(s.pin()?.row(pick)?.target_lot, child);
     let inherited = s.pin()?.row(untouched)?;
     assert_eq!(inherited.target_lot, original);
-    assert_eq!(inherited.lot_standing, NameStanding::Live);
+    assert!(matches!(
+        s.pin()?.followed(untouched, Hedge::TARGET_LOT)?,
+        Followed::Live(_)
+    ));
     assert_ne!(original, lot_name(s, 7)?);
     Ok(())
 }
