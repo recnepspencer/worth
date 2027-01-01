@@ -1,36 +1,13 @@
-//! Operator extensions on [`Committed`], [`QueryPage`], and [`ConflictReview`].
+//! Operator extensions on [`QueryPage`], and [`ConflictReview`].
 
 use worth_id::CommitId;
 use worth_query_decl::WorthProgram;
 use worth_query_host::{
-    ApprovalReadiness, Committed, Conflict, ConflictReview, Error, PreviewSnapshot, QueryPage,
+    ApprovalReadiness, Conflict, ConflictReview, Error, PreviewSnapshot, QueryPage,
 };
 use worth_query_runtime::{
-    QueryPlan, RuntimeCommitted, RuntimeConflictReviewOps, RuntimeQueryPage, RuntimeReadiness,
+    QueryPlan, RuntimeConflictReviewOps, RuntimeQueryPage, RuntimeReadiness,
 };
-use worth_relational::DerivedReport;
-
-/// Operator commit metadata inspection on [`Committed`].
-// v2-guard: law-trait
-pub trait OpsCommittedExt {
-    fn lsn(&self) -> u64;
-    fn attempts(&self) -> u8;
-    fn derived(&self) -> DerivedReport;
-}
-
-impl OpsCommittedExt for Committed {
-    fn lsn(&self) -> u64 {
-        self.runtime_lsn()
-    }
-
-    fn attempts(&self) -> u8 {
-        self.runtime_attempts()
-    }
-
-    fn derived(&self) -> DerivedReport {
-        self.runtime_derived()
-    }
-}
 
 /// Operator query-plan inspection on [`QueryPage`].
 // v2-guard: law-trait

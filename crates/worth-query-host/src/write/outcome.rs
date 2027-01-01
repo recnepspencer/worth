@@ -1,82 +1,92 @@
-//! How a call to the write path may repeat ([`Repeat`]) and what it met
-//! ([`Acted`]): a fresh run commits anew on every call; a keyed run
-//! commits at most once per idempotency key and answers a retry from the
-//! first run's receipt. Either may leave its outcome to recovery.
-
-use worth_id::Stamp;
-use worth_relational::EffectRecord;
-use worth_value::Timestamp;
-
-use super::RunKey;
+//! Retry policy and typed action refusals.
+use super::IdempotencyKey;
 use crate::Error;
+use worth_query_runtime::{error_from_inner, error_inner, ErrorInner, IdempotencyUnknownReason};
 
-/// How a write through [`Session::act`](crate::Session::act) may repeat.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Repeat {
-    /// Commits anew on every call: a caller retrying a call whose outcome
-    /// it never learned may commit twice. For callers that never retry,
-    /// or whose writes are idempotent by construction.
     Fresh,
-    /// Commits at most once per branch and `key`. A retry must match
-    /// the principal, action, subject and `request` (the caller's digest
-    /// of the application inputs).
-    Keyed { key: RunKey, request: [u8; 32] },
-}
-
-pub use super::act::Committed;
-
-/// The result of a latest or reviewed action.
-#[derive(Debug)]
-pub enum Acted<R> {
-    /// This call ran the write and committed it.
-    Executed(R, Committed),
-    /// An earlier keyed run of the same principal and request committed;
-    /// its receipt row carries `stamp`. `effects` are the effects that
-    /// run sent, each in its live ledger state.
-    Replayed {
-        stamp: Stamp,
-        issued: Timestamp,
-        effects: Vec<EffectRecord>,
+    Keyed {
+        key: IdempotencyKey,
+        request: [u8; 32],
     },
-    /// A keyed run of the same key is executing now in this home.
-    InFlight,
-    /// The principal, action, subject or request differs from the original.
-    Conflict,
-    /// No part of the outcome can be disclosed. Terminal even for a fresh run.
-    Withheld,
-    /// The commit reached the WAL but its outcome is left to recovery.
-    Indeterminate(Error),
 }
 
-impl<R> Acted<R> {
-    // Keep the uncertainty when executed() drops the Acted discriminant.
-    pub(super) fn indeterminate(cause: worth_relational::Error) -> Self {
-        Self::Indeterminate(worth_relational::Error::OutcomeUnknown(Box::new(cause)).into())
-    }
-
-    /// The write's answer and commit when this call ran it. An outcome
-    /// left to recovery returns `worth_relational::Error::OutcomeUnknown`.
-    /// A keyed outcome that ran nothing returns `Error::not_executed()`.
-    pub fn executed(self) -> Result<(R, Committed), Error> {
-        match self {
-            Self::Executed(answer, committed) => Ok((answer, committed)),
-            Self::Withheld => Err(Error::release_unavailable()),
-            Self::Indeterminate(error) => Err(error),
-            Self::Replayed { .. } => Err(worth_query_runtime::error_from_inner(
-                worth_query_runtime::ErrorInner::NotExecuted {
-                    outcome: "replayed",
-                },
-            )),
-            Self::InFlight => Err(worth_query_runtime::error_from_inner(
-                worth_query_runtime::ErrorInner::NotExecuted {
-                    outcome: "in flight",
-                },
-            )),
-            Self::Conflict => Err(worth_query_runtime::error_from_inner(
-                worth_query_runtime::ErrorInner::NotExecuted {
-                    outcome: "conflict",
-                },
-            )),
+/// A refused action never substitutes a default identity for an unknown outcome.
+#[derive(Debug, Clone)]
+pub enum Refused {
+    IdempotencyConflict {},
+    IdempotencyExpired,
+    InFlight,
+    Failed(Error),
+}
+impl From<Error> for Refused {
+    fn from(error: Error) -> Self {
+        match error_inner(&error) {
+            ErrorInner::IdempotencyUnknown { .. } => Self::IdempotencyExpired,
+            ErrorInner::IdempotencyConflict => Self::IdempotencyConflict {},
+            ErrorInner::InFlight => Self::InFlight,
+            _ => Self::Failed(error),
         }
+    }
+}
+impl From<Refused> for Error {
+    fn from(value: Refused) -> Self {
+        error_from_inner(match value {
+            Refused::Failed(e) => return e,
+            Refused::IdempotencyExpired => ErrorInner::IdempotencyUnknown {
+                reason: IdempotencyUnknownReason::RetentionExpired,
+            },
+            Refused::IdempotencyConflict {} => ErrorInner::IdempotencyConflict,
+            Refused::InFlight => ErrorInner::InFlight,
+        })
+    }
+}
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Error::from(self.clone()).fmt(f)
+    }
+}
+impl std::error::Error for Refused {}
+impl Refused {
+    pub fn invariant(&self) -> Option<&worth_query_runtime::Violation> {
+        if let Self::Failed(error) = self {
+            error.invariant()
+        } else {
+            None
+        }
+    }
+    pub fn category(&self) -> worth_query_runtime::ErrorKind {
+        Error::from(self.clone()).category()
+    }
+    pub fn code(&self) -> &'static str {
+        Error::from(self.clone()).code()
+    }
+    pub fn not_found(&self) -> Option<worth_id::EntityId> {
+        Error::from(self.clone()).not_found()
+    }
+    pub fn step_up_subject(&self) -> Option<worth_id::EntityId> {
+        Error::from(self.clone()).step_up_subject()
+    }
+    pub fn kind(&self) -> worth_id::RefusalKind {
+        Error::from(self.clone()).kind()
+    }
+    pub fn spec(&self) -> worth_id::ErrorSpec {
+        Error::from(self.clone()).spec()
+    }
+    pub fn head_moved_branch(&self) -> Option<worth_id::BranchId> {
+        Error::from(self.clone()).head_moved_branch()
+    }
+    pub fn is_fatal(&self) -> bool {
+        Error::from(self.clone()).is_fatal()
+    }
+    pub fn is_conflict(&self) -> bool {
+        Error::from(self.clone()).is_conflict()
+    }
+    pub fn is_lost_race(&self) -> bool {
+        Error::from(self.clone()).is_lost_race()
+    }
+    pub fn is_retryable(&self) -> bool {
+        Error::from(self.clone()).is_retryable()
     }
 }

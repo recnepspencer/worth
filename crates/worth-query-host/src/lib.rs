@@ -11,7 +11,7 @@
 //! use worth_query_decl::{
 //!     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity,
 //! };
-//! use worth_query_host::{Acted, Draft, Error, Run, Session, SnapshotRead};
+//! use worth_query_host::{Draft, Error, Session, SnapshotRead};
 //! #[derive(WorthEntity)]
 //! #[worth(name = "notes.note")]
 //! pub struct Note {
@@ -32,8 +32,7 @@
 //! }
 //! fn create_and_read(session: &Session<Notes>) -> Result<EntityRef<Note>, Error> {
 //!     let title = BoundedString::new("hello")?;
-//!     let acted: Acted<EntityRef<Note>> = session.act(Run::fresh(WriteNote { title }))?;
-//!     let (id, _receipt) = acted.executed()?;
+//!     let id = session.act(WriteNote { title })?;
 //!     let _row = session.pin()?.row(id)?;
 //!     Ok(id)
 //! }
@@ -76,9 +75,8 @@ pub use worth_query_decl::__macro::{
     host_producer as producer, host_recipe as recipe, host_transition as transition,
 };
 pub use write::{
-    action_intent, Acted, ActionPlan, Asked, Committed, Draft, EditStage, EditView,
-    InstalledAction, InstalledTransition, PreparedPreview, Run, RunKey, ScheduledAction,
-    StagedPreview,
+    Asked, Draft, EditStage, EditView, EphemeralAction, IdempotencyKey, InstalledAction,
+    InstalledTransition, Plan, PreparedPreview, Refused, ScheduledAction, StagedPreview,
 };
 
 // Curated opaque error & runtime vocabulary (ZERO raw internal engine errors,
@@ -110,3 +108,7 @@ pub use worth_relational::{
 pub use worth_signal::{Tick, TickSpan};
 pub use worth_store::BlobReader;
 pub use worth_value::{KeyProvider, KeyVersion, KmsScope, RawBytes, RevealedSecret, Value};
+
+pub use worth_query_decl::Made;
+/// The usual signature of an installed action.
+pub type Done<M = ()> = Result<M, Error>;

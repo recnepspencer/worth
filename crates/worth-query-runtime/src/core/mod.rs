@@ -67,7 +67,7 @@ pub use seams::{
     case_output_from_confined, case_output_into_row, CaseCallback, CaseOutput, ChangesDriver,
     EffectField, FamilyInspector, LiveFoldDriver, LiveSettledDriver, RawSettledDelta,
     RawSettledFrame, RawSettledPage, RecordWatchPoller, RuntimeBranchesOps, RuntimeCaseBuilder,
-    RuntimeCommitted, RuntimeComputeOps, RuntimeConflictReviewOps, RuntimeDraft, RuntimeDraftOps,
+    RuntimeComputeOps, RuntimeConflictReviewOps, RuntimeDraft, RuntimeDraftOps,
     RuntimeGovernanceTx, RuntimeHome, RuntimeHomeReview, RuntimeLive, RuntimeLiveGroup,
     RuntimeQueryPage, RuntimeReadOps, RuntimeReadiness, RuntimeRecipeBuilder,
     RuntimeRefTransaction, RuntimeRefTxOps, RuntimeScheduleWrite, RuntimeSession,

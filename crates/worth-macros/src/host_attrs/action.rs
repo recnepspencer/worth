@@ -85,6 +85,29 @@ pub(crate) fn action(
         Some(entry) => entry.types()?.to_vec(),
         None => Vec::new(),
     };
+    let ephemeral = attrs.flag("ephemeral")?;
+    let once = attrs.take("once_per")?;
+    if ephemeral && once.is_some() {
+        return Err(Error::new(
+            fn_ident.span(),
+            "ephemeral actions cannot declare once_per",
+        ));
+    }
+    let key = if let Some(field) = once {
+        let field = field.path()?;
+        quote! {
+            fn once_per(&self) -> Result<Option<Vec<u8>>, ::worth_query_host::Error> {
+                Ok(Some(::worth_query_decl::CanonicalEncode::canonical_encode(&self.#field)?))
+            }
+        }
+    } else {
+        TokenStream::new()
+    };
+    let (installed, output) = if ephemeral {
+        (quote!(EphemeralAction), quote!(Output))
+    } else {
+        (quote!(InstalledAction), quote!(Made))
+    };
     let scheduled_flag = attrs.flag("schedule")?;
 
     let mut inputs_iter = func.sig.inputs.iter_mut();
@@ -140,9 +163,15 @@ pub(crate) fn action(
         ));
     }
 
-    let (ok_ty, err_ty) = unwrap_result(&func.sig.output)?;
-    let ok_ty = ok_ty.clone();
-    let err_ty = err_ty.clone();
+    let (ok_ty, err_ty) = if let syn::ReturnType::Type(_, ty) = &func.sig.output
+        && let Some(args) = extract_generic_args(ty, "Done")
+        && let [ok] = args.as_slice()
+    {
+        ((*ok).clone(), syn::parse_quote!(::worth_query_host::Error))
+    } else {
+        let (ok, err) = unwrap_result(&func.sig.output)?;
+        (ok.clone(), err.clone())
+    };
 
     let field_defs = fields.iter().map(|f| {
         let id = &f.ident;
@@ -202,15 +231,16 @@ pub(crate) fn action(
         TokenStream::new()
     } else {
         quote! {
-            impl #generics ::worth_query_host::InstalledAction<#program_ty> for #ty_ident #combined_where {
-                type Output = #ok_ty;
+            impl #generics ::worth_query_host::#installed<#program_ty> for #ty_ident #combined_where {
+                type #output = #ok_ty;
+                #key
                 type Refusal = #err_ty;
 
                 fn apply(
                     __draft: &mut ::worth_query_host::Draft<'_, #program_ty, Self>,
                     __input: Self,
                     __resources: &<#program_ty as ::worth_query_decl::lowering::ProgramScope>::Resources,
-                ) -> ::core::result::Result<Self::Output, Self::Refusal> {
+                ) -> ::core::result::Result<Self::#output, Self::Refusal> {
                     let _ = (&__input, __resources);
                     #call_target(__draft #(, #res_args)* #(, #field_args)*)
                 }

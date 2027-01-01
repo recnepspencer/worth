@@ -21,5 +21,7 @@ INTERNAL = re.compile(r"\b(__(?:(?:private|derived|Derived)\w*|(?:KeyRecord|Emis
 
 def check(app: App):
     for s in app.sources:
+        for m in re.finditer(r"\b(?:EphemeralAction|act_ephemeral)\b|#\s*\[\s*(?:\w+\s*::\s*)*action\s*\([^\]]*?\bephemeral\b", s.sanitized):
+            yield Finding(s.path, s.line(m.start()), "ephemeral actions are platform-only; return identities and read values afterward")
         for m in INTERNAL.finditer(s.sanitized):
             yield Finding(s.path, s.line(m.start()), f"`{m.group(1)}` is macro-internal; use the public API")

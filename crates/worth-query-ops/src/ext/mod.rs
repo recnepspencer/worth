@@ -31,7 +31,7 @@ pub use error_ops::{detached_compute, OpsErrorExt};
 pub use gov::{OpsGovernanceTxExt, OpsGovernanceWriteExt, OpsRefTransactionExt};
 pub use read_ops::PinnedSnapshotOpsExt;
 pub use read_ops_ext::OpsReadExt;
-pub use review_ops::{OpsCommittedExt, OpsConflictReviewExt, OpsQueryPageExt, OpsReadinessExt};
+pub use review_ops::{OpsConflictReviewExt, OpsQueryPageExt, OpsReadinessExt};
 pub use session_ops::{OpsSessionExt, PlatformSupply};
 
 /// Operator and platform-service write extensions on [`Draft`].

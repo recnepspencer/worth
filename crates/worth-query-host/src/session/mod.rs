@@ -50,7 +50,7 @@ pub(crate) use watches::{LiveId, Watches};
 use crate::{
     home::{Core, Home, Standing},
     read::PinnedSnapshot,
-    write::{Acted, InstalledAction, Run},
+    write::{IdempotencyKey, InstalledAction, Plan, Refused},
     Error,
 };
 
@@ -62,6 +62,7 @@ pub struct Session<P: ProgramScope> {
     pub(crate) inner: SessionCore,
     pub(crate) resources: Arc<OnceLock<P::Resources>>,
     program: PhantomData<fn(P) -> P>,
+    publication: Option<OnceLock<worth_home::Receipt>>,
 }
 
 pub(crate) struct SessionCore {
@@ -82,6 +83,7 @@ impl<P: ProgramScope> Home<P> {
             inner: SessionCore::open(&self.core, principal)?,
             resources: self.resources.clone(),
             program: PhantomData,
+            publication: None,
         })
     }
 }
@@ -144,6 +146,7 @@ impl<P: ProgramScope> Session<P> {
             inner: self.inner.part(),
             resources: projected,
             program: PhantomData,
+            publication: None,
         }
     }
 
@@ -210,47 +213,146 @@ impl<P: ProgramScope> Session<P> {
     fn settle_from(&self, target: Standing, from: Option<BranchId>) -> Result<(), Error> {
         self.inner.settle_from(target, from)
     }
-    /// Run an installed declared action (`Run::fresh`, `Run::approved`, or
-    /// `Run::reviewed`). The action's subject is derived from its declared
-    /// `subject = field` (defaulting to this session's principal). A matching
-    /// keyed replay returns its receipt without re-running the action.
-    #[inline]
-    pub fn act<A: InstalledAction<P>>(
+    /// Observe the first new publication on a scoped session handle. Replays
+    /// publish nothing. The handle shares neither observation nor branch switches
+    /// with concurrent callers.
+    pub fn observe_publication<R, E>(
         &self,
-        run: Run<'_, A>,
-    ) -> Result<Acted<A::Output>, A::Refusal>
-    where
-        P: Declares<Action, A>,
-    {
-        self.act_checked::<A, A::Refusal>(run, |_| Ok(()))
+        operation: impl FnOnce(&Self) -> Result<R, E>,
+    ) -> Result<(R, Option<worth_home::Receipt>), E> {
+        let scoped = Self {
+            inner: self.inner.part(),
+            resources: self.resources.clone(),
+            program: PhantomData,
+            publication: Some(OnceLock::new()),
+        };
+        let value = operation(&scoped)?;
+        Ok((value, scoped.publication.and_then(OnceLock::into_inner)))
     }
 
-    /// Run an installed declared action with a pre-commit `&A::Output`
-    /// validation hook (e.g. HTTP response-shape verification) that aborts
-    /// before committing on refusal. Receives no `Draft`.
-    #[inline]
-    pub fn act_checked<A: InstalledAction<P>, E: From<A::Refusal> + From<Error>>(
+    fn observe(&self, receipt: Option<worth_home::Receipt>) {
+        if let (Some(slot), Some(receipt)) = (&self.publication, receipt) {
+            let _ = slot.set(receipt);
+        }
+    }
+
+    /// Commit the action, deriving the key when it declares once_per.
+    pub fn act<A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest>>(
         &self,
-        run: Run<'_, A>,
-        mut check: impl FnMut(&A::Output) -> Result<(), E>,
-    ) -> Result<Acted<A::Output>, E>
+        input: A,
+    ) -> Result<A::Made, Refused>
+    where
+        P: Declares<Action, A>,
+        Refused: From<A::Refusal>,
+    {
+        let plan = Plan::installed::<P>(
+            self.program().name(),
+            self.branch()?,
+            self.principal(),
+            input,
+            None,
+        )?;
+        self.execute(&plan, None)
+    }
+
+    /// Reusing a key with identical input returns the original identities.
+    pub fn act_keyed<A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest>>(
+        &self,
+        key: IdempotencyKey,
+        input: A,
+    ) -> Result<A::Made, Refused>
+    where
+        P: Declares<Action, A>,
+        Refused: From<A::Refusal>,
+    {
+        let plan = Plan::installed::<P>(
+            self.program().name(),
+            self.branch()?,
+            self.principal(),
+            input,
+            None,
+        )?
+        .keyed(key);
+        self.execute_checked(&plan, None, |_| Ok(()))
+    }
+
+    pub fn execute<A: InstalledAction<P>>(
+        &self,
+        plan: &Plan<A>,
+        proof: Option<&worth_authz::FreshAuthProof>,
+    ) -> Result<A::Made, Refused>
+    where
+        P: Declares<Action, A>,
+        Refused: From<A::Refusal>,
+    {
+        self.execute_checked(plan, proof, |_| Ok(()))
+    }
+
+    /// Check response encodability before publication. Receipt decoding is checked too.
+    pub fn execute_checked<A: InstalledAction<P>, E: From<A::Refusal> + From<Error>>(
+        &self,
+        plan: &Plan<A>,
+        proof: Option<&worth_authz::FreshAuthProof>,
+        mut check: impl FnMut(&A::Made) -> Result<(), E>,
+    ) -> Result<A::Made, E>
     where
         P: Declares<Action, A>,
     {
         let branch = self.branch()?;
         let resources = self.resources_ref()?;
-        let mut request = run.resolve(branch, self.principal())?;
-        let subject = request.subject;
-        crate::write::act(
+        let mut request = plan.resolve(self.program().name(), branch, proof)?;
+        let (made, receipt) = crate::write::act(
             &self.inner.core,
             resources,
             (branch, self.inner.actor),
-            (subject, request.proof, request.reviewed),
+            (request.subject, proof, request.reviewed),
             request.approved,
+            plan.intent(),
             request.repeat,
+            Some(crate::write::Codec::identity()),
             &mut |draft| request.apply(draft, resources, &mut check),
             None,
-        )
+        )?;
+        if receipt.is_none() {
+            check(&made)?;
+        }
+        self.observe(receipt);
+        Ok(made)
+    }
+
+    /// Credentials are never staged in a keyed receipt.
+    #[doc(hidden)]
+    pub fn act_ephemeral<A: crate::EphemeralAction<P, Basis = worth_query_decl::lowering::Latest>>(
+        &self,
+        input: A,
+    ) -> Result<A::Output, A::Refusal>
+    where
+        P: Declares<Action, A>,
+    {
+        let branch = self.branch()?;
+        let resources = self.resources_ref()?;
+        let plan = Plan::bind(
+            self.program().name(),
+            branch,
+            self.principal(),
+            input,
+            None,
+            None,
+        )?;
+        let (answer, receipt) = crate::write::act(
+            &self.inner.core,
+            resources,
+            (branch, self.inner.actor),
+            (plan.subject().into(), None, None),
+            None,
+            plan.intent(),
+            crate::write::Repeat::Fresh,
+            None,
+            &mut |draft| A::apply(draft, plan.input()?, resources),
+            None,
+        )?;
+        self.observe(receipt);
+        Ok(answer)
     }
     /// The current position for history and conditional deletion, including previews.
     #[inline]

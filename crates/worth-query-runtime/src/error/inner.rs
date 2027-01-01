@@ -56,9 +56,8 @@ pub enum ErrorInner {
         attempts: u8,
     },
     ReleaseUnavailable,
-    NotExecuted {
-        outcome: &'static str,
-    },
+    IdempotencyConflict,
+    InFlight,
     UnknownBookmark,
     BranchName {
         exists: bool,

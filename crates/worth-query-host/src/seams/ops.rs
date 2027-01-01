@@ -23,7 +23,7 @@ use crate::home::{ApprovalProposal, ApprovalReadiness, Home};
 use crate::live::{Frame, Pace};
 use crate::read::{PreviewSnapshot, ReviewedHead, RowChange, Shown};
 use crate::session::{Conflict, ConflictReview, RefTransaction, Session, SessionBranches};
-use crate::write::{ActionPlan, Draft};
+use crate::write::{Draft, Plan};
 use crate::Error;
 
 impl<P: ProgramScope> RuntimeSessionOps<P> for Session<P> {
@@ -31,7 +31,7 @@ impl<P: ProgramScope> RuntimeSessionOps<P> for Session<P> {
     type ReviewedHead = ReviewedHead;
     type Disclosed<E> = DisclosedEntity<E>;
     type Preview<'a> = PreviewSnapshot<'a, P>;
-    type ActionPlan<A: WorthAction> = ActionPlan<A>;
+    type ActionPlan<A: WorthAction> = Plan<A>;
     type Pace = Pace;
     type ChangesFrame = Frame<u64, Vec<RowChange>>;
     type FoldFrame<T> = Frame<T, T>;

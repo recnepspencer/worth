@@ -17,7 +17,7 @@ use worth_relational::Reader;
 use crate::home::Core;
 use crate::read::PinnedSnapshot;
 use crate::session::Session;
-use crate::write::{Acted, InstalledAction, Run};
+use crate::write::{InstalledAction, Plan};
 use crate::Error;
 use worth_query_runtime::StoredGestureSlots as GestureSlots;
 
@@ -90,8 +90,30 @@ impl<P: ProgramScope> WorkspaceGesture<P> {
     /// never synced.
     pub fn act<A: InstalledAction<P> + WorthAction<Basis = Latest>>(
         &self,
-        run: Run<'_, A>,
-    ) -> Result<Acted<A::Output>, A::Refusal>
+        input: A,
+    ) -> Result<A::Made, A::Refusal>
+    where
+        P: Declares<Action, A>,
+    {
+        self.execute(&self.plan(input)?, None)
+    }
+    pub fn plan<A: InstalledAction<P, Basis = Latest>>(&self, input: A) -> Result<Plan<A>, Error>
+    where
+        P: Declares<Action, A>,
+    {
+        Plan::installed::<P>(
+            self.core.program.name(),
+            self.gesture,
+            self.actor.principal(),
+            input,
+            None,
+        )
+    }
+    pub fn execute<A: InstalledAction<P, Basis = Latest>>(
+        &self,
+        plan: &Plan<A>,
+        proof: Option<&crate::FreshAuthProof>,
+    ) -> Result<A::Made, A::Refusal>
     where
         P: Declares<Action, A>,
     {
@@ -102,7 +124,7 @@ impl<P: ProgramScope> WorkspaceGesture<P> {
             )
         })?;
         let target = (self.gesture, self.actor);
-        let mut request = run.resolve(self.gesture, self.actor.principal())?;
+        let mut request = plan.resolve(self.core.program.name(), self.gesture, proof)?;
         let claim = (request.subject, request.proof, None);
         crate::write::act(
             &self.core,
@@ -110,10 +132,13 @@ impl<P: ProgramScope> WorkspaceGesture<P> {
             target,
             claim,
             request.approved,
+            plan.intent(),
             request.repeat,
+            Some(crate::write::Codec::identity()),
             &mut |draft| request.apply(draft, resources, |_| Ok(())),
             None,
         )
+        .map(|(made, _)| made)
     }
 
     /// Lands every gesture change on the parent as one durable commit,

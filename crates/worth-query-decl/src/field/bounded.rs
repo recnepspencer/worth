@@ -254,13 +254,61 @@ impl<const N: usize> FieldType for Label<N> {
 /// before reservation and also charges the shared depth and item budgets.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct BoundedVec<T, const N: usize>(Vec<T>);
+impl<T, const N: usize> Default for BoundedVec<T, N> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
 impl<T, const N: usize> BoundedVec<T, N> {
+    pub fn try_extend(&mut self, items: impl IntoIterator<Item = T>) -> Result<(), Error> {
+        for item in items {
+            self.try_push(item)?;
+        }
+        Ok(())
+    }
+    /// Append one member only if it still fits the declared bound.
+    pub fn try_push(&mut self, item: T) -> Result<(), Error> {
+        admit(self.0.len().saturating_add(1), N)?;
+        self.0.push(item);
+        Ok(())
+    }
     pub fn new(items: Vec<T>) -> Result<Self, Error> {
         admit(items.len(), N)?;
         Ok(Self(items))
     }
     pub fn as_slice(&self) -> &[T] {
         &self.0
+    }
+}
+impl<T, const N: usize> std::ops::Deref for BoundedVec<T, N> {
+    type Target = [T];
+    fn deref(&self) -> &Self::Target {
+        self.as_slice()
+    }
+}
+impl<T, const N: usize> std::ops::DerefMut for BoundedVec<T, N> {
+    fn deref_mut(&mut self) -> &mut [T] {
+        self.0.as_mut_slice()
+    }
+}
+impl<'a, T, const N: usize> IntoIterator for &'a BoundedVec<T, N> {
+    type Item = &'a T;
+    type IntoIter = std::slice::Iter<'a, T>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+impl<T, const N: usize> IntoIterator for BoundedVec<T, N> {
+    type Item = T;
+    type IntoIter = std::vec::IntoIter<T>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
+    }
+}
+impl<T, const N: usize, const M: usize> TryFrom<BoundedVec<T, N>> for [T; M] {
+    type Error = Vec<T>;
+    fn try_from(value: BoundedVec<T, N>) -> Result<Self, Self::Error> {
+        value.0.try_into()
     }
 }
 impl<T: WorthBinaryValue, const N: usize> WorthBinaryValue for BoundedVec<T, N> {

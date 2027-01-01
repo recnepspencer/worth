@@ -5,28 +5,14 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::lowering::{FieldType, WorthQuery, WorthSettledRow};
 use worth_query_runtime::{
     ChangesDriver, LiveFoldDriver, LiveId, LiveSettledDriver, LiveStats, QueryPlan,
-    RawSettledFrame, RuntimeCommitted, RuntimeLive, RuntimeLiveGroup, RuntimeQueryPage,
+    RawSettledFrame, RuntimeLive, RuntimeLiveGroup, RuntimeQueryPage,
 };
-use worth_relational::DerivedReport;
 
 use crate::disclose::DisclosedEntity;
 use crate::live::{Frame, Live, LiveGroup};
 use crate::query::QueryPage;
 use crate::read::RowChange;
-use crate::write::Committed;
 use crate::Error;
-
-impl RuntimeCommitted for Committed {
-    fn runtime_lsn(&self) -> u64 {
-        self.lsn_inner()
-    }
-    fn runtime_attempts(&self) -> u8 {
-        self.attempts_inner()
-    }
-    fn runtime_derived(&self) -> DerivedReport {
-        self.derived_inner()
-    }
-}
 
 impl<E> RuntimeQueryPage for QueryPage<E> {
     fn runtime_plan(&self) -> QueryPlan {

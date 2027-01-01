@@ -11,8 +11,8 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_query_host::{
-    Acted, ActionPlan, ApprovalDigest, ApprovalReadiness, DisclosedEntity, Error, Pace,
-    PreviewSnapshot, ReviewedHead, Session, Shown, SnapshotRead,
+    ApprovalDigest, ApprovalReadiness, DisclosedEntity, Error, Pace, Plan, PreviewSnapshot,
+    ReviewedHead, Session, Shown, SnapshotRead,
 };
 use worth_query_runtime::{
     session_history_page, CommitLogPage, CommitRecord, LiveId, PlatformRecordGrant, ReplicaRow,
@@ -132,7 +132,7 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
         &self,
         grant: &PlatformRecordGrant<P>,
         mut supply: U,
-    ) -> Result<Acted<U::Output>, U::Refusal>
+    ) -> Result<(U::Output, worth_home::Receipt), U::Refusal>
     where
         P: WorthProgram,
     {
@@ -253,7 +253,7 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
         source: BranchId,
         input: A,
         intent: &BranchIntent,
-    ) -> Result<ActionPlan<A>, Error>
+    ) -> Result<Plan<A>, Error>
     where
         P: WorthProgram + Declares<Action, A>,
     {

@@ -10,8 +10,8 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_query_host::{
-    Acted, ActionPlan, ApprovalDigest, ApprovalReadiness, DisclosedEntity, Draft, Error, Pace,
-    PreviewSnapshot, ReviewedHead, Shown,
+    ApprovalDigest, ApprovalReadiness, DisclosedEntity, Draft, Error, Pace, Plan, PreviewSnapshot,
+    ReviewedHead, Shown,
 };
 use worth_query_runtime::{
     CommitLogPage, CommitRecord, LiveId, PlatformRecordGrant, SignedMergeStatus,
@@ -63,7 +63,7 @@ pub trait OpsSessionExt<P: ProgramScope> {
         &self,
         grant: &PlatformRecordGrant<P>,
         supply: U,
-    ) -> Result<Acted<U::Output>, U::Refusal>
+    ) -> Result<(U::Output, worth_home::Receipt), U::Refusal>
     where
         P: WorthProgram;
 
@@ -114,7 +114,7 @@ pub trait OpsSessionExt<P: ProgramScope> {
         source: BranchId,
         input: A,
         intent: &BranchIntent,
-    ) -> Result<ActionPlan<A>, Error>
+    ) -> Result<Plan<A>, Error>
     where
         P: WorthProgram + Declares<Action, A>;
 

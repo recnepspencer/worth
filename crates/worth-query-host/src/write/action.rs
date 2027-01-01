@@ -11,18 +11,10 @@ use worth_authz::{
     Rights,
 };
 use worth_home::ReleaseFence;
-use worth_id::{derive, BranchId, Domain, EntityId};
-use worth_query_decl::lowering::{ActionDecl, WorthAction};
+use worth_id::{BranchId, EntityId};
+use worth_query_decl::lowering::ActionDecl;
 use worth_relational::{ReadView, Reader, StepUp, Tx};
 use worth_value::Timestamp;
-
-/// The intent a step-up proof must be issued for to run action `A` on `subject`.
-pub fn action_intent<A: WorthAction>(subject: EntityId) -> IntentDigest {
-    IntentDigest::new(derive(
-        Domain::Action,
-        &[A::ACTION.name().as_bytes(), &subject.to_le_bytes()],
-    ))
-}
 
 /// An admitted action about to run.
 pub(crate) struct ActionRun<'a> {
@@ -119,8 +111,7 @@ impl<'a> ActionRun<'a> {
                                     branch,
                                     actor,
                                     key.raw(),
-                                    case.action()
-                                        .keyed_request(request, plan.digest().to_bytes()),
+                                    request,
                                     key.issued(),
                                     run.required(),
                                 )?,

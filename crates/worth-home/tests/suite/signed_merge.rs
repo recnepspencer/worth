@@ -99,7 +99,7 @@ impl World {
                 &unbounded_work(),
             )
             .unwrap();
-        let action = ActionPlan::new("register", 1, self.row, &[7], review(distinct(2)));
+        let action = ActionPlan::new("register", 1, self.row, [7; 32], review(distinct(2)));
         refs.plan_signed(
             &landing.preview.proposal,
             &terms,

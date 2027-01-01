@@ -17,7 +17,7 @@ fn action_approval_digest_depends_on_the_subject_and_not_its_index() {
             .unwrap()
             .0;
         let row = home.act(MAIN, |tx| insert(tx, owner, 7, cents)).unwrap().0;
-        let plan = ActionPlan::new("bank.reprice", 1, row, b"70", review(distinct(1)));
+        let plan = ActionPlan::new("bank.reprice", 1, row, [70; 32], review(distinct(1)));
         let pin = view(&home);
         let price = pin.get(row, PRICE).unwrap().unwrap();
         let value = price.field(0).unwrap().value().cloned();

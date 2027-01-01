@@ -2,32 +2,17 @@
 
 use super::Session;
 use crate::home::{ApprovalProposal, ApprovalReadiness};
-use crate::ActionPlan;
 use crate::Error;
+use crate::Plan;
 use worth_authz::{Ability, ApprovalSubject};
 use worth_home::ApprovalProposal as RawProposal;
-use worth_id::BranchMergePair;
-use worth_id::EntityId;
+use worth_id::{BranchMergePair, EntityId};
 use worth_merge::ApprovalDigest;
-use worth_query_decl::lowering::{
-    Action, ActionDecl, Approves, Declares, Latest, WorthAction, WorthApprovalCase, WorthRow,
-};
-use worth_query_decl::EntityRef;
-use worth_relational::{
-    ActionPlan as BoundAction, ApprovalOutcome, ApprovalProgress, GateReadiness, ReadinessReason,
-};
-use worth_value::encode_column;
+use worth_query_decl::lowering::{Action, Declares, Latest, WorthAction, WorthRow};
+
+use worth_relational::{ApprovalOutcome, ApprovalProgress, GateReadiness, ReadinessReason};
 
 impl<P: worth_query_decl::WorthProgram> Session<P> {
-    /// Bind the typed input to its declared `subject = field` on the current branch.
-    #[inline]
-    pub fn plan_action<A: Approves>(&self, input: A) -> Result<ActionPlan<A>, Error>
-    where
-        P: Declares<Action, A>,
-    {
-        let subject = input.subject(self.principal());
-        self.inner.plan_action::<A>(subject, input)
-    }
     /// Review a declared action against the whole source contribution.
     /// The action's declared subject is the anchor for its required ability, if any.
     #[inline]
@@ -36,7 +21,7 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
         source: crate::BranchId,
         input: A,
         intent: &crate::BranchIntent,
-    ) -> Result<ActionPlan<A>, Error>
+    ) -> Result<Plan<A>, Error>
     where
         P: Declares<Action, A>,
     {
@@ -44,48 +29,16 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
         self.inner
             .plan_branch_action::<A>(source, subject, input, intent)
     }
-    #[inline]
-    pub(super) fn bind_action(
-        &self,
-        decl: ActionDecl,
-        subject: EntityId,
-        payload: &[u8],
-    ) -> Result<BoundAction, Error> {
-        self.inner.core.bind_action(decl, subject, payload)
-    }
 }
 
 impl crate::session::SessionCore {
-    fn plan_action<A: Approves>(
-        &self,
-        subject: EntityRef<<A::Case as WorthApprovalCase>::Subject>,
-        input: A,
-    ) -> Result<ActionPlan<A>, Error> {
-        self.core.require_open()?;
-        let slots = input.into_slots()?;
-        let bound =
-            self.core
-                .bind_action(A::ACTION, subject.id(), encode_column(&slots)?.as_bytes())?;
-        let view = self
-            .core
-            .open_view(self.branch()?, self.reader(), None)?
-            .view;
-        let proposal =
-            self.core
-                .release_after(worth_home::ReleaseFence::Views(&[&view]), None, || {
-                    let case = self.core.evaluate_case(&view, bound, &slots, None)?;
-                    Ok::<_, Error>(ApprovalProposal::new(RawProposal::action(case)))
-                })?;
-        Ok(ActionPlan::new(subject, slots, bound, proposal))
-    }
-
     fn plan_branch_action<A: WorthAction<Basis = worth_query_decl::lowering::Latest> + WorthRow>(
         &self,
         source: crate::BranchId,
         subject: A::Subject,
         input: A,
         intent: &crate::BranchIntent,
-    ) -> Result<ActionPlan<A>, Error>
+    ) -> Result<Plan<A>, Error>
     where
         A::Subject: Copy + Into<EntityId>,
     {
@@ -97,10 +50,17 @@ impl crate::session::SessionCore {
         }
         let target = self.branch()?;
         super::merges::require_review(&self.core, self.reader(), target, source)?;
-        let slots = input.into_slots()?;
-        let bound =
-            self.core
-                .bind_action(A::ACTION, subject.into(), encode_column(&slots)?.as_bytes())?;
+        let plan = Plan::bind(
+            self.core.program.name(),
+            target,
+            self.principal(),
+            input,
+            None,
+            None,
+        )?;
+        let bound = self
+            .core
+            .bind_action(A::ACTION, subject.into(), plan.intent())?;
         let (proposal, _) = self.core.rel.review_branch_action(
             BranchMergePair { target, source },
             self.reader(),
@@ -108,12 +68,7 @@ impl crate::session::SessionCore {
             intent,
             &self.core.review_work(),
         )?;
-        Ok(ActionPlan::new(
-            subject,
-            slots,
-            bound,
-            ApprovalProposal::new(proposal),
-        ))
+        Ok(plan.approved(ApprovalProposal::new(proposal), bound))
     }
 
     pub(crate) fn approval_readiness(
@@ -272,5 +227,58 @@ impl super::SessionCore {
             approver,
             outcome,
         })
+    }
+}
+
+impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
+    /// Freeze canonical input and evaluate any declared approval case.
+    pub fn plan<A: crate::InstalledAction<P> + WorthAction<Basis = Latest>>(
+        &self,
+        input: A,
+    ) -> Result<Plan<A>, crate::Refused>
+    where
+        P: Declares<Action, A>,
+    {
+        self.build_plan(input, None)
+    }
+    pub fn plan_reviewed<
+        A: crate::InstalledAction<P> + WorthAction<Basis = worth_query_decl::lowering::Reviewed>,
+    >(
+        &self,
+        head: &crate::ReviewedHead,
+        key: crate::IdempotencyKey,
+        input: A,
+    ) -> Result<Plan<A>, crate::Refused>
+    where
+        P: Declares<Action, A>,
+    {
+        Ok(self.build_plan(input, Some(*head))?.keyed(key))
+    }
+    fn build_plan<A: crate::InstalledAction<P>>(
+        &self,
+        input: A,
+        reviewed: Option<crate::ReviewedHead>,
+    ) -> Result<Plan<A>, crate::Refused> {
+        let core = &self.inner.core;
+        core.require_open()?;
+        let branch = self.branch()?;
+        let plan = Plan::installed::<P>(
+            core.program.name(),
+            branch,
+            self.principal(),
+            input,
+            reviewed,
+        )?;
+        if A::ACTION.approval_case().is_none() {
+            return Ok(plan);
+        }
+        let bound = core.bind_action(A::ACTION, plan.subject().into(), plan.intent())?;
+        let view = core.open_view(branch, self.reader(), None)?.view;
+        let proposal =
+            core.release_after(worth_home::ReleaseFence::Views(&[&view]), None, || {
+                let case = core.evaluate_case(&view, bound, plan.slots(), None)?;
+                Ok::<_, Error>(ApprovalProposal::new(RawProposal::action(case)))
+            })?;
+        Ok(plan.approved(proposal, bound))
     }
 }

@@ -450,6 +450,15 @@ def relocate_host_surface_collapse(counts):
     ops = "crates/worth-query-ops/src/"
     http = "crates/worth-http/src/"
     moves = [
+        # Native declarations move the same admission and receipt owners.
+        (("crates/worth-query-host/src/write/keyed.rs", "write::keyed::RunKey::issued", "KeyedRun"),
+         ("crates/worth-query-host/src/write/keyed.rs", "write::keyed::IdempotencyKey::issued", "KeyedRun")),
+        (("crates/worth-query-host/src/write/run.rs", "write::run::Run::resolve", "Keyed"),
+         ("crates/worth-query-host/src/write/plan.rs", "write::plan::Plan::resolve", "Keyed")),
+        (("crates/worth-relational/src/commit/splice.rs", "commit::splice::apply_home", "KeyedReceiptRow"),
+         ("crates/worth-relational/src/commit/stage.rs", "commit::stage::prepare", "KeyedReceiptRow")),
+        (("crates/worth-relational/src/rows/codec/keyed.rs", "rows::codec::keyed::KeyedReceiptRow::recording", "KeyedRuns"),
+         ("crates/worth-relational/src/rows/codec/keyed.rs", "rows::codec::keyed::KeyedReceiptRow::bind_merge", "KeyedRuns")),
         ((http + "source.rs", "source::LiveSource::new", "on_dirty"),
          (http + "source.rs", "source::LiveSource::attach", "on_dirty")),
         ((http + "source.rs", "source::LiveSource::new", "next_posture_boundary"),

@@ -1,7 +1,7 @@
 /-!
 # Honest, watermarked idempotency
 
-Models keyed runs as the host offers them (`RunKey`,
+Models keyed runs as the host offers them (`IdempotencyKey`,
 `crates/worth-query-host/src/write/keyed.rs`) over the spine's keyed
 receipts (`Home::run_with_key`, `Home::retire_keyed_runs`,
 `crates/worth-home/src/keyed.rs`) and the effect ledger's
@@ -26,11 +26,18 @@ after a `ProvenNotExecuted` report, so a `StillUncertain` one never is.
 -/
 
 /- Assumptions & Code-Path Map
-System guarantee: `no_double_execution`, `retired_key_is_unknown`,
+System guarantee: replay_exact, splice_position, `no_double_execution`, `retired_key_is_unknown`,
 `unbounded_never_retired`, `replay_never_resurrects`,
 `still_uncertain_never_redispatched`.
 
 Assumptions:
+  Keyed output bytes are opaque after canonical encoding. Tx::decide_key
+  returns the stored bytes and derives each ledger position from the receipt
+  stamp, first ordinal and count. Splice admits at most 65536 effects per
+  position (crates/worth-relational/src/commit/stage.rs). The ordinal proof models this address calculation
+  independently of the abstract sequential IDs used by the dispatch model.
+  Mutants substitute empty bytes, omit the initial ordinal or replay below
+  the watermark. Witness: receipt_vector.
   A1 A run whose key has a receipt replays (same principal and request) or
      conflicts, without running; with no receipt, a key issued before the
      durable watermark is unknown (`Home::run_keyed`,
@@ -41,7 +48,7 @@ Assumptions:
      falls (`OpsHome::retire_keyed_runs`). Mutants: the watermark may fall,
      the cutoff is inclusive, the recorded ids outlive the receipt.
   A3 An unbounded key is issued at `i64::MAX`, past every watermark
-     (`RunKey::issued`, crates/worth-query-host/src/write/keyed.rs).
+     (`IdempotencyKey::issued`, crates/worth-query-host/src/write/keyed.rs).
      Mutant: unbounded keys issued at the epoch.
   A4 A claim takes only a pending effect; a settlement only an in-flight
      one; a report follows `report`
@@ -60,8 +67,8 @@ Assumptions:
   crates/worth-query-open/tests/suite/keyed_idempotency.rs in the model.
 
 Modeled Rust paths:
-  crates/worth-query-host/src/write/keyed.rs: RunKey, run (a keyed
-    `Session::act`, `Run::with_request_key`)
+  crates/worth-query-host/src/write/keyed.rs: IdempotencyKey, run (a keyed
+    `Session::act`, `Session::act_keyed`)
   crates/worth-query-host/src/write/preview.rs: prepare_preview (a keyed
     `Session::prepare_preview`)
   crates/worth-query-ops/src/ops_home/storage.rs: OpsHome::retire_keyed_runs
@@ -103,26 +110,27 @@ namespace WatermarkIdempotency
 /-- `i64::MAX` microseconds: the instant the spine keeps for an unbounded key. -/
 def MAXT : Nat := 9223372036854775807
 
-inductive RunKey where
+inductive IdempotencyKey where
   | windowed (issued raw : Nat)
   | unbounded (raw : Nat)
   deriving DecidableEq, Repr
 
-def RunKey.raw : RunKey → Nat
+def IdempotencyKey.raw : IdempotencyKey → Nat
   | .windowed _ r => r
   | .unbounded r => r
 
-def RunKey.issued : RunKey → Nat
+def IdempotencyKey.issued : IdempotencyKey → Nat
   | .windowed i _ => min i MAXT
   | .unbounded _ => MAXT
 
-def RunKey.isUnbounded : RunKey → Bool
+def IdempotencyKey.isUnbounded : IdempotencyKey → Bool
   | .windowed _ _ => false
   | .unbounded _ => true
 
 structure Receipt where
   principal : Nat
   bound : Nat
+  made : List UInt8
   issued : Nat
   deriving DecidableEq, Repr
 
@@ -154,7 +162,7 @@ structure Ledger where
 
 inductive Outcome where
   | executed (ids : List Nat)
-  | replayed (ids : List Nat)
+  | replayed (ids : List Nat) (made : List UInt8)
   | conflict
   | unknown
   | nothing
@@ -174,20 +182,37 @@ def predates (w : Option Nat) (issued : Nat) : Bool :=
 
 /-- `Home::run_keyed`: principal `p` runs `k` for request `req`, its commit
 sending `n` effects; `lands` is whether the commit landed. -/
-def run (L : Ledger) (p : Nat) (k : RunKey) (req n : Nat) (lands : Bool) : Ledger × Outcome :=
+def run (L : Ledger) (p : Nat) (k : IdempotencyKey) (req n : Nat) (lands : Bool) (made : List UInt8 := []) : Ledger × Outcome :=
   match L.receipts k.raw with
-  | some r => (L, if r.principal = p ∧ r.bound = req then .replayed (L.recorded k.raw) else .conflict)
+  | some r => (L, if r.principal = p ∧ r.bound = req then .replayed (L.recorded k.raw) r.made else .conflict)
   | none =>
     if predates L.watermark k.issued then (L, .unknown)
     else if lands then
       let ids := List.range' L.next n
       ({ L with
-          receipts := upd L.receipts k.raw (some ⟨p, req, k.issued⟩),
+          receipts := upd L.receipts k.raw (some ⟨p, req, made, k.issued⟩),
           recorded := upd L.recorded k.raw (L.recorded k.raw ++ ids),
           effects := fun x => if L.next ≤ x ∧ x < L.next + n then some .pending else L.effects x,
           next := L.next + n,
           runs := ⟨k.raw, k.issued, k.isUnbounded, ids⟩ :: L.runs }, .executed ids)
     else (L, .nothing)
+
+/-- A retry returns exactly the stored identities regardless of the next attempted answer. -/
+theorem replay_exact (L : Ledger) (r : Receipt) (k : IdempotencyKey) (n : Nat)
+    (attempt : List UInt8) (h : L.receipts k.raw = some r) :
+    (run L r.principal k r.bound n true attempt).2 = .replayed (L.recorded k.raw) r.made := by
+  simp [run, h]
+
+def receiptPosition (lsn first k : Nat) : Nat := (lsn <<< 16) ||| (first + k)
+
+def spliceIds (lsn count : Nat) : List Nat :=
+  (List.range count).map fun ordinal => (lsn <<< 16) ||| ordinal
+
+theorem splice_position (lsn first count k : Nat) (inside : k < count) :
+    (spliceIds lsn (first + count))[first + k]? = some (receiptPosition lsn first k) := by
+  have h : first + k < first + count := by omega
+  rw [List.getElem?_eq_getElem (by simp [spliceIds, h])]
+  simp [spliceIds, receiptPosition]
 
 def mark (L : Ledger) (before : Nat) : Nat :=
   match L.watermark with
@@ -252,7 +277,7 @@ def reconcile (L : Ledger) (id : Nat) (o : Report) : Ledger × Outcome :=
   | none, _ => (L, .refused)
 
 inductive Op where
-  | run (p : Nat) (k : RunKey) (req n : Nat) (lands : Bool)
+  | run (p : Nat) (k : IdempotencyKey) (req n : Nat) (lands : Bool)
   | retire (before : Nat)
   | claim (id : Nat)
   | settle (id : Nat) (o : Driver)
@@ -267,6 +292,10 @@ def step (L : Ledger) : Op → Ledger × Outcome
 
 def empty : Ledger :=
   ⟨fun _ => none, fun _ => [], none, fun _ => none, 0, [], fun _ => 0, fun _ => 0⟩
+
+theorem receipt_vector :
+    (run (run empty 1 (.unbounded 2) 3 2 true [7,11]).1 1 (.unbounded 2) 3 2 true).2 =
+      .replayed [0,1] [7,11] ∧ receiptPosition 3 5 1 = 196614 := by decide
 
 inductive Reachable : Ledger → Prop where
   | init : Reachable empty
@@ -296,16 +325,16 @@ theorem good_empty : Good empty := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
     simp [empty]
 
-theorem issued_bound (k : RunKey) : k.issued ≤ MAXT := by
-  cases k <;> simp [RunKey.issued, Nat.min_le_right]
+theorem issued_bound (k : IdempotencyKey) : k.issued ≤ MAXT := by
+  cases k <;> simp [IdempotencyKey.issued, Nat.min_le_right]
 
-theorem unbounded_issued {k : RunKey} (h : k.isUnbounded = true) : k.issued = MAXT := by
-  cases k <;> simp_all [RunKey.isUnbounded, RunKey.issued]
+theorem unbounded_issued {k : IdempotencyKey} (h : k.isUnbounded = true) : k.issued = MAXT := by
+  cases k <;> simp_all [IdempotencyKey.isUnbounded, IdempotencyKey.issued]
 
 theorem mem_range' {x a n : Nat} : x ∈ List.range' a n ↔ a ≤ x ∧ x < a + n := by
   simp [List.mem_range'_1]
 
-theorem good_run {L : Ledger} (g : Good L) (p : Nat) (k : RunKey) (req n : Nat) (lands : Bool) :
+theorem good_run {L : Ledger} (g : Good L) (p : Nat) (k : IdempotencyKey) (req n : Nat) (lands : Bool) :
     Good (run L p k req n lands).1 := by
   unfold run
   cases hr : L.receipts k.raw with
@@ -337,7 +366,7 @@ theorem good_run {L : Ledger} (g : Good L) (p : Nat) (k : RunKey) (req n : Nat) 
           | tail _ hy => exact g.runIssued y hy u
         · intro y hy
           cases hy with
-          | head => exact Or.inl ⟨⟨p, req, k.issued⟩, by simp [upd], Nat.le_refl _⟩
+          | head => exact Or.inl ⟨⟨p, req, [], k.issued⟩, by simp [upd], Nat.le_refl _⟩
           | tail _ hy =>
             rcases g.covered y hy with ⟨r', h', le⟩ | right
             · refine Or.inl ⟨r', ?_, le⟩
@@ -545,7 +574,7 @@ theorem no_double_execution {L : Ledger} (h : Reachable L) : (L.runs.map keyOf).
   (reachable_good h).nodup
 
 /-- A key that executed and whose receipt is gone is answered unknown. -/
-theorem retired_key_is_unknown {L : Ledger} (h : Reachable L) (p : Nat) (k : RunKey) (req n : Nat)
+theorem retired_key_is_unknown {L : Ledger} (h : Reachable L) (p : Nat) (k : IdempotencyKey) (req n : Nat)
     (lands : Bool) (ran : ∃ y ∈ L.runs, y.raw = k.raw ∧ y.issued = k.issued)
     (retired : L.receipts k.raw = none) : (run L p k req n lands).2 = .unknown := by
   obtain ⟨y, hy, raw, iss⟩ := ran
@@ -571,8 +600,8 @@ theorem unbounded_never_retired {L : Ledger} (h : Reachable L) (y : Run) (hy : y
 
 /-- **No resurrection.** A replay reports the effects of the run that wrote
 the live receipt, and no effect of any other run of the key. -/
-theorem replay_never_resurrects {L : Ledger} (h : Reachable L) (p : Nat) (k : RunKey) (req n : Nat)
-    (lands : Bool) (ids : List Nat) (replay : (run L p k req n lands).2 = .replayed ids) :
+theorem replay_never_resurrects {L : Ledger} (h : Reachable L) (p : Nat) (k : IdempotencyKey) (req n : Nat)
+    (lands : Bool) (ids : List Nat) (bytes : List UInt8) (replay : (run L p k req n lands).2 = .replayed ids bytes) :
     ∃ r y, L.receipts k.raw = some r ∧ y ∈ L.runs ∧ keyOf y = (k.raw, r.issued) ∧
       ids = y.effects ∧ ∀ z ∈ L.runs, keyOf z ≠ keyOf y → ∀ id ∈ ids, id ∉ z.effects := by
   have g := reachable_good h
@@ -587,6 +616,7 @@ theorem replay_never_resurrects {L : Ledger} (h : Reachable L) (p : Nat) (k : Ru
     simp only [hr] at replay
     by_cases b : r.principal = p ∧ r.bound = req
     · simp only [b, and_self, ite_true, Outcome.replayed.injEq] at replay
+      have replay := replay.1
       obtain ⟨y, hy, a, iss, rec⟩ := g.owned _ r hr
       refine ⟨r, y, rfl, hy, by simp [keyOf, a, iss], by rw [← replay, rec], ?_⟩
       intro z hz ne id hid hz'
@@ -629,7 +659,7 @@ def keyedScript : List Op :=
 
 def tag : Outcome → Nat
   | .executed _ => 1
-  | .replayed _ => 2
+  | .replayed _ _ => 2
   | .unknown => 3
   | .recorded => 4
   | _ => 0
@@ -643,6 +673,6 @@ def reuseScript : List Op :=
    .run 2 (.windowed 61000000 5) 3 0 true, .run 2 (.windowed 61000000 5) 3 0 true]
 
 theorem reuse_vector : outcomes empty reuseScript =
-    [.executed [0], .recorded, .executed [], .replayed []] := by decide
+    [.executed [0], .recorded, .executed [], .replayed [] []] := by decide
 
 end WatermarkIdempotency

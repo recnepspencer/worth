@@ -256,7 +256,7 @@ fn criss_cross_resolution_and_action_survive_the_same_reopen() {
     let (resolved, _) = refs
         .review_merge(w.source, &decisions, WHO, &terms, &unbounded_work())
         .unwrap();
-    let action = ActionPlan::new("register", 1, w.row, &[7], review(distinct(2)));
+    let action = ActionPlan::new("register", 1, w.row, [7; 32], review(distinct(2)));
     let p = refs
         .plan_signed(
             &resolved.preview.proposal,

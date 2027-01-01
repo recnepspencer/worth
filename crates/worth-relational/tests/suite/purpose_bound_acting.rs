@@ -195,7 +195,7 @@ fn purpose_bound_custom_ability_refuses_keyed_receipt_replay() {
     let digest = [7; 32];
     let (head, entity) = world.seeded(|tx| {
         let entity = tx.create(ORDER, 0, SCOPE).unwrap();
-        tx.record_keyed_receipt(key, ACTOR, NEVER_RETIRED, digest)
+        tx.record_keyed_receipt(key, ACTOR, NEVER_RETIRED, digest, Vec::new())
             .unwrap();
         entity
     });

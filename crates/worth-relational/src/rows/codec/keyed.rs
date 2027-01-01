@@ -11,9 +11,8 @@ use worth_authz::SignedAction;
 use worth_id::{CommitId, EntityId};
 use worth_value::{RawBytes, Timestamp, Value};
 
-/// A keyed run's receipt: who ran it, the digest it is bound to, when the caller first issued
-/// it, and the ledger ids of the effects its own commit enqueued — recorded as that commit is
-/// applied, so the receipt and its effects land, replay and retire as one row.
+/// A receipt carries the canonical identities and the range of effects
+/// enqueued by the operation. The WAL stamp fixes the ledger position.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct KeyedReceiptRow {
     pub(crate) principal: EntityId,

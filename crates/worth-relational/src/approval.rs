@@ -63,19 +63,9 @@ impl ActionPlan {
         name: &'static str,
         version: u16,
         subject: EntityId,
-        payload: &[u8],
+        input: [u8; 32],
         rule: ApprovalDecl,
     ) -> Self {
-        let input = derive(
-            Domain::ActionPlan,
-            &[
-                b"input",
-                name.as_bytes(),
-                &version.to_le_bytes(),
-                &subject.to_le_bytes(),
-                payload,
-            ],
-        );
         Self {
             name,
             version,
@@ -110,16 +100,12 @@ impl ActionPlan {
     pub fn rule(&self) -> ApprovalDecl {
         self.rule
     }
+    /// Extend the canonical operation commitment with the exact reviewed reads.
+    pub fn reviewed_digest(input: [u8; 32], review: [u8; 32]) -> [u8; 32] {
+        derive(Domain::ActionPlan, &[b"reviewed/v1", &input, &review])
+    }
     pub fn input_digest(&self) -> [u8; 32] {
         self.input
-    }
-    /// Bind a keyed receipt to both the submitted payload and the expected
-    /// plan. Replaying it never needs the subject's post-commit state.
-    pub fn keyed_request(&self, request: [u8; 32], expected: [u8; 32]) -> [u8; 32] {
-        derive(
-            Domain::ActionPlan,
-            &[b"receipt", &request, &self.input, &expected],
-        )
     }
     fn key(&self, branch: BranchId) -> RowKey {
         approval_key(self.subject(branch), self.name)
@@ -166,7 +152,7 @@ impl ReadView {
             plan.key(self.branch),
             case.digest(),
             history,
-            Some(case.intent()),
+            Some(case.digest()),
             |current| {
                 let request =
                     ActionApprovalRequest::new(self.audience, row, current, &authors, &rules);
@@ -263,11 +249,11 @@ impl Tx {
             let who = self.audience()?.principal();
             self.spend_fresh_auth(
                 who,
-                worth_authz::IntentDigest::new(case.intent()),
+                worth_authz::IntentDigest::new(case.digest()),
                 admission.ok_or(Error::StalePlan)?,
             )?;
         }
-        self.spend_nonce(action_nonce_key(case.intent()), Error::ActionPlanSpent)?;
+        self.spend_nonce(action_nonce_key(case.digest()), Error::ActionPlanSpent)?;
         let (candidates, _) =
             self.with_facts(|facts| approvals_at(facts.home_rows(), plan.key(branch), expected))??;
         let quorum = ActionQuorum {
@@ -341,7 +327,7 @@ impl CaseReview {
         self.check_vote(root, actor, schema, expected)?;
         if root
             .home_rows
-            .get(&action_nonce_key(self.intent()))?
+            .get(&action_nonce_key(self.digest()))?
             .is_some()
         {
             return Err(Error::ActionPlanSpent);

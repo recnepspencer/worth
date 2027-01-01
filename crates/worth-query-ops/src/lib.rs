@@ -30,10 +30,10 @@ mod worker;
 pub use compute::{JobContext, ManagedComputeJob, MemoWriter, OpsPreviewExt};
 pub use diagnostics::{Diagnostics, TransactionFeed};
 pub use ext::{
-    detached_compute, OpsCommittedExt, OpsConflictReviewExt, OpsDraftAdvancedExt, OpsDraftExt,
-    OpsErrorExt, OpsGovernanceTxExt, OpsGovernanceWriteExt, OpsQueryPageExt, OpsReadExt,
-    OpsReadinessExt, OpsRefTransactionExt, OpsSessionBranchesExt, OpsSessionExt,
-    PinnedSnapshotOpsExt, PlatformSupply,
+    detached_compute, OpsConflictReviewExt, OpsDraftAdvancedExt, OpsDraftExt, OpsErrorExt,
+    OpsGovernanceTxExt, OpsGovernanceWriteExt, OpsQueryPageExt, OpsReadExt, OpsReadinessExt,
+    OpsRefTransactionExt, OpsSessionBranchesExt, OpsSessionExt, PinnedSnapshotOpsExt,
+    PlatformSupply,
 };
 pub use governance::Governance;
 pub use live::{

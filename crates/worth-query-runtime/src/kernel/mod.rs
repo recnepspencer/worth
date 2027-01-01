@@ -22,6 +22,7 @@ pub use child_cutoff::{
     accept_flight, child_cutoff, covers_answer, replayable_leaf, retain_answer, Cut, Retention,
 };
 mod display;
+pub(crate) mod plan_digest;
 pub use display::{can_carry, can_serve, same_question};
 mod fold;
 pub use fold::{fold_notify, fold_save};

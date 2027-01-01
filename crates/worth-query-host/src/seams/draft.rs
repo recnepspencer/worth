@@ -16,7 +16,7 @@ use worth_relational::{
 use worth_value::RawBytes;
 
 use crate::session::Session;
-use crate::write::{Acted, Draft};
+use crate::write::Draft;
 use crate::Error;
 
 impl<P: ProgramScope, A> RuntimeDraft<P, A> for Draft<'_, P, A> {
@@ -246,14 +246,13 @@ impl<P: WorthProgram> RuntimeRefTransaction<P> for crate::session::RefTransactio
 
 impl<P: ProgramScope> RuntimeSessionSupply<P> for Session<P> {
     type Draft<'d, S> = Draft<'d, P, S>;
-    type Acted<R> = Acted<R>;
 
     fn runtime_try_supply<A, S, R, E>(
         &self,
         grant: &PlatformRecordGrant<P>,
         row: EntityRef<A>,
         write: impl FnMut(&mut Self::Draft<'_, S>) -> Result<R, E>,
-    ) -> Result<Self::Acted<R>, E>
+    ) -> Result<(R, worth_home::Receipt), E>
     where
         P: WorthProgram,
         A: WorthAnswer<Supplier = worth_query_decl::lowering::JobAnswered>,

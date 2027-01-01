@@ -96,7 +96,7 @@ impl<'a, P: ProgramScope, A> Draft<'a, P, A> {
     /// checks `B`'s `requires` ability on `B`'s subject inside the transaction,
     /// refuses composing quorum or fresh-auth actions, and credits all
     /// `written_by` slot writes made inside `B` to `B`.
-    pub fn subaction<B: InstalledAction<P>>(&mut self, input: B) -> Result<B::Output, B::Refusal>
+    pub fn subaction<B: InstalledAction<P>>(&mut self, input: B) -> Result<B::Made, B::Refusal>
     where
         P: Declares<Action, B>,
         A: Composes<B>,

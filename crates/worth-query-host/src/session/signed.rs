@@ -14,7 +14,6 @@ use worth_query_runtime::{
     SignedMergeReceipt, SignedMergeStatus, SignedPlanState, StagedSignedState,
 };
 use worth_relational::Error::MergePlanChanged;
-use worth_value::encode_column;
 
 impl<P: WorthProgram> RefTransaction<'_, P> {
     /// Bind the last exact-head review, edits, unbounded ticket and installed
@@ -59,10 +58,21 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
                 worth_query_runtime::ErrorInner::NoMergeContribution,
             ));
         }
-        let subject: EntityId = input.subject(session.principal()).into();
-        let slots = input.into_slots()?;
+        let operation = crate::Plan::bind(
+            session.program().name(),
+            self.target,
+            session.principal(),
+            input,
+            None,
+            None,
+        )?;
+        let subject: EntityId = operation.subject().into();
+        let slots = operation.slots().clone();
         let resources = session.resources_ref()?;
-        let action = session.bind_action(decl, subject, encode_column(&slots)?.as_bytes())?;
+        let action = session
+            .inner
+            .core
+            .bind_action(decl, subject, operation.intent())?;
         let plan = self.refs.plan_signed(
             state.binding.proposal.inner(),
             &self.door.intent,

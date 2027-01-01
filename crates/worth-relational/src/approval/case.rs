@@ -43,17 +43,6 @@ impl CaseReview {
     pub fn deadline(&self) -> Option<Timestamp> {
         self.deadline
     }
-    pub fn intent(&self) -> Digest {
-        derive(
-            Domain::ActionPlan,
-            &[
-                b"case-spend",
-                &self.head.home.to_bytes(),
-                &self.head.branch.get().to_le_bytes(),
-                &self.digest,
-            ],
-        )
-    }
     pub fn digest(&self) -> Digest {
         self.digest
     }
@@ -245,7 +234,11 @@ impl ReadView {
             output.finish(),
             self.commit().to_bytes(),
         );
-        let mut plan = worth_id::Derivation::new(Domain::ActionPlan).framed(b"approved-case");
+        let head = self.branch_head()?.0;
+        let mut plan = worth_id::Derivation::new(Domain::ActionPlan)
+            .framed(b"approved-case")
+            .fixed(&head.home.to_bytes())
+            .fixed(&head.branch.get().to_le_bytes());
         for part in parts {
             plan = plan.fixed(&part);
         }
@@ -259,10 +252,10 @@ impl ReadView {
         Ok(CaseReview {
             input: input.to_vec(),
             action,
-            digest: plan.finish(),
+            digest: ActionPlan::reviewed_digest(action.input, plan.finish()),
             fields,
             names: std::iter::once(None).chain(names).collect(),
-            head: self.branch_head()?.0,
+            head,
             posture: self.posture()?,
             principal: self.audience.principal(),
             deadline: self.next_deadline()?.into_iter().chain(deadline).min(),

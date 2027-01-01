@@ -20,7 +20,7 @@ use worth_value::{KeyProvider, KeyVersion, KmsScope, RevealedSecret, Timestamp};
 use super::Session;
 
 use crate::write::{secret_binding, Repeat};
-use crate::{Acted, Error};
+use crate::Error;
 
 /// The intent a step-up proof must be issued for to reveal `field` of
 /// `id`.
@@ -43,7 +43,7 @@ struct Cell {
 impl<P: ProgramScope> Session<P> {
     /// Seals `value` (`Some`) or rotates (`None`) secret `field` of `id` under
     /// zero-field action `A` without exposing a `Draft` closure. Returns
-    /// `Ok(Acted<bool>)` (`true` when sealed or rotated, `false` on no-op rotation).
+    /// `Ok(bool)` (`true` when sealed or rotated, `false` on no-op rotation).
     #[inline]
     pub fn write_secret<A, E, S, const I: u16>(
         &self,
@@ -52,7 +52,7 @@ impl<P: ProgramScope> Session<P> {
         value: Option<&S::Plain>,
         rotate_to: Option<KeyVersion>,
         custody: (&dyn KeyProvider, &KmsScope),
-    ) -> Result<Acted<bool>, Error>
+    ) -> Result<bool, Error>
     where
         P: Declares<Entity, E> + Declares<Action, A>,
         A: WorthAction<Basis = Latest> + WorthEmptyAction + WritesField<E, I> + Reads<E>,
@@ -61,13 +61,22 @@ impl<P: ProgramScope> Session<P> {
     {
         let branch = self.branch()?;
         let resources = self.resources_ref()?;
-        crate::write::act::<P, A, bool, Acted<bool>, Error>(
+        crate::write::act::<P, A, bool, (bool, Option<worth_home::Receipt>), Error>(
             &self.inner.core,
             resources,
             (branch, self.inner.actor),
             (id.id(), None, None),
             None,
+            worth_query_runtime::plan_intent(
+                self.program().name(),
+                A::ACTION,
+                id.id(),
+                &[],
+                None,
+                None,
+            ),
             Repeat::Fresh,
+            None,
             &mut |draft| match (value, rotate_to) {
                 (Some(plain), _) => {
                     draft.seal(id, field, plain, custody)?;
@@ -84,6 +93,7 @@ impl<P: ProgramScope> Session<P> {
             },
             None,
         )
+        .map(|(made, _)| made)
     }
 
     /// Reveals secret `field` of `id` as its declared plaintext type, with

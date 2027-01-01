@@ -100,7 +100,8 @@ pub(super) fn error_kind(error: &Error) -> ErrorKind {
         | ErrorInner::SnapshotStale { .. }
         | ErrorInner::LeaseChanged
         | ErrorInner::AnswerClosed(_)
-        | ErrorInner::NotExecuted { .. }
+        | ErrorInner::IdempotencyConflict
+        | ErrorInner::InFlight
         | ErrorInner::BranchName { exists: true }
         | ErrorInner::IdempotencyUnknown { .. }
         | ErrorInner::ObservationUnavailable => ErrorKind::Conflict,
@@ -165,7 +166,8 @@ pub(super) fn refusal_spec(error: &Error) -> RefusalSpec {
         ErrorInner::ForeignView => worth_relational::Error::ForeignView.spec(),
         ErrorInner::Contended { .. } => ErrorSpec::new("HOST_CONTENDED", Conflict, RETRY, SAFE, 409, "Retry the write later."),
         ErrorInner::ReleaseUnavailable => ErrorSpec::new("HOST_RELEASE_UNAVAILABLE", Unavailable, FINAL, SAFE, 403, ""),
-        ErrorInner::NotExecuted { .. } => ErrorSpec::new("HOST_NOT_EXECUTED", Conflict, FINAL, SAFE, 409, "Match on Acted: the keyed run was replayed, is in flight or conflicts."),
+        ErrorInner::IdempotencyConflict => ErrorSpec::new("HOST_IDEMPOTENCY_CONFLICT", Conflict, FINAL, SAFE, 409, "Choose a new key for a different request."),
+        ErrorInner::InFlight => ErrorSpec::new("HOST_IN_FLIGHT", Conflict, true, SAFE, 409, "Retry the same request after publication."),
         ErrorInner::UnknownBookmark => ErrorSpec::new("HOST_UNKNOWN_BOOKMARK", NotFound, FINAL, SAFE, 404, "List the bookmarks and name one of them."),
         ErrorInner::BranchName { exists: true } => ErrorSpec::new("HOST_BRANCH_NAME_TAKEN", Conflict, FINAL, ORACLE, 409, "Pick another branch name, or list the branches."),
         ErrorInner::BranchName { exists: false } => ErrorSpec::new("HOST_BRANCH_NAME_UNKNOWN", NotFound, FINAL, ORACLE, 404, "List the branches and name one of them."),
@@ -231,7 +233,8 @@ pub(super) fn fmt_inner(inner: &ErrorInner, f: &mut fmt::Formatter<'_>) -> fmt::
         ErrorInner::ForeignView => worth_relational::Error::ForeignView.fmt(f),
         ErrorInner::Contended { attempts } => write!(f, "the branch head moved under the write {attempts} times; retry later"),
         ErrorInner::ReleaseUnavailable => f.write_str("release unavailable"),
-        ErrorInner::NotExecuted { outcome } => write!(f, "the keyed write ran nothing on this call ({outcome}); match on Acted to read the outcome"),
+        ErrorInner::IdempotencyConflict => f.write_str("the key already binds another request"),
+        ErrorInner::InFlight => f.write_str("the key is in flight"),
         ErrorInner::UnknownBookmark => f.write_str("no bookmark has that name; list them with Session::bookmarks"),
         ErrorInner::BranchName { exists: true } => f.write_str("a branch already has that name; pick another"),
         ErrorInner::BranchName { exists: false } => f.write_str("no branch has that name; list them with SessionBranches::list"),

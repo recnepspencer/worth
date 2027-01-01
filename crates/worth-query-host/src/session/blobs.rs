@@ -10,7 +10,7 @@ use worth_store::{BlobId, BlobReader};
 use worth_value::Value;
 
 use super::Session;
-use crate::{write::Repeat, Acted, Error, SnapshotRead};
+use crate::{write::Repeat, Error, SnapshotRead};
 
 /// A principal-bound resumable blob upload.
 pub struct BlobUpload(worth_home::BlobUpload);
@@ -100,7 +100,7 @@ impl<P: ProgramScope> Session<P> {
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,
         staged: StagedBlobId,
-    ) -> Result<Acted<()>, Error>
+    ) -> Result<(), Error>
     where
         P: Declares<Entity, E> + Declares<Action, A>,
         A: WorthAction<Basis = Latest> + WorthEmptyAction + WritesField<E, I>,
@@ -109,16 +109,26 @@ impl<P: ProgramScope> Session<P> {
     {
         let branch = self.branch()?;
         let resources = self.resources_ref()?;
-        crate::write::act::<P, A, (), Acted<()>, Error>(
+        crate::write::act::<P, A, (), ((), Option<worth_home::Receipt>), Error>(
             &self.inner.core,
             resources,
             (branch, self.inner.actor),
             (id.id(), None, None),
             None,
+            worth_query_runtime::plan_intent(
+                self.program().name(),
+                A::ACTION,
+                id.id(),
+                &[],
+                None,
+                None,
+            ),
             Repeat::Fresh,
+            None,
             &mut |draft| draft.attach_blob(id, field, staged),
             None,
         )
+        .map(|(made, _)| made)
     }
 
     /// Opens the attachment at a fresh session head. For a row selected

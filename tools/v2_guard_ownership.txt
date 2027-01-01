@@ -133,15 +133,12 @@ crates/worth-http/src/live.rs live::State State
 crates/worth-http/src/live.rs live::Streams LiveStreamController
 crates/worth-http/src/live.rs live::Streams::join LiveStreamController Peer Peer State live_streams
 crates/worth-http/src/live.rs reference LiveStreamController Peer State
-crates/worth-http/src/router.rs reference RunKey
-crates/worth-http/src/router.rs router::Action::run RunKey
 crates/worth-http/src/router.rs router::Query::page LiveStreamController
 crates/worth-http/src/router.rs router::Subscribe LiveStreamController
 crates/worth-http/src/source.rs reference LiveStreamController
 crates/worth-http/src/source.rs source::LiveSource::attach next_posture_boundary on_dirty
 crates/worth-http/src/source.rs source::LiveSource::new LiveStreamController
 crates/worth-id/src/derive.rs reference KeyedRun
-crates/worth-jobs/src/basis.rs basis::Reviewed::stage RunKey
 crates/worth-net/src/client.rs client::WorthNetClient::report report
 crates/worth-net/src/client.rs client::WorthNetClient::take_report_status ReportStatus
 crates/worth-net/src/client.rs reference ReportStatus
@@ -172,7 +169,7 @@ crates/worth-net/src/wire/report.rs reference ReportStatus
 crates/worth-net/src/wire/report.rs wire::report::Packet ReportStatus
 crates/worth-net/src/wire/report.rs wire::report::Packet::decode ReportStatus ReportStatus ReportStatus
 crates/worth-net/src/wire/report.rs wire::report::receipt ReportStatus ReportStatus ReportStatus ReportStatus
-crates/worth-query-host/src/lib.rs reference EffectRecord LiveStreamController RunKey
+crates/worth-query-host/src/lib.rs reference EffectRecord LiveStreamController
 crates/worth-query-host/src/live/admitted.rs live::admitted::Admitted SharedPage
 crates/worth-query-host/src/live/admitted.rs live::admitted::Admitted::page_rows SharedPage
 crates/worth-query-host/src/live/admitted.rs reference SharedPage
@@ -221,29 +218,18 @@ crates/worth-query-host/src/session/watches.rs reference Watches
 crates/worth-query-host/src/session/watches.rs session::watches::Watches SharedPage Watches
 crates/worth-query-host/src/session/watches.rs session::watches::Watches::shared_page SharedPage shared_page
 crates/worth-query-host/src/write/act.rs write::act::act Keyed
-crates/worth-query-host/src/write/act.rs write::act::fresh CommitOutcome::Committed landed
-crates/worth-query-host/src/write/act.rs write::act::landed landed
+crates/worth-query-host/src/write/act.rs write::act::fresh CommitOutcome::Committed
 crates/worth-query-host/src/write/action.rs write::action::ActionRun::admit Keyed
-crates/worth-query-host/src/write/keyed.rs reference KeyedOutcome KeyedRun RunKey
-crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey RunKey
-crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey::bind Keyed
-crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey::issued KeyedRun
-crates/worth-query-host/src/write/keyed.rs write::keyed::replayed_effects EffectRecord
-crates/worth-query-host/src/write/keyed.rs write::keyed::run KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedRun RunKey run_with_key
+crates/worth-query-host/src/write/keyed.rs reference KeyedOutcome KeyedRun
+crates/worth-query-host/src/write/keyed.rs write::keyed::IdempotencyKey::issued KeyedRun
+crates/worth-query-host/src/write/keyed.rs write::keyed::run KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedRun run_with_key
 crates/worth-query-host/src/write/leases.rs write::leases::Draft::acquire_lease acquire_lease acquire_lease
 crates/worth-query-host/src/write/leases.rs write::leases::Draft::release_lease release_lease release_lease
 crates/worth-query-host/src/write/leases.rs write::leases::Draft::renew_lease renew_lease renew_lease
-crates/worth-query-host/src/write/mod.rs reference RunKey
 crates/worth-query-host/src/write/observed.rs reference ObservedValue
 crates/worth-query-host/src/write/observed.rs write::observed::DraftCore::require_fresh ObservedValue ObservedValue ObservedValue
-crates/worth-query-host/src/write/outcome.rs reference Committed EffectRecord RunKey
-crates/worth-query-host/src/write/outcome.rs write::outcome::Acted Committed EffectRecord
-crates/worth-query-host/src/write/outcome.rs write::outcome::Acted::executed Committed
-crates/worth-query-host/src/write/outcome.rs write::outcome::Repeat Keyed RunKey
-crates/worth-query-host/src/write/run.rs write::run::Run RunKey
-crates/worth-query-host/src/write/run.rs write::run::Run::resolve Keyed
-crates/worth-query-host/src/write/run.rs write::run::Run::reviewed RunKey
-crates/worth-query-host/src/write/run.rs write::run::Run::with_request_key RunKey
+crates/worth-query-host/src/write/outcome.rs write::outcome::Repeat Keyed
+crates/worth-query-host/src/write/plan.rs write::plan::Plan::resolve Keyed
 crates/worth-query-open/src/lib.rs reference EffectRetry
 crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::PinnedSnapshot::lease LeaseState
 crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::PinnedSnapshotOpsExt::lease LeaseState
@@ -344,8 +330,9 @@ crates/worth-relational/src/commit/observations.rs commit::observations::Tx::req
 crates/worth-relational/src/commit/observations.rs reference ObservationRevision Observations
 crates/worth-relational/src/commit/seal.rs commit::seal::Prepared Observations
 crates/worth-relational/src/commit/seal.rs commit::seal::seal EffectPosture
-crates/worth-relational/src/commit/splice.rs commit::splice::apply_home EffectRecord EffectState EffectState KeyedReceiptRow
-crates/worth-relational/src/commit/splice.rs reference EffectState KeyedReceiptRow
+crates/worth-relational/src/commit/splice.rs commit::splice::apply_home EffectRecord EffectState EffectState
+crates/worth-relational/src/commit/splice.rs reference EffectState
+crates/worth-relational/src/commit/stage.rs commit::stage::prepare KeyedReceiptRow
 crates/worth-relational/src/commit/stage.rs commit::stage::stage_commit EffectPosture
 crates/worth-relational/src/commit/stages.rs commit::stages::check_effect_posture EffectPosture
 crates/worth-relational/src/commit/stages.rs commit::stages::check_preview_changes EffectPosture
@@ -405,7 +392,7 @@ crates/worth-relational/src/lifecycle/pass.rs reference KeyedRun
 crates/worth-relational/src/lifecycle/transition.rs lifecycle::transition::CommitLifecycle::transition KeyedRun
 crates/worth-relational/src/rows/codec/keyed.rs reference KeyedReceiptRow RetentionRow
 crates/worth-relational/src/rows/codec/keyed.rs rows::codec::keyed::KeyedReceiptRow KeyedReceiptRow
-crates/worth-relational/src/rows/codec/keyed.rs rows::codec::keyed::KeyedReceiptRow::recording KeyedRuns
+crates/worth-relational/src/rows/codec/keyed.rs rows::codec::keyed::KeyedReceiptRow::bind_merge KeyedRuns
 crates/worth-relational/src/rows/codec/keyed.rs rows::codec::keyed::RetentionRow RetentionRow
 crates/worth-relational/src/rows/codec/lease.rs reference LeaseState
 crates/worth-relational/src/rows/codec/lease.rs rows::codec::lease::LeaseState LeaseState

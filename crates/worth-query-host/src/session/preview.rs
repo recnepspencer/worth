@@ -5,7 +5,7 @@ use worth_query_decl::lowering::{Action, Declares, Latest, ProgramScope, WorthAc
 
 use super::Session;
 use crate::read::PreviewSnapshot;
-use crate::write::{Acted, InstalledAction, PreparedPreview, Run, StagedPreview};
+use crate::write::{InstalledAction, Plan, PreparedPreview, StagedPreview};
 use crate::Error;
 
 impl<P: ProgramScope> Session<P> {
@@ -15,15 +15,34 @@ impl<P: ProgramScope> Session<P> {
     #[inline]
     pub fn preview<A: InstalledAction<P> + WorthAction<Basis = Latest>, R>(
         &self,
-        run: Run<'_, A>,
-        inspect: impl FnOnce(A::Output, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
+        input: A,
+        inspect: impl FnOnce(A::Made, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
+    ) -> Result<R, A::Refusal>
+    where
+        P: Declares<Action, A>,
+    {
+        let plan = Plan::installed::<P>(
+            self.program().name(),
+            self.branch()?,
+            self.principal(),
+            input,
+            None,
+        )?;
+        self.preview_plan(&plan, None, inspect)
+    }
+    /// Inspect precisely the operation covered by a step-up proof without spending it.
+    pub fn preview_plan<A: InstalledAction<P, Basis = Latest>, R>(
+        &self,
+        plan: &Plan<A>,
+        proof: Option<&crate::FreshAuthProof>,
+        inspect: impl FnOnce(A::Made, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
     ) -> Result<R, A::Refusal>
     where
         P: Declares<Action, A>,
     {
         let branch = self.branch()?;
         let resources = self.resources_ref()?;
-        let request = run.resolve(branch, self.principal())?;
+        let request = plan.resolve(self.program().name(), branch, proof)?;
         let target = (branch, self.inner.actor);
         crate::write::preview(&self.inner.core, resources, target, request, inspect)
     }
@@ -35,9 +54,9 @@ impl<P: ProgramScope> Session<P> {
     #[inline]
     pub fn prepare_preview<A: InstalledAction<P> + WorthAction<Basis = Latest>, R>(
         &self,
-        run: Run<'_, A>,
-        inspect: impl FnOnce(&A::Output, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
-    ) -> Result<PreparedPreview<P, A::Output, R>, A::Refusal>
+        plan: &Plan<A>,
+        inspect: impl FnOnce(&A::Made, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
+    ) -> Result<PreparedPreview<P, A::Made, R>, A::Refusal>
     where
         P: Declares<Action, A>,
     {
@@ -48,14 +67,17 @@ impl<P: ProgramScope> Session<P> {
             &self.inner.core,
             resources,
             target,
-            run.resolve(branch, self.principal())?,
+            plan.resolve(self.program().name(), branch, None)?,
             inspect,
         )
     }
 
     /// Publishes an inspected [`StagedPreview`] without re-running settlement.
     #[inline]
-    pub fn publish_preview<W>(&self, staged: StagedPreview<P, W>) -> Result<Acted<W>, Error> {
-        crate::write::publish_preview(&self.inner.core, self.inner.actor, staged)
+    pub fn publish_preview<W>(&self, staged: StagedPreview<P, W>) -> Result<W, Error> {
+        let (made, receipt) =
+            crate::write::publish_preview(&self.inner.core, self.inner.actor, staged)?;
+        self.observe(receipt);
+        Ok(made)
     }
 }

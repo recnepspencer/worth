@@ -15,8 +15,8 @@ use worth_query_decl::lowering::ProgramScope;
 use worth_relational::{ReadView, Reader};
 use worth_value::Timestamp;
 
-use super::action::{action_intent, ActionRun};
-use super::{Acted, Draft, Repeat};
+use super::action::ActionRun;
+use super::{Draft, Repeat};
 use crate::home::Core;
 use crate::read::{PinnedSnapshot, PreviewSnapshot};
 use crate::Error;
@@ -52,26 +52,24 @@ pub enum PreparedPreview<P, W, R> {
     /// The action was drafted, settled once and inspected: `inspect`'s
     /// answer, and the settlement to publish.
     Settled(R, StagedPreview<P, W>),
-    /// A keyed run its key answered without drafting anything, exactly as
-    /// [`crate::Session::act`] answers it: replayed, in flight, a conflict,
-    /// or withheld.
-    Answered(Acted<W>),
+    /// A matching key answered with the stored identities before drafting.
+    Answered(W),
 }
 
 impl<P, W, R> PreparedPreview<P, W, R> {
     /// The inspected answer and the settlement when this call drafted one;
-    /// otherwise the error [`Acted::executed`] gives for what answered.
+    /// a replay never has a staged transaction.
     pub fn settled(self) -> Result<(R, StagedPreview<P, W>), Error> {
         match self {
             Self::Settled(inspected, staged) => Ok((inspected, staged)),
             // A key never answers with an execution.
-            Self::Answered(acted) => acted.executed().and(Err(Error::release_unavailable())),
+            Self::Answered(_) => Err(Error::release_unavailable()),
         }
     }
 }
 
-impl<P, W, R> From<Acted<W>> for PreparedPreview<P, W, R> {
-    fn from(acted: Acted<W>) -> Self {
+impl<P, W, R> From<(W, Option<worth_home::Receipt>)> for PreparedPreview<P, W, R> {
+    fn from((acted, _): (W, Option<worth_home::Receipt>)) -> Self {
         Self::Answered(acted)
     }
 }
@@ -139,9 +137,9 @@ pub(crate) fn preview<P: ProgramScope, A: super::InstalledAction<P>, R>(
     resources: &P::Resources,
     (branch, actor): (BranchId, Reader),
     mut run: super::Request<'_, A>,
-    inspect: impl FnOnce(A::Output, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
+    inspect: impl FnOnce(A::Made, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
 ) -> Result<R, A::Refusal> {
-    let declared = (A::ACTION, run.subject, action_intent::<A>(run.subject));
+    let declared = (A::ACTION, run.subject, run.plan.intent());
     let action = ActionRun::admit(
         core,
         (branch, actor),
@@ -181,8 +179,8 @@ pub(crate) fn prepare_preview<P: ProgramScope, A: super::InstalledAction<P>, R>(
     resources: &P::Resources,
     (branch, actor): (BranchId, Reader),
     mut run: super::Request<'_, A>,
-    inspect: impl FnOnce(&A::Output, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
-) -> Result<PreparedPreview<P, A::Output, R>, A::Refusal> {
+    inspect: impl FnOnce(&A::Made, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
+) -> Result<PreparedPreview<P, A::Made, R>, A::Refusal> {
     let mut inspect = once(inspect);
     let mut settle = |action: &ActionRun<'_>, written, preview: CommitPreview, view: &ReadView| {
         let inspect = inspect().map_err(A::Refusal::from)?;
@@ -208,13 +206,15 @@ pub(crate) fn prepare_preview<P: ProgramScope, A: super::InstalledAction<P>, R>(
         views: &mut views,
     };
     let subject = (run.subject, run.proof, None);
-    let mut prepared: PreparedPreview<P, A::Output, R> = super::act::act(
+    let mut prepared: PreparedPreview<P, A::Made, R> = super::act::act(
         core,
         resources,
         (branch, actor),
         subject,
         run.approved,
+        run.plan.intent(),
         run.repeat,
+        Some(super::Codec::identity()),
         &mut |draft: &mut Draft<'_, P, A>| run.apply::<P, A::Refusal>(draft, resources, |_| Ok(())),
         Some(staging),
     )?;
