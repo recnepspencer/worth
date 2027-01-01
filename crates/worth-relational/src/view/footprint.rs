@@ -329,7 +329,7 @@ impl WatchFootprint {
             if !images.iter().any(|image| image.crosses(&region)) {
                 continue;
             }
-            if !after.same_group(&before, *aspect, *owner, key)? {
+            if !after.same_group_sample(&before, *aspect, *owner, key)? {
                 return Ok(true);
             }
         }

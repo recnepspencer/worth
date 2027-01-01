@@ -188,33 +188,59 @@ impl ReadView {
         key: &[u8],
     ) -> Result<bool, Error> {
         let slot = self.schema.group_slot(aspect)?;
+        // Memo reuse compares the disclosed answer. On a hit the recorded
+        // group address samples its current deadlines again.
+        Ok(self.disclosed_group(slot, aspect, owner, key)?
+            == old.disclosed_group(slot, aspect, owner, key)?)
+    }
+
+    fn disclosed_group(
+        &self,
+        slot: usize,
+        aspect: worth_id::SchemaAspectId,
+        owner: EntityId,
+        key: &[u8],
+    ) -> Result<Option<Vec<u8>>, Error> {
+        let DisclosedLookup::Visible(at) = self.locate(owner)? else {
+            return Ok(None);
+        };
+        let plan = self.schema.reduction(aspect)?;
+        let visible = if plan.reference_owner.is_some() {
+            self.members_visible(self, slot, aspect, owner, key)?
+        } else {
+            self.disclose(|rights| {
+                self.schema
+                    .observes_sources(rights, at.row(), &plan.sources)
+            })?
+        };
+        if !visible {
+            return Ok(None);
+        }
+        Ok(Some(self.selected.snapshot.indexes.reduction(
+            &self.schema,
+            slot,
+            owner,
+            key,
+        )?))
+    }
+
+    /// A watch must re-arm even when the disclosed total stays equal.
+    pub(super) fn same_group_sample(
+        &self,
+        old: &Self,
+        aspect: worth_id::SchemaAspectId,
+        owner: EntityId,
+        key: &[u8],
+    ) -> Result<bool, Error> {
+        let slot = self.schema.group_slot(aspect)?;
         let compare = |view: &Self| -> Result<Option<_>, Error> {
-            // Both heads use the same instant. Keep comparison reads out of
-            // the caller's deadline bounds and recorded memo sources.
             let selected = Self {
                 deadline_sources: None,
                 ..view.for_display(self.audience.at())
             };
-            let DisclosedLookup::Visible(at) = view.locate(owner)? else {
+            let Some(bytes) = selected.disclosed_group(slot, aspect, owner, key)? else {
                 return Ok(None);
             };
-            let plan = view.schema.reduction(aspect)?;
-            let visible = if plan.reference_owner.is_some() {
-                view.members_visible(view, slot, aspect, owner, key)?
-            } else {
-                view.disclose(|rights| {
-                    view.schema
-                        .observes_sources(rights, at.row(), &plan.sources)
-                })?
-            };
-            if !visible {
-                return Ok(None);
-            }
-            let bytes = view
-                .selected
-                .snapshot
-                .indexes
-                .reduction(&view.schema, slot, owner, key)?;
             selected.disclosed_group_deadlines(slot, owner, aspect, key)?;
             Ok(Some((
                 bytes,
