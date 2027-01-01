@@ -8,7 +8,7 @@ use crate::Error;
 use std::sync::Arc;
 use worth_authz::Ability;
 use worth_id::EntityId;
-use worth_value::{decode_admitted, DecodeBudget, Whole, Value, WorthSummary};
+use worth_value::{decode_admitted, DecodeBudget, Value, Whole, WorthSummary};
 
 impl ReadView {
     pub(crate) fn tracks_reductions(&self) -> bool {
@@ -128,6 +128,54 @@ impl ReadView {
             && a.rewinds == b.rewinds)
     }
 
+    /// A disclosed row diff alone cannot see a newly hidden contributor.
+    pub fn same_group(
+        &self,
+        old: &Self,
+        aspect: worth_id::SchemaAspectId,
+        owner: EntityId,
+        key: &[u8],
+    ) -> Result<bool, Error> {
+        let slot = self.schema.group_slot(aspect)?;
+        let compare = |view: &Self| -> Result<Option<Vec<u8>>, Error> {
+            if !view.exists(owner)? || !view.members_visible(view, slot, aspect, owner, key)? {
+                return Ok(None);
+            }
+            Ok(Some(view.selected.snapshot.indexes.reduction(
+                &view.schema,
+                slot,
+                owner,
+                key,
+            )?))
+        };
+        Ok(compare(old)? == compare(self)?)
+    }
+
+    fn members_visible(
+        &self,
+        origin: &Self,
+        position: usize,
+        aspect: worth_id::SchemaAspectId,
+        owner: EntityId,
+        key: &[u8],
+    ) -> Result<bool, Error> {
+        let plan = self.schema.reduction(aspect)?;
+        self.disclose_commit(&origin.selected, |rights| {
+            let index = origin
+                .selected
+                .snapshot
+                .indexes
+                .reduction_index(&self.schema, position)?;
+            index.every_member(owner, key, &mut |member| {
+                let DisclosedLookup::Visible(at) = origin.locate_in(member, rights)? else {
+                    return Ok(false);
+                };
+                self.schema
+                    .observes_sources(rights, at.row(), &plan.sources)
+            })
+        })
+    }
+
     /// Read the originally pinned snapshot under this head's authority.
     /// A retained historical selection has no forward-line witness.
     pub fn reduction<S: WorthSummary>(
@@ -141,12 +189,11 @@ impl ReadView {
             return Err(Error::Schema("expected group index"));
         };
         let table = self.schema.aspect(*aspect)?.table();
-        let class = self
-            .schema
-            .classes()
-            .child(table)
-            .filter(|c| c.owner == owner.table())
-            .ok_or(Error::Schema("wrong group owner"))?;
+        let plan = self.schema.reduction(*aspect)?;
+        let class = self.schema.classes().child(table);
+        if plan.reference_owner.or_else(|| class.map(|c| c.owner)) != Some(owner.table()) {
+            return Err(Error::Schema("wrong group owner"));
+        }
         let common = matches!((&self.access,&origin.access),(Some(a),Some(b)) if Arc::ptr_eq(a,b));
         if !crate::kernel::reduction_source(
             self.at_head(),
@@ -167,14 +214,22 @@ impl ReadView {
         let DisclosedLookup::Visible(selected) = selected else {
             return Ok(Whole::Undisclosed);
         };
-        let plan = self.schema.reduction(*aspect)?;
         if plan.fingerprint != S::FINGERPRINT.wire_tag() || key.len() != plan.keys {
             return Err(Error::Schema("different reduction type"));
         }
-        let allowed = self.disclose_commit(&origin.selected, |rights| {
-            self.schema
-                .observes_sources(rights, selected.row(), &plan.sources)
-        })?;
+        let key = crate::indexes::key_bytes(key)?;
+        let allowed = if plan.reference_owner.is_some() {
+            // The class edge cannot fence a move of an independent member.
+            if origin.commit() != self.commit() {
+                return Err(Error::SnapshotStale(origin.commit()));
+            }
+            self.members_visible(origin, position, *aspect, owner, &key)?
+        } else {
+            self.disclose_commit(&origin.selected, |rights| {
+                self.schema
+                    .observes_sources(rights, selected.row(), &plan.sources)
+            })?
+        };
         Whole::read_if(true, [allowed], || {
             let old = origin.root.reference(origin.branch)?;
             let now = self.root.reference(self.branch)?;
@@ -196,12 +251,14 @@ impl ReadView {
                 return Err(Error::SnapshotStale(origin.commit()));
             }
             if old.head != now.head {
-                let range = in_range(owner, class.via);
+                let range = in_range(
+                    owner,
+                    class.ok_or(Error::SnapshotStale(origin.commit()))?.via,
+                );
                 if origin.rows().range_stamp(&range)? != self.rows().range_stamp(&range)? {
                     return Err(Error::SnapshotStale(origin.commit()));
                 }
             }
-            let key = crate::indexes::key_bytes(key)?;
             let bytes =
                 origin
                     .selected
@@ -210,8 +267,20 @@ impl ReadView {
                     .reduction(&self.schema, position, owner, &key)?;
             origin.collect_selected(std::iter::once(owner))?;
             if origin.tracks_deadlines() && self.schema.deadlines().contains_key(&table) {
-                origin.group_deadline(owner, *aspect, &key)?;
-                origin.record_deadline(MemoDeadline::Group(owner, *aspect, key))?;
+                if plan.reference_owner.is_some() {
+                    origin
+                        .selected
+                        .snapshot
+                        .indexes
+                        .reduction_index(&self.schema, position)?
+                        .every_member(owner, &key, &mut |row| {
+                            origin.collect_selected(std::iter::once(row))?;
+                            Ok(true)
+                        })?;
+                } else {
+                    origin.group_deadline(owner, *aspect, &key)?;
+                    origin.record_deadline(MemoDeadline::Group(owner, *aspect, key))?;
+                }
             }
             Ok(decode_admitted(&bytes, DecodeBudget::STORED)?)
         })

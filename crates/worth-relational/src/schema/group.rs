@@ -72,7 +72,7 @@ pub(super) fn install(catalog: &mut Catalog) -> Result<(), Error> {
             &sources,
             plan.prefix(),
             Arc::make_mut(&mut catalog.aspects),
-            Arc::make_mut(&mut catalog.classes),
+            (Arc::make_mut(&mut catalog.classes), plan.reference_owner),
         )?;
         catalog
             .derived
@@ -204,15 +204,20 @@ impl Schema {
         aspect: SchemaAspectId,
         unit: &str,
     ) -> Result<Derivation, Error> {
-        let class = self
-            .classes()
-            .child(self.aspect(aspect)?.table())
-            .ok_or(Error::Schema("group class"))?;
+        let (owner, via) = if let Some(owner) = self.reduction(aspect)?.reference_owner {
+            (owner, None)
+        } else {
+            let class = self
+                .classes()
+                .child(self.aspect(aspect)?.table())
+                .ok_or(Error::Schema("group class"))?;
+            (class.owner, Some(class.via))
+        };
         Ok(hash
-            .fixed(&[7])
+            .fixed(&[if via.is_some() { 7 } else { 8 }])
             .u64(usize_to_u64(position))
-            .fixed(&class.owner.get().to_le_bytes())
-            .fixed(&class.via.to_le_bytes())
+            .fixed(&owner.get().to_le_bytes())
+            .fixed(&via.unwrap_or_default().to_le_bytes())
             .framed(unit.as_bytes())
             .u64(self.reduction(aspect)?.fingerprint)
             .u64(usize_to_u64(self.reduction(aspect)?.keys))

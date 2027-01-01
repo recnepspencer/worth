@@ -19,7 +19,9 @@ impl<E: WorthEntity> WorthSubject for E {
 /// The typed address excludes incarnation. A pin resolves it in its own head.
 // v2-guard: law-trait
 pub trait WorthGroup: Sized + WorthSubject<Ref = GroupRef<Self>, Input = Self::Row> {
-    type Row: ClassChild<Owner = Self::Owner>;
+    type Row: WorthEntity;
+    /// Reference field used as the first component of this address.
+    const VIA: u16;
     type Owner: WorthEntity;
     type Key: GroupKey;
     const NAME: &'static str;
@@ -246,7 +248,10 @@ pub trait MemberAddress: sealed::Members {
     fn address(&self) -> Result<(TypeId, EntityId, Vec<Value>), Error>;
 }
 
-impl<G: WorthGroup> MemberAddress for GroupRef<G> {
+impl<G: WorthGroup> MemberAddress for GroupRef<G>
+where
+    G::Row: ClassChild<Owner = G::Owner>,
+{
     type Subject = G;
     type Row = G::Row;
     fn address(&self) -> Result<(TypeId, EntityId, Vec<Value>), Error> {
