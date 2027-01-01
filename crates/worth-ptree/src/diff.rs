@@ -46,12 +46,12 @@ where
     /// loaded, so diffing a tree against an edit of it enters O(k log N)
     /// nodes for k changed keys. Handles are compared only
     /// when both stores confirm a shared page namespace.
-    /// Returns how many nodes it entered; a load failure ends the diff with
+    /// Returns how many nodes it entered; a load or visitor failure ends the diff with
     /// that error.
     pub fn diff(
         &self,
         after: &Self,
-        mut each: impl FnMut(&K, Option<&V>, Option<&V>),
+        mut each: impl FnMut(&K, Option<&V>, Option<&V>) -> Result<(), N::Error>,
     ) -> Result<usize, N::Error> {
         self.walk_diff(after, None, &mut each)
     }
@@ -63,7 +63,7 @@ where
         &self,
         after: &Self,
         intersects: impl Fn(&K, Option<&K>) -> bool,
-        mut each: impl FnMut(&K, Option<&V>, Option<&V>),
+        mut each: impl FnMut(&K, Option<&V>, Option<&V>) -> Result<(), N::Error>,
     ) -> Result<usize, N::Error> {
         self.walk_diff(after, Some(&intersects), &mut each)
     }
@@ -73,7 +73,7 @@ where
         &self,
         after: &Self,
         intersects: Option<&dyn Fn(&K, Option<&K>) -> bool>,
-        each: &mut dyn FnMut(&K, Option<&V>, Option<&V>),
+        each: &mut dyn FnMut(&K, Option<&V>, Option<&V>) -> Result<(), N::Error>,
     ) -> Result<usize, N::Error> {
         let shared = self.store.shares_handles(&after.store);
         let mut old = Side::new(&self.store);
@@ -106,13 +106,13 @@ where
                 }
                 Step::Removed => {
                     if let Front::Entry(key, value) = old.front() {
-                        each(key, Some(value), None);
+                        each(key, Some(value), None)?;
                     }
                     old.advance();
                 }
                 Step::Inserted => {
                     if let Front::Entry(key, value) = new.front() {
-                        each(key, None, Some(value));
+                        each(key, None, Some(value))?;
                     }
                     new.advance();
                 }
@@ -121,7 +121,7 @@ where
                         (old.front(), new.front())
                         && before != now
                     {
-                        each(key, Some(before), Some(now));
+                        each(key, Some(before), Some(now))?;
                     }
                     old.advance();
                     new.advance();

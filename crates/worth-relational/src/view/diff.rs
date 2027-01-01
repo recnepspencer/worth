@@ -249,17 +249,15 @@ impl ReadView {
         include: impl Fn(&RowKey) -> bool,
     ) -> Result<BTreeSet<(EntityId, SchemaAspectId)>, Error> {
         let (old, new) = (from.rows(), self.rows());
-        let same_filter = self.same_filter(from)?;
-        if same_filter || super::diff_scope::incremental_eligible(self, from)? {
-            let (rows, entered) = old.diff(new)?;
-            self.note_entered(entered);
-            if let Some(affected) = super::witnessed::affected_rows(self, from, &rows, same_filter)?
-            {
-                let mut aspects =
-                    changed_aspects((old, new), rows.into_iter().map(|row| row.key), &include)?;
-                super::diff_scope::entity_aspects((old, new), &affected, include, &mut aspects)?;
-                return Ok(aspects);
-            }
+        let mut aspects = BTreeSet::new();
+        let changed = |key| changed_aspects((old, new), key, &include, &mut aspects);
+        if let Some(mut affected) = super::diff_scope::structural_changes(self, from, changed)? {
+            let settled = self
+                .schema
+                .settled_from(affected.iter().copied(), [old, new])?;
+            affected.extend(settled);
+            super::diff_scope::entity_aspects((old, new), &affected, include, &mut aspects)?;
+            return Ok(aspects);
         }
         // A different home-tier filter or large propagation can expose or hide
         // any unchanged bundle; fall back to scanning application clusters.
@@ -377,27 +375,25 @@ impl ReadView {
 /// keys did not change. The two halves of a rekey name one logical row.
 pub(super) fn changed_aspects(
     (old, new): (&RowSpace, &RowSpace),
-    keys: impl IntoIterator<Item = RowKey>,
+    key: RowKey,
     include: impl Fn(&RowKey) -> bool,
-) -> Result<BTreeSet<(EntityId, SchemaAspectId)>, Error> {
-    let mut aspects = BTreeSet::new();
+    aspects: &mut BTreeSet<(EntityId, SchemaAspectId)>,
+) -> Result<(), Error> {
     let mut add = |key: &RowKey| {
         if include(key) {
             aspects.insert((key.entity(), key.aspect()));
         }
     };
-    for key in keys {
-        let entity = key.entity();
-        if key.bundled() {
-            add(&key);
-        } else if key == directory_key(entity) {
-            for rows in [old, new] {
-                if let Some(at) = rows.placement(entity)? {
-                    let range = RowKey::entity_range(Scope::Branch, at.cluster, entity);
-                    rows.scan(&range, |key, _| add(key))?;
-                }
+    let entity = key.entity();
+    if key.bundled() {
+        add(&key);
+    } else if key == directory_key(entity) {
+        for rows in [old, new] {
+            if let Some(at) = rows.placement(entity)? {
+                let range = RowKey::entity_range(Scope::Branch, at.cluster, entity);
+                rows.scan(&range, |key, _| add(key))?;
             }
         }
     }
-    Ok(aspects)
+    Ok(())
 }

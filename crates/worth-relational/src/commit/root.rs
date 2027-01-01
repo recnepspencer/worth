@@ -146,13 +146,12 @@ impl DbRoot {
                 return Ok(false);
             }
         }
-        let (changed, _) = self.home_rows.diff(&later.home_rows)?;
-        for row in changed {
-            if ClusterSpec::of(&row.key)?.tier != StorageTier::EvictableMemo {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        let mut only_memos = true;
+        self.home_rows.diff(&later.home_rows, |row| {
+            only_memos &= ClusterSpec::of(&row.key)?.tier == StorageTier::EvictableMemo;
+            Ok(())
+        })?;
+        Ok(only_memos)
     }
     pub fn head(&self, branch: BranchId) -> Result<Arc<CommitNode>, Error> {
         self.graph.get(self.reference(branch)?.head)

@@ -155,6 +155,7 @@ impl WatchFootprint {
                 |a, b| self.intersects(a, b),
                 |key, _, _| {
                     entities.insert(key.entity());
+                    Ok(())
                 },
             )?;
             to.note_entered(entered);

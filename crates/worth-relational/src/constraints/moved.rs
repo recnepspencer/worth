@@ -6,8 +6,8 @@ use worth_id::{EntityId, SchemaAspectId};
 
 use super::followed::{reach, read_row, Paths, Touched};
 use crate::rows::{
-    aspect_key, directory_key, DirectoryRow, Draft, Edge, RowChange, RowDiffed, RowKey, RowRead,
-    RowSpace, Scope, SystemCluster, RESERVED_CLUSTERS,
+    aspect_key, directory_key, DirectoryRow, Draft, Edge, RowChange, RowRead, RowSpace, Scope,
+    SystemCluster, RESERVED_CLUSTERS,
 };
 use crate::schema::{RowBefore, ScopedRow};
 use crate::Error;
@@ -25,44 +25,47 @@ pub struct Moved {
 impl Moved {
     /// A sealing draft's movement, from the rows it began on.
     pub(crate) fn of_draft(draft: &Draft) -> Result<Self, Error> {
-        let changes = draft.changes()?;
-        let sides = |c: &RowChange| (c.key, c.before.is_some(), c.after.is_some());
-        Ok(Self::of(draft.base(), changes.iter().map(sides)))
+        let mut moved = Self::unchanged(draft.base());
+        for change in draft.changes()?.iter() {
+            moved.observe(change);
+        }
+        Ok(moved)
     }
 
     /// A ref move from `before` to `after`, from their structural diff.
     pub fn between(before: &RowSpace, after: &RowSpace) -> Result<Self, Error> {
-        let (diffed, _) = before.diff(after)?;
-        let sides = |row: &RowDiffed| (row.key, row.before.is_some(), row.after.is_some());
-        Ok(Self::of(before, diffed.iter().map(sides)))
+        let mut moved = Self::unchanged(before);
+        before.diff(after, |change| {
+            moved.observe(&change);
+            Ok(())
+        })?;
+        Ok(moved)
     }
 
     /// A destination-only policy needs no changed-row enumeration.
     pub(crate) fn unchanged(before: &RowSpace) -> Self {
-        Self::of(before, std::iter::empty())
-    }
-
-    /// Each changed key with whether it held a row before and after.
-    fn of(before: &RowSpace, keys: impl Iterator<Item = (RowKey, bool, bool)>) -> Self {
-        let directory = SystemCluster::Directory.id();
-        let mut moved = Self {
+        Self {
             before: before.clone(),
             changed: BTreeSet::new(),
             added: Vec::new(),
             removed: Vec::new(),
-        };
-        for (key, stood, stands) in keys.filter(|(key, _, _)| key.scope() == Scope::Branch) {
-            if key.cluster() < RESERVED_CLUSTERS || key.cluster() == directory {
-                moved.changed.insert(key.entity());
-            } else if let Some(edge) = Edge::from_out_row(&key) {
-                match (stood, stands) {
-                    (false, true) => moved.added.push(edge),
-                    (true, false) => moved.removed.push(edge),
-                    _ => {}
-                }
+        }
+    }
+
+    fn observe(&mut self, change: &RowChange) {
+        let key = change.key;
+        if key.scope() != Scope::Branch {
+            return;
+        }
+        if key.cluster() < RESERVED_CLUSTERS || key.cluster() == SystemCluster::Directory.id() {
+            self.changed.insert(key.entity());
+        } else if let Some(edge) = Edge::from_out_row(&key) {
+            match (change.before.is_some(), change.after.is_some()) {
+                (false, true) => self.added.push(edge),
+                (true, false) => self.removed.push(edge),
+                _ => {}
             }
         }
-        moved
     }
 
     /// How `entity` stood before the movement, read untracked from the

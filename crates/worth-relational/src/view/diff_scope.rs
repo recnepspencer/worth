@@ -15,7 +15,7 @@ use worth_value::Value;
 use super::posture::home_authority_digest;
 use super::ReadView;
 use crate::rows::{
-    all_edges, aspect_key, directory_key, Edge, RowDiffed, RowKey, RowSpace, Scope, SystemCluster,
+    all_edges, aspect_key, directory_key, Edge, RowKey, RowSpace, Scope, SystemCluster,
 };
 use crate::schema::EdgeDirection;
 use crate::walks::{breadth_first, Adjacency, Route, WalkLimit};
@@ -27,30 +27,43 @@ pub(super) fn cap_for((old, new): (&RowSpace, &RowSpace)) -> usize {
     (old.entries().max(new.entries()) / 4).max(256)
 }
 
-/// Entities whose disclosure could possibly differ between `from` and `self`,
-/// computed from the structural diff `rows`. Returns `None` when the views
-/// cannot be compared incrementally (different home-tier authority, different
-/// head fences on historical views, or propagation exceeded its cap).
-pub(super) fn affected_entities(
+/// Row and edge disclosure share the same structural change visitor.
+/// For equal filters emit keys immediately. A changed policy needs the
+/// keys together to bound reach before incremental disclosure can start.
+pub(super) fn structural_changes(
     view: &ReadView,
     from: &ReadView,
-    rows: &[RowDiffed],
-    same_filter: bool,
+    mut each: impl FnMut(RowKey) -> Result<(), Error>,
 ) -> Result<Option<BTreeSet<EntityId>>, Error> {
-    if same_filter {
-        let moved = rows.iter().filter(|row| {
-            let sides = row.before.as_ref().zip(row.after.as_ref());
-            row.key == directory_key(row.key.entity())
-                && sides.is_some_and(|(a, b)| a.cell() != b.cell())
-        });
-        return Ok(Some(moved.map(|row| row.key.entity()).collect()));
-    }
-    if !incremental_eligible(view, from)? {
+    let same = view.same_filter(from)?;
+    if !same && !incremental_eligible(view, from)? {
         return Ok(None);
     }
-    let keys = rows.iter().map(|row| &row.key);
     let sides = (from.rows(), view.rows());
-    reached(view.schema.policy(), sides, keys, cap_for(sides))
+    let mut keys = Vec::new();
+    let mut moved = BTreeSet::new();
+    let entered = sides.0.diff(sides.1, |row| {
+        if !same {
+            keys.push(row.key);
+            return Ok(());
+        }
+        if row.key == directory_key(row.key.entity())
+            && let (Some(a), Some(b)) = (row.before, row.after)
+            && a.cell() != &b
+        {
+            moved.insert(row.key.entity());
+        }
+        each(row.key)
+    })?;
+    view.note_entered(entered);
+    if same {
+        return Ok(Some(moved));
+    }
+    let affected = reached(view.schema.policy(), sides, &keys, cap_for(sides))?;
+    if affected.is_some() {
+        keys.into_iter().try_for_each(each)?;
+    }
+    Ok(affected)
 }
 
 /// Entities whose disclosure the change of `keys` between two row spaces

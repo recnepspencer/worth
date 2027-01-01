@@ -184,27 +184,20 @@ impl ReadView {
 
     fn edge_candidates(&self, from: &Self) -> Result<BTreeSet<Edge>, Error> {
         let (old, new) = (from.rows(), self.rows());
-        let same_filter = self.same_filter(from)?;
-        if same_filter || super::diff_scope::incremental_eligible(self, from)? {
-            let (rows, entered) = old.diff(new)?;
-            self.note_entered(entered);
-            if let Some(affected) =
-                super::diff_scope::affected_entities(self, from, &rows, same_filter)?
-            {
-                let mut edges: BTreeSet<Edge> = rows
-                    .iter()
-                    .filter_map(|row| Edge::from_out_row(&row.key))
-                    .collect();
-                if !affected.is_empty() {
-                    super::diff_scope::incident_edges(self, (old, new), &affected, &mut edges)?;
-                }
-                return Ok(edges);
+        let mut edges = BTreeSet::new();
+        let changed = |key| {
+            edges.extend(Edge::from_out_row(&key));
+            Ok(())
+        };
+        if let Some(affected) = super::diff_scope::structural_changes(self, from, changed)? {
+            if !affected.is_empty() {
+                super::diff_scope::incident_edges(self, (old, new), &affected, &mut edges)?;
             }
+            return Ok(edges);
         }
         // A different home-tier filter or large propagation can change even
         // untouched edges. Each directed pair needs only its forward half.
         let range = RowKey::cluster_range(Scope::Branch, SystemCluster::RelationOut.id());
-        let mut edges = BTreeSet::new();
         for rows in [old, new] {
             rows.scan(&range, |key, _| edges.extend(Edge::from_out_row(key)))?;
         }
@@ -232,11 +225,18 @@ impl ReadView {
         }
         let (then, now) = (from.as_then_read(), self.as_then_read());
         let (from, to) = (then.as_ref().unwrap_or(from), now.as_ref().unwrap_or(self));
-        let (rows, entered) = from.rows().diff(to.rows())?;
-        self.note_entered(entered);
-        for row in rows {
+        let mut edges = Vec::new();
+        let entered = from.rows().diff(to.rows(), |row| {
             if let Some(edge) = Edge::from_out_row(&row.key)
                 && kinds.contains(&edge.kind)
+            {
+                edges.push(edge);
+            }
+            Ok(())
+        })?;
+        self.note_entered(entered);
+        for edge in edges {
+            if kinds.contains(&edge.kind)
                 && from.related(edge.kind, edge.from, edge.to)?
                     != to.related(edge.kind, edge.from, edge.to)?
             {
