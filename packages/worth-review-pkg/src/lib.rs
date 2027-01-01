@@ -182,13 +182,19 @@ impl<P: WorthProgram> ReviewCandidate<P> {
         conflict: &Conflict,
         choice: impl Into<Resolution>,
     ) -> Result<(), Error> {
-        let choice = choice.into();
-        self.review.resolve(conflict, choice)?;
-        for row in &mut self.conflicts {
-            if &row.conflict == conflict {
-                row.resolution = Some(choice);
-            }
+        let mut updated = self.review.clone_merge()?;
+        updated.resolve(conflict, choice)?;
+        self.install_choices(updated)
+    }
+
+    // A choice can affect multiple rows. Read them all before replacing the plan.
+    fn install_choices(&mut self, updated: ConflictReview<P>) -> Result<(), Error> {
+        let mut rows = self.conflicts.clone();
+        for row in &mut rows {
+            row.resolution = updated.chosen(&row.conflict)?;
         }
+        self.conflicts = rows;
+        self.review = updated;
         (self.sealed, self.approval) = (None, None);
         Ok(())
     }
@@ -198,14 +204,12 @@ impl<P: WorthProgram> ReviewCandidate<P> {
     pub fn resolve(&mut self, entity: EntityId, side: Side) -> Result<(), Error> {
         let mut updated = self.review.clone_merge()?;
         let mut found = false;
-        let items: Vec<Conflict> = self
+        for conflict in self
             .review
             .conflicts()
             .iter()
             .filter(|c| c.entity() == entity && !matches!(c, Conflict::Policy { .. }))
-            .cloned()
-            .collect();
-        for conflict in &items {
+        {
             if let Conflict::Relation {
                 directions: Some(dirs),
                 ..
@@ -224,14 +228,7 @@ impl<P: WorthProgram> ReviewCandidate<P> {
         if !found {
             return Err(Error::NoSuchConflict(entity));
         }
-        for row in &mut self.conflicts {
-            if row.conflict.entity() == entity && !matches!(row.conflict, Conflict::Policy { .. }) {
-                row.resolution = Some(Resolution::Side(side));
-            }
-        }
-        self.review = updated;
-        (self.sealed, self.approval) = (None, None);
-        Ok(())
+        self.install_choices(updated)
     }
 
     /// Seals the plan every resolution makes: the digest the merge must
@@ -239,11 +236,12 @@ impl<P: WorthProgram> ReviewCandidate<P> {
     pub fn seal(&mut self) -> Result<ApprovalDigest, Error> {
         let mut preview = self.review.clone_merge()?;
         let _ = preview.refresh()?;
-        let remaining = preview
-            .conflicts()
-            .iter()
-            .filter(|c| matches!(preview.chosen(c), Ok(None)))
-            .count();
+        let mut remaining = 0;
+        for conflict in preview.conflicts() {
+            if preview.chosen(conflict)?.is_none() {
+                remaining += 1;
+            }
+        }
         if remaining > 0 {
             return Err(Error::Unresolved { remaining });
         }

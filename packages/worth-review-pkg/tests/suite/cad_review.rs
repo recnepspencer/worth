@@ -72,7 +72,7 @@ worth_program! {
 
 /// What a designer may do on the branch it designs on: enter it, commit to
 /// it and merge into it. Its rows' rights come from their scope.
-const DESIGNING: &[Ability] = &[
+pub(super) const DESIGNING: &[Ability] = &[
     Ability::Read,
     Ability::Enter,
     Ability::Commit,
@@ -82,7 +82,12 @@ const DESIGNING: &[Ability] = &[
 /// What a reviewer may do on the branch: enter it and approve a merge.
 const REVIEWING: &[Ability] = &[Ability::Enter, Ability::Approve];
 
-fn grant(home: &Home<Cad>, name: &str, abilities: &[Ability], target: GrantTarget) -> EntityId {
+pub(super) fn grant<P: worth_query_decl::WorthProgram>(
+    home: &Home<P>,
+    name: &str,
+    abilities: &[Ability],
+    target: GrantTarget,
+) -> EntityId {
     let who = home
         .govern(|tx| tx.set_principal(name.as_bytes(), true))
         .unwrap()

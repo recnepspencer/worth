@@ -7,4 +7,5 @@
 
 mod suite {
     mod cad_review;
+    mod derived;
 }
