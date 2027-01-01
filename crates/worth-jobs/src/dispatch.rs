@@ -109,6 +109,11 @@ impl<P: crate::JobProgram> JobDispatcher<P> {
     where
         P: Declares<Effect, JobDispatch<J>> + Declares<Entity, J::Answer>,
     {
+        if let Some(deadline) = options.deadline
+            && deadline.is_expired_at(draft.now()?)
+        {
+            return Err(Error::InvalidConfig);
+        }
         J::ADMISSION.staging()?;
         let attempt = crate::JobLimits::of::<P, J>()?.attempt(options)?;
         let agent = options.authority.agent();
@@ -131,8 +136,7 @@ impl<P: crate::JobProgram> JobDispatcher<P> {
             row,
         };
         let question = draft.asked_question(asked).clone();
-        let run =
-            JobRun::pending::<J>(job, origin, question.as_bytes(), options.authority, attempt)?;
+        let run = JobRun::pending::<J>(job, origin, question.as_bytes(), options, attempt)?;
         draft.put_platform_record(&self.0, run)?;
         let message = JobDispatch::<J> {
             job: job.to_bytes(),

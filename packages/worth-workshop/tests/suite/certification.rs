@@ -99,9 +99,11 @@ pub fn ask_sync(
     authority: worth_workshop::SubmitAuthority,
     timeout_micros: u64,
     max_attempts: u32,
+    deadline: Option<Timestamp>,
 ) -> Result<EntityRef<Synced>, worth::worker::Error> {
     let asked = d.request_answer::<Synced>(handoff)?;
     let options = JobOptions {
+        deadline,
         authority: authority
             .to_job_authority()
             .map_err(|_| worth::worker::Error::InvalidConfig)?,
@@ -252,6 +254,7 @@ pub(super) fn ask(
             authority,
             timeout_micros,
             max_attempts: options.max_attempts,
+            deadline: options.deadline,
         })?,
         None,
         |_| Ok::<(), worth::worker::Error>(()),
@@ -313,6 +316,7 @@ fn leased(
     plugin: &worth::worker::InstalledPlugin,
 ) -> Test<(EntityRef<Synced>, worth::worker::JobLeaseToken)> {
     let options = JobOptions {
+        deadline: None,
         authority: JobAuthority::Workload(plugin.principal()),
         timeout: SYNC_LEASE,
         max_attempts: 1,

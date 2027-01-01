@@ -52,4 +52,6 @@ pub struct JobRun {
     pub intake_disposition: u64,
     /// The origin merge commit when the staged intake landed.
     pub merge_commit: Option<InlineBytes<32>>,
+    /// Exclusive admission cutoff shared by every attempt.
+    pub deadline: Option<Timestamp>,
 }

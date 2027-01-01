@@ -197,6 +197,7 @@ fn a_full_pipe_defers_claims_without_spending_an_attempt() -> Result {
             &s,
             subject,
             JobOptions {
+                deadline: None,
                 authority: JobAuthority::Workload(agent),
                 timeout: Duration::from_secs(60),
                 max_attempts: 1,
@@ -234,6 +235,7 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
         server,
     } = Custody::open(&h, &mut None)?;
     let options = |who| JobOptions {
+        deadline: None,
         authority: JobAuthority::Workload(who),
         timeout: Duration::from_secs(60),
         max_attempts: 3,
@@ -244,6 +246,14 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
     };
     assert!(matches!(
         request_var(&s, scenario, fractional, VarMode::Intraday),
+        Err(worth::worker::Error::InvalidConfig)
+    ));
+    let elapsed = JobOptions {
+        deadline: Some(h.clock()?),
+        ..options(agent)
+    };
+    assert!(matches!(
+        request_var(&s, scenario, elapsed, VarMode::Intraday),
         Err(worth::worker::Error::InvalidConfig)
     ));
     let (row, id) = request_var(&s, scenario, options(agent), VarMode::Intraday)?;
@@ -482,6 +492,7 @@ impl Custody {
             s,
             scenario,
             JobOptions {
+                deadline: None,
                 authority: JobAuthority::Workload(agent.principal()),
                 timeout: Duration::from_secs(60),
                 max_attempts: 3,

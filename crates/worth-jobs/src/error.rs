@@ -68,9 +68,10 @@ pub enum Error {
     /// target the provider's admission writes. Nothing was mounted.
     IngressOverPrivileged,
     /// Options need a timeout of 1µs to [`MAX_JOB_TIMEOUT`](crate::MAX_JOB_TIMEOUT)
-    /// and at least one attempt, and a kind is served once; a staging
-    /// policy needs a safe branch prefix and room for an intake, and a
-    /// quorum only where the target's protection demands an approver.
+    /// and at least one attempt. Any deadline must be in the future. A kind
+    /// is served once. A staging policy needs a safe branch prefix, room for
+    /// an intake and a quorum only where the target's protection demands
+    /// an approver.
     InvalidConfig,
     /// The local assignment receiver has closed.
     WorkerClosed,
@@ -126,7 +127,7 @@ impl Error {
             Self::Signing(_) => ErrorSpec::new("lease signing failed", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::Codec(_) => ErrorSpec::new("a job message does not decode", S::SERVICE_UNAVAILABLE, S::BAD_REQUEST),
             Self::LeaseRefused => ErrorSpec::new("the lease is not one this home issued", S::SERVICE_UNAVAILABLE, S::UNAUTHORIZED),
-            Self::LeaseExpired => ErrorSpec::new("the lease expired; the job will be reissued", S::SERVICE_UNAVAILABLE, S::CONFLICT),
+            Self::LeaseExpired => ErrorSpec::new("the lease expired; the job may be reissued", S::SERVICE_UNAVAILABLE, S::CONFLICT),
             Self::StaleAttempt => ErrorSpec::new("the lease's attempt was reclaimed; drop this result", S::SERVICE_UNAVAILABLE, S::CONFLICT),
             Self::JobEnded => ErrorSpec::new("the job already ended; drop this result", S::SERVICE_UNAVAILABLE, S::CONFLICT),
             Self::AnswerRefused => ErrorSpec::new("the answer's check refused this value; the job ended", S::SERVICE_UNAVAILABLE, S::UNPROCESSABLE_ENTITY),
@@ -146,7 +147,7 @@ impl Error {
             Self::IngressOverPrivileged => ErrorSpec::new("the webhook ingress principal holds a grant outside the inbox; nothing was mounted", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::InvalidProgress => ErrorSpec::new("progress must be monotone and at most 10000 basis points", S::SERVICE_UNAVAILABLE, S::BAD_REQUEST),
             Self::WorkerClosed => ErrorSpec::new("the worker stopped accepting assignments. Restart the receiver", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
-            Self::InvalidConfig => ErrorSpec::new("a job needs a timeout of 1µs to fifteen minutes and at least one attempt, and a kind is served once", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::InvalidConfig => ErrorSpec::new("a job needs a timeout of 1µs to fifteen minutes, at least one attempt and a future deadline if supplied. A kind is served once", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::ManifestRefused => ErrorSpec::new("the plugin manifest does not verify or validate", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::PluginOverPrivileged => ErrorSpec::new("the plugin manifest grants a right beyond least privilege", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::PluginConflict => ErrorSpec::new("another manifest is installed under this plugin id", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),

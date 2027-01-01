@@ -133,6 +133,7 @@ fn job_with_custom_max_attempts_sends_ten_times_and_parks_in_dead_letters() -> T
     let w = World::new()?;
     let (mut worker, leases) = w.worker()?;
     let opts = JobOptions {
+        deadline: None,
         authority: w.workload(),
         timeout: LEASE,
         max_attempts: 10,

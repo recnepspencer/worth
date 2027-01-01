@@ -160,6 +160,14 @@ impl World {
         session.branches().switch(branch).expect("origin");
         let quoted = session.act(InsertQuote { number });
         let quote = quoted.expect("a quote");
+        // Some jobs can renew or retry once, others run out in the queue.
+        // Keep delegation lapse observable independently of the dispatch cutoff.
+        let deadline = match (kind, number % 4) {
+            (Kind::Delegated, _) => None,
+            (_, 0) => Some(self.now() + LEASE / 2),
+            (_, 2) => Some(self.now() + LEASE + LEASE / 2),
+            _ => None,
+        };
         let acted = session.execute_checked(
             &session
                 .plan(RequestRender {
@@ -167,6 +175,7 @@ impl World {
                     agent_bytes: agent.to_le_bytes(),
                     delegated,
                     staged,
+                    deadline: deadline.map(Timestamp::from_unix_micros),
                 })
                 .expect("plan render request"),
             None,
@@ -187,6 +196,7 @@ impl World {
             progress: 0,
             attempt: 0,
             expires: 0,
+            deadline,
             landed: None,
             fenced_by: None,
         });

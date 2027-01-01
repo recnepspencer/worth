@@ -82,6 +82,10 @@ pub enum JobStatus {
     Cancelled {
         attempt: u64,
     },
+    /// The dispatch deadline passed. Zero attempts means no lease was issued.
+    DeadlinePassed {
+        attempt: u64,
+    },
     /// Attempt `attempt`'s result landed on the origin.
     Completed {
         attempt: u64,
@@ -125,6 +129,7 @@ impl JobStatus {
             | Self::Running { .. }
             | Self::Cancelling { .. }
             | Self::Cancelled { .. }
+            | Self::DeadlinePassed { .. }
             | Self::Completed { .. }
             | Self::RefusedAuthority { .. }
             | Self::AnswerRefused { .. }

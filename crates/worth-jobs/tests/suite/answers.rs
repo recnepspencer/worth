@@ -166,6 +166,7 @@ pub(super) fn transcript(hidden: bool) -> Test<Vec<u8>> {
     // The outsider asks questions of its own, and Ana's are not its to see.
     let viewer = w.home.session(w.people.bot)?;
     let options = JobOptions {
+        deadline: None,
         authority: w.workload(),
         timeout: LEASE,
         max_attempts: 3,

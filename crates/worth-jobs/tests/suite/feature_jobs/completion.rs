@@ -113,6 +113,7 @@ fn redo_restores_the_ask_but_a_fresh_dispatch_after_undo_has_new_identity() -> T
             &ana,
             quote,
             worth_jobs::JobOptions {
+                deadline: None,
                 authority: s.w.workload(),
                 timeout: LEASE,
                 max_attempts: 3,
@@ -159,6 +160,7 @@ fn approval_follows_a_job_answer_across_reopen_until_its_input_changes() -> Test
             &ana,
             quote,
             worth_jobs::JobOptions {
+                deadline: None,
                 authority: s.w.workload(),
                 timeout: LEASE,
                 max_attempts: 3,

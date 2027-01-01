@@ -750,6 +750,26 @@ argument. Use `worth::worker::serve::<SendOrder>` and checkpoint long work.
 An input change or lost authority can invalidate the job. In a dependent
 write, check `d.read_answer(answer)?` inside that transaction.
 
+### Ask about a row you just created
+
+A question needs a committed version of its subject so the home can track
+what the worker read. Asking about a row inserted in the same draft returns
+`HOST_UNBORN_QUESTION_SUBJECT`. Use two commits. Let `create_request` return
+the new row, then declare `send` with `subject = request` and pass that row
+to it.
+
+```text
+let request = s.act(CreateRequest { number })?;
+s.act(Send { request, agent, deadline })?;
+```
+
+Inside `send`, set `JobOptions::deadline` to `Some(deadline)` before dispatch.
+For a question declared with `lands(staged = POLICY, direct = SendNow, operation = 2)`,
+pass the options to `d.ask::<Handoff>((request, options, true))?`. The fixed
+`lease` and `attempts` form above sets no deadline. Choose a future instant
+on the home's clock. Queue time and retries count toward it, and an answer
+recorded in time can still be reviewed afterward.
+
 ## Collect a quorum over a specific review
 
 Enable `features = ["http"]`. A review is a row. `WorthEntity` with

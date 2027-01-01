@@ -1,9 +1,8 @@
 //! Attempt-local progress and cancellation transitions.
 use super::{
-    entity, JobRun, RunState, CANCELLED, CANCELLING, COMPLETED, PENDING, REFUSED, RUNNING,
+    entity, JobRun, RunState, CANCELLED, CANCELLING, COMPLETED, EXPIRED, PENDING, REFUSED, RUNNING,
 };
 use crate::{Error, JobProgress};
-use std::time::Duration;
 use worth_query_decl::{EntityId, Timestamp};
 
 pub(crate) trait RunControl: Sized {
@@ -22,7 +21,7 @@ impl RunControl for JobRun {
             self.disposition(branch)?;
         }
         match self.state {
-            PENDING | RUNNING | COMPLETED | REFUSED | CANCELLING | CANCELLED => Ok(()),
+            PENDING | RUNNING | COMPLETED | REFUSED | CANCELLING | CANCELLED | EXPIRED => Ok(()),
             _ => Err(Error::Corrupt),
         }
     }
@@ -42,7 +41,7 @@ impl RunControl for JobRun {
                 CANCELLED
             }
             RUNNING | CANCELLING => CANCELLING,
-            COMPLETED | REFUSED => return Err(Error::JobEnded),
+            COMPLETED | REFUSED | EXPIRED => return Err(Error::JobEnded),
             _ => return Err(Error::Corrupt),
         };
         Ok(())
@@ -63,10 +62,12 @@ impl RunControl for JobRun {
             }
             self.progress = progress.basis_points;
         }
-        let next = now
-            .checked_add_whole_micros(Duration::from_micros(self.lease))
-            .map_err(|_| Error::InvalidConfig)?;
-        self.expires_at = self.expires_at.max(next.min(self.until));
+        let asked = super::requested_end(now, self.lease, self.deadline)?;
+        self.expires_at = Timestamp::from_unix_micros(crate::kernel::lease_end(
+            self.expires_at.unix_micros(),
+            asked.unix_micros(),
+            self.until.unix_micros(),
+        ));
         Ok(self.expires_at)
     }
 

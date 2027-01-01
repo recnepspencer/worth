@@ -93,6 +93,7 @@ fn family_answer_job_without_family_limits_is_refused() -> Test {
     let s = Staging::new()?;
     let jobs = &s.w.jobs;
     let options = JobOptions {
+        deadline: None,
         authority: s.w.workload(),
         timeout: LEASE,
         max_attempts: 3,

@@ -100,6 +100,7 @@ fn a_lost_reply_is_recovered_from_the_row_it_asked_by_its_requester_alone() -> T
     let ana = w.home.session(w.people.ana)?;
     let quote = quoted(&ana, Quote::of(4))?;
     let options = worth_jobs::JobOptions {
+        deadline: None,
         authority: w.workload(),
         timeout: LEASE,
         max_attempts: 3,

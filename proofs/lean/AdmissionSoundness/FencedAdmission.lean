@@ -56,6 +56,13 @@ Assumptions:
   ceiling. renewal_bounds and renewal_vector check the bound and the
   reachable replacement, cancellation and expiry cases. Progress and
   blob custody are outside this time model.
+  For a dispatch deadline, admitted_before_deadline inducts over arbitrary
+  issue, renewal and probe events. JobRun::issue stores the smaller of the
+  runtime end and deadline, JobRun::renew reuses that ceiling. Mutants drop
+  each bound. deadline_vector covers a queued lease and its heartbeat.
+  Times are relative to dispatch. We overapproximate ledger scheduling by
+  allowing arbitrary reissues and retain only the probe fence, abstracting
+  terminal status, retries and cleanup. Admission uses the seal time.
   A4 A crash and reopen advances the recovery epoch; the platform's own
      proofs cover that (`RecoveryEpoch` in worth-home).
   Reachability: `fenced_admission_is_reachable` lands attempt 2's lease,
@@ -239,6 +246,78 @@ def observations : List UInt8 :=
      if (renew host {r with running := false} l 80 60 100).isSome then 1 else 0]
 
 theorem renewal_vector : observations = renewalVector.toList := by decide
+
+/-- The attempt ceiling travels with the run between heartbeats. -/
+structure TimedRun where
+  run : Run
+  untilTime : Nat
+
+inductive Event where
+  | issue (now span runtime : Nat)
+  | renew (lease : Lease) (now span : Nat)
+  | probe (generation now : Nat)
+
+def pending : TimedRun := ⟨⟨false, 0, 0, 0⟩, 0⟩
+
+def step (h : Host) (deadline : Nat) (s : TimedRun) : Event → TimedRun
+  | .issue now span runtime =>
+    if now ≥ deadline then { s with run := cancel s.run }
+    else
+      let cap := min (now + runtime) deadline
+      let issued := issue h s.run now (min span (cap - now))
+      ⟨issued.2, cap⟩
+  | .renew l now span =>
+    match renew h s.run l now span s.untilTime with
+    | none => s
+    | some (_, r) => { s with run := r }
+  | .probe g now => { s with run := probe s.run g now }
+
+private def bounded (d : Nat) (s : TimedRun) : Prop :=
+  s.run.expiresAt ≤ s.untilTime ∧ s.untilTime ≤ d
+
+private theorem step_bounded (h : Host) (d : Nat) (s : TimedRun) (e : Event)
+    (ok : bounded d s) : bounded d (step h d s e) := by
+  unfold bounded at *
+  cases e with
+  | issue now span runtime =>
+    simp only [step]
+    split
+    · exact ok
+    · simp only [issue]
+      omega
+  | renew l now span =>
+    simp only [step]
+    split
+    · exact ok
+    · rename_i l' r' issued
+      exact ⟨(renewal_bounds h s.run l now span s.untilTime l' r' ok.1 issued).2.2.2.2.2, ok.2⟩
+  | probe g now =>
+    simp only [step, probe]
+    split <;> exact ok
+
+theorem admitted_before_deadline (h : Host) (d : Nat) (events : List Event) (l : Lease) (t : Nat)
+    (lands : admits h (events.foldl (step h d) pending).run l t = true) : t < d := by
+  have preserved (s : TimedRun) (ok : bounded d s) :
+      bounded d (events.foldl (step h d) s) := by
+    clear lands
+    induction events generalizing s with
+    | nil => exact ok
+    | cons e es ih => exact ih _ (step_bounded h d s e ok)
+  have bounds := preserved pending ⟨Nat.le_refl _, Nat.zero_le _⟩
+  exact Nat.lt_of_lt_of_le (fenced_admission_matches_active_generation h _ l t lands).2.2.2.2.2
+    (Nat.le_trans bounds.1 bounds.2)
+
+def deadlineVector : Array UInt8 := #[1,3,3,3]
+
+def deadlineObservations : List UInt8 :=
+  let initial := step host 60 pending (.issue 30 60 43200)
+  let lease := { first.1 with expiresAt := initial.run.expiresAt }
+  let after := step host 60 initial (.renew lease 40 60)
+  let renewed := { lease with expiresAt := after.run.expiresAt }
+  [verdict host initial.run lease 59, verdict host initial.run lease 60,
+   verdict host after.run renewed 60, verdict host after.run renewed 80]
+
+theorem deadline_vector : deadlineObservations = deadlineVector.toList := by decide
 
 def isolationVector : Array UInt8 := #[1,0,0,0]
 

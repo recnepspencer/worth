@@ -270,9 +270,11 @@ pub fn request_job(
     authority: DeskAuthority,
     timeout_secs: u64,
     timeout_nanos: u32,
+    deadline: Option<Timestamp>,
     max_attempts: u32,
 ) -> Result<(AnswerIdentity, JobId), Error> {
     let options = JobOptions {
+        deadline,
         authority: authority.into_authority(),
         timeout: Duration::new(timeout_secs, timeout_nanos),
         max_attempts,
@@ -378,6 +380,7 @@ pub fn ask_staged_and_direct(
 ) -> Result<(JobId, JobId), Error> {
     let asked = d.request_answer::<Rendering>(quote)?;
     let options = |agent| JobOptions {
+        deadline: None,
         authority: JobAuthority::Workload(EntityId::from_le_bytes(agent)),
         timeout: Duration::from_micros(timeout_micros),
         max_attempts: 3,
@@ -407,6 +410,7 @@ pub fn ask_aborted_render(
 ) -> Result<(), Error> {
     let asked = d.request_answer::<Rendering>(quote)?;
     let options = JobOptions {
+        deadline: None,
         authority: JobAuthority::Workload(EntityId::from_le_bytes(workload)),
         timeout: Duration::from_micros(timeout_micros),
         max_attempts,

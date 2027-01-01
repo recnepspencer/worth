@@ -184,6 +184,7 @@ impl Bench {
             ..Quote::of(number)
         };
         let options = JobOptions {
+            deadline: None,
             authority,
             timeout: LEASE,
             max_attempts: 3,
@@ -357,6 +358,7 @@ impl Bench {
             JobStatus::RefusedAuthority { attempt } | JobStatus::AnswerRefused { attempt } => {
                 ("refused", attempt)
             }
+            JobStatus::DeadlinePassed { .. } => return Err("the script sets no deadline".into()),
             JobStatus::DeadLettered { .. } => return Err("the script exhausts no job".into()),
         };
         let main = self.landed(MAIN)? - self.before;

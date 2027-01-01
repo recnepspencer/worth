@@ -119,6 +119,7 @@ impl World {
     /// Ana asks for a rendering of quote `quote`, dispatched on `authority`.
     pub fn request(&self, quote: u64, authority: JobAuthority) -> Test<JobId> {
         let options = JobOptions {
+            deadline: None,
             authority,
             timeout: LEASE,
             max_attempts: 3,
@@ -302,6 +303,7 @@ macro_rules! asks {
                         authority: DeskAuthority::from_authority(options.authority)?,
                         timeout_secs: options.timeout.as_secs(),
                         timeout_nanos: options.timeout.subsec_nanos(),
+                        deadline: options.deadline,
                         max_attempts: options.max_attempts,
                     }).map_err(worth_query_host::Error::from)?;
                 let (row_id,job)=session.execute_checked(&plan,None,|_|Ok::<(),Error>(()))?;

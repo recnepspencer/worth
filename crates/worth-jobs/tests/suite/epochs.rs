@@ -65,6 +65,7 @@ fn a_job_whose_attempts_run_out_is_dead_lettered() -> Test {
     let w = World::new()?;
     let (mut worker, leases) = w.worker()?;
     let options = worth_jobs::JobOptions {
+        deadline: None,
         authority: w.workload(),
         timeout: LEASE,
         max_attempts: 1,

@@ -85,6 +85,7 @@ fn request_job(
 ) -> Result<JobId, Error> {
     let asked = d.request_answer::<Verdict>(entry)?;
     let options = JobOptions {
+        deadline: None,
         authority: JobAuthority::Workload(EntityId::from_le_bytes(worker)),
         timeout: Duration::from_secs(60),
         max_attempts: 3,

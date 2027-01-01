@@ -117,6 +117,7 @@ pub fn request(
         JobAuthority::Workload(agent)
     };
     let options = JobOptions {
+        deadline: None,
         authority,
         timeout: LEASE,
         max_attempts: 3,

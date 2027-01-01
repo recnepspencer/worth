@@ -143,6 +143,7 @@ fn cancelling_a_send_exhausted_dead_lettered_job_refuses_and_preserves_dead_lett
     let w = World::new()?;
     let (mut worker, leases) = w.worker()?;
     let opts = JobOptions {
+        deadline: None,
         authority: w.workload(),
         timeout: LEASE,
         max_attempts: 2,

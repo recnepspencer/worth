@@ -221,4 +221,8 @@ pub struct JobOptions {
     pub timeout: Duration,
     /// How many attempts may be issued before the job is dead-lettered.
     pub max_attempts: u32,
+    /// No result lands at or after this instant on the home's clock, whatever
+    /// the queueing, renewals or retries. A result that landed before keeps
+    /// its ordinary standing and review.
+    pub deadline: Option<Timestamp>,
 }

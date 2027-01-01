@@ -346,3 +346,36 @@ fn answer_fences_match_at_completion_and_on_the_merge_result() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn queued_and_renewed_leases_match_the_lean_deadline() -> Test {
+    use worth_jobs::{Heartbeat, JobOptions};
+    let mut observed = Vec::new();
+    for (renew, at) in [(false, 59), (false, 60), (true, 60), (true, 80)] {
+        let w = World::new()?;
+        let (mut worker, leases) = w.worker()?;
+        w.request_with(
+            1,
+            JobOptions {
+                authority: w.workload(),
+                timeout: LEASE,
+                max_attempts: 3,
+                deadline: Some(w.home.clock()?.checked_add_whole_micros(LEASE)?),
+            },
+        )?;
+        w.advance(Duration::from_secs(30))?;
+        worker.drain_due()?;
+        let mut lease = leases.try_recv()?.lease;
+        w.advance(Duration::from_secs(10))?;
+        if renew {
+            let Heartbeat::Renewed(next) = w.jobs.heartbeat(&w.jobs.verify(&lease)?, None)? else {
+                return Err("unexpected cancellation".into());
+            };
+            lease = next;
+        }
+        w.advance(Duration::from_secs(at - 40))?;
+        observed.push(verdict(&w, &lease)?);
+    }
+    assert_eq!(observed, lean_vector(FENCED, "deadlineVector")?);
+    Ok(())
+}
