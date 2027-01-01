@@ -12,7 +12,7 @@ error[E0080]: evaluation panicked: overlaps requires a SpatialBox field
 10 | #[worth_query_decl::listing(name = "map.rooms", from = Room, public)]
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `<Rooms as worth_query_decl::lowering::PageSpec>::QUERY` failed inside this call
    |
-note: inside `ParamDecl::overlaps::<Room, u64, RoomFieldAREA>`
+note: inside `ParamDecl::overlaps::<Room, u64, RoomAreaField>`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here

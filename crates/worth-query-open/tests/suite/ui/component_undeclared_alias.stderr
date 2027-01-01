@@ -6,11 +6,11 @@ warning: unused import: `WorthEntity`
   |
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
-error[E0277]: `Store` does not declare `Alias` as `worth_query_decl::lowering::Entity`
+error[E0277]: `Alias` is outside `Store`
   --> tests/suite/ui/component_undeclared_alias.rs:29:17
    |
 29 |     let _ = pin.component::<Alias>(alias, &[], 1, 0);
-   |                 ^^^^^^^^^ not declared as `worth_query_decl::lowering::Entity` by this program
+   |                 ^^^^^^^^^ declare `Alias` in `Store` before using it here
    |
 help: the trait `Declares<worth_query_decl::lowering::Entity, Alias>` is not implemented for `Store`
   --> tests/suite/ui/component_undeclared_alias.rs:18:1
@@ -18,7 +18,7 @@ help: the trait `Declares<worth_query_decl::lowering::Entity, Alias>` is not imp
 18 | / worth_program! {
 19 | |     pub struct Store;
    | |____________________^
-   = note: include the part declaring `Alias` or declare it directly as `worth_query_decl::lowering::Entity`
+   = note: add `Alias` to the declaration of `Store` or include its part
 note: required by a bound in `worth_query_ops::ReadHeadOpsExt::component`
   --> $WORKSPACE/crates/worth-query-ops/src/ext/read_ops.rs
    |

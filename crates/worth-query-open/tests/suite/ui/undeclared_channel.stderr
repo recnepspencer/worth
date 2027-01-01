@@ -6,11 +6,11 @@ warning: unused imports: `WorthAction`, `WorthEntity`, and `WorthObservedChannel
   |
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
-error[E0277]: `Cell` does not declare `Health` as `worth_query_decl::lowering::Observed`
+error[E0277]: `Health` is outside `Cell`
   --> tests/suite/ui/undeclared_channel.rs:27:21
    |
 27 |     let _ = session.report::<Health>(1, Health(true));
-   |                     ^^^^^^ not declared as `worth_query_decl::lowering::Observed` by this program
+   |                     ^^^^^^ declare `Health` in `Cell` before using it here
    |
 help: the trait `Declares<worth_query_decl::lowering::Observed, Health>` is not implemented for `Cell`
   --> tests/suite/ui/undeclared_channel.rs:18:1
@@ -18,7 +18,7 @@ help: the trait `Declares<worth_query_decl::lowering::Observed, Health>` is not 
 18 | / worth_program! {
 19 | |     struct Cell;
    | |_______________^
-   = note: include the part declaring `Health` or declare it directly as `worth_query_decl::lowering::Observed`
+   = note: add `Health` to the declaration of `Cell` or include its part
 note: required by a bound in `worth_query_ops::OpsSessionExt::report`
   --> $WORKSPACE/crates/worth-query-ops/src/ext/session_ops.rs
    |
@@ -29,11 +29,11 @@ note: required by a bound in `worth_query_ops::OpsSessionExt::report`
    |                           ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `OpsSessionExt::report`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `Cell` does not declare `Health` as `worth_query_decl::lowering::Observed`
+error[E0277]: `Health` is outside `Cell`
   --> tests/suite/ui/undeclared_channel.rs:28:21
    |
 28 |     let _ = session.observed::<Health>(session.principal());
-   |                     ^^^^^^^^ not declared as `worth_query_decl::lowering::Observed` by this program
+   |                     ^^^^^^^^ declare `Health` in `Cell` before using it here
    |
 help: the trait `Declares<worth_query_decl::lowering::Observed, Health>` is not implemented for `Cell`
   --> tests/suite/ui/undeclared_channel.rs:18:1
@@ -41,7 +41,7 @@ help: the trait `Declares<worth_query_decl::lowering::Observed, Health>` is not 
 18 | / worth_program! {
 19 | |     struct Cell;
    | |_______________^
-   = note: include the part declaring `Health` or declare it directly as `worth_query_decl::lowering::Observed`
+   = note: add `Health` to the declaration of `Cell` or include its part
 note: required by a bound in `observed`
   --> $WORKSPACE/crates/worth-query-ops/src/ext/session_ops.rs
    |
@@ -52,11 +52,11 @@ note: required by a bound in `observed`
    |                           ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `OpsSessionExt::observed`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `Cell` does not declare `Health` as `worth_query_decl::lowering::Observed`
+error[E0277]: `Health` is outside `Cell`
   --> tests/suite/ui/undeclared_channel.rs:29:19
    |
 29 |     let _ = draft.require_fresh::<Health>(session.principal());
-   |                   ^^^^^^^^^^^^^ not declared as `worth_query_decl::lowering::Observed` by this program
+   |                   ^^^^^^^^^^^^^ declare `Health` in `Cell` before using it here
    |
 help: the trait `Declares<worth_query_decl::lowering::Observed, Health>` is not implemented for `Cell`
   --> tests/suite/ui/undeclared_channel.rs:18:1
@@ -64,7 +64,7 @@ help: the trait `Declares<worth_query_decl::lowering::Observed, Health>` is not 
 18 | / worth_program! {
 19 | |     struct Cell;
    | |_______________^
-   = note: include the part declaring `Health` or declare it directly as `worth_query_decl::lowering::Observed`
+   = note: add `Health` to the declaration of `Cell` or include its part
 note: required by a bound in `require_fresh`
   --> $WORKSPACE/crates/worth-query-ops/src/ext/draft_ops.rs
    |

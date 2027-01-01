@@ -6,11 +6,11 @@ warning: unused imports: `WorthAction` and `WorthEntity`
   |
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
-error[E0277]: `Program` does not declare `Extra` as `worth_query_decl::lowering::Action`
+error[E0277]: `Extra` is outside `Program`
   --> tests/suite/ui/signed_handles.rs:36:15
    |
 36 |     let _ = m.land_with(Extra{});
-   |               ^^^^^^^^^ not declared as `worth_query_decl::lowering::Action` by this program
+   |               ^^^^^^^^^ declare `Extra` in `Program` before using it here
    |
 help: the trait `Declares<worth_query_decl::lowering::Action, Extra>` is not implemented for `Program`
   --> tests/suite/ui/signed_handles.rs:28:1
@@ -18,7 +18,7 @@ help: the trait `Declares<worth_query_decl::lowering::Action, Extra>` is not imp
 28 | / worth_program! {
 29 | |     pub struct Program;
    | |______________________^
-   = note: include the part declaring `Extra` or declare it directly as `worth_query_decl::lowering::Action`
+   = note: add `Extra` to the declaration of `Program` or include its part
 note: required by a bound in `worth_query_host::session::signed::<impl ConflictReview<P>>::land_with`
   --> $WORKSPACE/crates/worth-query-host/src/session/signed.rs
    |

@@ -75,11 +75,11 @@ note: required by a bound in `worth_query_open::builder::registrations::<impl Ho
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_open::builder::registrations::<impl HomeBuilder<P>>::bind_producer`
    = note: this error originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `declared::Jobs` does not declare `Demand` as `worth_query_decl::lowering::Producer`
+error[E0277]: `Demand` is outside `declared::Jobs`
   --> tests/suite/ui/producer_registration_doors.rs:19:21
    |
 19 |     let _ = builder.bind_producer::<Demand>(|_, _| Ok(0));
-   |                     ^^^^^^^^^^^^^ not declared as `worth_query_decl::lowering::Producer` by this program
+   |                     ^^^^^^^^^^^^^ declare `Demand` in `declared::Jobs` before using it here
    |
 help: the trait `Declares<worth_query_decl::lowering::Producer, Demand>` is not implemented for `declared::Jobs`
   --> tests/suite/ui/../compile_fences/declared.rs
@@ -87,7 +87,7 @@ help: the trait `Declares<worth_query_decl::lowering::Producer, Demand>` is not 
    | / worth_program! {
    | |     pub struct Jobs;
    | |___________________^
-   = note: include the part declaring `Demand` or declare it directly as `worth_query_decl::lowering::Producer`
+   = note: add `Demand` to the declaration of `declared::Jobs` or include its part
 note: required by a bound in `worth_query_open::builder::registrations::<impl HomeBuilder<P>>::bind_producer`
   --> src/builder/registrations.rs
    |

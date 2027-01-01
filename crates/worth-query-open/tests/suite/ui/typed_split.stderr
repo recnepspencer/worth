@@ -47,11 +47,11 @@ note: required by a bound in `split_entity`
    |            ^^^^^^^^^^^^^ required by this bound in `OpsDraftAdvancedExt::split_entity`
    = note: this error originates in the derive macro `WorthNamingScheme` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `Lots` does not declare `Unlisted` as `worth_query_decl::lowering::Naming`
+error[E0277]: `Unlisted` is outside `Lots`
   --> tests/suite/ui/typed_split.rs:56:15
    |
 56 |     let _ = w.split_entity::<Unlisted, Side>(name, Role::Part, &[]);
-   |               ^^^^^^^^^^^^ not declared as `worth_query_decl::lowering::Naming` by this program
+   |               ^^^^^^^^^^^^ declare `Unlisted` in `Lots` before using it here
    |
 help: the trait `Declares<worth_query_decl::lowering::Naming, Unlisted>` is not implemented for `Lots`
   --> tests/suite/ui/typed_split.rs:42:1
@@ -59,7 +59,7 @@ help: the trait `Declares<worth_query_decl::lowering::Naming, Unlisted>` is not 
 42 | / worth_program! {
 43 | |     pub struct Lots;
    | |___________________^
-   = note: include the part declaring `Unlisted` or declare it directly as `worth_query_decl::lowering::Naming`
+   = note: add `Unlisted` to the declaration of `Lots` or include its part
 note: required by a bound in `split_entity`
   --> $WORKSPACE/crates/worth-query-ops/src/ext/draft_ops.rs
    |

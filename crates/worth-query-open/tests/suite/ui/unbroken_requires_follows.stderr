@@ -7,7 +7,7 @@ error[E0308]: mismatched types
   |                   arguments to this method are incorrect
   |
   = note: expected struct `FieldRef<_, worth_query_decl::Ref<_>, _>`
-             found struct `FieldRef<addresses::Page, EntityRef<addresses::Page>, PageFieldNEXT>`
+             found struct `FieldRef<addresses::Page, EntityRef<addresses::Page>, PageNextField>`
 note: method defined here
  --> $WORKSPACE/crates/worth-query-host/src/write/naming.rs
   |
