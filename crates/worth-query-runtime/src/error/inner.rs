@@ -30,6 +30,10 @@ pub enum ErrorInner {
     Authz(Box<worth_authz::Error>),
     Exec(worth_exec::Error),
     DemandStopped(worth_exec::ExecutionStop),
+    DerivedWrite {
+        row: &'static str,
+        field: &'static str,
+    },
     Unsupported {
         item: &'static str,
         why: &'static str,

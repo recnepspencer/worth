@@ -6,6 +6,7 @@ by crates/worth-store/tests/suite/refusal_specs.rs. The table rules on disclosur
 not on whether a durable artifact actually has the format its marker claims.
 
 Rust witnesses:
+  crates/worth-query-runtime/tests/suite/refusal_rulings.rs::every_safe_code_of_the_front_door_is_ruled_on
   crates/worth-store/tests/suite/refusal_specs.rs::every_storage_refusal_is_s8_safe_and_ruled_on
   crates/worth-home/tests/suite/refusal_twins.rs::a_revert_answers_as_the_refusal_model_says
   crates/worth-home/tests/suite/refusal_twins.rs::retiring_a_name_answers_as_the_refusal_model_says
@@ -199,6 +200,7 @@ def adjudicated : List (String × Ruling) := [
   ("HOST_DECLARATION", .request), ("HOST_EXECUTION_STOPPED", .request),
   ("HOST_UNSUPPORTED", .request), ("HOST_UNDECLARED", .request), ("HOST_CURSOR", .request),
   ("HOST_STEP_UP_REQUIRED", .shown), ("HOST_UNDECLARED_WRITE", .request),
+  ("HOST_DERIVED_WRITE", .request),
   ("HOST_FORMULA_REFUSED", .request), ("HOST_OUTSIDE_FOOTPRINT", .request),
   ("HOST_UNDECLARED_EFFECT", .request), ("HOST_INVALID_REPORT", .request),
   ("HOST_LIVE_CLOSED", .request), ("HOST_IDEMPOTENCY_UNKNOWN", .shown),

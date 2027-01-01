@@ -332,9 +332,15 @@ impl World {
     }
 
     /// A fresh step-up for the buyer's acceptance of a price on `line`.
-    pub fn step_up(&mut self, line: (u64, u64)) -> Test<FreshAuthProof> {
+    pub fn step_up(&mut self, line: (u64, u64), price: i64) -> Test<FreshAuthProof> {
+        let intent = self
+            .buyer_session()?
+            .action_intent(worth_workshop::AcceptPrice {
+                line: worth_workshop::line_ref(line.0, line.1)?,
+                price,
+            })?;
         self.buyer
-            .step_up(&self.buyer_door, self.desk.issuer(), line)
+            .step_up(&self.buyer_door, self.desk.issuer(), line, intent)
     }
 
     /// `plugin`'s workload token, from the provider's `/oauth/token`.
@@ -382,7 +388,7 @@ fn all_150_orders_include_their_share_of_400_lines() -> Test {
         world.desk.draft(&buyer, &draft)?;
     }
     let last = world.order(150)?;
-    assert_eq!(last.total_cents, 17650);
+    assert_eq!(last.total_cents, worth_query_host::Reduced::Complete(17650));
     let orders = world.desk.orders(&buyer)?;
     assert_eq!(orders.len(), 150);
     assert_eq!(orders.last(), Some(&last));
@@ -391,12 +397,73 @@ fn all_150_orders_include_their_share_of_400_lines() -> Test {
         assert_eq!(view.lines.len(), if number > 50 { 3 } else { 2 });
         assert_eq!(
             view.total_cents,
-            if number > 50 {
+            worth_query_host::Reduced::Complete(if number > 50 {
                 17500 + i64::try_from(number)?
             } else {
                 16500
-            }
+            })
         );
     }
+    Ok(())
+}
+
+#[test]
+fn enrollment_publishes_principal_and_all_grants_in_one_commit() -> Test {
+    let w = World::open()?;
+    let ops = worth_query_ops::OpsHome::new(w.desk.home());
+    let before = ops.fence_tail()?;
+    let buyer = w.desk.enroll_buyer(subject(33))?;
+    assert_eq!(ops.fence_tail()?, before + 1);
+    w.desk.draft(&w.session(buyer)?, &order(ORDER))?;
+    Ok(())
+}
+
+#[test]
+fn a_partial_line_grant_never_turns_a_visible_subtotal_into_the_order_total() -> Test {
+    use worth_query_decl::{Ability, Rights};
+    use worth_query_host::{Grant, GrantTarget, MAIN};
+    let w = World::open()?;
+    let mut purchase = order(ORDER);
+    for (line, cents) in purchase.lines.iter_mut().zip([1_000, 5_000]) {
+        line.quantity = 1;
+        line.unit_price_cents = cents;
+    }
+    w.desk.draft(&w.buyer_session()?, &purchase)?;
+    let home = w.desk.home();
+    let first = worth_workshop::line_ref(ORDER, 1)?;
+    let order = worth_workshop::order_ref(ORDER)?;
+    let (who, _) = home.govern(|tx| {
+        let who = tx.set_principal(b"partial", true)?;
+        for (name, target) in [
+            ("main", GrantTarget::Branch(MAIN)),
+            ("order", GrantTarget::Entity(order.id())),
+            ("first", GrantTarget::Entity(first.id())),
+        ] {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(name.as_bytes()),
+                who,
+                Rights::of(&[Ability::Read, Ability::Enter]),
+                target,
+            ))?;
+        }
+        Ok::<_, worth_query_host::Error>(who)
+    })?;
+    let seen = w
+        .desk
+        .order(&w.session(who)?, ORDER)?
+        .ok_or("missing order")?;
+    assert_eq!(seen.lines.len(), 1);
+    assert_eq!(
+        seen.lines
+            .first()
+            .ok_or("missing visible line")?
+            .line_total_cents,
+        1_000
+    );
+    assert_eq!(seen.total_cents, worth_query_host::Reduced::Undisclosed);
+    assert_eq!(
+        w.order(ORDER)?.total_cents,
+        worth_query_host::Reduced::Complete(6_000)
+    );
     Ok(())
 }

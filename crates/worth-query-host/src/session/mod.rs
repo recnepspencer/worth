@@ -244,13 +244,13 @@ impl<P: ProgramScope> Session<P> {
     {
         let branch = self.current_branch()?;
         let resources = self.resources_ref()?;
-        let mut request = run.resolve(branch, self.principal())?;
+        let mut request = run.resolve(&self.inner.core, branch, self.principal())?;
         let subject = request.subject;
         crate::write::act(
             &self.inner.core,
             resources,
             (branch, self.inner.actor),
-            (subject, request.proof, request.reviewed),
+            (subject, request.intent, request.proof, request.reviewed),
             request.approved,
             request.repeat,
             &mut |draft| request.apply(draft, resources, &mut check),

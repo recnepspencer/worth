@@ -8,7 +8,7 @@ mod swallowed_stops;
 
 use crate::suite::one_job::AskOnce;
 use worth_query_decl::EntityRef;
-use worth_query_host::{action_intent, Acted, GrantTarget, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, GrantTarget, Run, Session, SnapshotRead};
 
 use super::fixture::{
     editor_home, guarded_home, issuer, principal, text, Cad, Count, InsertPart, Invoice, Part,
@@ -32,8 +32,15 @@ fn proof(
     nonce: u64,
     session: &Session<Cad>,
     part: EntityRef<Part>,
+    set_x: Option<i64>,
 ) -> worth_query_host::FreshAuthProof {
-    let intent = action_intent::<Invoice>(part.id());
+    let intent = session
+        .action_intent(Invoice {
+            part,
+            set_x,
+            set_cost: None,
+        })
+        .unwrap();
     let target = [GrantTarget::Entity(part.id())];
     issuer()
         .issue(&nonce, session.principal(), intent, target)
@@ -53,7 +60,7 @@ fn an_external_effect_never_runs_on_an_unadopted_gesture() {
                 set_x: None,
                 set_cost: None,
             })
-            .with_proof(&proof(1, &editor, bolt)),
+            .with_proof(&proof(1, &editor, bolt, None)),
         )
         .map(|_| ());
     assert!(
@@ -109,7 +116,7 @@ fn a_protected_action_spends_its_proof_in_its_own_commit() {
         matches!(missing, Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired),
         "{missing:?}"
     );
-    let once = proof(7, &editor, bolt);
+    let once = proof(7, &editor, bolt, Some(2));
     let invoice = |proof| {
         editor
             .act(
@@ -217,4 +224,80 @@ fn a_branch_named_by_a_branch_rule_is_protected_from_its_creation() {
         }))
         .and_then(Acted::executed)
         .unwrap();
+}
+
+#[test]
+fn step_up_checks_the_lean_action_vector() {
+    use super::lean_vectors::{definition, items, numbers};
+    use worth_query_decl::lowering::WorthRow;
+    let lean = include_str!("../../../../proofs/lean/SsoSoundness/StepUpSoundness.lean");
+    let home = guarded_home();
+    let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let part = bolt(&session);
+    let invoice = |x| Invoice {
+        part,
+        set_x: Some(x),
+        set_cost: None,
+    };
+    let cases = items(definition(lean, "actionVector"));
+    assert!(!cases.is_empty());
+    for case in cases {
+        let [issued, submitted]: [_; 2] = numbers(case).try_into().unwrap();
+        let issued = i64::try_from(issued).unwrap();
+        let submitted = i64::try_from(submitted).unwrap();
+        let slots = invoice(issued).into_slots().unwrap();
+        let payload = worth_value::encode_column(&slots).unwrap();
+        let input = worth_id::derive(
+            worth_id::Domain::ActionPlan,
+            &[
+                b"input",
+                b"cad.invoice",
+                &1_u16.to_le_bytes(),
+                &part.id().to_le_bytes(),
+                payload.as_bytes(),
+            ],
+        );
+        let expected = worth_id::derive(
+            worth_id::Domain::Action,
+            &[b"cad.core", &1_u16.to_le_bytes(), &input],
+        );
+        let proof = proof(7, &session, part, Some(issued));
+        assert_eq!(proof.intent().as_bytes(), &expected);
+        let result = session.preview(
+            Run::fresh(invoice(submitted)).with_proof(&proof),
+            |(), pin| Ok(pin.view(part)?.x),
+        );
+        match items(case).last().copied() {
+            Some("true") => assert_eq!(result.unwrap(), submitted),
+            Some("false") => {
+                assert!(matches!(result, Err(e) if e.step_up_subject() == Some(part.id())))
+            }
+            _ => panic!("invalid Lean admission case {case}"),
+        }
+    }
+}
+
+#[test]
+fn a_proposed_world_publishes_only_the_input_authorized_by_step_up() {
+    let home = guarded_home();
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let part = bolt(&editor);
+    let once = proof(7, &editor, part, Some(2));
+    let propose = |x| {
+        let input = Invoice {
+            part,
+            set_x: Some(x),
+            set_cost: None,
+        };
+        editor.with_run(Run::fresh(input).with_proof(&once), |(), world| {
+            Ok(world.view(part)?.x)
+        })
+    };
+    assert!(matches!(propose(3), Err(e) if e.step_up_subject() == Some(part.id())));
+    let (seen, proposed) = propose(2).unwrap().settled().unwrap();
+    assert_eq!(seen, 2);
+    assert_eq!(editor.pin().unwrap().view(part).unwrap().x, 1);
+    proposed.publish().and_then(Acted::executed).unwrap();
+    assert_eq!(editor.pin().unwrap().view(part).unwrap().x, seen);
+    assert!(matches!(propose(2), Err(e) if e.step_up_subject() == Some(part.id())));
 }

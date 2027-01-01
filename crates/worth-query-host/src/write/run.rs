@@ -80,6 +80,7 @@ enum Input<'a, A: WorthAction> {
 
 pub(crate) struct Request<'a, A> {
     pub subject: EntityId,
+    pub intent: Option<worth_authz::IntentDigest>,
     pub proof: Option<&'a FreshAuthProof>,
     pub reviewed: Option<&'a ReviewedHead>,
     pub slots: Vec<Option<Value>>,
@@ -180,6 +181,7 @@ impl<'a, A: WorthAction + WorthRow> Run<'a, A> {
 
     pub(crate) fn resolve(
         self,
+        core: &crate::home::Core,
         branch: BranchId,
         actor: EntityId,
     ) -> Result<Request<'a, A>, Error> {
@@ -191,22 +193,26 @@ impl<'a, A: WorthAction + WorthRow> Run<'a, A> {
         } else {
             (None, self.repeat)
         };
-        let (subject, slots, approved) = match (self.input, &mut repeat) {
-            (Input::Fresh(input), Repeat::Keyed { request, .. }) if !A::FIELDS.is_empty() => {
+        let (subject, slots, approved, intent) = match self.input {
+            Input::Fresh(input) => {
                 let subject = input.subject(actor).into();
                 let slots = input.into_slots()?;
-                *request = worth_id::derive(
-                    worth_id::Domain::KeyedReceipt,
-                    &[request, worth_value::encode_column(&slots)?.as_bytes()],
-                );
-                (subject, slots, None)
+                // A fresh, unprotected write needs neither a challenge nor a receipt.
+                let intent = if repeat == Repeat::Fresh && A::ACTION.fresh_auth_policy().is_none() {
+                    None
+                } else {
+                    let intent = super::action_intent(core, A::ACTION, subject, &slots)?;
+                    if let Repeat::Keyed { request, .. } = &mut repeat {
+                        *request = worth_id::derive(
+                            worth_id::Domain::KeyedReceipt,
+                            &[intent.as_bytes(), request],
+                        );
+                    }
+                    Some(intent)
+                };
+                (subject, slots, None, intent)
             }
-            (Input::Fresh(input), _) => {
-                let subject = input.subject(actor).into();
-                let slots = input.into_slots()?;
-                (subject, slots, None)
-            }
-            (Input::Approved(plan), _) => {
+            Input::Approved(plan) => {
                 if branch != plan.proposal.inner().subject().target() {
                     return Err(worth_relational::Error::StalePlan.into());
                 }
@@ -214,11 +220,13 @@ impl<'a, A: WorthAction + WorthRow> Run<'a, A> {
                     plan.subject_id(),
                     plan.slots.clone(),
                     Some((plan.proposal.inner(), plan.bound)),
+                    Some(plan.proposal.inner().intent()),
                 )
             }
         };
         Ok(Request {
             subject,
+            intent,
             proof: self.proof,
             reviewed,
             slots,

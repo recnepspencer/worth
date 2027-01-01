@@ -90,7 +90,7 @@ fn revocation_during_inspection_withholds_the_answer() -> Test {
 #[test]
 fn price_review_with_moving_target() -> Test {
     use std::sync::atomic::{AtomicU64, Ordering};
-    use worth_query_host::{action_intent, LandingOutcome, RunKey};
+    use worth_query_host::{LandingOutcome, RunKey};
     use worth_query_ops::OpsSessionExt;
     let nonce = AtomicU64::new(1);
     for reverse in [false, true] {
@@ -108,7 +108,7 @@ fn price_review_with_moving_target() -> Test {
             let proof = issuer.issue(
                 &n,
                 reviewer.principal(),
-                action_intent::<AcceptPrice>(line.id()),
+                reviewer.action_intent(AcceptPrice { line, price: cents })?,
                 [GrantTarget::Entity(line.id())],
             )?;
             let acceptance = AcceptPrice { line, price: cents };
@@ -116,12 +116,8 @@ fn price_review_with_moving_target() -> Test {
             key_bytes[..8].copy_from_slice(&n.to_le_bytes());
             reviewer
                 .act(
-                    Run::reviewed(
-                        shown.head(),
-                        RunKey::unbounded(key_bytes).with_request(acceptance.request()),
-                        acceptance,
-                    )
-                    .with_proof(&proof),
+                    Run::reviewed(shown.head(), RunKey::unbounded(key_bytes), acceptance)
+                        .with_proof(&proof),
                 )
                 .and_then(Acted::executed)?;
             reviewer

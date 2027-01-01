@@ -79,6 +79,42 @@ where
     }
 }
 
+#[worth_query_host::action(name = "orders.supply_amount", writes(Line))]
+pub fn supply_amount(d: &mut Draft<'_, Orders, SupplyAmount>) -> Result<(), Error> {
+    d.insert(Line {
+        number: 1,
+        sku: sku("red"),
+        revision: 1,
+        quantity: 3,
+        unit_price: 25,
+        amount: 999,
+        full: false,
+    })?;
+    Ok(())
+}
+
+#[test]
+fn authored_insert_refuses_a_supplied_derived_amount() {
+    let home =
+        worth_query_open::HomeBuilder::<Orders>::new(RamMedia::new(&RamDisk::new()), config())
+            .open()
+            .unwrap()
+            .0;
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let result = editor.act(Run::fresh(SupplyAmount {}));
+    assert!(
+        matches!(result, Err(ref e) if e.code() == "HOST_DERIVED_WRITE"),
+        "{result:?}"
+    );
+    assert!(editor
+        .pin()
+        .unwrap()
+        .query(Number { number: 1 })
+        .unwrap()
+        .rows()
+        .is_empty());
+}
+
 #[derive(WorthQuery)]
 #[worth(name = "orders.number", from = Line, public, require_index)]
 pub struct Number {
@@ -107,7 +143,7 @@ macro_rules! orders {
 
 
 
-    declare: [Line, Add, $($query),+],
+    declare: [Line, Add, SupplyAmount, $($query),+],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
         }
     };

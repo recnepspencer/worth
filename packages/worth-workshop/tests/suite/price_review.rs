@@ -68,7 +68,7 @@ fn accept_bolts(
 ) -> Result<Acted<()>, worth_query_host::Error> {
     let line = line_ref(BOLTS.0, BOLTS.1)?;
     let acceptance = AcceptPrice { line, price };
-    let run = Run::reviewed(reviewed, key.with_request(acceptance.request()), acceptance);
+    let run = Run::reviewed(reviewed, key, acceptance);
     let run = match proof {
         Some(proof) => run.with_proof(proof),
         None => run,
@@ -137,16 +137,21 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
         &unproven,
         Err(e) if e.step_up_subject().is_some()
     ));
-    let proof = w.step_up(BOLTS)?;
+    let proof = w.step_up(BOLTS, QUOTED)?;
     let (_, committed) =
         accept_bolts(&buyer, shown.head(), key, QUOTED, Some(&proof))?.executed()?;
     drop(shown);
     let reviewed = buyer.decode_reviewed_head(&saved)?;
     // Current step-up authorization precedes receipt lookup.
-    let fresh = w.step_up(BOLTS)?;
+    let fresh = w.step_up(BOLTS, QUOTED)?;
     let retry = |price| accept_bolts(&buyer, &reviewed, key, price, Some(&fresh));
     assert!(matches!(retry(QUOTED)?, Acted::Replayed { stamp, .. } if stamp == committed.stamp()));
-    assert!(matches!(retry(QUOTED + 1)?, Acted::Conflict));
+    assert!(matches!(retry(QUOTED + 1), Err(e) if e.step_up_subject().is_some()));
+    let changed = w.step_up(BOLTS, QUOTED + 1)?;
+    assert!(matches!(
+        accept_bolts(&buyer, &reviewed, key, QUOTED + 1, Some(&changed))?,
+        Acted::Conflict
+    ));
     // A fresh request still needs an unspent step-up.
     let next = buyer.durable_shown()?;
     assert!(accept_bolts(
@@ -164,7 +169,10 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
     w.desk
         .land(&lead, w.desk.review(&lead, intake)?, Some(&approval))?;
     assert_eq!(bolt(&w)?, (QUOTED, QUOTED));
-    assert_eq!(w.order(ORDER)?.total_cents, 100 * QUOTED + 100 * 40);
+    assert_eq!(
+        w.order(ORDER)?.total_cents,
+        worth_query_host::Reduced::Complete(100 * QUOTED + 100 * 40)
+    );
     assert!(
         w.desk.price_intakes()?.is_empty(),
         "the intake went with it"
@@ -180,7 +188,7 @@ fn a_concurrent_revision_on_main_surfaces_a_conflict_in_the_review() -> Test {
     use worth_query_ops::OpsSessionExt;
     let stale = buyer.durable_shown()?;
     w.draft(ORDER + 1)?;
-    let proof = w.step_up(BOLTS)?;
+    let proof = w.step_up(BOLTS, 130)?;
     let key = RunKey::unbounded([21; 32]);
     let moved = accept_bolts(&buyer, stale.head(), key, 130, Some(&proof));
     assert!(matches!(
@@ -226,7 +234,7 @@ fn a_price_written_straight_onto_main_lands_only_once_stepped_up_to() -> Test {
     assert!(refused_by_gate(revised), "a revision is gated too");
     assert_eq!(bolt(&w)?, (BOLT_PRICE, BOLT_PRICE));
     // Once the buyer steps up to approve it, the revision lands.
-    let proof = w.step_up(BOLTS)?;
+    let proof = w.step_up(BOLTS, QUOTED)?;
     accept_bolts(
         &buyer,
         buyer.durable_shown()?.head(),
@@ -277,5 +285,24 @@ fn the_sync_plugins_own_session_writes_no_line_on_main() -> Test {
     let order = w.order(ORDER)?;
     assert_eq!(order.lines.len(), 2, "no line was added");
     assert_eq!(order.total_cents, total);
+    Ok(())
+}
+
+#[test]
+fn price_step_up_refuses_a_substituted_amount_without_spending_the_proof() -> Test {
+    use worth_query_ops::OpsSessionExt;
+    let mut w = World::open()?;
+    w.draft(ORDER)?;
+    let buyer = w.buyer_session()?;
+    let shown = buyer.durable_shown()?;
+    let proof = w.step_up(BOLTS, 1_000)?;
+    let key = RunKey::unbounded([42; 32]);
+    let changed = accept_bolts(&buyer, shown.head(), key, 100_000, Some(&proof));
+    assert!(
+        matches!(changed, Err(ref e) if e.step_up_subject() == Some(line_ref(BOLTS.0,BOLTS.1)?.id())),
+        "{changed:?}"
+    );
+    accept_bolts(&buyer, shown.head(), key, 1_000, Some(&proof))?.executed()?;
+    assert_eq!(bolt(&w)?, (BOLT_PRICE, 1_000));
     Ok(())
 }

@@ -226,7 +226,7 @@ impl crate::write::EditStageCore<'_> {
             written,
             attachment,
             references: self.prepare_references(before.0, after.0)?,
-            cells: layout.writes(before, after, moved)?,
+            cells: layout.writes(before, after, moved, written)?,
         })
     }
 

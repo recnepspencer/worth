@@ -13,7 +13,7 @@ use worth_query_decl::{
     RebacPolicy, Rights, ScopeKey, WorthAbilities, WorthEntity,
 };
 use worth_query_host::{
-    action_intent, Acted, Draft, Error, Grant, GrantTarget, Home, Run, RunKey, Session, Side, MAIN,
+    Acted, Draft, Error, Grant, GrantTarget, Home, Run, RunKey, Session, Side, MAIN,
 };
 use worth_query_host::{SignedMergePreparation, SignedMergeStatus};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
@@ -246,7 +246,10 @@ fn purpose_bound_custom_grant_cannot_pass_action_step_up() {
         .issue(
             &42,
             who,
-            action_intent::<CertifyOrder>(order.id()),
+            home.session(who)
+                .unwrap()
+                .action_intent(CertifyOrder { order })
+                .unwrap(),
             [GrantTarget::Entity(order.id())],
         )
         .unwrap();

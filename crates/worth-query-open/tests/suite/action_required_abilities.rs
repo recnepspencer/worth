@@ -232,7 +232,7 @@ worth_query_decl::worth_program! {
 #[test]
 fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
     use super::fixture::{issuer, principal, EDITOR};
-    use worth_query_host::{action_intent, DurabilityPolicy, ForkGrantCeiling, MAIN};
+    use worth_query_host::{DurabilityPolicy, ForkGrantCeiling, MAIN};
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
         .action_issuer::<Certify, _>(issuer());
     let (home, _) =
@@ -249,7 +249,7 @@ fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
         .issue(
             &17,
             who,
-            action_intent::<Certify>(po.id()),
+            session.action_intent(Certify { po, write: true }).unwrap(),
             [GrantTarget::Entity(po.id())],
         )
         .unwrap();
@@ -263,7 +263,7 @@ fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
         )
         .unwrap();
     let gesture = session.begin_gesture().unwrap();
-    let result = gesture.act(Run::fresh(Certify { po, write: false }).with_proof(&proof));
+    let result = gesture.act(Run::fresh(Certify { po, write: true }).with_proof(&proof));
     assert!(
         matches!(result.map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(e))
         if matches!(*e, worth_relational::Error::EffectPosture { branch } if branch == gesture.current_branch().unwrap()))
@@ -289,7 +289,6 @@ fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
 fn action_requires_step_up_checks_the_declared_ability_without_write() {
     use super::fixture::{issuer, principal, EDITOR};
     use worth_query_decl::Ability;
-    use worth_query_host::action_intent;
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
         .action_issuer::<Certify, _>(issuer());
     let (home, _) =
@@ -309,7 +308,9 @@ fn action_requires_step_up_checks_the_declared_ability_without_write() {
         GrantTarget::Branch(worth_query_host::MAIN),
     );
     let certifier = home.session(who).unwrap();
-    let intent = action_intent::<Certify>(po.id());
+    let intent = certifier
+        .action_intent(Certify { po, write: false })
+        .unwrap();
     let proof = issuer()
         .issue(&7, who, intent, [GrantTarget::Entity(po.id())])
         .unwrap();

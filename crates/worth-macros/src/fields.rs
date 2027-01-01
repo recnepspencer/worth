@@ -266,6 +266,7 @@ pub(crate) fn emit_row(
     let mut decls = Vec::new();
     let mut handles = Vec::new();
     let mut reads = Vec::new();
+    let mut writes = Vec::new();
     let mut writable = Vec::new();
     for (index, field) in fields.iter_mut().enumerate() {
         let field_ty = &field.ty;
@@ -342,6 +343,12 @@ pub(crate) fn emit_row(
         let (vis, handle) = (&field.vis, constant(&field.ident));
         let ident = &field.ident;
         reads.push(quote!(#ident: slots.field(#index)?));
+        let write = if derived.is_some() || field.standing_for.is_some() {
+            quote!(write_derived_slot)
+        } else {
+            quote!(write_slot)
+        };
+        writes.push(quote!(::worth_query_decl::lowering::FieldType::#write(self.#ident)?));
         let key_ty = crate::fields::option_inner(field_ty).unwrap_or(field_ty);
         writable.push(quote!(impl ::worth_query_decl::lowering::GroupField<#declared> for #ty { type Value = #field_ty; type Key = #key_ty; }));
         handles.push(quote! {
@@ -372,7 +379,7 @@ pub(crate) fn emit_row(
             const FIELDS: &'static [::worth_query_decl::lowering::FieldDecl] = &[#(#decls),*];
             #inline_writes_const
             fn into_slots(self) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::lowering::Value>>, ::worth_query_decl::Error> {
-                ::core::result::Result::Ok(::std::vec![#(::worth_query_decl::lowering::FieldType::write_slot(self.#idents)?),*])
+                ::core::result::Result::Ok(::std::vec![#(#writes),*])
             }
             fn from_slots(slots: &[::core::option::Option<::worth_query_decl::lowering::Value>]) -> ::core::result::Result<Self, ::worth_query_decl::Error> {
                 let slots = ::worth_query_decl::lowering::RowSlots::admit::<Self>(slots)?;

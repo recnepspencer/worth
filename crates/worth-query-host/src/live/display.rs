@@ -1,5 +1,5 @@
 //! A display drains the broad cursor, before any row suppression. Only
-//! acceptance pays its debt. A dropped offer keeps both its pin and time.
+//! delivery of an answer or a refusal pays its debt. A dropped offer keeps both its pin and time.
 use std::sync::Arc;
 
 use crate::Shown;
@@ -68,7 +68,7 @@ impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
             accepted: None,
             offered: None,
             deadline: None,
-            renew: false,
+            renew: true,
             reset: false,
         })
     }
@@ -98,7 +98,7 @@ impl<P> LiveDisplay<P> {
         self.offered = None;
         self.deadline = None;
         self.reset = false;
-        self.renew = false;
+        self.renew = true;
         self.changes.cursor.delivered();
     }
 
@@ -150,7 +150,7 @@ impl<P> LiveDisplay<P> {
             self.deadline = None;
             self.renew();
         }
-        if self.accepted.is_some() && !self.renew && !self.changes.cursor.owed().any() {
+        if !self.renew && !self.changes.cursor.owed().any() {
             return Ok(DisplayFrame::Quiet);
         }
         let shown = match &self.offered {
@@ -173,6 +173,27 @@ impl<P> LiveDisplay<P> {
 
     /// Install only the exact state read, with the earliest sibling deadline.
     pub fn accept(&mut self, offer: Offer<P>) -> Result<Accepted, Error> {
+        self.finish(offer, Ok(()))
+    }
+
+    /// Deliver a declined question once. Other preparation errors leave the
+    /// offer available for retry. A superseded refusal is never released.
+    pub fn refuse(&mut self, offer: Offer<P>, error: Error) -> Result<Accepted, Error> {
+        self.finish(offer, Err(error))
+    }
+
+    fn finish(&mut self, offer: Offer<P>, result: Result<(), Error>) -> Result<Accepted, Error> {
+        use worth_query_runtime::{refusal_does_not_wedge, OfferDisposition};
+        let declined = result.as_ref().is_err_and(|error| {
+            matches!(
+                worth_query_runtime::error_inner(error),
+                worth_query_runtime::ErrorInner::QuestionDeclined { .. }
+            )
+        });
+        let next = refusal_does_not_wedge(result.is_err(), declined);
+        if matches!(next, OfferDisposition::Offered) {
+            return result.map(|()| Accepted::Superseded);
+        }
         if self.withdrawn()? {
             return Ok(Accepted::Withdrawn);
         }
@@ -204,12 +225,12 @@ impl<P> LiveDisplay<P> {
             }
             Err(error) => return Err(error),
         }
-        self.accepted = Some(offer.shown);
+        self.accepted = matches!(next, OfferDisposition::Shown).then_some(offer.shown);
         self.offered = None;
         self.deadline = until;
         self.renew = false;
         self.reset = false;
         self.changes.cursor.delivered();
-        Ok(Accepted::Shown)
+        result.map(|()| Accepted::Shown)
     }
 }

@@ -7,9 +7,9 @@ use worth_jobs::{
     WebhookDelivery, WebhookInbox, WebhookReply,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BoundedVec, BranchAuthorization, EntityId, EntityRef, Label,
-    Principal, PurposeId, RebacPolicy, ScopeKey, WorthBinaryValue, WorthEntity, WorthKey,
-    WorthQuery, WorthScalar,
+    worth_program, BoundedString, BoundedVec, BranchAuthorization, EntityId, EntityRef, ExactSum,
+    Label, Principal, PurposeId, RebacPolicy, ScopeKey, WorthBinaryValue, WorthEntity, WorthFold,
+    WorthKey, WorthQuery, WorthRelation, WorthScalar,
 };
 use worth_query_host::{Draft, GrantTarget, RefusalKind};
 
@@ -111,6 +111,24 @@ pub struct PoLine {
     pub line_total_cents: i64,
 }
 
+/// The draft fixes line order. An order reader may see the link even
+/// when a line grant withholds its target.
+#[derive(WorthRelation)]
+#[worth(name="workshop.next_line", from=PoLine, to=PoLine, acyclic, cross_context)]
+pub struct NextLine;
+
+#[derive(WorthFold)]
+#[worth(name="workshop.order_total", along=NextLine,
+    node(PoLine::QUANTITY, PoLine::UNIT_PRICE_CENTS), summary=ExactSum<i64>,
+    withheld_targets="an order cannot be priced from a partial list of lines")]
+pub struct OrderTotal;
+impl worth_query_ops::FoldLaw for OrderTotal {
+    fn node(line: OrderTotalNode) -> ExactSum<i64> {
+        // The required line_total_cents formula checks this product at commit.
+        ExactSum::of(line.quantity * line.unit_price_cents)
+    }
+}
+
 #[derive(WorthQuery)]
 #[worth(name = "workshop.purchase_orders", from = PurchaseOrder, ability = Read, order_by(number))]
 pub struct PurchaseOrders;
@@ -166,7 +184,7 @@ impl SubmitAuthority {
 
 /// The buyer drafts an order with its lines, each approved at the price
 /// it is drafted at. Only a writer of [`line_scope`] inserts a line.
-#[worth_query_host::action(name = "workshop.draft_order", writes(PurchaseOrder, PoLine))]
+#[worth_query_host::action(name = "workshop.draft_order", writes(PurchaseOrder, PoLine, NextLine))]
 pub fn draft_order(
     d: &mut Draft<'_, Workshop, DraftOrder>,
     number: u64,
@@ -188,11 +206,11 @@ pub fn draft_order(
         }
         .build()?,
     )?;
-    d.in_scope(line_scope());
+    let mut previous = None;
     for (line, new) in (1_u64..).zip(lines.as_slice().iter().cloned()) {
-        d.insert_keyed(
+        let current = d.in_scope(line_scope()).insert_keyed(
             &line_key(number, line),
-            PoLine {
+            NewPoLine {
                 po,
                 number,
                 line,
@@ -200,9 +218,14 @@ pub fn draft_order(
                 quantity: new.quantity,
                 unit_price_cents: new.unit_price_cents,
                 approved_unit_price_cents: new.unit_price_cents,
-                line_total_cents: 0,
-            },
+            }
+            .build()?,
         )?;
+        if let Some(prior) = previous {
+            d.in_scope(order_scope())
+                .relate::<NextLine>(prior, current)?;
+        }
+        previous = Some(current);
     }
     Ok(())
 }
@@ -291,16 +314,6 @@ pub fn accept_price(
     d.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, price)
 }
 
-impl AcceptPrice {
-    /// Encode the signed price in cents as eight big-endian bytes with zero padding.
-    pub fn request(&self) -> [u8; 32] {
-        let mut request = [0; 32];
-        let (price, _) = request.split_at_mut(8);
-        price.copy_from_slice(&self.price.to_be_bytes());
-        request
-    }
-}
-
 /// The buyer renegotiates a line's price directly on `MAIN`. It moves the
 /// price only: `MAIN`'s gate lands it once [`AcceptPrice`] approved it.
 #[worth_query_host::action(
@@ -336,7 +349,7 @@ worth_program! {
     version: 1,
     resources: [JobDispatcher<Workshop>],
     declare: [
-        PurchaseOrder, PoLine, ErpSync,
+        PurchaseOrder, PoLine, NextLine, OrderTotal, ErpSync,
         JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply,
         PurchaseOrders, PoLines, ErpSyncs,
         DraftOrder, SubmitOrder, ShipmentUpdate, SupplierPrice, AcceptPrice, RevisePrice,

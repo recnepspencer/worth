@@ -14,6 +14,21 @@ use worth_query_decl::lowering::{Action, Approves, Declares, Latest, WorthAction
 use worth_relational::{ApprovalOutcome, ApprovalProgress, GateReadiness, ReadinessReason};
 use worth_value::encode_column;
 
+impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
+    /// The ordinary step-up intent for this exact typed action and its declared subject.
+    /// For quorum actions use the reviewed proposal's intent.
+    pub fn action_intent<A: WorthAction + WorthRow>(
+        &self,
+        input: A,
+    ) -> Result<worth_authz::IntentDigest, Error>
+    where
+        P: Declares<Action, A>,
+    {
+        let subject = input.subject(self.principal()).into();
+        crate::write::action_intent(&self.inner.core, A::ACTION, subject, &input.into_slots()?)
+    }
+}
+
 impl<P: worth_query_decl::WorthProgram> Session<P> {
     /// Bind the typed input to its declared `subject = field` on the current branch.
     #[inline]

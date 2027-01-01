@@ -25,9 +25,9 @@ import proof_scope
 MEMO = "crates/worth-query-host/src/memo/answers/asking.rs"
 MEMO_READS = "crates/worth-query-host/src/memo/answers/dependencies.rs"
 DISCLOSURE = "proofs/lean/HostSoundness/ReadingDisclosure.lean"
-FRONTIER = "crates/worth-query-host/tests/suite/footprint_memo/frontier.rs"
-FOOTPRINT_MEMO = "crates/worth-query-host/tests/suite/footprint_memo.rs"
-HOST_MANIFEST = "crates/worth-query-host/Cargo.toml"
+FRONTIER = "crates/worth-query-open/tests/suite/footprint_memo/frontier.rs"
+FOOTPRINT_MEMO = "crates/worth-query-open/tests/suite/footprint_memo.rs"
+OPEN_MANIFEST = "crates/worth-query-open/Cargo.toml"
 FORK_WITNESS = "fork_vector_compares_each_branches_own_disclosure"
 FORK = "proofs/quint/host/ForkSchedules.qnt"
 MEMO_EVIDENCE = "crates/worth-query-host/src/memo/answers/disclosure.rs"
@@ -148,11 +148,11 @@ def run() -> int:
         return edited(FOOTPRINT_MEMO, files[FOOTPRINT_MEMO].replace("mod frontier;", declaration))
 
     def manifest(setting: str, target: str = "") -> dict[str, str]:
-        text = manifests[HOST_MANIFEST].replace("[package]\n", f"[package]\n{setting}\n", 1)
-        assert text != manifests[HOST_MANIFEST], f"the plant leaves {HOST_MANIFEST} as it was"
-        return {**manifests, HOST_MANIFEST: f"{text}\n{target}"}
+        text = manifests[OPEN_MANIFEST].replace("[package]\n", f"[package]\n{setting}\n", 1)
+        assert text != manifests[OPEN_MANIFEST], f"the plant leaves {OPEN_MANIFEST} as it was"
+        return {**manifests, OPEN_MANIFEST: f"{text}\n{target}"}
 
-    nested = f'[[test]]\nname = "frontier"\npath = "{FRONTIER.removeprefix("crates/worth-query-host/")}"\n'
+    nested = f'[[test]]\nname = "frontier"\npath = "{FRONTIER.removeprefix("crates/worth-query-open/")}"\n'
     replacement = FRONTIER.replace("frontier.rs", "replacement.rs")
     unmounted = [DISCLOSURE, FRONTIER, "which no test target mounts"]
     alternatives = {
@@ -170,6 +170,12 @@ def run() -> int:
         selected, _, _ = proof_scope.select([f"proofs/lean/{source}/lakefile.toml"])
         expect("PASS", f"select shown_snapshot after changing {source}",
                "composition/shown_snapshot" in selected, selected)
+    for path in ("crates/worth-relational/src/approval.rs",
+                 "crates/worth-query-host/src/write/run.rs",
+                 "crates/worth-query-open/tests/suite/actions_and_producers.rs"):
+        selected, _, _ = proof_scope.select([path])
+        expect("PASS", f"select SsoSoundness after changing {path}",
+               "SsoSoundness" in selected, selected)
     renamed = files.copy()
     for path in ("crates/worth-query-host/src/memo/answers/engine.rs", MEMO_EVIDENCE):
         renamed[path] = re.sub(r"\bkey(?=\()", "renamed_key", files[path])
@@ -232,7 +238,7 @@ def run() -> int:
         without_vector[path] = files[path].replace('"forkVector"', '/* "forkVector" */ "other"')
     plants["--check with the vector only in comments"] = (
         proofs, without_vector, [DISCLOSURE, "forkVector", "reader"])
-    trace = "crates/worth-query-host/tests/suite/host_quint_trace/fork_schedules.rs"
+    trace = "crates/worth-query-open/tests/suite/host_quint_trace/fork_schedules.rs"
     plants["--check with a different trace"] = (
         proofs,
         edited(trace, files[trace].replace("fork_schedules.itf.json", "different.itf.json")),

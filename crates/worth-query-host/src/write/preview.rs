@@ -14,7 +14,7 @@ use worth_query_decl::lowering::ProgramScope;
 use worth_relational::{ReadView, Reader};
 use worth_value::Timestamp;
 
-use super::action::{action_intent, ActionRun};
+use super::action::ActionRun;
 use super::{Acted, Draft, Repeat};
 use crate::home::Core;
 use crate::read::{PinnedSnapshot, WorldRead};
@@ -219,7 +219,7 @@ pub(crate) fn preview<P: ProgramScope, A: super::InstalledAction<P>, R>(
     mut run: super::Request<'_, A>,
     inspect: impl FnOnce(A::Output, &WorldRead<'_, P>) -> Result<R, Error>,
 ) -> Result<R, A::Refusal> {
-    let declared = (A::ACTION, run.subject, action_intent::<A>(run.subject));
+    let declared = (A::ACTION, run.subject, run.intent);
     let action = ActionRun::admit(
         core,
         (branch, actor),
@@ -288,7 +288,7 @@ pub(crate) fn with_run<P: ProgramScope, A: super::InstalledAction<P>, R>(
         settle: &mut settle,
         views: &mut views,
     };
-    let subject = (run.subject, run.proof, None);
+    let subject = (run.subject, run.intent, run.proof, None);
     let mut prepared: Proposal<P, A::Output, R> = super::act::act(
         core,
         resources,

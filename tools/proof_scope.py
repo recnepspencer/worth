@@ -691,6 +691,8 @@ def drift() -> list[str]:
         if track not in QUINT_PARTS:
             problems.append(f"QUINT_RUNNERS names a runner for `{track}`, which QUINT_PARTS does not split")
     projects = lean_projects()
+    if "SsoSoundness" not in projects:
+        problems.append("missing Lean project for action step-up binding")
     if "merge_candidate" not in projects:
         problems.append("missing Lean project for merge review replay")
     if not projects:
@@ -747,6 +749,17 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
     settlement = touches(changed, SETTLEMENT_INPUTS)
     producer_reads = touches(changed, PRODUCER_READ_INPUTS)
     for project, inputs in (
+        ("SsoSoundness", (
+            "crates/worth-authz/src/reauth/policy.rs",
+            "crates/worth-relational/src/approval.rs",
+            "crates/worth-query-runtime/src/core/cases.rs",
+            "crates/worth-query-host/src/session/approval.rs",
+            "crates/worth-query-host/src/write/action.rs",
+            "crates/worth-query-host/src/write/act.rs",
+            "crates/worth-query-host/src/write/preview.rs",
+            "crates/worth-query-host/src/write/run.rs",
+            "crates/worth-query-open/tests/suite/actions_and_producers.rs",
+        )),
         ("composition/witnessed_settlement", WITNESSED_INPUTS),
         ("live_footprint", ("crates/worth-query-settle/src/schema/entity.rs",)),
         ("relational", ("crates/worth-query-settle/src/schema/spatial.rs",)),

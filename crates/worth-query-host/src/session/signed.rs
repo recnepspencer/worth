@@ -292,7 +292,7 @@ impl super::SessionCore {
         let run = ActionRun::admit(
             &self.core,
             (target, self.reader()),
-            (decl, plan.subject, plan.candidate.proposal().intent()),
+            (decl, plan.subject, Some(plan.candidate.proposal().intent())),
             proof,
             Some(plan.candidate.proposal()),
             Repeat::Fresh,
@@ -301,7 +301,7 @@ impl super::SessionCore {
             plan.candidate
                 .prepare(&self.core.rel, claim, proof, |tx| -> Result<_, Error> {
                     run.fence(tx, self.principal())?;
-                    Ok(run.admission)
+                    Ok(run.admission())
                 })?;
         Ok(Ok(preview))
     }

@@ -7,7 +7,7 @@ use worth_query_decl::{
 use worth_query_host::{Draft, Error, Grant, GrantTarget, HomeId, Run, SnapshotRead, MAIN};
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{Direction, OpsReadExt, Watch};
-use worth_workshop::{LineOf, PoLine, PurchaseOrder, Workshop};
+use worth_workshop::{LineOf, NextLine, PoLine, PurchaseOrder, Workshop};
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -63,7 +63,10 @@ fn purchase_lines_cannot_move_one_side_of_the_link() -> Test {
         Direction::Incoming,
         [Watch::links::<LineOf>()],
     )?;
-    program.require_relation_coverage::<PoLine>(Direction::Outgoing, [Watch::links::<LineOf>()])?;
+    program.require_relation_coverage::<PoLine>(
+        Direction::Outgoing,
+        [Watch::links::<LineOf>(), Watch::links::<NextLine>()],
+    )?;
     assert!(program
         .require_relation_coverage::<PurchaseOrder>(Direction::Incoming, [])
         .is_err());

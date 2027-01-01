@@ -351,6 +351,14 @@ pub trait FieldType: Sized + __DerivedFieldMarker {
     fn write_slot(self) -> Result<Option<Value>, Error> {
         self.to_value().map(Some)
     }
+
+    /// The generated new-row placeholder is the absent authored slot.
+    /// Keep any other value for settlement to refuse before placement.
+    fn write_derived_slot(self) -> Result<Option<Value>, Error> {
+        let supplied = self.write_slot()?;
+        let absent = Self::derived_placeholder()?.write_slot()?;
+        Ok(if supplied == absent { None } else { supplied })
+    }
 }
 
 impl<T: FieldType> FieldType for Option<T> {

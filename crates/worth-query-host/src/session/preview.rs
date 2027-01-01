@@ -23,7 +23,7 @@ impl<P: ProgramScope> Session<P> {
     {
         let branch = self.current_branch()?;
         let resources = self.resources_ref()?;
-        let request = run.resolve(branch, self.principal())?;
+        let request = run.resolve(&self.inner.core, branch, self.principal())?;
         let target = (branch, self.inner.actor);
         crate::write::preview(&self.inner.core, resources, target, request, inspect)
     }
@@ -48,7 +48,7 @@ impl<P: ProgramScope> Session<P> {
             &self.inner.core,
             resources,
             target,
-            run.resolve(branch, self.principal())?,
+            run.resolve(&self.inner.core, branch, self.principal())?,
             inspect,
         )
     }

@@ -59,14 +59,14 @@ impl ApprovalProgress {
 }
 
 impl ActionPlan {
-    pub fn new(
-        name: &'static str,
+    /// Bind the exact declared input shared by approval plans and ordinary step-up.
+    pub fn canonical_input(
+        name: &str,
         version: u16,
         subject: EntityId,
         payload: &[u8],
-        rule: ApprovalDecl,
-    ) -> Self {
-        let input = derive(
+    ) -> [u8; 32] {
+        derive(
             Domain::ActionPlan,
             &[
                 b"input",
@@ -75,7 +75,16 @@ impl ActionPlan {
                 &subject.to_le_bytes(),
                 payload,
             ],
-        );
+        )
+    }
+    pub fn new(
+        name: &'static str,
+        version: u16,
+        subject: EntityId,
+        payload: &[u8],
+        rule: ApprovalDecl,
+    ) -> Self {
+        let input = Self::canonical_input(name, version, subject, payload);
         Self {
             name,
             version,

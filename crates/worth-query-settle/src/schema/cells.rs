@@ -87,6 +87,7 @@ impl EntityLayout {
         before: RowState<'_>,
         after: RowState<'_>,
         moved: &[usize],
+        written: crate::Written,
     ) -> Result<Vec<AspectWrite>, Error> {
         let n = self.fields.len();
         if before.0.len() != n || after.0.len() != n {
@@ -104,8 +105,17 @@ impl EntityLayout {
             .zip(after.0)
             .enumerate();
         for (index, (((slot, field), old), new)) in slots {
-            // A derived field is the commit's output: a write never stores it.
-            if (old != new || moved.contains(&index)) && !field.is_derived() {
+            // Partial edits also carry untouched settled cells from the old row.
+            if field.is_derived() {
+                if written.contains(index) && new.is_some() {
+                    return Err(Error::DerivedWrite {
+                        row: self.name,
+                        field: field.name(),
+                    });
+                }
+                continue;
+            }
+            if old != new || moved.contains(&index) {
                 let cell = new.as_ref().map(|value| slot.cell(value)).transpose()?;
                 writes.push((slot.aspect, Some(cell.unwrap_or_default())));
             }

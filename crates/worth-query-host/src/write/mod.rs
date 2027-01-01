@@ -40,8 +40,7 @@ use worth_relational::Tx;
 
 pub(crate) use account::note;
 pub(crate) use act::act;
-pub use action::action_intent;
-pub(crate) use action::{sends_effects, ActionRun};
+pub(crate) use action::{action_intent, sends_effects, ActionRun};
 pub use draft::Draft;
 pub(crate) use draft::DraftCore;
 pub use installed::{InstalledAction, InstalledTransition, ScheduledAction};
