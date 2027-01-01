@@ -25,8 +25,8 @@ pub trait SplitsWith<D>: WorthNamingScheme {}
 /// The referencing entity must own a disclosure class or belong to one.
 ///
 /// ```
-/// use worth_query_decl::{EntityRef, NameStanding, NamedRef, WorthEntity, WorthNameRole,
-///     WorthNamingScheme};
+/// use worth_query_decl::advanced_naming::{WorthNameRole, WorthNamingScheme};
+/// use worth_query_decl::{EntityRef, NameStanding, NamedRef, WorthEntity};
 /// #[derive(WorthEntity)]
 /// #[worth(name = "drawing.model")]
 /// pub struct Model { pub revision: u64 }
