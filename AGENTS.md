@@ -47,8 +47,8 @@ never describe a focused pass as a full gate pass.
 
 The workspace has one Cargo DAG of 25 core packages including the internal
 query runtime, the three query role facades (`worth-query-host`,
-`worth-query-open`, `worth-query-ops`) five edge crates and the application facade. `tools/v2_guard.py`
-and `tools/v2_guard_boundaries.py` pin every edge:
+`worth-query-open`, `worth-query-ops`), five edge crates, and the application facade.
+`tools/v2_guard.py` and `tools/v2_guard_boundaries.py` pin every edge:
 
 ```text
  1 worth-id           ← (none)

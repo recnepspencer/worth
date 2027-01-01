@@ -5,7 +5,6 @@ use sha2::{Digest, Sha256};
 use worth::open::HomeBuilder;
 use worth::ops::{OpsReadExt, ReadHeadOpsExt};
 
-
 #[derive(Clone, Copy, WorthBinaryValue)]
 #[worth(name = "drawing.shape")]
 #[repr(u8)]

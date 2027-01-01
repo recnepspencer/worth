@@ -19,7 +19,7 @@ where a rule gets forgotten. WORTH puts all of them in one engine instead:
 - one commit fence (`worth-relational`) moves every branch head;
 - one disclosure authority (`worth-authz`) decides what each reader sees;
 - one reactive graph (`worth-signal`) keeps derived state current;
-- one declarative program (`worth_program!`) states every rule.
+- one declarative program (`program!`) states every rule.
 
 Because the substrate is shared, each new primitive gets the guarantees of
 the others for free. Branching, undo, merge, live delivery and disclosure
@@ -1210,7 +1210,7 @@ law is checked. `assemble` refuses the following before a home can open:
 - unauthorized queries and undeclared abilities; ability sets sharing a
   namespace, abilities sharing a name or an identity digest, and more
   than 256 domain abilities (also refused at compile time by
-  `worth_program!`);
+  `program!`);
 - a `target_ability` relation that is symmetric, cascades, owns, is
   identifiable or touches a co-disclosure class;
 - indexes and filters that cannot be evaluated;
@@ -2128,7 +2128,7 @@ has a null cursor. Send the signed, unpadded base64url value as `cursor` on
 the same query with the same `params` (unpadded base64url JSON). Each
 page checks disclosure again. A `limit` from 1 through 1000 can narrow
 the declared page size (100 by default). Invalid or foreign cursors and
-invalid limits return HTTP 400. An explicit `expose` block in `worth_program!` selects the HTTP
+invalid limits return HTTP 400. An explicit `expose` block in `program!` selects the HTTP
 surface. Its read routes serve GET, SSE and WebSocket subscriptions.
 The host holds the admitted page. The transport encodes frames and
 retains the reset and delta bytes needed for lagging peers.

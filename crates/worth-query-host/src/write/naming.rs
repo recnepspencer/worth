@@ -86,11 +86,19 @@ impl<P: worth_query_decl::lowering::ProgramScope, A> Draft<'_, P, A> {
 
     /// Require every `#[worth(follows)]` field in this owner's partition
     /// to resolve, both now and at publication of the settled destination.
-    /// Use `AllFollows` in a branch policy to enforce this on every ref move.
+    /// Pass the disclosure owner itself. A child declared with `disclosed_with`
+    /// is rejected. A branch policy can also enforce `AllFollows` on updates
+    /// to an existing branch, including fast-forwards.
     pub fn require_all_unbroken<O: WorthEntity>(&mut self, owner: EntityRef<O>) -> Result<(), Error>
     where
         P: Declares<Entity, O>,
     {
+        if O::ENTITY.disclosure_owner().is_some() {
+            return Err(Error::unsupported(
+                O::ROW_NAME,
+                "pass this child row's disclosure owner to require_all_unbroken",
+            ));
+        }
         self.require_unbroken_inner::<worth_query_decl::AllFollows, _>(owner)
     }
 

@@ -1,11 +1,10 @@
 //! One body, two generating features and independently authored selections.
 use super::faces::FaceKey;
 use super::*;
-use worth_query_host::Followed;
-use worth_query_open::{HomeBuilder, ProducerReads, RowSet, Unproduced};
-use worth_query_ops::{OpsHome, OpsReadExt};
+use worth::open::HomeBuilder;
+use worth::ops::{OpsHome, OpsReadExt};
 
-#[worth_query_decl::entity(name = "release.body")]
+#[entity(name = "release.body")]
 pub struct Body {
     pub revision: u64,
     pub requested: Option<u64>,
@@ -40,7 +39,7 @@ pub struct Face {
     pub number: u64,
 }
 
-#[worth_query_decl::listing(name = "release.faces", from = Face, public, order_by(number))]
+#[listing(name = "release.faces", from = Face, public, order_by(number))]
 pub struct Faces;
 
 #[derive(WorthEntity)]
@@ -51,14 +50,14 @@ pub struct FacePick {
     pub anchor: FollowRef<Face>,
 }
 
-#[worth_query_decl::entity(name = "release.mate_pick", disclosed_with = Body)]
+#[entity(name = "release.mate_pick", disclosed_with = Body)]
 pub struct MatePick {
     pub body: EntityRef<Body>,
     #[worth(follows, sensitive)]
     pub anchor: FollowRef<Face>,
 }
 
-#[worth_query_host::settle(name = "release.build", reads(Feature::GEOMETRY), emits(Face))]
+#[settle(name = "release.build", reads(Feature::GEOMETRY), emits(Face))]
 pub fn build(
     r: &mut ProducerReads<'_, Build>,
     feature: EntityRef<Feature>,
@@ -105,7 +104,7 @@ pub struct Callout {
 #[worth(name = "release.points_at", from = Callout, to = Face, max_out = 1, on_delete = block)]
 pub struct PointsAt;
 
-#[worth_query_host::settle(
+#[settle(
     name = "release.label",
     reads(Body::REQUESTED),
     targets(Face),
@@ -123,7 +122,7 @@ pub fn label(
     Ok(0)
 }
 
-#[worth_query_host::action(name = "release.request", writes(Body::REQUESTED))]
+#[action(name = "release.request", writes(Body::REQUESTED))]
 pub fn request(
     d: &mut Draft<'_, Model, Request>,
     body: EntityRef<Body>,
@@ -132,7 +131,7 @@ pub fn request(
     d.set(body, Body::REQUESTED, number)
 }
 
-#[worth_query_host::action(name = "release.start", writes(Body, Feature))]
+#[action(name = "release.start", writes(Body, Feature))]
 pub fn start(
     d: &mut Draft<'_, Model, Start>,
 ) -> Result<(EntityRef<Body>, EntityRef<Feature>, EntityRef<Feature>), Error> {
@@ -144,7 +143,7 @@ pub fn start(
     Ok((body, add(Geometry::Edge)?, add(Geometry::Limit)?))
 }
 
-#[worth_query_host::action(name = "release.pick", writes(FacePick, MatePick))]
+#[action(name = "release.pick", writes(FacePick, MatePick))]
 pub fn pick(
     d: &mut Draft<'_, Model, Pick>,
     body: EntityRef<Body>,
@@ -160,7 +159,7 @@ pub fn pick(
     ))
 }
 
-#[worth_query_host::action(name = "release.reshape", writes(Feature::GEOMETRY))]
+#[action(name = "release.reshape", writes(Feature::GEOMETRY))]
 pub fn reshape(
     d: &mut Draft<'_, Model, Reshape>,
     edge: EntityRef<Feature>,
@@ -172,7 +171,7 @@ pub fn reshape(
     d.set(limit, Feature::GEOMETRY, second)
 }
 
-#[worth_query_host::action(name = "release.publish", writes(Body::REVISION))]
+#[action(name = "release.publish", writes(Body::REVISION))]
 pub fn publish(
     d: &mut Draft<'_, Model, Publish>,
     body: EntityRef<Body>,
@@ -182,7 +181,17 @@ pub fn publish(
     d.set(body, Body::REVISION, revision)
 }
 
-#[worth_query_host::action(name = "release.repair", writes(MatePick::ANCHOR))]
+#[action(name = "release.publish_from_pick", writes(Body::REVISION))]
+pub fn publish_from_pick(
+    d: &mut Draft<'_, Model, PublishFromPick>,
+    body: EntityRef<Body>,
+    pick: EntityRef<FacePick>,
+) -> Result<(), Error> {
+    d.require_all_unbroken(pick)?;
+    d.set(body, Body::REVISION, 1)
+}
+
+#[action(name = "release.repair", writes(MatePick::ANCHOR))]
 pub fn repair(
     d: &mut Draft<'_, Model, Repair>,
     mate: EntityRef<MatePick>,
@@ -199,11 +208,12 @@ pub struct Clean;
 #[worth(name = "released", policy = Clean)]
 pub struct Released;
 
-worth_program! {
+program! {
     pub struct Model;
     name: "release.program",
     declare: [Body, Feature, Face, Faces, Callout, PointsAt, Label, Request,
-              FacePick, MatePick, Build, Start, Pick, Reshape, Publish, Repair, Clean, Released],
+              FacePick, MatePick, Build, Start, Pick, Reshape, Publish, PublishFromPick,
+              Repair, Clean, Released],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -336,6 +346,28 @@ fn suppressed_root_resumes_its_occurrence_at_a_different_key() {
     let pin = user.pin().unwrap();
     assert_eq!(pin.row(original).unwrap().number, 4);
     assert_eq!(pin.follow(original).unwrap(), name);
+}
+
+#[test]
+fn a_pick_cannot_stand_in_for_its_disclosure_owner() {
+    let home = open(&RamDisk::new());
+    let (_, user) = grant_user(&home, "designer", ADMIN_RIGHTS, &ALL_SUPPLIERS);
+    let drawing = Drawing::new(&user);
+    user.act(drawing.edit(Geometry::Suppressed, Geometry::Limit))
+        .unwrap();
+    assert_eq!(
+        user.act(drawing.release()).unwrap_err().spec().gate_subject,
+        Some(drawing.fillet.id())
+    );
+    let before = user.branch_head().unwrap();
+    let error = user
+        .act(PublishFromPick {
+            body: drawing.body,
+            pick: drawing.fillet,
+        })
+        .unwrap_err();
+    assert_eq!(error.code(), "HOST_UNSUPPORTED");
+    assert_eq!(user.branch_head().unwrap(), before);
 }
 
 #[test]

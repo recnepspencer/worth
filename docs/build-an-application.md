@@ -306,8 +306,17 @@ rows.put(FaceKey(2), right)?.split_from(FaceKey(0))?;
 rows.put(FaceKey(3), joined)?.merged_from([FaceKey(1), FaceKey(2)])?;
 ```
 
-Keep surviving keys stable and identify the old donors only when topology
-changes. Save `pin.follow(face_id)?` as the selection. Resolve it with
+Keep surviving keys stable. Use the `Slot` returned by `rows.put(...)?` to
+describe how a name survives regeneration.
+
+- `Slot::kept_from` moves one keeper's name to a new key.
+- `Slot::merge_keeping` preserves the keeper's name and redirects only
+  the departing keys you list.
+- `Slot::renewable_birth` takes a stable occurrence key. Supply it at
+  first birth and repeat it to restore an omitted root under a new key.
+  A consumed root starts a new life.
+
+Save `pin.follow(face_id)?` as the selection. Resolve it with
 `pin.followed(dimension_id, Dimension::FACE)?`.
 
 - `Followed::Live(id)` gives one usable successor.
@@ -318,8 +327,16 @@ changes. Save `pin.follow(face_id)?` as the selection. Resolve it with
   caller cannot see the answer.
 
 List outstanding problems with `pin.broken(Dimension::FACE, part)?`.
-Require `d.unbroken(Dimension::FACE, part)?` inside the release action
-when every selection must resolve before publication.
+In a release action, `draft.unbroken(Dimension::FACE, part)?` checks one
+field. Use `draft.require_all_unbroken(owner)?` to check every registered
+`#[worth(follows)]` field owned by that disclosure owner, both now and
+at publication. Pass the owner (`part`), never a child (`dimension_id`).
+
+The action requires an installed policy declaring `AllFollows`. Assembly
+installs one automatically for followed fields if none declares it.
+To enforce the gate on updates to a protected branch, including
+fast-forwards, list `gates(AllFollows)` in that branch's `WorthPolicy`.
+Creating a fork does not run this gate.
 
 ## Ask a worker and admit the reply
 

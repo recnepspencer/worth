@@ -85,7 +85,8 @@ pub enum ReferenceScope {
 
 /// The union of every generated `#[worth(follows)]` field gate in the
 /// assembled program. List it in `#[worth(..., gates(AllFollows))]`
-/// to protect every destination of a branch, including fast-forwards.
+/// to check the destination of updates to a protected branch, including
+/// fast-forwards. Creating a branch with `Home::fork` does not run the gate.
 pub struct AllFollows;
 
 impl WorthReferenceGate for AllFollows {
