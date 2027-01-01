@@ -235,7 +235,7 @@ fn moving_an_endpoint_retracts_and_restores_a_surviving_edge_in_either_direction
     use super::graph_walks::program::{
         act, graph_home, Link, MoveNodeScope, SeedTwoLinked, HIDDEN,
     };
-    let placements: [u64; 2] = vector()[8..].try_into().unwrap();
+    let placements: [u64; 2] = vector()[8..10].try_into().unwrap();
     for (incoming, expected) in [false, true].into_iter().zip(placements) {
         let (_home, editor, reader) = graph_home();
         let rows = act(&editor, SeedTwoLinked {});
@@ -277,4 +277,141 @@ fn moving_an_endpoint_retracts_and_restores_a_surviving_edge_in_either_direction
         assert_eq!(wakes.load(SeqCst), 2 * expected);
         assert_eq!(watch.poll().unwrap(), Live::Value(vec![other]));
     }
+}
+
+#[test]
+fn a_left_pair_watch_tracks_only_its_partners_entering_and_leaving() {
+    use super::witnessed_rows::{
+        pairs::{cube, FindNear, Shop},
+        OWNERS,
+    };
+    use worth_query_host::PairQuery;
+
+    let shop = Shop::new();
+    let at = |x| cube([x, 0., 0.], 1.);
+    let blocks = shop.insert(&[
+        (OWNERS[0], at(0.)),
+        (OWNERS[1], at(10.)),
+        (OWNERS[2], at(20.)),
+    ]);
+    let (left, partner, other) = (blocks[0], blocks[1], blocks[2]);
+    let (wakes, wake) = counter();
+    let mut watch = shop
+        .author
+        .watch(
+            move |r, _| {
+                let (rows, gaps) = r.pairs::<FindNear>(PairQuery::Left(left))?.into_parts();
+                Ok((rows.len(), gaps.len()))
+            },
+            wake,
+        )
+        .unwrap();
+    assert_eq!(watch.poll().unwrap(), Live::Value((0, 0)));
+
+    // No positive row exists on the first read. Only the empty side
+    // posting can find the first pair. Then create a pair elsewhere.
+    let mut actual = Vec::new();
+    for (block, x, answer) in [
+        (partner, 1., Live::Value((1, 0))),
+        (partner, 10., Live::Value((0, 0))),
+        (other, 11., Live::Pending(None)),
+    ] {
+        shop.place(block, at(x));
+        actual.push(wakes.swap(0, SeqCst));
+        assert_eq!(watch.poll().unwrap(), answer);
+    }
+    assert_eq!(actual, vector()[10..13]);
+}
+
+#[test]
+fn a_name_transfer_wakes_resolution_and_both_holder_lookups() {
+    use super::fixture::{principal, OWNER};
+    use super::frozen_class::{open, CreateRows, NameTwoNotes, PreserveName};
+    use worth_query_decl::InlineBytes;
+    use worth_query_host::{NameSelection, ResolvedName};
+    use worth_query_open::RamDisk;
+
+    let home = open(&RamDisk::new());
+    let s = home.session(principal(&home, "editor", OWNER)).unwrap();
+    let [from, to, other] = std::array::from_fn(|_| s.act_ephemeral(CreateRows {}).unwrap().note);
+    let (name, untouched) = s
+        .act_ephemeral(NameTwoNotes {
+            first_note: from,
+            second_note: other,
+        })
+        .unwrap();
+    let (hits, wake) = counter();
+    let mut resolution = s
+        .watch(move |r, _| r.resolve_name(name, NameSelection::Exact), wake)
+        .unwrap();
+    assert_eq!(
+        resolution.poll().unwrap(),
+        Live::Value(ResolvedName::Exact(from.id()))
+    );
+    let mut holders = [from, to, other].map(|row| {
+        let (calls, wake) = counter();
+        let watch = s.watch(move |r, _| r.name_of(row.id()), wake).unwrap();
+        (calls, watch)
+    });
+    for ((_, watch), held) in holders.iter_mut().zip([Some(name), None, Some(untouched)]) {
+        assert_eq!(watch.poll().unwrap(), Live::Value(held));
+    }
+
+    // All three notes survive unchanged. Only the persistent name moves.
+    s.act(PreserveName {
+        slot: 10,
+        target_bytes: InlineBytes::new(to.id().to_le_bytes()).unwrap(),
+    })
+    .unwrap();
+    let mut actual = vec![hits.load(SeqCst)];
+    assert_eq!(
+        resolution.poll().unwrap(),
+        Live::Value(ResolvedName::Exact(to.id()))
+    );
+    for ((calls, mut watch), answer) in holders.into_iter().zip([
+        Live::Value(None),
+        Live::Value(Some(name)),
+        Live::Pending(None),
+    ]) {
+        actual.push(calls.load(SeqCst));
+        assert_eq!(watch.poll().unwrap(), answer);
+    }
+    assert_eq!(actual, vector()[13..17]);
+}
+
+#[test]
+fn a_spatial_miss_still_wakes_an_independent_point_on_the_same_table() {
+    use super::witnessed_rows::{
+        pairs::{cube, Areas, Block, Shop},
+        OWNERS,
+    };
+    let shop = Shop::new();
+    let at = |x| cube([x, 0., 0.], 1.);
+    let outside = shop.insert(&[(OWNERS[0], at(10.))])[0];
+    let (hits, wake) = counter();
+    let mut mixed = shop
+        .author
+        .watch(
+            move |r, _| {
+                Ok((
+                    r.probe::<Areas>(at(0.))?.len(),
+                    r.field(outside, Block::AREA)?.present(),
+                ))
+            },
+            wake,
+        )
+        .unwrap();
+    let (misses, wake) = counter();
+    let mut area = shop
+        .author
+        .watch(move |r, _| Ok(r.probe::<Areas>(at(0.))?.len()), wake)
+        .unwrap();
+    assert_eq!(mixed.poll().unwrap(), Live::Value((0, Some(at(10.)))));
+    assert_eq!(area.poll().unwrap(), Live::Value(0));
+    shop.place(outside, at(20.));
+    let expected = vector();
+    assert_eq!(hits.load(SeqCst), expected[17]);
+    assert_eq!(misses.load(SeqCst), expected[19]);
+    assert_eq!(mixed.poll().unwrap(), Live::Value((0, Some(at(20.)))));
+    assert_eq!(area.poll().unwrap(), Live::Pending(None));
 }

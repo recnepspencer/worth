@@ -407,15 +407,15 @@ fn open(disk: &RamDisk, runs: &Runs, hooks: &FloorHooks, config: HomeConfig) -> 
         .0
 }
 
-struct Shop {
+pub(in crate::suite) struct Shop {
     home: Home<Floor>,
-    author: Session<Floor>,
+    pub(in crate::suite) author: Session<Floor>,
     runs: Runs,
     hooks: FloorHooks,
 }
 
 impl Shop {
-    fn new() -> Self {
+    pub(in crate::suite) fn new() -> Self {
         Self::on(&RamDisk::new())
     }
 
@@ -458,7 +458,10 @@ impl Shop {
         self.home.session(who).unwrap()
     }
 
-    fn insert(&self, blocks: &[(ScopeKey, SpatialBox<3>)]) -> Vec<EntityRef<Block>> {
+    pub(in crate::suite) fn insert(
+        &self,
+        blocks: &[(ScopeKey, SpatialBox<3>)],
+    ) -> Vec<EntityRef<Block>> {
         let ops = blocks
             .iter()
             .map(|&(scope, area)| FloorOp::InsertBlock {
@@ -472,7 +475,7 @@ impl Shop {
         edit(&self.author, ops).blocks.into_iter().collect()
     }
 
-    fn place(&self, block: EntityRef<Block>, area: SpatialBox<3>) {
+    pub(in crate::suite) fn place(&self, block: EntityRef<Block>, area: SpatialBox<3>) {
         edit(&self.author, vec![FloorOp::SetArea { block, area }]);
     }
 }
@@ -484,7 +487,7 @@ fn edit(session: &Session<Floor>, ops: Vec<FloorOp>) -> FloorOut {
     acted.unwrap()
 }
 
-fn cube(at: [f64; 3], side: f64) -> SpatialBox<3> {
+pub(in crate::suite) fn cube(at: [f64; 3], side: f64) -> SpatialBox<3> {
     SpatialBox::new(at, at.map(|min| min + side)).unwrap()
 }
 

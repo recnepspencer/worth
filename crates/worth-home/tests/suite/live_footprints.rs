@@ -379,3 +379,50 @@ fn an_absent_indexed_cell_keeps_the_other_watched_aspects_in_the_fence() {
     let (changes, lagged) = told(&page);
     assert_eq!((changes.len(), lagged), (2, 0));
 }
+
+#[test]
+fn a_selector_cannot_hide_an_independent_point_or_posting() {
+    use super::fixture::READINGS;
+    use super::formal_vectors::live_vector;
+    use worth_relational::{FieldSelection, PageRoutes, Selector};
+
+    let (home, row) = world();
+    let reader = principal(READER);
+    let end = labelled(&home, "endpoint", 2);
+    let view = home.view(MAIN, reader, None).unwrap();
+    let range = worth_value::KeyRange::of(&(Value::Int(9)..=Value::Int(9))).unwrap();
+    let selected = WatchFootprint::new().with(NODE, LABEL).select(
+        NODE,
+        Selector::Keys {
+            aspect: LABEL,
+            field: 1,
+            ranges: vec![range],
+        },
+    );
+    let point = selected.clone().row(&view, row, FieldSelection::Whole);
+    let mut page = PageRoutes::recording(&WatchFootprint::new().with(NODE, READINGS));
+    page.posting(READINGS, end);
+    let joined = page.watch(&view, selected.clone(), false).unwrap();
+    let subs = [
+        selected.union(&point),
+        joined,
+        selected.with(NODE, READINGS),
+    ]
+    .map(|fp| {
+        let sub = home.subscribe(MAIN, reader).unwrap();
+        sub.narrow(fp).unwrap();
+        sub
+    });
+    // The selector misses on both heads. Only the two independent reads
+    // need this edit. Keep the selector field unchanged.
+    home.act(MAIN, |tx| {
+        tx.put(row, READINGS, vec![Value::Entity(end), Value::Int(0)])
+    })
+    .unwrap();
+    let actual = subs.map(|s| {
+        let (changes, lag) = told(&s);
+        assert_eq!(lag, 0);
+        changes.len() as u64
+    });
+    assert_eq!(actual, live_vector("dynamicVector")[17..]);
+}

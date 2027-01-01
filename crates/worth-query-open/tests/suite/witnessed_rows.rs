@@ -10,7 +10,7 @@ mod failures;
 mod live_pages;
 mod memos;
 mod neighbours;
-mod pairs;
+pub(super) mod pairs;
 pub(super) mod paths;
 mod plant;
 mod release_vectors;
@@ -35,7 +35,7 @@ use worth_query_ops::{DisclosureFingerprint, LiveSettled, OpsDraftAdvancedExt};
 use super::fixture::{config, entrant, grant, text, Seen, TextKey};
 use authored::{Chunk, Chunks};
 
-const OWNERS: [ScopeKey; 3] = [scope(31), scope(32), scope(33)];
+pub(super) const OWNERS: [ScopeKey; 3] = [scope(31), scope(32), scope(33)];
 /// Two more places: one the reader may be granted and one it never is.
 const APART: ScopeKey = scope(34);
 const DENIED: ScopeKey = scope(35);

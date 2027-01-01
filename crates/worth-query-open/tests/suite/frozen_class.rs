@@ -445,7 +445,7 @@ where
     s.act(input).map_err(worth_query_host::Error::from)
 }
 
-fn open(disk: &RamDisk) -> Home<Catalog> {
+pub(super) fn open(disk: &RamDisk) -> Home<Catalog> {
     open_with_hooks(disk, CatalogHooks::default())
 }
 
@@ -460,7 +460,7 @@ fn open_with_hooks(disk: &RamDisk, hooks: CatalogHooks) -> Home<Catalog> {
 pub struct Rows {
     item: EntityRef<Item>,
     section: EntityRef<Section>,
-    note: EntityRef<Note>,
+    pub(super) note: EntityRef<Note>,
     analysis: EntityRef<Analysis>,
 }
 
