@@ -33,3 +33,17 @@ verus_fn! {
         same_offer && same_posture && released
     }
 }
+
+verus_fn! {
+    /// One disclosed supersession may be retried in this turn. A raw head
+    /// revalidation preserves the budget even when that retry is spent.
+    pub fn watch_retry(spent: bool, disclosed: bool) -> (next: Option<bool>);
+    ensures {
+        !disclosed ==> next == Some(spent),
+        disclosed && !spent ==> next == Some(true),
+        next.is_none() <==> disclosed && spent,
+    }
+    body {
+        if !disclosed { Some(spent) } else if spent { None } else { Some(true) }
+    }
+}

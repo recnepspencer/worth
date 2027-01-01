@@ -179,7 +179,7 @@ fn undo_redo_offers_a_new_generation_even_at_the_same_commit() {
     use worth_query_host::{DisplayChange, DisplayFrame};
     let (_home, s) = editor_home();
     insert(&s, "a", 1);
-    let mut d = s.live_display().unwrap();
+    let mut d = s.frames().unwrap();
     install(&mut d);
     s.history()
         .undo(d.shown().unwrap().head().position())
@@ -205,7 +205,7 @@ fn a_display_follows_the_new_purpose_after_withdrawing_the_old_reader() {
     use worth_query_decl::PurposeId;
     use worth_query_host::DisplayFrame;
     let (_home, session) = editor_home();
-    let mut display = session.live_display().unwrap();
+    let mut display = session.frames().unwrap();
     install(&mut display);
     let prior = *display.shown().unwrap().head();
     let session = session.with_purpose(Some(PurposeId::new(17)));

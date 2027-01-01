@@ -2873,7 +2873,7 @@ impl GroupCodec<Board> for Page {
     type Key = EntityRef<Customer>;
     const KEY: JsonGroupKey<Self::Key> = JsonGroupKey::scalar();
 
-    fn group<P>(live: Live<P, Board>) -> LiveGroup<P, Board, Self::Key> {
+    fn group<P>(live: LivePage<P, Board>) -> LiveGroup<P, Board, Self::Key> {
         live.grouped(Account::OWNER, Account::BALANCE)
     }
 }
@@ -4017,7 +4017,18 @@ match live.poll()? {
   discards pending notices without a callback. Use a change stream when the
   display needs to recover from lag. Keep callbacks short and drop the watch
   to unsubscribe.
-- **A screen with several sources.** Open `session.live_display()?` and
+- **A computed value.** Open `session.watch(|reader, as_of| ..., wake)?`.
+  Use the supplied reader for all inputs and the supplied time for validity.
+  The computation may be retried. Keep it free of side effects. Poll once,
+  then schedule a poll on each wake and at the earliest `watch.next_wake()?`.
+  WORTH tracks changes to the rows and relations read on each turn, including
+  replacement deadlines. `Live::Value` replaces the value. `Live::Pending`
+  keeps it and supplies the next timer, including an immediate retry under
+  contention. `Live::Refused` replaces it with a refusal and keeps watching.
+  Clear the display on `Live::Withdrawn`. For a separate renderer handoff,
+  use `let frame = watch.frames()?` and call `frame.accept()?` at delivery.
+  An abandoned frame leaves the answer due.
+- **A screen with several sources.** Open `session.frames()?` and
   schedule polls with `on_dirty` and `next_wake`. Handle withdrawal first.
   Read all siblings from the offered pin and call `display.accept(offer)?`.
   The display arms the earliest future disclosed deadline automatically.

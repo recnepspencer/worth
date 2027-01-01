@@ -160,7 +160,7 @@ fn display_withdraws_before_gesture_deferral_and_at_each_read_boundary() {
             &[Ability::ReadSensitive],
             GrantTarget::Scope(SCOPE),
         );
-        let mut d = reader.live_display().unwrap();
+        let mut d = reader.frames().unwrap();
         install(&mut d);
         assert_eq!(
             d.shown().unwrap().pin().view(row).unwrap().cost.present(),

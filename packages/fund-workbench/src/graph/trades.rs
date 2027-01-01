@@ -37,14 +37,14 @@ pub fn stage_trade(
 /// One portfolio per screen. Only a result bound to the accepted offer
 /// can leave this object. Poll again after a superseded offer.
 pub struct ReadinessDisplay {
-    display: LiveDisplay<FundProgram>,
+    display: DisplayFrames<FundProgram>,
     question: DisplayQuestion<FundProgram, FundReadinessQuestion>,
     portfolio: EntityRef<Portfolio>,
 }
 impl ReadinessDisplay {
     pub fn new(s: &Session<FundProgram>, portfolio: EntityRef<Portfolio>) -> Result<Self, Error> {
         Ok(Self {
-            display: s.live_display()?,
+            display: s.frames()?,
             question: DisplayQuestion::new(),
             portfolio,
         })

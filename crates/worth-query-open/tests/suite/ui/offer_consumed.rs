@@ -1,5 +1,5 @@
-use worth_query_host::{LiveDisplay, Offer};
-fn twice<P>(d: &mut LiveDisplay<P>, offer: Offer<P>) {
+use worth_query_host::{DisplayFrames, Offer};
+fn twice<P>(d: &mut DisplayFrames<P>, offer: Offer<P>) {
     let _ = d.accept(offer);
     let _ = d.accept(offer);
 }

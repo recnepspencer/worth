@@ -5,7 +5,7 @@ fn selection_ignores_losing_quotes_and_replaces_an_expired_alternative() {
     let (time, _home, s) = world();
     let older = quote(&s, 10, Some(at(1)));
     let newer = quote(&s, 9, Some(at(3)));
-    let mut display = s.live_display().unwrap();
+    let mut display = s.frames().unwrap();
     let select = |shown: &worth_query_host::Shown<Orders>| {
         shown
             .select(|pin, sample| {
@@ -68,14 +68,14 @@ fn latest_applicable_waiver_replaces_the_old_arm_and_alone_binds_publication() {
         .waivers[0]
     };
     let first = insert(1, at(1));
-    let mut display = s.live_display().unwrap();
+    let mut display = s.frames().unwrap();
     let offer = offered(&mut display);
     assert_eq!(offer.shown().pin().row(first).unwrap().revision, 1);
     assert_eq!(display.accept(offer).unwrap(), Accepted::Shown);
     assert_eq!(display.next_wake().unwrap(), Some(at(1)));
 
     let second = insert(2, at(3));
-    let select = |display: &mut worth_query_host::LiveDisplay<Orders>| {
+    let select = |display: &mut worth_query_host::DisplayFrames<Orders>| {
         let offer = offered(display);
         let winner = offer
             .shown()
@@ -132,7 +132,7 @@ fn equal_memo_output_cannot_hide_a_new_deadline_or_release_a_late_offer() {
         .memo_stats()
         .unwrap()
         .hits;
-    let mut d = s.live_display().unwrap();
+    let mut d = s.frames().unwrap();
     for end in [0, 4, 2] {
         if end != 0 {
             s.act(Run::fresh(SetQuoteUntil {
@@ -155,7 +155,7 @@ fn equal_memo_output_cannot_hide_a_new_deadline_or_release_a_late_offer() {
         hits + 3
     );
     // This display has no prior arm that could mask a missing offer fence.
-    let mut d = s.live_display().unwrap();
+    let mut d = s.frames().unwrap();
     let held = offered(&mut d);
     assert_eq!(price(held.shown().pin()), 8);
     time.advance(Duration::from_micros(2)).unwrap();
@@ -187,7 +187,7 @@ fn cold_display_replays_nested_deadline_rows_and_unrelated_durable_hits() {
         .unwrap()
         .0;
     {
-        let mut d = s.live_display().unwrap();
+        let mut d = s.frames().unwrap();
         let offer = offered(&mut d);
         let pin = offer.shown().pin();
         assert_eq!(home.save::<Quantity>(pin, note).unwrap(), 3);
@@ -210,7 +210,7 @@ fn cold_display_replays_nested_deadline_rows_and_unrelated_durable_hits() {
     }))
     .and_then(Acted::executed)
     .unwrap();
-    let mut d = s.live_display().unwrap();
+    let mut d = s.frames().unwrap();
     let offer = offered(&mut d);
     let pin = offer.shown().pin();
     for _ in 0..3 {
@@ -246,7 +246,7 @@ fn ordered_display_demands_share_a_single_unrelated_computation() {
         .and_then(Acted::executed)
         .unwrap()
         .0;
-    let mut d = s.live_display().unwrap();
+    let mut d = s.frames().unwrap();
     let offer = offered(&mut d);
     let pin = offer.shown().pin();
     let ask = || on_pin(pin, |job| job.ask::<Total>(&Totalling::Repeated(note, 8))).unwrap();

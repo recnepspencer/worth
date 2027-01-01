@@ -84,7 +84,7 @@ fn a_refused_conditional_action_can_renew_a_silently_moved_token() {
     let s = home
         .session(principal(&home, "writer", super::fixture::EDITOR))
         .unwrap();
-    let mut d = s.live_display().unwrap();
+    let mut d = s.frames().unwrap();
     install(&mut d);
     let token = *d.shown().unwrap().head();
     commit_hidden_part(&editor);
@@ -116,7 +116,7 @@ fn undo_at_a_silently_moved_head_refuses_until_the_display_renews() {
     let writer = home
         .session(principal(&home, "writer", super::fixture::EDITOR))
         .unwrap();
-    let mut display = writer.live_display().unwrap();
+    let mut display = writer.frames().unwrap();
     install(&mut display);
     let shown = *display.shown().unwrap().head();
     commit_hidden_part(&editor);

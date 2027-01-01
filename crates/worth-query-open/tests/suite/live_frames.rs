@@ -8,7 +8,7 @@
 
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{Acted, Frame, Live, Pace, RowDelta, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Frame, LivePage, Pace, RowDelta, Run, Session, SnapshotRead};
 use worth_query_ops::Changes;
 
 use super::fixture::{
@@ -203,8 +203,8 @@ fn a_fold_that_moves_with_no_row_of_the_page_changing_delivers_an_empty_delta() 
 #[test]
 fn every_live_handle_may_be_polled_from_another_thread() {
     fn send<T: Send>() {}
-    send::<Live<Cad, PartsByName>>();
-    send::<Live<Cad, PartsByName>>();
+    send::<LivePage<Cad, PartsByName>>();
+    send::<LivePage<Cad, PartsByName>>();
     send::<Changes>();
     let (_home, editor) = editor_home();
     insert(&editor, "a", 1, 1);
@@ -216,9 +216,9 @@ fn every_live_handle_may_be_polled_from_another_thread() {
     assert_eq!(rows.join().unwrap(), 1);
 }
 
-use worth_query_host::{Accepted, DisplayChange, DisplayFrame, LiveDisplay, Offer, Shown};
+use worth_query_host::{Accepted, DisplayChange, DisplayFrame, DisplayFrames, Offer, Shown};
 
-pub(super) fn offered<P>(display: &mut LiveDisplay<P>) -> Offer<P> {
+pub(super) fn offered<P>(display: &mut DisplayFrames<P>) -> Offer<P> {
     let DisplayFrame::Offered(offer) = display.poll().unwrap() else {
         panic!("expected offer")
     };
@@ -229,7 +229,7 @@ pub(super) fn offered<P>(display: &mut LiveDisplay<P>) -> Offer<P> {
     offer
 }
 
-pub(super) fn install<P>(display: &mut LiveDisplay<P>) {
+pub(super) fn install<P>(display: &mut DisplayFrames<P>) {
     let offer = offered(display);
     assert_eq!(display.accept(offer).unwrap(), Accepted::Shown);
 }
@@ -257,7 +257,7 @@ fn schedule(shown: &Shown<Cad>, row: EntityRef<Part>) -> u64 {
 fn row_schedule_follows_the_accepted_pin_across_skips_and_failed_siblings() {
     let (_home, s) = editor_home();
     let row = insert(&s, "part", 17, 0);
-    let mut d = s.live_display().unwrap();
+    let mut d = s.frames().unwrap();
     install(&mut d);
     let old = d.shown().unwrap();
     let base = old.pin().commit();
@@ -305,7 +305,7 @@ fn edge_only_commit_changes_the_neighbor_producer() {
     let supplier = home
         .session(super::fixture::entrant(&home, "supplier"))
         .unwrap();
-    let mut hidden = supplier.live_display().unwrap();
+    let mut hidden = supplier.frames().unwrap();
     let res = apply(
         &s,
         vec![
@@ -323,7 +323,7 @@ fn edge_only_commit_changes_the_neighbor_producer() {
     );
     let (a, b) = (res[0], res[1]);
     let count = |v: &Shown<Assembly>| v.pin().once::<Measure>(Gauge::Touching(a)).unwrap();
-    let mut d = s.live_display().unwrap();
+    let mut d = s.frames().unwrap();
     install(&mut d);
     let before = count(d.shown().unwrap());
     install(&mut hidden);
@@ -351,7 +351,7 @@ fn edge_only_commit_changes_the_neighbor_producer() {
 #[test]
 fn an_offer_cannot_cross_displays() {
     let (_home, s) = editor_home();
-    let (mut a, mut b) = (s.live_display().unwrap(), s.live_display().unwrap());
+    let (mut a, mut b) = (s.frames().unwrap(), s.frames().unwrap());
     let own = offered(&mut b);
     assert_eq!(b.accept(offered(&mut a)).unwrap(), Accepted::Superseded);
     assert!(b.shown().is_none());
@@ -365,7 +365,7 @@ fn supplier_accepts_the_same_frame_across_a_hidden_commit() {
         let supplier = home
             .session(super::fixture::entrant(&home, "supplier"))
             .unwrap();
-        let mut display = supplier.live_display().unwrap();
+        let mut display = supplier.frames().unwrap();
         let offer = offered(&mut display);
         assert!(matches!(offer.change(), DisplayChange::Reset));
         let head = *offer.shown().head();

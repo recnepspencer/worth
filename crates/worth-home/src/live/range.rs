@@ -154,11 +154,21 @@ impl Live {
         for &id in &routes.unrouted {
             hits.full(id);
         }
-        if routes.groups.is_empty() && routes.tables.is_empty() {
+        if routes.groups.is_empty() && routes.tables.is_empty() && routes.relations.is_empty() {
             return hits;
         }
         let mut tables = BTreeMap::<TableId, ChangedRows>::new();
         for (pos, change) in changes.iter().enumerate() {
+            // Both halves change together. Judge the canonical outgoing
+            // half once, even for a subscription following incoming edges.
+            if change.key.cluster() == worth_relational::SystemCluster::RelationOut.id() {
+                if let Some(destinations) = routes.relations.get(&change.key.aspect().get()) {
+                    for &id in destinations {
+                        hits.destinations.entry(id).or_default().positions.push(pos);
+                    }
+                }
+                continue;
+            }
             let entity = change.key.entity();
             let placement = moved(change);
 

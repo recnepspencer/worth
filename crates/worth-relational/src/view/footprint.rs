@@ -10,7 +10,7 @@ use worth_id::{EntityId, SchemaAspectId, TableId};
 
 use super::ReadView;
 use crate::rows::{directory_range, RowKey, SystemCluster, PRESENCE, RESERVED_CLUSTERS};
-use crate::Error;
+use crate::{Error, FieldSelection};
 
 /// The tables whose rows a consumer reads, and the aspects of them it
 /// reads; changes to any other aspect of a program row never concern it.
@@ -23,6 +23,17 @@ pub struct WatchFootprint {
     /// Of a table named here, only changes to rows the selector meets.
     selectors: Box<[(TableId, super::Selector)]>,
     home_records: Box<[RowKey]>,
+    /// Recorded point and adjacency reads, absent on ordinary page watches.
+    points: Option<Box<Points>>,
+    broad: bool,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+struct Points {
+    rows: BTreeMap<EntityId, FieldSelection>,
+    relations: BTreeSet<(u32, Option<(EntityId, bool)>)>,
+    /// Directory moves only. No field or birth dependency on unrelated rows.
+    placements: BTreeSet<TableId>,
 }
 
 /// Adds `item` to an ascending set. A parked query holds its footprint for
@@ -102,11 +113,134 @@ impl WatchFootprint {
         self.aspects.binary_search(&(table, aspect)).is_ok()
     }
 
-    /// Whether a change to row `key` may tell the consumer a row it reads:
-    /// a watched aspect of a program row, or the presence of a row of a
-    /// table it watches, which a row's birth or removal changes.
+    /// Fall back to the disclosed stream for observations without a row route.
+    pub fn broad() -> Self {
+        Self {
+            broad: true,
+            ..Self::default()
+        }
+    }
+
+    pub fn is_broad(&self) -> bool {
+        self.broad
+    }
+
+    /// Exact record, including negative reads and the implicit display deadline.
+    pub fn row(mut self, view: &ReadView, row: EntityId, mut fields: FieldSelection) -> Self {
+        if let FieldSelection::Fields(selected) = &mut fields {
+            selected.extend(view.schema().deadlines().get(&row.table()));
+        }
+        self.points
+            .get_or_insert_with(Box::default)
+            .rows
+            .entry(row)
+            .or_insert_with(|| FieldSelection::Fields(BTreeSet::new()))
+            .union(fields);
+        self
+    }
+
+    /// None observes the whole relation. A point names the owner and whether
+    /// the read followed incoming rather than outgoing edges.
+    /// An unchanged link can cross the disclosure boundary when either end
+    /// or its identifying row moves. Hidden neighbours have no recorded id.
+    pub fn relation(
+        mut self,
+        view: &ReadView,
+        kind: u32,
+        owner: Option<(EntityId, bool)>,
+    ) -> Result<Self, Error> {
+        let schema = view.schema();
+        let relation = schema.relation(kind)?;
+        let points = self.points.get_or_insert_with(Box::default);
+        points.relations.insert((kind, owner));
+        points.placements.extend([relation.from(), relation.to()]);
+        if let Some(aspect) = relation.identified() {
+            points.placements.insert(schema.aspect(aspect)?.table());
+        }
+        Ok(self)
+    }
+
+    pub fn relations(&self) -> impl Iterator<Item = u32> + '_ {
+        self.points
+            .iter()
+            .flat_map(|p| p.relations.iter().map(|&(kind, _)| kind))
+    }
+
+    pub fn routed_tables(&self) -> impl Iterator<Item = TableId> + '_ {
+        self.tables().chain(self.points.iter().flat_map(|p| {
+            p.rows
+                .keys()
+                .map(|r| r.table())
+                .chain(p.placements.iter().copied())
+        }))
+    }
+
+    pub fn watches_placement(&self, row: EntityId) -> bool {
+        self.watches_table(row.table())
+            || self
+                .points
+                .as_ref()
+                .is_some_and(|p| p.rows.contains_key(&row) || p.placements.contains(&row.table()))
+    }
+
+    /// During revalidation retain every route of the last delivered answer.
+    /// Different selectors conservatively widen to their underlying table.
+    pub fn union(&self, next: &Self) -> Self {
+        let mut both = self.clone();
+        both.broad |= next.broad;
+        for table in next.tables() {
+            both = both.table(table);
+        }
+        for (table, aspect) in next.aspects() {
+            both = both.with(table, aspect);
+        }
+        for record in next.home_records() {
+            both = both.home_record(record);
+        }
+        both.selectors = self
+            .selectors
+            .iter()
+            .filter(|(table, selector)| next.selector(*table) == Some(selector))
+            .cloned()
+            .collect();
+        if let Some(points) = &next.points {
+            let held = both.points.get_or_insert_with(Box::default);
+            held.relations.extend(&points.relations);
+            held.placements.extend(&points.placements);
+            for (&row, fields) in &points.rows {
+                held.rows
+                    .entry(row)
+                    .or_insert_with(|| FieldSelection::Fields(BTreeSet::new()))
+                    .union(fields.clone());
+            }
+        }
+        both
+    }
+
+    /// Match program-row presence and fields or the endpoints of a changed
+    /// relation. Disclosure is checked separately before any wake.
     pub fn covers(&self, key: &RowKey) -> bool {
+        if self.broad {
+            return key.cluster() < RESERVED_CLUSTERS || crate::rows::Edge::from_row(key).is_some();
+        }
         let (table, aspect) = (key.entity().table(), key.aspect());
+        if let Some(points) = &self.points {
+            if let Some(edge) = crate::rows::Edge::from_row(key) {
+                let has = |point| points.relations.contains(&(edge.kind, point));
+                return has(None) || has(Some((edge.from, false))) || has(Some((edge.to, true)));
+            }
+            if key.cluster() < RESERVED_CLUSTERS
+                && let Some(fields) = points.rows.get(&key.entity())
+                && match fields {
+                    FieldSelection::Whole => true,
+                    FieldSelection::Fields(fields) => {
+                        aspect == PRESENCE || fields.contains(&aspect)
+                    }
+                }
+            {
+                return true;
+            }
+        }
         key.cluster() < RESERVED_CLUSTERS
             && match aspect == PRESENCE {
                 true => self.watches_table(table),

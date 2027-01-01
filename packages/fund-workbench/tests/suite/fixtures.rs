@@ -297,7 +297,7 @@ pub(super) fn reviewed(
         Standing,
     };
     let signoff = request_signoff(s, period)?;
-    let mut screen = s.live_display()?;
+    let mut screen = s.frames()?;
     let DisplayFrame::Offered(offer) = screen.poll()? else {
         return Err("no risk offer".into());
     };

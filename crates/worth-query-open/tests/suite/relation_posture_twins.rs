@@ -14,7 +14,7 @@ mod supplier;
 use std::time::Duration;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, GrantTarget, Live, Pace, Run, Session};
+use worth_query_host::{Acted, GrantTarget, LivePage, Pace, Run, Session};
 use worth_query_ops::LiveStats;
 
 use super::fixture::{
@@ -83,7 +83,7 @@ fn world(moved: bool) -> Seeing {
     let mut page = Held::new(reader.live(Docs, pace).unwrap());
     let mut total = reader.live(Docs, pace).unwrap().with_fold(Doc::SIZE);
     let mut seeing = Seeing::new();
-    let mut look = |page: &mut Held<Drive, Docs>, total: &mut Live<Drive, Docs>| {
+    let mut look = |page: &mut Held<Drive, Docs>, total: &mut LivePage<Drive, Docs>| {
         let seen = page.poll();
         total.poll().unwrap();
         let folded = total.folded().map(|value| (value.count, value.sum));

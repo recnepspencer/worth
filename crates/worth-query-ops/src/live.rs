@@ -3,7 +3,7 @@
 
 use worth_exec::Work;
 use worth_query_decl::lowering::{FieldType, SettledRef, WorthQuery, WorthSettledRow};
-use worth_query_host::{DisclosedEntity, Error, Frame, Live, LiveGroup, RowChange};
+use worth_query_host::{DisclosedEntity, Error, Frame, LiveGroup, LivePage, RowChange};
 use worth_query_runtime::{
     ChangesDriver, Gap, LiveFoldDriver, LiveId, LiveSettledDriver, LiveStats, RawSettledFrame,
     RuntimeLive, RuntimeLiveGroup,
@@ -143,14 +143,14 @@ impl<R: WorthSettledRow> LiveSettled<R> {
     }
 }
 
-/// Telemetry and identifier extensions on [`Live`].
+/// Telemetry and identifier extensions on [`LivePage`].
 // v2-guard: law-trait
 pub trait OpsLiveExt {
     fn stats(&self) -> LiveStats;
     fn id(&self) -> LiveId;
 }
 
-impl<P, Q: WorthQuery> OpsLiveExt for Live<P, Q> {
+impl<P, Q: WorthQuery> OpsLiveExt for LivePage<P, Q> {
     fn stats(&self) -> LiveStats {
         self.runtime_stats()
     }

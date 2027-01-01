@@ -34,7 +34,7 @@ fn equal_cost_replays_the_current_member_deadline_on_a_memo_hit() -> Result<(), 
     let home = open(&RamDisk::new(), 1)?;
     let (s, owner) = setup(&home)?;
     let entry = insert(&s, owner, 1, 5)?;
-    let mut display = s.live_display()?;
+    let mut display = s.frames()?;
     let mut calls = 0;
     for end in [None, Some(1_000_004), Some(1_000_002)] {
         let until = end.map(Timestamp::from_unix_micros);
@@ -69,7 +69,7 @@ fn equal_required_output_inherits_the_current_reduction_deadline() -> Result<(),
     let home = open(&RamDisk::new(), 2)?;
     let (s, owner) = setup(&home)?;
     let entry = insert(&s, owner, 1, 5)?;
-    let mut display = s.live_display()?;
+    let mut display = s.frames()?;
     for end in [1_000_004, 1_000_002] {
         let until = Some(Timestamp::from_unix_micros(end));
         s.act(Run::fresh(Post {
@@ -98,7 +98,7 @@ fn memo_hit_resolves_new_members_of_an_equal_output() -> Result<(), Error> {
     use worth_query_host::Accepted;
     let home = open(&RamDisk::new(), 1)?;
     let (s, owner) = setup(&home)?;
-    let mut display = s.live_display()?;
+    let mut display = s.frames()?;
     let mut calls = 0;
     for end in [1_000_004, 1_000_002] {
         receipt(&s, owner, end)?;
@@ -123,7 +123,7 @@ fn chained_output_inherits_member_deadline_without_a_direct_reduction() -> Resul
     let home = open(&RamDisk::new(), 1)?;
     let (s, owner) = setup(&home)?;
     receipt(&s, owner, 1_000_002)?;
-    let mut display = s.live_display()?;
+    let mut display = s.frames()?;
     let offer = offered(&mut display);
     assert_eq!(
         offer.shown().pin().output::<OrderNeeded>(owner)?,

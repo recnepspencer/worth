@@ -1,5 +1,5 @@
 use worth_query_decl::{WorthBinaryValue, WorthQuery, WorthEntity};
-use worth_query_host::{Live, LiveGroup};
+use worth_query_host::{LivePage, LiveGroup};
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthBinaryValue)]
 #[worth(name = "expect.reading", version = 2)]
@@ -21,10 +21,10 @@ pub struct Row {
 pub struct Rows;
 
 // One value stored in two layouts would fall in two buckets.
-pub fn by_reading(live: Live<(), Rows>) -> LiveGroup<(), Rows, Option<Reading>> {
+pub fn by_reading(live: LivePage<(), Rows>) -> LiveGroup<(), Rows, Option<Reading>> {
     live.grouped(Row::READING, Row::RANK)
 }
 
 fn main() {
-    let _: fn(Live<(), Rows>) -> LiveGroup<(), Rows, Option<Reading>> = by_reading;
+    let _: fn(LivePage<(), Rows>) -> LiveGroup<(), Rows, Option<Reading>> = by_reading;
 }

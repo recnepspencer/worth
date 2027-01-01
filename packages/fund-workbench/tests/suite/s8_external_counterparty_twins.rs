@@ -7,7 +7,7 @@ use std::time::Duration;
 use worth_jobs::Error as JobError;
 use worth_query_decl::{Ability, BoundedVec, EntityId, EntityRef, Rights, SpatialBox, Timestamp};
 use worth_query_host::{
-    Accepted, DisplayChange, DisplayFrame, Grant, GrantTarget, LiveDisplay, QueryOptions, Run,
+    Accepted, DisplayChange, DisplayFrame, DisplayFrames, Grant, GrantTarget, QueryOptions, Run,
     SnapshotRead, Standing,
 };
 use worth_query_host::{Disclosed, Reduced};
@@ -46,7 +46,7 @@ pub(super) fn observations(s: &User, m: &Market, leaf: EntityRef<Desk>) -> Resul
 }
 
 fn sample(
-    screen: &mut LiveDisplay<FundProgram>,
+    screen: &mut DisplayFrames<FundProgram>,
     q: EntityRef<DealerQuote>,
     out: &mut Vec<u8>,
 ) -> Result<bool> {
@@ -201,7 +201,7 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
         })?;
         out.extend(body);
         transcripts.push(out);
-        screens.push(viewer.live_display()?);
+        screens.push(viewer.frames()?);
     }
     for (screen, out) in screens.iter_mut().zip(&mut transcripts) {
         assert!(sample(screen, visible, out)?);

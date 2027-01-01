@@ -30,7 +30,7 @@ pub trait RuntimeQueryPage {
     fn runtime_plan(&self) -> QueryPlan;
 }
 
-/// Internal seam implemented by `worth_query_host::Live<P, Q>`.
+/// Internal seam implemented by `worth_query_host::LivePage<P, Q>`.
 // v2-guard: law-trait
 pub trait RuntimeLive {
     fn runtime_stats(&self) -> LiveStats;

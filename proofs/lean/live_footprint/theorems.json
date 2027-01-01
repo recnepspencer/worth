@@ -1,6 +1,9 @@
 {
   "imports": ["LiveFootprint"],
   "theorems": [
+    {"name": "LiveFootprint.Dynamic.dynamic_footprint_no_missed_change", "type": "∀ (old next : List LiveFootprint.Dynamic.Key) (s : LiveFootprint.Dynamic.Swap) (c : LiveFootprint.Dynamic.Change), (∃ k ∈ LiveFootprint.Dynamic.keys c, k ∈ old ∨ k ∈ next) → LiveFootprint.Dynamic.caught old next s c"},
+    {"name": "LiveFootprint.Dynamic.placement_routes", "type": "∀ (key : LiveFootprint.Dynamic.Key) (src dst t entity : Nat) (identified : Option Nat), (t = src ∨ t = dst ∨ identified = some t) → LiveFootprint.Dynamic.matchesKey (LiveFootprint.Dynamic.relationFootprint key src dst identified) (.placement t entity) = true"},
+    {"name": "LiveFootprint.Dynamic.dynamic_vector_conforms", "type": "LiveFootprint.Dynamic.dynamicTrace = LiveFootprint.Dynamic.dynamicVector"},
     {"name": "LiveFootprint.uncertainty_covers_edits", "type": "∀ (key : Int) (old new : LiveFootprint.Endpoint), old ≠ new → LiveFootprint.routed key true old new = true"},
     {"name": "LiveFootprint.routed_covers_judged", "type": "∀ (eligible uncertain moved : Bool) (old new : LiveFootprint.Side), LiveFootprint.fullJudge eligible uncertain moved old new = true → LiveFootprint.dispatches eligible uncertain moved old new = true"},
     {"name": "LiveFootprint.routing_vector_conforms", "type": "LiveFootprint.routingTrace = LiveFootprint.routingVector"},
