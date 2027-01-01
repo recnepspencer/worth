@@ -7,6 +7,7 @@ mod suite {
     mod authority;
     mod corrupt_intakes;
     mod corrupt_records;
+    mod deadlines;
     mod effect_ledger_integration;
     mod epochs;
     mod feature_jobs;

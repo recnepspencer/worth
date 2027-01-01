@@ -251,6 +251,7 @@ pub fn request_var(
         authority,
         timeout_micros,
         max_attempts: options.max_attempts,
+        deadline: options.deadline,
         mode,
     })
 }
@@ -295,9 +296,11 @@ impl VarActions {
         authority: VarAuthority,
         timeout_micros: u64,
         max_attempts: u32,
+        deadline: Option<Timestamp>,
         mode: VarMode,
     ) -> Result<(EntityRef<VarRun>, JobId), worth::worker::Error> {
         let options = JobOptions {
+            deadline,
             authority: authority.to_job_authority()?,
             timeout: Duration::from_micros(timeout_micros),
             max_attempts,

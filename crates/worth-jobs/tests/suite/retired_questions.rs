@@ -197,6 +197,7 @@ pub fn ask_weigh(
 ) -> Result<(EntityRef<Weighed>, JobId), Error> {
     let asked = d.request_answer::<Weighed>(pallet)?;
     let options = JobOptions {
+        deadline: None,
         authority: JobAuthority::Workload(worth_query_decl::EntityId::from_le_bytes(robot)),
         timeout: LEASE,
         max_attempts: 1,
@@ -219,6 +220,7 @@ pub fn ask_inspect(
 ) -> Result<(EntityRef<Inspected>, JobId), Error> {
     let asked = d.request_answer::<Inspected>(pallet)?;
     let options = JobOptions {
+        deadline: None,
         authority: JobAuthority::Workload(worth_query_decl::EntityId::from_le_bytes(robot)),
         timeout: LEASE,
         max_attempts: 1,
@@ -241,6 +243,7 @@ pub fn ask_clear(
 ) -> Result<(EntityRef<Cleared>, JobId), Error> {
     let asked = d.request_answer::<Cleared>(pallet)?;
     let options = JobOptions {
+        deadline: None,
         authority: JobAuthority::Workload(worth_query_decl::EntityId::from_le_bytes(robot)),
         timeout: LEASE,
         max_attempts: 1,

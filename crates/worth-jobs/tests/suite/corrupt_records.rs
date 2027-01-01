@@ -77,6 +77,7 @@ pub(super) struct RawJobRun {
     intake: Option<u64>,
     pub(super) intake_disposition: u64,
     merge_commit: Option<InlineBytes<32>>,
+    deadline: Option<Timestamp>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]

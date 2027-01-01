@@ -4,9 +4,14 @@ use super::*;
 pub(super) fn pump(w: &mut World, span: i64) {
     let start = w.now();
     let end = start + span;
+    let mut deliveries = Vec::new();
     loop {
+        let issued = w.now();
         let live = w.live();
         live.worker.drain_due().expect("a drain");
+        // Observe the actual delivery time. A clamped expiry cannot tell us
+        // when the worker got its lease.
+        deliveries.extend(live.sent.try_iter().map(|lease| (issued, lease)));
         let next = live
             .worker
             .next_wake()
@@ -23,7 +28,7 @@ pub(super) fn pump(w: &mut World, span: i64) {
         }
     }
     w.stalled = false;
-    while let Ok(lease) = w.live().sent.try_recv() {
+    for (issued, lease) in deliveries {
         let token = w
             .live()
             .jobs
@@ -34,7 +39,6 @@ pub(super) fn pump(w: &mut World, span: i64) {
             .iter()
             .position(|j| j.id == token.job())
             .expect("a known job");
-        let issued = token.expires_at().unix_micros() - LEASE;
         let (attempt, j) = (token.attempt(), &w.jobs[job]);
         assert!(
             matches!(j.state, State::Pending | State::Running),
@@ -62,6 +66,11 @@ pub(super) fn pump(w: &mut World, span: i64) {
             w.coverage.note("expired attempt reissued");
         }
         let expires = token.expires_at().unix_micros();
+        assert!(issued < expires);
+        assert_eq!(
+            expires,
+            (issued + LEASE).min(j.deadline.unwrap_or(i64::MAX))
+        );
         let j = &mut w.jobs[job];
         j.progress = 0;
         (j.state, j.attempt, j.expires, j.fenced_by) = (State::Running, attempt, expires, None);
@@ -93,6 +102,14 @@ pub(super) fn pump(w: &mut World, span: i64) {
             .expect("a status");
         // A dispatch ends a job whose agent is no longer active instead.
         let open = matches!(j.state, State::Pending | State::Running);
+        if open && matches!(status, JobStatus::DeadlinePassed { .. }) {
+            assert!(
+                j.deadline.is_some_and(|d| now >= d),
+                "job {i} expired early"
+            );
+            j.state = State::DeadlinePassed;
+            w.coverage.note("dispatch deadline passed");
+        }
         if open && matches!(status, JobStatus::RefusedAuthority { .. }) {
             assert!(
                 !active[i],
@@ -169,7 +186,7 @@ fn predicted_direct(w: &World, i: usize, pages: u32) -> Result<bool, &'static st
     }
     if matches!(
         j.state,
-        State::Completed | State::Refused | State::Dead | State::Cancelled
+        State::Completed | State::Refused | State::Dead | State::Cancelled | State::DeadlinePassed
     ) {
         return Err("ended");
     }
@@ -197,6 +214,15 @@ pub(super) fn complete(w: &mut World, i: usize, pages: u32) {
             true => live.jobs.complete::<Staged>(token, &pages),
             false => live.jobs.complete::<Render>(token, &pages),
         });
+    if let Some(deadline) = w.jobs[job].deadline
+        && answer.as_ref().is_ok_and(|a| a.stamp.is_some())
+    {
+        assert!(
+            w.now() < deadline,
+            "job {job} landed at or after its dispatch deadline"
+        );
+        w.coverage.note("result before dispatch deadline");
+    }
     let named = match &answer {
         Ok(admission) => Ok(admission.stamp.is_none()),
         Err(Error::LeaseRefused) => Err("lease-refused"),
@@ -311,17 +337,18 @@ pub(super) fn heartbeat(w: &mut World, i: usize, cancel: bool) {
             panic!("unexpected cancellation")
         };
         let token = jobs.verify(&lease).expect("renewed lease");
+        let expires = (now + LEASE).min(j.deadline.unwrap_or(i64::MAX));
         assert_eq!(
             (
                 token.job(),
                 token.attempt(),
                 token.expires_at().unix_micros()
             ),
-            (j.id, j.attempt, now + LEASE)
+            (j.id, j.attempt, expires)
         );
         w.jobs[index].progress = progress.basis_points;
-        w.jobs[index].expires = now + LEASE;
-        w.leases[i].expires = now + LEASE;
+        w.jobs[index].expires = expires;
+        w.leases[i].expires = expires;
         w.leases[i].lease = lease;
         w.coverage.note("lease renewed");
     }

@@ -2,7 +2,7 @@ use worth_query_decl::InlineBytes;
 use worth_query_host::{BranchId, CommitId};
 
 use super::{
-    Error, JobRun, CANCELLED, CANCELLING, COMPLETED, INTAKE_LANDED, INTAKE_REJECTED,
+    Error, JobRun, CANCELLED, CANCELLING, COMPLETED, EXPIRED, INTAKE_LANDED, INTAKE_REJECTED,
     INTAKE_WAITING, PENDING, REFUSED, RUNNING,
 };
 use crate::{IntakeDisposition, JobStatus};
@@ -15,7 +15,7 @@ pub(crate) enum Issued {
 
 /// What a probe of an issued attempt found.
 pub(crate) enum Probed {
-    /// The job ended: its result landed or was refused.
+    /// The job ended and needs no further attempts.
     Ended,
     /// The attempt still holds an unexpired lease.
     Live(worth_query_decl::Timestamp),
@@ -76,6 +76,9 @@ pub(super) fn status_inner(run: &JobRun, intake: Option<BranchId>) -> Result<Job
             attempt: run.attempt,
         },
         CANCELLED => JobStatus::Cancelled {
+            attempt: run.attempt,
+        },
+        EXPIRED => JobStatus::DeadlinePassed {
             attempt: run.attempt,
         },
         RUNNING => JobStatus::Running {

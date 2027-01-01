@@ -92,6 +92,7 @@ pub fn request_render(
     agent_bytes: [u8; 16],
     delegated: bool,
     staged: bool,
+    deadline: Option<Timestamp>,
 ) -> Result<JobId, Error> {
     let agent = EntityId::from_le_bytes(agent_bytes);
     let authority = if delegated {
@@ -104,6 +105,7 @@ pub fn request_render(
         JobAuthority::Workload(agent)
     };
     let options = JobOptions {
+        deadline,
         authority,
         timeout: Duration::from_micros(LEASE.unsigned_abs()),
         max_attempts: MAX_ATTEMPTS,
@@ -130,6 +132,7 @@ pub fn request_solve(
     agent_bytes: [u8; 16],
 ) -> Result<JobId, Error> {
     let options = JobOptions {
+        deadline: None,
         authority: JobAuthority::Workload(EntityId::from_le_bytes(agent_bytes)),
         timeout: Duration::from_secs(60),
         max_attempts: 3,
@@ -212,6 +215,7 @@ pub enum State {
     Pending,
     Running,
     Cancelled,
+    DeadlinePassed,
     Completed,
     Refused,
     Dead,
@@ -244,6 +248,7 @@ pub struct Job {
     pub progress: u64,
     pub attempt: u64,
     pub expires: i64,
+    pub deadline: Option<i64>,
     /// The attempt that landed and the pages it landed.
     pub landed: Option<(u64, u32)>,
     /// When the ledger had asked about the live attempt past its expiry

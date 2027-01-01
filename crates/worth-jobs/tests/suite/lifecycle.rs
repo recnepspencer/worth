@@ -134,6 +134,7 @@ fn a_job_lands_only_with_the_commit_that_asks_it() -> Test {
     let session = w.home.session(w.people.ana)?;
     let quote = quoted(&session, Quote::of(2))?;
     let options = JobOptions {
+        deadline: None,
         authority: w.workload(),
         timeout: Duration::from_secs(5),
         max_attempts: 2,
@@ -189,6 +190,7 @@ fn options_out_of_range_dispatch_nothing() -> Test {
         (Duration::from_secs(1), 0),
     ] {
         let options = JobOptions {
+            deadline: None,
             authority,
             timeout,
             max_attempts,

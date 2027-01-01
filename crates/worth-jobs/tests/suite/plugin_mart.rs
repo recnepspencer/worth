@@ -131,6 +131,7 @@ pub fn request_sync(
 ) -> Result<JobId, Error> {
     let asked = d.request_answer::<Filing>(due)?;
     let options = JobOptions {
+        deadline: None,
         authority: JobAuthority::Workload(EntityId::from_le_bytes(workload)),
         timeout: Duration::from_micros(timeout_micros),
         max_attempts,
@@ -155,6 +156,7 @@ pub fn request_ship(
 ) -> Result<JobId, Error> {
     let asked = d.request_answer::<Filing>(due)?;
     let options = JobOptions {
+        deadline: None,
         authority: JobAuthority::Workload(EntityId::from_le_bytes(workload)),
         timeout: Duration::from_micros(timeout_micros),
         max_attempts,

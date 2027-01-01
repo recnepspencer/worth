@@ -55,6 +55,7 @@ impl Quarantine {
                 }
                 | JobStatus::RefusedAuthority { .. }
                 | JobStatus::AnswerRefused { .. }
+                | JobStatus::DeadlinePassed { .. }
                 | JobStatus::DeadLettered { .. } => "none",
             },
         )

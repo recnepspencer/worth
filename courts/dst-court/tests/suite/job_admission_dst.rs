@@ -53,6 +53,8 @@ fn job_admission_dst() {
     });
     coverage.into_inner().covers(&[
         "lease renewed",
+        "dispatch deadline passed",
+        "result before dispatch deadline",
         "cooperative cancellation",
         "result landed",
         "same result replayed",
@@ -409,6 +411,7 @@ fn check(w: &mut World) {
                     basis_points: j.progress,
                 },
             },
+            State::DeadlinePassed => JobStatus::DeadlinePassed { attempt: j.attempt },
             State::Cancelled => JobStatus::Cancelled { attempt: j.attempt },
             State::Completed => match (j.intake, j.settled) {
                 (Some(_), Some(disposition)) => JobStatus::IntakeSettled {

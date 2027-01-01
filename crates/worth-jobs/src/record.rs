@@ -8,7 +8,7 @@ use worth_query_decl::{EntityId, InlineBytes, PurposeId, ScopeKey, Timestamp};
 use worth_query_host::{BranchId, GrantTarget};
 use worth_query_ops::EffectQuestion;
 
-use crate::{Error, JobAuthority, WorthJob};
+use crate::{Error, JobAuthority, JobOptions, WorthJob};
 
 const PENDING: u64 = 0;
 const RUNNING: u64 = 1;
@@ -16,6 +16,7 @@ const COMPLETED: u64 = 2;
 const REFUSED: u64 = 3;
 const CANCELLING: u64 = 5;
 const CANCELLED: u64 = 6;
+const EXPIRED: u64 = 7;
 
 const INTAKE_WAITING: u64 = 0;
 const INTAKE_LANDED: u64 = 1;
@@ -47,6 +48,17 @@ pub(crate) struct Origin {
     pub evidence: [u8; 32],
 }
 
+// A configured deadline is representable and necessarily earlier than an
+// overflowing sum. Without one, preserve the ordinary configuration error.
+fn requested_end(
+    now: Timestamp,
+    micros: u64,
+    deadline: Option<Timestamp>,
+) -> Result<Timestamp, Error> {
+    now.checked_add_whole_micros(Duration::from_micros(micros))
+        .or(deadline.ok_or(Error::InvalidConfig))
+}
+
 fn question_digest(question: &[u8]) -> [u8; 32] {
     Derivation::new(Domain::Effect)
         .fixed(b"worth.jobs.question\0")
@@ -59,7 +71,7 @@ pub(crate) trait RunState: Sized {
         job: JobId,
         origin: Origin,
         question: &[u8],
-        authority: JobAuthority,
+        options: JobOptions,
         limits: (u64, u64),
     ) -> Result<Self, Error>;
     fn matches_dispatch<J: WorthJob>(&self, job: JobId, question: &[u8]) -> Result<bool, Error>;
@@ -98,9 +110,14 @@ impl RunState for JobRun {
         job: JobId,
         origin: Origin,
         question: &[u8],
-        authority: JobAuthority,
+        options: JobOptions,
         (lease, runtime): (u64, u64),
     ) -> Result<Self, Error> {
+        let JobOptions {
+            authority,
+            deadline,
+            ..
+        } = options;
         let (grant, target) = match authority {
             JobAuthority::Workload(_) => (None, None),
             JobAuthority::Delegated { grant, target, .. } => (
@@ -143,6 +160,7 @@ impl RunState for JobRun {
             intake: None,
             intake_disposition: INTAKE_WAITING,
             merge_commit: None,
+            deadline,
         })
     }
 
@@ -218,7 +236,7 @@ impl RunState for JobRun {
     }
 
     fn is_ended(&self) -> bool {
-        matches!(self.state, COMPLETED | REFUSED | CANCELLED)
+        matches!(self.state, COMPLETED | REFUSED | CANCELLED | EXPIRED)
     }
 
     /// Refuses unless `attempt` holds the job's live, unfenced lease.
@@ -284,7 +302,7 @@ impl RunState for JobRun {
     }
 
     /// Issues the lease of attempt `generation` of effect `effect`, until
-    /// `expires_at`; `None` when no attempt is owed.
+    /// `expires_at`; `Ended` when no attempt is owed.
     fn issue(&mut self, generation: u64, effect: u64, now: Timestamp) -> Result<Issued, Error> {
         self.validate_state()?;
         if self.is_ended() {
@@ -294,15 +312,24 @@ impl RunState for JobRun {
             self.state = CANCELLED;
             return Ok(Issued::Ended);
         }
+        let runtime_end = requested_end(now, self.runtime, self.deadline)?;
+        let Some(end) = crate::kernel::attempt_end(
+            now.unix_micros(),
+            runtime_end.unix_micros(),
+            self.deadline.map(Timestamp::unix_micros),
+        ) else {
+            self.state = EXPIRED;
+            return Ok(Issued::Ended);
+        };
+        let asked = requested_end(now, self.lease, self.deadline)?;
+        self.until = Timestamp::from_unix_micros(end);
+        self.expires_at = Timestamp::from_unix_micros(crate::kernel::lease_end(
+            now.unix_micros(),
+            asked.unix_micros(),
+            end,
+        ));
         self.progress = 0;
-        self.until = now
-            .checked_add_whole_micros(Duration::from_micros(self.runtime))
-            .map_err(|_| Error::InvalidConfig)?;
         self.effect = effect;
-        let lease = Duration::from_micros(self.lease);
-        self.expires_at = now
-            .checked_add_whole_micros(lease)
-            .map_err(|_| Error::InvalidConfig)?;
         self.state = RUNNING;
         self.attempt = generation;
         Ok(Issued::Lease(self.expires_at))
@@ -312,7 +339,7 @@ impl RunState for JobRun {
     /// generation first when its lease has expired.
     fn probe(&mut self, generation: u64, now: Timestamp) -> Result<Probed, Error> {
         Ok(match self.state {
-            COMPLETED | REFUSED | CANCELLED => Probed::Ended,
+            COMPLETED | REFUSED | CANCELLED | EXPIRED => Probed::Ended,
             CANCELLING if now >= self.expires_at => {
                 self.state = CANCELLED;
                 Probed::Ended
@@ -323,7 +350,12 @@ impl RunState for JobRun {
             }
             RUNNING if self.attempt == generation => {
                 self.fenced = self.fenced.max(generation);
-                Probed::Closed
+                if self.deadline.is_some_and(|d| d.is_expired_at(now)) {
+                    self.state = EXPIRED;
+                    Probed::Ended
+                } else {
+                    Probed::Closed
+                }
             }
             RUNNING if self.attempt > generation => Probed::Live(self.expires_at),
             PENDING | RUNNING => Probed::Closed,

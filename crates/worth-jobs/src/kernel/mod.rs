@@ -155,3 +155,36 @@ verus_fn! {
     }
     body { !required || distinct || mandatory }
 }
+
+verus_fn! {
+    /// Queueing and reissue spend the same absolute budget.
+    pub(crate) fn attempt_end(now: i64, runtime_end: i64, deadline: Option<i64>) -> (end: Option<i64>);
+    ensures {
+        end.is_none() <==> (deadline matches Some(d) && now >= d),
+        end matches Some(e) ==> e <= runtime_end
+            && (deadline matches Some(d) ==> e <= d)
+            && (e == runtime_end || deadline == Some(e)),
+    }
+    body {
+        match deadline {
+            Some(d) if now >= d => None,
+            Some(d) if d < runtime_end => Some(d),
+            _ => Some(runtime_end),
+        }
+    }
+}
+
+verus_fn! {
+    /// Issue holds only the current instant. Renewal keeps time already granted.
+    pub(crate) fn lease_end(held: i64, asked: i64, end: i64) -> (until: i64);
+    ensures {
+        until >= held,
+        held <= end ==> until <= end,
+        until == held || until == (if asked < end { asked } else { end }),
+        until >= (if asked < end { asked } else { end }),
+    }
+    body {
+        let capped = if asked < end { asked } else { end };
+        if held > capped { held } else { capped }
+    }
+}

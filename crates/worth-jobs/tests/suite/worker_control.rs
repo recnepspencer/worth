@@ -211,6 +211,7 @@ fn live_heartbeats_outlast_the_probe_budget_without_releasing_the_claim() -> Tes
     let job = w.request_with(
         10,
         JobOptions {
+            deadline: None,
             authority: w.workload(),
             timeout: Duration::from_secs(900),
             max_attempts: 1,
@@ -266,6 +267,7 @@ fn only_requester_cancels_and_ack_or_expiry_closes_without_reissue() -> Test {
     let w = &s.w;
     let ask = |quote| -> Test<_> {
         let options = JobOptions {
+            deadline: None,
             authority: w.workload(),
             timeout: LEASE,
             max_attempts: 3,

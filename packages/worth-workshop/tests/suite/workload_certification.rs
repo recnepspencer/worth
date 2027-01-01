@@ -179,6 +179,7 @@ impl Certified {
     fn request(&mut self) -> Test<bool> {
         self.requested += 1;
         let options = JobOptions {
+            deadline: None,
             authority: JobAuthority::Workload(self.plugin.principal()),
             timeout: SYNC_LEASE,
             max_attempts: 3,

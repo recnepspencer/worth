@@ -52,6 +52,7 @@ pub(super) fn request<J: Asks>(
         ..Quote::of(1)
     };
     let options = JobOptions {
+        deadline: None,
         authority,
         timeout: LEASE,
         max_attempts: attempts,

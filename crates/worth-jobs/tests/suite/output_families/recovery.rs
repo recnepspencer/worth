@@ -48,6 +48,7 @@ fn recover(trace: &mut Trace, cut: Cut) -> Test {
     let (owner, job) = s.w.ask::<Solve>(
         grid(&[1]),
         JobOptions {
+            deadline: None,
             authority: s.w.workload(),
             timeout: LEASE,
             max_attempts: 3,
@@ -195,6 +196,7 @@ fn speculative_job_ask_never_reaches_a_worker() -> Test {
         authority: world::DeskAuthority::from_authority(s.w.workload())?,
         timeout_secs: LEASE.as_secs(),
         timeout_nanos: 0,
+        deadline: None,
         max_attempts: 3,
     })?;
     let result = gesture.execute_checked(&plan, None, |_| Ok::<(), Error>(()));

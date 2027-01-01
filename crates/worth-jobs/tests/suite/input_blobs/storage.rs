@@ -330,6 +330,7 @@ fn losing_only_sensitive_field_access_hides_the_next_range_even_on_a_visible_row
             ..Quote::of(7)
         };
         let options = JobOptions {
+            deadline: None,
             authority: w.workload(),
             timeout: LEASE,
             max_attempts: 1,

@@ -171,6 +171,7 @@ impl Staging {
     {
         let w = &self.w;
         let options = JobOptions {
+            deadline: None,
             authority,
             timeout: LEASE,
             max_attempts,
@@ -319,6 +320,7 @@ pub(super) fn request<J: Asks>(
     let ana = s.w.home.session(s.w.people.ana)?;
     ana.branches().switch(branch)?;
     let options = JobOptions {
+        deadline: None,
         authority,
         timeout: LEASE,
         max_attempts: 3,

@@ -105,7 +105,7 @@ pub(super) fn emit(
             };
             (
                 request,
-                quote!(#bind let options=::worth_jobs::JobOptions{authority,timeout: ::std::time::Duration::from_secs(#seconds),max_attempts:#attempts};),
+                quote!(#bind let options=::worth_jobs::JobOptions{authority,timeout: ::std::time::Duration::from_secs(#seconds),max_attempts:#attempts,deadline: ::core::option::Option::None};),
                 quote!(dispatcher.dispatch::<#job>(draft,&asked,options)?),
             )
         };
