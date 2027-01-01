@@ -75,6 +75,8 @@ pub use flight::{SingleFlight, Unserved};
 #[cfg(feature = "http")]
 pub use framing::{append_query_param, matches_media_type};
 #[cfg(feature = "http")]
+pub use http::HeaderMap;
+#[cfg(feature = "http")]
 pub use reactor::Reactor;
 #[cfg(feature = "http")]
 pub use router::{table::path_parameter_eq, ActionRoute, BlobTarget, ReadRoute, WorthHttpRouter};
