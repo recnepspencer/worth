@@ -248,6 +248,7 @@ impl Quote {
             first: None,
             second: None,
             sealed: None,
+            source: None,
         }
     }
 }

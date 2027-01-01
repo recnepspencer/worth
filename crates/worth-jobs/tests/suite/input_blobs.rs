@@ -375,4 +375,5 @@ fn renewed_cancelled_expired_revoked_and_foreign_leases_fence_both_doors() -> Te
 }
 
 mod storage;
+pub(super) mod witnessed;
 pub use storage::Restricted;
