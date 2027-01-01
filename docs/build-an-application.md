@@ -420,7 +420,9 @@ input uses `worth_query_decl::lowering::FieldType::derived_placeholder()` for ea
 By default it decodes zero or `false` through the field type and propagates
 any refusal. A custom type can supply its own placeholder. No `Default`
 implementation is required. Read the row after commit to see
-`amount_cents` equal to 75. Existing `Line` literals still work.
+`amount_cents` equal to 75. The generated placeholder represents absence.
+A literal that supplies another value for a derived slot fails with
+`HOST_DERIVED_WRITE` even if the supplied amount is correct.
 
 If your application already defines `NewOrder`, declare
 `#[worth(name = "orders.order", new = "OrderInit")]` on `Order` to
@@ -1272,7 +1274,10 @@ statically to `A: InstalledAction<P>` and returns `Result<Acted<A::Output>, A::R
 The action's `subject = field` names the subject field on `input` (or omits it
 for unsubjected actions). Any `with = Resource` dependencies are supplied once
 via `HomeBuilder::provide` / `provide_from` and checked at `open()`. Each attempt
-needs `Enter` and `Commit`. Attach a step-up proof with `.with_proof(&proof)`.
+needs `Enter` and `Commit`. For ordinary step-up, issue the proof for
+`session.action_intent(input)?` and attach it with `.with_proof(&proof)`.
+The intent binds the program, action, versions, subject and canonical
+input. Changing any field requires a new proof.
 
 A fresh call commits anew. Attach `.with_request_key(key)` to a fresh or
 approved run to commit at most once per branch key. Build the key with
@@ -1638,9 +1643,12 @@ the screen.
 ```rust
 let mut question = DisplayQuestion::<Planner, ScreenCost, Cost>::new();
 // On every offer, before accepting it
-question.want(offer.shown(), task, |ticket, input, stop| {
+let delivery = match question.want(offer.shown(), task, |ticket, input, stop| {
     workers.start(ticket, input, stop)
-})?;
+}) {
+    Ok(()) => display.accept(offer)?,
+    Err(error) => display.refuse(offer, error)?,
+};
 // When the worker replies
 question.finish(ticket, JobEnd::Answered(cost))?;
 if let Some(shown) = display.shown() {
@@ -2811,14 +2819,19 @@ incoming JSON against `A::FIELDS` before decoding and validates the serialized
 result before commit. Each `routes/post_flags` module owns both types and
 their validators, so changing this shape leaves other route modules alone.
 
+The HTTP router rejects actions requiring fresh authentication or quorum
+when you mount them. Those actions need a host session to present the proof
+or approved proposal. A page ETag binds the reader, purpose, query name,
+disclosed rows and continuation cursor.
+
 An `ActionAdapter` receives method, path, JSON body text and headers. Add
 authentication and forward the supplied headers unchanged. Call
 `await post_flags(send, {enabled: true}, {idempotencyKey: 'edit-1'})` in
 TypeScript or `post_flags(send, post_flags_input(True), idempotency_key="edit-1")`
 in Python. For `conditional_action`, pass the quoted ETag as `ifMatch` or
 `if_match`. Unconditional actions reject that header. An `Executed` result
-has a typed value; `Replayed` confirms the route and commit without returning
-the value again. Handle `problem` (including a 409 key conflict or 412 stale
+has a typed value. `Replayed` carries `replayed: true`, the route and the
+original commit. Handle `problem` (including a 409 key conflict or 412 stale
 ETag) separately from `decode` (invalid input or malformed response).
 
 Use `ClientTarget::Python` for exact 64-bit integers or
@@ -4007,6 +4020,8 @@ match live.poll()? {
 - **A screen with several sources.** Open `session.live_display()?` and
   schedule polls with `on_dirty` and `next_wake`. Handle withdrawal first.
   Read all siblings from the offered pin and call `display.accept(offer)?`.
+  Pass a failed question to `display.refuse(offer, error)`. A delivered
+  decline clears the offer and its old answer. A transient failure can retry.
   The display arms the earliest future disclosed deadline automatically.
   To compare alternatives use `offer.shown().select(|pin, as_of| ...)`
   and return `Ok(Some(winner))` with a typed entity reference, or `Ok(None)`.
@@ -5649,7 +5664,7 @@ even the buyer's own revision on `MAIN` is refused by the gate until the
 buyer has stepped up to accept that price. A merge of an
 unaccepted price is refused by the gate even with an approval. Show the
 buyer the order on the pinned revision and save the review token, operation
-ID, line and price before submission. Bind the price to the key with `AcceptPrice::request`.
+ID, line and price before submission. The host binds the price to both the proof and the keyed request.
 
 ```rust
 use worth_query_ops::OpsSessionExt;
@@ -5657,10 +5672,11 @@ use worth_query_ops::OpsSessionExt;
 let shown = buyer.durable_shown()?;
 show_order(shown.pin(), BOLTS)?;
 save_request(shown.review_token()?, operation_id, BOLTS, quoted)?;
-let proof = buyer.step_up(&buyer_door, desk.issuer(), BOLTS)?; // WebAuthn, user-verified
-let line = line_ref(BOLTS.0, BOLTS.1);
+let line = line_ref(BOLTS.0, BOLTS.1)?;
+let intent = buyer.action_intent(AcceptPrice { line, price: quoted })?;
+let proof = device.step_up(&buyer_door, desk.issuer(), BOLTS, intent)?;
 let acceptance = AcceptPrice { line, price: quoted };
-let key = RunKey::unbounded(operation_id).with_request(acceptance.request());
+let key = RunKey::unbounded(operation_id);
 buyer.act(
     Run::reviewed(shown.head(), key, acceptance).with_proof(&proof),
 )?.executed()?;

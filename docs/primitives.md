@@ -269,7 +269,7 @@ to retained outputs.
 | Keyed references | `RowSet::target`, `Targets<T>`, `EmittedEndpoint::Keyed` | A request stores the full framed key. The relation supplies its table and the subject supplies its owner. A private derived digest uses the ordinary scoped unique claim range for lookup and conflict detection. Settlement verifies the ownership key, then writes the bound field and both adjacency entries together. |
 | Pending rows | `New<E>`, `RowSink`, `RowSet::put` | Declare the disclosure owner and via field. A `local_key` belongs to the subject. An `emitted_key` admits forward and cyclic targets within a disclosure owner. Declare `targets(T)` for another writer’s table. Only supplied fields enter the generated input. Settlement fills the owner and resolves bound endpoints after allocating every row. |
 | Declaration derives | `worth-query-decl/src/lib.rs` | Use `WorthEntity` and `WorthRelation` for stored types, `WorthProducer` for settlement, `WorthRecipe` and `WorthQuestion` for demand, and `WorthApprovalCase` for approval evidence. Platform descriptors live in `lowering`. |
-| Authored entity inputs | `worth-macros/src/schema/inputs.rs::new_entity` | Use `NewLine { ... }.build()?` for a `Line` with derived fields. Rename the input with `new = "LineInit"`. Each derived slot uses `FieldType::derived_placeholder()` until the spine computes it. |
+| Authored entity inputs | `worth-macros/src/schema/inputs.rs::new_entity` | Use `NewLine { ... }.build()?` for a `Line` with derived fields. Rename the input with `new = "LineInit"`. The generated input encodes `FieldType::derived_placeholder()` as an absent slot. Settlement refuses any present authored derived slot with `HOST_DERIVED_WRITE`, including on insert. Only settlement computes the value. |
 | Query plan | `worth-query-decl/src/program/plan.rs::QueryAccessPlan::bind` | Assembly resolves each query's plan once: the ordered and spatial indexes its parameters, the constant comparisons of its filter and its order can use. A call binds its parameters to one ranked choice. Page reads, draft reads and live routing all use that choice. Only open fields bound rows, and the matcher still checks every condition after disclosure. |
 | Row and field names | `worth-query-decl/src/row/mod.rs::WorthRow` | `ROW_NAME` identifies the persisted row type. The derive generates `NAME` for a field called `name`. |
 | Single-row reads | `worth-query-host/src/read/surface.rs::SnapshotRead`, `worth-query-host/src/write/draft.rs::Draft` | On snapshots (`SnapshotRead`), `row` requires a full row and `get_row` returns an optional full row (both requiring `AllOpen`), alongside `get_view` and `view` for disclosed rows and `field` for individual fields. `Draft` offers `get_row` for optional full-row reads; writers and producers use `read_field`. |
@@ -397,6 +397,7 @@ disclosure evidence. Signed status reads never reserve the ticket. Only
 | Approval rows | `worth-relational/src/constraints/approvals.rs::approvals_at` | Current and stale approvals for a merge or action in the home-tier `Approvals` cluster. |
 | Action plan digest | `worth-relational/src/approval/case.rs::ReadView::review_case` | Binds the versioned action, canonical input, subject, versioned producer, case output and ordered answer identities. The branch and Home scope the vote and single-use spend. |
 | Sealed-field reveal | `worth-relational/src/view/reveal.rs::RevealAuthorization` | The only leave to open a sealed field. It takes the one `FreshAuthSpend` of a step-up issued to the view's own principal for that entity, aspect and field, still fresh at the view's instant. |
+| Action step-up intents | `worth-query-host/src/session/approval.rs::Session::action_intent` | Issue a proof for the typed action input. The host binds the program and version, action name and version, declared subject and canonical payload. Preview, execution and receipt replay check the same binding. A changed price needs a fresh proof. For quorum actions use the proposal intent. |
 | Reveal intents | `worth-authz/src/reauth/proof.rs::IntentDigest::of_reveal` | The one digest a reveal's step-up is issued for and `authorize_reveal` derives again from the request. |
 | Step-up spend witness | `worth-relational/src/commit/fresh_auth.rs::FreshAuthSpend` | Made by the transaction that spends the nonce, worth nothing until `Cut::resolve` lands that same transaction, and consumed by one reveal. |
 | Single-use nonces | `worth-relational/src/commit/fresh_auth.rs::Tx::spend_nonce` | Checks and records fresh authentication and action plan spends in distinct `SpentNonces` keys under the publish fence. Only durable commits outside gestures may spend them. |
@@ -776,7 +777,10 @@ Poll immediately after changing branch or purpose.
    `DisplayChange::Reset` requires a full read. `DisplayChange::Step { from, rows, edges }`
    carries the previous pin, rows and edges. Both
    lists can be empty after an undo and redo or a name-only change.
-4. If a sibling fails, call `withdrawn()?` and clear on withdrawal.
+4. Pass a failed question to `display.refuse(offer, error)`. A current
+   decline clears the display and delivers the refusal once. The next
+   change can offer a fresh pin. A transient error leaves the offer pending.
+   If a sibling fails, call `withdrawn()?` and clear on withdrawal.
    Otherwise leave the old bundle intact and retry. The same outstanding
    offer keeps its revision and time. Rebind questions on its fresh pin. Once all reads succeed, consume the
    `Offer` with `display.accept(offer)?`. Swap the whole bundle
