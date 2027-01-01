@@ -1,9 +1,7 @@
 //! What one audience may be told of a commit, decided on both its heads.
 
-use std::borrow::Cow;
-
 use worth_authz::{Ability, Audience, Authorizer, Disclosure};
-use worth_id::{BranchId, EntityId};
+use worth_id::EntityId;
 
 use super::range::FieldRange;
 use super::{CommitNotice, Home};
@@ -11,24 +9,6 @@ use crate::Error;
 use worth_relational::{CommitNode, DbRoot, Facts, RowChange, RowSpace};
 
 impl Home {
-    /// `changes` with the settled rows whose witnesses they move.
-    pub(crate) fn with_regrounded<'a>(
-        &self,
-        branch: BranchId,
-        (before, after): (&DbRoot, &DbRoot),
-        changes: &'a [RowChange],
-    ) -> Result<Cow<'a, [RowChange]>, Error> {
-        let (Ok(old), Ok(new)) = (before.head(branch), after.head(branch)) else {
-            return Ok(Cow::Borrowed(changes));
-        };
-        let sides = [&old.snapshot.rows, &new.snapshot.rows];
-        let regrounded = self.shared.schema.regrounded(changes, sides)?;
-        Ok(match regrounded.is_empty() {
-            true => Cow::Borrowed(changes),
-            false => Cow::Owned(changes.iter().cloned().chain(regrounded).collect()),
-        })
-    }
-
     /// What the audience is told of the commit: its head, when it observes
     /// one of `changes` or `told` says it observes the commit otherwise.
     pub(super) fn disclosed_change(

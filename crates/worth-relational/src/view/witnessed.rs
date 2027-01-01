@@ -47,12 +47,13 @@ impl Schema {
 
     /// The rows that stand on both `sides` of a commit while a witness
     /// moved in `changes`, each told as a directory change that changes
-    /// nothing: who may read the row has to be judged again.
+    /// nothing: who may read the row has to be judged again. Return the
+    /// full reverse image too, including births and removals, for posture.
     pub fn regrounded(
         &self,
         changes: &[RowChange],
         [old, new]: [&RowSpace; 2],
-    ) -> Result<Vec<RowChange>, Error> {
+    ) -> Result<(Vec<RowChange>, BTreeSet<EntityId>), Error> {
         let moved = (changes.iter()).filter(|change| {
             change.key == directory_key(change.key.entity())
                 && change.before.is_some()
@@ -60,7 +61,7 @@ impl Schema {
         });
         let settled = self.settled_from(moved.map(|change| change.key.entity()), [old, new])?;
         let mut regrounded = Vec::new();
-        for row in settled {
+        for &row in &settled {
             let key = directory_key(row);
             if let (Some(before), Some(after)) = (old.get(&key)?, new.get(&key)?) {
                 regrounded.push(RowChange {
@@ -71,7 +72,7 @@ impl Schema {
                 });
             }
         }
-        Ok(regrounded)
+        Ok((regrounded, settled))
     }
 }
 
