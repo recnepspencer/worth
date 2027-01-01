@@ -40,7 +40,7 @@ mod state;
 mod target;
 pub(crate) mod wave;
 
-pub use report::DerivedReport;
+pub use report::{CommitWork, DerivedReport};
 
 pub(crate) use advance::commit_phase;
 pub(crate) use attempt::Attempt;

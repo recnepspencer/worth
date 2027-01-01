@@ -46,10 +46,7 @@ fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
     assert!(
         matches!(
             worth_query_runtime::error_inner(&refused),
-            worth_query_runtime::ErrorInner::Unsupported {
-                item: "sheet.list_price",
-                ..
-            }
+            worth_query_runtime::ErrorInner::Declaration(error) if error.to_string().contains("outside disclosure class")
         ),
         "{refused}"
     );

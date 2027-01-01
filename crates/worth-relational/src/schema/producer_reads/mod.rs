@@ -111,12 +111,13 @@ pub struct DerivedReads<'r, 'g> {
     disclosers: Disclosers,
     /// Evaluates the root of keyed children, which alone own its rows.
     children_own_rows: bool,
+    pair_checks: &'r mut u64,
     deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,
 }
 
 impl<'r, 'g> DerivedReads<'r, 'g> {
     pub(crate) fn new(
-        (reads, pages): (&'r mut GraphReads<'g>, &'r Pages),
+        (reads, pages, pair_checks): (&'r mut GraphReads<'g>, &'r Pages, &'r mut u64),
         source: SourceId,
         parent: Option<&'r Parent>,
         (subject, output): (EntityId, SchemaAspectId),
@@ -143,6 +144,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             latches: Default::default(),
             disclosers: Disclosers::default(),
             children_own_rows: false,
+            pair_checks,
             deferred,
         }
     }
@@ -200,8 +202,8 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         cell.map(|cell| self.values(&cell)).transpose()
     }
 
-    /// Read the producing node, including unsealed spills. A withheld
-    /// row reads as absent, a missing producer on a live row refuses.
+    /// Read the producing node, including unsealed spills. A foreign row
+    /// or a missing producer on a live row refuses.
     pub fn output(
         &mut self,
         entity: EntityId,
@@ -302,9 +304,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         }
         self.admit_fields(aspect)?;
         self.check_scan_order(aspect)?;
-        if !self.admit_cluster(cluster)? {
-            return Ok(0);
-        }
+        self.admit_cluster(cluster)?;
         let range = RowKey::cluster_range(Scope::Branch, cluster);
         let part = RowKey::new(Scope::Branch, cluster, NO_ITEM, aspect);
         let (mut matched, mut unread, pages) = (0, None, self.pages);
@@ -354,7 +354,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             .find(|g| g.table() == table && g.owner == owner.table())
             .ok_or(ProducerDefect::Undeclared)?;
         if self.subject_scope()? != owner {
-            return Ok(None);
+            return Err(self.defect(ProducerDefect::OutsideClass));
         }
         let key = super::GroupInputs::encode(&values)
             .map_err(|e| self.fault(e, ProducerDefect::Codec))?;

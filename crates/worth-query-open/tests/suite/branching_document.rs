@@ -150,13 +150,18 @@ pub fn change(
                     d.relate::<DependsOn>(child, a)?;
                     out.steps.try_push(child)?;
                 }
+                let remote = d.insert(Edit {
+                    document: other,
+                    occurrence: 10,
+                    ..author(1, 12)
+                })?;
                 let foreign = d.insert(Edit {
                     document: other,
                     input: 1,
-                    selected: Some(a),
+                    selected: Some(remote),
                     ..author(9, -1)
                 })?;
-                d.relate::<DependsOn>(foreign, a)?;
+                d.relate::<DependsOn>(foreign, remote)?;
                 out.steps.try_push(foreign)?;
             }
             DocOp::SetStart { row, start } => d.set(row, Edit::START, start)?,

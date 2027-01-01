@@ -1,5 +1,5 @@
 //! A producer looks up a stud's name only as a row it may read: a stud of
-//! another frame has no name for it, and a resolution of its name fails
+//! another frame refuses a direct lookup. Resolution by name fails
 //! exactly as one of a name never born does, so a producer that catches it
 //! commits its fallback, before and after a cold reopen.
 use super::*;
@@ -85,8 +85,8 @@ fn hand(w: &World, members: [EntityRef<Member>; 2], birth: &str) {
 }
 
 /// A stud keeps its id and name while it changes hands. Looked up from
-/// its own frame, it answers that name throughout; from another frame it
-/// has none, whichever member holds it.
+/// its own frame, it answers that name throughout; from another frame a
+/// direct row lookup refuses, whichever member holds it.
 #[test]
 fn a_stud_handed_over_keeps_its_name_only_for_its_own_frame() {
     let lookup = Lookup::default();
@@ -104,8 +104,16 @@ fn a_stud_handed_over_keeps_its_name_only_for_its_own_frame() {
         let stud = w.stud(key).id();
         let name = w.s.pin().unwrap().name_of(stud).unwrap();
         assert!(name.is_some());
-        let seen = token(name.filter(|_| key == "a"));
-        assert_eq!(look(&w, &lookup, (2, bias), stud), seen);
+        let seen = if key == "a" {
+            assert_eq!(look(&w, &lookup, (2, bias), stud), token(name));
+            token(name)
+        } else {
+            let before = traced_output(&w, 2);
+            *lookup.lock().unwrap() = Some((w.members[2].id(), stud));
+            let err = w.edit(&[(2, Edit::Bias(bias))]).err().unwrap();
+            crate::suite::fixture::assert_outside_class(&err);
+            before
+        };
         let [moved, back] = [members, [members[1], members[0]]];
         for members in [moved, back] {
             hand(&w, members, &format!("{key}:4={key}"));

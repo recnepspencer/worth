@@ -24,6 +24,20 @@ impl EntityDecl {
         }
     }
 
+    /// The immediate owner whose grant covers this row. Instance
+    /// membership still requires the native edge at evaluation time.
+    #[doc(hidden)]
+    pub const fn shares_disclosure_class(&self, input: &Self) -> bool {
+        crate::names::same_name(self.disclosure_class(), input.disclosure_class())
+    }
+
+    pub(crate) const fn disclosure_class(&self) -> &'static str {
+        match self.disclosure_owner() {
+            Some(class) => class.owner(),
+            None => self.name(),
+        }
+    }
+
     pub const fn disclosure_owner(&self) -> Option<DisclosedWith> {
         self.disclosed
     }

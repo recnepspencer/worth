@@ -235,7 +235,7 @@ pub struct Fit {
     questions(SelectedFace),
     reductions(Removed, Minutes, Bom),
     producers(Build, Drill, Place, Weigh),
-    actions(Stock, Stack, Constrain, AddHole, Rebuild, Repair, MovePart)
+    actions(Stock, Stack, Constrain, AddHole, Rebuild, Repair, MovePart, Inventory)
 )]
 impl Machining {
     #[settle(name = "bore.mated", reads(Mate::ANCHOR))]
@@ -282,6 +282,7 @@ impl Machining {
 #[worth_query_host::action(name = "bore.stock", writes(Assembly, Part))]
 pub fn stock(
     d: &mut Draft<'_, Design, Stock>,
+    distant: u32,
 ) -> Result<
     (
         EntityRef<Assembly>,
@@ -304,6 +305,9 @@ pub fn stock(
     let bolt = part(SUPPLIER_C, 1., 5, true)?;
     let far = part(SUPPLIER_D, 200., 50, false)?;
     part(SUPPLIER_D, 201., 5, true)?;
+    for i in 2..distant {
+        part(SUPPLIER_D, 200. + 10. * f64::from(i), 50, false)?;
+    }
     Ok((assembly, plate, bolt, far))
 }
 
@@ -382,6 +386,13 @@ pub fn move_part(
     d.set(part, Part::BOUNDS, bounds)
 }
 
+#[worth_query_host::action(name = "bore.inventory", writes(Assembly))]
+pub fn inventory(d: &mut Draft<'_, Design, Inventory>) -> Result<(), Error> {
+    let number = d.query(Scene)?.rows().len() as u64;
+    d.in_scope(SUPPLIER_A).insert(Assembly { number })?;
+    Ok(())
+}
+
 worth_program! {
     pub struct Design;
     name:"bore.program",
@@ -420,7 +431,7 @@ fn add_a_hole_in_an_assembly() {
         let home = open(&disk);
         let (id, user) = grant_user(&home, "designer", ADMIN_RIGHTS, &ALL_SUPPLIERS);
         let (_, vendor) = grant_user(&home, "vendor", &[Ability::Read], &[SUPPLIER_A]);
-        let (assembly, plate, bolt, far) = user.act(Stock {}).unwrap();
+        let (assembly, plate, bolt, far) = user.act(Stock { distant: 2 }).unwrap();
         let step = user.act(Stack { part: plate }).unwrap();
         let remote = user.act(Stack { part: far }).unwrap();
         let faces = || {
@@ -658,4 +669,67 @@ fn add_a_hole_in_an_assembly() {
     assert_eq!(runs::<Dfm>(&stats, None), 0);
     assert_eq!(runs::<Mated>(&stats, None), 0);
     assert_eq!(stats.pair_stats::<Clearance>().pair_evaluations, 0);
+}
+
+#[test]
+fn hole_commit_work_is_independent_of_distant_parts() {
+    let measure = |distant| {
+        let home = open(&RamDisk::new());
+        let (_, user) = grant_user(&home, "designer", ADMIN_RIGHTS, &ALL_SUPPLIERS);
+        let (_, plate, _, _) = user.act(Stock { distant }).unwrap();
+        user.act(Stack { part: plate }).unwrap();
+        let pin = user.pin().unwrap();
+        let original = pin.query(Scene).unwrap().rows()[1].id().unwrap();
+        let anchor = pin.follow(original).unwrap();
+        let feed = OpsHome::new(&home)
+            .diagnostics()
+            .subscribe_transactions()
+            .unwrap();
+        let (_, receipt) = user
+            .observe_publication(|session| {
+                session.act(AddHole {
+                    part: plate,
+                    anchor,
+                })
+            })
+            .unwrap();
+        let event = feed.poll().unwrap().unwrap().pop().unwrap();
+        assert_eq!(event.commit, receipt.unwrap().commit());
+        let work = event.work.unwrap();
+        assert_eq!(work.authored_writes, 1, "{work:?}");
+        assert_eq!(work.global_scans, 0, "{work:?}");
+        for name in [
+            "bore.drill",
+            "bore.weigh",
+            "bore.place",
+            "bore.dfm",
+            "bore.clearance",
+        ] {
+            assert_eq!(work.producers_run.get(name), Some(&1), "{work:?}");
+        }
+        assert_eq!(work.executions(), 5, "{work:?}");
+        assert_eq!(work.derived_rows_changed, 6, "{work:?}");
+        assert!(work.rows_read > 0, "{work:?}");
+        // The drilled flag changed. The overlapping boxes did not move.
+        assert_eq!(work.spatial_probes, 0, "{work:?}");
+        assert_eq!(work.pair_checks, 1);
+        work
+    };
+    assert_eq!(measure(2), measure(50));
+}
+
+#[test]
+fn inventory_reports_a_full_scene_scan() {
+    let home = open(&RamDisk::new());
+    let (_, user) = grant_user(&home, "designer", ADMIN_RIGHTS, &ALL_SUPPLIERS);
+    let (_, plate, _, _) = user.act(Stock { distant: 2 }).unwrap();
+    user.act(Stack { part: plate }).unwrap();
+    let feed = OpsHome::new(&home)
+        .diagnostics()
+        .subscribe_transactions()
+        .unwrap();
+    user.act(Inventory {}).unwrap();
+    let work = feed.poll().unwrap().unwrap().pop().unwrap().work.unwrap();
+    assert_eq!(work.global_scans, 1, "{work:?}");
+    assert!(work.rows_read >= 2, "{work:?}");
 }

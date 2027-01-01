@@ -63,6 +63,8 @@ impl Draft {
         if let Some(end) = observed.valid_until {
             self.bound_validity(end);
         }
+        self.reads.table_scans += observed.table_scans;
+        self.reads.scanned_rows += observed.scanned_rows;
         self.reads.disclosure |= observed.disclosure;
         self.reads.points.extend(observed.points);
         self.reads.ranges.extend(observed.ranges);
@@ -281,6 +283,11 @@ impl Draft {
 
     pub(crate) fn note_disclosure(&mut self) {
         self.reads.disclosure = true;
+    }
+
+    pub(crate) fn note_table_scan(&mut self, rows: usize) {
+        self.reads.table_scans += 1;
+        self.reads.scanned_rows += worth_id::usize_to_u64(rows);
     }
 
     pub(crate) fn reads(&self) -> &ReadSet {

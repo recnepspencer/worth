@@ -43,9 +43,11 @@ impl DerivedReads<'_, '_> {
         ) else {
             return Err(self.defect(ProducerDefect::Undeclared));
         };
+        if self.subject_scope()? != owner {
+            return Err(self.defect(ProducerDefect::OutsideClass));
+        }
         if plan.fingerprint != S::FINGERPRINT.wire_tag()
             || plan.keys != key.len()
-            || self.subject_scope()? != owner
             || !schema.completed_before(aspect, self.output)
         {
             return Err(self.out_of_order());

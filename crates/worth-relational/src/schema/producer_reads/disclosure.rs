@@ -1,6 +1,6 @@
 //! Outputs can reveal only what every audience of the subject sees.
-//! Test just the edge to this owner. Foreign and absent children then
-//! give identical answers and neither subscribes to foreign changes.
+//! Ordinary reads require a positive class proof for every live target.
+//! Projection and witness reads have separate, explicit release contracts.
 
 use crate::schema::ProducerDefect;
 use worth_authz::FieldPolicy;
@@ -40,13 +40,26 @@ impl DerivedReads<'_, '_> {
         Ok(child.owner == owner.table() && self.has_edge(entity, child.via, owner)?)
     }
 
-    /// Only a classed subject may scan its own cluster.
-    pub(super) fn admit_cluster(&mut self, cluster: u64) -> Result<bool, ProducerStop> {
-        if self.subject_discloser()?.is_none() {
+    pub(super) fn class_placement(
+        &mut self,
+        entity: EntityId,
+    ) -> Result<Option<crate::rows::DirectoryRow>, ProducerStop> {
+        let disclosed = self.disclosed_with_subject(entity)?;
+        let place = self.placement(entity)?;
+        if crate::kernel::outside_class(place.is_some(), disclosed) {
             return Err(self.defect(ProducerDefect::OutsideClass));
         }
-        let subject = self.subject;
-        Ok(self.placement(subject)?.map(|placement| placement.cluster) == Some(cluster))
+        Ok(place)
+    }
+
+    /// Only a classed subject may scan its own cluster.
+    pub(super) fn admit_cluster(&mut self, cluster: u64) -> Result<(), ProducerStop> {
+        if self.subject_discloser()?.is_none()
+            || self.placement(self.subject)?.map(|place| place.cluster) != Some(cluster)
+        {
+            return Err(self.defect(ProducerDefect::OutsideClass));
+        }
+        Ok(())
     }
 
     /// Every output policy must dominate each input policy. Even a

@@ -295,7 +295,7 @@ fn same_stage_gaps_survive_a_checkpoint_and_a_crash() {
 }
 
 /// What a same-stage reader learns from probing another owner.
-fn foreign_view(populated: bool, existing: bool) -> (Vec<u64>, Vec<u64>) {
+fn foreign_view(populated: bool, existing: bool) -> String {
     let foreign = Arc::new(std::sync::OnceLock::<EntityRef<Track>>::new());
     let retained = foreign.clone();
     let calls = Calls::default();
@@ -314,32 +314,26 @@ fn foreign_view(populated: bool, existing: bool) -> (Vec<u64>, Vec<u64>) {
         .unwrap();
     let (track, hidden) = (add_track(&s, 1), add_track(&s, 2));
     assert!(foreign.set(hidden).is_ok());
-    let other =
-        populated.then(|| edit_ops(&s, vec![booking_op(hidden, 1, 5, 20, 0.1)]).bookings[0]);
+    if populated {
+        edit_ops(&s, vec![booking_op(hidden, 1, 5, 20, 0.1)]);
+    }
     if !existing {
         edit_ops(&s, vec![TimetableOp::DeleteTrack { track: hidden }]);
     }
-    let reader = edit_ops(&s, vec![booking_op(track, 50, 10, 20, 0.1)]).bookings[0];
-    woken(&calls);
-    if existing {
-        edit_ops(&s, vec![booking_op(hidden, 2, 10, 20, 0.1)]);
-        if let Some(other) = other {
-            edit_ops(
-                &s,
-                vec![TimetableOp::SetBookingStart {
-                    booking: other,
-                    start: 8,
-                }],
-            );
-        }
-    }
-    (answer(&s, reader), woken(&calls))
+    let before = s.pin().unwrap().commit();
+    let refused = s
+        .act(Edit::ops(vec![booking_op(track, 50, 10, 20, 0.1)]))
+        .unwrap_err();
+    assert_eq!(s.pin().unwrap().commit(), before);
+    assert!(!woken(&calls).is_empty());
+    crate::suite::fixture::assert_outside_class(&refused);
+    refused.code().to_owned()
 }
 
 #[test]
 fn another_owners_lower_ranks_look_the_same_as_an_absent_owner() {
     let absent = foreign_view(false, false);
-    assert_eq!(absent, (vec![0, 0, 0, 0], Vec::new()));
+    assert_eq!(absent, "HOST_PRODUCER_DEFECT");
     assert_eq!(foreign_view(false, true), absent);
     assert_eq!(foreign_view(true, true), absent);
     assert_eq!(foreign_view(true, false), absent);

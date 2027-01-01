@@ -14,6 +14,8 @@ use worth_value::Value;
 /// Transient work carried with a wave until its result is accepted.
 #[derive(Clone, Default)]
 pub(crate) struct Probes {
+    pub(crate) pair_checks: u64,
+    pub(crate) spatial: u64,
     pub(crate) candidates: u64,
     pub(crate) hits: u64,
 }
@@ -151,6 +153,7 @@ impl RowRegion {
                 return Err(Error::Schema("unsupported producer probe"))
             }
         };
+        probes.spatial += u64::from(matches!(selected.extent, Extent::Box(..)));
         let seen = selected.measure(view, probes)?;
         ids.extend(seen.entries().iter().map(|(_, id, _)| *id));
         Ok(selected)

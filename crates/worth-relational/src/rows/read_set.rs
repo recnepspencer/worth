@@ -15,6 +15,9 @@ use crate::Error;
 /// What a draft depended on.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ReadSet {
+    /// Full table reads performed by draft queries, including empty scans.
+    pub(crate) table_scans: u64,
+    pub(crate) scanned_rows: u64,
     /// Positive decisions for the reply. Speculative forks start empty and
     /// contribute their evidence only when their reads are adopted.
     pub(crate) release: std::sync::OnceLock<Arc<worth_authz::DisclosureReads>>,

@@ -1,13 +1,11 @@
 //! Registration checks for required producers.
-use super::{EntityDecl, Error, ProducerDecl, ProgramDecl, SettlementBindings};
+use super::{EntityDecl, Error, ProducerDecl, SettlementBindings};
 
 impl SettlementBindings {
     /// Refuses a registration the commit cannot settle: a producer that is
-    /// not required, reads an entity outside its subject's co-disclosure
-    /// class, or has an incompatible earlier input.
+    /// not required or has an incompatible earlier input.
     pub(super) fn admit(
         &self,
-        program: &ProgramDecl,
         decl: &ProducerDecl,
         subject: &EntityDecl,
         inputs: &worth_query_decl::lowering::ClassifiedInputs,
@@ -42,33 +40,6 @@ impl SettlementBindings {
             return Err(Error::unsupported(
                 name,
                 "a required producer settles over the rows of an entity it reads",
-            ));
-        }
-        let class = |entity: &'static str| {
-            let mut root = entity;
-            for _ in 0..self.registered.len() {
-                let Some(parent) = self
-                    .registered
-                    .values()
-                    .find(|reg| reg.decl.emitted().any(|e| e == root))
-                else {
-                    break;
-                };
-                root = parent.subject.name();
-            }
-            program
-                .entity(root)
-                .and_then(EntityDecl::disclosure_owner)
-                .map_or(root, |owner| owner.owner())
-        };
-        if inputs
-            .rows
-            .iter()
-            .any(|read| program.entity(read).is_some() && class(read) != class(subject.name()))
-        {
-            return Err(Error::unsupported(
-                name,
-                "a required producer's output is disclosed with its subject row, so it reads only that row's entity and those disclosed with the same owner",
             ));
         }
         Ok(())

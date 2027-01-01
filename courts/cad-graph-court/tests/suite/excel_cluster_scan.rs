@@ -119,7 +119,11 @@ fn a_cluster_scan_over_sixty_five_thousand_rows_ignores_other_clusters_after_a_c
         small_allocated.count
     );
 
+    let feed = home.subscribe_transactions().unwrap();
     let summed = edit(&home, |tx| tx.put(inside, VALUE, int(2)));
+    let events = feed.poll().unwrap().0;
+    let work = events.last().unwrap().work.as_ref().unwrap();
+    assert!(work.global_scans >= 1, "{work:?}");
     println!("cluster scan: in-cluster edit {:?}", summed.derived());
     assert_eq!(
         (calls.load(Ordering::SeqCst), summed.derived().evaluated),

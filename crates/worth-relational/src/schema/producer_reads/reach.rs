@@ -45,6 +45,7 @@ impl<'r> DerivedReads<'r, '_> {
             .ok_or_else(|| self.defect(ProducerDefect::MissingRow))?;
         let source = self.source;
         let classes = self.schema.classes();
+        let mut foreign = false;
         let scanned =
             self.reads
                 .scan_authored_while(source, range.start()..=range.end(), |reads, key, _| {
@@ -54,13 +55,20 @@ impl<'r> DerivedReads<'r, '_> {
                             .and_then(|row| row.cell_of(at.aspect()).cloned()))
                     };
                     let id = key.item();
-                    let Some(class) = classes.child(id.table()) else {
-                        return Ok(true);
+                    let disclosed = match classes.child(id.table()) {
+                        Some(class) if class.owner == owner.table() => {
+                            cell(out_key(id, class.via, owner))?.is_some()
+                        }
+                        _ => false,
                     };
-                    if class.owner != owner.table()
-                        || cell(out_key(id, class.via, owner))?.is_none()
-                        || cell(out_key(id, rule.owner, owner))?.is_none()
-                    {
+                    if !disclosed {
+                        foreign = crate::kernel::outside_class(
+                            cell(crate::rows::directory_key(id))?.is_some(),
+                            disclosed,
+                        );
+                        return Ok(!foreign);
+                    }
+                    if cell(out_key(id, rule.owner, owner))?.is_none() {
                         return Ok(true);
                     }
                     let rank = match cell(aspect_key(at, id, rule.field))?
@@ -72,6 +80,10 @@ impl<'r> DerivedReads<'r, '_> {
                     };
                     Ok(visit(id, rank))
                 });
-        self.record(scanned)
+        self.record(scanned)?;
+        if foreign {
+            return Err(self.defect(ProducerDefect::OutsideClass));
+        }
+        Ok(())
     }
 }

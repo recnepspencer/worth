@@ -66,7 +66,7 @@ pub use commit::{
 };
 
 pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
-pub use derived::{DepartingRow, DerivedReport};
+pub use derived::{CommitWork, DepartingRow, DerivedReport};
 pub use effects::record::{decode_effect, encode_effect, EffectRecord, ReplayEffects};
 pub use effects::{
     DriverOutcome, EffectIntent, EffectKey, EffectPayload, EffectRetry, EffectStanding,

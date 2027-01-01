@@ -12,6 +12,7 @@ use super::{DerivedState, Target};
 use crate::schema::{AttemptScope, AttemptStats, Fault, Produced, ProducerFailure, Schema};
 
 pub(crate) struct Attempt {
+    pub(crate) work: Option<Box<super::CommitWork>>,
     scope: AttemptScope,
     schema: Schema,
     /// The declaration and subject of every callback it completed.
@@ -39,6 +40,7 @@ impl Attempt {
         Self {
             scope,
             schema: schema.clone(),
+            work: schema.observing_work().then(Box::default),
             completed: Vec::new(),
         }
     }
@@ -77,7 +79,8 @@ impl Attempt {
         settled: &SettleReport<Produced>,
         records: &[(NodeId, WaveWork)],
     ) {
-        if !self.schema.tracing_settlement() {
+        let tracing = self.schema.tracing_settlement();
+        if !tracing && self.work.is_none() {
             return;
         }
         for (node, work) in records {
@@ -88,6 +91,15 @@ impl Attempt {
                 self.add(target, |s| s.replays += 1);
                 continue;
             };
+            if let Some(summary) = &mut self.work
+                && summary.evaluation(state, *node, target, probes).is_none()
+            {
+                // A missing trace must never yield a partial report with zero scans.
+                self.work = None;
+            }
+            if !tracing {
+                continue;
+            }
             let declined = matches!(
                 state.graph.peek(*node),
                 Ok(Some(Err(ProducerFailure {

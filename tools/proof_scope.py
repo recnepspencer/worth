@@ -808,11 +808,17 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
     if touches(changed, ANSWER_LINE_INPUTS) and "composition/durable_answers" not in lean:
         lean.append("composition/durable_answers")
     lean.sort()
+    confinement = touches(changed, (
+        "crates/worth-relational/src/schema/producer_reads/",
+        "crates/worth-relational/src/walks/derived.rs",
+        "crates/worth-query-decl/src/program/uses.rs",
+        "crates/worth-query-settle/src/produce/admission.rs",
+    ))
     ranked = touches(changed, RANKED_COHORT_INPUTS)
     split = touches(changed, SPLIT_INPUTS)
     every_kernel = touches(changed, VERUS_INPUTS)
     verus = [name for name, read in kernels.items()
-             if every_kernel or touches(changed, read) or ((ranked or split or references) and name == "relational")
+             if every_kernel or touches(changed, read) or ((ranked or split or references or confinement) and name == "relational")
              or (policy and name == "authz")
              or (name == "query_settle" and (producer_reads or touches(changed, FOLD_INPUTS)))
              or (name == "query_host" and touches(changed, PLATFORM_RECORD_INPUTS + REFUSAL_COLLAPSE_INPUTS + NATIVE_WRITE_INPUTS))]

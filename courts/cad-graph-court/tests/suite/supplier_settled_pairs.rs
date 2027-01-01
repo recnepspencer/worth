@@ -400,3 +400,56 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
     assert_eq!(after.pair_evaluations - before.pair_evaluations, 1);
     assert_eq!(after.replayed_sibling_reads, 0);
 }
+
+#[test]
+fn supplier_receipt_hides_different_operator_commit_work() {
+    let measure = |hidden| {
+        let home = open_cad_pairs(&RamDisk::new(), &PairTrace::default());
+        let (_, admin) = grant_user(&home, "integrator", ADMIN_RIGHTS, &ALL_SUPPLIERS);
+        let (_, supplier) = grant_user(
+            &home,
+            "vendor",
+            &[Ability::Read, Ability::Write],
+            &[SUPPLIER_A],
+        );
+        let partners = if hidden {
+            vec![PartnerSpec {
+                supplier: 1,
+                bounds: cube(0., 0., 0., 2.),
+                clearance_um: 100,
+                unit_cost: 20,
+            }]
+        } else {
+            Vec::new()
+        };
+        let (anchor, _) = admin
+            .act(SeedScene {
+                anchor_bounds: cube(100., 0., 0., 2.),
+                tolerance_um: 50,
+                rework_cost: 100,
+                partners: BoundedVec::new(partners).unwrap(),
+            })
+            .unwrap();
+        let feed = worth_query_ops::OpsHome::new(&home)
+            .diagnostics()
+            .subscribe_transactions()
+            .unwrap();
+        let (_, receipt) = supplier
+            .observe_publication(|session| {
+                session.act(MoveAnchor {
+                    anchor,
+                    supplier: None,
+                    bounds: Some(cube(0., 0., 0., 2.)),
+                })
+            })
+            .unwrap();
+        let receipt = receipt.unwrap();
+        let event = feed.poll().unwrap().unwrap().pop().unwrap();
+        assert_eq!(event.commit, receipt.commit());
+        let work = event.work.unwrap();
+        assert!(work.spatial_probes > 0, "{work:?}");
+        assert_eq!(work.pair_checks, u64::from(hidden), "{work:?}");
+        format!("{:?}", receipt.derived()).into_bytes()
+    };
+    assert_eq!(measure(false), measure(true));
+}
