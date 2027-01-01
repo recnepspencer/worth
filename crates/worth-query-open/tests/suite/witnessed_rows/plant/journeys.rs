@@ -53,10 +53,10 @@ fn enter(home: &Home<Plant>, name: &str, rows: &[Ability], companies: &[usize]) 
 }
 
 fn edit(session: &Session<Plant>, ops: Vec<PlantOp>) -> PlantOut {
-    let acted = session.act(Run::fresh(Edit {
+    let acted = session.act(Edit {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }));
-    acted.and_then(Acted::executed).unwrap().0
+    });
+    acted.unwrap()
 }
 
 fn stand(session: &Session<Plant>, member: EntityRef<Member>, [x, y, z]: Point) {

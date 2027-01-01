@@ -9,7 +9,7 @@ use std::thread::{self, ThreadId};
 use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::Timestamp;
-use worth_query_host::{Acted, HistoryStep, Home, Run, Session, SnapshotRead};
+use worth_query_host::{HistoryStep, Home, Session, SnapshotRead};
 use worth_query_open::{Clock, ManualClock, RamDisk, RamMedia};
 use worth_value::MonotonicInstant;
 
@@ -85,14 +85,13 @@ pub(super) fn race_clock() -> Arc<RaceClock> {
 }
 
 fn edit(session: &Session<Cad>, y: i64) {
-    let (bolt, _) = session
-        .act(Run::fresh(InsertPart {
+    let bolt = session
+        .act(InsertPart {
             scope: None,
             name: text("bolt"),
             x: 0,
             y,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(session.pin().unwrap().view(bolt).unwrap().y, y);
 }

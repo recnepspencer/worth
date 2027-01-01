@@ -131,15 +131,13 @@ fn only_a_producer_declaring_parcels_reads_their_names_through_their_own_scheme(
     let s = home.session(who).unwrap();
     let warehouse = warehouse(&s);
     let shelf = s
-        .act(Run::fresh(Arrange::one(ArrangeOp::InsertShelf {
+        .act(Arrange::one(ArrangeOp::InsertShelf {
             warehouse,
             number: 0,
             parcels: text("p=first"),
             crates: text(""),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap()
-        .0
         .shelves[0];
     let pin = s.pin().unwrap();
     let parcel = named(&pin)["0/p"];
@@ -150,12 +148,10 @@ fn only_a_producer_declaring_parcels_reads_their_names_through_their_own_scheme(
     for (turn, ask) in (0..).zip([Ask::NameOf, Ask::Resolve, Ask::Side, Ask::ForgedSide]) {
         *probe.asked.lock().unwrap() = Some((ask, id, parcel));
         let before = s.pin().unwrap().commit();
-        let result = s
-            .act(Run::fresh(Arrange::one(ArrangeOp::SetShelfCrates {
-                shelf,
-                crates: text(&format!("c{turn}=box{turn}")),
-            })))
-            .and_then(Acted::executed);
+        let result = s.act(Arrange::one(ArrangeOp::SetShelfCrates {
+            shelf,
+            crates: text(&format!("c{turn}=box{turn}")),
+        }));
         assert!(result.is_err());
         assert_eq!(before, s.pin().unwrap().commit());
         assert!(probe
@@ -165,12 +161,10 @@ fn only_a_producer_declaring_parcels_reads_their_names_through_their_own_scheme(
             .remove("pack")
             .unwrap()
             .starts_with("Err"));
-        let read = s
-            .act(Run::fresh(Arrange::one(ArrangeOp::SetShelfParcels {
-                shelf,
-                parcels: text(&format!("p=first q{turn}")),
-            })))
-            .and_then(Acted::executed);
+        let read = s.act(Arrange::one(ArrangeOp::SetShelfParcels {
+            shelf,
+            parcels: text(&format!("p=first q{turn}")),
+        }));
         let answer = probe.answers.lock().unwrap().remove("inspector").unwrap();
         // A scheme of the same name is another scheme, though the reader
         // names it too.
@@ -178,7 +172,7 @@ fn only_a_producer_declaring_parcels_reads_their_names_through_their_own_scheme(
         assert_eq!(answer.starts_with("Err"), forged, "{ask:?} {answer}");
         assert_eq!(
             matches!(
-                read.as_ref().map_err(worth_query_runtime::error_inner),
+                read.as_ref().map_err(|error|worth_query_host::Error::from(error.clone())).as_ref().map_err(worth_query_runtime::error_inner),
                 Err(worth_query_runtime::ErrorInner::ProducerDefect {
                     producer,
                     defect: worth_relational::ProducerDefect::Undeclared,
@@ -200,15 +194,13 @@ fn a_retired_parcel_name_refuses_the_packer_and_its_lineage_never_wakes_it() {
     let s = home.session(who).unwrap();
     let warehouse = warehouse(&s);
     let shelf = s
-        .act(Run::fresh(Arrange::one(ArrangeOp::InsertShelf {
+        .act(Arrange::one(ArrangeOp::InsertShelf {
             warehouse,
             number: 0,
             parcels: text("p=first"),
             crates: text(""),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap()
-        .0
         .shelves[0];
     let set = |crates: Option<&str>, parcels: &str| {
         let mut ops = Vec::new();
@@ -222,10 +214,9 @@ fn a_retired_parcel_name_refuses_the_packer_and_its_lineage_never_wakes_it() {
             shelf,
             parcels: text(parcels),
         });
-        s.act(Run::fresh(Arrange {
+        s.act(Arrange {
             ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
         std::mem::take(&mut *probe.answers.lock().unwrap())
     };
@@ -242,12 +233,10 @@ fn a_retired_parcel_name_refuses_the_packer_and_its_lineage_never_wakes_it() {
     );
     *probe.asked.lock().unwrap() = Some((Ask::Resolve, id, parcel));
     let before = s.pin().unwrap().commit();
-    let attempt = s
-        .act(Run::fresh(Arrange::one(ArrangeOp::SetShelfCrates {
-            shelf,
-            crates: text("c=box"),
-        })))
-        .and_then(Acted::executed);
+    let attempt = s.act(Arrange::one(ArrangeOp::SetShelfCrates {
+        shelf,
+        crates: text("c=box"),
+    }));
     assert!(attempt.is_err());
     assert_eq!(s.pin().unwrap().commit(), before);
     assert!(probe

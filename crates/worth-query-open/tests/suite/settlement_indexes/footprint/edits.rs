@@ -4,7 +4,6 @@ use worth_query_decl::lowering::{Action, Declares, Entity, Producer};
 use worth_query_decl::{lowering::Emits, WorthProgram};
 use worth_query_host::SnapshotRead;
 use worth_query_open::{ProducerReads, ProducerStop, RowSet};
-use worth_query_ops::OpsCommittedExt;
 
 pub(super) type Visits = Arc<Mutex<Vec<(u64, i64)>>>;
 
@@ -187,10 +186,7 @@ where
             marker: false,
         });
     }
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops(ops)))
-        .and_then(Acted::executed)
-        .unwrap();
+    let seeded = s.act(Edit::ops(ops)).unwrap();
     let items = seeded.bookings;
     drop(s);
     let home = if cold {
@@ -260,8 +256,8 @@ where
         }],
     };
     let (_, receipt) = s
-        .act(Run::fresh(Edit::ops(edit_ops)))
-        .and_then(Acted::executed)
+        .observe_publication(|session| session.act(Edit::ops(edit_ops)))
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     let report = receipt.derived();
     let visits = calls.lock().unwrap().clone();
@@ -383,10 +379,7 @@ fn delete_between(dag: bool, cold: bool) -> (Vec<u64>, usize) {
             marker: false,
         });
     }
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops(ops)))
-        .and_then(Acted::executed)
-        .unwrap();
+    let seeded = s.act(Edit::ops(ops)).unwrap();
     let items = seeded.bookings;
     drop(s);
     let home = if cold {
@@ -398,18 +391,20 @@ fn delete_between(dag: bool, cold: bool) -> (Vec<u64>, usize) {
     };
     let s = home.session(who).unwrap();
     let (_, receipt) = s
-        .act(Run::fresh(Edit::ops(vec![
-            TimetableOp::DeleteBooking { booking: items[1] },
-            TimetableOp::SetBookingEnd {
-                booking: items[0],
-                end: 2,
-            },
-            TimetableOp::SetBookingEnd {
-                booking: items[2],
-                end: 3,
-            },
-        ])))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(Edit::ops(vec![
+                TimetableOp::DeleteBooking { booking: items[1] },
+                TimetableOp::SetBookingEnd {
+                    booking: items[0],
+                    end: 2,
+                },
+                TimetableOp::SetBookingEnd {
+                    booking: items[2],
+                    end: 3,
+                },
+            ]))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     let pin = s.pin().unwrap();
     let labels = [items[0], items[2]]

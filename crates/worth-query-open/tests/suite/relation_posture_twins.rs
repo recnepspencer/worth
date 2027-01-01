@@ -14,7 +14,7 @@ mod supplier;
 use std::time::Duration;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, GrantTarget, Live, Pace, Run, Session};
+use worth_query_host::{GrantTarget, Live, Pace, Session};
 use worth_query_ops::LiveStats;
 
 use super::fixture::{
@@ -31,14 +31,12 @@ type Hidden = (EntityRef<Folder>, EntityRef<Folder>, EntityRef<Doc>);
 
 fn hidden(editor: &Session<Drive>) -> Hidden {
     let (here, there, doc) = editor
-        .act(Run::fresh(SeedDrive {
+        .act(SeedDrive {
             first: text("here"),
             second: text("there"),
             doc_size: Some(40),
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     (here, there, doc.unwrap())
 }
 
@@ -52,17 +50,15 @@ fn file_three(editor: &Session<Drive>, folder: EntityRef<Folder>) {
         })
         .collect();
     editor
-        .act(Run::fresh(DriveEdit {
+        .act(DriveEdit {
             batch: DriveOps { ops },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 
 fn resize(editor: &Session<Drive>, doc: EntityRef<Doc>, size: i64) {
     editor
-        .act(Run::fresh(crate::suite::fixture::SetDocSize { doc, size }))
-        .and_then(Acted::executed)
+        .act(crate::suite::fixture::SetDocSize { doc, size })
         .unwrap();
 }
 

@@ -14,8 +14,8 @@ use worth_query_decl::{
     ScopeKey, WorthBinaryValue, WorthEntity, WorthIndex, WorthQuery,
 };
 use worth_query_host::{
-    Acted, Cursor, DisclosedEntity, Draft, Error, Grant, GrantTarget, Home, QueryPage, Run,
-    Session, SnapshotRead,
+    Cursor, DisclosedEntity, Draft, Error, Grant, GrantTarget, Home, QueryPage, Session,
+    SnapshotRead,
 };
 use worth_query_open::{RamDisk, RamMedia};
 
@@ -69,7 +69,7 @@ pub enum MoveOp {
 pub fn edit_moves(
     w: &mut Draft<'_, Moves, EditMoves>,
     ops: worth_query_decl::BoundedVec<MoveOp, 4096>,
-) -> Result<Vec<EntityRef<Item>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Item>, 65536>, Error> {
     let mut created = Vec::new();
     for op in ops.as_slice().iter().cloned() {
         match op {
@@ -94,7 +94,7 @@ pub fn edit_moves(
             MoveOp::Delete { row } => w.delete(row)?,
         }
     }
-    Ok(created)
+    Ok(worth_query_decl::BoundedVec::new(created)?)
 }
 
 #[derive(WorthIndex)]
@@ -201,11 +201,11 @@ pub fn world() -> World {
 impl World {
     pub fn run(&self, ops: Vec<MoveOp>) -> Result<Vec<EntityRef<Item>>, Error> {
         self.editor
-            .act(Run::fresh(EditMoves {
+            .act(EditMoves {
                 ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-            }))
-            .and_then(Acted::executed)
-            .map(|(value, _)| value)
+            })
+            .map(|ids| ids.to_vec())
+            .map_err(worth_query_host::Error::from)
     }
 
     /// `count` rows of code 1 in `scope`, alike in every field.

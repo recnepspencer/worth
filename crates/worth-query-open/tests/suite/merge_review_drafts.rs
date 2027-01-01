@@ -6,7 +6,7 @@ mod references;
 
 use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
-    Acted, BranchId, Grant, GrantTarget, Home, RefusalKind, Run, Session, Side, SnapshotRead, MAIN,
+    BranchId, Grant, GrantTarget, Home, RefusalKind, Session, Side, SnapshotRead, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 
@@ -18,20 +18,19 @@ pub(super) fn diverged(
 ) -> (Home<Cad>, Session<Cad>, BranchId, EntityRef<Part>) {
     let home = open_on(RamMedia::new(disk), config());
     let actor = home.session(principal(&home, "reviewer", OWNER)).unwrap();
-    let (bolt, _) = actor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let bolt = actor
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("bolt"),
             x: 0,
             y: 0,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let source = actor.branches().create("feature").unwrap();
     for (branch, value) in [(source, cost), (MAIN, 1)] {
         actor.branches().switch(branch).unwrap();
         actor
-            .act(Run::fresh(crate::suite::fixture::EditCad {
+            .act(crate::suite::fixture::EditCad {
                 batch: crate::suite::fixture::CadOps {
                     ops: vec![
                         crate::suite::fixture::CadOp::SetPartCost {
@@ -44,7 +43,7 @@ pub(super) fn diverged(
                         },
                     ],
                 },
-            }))
+            })
             .unwrap();
     }
     (home, actor, source, bolt)
@@ -175,10 +174,7 @@ fn either_head_moving_invalidates_the_draft() {
             branches.switch(source).unwrap();
         }
         actor
-            .act(Run::fresh(crate::suite::fixture::SetPartY {
-                part: bolt,
-                y: 8,
-            }))
+            .act(crate::suite::fixture::SetPartY { part: bolt, y: 8 })
             .unwrap();
         branches.switch(MAIN).unwrap();
         let mut attempted = old.clone_merge().unwrap();

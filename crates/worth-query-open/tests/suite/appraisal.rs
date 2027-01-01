@@ -11,8 +11,8 @@ use worth_query_decl::{
     Timestamp, WorthEntity, WorthFold, WorthIndex, WorthQuery,
 };
 use worth_query_host::{
-    Acted, Confined, Draft, Error, GrantTarget, Home, HomeId, PinnedSnapshot, Run, Session,
-    SnapshotRead, Standing, MAIN,
+    Confined, Draft, Error, GrantTarget, Home, HomeId, PinnedSnapshot, Session, SnapshotRead,
+    Standing, MAIN,
 };
 use worth_query_open::{
     CursorKey, DirectoryMode, HomeBuilder, HomeConfig, RamDisk, RamMedia, RecoveryLimits,
@@ -198,15 +198,43 @@ pub enum BankOp {
     } = 15,
 }
 
+pub type AppraisalIdentities = (
+    (
+        worth_query_decl::BoundedVec<Lot, 4096>,
+        worth_query_decl::BoundedVec<EntityRef<Office>, 4096>,
+        worth_query_decl::BoundedVec<Row, 4096>,
+    ),
+    (
+        worth_query_decl::BoundedVec<EntityRef<Nearby>, 4096>,
+        worth_query_decl::BoundedVec<EntityRef<Survey>, 4096>,
+        worth_query_decl::BoundedVec<EntityRef<Search>, 4096>,
+        worth_query_decl::BoundedVec<EntityRef<Offer>, 4096>,
+    ),
+);
 #[derive(Debug, Default)]
 pub struct BankOut {
-    pub lots: Vec<Lot>,
-    pub offices: Vec<EntityRef<Office>>,
-    pub appraisals: Vec<Row>,
-    pub nearby: Vec<EntityRef<Nearby>>,
-    pub surveys: Vec<EntityRef<Survey>>,
-    pub searches: Vec<EntityRef<Search>>,
-    pub offers: Vec<EntityRef<Offer>>,
+    pub lots: worth_query_decl::BoundedVec<Lot, 4096>,
+    pub offices: worth_query_decl::BoundedVec<EntityRef<Office>, 4096>,
+    pub appraisals: worth_query_decl::BoundedVec<Row, 4096>,
+    pub nearby: worth_query_decl::BoundedVec<EntityRef<Nearby>, 4096>,
+    pub surveys: worth_query_decl::BoundedVec<EntityRef<Survey>, 4096>,
+    pub searches: worth_query_decl::BoundedVec<EntityRef<Search>, 4096>,
+    pub offers: worth_query_decl::BoundedVec<EntityRef<Offer>, 4096>,
+}
+impl From<AppraisalIdentities> for BankOut {
+    fn from(
+        ((lots, offices, appraisals), (nearby, surveys, searches, offers)): AppraisalIdentities,
+    ) -> Self {
+        Self {
+            lots,
+            offices,
+            appraisals,
+            nearby,
+            surveys,
+            searches,
+            offers,
+        }
+    }
 }
 
 pub type Edit = EditAction;
@@ -217,16 +245,18 @@ pub type Edit = EditAction;
 pub fn edit_action(
     d: &mut Draft<'_, Bank, Edit>,
     ops: worth_query_decl::BoundedVec<BankOp, 4096>,
-) -> Result<BankOut, Error> {
+) -> Result<AppraisalIdentities, Error> {
     use worth_query_ops::OpsDraftAdvancedExt;
     let mut out = BankOut::default();
     for op in ops.as_slice().iter().cloned() {
         match op {
-            BankOp::InsertProperty => out.lots.push(d.insert(property())?),
+            BankOp::InsertProperty => out.lots.try_push(d.insert(property())?)?,
             BankOp::SetNote { lot, note } => d.set(lot, Property::NOTE, note)?,
             BankOp::SetSize { lot, size } => d.set(lot, Property::SIZE, size)?,
             BankOp::SetArea { lot, x } => d.set(lot, Property::AREA, area(x.to_f64()))?,
-            BankOp::InsertOffice { number } => out.offices.push(d.insert(Office { number })?),
+            BankOp::InsertOffice { number } => {
+                out.offices.try_push(d.insert(Office { number })?)?
+            }
             BankOp::MoveOfficeScope { office, scope } => d.move_scope(
                 office,
                 worth_query_decl::ScopeKey::__from_raw_storage(scope),
@@ -237,19 +267,22 @@ pub fn edit_action(
             }
             BankOp::RequestAppraisal { lot } => {
                 out.appraisals
-                    .push(d.request_answer::<Appraisal>(lot)?.row());
+                    .try_push(d.request_answer::<Appraisal>(lot)?.row())?;
             }
             BankOp::RequestNearby { lot } => {
-                out.nearby.push(d.request_answer::<Nearby>(lot)?.row());
+                out.nearby
+                    .try_push(d.request_answer::<Nearby>(lot)?.row())?;
             }
             BankOp::RequestSurvey { lot } => {
-                out.surveys.push(d.request_answer::<Survey>(lot)?.row());
+                out.surveys
+                    .try_push(d.request_answer::<Survey>(lot)?.row())?;
             }
             BankOp::RequestSearch { lot } => {
-                out.searches.push(d.request_answer::<Search>(lot)?.row());
+                out.searches
+                    .try_push(d.request_answer::<Search>(lot)?.row())?;
             }
             BankOp::RequestOffer { lot } => {
-                out.offers.push(d.request_answer::<Offer>(lot)?.row());
+                out.offers.try_push(d.request_answer::<Offer>(lot)?.row())?;
             }
             BankOp::RelyOnAppraisal {
                 row,
@@ -269,7 +302,10 @@ pub fn edit_action(
             }
         }
     }
-    Ok(out)
+    Ok((
+        (out.lots, out.offices, out.appraisals),
+        (out.nearby, out.surveys, out.searches, out.offers),
+    ))
 }
 
 #[worth_query_host::action(
@@ -291,7 +327,7 @@ pub fn edit_on_lot(
     d: &mut Draft<'_, Bank, EditOnLot>,
     lot: Lot,
     ops: worth_query_decl::BoundedVec<BankOp, 4096>,
-) -> Result<BankOut, Error> {
+) -> Result<AppraisalIdentities, Error> {
     let _ = lot;
     let mut out = BankOut::default();
     for op in ops.as_slice().iter().cloned() {
@@ -299,19 +335,22 @@ pub fn edit_on_lot(
             BankOp::SetSize { lot, size } => d.set(lot, Property::SIZE, size)?,
             BankOp::RequestAppraisal { lot } => {
                 out.appraisals
-                    .push(d.request_answer::<Appraisal>(lot)?.row());
+                    .try_push(d.request_answer::<Appraisal>(lot)?.row())?;
             }
             BankOp::RequestNearby { lot } => {
-                out.nearby.push(d.request_answer::<Nearby>(lot)?.row());
+                out.nearby
+                    .try_push(d.request_answer::<Nearby>(lot)?.row())?;
             }
             BankOp::RequestSurvey { lot } => {
-                out.surveys.push(d.request_answer::<Survey>(lot)?.row());
+                out.surveys
+                    .try_push(d.request_answer::<Survey>(lot)?.row())?;
             }
             BankOp::RequestSearch { lot } => {
-                out.searches.push(d.request_answer::<Search>(lot)?.row());
+                out.searches
+                    .try_push(d.request_answer::<Search>(lot)?.row())?;
             }
             BankOp::RequestOffer { lot } => {
-                out.offers.push(d.request_answer::<Offer>(lot)?.row());
+                out.offers.try_push(d.request_answer::<Offer>(lot)?.row())?;
             }
             BankOp::RelyOnAppraisal {
                 row,
@@ -336,7 +375,10 @@ pub fn edit_on_lot(
             | BankOp::RelyOnOffer { .. } => unreachable!("unsupported op in EditOnLot"),
         }
     }
-    Ok(out)
+    Ok((
+        (out.lots, out.offices, out.appraisals),
+        (out.nearby, out.surveys, out.searches, out.offers),
+    ))
 }
 
 #[worth_query_host::action(name = "bank.insert_filing_witnessed", subject = office, writes(Filing))]
@@ -422,31 +464,25 @@ fn world_at(
 fn world_with(disk: &RamDisk, config: HomeConfig) -> (Home<Bank>, Session<Bank>, Lot) {
     let home = builder(disk, config).open().unwrap().0;
     let s = home.session(principal(&home, "owner", OWNER)).unwrap();
-    let lot = s
-        .act(Run::fresh(ActWorldWith {}))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+    let lot = s.act(ActWorldWith {}).unwrap();
     (home, s, lot)
 }
 
 fn edit(s: &Session<Bank>, ops: Vec<BankOp>) -> BankOut {
-    s.act(Run::fresh(Edit {
+    s.act(Edit {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
+    .into()
 }
 
 fn edit_lot(s: &Session<Bank>, lot: Lot, ops: Vec<BankOp>) -> BankOut {
-    s.act(Run::fresh(EditOnLot {
+    s.act(EditOnLot {
         lot,
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
+    .into()
 }
 
 fn ask(s: &Session<Bank>, lot: Lot) -> Row {

@@ -7,7 +7,7 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
     RebacPolicy, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, Home, Run, SnapshotRead};
+use worth_query_host::{Draft, Error, Home, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::MediaCounterSnapshot;
 
@@ -171,41 +171,35 @@ fn writes_beside_a_cold_long_field_or_of_it_as_stored_read_none_of_it() {
     let session = home.session(owner).unwrap();
     let p = part("wrap cut", 64);
     let row = session
-        .act(Run::fresh(InsertPart {
+        .act(InsertPart {
             name: p.name,
             shell: p.shell,
             sketch: p.sketch,
             cost: p.cost,
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     drop(session);
     let home = cold(&disk, home);
     let session = home.session(owner).unwrap();
 
     let renamed = BoundedString::new("wrap cut b").unwrap();
     let (done, set) = moved(&home, || {
-        session
-            .act(Run::fresh(SetName {
-                row,
-                name: renamed.clone(),
-            }))
-            .and_then(Acted::executed)
+        session.act(SetName {
+            row,
+            name: renamed.clone(),
+        })
     });
     done.unwrap();
     assert!(set.read_bytes < ROWS_ALONE, "{set:?}");
     let mut kept = part("wrap cut c", 64);
     let (done, put) = moved(&home, || {
-        session
-            .act(Run::fresh(SetAll {
-                row,
-                name: kept.name.clone(),
-                shell: kept.shell.clone(),
-                sketch: kept.sketch.clone(),
-                cost: kept.cost.clone(),
-            }))
-            .and_then(Acted::executed)
+        session.act(SetAll {
+            row,
+            name: kept.name.clone(),
+            shell: kept.shell.clone(),
+            sketch: kept.sketch.clone(),
+            cost: kept.cost.clone(),
+        })
     });
     done.unwrap();
     assert!(put.read_bytes < ROWS_ALONE, "{put:?}");
@@ -216,22 +210,18 @@ fn writes_beside_a_cold_long_field_or_of_it_as_stored_read_none_of_it() {
     drop(session);
     let home = cold(&disk, home);
     let session = home.session(owner).unwrap();
-    session
-        .act(Run::fresh(SetSketch { row, sketch: None }))
-        .and_then(Acted::executed)
-        .unwrap();
+    session.act(SetSketch { row, sketch: None }).unwrap();
     kept.sketch = None;
     assert_eq!(read(&home, owner, row), kept);
     kept.shell = bytes(0x5F, SOLID);
     session
-        .act(Run::fresh(SetAll {
+        .act(SetAll {
             row,
             name: kept.name.clone(),
             shell: kept.shell.clone(),
             sketch: kept.sketch.clone(),
             cost: kept.cost.clone(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     drop(session);
     let home = cold(&disk, home);
@@ -250,44 +240,33 @@ fn refused_writes(cost: usize) -> (String, u64, u64) {
     let session = home.session(owner).unwrap();
     let p = part("wrap cut", cost);
     let row = session
-        .act(Run::fresh(InsertPart {
+        .act(InsertPart {
             name: p.name,
             shell: p.shell,
             sketch: p.sketch,
             cost: p.cost,
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     drop(session);
     let home = cold(&disk, home);
     let attempt = |who: EntityId, row: EntityRef<Part>| {
         let session = home.session(who).unwrap();
-        let named = session
-            .act(Run::fresh(SetName {
-                row,
-                name: BoundedString::new("renamed").unwrap(),
-            }))
-            .and_then(Acted::executed)
-            .map(|(v, _)| v);
-        let costed = session
-            .act(Run::fresh(SetCost {
-                row,
-                cost: bytes(1, 1),
-            }))
-            .and_then(Acted::executed)
-            .map(|(v, _)| v);
+        let named = session.act(SetName {
+            row,
+            name: BoundedString::new("renamed").unwrap(),
+        });
+        let costed = session.act(SetCost {
+            row,
+            cost: bytes(1, 1),
+        });
         let whole = part("put", 1);
-        let put = session
-            .act(Run::fresh(SetAll {
-                row,
-                name: whole.name,
-                shell: whole.shell,
-                sketch: whole.sketch,
-                cost: whole.cost,
-            }))
-            .and_then(Acted::executed)
-            .map(|(v, _)| v);
+        let put = session.act(SetAll {
+            row,
+            name: whole.name,
+            shell: whole.shell,
+            sketch: whole.sketch,
+            cost: whole.cost,
+        });
         format!("{named:?} {costed:?} {put:?}")
     };
     let (answers, reads) = moved(&home, || {

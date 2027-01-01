@@ -1,6 +1,6 @@
 //! Linked messages in a mailbox. A digest uses the current body of each
 //! linked message, including bodies materialized out of line.
-use worth_query_ops::OpsCommittedExt;
+
 mod default_workers;
 mod nominal_identity;
 mod ranked;
@@ -10,7 +10,7 @@ use crate::suite::one_job::{runs, AskOnce};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Home, Run, SnapshotRead};
+use worth_query_host::{Home, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -64,7 +64,7 @@ pub enum MailOp {
 pub fn edit(
     d: &mut worth_query_host::Draft<'_, Mail, Edit>,
     ops: worth_query_decl::BoundedVec<MailOp, 4096>,
-) -> Result<Vec<EntityRef<Message>>, worth_query_host::Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Message>, 65536>, worth_query_host::Error> {
     let mut ids = Vec::new();
     for op in ops.as_slice().iter().cloned() {
         match op {
@@ -82,7 +82,7 @@ pub fn edit(
             }
         }
     }
-    Ok(ids)
+    Ok(worth_query_decl::BoundedVec::new(ids)?)
 }
 
 #[worth_query_host::action(name = "mail.program.set_message_size", writes(Message::SIZE))]
@@ -223,11 +223,8 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
     let who = principal(&home, "writer", EDITOR);
     let reader = principal(&home, "reader", VIEWER);
     let session = home.session(who).unwrap();
-    let ((left, right, other), _) = session
-        .act(Run::fresh(
-            ActDependenciesFollowLinksThroughBlobStorageAndReopen {},
-        ))
-        .and_then(Acted::executed)
+    let (left, right, other) = session
+        .act(ActDependenciesFollowLinksThroughBlobStorageAndReopen {})
         .unwrap();
     let total = |home: &Home<Mail>| {
         home.session(who)
@@ -239,10 +236,7 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
     };
     assert_eq!(total(&home), Some(0));
     session
-        .act(Run::fresh(
-            ActDependenciesFollowLinksThroughBlobStorageAndReopen2 { left, right, other },
-        ))
-        .and_then(Acted::executed)
+        .act(ActDependenciesFollowLinksThroughBlobStorageAndReopen2 { left, right, other })
         .unwrap();
     assert_eq!(total(&home), Some(100_000));
     let pin = session.pin().unwrap();
@@ -265,8 +259,8 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
     assert_eq!(pin.output::<Body>(right).unwrap(), Some(vec![42; 100_000]));
     let edit = |row, size| {
         session
-            .act(Run::fresh(SetMessageSize { row, value: size }))
-            .and_then(Acted::executed)
+            .observe_publication(|session| session.act(SetMessageSize { row, value: size }))
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap()
             .1
     };
@@ -275,11 +269,10 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
     assert_eq!(total(&home), Some(2));
     assert_eq!(pin.output::<Total>(left).unwrap(), Some(100_000));
     session
-        .act(Run::fresh(UnrelateLink {
+        .act(UnrelateLink {
             from: left,
             to: right,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(total(&home), Some(0));
     assert_eq!(edit(right, 8).derived().evaluated, 1);
@@ -290,13 +283,10 @@ fn a_full_collection_in_a_blob_survives_checkpoint_and_reopen() {
     let disk = RamDisk::new();
     let home = open(&disk);
     let who = principal(&home, "writer", EDITOR);
-    let (id, _) = home
+    let id = home
         .session(who)
         .unwrap()
-        .act(Run::fresh(
-            ActAFullCollectionInABlobSurvivesCheckpointAndReopen {},
-        ))
-        .and_then(Acted::executed)
+        .act(ActAFullCollectionInABlobSurvivesCheckpointAndReopen {})
         .unwrap();
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     drop(home);
@@ -311,11 +301,8 @@ fn a_new_row_disclosed_with_its_scope_leaves_other_readings_cached() {
         let home = open(&RamDisk::new());
         let who = principal(&home, "writer", EDITOR);
         let session = home.session(who).unwrap();
-        let ((message, mailbox), _) = session
-            .act(Run::fresh(
-                ActANewRowDisclosedWithItsScopeLeavesOtherReadingsCached {},
-            ))
-            .and_then(Acted::executed)
+        let (message, mailbox) = session
+            .act(ActANewRowDisclosedWithItsScopeLeavesOtherReadingsCached {})
             .unwrap();
         let read = || {
             let pin = session.pin().unwrap();
@@ -325,15 +312,14 @@ fn a_new_row_disclosed_with_its_scope_leaves_other_readings_cached() {
         assert_eq!(read(), (1, 1));
         assert_eq!(read(), (1, 0));
         session
-            .act(Run::fresh(Edit {
+            .act(Edit {
                 ops: worth_query_decl::BoundedVec::new(vec![if scoped {
                     MailOp::Message { mailbox, size: 9 }
                 } else {
                     MailOp::Mailbox { label: 2 }
                 }])
                 .unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         assert_eq!(read(), (1, 0), "scoped {scoped}");
     }

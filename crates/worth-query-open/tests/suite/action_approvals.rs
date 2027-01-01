@@ -15,8 +15,8 @@ use worth_query_decl::{
     WorthAbilities, WorthAction, WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ActionPlan, ApprovalDiscard, ApprovalOutcome, Draft, Error, GrantTarget, Home,
-    InstalledAction, RefusalKind, Run, RunKey, Session, SnapshotRead, MAIN,
+    ApprovalDiscard, ApprovalOutcome, Draft, Error, GrantTarget, Home, IdempotencyKey,
+    InstalledAction, Plan, RefusalKind, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{ApprovalProgress, GateReadiness};
@@ -77,10 +77,10 @@ impl QmsHooks {
                 if count == 0 {
                     let home = self.home.get().unwrap();
                     let who = *self.author_id.get().unwrap();
-                    home.session(who)?.act(Run::fresh(SetEcoRevision {
+                    home.session(who)?.act(SetEcoRevision {
                         row: eco,
                         value: rev,
-                    }))?;
+                    })?;
                 }
                 Ok(())
             }
@@ -129,9 +129,10 @@ pub enum QmsEditOp {
     } = 3,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.qms_edit_out",version=1,life=owner)]
 pub struct QmsEditOut {
-    pub restricted: Vec<EntityRef<Restricted>>,
+    pub restricted: worth_query_decl::BoundedVec<EntityRef<Restricted>, 4096>,
 }
 
 #[worth_query_host::action(name = "qms.edit", writes(Eco, Restricted))]
@@ -143,7 +144,8 @@ pub fn edit(
     for op in ops.as_slice().iter().cloned() {
         match op {
             QmsEditOp::InsertRestricted { revision } => {
-                out.restricted.push(d.insert(Restricted { revision })?);
+                out.restricted
+                    .try_push(d.insert(Restricted { revision })?)?;
             }
             QmsEditOp::DeleteRestricted { row } => d.delete(row)?,
             QmsEditOp::SetRestrictedRevision { row, revision } => {
@@ -184,14 +186,14 @@ pub struct ReleaseEco {
 }
 
 impl InstalledAction<Qms> for ReleaseEco {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
 
     fn apply(
         w: &mut Draft<'_, Qms, Self>,
         input: Self,
         resources: &(Arc<QmsHooks>,),
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         resources.0.run_mid()?;
         w.set(input.eco, Eco::RELEASED, input.revision)
     }
@@ -205,14 +207,14 @@ pub struct ReleaseRestricted {
 }
 
 impl InstalledAction<Qms> for ReleaseRestricted {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
 
     fn apply(
         _w: &mut Draft<'_, Qms, Self>,
         _input: Self,
         resources: &(Arc<QmsHooks>,),
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         resources.0.run_mid()
     }
 }
@@ -224,14 +226,14 @@ pub struct Override {
 }
 
 impl InstalledAction<Qms> for Override {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
 
     fn apply(
         _w: &mut Draft<'_, Qms, Self>,
         _input: Self,
         _resources: &(Arc<QmsHooks>,),
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         Ok(())
     }
 }
@@ -244,14 +246,14 @@ pub struct Certify {
 }
 
 impl InstalledAction<Qms> for Certify {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, Qms, Self>,
         input: Self,
         resources: &(Arc<QmsHooks>,),
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let hooks = &resources.0;
         hooks.certify_calls.fetch_add(1, Ordering::SeqCst);
         if hooks.certify_set_revision.load(Ordering::SeqCst) {
@@ -265,8 +267,7 @@ impl InstalledAction<Qms> for Certify {
 fn input_for(eco: EntityRef<Eco>) -> ReleaseEco {
     ReleaseEco { eco, revision: 7 }
 }
-const KEYED: Option<worth_query_host::RunKey> =
-    Some(RunKey::unbounded([5; 32]).with_request([3; 32]));
+const KEYED: Option<worth_query_host::IdempotencyKey> = Some(IdempotencyKey::unbounded([5; 32]));
 
 #[worth_query_host::action(name = "qms.insert_eco", writes(Eco))]
 pub fn insert_eco(
@@ -345,7 +346,7 @@ struct Review {
     author: Session<Qms>,
     qa: [Session<Qms>; 3],
     eco: EntityRef<Eco>,
-    plan: ActionPlan<ReleaseEco>,
+    plan: Plan<ReleaseEco>,
 }
 
 impl Review {
@@ -368,15 +369,14 @@ impl Review {
             home.session(id).unwrap()
         };
         let qa = ["one", "two", "three"].map(reviewer);
-        let (eco, _) = author
-            .act(Run::fresh(InsertEco {
+        let eco = author
+            .act(InsertEco {
                 scope: None,
                 revision: 7,
                 released: 0,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
-        let plan = author.plan_action(input_for(eco)).unwrap();
+        let plan = author.plan(input_for(eco)).unwrap();
         Self {
             home,
             hooks,
@@ -390,7 +390,7 @@ impl Review {
     fn approve(&self, index: usize) {
         self.qa[index]
             .branches()
-            .approve(self.plan.proposal())
+            .approve(self.plan.proposal().unwrap())
             .map(|vote| vote.outcome())
             .unwrap();
     }
@@ -403,7 +403,7 @@ impl Review {
     fn readiness(&self) -> ApprovalProgress {
         self.author
             .branches()
-            .approval_readiness(self.plan.proposal())
+            .approval_readiness(self.plan.proposal().unwrap())
             .unwrap()
             .details()
             .approvals[0]
@@ -411,14 +411,17 @@ impl Review {
             .1
     }
 
-    fn release(&self, run: Option<worth_query_host::RunKey>) -> Result<Acted<()>, Error> {
-        self.author.act({
-            let request = Run::approved(&self.plan);
-            match run {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
-        })
+    fn release(
+        &self,
+        run: Option<worth_query_host::IdempotencyKey>,
+    ) -> Result<(), worth_query_host::Refused> {
+        self.author.execute(
+            &match run {
+                Some(key) => self.plan.clone().keyed(key),
+                None => self.plan.clone(),
+            },
+            None,
+        )
     }
 
     fn revoke(&self) {
@@ -436,12 +439,12 @@ impl Review {
 #[test]
 fn two_distinct_qa_principals_release_the_approved_revision_once() {
     let r = Review::new(&RamDisk::new());
-    let direct = r.author.act(Run::fresh(input_for(r.eco)));
+    let direct = r.author.act(input_for(r.eco));
     assert_eq!(direct.unwrap_err().kind(), RefusalKind::Approval);
     assert!(r
         .author
         .branches()
-        .approve(r.plan.proposal())
+        .approve(r.plan.proposal().unwrap())
         .map(|vote| vote.outcome())
         .is_err());
     grant(
@@ -453,7 +456,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
     assert_eq!(
         r.author
             .branches()
-            .approve(r.plan.proposal())
+            .approve(r.plan.proposal().unwrap())
             .map(|vote| vote.outcome())
             .unwrap(),
         ApprovalOutcome::Discarded(ApprovalDiscard::AuthorCannotApprove)
@@ -461,7 +464,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
     assert_eq!(
         r.qa[0]
             .branches()
-            .approve(r.plan.proposal())
+            .approve(r.plan.proposal().unwrap())
             .map(|vote| vote.outcome())
             .unwrap(),
         ApprovalOutcome::Counted
@@ -469,7 +472,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
     assert_eq!(
         r.qa[0]
             .branches()
-            .approve(r.plan.proposal())
+            .approve(r.plan.proposal().unwrap())
             .map(|vote| vote.outcome())
             .unwrap(),
         ApprovalOutcome::AlreadyCounted
@@ -484,32 +487,35 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
     assert_eq!(r.release(KEYED).unwrap_err().kind(), RefusalKind::Approval);
     r.approve(1);
     assert_eq!(r.readiness().verdict, GateReadiness::Pass);
-    assert!(matches!(r.release(KEYED).unwrap(), Acted::Executed(..)));
+    r.release(KEYED).unwrap();
     assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 7);
     let log = r.author.commit_log(None, 1).unwrap();
     assert_eq!(log.records()[0].approvers().len(), 2);
-    assert!(matches!(r.release(KEYED).unwrap(), Acted::Replayed { .. }));
+    r.release(KEYED).unwrap();
     let changed_plan = r
         .author
-        .plan_action(ReleaseEco {
+        .plan(ReleaseEco {
             eco: r.eco,
             revision: 8,
         })
         .unwrap();
-    let changed = r.author.act({
-        let request = Run::approved(&changed_plan);
-        match KEYED {
-            Some(key) => request.with_request_key(key),
-            None => request,
-        }
-    });
-    assert!(matches!(changed.unwrap(), Acted::Conflict));
+    let changed = r.author.execute(
+        &match KEYED {
+            Some(key) => changed_plan.clone().keyed(key),
+            None => changed_plan.clone(),
+        },
+        None,
+    );
+    assert!(matches!(
+        changed,
+        Err(worth_query_host::Refused::IdempotencyConflict {})
+    ));
     r.author
         .history()
         .undo(&r.author.branch_head().unwrap())
         .unwrap();
     assert_eq!(
-        r.author.plan_action(input_for(r.eco)).unwrap().digest(),
+        r.author.plan(input_for(r.eco)).unwrap().digest(),
         r.plan.digest()
     );
     assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
@@ -520,10 +526,10 @@ fn a_changed_payload_or_stored_field_refuses_before_running_writes() {
     let r = Review::new(&RamDisk::new());
     r.approve_pair();
     *r.hooks.mid.lock().unwrap() = MidAttempt::PanicStale;
-    let refused = |plan| r.author.act(Run::approved(plan)).unwrap_err();
+    let refused = |plan| r.author.execute(plan, None).unwrap_err();
     let changed = r
         .author
-        .plan_action(ReleaseEco {
+        .plan(ReleaseEco {
             eco: r.eco,
             revision: 8,
         })
@@ -531,18 +537,18 @@ fn a_changed_payload_or_stored_field_refuses_before_running_writes() {
     assert_ne!(changed.digest(), r.plan.digest());
     assert_eq!(refused(&changed).kind(), RefusalKind::Approval);
     r.author
-        .act(Run::fresh(SetEcoRevision {
+        .act(SetEcoRevision {
             row: r.eco,
             value: 8,
-        }))
+        })
         .unwrap();
     assert_eq!(refused(&r.plan).kind(), RefusalKind::StalePlan);
-    let current = r.author.plan_action(input_for(r.eco)).unwrap();
+    let current = r.author.plan(input_for(r.eco)).unwrap();
     assert_ne!(current.digest(), r.plan.digest());
     assert_eq!(
         r.qa[2]
             .branches()
-            .approve(r.plan.proposal())
+            .approve(r.plan.proposal().unwrap())
             .map(|vote| vote.outcome())
             .unwrap_err()
             .kind(),
@@ -551,7 +557,7 @@ fn a_changed_payload_or_stored_field_refuses_before_running_writes() {
     let progress = r
         .author
         .branches()
-        .approval_readiness(current.proposal())
+        .approval_readiness(current.proposal().unwrap())
         .unwrap()
         .details()
         .approvals[0]

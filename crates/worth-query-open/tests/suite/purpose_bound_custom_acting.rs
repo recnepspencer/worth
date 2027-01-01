@@ -15,7 +15,7 @@ use worth_query_decl::{
     RebacPolicy, Rights, ScopeKey, WorthAbilities, WorthEntity,
 };
 use worth_query_host::{
-    action_intent, Acted, Draft, Error, Grant, GrantTarget, Home, Run, RunKey, Session, Side, MAIN,
+    Draft, Error, Grant, GrantTarget, Home, IdempotencyKey, Session, Side, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::{SignedMergePreparation, SignedMergeStatus};
@@ -155,14 +155,12 @@ fn grant_for_purpose(home: &Home<Vault>, label: &str, who: EntityId, ability: Ab
 
 fn seed_order(session: &Session<Vault>, price: i64) -> worth_query_decl::EntityRef<Order> {
     session
-        .act(Run::fresh(InsertOrder {
+        .act(InsertOrder {
             scope: None,
             price,
             approved: false,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
 }
 
 #[test]
@@ -182,19 +180,12 @@ fn purpose_bound_custom_grant_cannot_replay_keyed_action_or_enter_fresh_action()
     let session = home.session(who).unwrap();
     let order = seed_order(&session, 10);
 
-    let keyed = || RunKey::unbounded([5; 32]).with_request([6; 32]);
-    assert!(matches!(
-        session
-            .act(Run::fresh(ApproveOrder { order }).with_request_key(keyed()))
-            .unwrap(),
-        Acted::Executed(..)
-    ));
-    assert!(matches!(
-        session
-            .act(Run::fresh(ApproveOrder { order }).with_request_key(keyed()))
-            .unwrap(),
-        Acted::Replayed { .. }
-    ));
+    let keyed = || IdempotencyKey::unbounded([5; 32]);
+    session.act_keyed(keyed(), ApproveOrder { order }).unwrap();
+    let (_, receipt) = session
+        .observe_publication(|s| s.act_keyed(keyed(), ApproveOrder { order }))
+        .unwrap();
+    assert!(receipt.is_none());
 
     // Revoke unbound Approve and grant it only for PURPOSE.
     home.govern(|tx| tx.revoke(GrantTarget::Scope(FLOOR), unbound_id))
@@ -214,14 +205,14 @@ fn purpose_bound_custom_grant_cannot_replay_keyed_action_or_enter_fresh_action()
         )
         .unwrap());
 
-    let replayed = scoped.act(Run::fresh(ApproveOrder { order }).with_request_key(keyed()));
+    let replayed = scoped.act_keyed(keyed(), ApproveOrder { order });
     assert!(
         matches!(replayed, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "purpose-bound custom grant must not replay keyed receipt: {replayed:?}"
     );
 
     hooks.entered.store(false, Ordering::SeqCst);
-    let fresh = scoped.act(Run::fresh(ApproveOrder { order }));
+    let fresh = scoped.act(ApproveOrder { order });
     assert!(
         matches!(fresh, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "purpose-bound custom grant must not admit fresh action: {fresh:?}"
@@ -248,13 +239,17 @@ fn purpose_bound_custom_grant_cannot_pass_action_step_up() {
         .issue(
             &42,
             who,
-            action_intent::<CertifyOrder>(order.id()),
+            home.session(who)
+                .unwrap()
+                .plan(CertifyOrder { order })
+                .unwrap()
+                .intent(),
             [GrantTarget::Entity(order.id())],
         )
         .unwrap();
     let scoped = home.session(who).unwrap().with_purpose(Some(PURPOSE));
     hooks.entered.store(false, Ordering::SeqCst);
-    let refused = scoped.act(Run::fresh(CertifyOrder { order }).with_proof(&proof));
+    let refused = scoped.execute(&scoped.plan(CertifyOrder { order }).unwrap(), Some(&proof));
     assert!(
         matches!(
             refused,
@@ -276,11 +271,10 @@ fn purpose_bound_custom_grant_cannot_record_escalated_manual_conflict_choice() {
     let feature = session.branches().create("price-cut").unwrap();
     session.branches().switch(feature).unwrap();
     session
-        .act(Run::fresh(SetOrderPrice {
+        .act(SetOrderPrice {
             row: order,
             value: 6,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     session.branches().switch(MAIN).unwrap();
 
@@ -347,11 +341,10 @@ fn purpose_bound_custom_grant_cannot_read_signed_merge_published_status() {
     );
     pub_session.branches().switch(source).unwrap();
     pub_session
-        .act(Run::fresh(SetOrderPrice {
+        .act(SetOrderPrice {
             row: order,
             value: 12,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     pub_session.branches().switch(MAIN).unwrap();
 

@@ -150,16 +150,14 @@ fn a_draft_reads_its_own_writes_for_a_read_modify_write() {
     let home = home();
     let teller = member(&home, "teller", TELLER);
     let north = open_account(&teller, NORTH, open_hub(&teller), "north").account;
-    let seen = act_teller(
+    act_teller(
         &teller,
         [BankOp::ReadModifyWriteLabel {
             account: north,
             delta: 25,
         }],
     )
-    .unwrap()
-    .label_read;
-    assert_eq!(seen, Some(text("north (125)")));
+    .unwrap();
     assert_eq!(
         teller.pin().unwrap().view(north).unwrap().label,
         text("north (125)")
@@ -172,10 +170,7 @@ fn a_draft_refuses_a_field_its_writer_may_not_observe() {
     let teller = member(&home, "teller", TELLER);
     let north = open_account(&teller, NORTH, open_hub(&teller), "north").account;
     let writer = member(&home, "writer", &[Ability::Read, Ability::Write]);
-    let label = act_teller(&writer, [BankOp::ReadAccountLabel { account: north }])
-        .unwrap()
-        .label_read;
-    assert_eq!(label, Some(text("north")));
+    act_teller(&writer, [BankOp::ReadAccountLabel { account: north }]).unwrap();
     let tax_id = act_teller(&writer, [BankOp::ReadAccountTaxId { account: north }]);
     assert!(
         matches!(tax_id, Err(ref __e) if __e.code() == "HOST_WITHHELD"),

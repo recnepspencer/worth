@@ -90,8 +90,8 @@ fn a_deletion_only_gate_sees_the_former_link_and_only_surviving_hits() {
     .0;
     let who = principal(&home, "writer", EDITOR);
     let editor = home.session(who).unwrap();
-    let (seeded, _) = editor
-        .act(Run::fresh(Change::ops([
+    let seeded = editor
+        .act(Change::ops([
             RecordOp::InsertBook { label: 1 },
             entry_on_last_op(entry(1)),
             entry_on_last_op(entry(2)),
@@ -99,17 +99,10 @@ fn a_deletion_only_gate_sees_the_former_link_and_only_surviving_hits() {
                 from_idx: 0,
                 to_idx: 1,
             },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (book, leaf) = (seeded.books[0], seeded.entries[1]);
-    let delete = || {
-        editor
-            .act(Run::fresh(Change::ops([RecordOp::DeleteEntry {
-                entry: leaf,
-            }])))
-            .and_then(Acted::executed)
-    };
+    let delete = || editor.act(Change::ops([RecordOp::DeleteEntry { entry: leaf }]));
     assert_eq!(
         delete().err().unwrap().kind(),
         worth_query_host::RefusalKind::Gate
@@ -118,8 +111,7 @@ fn a_deletion_only_gate_sees_the_former_link_and_only_surviving_hits() {
     let mut replacement = entry(3);
     replacement.area = area(2);
     editor
-        .act(Run::fresh(Change::ops([entry_op(book, replacement)])))
-        .and_then(Acted::executed)
+        .act(Change::ops([entry_op(book, replacement)]))
         .unwrap();
     delete().unwrap();
     assert!(!editor.pin().unwrap().exists(leaf).unwrap());
@@ -134,30 +126,20 @@ fn a_mistyped_gate_probe_cannot_authorize_a_write() {
             .0;
     let who = principal(&home, "writer", EDITOR);
     let editor = home.session(who).unwrap();
-    let (seeded, _) = editor
-        .act(Run::fresh(Change::ops([
+    let seeded = editor
+        .act(Change::ops([
             RecordOp::InsertBook { label: 1 },
             entry_on_last_op(entry(3)),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let id = seeded.entries[0];
-    let refused = editor
-        .act(Run::fresh(Change::ops([RecordOp::SetEntryEnd {
-            entry: id,
-            end: 36,
-        }])))
-        .and_then(Acted::executed);
+    let refused = editor.act(Change::ops([RecordOp::SetEntryEnd { entry: id, end: 36 }]));
     assert_eq!(
         refused.err().unwrap().kind(),
         worth_query_host::RefusalKind::Gate
     );
     assert_eq!(editor.pin().unwrap().view(id).unwrap().end, 5);
     editor
-        .act(Run::fresh(Change::ops([RecordOp::SetEntryEnd {
-            entry: id,
-            end: 35,
-        }])))
-        .and_then(Acted::executed)
+        .act(Change::ops([RecordOp::SetEntryEnd { entry: id, end: 35 }]))
         .unwrap();
 }

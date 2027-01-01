@@ -11,7 +11,7 @@ use worth_query_decl::{
 };
 use worth_query_host::SnapshotRead;
 use worth_query_host::{
-    Acted, Confined, Demanded, Draft, Error, GrantTarget, Home, PinnedSnapshot, Run, Session,
+    Confined, Demanded, Draft, Error, GrantTarget, Home, PinnedSnapshot, Session,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::CausalBudget;
@@ -60,7 +60,7 @@ pub type Edit = EditLedger;
 pub fn edit_ledger(
     d: &mut Draft<'_, Ledger, Edit>,
     op: LedgerOp,
-) -> Result<Vec<EntityRef<Part>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Part>, 65536>, Error> {
     let mut out = Vec::new();
     match op {
         LedgerOp::InsertParts { count } => {
@@ -71,7 +71,7 @@ pub fn edit_ledger(
         LedgerOp::SetX { part, x } => d.set(part, Part::X, x)?,
         LedgerOp::SetY { part, y } => d.set(part, Part::Y, y)?,
     }
-    Ok(out)
+    Ok(worth_query_decl::BoundedVec::new(out)?)
 }
 
 worth_program! {
@@ -128,8 +128,8 @@ fn editor_home() -> (Home<Ledger>, Session<Ledger>) {
 }
 
 fn edit(session: &Session<Ledger>, op: LedgerOp) -> Vec<EntityRef<Part>> {
-    let acted = session.act(Run::fresh(Edit { op }));
-    acted.and_then(Acted::executed).unwrap().0
+    let acted = session.act(Edit { op });
+    acted.unwrap().into_iter().collect()
 }
 
 fn parts(session: &Session<Ledger>, count: i64) -> Vec<EntityRef<Part>> {

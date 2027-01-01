@@ -13,8 +13,8 @@ fn spatial_edits(workers: usize) -> Vec<(Vec<u64>, u64, u64)> {
     let home = open(&disk, workers, calls.clone());
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (out, _) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let out = s
+        .act(Edit::ops(vec![
             TimetableOp::InsertTrack {
                 scope: None,
                 calendar: 1,
@@ -27,8 +27,7 @@ fn spatial_edits(workers: usize) -> Vec<(Vec<u64>, u64, u64)> {
             },
             marker_on_op(0, 10, 0.1),
             marker_on_op(0, 20, 0.7),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (track, other, near, far) = (
         out.tracks[0],
@@ -55,26 +54,20 @@ fn spatial_edits(workers: usize) -> Vec<(Vec<u64>, u64, u64)> {
         steps.push((actual, a, b));
     };
     let add = |track, rank, x| {
-        s.act(Run::fresh(Edit::one(booking_op(track, rank, 0, 5, x))))
-            .and_then(Acted::executed)
+        s.act(Edit::one(booking_op(track, rank, 0, 5, x)))
             .unwrap()
-            .0
             .bookings[0]
     };
     let move_box = |id, x| {
-        s.act(Run::fresh(Edit::one(TimetableOp::SetBookingArea {
+        s.act(Edit::one(TimetableOp::SetBookingArea {
             booking: id,
             area: area(x),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap()
     };
     let remove = |id| {
-        s.act(Run::fresh(Edit::one(TimetableOp::DeleteBooking {
-            booking: id,
-        })))
-        .and_then(Acted::executed)
-        .unwrap()
+        s.act(Edit::one(TimetableOp::DeleteBooking { booking: id }))
+            .unwrap()
     };
     add(other, 2, 0.1);
     check(&[], 0, 0);
@@ -97,11 +90,10 @@ fn spatial_edits(workers: usize) -> Vec<(Vec<u64>, u64, u64)> {
     let late = add(track, 30, 0.1);
     check(&[], 0, 0);
     for (rank, expected, n) in [(4, vec![10], 1), (35, vec![10], 0)] {
-        s.act(Run::fresh(Edit::one(TimetableOp::SetBookingPosition {
+        s.act(Edit::one(TimetableOp::SetBookingPosition {
             booking: late,
             position: rank,
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
         check(&expected, n, 0);
     }
@@ -109,7 +101,7 @@ fn spatial_edits(workers: usize) -> Vec<(Vec<u64>, u64, u64)> {
     // that reader. The earlier version must never enter its private root.
     let moving = add(track, 7, 0.1);
     check(&[10], 1, 0);
-    s.act(Run::fresh(Edit::ops(vec![
+    s.act(Edit::ops(vec![
         TimetableOp::SetBookingPosition {
             booking: moving,
             position: 38,
@@ -118,15 +110,13 @@ fn spatial_edits(workers: usize) -> Vec<(Vec<u64>, u64, u64)> {
             booking: near,
             area: area(0.11),
         },
-    ])))
-    .and_then(Acted::executed)
+    ]))
     .unwrap();
     check(&[10], 0, 0);
-    s.act(Run::fresh(Edit::ops(vec![
+    s.act(Edit::ops(vec![
         booking_op(track, 5, 0, 1, 0.12),
         booking_op(track, 6, 1, 2, 0.13),
-    ])))
-    .and_then(Acted::executed)
+    ]))
     .unwrap();
     check(&[10], 2, 0);
     steps
@@ -143,8 +133,8 @@ fn adjacent_gaps_and_covering_intervals_share_one_wake_per_event() {
     let home = open_with_events(&RamDisk::new(), 8, Calls::default(), events.clone());
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (out, _) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let out = s
+        .act(Edit::ops(vec![
             TimetableOp::InsertTrack {
                 scope: None,
                 calendar: 1,
@@ -153,46 +143,36 @@ fn adjacent_gaps_and_covering_intervals_share_one_wake_per_event() {
             marker_on_op(0, 20, 0.1),
             booking_on_op(0, 12, 12, 15, 0.5),
             booking_on_op(0, 8, 8, 11, 0.5),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (track, left) = (out.tracks[0], out.bookings[2]);
     assert_eq!(take(&events), [10]);
-    let (out, _) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let out = s
+        .act(Edit::ops(vec![
             booking_op(track, 15, 14, 18, 0.5),
             booking_op(track, 1, 1, 3, 0.5),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let outside = out.bookings[1];
     assert!(take(&events).is_empty());
-    s.act(Run::fresh(Edit::one(TimetableOp::DeleteBooking {
-        booking: outside,
-    })))
-    .and_then(Acted::executed)
-    .unwrap();
+    s.act(Edit::one(TimetableOp::DeleteBooking { booking: outside }))
+        .unwrap();
     assert!(take(&events).is_empty());
-    s.act(Run::fresh(Edit::ops(vec![
+    s.act(Edit::ops(vec![
         booking_op(track, 5, 5, 11, 0.5),
         booking_op(track, 9, 9, 13, 0.5),
-    ])))
-    .and_then(Acted::executed)
+    ]))
     .unwrap();
     assert_eq!(take(&events), [10]);
     assert_eq!(answer(&s), [9, 12, 5, 8, 9]);
-    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
+    s.act(Edit::one(TimetableOp::SetBookingEnd {
         booking: left,
         end: 9,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     assert_eq!(take(&events), [10]);
     assert_eq!(answer(&s), [9, 12, 5, 9]);
-    s.act(Run::fresh(Edit::one(TimetableOp::DeleteBooking {
-        booking: left,
-    })))
-    .and_then(Acted::executed)
-    .unwrap();
+    s.act(Edit::one(TimetableOp::DeleteBooking { booking: left }))
+        .unwrap();
     assert!(take(&events).is_empty());
 }

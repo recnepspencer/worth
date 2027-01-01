@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::{Ability, BoundedVec, EntityId, EntityRef};
-use worth_query_host::{Acted, BranchId, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{BranchId, GrantTarget, Home, Session, MAIN};
 use worth_query_open::RamDisk;
 
 use super::super::governed_home::{
@@ -186,12 +186,11 @@ impl Twin {
                 let branch = if feature { self.feature } else { MAIN };
                 let hidden = if hiding { hidden } else { 0 };
                 let session = self.on(branch);
-                let ((item, sealed), _) = session
-                    .act(Run::fresh(SeedDisclosureTwin {
+                let (item, sealed) = session
+                    .act_ephemeral(SeedDisclosureTwin {
                         amount,
                         hidden: hidden as u32,
-                    }))
-                    .and_then(Acted::executed)
+                    })
                     .expect("the step lands");
                 self.public.push((item, branch));
                 self.sealed
@@ -215,8 +214,8 @@ impl Twin {
                     .find(|(row, _)| Some(*row) == refiled)
                     .map(|(_, folder)| *folder);
                 let session = self.on(branch);
-                let (moved, _) = session
-                    .act(Run::fresh(EditDisclosureTwin {
+                let moved = session
+                    .act(EditDisclosureTwin {
                         item,
                         amount,
                         hiding,
@@ -224,8 +223,7 @@ impl Twin {
                         sealed: BoundedVec::new(sealed).expect("at most 3 sealed"),
                         refiled,
                         left,
-                    }))
-                    .and_then(Acted::executed)
+                    })
                     .expect("the step lands");
                 if let Some((row, folder)) = moved {
                     self.filed.retain(|(filed, _)| *filed != row);

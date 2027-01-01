@@ -9,7 +9,7 @@ use std::sync::{
 };
 use world::*;
 use worth_query_decl::{Ability, Rights, ScopeKey, Timestamp};
-use worth_query_host::{Acted, Grant, GrantTarget, HomeId, Run, MAIN};
+use worth_query_host::{Grant, GrantTarget, HomeId, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, StoragePolicy};
 
 #[test]
@@ -56,18 +56,15 @@ fn one_withdrawal_among_a_hundred_thousand_postings() {
         .unwrap();
     }
     let s = home.session(who).unwrap();
-    let ((book, receipt, issue), _) = s
-        .act(Run::fresh(SeedBook { two_receipts: true }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let (book, receipt, issue) = s.act(SeedBook { two_receipts: true }).unwrap();
     let mut baseline = None;
     for batch in 0..100 {
-        s.act(Run::fresh(AddIssue {
+        s.act(AddIssue {
             book,
             number: 2,
             count: if batch == 0 { 999 } else { 1000 },
             bound: true,
-        }))
+        })
         .unwrap();
         if batch != 9 && batch != 99 {
             continue;
@@ -75,10 +72,10 @@ fn one_withdrawal_among_a_hundred_thousand_postings() {
         let head = s.pin().unwrap().commit();
         let before = calls.load(Ordering::SeqCst);
         let (result, alloc) = allocations_during(|| {
-            s.act(Run::fresh(SetReceiptActive {
+            s.act(SetReceiptActive {
                 receipt,
                 active: false,
-            }))
+            })
         });
         let err = result.unwrap_err();
         assert_eq!(err.code(), "REL_BROKEN_REFERENCE");

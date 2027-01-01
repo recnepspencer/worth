@@ -5,7 +5,7 @@
 //! proves, and never the withheld entry.
 
 use worth_query_decl::{Ability, EntityId, Rights};
-use worth_query_host::{Acted, ChangeKind, Grant, GrantTarget, Run, SnapshotRead};
+use worth_query_host::{ChangeKind, Grant, GrantTarget, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::ClassOwner;
 use worth_query_ops::OpsReadExt;
@@ -42,10 +42,7 @@ fn a_deleted_lot_whose_entry_inherited_a_denial_names_no_owner() {
             .unwrap()
             .0;
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let ((owner, supplier, lot), _) = editor
-        .act(Run::fresh(SeedOwnerLot {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    let (owner, supplier, lot) = editor.act(SeedOwnerLot {}).unwrap();
     let reader = principal(&home, "viewer", VIEWER);
     home.govern(|tx| {
         tx.grant(&Grant::deny(
@@ -64,12 +61,11 @@ fn a_deleted_lot_whose_entry_inherited_a_denial_names_no_owner() {
     );
 
     editor
-        .act(Run::fresh(DeleteLotAndLink {
+        .act(DeleteLotAndLink {
             lot,
             owner,
             supplier,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let after = reader.pin().unwrap();
     assert!(

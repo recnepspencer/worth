@@ -6,7 +6,7 @@
 use super::*;
 use crate::suite::fixture::VIEWER;
 use worth_query_decl::Rights;
-use worth_query_host::{Acted, Grant, GrantTarget, Run, MAIN};
+use worth_query_host::{Grant, GrantTarget, MAIN};
 
 /// Frame 0 holds members 0 and 1, frame 1 members 2 to 4. Member 0 raises
 /// peg `p`, whose name member 1's layout resolves.
@@ -68,11 +68,10 @@ fn previewed(hidden_edit: bool) -> String {
     branches.switch(MAIN).unwrap();
     // Main moves on too, so the merge settles what it lands.
     rig.s
-        .act(Run::fresh(SeedRig {
+        .act(SeedRig {
             frame_count: 1,
             specs: worth_query_decl::BoundedVec::new(Vec::new()).unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let deny = Grant::deny(
         worth_query_host::grant_named(b"other frame"),

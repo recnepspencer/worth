@@ -71,7 +71,7 @@ In WORTH, moving a row is one primitive, `draft.reparent(row, new_parent)`:
 ```rust
 use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, Counter};
 use worth_query_decl::{EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthQuery};
-use worth_query_host::{Disclosed, Error, Pace, Run, Session, SnapshotRead};
+use worth_query_host::{Disclosed, Error, Pace, Session, SnapshotRead};
 
 #[derive(WorthEntity)]
 #[worth(name = "pm.project")]
@@ -110,8 +110,7 @@ worth_program! {
 fn move_task(s: &Session<Planner>, task: EntityRef<Task>, to: EntityRef<Project>) -> Result<(), Error> {
     // An installed action is authorized on its declared subject and both
     // parents, checked against every invariant, committed through the one fence.
-    s.act(Run::fresh(MoveTaskAction { task, to }))?
-        .executed()?;
+    s.act(MoveTaskAction { task, to })?;
 
     // The one read door: a pinned, disclosed snapshot.
     let pin = s.pin()?;
@@ -161,7 +160,7 @@ both write the application and operate inside it.
   fence and carries a structured `CommitMeta` record (actor, time, summary).
   Sessions read this history, disclosed, through `commit_log` and
   `commit_info`. Derived values can explain themselves with `why_changed`
-  (in `worth-signal` and the relational history view). Keyed runs (`Run::with_request_key` with a `RunKey`) commit at most once and replay
+  (in `worth-signal` and the relational history view). Keyed runs (`act_keyed` with an `IdempotencyKey`) commit at most once and replay
   their receipt on retry. A twin-world certification kit (`certify` in
   `courts/dst-court`) checks mechanically that nothing a reader may not see
   changes what that reader observes.

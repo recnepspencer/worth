@@ -195,12 +195,12 @@ fn a_hidden_refile_preserves_every_pending_visible_head() {
     use super::super::fixture::{Drive, DriveEdit, DriveOp, DriveOps};
     use super::super::posture_isolation::{drive, refile};
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use worth_query_host::{Acted, Run, Session};
+    use worth_query_host::Session;
 
     let world = |move_hidden: bool| {
         let (home, editor, reader, (_, second, visible)) = drive();
-        let (seeded, _) = editor
-            .act(Run::fresh(DriveEdit {
+        let seeded = editor
+            .act(DriveEdit {
                 batch: DriveOps {
                     ops: vec![
                         DriveOp::InsertFolder {
@@ -214,17 +214,12 @@ fn a_hidden_refile_preserves_every_pending_visible_head() {
                         },
                     ],
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         let (third, hidden) = (seeded.folders[0], seeded.docs[0]);
         let write = move |session: &Session<Drive>, size| {
             session
-                .act(Run::fresh(crate::suite::fixture::SetDocSize {
-                    doc: visible,
-                    size,
-                }))
-                .and_then(Acted::executed)
+                .act(crate::suite::fixture::SetDocSize { doc: visible, size })
                 .unwrap();
         };
         let nested = home.session(editor.principal()).unwrap();

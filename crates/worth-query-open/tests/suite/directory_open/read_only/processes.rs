@@ -9,8 +9,8 @@ use worth_query_decl::EntityRef;
 use worth_query_host::PinnedSnapshot;
 
 use super::{
-    create, fs, in_directory, open, reader, Acted, Doc, Docs, Drive, DriveEdit, EntityId,
-    ExistingOnly, Home, Path, Run, HOME,
+    create, fs, in_directory, open, reader, Doc, Docs, Drive, DriveEdit, EntityId, ExistingOnly,
+    Home, Path, HOME,
 };
 
 const ROLE: &str = "WORTH_SHARED_DRIVE_ROLE";
@@ -85,10 +85,9 @@ fn as_writer(path: &Path, commit: bool) -> bool {
             })
             .collect();
         session
-            .act(Run::fresh(DriveEdit {
+            .act(DriveEdit {
                 batch: crate::suite::fixture::DriveOps { ops },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
     }
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
@@ -130,7 +129,7 @@ fn commands_sharing_a_drive_each_read_one_whole_revision() {
         let (home, owner) = create(path);
         home.session(owner)
             .unwrap()
-            .act(Run::fresh(DriveEdit {
+            .act(DriveEdit {
                 batch: crate::suite::fixture::DriveOps {
                     ops: (0..DOCS)
                         .map(|_| crate::suite::fixture::DriveOp::InsertDoc {
@@ -139,8 +138,7 @@ fn commands_sharing_a_drive_each_read_one_whole_revision() {
                         })
                         .collect(),
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         home.close().unwrap();
         // The writer lease lives as long as the home, not until its close.

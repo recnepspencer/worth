@@ -6,15 +6,13 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use worth_query_decl::lowering::{Action, Latest, WorthAction};
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, Hop, PathRule,
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthBinaryValue, WorthEntity,
     WorthQuery,
 };
 use worth_query_host::{
-    Acted, BranchId, Draft, Error, Grant, GrantTarget, Home, InstalledAction, LeaseGrant, Run,
-    Session, MAIN,
+    BranchId, Draft, Error, Grant, GrantTarget, Home, LeaseGrant, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::OpsDraftAdvancedExt;
@@ -182,8 +180,28 @@ pub struct OrgResult {
     pub leases: Vec<LeaseGrant>,
 }
 
+#[worth_query_host::action(name="org.place_before",writes(Employee),with=OrgHooks)]
+pub fn place_before(
+    d: &mut Draft<'_, Org, PlaceBefore>,
+    hooks: &OrgHooks,
+    who_bytes: [u8; 16],
+    within_micros: u64,
+) -> Result<EntityRef<Employee>, Error> {
+    let now = d.now()?;
+    d.require(worth_query_host::Precondition::Before(
+        now.checked_add_elapsed(Duration::from_micros(within_micros))?,
+    ))?;
+    if let Some((clock, stall)) = hooks.clock_advance.lock().unwrap().clone() {
+        clock.advance(stall)?;
+    }
+    d.in_scope(org_scope(None)).place_principal(
+        EntityId::from_le_bytes(who_bytes),
+        Employee { name: text("w") },
+    )
+}
+
 pub type Organize = OrganizeAct;
-#[worth_query_host::action(
+#[worth_query_host::action(ephemeral,
     name = "org.organize",
     writes(Employee, Team, Expense, Manages, SubmittedBy),
     with = OrgHooks
@@ -363,7 +381,7 @@ worth_program! {
     pub struct Org;
     name: "org.chart",
     resources: [OrgHooks],
-    declare: [Employee, Team, Expense, OrgAbility, Organize, ApproveExpense, Expenses, Manages, SubmittedBy],
+    declare: [Employee, Team, Expense, OrgAbility, Organize, PlaceBefore, ApproveExpense, Expenses, Manages, SubmittedBy],
     authorization: managers_approve(),
 }
 
@@ -425,15 +443,8 @@ pub fn owner_grant(
 }
 
 /// Runs a declared action on `Org`.
-pub fn organize<A>(session: &Session<Org>, input: A) -> Result<A::Output, Error>
-where
-    Org: worth_query_decl::lowering::Declares<Action, A>,
-    A: InstalledAction<Org, Refusal = Error> + WorthAction<Basis = Latest>,
-{
-    session
-        .act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(value, _)| value)
+pub fn organize(session: &Session<Org>, input: Organize) -> Result<OrgResult, Error> {
+    session.act_ephemeral(input)
 }
 
 /// An HR session writing `STAFF`, with Ada and Bob registered and placed
@@ -527,10 +538,10 @@ impl Chart {
     /// Approves the expense as `session`, on its branch.
     pub fn approve(&self, session: &Session<Org>) -> Result<(), Error> {
         session
-            .act(Run::fresh(ApproveExpense {
+            .act(ApproveExpense {
                 expense: self.expense,
-            }))
-            .and_then(Acted::executed)
+            })
+            .map_err(worth_query_host::Error::from)
             .map(drop)
     }
 }

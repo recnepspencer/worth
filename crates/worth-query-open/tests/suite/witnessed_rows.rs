@@ -26,8 +26,8 @@ use worth_query_decl::{
     WorthSettledRow,
 };
 use worth_query_host::{
-    Acted, BranchId, Draft, Error, Frame, GrantTarget, Home, InstalledAction, Pace, PinnedSnapshot,
-    Run, Session, SnapshotRead, MAIN,
+    BranchId, Draft, Error, Frame, GrantTarget, Home, InstalledAction, Pace, PinnedSnapshot,
+    Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::{DisclosureFingerprint, LiveSettled, OpsDraftAdvancedExt, SettledPage};
@@ -209,11 +209,12 @@ pub enum YardOp {
     } = 21,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.yard_out",version=1,life=owner)]
 pub struct YardOut {
-    pub parts: Vec<EntityRef<Part>>,
-    pub triples: Vec<Parts>,
-    pub chunks: Vec<EntityRef<Chunk>>,
+    pub parts: worth_query_decl::BoundedVec<EntityRef<Part>, 4096>,
+    pub triples: worth_query_decl::BoundedVec<Parts, 4096>,
+    pub chunks: worth_query_decl::BoundedVec<EntityRef<Chunk>, 4096>,
 }
 
 fn apply_yard_ops<A>(d: &mut Draft<'_, Yard, A>, ops: Vec<YardOp>) -> Result<YardOut, Error>
@@ -233,11 +234,11 @@ where
         match op {
             YardOp::SeedParts => {
                 for s in OWNERS {
-                    out.parts.push(d.in_scope(s).insert(Part {
+                    out.parts.try_push(d.in_scope(s).insert(Part {
                         gap: 7,
                         spot: None,
                         against: None,
-                    })?);
+                    })?)?;
                 }
             }
             YardOp::InsertPart {
@@ -247,7 +248,7 @@ where
                 against,
             } => {
                 out.parts
-                    .push(d.in_scope(scope(s)).insert(Part { gap, spot, against })?);
+                    .try_push(d.in_scope(scope(s)).insert(Part { gap, spot, against })?)?;
             }
             YardOp::InsertPartKeyed {
                 scope: s,
@@ -256,18 +257,18 @@ where
                 spot,
                 against,
             } => {
-                out.parts.push(
+                out.parts.try_push(
                     d.in_scope(scope(s))
                         .insert_keyed(&TextKey(key), Part { gap, spot, against })?,
-                );
+                )?;
             }
             YardOp::InsertPartsRange { scope: s, count } => {
                 for gap in 0..count {
-                    out.parts.push(d.in_scope(scope(s)).insert(Part {
+                    out.parts.try_push(d.in_scope(scope(s)).insert(Part {
                         gap,
                         spot: None,
                         against: None,
-                    })?);
+                    })?)?;
                 }
             }
             YardOp::InsertHiddenClashes { scope: s, count } => {
@@ -290,7 +291,7 @@ where
                     d.set(a, Part::SPOT, Some(a))?;
                     d.set(b, Part::SPOT, Some(a))?;
                     d.set(c, Part::AGAINST, Some(a.min(b)))?;
-                    out.triples.push([a, b, c]);
+                    out.triples.try_push([a, b, c])?;
                 }
             }
             YardOp::InsertKeyedAndMove {
@@ -307,7 +308,7 @@ where
                     },
                 )?;
                 d.move_scope(hidden, scope(move_to))?;
-                out.parts.push(hidden);
+                out.parts.try_push(hidden)?;
             }
             YardOp::SeedKeyedClash { second, third } => {
                 d.set(second, Part::SPOT, Some(second))?;
@@ -320,7 +321,7 @@ where
                     },
                 )?;
                 d.set(third, Part::AGAINST, Some(first.min(second)))?;
-                out.parts.push(first);
+                out.parts.try_push(first)?;
             }
             YardOp::ReplaceAndMeet {
                 first,
@@ -337,7 +338,7 @@ where
                 d.set(first, Part::SPOT, Some(first))?;
                 d.set(replacement, Part::SPOT, Some(first))?;
                 d.set(right, Part::AGAINST, Some(first.min(replacement)))?;
-                out.parts.push(replacement);
+                out.parts.try_push(replacement)?;
             }
             YardOp::SetGap { part, gap } => d.set(part, Part::GAP, gap)?,
             YardOp::SetSpot { part, spot } => d.set(part, Part::SPOT, spot)?,
@@ -356,11 +357,11 @@ where
             YardOp::DeletePart { part } => d.delete(part)?,
             YardOp::InsertWitnessedChunksRange { count, witness } => {
                 for gap in 0..count {
-                    out.chunks.push(d.insert_witnessed(
+                    out.chunks.try_push(d.insert_witnessed(
                         &gap.to_le_bytes(),
                         Chunk { gap, data: None },
                         &[witness],
-                    )?);
+                    )?)?;
                 }
             }
             YardOp::InsertWitnessedChunk {
@@ -368,11 +369,11 @@ where
                 gap,
                 witnesses,
             } => {
-                out.chunks.push(d.insert_witnessed(
+                out.chunks.try_push(d.insert_witnessed(
                     key.as_bytes(),
                     Chunk { gap, data: None },
                     &witnesses,
-                )?);
+                )?)?;
             }
             YardOp::SetChunkGap { chunk, gap } => d.set(chunk, Chunk::GAP, gap)?,
             YardOp::DeleteChunk { chunk } => d.delete(chunk)?,
@@ -390,10 +391,10 @@ where
                 )
                 .unwrap();
                 d.attach_blob(row, Chunk::DATA, ticket)?;
-                out.chunks.push(row);
+                out.chunks.try_push(row)?;
             }
             YardOp::InsertUnwitnessedChunk { gap } => {
-                out.chunks.push(d.insert(Chunk { gap, data: None })?);
+                out.chunks.try_push(d.insert(Chunk { gap, data: None })?)?;
             }
         }
     }
@@ -407,14 +408,14 @@ pub struct Edit {
 }
 
 impl InstalledAction<Yard> for Edit {
-    type Output = YardOut;
+    type Made = YardOut;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, Yard, Self>,
         input: Self,
         _resources: &(),
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         apply_yard_ops(d, input.ops.as_slice().to_vec())
     }
 }
@@ -427,14 +428,14 @@ pub struct EditAs {
 }
 
 impl InstalledAction<Yard> for EditAs {
-    type Output = YardOut;
+    type Made = YardOut;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, Yard, Self>,
         input: Self,
         _resources: &(),
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         apply_yard_ops(d, input.ops.as_slice().to_vec())
     }
 }
@@ -545,12 +546,10 @@ fn world(twin: bool, readable: &[ScopeKey]) -> World {
 
 fn edit_ops(session: &Session<Yard>, ops: Vec<YardOp>) -> YardOut {
     session
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
 }
 
 fn meet_op([first, second, third]: Parts) -> YardOp {
@@ -664,14 +663,14 @@ pub struct Sign {
 }
 
 impl InstalledAction<Yard> for Sign {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, Yard, Self>,
         input: Self,
         _resources: &(),
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         apply_yard_ops(d, input.ops.as_slice().to_vec()).map(drop)
     }
 }

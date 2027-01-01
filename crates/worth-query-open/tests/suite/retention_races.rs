@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::thread;
 
-use worth_query_host::{Acted, BranchId, Error, HistoryStep, Home, Run, Session};
+use worth_query_host::{BranchId, Error, HistoryStep, Home, Session};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::bookmark_races::race_clock;
@@ -14,13 +14,12 @@ use super::fixture::{config, config_at, open_on, principal, Cad, EDITOR};
 
 fn edit(session: &Session<Cad>, name: &str) {
     session
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text(name),
             x: 0,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 

@@ -17,7 +17,7 @@ pub struct Task {
 #[worth(name="schedule.task_windows", on=Task, interval(start,end))]
 pub struct TaskWindows;
 
-#[worth_query_host::action(name = "schedule.plan", writes(Track, Booking, Task))]
+#[worth_query_host::action(ephemeral, name = "schedule.plan", writes(Track, Booking, Task))]
 pub fn plan(
     d: &mut worth_query_host::Draft<'_, Calendar, Plan>,
 ) -> Result<([EntityRef<Booking>; 3], EntityRef<Task>), Error> {
@@ -103,7 +103,7 @@ fn an_authored_interval_settles_before_counting_earlier_tasks_and_their_outputs(
             .0;
     let who = principal(&home, "planner", EDITOR);
     let s = home.session(who)?;
-    let ((bookings, outside), _) = s.act(Run::fresh(Plan {}))?.executed()?;
+    let (bookings, outside) = s.act_ephemeral(Plan {})?;
     let counts = || {
         let pin = s.pin().unwrap();
         bookings.map(|id| {
@@ -114,11 +114,10 @@ fn an_authored_interval_settles_before_counting_earlier_tasks_and_their_outputs(
         })
     };
     assert_eq!(counts(), [0, 1, 3].map(|n| (Some(n), Some(n))));
-    s.act(Run::fresh(SetTaskStart {
+    s.act(SetTaskStart {
         row: outside,
         value: 1,
-    }))?
-    .executed()?;
+    })?;
     assert_eq!(counts(), [0, 2, 4].map(|n| (Some(n), Some(n))));
     Ok(())
 }

@@ -116,22 +116,17 @@ fn reopen(disk: &RamDisk, workers: usize, calls: &Calls) -> Home<Allotment> {
 }
 
 fn add_track(s: &Session<Allotment>, support: u64) -> EntityRef<Track> {
-    s.act(Run::fresh(Edit::one(TimetableOp::InsertTrack {
+    s.act(Edit::one(TimetableOp::InsertTrack {
         scope: None,
         calendar: 1,
         support,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap()
-    .0
     .tracks[0]
 }
 
 fn edit_ops(s: &Session<Allotment>, ops: Vec<TimetableOp>) -> TimetableOut {
-    s.act(Run::fresh(Edit::ops(ops)))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    s.act(Edit::ops(ops)).unwrap()
 }
 
 fn answer(s: &Session<Allotment>, id: EntityRef<Booking>) -> Vec<u64> {

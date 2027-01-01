@@ -7,8 +7,8 @@ use worth_query_host::SnapshotRead;
 use worth_jobs::{
     admit_direct, AdmissionMode, AppendWebhook, ExternalCursor, ExternalVersion, GrantSpec,
     JobAuthority, JobDispatch, JobDispatcher, JobOptions, JobRun, OutOfOrderPolicy,
-    PluginAdmission, PluginManifestSpec, PluginRecord, WebhookAdmitOutput, WebhookDelivery,
-    WebhookInbox, WebhookReply, WebhookRouteSpec, WorthJob, WorthWebhook,
+    PluginAdmission, PluginManifestSpec, PluginRecord, WebhookDelivery, WebhookInbox, WebhookReply,
+    WebhookRouteSpec, WorthJob, WorthWebhook,
 };
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, EntityRef, EvidenceRef, PurposeId,
@@ -163,7 +163,7 @@ pub fn write_mirror(
 pub fn status(
     d: &mut Draft<'_, Shop, Status>,
     delivery: WebhookDelivery,
-) -> Result<WebhookAdmitOutput, worth_jobs::Error> {
+) -> Result<worth_jobs::InboxKey, worth_jobs::Error> {
     admit_direct::<Events>(d, delivery)
 }
 

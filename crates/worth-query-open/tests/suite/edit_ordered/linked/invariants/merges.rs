@@ -26,10 +26,7 @@ fn diverge(editor: &Session<Checked>, scope: Option<ScopeKey>, retire_root: bool
             to_idx: 2,
         });
     }
-    let (seeded, _) = editor
-        .act(Run::fresh(Change::ops(ops)))
-        .and_then(Acted::executed)
-        .unwrap();
+    let seeded = editor.act(Change::ops(ops)).unwrap();
     let (book, marker) = (seeded.books[0], seeded.entries[0]);
     let linked = if scope.is_some() {
         Some((seeded.entries[1], seeded.entries[2], seeded.entries[3]))
@@ -50,10 +47,7 @@ fn diverge(editor: &Session<Checked>, scope: Option<ScopeKey>, retire_root: bool
         entry: marker,
         end: 40,
     });
-    editor
-        .act(Run::fresh(Change::ops(fork_ops)))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(Change::ops(fork_ops)).unwrap();
     branches.switch(MAIN).unwrap();
     let mut main_ops = Vec::new();
     if let Some((_, _, backup)) = linked {
@@ -63,10 +57,7 @@ fn diverge(editor: &Session<Checked>, scope: Option<ScopeKey>, retire_root: bool
         });
     }
     main_ops.push(RecordOp::SetBookLabel { book, label: 3 });
-    editor
-        .act(Run::fresh(Change::ops(main_ops)))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(Change::ops(main_ops)).unwrap();
     fork
 }
 

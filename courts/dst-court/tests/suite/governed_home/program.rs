@@ -157,7 +157,7 @@ pub fn insert_item(
     d.in_scope(scope_of(scope)).insert(Item { amount, cost })
 }
 
-#[worth_query_host::action(name = "gov.insert_cost_items", writes(Item))]
+#[worth_query_host::action(ephemeral, name = "gov.insert_cost_items", writes(Item))]
 pub fn insert_cost_items(
     d: &mut Draft<'_, Gov, InsertCostItems>,
     costs: BoundedVec<i64, 16>,
@@ -260,7 +260,7 @@ pub fn exceed_debit_ceiling(
         .insert_owned(account, Debit { slot: 1, amount: 1 })
 }
 
-#[worth_query_host::action(name = "gov.seed_chain", writes(Chain))]
+#[worth_query_host::action(ephemeral, name = "gov.seed_chain", writes(Chain))]
 pub fn seed_chain(
     d: &mut Draft<'_, Gov, SeedChain>,
 ) -> Result<(EntityRef<Chain>, EntityName, EntityName), Error> {
@@ -307,7 +307,7 @@ pub fn merge_hidden_chain(
     Ok(())
 }
 
-#[worth_query_host::action(name = "gov.seed_linked_items", writes(Item, Linked))]
+#[worth_query_host::action(ephemeral, name = "gov.seed_linked_items", writes(Item, Linked))]
 pub fn seed_linked_items(
     d: &mut Draft<'_, Gov, SeedLinkedItems>,
     hidden: i64,
@@ -325,7 +325,7 @@ pub fn seed_linked_items(
     Ok(visible)
 }
 
-#[worth_query_host::action(name = "gov.seed_disclosure_twin", writes(Item))]
+#[worth_query_host::action(ephemeral, name = "gov.seed_disclosure_twin", writes(Item))]
 pub fn seed_disclosure_twin(
     d: &mut Draft<'_, Gov, SeedDisclosureTwin>,
     amount: i64,
@@ -406,7 +406,7 @@ pub fn edit_hidden_conflict(
     Ok(())
 }
 
-#[worth_query_host::action(name = "gov.seed_landing", writes(Item, Account))]
+#[worth_query_host::action(ephemeral, name = "gov.seed_landing", writes(Item, Account))]
 pub fn seed_landing(
     d: &mut Draft<'_, Gov, SeedLanding>,
     hiding: bool,

@@ -15,7 +15,7 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
     WorthEntity, WorthQuery,
 };
-use worth_query_host::{Acted, Draft, Error, Frame, GrantTarget, Pace, Run, Session, SnapshotRead};
+use worth_query_host::{Draft, Error, Frame, GrantTarget, Pace, Session, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{
@@ -112,18 +112,11 @@ type Placed = (EntityRef<Marker>, EntityRef<Pin>, EntityRef<Seal>);
 
 /// Places a marker with no field set, a pin and a seal in `scope`.
 fn place(editor: &Session<Beacons>, scope: ScopeKey) -> Placed {
-    editor
-        .act(Run::fresh(PlaceAll { scope }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    editor.act(PlaceAll { scope }).unwrap()
 }
 
 fn remove(editor: &Session<Beacons>, (marker, pin, seal): Placed) {
-    editor
-        .act(Run::fresh(RemoveAll { marker, pin, seal }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(RemoveAll { marker, pin, seal }).unwrap();
 }
 
 fn counter() -> (Arc<AtomicUsize>, impl Fn() + Send + Sync + 'static) {
@@ -234,7 +227,7 @@ fn watched_past(switches: bool, nth: u64) -> (Option<bool>, [bool; 2]) {
         watcher.branches().switch(side).unwrap();
     } else {
         editor
-            .act(Run::fresh(crate::suite::fixture::EditCad {
+            .act(crate::suite::fixture::EditCad {
                 batch: crate::suite::fixture::CadOps {
                     ops: vec![crate::suite::fixture::CadOp::PutUnit {
                         code: text("mm"),
@@ -242,8 +235,7 @@ fn watched_past(switches: bool, nth: u64) -> (Option<bool>, [bool; 2]) {
                         supplier: None,
                     }],
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
     }
     let (first, reached) = clock.refusing(nth, || watch.changed());

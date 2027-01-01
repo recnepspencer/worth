@@ -1,6 +1,5 @@
 use super::*;
 use worth_query_host::SnapshotRead;
-use worth_query_ops::OpsCommittedExt;
 
 mod descendants;
 mod disclosure;
@@ -81,11 +80,12 @@ pub enum TaskOp {
     } = 15,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.task_out",version=1,life=owner)]
 pub struct TaskOut {
-    pub tracks: Vec<EntityRef<Track>>,
-    pub bookings: Vec<EntityRef<Booking>>,
-    pub tasks: Vec<EntityRef<Task>>,
+    pub tracks: worth_query_decl::BoundedVec<EntityRef<Track>, 4096>,
+    pub bookings: worth_query_decl::BoundedVec<EntityRef<Booking>, 4096>,
+    pub tasks: worth_query_decl::BoundedVec<EntityRef<Task>, 4096>,
 }
 
 #[derive(WorthAction)]
@@ -109,14 +109,14 @@ where
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Booking>
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Task>,
 {
-    type Output = TaskOut;
+    type Made = TaskOut;
     type Refusal = Error;
 
     fn apply(
         d: &mut worth_query_host::Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = TaskOut::default();
         for op in input.ops.as_slice().iter().cloned() {
             match op {
@@ -124,30 +124,33 @@ where
                     d.in_scope(scope);
                 }
                 TaskOp::InsertTrack { calendar, support } => {
-                    out.tracks.push(d.insert(Track { calendar, support })?);
+                    out.tracks
+                        .try_push(d.insert(Track { calendar, support })?)?;
                 }
                 TaskOp::InsertMarker { track, position } => {
-                    out.bookings.push(d.insert(marker(track, position, 0.1))?);
+                    out.bookings
+                        .try_push(d.insert(marker(track, position, 0.1))?)?;
                 }
                 TaskOp::InsertMarkerOnLastTrack { position } => {
                     let track = *out.tracks.last().unwrap();
-                    out.bookings.push(d.insert(marker(track, position, 0.1))?);
+                    out.bookings
+                        .try_push(d.insert(marker(track, position, 0.1))?)?;
                 }
                 TaskOp::InsertTask {
                     track,
                     booking,
                     value,
                 } => {
-                    out.tasks.push(d.insert(task(track, booking, value))?);
+                    out.tasks.try_push(d.insert(task(track, booking, value))?)?;
                 }
                 TaskOp::InsertTaskOnLast { value } => {
                     let track = *out.tracks.last().unwrap();
                     let booking = *out.bookings.last().unwrap();
-                    out.tasks.push(d.insert(task(track, booking, value))?);
+                    out.tasks.try_push(d.insert(task(track, booking, value))?)?;
                 }
                 TaskOp::InsertTaskOnTrackLastBooking { track, value } => {
                     let booking = *out.bookings.last().unwrap();
-                    out.tasks.push(d.insert(task(track, booking, value))?);
+                    out.tasks.try_push(d.insert(task(track, booking, value))?)?;
                 }
                 TaskOp::InsertTaskRangeOnLast { start, end, keyed } => {
                     let track = *out.tracks.last().unwrap();
@@ -157,13 +160,13 @@ where
                             let key = crate::suite::fixture::TextKey(crate::suite::fixture::text(
                                 &format!("{value}"),
                             ));
-                            out.tasks.push(d.insert_child(
+                            out.tasks.try_push(d.insert_child(
                                 track,
                                 &key,
                                 task(track, booking, value),
-                            )?);
+                            )?)?;
                         } else {
-                            out.tasks.push(d.insert(task(track, booking, value))?);
+                            out.tasks.try_push(d.insert(task(track, booking, value))?)?;
                         }
                     }
                 }
@@ -172,8 +175,11 @@ where
                     let booking = *out.bookings.last().unwrap();
                     let key =
                         crate::suite::fixture::TextKey(crate::suite::fixture::text(key.as_str()));
-                    out.tasks
-                        .push(d.insert_child(track, &key, task(track, booking, value))?);
+                    out.tasks.try_push(d.insert_child(
+                        track,
+                        &key,
+                        task(track, booking, value),
+                    )?)?;
                 }
                 TaskOp::SetTaskValue { task, value } => d.set(task, Task::VALUE, value)?,
                 TaskOp::SetTaskBooking { task, booking } => d.set(task, Task::BOOKING, booking)?,
@@ -223,11 +229,11 @@ pub fn move_and_compete(
                 .spawn(move || {
                     let other = home.session(who)?;
                     other
-                        .act(Run::fresh(Change::ops([TaskOp::SetBookingPosition {
+                        .act(Change::ops([TaskOp::SetBookingPosition {
                             booking: parent,
                             position,
-                        }])))?
-                        .executed()
+                        }]))
+                        .map_err(worth_query_host::Error::from)
                 })
                 .join()
                 .unwrap()
@@ -307,46 +313,41 @@ fn single_edit(n: u64) -> Result<(), Error> {
     let home = open_tasks(&disk, runs.clone());
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who)?;
-    let (seeded, _) = s
-        .act(Run::fresh(Change::ops([
-            TaskOp::InsertTrack {
-                calendar: 1,
-                support: 1,
-            },
-            TaskOp::InsertMarkerOnLastTrack { position: 2 },
-            TaskOp::InsertTaskRangeOnLast {
-                start: 1,
-                end: n,
-                keyed: true,
-            },
-        ])))?
-        .executed()?;
+    let seeded = s.act(Change::ops([
+        TaskOp::InsertTrack {
+            calendar: 1,
+            support: 1,
+        },
+        TaskOp::InsertMarkerOnLastTrack { position: 2 },
+        TaskOp::InsertTaskRangeOnLast {
+            start: 1,
+            end: n,
+            keyed: true,
+        },
+    ]))?;
     let parent = seeded.bookings[0];
     let mut tasks = seeded.tasks;
     let reader = tasks[0];
     let edited = tasks[1];
     tasks.sort();
-    assert_eq!(drain(&runs), tasks);
-    s.act(Run::fresh(Change::ops([TaskOp::SetTaskValue {
+    assert_eq!(drain(&runs), tasks.to_vec());
+    s.act(Change::ops([TaskOp::SetTaskValue {
         task: edited,
         value: n + 1,
-    }])))?
-    .executed()?;
+    }]))?;
     assert_eq!(drain(&runs), [edited]);
     assert_eq!(price(&s, edited), [2, n + 1]);
-    s.act(Run::fresh(Change::ops([TaskOp::SetBookingStart {
+    s.act(Change::ops([TaskOp::SetBookingStart {
         booking: parent,
         start: 42,
-    }])))?
-    .executed()?;
+    }]))?;
     assert_eq!(drain(&runs), [reader]);
     assert_eq!(price(&s, reader), [2, 1, 42]);
-    s.act(Run::fresh(Change::ops([TaskOp::SetBookingPosition {
+    s.act(Change::ops([TaskOp::SetBookingPosition {
         booking: parent,
         position: 3,
-    }])))?
-    .executed()?;
-    assert_eq!(drain(&runs), tasks);
+    }]))?;
+    assert_eq!(drain(&runs), tasks.to_vec());
     assert_eq!(price(&s, edited), [3, n + 1]);
     let markers = || {
         s.pin()
@@ -361,10 +362,7 @@ fn single_edit(n: u64) -> Result<(), Error> {
     let mut remaining = markers();
     assert_eq!(remaining.len(), n as usize);
     assert!(remaining.remove(&((n + 1) as i64)).is_some());
-    s.act(Run::fresh(Change::ops([TaskOp::DeleteTask {
-        task: edited,
-    }])))?
-    .executed()?;
+    s.act(Change::ops([TaskOp::DeleteTask { task: edited }]))?;
     assert!(drain(&runs).is_empty());
     assert!(
         matches!(s.pin()?.output::<Price>(edited),Err(ref __e) if __e.not_found() == Some(edited.id()))
@@ -380,11 +378,13 @@ fn single_edit(n: u64) -> Result<(), Error> {
     }
     assert!(drain(&runs).is_empty());
     let (_, receipt) = s
-        .act(Run::fresh(Change::ops([TaskOp::SetTaskValue {
-            task: reader,
-            value: n + 2,
-        }])))?
-        .executed()?;
+        .observe_publication(|session| {
+            session.act(Change::ops([TaskOp::SetTaskValue {
+                task: reader,
+                value: n + 2,
+            }]))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))?;
     assert_eq!(drain(&runs), [reader]);
     assert_eq!(receipt.derived().evaluated, 1);
     assert_eq!(receipt.derived().loaded_targets, 1);
@@ -406,25 +406,23 @@ fn earlier_tracks_both_sides_of_parent_moves_and_child_reassignment() -> Result<
     let home = open_tasks(&disk, runs.clone());
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who)?;
-    let (seeded, _) = s
-        .act(Run::fresh(Change::ops([
-            TaskOp::InsertTrack {
-                calendar: 1,
-                support: 1,
-            },
-            TaskOp::InsertMarkerOnLastTrack { position: 4 },
-            TaskOp::InsertTaskOnLast { value: 0 },
-            TaskOp::InsertMarkerOnLastTrack { position: 6 },
-            TaskOp::InsertChildTaskOnLast {
-                key: worth_query_decl::BoundedString::new("a").unwrap(),
-                value: 11,
-            },
-            TaskOp::InsertChildTaskOnLast {
-                key: worth_query_decl::BoundedString::new("b").unwrap(),
-                value: 22,
-            },
-        ])))?
-        .executed()?;
+    let seeded = s.act(Change::ops([
+        TaskOp::InsertTrack {
+            calendar: 1,
+            support: 1,
+        },
+        TaskOp::InsertMarkerOnLastTrack { position: 4 },
+        TaskOp::InsertTaskOnLast { value: 0 },
+        TaskOp::InsertMarkerOnLastTrack { position: 6 },
+        TaskOp::InsertChildTaskOnLast {
+            key: worth_query_decl::BoundedString::new("a").unwrap(),
+            value: 11,
+        },
+        TaskOp::InsertChildTaskOnLast {
+            key: worth_query_decl::BoundedString::new("b").unwrap(),
+            value: 22,
+        },
+    ]))?;
     let (track, later, parent) = (seeded.tracks[0], seeded.bookings[0], seeded.bookings[1]);
     let (reader, a, b) = (seeded.tasks[0], seeded.tasks[1], seeded.tasks[2]);
     let mut pair = [a, b];
@@ -436,29 +434,23 @@ fn earlier_tracks_both_sides_of_parent_moves_and_child_reassignment() -> Result<
     drop(home);
     let home = open_tasks(&disk, runs.clone());
     let s = home.session(who)?;
-    s.act(Run::fresh(Change::ops([TaskOp::SetBookingPosition {
+    s.act(Change::ops([TaskOp::SetBookingPosition {
         booking: parent,
         position: 2,
-    }])))?
-    .executed()?;
+    }]))?;
     let expected = if a < b { [11, 22] } else { [22, 11] };
     assert_eq!(price(&s, reader), [4, 0, expected[0], expected[1]]);
-    s.act(Run::fresh(Change::ops([TaskOp::SetTaskBooking {
+    s.act(Change::ops([TaskOp::SetTaskBooking {
         task: a,
         booking: later,
-    }])))?
-    .executed()?;
+    }]))?;
     assert_eq!(price(&s, reader), [4, 0, 22]);
-    s.act(Run::fresh(Change::ops([TaskOp::SetBookingPosition {
+    s.act(Change::ops([TaskOp::SetBookingPosition {
         booking: parent,
         position: 5,
-    }])))?
-    .executed()?;
+    }]))?;
     assert_eq!(price(&s, reader), [4, 0]);
-    let tied = s.act(Run::fresh(Change::ops([TaskOp::InsertMarker {
-        track,
-        position: 4,
-    }])));
+    let tied = s.act(Change::ops([TaskOp::InsertMarker { track, position: 4 }]));
     assert!(matches!(
         tied,
         Err(ref __e) if __e.invariant().map(|v| v.rule()) == Some("distinct_subject_ranks")
@@ -473,23 +465,20 @@ fn concurrent_parent_move_into_an_empty_prefix_retries_the_reader() -> Result<()
     let home = open_tasks_with_hooks(&RamDisk::new(), runs.clone(), hooks.clone());
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who)?;
-    let (seeded, _) = s
-        .act(Run::fresh(Change::ops([
-            TaskOp::InsertTrack {
-                calendar: 1,
-                support: 1,
-            },
-            TaskOp::InsertMarkerOnLastTrack { position: 4 },
-            TaskOp::InsertTaskOnLast { value: 2 },
-            TaskOp::InsertMarkerOnLastTrack { position: 6 },
-            TaskOp::InsertTaskOnLast { value: 11 },
-        ])))?
-        .executed()?;
+    let seeded = s.act(Change::ops([
+        TaskOp::InsertTrack {
+            calendar: 1,
+            support: 1,
+        },
+        TaskOp::InsertMarkerOnLastTrack { position: 4 },
+        TaskOp::InsertTaskOnLast { value: 2 },
+        TaskOp::InsertMarkerOnLastTrack { position: 6 },
+        TaskOp::InsertTaskOnLast { value: 11 },
+    ]))?;
     let (parent, reader) = (seeded.bookings[1], seeded.tasks[0]);
     drain(&runs);
     *hooks.competitor.lock().unwrap() = Some((home.clone(), who, parent, 2));
-    s.act(Run::fresh(MoveAndCompete { reader, value: 0 }))?
-        .executed()?;
+    s.act(MoveAndCompete { reader, value: 0 })?;
     assert_eq!(price(&s, reader), [4, 0, 11]);
     assert_eq!(drain(&runs).iter().filter(|&&id| id == reader).count(), 2);
     Ok(())
@@ -502,23 +491,21 @@ fn a_child_cannot_take_its_rank_from_another_track() -> Result<(), Error> {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who)?;
     let _before = s.pin()?.commit();
-    let (seeded, _) = s
-        .act(Run::fresh(Change::ops([TaskOp::InsertTrack {
-            calendar: 1,
-            support: 1,
-        }])))?
-        .executed()?;
+    let seeded = s.act(Change::ops([TaskOp::InsertTrack {
+        calendar: 1,
+        support: 1,
+    }]))?;
     let track = seeded.tracks[0];
     let before = s.pin()?.commit();
     let _ = before;
-    let result = s.act(Run::fresh(Change::ops([
+    let result = s.act(Change::ops([
         TaskOp::InsertTrack {
             calendar: 2,
             support: 1,
         },
         TaskOp::InsertMarkerOnLastTrack { position: 2 },
         TaskOp::InsertTaskOnTrackLastBooking { track, value: 11 },
-    ])));
+    ]));
     assert!(
         matches!(result, Err(ref __e) if __e.code() == "REL_SCHEMA" && __e.to_string().contains("rank parent outside disclosure partition"))
     );
@@ -533,33 +520,29 @@ fn a_parent_move_alone_crosses_the_indexed_prefix() -> Result<(), Error> {
     let home = open_tasks(&RamDisk::new(), runs.clone());
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who)?;
-    let (seeded, _) = s
-        .act(Run::fresh(Change::ops([
-            TaskOp::InsertTrack {
-                calendar: 1,
-                support: 1,
-            },
-            TaskOp::InsertMarkerOnLastTrack { position: 4 },
-            TaskOp::InsertTaskOnLast { value: 99 },
-            TaskOp::InsertTaskOnLast { value: u64::MAX },
-            TaskOp::InsertMarkerOnLastTrack { position: 6 },
-            TaskOp::InsertTaskOnLast { value: 11 },
-            TaskOp::InsertTaskOnLast { value: 11 },
-        ])))?
-        .executed()?;
+    let seeded = s.act(Change::ops([
+        TaskOp::InsertTrack {
+            calendar: 1,
+            support: 1,
+        },
+        TaskOp::InsertMarkerOnLastTrack { position: 4 },
+        TaskOp::InsertTaskOnLast { value: 99 },
+        TaskOp::InsertTaskOnLast { value: u64::MAX },
+        TaskOp::InsertMarkerOnLastTrack { position: 6 },
+        TaskOp::InsertTaskOnLast { value: 11 },
+        TaskOp::InsertTaskOnLast { value: 11 },
+    ]))?;
     let (parent, reader) = (seeded.bookings[1], seeded.tasks[1]);
     assert_eq!(price(&s, reader), [4, u64::MAX]);
-    s.act(Run::fresh(Change::ops([TaskOp::SetBookingPosition {
+    s.act(Change::ops([TaskOp::SetBookingPosition {
         booking: parent,
         position: 1,
-    }])))?
-    .executed()?;
+    }]))?;
     assert_eq!(price(&s, reader), [4, u64::MAX, 11, 11]);
-    s.act(Run::fresh(Change::ops([TaskOp::SetBookingPosition {
+    s.act(Change::ops([TaskOp::SetBookingPosition {
         booking: parent,
         position: 5,
-    }])))?
-    .executed()?;
+    }]))?;
     assert_eq!(price(&s, reader), [4, u64::MAX]);
     Ok(())
 }
@@ -603,24 +586,21 @@ fn child_projects_the_earlier_output_of_its_ranked_parent() -> Result<(), Error>
             .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who)?;
-    let (seeded, _) = s
-        .act(Run::fresh(Change::ops([
-            TaskOp::InsertTrack {
-                calendar: 1,
-                support: 1,
-            },
-            TaskOp::InsertMarkerOnLastTrack { position: 2 },
-            TaskOp::InsertTaskOnLast { value: 9 },
-        ])))?
-        .executed()?;
+    let seeded = s.act(Change::ops([
+        TaskOp::InsertTrack {
+            calendar: 1,
+            support: 1,
+        },
+        TaskOp::InsertMarkerOnLastTrack { position: 2 },
+        TaskOp::InsertTaskOnLast { value: 9 },
+    ]))?;
     let (parent, child) = (seeded.bookings[0], seeded.tasks[0]);
     assert_eq!(drain(&runs), [child]);
     assert!(images.lock().unwrap().contains(&10));
-    s.act(Run::fresh(Change::ops([TaskOp::SetBookingEnd {
+    s.act(Change::ops([TaskOp::SetBookingEnd {
         booking: parent,
         end: 42,
-    }])))?
-    .executed()?;
+    }]))?;
     assert!(images.lock().unwrap().contains(&42));
     assert_eq!(drain(&runs), [child]);
     assert_eq!(s.pin()?.output::<Charge>(child)?, Some(9));

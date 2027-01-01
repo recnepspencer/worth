@@ -1,7 +1,6 @@
 use super::*;
 use std::sync::OnceLock;
 use worth_query_host::SnapshotRead;
-use worth_query_ops::OpsCommittedExt;
 
 // A caught violation must poison the callback even if it returns a value.
 fn attempt(reader: u64, writer: u64, covered: bool) -> Result<(), Error> {
@@ -28,32 +27,28 @@ fn attempt(reader: u64, writer: u64, covered: bool) -> Result<(), Error> {
         .0;
     let who = principal(&home, "designer", EDITOR);
     let s = home.session(who)?;
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops(vec![
-            TimetableOp::InsertTrack {
-                scope: None,
-                calendar: 1,
-                support: 1,
-            },
-            TimetableOp::InsertBookingOnLastTrack {
-                position: writer,
-                start: 1,
-                end: 0,
-                area: area(0.),
-                marker: false,
-            },
-        ])))?
-        .executed()?;
+    let seeded = s.act(Edit::ops(vec![
+        TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 1,
+            support: 1,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: writer,
+            start: 1,
+            end: 0,
+            area: area(0.),
+            marker: false,
+        },
+    ]))?;
     let (track, id) = (seeded.tracks[0], seeded.bookings[0]);
     source.set(id).unwrap();
     let before = s.pin()?.commit();
-    let result = s.act(Run::fresh(Edit::one(booking_row_op(marker(
-        track, reader, 1.,
-    )))));
+    let result = s.act(Edit::one(booking_row_op(marker(track, reader, 1.))));
     if result.is_err() {
         assert_eq!(s.pin()?.commit(), before);
     }
-    result?.executed()?;
+    result?;
     Ok(())
 }
 
@@ -117,35 +112,36 @@ fn named_prerequisites_drain_across_tables_with_different_first_stages() {
     let who = principal(&home, "designer", EDITOR);
     let s = home.session(who).unwrap();
     let (seeded, receipt) = s
-        .act(Run::fresh(Add::ops([
-            StageAddOp::InsertTrack {
-                calendar: 1,
-                support: 1,
-            },
-            StageAddOp::InsertBookingOnLastTrack {
-                position: 10,
-                start: 0,
-                end: 5,
-                area: area(0.),
-            },
-            StageAddOp::InsertReaderOnLast { position: 20 },
-        ])))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(Add::ops([
+                StageAddOp::InsertTrack {
+                    calendar: 1,
+                    support: 1,
+                },
+                StageAddOp::InsertBookingOnLastTrack {
+                    position: 10,
+                    start: 0,
+                    end: 5,
+                    area: area(0.),
+                },
+                StageAddOp::InsertReaderOnLast { position: 20 },
+            ]))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     let (stock, cut) = (seeded.bookings[0], seeded.readers[0]);
     assert_eq!(receipt.derived().dag_waves, 4);
     assert_eq!(s.pin().unwrap().output::<Cut>(cut).unwrap(), Some(12));
-    let result = s.act(Run::fresh(Add::ops([StageAddOp::SetReaderPosition {
+    let result = s.act(Add::ops([StageAddOp::SetReaderPosition {
         reader: cut,
         position: 10,
-    }])));
-    result.and_then(Acted::executed).unwrap();
+    }]));
+    result.unwrap();
     assert_eq!(s.pin().unwrap().output::<Cut>(cut).unwrap(), Some(12));
-    s.act(Run::fresh(Add::ops([StageAddOp::SetBookingEnd {
+    s.act(Add::ops([StageAddOp::SetBookingEnd {
         booking: stock,
         end: 8,
-    }])))
-    .and_then(Acted::executed)
+    }]))
     .unwrap();
     assert_eq!(s.pin().unwrap().output::<Cut>(cut).unwrap(), Some(18));
 }

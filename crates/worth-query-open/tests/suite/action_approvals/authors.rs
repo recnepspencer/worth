@@ -2,9 +2,7 @@
 
 use worth_query_decl::lowering::Value;
 use worth_query_decl::Ability;
-use worth_query_host::{
-    Acted, ApprovalDiscard, BranchId, CommitId, GrantTarget, RefusalKind, Run, MAIN,
-};
+use worth_query_host::{ApprovalDiscard, BranchId, CommitId, GrantTarget, RefusalKind, MAIN};
 use worth_query_open::RamDisk;
 use worth_query_ops::GateReadiness;
 use worth_query_ops::OpsGovernanceTxExt;
@@ -43,36 +41,35 @@ fn merged_revisions(unrelated_edits: i64) -> (Review, CommitId, BranchId) {
     let source = r.author.branches().create("source").unwrap();
     let replay = r.author.branches().create("replay").unwrap();
     r.qa[0].branches().switch(source).unwrap();
-    let (other, _) = r.qa[0]
-        .act(Run::fresh(InsertEco {
+    let other = r.qa[0]
+        .act(InsertEco {
             scope: None,
             revision: 0,
             released: 0,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     for revision in 1..=unrelated_edits {
         r.qa[0]
-            .act(Run::fresh(SetEcoRevision {
+            .act(SetEcoRevision {
                 row: other,
                 value: revision,
-            }))
+            })
             .unwrap();
     }
     r.qa[2].branches().switch(source).unwrap();
     r.qa[2]
-        .act(Run::fresh(SetEcoRevision {
+        .act(SetEcoRevision {
             row: r.eco,
             value: 8,
-        }))
+        })
         .unwrap();
     // Diverge the target so the merge has two parents.
     r.author
-        .act(Run::fresh(InsertEco {
+        .act(InsertEco {
             scope: None,
             revision: 2,
             released: 0,
-        }))
+        })
         .unwrap();
     r.author
         .branches()
@@ -87,18 +84,18 @@ fn unrelated_row_editor_on_replayed_merge() {
     let (r, merged, replay) = merged_revisions(0);
     let _id = r.eco.id();
     let check = |branch| {
-        let plan = r.author.plan_action(input_for(r.eco)).unwrap();
+        let plan = r.author.plan(input_for(r.eco)).unwrap();
         for qa in &r.qa {
             qa.branches().switch(branch).unwrap();
             qa.branches()
-                .approve(plan.proposal())
+                .approve(plan.proposal().unwrap())
                 .map(|vote| vote.outcome())
                 .unwrap();
         }
         let readiness = r
             .author
             .branches()
-            .approval_readiness(plan.proposal())
+            .approval_readiness(plan.proposal().unwrap())
             .unwrap()
             .details()
             .approvals[0]
@@ -135,21 +132,20 @@ fn unrelated_row_editor_on_replayed_merge() {
 fn missing_author_evidence_beyond_the_walk_limit_refuses_the_quorum() {
     let r = Review::new(&RamDisk::new());
     r.approve_pair();
-    let (other, _) = r
+    let other = r
         .author
-        .act(Run::fresh(InsertEco {
+        .act(InsertEco {
             scope: None,
             revision: 0,
             released: 0,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let edit = |revision| {
         r.author
-            .act(Run::fresh(SetEcoRevision {
+            .act(SetEcoRevision {
                 row: other,
                 value: revision,
-            }))
+            })
             .unwrap();
     };
     // The empty root and both inserts already occupy three visits.
@@ -178,18 +174,18 @@ fn a_short_branch_cannot_exceed_the_author_limit_through_a_replayed_merge() {
     r.author.branches().switch(replay).unwrap();
     r.author.branches().cherry_pick(merged).unwrap();
     let _id = r.eco.id();
-    let plan = r.author.plan_action(input_for(r.eco)).unwrap();
+    let plan = r.author.plan(input_for(r.eco)).unwrap();
     for qa in &r.qa[..2] {
         qa.branches().switch(replay).unwrap();
         qa.branches()
-            .approve(plan.proposal())
+            .approve(plan.proposal().unwrap())
             .map(|vote| vote.outcome())
             .unwrap();
     }
     let readiness = r
         .author
         .branches()
-        .approval_readiness(plan.proposal())
+        .approval_readiness(plan.proposal().unwrap())
         .unwrap()
         .details()
         .approvals[0]
@@ -261,12 +257,11 @@ fn a_home_can_refuse_partial_author_evidence_after_two_commits() {
     r.approve_pair();
     assert_eq!(r.readiness().verdict, GateReadiness::Pass);
     r.author
-        .act(Run::fresh(InsertEco {
+        .act(InsertEco {
             scope: None,
             revision: 0,
             released: 0,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let readiness = r.readiness();
     assert_eq!(readiness.verdict, GateReadiness::Fail);

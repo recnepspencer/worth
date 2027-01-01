@@ -59,32 +59,29 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
             .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (out, _) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let out = s
+        .act(Edit::ops(vec![
             TimetableOp::InsertTrack {
                 scope: None,
                 calendar: 1,
                 support: 1,
             },
             booking_on_op(0, 5, 7, 12, 0.1),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let id = out.bookings[0];
     let checked = || s.pin().unwrap().output::<Check>(id).unwrap();
     assert_eq!(checked(), Some(7));
-    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingPosition {
+    s.act(Edit::one(TimetableOp::SetBookingPosition {
         booking: id,
         position: 1,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     assert_eq!(checked(), Some(7));
-    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
+    s.act(Edit::one(TimetableOp::SetBookingStart {
         booking: id,
         start: 9,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     assert_eq!(checked(), Some(9));
 }
@@ -157,8 +154,8 @@ fn only_earlier_bookings_supply_assignments_through_unindexed_spans() {
             .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (out, _) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let out = s
+        .act(Edit::ops(vec![
             TimetableOp::InsertTrack {
                 scope: None,
                 calendar: 1,
@@ -166,8 +163,7 @@ fn only_earlier_bookings_supply_assignments_through_unindexed_spans() {
             },
             booking_on_op(0, 1, 7, 12, 0.1),
             booking_on_op(0, 2, 12, 15, 0.1),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (first, second) = (out.bookings[0], out.bookings[1]);
     let before = s.pin().unwrap();
@@ -175,10 +171,10 @@ fn only_earlier_bookings_supply_assignments_through_unindexed_spans() {
     assert_eq!(before.output::<Count>(second).unwrap(), Some(1));
 
     // The booking side of HasSpan is not the writer's local span anchor.
-    let result = s.act(Run::fresh(Edit::one(TimetableOp::SetBookingMarker {
+    let result = s.act(Edit::one(TimetableOp::SetBookingMarker {
         booking: second,
         marker: true,
-    })));
+    }));
     assert!(
         matches!(
             &result,

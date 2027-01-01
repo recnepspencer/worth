@@ -8,7 +8,7 @@ use std::time::Duration;
 use worth_query_ops::{OpsLiveExt, OpsSessionExt};
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Error, Frame, Home, Pace, Run, Session, Tick};
+use worth_query_host::{Error, Frame, Home, Pace, Session, Tick};
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
 
 use super::super::fixture::{config_at, open_on, principal, Cad, RefusedReads, Seen, EDITOR};
@@ -160,16 +160,14 @@ fn assembly(
     let home = open_with(&RamDisk::new(), config, Arc::default());
     let author = home.session(principal(&home, "author", EDITOR)).unwrap();
     let out = author
-        .act(Run::fresh(Assemble {
+        .act(Assemble {
             ops: worth_query_decl::BoundedVec::new(vec![AssemblyOp::SeedRootWithSteps {
                 size: 1,
                 offsets: vec![1],
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let (root, step) = (out.roots[0], out.steps[0]);
     (home, author, root, step)
 }
@@ -178,14 +176,13 @@ fn assembly(
 fn a_settled_page_refused_at_any_step_delivers_the_change_once() {
     let place = |author: &Session<Assembly>, step| {
         author
-            .act(Run::fresh(Assemble {
+            .act(Assemble {
                 ops: worth_query_decl::BoundedVec::new(vec![AssemblyOp::SetStepOffset {
                     step,
                     offset: 5,
                 }])
                 .unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
     };
     for switches in [false, true] {

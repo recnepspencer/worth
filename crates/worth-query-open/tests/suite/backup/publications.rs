@@ -1,6 +1,6 @@
 use crate::suite::fixture::{config, open_on, principal, OWNER};
 use std::fs;
-use worth_query_host::{Acted, Run, MAIN};
+use worth_query_host::MAIN;
 use worth_query_open::{RamDisk, RamMedia, RecoveryLimits};
 use worth_query_ops::OpsSessionExt;
 use worth_query_ops::{ArchivePlan, AuditEvent, BackupArchive, BackupRequest};
@@ -39,13 +39,15 @@ fn coverage_preserves_divergent_and_deleted_branch_publications() {
 
     let insert = |name: &str, parent| {
         let (_, receipt) = session
-            .act(Run::fresh(crate::suite::fixture::InsertPart {
-                scope: None,
-                name: crate::suite::fixture::text(name),
-                x: 1,
-                y: 1,
-            }))
-            .and_then(Acted::executed)
+            .observe_publication(|session| {
+                session.act(crate::suite::fixture::InsertPart {
+                    scope: None,
+                    name: crate::suite::fixture::text(name),
+                    x: 1,
+                    y: 1,
+                })
+            })
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         let page = session.commit_log(None, 1).unwrap();
         let head = &page.records()[0];

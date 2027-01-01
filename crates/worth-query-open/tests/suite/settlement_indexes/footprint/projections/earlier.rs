@@ -27,37 +27,35 @@ where
 {
     let who = principal(home, "writer", EDITOR);
     let session = home.session(who)?;
-    let (seeded, _) = session
-        .act(Run::fresh(Edit::ops(vec![
-            TimetableOp::InsertTrack {
-                scope: None,
-                calendar: 1,
-                support: 1,
-            },
-            // Give every piece the same key so a successor probe counts the whole prefix.
-            TimetableOp::InsertBookingOnLastTrack {
-                position: 3,
-                start: 3,
-                end: 10,
-                area: area(0.1),
-                marker: false,
-            },
-            TimetableOp::InsertBookingOnLastTrack {
-                position: 1,
-                start: 3,
-                end: 10,
-                area: area(0.1),
-                marker: false,
-            },
-            TimetableOp::InsertBookingOnLastTrack {
-                position: 2,
-                start: 3,
-                end: 10,
-                area: area(0.1),
-                marker: false,
-            },
-        ])))?
-        .executed()?;
+    let seeded = session.act(Edit::ops(vec![
+        TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 1,
+            support: 1,
+        },
+        // Give every piece the same key so a successor probe counts the whole prefix.
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 3,
+            start: 3,
+            end: 10,
+            area: area(0.1),
+            marker: false,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 1,
+            start: 3,
+            end: 10,
+            area: area(0.1),
+            marker: false,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 2,
+            start: 3,
+            end: 10,
+            area: area(0.1),
+            marker: false,
+        },
+    ]))?;
     let ids = [seeded.bookings[1], seeded.bookings[2], seeded.bookings[0]];
     Ok((session, ids))
 }

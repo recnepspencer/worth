@@ -7,7 +7,7 @@ use std::process::{self, Command};
 use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{Acted, CommitId, Run, Session, SnapshotRead};
+use worth_query_host::{CommitId, Session, SnapshotRead};
 use worth_query_open::DirectoryMode::{CreateOnly, ExistingOnly};
 
 use super::super::fixture::{
@@ -76,10 +76,12 @@ fn resize(session: &Session<Drive>, docs: &[EntityRef<Doc>], edit: usize) -> Com
         })
         .collect();
     let (_, receipt) = session
-        .act(Run::fresh(DriveEdit {
-            batch: crate::suite::fixture::DriveOps { ops },
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(DriveEdit {
+                batch: crate::suite::fixture::DriveOps { ops },
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     receipt.commit().unwrap()
 }
@@ -90,17 +92,19 @@ fn write_history(path: &Path, recovery: Recovery) -> ! {
     let editor = principal(&home, "editor", EDITOR);
     let session = home.session(editor).unwrap();
     let (out, first) = session
-        .act(Run::fresh(DriveEdit {
-            batch: crate::suite::fixture::DriveOps {
-                ops: (ROWS..2 * ROWS)
-                    .map(|size| crate::suite::fixture::DriveOp::InsertDoc {
-                        scope: None,
-                        size: size as i64,
-                    })
-                    .collect(),
-            },
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(DriveEdit {
+                batch: crate::suite::fixture::DriveOps {
+                    ops: (ROWS..2 * ROWS)
+                        .map(|size| crate::suite::fixture::DriveOp::InsertDoc {
+                            scope: None,
+                            size: size as i64,
+                        })
+                        .collect(),
+                },
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     let docs = out.docs;
     let mut commits = vec![first.commit().unwrap()];

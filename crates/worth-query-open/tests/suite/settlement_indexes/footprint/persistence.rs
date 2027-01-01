@@ -1,7 +1,6 @@
 use super::*;
 use stages::{Add, Amount, CopyAmount, SharedRank, StageAddOp};
 use worth_query_host::SnapshotRead;
-use worth_query_ops::OpsCommittedExt;
 
 fn mixed(disk: &RamDisk) -> Home<SharedRank> {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
@@ -19,8 +18,8 @@ fn barrier(replay: bool, undo: bool, redo: bool) -> Vec<u8> {
     let home = mixed(&disk);
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (seeded, _) = s
-        .act(Run::fresh(Add::ops([
+    let seeded = s
+        .act(Add::ops([
             StageAddOp::InsertTrack {
                 calendar: 1,
                 support: 1,
@@ -37,18 +36,19 @@ fn barrier(replay: bool, undo: bool, redo: bool) -> Vec<u8> {
                 end: 10,
                 area: area(3.),
             },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (track, left, right) = (seeded.tracks[0], seeded.bookings[0], seeded.bookings[1]);
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     let (_, added) = s
-        .act(Run::fresh(Add::ops([StageAddOp::InsertReader {
-            track,
-            source: left,
-            position: 2,
-        }])))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(Add::ops([StageAddOp::InsertReader {
+                track,
+                source: left,
+                position: 2,
+            }]))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     assert_eq!(added.derived().dag_waves, 1);
     if undo {
@@ -70,17 +70,19 @@ fn barrier(replay: bool, undo: bool, redo: bool) -> Vec<u8> {
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     let bytes = disk.contents("pages/slots.dat").unwrap();
     let (_, receipt) = s
-        .act(Run::fresh(Add::ops([
-            StageAddOp::SetBookingEnd {
-                booking: left,
-                end: 11,
-            },
-            StageAddOp::SetBookingEnd {
-                booking: right,
-                end: 12,
-            },
-        ])))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(Add::ops([
+                StageAddOp::SetBookingEnd {
+                    booking: left,
+                    end: 11,
+                },
+                StageAddOp::SetBookingEnd {
+                    booking: right,
+                    end: 12,
+                },
+            ]))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     assert_eq!(
         receipt.derived().dag_waves,
@@ -142,8 +144,8 @@ fn unused_field(cold: bool) -> Vec<u64> {
     let home = intervals(&disk);
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let seeded = s
+        .act(Edit::ops(vec![
             TimetableOp::InsertTrack {
                 scope: None,
                 calendar: 1,
@@ -163,8 +165,7 @@ fn unused_field(cold: bool) -> Vec<u64> {
                 area: area(6.),
                 marker: false,
             },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (left, right) = (seeded.bookings[0], seeded.bookings[1]);
     drop(s);
@@ -176,19 +177,21 @@ fn unused_field(cold: bool) -> Vec<u64> {
         home
     };
     let s = home.session(who).unwrap();
-    let result = s.act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
+    let result = s.act(Edit::one(TimetableOp::SetBookingStart {
         booking: left,
         start: 11,
-    })));
+    }));
     assert!(
         matches!(result, Err(ref __e) if __e.code() == "REL_SCHEMA" && __e.to_string().contains("inverted footprint interval"))
     );
     let (_, receipt) = s
-        .act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
-            booking: left,
-            start: 5,
-        })))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(Edit::one(TimetableOp::SetBookingStart {
+                booking: left,
+                start: 5,
+            }))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     assert_eq!(receipt.derived().footprint_updates, 1);
     assert_eq!(receipt.derived().dag_nodes_executed, 0);
@@ -198,23 +201,25 @@ fn unused_field(cold: bool) -> Vec<u64> {
     let home = intervals(&disk);
     let s = home.session(who).unwrap();
     let (_, receipt) = s
-        .act(Run::fresh(Edit::ops(vec![
-            // Only the persisted former interval [5,6] reaches [6,7].
-            // Both the birth and the next value are disjoint.
-            TimetableOp::SetBookingStart {
-                booking: left,
-                start: 1,
-            },
-            TimetableOp::SetBookingEnd {
-                booking: left,
-                end: 21,
-            },
-            TimetableOp::SetBookingEnd {
-                booking: right,
-                end: 22,
-            },
-        ])))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(Edit::ops(vec![
+                // Only the persisted former interval [5,6] reaches [6,7].
+                // Both the birth and the next value are disjoint.
+                TimetableOp::SetBookingStart {
+                    booking: left,
+                    start: 1,
+                },
+                TimetableOp::SetBookingEnd {
+                    booking: left,
+                    end: 21,
+                },
+                TimetableOp::SetBookingEnd {
+                    booking: right,
+                    end: 22,
+                },
+            ]))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     assert_eq!(receipt.derived().dag_waves, 2);
     assert_eq!(receipt.derived().footprint_updates, 2);
@@ -260,10 +265,7 @@ fn forked_box_images_share_pages_beyond_the_manifest_item_budget() {
         area: area(1509.),
         marker: false,
     });
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops(ops)))
-        .and_then(Acted::executed)
-        .unwrap();
+    let seeded = s.act(Edit::ops(ops)).unwrap();
     let last = *seeded.bookings.last().unwrap();
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     let initial = disk.contents("pages/slots.dat").unwrap().len();
@@ -282,11 +284,13 @@ fn forked_box_images_share_pages_beyond_the_manifest_item_budget() {
     let s = home.session(who).unwrap();
     s.branches().switch(fork).unwrap();
     let (_, receipt) = s
-        .act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
-            booking: last,
-            end: 2001,
-        })))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(Edit::one(TimetableOp::SetBookingEnd {
+                booking: last,
+                end: 2001,
+            }))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     assert_eq!(receipt.derived().footprint_updates, 1);
     assert_eq!(counts.layers.load(SeqCst), 1);

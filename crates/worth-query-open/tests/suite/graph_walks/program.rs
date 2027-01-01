@@ -7,7 +7,7 @@ use worth_query_decl::{
     WorthBinaryValue, WorthEntity, WorthProjection,
 };
 use worth_query_host::SnapshotRead;
-use worth_query_host::{Acted, Confined, Draft, Error, GrantTarget, Home, Run, Session};
+use worth_query_host::{Confined, Draft, Error, GrantTarget, Home, Session};
 use worth_query_open::{HomeBuilder, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
@@ -108,8 +108,10 @@ pub fn insert_nodes(
     w: &mut Draft<'_, Graph, InsertNodes>,
     scope: ScopeKey,
     count: u32,
-) -> Result<Vec<EntityRef<Node>>, Error> {
-    nodes_in(w, scope, count as usize)
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Node>, 65536>, Error> {
+    let rows =
+        (|| -> Result<Vec<EntityRef<Node>>, Error> { nodes_in(w, scope, count as usize) })()?;
+    Ok(worth_query_decl::BoundedVec::new(rows)?)
 }
 
 #[worth_query_host::action(name = "graph.relate_link", writes(Link))]
@@ -171,26 +173,46 @@ pub fn move_node_scope(
 #[worth_query_host::action(name = "graph.seed_fifty_to_three", writes(Node, Link))]
 pub fn seed_fifty_to_three(
     w: &mut Draft<'_, Graph, SeedFiftyToThree>,
-) -> Result<(Vec<EntityRef<Node>>, Vec<EntityRef<Node>>), Error> {
+) -> Result<
+    (
+        worth_query_decl::BoundedVec<EntityRef<Node>, 65536>,
+        worth_query_decl::BoundedVec<EntityRef<Node>, 65536>,
+    ),
+    Error,
+> {
     let sources = nodes_in(w, ScopeKey::DEFAULT, 50)?;
     let targets = nodes_in(w, ScopeKey::DEFAULT, 3)?;
     for (i, &from) in sources.iter().enumerate() {
         w.relate::<Link>(from, targets[i % 3])?;
     }
-    Ok((sources, targets))
+    let (v0, v1) = (sources, targets);
+    Ok((
+        worth_query_decl::BoundedVec::new(v0)?,
+        worth_query_decl::BoundedVec::new(v1)?,
+    ))
 }
 
 #[worth_query_host::action(name = "graph.seed_hidden_neighbors", writes(Node, Link))]
 pub fn seed_hidden_neighbors(
     w: &mut Draft<'_, Graph, SeedHiddenNeighbors>,
     hidden: u32,
-) -> Result<(Vec<EntityRef<Node>>, Vec<EntityRef<Node>>), Error> {
+) -> Result<
+    (
+        worth_query_decl::BoundedVec<EntityRef<Node>, 65536>,
+        worth_query_decl::BoundedVec<EntityRef<Node>, 65536>,
+    ),
+    Error,
+> {
     let v = nodes_in(w, ScopeKey::DEFAULT, 3)?;
     let h = nodes_in(w, HIDDEN, hidden as usize)?;
     for &to in v[1..].iter().chain(&h) {
         w.relate::<Link>(v[0], to)?;
     }
-    Ok((v, h))
+    let (v0, v1) = (v, h);
+    Ok((
+        worth_query_decl::BoundedVec::new(v0)?,
+        worth_query_decl::BoundedVec::new(v1)?,
+    ))
 }
 
 #[worth_query_host::action(name = "graph.link_new_hidden", writes(Node, Link))]
@@ -230,23 +252,23 @@ pub fn add_star_leaves(
     w: &mut Draft<'_, Graph, AddStarLeaves>,
     hub: EntityRef<Node>,
     count: u32,
-) -> Result<Vec<EntityRef<Node>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Node>, 65536>, Error> {
     let group = nodes_in(w, ScopeKey::DEFAULT, count as usize)?;
     for &leaf in &group {
         w.relate::<Link>(hub, leaf)?;
         w.relate::<Link>(leaf, hub)?;
     }
-    Ok(group)
+    Ok(worth_query_decl::BoundedVec::new(group)?)
 }
 
 #[worth_query_host::action(name = "graph.seed_four_and_two_links", writes(Node, Link))]
 pub fn seed_four_and_two_links(
     w: &mut Draft<'_, Graph, SeedFourAndTwoLinks>,
-) -> Result<Vec<EntityRef<Node>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Node>, 65536>, Error> {
     let v = nodes_in(w, ScopeKey::DEFAULT, 4)?;
     w.relate::<Link>(v[0], v[1])?;
     w.relate::<Link>(v[2], v[0])?;
-    Ok(v)
+    Ok(worth_query_decl::BoundedVec::new(v)?)
 }
 
 #[worth_query_host::action(
@@ -255,7 +277,7 @@ pub fn seed_four_and_two_links(
 )]
 pub fn seed_disclosure_visible(
     w: &mut Draft<'_, Graph, SeedDisclosureVisible>,
-) -> Result<Vec<EntityRef<Node>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Node>, 65536>, Error> {
     let shared = ScopeKey::DEFAULT;
     let v = nodes_in(w, shared, 5)?;
     let tag = w.in_scope(shared).insert(Tag { name: text("t") })?;
@@ -264,7 +286,7 @@ pub fn seed_disclosure_visible(
     w.relate::<Tagged>(v[0], tag)?;
     w.in_scope(shared)
         .relate_identified::<Bridge>(v[0], v[1], Bridge { span: 1 })?;
-    Ok(v)
+    Ok(worth_query_decl::BoundedVec::new(v)?)
 }
 
 #[worth_query_host::action(
@@ -278,7 +300,7 @@ pub fn seed_disclosure_hidden(
     seen2: EntityRef<Node>,
     seen3: EntityRef<Node>,
     seen4: EntityRef<Node>,
-) -> Result<Vec<EntityRef<Node>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Node>, 65536>, Error> {
     let h = nodes_in(w, HIDDEN, 3)?;
     let tag = w.in_scope(HIDDEN).insert(Tag { name: text("h") })?;
     for (from, to) in [(seen0, h[0]), (h[0], seen3), (seen1, h[1]), (h[2], seen0)] {
@@ -287,10 +309,10 @@ pub fn seed_disclosure_hidden(
     w.relate::<Tagged>(seen0, tag)?;
     w.in_scope(HIDDEN)
         .relate_identified::<Bridge>(seen2, seen4, Bridge { span: 2 })?;
-    Ok(h)
+    Ok(worth_query_decl::BoundedVec::new(h)?)
 }
 
-#[worth_query_host::action(name = "graph.seed_identified_bridge", writes(Node, Bridge))]
+#[worth_query_host::action(ephemeral, name = "graph.seed_identified_bridge", writes(Node, Bridge))]
 pub fn seed_identified_bridge(
     w: &mut Draft<'_, Graph, SeedIdentifiedBridge>,
 ) -> Result<
@@ -334,8 +356,18 @@ pub fn rewire_bridge(
 #[worth_query_host::action(name = "graph.seed_hidden_diff_nodes", writes(Node))]
 pub fn seed_hidden_diff_nodes(
     w: &mut Draft<'_, Graph, SeedHiddenDiffNodes>,
-) -> Result<(Vec<EntityRef<Node>>, Vec<EntityRef<Node>>), Error> {
-    Ok((nodes_in(w, ScopeKey::DEFAULT, 2)?, nodes_in(w, HIDDEN, 1)?))
+) -> Result<
+    (
+        worth_query_decl::BoundedVec<EntityRef<Node>, 65536>,
+        worth_query_decl::BoundedVec<EntityRef<Node>, 65536>,
+    ),
+    Error,
+> {
+    let (v0, v1) = (nodes_in(w, ScopeKey::DEFAULT, 2)?, nodes_in(w, HIDDEN, 1)?);
+    Ok((
+        worth_query_decl::BoundedVec::new(v0)?,
+        worth_query_decl::BoundedVec::new(v1)?,
+    ))
 }
 
 #[worth_query_host::action(name = "graph.relate_hidden_diff", writes(Link, Bridge))]
@@ -355,38 +387,38 @@ pub fn relate_hidden_diff(
 #[worth_query_host::action(name = "graph.seed_two_linked", writes(Node, Link))]
 pub fn seed_two_linked(
     w: &mut Draft<'_, Graph, SeedTwoLinked>,
-) -> Result<Vec<EntityRef<Node>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Node>, 65536>, Error> {
     let v = nodes_in(w, ScopeKey::DEFAULT, 2)?;
     w.relate::<Link>(v[0], v[1])?;
-    Ok(v)
+    Ok(worth_query_decl::BoundedVec::new(v)?)
 }
 
 #[worth_query_host::action(name = "graph.seed_sorted_link", writes(Node, Link))]
 pub fn seed_sorted_link(
     w: &mut Draft<'_, Graph, SeedSortedLink>,
-) -> Result<Vec<EntityRef<Node>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Node>, 65536>, Error> {
     let mut v = nodes_in(w, ScopeKey::DEFAULT, 4)?;
     v[1..].sort_by_key(|id| id.id());
     w.relate::<Link>(v[0], v[1])?;
-    Ok(v)
+    Ok(worth_query_decl::BoundedVec::new(v)?)
 }
 
 #[worth_query_host::action(name = "graph.seed_cycle_and_loop", writes(Node, Link))]
 pub fn seed_cycle_and_loop(
     w: &mut Draft<'_, Graph, SeedCycleAndLoop>,
-) -> Result<Vec<EntityRef<Node>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Node>, 65536>, Error> {
     let n = nodes_in(w, ScopeKey::DEFAULT, 3)?;
     w.relate::<Link>(n[0], n[1])?;
     w.relate::<Link>(n[1], n[0])?;
     w.relate::<Link>(n[2], n[2])?;
-    Ok(n)
+    Ok(worth_query_decl::BoundedVec::new(n)?)
 }
 
 #[worth_query_host::action(name = "graph.seed_ladder", writes(Node, Link))]
 pub fn seed_ladder(
     w: &mut Draft<'_, Graph, SeedLadder>,
     rungs: u32,
-) -> Result<Vec<EntityRef<Node>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Node>, 65536>, Error> {
     let rungs = rungs as usize;
     let n = nodes_in(w, ScopeKey::DEFAULT, 3 * rungs + 1)?;
     for rung in 0..rungs {
@@ -400,13 +432,13 @@ pub fn seed_ladder(
             w.relate::<Link>(from, to)?;
         }
     }
-    Ok(n)
+    Ok(worth_query_decl::BoundedVec::new(n)?)
 }
 
 #[worth_query_host::action(name = "graph.seed_component", writes(Node, Link, Bridge))]
 pub fn seed_component(
     w: &mut Draft<'_, Graph, SeedComponent>,
-) -> Result<Vec<EntityRef<Node>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Node>, 65536>, Error> {
     let shared = ScopeKey::DEFAULT;
     let n = nodes_in(w, shared, 6)?;
     w.relate::<Link>(n[0], n[1])?;
@@ -416,7 +448,7 @@ pub fn seed_component(
     w.in_scope(shared)
         .relate_identified::<Bridge>(n[3], n[2], Bridge { span: 2 })?;
     w.relate::<Link>(n[4], n[5])?;
-    Ok(n)
+    Ok(worth_query_decl::BoundedVec::new(n)?)
 }
 
 fn nodes_in<A: worth_query_decl::lowering::Writes<Node>>(
@@ -434,17 +466,13 @@ fn nodes_in<A: worth_query_decl::lowering::Writes<Node>>(
 }
 
 /// Runs `input` as `session`'s one commit.
-pub fn act<A>(session: &Session<Graph>, input: A) -> A::Output
+pub fn act<A>(session: &Session<Graph>, input: A) -> A::Made
 where
     Graph: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: worth_query_host::InstalledAction<Graph, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    session
-        .act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    session.act(input).unwrap()
 }
 
 /// What a degree counts around one node.

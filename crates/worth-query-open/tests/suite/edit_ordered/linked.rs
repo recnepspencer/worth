@@ -7,7 +7,7 @@ use worth_query_decl::{
     WorthEntity, WorthIndex,
 };
 use worth_query_host::SetProbe;
-use worth_query_host::{Acted, Draft, Error, Home, Run};
+use worth_query_host::{Draft, Error, Home};
 use worth_query_open::{CursorKey, ExecutionRequestPolicy, HomeConfig, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -118,10 +118,11 @@ fn entry_on_last_op(row: Entry) -> RecordOp {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.record_out",version=1,life=owner)]
 pub struct RecordOut {
-    pub books: Vec<EntityRef<Book>>,
-    pub entries: Vec<EntityRef<Entry>>,
+    pub books: worth_query_decl::BoundedVec<EntityRef<Book>, 4096>,
+    pub entries: worth_query_decl::BoundedVec<EntityRef<Entry>, 4096>,
 }
 
 #[derive(WorthAction)]
@@ -145,14 +146,14 @@ where
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Entry>
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Relation, Link>,
 {
-    type Output = RecordOut;
+    type Made = RecordOut;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = RecordOut::default();
         for op in input.ops.as_slice().iter().cloned() {
             match op {
@@ -160,7 +161,7 @@ where
                     d.in_scope(scope);
                 }
                 RecordOp::InsertBook { label } => {
-                    out.books.push(d.insert(Book { label })?);
+                    out.books.try_push(d.insert(Book { label })?)?;
                 }
                 RecordOp::SetBookLabel { book, label } => d.set(book, Book::LABEL, label)?,
                 RecordOp::InsertEntry {
@@ -171,7 +172,7 @@ where
                     area,
                     tags,
                 } => {
-                    out.entries.push(d.insert_owned(
+                    out.entries.try_push(d.insert_owned(
                         book,
                         Entry {
                             number,
@@ -181,7 +182,7 @@ where
                             tags,
                             note: 19,
                         },
-                    )?);
+                    )?)?;
                 }
                 RecordOp::InsertEntryOnLastBook {
                     number,
@@ -191,7 +192,7 @@ where
                     tags,
                 } => {
                     let book = *out.books.last().unwrap();
-                    out.entries.push(d.insert_owned(
+                    out.entries.try_push(d.insert_owned(
                         book,
                         Entry {
                             number,
@@ -201,7 +202,7 @@ where
                             tags,
                             note: 19,
                         },
-                    )?);
+                    )?)?;
                 }
                 RecordOp::SetEntryArea { entry, area } => d.set(entry, Entry::AREA, area)?,
                 RecordOp::SetEntryEnd { entry, end } => d.set(entry, Entry::END, end)?,
@@ -381,10 +382,7 @@ fn adjacency_sees_own_writes_in_both_directions_and_marks_omissions() {
     let home = open(&RamDisk::new());
     let actor = principal(&home, "writer", EDITOR);
     let editor = home.session(actor).unwrap();
-    editor
-        .act(Run::fresh(AdjacencyOrdered {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(AdjacencyOrdered {}).unwrap();
 }
 
 #[test]
@@ -397,22 +395,20 @@ fn predicates_use_prefix_membership_and_disclose_only_visible_hits() {
     let writer = home.session(actor).unwrap();
     let hidden = EDITED_ELSEWHERE[0];
     grant(&home, ("other", actor), EDITOR, GrantTarget::Scope(hidden));
-    let (seeded, _) = writer
-        .act(Run::fresh(Change::ops([
+    let seeded = writer
+        .act(Change::ops([
             RecordOp::InsertBook { label: 1 },
             entry_on_last_op(entry(2)),
             RecordOp::InScope { scope: hidden },
             RecordOp::InsertBook { label: 2 },
             entry_on_last_op(entry(2)),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (id, book) = (seeded.entries[0], seeded.books[0]);
     let reader = principal(&home, "reader", &[Ability::Read, Ability::Write]);
     home.session(reader)
         .unwrap()
-        .act(Run::fresh(PredicatesOrdered { book, id }))
-        .and_then(Acted::executed)
+        .act(PredicatesOrdered { book, id })
         .unwrap();
 }
 

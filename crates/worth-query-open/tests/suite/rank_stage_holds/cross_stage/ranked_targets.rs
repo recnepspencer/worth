@@ -35,10 +35,11 @@ pub enum TargetEditOp {
     } = 2,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.target_edit_out",version=1,life=owner)]
 pub struct TargetEditOut {
     pub frame: Option<EntityRef<Frame>>,
-    pub members: Vec<EntityRef<Member>>,
+    pub members: worth_query_decl::BoundedVec<EntityRef<Member>, 4096>,
 }
 
 #[derive(worth_query_decl::WorthAction)]
@@ -53,21 +54,21 @@ where
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Frame>
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Member>,
 {
-    type Output = TargetEditOut;
+    type Made = TargetEditOut;
     type Refusal = worth_query_host::Error;
 
     fn apply(
         d: &mut worth_query_host::Draft<'_, P, Self>,
         input: Self,
         _: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = TargetEditOut::default();
         match input.op {
             TargetEditOp::SeedMembers { count } => {
                 let frame = d.insert(Frame { revision: 0 })?;
                 out.frame = Some(frame);
                 for position in 0..count {
-                    out.members.push(d.insert(member(frame, position))?);
+                    out.members.try_push(d.insert(member(frame, position))?)?;
                 }
             }
             TargetEditOp::SetBiases { members, biases } => {
@@ -150,12 +151,10 @@ pub(super) fn scout_tag(length: u64) -> Observation {
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
     let seeded = s
-        .act(Run::fresh(Edit {
+        .act(Edit {
             op: TargetEditOp::SeedMembers { count: 2 },
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let (first, second) = (seeded.members[0], seeded.members[1]);
     let holder = || {
         let pin = s.pin().unwrap();
@@ -169,14 +168,12 @@ pub(super) fn scout_tag(length: u64) -> Observation {
     assert_eq!(holder(), 1);
     let head = s.pin().unwrap().commit();
     trace.lock().unwrap().clear();
-    let result = s
-        .act(Run::fresh(Edit {
-            op: TargetEditOp::SetBiases {
-                members: vec![first, second],
-                biases: vec![1, length],
-            },
-        }))
-        .and_then(Acted::executed);
+    let result = s.act(Edit {
+        op: TargetEditOp::SetBiases {
+            members: vec![first, second],
+            biases: vec![1, length],
+        },
+    });
     let mut events = trace.lock().unwrap();
     events.dedup();
     let contested = matches!(result, Err(ref e) if e.code() == "REL_CONTESTED_KEY");
@@ -186,7 +183,7 @@ pub(super) fn scout_tag(length: u64) -> Observation {
         assert_eq!(*events, [("layout", 0), ("scout", 4), ("layout", 1)]);
     } else {
         assert!(
-            matches!(result.map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(inner)) if matches!(inner.as_ref(), worth_relational::Error::ContestedKey{row:"assembly.stud",subject} if *subject==first.id()))
+            matches!(result.map_err(worth_query_host::Error::from).map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(inner)) if matches!(inner.as_ref(), worth_relational::Error::ContestedKey{row:"assembly.stud",subject} if *subject==first.id()))
         );
         assert_eq!(s.pin().unwrap().commit(), head);
         assert_eq!(holder(), 1);
@@ -251,7 +248,8 @@ pub enum MarkOp {
     } = 3,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.mark_out",version=1,life=owner)]
 pub struct MarkOut {
     pub frame: Option<EntityRef<Frame>>,
     pub subject: Option<EntityRef<Member>>,
@@ -335,11 +333,7 @@ pub(super) fn withdraw(republish: bool) -> Observation {
             .0;
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
-    let seeded = s
-        .act(Run::fresh(Mark { op: MarkOp::Seed }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+    let seeded = s.act(Mark { op: MarkOp::Seed }).unwrap();
     let (frame, subject) = (seeded.frame.unwrap(), seeded.subject.unwrap());
     let pin = s.pin().unwrap();
     let notes = pin.query(Notes).unwrap();
@@ -347,10 +341,9 @@ pub(super) fn withdraw(republish: bool) -> Observation {
     let first = notes.rows()[0].id().unwrap();
     let second = notes.rows()[1].id().unwrap();
     let stud = pin.query(Studs).unwrap().rows()[0].id().unwrap();
-    s.act(Run::fresh(Mark {
+    s.act(Mark {
         op: MarkOp::BookmarkNote { frame, note: first },
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     let marked = || {
         s.pin()
@@ -363,13 +356,12 @@ pub(super) fn withdraw(republish: bool) -> Observation {
     };
     assert_eq!(marked(), [first]);
     let head = s.pin().unwrap().commit();
-    s.act(Run::fresh(Mark {
+    s.act(Mark {
         op: MarkOp::AdvanceRevision {
             frame,
             subject: republish.then_some(subject),
         },
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     assert!(marked().is_empty());
     let after = s.pin().unwrap();

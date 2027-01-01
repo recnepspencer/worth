@@ -7,7 +7,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ExactSum, ProducerRefusal, RebacPolicy, Verdict,
     WorthEntity, WorthGroup, WorthProducer, WorthReduction,
 };
-use worth_query_host::{Acted, Draft, Error, Home, InstalledAction, Run, Session, SnapshotRead};
+use worth_query_host::{Draft, Error, Home, InstalledAction, Session, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{config, entrant, principal, OWNER, VIEWER};
@@ -72,7 +72,7 @@ pub struct CheckLot;
 )]
 pub struct CheckCost;
 
-#[worth_query_host::action(name = "stock.seed_rooms", writes(Room))]
+#[worth_query_host::action(ephemeral, name = "stock.seed_rooms", writes(Room))]
 pub fn seed_rooms(d: &mut Draft<'_, Stockroom, SeedRooms>) -> Result<[EntityRef<Room>; 4], Error> {
     Ok([
         d.insert(room(5, Some(5)))?,
@@ -185,16 +185,13 @@ fn open() -> Home<Stockroom> {
         .0
 }
 
-fn act<A>(session: &Session<Stockroom>, input: A) -> Result<A::Output, Error>
+fn act<A>(session: &Session<Stockroom>, input: A) -> Result<A::Made, Error>
 where
     Stockroom: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: InstalledAction<Stockroom, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    session
-        .act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(answer, _)| answer)
+    session.act(input).map_err(worth_query_host::Error::from)
 }
 
 fn room(expected: i64, counted: Option<i64>) -> Room {
@@ -219,7 +216,7 @@ fn world() -> (Home<Stockroom>, Session<Stockroom>) {
 #[test]
 fn a_verdict_never_launders_to_pass_however_its_reader_comes_by_it() {
     let (home, keeper) = world();
-    let [full, short, uncounted, exempt] = act(&keeper, SeedRooms {}).unwrap();
+    let [full, short, uncounted, exempt] = keeper.act_ephemeral(SeedRooms {}).unwrap();
     let clerk = home.session(principal(&home, "clerk", VIEWER)).unwrap();
     let pin = clerk.pin().unwrap();
     let count = |room| pin.check::<CheckCount>(room).unwrap();
@@ -320,10 +317,10 @@ fn a_check_of_a_group_answers_for_that_group_alone() {
     // A preview answers for the draft, the pin for what is committed.
     let filled = keeper
         .preview(
-            Run::fresh(SetCartonUnits {
+            SetCartonUnits {
                 carton: last,
                 units: 10,
-            }),
+            },
             |(), preview| {
                 preview.check::<CheckLot>(&worth_query_decl::lowering::GroupRef::<ByLot>::new(
                     bay,
@@ -466,7 +463,7 @@ mod managed_outputs {
                 .0;
         let s = home.session(principal(&home, "packer", OWNER))?;
         let clerk = home.session(principal(&home, "clerk", VIEWER))?;
-        let ((a, b), _) = s.act(Run::fresh(SeedBundle {}))?.executed()?;
+        let (a, b) = s.act(SeedBundle {})?;
         let read = |size, ready| -> Result<(), Error> {
             let pin = s.pin()?;
             let bundle = pin.component_of::<Bundle>(b)?.unwrap();
@@ -482,10 +479,9 @@ mod managed_outputs {
             s.pin()?.once::<OnlyLot>(b),
             Err(ref __e) if __e.code() == "HOST_OUTSIDE_FOOTPRINT"));
         read(2, false)?;
-        s.act(Run::fresh(SetCartonLot { carton: a, lot: 1 }))?
-            .executed()?;
+        s.act(SetCartonLot { carton: a, lot: 1 })?;
         read(2, true)?;
-        s.act(Run::fresh(Untie { a, b }))?.executed()?;
+        s.act(Untie { a, b })?;
         read(1, true)?;
         let outside = home.session(entrant(&home, "outsider"))?;
         assert_eq!(outside.pin()?.once::<Inspect>(b)?, (0, (false, false)));

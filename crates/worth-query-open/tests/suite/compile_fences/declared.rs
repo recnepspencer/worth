@@ -97,14 +97,14 @@ impl<P> InstalledAction<P> for Edit
 where
     P: ProgramScope + Declares<Entity, Board> + Declares<Entity, Task>,
 {
-    type Output = EntityRef<Task>;
+    type Made = EntityRef<Task>;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, P, Self>,
         _input: Self,
         _resources: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let board = d.insert(Board { version: 1 })?;
         d.insert(Task {
             board,

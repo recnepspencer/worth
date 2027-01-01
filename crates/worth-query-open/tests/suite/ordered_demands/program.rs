@@ -12,7 +12,7 @@ use worth_query_decl::{
     InlineBytes, RebacPolicy, ScopeKey, SpatialBox, WorthBinaryValue, WorthEntity, WorthIndex,
     WorthQuery, WorthRecipe, WorthRelation,
 };
-use worth_query_host::{Acted, Confined, Demanded, Draft, Error, Home, Run, Session};
+use worth_query_host::{Confined, Demanded, Draft, Error, Home, Session};
 use worth_query_open::{ExecutionRequestPolicy, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::JobContext;
 
@@ -183,7 +183,7 @@ pub fn edit(
     d: &mut Draft<'_, Assembly, Edit>,
     hooks: &AssemblyHooks,
     ops: worth_query_decl::BoundedVec<AssemblyOp, 8192>,
-) -> Result<Vec<Id>, Error> {
+) -> Result<worth_query_decl::BoundedVec<Id, 65536>, Error> {
     let mut ids = Vec::new();
     for op in ops.as_slice().iter().cloned() {
         match op {
@@ -279,7 +279,7 @@ pub fn edit(
             AssemblyOp::UnrelateContact { from, to } => d.unrelate::<Contact>(from, to)?,
         }
     }
-    Ok(ids)
+    Ok(worth_query_decl::BoundedVec::new(ids)?)
 }
 
 worth_program! {
@@ -404,12 +404,11 @@ pub fn boarded(policy: ExecutionRequestPolicy) -> (Home<Assembly>, Session<Assem
 }
 
 pub fn apply(s: &Session<Assembly>, ops: Vec<AssemblyOp>) -> Vec<Id> {
-    s.act(Run::fresh(Edit {
+    s.act(Edit {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
+    .to_vec()
 }
 
 pub fn f(v: f64) -> worth_query_decl::CanonicalF64 {

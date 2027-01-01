@@ -12,8 +12,8 @@ use worth_query_decl::{
     WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthProgram,
 };
 use worth_query_host::{
-    Acted, CommitId, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction,
-    PinnedSnapshot, Run, Session, SnapshotRead, StagedBlobId, MAIN,
+    CommitId, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, PinnedSnapshot,
+    Session, SnapshotRead, StagedBlobId, MAIN,
 };
 use worth_query_open::{CursorKey, DirectoryMode, HomeConfig};
 
@@ -55,13 +55,9 @@ pub struct Edit {
 }
 
 impl<const N: usize> InstalledAction<Files<N>> for Edit {
-    type Output = EntityRef<File>;
+    type Made = EntityRef<File>;
     type Refusal = Error;
-    fn apply(
-        d: &mut Draft<'_, Files<N>, Self>,
-        input: Self,
-        _: &(),
-    ) -> Result<Self::Output, Error> {
+    fn apply(d: &mut Draft<'_, Files<N>, Self>, input: Self, _: &()) -> Result<Self::Made, Error> {
         let ticket: StagedBlobId = worth_query_ops::decode_admitted(
             input.staged_bytes.as_bytes(),
             worth_query_ops::DecodeBudget::STORED,
@@ -174,11 +170,13 @@ fn insert<const N: usize>(s: &Session<Files<N>>, value: u8) -> (EntityRef<File>,
     let ticket = writer.commit().unwrap();
     let staged_bytes = InlineBytes::new(encode_column(&ticket).unwrap().as_bytes()).unwrap();
     let (id, receipt) = s
-        .act(Run::fresh(Edit {
-            index: value.into(),
-            staged_bytes,
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(Edit {
+                index: value.into(),
+                staged_bytes,
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     (id, receipt.commit().unwrap())
 }

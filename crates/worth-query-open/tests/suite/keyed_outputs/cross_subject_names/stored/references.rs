@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::{OpsCommittedExt, OpsConflictReviewExt, OpsReadExt};
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
 #[test]
 fn foreign_and_absent_roots_refuse_assignment_before_any_callback() {
@@ -19,15 +19,14 @@ fn foreign_and_absent_roots_refuse_assignment_before_any_callback() {
     let target = s.pin().unwrap().named::<ShelfNames>(hidden).unwrap();
     let refuse = |branch| {
         s.branches().switch(branch).unwrap();
-        s.act(Run::fresh(Stock {
+        s.act_ephemeral(Stock {
             ops: worth_query_decl::BoundedVec::new(vec![InventoryOp::InsertTicket {
                 warehouse: public,
                 target: None,
                 shelf: Some(target),
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap_err()
         .to_string()
     };
@@ -141,16 +140,20 @@ fn a_new_standing_waits_for_the_parcel_writer_to_finish_retiring_its_target() {
     let holder = EntityRef::new(parcels_now(&s)[0]).unwrap();
     let item = s.pin().unwrap().named::<ParcelNames>(holder).unwrap();
     let (out, receipt) = s
-        .act(Run::fresh(Stock {
-            ops: worth_query_decl::BoundedVec::new(vec![InventoryOp::InsertOrderAndClearShelf {
-                buyer,
-                supplier,
-                item,
-                rack,
-            }])
-            .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act_ephemeral(Stock {
+                ops: worth_query_decl::BoundedVec::new(vec![
+                    InventoryOp::InsertOrderAndClearShelf {
+                        buyer,
+                        supplier,
+                        item,
+                        rack,
+                    },
+                ])
+                .unwrap(),
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     let order = out.orders[0];
     assert_eq!(

@@ -19,8 +19,7 @@ use worth_query_decl::{
     WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthProjection, WorthQuery,
 };
 use worth_query_host::{
-    BranchId, ConflictReview, Draft, Error, GrantTarget, Home, KmsScope, Run, Session, TickSpan,
-    MAIN,
+    BranchId, ConflictReview, Draft, Error, GrantTarget, Home, KmsScope, Session, TickSpan, MAIN,
 };
 use worth_query_open::{HomeConfig, LocalKmsProvider, RamDisk, RamMedia};
 use worth_query_ops::{MissedTicks, OpsDraftAdvancedExt, OpsDraftExt, Temporal};
@@ -480,18 +479,35 @@ pub enum BankOp {
     } = 64,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.bank_out",version=1,life=owner)]
 pub struct BankOut {
-    pub hubs: Vec<EntityRef<ClearingHub>>,
-    pub customers: Vec<EntityRef<Customer>>,
-    pub accounts: Vec<EntityRef<Account>>,
-    pub subs: Vec<EntityRef<SubAccount>>,
-    pub allocations: Vec<EntityRef<Allocation>>,
-    pub regulators: Vec<EntityRef<Regulator>>,
-    pub assessments: Vec<EntityRef<Assessment>>,
-    pub guarantees: Vec<RelationId<Guarantees>>,
-    pub edge_read: Option<(EntityRef<Customer>, EntityRef<Account>, i64)>,
-    pub label_read: Option<BoundedString<32>>,
+    pub hubs: worth_query_decl::BoundedVec<EntityRef<ClearingHub>, 4096>,
+    pub customers: worth_query_decl::BoundedVec<EntityRef<Customer>, 4096>,
+    pub accounts: worth_query_decl::BoundedVec<EntityRef<Account>, 4096>,
+    pub subs: worth_query_decl::BoundedVec<EntityRef<SubAccount>, 4096>,
+    pub allocations: worth_query_decl::BoundedVec<EntityRef<Allocation>, 4096>,
+    pub regulators: worth_query_decl::BoundedVec<EntityRef<Regulator>, 4096>,
+    pub assessments: worth_query_decl::BoundedVec<EntityRef<Assessment>, 4096>,
+    pub guarantees: worth_query_decl::BoundedVec<GuaranteeKey, 4096>,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="bank.guarantee_key",version=1,life=owner)]
+pub struct GuaranteeKey([u8; 16]);
+impl GuaranteeKey {
+    pub fn edge(self) -> RelationId<Guarantees> {
+        RelationId::new(EntityId::from_le_bytes(self.0)).unwrap()
+    }
+}
+
+#[worth_query_host::action(ephemeral, name = "bank.inspect_guarantee", writes(Guarantees))]
+pub fn inspect_guarantee(
+    w: &mut Draft<'_, Bank, InspectGuarantee>,
+    id: [u8; 16],
+) -> Result<Option<(EntityRef<Customer>, EntityRef<Account>, i64)>, Error> {
+    let edge = RelationId::<Guarantees>::new(EntityId::from_le_bytes(id))?;
+    Ok(w.edge(edge)?.map(|(from, to, p)| (from, to, p.cap)))
 }
 
 /// A teller opens, edits and closes anything at the bank.
@@ -536,14 +552,14 @@ where
         + Declares<Action, DailyTeller>
         + Declares<Action, Self>,
 {
-    type Output = BankOut;
+    type Made = BankOut;
     type Refusal = Error;
 
     fn apply(
         w: &mut Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = BankOut::default();
         for op in input.ops.as_slice().iter().cloned() {
             match op {
@@ -551,15 +567,15 @@ where
                     w.in_scope(scope);
                 }
                 BankOp::InsertHub { code } => {
-                    out.hubs.push(w.insert(ClearingHub { code })?);
+                    out.hubs.try_push(w.insert(ClearingHub { code })?)?;
                 }
                 BankOp::SetHubCode { hub, code } => w.set(hub, ClearingHub::CODE, code)?,
                 BankOp::InsertCustomer { name } => {
-                    out.customers.push(w.insert(Customer { name })?);
+                    out.customers.try_push(w.insert(Customer { name })?)?;
                 }
                 BankOp::InsertCustomerKeyed { key, name } => {
                     out.customers
-                        .push(w.insert_keyed(&TextKey(key), Customer { name })?);
+                        .try_push(w.insert_keyed(&TextKey(key), Customer { name })?)?;
                 }
                 BankOp::SetCustomerName { customer, name } => {
                     w.set(customer, Customer::NAME, name)?;
@@ -573,7 +589,7 @@ where
                 BankOp::InsertAccount { owner, hub, label } => {
                     let mut row = account(owner, hub, label.as_str());
                     row.label = label;
-                    out.accounts.push(w.insert(row)?);
+                    out.accounts.try_push(w.insert(row)?)?;
                 }
                 BankOp::InsertAccountOnLastCustomer {
                     hub,
@@ -593,7 +609,7 @@ where
                         Some(k) => w.insert_keyed(&TextKey(k), row)?,
                         None => w.insert(row)?,
                     };
-                    out.accounts.push(id);
+                    out.accounts.try_push(id)?;
                 }
                 BankOp::SetAccountLabel { account, label } => {
                     w.set(account, Account::LABEL, label)?;
@@ -661,40 +677,40 @@ where
                 BankOp::DeleteAccount { account } => w.delete(account)?,
                 BankOp::MoveAccountScope { account, scope } => w.move_scope(account, scope)?,
                 BankOp::InsertSubAccount { parent, principal } => {
-                    out.subs.push(w.insert(SubAccount {
+                    out.subs.try_push(w.insert(SubAccount {
                         parent,
                         principal,
                         interest: decimal("0"),
-                    })?);
+                    })?)?;
                 }
                 BankOp::InsertSubAccountOnLastAccount { principal } => {
                     let parent = *out.accounts.last().unwrap();
-                    out.subs.push(w.insert(SubAccount {
+                    out.subs.try_push(w.insert(SubAccount {
                         parent,
                         principal,
                         interest: decimal("0"),
-                    })?);
+                    })?)?;
                 }
                 BankOp::InsertSubAccountKeyed {
                     key,
                     parent,
                     principal,
                 } => {
-                    out.subs.push(w.insert_keyed(
+                    out.subs.try_push(w.insert_keyed(
                         &TextKey(key),
                         SubAccount {
                             parent,
                             principal,
                             interest: decimal("0"),
                         },
-                    )?);
+                    )?)?;
                 }
                 BankOp::InsertSubAccountChild {
                     key,
                     parent,
                     principal,
                 } => {
-                    out.subs.push(w.insert_child(
+                    out.subs.try_push(w.insert_child(
                         parent,
                         &TextKey(key),
                         SubAccount {
@@ -702,7 +718,7 @@ where
                             principal,
                             interest: decimal("0"),
                         },
-                    )?);
+                    )?)?;
                 }
                 BankOp::SetSubAccountPrincipal { sub, principal } => {
                     w.set(sub, SubAccount::PRINCIPAL, principal)?;
@@ -717,21 +733,21 @@ where
                     pocket,
                     usd_cents,
                 } => {
-                    out.allocations.push(w.insert(Allocation {
+                    out.allocations.try_push(w.insert(Allocation {
                         account,
                         pocket,
                         usd_cents,
                         memo_code: 0,
-                    })?);
+                    })?)?;
                 }
                 BankOp::InsertAllocationOnLastAccount { pocket, usd_cents } => {
                     let account = *out.accounts.last().unwrap();
-                    out.allocations.push(w.insert(Allocation {
+                    out.allocations.try_push(w.insert(Allocation {
                         account,
                         pocket,
                         usd_cents,
                         memo_code: 0,
-                    })?);
+                    })?)?;
                 }
                 BankOp::SetAllocationCents {
                     allocation,
@@ -748,7 +764,7 @@ where
                     w.delete(allocation)?;
                 }
                 BankOp::InsertRegulator { code } => {
-                    out.regulators.push(w.insert(Regulator { code })?);
+                    out.regulators.try_push(w.insert(Regulator { code })?)?;
                 }
                 BankOp::DeleteRegulator { regulator } => w.delete(regulator)?,
                 BankOp::InsertAssessment {
@@ -757,13 +773,13 @@ where
                     probe,
                     hidden,
                 } => {
-                    out.assessments.push(w.insert(Assessment {
+                    out.assessments.try_push(w.insert(Assessment {
                         regulator: None,
                         base,
                         score,
                         probe: FormulaField::new(probe.as_str()),
                         hidden: FormulaField::new(hidden.as_str()),
-                    })?);
+                    })?)?;
                 }
                 BankOp::SetAssessmentProbe { assessment, source } => {
                     w.set(
@@ -786,13 +802,19 @@ where
                     w.set(assessment, Assessment::REGULATOR, regulator)?;
                 }
                 BankOp::RelateGuarantees { from, to, cap } => {
-                    out.guarantees
-                        .push(w.relate_identified(from, to, Guarantees { cap })?);
+                    out.guarantees.try_push(GuaranteeKey(
+                        w.relate_identified(from, to, Guarantees { cap })?
+                            .id()
+                            .to_le_bytes(),
+                    ))?;
                 }
                 BankOp::RelateGuaranteesOnLastCustomer { to, cap } => {
                     let from = *out.customers.last().unwrap();
-                    out.guarantees
-                        .push(w.relate_identified(from, to, Guarantees { cap })?);
+                    out.guarantees.try_push(GuaranteeKey(
+                        w.relate_identified(from, to, Guarantees { cap })?
+                            .id()
+                            .to_le_bytes(),
+                    ))?;
                 }
                 BankOp::RelateGuaranteesAnon { from, to } => w.relate::<Guarantees>(from, to)?,
                 BankOp::UnrelateGuaranteesAnon { from, to } => {
@@ -812,7 +834,7 @@ where
                 }
                 BankOp::ReadGuarantees { id } => {
                     let edge = RelationId::<Guarantees>::new(id)?;
-                    out.edge_read = w.edge(edge)?.map(|(from, to, p)| (from, to, p.cap));
+                    let _ = w.edge(edge)?;
                 }
                 BankOp::ScheduleDailyTeller => {
                     w.schedule::<DailyTeller>(
@@ -824,7 +846,7 @@ where
                     )?;
                 }
                 BankOp::ReadAccountLabel { account } => {
-                    out.label_read = w.read_field(account, Account::LABEL)?;
+                    let _ = w.read_field(account, Account::LABEL)?;
                 }
                 BankOp::ReadAccountTaxId { account } => {
                     let _ = w.read_field(account, Account::TAX_ID)?;
@@ -838,7 +860,7 @@ where
                     let row = w.get_row(account)?.unwrap();
                     let label = format!("{} ({})", row.label.as_str(), balance.total());
                     w.set(account, Account::LABEL, text(&label))?;
-                    out.label_read = w.read_field(account, Account::LABEL)?;
+                    assert_eq!(w.read_field(account, Account::LABEL)?, Some(text(&label)));
                 }
                 BankOp::AssertPocketTotal {
                     owner,
@@ -902,14 +924,14 @@ where
         + Declares<worth_query_decl::lowering::Reduction, ByPocket>
         + Declares<worth_query_decl::lowering::Effect, BankNotice>,
 {
-    type Output = Option<i128>;
+    type Made = Option<EntityRef<Allocation>>;
     type Refusal = Error;
 
     fn apply(
         w: &mut Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         if let Some(summary) = input.summary.as_ref() {
             w.summary(summary.as_str());
         }
@@ -923,28 +945,20 @@ where
                 i128::from(expected)
             );
         }
+        let mut hold = None;
         for spec in input.allocations.as_slice().iter().cloned() {
-            w.insert(Allocation {
+            let row = w.insert(Allocation {
                 account: spec.account,
                 pocket: spec.pocket,
                 usd_cents: spec.usd_cents,
                 memo_code: 0,
             })?;
+            hold.get_or_insert(row);
         }
         if let Some(operation) = input.notice_operation {
             w.send(&BankNotice { operation })?;
         }
-        if input.check_initial_sum.is_some() {
-            let sum = w
-                .staged_total::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(
-                    input.owner,
-                    (7,),
-                ))?
-                .sum();
-            Ok(Some(sum))
-        } else {
-            Ok(None)
-        }
+        Ok(hold)
     }
 }
 
@@ -1011,14 +1025,14 @@ where
     P: worth_query_decl::lowering::ProgramScope
         + Declares<worth_query_decl::lowering::Entity, Allocation>,
 {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
 
     fn apply(
         w: &mut Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         w.set(input.allocation, Allocation::USD_CENTS, input.cents)
     }
 }
@@ -1083,14 +1097,14 @@ where
         + Declares<worth_query_decl::lowering::Entity, Allocation>
         + Declares<worth_query_decl::lowering::Reduction, ByPocket>,
 {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
 
     fn apply(
         w: &mut Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         for op in input.ops.as_slice().iter().cloned() {
             match op {
                 RelabelOp::SetLabel { account, label } => {
@@ -1167,14 +1181,14 @@ where
         + Declares<worth_query_decl::lowering::Entity, Customer>
         + Declares<worth_query_decl::lowering::Relation, Guarantees>,
 {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
 
     fn apply(
         w: &mut Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         if let Some(owner) = input.try_owner {
             return w.set(input.account, Account::OWNER, owner);
         }
@@ -1246,7 +1260,7 @@ worth_program! {
         Allocation,
         Regulator,
         Assessment,
-        Teller,
+        Teller, InspectGuarantee,
         DailyTeller,
         Relabel,
         Draw,

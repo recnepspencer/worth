@@ -1,10 +1,10 @@
 mod parts;
 use parts::{App, Assembly, Edit, Model};
-use worth_query_host::{Run, Session};
+use worth_query_host::{Session};
 
 fn keep(session: &Session<App>) {
     let _ = session.preview(
-        Run::fresh(Edit {}),
+        Edit {},
         |(), preview| Ok(preview.part::<Assembly>().part::<Model>()),
     );
 }

@@ -1,6 +1,5 @@
 use super::*;
 use worth_query_host::SnapshotRead;
-use worth_query_ops::OpsCommittedExt;
 
 // A fresh calculation from the authored layout. Check every emitted row,
 // every point lookup and a covering scan (including any orphaned postings).
@@ -99,8 +98,8 @@ fn sequence(workers: usize, seed: usize) -> Vec<Vec<u8>> {
             }
         }
         let (out, receipt) = s
-            .act(Run::fresh(Edit::ops(ops)))
-            .and_then(Acted::executed)
+            .observe_publication(|session| session.act(Edit::ops(ops)))
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         if insert_nine {
             ids.push(out.bookings[0]);

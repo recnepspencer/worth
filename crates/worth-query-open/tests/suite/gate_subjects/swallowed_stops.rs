@@ -6,7 +6,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, Landing, RebacPolicy, Scope, ScopeKey, ScopeRows,
     Violation, WorthAction, WorthBranch, WorthEntity,
 };
-use worth_query_host::{Acted, Error, Run, Session, MAIN};
+use worth_query_host::{Error, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::GateReadiness;
 use worth_query_ops::OpsReadinessExt;
@@ -109,12 +109,11 @@ fn previewed(units: u64, sound: bool) -> Result<GateReadiness, Error> {
     let draft = session.branches().create("draft").unwrap();
     session.branches().switch(draft).unwrap();
     session
-        .act(Run::fresh(InsertSheet {
+        .act(InsertSheet {
             scope: None,
             units,
             sound,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     session.branches().switch(MAIN).unwrap();
     let review = session

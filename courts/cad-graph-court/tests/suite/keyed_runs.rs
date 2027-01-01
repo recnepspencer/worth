@@ -233,9 +233,15 @@ fn an_identical_retry_of_a_fixed_id_insert_under_a_precondition_replays() {
         tx.put(fixed, TAG, vec![Value::Int(5)])?;
         tx.put(face, TAG, vec![Value::Int(2)])
     };
-    let first = court.home.run_with_key(keyed(), |tx, _| insert(tx)).unwrap();
+    let first = court
+        .home
+        .run_with_key(keyed(), |tx, _| insert(tx))
+        .unwrap();
     assert!(matches!(first, KeyedOutcome::Executed(..)));
-    let again = court.home.run_with_key(keyed(), |tx, _| insert(tx)).unwrap();
+    let again = court
+        .home
+        .run_with_key(keyed(), |tx, _| insert(tx))
+        .unwrap();
     assert!(matches!(again, KeyedOutcome::Replayed { .. }), "{again:?}");
 }
 

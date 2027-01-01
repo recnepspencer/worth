@@ -17,8 +17,8 @@ use worth_query_decl::{
     ScopeKey, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ApprovalDigest, ApprovalDiscard, BranchId, Draft, Error, GrantTarget, Home,
-    LandingOutcome, RefusalKind, Run, Session, MAIN,
+    ApprovalDigest, ApprovalDiscard, BranchId, Draft, Error, GrantTarget, Home, LandingOutcome,
+    RefusalKind, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 
@@ -136,11 +136,11 @@ pub(super) fn desks() -> Desks {
 }
 
 pub(super) fn file(session: &Session<Desk>, scope: ScopeKey, title: &str) -> EntityRef<Ticket> {
-    let acted = session.act(Run::fresh(FileTicket {
+    let acted = session.act(FileTicket {
         scope,
         title: text(title),
-    }));
-    acted.and_then(Acted::executed).unwrap().0
+    });
+    acted.unwrap()
 }
 
 /// A branch `session` forks from main and files `titles` on, one commit

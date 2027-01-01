@@ -8,9 +8,7 @@ use std::sync::{Arc, Mutex};
 use worth_query_host::SnapshotRead;
 
 use worth_query_decl::{Ability, EntityRef, Rights};
-use worth_query_host::{
-    Acted, BranchId, Error, Grant, GrantTarget, Home, PinnedSnapshot, Run, Session, MAIN,
-};
+use worth_query_host::{BranchId, Error, Grant, GrantTarget, Home, PinnedSnapshot, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{
@@ -30,11 +28,10 @@ const TABLE: usize = usize::MAX;
 
 fn edit(session: &Session<Cad>, branch: BranchId, ops: Vec<CadOp>) -> CadResult {
     session.branches().switch(branch).unwrap();
-    let (answer, _) = session
-        .act(Run::fresh(EditCad {
+    let answer = session
+        .act(EditCad {
             batch: CadOps { ops },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     session.branches().switch(MAIN).unwrap();
     answer
@@ -94,7 +91,15 @@ fn workspace() -> (Home<Cad>, Session<Cad>, BranchId, Ran) {
     )
     .parts;
     let feature = merger.branches().create("feature").unwrap();
-    (home, merger, feature, Ran { log, parts })
+    (
+        home,
+        merger,
+        feature,
+        Ran {
+            log,
+            parts: parts.to_vec(),
+        },
+    )
 }
 
 /// Where each of `parts` lies, as `read` answers.
@@ -303,14 +308,14 @@ fn a_previewed_action_reuses_the_memos_its_write_leaves_valid() {
         .diagnostics()
         .reading_stats();
     let seen = merger.preview(
-        worth_query_host::Run::fresh(crate::suite::fixture::EditCad {
+        crate::suite::fixture::EditCad {
             batch: crate::suite::fixture::CadOps {
                 ops: vec![crate::suite::fixture::CadOp::SetPartX {
                     part: ran.parts[3],
                     x: 33,
                 }],
             },
-        }),
+        },
         |_, settled| ran.positions(|x| settled.once::<PartCount>(x)),
     );
     assert_eq!(seen.unwrap(), [0, 1, 2, 33, 4, 5]);
@@ -412,10 +417,9 @@ fn a_candidate_that_refiles_a_row_out_of_reach_answers_from_no_memo() {
             size: 1,
         });
         editor
-            .act(Run::fresh(DriveEdit {
+            .act(DriveEdit {
                 batch: DriveOps { ops },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         editor.branches().switch(MAIN).unwrap();
         source
@@ -456,14 +460,14 @@ fn preview_reuses_an_older_variant_without_changing_branch_state() {
     let before = worth_query_ops::OpsHome::new(&home).memo_stats().unwrap();
     let seen = merger
         .preview(
-            worth_query_host::Run::fresh(crate::suite::fixture::EditCad {
+            crate::suite::fixture::EditCad {
                 batch: crate::suite::fixture::CadOps {
                     ops: vec![crate::suite::fixture::CadOp::SetPartX {
                         part: ran.parts[0],
                         x: 0,
                     }],
                 },
-            }),
+            },
             |_, pin| positions(&ran.parts[..1], |x| pin.once::<PartCount>(x)),
         )
         .unwrap();
@@ -486,14 +490,14 @@ fn one_staged_diff_serves_all_readings_of_the_same_basis() {
         .reading_stats();
     let seen = merger
         .preview(
-            worth_query_host::Run::fresh(crate::suite::fixture::EditCad {
+            crate::suite::fixture::EditCad {
                 batch: crate::suite::fixture::CadOps {
                     ops: vec![crate::suite::fixture::CadOp::SetPartX {
                         part: ran.parts[3],
                         x: 33,
                     }],
                 },
-            }),
+            },
             |_, pin| ran.positions(|x| pin.once::<PartCount>(x)),
         )
         .unwrap();
@@ -512,14 +516,14 @@ fn repeated_cold_demands_in_one_inspection_execute_once() {
     let (_, merger, _, ran) = workspace();
     merger
         .preview(
-            worth_query_host::Run::fresh(crate::suite::fixture::EditCad {
+            crate::suite::fixture::EditCad {
                 batch: crate::suite::fixture::CadOps {
                     ops: vec![crate::suite::fixture::CadOp::SetPartX {
                         part: ran.parts[0],
                         x: 42,
                     }],
                 },
-            }),
+            },
             |_, pin| {
                 for _ in 0..8 {
                     let seen = positions(&ran.parts[..1], |x| pin.once::<PartCount>(x))?;

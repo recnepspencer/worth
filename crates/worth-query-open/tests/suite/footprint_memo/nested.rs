@@ -12,19 +12,16 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 use worth_query_decl::{Ability, EntityRef, Rights};
-use worth_query_host::{
-    Acted, Demanded, Grant, GrantTarget, Home, PinnedSnapshot, Run, Session, SnapshotRead,
-};
+use worth_query_host::{Demanded, Grant, GrantTarget, Home, PinnedSnapshot, Session, SnapshotRead};
 use worth_query_open::{MemoBudget, RamDisk, RamMedia};
 
 fn change(editor: &Session<Cad>, part: EntityRef<Part>, x: i64) {
     editor
-        .act(Run::fresh(crate::suite::fixture::EditCad {
+        .act(crate::suite::fixture::EditCad {
             batch: crate::suite::fixture::CadOps {
                 ops: vec![crate::suite::fixture::CadOp::SetPartX { part, x }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 

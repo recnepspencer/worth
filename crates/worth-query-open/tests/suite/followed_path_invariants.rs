@@ -11,7 +11,7 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows,
     Violation, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Run, Session, MAIN};
+use worth_query_host::{Draft, Error, GrantTarget, Session, MAIN};
 
 use super::fixture::{config, grant, text, OWNER, SCOPE};
 
@@ -102,6 +102,7 @@ pub enum WorkOp {
 }
 
 #[worth_query_host::action(
+    ephemeral,
     name = "work.edit",
     writes(Task, Milestone, Project, PartOf, InProject)
 )]
@@ -176,9 +177,8 @@ fn owner() -> Session<Work> {
 
 fn edit(session: &Session<Work>, op: WorkOp) -> Result<Option<Plan>, Error> {
     session
-        .act(Run::fresh(WorkEdit { op }))
-        .and_then(Acted::executed)
-        .map(|(answer, _)| answer)
+        .act_ephemeral(WorkEdit { op })
+        .map_err(worth_query_host::Error::from)
 }
 
 fn refused<T: std::fmt::Debug>(outcome: Result<T, Error>) {

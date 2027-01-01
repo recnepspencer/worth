@@ -48,23 +48,17 @@ fn a_deleted_shelf_lands_without_the_links_its_producer_gave_it() {
                 .unwrap();
         let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
         let warehouse = s
-            .act(Run::fresh(Arrange::one(ArrangeOp::InsertWarehouse {
-                revision: 0,
-            })))
-            .and_then(Acted::executed)
+            .act(Arrange::one(ArrangeOp::InsertWarehouse { revision: 0 }))
             .unwrap()
-            .0
             .warehouses[0];
         let shelf = s
-            .act(Run::fresh(Arrange::one(ArrangeOp::InsertShelf {
+            .act(Arrange::one(ArrangeOp::InsertShelf {
                 warehouse,
                 number: 0,
                 parcels: text(plan),
                 crates: text(""),
-            })))
-            .and_then(Acted::executed)
+            }))
             .unwrap()
-            .0
             .shelves[0];
         let rests = |s: &Session<Anchors>| {
             let pin = s.pin().unwrap();
@@ -74,22 +68,19 @@ fn a_deleted_shelf_lands_without_the_links_its_producer_gave_it() {
         if gesture {
             let gesture = s.begin_gesture().unwrap();
             gesture
-                .act(Run::fresh(Arrange::one(ArrangeOp::DeleteShelf { shelf })))
-                .and_then(Acted::executed)
+                .act(Arrange::one(ArrangeOp::DeleteShelf { shelf }))
                 .unwrap();
             gesture.adopt(None).unwrap();
         } else {
             let draft = s.branches().create("draft").unwrap();
             s.branches().switch(draft).unwrap();
-            s.act(Run::fresh(Arrange::one(ArrangeOp::DeleteShelf { shelf })))
-                .and_then(Acted::executed)
+            s.act(Arrange::one(ArrangeOp::DeleteShelf { shelf }))
                 .unwrap();
             s.branches().switch(MAIN).unwrap();
-            s.act(Run::fresh(Arrange::one(ArrangeOp::SetWarehouseRevision {
+            s.act(Arrange::one(ArrangeOp::SetWarehouseRevision {
                 warehouse,
                 revision: 1,
-            })))
-            .and_then(Acted::executed)
+            }))
             .unwrap();
             let preview = s
                 .branches()

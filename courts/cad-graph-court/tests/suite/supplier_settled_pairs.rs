@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
-use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session, MAIN};
+use worth_query_host::{Draft, Error, Grant, GrantTarget, Home, HomeId, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 const SUPPLIER_A: ScopeKey = ScopeKey::__from_raw_storage(0x5001);
@@ -94,7 +94,13 @@ pub struct PartnerSpec {
 #[worth_query_host::action(name = "cad_pairs.seed_200", writes(AnchorPart, PartnerPart))]
 pub fn seed_two_hundred(
     d: &mut Draft<'_, CadPairProgram, SeedTwoHundred>,
-) -> Result<(EntityRef<AnchorPart>, Vec<EntityRef<PartnerPart>>), Error> {
+) -> Result<
+    (
+        EntityRef<AnchorPart>,
+        worth_query_decl::BoundedVec<EntityRef<PartnerPart>, 65536>,
+    ),
+    Error,
+> {
     let anchor = d.in_scope(SUPPLIER_A).insert(AnchorPart {
         bounds: cube(0.0, 0.0, 0.0, 10.0),
         tolerance_um: 50,
@@ -110,7 +116,8 @@ pub fn seed_two_hundred(
         })?;
         partners.push(p);
     }
-    Ok((anchor, partners))
+    let (v0, v1) = (anchor, partners);
+    Ok((v0, worth_query_decl::BoundedVec::new(v1)?))
 }
 
 #[worth_query_host::action(name = "cad_pairs.seed_scene", writes(AnchorPart, PartnerPart))]
@@ -120,7 +127,13 @@ pub fn seed_scene(
     tolerance_um: i64,
     rework_cost: i64,
     partners: BoundedVec<PartnerSpec, 8>,
-) -> Result<(EntityRef<AnchorPart>, Vec<EntityRef<PartnerPart>>), Error> {
+) -> Result<
+    (
+        EntityRef<AnchorPart>,
+        worth_query_decl::BoundedVec<EntityRef<PartnerPart>, 65536>,
+    ),
+    Error,
+> {
     let anchor = d.in_scope(SUPPLIER_A).insert(AnchorPart {
         bounds: anchor_bounds,
         tolerance_um,
@@ -135,7 +148,8 @@ pub fn seed_scene(
             unit_cost: p.unit_cost,
         })?);
     }
-    Ok((anchor, out))
+    let (v0, v1) = (anchor, out);
+    Ok((v0, worth_query_decl::BoundedVec::new(v1)?))
 }
 
 #[worth_query_host::action(name = "cad_pairs.add_partner", writes(PartnerPart))]
@@ -306,11 +320,7 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
     let home = open_cad_pairs(&disk, &trace);
     let (admin_id, admin) = grant_user(&home, "integrator", ADMIN_RIGHTS, &ALL_SUPPLIERS);
 
-    let (anchor, partners) = admin
-        .act(Run::fresh(SeedTwoHundred {}))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+    let (anchor, partners) = admin.act(SeedTwoHundred {}).unwrap();
 
     let (initial_decided, initial_priced) = trace.take();
     assert_eq!(initial_decided.len(), 200);
@@ -322,13 +332,12 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
         .pair_stats::<CheckFit>();
     let target = partners[137];
     admin
-        .act(Run::fresh(EditPartner {
+        .act(EditPartner {
             partner: target,
             clearance_um: Some(999),
             unit_cost: None,
             bounds: None,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let (decided, priced) = trace.take();
     let after = worth_query_ops::OpsHome::new(&home)
@@ -344,13 +353,12 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
         .diagnostics()
         .pair_stats::<CheckFit>();
     admin
-        .act(Run::fresh(EditPartner {
+        .act(EditPartner {
             partner: partners[42],
             clearance_um: None,
             unit_cost: Some(777),
             bounds: None,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let (decided, priced) = trace.take();
     let after = worth_query_ops::OpsHome::new(&home)
@@ -374,13 +382,12 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
         .pair_stats::<CheckFit>();
     let target2 = partners[19];
     admin
-        .act(Run::fresh(EditPartner {
+        .act(EditPartner {
             partner: target2,
             clearance_um: Some(888),
             unit_cost: None,
             bounds: None,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let (decided, priced) = trace.take();
     let after = worth_query_ops::OpsHome::new(&home)

@@ -8,13 +8,11 @@ use std::sync::Arc;
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{
-    Acted, DerivedReport, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session,
-    SnapshotRead, MAIN,
+    DerivedReport, Draft, Error, Grant, GrantTarget, Home, HomeId, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{
     CursorKey, ExecutionRequestPolicy, HomeConfig, ManualClock, RamDisk, RamMedia,
 };
-use worth_query_ops::OpsCommittedExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "plate.part")]
@@ -100,18 +98,21 @@ pub fn drill_holes(
     d: &mut Draft<'_, Plate, DrillHoles>,
     part: EntityRef<Part>,
     holes: BoundedVec<HoleSpec, 64>,
-) -> Result<Vec<EntityRef<Feature>>, Error> {
-    holes
-        .as_slice()
-        .iter()
-        .map(|h| {
-            d.insert(Feature {
-                part,
-                position: h.at + 1,
-                area: h.area,
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Feature>, 65536>, Error> {
+    let rows = (|| -> Result<Vec<EntityRef<Feature>>, Error> {
+        holes
+            .as_slice()
+            .iter()
+            .map(|h| {
+                d.insert(Feature {
+                    part,
+                    position: h.at + 1,
+                    area: h.area,
+                })
             })
-        })
-        .collect()
+            .collect()
+    })()?;
+    Ok(worth_query_decl::BoundedVec::new(rows)?)
 }
 
 #[worth_query_host::action(name = "plate.relocate", writes(Feature::AREA))]
@@ -289,25 +290,22 @@ fn drill(s: &Session<Plate>, part: EntityRef<Part>, holes: &[(u64, SpatialBox<2>
         .iter()
         .map(|&(at, area)| HoleSpec { at, area })
         .collect();
-    s.act(Run::fresh(DrillHoles {
+    s.act(DrillHoles {
         part,
         holes: BoundedVec::new(specs).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
+    .into_iter()
+    .collect()
 }
 
 fn stock(s: &Session<Plate>) -> EntityRef<Part> {
-    s.act(Run::fresh(StockPlate {}))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    s.act(StockPlate {}).unwrap()
 }
 
 fn relocate(s: &Session<Plate>, hole: Hole, to: SpatialBox<2>) -> DerivedReport {
-    s.act(Run::fresh(RelocateHole { hole, to }))
-        .and_then(Acted::executed)
+    s.observe_publication(|session| session.act(RelocateHole { hole, to }))
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap()
         .1
         .derived()
@@ -402,11 +400,10 @@ fn an_unchanged_total_is_cut_off_though_later_stages_reach_more_of_the_plate() {
 
     // Swapping two labels changes both scalar inputs but preserves their sum.
     // This time Tally must execute and cut off its equal answer exactly once.
-    s.act(Run::fresh(SwapPositions {
+    s.act(SwapPositions {
         a: holes[0],
         b: holes[1],
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     let after = tally();
     assert_eq!(

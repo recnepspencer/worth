@@ -4,29 +4,37 @@ use super::*;
 fn a_reference_gate_and_a_deadline_gate_each_guard_the_same_branch() {
     let (time, _home, s) = world();
     let out = s
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::SeedReferenceAndTerm]).unwrap(),
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let (face, datum) = (out.faces[0], out.datums[0]);
     let before = s.branch_head().unwrap();
     let broken = s
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::DeleteFace { face }]).unwrap(),
-        }))
+        })
         .unwrap_err();
-    assert_eq!(broken.gate().map(|g| g.gate()), Some(REFERENCES.id()));
+    assert_eq!(
+        worth_query_host::Error::from(broken.clone())
+            .gate()
+            .map(|g| g.gate()),
+        Some(REFERENCES.id())
+    );
     assert_eq!(broken.spec().gate_subject, Some(datum.id()));
     time.advance(Duration::from_micros(1)).unwrap();
     let expired = s
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::SetFaceArea { face, area: 2 }])
                 .unwrap(),
-        }))
+        })
         .unwrap_err();
-    assert_eq!(expired.gate().map(|g| g.gate()), Some(CURRENT.id()));
+    assert_eq!(
+        worth_query_host::Error::from(expired.clone())
+            .gate()
+            .map(|g| g.gate()),
+        Some(CURRENT.id())
+    );
     assert_eq!(expired.spec().gate_reason, Some("expired"));
     assert_eq!(s.branch_head().unwrap(), before);
 }
@@ -35,31 +43,31 @@ fn a_reference_gate_and_a_deadline_gate_each_guard_the_same_branch() {
 fn indexed_current_gate_checks_unchanged_rows_on_the_actual_candidate_at_publication() {
     let (time, home, s) = world();
     let term = s
-        .act(Run::fresh(InsertTerm {
+        .act(InsertTerm {
             scope: None,
             until: Some(at(1)),
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let other = quote(&s, 0, None);
     let writer = home
         .session(principal(&home, "writer", &[Ability::Read, Ability::Write]))
         .unwrap();
-    let denied = writer.act(Run::fresh(Edit {
+    let denied = writer.act(Edit {
         ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::RelyOnTerm { term }]).unwrap(),
-    }));
+    });
     assert!(matches!(denied, Err(ref e) if e.code() == "HOST_WITHHELD"));
     let before = s.branch_head().unwrap();
     let ((), staged) = s
         .prepare_preview(
-            Run::fresh(Edit {
+            &s.plan(Edit {
                 ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::SetQuotePrice {
                     row: other,
                     price: 1,
                 }])
                 .unwrap(),
-            }),
+            })
+            .unwrap(),
+            None,
             |_, _| Ok(()),
         )
         .and_then(PreparedPreview::settled)
@@ -84,10 +92,10 @@ fn indexed_current_gate_checks_unchanged_rows_on_the_actual_candidate_at_publica
         rely(&s, other).unwrap_err().gate().map(|g| g.gate()),
         Some(CURRENT.id())
     );
-    s.act(Run::fresh(Edit {
+    s.act(Edit {
         ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::SetTermUntil { term, until: None }])
             .unwrap(),
-    }))
+    })
     .unwrap();
     rely(&s, other).unwrap();
 }

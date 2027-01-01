@@ -3,7 +3,7 @@
 //! snapshot counts as disclosed never move with rows it may not see.
 
 use worth_query_decl::lowering::Disclosed;
-use worth_query_host::{Acted, Run, SnapshotRead};
+use worth_query_host::SnapshotRead;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
 use super::fixture::{
@@ -14,14 +14,13 @@ use super::fixture::{
 #[test]
 fn sensitive_fields_are_withheld_from_a_plain_reader() {
     let (home, editor) = editor_home();
-    let (bracket, _) = editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let bracket = editor
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("bracket"),
             x: 3,
             y: 4,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let seen = viewer.pin().unwrap().view(bracket).unwrap();
@@ -36,28 +35,23 @@ fn sensitive_fields_are_withheld_from_a_plain_reader() {
 #[test]
 fn an_ungranted_reader_cannot_tell_a_hidden_row_from_an_absent_one() {
     let (home, editor) = editor_home();
-    let (bracket, _) = editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let bracket = editor
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("bracket"),
             x: 3,
             y: 4,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
-    let (gone, _) = editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let gone = editor
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("gone"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
-    editor
-        .act(Run::fresh(DeletePart { part: gone }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(DeletePart { part: gone }).unwrap();
     let stranger = home.session(entrant(&home, "stranger")).unwrap();
     let hidden = stranger
         .pin()
@@ -71,11 +65,10 @@ fn an_ungranted_reader_cannot_tell_a_hidden_row_from_an_absent_one() {
     assert!(!stranger.pin().unwrap().exists(bracket).unwrap());
     assert!(!stranger.pin().unwrap().exists(gone).unwrap());
     let write = stranger
-        .act(Run::fresh(crate::suite::fixture::SetPartX {
+        .act(crate::suite::fixture::SetPartX {
             part: bracket,
             x: 9,
-        }))
-        .and_then(Acted::executed)
+        })
         .map(|_| ())
         .unwrap_err();
     assert!(matches!(write, ref e if e.category() == worth_query_host::ErrorKind::NotFound));
@@ -84,16 +77,15 @@ fn an_ungranted_reader_cannot_tell_a_hidden_row_from_an_absent_one() {
 #[test]
 fn an_absent_field_and_a_withheld_one_answer_apart() {
     let (home, editor) = editor_home();
-    let (res, _) = editor
-        .act(Run::fresh(EditCad {
+    let res = editor
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![CadOp::InsertVault {
                     scope: None,
                     label: text("v"),
                 }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let empty = res.vaults[0];
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
@@ -140,10 +132,9 @@ fn rows_disclosed_with(hidden: usize) -> u64 {
         });
     }
     editor
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps { ops },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let pin = viewer.pin().unwrap();
@@ -179,13 +170,12 @@ fn supplier_displays_have_equal_wakes_frames_and_boundaries() {
         .unwrap();
         install(&mut d);
         if hidden {
-            s.act(Run::fresh(InsertPart {
+            s.act(InsertPart {
                 scope: Some(EDITED_ELSEWHERE[0].get()),
                 name: text("private"),
                 x: 1,
                 y: 1,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         }
         let quiet = matches!(d.poll().unwrap(), DisplayFrame::Quiet);
@@ -215,9 +205,8 @@ fn a_withheld_piece_has_uniform_standing_and_gate_answer() {
             GrantTarget::Scope(secret),
         );
         let hidden = seeded(&home, || {
-            let hidden = edit(
-                &s,
-                Edit {
+            let hidden = s
+                .act_ephemeral(Edit {
                     batch: PickOps {
                         ops: vec![PickOp::SplitWithSecretFace {
                             secret: secret.get(),
@@ -225,10 +214,9 @@ fn a_withheld_piece_has_uniform_standing_and_gate_answer() {
                             left: drawing.left,
                         }],
                     },
-                },
-            )
-            .unwrap()
-            .faces[0];
+                })
+                .unwrap()
+                .faces[0];
             if retire {
                 edit(&s, DeleteFace { face: hidden }).unwrap();
             }

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights, Timestamp};
 use worth_query_host::{
-    Acted, BranchId, Error, Grant, GrantTarget, Home, Run, RunKey, Session, TickSpan, MAIN,
+    BranchId, Error, Grant, GrantTarget, Home, IdempotencyKey, Session, TickSpan, MAIN,
 };
 use worth_query_open::{HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{DriverOutcome, EffectPin, Inbound, MissedTicks, ReconcileOutcome, Temporal};
@@ -34,6 +34,7 @@ struct Script {
     grants: [u32; 2],
     watch: Option<Held<Ops, AllTickets>>,
     effects: Vec<u64>,
+    publications: BTreeMap<(i64, BranchId, [u8; 32]), Vec<u64>>,
     claims: BTreeMap<
         i64,
         (
@@ -91,6 +92,7 @@ fn open() -> Script {
         grants: [0; 2],
         watch: None,
         effects: Vec::new(),
+        publications: BTreeMap::new(),
         claims: BTreeMap::new(),
         pins: BTreeMap::new(),
         side: None,
@@ -138,13 +140,11 @@ impl Script {
                 let title = format!("t{}", self.rows.len());
                 let sent = u32::try_from(b).unwrap();
                 let row = editor
-                    .act(Run::fresh(Edit::one(OpsEditOp::InsertTicket {
+                    .act(Edit::one(OpsEditOp::InsertTicket {
                         title: text(&title),
                         sent,
-                    })))
-                    .and_then(Acted::executed)
+                    }))
                     .unwrap()
-                    .0
                     .tickets[0];
                 let _ = self.target.set(row);
                 self.rows.push(row);
@@ -156,11 +156,7 @@ impl Script {
                     u32::try_from(b).unwrap(),
                 );
                 editor
-                    .act(Run::fresh(Edit::one(OpsEditOp::SetTicketSent {
-                        ticket: row,
-                        sent,
-                    })))
-                    .and_then(Acted::executed)
+                    .act(Edit::one(OpsEditOp::SetTicketSent { ticket: row, sent }))
                     .unwrap();
                 ("ok", 0, 0)
             }
@@ -220,13 +216,14 @@ impl Script {
                     .fork_environment(editor, "rollout")
                     .unwrap();
                 editor.branches().switch(branch).unwrap();
-                let sent = editor
-                    .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
-                        operation: 900,
-                    })))
-                    .and_then(Acted::executed)
+                let (_, sent) = editor
+                    .observe_publication(|s| {
+                        s.act(SendEffect::one(OpsNotifyOp::SendOpsEffect {
+                            operation: 900,
+                        }))
+                    })
                     .unwrap();
-                self.effects.extend(sent.1.effects());
+                self.effects.extend(sent.unwrap().effects());
                 editor.branches().switch(MAIN).unwrap();
                 ("ok", 0, 0)
             }
@@ -285,33 +282,46 @@ impl Script {
     fn run(&mut self, who: i64, (raw, mode, n): (i64, i64, i64)) -> Answer {
         let raw = [u8::try_from(raw).unwrap(); 32];
         let key = match mode {
-            0 => RunKey::windowed(self.home.clock().unwrap(), raw),
-            1 => RunKey::unbounded(raw),
-            _ => RunKey::windowed(Timestamp::from_unix_micros(1_000_000), raw),
+            0 => IdempotencyKey::windowed(self.home.clock().unwrap(), raw),
+            1 => IdempotencyKey::unbounded(raw),
+            _ => IdempotencyKey::windowed(Timestamp::from_unix_micros(1_000_000), raw),
         };
-        let sent = self.session(who).act(
-            Run::fresh(SendEffect {
-                ops: worth_query_decl::BoundedVec::new(
-                    (0..n)
-                        .map(|k| OpsNotifyOp::SendOpsEffect {
-                            operation: 100 + u64::try_from(k).unwrap(),
-                        })
-                        .collect(),
-                )
-                .unwrap(),
-            })
-            .with_request_key(key.with_request([9; 32])),
-        );
+        let address = (who, self.session(who).branch().unwrap(), raw);
+        let sent = self.session(who).observe_publication(|s| {
+            s.act_keyed(
+                key,
+                SendEffect {
+                    ops: worth_query_decl::BoundedVec::new(
+                        (0..n)
+                            .map(|k| OpsNotifyOp::SendOpsEffect {
+                                operation: 100 + u64::try_from(k).unwrap(),
+                            })
+                            .collect(),
+                    )
+                    .unwrap(),
+                },
+            )
+        });
         match sent {
-            Ok(Acted::Executed(_, receipt)) => {
+            Ok((_, Some(receipt))) => {
+                self.publications
+                    .insert(address, receipt.effects().to_vec());
                 self.effects.extend(receipt.effects());
                 ("executed", n, 0)
             }
-            Ok(Acted::Replayed { effects, .. }) => {
-                let first = effects.first().map_or(-1, |effect| state(effect.state()));
+            Ok((_, None)) => {
+                let effects = &self.publications[&address];
+                let first = effects.first().map_or(-1, |id| {
+                    state(
+                        worth_query_ops::OpsHome::new(&self.home)
+                            .effect(*id)
+                            .unwrap()
+                            .state(),
+                    )
+                });
                 ("replayed", i64::try_from(effects.len()).unwrap(), first)
             }
-            Ok(Acted::Conflict) => ("conflict", 0, 0),
+            Err(worth_query_host::Refused::IdempotencyConflict {}) => ("conflict", 0, 0),
             Err(ref e) if e.code() == "HOST_IDEMPOTENCY_UNKNOWN" => ("unknown", 0, 0),
             other => panic!("an unexpected keyed outcome: {other:?}"),
         }
@@ -378,12 +388,12 @@ impl Script {
 
 fn schedule(session: &Session<Ops>, kind: ScheduleActionKind, name: &str) -> Result<(), Error> {
     session
-        .act(Run::fresh(Edit::one(OpsEditOp::DefineSchedule {
+        .act(Edit::one(OpsEditOp::DefineSchedule {
             kind,
             name: text(name),
             temporal: TemporalSpec::from_temporal(every_second()),
-        })))
-        .and_then(Acted::executed)
+        }))
+        .map_err(worth_query_host::Error::from)
         .map(drop)
 }
 

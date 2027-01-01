@@ -105,20 +105,18 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
     let branches = session.branches();
     let line = branches.create("assembly").unwrap();
     branches.switch(line).unwrap();
-    let parts: Vec<_> = super::program::run_action(
-        &session,
-        super::program::InsertAssembly {
+    let parts: Vec<_> = session
+        .act_ephemeral(super::program::InsertAssembly {
             parts: PARTS as u32,
             sheets_per_part: 1,
             mesh_len: MESH as u32,
             sheet_len: SHEET as u32,
             cost_layout: true,
-        },
-    )
-    .unwrap()
-    .into_iter()
-    .map(|(part, _)| part)
-    .collect();
+        })
+        .unwrap()
+        .into_iter()
+        .map(|(part, _)| part)
+        .collect();
     branches.switch(MAIN).unwrap();
     super::program::run_action(
         &session,

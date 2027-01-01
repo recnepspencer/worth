@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering;
 use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{EntityRef, Rights, Timestamp};
-use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Run, RunKey, SnapshotRead};
+use worth_query_host::{Draft, Error, Grant, GrantTarget, IdempotencyKey, SnapshotRead};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 
 use super::fixture::shop::{
@@ -25,15 +25,16 @@ fn a_revoked_approver_replays_no_keyed_receipt() {
     let (approver, po) = approving(&home);
     let shown = approver.durable_shown().unwrap();
     let approve = || {
-        let key = RunKey::unbounded([1; 32]).with_request([2; 32]);
-        approver.act(worth_query_host::Run::reviewed(
-            shown.head(),
-            key,
-            ReviewPo { po },
-        ))
+        let key = IdempotencyKey::unbounded([1; 32]);
+        approver.execute(
+            &approver
+                .plan_reviewed(shown.head(), key, ReviewPo { po })
+                .unwrap(),
+            None,
+        )
     };
-    assert!(matches!(approve().unwrap(), Acted::Executed(..)));
-    assert!(matches!(approve().unwrap(), Acted::Replayed { .. }));
+    approve().unwrap();
+    approve().unwrap();
     revoke_approval(&home);
     let replayed = approve();
     assert!(
@@ -44,26 +45,27 @@ fn a_revoked_approver_replays_no_keyed_receipt() {
 
 #[test]
 fn a_revocation_landing_mid_attempt_refuses_the_approval_with_nothing_written() {
-    for run in [None, Some(RunKey::unbounded([3; 32]).with_request([4; 32]))] {
+    for run in [None, Some(IdempotencyKey::unbounded([3; 32]))] {
         let hooks = ShopHooks::default();
         let home = home_with(hooks.clone());
         let (approver, po) = approving(&home);
-        let req = Run::fresh(ApprovePo {
+        let req = ApprovePo {
             po,
             pause_on_first: true,
             advance_secs: 0,
-        });
-        let req = match run {
-            Some(key) => req.with_request_key(key),
-            None => req,
         };
-        let refused = hooks
-            .approve_pause
-            .during(|| approver.act(req), || revoke_approval(&home));
+
+        let refused = hooks.approve_pause.during(
+            || match run {
+                Some(key) => approver.act_keyed(key, req),
+                None => approver.act(req),
+            },
+            || revoke_approval(&home),
+        );
         // The approver's authority moved under the attempt: its refusal is
         // withheld like any answer it decided.
         assert!(
-            matches!(refused, Ok(Acted::Withheld)),
+            matches!(refused, Err(ref error) if error.code()=="HOST_RELEASE_UNAVAILABLE"),
             "{run:?}: {refused:?}"
         );
         assert!(
@@ -93,20 +95,22 @@ fn an_approval_whose_grant_lapses_before_the_commit_seals_is_refused_with_nothin
     let window = Grant::allow(id, approver.principal(), rights, GrantTarget::Scope(FLOOR));
     home.govern(|tx| tx.grant(&window.expiring_at(lapses)))
         .unwrap();
-    let (res, _) = approver
-        .act(Run::fresh(Curate {
+    let res = approver
+        .act(Curate {
             op: CurateOp::InsertPurchaseOrder { approved: false },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let po = res.po.unwrap();
-    let refused = approver.act(Run::fresh(ApprovePo {
+    let refused = approver.act(ApprovePo {
         po,
         pause_on_first: false,
         advance_secs: 10,
-    }));
+    });
     // The grant lapsed under the attempt: its refusal is withheld.
-    assert!(matches!(refused, Ok(Acted::Withheld)), "{refused:?}");
+    assert!(
+        matches!(refused, Err(ref error) if error.code()=="HOST_RELEASE_UNAVAILABLE"),
+        "{refused:?}"
+    );
     assert!(!approver.pin().unwrap().view(po).unwrap().approved);
 }
 
@@ -116,31 +120,26 @@ fn a_subject_the_approver_may_not_see_refuses_as_an_absent_one() {
     let (approver, po) = approving(&home);
     let (curator, _) = catalogued(&home);
     let hidden = curator
-        .act(Run::fresh(Curate {
+        .act(Curate {
             op: CurateOp::InsertPurchaseOrderInCatalog { approved: false },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
         .po
         .unwrap();
     let absent = approver
-        .act(Run::fresh(Curate {
+        .act(Curate {
             op: CurateOp::InsertAndDeletePurchaseOrder,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
         .po
         .unwrap();
     let approve = |subject: worth_query_decl::EntityRef<PurchaseOrder>| {
         let refused = approver
-            .act(Run::fresh(ApprovePo {
+            .act(ApprovePo {
                 po: subject,
                 pause_on_first: false,
                 advance_secs: 0,
-            }))
-            .and_then(Acted::executed)
+            })
             .map(drop);
         assert!(
             matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
@@ -174,11 +173,9 @@ fn no_schedule_may_fire_an_action_that_requires_an_ability() {
         .open()
         .unwrap();
     let (approver, _) = approving(&home);
-    let refused = approver
-        .act(Run::fresh(Curate {
-            op: CurateOp::ScheduleApprove,
-        }))
-        .and_then(Acted::executed);
+    let refused = approver.act(Curate {
+        op: CurateOp::ScheduleApprove,
+    });
     assert!(
         matches!(
             refused,
@@ -187,10 +184,9 @@ fn no_schedule_may_fire_an_action_that_requires_an_ability() {
         "{refused:?}"
     );
     approver
-        .act(Run::fresh(Curate {
+        .act(Curate {
             op: CurateOp::ScheduleCurate,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 
@@ -232,7 +228,7 @@ worth_query_decl::worth_program! {
 #[test]
 fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
     use super::fixture::{issuer, principal, EDITOR};
-    use worth_query_host::{action_intent, DurabilityPolicy, ForkGrantCeiling, MAIN};
+    use worth_query_host::{DurabilityPolicy, ForkGrantCeiling, MAIN};
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
         .action_issuer::<Certify, _>(issuer());
     let (home, _) =
@@ -241,15 +237,12 @@ fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
             .unwrap();
     let who = principal(&home, "certifier", &[EDITOR, &[APPROVE_PO]].concat());
     let session = home.session(who).unwrap();
-    let (po, _) = session
-        .act(Run::fresh(CreateOrder {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    let po = session.act(CreateOrder {}).unwrap();
     let proof = issuer()
         .issue(
             &17,
             who,
-            action_intent::<Certify>(po.id()),
+            session.plan(Certify { po, write: true }).unwrap().intent(),
             [GrantTarget::Entity(po.id())],
         )
         .unwrap();
@@ -263,20 +256,28 @@ fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
         )
         .unwrap();
     let gesture = session.begin_gesture().unwrap();
-    let result = gesture.act(Run::fresh(Certify { po, write: false }).with_proof(&proof));
+    let result = gesture.execute(
+        &gesture.plan(Certify { po, write: true }).unwrap(),
+        Some(&proof),
+    );
     assert!(
         matches!(result.map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(e))
         if matches!(*e, worth_relational::Error::EffectPosture { branch } if branch == gesture.branch()))
     );
     gesture.cancel().unwrap();
-    let certify = || session.act(Run::fresh(Certify { po, write: true }).with_proof(&proof));
+    let certify = || {
+        session.execute(
+            &session.plan(Certify { po, write: true }).unwrap(),
+            Some(&proof),
+        )
+    };
     branches.switch(preview).unwrap();
     assert!(
-        matches!(certify().map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(e))
+        matches!(certify().map_err(Error::from).map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(e))
         if matches!(*e, worth_relational::Error::EffectPosture { branch } if branch == preview))
     );
     branches.switch(durable).unwrap();
-    certify().and_then(Acted::executed).unwrap();
+    certify().unwrap();
     assert!(session.pin().unwrap().view(po).unwrap().approved);
     branches.switch(MAIN).unwrap();
     assert!(
@@ -289,7 +290,6 @@ fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
 fn action_requires_step_up_checks_the_declared_ability_without_write() {
     use super::fixture::{issuer, principal, EDITOR};
     use worth_query_decl::Ability;
-    use worth_query_host::action_intent;
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
         .action_issuer::<Certify, _>(issuer());
     let (home, _) =
@@ -297,10 +297,7 @@ fn action_requires_step_up_checks_the_declared_ability_without_write() {
             .open()
             .unwrap();
     let writer = home.session(principal(&home, "writer", EDITOR)).unwrap();
-    let (po, _) = writer
-        .act(Run::fresh(CreateOrder {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    let po = writer.act(CreateOrder {}).unwrap();
     let who = principal(&home, "certifier", &[Ability::Read, APPROVE_PO]);
     super::fixture::grant(
         &home,
@@ -309,22 +306,21 @@ fn action_requires_step_up_checks_the_declared_ability_without_write() {
         GrantTarget::Branch(worth_query_host::MAIN),
     );
     let certifier = home.session(who).unwrap();
-    let intent = action_intent::<Certify>(po.id());
+    let intent = certifier
+        .plan(Certify { po, write: false })
+        .unwrap()
+        .intent();
     let proof = issuer()
         .issue(&7, who, intent, [GrantTarget::Entity(po.id())])
         .unwrap();
     let certify = |proof| {
-        let request = Run::fresh(Certify { po, write: false });
-        let request = match proof {
-            Some(proof) => request.with_proof(proof),
-            None => request,
-        };
-        certifier.act(request)
+        let request = Certify { po, write: false };
+        certifier.execute(&certifier.plan(request).unwrap(), proof)
     };
     assert!(
         matches!(certify(None), Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired)
     );
-    certify(Some(&proof)).and_then(Acted::executed).unwrap();
+    certify(Some(&proof)).unwrap();
     assert!(matches!(
         certify(Some(&proof)),
         Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired));

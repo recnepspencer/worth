@@ -12,7 +12,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthBinaryValue,
     WorthEntity, WorthIndex, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Draft, Error, Home, Session, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -171,7 +171,7 @@ pub struct MapOut {
 }
 
 pub type Edit = EditAction;
-#[worth_query_host::action(
+#[worth_query_host::action(ephemeral,
     name = "map.edit",
     writes(Building, Room, Display, Zone),
     probes(Rooms, FloorZones),
@@ -407,12 +407,10 @@ fn open_at_with_hooks(
 }
 
 fn edit(s: &Session<Map>, ops: Vec<MapOp>) -> MapOut {
-    s.act(Run::fresh(Edit {
+    s.act_ephemeral(Edit {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
 }
 
 fn memo(home: &Home<Map>, s: &Session<Map>, floor: u64) -> (u64, u64) {

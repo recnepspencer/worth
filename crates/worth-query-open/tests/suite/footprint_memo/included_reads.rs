@@ -9,7 +9,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthReads,
     WorthRecipe,
 };
-use worth_query_host::{Acted, Error, Run, SnapshotRead};
+use worth_query_host::{Error, SnapshotRead};
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -110,12 +110,8 @@ fn recipe_with_reads_and_includes_memoizes_both_and_refuses_undeclared_reads() {
 
     let session = home.session(principal(&home, "editor", OWNER)).unwrap();
     let item = session
-        .act(Run::fresh(
-            ActRecipeWithReadsAndIncludesMemoizesBothAndRefusesUndeclaredReads {},
-        ))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        .act(ActRecipeWithReadsAndIncludesMemoizesBothAndRefusesUndeclaredReads {})
+        .unwrap();
 
     let pin1 = session.pin().unwrap();
     assert_eq!(pin1.once::<Combined>(item).unwrap(), 15);
@@ -123,12 +119,11 @@ fn recipe_with_reads_and_includes_memoizes_both_and_refuses_undeclared_reads() {
 
     // Editing an unrelated field reuses the memoized answer.
     session
-        .act(Run::fresh(Edit {
+        .act(Edit {
             item,
             unrelated: Some(99),
             included: None,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let pin2 = session.pin().unwrap();
     assert_eq!(pin2.once::<Combined>(item).unwrap(), 15);
@@ -137,12 +132,11 @@ fn recipe_with_reads_and_includes_memoizes_both_and_refuses_undeclared_reads() {
 
     // Editing the included field invalidates and recomputes cleanly.
     session
-        .act(Run::fresh(Edit {
+        .act(Edit {
             item,
             unrelated: None,
             included: Some(20),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let pin3 = session.pin().unwrap();
     assert_eq!(pin3.once::<Combined>(item).unwrap(), 30);

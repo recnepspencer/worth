@@ -3,7 +3,7 @@ use crate::suite::fixture::{config, principal, EDITOR, VIEWER};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Error, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Error, Home, Session, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -80,9 +80,7 @@ fn clinic(undeclared: bool) -> Home<Clinic> {
 }
 
 fn record(s: &Session<Clinic>) -> Result<EntityRef<Visit>, Error> {
-    s.act(Run::fresh(ActRecord {}))
-        .and_then(Acted::executed)
-        .map(|(id, _)| id)
+    s.act(ActRecord {}).map_err(worth_query_host::Error::from)
 }
 
 #[test]

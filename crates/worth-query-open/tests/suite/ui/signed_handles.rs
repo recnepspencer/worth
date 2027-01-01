@@ -13,7 +13,7 @@ pub struct Other { pub amount:i64 }
 #[worth(name="sign.sign", writes(Entry))]
 pub struct Sign {}
 impl<P: ProgramScope> InstalledAction<P> for Sign {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
     fn apply(_: &mut Draft<'_, P, Self>, _: Self, _: &P::Resources) -> Result<(), Error> { Ok(()) }
 }
@@ -21,7 +21,7 @@ impl<P: ProgramScope> InstalledAction<P> for Sign {
 #[worth(name="sign.extra", writes(Other))]
 pub struct Extra {}
 impl<P: ProgramScope> InstalledAction<P> for Extra {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
     fn apply(_: &mut Draft<'_, P, Self>, _: Self, _: &P::Resources) -> Result<(), Error> { Ok(()) }
 }

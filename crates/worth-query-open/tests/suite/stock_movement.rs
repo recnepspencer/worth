@@ -7,9 +7,7 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue,
     WorthEntity,
 };
-use worth_query_host::{
-    Acted, Error, GrantTarget, LandingOutcome, Run, Session, Side, SnapshotRead, MAIN,
-};
+use worth_query_host::{Error, GrantTarget, LandingOutcome, Session, Side, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -60,11 +58,12 @@ pub enum MoveOp {
     } = 5,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.move_out",version=1,life=owner)]
 pub struct MoveOut {
-    pub bins: Vec<EntityRef<Bin>>,
-    pub movements: Vec<EntityRef<Movement>>,
-    pub privates: Vec<EntityRef<PrivateMovement>>,
+    pub bins: worth_query_decl::BoundedVec<EntityRef<Bin>, 4096>,
+    pub movements: worth_query_decl::BoundedVec<EntityRef<Movement>, 4096>,
+    pub privates: worth_query_decl::BoundedVec<EntityRef<PrivateMovement>, 4096>,
 }
 
 pub type Move = MoveStock;
@@ -83,16 +82,16 @@ pub fn move_stock(
                     d.insert(Bin { aisle: 3 })?,
                 ];
                 let item = d.insert(Movement { bin: Some(bins[0]) })?;
-                out.bins.extend(bins);
-                out.movements.push(item);
+                out.bins.try_extend(bins)?;
+                out.movements.try_push(item)?;
             }
             MoveOp::SeedPrivateMovement { filled } => {
                 let bin = d.insert(Bin { aisle: 1 })?;
                 let item = d.insert(PrivateMovement {
                     bin: filled.then_some(bin),
                 })?;
-                out.bins.push(bin);
-                out.privates.push(item);
+                out.bins.try_push(bin)?;
+                out.privates.try_push(item)?;
             }
             MoveOp::DeleteMovement { row } => d.delete(row)?,
             MoveOp::DeleteBin { row } => d.delete(row)?,
@@ -146,7 +145,11 @@ pub fn set_bin_aisle(
     d.set(row, Bin::AISLE, value)
 }
 
-#[worth_query_host::action(name = "stock.room.act_new", writes(Movement, PrivateMovement, Bin))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "stock.room.act_new",
+    writes(Movement, PrivateMovement, Bin)
+)]
 pub fn act_new(
     d: &mut worth_query_host::Draft<'_, Stockroom, ActNew>,
 ) -> Result<[worth_query_decl::EntityRef<Bin>; 3], worth_query_host::Error> {
@@ -221,19 +224,16 @@ fn destination_changes_once() -> Test {
             .open()?;
     let who = principal(&home, "manager", OWNER);
     let s = home.session(who)?;
-    let (out, _) = s
-        .act(Run::fresh(Move {
-            ops: worth_query_decl::BoundedVec::new(vec![MoveOp::SeedThreeAndMovement]).unwrap(),
-        }))?
-        .executed()?;
+    let out = s.act(Move {
+        ops: worth_query_decl::BoundedVec::new(vec![MoveOp::SeedThreeAndMovement]).unwrap(),
+    })?;
     let item = out.movements[0];
     let bins = [out.bins[0], out.bins[1], out.bins[2]];
     let change = |target| {
-        s.act(Run::fresh(SetMovementBin {
+        s.act(SetMovementBin {
             row: item,
             value: target,
-        }))
-        .and_then(Acted::executed)
+        })
     };
     check(&s, item, bins, Some(bins[0]))?;
     let branches = s.branches();
@@ -282,11 +282,10 @@ fn destination_changes_once() -> Test {
     assert!(limited.pin()?.get_row(bins[1])?.is_none());
     let before = s.pin()?.commit();
     assert!(limited
-        .act(Run::fresh(SetMovementBin {
+        .act(SetMovementBin {
             row: item,
             value: None
-        }))
-        .and_then(Acted::executed)
+        })
         .is_err());
     assert_eq!(s.pin()?.commit(), before);
     check(&s, item, bins, Some(bins[1]))?;
@@ -304,14 +303,10 @@ fn withheld_destination_gives_the_same_refusal_as_a_withheld_empty_field() -> Te
         .open()?;
         let who = principal(&home, "manager", OWNER);
         let s = home.session(who)?;
-        let (out, _) = s
-            .act(Run::fresh(Move {
-                ops: worth_query_decl::BoundedVec::new(vec![MoveOp::SeedPrivateMovement {
-                    filled,
-                }])
+        let out = s.act(Move {
+            ops: worth_query_decl::BoundedVec::new(vec![MoveOp::SeedPrivateMovement { filled }])
                 .unwrap(),
-            }))?
-            .executed()?;
+        })?;
         let (item, bin) = (out.privates[0], out.bins[0]);
         let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
         let access = &[Ability::Read, Ability::Write];
@@ -327,11 +322,10 @@ fn withheld_destination_gives_the_same_refusal_as_a_withheld_empty_field() -> Te
         assert!(limited.pin()?.get_row(bin)?.is_none());
         let before = s.pin()?.commit();
         let error = limited
-            .act(Run::fresh(SetPrivateMovementBin {
+            .act(SetPrivateMovementBin {
                 row: item,
                 value: None,
-            }))
-            .and_then(Acted::executed)
+            })
             .err()
             .ok_or("withheld link cleared")?;
         assert!(
@@ -363,23 +357,19 @@ impl Stock {
         .open()?;
         let who = principal(&home, "manager", OWNER);
         let s = home.session(who)?;
-        let (bins, _) = s.act(Run::fresh(ActNew {}))?.executed()?;
-        let (item, _) = s
-            .act(Run::fresh(InsertMovement {
-                scope: None,
-                bin: linked.then_some(bins[0]),
-            }))?
-            .executed()?;
+        let bins = s.act_ephemeral(ActNew {})?;
+        let item = s.act(InsertMovement {
+            scope: None,
+            bin: linked.then_some(bins[0]),
+        })?;
         Ok(Self { s, bins, item })
     }
 
     fn unrelated(&self) -> Test {
-        self.s
-            .act(Run::fresh(SetBinAisle {
-                row: self.bins[2],
-                value: 99,
-            }))?
-            .executed()?;
+        self.s.act(SetBinAisle {
+            row: self.bins[2],
+            value: 99,
+        })?;
         Ok(())
     }
 
@@ -387,14 +377,10 @@ impl Stock {
         let branches = self.s.branches();
         let fork = branches.create("remove")?;
         branches.switch(fork)?;
-        self.s
-            .act(Run::fresh(Move {
-                ops: worth_query_decl::BoundedVec::new(vec![MoveOp::DeleteMovement {
-                    row: self.item,
-                }])
+        self.s.act(Move {
+            ops: worth_query_decl::BoundedVec::new(vec![MoveOp::DeleteMovement { row: self.item }])
                 .unwrap(),
-            }))?
-            .executed()?;
+        })?;
         branches.switch(MAIN)?;
         self.unrelated()?;
         branches.merge_branch(fork, None, None)?;
@@ -432,14 +418,10 @@ fn reverting_a_linked_insert_removes_the_source_and_its_incidence() -> Test {
 fn adopting_a_gesture_that_deletes_a_linked_source_removes_its_incidence() -> Test {
     let stock = Stock::new(true)?;
     let gesture = stock.s.begin_gesture()?;
-    gesture
-        .act(Run::fresh(Move {
-            ops: worth_query_decl::BoundedVec::new(vec![MoveOp::DeleteMovement {
-                row: stock.item,
-            }])
+    gesture.act(Move {
+        ops: worth_query_decl::BoundedVec::new(vec![MoveOp::DeleteMovement { row: stock.item }])
             .unwrap(),
-        }))?
-        .executed()?;
+    })?;
     stock.unrelated()?;
     gesture.adopt(None)?;
     stock.gone()
@@ -451,19 +433,16 @@ fn clearing_a_link_and_deleting_its_target_land_together() -> Test {
     let branches = stock.s.branches();
     let fork = branches.create("clear")?;
     branches.switch(fork)?;
-    stock
-        .s
-        .act(Run::fresh(Move {
-            ops: worth_query_decl::BoundedVec::new(vec![
-                MoveOp::SetMovementBin {
-                    row: stock.item,
-                    bin: None,
-                },
-                MoveOp::DeleteBin { row: stock.bins[0] },
-            ])
-            .unwrap(),
-        }))?
-        .executed()?;
+    stock.s.act(Move {
+        ops: worth_query_decl::BoundedVec::new(vec![
+            MoveOp::SetMovementBin {
+                row: stock.item,
+                bin: None,
+            },
+            MoveOp::DeleteBin { row: stock.bins[0] },
+        ])
+        .unwrap(),
+    })?;
     branches.switch(MAIN)?;
     stock.unrelated()?;
     branches.merge_branch(fork, None, None)?;
@@ -494,10 +473,9 @@ fn a_concurrent_target_delete_is_reviewed_once_on_the_source_field() -> Test {
                 } else {
                     MoveOp::DeleteBin { row: bins[0] }
                 };
-                s.act(Run::fresh(Move {
+                s.act(Move {
                     ops: worth_query_decl::BoundedVec::new(vec![op]).unwrap(),
-                }))?
-                .executed()?;
+                })?;
             }
             let mut review = branches.review(worth_query_host::ReviewTarget::Merge(fork))?;
             assert_eq!(

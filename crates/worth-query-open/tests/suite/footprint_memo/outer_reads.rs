@@ -10,7 +10,7 @@ use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
-use worth_query_host::{Error, Home, PinnedSnapshot, Run, SnapshotRead};
+use worth_query_host::{Error, Home, PinnedSnapshot, SnapshotRead};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
 
 use crate::suite::fixture::{
@@ -148,12 +148,12 @@ fn a_reader_beside_a_running_recipe_still_reads_its_snapshot() {
     });
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("p"),
             x: 1,
             y: 0,
-        }))
+        })
         .unwrap();
     let pin = editor.pin().unwrap();
     let answer = interlude.during(

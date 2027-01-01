@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::{Ability, BranchProtection, EntityId, Rights, Timestamp};
-use worth_query_host::{Acted, Approval, Grant, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{Approval, Grant, GrantTarget, Home, Session, MAIN};
 use worth_query_open::RamDisk;
 
 use super::super::governed_home::{
@@ -182,12 +182,11 @@ impl Proposal {
         let author = home.session(admin).expect("a session");
         author.branches().switch(feature).expect("switches");
         author
-            .act(Run::fresh(InsertItem {
+            .act(InsertItem {
                 scope: 0,
                 amount: 5,
                 cost: 5,
-            }))
-            .and_then(Acted::executed)
+            })
             .expect("the feature lands an item");
         let merger = governed_home::register(&home, "merger");
         allow(
@@ -274,12 +273,11 @@ impl Proposal {
             Lapse::Moved => {
                 let main = self.on(self.admin);
                 main.branches().switch(MAIN).expect("switches");
-                main.act(Run::fresh(InsertItem {
+                main.act(InsertItem {
                     scope: 0,
                     amount: 6,
                     cost: 6,
-                }))
-                .and_then(Acted::executed)
+                })
                 .expect("main moves");
             }
         }

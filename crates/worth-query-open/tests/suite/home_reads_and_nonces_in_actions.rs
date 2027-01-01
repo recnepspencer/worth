@@ -6,10 +6,10 @@
 //! commit seals lands neither the read nor the write it admitted.
 
 use std::{sync::Arc, time::Duration};
-use worth_query_ops::{OpsCommittedExt, OpsSessionExt};
+use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{Ability, InlineBytes, Timestamp};
-use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{Grant, GrantTarget, Home, Session, MAIN};
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 
 use super::fixture::{
@@ -28,7 +28,7 @@ fn hooked_home() -> (CadHooks, Home<Cad>, Session<Cad>) {
 
 fn put_unit(session: &Session<Cad>, per_metre: i64) {
     session
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![CadOp::PutUnit {
                     code: text("mm"),
@@ -36,18 +36,16 @@ fn put_unit(session: &Session<Cad>, per_metre: i64) {
                     supplier: Some(text("acme")),
                 }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 
 /// Adds one to the unit's rate as a fresh read-modify-write.
 fn bump(session: &Session<Cad>) {
     session
-        .act(Run::fresh(RunHomeOp {
+        .act(RunHomeOp {
             op: CadHomeOp::BumpUnit { code: text("mm") },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 
@@ -62,7 +60,7 @@ fn rate(session: &Session<Cad>) -> i64 {
 fn a_tracked_record_read_reruns_an_attempt_writing_elsewhere_when_the_record_moves() {
     for run in [
         None,
-        Some(worth_query_host::RunKey::unbounded([8; 32]).with_request([9; 32])),
+        Some(worth_query_host::IdempotencyKey::unbounded([8; 32])),
     ] {
         let (hooks, home, editor) = hooked_home();
         put_unit(&editor, 1);
@@ -72,14 +70,17 @@ fn a_tracked_record_read_reruns_an_attempt_writing_elsewhere_when_the_record_mov
                 bump(&other);
             }
         });
-        let req = Run::fresh(RunHomeOp {
+        let req = RunHomeOp {
             op: CadHomeOp::ReadUnitAndInsertPart { code: text("mm") },
-        });
-        let req = match run {
-            Some(key) => req.with_request_key(key),
-            None => req,
         };
-        let (_, committed) = editor.act(req).and_then(Acted::executed).unwrap();
+
+        let (made, committed) = editor
+            .observe_publication(|editor| match run {
+                Some(key) => editor.act_keyed(key, req),
+                None => editor.act(req),
+            })
+            .unwrap();
+        let committed = committed.unwrap();
         assert_eq!(
             *hooks.step_values.lock().unwrap(),
             vec![1, 2],
@@ -92,14 +93,14 @@ fn a_tracked_record_read_reruns_an_attempt_writing_elsewhere_when_the_record_mov
                 .step_attempts
                 .load(std::sync::atomic::Ordering::SeqCst);
             let replay = editor
-                .act(
-                    Run::fresh(RunHomeOp {
+                .act_keyed(
+                    key,
+                    RunHomeOp {
                         op: CadHomeOp::ReadUnitAndInsertPart { code: text("mm") },
-                    })
-                    .with_request_key(key),
+                    },
                 )
                 .unwrap();
-            assert!(matches!(replay, Acted::Replayed { stamp, .. } if stamp == committed.stamp()));
+            assert_eq!(replay, made);
             assert_eq!(
                 hooks
                     .step_attempts
@@ -115,11 +116,9 @@ fn a_record_read_in_an_action_refuses_a_field_the_writer_may_not_read() {
     let (_hooks, home, editor) = hooked_home();
     put_unit(&editor, 1);
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
-    let read = viewer
-        .act(Run::fresh(RunHomeOp {
-            op: CadHomeOp::ReadUnitOnly { code: text("mm") },
-        }))
-        .and_then(Acted::executed);
+    let read = viewer.act(RunHomeOp {
+        op: CadHomeOp::ReadUnitOnly { code: text("mm") },
+    });
     assert!(
         matches!(read, Err(ref e) if e.code() == "HOST_WITHHELD"),
         "a sensitive supplier is withheld from the viewer: {read:?}"
@@ -131,20 +130,18 @@ fn a_program_nonce_is_spent_once() {
     let (_hooks, _home, editor) = hooked_home();
     let spend = || {
         editor
-            .act(Run::fresh(RunHomeOp {
+            .act(RunHomeOp {
                 op: CadHomeOp::SpendNonce {
                     space: text(SPACE),
                     nonce: InlineBytes::new(b"code-1").unwrap(),
                     fire_step: false,
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap()
-            .0
     };
     assert!(!editor.is_nonce_spent(SPACE, b"code-1").unwrap());
-    assert!(spend(), "the first spend takes the nonce");
-    assert!(!spend(), "the second finds it spent");
+    assert!(spend().is_some(), "the first spend takes the nonce");
+    assert!(!spend().is_some(), "the second finds it spent");
     assert!(editor.is_nonce_spent(SPACE, b"code-1").unwrap());
     assert!(
         !editor.is_nonce_spent("cad.other", b"code-1").unwrap(),
@@ -158,28 +155,29 @@ fn racing_spends_of_one_nonce_leave_one_winner() {
     let other = home.session(editor.principal()).unwrap();
     hooks.arm_step(move |attempt| {
         if attempt == 1 {
-            let (won, _) = other
-                .act(Run::fresh(RunHomeOp {
+            let won = other
+                .act(RunHomeOp {
                     op: CadHomeOp::SpendNonce {
                         space: text(SPACE),
                         nonce: InlineBytes::new(b"code-1").unwrap(),
                         fire_step: false,
                     },
-                }))
-                .and_then(Acted::executed)
+                })
                 .unwrap();
-            assert!(won, "the nested spend lands first");
+            assert!(won.is_some(), "the nested spend lands first");
         }
     });
     let (_, committed) = editor
-        .act(Run::fresh(RunHomeOp {
-            op: CadHomeOp::SpendNonce {
-                space: text(SPACE),
-                nonce: InlineBytes::new(b"code-1").unwrap(),
-                fire_step: true,
-            },
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(RunHomeOp {
+                op: CadHomeOp::SpendNonce {
+                    space: text(SPACE),
+                    nonce: InlineBytes::new(b"code-1").unwrap(),
+                    fire_step: true,
+                },
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     assert_eq!(
         hooks.step_values.lock().unwrap().last().copied(),
@@ -196,25 +194,26 @@ fn an_attempt_that_checked_a_nonce_reruns_when_it_is_spent_meanwhile() {
     hooks.arm_step(move |attempt| {
         if attempt == 1 {
             other
-                .act(Run::fresh(RunHomeOp {
+                .act(RunHomeOp {
                     op: CadHomeOp::SpendNonce {
                         space: text(SPACE),
                         nonce: InlineBytes::new(b"code-1").unwrap(),
                         fire_step: false,
                     },
-                }))
-                .and_then(Acted::executed)
+                })
                 .unwrap();
         }
     });
     let (_, committed) = editor
-        .act(Run::fresh(RunHomeOp {
-            op: CadHomeOp::CheckNonceAndInsertPart {
-                space: text(SPACE),
-                nonce: InlineBytes::new(b"code-1").unwrap(),
-            },
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(RunHomeOp {
+                op: CadHomeOp::CheckNonceAndInsertPart {
+                    space: text(SPACE),
+                    nonce: InlineBytes::new(b"code-1").unwrap(),
+                },
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     assert_eq!(*hooks.step_values.lock().unwrap(), vec![0, 1]);
     assert_eq!(committed.attempts(), 2);
@@ -224,13 +223,12 @@ fn an_attempt_that_checked_a_nonce_reruns_when_it_is_spent_meanwhile() {
 fn a_spent_nonce_outlives_the_undo_of_its_commit() {
     let (_hooks, _home, editor) = hooked_home();
     editor
-        .act(Run::fresh(RunHomeOp {
+        .act(RunHomeOp {
             op: CadHomeOp::InsertPartAndSpendNonce {
                 space: text(SPACE),
                 nonce: InlineBytes::new(b"code-1").unwrap(),
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     editor
         .history()
@@ -238,17 +236,15 @@ fn a_spent_nonce_outlives_the_undo_of_its_commit() {
         .unwrap();
     assert!(editor.is_nonce_spent(SPACE, b"code-1").unwrap());
     let again = editor
-        .act(Run::fresh(RunHomeOp {
+        .act(RunHomeOp {
             op: CadHomeOp::SpendNonce {
                 space: text(SPACE),
                 nonce: InlineBytes::new(b"code-1").unwrap(),
                 fire_step: false,
             },
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
-    assert!(!again, "an undone commit's nonce stays spent");
+        })
+        .unwrap();
+    assert!(!again.is_some(), "an undone commit's nonce stays spent");
 }
 
 /// When the clerk's window on main closes.
@@ -287,14 +283,12 @@ fn lapsing(
 fn a_record_read_under_a_lapsing_right_lands_nothing_once_it_lapses_before_the_seal() {
     let reads = [Ability::Read, Ability::ReadSensitive];
     let (_hooks, _clock, editor, clerk) = lapsing(&[Ability::Write], &reads);
-    let landed = clerk
-        .act(Run::fresh(RunHomeOp {
-            op: CadHomeOp::ReadUnitAndSpendNonce {
-                code: text("mm"),
-                space: text(SPACE),
-            },
-        }))
-        .and_then(Acted::executed);
+    let landed = clerk.act(RunHomeOp {
+        op: CadHomeOp::ReadUnitAndSpendNonce {
+            code: text("mm"),
+            space: text(SPACE),
+        },
+    });
     // A withheld reply would hide a commit that landed: check the home.
     assert!(!editor.is_nonce_spent(SPACE, &1_i64.to_le_bytes()).unwrap());
     assert!(
@@ -309,29 +303,25 @@ const COMMITS: &[Ability] = &[Ability::Read, Ability::Commit];
 #[test]
 fn a_durable_write_under_a_lapsing_right_lands_nothing_once_it_lapses_before_the_seal() {
     let (_hooks, _clock, editor, clerk) = lapsing(COMMITS, &[Ability::Write]);
-    let spent = clerk
-        .act(Run::fresh(RunHomeOp {
-            op: CadHomeOp::SpendNonce {
-                space: text(SPACE),
-                nonce: InlineBytes::new(b"code-1").unwrap(),
-                fire_step: true,
-            },
-        }))
-        .and_then(Acted::executed);
+    let spent = clerk.act(RunHomeOp {
+        op: CadHomeOp::SpendNonce {
+            space: text(SPACE),
+            nonce: InlineBytes::new(b"code-1").unwrap(),
+            fire_step: true,
+        },
+    });
     assert!(!editor.is_nonce_spent(SPACE, b"code-1").unwrap());
     assert!(
         matches!(spent, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{spent:?}"
     );
     let (_hooks, _clock, editor, clerk) = lapsing(COMMITS, &[Ability::Write]);
-    let put = clerk
-        .act(Run::fresh(RunHomeOp {
-            op: CadHomeOp::PutUnitThenStep {
-                code: text("mm"),
-                per_metre: 7,
-            },
-        }))
-        .and_then(Acted::executed);
+    let put = clerk.act(RunHomeOp {
+        op: CadHomeOp::PutUnitThenStep {
+            code: text("mm"),
+            per_metre: 7,
+        },
+    });
     assert_eq!(rate(&editor), 1);
     assert!(
         matches!(put, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),

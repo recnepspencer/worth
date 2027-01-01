@@ -17,7 +17,7 @@ fn branch_actions_count_the_entire_range_and_spend_once() {
         .actor
         .plan_branch_action(r.source, Sign::simple(anchor, 3), &r.intent)
         .unwrap();
-    let vote = |s: &Session<Program>| s.branches().approve(plan.proposal()).unwrap();
+    let vote = |s: &Session<Program>| s.branches().approve(plan.proposal().unwrap()).unwrap();
     for s in &r.writers {
         vote(s);
     }
@@ -26,7 +26,7 @@ fn branch_actions_count_the_entire_range_and_spend_once() {
         let status = r
             .actor
             .branches()
-            .approval_readiness(plan.proposal())
+            .approval_readiness(plan.proposal().unwrap())
             .unwrap();
         assert!(status.details().require_fresh_auth);
         assert_eq!(status.details().approvals.len(), 2);
@@ -47,22 +47,14 @@ fn branch_actions_count_the_entire_range_and_spend_once() {
         .issue(
             &31,
             r.actor.principal(),
-            plan.proposal().intent(),
+            plan.proposal().unwrap().intent(),
             [
                 GrantTarget::Branch(target),
                 GrantTarget::Entity(anchor.id()),
             ],
         )
         .unwrap();
-    let execute = |proof| {
-        let request = Run::approved(&plan);
-        r.actor
-            .act(match proof {
-                Some(proof) => request.with_proof(proof),
-                None => request,
-            })
-            .and_then(Acted::executed)
-    };
+    let execute = |proof| r.actor.execute(&plan, proof);
     assert!(execute(None).is_err());
     execute(Some(&proof)).unwrap();
     assert_eq!(r.actor.pin().unwrap().row(anchor).unwrap().amount, 3);
@@ -70,7 +62,7 @@ fn branch_actions_count_the_entire_range_and_spend_once() {
         .issue(
             &32,
             r.actor.principal(),
-            plan.proposal().intent(),
+            plan.proposal().unwrap().intent(),
             [
                 GrantTarget::Branch(target),
                 GrantTarget::Entity(anchor.id()),
@@ -263,13 +255,13 @@ fn moving_the_source_inside_an_approved_action_aborts_its_writes() {
         )
         .unwrap();
     for signer in [&r.reviewer, &r.second] {
-        signer.branches().approve(plan.proposal()).unwrap();
+        signer.branches().approve(plan.proposal().unwrap()).unwrap();
     }
     let proof = issuer()
         .issue(
             &71,
             r.actor.principal(),
-            plan.proposal().intent(),
+            plan.proposal().unwrap().intent(),
             [
                 GrantTarget::Branch(target),
                 GrantTarget::Entity(anchor.id()),
@@ -277,11 +269,7 @@ fn moving_the_source_inside_an_approved_action_aborts_its_writes() {
         )
         .unwrap();
     let result = std::thread::scope(|scope| {
-        let running = scope.spawn(|| {
-            r.actor
-                .act(Run::approved(&plan).with_proof(&proof))
-                .and_then(Acted::executed)
-        });
+        let running = scope.spawn(|| r.actor.execute(&plan, Some(&proof)));
         r.hooks.sign_pause.wait_entered();
         change(&r.writers[0], r.rows[0], 4);
         r.hooks.sign_pause.release();
@@ -316,13 +304,13 @@ fn staged_approved_preview_refuses_after_vote_withdrawal_or_expired_approver() {
             .plan_branch_action(r.source, Sign::simple(anchor, 42), &r.intent)
             .unwrap();
         for signer in [&r.reviewer, &r.second] {
-            signer.branches().approve(plan.proposal()).unwrap();
+            signer.branches().approve(plan.proposal().unwrap()).unwrap();
         }
         let proof = issuer()
             .issue(
                 &91,
                 r.actor.principal(),
-                plan.proposal().intent(),
+                plan.proposal().unwrap().intent(),
                 [
                     GrantTarget::Branch(target),
                     GrantTarget::Entity(anchor.id()),
@@ -331,7 +319,7 @@ fn staged_approved_preview_refuses_after_vote_withdrawal_or_expired_approver() {
             .unwrap();
         let prepared = r
             .actor
-            .prepare_preview(Run::approved(&plan).with_proof(&proof), |_, preview| {
+            .prepare_preview(&plan, Some(&proof), |_, preview| {
                 Ok(preview.row(anchor)?.amount)
             })
             .unwrap();
@@ -347,7 +335,10 @@ fn staged_approved_preview_refuses_after_vote_withdrawal_or_expired_approver() {
                     .actor
                     .plan_branch_action(r.source, Sign::simple(anchor, 99), &r.intent)
                     .unwrap();
-                r.second.branches().approve(replacement.proposal()).unwrap();
+                r.second
+                    .branches()
+                    .approve(replacement.proposal().unwrap())
+                    .unwrap();
                 ("REL_CONFLICT_READ_SET", "AUTHZ_QUORUM_UNMET")
             }
             Disruption::WithdrawApproverAuthority => {
@@ -374,20 +365,13 @@ fn staged_approved_preview_refuses_after_vote_withdrawal_or_expired_approver() {
                 ("HOST_RELEASE_UNAVAILABLE", "HOST_STEP_UP_REQUIRED")
             }
         };
-        let err = r
-            .actor
-            .publish_preview(staged)
-            .and_then(Acted::executed)
-            .unwrap_err();
+        let err = r.actor.publish_preview(staged).unwrap_err();
         assert_eq!(
             err.code(),
             expected_publish_code,
             "unexpected publish_preview refusal: {err:?}"
         );
-        let retry_err = r
-            .actor
-            .act(Run::approved(&plan).with_proof(&proof))
-            .unwrap_err();
+        let retry_err = r.actor.execute(&plan, Some(&proof)).unwrap_err();
         assert_eq!(
             retry_err.code(),
             expected_retry_code,

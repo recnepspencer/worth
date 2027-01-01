@@ -4,7 +4,6 @@ use worth_query_ops::OpsLiveExt;
 #[test]
 fn a_new_commit_cannot_defer_a_failed_first_or_authority_read_behind_pacing() {
     use super::super::fixture::{DeletePart, Held, Part};
-    use worth_query_host::{Acted, Run};
 
     for pace in [
         Pace::debounce(span(1_000_000)),
@@ -43,10 +42,7 @@ fn a_new_commit_cannot_defer_a_failed_first_or_authority_read_behind_pacing() {
             let attempts = page.stats().evaluations;
             assert_eq!(page.poll(), Seen::Pending);
             assert_eq!(page.stats().evaluations, attempts);
-            editor
-                .act(Run::fresh(DeletePart { part: extra }))
-                .and_then(Acted::executed)
-                .unwrap();
+            editor.act(DeletePart { part: extra }).unwrap();
             assert_eq!(page.poll(), Seen::Rows(1), "{pace:?}, posture {posture}");
             assert_eq!(page.folded().unwrap().count, 1);
             assert_eq!(page.stats().evaluations, attempts + 1);

@@ -14,7 +14,7 @@ use worth_query_host::SnapshotRead;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Error, Home, PinnedSnapshot, RawBytes, Run, Session};
+use worth_query_host::{Error, Home, PinnedSnapshot, RawBytes, Session};
 use worth_query_open::{HomeConfig, Media, RamDisk, RamMedia};
 
 use crate::suite::fixture::{
@@ -42,7 +42,7 @@ pub type Spin = SpinThreads;
 pub fn spin_threads(
     d: &mut worth_query_host::Draft<'_, Loom, Spin>,
     ops: worth_query_decl::BoundedVec<SpinOp, 4096>,
-) -> Result<Vec<Id>, Error> {
+) -> Result<worth_query_decl::BoundedVec<Id, 65536>, Error> {
     let mut out = Vec::new();
     for op in ops.as_slice().iter().cloned() {
         match op {
@@ -54,7 +54,7 @@ pub fn spin_threads(
             SpinOp::SetSize { thread, size } => d.set(thread, Thread::SIZE, size)?,
         }
     }
-    Ok(out)
+    Ok(worth_query_decl::BoundedVec::new(out)?)
 }
 
 /// What a cloth is woven of.
@@ -180,10 +180,10 @@ fn session(home: &Home<Loom>) -> Session<Loom> {
 }
 
 fn spin(session: &Session<Loom>, ops: Vec<SpinOp>) -> Vec<Id> {
-    let done = session.act(Run::fresh(Spin {
+    let done = session.act(Spin {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }));
-    done.and_then(Acted::executed).unwrap().0
+    });
+    done.unwrap().into_iter().collect()
 }
 
 fn cloth(size: i64) -> RawBytes {

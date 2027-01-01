@@ -338,16 +338,16 @@ pub struct CadOps {
 }
 
 /// Entities inserted during an [`EditCad`] batch, in insertion order.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.cad_result",version=1,life=owner)]
 pub struct CadResult {
-    pub parts: Vec<EntityRef<Part>>,
-    pub holes: Vec<EntityRef<Hole>>,
-    pub vaults: Vec<EntityRef<Vault>>,
-    pub regions: Vec<EntityRef<Region>>,
-    pub mounts: Vec<EntityRef<Mount>>,
-    pub suppliers: Vec<EntityRef<Supplier>>,
-    pub orders: Vec<EntityRef<Order>>,
-    pub read_x: Option<i64>,
+    pub parts: worth_query_decl::BoundedVec<EntityRef<Part>, 4096>,
+    pub holes: worth_query_decl::BoundedVec<EntityRef<Hole>, 4096>,
+    pub vaults: worth_query_decl::BoundedVec<EntityRef<Vault>, 4096>,
+    pub regions: worth_query_decl::BoundedVec<EntityRef<Region>, 4096>,
+    pub mounts: worth_query_decl::BoundedVec<EntityRef<Mount>, 4096>,
+    pub suppliers: worth_query_decl::BoundedVec<EntityRef<Supplier>, 4096>,
+    pub orders: worth_query_decl::BoundedVec<EntityRef<Order>, 4096>,
 }
 
 #[worth_query_host::action(
@@ -381,7 +381,8 @@ pub fn edit_cad(
                 if let Some(n) = notes {
                     row.notes = n;
                 }
-                out.parts.push(d.in_scope(scope_of(scope)).insert(row)?);
+                out.parts
+                    .try_push(d.in_scope(scope_of(scope)).insert(row)?)?;
             }
             CadOp::InsertPartKeyed {
                 scope,
@@ -398,7 +399,7 @@ pub fn edit_cad(
                 let id = d
                     .in_scope(scope_of(scope))
                     .insert_keyed(&TextKey(key), row)?;
-                out.parts.push(id);
+                out.parts.try_push(id)?;
             }
             CadOp::SetPartX { part, x } => d.set(part, Part::X, x)?,
             CadOp::SetPartY { part, y } => d.set(part, Part::Y, y)?,
@@ -417,7 +418,7 @@ pub fn edit_cad(
                 let id = d
                     .in_scope(scope_of(scope))
                     .insert_owned(part, Hole { slot, depth })?;
-                out.holes.push(id);
+                out.holes.try_push(id)?;
             }
             CadOp::SetHoleDepth { hole, depth } => d.set(hole, Hole::DEPTH, depth)?,
             CadOp::DeleteHole { hole } => d.delete(hole)?,
@@ -427,7 +428,7 @@ pub fn edit_cad(
                     pin: None,
                     drawing: None,
                 })?;
-                out.vaults.push(id);
+                out.vaults.try_push(id)?;
             }
             CadOp::SetVaultLabel { vault, label } => d.set(vault, Vault::LABEL, label)?,
             CadOp::DeleteVault { vault } => d.delete(vault)?,
@@ -455,7 +456,7 @@ pub fn edit_cad(
                     drawing: None,
                 })?;
                 d.attach_blob(vault, Vault::DRAWING, id)?;
-                out.vaults.push(vault);
+                out.vaults.try_push(vault)?;
             }
             CadOp::SetVaultDrawing { vault, drawing } => d.set(vault, Vault::DRAWING, drawing)?,
             CadOp::InsertVaultWithDrawing {
@@ -468,7 +469,7 @@ pub fn edit_cad(
                     pin: None,
                     drawing,
                 })?;
-                out.vaults.push(vault);
+                out.vaults.try_push(vault)?;
             }
             CadOp::MoveVaultScope { vault, scope } => {
                 d.move_scope(vault, scope_of(Some(scope)))?;
@@ -482,7 +483,7 @@ pub fn edit_cad(
                 }
             }
             CadOp::ReadPartX { part } => {
-                out.read_x = d.get_row(part)?.map(|r| r.x);
+                let _ = d.get_row(part)?.map(|r| r.x);
             }
             CadOp::UndoGroup { group } => {
                 worth_query_ops::OpsDraftAdvancedExt::undo_group(d, group);
@@ -496,23 +497,23 @@ pub fn edit_cad(
                 let id = d
                     .in_scope(scope_of(scope))
                     .insert(Region { name, area, tags })?;
-                out.regions.push(id);
+                out.regions.try_push(id)?;
             }
             CadOp::SetRegionArea { region, area } => d.set(region, Region::AREA, area)?,
             CadOp::SetRegionTags { region, tags } => d.set(region, Region::TAGS, tags)?,
             CadOp::DeleteRegion { region } => d.delete(region)?,
             CadOp::InsertMount { scope, label } => {
                 let id = d.in_scope(scope_of(scope)).insert(Mount { label })?;
-                out.mounts.push(id);
+                out.mounts.try_push(id)?;
             }
             CadOp::DeleteMount { mount } => d.delete(mount)?,
             CadOp::InsertSupplier { name } => {
-                out.suppliers.push(d.insert(Supplier { name })?);
+                out.suppliers.try_push(d.insert(Supplier { name })?)?;
             }
             CadOp::DeleteSupplier { supplier } => d.delete(supplier)?,
             CadOp::InsertOrder { scope, supplier } => {
                 let id = d.in_scope(scope_of(scope)).insert(Order { supplier })?;
-                out.orders.push(id);
+                out.orders.try_push(id)?;
             }
             CadOp::DeleteOrder { order } => d.delete(order)?,
             CadOp::RelateHolds { part, mount } => d.relate::<Holds>(part, mount)?,
@@ -543,7 +544,8 @@ pub fn edit_cad(
             }
             CadOp::InsertHoleForLastPart { slot, depth } => {
                 let p = *out.parts.last().expect("prior part");
-                out.holes.push(d.insert_owned(p, Hole { slot, depth })?);
+                out.holes
+                    .try_push(d.insert_owned(p, Hole { slot, depth })?)?;
             }
             CadOp::RelateHoldsLast { mount } => {
                 let p = *out.parts.last().expect("prior part");
@@ -553,7 +555,7 @@ pub fn edit_cad(
                 let p = *out.parts.last().expect("prior part");
                 let m = d.insert(Mount { label })?;
                 d.relate::<Holds>(p, m)?;
-                out.mounts.push(m);
+                out.mounts.try_push(m)?;
             }
             CadOp::RelateAttachedLastToLastTwo => {
                 let n = out.parts.len();
@@ -574,7 +576,8 @@ pub fn edit_cad(
             } => {
                 let mut row = part(name.as_str(), 0, 0);
                 row.revisions = Counter::new(revisions);
-                out.parts.push(d.in_scope(scope_of(scope)).insert(row)?);
+                out.parts
+                    .try_push(d.in_scope(scope_of(scope)).insert(row)?)?;
             }
             CadOp::SetPartRevisions { part, total } => {
                 d.set(part, Part::REVISIONS, Counter::new(total))?;
@@ -582,14 +585,14 @@ pub fn edit_cad(
             CadOp::ClearDrafted { part } => d.set_aspect::<Drafted>(part, None)?,
             CadOp::InsertOrderForLastSupplier => {
                 let supplier = *out.suppliers.last().expect("prior supplier");
-                out.orders.push(d.insert(Order { supplier })?);
+                out.orders.try_push(d.insert(Order { supplier })?)?;
             }
             CadOp::ReparentHole { hole, to } => d.reparent(hole, to)?,
             CadOp::FireStep => {
                 hooks.fire_step();
             }
             CadOp::ReadPartY { part } => {
-                out.read_x = d.get_row(part)?.map(|row| row.y);
+                let _ = d.get_row(part)?.map(|row| row.y);
             }
             CadOp::ReadPartYThenRefuseAfterStep { part, fallback } => {
                 let seen = d.get_row(part)?;
@@ -628,7 +631,7 @@ pub fn edit_cad(
                     (keys.as_ref(), &kms),
                     worth_query_host::KeyVersion::new(version),
                 )?;
-                out.read_x = Some(i64::from(rotated));
+                assert!(rotated);
             }
             CadOp::ClearVaultPin { vault } => d.set(vault, Vault::PIN, None)?,
         }
@@ -801,7 +804,7 @@ pub fn query_parts_at_x(
     x: i64,
     pause_first: bool,
     mark: bool,
-) -> Result<usize, Error> {
+) -> Result<(), Error> {
     let first = hooks.query_counts.lock().unwrap().is_empty();
     let count = d.query(super::PartsAtX { x })?.rows().len();
     hooks.query_counts.lock().unwrap().push(count);
@@ -814,7 +817,7 @@ pub fn query_parts_at_x(
     if mark {
         d.insert(part("mark", 99, 0))?;
     }
-    Ok(count)
+    Ok(())
 }
 
 /// Bills a part: an external effect behind a single-use step-up.
@@ -984,7 +987,7 @@ impl Writes<Supplier> for Stray {}
 pub fn ordered_keyed_parts(
     d: &mut Draft<'_, Cad, OrderedKeyedParts>,
     xs: InlineBytes<64>,
-) -> Result<Vec<EntityRef<Part>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Part>, 65536>, Error> {
     let mut rows = Vec::new();
     let vals: Vec<i64> = xs.as_bytes().iter().map(|b| i64::from(*b)).collect();
     d.edit_ordered(
@@ -996,7 +999,7 @@ pub fn ordered_keyed_parts(
             Ok(())
         },
     )?;
-    Ok(rows)
+    Ok(worth_query_decl::BoundedVec::new(rows)?)
 }
 
 /// Application refusal for `FilePart`.
@@ -1044,7 +1047,7 @@ pub fn lapse_attach(
     Ok(())
 }
 
-#[worth_query_host::action(
+#[worth_query_host::action(ephemeral,
     name = "cad.lapse_read_row",
     writes(Part),
     with = CadHooks
@@ -1130,7 +1133,7 @@ pub fn run_home_op(
     w: &mut Draft<'_, Cad, RunHomeOp>,
     hooks: &CadHooks,
     op: CadHomeOp,
-) -> Result<bool, Error> {
+) -> Result<Option<()>, Error> {
     match op {
         CadHomeOp::BumpUnit { code } => {
             let now = w.record::<Unit>(&code)?.expect("seeded");
@@ -1139,18 +1142,18 @@ pub fn run_home_op(
                 per_metre: now.per_metre + 1,
                 supplier: Some(text("acme")),
             })?;
-            Ok(true)
+            Ok(Some(()))
         }
         CadHomeOp::ReadUnitAndInsertPart { code } => {
             let now = w.record::<Unit>(&code)?.expect("seeded");
             hooks.fire_step();
             hooks.step_values.lock().unwrap().push(now.per_metre);
             w.insert(part("bolt", now.per_metre, 0))?;
-            Ok(true)
+            Ok(Some(()))
         }
         CadHomeOp::ReadUnitOnly { code } => {
             w.record::<Unit>(&code)?;
-            Ok(true)
+            Ok(Some(()))
         }
         CadHomeOp::SpendNonce {
             space,
@@ -1164,24 +1167,25 @@ pub fn run_home_op(
             if fire_step {
                 hooks.step_values.lock().unwrap().push(i64::from(won));
             }
-            Ok(won)
+            Ok(won.then_some(()))
         }
         CadHomeOp::CheckNonceAndInsertPart { space, nonce } => {
             let spent = w.is_nonce_spent(space.as_str(), nonce.as_bytes())?;
             hooks.fire_step();
             hooks.step_values.lock().unwrap().push(i64::from(spent));
             w.insert(part("bolt", 1, 1))?;
-            Ok(spent)
+            Ok(spent.then_some(()))
         }
         CadHomeOp::InsertPartAndSpendNonce { space, nonce } => {
             w.insert(part("bolt", 1, 1))?;
-            w.spend_nonce(space.as_str(), nonce.as_bytes())
+            Ok(w.spend_nonce(space.as_str(), nonce.as_bytes())?
+                .then_some(()))
         }
         CadHomeOp::ReadUnitAndSpendNonce { code, space } => {
             let read = w.record::<Unit>(&code)?.expect("seeded");
             let won = w.spend_nonce(space.as_str(), &read.per_metre.to_le_bytes())?;
             hooks.fire_step();
-            Ok(won)
+            Ok(won.then_some(()))
         }
         CadHomeOp::PutUnitThenStep { code, per_metre } => {
             w.put_record(Unit {
@@ -1190,7 +1194,7 @@ pub fn run_home_op(
                 supplier: Some(text("acme")),
             })?;
             hooks.fire_step();
-            Ok(true)
+            Ok(Some(()))
         }
         CadHomeOp::PanicIfRan => panic!("replay must not enter the action"),
     }

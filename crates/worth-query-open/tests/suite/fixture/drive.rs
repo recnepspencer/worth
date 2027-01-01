@@ -122,11 +122,11 @@ pub struct DriveOps {
     pub ops: Vec<DriveOp>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.drive_result",version=1,life=owner)]
 pub struct DriveResult {
-    pub folders: Vec<EntityRef<Folder>>,
-    pub docs: Vec<EntityRef<Doc>>,
-    pub read_value: Option<i64>,
+    pub folders: worth_query_decl::BoundedVec<EntityRef<Folder>, 4096>,
+    pub docs: worth_query_decl::BoundedVec<EntityRef<Doc>, 4096>,
 }
 
 /// Files and sizes docs.
@@ -144,30 +144,30 @@ where
         + Declares<Query, Docs>
         + Declares<worth_query_decl::lowering::Relation, FiledIn>,
 {
-    type Output = DriveResult;
+    type Made = DriveResult;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, P, Self>,
         input: Self,
         _: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = DriveResult::default();
         for op in input.batch.ops {
             match op {
                 DriveOp::InsertFolder { scope, label } => {
                     out.folders
-                        .push(d.in_scope(drive_scope(scope)).insert(Folder { label })?);
+                        .try_push(d.in_scope(drive_scope(scope)).insert(Folder { label })?)?;
                 }
                 DriveOp::InsertDoc { scope, size } => {
                     out.docs
-                        .push(d.in_scope(drive_scope(scope)).insert(Doc { size })?);
+                        .try_push(d.in_scope(drive_scope(scope)).insert(Doc { size })?)?;
                 }
                 DriveOp::InsertDocKeyed { scope, key, size } => {
                     let doc = d
                         .in_scope(drive_scope(scope))
                         .insert_keyed(&TextKey(key), Doc { size })?;
-                    out.docs.push(doc);
+                    out.docs.try_push(doc)?;
                 }
                 DriveOp::InsertFiledDoc {
                     scope,
@@ -176,7 +176,7 @@ where
                 } => {
                     let doc = d.in_scope(drive_scope(scope)).insert(Doc { size })?;
                     d.relate::<FiledIn>(doc, folder)?;
-                    out.docs.push(doc);
+                    out.docs.try_push(doc)?;
                 }
                 DriveOp::InsertFiledDocKeyed {
                     scope,
@@ -188,7 +188,7 @@ where
                         .in_scope(drive_scope(scope))
                         .insert_keyed(&TextKey(key), Doc { size })?;
                     d.relate::<FiledIn>(doc, folder)?;
-                    out.docs.push(doc);
+                    out.docs.try_push(doc)?;
                 }
                 DriveOp::SetDocSize { doc, size } => d.set(doc, Doc::SIZE, size)?,
                 DriveOp::DeleteDoc { doc } => d.delete(doc)?,
@@ -205,10 +205,10 @@ where
                     d.relate::<FiledIn>(doc, folder)?;
                 }
                 DriveOp::ReadDocRow { doc } => {
-                    out.read_value = d.get_row(doc)?.map(|row| row.size);
+                    let _ = d.get_row(doc)?;
                 }
                 DriveOp::CountDocs => {
-                    out.read_value = Some(d.query(Docs)?.rows().len() as i64);
+                    let _ = d.query(Docs)?;
                 }
                 DriveOp::OrderedIncrementDoc { doc } => {
                     d.edit_ordered(

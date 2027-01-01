@@ -7,7 +7,7 @@ mod receipts;
 
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{Draft, Error, GrantTarget, Home, Session, MAIN};
 use worth_query_open::{Below, RamDisk, RamMedia, Reached};
 use worth_query_ops::{Gap, UndecidedReason};
 
@@ -143,13 +143,14 @@ pub enum ApproveOp {
     } = 4,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.approve_out",version=1,life=owner)]
 pub struct ApproveOut {
-    pub roots: Vec<EntityRef<Root>>,
-    pub reviews: Vec<EntityRef<Review>>,
-    pub steps: Vec<EntityRef<Step>>,
-    pub inspectors: Vec<EntityRef<Inspector>>,
-    pub approvals: Vec<EntityRef<Approval>>,
+    pub roots: worth_query_decl::BoundedVec<EntityRef<Root>, 4096>,
+    pub reviews: worth_query_decl::BoundedVec<EntityRef<Review>, 4096>,
+    pub steps: worth_query_decl::BoundedVec<EntityRef<Step>, 4096>,
+    pub inspectors: worth_query_decl::BoundedVec<EntityRef<Inspector>, 4096>,
+    pub approvals: worth_query_decl::BoundedVec<EntityRef<Approval>, 4096>,
 }
 
 #[worth_query_host::action(
@@ -189,9 +190,9 @@ pub fn approve(
                     approve_one(root, -1)?,
                     approve_one(elsewhere, 7)?,
                 ];
-                out.reviews.push(review);
-                out.steps.push(refused);
-                out.approvals.extend(approvals);
+                out.reviews.try_push(review)?;
+                out.steps.try_push(refused)?;
+                out.approvals.try_extend(approvals)?;
             }
             ApproveOp::SetStepOffset { step, offset } => d.set(step, Step::OFFSET, offset)?,
             ApproveOp::SeedReceipt { within_reach } => {
@@ -204,14 +205,14 @@ pub fn approve(
                 let review = d.in_scope(DENIED).insert(Review {
                     root: root_of_review,
                 })?;
-                out.roots.push(root);
-                out.inspectors.push(inspector);
-                out.reviews.push(review);
+                out.roots.try_push(root)?;
+                out.inspectors.try_push(inspector)?;
+                out.reviews.try_push(review)?;
             }
             ApproveOp::UpdateAndInsertInspector { inspector, root } => {
                 d.set(inspector, Inspector::GRADE, 2)?;
                 let added = d.in_scope(OWNERS[0]).insert(Inspector { root, grade: 3 })?;
-                out.inspectors.push(added);
+                out.inspectors.try_push(added)?;
             }
         }
     }
@@ -243,10 +244,10 @@ struct World {
 }
 
 fn edit(author: &Session<Approving>, ops: Vec<ApproveOp>) -> ApproveOut {
-    let acted = author.act(Run::fresh(Approve {
+    let acted = author.act(Approve {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }));
-    acted.and_then(Acted::executed).unwrap().0
+    });
+    acted.unwrap()
 }
 
 /// Opens or reopens the program on `disk`, its author owning every scope.

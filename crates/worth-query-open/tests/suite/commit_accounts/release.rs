@@ -13,7 +13,7 @@ use std::sync::{
     Arc,
 };
 use worth_query_decl::{Ability, Rights};
-use worth_query_host::{Acted, Grant, GrantTarget, Run, RunKey, SnapshotRead, MAIN};
+use worth_query_host::{Grant, GrantTarget, IdempotencyKey, SnapshotRead, MAIN};
 use worth_query_ops::OpsSessionExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
 
@@ -42,40 +42,43 @@ fn fresh_blind_write_needs_commit_without_branch_entry() {
     let session = home.session(who).unwrap();
     assert!(session.pin().is_err());
     session
-        .act(Run::fresh(crate::suite::fixture::InsertDoc { size: 1 }))
-        .and_then(Acted::executed)
+        .act(crate::suite::fixture::InsertDoc { size: 1 })
         .unwrap();
 }
 
 #[test]
 fn query_and_ordered_reads_survive_an_authority_neutral_edge() {
-    for run in [
-        None,
-        Some(RunKey::unbounded([17; 32]).with_request([4; 32])),
-    ] {
+    for run in [None, Some(IdempotencyKey::unbounded([17; 32]))] {
         let (_, editor, _, (_, second, doc)) = drive();
-        let (out, _) = editor
-            .act({
-                let request = Run::fresh(DriveEdit {
-                    batch: DriveOps {
-                        ops: vec![
-                            DriveOp::CountDocs,
-                            DriveOp::OrderedIncrementDoc { doc },
-                            DriveOp::FileDoc {
-                                doc,
-                                folder: second,
-                            },
-                        ],
-                    },
-                });
-                match run {
-                    Some(key) => request.with_request_key(key),
-                    None => request,
-                }
-            })
-            .and_then(Acted::executed)
-            .unwrap();
-        assert_eq!(out.read_value, Some(1));
+        {
+            let request = DriveEdit {
+                batch: DriveOps {
+                    ops: vec![
+                        DriveOp::CountDocs,
+                        DriveOp::OrderedIncrementDoc { doc },
+                        DriveOp::FileDoc {
+                            doc,
+                            folder: second,
+                        },
+                    ],
+                },
+            };
+            match run {
+                Some(key) => editor.act_keyed(key, request),
+                None => editor.act(request),
+            }
+        }
+        .unwrap();
+        assert_eq!(
+            editor
+                .pin()
+                .unwrap()
+                .query(super::super::fixture::Docs)
+                .unwrap()
+                .rows()
+                .len(),
+            1
+        );
         assert_eq!(editor.pin().unwrap().view(doc).unwrap().size, 8);
     }
 }
@@ -94,7 +97,7 @@ fn a_second_installed_edge_cannot_withhold_the_first_writers_reply() {
                 let writer = other.clone();
                 std::thread::spawn(move || {
                     writer
-                        .act(Run::fresh(DriveEdit {
+                        .act(DriveEdit {
                             batch: DriveOps {
                                 ops: vec![DriveOp::InsertFiledDoc {
                                     scope: None,
@@ -102,8 +105,7 @@ fn a_second_installed_edge_cannot_withhold_the_first_writers_reply() {
                                     size: 3,
                                 }],
                             },
-                        }))
-                        .and_then(Acted::executed)
+                        })
                         .unwrap();
                 })
                 .join()
@@ -112,8 +114,8 @@ fn a_second_installed_edge_cannot_withhold_the_first_writers_reply() {
             }
         })
         .unwrap();
-    let (out, _) = editor
-        .act(Run::fresh(DriveEdit {
+    editor
+        .act(DriveEdit {
             batch: DriveOps {
                 ops: vec![
                     DriveOp::ReadDocRow { doc },
@@ -123,12 +125,11 @@ fn a_second_installed_edge_cannot_withhold_the_first_writers_reply() {
                     },
                 ],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert!(!first.load(Ordering::SeqCst));
     assert!(executed.load(Ordering::SeqCst));
-    assert_eq!(out.read_value, Some(7));
+    assert_eq!(editor.pin().unwrap().view(doc).unwrap().size, 7);
 }
 
 #[test]
@@ -151,10 +152,9 @@ fn another_principals_hidden_edge_cannot_change_a_read_handoff() {
                 }
             };
             editor
-                .act(Run::fresh(DriveEdit {
+                .act(DriveEdit {
                     batch: DriveOps { ops: vec![op] },
-                }))
-                .and_then(Acted::executed)
+                })
                 .unwrap();
         });
         assert!(reader.commit_info(commit).unwrap().is_none());
@@ -212,10 +212,9 @@ fn hidden_edges_do_not_change_a_produced_answer_or_publish_a_stale_key() {
                     }
                 };
                 editor
-                    .act(Run::fresh(DriveEdit {
+                    .act(DriveEdit {
                         batch: DriveOps { ops: vec![op] },
-                    }))
-                    .and_then(Acted::executed)
+                    })
                     .unwrap();
                 after_edit = Some(worth_query_ops::OpsHome::new(&home).media_counters());
             });
@@ -264,10 +263,9 @@ fn a_hidden_edge_during_history_does_not_stale_the_selected_revision() {
                 }
             };
             editor
-                .act(Run::fresh(DriveEdit {
+                .act(DriveEdit {
                     batch: DriveOps { ops: vec![op] },
-                }))
-                .and_then(Acted::executed)
+                })
                 .unwrap();
         });
         let changes = pin.why_changed(doc, Doc::SIZE, 1).unwrap();

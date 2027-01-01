@@ -112,18 +112,16 @@ fn ordered(scope: ScopeKey, missing: u64) -> [Error; 2] {
     grant(&home, ("packer elsewhere", packer), OWNER, elsewhere);
     let clerk = principal(&home, "clerk", CLERK);
     let packer = home.session(packer).unwrap();
-    let (within, _) = packer
-        .act(Run::fresh(SeedCrateAndItem { scope, missing }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let within = packer.act(SeedCrateAndItem { scope, missing }).unwrap();
     [home.session(clerk).unwrap(), packer].map(|session| {
         session
-            .act(Run::fresh(InsertOrder {
+            .act(InsertOrder {
                 scope: Some((SCOPE).get()),
                 holds: within,
-            }))
+            })
             .map(drop)
             .unwrap_err()
+            .into()
     })
 }
 

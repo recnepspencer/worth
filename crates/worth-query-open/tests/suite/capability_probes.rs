@@ -6,8 +6,8 @@
 
 use worth_query_decl::{Ability, BranchProtection, EntityId, EntityRef};
 use worth_query_host::{
-    Acted, BranchId, DurabilityPolicy, Error, ForkGrantCeiling, GrantTarget, Home, Run, Session,
-    SnapshotRead, MAIN,
+    BranchId, DurabilityPolicy, Error, ForkGrantCeiling, GrantTarget, Home, Session, SnapshotRead,
+    MAIN,
 };
 
 use super::fixture::{
@@ -16,26 +16,26 @@ use super::fixture::{
 
 /// Whether `session` may rename `row`, by trying.
 fn renames(session: &Session<Cad>, row: EntityRef<Part>) -> bool {
-    let renamed = session.act(Run::fresh(crate::suite::fixture::EditCad {
+    let renamed = session.act(crate::suite::fixture::EditCad {
         batch: crate::suite::fixture::CadOps {
             ops: vec![crate::suite::fixture::CadOp::SetPartName {
                 part: row,
                 name: text("renamed"),
             }],
         },
-    }));
-    renamed.and_then(Acted::executed).is_ok()
+    });
+    renamed.is_ok()
 }
 
 /// Whether `session` may insert a part into `scope`, by trying.
 fn inserts(session: &Session<Cad>, scope: worth_query_decl::ScopeKey) -> bool {
-    let inserted = session.act(Run::fresh(crate::suite::fixture::InsertPart {
+    let inserted = session.act(crate::suite::fixture::InsertPart {
         scope: Some((scope).get()),
         name: crate::suite::fixture::text("probe"),
         x: 0,
         y: 0,
-    }));
-    inserted.and_then(Acted::executed).is_ok()
+    });
+    inserted.is_ok()
 }
 
 /// Whether `session` may read `row`, by trying.
@@ -52,15 +52,13 @@ fn forks(session: &Session<Cad>, name: &str) -> bool {
 
 fn bolt(session: &Session<Cad>) -> EntityRef<Part> {
     session
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("bolt"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
 }
 
 #[test]
@@ -112,14 +110,13 @@ fn a_probe_answers_what_the_attempt_it_stands_for_answers() {
 fn world(held: bool) -> (Home<Cad>, Session<Cad>, Option<(EntityId, BranchId)>) {
     let (home, editor) = editor_home();
     let placed = held.then(|| {
-        let (row, _) = editor
-            .act(Run::fresh(crate::suite::fixture::InsertPart {
+        let row = editor
+            .act(crate::suite::fixture::InsertPart {
                 scope: Some((EDITED_ELSEWHERE[0]).get()),
                 name: crate::suite::fixture::text("hidden"),
                 x: 2,
                 y: 2,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         (row.id(), editor.branches().create("hidden").unwrap())
     });

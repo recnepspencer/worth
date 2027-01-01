@@ -1,7 +1,6 @@
 use super::{
-    clock, opened_with_hooks, schedule, text, Acted, Duration, Edit, Error, Notify,
-    NotifyScheduleMode, Ops, OpsEditOp, OpsHooks, Run, ScheduleActionKind, Temporal, TemporalSpec,
-    Tick, MAIN,
+    clock, opened_with_hooks, schedule, text, Duration, Edit, Error, Notify, NotifyScheduleMode,
+    Ops, OpsEditOp, OpsHooks, ScheduleActionKind, Temporal, TemporalSpec, Tick, MAIN,
 };
 use std::sync::{atomic::AtomicBool, mpsc, Arc};
 use worth_query_decl::EntityId;
@@ -9,7 +8,7 @@ use worth_query_host::Session;
 
 fn simultaneous(session: &Session<Ops>) -> [EntityId; 4] {
     let mut ids = session
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(
                 ["a", "b", "c", "d"]
                     .into_iter()
@@ -21,13 +20,15 @@ fn simultaneous(session: &Session<Ops>) -> [EntityId; 4] {
                     .collect(),
             )
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
         .schedules;
     ids.sort();
-    ids.try_into().unwrap()
+    ids.into_iter()
+        .map(|key| key.id())
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap()
 }
 
 #[test]

@@ -5,7 +5,7 @@ use crate::suite::one_job::{answered, SaveOnce};
 use worth_query_decl::lowering::Reduced;
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy};
 use worth_query_host::SnapshotRead;
-use worth_query_host::{Acted, Run};
+
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::PinnedSnapshotOpsExt;
 
@@ -51,8 +51,8 @@ fn a_folded_question_matches_the_cold_diamond() {
     let home = open();
     let who = principal(&home, "packer", OWNER);
     let s = home.session(who).unwrap();
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops([
+    let seeded = s
+        .act_ephemeral(Edit::ops([
             KitOp::InsertItem { tare: 0, tags: 0 },
             KitOp::InsertItem { tare: 0, tags: 0 },
             KitOp::InsertItem { tare: 0, tags: 0 },
@@ -77,8 +77,7 @@ fn a_folded_question_matches_the_cold_diamond() {
                 to_idx: 3,
                 quantity: 7,
             },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (root, leaf) = (seeded.items[0], seeded.items[3]);
     assert_eq!(home.save::<KitQuote>(&s.pin().unwrap(), root).unwrap(), 20);
@@ -118,12 +117,8 @@ fn a_folded_question_matches_the_cold_diamond() {
         (1, 20, [1, 0, 0]),
     ] {
         if prices.len() > 1 {
-            s.act(Run::fresh(Edit::ops([KitOp::SetItemTare {
-                item: leaf,
-                tare,
-            }])))
-            .and_then(Acted::executed)
-            .unwrap();
+            s.act_ephemeral(Edit::ops([KitOp::SetItemTare { item: leaf, tare }]))
+                .unwrap();
         }
         let before = sample();
         assert_eq!(
@@ -233,18 +228,11 @@ fn a_preview_job_combines_a_nested_fold_with_the_drafted_reduction() -> Result<(
             .0;
     let who = principal(&home, "packer", OWNER);
     let s = home.session(who)?;
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops([KitOp::InsertItem {
-            tare: 100,
-            tags: 0,
-        }])))?
-        .executed()?;
+    let seeded = s.act_ephemeral(Edit::ops([KitOp::InsertItem { tare: 100, tags: 0 }]))?;
     let item = seeded.items[0];
-    let (owner, _) = s
-        .act(Run::fresh(Post {
-            movement_warehouse: None,
-        }))?
-        .executed()?;
+    let owner = s.act(Post {
+        movement_warehouse: None,
+    })?;
     let owner = owner.unwrap();
     let query = Parcel { item, owner };
     assert_eq!(
@@ -252,9 +240,9 @@ fn a_preview_job_combines_a_nested_fold_with_the_drafted_reduction() -> Result<(
         0
     );
     let quoted = s.preview(
-        worth_query_host::Run::fresh(Post {
+        Post {
             movement_warehouse: Some(owner),
-        }),
+        },
         |_, seen| {
             worth_query_ops::ManagedComputeJob::on_preview(seen, |job| {
                 Ok(answered(job.ask::<Shipment>(&query)?))

@@ -149,14 +149,14 @@ fn only_a_writer_who_sees_everything_the_question_read_can_answer() {
 fn a_supplied_value_survives_a_crash_and_is_relied_on_until_it_retires() {
     let w = World::new();
     let row = w.ask();
-    match act(&w.s, RelyInspection { row }) {
+    match w.s.act_ephemeral(RelyInspection { row }) {
         Err(ref __e) if __e.not_found() == Some(row.id()) => {}
         other => panic!("an open question answered {other:?}"),
     }
     w.answer(row, 6).unwrap();
-    assert_eq!(act(&w.s, RelyInspection { row }).unwrap(), 6);
+    assert_eq!(w.s.act_ephemeral(RelyInspection { row }).unwrap(), 6);
     w.size(9);
-    assert!(act(&w.s, RelyInspection { row }).is_err());
+    assert!(w.s.act_ephemeral(RelyInspection { row }).is_err());
     assert_eq!(w.standing(row), "retired Some(6)");
 }
 
@@ -252,16 +252,16 @@ fn writing_another_part_never_authorizes_asking_about_a_read_only_part() {
 #[test]
 fn a_keyed_ask_replays_its_receipt_after_undo_without_minting_another_row() {
     let w = World::new();
-    let ask =
-        || {
-            w.s.act(Run::fresh(AskInspection { part: w.part }).with_request_key(
-                worth_query_host::RunKey::unbounded([9; 32]).with_request([8; 32]),
-            ))
-        };
-    let (row, _) = ask().and_then(Acted::executed).unwrap();
+    let ask = || {
+        w.s.act_keyed(
+            worth_query_host::IdempotencyKey::unbounded([9; 32]),
+            AskInspection { part: w.part },
+        )
+    };
+    let row = ask().unwrap();
     w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
     let before = w.s.branch_head().unwrap();
-    assert!(matches!(ask(), Ok(Acted::Replayed { .. })));
+    assert!(matches!(ask(), Ok(_)));
     assert_eq!(w.s.branch_head().unwrap(), before);
     assert!(w.s.pin().unwrap().standing(row).unwrap().is_none());
 }

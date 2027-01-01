@@ -278,7 +278,7 @@ fn hidden_neighbors_and_absent_neighbors_have_the_same_batch() {
     };
     use std::sync::Arc;
     use worth_query_decl::Ability;
-    use worth_query_host::{Acted, GrantTarget, Run, MAIN};
+    use worth_query_host::{GrantTarget, MAIN};
     use worth_query_open::RamDisk;
 
     #[derive(worth_query_decl::WorthProjection)]
@@ -295,9 +295,8 @@ fn hidden_neighbors_and_absent_neighbors_have_the_same_batch() {
             .expect("the administrator session opens");
         let reader = register(&home, "reader");
         enter(&home, reader, MAIN);
-        let (visible, _) = writer
-            .act(Run::fresh(SeedLinkedItems { hidden }))
-            .and_then(Acted::executed)
+        let visible = writer
+            .act_ephemeral(SeedLinkedItems { hidden })
             .expect("the source and all linked targets commit");
         for (n, id) in visible.iter().enumerate() {
             allow(

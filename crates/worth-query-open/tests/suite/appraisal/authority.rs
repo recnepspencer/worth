@@ -38,7 +38,7 @@ fn a_draft_cannot_change_what_it_asked_or_relied_on() {
     let row = ask(&s, lot);
     for ask_again in [true, false] {
         let before = s.pin().unwrap().commit();
-        let result = s.act(Run::fresh(EditOnLot {
+        let result = s.act(EditOnLot {
             lot,
             ops: worth_query_decl::BoundedVec::new(vec![
                 if ask_again {
@@ -53,7 +53,7 @@ fn a_draft_cannot_change_what_it_asked_or_relied_on() {
                 BankOp::SetSize { lot, size: 8 },
             ])
             .unwrap(),
-        }));
+        });
         assert!(
             matches!(result, Err(ref __e) if __e.code() == "REL_ASKED_THEN_CHANGED"),
             "{result:?}"

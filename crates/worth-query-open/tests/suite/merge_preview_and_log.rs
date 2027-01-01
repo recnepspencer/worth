@@ -5,15 +5,11 @@
 
 use worth_query_decl::lowering::WorthRow;
 use worth_query_ops::PinnedSnapshotOpsExt;
-use worth_query_ops::{
-    OpsCommittedExt, OpsConflictReviewExt, OpsReadExt, OpsSessionBranchesExt, OpsSessionExt,
-};
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt, OpsSessionBranchesExt, OpsSessionExt};
 mod cancelled_settlement;
 
 use worth_query_decl::{Ability, BranchProtection, EntityRef, Rights};
-use worth_query_host::{
-    Acted, ChangeKind, Grant, GrantTarget, Home, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{ChangeKind, Grant, GrantTarget, Home, Session, SnapshotRead, MAIN};
 
 use super::fixture::{
     editor_home, grant, principal, text, Cad, CadOp, CadOps, EditCad, Part, PartsAtX, SCOPE,
@@ -32,14 +28,13 @@ fn feature() -> (Home<Cad>, Session<Cad>, Session<Cad>) {
     let (home, _) = editor_home();
     let merger = principal(&home, "merger", MERGER);
     let main = home.session(merger).unwrap();
-    let (kept, _) = main
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let kept = main
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("kept"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let feature = main.branches().create("feature").unwrap();
     grant(
@@ -51,7 +46,7 @@ fn feature() -> (Home<Cad>, Session<Cad>, Session<Cad>) {
     let on_feature = home.session(merger).unwrap();
     on_feature.branches().switch(feature).unwrap();
     on_feature
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![
                     CadOp::SetPartX { part: kept, x: 9 },
@@ -65,8 +60,7 @@ fn feature() -> (Home<Cad>, Session<Cad>, Session<Cad>) {
                     },
                 ],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     (home, main, on_feature)
 }
@@ -156,13 +150,15 @@ fn a_three_way_preview_of_a_target_that_forbids_branching_writes_nothing() {
         .protect(MAIN, protection)
         .unwrap();
     let insert = |name: &str| {
-        let inserted = main.act(Run::fresh(crate::suite::fixture::InsertPart {
-            scope: None,
-            name: crate::suite::fixture::text(name),
-            x: 3,
-            y: 3,
-        }));
-        inserted.and_then(Acted::executed).unwrap().1.lsn()
+        let inserted = main.observe_publication(|s| {
+            s.act(crate::suite::fixture::InsertPart {
+                scope: None,
+                name: crate::suite::fixture::text(name),
+                x: 3,
+                y: 3,
+            })
+        });
+        inserted.unwrap().1.unwrap().lsn()
     };
     let lsn = insert("main only");
     let before_pin = main.pin().unwrap();
@@ -193,12 +189,8 @@ fn a_preview_shows_each_landed_field_before_at_the_source_and_merged() {
     let feature = on_feature.branch().unwrap();
     let kept = main.pin().unwrap().query(PartsAtX { x: 1 }).unwrap().rows()[0].entity();
     let kept = EntityRef::<Part>::new(kept).unwrap();
-    main.act(Run::fresh(crate::suite::fixture::SetPartY {
-        part: kept,
-        y: 4,
-    }))
-    .and_then(Acted::executed)
-    .unwrap();
+    main.act(crate::suite::fixture::SetPartY { part: kept, y: 4 })
+        .unwrap();
     let before_pin = main.pin().unwrap();
     let source_pin = on_feature.pin().unwrap();
     let review = main
@@ -258,7 +250,7 @@ fn the_commit_log_pages_newest_first_and_hides_an_unreadable_history() {
     let (home, editor) = editor_home();
     for i in 0..5 {
         editor
-            .act(Run::fresh(EditCad {
+            .act(EditCad {
                 batch: CadOps {
                     ops: vec![
                         CadOp::SetSummary {
@@ -274,8 +266,7 @@ fn the_commit_log_pages_newest_first_and_hides_an_unreadable_history() {
                         },
                     ],
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
     }
     let mut summaries = Vec::new();
@@ -316,28 +307,29 @@ fn a_picked_counter_change_lands_once_in_the_preview_and_the_merge() {
     let (home, _) = editor_home();
     let session = home.session(principal(&home, "merger", MERGER)).unwrap();
     let _who = session.principal();
-    let (item, _) = session
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let item = session
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("item"),
             x: 0,
             y: 0,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let branches = session.branches();
     let source = branches.create("source").unwrap();
     branches.switch(source).unwrap();
     let (_, change) = session
-        .act(Run::fresh(EditCad {
-            batch: CadOps {
-                ops: vec![CadOp::SetPartRevisions {
-                    part: item,
-                    total: 5,
-                }],
-            },
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(EditCad {
+                batch: CadOps {
+                    ops: vec![CadOp::SetPartRevisions {
+                        part: item,
+                        total: 5,
+                    }],
+                },
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     branches.switch(MAIN).unwrap();
     branches.cherry_pick(change.commit().unwrap()).unwrap();
@@ -377,26 +369,27 @@ fn a_reverted_and_repicked_increment_agrees_in_the_disclosed_preview_and_landing
         let home = open_on(RamMedia::new(&disk), config());
         let who = principal(&home, "merger", MERGER);
         let session = home.session(who).unwrap();
-        let (item, _) = session
-            .act(Run::fresh(crate::suite::fixture::InsertPart {
+        let item = session
+            .act(crate::suite::fixture::InsertPart {
                 scope: None,
                 name: crate::suite::fixture::text("item"),
                 x: 0,
                 y: 0,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         let add = |session: &Session<Cad>, amount| {
             session
-                .act(Run::fresh(EditCad {
-                    batch: CadOps {
-                        ops: vec![CadOp::AddPartRevisions {
-                            part: item,
-                            delta: amount,
-                        }],
-                    },
-                }))
-                .and_then(Acted::executed)
+                .observe_publication(|session| {
+                    session.act(EditCad {
+                        batch: CadOps {
+                            ops: vec![CadOp::AddPartRevisions {
+                                part: item,
+                                delta: amount,
+                            }],
+                        },
+                    })
+                })
+                .map(|(made, receipt)| (made, receipt.unwrap()))
                 .unwrap()
                 .1
                 .commit()
@@ -465,22 +458,24 @@ fn pinned_log_and_its_cursor_stay_on_the_reviewed_history() {
     let (_home, session) = editor_home();
     let write = |name: &str| {
         session
-            .act(Run::fresh(EditCad {
-                batch: CadOps {
-                    ops: vec![
-                        CadOp::SetSummary { text: text(name) },
-                        CadOp::InsertPart {
-                            scope: None,
-                            name: text(name),
-                            x: 1,
-                            y: 1,
-                            cost: None,
-                            notes: None,
-                        },
-                    ],
-                },
-            }))
-            .and_then(Acted::executed)
+            .observe_publication(|session| {
+                session.act(EditCad {
+                    batch: CadOps {
+                        ops: vec![
+                            CadOp::SetSummary { text: text(name) },
+                            CadOp::InsertPart {
+                                scope: None,
+                                name: text(name),
+                                x: 1,
+                                y: 1,
+                                cost: None,
+                                notes: None,
+                            },
+                        ],
+                    },
+                })
+            })
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap()
             .1
             .head()

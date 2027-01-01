@@ -221,7 +221,7 @@ fn a_preview_drains_the_settled_rows_without_publishing_its_reading() {
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let digits = || Measuring::from(Look::Digits);
     s.preview(
-        worth_query_host::Run::fresh(Edit {
+        Edit {
             ops: worth_query_decl::BoundedVec::new(
                 (1..=5)
                     .map(|height| ShopOp::InsertSolid {
@@ -232,7 +232,7 @@ fn a_preview_drains_the_settled_rows_without_publishing_its_reading() {
                     .collect(),
             )
             .unwrap(),
-        }),
+        },
         |_, preview| {
             assert_eq!(
                 preview

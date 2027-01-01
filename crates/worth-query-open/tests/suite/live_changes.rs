@@ -8,7 +8,7 @@ use std::sync::Arc;
 use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::{OpsLiveExt, OpsSessionExt};
 
-use worth_query_host::{Acted, ChangeKind, Frame, Home, Pace, RowChange, Run, Session, MAIN};
+use worth_query_host::{ChangeKind, Frame, Home, Pace, RowChange, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{
@@ -27,14 +27,13 @@ fn change_stream_reports_inserts_updates_and_removals() {
             counter.fetch_add(1, Ordering::SeqCst);
         })
         .unwrap();
-    let (a, _) = editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let a = editor
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("a"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert!(woken.load(Ordering::SeqCst) >= 1);
     let Frame::Delta(inserted) = stream.poll().unwrap() else {
@@ -50,12 +49,11 @@ fn change_stream_reports_inserts_updates_and_removals() {
         (a.id(), "cad.part", ChangeKind::Inserted)
     );
     editor
-        .act(Run::fresh(crate::suite::fixture::EditCad {
+        .act(crate::suite::fixture::EditCad {
             batch: crate::suite::fixture::CadOps {
                 ops: vec![crate::suite::fixture::CadOp::AddPartRevisions { part: a, delta: 1 }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let Frame::Delta(updated) = stream.poll().unwrap() else {
         panic!("no delta")
@@ -66,10 +64,7 @@ fn change_stream_reports_inserts_updates_and_removals() {
             fields: vec![Part::REVISIONS.id()]
         }
     );
-    editor
-        .act(Run::fresh(DeletePart { part: a }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(DeletePart { part: a }).unwrap();
     let Frame::Delta(removed) = stream.poll().unwrap() else {
         panic!("no delta")
     };
@@ -83,13 +78,12 @@ fn change_stream_of_an_ungranted_principal_sees_no_rows() {
     let stranger = home.session(entrant(&home, "stranger")).unwrap();
     let mut stream = stranger.changes().unwrap();
     editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("a"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(stream.poll().unwrap(), Frame::Quiet);
 }
@@ -98,13 +92,12 @@ fn change_stream_of_an_ungranted_principal_sees_no_rows() {
 fn disclosure_fingerprint_is_stable_for_one_view_and_moves_with_its_grants() {
     let (home, editor) = editor_home();
     editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("a"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let pinned = viewer.pin().unwrap();
@@ -149,26 +142,24 @@ fn a_stream_whose_changes_overflow_its_byte_window_reports_lag() {
         .unwrap();
     let mut stream = editor.changes().unwrap();
     editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("bolt"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert!(
         stream.poll().unwrap() == Frame::Reset(1),
         "one row already overflows a one-byte window"
     );
     editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("nut"),
             x: 2,
             y: 2,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert!(matches!(stream.poll().unwrap(), Frame::Reset(_)));
 }
@@ -198,15 +189,13 @@ fn a_stream_resuming_from_lag_wakes_on_the_very_next_commit() {
         .unwrap();
     let insert = |name: &str| {
         editor
-            .act(Run::fresh(crate::suite::fixture::InsertPart {
+            .act(crate::suite::fixture::InsertPart {
                 scope: None,
                 name: crate::suite::fixture::text(name),
                 x: 1,
                 y: 1,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap()
-            .0
     };
     let next = insert("bolt");
     insert("nut");
@@ -218,11 +207,7 @@ fn a_stream_resuming_from_lag_wakes_on_the_very_next_commit() {
         (1, 2)
     );
     editor
-        .act(Run::fresh(crate::suite::fixture::SetPartY {
-            part: next,
-            y: 9,
-        }))
-        .and_then(Acted::executed)
+        .act(crate::suite::fixture::SetPartY { part: next, y: 9 })
         .unwrap();
     assert_eq!(wakes.load(Ordering::SeqCst), 1);
     assert_eq!(page.stats().wakes_delivered, 2);
@@ -249,14 +234,13 @@ fn the_change_window_counts_the_field_ids_of_an_update() {
         let editor = home
             .session(principal(&home, "editor", super::fixture::EDITOR))
             .unwrap();
-        let (row, _) = editor
-            .act(Run::fresh(crate::suite::fixture::InsertPart {
+        let row = editor
+            .act(crate::suite::fixture::InsertPart {
                 scope: None,
                 name: crate::suite::fixture::text("a"),
                 x: 1,
                 y: 1,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         let mut stream = editor.changes().unwrap();
         let mut ops = Vec::new();
@@ -265,10 +249,9 @@ fn the_change_window_counts_the_field_ids_of_an_update() {
         }
         ops.push(CadOp::SetPartX { part: row, x: 2 });
         editor
-            .act(Run::fresh(EditCad {
+            .act(EditCad {
                 batch: CadOps { ops },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         stream.poll().unwrap()
     };
@@ -318,13 +301,12 @@ fn editor_under(
 
 fn insert(session: &Session<Cad>, name: &str) {
     session
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text(name),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 

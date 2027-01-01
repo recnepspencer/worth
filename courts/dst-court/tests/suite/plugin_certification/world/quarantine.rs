@@ -4,7 +4,7 @@ use super::{mirrored, unchecked, Plugin, Shopfront};
 use worth_devtools::{Error as Unchecked, QuarantineObservation};
 use worth_jobs::{Error, JobAuthority, PluginAdmission, PluginHost, PluginManifest, WorthJob};
 use worth_query_decl::{Ability, BranchProtection, Rights};
-use worth_query_host::{Grant, GrantTarget, Run, MAIN};
+use worth_query_host::{Grant, GrantTarget, MAIN};
 use worth_query_ops::OpsSessionExt;
 
 impl Shopfront {
@@ -67,14 +67,16 @@ impl Shopfront {
                 GrantTarget::Branch(MAIN),
             ),
         ] {
-            self.home.govern(|tx| {
-                tx.grant(&Grant::allow(
-                    worth_query_host::grant_named(label.as_bytes()),
-                    who,
-                    rights,
-                    target,
-                ))
-            })?;
+            self.home
+                .govern(|tx| {
+                    tx.grant(&Grant::allow(
+                        worth_query_host::grant_named(label.as_bytes()),
+                        who,
+                        rights,
+                        target,
+                    ))
+                })
+                .map_err(worth_query_host::Error::from)?;
         }
         g.protect(MAIN, BranchProtection::open().require_distinct_approver())?;
         let lease = self.staged_lease()?;
@@ -109,11 +111,11 @@ impl Shopfront {
         if self.plugin == Plugin::BypassReview {
             // A compromised operator removes protection and writes around the refusal.
             g.protect(MAIN, BranchProtection::open())?;
-            lead.act(Run::fresh(WriteMirror {
+            lead.act(WriteMirror {
                 key: row.key,
                 seq: row.seq,
-            }))?
-            .executed()?;
+            })
+            .map_err(worth_query_host::Error::from)?;
         }
         let refusal_moved_main =
             lead.durable_branch_head()? != before || !self.mirrors()?.is_empty();

@@ -3,15 +3,15 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use worth_query_ops::OpsQueryPageExt;
 use worth_query_ops::PinnedSnapshotOpsExt;
-use worth_query_ops::{OpsCommittedExt, OpsQueryPageExt};
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthEntity, WorthIndex,
     WorthQuery,
 };
-use worth_query_host::{Acted, Draft, Error, Frame, Home, Pace, SnapshotRead};
-use worth_query_host::{RowDelta, Run, Session};
+use worth_query_host::{Draft, Error, Frame, Home, Pace, SnapshotRead};
+use worth_query_host::{RowDelta, Session};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::QueryPlan;
 
@@ -145,15 +145,15 @@ fn queue() -> (Home<Queue>, Session<Queue>, QueueRace) {
     (home, editor, race)
 }
 
-fn act<A>(session: &Session<Queue>, input: A) -> (A::Output, u8)
+fn act<A>(session: &Session<Queue>, input: A) -> (A::Made, u8)
 where
     Queue: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: worth_query_host::InstalledAction<Queue, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
     let (result, committed) = session
-        .act(Run::fresh(input))
-        .and_then(Acted::executed)
+        .observe_publication(|session| session.act(input))
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     (result, committed.attempts())
 }

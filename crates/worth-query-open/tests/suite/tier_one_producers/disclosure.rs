@@ -19,10 +19,7 @@ fn a_produced_output_is_disclosed_like_the_fields_it_reads() {
     let hidden = stranger.pin().unwrap().output::<Area>(id);
     let hidden = hidden.err().unwrap();
     let absent = insert(&editor, (1, 1));
-    editor
-        .act(Run::fresh(DeletePanel { panel: absent }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(DeletePanel { panel: absent }).unwrap();
     let missing = editor.pin().unwrap().output::<Area>(absent);
     let missing = missing.err().unwrap();
     assert!(
@@ -67,17 +64,16 @@ fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
     let (home, _) = neighbour.open().unwrap();
     let editor = principal(&home, "editor", EDITOR);
     let refused = editor
-        .act(Run::fresh(InsertPanel {
+        .act(InsertPanel {
             width: 1,
             height: 1,
             cost: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .err()
         .unwrap();
     assert!(
         matches!(
-            worth_query_runtime::error_inner(&refused),
+            worth_query_runtime::error_inner(&worth_query_host::Error::from(refused.clone())),
             worth_query_runtime::ErrorInner::ProducerDefect {
                 defect: ProducerDefect::OutsideClass,
                 ..

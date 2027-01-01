@@ -367,13 +367,11 @@ fn merged_branches_refold_to_the_cold_answer_and_refuse_a_joint_cycle() {
     .items[0];
     session.branches().switch(MAIN).unwrap();
     let head = session.pin().unwrap().commit();
-    let cycle = session
-        .act(Run::fresh(Edit::ops([KitOp::RelateLine {
-            from: spare,
-            to: root,
-            quantity: 1,
-        }])))
-        .and_then(Acted::executed);
+    let cycle = session.act_ephemeral(Edit::ops([KitOp::RelateLine {
+        from: spare,
+        to: root,
+        quantity: 1,
+    }]));
     let Err(worth_query_runtime::ErrorInner::Relational(refused)) =
         cycle.as_ref().map_err(worth_query_runtime::error_inner)
     else {

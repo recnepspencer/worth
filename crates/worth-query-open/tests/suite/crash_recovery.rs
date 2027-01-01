@@ -2,7 +2,7 @@
 //! work that was never adopted does not.
 
 use crate::suite::fixture::cad;
-use worth_query_host::{Acted, Run, RunKey, SnapshotRead};
+use worth_query_host::{IdempotencyKey, SnapshotRead};
 use worth_query_open::{FsMedia, RamDisk, RamMedia};
 use worth_query_ops::OpsReadExt;
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
@@ -38,14 +38,13 @@ fn crash_during_gesture(flush: Flush) {
         let home = open_on(RamMedia::new(&disk), config());
         let editor = principal(&home, "editor", EDITOR);
         let session = home.session(editor).unwrap();
-        let (bolt, _) = session
-            .act(Run::fresh(crate::suite::fixture::InsertPart {
+        let bolt = session
+            .act(crate::suite::fixture::InsertPart {
                 scope: None,
                 name: crate::suite::fixture::text("bolt"),
                 x: 1,
                 y: 1,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         let parent = session.pin().unwrap().commit();
         let other = home.session(editor).unwrap();
@@ -53,22 +52,14 @@ fn crash_during_gesture(flush: Flush) {
         other.branches().switch(branch).unwrap();
         let gesture = session.begin_gesture().unwrap();
         gesture
-            .act(Run::fresh(crate::suite::fixture::SetPartX {
-                part: bolt,
-                x: 99,
-            }))
-            .and_then(Acted::executed)
+            .act(crate::suite::fixture::SetPartX { part: bolt, x: 99 })
             .unwrap();
         assert_eq!(gesture.pin().unwrap().view(bolt).unwrap().x, 99);
         match flush {
             Flush::None => {}
             Flush::OtherCommit => {
                 other
-                    .act(Run::fresh(crate::suite::fixture::SetPartX {
-                        part: bolt,
-                        x: 7,
-                    }))
-                    .and_then(Acted::executed)
+                    .act(crate::suite::fixture::SetPartX { part: bolt, x: 7 })
                     .unwrap();
             }
             Flush::Checkpoint => {
@@ -131,15 +122,13 @@ fn a_crash_before_the_commit_sync_loses_only_that_commit() {
         (
             editor,
             session
-                .act(Run::fresh(crate::suite::fixture::InsertPart {
+                .act(crate::suite::fixture::InsertPart {
                     scope: None,
                     name: crate::suite::fixture::text("kept"),
                     x: 1,
                     y: 1,
-                }))
-                .and_then(Acted::executed)
-                .unwrap()
-                .0,
+                })
+                .unwrap(),
         )
     };
     let opening = {
@@ -155,13 +144,12 @@ fn a_crash_before_the_commit_sync_loses_only_that_commit() {
         // The clean reopen defers its epoch; reserving it syncs no WAL and
         // this home holds no blob segment, so the first sync is the record's.
         assert!(session
-            .act(Run::fresh(InsertPart {
+            .act(InsertPart {
                 scope: None,
                 name: text("lost"),
                 x: 2,
                 y: 2,
-            }))
-            .and_then(Acted::executed)
+            })
             .is_err());
     }
     assert_eq!(disk.crashes(), 1);
@@ -239,8 +227,8 @@ fn a_directory_home_reopens_with_its_rows_names_and_history() {
         let home = open_on(FsMedia::open(&dir).unwrap(), config());
         let editor = principal(&home, "editor", EDITOR);
         let session = home.session(editor).unwrap();
-        let (res, _) = session
-            .act(Run::fresh(EditCad {
+        let res = session
+            .act(EditCad {
                 batch: CadOps {
                     ops: vec![
                         CadOp::SetSummary { text: text("bolt") },
@@ -254,8 +242,7 @@ fn a_directory_home_reopens_with_its_rows_names_and_history() {
                         },
                     ],
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         let bolt = res.parts[0];
         let branch = session.branches().create("review/bolt").unwrap();
@@ -293,13 +280,12 @@ fn a_failed_checkpoint_write_rejects_one_unassigned_commit_then_stops_the_driver
     let session = home.session(editor).unwrap();
     let commit = || {
         session
-            .act(Run::fresh(crate::suite::fixture::InsertPart {
+            .act(crate::suite::fixture::InsertPart {
                 scope: None,
                 name: crate::suite::fixture::text("lost"),
                 x: 2,
                 y: 2,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap_err()
     };
     assert!(worth_query_ops::OpsHome::new(&home).checkpoint().is_err());
@@ -329,15 +315,15 @@ fn a_failed_keyed_commit_is_told_as_the_home_failure_it_is() {
     let home = open_on(RamMedia::with_faults(&disk, plan), config());
     let session = home.session(editor).unwrap();
     let commit = |raw| {
-        let key = RunKey::unbounded([raw; 32]).with_request([raw; 32]);
-        session.act(
-            Run::fresh(InsertPart {
+        let key = IdempotencyKey::unbounded([raw; 32]);
+        session.act_keyed(
+            key,
+            InsertPart {
                 scope: None,
                 name: text("lost"),
                 x: 2,
                 y: 2,
-            })
-            .with_request_key(key),
+            },
         )
     };
     assert!(worth_query_ops::OpsHome::new(&home).checkpoint().is_err());
@@ -373,21 +359,18 @@ fn a_corrupted_middle_posting_refuses_open_and_a_repaired_log_replays_without_ca
     let home = world::open(&disk, config(), &calls);
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
-    let ((book, _), _) = s
-        .act(Run::fresh(SeedReceipt { number: 1 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let (book, _) = s.act(SeedReceipt { number: 1 }).unwrap();
     let start = disk.contents(WAL).unwrap().len();
-    s.act(Run::fresh(AddIssue {
+    s.act(AddIssue {
         book,
         number: 1,
         count: 1,
         bound: false,
-    }))
+    })
     .unwrap();
     let bytes = disk.contents(WAL).unwrap();
     let offset = usize::midpoint(start, bytes.len());
-    s.act(Run::fresh(SetBookYear { book, year: 2027 })).unwrap();
+    s.act(SetBookYear { book, year: 2027 }).unwrap();
     let head = s.pin().unwrap().commit();
     drop((s, home));
     disk.crash();

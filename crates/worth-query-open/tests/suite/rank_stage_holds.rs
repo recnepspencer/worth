@@ -186,7 +186,13 @@ pub fn seed_rig(
     d: &mut worth_query_host::Draft<'_, Rigging, SeedRig>,
     frame_count: u64,
     specs: worth_query_decl::BoundedVec<MemberSpec, 4096>,
-) -> Result<(Vec<EntityRef<Frame>>, Vec<EntityRef<Member>>), worth_query_host::Error> {
+) -> Result<
+    (
+        worth_query_decl::BoundedVec<EntityRef<Frame>, 65536>,
+        worth_query_decl::BoundedVec<EntityRef<Member>, 65536>,
+    ),
+    worth_query_host::Error,
+> {
     let count = usize::try_from(frame_count).unwrap();
     let mut built = Vec::new();
     for _ in 0..count {
@@ -206,7 +212,11 @@ pub fn seed_rig(
         })?);
         next[at] += 1;
     }
-    Ok((built, members))
+    let (v0, v1) = (built, members);
+    Ok((
+        worth_query_decl::BoundedVec::new(v0)?,
+        worth_query_decl::BoundedVec::new(v1)?,
+    ))
 }
 
 #[worth_query_host::action(name = "rigging.brace_pegs", writes(Brace))]

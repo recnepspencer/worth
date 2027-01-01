@@ -1,13 +1,14 @@
-use worth_home::{Dispatch, Home, Probe, Receipt};
-use worth_query_host::Committed;
+mod parts;
+use worth_home::{Dispatch, Probe, Receipt};
+use worth_query_host::Plan;
 
-fn forge(home: &Home, mut receipt: Receipt, mut action: Committed, send: &mut Dispatch<'_>, probe: &mut Probe<'_>) {
-    receipt.stamp = action.stamp();
-    action.receipt = receipt.clone();
+fn forge(mut receipt: Receipt, mut plan: Plan<parts::Edit>, send: &mut Dispatch<'_>, probe: &mut Probe<'_>) {
+    receipt.stamp = receipt.stamp();
+    plan.intent = plan.intent();
     send.pin = probe.pin();
     probe.pin = &send.pin();
     let _ = Receipt::unchanged();
-    let _ = Committed::new(receipt, home.epoch(), action.branch(), 1);
+    let _ = Plan::<parts::Edit>::new();
 }
 
 fn main() {}

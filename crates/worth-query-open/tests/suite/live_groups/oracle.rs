@@ -5,7 +5,7 @@
 //! touches at most two buckets per changed row, and a run past a quarter
 //! of the rows rebuilds.
 
-use worth_query_host::{Acted, Frame, Run};
+use worth_query_host::Frame;
 use worth_query_ops::OpsLiveGroupExt;
 
 use super::{account_op, region_board, regions, run, world, ApplyOracleRound, World};
@@ -33,7 +33,8 @@ fn follows_random_edits(seed: u64) {
             .map(|at| account_op(None, &format!("a{at:02}"), REGIONS[at % 4], at as i64))
             .collect(),
     )
-    .accounts;
+    .accounts
+    .to_vec();
     let mut board = region_board(&viewer);
     board.poll();
     assert_eq!(board.groups, regions(&viewer));
@@ -47,14 +48,13 @@ fn follows_random_edits(seed: u64) {
             7 => 16,
             _ => 1 + draws.below(3),
         };
-        let ((next_seed, next_rows, next_born), _) = editor
-            .act(Run::fresh(ApplyOracleRound {
+        let (next_seed, next_rows, next_born) = editor
+            .act_ephemeral(ApplyOracleRound {
                 seed: draws.0,
                 edits: edits as u32,
-                rows: worth_query_decl::BoundedVec::new(rows).unwrap(),
+                rows: worth_query_decl::BoundedVec::new(rows.to_vec()).unwrap(),
                 born,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         draws.0 = next_seed;
         rows = next_rows;

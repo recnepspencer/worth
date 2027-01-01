@@ -7,7 +7,7 @@ use worth_query_decl::{
     ProgramDecl, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity, WorthProgram, WorthQuery,
     WorthScalar,
 };
-use worth_query_host::{Acted, Draft, Error, InstalledAction, Run, SnapshotRead};
+use worth_query_host::{Draft, Error, InstalledAction, SnapshotRead};
 use worth_query_open::DirectoryMode::{CreateOnly, ExistingOnly};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsQueryPageExt;
@@ -54,28 +54,31 @@ impl<P> InstalledAction<P> for Add
 where
     P: ProgramScope + Declares<Entity, Line>,
 {
-    type Output = Vec<EntityRef<Line>>;
+    type Made = worth_query_decl::BoundedVec<EntityRef<Line>, 65536>;
     type Refusal = Error;
 
     fn apply(
         w: &mut Draft<'_, P, Self>,
         input: Self,
         _: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
-        let mut out = Vec::new();
-        for spec in input.lines.as_slice().iter().cloned() {
-            let row = NewLine {
-                number: spec.number,
-                sku: spec.sku,
-                revision: spec.revision,
-                quantity: 3,
-                unit_price: 25,
+    ) -> Result<Self::Made, Self::Refusal> {
+        let rows = (|| -> Result<Vec<EntityRef<Line>>, Error> {
+            let mut out = Vec::new();
+            for spec in input.lines.as_slice().iter().cloned() {
+                let row = NewLine {
+                    number: spec.number,
+                    sku: spec.sku,
+                    revision: spec.revision,
+                    quantity: 3,
+                    unit_price: 25,
+                }
+                .build()?;
+                assert_eq!((row.amount, row.full), (0, false));
+                out.push(w.insert(row)?);
             }
-            .build()?;
-            assert_eq!((row.amount, row.full), (0, false));
-            out.push(w.insert(row)?);
-        }
-        Ok(out)
+            Ok(out)
+        })()?;
+        Ok(worth_query_decl::BoundedVec::new(rows)?)
     }
 }
 
@@ -125,7 +128,7 @@ fn unique_probes_narrow_candidates_and_return_spine_computed_values() {
             .0;
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     editor
-        .act(Run::fresh(Add {
+        .act(Add {
             lines: worth_query_decl::BoundedVec::new(
                 [(1, "red", 1), (2, "red", 2), (3, "blue", 1)]
                     .into_iter()
@@ -137,8 +140,7 @@ fn unique_probes_narrow_candidates_and_return_spine_computed_values() {
                     .collect(),
             )
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let pin = editor.pin().unwrap();
     let one = pin.query(Number { number: 2 }).unwrap();
@@ -170,18 +172,17 @@ where
         .open()
         .unwrap();
     let who = principal(&home, "editor", EDITOR);
-    let (lines, _) = home
+    let lines = home
         .session(who)
         .unwrap()
-        .act(Run::fresh(Add {
+        .act(Add {
             lines: worth_query_decl::BoundedVec::new(vec![LineSpec {
                 number: 7,
                 sku: sku("red"),
                 revision: 2,
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let line = lines[0];
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();

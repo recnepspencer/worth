@@ -1,7 +1,7 @@
 //! Questions that ask questions, through admission, publication and reopen:
 //! a changed read stops at the first equal answer, and whatever ended,
 //! revoked or evicted a child leaves nothing half kept.
-use super::{principal, Acted, Error, Home, MemoBudget, Run};
+use super::{principal, Error, Home, MemoBudget};
 use crate::suite::fixture::{
     budget, config, entrant, grant, packed, unpacked, Interlude, TurnedDown, OWNER, SCOPE,
 };
@@ -76,7 +76,7 @@ pub enum TariffOp {
 pub fn edit(
     d: &mut worth_query_host::Draft<'_, Tariff, Edit>,
     ops: worth_query_decl::BoundedVec<TariffOp, 4096>,
-) -> Result<Vec<Id>, Error> {
+) -> Result<worth_query_decl::BoundedVec<Id, 65536>, Error> {
     let mut out = Vec::new();
     for op in ops.as_slice().iter().cloned() {
         match op {
@@ -90,7 +90,7 @@ pub fn edit(
             TariffOp::DeleteGood { good } => d.delete(good)?,
         }
     }
-    Ok(out)
+    Ok(worth_query_decl::BoundedVec::new(out)?)
 }
 
 worth_program! {
@@ -213,12 +213,11 @@ fn world(kept: usize) -> (Ran, Home<Tariff>, Session<Tariff>) {
 }
 
 fn act(s: &Session<Tariff>, ops: Vec<TariffOp>) -> Vec<Id> {
-    s.act(Run::fresh(Edit {
+    s.act(Edit {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
+    .to_vec()
 }
 
 /// Goods that weigh nothing.
@@ -278,10 +277,10 @@ fn a_changed_leaf_stops_at_an_equal_answer_and_crosses_every_ancestor_past_it() 
     // Checking met the difference at the leaf, then ran what rests on it.
     assert_eq!(ran.take(), [0, 1, 2]);
     s.preview(
-        worth_query_host::Run::fresh(Edit {
+        Edit {
             ops: worth_query_decl::BoundedVec::new(vec![TariffOp::SetWeight { good, weight: 30 }])
                 .unwrap(),
-        }),
+        },
         |_, head| {
             assert_eq!(head.demand::<Quote>(&asked)?, Answered(3));
             Ok(())

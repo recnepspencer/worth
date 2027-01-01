@@ -34,10 +34,9 @@ fn churn(n: usize) -> ([u64; 2], u64) {
         })
         .collect();
     editor
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps { ops },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let pin = editor.pin().unwrap();
     for reading in &readings {
@@ -112,32 +111,27 @@ fn persisted_row_and_table_follow_values_presence_and_disclosure() {
     };
     check(true, 0);
     editor
-        .act(Run::fresh(crate::suite::fixture::EditCad {
+        .act(crate::suite::fixture::EditCad {
             batch: crate::suite::fixture::CadOps {
                 ops: vec![crate::suite::fixture::CadOp::SetPartX { part: id, x: 8 }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     check(true, 8);
     for (scope, seen) in [(EDITED_ELSEWHERE[0], false), (SCOPE, true)] {
         editor
-            .act(Run::fresh(EditCad {
+            .act(EditCad {
                 batch: CadOps {
                     ops: vec![CadOp::MovePartScope {
                         part: id,
                         scope: scope.get(),
                     }],
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         check(seen, if seen { 8 } else { 0 });
     }
-    editor
-        .act(Run::fresh(DeletePart { part: id }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(DeletePart { part: id }).unwrap();
     check(false, 0);
 }
 
@@ -151,10 +145,7 @@ fn a_persisted_table_watch_includes_arrivals_and_departures() {
     assert_eq!(count(), 0);
     let row = parts(&editor, 1)[0];
     assert_eq!(count(), 1);
-    editor
-        .act(Run::fresh(DeletePart { part: row }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(DeletePart { part: row }).unwrap();
     assert_eq!(count(), 0);
 }
 
@@ -175,10 +166,9 @@ fn diff_page_bounds_work_before_the_first_table_projection_mismatch() {
             .map(|&part| CadOp::SetPartX { part, x: 999 })
             .collect();
         editor
-            .act(Run::fresh(EditCad {
+            .act(EditCad {
                 batch: CadOps { ops },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         let pin = editor.pin().unwrap();
         allocation_counter::measure(|| assert_eq!(read(&pin), 999)).bytes_total

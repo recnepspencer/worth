@@ -2,7 +2,6 @@ use super::super::super::fixture::{grant, EDITED_ELSEWHERE};
 use super::*;
 use worth_query_decl::Ability;
 use worth_query_host::GrantTarget;
-use worth_query_ops::OpsCommittedExt;
 
 #[derive(WorthIndex)]
 #[worth(name = "records.private_span", on = Entry, interval(number, note))]
@@ -79,7 +78,7 @@ pub fn hidden_selection_step(
                 },
             ],
         };
-        writer.act(Run::fresh(Change::ops(ops)))?.executed()?;
+        writer.act(Change::ops(ops))?;
     }
     d.set(book, Book::LABEL, 7)
 }
@@ -94,12 +93,11 @@ fn an_interval_with_one_sensitive_endpoint_requires_sensitive_read_access() {
     .unwrap();
     let author = principal(&home, "author", EDITOR);
     let writer = home.session(author).unwrap();
-    let (seeded, _) = writer
-        .act(Run::fresh(Change::ops([
+    let seeded = writer
+        .act(Change::ops([
             RecordOp::InsertBook { label: 1 },
             entry_on_last_op(entry(3)),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let row = seeded.entries[0];
     let query = 7;
@@ -141,25 +139,24 @@ fn hidden_selection_changes_are_indistinguishable_from_unrelated_writes() {
             if change != "insert" {
                 ops.push(entry_on_last_op(entry(if matched { 3 } else { 8 })));
             }
-            let (seeded, _) = writer
-                .act(Run::fresh(Change::ops(ops)))
-                .and_then(Acted::executed)
-                .unwrap();
+            let seeded = writer.act(Change::ops(ops)).unwrap();
             let (book, private) = (seeded.books[0], seeded.books[1]);
             let existing = seeded.entries.first().copied();
             let reader = principal(&home, "reader", &[Ability::Read, Ability::Write]);
             let (_, commit) = home
                 .session(reader)
                 .unwrap()
-                .act(Run::fresh(HiddenSelectionStep {
-                    book,
-                    private,
-                    scope,
-                    existing,
-                    matched,
-                    delete: change == "delete",
-                }))
-                .and_then(Acted::executed)
+                .observe_publication(|session| {
+                    session.act(HiddenSelectionStep {
+                        book,
+                        private,
+                        scope,
+                        existing,
+                        matched,
+                        delete: change == "delete",
+                    })
+                })
+                .map(|(made, receipt)| (made, receipt.unwrap()))
                 .unwrap();
             let attempts = *hooks.attempts.lock().unwrap();
             assert_eq!((attempts, commit.attempts()), (1, 1), "{matched} {change}");

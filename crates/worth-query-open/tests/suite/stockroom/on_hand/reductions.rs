@@ -13,15 +13,15 @@ fn draft_hides_restricted_sums_even_for_an_empty_bucket() -> Result<(), Error> {
     ))?;
     let read = |actor: &Session<Inventory>, adjustment: bool| {
         actor
-            .act(Run::fresh(Post {
+            .act_ephemeral(Post {
                 ops: worth_query_decl::BoundedVec::new(vec![PostOp::ReadStagedTotal {
                     warehouse,
                     adjustment,
                 }])
                 .unwrap(),
-            }))?
-            .executed()
-            .map(|(out, _)| out.staged_total.unwrap())
+            })
+            .map_err(worth_query_host::Error::from)
+            .map(|out| out.staged_total.unwrap())
     };
     let check = |count, cost, adjustment| -> Result<(), Error> {
         for observed in [
@@ -43,16 +43,14 @@ fn draft_hides_restricted_sums_even_for_an_empty_bucket() -> Result<(), Error> {
     let entry = insert(&owner, warehouse, 1, 1)?;
     check(1, 50, -3)?;
     // Reverse both signs without changing any field the clerk can see.
-    owner
-        .act(Run::fresh(Post {
-            ops: worth_query_decl::BoundedVec::new(vec![PostOp::SetMovementCostAndAdj {
-                movement: entry,
-                unit_cost_cents: -50,
-                adjustment: 3,
-            }])
-            .unwrap(),
-        }))?
-        .executed()?;
+    owner.act_ephemeral(Post {
+        ops: worth_query_decl::BoundedVec::new(vec![PostOp::SetMovementCostAndAdj {
+            movement: entry,
+            unit_cost_cents: -50,
+            adjustment: 3,
+        }])
+        .unwrap(),
+    })?;
     check(1, -50, 3)
 }
 
@@ -80,23 +78,21 @@ fn a_carried_badge_tracks_entering_and_departing_deadlines() -> Result<(), Error
     };
     show(1_000_004)?;
     let earlier = insert(&s, owner, 2, 0)?;
-    s.act(Run::fresh(Post {
+    s.act_ephemeral(Post {
         ops: worth_query_decl::BoundedVec::new(vec![PostOp::SetMovementUntil {
             movement: earlier,
             until: Some(Timestamp::from_unix_micros(1_000_002)),
         }])
         .unwrap(),
-    }))?
-    .executed()?;
+    })?;
     show(1_000_002)?;
-    s.act(Run::fresh(Post {
+    s.act_ephemeral(Post {
         ops: worth_query_decl::BoundedVec::new(vec![PostOp::SetMovementBin {
             movement: earlier,
             bin: 8,
         }])
         .unwrap(),
-    }))?
-    .executed()?;
+    })?;
     show(1_000_004)?;
     assert_eq!(starts, 3);
     Ok(())
@@ -110,15 +106,14 @@ fn large_groups_keep_complete_evidence_for_display_memo_and_draft() -> Result<()
     let home = open(&RamDisk::new(), 2)?;
     let (s, warehouse) = setup(&home)?;
     let end = Timestamp::from_unix_micros(1_000_009);
-    s.act(Run::fresh(Post {
+    s.act_ephemeral(Post {
         ops: worth_query_decl::BoundedVec::new(vec![PostOp::InsertMovementsRange {
             warehouse,
             count: 5000,
             until: end,
         }])
         .unwrap(),
-    }))?
-    .executed()?;
+    })?;
     let mut display = s.live_display()?;
     let mut question = DisplayQuestion::<Inventory, ReorderBadge>::new();
     let offer = offered(&mut display);
@@ -132,8 +127,7 @@ fn large_groups_keep_complete_evidence_for_display_memo_and_draft() -> Result<()
     let (answer, ran) =
         runs::<_, ReorderBadge, _>(&home, &pin, || pin.once::<ReorderBadge>(warehouse));
     assert_eq!((answer?, ran), (false, 0));
-    s.act(Run::fresh(RequestDecision { warehouse }))?
-        .executed()?;
+    s.act(RequestDecision { warehouse })?;
     Ok(())
 }
 
@@ -173,17 +167,15 @@ fn a_public_reduction_keeps_sensitive_member_deadlines_private() -> Result<(), E
         let (owner, warehouse) = setup(&home)?;
         let clerk = home.session(principal(&home, "clerk", VIEWER))?;
         let until = Timestamp::from_unix_micros(micros);
-        owner
-            .act(Run::fresh(Post {
-                ops: worth_query_decl::BoundedVec::new(vec![PostOp::InsertReservation {
-                    warehouse,
-                    bin: 7,
-                    quantity: 3,
-                    until,
-                }])
-                .unwrap(),
-            }))?
-            .executed()?;
+        owner.act_ephemeral(Post {
+            ops: worth_query_decl::BoundedVec::new(vec![PostOp::InsertReservation {
+                warehouse,
+                bin: 7,
+                quantity: 3,
+                until,
+            }])
+            .unwrap(),
+        })?;
         let at = worth_query_decl::lowering::GroupRef::<Reservations>::new(warehouse, (7,));
         let observe = |viewer: &Session<Inventory>, wake| -> Result<Vec<u8>, Error> {
             let mut display = viewer.live_display()?;
@@ -214,14 +206,13 @@ fn a_cold_group_skips_expired_deadlines_and_drops_departed_members() -> Result<(
     receipt(&s, owner, 1_000_000)?;
     receipt(&s, owner, 1_000_009)?;
     let early = insert(&s, owner, 2, 0)?;
-    s.act(Run::fresh(Post {
+    s.act_ephemeral(Post {
         ops: worth_query_decl::BoundedVec::new(vec![PostOp::SetMovementUntil {
             movement: early,
             until: Some(Timestamp::from_unix_micros(1_000_004)),
         }])
         .unwrap(),
-    }))?
-    .executed()?;
+    })?;
     worth_query_ops::OpsHome::new(&home).checkpoint()?;
     drop(s);
     drop(home);
@@ -230,14 +221,13 @@ fn a_cold_group_skips_expired_deadlines_and_drops_departed_members() -> Result<(
     let mut display = s.live_display()?;
     for end in [1_000_004, 1_000_009] {
         if end == 1_000_009 {
-            s.act(Run::fresh(Post {
+            s.act_ephemeral(Post {
                 ops: worth_query_decl::BoundedVec::new(vec![PostOp::SetMovementBin {
                     movement: early,
                     bin: 9,
                 }])
                 .unwrap(),
-            }))?
-            .executed()?;
+            })?;
         }
         let offer = offered(&mut display);
         assert!(offer.shown().pin().once::<ReorderBadge>(owner)?);
@@ -254,14 +244,13 @@ fn a_draft_reads_the_entire_tuple_before_and_after_a_move() -> Result<(), Error>
     let row = insert(&s, owner, 9, 5)?;
     insert(&s, owner, 10, 11)?;
     let to = worth_query_decl::lowering::GroupRef::<Receipts>::new(owner, (7, 10));
-    s.act(Run::fresh(Post {
+    s.act_ephemeral(Post {
         ops: worth_query_decl::BoundedVec::new(vec![PostOp::MoveAndCheckReceipts {
             warehouse: owner,
             row,
         }])
         .unwrap(),
-    }))?
-    .executed()?;
+    })?;
     let Reduced::Complete(summary) = s.pin()?.reduction::<ByReceipt>(&to)? else {
         panic!("owner lost the group")
     };

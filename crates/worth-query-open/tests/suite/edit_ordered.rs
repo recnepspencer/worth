@@ -5,9 +5,8 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 use worth_query_decl::lowering::WritesField;
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey};
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Draft, Error, GrantTarget, Home, Session, SnapshotRead};
 use worth_query_open::{ExecutionRequestPolicy, ManualClock, RamDisk, RamMedia};
-use worth_query_ops::OpsCommittedExt;
 
 use super::fixture::{
     clock, config, config_at, grant, part, principal, text, Drafted, Order, Part, Released,
@@ -54,11 +53,12 @@ pub enum OrderedOp {
     InsertOrderOnFirstSupplier = 7,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.ordered_out",version=1,life=owner)]
 pub struct OrderedOut {
-    pub(super) parts: Vec<EntityRef<Part>>,
-    pub(super) suppliers: Vec<EntityRef<Supplier>>,
-    pub(super) orders: Vec<EntityRef<Order>>,
+    pub(super) parts: worth_query_decl::BoundedVec<EntityRef<Part>, 4096>,
+    pub(super) suppliers: worth_query_decl::BoundedVec<EntityRef<Supplier>, 4096>,
+    pub(super) orders: worth_query_decl::BoundedVec<EntityRef<Order>, 4096>,
 }
 
 #[worth_query_host::action(name = "cad.ordered.edit", writes(Part, Supplier, Order))]
@@ -73,19 +73,19 @@ pub fn ordered_edit(
                 d.in_scope(scope);
             }
             OrderedOp::InsertPart { x, y } => {
-                out.parts.push(d.insert(part("flag", x, y))?);
+                out.parts.try_push(d.insert(part("flag", x, y))?)?;
             }
             OrderedOp::SetPartX { part, x } => d.set(part, Part::X, x)?,
             OrderedOp::SetPartY { part, y } => d.set(part, Part::Y, y)?,
             OrderedOp::InsertSupplier { name } => {
-                out.suppliers.push(d.insert(Supplier {
+                out.suppliers.try_push(d.insert(Supplier {
                     name: text(name.as_str()),
-                })?);
+                })?)?;
             }
             OrderedOp::DeleteSupplier { supplier } => d.delete(supplier)?,
             OrderedOp::InsertOrderOnFirstSupplier => {
                 let supplier = out.suppliers[0];
-                out.orders.push(d.insert(Order { supplier })?);
+                out.orders.try_push(d.insert(Order { supplier })?)?;
             }
         }
     }
@@ -161,10 +161,10 @@ pub fn caught_refusal_wave(
             }
         };
         other
-            .act(Run::fresh(OrderedEdit {
+            .act(OrderedEdit {
                 ops: worth_query_decl::BoundedVec::new(vec![op]).unwrap(),
-            }))?
-            .executed()?;
+            })
+            .map_err(worth_query_host::Error::from)?;
     }
     d.set(rows.as_slice()[4], Part::X, i64::from(last_seen))?;
     Ok(())
@@ -275,7 +275,7 @@ pub struct OrderedStray {
 impl WritesField<Part, { Part::X.position() }> for OrderedStray {}
 
 impl worth_query_host::InstalledAction<OrderedCad> for OrderedStray {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
 
     fn apply(
@@ -365,15 +365,10 @@ pub fn worker_panic_wave(
             .get()
             .unwrap()
             .session(*hooks.other_actor.get().unwrap())?;
-        other
-            .act(Run::fresh(OrderedEdit {
-                ops: worth_query_decl::BoundedVec::new(vec![OrderedOp::SetPartX {
-                    part: input,
-                    x: 1,
-                }])
+        other.act(OrderedEdit {
+            ops: worth_query_decl::BoundedVec::new(vec![OrderedOp::SetPartX { part: input, x: 1 }])
                 .unwrap(),
-            }))?
-            .executed()?;
+        })?;
     } else {
         drop(first);
         result?;
@@ -469,15 +464,13 @@ pub fn lean_field_wave(
                 .get()
                 .unwrap()
                 .session(*hooks.other_actor.get().unwrap())?;
-            other
-                .act(Run::fresh(OrderedEdit {
-                    ops: worth_query_decl::BoundedVec::new(vec![OrderedOp::SetPartX {
-                        part: rows.as_slice()[key as usize],
-                        x: 1,
-                    }])
-                    .unwrap(),
-                }))?
-                .executed()?;
+            other.act(OrderedEdit {
+                ops: worth_query_decl::BoundedVec::new(vec![OrderedOp::SetPartX {
+                    part: rows.as_slice()[key as usize],
+                    x: 1,
+                }])
+                .unwrap(),
+            })?;
         }
     } else {
         drop(first);
@@ -573,25 +566,31 @@ pub(super) fn editors(workers: usize) -> (Session<OrderedCad>, OrderedHooks) {
 fn caught_refusal_rechecks_only_the_observed_prefix_at_publication() {
     for (changed, attempts) in [(0_u32, 2), (1, 2), (2, 1), (3, 1)] {
         let (editor, hooks) = editors(2);
-        let (seeded, _) = editor
-            .act(Run::fresh(OrderedEdit {
+        let seeded = editor
+            .act(OrderedEdit {
                 ops: worth_query_decl::BoundedVec::new(
                     (0..5)
                         .map(|_| OrderedOp::InsertPart { x: 0, y: 0 })
                         .collect(),
                 )
                 .unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         let rows = seeded.parts;
         let (_, commit) = editor
-            .act(Run::fresh(CaughtRefusalWave {
-                rows: worth_query_decl::BoundedVec::new(rows.clone()).unwrap(),
-                changed,
-            }))
-            .unwrap()
-            .executed()
+            .observe_publication(|session| {
+                session.execute_checked(
+                    &session
+                        .plan(CaughtRefusalWave {
+                            rows: worth_query_decl::BoundedVec::new(rows.to_vec()).unwrap(),
+                            changed,
+                        })
+                        .unwrap(),
+                    None,
+                    |_| Ok::<(), Refusal>(()),
+                )
+            })
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         assert_eq!(commit.attempts(), attempts);
         assert_eq!(hooks.seen.lock().unwrap().len(), usize::from(attempts));
@@ -608,8 +607,8 @@ fn disjoint_fields_overlap_and_only_reads_of_real_changes_retry() {
     for workers in [1_u32, 2] {
         let (editor, hooks) = editors(workers as usize);
         let (id, commit) = editor
-            .act(Run::fresh(DisjointOverlapWave { workers }))
-            .and_then(Acted::executed)
+            .observe_publication(|session| session.act(DisjointOverlapWave { workers }))
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         assert_eq!(*hooks.stages.lock().unwrap(), [(0, 0), (1, 12), (2, 3)]);
         assert_eq!(*hooks.entered.0.lock().unwrap(), [1, workers as usize, 1]);
@@ -624,10 +623,7 @@ fn disjoint_fields_overlap_and_only_reads_of_real_changes_retry() {
 #[test]
 fn a_refusal_stales_when_the_accepted_prefix_supplies_the_field() {
     let (editor, _) = editors(2);
-    let (id, _) = editor
-        .act(Run::fresh(RefusalStalesWave {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    let id = editor.act(RefusalStalesWave {}).unwrap();
     assert_eq!(editor.pin().unwrap().view(id).unwrap().x, 2);
 }
 
@@ -637,8 +633,8 @@ fn caught_stage_failure_restores_reference_edges_home_writes_and_declarations() 
     let home = open_ordered(2, hooks, None);
     let who = principal(&home, "owner", OWNER);
     let editor = home.session(who).unwrap();
-    let (seeded, _) = editor
-        .act(Run::fresh(OrderedEdit {
+    let seeded = editor
+        .act(OrderedEdit {
             ops: worth_query_decl::BoundedVec::new(vec![
                 OrderedOp::InsertSupplier { name: text("old") },
                 OrderedOp::InsertSupplier { name: text("new") },
@@ -646,8 +642,7 @@ fn caught_stage_failure_restores_reference_edges_home_writes_and_declarations() 
                 OrderedOp::InsertOrderOnFirstSupplier,
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let (old, new, row, order) = (
         seeded.suppliers[0],
@@ -657,33 +652,29 @@ fn caught_stage_failure_restores_reference_edges_home_writes_and_declarations() 
     );
     let before = editor.pin().unwrap().commit();
     editor
-        .act(Run::fresh(StageFailureWave {
+        .act(StageFailureWave {
             row,
             order,
             old,
             new,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(editor.pin().unwrap().commit(), before);
     editor
-        .act(Run::fresh(OrderedEdit {
+        .act(OrderedEdit {
             ops: worth_query_decl::BoundedVec::new(vec![OrderedOp::DeleteSupplier {
                 supplier: new,
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     // Stray has a handwritten WritesField impl outside its declaration.
     // A leaked log would fail confinement even though nothing survived.
     for catch in [true, false] {
-        let answer = editor
-            .act(Run::fresh(OrderedStray {
-                row,
-                mode: u8::from(!catch),
-            }))
-            .and_then(Acted::executed);
+        let answer = editor.act(OrderedStray {
+            row,
+            mode: u8::from(!catch),
+        });
         if catch {
             answer.unwrap();
         } else {
@@ -696,17 +687,16 @@ fn caught_stage_failure_restores_reference_edges_home_writes_and_declarations() 
 fn caught_worker_panic_rolls_back_and_still_fences_its_deciding_read() {
     let (editor, hooks) = editors(2);
     *hooks.first.lock().unwrap() = true;
-    let (seeded, _) = editor
-        .act(Run::fresh(OrderedEdit {
+    let seeded = editor
+        .act(OrderedEdit {
             ops: worth_query_decl::BoundedVec::new(vec![OrderedOp::InsertPart { x: 0, y: 0 }])
                 .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let input = seeded.parts[0];
     let (id, commit) = editor
-        .act(Run::fresh(WorkerPanicWave { input }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| session.act(WorkerPanicWave { input }))
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     assert_eq!(commit.attempts(), 2);
     assert_eq!(editor.pin().unwrap().view(id).unwrap().x, 2);
@@ -715,19 +705,15 @@ fn caught_worker_panic_rolls_back_and_still_fences_its_deciding_read() {
 #[test]
 fn a_caught_stage_panic_discards_the_prefix_and_its_write_log() {
     let (editor, _) = editors(2);
-    let (seeded, _) = editor
-        .act(Run::fresh(OrderedEdit {
+    let seeded = editor
+        .act(OrderedEdit {
             ops: worth_query_decl::BoundedVec::new(vec![OrderedOp::InsertPart { x: 4, y: 2 }])
                 .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let row = seeded.parts[0];
     let before = editor.pin().unwrap().commit();
-    editor
-        .act(Run::fresh(OrderedStray { row, mode: 2 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(OrderedStray { row, mode: 2 }).unwrap();
     assert_eq!(editor.pin().unwrap().commit(), before);
 }
 
@@ -748,24 +734,23 @@ fn hidden_and_withheld_fields_use_the_opening_authority_and_a_grant_forces_retry
         OWNER,
         GrantTarget::Scope(scope),
     );
-    let (seeded, _) = owner
-        .act(Run::fresh(OrderedEdit {
+    let seeded = owner
+        .act(OrderedEdit {
             ops: worth_query_decl::BoundedVec::new(vec![
                 OrderedOp::InsertPart { x: 1, y: 0 },
                 OrderedOp::InScope { scope },
                 OrderedOp::InsertPart { x: 42, y: 0 },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let (public, hidden) = (seeded.parts[0], seeded.parts[1]);
     let actor = principal(&home, "limited", &[Ability::Read, Ability::Write]);
     let _ = hooks.grant_scope.set((actor, scope));
     let editor = home.session(actor).unwrap();
     let (_, commit) = editor
-        .act(Run::fresh(HiddenGrantWave { public, hidden }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| session.act(HiddenGrantWave { public, hidden }))
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     assert_eq!(*hooks.seen.lock().unwrap(), [false, true]);
     assert_eq!(commit.attempts(), 2);

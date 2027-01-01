@@ -33,14 +33,14 @@ impl<P: ProgramScope> worth_query_host::InstalledAction<P> for Configure
 where
     P: Declares<Entity, Container> + Declares<Entity, Configured> + Declares<Entity, Step>,
 {
-    type Output = Option<EntityRef<Configured>>;
+    type Made = Option<EntityRef<Configured>>;
     type Refusal = Error;
 
     fn apply(
         d: &mut worth_query_host::Draft<'_, P, Self>,
         input: Self,
         _: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         match input.op {
             ConfigureOp::Seed => {
                 let container = d.insert(Container { size: 1 })?;
@@ -120,13 +120,10 @@ fn seed(disk: &RamDisk) -> (Home<original::Program>, EntityRef<Configured>) {
     let root = home
         .session(who)
         .unwrap()
-        .act(Run::fresh(Configure {
+        .act(Configure {
             op: ConfigureOp::Seed,
-        }))
+        })
         .unwrap()
-        .executed()
-        .unwrap()
-        .0
         .unwrap();
     (home, root)
 }
@@ -162,14 +159,12 @@ fn path_fields_rebuild_empty_and_multi_member_additive_sets() {
         (vec![2, 9], 11),
         (vec![], 0),
     ] {
-        s.act(Run::fresh(Configure {
+        s.act(Configure {
             op: ConfigureOp::SetOffsets {
                 root,
                 offsets: members,
             },
-        }))
-        .unwrap()
-        .executed()
+        })
         .unwrap();
         assert_eq!(position(&home, root, expected), id);
     }

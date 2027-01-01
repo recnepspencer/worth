@@ -6,7 +6,7 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy,
     WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Draft, Error, Home, Session, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::CancellationSource;
 use worth_query_ops::PinnedSnapshotOpsExt;
@@ -106,11 +106,7 @@ fn world(cost: i64) -> World {
     let buyer = home.session(principal(&home, "buyer", OWNER)).unwrap();
     let plain = [Ability::Read, Ability::Write];
     let caster = home.session(principal(&home, "caster", &plain)).unwrap();
-    let casting = buyer
-        .act(Run::fresh(InsertCasting { size: 1, cost }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+    let casting = buyer.act(InsertCasting { size: 1, cost }).unwrap();
     World {
         _home: home,
         buyer,
@@ -121,12 +117,12 @@ fn world(cost: i64) -> World {
 
 impl World {
     fn shrink(&self, by: &Session<Mill>) -> Error {
-        by.act(Run::fresh(SetSize {
+        by.act(SetSize {
             casting: self.casting,
             size: 0,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap_err()
+        .into()
     }
 
     /// All the caster can come by: what its commit and its preview were
@@ -139,10 +135,10 @@ impl World {
             "{refused:?}"
         );
         let previewed = self.caster.preview(
-            Run::fresh(SetSize {
+            SetSize {
                 casting: self.casting,
                 size: 0,
-            }),
+            },
             |(), preview| {
                 use worth_query_host::SnapshotRead;
                 let quote = preview.output::<Quote>(self.casting);

@@ -111,7 +111,7 @@ fn earlier_emitted_standings_follow_the_named_faces_retirement() -> Result<(), E
             .0;
     let who = principal(&home, "designer", OWNER);
     let s = home.session(who)?;
-    let (first, _) = s.act(Run::fresh(Plan {}))?.executed()?;
+    let first = s.act(Plan {})?;
     let counts = || {
         let pin = s.pin().unwrap();
         pin.query(Picks)
@@ -122,7 +122,7 @@ fn earlier_emitted_standings_follow_the_named_faces_retirement() -> Result<(), E
             .collect::<Vec<_>>()
     };
     assert_eq!(counts(), [vec![0, 0], vec![1, 0], vec![2, 0]]);
-    s.act(Run::fresh(DeleteFace { row: first }))?.executed()?;
+    s.act(DeleteFace { row: first })?;
     assert_eq!(counts(), [vec![0, 0], vec![0, 1], vec![1, 1]]);
     Ok(())
 }

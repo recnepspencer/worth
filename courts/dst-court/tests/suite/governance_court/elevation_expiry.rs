@@ -15,8 +15,8 @@ use worth_query_ops::OpsSessionExt;
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::{Ability, BoundedVec, EntityId, EntityRef, Rights};
 use worth_query_host::{
-    Acted, DisclosedEntity, Error, Frame, GrantTarget, Home, Live, Pace, PinnedSnapshot, Run,
-    Session, SnapshotRead, MAIN,
+    DisclosedEntity, Error, Frame, GrantTarget, Home, Live, Pace, PinnedSnapshot, Session,
+    SnapshotRead, MAIN,
 };
 use worth_query_open::RamDisk;
 use worth_query_ops::BreakGlassRequest;
@@ -80,11 +80,10 @@ impl Elevated {
             .map(|_| rng.range(1, 500) as i64)
             .collect();
         let session = home.session(admin).expect("a session");
-        let (items, _) = session
-            .act(Run::fresh(InsertCostItems {
+        let items = session
+            .act_ephemeral(InsertCostItems {
                 costs: BoundedVec::new(costs).expect("at most 5 costs"),
-            }))
-            .and_then(Acted::executed)
+            })
             .expect("the items land");
         let ttl = Duration::from_secs(rng.range(5, 60));
         Self {

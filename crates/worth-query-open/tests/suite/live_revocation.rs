@@ -16,9 +16,7 @@ use worth_query_ops::{OpsLiveExt, OpsSessionExt};
 
 use worth_query_decl::lowering::{Declares, Query, WorthQuery};
 use worth_query_decl::Rights;
-use worth_query_host::{
-    Acted, Frame, Grant, GrantTarget, Home, Pace, RowDelta, Run, Session, SnapshotRead,
-};
+use worth_query_host::{Frame, Grant, GrantTarget, Home, Pace, RowDelta, Session, SnapshotRead};
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 
 use super::fixture::{
@@ -295,19 +293,16 @@ fn told_beside_a_hidden_part(edited: bool, nth: u64) -> (Vec<String>, bool) {
     // Edited, never inserted: a row's id also counts the commits before it.
     let shown = insert(&editor, "shown", 1);
     let hidden = editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: Some((EDITED_ELSEWHERE[0]).get()),
             name: crate::suite::fixture::text("hidden"),
             x: 0,
             y: 0,
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let set_x = |row, x| {
         editor
-            .act(Run::fresh(crate::suite::fixture::SetPartX { part: row, x }))
-            .and_then(Acted::executed)
+            .act(crate::suite::fixture::SetPartX { part: row, x })
             .unwrap();
     };
     let mut x = 0;

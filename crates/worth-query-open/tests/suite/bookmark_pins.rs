@@ -4,9 +4,7 @@
 //! that the branch is a pin.
 
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::{
-    Acted, BranchId, Error, GrantTarget, HistoryStep, Home, Run, Session, SnapshotRead,
-};
+use worth_query_host::{BranchId, Error, GrantTarget, HistoryStep, Home, Session, SnapshotRead};
 
 use super::fixture::{
     editor_home, grant, principal, text, Cad, InsertPart, Part, SetPartY, VIEWER,
@@ -18,22 +16,21 @@ fn y(session: &Session<Cad>, part: EntityRef<Part>) -> i64 {
 
 fn set_y(session: &Session<Cad>, part: EntityRef<Part>, y: i64) -> Result<(), Error> {
     session
-        .act(Run::fresh(SetPartY { part, y }))
-        .and_then(Acted::executed)
+        .act(SetPartY { part, y })
+        .map_err(worth_query_host::Error::from)
         .map(drop)
 }
 
 /// A part at 1 when `mark` was taken, at 2 since, and the mark's pin.
 fn marked() -> (Home<Cad>, Session<Cad>, EntityRef<Part>, BranchId) {
     let (home, session) = editor_home();
-    let (bolt, _) = session
-        .act(Run::fresh(InsertPart {
+    let bolt = session
+        .act(InsertPart {
             scope: None,
             name: text("bolt"),
             x: 0,
             y: 0,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     set_y(&session, bolt, 1).unwrap();
     session

@@ -20,8 +20,8 @@ fn deleting_a_frame_at_signing_withdraws_its_note_before_a_probe_miss() {
         },
     ) = setup_with_home(Route::Probe);
     let _who = s.principal();
-    let (out, _) = s
-        .act(Run::fresh(Annotate {
+    let out = s
+        .act(Annotate {
             ops: worth_query_decl::BoundedVec::new(vec![
                 AnnotateOp::SetBias {
                     member: last,
@@ -30,8 +30,7 @@ fn deleting_a_frame_at_signing_withdraws_its_note_before_a_probe_miss() {
                 AnnotateOp::InsertFrame { revision: 0 },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let other = out.frames[0];
     let pin = s.pin().unwrap();
@@ -41,7 +40,7 @@ fn deleting_a_frame_at_signing_withdraws_its_note_before_a_probe_miss() {
     let branches = s.branches();
     let draft = branches.create("plans").unwrap();
     branches.switch(draft).unwrap();
-    s.act(Run::fresh(Annotate {
+    s.act(Annotate {
         ops: worth_query_decl::BoundedVec::new(vec![
             AnnotateOp::SetPlan {
                 member: first,
@@ -57,16 +56,14 @@ fn deleting_a_frame_at_signing_withdraws_its_note_before_a_probe_miss() {
             },
         ])
         .unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     assert!(s.pin().unwrap().edge::<Note>(other, z).unwrap());
     branches.switch(MAIN).unwrap();
-    s.act(Run::fresh(Annotate::one(AnnotateOp::SetBias {
+    s.act(Annotate::one(AnnotateOp::SetBias {
         member: last,
         bias: 0,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     assert_eq!(s.pin().unwrap().query(Studs).unwrap().rows().len(), 2);
 

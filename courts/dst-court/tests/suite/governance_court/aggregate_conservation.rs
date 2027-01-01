@@ -6,7 +6,7 @@
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{Acted, BranchId, CommitId, Error, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{BranchId, CommitId, Error, Home, Session, SnapshotRead, MAIN};
 use worth_query_open::RamDisk;
 
 use super::super::governed_home::{
@@ -28,9 +28,8 @@ fn conserve(seed: u64, trace: &mut Trace) {
     let home = governed_home::open(&RamDisk::new(), &clock);
     let admin = administrator(&home, MAIN);
     let main = home.session(admin).expect("a session opens");
-    let (account, _) = main
-        .act(Run::fresh(InsertAccount { scope: 0, label: 1 }))
-        .and_then(Acted::executed)
+    let account = main
+        .act(InsertAccount { scope: 0, label: 1 })
         .expect("the account lands");
     let feature = main.branches().create("feature").expect("forks");
     administer(&home, admin, feature);
@@ -128,15 +127,20 @@ fn debit(
     (amounts.iter().zip(first..))
         .map(|(amount, slot)| {
             let (debit, committed) = session
-                .act(Run::fresh(InsertDebit {
-                    scope: 0,
-                    account,
-                    slot,
-                    amount: *amount,
-                }))
-                .and_then(Acted::executed)
+                .observe_publication(|s| {
+                    s.act(InsertDebit {
+                        scope: 0,
+                        account,
+                        slot,
+                        amount: *amount,
+                    })
+                })
                 .expect("a debit within the ceiling lands");
-            (debit, committed.commit().expect("commits"), *amount)
+            (
+                debit,
+                committed.unwrap().commit().expect("commits"),
+                *amount,
+            )
         })
         .collect()
 }

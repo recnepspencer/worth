@@ -3,9 +3,7 @@
 //! once; commit diffs name the rows that changed.
 
 use worth_query_decl::{Ability, Rights};
-use worth_query_host::{
-    Acted, ChangeKind, Error, Grant, GrantTarget, Run, RunKey, SnapshotRead, MAIN,
-};
+use worth_query_host::{ChangeKind, Error, Grant, GrantTarget, IdempotencyKey, SnapshotRead, MAIN};
 use worth_query_ops::{OpsReadExt, PinnedSnapshotOpsExt};
 
 use super::fixture::{
@@ -88,43 +86,44 @@ fn program_transition_demands_the_declared_ability() {
 fn keyed_run_commits_once_and_replays_the_retry() {
     let (_home, session) = editor_home();
     let first = session
-        .act(
-            Run::fresh(crate::suite::fixture::InsertPart {
+        .act_keyed(
+            IdempotencyKey::unbounded([1; 32]),
+            crate::suite::fixture::InsertPart {
                 scope: None,
                 name: crate::suite::fixture::text("bolt"),
                 x: 1,
                 y: 1,
-            })
-            .with_request_key(RunKey::unbounded([1; 32]).with_request([2; 32])),
+            },
         )
         .unwrap();
-    let Acted::Executed(bolt, _) = first else {
-        panic!("the first run executes")
-    };
+    let bolt = first;
     let retry = session
-        .act(
-            Run::fresh(crate::suite::fixture::InsertPart {
+        .act_keyed(
+            IdempotencyKey::unbounded([1; 32]),
+            crate::suite::fixture::InsertPart {
                 scope: None,
                 name: crate::suite::fixture::text("bolt"),
                 x: 1,
                 y: 1,
-            })
-            .with_request_key(RunKey::unbounded([1; 32]).with_request([2; 32])),
+            },
         )
         .unwrap();
-    assert!(matches!(retry, Acted::Replayed { .. }));
+    assert_eq!(retry, bolt);
     let reused = session
-        .act(
-            Run::fresh(crate::suite::fixture::InsertPart {
+        .act_keyed(
+            IdempotencyKey::unbounded([1; 32]),
+            crate::suite::fixture::InsertPart {
                 scope: None,
                 name: crate::suite::fixture::text("other"),
                 x: 1,
                 y: 1,
-            })
-            .with_request_key(RunKey::unbounded([1; 32]).with_request([3; 32])),
+            },
         )
-        .unwrap();
-    assert!(matches!(reused, Acted::Conflict));
+        .unwrap_err();
+    assert!(matches!(
+        reused,
+        worth_query_host::Refused::IdempotencyConflict {}
+    ));
     assert!(session.pin().unwrap().exists(bolt).unwrap());
 }
 
@@ -132,7 +131,7 @@ fn keyed_run_commits_once_and_replays_the_retry() {
 fn a_commit_diff_names_inserted_updated_and_removed_rows() {
     let (_home, session) = editor_home();
     let res = session
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![
                     CadOp::InsertPart {
@@ -153,14 +152,12 @@ fn a_commit_diff_names_inserted_updated_and_removed_rows() {
                     },
                 ],
             },
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let (keep, gone) = (res.parts[0], res.parts[1]);
     let from = session.pin().unwrap().commit();
     let added = session
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![
                     CadOp::SetPartX { part: keep, x: 5 },
@@ -175,10 +172,8 @@ fn a_commit_diff_names_inserted_updated_and_removed_rows() {
                     },
                 ],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
         .parts[0];
     let to = session.pin().unwrap().commit();
     let changes = (session
@@ -220,13 +215,12 @@ fn transaction_feed_reports_batches_and_undo() {
         .subscribe_transactions()
         .unwrap();
     session
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("bolt"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     session
         .history()

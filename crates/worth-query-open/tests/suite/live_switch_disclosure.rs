@@ -10,8 +10,7 @@
 
 use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
-    Acted, BranchId, Frame, Grant, GrantTarget, Home, Pace, RowChange, Run, Session, SnapshotRead,
-    MAIN,
+    BranchId, Frame, Grant, GrantTarget, Home, Pace, RowChange, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsSessionExt;
@@ -34,13 +33,12 @@ fn forked() -> (Home<Cad>, Session<Cad>, BranchId) {
 fn fork(home: Home<Cad>, editor: &Session<Cad>) -> (Home<Cad>, Session<Cad>, BranchId) {
     for (name, x) in [("a", 2), ("b", 3)] {
         editor
-            .act(Run::fresh(crate::suite::fixture::InsertPart {
+            .act(crate::suite::fixture::InsertPart {
                 scope: None,
                 name: crate::suite::fixture::text(name),
                 x,
                 y: 1,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
     }
     let feature = editor.branches().create("feature").unwrap();
@@ -185,11 +183,10 @@ fn observed_across_the_switch(relabels: bool) -> (Frame<u64, Vec<RowChange>>, (u
     let fork = fork_without_the_edge(&home, (&editor, &reader), filed);
     if relabels {
         editor
-            .act(Run::fresh(crate::suite::fixture::SetDocSize {
+            .act(crate::suite::fixture::SetDocSize {
                 doc: filed.2,
                 size: 9,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
     }
     let mut stream = reader.changes().unwrap();
@@ -233,13 +230,12 @@ fn switched_past(
     let elsewhere = home.session(editor.principal()).unwrap();
     elsewhere.branches().switch(feature).unwrap();
     elsewhere
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("feature only"),
             x: 4,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let session = follows(editor, reader);
     let mut stream = session.changes().unwrap();

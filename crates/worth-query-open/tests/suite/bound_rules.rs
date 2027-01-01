@@ -18,7 +18,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows, Violation,
     WorthAction, WorthBinaryValue, WorthEntity, WorthProgram,
 };
-use worth_query_host::{Acted, CommitId, Draft, Error, Home, InstalledAction, Run, Session};
+use worth_query_host::{CommitId, Draft, Error, Home, InstalledAction, Session};
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, RamDisk, RamMedia};
 
 use super::fixture::{clock, principal, refused_by, HOME, OWNER};
@@ -59,10 +59,11 @@ pub enum StockOp {
     } = 4,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.stock_out",version=1,life=owner)]
 pub struct StockOut {
-    pub lots: Vec<EntityRef<Lot>>,
-    pub items: Vec<EntityRef<Item>>,
+    pub lots: worth_query_decl::BoundedVec<EntityRef<Lot>, 4096>,
+    pub items: worth_query_decl::BoundedVec<EntityRef<Item>, 4096>,
 }
 
 #[derive(WorthAction)]
@@ -75,17 +76,17 @@ impl<P: worth_query_decl::lowering::ProgramScope> InstalledAction<P> for Stock
 where
     P: Declares<Entity, Lot> + Declares<Entity, Item>,
 {
-    type Output = StockOut;
+    type Made = StockOut;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, P, Self>,
         input: Self,
         _: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = StockOut::default();
         match input.op {
-            StockOp::InsertLot { code } => out.lots.push(d.insert(Lot { code })?),
+            StockOp::InsertLot { code } => out.lots.try_push(d.insert(Lot { code })?)?,
             StockOp::InsertItem {
                 lot,
                 slot,
@@ -93,7 +94,7 @@ where
                 weight,
             } => out
                 .items
-                .push(d.insert_owned(lot, Item { slot, kind, weight })?),
+                .try_push(d.insert_owned(lot, Item { slot, kind, weight })?)?,
             StockOp::SetItemWeight { item, weight } => d.set(item, Item::WEIGHT, weight)?,
             StockOp::DeleteItem { item } => d.delete(item)?,
         }
@@ -248,8 +249,12 @@ where
     P: WorthProgram + Declares<Action, Stock> + Declares<Entity, Lot> + Declares<Entity, Item>,
 {
     session
-        .act(Run::fresh(Stock { op }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session
+                .act(Stock { op })
+                .map_err(worth_query_host::Error::from)
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .map(|(value, committed)| (value, committed.commit().unwrap()))
 }
 

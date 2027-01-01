@@ -60,15 +60,24 @@ fn a_deadline_passing_before_the_seal_refuses_the_commit_and_its_preview() {
     let head = o.admin.branch_head().unwrap();
     changed(organize(&o.admin, place_within(&o, "stalled", &[TTL], TTL)));
     assert_eq!(o.admin.branch_head().unwrap(), head, "nothing landed");
-    changed(o.admin.preview(
-        worth_query_host::Run::fresh(place_within(&o, "previewed", &[TTL], TTL)),
-        |_, _| -> Result<(), Error> { unreachable!("a refused preview is never inspected") },
-    ));
-    // The same preview sealed in time settles, and still lands nothing.
-    let settled = o.admin.preview(
-        worth_query_host::Run::fresh(place_within(&o, "in-time", &[TTL], TTL - MICRO)),
-        |_, _| Ok(()),
+    let preview = |name, stall| {
+        let who = staff(&o.home, name, &[]);
+        *o.hooks.clock_advance.lock().unwrap() = Some((o.time.clone(), stall));
+        super::super::fixture::org::PlaceBefore {
+            who_bytes: who.to_le_bytes(),
+            within_micros: TTL.as_micros() as u64,
+        }
+    };
+    changed(
+        o.admin
+            .preview(preview("previewed", TTL), |_, _| -> Result<(), Error> {
+                unreachable!("a refused preview is never inspected")
+            }),
     );
+    // The same preview sealed in time settles, and still lands nothing.
+    let settled = o
+        .admin
+        .preview(preview("in-time", TTL - MICRO), |_, _| Ok(()));
     assert!(settled.is_ok(), "{settled:?}");
     assert_eq!(o.admin.branch_head().unwrap(), head, "nothing landed");
 }

@@ -7,7 +7,7 @@ use worth_query_decl::{
     ScopeKey, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ChangeKind, ConflictReview, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN,
+    ChangeKind, ConflictReview, Error, GrantTarget, Home, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsConflictReviewExt;
@@ -77,11 +77,11 @@ const DEST: ScopeKey = ScopeKey::__from_raw_storage(9);
 
 fn relocate(session: &Session<Daymark>, row: EntityRef<Task>) -> Result<(), Error> {
     session
-        .act(Run::fresh(MoveTaskScope {
+        .act(MoveTaskScope {
             row,
             scope: (DEST).get(),
-        }))
-        .and_then(Acted::executed)
+        })
+        .map_err(worth_query_host::Error::from)
         .map(drop)
 }
 
@@ -108,12 +108,11 @@ fn moving_a_task_requires_both_write_grants_and_never_distinguishes_hidden_from_
         GrantTarget::Scope(DEST),
     );
     let destination = home.session(reader).unwrap();
-    let (row, _) = editor
-        .act(Run::fresh(InsertTask {
+    let row = editor
+        .act(InsertTask {
             scope: None,
             title: text("inventory"),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     for session in [&editor, &destination] {
         assert!(
@@ -170,13 +169,11 @@ fn review_world(dest: ScopeKey) -> (Home<Daymark>, Session<Daymark>, [EntityId; 
 
 fn make_task(editor: &Session<Daymark>, title: &str) -> EntityRef<Task> {
     editor
-        .act(Run::fresh(InsertTask {
+        .act(InsertTask {
             scope: None,
             title: text(title),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
 }
 
 fn preview_move(
@@ -197,13 +194,11 @@ fn preview_move(
     }
     editor.branches().switch(source).unwrap();
     editor
-        .act(Run::fresh(MoveTask {
+        .act(MoveTask {
             task,
             dest: dest.get(),
             rewrite,
-        }))
-        .unwrap()
-        .executed()
+        })
         .unwrap();
     reviewers.map(|who| {
         let s = home.session(who).unwrap();
@@ -303,21 +298,17 @@ fn a_source_field_hidden_on_its_branch_stays_hidden_when_the_target_moved() {
     let task = make_task(&editor, "initial");
     let source = editor.branches().create("edit").unwrap();
     editor
-        .act(Run::fresh(MoveTaskScope {
+        .act(MoveTaskScope {
             row: task,
             scope: (SAME_CLUSTER).get(),
-        }))
-        .unwrap()
-        .executed()
+        })
         .unwrap();
     editor.branches().switch(source).unwrap();
     editor
-        .act(Run::fresh(SetTaskTitle {
+        .act(SetTaskTitle {
             row: task,
             value: text("revised"),
-        }))
-        .unwrap()
-        .executed()
+        })
         .unwrap();
     let s = home.session(reviewer).unwrap();
     let base = s.pin().unwrap();

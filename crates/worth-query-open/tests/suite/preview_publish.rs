@@ -10,7 +10,7 @@ use std::sync::Arc;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, Home, PreparedPreview, Run, SnapshotRead};
+use worth_query_host::{Draft, Error, Home, PreparedPreview, SnapshotRead};
 use worth_query_open::{
     CursorKey, DirectoryMode, HomeConfig, ManualClock, RamDisk, RamMedia, TailFence,
 };
@@ -78,6 +78,16 @@ pub fn delete_preview_part(
     d.delete(row)
 }
 
+#[worth_query_host::action(name="cad.preview.program.import",once_per=delivery,writes(PreviewPart))]
+pub fn import_part(
+    d: &mut Draft<'_, PreviewCad, ImportPart>,
+    delivery: u64,
+    tag: i64,
+) -> Result<EntityRef<PreviewPart>, Error> {
+    let _ = delivery;
+    d.insert(PreviewPart { tag })
+}
+
 worth_program! {
     pub struct PreviewCad;
     name: "cad.preview.program",
@@ -88,7 +98,7 @@ worth_program! {
     resources: [PreviewHooks],
     declare: [
         PreviewPart, PreviewMesh,
-        InsertPreviewPart, SetPreviewPartTag, DeletePreviewPart
+        ImportPart, InsertPreviewPart, SetPreviewPartTag, DeletePreviewPart
     ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -161,10 +171,13 @@ fn session_prepare_and_publish_preview_settles_once_and_persists() {
 
     let ((part, preview_mesh), staged) = session
         .prepare_preview(
-            Run::fresh(InsertPreviewPart {
-                scope: None,
-                tag: 17,
-            }),
+            &session
+                .plan(InsertPreviewPart {
+                    scope: None,
+                    tag: 17,
+                })
+                .unwrap(),
+            None,
             |part, snap| {
                 let mesh = snap.output::<PreviewMesh>(*part)?.unwrap();
                 Ok((*part, mesh))
@@ -180,10 +193,7 @@ fn session_prepare_and_publish_preview_settles_once_and_persists() {
         "prepare_preview settles once"
     );
 
-    let (landed_part, _) = session
-        .publish_preview(staged)
-        .and_then(Acted::executed)
-        .unwrap();
+    let landed_part = session.publish_preview(staged).unwrap();
     assert_eq!(landed_part, part);
     assert_eq!(
         calls.load(Ordering::SeqCst),
@@ -218,32 +228,34 @@ fn session_publish_preview_refuses_stale_head_and_revoked_authority() {
     let actor = principal(&home, "actor", EDITOR);
 
     let admin_sess = home.session(admin).unwrap();
-    let (seed, _) = admin_sess
-        .act(Run::fresh(InsertPreviewPart {
+    let seed = admin_sess
+        .act(InsertPreviewPart {
             scope: None,
             tag: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
     // Case 1: concurrent head move refuses without re-settling.
     let (_, staged_head) = admin_sess
         .prepare_preview(
-            Run::fresh(SetPreviewPartTag {
-                row: seed,
-                value: 2,
-            }),
+            &admin_sess
+                .plan(SetPreviewPartTag {
+                    row: seed,
+                    value: 2,
+                })
+                .unwrap(),
+            None,
             |_, _| Ok(()),
         )
         .and_then(PreparedPreview::settled)
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     admin_sess
-        .act(Run::fresh(SetPreviewPartTag {
+        .act(SetPreviewPartTag {
             row: seed,
             value: 3,
-        }))
+        })
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 3);
 
@@ -258,10 +270,13 @@ fn session_publish_preview_refuses_stale_head_and_revoked_authority() {
     let user = home.session(actor).unwrap();
     let (_, staged_auth) = user
         .prepare_preview(
-            Run::fresh(SetPreviewPartTag {
-                row: seed,
-                value: 4,
-            }),
+            &user
+                .plan(SetPreviewPartTag {
+                    row: seed,
+                    value: 4,
+                })
+                .unwrap(),
+            None,
             |_, _| Ok(()),
         )
         .and_then(PreparedPreview::settled)
@@ -274,7 +289,8 @@ fn session_publish_preview_refuses_stale_head_and_revoked_authority() {
 
     let outcome = user.publish_preview(staged_auth);
     assert!(
-        matches!(outcome, Ok(Acted::Withheld)) || matches!(&outcome, Err(err) if !err.is_fatal()),
+        matches!(outcome, Err(ref error) if error.code()=="HOST_RELEASE_UNAVAILABLE")
+            || matches!(&outcome, Err(err) if !err.is_fatal()),
         "expected S8 Withheld or typed authority refusal, got {outcome:?}"
     );
     assert_eq!(calls.load(Ordering::SeqCst), 4);
@@ -303,12 +319,11 @@ fn wal_durable_home_commits_persist_and_fence_tail_for_read_only_snapshots() {
 
     let actor = principal(&home, "editor", EDITOR);
     let sess = home.session(actor).unwrap();
-    let (part, _) = sess
-        .act(Run::fresh(InsertPreviewPart {
+    let part = sess
+        .act(InsertPreviewPart {
             scope: None,
             tag: 42,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 
     // Fence durable_tail on demand so an external read-only snapshot observes the commit.
@@ -335,4 +350,40 @@ fn wal_durable_home_commits_persist_and_fence_tail_for_read_only_snapshots() {
     drop(sess);
     home.close().unwrap();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn once_per_returns_the_original_identity_across_reopen_and_rejects_changed_input() {
+    use worth_query_host::{IdempotencyKey, Refused};
+    let disk = RamDisk::new();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let request = |tag| ImportPart { delivery: 51, tag };
+    let (who, original) = {
+        let home = open_ram(&disk, calls.clone());
+        let who = principal(&home, "editor", EDITOR);
+        let session = home.session(who).unwrap();
+        let plan = session.plan(request(8)).unwrap();
+        assert_ne!(plan.intent(), session.plan(request(9)).unwrap().intent());
+        let original = session.act(request(8)).unwrap();
+        let head = session.branch_head().unwrap();
+        assert_eq!(session.execute(&plan, None).unwrap(), original);
+        assert_eq!(
+            session
+                .act_keyed(IdempotencyKey::unbounded([7; 32]), request(8))
+                .unwrap(),
+            original
+        );
+        assert_eq!(head, session.branch_head().unwrap());
+        worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
+        (who, original)
+    };
+    disk.crash();
+    let home = open_ram(&disk, calls);
+    let session = home.session(who).unwrap();
+    assert_eq!(session.act(request(8)).unwrap(), original);
+    assert!(matches!(
+        session.act(request(9)),
+        Err(Refused::IdempotencyConflict { .. })
+    ));
+    assert_eq!(session.pin().unwrap().view(original).unwrap().tag, 8);
 }

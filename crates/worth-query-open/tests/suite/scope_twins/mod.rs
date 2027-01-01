@@ -16,8 +16,7 @@ use worth_query_decl::{
     WorthEntity, WorthIndex, WorthProjection, WorthQuery,
 };
 use worth_query_host::{
-    Acted, Draft, Error, GrantTarget, Home, InstalledAction, Pace, Run, Session, Side,
-    SnapshotRead, MAIN,
+    Draft, Error, GrantTarget, Home, InstalledAction, Pace, Session, Side, SnapshotRead, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::QueryPlan;
@@ -50,7 +49,7 @@ pub struct Ranked {
 pub fn seed_scope(
     w: &mut Draft<'_, Twin, SeedScope>,
     scope: ScopeKey,
-) -> Result<Vec<EntityRef<Item>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Item>, 65536>, Error> {
     w.in_scope(scope);
     let rows = (0..14_i64)
         .map(|i| {
@@ -68,7 +67,7 @@ pub fn seed_scope(
             w.relate::<Links>(row, rows[(at + step) % rows.len()])?;
         }
     }
-    Ok(rows)
+    Ok(worth_query_decl::BoundedVec::new(rows)?)
 }
 
 #[worth_query_host::action(name = "twin.move_batch", writes(Item))]
@@ -189,15 +188,13 @@ impl Rng {
     }
 }
 
-fn act<A>(who: &Session<Twin>, input: A) -> Result<A::Output, Error>
+fn act<A>(who: &Session<Twin>, input: A) -> Result<A::Made, Error>
 where
     Twin: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: InstalledAction<Twin, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    who.act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(value, _)| value)
+    who.act(input).map_err(worth_query_host::Error::from)
 }
 
 const WORDS: [&str; 4] = [
@@ -230,8 +227,8 @@ fn world() -> World {
         home,
         editor,
         reader,
-        rows,
-        hidden,
+        rows: rows.to_vec(),
+        hidden: hidden.to_vec(),
     }
 }
 

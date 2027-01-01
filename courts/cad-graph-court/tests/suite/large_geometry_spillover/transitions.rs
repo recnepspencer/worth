@@ -58,15 +58,13 @@ fn derived_solids_read_back_bit_identical_across_reopen_fork_merge_and_history()
         },
     )
     .unwrap();
-    let (cut, name) = run_action(
-        &session,
-        InsertNamedCut {
+    let (cut, name) = session
+        .act_ephemeral(InsertNamedCut {
             name: feature_name("wrap_cut_34"),
             slots: 34,
             note: text("34 slots"),
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let pin = session.pin().unwrap();
     let solid = pin.output::<WrapCutSolver>(cut).unwrap().unwrap();
     assert_eq!(solid.shell_bytes.as_bytes().len(), WRAP_CUT);

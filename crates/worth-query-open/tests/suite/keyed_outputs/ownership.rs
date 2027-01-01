@@ -65,9 +65,7 @@ fn forged_action_markers_cannot_edit_even_an_unchanged_line() {
     let (_home, s, invoice) = start(&RamDisk::new());
     let id = lines(&s)[0];
     let before = s.pin().unwrap();
-    s.act(Run::fresh(ForgedLineProbe { invoice, id }))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(ForgedLineProbe { invoice, id }).unwrap();
     assert_eq!(s.pin().unwrap().commit(), before.commit());
 }
 

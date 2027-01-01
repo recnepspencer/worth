@@ -4,7 +4,7 @@
 //! not see refuses exactly as on an absent row.
 
 use worth_query_decl::{Ability, EntityId, EntityRef, ScopeKey};
-use worth_query_host::{Acted, GrantTarget, Home, Run, SnapshotRead, MAIN};
+use worth_query_host::{GrantTarget, Home, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{
@@ -33,14 +33,13 @@ fn scoped_writer(home: &Home<Cad>) -> EntityId {
 }
 
 fn hidden_part(editor: &worth_query_host::Session<Cad>) -> EntityRef<Part> {
-    let (hidden, _) = editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let hidden = editor
+        .act(crate::suite::fixture::InsertPart {
             scope: Some((OTHER).get()),
             name: crate::suite::fixture::text("hidden"),
             x: 5,
             y: 5,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     hidden
 }
@@ -48,34 +47,32 @@ fn hidden_part(editor: &worth_query_host::Session<Cad>) -> EntityRef<Part> {
 #[test]
 fn a_guess_at_a_withheld_field_refuses_as_withheld_whether_right_or_wrong() {
     let (home, editor) = editor_home();
-    let (bracket, _) = editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let bracket = editor
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("bracket"),
             x: 3,
             y: 4,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let writer = home.session(scoped_writer(&home)).unwrap();
     for guess in [30, 31] {
         let inline = writer
-            .act(Run::fresh(EditCad {
+            .act(EditCad {
                 batch: CadOps {
                     ops: vec![CadOp::ExpectPartCost {
                         part: bracket,
                         expected: Some(guess),
                     }],
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .map(|_| ());
         assert!(
             matches!(inline, Err(ref __e) if __e.code() == "HOST_WITHHELD"),
             "{inline:?}"
         );
         let stored = writer
-            .act(Run::fresh(EditCad {
+            .act(EditCad {
                 batch: CadOps {
                     ops: vec![
                         CadOp::ExpectPartCost {
@@ -88,8 +85,7 @@ fn a_guess_at_a_withheld_field_refuses_as_withheld_whether_right_or_wrong() {
                         },
                     ],
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .map(|_| ());
         assert!(
             matches!(stored, Err(ref __e) if __e.code() == "HOST_WITHHELD"),
@@ -97,7 +93,7 @@ fn a_guess_at_a_withheld_field_refuses_as_withheld_whether_right_or_wrong() {
         );
     }
     editor
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![
                     CadOp::ExpectPartCost {
@@ -110,8 +106,7 @@ fn a_guess_at_a_withheld_field_refuses_as_withheld_whether_right_or_wrong() {
                     },
                 ],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 
@@ -132,29 +127,24 @@ fn a_stamp_check_on_a_hidden_row_refuses_as_on_an_absent_one() {
     let editor = home.session(editor_id).unwrap();
     let hidden = hidden_part(&editor);
     let stamp = editor.pin().unwrap().stamp(hidden).unwrap();
-    let (gone, _) = editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let gone = editor
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("gone"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
-    editor
-        .act(Run::fresh(DeletePart { part: gone }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(DeletePart { part: gone }).unwrap();
     let writer = home.session(scoped_writer(&home)).unwrap();
     for (row, stamp) in [(hidden, stamp), (gone, None)] {
         *hooks.expected_stamp.lock().unwrap() = stamp;
         let checked = writer
-            .act(Run::fresh(EditCad {
+            .act(EditCad {
                 batch: CadOps {
                     ops: vec![CadOp::RequireHookStamp { entity: row.id() }],
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .map(|_| ());
         assert!(
             matches!(checked, Err(ref __e) if __e.not_found() == Some(row.id())),
@@ -167,37 +157,31 @@ fn a_stamp_check_on_a_hidden_row_refuses_as_on_an_absent_one() {
 fn unrelating_from_a_hidden_row_refuses_as_from_an_absent_one() {
     let (home, editor) = editor_home();
     let hidden = hidden_part(&editor);
-    let (gone, _) = editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let gone = editor
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("gone"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
-    editor
-        .act(Run::fresh(DeletePart { part: gone }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(DeletePart { part: gone }).unwrap();
     let writer = home.session(scoped_writer(&home)).unwrap();
-    let (mine, _) = writer
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let mine = writer
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("mine"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     for to in [hidden, gone] {
         let unrelated = writer
-            .act(Run::fresh(crate::suite::fixture::EditCad {
+            .act(crate::suite::fixture::EditCad {
                 batch: crate::suite::fixture::CadOps {
                     ops: vec![crate::suite::fixture::CadOp::UnrelateAttached { from: mine, to }],
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .map(|_| ());
         assert!(
             matches!(unrelated, Err(ref __e) if __e.not_found() == Some(to.id())),

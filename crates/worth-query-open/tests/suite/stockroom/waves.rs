@@ -10,8 +10,7 @@ use worth_query_decl::{
     WorthEntity, WorthGroup, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
-    Acted, Draft, Error, Home, InstalledAction, NameSelection, ResolvedName, Run, Session,
-    SnapshotRead,
+    Draft, Error, Home, InstalledAction, NameSelection, ResolvedName, Session, SnapshotRead,
 };
 use worth_query_open::{NamePlan, RamDisk, RamMedia};
 
@@ -88,10 +87,11 @@ pub enum WaveOp {
     } = 10,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.wave_out",version=1,life=owner)]
 pub struct WaveOut {
-    pub orders: Vec<EntityRef<Order>>,
-    pub lines: Vec<EntityRef<PickLine>>,
+    pub orders: worth_query_decl::BoundedVec<EntityRef<Order>, 4096>,
+    pub lines: worth_query_decl::BoundedVec<EntityRef<PickLine>, 4096>,
 }
 
 #[derive(WorthAction)]
@@ -105,31 +105,33 @@ where
     P: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Order>
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, PickLine>,
 {
-    type Output = WaveOut;
+    type Made = WaveOut;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, P, Self>,
         input: Self,
         _: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = WaveOut::default();
         for op in input.ops.as_slice().iter().cloned() {
             match op {
-                WaveOp::InsertOrder { number } => out.orders.push(d.insert(Order { number })?),
+                WaveOp::InsertOrder { number } => {
+                    out.orders.try_push(d.insert(Order { number })?)?
+                }
                 WaveOp::InsertLine {
                     order,
                     carrier,
                     cutoff,
                     units,
                     note,
-                } => out.lines.push(d.insert(PickLine {
+                } => out.lines.try_push(d.insert(PickLine {
                     order,
                     carrier,
                     cutoff,
                     units,
                     note,
-                })?),
+                })?)?,
                 WaveOp::SetCarrier { line, carrier } => d.set(line, PickLine::CARRIER, carrier)?,
                 WaveOp::SetNote { line, note } => d.set(line, PickLine::NOTE, note)?,
                 WaveOp::SetUnits { line, units } => d.set(line, PickLine::UNITS, units)?,
@@ -137,30 +139,30 @@ where
                 WaveOp::DeleteLine { line } => d.delete(line)?,
                 WaveOp::SeedOrderAndCarriers { number, carriers } => {
                     let order = d.insert(Order { number })?;
-                    out.orders.push(order);
+                    out.orders.try_push(order)?;
                     for carrier in carriers {
-                        out.lines.push(d.insert(line(order, carrier))?);
+                        out.lines.try_push(d.insert(line(order, carrier))?)?;
                     }
                 }
                 WaveOp::SeedRange { count } => {
                     let order = d.insert(Order { number: 1 })?;
-                    out.orders.push(order);
+                    out.orders.try_push(order)?;
                     for carrier in 0..count {
                         d.insert(line(order, carrier))?;
                     }
-                    out.lines.push(d.insert(line(order, 1))?);
+                    out.lines.try_push(d.insert(line(order, 1))?)?;
                 }
                 WaveOp::SeedTwoOrdersAndLines { lines } => {
                     let fresh = [
                         d.insert(Order { number: 1 })?,
                         d.insert(Order { number: 2 })?,
                     ];
-                    out.orders.extend(fresh);
+                    out.orders.try_extend(fresh)?;
                     for item in lines {
-                        out.lines.push(d.insert(PickLine {
+                        out.lines.try_push(d.insert(PickLine {
                             units: item.units,
                             ..line(fresh[item.owner_idx as usize], item.carrier)
-                        })?);
+                        })?)?;
                     }
                 }
             }
@@ -372,12 +374,10 @@ fn open(disk: &RamDisk) -> Home<Dispatch> {
 type Store = Session<Dispatch>;
 type Owner = EntityRef<Order>;
 fn edit(s: &Store, ops: Vec<WaveOp>) -> WaveOut {
-    s.act(Run::fresh(Edit {
+    s.act(Edit {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
 }
 fn insert_line_op(order: Owner, carrier: u64) -> WaveOp {
     WaveOp::InsertLine {

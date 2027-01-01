@@ -190,11 +190,12 @@ pub enum TilingOp {
     } = 13,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.tiling_out",version=1,life=owner)]
 pub struct TilingOut {
-    pub tracks: Vec<EntityRef<Track>>,
-    pub tiles: Vec<EntityRef<Tile>>,
-    pub bookings: Vec<EntityRef<Booking>>,
+    pub tracks: worth_query_decl::BoundedVec<EntityRef<Track>, 4096>,
+    pub tiles: worth_query_decl::BoundedVec<EntityRef<Tile>, 4096>,
+    pub bookings: worth_query_decl::BoundedVec<EntityRef<Booking>, 4096>,
 }
 
 #[derive(WorthAction)]
@@ -204,19 +205,20 @@ pub struct Arrange {
 }
 
 impl worth_query_host::InstalledAction<Tiling> for Arrange {
-    type Output = TilingOut;
+    type Made = TilingOut;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, Tiling, Self>,
         input: Self,
         _resources: &<Tiling as worth_query_decl::lowering::ProgramScope>::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = TilingOut::default();
         for op in input.ops.as_slice().iter().cloned() {
             match op {
                 TilingOp::InsertTrack { calendar, support } => {
-                    out.tracks.push(d.insert(Track { calendar, support })?);
+                    out.tracks
+                        .try_push(d.insert(Track { calendar, support })?)?;
                 }
                 TilingOp::DeleteTrack { track } => d.delete(track)?,
                 TilingOp::InsertTile {
@@ -225,21 +227,21 @@ impl worth_query_host::InstalledAction<Tiling> for Arrange {
                     end,
                     area,
                 } => {
-                    out.tiles.push(d.insert(Tile {
+                    out.tiles.try_push(d.insert(Tile {
                         track,
                         start,
                         end,
                         area,
-                    })?);
+                    })?)?;
                 }
                 TilingOp::InsertTileOnLastTrack { start, end, area } => {
                     let track = *out.tracks.last().unwrap();
-                    out.tiles.push(d.insert(Tile {
+                    out.tiles.try_push(d.insert(Tile {
                         track,
                         start,
                         end,
                         area,
-                    })?);
+                    })?)?;
                 }
                 TilingOp::DeleteTile { tile } => d.delete(tile)?,
                 TilingOp::SetTileStart { tile, start } => d.set(tile, Tile::START, start)?,
@@ -250,14 +252,14 @@ impl worth_query_host::InstalledAction<Tiling> for Arrange {
                     end,
                     area,
                 } => {
-                    out.bookings.push(d.insert(Booking {
+                    out.bookings.try_push(d.insert(Booking {
                         track,
                         position,
                         start,
                         end,
                         area,
                         marker: false,
-                    })?);
+                    })?)?;
                 }
                 TilingOp::InsertBookingOnLastTrack {
                     position,
@@ -266,14 +268,14 @@ impl worth_query_host::InstalledAction<Tiling> for Arrange {
                     area,
                 } => {
                     let track = *out.tracks.last().unwrap();
-                    out.bookings.push(d.insert(Booking {
+                    out.bookings.try_push(d.insert(Booking {
                         track,
                         position,
                         start,
                         end,
                         area,
                         marker: false,
-                    })?);
+                    })?)?;
                 }
                 TilingOp::SetBookingStart { booking, start } => {
                     d.set(booking, Booking::START, start)?;
@@ -478,11 +480,10 @@ fn tiling(disk: &RamDisk, workers: usize, plan: &Plan) -> Result<Home<Tiling>, E
 }
 
 fn arrange(s: &Session<Tiling>, ops: impl Into<Vec<TilingOp>>) -> Result<TilingOut, Error> {
-    s.act(Run::fresh(Arrange {
+    s.act(Arrange {
         ops: worth_query_decl::BoundedVec::new(ops.into()).unwrap(),
-    }))
-    .and_then(Acted::executed)
-    .map(|(value, _)| value)
+    })
+    .map_err(worth_query_host::Error::from)
 }
 
 fn track(s: &Session<Tiling>, support: u64) -> EntityRef<Track> {

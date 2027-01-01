@@ -20,9 +20,7 @@ fn display_validates_twenty_unchanged_answers_without_evaluating_them() {
         demand(d.shown().unwrap());
         assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
         for i in 1..=edits {
-            s.act(worth_query_host::Run::fresh(SetPartX { part: b, x: i }))
-                .and_then(worth_query_host::Acted::executed)
-                .unwrap();
+            s.act(SetPartX { part: b, x: i }).unwrap();
         }
         let next = offered(&mut d);
         let stats = || {

@@ -1,7 +1,6 @@
 //! Each booking samples earlier readings in one or more sensor zones.
 use super::*;
 use worth_query_host::SnapshotRead;
-use worth_query_ops::OpsCommittedExt;
 
 #[derive(WorthEntity)]
 #[worth(name="monitor.reading", disclosed_with=Track, via=track, local_key=Ordinal)]
@@ -89,28 +88,30 @@ fn perimeter_skips_the_gap_and_wakes_once_inside_the_second_zone() -> Result<(),
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
     let (seeded, receipt) = s
-        .act(Run::fresh(Edit::ops(vec![
-            TimetableOp::InsertTrack {
-                scope: None,
-                calendar: 1,
-                support: 1,
-            },
-            TimetableOp::InsertBookingOnLastTrack {
-                position: 1,
-                start: 1,
-                end: 5,
-                area: area(0.),
-                marker: false,
-            },
-            TimetableOp::InsertBookingOnLastTrack {
-                position: 2,
-                start: 3,
-                end: 10,
-                area: area(0.),
-                marker: false,
-            },
-        ])))?
-        .executed()?;
+        .observe_publication(|session| {
+            session.act(Edit::ops(vec![
+                TimetableOp::InsertTrack {
+                    scope: None,
+                    calendar: 1,
+                    support: 1,
+                },
+                TimetableOp::InsertBookingOnLastTrack {
+                    position: 1,
+                    start: 1,
+                    end: 5,
+                    area: area(0.),
+                    marker: false,
+                },
+                TimetableOp::InsertBookingOnLastTrack {
+                    position: 2,
+                    start: 3,
+                    end: 10,
+                    area: area(0.),
+                    marker: false,
+                },
+            ]))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))?;
     let (source, subscriber) = (seeded.bookings[0], seeded.bookings[1]);
     // Both dirty roots share one frontier, so there is no precedence edge.
     assert_eq!(
@@ -133,30 +134,30 @@ fn perimeter_skips_the_gap_and_wakes_once_inside_the_second_zone() -> Result<(),
     let stats = || diagnostics.settlement_stats::<Sample>(Some(subscriber.id()));
     let before = stats()?;
     let (_, edit) = s
-        .act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
-            booking: source,
-            end: 6,
-        })))?
-        .executed()?;
+        .observe_publication(|session| {
+            session.act(Edit::one(TimetableOp::SetBookingEnd {
+                booking: source,
+                end: 6,
+            }))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))?;
     assert_eq!(edit.derived().dag_nodes_executed, 1);
     assert_eq!(stats()?.since(before).unwrap().settlement.executions, 0);
     assert_eq!(*calls.lock().unwrap(), [1]);
     assert_eq!(level()?, Some(10));
     calls.lock().unwrap().clear();
-    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
+    s.act(Edit::one(TimetableOp::SetBookingStart {
         booking: source,
         start: 2,
-    })))?
-    .executed()?;
+    }))?;
     assert_eq!(*calls.lock().unwrap(), [1, 2]);
     assert_eq!(stats()?.since(before).unwrap().settlement.executions, 1);
     assert_eq!(level()?, Some(16));
     calls.lock().unwrap().clear();
-    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
+    s.act(Edit::one(TimetableOp::SetBookingEnd {
         booking: source,
         end: 7,
-    })))?
-    .executed()?;
+    }))?;
     assert_eq!(*calls.lock().unwrap(), [1, 2]);
     assert_eq!(stats()?.since(before).unwrap().settlement.executions, 2);
     assert_eq!(level()?, Some(17));
@@ -169,11 +170,10 @@ fn perimeter_skips_the_gap_and_wakes_once_inside_the_second_zone() -> Result<(),
     assert_eq!(s.pin()?.output::<Sample>(subscriber)?, Some(17));
     assert!(calls.lock().unwrap().is_empty());
     // An isolated reader edit checks its persisted, clean predecessor.
-    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
+    s.act(Edit::one(TimetableOp::SetBookingEnd {
         booking: subscriber,
         end: 20,
-    })))?
-    .executed()?;
+    }))?;
     assert_eq!(*calls.lock().unwrap(), [2]);
     assert_eq!(s.pin()?.output::<Sample>(subscriber)?, Some(27));
     Ok(())
@@ -186,36 +186,34 @@ fn shared_lower_corners_keep_both_arms_of_a_clean_bridge_after_reopen() -> Resul
     let home = monitor(&disk, calls.clone());
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops(vec![
-            TimetableOp::InsertTrack {
-                scope: None,
-                calendar: 1,
-                support: 1,
-            },
-            TimetableOp::InsertBookingOnLastTrack {
-                position: 1,
-                start: 4,
-                end: 1,
-                area: area(0.),
-                marker: false,
-            },
-            TimetableOp::InsertBookingOnLastTrack {
-                position: 2,
-                start: 5,
-                end: 2,
-                area: area(0.),
-                marker: false,
-            },
-            TimetableOp::InsertBookingOnLastTrack {
-                position: 3,
-                start: 6,
-                end: 3,
-                area: area(0.),
-                marker: false,
-            },
-        ])))?
-        .executed()?;
+    let seeded = s.act(Edit::ops(vec![
+        TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 1,
+            support: 1,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 1,
+            start: 4,
+            end: 1,
+            area: area(0.),
+            marker: false,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 2,
+            start: 5,
+            end: 2,
+            area: area(0.),
+            marker: false,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 3,
+            start: 6,
+            end: 3,
+            area: area(0.),
+            marker: false,
+        },
+    ]))?;
     let (a, c) = (seeded.bookings[0], seeded.bookings[2]);
     worth_query_ops::OpsHome::new(&home).checkpoint()?;
     drop(s);
@@ -224,11 +222,13 @@ fn shared_lower_corners_keep_both_arms_of_a_clean_bridge_after_reopen() -> Resul
     let home = monitor(&disk, calls.clone());
     let s = home.session(who)?;
     let (_, receipt) = s
-        .act(Run::fresh(Edit::ops(vec![
-            TimetableOp::SetBookingEnd { booking: a, end: 4 },
-            TimetableOp::SetBookingEnd { booking: c, end: 5 },
-        ])))?
-        .executed()?;
+        .observe_publication(|session| {
+            session.act(Edit::ops(vec![
+                TimetableOp::SetBookingEnd { booking: a, end: 4 },
+                TimetableOp::SetBookingEnd { booking: c, end: 5 },
+            ]))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))?;
     assert_eq!(receipt.derived().dag_waves, 3);
     assert_eq!(*calls.lock().unwrap(), [1, 2, 3]);
     assert_eq!(s.pin()?.output::<Sample>(c)?, Some(11));

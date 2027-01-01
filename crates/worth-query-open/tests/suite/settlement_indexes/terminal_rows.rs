@@ -127,8 +127,8 @@ fn partition(workers: usize) -> Vec<u8> {
     let home = calendar(&disk, workers, calls.clone());
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (out, _) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let out = s
+        .act(Edit::ops(vec![
             TimetableOp::InsertTrack {
                 scope: None,
                 calendar: 1,
@@ -136,8 +136,7 @@ fn partition(workers: usize) -> Vec<u8> {
             },
             booking_on_op(0, 1, 10, 20, 0.1),
             booking_on_op(0, 2, 12, 22, 0.1),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (track, later) = (out.tracks[0], out.bookings[1]);
     check(&s, &[[10, 12], [12, 20], [20, 22]]);
@@ -148,34 +147,28 @@ fn partition(workers: usize) -> Vec<u8> {
     drop(home);
     let home = calendar(&disk, workers, calls.clone());
     let s = home.session(who).unwrap();
-    s.act(Run::fresh(Edit::one(booking_op(track, 3, 100, 110, 0.1))))
-        .and_then(Acted::executed)
+    s.act(Edit::one(booking_op(track, 3, 100, 110, 0.1)))
         .unwrap();
     let all = [[10, 12], [12, 20], [20, 22], [100, 110]];
     check(&s, &all);
     assert_eq!(take(&calls), [22, 100, 110]);
-    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
+    s.act(Edit::one(TimetableOp::SetBookingStart {
         booking: later,
         start: 14,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     let moved = [[10, 14], [14, 20], [20, 22], [100, 110]];
     check(&s, &moved);
     assert_eq!(take(&calls), [10, 14]);
-    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
+    s.act(Edit::one(TimetableOp::SetBookingStart {
         booking: later,
         start: 12,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     check(&s, &all);
     assert_eq!(take(&calls), [10, 12]);
-    s.act(Run::fresh(Edit::one(TimetableOp::DeleteBooking {
-        booking: later,
-    })))
-    .and_then(Acted::executed)
-    .unwrap();
+    s.act(Edit::one(TimetableOp::DeleteBooking { booking: later }))
+        .unwrap();
     let remaining = [[10, 20], [100, 110]];
     check(&s, &remaining);
     assert_eq!(take(&calls), [10, 20]);
@@ -203,42 +196,36 @@ fn later_insert_splits_only_the_covered_gap_and_isolated_owners_never_wake_it() 
     let home = calendar(&RamDisk::new(), 8, calls.clone());
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (out, _) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let out = s
+        .act(Edit::ops(vec![
             TimetableOp::InsertTrack {
                 scope: None,
                 calendar: 1,
                 support: 1,
             },
             booking_on_op(0, 1, 10, 20, 0.1),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let track = out.tracks[0];
     check(&s, &[[10, 20]]);
     assert_eq!(take(&calls), [10, 20]);
-    s.act(Run::fresh(Edit::ops(vec![
+    s.act(Edit::ops(vec![
         TimetableOp::InsertTrack {
             scope: None,
             calendar: 2,
             support: 1,
         },
         booking_on_op(0, 2, 14, 18, 0.1),
-    ])))
-    .and_then(Acted::executed)
+    ]))
     .unwrap();
     assert_eq!(take(&calls), [14, 18]);
     check(&s, &[[10, 20], [14, 18]]);
-    s.act(Run::fresh(Edit::one(booking_op(track, 2, 12, 22, 0.1))))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Edit::one(booking_op(track, 2, 12, 22, 0.1))).unwrap();
     assert_eq!(take(&calls), [10, 12, 20, 22]);
     check(&s, &[[10, 12], [12, 20], [14, 18], [20, 22]]);
     // Neither endpoint enters an existing interior gap. The three
     // interior markers can wake only through their interval stabs.
-    s.act(Run::fresh(Edit::one(booking_op(track, 3, 6, 24, 0.1))))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Edit::one(booking_op(track, 3, 6, 24, 0.1))).unwrap();
     assert_eq!(take(&calls), [6, 10, 12, 20, 22, 24]);
     check(
         &s,
@@ -270,7 +257,7 @@ fn terminal_writers_can_follow_later_ranked_links_and_outputs() {
         .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    s.act(Run::fresh(Edit::ops(vec![
+    s.act(Edit::ops(vec![
         TimetableOp::InsertTrack {
             scope: None,
             calendar: 1,
@@ -278,8 +265,7 @@ fn terminal_writers_can_follow_later_ranked_links_and_outputs() {
         },
         booking_on_op(0, 1, 10, 20, 0.1),
         booking_on_op(0, u64::MAX, 12, 22, 0.1),
-    ])))
-    .and_then(Acted::executed)
+    ]))
     .unwrap();
     check(&s, &[[10, 22], [20, 22]]);
 }

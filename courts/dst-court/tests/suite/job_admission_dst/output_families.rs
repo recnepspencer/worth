@@ -13,7 +13,7 @@ use worth_query_decl::{
     BlobField, EntityRef, EvidenceRef, ProducerRefusal, PurposeId, Timestamp, WorthEntity,
     WorthQuery, WorthRecipe,
 };
-use worth_query_host::{Confined, HomeId, PinnedSnapshot, Run, SnapshotRead, Standing};
+use worth_query_host::{Confined, HomeId, PinnedSnapshot, SnapshotRead, Standing};
 use worth_query_open::{
     AnswerRejection, CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia, RecoveryLimits,
 };
@@ -157,16 +157,17 @@ impl Case {
         let home = self.jobs.home();
         let actor = self.people.clerk;
         let session = home.session(actor)?;
-        let model = session
-            .act(Run::fresh(InsertModel { count: n }))?
-            .executed()?
-            .0;
-        session
-            .act(Run::fresh(RequestSolve {
-                model,
-                agent_bytes: self.people.robot.to_le_bytes(),
-            }))?
-            .executed()?;
+        let model = session.act(InsertModel { count: n })?;
+        session.execute_checked(
+            &session
+                .plan(RequestSolve {
+                    model,
+                    agent_bytes: self.people.robot.to_le_bytes(),
+                })
+                .unwrap(),
+            None,
+            |_| Ok::<(), worth_jobs::Error>(()),
+        )?;
         let (send, recv) = mpsc::channel();
         let mut worker = self
             .jobs

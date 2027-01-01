@@ -3,7 +3,6 @@
 //! history moves, lands the image a home that never closed computes.
 use super::super::settlement_indexes::footprint::persistence::checkpoint_parity;
 use super::*;
-use worth_query_ops::OpsCommittedExt;
 
 /// The page bytes after the hand-over, and how many waves the old and the
 /// new publisher, each edited with the reader, then take.

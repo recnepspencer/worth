@@ -17,8 +17,7 @@ use worth_query_decl::{
     RebacPolicy, Rights, ScopeKey, WorthBinaryValue, WorthBranch, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
-    Acted, BranchId, Draft, Error, GrantTarget, Home, LandingOutcome, Pace, Run, Session,
-    SnapshotRead, MAIN,
+    BranchId, Draft, Error, GrantTarget, Home, LandingOutcome, Pace, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::BreakGlassRequest;
@@ -141,21 +140,17 @@ fn member(home: &Home<Depot>, name: &str, rows: &[Ability], main: &[Ability]) ->
 }
 
 fn restock(session: &Session<Depot>, op: RestockOp) -> Option<EntityRef<Bin>> {
-    session
-        .act(Run::fresh(Restock { op }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    session.act(Restock { op }).unwrap()
 }
 
 /// A bin `session` stocks on main before main closes to direct writes.
 fn bin(home: &Home<Depot>, session: &Session<Depot>, name: &str) -> EntityRef<Bin> {
     let acted = seeded(home, || {
-        session.act(Run::fresh(Restock {
+        session.act(Restock {
             op: RestockOp::InsertBin { name: text(name) },
-        }))
+        })
     });
-    acted.and_then(Acted::executed).unwrap().0.unwrap()
+    acted.unwrap().unwrap()
 }
 
 /// A feature branch `session` forks from main and writes with `write`;

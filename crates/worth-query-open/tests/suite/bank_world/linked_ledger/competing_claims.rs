@@ -17,7 +17,7 @@ fn disclosure_twins_foreign_keys_are_absent() {
         assert_eq!(live.poll(), Seen::Rows(0));
         home.session(admin)
             .unwrap()
-            .act(Run::fresh(Edit::ops([
+            .act(Edit::ops([
                 LedgerOp::InScope { scope: hidden },
                 LedgerOp::InsertBook { year: 2026 },
                 LedgerOp::InsertInvoiceOnLastBook {
@@ -28,7 +28,7 @@ fn disclosure_twins_foreign_keys_are_absent() {
                     number: hidden_number,
                     active: true,
                 },
-            ])))
+            ]))
             .unwrap();
         assert_eq!(live.poll(), Seen::Quiet);
         let head = s.pin().unwrap().commit();
@@ -46,9 +46,9 @@ fn disclosure_twins_foreign_keys_are_absent() {
                     active: true,
                 });
             }
-            s.act(Run::fresh(Edit::ops(ops)))
+            s.act(Edit::ops(ops))
         };
-        let missing = attempt(0);
+        let missing = attempt(0).map_err(worth_query_host::Error::from);
         let Some(worth_query_runtime::ErrorInner::Relational(inner)) =
             missing.as_ref().err().map(worth_query_runtime::error_inner)
         else {
@@ -117,20 +117,15 @@ fn disclosure_twins_choose_the_visible_failure_in_either_order() {
                 visible_idx = Some(idx);
             }
         }
-        let (seeded, _) = home
-            .session(admin)
-            .unwrap()
-            .act(Run::fresh(Edit::ops(ops)))
-            .and_then(Acted::executed)
-            .unwrap();
+        let seeded = home.session(admin).unwrap().act(Edit::ops(ops)).unwrap();
         let period = seeded.periods[0];
         let visible = visible_idx.map(|idx| seeded.invoices[idx].id());
         let s = home.session(who).unwrap();
         let head = s.pin().unwrap().commit();
-        let result = s.act(Run::fresh(Edit::ops([LedgerOp::SetPeriodClosed {
+        let result = s.act(Edit::ops([LedgerOp::SetPeriodClosed {
             period,
             closed: true,
-        }])));
+        }]));
         assert_eq!(s.pin().unwrap().commit(), head);
         let error = result.err().unwrap();
         if let Some(_id) = visible {
@@ -180,8 +175,8 @@ fn four_subjects_exchange_live_claims_in_seeded_wake_orders() {
             });
         }
         let (seeded, created) = session
-            .act(Run::fresh(Edit::ops(ops)))
-            .and_then(Acted::executed)
+            .observe_publication(|session| session.act(Edit::ops(ops)))
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         let pairs: Vec<_> = seeded.invoices.into_iter().zip(seeded.payments).collect();
         let before = session.pin().unwrap();
@@ -218,8 +213,8 @@ fn four_subjects_exchange_live_claims_in_seeded_wake_orders() {
             }
         }
         let (_, receipt) = session
-            .act(Run::fresh(Edit::ops(move_ops)))
-            .and_then(Acted::executed)
+            .observe_publication(|session| session.act(Edit::ops(move_ops)))
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         let pin = session.pin().unwrap();
         for (n, &(entry, payment)) in ids.iter().enumerate() {

@@ -49,7 +49,9 @@ pub fn edit_doc(
             TimetableOp::InsertTrack {
                 calendar, support, ..
             } => {
-                out.tracks.push(d.insert(Track { calendar, support })?);
+                out.tracks
+                    .try_push(d.insert(Track { calendar, support })?)
+                    .unwrap();
             }
             TimetableOp::InsertBookingOnLastTrack {
                 position,
@@ -69,7 +71,7 @@ pub fn edit_doc(
                 {
                     slot.set(id).unwrap();
                 }
-                out.bookings.push(id);
+                out.bookings.try_push(id).unwrap();
             }
             TimetableOp::SetBookingMarker { booking, marker } => {
                 d.set(booking, Booking::MARKER, marker)?;
@@ -98,11 +100,11 @@ pub fn edit_doc(
                 .spawn(move || {
                     let other = home.session(who)?;
                     other
-                        .act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
+                        .act(Edit::one(TimetableOp::SetBookingStart {
                             booking: moving,
                             start,
-                        })))?
-                        .executed()
+                        }))
+                        .map_err(worth_query_host::Error::from)
                 })
                 .join()
                 .unwrap()
@@ -206,8 +208,8 @@ fn open_document_with_hooks(
 }
 
 fn seed(s: &Session<Document>, start: i64) -> [EntityRef<Booking>; 2] {
-    let (out, _) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let out = s
+        .act(Edit::ops(vec![
             TimetableOp::InsertTrack {
                 scope: None,
                 calendar: 1,
@@ -234,8 +236,7 @@ fn seed(s: &Session<Document>, start: i64) -> [EntityRef<Booking>; 2] {
                 area: area(0.),
                 marker: false,
             },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     [out.bookings[1], out.bookings[0]]
 }
@@ -281,10 +282,12 @@ fn discovered_footprint_settlement_equals_fresh() -> Result<(), Error> {
     assert!(calls.lock().unwrap().is_empty());
     let (preview, pending) = s
         .prepare_preview(
-            Run::fresh(Edit::one(TimetableOp::SetBookingMarker {
+            &s.plan(Edit::one(TimetableOp::SetBookingMarker {
                 booking: reader,
                 marker: true,
-            })),
+            }))
+            .unwrap(),
+            None,
             |_, pin| Ok(pin.output::<Summarize>(reader)?.unwrap()),
         )
         .and_then(PreparedPreview::settled)?;
@@ -297,12 +300,10 @@ fn discovered_footprint_settlement_equals_fresh() -> Result<(), Error> {
     };
     let preview_runs = runs();
     let concurrent = home.session(who)?;
-    concurrent
-        .act(Run::fresh(Edit::one(TimetableOp::SetBookingStart {
-            booking: moving,
-            start: 20,
-        })))?
-        .executed()?;
+    concurrent.act(Edit::one(TimetableOp::SetBookingStart {
+        booking: moving,
+        start: 20,
+    }))?;
     let fenced = s.publish_preview(pending).unwrap_err();
     assert!(
         matches!(fenced, ref e if e.code() == "REL_HEAD_MOVED"),
@@ -392,7 +393,7 @@ fn concurrent_move_and_reader_edit_preserve_both_effects() -> Result<(), Error> 
     let s = home.session(who)?;
     let [moving, reader] = seed(&s, 30);
     *hooks.competitor.lock().unwrap() = Some((home.clone(), who, moving, 20));
-    s.act(Run::fresh(EditDoc {
+    s.act(EditDoc {
         ops: worth_query_decl::BoundedVec::new(vec![TimetableOp::SetBookingMarker {
             booking: reader,
             marker: true,
@@ -400,8 +401,7 @@ fn concurrent_move_and_reader_edit_preserve_both_effects() -> Result<(), Error> 
         .unwrap(),
         capture_first: false,
         run_competitor: true,
-    }))?
-    .executed()?;
+    })?;
     assert_eq!(value(&s, reader), fresh(20) + 1);
     Ok(())
 }
@@ -444,7 +444,7 @@ fn an_empty_probe_cannot_turn_a_caught_forward_read_into_a_retry() -> Result<(),
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who)?;
     let before = s.pin()?.commit();
-    let result = s.act(Run::fresh(EditDoc {
+    let result = s.act(EditDoc {
         ops: worth_query_decl::BoundedVec::new(vec![
             TimetableOp::InsertTrack {
                 scope: None,
@@ -476,7 +476,7 @@ fn an_empty_probe_cannot_turn_a_caught_forward_read_into_a_retry() -> Result<(),
         .unwrap(),
         capture_first: true,
         run_competitor: false,
-    }));
+    });
     assert!(
         matches!(
             &result,

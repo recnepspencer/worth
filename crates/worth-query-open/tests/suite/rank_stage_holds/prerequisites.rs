@@ -5,7 +5,7 @@
 //! guided by a shaving, which is its footprint.
 use super::*;
 use crate::suite::fixture::{principal, OWNER};
-use worth_query_host::{Acted, Run, SnapshotRead};
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthEntity)]
 #[worth(name = "planing.bench")]
@@ -47,7 +47,7 @@ pub struct Plane;
 pub fn lay(
     d: &mut worth_query_host::Draft<'_, Planing, Lay>,
     widths: worth_query_decl::BoundedVec<u64, 4096>,
-) -> Result<Vec<EntityRef<Plank>>, worth_query_host::Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Plank>, 65536>, worth_query_host::Error> {
     let bench = d.insert(Bench { revision: 0 })?;
     let mut planks = Vec::new();
     for (position, width) in (0u64..).zip(widths.as_slice().iter().copied()) {
@@ -58,7 +58,7 @@ pub fn lay(
             guide: None,
         })?);
     }
-    Ok(planks)
+    Ok(worth_query_decl::BoundedVec::new(planks)?)
 }
 
 worth_program! {
@@ -102,11 +102,10 @@ fn plane(policy: ExecutionRequestPolicy, guided: bool, widths: &[u64]) -> Vec<u6
     let home = open(policy, guided);
     let who = principal(&home, "planer", OWNER);
     let s = home.session(who).unwrap();
-    let (planks, _) = s
-        .act(Run::fresh(Lay {
+    let planks = s
+        .act(Lay {
             widths: worth_query_decl::BoundedVec::new(widths.to_vec()).unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let pin = s.pin().unwrap();
     let planed = planks

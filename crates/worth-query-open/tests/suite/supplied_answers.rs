@@ -11,8 +11,8 @@ use worth_query_decl::{
     RebacPolicy, SpatialBox, Timestamp, WorthEntity, WorthIndex, WorthQuery,
 };
 use worth_query_host::{
-    Acted, ChargedBytes, Confined, Draft, Error, GrantTarget, Home, InstalledAction, Run, Session,
-    Standing, Work,
+    ChargedBytes, Confined, Draft, Error, GrantTarget, Home, InstalledAction, Session, Standing,
+    Work,
 };
 use worth_query_open::{AnswerRejection, HomeBuilder, RamDisk, RamMedia, UploadedParts};
 
@@ -215,7 +215,12 @@ pub fn answer_fixing(
     d.answer(row, value)
 }
 
-#[worth_query_host::action(name = "floor.rely_inspection", reads(Inspection), writes(Part))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "floor.rely_inspection",
+    reads(Inspection),
+    writes(Part)
+)]
 pub fn rely_inspection(
     d: &mut Draft<'_, Floor, RelyInspection>,
     row: EntityRef<Inspection>,
@@ -404,15 +409,13 @@ impl World {
     }
 }
 
-fn act<A>(s: &Session<Floor>, input: A) -> Result<A::Output, Error>
+fn act<A>(s: &Session<Floor>, input: A) -> Result<A::Made, Error>
 where
     Floor: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: InstalledAction<Floor, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    s.act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(value, _)| value)
+    s.act(input).map_err(worth_query_host::Error::from)
 }
 
 fn standing(s: &Session<Floor>, row: EntityRef<Inspection>) -> String {

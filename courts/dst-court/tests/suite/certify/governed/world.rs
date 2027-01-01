@@ -11,8 +11,8 @@ use std::sync::Arc;
 use worth_query_decl::lowering::{Action, Latest, WorthAction};
 use worth_query_decl::{Ability, EntityId, EntityRef};
 use worth_query_host::{
-    Acted, BranchId, DurabilityPolicy, EntityName, Error, ForkGrantCeiling, GrantTarget, Home,
-    InstalledAction, Run, Session, MAIN,
+    BranchId, DurabilityPolicy, EntityName, Error, ForkGrantCeiling, GrantTarget, Home,
+    InstalledAction, Session, MAIN,
 };
 use worth_query_open::RamDisk;
 
@@ -221,16 +221,12 @@ impl Open {
 
 /// `session`'s own write by a declared action: what it made, or its
 /// refusal's code.
-pub fn write<A>(session: &Session<Gov>, input: A) -> Result<A::Output, &'static str>
+pub fn write<A>(session: &Session<Gov>, input: A) -> Result<A::Made, &'static str>
 where
     Gov: worth_query_decl::lowering::Declares<Action, A>,
     A: InstalledAction<Gov, Refusal = Error> + WorthAction<Basis = Latest>,
 {
-    session
-        .act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(made, _)| made)
-        .map_err(|refused| refused.spec().code)
+    session.act(input).map_err(|refused| refused.spec().code)
 }
 
 /// How an attempt of `class` the home must refuse answered: its refusal's

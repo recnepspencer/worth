@@ -9,7 +9,7 @@ use worth_query_decl::{
     ProducerRefusal, ProgramDecl, RebacPolicy, WorthAction, WorthEntity, WorthGroup, WorthKey,
     WorthProducer, WorthProgram, WorthQuery, WorthReduction,
 };
-use worth_query_host::{Acted, Pace, Run, SnapshotRead};
+use worth_query_host::{Pace, SnapshotRead};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
 use worth_query_ops::OpsReadExt;
 
@@ -211,12 +211,10 @@ fn run(workers: usize, seed: u64, catch: bool) -> Vec<EntityId> {
     let mut live = Held::new(session.live(All, Pace::immediate()).unwrap());
     assert_eq!(live.poll(), Seen::Rows(0));
     let head = session.pin().unwrap().commit();
-    let created = session
-        .act(Run::fresh(InsertDefinition {
-            scope: None,
-            reverse: false,
-        }))
-        .and_then(Acted::executed);
+    let created = session.act(InsertDefinition {
+        scope: None,
+        reverse: false,
+    });
     if catch {
         assert!(matches!(
             created,
@@ -225,16 +223,16 @@ fn run(workers: usize, seed: u64, catch: bool) -> Vec<EntityId> {
         assert_eq!(live.poll(), Seen::Quiet);
         return vec![];
     }
-    let (definition, _) = created.unwrap();
+    let definition = created.unwrap();
     assert_eq!(live.poll(), Seen::Rows(4));
     let mut observed = vec![];
     for reverse in [false, true] {
         if reverse {
             session
-                .act(Run::fresh(SetDefinitionReverse {
+                .act(SetDefinitionReverse {
                     row: definition,
                     value: true,
-                }))
+                })
                 .unwrap();
             assert_eq!(live.poll(), Seen::Rows(4));
         }

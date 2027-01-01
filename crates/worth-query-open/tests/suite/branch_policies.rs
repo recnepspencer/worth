@@ -23,8 +23,8 @@ use worth_query_decl::{
     WorthEntity,
 };
 use worth_query_host::{
-    Acted, BranchId, Error, GrantTarget, Home, LandingOutcome, RefusalKind, Run, Session, Side,
-    SnapshotRead, MAIN,
+    BranchId, Error, GrantTarget, Home, LandingOutcome, RefusalKind, Session, Side, SnapshotRead,
+    MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::{ApprovalProgress, GateReadiness};
@@ -185,20 +185,19 @@ fn member(home: &Home<Shop>, name: &str, rows: &[Ability], main: &[Ability]) -> 
 }
 
 fn stock(session: &Session<Shop>, name: &str, price: i64) -> Result<EntityRef<Item>, Error> {
-    let acted = session.act(Run::fresh(Stock {
+    let acted = session.act(Stock {
         name: text(name),
         price,
-    }));
-    acted.and_then(Acted::executed).map(|(item, _)| item)
+    });
+    acted.map_err(worth_query_host::Error::from)
 }
 
 fn reprice(session: &Session<Shop>, item: EntityRef<Item>, price: i64) {
     session
-        .act(Run::fresh(SetItemPrice {
+        .act(SetItemPrice {
             row: item,
             value: price,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 
@@ -379,11 +378,10 @@ fn a_label_added_beside_the_first_triggers_the_label_rule() {
     let labels = BTreeSet::from([text("alpha"), text("zeta")]);
     let source = feature(&alice, |alice| {
         alice
-            .act(Run::fresh(SetItemLabels {
+            .act(SetItemLabels {
                 row: bolt,
                 value: labels.clone(),
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
     });
     let request = alice

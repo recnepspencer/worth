@@ -4,7 +4,6 @@
 use super::*;
 use worth_query_host::DerivedReport;
 use worth_query_host::SnapshotRead;
-use worth_query_ops::OpsCommittedExt;
 
 /// Where the supplier's block stands, and when it got there.
 #[derive(Clone, Copy, Debug)]
@@ -81,7 +80,7 @@ fn landed(supplied: Supplied, (earlier, cold, keyed): (usize, bool, bool)) -> La
         .pair_stats::<FindNear>();
     let settled_slot = Arc::new(Mutex::new(before));
     let run = match keyed {
-        true => Some(worth_query_host::RunKey::unbounded([7; 32]).with_request([1; 32])),
+        true => Some(worth_query_host::IdempotencyKey::unbounded([7; 32])),
         false => None,
     };
     shop.hooks
@@ -102,19 +101,20 @@ fn landed(supplied: Supplied, (earlier, cold, keyed): (usize, bool, bool)) -> La
             }
         }));
     }
-    let request = Run::fresh(Edit {
+    let request = Edit {
         ops: worth_query_decl::BoundedVec::new(vec![FloorOp::BumpBlockLoad {
             block: mine,
             run_hook: true,
         }])
         .unwrap(),
-    });
-    let request = match run {
-        Some(key) => request.with_request_key(key),
-        None => request,
     };
-    let acted = writer.act(request);
-    let (_, committed) = acted.and_then(Acted::executed).unwrap();
+
+    let acted = writer.observe_publication(|writer| match run {
+        Some(key) => writer.act_keyed(key, request),
+        None => writer.act(request),
+    });
+    let (_, committed) = acted.unwrap();
+    let committed = committed.unwrap();
     let runs = shop.hooks.runs.load(std::sync::atomic::Ordering::SeqCst) as u32;
     let settled = *settled_slot.lock().unwrap();
     let now = worth_query_ops::OpsHome::new(&shop.home)

@@ -1,4 +1,3 @@
-use worth_query_ops::OpsCommittedExt;
 mod delegated_reads;
 mod prefix_receipts;
 mod publications;
@@ -6,7 +5,7 @@ mod reset;
 mod wide_transfers;
 use super::fixture::{config, principal, Cad, EDITOR};
 use crate::suite::fixture::cad;
-use worth_query_host::{Acted, Run};
+
 use worth_query_open::{RamDisk, RamMedia, RecoveryLimits};
 use worth_query_ops::{BackupArchive, BackupId, BackupRequest};
 
@@ -35,13 +34,12 @@ fn offline_inspection_binds_release_and_reports_the_durable_cut() {
         let editor = principal(&home, "editor", EDITOR);
         let session = home.session(editor).unwrap();
         session
-            .act(Run::fresh(crate::suite::fixture::InsertPart {
+            .act(crate::suite::fixture::InsertPart {
                 scope: None,
                 name: crate::suite::fixture::text("bolt"),
                 x: 1,
                 y: 1,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         worth_query_ops::OpsHome::new(&home)
             .set_schedule_posture(worth_query_ops::SchedulePosture::Paused)
@@ -133,10 +131,10 @@ fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
         .unwrap();
     session.branches().switch(branch).unwrap();
     let id = session
-        .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
-            operation: 9,
-        })))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(SendEffect::one(OpsNotifyOp::SendOpsEffect { operation: 9 }))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap()
         .1
         .effects()[0];
@@ -175,10 +173,12 @@ fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
         .unwrap();
     session.branches().switch(next).unwrap();
     let (_, added) = session
-        .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
-            operation: 10,
-        })))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(SendEffect::one(OpsNotifyOp::SendOpsEffect {
+                operation: 10,
+            }))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     assert!(worth_query_ops::OpsHome::new(&home)
         .due_effects(8)

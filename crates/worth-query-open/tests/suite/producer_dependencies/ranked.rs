@@ -1,5 +1,5 @@
 //! Each entry can carry a balance from an earlier entry without a prefix scan.
-use worth_query_ops::OpsCommittedExt;
+
 mod boundaries;
 mod footprint;
 use super::{config, principal, EDITOR, VIEWER};
@@ -7,7 +7,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
     WorthProducer,
 };
-use worth_query_host::{Acted, DerivedReport, Error, Home, Run, SnapshotRead, Stamp};
+use worth_query_host::{DerivedReport, Error, Home, SnapshotRead, Stamp};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -77,10 +77,11 @@ pub enum LedgerOp {
     SetCarryLastToPrev = 9,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.ledger_out",version=1,life=owner)]
 pub struct LedgerOut {
-    pub accounts: Vec<EntityRef<Account>>,
-    pub entries: Vec<EntityRef<Entry>>,
+    pub accounts: worth_query_decl::BoundedVec<EntityRef<Account>, 4096>,
+    pub entries: worth_query_decl::BoundedVec<EntityRef<Entry>, 4096>,
 }
 
 #[derive(WorthAction)]
@@ -105,19 +106,19 @@ where
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Relation, Link>
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, Self>,
 {
-    type Output = LedgerOut;
+    type Made = LedgerOut;
     type Refusal = Error;
 
     fn apply(
         d: &mut worth_query_host::Draft<'_, P, Self>,
         input: Self,
         _: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = LedgerOut::default();
         for op in input.ops.as_slice().iter().cloned() {
             match op {
                 LedgerOp::InsertAccount { number } => {
-                    out.accounts.push(d.insert(Account { number })?);
+                    out.accounts.try_push(d.insert(Account { number })?)?;
                 }
                 LedgerOp::InsertEntry {
                     account,
@@ -127,7 +128,7 @@ where
                 } => {
                     let mut row = entry(account, position, amount);
                     row.carry = carry;
-                    out.entries.push(d.insert(row)?);
+                    out.entries.try_push(d.insert(row)?)?;
                 }
                 LedgerOp::InsertEntryOnLastAccount {
                     position,
@@ -139,7 +140,7 @@ where
                     if carry_last {
                         row.carry = out.entries.last().copied();
                     }
-                    out.entries.push(d.insert(row)?);
+                    out.entries.try_push(d.insert(row)?)?;
                 }
                 LedgerOp::SetPosition { entry, position } => {
                     d.set(entry, Entry::POSITION, position)?;
@@ -383,7 +384,7 @@ fn edits(workers: usize) -> (Vec<Step>, Vec<u8>) {
     let who = principal(&home, "writer", EDITOR);
     let session = home.session(who).unwrap();
     let mut steps = Vec::new();
-    let mut record = |receipt: worth_query_host::Committed, ids: &[EntityRef<Entry>]| {
+    let mut record = |receipt: worth_query_host::Receipt, ids: &[EntityRef<Entry>]| {
         let pin = session.pin().unwrap();
         let statements = ids
             .iter()
@@ -399,36 +400,39 @@ fn edits(workers: usize) -> (Vec<Step>, Vec<u8>) {
         steps.push(Step { report, statements });
         worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     };
-    let ((account, first, last), receipt) = session
-        .act(Run::fresh(ActEdits {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    let ((account, first, last), receipt) =
+        session.observe_publication(|s| s.act(ActEdits {})).unwrap();
+    let receipt = receipt.unwrap();
     record(receipt, &[first, last]);
 
     let (out, receipt) = session
-        .act(Run::fresh(Write::one(LedgerOp::InsertEntry {
-            account,
-            position: 30,
-            amount: 3,
-            carry: None,
-        })))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(Write::one(LedgerOp::InsertEntry {
+                account,
+                position: 30,
+                amount: 3,
+                carry: None,
+            }))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     let middle = out.entries[0];
     record(receipt, &[first, middle, last]);
     let (_, receipt) = session
-        .act(Run::fresh(SetEntryPosition {
-            row: middle,
-            value: 10,
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(SetEntryPosition {
+                row: middle,
+                value: 10,
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     record(receipt, &[middle, first, last]);
     let (_, receipt) = session
-        .act(Run::fresh(Write::one(LedgerOp::DeleteEntry {
-            entry: middle,
-        })))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(Write::one(LedgerOp::DeleteEntry { entry: middle }))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     record(receipt, &[first, last]);
     // These include the settled parts tree, whose encoded reads carry
@@ -477,37 +481,34 @@ fn fill_gap(move_existing: bool) {
     let disk = RamDisk::new();
     let home = open(&disk, 1);
     let who = principal(&home, "writer", EDITOR);
-    let ((account, first), _) = home
-        .session(who)
-        .unwrap()
-        .act(Run::fresh(ActFillGap {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    let (account, first) = home.session(who).unwrap().act(ActFillGap {}).unwrap();
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     drop(home);
     let home = open(&disk, 8);
     let session = home.session(who).unwrap();
     let (later, receipt) = session
-        .act(Run::fresh(ActFillGap2 { account }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| session.act(ActFillGap2 { account }))
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     // One posting, two stages. The earlier entry stayed settled.
     assert_eq!(receipt.derived().evaluated, 3);
     let (_, receipt) = session
-        .act(Run::fresh(Write::one(if move_existing {
-            LedgerOp::SetPosition {
-                entry: later,
-                position: 0,
-            }
-        } else {
-            LedgerOp::InsertEntry {
-                account,
-                position: 0,
-                amount: 1,
-                carry: None,
-            }
-        })))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(Write::one(if move_existing {
+                LedgerOp::SetPosition {
+                    entry: later,
+                    position: 0,
+                }
+            } else {
+                LedgerOp::InsertEntry {
+                    account,
+                    position: 0,
+                    amount: 1,
+                    carry: None,
+                }
+            }))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     let pin = session.pin().unwrap();
     assert_eq!(pin.output::<Statement>(first).unwrap(), Some(vec![1, 2]));
@@ -522,22 +523,19 @@ fn ties_and_forward_references_refuse_the_whole_commit_but_swaps_are_atomic() {
     let home = open(&RamDisk::new(), 8);
     let who = principal(&home, "writer", EDITOR);
     let session = home.session(who).unwrap();
-    let ((a, b), _) = session
-        .act(Run::fresh(
-            ActTiesAndForwardReferencesRefuseTheWholeCommitButSwapsAreAtomic {},
-        ))
-        .and_then(Acted::executed)
+    let (a, b) = session
+        .act(ActTiesAndForwardReferencesRefuseTheWholeCommitButSwapsAreAtomic {})
         .unwrap();
-    let tied = session.act(Run::fresh(SetEntryPosition { row: b, value: 1 }));
+    let tied = session.act(SetEntryPosition { row: b, value: 1 });
     assert!(matches!(
         tied,
         Err(ref __e) if __e.invariant().map(|v| v.rule()) == Some("distinct_subject_ranks")
     ));
     for target in [a, b] {
-        let forward = session.act(Run::fresh(SetEntryCarry {
+        let forward = session.act(SetEntryCarry {
             row: a,
             value: Some(target),
-        }));
+        });
         assert!(
             matches!(
                 forward,
@@ -545,26 +543,21 @@ fn ties_and_forward_references_refuse_the_whole_commit_but_swaps_are_atomic() {
             "{forward:?}"
         );
     }
-    let cycle = session.act(Run::fresh(
-        ActTiesAndForwardReferencesRefuseTheWholeCommitButSwapsAreAtomic2 { a, b },
-    ));
+    let cycle =
+        session.act(ActTiesAndForwardReferencesRefuseTheWholeCommitButSwapsAreAtomic2 { a, b });
     assert!(matches!(
         cycle,
         Err(ref __e) if __e.code() == "HOST_PRODUCER_DEFECT"));
     session
-        .act(Run::fresh(
-            ActTiesAndForwardReferencesRefuseTheWholeCommitButSwapsAreAtomic3 { a, b },
-        ))
-        .and_then(Acted::executed)
+        .act(ActTiesAndForwardReferencesRefuseTheWholeCommitButSwapsAreAtomic3 { a, b })
         .unwrap();
     session
-        .act(Run::fresh(SetEntryCarry {
+        .act(SetEntryCarry {
             row: a,
             value: Some(b),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
-    let reversed = session.act(Run::fresh(SetEntryPosition { row: b, value: 3 }));
+    let reversed = session.act(SetEntryPosition { row: b, value: 3 });
     assert!(matches!(
         reversed,
         Err(ref __e) if __e.code() == "HOST_PRODUCER_DEFECT"));
@@ -580,28 +573,26 @@ fn other_owners_have_independent_ranks_and_hidden_balances_read_as_absent() {
     let who = principal(&home, "writer", EDITOR);
     let reader = principal(&home, "reader", VIEWER);
     let session = home.session(who).unwrap();
-    let ((local, hidden), _) = session
-        .act(Run::fresh(
-            ActOtherOwnersHaveIndependentRanksAndHiddenBalancesReadAsAbsent {},
-        ))
-        .and_then(Acted::executed)
+    let (local, hidden) = session
+        .act(ActOtherOwnersHaveIndependentRanksAndHiddenBalancesReadAsAbsent {})
         .unwrap();
     let shown = || session.pin().unwrap().output::<Statement>(local).unwrap();
     assert_eq!(shown(), Some(vec![9]));
     let (_, receipt) = session
-        .act(Run::fresh(SetEntryAmount {
-            row: hidden,
-            value: 100,
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(SetEntryAmount {
+                row: hidden,
+                value: 100,
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     assert_eq!(receipt.derived().evaluated, 3);
     session
-        .act(Run::fresh(SetEntryCarry {
+        .act(SetEntryCarry {
             row: local,
             value: None,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(shown(), Some(vec![9]));
     let pin = home.session(reader).unwrap().pin().unwrap();

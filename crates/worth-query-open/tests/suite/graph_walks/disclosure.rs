@@ -44,13 +44,14 @@ fn world(crowded: bool) -> World {
                 seen3: seen[3],
                 seen4: seen[4],
             },
-        ),
+        )
+        .to_vec(),
     };
     drop(home);
     World {
         reader,
         editor,
-        seen,
+        seen: seen.to_vec(),
         hidden,
     }
 }

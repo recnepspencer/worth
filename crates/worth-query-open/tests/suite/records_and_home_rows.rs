@@ -4,7 +4,7 @@
 //! row keeps the home entity it names alive.
 
 use worth_query_decl::{lowering::DisclosedField, Ability, PurposeId, Rights};
-use worth_query_host::{Acted, Grant, GrantTarget, Run, SnapshotRead, MAIN};
+use worth_query_host::{Grant, GrantTarget, SnapshotRead, MAIN};
 use worth_query_ops::OpsSessionExt;
 
 use super::fixture::{
@@ -14,8 +14,8 @@ use super::fixture::{
 #[test]
 fn an_aspect_record_is_exclusive_with_its_group_and_disclosed_like_its_row() {
     let (home, editor) = editor_home();
-    let (res, _) = editor
-        .act(Run::fresh(EditCad {
+    let res = editor
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![
                     CadOp::InsertPart {
@@ -29,8 +29,7 @@ fn an_aspect_record_is_exclusive_with_its_group_and_disclosed_like_its_row() {
                     CadOp::SetDraftedLast { by: text("ada") },
                 ],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let bolt = res.parts[0];
     let drafted = editor
@@ -40,27 +39,24 @@ fn an_aspect_record_is_exclusive_with_its_group_and_disclosed_like_its_row() {
         .unwrap()
         .unwrap();
     assert_eq!(drafted.decode().unwrap().by, text::<16>("ada"));
-    let both = editor
-        .act(Run::fresh(EditCad {
-            batch: CadOps {
-                ops: vec![CadOp::SetReleased { part: bolt, lot: 9 }],
-            },
-        }))
-        .and_then(Acted::executed);
+    let both = editor.act(EditCad {
+        batch: CadOps {
+            ops: vec![CadOp::SetReleased { part: bolt, lot: 9 }],
+        },
+    });
     assert!(
         both.is_err(),
         "drafted and released are one_of the stage group"
     );
     editor
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![
                     CadOp::ClearDrafted { part: bolt },
                     CadOp::SetReleased { part: bolt, lot: 9 },
                 ],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert!(editor
         .pin()
@@ -90,28 +86,21 @@ fn an_aspect_record_is_exclusive_with_its_group_and_disclosed_like_its_row() {
 #[test]
 fn a_keyed_home_record_is_shared_by_every_branch_and_never_rewinds() {
     let (home, editor) = editor_home();
-    let put_unit_op = |per_metre| {
-        Run::fresh(EditCad {
-            batch: CadOps {
-                ops: vec![CadOp::PutUnit {
-                    code: text("mm"),
-                    per_metre,
-                    supplier: Some(text("acme")),
-                }],
-            },
-        })
+    let put_unit_op = |per_metre| EditCad {
+        batch: CadOps {
+            ops: vec![CadOp::PutUnit {
+                code: text("mm"),
+                per_metre,
+                supplier: Some(text("acme")),
+            }],
+        },
     };
-    editor
-        .act(put_unit_op(1000))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(put_unit_op(1000)).unwrap();
     let side = editor.branches().create("side").unwrap();
     editor.branches().switch(side).unwrap();
     assert!(editor.act(put_unit_op(1001)).is_err());
     let live = home.session(editor.principal()).unwrap();
-    live.act(put_unit_op(1001))
-        .and_then(Acted::executed)
-        .unwrap();
+    live.act(put_unit_op(1001)).unwrap();
     let key = text("mm");
     assert_eq!(
         editor
@@ -133,20 +122,19 @@ fn a_keyed_home_record_is_shared_by_every_branch_and_never_rewinds() {
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let seen = viewer.record::<Unit>(&key).unwrap().unwrap();
     assert_eq!(seen.field(Unit::SUPPLIER), Some(&DisclosedField::Withheld));
-    let written = viewer.act(put_unit_op(1)).and_then(Acted::executed);
+    let written = viewer.act(put_unit_op(1));
     assert!(
         matches!(written, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{written:?}"
     );
     editor
-        .act(Run::fresh(crate::suite::fixture::EditCad {
+        .act(crate::suite::fixture::EditCad {
             batch: crate::suite::fixture::CadOps {
                 ops: vec![crate::suite::fixture::CadOp::DeleteUnit {
                     code: (key).clone(),
                 }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert!(editor.record::<Unit>(&key).unwrap().is_none());
 }
@@ -154,45 +142,40 @@ fn a_keyed_home_record_is_shared_by_every_branch_and_never_rewinds() {
 #[test]
 fn a_home_entity_lives_while_a_branch_row_references_it() {
     let (_home, editor) = editor_home();
-    let (res, _) = editor
-        .act(Run::fresh(EditCad {
+    let res = editor
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![
                     CadOp::InsertSupplier { name: text("acme") },
                     CadOp::InsertOrderForLastSupplier,
                 ],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let (acme, order) = (res.suppliers[0], res.orders[0]);
     assert_eq!(
         editor.home_row(acme).unwrap().decode().unwrap().name,
         text::<32>("acme")
     );
-    let early = editor
-        .act(Run::fresh(EditCad {
-            batch: CadOps {
-                ops: vec![CadOp::DeleteSupplier { supplier: acme }],
-            },
-        }))
-        .and_then(Acted::executed);
+    let early = editor.act(EditCad {
+        batch: CadOps {
+            ops: vec![CadOp::DeleteSupplier { supplier: acme }],
+        },
+    });
     assert!(early.is_err(), "an order still names the supplier");
     editor
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![CadOp::DeleteOrder { order }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     editor
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![CadOp::DeleteSupplier { supplier: acme }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let gone = editor.home_row(acme).map(|_| ());
     assert!(
@@ -201,14 +184,13 @@ fn a_home_entity_lives_while_a_branch_row_references_it() {
     );
     let gesture = editor.begin_gesture().unwrap();
     let speculative = gesture
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![CadOp::InsertSupplier {
                     name: text("draft"),
                 }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .map(|_| ());
     assert!(
         matches!(speculative, Err(ref e) if e.code() == "HOST_SPECULATIVE_EFFECT"),
@@ -221,7 +203,7 @@ fn a_home_entity_lives_while_a_branch_row_references_it() {
 fn a_home_record_is_read_only_by_a_principal_that_may_enter_the_branch() {
     let (home, editor) = editor_home();
     editor
-        .act(Run::fresh(crate::suite::fixture::EditCad {
+        .act(crate::suite::fixture::EditCad {
             batch: crate::suite::fixture::CadOps {
                 ops: vec![crate::suite::fixture::CadOp::PutUnit {
                     code: text("mm"),
@@ -229,8 +211,7 @@ fn a_home_record_is_read_only_by_a_principal_that_may_enter_the_branch() {
                     supplier: None,
                 }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     // Read on main without entering it reads no record.
     let outsider = home
@@ -265,7 +246,7 @@ fn a_write_allowed_only_for_a_purpose_puts_no_home_record() {
     home.govern(|tx| tx.grant(&bound)).unwrap();
     let auditing = home.session(clerk).unwrap().with_purpose(Some(audit));
     let refused = auditing
-        .act(Run::fresh(crate::suite::fixture::EditCad {
+        .act(crate::suite::fixture::EditCad {
             batch: crate::suite::fixture::CadOps {
                 ops: vec![crate::suite::fixture::CadOp::PutUnit {
                     code: text("mm"),
@@ -273,11 +254,10 @@ fn a_write_allowed_only_for_a_purpose_puts_no_home_record() {
                     supplier: None,
                 }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .map(drop);
     assert!(
-        matches!(refused.as_ref().map_err(worth_query_runtime::error_inner), Err(worth_query_runtime::ErrorInner::Authz(denied))
+        matches!(refused.as_ref().map_err(|error|worth_query_host::Error::from(error.clone())).as_ref().map_err(worth_query_runtime::error_inner), Err(worth_query_runtime::ErrorInner::Authz(denied))
             if matches!(**denied, worth_authz::Error::MissingRight { ability: Ability::Write, .. })),
         "a purpose narrows reading only: {refused:?}"
     );

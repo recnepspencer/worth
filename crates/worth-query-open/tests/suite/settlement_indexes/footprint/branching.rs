@@ -198,9 +198,7 @@ fn a_moved_span_wakes_the_diamond_but_not_the_sibling() -> Result<(), Error> {
     let home = revisions(calls.clone(), annotations.clone());
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
-    let ((base, left, join, sibling), _) = s
-        .act(Run::fresh(ActAMovedSpanWakesTheDiamondButNotTheSibling {}))?
-        .executed()?;
+    let (base, left, join, sibling) = s.act(ActAMovedSpanWakesTheDiamondButNotTheSibling {})?;
     let observe = || -> Result<Vec<i64>, Error> {
         let pin = s.pin()?;
         let mut values = pin
@@ -215,11 +213,10 @@ fn a_moved_span_wakes_the_diamond_but_not_the_sibling() -> Result<(), Error> {
     assert_eq!(observe()?, [1, 2, 3, 5, 9]);
     calls.lock().unwrap().clear();
     annotations.lock().unwrap().clear();
-    s.act(Run::fresh(SetRevisionStart {
+    s.act(SetRevisionStart {
         row: base,
         value: 10,
-    }))?
-    .executed()?;
+    })?;
     assert_eq!(observe()?, [1, 3, 4, 5, 11]);
     assert!(!calls.lock().unwrap().contains(&5));
     let mut starts = std::mem::take(&mut *annotations.lock().unwrap());
@@ -227,10 +224,10 @@ fn a_moved_span_wakes_the_diamond_but_not_the_sibling() -> Result<(), Error> {
     starts.dedup();
     assert_eq!(starts, [10, 20, 30, 40]);
     let before = s.pin()?.commit();
-    let back = s.act(Run::fresh(SetRevisionParent {
+    let back = s.act(SetRevisionParent {
         row: base,
         value: Some(join),
-    }));
+    });
     assert!(matches!(
         back,
         Err(ref __e) if __e.code() == "HOST_PRODUCER_DEFECT"));
@@ -238,18 +235,17 @@ fn a_moved_span_wakes_the_diamond_but_not_the_sibling() -> Result<(), Error> {
 
     // The sibling now asks for the base alone. Moving left into the same
     // interval exposes the distinction between earlier and predecessor.
-    s.act(Run::fresh(ActAMovedSpanWakesTheDiamondButNotTheSibling2 {
+    s.act(ActAMovedSpanWakesTheDiamondButNotTheSibling2 {
         sibling,
         base,
         left,
-    }))?
-    .executed()?;
+    })?;
     assert_eq!(s.pin()?.output::<Transform>(sibling)?, Some(5 + 1 + 3));
     let before = s.pin()?.commit();
-    let scoped = s.act(Run::fresh(SetRevisionScoped {
+    let scoped = s.act(SetRevisionScoped {
         row: sibling,
         value: true,
-    }));
+    });
     assert!(
         matches!(
             &scoped,

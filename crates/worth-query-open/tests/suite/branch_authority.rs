@@ -8,7 +8,7 @@
 //! home that began closing admits no further mutation.
 
 use worth_query_decl::{Ability, BranchProtection};
-use worth_query_host::{Acted, Error, GrantTarget, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Error, GrantTarget, Session, SnapshotRead, MAIN};
 
 use super::fixture::{
     editor_home, entrant, grant, principal, text, Cad, Costly, InsertPart, PartsAtX, SetPartX,
@@ -28,13 +28,12 @@ fn feature(session: &Session<Cad>) -> worth_query_host::BranchId {
     let feature = session.branches().create("feature").unwrap();
     session.branches().switch(feature).unwrap();
     session
-        .act(Run::fresh(InsertPart {
+        .act(InsertPart {
             scope: None,
             name: text("feature part"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     session.branches().switch(MAIN).unwrap();
     feature
@@ -61,13 +60,12 @@ fn deleting_needs_delete_and_cherry_picking_and_reverting_need_commit() {
     let branch = feature(&editor);
     refused(viewer.branches().delete("feature"));
     editor
-        .act(Run::fresh(InsertPart {
+        .act(InsertPart {
             scope: None,
             name: text("main part"),
             x: 2,
             y: 2,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let commit = editor.pin().unwrap().commit();
     refused(viewer.branches().revert_commit(commit));
@@ -139,13 +137,12 @@ fn merging_needs_merge_on_the_target_and_an_approval_the_approver_mints() {
 fn a_declared_query_needs_its_ability_on_the_branch_itself() {
     let (home, editor) = editor_home();
     editor
-        .act(Run::fresh(InsertPart {
+        .act(InsertPart {
             scope: None,
             name: text("bracket"),
             x: 3,
             y: 4,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let who = home
         .govern(|tx| tx.set_principal(b"auditor", true))
@@ -187,14 +184,13 @@ fn a_declared_query_needs_its_ability_on_the_branch_itself() {
 #[test]
 fn a_home_that_began_closing_admits_no_further_mutation() {
     let (home, editor) = editor_home();
-    let (bolt, _) = editor
-        .act(Run::fresh(InsertPart {
+    let bolt = editor
+        .act(InsertPart {
             scope: None,
             name: text("bolt"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let seen = editor.branch_head().unwrap();
     assert_eq!(home.close().unwrap_err().spec().code, "REL_HOLDERS_REMAIN");
@@ -203,7 +199,8 @@ fn a_home_that_began_closing_admits_no_further_mutation() {
     };
     closed(
         editor
-            .act(Run::fresh(SetPartX { part: bolt, x: 2 }))
+            .act(SetPartX { part: bolt, x: 2 })
+            .map_err(worth_query_host::Error::from)
             .map(|_| ()),
     );
     closed(editor.history().undo(&seen).map(|_| ()));
@@ -225,13 +222,12 @@ fn unreadable_commit(
     let b = editor.branches().create("b").unwrap();
     editor.branches().switch(b).unwrap();
     editor
-        .act(Run::fresh(InsertPart {
+        .act(InsertPart {
             scope: None,
             name: text("b part"),
             x: 5,
             y: 5,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let commit = editor.pin().unwrap().commit();
     editor.branches().switch(MAIN).unwrap();

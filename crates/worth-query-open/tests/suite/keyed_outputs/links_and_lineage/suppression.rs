@@ -7,11 +7,10 @@ fn denying_the_account_hides_existence_links_counts_names_blobs_and_deltas() {
     let who = principal(&w.home, "viewer", VIEWER);
     let viewer = w.home.session(who).unwrap();
     let id = packages(&viewer)[0];
-    w.s.act(Run::fresh(Ship::one(ShipOp::RelateNote {
+    w.s.act(Ship::one(ShipOp::RelateNote {
         manifest: w.manifest,
         package: id,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     let shown = viewer.pin().unwrap();
     assert!(shown.edge::<Note>(w.manifest, id).unwrap());
@@ -68,7 +67,7 @@ fn recursive_origin_survives_suppression_but_a_replaced_order_has_a_new_life() {
     w.mode(1).unwrap();
     assert_eq!(packages(&w.s), [first]);
     assert_eq!(w.s.pin().unwrap().name_of(first.id()).unwrap(), Some(name));
-    w.s.act(Run::fresh(Ship {
+    w.s.act(Ship {
         ops: worth_query_decl::BoundedVec::new(vec![
             ShipOp::DeleteOrder { order: w.order },
             ShipOp::InsertOrder {
@@ -78,8 +77,7 @@ fn recursive_origin_survives_suppression_but_a_replaced_order_has_a_new_life() {
             },
         ])
         .unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     let next = packages(&w.s)[0];
     assert_ne!(next, first);

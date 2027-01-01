@@ -2,7 +2,7 @@
 
 use crate::suite::fixture::cad;
 use worth_query_decl::PurposeId;
-use worth_query_host::{Acted, GrantTarget, HomeId, Run, RunKey, SnapshotRead, MAIN};
+use worth_query_host::{GrantTarget, HomeId, IdempotencyKey, SnapshotRead, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::{OpsReadExt, OpsSessionExt};
@@ -21,19 +21,23 @@ fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
     let editor = home.session(who).unwrap();
     let peer = home.session(who).unwrap();
     let initial = *editor.durable_shown().unwrap().head();
-    let (row, _) = editor
-        .act(worth_query_host::Run::reviewed(
-            &initial,
-            RunKey::unbounded([1; 32]),
-            ApplyBatch {
-                summary: Some(text("created")),
-                insert_name: Some(text("entry")),
-                insert_x: Some(0),
-                insert_y: Some(0),
-                ..ApplyBatch::empty()
-            },
-        ))
-        .and_then(Acted::executed)
+    let row = editor
+        .execute(
+            &editor
+                .plan_reviewed(
+                    &initial,
+                    IdempotencyKey::unbounded([1; 32]),
+                    ApplyBatch {
+                        summary: Some(text("created")),
+                        insert_name: Some(text("entry")),
+                        insert_x: Some(0),
+                        insert_y: Some(0),
+                        ..ApplyBatch::empty()
+                    },
+                )
+                .unwrap(),
+            None,
+        )
         .unwrap();
     let row = row.unwrap();
     let expected = *editor.durable_shown().unwrap().head();
@@ -41,20 +45,22 @@ fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
     let peer_home = home.clone();
     hooks.arm_step(move |_| {
         let peer_s = peer_home.session(who).unwrap();
-        peer_s
-            .act(Run::fresh(SetPartX { part: row, x: 10 }))
-            .and_then(Acted::executed)
-            .unwrap();
+        peer_s.act(SetPartX { part: row, x: 10 }).unwrap();
     });
-    let refused = editor.act(worth_query_host::Run::reviewed(
-        &expected,
-        RunKey::unbounded([2; 32]),
-        ApplyBatch {
-            set_part: Some(row),
-            set_y: Some(20),
-            ..ApplyBatch::empty()
-        },
-    ));
+    let refused = editor.execute(
+        &editor
+            .plan_reviewed(
+                &expected,
+                IdempotencyKey::unbounded([2; 32]),
+                ApplyBatch {
+                    set_part: Some(row),
+                    set_y: Some(20),
+                    ..ApplyBatch::empty()
+                },
+            )
+            .unwrap(),
+        None,
+    );
     assert!(matches!(refused, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"));
     assert_eq!(hooks.apply_batch_calls.load(Ordering::SeqCst), 1);
     let now = editor.pin().unwrap();
@@ -77,29 +83,29 @@ fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
             .timestamp()
     );
     assert!(matches!(
-        editor.act(worth_query_host::Run::reviewed(
+        editor.execute(&editor.plan_reviewed(
             &expected,
-            RunKey::unbounded([2; 32]),
+            IdempotencyKey::unbounded([2; 32]),
             ApplyBatch {
                 panic_if_ran: true,
                 ..ApplyBatch::empty()
             },
-        )),
+        ).unwrap(),None),
         Err(ref e) if e.code() == "REL_HEAD_MOVED"
     ));
     let token = *editor.durable_shown().unwrap().head();
     let other = editor.branches().create("other").unwrap();
     peer.branches().switch(other).unwrap();
     assert!(matches!(
-        peer.act(worth_query_host::Run::reviewed(
+        peer.execute(&peer.plan_reviewed(
             &token,
-            RunKey::unbounded([3; 32]),
+            IdempotencyKey::unbounded([3; 32]),
             ApplyBatch {
                 set_part: Some(row),
                 set_x: Some(42),
                 ..ApplyBatch::empty()
             },
-        )),
+        ).unwrap(),None),
         Err(ref e) if e.code() == "REL_HEAD_MOVED"
     ));
     assert_eq!(peer.pin().unwrap().view(row).unwrap().x, 10);
@@ -148,8 +154,7 @@ fn resize(
     size: i64,
 ) {
     editor
-        .act(Run::fresh(crate::suite::fixture::SetDocSize { doc, size }))
-        .and_then(Acted::executed)
+        .act(crate::suite::fixture::SetDocSize { doc, size })
         .unwrap();
 }
 

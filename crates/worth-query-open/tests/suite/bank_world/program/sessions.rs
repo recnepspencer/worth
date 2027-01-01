@@ -109,16 +109,19 @@ pub fn open_account(
 }
 
 /// Runs installed action `A` once and commits it.
-pub fn act<A>(session: &Session<Bank>, action: A) -> Result<A::Output, A::Refusal>
+pub fn act<A>(session: &Session<Bank>, action: A) -> Result<A::Made, A::Refusal>
 where
     A: worth_query_host::InstalledAction<Bank>
         + WorthAction<Basis = worth_query_decl::lowering::Latest>,
     Bank: Declares<Action, A>,
 {
-    session
-        .act(Run::fresh(action))
-        .and_then(|acted| acted.executed().map_err(A::Refusal::from))
-        .map(|(answer, _)| answer)
+    session.execute_checked(
+        &session
+            .plan(action)
+            .map_err(worth_query_host::Error::from)?,
+        None,
+        |_| Ok::<(), A::Refusal>(()),
+    )
 }
 
 /// Runs `Teller` with the given operations and commits it.

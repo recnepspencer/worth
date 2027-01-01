@@ -12,9 +12,7 @@ use worth_query_decl::{
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthBinaryValue, WorthEntity,
     WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery, WorthScalar,
 };
-use worth_query_host::{
-    Acted, Draft, EntityName, Error, Grant, GrantTarget, Home, HomeId, Run, Session, MAIN,
-};
+use worth_query_host::{Draft, EntityName, Error, Grant, GrantTarget, Home, HomeId, Session, MAIN};
 use worth_query_open::{
     CursorKey, DirectoryMode, HomeBuilder, HomeConfig, ManualClock, Media, RamDisk, RamMedia,
 };
@@ -143,7 +141,11 @@ pub fn insert_wrap_cut(
     })
 }
 
-#[worth_query_host::action(name = "cad.insert_named_cut", writes(WrapCutFeature, PartNote))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "cad.insert_named_cut",
+    writes(WrapCutFeature, PartNote)
+)]
 pub fn insert_named_cut(
     d: &mut Draft<'_, Parts, InsertNamedCut>,
     name: FeatureName,
@@ -234,7 +236,11 @@ pub fn delete_cut(
     d.delete(cut)
 }
 
-#[worth_query_host::action(name = "cad.insert_assembly", writes(AssemblyPart, PartSheet))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "cad.insert_assembly",
+    writes(AssemblyPart, PartSheet)
+)]
 pub fn insert_assembly(
     d: &mut Draft<'_, Parts, InsertAssembly>,
     parts: u32,
@@ -289,7 +295,7 @@ pub fn insert_parts_range(
     spilled: u32,
     mesh_len: u32,
     inline_len: u32,
-) -> Result<Vec<EntityRef<AssemblyPart>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<AssemblyPart>, 65536>, Error> {
     let mut ids = Vec::with_capacity((end - start) as usize);
     for at in start..end {
         let len = if at < spilled { mesh_len } else { inline_len } as usize;
@@ -299,7 +305,7 @@ pub fn insert_parts_range(
             mesh,
         })?);
     }
-    Ok(ids)
+    Ok(worth_query_decl::BoundedVec::new(ids)?)
 }
 
 #[worth_query_host::action(name = "cad.insert_quotes_batch", writes(Quote))]
@@ -307,7 +313,7 @@ pub fn insert_quotes_batch(
     d: &mut Draft<'_, Parts, InsertQuotesBatch>,
     start: u32,
     end: u32,
-) -> Result<Vec<EntityRef<Quote>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Quote>, 65536>, Error> {
     let cost = InlineBytes::new(vec![7; 64])?;
     let mut ids = Vec::with_capacity((end - start) as usize);
     for at in start..end {
@@ -316,7 +322,7 @@ pub fn insert_quotes_batch(
             cost: cost.clone(),
         })?);
     }
-    Ok(ids)
+    Ok(worth_query_decl::BoundedVec::new(ids)?)
 }
 
 #[worth_query_host::action(name = "cad.insert_quote", writes(Quote))]
@@ -527,7 +533,7 @@ pub fn principal(home: &Home<Parts>, name: &str, abilities: &[Ability]) -> Entit
 }
 
 /// Runs one installed action on `session`.
-pub fn run_action<A>(session: &Session<Parts>, input: A) -> Result<A::Output, Error>
+pub fn run_action<A>(session: &Session<Parts>, input: A) -> Result<A::Made, Error>
 where
     Parts: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: worth_query_host::InstalledAction<
@@ -536,10 +542,7 @@ where
             Refusal = Error,
         > + worth_query_decl::lowering::WorthRow,
 {
-    session
-        .act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(done, _)| done)
+    session.act(input).map_err(Error::from)
 }
 
 pub fn text<const N: usize>(value: &str) -> BoundedString<N> {

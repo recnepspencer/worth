@@ -2,7 +2,6 @@ use super::*;
 use worth_query_decl::lowering::NoRefusal;
 use worth_query_host::SnapshotRead;
 use worth_query_open::Unproduced;
-use worth_query_ops::OpsCommittedExt;
 
 #[derive(WorthProducer)]
 #[worth(name="layers.cells", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::AREA))]
@@ -113,8 +112,8 @@ fn run_layers(count: u64) -> u64 {
         marker: false,
     });
     let (seeded, receipt) = s
-        .act(Run::fresh(Edit::ops(ops)))
-        .and_then(Acted::executed)
+        .observe_publication(|session| session.act(Edit::ops(ops)))
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     let id = *seeded.bookings.last().unwrap();
     assert_eq!(receipt.derived().dag_waves, 4);
@@ -193,11 +192,12 @@ pub enum StageAddOp {
     } = 6,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.stage_add_out",version=1,life=owner)]
 pub struct StageAddOut {
-    pub tracks: Vec<EntityRef<Track>>,
-    pub bookings: Vec<EntityRef<Booking>>,
-    pub readers: Vec<EntityRef<Reader>>,
+    pub tracks: worth_query_decl::BoundedVec<EntityRef<Track>, 4096>,
+    pub bookings: worth_query_decl::BoundedVec<EntityRef<Booking>, 4096>,
+    pub readers: worth_query_decl::BoundedVec<EntityRef<Reader>, 4096>,
 }
 
 #[derive(WorthAction)]
@@ -221,19 +221,20 @@ where
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Booking>
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Reader>,
 {
-    type Output = StageAddOut;
+    type Made = StageAddOut;
     type Refusal = Error;
 
     fn apply(
         d: &mut worth_query_host::Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = StageAddOut::default();
         for op in input.ops.as_slice().iter().cloned() {
             match op {
                 StageAddOp::InsertTrack { calendar, support } => {
-                    out.tracks.push(d.insert(Track { calendar, support })?);
+                    out.tracks
+                        .try_push(d.insert(Track { calendar, support })?)?;
                 }
                 StageAddOp::InsertBookingOnLastTrack {
                     position,
@@ -244,27 +245,27 @@ where
                     let track = *out.tracks.last().unwrap();
                     let mut row = booking(track, position, start, end, 0.);
                     row.area = area;
-                    out.bookings.push(d.insert(row)?);
+                    out.bookings.try_push(d.insert(row)?)?;
                 }
                 StageAddOp::InsertReader {
                     track,
                     position,
                     source,
                 } => {
-                    out.readers.push(d.insert(Reader {
+                    out.readers.try_push(d.insert(Reader {
                         track,
                         position,
                         source,
-                    })?);
+                    })?)?;
                 }
                 StageAddOp::InsertReaderOnLast { position } => {
                     let track = *out.tracks.last().unwrap();
                     let source = *out.bookings.last().unwrap();
-                    out.readers.push(d.insert(Reader {
+                    out.readers.try_push(d.insert(Reader {
                         track,
                         position,
                         source,
-                    })?);
+                    })?)?;
                 }
                 StageAddOp::SetBookingEnd { booking, end } => {
                     d.set(booking, Booking::END, end)?;
@@ -344,21 +345,19 @@ fn read_peer(indexed: bool, position: u64) -> Result<u64, Error> {
     .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (seeded, _) = s
-        .act(Run::fresh(Add::ops([
-            StageAddOp::InsertTrack {
-                calendar: 1,
-                support: 1,
-            },
-            StageAddOp::InsertBookingOnLastTrack {
-                position: 1,
-                start: 0,
-                end: 42,
-                area: area(1.),
-            },
-            StageAddOp::InsertReaderOnLast { position },
-        ])))
-        .and_then(Acted::executed)?;
+    let seeded = s.act(Add::ops([
+        StageAddOp::InsertTrack {
+            calendar: 1,
+            support: 1,
+        },
+        StageAddOp::InsertBookingOnLastTrack {
+            position: 1,
+            start: 0,
+            end: 42,
+            area: area(1.),
+        },
+        StageAddOp::InsertReaderOnLast { position },
+    ]))?;
     let id = seeded.readers[0];
     Ok(s.pin()?.output::<ReadPeer>(id)?.unwrap())
 }
@@ -416,7 +415,9 @@ fn explicit_global_barrier_serializes_the_partition() -> Result<(), Error> {
             marker: false,
         });
     }
-    let (_, receipt) = s.act(Run::fresh(Edit::ops(ops)))?.executed()?;
+    let (_, receipt) = s
+        .observe_publication(|session| session.act(Edit::ops(ops)))
+        .map(|(made, receipt)| (made, receipt.unwrap()))?;
     assert_eq!(*runs.lock().unwrap(), [1, 2, 3, 4]);
     assert_eq!(receipt.derived().dag_waves, 4);
     assert_eq!(receipt.derived().max_in_flight, 1);

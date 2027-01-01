@@ -6,7 +6,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows, Violation,
     WorthEntity, WorthNameRole, WorthNamingScheme, WorthQuery,
 };
-use worth_query_host::{Acted, Draft, Error, Home, Pace, Run, Session, SnapshotRead};
+use worth_query_host::{Draft, Error, Home, Pace, Session, SnapshotRead};
 use worth_query_open::{CursorKey, FsMedia, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::CausalBudget;
 use worth_query_ops::OpsLiveGroupExt;
@@ -159,11 +159,7 @@ fn config() -> HomeConfig {
 }
 
 fn insert(session: &Session<Trace>) -> EntityRef<Row> {
-    session
-        .act(Run::fresh(InsertNamedRow {}))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    session.act(InsertNamedRow {}).unwrap()
 }
 
 const BUDGET: CausalBudget = CausalBudget {
@@ -172,11 +168,7 @@ const BUDGET: CausalBudget = CausalBudget {
 };
 
 fn add_private_readers(writer: &Session<Trace>, id: EntityRef<Row>) -> EntityRef<Detail> {
-    writer
-        .act(Run::fresh(AddDetails { parent: id }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    writer.act(AddDetails { parent: id }).unwrap()
 }
 
 fn check_budget_vector(
@@ -370,10 +362,7 @@ fn formulas() -> (Home<Trace>, Session<Trace>, EntityRef<Formulas>) {
             .unwrap()
             .0;
     let writer = home.session(principal(&home, "writer", EDITOR)).unwrap();
-    let (row, _) = writer
-        .act(Run::fresh(ActFormulas {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    let row = writer.act(ActFormulas {}).unwrap();
     (home, writer, row)
 }
 

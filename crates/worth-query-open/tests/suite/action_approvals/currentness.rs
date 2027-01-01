@@ -5,7 +5,7 @@ use worth_query_ops::OpsReadinessExt;
 
 use worth_query_decl::{Ability, Rights, Timestamp};
 use worth_query_host::{
-    Acted, ActionPlan, ApprovalDiscard, Grant, GrantTarget, RefusalKind, Run, SnapshotRead, MAIN,
+    ApprovalDiscard, Grant, GrantTarget, Plan, RefusalKind, SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk};
 use worth_query_ops::GateReadiness;
@@ -38,24 +38,20 @@ fn only_durable_branches_can_spend_a_dual_approved_plan() {
         for reviewer in &r.qa {
             reviewer.branches().switch(branch).unwrap();
         }
-        r.plan = r.author.plan_action(input_for(r.eco)).unwrap();
+        r.plan = r.author.plan(input_for(r.eco)).unwrap();
         r.approve_pair();
         assert_eq!(r.readiness().verdict, GateReadiness::Pass);
         if durability != Some(PowerLossDurable) {
             assert!(
-                matches!(r.release(None).map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(e))
+                matches!(r.release(None).map_err(worth_query_host::Error::from).map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(e))
                 if matches!(*e, worth_relational::Error::EffectPosture { branch: b } if b == branch))
             );
             assert_eq!(r.readiness().verdict, GateReadiness::Pass);
         } else {
-            assert!(matches!(
-                r.release(super::KEYED).unwrap(),
-                Acted::Executed(..)
-            ));
-            assert!(matches!(
-                r.release(super::KEYED).unwrap(),
-                Acted::Replayed { .. }
-            ));
+            r.release(super::KEYED).unwrap();
+            let before = r.author.branch_head().unwrap();
+            r.release(super::KEYED).unwrap();
+            assert_eq!(r.author.branch_head().unwrap(), before);
             assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 7);
         }
         branches.switch(MAIN).unwrap();
@@ -75,7 +71,7 @@ fn a_branch_ability_never_substitutes_for_subject_read_access() {
     assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
     let denied = r.qa[0]
         .branches()
-        .approve(r.plan.proposal())
+        .approve(r.plan.proposal().unwrap())
         .map(|vote| vote.outcome());
     assert_eq!(denied.unwrap_err().kind(), RefusalKind::NotFound);
 }
@@ -86,7 +82,7 @@ fn a_concurrent_edit_of_another_subject_field_invalidates_the_attempt() {
     r.approve_pair();
     let _ = r.hooks.home.set(r.home.clone());
     *r.hooks.mid.lock().unwrap() = MidAttempt::ReviseEco(r.eco, 8);
-    let outcome = r.author.act(Run::approved(&r.plan));
+    let outcome = r.author.execute(&r.plan, None);
     assert!(matches!(outcome, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"));
     assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::StalePlan);
     assert_eq!(r.hooks.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -111,7 +107,7 @@ fn a_grant_expiring_during_the_write_removes_the_approval_at_seal() {
         .unwrap();
     r.approve_pair();
     *r.hooks.mid.lock().unwrap() = MidAttempt::AdvanceClock(clock, Duration::from_secs(10));
-    let result = r.author.act(Run::approved(&r.plan));
+    let result = r.author.execute(&r.plan, None);
     *r.hooks.mid.lock().unwrap() = MidAttempt::None;
     assert_eq!(result.unwrap_err().kind(), RefusalKind::Approval);
     assert_eq!(r.readiness().discarded[0].1, ApprovalDiscard::LacksAbility);
@@ -120,35 +116,34 @@ fn a_grant_expiring_during_the_write_removes_the_approval_at_seal() {
     r.release(None).unwrap();
 }
 
-fn withheld_and_absent_subjects() -> (Review, [ActionPlan<ReleaseRestricted>; 2]) {
+fn withheld_and_absent_subjects() -> (Review, [Plan<ReleaseRestricted>; 2]) {
     let r = Review::new(&RamDisk::new());
-    let (out, _) = r
+    let out = r
         .author
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![
                 QmsEditOp::InsertRestricted { revision: 7 },
                 QmsEditOp::InsertRestricted { revision: 7 },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let rows = [out.restricted[0], out.restricted[1]];
     let plans = rows.map(|row| {
         r.author
-            .plan_action(ReleaseRestricted {
+            .plan(ReleaseRestricted {
                 target: row,
                 revision: 7,
             })
             .unwrap()
     });
     r.author
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![QmsEditOp::DeleteRestricted {
                 row: rows[1],
             }])
             .unwrap(),
-        }))
+        })
         .unwrap();
     (r, plans)
 }
@@ -160,11 +155,11 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
     for plan in &plans {
         let id = plan.subject();
         assert!(
-            matches!(reader.plan_action(ReleaseRestricted { target: id, revision: 7 }), Err(ref __e) if __e.not_found() == Some(id.id()))
+            matches!(reader.plan(ReleaseRestricted { target: id, revision: 7 }), Err(ref __e) if __e.not_found() == Some(id.id()))
         );
         let result = reader
             .branches()
-            .approval_readiness(plan.proposal())
+            .approval_readiness(plan.proposal().unwrap())
             .unwrap()
             .details()
             .approvals[0]
@@ -183,7 +178,7 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
     let denied = || {
         r.author
             .branches()
-            .approve(plan.proposal())
+            .approve(plan.proposal().unwrap())
             .map(|vote| vote.outcome())
             .unwrap_err()
             .kind()
@@ -191,19 +186,19 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
     assert_eq!(denied(), RefusalKind::Approval);
     let subject = plan.subject();
     r.author
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![QmsEditOp::SetRestrictedRevision {
                 row: subject,
                 revision: 8,
             }])
             .unwrap(),
-        }))
+        })
         .unwrap();
     assert_eq!(denied(), RefusalKind::Approval);
     assert_eq!(
         reader
             .branches()
-            .approval_readiness(plan.proposal())
+            .approval_readiness(plan.proposal().unwrap())
             .unwrap()
             .details()
             .approvals[0]
@@ -211,7 +206,7 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
             .1,
         reader
             .branches()
-            .approval_readiness(plans[1].proposal())
+            .approval_readiness(plans[1].proposal().unwrap())
             .unwrap()
             .details()
             .approvals[0]
@@ -221,7 +216,7 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
     let changed = r
         .author
         .branches()
-        .approval_readiness(plan.proposal())
+        .approval_readiness(plan.proposal().unwrap())
         .unwrap();
     assert_eq!(
         changed.details().approvals[0].1.verdict,
@@ -239,7 +234,7 @@ fn approval_of_a_partially_visible_subject_matches_an_absent_subject() {
     for plan in &plans {
         let outcome = r.qa[0]
             .branches()
-            .approve(plan.proposal())
+            .approve(plan.proposal().unwrap())
             .map(|vote| vote.outcome());
         assert!(
             matches!(outcome, Err(ref __e) if __e.not_found() == Some(plan.subject().id())),
@@ -252,7 +247,7 @@ fn approval_of_a_partially_visible_subject_matches_an_absent_subject() {
 fn execution_on_a_partially_visible_subject_matches_an_absent_subject() {
     let (r, plans) = withheld_and_absent_subjects();
     for plan in &plans {
-        let outcome = r.qa[0].act(Run::approved(plan));
+        let outcome = r.qa[0].execute(plan, None);
         assert!(
             matches!(outcome, Err(ref __e) if __e.not_found() == Some(plan.subject().id())),
             "{outcome:?}"
@@ -266,21 +261,20 @@ fn disclosure_expiring_before_commit_preserves_the_approved_plan() {
     let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([7; 32]));
     let home = super::configured(&RamDisk::new(), config);
     let r = Review::on(home);
-    let (out, _) = r
+    let out = r
         .author
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![QmsEditOp::InsertRestricted {
                 revision: 7,
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let subject = out.restricted[0];
     let id = subject.id();
     let plan = r
         .author
-        .plan_action(ReleaseRestricted {
+        .plan(ReleaseRestricted {
             target: subject,
             revision: 7,
         })
@@ -293,7 +287,7 @@ fn disclosure_expiring_before_commit_preserves_the_approved_plan() {
             GrantTarget::Entity(id),
         );
         qa.branches()
-            .approve(plan.proposal())
+            .approve(plan.proposal().unwrap())
             .map(|vote| vote.outcome())
             .unwrap();
     }
@@ -309,9 +303,12 @@ fn disclosure_expiring_before_commit_preserves_the_approved_plan() {
         .unwrap();
     let actor = r.home.session(who).unwrap();
     *r.hooks.mid.lock().unwrap() = MidAttempt::AdvanceClock(clock, Duration::from_secs(10));
-    let outcome = actor.act(Run::approved(&plan));
+    let outcome = actor.execute(&plan, None);
     *r.hooks.mid.lock().unwrap() = MidAttempt::None;
-    assert!(matches!(outcome, Ok(Acted::Withheld)), "{outcome:?}");
-    assert!(matches!(actor.act(Run::approved(&plan)), Err(ref __e) if __e.not_found() == Some(id)));
-    r.author.act(Run::approved(&plan)).unwrap();
+    assert!(
+        matches!(outcome, Err(ref error) if error.code()=="HOST_RELEASE_UNAVAILABLE"),
+        "{outcome:?}"
+    );
+    assert!(matches!(actor.execute(&plan,None), Err(ref __e) if __e.not_found() == Some(id)));
+    r.author.execute(&plan, None).unwrap();
 }

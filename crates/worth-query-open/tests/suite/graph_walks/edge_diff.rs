@@ -91,7 +91,7 @@ fn edge_only_retargets_follow_undo_redo_and_divergent_branches() {
 #[test]
 fn identified_edges_track_both_endpoints_but_ignore_payload_edits() {
     let (_home, editor, _) = graph_home();
-    let (v, id) = act(&editor, SeedIdentifiedBridge {});
+    let (v, id) = editor.act_ephemeral(SeedIdentifiedBridge {}).unwrap();
     let before = editor.pin().unwrap();
     act(
         &editor,

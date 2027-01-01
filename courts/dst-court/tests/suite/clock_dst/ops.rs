@@ -9,7 +9,7 @@ use worth_query_ops::BreakGlassReason;
 
 use dst_court::Rng;
 use worth_query_decl::{Ability, Rights, Timestamp};
-use worth_query_host::{Acted, Error, GrantTarget, Run, SnapshotRead, MAIN};
+use worth_query_host::{Error, GrantTarget, SnapshotRead, MAIN};
 use worth_query_ops::BreakGlassRequest;
 
 use super::super::governed_home::{allow_until, DelayedSetAmount, SetItemAmount, OPEN, SEALED};
@@ -136,9 +136,7 @@ pub fn apply(world: &mut World, op: Op, step: usize) -> Result<Applied, Error> {
             let session = world.home().session(world.admin)?;
             // A distinct amount every time, so the write is never elided.
             let (open, amount) = (world.open, 100 + i64::try_from(step).expect("fits"));
-            session
-                .act(Run::fresh(SetItemAmount { item: open, amount }))?
-                .executed()?;
+            session.act(SetItemAmount { item: open, amount })?;
             Applied::Nothing
         }
         Op::Restart { crash, back } => {
@@ -177,13 +175,11 @@ fn delayed(world: &World, late: bool, step: usize) -> Result<Applied, Error> {
     // stepped back below the latch must first catch up with it.
     let behind = u64::try_from(before - clock.now_micros()).unwrap_or(0);
     let head = session.branch_head().expect("read the head before writing");
-    let written = session
-        .act(Run::fresh(DelayedSetAmount {
-            item: open,
-            amount: -1 - i64::try_from(step).expect("fits"),
-            advance_micros: if late { behind + 2 * SECOND } else { 0 },
-        }))
-        .and_then(Acted::executed);
+    let written = session.act(DelayedSetAmount {
+        item: open,
+        amount: -1 - i64::try_from(step).expect("fits"),
+        advance_micros: if late { behind + 2 * SECOND } else { 0 },
+    });
     if written.is_err() {
         assert_eq!(
             session.branch_head().expect("read the head after refusal"),
@@ -194,7 +190,7 @@ fn delayed(world: &World, late: bool, step: usize) -> Result<Applied, Error> {
     let landed = match written {
         Ok(_) => true,
         Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized => false,
-        Err(other) => return Err(other),
+        Err(other) => return Err(other.into()),
     };
     Ok(Applied::Delayed {
         late,

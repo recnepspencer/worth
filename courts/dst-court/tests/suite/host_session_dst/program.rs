@@ -98,7 +98,7 @@ impl ScheduledAction<Vault> for Book {
     }
 }
 
-#[worth_query_host::action(name = "dst.seed_vault", writes(Folder, Ledger))]
+#[worth_query_host::action(ephemeral, name = "dst.seed_vault", writes(Folder, Ledger))]
 pub fn seed_vault(
     d: &mut Draft<'_, Vault, SeedVault>,
 ) -> Result<(Vec<EntityRef<Folder>>, EntityRef<Ledger>), Error> {

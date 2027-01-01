@@ -1,5 +1,5 @@
 use worth_query_ops::ArchiveState;
-use worth_query_ops::{OpsCommittedExt, OpsSessionExt};
+use worth_query_ops::OpsSessionExt;
 mod withdrawn_access;
 
 use super::super::{
@@ -21,7 +21,7 @@ use std::{
     },
 };
 use worth_query_decl::{Ability, Timestamp};
-use worth_query_host::{Acted, CommitId, GrantTarget, Run, RunKey, SnapshotRead, MAIN};
+use worth_query_host::{CommitId, GrantTarget, IdempotencyKey, SnapshotRead, MAIN};
 use worth_query_open::{Clock, CursorKey, DirectoryMode, HomeConfig, RecoveryLimits};
 use worth_query_ops::{
     ArchiveEnd, ArchivePlan, BackupArchive, BackupRequest, Dispatch, DriverOutcome, EffectDriver,
@@ -309,10 +309,10 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
         );
         teller.branches().delete("fork").unwrap();
         wall.0.store(130, Ordering::SeqCst);
-        let run = Some(RunKey::unbounded([9; 32]).with_request([11; 32]));
+        let run = Some(IdempotencyKey::unbounded([9; 32]));
         let (_, wrong) = teller
-            .act({
-                let request = Run::fresh(Reserve {
+            .observe_publication(|teller| {
+                let request = Reserve {
                     owner,
                     summary: None,
                     allocations: worth_query_decl::BoundedVec::new(vec![
@@ -330,14 +330,14 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
                     .unwrap(),
                     notice_operation: Some(60),
                     check_initial_sum: None,
-                });
+                };
                 match run {
-                    Some(key) => request.with_request_key(key),
-                    None => request,
+                    Some(key) => teller.act_keyed(key, request),
+                    None => teller.act(request),
                 }
             })
-            .and_then(Acted::executed)
             .unwrap();
+        let wrong = wrong.unwrap();
         let after = teller.pin().unwrap().commit();
         let driver = Provider(AtomicUsize::new(0));
         assert_eq!(

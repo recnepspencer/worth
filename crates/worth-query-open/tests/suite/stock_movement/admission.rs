@@ -18,13 +18,10 @@ fn edit_vector_matches_source_field_and_both_directions_through_deletion() -> Te
                 2 => Some(b),
                 _ => return Err("unknown edit".into()),
             };
-            stock
-                .s
-                .act(Run::fresh(SetMovementBin {
-                    row: stock.item,
-                    value: next,
-                }))?
-                .executed()?;
+            stock.s.act(SetMovementBin {
+                row: stock.item,
+                value: next,
+            })?;
         }
         let pin = stock.s.pin()?;
         let row = pin.get_row(stock.item)?;

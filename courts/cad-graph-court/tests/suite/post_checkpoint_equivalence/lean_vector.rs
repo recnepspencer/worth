@@ -48,15 +48,15 @@ fn seed(session: &Session<EquivProgram>) -> Parts {
         cost: 1,
     })
     .collect();
-    let inserted = session.act(Run::fresh(SeedPlaced {
+    let inserted = session.act(SeedPlaced {
         placed: BoundedVec::new(placed).unwrap(),
-    }));
-    let all = inserted.and_then(Acted::executed).unwrap().0;
+    });
+    let all = inserted.unwrap();
     Parts {
         edited: all[0],
         leaving: all[3],
         entering: all[4],
-        all,
+        all: all.into_iter().collect(),
     }
 }
 
@@ -66,14 +66,13 @@ fn commit(session: &Session<EquivProgram>, parts: &Parts) {
     let away = box_at(FAR + 50.0, 0.0, 0.0, 1.0);
     let there = box_at(100.0, 0.0, 0.0, 1.0);
     session
-        .act(Run::fresh(CommitLean {
+        .act(CommitLean {
             edited: parts.edited,
             leaving: parts.leaving,
             entering: parts.entering,
             away,
             there,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 

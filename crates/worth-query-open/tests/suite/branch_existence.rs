@@ -5,7 +5,7 @@
 
 use worth_query_decl::Ability;
 use worth_query_host::{
-    Acted, BranchId, DurabilityPolicy, Error, ForkGrantCeiling, GrantTarget, Run, Session, MAIN,
+    BranchId, DurabilityPolicy, Error, ForkGrantCeiling, GrantTarget, Session, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsSessionBranchesExt;
@@ -174,13 +174,12 @@ fn a_session_shut_out_of_its_own_line_learns_nothing_of_a_truncated_one() {
     let set = |y: i64| {
         let name = format!("bolt {y}");
         editor
-            .act(Run::fresh(crate::suite::fixture::InsertPart {
+            .act(crate::suite::fixture::InsertPart {
                 scope: None,
                 name: crate::suite::fixture::text(&name),
                 x: 0,
                 y,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
     };
     set(0);

@@ -249,31 +249,28 @@ impl Stage {
         let who = principal(&home, "rigger", OWNER);
         let session = home.session(who).unwrap();
         let seeded = session
-            .act(Run::fresh(Edit {
+            .act(Edit {
                 op: TargetEditOp::SeedMembers { count: 3 },
-            }))
-            .and_then(Acted::executed)
-            .unwrap()
-            .0;
+            })
+            .unwrap();
         let (frame, members) = (seeded.frame.unwrap(), seeded.members);
         Self {
             _home: home,
             session,
             _who: who,
             frame,
-            members,
+            members: members.to_vec(),
         }
     }
 
     fn advance(&self, step: u64) {
         (self.session)
-            .act(Run::fresh(Edit {
+            .act(Edit {
                 op: TargetEditOp::SetBiases {
                     biases: vec![step; self.members.len()],
                     members: self.members.clone(),
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap_or_else(|e| panic!("step {step} failed with {} {e:?}", e.spec().code));
     }
 
@@ -294,14 +291,13 @@ impl Stage {
         self.advance(2);
         let studs = self.standing();
         (self.session)
-            .act(Run::fresh(Brace {
+            .act(Brace {
                 frame: self.frame,
                 studs: worth_query_decl::BoundedVec::new(
                     studs.iter().map(|&(stud, _)| stud).collect(),
                 )
                 .unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         studs
     }

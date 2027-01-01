@@ -10,7 +10,7 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
     WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, Home, Run, Session};
+use worth_query_host::{Draft, Error, Home, Session};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::MediaCounterSnapshot;
 
@@ -137,9 +137,8 @@ pub(super) fn edit(
     op: QuoteOp,
 ) -> Result<Option<EntityRef<Quote>>, Error> {
     session
-        .act(Run::fresh(Edit { op }))
-        .and_then(Acted::executed)
-        .map(|(done, _)| done)
+        .act(Edit { op })
+        .map_err(worth_query_host::Error::from)
 }
 
 /// `formula`, led by `blanks` blanks.

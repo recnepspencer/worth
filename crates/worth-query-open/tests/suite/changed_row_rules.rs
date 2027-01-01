@@ -12,7 +12,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProgramDecl, RebacPolicy, ScopeKey, Violation,
     WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Error, GrantTarget, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Error, GrantTarget, Session, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{config, grant, principal, refused_by, Doc, FiledIn, Folder, OWNER, SCOPE};
@@ -73,10 +73,11 @@ pub enum BoardOp {
     FireRace = 9,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.board_out",version=1,life=owner)]
 pub struct BoardOut {
-    pub pins: Vec<EntityRef<Pin>>,
-    pub boards: Vec<EntityRef<Board>>,
+    pub pins: worth_query_decl::BoundedVec<EntityRef<Pin>, 4096>,
+    pub boards: worth_query_decl::BoundedVec<EntityRef<Board>, 4096>,
 }
 
 #[worth_query_host::action(
@@ -96,8 +97,8 @@ pub fn edit_board(
                 let board = w.insert(Board { limit: 10 })?;
                 let pin = w.insert(Pin { size: 3 })?;
                 w.relate::<Posted>(pin, board)?;
-                out.boards.push(board);
-                out.pins.push(pin);
+                out.boards.try_push(board)?;
+                out.pins.try_push(pin)?;
             }
             BoardOp::SetBoardLimit { board, limit } => w.set(board, Board::LIMIT, limit)?,
             BoardOp::SetPinSize { pin, size } => w.set(pin, Pin::SIZE, size)?,
@@ -288,11 +289,10 @@ type Writer = Session<Boards>;
 
 fn edit(session: &Writer, ops: Vec<BoardOp>) -> Result<BoardOut, Error> {
     session
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        }))
-        .and_then(Acted::executed)
-        .map(|(value, _)| value)
+        })
+        .map_err(worth_query_host::Error::from)
 }
 
 fn posted() -> (BoardRace, Writer, Writer, EntityRef<Pin>, EntityRef<Board>) {

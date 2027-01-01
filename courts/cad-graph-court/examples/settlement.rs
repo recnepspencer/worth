@@ -10,8 +10,7 @@ use worth_query_decl::{
     Timestamp, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
-    Acted, Draft, Error, ExecutionBudget, Grant, GrantTarget, HomeId, PreparedPreview, Run,
-    SnapshotRead, MAIN,
+    Draft, Error, ExecutionBudget, Grant, GrantTarget, HomeId, PreparedPreview, SnapshotRead, MAIN,
 };
 use worth_query_open::{
     CursorKey, ExecutionRequestPolicy, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia,
@@ -47,8 +46,11 @@ pub fn add_batch(
     d: &mut Draft<'_, Assembly, AddBatch>,
     start: u64,
     count: u64,
-) -> Result<Vec<EntityRef<Part>>, Error> {
-    (1..=count).map(|i| d.insert(part(start + i))).collect()
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Part>, 65536>, Error> {
+    let rows = (|| -> Result<Vec<EntityRef<Part>>, Error> {
+        (1..=count).map(|i| d.insert(part(start + i))).collect()
+    })()?;
+    Ok(worth_query_decl::BoundedVec::new(rows)?)
 }
 
 worth_program! {
@@ -130,10 +132,7 @@ fn main() {
         .unwrap();
     }
     let session = home.session(who).unwrap();
-    let (seed, _) = session
-        .act(Run::fresh(AddOne { number: 0 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let seed = session.act(AddOne { number: 0 }).unwrap();
     let budget = ExecutionBudget::bounded(NonZeroU64::MAX, NonZeroU64::MAX);
     let (initial, _) = session
         .pin()
@@ -157,10 +156,13 @@ fn main() {
         let start = timer.monotonic();
         let ((settled, inspected), staged) = session
             .prepare_preview(
-                Run::fresh(AddBatch {
-                    start: batch * ROWS,
-                    count: ROWS,
-                }),
+                &session
+                    .plan(AddBatch {
+                        start: batch * ROWS,
+                        count: ROWS,
+                    })
+                    .unwrap(),
+                None,
                 |_, snapshot| {
                     let settled = timer.monotonic().saturating_duration_since(start);
                     let size = snapshot.with_job(|job| job.ask::<Size>(&seed))?;
@@ -177,10 +179,7 @@ fn main() {
         settle += settled.as_micros();
         preview += inspected.as_micros();
         let start = timer.monotonic();
-        let (added, _) = session
-            .publish_preview(staged)
-            .and_then(Acted::executed)
-            .unwrap();
+        let added = session.publish_preview(staged).unwrap();
         publish += timer
             .monotonic()
             .saturating_duration_since(start)

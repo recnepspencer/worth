@@ -4,9 +4,8 @@
 //! instead runs the attempt again under the authority that now stands.
 
 use worth_query_decl::{Ability, Rights};
-use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{Grant, GrantTarget, Home, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
-use worth_query_ops::OpsCommittedExt;
 
 use super::fixture::{
     cad_with_hooks, config, grant, principal, text, Cad, CadHooks, CadOp, CadOps, EditCad,
@@ -31,7 +30,7 @@ fn two_scopes() -> (Home<Cad>, Session<Cad>, CadHooks) {
     }
     let editor = home.session(editor).unwrap();
     editor
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![
                     CadOp::InsertPart {
@@ -52,8 +51,7 @@ fn two_scopes() -> (Home<Cad>, Session<Cad>, CadHooks) {
                     },
                 ],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let writer = home.session(principal(&home, "writer", EDITOR)).unwrap();
     (home, writer, hooks)
@@ -69,12 +67,14 @@ fn queried_while(
     let (_, committed) = hooks.query_pause.during(
         || {
             writer
-                .act(Run::fresh(QueryPartsAtX {
-                    x: 1,
-                    pause_first: true,
-                    mark: true,
-                }))
-                .and_then(Acted::executed)
+                .observe_publication(|session| {
+                    session.act(QueryPartsAtX {
+                        x: 1,
+                        pause_first: true,
+                        mark: true,
+                    })
+                })
+                .map(|(made, receipt)| (made, receipt.unwrap()))
                 .unwrap()
         },
         change,
@@ -126,11 +126,11 @@ fn an_attempt_may_not_query_a_branch_its_writer_may_not_enter() {
     );
     home.govern(|tx| tx.grant(&no_entry)).unwrap();
     let refused = writer
-        .act(Run::fresh(QueryPartsAtX {
+        .act(QueryPartsAtX {
             x: 1,
             pause_first: false,
             mark: false,
-        }))
+        })
         .unwrap_err();
     assert!(
         hooks.query_counts.lock().unwrap().is_empty(),

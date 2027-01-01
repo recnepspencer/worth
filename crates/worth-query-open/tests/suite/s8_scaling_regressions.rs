@@ -16,8 +16,7 @@ use worth_query_decl::{
     WorthEntity, WorthProgram, WorthQuery,
 };
 use worth_query_host::{
-    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, Run, Session,
-    SnapshotRead, MAIN,
+    Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, Session, SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
@@ -82,64 +81,67 @@ where
         + Declares<Relation, Parent>
         + Declares<Relation, Conflict>,
 {
-    type Output = Vec<EntityRef<Node>>;
+    type Made = worth_query_decl::BoundedVec<EntityRef<Node>, 65536>;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Vec<EntityRef<Node>>, Error> {
-        d.in_scope(input.scope);
-        match input.op {
-            MutateOp::MixedBatch { interleave_private } => {
-                let a = d.insert(node("pub-00"))?;
-                assert_eq!(a.id().slot() >> 63, 0, "bit 63 must stay cleared");
-                if interleave_private {
-                    d.in_scope(private_scope());
-                    for i in 0..12 {
-                        let h = d.insert(node(&format!("priv-{i:02}")))?;
-                        assert_eq!(h.id().slot() >> 63, 0, "bit 63 must stay cleared");
+    ) -> Result<Self::Made, Error> {
+        let rows = (|| -> Result<Vec<EntityRef<Node>>, Error> {
+            d.in_scope(input.scope);
+            match input.op {
+                MutateOp::MixedBatch { interleave_private } => {
+                    let a = d.insert(node("pub-00"))?;
+                    assert_eq!(a.id().slot() >> 63, 0, "bit 63 must stay cleared");
+                    if interleave_private {
+                        d.in_scope(private_scope());
+                        for i in 0..12 {
+                            let h = d.insert(node(&format!("priv-{i:02}")))?;
+                            assert_eq!(h.id().slot() >> 63, 0, "bit 63 must stay cleared");
+                        }
+                        d.in_scope(public_scope());
                     }
-                    d.in_scope(public_scope());
+                    for i in 1..16 {
+                        let p = d.insert(node(&format!("pub-{i:02}")))?;
+                        assert_eq!(p.id().slot() >> 63, 0, "bit 63 must stay cleared");
+                    }
+                    Ok(Vec::new())
                 }
-                for i in 1..16 {
-                    let p = d.insert(node(&format!("pub-{i:02}")))?;
-                    assert_eq!(p.id().slot() >> 63, 0, "bit 63 must stay cleared");
+                MutateOp::SeedChainAndPair => {
+                    let a = d.insert(node("priv-a"))?;
+                    let b = d.insert(node("priv-b"))?;
+                    let c = d.insert(node("priv-c"))?;
+                    let x = d.insert(node("priv-x"))?;
+                    let y = d.insert(node("priv-y"))?;
+                    d.relate::<Parent>(a, b)?;
+                    d.relate::<Parent>(b, c)?;
+                    Ok(vec![a, x, y])
                 }
-                Ok(Vec::new())
-            }
-            MutateOp::SeedChainAndPair => {
-                let a = d.insert(node("priv-a"))?;
-                let b = d.insert(node("priv-b"))?;
-                let c = d.insert(node("priv-c"))?;
-                let x = d.insert(node("priv-x"))?;
-                let y = d.insert(node("priv-y"))?;
-                d.relate::<Parent>(a, b)?;
-                d.relate::<Parent>(b, c)?;
-                Ok(vec![a, x, y])
-            }
-            MutateOp::RelateConflict { from, to } => {
-                d.relate::<Conflict>(from, to)?;
-                Ok(Vec::new())
-            }
-            MutateOp::SeedChainAndSink => {
-                let a = d.insert(node("a"))?;
-                let b = d.insert(node("b"))?;
-                let c = d.insert(node("c"))?;
-                d.relate::<Parent>(a, b)?;
-                d.relate::<Parent>(b, c)?;
-                Ok(vec![d.insert(node("sink"))?])
-            }
-            MutateOp::InsertSink => Ok(vec![d.insert(node("sink"))?]),
-            MutateOp::AddHiddenConflicts { target, count } => {
-                for i in 0..count {
-                    let n = d.insert(node(&format!("h-{i}")))?;
-                    d.relate::<Conflict>(n, target)?;
+                MutateOp::RelateConflict { from, to } => {
+                    d.relate::<Conflict>(from, to)?;
+                    Ok(Vec::new())
                 }
-                Ok(Vec::new())
+                MutateOp::SeedChainAndSink => {
+                    let a = d.insert(node("a"))?;
+                    let b = d.insert(node("b"))?;
+                    let c = d.insert(node("c"))?;
+                    d.relate::<Parent>(a, b)?;
+                    d.relate::<Parent>(b, c)?;
+                    Ok(vec![d.insert(node("sink"))?])
+                }
+                MutateOp::InsertSink => Ok(vec![d.insert(node("sink"))?]),
+                MutateOp::AddHiddenConflicts { target, count } => {
+                    for i in 0..count {
+                        let n = d.insert(node(&format!("h-{i}")))?;
+                        d.relate::<Conflict>(n, target)?;
+                    }
+                    Ok(Vec::new())
+                }
             }
-        }
+        })()?;
+        Ok(worth_query_decl::BoundedVec::new(rows)?)
     }
 }
 
@@ -248,11 +250,7 @@ where
         + Declares<Relation, Parent>
         + Declares<Relation, Conflict>,
 {
-    session
-        .act(Run::fresh(Mutate { scope, op }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    session.act(Mutate { scope, op }).unwrap().to_vec()
 }
 
 fn node(label: &str) -> Node {

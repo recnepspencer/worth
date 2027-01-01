@@ -235,14 +235,11 @@ fn a_cached_absent_holder_lookup_observes_a_birth_without_a_row_edit() {
     let (s, _, [_, row, _]) = setup(&home);
     let lookup = || s.pin().unwrap().once::<Locate>(Lookup::Named(row)).unwrap();
     assert_eq!(lookup(), 0);
-    run(
-        &s,
-        NameParcel {
-            parcel: row,
-            scheme: text("lot.names"),
-            key: text("new"),
-        },
-    )
+    s.act_ephemeral(NameParcel {
+        parcel: row,
+        scheme: text("lot.names"),
+        key: text("new"),
+    })
     .unwrap();
     assert_eq!(lookup(), 1);
 }
@@ -379,14 +376,11 @@ fn live_frames_name_birth_wakes_a_cached_absence() {
     let mut hidden = supplier.live_display().unwrap();
     install(&mut hidden);
     let before = lookup(d.shown().unwrap().pin());
-    run(
-        &s,
-        NameParcel {
-            parcel: row,
-            scheme: text("lot.names"),
-            key: text("new"),
-        },
-    )
+    s.act_ephemeral(NameParcel {
+        parcel: row,
+        scheme: text("lot.names"),
+        key: text("new"),
+    })
     .unwrap();
     assert!(matches!(
         hidden.poll().unwrap(),

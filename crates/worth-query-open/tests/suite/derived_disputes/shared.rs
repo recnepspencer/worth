@@ -8,14 +8,13 @@ fn move_rule(w: &World, branch: BranchId, rule: RuleId, position: i64) {
     let branches = w.actor.branches();
     branches.switch(branch).unwrap();
     w.actor
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![PolicyOp::SetRulePosition {
                 rule,
                 position,
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     branches.switch(MAIN).unwrap();
 }

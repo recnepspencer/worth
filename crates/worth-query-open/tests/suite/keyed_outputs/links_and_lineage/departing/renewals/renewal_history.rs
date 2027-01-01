@@ -7,11 +7,10 @@ fn adopting_a_gesture_keeps_the_renewed_root_and_live_successors() {
         let gesture = w.s.begin_gesture().unwrap();
         for mode in [2, 3] {
             gesture
-                .act(Run::fresh(Ship::one(ShipOp::SetOrderMode {
+                .act(Ship::one(ShipOp::SetOrderMode {
                     order: w.order,
                     mode,
-                })))
-                .and_then(Acted::executed)
+                }))
                 .unwrap();
         }
         let expected = histories(&gesture.pin().unwrap()).unwrap();

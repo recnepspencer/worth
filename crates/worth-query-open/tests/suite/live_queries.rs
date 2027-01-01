@@ -9,7 +9,7 @@ use worth_query_ops::OpsLiveExt;
 
 use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
-    Acted, Aggregate, Frame, Grant, GrantTarget, Home, Pace, Run, Session, SnapshotRead, TickSpan,
+    Aggregate, Frame, Grant, GrantTarget, Home, Pace, Session, SnapshotRead, TickSpan,
 };
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 
@@ -28,15 +28,13 @@ pub(super) fn clocked() -> (Arc<ManualClock>, Home<Cad>, Session<Cad>) {
 
 pub(super) fn insert(session: &Session<Cad>, name: &str, x: i64) -> EntityRef<Part> {
     session
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text(name),
             x,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
 }
 
 /// A live page of parts by name under `pace`.
@@ -135,8 +133,8 @@ fn a_closed_live_query_refuses_and_a_closing_home_stops_every_one() {
 #[test]
 fn a_fold_updates_only_the_changed_contribution() {
     let (_clock, _home, editor) = clocked();
-    let (out, _) = editor
-        .act(Run::fresh(EditCad {
+    let out = editor
+        .act(EditCad {
             batch: crate::suite::fixture::CadOps {
                 ops: (0..1024)
                     .map(|i| CadOp::InsertPart {
@@ -149,8 +147,7 @@ fn a_fold_updates_only_the_changed_contribution() {
                     })
                     .collect(),
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let ids = out.parts;
     let mut live = fold(&editor, Part::X);
@@ -161,11 +158,10 @@ fn a_fold_updates_only_the_changed_contribution() {
     );
     let built = live.stats().fold_work;
     editor
-        .act(Run::fresh(crate::suite::fixture::SetPartX {
+        .act(crate::suite::fixture::SetPartX {
             part: ids[7],
             x: 5000,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let value = refresh(&mut live);
     assert_eq!((value.sum, value.max), (1023 * 512 - 7 + 5000, Some(5000)));
@@ -175,10 +171,7 @@ fn a_fold_updates_only_the_changed_contribution() {
         edit * 20 < built,
         "an edit costs a sliver of the build: {edit} of {built}"
     );
-    editor
-        .act(Run::fresh(DeletePart { part: ids[0] }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(DeletePart { part: ids[0] }).unwrap();
     assert_eq!(refresh(&mut live).count, 1023);
     let evaluations = live.stats().evaluations;
     assert!(
@@ -279,10 +272,7 @@ fn a_live_page_and_fold_share_one_ceiling_and_retry_without_serving_partial_resu
             Some(worth_query_host::Interruption::BudgetExceeded)
         );
         assert!(fresh.folded().is_none());
-        editor
-            .act(Run::fresh(DeletePart { part: extra }))
-            .and_then(Acted::executed)
-            .unwrap();
+        editor.act(DeletePart { part: extra }).unwrap();
         assert_eq!(page.poll(), Seen::Quiet);
         fresh.poll();
         assert_eq!(fresh.folded(), Some(old));
@@ -342,15 +332,13 @@ fn live_sums_clamp_only_after_opposite_values_cancel() {
         let mut exact = 0_i128;
         for value in values {
             let id = editor
-                .act(Run::fresh(InsertPart {
+                .act(InsertPart {
                     scope: None,
                     name: super::fixture::text("same"),
                     x: value,
                     y: 1,
-                }))
-                .and_then(Acted::executed)
-                .unwrap()
-                .0;
+                })
+                .unwrap();
             ids.push((id, value));
             exact += i128::from(value);
             assert_eq!(
@@ -360,10 +348,7 @@ fn live_sums_clamp_only_after_opposite_values_cancel() {
         }
         assert_eq!(fold(&editor, Part::X).folded().unwrap().sum, i64::MAX);
         for (id, value) in ids {
-            editor
-                .act(Run::fresh(DeletePart { part: id }))
-                .and_then(Acted::executed)
-                .unwrap();
+            editor.act(DeletePart { part: id }).unwrap();
             exact -= i128::from(value);
             assert_eq!(
                 refresh(&mut live).sum,

@@ -6,18 +6,20 @@ fn choice_scope_drops_prior_placement_tokens() {
     let (home, s, row) = start(&RamDisk::new());
     let [a, b] = EDITED_ELSEWHERE;
     let place = |scope: worth_query_decl::ScopeKey, n| {
-        s.act(Run::fresh(EditCad {
-            batch: super::super::fixture::CadOps {
-                ops: vec![
-                    CadOp::MovePartScope {
-                        part: row,
-                        scope: scope.get(),
-                    },
-                    CadOp::SetPartX { part: row, x: n },
-                ],
-            },
-        }))
-        .and_then(Acted::executed)
+        s.observe_publication(|session| {
+            session.act(EditCad {
+                batch: super::super::fixture::CadOps {
+                    ops: vec![
+                        CadOp::MovePartScope {
+                            part: row,
+                            scope: scope.get(),
+                        },
+                        CadOp::SetPartX { part: row, x: n },
+                    ],
+                },
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap()
         .1
         .commit()
@@ -66,15 +68,14 @@ fn reverting_creation_keeps_or_removes_the_later_aspect_with_its_row() {
     use super::super::fixture::{text, Drafted};
     let (_home, s, row) = start(&RamDisk::new());
     let birth = s.pin().unwrap().commit();
-    s.act(Run::fresh(EditCad {
+    s.act(EditCad {
         batch: super::super::fixture::CadOps {
             ops: vec![CadOp::SetDrafted {
                 part: row,
                 by: text("ada"),
             }],
         },
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     let b = s.branches();
     let land = |side| {

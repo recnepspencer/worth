@@ -4,7 +4,7 @@
 //! action run again, which refuses it, and nothing it wrote lands.
 
 use std::sync::atomic::Ordering;
-use worth_query_host::{Acted, Error, Run, Session};
+use worth_query_host::{Error, Session};
 use worth_query_ops::{
     Dispatch, DriverOutcome, EffectDriver, EffectIntent, Probe, ReconcileOutcome,
 };
@@ -53,9 +53,9 @@ fn follow_up(
         .unwrap(),
     };
     let acted = match race {
-        None => session.act(Run::fresh(input)),
+        None => session.act(input),
         Some(race) => std::thread::scope(|scope| {
-            let running = scope.spawn(|| session.act(Run::fresh(input)));
+            let running = scope.spawn(|| session.act(input));
             hooks.edit_pause.wait_entered();
             race();
             hooks.edit_pause.release();
@@ -63,7 +63,7 @@ fn follow_up(
         }),
     };
     let runs = hooks.edit_runs.load(Ordering::SeqCst) as u32;
-    (acted.and_then(Acted::executed).map(drop), runs)
+    (acted.map(drop).map_err(worth_query_host::Error::from), runs)
 }
 
 pub(super) fn spine(result: Result<(), Error>) -> worth_relational::Error {
@@ -79,10 +79,10 @@ fn an_effect_settling_mid_attempt_reruns_and_refuses_the_write() {
     let (home, session, _) = ops_with_hooks(&clock(), hooks.clone());
     let _row = ticket(&session);
     let (_, sent) = session
-        .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
-            operation: 1,
-        })))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(SendEffect::one(OpsNotifyOp::SendOpsEffect { operation: 1 }))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     let id = sent.effects()[0];
     let (live, runs) = follow_up(&session, &hooks, id, None::<fn()>);

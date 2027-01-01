@@ -1,6 +1,5 @@
 use super::*;
 use worth_query_host::SnapshotRead;
-use worth_query_ops::OpsCommittedExt;
 
 #[worth_query_host::action(
     name = "records.empty_range_step",
@@ -176,8 +175,7 @@ pub fn caught_probe_refusal_step(
             .get()
             .unwrap()
             .session(*hooks.actor.get().unwrap())?
-            .act(Run::fresh(Change::ops([entry_op(book, entry(70))])))?
-            .executed()?;
+            .act(Change::ops([entry_op(book, entry(70))]))?;
     }
     d.set(root, Entry::END, 10)
 }
@@ -301,10 +299,7 @@ fn an_insert_into_an_empty_range_replaces_the_speculative_answer() {
     let home = open_with_hooks(&RamDisk::new(), hooks.clone()).0;
     let who = principal(&home, "writer", EDITOR);
     let editor = home.session(who).unwrap();
-    let (root, _) = editor
-        .act(Run::fresh(EmptyRangeStep {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    let root = editor.act(EmptyRangeStep {}).unwrap();
     assert_eq!(
         editor.pin().unwrap().view(root).unwrap().note,
         worth_query_decl::lowering::Disclosed::Present(1)
@@ -318,10 +313,7 @@ fn an_inserted_row_is_found_by_the_later_box_interval_and_key_that_missed_it() {
     let home = open_with_hooks(&RamDisk::new(), hooks.clone()).0;
     let who = principal(&home, "writer", EDITOR);
     let editor = home.session(who).unwrap();
-    editor
-        .act(Run::fresh(InsertedRowStep {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(InsertedRowStep {}).unwrap();
     assert_eq!(*hooks.found.lock().unwrap(), [1, 1, 1, 0]);
     assert_eq!(*hooks.calls5.lock().unwrap(), [1, 2, 2, 2, 1]);
 }
@@ -332,8 +324,8 @@ fn deleting_a_linked_row_keeps_the_basis_and_rechecks_the_candidate() {
     let home = open_with_hooks(&RamDisk::new(), hooks.clone()).0;
     let who = principal(&home, "writer", EDITOR);
     let editor = home.session(who).unwrap();
-    let (seeded, _) = editor
-        .act(Run::fresh(Change::ops([
+    let seeded = editor
+        .act(Change::ops([
             RecordOp::InsertBook { label: 1 },
             entry_on_last_op(entry(1)),
             entry_on_last_op(entry(7)),
@@ -341,14 +333,10 @@ fn deleting_a_linked_row_keeps_the_basis_and_rechecks_the_candidate() {
                 from_idx: 0,
                 to_idx: 1,
             },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (root, leaf) = (seeded.entries[0], seeded.entries[1]);
-    editor
-        .act(Run::fresh(DeleteLinkedStep { root, leaf }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(DeleteLinkedStep { root, leaf }).unwrap();
     assert_eq!(*hooks.calls4.lock().unwrap(), [1, 2, 2, 1]);
     assert!(!editor.pin().unwrap().exists(leaf).unwrap());
 }
@@ -360,8 +348,8 @@ fn caught_probe_refusal_fences_a_competing_phantom_and_discards_structural_write
     let who = principal(&home, "writer", EDITOR);
     let _ = hooks.actor.set(who);
     let editor = home.session(who).unwrap();
-    let (seeded, _) = editor
-        .act(Run::fresh(Change::ops([
+    let seeded = editor
+        .act(Change::ops([
             RecordOp::InsertBook { label: 1 },
             entry_on_last_op(entry(0)),
             entry_on_last_op(entry(1)),
@@ -369,13 +357,12 @@ fn caught_probe_refusal_fences_a_competing_phantom_and_discards_structural_write
                 from_idx: 0,
                 to_idx: 1,
             },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (book, root, leaf) = (seeded.books[0], seeded.entries[0], seeded.entries[1]);
     let (_, commit) = editor
-        .act(Run::fresh(CaughtProbeRefusalStep { book, root, leaf }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| session.act(CaughtProbeRefusalStep { book, root, leaf }))
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     assert_eq!(commit.attempts(), 2);
     assert_eq!(*hooks.answers.lock().unwrap(), [false, true]);
@@ -387,15 +374,14 @@ fn a_matching_key_in_another_book_neither_appears_nor_invalidates() {
     let disk = RamDisk::new();
     let home = open(&disk);
     let who = principal(&home, "writer", EDITOR);
-    let (seeded, _) = home
+    let seeded = home
         .session(who)
         .unwrap()
-        .act(Run::fresh(Change::ops([
+        .act(Change::ops([
             RecordOp::InsertBook { label: 1 },
             entry_on_last_op(entry(5)),
             RecordOp::InsertBook { label: 2 },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (a, b, id) = (seeded.books[0], seeded.books[1], seeded.entries[0]);
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
@@ -405,8 +391,7 @@ fn a_matching_key_in_another_book_neither_appears_nor_invalidates() {
         .0
         .session(who)
         .unwrap()
-        .act(Run::fresh(OtherBookStep { a, b, id }))
-        .and_then(Acted::executed)
+        .act(OtherBookStep { a, b, id })
         .unwrap();
     assert_eq!(*hooks.single_call.lock().unwrap(), 1);
 }
@@ -416,11 +401,7 @@ fn a_move_within_one_grid_cell_invalidates_only_exact_overlap() {
     let hooks = RecordsHooks::default();
     let home = open_with_hooks(&RamDisk::new(), hooks.clone()).0;
     let who = principal(&home, "writer", EDITOR);
-    home.session(who)
-        .unwrap()
-        .act(Run::fresh(GridCellMoveStep {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    home.session(who).unwrap().act(GridCellMoveStep {}).unwrap();
     assert_eq!(*hooks.calls4.lock().unwrap(), [1, 2, 2, 1]);
 }
 
@@ -430,8 +411,8 @@ fn removing_the_omitted_edge_changes_truncation_but_not_the_reverse_range() {
     let home = open_with_hooks(&RamDisk::new(), hooks.clone()).0;
     let who = principal(&home, "writer", EDITOR);
     let editor = home.session(who).unwrap();
-    let (seeded, _) = editor
-        .act(Run::fresh(Change::ops([
+    let seeded = editor
+        .act(Change::ops([
             RecordOp::InsertBook { label: 1 },
             entry_on_last_op(entry(0)),
             entry_on_last_op(entry(1)),
@@ -444,18 +425,16 @@ fn removing_the_omitted_edge_changes_truncation_but_not_the_reverse_range() {
                 from_idx: 0,
                 to_idx: 2,
             },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (root, a, b) = (seeded.entries[0], seeded.entries[1], seeded.entries[2]);
     let (first, second) = if a.id() < b.id() { (a, b) } else { (b, a) };
     editor
-        .act(Run::fresh(RemoveOmittedEdgeStep {
+        .act(RemoveOmittedEdgeStep {
             root,
             first,
             second,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(*hooks.calls3.lock().unwrap(), [1, 2, 1]);
 }

@@ -4,7 +4,7 @@
 
 use worth_query_decl::{Ability, EntityId, Rights};
 use worth_query_host::{
-    Acted, BranchId, CommitId, Error, Grant, GrantTarget, Home, Receipt, Run, Session, MAIN,
+    BranchId, CommitId, Error, Grant, GrantTarget, Home, Receipt, Session, MAIN,
 };
 
 use super::fixture::{editor_home, grant, Cad, SCOPE};
@@ -14,22 +14,23 @@ use super::fixture::{editor_home, grant, Cad, SCOPE};
 /// session ends back on main.
 fn part_moved_on_a_fork(editor: &Session<Cad>) -> (BranchId, CommitId, CommitId) {
     let (bolt, made) = editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
-            scope: None,
-            name: crate::suite::fixture::text("bolt"),
-            x: 1,
-            y: 1,
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(crate::suite::fixture::InsertPart {
+                scope: None,
+                name: crate::suite::fixture::text("bolt"),
+                x: 1,
+                y: 1,
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     let feature = editor.branches().create("feature").unwrap();
     editor.branches().switch(feature).unwrap();
     let (_, moved) = editor
-        .act(Run::fresh(crate::suite::fixture::SetPartX {
-            part: bolt,
-            x: 5,
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(crate::suite::fixture::SetPartX { part: bolt, x: 5 })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     editor.branches().switch(MAIN).unwrap();
     (feature, made.commit().unwrap(), moved.commit().unwrap())

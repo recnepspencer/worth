@@ -9,7 +9,7 @@ fn hidden_destination_backlog_does_not_change_ordinary_action_results() {
         let other = home.session(enroll(&home, "dispatcher")).unwrap();
         let _row = ticket(&session);
         other
-            .act(Run::fresh(SendEffect {
+            .act(SendEffect {
                 ops: worth_query_decl::BoundedVec::new(
                     (1..=hidden)
                         .map(|destination| OpsNotifyOp::SendOpsEffect {
@@ -18,14 +18,10 @@ fn hidden_destination_backlog_does_not_change_ordinary_action_results() {
                         .collect(),
                 )
                 .unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         session
-            .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendBacklog {
-                slot: 500,
-            })))
-            .and_then(Acted::executed)
+            .act(SendEffect::one(OpsNotifyOp::SendBacklog { slot: 500 }))
             .unwrap();
         let answer = "notified";
         assert!(worth_query_ops::OpsHome::new(&home)

@@ -3,7 +3,7 @@
 //! vector are read from the Lean source, taken by sessions of a live home,
 //! and the tree each leaves is compared with the one the model computes.
 
-use worth_query_host::{Acted, BranchId, CommitId, Error, HistoryStep, Home, Run, Session, MAIN};
+use worth_query_host::{BranchId, CommitId, Error, HistoryStep, Home, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{
@@ -100,7 +100,7 @@ impl Tree {
         }
         refusal(match op {
             0 => session
-                .act(Run::fresh(EditCad {
+                .act(EditCad {
                     batch: CadOps {
                         ops: vec![
                             CadOp::UndoGroup { group: b as u64 },
@@ -114,8 +114,8 @@ impl Tree {
                             },
                         ],
                     },
-                }))
-                .and_then(Acted::executed)
+                })
+                .map_err(worth_query_host::Error::from)
                 .map(|_| None),
             1 => history
                 .history()

@@ -5,7 +5,7 @@
 use super::super::fixture::{principal, text, InsertPart};
 use super::{config, entrant, open_on, Cad, Part, EDITOR, SCOPE, VIEWER};
 use super::{definition, items, numbers, statement, vector, POSTURE};
-use super::{Acted, EntityId, EntityRef, Grant, GrantTarget, Home, RamDisk, RamMedia, Rights, Run};
+use super::{EntityId, EntityRef, Grant, GrantTarget, Home, RamDisk, RamMedia, Rights};
 use worth_query_host::SnapshotRead;
 
 /// The `(id, scope)` `delegatedHome` installs holding `name` under.
@@ -48,15 +48,13 @@ fn delegated_home(
     home.govern(|tx| tx.grant(&held)).unwrap();
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let row = editor
-        .act(Run::fresh(InsertPart {
+        .act(InsertPart {
             scope: None,
             name: text("row59"),
             x: 5,
             y: 9,
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     (home, row, [lent.subject(), held.subject()], held)
 }
 

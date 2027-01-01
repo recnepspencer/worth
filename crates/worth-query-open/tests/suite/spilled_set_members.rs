@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, Home, Run, SnapshotRead, MAIN};
+use worth_query_host::{Draft, Error, Home, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::MediaCounterSnapshot;
 
@@ -114,13 +114,11 @@ fn putting_back_a_merged_set_of_long_members_after_reopen_is_no_change() {
     let base = notes(b"m", false);
     let plan_name = BoundedString::new("plan").unwrap();
     let row: EntityRef<Drawing> = session
-        .act(Run::fresh(InsertDrawing {
+        .act(InsertDrawing {
             name: plan_name.clone(),
             notes: base.clone(),
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
 
     // Each branch adds long members, and one adds a short one beside them:
     // eight long members land in an order no digest happens to share.
@@ -132,19 +130,17 @@ fn putting_back_a_merged_set_of_long_members_after_reopen_is_no_change() {
     let fork = session.branches().create("fork").unwrap();
     session.branches().switch(fork).unwrap();
     session
-        .act(Run::fresh(SetNotes {
+        .act(SetNotes {
             row,
             notes: theirs.clone(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     session.branches().switch(MAIN).unwrap();
     session
-        .act(Run::fresh(SetNotes {
+        .act(SetNotes {
             row,
             notes: ours.clone(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let branches = session.branches();
     let digest = (branches.review(worth_query_host::ReviewTarget::Merge(fork)))
@@ -166,24 +162,20 @@ fn putting_back_a_merged_set_of_long_members_after_reopen_is_no_change() {
     assert!(before.is_some());
 
     let (done, set) = moved(&home, || {
-        session
-            .act(Run::fresh(SetNotes {
-                row,
-                notes: merged.clone(),
-            }))
-            .and_then(Acted::executed)
+        session.act(SetNotes {
+            row,
+            notes: merged.clone(),
+        })
     });
     done.unwrap();
     assert_eq!(stamped(), before, "a set put back as merged moves the row");
     assert!(set.write_bytes < ROWS_ALONE, "{set:?}");
     let (done, put) = moved(&home, || {
-        session
-            .act(Run::fresh(SetAll {
-                row,
-                name: plan_name.clone(),
-                notes: merged.clone(),
-            }))
-            .and_then(Acted::executed)
+        session.act(SetAll {
+            row,
+            name: plan_name.clone(),
+            notes: merged.clone(),
+        })
     });
     done.unwrap();
     assert_eq!(stamped(), before, "a row put back as merged moves the row");

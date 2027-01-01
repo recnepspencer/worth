@@ -8,7 +8,7 @@ use worth_query_decl::{
     WorthBinaryValue, WorthEntity, WorthFold, WorthNameRole, WorthNamingScheme, WorthReferenceGate,
     WorthSummary,
 };
-use worth_query_host::{Acted, Draft, Error, Frame, GrantTarget, Run, Session};
+use worth_query_host::{Draft, Error, Frame, GrantTarget, Session};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::CancellationSource;
 use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt, PinnedSnapshotOpsExt};
@@ -100,7 +100,8 @@ pub enum PickOp {
     } = 3,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.pick_out",version=1,life=owner)]
 pub struct PickOut {
     pub supplier: Option<EntityRef<Supplier>>,
     pub component: Option<EntityRef<Component>>,
@@ -193,12 +194,10 @@ worth_program! {
 }
 
 fn edit(s: &Session<Picks>, ops: impl Into<Vec<PickOp>>) -> PickOut {
-    s.act(Run::fresh(Edit {
+    s.act(Edit {
         ops: worth_query_decl::BoundedVec::new(ops.into()).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
 }
 
 /// An order visible to every reader, picking from a supplier in `scope`.

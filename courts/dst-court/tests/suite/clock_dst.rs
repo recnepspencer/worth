@@ -25,7 +25,6 @@ mod ops;
 mod world;
 
 use dst_court::{Matrix, Rng, Trace};
-use worth_query_host::{Acted, Run};
 
 use super::governed_home::SetItemAmount;
 
@@ -131,12 +130,10 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
 fn rewrite_refused(world: &World) -> bool {
     let session = world.home().session(world.writer).expect("a session opens");
     let open = world.open;
-    let written = session
-        .act(Run::fresh(SetItemAmount {
-            item: open,
-            amount: 4,
-        }))
-        .and_then(Acted::executed);
+    let written = session.act(SetItemAmount {
+        item: open,
+        amount: 4,
+    });
     match &written {
         Ok(_) => false,
         Err(err) if err.category() == worth_query_host::ErrorKind::Unauthorized => true,

@@ -17,25 +17,21 @@ fn readers_and_snapshots_outlive_the_last_branch_and_release_its_chunks_on_drop(
     let original = [vec![1; CHUNK], vec![2; CHUNK]].concat();
     let vault = vault_with(&owner, upload(&owner, &original));
     let fork = owner.branches().create("copy").unwrap();
-    attach(&owner, vault, upload(&owner, b"new"), None)
-        .and_then(Acted::executed)
-        .unwrap();
+    attach(&owner, vault, upload(&owner, b"new"), None).unwrap();
     let branch = owner.branches().create("work").unwrap();
     // Keep the two versions only on their named branches. Truncate the
     // automatic redo line by undoing an unrelated new step.
     owner.history().undo(&owner.branch_head().unwrap()).unwrap();
     owner.history().undo(&owner.branch_head().unwrap()).unwrap();
     owner
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![CadOp::InsertVault {
                     scope: None,
                     label: text("v"),
                 }],
             },
-        }))
-        .unwrap()
-        .executed()
+        })
         .unwrap();
     owner.history().undo(&owner.branch_head().unwrap()).unwrap();
     assert_eq!(sweep(&home).objects_removed, 0);

@@ -13,7 +13,7 @@ use worth_query_decl::{
     BigInt, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows, Violation, WorthAction,
     WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Error, GrantTarget, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Error, GrantTarget, Session, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{config, grant, EDITOR, SCOPE};
@@ -205,13 +205,12 @@ fn draw(
     (outline, scrawl): (u32, u32),
 ) -> Result<EntityRef<Sketch>, Error> {
     session
-        .act(Run::fresh(InsertSketch {
+        .act(InsertSketch {
             scope: None,
             outline_depth: outline,
             scrawl_depth: scrawl,
-        }))
-        .and_then(Acted::executed)
-        .map(|(sketch, _)| sketch)
+        })
+        .map_err(worth_query_host::Error::from)
 }
 
 #[test]
@@ -270,14 +269,12 @@ fn a_manifest_of_many_digests_and_a_wide_integer_reopens_cleanly() {
     let release = {
         let session = drawer_on(&disk);
         session
-            .act(Run::fresh(InsertRelease {
+            .act(InsertRelease {
                 scope: None,
                 digests: digests.clone(),
                 total: total.clone(),
-            }))
-            .and_then(Acted::executed)
+            })
             .expect("32768 digests are 32768 items, and limbs are bytes")
-            .0
     };
     let reopened = drawer_on(&disk).pin().unwrap().row(release).unwrap();
     assert_eq!(reopened.digests, digests);

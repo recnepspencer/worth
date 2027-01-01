@@ -19,28 +19,23 @@ fn a_review_can_save_the_holder_collision_exposed_by_choosing_a_split() {
     let branches = s.branches();
     let source = branches.create("incoming").unwrap();
     branches.switch(source).unwrap();
-    let incoming = run(
-        &s,
-        SplitOrdinal {
+    let incoming = s
+        .act_ephemeral(SplitOrdinal {
             parent: parent.id(),
             role: Role::Side as u16,
             left_index: 1,
             left: w,
             right_index: 2,
             right: b,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     branches.switch(MAIN).unwrap();
     split(&s, parent, a, b, false);
-    run(
-        &s,
-        NameParcel {
-            parcel: w,
-            scheme: text("lot.names"),
-            key: text("local"),
-        },
-    )
+    s.act_ephemeral(NameParcel {
+        parcel: w,
+        scheme: text("lot.names"),
+        key: text("local"),
+    })
     .unwrap();
 
     let first = branches
@@ -102,18 +97,16 @@ fn changing_a_split_descendant_reopens_the_parent_choice() {
     let fork = branches.create("alternate").unwrap();
     split(&s, parent, a, b, false);
     branches.switch(fork).unwrap();
-    let (incoming, _, _) = run(
-        &s,
-        SplitInsertPair {
+    let (incoming, _, _) = s
+        .act_ephemeral(SplitInsertPair {
             parent: parent.id(),
             role: Role::End as u16,
             left_area: 7,
             left_index: 8,
             right_area: 13,
             right_index: 9,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     branches.switch(MAIN).unwrap();
     let old = branches
         .review(worth_query_host::ReviewTarget::Merge(fork))

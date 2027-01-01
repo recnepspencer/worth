@@ -13,7 +13,7 @@ use worth_query_decl::{
     lowering::RecordExpiry, worth_program, Ability, BoundedString, BranchAuthorization, EntityRef,
     Principal, RebacPolicy, Rights, ScopeKey, Timestamp, WorthEntity, WorthRecord,
 };
-use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Run, MAIN};
+use worth_query_host::{Draft, Error, Grant, GrantTarget, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::RecordKey;
 
@@ -104,7 +104,7 @@ pub fn seed_three_ceremonies(
     Ok(())
 }
 
-#[worth_query_host::action(name = "auth.seed_scoped_notes", writes(Item, ItemNote))]
+#[worth_query_host::action(ephemeral, name = "auth.seed_scoped_notes", writes(Item, ItemNote))]
 pub fn seed_scoped_notes(
     d: &mut Draft<'_, Auth, SeedScopedNotes>,
     public: ScopeKey,
@@ -139,7 +139,7 @@ pub fn seed_scoped_notes(
     Ok((p_id, s_id))
 }
 
-#[worth_query_host::action(name = "auth.insert_two_items", writes(Item))]
+#[worth_query_host::action(ephemeral, name = "auth.insert_two_items", writes(Item))]
 pub fn insert_two_items(
     d: &mut Draft<'_, Auth, InsertTwoItems>,
     scope: ScopeKey,
@@ -152,7 +152,12 @@ pub fn insert_two_items(
     Ok((Principal::of(a), Principal::of(b)))
 }
 
-#[worth_query_host::action(name = "auth.scan_one_item_note", reads(ItemNote), writes(Item))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "auth.scan_one_item_note",
+    reads(ItemNote),
+    writes(Item)
+)]
 pub fn scan_one_item_note(
     d: &mut Draft<'_, Auth, ScanOneItemNote>,
 ) -> Result<(Vec<(Principal, String)>, bool), Error> {
@@ -165,7 +170,12 @@ pub fn scan_one_item_note(
     Ok((notes, page.next.is_some()))
 }
 
-#[worth_query_host::action(name = "auth.scan_all_item_notes", reads(ItemNote), writes(Item))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "auth.scan_all_item_notes",
+    reads(ItemNote),
+    writes(Item)
+)]
 pub fn scan_all_item_notes(
     d: &mut Draft<'_, Auth, ScanAllItemNotes>,
 ) -> Result<Vec<Principal>, Error> {
@@ -184,7 +194,12 @@ pub fn scan_all_item_notes(
     Ok(out)
 }
 
-#[worth_query_host::action(name = "auth.count_branch_audits", reads(BranchAudit), writes(Item))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "auth.count_branch_audits",
+    reads(BranchAudit),
+    writes(Item)
+)]
 pub fn count_branch_audits(d: &mut Draft<'_, Auth, CountBranchAudits>) -> Result<usize, Error> {
     Ok(d.scan_records::<BranchAudit>(b"", None, 16, None)?
         .items
@@ -232,10 +247,7 @@ fn expiring_record_writes_with_expiry_scans_by_prefix_and_reclaims_in_maintenanc
     let later = now
         .checked_add_whole_micros(Duration::from_secs(300))
         .unwrap();
-    session
-        .act(Run::fresh(SeedCeremonies { soon, later }))
-        .and_then(Acted::executed)
-        .unwrap();
+    session.act(SeedCeremonies { soon, later }).unwrap();
 
     // Advance past `soon`: expired rows vanish on read immediately and
     // Maintenance sweeps them in bounded batches while leaving `later` intact.
@@ -366,13 +378,15 @@ fn prefix_scan_hides_records_keyed_by_unreadable_entities_and_never_leaks_cursor
     );
     let admin_session = home.session(admin).unwrap();
     let (pub_item, sec_item) = admin_session
-        .act(Run::fresh(SeedScopedNotes {
-            public,
-            secret,
-            pub_who,
-            sec_who,
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act_ephemeral(SeedScopedNotes {
+                public,
+                secret,
+                pub_who,
+                sec_who,
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap()
         .0;
 
@@ -381,8 +395,8 @@ fn prefix_scan_hides_records_keyed_by_unreadable_entities_and_never_leaks_cursor
     // the existence of the hidden `sec_item` note via a trailing cursor).
     let reader_session = home.session(reader).unwrap();
     let (seen, next) = reader_session
-        .act(Run::fresh(ScanOneItemNote {}))
-        .and_then(Acted::executed)
+        .observe_publication(|session| session.act_ephemeral(ScanOneItemNote {}))
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap()
         .0;
     assert_eq!(seen, vec![(pub_item, "visible-note".to_owned())]);
@@ -392,11 +406,7 @@ fn prefix_scan_hides_records_keyed_by_unreadable_entities_and_never_leaks_cursor
     );
 
     // Admin sees both records across paginated prefix scan.
-    let all = admin_session
-        .act(Run::fresh(ScanAllItemNotes {}))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+    let all = admin_session.act_ephemeral(ScanAllItemNotes {}).unwrap();
     assert_eq!(all.len(), 2);
     assert!(all.contains(&pub_item) && all.contains(&sec_item));
 }

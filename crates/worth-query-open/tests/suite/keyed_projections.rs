@@ -8,7 +8,7 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, ProducerRefusal,
     RebacPolicy, ScopeKey, WorthEntity, WorthKey, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Draft, Error, GrantTarget, Home, Session, SnapshotRead, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 type Name = BoundedString<24>;
@@ -66,6 +66,7 @@ pub enum Unevaluated {
 pub struct Evaluate;
 
 #[worth_query_host::action(
+    ephemeral,
     name = "model.seed_workspace_and_features",
     writes(Workspace, Definition, Feature, Source)
 )]
@@ -101,6 +102,7 @@ pub fn seed_single_feature(
 }
 
 #[worth_query_host::action(
+    ephemeral,
     name = "model.seed_merge_world",
     writes(Workspace, Parameter, Definition, Feature, Source)
 )]
@@ -243,16 +245,13 @@ fn open(disk: &RamDisk, calls: &Calls) -> Home<Model> {
         .0
 }
 
-fn act<A>(s: &Session<Model>, input: A) -> A::Output
+fn act<A>(s: &Session<Model>, input: A) -> A::Made
 where
     Model: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: worth_query_host::InstalledAction<Model, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    s.act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    s.act(input).unwrap()
 }
 
 fn insert_parameter<A: worth_query_decl::lowering::Writes<Parameter>>(
@@ -305,14 +304,13 @@ fn only_the_named_reader_wakes_on_birth_edit_deletion_and_rebirth() {
     let calls = Calls::default();
     let home = open(&RamDisk::new(), &calls);
     let s = home.session(principal(&home, "editor", OWNER)).unwrap();
-    let (workspace, features) = act(
-        &s,
-        SeedWorkspaceAndFeatures {
+    let (workspace, features) = s
+        .act_ephemeral(SeedWorkspaceAndFeatures {
             ws_scope: None,
             first_key: text("a"),
             second_key: text("b"),
-        },
-    );
+        })
+        .unwrap();
     assert_eq!(values(&s, features), [0, 0]);
     take(&calls);
     let a = act(
@@ -369,14 +367,13 @@ fn a_hidden_name_and_a_missing_name_agree_until_their_owner_enters_scope() {
     grant(&home, ("other", who), OWNER, GrantTarget::Scope(hidden));
     let s = home.session(who).unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
-    let (ws, features) = act(
-        &s,
-        SeedWorkspaceAndFeatures {
+    let (ws, features) = s
+        .act_ephemeral(SeedWorkspaceAndFeatures {
             ws_scope: Some(hidden),
             first_key: text("a"),
             second_key: text("b"),
-        },
-    );
+        })
+        .unwrap();
     assert_eq!(values(&viewer, features), [0, 0]);
     take(&calls);
     let a = act(
@@ -456,12 +453,11 @@ fn merge_and_revert(change: BranchEdit, merged: [u64; 2], reverted: [u64; 2]) {
     } else {
         "half"
     };
-    let (features, left, right, half) = act(
-        &s,
-        SeedMergeWorld {
+    let (features, left, right, half) = s
+        .act_ephemeral(SeedMergeWorld {
             initial: text(initial),
-        },
-    );
+        })
+        .unwrap();
     let branches = s.branches();
     let fork = branches.create("alternate").unwrap();
     branches.switch(fork).unwrap();
@@ -585,9 +581,9 @@ fn a_caught_undeclared_field_read_refuses_even_when_the_name_is_missing() {
             .0;
     let s = home.session(principal(&home, "editor", OWNER)).unwrap();
     let before = s.pin().unwrap().commit();
-    let result = s.act(Run::fresh(SeedSingleFeature {
+    let result = s.act(SeedSingleFeature {
         key: text("missing"),
-    }));
+    });
     assert!(matches!(result, Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"));
     assert_eq!(s.pin().unwrap().commit(), before);
 }

@@ -12,8 +12,8 @@ use worth_query_decl::{
     WorthAction, WorthBinaryValue, WorthEntity, WorthProgram, WorthProjection, WorthQuery,
 };
 use worth_query_host::{
-    Acted, BranchId, Confined, Demanded, Error, Home, PinnedSnapshot, RawBytes, Run, Session,
-    SnapshotRead, MAIN,
+    BranchId, Confined, Demanded, Error, Home, PinnedSnapshot, RawBytes, Session, SnapshotRead,
+    MAIN,
 };
 use worth_query_open::{HomeBuilder, HomeConfig, Media, MemoBudget, RamDisk, RamMedia};
 use worth_query_ops::{MemoRetirement, MemoSweepLimits};
@@ -53,24 +53,27 @@ pub struct Cut {
 impl<P: worth_query_decl::lowering::ProgramScope + Declares<Entity, Plate>>
     worth_query_host::InstalledAction<P> for Cut
 {
-    type Output = Vec<Id>;
+    type Made = worth_query_decl::BoundedVec<Id, 65536>;
     type Refusal = Error;
 
     fn apply(
         d: &mut worth_query_host::Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Vec<Id>, Error> {
-        match input.op {
-            CutOp::Insert { size } => Ok(vec![d.insert(Plate { size })?]),
-            CutOp::InsertRange { count } => {
-                (0..count).map(|size| d.insert(Plate { size })).collect()
+    ) -> Result<Self::Made, Error> {
+        let rows = (|| -> Result<Vec<Id>, Error> {
+            match input.op {
+                CutOp::Insert { size } => Ok(vec![d.insert(Plate { size })?]),
+                CutOp::InsertRange { count } => {
+                    (0..count).map(|size| d.insert(Plate { size })).collect()
+                }
+                CutOp::SetSize { plate, size } => {
+                    d.set(plate, Plate::SIZE, size)?;
+                    Ok(Vec::new())
+                }
             }
-            CutOp::SetSize { plate, size } => {
-                d.set(plate, Plate::SIZE, size)?;
-                Ok(Vec::new())
-            }
-        }
+        })()?;
+        Ok(worth_query_decl::BoundedVec::new(rows)?)
     }
 }
 
@@ -324,11 +327,9 @@ where
         + Declares<Entity, Plate>,
 {
     session.branches().switch(branch).unwrap();
-    let done = session
-        .act(Run::fresh(Cut { op }))
-        .and_then(Acted::executed);
+    let done = session.act(Cut { op });
     session.branches().switch(MAIN).unwrap();
-    done.unwrap().0
+    done.unwrap().into_iter().collect()
 }
 
 fn plates<P>(session: &Session<P>, count: i64) -> Vec<Id>

@@ -35,7 +35,7 @@ pub struct Payments;
 pub fn record_payment(
     d: &mut Draft<'_, Till, RecordPayment>,
     delivery: worth_jobs::WebhookDelivery,
-) -> Result<worth_jobs::WebhookAdmitOutput, Error> {
+) -> Result<worth_jobs::InboxKey, worth_jobs::Error> {
     worth_jobs::admit_direct::<Billing>(d, delivery)
 }
 
@@ -47,7 +47,7 @@ pub fn record_payment(
 pub fn stage_record_payment(
     d: &mut Draft<'_, Till, StageRecordPayment>,
     delivery: worth_jobs::WebhookDelivery,
-) -> Result<worth_jobs::WebhookAdmitOutput, Error> {
+) -> Result<worth_jobs::InboxKey, worth_jobs::Error> {
     worth_jobs::admit_staged::<Ledger>(d, delivery)
 }
 

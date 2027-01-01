@@ -1,9 +1,9 @@
 //! A split carried without its source history retires on the receiving clock.
 use super::super::{
     identity::vector, open, open_with_hook, run, setup, split, DeleteParcels, LotsHook, Role,
-    SetArea, SplitOrdinal, SplitWithIntervene,
+    SetArea, SplitOrdinal, SplitSides, SplitWithIntervene,
 };
-use worth_query_host::{Acted, NameSelection, ResolvedName, Run, SnapshotRead, MAIN};
+use worth_query_host::{NameSelection, ResolvedName, SnapshotRead, MAIN};
 use worth_query_open::RamDisk;
 use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
@@ -70,22 +70,17 @@ fn adopted_split_retires_at_the_single_parent_commit() {
     let (s, parent, [root, a, b]) = setup(&home);
     let gesture = s.begin_gesture().unwrap();
     gesture
-        .act(Run::fresh(SetArea {
+        .act(SetArea {
             parcel: root,
             area: 21,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     gesture
-        .act(Run::fresh(SplitOrdinal {
+        .act(SplitSides {
             parent: parent.id(),
-            role: Role::Side as u16,
-            left_index: 1,
             left: a,
-            right_index: 2,
             right: b,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     gesture.adopt(None).unwrap();
     assert_eq!(s.commit_log(None, 10).unwrap().records().len(), 2);
@@ -124,18 +119,16 @@ fn picked_revert_matches_the_landed_split_but_not_an_independent_split() {
 
     // The same holders but a different successor must still conflict.
     branches.switch(independent).unwrap();
-    let other = run(
-        &s,
-        SplitOrdinal {
+    let other = s
+        .act_ephemeral(SplitOrdinal {
             parent: parent.id(),
             role: Role::Side as u16,
             left_index: 1,
             left: a,
             right_index: 2,
             right: b,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     assert_ne!(other[1], children[1]);
     let head = s.pin().unwrap().commit();
     assert!(matches!(branches.cherry_pick(inverse),
@@ -165,18 +158,17 @@ fn a_keyed_split_retries_when_an_unrelated_commit_moves_the_retirement_clock() {
     let home = open_with_hook(&RamDisk::new(), hook.clone());
     let (s, parent, [_, a, b]) = setup(&home);
     hook.insert_once(home.clone(), s.principal(), 50);
-    let key = worth_query_host::RunKey::unbounded([7; 32]).with_request([9; 32]);
-    s.act(
-        Run::fresh(SplitWithIntervene {
+    let key = worth_query_host::IdempotencyKey::unbounded([7; 32]);
+    s.act_keyed(
+        key,
+        SplitWithIntervene {
             parent: parent.id(),
             left_index: 1,
             left: a,
             right_index: 2,
             right: b,
-        })
-        .with_request_key(key),
+        },
     )
-    .and_then(Acted::executed)
     .unwrap();
     assert_eq!(hook.attempts(), 2);
     run(

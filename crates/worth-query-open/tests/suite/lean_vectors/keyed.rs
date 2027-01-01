@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use worth_query_decl::{EntityId, Timestamp};
-use worth_query_host::{Acted, Error, PreparedPreview, Run, RunKey, Session};
+use worth_query_host::{Error, IdempotencyKey, PreparedPreview, Session};
 
 use super::{definition, items, numbers, vector};
 use crate::suite::effects_and_schedules::{
@@ -58,7 +58,7 @@ impl Seen {
 }
 
 /// One door a keyed `Notify` run sending `n` effects passes.
-type Door = fn(&Session<Ops>, Option<RunKey>, EntityId, u64) -> Result<Acted<OpsOut>, Error>;
+type Door = fn(&Session<Ops>, Option<IdempotencyKey>, EntityId, u64) -> Result<OpsOut, Error>;
 
 fn send_n(n: u64) -> SendEffect {
     SendEffect {
@@ -73,32 +73,28 @@ fn send_n(n: u64) -> SendEffect {
 
 fn acted(
     session: &Session<Ops>,
-    run: Option<worth_query_host::RunKey>,
+    run: Option<worth_query_host::IdempotencyKey>,
     _subject: EntityId,
     n: u64,
-) -> Result<Acted<OpsOut>, Error> {
-    let request = Run::fresh(send_n(n));
-    session.act(match run {
-        Some(key) => request.with_request_key(key),
-        None => request,
-    })
+) -> Result<OpsOut, Error> {
+    let request = send_n(n);
+    session
+        .act_keyed(run.unwrap(), request)
+        .map_err(Error::from)
 }
 
 /// The same run settled as a preview, then published.
 fn staged(
     session: &Session<Ops>,
-    run: Option<worth_query_host::RunKey>,
+    run: Option<worth_query_host::IdempotencyKey>,
     _subject: EntityId,
     n: u64,
-) -> Result<Acted<OpsOut>, Error> {
-    let request = Run::fresh(send_n(n));
-    let prepared = session.prepare_preview(
-        match run {
-            Some(key) => request.with_request_key(key),
-            None => request,
-        },
-        |_, _| Ok(()),
-    )?;
+) -> Result<OpsOut, Error> {
+    let request = send_n(n);
+    let prepared =
+        session.prepare_preview(&session.plan(request)?.keyed(run.unwrap()), None, |_, _| {
+            Ok(())
+        })?;
     match prepared {
         PreparedPreview::Settled((), staged) => session.publish_preview(staged),
         PreparedPreview::Answered(acted) => Ok(acted),
@@ -117,6 +113,7 @@ fn replay_keyed(name: &str, door: Door) -> Vec<Seen> {
     let subject = ticket(&oncall).id();
     let (mut sessions, mut sent) = (BTreeMap::<u64, Session<Ops>>::new(), Vec::<u64>::new());
     let mut seen = Vec::new();
+    let mut landed = BTreeMap::new();
     for op in items(definition(KEYED, name)) {
         let n = numbers(op);
         if op.starts_with(".retire") {
@@ -135,29 +132,42 @@ fn replay_keyed(name: &str, door: Door) -> Vec<Seen> {
         );
         let (p, key, rest) = if op.contains(".windowed") {
             let issued = Timestamp::from_unix_micros(n[1] as i64);
-            (n[0], RunKey::windowed(issued, [n[2] as u8; 32]), &n[3..])
+            (
+                n[0],
+                IdempotencyKey::windowed(issued, [n[2] as u8; 32]),
+                &n[3..],
+            )
         } else {
-            (n[0], RunKey::unbounded([n[1] as u8; 32]), &n[2..])
+            (n[0], IdempotencyKey::unbounded([n[1] as u8; 32]), &n[2..])
         };
         let session = sessions.entry(p).or_insert_with(|| {
             home.session(enroll(&home, &format!("principal {p}")))
                 .unwrap()
         });
         let effects = rest[1];
-        let request = [rest[0] as u8; 32];
-        let outcome = door(session, Some(key.with_request(request)), subject, effects);
-        if let Ok(Acted::Executed(_, receipt)) = &outcome {
-            sent.extend(receipt.effects());
-        }
-        let index = |id: u64| sent.iter().position(|&x| x == id).expect("a sent effect");
+        let address = (p, n[1], n[2], rest[0]);
+        let outcome = session.observe_publication(|s| door(s, Some(key), subject, effects));
         seen.push(match outcome {
-            Ok(Acted::Executed(_, receipt)) => {
-                Seen::Executed(receipt.effects().iter().map(|&id| index(id)).collect())
+            Ok((made, Some(receipt))) => {
+                let ids: Vec<_> = (sent.len()..sent.len() + receipt.effects().len()).collect();
+                for (k, id) in receipt.effects().iter().enumerate() {
+                    assert_eq!(*id, (receipt.lsn() << 16) | k as u64);
+                }
+                sent.extend(receipt.effects());
+                landed.insert(address, (made, ids.clone()));
+                Seen::Executed(ids)
             }
-            Ok(Acted::Replayed { effects, .. }) => {
-                Seen::Replayed(effects.iter().map(|effect| index(effect.id())).collect())
+            Ok((made, None)) => {
+                let (expected, ids) = &landed[&address];
+                assert_eq!(&made, expected);
+                for index in ids {
+                    assert!(worth_query_ops::OpsHome::new(&home)
+                        .effect(sent[*index])
+                        .is_ok());
+                }
+                Seen::Replayed(ids.clone())
             }
-            Ok(Acted::Conflict) => Seen::Conflict,
+            Err(ref e) if e.code() == "HOST_IDEMPOTENCY_CONFLICT" => Seen::Conflict,
             Err(ref e) if e.code() == "HOST_IDEMPOTENCY_UNKNOWN" => Seen::Unknown,
             other => panic!("an outcome the model has no name for: {other:?}"),
         });

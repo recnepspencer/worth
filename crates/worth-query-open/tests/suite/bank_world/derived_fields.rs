@@ -6,19 +6,21 @@
 
 use worth_query_decl::lowering::WorthAction;
 use worth_query_decl::{Ability, Decimal, EntityRef, Rights};
-use worth_query_host::{
-    DerivedReport, Draft, Error, Grant, GrantTarget, Run, Session, SnapshotRead,
-};
-use worth_query_ops::OpsCommittedExt;
+use worth_query_host::{DerivedReport, Draft, Error, Grant, GrantTarget, Session, SnapshotRead};
+
 use worth_query_ops::OpsReadExt;
 
 use super::super::fixture::text;
 use super::program::{
-    account, act, act_teller, decimal, home, member, open_account, open_hub, Account, Bank, BankOp,
+    account, act_teller, decimal, home, member, open_account, open_hub, Account, Bank, BankOp,
     ClearingHub, Customer, Relabel, RelabelOp, SubAccount, Teller, NORTH, SOUTH, TELLER,
 };
 
-#[worth_query_host::action(name = "bank.check_derived_draft_reads", writes(Account, SubAccount))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "bank.check_derived_draft_reads",
+    writes(Account, SubAccount)
+)]
 pub fn check_derived_draft_reads(
     w: &mut Draft<'_, Bank, CheckDerivedDraftReads>,
     customer: EntityRef<Customer>,
@@ -50,10 +52,8 @@ where
         + WorthAction<Basis = worth_query_decl::lowering::Latest>,
     Bank: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
 {
-    let (_, committed) = session
-        .act(Run::fresh(action))
-        .and_then(|a| a.executed())
-        .unwrap();
+    let (_, committed) = session.observe_publication(|s| s.act(action)).unwrap();
+    let committed = committed.unwrap();
     committed.derived()
 }
 
@@ -124,14 +124,11 @@ fn an_attempt_reads_derived_fields_as_its_writes_leave_them() {
     let teller = member(&home, "teller", TELLER);
     let hub = open_hub(&teller);
     let ada = open_account(&teller, NORTH, hub, "ada");
-    let read = act(
-        &teller,
-        CheckDerivedDraftReads {
-            customer: ada.customer,
-            hub,
-            ada_account: ada.account,
-        },
-    );
+    let read = teller.act_ephemeral(CheckDerivedDraftReads {
+        customer: ada.customer,
+        hub,
+        ada_account: ada.account,
+    });
     assert_eq!(read.unwrap(), (400, Some(750), decimal("70.00"), 900));
 }
 

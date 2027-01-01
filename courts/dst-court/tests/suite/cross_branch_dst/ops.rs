@@ -7,7 +7,7 @@
 use std::fmt::{self, Display};
 
 use dst_court::Rng;
-use worth_query_host::{Acted, BranchId, Error, Run};
+use worth_query_host::{BranchId, Error};
 
 use super::super::governed_home::{DeleteItem, InsertItem, LinkItems, SetItemAmount, OPEN, SCOPES};
 use super::world::{Veil, World};
@@ -133,14 +133,14 @@ pub fn write(world: &mut World, op: Op) -> Option<&'static str> {
                 false => (world.admin, scope as u8, SCOPES[scope]),
             };
             let session = world.on(who, branch(world, at));
-            let inserted = session
-                .act(Run::fresh(InsertItem {
-                    scope: scope_code,
-                    amount,
-                    cost: 0,
-                }))
-                .and_then(Acted::executed);
-            inserted.map(|(item, _)| world.items.push((item, scope)))
+            let inserted = session.act(InsertItem {
+                scope: scope_code,
+                amount,
+                cost: 0,
+            });
+            inserted
+                .map_err(worth_query_host::Error::from)
+                .map(|item| world.items.push((item, scope)))
         }
         _ if world.items.is_empty() => Ok(()),
         Op::Edit {
@@ -153,8 +153,8 @@ pub fn write(world: &mut World, op: Op) -> Option<&'static str> {
             let session = world.on(who, branch(world, at));
             let id = item(index);
             session
-                .act(Run::fresh(SetItemAmount { item: id, amount }))
-                .and_then(Acted::executed)
+                .act(SetItemAmount { item: id, amount })
+                .map_err(worth_query_host::Error::from)
                 .map(drop)
         }
         Op::Delete {
@@ -164,8 +164,8 @@ pub fn write(world: &mut World, op: Op) -> Option<&'static str> {
             let session = world.on(world.admin, branch(world, at));
             let id = item(index);
             session
-                .act(Run::fresh(DeleteItem { item: id }))
-                .and_then(Acted::executed)
+                .act(DeleteItem { item: id })
+                .map_err(worth_query_host::Error::from)
                 .map(drop)
         }
         Op::Link {
@@ -177,8 +177,8 @@ pub fn write(world: &mut World, op: Op) -> Option<&'static str> {
             let session = world.on(world.admin, branch(world, at));
             let (from, to) = (item(from), item(to));
             session
-                .act(Run::fresh(LinkItems { from, to, unlink }))
-                .and_then(Acted::executed)
+                .act(LinkItems { from, to, unlink })
+                .map_err(worth_query_host::Error::from)
                 .map(drop)
         }
         Op::Fork {
