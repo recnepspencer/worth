@@ -22,6 +22,11 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             ))
         }
     };
+    let codec = if attrs.has("name") {
+        crate::binary::row_codec(&input, attrs.name("acme.projection")?, attrs.version()?)?
+    } else {
+        TokenStream::new()
+    };
     attrs.finish("of = Entity")?;
     let ident = &input.ident;
     let mut keys = Vec::new();
@@ -43,7 +48,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         });
     }
     Ok(quote! {
-        #(#keys)*
+        #codec #(#keys)*
         impl ::worth_query_decl::lowering::RowSelection for #ident {
             type Of = #of;
             const FIELDS: &'static [usize] = &[#(#positions),*];

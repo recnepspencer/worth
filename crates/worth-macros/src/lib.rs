@@ -87,7 +87,6 @@ mod view;
 
 use proc_macro::TokenStream;
 use quote::quote;
-use syn::{parse_macro_input, DeriveInput};
 
 use entry::{declared_assoc, declared_of, declared_with, emit, plain};
 
@@ -338,20 +337,6 @@ pub fn worth_reduction(input: TokenStream) -> TokenStream {
     )
 }
 
-#[proc_macro_derive(WorthApprovalCase, attributes(worth))]
-pub fn worth_approval_case(input: TokenStream) -> TokenStream {
-    let input = parse_macro_input!(input as DeriveInput);
-    let ident = input.ident.clone();
-    emit(producer::approval(input).map(|tokens| {
-        quote! {
-            #tokens
-            impl ::worth_query_decl::__macro::CaseBinding for #ident {
-                type Binding = ::worth_query_decl::__macro::ManualBound;
-            }
-        }
-    }))
-}
-
 #[proc_macro]
 pub fn worth_part(input: TokenStream) -> TokenStream {
     emit(program::expand(input, program::Kind::Part))
@@ -395,11 +380,6 @@ pub fn host_producer(attr: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn host_question(attr: TokenStream, item: TokenStream) -> TokenStream {
     emit(host_attrs::recipe(attr, item))
-}
-
-#[proc_macro_attribute]
-pub fn host_approval_case(attr: TokenStream, item: TokenStream) -> TokenStream {
-    emit(host_attrs::approval_case(attr, item))
 }
 
 #[proc_macro_attribute]
@@ -461,6 +441,7 @@ pub fn worth_output(input: TokenStream) -> TokenStream {
             .collect::<syn::Result<Vec<_>>>()?;
         Ok(quote::quote! {
             impl ::worth_http::WireOutput for #ident {
+                const ENCODE:fn(&Self)->::core::result::Result<::worth_http::OutputJson,::worth_http::Error>=::worth_http::serialize_output;
                 const FIELDS:&'static [::worth_http::OutputField]=&[#(#declarations),*];
             }
         })

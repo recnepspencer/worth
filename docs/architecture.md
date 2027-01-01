@@ -672,13 +672,13 @@ metadata, and caches that can be dropped (memos and live controllers).
 
 ```rust
 session.act_keyed(key, Edit { .. })?
-let plan = session.plan_reviewed(shown.head(), key, ApplyBatch { .. })?;
+let plan = session.plan((shown.head(), key, ApplyBatch { .. }))?;
 session.execute(&plan, Some(proof))?
 ```
 
 - **Action basis.** The derive sets `WorthAction::Basis` to `Latest` by
   default. Declaring `basis = reviewed` sets it to `Reviewed`. These sealed
-  types select `plan` or `plan_reviewed` at compile time. Both
+  types select the accepted plan input at compile time. Both
   enter the same `Session::act` admission and publication path.
 - **Installed actions only.** `A: WorthAction + InstalledAction<P>`, declared
   with `#[worth_query_host::action(...)]` and listed in the program (`P: Declares<Action, A>`).
@@ -739,7 +739,7 @@ session.execute(&plan, Some(proof))?
   retry returns the original `Made` identities. Reusing the key with any of those
   changed is a conflict. Every keyed attempt requires both `Enter` and
   `Commit` on the branch before the host checks the key.
-  `Session::prepare_preview` takes the same `Plan`. It decides the key before
+  `Session::with` takes the same `Plan`. It decides the key before
   drafting, seals the receipt into the previewed commit and holds the key
   until `publish` lands that one settlement or the preview is dropped.
 - **Effects on speculative branches.** An action declared with

@@ -41,6 +41,7 @@ impl<'a> ActionRun<'a> {
         core.require_open()?;
         if let Some(rule) = decl.approval_rule()
             && approved.is_none()
+            && matches!(mode, Repeat::Fresh)
         {
             return Err(worth_authz::Error::QuorumUnmet {
                 branch,
@@ -215,6 +216,11 @@ impl<'a> ActionRun<'a> {
     }
     /// Seal approvals against the committed subject before any caller writes.
     pub(super) fn seal(&self, core: &Arc<Core>, tx: &mut Tx, view: &ReadView) -> Result<(), Error> {
+        // A receipt-only plan never authorizes a new attempt, even if the
+        // key retired or a transport changed its context since the probe.
+        if self.decl.approval_rule().is_some() && self.approved.is_none() {
+            return Err(worth_relational::Error::StalePlan.into());
+        }
         if let Some(proposal) = self.approved {
             let refreshed;
             let proposal = if let Some(case) = core.rel.reviewed_case(proposal)? {

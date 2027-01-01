@@ -232,16 +232,17 @@ fn a_preview_job_combines_a_nested_fold_with_the_drafted_reduction() -> Result<(
         answered(s.pin()?.with_job(|job| job.ask::<Shipment>(&query))?),
         0
     );
-    let quoted = s.preview(
-        Post {
+    let quoted = s
+        .with(Post {
             movement_warehouse: Some(owner),
-        },
-        |_, seen| {
-            worth_query_ops::ManagedComputeJob::on_preview(seen, |job| {
-                Ok(answered(job.ask::<Shipment>(&query)?))
+        })
+        .and_then(|staged| {
+            staged.into_inspected(|_, seen| {
+                worth_query_ops::ManagedComputeJob::on_preview(seen, |job| {
+                    Ok(answered(job.ask::<Shipment>(&query)?))
+                })
             })
-        },
-    )?;
+        })?;
     assert_eq!(quoted, 6);
     assert_eq!(
         answered(s.pin()?.with_job(|job| job.ask::<Shipment>(&query))?),

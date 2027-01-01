@@ -326,13 +326,12 @@ impl Site {
             matches!(refused, ref e if e.code() == "HOST_RELEASE_UNAVAILABLE"),
             "{refused:?}"
         );
-        let previewed = session.preview(
-            SetBeamBay {
+        let previewed = session
+            .with(SetBeamBay {
                 beam: self.beam,
                 bay: 2,
-            },
-            |(), _| Ok(()),
-        );
+            })
+            .and_then(|staged| staged.into_inspected(|(), _| Ok(())));
         format!(
             "{refused:?} {refused} {:?} {previewed:?} {}",
             refused.kind(),

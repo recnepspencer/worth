@@ -43,7 +43,7 @@ mod whole_rows;
 pub use access::{IndexListing, ListedOrder, QueryAccess, QueryBound, QuerySource, ValueRange};
 pub use assembled::{Direction, ProgramDecl};
 pub use declaration::{
-    BothBound, CaseBinding, CaseBound, HostBound, ManualBound, ProgramEntry, WorthDeclaration,
+    BothBound, HostBound, ManualBound, ProgramEntry, ReadBound, ReviewBound, WorthDeclaration,
 };
 pub use face::{Behind, FaceOf};
 pub use kind::{

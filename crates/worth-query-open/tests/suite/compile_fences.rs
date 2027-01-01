@@ -63,7 +63,7 @@ const CHECK_ONLY_UI_FILES: [&str; 181] = [
     "refusal_of_another_producer.rs",
     "fold_wrong_audience.rs",
     "approval_declarations.rs",
-    "approval_case_output.rs",
+    "review_output.rs",
     "approval_evidence.rs",
     "leaf_field_of_another_row.rs",
     "reduced_over_another_group.rs",
@@ -297,10 +297,7 @@ fn part_actions_accept_only_their_declared_basis() {
         let session = app.part::<Model>();
         session.act(Edit {})?;
         let shown = session.durable_shown()?;
-        session.execute(
-            &session.plan_reviewed(shown.head(), key, Apply {}).unwrap(),
-            None,
-        )?;
+        session.execute(&session.plan((shown.head(), key, Apply {})).unwrap(), None)?;
         Ok(())
     }
     let _ = edit;

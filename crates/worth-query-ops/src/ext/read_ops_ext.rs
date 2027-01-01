@@ -323,8 +323,7 @@ macro_rules! impl_ops_read {
                 where
                     P: Declares<PairProducer, W>,
                 {
-                    let (rows, gaps) = self.runtime_pairs(query)?;
-                    Ok(SettledPage { rows, gaps })
+                    self.runtime_pairs(query)
                 }
 
                 fn settled<I: WorthIndex<On: WorthSettledRow>>(
@@ -335,8 +334,7 @@ macro_rules! impl_ops_read {
                     P: Declares<Index, I>,
                 {
                     let raw = I::lower_probe(probe.into())?;
-                    let (rows, gaps) = self.runtime_settled::<I>(&raw)?;
-                    Ok(SettledPage { rows, gaps })
+                    self.runtime_settled::<I>(&raw)
                 }
 
                 fn diff_from(&self, earlier: &ReadHead<P>) -> Result<Vec<RowChange>, Error> {

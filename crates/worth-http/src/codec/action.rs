@@ -45,14 +45,27 @@ impl OutputField {
 
 /// The declared JSON output of an installed action. Derive WorthOutput on records.
 // v2-guard: law-trait
-pub trait WireOutput: serde::Serialize {
+pub trait WireOutput: Sized {
+    const ENCODE: fn(&Self) -> Result<Json, Error>;
     const FIELDS: &'static [OutputField] = &[];
     const SCALAR: Option<FieldDecl> = None;
 }
-impl WireOutput for () {}
+#[doc(hidden)]
+pub fn serialize_output<O: serde::Serialize>(output: &O) -> Result<Json, Error> {
+    serde_json::to_value(output).map_err(|_| Error::Encoding)
+}
+impl WireOutput for () {
+    const ENCODE: fn(&Self) -> Result<Json, Error> = serialize_output;
+}
+impl<E: worth_query_decl::lowering::WorthEntity> WireOutput for worth_query_decl::EntityRef<E> {
+    const ENCODE: fn(&Self) -> Result<Json, Error> =
+        |row| Ok(Json::String(crate::entity_id::id(row.id())));
+    const SCALAR: Option<FieldDecl> = Some(FieldDecl::of::<Self>("result"));
+}
 macro_rules! scalar_outputs {
     ($($ty:ty),*) => {$(
         impl WireOutput for $ty {
+            const ENCODE:fn(&Self)->Result<Json,Error>=serialize_output;
             const SCALAR: Option<FieldDecl> = Some(FieldDecl::of::<$ty>("result"));
         }
     )*}
@@ -71,6 +84,8 @@ pub(crate) struct ActionShape {
     pub(crate) reviewed: bool,
     pub(crate) fresh: bool,
     pub(crate) quorum: bool,
+    pub(crate) review: Fields,
+    pub(crate) review_nullable: Vec<&'static str>,
 }
 
 impl ActionShape {
@@ -97,14 +112,27 @@ impl ActionShape {
             scalar: O::SCALAR.as_ref().and_then(Scalar::of_field),
             reviewed: A::ACTION.is_reviewed(),
             fresh: A::ACTION.fresh_auth_policy().is_some(),
-            quorum: A::ACTION.approval_rule().is_some(),
+            quorum: A::ACTION.reviewing().is_some(),
+            review: A::ACTION
+                .review_fields()
+                .iter()
+                .filter(|f| disclosed(f))
+                .map(|f| Ok((f.wire_name(), Scalar::of_field(f).ok_or(Error::Encoding)?)))
+                .collect::<Result<_, Error>>()?,
+            review_nullable: A::ACTION
+                .review_fields()
+                .iter()
+                .filter(|f| disclosed(f))
+                .filter(|f| f.shape().is_optional())
+                .map(FieldDecl::wire_name)
+                .collect(),
         })
     }
 
     /// Validate the serialized result before the write can publish. Move each
     /// value once so a wire rename cannot overwrite another Rust field.
     pub(crate) fn encode<O: WireOutput>(&self, output: &O) -> Result<Json, Error> {
-        let value = serde_json::to_value(output).map_err(|_| Error::Encoding)?;
+        let value = (O::ENCODE)(output)?;
         if let Some(scalar) = self.scalar {
             return valid(scalar, &value, false)
                 .then_some(value)
@@ -150,7 +178,7 @@ fn valid(scalar: Scalar, field: &Json, nullable: bool) -> bool {
 
 /// Decode a JSON request body directly into a declared `WorthAction` using
 /// `A::FIELDS` and `A::from_slots`, strictly rejecting unknown keys.
-pub(crate) fn decode_action<A: WorthAction + WorthRow>(json: &Json) -> Result<A, Error> {
+pub(crate) fn decode_action<A: WorthRow>(json: &Json) -> Result<A, Error> {
     let fields = A::FIELDS;
     let object = match json {
         Json::Object(map) => Some(map),
@@ -214,4 +242,26 @@ pub(crate) fn decode_field_value(kind: ValueKind, value: &Json) -> Result<Value,
         | ValueKind::Stamp
         | ValueKind::Secret => Err(Error::Invalid),
     }
+}
+
+pub(super) fn disclosed(field: &FieldDecl) -> bool {
+    field.shape().policy() == worth_query_decl::lowering::FieldPolicy::Open
+}
+
+pub(crate) fn encode_row<R: WorthRow>(row: R) -> Result<Json, Error> {
+    let slots = row.into_slots().map_err(|_| Error::Encoding)?;
+    let mut result = serde_json::Map::new();
+    for (field, slot) in R::FIELDS.iter().zip(slots).filter(|(f, _)| disclosed(f)) {
+        let value = match slot {
+            Some(value) => Scalar::of_field(field)
+                .ok_or(Error::Encoding)?
+                .encode(&value)?,
+            None if field.shape().is_optional() => Json::Null,
+            None => return Err(Error::Encoding),
+        };
+        if result.insert(field.wire_name().to_owned(), value).is_some() {
+            return Err(Error::Encoding);
+        }
+    }
+    Ok(Json::Object(result))
 }

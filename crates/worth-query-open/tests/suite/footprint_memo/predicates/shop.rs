@@ -2,7 +2,7 @@
 use std::sync::{Arc, OnceLock};
 use worth_query_ops::OpsQueryPageExt;
 
-use worth_query_decl::{Answer, WorthBinaryValue};
+use worth_query_decl::{Reply, WorthBinaryValue};
 use worth_query_host::{Cursor, RawBytes};
 use worth_query_open::HomeConfig;
 use worth_query_ops::Diagnostics;
@@ -237,8 +237,8 @@ fn appraise(
         Appraising::Sum(of, _) => sum(of),
         Appraising::Under(below) => {
             let below = match r.ask::<Appraise>(&unpacked(below))? {
-                Answer::Answered(below) => below + 1,
-                Answer::Declined(_) => 0,
+                Reply::Answered(below) => below + 1,
+                Reply::Declined(_) => 0,
             };
             hold.pause();
             Ok(below)

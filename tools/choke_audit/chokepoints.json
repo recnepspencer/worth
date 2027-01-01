@@ -1023,11 +1023,11 @@
         },
         {
           "file": "crates/worth-query-host/src/live/display.rs",
-          "fn": "LiveDisplay::withdrawn"
+          "fn": "DisplayFrames::withdrawn"
         },
         {
           "file": "crates/worth-query-host/src/live/page.rs",
-          "fn": "Live::drive"
+          "fn": "LivePage::drive"
         },
         {
           "file": "crates/worth-query-host/src/seams/mod.rs",
@@ -1439,10 +1439,10 @@
       "allow": [
         {
           "file": "crates/worth-home/src/live.rs",
-          "fn": "Home::notify_live"
+          "fn": "Fanout::judge"
         }
       ],
-      "why": "narrows a commit's changes by a subscription's footprint outside `Home::notify_live`; a footprint narrows only the program rows that reach the release fence there, so system rows still move postures and every posture move still wakes"
+      "why": "narrows a commit's changes by a subscription's footprint outside `Fanout::judge`; a footprint narrows only the program rows that reach the release fence there, so system rows still move postures and every posture move still wakes"
     },
     {
       "id": "home-release-judge",

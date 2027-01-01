@@ -421,16 +421,13 @@ fn assembly_refuses_quorum_or_fresh_auth_subaction_and_invalid_written_by_writer
         pub struct Item {
             pub v: u64,
         }
-        #[derive(worth_query_decl::WorthApprovalCase)]
-        #[worth(name = "bq.case", subject = Item, reads(Item::V), output = Item)]
-        pub struct ItemCase;
         const ONE: QuorumExpr = QuorumExpr::AtLeast {
             count: NonZeroU8::MIN,
             ability: Ability::Approve,
             distinct_from_authors: true,
         };
         #[derive(WorthAction)]
-        #[worth(name = "bq.quorum", subject = item, writes(Item), quorum = ONE, approves = ItemCase)]
+        #[worth(name = "bq.quorum", subject = item, writes(Item), branch_quorum = ONE)]
         pub struct QuorumSub {
             pub item: EntityRef<Item>,
         }

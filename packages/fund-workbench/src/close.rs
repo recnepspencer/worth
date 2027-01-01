@@ -1,7 +1,6 @@
 //! The signatory confirms a specific run on a reviewed head. Two other
 //! officers approve the latest close case. The transaction relies on both
 //! durable answers and the quote through publication.
-use crate::settlement::risk_stop;
 use crate::{Book, DealerQuote, FundProgram, Hedge, RiskLimitCheck, RiskRefusal, Scenario, VarRun};
 use std::num::NonZeroU8;
 use worth_query_decl::*;
@@ -87,7 +86,7 @@ pub struct SignoffBasis {
     pub expires_at: Timestamp,
 }
 
-#[worth_query_host::read(name = "fund.period_fx")]
+#[worth_query_host::read(program = FundProgram, name = "fund.period_fx")]
 pub fn period_fx(r: &Reads, period: EntityRef<AccountingPeriod>) -> worth_query_host::Answer<i64> {
     r.at(period).quote()?.fx_micros()
 }
@@ -98,18 +97,12 @@ pub fn signoff_question(
     period: &EntityRef<AccountingPeriod>,
 ) -> Result<SignoffBasis, Demanded<RiskRefusal>> {
     let p = r.at(*period);
-    let quote = p.quote().map_err(risk_stop)?;
-    let fx = quote.fx_micros().map_err(risk_stop)?;
+    let quote = p.quote()?;
+    let fx = quote.fx_micros()?;
     if fx <= 0 {
         return Err(Refused(RiskRefusal::Invalid));
     }
-    let book = p
-        .run()
-        .map_err(risk_stop)?
-        .scenario()
-        .map_err(risk_stop)?
-        .book()
-        .map_err(risk_stop)?;
+    let book = p.run()?.scenario()?.book()?;
     let Some(Verdict::Proved(crate::WithinLimits(net_cents))) =
         r.output::<RiskLimitCheck>(book.reference())?
     else {
@@ -117,9 +110,9 @@ pub fn signoff_question(
     };
     Ok(SignoffBasis {
         net_cents,
-        limit_cents: book.limit_cents().map_err(risk_stop)?,
+        limit_cents: book.limit_cents()?,
         fx_micros: fx,
-        expires_at: quote.expires_at().map_err(risk_stop)?,
+        expires_at: quote.expires_at()?,
     })
 }
 
@@ -188,7 +181,7 @@ pub fn record_risk_signoff(
 }
 
 #[derive(WorthEntity)]
-#[worth(name = "fund.close_case")]
+#[worth(binary, name = "fund.close_case")]
 pub struct CloseCase {
     pub state: PeriodState,
     #[worth(weak_ref = "immutable approval evidence names the supplied answer")]
@@ -197,15 +190,11 @@ pub struct CloseCase {
     #[worth(valid_until)]
     pub expiry: Timestamp,
 }
-#[worth_query_host::approval_case(
-    name = "fund.close_case_of",
-    reads(AccountingPeriod::{RUN, STATE, QUOTE}, DealerQuote::{FX_MICROS, EXPIRES_AT})
-)]
+#[worth_query_host::read(program=FundProgram,name="fund.close_case_of")]
 pub fn close_case_of(
-    r: &Reads<'_, FundProgram, CloseCaseOf>,
+    r: &Reads,
     period: EntityRef<AccountingPeriod>,
-    _: &CloseAccountingPeriod,
-) -> Result<CloseCase, Error> {
+) -> worth_query_host::Answer<CloseCase> {
     let p = r.at(period);
     let quote = p.quote()?;
     Ok(CloseCase {
@@ -226,8 +215,7 @@ pub const TWO_OFFICERS: QuorumExpr = QuorumExpr::AtLeast {
     name = "fund.close",
     subject = period,
     writes(AccountingPeriod::STATE),
-    quorum = TWO_OFFICERS,
-    approves = CloseCaseOf
+    quorum(TWO_OFFICERS, reviewing=close_case_of)
 )]
 pub fn close_accounting_period(
     d: &mut Draft<'_, FundProgram, CloseAccountingPeriod>,
@@ -275,11 +263,8 @@ pub fn sign(
     key: IdempotencyKey,
     signoff: EntityRef<RiskSignoff>,
 ) -> Result<(), Error> {
-    s.execute(
-        &s.plan_reviewed(head, key, RecordRiskSignoff { signoff })?,
-        None,
-    )
-    .map_err(worth_query_host::Error::from)
+    s.execute(&s.plan((head, key, RecordRiskSignoff { signoff }))?, None)
+        .map_err(worth_query_host::Error::from)
 }
 
 pub fn close_period(

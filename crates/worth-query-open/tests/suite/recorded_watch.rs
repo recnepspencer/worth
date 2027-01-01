@@ -26,11 +26,11 @@ fn edge_only_links_and_unlinks_wake_only_the_recorded_endpoint() {
     let (a, b) = (rows[0], rows[1]);
     let (out, wake) = counter();
     let mut outgoing = s
-        .watch(move |r, _| r.neighbor_ids::<Contact>(a, 8), wake)
+        .watch_sample(move |r, _| r.neighbor_ids::<Contact>(a, 8), wake)
         .unwrap();
     let (incoming, wake) = counter();
     let mut reverse = s
-        .watch(move |r, _| r.neighbor_ids_in::<Contact>(b, 8), wake)
+        .watch_sample(move |r, _| r.neighbor_ids_in::<Contact>(b, 8), wake)
         .unwrap();
     assert_eq!(outgoing.poll().unwrap(), Live::Value(vec![]));
     assert_eq!(reverse.poll().unwrap(), Live::Value(vec![]));
@@ -74,7 +74,7 @@ fn a_write_to_the_new_target_before_installation_forces_a_fresh_read() {
     let b = insert(&editor, "B", 20);
     let (wakes, wake) = counter();
     let mut watch = viewer
-        .watch(
+        .watch_sample(
             move |r, _| {
                 let target = if r.field(choose, Account::RANK)?.present() == Some(1) {
                     a
@@ -134,7 +134,7 @@ fn hidden_edits_are_silent_and_revocation_discards_an_evaluated_answer() {
         let hidden = home.session(entrant(&home, "supplier")).unwrap();
         let (calls, wake) = counter();
         let mut supplier = hidden
-            .watch(move |r, _| Ok(r.field(row, Account::RANK)?.present()), wake)
+            .watch_sample(move |r, _| Ok(r.field(row, Account::RANK)?.present()), wake)
             .unwrap();
         assert_eq!(supplier.poll().unwrap(), Live::Value(None));
         if write {
@@ -142,7 +142,7 @@ fn hidden_edits_are_silent_and_revocation_discards_an_evaluated_answer() {
         }
         let quiet = supplier.poll().unwrap();
         let mut reader = viewer
-            .watch(
+            .watch_sample(
                 move |r, _| Ok(r.field(row, Account::RANK)?.present()),
                 || {},
             )
@@ -177,7 +177,7 @@ fn abandoning_a_renderer_turn_never_acknowledges_a_value_or_withdrawal() {
     let row = insert(&editor, "visible", 1);
     let open = || {
         viewer
-            .watch(
+            .watch_sample(
                 move |r, _| Ok(r.field(row, Account::RANK)?.present()),
                 || {},
             )
@@ -214,7 +214,7 @@ fn continuous_hidden_publication_cannot_delay_the_first_disclosed_value() {
             }
         });
         let mut watch = hidden
-            .watch(
+            .watch_sample(
                 move |r, _| {
                     let rank = r.field(row, Account::RANK)?.present();
                     let (done, published) = channel();
@@ -246,7 +246,7 @@ fn moving_an_endpoint_retracts_and_restores_a_surviving_edge_in_either_direction
         };
         let (wakes, wake) = counter();
         let mut watch = reader
-            .watch(
+            .watch_sample(
                 move |r, _| {
                     if incoming {
                         r.neighbor_ids_in::<Link>(owner, 8)

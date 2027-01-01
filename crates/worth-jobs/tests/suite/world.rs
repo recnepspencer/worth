@@ -539,7 +539,7 @@ worth_program! {
         Quote, Rendering, Scan, Artifact, Restricted, Worker, Field, Tile,
         FileQuote, RequestJob, AskUnsentRendering, AskStagedAndDirect, AskAbortedRender,
         ProbeForeignGrant, AttachArtifact, ClearArtifact, AttachRestricted,
-        SetQuoteNumber, SetQuoteWanted, ReleaseTiles, Print,
+        SetQuoteNumber, SetQuoteWanted, ReleaseTiles, Print, PrintCaseOf,
         JobRun, Renderings, Fields, Tiles,
         JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>,
         JobDispatch<Export>, JobDispatch<Proof>, JobDispatch<Extract>, JobDispatch<Import>,
@@ -550,15 +550,22 @@ worth_program! {
 }
 
 #[derive(WorthEntity)]
-#[worth(name = "desk.print_case")]
+#[worth(binary, name = "desk.print_case")]
 pub struct PrintCase {
     rendering: worth_query_decl::lowering::AnswerRef<Rendering>,
 }
 
-#[derive(worth_query_decl::WorthApprovalCase)]
-#[worth(name = "desk.print_case_of", reads(Rendering::QUOTE), subject = Quote, output = PrintCase)]
-pub struct PrintCaseOf;
-
+#[worth_query_host::read(program=Desk,name="desk.print_case_of")]
+pub fn print_case_of(
+    reads: &worth_query_host::Reads,
+    quote: EntityRef<Quote>,
+    rendering: EntityRef<Rendering>,
+) -> worth_query_host::Answer<PrintCase> {
+    let _ = quote;
+    Ok(PrintCase {
+        rendering: reads.answer_ref(rendering)?,
+    })
+}
 const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
     count: std::num::NonZeroU8::MIN,
     ability: Ability::Approve,
@@ -569,8 +576,7 @@ const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLea
     name = "desk.print",
     subject = quote,
     writes(Quote::WANTED),
-    quorum = REVIEW,
-    approves = PrintCaseOf
+    quorum(REVIEW,reviewing=print_case_of,inputs(rendering))
 )]
 pub fn print(
     d: &mut Draft<'_, Desk, Print>,
@@ -652,11 +658,6 @@ where
 {
     let (rendered, scanned, solved) = (hold.clone(), hold.clone(), hold.clone());
     builder
-        .bind_case::<Print>(|reads, _, input| {
-            Ok(reads.case(PrintCase {
-                rendering: reads.answer_ref(input.rendering)?,
-            }))
-        })
         .bind_recipe::<Briefing>(Briefing::evaluate)
         .bind_recipe::<Grid>(Grid::evaluate)
         .bind_answer_check::<Rendering>(move |brief, pages, parts, work| {

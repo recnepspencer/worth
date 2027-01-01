@@ -22,7 +22,7 @@ error: an approval case requires `subject`
 30 | pub struct NoSubject;
    |            ^^^^^^^^^
 
-error: remove evaluation; derive WorthProducer for settlement, QuestionSpec for demand or WorthApprovalCase for approvals
+error: remove evaluation; derive WorthProducer for settlement, QuestionSpec for demand or use a native read for review
   --> tests/suite/ui/approval_declarations.rs:33:32
    |
 33 | #[worth(name = "plant.cached", evaluation = history_dependent, reads(Part::QUANTITY), subject = Part, output = Part)]

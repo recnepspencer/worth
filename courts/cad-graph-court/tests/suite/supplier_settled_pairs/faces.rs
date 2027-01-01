@@ -292,17 +292,16 @@ fn split_undo_and_merge_preserve_the_selected_face_and_preview_digest() {
     assert_eq!(refused.spec().gate_reason, Some("broken_reference"));
     assert_eq!(user.branch_head().unwrap(), head);
     let (preview, staged) = user
-        .prepare_preview(
-            &user.plan(change(Shape::Split, false)).unwrap(),
-            None,
-            |_, p| {
+        .with((&user.plan(change(Shape::Split, false)).unwrap(), None))
+        .and_then(|proposal| {
+            proposal.inspect(|_, p| {
                 assert!(matches!(
                     p.followed(dimension, Dimension::FACE)?,
                     Followed::Broken { .. }
                 ));
                 Ok(Sha256::digest(viewport(p)))
-            },
-        )
+            })
+        })
         .unwrap()
         .settled()
         .unwrap();
@@ -346,7 +345,8 @@ fn split_undo_and_merge_preserve_the_selected_face_and_preview_digest() {
     }
     let resize = || Resize { part, length: 2 };
     let what_if = user
-        .preview(resize(), |(), p| Ok(Sha256::digest(viewport(p))))
+        .with(resize())
+        .and_then(|staged| staged.into_inspected(|(), p| Ok(Sha256::digest(viewport(p)))))
         .unwrap();
     assert_ne!(what_if, Sha256::digest(viewport(&user.pin().unwrap())));
     user.act(resize()).unwrap();

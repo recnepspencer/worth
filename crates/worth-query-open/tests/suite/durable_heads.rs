@@ -116,14 +116,14 @@ fn durable_review_tracks_the_parent_through_adoption_and_fences_the_write() {
         assert_eq!(pin.view(bolt).unwrap().x, 4);
         let stale = editor.execute(
             &editor
-                .plan_reviewed(
+                .plan((
                     &before,
                     IdempotencyKey::unbounded([1; 32]),
                     ApplyBatch {
                         panic_if_ran: true,
                         ..ApplyBatch::empty()
                     },
-                )
+                ))
                 .unwrap(),
             None,
         );
@@ -131,7 +131,7 @@ fn durable_review_tracks_the_parent_through_adoption_and_fences_the_write() {
         editor
             .execute(
                 &editor
-                    .plan_reviewed(
+                    .plan((
                         shown.head(),
                         IdempotencyKey::unbounded([1; 32]),
                         ApplyBatch {
@@ -139,7 +139,7 @@ fn durable_review_tracks_the_parent_through_adoption_and_fences_the_write() {
                             set_x: Some(9),
                             ..ApplyBatch::empty()
                         },
-                    )
+                    ))
                     .unwrap(),
                 None,
             )
@@ -218,14 +218,14 @@ fn switching_to_a_gesture_at_the_reviewed_commit_refuses_before_the_write() {
     assert_eq!(editor.pin().unwrap().commit(), basis.position().head());
     let refused = editor.execute(
         &editor
-            .plan_reviewed(
+            .plan((
                 &basis,
                 IdempotencyKey::unbounded([2; 32]),
                 ApplyBatch {
                     panic_if_ran: true,
                     ..ApplyBatch::empty()
                 },
-            )
+            ))
             .unwrap(),
         None,
     );
@@ -251,7 +251,7 @@ fn a_matching_branch_number_in_a_speculative_copy_cannot_consume_a_durable_revie
     );
     let refused = editor.execute(
         &editor
-            .plan_reviewed(
+            .plan((
                 &basis,
                 IdempotencyKey::unbounded([2; 32]),
                 ApplyBatch {
@@ -259,7 +259,7 @@ fn a_matching_branch_number_in_a_speculative_copy_cannot_consume_a_durable_revie
                     insert_x: Some(1),
                     ..ApplyBatch::empty()
                 },
-            )
+            ))
             .unwrap(),
         None,
     );

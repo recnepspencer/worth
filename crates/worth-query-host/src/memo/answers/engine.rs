@@ -32,7 +32,7 @@ use crate::Error;
 pub(super) use publish::Left;
 use publish::{Children, Stage};
 use recall::Begun;
-pub(super) use run::Kind;
+
 use validate::Verify;
 use worth_query_runtime::Demanded;
 use worth_query_runtime::StoredDemand as Demand;
@@ -179,7 +179,7 @@ fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl<'a> Engine<'a> {
     fn new(pinned: &'a Arc<Pinned>, mode: Mode) -> Result<Self, Error> {
-        let number = pinned.core.memo.lock()?.touch();
+        let number = pinned.core.private_flights.fetch_add(1, Ordering::Relaxed);
         Ok(Self {
             pinned,
             disclosure: MemoDisclosure::capture(pinned)?,

@@ -148,6 +148,16 @@ where
 /// codec that could hide one inside an opaque collection or composite.
 pub struct AnswerRef<A: WorthAnswer>(EntityRef<A>);
 
+impl<A: WorthAnswer> WorthBinaryValue for AnswerRef<A> {
+    const FINGERPRINT: TypeFingerprint = <Self as FieldType>::IDENTITY;
+    const MIN_WIRE_BYTES: usize = EntityRef::<A>::MIN_WIRE_BYTES;
+    fn encode(&self, out: &mut worth_value::ColumnWriter) -> Result<(), worth_value::Error> {
+        self.0.encode(out)
+    }
+    fn decode(input: &mut worth_value::ColumnReader<'_>) -> Result<Self, worth_value::Error> {
+        EntityRef::decode(input).map(Self)
+    }
+}
 impl<A: WorthAnswer> Copy for AnswerRef<A> {}
 impl<A: WorthAnswer> Clone for AnswerRef<A> {
     fn clone(&self) -> Self {

@@ -13,6 +13,7 @@ type Digest = [u8; 32];
 #[derive(Clone)]
 pub struct CaseReview {
     input: Vec<Option<Value>>,
+    output: Vec<Option<Value>>,
     action: ActionPlan,
     digest: Digest,
     fields: Vec<Digest>,
@@ -31,6 +32,9 @@ impl std::fmt::Debug for CaseReview {
 }
 
 impl CaseReview {
+    pub fn output(&self) -> &[Option<Value>] {
+        &self.output
+    }
     pub fn input(&self) -> &[Option<Value>] {
         &self.input
     }
@@ -208,7 +212,7 @@ impl ReadView {
         &self,
         action: ActionPlan,
         input: &[Option<Value>],
-        producer: (&'static str, u16),
+        producer: (&'static str, u16, &[crate::RecordedRead]),
         output: (Vec<Option<Value>>, Vec<Option<&'static str>>),
         references: (Vec<Digest>, Vec<StandingVerdict>, Option<Timestamp>),
     ) -> Result<CaseReview, Error> {
@@ -219,12 +223,24 @@ impl ReadView {
         if names.len() != values.len() || answers.len() != ids.len() {
             return Err(Error::StalePlan);
         }
+        let deadline = self.valid_until()?.into_iter().chain(deadline).min();
+        // Commit to the disclosed route, including the answers received by
+        // nested questions. A change elsewhere on the branch is immaterial.
+        let mut evidence = worth_id::Derivation::new(Domain::ActionPlan).framed(b"review-evidence");
+        for read in producer.2 {
+            let mut fields = Vec::new();
+            read.encode(&mut fields)?;
+            evidence = evidence.framed(encode_column(&fields)?.as_bytes());
+        }
         let producer = derive(
             Domain::ActionPlan,
             &[b"case", producer.0.as_bytes(), &producer.1.to_le_bytes()],
         );
         let encoded = encode_column(&values)?;
         let mut output = worth_id::Derivation::new(Domain::ActionPlan).framed(encoded.as_bytes());
+        output = output
+            .fixed(&evidence.finish())
+            .framed(encode_column(&deadline)?.as_bytes());
         for id in ids {
             output = output.fixed(&id);
         }
@@ -251,6 +267,7 @@ impl ReadView {
         }
         Ok(CaseReview {
             input: input.to_vec(),
+            output: values,
             action,
             digest: ActionPlan::reviewed_digest(action.input, plan.finish()),
             fields,
@@ -258,7 +275,7 @@ impl ReadView {
             head,
             posture: self.posture()?,
             principal: self.audience.principal(),
-            deadline: self.next_deadline()?.into_iter().chain(deadline).min(),
+            deadline,
             answers,
         })
     }

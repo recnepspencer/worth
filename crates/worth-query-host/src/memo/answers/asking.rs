@@ -9,7 +9,7 @@ use worth_id::EntityId;
 use worth_query_decl::lowering::{
     Declares, NoRefusal, Producer, QuestionSpec, WorthProducer, WorthQuestion,
 };
-use worth_query_decl::{lowering::Uses, Answer, WorthBinaryValue};
+use worth_query_decl::{lowering::Uses, Reply, WorthBinaryValue};
 use worth_relational::RecipeStamp;
 use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes, Value};
 
@@ -22,7 +22,7 @@ use crate::Error;
 use worth_query_runtime::stored_stamp as stamp;
 use worth_query_runtime::Demanded;
 
-type Reply<W> = Answer<<W as WorthProducer>::Output, <W as WorthProducer>::Refusal>;
+type ProducerReply<W> = Reply<<W as WorthProducer>::Output, <W as WorthProducer>::Refusal>;
 
 /// The tag of an answer, so that a refusal never digests as an output.
 const ANSWERED: u8 = 0;
@@ -56,16 +56,16 @@ pub(super) fn declined(value: &Value) -> bool {
     matches!(value, Value::Bytes(bytes) if matches!(bytes.as_bytes(), [DECLINED, ..]))
 }
 
-pub(super) fn decoded<W: QuestionSpec>(value: &Value) -> Result<Reply<W>, Error> {
+pub(super) fn decoded<W: QuestionSpec>(value: &Value) -> Result<ProducerReply<W>, Error> {
     let Value::Bytes(bytes) = value else {
         return Err(corrupt());
     };
     match bytes.as_bytes() {
-        [ANSWERED, output @ ..] => Ok(Answer::Answered(decode_admitted(
+        [ANSWERED, output @ ..] => Ok(Reply::Answered(decode_admitted(
             output,
             DecodeBudget::STORED,
         )?)),
-        [DECLINED, refusal @ ..] => Ok(Answer::Declined(decode_admitted(
+        [DECLINED, refusal @ ..] => Ok(Reply::Declined(decode_admitted(
             refusal,
             DecodeBudget::STORED,
         )?)),
@@ -115,7 +115,7 @@ pub(super) fn ask<W: QuestionSpec>(
     (head, work): (&PinnedCore, &Work),
     question: &W::Question,
     mode: Mode,
-) -> Result<Reply<W>, Error> {
+) -> Result<ProducerReply<W>, Error> {
     let question = encoded::<W>(question)?;
     let settled = engine::answer(&head.pinned, work, &question, mode)?;
     decoded::<W>(&settled.cached.value)
@@ -127,7 +127,7 @@ impl<P, S> JobContext<'_, P, S> {
     /// given, still stands. A refusal the recipe declares is an answer too.
     /// Requests asking the same share one run. On a preview the answer rests
     /// on the unpublished rows, and nothing is published by asking.
-    pub fn ask<W: QuestionSpec>(&self, question: &W::Question) -> Result<Reply<W>, Error>
+    pub fn ask<W: QuestionSpec>(&self, question: &W::Question) -> Result<ProducerReply<W>, Error>
     where
         P: Declares<Producer, W>,
     {
@@ -138,11 +138,27 @@ impl<P, S> JobContext<'_, P, S> {
     pub fn ask_each<W: QuestionSpec>(
         &self,
         questions: &[W::Question],
-    ) -> Result<Vec<Reply<W>>, Error>
+    ) -> Result<Vec<ProducerReply<W>>, Error>
     where
         P: Declares<Producer, W>,
     {
-        questions.iter().map(|q| self.ask::<W>(q)).collect()
+        if questions.is_empty() {
+            return Ok(Vec::new());
+        }
+        let encoded = questions
+            .iter()
+            .map(encoded::<W>)
+            .collect::<Result<Vec<_>, _>>()?;
+        let results = engine::settled(
+            &self.head.pinned,
+            self.work(),
+            Mode::Ask,
+            |engine, at, left| Ok((engine.each(at, &encoded, left)?, None)),
+        )?;
+        results
+            .iter()
+            .map(|reply| decoded::<W>(&reply.cached.value))
+            .collect()
     }
 }
 
@@ -155,7 +171,7 @@ impl<P, W: WorthProducer> Reads<'_, P, W> {
     pub fn ask<C: QuestionSpec>(
         &self,
         question: &C::Question,
-    ) -> Result<Reply<C>, Demanded<W::Refusal>>
+    ) -> Result<ProducerReply<C>, Demanded<W::Refusal>>
     where
         W: Uses<C>,
     {
@@ -170,7 +186,7 @@ impl<P, W: WorthProducer> Reads<'_, P, W> {
     pub fn ask_each<C>(
         &self,
         questions: &[C::Question],
-    ) -> Result<Vec<Reply<C>>, Demanded<W::Refusal>>
+    ) -> Result<Vec<ProducerReply<C>>, Demanded<W::Refusal>>
     where
         C: QuestionSpec<Output: Send, Question: Sync>,
         W: Uses<C>,
@@ -181,7 +197,7 @@ impl<P, W: WorthProducer> Reads<'_, P, W> {
     fn asked<C: QuestionSpec>(
         &self,
         questions: &[C::Question],
-    ) -> Result<Vec<Reply<C>>, Demanded<W::Refusal>> {
+    ) -> Result<Vec<ProducerReply<C>>, Demanded<W::Refusal>> {
         let call = self.inner.call;
         let encoded = call.read(|| questions.iter().map(encoded::<C>).collect())?;
         let answers = call

@@ -21,7 +21,7 @@ fn quote(
     let stop = CancellationSource::new().token();
     let job = pin.compute_job(ExecutionBudget::bounded(all, all), stop)?;
     let (answer, _) = job.run(|job| job.ask::<Quote>(&body))?;
-    let worth_query_decl::Answer::Answered(confined) = answer;
+    let worth_query_decl::Reply::Answered(confined) = answer;
     assert_eq!(direct, confined);
     Ok(direct)
 }

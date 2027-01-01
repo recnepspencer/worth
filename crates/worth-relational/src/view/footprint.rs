@@ -31,6 +31,8 @@ pub struct WatchFootprint {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct Points {
     rows: BTreeMap<EntityId, FieldSelection>,
+    witnesses: BTreeSet<(EntityId, TableId)>,
+    groups: BTreeSet<(TableId, SchemaAspectId, EntityId, Vec<u8>)>,
     relations: BTreeSet<(u32, Option<(EntityId, bool)>)>,
     /// Directory moves only. No field or birth dependency on unrelated rows.
     placements: BTreeSet<TableId>,
@@ -172,6 +174,8 @@ impl WatchFootprint {
                 .keys()
                 .map(|r| r.table())
                 .chain(p.placements.iter().copied())
+                .chain(p.groups.iter().map(|g| g.0))
+                .chain(p.witnesses.iter().map(|w| w.1))
         }))
     }
 
@@ -181,6 +185,102 @@ impl WatchFootprint {
                 .points
                 .as_ref()
                 .is_some_and(|p| p.rows.contains_key(&row) || p.placements.contains(&row.table()))
+    }
+
+    pub fn group(
+        mut self,
+        table: TableId,
+        aspect: SchemaAspectId,
+        owner: EntityId,
+        key: &[u8],
+    ) -> Self {
+        self.points.get_or_insert_with(Box::default).groups.insert((
+            table,
+            aspect,
+            owner,
+            key.to_vec(),
+        ));
+        self
+    }
+
+    /// Watch the disclosed postings for a single subject and answer table.
+    pub fn witness(mut self, subject: EntityId, table: TableId) -> Self {
+        self.points
+            .get_or_insert_with(Box::default)
+            .witnesses
+            .insert((subject, table));
+        self
+    }
+
+    /// Compare disclosed postings and both images of any crossed reduction.
+    pub fn recorded_changed(
+        &self,
+        schema: &crate::Schema,
+        roots: (
+            &std::sync::Arc<crate::DbRoot>,
+            &std::sync::Arc<crate::DbRoot>,
+        ),
+        audience: worth_authz::Audience,
+        changes: &[crate::RowChange],
+    ) -> Result<bool, Error> {
+        let Some(points) = &self.points else {
+            return Ok(false);
+        };
+        if points.groups.is_empty() && points.witnesses.is_empty() {
+            return Ok(false);
+        }
+        let tables: BTreeSet<_> = changes
+            .iter()
+            .map(|change| change.key.entity().table())
+            .collect();
+        let aspects: BTreeSet<_> = points
+            .groups
+            .iter()
+            .filter(|group| tables.contains(&group.0))
+            .map(|group| group.1)
+            .collect();
+        if aspects.is_empty() && !points.witnesses.iter().any(|w| tables.contains(&w.1)) {
+            return Ok(false);
+        }
+        let before = ReadView::at(schema.clone(), roots.0.clone(), audience, None)?;
+        let after = ReadView::at(schema.clone(), roots.1.clone(), audience, None)?;
+        for &(subject, table) in &points.witnesses {
+            if tables.contains(&table) && !after.same_answers(&before, subject, table)? {
+                return Ok(true);
+            }
+        }
+        if aspects.is_empty() {
+            return Ok(false);
+        }
+        let images = crate::indexes::reading_crossings(
+            schema,
+            (before.rows(), after.rows()),
+            changes,
+            aspects.into_iter(),
+        )?;
+        for (table, aspect, owner, key) in &points.groups {
+            let region = crate::regions::RowRegion::whole(
+                crate::regions::Lane::Global(*aspect),
+                crate::regions::Extent::Reduction(*owner, key.clone()),
+            );
+            if !images.iter().any(|image| image.crosses(&region)) {
+                continue;
+            }
+            if !after.same_group(&before, *aspect, *owner, key)? {
+                return Ok(true);
+            }
+            if schema.deadlines().contains_key(table) {
+                let bounds = |view: &ReadView| -> Result<_, Error> {
+                    let tracked = view.with_deadlines(Some(audience.at()));
+                    tracked.group_deadline(*owner, *aspect, key)?;
+                    Ok((tracked.valid_until()?, tracked.next_deadline()?))
+                };
+                if bounds(&before)? != bounds(&after)? {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// During revalidation retain every route of the last delivered answer.
@@ -207,6 +307,8 @@ impl WatchFootprint {
             let held = both.points.get_or_insert_with(Box::default);
             held.relations.extend(&points.relations);
             held.placements.extend(&points.placements);
+            held.witnesses.extend(&points.witnesses);
+            held.groups.extend(points.groups.iter().cloned());
             for (&row, fields) in &points.rows {
                 held.rows
                     .entry(row)

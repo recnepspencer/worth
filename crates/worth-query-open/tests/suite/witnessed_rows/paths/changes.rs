@@ -354,7 +354,7 @@ fn preview_and_memo_agree_on_coverage_only_after_publication() {
     };
     let initial = sample();
     let (preview, staged) = s
-        .prepare_preview(
+        .with((
             &s.plan(Edit {
                 ops: worth_query_decl::BoundedVec::new(vec![AssemblyOp::SetStepOffset {
                     step: member,
@@ -364,8 +364,11 @@ fn preview_and_memo_agree_on_coverage_only_after_publication() {
             })
             .unwrap(),
             None,
-            |_, pin| Ok(pin.settled::<ProjectedAreas>(probe)?.into_parts().1.len()),
-        )
+        ))
+        .and_then(|proposal| {
+            proposal
+                .inspect(|_, pin| Ok(pin.settled::<ProjectedAreas>(probe)?.into_parts().1.len()))
+        })
         .and_then(Proposal::settled)
         .unwrap();
     let work = sample().since(initial).unwrap();

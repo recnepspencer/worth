@@ -216,10 +216,7 @@ fn action_quorums_and_bypasses_validate_every_custom_ability() {
     };
     const EDIT: ActionDecl =
         ActionDecl::new("shop.edit", 1).writes(&[ActionWrite::Row("shop.item")]);
-    #[derive(worth_query_decl::WorthApprovalCase)]
-    #[worth(name = "shop.offer", subject = Item, output = Item, reads(Item::PRICE))]
-    struct Offer;
-    const NESTED: ActionDecl = EDIT.quorum::<Offer>(QuorumExpr::Any(&[TWO, UNKNOWN]));
+    const NESTED: ActionDecl = EDIT.branch_quorum(QuorumExpr::Any(&[TWO, UNKNOWN]));
     const BYPASS: ActionDecl = EDIT.branch_quorum(TWO).bypassable_by(UNDECLARED);
     for parts in [ITEMS.actions(&[NESTED]), ITEMS.actions(&[BYPASS])] {
         assert!(matches!(
@@ -230,22 +227,23 @@ fn action_quorums_and_bypasses_validate_every_custom_ability() {
 }
 
 #[test]
-fn approval_case_reads_must_belong_to_the_program() {
-    use worth_query_decl::{lowering::ActionDecl, lowering::ActionWrite, Error};
+fn quorum_review_must_be_an_installed_question() {
+    use worth_query_decl::{
+        lowering::{ActionDecl, ActionWrite},
+        Error,
+    };
     #[derive(WorthEntity)]
-    #[worth(name = "shop.quote")]
+    #[worth(binary, name = "shop.quote")]
     struct Quote {
         price: i64,
     }
-
-    #[derive(worth_query_decl::WorthApprovalCase)]
-    #[worth(name = "shop.quoted", subject = Quote, output = Quote, reads(Quote::PRICE))]
+    #[worth_query_decl::question(name="shop.quoted",question=worth_query_decl::EntityRef<Item>,output=Quote)]
     struct Quoted;
     const EDIT: ActionDecl = ActionDecl::new("shop.edit", 1)
         .writes(&[ActionWrite::Row("shop.item")])
-        .quorum::<Quoted>(TWO);
-    assert!(matches!(
-        ProgramDecl::assemble("shop", 1, &ITEMS.actions(&[EDIT])),
-        Err(Error::Undeclared { by, missing, .. }) if by == "shop.quoted" && missing == "shop.quote"
-    ));
+        .quorum::<Quoted>(TWO, Item::ENTITY);
+    assert!(
+        matches!(ProgramDecl::assemble("shop",1,&ITEMS.actions(&[EDIT])),
+        Err(Error::Undeclared{by,missing,..}) if by=="shop.edit" && missing=="shop.quoted")
+    );
 }

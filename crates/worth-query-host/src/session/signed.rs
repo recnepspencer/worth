@@ -105,10 +105,7 @@ impl<P: WorthProgram> ConflictReview<P> {
             ));
         }
         let decl = A::ACTION;
-        if decl.approval_case().is_some()
-            || state.intent.source_pinned
-            || write::sends_effects(&decl)
-        {
+        if decl.reviewing().is_some() || state.intent.source_pinned || write::sends_effects(&decl) {
             return Err(Error::unsupported(
                 decl.name(),
                 "requires an exact review, local action, unbounded key and no proof at planning",

@@ -55,7 +55,7 @@ pub(crate) use outcome::Repeat;
 mod plan;
 pub(crate) use plan::Request;
 pub use plan::{Plan, QueryCondition};
-pub(crate) use preview::{prepare_preview, preview};
+pub(crate) use preview::{stage, stage_action};
 pub use preview::{Proposal, ProposedWorld, World};
 pub(crate) use secret::secret_binding;
 

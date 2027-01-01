@@ -49,7 +49,7 @@ pub enum Accepted {
 }
 
 /// One screen following a session, with at most one accepted and one offered pin.
-pub struct LiveDisplay<P> {
+pub struct DisplayFrames<P> {
     pub(super) changes: Changes,
     accepted: Option<Arc<Shown<P>>>,
     offered: Option<Arc<Shown<P>>>,
@@ -60,12 +60,12 @@ pub struct LiveDisplay<P> {
 
 impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     #[inline]
-    pub fn frames(&self) -> Result<LiveDisplay<P>, Error> {
-        Ok(LiveDisplay::new(self.changes()?))
+    pub fn frames(&self) -> Result<DisplayFrames<P>, Error> {
+        Ok(DisplayFrames::new(self.changes()?))
     }
 }
 
-impl<P> LiveDisplay<P> {
+impl<P> DisplayFrames<P> {
     pub(super) fn new(mut changes: Changes) -> Self {
         changes.cursor.follow_purpose = true;
         Self {
@@ -78,8 +78,9 @@ impl<P> LiveDisplay<P> {
         }
     }
 
-    pub fn on_dirty(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
-        self.changes.cursor.rouse(wake)
+    /// The subscription driving these frames, for wake registration.
+    pub fn changes(&self) -> &Changes {
+        &self.changes
     }
 
     pub fn shown(&self) -> Option<&Shown<P>> {

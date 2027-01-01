@@ -528,26 +528,41 @@ const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLea
 };
 
 #[derive(WorthEntity)]
-#[worth(name = "gov.revision")]
+#[worth(binary, name = "gov.revision")]
 pub struct Revision {
     #[worth(sensitive)]
     pub value: i64,
 }
 
-#[derive(worth_query_decl::WorthApprovalCase)]
-#[worth(name = "gov.revision_of", subject = Folder, output = Revision, reads(Folder::LABEL))]
-pub struct RevisionOf;
+#[worth_query_host::read(program=Gov,name="gov.revision_of")]
+pub fn revision_of(
+    reads: &worth_query_host::Reads,
+    folder: worth_query_decl::EntityRef<Folder>,
+) -> worth_query_host::Answer<Revision> {
+    let value = reads
+        .field(folder, Folder::LABEL)?
+        .present()
+        .ok_or_else(|| worth_query_host::Error::not_found_entity(folder.id()))?;
+    Ok(Revision { value })
+}
 
-#[derive(worth_query_decl::WorthApprovalCase)]
-#[worth(name = "gov.item_revision_of", subject = Item, output = Revision, reads(Item::COST))]
-pub struct ItemRevisionOf;
+#[worth_query_host::read(program=Gov,name="gov.item_revision_of")]
+pub fn item_revision_of(
+    reads: &worth_query_host::Reads,
+    item: worth_query_decl::EntityRef<Item>,
+) -> worth_query_host::Answer<Revision> {
+    let value = reads
+        .field(item, Item::COST)?
+        .present()
+        .ok_or_else(|| worth_query_host::Error::not_found_entity(item.id()))?;
+    Ok(Revision { value })
+}
 
 #[worth_query_host::action(
     name = "gov.revise",
     subject = folder,
     writes(Folder),
-    quorum = REVIEW,
-    approves = RevisionOf
+    quorum(REVIEW,reviewing=revision_of)
 )]
 pub fn revise(
     d: &mut Draft<'_, Gov, Revise>,
@@ -561,8 +576,7 @@ pub fn revise(
     name = "gov.revise_item",
     subject = item,
     writes(Item),
-    quorum = REVIEW,
-    approves = ItemRevisionOf
+    quorum(REVIEW,reviewing=item_revision_of)
 )]
 pub fn revise_item(
     d: &mut Draft<'_, Gov, ReviseItem>,
@@ -577,7 +591,7 @@ worth_program! {
     name: "gov.court",
     version: 1,
     resources: [Arc<SetClock>],
-    declare: [
+    declare: [ItemRevisionOf,RevisionOf,
         DebitCeiling,
         Item,
         Folder,

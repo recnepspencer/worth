@@ -1,76 +1,25 @@
-//! Reads case evaluations cannot use a warm answer as seal evidence.
-use std::sync::Arc;
-
-use super::engine::{self, Kind, Mode};
-use super::recording::{Footprint, Recording};
-use super::{MemoDisclosure, Pinned, PinnedCore, ReadHead, Reads};
-use crate::home::Call;
+//! A quorum re-evaluates its installed read on the transaction view. A
+//! durable citation also requires current evidence through publication.
+use super::engine::{self, Mode};
+use super::{MemoDisclosure, Pinned, ReadHead, Reads};
 use crate::{Error, Work};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
-    AnswerRef, Declares, Entity, FieldPolicy, FieldType, WorthAnswer, WorthApprovalCase,
-    WorthEntity, WorthRow,
+    AnswerRef, Declares, Entity, FieldPolicy, FieldType, ProgramScope, WorthAnswer, WorthEntity,
+    WorthRow,
 };
-use worth_query_decl::{lowering::ProducerDecl, EntityRef};
+use worth_query_decl::EntityRef;
 use worth_relational::{ActionPlan, CaseReview};
 use worth_value::Value;
 
-use worth_query_runtime::CaseOutput;
-
-impl<'read, P, W> Reads<'read, P, W> {
-    /// Seal the typed projection for this call. The derived field declarations
-    /// identify every answer citation, in slot order.
-    ///
-    /// ```
-    /// use worth_query_decl::{
-    ///     worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy,
-    ///     WorthAction, WorthApprovalCase, WorthEntity,
-    /// };
-    /// use worth_query_host::{CaseOutput, Reads, Error, ReadSource};
-    ///
-    /// #[derive(WorthEntity)]
-    /// #[worth(name = "shop.item")]
-    /// pub struct Item { price: i64, note: u64 }
-    /// #[derive(WorthEntity)]
-    /// #[worth(name = "shop.quote")]
-    /// pub struct Quote { price: i64 }
-    /// #[derive(WorthApprovalCase)]
-    /// #[worth(name = "shop.quote_of", reads(Item::PRICE), subject = Item, output = Quote)]
-    /// pub struct QuoteOf;
-    /// const ONE: QuorumExpr = QuorumExpr::AtLeast {
-    ///     count: std::num::NonZeroU8::MIN,
-    ///     ability: Ability::Approve,
-    ///     distinct_from_authors: true,
-    /// };
-    /// #[derive(WorthAction)]
-    /// #[worth(name = "shop.sell", subject = item, writes(Item), quorum = ONE, approves = QuoteOf)]
-    /// pub struct Sell { pub item: EntityRef<Item> }
-    /// worth_program! {
-    ///     pub struct Shop;
-    ///     name: "shop", declare: [Item, Sell],
-    ///     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-    /// }
-    /// fn produce<'r>(
-    ///     reads: &Reads<'r, Shop, QuoteOf>,
-    ///     item: EntityRef<Item>,
-    /// ) -> Result<CaseOutput<'r, Quote>, Error> {
-    ///     let price = reads.field(item, Item::PRICE)?
-    ///         .present().ok_or_else(|| Error::not_found_entity(item.id()))?;
-    ///     Ok(reads.case(Quote { price }))
-    /// }
-    /// ```
-    pub fn case<C: WorthEntity>(&self, row: C) -> CaseOutput<'read, C> {
-        worth_query_runtime::case_output_from_confined(row)
-    }
-}
-
-impl<P, W: WorthApprovalCase> Reads<'_, P, W> {
-    /// Cite a disclosed, supplied, current answer. Declare its subject
-    /// field in the case producer's reads.
+impl<P> Reads<'_, P> {
+    /// Cite a disclosed, supplied, current answer.
     pub fn answer_ref<A: WorthAnswer>(&self, row: EntityRef<A>) -> Result<AnswerRef<A>, Error>
     where
         P: Declares<Entity, A>,
     {
+        // A citation can retire through history even when its row is unchanged.
+        self.inner.call.evidence.borrow_mut().incomplete = true;
         self.inner.call.read(|| {
             self.inner.admit(A::ROW_NAME)?;
             let pinned = self.inner.snapshot.pinned()?;
@@ -99,48 +48,24 @@ fn current(
     Ok(found)
 }
 
-impl<P> ReadHead<P> {
-    pub(crate) fn evaluate_case<W: WorthApprovalCase>(
+impl<P: ProgramScope> ReadHead<P> {
+    pub(crate) fn evaluate_case<W: crate::Read<P, Output: WorthEntity>>(
         &self,
-        producer: ProducerDecl,
+        request: W,
         action: ActionPlan,
         input: &[Option<Value>],
         mut seal: Option<&mut worth_relational::Tx>,
-        produce: impl for<'read> Fn(
-            &Reads<'read, P, W>,
-            EntityRef<W::Subject>,
-        ) -> Result<CaseOutput<'read, W::Output>, Error>,
     ) -> Result<CaseReview, Error> {
-        let subject = EntityRef::<W::Subject>::new(action.entity())?;
         let pinned = &self.inner.pinned;
         let disclosure = MemoDisclosure::capture(pinned)?;
         let view = &disclosure.view;
         let work = pinned.core.review_work();
-        let reads = Footprint::of(producer);
-        let kind = Kind {
-            decl: producer,
-            typed: true,
-            traced: false,
-        };
-        let mut evaluated = None;
-        let mode = Mode::Private { answering: false };
-        engine::settled(pinned, &work, mode, |engine, at, left| {
-            let mut evaluate = |call: &Call<'_>, on: &Arc<Pinned>| {
-                let snapshot = PinnedCore { pinned: on.clone() };
-                let confined = Reads::new(Recording {
-                    call,
-                    snapshot: &snapshot,
-                    reads: &reads,
-                });
-                let case = produce(&confined, subject)?;
-                evaluated = Some(worth_query_runtime::case_output_into_row(case).into_slots()?);
-                // The slots stay typed here. Nothing keeps this answer.
-                Ok(Value::Bool(true))
-            };
-            engine.execute(at, Some(kind), &mut evaluate, left)?;
-            Ok(((), None))
-        })?;
-        let slots = evaluated.ok_or(worth_relational::Error::StalePlan)?;
+        let producer = W::PRODUCER;
+        let question = super::asking::encoded::<W>(&request)?;
+        let settled = engine::answer(pinned, &work, &question, Mode::Private { answering: false })?;
+        let slots = super::native::output(super::asking::decoded::<W>(&settled.cached.value)?)
+            .into_slots()?;
+        view.collect_deadlines(&settled.cached.deadline_sources)?;
         let mut deadline = match W::Output::ENTITY.deadline() {
             Some((index, _)) => match slots.get(usize::from(index)) {
                 Some(Some(Value::Timestamp(end))) => Some(*end),
@@ -158,16 +83,6 @@ impl<P> ReadHead<P> {
             let Some(Value::Entity(row)) = slot else {
                 return Err(worth_relational::Error::StalePlan.into());
             };
-            let layout = pinned.core.lowered.layout(row.table())?;
-            if !reads.rows.contains(&layout.name()) {
-                return Err(worth_query_runtime::error_from_inner(
-                    worth_query_runtime::ErrorInner::OutsideFootprint {
-                        reading: reads.recipe,
-                        row: layout.name(),
-                        reduction: None,
-                    },
-                ));
-            }
             // A decoded or previously issued citation grants no standing.
             let found = current(pinned, view, *row, &work)?;
             let value = worth_query_runtime::asking_value(&found.asking)
@@ -196,7 +111,11 @@ impl<P> ReadHead<P> {
         Ok(view.review_case(
             action,
             input,
-            (producer.name(), producer.version()),
+            (
+                producer.name(),
+                producer.version(),
+                settled.cached.reads.reads(),
+            ),
             (slots, names),
             (ids, answers, deadline),
         )?)

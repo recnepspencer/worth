@@ -18,25 +18,11 @@ pub(super) fn resolve_subject(
     span: Span,
 ) -> Result<(TokenStream, TokenStream)> {
     match (entry, case) {
-        (Some(e), Some(case_path)) => {
-            let name = e.word()?;
-            let field = fields.iter().find(|f| f.ident == name).ok_or_else(|| {
-                Error::new(
-                    e.span(),
-                    format!("`subject = {name}` does not match any field on this action"),
-                )
-            })?;
-            let ident = &field.ident;
-            Ok((
-                quote!(::worth_query_decl::EntityRef<<#case_path as ::worth_query_decl::lowering::WorthApprovalCase>::Subject>),
-                quote!({ let _ = actor; self.#ident }),
-            ))
-        }
         (None, Some(_)) => Err(Error::new(
             span,
-            "an action with `quorum` + `approves` must name its subject field: add `subject = <field>`",
+            "an action with quorum requires subject = field",
         )),
-        (Some(e), None) => {
+        (Some(e), _) => {
             let name = e.word()?;
             if let Some(field) = fields.iter().find(|f| f.ident == name) {
                 let ident = &field.ident;

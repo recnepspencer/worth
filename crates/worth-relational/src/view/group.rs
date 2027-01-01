@@ -146,7 +146,19 @@ impl ReadView {
     ) -> Result<bool, Error> {
         let slot = self.schema.group_slot(aspect)?;
         let compare = |view: &Self| -> Result<Option<Vec<u8>>, Error> {
-            if !view.exists(owner)? || !view.members_visible(view, slot, aspect, owner, key)? {
+            let DisclosedLookup::Visible(at) = view.locate(owner)? else {
+                return Ok(None);
+            };
+            let plan = view.schema.reduction(aspect)?;
+            let visible = if plan.reference_owner.is_some() {
+                view.members_visible(view, slot, aspect, owner, key)?
+            } else {
+                view.disclose(|rights| {
+                    view.schema
+                        .observes_sources(rights, at.row(), &plan.sources)
+                })?
+            };
+            if !visible {
                 return Ok(None);
             }
             Ok(Some(view.selected.snapshot.indexes.reduction(

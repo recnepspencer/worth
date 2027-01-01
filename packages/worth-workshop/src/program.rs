@@ -164,10 +164,6 @@ impl SubmitAuthority {
     }
 }
 
-/// The [`ErpSync`]s a reader may see, each for the order it is about.
-#[worth_query_decl::listing(name = "workshop.erp_syncs", from = ErpSync, ability = Read, order_by(po))]
-pub struct ErpSyncs;
-
 /// The buyer submits an order: its status and its ERP sync, one commit.
 #[worth_query_host::action(
     name = "workshop.submit_order",
@@ -251,9 +247,14 @@ pub fn accept_price(
     entities(PurchaseOrder, PoLine, ErpSync),
     relations(NextLine),
     folds(OrderTotal),
-    queries(PurchaseOrders, PoLines, ErpSyncs),
+    queries(PurchaseOrders, PoLines),
     actions(SubmitOrder, ShipmentUpdate, SupplierPrice, AcceptPrice),
-    questions(ErpHandoff, AdmitAck),
+    questions(
+        ErpHandoff,
+        AdmitAck,
+        crate::reads::RequiredBudget,
+        crate::reads::OrderPage
+    ),
     branches(Main),
     policies(PriceReview)
 )]

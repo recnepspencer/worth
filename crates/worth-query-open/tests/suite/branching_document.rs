@@ -358,9 +358,8 @@ fn empty_ranges_retract_and_recover_without_sibling_work() {
     let hidden = home.session(entrant(&home, "visitor")).unwrap();
     assert!(hidden.pin().unwrap().output::<Transform>(join).is_err());
     let before = s
-        .preview(SetEditStart { row: a, value: 12 }, |_, p| {
-            p.output::<Transform>(last)
-        })
+        .with(SetEditStart { row: a, value: 12 })
+        .and_then(|staged| staged.into_inspected(|_, p| p.output::<Transform>(last)))
         .unwrap();
     assert_eq!(before, Some(1));
     assert_eq!(result(&s, last), 7);

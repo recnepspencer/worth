@@ -60,46 +60,11 @@ fn attributes(input: &DeriveInput) -> Result<Attrs> {
     for key in ["evaluation", "required", "case"] {
         if let Some(entry) = attrs.take(key)? {
             return Err(Error::new(entry.span(), format!(
-                "remove {key}; derive WorthProducer for settlement, QuestionSpec for demand or WorthApprovalCase for approvals"
+                "remove {key}; derive WorthProducer for settlement, QuestionSpec for demand or use a native read for review"
             )));
         }
     }
     Ok(attrs)
-}
-
-pub(crate) fn approval(input: DeriveInput) -> Result<TokenStream> {
-    let mut attrs = attributes(&input)?;
-    let name = attrs.name("acme.approval")?;
-    let version = attrs.version()?;
-    let subject = attrs
-        .required("subject", "an approval case")?
-        .path()?
-        .clone();
-    let output = attrs
-        .required("output", "an approval case")?
-        .path()?
-        .clone();
-    let ident = &input.ident;
-    if !attrs.has("reads") {
-        return Err(Error::new(
-            ident.span(),
-            "an approval case needs nonempty reads(...)",
-        ));
-    }
-    let mut set = crate::reads::Permissions::default();
-    set.parse(&mut attrs)?;
-    attrs.finish("name, version, subject, output, reads(..) and read permissions")?;
-    let reads = set.emit(ident)?;
-    Ok(quote! {
-        #reads
-        impl ::worth_query_decl::lowering::WorthApprovalCase for #ident {
-            type Subject = #subject;
-            type Output = #output;
-            const NAME: &'static str = #name;
-            const VERSION: u16 = #version;
-            const READS: &'static [::worth_query_decl::lowering::Read] = <Self as ::worth_query_decl::lowering::WorthReadSet>::READS;
-        }
-    })
 }
 
 pub(crate) fn derive(input: DeriveInput, mode: Mode) -> Result<TokenStream> {

@@ -165,20 +165,20 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
     );
     let left = pin.named::<Faces>(w.left).unwrap();
     let right = pin.named::<Faces>(w.right).unwrap();
-    s.preview(
-        SetUsageTarget {
-            usage: first,
-            target: left,
-            require_unbroken: None,
-        },
-        |_, v| {
+    s.with(SetUsageTarget {
+        usage: first,
+        target: left,
+        require_unbroken: None,
+    })
+    .and_then(|staged| {
+        staged.into_inspected(|_, v| {
             let v = v.part::<Geometry>();
             assert!(matches!(v.picked(first,Usage::TARGET)?,Picked::Holder(id) if id == w.left));
             assert!(v.broken_references::<Resolve, _>(one)?.is_empty());
             assert_eq!(v.broken_references::<Resolve, _>(two)?.len(), 1);
             Ok(())
-        },
-    )
+        })
+    })
     .unwrap();
     assert_eq!(inspect(), 2);
     edit(
@@ -388,7 +388,7 @@ fn a_prepared_release_tracks_an_initially_empty_owner_partition() {
         .unwrap()
         .models[0];
     let (_, staged) = s
-        .prepare_preview::<_, _>(
+        .with((
             &s.plan(crate::suite::fixture::datums::ReviseResolved {
                 owner: w.model,
                 model: other,
@@ -396,8 +396,8 @@ fn a_prepared_release_tracks_an_initially_empty_owner_partition() {
             })
             .unwrap(),
             None,
-            |_, _| Ok(()),
-        )
+        ))
+        .and_then(|proposal| proposal.inspect(|_, _| Ok(())))
         .and_then(Proposal::settled)
         .unwrap();
     w.split(&s);

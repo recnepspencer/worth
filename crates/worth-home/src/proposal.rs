@@ -264,6 +264,10 @@ impl ApprovalProposal {
             operation: Operation::Action(std::sync::Arc::new(case)),
         }
     }
+    pub fn review_output(&self) -> Option<&[Option<worth_value::Value>]> {
+        self.reviewed_case()
+            .map(worth_relational::CaseReview::output)
+    }
     pub fn case_deadline(&self) -> Option<worth_value::Timestamp> {
         self.reviewed_case()
             .and_then(worth_relational::CaseReview::deadline)

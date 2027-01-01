@@ -1,5 +1,5 @@
 //! A grouped live view: a declared query's admitted rows folded per
-//! disclosed value of a key field ([`Live::group_by`]). An evaluation moves
+//! disclosed value of a key field ([`LivePage::group_by`]). An evaluation moves
 //! each changed row out of its old bucket and into its new one, so `k`
 //! changed rows touch at most `2k` buckets and a row whose bucket and value
 //! are as they were touches none; a frame tells only the buckets whose
@@ -19,7 +19,7 @@ use worth_relational::Reader;
 
 use super::fold::{Bucket, Fold};
 use super::page::{advance, Held, State};
-use super::{Aggregate, Foldable, Frame, Live, LiveDelivery, LiveStats};
+use super::{Aggregate, Foldable, Frame, LiveDelivery, LivePage, LiveStats};
 use crate::home::Core;
 use crate::Error;
 use worth_query_runtime::{admit_page, PageAdmission};
@@ -33,13 +33,13 @@ pub enum GroupDelta<K> {
     Remove { key: K },
 }
 
-/// A live query folded per value of a key of type `K` ([`Live::grouped`]).
+/// A live query folded per value of a key of type `K` ([`LivePage::grouped`]).
 pub struct LiveGroup<P, Q, K> {
-    live: Live<P, Q>,
+    live: LivePage<P, Q>,
     key: PhantomData<fn() -> K>,
 }
 
-impl<P, Q: PageSpec> Live<P, Q> {
+impl<P, Q: PageSpec> LivePage<P, Q> {
     /// Groups the rows the query admits by the disclosed value of `key` and
     /// folds `field` over each group, watching only the key, `field`, and what
     /// admits a row to the query.
@@ -63,7 +63,7 @@ impl<P, Q: PageSpec> Live<P, Q> {
 }
 
 impl<P, Q: PageSpec, K: FieldType + Ord> LiveGroup<P, Q, K> {
-    /// The frame since the last poll, as [`Live::poll`] paces it: a
+    /// The frame since the last poll, as [`LivePage::poll`] paces it: a
     /// `Delta` names each bucket whose fold changed, in key order, and
     /// `Quiet` means no bucket's did.
     pub fn poll(&mut self) -> Result<Frame<BTreeMap<K, Aggregate>, Vec<GroupDelta<K>>>, Error> {
@@ -88,7 +88,7 @@ impl<P, Q: PageSpec, K: FieldType + Ord> LiveGroup<P, Q, K> {
     }
 
     /// Underlying live query handle for dirty callbacks and posture bounds.
-    pub fn live(&self) -> &Live<P, Q> {
+    pub fn live(&self) -> &LivePage<P, Q> {
         &self.live
     }
 

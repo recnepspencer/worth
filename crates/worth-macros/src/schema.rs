@@ -54,6 +54,11 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             value: Value::Path(field),
         });
     }
+    let codec = if attrs.flag("binary")? {
+        crate::binary::row_codec(&input, name.clone(), version)?
+    } else {
+        TokenStream::new()
+    };
     let packed = attrs.has("part_of");
     let family = crate::parts::declaration(ident, &mut attrs, &mut fields)?;
     let indexes = field_index::take(&name, &mut fields, Some((ident, &input.vis)))?;
@@ -105,7 +110,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         .err()
         .map(|e| e.into_compile_error());
     let entry = declaration(policy);
-    Ok(quote!(#diagnostic #row #entity #new #admission #family #edits #entry #markers))
+    Ok(quote!(#diagnostic #codec #row #entity #new #admission #family #edits #entry #markers))
 }
 
 /// Keep diagnostics on the use site even when an alias or an imported

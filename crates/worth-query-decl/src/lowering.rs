@@ -19,10 +19,10 @@ pub use crate::decl::{
     QueryDecl, QueryParam, QuestionSpec, RankOrder, ReachDecl, Read, RecordAccess, RecordDecl,
     RecordExpiry, RecordPlacement, RecordWriter, ReductionDecl, RelationDecl, Reproducibility,
     Reviewed, RowScope, RowSelection, SelectedField, SharedDecl, SplitsWith, TopologicalRank,
-    Transition, UniqueDecl, WorthAbilities, WorthAction, WorthApprovalCase, WorthAspect,
-    WorthBranch, WorthEffect, WorthEntity, WorthIndex, WorthNamingScheme, WorthOwned,
-    WorthPrincipal, WorthProducer, WorthQuestion, WorthReach, WorthRecord, WorthRelation,
-    WorthShared, WorthSubject, WritableField, Writes, WritesField,
+    Transition, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEffect,
+    WorthEntity, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer,
+    WorthQuestion, WorthReach, WorthRecord, WorthRelation, WorthShared, WorthSubject,
+    WritableField, Writes, WritesField,
 };
 pub use crate::field::{
     decode_atomic, encode_atomic, AdmittedIn, BlobSlot, DeltaSum, ElementKeys, FieldShape,

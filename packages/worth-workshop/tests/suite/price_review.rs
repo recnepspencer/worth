@@ -65,14 +65,14 @@ fn accept_bolts(
     price: i64,
     proof: Option<&FreshAuthProof>,
 ) -> Result<(), worth_query_host::Error> {
-    let plan = buyer.plan_reviewed(
+    let plan = buyer.plan((
         reviewed,
         key,
         AcceptPrice {
             line: PoLine::at(BOLTS)?,
             price,
         },
-    )?;
+    ))?;
     Ok(buyer.execute(&plan, proof)?)
 }
 
@@ -137,14 +137,14 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
         &unproven,
         Err(e) if e.step_up_subject().is_some()
     ));
-    let plan = buyer.plan_reviewed(
+    let plan = buyer.plan((
         shown.head(),
         key,
         AcceptPrice {
             line: PoLine::at(BOLTS)?,
             price: QUOTED,
         },
-    )?;
+    ))?;
     let proof = w.step_up(&plan)?;
     accept_bolts(&buyer, shown.head(), key, QUOTED, Some(&proof))?;
     drop(shown);
@@ -154,14 +154,14 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
     let (_, publication) =
         buyer.observe_publication(|s| accept_bolts(s, &reviewed, key, QUOTED, Some(&fresh)))?;
     assert!(publication.is_none());
-    let changed = buyer.plan_reviewed(
+    let changed = buyer.plan((
         &reviewed,
         key,
         AcceptPrice {
             line: PoLine::at(BOLTS)?,
             price: QUOTED + 1,
         },
-    )?;
+    ))?;
     let changed_proof = w.step_up(&changed)?;
     assert!(matches!(
         buyer.execute(&changed, Some(&changed_proof)),
@@ -204,27 +204,27 @@ fn a_concurrent_revision_on_main_surfaces_a_conflict_in_the_review() -> Test {
     let stale = buyer.durable_shown()?;
     w.draft(ORDER + 1)?;
     let key = IdempotencyKey::unbounded([21; 32]);
-    let proof = w.step_up(&buyer.plan_reviewed(
+    let proof = w.step_up(&buyer.plan((
         stale.head(),
         key,
         AcceptPrice {
             line: PoLine::at(BOLTS)?,
             price: 130,
         },
-    )?)?;
+    ))?)?;
     let moved = accept_bolts(&buyer, stale.head(), key, 130, Some(&proof));
     assert!(matches!(
         moved,
         Err(ref e) if e.is_lost_race()
     ));
-    let proof = w.step_up(&buyer.plan_reviewed(
+    let proof = w.step_up(&buyer.plan((
         buyer.durable_shown()?.head(),
         key,
         AcceptPrice {
             line: PoLine::at(BOLTS)?,
             price: 130,
         },
-    )?)?;
+    ))?)?;
     accept_bolts(
         &buyer,
         buyer.durable_shown()?.head(),
@@ -260,14 +260,14 @@ fn a_price_written_straight_onto_main_lands_only_once_stepped_up_to() -> Test {
     assert!(refused_by_gate(revised), "a revision is gated too");
     assert_eq!(bolt(&w)?, (BOLT_PRICE, BOLT_PRICE));
     // Once the buyer steps up to approve it, the revision lands.
-    let proof = w.step_up(&buyer.plan_reviewed(
+    let proof = w.step_up(&buyer.plan((
         buyer.durable_shown()?.head(),
         IdempotencyKey::unbounded([21; 32]),
         AcceptPrice {
             line: PoLine::at(BOLTS)?,
             price: QUOTED,
         },
-    )?)?;
+    ))?)?;
     accept_bolts(
         &buyer,
         buyer.durable_shown()?.head(),
@@ -325,14 +325,14 @@ fn price_step_up_refuses_a_substituted_amount_without_spending_the_proof() -> Te
     let buyer = w.buyer_session()?;
     let shown = buyer.durable_shown()?;
     let key = IdempotencyKey::unbounded([42; 32]);
-    let proof = w.step_up(&buyer.plan_reviewed(
+    let proof = w.step_up(&buyer.plan((
         shown.head(),
         key,
         AcceptPrice {
             line: PoLine::at(BOLTS)?,
             price: 1_000,
         },
-    )?)?;
+    ))?)?;
     let changed = accept_bolts(&buyer, shown.head(), key, 100_000, Some(&proof));
     assert!(
         matches!(changed, Err(ref e) if e.step_up_subject() == Some(PoLine::at(BOLTS)?.id())),
@@ -353,13 +353,13 @@ fn reviewed_http_price_requires_the_disclosed_page_and_a_passkey_for_exact_cents
     let buyer = w.buyer_session()?;
     let head = buyer.review_position()?;
     let price_plan = |price| -> Test<_> {
-        Ok(buyer.plan_reviewed_query(
+        Ok(buyer.plan((
             &head,
             AcceptPrice {
                 line: PoLine::at(BOLTS)?,
                 price,
             },
-        )?)
+        ))?)
     };
     let token = w.buyer.token.clone();
     let page = w.buyer_door.get("/desk/lines", &token)?;

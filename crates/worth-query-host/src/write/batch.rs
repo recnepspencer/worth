@@ -62,15 +62,16 @@ impl<P: ProgramScope> Batch<P> {
     }
 }
 impl<P: ProgramScope> Batch<P> {
-    pub(crate) fn execute(
+    pub(crate) fn execute<T: From<(Vec<EntityId>, Option<worth_home::Receipt>)>>(
         self,
         core: &std::sync::Arc<crate::home::Core>,
         resources: &P::Resources,
         (branch, reader): (worth_id::BranchId, worth_relational::Reader),
         principal: EntityId,
-    ) -> Result<Vec<EntityId>, Error> {
+        staging: Option<super::preview::Staging<'_, Vec<EntityId>, T, Error>>,
+    ) -> Result<T, Error> {
         let batch = self;
-        let (made, _): (_, Option<worth_home::Receipt>) = super::act(
+        super::act(
             core,
             resources,
             (branch, reader),
@@ -124,9 +125,8 @@ impl<P: ProgramScope> Batch<P> {
                     .take()
                     .unwrap_or_default())
             },
-            None,
-        )?;
-        Ok(made)
+            staging,
+        )
     }
 }
 

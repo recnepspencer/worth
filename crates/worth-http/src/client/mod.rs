@@ -257,7 +257,8 @@ impl<'a> ClientContract<'a> {
                         path,
                         if shape.quorum {
                             &[
-                                "", "_input", "_output", "_path", "_plan", "_approve", "_execute",
+                                "", "_input", "_output", "_path", "_review", "_plan", "_approve",
+                                "_execute",
                             ]
                         } else {
                             &["", "_input", "_output", "_path"]

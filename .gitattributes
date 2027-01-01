@@ -14,3 +14,4 @@ proofs/quint/relational/*.itf.json text eol=lf
 proofs/quint/conformance/*.itf.json text eol=lf
 proofs/quint/sso/*.itf.json text eol=lf
 proofs/quint/jobs/*.itf.json text eol=lf
+crates/worth-http/tests/suite/pin.json text eol=lf

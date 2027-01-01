@@ -30,6 +30,17 @@ fn post(door: &impl Browser, path: &str, headers: &HeaderMap, body: &[u8]) -> Te
 fn a_submitted_order_syncs_and_ships_over_post_quantum_loopback() -> Test {
     let w = World::open()?;
     let job = w.submit(ORDER)?;
+    let session = w.buyer_session()?;
+    let demand = worth_workshop::OrderPage {
+        order: worth_workshop::PurchaseOrder::at(ORDER)?,
+    };
+    let world = session.at(session.pin()?.commit())?;
+    let submitted = session.read(demand.clone())?;
+    let mut follow = session.watch(demand.clone())?;
+    assert_eq!(
+        follow.frames()?.accept()?,
+        worth_query_host::Live::Value(submitted.clone())
+    );
     let (mut worker, leases) = w.worker()?;
     worker.drain_due()?;
     let lease = leases.try_recv()?;
@@ -83,6 +94,14 @@ fn a_submitted_order_syncs_and_ships_over_post_quantum_loopback() -> Test {
             Ok(())
         })
     })?;
+    let synced = session.read(demand.clone())?;
+    assert_eq!(synced.erp_order, 7001);
+    assert_eq!(
+        follow.frames()?.accept()?,
+        worth_query_host::Live::Value(synced)
+    );
+    assert_eq!(world.read(demand)?, submitted);
+    follow.close();
     w.pump(&mut worker, || {
         let intakes = w.desk.price_intakes()?.len();
         Ok(w.order(ORDER)?.shipment == SHIPMENT_SHIPPED && intakes == 1)

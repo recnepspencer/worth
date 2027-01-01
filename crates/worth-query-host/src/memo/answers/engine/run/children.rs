@@ -95,7 +95,7 @@ impl Engine<'_> {
 
     /// Settles independent questions on the workers to spare, and leaves
     /// what a loop over them in asking order leaves.
-    pub(super) fn each(
+    pub(in crate::read::answers) fn each(
         &self,
         at: &Descent<'_>,
         questions: &[Question],

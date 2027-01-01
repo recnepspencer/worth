@@ -6,9 +6,7 @@ use worth_query_decl::lowering::{
     WorthRelation, WorthSettledRow,
 };
 use worth_query_decl::EntityRef;
-use worth_query_runtime::{
-    BrokenPick, Error, NeighborBatch, PairQuery, Picked, RawSettledPage, RuntimeReadOps,
-};
+use worth_query_runtime::{BrokenPick, Error, NeighborBatch, PairQuery, Picked, RuntimeReadOps};
 use worth_relational::{
     EdgeDirection, EntityLineage, EntityName, NameSelection, ResolvedName, WalkLimit,
 };
@@ -19,6 +17,7 @@ use crate::read::{EdgeChange, ReadHead, Reads, RowChange, Walk};
 impl<P, W> RuntimeReadOps<P> for Reads<'_, P, W> {
     type Snapshot = ReadHead<P>;
     type Disclosed<E> = DisclosedEntity<E>;
+    type Page<R: WorthSettledRow> = crate::SettledPage<R>;
     type Walk<E> = Walk<E>;
     type RowChange = RowChange;
     type EdgeChange = EdgeChange;
@@ -170,22 +169,20 @@ impl<P, W> RuntimeReadOps<P> for Reads<'_, P, W> {
     fn runtime_pairs<WP: WorthPairProducer>(
         &self,
         query: PairQuery<WP>,
-    ) -> Result<RawSettledPage<WP::Row, Self::Disclosed<WP::Row>>, Error>
+    ) -> Result<Self::Page<WP::Row>, Error>
     where
         P: Declares<PairProducer, WP>,
     {
-        let page = self.inner.pairs::<WP>(query)?;
-        Ok((page.rows, page.gaps))
+        self.inner.pairs::<WP>(query)
     }
     fn runtime_settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,
         probe: &RawIndexProbe,
-    ) -> Result<RawSettledPage<I::On, Self::Disclosed<I::On>>, Error>
+    ) -> Result<Self::Page<I::On>, Error>
     where
         P: Declares<Index, I>,
     {
-        let page = self.inner.settled::<I>(probe)?;
-        Ok((page.rows, page.gaps))
+        self.inner.settled::<I>(probe)
     }
     fn runtime_diff_from(&self, _earlier: &Self::Snapshot) -> Result<Vec<Self::RowChange>, Error> {
         Err(self.inner.outside("diff_from"))

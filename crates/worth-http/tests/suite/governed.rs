@@ -7,7 +7,7 @@ use std::{num::NonZeroU8, sync::Arc};
 use worth_http::{HttpLimits, WorthHttpServer};
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy, Rights,
-    ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthApprovalCase, WorthEntity,
+    ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthEntity,
 };
 use worth_query_host::{
     grant_named, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, MAIN,
@@ -24,22 +24,29 @@ const RULE: QuorumExpr = QuorumExpr::AtLeast {
     ability: Role::Reviewer.ability(),
     distinct_from_authors: true,
 };
-#[derive(WorthEntity)]
-#[worth(name = "stock.item")]
+#[worth_query_decl::entity(name = "stock.item", edits(insert, set(quantity), delete))]
 pub struct Item {
     revision: u32,
     quantity: u32,
 }
-#[derive(WorthEntity)]
-#[worth(name = "stock.basis")]
+#[derive(WorthEntity, Clone, Eq, PartialEq)]
+#[worth(binary, name = "stock.basis")]
 pub struct Basis {
     revision: u32,
 }
-#[derive(WorthApprovalCase)]
-#[worth(name="stock.revision",subject=Item,output=Basis,reads(Item::REVISION))]
-pub struct Revision;
+#[worth_query_host::read(program=Warehouse,name="stock.revision")]
+pub fn revision(
+    reads: &worth_query_host::Reads,
+    item: worth_query_decl::EntityRef<Item>,
+) -> worth_query_host::Answer<Basis> {
+    let revision = reads
+        .field(item, Item::REVISION)?
+        .present()
+        .ok_or_else(|| worth_query_host::Error::not_found_entity(item.id()))?;
+    Ok(Basis { revision })
+}
 #[derive(WorthAction)]
-#[worth(name="stock.release",subject=item,writes(Item::QUANTITY),quorum=RULE,approves=Revision)]
+#[worth(name="stock.release",subject=item,writes(Item::QUANTITY,Item::REVISION),quorum(RULE,reviewing=revision))]
 pub struct Release {
     item: EntityRef<Item>,
     quantity: u32,
@@ -48,6 +55,7 @@ impl InstalledAction<Warehouse> for Release {
     type Made = ();
     type Refusal = Error;
     fn apply(d: &mut Draft<'_, Warehouse, Self>, input: Self, _: &()) -> Result<(), Error> {
+        d.set(input.item, Item::REVISION, 4)?;
         d.set(input.item, Item::QUANTITY, input.quantity)
     }
 }
@@ -120,10 +128,14 @@ pub fn adjust(
 worth_program! {
     pub struct Warehouse;
     name:"warehouse",
-    declare:[Item,Role,Create,Release,Items,Recount,Adjust,Check],
+    declare:[Revision,Item,Role,Create,Release,Items,Recount,Adjust,Check],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
     expose Dispatch at "/v1" {
+        watch Revision => "items/{item}/revision",
         read Items => "revisions/{revision}",
+        act NewItem => "new",
+        act EditItem => "update/{target}",
+        act DeleteItem => "remove/{target}",
         act Adjust => "items/{item}/adjust",
         act Recount => "items/{item}/recount",
         act Release => "items/{item}/release",
@@ -202,7 +214,7 @@ fn first_execution_requires_a_query_and_fences_the_sampled_position_even_without
     let (home, item, author) = warehouse()?;
     let session = home.session(author)?;
     let position = session.review_position()?;
-    let adjust = session.plan_reviewed_query(&position, Adjust { item, quantity: 30 })?;
+    let adjust = session.plan((&position, Adjust { item, quantity: 30 }))?;
     assert!(session.execute(&adjust, None).is_err());
     session.act(Create {})?;
     for keyed in [false, true] {
@@ -278,13 +290,6 @@ fn warehouse() -> Test<(Home<Warehouse>, EntityRef<Item>, worth_query_decl::Enti
             }
             Ok(value)
         })
-        .bind_case::<Release>(|reads, id, _| {
-            let revision = reads
-                .field(id, Item::REVISION)?
-                .present()
-                .ok_or_else(|| Error::not_found_entity(id.id()))?;
-            Ok(reads.case(Basis { revision }))
-        })
         .open()?;
     let author = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
     let reviewer = home.govern(|tx| tx.set_principal(b"teller", true))?.0;
@@ -304,7 +309,7 @@ fn warehouse() -> Test<(Home<Warehouse>, EntityRef<Item>, worth_query_decl::Enti
             tx.grant(&Grant::allow(
                 grant_named(scope),
                 who,
-                Rights::of(&[Ability::Read, Ability::Write]),
+                Rights::of(&[Ability::Read, Ability::Write, Ability::Delete]),
                 GrantTarget::Scope(ScopeKey::DEFAULT),
             ))
         })?;
@@ -342,6 +347,72 @@ fn declared_refusal_says_why_and_never_publishes_the_refused_edit() -> Test {
 }
 
 #[test]
+fn generated_edits_mount_from_entity_membership() -> Test {
+    let (home, _, _) = warehouse()?;
+    let made = post(
+        &home,
+        "/v1/new",
+        "verified",
+        &json!({"revision":7,"quantity":42}),
+        200,
+    )?;
+    let id = made["result"].as_str().ok_or("created entity id")?;
+    let page = || exchange(&home, &bank::request("GET", "/v1/revisions/7", "", ""), 200);
+    assert!(page()?.contains(id));
+    post(
+        &home,
+        &format!("/v1/update/{id}"),
+        "verified",
+        &json!({"value_quantity":12}),
+        200,
+    )?;
+    assert!(page()?.contains(r#""quantity":12"#));
+    post(
+        &home,
+        &format!("/v1/remove/{id}"),
+        "verified",
+        &json!({}),
+        200,
+    )?;
+    assert!(!page()?.contains(id));
+    Ok(())
+}
+
+#[test]
+fn native_review_uses_the_same_disclosed_fields_for_get_and_stream() -> Test {
+    let (home, item, _) = warehouse()?;
+    let path = format!(
+        "/v1/items/{}/revision",
+        BASE.encode(item.id().to_le_bytes())
+    );
+    for headers in ["", "Accept: text/event-stream\r\n"] {
+        let response = exchange(&home, &bank::request("GET", &path, headers, ""), 200)?;
+        assert!(response.contains(r#""revision":3"#), "{response}");
+        assert!(!response.contains("quantity"), "{response}");
+        assert_eq!(response.contains("Reset"), !headers.is_empty());
+    }
+    let door = WorthHttpServer::new(home, Dispatch::router()?, Auth, HttpLimits::default())?;
+    let mut reactor = door.reactor()?;
+    let connection = reactor.connect(None)?;
+    let mut wire = Vec::new();
+    reactor.step(connection, &bank::upgrade(), &mut wire)?;
+    assert!(wire.starts_with(b"HTTP/1.1 101"));
+    wire.clear();
+    let subscribe = worth_http::WorthFrame::Subscribe {
+        path,
+        params: Value::Null,
+    };
+    reactor.step(connection, &bank::binary(&subscribe)?, &mut wire)?;
+    let worth_http::WorthFrame::Reset { page, .. } =
+        worth_http::WorthBin::decode(bank::payload(&wire)?)?
+    else {
+        return Err("expected the initial review".into());
+    };
+    assert_eq!(page.pointer("/0/fields"), Some(&json!({"revision":3})));
+    Ok(())
+}
+
+#[test]
 fn approval_survives_new_servers_but_never_authorizes_an_altered_payload() -> Test {
     let (home, item, author) = warehouse()?;
     let session = home.session(author)?;
@@ -354,7 +425,7 @@ fn approval_survives_new_servers_but_never_authorizes_an_altered_payload() -> Te
         200,
     )?;
     let digest = plan.get("digest").and_then(Value::as_str).ok_or("digest")?;
-    assert_eq!(plan.pointer("/review/quantity"), Some(&json!(10)));
+    assert_eq!(plan.get("review"), Some(&json!({"revision":3})));
     let request = |n| json!({"digest":digest,"payload":{"quantity":n}});
     post(
         &home,
@@ -385,12 +456,22 @@ fn approval_survives_new_servers_but_never_authorizes_an_altered_payload() -> Te
         412,
     )?;
     assert_eq!(session.pin()?.view(item)?.quantity, 0);
+    let execute = bank::request(
+        "POST",
+        &format!("{base}/execute"),
+        "Content-Type: application/json\r\nIdempotency-Key: release-1\r\n",
+        &request(10).to_string(),
+    );
+    let first = exchange(&home, &execute, 200)?;
+    assert_eq!(session.pin()?.view(item)?.revision, 4);
+    let retry = exchange(&home, &execute, 200)?;
+    assert_eq!(first, retry);
     post(
         &home,
         &format!("{base}/execute"),
         "verified",
         &request(10),
-        200,
+        412,
     )?;
     assert_eq!(session.pin()?.view(item)?.quantity, 10);
     Ok(())
@@ -492,9 +573,16 @@ fn generated_clients_follow_published_paths_and_require_nullable_results() -> Te
     std::fs::write(
         root.join("count.ts"),
         r#"
-import {post_v1_items_item_recount as recount, type post_v1_items_item_recount_output as Receipt} from './index';
+import {post_v1_items_item_release_plan as plan, post_v1_items_item_recount as recount, type post_v1_items_item_recount_output as Receipt} from './index';
 
 async function count() {
+  const review = (value: unknown) => plan(async () => ({
+    status: 200, body: JSON.stringify({digest: 'abc', review: value})
+  }), {item: 'x', quantity: 1});
+  const planned = await review({revision: 3});
+  if (!planned.ok || planned.review.revision !== 3) throw Error('missing disclosed review');
+  if ((await review({quantity: 1})).ok) throw Error('accepted action arguments as review');
+  if ((await review({revision: "3"})).ok) throw Error('accepted an ill-typed revision');
   const receipts: Receipt[] = [{note: 'counted'}, {note: null}];
   if (false) {
     // @ts-expect-error null is explicit, the member cannot be omitted
@@ -518,7 +606,7 @@ async function count() {
 void count();
 "#,
     )?;
-    let status = std::process::Command::new("tsc")
+    let status = std::process::Command::new(if cfg!(windows) { "tsc.cmd" } else { "tsc" })
         .current_dir(&root)
         .args([
             "--strict",

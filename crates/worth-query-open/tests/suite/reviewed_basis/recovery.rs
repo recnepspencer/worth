@@ -32,7 +32,7 @@ fn a_lost_reply_replays_from_bytes_in_a_fresh_process() {
             session
                 .execute(
                     &session
-                        .plan_reviewed(
+                        .plan((
                             shown.head(),
                             key,
                             ApplyBatch {
@@ -40,7 +40,7 @@ fn a_lost_reply_replays_from_bytes_in_a_fresh_process() {
                                 insert_x: Some(i64::from(payload[0])),
                                 ..ApplyBatch::empty()
                             },
-                        )
+                        ))
                         .unwrap(),
                     None,
                 )
@@ -74,7 +74,7 @@ fn a_lost_reply_replays_from_bytes_in_a_fresh_process() {
                 let key = IdempotencyKey::unbounded(raw);
                 session.execute(
                     &session
-                        .plan_reviewed(
+                        .plan((
                             &reviewed,
                             key,
                             ApplyBatch {
@@ -82,7 +82,7 @@ fn a_lost_reply_replays_from_bytes_in_a_fresh_process() {
                                 insert_x: Some(i64::from(digest[0])),
                                 ..ApplyBatch::empty()
                             },
-                        )
+                        ))
                         .unwrap(),
                     None,
                 )
@@ -188,7 +188,7 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
         let row = editor
             .execute(
                 &editor
-                    .plan_reviewed(
+                    .plan((
                         shown.head(),
                         key,
                         ApplyBatch {
@@ -196,7 +196,7 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
                             insert_x: Some(17),
                             ..ApplyBatch::empty()
                         },
-                    )
+                    ))
                     .unwrap(),
                 None,
             )
@@ -217,7 +217,7 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
         assert!(editor
             .execute(
                 &editor
-                    .plan_reviewed(
+                    .plan((
                         &review,
                         key,
                         ApplyBatch {
@@ -225,7 +225,7 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
                             insert_x: Some(17),
                             ..ApplyBatch::empty()
                         },
-                    )
+                    ))
                     .unwrap(),
                 None
             )

@@ -95,7 +95,7 @@ impl AssemblyRead {
             .at
             .compute_job(ExecutionBudget::bounded(all, all), stop)?;
         let (quote, _) = job.run(|job| job.ask::<Quote>(&id))?;
-        let worth_query_decl::Answer::Answered(bytes) = quote;
+        let worth_query_decl::Reply::Answered(bytes) = quote;
         Ok(bytes)
     }
 }

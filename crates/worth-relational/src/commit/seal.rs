@@ -129,6 +129,8 @@ impl Tx {
                 return Err(error.into());
             }
             *work
+        } else if let Some(team) = &self.base.workers {
+            team.issue_root_work(self.budget, stop)
         } else {
             issue_root_work(policy, self.budget, stop)
         };

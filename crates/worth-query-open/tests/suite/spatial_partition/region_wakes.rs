@@ -338,7 +338,7 @@ fn a_dropped_preview_leaves_the_runs_and_outputs_of_a_home_that_never_made_one()
         if previewed {
             // One window reads another range and the crate reaches it.
             let staged = s
-                .prepare_preview(
+                .with((
                     &s.plan(Move {
                         ops: worth_query_decl::BoundedVec::new(vec![
                             YardOp::SetWindowStart {
@@ -354,8 +354,8 @@ fn a_dropped_preview_leaves_the_runs_and_outputs_of_a_home_that_never_made_one()
                     })
                     .unwrap(),
                     None,
-                    |_, _| Ok(()),
-                )
+                ))
+                .and_then(|proposal| proposal.inspect(|_, _| Ok(())))
                 .unwrap();
             drop(staged);
             assert_eq!(taken(&ran).0.last(), Some(&90));

@@ -14,7 +14,8 @@ use worth_value::Value;
 /// Disclosed hits together with every visible gap in the requested partition.
 /// Even an empty spatial result can have gaps.
 #[must_use]
-pub(crate) struct SettledPage<R: WorthSettledRow> {
+// v2-guard: plain-data
+pub struct SettledPage<R: WorthSettledRow> {
     pub rows: Vec<(SettledRef<R>, DisclosedEntity<R>)>,
     pub gaps: Vec<Gap>,
 }
@@ -29,6 +30,17 @@ impl<R: WorthSettledRow> std::fmt::Debug for SettledPage<R> {
 }
 
 impl<R: WorthSettledRow> SettledPage<R> {
+    pub fn into_parts(self) -> (Vec<(SettledRef<R>, DisclosedEntity<R>)>, Vec<Gap>) {
+        (self.rows, self.gaps)
+    }
+
+    pub fn complete(self) -> Result<Vec<(SettledRef<R>, DisclosedEntity<R>)>, Self> {
+        if self.gaps.is_empty() {
+            Ok(self.rows)
+        } else {
+            Err(self)
+        }
+    }
     /// The page of `rows` settled `by` one producer, as `view` shows them.
     pub(super) fn disclosed(
         view: &ReadView,

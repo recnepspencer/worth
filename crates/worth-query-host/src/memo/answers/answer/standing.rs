@@ -1,7 +1,7 @@
 use super::{
-    asking, column_of, corrupt, decode_evolved, encode_column, engine, inspect, Answer,
-    CurrentStanding, Declares, DecodeBudget, Entity, EntityRef, Error, FamilyAnswer, Observation,
-    Producer, RawBytes, ReadHead, Standing, StandingVerdict, Work, WorthAnswer,
+    asking, column_of, corrupt, decode_evolved, encode_column, engine, inspect, CurrentStanding,
+    Declares, DecodeBudget, Entity, EntityRef, Error, FamilyAnswer, Observation, Producer,
+    RawBytes, ReadHead, Reply, Standing, StandingVerdict, Work, WorthAnswer,
 };
 use worth_id::CommitId;
 use worth_query_decl::lowering::WorthProducer;
@@ -50,8 +50,8 @@ impl<P> ReadHead<P> {
         }
         let cached = settled.cached;
         let output = match asking::decoded::<A::Question>(&cached.value)? {
-            Answer::Answered(output) => output,
-            Answer::Declined(_) => {
+            Reply::Answered(output) => output,
+            Reply::Declined(_) => {
                 return Err(worth_query_runtime::error_from_inner(
                     worth_query_runtime::ErrorInner::QuestionDeclined { recipe },
                 ))
@@ -192,12 +192,7 @@ fn current<A: WorthAnswer>(
     pin.core.lowered.layout(table)?.admit_row_type::<A>()?;
     pin.read(|view| {
         let mut session = ReadSession::default();
-        let winner = view.latest_answer(subject, table, |row| {
-            let opened = super::disclosed_answer(pin, view, row)?;
-            Ok::<_, Error>(
-                opened.map(|value| (CommitId::from_bytes(value.line.evidence_stamp()), value)),
-            )
-        })?;
+        let winner = super::latest(pin, view, subject, table)?;
         session.observe(RecordedRead::Witness {
             subject,
             table,
@@ -245,7 +240,16 @@ impl<P, W> super::super::Reads<'_, P, W> {
     where
         P: Declares<Entity, A> + Declares<Producer, A::Question>,
     {
-        let inner = &self.inner;
+        self.inner.current::<A>(subject)
+    }
+}
+
+impl super::super::Recording<'_> {
+    pub(in crate::read::answers) fn current<A: WorthAnswer>(
+        &self,
+        subject: EntityRef<A::Subject>,
+    ) -> Result<Option<StandingAnswer<A>>, Error> {
+        let inner = self;
         inner.call.read(|| {
             inner.admit(A::ROW_NAME)?;
             let pin = inner.snapshot.pinned()?;

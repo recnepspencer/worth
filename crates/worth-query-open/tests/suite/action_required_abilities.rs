@@ -27,9 +27,7 @@ fn a_revoked_approver_replays_no_keyed_receipt() {
     let approve = || {
         let key = IdempotencyKey::unbounded([1; 32]);
         approver.execute(
-            &approver
-                .plan_reviewed(shown.head(), key, ReviewPo { po })
-                .unwrap(),
+            &approver.plan((shown.head(), key, ReviewPo { po })).unwrap(),
             None,
         )
     };

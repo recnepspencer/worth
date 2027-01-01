@@ -965,14 +965,22 @@ const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLea
 };
 
 #[derive(WorthEntity)]
-#[worth(name = "bank.price")]
+#[worth(binary, name = "bank.price")]
 pub struct Price {
     cents: i64,
 }
 
-#[derive(worth_query_decl::WorthApprovalCase)]
-#[worth(name = "bank.price_of", subject = Allocation, output = Price, reads(Allocation::USD_CENTS))]
-pub struct PriceOf;
+#[worth_query_host::read(name = "bank.price_of")]
+pub fn price_of(
+    reads: &worth_query_host::Reads,
+    allocation: worth_query_decl::EntityRef<Allocation>,
+) -> worth_query_host::Answer<Price> {
+    let cents = reads
+        .field(allocation, Allocation::USD_CENTS)?
+        .present()
+        .ok_or_else(|| worth_query_host::Error::not_found_entity(allocation.id()))?;
+    Ok(Price { cents })
+}
 
 pub fn pricing<P>(builder: worth_query_open::HomeBuilder<P>) -> worth_query_open::HomeBuilder<P>
 where
@@ -994,13 +1002,7 @@ where
             }
             Ok(0)
         });
-    builder.bind_case::<Reprice>(|reads, id, _| {
-        let cents = reads
-            .field(id, Allocation::USD_CENTS)?
-            .present()
-            .ok_or_else(|| worth_query_host::Error::not_found_entity(id.id()))?;
-        Ok(reads.case(Price { cents }))
-    })
+    builder
 }
 
 #[derive(WorthAction, Clone, Copy)]
@@ -1008,8 +1010,7 @@ where
     name = "bank.reprice",
     subject = allocation,
     writes(Allocation::USD_CENTS),
-    quorum = REVIEW,
-    approves = PriceOf
+    quorum(REVIEW,reviewing=price_of)
 )]
 pub struct Reprice {
     pub allocation: EntityRef<Allocation>,
@@ -1238,7 +1239,7 @@ worth_program! {
     name: "bank",
     version: 1,
     resources: [BankHooks],
-    declare: [
+    declare: [PriceOf,
         CreditFloor,
         ByCreditLimit,
         CreditAlias,

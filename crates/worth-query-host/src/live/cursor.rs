@@ -347,11 +347,11 @@ impl LiveCursor {
 
     pub(super) fn delivery(
         &self,
-        demand: &Arc<super::demand::Demand>,
+        demand: Option<&Arc<super::demand::Demand>>,
     ) -> Result<LiveDelivery, Error> {
         Ok(LiveDelivery(
             Arc::downgrade(self.subscription.as_ref().ok_or(Error::live_closed())?),
-            Arc::downgrade(demand),
+            demand.map_or_else(Weak::new, Arc::downgrade),
         ))
     }
 

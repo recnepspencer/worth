@@ -15,7 +15,7 @@ use worth_query_decl::lowering::{Declares, Index, SettledRef, WorthIndex, WorthS
 
 /// Replace the coverage list and apply the changed rows by identity.
 // v2-guard: plain-data
-pub(crate) struct SettledDelta<R: WorthSettledRow> {
+pub struct SettledDelta<R: WorthSettledRow> {
     pub changed: Vec<(SettledRef<R>, DisclosedEntity<R>)>,
     pub removed: Vec<SettledRef<R>>,
     pub gaps: Vec<Gap>,
@@ -32,7 +32,7 @@ struct Held<R: WorthSettledRow> {
     gaps: Vec<Gap>,
 }
 
-pub(crate) struct LiveSettled<R: WorthSettledRow> {
+pub struct LiveSettled<R: WorthSettledRow> {
     changes: Changes,
     demand: Demand,
     evaluate: Box<Evaluate<R>>,
@@ -106,7 +106,7 @@ impl<R: WorthSettledRow> LiveSettled<R> {
     }
     pub fn poll(&mut self) -> Result<Frame<SettledPage<R>, SettledDelta<R>>, Error> {
         let awaiting = self.held.is_none() && self.demand.awaiting_authority()?;
-        let (wake, plan) = super::Live::<(), R>::drive(
+        let (wake, plan) = super::LivePage::<(), R>::drive(
             &mut self.changes,
             self.held.is_none() && !awaiting,
             awaiting,

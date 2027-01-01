@@ -35,11 +35,12 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::lowering::{Action, Declares, ProgramScope, ProjectResources};
 use worth_relational::{BranchHead, ExpectedSharingToken, Reader, MAIN};
 
-pub use approval::Approval;
+pub use approval::{Approval, PlanInput};
 pub use blobs::BlobUpload;
 pub use branches::SessionBranches;
 pub use conflict::{Conflict, ConflictSeal, HistoryOperation, Resolution, ReviewTarget};
 pub use landing::LandingOutcome;
+pub use preview::Stage;
 pub use refs::RefTransaction;
 pub use review::ConflictReview;
 pub use secrets::reveal_intent;
@@ -393,6 +394,14 @@ impl<P: ProgramScope> Session<P> {
         self.pin()?.read(query)
     }
 
+    /// Direct recorded dependencies, without transferring the answer.
+    pub fn explain<Q: Read<P>>(
+        &self,
+        query: Q,
+    ) -> Result<std::sync::Arc<worth_relational::RecordedReads>, ReadRefusal> {
+        self.read_with_explain(query)
+            .map(|answer| answer.dependencies)
+    }
     /// Require an exact trace of the fields and relationships the function observed.
     pub fn read_with_explain<Q: Read<P>>(
         &self,
@@ -417,11 +426,13 @@ mod standing;
 impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     /// Commit installed actions atomically and return new row IDs in insertion order.
     pub fn batch(&self, batch: crate::Batch<P>) -> Result<Vec<EntityId>, Error> {
-        batch.execute(
+        let (made, _): (_, Option<worth_home::Receipt>) = batch.execute(
             &self.inner.core,
             self.resources_ref()?,
             (self.current_branch()?, self.reader()),
             self.principal(),
-        )
+            None,
+        )?;
+        Ok(made)
     }
 }

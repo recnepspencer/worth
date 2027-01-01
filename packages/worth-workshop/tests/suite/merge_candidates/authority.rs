@@ -107,11 +107,11 @@ fn price_review_with_moving_target() -> Test {
             let n = nonce.fetch_add(1, Ordering::Relaxed);
             let mut key_bytes = [0u8; 32];
             key_bytes[..8].copy_from_slice(&n.to_le_bytes());
-            let plan = reviewer.plan_reviewed(
+            let plan = reviewer.plan((
                 shown.head(),
                 IdempotencyKey::unbounded(key_bytes),
                 AcceptPrice { line, price: cents },
-            )?;
+            ))?;
             let proof = issuer.issue(
                 &n,
                 reviewer.principal(),

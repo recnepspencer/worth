@@ -206,27 +206,29 @@ fn a_viewer_sees_no_trace_of_counted_previews() {
         .settlement_stats::<Insured>(None)
         .unwrap();
     for pallets in [60, 70, CURSED] {
-        let _refused = busy.session.preview(
-            SetBayValueAndPallets {
+        let _refused = busy
+            .session
+            .with(SetBayValueAndPallets {
                 row: busy.bay,
                 pallets,
-            },
-            |(), head| head.output::<Insured>(busy.bay),
-        );
+            })
+            .and_then(|staged| staged.into_inspected(|(), head| head.output::<Insured>(busy.bay)));
     }
     busy.script.greedy.store(true, Ordering::SeqCst);
-    let stopped = busy.session.preview_plan(
-        &busy
-            .session
-            .plan(SetBayPallets {
-                row: busy.bay,
-                value: 80,
-            })
-            .unwrap()
-            .limit_settlement(budget(1 << 20, 1), CancellationSource::new().token()),
-        None,
-        |(), _| Ok(()),
-    );
+    let stopped = busy
+        .session
+        .with((
+            &busy
+                .session
+                .plan(SetBayPallets {
+                    row: busy.bay,
+                    value: 80,
+                })
+                .unwrap()
+                .limit_settlement(budget(1 << 20, 1), CancellationSource::new().token()),
+            None,
+        ))
+        .and_then(|proposal| proposal.settled()?.1.into_inspected(|(), _| Ok(())));
     assert!(stopped.unwrap_err().interruption().is_some());
     busy.script.greedy.store(false, Ordering::SeqCst);
     assert!(busy.sample().settlement.preview_executions >= 3);

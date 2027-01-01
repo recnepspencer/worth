@@ -1,41 +1,14 @@
 use worth_query_decl::lowering::{
-    Action, Approves, Declares, EndRef, Entity, Fold, NoDetail, OpenOf, PairProducer, PathProducer,
-    Producer, ProgramScope, QuestionOf, QuestionSpec, RefusalOf, ReleasedFold, RowWriter, Scalar,
-    Settled, SettledProducer, WorthAnswer, WorthApprovalCase, WorthFold, WorthPairProducer,
-    WorthPathProducer, WorthSettledRow, WorthShared, WorthSubject,
+    Action, Declares, EndRef, Entity, Fold, NoDetail, OpenOf, PairProducer, PathProducer, Producer,
+    QuestionOf, QuestionSpec, RefusalOf, ReleasedFold, RowWriter, Scalar, Settled, SettledProducer,
+    WorthAnswer, WorthFold, WorthPairProducer, WorthPathProducer, WorthSettledRow, WorthShared,
+    WorthSubject,
 };
-use worth_query_decl::EntityRef;
-use worth_query_host::{Demanded, Error, Home, Reads, Work};
-use worth_query_runtime::{
-    AnswerRejection, CaseCallback, CaseOutput, RuntimeCaseBuilder, RuntimeHome,
-    RuntimeRecipeBuilder, UploadedParts,
-};
+use worth_query_host::{Demanded, Home, Reads, Work};
+use worth_query_runtime::{AnswerRejection, RuntimeHome, RuntimeRecipeBuilder, UploadedParts};
 use worth_query_settle::{PathStep, ProducerReads, ProducerStop, Reached, RowSet, Unproduced};
 
 use super::PairDetail;
-
-struct CaseFn<F>(F);
-
-impl<P: ProgramScope, A: Approves, F> CaseCallback<P, A, Home<P>> for CaseFn<F>
-where
-    F: for<'r> Fn(
-            &Reads<'r, P, A::Case>,
-            EntityRef<<A::Case as WorthApprovalCase>::Subject>,
-            &A,
-        ) -> Result<CaseOutput<'r, <A::Case as WorthApprovalCase>::Output>, Error>
-        + Send
-        + Sync
-        + 'static,
-{
-    fn call<'r>(
-        &self,
-        reads: &<Home<P> as RuntimeCaseBuilder<P, A>>::Reads<'r>,
-        subject: EntityRef<<A::Case as WorthApprovalCase>::Subject>,
-        input: &A,
-    ) -> Result<CaseOutput<'r, <A::Case as WorthApprovalCase>::Output>, Error> {
-        (self.0)(reads, subject, input)
-    }
-}
 
 registrations! {
     // Typed declarations need no user-supplied closure. Visiting a part
@@ -159,80 +132,6 @@ registrations! {
         P: Declares<Producer, W> + Declares<Entity, <W::Subject as WorthSubject>::Input>,
     {
         self.bindings().settlement.register_rows::<W>(produce);
-        self
-    }
-
-    /// Install the producer for one action's declared approval case.
-    /// The callback receives only the declared reads, subject and canonical input.
-    ///
-    /// ```
-    /// use worth_query_decl::{
-    ///     worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy,
-    ///     WorthAction, WorthApprovalCase, WorthEntity,
-    /// };
-    /// use worth_query_host::{Error, ReadSource};
-    /// use worth_query_open::HomeBuilder;
-    ///
-    /// #[derive(WorthEntity)]
-    /// #[worth(name = "shop.item")]
-    /// pub struct Item { price: i64, note: u64 }
-    /// #[derive(WorthEntity)]
-    /// #[worth(name = "shop.quote")]
-    /// pub struct Quote { price: i64 }
-    /// #[derive(WorthApprovalCase)]
-    /// #[worth(name = "shop.quote_of", subject = Item, reads(Item::PRICE), output = Quote)]
-    /// pub struct QuoteOf;
-    /// const ONE: QuorumExpr = QuorumExpr::AtLeast {
-    ///     count: std::num::NonZeroU8::MIN,
-    ///     ability: Ability::Approve,
-    ///     distinct_from_authors: true,
-    /// };
-    /// #[derive(WorthAction)]
-    /// #[worth(name = "shop.sell", subject = item, writes(Item), quorum = ONE, approves = QuoteOf)]
-    /// pub struct Sell { pub item: EntityRef<Item> }
-    /// worth_program! {
-    ///     pub struct Shop;
-    ///     name: "shop", declare: [Item, Sell],
-    ///     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-    /// }
-    /// fn install(builder: HomeBuilder<Shop>) -> HomeBuilder<Shop> {
-    ///     builder.bind_case::<Sell>(|reads, item, _| {
-    ///         let price = reads.field(item, Item::PRICE)?
-    ///             .present().ok_or_else(|| Error::not_found_entity(item.id()))?;
-    ///         Ok(reads.case(Quote { price }))
-    ///     })
-    /// }
-    /// ```
-    #[must_use]
-    pub fn bind_case<A: Approves>(
-        mut self,
-        produce: impl for<'read> Fn(
-                &Reads<'read, P, A::Case>,
-                EntityRef<<A::Case as WorthApprovalCase>::Subject>,
-                &A,
-            ) -> Result<
-                CaseOutput<'read, <A::Case as WorthApprovalCase>::Output>,
-                Error,
-            > + Send
-            + Sync
-            + 'static,
-    ) -> Self
-    where
-        P: Declares<Action, A> + 'static,
-    {
-        let cases = &mut self.bindings().installed.cases;
-        let name = A::ACTION.name();
-        let Some((_, decl)) = A::ACTION
-            .approval_case()
-            .filter(|(case, _)| *case == std::any::TypeId::of::<A::Case>())
-        else {
-            cases.invalid = Some(name);
-            return self;
-        };
-        let producer = <Home<P> as RuntimeCaseBuilder<P, A>>::build_case(decl, CaseFn(produce));
-        if cases.producers.insert(name, (A::ACTION, producer)).is_some() {
-            cases.invalid = Some(name);
-        }
         self
     }
 

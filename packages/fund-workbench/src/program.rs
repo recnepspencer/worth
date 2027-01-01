@@ -47,9 +47,12 @@ use worth_query_open::{Footprint, HomeBuilder};
         Receive
     ),
     questions(
+        CloseCaseOf,
+        PeriodFx,
         FxBandQuestion,
         DeskMarkToMarketQuestion,
         FundReadinessQuestion,
+        FundReadiness,
         Blotter,
         VarQuestion,
         AdmitVarRun,

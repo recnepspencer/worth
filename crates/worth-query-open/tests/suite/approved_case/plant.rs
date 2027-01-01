@@ -28,7 +28,7 @@ pub struct Part {
 }
 
 #[derive(WorthEntity)]
-#[worth(name = "release.case", version = 3)]
+#[worth(binary, name = "release.case", version = 3)]
 pub struct Basis {
     analysis: Option<AnswerRef<Finding>>,
     links: Option<AnswerRef<Connections>>,
@@ -173,9 +173,38 @@ pub struct Connections {
     pub result: Option<u64>,
 }
 
-#[derive(worth_query_decl::WorthApprovalCase)]
-#[worth(name = "release.case", version = 3, reads(Finding::PART, Connections::PART, Part::DIAMETER, Part::MARGIN, Part::PRIVATE, Part::EXPIRES), subject = Part, output = Basis)]
-pub struct ReleaseCaseOf;
+#[worth_query_host::read(program=Plant,name="release.review",version=3)]
+pub fn release_case_of(
+    reads: &worth_query_host::Reads,
+    part: Row,
+    analysis: Option<EntityRef<Finding>>,
+    links: Option<EntityRef<Connections>>,
+    limit: Option<AnswerRef<Finding>>,
+) -> worth_query_host::Answer<Basis> {
+    Ok(Basis {
+        analysis: analysis.map(|row| reads.answer_ref(row)).transpose()?,
+        links: links.map(|row| reads.answer_ref(row)).transpose()?,
+        // A citation received on the wire owes the same walk.
+        limit,
+        diameter: reads
+            .field(part, Part::DIAMETER)?
+            .present()
+            .ok_or_else(|| worth_query_host::Error::not_found_entity(part.id()))?,
+        acceptable: reads
+            .field(part, Part::MARGIN)?
+            .present()
+            .ok_or_else(|| worth_query_host::Error::not_found_entity(part.id()))?
+            > 0,
+        private: reads
+            .field(part, Part::PRIVATE)?
+            .present()
+            .ok_or_else(|| worth_query_host::Error::not_found_entity(part.id()))?,
+        expires: reads
+            .field(part, Part::EXPIRES)?
+            .present()
+            .ok_or_else(|| worth_query_host::Error::not_found_entity(part.id()))?,
+    })
+}
 
 const TWO: QuorumExpr = QuorumExpr::AtLeast {
     count: NonZeroU8::new(2).unwrap(),
@@ -187,8 +216,7 @@ const TWO: QuorumExpr = QuorumExpr::AtLeast {
     name = "release.land",
     subject = part,
     writes(Part::RELEASED, Part::ANALYSIS),
-    quorum = TWO,
-    approves = ReleaseCaseOf,
+    quorum(TWO,reviewing=release_case_of,inputs(analysis,links,limit)),
     with = PlantHooks
 )]
 pub fn release(
@@ -239,7 +267,7 @@ worth_program! {
     pub struct Plant;
     name: "release",
     resources: [PlantHooks],
-    declare: [Part, Station, Finding, Connections, Edit, RequestFinding, RequestConnections, Release, Joined, Analyze, Links, Link, ActSupply],
+    declare: [ReleaseCaseOf,Part, Station, Finding, Connections, Edit, RequestFinding, RequestConnections, Release, Joined, Analyze, Links, Link, ActSupply],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -269,34 +297,6 @@ pub(super) fn open(disk: &RamDisk, clock: Arc<ManualClock>) -> (Home<Plant>, Pla
     let home = worth_query_open::HomeBuilder::<Plant>::new(RamMedia::new(disk), config_at(clock))
         .provide(hooks.clone())
         .bind_answer_check::<Finding>(|_, _, _, _| Ok(()))
-        .bind_case::<Release>(|reads, row, input| {
-            Ok(reads.case(Basis {
-                analysis: input
-                    .analysis
-                    .map(|row| reads.answer_ref(row))
-                    .transpose()?,
-                links: input.links.map(|row| reads.answer_ref(row)).transpose()?,
-                // A citation received on the wire owes the same walk.
-                limit: input.limit,
-                diameter: reads
-                    .field(row, Part::DIAMETER)?
-                    .present()
-                    .ok_or_else(|| worth_query_host::Error::not_found_entity(row.id()))?,
-                acceptable: reads
-                    .field(row, Part::MARGIN)?
-                    .present()
-                    .ok_or_else(|| worth_query_host::Error::not_found_entity(row.id()))?
-                    > 0,
-                private: reads
-                    .field(row, Part::PRIVATE)?
-                    .present()
-                    .ok_or_else(|| worth_query_host::Error::not_found_entity(row.id()))?,
-                expires: reads
-                    .field(row, Part::EXPIRES)?
-                    .present()
-                    .ok_or_else(|| worth_query_host::Error::not_found_entity(row.id()))?,
-            }))
-        })
         .bind_recipe::<Analyze>(|reads, row| {
             let analysis = reads.field(*row, Part::ANALYSIS)?.present();
             Ok(analysis.ok_or_else(|| worth_query_host::Error::not_found_entity(row.id()))?)

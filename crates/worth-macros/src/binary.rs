@@ -148,6 +148,18 @@ fn bindings(fields: &Fields) -> (TokenStream, TokenStream) {
     (bindings, quote!(#(out.write(#names)?;)*))
 }
 
+pub(crate) fn row_codec(input: &DeriveInput, name: String, version: u16) -> Result<TokenStream> {
+    let Data::Struct(data) = &input.data else {
+        return Err(Error::new(input.ident.span(), "expected a record"));
+    };
+    let mut fields = data.fields.clone();
+    for field in &mut fields {
+        field.attrs.clear();
+    }
+    let codec = struct_codec(input, &fields, name, version)?;
+    Ok(crate::codec::value_impl(input, codec, &quote!(true)))
+}
+
 fn struct_codec(
     input: &DeriveInput,
     fields: &Fields,

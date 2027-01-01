@@ -15,19 +15,24 @@ pub(crate) fn read(
     item: proc_macro::TokenStream,
 ) -> Result<TokenStream> {
     let mut f: ItemFn = syn::parse(item)?;
-    let sig = &f.sig;
+    let sig = &mut f.sig;
     let ident = &sig.ident;
     let vis = &f.vis;
     let mut attrs = parse_attr_args(attr, ident.span())?;
     let name = attrs.name("shop.order_page")?;
-    attrs.finish("name")?;
+    let program = attrs
+        .take("program")?
+        .map(|entry| entry.path().cloned())
+        .transpose()?;
+    let version = attrs.version()?;
+    attrs.finish("name, program, version")?;
     if !sig.generics.params.is_empty() || sig.asyncness.is_some() {
         return Err(Error::new_spanned(
             sig,
             "a read is a synchronous function without generic parameters",
         ));
     }
-    let mut args = sig.inputs.iter();
+    let mut args = sig.inputs.iter_mut();
     let Some(FnArg::Typed(first)) = args.next() else {
         return Err(Error::new_spanned(sig, "a read starts with r: &Reads"));
     };
@@ -36,6 +41,14 @@ pub(crate) fn read(
     {
         return Err(Error::new_spanned(first, "a read starts with r: &Reads"));
     }
+    let scope = program
+        .clone()
+        .unwrap_or_else(|| syn::parse_quote!(__Program));
+    if let Type::Reference(reference) = first.ty.as_mut() {
+        let reads = &reference.elem;
+        reference.elem = syn::parse_quote!(#reads<'_,#scope>);
+    }
+    let mut membership = Vec::new();
     let mut fields = Vec::new();
     let mut names = Vec::new();
     for arg in args {
@@ -47,6 +60,9 @@ pub(crate) fn read(
         };
         let field = &p.ident;
         let ty = &a.ty;
+        if let Some([entity]) = extract_generic_args(ty, "EntityRef").as_deref() {
+            membership.push(quote!(::worth_query_decl::lowering::Declares<::worth_query_decl::lowering::Entity,#entity>));
+        }
         fields.push(quote!(pub #field:#ty));
         names.push(field);
     }
@@ -65,15 +81,63 @@ pub(crate) fn read(
             use ::worth_query_host::Disclose as _;
         ),
     );
+    let shape: DeriveInput = syn::parse_quote!(#vis struct #request {#(#fields),*});
+    let mut operands = named_fields(&shape, "read")?;
+    let row = crate::fields::emit_row(
+        &request,
+        &name,
+        version,
+        &mut operands,
+        crate::fields::RowMode::Action,
+    )?;
+    let codec = if names.is_empty() {
+        quote! {
+            impl ::worth_query_decl::WorthBinaryValue for #request {
+                const FINGERPRINT: ::worth_query_decl::lowering::TypeFingerprint = ::worth_query_decl::lowering::TypeFingerprint::__derived_new(#name,#version);
+                const MIN_WIRE_BYTES:usize=1;
+                fn encode(&self,out:&mut ::worth_query_decl::lowering::ColumnWriter)->::core::result::Result<(),::worth_query_decl::lowering::ValueError>{out.write(&())}
+                fn decode(input:&mut ::worth_query_decl::lowering::ColumnReader<'_>)->::core::result::Result<Self,::worth_query_decl::lowering::ValueError>{
+                    let _:()=input.read()?;Ok(Self{})
+                }
+            }
+        }
+    } else {
+        crate::binary::row_codec(&shape, name.clone(), version)?
+    };
+    let generics = if program.is_none() {
+        sig.generics.params.push(syn::parse_quote!(__Program: ::worth_query_decl::lowering::ProgramScope #(+ #membership)*));
+        quote!(<__Program: ::worth_query_decl::lowering::ProgramScope #(+ #membership)* + ::worth_query_decl::lowering::Declares<::worth_query_decl::lowering::Producer,#request>>)
+    } else {
+        quote!()
+    };
+    let installed = program.as_ref().map(|program|quote!(
+        where #program: ::worth_query_decl::lowering::Declares<::worth_query_decl::lowering::Producer,#request> #(+ #membership)*
+    ));
+    let out = (**out).clone();
+    let ident = ident.clone();
+    let names = names.into_iter().cloned().collect::<Vec<_>>();
     Ok(quote! {
         #f
+        #[derive(Clone)]
         #vis struct #request {#(#fields),*}
-        impl<__Program> ::worth_query_host::Read<__Program> for #request
-        where __Program: ::worth_query_decl::lowering::ProgramScope {
+        #row #codec
+        impl ::worth_query_decl::lowering::WorthQuestion for #request {}
+        impl ::worth_query_decl::lowering::WorthProducer for #request {
             type Output=#out;
-            const NAME:&'static str=#name;
-            fn run(self,reads:&::worth_query_host::Reads<'_>)->::worth_query_host::Answer<Self::Output>{
-                #ident(reads,#(self.#names),*)
+            type Refusal=::worth_query_decl::lowering::NoRefusal;
+            const PRODUCER: ::worth_query_decl::lowering::ProducerDecl =
+                ::worth_query_decl::lowering::ProducerDecl::new::<#out>(#name,#version).question::<Self>();
+        }
+        impl ::worth_query_decl::lowering::QuestionSpec for #request { type Question=Self; }
+        impl ::worth_query_decl::__macro::WorthDeclaration for #request {
+            type Kind = ::worth_query_decl::lowering::Producer;
+            type Binding = ::worth_query_decl::__macro::ReadBound;
+            const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+                ::worth_query_decl::__macro::ProgramEntry::Producer(<Self as ::worth_query_decl::lowering::WorthProducer>::PRODUCER);
+        }
+        impl #generics ::worth_query_host::Read<#scope> for #request #installed {
+            fn run(&self,reads:&::worth_query_host::Reads<'_,#scope>)->::worth_query_host::Answer<Self::Output>{
+                #ident(reads,#(self.#names.clone()),*)
             }
         }
     })
@@ -120,6 +184,9 @@ fn entity_cursor(input: &DeriveInput) -> Result<TokenStream> {
         }
         impl<'r> #cursor<'r>{
             #vis fn reference(self)->::worth_query_decl::EntityRef<#ident>{self.0.reference()}
+            #vis fn current<A: ::worth_query_decl::lowering::WorthAnswer<Subject=#ident>>(self)->::worth_query_host::Answer<Option<A::Value>>{
+                self.0.current::<A>()
+            }
             #(#getters)*
         }
     })

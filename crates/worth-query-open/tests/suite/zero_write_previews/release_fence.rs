@@ -58,14 +58,18 @@ fn inspected(
     refuses: bool,
     meanwhile: impl FnOnce(),
 ) -> Result<i64, Error> {
-    filer.preview(crate::suite::fixture::InsertDoc { size: 1 }, |_, seen| {
-        let size = seen.row(doc)?.size;
-        meanwhile();
-        match refuses {
-            false => Ok(size),
-            true => Err(worth_query_host::Error::not_found_entity(doc.id())),
-        }
-    })
+    filer
+        .with(crate::suite::fixture::InsertDoc { size: 1 })
+        .and_then(|staged| {
+            staged.into_inspected(|_, seen| {
+                let size = seen.row(doc)?.size;
+                meanwhile();
+                match refuses {
+                    false => Ok(size),
+                    true => Err(worth_query_host::Error::not_found_entity(doc.id())),
+                }
+            })
+        })
 }
 
 /// Commits a new size for `doc`, moving the home's head and no edge.
@@ -127,8 +131,8 @@ fn refiling_a_row_only_inspect_read_out_of_reach_withholds_its_answer_and_its_re
 fn a_row_the_preview_files_is_released_though_another_commit_lands_meanwhile() {
     for moves in [false, true] {
         let (_, editor, filer, (first, _, doc)) = filing();
-        let answer = filer.preview(
-            DriveEdit {
+        let answer = filer
+            .with(DriveEdit {
                 batch: DriveOps {
                     ops: vec![DriveOp::InsertFiledDoc {
                         scope: None,
@@ -136,16 +140,17 @@ fn a_row_the_preview_files_is_released_though_another_commit_lands_meanwhile() {
                         size: 3,
                     }],
                 },
-            },
-            |out, seen| {
-                let filed = out.docs[0];
-                let size = seen.row(filed)?.size;
-                if moves {
-                    resize(&editor, doc);
-                }
-                Ok((size, seen.edge::<FiledIn>(filed, first)?))
-            },
-        );
+            })
+            .and_then(|staged| {
+                staged.into_inspected(|out, seen| {
+                    let filed = out.docs[0];
+                    let size = seen.row(filed)?.size;
+                    if moves {
+                        resize(&editor, doc);
+                    }
+                    Ok((size, seen.edge::<FiledIn>(filed, first)?))
+                })
+            });
         assert_eq!(answer.unwrap(), (3, true));
     }
 }

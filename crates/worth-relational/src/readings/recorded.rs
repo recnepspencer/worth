@@ -402,9 +402,8 @@ impl RecordedRead {
                 post(witness(*subject, *table));
                 post(whole(None, *table));
             }
-            // Group membership, order and leaf values are independent
-            // source aspects. A hidden insertion changes a known total.
-            Self::Group { table, .. } => post(whole(None, *table)),
+            // The graph posts the normalized reduction region in Held::recording.
+            Self::Group { .. } => {}
             Self::Row { row, aspects } => columns(Some(*row), row.table(), aspects, post),
             Self::Output { row, aspect, .. } => {
                 post(field(Some(*row), row.table(), PRESENCE));

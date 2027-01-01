@@ -8,7 +8,7 @@ use std::sync::Arc;
 use worth_authz::Rights;
 use worth_id::{CommitId, EntityId, ScopeKey};
 use worth_query_decl::lowering::{Declares, Entity, FamilyAnswer, Producer, WorthAnswer};
-use worth_query_decl::{Answer, EntityRef, WorthBinaryValue};
+use worth_query_decl::{EntityRef, Reply, WorthBinaryValue};
 use worth_query_settle::answer_aspect;
 use worth_relational::StandingVerdict;
 use worth_relational::{AnswerLine, MemoWitness, ReadView, RecordedReads};
@@ -158,6 +158,54 @@ fn disclosed_answer(
         line,
         witnesses,
     }))
+}
+
+/// Resolve the unique disclosed ask before walking its checked prefix.
+fn latest(
+    pin: &super::Pinned,
+    view: &ReadView,
+    subject: EntityId,
+    table: worth_id::TableId,
+) -> Result<Option<(EntityId, Opened)>, Error> {
+    view.latest_answer(subject, table, |row| {
+        let opened = disclosed_answer(pin, view, row)?;
+        Ok(opened.map(|value| (CommitId::from_bytes(value.line.evidence_stamp()), value)))
+    })
+}
+
+/// Only a current line depends on its historical child answers. A retired
+/// line can have a different child digest, and cannot regain standing.
+pub(super) fn standing_reads(
+    pin: &super::Pinned,
+    view: &ReadView,
+    subject: EntityId,
+    table: worth_id::TableId,
+    work: &Work,
+) -> Result<Option<Arc<RecordedReads>>, Error> {
+    let Some((_, mut winner)) = latest(pin, view, subject, table)? else {
+        return Ok(None);
+    };
+    let verdict = inspect_onward(pin, view, &mut winner.line, work)?;
+    Ok((verdict == StandingVerdict::Current).then_some(winner.reads))
+}
+
+/// Equal postings alone cannot prove standing across intervening commits.
+pub(super) fn same_standing(
+    pin: &super::Pinned,
+    old: &ReadView,
+    new: &ReadView,
+    subject: EntityId,
+    table: worth_id::TableId,
+) -> Result<bool, Error> {
+    let work = pin.core.review_work();
+    let standing = |view: &ReadView| -> Result<_, Error> {
+        let Some((row, mut winner)) = latest(pin, view, subject, table)? else {
+            return Ok(None);
+        };
+        let verdict = inspect_onward(pin, view, &mut winner.line, &work)?;
+        Ok(Some((row, verdict)))
+    };
+    Ok(standing(old)? == standing(new)?)
 }
 
 /// Inspect a rehydrated line from where this reader's last finished walk

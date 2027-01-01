@@ -170,7 +170,7 @@ The declarations below all come from the crate test suites.
 | `WorthIndex` | ordered, interval, spatial, per-element, postings and BM25 indexes (or inline `#[worth(index(...))]` on entity fields) | `ordered(x)`, `interval(start, end)`, `spatial(area)`, `spatial(floor; area)`, `each(tags)`, `bm25(notes)` |
 | `#[worth_query_host::read]` | a function over `&Reads` returning `Answer<T>` | `#[read(name = "x.page")]` |
 | `#[worth_query_host::question]` | an installed demand calculation with recorded dependencies | `#[worth_query_host::question(name = "x.quote")]` |
-| `WorthApprovalCase` / `#[worth_query_host::approval_case]` | evidence named by an action's `approves`, receiving typed `EntityRef<Subject>` | `#[worth_query_host::approval_case(name = "x.release", reads(E::VALUE))]` |
+| Native review | An action names a read whose disclosed output reviewers see | `quorum(TWO, reviewing = release_case_of)` |
 | `WorthProducer` / `#[worth_query_host::settle]` | commit settlement (fn-attached pure producers auto-install on `HomeBuilder::open()`) | `#[worth_query_host::settle(name = "x.count", reads(E::VALUE))]` |
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
 | `WorthFold` | a summary folded up an acyclic relation (single-field folds auto-generate `FoldLaw`) | `#[worth(name = "x.mass", along = Line, node(Item::GRAMS), summary = ExactSum<i64>)]` |
@@ -1356,12 +1356,12 @@ pub fn approve_cost(
 let shown = session.durable_shown()?;
 show_cost(shown.pin().view(task)?.cost)?;
 let key = IdempotencyKey::unbounded(operation_id);
-let plan = session.plan_reviewed(shown.head(), key, ApproveCost { task, cost })?;
+let plan = session.plan((shown.head(), key, ApproveCost { task, cost }))?;
 let result = session.execute(&plan, None)?;
 ```
 
 You can also keep the head of the `Shown` offered by a live display.
-`act` and `plan` accept latest actions. `plan_reviewed` takes a reviewed
+`act` and `plan` accept latest actions. `plan` takes a reviewed
 action and the head that the reader saw. A proof must cover `plan.intent()`.
 
 **Retry after a restart.** Before submitting the write, save
@@ -1375,7 +1375,7 @@ use worth_query_ops::OpsSessionExt;
 
 let reviewed = session.decode_reviewed_head(&token)?;
 let key = IdempotencyKey::unbounded(operation_id);
-let plan = session.plan_reviewed(&reviewed, key, ApproveCost { task, cost })?;
+let plan = session.plan((&reviewed, key, ApproveCost { task, cost }))?;
 let retry = session.execute(&plan, None)?;
 ```
 
@@ -1402,22 +1402,24 @@ const TWO: QuorumExpr = QuorumExpr::AtLeast {
 };
 
 #[derive(WorthEntity)]
-#[worth(name = "qms.release_basis")]
+#[worth(binary, name = "qms.release_basis")]
 pub struct ReleaseBasis {
     pub revision: i64,
 }
 
-#[derive(WorthApprovalCase)]
-#[worth(name = "qms.release_case", version = 1, reads(Eco::REVISION), subject = Eco, output = ReleaseBasis)]
-pub struct ReleaseCaseOf;
+#[worth_query_host::read(program=Qms,name="qms.release_case")]
+pub fn release_case_of(reads:&Reads,eco:EntityRef<Eco>)->Answer<ReleaseBasis> {
+    let revision = reads.field(eco, Eco::REVISION)?
+        .present().ok_or_else(|| Error::not_found_entity(eco.id()))?;
+    Ok(ReleaseBasis { revision })
+}
 
 #[worth_query_host::action(
     name = "qms.release",
     version = 2,
     subject = eco,
     writes(Eco),
-    quorum = TWO,
-    approves = ReleaseCaseOf
+    quorum(TWO, reviewing = release_case_of)
 )]
 pub fn release_eco(
     draft: &mut Draft<'_, Qms, ReleaseEco>,
@@ -1428,11 +1430,6 @@ pub fn release_eco(
 }
 
 let (home, _) = HomeBuilder::<Qms>::new(media, config)
-    .bind_case::<ReleaseEco>(|reads, id, _input| {
-        let revision = reads.field(EntityRef::new(id)?, Eco::REVISION)?
-            .present().ok_or_else(|| Error::not_found_entity(id))?;
-        Ok(reads.case(ReleaseBasis { revision }))
-    })
     .open()?;
 
 let session = home.session(author)?;
@@ -1542,11 +1539,7 @@ the complete quorum and current rights again. To allow an audited bypass,
 add `bypassable_by = Role::Override` to the declaration. Every execution
 of a quorum action goes through `session.execute(&plan, None)`.
 
-**Approving a typed case.** The action declares its case producer directly.
-Register its implementation with `bind_case::<ReleaseEco>` at every
-open. Derive `WorthApprovalCase` with an explicit `subject`, an `output`
-row derived with `WorthEntity` and a nonempty `reads(...)` declaration.
-Use the callback's confined reader to read and return the projection.
+**Reviewing an action.** Declare the read and the action together in the program. The read returns a binary record with the fields reviewers may see.
 The host evaluates it anew for each preview, vote, readiness check and
 execution attempt. A change to the action, input, subject, producer name
 or version, canonical output or ordered answer identities changes the
@@ -2433,8 +2426,7 @@ diff operations. The receiver of `diff` is the newer state.
 
 ```rust
 let plan = session.plan(EditPart { part, depth })?.keyed(key);
-let prepared = session.prepare_preview(
-    &plan, None,
+let prepared = session.with((&plan, None))?.inspect(
     |_, head| head.output::<Mesh>(part),
 )?;
 let acted = match prepared {
@@ -3667,7 +3659,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `session.durable_branch_head()?` refuse memory-only forks and gestures
   with `HOST_SPECULATIVE_BRANCH` (`err.code() == "HOST_SPECULATIVE_BRANCH"`). After adoption, select the parent to
   review the landed change. A history position alone cannot authorize a write.
-- **Reviewed actions.** Pass `shown.head()` to `session.plan_reviewed`. A new request
+- **Reviewed actions.** Pass `shown.head()` to `session.plan`. A new request
   against a different Home or branch, or a head that moved through publication
   (even away and back), returns `REL_HEAD_MOVED` (`err.head_moved_branch()`) without rebasing, publishing
   or consuming the key. Review the changed head before resubmitting.
@@ -5756,7 +5748,7 @@ save_request(shown.review_token()?, operation_id, BOLTS, quoted)?;
 let line = line_ref(BOLTS.0, BOLTS.1);
 let acceptance = AcceptPrice { line, price: quoted };
 let key = IdempotencyKey::unbounded(operation_id);
-let plan = buyer.plan_reviewed(shown.head(), key, acceptance)?;
+let plan = buyer.plan((shown.head(), key, acceptance))?;
 let proof = browser.step_up(&buyer_door, desk.issuer(), &plan)?;
 buyer.execute(&plan, Some(&proof))?;
 let review = desk.review(&lead, intake)?;

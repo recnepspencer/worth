@@ -23,7 +23,8 @@ use worth_query_runtime::{Answer, Answers, Cached, Leader, Recording, Reservatio
 #[derive(Default)]
 pub(in crate::read::answers) struct Left {
     /// Views recipes read through, and what their answers rest on.
-    pub(super) observed: Vec<Arc<ReadView>>,
+    pub(in crate::read::answers) observed: Vec<Arc<ReadView>>,
+    pub(in crate::read::answers) refused: Option<Arc<worth_relational::RecordedReads>>,
     /// Views relying on what recalled answers rest on.
     relied: Vec<Arc<ReadView>>,
     hits: Vec<Hit>,
@@ -343,13 +344,14 @@ impl Engine<'_> {
         for hit in &left.hits {
             stats::recalled(pinned, hit.decl, &self.disclosure, hit.identity, hit.from)?;
         }
-        let mut memo = self.memo().lock()?;
-        for stage in staged.into_values().filter(|stage| stage.record) {
-            // Its room passes from the request to the entry.
-            drop(stage.charge);
-            memo.record(stage.key, stage.cached);
+        if !staged.is_empty() {
+            let mut memo = self.memo().lock()?;
+            for stage in staged.into_values().filter(|stage| stage.record) {
+                // Its room passes from the request to the entry.
+                drop(stage.charge);
+                memo.record(stage.key, stage.cached);
+            }
         }
-        drop(memo);
         for completed in left.pending {
             completed.release();
         }

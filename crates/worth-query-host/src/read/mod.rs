@@ -23,7 +23,7 @@ mod settled;
 pub(crate) use coverage::Gap;
 pub(crate) use pairs::PairsOf;
 pub(crate) use settled::Partition;
-pub(crate) use settled::SettledPage;
+pub use settled::SettledPage;
 mod changes;
 mod shown;
 pub(crate) use changes::changes_between;

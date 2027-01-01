@@ -79,7 +79,7 @@ impl super::Recording<'_> {
         })
     }
 
-    fn neighbor_ids<R: WorthRelation, E: WorthEntity>(
+    pub(super) fn neighbor_ids<R: WorthRelation, E: WorthEntity>(
         &self,
         owner: EntityId,
         direction: EdgeDirection,

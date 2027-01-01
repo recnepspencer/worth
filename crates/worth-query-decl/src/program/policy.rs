@@ -36,10 +36,14 @@ pub(super) fn check_policies(
     for action in parts.actions {
         if let Some(rule) = action.approval_rule() {
             check_approval(catalog, declared, &rule)?;
-            if let Some((_, producer)) = action.approval_case() {
-                check_name(producer.name())?;
-                for row in producer.inputs().rows {
-                    catalog.row(producer.name(), row)?;
+            if let Some(review) = action.reviewing() {
+                check_name(review.name())?;
+                if !parts.producers.contains(review) {
+                    return Err(Error::Undeclared {
+                        by: action.name().to_owned(),
+                        missing: review.name().to_owned(),
+                        list: "producers",
+                    });
                 }
             }
         }

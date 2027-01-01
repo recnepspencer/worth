@@ -194,12 +194,12 @@ crates/worth-query-host/src/live/cursor.rs live::cursor::LiveDelivery::posture_i
 crates/worth-query-host/src/live/cursor.rs live::cursor::arm Subscription on_dirty
 crates/worth-query-host/src/live/cursor.rs live::cursor::subscribe Subscription subscribe
 crates/worth-query-host/src/live/cursor.rs reference LiveCursor Subscription
-crates/worth-query-host/src/live/display.rs live::display::LiveDisplay::on_dirty on_dirty
+crates/worth-query-host/src/live/watch.rs live::watch::Watch::on_dirty on_dirty
 crates/worth-query-host/src/live/mod.rs reference LiveCursor LiveStreamController
-crates/worth-query-host/src/live/page.rs live::page::Live::drive plan_poll
-crates/worth-query-host/src/live/page.rs live::page::Live::next_posture_boundary next_posture_boundary
-crates/worth-query-host/src/live/page.rs live::page::Live::on_dirty on_dirty
-crates/worth-query-host/src/live/page.rs live::page::Live::open LiveCursor Watches shared_page
+crates/worth-query-host/src/live/page.rs live::page::LivePage::drive plan_poll
+crates/worth-query-host/src/live/page.rs live::page::LivePage::next_posture_boundary next_posture_boundary
+crates/worth-query-host/src/live/page.rs live::page::LivePage::on_dirty on_dirty
+crates/worth-query-host/src/live/page.rs live::page::LivePage::open LiveCursor Watches shared_page
 crates/worth-query-host/src/live/page.rs live::page::Session::live LiveCursor
 crates/worth-query-host/src/live/page.rs reference LiveCursor Watches plan_poll
 crates/worth-query-host/src/live/relayed.rs live::relayed::Audience LiveStreamController
@@ -211,7 +211,7 @@ crates/worth-query-host/src/memo/answers/engine/recall.rs memo::answers::engine:
 crates/worth-query-host/src/memo/answers/engine/recall.rs reference FlightKey
 crates/worth-query-host/src/memo/answers/persisted.rs memo::answers::persisted::Slot::save FlightKey acquire
 crates/worth-query-host/src/memo/answers/persisted.rs reference FlightKey
-crates/worth-query-host/src/session/approval.rs session::approval::Session::plan_reviewed IdempotencyKey
+crates/worth-query-host/src/session/approval.rs reference IdempotencyKey
 crates/worth-query-host/src/session/mod.rs reference SharedPage Watches
 crates/worth-query-host/src/session/mod.rs session::Session::act_keyed IdempotencyKey
 crates/worth-query-host/src/session/mod.rs session::SessionCore Watches
@@ -254,8 +254,8 @@ crates/worth-query-ops/src/ext/session_ops_impl.rs ext::session_ops_impl::Sessio
 crates/worth-query-ops/src/ext/session_ops_impl.rs ext::session_ops_impl::Session::report ReportStatus report
 crates/worth-query-ops/src/governance.rs governance::Governance::watch_postures watch_posture watch_postures
 crates/worth-query-ops/src/lib.rs reference ArchiveState ArchiveStatus EffectPosture EffectRecord EffectState IdempotencyKey LeaseState ObservedValue RangeReceipt ReconciliationStatus ReplicaConnection ReportConnection ReportStatus SchedulePosture audit_publications inspect_audit
-crates/worth-query-ops/src/live.rs live::Changes::next_posture_boundary next_posture_boundary
-crates/worth-query-ops/src/live.rs live::Changes::on_dirty on_dirty
+crates/worth-query-host/src/live/changes.rs live::changes::Changes::next_posture_boundary next_posture_boundary
+crates/worth-query-host/src/live/changes.rs live::changes::Changes::on_dirty on_dirty
 crates/worth-query-ops/src/ops_home/effects.rs ops_home::effects::OpsHome::dead_letters EffectRecord dead_letters dead_letters
 crates/worth-query-ops/src/ops_home/effects.rs ops_home::effects::OpsHome::drive_effects drive_effects drive_effects
 crates/worth-query-ops/src/ops_home/effects.rs ops_home::effects::OpsHome::due_effects EffectRecord due_effects due_effects

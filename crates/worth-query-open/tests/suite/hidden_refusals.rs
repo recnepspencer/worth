@@ -134,16 +134,18 @@ impl World {
             matches!(refused, ref e if e.code() == "HOST_RELEASE_UNAVAILABLE"),
             "{refused:?}"
         );
-        let previewed = self.caster.preview(
-            SetSize {
+        let previewed = self
+            .caster
+            .with(SetSize {
                 casting: self.casting,
                 size: 0,
-            },
-            |(), preview| {
-                let quote = preview.output::<Quote>(self.casting);
-                Ok(format!("{quote:?}"))
-            },
-        );
+            })
+            .and_then(|staged| {
+                staged.into_inspected(|(), preview| {
+                    let quote = preview.output::<Quote>(self.casting);
+                    Ok(format!("{quote:?}"))
+                })
+            });
         let read = self
             .caster
             .pin()

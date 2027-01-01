@@ -32,8 +32,8 @@ pub(crate) use ability::check_ability_sets;
 pub use ability::{AbilitySetDecl, WorthAbilities};
 pub use action::{
     __EmptyAction, ActionDecl, ActionWrite, AuthoredField, Batchable, Composes, EditVerb,
-    FieldWriter, Latest, Reviewed, Transition, WorthAction, WorthApprovalCase, WorthEmptyAction,
-    WritableField, Writes, WritesField,
+    FieldWriter, Latest, Reviewed, Transition, WorthAction, WorthEmptyAction, WritableField,
+    Writes, WritesField,
 };
 pub use approval::{ApprovalRule, ApprovalTrigger};
 pub(crate) use branch::{check_branch_rules, protection_for};
@@ -51,7 +51,7 @@ pub use group::{ComponentDecl, ComponentJoin, GroupDecl, WorthSubject};
 pub use index::{ClassChild, IndexDecl, IndexKind, WorthIndex};
 pub use linked::LinkedInput;
 pub use producer::{
-    Answer, ClassifiedInputs, Emits, MemoFootprint, ProducerDecl, QuestionSpec, Reproducibility,
+    ClassifiedInputs, Emits, MemoFootprint, ProducerDecl, QuestionSpec, Reply, Reproducibility,
     SharedDecl, WorthProducer, WorthQuestion, WorthShared,
 };
 pub use projection::{ProjectionField, RowSelection, SelectedField};

@@ -214,12 +214,14 @@ fn narrowed_actions_reborrow_one_draft_and_previews_stay_unpublished() {
     assert_eq!(model.principal(), editor.principal());
     assert_eq!(model.pin().unwrap().view(id).unwrap().length, 5);
     let preview = editor
-        .preview(
-            Edit {
-                op: BodyOp::SetLength { id, length: 11 },
-            },
-            |_, preview| Ok(preview.part::<Assembly>().part::<Model>().view(id)?.length),
-        )
+        .with(Edit {
+            op: BodyOp::SetLength { id, length: 11 },
+        })
+        .and_then(|staged| {
+            staged.into_inspected(|_, preview| {
+                Ok(preview.part::<Assembly>().part::<Model>().view(id)?.length)
+            })
+        })
         .unwrap();
     assert_eq!(preview, 11);
     assert_eq!(model.pin().unwrap().view(id).unwrap().length, 5);

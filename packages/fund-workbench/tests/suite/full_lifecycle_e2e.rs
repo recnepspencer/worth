@@ -4,7 +4,7 @@ use super::{
 };
 use fund_workbench::*;
 use worth_jobs::ReadPin;
-use worth_query_decl::{Answer, EntityRef, Label};
+use worth_query_decl::{EntityRef, Label, Reply};
 use worth_query_host::{Followed, Whole};
 use worth_query_host::{Home, LandingOutcome, ReadHead, ReviewTarget, Standing};
 use worth_query_ops::{CancellationSource, OpsHome, OpsReadinessExt, ReadHeadOpsExt};
@@ -83,7 +83,7 @@ fn what_if(h: &Home<FundProgram>, s: &User, t: EntityRef<Trade>) -> Result {
                     .persist_answer::<Blotter>(j, &t)
             })?
             .0;
-        assert_eq!(answer, Answer::Answered(4200));
+        assert_eq!(answer, Reply::Answered(4200));
         Ok(count()? - before)
     };
     assert_eq!(ask(gesture.pin()?)?, 1);
@@ -121,7 +121,10 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
     let t = order(&desk, m.desk, 7, 5000)?;
     order(&desk, m.desk, 10, -1000)?;
     consolidate(&desk, &m, t)?;
-    assert_eq!(ReadinessDisplay::new(&risk, portfolio)?.poll()?, Some(5800));
+    assert_eq!(
+        risk.watch(FundReadiness { portfolio })?.poll()?,
+        worth_query_host::Live::Value(5800)
+    );
     let mut custody = Custody::open(&home, &mut None)?;
     let (run, id, frame) = custody.dispatch(&risk, &worker, scenario(&risk, &m, 10_000, 300)?)?;
     custody.complete(frame)?;

@@ -23,14 +23,14 @@
 //! ) -> Result<EntityRef<Note>, Error> {
 //!     draft.insert(Note { title })
 //! }
-//! #[read(name = "notes.title")]
+//! #[read(program = Notes, name = "notes.title")]
 //! pub fn note_title(r: &Reads, note: EntityRef<Note>) -> Answer<BoundedString<64>> {
 //!     r.at(note).title()
 //! }
 //! worth_program! {
 //!     pub struct Notes;
 //!     name: "notes.program",
-//!     declare: [Note, WriteNote],
+//!     declare: [Note, WriteNote, NoteTitle],
 //!     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 //! }
 //! fn create_and_read(session: &Session<Notes>) -> Result<EntityRef<Note>, Error> {
@@ -58,25 +58,26 @@ pub use history::{Bookmark, BookmarkOp, HistoryLine, HistoryStep};
 pub use home::{ApprovalProposal, ApprovalReadiness, GovernanceTx, Home, Precondition, Role};
 pub use live::watch::{Live, Watch, WatchFrame, WatchRefusal};
 pub use live::{
-    Accepted, Aggregate, CommitWatch, DisplayChange, DisplayFrame, FieldPatch, Foldable, Frame,
-    GroupDelta, Live as LivePage, LiveDelivery, LiveDisplay as DisplayFrames, LiveGroup,
-    LiveStreamController, Offer, Pace, RelayedPage, RowDelta,
+    Accepted, Aggregate, Changes, CommitWatch, DisplayChange, DisplayFrame, DisplayFrames,
+    FieldPatch, Foldable, Frame, GroupDelta, LiveDelivery, LiveFold, LiveGroup, LivePage,
+    LiveSettled, LiveStreamController, Offer, Pace, RelayedPage, RowDelta, SettledDelta,
 };
 pub use query::{Cursor, QueryPage, Ranked};
 pub use read::{
     Answer, ChangeKind, ChildrenOf, CursorAt, CursorEntity, Disclose, DisplayQuestion, EdgeChange,
     Explained, Followed, JobEnd, JobStanding, JobTicket, OrderedChildren, Read, ReadHead,
-    ReadRefusal, ReadSource, ReadStop, Reads, ReviewedHead, RowChange, Shown, Standing,
-    StandingAnswer, Walk, WorldRead,
+    ReadRefusal, ReadSource, ReadStop, Reads, ReviewedHead, RowChange, SettledPage, Shown,
+    Standing, StandingAnswer, Walk, WorldRead,
 };
 pub use session::{
     reveal_intent, Approval, BlobUpload, Conflict, ConflictReview, ConflictSeal, HistoryOperation,
-    LandingOutcome, PinTarget, RefTransaction, Resolution, ReviewTarget, Session, SessionBranches,
-    SessionHistory, SignedMergePlan, SignedMergePreparation, StagedSignedMerge,
+    LandingOutcome, PinTarget, PlanInput, RefTransaction, Resolution, ReviewTarget, Session,
+    SessionBranches, SessionHistory, SignedMergePlan, SignedMergePreparation, Stage,
+    StagedSignedMerge,
 };
 pub use worth_query_decl::__macro::{
-    host_action as action, host_admit as admit, host_approval_case as approval_case,
-    host_producer as settle, host_question as question, host_transition as transition,
+    host_action as action, host_admit as admit, host_producer as settle, host_question as question,
+    host_transition as transition,
 };
 pub use worth_query_decl::read;
 pub use write::{
@@ -102,8 +103,7 @@ pub use worth_id::{BranchId, CommitId, ErrorSpec as RefusalSpec, HomeId, Refusal
 pub use worth_merge::ApprovalDigest;
 pub use worth_query_decl::lowering::{ComponentRef, GroupRef, OrderedProbe, SetProbe, Whole};
 pub use worth_query_runtime::{
-    CaseOutput, CursorRefusal, Demanded, Error, ErrorKind, FormulaFault, GateRefusal, Interruption,
-    Violation,
+    CursorRefusal, Demanded, Error, ErrorKind, FormulaFault, GateRefusal, Interruption, Violation,
 };
 pub use worth_query_runtime::{SignedMergeReceipt, SignedMergeStatus};
 pub use worth_relational::{

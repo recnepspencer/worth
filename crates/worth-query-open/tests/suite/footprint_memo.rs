@@ -219,7 +219,7 @@ fn a_question_records_a_row_discovered_outside_its_operands() {
     vaults.set(stored).unwrap();
     let pin = editor.pin().unwrap();
     let answer = pin.explain::<PartCount>(&Count::All.into()).unwrap();
-    assert_eq!(answer.value, worth_query_decl::Answer::Answered(1));
+    assert_eq!(answer.value, worth_query_decl::Reply::Answered(1));
     assert!(answer.explain().iter().any(
         |read| matches!(read,worth_query_host::RecordedRead::Row{row,..} if *row==stored.id())
     ));

@@ -28,14 +28,7 @@ impl MemoStore {
         }
     }
     pub(super) fn prune(&mut self) {
-        if !lock(&self.graph).take_invalidations() {
-            return;
-        }
-        let expired: Vec<_> = self
-            .entries
-            .iter()
-            .filter_map(|(&id, e)| (!e.lease.is_live()).then_some(id))
-            .collect();
+        let expired = lock(&self.graph).take_invalidations();
         for id in expired {
             self.remove(id);
         }
@@ -79,6 +72,7 @@ impl MemoStore {
         tried: &[ReadingId],
     ) -> Result<Option<(Arc<Cached>, Standing)>, Error> {
         self.prune();
+        self.stats.lookup_probes += 1;
         let standing = self.graph.lock()?.standing(&key, at, tried);
         let id = match standing {
             Standing::Unknown => return Ok(None),
@@ -194,6 +188,10 @@ impl MemoStore {
         slot: bool,
         recording: &mut Recording,
     ) -> Option<Reservation> {
+        if recording.units > units {
+            lock(&self.meter).read_units -= recording.units - units;
+            recording.units = units;
+        }
         let added = units - recording.units;
         if !self.room(units, recording.units, bytes, slot) {
             return None;
@@ -242,14 +240,7 @@ pub struct Recording {
 
 impl Recording {
     pub fn resize(&mut self, memo: &std::sync::Mutex<MemoStore>, total: usize) -> bool {
-        if total < self.units {
-            if let Some(meter) = &self.meter {
-                lock(meter).read_units -= self.units - total;
-            }
-            self.units = total;
-        }
-        let units = total - self.units;
-        if units == 0 {
+        if total <= self.units {
             return true;
         }
         let mut store = lock(memo);
@@ -258,8 +249,19 @@ impl Recording {
             return false;
         }
         let meter = self.meter.get_or_insert_with(|| store.meter.clone());
-        lock(meter).read_units += units;
-        self.units += units;
+        // Reserve slack only from already free space. Rounding never evicts
+        // an entry or exceeds the per-reading limit.
+        let mut meter = lock(meter);
+        let available = store
+            .budget
+            .max_resident_units()
+            .saturating_sub(meter.read_units);
+        let wanted = total.saturating_add(31) & !31;
+        let next = wanted
+            .min(store.budget.max_reading_units())
+            .min(self.units + available);
+        meter.read_units += next - self.units;
+        self.units = next;
         true
     }
 }

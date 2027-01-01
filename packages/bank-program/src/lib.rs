@@ -31,7 +31,7 @@ pub struct Account {
     pub tax: i64,
 }
 
-#[worth_query_host::read(name = "bank.account_balance")]
+#[worth_query_host::read(program = Bank, name = "bank.account_balance")]
 pub fn account_balance(r: &Reads, account: EntityRef<Account>) -> Answer<i64> {
     r.at(account).balance()
 }
@@ -240,6 +240,7 @@ pub enum Operations {
     relations(BackedBy),
     actions(AttachDocument, ScheduleRates, RunRates, Notify, Print, Seal),
     effects(AlertOne, AlertTwo),
+    questions(AccountBalance),
     queries(Board, Minimum, Statements),
     abilities(Operations)
 )]

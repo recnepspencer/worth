@@ -93,7 +93,7 @@ pub(crate) fn impls(
     } else {
         TokenStream::new()
     };
-    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let (impl_generics, ty_generics, _) = input.generics.split_for_impl();
     let (field_impl_generics, _, field_where_clause) = field_generics.split_for_impl();
     let shape = if is_u8_fieldless_enum {
         quote!(::worth_query_decl::lowering::FieldShape::atomic()
@@ -114,41 +114,12 @@ pub(crate) fn impls(
             true #(&& ::worth_query_decl::__macro::__DerivedProbe::<#types>::ADMITTED_BINARY)*
         }}
     };
-    let Codec {
-        fingerprint,
-        min_wire_bytes,
-        encode,
-        decode,
-        historical,
-    } = codec;
+    let binary = value_impl(&input, codec, &admitted_binary);
     quote! {
         #bounded
         #binary_field_checks
         impl #impl_generics ::worth_query_decl::__macro::__SingleWorthRole for #ident #ty_generics {}
-        impl #impl_generics ::worth_query_decl::WorthBinaryValue for #ident #ty_generics #where_clause {
-            const FINGERPRINT: ::worth_query_decl::lowering::TypeFingerprint = #fingerprint;
-            const MIN_WIRE_BYTES: usize = {
-                ::core::assert!(
-                    #admitted_binary,
-                    "unbounded `String`, `Arc<str>`, or raw `Vec<u8>` cannot be stored in a `WorthBinaryValue`"
-                );
-                let width: usize = #min_wire_bytes;
-                ::core::assert!(width >= 1, "a WorthBinaryValue must encode to at least one byte");
-                ::core::assert!(
-                    width <= ::worth_query_decl::lowering::MAX_COLUMN_BYTES,
-                    "a WorthBinaryValue's minimum encoding exceeds the column bound; store large payloads in a BlobField"
-                );
-                width
-            };
-            fn encode(&self, out: &mut ::worth_query_decl::lowering::ColumnWriter) -> ::core::result::Result<(), ::worth_query_decl::lowering::ValueError> {
-                #encode
-                ::core::result::Result::Ok(())
-            }
-            fn decode(input: &mut ::worth_query_decl::lowering::ColumnReader<'_>) -> ::core::result::Result<Self, ::worth_query_decl::lowering::ValueError> {
-                #decode
-            }
-            #historical
-        }
+        #binary
         #checks
         impl #field_impl_generics ::worth_query_decl::__macro::__DerivedFieldMarker for #ident #ty_generics #field_where_clause {
             type Storage = #storage;
@@ -222,4 +193,46 @@ pub(crate) fn tag_width(input: &DeriveInput) -> syn::Result<u8> {
             "a WorthBinaryValue enum needs an explicit tag width: add #[repr(u8)] or #[repr(u16)] and give every variant an explicit tag (`Variant = 1`)",
         )
     })
+}
+
+pub(crate) fn value_impl(
+    input: &DeriveInput,
+    codec: Codec,
+    admitted_binary: &TokenStream,
+) -> TokenStream {
+    let ident = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let Codec {
+        fingerprint,
+        min_wire_bytes,
+        encode,
+        decode,
+        historical,
+    } = codec;
+    quote! {
+        impl #impl_generics ::worth_query_decl::WorthBinaryValue for #ident #ty_generics #where_clause {
+            const FINGERPRINT: ::worth_query_decl::lowering::TypeFingerprint = #fingerprint;
+            const MIN_WIRE_BYTES: usize = {
+                ::core::assert!(
+                    #admitted_binary,
+                    "unbounded `String`, `Arc<str>`, or raw `Vec<u8>` cannot be stored in a `WorthBinaryValue`"
+                );
+                let width: usize = #min_wire_bytes;
+                ::core::assert!(width >= 1, "a WorthBinaryValue must encode to at least one byte");
+                ::core::assert!(
+                    width <= ::worth_query_decl::lowering::MAX_COLUMN_BYTES,
+                    "a WorthBinaryValue's minimum encoding exceeds the column bound; store large payloads in a BlobField"
+                );
+                width
+            };
+            fn encode(&self, out: &mut ::worth_query_decl::lowering::ColumnWriter) -> ::core::result::Result<(), ::worth_query_decl::lowering::ValueError> {
+                #encode
+                ::core::result::Result::Ok(())
+            }
+            fn decode(input: &mut ::worth_query_decl::lowering::ColumnReader<'_>) -> ::core::result::Result<Self, ::worth_query_decl::lowering::ValueError> {
+                #decode
+            }
+            #historical
+        }
+    }
 }

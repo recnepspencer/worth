@@ -48,7 +48,7 @@ impl ActionRoute<true, false> {
 
                 let head = session.review_position()?;
                 let run = session
-                    .plan_reviewed_query(&head, input)
+                    .plan((&head, input))
                     .map_err(worth_query_host::Error::from)?;
                 router.execute(session, action, shape, subject, run)
             }),
@@ -73,12 +73,35 @@ impl ActionRoute<false, true> {
                 } else {
                     action.input.get("payload").ok_or(Error::Invalid)?
                 };
-                let plan = session
-                    .plan(codec::decode_action::<A>(payload)?)
-                    .map_err(worth_query_host::Error::from)?;
+                let input = codec::decode_action::<A>(payload)?;
+                let plan = if verb == "execute"
+                    && let Some(key) = action.key(session.principal())?
+                {
+                    let digest: worth_query_host::ApprovalDigest = action
+                        .input
+                        .get("digest")
+                        .and_then(Value::as_str)
+                        .ok_or(Error::Precondition)?
+                        .parse()
+                        .map_err(|_| Error::Precondition)?;
+                    let subject = input.subject(session.principal()).into();
+                    session.plan((
+                        (
+                            digest,
+                            WorthHttpRouter::<P>::context::<A>(&action, subject)?,
+                        ),
+                        key,
+                        input,
+                    ))
+                } else {
+                    session.plan(input)
+                }
+                .map_err(worth_query_host::Error::from)?;
                 let digest = plan.digest().to_string();
                 if verb == "plan" {
-                    return Ok(json!({"digest":digest,"review":payload}));
+                    return Ok(
+                        json!({"digest":digest,"review":codec::encode_row(plan.review()?)?}),
+                    );
                 }
                 if action.input.get("digest").and_then(Value::as_str) != Some(&digest) {
                     return Err(Error::Precondition);
@@ -95,7 +118,7 @@ impl ActionRoute<false, true> {
                     };
                     return Ok(json!({"digest":digest,"outcome":outcome}));
                 }
-                let subject = plan.subject().id();
+                let subject = plan.subject().into();
                 router.execute(session, action, shape, subject, plan)
             }),
         )
@@ -179,6 +202,16 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             .ok_or_else(|| Error::StepUp(Box::new(challenge)))
     }
 
+    fn context<A: WorthAction>(action: &Action, subject: EntityId) -> Result<[u8; 32], Error> {
+        Ok(Derivation::new(Domain::HttpRequest)
+            .framed(action.path.as_bytes())
+            .framed(A::ACTION.name().as_bytes())
+            .fixed(&subject.to_le_bytes())
+            .framed(&wire::canonical(&action.input)?)
+            .framed(action.expected.as_deref().unwrap_or_default().as_bytes())
+            .finish())
+    }
+
     fn execute<A: InstalledAction<P>>(
         &self,
         session: &Session<P>,
@@ -193,13 +226,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         Error: From<A::Refusal>,
     {
         let proof = self.authenticate::<A>(session, &action, subject, run.intent())?;
-        let context = Derivation::new(Domain::HttpRequest)
-            .framed(action.path.as_bytes())
-            .framed(A::ACTION.name().as_bytes())
-            .fixed(&subject.to_le_bytes())
-            .framed(&wire::canonical(&action.input)?)
-            .framed(action.expected.as_deref().unwrap_or_default().as_bytes())
-            .finish();
+        let context = Self::context::<A>(&action, subject)?;
         run = run.receipt_context(context);
         if let Some(key) = action.key(session.principal())? {
             run = run.keyed(key);

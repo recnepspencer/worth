@@ -21,7 +21,7 @@ mod cursor;
 mod delta;
 mod demand;
 mod display;
-pub use display::{Accepted, DisplayChange, DisplayFrame, LiveDisplay, Offer};
+pub use display::{Accepted, DisplayChange, DisplayFrame, DisplayFrames, Offer};
 mod fold;
 mod grouped;
 mod page;
@@ -29,23 +29,23 @@ mod ranked;
 mod reduce;
 mod relation_fold;
 mod relayed;
-pub(crate) use relation_fold::LiveFold;
+pub use relation_fold::LiveFold;
 mod settled;
 pub(crate) mod watch;
-pub(crate) use settled::LiveSettled;
+pub use settled::{LiveSettled, SettledDelta};
 
 use worth_query_decl::lowering::FieldType;
 use worth_query_decl::Counter;
 use worth_signal::{Temporal, Tick, TickSpan};
 
-pub(crate) use changes::Changes;
+pub use changes::Changes;
 pub use commits::CommitWatch;
 pub use controller::LiveStreamController;
 pub(crate) use cursor::LiveCursor;
 pub use cursor::LiveDelivery;
 pub use delta::{FieldPatch, RowDelta};
 pub use grouped::{GroupDelta, LiveGroup};
-pub use page::Live;
+pub use page::LivePage;
 pub use reduce::Aggregate;
 pub use relayed::RelayedPage;
 

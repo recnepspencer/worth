@@ -13,7 +13,7 @@ use std::sync::{Arc, Weak};
 
 use worth_id::{CommitId, Derivation, Domain, EntityId, SchemaAspectId, SystemTable};
 use worth_query_decl::lowering::{Declares, Producer, QuestionSpec};
-use worth_query_decl::{lowering::ProducerDecl, Answer, ProgramDecl};
+use worth_query_decl::{lowering::ProducerDecl, ProgramDecl, Reply};
 
 use super::dependencies::{self, Compared};
 use super::engine::Mode;
@@ -63,7 +63,7 @@ impl<P> MemoWriter<P> {
         &self,
         job: &JobContext<'_, P>,
         question: &W::Question,
-    ) -> Result<Answer<W::Output, W::Refusal>, Error>
+    ) -> Result<Reply<W::Output, W::Refusal>, Error>
     where
         P: Declares<Producer, W>,
     {

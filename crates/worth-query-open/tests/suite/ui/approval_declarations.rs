@@ -14,32 +14,11 @@ const ONE: QuorumExpr = QuorumExpr::AtLeast {
 };
 
 #[derive(WorthAction)]
-#[worth(name = "plant.release", writes(Part), quorum = ONE)]
-pub struct NoCase {}
+#[worth(name = "plant.release", writes(Part), quorum(ONE))]
+pub struct NoReview {}
 
 #[derive(WorthAction)]
-#[worth(name = "plant.sign", writes(Part), approves = Part)]
-pub struct NoQuorum {}
-
-#[derive(worth_query_decl::WorthApprovalCase)]
-#[worth(name = "plant.empty", subject = Part, output = Part)]
-pub struct NoReads;
-
-#[derive(worth_query_decl::WorthApprovalCase)]
-#[worth(name = "plant.unknown", reads(Part::QUANTITY), output = Part)]
-pub struct NoSubject;
-
-#[derive(worth_query_decl::WorthApprovalCase)]
-#[worth(name = "plant.cached", evaluation = history_dependent, reads(Part::QUANTITY), subject = Part, output = Part)]
-pub struct Historical;
-
-#[worth_query_decl::question(name = "plant.total", question = worth_query_decl::EntityRef<Part>, output = u64)]
-pub struct Total;
-
-#[derive(WorthAction)]
-#[worth(name = "plant.issue", subject = part, writes(Part), quorum = ONE, approves = Total)]
-pub struct NotACase {
-    pub part: worth_query_decl::EntityRef<Part>,
-}
+#[worth(name = "plant.sign", writes(Part), quorum(ONE,reviewing=inspect))]
+pub struct NoSubject {}
 
 fn main() {}

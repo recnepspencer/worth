@@ -111,7 +111,7 @@ macro_rules! asked {
             const OPERATION: u64 = $operation;
             const PURPOSE: PurposeId = PurposeId::new(31);
             const ADMISSION: AdmissionMode = AdmissionMode::Direct;
-            type Answer = $answer;
+            type Reply = $answer;
         }
     )*};
 }
@@ -284,8 +284,8 @@ impl World {
             .provide_from(worth_jobs::JobDispatcher::open)
             .bind_recipe::<Scale>(Scale::evaluate)
             .bind_recipe::<Weight>(|r, subject| match r.ask::<Scale>(subject)? {
-                worth_query_decl::Answer::Answered(value) => Ok(value),
-                worth_query_decl::Answer::Declined(never) => match never {},
+                worth_query_decl::Reply::Answered(value) => Ok(value),
+                worth_query_decl::Reply::Declined(never) => match never {},
             })
             .bind_recipe::<Load>(Load::evaluate)
             .bind_recipe::<Gate>(Gate::evaluate)
@@ -337,11 +337,11 @@ impl World {
     }
 
     /// Asks `J`'s question of the pallet and leases its job.
-    fn ask<J: AskYard>(&self) -> Test<(EntityRef<J::Answer>, JobLeaseToken)>
+    fn ask<J: AskYard>(&self) -> Test<(EntityRef<J::Reply>, JobLeaseToken)>
     where
-        J::Answer: WorthAnswer<Subject = Pallet>,
-        Yard: Declares<Entity, J::Answer>
-            + Declares<Producer, <J::Answer as WorthAnswer>::Question>
+        J::Reply: WorthAnswer<Subject = Pallet>,
+        Yard: Declares<Entity, J::Reply>
+            + Declares<Producer, <J::Reply as WorthAnswer>::Question>
             + Declares<Effect, JobDispatch<J>>,
     {
         let (row, job) = J::ask_yard(&self.foreman, self.pallet, self.robot)?;
@@ -361,9 +361,9 @@ impl World {
     /// it, though they leave everything as it was.
     fn retires<J: AskYard>(&self, unrelated: YardOp, there: YardOp, back: YardOp) -> Test
     where
-        J::Answer: WorthAnswer<Subject = Pallet, Value = u64>,
-        Yard: Declares<Entity, J::Answer>
-            + Declares<Producer, <J::Answer as WorthAnswer>::Question>
+        J::Reply: WorthAnswer<Subject = Pallet, Value = u64>,
+        Yard: Declares<Entity, J::Reply>
+            + Declares<Producer, <J::Reply as WorthAnswer>::Question>
             + Declares<Effect, JobDispatch<J>>,
     {
         let (kept, token) = self.ask::<J>()?;
@@ -408,7 +408,7 @@ trait AskYard: WorthJob {
         foreman: &Session<Yard>,
         pallet: EntityRef<Pallet>,
         robot: worth_query_decl::EntityId,
-    ) -> Result<(EntityRef<Self::Answer>, JobId), Error>;
+    ) -> Result<(EntityRef<Self::Reply>, JobId), Error>;
 }
 
 impl AskYard for Weigh {
