@@ -142,7 +142,7 @@ fn interrupted(disk: &RamDisk, config: HomeConfig, interrupt: &Interrupt) -> Hom
         Ok(match *wanted {
             Wanted::Kit(kit) => {
                 let mut sum = 0;
-                for id in r.neighbor_ids::<KitLine>(kit, 10)? {
+                for id in r.neighbor_ids::<KitLine>(kit, 10)?.into_prefix() {
                     sum += r.project::<Code>(id)?.sku;
                 }
                 sum

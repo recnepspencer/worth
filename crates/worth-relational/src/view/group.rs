@@ -95,9 +95,31 @@ impl ReadView {
         let Some(&deadline) = self.schema.deadlines().get(&table) else {
             return Ok(());
         };
+        let plan = self.schema.reduction(aspect)?;
+        if plan.reference_owner.is_some() {
+            // Equal totals may have different contributors. Only the group
+            // address belongs in the memo, so rediscover current members.
+            let slot = self.schema.group_slot(aspect)?;
+            if !self.exists(owner)? || !self.members_visible(self, slot, aspect, owner, key)? {
+                return Ok(());
+            }
+            let selected = Self {
+                deadline_sources: None,
+                ..self.share()
+            };
+            return self
+                .selected
+                .snapshot
+                .indexes
+                .reduction_index(&self.schema, slot)?
+                .every_member(owner, key, &mut |row| {
+                    selected.exists(row)?;
+                    Ok(true)
+                })
+                .map(drop);
+        }
         // Every member is co-disclosed with this owner. As for the scalar,
         // all inputs must be visible. The deadline can be withheld separately.
-        let plan = self.schema.reduction(aspect)?;
         let visible = self.disclose(|rights| {
             let DisclosedLookup::Visible(at) = self.locate_in(owner, rights)? else {
                 return Ok(false);
@@ -283,20 +305,8 @@ impl ReadView {
                     .reduction(&self.schema, position, owner, &key)?;
             origin.collect_selected(std::iter::once(owner))?;
             if origin.tracks_deadlines() && self.schema.deadlines().contains_key(&table) {
-                if plan.reference_owner.is_some() {
-                    origin
-                        .selected
-                        .snapshot
-                        .indexes
-                        .reduction_index(&self.schema, position)?
-                        .every_member(owner, &key, &mut |row| {
-                            origin.collect_selected(std::iter::once(row))?;
-                            Ok(true)
-                        })?;
-                } else {
-                    origin.group_deadline(owner, *aspect, &key)?;
-                    origin.record_deadline(MemoDeadline::Group(owner, *aspect, key))?;
-                }
+                origin.group_deadline(owner, *aspect, &key)?;
+                origin.record_deadline(MemoDeadline::Group(owner, *aspect, key))?;
             }
             Ok(decode_admitted(&bytes, DecodeBudget::STORED)?)
         })

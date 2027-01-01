@@ -191,3 +191,35 @@ fn current_answer_visits_only_subject_postings_among_a_thousand_unrelated_asks()
     let after = pin.lookup_work().unwrap();
     assert_eq!((after.0 - before.0, after.1 - before.1), (1, 0));
 }
+
+#[test]
+fn current_answer_watch_wakes_at_expiry_without_publication() {
+    use worth_query_host::Live;
+    let time = clock();
+    let (_home, s, row) = world(&RamDisk::new(), time.clone());
+    sync(&s, row);
+    let mut watch = s
+        .watch(
+            move |r, _| Ok(r.current_answer::<ErpSync>(row)?.map(|a| a.value)),
+            || {},
+        )
+        .unwrap();
+    assert_eq!(watch.poll().unwrap(), Live::Value(Some(7)));
+    assert_eq!(watch.next_wake().unwrap(), Some(part().until));
+    time.advance(Duration::from_micros(2)).unwrap();
+    assert_eq!(watch.poll().unwrap(), Live::Value(None));
+}
+#[test]
+fn answer_request_is_a_batch_birth() {
+    let (_home, s, row) = world(&RamDisk::new(), clock());
+    let born = s
+        .batch(worth_query_host::batch![RequestSync { row }])
+        .unwrap();
+    let pin = s.pin().unwrap();
+    assert_eq!(born.len(), 1);
+    assert_eq!(
+        pin.view(EntityRef::<ErpSync>::new(born[0]).unwrap())
+            .unwrap(),
+        row
+    );
+}

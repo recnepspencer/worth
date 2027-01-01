@@ -20,6 +20,8 @@ pub struct Line {
     #[worth(weak_ref = "a billed line survives deletion of its order")]
     pub order: EntityRef<Order>,
     pub line_total_cents: i64,
+    #[worth(valid_until)]
+    pub until: worth_query_decl::Timestamp,
 }
 
 #[derive(WorthReduction)]
@@ -41,6 +43,7 @@ pub fn bill(
     let line = Line {
         order,
         line_total_cents: cents,
+        until: worth_query_decl::Timestamp::from_unix_micros(2_000_000),
     };
     if remote {
         d.in_scope(EDITED_ELSEWHERE[0]).insert(line)?;
@@ -56,7 +59,7 @@ pub struct Quoted;
 worth_program! {
     pub struct Sales;
     name: "sales",
-    declare: [Order, Line, Seed, Bill, Total, Quoted],
+    declare: [Order, Line, Seed, Bill, Total, Quoted, ReplaceLine],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -98,7 +101,23 @@ fn hidden_contributors_withhold_the_total_in_both_worlds() {
         assert_eq!(quote(), Some(0));
         add(15, false);
         assert_eq!(quote(), Some(15));
+        let mut watch = reader
+            .watch(
+                move |r, _| {
+                    Ok(match r.reduction::<Total>(order)? {
+                        Whole::Known(sum) => sum.total(),
+                        Whole::Undisclosed => None,
+                    })
+                },
+                || {},
+            )
+            .unwrap();
+        assert_eq!(
+            watch.poll().unwrap(),
+            worth_query_host::Live::Value(Some((1, 15)))
+        );
         add(hidden, true);
+        assert_eq!(watch.poll().unwrap(), worth_query_host::Live::Value(None));
         assert_eq!(quote(), None);
         let Whole::Known(sum) = writer.pin().unwrap().reduction::<Total>(order).unwrap() else {
             panic!("fully authorized total missing")
@@ -108,5 +127,76 @@ fn hidden_contributors_withhold_the_total_in_both_worlds() {
             reader.pin().unwrap().reduction::<Total>(order).unwrap(),
             Whole::Undisclosed
         );
+        add(hidden, true);
+        assert!(matches!(
+            watch.poll().unwrap(),
+            worth_query_host::Live::Pending(_)
+        ));
+    }
+}
+
+#[worth_query_host::action(name = "sales.replace", writes(Line))]
+pub fn replace_line(
+    d: &mut Draft<'_, Sales, ReplaceLine>,
+    order: EntityRef<Order>,
+    prior: Option<EntityRef<Line>>,
+    until: worth_query_decl::Timestamp,
+) -> Result<EntityRef<Line>, Error> {
+    if let Some(row) = prior {
+        d.delete(row)?;
+    }
+    d.insert(Line {
+        order,
+        line_total_cents: 15,
+        until,
+    })
+}
+#[test]
+fn equal_reference_totals_rearm_the_replacement_members_deadline() {
+    use worth_query_decl::Timestamp;
+    let home = HomeBuilder::<Sales>::new(RamMedia::new(&RamDisk::new()), config())
+        .bind_recipe::<Quoted>(|c, &order| {
+            Ok(match c.reduction::<Total>(order)? {
+                Whole::Known(sum) => sum.total().map(|(_, v)| i64::try_from(v).unwrap()),
+                Whole::Undisclosed => None,
+            })
+        })
+        .open()
+        .unwrap()
+        .0;
+    let s = home.session(principal(&home, "owner", EDITOR)).unwrap();
+    let order = s.act(Seed { number: 1 }).unwrap();
+    let early = Timestamp::from_unix_micros(1_000_020);
+    let late = Timestamp::from_unix_micros(1_000_040);
+    let prior = s
+        .act(ReplaceLine {
+            order,
+            prior: None,
+            until: late,
+        })
+        .unwrap();
+    use worth_query_host::{DisplayFrame, DisplayQuestion};
+    let mut frames = s.frames().unwrap();
+    let mut question = DisplayQuestion::<Sales, Quoted>::new();
+    for expected in [late, early] {
+        if expected == early {
+            s.act(ReplaceLine {
+                order,
+                prior: Some(prior),
+                until: early,
+            })
+            .unwrap();
+        }
+        let DisplayFrame::Offered(offer) = frames.poll().unwrap() else {
+            panic!("missing offer")
+        };
+        question
+            .want(offer.shown(), order, |_, amount, _| {
+                assert_eq!(amount, Some(15));
+                Ok(())
+            })
+            .unwrap();
+        frames.accept(offer).unwrap();
+        assert_eq!(frames.next_wake().unwrap(), Some(expected));
     }
 }

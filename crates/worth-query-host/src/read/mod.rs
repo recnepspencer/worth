@@ -42,8 +42,8 @@ pub(crate) use answers::{
 pub(crate) use answers::{column_of, inspect_answer, Asking, MemoWriter};
 pub use answers::{
     Answer, ChildrenOf, CursorAt, CursorEntity, Disclose, DisplayQuestion, Explained, JobEnd,
-    JobStanding, JobTicket, OrderedChildren, Read, ReadRefusal, ReadStop, Reads, Standing,
-    StandingAnswer,
+    JobStanding, JobTicket, NeighborIds, OrderedChildren, Read, ReadRefusal, ReadStop, Reads,
+    Standing, StandingAnswer,
 };
 pub(crate) use graph::NeighborBatch;
 pub use graph::Walk;

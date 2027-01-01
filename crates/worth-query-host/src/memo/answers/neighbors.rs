@@ -6,6 +6,31 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::EntityRef;
 use worth_relational::EdgeDirection;
+/// The visible prefix of a one-hop identity traversal.
+pub struct NeighborIds<E> {
+    ids: Vec<EntityRef<E>>,
+    truncated: bool,
+}
+impl<E> NeighborIds<E> {
+    pub fn truncated(&self) -> bool {
+        self.truncated
+    }
+    /// Use when only the bounded prefix matters.
+    pub fn into_prefix(self) -> Vec<EntityRef<E>> {
+        self.ids
+    }
+    /// Require every disclosed neighbor, refusing an incomplete traversal.
+    pub fn complete(self) -> Result<Vec<EntityRef<E>>, Error> {
+        if self.truncated {
+            return Err(Error::unsupported(
+                "neighbor_ids",
+                "visible neighbors exceed the traversal limit",
+            ));
+        }
+        Ok(self.ids)
+    }
+}
+
 impl<P, W> Reads<'_, P, W> {
     /// Outgoing neighbor identities only, without reading any row fields.
     #[inline]
@@ -13,7 +38,7 @@ impl<P, W> Reads<'_, P, W> {
         &self,
         from: EntityRef<R::From>,
         rows: usize,
-    ) -> Result<Vec<EntityRef<R::To>>, Error>
+    ) -> Result<NeighborIds<R::To>, Error>
     where
         P: Declares<Relation, R>,
     {
@@ -27,7 +52,7 @@ impl<P, W> Reads<'_, P, W> {
         &self,
         to: EntityRef<R::To>,
         rows: usize,
-    ) -> Result<Vec<EntityRef<R::From>>, Error>
+    ) -> Result<NeighborIds<R::From>, Error>
     where
         P: Declares<Relation, R>,
     {
@@ -84,7 +109,7 @@ impl super::Recording<'_> {
         owner: EntityId,
         direction: EdgeDirection,
         rows: usize,
-    ) -> Result<Vec<EntityRef<E>>, Error> {
+    ) -> Result<NeighborIds<E>, Error> {
         self.call.read(|| {
             self.admit_relation::<R>()?;
             let pinned = self.snapshot.pinned()?;
@@ -100,11 +125,14 @@ impl super::Recording<'_> {
             );
 
             pinned.read(|view| {
-                view.adjacent((kind, direction), owner, rows)?
+                let walk = view.adjacent((kind, direction), owner, rows)?;
+                let truncated = walk.truncated();
+                let ids = walk
                     .into_steps()
                     .into_iter()
-                    .map(|(_, id)| Ok(EntityRef::new(id)?))
-                    .collect()
+                    .map(|(_, id)| EntityRef::new(id))
+                    .collect::<Result<_, _>>()?;
+                Ok(NeighborIds { ids, truncated })
             })
         })
     }

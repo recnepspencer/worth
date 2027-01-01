@@ -303,7 +303,7 @@ pub fn fund_readiness_question(
 ) -> Result<MarkedNav, Demanded<RiskRefusal>> {
     let node = r.at(*root).root().map_err(risk_stop)?.reference();
     let mut total = amount(r.fold::<LookThroughExposure>(node)?)?;
-    let quotes = r.neighbor_ids::<Prices>(*root, 4096)?;
+    let quotes = r.neighbor_ids::<Prices>(*root, 4096)?.complete()?;
     let mut expiry = None;
     for reply in r.ask_each::<DeskMarkToMarketQuestion>(&quotes)? {
         let mark = accepted(reply)?;

@@ -289,7 +289,7 @@ impl Home {
                 Some(footprint) => {
                     judged += u64::from(!relevant.is_empty());
                     watched = footprint::judged(footprint, relevant);
-                    if watched.is_empty() && !recorded {
+                    if watched.is_empty() && !recorded && !footprint.has_groups() {
                         continue;
                     }
                     &watched
@@ -305,7 +305,25 @@ impl Home {
                         interrupted.get(&destination.watch),
                         Some(Impact::DisclosedEdge | Impact::Widened)
                     );
-                let told = recorded || visible;
+                // Only a change in the reader's whole result can tell them
+                // about an otherwise undisclosed contributor.
+                let group_changed = if let Some(groups) =
+                    interest.footprint.as_ref().filter(|fp| fp.has_groups())
+                {
+                    let view = |root| {
+                        worth_relational::ReadView::at(
+                            self.shared.schema.clone(),
+                            root,
+                            audience,
+                            None,
+                        )
+                    };
+                    groups
+                        .groups_changed(&view(step.before.clone())?, &view(step.after.clone())?)?
+                } else {
+                    false
+                };
+                let told = recorded || visible || group_changed;
                 let range = interest.range.as_deref().copied();
                 self.disclosed_change(audience, range, roots, relevant, told)
             });

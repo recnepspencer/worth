@@ -68,12 +68,13 @@ impl Subscription {
             .cloned()
             .unwrap_or_else(|| Arc::new(footprint));
         let interest = watch.interest(self.interest)?;
-        let footprint = (!footprint.is_broad()).then_some(footprint);
+        let footprint = (!footprint.is_broad() || footprint.has_groups()).then_some(footprint);
         if interest.range.is_none() {
             let schema = &self.home.shared.schema;
             let held = interest.routes(schema, reader);
             let next = footprint
                 .as_deref()
+                .filter(|fp| !fp.is_broad())
                 .map(|fp| Routes::of(schema, reader, fp));
             ranges.entry(branch).or_default().replace(
                 self.destination(),

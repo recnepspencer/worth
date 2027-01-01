@@ -280,13 +280,18 @@ fn footprint(shown: &Shown<()>, reads: &RecordedReads) -> Result<WatchFootprint,
                 }
                 watch
             }
+            Read::Group {
+                table,
+                aspect,
+                owner,
+                key,
+            } => watch.group(*table, *aspect, *owner, key.clone()),
             Read::Witness { .. }
-            | Read::Group { .. }
             | Read::Resolution(..)
             | Read::HeldName(_)
             | Read::Coverage { .. }
             | Read::Pairs { .. }
-            | Read::Asked { .. } => return Ok(WatchFootprint::broad()),
+            | Read::Asked { .. } => watch.union(&WatchFootprint::broad()),
         };
     }
     Ok(watch)

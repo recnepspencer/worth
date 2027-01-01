@@ -451,3 +451,42 @@ fn a_declined_readiness_offer_is_delivered_once_then_a_quote_reopens_it() -> Res
     assert!(screen.poll()?.is_some());
     Ok(())
 }
+
+#[test]
+fn visible_quote_overflow_refuses_partial_valuation_and_expiry() -> Result {
+    let h = open(&RamDisk::new())?;
+    let s = user(&h, "lead", true)?;
+    let m = market(&s)?;
+    order(&s, m.desk, 1, 5000)?;
+    let portfolio = diamond(&s, &m, quote(&s, &m)?)?;
+    for _ in 0..16 {
+        let mut quotes = worth_query_host::Batch::default();
+        for _ in 0..256 {
+            quotes.push(DealerQuote::insert(NewDealerQuote {
+                desk: m.desk,
+                currency: CurrencyCode::new("EUR")?,
+                fx_micros: 1_200_000,
+                spread: 100,
+                expires_at: Timestamp::from_unix_micros(12_000_000),
+            }));
+        }
+        let mut links = worth_query_host::Batch::default();
+        for id in s.batch(quotes)? {
+            links.push(Prices::link(portfolio, EntityRef::new(id)?));
+        }
+        s.batch(links)?;
+    }
+    let result = s
+        .pin()?
+        .compute_job(budget(), CancellationSource::new().token())?
+        .run(|job| {
+            OpsHome::new(&h)
+                .memo_writer()
+                .persist_answer::<FundReadinessQuestion>(job, &portfolio)
+        });
+    assert!(
+        matches!(&result,Err(e) if e.code()=="HOST_UNSUPPORTED"),
+        "{result:?}"
+    );
+    Ok(())
+}

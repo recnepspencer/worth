@@ -210,6 +210,9 @@ fn current<A: WorthAnswer>(
         if super::inspect_onward(pin, view, &mut opened.line, work)? != StandingVerdict::Current {
             return Ok((None, reads, None));
         }
+        if let Some(end) = opened.line.deadline() {
+            view.observe_deadline(end)?;
+        }
         let Some(raw) = worth_query_runtime::asking_value(&opened.asking) else {
             return Ok((None, reads, None));
         };

@@ -65,8 +65,8 @@ pub use live::{
 pub use query::{Cursor, QueryPage, Ranked};
 pub use read::{
     Answer, ChangeKind, ChildrenOf, CursorAt, CursorEntity, Disclose, DisplayQuestion, EdgeChange,
-    Explained, Followed, JobEnd, JobStanding, JobTicket, OrderedChildren, Read, ReadHead,
-    ReadRefusal, ReadSource, ReadStop, Reads, ReviewedHead, RowChange, Shown, Standing,
+    Explained, Followed, JobEnd, JobStanding, JobTicket, NeighborIds, OrderedChildren, Read,
+    ReadHead, ReadRefusal, ReadSource, ReadStop, Reads, ReviewedHead, RowChange, Shown, Standing,
     StandingAnswer, Walk, WorldRead,
 };
 pub use session::{
