@@ -16,7 +16,8 @@ use worth_query_decl::lowering::{ActionDecl, WorthAction};
 use worth_relational::{ReadView, Reader, StepUp, Tx};
 use worth_value::Timestamp;
 
-/// The step-up intent for this exact canonical input and declared subject.
+/// The action and its declared subject. For actions requiring fresh authentication,
+/// the intent also binds the action version and exact canonical input.
 pub fn action_intent<A: WorthAction + worth_query_decl::lowering::WorthRow>(
     actor: EntityId,
     input: A,
@@ -29,20 +30,26 @@ pub(crate) fn input_intent<A: WorthAction>(
     subject: EntityId,
     slots: &Vec<Option<worth_value::Value>>,
 ) -> Result<IntentDigest, Error> {
-    let payload = if A::ACTION.fresh_auth_policy().is_some() {
-        Some(worth_value::encode_column(slots)?)
+    let name = A::ACTION.name().as_bytes();
+    let subject = subject.to_le_bytes();
+    // A step-up proof must stand alone for the version and exact input.
+    // Ordinary keyed requests already bind their slots in Run::resolve.
+    // Framing an empty proof payload there would change archived receipts.
+    let digest = if A::ACTION.fresh_auth_policy().is_some() {
+        let payload = worth_value::encode_column(slots)?;
+        derive(
+            Domain::Action,
+            &[
+                name,
+                &A::ACTION.version().to_le_bytes(),
+                &subject,
+                payload.as_bytes(),
+            ],
+        )
     } else {
-        None
+        derive(Domain::Action, &[name, &subject])
     };
-    Ok(IntentDigest::new(derive(
-        Domain::Action,
-        &[
-            A::ACTION.name().as_bytes(),
-            &A::ACTION.version().to_le_bytes(),
-            &subject.to_le_bytes(),
-            payload.as_ref().map_or(&[][..], |p| p.as_bytes()),
-        ],
-    )))
+    Ok(IntentDigest::new(digest))
 }
 
 /// An admitted action about to run.

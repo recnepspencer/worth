@@ -132,6 +132,9 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
     use super::vectors::{LONG_ID0, LONG_ID1, LONG_SIG0, LONG_SIG1, RETAINED_KEY};
     use worth_devtools::{AuditVerifier, ExpectedInterval, TrustedAuditPolicy};
     use worth_query_ops::{AuditInterval, RecordedAccount, SignedAnchor};
+    // Distinguish archive drift from a failure to verify the detached signatures.
+    assert_eq!(start.id(), LONG_ID0, "enrollment anchor changed");
+    assert_eq!(end.id(), LONG_ID1, "retained history changed");
     let anchors = vec![
         SignedAnchor {
             request: start,
