@@ -10,4 +10,14 @@ fn step(d: &mut Draft<'_, Model, Step>, value: &u64) -> Result<(), Error> {
     Ok(())
 }
 
+#[action(name = "test.review", writes(Row), basis = reviewed, quorum(ONE, reviewing = inspect))]
+fn review(d: &mut Draft<'_, Model, Review>) -> Result<(), Error> {
+    Ok(())
+}
+
+#[action(name = "test.branch", writes(Row), basis = reviewed, branch_quorum = TEAM)]
+fn branch(d: &mut Draft<'_, Model, Branch>) -> Result<(), Error> {
+    Ok(())
+}
+
 fn main() {}

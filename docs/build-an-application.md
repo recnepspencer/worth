@@ -185,8 +185,17 @@ The callback runs outside the transaction. A fresh transaction sees the
 new ticket and refuses a moved head, including for unkeyed plans.
 Preparation can run again after failure. Keep it safe to retry and release
 unused tickets with `worth::platform::host::BlobUpload::abort_staged` when appropriate.
-Use `execute_prepared` directly. Quorum and fresh authentication cannot
-authorize a value outside the plan.
+
+For inspection use `s.with_prepared(&plan, prepare)?` or, for an ordinary
+action, `s.with((&plan, None))?`. Both accept latest and reviewed plans.
+An unkeyed review needs `s.plan((shown.head(), input))?.require_query(condition)`.
+Match `proposal.inspect(|made, world| ...)?` on `Proposal::Settled(answer, next)`
+or `Proposal::Answered(made)`. A replay skips preparation and inspection.
+Drop `next` to free the key or call `next.publish()?` to land the inspected
+settlement once. Even an undo back to the same commit invalidates it.
+
+Quorum requires a latest action. Neither quorum nor fresh authentication
+can authorize a prepared value outside the plan.
 
 ## Read exactly what this principal may see
 

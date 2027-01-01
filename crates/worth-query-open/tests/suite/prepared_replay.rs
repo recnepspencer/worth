@@ -2,9 +2,13 @@
 use super::effects_and_schedules::{intent, OpsEffect};
 use super::fixture::{clock, grant, issuer, principal, Interlude, EDITOR, HOME, SCOPE, VIEWER};
 use std::io::Read;
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
 use worth_query_decl::{
     worth_program, Ability, BlobField, BranchAuthorization, EntityRef, InlineBytes, QuorumExpr,
-    RebacPolicy, Timestamp, WorthEntity,
+    RebacPolicy, Timestamp, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
     action, Delivery, Draft, Error, ErrorKind, GrantTarget, Home, IdempotencyKey, PreparedAction,
@@ -61,6 +65,53 @@ pub fn review(
     Ok(doc)
 }
 
+#[derive(WorthProducer)]
+#[worth(name = "files.doubled", subject = Document, output = u64, reads(Document::REVISION))]
+pub struct Doubled;
+
+#[worth_query_decl::listing(name="files.documents",from=Document,ability=Read,order_by(revision),select(revision))]
+pub struct Documents {
+    #[worth(on=revision,wire="revision")]
+    pub revision: u64,
+}
+
+#[action(name = "files.revise", writes(Document), effect = external, subject = doc, requires = Approve)]
+pub fn revise(
+    d: &mut Draft<'_, Files, Revise>,
+    doc: EntityRef<Document>,
+    number: u64,
+) -> Result<EntityRef<Document>, Error> {
+    d.set(doc, Document::REVISION, number)?;
+    d.send(&intent(number))?;
+    Ok(doc)
+}
+
+#[action(name = "files.review_revise", writes(Document), effect = external, subject = doc,
+    requires = Approve, basis = reviewed)]
+pub fn review_revise(
+    d: &mut Draft<'_, Files, ReviewRevise>,
+    doc: EntityRef<Document>,
+    number: u64,
+) -> Result<EntityRef<Document>, Error> {
+    d.set(doc, Document::REVISION, number)?;
+    d.send(&intent(number))?;
+    Ok(doc)
+}
+
+#[action(name = "files.review_upload", writes(Document), effect = external, subject = doc,
+    requires = Approve, basis = reviewed, prepared = StagedBlobId)]
+pub fn review_upload(
+    d: &mut Draft<'_, Files, ReviewUpload>,
+    ticket: &StagedBlobId,
+    doc: EntityRef<Document>,
+    number: u64,
+) -> Result<EntityRef<Document>, Error> {
+    d.attach_blob(doc, Document::BODY, *ticket)?;
+    d.set(doc, Document::REVISION, number + 10)?;
+    d.send(&intent(number))?;
+    Ok(doc)
+}
+
 const TEAM: QuorumExpr = QuorumExpr::BranchGroups {
     distinct_signers: true,
     distinct_from_authors: true,
@@ -98,22 +149,37 @@ worth_program! {
     pub struct Files;
     name: "files",
     resources: [Offset],
-    declare: [Document, Create, Upload, Review, Vote, Verify, OpsEffect],
+    declare: [Document, Create, Upload, Review, Vote, Verify, OpsEffect, Documents, Doubled, ReviewRevise, ReviewUpload, Revise],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn open(disk: &RamDisk) -> Home<Files> {
+pub(super) fn open(disk: &RamDisk) -> Home<Files> {
+    open_counted(disk, Arc::default())
+}
+
+fn open_counted(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Files> {
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([9; 32]))
         .action_issuer::<Verify, _>(issuer());
     HomeBuilder::<Files>::new(RamMedia::new(disk), config)
         .provide(Offset(10))
+        .bind_producer::<Doubled>(move |reads, doc| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Ok(2 * reads.read_field(doc, Document::REVISION)?)
+        })
         .open()
         .unwrap()
         .0
 }
 
-fn setup(disk: &RamDisk) -> (Home<Files>, Session<Files>, EntityRef<Document>) {
-    let home = open(disk);
+pub(super) fn setup(disk: &RamDisk) -> (Home<Files>, Session<Files>, EntityRef<Document>) {
+    setup_counted(disk, Arc::default())
+}
+
+pub(super) fn setup_counted(
+    disk: &RamDisk,
+    calls: Arc<AtomicUsize>,
+) -> (Home<Files>, Session<Files>, EntityRef<Document>) {
+    let home = open_counted(disk, calls);
     let who = principal(&home, "owner", EDITOR);
     grant(
         &home,
@@ -126,10 +192,10 @@ fn setup(disk: &RamDisk) -> (Home<Files>, Session<Files>, EntityRef<Document>) {
     (home, session, doc)
 }
 
-const ISSUED: Timestamp = Timestamp::from_unix_micros(5);
-const KEY: IdempotencyKey = IdempotencyKey::windowed(ISSUED, [42; 32]);
+pub(super) const ISSUED: Timestamp = Timestamp::from_unix_micros(5);
+pub(super) const KEY: IdempotencyKey = IdempotencyKey::windowed(ISSUED, [42; 32]);
 
-fn stage(
+pub(super) fn stage(
     s: &Session<Files>,
     shown: &Shown<Files>,
     doc: EntityRef<Document>,
@@ -140,11 +206,11 @@ fn stage(
     upload.commit()
 }
 
-fn never(_: &Shown<Files>) -> Result<StagedBlobId, Error> {
+pub(super) fn never(_: &Shown<Files>) -> Result<StagedBlobId, Error> {
     panic!("this request must not prepare or upload")
 }
 
-fn body(s: &Session<Files>, doc: EntityRef<Document>) -> Vec<u8> {
+pub(super) fn body(s: &Session<Files>, doc: EntityRef<Document>) -> Vec<u8> {
     let mut bytes = Vec::new();
     s.open_blob(doc, Document::BODY)
         .unwrap()

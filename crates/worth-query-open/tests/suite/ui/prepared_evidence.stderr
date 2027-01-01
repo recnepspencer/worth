@@ -9,3 +9,15 @@ error: prepared actions cannot declare `fresh_auth`
   |
 8 | #[action(name = "test.step", writes(Row), fresh_auth(max_age_secs = 60), prepared = u64)]
   |                                           ^^^^^^^^^^
+
+error: reviewed actions cannot declare `quorum`; quorum requires the latest basis
+  --> tests/suite/ui/prepared_evidence.rs:13:63
+   |
+13 | #[action(name = "test.review", writes(Row), basis = reviewed, quorum(ONE, reviewing = inspect))]
+   |                                                               ^^^^^^
+
+error: reviewed actions cannot declare `branch_quorum`; quorum requires the latest basis
+  --> tests/suite/ui/prepared_evidence.rs:18:63
+   |
+18 | #[action(name = "test.branch", writes(Row), basis = reviewed, branch_quorum = TEAM)]
+   |                                                               ^^^^^^^^^^^^^

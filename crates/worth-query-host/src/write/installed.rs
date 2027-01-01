@@ -21,7 +21,7 @@ use crate::Error;
 )]
 // v2-guard: law-trait
 pub trait InstalledAction<P: ProgramScope>: WorthAction + WorthRow {
-    /// Whether even a receipt lookup must use `Session::execute_prepared`.
+    /// Whether even a receipt lookup must use a prepared session method.
     const REQUIRES_PREPARATION: bool = false;
 
     /// Typed value returned when the action commits.
@@ -43,7 +43,8 @@ pub trait InstalledAction<P: ProgramScope>: WorthAction + WorthRow {
 }
 
 /// An installed action that consumes caller work derived from the shown head.
-/// Use [`Session::execute_prepared`](crate::Session::execute_prepared).
+/// Use [`Session::execute_prepared`](crate::Session::execute_prepared) or
+/// [`Session::with_prepared`](crate::Session::with_prepared).
 /// A `#[action(prepared = T, ...)]` handler takes the draft, any `with`
 /// resources in declaration order, `&T`, then the canonical input fields.
 // v2-guard: law-trait

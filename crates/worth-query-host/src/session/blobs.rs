@@ -113,8 +113,7 @@ impl<P: ProgramScope> Session<P> {
             &self.inner.core,
             resources,
             (branch, self.inner.actor),
-            (id.id(), None, None),
-            None,
+            id.id(),
             worth_query_runtime::plan_intent(
                 self.program().name(),
                 A::ACTION,
@@ -123,8 +122,6 @@ impl<P: ProgramScope> Session<P> {
                 None,
                 None,
             ),
-            None,
-            None,
             &mut |draft| draft.attach_blob(id, field, staged),
             None,
         )

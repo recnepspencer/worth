@@ -375,7 +375,7 @@ pub(crate) fn action(
             quote! {
                 ::core::result::Result::Err(::worth_query_host::Error::unsupported(
                     <Self as ::worth_query_decl::lowering::WorthAction>::ACTION.name(),
-                    "use Session::execute_prepared for this action",
+                    "use Session::execute_prepared or Session::with_prepared for this action",
                 ).into())
             }
         } else {

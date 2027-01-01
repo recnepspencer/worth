@@ -243,6 +243,7 @@ mod suite {
     mod wide_rows;
     mod witnessed_rows;
     mod worker_vectors;
+    mod write_door_matrix;
     mod write_preconditions;
     mod zero_write_previews;
 }

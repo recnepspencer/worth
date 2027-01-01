@@ -1,10 +1,7 @@
-//! An action previewed, never committed: admitted, written, fenced and
-//! sealed exactly as [`super::act`] does one fresh attempt, every derived
-//! output settled and every law, constraint and bound rule judged, then
-//! inspected on the settled head in memory and dropped. Nothing reaches
-//! the home: no WAL record, no LSN, no branch, no stored blob. A refusal
-//! is the one the commit would have met. A preview may instead be kept
-//! staged and published as settled, under an idempotency key too.
+//! [`super::run_plan`] can settle one attempt for inspection. The preview
+//! holds the sealed changes and any key claim until publication or drop.
+//! Dropping it writes no action or receipt to the WAL. Uploads made by a
+//! preparation callback retain their independent custody.
 
 use std::sync::Arc;
 
@@ -156,7 +153,7 @@ impl<P, W> ProposedWorld<P, W> {
     }
 }
 
-/// What [`crate::Session::with`] came to.
+/// The result of [`crate::Session::with`] or [`crate::Session::with_prepared`].
 pub enum Proposal<P, W, R> {
     /// The action was drafted, settled once and inspected: `inspect`'s
     /// answer, and the settlement to publish.
@@ -245,36 +242,6 @@ pub(super) fn fresh<P: ProgramScope, A, W, T, E: From<Error>>(
     })?;
     staging.views.push(view);
     Ok(answer)
-}
-
-/// A keyed settlement can answer before anything is drafted.
-pub(crate) fn stage_action<P: ProgramScope, A: super::InstalledAction<P>>(
-    core: &Arc<Core>,
-    resources: &P::Resources,
-    (branch, actor): (BranchId, Reader),
-    publication: Option<Arc<super::DeliverySlot>>,
-    run: super::Request<'_, A>,
-) -> Result<Proposal<P, A::Made, ()>, A::Refusal> {
-    run.require_ordinary::<P>()?;
-    stage(core, (branch, actor), publication, |staging| {
-        let subject = (run.subject, run.proof, None);
-        super::act::act(
-            core,
-            resources,
-            (branch, actor),
-            subject,
-            run.approved,
-            run.plan.intent(),
-            run.repeat,
-            Some(super::Codec::identity()),
-            &mut |draft: &mut Draft<'_, P, A>| {
-                run.apply(draft, None, |draft, input| {
-                    A::apply(draft, input, resources)
-                })
-            },
-            Some(staging),
-        )
-    })
 }
 
 pub(crate) fn stage<P: ProgramScope, W, E: From<Error>>(
