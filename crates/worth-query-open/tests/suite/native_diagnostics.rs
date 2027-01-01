@@ -75,7 +75,11 @@ fn native_declaration_errors_are_single_and_named() {
         let actual = stderr
             .strip_suffix(&footer)
             .unwrap_or_else(|| panic!("{stderr}"))
-            .replace(&format!("{}/", workspace.display()), "");
+            .replace('\\', "/")
+            .replace(
+                &format!("{}/", workspace.display().to_string().replace('\\', "/")),
+                "",
+            );
         let actual = actual.trim_end();
         assert_eq!(
             actual
@@ -105,7 +109,9 @@ fn native_declaration_errors_are_single_and_named() {
             }
         }
         assert_eq!(
-            fs::read_to_string(path.with_extension("stderr")).unwrap(),
+            fs::read_to_string(path.with_extension("stderr"))
+                .unwrap()
+                .replace("\r\n", "\n"),
             format!("{actual}\n")
         );
     }

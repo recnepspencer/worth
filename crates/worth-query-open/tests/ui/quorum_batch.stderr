@@ -1,4 +1,4 @@
-error[E0277]: cannot batch `Adjust`: run quorum, fresh_auth and reviewed actions individually
+error[E0277]: cannot batch Adjust: once_per, quorum, fresh_auth and reviewed actions require individual admission
   --> crates/worth-query-open/tests/ui/quorum_batch.rs:22:72
    |
 22 |     let _: worth_query_host::Batch<Banking> = worth_query_host::batch![input];
@@ -12,6 +12,7 @@ help: the trait `Batchable` is not implemented for `Adjust`
    |
 11 | #[worth_query_decl::part(entities(Account))]
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: If Adjust declares once_per = ..., submit it with session.act(input)
 note: required by a bound in `Batch::<P>::push`
   --> crates/worth-query-host/src/write/batch.rs:48:50
    |
