@@ -357,3 +357,18 @@ verus_loop_fn! {
         }
     }
 }
+
+verus_fn! {
+    /// Both sets use canonical local keys. Count the equal keys in their
+    /// intersection, so replacing even one donor cannot preserve a holder.
+    /// For a split the sole donor is its parent and the label is the side.
+    pub(crate) fn exact_origin(output: u32, prior: u32, label: bool, requested: usize,
+        recorded: usize, common: usize) -> (ok: bool);
+    ensures {
+        ok <==> (output == prior && label && requested > 0 && requested == recorded && common == requested),
+        common < requested ==> !ok,
+    }
+    body {
+        output == prior && label && requested != 0 && requested == recorded && common == recorded
+    }
+}
