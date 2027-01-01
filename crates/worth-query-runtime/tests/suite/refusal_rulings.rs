@@ -67,6 +67,7 @@ every_variant! {
     ErrorInner::Authz(_) => ErrorInner::Authz(Box::new(worth_authz::Error::ZeroLimit)),
     ErrorInner::Exec(_) => ErrorInner::Exec(worth_exec::Error::Cancelled),
     ErrorInner::DemandStopped(_) => ErrorInner::DemandStopped(worth_exec::ExecutionStop::Cancelled),
+    ErrorInner::DerivedWrite { .. } => ErrorInner::DerivedWrite { row: "orders.line", field: "amount" },
     ErrorInner::Unsupported { .. } => ErrorInner::Unsupported { item: "i", why: "w" },
     ErrorInner::Undeclared { .. } => ErrorInner::Undeclared { name: "n" },
     ErrorInner::NotFound(_) => ErrorInner::NotFound(SUBJECT),
