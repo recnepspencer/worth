@@ -6,7 +6,7 @@ use super::{
 use std::sync::{atomic::AtomicBool, mpsc, Arc, Mutex};
 use std::time::Duration;
 use worth_query_decl::{WorthBinaryValue, WorthEffect};
-use worth_query_host::{Acted, Committed, Error, Home, Run, Session, Tick, MAIN};
+use worth_query_host::{Error, Home, Receipt, Session, Tick, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::EffectState;
 use worth_query_ops::{
@@ -42,21 +42,22 @@ fn opened_with_hooks(
 
 fn schedule(session: &Session<Ops>) {
     session
-        .act(Run::fresh(Edit::one(OpsEditOp::DefineSchedule {
+        .act(Edit::one(OpsEditOp::DefineSchedule {
             kind: ScheduleActionKind::Notify,
             name: text("page"),
             temporal: TemporalSpec::from_temporal(Temporal::AtOrAfter(Tick::new(2_000_000))),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
 }
 
-fn enqueue(session: &Session<Ops>, ops: Vec<OpsNotifyOp>) -> Committed {
+fn enqueue(session: &Session<Ops>, ops: Vec<OpsNotifyOp>) -> Receipt {
     session
-        .act(Run::fresh(SendEffect {
-            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(SendEffect {
+                ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap()
         .1
 }

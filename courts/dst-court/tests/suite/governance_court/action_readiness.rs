@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use dst_court::{Matrix, Rng};
 use worth_query_decl::Ability;
-use worth_query_host::{Acted, ApprovalDiscard, ApprovalOutcome, GrantTarget, Run, MAIN};
+use worth_query_host::{ApprovalDiscard, ApprovalOutcome, GrantTarget, MAIN};
 use worth_query_open::RamDisk;
 use worth_query_ops::{ApprovalProgress, GateReadiness, ReadinessReason};
 
@@ -50,19 +50,18 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     };
     let reader = reviewer("reader");
     let other = reviewer("other");
-    let (folder, _) = admin
-        .act(Run::fresh(InsertFolder { scope: 0, label: 0 }))
-        .and_then(Acted::executed)
+    let folder = admin
+        .act(InsertFolder { scope: 0, label: 0 })
         .expect("the folder is committed");
     let input = || Revise { folder, label };
     let plan = reader
-        .review_action(input())
+        .plan(input())
         .expect("the reader can preview the folder revision");
     let mut transcript = Vec::new();
     let mut observe = || {
         let view = reader
             .branches()
-            .approval_readiness(plan.proposal())
+            .approval_readiness(plan.proposal().expect("approval required"))
             .expect("the reader can request readiness")
             .details()
             .approvals[0]
@@ -76,7 +75,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
         assert_eq!(
             reader
                 .branches()
-                .approve(plan.proposal())
+                .approve(plan.proposal().expect("approval required"))
                 .map(|vote| vote.outcome())
                 .expect("the reader can vote"),
             ApprovalOutcome::Counted
@@ -86,7 +85,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     if hidden {
         other
             .branches()
-            .approve(plan.proposal())
+            .approve(plan.proposal().expect("approval required"))
             .map(|vote| vote.outcome())
             .expect("the other reviewer can approve the revision");
     }
@@ -94,7 +93,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
         assert_eq!(
             reader
                 .branches()
-                .approve(plan.proposal())
+                .approve(plan.proposal().expect("approval required"))
                 .map(|vote| vote.outcome())
                 .expect("the reader can vote"),
             ApprovalOutcome::AlreadyCounted
@@ -103,7 +102,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     observe();
     let full = admin
         .branches()
-        .approval_readiness(plan.proposal())
+        .approval_readiness(plan.proposal().expect("approval required"))
         .expect("the administrator sees the full tally")
         .details()
         .approvals[0]
@@ -117,16 +116,16 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
             label: label + 1,
         };
         let next = other
-            .review_action(changed())
+            .plan(changed())
             .expect("the other reviewer can preview the changed input");
         other
             .branches()
-            .approve(next.proposal())
+            .approve(next.proposal().expect("approval required"))
             .map(|vote| vote.outcome())
             .expect("the changed input replaces the earlier approval");
         let stale = admin
             .branches()
-            .approval_readiness(plan.proposal())
+            .approval_readiness(plan.proposal().expect("approval required"))
             .expect("the administrator can inspect the stale approval")
             .details()
             .approvals[0]
@@ -138,7 +137,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     if hidden {
         other
             .branches()
-            .approve(plan.proposal())
+            .approve(plan.proposal().expect("approval required"))
             .map(|vote| vote.outcome())
             .expect("the other reviewer can approve the original input again");
     }
@@ -150,7 +149,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     if hidden {
         let after = admin
             .branches()
-            .approval_readiness(plan.proposal())
+            .approval_readiness(plan.proposal().expect("approval required"))
             .expect("the administrator can inspect the inactive approval")
             .details()
             .approvals[0]
@@ -183,23 +182,22 @@ fn a_withheld_subject_change_keeps_the_same_unknown_readiness() {
         GrantTarget::Branch(MAIN),
     );
     let reader = home.session(who).expect("the reader session opens");
-    let (item, _) = admin
-        .act(Run::fresh(InsertItem {
+    let item = admin
+        .act(InsertItem {
             scope: 0,
             amount: 1,
             cost: 2,
-        }))
-        .and_then(Acted::executed)
+        })
         .expect("the item is committed");
     let input = || crate::suite::governed_home::ReviseItem { item, label: 1 };
     let plan = admin
-        .review_action(input())
+        .plan(input())
         .expect("the administrator can preview the item");
     let observe = || {
-        assert!(reader.review_action(input()).is_err());
+        assert!(reader.plan(input()).is_err());
         reader
             .branches()
-            .approval_readiness(plan.proposal())
+            .approval_readiness(plan.proposal().expect("approval required"))
             .expect("a withheld cost still permits a readiness request")
             .details()
             .approvals[0]
@@ -210,12 +208,12 @@ fn a_withheld_subject_change_keeps_the_same_unknown_readiness() {
     assert_eq!(before.verdict, GateReadiness::Unknown);
     assert_eq!(before.reason, Some(ReadinessReason::SubjectUnavailable));
     admin
-        .act(Run::fresh(SetItemCost { item, cost: 3 }))
+        .act(SetItemCost { item, cost: 3 })
         .expect("the cost change commits");
     assert_ne!(
         plan.digest(),
         admin
-            .review_action(input())
+            .plan(input())
             .expect("the administrator can preview the changed item")
             .digest()
     );

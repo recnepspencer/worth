@@ -12,8 +12,8 @@ use worth_query_host::{Draft, InstalledAction};
 use worth_value::{ColumnReader, ColumnWriter, TypeFingerprint};
 
 use crate::inbox::{
-    AppendWebhook, Correlation, ExternalCursor, InboxKey, WebhookAdmitOutput, WebhookDelivery,
-    WebhookInbox, WebhookReply,
+    AppendWebhook, Correlation, ExternalCursor, InboxKey, WebhookDelivery, WebhookInbox,
+    WebhookReply,
 };
 use crate::{AdmissionMode, Error};
 
@@ -44,7 +44,7 @@ pub trait WorthWebhook: 'static {
     /// The declared installed action that admits an event.
     /// Direct admission uses the default basis. Staged admission declares
     /// `basis = reviewed` to publish only on the intake's fork head.
-    type Admit: InstalledAction<Self::Program, Output = WebhookAdmitOutput, Refusal = Error>
+    type Admit: InstalledAction<Self::Program, Made = InboxKey, Refusal = Error>
         + WorthAction<Basis: crate::basis::AdmissionBasis<Self::Program, Self::Admit>>
         + Writes<WebhookInbox>
         + Writes<ExternalCursor>

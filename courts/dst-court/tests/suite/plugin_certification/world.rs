@@ -11,9 +11,7 @@ use worth_jobs::{
     PluginManifest, SignedJobLease, WebhookConfig, WebhookMount, WorthWebhookIngress,
 };
 use worth_query_decl::{Ability, EntityId, Rights, Timestamp};
-use worth_query_host::{
-    Grant, GrantTarget, Home, KeyProvider, KmsScope, ReadHead, Run, Standing, MAIN,
-};
+use worth_query_host::{Grant, GrantTarget, Home, KeyProvider, KmsScope, ReadHead, Standing, MAIN};
 use worth_query_open::{LocalKmsProvider, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::HomeWorker;
 use worth_sso::{HybridSigningKey, Identity, IdentityHome, KeyCustody};
@@ -222,10 +220,8 @@ impl Shopfront {
         .map(|_| ())
         .expect("a delegation");
         let session = home.session(owner).expect("a session");
-        let booked = session.act(Run::fresh(Book { secret }));
-        booked
-            .and_then(|acted| acted.executed())
-            .expect("the ledger");
+        let booked = session.act(Book { secret });
+        booked.expect("the ledger");
         let kms = LocalKmsProvider::from_master_key(MasterKey::hybrid([9; 32]));
         let lease_scope = KmsScope::new("shop.jobs").expect("a scope");
         let (_, sealed) =
@@ -315,19 +311,25 @@ impl Shopfront {
     /// by a job on `authority` (staged when `reviewed`).
     fn ask(&self, seq: u64, authority: JobAuthority, reviewed: bool) -> Result<(), Unchecked> {
         let session = self.home.session(self.owner)?;
-        let stocked = session.act(Run::fresh(Stock { key: JOB_ROW, seq }));
-        let item = stocked?.executed()?.0;
+        let stocked = session.act(Stock { key: JOB_ROW, seq });
+        let item = stocked.map_err(worth_query_host::Error::from)?;
         let (agent, delegated) = match authority {
             JobAuthority::Workload(agent) => (agent, false),
             JobAuthority::Delegated { agent, .. } => (agent, true),
         };
-        let asked = session.act(Run::fresh(Request {
-            item,
-            agent_bytes: agent.to_le_bytes(),
-            delegated,
-            reviewed,
-        }));
-        asked.map_err(unchecked)?.executed()?;
+        let asked = session.execute_checked(
+            &session
+                .plan(Request {
+                    item,
+                    agent_bytes: agent.to_le_bytes(),
+                    delegated,
+                    reviewed,
+                })
+                .map_err(worth_query_host::Error::from)?,
+            None,
+            |_| Ok::<(), worth_jobs::Error>(()),
+        );
+        asked.map_err(unchecked)?;
         Ok(())
     }
 }

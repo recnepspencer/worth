@@ -125,6 +125,30 @@ pub(super) fn prepare(
             if intents.len() > usize::from(u16::MAX) + 1 {
                 return Err(Error::Corrupt("effect ordinal overflow"));
             }
+            let node = staged.steps.iter().find_map(|step| {
+                if let Step::Graph(Node::Staged(n)) = step {
+                    Some(n)
+                } else {
+                    None
+                }
+            });
+            let signed = if let Some(n) = node
+                && let Some(meta) = n.meta.account()
+                && let Some(action) = &meta.signed
+            {
+                let nonce = crate::constraints::action_nonce_key(action.digest);
+                if n.branch != origin.0
+                    || n.parents.len() != 2
+                    || n.kind != crate::git::CommitKind::Merge
+                    || !home.iter().any(|w| w.key == nonce && w.after.is_some())
+                {
+                    return Err(Error::Corrupt("signed merge"));
+                }
+                Some((action, meta.actor, n.id))
+            } else {
+                None
+            };
+            crate::rows::KeyedReceiptRow::bind_merge(&mut home, signed, intents.len())?;
             staged.steps.push(Step::Home {
                 writes: home,
                 effects: intents,

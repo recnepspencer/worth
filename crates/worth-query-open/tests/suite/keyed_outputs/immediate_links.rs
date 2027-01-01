@@ -108,12 +108,11 @@ pub(in crate::suite) fn issue_receipt() -> (bool, bool) {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
     let head = s.pin().unwrap().commit();
-    let (order, _) = s
-        .act(Run::fresh(InsertOrder {
+    let order = s
+        .act(InsertOrder {
             scope: None,
             number: 7,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let pin = s.pin().unwrap();
     let line = pin.query(Lines).unwrap().rows()[0].id().unwrap();

@@ -73,18 +73,16 @@ fn full_column_and_parent_match_the_lean_child_preimage() {
     // from the vector. A fresh home allocates different holders.
     let other = open(&RamDisk::new());
     let (s, parent, [_, _, _]) = setup(&other);
-    let (other_children, _, _) = run(
-        &s,
-        SplitInsertPair {
+    let (other_children, _, _) = s
+        .act_ephemeral(SplitInsertPair {
             parent: parent.id(),
             role: Role::Side as u16,
             left_area: 11,
             left_index: HIGH,
             right_area: 9,
             right_index: 1,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     assert_eq!(other_children, [children[1], children[0]]);
 }
 
@@ -103,18 +101,16 @@ fn resolve_divergence(side: Side) -> (Vec<u8>, Vec<u8>) {
     let (s, parent, [_, a, b]) = setup(&home);
     let fork = s.branches().create("other").unwrap();
     s.branches().switch(fork).unwrap();
-    let (other, c, d) = run(
-        &s,
-        SplitInsertPair {
+    let (other, c, d) = s
+        .act_ephemeral(SplitInsertPair {
             parent: parent.id(),
             role: Role::End as u16,
             left_area: 10,
             left_index: 1,
             right_area: 10,
             right_index: HIGH,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     s.branches().switch(MAIN).unwrap();
     let accepted = split(&s, parent, a, b, false);
     assert_ne!(accepted[0], other[0]);
@@ -220,30 +216,26 @@ fn one_sided_split_arrives_on_a_diverged_target() {
 fn an_authored_label_selects_a_sibling_before_following_its_lineage() {
     let home = open(&RamDisk::new());
     let (s, parent, [_, a, b]) = setup(&home);
-    let children = run(
-        &s,
-        SplitOrdinal {
+    let children = s
+        .act_ephemeral(SplitOrdinal {
             parent: parent.id(),
             role: Role::Side as u16,
             left_index: 17,
             left: a,
             right_index: 91,
             right: b,
-        },
-    )
-    .unwrap();
-    let (_, c, d) = run(
-        &s,
-        SplitInsertPair {
+        })
+        .unwrap();
+    let (_, c, d) = s
+        .act_ephemeral(SplitInsertPair {
             parent: children[1].id(),
             role: Role::Side as u16,
             left_area: 5,
             left_index: 17,
             right_area: 6,
             right_index: 42,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let side = |name, index| {
         s.pin()
             .unwrap()
@@ -278,17 +270,15 @@ fn choosing_a_split_preserves_shared_children_and_removes_the_losing_subtree() {
     let (s, parent, [_, a, b]) = setup(&home);
     let fork = s.branches().create("short").unwrap();
     s.branches().switch(fork).unwrap();
-    let (other, c) = run(
-        &s,
-        SplitInsertOne {
+    let (other, c) = s
+        .act_ephemeral(SplitInsertOne {
             parent: parent.id(),
             left_index: 1,
             left: a,
             right_index: 2,
             right_area: 10,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     s.branches().switch(MAIN).unwrap();
     let local = split(&s, parent, a, b, false);
     assert_eq!(local[0], other[0]);
@@ -347,18 +337,16 @@ fn overlapping_splits_are_one_choice_on_the_parent_holder() {
         let branches = s.branches();
         let fork = branches.create("overlap").unwrap();
         branches.switch(fork).unwrap();
-        let incoming = run(
-            &s,
-            SplitOrdinal {
+        let incoming = s
+            .act_ephemeral(SplitOrdinal {
                 parent: parent.id(),
                 role: Role::Side as u16,
                 left_index: 1,
                 left: c,
                 right_index: 2,
                 right: b,
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
         branches.switch(MAIN).unwrap();
         let local = split(&s, parent, a, b, false);
         let preview = branches

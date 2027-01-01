@@ -31,8 +31,8 @@ pub use drivers::{
     RawSettledPage,
 };
 pub use ops::{
-    RuntimeBranchesOps, RuntimeCommitted, RuntimeConflictReviewOps, RuntimeLive, RuntimeLiveGroup,
-    RuntimeQueryPage, RuntimeReadiness, RuntimeRefTxOps, RuntimeSessionOps,
+    RuntimeBranchesOps, RuntimeConflictReviewOps, RuntimeLive, RuntimeLiveGroup, RuntimeQueryPage,
+    RuntimeReadiness, RuntimeRefTxOps, RuntimeSessionOps,
 };
 pub use read::{RuntimeComputeOps, RuntimeReadOps};
 

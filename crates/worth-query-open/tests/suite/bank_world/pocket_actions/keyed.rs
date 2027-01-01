@@ -16,34 +16,35 @@ use std::{
     },
 };
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{Acted, Run, RunKey, Session};
+use worth_query_host::{IdempotencyKey, Session};
 use worth_query_open::{CursorKey, FsMedia, HomeConfig};
 use worth_store::{
     AchievedDurability, Error, Media, MediaCounterObserver, SyncStrength, WriterLease,
 };
 
-fn reserve(session: &Session<Bank>, owner: EntityRef<Account>) -> Acted<Option<i128>> {
-    let run = Some(RunKey::unbounded([7; 32]).with_request([60; 32]));
-    session
-        .act({
-            let request = Run::fresh(Reserve {
-                owner,
-                summary: None,
-                allocations: worth_query_decl::BoundedVec::new(vec![AllocSpec {
-                    account: owner,
-                    pocket: 7,
-                    usd_cents: -60,
-                }])
-                .unwrap(),
-                notice_operation: Some(60),
-                check_initial_sum: Some(100),
-            });
-            match run {
-                Some(key) => request.with_request_key(key),
-                None => request,
-            }
-        })
-        .unwrap()
+fn reserve(
+    session: &Session<Bank>,
+    owner: EntityRef<Account>,
+) -> Result<Option<EntityRef<super::super::program::Allocation>>, worth_query_host::Refused> {
+    let run = Some(IdempotencyKey::unbounded([7; 32]));
+    {
+        let request = Reserve {
+            owner,
+            summary: None,
+            allocations: worth_query_decl::BoundedVec::new(vec![AllocSpec {
+                account: owner,
+                pocket: 7,
+                usd_cents: -60,
+            }])
+            .unwrap(),
+            notice_operation: Some(60),
+            check_initial_sum: Some(100),
+        };
+        match run {
+            Some(key) => session.act_keyed(key, request),
+            None => session.act(request),
+        }
+    }
 }
 
 fn config() -> HomeConfig {
@@ -69,10 +70,7 @@ fn writer(path: &Path, after: bool) -> ! {
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     armed.store(true, Ordering::SeqCst);
     let lost = reserve(&teller, owner);
-    assert!(matches!(lost, Acted::Withheld));
-    assert!(matches!(
-        lost.executed(),
-        Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"));
+    assert_eq!(lost.unwrap_err().code(), "HOST_RELEASE_UNAVAILABLE");
     assert!(after && !armed.load(Ordering::SeqCst));
     process::exit(42)
 }
@@ -126,20 +124,17 @@ fn retry_after_wal_uncertainty_recovers_one_hold_and_one_effect() {
                     .len(),
                 usize::from(cut == "after")
             );
-            match (cut, reserve(&teller, owner)) {
-                ("before", Acted::Executed(Some(40), receipt)) => {
-                    assert_eq!(receipt.effects().len(), 1)
-                }
-                ("after", Acted::Replayed { effects, .. }) => assert_eq!(effects.len(), 1),
-                other => panic!("wrong recovered decision {other:?}"),
-            }
-            let Acted::Replayed { effects, .. } = reserve(&teller, owner) else {
-                panic!("missing receipt")
-            };
+            let (made, receipt) = teller.observe_publication(|s| reserve(s, owner)).unwrap();
+            assert_eq!(receipt.is_some(), cut == "before");
+            assert!(made.is_some());
+            let (retry, again) = teller.observe_publication(|s| reserve(s, owner)).unwrap();
+            assert_eq!(retry, made);
+            assert!(again.is_none());
             let due = worth_query_ops::OpsHome::new(&home).due_effects(8).unwrap();
             assert_eq!(due.len(), 1);
-            assert_eq!(effects.len(), 1);
-            assert_eq!(effects[0].id(), due[0].id());
+            if let Some(receipt) = receipt {
+                assert_eq!(receipt.effects(), &[due[0].id()]);
+            }
             assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (2, 40));
         });
     }

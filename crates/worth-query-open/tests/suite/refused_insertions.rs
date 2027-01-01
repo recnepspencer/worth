@@ -7,9 +7,9 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
     WorthAction, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, Home, InstalledAction, Run, Session};
+use worth_query_host::{Draft, Error, Home, InstalledAction, Session};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
-use worth_query_ops::{OpsCommittedExt, OpsDraftAdvancedExt, OpsReadExt};
+use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 use super::fixture::{clock, principal, text, Order, Supplier, EDITOR, HOME};
 
@@ -59,7 +59,7 @@ struct Redirect {
 impl Writes<Order> for Redirect {}
 
 impl InstalledAction<Orders> for Redirect {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
 
     fn apply(
@@ -82,7 +82,7 @@ impl InstalledAction<Orders> for Redirect {
     }
 }
 
-#[worth_query_host::action(name = "orders.seed_suppliers", writes(Supplier))]
+#[worth_query_host::action(ephemeral, name = "orders.seed_suppliers", writes(Supplier))]
 fn seed_suppliers(
     d: &mut Draft<'_, Orders, SeedSuppliers>,
 ) -> Result<[EntityRef<Supplier>; 3], Error> {
@@ -200,12 +200,10 @@ fn refused_payload_then_insert(
     if attempt == 1 {
         let trigger = race.on_first.lock().unwrap().clone();
         if let Some((home, actor, target)) = trigger {
-            home.session(actor)?
-                .act(Run::fresh(SetSupplierName {
-                    row: target,
-                    name: text("changed"),
-                }))?
-                .executed()?;
+            home.session(actor)?.act(SetSupplierName {
+                row: target,
+                name: text("changed"),
+            })?;
         }
     }
     d.insert(Order { supplier: other })
@@ -242,31 +240,21 @@ fn orders() -> (
         .0;
     let actor = principal(&home, "buyer", EDITOR);
     let editor = home.session(actor).unwrap();
-    let (mut suppliers, _) = editor
-        .act(Run::fresh(SeedSuppliers {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    let mut suppliers = editor.act_ephemeral(SeedSuppliers {}).unwrap();
     suppliers.sort();
-    editor
-        .act(Run::fresh(DeleteSupplier { row: suppliers[2] }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(DeleteSupplier { row: suppliers[2] }).unwrap();
     (home, editor, suppliers, race)
 }
 
 #[test]
 fn a_caught_insert_cannot_publish_a_whole_row_under_a_field_declaration() {
     let (_, editor, [old, new, gone], _) = orders();
-    let (order, _) = editor
-        .act(Run::fresh(InsertOrder { supplier: old }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let order = editor.act(InsertOrder { supplier: old }).unwrap();
     let head = editor.pin().unwrap().commit();
     editor
-        .act(Run::fresh(Redirect {
+        .act(Redirect {
             op: RedirectOp::CaughtInsertThenEditOrdered { gone, order, new },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let pin = editor.pin().unwrap();
     assert_eq!(pin.row(order).unwrap().supplier, new);
@@ -279,9 +267,9 @@ fn a_caught_insert_cannot_publish_a_whole_row_under_a_field_declaration() {
         .unwrap();
     assert_eq!(changes.len(), 1, "{changes:?}");
     assert_eq!(changes[0].entity, order.id());
-    let landed = editor.act(Run::fresh(Redirect {
+    let landed = editor.act(Redirect {
         op: RedirectOp::DirectInsert { supplier: old },
-    }));
+    });
     assert!(matches!(
         landed,
         Err(ref __e) if __e.code() == "HOST_UNDECLARED_WRITE"));
@@ -293,8 +281,8 @@ fn an_ordinary_refused_insertion_makes_no_commit() {
     let (_, editor, [_, _, gone], _) = orders();
     let head = editor.pin().unwrap().commit();
     let (_, receipt) = editor
-        .act(Run::fresh(CatchRefusedInsert { gone }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| session.act(CatchRefusedInsert { gone }))
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     assert_eq!(receipt.commit(), None);
     assert_eq!(editor.pin().unwrap().commit(), head);
@@ -306,12 +294,11 @@ fn a_refused_principal_is_absent_and_can_be_placed_again_in_the_same_attempt() {
     let actor = editor.principal();
     let buyer = EntityRef::<Buyer>::new(actor).unwrap();
     editor
-        .act(Run::fresh(RetryPrincipalPlacement {
+        .act(RetryPrincipalPlacement {
             actor: worth_query_decl::Principal::of(buyer),
             good,
             gone,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(editor.pin().unwrap().row(buyer).unwrap().supplier, good);
 }
@@ -321,24 +308,25 @@ fn a_refused_payload_keeps_deciding_reads_but_no_edge_or_reference() {
     let (home, editor, [first, other, gone], race) = orders();
     let actor = editor.principal();
     let buyer_ref = EntityRef::<Buyer>::new(actor).unwrap();
-    let ((buyer, order), _) = editor
-        .act(Run::fresh(SeedBuyerAndOrder {
+    let (buyer, order) = editor
+        .act(SeedBuyerAndOrder {
             actor: worth_query_decl::Principal::of(buyer_ref),
             supplier: other,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let head = editor.pin().unwrap().commit();
     *race.on_first.lock().unwrap() = Some((home.clone(), actor, first));
     let (_, receipt) = editor
-        .act(Run::fresh(RefusedPayloadThenInsert {
-            buyer,
-            order,
-            first,
-            other,
-            gone,
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(RefusedPayloadThenInsert {
+                buyer,
+                order,
+                first,
+                other,
+                gone,
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     assert_eq!(receipt.attempts(), 2);
     let changes = (editor.pin().unwrap())
@@ -349,8 +337,5 @@ fn a_refused_payload_keeps_deciding_reads_but_no_edge_or_reference() {
         )
         .unwrap();
     assert_eq!(changes.len(), 1, "{changes:?}");
-    editor
-        .act(Run::fresh(DeleteSupplier { row: first }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(DeleteSupplier { row: first }).unwrap();
 }

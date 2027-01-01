@@ -18,7 +18,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     ChargedBytes, Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, KmsScope, Reads,
-    Run, Session, StagedBlobId, Standing, MAIN,
+    Session, StagedBlobId, Standing, MAIN,
 };
 use worth_query_open::{
     AnswerRejection, CursorKey, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk,
@@ -251,6 +251,10 @@ pub fn file_quote(
 }
 
 /// Asks for a job's answer and dispatches it in the same commit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="desk.answer_identity",version=1,life=owner)]
+pub struct AnswerIdentity([u8; 16]);
+
 #[worth_query_host::action(
     name = "desk.request",
     subject = quote,
@@ -267,7 +271,7 @@ pub fn request_job(
     timeout_secs: u64,
     timeout_nanos: u32,
     max_attempts: u32,
-) -> Result<(EntityId, JobId), Error> {
+) -> Result<(AnswerIdentity, JobId), Error> {
     let options = JobOptions {
         authority: authority.into_authority(),
         timeout: Duration::new(timeout_secs, timeout_nanos),
@@ -277,70 +281,70 @@ pub fn request_job(
         DeskJobKind::Render => {
             let asked = d.request_answer::<Rendering>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<Render>(d, &asked, options)?,
             ))
         }
         DeskJobKind::Unlimited => {
             let asked = d.request_answer::<Field>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<Unlimited>(d, &asked, options)?,
             ))
         }
         DeskJobKind::Proof => {
             let asked = d.request_answer::<Rendering>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<Proof>(d, &asked, options)?,
             ))
         }
         DeskJobKind::Extract => {
             let asked = d.request_answer::<Rendering>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<Extract>(d, &asked, options)?,
             ))
         }
         DeskJobKind::Import => {
             let asked = d.request_answer::<Rendering>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<Import>(d, &asked, options)?,
             ))
         }
         DeskJobKind::Single => {
             let asked = d.request_answer::<Rendering>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<Single>(d, &asked, options)?,
             ))
         }
         DeskJobKind::Solve => {
             let asked = d.request_answer::<Field>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<Solve>(d, &asked, options)?,
             ))
         }
         DeskJobKind::ImportField => {
             let asked = d.request_answer::<Field>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<ImportField>(d, &asked, options)?,
             ))
         }
         DeskJobKind::Export => {
             let asked = d.request_answer::<Field>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<Export>(d, &asked, options)?,
             ))
         }
         DeskJobKind::Archive => {
             let asked = d.request_answer::<Scan>(quote)?;
             Ok((
-                asked.row().id(),
+                AnswerIdentity(asked.row().id().to_le_bytes()),
                 jobs.dispatch::<Archive>(d, &asked, options)?,
             ))
         }

@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use worth_query_decl::EntityId;
-use worth_query_host::{Acted, Error, Home, Run, Session, Tick};
+use worth_query_host::{Error, Home, Session, Tick};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{HomeTask, HomeTurn, HomeWork, Temporal};
 
@@ -178,14 +178,12 @@ impl Lane {
         };
         let ids = self
             .session
-            .act(Run::fresh(Edit {
+            .act(Edit {
                 ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap()
-            .0
             .schedules;
-        ids.into_iter().zip(labels).collect()
+        ids.into_iter().map(|key| key.id()).zip(labels).collect()
     }
 
     fn now(&self) -> u64 {

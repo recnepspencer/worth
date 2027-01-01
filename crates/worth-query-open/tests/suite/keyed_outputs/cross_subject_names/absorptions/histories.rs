@@ -33,9 +33,9 @@ fn an_absorption_is_undone_redone_and_recovered_with_its_commit() {
         ops.push(ArrangeOp::AbortWithNotFound {
             id: w.shelves[1].id(),
         });
-        let abandoned = w.s.act(Run::fresh(Arrange {
+        let abandoned = w.s.act(Arrange {
             ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        }));
+        });
         assert!(abandoned.is_err());
         assert_eq!(w.s.pin().unwrap().commit(), before);
         assert_eq!(at(&w.s), apart);

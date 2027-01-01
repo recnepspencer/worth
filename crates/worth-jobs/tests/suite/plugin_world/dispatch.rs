@@ -40,27 +40,35 @@ impl World {
             return Err(Error::InvalidConfig);
         };
         let timeout_micros = u64::try_from(LEASE.as_micros()).unwrap_or(u64::MAX);
-        let due: EntityRef<Due> = session.act(Run::fresh(FileDue { order }))?.executed()?.0;
+        let due: EntityRef<Due> = session
+            .act(FileDue { order })
+            .map_err(worth_query_host::Error::from)?;
         let job = if J::DESTINATION == SyncOrder::DESTINATION {
-            session
-                .act(Run::fresh(RequestSync {
-                    due,
-                    workload: workload.to_le_bytes(),
-                    timeout_micros,
-                    max_attempts: 3,
-                }))?
-                .executed()?
-                .0
+            session.execute_checked(
+                &session
+                    .plan(RequestSync {
+                        due,
+                        workload: workload.to_le_bytes(),
+                        timeout_micros,
+                        max_attempts: 3,
+                    })
+                    .map_err(worth_query_host::Error::from)?,
+                None,
+                |_| Ok::<(), worth_jobs::Error>(()),
+            )?
         } else {
-            session
-                .act(Run::fresh(RequestShip {
-                    due,
-                    workload: workload.to_le_bytes(),
-                    timeout_micros,
-                    max_attempts: 3,
-                }))?
-                .executed()?
-                .0
+            session.execute_checked(
+                &session
+                    .plan(RequestShip {
+                        due,
+                        workload: workload.to_le_bytes(),
+                        timeout_micros,
+                        max_attempts: 3,
+                    })
+                    .map_err(worth_query_host::Error::from)?,
+                None,
+                |_| Ok::<(), worth_jobs::Error>(()),
+            )?
         };
         Ok(job)
     }

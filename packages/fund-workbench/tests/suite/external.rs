@@ -2,7 +2,7 @@ use super::fixtures::*;
 use fund_workbench::*;
 use std::{num::NonZeroU64, sync::Arc};
 use worth_query_decl::{BranchProtection, EntityId, EntityRef, InlineBytes, Label, Timestamp};
-use worth_query_host::{ExecutionBudget, Home, HomeId, Run, MAIN};
+use worth_query_host::{ExecutionBudget, Home, HomeId, MAIN};
 use worth_query_open::{
     CursorKey, ExecutionProfile, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk,
     RamMedia,
@@ -42,16 +42,14 @@ pub(super) fn scenario(
     )?;
     let ticket = writer.commit()?;
     let staged_blob = InlineBytes::new(encode_column(&ticket)?.into_vec())?;
-    Ok(s.act(Run::fresh(Calibrate {
+    Ok(s.act(Calibrate {
         book: m.book,
         staged_blob,
         paths,
         buckets,
         horizon: 10,
         seed: 7,
-    }))?
-    .executed()?
-    .0)
+    })?)
 }
 
 fn open_host(
@@ -285,22 +283,16 @@ fn split_hedged_lot(s: &User, m: &Market) -> Result<EntityRef<Hedge>> {
         .ok_or("missing hedge target")?
         .id()?;
     let name = pin.follow(lot)?;
-    let hedge = s
-        .act(Run::fresh(Hedge::insert(NewHedge {
-            buyer: m.desk,
-            desk: m.buyer,
-            target_lot: name,
-        })))?
-        .executed()?
-        .0;
-    s.act(Run::fresh(Trade::edit(target).allocation(
-        Allocation::Split {
-            first: 44,
-            second: 45,
-            first_cents: 75,
-        },
-    )))?
-    .executed()?;
+    let hedge = s.act(Hedge::insert(NewHedge {
+        buyer: m.desk,
+        desk: m.buyer,
+        target_lot: name,
+    }))?;
+    s.act(Trade::edit(target).allocation(Allocation::Split {
+        first: 44,
+        second: 45,
+        first_cents: 75,
+    }))?;
     Ok(hedge)
 }
 
@@ -311,7 +303,7 @@ fn close_signed_period(
     m: &Market,
     run: EntityRef<VarRun>,
 ) -> Result {
-    use worth_query_host::{Accepted, Acted, DisplayFrame, RunKey};
+    use worth_query_host::{Accepted, DisplayFrame, IdempotencyKey};
     let quote = quote(s, m)?;
     let period = begin_period(s, run, quote, Label::new("December")?)?;
     let hedge = split_hedged_lot(s, m)?;
@@ -326,29 +318,27 @@ fn close_signed_period(
     ));
     assert!(matches!(display.accept(offer)?, Accepted::Shown));
     let head = display.shown().ok_or("no head")?.head();
-    let key = RunKey::unbounded([5; 32]);
-    sign(s, head, key, signoff)?.executed()?;
+    let key = IdempotencyKey::unbounded([5; 32]);
+    sign(s, head, key, signoff)?;
+    let before = s.branch_head()?;
+    sign(s, head, key, signoff)?;
+    assert_eq!(s.branch_head()?, before);
     assert!(matches!(
-        sign(s, head, key, signoff)?,
-        Acted::Replayed { .. }
+        s.execute(
+            &s.plan_reviewed(&s.review_position()?, key, RecordRiskSignoff { signoff })?,
+            None
+        ),
+        Err(worth_query_host::Refused::IdempotencyConflict {})
     ));
-    assert!(matches!(
-        s.act(Run::reviewed(
-            head,
-            key.with_request([9; 32]),
-            RecordRiskSignoff { signoff },
-        ))?,
-        Acted::Conflict
-    ));
-    let plan = s.review_action(CloseAccountingPeriod { period, signoff })?;
+    let plan = s.plan(CloseAccountingPeriod { period, signoff })?;
     assert_eq!(
         plan.deadline(),
         Some(Timestamp::from_unix_micros(9_000_000))
     );
-    first.branches().approve(plan.proposal())?;
+    first.branches().approve(plan.proposal()?)?;
     let one = close_period(s, &plan).err().ok_or("one vote")?;
     assert_eq!(one.spec().code, "AUTHZ_QUORUM_UNMET");
-    second.branches().approve(plan.proposal())?;
+    second.branches().approve(plan.proposal()?)?;
     let failure = close_period(s, &plan).err().ok_or("unexpected close")?;
     assert_eq!(failure.spec().gate_reason, Some("broken_reference"));
     assert_eq!(failure.spec().gate_subject, Some(hedge.id()));
@@ -361,15 +351,14 @@ fn close_signed_period(
         .ok_or("missing split lot")?
         .id()?;
     let pick = pin.follow(replacement)?;
-    s.act(Run::fresh(Hedge::edit(hedge).target_lot(pick)))?
-        .executed()?;
-    close_period(s, &plan)?.executed()?;
+    s.act(Hedge::edit(hedge).target_lot(pick))?;
+    close_period(s, &plan)?;
     assert_eq!(s.pin()?.row(period)?.state, PeriodState::Closed);
     assert!(matches!(
-        s.act(Run::fresh(RenamePeriod {
+        s.act(RenamePeriod {
             period,
             name: Label::new("amended")?,
-        })),
+        }),
         Err(ref err) if err.code() == "REL_FROZEN"
     ));
     Ok(())

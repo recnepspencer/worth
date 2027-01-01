@@ -3,7 +3,7 @@
 use crate::suite::fixture::{config, principal, OWNER};
 use crate::suite::one_job::AskOnce;
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity};
-use worth_query_host::{Acted, Error, Run};
+use worth_query_host::Error;
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -81,11 +81,7 @@ fn recorded_fields_control_reuse_without_static_ceilings() {
         .unwrap();
 
     let session = home.session(principal(&home, "editor", OWNER)).unwrap();
-    let item = session
-        .act(Run::fresh(AddItem {}))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+    let item = session.act(AddItem {}).unwrap();
 
     let pin1 = session.pin().unwrap();
     assert_eq!(pin1.once::<Combined>(item).unwrap(), 15);
@@ -93,12 +89,11 @@ fn recorded_fields_control_reuse_without_static_ceilings() {
 
     // Editing an unrelated field reuses the memoized answer.
     session
-        .act(Run::fresh(Edit {
+        .act(Edit {
             item,
             unrelated: Some(99),
             included: None,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let pin2 = session.pin().unwrap();
     assert_eq!(pin2.once::<Combined>(item).unwrap(), 15);
@@ -107,12 +102,11 @@ fn recorded_fields_control_reuse_without_static_ceilings() {
 
     // Editing the included field invalidates and recomputes cleanly.
     session
-        .act(Run::fresh(Edit {
+        .act(Edit {
             item,
             unrelated: None,
             included: Some(20),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let pin3 = session.pin().unwrap();
     assert_eq!(pin3.once::<Combined>(item).unwrap(), 30);

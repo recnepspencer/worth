@@ -222,7 +222,7 @@ impl World {
         let mut after = self.model.clone();
         let done = match *write {
             Write::Plates { start, count, len } | Write::Chunked { start, count, len } => {
-                match edit(&session, InsertPlates { start, count, len }) {
+                match session.act_ephemeral(InsertPlates { start, count, len }) {
                     Ok(plates) => {
                         after.plates.extend(plates);
                         true
@@ -235,15 +235,12 @@ impl World {
                 len,
                 count,
                 first_seed,
-            } => match edit(
-                &session,
-                InsertSolids {
-                    name: BoundedString::new(name).expect("fits"),
-                    len,
-                    count,
-                    first_seed,
-                },
-            ) {
+            } => match session.act_ephemeral(InsertSolids {
+                name: BoundedString::new(name).expect("fits"),
+                len,
+                count,
+                first_seed,
+            }) {
                 Ok(rows) => {
                     after.solids.extend(rows);
                     true
@@ -252,14 +249,11 @@ impl World {
             },
             Write::Reshell { at, len, seed } => {
                 let solid_ref = self.model.solids[at].0;
-                match edit(
-                    &session,
-                    ReshellSolid {
-                        solid_ref,
-                        len,
-                        seed,
-                    },
-                ) {
+                match session.act_ephemeral(ReshellSolid {
+                    solid_ref,
+                    len,
+                    seed,
+                }) {
                     Ok(row) => {
                         after.solids[at].1.shell = row.shell;
                         true

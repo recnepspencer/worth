@@ -4,7 +4,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProgramDecl, RebacPolicy, ScopeKey, Timestamp,
     WorthEntity, WorthKey,
 };
-use worth_query_host::{Draft, Error, HomeId, Run};
+use worth_query_host::{Draft, Error, HomeId};
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{Direction, OpsReadExt, Watch};
 use worth_workshop::{LineOf, NextLine, PoLine, PurchaseOrder, Workshop};
@@ -98,10 +98,10 @@ fn purchase_lines_cannot_move_one_side_of_the_link() -> Test {
         Ok(home.session(who)?)
     };
     let buyer = grant(&home, "author")?;
-    let (po, line) = buyer.act(Run::fresh(Create {}))?.executed()?.0;
+    let (po, line) = buyer.act(Create {})?;
     let missing = EntityRef::<Order>::keyed(ScopeKey::DEFAULT, &PoKey(2))?;
     let head = buyer.pin()?.commit();
-    let result = buyer.act(Run::fresh(MoveLine { line, po: missing }));
+    let result = buyer.act(MoveLine { line, po: missing });
     assert!(result.is_err());
     assert_eq!(buyer.pin()?.commit(), head);
     drop((buyer, home));

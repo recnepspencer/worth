@@ -23,34 +23,29 @@ fn concurrent_transcript(server: &Keys, client: &Keys, hidden: bool) -> Test<Vec
                 )]
                 .placed_in(scope),
             )?
-            .executed()?
-            .0
             .into_iter()
             .next()
             .ok_or("missing customer")?,
     )?;
-    let accts = author
-        .batch(
-            worth_query_host::batch![
-                bank_program::Account::insert(bank_program::NewAccount {
-                    owner,
-                    region: 5,
-                    balance: 22,
-                    note: 0,
-                    tax: 0,
-                }),
-                bank_program::Account::insert(bank_program::NewAccount {
-                    owner,
-                    region: 5,
-                    balance: 22,
-                    note: 0,
-                    tax: 0,
-                }),
-            ]
-            .placed_in(scope),
-        )?
-        .executed()?
-        .0;
+    let accts = author.batch(
+        worth_query_host::batch![
+            bank_program::Account::insert(bank_program::NewAccount {
+                owner,
+                region: 5,
+                balance: 22,
+                note: 0,
+                tax: 0,
+            }),
+            bank_program::Account::insert(bank_program::NewAccount {
+                owner,
+                region: 5,
+                balance: 22,
+                note: 0,
+                tax: 0,
+            }),
+        ]
+        .placed_in(scope),
+    )?;
     let [left_id, right_id]: [_; 2] = accts.try_into().map_err(|_| "expected 2 accounts")?;
     let (left, right) = (
         EntityRef::<Account>::new(left_id)?,
@@ -76,7 +71,7 @@ fn concurrent_transcript(server: &Keys, client: &Keys, hidden: bool) -> Test<Vec
                     } else {
                         worth_query_host::batch![bank_program::BackedBy::unlink(left, right)]
                     };
-                    author.batch(op)?.executed()?;
+                    author.batch(op)?;
                 }
                 Ok(())
             });

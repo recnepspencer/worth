@@ -7,7 +7,7 @@ use worth_query_decl::{
     __macro::Member, lowering::ProgramParts, lowering::ProgramScope, worth_program,
     BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthIndex, WorthProgram,
 };
-use worth_query_host::{Acted, Error, Home, Run};
+use worth_query_host::{Error, Home};
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, RamDisk, RamMedia};
 
 use super::{
@@ -146,11 +146,10 @@ fn check_spatial_axes(checkpoint: bool) {
     let (home, _) = open();
     let who = principal(&home, "editor", EDITOR);
     let editor = home.session(who).unwrap();
-    let (row, _) = editor
-        .act(Run::fresh(plane::Edit {
+    let row = editor
+        .act(plane::Edit {
             area: SpatialBox::new([0.0; 2], [1.0; 2]).unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     drop(editor);
     let probe = SpatialBox::new([-1.0; 2], [2.0; 2]).unwrap();
@@ -340,16 +339,15 @@ worth_program! {
 
 fn seed_calendar(home: &Home<Calendar>) -> (EntityId, EntityRef<Slot>) {
     let who = principal(home, "owner", EDITOR);
-    let (out, _) = home
+    let out = home
         .session(who)
         .unwrap()
-        .act(Run::fresh(EditSlate {
+        .act(EditSlate {
             ops: worth_query_decl::BoundedVec::new(vec![insert_slot_op(slot(
                 10, 20, "kept", "data",
             ))])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     (who, out.slots[0])
 }

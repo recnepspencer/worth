@@ -28,6 +28,7 @@ fn forty(editor: &worth_query_host::Session<Desk>) -> Vec<EntityRef<Account>> {
             .collect(),
     )
     .accounts
+    .to_vec()
 }
 
 /// A region board over `query` sleeps through one commit making `edit` to

@@ -40,6 +40,7 @@ mod seal;
 mod settle;
 mod spills;
 mod splice;
+pub(crate) use splice::effect_id;
 mod stage;
 mod stages;
 mod submission;

@@ -20,7 +20,7 @@ use std::{
 };
 use worth_http::StepUpChallenge;
 use worth_query_decl::{EntityId, InlineBytes, Timestamp, WorthBinaryValue, WorthProgram};
-use worth_query_host::{Draft, FreshAuthProof, GrantTarget, Home, IntentDigest, Run};
+use worth_query_host::{Draft, FreshAuthProof, GrantTarget, Home, IntentDigest};
 use worth_query_open::FreshAuthIssuer;
 use worth_query_ops::{
     AuthenticatedEvent, FreshAuthRequest, FreshAuthenticator, OpsHome, StandingBinding,
@@ -167,7 +167,11 @@ impl FreshAuthenticator for SsoStepUpAuthenticator {
     }
 }
 
-#[worth_query_host::action(name = "worth.sso.accept_step_up", writes(Ceremony, Passkey))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "worth.sso.accept_step_up",
+    writes(Ceremony, Passkey)
+)]
 pub(crate) fn accept_step_up_action(
     w: &mut Draft<'_, IdentityStore, AcceptStepUpAction>,
     nonce: InlineBytes<32>,
@@ -232,16 +236,13 @@ impl IdentityHome {
         let expected_sign_count = stored.sign_count;
         let new_sign_count =
             verify_passkey_assertion(&by.rp, demands, &challenge, &stored, &presented.assertion)?;
-        let now = session
-            .act(Run::fresh(AcceptStepUpAction {
-                nonce: bytes(&nonce)?,
-                credential,
-                expected_subject,
-                expected_sign_count,
-                new_sign_count,
-            }))?
-            .executed()?
-            .0;
+        let now = session.act_ephemeral(AcceptStepUpAction {
+            nonce: bytes(&nonce)?,
+            credential,
+            expected_subject,
+            expected_sign_count,
+            new_sign_count,
+        })?;
         let event = u64::from_le_bytes(nonce.first_chunk().copied().unwrap_or_default());
         Ok(AuthenticatedEvent::new(event, now))
     }

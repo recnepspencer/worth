@@ -61,10 +61,7 @@ fn withdrawn_lot(attempt: Attempt) {
     let home = open(&RamDisk::new(), config(), &Default::default());
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
-    let ((book, receipt), _) = s
-        .act(Run::fresh(SeedInactiveReceipt { number: 7 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let (book, receipt) = s.act(SeedInactiveReceipt { number: 7 }).unwrap();
     let branches = s.branches();
     let head = || s.pin().unwrap().commit();
     let lot = || {
@@ -73,10 +70,10 @@ fn withdrawn_lot(attempt: Attempt) {
             .unwrap()
     };
     let active = |value| {
-        s.act(Run::fresh(SetReceiptActive {
+        s.act(SetReceiptActive {
             receipt,
             active: value,
-        }))
+        })
         .unwrap();
     };
     let partner = if matches!(attempt, Attempt::Keep) {
@@ -115,8 +112,7 @@ fn withdrawn_lot(attempt: Attempt) {
         // Use competing numbers to force a manual choice. Transfer key 7
         // between receipts on the same book to retain its exact holder.
         let number = |n| {
-            s.act(Run::fresh(SetReceiptNumber { receipt, number: n }))
-                .unwrap();
+            s.act(SetReceiptNumber { receipt, number: n }).unwrap();
         };
         number(8);
         let withdrawn = head();
@@ -157,14 +153,13 @@ fn withdrawn_lot(attempt: Attempt) {
         (hotfix, old)
     };
     assert_eq!(lot(), holder);
-    let (_issue, _) = s
-        .act(Run::fresh(AddIssue {
+    let _issue = s
+        .act(AddIssue {
             book,
             number: 7,
             count: 1,
             bound: true,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let change = head();
     let posting = s.pin().unwrap().query(Postings).unwrap().rows()[0]
@@ -208,14 +203,13 @@ pub(super) fn keep_lot(
     let old = s.pin().unwrap().query(Lots).unwrap().rows()[0]
         .id()
         .unwrap();
-    let (alternate, _) = s
-        .act(Run::fresh(RekeyAndSpawnReceipt {
+    let alternate = s
+        .act(RekeyAndSpawnReceipt {
             book,
             receipt,
             old_to: 9,
             new_num: 7,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 
     assert!(s.pin().unwrap().exists(old).unwrap());
@@ -231,11 +225,11 @@ pub(super) fn keep_lot(
         .land(choices, None)
         .unwrap();
     assert_eq!(s.pin().unwrap().row(receipt).unwrap().number, 9);
-    s.act(Run::fresh(DeleteAndRekeyReceipt {
+    s.act(DeleteAndRekeyReceipt {
         delete: alternate,
         receipt,
         number: 7,
-    }))
+    })
     .unwrap();
 
     assert!(s.pin().unwrap().exists(old).unwrap());

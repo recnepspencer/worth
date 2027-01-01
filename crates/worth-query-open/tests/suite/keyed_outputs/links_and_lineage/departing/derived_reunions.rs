@@ -238,22 +238,20 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
     let home = open(&disk, priced, Arc::default());
     let owner = principal(&home, "owner", OWNER);
     let session = home.session(owner).unwrap();
-    let (input, _) = session
-        .act(Run::fresh(InsertInput {
+    let input = session
+        .act(InsertInput {
             scope: None,
             split: false,
             left: 0,
             right: 0,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let set = |split| {
         session
-            .act(Run::fresh(SetInputSplit {
+            .act(SetInputSplit {
                 row: input,
                 value: split,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
     };
     let current = || pieces(&session.pin().unwrap()).unwrap();
@@ -282,14 +280,13 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
     };
     let source = (!matches!(history, Reunion::Target)).then(reunite);
     session
-        .act(Run::fresh(Edit {
+        .act(Edit {
             input,
             left: 10,
             joined: source.as_ref().map(|j| j.entity),
             link_held: links.0,
             link_required: links.1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     if let Some(joined) = &source {
         assert_eq!(current(), std::slice::from_ref(joined));
@@ -310,11 +307,10 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
         vec![source.unwrap_or_else(reunite)]
     };
     session
-        .act(Run::fresh(SetInputRight {
+        .act(SetInputRight {
             row: input,
             value: 20,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 
     let review = branches

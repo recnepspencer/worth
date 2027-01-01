@@ -2,12 +2,10 @@ use super::*;
 
 fn readers(s: &Session<Documents>) -> (Step, Step, Vec<Step>, Step) {
     let steps = s
-        .act(Run::fresh(Change {
+        .act(Change {
             ops: worth_query_decl::BoundedVec::new(vec![DocOp::SeedReaders]).unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
         .steps;
     (steps[0], steps[1], steps[2..8].to_vec(), steps[8])
 }
@@ -37,7 +35,7 @@ fn each_empty_predicate_tracks_the_edge_and_its_own_arrivals() {
     check(1);
     assert_eq!(*calls.lock().unwrap(), [2]);
     for attach in [false, true] {
-        s.act(Run::fresh(Change {
+        s.act(Change {
             ops: worth_query_decl::BoundedVec::new(
                 readers
                     .iter()
@@ -57,8 +55,7 @@ fn each_empty_predicate_tracks_the_edge_and_its_own_arrivals() {
                     .collect(),
             )
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
         check(u64::from(attach));
     }
@@ -67,18 +64,16 @@ fn each_empty_predicate_tracks_the_edge_and_its_own_arrivals() {
     move_span(&s, a, 4);
     check(1);
     // An acyclic edge can still violate the declared settlement order.
-    let refused = s
-        .act(Run::fresh(Change {
-            ops: worth_query_decl::BoundedVec::new(vec![
-                DocOp::SetSelected {
-                    row: a,
-                    selected: Some(b),
-                },
-                DocOp::RelateDependsOn { from: a, to: b },
-            ])
-            .unwrap(),
-        }))
-        .and_then(Acted::executed);
+    let refused = s.act(Change {
+        ops: worth_query_decl::BoundedVec::new(vec![
+            DocOp::SetSelected {
+                row: a,
+                selected: Some(b),
+            },
+            DocOp::RelateDependsOn { from: a, to: b },
+        ])
+        .unwrap(),
+    });
     assert!(refused.is_err());
     check(1);
 }
@@ -113,11 +108,10 @@ fn reopened_spatial_and_range_watches_require_the_selected_writer_and_partition(
     // A key-only departure must wake just the keyed spatial reader.
     let rekey = |weight| {
         calls.lock().unwrap().clear();
-        s.act(Run::fresh(Change {
+        s.act(Change {
             ops: worth_query_decl::BoundedVec::new(vec![DocOp::SetWeight { row: a, weight }])
                 .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
         assert_eq!(*calls.lock().unwrap(), [1, 7]);
     };

@@ -85,26 +85,24 @@ fn recursive_exchange(
             .filter(|&(rank, _)| !(wake != Wake::Edit && rank == 2 && step == 2))
             .map(|(_, member)| member)
             .collect();
-        s.act(Run::fresh(Edit {
+        s.act(Edit {
             op: ClaimEditOp::SetBias {
                 members: targets,
                 bias: step,
             },
-        }))
-        .and_then(Acted::executed)
+        })
     };
     advance(1).unwrap();
     if named {
         let settled = s.pin().unwrap();
         let beacon = settled.query(Studs).unwrap().rows().last().unwrap().id();
         *watch.lock().unwrap() = settled.name_of(beacon.unwrap().id()).unwrap();
-        s.act(Run::fresh(Edit {
+        s.act(Edit {
             op: ClaimEditOp::SetBias {
                 members: vec![members[2]],
                 bias: 3,
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     }
     let before = s.pin().unwrap();

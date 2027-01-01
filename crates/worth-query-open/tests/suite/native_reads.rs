@@ -2,7 +2,7 @@
 use super::fixture::{config, principal, EDITOR, VIEWER};
 use worth_query_decl::{entity, view, worth_program, BranchAuthorization, EntityRef, RebacPolicy};
 use worth_query_host::{
-    action, read, Answer, Disclosed, Draft, Error, ReadStop, Reads, RecordedRead, Run,
+    action, read, Answer, Disclosed, Draft, Error, ReadStop, Reads, RecordedRead,
 };
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
 
@@ -61,7 +61,7 @@ fn withheld_child_batch_respects_disclosure_and_explains_the_refusal() -> Result
     let (home, _) = HomeBuilder::<Shop>::new(RamMedia::new(&disk), config()).open()?;
     let editor = home.session(principal(&home, "editor", EDITOR))?;
     let viewer = home.session(principal(&home, "viewer", VIEWER))?;
-    let ((order, line), _) = editor.act(Run::fresh(Place {}))?.executed()?;
+    let (order, line) = editor.act(Place {})?;
     let costs = |tolerate_withheld| LineCosts {
         order,
         tolerate_withheld,

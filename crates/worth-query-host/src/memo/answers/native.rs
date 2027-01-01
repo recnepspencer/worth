@@ -83,11 +83,11 @@ impl<T> Explained<T> {
 }
 
 // v2-guard: plain-data
-pub struct Refused {
+pub struct ReadRefusal {
     pub stop: ReadStop,
     dependencies: Option<Arc<RecordedReads>>,
 }
-impl Refused {
+impl ReadRefusal {
     /// Dependencies recorded by the read in observation order.
     pub fn explain(&self) -> &[RecordedRead] {
         self.dependencies
@@ -95,12 +95,14 @@ impl Refused {
             .map_or(&[], RecordedReads::reads)
     }
 }
-impl std::fmt::Debug for Refused {
+impl std::fmt::Debug for ReadRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Refused").field("stop", &self.stop).finish()
+        f.debug_struct("ReadRefusal")
+            .field("stop", &self.stop)
+            .finish()
     }
 }
-impl From<Error> for Refused {
+impl From<Error> for ReadRefusal {
     fn from(error: Error) -> Self {
         Self {
             stop: error.into(),
@@ -108,13 +110,13 @@ impl From<Error> for Refused {
         }
     }
 }
-impl From<Refused> for Error {
-    fn from(refused: Refused) -> Self {
+impl From<ReadRefusal> for Error {
+    fn from(refused: ReadRefusal) -> Self {
         refused.stop.into()
     }
 }
 
-impl std::fmt::Display for Refused {
+impl std::fmt::Display for ReadRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.stop {
             ReadStop::Missing(id) => write!(f, "missing row {id:?}"),
@@ -123,14 +125,17 @@ impl std::fmt::Display for Refused {
         }
     }
 }
-impl std::error::Error for Refused {}
+impl std::error::Error for ReadRefusal {}
 
 impl<P: ProgramScope> ReadHead<P> {
-    pub fn read<Q: Read<P>>(&self, query: Q) -> Result<Q::Output, Refused> {
+    pub fn read<Q: Read<P>>(&self, query: Q) -> Result<Q::Output, ReadRefusal> {
         self.evaluate(query, false).map(|answer| answer.value)
     }
 
-    pub fn read_with_explain<Q: Read<P>>(&self, query: Q) -> Result<Explained<Q::Output>, Refused> {
+    pub fn read_with_explain<Q: Read<P>>(
+        &self,
+        query: Q,
+    ) -> Result<Explained<Q::Output>, ReadRefusal> {
         self.evaluate(query, true)
     }
 
@@ -163,7 +168,7 @@ impl<P: ProgramScope> ReadHead<P> {
         &self,
         query: Q,
         explain: bool,
-    ) -> Result<Explained<Q::Output>, Refused> {
+    ) -> Result<Explained<Q::Output>, ReadRefusal> {
         let pinned = self.inner.pinned_arc()?;
         let work = pinned.core.admission_work();
         let reads = Footprint {
@@ -201,7 +206,7 @@ impl<P: ProgramScope> ReadHead<P> {
                 value,
                 dependencies,
             }),
-            Err(stop) => Err(Refused {
+            Err(stop) => Err(ReadRefusal {
                 stop,
                 dependencies: Some(dependencies),
             }),

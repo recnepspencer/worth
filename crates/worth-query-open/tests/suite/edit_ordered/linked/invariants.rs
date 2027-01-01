@@ -8,8 +8,6 @@ use worth_query_decl::lowering::{
 use worth_query_decl::{Scope, ScopeRows, Violation};
 use worth_query_host::GrantTarget;
 
-use worth_query_ops::OpsCommittedExt;
-
 mod merges;
 
 /// A linked entry can only be retired if another entry covers its old box.
@@ -136,10 +134,7 @@ pub fn twins_ordered(
             .get()
             .unwrap()
             .session(*hooks.writer.get().unwrap())?
-            .act(Run::fresh(Change::ops([RecordOp::DeleteEntry {
-                entry: racing,
-            }])))?
-            .executed()?;
+            .act(Change::ops([RecordOp::DeleteEntry { entry: racing }]))?;
     }
     Ok(())
 }
@@ -166,8 +161,7 @@ pub fn phantom_ordered(
             .get()
             .unwrap()
             .session(*hooks.writer.get().unwrap())?
-            .act(Run::fresh(Change::ops([entry_op(other, entry(7))])))?
-            .executed()?;
+            .act(Change::ops([entry_op(other, entry(7))]))?;
     }
     Ok(())
 }
@@ -226,8 +220,8 @@ fn deletion_only_checks_require_a_surviving_replacement_and_recover_prior_links(
     let home = checked(&disk, |_| Ok(()));
     let who = principal(&home, "author", EDITOR);
     let editor = home.session(who).unwrap();
-    let (seeded, _) = editor
-        .act(Run::fresh(Change::ops([
+    let seeded = editor
+        .act(Change::ops([
             RecordOp::InsertBook { label: 1 },
             entry_on_last_op(entry(1)),
             entry_on_last_op(entry(7)),
@@ -235,15 +229,10 @@ fn deletion_only_checks_require_a_surviving_replacement_and_recover_prior_links(
                 from_idx: 0,
                 to_idx: 1,
             },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (book, leaf) = (seeded.books[0], seeded.entries[1]);
-    let refused = editor
-        .act(Run::fresh(Change::ops([RecordOp::DeleteEntry {
-            entry: leaf,
-        }])))
-        .and_then(Acted::executed);
+    let refused = editor.act(Change::ops([RecordOp::DeleteEntry { entry: leaf }]));
     assert!(matches!(
         refused,
         Err(ref __e) if __e.invariant().map(|v| v.rule()) == Some("records.retirement")
@@ -285,8 +274,7 @@ fn deletion_only_checks_require_a_surviving_replacement_and_recover_prior_links(
     });
     home.session(who)
         .unwrap()
-        .act(Run::fresh(ReplaceLeafOrdered { book, leaf }))
-        .and_then(Acted::executed)
+        .act(ReplaceLeafOrdered { book, leaf })
         .unwrap();
     assert_eq!(*seen.lock().unwrap(), [7]);
 }
@@ -303,14 +291,10 @@ fn swallowing_an_unsupported_predicate_cannot_authorize_the_attempt() {
         Ok(())
     });
     let who = principal(&home, "writer", EDITOR);
-    let result = home
-        .session(who)
-        .unwrap()
-        .act(Run::fresh(Change::ops([
-            RecordOp::InsertBook { label: 1 },
-            entry_on_last_op(entry(2)),
-        ])))
-        .and_then(Acted::executed);
+    let result = home.session(who).unwrap().act(Change::ops([
+        RecordOp::InsertBook { label: 1 },
+        entry_on_last_op(entry(2)),
+    ]));
     assert!(matches!(
         result,
         Err(ref __e) if __e.invariant().map(|v| v.rule()) == Some("records.inspect")
@@ -375,12 +359,7 @@ fn twins(race: bool) {
             }
             ops.push(entry_on_last_op(extra));
         }
-        let (seeded, _) = home
-            .session(writer)
-            .unwrap()
-            .act(Run::fresh(Change::ops(ops)))
-            .and_then(Acted::executed)
-            .unwrap();
+        let seeded = home.session(writer).unwrap().act(Change::ops(ops)).unwrap();
         let id = seeded.entries[0];
         let racing = if race {
             seeded.entries.last().copied()
@@ -390,8 +369,8 @@ fn twins(race: bool) {
         let (_, receipt) = home
             .session(reader)
             .unwrap()
-            .act(Run::fresh(TwinsOrdered { id, racing }))
-            .and_then(Acted::executed)
+            .observe_publication(|session| session.act(TwinsOrdered { id, racing }))
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         assert_eq!(receipt.attempts(), 1);
         assert_eq!(*hooks.observed.lock().unwrap(), [(0, false, true, 3)]);
@@ -435,12 +414,7 @@ fn an_invariant_visits_only_the_changed_record_and_exact_old_and_new_hits() {
         let mut moving = entry(0);
         moving.area = area(4);
         ops.push(entry_on_last_op(moving));
-        let (seeded, _) = home
-            .session(who)
-            .unwrap()
-            .act(Run::fresh(Change::ops(ops)))
-            .and_then(Acted::executed)
-            .unwrap();
+        let seeded = home.session(who).unwrap().act(Change::ops(ops)).unwrap();
         let id = *seeded.entries.last().unwrap();
         for (cold, to, expected) in [(false, 8, vec![4, 8]), (true, 4, vec![8, 4])] {
             if cold {
@@ -450,11 +424,10 @@ fn an_invariant_visits_only_the_changed_record_and_exact_old_and_new_hits() {
             }
             home.session(who)
                 .unwrap()
-                .act(Run::fresh(Change::ops([RecordOp::SetEntryArea {
+                .act(Change::ops([RecordOp::SetEntryArea {
                     entry: id,
                     area: area(to),
-                }])))
-                .and_then(Acted::executed)
+                }]))
                 .unwrap();
             let observed = std::mem::take(&mut *seen.lock().unwrap());
             assert_eq!(observed, [(1, expected, 5)], "n={n} cold={cold}");
@@ -480,18 +453,15 @@ fn a_phantom_between_open_and_seal_retries_the_invariant_on_the_winning_head() {
     let who = principal(&home, "author", EDITOR);
     let _ = hooks.writer.set(who);
     let editor = home.session(who).unwrap();
-    let (seeded, _) = editor
-        .act(Run::fresh(Change::ops([
+    let seeded = editor
+        .act(Change::ops([
             RecordOp::InsertBook { label: 1 },
             entry_on_last_op(entry(1)),
             RecordOp::InsertBook { label: 2 },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (id, other) = (seeded.entries[0], seeded.books[1]);
-    let result = editor
-        .act(Run::fresh(PhantomOrdered { id, other }))
-        .and_then(Acted::executed);
+    let result = editor.act(PhantomOrdered { id, other });
     assert!(matches!(
         result,
         Err(ref __e) if __e.invariant().map(|v| v.rule()) == Some("records.inspect")

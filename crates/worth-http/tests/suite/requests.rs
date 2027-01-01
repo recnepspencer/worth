@@ -90,13 +90,11 @@ fn keyed_deposits_report_replay_and_bind_request_and_disclosed_validator() -> Te
     };
     let reply = String::from_utf8(step(&mut r, id, &post("a", "5"))?)?;
     assert!(
-        reply.ends_with(r#"{"outcome":"Executed","result":55}"#),
+        reply.ends_with(r#"{"outcome":"Executed","result":null}"#),
         "{reply}"
     );
     let replay = String::from_utf8(step(&mut r, id, &post("a", "5"))?)?;
-    assert!(replay.ends_with(
-        r#"{"committed":true,"outcome":"Replayed","replayed":true,"route":"/deposit"}"#
-    ));
+    assert_eq!(replay, reply);
     let conflict = String::from_utf8(step(&mut r, id, &post("a", "6"))?)?;
     assert!(conflict.starts_with("HTTP/1.1 409 ") && conflict.contains("KEY_CONFLICT"));
     let id = r.connect(None)?;
@@ -118,7 +116,7 @@ fn chunk_boundaries_and_keep_alive_do_not_splice_requests() -> Test {
     for b in format!("{head}b\r\n{{\"amount\":1\r\n2\r\n5}}\r\n0\r\n\r\n").bytes() {
         out.extend(step(&mut r, id, &[b])?);
     }
-    assert!(String::from_utf8(out)?.contains("\"result\":65"));
+    assert!(String::from_utf8(out)?.contains("\"result\":null"));
     let got = step(&mut r, id, &request("GET", "/board", "", ""))?;
     assert!(String::from_utf8(got)?.contains("\"balance\":65"));
     let mut out = Vec::new();
@@ -171,7 +169,7 @@ fn in_flight_retries_and_shutdown_never_fence_the_admitted_writer() -> Test {
         assert!(matches!(r.connect(None), Err(Error::Draining)));
         release.send(())?;
         let reply = String::from_utf8(worker.join().map_err(|_| "worker failed")??)?;
-        assert!(reply.contains("Connection: close") && reply.contains("\"result\":53"));
+        assert!(reply.contains("Connection: close") && reply.contains("\"result\":null"));
         Ok(())
     })?;
     assert_eq!(
@@ -213,12 +211,10 @@ fn a_refused_deposit_returns_only_the_declared_rule_tag() -> Test {
 fn signed_pages_return_each_of_250_accounts_once() -> Test {
     let world = open()?;
     let teller = world.home.session(world.teller)?;
-    teller
-        .act(worth_query_host::Run::fresh(BulkAccounts {
-            start: 51,
-            end: 300,
-        }))?
-        .executed()?;
+    teller.act(BulkAccounts {
+        start: 51,
+        end: 300,
+    })?;
     let mut reactor = world.server.reactor()?;
     let mut get = |path: &str| -> Test<String> {
         let id = reactor.connect(None)?;
@@ -302,11 +298,7 @@ fn identical_page_rows_with_a_new_continuation_have_distinct_validators() -> Tes
     world
         .home
         .session(world.teller)?
-        .act(worth_query_host::Run::fresh(BulkAccounts {
-            start: 50,
-            end: 51,
-        }))?
-        .executed()?;
+        .act(BulkAccounts { start: 50, end: 51 })?;
     let (second, after) = get()?;
     assert_eq!(
         before.get("rows").ok_or("missing rows")?,
@@ -351,7 +343,7 @@ fn a_window_validator_survives_hidden_writes_but_cannot_cross_audiences_or_windo
     }
     let credited = send("POST", "/deposit", "verified", &header, r#"{"amount":1}"#)?;
     assert!(
-        credited.ends_with(r#"{"outcome":"Executed","result":51}"#),
+        credited.ends_with(r#"{"outcome":"Executed","result":null}"#),
         "{credited}"
     );
     Ok(())

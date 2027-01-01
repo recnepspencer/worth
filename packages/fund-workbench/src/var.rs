@@ -13,7 +13,7 @@ use worth_query_decl::*;
 use worth_query_host::{
     ChargedBytes,
     Demanded::{self, Refused},
-    Draft, Error, GrantTarget, Reads, Run, Session, StagedBlobId, Work,
+    Draft, Error, GrantTarget, Reads, Session, StagedBlobId, Work,
 };
 use worth_query_open::{AnswerRejection, UploadedParts};
 use worth_query_ops::{decode_admitted, DecodeBudget};
@@ -338,13 +338,14 @@ pub fn request_var(
     let timeout_micros =
         u64::try_from(options.timeout.as_micros()).map_err(|_| worth_jobs::Error::InvalidConfig)?;
     let authority = VarAuthority::from_job_authority(options.authority)?;
-    Ok(s.act(Run::fresh(RequestVar {
-        scenario,
-        authority,
-        timeout_micros,
-        max_attempts: options.max_attempts,
-        mode,
-    }))?
-    .executed()?
-    .0)
+    let plan = s
+        .plan(RequestVar {
+            scenario,
+            authority,
+            timeout_micros,
+            max_attempts: options.max_attempts,
+            mode,
+        })
+        .map_err(worth_query_host::Error::from)?;
+    s.execute_checked(&plan, None, |_| Ok(()))
 }

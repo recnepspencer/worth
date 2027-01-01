@@ -1,7 +1,8 @@
-use worth_query_host::Committed;
+mod parts;
+use worth_query_host::Plan;
 use worth_query_ops::Dispatch;
 
 fn main() {
-    let _ = Committed {};
+    let _ = Plan::<parts::Edit> {};
     let _ = Dispatch {};
 }

@@ -7,7 +7,7 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Rights,
     WorthAbilities, WorthAction, WorthEntity,
 };
-use worth_query_host::{Acted, Grant, GrantTarget, Home, Run};
+use worth_query_host::{Grant, GrantTarget, Home};
 use worth_query_open::RamDisk;
 
 use super::super::fixture::{principal, EDITOR, SCOPE};
@@ -152,15 +152,14 @@ fn seventy_named_abilities_grant_deny_disclose_revoke_and_reopen() {
     let keeper = principal(&home, "keeper", EDITOR);
     let clerk = holder(&home, "clerk", &every());
     let upper = holder(&home, "upper", every().get(64..).unwrap());
-    let (row, _) = home
+    let row = home
         .session(keeper)
         .unwrap()
-        .act(Run::fresh(InsertDossier {
+        .act(InsertDossier {
             scope: None,
             low: 1,
             high: 2,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let scope = GrantTarget::Scope(SCOPE);
     let on_row = GrantTarget::Entity(row.id());

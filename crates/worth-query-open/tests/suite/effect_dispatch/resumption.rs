@@ -3,7 +3,6 @@
 
 use std::time::Duration;
 
-use worth_query_host::{Acted, Run};
 use worth_query_open::{CursorKey, EffectRetry, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::{Dispatch, Probe};
 use worth_query_ops::{
@@ -42,10 +41,9 @@ fn resuming_the_first_effect_leaves_the_elevation_audits_readable() {
     let session = home.session(enroll(&home, "oncall")).unwrap();
     let _row = ticket(&session);
     session
-        .act(Run::fresh(SendEffect::one(OpsNotifyOp::SendOpsEffect {
+        .act(SendEffect::one(OpsNotifyOp::SendOpsEffect {
             operation: 22,
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     let ledger = &home;
     let id = worth_query_ops::OpsHome::new(ledger)

@@ -1,10 +1,7 @@
 //! The field model and its authority assumptions observed at publication.
 use super::{
-    editors, open_ordered, Acted, ExpiredReadWave, LeanFieldWave, OrderedEdit, OrderedHooks,
-    OrderedOp, Run,
+    editors, open_ordered, ExpiredReadWave, LeanFieldWave, OrderedEdit, OrderedHooks, OrderedOp,
 };
-
-use worth_query_ops::OpsCommittedExt;
 
 #[test]
 fn lean_field_vector_observes_landed_writes_and_the_caught_read_fence() {
@@ -14,25 +11,26 @@ fn lean_field_vector_observes_landed_writes_and_the_caught_read_fence() {
     let run = |workers, script: &[u64], racing: Option<u64>| {
         let (editor, hooks) = editors(workers);
         *hooks.first.lock().unwrap() = true;
-        let (seeded, _) = editor
-            .act(Run::fresh(OrderedEdit {
+        let seeded = editor
+            .act(OrderedEdit {
                 ops: worth_query_decl::BoundedVec::new(
                     (0..=26)
                         .map(|_| OrderedOp::InsertPart { x: 0, y: 0 })
                         .collect(),
                 )
                 .unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         let rows = seeded.parts;
         let (_, commit) = editor
-            .act(Run::fresh(LeanFieldWave {
-                rows: worth_query_decl::BoundedVec::new(rows.clone()).unwrap(),
-                script: worth_query_decl::BoundedVec::new(script.to_vec()).unwrap(),
-                racing,
-            }))
-            .and_then(Acted::executed)
+            .observe_publication(|session| {
+                session.act(LeanFieldWave {
+                    rows: worth_query_decl::BoundedVec::new(rows.clone().to_vec()).unwrap(),
+                    script: worth_query_decl::BoundedVec::new(script.to_vec()).unwrap(),
+                    racing,
+                })
+            })
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         let pin = editor.pin().unwrap();
         let marks = rows
@@ -84,24 +82,21 @@ fn expired_read_on_a_different_scope_cannot_authorize_publication() {
         };
         home.govern(|tx| tx.grant(&grant)).unwrap();
     }
-    let (seeded, _) = home
+    let seeded = home
         .session(author)
         .unwrap()
-        .act(Run::fresh(OrderedEdit {
+        .act(OrderedEdit {
             ops: worth_query_decl::BoundedVec::new(vec![
                 OrderedOp::InsertPart { x: 0, y: 0 },
                 OrderedOp::InScope { scope },
                 OrderedOp::InsertPart { x: 42, y: 0 },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let (output, input) = (seeded.parts[0], seeded.parts[1]);
     let editor = home.session(actor).unwrap();
-    let answer = editor
-        .act(Run::fresh(ExpiredReadWave { input, output }))
-        .and_then(Acted::executed);
+    let answer = editor.act(ExpiredReadWave { input, output });
     assert!(
         matches!(answer, Err(ref __e) if __e.not_found() == Some(input.id())),
         "{answer:?}"

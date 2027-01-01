@@ -6,7 +6,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
     WorthEntity, WorthGroup, WorthProducer,
 };
-use worth_query_host::{Acted, ChargedBytes, Draft, Error, Home, InstalledAction, Run, Work};
+use worth_query_host::{ChargedBytes, Draft, Error, Home, InstalledAction, Work};
 use worth_query_open::{ProducerStop, RamDisk, RamMedia};
 use worth_query_ops::MeterReading;
 use worth_query_ops::OpsDraftAdvancedExt;
@@ -113,10 +113,11 @@ pub enum BalanceOp {
     } = 10,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.balance_out",version=1,life=owner)]
 pub struct BalanceOut {
-    pub books: Vec<EntityRef<Book>>,
-    pub steps: Vec<EntityRef<Step>>,
+    pub books: worth_query_decl::BoundedVec<EntityRef<Book>, 4096>,
+    pub steps: worth_query_decl::BoundedVec<EntityRef<Step>, 4096>,
 }
 
 #[derive(WorthAction)]
@@ -150,14 +151,14 @@ where
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Step>
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, Edit>,
 {
-    type Output = BalanceOut;
+    type Made = BalanceOut;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         if let (Some(units), Some(bytes)) = (input.limit_units, input.limit_bytes) {
             let source = CancellationSource::new();
             if input.cancel {
@@ -173,13 +174,13 @@ where
                         basis: 1,
                         refresh: 0,
                     })?;
-                    out.books.push(book);
+                    out.books.try_push(book)?;
                     for amount in [1, 2] {
-                        out.steps.push(d.insert(Step {
+                        out.steps.try_push(d.insert(Step {
                             book,
                             position: 0,
                             amount,
-                        })?);
+                        })?)?;
                     }
                 }
                 BalanceOp::SeedPricingPair => {
@@ -187,13 +188,13 @@ where
                         basis: 1,
                         refresh: 0,
                     })?;
-                    out.books.push(book);
+                    out.books.try_push(book)?;
                     for amount in [3, 4] {
-                        out.steps.push(d.insert(Step {
+                        out.steps.try_push(d.insert(Step {
                             book,
                             position: 0,
                             amount,
-                        })?);
+                        })?)?;
                     }
                 }
                 BalanceOp::SeedIsolationMain => {
@@ -201,13 +202,13 @@ where
                         basis: 1,
                         refresh: 0,
                     })?;
-                    out.books.push(book);
+                    out.books.try_push(book)?;
                     for (position, amount) in [(0, 10), (1, 2), (2, 3), (10, 0), (11, 0)] {
-                        out.steps.push(d.insert(Step {
+                        out.steps.try_push(d.insert(Step {
                             book,
                             position,
                             amount,
-                        })?);
+                        })?)?;
                     }
                 }
                 BalanceOp::SeedTwoBooks => {
@@ -219,29 +220,29 @@ where
                         basis: 2,
                         refresh: 0,
                     })?;
-                    out.books.push(left);
-                    out.books.push(right);
+                    out.books.try_push(left)?;
+                    out.books.try_push(right)?;
                     d.insert(Step {
                         book: right,
                         position: 0,
                         amount: 8,
                     })?;
-                    out.steps.push(d.insert(Step {
+                    out.steps.try_push(d.insert(Step {
                         book: left,
                         position: 0,
                         amount: 8,
-                    })?);
+                    })?)?;
                 }
                 BalanceOp::InsertStep {
                     book,
                     position,
                     amount,
                 } => {
-                    out.steps.push(d.insert(Step {
+                    out.steps.try_push(d.insert(Step {
                         book,
                         position,
                         amount,
-                    })?);
+                    })?)?;
                 }
                 BalanceOp::SetStepPosition { step, position } => {
                     d.set(step, Step::POSITION, position)?;
@@ -473,15 +474,15 @@ fn assert_retry_refuses(calculate: Calculation) {
         let who = principal(&home, "writer", OWNER);
         let s = home.session(who).unwrap();
         let head = s.pin().unwrap().commit();
-        let result = s
-            .act(Run::fresh(Edit {
-                limit_units: Some(COST + COST / 2),
-                limit_bytes: Some(1 << 20),
-                cancel: false,
-                ops: worth_query_decl::BoundedVec::new(vec![BalanceOp::SeedPricingRetry]).unwrap(),
-            }))
-            .and_then(Acted::executed);
-        let stop = result.err().and_then(|e| e.interruption());
+        let result = s.act(Edit {
+            limit_units: Some(COST + COST / 2),
+            limit_bytes: Some(1 << 20),
+            cancel: false,
+            ops: worth_query_decl::BoundedVec::new(vec![BalanceOp::SeedPricingRetry]).unwrap(),
+        });
+        let stop = result
+            .err()
+            .and_then(|e| worth_query_host::Error::from(e.clone()).interruption());
         assert_eq!(
             stop,
             Some(worth_query_host::Interruption::BudgetExceeded),
@@ -509,10 +510,7 @@ fn assert_reopened_hit(calculate: Calculation, new_position: u64) {
             let home = pricing(&disk, policy, calculate);
             let who = principal(&home, "writer", OWNER);
             let s = home.session(who).unwrap();
-            let (out, _) = s
-                .act(Run::fresh(Edit::one(BalanceOp::SeedPricingPair)))
-                .and_then(Acted::executed)
-                .unwrap();
+            let out = s.act(Edit::one(BalanceOp::SeedPricingPair)).unwrap();
             let pair = [out.steps[0], out.steps[1]];
             drop(s);
             worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
@@ -522,7 +520,7 @@ fn assert_reopened_hit(calculate: Calculation, new_position: u64) {
             let s = home.session(who).unwrap();
             let other = 1 - holder;
             let basis = [3, 4][holder];
-            s.act(Run::fresh(Edit::ops(vec![
+            s.act(Edit::ops(vec![
                 BalanceOp::SetStepPosition {
                     step: pair[holder],
                     position: 1,
@@ -535,8 +533,7 @@ fn assert_reopened_hit(calculate: Calculation, new_position: u64) {
                     step: pair[other],
                     amount: basis,
                 },
-            ])))
-            .and_then(Acted::executed)
+            ]))
             .unwrap();
             let pin = s.pin().unwrap();
             for step in pair {

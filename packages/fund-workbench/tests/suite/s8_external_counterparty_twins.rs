@@ -82,8 +82,6 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
             limit_cents: 5000,
             watch: SpatialBox::new([0., 90.], [30., 110.])?,
         })])?
-        .executed()?
-        .0
         .into_iter()
         .next()
         .ok_or("missing book")?,
@@ -104,8 +102,6 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
                 management_fee_bps: if alternate { 175 } else { 30 },
             }),
         ])?
-        .executed()?
-        .0
         .into_iter()
         .next()
         .ok_or("missing partner")?,
@@ -120,8 +116,7 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
         } else {
             2_000_000
         })),
-    ])?
-    .executed()?;
+    ])?;
     let mut c = Custody::open(&home, &mut None)?;
     let (run, id, frame) = c.dispatch(
         &desk,
@@ -199,8 +194,7 @@ fn world(alternate: bool) -> Result<Vec<Vec<u8>>> {
     // or earlier private deadline may accompany it.
     desk.batch(worth_query_host::batch![
         DealerQuote::edit(hidden).spread(if alternate { 300 } else { 15 })
-    ])?
-    .executed()?;
+    ])?;
     for (screen, out) in screens.iter_mut().zip(&mut transcripts) {
         sample(screen, visible, out)?;
         assert_eq!(
@@ -242,8 +236,6 @@ fn public_birth(name: &str, alpha: i64, fee: u32) -> Result<(EntityId, [EntityId
                 management_fee_bps: fee,
             }),
         ])?
-        .executed()?
-        .0
         .into_iter()
         .next()
         .ok_or("missing partner")?,

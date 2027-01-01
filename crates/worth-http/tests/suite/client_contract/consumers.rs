@@ -47,6 +47,13 @@ pub(super) fn exercise(mut command: Command, routes: WorthHttpRouter<Bank>, worl
                     if response.starts_with(b"HTTP/1.1 101 ") {
                         upgraded = true;
                     } else if !progress.needs_step && !progress.wants_write {
+                        // A rejected upload can be answered from headers alone.
+                        // Deliver the refusal before closing with unread body bytes,
+                        // which would reset the client's TCP connection on Windows.
+                        if !upgraded && progress.closed {
+                            stream.shutdown(std::net::Shutdown::Write)?;
+                            io::copy(&mut stream, &mut io::sink())?;
+                        }
                         break;
                     }
                 }

@@ -2,7 +2,7 @@ use fund_workbench::*;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 use worth_query_decl::{EntityRef, Label, SpatialBox, Timestamp};
-use worth_query_host::{ExecutionBudget, Home, HomeId, Run, Session};
+use worth_query_host::{ExecutionBudget, Home, HomeId, Session};
 use worth_query_open::{
     BirthKey, CursorKey, FsMedia, HomeBuilder, HomeConfig, ManualClock, MemoBudget, RamDisk,
     RamMedia,
@@ -52,38 +52,30 @@ pub(super) fn market(s: &User) -> Result<Market> {
         s.batch(worth_query_host::batch![Fund::insert(NewFund {
             name: Label::new("Capital")?,
         })])?
-        .executed()?
-        .0
         .into_iter()
         .next()
         .ok_or("missing fund")?,
     )?;
-    let desks = s
-        .batch(worth_query_host::batch![
-            Desk::insert(NewDesk {
-                kind: DeskKind::Trading,
-                fund,
-                name: Label::new("Alpha")?,
-                alpha_cents: 500,
-            }),
-            Desk::insert(NewDesk {
-                kind: DeskKind::Trading,
-                fund,
-                name: Label::new("Beta")?,
-                alpha_cents: 0,
-            }),
-        ])?
-        .executed()?
-        .0;
+    let desks = s.batch(worth_query_host::batch![
+        Desk::insert(NewDesk {
+            kind: DeskKind::Trading,
+            fund,
+            name: Label::new("Alpha")?,
+            alpha_cents: 500,
+        }),
+        Desk::insert(NewDesk {
+            kind: DeskKind::Trading,
+            fund,
+            name: Label::new("Beta")?,
+            alpha_cents: 0,
+        }),
+    ])?;
     let [d0, d1]: [_; 2] = desks.try_into().map_err(|_| "expected 2 desks")?;
     let (alpha_desk, beta_desk) = (EntityRef::new(d0)?, EntityRef::new(d1)?);
-    let accts = s
-        .batch(worth_query_host::batch![
-            DeskAccount::insert(NewDeskAccount { desk: alpha_desk }),
-            DeskAccount::insert(NewDeskAccount { desk: beta_desk }),
-        ])?
-        .executed()?
-        .0;
+    let accts = s.batch(worth_query_host::batch![
+        DeskAccount::insert(NewDeskAccount { desk: alpha_desk }),
+        DeskAccount::insert(NewDeskAccount { desk: beta_desk }),
+    ])?;
     let [a0, a1]: [_; 2] = accts.try_into().map_err(|_| "expected 2 accounts")?;
     let (desk, buyer) = (EntityRef::new(a0)?, EntityRef::new(a1)?);
     let book = EntityRef::new(
@@ -92,8 +84,6 @@ pub(super) fn market(s: &User) -> Result<Market> {
             limit_cents: 10_000,
             watch: SpatialBox::new([0., 90.], [30., 110.])?,
         })])?
-        .executed()?
-        .0
         .into_iter()
         .next()
         .ok_or("missing book")?,
@@ -120,7 +110,7 @@ pub(super) fn dated_order(
     value_cents: i64,
     note: &str,
 ) -> Result<EntityRef<Trade>> {
-    Ok(s.act(Run::fresh(Trade::insert(NewTrade {
+    Ok(s.act(Trade::insert(NewTrade {
         rank: ticket,
         desk,
         ticket,
@@ -129,9 +119,7 @@ pub(super) fn dated_order(
         risk_bucket: SpatialBox::new([5., 98.], [20., 102.])?,
         note: Label::new(note)?,
         mark: 100,
-    })))?
-    .executed()?
-    .0)
+    }))?)
 }
 pub(super) fn budget() -> ExecutionBudget {
     ExecutionBudget::bounded(
@@ -151,8 +139,6 @@ pub(super) fn quote(s: &User, m: &Market) -> Result<EntityRef<DealerQuote>> {
                 expires_at: Timestamp::from_unix_micros(9_000_000),
             }
         )])?
-        .executed()?
-        .0
         .into_iter()
         .next()
         .ok_or("missing quote")?,
@@ -225,13 +211,11 @@ pub(super) fn counterparty(home: &Home<FundProgram>, name: &str, m: &Market) -> 
 
 pub(super) fn hedge(s: &User, m: &Market, number: u64) -> Result<EntityRef<Hedge>> {
     let target_lot = lot_name(s, number)?;
-    Ok(s.act(Run::fresh(Hedge::insert(NewHedge {
+    Ok(s.act(Hedge::insert(NewHedge {
         buyer: m.buyer,
         desk: m.desk,
         target_lot,
-    })))?
-    .executed()?
-    .0)
+    }))?)
 }
 
 pub(super) fn lot_name(s: &User, number: u64) -> Result<worth_query_decl::Ref<PositionLot>> {
@@ -246,8 +230,7 @@ pub(super) fn lot_name(s: &User, number: u64) -> Result<worth_query_decl::Ref<Po
 }
 
 pub(super) fn allocate(s: &User, t: EntityRef<Trade>, allocation: Allocation) -> Result {
-    s.act(Run::fresh(Trade::edit(t).allocation(allocation)))?
-        .executed()?;
+    s.act(Trade::edit(t).allocation(allocation))?;
     Ok(())
 }
 
@@ -258,7 +241,7 @@ pub(super) fn reviewed(
     key: u8,
 ) -> Result<EntityRef<RiskSignoff>> {
     use worth_query_host::{
-        Accepted, Acted, DisplayFrame, DisplayQuestion, JobEnd, JobStanding, RunKey, Standing,
+        Accepted, DisplayFrame, DisplayQuestion, IdempotencyKey, JobEnd, JobStanding, Standing,
     };
     let signoff = request_signoff(s, period)?;
     let mut screen = s.frames()?;
@@ -284,24 +267,21 @@ pub(super) fn reviewed(
         shown.pin().standing(run)?,
         Some(Standing::Current { .. })
     ));
-    let key = RunKey::unbounded([key; 32]);
-    sign(s, shown.head(), key, signoff)?.executed()?;
-    assert!(matches!(
-        sign(s, shown.head(), key, signoff)?,
-        Acted::Replayed { .. }
-    ));
+    let key = IdempotencyKey::unbounded([key; 32]);
+    sign(s, shown.head(), key, signoff)?;
+    let before = s.branch_head()?;
+    sign(s, shown.head(), key, signoff)?;
+    assert_eq!(s.branch_head()?, before);
     Ok(signoff)
 }
 
 pub(super) fn swap(s: &User, m: &Market) -> Result<EntityRef<FxSwap>> {
-    Ok(s.act(Run::fresh(FxSwap::insert(NewFxSwap {
+    Ok(s.act(FxSwap::insert(NewFxSwap {
         desk: m.desk,
         number: 7,
         pay_cents: -900,
         receive_cents: 1000,
-    })))?
-    .executed()?
-    .0)
+    }))?)
 }
 pub(super) fn check_legs(s: &User, pay: i64, receive: i64) -> Result {
     let pin = s.pin()?;
@@ -322,29 +302,26 @@ pub(super) fn diamond(
     q: EntityRef<DealerQuote>,
 ) -> Result<EntityRef<Portfolio>> {
     let leaf = s.pin()?.row(m.desk)?.desk;
-    let nodes = s
-        .batch(worth_query_host::batch![
-            Desk::insert(NewDesk {
-                kind: DeskKind::Fund,
-                fund: m.fund,
-                name: Label::new("Fund")?,
-                alpha_cents: 0,
-            }),
-            Desk::insert(NewDesk {
-                kind: DeskKind::SubFund,
-                fund: m.fund,
-                name: Label::new("Growth")?,
-                alpha_cents: 0,
-            }),
-            Desk::insert(NewDesk {
-                kind: DeskKind::SubFund,
-                fund: m.fund,
-                name: Label::new("Income")?,
-                alpha_cents: 0,
-            }),
-        ])?
-        .executed()?
-        .0;
+    let nodes = s.batch(worth_query_host::batch![
+        Desk::insert(NewDesk {
+            kind: DeskKind::Fund,
+            fund: m.fund,
+            name: Label::new("Fund")?,
+            alpha_cents: 0,
+        }),
+        Desk::insert(NewDesk {
+            kind: DeskKind::SubFund,
+            fund: m.fund,
+            name: Label::new("Growth")?,
+            alpha_cents: 0,
+        }),
+        Desk::insert(NewDesk {
+            kind: DeskKind::SubFund,
+            fund: m.fund,
+            name: Label::new("Income")?,
+            alpha_cents: 0,
+        }),
+    ])?;
     let [n0, n1, n2]: [_; 3] = nodes.try_into().map_err(|_| "expected 3 nodes")?;
     let (root, l, r) = (
         EntityRef::new(n0)?,
@@ -359,38 +336,32 @@ pub(super) fn diamond(
             Owns::link(r, leaf),
             Portfolio::insert(NewPortfolio { root }),
         ])?
-        .executed()?
-        .0
         .into_iter()
         .next()
         .ok_or("missing portfolio")?,
     )?;
-    s.batch(worth_query_host::batch![Prices::link(portfolio, q)])?
-        .executed()?;
+    s.batch(worth_query_host::batch![Prices::link(portfolio, q)])?;
     Ok(portfolio)
 }
 
 pub(super) fn netting(s: &User, m: &Market) -> Result {
-    let parties = s
-        .batch(worth_query_host::batch![
-            Clearinghouse::insert(NewClearinghouse {
-                fund: m.fund,
-                name: Label::new("A")?,
-                grounded: false,
-            }),
-            Clearinghouse::insert(NewClearinghouse {
-                fund: m.fund,
-                name: Label::new("B")?,
-                grounded: false,
-            }),
-            Clearinghouse::insert(NewClearinghouse {
-                fund: m.fund,
-                name: Label::new("CCP")?,
-                grounded: true,
-            }),
-        ])?
-        .executed()?
-        .0;
+    let parties = s.batch(worth_query_host::batch![
+        Clearinghouse::insert(NewClearinghouse {
+            fund: m.fund,
+            name: Label::new("A")?,
+            grounded: false,
+        }),
+        Clearinghouse::insert(NewClearinghouse {
+            fund: m.fund,
+            name: Label::new("B")?,
+            grounded: false,
+        }),
+        Clearinghouse::insert(NewClearinghouse {
+            fund: m.fund,
+            name: Label::new("CCP")?,
+            grounded: true,
+        }),
+    ])?;
     let [p0, p1, p2]: [_; 3] = parties.try_into().map_err(|_| "expected 3 parties")?;
     let (a, b, c) = (
         EntityRef::new(p0)?,
@@ -410,8 +381,7 @@ pub(super) fn netting(s: &User, m: &Market) -> Result {
             received: c,
             active: true,
         }),
-    ])?
-    .executed()?;
+    ])?;
     let pin = s.pin()?;
     let cluster = pin.component_of::<NettingCluster>(a)?.ok_or("no cluster")?;
     assert!(pin.component_of::<NettingCluster>(b)? == Some(cluster));

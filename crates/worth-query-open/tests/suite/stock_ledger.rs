@@ -6,7 +6,7 @@ use std::sync::{
     Arc,
 };
 use world::*;
-use worth_query_host::{Acted, Run};
+
 use worth_query_open::RamDisk;
 #[test]
 fn cannot_withdraw_a_posted_lot() {
@@ -16,11 +16,10 @@ fn cannot_withdraw_a_posted_lot() {
     let mut home = open(&disk, config(), &calls);
     let who = principal(&home, "keeper", OWNER);
     let mut s = home.session(who).unwrap();
-    let ((book, receipt, _issue), _) = s
-        .act(Run::fresh(SeedBook {
+    let (book, receipt, _issue) = s
+        .act(SeedBook {
             two_receipts: false,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let pin = s.pin().unwrap();
     let posting = pin.query(Postings).unwrap().rows()[0].id().unwrap();
@@ -39,10 +38,10 @@ fn cannot_withdraw_a_posted_lot() {
         match op {
             "withdraw" => {
                 let error = s
-                    .act(Run::fresh(SetReceiptActive {
+                    .act(SetReceiptActive {
                         receipt,
                         active: false,
-                    }))
+                    })
                     .err()
                     .unwrap();
                 assert!(
@@ -58,11 +57,11 @@ fn cannot_withdraw_a_posted_lot() {
                 s = home.session(who).unwrap();
             }
             "transfer" => {
-                s.act(Run::fresh(TransferReceipt {
+                s.act(TransferReceipt {
                     book,
                     old_receipt: receipt,
                     number: 1,
-                }))
+                })
                 .unwrap();
             }
             _ => {}

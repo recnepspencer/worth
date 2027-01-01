@@ -1,7 +1,7 @@
 //! Recorded computation on a display offer. Installation and release are
 //! separate so an abandoned renderer turn never acknowledges a value.
 use super::{Accepted, DisplayFrame, LiveDisplay, Offer};
-use crate::{Reads, Error, Session, Shown};
+use crate::{Error, Reads, Session, Shown};
 use worth_query_decl::lowering::ProgramScope;
 use worth_relational::{FieldSelection, RecordedRead, RecordedReads, WatchFootprint};
 use worth_value::Timestamp;
@@ -280,7 +280,9 @@ fn footprint(shown: &Shown<()>, reads: &RecordedReads) -> Result<WatchFootprint,
                 }
                 watch
             }
-            Read::Resolution(..)
+            Read::Witness { .. }
+            | Read::Group { .. }
+            | Read::Resolution(..)
             | Read::HeldName(_)
             | Read::Coverage { .. }
             | Read::Pairs { .. }

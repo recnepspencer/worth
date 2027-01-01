@@ -6,16 +6,15 @@ fn populated() -> (Session<Timetable>, EntityRef<Track>, EntityRef<Booking>) {
     let rights = [EDITOR, &[Ability::Merge]].concat();
     let who = principal(&home, "editor", &rights);
     let s = home.session(who).unwrap();
-    let (out, _) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let out = s
+        .act(Edit::ops(vec![
             TimetableOp::InsertTrack {
                 scope: None,
                 calendar: 1,
                 support: 1,
             },
             booking_on_op(0, 1, 5, 15, 0.1),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     (s, out.tracks[0], out.bookings[0])
 }
@@ -25,15 +24,12 @@ fn preview_and_merge_rebuild_disclosed_children_on_the_target() {
     let (s, track, _) = populated();
     let branches = s.branches();
     let fork = branches.create("alternate").unwrap();
-    s.act(Run::fresh(Edit::one(booking_op(track, 2, 7, 15, 0.1))))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Edit::one(booking_op(track, 2, 7, 15, 0.1))).unwrap();
     branches.switch(fork).unwrap();
-    s.act(Run::fresh(Edit::ops(vec![
+    s.act(Edit::ops(vec![
         booking_op(track, 3, 9, 15, 0.1),
         booking_row_op(marker(track, 4, 0.1)),
-    ])))
-    .and_then(Acted::executed)
+    ]))
     .unwrap();
     assert_eq!(answer(&s), [3, 0, 1, 3]);
     branches.switch(MAIN).unwrap();
@@ -50,8 +46,7 @@ fn preview_and_merge_rebuild_disclosed_children_on_the_target() {
 
 fn delete_track(booking_first: bool) {
     let (s, track, first) = populated();
-    s.act(Run::fresh(Edit::one(booking_row_op(marker(track, 2, 0.1)))))
-        .and_then(Acted::executed)
+    s.act(Edit::one(booking_row_op(marker(track, 2, 0.1))))
         .unwrap();
     let stab = 10;
     let overlap = area(0.1);
@@ -64,9 +59,7 @@ fn delete_track(booking_first: bool) {
         ops.push(TimetableOp::DeleteBooking { booking: first });
     }
     ops.push(TimetableOp::DeleteTrack { track });
-    s.act(Run::fresh(Edit::ops(ops)))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Edit::ops(ops)).unwrap();
     let after = s.pin().unwrap();
     assert!(after.query(Markers).unwrap().rows().is_empty());
     assert!(after.probe::<Windows>(stab).unwrap().is_empty());
@@ -90,17 +83,16 @@ fn merging_and_reverting_a_populated_track_delete_retract_emitted_children() {
     let (s, track, _) = populated();
     let branches = s.branches();
     let fork = branches.create("alternate").unwrap();
-    s.act(Run::fresh(Edit::one(TimetableOp::InsertTrack {
+    s.act(Edit::one(TimetableOp::InsertTrack {
         scope: None,
         calendar: 2,
         support: 2,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     branches.switch(fork).unwrap();
     let (_, delete_receipt) = s
-        .act(Run::fresh(Edit::one(TimetableOp::DeleteTrack { track })))
-        .and_then(Acted::executed)
+        .observe_publication(|session| session.act(Edit::one(TimetableOp::DeleteTrack { track })))
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     branches.switch(MAIN).unwrap();
     let preview = branches
@@ -119,15 +111,17 @@ fn merging_and_reverting_a_populated_track_delete_retract_emitted_children() {
     let who = principal(&home, "editor", &rights);
     let s2 = home.session(who).unwrap();
     let (_, created) = s2
-        .act(Run::fresh(Edit::ops(vec![
-            TimetableOp::InsertTrack {
-                scope: None,
-                calendar: 1,
-                support: 1,
-            },
-            booking_on_op(0, 1, 5, 15, 0.1),
-        ])))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(Edit::ops(vec![
+                TimetableOp::InsertTrack {
+                    scope: None,
+                    calendar: 1,
+                    support: 1,
+                },
+                booking_on_op(0, 1, 5, 15, 0.1),
+            ]))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     s2.branches()
         .revert_commit(created.commit().unwrap())
@@ -165,24 +159,19 @@ fn hidden_populated_track_deletion_does_not_leak_in_review_merge() {
                 marker: false,
             });
         }
-        let (out, _) = s
-            .act(Run::fresh(Edit::ops(ops)))
-            .and_then(Acted::executed)
-            .unwrap();
+        let out = s.act(Edit::ops(ops)).unwrap();
         let hidden_track = out.tracks[0];
         let fork = s.branches().create("alternate").unwrap();
-        s.act(Run::fresh(Edit::one(TimetableOp::InsertTrack {
+        s.act(Edit::one(TimetableOp::InsertTrack {
             scope: None,
             calendar: 2,
             support: 2,
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
         s.branches().switch(fork).unwrap();
-        s.act(Run::fresh(Edit::one(TimetableOp::DeleteTrack {
+        s.act(Edit::one(TimetableOp::DeleteTrack {
             track: hidden_track,
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
         s.branches().switch(MAIN).unwrap();
         let review_session = home.session(reviewer).unwrap();

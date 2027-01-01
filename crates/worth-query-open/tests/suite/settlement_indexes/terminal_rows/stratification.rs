@@ -81,16 +81,15 @@ fn seed(terminal: bool, read: Read) -> (Session<Calendar>, EntityRef<Track>, Ent
         .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (out, _) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let out = s
+        .act(Edit::ops(vec![
             TimetableOp::InsertTrack {
                 scope: None,
                 calendar: 1,
                 support: 1,
             },
             booking_on_op(0, 1, 10, 20, 0.1),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (track, booking) = (out.tracks[0], out.bookings[0]);
     check(&s, &[[10, 20]]);
@@ -124,9 +123,9 @@ fn caught_read(terminal: bool, read: Read) {
         } else {
             TimetableOp::SetBookingEnd { booking, end: 30 }
         };
-        let result = s.act(Run::fresh(Edit::one(op)));
+        let result = s.act(Edit::one(op));
         assert!(
-            matches!(result.as_ref().map_err(worth_query_runtime::error_inner), Err(worth_query_runtime::ErrorInner::ProducerDefect { defect, .. }) if *defect == refusal(terminal, read)),
+            matches!(result.as_ref().map_err(|error|worth_query_host::Error::from(error.clone())).as_ref().map_err(worth_query_runtime::error_inner), Err(worth_query_runtime::ErrorInner::ProducerDefect { defect, .. }) if *defect == refusal(terminal, read)),
             "{read:?}: {result:?}"
         );
         assert_eq!(s.pin().unwrap().commit(), before);
@@ -142,11 +141,8 @@ fn retained_read(read: Read) {
             let (s, track, original) = seed(terminal, read);
             let _who = s.principal();
             if retracted {
-                s.act(Run::fresh(Edit::one(TimetableOp::DeleteBooking {
-                    booking: original,
-                })))
-                .and_then(Acted::executed)
-                .unwrap();
+                s.act(Edit::one(TimetableOp::DeleteBooking { booking: original }))
+                    .unwrap();
                 check(&s, &[]);
                 assert!(s.pin().unwrap().query(Markers).unwrap().rows().is_empty());
             }
@@ -163,9 +159,9 @@ fn retained_read(read: Read) {
                     booking_on_op(0, 2, 25, 30, 0.1),
                 ]
             };
-            let result = s.act(Run::fresh(Edit::ops(ops)));
+            let result = s.act(Edit::ops(ops));
             assert!(
-                matches!(result.as_ref().map_err(worth_query_runtime::error_inner), Err(worth_query_runtime::ErrorInner::ProducerDefect { defect, .. }) if *defect == refusal(terminal, read)),
+                matches!(result.as_ref().map_err(|error|worth_query_host::Error::from(error.clone())).as_ref().map_err(worth_query_runtime::error_inner), Err(worth_query_runtime::ErrorInner::ProducerDefect { defect, .. }) if *defect == refusal(terminal, read)),
                 "{read:?} terminal={terminal} retracted={retracted}: {result:?}"
             );
             assert_eq!(s.pin().unwrap().commit(), before);

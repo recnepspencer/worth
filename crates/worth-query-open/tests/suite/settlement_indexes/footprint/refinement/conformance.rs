@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_ops::OpsCommittedExt;
 
 #[derive(Default)]
 struct Trace {
@@ -84,17 +83,19 @@ fn rotated_envelopes_and_refusals_follow_the_selected_revision() {
         if !active {
             // After retraction only the new disjoint images persist.
             let (_, edit) = s
-                .act(Run::fresh(Edit::ops(vec![
-                    TimetableOp::SetBookingArea {
-                        booking: ids[1],
-                        area: area(1.),
-                    },
-                    TimetableOp::SetBookingArea {
-                        booking: ids[2],
-                        area: area(2.),
-                    },
-                ])))
-                .and_then(Acted::executed)
+                .observe_publication(|session| {
+                    session.act(Edit::ops(vec![
+                        TimetableOp::SetBookingArea {
+                            booking: ids[1],
+                            area: area(1.),
+                        },
+                        TimetableOp::SetBookingArea {
+                            booking: ids[2],
+                            area: area(2.),
+                        },
+                    ]))
+                })
+                .map(|(made, receipt)| (made, receipt.unwrap()))
                 .unwrap();
             let touch = edit.derived();
             assert_eq!(touch.dag_waves, 1);
@@ -121,17 +122,20 @@ fn rotated_envelopes_and_refusals_follow_the_selected_revision() {
     }
     let home = layout(&disk, 8, 2, Arc::default(), 2);
     let s = home.session(who).unwrap();
-    let result = s.act(Run::fresh(Edit::ops(vec![
-        TimetableOp::SetBookingMarker {
-            booking: ids[0],
-            marker: false,
-        },
-        TimetableOp::SetBookingStart {
-            booking: ids[0],
-            start: 1,
-        },
-    ])));
-    let (_, receipt) = result.unwrap().executed().unwrap();
+    let result = s.observe_publication(|s| {
+        s.act(Edit::ops(vec![
+            TimetableOp::SetBookingMarker {
+                booking: ids[0],
+                marker: false,
+            },
+            TimetableOp::SetBookingStart {
+                booking: ids[0],
+                start: 1,
+            },
+        ]))
+    });
+    let (_, receipt) = result.unwrap();
+    let receipt = receipt.unwrap();
     trace.record(7, observe(&s, &ids), receipt.derived().dag_waves, false);
     let (values, waves) = super::super::edits::vacated();
     trace.record(9, values, waves, false);

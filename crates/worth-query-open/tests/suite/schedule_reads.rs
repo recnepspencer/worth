@@ -7,7 +7,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use worth_query_ops::OpsCommittedExt;
+
 use worth_query_ops::OpsDraftExt;
 
 use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
@@ -15,7 +15,7 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Scope,
     ScopeKey, ScopeRows, Violation, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, Home, InstalledAction, Run, Session, TickSpan, MAIN};
+use worth_query_host::{Draft, Error, Home, InstalledAction, Session, TickSpan, MAIN};
 use worth_query_open::{HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{MissedTicks, Occurrence, Temporal};
 
@@ -248,17 +248,13 @@ fn day() -> (Home<Day>, Session<Day>, Arc<ManualClock>, DayHooks) {
     (home, planner, clock, hooks)
 }
 
-fn act<A>(session: &Session<Day>, input: A) -> A::Output
+fn act<A>(session: &Session<Day>, input: A) -> A::Made
 where
     Day: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: InstalledAction<Day, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    session
-        .act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    session.act(input).unwrap()
 }
 
 /// Defines the recurrence, every second, and activates it.
@@ -512,8 +508,9 @@ fn an_attempt_whose_query_scanned_a_table_runs_again_when_a_commit_adds_to_it() 
         },
     );
     *hooks.race_insert.lock().unwrap() = Some((home.clone(), planner.principal()));
-    let acted = planner.act(Run::fresh(CountTemplatesIntoTask {}));
-    let (_, committed) = acted.and_then(Acted::executed).unwrap();
+    let acted = planner.observe_publication(|s| s.act(CountTemplatesIntoTask {}));
+    let (_, committed) = acted.unwrap();
+    let committed = committed.unwrap();
     assert_eq!(
         committed.attempts(),
         2,

@@ -70,6 +70,7 @@ fn desk(editor: &Session<Desk>) -> Vec<EntityRef<Account>> {
             .collect(),
     )
     .accounts
+    .to_vec()
 }
 
 /// The model's `edit`: field `field` of row `row` set to `value`, or, for
@@ -221,7 +222,8 @@ fn production_keeps_tied_rows_and_cursors_in_place_as_the_move_model_proves() {
         &editor,
         (0..6_u64).map(|i| account_op(10, i % 3, i + 1)).collect(),
     )
-    .accounts;
+    .accounts
+    .to_vec();
     rows.sort_by_key(|row| row.id());
     let id = ids(&rows);
     let mut live = viewer.live(OpenAccounts, Pace::immediate()).unwrap();

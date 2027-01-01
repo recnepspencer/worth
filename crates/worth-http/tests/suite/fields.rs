@@ -7,7 +7,7 @@ use worth_query_decl::{
     RebacPolicy, Rights, ScopeKey, SecretField, Timestamp, WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    BranchId, Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, KmsScope, Run, MAIN,
+    BranchId, Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, KmsScope, MAIN,
 };
 use worth_query_open::{
     AuthenticatedEvent, CursorKey, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator,
@@ -195,10 +195,7 @@ fn open_on(media: RamMedia, home: u8, once: bool) -> Test<World> {
         }
     }
     let session = home.session(owner)?;
-    let vault = session
-        .act(Run::fresh(InsertVault { number: 1 }))?
-        .executed()?
-        .0;
+    let vault = session.act(InsertVault { number: 1 })?;
     make(home, owner, viewer, vault, issuer, MAIN)
 }
 

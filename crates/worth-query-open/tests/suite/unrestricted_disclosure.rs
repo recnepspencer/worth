@@ -77,19 +77,15 @@ fn an_entity_deny_withholds_certification_in_both_worlds_even_from_the_owner() {
         let owner = principal(&home, "owner", OWNER);
         let s = home.session(owner).unwrap();
         if exists {
-            let (placed, _) = s
-                .act(worth_query_host::Run::fresh(
-                    crate::suite::fixture::InsertPartKeyed {
-                        scope: None,
-                        key: crate::suite::fixture::text("identical target"),
-                        name: crate::suite::fixture::text("hidden"),
-                        x: 1,
-                        y: 2,
-                        pause: false,
-                    },
-                ))
-                .unwrap()
-                .executed()
+            let placed = s
+                .act(crate::suite::fixture::InsertPartKeyed {
+                    scope: None,
+                    key: crate::suite::fixture::text("identical target"),
+                    name: crate::suite::fixture::text("hidden"),
+                    x: 1,
+                    y: 2,
+                    pause: false,
+                })
                 .unwrap();
             assert_eq!(placed, id);
         }

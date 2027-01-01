@@ -68,20 +68,23 @@ fn reverted(w: &World) -> (i64, Vec<usize>) {
 fn published(w: &World) -> (i64, Vec<usize>) {
     let (total, staged) = w
         .maker
-        .with_run(
-            Run::fresh(Cut {
-                ops: worth_query_decl::BoundedVec::new(vec![
-                    CutOp::SetBlankSide {
-                        blank: w.ids[0],
-                        side: 10,
-                    },
-                    CutOp::SetBlankSide {
-                        blank: w.ids[1],
-                        side: 20,
-                    },
-                ])
+        .prepare_preview(
+            &w.maker
+                .plan(Cut {
+                    ops: worth_query_decl::BoundedVec::new(vec![
+                        CutOp::SetBlankSide {
+                            blank: w.ids[0],
+                            side: 10,
+                        },
+                        CutOp::SetBlankSide {
+                            blank: w.ids[1],
+                            side: 20,
+                        },
+                    ])
+                    .unwrap(),
+                })
                 .unwrap(),
-            }),
+            None,
             |_, head| previewed(head, &w.ids),
         )
         .and_then(Proposal::settled)
@@ -103,9 +106,9 @@ fn acted_again(w: &World) -> (i64, Vec<usize>) {
         },
     ];
     let shown = w.maker.preview(
-        worth_query_host::Run::fresh(Cut {
+        Cut {
             ops: worth_query_decl::BoundedVec::new(ops.clone()).unwrap(),
-        }),
+        },
         |_, head| previewed(head, &w.ids),
     );
     let ran = w.ran.take();

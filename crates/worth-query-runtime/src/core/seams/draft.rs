@@ -192,14 +192,13 @@ pub trait RuntimeRefTransaction<P: WorthProgram>: Sized {
 // v2-guard: law-trait
 pub trait RuntimeSessionSupply<P> {
     type Draft<'d, S>;
-    type Acted<R>;
 
     fn runtime_try_supply<A, S, R, E>(
         &self,
         grant: &PlatformRecordGrant<P>,
         row: EntityRef<A>,
         write: impl FnMut(&mut Self::Draft<'_, S>) -> Result<R, E>,
-    ) -> Result<Self::Acted<R>, E>
+    ) -> Result<(R, worth_home::Receipt), E>
     where
         P: WorthProgram,
         A: WorthAnswer<Supplier = worth_query_decl::lowering::JobAnswered>,

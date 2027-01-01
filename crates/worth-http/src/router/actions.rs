@@ -11,9 +11,7 @@ use worth_query_decl::{
     lowering::{Action as Declared, Approves, Declares, Derivation, Latest, Reviewed, WorthAction},
     EntityId, WorthProgram,
 };
-use worth_query_host::{
-    action_intent, FreshAuthProof, GrantTarget, InstalledAction, IntentDigest, Run, Session,
-};
+use worth_query_host::{FreshAuthProof, GrantTarget, InstalledAction, IntentDigest, Plan, Session};
 
 /// Selected by worth_program! from the action's own declaration.
 #[doc(hidden)]
@@ -24,7 +22,7 @@ impl ActionRoute<false, false> {
     where
         P: WorthProgram + Declares<Declared, A>,
         A: InstalledAction<P, Basis = Latest>,
-        A::Output: WireOutput,
+        A::Made: WireOutput,
         Error: From<A::Refusal>,
     {
         router.action::<A>(path)
@@ -36,7 +34,7 @@ impl ActionRoute<true, false> {
     where
         P: WorthProgram + Declares<Declared, A>,
         A: InstalledAction<P, Basis = Reviewed>,
-        A::Output: WireOutput,
+        A::Made: WireOutput,
         Error: From<A::Refusal>,
     {
         router.mount::<A>(
@@ -47,10 +45,12 @@ impl ActionRoute<true, false> {
                 }
                 let input = codec::decode_action::<A>(&action.input)?;
                 let subject = input.subject(session.principal()).into();
-                let proof = router.proof(session, &action, &input)?;
+
                 let head = session.review_position()?;
-                let run = Run::reviewed_query(&head, input);
-                router.execute(session, action, shape, subject, run, proof.as_ref())
+                let run = session
+                    .plan_reviewed_query(&head, input)
+                    .map_err(worth_query_host::Error::from)?;
+                router.execute(session, action, shape, subject, run)
             }),
         )
     }
@@ -60,8 +60,8 @@ impl ActionRoute<false, true> {
     pub fn mount<P, A>(router: &mut WorthHttpRouter<P>, path: &'static str) -> Result<(), Error>
     where
         P: WorthProgram + Declares<Declared, A>,
-        A: InstalledAction<P> + Approves,
-        A::Output: WireOutput,
+        A: InstalledAction<P, Basis = Latest> + Approves,
+        A::Made: WireOutput,
         Error: From<A::Refusal>,
     {
         router.mount::<A>(
@@ -73,7 +73,9 @@ impl ActionRoute<false, true> {
                 } else {
                     action.input.get("payload").ok_or(Error::Invalid)?
                 };
-                let plan = session.review_action(codec::decode_action::<A>(payload)?)?;
+                let plan = session
+                    .plan(codec::decode_action::<A>(payload)?)
+                    .map_err(worth_query_host::Error::from)?;
                 let digest = plan.digest().to_string();
                 if verb == "plan" {
                     return Ok(json!({"digest":digest,"review":payload}));
@@ -82,7 +84,7 @@ impl ActionRoute<false, true> {
                     return Err(Error::Precondition);
                 }
                 if verb == "approve" {
-                    let vote = session.branches().approve(plan.proposal())?;
+                    let vote = session.branches().approve(plan.proposal()?)?;
                     let outcome = match vote.outcome() {
                         worth_query_host::ApprovalOutcome::Recorded => "Recorded",
                         worth_query_host::ApprovalOutcome::Counted => "Counted",
@@ -94,14 +96,7 @@ impl ActionRoute<false, true> {
                     return Ok(json!({"digest":digest,"outcome":outcome}));
                 }
                 let subject = plan.subject().id();
-                let proof = router.authenticate::<A>(
-                    session,
-                    &action,
-                    subject,
-                    plan.proposal().intent(),
-                )?;
-                let run = Run::approved(&plan);
-                router.execute(session, action, shape, subject, run, proof.as_ref())
+                router.execute(session, action, shape, subject, plan)
             }),
         )
     }
@@ -126,7 +121,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     ) -> Result<(), Error>
     where
         P: Declares<Declared, A>,
-        A::Output: WireOutput,
+        A::Made: WireOutput,
         Error: From<A::Refusal>,
     {
         if A::ACTION.approval_rule().is_some() {
@@ -137,14 +132,13 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             Box::new(|router, session, action, shape| {
                 let input = codec::decode_action::<A>(&action.input)?;
                 let subject = input.subject(session.principal()).into();
-                let proof = router.proof(session, &action, &input)?;
+
                 router.execute(
                     session,
                     action,
                     shape,
                     subject,
-                    Run::fresh(input),
-                    proof.as_ref(),
+                    session.plan(input).map_err(worth_query_host::Error::from)?,
                 )
             }),
         )
@@ -156,25 +150,11 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         write: Box<Write<P>>,
     ) -> Result<(), Error>
     where
-        A::Output: WireOutput,
+        A::Made: WireOutput,
     {
-        let shape = ActionShape::of::<A, A::Output>()?;
+        let shape = ActionShape::of::<A, A::Made>()?;
         let action = MountedAction { shape, write };
         self.insert(path, RouteEntry::Json(Methods::post(action)))
-    }
-
-    fn proof<A: InstalledAction<P>>(
-        &self,
-        session: &Session<P>,
-        action: &Action,
-        input: &A,
-    ) -> Result<Option<FreshAuthProof>, Error> {
-        if A::ACTION.fresh_auth_policy().is_none() {
-            return Ok(None);
-        }
-        let actor = session.principal();
-        let intent = action_intent(actor, codec::decode_action::<A>(&action.input)?)?;
-        self.authenticate::<A>(session, action, input.subject(actor).into(), intent)
     }
 
     fn authenticate<A: WorthAction>(
@@ -199,38 +179,33 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             .ok_or_else(|| Error::StepUp(Box::new(challenge)))
     }
 
-    fn execute<'a, A: InstalledAction<P>>(
+    fn execute<A: InstalledAction<P>>(
         &self,
-        session: &'a Session<P>,
+        session: &Session<P>,
         action: Action,
         shape: &ActionShape,
         subject: EntityId,
-        mut run: Run<'a, A>,
-        proof: Option<&'a FreshAuthProof>,
+        mut run: Plan<A>,
     ) -> Result<Value, Error>
     where
         P: Declares<Declared, A>,
-        A::Output: WireOutput,
+        A::Made: WireOutput,
         Error: From<A::Refusal>,
     {
+        let proof = self.authenticate::<A>(session, &action, subject, run.intent())?;
         if let Some(key) = action.key::<A>(session.principal(), subject)? {
-            run = run.with_request_key(key);
-        }
-        if let Some(proof) = proof {
-            run = run.with_proof(proof);
+            run = run.keyed(key);
         }
         // Only a comparison of this audience's disclosed page can produce
         // 412. An action's own failed expectation may depend on a hidden row.
-        let mut mismatch = false;
+        let mismatch = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let run = if let Some(expected) = action.expected {
             let read = Representation::parse(&expected)?;
             let (_, query) = self.query_at(&read.path).map_err(|_| Error::Precondition)?;
             let Ok(codec::Projection::Page(page)) = &query.projection else {
                 return Err(Error::Precondition);
             };
-            if !A::ACTION.written().iter().any(|w| w.row() == page.entity)
-                && !A::ACTION.read_rows().contains(&page.entity)
-            {
+            if !A::ACTION.written().iter().any(|w| w.row() == page.entity) {
                 return Err(Error::Precondition);
             }
             let required = (shape.reviewed && subject != session.principal()).then_some(subject);
@@ -239,37 +214,34 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                 read,
                 expected,
                 required,
-                &mut mismatch,
+                mismatch.clone(),
             )?)
         } else {
             run
         };
         let mut encoded = None;
-        let acted = session
-            .act_checked::<A, Error>(run, |output| {
+        session
+            .execute_checked::<A, Error>(&run, proof.as_ref(), |output| {
                 encoded = Some(shape.encode(output)?);
                 Ok(())
             })
             .map_err(|err| {
                 if let Error::Host(h) = &err {
                     if h.step_up_subject().is_some()
-                        && let Some(proof) = proof
+                        && let Some(proof) = proof.as_ref()
                     {
                         return Error::StepUp(Box::new(StepUpChallenge::new(
                             proof.intent(),
                             [GrantTarget::Entity(subject)],
                         )));
                     }
-                    if mismatch {
+                    if mismatch.load(std::sync::atomic::Ordering::Relaxed) {
                         return Error::Precondition;
                     }
                 }
                 err
             })?;
-        Ok(match super::acted_error(acted)? {
-            Some(_) => json!({"outcome":"Executed","result":encoded.ok_or(Error::Encoding)?}),
-            None => json!({"outcome":"Replayed","committed":true,"route":action.path}),
-        })
+        Ok(json!({"outcome":"Executed","result":encoded.ok_or(Error::Encoding)?}))
     }
 
     pub(crate) fn write(&self, session: &Session<P>, mut action: Action) -> Result<Value, Error> {
@@ -297,14 +269,14 @@ impl Action {
         &self,
         caller: EntityId,
         subject: EntityId,
-    ) -> Result<Option<worth_query_host::RunKey>, Error> {
+    ) -> Result<Option<worth_query_host::IdempotencyKey>, Error> {
         let Some(key) = &self.key else {
             return Ok(None);
         };
         if key.trim().is_empty() || key.len() > 256 {
             return Err(Error::Invalid);
         }
-        let request = Derivation::new(Domain::HttpRequest)
+        let _request = Derivation::new(Domain::HttpRequest)
             .framed(self.path.as_bytes())
             .framed(A::ACTION.name().as_bytes())
             .fixed(&subject.to_le_bytes())
@@ -315,8 +287,6 @@ impl Action {
             .fixed(&caller.to_le_bytes())
             .framed(key.as_bytes())
             .finish();
-        Ok(Some(
-            worth_query_host::RunKey::unbounded(raw).with_request(request),
-        ))
+        Ok(Some(worth_query_host::IdempotencyKey::unbounded(raw)))
     }
 }

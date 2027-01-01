@@ -2,8 +2,6 @@
 //! ordering each other. A wide perimeter coalesces without its interior.
 use super::*;
 
-use worth_query_ops::OpsCommittedExt;
-
 #[derive(WorthEntity)]
 #[worth(name="layout.tile",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Tile {
@@ -125,7 +123,9 @@ fn settle(codes: &[i64], gate: Option<Arc<Gate>>) -> Result<(Waves, Vec<u64>), E
             marker: false,
         });
     }
-    let (_, receipt) = s.act(Run::fresh(Edit::ops(ops)))?.executed()?;
+    let (_, receipt) = s
+        .observe_publication(|session| session.act(Edit::ops(ops)))
+        .map(|(made, receipt)| (made, receipt.unwrap()))?;
     let calls = calls.lock().unwrap().clone();
     let report = receipt.derived();
     let waves = (
@@ -157,36 +157,34 @@ fn an_edit_on_one_floor_never_reruns_the_other_after_reopen() -> Result<(), Erro
     let home = layout(&disk, calls.clone(), None);
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops(vec![
-            TimetableOp::InsertTrack {
-                scope: None,
-                calendar: 1,
-                support: 1,
-            },
-            TimetableOp::InsertBookingOnLastTrack {
-                position: 1,
-                start: 1,
-                end: 1,
-                area: area(0.),
-                marker: false,
-            },
-            TimetableOp::InsertBookingOnLastTrack {
-                position: 2,
-                start: 2,
-                end: 1,
-                area: area(0.),
-                marker: false,
-            },
-            TimetableOp::InsertBookingOnLastTrack {
-                position: 3,
-                start: 1,
-                end: 1,
-                area: area(0.),
-                marker: false,
-            },
-        ])))?
-        .executed()?;
+    let seeded = s.act(Edit::ops(vec![
+        TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 1,
+            support: 1,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 1,
+            start: 1,
+            end: 1,
+            area: area(0.),
+            marker: false,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 2,
+            start: 2,
+            end: 1,
+            area: area(0.),
+            marker: false,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 3,
+            start: 1,
+            end: 1,
+            area: area(0.),
+            marker: false,
+        },
+    ]))?;
     let first = seeded.bookings[0];
     worth_query_ops::OpsHome::new(&home).checkpoint()?;
     drop(s);
@@ -195,11 +193,13 @@ fn an_edit_on_one_floor_never_reruns_the_other_after_reopen() -> Result<(), Erro
     let home = layout(&disk, calls.clone(), None);
     let s = home.session(who)?;
     let (_, edit) = s
-        .act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
-            booking: first,
-            end: 5,
-        })))?
-        .executed()?;
+        .observe_publication(|session| {
+            session.act(Edit::one(TimetableOp::SetBookingEnd {
+                booking: first,
+                end: 5,
+            }))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))?;
     // Rank 3 shares floor 1 and the room; rank 2 on floor 2 stays clean.
     assert_eq!(*calls.lock().unwrap(), [1, 3]);
     assert_eq!(edit.derived().dag_waves, 2);
@@ -213,36 +213,34 @@ fn a_wide_perimeter_coalesces_and_never_wakes_for_its_interior() -> Result<(), E
     let home = layout(&disk, calls.clone(), None);
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops(vec![
-            TimetableOp::InsertTrack {
-                scope: None,
-                calendar: 1,
-                support: 1,
-            },
-            TimetableOp::InsertBookingOnLastTrack {
-                position: 1,
-                start: 5,
-                end: 1,
-                area: area(0.),
-                marker: false,
-            },
-            TimetableOp::InsertBookingOnLastTrack {
-                position: 2,
-                start: 6,
-                end: 1,
-                area: area(0.),
-                marker: false,
-            },
-            TimetableOp::InsertBookingOnLastTrack {
-                position: 3,
-                start: 4,
-                end: 1,
-                area: area(0.),
-                marker: false,
-            },
-        ])))?
-        .executed()?;
+    let seeded = s.act(Edit::ops(vec![
+        TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 1,
+            support: 1,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 1,
+            start: 5,
+            end: 1,
+            area: area(0.),
+            marker: false,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 2,
+            start: 6,
+            end: 1,
+            area: area(0.),
+            marker: false,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 3,
+            start: 4,
+            end: 1,
+            area: area(0.),
+            marker: false,
+        },
+    ]))?;
     let (centre, rim, perimeter) = (seeded.bookings[0], seeded.bookings[1], seeded.bookings[2]);
     // The perimeter reads the rim slot but not the centre.
     assert_eq!(s.pin()?.output::<Place>(perimeter)?, Some(2));
@@ -255,21 +253,19 @@ fn a_wide_perimeter_coalesces_and_never_wakes_for_its_interior() -> Result<(), E
     let stats = worth_query_ops::OpsHome::new(&home).diagnostics();
     let executions = || stats.settlement_stats::<Place>(Some(perimeter.id()));
     let before = executions()?;
-    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
+    s.act(Edit::one(TimetableOp::SetBookingEnd {
         booking: centre,
         end: 9,
-    })))?
-    .executed()?;
+    }))?;
     assert_eq!(*calls.lock().unwrap(), [1]);
     assert_eq!(
         executions()?.since(before).unwrap().settlement.executions,
         0
     );
-    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
+    s.act(Edit::one(TimetableOp::SetBookingEnd {
         booking: rim,
         end: 9,
-    })))?
-    .executed()?;
+    }))?;
     assert_eq!(*calls.lock().unwrap(), [1, 2, 3]);
     assert_eq!(
         executions()?.since(before).unwrap().settlement.executions,

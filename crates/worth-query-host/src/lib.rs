@@ -11,7 +11,7 @@
 //! use worth_query_decl::{
 //!     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, entity,
 //! };
-//! use worth_query_host::{read, Acted, Answer, Draft, Error, Reads, Run, Session};
+//! use worth_query_host::{read, Answer, Draft, Error, Reads, Session};
 //! #[entity(name = "notes.note")]
 //! pub struct Note {
 //!     pub title: BoundedString<64>,
@@ -35,8 +35,7 @@
 //! }
 //! fn create_and_read(session: &Session<Notes>) -> Result<EntityRef<Note>, Error> {
 //!     let title = BoundedString::new("hello")?;
-//!     let acted: Acted<EntityRef<Note>> = session.act(Run::fresh(WriteNote { title }))?;
-//!     let (id, _receipt) = acted.executed()?;
+//! let id = session.act(WriteNote { title })?;
 //!     let _title = session.read(NoteTitle { note: id })?;
 //!     Ok(id)
 //! }
@@ -57,7 +56,7 @@ pub use disclose::DisclosedEntity;
 
 pub use history::{Bookmark, BookmarkOp, HistoryLine, HistoryStep};
 pub use home::{ApprovalProposal, ApprovalReadiness, GovernanceTx, Home, Precondition, Role};
-pub use live::watch::{Live, WatchRefusal, Watch, WatchFrame};
+pub use live::watch::{Live, Watch, WatchFrame, WatchRefusal};
 pub use live::{
     Accepted, Aggregate, CommitWatch, DisplayChange, DisplayFrame, FieldPatch, Foldable, Frame,
     GroupDelta, Live as LivePage, LiveDelivery, LiveDisplay as DisplayFrames, LiveGroup,
@@ -67,8 +66,8 @@ pub use query::{Cursor, QueryPage, Ranked};
 pub use read::{
     Answer, ChangeKind, ChildrenOf, CursorAt, CursorEntity, Disclose, DisplayQuestion, EdgeChange,
     Explained, Followed, JobEnd, JobStanding, JobTicket, OrderedChildren, Read, ReadHead,
-    ReadSource, ReadStop, Reads, Refused, ReviewedHead, RowChange, Shown, Standing, StandingAnswer,
-    Walk, WorldRead,
+    ReadRefusal, ReadSource, ReadStop, Reads, ReviewedHead, RowChange, Shown, Standing,
+    StandingAnswer, Walk, WorldRead,
 };
 pub use session::{
     reveal_intent, Approval, BlobUpload, Conflict, ConflictReview, ConflictSeal, HistoryOperation,
@@ -81,9 +80,9 @@ pub use worth_query_decl::__macro::{
 };
 pub use worth_query_decl::read;
 pub use write::{
-    Acted, ActionPlan, Asked, Batch, Committed, Draft, EditStage, EditView, InstalledAction,
-    InstalledTransition, Proposal, ProposedWorld, QueryCondition, RowCursor, Run, RunKey, ScheduledAction, Tx,
-    World,
+    Asked, Batch, Draft, EditStage, EditView, EphemeralAction, IdempotencyKey, InstalledAction,
+    InstalledTransition, Plan, Proposal, ProposedWorld, QueryCondition, Refused, RowCursor,
+    ScheduledAction, Tx, World,
 };
 
 // Curated opaque error & runtime vocabulary (ZERO raw internal engine errors,
@@ -116,3 +115,7 @@ pub use worth_relational::{
 pub use worth_signal::{Tick, TickSpan};
 pub use worth_store::BlobReader;
 pub use worth_value::{KeyProvider, KeyVersion, KmsScope, RawBytes, RevealedSecret, Value};
+
+pub use worth_query_decl::Made;
+/// The usual signature of an installed action.
+pub type Done<M = ()> = Result<M, Error>;

@@ -71,6 +71,11 @@ impl ReviewedHead {
     pub(crate) fn reader(&self) -> Reader {
         self.reader
     }
+
+    /// Includes the audience and movement generation even on a speculative line.
+    pub(crate) fn read_digest(&self) -> [u8; 32] {
+        reader_binding(self.reader, &self.position.bind_request([0; 32]))
+    }
 }
 
 /// A snapshot and its own conditional head, sampled together.

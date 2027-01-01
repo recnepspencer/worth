@@ -11,7 +11,7 @@ use worth_jobs::{
     VerifiedPluginManifest, WorthWebhookIngress,
 };
 use worth_query_decl::{Ability, BoundedVec, EntityId, Label, Rights};
-use worth_query_host::{Grant, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{Grant, GrantTarget, Home, Session, MAIN};
 use worth_query_open::{FreshAuthIssuer, HomeBuilder, HomeConfig, Media};
 use worth_query_ops::{OpsHome, OpsSessionExt};
 use worth_sso::{
@@ -187,15 +187,16 @@ impl PurchaseDesk {
                 unit_price_cents: new.unit_price_cents,
             });
         }
-        let acted = buyer.act(Run::fresh(DraftOrder {
-            number: order.number,
-            supplier: Label::new(&order.supplier)?,
-            budget_cents: order.budget_cents,
-            internal_note: Label::new(&order.internal_note)?,
-            lines: BoundedVec::new(lines)?,
-        }))?;
-        acted.executed()?;
-        Ok(())
+        let plan = buyer
+            .plan(DraftOrder {
+                number: order.number,
+                supplier: Label::new(&order.supplier)?,
+                budget_cents: order.budget_cents,
+                internal_note: Label::new(&order.internal_note)?,
+                lines: BoundedVec::new(lines)?,
+            })
+            .map_err(worth_query_host::Error::from)?;
+        buyer.execute_checked(&plan, None, |_| Ok(()))
     }
 
     /// `buyer` submits order `number`: in one commit its status moves to
@@ -209,12 +210,14 @@ impl PurchaseDesk {
     ) -> Result<JobId, Error> {
         let order = PurchaseOrder::at(number)?;
         let authority = SubmitAuthority::from_job_authority(authority)?;
-        let acted = buyer.act(Run::fresh(SubmitOrder {
-            order,
-            number,
-            authority,
-        }))?;
-        Ok(acted.executed()?.0)
+        let plan = buyer
+            .plan(SubmitOrder {
+                order,
+                number,
+                authority,
+            })
+            .map_err(worth_query_host::Error::from)?;
+        buyer.execute_checked(&plan, None, |_| Ok(()))
     }
 
     /// `buyer` renegotiates line `line` of order `number` to `price`
@@ -227,8 +230,9 @@ impl PurchaseDesk {
         price: i64,
     ) -> Result<(), Error> {
         let line = PoLine::at((number, line))?;
-        let acted = buyer.act(Run::fresh(PoLine::edit(line).unit_price_cents(price)))?;
-        acted.executed()?;
+        buyer
+            .act(PoLine::edit(line).unit_price_cents(price))
+            .map_err(worth_query_host::Error::from)?;
         Ok(())
     }
 }

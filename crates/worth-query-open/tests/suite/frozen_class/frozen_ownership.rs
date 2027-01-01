@@ -47,15 +47,13 @@ fn released_item_beside_drafts() {
     let s = home.session(who).unwrap();
     let a = create(&s).unwrap();
     let b = create(&s).unwrap();
-    let rating = act(
-        &s,
-        RelateRating {
+    let rating = s
+        .act_ephemeral(RelateRating {
             item: a.item,
             analysis: a.analysis,
             score: 1,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     state(&s, a.item, ItemState::Released);
     drop(s);
     home.close().unwrap();

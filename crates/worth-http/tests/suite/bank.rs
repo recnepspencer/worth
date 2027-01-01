@@ -9,10 +9,10 @@ use worth_query_decl::lowering::{BranchGateDecl, BranchPolicyDecl, WorthBranchPo
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BoundedVec, BranchAuthorization, EntityId, EntityRef,
     Landing, PurposeId, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp, Violation,
-    WorthAction, WorthBranch, WorthEntity, WorthKey, 
+    WorthAction, WorthBranch, WorthEntity, WorthKey,
 };
 use worth_query_host::{
-    Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, Pace, Run, Session, MAIN,
+    Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, Pace, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
@@ -63,26 +63,64 @@ impl BankContext {
     }
 }
 
-#[derive(Serialize, worth_query_decl::WorthOutput)]
-pub struct FlagReceipt {
-    #[worth(wire = "applied")]
-    pub changed: bool,
+#[derive(
+    Serialize,
+    worth_query_decl::WorthOutput,
+    Clone,
+    Eq,
+    PartialEq,
+    PartialOrd,
+    Ord,
+    worth_query_decl::WorthKey,
+)]
+#[worth(name="bank.flagrevision", version=1, life=owner)]
+pub struct FlagRevision {
     pub revision: u32,
 }
 
-#[derive(Serialize, worth_query_decl::WorthOutput)]
-pub struct WideReceipt {
+#[derive(
+    Serialize,
+    worth_query_decl::WorthOutput,
+    Clone,
+    Eq,
+    PartialEq,
+    PartialOrd,
+    Ord,
+    worth_query_decl::WorthKey,
+)]
+#[worth(name="bank.transferkey", version=1, life=owner)]
+pub struct TransferKey {
     pub signed: i64,
     pub unsigned: u64,
 }
 
-#[derive(Serialize, worth_query_decl::WorthOutput)]
-pub struct ChangeReceipt {
+#[derive(
+    Serialize,
+    worth_query_decl::WorthOutput,
+    Clone,
+    Eq,
+    PartialEq,
+    PartialOrd,
+    Ord,
+    worth_query_decl::WorthKey,
+)]
+#[worth(name="bank.classkey", version=1, life=owner)]
+pub struct ClassKey {
     pub enabled: bool,
 }
 
-#[derive(Serialize, worth_query_decl::WorthOutput)]
-pub struct SequenceReceipt {
+#[derive(
+    Serialize,
+    worth_query_decl::WorthOutput,
+    Clone,
+    Eq,
+    PartialEq,
+    PartialOrd,
+    Ord,
+    worth_query_decl::WorthKey,
+)]
+#[worth(name="bank.sequencekey", version=1, life=owner)]
+pub struct SequenceKey {
     pub next: u64,
 }
 
@@ -99,7 +137,7 @@ pub fn deposit(
     d: &mut Draft<'_, Bank, Deposit>,
     ctx: &BankContext,
     amount: i64,
-) -> Result<i64, HostError> {
+) -> Result<(), HostError> {
     if let Some(before) = ctx.before.get() {
         before();
     }
@@ -109,11 +147,11 @@ pub fn deposit(
         .ok_or_else(|| HostError::not_found_entity(account.id()))?
         + amount;
     d.set(account, Account::BALANCE, balance)?;
-    Ok(balance)
+    Ok(())
 }
 
 #[worth_query_host::action(name = "bank.refuse", writes(Account))]
-pub fn refuse(_d: &mut Draft<'_, Bank, Refuse>, amount: i64) -> Result<i64, HostError> {
+pub fn refuse(_d: &mut Draft<'_, Bank, Refuse>, amount: i64) -> Result<(), HostError> {
     let _ = amount;
     Err(HostError::invariant_violation("hidden", "hidden"))
 }
@@ -122,12 +160,12 @@ pub fn refuse(_d: &mut Draft<'_, Bank, Refuse>, amount: i64) -> Result<i64, Host
 pub fn deposit_customer(
     d: &mut Draft<'_, Bank, DepositCustomer>,
     amount: i64,
-) -> Result<i64, HostError> {
+) -> Result<(), HostError> {
     let key = CustomerKey(
         BoundedString::new("visible").map_err(|_| HostError::unsupported("key", "invalid"))?,
     );
     d.insert_keyed(&key, Customer { number: amount })?;
-    Ok(amount)
+    Ok(())
 }
 
 #[worth_query_host::action(
@@ -141,13 +179,10 @@ pub fn set_flag(
     ctx: &BankContext,
     enabled: bool,
     revision: u32,
-) -> Result<FlagReceipt, HostError> {
+) -> Result<FlagRevision, HostError> {
     let account = ctx.account()?;
     d.set(account, Account::CLASS, Some(enabled))?;
-    Ok(FlagReceipt {
-        changed: enabled,
-        revision,
-    })
+    Ok(FlagRevision { revision })
 }
 
 #[worth_query_host::action(
@@ -161,10 +196,10 @@ pub fn wide_action(
     ctx: &BankContext,
     signed: i64,
     unsigned: u64,
-) -> Result<WideReceipt, HostError> {
+) -> Result<TransferKey, HostError> {
     let account = ctx.account()?;
     d.set(account, Account::NOTE, signed)?;
-    Ok(WideReceipt { signed, unsigned })
+    Ok(TransferKey { signed, unsigned })
 }
 
 #[worth_query_host::action(
@@ -177,11 +212,11 @@ pub fn change_action(
     d: &mut Draft<'_, Bank, ChangeAction>,
     ctx: &BankContext,
     enabled: bool,
-) -> Result<ChangeReceipt, HostError> {
+) -> Result<ClassKey, HostError> {
     let account = ctx.account()?;
     d.set(account, Account::CLASS, enabled.then_some(true))?;
     d.set(account, Account::BALANCE, i64::MAX - 1)?;
-    Ok(ChangeReceipt { enabled })
+    Ok(ClassKey { enabled })
 }
 
 #[worth_query_host::action(name = "bank.advance_sequence", writes(Account))]
@@ -189,9 +224,9 @@ pub fn advance_sequence(
     _d: &mut Draft<'_, Bank, AdvanceSequence>,
     enabled: bool,
     revision: u32,
-) -> Result<SequenceReceipt, HostError> {
+) -> Result<SequenceKey, HostError> {
     let _ = (enabled, revision);
-    Ok(SequenceReceipt { next: u64::MAX })
+    Ok(SequenceKey { next: u64::MAX })
 }
 
 #[worth_query_host::action(name = "bank.create_account", writes(Customer, Account))]
@@ -266,7 +301,7 @@ pub fn bulk_accounts(
     for balance in start..end {
         d.insert(Account {
             owner,
-            region: 4,
+            region: 5,
             balance,
             note: 9,
             tax: 42,
@@ -515,24 +550,18 @@ pub fn world(
 }
 
 pub fn create(session: &Session<Bank>, scope: ScopeKey, balance: i64) -> Test<EntityRef<Account>> {
-    Ok(session
-        .act(Run::fresh(CreateAccount {
-            hidden: scope == HIDDEN,
-            balance,
-        }))?
-        .executed()?
-        .0)
+    Ok(session.act(CreateAccount {
+        hidden: scope == HIDDEN,
+        balance,
+    })?)
 }
 
 impl World {
     pub fn balance(&self, n: i64) -> Test {
-        self.home
-            .session(self.teller)?
-            .act(Run::fresh(SetBalance {
-                account: self.account,
-                balance: n,
-            }))?
-            .executed()?;
+        self.home.session(self.teller)?.act(SetBalance {
+            account: self.account,
+            balance: n,
+        })?;
         Ok(())
     }
 }

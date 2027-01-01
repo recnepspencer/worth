@@ -16,7 +16,7 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights,
     WorthBinaryValue, WorthEffect, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Grant, GrantTarget, Home, Run, MAIN};
+use worth_query_host::{Draft, Grant, GrantTarget, Home, MAIN};
 use worth_query_open::{HomeConfig, RamMedia};
 
 use world::{Plugin, Shopfront};
@@ -86,8 +86,8 @@ impl AdmissionPluginBench for Bench {
                 GrantTarget::Branch(MAIN),
             ))
         })?;
-        let shipped = home.session(clerk)?.act(Run::fresh(Ship { number }));
-        shipped.and_then(Acted::executed).map(|_| ())
+        let shipped = home.session(clerk)?.act(Ship { number });
+        shipped.map(|_| ()).map_err(worth_query_host::Error::from)
     }
 
     fn world(&self, secret: u64) -> Result<Shopfront, Unchecked> {

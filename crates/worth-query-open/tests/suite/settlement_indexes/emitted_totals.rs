@@ -81,18 +81,17 @@ fn emitted_totals_follow_replacements_and_hide_other_classes() -> Result<(), Err
             for i in 2..=n {
                 ops.push(booking_on_op(0, i, 1, 5, i as f64));
             }
-            let (out, _) = s.act(Run::fresh(Edit::ops(ops)))?.executed()?;
+            let out = s.act(Edit::ops(ops))?;
             let (track, first) = (out.tracks[0], out.bookings[0]);
             let total =
                 s.pin()?.reduction::<Totals>(
                     &worth_query_decl::lowering::GroupRef::<Starts>::new(track, (1,)),
                 )?;
             assert_eq!(pair(total), (n, 4 + 5 * i128::from(n - 1)));
-            s.act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
+            s.act(Edit::one(TimetableOp::SetBookingEnd {
                 booking: first,
                 end: 9,
-            })))?
-            .executed()?;
+            }))?;
             let total =
                 s.pin()?.reduction::<Totals>(
                     &worth_query_decl::lowering::GroupRef::<Starts>::new(track, (1,)),
@@ -110,10 +109,7 @@ fn emitted_totals_follow_replacements_and_hide_other_classes() -> Result<(), Err
             let hidden = home.session(outsider)?.pin()?.reduction::<Totals>(
                 &worth_query_decl::lowering::GroupRef::<Starts>::new(track, (1,)),
             );
-            s.act(Run::fresh(Edit::one(TimetableOp::DeleteBooking {
-                booking: first,
-            })))?
-            .executed()?;
+            s.act(Edit::one(TimetableOp::DeleteBooking { booking: first }))?;
             let remaining = s.pin()?.reduction::<Totals>(
                 &worth_query_decl::lowering::GroupRef::<Starts>::new(track, (1,)),
             )?;
@@ -162,8 +158,8 @@ fn count_only_earlier_probe_does_not_cycle_with_its_downstream_writer() {
             .0;
     let who = principal(&home, "planner", EDITOR);
     let s = home.session(who).unwrap();
-    let (out, _) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let out = s
+        .act(Edit::ops(vec![
             TimetableOp::InsertTrack {
                 scope: None,
                 calendar: 1,
@@ -171,8 +167,7 @@ fn count_only_earlier_probe_does_not_cycle_with_its_downstream_writer() {
             },
             booking_on_op(0, 1, 1, 10, 0.1),
             booking_on_op(0, 2, 1, 10, 0.1),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (first, second) = (out.bookings[0], out.bookings[1]);
     let pin = s.pin().unwrap();

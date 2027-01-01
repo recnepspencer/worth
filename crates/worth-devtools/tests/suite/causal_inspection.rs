@@ -2,7 +2,7 @@
 
 use worth_devtools::DevToolsDock;
 use worth_query_decl::{lowering::FieldId, EntityId, EntityRef, PurposeId};
-use worth_query_host::{Acted, Error, GrantTarget, Pace, Run, Session, MAIN};
+use worth_query_host::{Error, GrantTarget, Pace, Session, MAIN};
 use worth_query_ops::{CausalBudget, OpsLiveExt, OpsLiveGroupExt, OpsSessionExt, ReadHeadOpsExt};
 
 use super::fixture::{contractor, PUBLIC};
@@ -26,9 +26,8 @@ fn label(field: FieldId) -> String {
 }
 
 fn add_sensitive_dependent(writer: &Session<Trace>, id: EntityRef<Row>) -> EntityRef<Detail> {
-    let (detail, _) = writer
-        .act(Run::fresh(InsertDetail { parent: id }))
-        .and_then(Acted::executed)
+    let detail = writer
+        .act(InsertDetail { parent: id })
         .expect("adds a sensitive dependent");
     let all = writer.pin().expect("owner graph");
     let visible = all.impact(id, Row::X, FULL).expect("full impact");

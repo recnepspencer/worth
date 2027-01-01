@@ -26,9 +26,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use worth_query_decl::lowering::{Declares, FieldType, ProgramScope, PageSpec};
+use worth_query_decl::lowering::{Declares, FieldType, PageSpec, ProgramScope};
 use worth_query_decl::WorthProgram;
-use worth_query_host::{Acted, LivePage, LiveGroup, Pace, QueryCondition, Session};
+use worth_query_host::{LiveGroup, LivePage, Pace, QueryCondition, Session};
 
 type Read<P> = dyn Fn(&Session<P>, PageRequest) -> Result<(Value, String), Error> + Send + Sync;
 type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Value, Arc<Alarm>) -> Result<Source, Error>
@@ -42,8 +42,8 @@ type Condition<P> = for<'a> fn(
     Representation,
     String,
     Option<worth_query_decl::EntityId>,
-    &'a mut bool,
-) -> Result<QueryCondition<'a>, Error>;
+    Arc<std::sync::atomic::AtomicBool>,
+) -> Result<QueryCondition, Error>;
 type Issue = dyn Fn(
         worth_query_decl::EntityId,
         &crate::StepUpChallenge,
@@ -77,10 +77,14 @@ impl<P: WorthProgram> Query<P> {
         let read = move |session: &Session<P>, request: PageRequest| {
             let query = codec::decode::<Q>(&request.params.0)?;
             let pinned = session.pin()?;
-            let page = pinned.page(query, request.cursor.as_ref(),request.limit)?;
+            let page = pinned.page(query, request.cursor.as_ref(), request.limit)?;
             let rows = codec::page::<Q>(page.rows())?;
             let next_cursor = page.next().map(|cursor| BASE.encode(cursor.as_bytes()));
-            let validator = Representation::new(path, request).etag(session, &rows, page.next())?;
+            let validator = Representation::new(path, request).etag(
+                session.representation_signer(),
+                &rows,
+                page.next(),
+            )?;
             let body = json!({"rows":rows,"next_cursor":next_cursor});
             Ok((body, validator))
         };
@@ -157,11 +161,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         self.paced_query::<Q>(path, Pace::immediate())
     }
 
-    pub fn paced_query<Q: PageSpec>(
-        &mut self,
-        path: &'static str,
-        pace: Pace,
-    ) -> Result<(), Error>
+    pub fn paced_query<Q: PageSpec>(&mut self, path: &'static str, pace: Pace) -> Result<(), Error>
     where
         P: Declares<worth_query_decl::lowering::Query, Q>,
     {
@@ -237,22 +237,9 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                         limit: None,
                     },
                 );
-                Box::new(move |rows, next| read.etag(&session, rows, next))
+                Box::new(move |rows, next| read.etag(session.representation_signer(), rows, next))
             },
             |controller, dirty| (query.subscribe)(controller, &params, dirty),
         )
-    }
-}
-
-/// What a committed action returned, `None` for a replay of an earlier
-/// commit, or the refusal for one that did not commit.
-pub(crate) fn acted_error<T>(outcome: Acted<T>) -> Result<Option<T>, Error> {
-    match outcome {
-        Acted::Executed(result, _) => Ok(Some(result)),
-        Acted::Replayed { .. } => Ok(None),
-        Acted::InFlight => Err(Error::InFlight),
-        Acted::Conflict => Err(Error::Conflict),
-        Acted::Withheld => Err(worth_query_host::Error::release_unavailable().into()),
-        Acted::Indeterminate(_) => Err(Error::Indeterminate),
     }
 }

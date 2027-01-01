@@ -181,8 +181,7 @@ fn twin(server: &Keys, client: &Keys, hidden: bool) -> Test<Vec<Vec<u8>>> {
             .session(w.author)?
             .batch(worth_query_host::batch![
                 bank_program::Account::edit(w.row).tax(12345)
-            ])?
-            .executed()?;
+            ])?;
     }
     link.sync(&r)?;
     link.read(&w, &site, false)?;

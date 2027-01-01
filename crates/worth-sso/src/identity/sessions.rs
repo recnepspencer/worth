@@ -23,7 +23,7 @@ use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use std::time::Duration;
 use worth_query_decl::lowering::Writes;
 use worth_query_decl::{BoundedString, InlineBytes, PurposeId, Timestamp};
-use worth_query_host::{Draft, Run};
+use worth_query_host::Draft;
 use worth_query_ops::OpsDraftAdvancedExt;
 
 /// Who signs in, for what, and for how long.
@@ -156,7 +156,11 @@ pub(crate) enum Rotation {
     Reused,
 }
 
-#[worth_query_host::action(name = "worth.sso.issue_session", writes(Family, RefreshGrant))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "worth.sso.issue_session",
+    writes(Family, RefreshGrant)
+)]
 pub(crate) fn issue_session_action(
     w: &mut Draft<'_, IdentityStore, IssueSessionAction>,
     family_id_bytes: InlineBytes<16>,
@@ -185,6 +189,7 @@ pub(crate) fn issue_session_action(
 }
 
 #[worth_query_host::action(
+    ephemeral,
     name = "worth.sso.rotate_refresh",
     writes(RefreshGrant, Family, Counter, RevocationEntry)
 )]
@@ -216,7 +221,11 @@ pub(crate) fn rotate_refresh_action(
     Ok((Rotation::Rotated(family), now))
 }
 
-#[worth_query_host::action(name = "worth.sso.logout_family", writes(Counter, RevocationEntry))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "worth.sso.logout_family",
+    writes(Counter, RevocationEntry)
+)]
 pub(crate) fn logout_family_action(
     w: &mut Draft<'_, IdentityStore, LogoutFamilyAction>,
     family_id_bytes: InlineBytes<16>,
@@ -230,6 +239,7 @@ pub(crate) fn logout_family_action(
 }
 
 #[worth_query_host::action(
+    ephemeral,
     name = "worth.sso.sign_out_principal",
     writes(Counter, RevocationEntry)
 )]
@@ -247,19 +257,15 @@ impl IdentityHome {
     pub fn issue_session(&self, auth: SubjectAuth<'_>) -> Result<IssuedSession, Error> {
         let terms = Terms::new(&auth)?;
         let (id, refresh) = (draw_family_id()?, RefreshTokenSecret::draw()?);
-        let (family, now) = self
-            .session()?
-            .act(Run::fresh(IssueSessionAction {
-                family_id_bytes: bytes(&id)?,
-                subject: terms.subject,
-                purpose: terms.purpose,
-                audience: terms.audience,
-                ttl: terms.ttl,
-                refresh_ttl: terms.refresh_ttl,
-                refresh_digest: bytes(&refresh.digest().to_bytes())?,
-            }))?
-            .executed()?
-            .0;
+        let (family, now) = self.session()?.act_ephemeral(IssueSessionAction {
+            family_id_bytes: bytes(&id)?,
+            subject: terms.subject,
+            purpose: terms.purpose,
+            audience: terms.audience,
+            ttl: terms.ttl,
+            refresh_ttl: terms.refresh_ttl,
+            refresh_digest: bytes(&refresh.digest().to_bytes())?,
+        })?;
         self.issued(&family, refresh, now)
     }
 
@@ -274,15 +280,11 @@ impl IdentityHome {
     ) -> Result<IssuedSession, Error> {
         let digest = presented.digest().to_bytes();
         let next = RefreshTokenSecret::draw()?;
-        let (rotation, now) = self
-            .session()?
-            .act(Run::fresh(RotateRefreshAction {
-                presented_digest: bytes(&digest)?,
-                next_digest: bytes(&next.digest().to_bytes())?,
-                audience: BoundedString::new(audience).map_err(|_| Error::AudienceRefused)?,
-            }))?
-            .executed()?
-            .0;
+        let (rotation, now) = self.session()?.act_ephemeral(RotateRefreshAction {
+            presented_digest: bytes(&digest)?,
+            next_digest: bytes(&next.digest().to_bytes())?,
+            audience: BoundedString::new(audience).map_err(|_| Error::AudienceRefused)?,
+        })?;
         match rotation {
             Rotation::Rotated(family) => self.issued(&family, next, now),
             Rotation::Reused => Err(Error::TokenReuseDetected),
@@ -293,11 +295,9 @@ impl IdentityHome {
     /// and its open streams close. The subject's other sign-ins stand.
     /// Ending it again changes nothing.
     pub fn logout(&self, family_id: [u8; 16]) -> Result<(), Error> {
-        self.session()?
-            .act(Run::fresh(LogoutFamilyAction {
-                family_id_bytes: bytes(&family_id)?,
-            }))?
-            .executed()?;
+        self.session()?.act_ephemeral(LogoutFamilyAction {
+            family_id_bytes: bytes(&family_id)?,
+        })?;
         Ok(())
     }
 
@@ -308,11 +308,9 @@ impl IdentityHome {
 
     /// Ends every sign-in of the principal `principal_key` names.
     pub(crate) fn sign_out_key(&self, principal_key: &[u8]) -> Result<(), Error> {
-        self.session()?
-            .act(Run::fresh(SignOutPrincipalAction {
-                principal_key: bytes(principal_key)?,
-            }))?
-            .executed()?;
+        self.session()?.act_ephemeral(SignOutPrincipalAction {
+            principal_key: bytes(principal_key)?,
+        })?;
         Ok(())
     }
 

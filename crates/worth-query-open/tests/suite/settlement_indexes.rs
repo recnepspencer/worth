@@ -8,7 +8,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
     WorthBinaryValue, WorthEntity, WorthIndex, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, Home, InstalledAction, Run, Session, MAIN};
+use worth_query_host::{Draft, Error, Home, InstalledAction, Session, MAIN};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -152,10 +152,11 @@ pub enum TimetableOp {
     } = 15,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.timetable_out",version=1,life=owner)]
 pub struct TimetableOut {
-    pub tracks: Vec<EntityRef<Track>>,
-    pub bookings: Vec<EntityRef<Booking>>,
+    pub tracks: worth_query_decl::BoundedVec<EntityRef<Track>, 4096>,
+    pub bookings: worth_query_decl::BoundedVec<EntityRef<Booking>, 4096>,
 }
 
 #[derive(WorthAction)]
@@ -187,14 +188,14 @@ where
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Booking>
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, Edit>,
 {
-    type Output = TimetableOut;
+    type Made = TimetableOut;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         use worth_query_ops::OpsDraftAdvancedExt;
         if let (Some(units), Some(bytes)) = (input.limit_units, input.limit_bytes) {
             d.limit_settlement(
@@ -217,7 +218,7 @@ where
                             .insert(row)?,
                         None => d.insert(row)?,
                     };
-                    out.tracks.push(id);
+                    out.tracks.try_push(id)?;
                 }
                 TimetableOp::InsertBooking {
                     scope,
@@ -242,7 +243,7 @@ where
                             .insert(row)?,
                         None => d.insert(row)?,
                     };
-                    out.bookings.push(id);
+                    out.bookings.try_push(id)?;
                 }
                 TimetableOp::InsertBookingOnTrack {
                     track_idx,
@@ -268,7 +269,7 @@ where
                             .insert(row)?,
                         None => d.insert(row)?,
                     };
-                    out.bookings.push(id);
+                    out.bookings.try_push(id)?;
                 }
                 TimetableOp::SetTrackCalendar { track, calendar } => {
                     d.set(track, Track::CALENDAR, calendar)?
@@ -313,7 +314,7 @@ where
                         area,
                         marker,
                     };
-                    out.bookings.push(d.insert(row)?);
+                    out.bookings.try_push(d.insert(row)?)?;
                 }
             }
         }
@@ -587,10 +588,7 @@ fn journey(workers: usize) -> (Vec<Vec<u64>>, Vec<u8>) {
     for rank in 40..56 {
         ops.push(booking_on_op(0, rank, rank as i64, 100, 0.1));
     }
-    let (out, _) = s
-        .act(Run::fresh(Edit::ops(ops)))
-        .and_then(Acted::executed)
-        .unwrap();
+    let out = s.act(Edit::ops(ops)).unwrap();
     let (track, reader, right, left) = (
         out.tracks[0],
         out.bookings[1],
@@ -607,9 +605,7 @@ fn journey(workers: usize) -> (Vec<Vec<u64>>, Vec<u8>) {
     drop(home);
     let home = open(&disk, workers, calls.clone());
     let s = home.session(who).unwrap();
-    s.act(Run::fresh(DeleteBooking { row: left }))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(DeleteBooking { row: left }).unwrap();
     results.push(answer(&s));
     assert_eq!(results[1], [3, 30, 3]);
     s.history().undo(&s.branch_head().unwrap()).unwrap();
@@ -618,11 +614,10 @@ fn journey(workers: usize) -> (Vec<Vec<u64>>, Vec<u8>) {
     assert_eq!(answer(&s), results[1]);
     let fork = s.branches().create("alternate").unwrap();
     s.branches().switch(fork).unwrap();
-    s.act(Run::fresh(Edit::ops(vec![
+    s.act(Edit::ops(vec![
         TimetableOp::DeleteBooking { booking: right },
         booking_op(track, 1, 9, 10, 0.1),
-    ])))
-    .and_then(Acted::executed)
+    ]))
     .unwrap();
     results.push(answer(&s));
     assert_eq!(results[2], [1, 40, 1, 3]);
@@ -654,14 +649,14 @@ fn later_stage_reads_cannot_be_caught_even_on_an_empty_index() {
         let who = principal(&home, "editor", EDITOR);
         let s = home.session(who).unwrap();
         let before = s.pin().unwrap().commit();
-        let result = s.act(Run::fresh(Edit::ops(vec![
+        let result = s.act(Edit::ops(vec![
             TimetableOp::InsertTrack {
                 scope: None,
                 calendar: 1,
                 support: 1,
             },
             booking_on_op(0, rank, 0, 10, 0.0),
-        ])));
+        ]));
         assert!(
             matches!(
                 &result,

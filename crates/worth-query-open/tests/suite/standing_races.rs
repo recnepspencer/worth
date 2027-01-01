@@ -13,7 +13,7 @@ use worth_query_ops::OpsSessionExt;
 
 use worth_authz::{DelegationFault, Error as Refusal};
 use worth_query_decl::{Ability, EntityId, PurposeId, Rights, ScopeKey, Timestamp};
-use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, Run, Session};
+use worth_query_host::{Error, Grant, GrantTarget, Home, Session};
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 
 use super::fixture::{
@@ -103,16 +103,16 @@ fn guarded(
             race();
         }
     });
-    let acted = c.bot.act(Run::fresh(StandingCheck {
+    let acted = c.bot.act(StandingCheck {
         op: StandingOp::GrantStandsAndPutUnit {
             subject: bot,
             target_scope: LENT_RAW,
             grant_label: text("leaf"),
             purpose: purpose.map(|p| p.get()),
         },
-    }));
+    });
     let runs = c.hooks.step_attempts.load(Ordering::SeqCst) as u32;
-    (acted.and_then(Acted::executed).map(drop), runs)
+    (acted.map(drop).map_err(worth_query_host::Error::from), runs)
 }
 
 /// A leaf grant lapsing `TTL` from now.
@@ -194,14 +194,14 @@ fn previewed(c: &Chain, race: impl Fn() + Send + Sync + 'static) -> Result<(), E
         }
     });
     c.bot.preview(
-        worth_query_host::Run::fresh(StandingCheck {
+        StandingCheck {
             op: StandingOp::GrantStandsAndPutUnit {
                 subject: bot,
                 target_scope: LENT_RAW,
                 grant_label: text("leaf"),
                 purpose: None,
             },
-        }),
+        },
         |(), _| Ok(()),
     )
 }
@@ -249,13 +249,13 @@ fn a_principal_deactivated_mid_attempt_reruns_and_refuses_the_write() {
                 .unwrap();
         }
     });
-    let acted = c.bot.act(Run::fresh(StandingCheck {
+    let acted = c.bot.act(StandingCheck {
         op: StandingOp::TwoPrincipalsAndPutUnit {
             first: c.bob,
             second: c.ada,
         },
-    }));
-    let refused = refusal(acted.and_then(Acted::executed));
+    });
+    let refused = refusal(acted.map_err(worth_query_host::Error::from));
     assert_eq!(refused, Refusal::PrincipalInactive { principal: c.bob });
     assert_eq!(c.hooks.step_attempts.load(Ordering::SeqCst), 1);
     assert!(!landed(&c.bot));

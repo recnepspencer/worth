@@ -13,7 +13,7 @@ use worth_query_decl::{
     lowering::Emits, lowering::IndexDecl, lowering::IndexKind, worth_program, BranchAuthorization,
     EntityRef, RebacPolicy, WorthEntity, WorthIndex, WorthProducer,
 };
-use worth_query_host::{Acted, Error, Home, Run};
+use worth_query_host::{Error, Home};
 use worth_query_open::{ProducerReads, RamDisk, RamMedia, Unproduced};
 use worth_relational::ProducerDefect;
 
@@ -245,7 +245,7 @@ fn open(twin: Twin) -> Home<Desk> {
 fn file(home: &Home<Desk>) -> Result<Option<i64>, Error> {
     let who = principal(home, "clerk", EDITOR);
     let session = home.session(who)?;
-    let (drawer, _) = session.act(Run::fresh(Edit {})).and_then(Acted::executed)?;
+    let drawer = session.act(Edit {})?;
     session.pin()?.output::<Heaviest>(drawer)
 }
 

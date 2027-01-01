@@ -40,6 +40,7 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
             inner: self.inner.part(),
             resources: self.resources.clone(),
             gesture: Some(owner),
+            publication: None,
             program: std::marker::PhantomData,
         };
         session.settle(

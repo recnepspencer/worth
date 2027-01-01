@@ -54,21 +54,19 @@ fn world() -> World {
         guarantor: out.customers[0],
         north,
         south,
-        guarantee: out.guarantees[0],
+        guarantee: out.guarantees[0].edge(),
     }
 }
 
 type Edge = (EntityRef<Customer>, EntityRef<Account>, i64);
 
 fn edge(world: &World) -> Option<Edge> {
-    act_teller(
-        &world.teller,
-        [BankOp::ReadGuarantees {
-            id: world.guarantee.id(),
-        }],
-    )
-    .unwrap()
-    .edge_read
+    world
+        .teller
+        .act_ephemeral(super::program::InspectGuarantee {
+            id: world.guarantee.id().to_le_bytes(),
+        })
+        .unwrap()
 }
 
 fn guarantees(world: &World, from: EntityRef<Customer>) -> bool {
@@ -522,10 +520,13 @@ fn a_delete_after_a_relate_in_one_action_takes_the_new_edges_row() {
         ],
     )
     .unwrap();
-    let (customer, id) = (out.customers[0], out.guarantees[0]);
-    let read = act_teller(&world.teller, [BankOp::ReadGuarantees { id: id.id() }])
-        .unwrap()
-        .edge_read;
+    let (customer, id) = (out.customers[0], out.guarantees[0].edge());
+    let read = world
+        .teller
+        .act_ephemeral(super::program::InspectGuarantee {
+            id: id.id().to_le_bytes(),
+        })
+        .unwrap();
     assert!(read.is_none(), "the edge's row left with its end");
     assert!(!guarantees_to(&world, customer, account));
 }

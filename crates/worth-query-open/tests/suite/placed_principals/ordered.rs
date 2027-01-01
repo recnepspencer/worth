@@ -3,7 +3,7 @@
 use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, ScopeKey, WorthEntity, WorthIndex,
 };
-use worth_query_host::{Acted, GrantTarget, Run};
+use worth_query_host::GrantTarget;
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsDraftAdvancedExt;
 
@@ -93,13 +93,12 @@ fn round_trip(destination: ScopeKey, replace: bool) -> Vec<usize> {
         .govern(|tx| tx.set_principal(b"member", true))
         .unwrap()
         .0;
-    let (member, _) = editor
-        .act(Run::fresh(Place {
+    let member = editor
+        .act(Place {
             op: PlaceOp::Place {
                 who_bytes: id.to_le_bytes(),
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let member = member.unwrap();
     let observe = || {
@@ -114,7 +113,7 @@ fn round_trip(destination: ScopeKey, replace: bool) -> Vec<usize> {
     let mut counts = vec![observe()];
     for scope in [destination, SCOPE] {
         editor
-            .act(Run::fresh(Place {
+            .act(Place {
                 op: if replace {
                     PlaceOp::Replace {
                         member,
@@ -126,8 +125,7 @@ fn round_trip(destination: ScopeKey, replace: bool) -> Vec<usize> {
                         scope: scope.get(),
                     }
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         counts.push(observe());
     }

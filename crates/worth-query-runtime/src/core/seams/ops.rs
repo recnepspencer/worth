@@ -10,18 +10,10 @@ use worth_query_decl::lowering::{
     Record, ReleasedFold, Whole, WorthEntity, WorthFold, WorthIndex, WorthRecord, WorthSettledRow,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
-use worth_relational::{BranchHead, DerivedReport, ExpectedSharingToken, Sharing};
+use worth_relational::{BranchHead, ExpectedSharingToken, Sharing};
 
 use super::drivers::{ChangesDriver, LiveFoldDriver, LiveSettledDriver};
 use crate::{Error, LiveId, LiveStats, QueryPlan, TagChange};
-
-/// Internal seam implemented by `worth_query_host::Committed`.
-// v2-guard: law-trait
-pub trait RuntimeCommitted {
-    fn runtime_lsn(&self) -> u64;
-    fn runtime_attempts(&self) -> u8;
-    fn runtime_derived(&self) -> DerivedReport;
-}
 
 /// Internal seam implemented by `worth_query_host::QueryPage<E>`.
 // v2-guard: law-trait

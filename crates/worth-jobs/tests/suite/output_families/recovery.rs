@@ -189,14 +189,15 @@ fn speculative_job_ask_never_reaches_a_worker() -> Test {
     let ana = s.session(s.w.people.ana)?;
     let quote = world::quoted(&ana, Quote::of(1))?;
     let gesture = ana.begin_gesture()?;
-    let result = gesture.act(Run::fresh(world::RequestJob {
+    let plan = gesture.plan(world::RequestJob {
         quote,
         kind: world::DeskJobKind::Render,
         authority: world::DeskAuthority::from_authority(s.w.workload())?,
         timeout_secs: LEASE.as_secs(),
         timeout_nanos: 0,
         max_attempts: 3,
-    }));
+    })?;
+    let result = gesture.execute_checked(&plan, None, |_| Ok::<(), Error>(()));
     assert!(matches!(result, Err(Error::Home(ref e)) if e.code() == "HOST_SPECULATIVE_EFFECT"));
     let (mut worker, rx) = s.worker::<world::Render>()?;
     worker.drain_due()?;

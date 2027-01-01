@@ -71,7 +71,7 @@ fn ladder(rungs: usize) -> (Vec<EntityRef<Node>>, ReadHead<Graph>) {
             rungs: rungs as u32,
         },
     );
-    (n, editor.pin().unwrap())
+    (n.to_vec(), editor.pin().unwrap())
 }
 
 #[test]

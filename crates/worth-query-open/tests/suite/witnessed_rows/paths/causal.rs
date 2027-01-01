@@ -45,16 +45,13 @@ fn an_answer_over_a_three_level_path_names_every_step_that_led_to_it() {
     let outsider = principal(&home, "outsider", EDITOR);
     let session = home.session(who).unwrap();
     let seeded = session
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![AssemblyOp::SeedCausalThreeLevel {
                 scope_raw: HIDDEN.get(),
             }])
             .unwrap(),
-        }))
-        .unwrap()
-        .executed()
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let summary = seeded.containers[0];
     let root = seeded.roots[0];
     let steps: Vec<_> = seeded.steps.into_iter().map(|s| s.id()).collect();

@@ -5,7 +5,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ExactSum, RebacPolicy, WorthEntity,
     WorthReduction,
 };
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Run, Whole};
+use worth_query_host::{Draft, Error, GrantTarget, Whole};
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -84,20 +84,15 @@ fn hidden_contributors_withhold_the_total_in_both_worlds() {
         );
         let writer = home.session(who).unwrap();
         let reader = home.session(principal(&home, "supplier", VIEWER)).unwrap();
-        let order = writer
-            .act(Run::fresh(Seed { number: 7 }))
-            .and_then(Acted::executed)
-            .unwrap()
-            .0;
+        let order = writer.act(Seed { number: 7 }).unwrap();
         let quote = || reader.pin().unwrap().once::<Quoted>(order).unwrap();
         let add = |cents, remote| {
             writer
-                .act(Run::fresh(Bill {
+                .act(Bill {
                     order,
                     cents,
                     remote,
-                }))
-                .and_then(Acted::executed)
+                })
                 .unwrap();
         };
         assert_eq!(quote(), Some(0));

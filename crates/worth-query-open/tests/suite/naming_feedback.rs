@@ -8,7 +8,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
     WorthEntity, WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, InstalledAction, Run};
+use worth_query_host::{Draft, Error, InstalledAction};
 use worth_query_open::{NamePlan, RamDisk, RamMedia};
 #[derive(WorthEntity)]
 #[worth(name = "seesaw.board")]
@@ -90,14 +90,14 @@ pub struct Tilt {
 }
 
 impl<P: ProgramScope + Declares<Entity, Board>> InstalledAction<P> for Tilt {
-    type Output = Option<EntityRef<Board>>;
+    type Made = Option<EntityRef<Board>>;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Self::Output, Error> {
+    ) -> Result<Self::Made, Error> {
         match input.op {
             TiltOp::Insert { tilted } => Ok(Some(d.insert(Board { tilted })?)),
             TiltOp::SetTilted { board, tilted } => {
@@ -174,24 +174,22 @@ fn a_writer_held_for_its_names_still_reads_the_scalar_it_waits_on() {
             .0;
     let who = principal(&home, "player", OWNER);
     let s = home.session(who).unwrap();
-    let (board, _) = s
-        .act(Run::fresh(Tilt {
+    let board = s
+        .act(Tilt {
             op: TiltOp::Insert { tilted: false },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let board = board.unwrap();
     let pin = s.pin().unwrap();
     let peg = pin.query(Lefts).unwrap().rows()[0].id().unwrap();
     let name = pin.name_of(peg.id()).unwrap().unwrap();
     assert_eq!(pin.row(peg).unwrap().height, 2);
-    s.act(Run::fresh(Tilt {
+    s.act(Tilt {
         op: TiltOp::SetTilted {
             board,
             tilted: true,
         },
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     let raised = s.pin().unwrap();
     assert_eq!(raised.row(peg).unwrap().height, 3);

@@ -9,7 +9,7 @@ use worth_query_decl::lowering::{
     WorthObservedChannel, WorthRecord, WorthSettledRow,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
-use worth_query_host::{Acted, DisclosedEntity, Error, Pace, ReviewedHead, Session, Shown};
+use worth_query_host::{DisclosedEntity, Error, Pace, ReviewedHead, Session, Shown};
 use worth_query_runtime::{
     session_history_page, CommitLogPage, CommitRecord, LiveId, PlatformRecordGrant, ReplicaRow,
     RuntimeSession, RuntimeSessionOps, RuntimeSessionSupply,
@@ -126,7 +126,7 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
         &self,
         grant: &PlatformRecordGrant<P>,
         mut supply: U,
-    ) -> Result<Acted<U::Output>, U::Refusal>
+    ) -> Result<(U::Output, worth_home::Receipt), U::Refusal>
     where
         P: WorthProgram,
     {

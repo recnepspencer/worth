@@ -11,7 +11,7 @@ use worth_devtools::{
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Grant, GrantTarget, Home, Run, MAIN};
+use worth_query_host::{Draft, Grant, GrantTarget, Home, MAIN};
 use worth_query_open::{HomeConfig, RamMedia};
 
 #[derive(WorthEntity)]
@@ -62,8 +62,8 @@ pub(super) fn ship(home: &Home<Post>, number: u64, parcels: u64) -> HostResult<(
     let id = worth_query_host::grant_named(b"clerk@main");
     home.govern(|tx| tx.grant(&Grant::allow(id, clerk, rights, main)))?;
     let session = home.session(clerk)?;
-    let shipped = session.act(Run::fresh(Ship { number, parcels }));
-    shipped.and_then(Acted::executed).map(|_| ())
+    let shipped = session.act(Ship { number, parcels });
+    shipped.map(|_| ()).map_err(worth_query_host::Error::from)
 }
 
 fn check(provider: &impl ProviderBench, run: u64) -> Result<ProviderReport, Error> {

@@ -13,7 +13,7 @@ use std::time::Duration;
 use worth_query_ops::BreakGlassReason;
 
 use worth_query_decl::{Ability, Rights, ScopeKey, Timestamp};
-use worth_query_host::{Acted, GrantTarget, LivePage, Pace, ReadHead, Run, MAIN};
+use worth_query_host::{GrantTarget, LivePage, Pace, ReadHead, MAIN};
 use worth_query_open::{Clock, RamDisk, RamMedia};
 use worth_query_ops::BreakGlassRequest;
 use worth_value::MonotonicInstant;
@@ -79,22 +79,20 @@ fn an_elevation_moves_every_handle_and_lapses_for_good_with_no_commit() {
         GrantTarget::Branch(MAIN),
     );
     editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("public"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
-    let (sealed, _) = editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let sealed = editor
+        .act(crate::suite::fixture::InsertPart {
             scope: Some((SEALED).get()),
             name: crate::suite::fixture::text("incident"),
             x: 2,
             y: 2,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 
     let session = home.session(responder).unwrap();
@@ -205,13 +203,12 @@ fn an_elevation_on_one_branch_never_follows_its_holder_onto_another() {
     let editor = home.session(editor).unwrap();
     for scope in [SCOPE, SEALED] {
         editor
-            .act(Run::fresh(crate::suite::fixture::InsertPart {
+            .act(crate::suite::fixture::InsertPart {
                 scope: Some((scope).get()),
                 name: crate::suite::fixture::text("part"),
                 x: 1,
                 y: 1,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
     }
     let feature = editor.branches().create("feature").unwrap();

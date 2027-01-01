@@ -75,20 +75,16 @@ fn sample(
         GrantTarget::Scope(private),
     );
     let s = home.session(owner)?;
-    let (price, _) = s
-        .act(Run::fresh(InsertPrice { scope: None, fee }))?
-        .executed()?;
-    let (out, _) = s
-        .act(Run::fresh(Edit::one(TimetableOp::InsertTrack {
-            scope: None,
-            calendar: 0,
-            support: 1,
-        })))?
-        .executed()?;
+    let price = s.act(InsertPrice { scope: None, fee })?;
+    let out = s.act(Edit::one(TimetableOp::InsertTrack {
+        scope: None,
+        calendar: 0,
+        support: 1,
+    }))?;
     let prior = out.tracks[0];
     let hidden = if extra {
         Some(
-            s.act(Run::fresh(Edit::ops(vec![
+            s.act(Edit::ops(vec![
                 TimetableOp::InsertTrack {
                     scope: Some(private.get()),
                     calendar: 2,
@@ -103,9 +99,7 @@ fn sample(
                     area: area(0.1),
                     marker: true,
                 },
-            ])))?
-            .executed()?
-            .0
+            ]))?
             .bookings[0],
         )
     } else {
@@ -119,16 +113,14 @@ fn sample(
     }
     let s = home.session(owner)?;
     assert_eq!(s.pin()?.view(price)?.fee, Disclosed::Present(fee));
-    let (out, _) = s
-        .act(Run::fresh(Edit::ops(vec![
-            TimetableOp::InsertTrack {
-                scope: None,
-                calendar: 1,
-                support: 1,
-            },
-            marker_on_op(0, 1, 0.1),
-        ])))?
-        .executed()?;
+    let out = s.act(Edit::ops(vec![
+        TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 1,
+            support: 1,
+        },
+        marker_on_op(0, 1, 0.1),
+    ]))?;
     let (track, booking) = (out.tracks[0], out.bookings[0]);
     assert_ne!(track, prior);
     let pin = home.session(viewer)?.pin()?;

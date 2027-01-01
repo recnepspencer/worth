@@ -10,7 +10,7 @@ use crate::suite::fixture::{principal, OWNER};
 use std::sync::OnceLock;
 use worth_query_decl::lowering::{Action, NoRefusal, Producer, Relation};
 use worth_query_decl::{WorthIndex, WorthProgram};
-use worth_query_host::{Acted, Run};
+
 use worth_query_open::{HomeBuilder, ProducerStop};
 
 #[derive(worth_query_decl::WorthRelation)]
@@ -73,10 +73,11 @@ pub enum AnnotateOp {
     } = 10,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.annotate_out",version=1,life=owner)]
 pub struct AnnotateOut {
-    pub frames: Vec<EntityRef<Frame>>,
-    pub members: Vec<EntityRef<Member>>,
+    pub frames: worth_query_decl::BoundedVec<EntityRef<Frame>, 4096>,
+    pub members: worth_query_decl::BoundedVec<EntityRef<Member>, 4096>,
 }
 
 #[derive(worth_query_decl::WorthAction)]
@@ -103,25 +104,25 @@ where
         + Declares<Relation, Anchor>
         + Declares<Action, Annotate>,
 {
-    type Output = AnnotateOut;
+    type Made = AnnotateOut;
     type Refusal = worth_query_host::Error;
 
     fn apply(
         d: &mut worth_query_host::Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = AnnotateOut::default();
         for op in input.ops.as_slice().iter().cloned() {
             match op {
                 AnnotateOp::InsertFrame { revision } => {
-                    out.frames.push(d.insert(Frame { revision })?);
+                    out.frames.try_push(d.insert(Frame { revision })?)?;
                 }
                 AnnotateOp::SeedFrameMembers { plans } => {
                     let frame = d.insert(Frame { revision: 0 })?;
-                    out.frames.push(frame);
+                    out.frames.try_push(frame)?;
                     for (position, plan) in plans {
-                        out.members.push(d.insert(Member {
+                        out.members.try_push(d.insert(Member {
                             frame,
                             position,
                             plan,
@@ -129,7 +130,7 @@ where
                             host: None,
                             after: None,
                             bias: 0,
-                        })?);
+                        })?)?;
                     }
                 }
                 AnnotateOp::SetFrameRevision { frame, revision } => {
@@ -160,14 +161,14 @@ pub struct Fasten {
 }
 
 impl worth_query_host::InstalledAction<Authored> for Fasten {
-    type Output = ();
+    type Made = ();
     type Refusal = worth_query_host::Error;
 
     fn apply(
         d: &mut worth_query_host::Draft<'_, Authored, Self>,
         input: Self,
         _resources: &<Authored as worth_query_decl::lowering::ProgramScope>::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         d.set(input.first, Member::PLAN, text("t:2"))?;
         if let Some(near) = input.near {
             d.set(near, Member::PLAN, text("a:1|"))?;
@@ -191,14 +192,14 @@ pub struct Sign {
 }
 
 impl worth_query_host::InstalledAction<Authored> for Sign {
-    type Output = ();
+    type Made = ();
     type Refusal = worth_query_host::Error;
 
     fn apply(
         d: &mut worth_query_host::Draft<'_, Authored, Self>,
         input: Self,
         _resources: &<Authored as worth_query_decl::lowering::ProgramScope>::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         d.delete(input.delete)
     }
 }

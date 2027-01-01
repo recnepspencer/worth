@@ -9,17 +9,14 @@
 use crate::suite::one_job::AskOnce;
 use std::sync::Arc;
 
-use worth_query_host::{Acted, Error, QueryPage, Run, Session};
+use worth_query_host::{Error, QueryPage, Session};
 
 use super::shadow_row_types::{station, Forgeries, Over, Record, Sensors, Shadows, Station, Tally};
 
 /// The rows `door` finds for each query, the sensors' own last.
 fn through(door: impl Fn(&Session<Station>, Over) -> Result<usize, Error>) {
     let (_home, editor) = station();
-    editor
-        .act(Run::fresh(Record { query: None }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act_ephemeral(Record { query: None }).unwrap();
     for twin in [Over::Shadow, Over::Forged] {
         let found = door(&editor, twin);
         assert!(
@@ -58,12 +55,7 @@ fn a_pinned_query_over_a_same_named_row_type_refuses() {
 
 #[test]
 fn a_query_in_an_action_over_a_same_named_row_type_refuses_before_reading() {
-    through(|editor, which| {
-        editor
-            .act(Run::fresh(Record { query: Some(which) }))
-            .and_then(Acted::executed)
-            .map(|(found, _)| found)
-    });
+    through(|editor, which| editor.act_ephemeral(Record { query: Some(which) }));
 }
 
 #[test]

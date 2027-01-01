@@ -23,7 +23,7 @@ use aws_lc_rs::{
 };
 use std::time::Duration;
 use worth_query_decl::{BoundedString, InlineBytes, PurposeId, Timestamp};
-use worth_query_host::{Draft, Run};
+use worth_query_host::Draft;
 use worth_query_ops::OpsDraftAdvancedExt;
 
 /// An authorization request, admitted against its client's registration.
@@ -57,7 +57,7 @@ fn pkce_verifies(verifier: &str, challenge: &[u8]) -> bool {
         && verify_slices_are_equal(digest(&SHA256, verifier.as_bytes()).as_ref(), challenge).is_ok()
 }
 
-#[worth_query_host::action(name = "worth.sso.begin_authorization", writes(AuthTx))]
+#[worth_query_host::action(ephemeral, name = "worth.sso.begin_authorization", writes(AuthTx))]
 pub(crate) fn begin_authorization_action(
     w: &mut Draft<'_, IdentityStore, BeginAuthorizationAction>,
     tx_digest: InlineBytes<48>,
@@ -88,6 +88,7 @@ pub(crate) fn begin_authorization_action(
 }
 
 #[worth_query_host::action(
+    ephemeral,
     name = "worth.sso.complete_authorization",
     writes(AuthTx, CodeGrant, OidcCode)
 )]
@@ -142,19 +143,17 @@ impl IdentityHome {
     pub(crate) fn begin_authorization(&self, request: &AuthRequest) -> Result<TxId, Error> {
         let tx = TxId::draw()?;
         let expires_at = after(self.now()?, self.0.lifetimes.transaction.get())?;
-        self.session()?
-            .act(Run::fresh(BeginAuthorizationAction {
-                tx_digest: bytes(&tx.digest())?,
-                client: text(&request.client)?,
-                redirect_uri: text(&request.redirect_uri)?,
-                code_challenge: bytes(&request.code_challenge)?,
-                state: text(&request.state)?,
-                nonce: text(&request.nonce)?,
-                scope: text(&request.scope)?,
-                purpose: request.purpose.map(PurposeId::get),
-                expires_at,
-            }))?
-            .executed()?;
+        self.session()?.act_ephemeral(BeginAuthorizationAction {
+            tx_digest: bytes(&tx.digest())?,
+            client: text(&request.client)?,
+            redirect_uri: text(&request.redirect_uri)?,
+            code_challenge: bytes(&request.code_challenge)?,
+            state: text(&request.state)?,
+            nonce: text(&request.nonce)?,
+            scope: text(&request.scope)?,
+            purpose: request.purpose.map(PurposeId::get),
+            expires_at,
+        })?;
         Ok(tx)
     }
 
@@ -187,19 +186,17 @@ impl IdentityHome {
     ) -> Result<AuthCode, Error> {
         let terms = Terms::keyed(principal_key, purpose, audience, ttls)?;
         let code = AuthCode::draw()?;
-        self.session()?
-            .act(Run::fresh(CompleteAuthorizationAction {
-                tx_digest: bytes(&tx.digest())?,
-                code_digest: bytes(&code.digest())?,
-                subject: terms.subject,
-                purpose: terms.purpose,
-                audience: terms.audience,
-                ttl: terms.ttl,
-                refresh_ttl: terms.refresh_ttl,
-                code_exchange_us: self.0.lifetimes.code_exchange.get(),
-                code_retention_us: self.0.lifetimes.code_retention.get(),
-            }))?
-            .executed()?;
+        self.session()?.act_ephemeral(CompleteAuthorizationAction {
+            tx_digest: bytes(&tx.digest())?,
+            code_digest: bytes(&code.digest())?,
+            subject: terms.subject,
+            purpose: terms.purpose,
+            audience: terms.audience,
+            ttl: terms.ttl,
+            refresh_ttl: terms.refresh_ttl,
+            code_exchange_us: self.0.lifetimes.code_exchange.get(),
+            code_retention_us: self.0.lifetimes.code_retention.get(),
+        })?;
         Ok(code)
     }
 

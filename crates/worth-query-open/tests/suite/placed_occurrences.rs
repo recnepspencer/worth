@@ -18,7 +18,7 @@ use worth_query_decl::{
     Scope, ScopeKey, ScopeRows, SpatialBox, Violation, WorthBranch, WorthEntity, WorthIndex,
     WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{Draft, Error, GrantTarget, Home, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{config, grant, EDITED_ELSEWHERE, OWNER, SCOPE};
@@ -262,7 +262,7 @@ pub fn seed_fan_out(
     w: &mut Draft<'_, Fleet, SeedFanOut>,
     assembly: EntityRef<Assembly>,
     parts_count: u64,
-) -> Result<Vec<EntityRef<Definition>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Definition>, 65536>, Error> {
     let mut parts = Vec::new();
     for number in 1..parts_count {
         let part = w.in_scope(LIBRARY).insert(Definition {
@@ -273,7 +273,7 @@ pub fn seed_fan_out(
         parts.push(part);
     }
     insert_occurrence(w, assembly, parts_count, parts[parts.len() - 1])?;
-    Ok(parts)
+    Ok(worth_query_decl::BoundedVec::new(parts)?)
 }
 
 #[worth_query_host::action(
@@ -558,16 +558,13 @@ fn engineer(home: &Home<Fleet>) -> Session<Fleet> {
     member(home, "engineer", &[SCOPE, LIBRARY])
 }
 
-fn act<A>(session: &Session<Fleet>, input: A) -> Result<A::Output, Error>
+fn act<A>(session: &Session<Fleet>, input: A) -> Result<A::Made, Error>
 where
     Fleet: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: worth_query_host::InstalledAction<Fleet, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    session
-        .act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(answer, _)| answer)
+    session.act(input).map_err(worth_query_host::Error::from)
 }
 
 fn assembly(session: &Session<Fleet>) -> EntityRef<Assembly> {

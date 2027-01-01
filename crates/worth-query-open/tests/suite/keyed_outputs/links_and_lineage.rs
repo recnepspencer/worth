@@ -170,11 +170,12 @@ pub enum ShipOp {
     } = 14,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.ship_out",version=1,life=owner)]
 pub struct ShipOut {
-    pub accounts: Vec<EntityRef<Account>>,
-    pub orders: Vec<EntityRef<Order>>,
-    pub manifests: Vec<EntityRef<Manifest>>,
+    pub accounts: worth_query_decl::BoundedVec<EntityRef<Account>, 4096>,
+    pub orders: worth_query_decl::BoundedVec<EntityRef<Order>, 4096>,
+    pub manifests: worth_query_decl::BoundedVec<EntityRef<Manifest>, 4096>,
 }
 
 #[derive(worth_query_decl::WorthAction)]
@@ -195,14 +196,14 @@ impl Ship {
 }
 
 impl worth_query_host::InstalledAction<Shipping> for Ship {
-    type Output = ShipOut;
+    type Made = ShipOut;
     type Refusal = worth_query_host::Error;
 
     fn apply(
         d: &mut worth_query_host::Draft<'_, Shipping, Self>,
         input: Self,
         _resources: &<Shipping as worth_query_decl::lowering::ProgramScope>::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = ShipOut::default();
         for op in input.ops.as_slice().iter().cloned() {
             match op {
@@ -217,9 +218,9 @@ impl worth_query_host::InstalledAction<Shipping> for Ship {
                         revision: 0,
                         item: None,
                     })?;
-                    out.accounts.push(owner);
-                    out.orders.push(order);
-                    out.manifests.push(manifest);
+                    out.accounts.try_push(owner)?;
+                    out.orders.try_push(order)?;
+                    out.manifests.try_push(manifest)?;
                 }
                 ShipOp::SeedScopedOrder {
                     scope,
@@ -234,19 +235,19 @@ impl worth_query_host::InstalledAction<Shipping> for Ship {
                         mode,
                         price,
                     })?;
-                    out.accounts.push(account);
-                    out.orders.push(order);
+                    out.accounts.try_push(account)?;
+                    out.orders.try_push(order)?;
                 }
                 ShipOp::InsertOrder {
                     account,
                     mode,
                     price,
                 } => {
-                    out.orders.push(d.insert(Order {
+                    out.orders.try_push(d.insert(Order {
                         account,
                         mode,
                         price,
-                    })?);
+                    })?)?;
                 }
                 ShipOp::SetOrderMode { order, mode } => d.set(order, Order::MODE, mode)?,
                 ShipOp::SetOrderPrice { order, price } => d.set(order, Order::PRICE, price)?,
@@ -438,11 +439,10 @@ fn splits_and_merges_preserve_typed_lineage_and_pinned_links_after_reopen() {
         let old = w.s.pin().unwrap();
         assert_eq!(old.output::<Total>(w.order).unwrap(), Some(50));
         let parent = old.name_of(whole.id()).unwrap().unwrap();
-        w.s.act(Run::fresh(SetOrderPrice {
+        w.s.act(SetOrderPrice {
             row: w.order,
             value: 70,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
         assert_eq!(
             w.s.pin().unwrap().name_of(whole.id()).unwrap(),
@@ -488,9 +488,7 @@ fn splits_and_merges_preserve_typed_lineage_and_pinned_links_after_reopen() {
         ResolvedName::Exact(merged.id())
     );
     let name = s.pin().unwrap().name_of(merged.id()).unwrap().unwrap();
-    s.act(Run::fresh(Ship::one(ShipOp::DeleteOrder { order })))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Ship::one(ShipOp::DeleteOrder { order })).unwrap();
     assert!(matches!(
         s.pin()
             .unwrap()
@@ -515,7 +513,7 @@ fn failed_batches_and_strong_links_roll_back_while_weak_links_detach() {
             before.name_of(id.id()).unwrap()
         );
     }
-    s.act(Run::fresh(Ship {
+    s.act(Ship {
         ops: worth_query_decl::BoundedVec::new(vec![
             ShipOp::AssertPackagePrice {
                 package: id,
@@ -531,17 +529,15 @@ fn failed_batches_and_strong_links_roll_back_while_weak_links_detach() {
             },
         ])
         .unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     let linked = s.pin().unwrap();
     assert!(w.mode(0).is_err());
     assert_eq!(s.pin().unwrap().commit(), linked.commit());
-    s.act(Run::fresh(UnrelateReserved {
+    s.act(UnrelateReserved {
         from: w.manifest,
         to: id,
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     w.mode(0).unwrap();
     assert!(packages(s).is_empty());

@@ -17,8 +17,7 @@ use worth_query_decl::{
     WorthEntity, WorthProgram,
 };
 use worth_query_host::{
-    Acted, BranchId, Demanded, Error, Home, Proposal, ReadHead, Reads, Run, Session, WorldRead,
-    MAIN,
+    BranchId, Demanded, Error, Home, Proposal, ReadHead, Reads, Session, WorldRead, MAIN,
 };
 use worth_query_open::{HomeBuilder, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::{CausalBudget, DerivedCauseTree, ImpactReport};
@@ -69,35 +68,38 @@ where
         + Declares<Entity, Chip>
         + Declares<worth_query_decl::lowering::Action, Self>,
 {
-    type Output = Vec<Id>;
+    type Made = worth_query_decl::BoundedVec<Id, 65536>;
     type Refusal = Error;
 
     fn apply(
         d: &mut worth_query_host::Draft<'_, P, Self>,
         input: Self,
         _: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
-        let mut ids = Vec::new();
-        for op in input.ops.as_slice().iter().cloned() {
-            match op {
-                CutOp::SeedThreeBlanks => {
-                    for side in 1..=3 {
-                        ids.push(d.insert(Blank {
-                            side,
-                            area: 0,
-                            total: 0,
-                        })?);
+    ) -> Result<Self::Made, Self::Refusal> {
+        let rows = {
+            let mut ids = Vec::new();
+            for op in input.ops.as_slice().iter().cloned() {
+                match op {
+                    CutOp::SeedThreeBlanks => {
+                        for side in 1..=3 {
+                            ids.push(d.insert(Blank {
+                                side,
+                                area: 0,
+                                total: 0,
+                            })?);
+                        }
+                    }
+                    CutOp::SetBlankSide { blank, side } => {
+                        d.set(blank, Blank::SIDE, side)?;
+                    }
+                    CutOp::InsertChip { blank } => {
+                        d.insert(Chip { blank })?;
                     }
                 }
-                CutOp::SetBlankSide { blank, side } => {
-                    d.set(blank, Blank::SIDE, side)?;
-                }
-                CutOp::InsertChip { blank } => {
-                    d.insert(Chip { blank })?;
-                }
             }
-        }
-        Ok(ids)
+            ids
+        };
+        Ok(worth_query_decl::BoundedVec::new(rows)?)
     }
 }
 
@@ -357,13 +359,11 @@ fn cut<
     ops: Vec<CutOp>,
 ) -> Vec<Id> {
     session.branches().switch(branch).unwrap();
-    let done = session
-        .act(Run::fresh(Cut {
-            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        }))
-        .and_then(Acted::executed);
+    let done = session.act(Cut {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    });
     session.branches().switch(MAIN).unwrap();
-    done.unwrap().0
+    done.unwrap().into_iter().collect()
 }
 
 /// Blanks of side 1, 2 and 3.

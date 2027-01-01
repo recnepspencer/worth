@@ -1,6 +1,4 @@
-use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity, 
-};
+use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "mount.item")]

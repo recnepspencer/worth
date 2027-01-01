@@ -6,7 +6,7 @@ use worth_query_ops::{OpsSessionBranchesExt, OpsSessionExt};
 
 use worth_query_decl::{Ability, Rights};
 use worth_query_host::{
-    Acted, BranchId, DurabilityPolicy, Error, ForkGrantCeiling, Grant, GrantTarget, Run, RunKey,
+    BranchId, DurabilityPolicy, Error, ForkGrantCeiling, Grant, GrantTarget, IdempotencyKey,
     Session, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
@@ -37,14 +37,13 @@ fn a_preview_reader_cannot_certify_a_gesture_even_after_cancellation() {
     let preview = home.session(principal(&home, "reviewer", VIEWER)).unwrap();
     let gesture = author.begin_gesture().unwrap();
     let branch = gesture.current_branch().unwrap();
-    let (bolt, _) = gesture
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let bolt = gesture
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("bolt"),
             x: 7,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     preview.branches().switch(branch).unwrap();
     let head = preview.branch_head().unwrap();
@@ -100,14 +99,13 @@ fn durable_review_tracks_the_parent_through_adoption_and_fences_the_write() {
         assert!(!editor.is_speculative().unwrap());
         assert!(!editor.branches().is_speculative(branch).unwrap());
         let before = *editor.durable_shown().unwrap().head();
-        let (bolt, _) = gesture
-            .act(Run::fresh(crate::suite::fixture::InsertPart {
+        let bolt = gesture
+            .act(crate::suite::fixture::InsertPart {
                 scope: None,
                 name: crate::suite::fixture::text("bolt"),
                 x: 4,
                 y: 1,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         gesture.adopt(None).unwrap();
         let shown = editor.durable_shown().unwrap();
@@ -116,26 +114,35 @@ fn durable_review_tracks_the_parent_through_adoption_and_fences_the_write() {
         assert_eq!(after, editor.branch_head().unwrap());
         assert_eq!((pin.branch(), pin.commit()), (branch, after.head()));
         assert_eq!(pin.view(bolt).unwrap().x, 4);
-        let stale = editor.act(worth_query_host::Run::reviewed(
-            &before,
-            RunKey::unbounded([1; 32]),
-            ApplyBatch {
-                panic_if_ran: true,
-                ..ApplyBatch::empty()
-            },
-        ));
+        let stale = editor.execute(
+            &editor
+                .plan_reviewed(
+                    &before,
+                    IdempotencyKey::unbounded([1; 32]),
+                    ApplyBatch {
+                        panic_if_ran: true,
+                        ..ApplyBatch::empty()
+                    },
+                )
+                .unwrap(),
+            None,
+        );
         assert!(matches!(stale, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"));
         editor
-            .act(worth_query_host::Run::reviewed(
-                shown.head(),
-                RunKey::unbounded([1; 32]),
-                ApplyBatch {
-                    set_part: Some(bolt),
-                    set_x: Some(9),
-                    ..ApplyBatch::empty()
-                },
-            ))
-            .and_then(Acted::executed)
+            .execute(
+                &editor
+                    .plan_reviewed(
+                        shown.head(),
+                        IdempotencyKey::unbounded([1; 32]),
+                        ApplyBatch {
+                            set_part: Some(bolt),
+                            set_x: Some(9),
+                            ..ApplyBatch::empty()
+                        },
+                    )
+                    .unwrap(),
+                None,
+            )
             .unwrap();
         assert_eq!(pin.view(bolt).unwrap().x, 4);
         assert_eq!(editor.pin().unwrap().view(bolt).unwrap().x, 9);
@@ -209,14 +216,19 @@ fn switching_to_a_gesture_at_the_reviewed_commit_refuses_before_the_write() {
         .switch(gesture.current_branch().unwrap())
         .unwrap();
     assert_eq!(editor.pin().unwrap().commit(), basis.position().head());
-    let refused = editor.act(worth_query_host::Run::reviewed(
-        &basis,
-        RunKey::unbounded([2; 32]),
-        ApplyBatch {
-            panic_if_ran: true,
-            ..ApplyBatch::empty()
-        },
-    ));
+    let refused = editor.execute(
+        &editor
+            .plan_reviewed(
+                &basis,
+                IdempotencyKey::unbounded([2; 32]),
+                ApplyBatch {
+                    panic_if_ran: true,
+                    ..ApplyBatch::empty()
+                },
+            )
+            .unwrap(),
+        None,
+    );
     assert!(matches!(refused, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"));
 }
 
@@ -237,15 +249,20 @@ fn a_matching_branch_number_in_a_speculative_copy_cannot_consume_a_durable_revie
         basis.position().movement_generation(),
         preview.movement_generation()
     );
-    let refused = editor.act(worth_query_host::Run::reviewed(
-        &basis,
-        RunKey::unbounded([2; 32]),
-        ApplyBatch {
-            insert_name: Some(super::fixture::text("approved")),
-            insert_x: Some(1),
-            ..ApplyBatch::empty()
-        },
-    ));
+    let refused = editor.execute(
+        &editor
+            .plan_reviewed(
+                &basis,
+                IdempotencyKey::unbounded([2; 32]),
+                ApplyBatch {
+                    insert_name: Some(super::fixture::text("approved")),
+                    insert_x: Some(1),
+                    ..ApplyBatch::empty()
+                },
+            )
+            .unwrap(),
+        None,
+    );
     assert!(matches!(refused, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"));
     assert_eq!(editor.branch_head().unwrap(), preview);
 }
@@ -307,13 +324,15 @@ fn durable_heads_survive_a_fresh_process() {
             .unwrap();
             let session = home.session(principal(&home, "writer", EDITOR)).unwrap();
             let (_, commit) = session
-                .act(Run::fresh(crate::suite::fixture::InsertPart {
-                    scope: None,
-                    name: crate::suite::fixture::text("bolt"),
-                    x: 0,
-                    y: 1,
-                }))
-                .and_then(Acted::executed)
+                .observe_publication(|session| {
+                    session.act(crate::suite::fixture::InsertPart {
+                        scope: None,
+                        name: crate::suite::fixture::text("bolt"),
+                        x: 0,
+                        y: 1,
+                    })
+                })
+                .map(|(made, receipt)| (made, receipt.unwrap()))
                 .unwrap();
             let before = commit.head().unwrap();
             session.history().undo(&before).unwrap();
@@ -362,14 +381,13 @@ fn adopted_birth(activity: impl FnOnce(&Session<Cad>)) -> (BranchId, [u8; 16]) {
     activity(&other);
     let gesture = writer.begin_gesture().unwrap();
     let branch = gesture.current_branch().unwrap();
-    let (bolt, _) = gesture
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let bolt = gesture
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("bolt"),
             x: 7,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     gesture.adopt(None).unwrap();
     let pin = reader.durable_shown().unwrap();
@@ -408,24 +426,22 @@ fn public_births(activity: impl FnOnce(&Session<Cad>, &Session<Cad>)) -> [[u8; 1
     let other = home.session(principal(&home, "other", EDITOR)).unwrap();
     let reader = home.session(principal(&home, "external", VIEWER)).unwrap();
     activity(&writer, &other);
-    let (direct, _) = writer
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let direct = writer
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("direct"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let gesture = writer.begin_gesture().unwrap();
-    let (adopted, _) = gesture
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let adopted = gesture
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("adopted"),
             x: 2,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     gesture.adopt(None).unwrap();
     let pin = reader.durable_shown().unwrap();
@@ -438,14 +454,13 @@ fn public_births(activity: impl FnOnce(&Session<Cad>, &Session<Cad>)) -> [[u8; 1
 
 fn cancelled_insert(actor: &Session<Cad>) {
     let gesture = actor.begin_gesture().unwrap();
-    let (draft, _) = gesture
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let draft = gesture
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("draft"),
             x: 3,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert!(gesture.pin().unwrap().exists(draft).unwrap());
     gesture.cancel().unwrap();
@@ -455,14 +470,13 @@ fn cancelled_insert(actor: &Session<Cad>) {
 fn work_on_private_fork(actor: &Session<Cad>) {
     let fork = actor.branches().create("private").unwrap();
     actor.branches().switch(fork).unwrap();
-    let (local, _) = actor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let local = actor
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("local"),
             x: 4,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     cancelled_insert(actor);
     actor.branches().switch(MAIN).unwrap();
@@ -529,14 +543,13 @@ fn contending_gesture_writers_keep_distinct_adopted_rows_after_a_crash() {
             _ => panic!("exactly one writer must acquire the parent"),
         };
         let adopt = |gesture: worth_query_host::Session<Cad>, name, x| {
-            let (row, _) = gesture
-                .act(Run::fresh(crate::suite::fixture::InsertPart {
+            let row = gesture
+                .act(crate::suite::fixture::InsertPart {
                     scope: None,
                     name: crate::suite::fixture::text(name),
                     x,
                     y: 1,
-                }))
-                .and_then(Acted::executed)
+                })
                 .unwrap();
             gesture.adopt(None).unwrap();
             row
@@ -565,14 +578,13 @@ fn recreating_a_branch_name_resumes_its_own_sequence_after_a_crash() {
         let session = home.session(owner).unwrap();
         let fork = session.branches().create("private").unwrap();
         session.branches().switch(fork).unwrap();
-        let (old, _) = session
-            .act(Run::fresh(crate::suite::fixture::InsertPart {
+        let old = session
+            .act(crate::suite::fixture::InsertPart {
                 scope: None,
                 name: crate::suite::fixture::text("row"),
                 x: 1,
                 y: 1,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         session.branches().switch(MAIN).unwrap();
         session.branches().delete("private").unwrap();
@@ -584,14 +596,13 @@ fn recreating_a_branch_name_resumes_its_own_sequence_after_a_crash() {
     let session = home.session(owner).unwrap();
     let fork = session.branches().create("private").unwrap();
     session.branches().switch(fork).unwrap();
-    let (new, _) = session
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let new = session
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("row"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_ne!(old, new);
     assert!(!session.pin().unwrap().exists(old).unwrap());

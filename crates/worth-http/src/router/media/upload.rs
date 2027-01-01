@@ -132,8 +132,9 @@ impl Destination {
             field.name(),
             session,
             move |session, staged| {
-                crate::router::acted_error(session.attach_blob::<A, E, F, I>(id, field, staged)?)
-                    .map(drop)
+                session
+                    .attach_blob::<A, E, F, I>(id, field, staged)
+                    .map_err(Error::from)
             },
         )
     }

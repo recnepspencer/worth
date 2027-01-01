@@ -6,7 +6,7 @@ use fund_workbench::*;
 use worth_jobs::ReadPin;
 use worth_query_decl::{Answer, EntityRef, Label};
 use worth_query_host::{Followed, Whole};
-use worth_query_host::{Home, LandingOutcome, ReadHead, ReviewTarget, Run, Standing};
+use worth_query_host::{Home, LandingOutcome, ReadHead, ReviewTarget, Standing};
 use worth_query_ops::{CancellationSource, OpsHome, OpsReadinessExt, ReadHeadOpsExt};
 
 fn consolidate(s: &User, m: &Market, t: EntityRef<Trade>) -> Result {
@@ -40,8 +40,7 @@ fn consolidate(s: &User, m: &Market, t: EntityRef<Trade>) -> Result {
     )?;
     check(true, 2)?;
     let child = lot_name(s, 8)?;
-    s.act(Run::fresh(Hedge::edit(pick).target_lot(child)))?
-        .executed()?;
+    s.act(Hedge::edit(pick).target_lot(child))?;
     check(false, 1)?;
     allocate(
         s,
@@ -158,15 +157,13 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
         [4000, -50_000]
     );
     let period = begin_period(&desk, run, q, Label::new("December")?)?;
-    let (note, _) = desk
-        .act(Run::fresh(PeriodNote::insert(NewPeriodNote {
-            period,
-            text: Label::new("reconciled")?,
-        })))?
-        .executed()?;
+    let note = desk.act(PeriodNote::insert(NewPeriodNote {
+        period,
+        text: Label::new("reconciled")?,
+    }))?;
     let signoff = reviewed(&risk, period, 4000, 17)?;
-    let plan = desk.review_action(CloseAccountingPeriod { period, signoff })?;
-    a.branches().approve(plan.proposal())?;
+    let plan = desk.plan(CloseAccountingPeriod { period, signoff })?;
+    a.branches().approve(plan.proposal()?)?;
     assert_eq!(
         close_period(&desk, &plan)
             .err()
@@ -175,15 +172,15 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
             .code,
         "AUTHZ_QUORUM_UNMET"
     );
-    b.branches().approve(plan.proposal())?;
+    b.branches().approve(plan.proposal()?)?;
     // The scenario prices December's account. January trades settle in a
     // second account in the same fund on the same branch.
     for n in 1..=500 {
         dated_order(&desk, m.buyer, 100 + n, 10, "January fill")?;
     }
     let january = desk.pin()?.reduction::<DeskNav>(m.buyer)?;
-    assert!(matches!(january,Whole::Known(sum) if sum.total()==Some((500,5000))));
-    let readiness = desk.branches().approval_readiness(plan.proposal())?;
+    assert!(matches!(january,worth_query_host::Whole::Known(sum) if sum.total()==Some((500,5000))));
+    let readiness = desk.branches().approval_readiness(plan.proposal()?)?;
     let approvals = readiness.details();
     let [(_, votes)] = approvals.approvals.as_slice() else {
         return Err("no quorum".into());
@@ -192,10 +189,10 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
         votes.met() && votes.discarded.is_empty() && votes.approvers.len() == 2,
         "{votes:?}"
     );
-    close_period(&desk, &plan)?.executed()?;
+    close_period(&desk, &plan)?;
     assert_eq!(desk.pin()?.row(period)?.state, PeriodState::Closed);
     assert!(matches!(
-        desk.act(Run::fresh(PeriodNote::edit(note).text(Label::new("changed")?))),
+        desk.act(PeriodNote::edit(note).text(Label::new("changed")?)),
         Err(ref err) if err.code() == "REL_FROZEN"
     ));
     assert_eq!(desk.pin()?.row(note)?.text.as_str(), "reconciled");

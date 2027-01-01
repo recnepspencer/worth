@@ -89,7 +89,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
-use worth_query_host::{Home, Run};
+use worth_query_host::Home;
 use worth_query_open::{Below, HomeBuilder, HomeConfig, RamDisk, RamMedia, Reached};
 use worth_query_ops::UndecidedReason;
 
@@ -171,12 +171,13 @@ pub enum AssemblyOp {
     SeedSixtyFourChain = 21,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.assembly_out",version=1,life=owner)]
 pub struct AssemblyOut {
-    pub containers: Vec<EntityRef<Container>>,
-    pub roots: Vec<EntityRef<Root>>,
-    pub steps: Vec<EntityRef<Step>>,
-    pub overrides: Vec<EntityRef<Override>>,
+    pub containers: worth_query_decl::BoundedVec<EntityRef<Container>, 4096>,
+    pub roots: worth_query_decl::BoundedVec<EntityRef<Root>, 4096>,
+    pub steps: worth_query_decl::BoundedVec<EntityRef<Step>, 4096>,
+    pub overrides: worth_query_decl::BoundedVec<EntityRef<Override>, 4096>,
 }
 
 #[derive(WorthAction)]
@@ -197,14 +198,14 @@ where
         + Declares<Relation, Inner>
         + Declares<Relation, Supply>,
 {
-    type Output = AssemblyOut;
+    type Made = AssemblyOut;
     type Refusal = worth_query_host::Error;
 
     fn apply(
         d: &mut worth_query_host::Draft<'_, P, Self>,
         input: Self,
         _: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = AssemblyOut::default();
         for op in input.ops.as_slice().iter().cloned() {
             match op {
@@ -220,11 +221,11 @@ where
                         container = d.insert(Container { size: 1 })?;
                         d.relate::<Inner>(step, container)?;
                     }
-                    out.roots.push(root);
+                    out.roots.try_push(root)?;
                 }
                 AssemblyOp::SeedSimpleRoot { size } => {
                     let container = d.insert(Container { size })?;
-                    out.roots.push(d.insert(Root { container })?);
+                    out.roots.try_push(d.insert(Root { container })?)?;
                 }
                 AssemblyOp::SeedLoop { length } => {
                     let start = d.insert(Container { size: 1 })?;
@@ -243,17 +244,17 @@ where
                         };
                         d.relate::<Inner>(step, container)?;
                     }
-                    out.roots.push(root);
+                    out.roots.try_push(root)?;
                 }
                 AssemblyOp::SeedRootWithSteps { size, offsets } => {
                     let container = d.insert(Container { size })?;
-                    out.roots.push(d.insert(Root { container })?);
+                    out.roots.try_push(d.insert(Root { container })?)?;
                     for offset in offsets {
-                        out.steps.push(d.insert(Step {
+                        out.steps.try_push(d.insert(Step {
                             container,
                             offset,
                             cost: 0,
-                        })?);
+                        })?)?;
                     }
                 }
                 AssemblyOp::SetStepOffset { step, offset } => d.set(step, Step::OFFSET, offset)?,
@@ -280,10 +281,10 @@ where
                         })?;
                         container = d.insert(Container { size: 1 })?;
                         d.relate::<Inner>(step, container)?;
-                        out.steps.push(step);
+                        out.steps.try_push(step)?;
                     }
-                    out.containers.push(summary);
-                    out.roots.push(root);
+                    out.containers.try_push(summary)?;
+                    out.roots.try_push(root)?;
                 }
                 AssemblyOp::SeedSharedMember => {
                     let start = d.insert(Container { size: 1 })?;
@@ -300,9 +301,9 @@ where
                         offset: 1,
                         cost: 0,
                     })?;
-                    out.roots.push(root);
-                    out.containers.extend([start, shared]);
-                    out.steps.push(member);
+                    out.roots.try_push(root)?;
+                    out.containers.try_extend([start, shared])?;
+                    out.steps.try_push(member)?;
                 }
                 AssemblyOp::InsertScopedInnerStep {
                     scope_raw,
@@ -318,7 +319,7 @@ where
                                 cost: 0,
                             })?;
                     d.relate::<Inner>(second, target)?;
-                    out.steps.push(second);
+                    out.steps.try_push(second)?;
                 }
                 AssemblyOp::SeedThreeStepChain { outer, middle } => {
                     let container = d.insert(Container { size: 1 })?;
@@ -342,8 +343,8 @@ where
                         offset: 4,
                         cost: 0,
                     })?;
-                    out.roots.push(root);
-                    out.steps.extend([first, second]);
+                    out.roots.try_push(root)?;
+                    out.steps.try_extend([first, second])?;
                 }
                 AssemblyOp::SeedOverrideRoots {
                     private_raw,
@@ -372,20 +373,20 @@ where
                         offset: 8,
                         cost: 0,
                     })?;
-                    out.roots.extend([left, right]);
-                    out.containers.push(replacement);
-                    out.steps.push(first);
+                    out.roots.try_extend([left, right])?;
+                    out.containers.try_push(replacement)?;
+                    out.steps.try_push(first)?;
                 }
                 AssemblyOp::InsertOverride {
                     root,
                     member,
                     substitute,
                 } => {
-                    out.overrides.push(d.insert(Override {
+                    out.overrides.try_push(d.insert(Override {
                         root,
                         member,
                         substitute,
-                    })?);
+                    })?)?;
                 }
                 AssemblyOp::SetOverrideSubstitute { change, substitute } => {
                     d.set(change, Override::SUBSTITUTE, substitute)?;
@@ -406,8 +407,8 @@ where
                         cost: 0,
                     })?;
                     d.relate::<Supply>(first, supplier)?;
-                    out.roots.push(root);
-                    out.steps.push(supplier);
+                    out.roots.try_push(root)?;
+                    out.steps.try_push(supplier)?;
                 }
                 AssemblyOp::SeedLeanCoverage {
                     hit,
@@ -437,42 +438,42 @@ where
                             cost: 0,
                         })?;
                     }
-                    out.roots.push(root);
+                    out.roots.try_push(root)?;
                 }
                 AssemblyOp::SeedVisibleAndHiddenSteps { private_raw } => {
                     let private = ScopeKey::__from_raw_storage(private_raw);
                     let container = d.insert(Container { size: 2 })?;
-                    out.roots.push(d.insert(Root { container })?);
-                    out.steps.push(d.insert(Step {
+                    out.roots.try_push(d.insert(Root { container })?)?;
+                    out.steps.try_push(d.insert(Step {
                         container,
                         offset: 1,
                         cost: 0,
-                    })?);
-                    out.steps.push(d.in_scope(private).insert(Step {
+                    })?)?;
+                    out.steps.try_push(d.in_scope(private).insert(Step {
                         container,
                         offset: 3,
                         cost: 0,
-                    })?);
+                    })?)?;
                 }
                 AssemblyOp::InsertContainer { size } => {
-                    out.containers.push(d.insert(Container { size })?);
+                    out.containers.try_push(d.insert(Container { size })?)?;
                 }
                 AssemblyOp::DeleteStep { step } => d.delete(step)?,
                 AssemblyOp::SeedTwoPartitions => {
                     let a = d.insert(Container { size: 1 })?;
                     let b = d.insert(Container { size: 1 })?;
                     d.insert(Root { container: b })?;
-                    out.roots.push(d.insert(Root { container: a })?);
-                    out.steps.push(d.insert(Step {
+                    out.roots.try_push(d.insert(Root { container: a })?)?;
+                    out.steps.try_push(d.insert(Step {
                         container: a,
                         offset: 1,
                         cost: 0,
-                    })?);
-                    out.steps.push(d.insert(Step {
+                    })?)?;
+                    out.steps.try_push(d.insert(Step {
                         container: b,
                         offset: 2,
                         cost: 0,
-                    })?);
+                    })?)?;
                 }
                 AssemblyOp::SeedSixtyFourChain => {
                     let mut container = d.insert(Container { size: 1 })?;
@@ -499,8 +500,8 @@ where
                         cost: 0,
                     })?;
                     d.relate::<Supply>(local, supplier)?;
-                    out.roots.push(root);
-                    out.steps.extend([supplier, local]);
+                    out.roots.try_push(root)?;
+                    out.steps.try_extend([supplier, local])?;
                 }
             }
         }
@@ -586,16 +587,13 @@ fn gaps_survive_an_empty_probe_and_cold_reopen() {
     let who = principal(&home, "builder", EDITOR);
     let session = home.session(who).unwrap();
     let root = session
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![AssemblyOp::SeedChainOffsets {
                 offsets: vec![2, -1, 3, 4, 5],
             }])
             .unwrap(),
-        }))
+        })
         .unwrap()
-        .executed()
-        .unwrap()
-        .0
         .roots[0];
     assert_eq!(count.load(Ordering::Relaxed), 2);
     let check = |home: &Home<Assembly>| {
@@ -653,14 +651,12 @@ fn adding_a_required_path_to_an_existing_home_preserves_every_file() {
         let who = principal(&home, "editor", EDITOR);
         home.session(who)
             .unwrap()
-            .act(Run::fresh(Edit {
+            .act(Edit {
                 ops: worth_query_decl::BoundedVec::new(vec![AssemblyOp::SeedSimpleRoot {
                     size: 2,
                 }])
                 .unwrap(),
-            }))
-            .unwrap()
-            .executed()
+            })
             .unwrap();
         home.close().unwrap();
         drop(home);
@@ -686,14 +682,11 @@ fn cycle_and_depth_limit_are_local_gaps() {
     let session = home.session(who).unwrap();
     for (length, reason) in [(2, UndecidedReason::Cycle), (65, UndecidedReason::TooDeep)] {
         let root = session
-            .act(Run::fresh(Edit {
+            .act(Edit {
                 ops: worth_query_decl::BoundedVec::new(vec![AssemblyOp::SeedLoop { length }])
                     .unwrap(),
-            }))
+            })
             .unwrap()
-            .executed()
-            .unwrap()
-            .0
             .roots[0];
         let probe = (root, area(1));
         let (hits, gaps) = session
@@ -715,17 +708,14 @@ fn live_empty_window_wakes_when_only_coverage_changes() {
     let who = principal(&home, "editor", EDITOR);
     let session = home.session(who).unwrap();
     let seeded = session
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![AssemblyOp::SeedRootWithSteps {
                 size: 1,
                 offsets: vec![1],
             }])
             .unwrap(),
-        }))
-        .unwrap()
-        .executed()
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let (root, step) = (seeded.roots[0], seeded.steps[0]);
     let probe = (root, area(42));
     let mut live = session
@@ -743,15 +733,13 @@ fn live_empty_window_wakes_when_only_coverage_changes() {
         })
         .unwrap();
     session
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![AssemblyOp::SetStepOffset {
                 step,
                 offset: -1,
             }])
             .unwrap(),
-        }))
-        .unwrap()
-        .executed()
+        })
         .unwrap();
     assert!(wakes.load(Ordering::Relaxed) > 0);
     let Frame::Delta(delta) = live.poll().unwrap() else {

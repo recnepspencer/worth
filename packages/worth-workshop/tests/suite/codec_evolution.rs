@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use worth_query_decl::{BoundedString, EntityId, EntityRef, Timestamp, WorthBinaryValue};
-use worth_query_host::{Acted, ChangeKind, HomeId, Run, MAIN};
+use worth_query_host::{ChangeKind, HomeId, MAIN};
 use worth_query_open::{CursorKey, FsMedia, HomeConfig, ManualClock, Media, RamDisk, RamMedia};
 
 use super::desk_world::Test;
@@ -175,16 +175,14 @@ fn book_before_the_evolution(media: impl Media + 'static) -> Test<EntityId> {
         .open()?
         .0;
     let session = home.session(home.enroll("foreman", earlier::Foreman)?)?;
-    let (bay, _) = session
-        .act(Run::fresh(earlier::Book {
-            label: BoundedString::new("bay 4")?,
-            inspection: earlier::Inspection {
-                passed: true,
-                torque: 85,
-            },
-            invite: RawIcsPayload(INVITE.to_vec()),
-        }))
-        .and_then(Acted::executed)?;
+    let bay = session.act(earlier::Book {
+        label: BoundedString::new("bay 4")?,
+        inspection: earlier::Inspection {
+            passed: true,
+            torque: 85,
+        },
+        invite: RawIcsPayload(INVITE.to_vec()),
+    })?;
     session.branches().create("review")?;
     worth_query_ops::OpsHome::new(&home).checkpoint()?;
     drop(session);
@@ -257,13 +255,11 @@ fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one(
     // it is rewritten in version 3.
     session.branches().switch(review)?;
     let east = BoundedString::new("bay 4 east")?;
-    session
-        .act(Run::fresh(current::Book {
-            bay,
-            label: Some(east),
-            inspection: None,
-        }))
-        .and_then(Acted::executed)?;
+    session.act(current::Book {
+        bay,
+        label: Some(east),
+        inspection: None,
+    })?;
     let reviewed = session.pin()?;
     assert_eq!(reviewed.view(bay)?.inspection, defaulted(true, 85));
     session.branches().switch(MAIN)?;
@@ -271,13 +267,11 @@ fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one(
         inspector: 9,
         ..defaulted(true, 85)
     };
-    session
-        .act(Run::fresh(current::Book {
-            bay,
-            label: None,
-            inspection: Some(signed.clone()),
-        }))
-        .and_then(Acted::executed)?;
+    session.act(current::Book {
+        bay,
+        label: None,
+        inspection: Some(signed.clone()),
+    })?;
     use worth_query_host::ReviewTarget;
     use worth_query_ops::OpsReadExt;
     let main = session.pin()?;

@@ -18,7 +18,7 @@ use aws_lc_rs::{
 };
 use worth_query_decl::lowering::{encode_column, SecretEnvelope, TableId};
 use worth_query_decl::{EntityId, InlineBytes};
-use worth_query_host::{Draft, Run};
+use worth_query_host::Draft;
 use worth_query_ops::OpsDraftAdvancedExt;
 use worth_value::{reveal_secret, seal_secret, SecretBinding, SecretInput};
 use zeroize::Zeroizing;
@@ -52,7 +52,7 @@ fn seed_digest(stored: &TotpSeed) -> Result<InlineBytes<32>, Error> {
     Ok(bytes(digest(&SHA256, &material).as_ref())?)
 }
 
-#[worth_query_host::action(name = "worth.sso.enroll_totp", writes(TotpSeed))]
+#[worth_query_host::action(ephemeral, name = "worth.sso.enroll_totp", writes(TotpSeed))]
 pub(crate) fn enroll_totp_action(
     w: &mut Draft<'_, IdentityStore, EnrollTotpAction>,
     subject: InlineBytes<PRINCIPAL_KEY>,
@@ -68,7 +68,7 @@ pub(crate) fn enroll_totp_action(
     Ok(())
 }
 
-#[worth_query_host::action(name = "worth.sso.record_totp_attempt", writes(Counter))]
+#[worth_query_host::action(ephemeral, name = "worth.sso.record_totp_attempt", writes(Counter))]
 pub(crate) fn record_totp_attempt_action(
     w: &mut Draft<'_, IdentityStore, RecordTotpAttemptAction>,
     principal_key: InlineBytes<PRINCIPAL_KEY>,
@@ -123,13 +123,11 @@ impl IdentityHome {
         let field = std::str::from_utf8(&principal_key).map_err(|_| Error::ClaimsRefused)?;
         let input = SecretInput::new(&*seed)?;
         let sealed = seal_secret(&*self.0.custody.provider, self.totp_binding(field), &input)?;
-        self.session()?
-            .act(Run::fresh(EnrollTotpAction {
-                subject: bytes(&principal_key)?,
-                seed: sealed,
-                algorithm: u8::from(alg == TotpAlg::Sha256),
-            }))?
-            .executed()?;
+        self.session()?.act_ephemeral(EnrollTotpAction {
+            subject: bytes(&principal_key)?,
+            seed: sealed,
+            algorithm: u8::from(alg == TotpAlg::Sha256),
+        })?;
         let secret = Zeroizing::new(base32(&*seed));
         let name = if alg == TotpAlg::Sha1 {
             "SHA1"
@@ -174,14 +172,11 @@ impl IdentityHome {
         let matched_step = [step, step - 1].into_iter().find(|step| {
             verify_slices_are_equal(hotp(&seed, *step).as_bytes(), code.as_bytes()).is_ok()
         });
-        let accepted = session
-            .act(Run::fresh(RecordTotpAttemptAction {
-                principal_key: bytes(&principal_key)?,
-                expected_seed_digest: seed_digest(&stored)?,
-                matched_step,
-            }))?
-            .executed()?
-            .0;
+        let accepted = session.act_ephemeral(RecordTotpAttemptAction {
+            principal_key: bytes(&principal_key)?,
+            expected_seed_digest: seed_digest(&stored)?,
+            matched_step,
+        })?;
         accepted.then_some(()).ok_or(Error::CredentialRefused)
     }
 }

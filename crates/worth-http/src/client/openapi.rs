@@ -198,16 +198,7 @@ fn post(paths: &mut Map<String, Value>, route: &super::Post<'_>, refusal: &Value
                         json!({"name":"Worth-Proof","in":"header","schema":{"type":"string"}}),
                     );
                 }
-                let executed = object(json!({"outcome":{"const":"Executed"},"result":output}));
-                let actual = if path.contains('{') {
-                    json!({"type":"string"})
-                } else {
-                    json!({"const":path})
-                };
-                let replayed = object(
-                    json!({"outcome":{"const":"Replayed"},"committed":{"const":true},"route":actual}),
-                );
-                json!({"oneOf":[executed,replayed]})
+                object(json!({"outcome":{"const":"Executed"},"result":output}))
             }
         };
         let mut responses = Map::from_iter([

@@ -231,7 +231,7 @@ pub fn add_many_issues(
     number: u64,
     count: u64,
     bound: bool,
-) -> Result<Vec<EntityRef<Issue>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Issue>, 65536>, Error> {
     let mut issues = Vec::new();
     for _ in 0..count {
         issues.push(d.insert(Issue {
@@ -241,7 +241,7 @@ pub fn add_many_issues(
             bound,
         })?);
     }
-    Ok(issues)
+    Ok(worth_query_decl::BoundedVec::new(issues)?)
 }
 
 #[worth_query_host::action(

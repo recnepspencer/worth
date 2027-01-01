@@ -10,7 +10,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Scope, ScopeRows,
     Violation, WorthEntity, WorthNameRole, WorthNamingScheme,
 };
-use worth_query_host::{Acted, Draft, Error, NameSelection, ResolvedName, Run, Session, MAIN};
+use worth_query_host::{Draft, Error, NameSelection, ResolvedName, Session, MAIN};
 use worth_query_open::FsMedia;
 
 use super::fixture::{config, directory, principal, refused_by, PlanPart, EDITOR};
@@ -79,7 +79,7 @@ impl WorthInvariant for OrderedCaps {
     }
 }
 
-#[worth_query_host::action(name = "stock.create_block", writes(PlanPart, Block, Face))]
+#[worth_query_host::action(ephemeral, name = "stock.create_block", writes(PlanPart, Block, Face))]
 pub fn create_block(d: &mut Draft<'_, Stock, CreateBlock>) -> Result<Selection, Error> {
     let part = d.insert(PlanPart { released: false })?;
     let stock = NewBlock {
@@ -144,21 +144,18 @@ pub struct Selection {
 }
 
 fn create(s: &Session<Stock>) -> Selection {
-    s.act(Run::fresh(CreateBlock {}))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    s.act_ephemeral(CreateBlock {}).unwrap()
 }
 
 impl Selection {
     fn extend(&self, s: &Session<Stock>, by: i64) -> Result<(), Error> {
-        s.act(Run::fresh(ExtendBlock {
+        s.act(ExtendBlock {
             block: self.block,
             base: self.base,
             top: self.top,
             by,
-        }))
-        .and_then(Acted::executed)
+        })
+        .map_err(worth_query_host::Error::from)
         .map(|_| ())
     }
 

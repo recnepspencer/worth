@@ -41,7 +41,7 @@ fn refused(scopes: Option<&[ScopeKey]>) -> Error {
         }],
     );
     let session = editor.as_ref().unwrap_or(&world.author);
-    let acted = session.act(Run::fresh(Edit {
+    let acted = session.act(Edit {
         ops: worth_query_decl::BoundedVec::new(vec![
             YardOp::SetSpot {
                 part: first,
@@ -53,8 +53,8 @@ fn refused(scopes: Option<&[ScopeKey]>) -> Error {
             },
         ])
         .unwrap(),
-    }));
-    acted.map(drop).unwrap_err()
+    });
+    acted.map(drop).unwrap_err().into()
 }
 
 #[test]

@@ -22,7 +22,7 @@
 //! use worth_devtools::{DevToolsDock, SchemaCatalog, TransactionTapConfig};
 //! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity};
 //! # use worth_query_decl::Ability;
-//! # use worth_query_host::{Draft, Error, Grant, GrantTarget, HomeId, Run, MAIN};
+//! # use worth_query_host::{Draft, Error, Grant, GrantTarget, HomeId, MAIN};
 //! # use worth_query_decl::{Rights, ScopeKey, Timestamp};
 //! # use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 //! #[derive(Clone, WorthEntity)]
@@ -45,7 +45,7 @@
 //! assert!(dock.refresh(&session)?, "the first refresh reads the home");
 //! assert!(!dock.refresh(&session)?, "no wake, no read");
 //! let title = BoundedString::new("hello")?;
-//! dock.tap().run(&session, "Add note", |s| s.act(Run::fresh(WriteNote { title: title.clone() }))?.executed())?;
+//! dock.tap().run(&session, "Add note", |s| s.act(WriteNote { title: title.clone() }).map_err(worth_query_host::Error::from))?;
 //! assert!(dock.refresh(&session)?, "the visible commit woke the dock");
 //! let view = dock.model().view.as_ref().expect("refreshed");
 //! assert_eq!((view.changes.len(), view.transactions.len()), (1, 1));

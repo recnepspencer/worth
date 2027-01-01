@@ -23,6 +23,7 @@ pub enum KeyDecision {
     Replayed {
         stamp: Stamp,
         issued: Timestamp,
+        made: worth_value::RawBytes,
         effects: ReplayEffects,
     },
 }
@@ -131,11 +132,11 @@ impl Tx {
         Ok(KeyDecision::Replayed {
             stamp,
             issued: row.issued,
+            made: row.made,
             effects: ReplayEffects {
                 branch: self.branch,
-                rows: row
-                    .effects
-                    .into_iter()
+                rows: (0..row.effect_count)
+                    .map(|k| crate::commit::effect_id(stamp.seq().get(), row.first_ordinal + k))
                     .map(|id| {
                         let row = self
                             .base
@@ -154,13 +155,16 @@ impl Tx {
         principal: EntityId,
         issued: Timestamp,
         digest: [u8; 32],
+        made: Vec<u8>,
     ) -> Result<(), Error> {
         let receipt = KeyedReceiptRow {
             principal,
             bound: digest,
             issued,
             signed: self.governed.signed.clone().map(|a| (a, None)),
-            effects: Vec::new(),
+            made: worth_value::RawBytes::try_new(made)?,
+            first_ordinal: 0,
+            effect_count: worth_id::usize_to_u64(self.effects.len()),
         };
         self.home.put(key, receipt.cell())
     }

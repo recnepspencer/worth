@@ -14,7 +14,7 @@ fn moving_anchor_across_clusters_preserves_surviving_pair_child_tracking() {
     let (_, admin) = grant_user(&home, "integrator", ADMIN_RIGHTS, &ALL_SUPPLIERS);
 
     let (anchor, ps) = admin
-        .act(Run::fresh(SeedScene {
+        .act(SeedScene {
             anchor_bounds: cube(0.0, 0.0, 0.0, 5.0),
             tolerance_um: 50,
             rework_cost: 100,
@@ -25,10 +25,8 @@ fn moving_anchor_across_clusters_preserves_surviving_pair_child_tracking() {
                 unit_cost: 30,
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let partner = ps[0];
 
     let read_margin = |sess: &Session<CadPairProgram>| -> Vec<(EntityId, i64, i64)> {
@@ -54,24 +52,22 @@ fn moving_anchor_across_clusters_preserves_surviving_pair_child_tracking() {
 
     // Move anchor to another scope (different cluster) while keeping its bounds overlapping partner.
     admin
-        .act(Run::fresh(MoveAnchor {
+        .act(MoveAnchor {
             anchor,
             supplier: Some(2),
             bounds: None,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(read_margin(&admin), vec![(partner.id(), 70, 200)]);
 
     // Edit the surviving partner's open and detail fields: child nodes must still track it.
     admin
-        .act(Run::fresh(EditPartner {
+        .act(EditPartner {
             partner,
             clearance_um: Some(250),
             unit_cost: Some(80),
             bounds: None,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(read_margin(&admin), vec![(partner.id(), 200, 380)]);
 }
@@ -85,7 +81,7 @@ fn undoing_child_insertion_retains_history_and_retires_prior_witnessed_rows() {
 
     // Commit 1: anchor A + partner C overlapping A -> settles FitCheck(A, C).
     let (anchor, ps) = admin
-        .act(Run::fresh(SeedScene {
+        .act(SeedScene {
             anchor_bounds: cube(0.0, 0.0, 0.0, 5.0),
             tolerance_um: 10,
             rework_cost: 20,
@@ -96,10 +92,8 @@ fn undoing_child_insertion_retains_history_and_retires_prior_witnessed_rows() {
                 unit_cost: 15,
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let partner_c = ps[0];
 
     let partners_of_anchor = |sess: &Session<CadPairProgram>| -> Vec<EntityId> {
@@ -119,17 +113,15 @@ fn undoing_child_insertion_retains_history_and_retires_prior_witnessed_rows() {
 
     // Commit 2: add overlapping partner B (child birth on existing anchor A).
     let partner_b = admin
-        .act(Run::fresh(AddPartner {
+        .act(AddPartner {
             spec: PartnerSpec {
                 supplier: 2,
                 bounds: cube(1.0, 1.0, 1.0, 2.0),
                 clearance_um: 90,
                 unit_cost: 25,
             },
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
 
     let mut both = vec![partner_c.id(), partner_b.id()];
     both.sort_unstable();
@@ -141,12 +133,11 @@ fn undoing_child_insertion_retains_history_and_retires_prior_witnessed_rows() {
 
     // Commit 3: move A away from C -> FitCheck(A, C) must be retired completely.
     admin
-        .act(Run::fresh(MoveAnchor {
+        .act(MoveAnchor {
             anchor,
             supplier: None,
             bounds: Some(cube(500.0, 500.0, 500.0, 1.0)),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert!(
         partners_of_anchor(&admin).is_empty(),

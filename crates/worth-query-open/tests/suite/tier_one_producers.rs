@@ -10,7 +10,7 @@ use worth_query_decl::{
     Error as DeclError, ProducerRefusal, ProgramDecl, RebacPolicy, SecretField, WorthBinaryValue,
     WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{Draft, Error, Grant, GrantTarget, Home, Session, MAIN};
 use worth_query_open::{HomeBuilder, ProducerReads, ProducerStop, RamDisk, RamMedia};
 use worth_relational::ProducerDefect;
 
@@ -249,14 +249,12 @@ fn sheet() -> (Home<Sheet>, Session<Sheet>) {
 
 fn insert(session: &Session<Sheet>, (width, height): (i64, i64)) -> EntityRef<Panel> {
     session
-        .act(Run::fresh(InsertPanel {
+        .act(InsertPanel {
             width,
             height,
             cost: 1200,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
 }
 
 #[test]
@@ -267,11 +265,10 @@ fn a_required_output_is_current_in_the_very_commit_of_its_edit() {
     assert_eq!(pinned.output::<Area>(id).unwrap(), Some(12));
     assert_eq!(pinned.output::<UnitPrice>(id).unwrap(), Some(100));
     editor
-        .act(Run::fresh(SetWidth {
+        .act(SetWidth {
             panel: id,
             width: 6,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let edited = editor.pin().unwrap();
     assert_eq!(edited.output::<Area>(id).unwrap(), Some(24));
@@ -288,13 +285,9 @@ fn a_refusing_required_producer_refuses_its_whole_commit_and_leaves_no_half_stat
     let (_home, editor) = sheet();
     let id = insert(&editor, (3, 4));
     let before = editor.pin().unwrap().commit();
-    let refused = editor
-        .act(Run::fresh(ZeroAndInsert { panel: id }))
-        .and_then(Acted::executed)
-        .err()
-        .unwrap();
+    let refused = editor.act(ZeroAndInsert { panel: id }).err().unwrap();
     assert!(
-        matches!(&refused, __e if __e.producer_refusal::<UnitPrice>() == Some(Unpriced::EmptyPanel)),
+        matches!(&refused, __e if worth_query_host::Error::from(__e.clone()).producer_refusal::<UnitPrice>() == Some(Unpriced::EmptyPanel)),
         "{refused}"
     );
     assert_eq!(refused.spec().code, "HOST_PRODUCER_REFUSED");
@@ -313,12 +306,11 @@ fn required_outputs_settle_together_or_not_at_all() {
     let (_home, editor) = sheet();
     let id = insert(&editor, (3, 4));
     editor
-        .act(Run::fresh(SetSize {
+        .act(SetSize {
             panel: id,
             width: 5,
             height: 10,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let pinned = editor.pin().unwrap();
     assert_eq!(pinned.output::<Area>(id).unwrap(), Some(50));
@@ -326,16 +318,15 @@ fn required_outputs_settle_together_or_not_at_all() {
     // The perimeter refuses; the area its partner would have settled to
     // (-5 * 2) never publishes either.
     let refused = editor
-        .act(Run::fresh(SetSize {
+        .act(SetSize {
             panel: id,
             width: -5,
             height: 2,
-        }))
-        .and_then(Acted::executed)
+        })
         .err()
         .unwrap();
     assert!(
-        matches!(&refused, __e if __e.producer_refusal::<Perimeter>() == Some(Unbounded::NegativePerimeter)),
+        matches!(&refused, __e if worth_query_host::Error::from(__e.clone()).producer_refusal::<Perimeter>() == Some(Unbounded::NegativePerimeter)),
         "{refused}"
     );
     let after = editor.pin().unwrap();

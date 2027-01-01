@@ -6,7 +6,7 @@ use worth_query_decl::{
     WorthComponents, WorthEntity, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer,
 };
 use worth_query_host::{
-    Acted, Draft, Error, Home, InstalledAction, NameSelection, ResolvedName, Run, Session, MAIN,
+    Draft, Error, Home, InstalledAction, NameSelection, ResolvedName, Session, MAIN,
 };
 use worth_query_open::{NamePlan, RamDisk, RamMedia};
 
@@ -98,10 +98,11 @@ pub enum ZoneOp {
     } = 12,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.zone_out",version=1,life=owner)]
 pub struct ZoneOut {
-    pub bins: Vec<Id>,
-    pub mounts: Vec<EntityRef<Mount>>,
+    pub bins: worth_query_decl::BoundedVec<Id, 5000>,
+    pub mounts: worth_query_decl::BoundedVec<EntityRef<Mount>, 4096>,
 }
 
 #[derive(WorthAction)]
@@ -117,14 +118,14 @@ where
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Mount>
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Relation, TransferLane>,
 {
-    type Output = ZoneOut;
+    type Made = ZoneOut;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, P, Self>,
         input: Self,
         _: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = ZoneOut::default();
         for op in input.ops.as_slice().iter().cloned() {
             match op {
@@ -146,7 +147,7 @@ where
                     if ring {
                         d.relate::<TransferLane>(*ids.last().unwrap(), ids[0])?;
                     }
-                    out.bins.extend(ids);
+                    out.bins.try_extend(ids)?;
                 }
                 ZoneOp::UnrelateLane { from, to } => d.unrelate::<TransferLane>(from, to)?,
                 ZoneOp::RelateLane { from, to } => d.relate::<TransferLane>(from, to)?,
@@ -178,8 +179,8 @@ where
                         b: Some(bins[3]),
                         active: false,
                     })?;
-                    out.bins.extend(bins);
-                    out.mounts.push(bridge);
+                    out.bins.try_extend(bins)?;
+                    out.mounts.try_push(bridge)?;
                 }
                 ZoneOp::SetGrounded { bin, grounded } => d.set(bin, Bin::GROUNDED, grounded)?,
                 ZoneOp::SetMountActive { mount, active } => d.set(mount, Mount::ACTIVE, active)?,
@@ -200,20 +201,20 @@ where
                         b: Some(y),
                         active: true,
                     })?;
-                    out.bins.extend([x, y]);
-                    out.mounts.push(mount);
+                    out.bins.try_extend([x, y])?;
+                    out.mounts.try_push(mount)?;
                 }
                 ZoneOp::InsertMount {
                     depot,
                     a,
                     b,
                     active,
-                } => out.mounts.push(d.insert(Mount {
+                } => out.mounts.try_push(d.insert(Mount {
                     depot,
                     a,
                     b,
                     active,
-                })?),
+                })?)?,
                 ZoneOp::SeedWorldMountsPair => {
                     let depot = d.insert(Depot { number: 1 })?;
                     let bin = |number| Bin {
@@ -233,7 +234,7 @@ where
                             })?;
                         }
                     }
-                    out.bins.extend([x, y]);
+                    out.bins.try_extend([x, y])?;
                 }
                 ZoneOp::SeedGroupedChains { count, group_size } => {
                     let depot = d.insert(Depot { number: 1 })?;
@@ -251,7 +252,7 @@ where
                             d.relate::<TransferLane>(pair[0], pair[1])?;
                         }
                     }
-                    out.bins.extend(ids);
+                    out.bins.try_extend(ids)?;
                 }
             }
         }
@@ -338,16 +339,17 @@ fn world(disk: &RamDisk) -> (Home<Storage>, Store) {
 }
 
 fn edit(s: &Store, ops: Vec<ZoneOp>) -> ZoneOut {
-    s.act(Run::fresh(Arrange {
+    s.act(Arrange {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
 }
 
 fn chain(s: &Store, n: u64, ring: bool) -> Vec<Id> {
-    edit(s, vec![ZoneOp::Chain { count: n, ring }]).bins
+    edit(s, vec![ZoneOp::Chain { count: n, ring }])
+        .bins
+        .into_iter()
+        .collect()
 }
 
 fn check(s: &Store, bins: &[Id]) -> ComponentRef<Zone> {

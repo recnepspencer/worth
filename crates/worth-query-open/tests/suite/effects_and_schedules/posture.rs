@@ -1,7 +1,7 @@
 use super::{
-    clock, enroll, text, ticket, Acted, Edit, File, FileScheduleMode, Home, HomeConfig,
-    MissedTicks, Ops, OpsEditOp, OpsHooks, RamDisk, RamMedia, Run, ScheduleActionKind, Temporal,
-    TemporalSpec, TickSpan, MAIN,
+    clock, enroll, text, ticket, Edit, File, FileScheduleMode, Home, HomeConfig, MissedTicks, Ops,
+    OpsEditOp, OpsHooks, RamDisk, RamMedia, ScheduleActionKind, Temporal, TemporalSpec, TickSpan,
+    MAIN,
 };
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
@@ -52,12 +52,11 @@ fn paused_forks_preserve_the_parent_frontier_without_reading_cold_definitions() 
         missed: MissedTicks::CatchUpAll,
     };
     session
-        .act(Run::fresh(Edit::one(OpsEditOp::DefineSchedule {
+        .act(Edit::one(OpsEditOp::DefineSchedule {
             kind: ScheduleActionKind::File,
             name: text("daily"),
             temporal: TemporalSpec::from_temporal(every),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     assert!(worth_query_ops::OpsHome::new(&parent)
         .tick_schedules(MAIN)

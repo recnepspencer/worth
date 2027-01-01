@@ -14,7 +14,7 @@ use worth_query_decl::{
     WorthProducer,
 };
 use worth_query_host::{
-    Acted, BranchId, ChargedBytes, Draft, Error, Home, HomeId, Proposal, Run, Session, MAIN,
+    BranchId, ChargedBytes, Draft, Error, Home, HomeId, Proposal, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::CancellationSource;
@@ -143,10 +143,7 @@ fn world() -> World {
     let script = Script::default();
     let home = open(&RamDisk::new(), &script);
     let session = home.session(principal(&home, "keeper", OWNER)).unwrap();
-    let ((bay, other), _) = session
-        .act(Run::fresh(SeedBays {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    let (bay, other) = session.act(SeedBays {}).unwrap();
     World {
         home,
         session,
@@ -159,11 +156,11 @@ fn world() -> World {
 impl World {
     fn put(&self, bay: EntityRef<Bay>, pallets: u64) -> Result<(), Error> {
         self.session
-            .act(Run::fresh(SetBayPallets {
+            .act(SetBayPallets {
                 row: bay,
                 value: pallets,
-            }))
-            .and_then(Acted::executed)
+            })
+            .map_err(worth_query_host::Error::from)
             .map(drop)
     }
 
@@ -268,11 +265,14 @@ fn a_prepared_commit_counts_a_preview_and_publishing_it_nothing() {
     let session = &world.session;
     let (staged, delta, runs) = world.counted(|| {
         session
-            .with_run(
-                Run::fresh(SetBayPallets {
-                    row: world.bay,
-                    value: 60,
-                }),
+            .prepare_preview(
+                &session
+                    .plan(SetBayPallets {
+                        row: world.bay,
+                        value: 60,
+                    })
+                    .unwrap(),
+                None,
                 |(), head| head.output::<Busy>(world.bay),
             )
             .and_then(Proposal::settled)
@@ -292,7 +292,7 @@ fn a_prepared_commit_counts_a_preview_and_publishing_it_nothing() {
     );
     let (_, delta, runs) = world.counted(|| {
         let landed = staged.publish();
-        landed.and_then(Acted::executed).unwrap()
+        landed.unwrap()
     });
     assert_eq!((told(delta).0, runs), ((0, 0), 0));
     let head = session.pin().unwrap();
@@ -306,11 +306,10 @@ fn a_gestures_frames_count_apart_and_its_adoption_runs_nothing() {
     for pallets in [55, 60] {
         let (_, delta, runs) = world.counted(|| {
             gesture
-                .act(Run::fresh(SetBayPallets {
+                .act(SetBayPallets {
                     row: world.bay,
                     value: pallets,
-                }))
-                .and_then(Acted::executed)
+                })
                 .unwrap()
         });
         let ((executions, previews), attempts) = told(delta);

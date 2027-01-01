@@ -5,7 +5,6 @@
 /// Everything a pinned snapshot or a preview shows of a sheet: its
 /// fields, its rendering and its drawing's bytes, each as the reader is
 /// allowed to observe them.
-use worth_query_ops::OpsCommittedExt;
 fn seen(
     snapshot: &impl worth_query_host::ReadSource<Sheets>,
     sheet: worth_query_decl::EntityRef<Sheet>,
@@ -40,7 +39,7 @@ use worth_query_decl::{
     worth_program, BlobField, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeKey,
     ScopeRows, Violation, WorthBinaryValue, WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, Home, Run, Session, StagedBlobId, WorldRead};
+use worth_query_host::{Draft, Error, Home, Session, StagedBlobId, WorldRead};
 use worth_query_open::{CursorKey, DirectoryMode, HomeBuilder, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::MediaCounterSnapshot;
 
@@ -99,9 +98,10 @@ pub enum DrawOp {
     } = 8,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.draw_out",version=1,life=owner)]
 pub struct DrawOut {
-    pub sheets: Vec<EntityRef<Sheet>>,
+    pub sheets: worth_query_decl::BoundedVec<EntityRef<Sheet>, 4096>,
 }
 
 #[worth_query_host::action(name = "sheet.draw", writes(Sheet))]
@@ -114,21 +114,22 @@ pub fn draw_action(
         match op {
             DrawOp::Noop => {}
             DrawOp::Insert { kind, size } => {
-                out.sheets.push(w.insert(Sheet {
+                out.sheets.try_push(w.insert(Sheet {
                     kind,
                     size,
                     drawing: None,
-                })?);
+                })?)?;
             }
             DrawOp::InsertInScope { scope, kind, size } => {
-                out.sheets.push(
-                    w.in_scope(ScopeKey::__from_raw_storage(scope))
-                        .insert(Sheet {
-                            kind,
-                            size,
-                            drawing: None,
-                        })?,
-                );
+                out.sheets
+                    .try_push(
+                        w.in_scope(ScopeKey::__from_raw_storage(scope))
+                            .insert(Sheet {
+                                kind,
+                                size,
+                                drawing: None,
+                            })?,
+                    )?;
             }
             DrawOp::SetSize { row, size } => w.set(row, Sheet::SIZE, size)?,
             DrawOp::SetKind { row, kind } => w.set(row, Sheet::KIND, kind)?,
@@ -136,7 +137,7 @@ pub fn draw_action(
             DrawOp::InsertWithBlob { size, staged } => {
                 let row = w.insert(sheet(size))?;
                 w.attach_blob(row, Sheet::DRAWING, staged)?;
-                out.sheets.push(row);
+                out.sheets.try_push(row)?;
             }
             DrawOp::InsertAttachResizeThenFail {
                 size,
@@ -296,10 +297,14 @@ pub fn sheet(size: u32) -> Sheet {
 /// commit's WAL position.
 pub fn draw(session: &Session<Sheets>, ops: Vec<DrawOp>) -> Result<(DrawOut, u64), Error> {
     session
-        .act(Run::fresh(Draw {
-            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session
+                .act(Draw {
+                    ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+                })
+                .map_err(worth_query_host::Error::from)
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .map(|(value, committed)| (value, committed.lsn()))
 }
 
@@ -311,9 +316,9 @@ pub fn preview<R>(
     inspect: impl FnOnce(DrawOut, &WorldRead<'_, Sheets>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session.preview(
-        worth_query_host::Run::fresh(Draw {
+        Draw {
             ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        }),
+        },
         inspect,
     )
 }

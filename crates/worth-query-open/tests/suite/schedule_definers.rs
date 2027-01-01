@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights};
-use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, Session, TickSpan, MAIN};
+use worth_query_host::{Grant, GrantTarget, Home, Session, TickSpan, MAIN};
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::{MissedTicks, Temporal};
 
@@ -27,12 +27,11 @@ fn every_second() -> Temporal {
 fn define_daily(session: &Session<Ops>) {
     let _subject = ticket(session);
     session
-        .act(Run::fresh(Edit::one(OpsEditOp::DefineSchedule {
+        .act(Edit::one(OpsEditOp::DefineSchedule {
             kind: ScheduleActionKind::File,
             name: text("daily"),
             temporal: TemporalSpec::from_temporal(every_second()),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
 }
 
@@ -74,11 +73,11 @@ fn a_preview_cannot_replace_or_fire_a_production_schedule() {
     define_daily(&on_main);
     let _subject = ticket(&on_feature);
     assert!(on_feature
-        .act(Run::fresh(Edit::one(OpsEditOp::DefineSchedule {
+        .act(Edit::one(OpsEditOp::DefineSchedule {
             kind: ScheduleActionKind::File,
             name: text("daily"),
             temporal: TemporalSpec::from_temporal(every_second()),
-        })))
+        }))
         .is_err());
     for branch in [MAIN, feature] {
         assert!(worth_query_ops::OpsHome::new(&home)
@@ -156,20 +155,18 @@ fn a_definer_who_lost_sight_of_its_row_is_refused_terminally_while_others_fire()
     let row = ticket(&as_alice);
     target.set(row).unwrap();
     as_alice
-        .act(Run::fresh(Edit::one(OpsEditOp::DefineSchedule {
+        .act(Edit::one(OpsEditOp::DefineSchedule {
             kind: ScheduleActionKind::File,
             name: text("touch"),
             temporal: TemporalSpec::from_temporal(every_second()),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     as_bob
-        .act(Run::fresh(SendEffect::one(OpsNotifyOp::DefineSchedule {
+        .act(SendEffect::one(OpsNotifyOp::DefineSchedule {
             kind: ScheduleActionKind::Notify,
             name: text("page"),
             temporal: TemporalSpec::from_temporal(every_second()),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     assert!(worth_query_ops::OpsHome::new(&home)
         .tick_schedules(MAIN)

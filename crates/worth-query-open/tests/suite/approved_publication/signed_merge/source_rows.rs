@@ -8,11 +8,7 @@ impl Release {
         self.born(&self.writers[0])
     }
     fn born(&self, writer: &Session<Program>) -> [EntityRef<Entry>; 2] {
-        writer
-            .act(Run::fresh(Edit {}))
-            .and_then(Acted::executed)
-            .unwrap()
-            .0
+        writer.act_ephemeral(Edit {}).unwrap()
     }
     fn approve(&self, p: &Plan) {
         for s in [&self.reviewer, &self.second] {

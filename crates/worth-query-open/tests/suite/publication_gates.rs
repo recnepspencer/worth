@@ -15,9 +15,7 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, BranchProtection, EntityRef, Landing, RebacPolicy,
     RefMove, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthEntity,
 };
-use worth_query_host::{
-    Acted, BranchId, CommitId, Error, Home, RefTransaction, Run, Session, MAIN,
-};
+use worth_query_host::{BranchId, CommitId, Error, Home, RefTransaction, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::GateReadiness;
 use PublicationEdit::{Pin, Share, Tag};
@@ -170,7 +168,7 @@ pub fn set_item_amount(
     d.set(row, Item::AMOUNT, value)
 }
 
-#[worth_query_host::action(name = "ship.act_world_on", writes(Item))]
+#[worth_query_host::action(ephemeral, name = "ship.act_world_on", writes(Item))]
 pub fn act_world_on(
     d: &mut worth_query_host::Draft<'_, Ship, ActWorldOn>,
 ) -> Result<[worth_query_decl::EntityRef<Item>; 2], worth_query_host::Error> {
@@ -201,11 +199,10 @@ fn frozen() -> BranchProtection {
 
 fn set(session: &Session<Ship>, item: EntityRef<Item>, amount: i64) -> CommitId {
     session
-        .act(Run::fresh(SetItemAmount {
+        .act(SetItemAmount {
             row: item,
             value: amount,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     session.pin().unwrap().commit()
 }
@@ -232,10 +229,7 @@ fn world(diverged: bool) -> World {
 fn world_on(home: Home<Ship>, diverged: bool) -> World {
     let who = principal(&home, "releaser", &[OWNER, &[Ability::Protect]].concat());
     let session = home.session(who).unwrap();
-    let ([item, other], _) = session
-        .act(Run::fresh(ActWorldOn {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    let [item, other] = session.act_ephemeral(ActWorldOn {}).unwrap();
     let source = session.branches().create("next").unwrap();
     if diverged {
         set(&session, other, 2);

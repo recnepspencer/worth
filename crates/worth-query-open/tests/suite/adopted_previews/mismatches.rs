@@ -23,13 +23,13 @@ fn a_commit_between_the_preview_and_the_landing_reruns_only_what_it_reached() {
 fn a_commit_landing_at_the_previewed_position_is_not_taken_for_the_preview() {
     let w = World::new();
     let shown = w.maker.preview(
-        worth_query_host::Run::fresh(Cut {
+        Cut {
             ops: worth_query_decl::BoundedVec::new(vec![CutOp::SetBlankSide {
                 blank: w.ids[0],
                 side: 10,
             }])
             .unwrap(),
-        }),
+        },
         |_, head| previewed(head, &w.ids),
     );
     assert_eq!((shown.unwrap(), w.ran.take().len()), (113, 4));

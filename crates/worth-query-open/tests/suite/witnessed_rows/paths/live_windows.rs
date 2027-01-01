@@ -7,13 +7,10 @@ use worth_query_ops::OpsSessionExt;
 
 fn edit(session: &Session<Assembly>, ops: Vec<AssemblyOp>) -> AssemblyOut {
     session
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        }))
+        })
         .unwrap()
-        .executed()
-        .unwrap()
-        .0
 }
 
 fn polled(live: &mut LiveSettled<PlacedPath>) -> (usize, usize, usize) {

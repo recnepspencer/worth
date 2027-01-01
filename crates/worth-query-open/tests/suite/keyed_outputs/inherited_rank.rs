@@ -109,20 +109,16 @@ fn authored_reorders_reach_multiple_levels_of_constant_rows() {
             .unwrap();
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (order, _) = s
-        .act(Run::fresh(
-            ActAuthoredReordersReachMultipleLevelsOfConstantRows {},
-        ))
-        .and_then(Acted::executed)
+    let order = s
+        .act(ActAuthoredReordersReachMultipleLevelsOfConstantRows {})
         .unwrap();
     let pin = s.pin().unwrap();
     let child = pin.query(Charges).unwrap().rows()[0].id().unwrap();
     assert_eq!(pin.output::<Tax>(child).unwrap(), Some(7));
-    s.act(Run::fresh(SetOrderPosition {
+    s.act(SetOrderPosition {
         row: order,
         value: 0,
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     assert_eq!(s.pin().unwrap().output::<Tax>(child).unwrap(), Some(0));
 }

@@ -12,7 +12,7 @@ use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights, Timestamp};
 use worth_query_host::{
-    Acted, Aggregate, Grant, GrantTarget, Home, LivePage, Pace, ReadHead, Run, Session, MAIN,
+    Aggregate, Grant, GrantTarget, Home, LivePage, Pace, ReadHead, Session, MAIN,
 };
 use worth_query_open::{HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::DisclosureFingerprint;
@@ -98,7 +98,7 @@ fn start() -> Script {
         GrantTarget::Branch(MAIN),
     );
     let out = (home.session(editor).unwrap())
-        .act(Run::fresh(DriveEdit {
+        .act(DriveEdit {
             batch: DriveOps {
                 ops: vec![
                     DriveOp::InsertFolder {
@@ -116,10 +116,8 @@ fn start() -> Script {
                     DriveOp::FileLastDocInFolder { folder_idx: 0 },
                 ],
             },
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let (first, second, doc) = (out.folders[0], out.folders[1], out.docs[0]);
     allow(
         &home,
@@ -192,11 +190,7 @@ impl Script {
             }
             "edit" => {
                 (self.open().editor)
-                    .act(Run::fresh(crate::suite::fixture::SetDocSize {
-                        doc,
-                        size: b,
-                    }))
-                    .and_then(Acted::executed)
+                    .act(crate::suite::fixture::SetDocSize { doc, size: b })
                     .unwrap();
                 ("ok", 0, 0)
             }
@@ -205,8 +199,7 @@ impl Script {
                 let folder = |n: i64| folders[usize::try_from(n - 1).unwrap()];
                 let (from, to) = (folder(self.filed), folder(b));
                 (self.open().editor)
-                    .act(Run::fresh(RefileDoc { doc, from, to }))
-                    .and_then(Acted::executed)
+                    .act(RefileDoc { doc, from, to })
                     .unwrap();
                 self.filed = b;
                 ("ok", 0, 0)

@@ -34,8 +34,8 @@ fn emitted_siblings_share_positions_but_equal_authored_root_ranks_are_rejected()
             .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (out, _) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let out = s
+        .act(Edit::ops(vec![
             TimetableOp::InsertTrack {
                 scope: None,
                 calendar: 1,
@@ -51,8 +51,7 @@ fn emitted_siblings_share_positions_but_equal_authored_root_ranks_are_rejected()
                 marker: true,
             },
             marker_on_op(0, 1, 0.1),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (track, first) = (out.tracks[0], out.bookings[1]);
     let counts = || {
@@ -70,17 +69,16 @@ fn emitted_siblings_share_positions_but_equal_authored_root_ranks_are_rejected()
     };
     assert_eq!(counts(), [10, 10, 22, 22]);
     let before = s.pin().unwrap().commit();
-    let tied = s.act(Run::fresh(Edit::one(booking_row_op(marker(track, 1, 0.1)))));
+    let tied = s.act(Edit::one(booking_row_op(marker(track, 1, 0.1))));
     assert!(matches!(
         tied,
         Err(ref __e) if __e.invariant().map(|v| v.rule()) == Some("distinct_subject_ranks")
     ));
     assert_eq!(s.pin().unwrap().commit(), before);
-    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingPosition {
+    s.act(Edit::one(TimetableOp::SetBookingPosition {
         booking: first,
         position: 3,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     assert_eq!(counts(), [32, 32, 20, 20]);
 }

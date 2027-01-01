@@ -84,12 +84,10 @@ fn linked_withdrawals_release_dependent_writers_with_separate_owners() {
             .0;
     let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
     let warehouse = s
-        .act(Run::fresh(Replace {
+        .act(Replace {
             op: ReplaceOp::InsertWarehouse { revision: 1 },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
         .unwrap();
     let pair = |pin: &ReadHead<OwnCases>| {
         let (cases, parcels) = (pin.query(AllCases).unwrap(), pin.query(Parcels).unwrap());
@@ -99,19 +97,17 @@ fn linked_withdrawals_release_dependent_writers_with_separate_owners() {
         (case.id().unwrap(), parcel.id().unwrap())
     };
     let (case, parcel) = pair(&s.pin().unwrap());
-    s.act(Run::fresh(Replace {
+    s.act(Replace {
         op: ReplaceOp::RelateContains { case, parcel },
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     assert!(s.pin().unwrap().edge::<Contains>(case, parcel).unwrap());
-    s.act(Run::fresh(Replace {
+    s.act(Replace {
         op: ReplaceOp::SetRevision {
             warehouse,
             revision: 2,
         },
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     let pin = s.pin().unwrap();
     let (new_case, new_parcel) = pair(&pin);
@@ -193,23 +189,17 @@ fn linked_withdrawals_release_dependent_writers_sharing_a_disclosure_owner() {
             .0;
     let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
     let warehouse = s
-        .act(Run::fresh(Arrange::one(ArrangeOp::InsertWarehouse {
-            revision: 0,
-        })))
-        .and_then(Acted::executed)
+        .act(Arrange::one(ArrangeOp::InsertWarehouse { revision: 0 }))
         .unwrap()
-        .0
         .warehouses[0];
     let shelf = s
-        .act(Run::fresh(Arrange::one(ArrangeOp::InsertShelf {
+        .act(Arrange::one(ArrangeOp::InsertShelf {
             warehouse,
             number: 1,
             parcels: text(""),
             crates: text(""),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap()
-        .0
         .shelves[0];
     let pair = |pin: &ReadHead<Shared>| {
         let (cases, parcels) = (pin.query(SharedCases).unwrap(), pin.query(Parcels).unwrap());
@@ -219,16 +209,10 @@ fn linked_withdrawals_release_dependent_writers_sharing_a_disclosure_owner() {
         (case.id().unwrap(), parcel.id().unwrap())
     };
     let (case, parcel) = pair(&s.pin().unwrap());
-    s.act(Run::fresh(Connect { case, parcel }))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Connect { case, parcel }).unwrap();
     assert!(s.pin().unwrap().edge::<Packed>(case, parcel).unwrap());
-    s.act(Run::fresh(Arrange::one(ArrangeOp::SetShelfNumber {
-        shelf,
-        number: 2,
-    })))
-    .and_then(Acted::executed)
-    .unwrap();
+    s.act(Arrange::one(ArrangeOp::SetShelfNumber { shelf, number: 2 }))
+        .unwrap();
     let pin = s.pin().unwrap();
     let (new_case, new_parcel) = pair(&pin);
     assert_ne!(case, new_case);

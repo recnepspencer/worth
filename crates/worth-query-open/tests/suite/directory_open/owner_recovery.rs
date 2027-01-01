@@ -13,7 +13,7 @@ use super::super::fixture::{Docs, FiledIn, Folder};
 use super::initial_owner::{check_grants, grants};
 use super::{
     clock, config, fs, image, in_directory, CreateOnly, CursorKey, Doc, DriveEdit, ExistingOnly,
-    Home, HomeConfig, Path, PrincipalStatus, Run, HOME,
+    Home, HomeConfig, Path, PrincipalStatus, HOME,
 };
 
 #[derive(WorthBranch)]
@@ -106,16 +106,14 @@ fn recovered(path: &Path) {
     check_grants(&home, owner);
     home.session(owner)
         .unwrap()
-        .act(Run::fresh(DriveEdit {
+        .act(DriveEdit {
             batch: crate::suite::fixture::DriveOps {
                 ops: vec![crate::suite::fixture::DriveOp::InsertDoc {
                     scope: None,
                     size: 9,
                 }],
             },
-        }))
-        .unwrap()
-        .executed()
+        })
         .unwrap();
     let [(scope, _), _] = grants();
     home.govern(|tx| {

@@ -8,8 +8,7 @@
 
 use worth_query_decl::{Ability, BranchProtection, PurposeId, Rights};
 use worth_query_host::{
-    Acted, BranchId, DurabilityPolicy, ForkGrantCeiling, Grant, GrantTarget, Home, Run, Session,
-    MAIN,
+    BranchId, DurabilityPolicy, ForkGrantCeiling, Grant, GrantTarget, Home, Session, MAIN,
 };
 
 use super::fixture::{entrant, principal, ram_home, Cad, OWNER};
@@ -24,13 +23,13 @@ fn owned() -> (Home<Cad>, Session<Cad>) {
 
 /// Whether `session` lands a commit on its branch, by trying.
 fn commits(session: &Session<Cad>) -> bool {
-    let inserted = session.act(Run::fresh(crate::suite::fixture::InsertPart {
+    let inserted = session.act(crate::suite::fixture::InsertPart {
         scope: None,
         name: crate::suite::fixture::text("probe"),
         x: 0,
         y: 0,
-    }));
-    inserted.and_then(Acted::executed).is_ok()
+    });
+    inserted.is_ok()
 }
 
 /// Whether `session` forks its branch as `name`, by trying.

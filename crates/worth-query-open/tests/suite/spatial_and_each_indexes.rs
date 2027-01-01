@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::{BoundedString, SpatialBox};
+use worth_query_host::Session;
 use worth_query_host::SetProbe;
-use worth_query_host::{Acted, Run, Session};
 
 use super::fixture::{
     editor_home, principal, text, Cad, CadOp, CadOps, EditCad, Region, RegionsByArea, RegionsByTag,
@@ -18,7 +18,7 @@ use super::fixture::{
 
 fn region(session: &Session<Cad>, name: &str, (min, max): ([f64; 2], [f64; 2]), tags: &[&str]) {
     session
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![CadOp::InsertRegion {
                     scope: None,
@@ -27,8 +27,7 @@ fn region(session: &Session<Cad>, name: &str, (min, max): ([f64; 2], [f64; 2]), 
                     tags: tags.iter().map(|tag| text(tag)).collect::<BTreeSet<_>>(),
                 }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 

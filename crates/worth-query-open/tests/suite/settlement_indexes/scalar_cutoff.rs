@@ -81,17 +81,14 @@ fn an_unchanged_condition_wakes_nobody() -> Result<(), Error> {
         let disk = RamDisk::new();
         let mut home = open(&disk)?;
         let who = principal(&home, "editor", EDITOR);
-        let (out, _) = home
-            .session(who)?
-            .act(Run::fresh(Edit::ops(vec![
-                TimetableOp::InsertTrack {
-                    scope: None,
-                    calendar: 40,
-                    support: 1,
-                },
-                booking_on_op(0, 1, 1, 1, 0.1),
-            ])))?
-            .executed()?;
+        let out = home.session(who)?.act(Edit::ops(vec![
+            TimetableOp::InsertTrack {
+                scope: None,
+                calendar: 40,
+                support: 1,
+            },
+            booking_on_op(0, 1, 1, 1, 0.1),
+        ]))?;
         let subject = (out.tracks[0], out.bookings[0]);
         let id = subject.1;
         let mut labels = vec![1; 40];
@@ -146,7 +143,7 @@ fn an_unchanged_condition_wakes_nobody() -> Result<(), Error> {
                     end: 0,
                 },
             };
-            s.act(Run::fresh(Edit::one(op)))?.executed()?;
+            s.act(Edit::one(op))?;
             if step == 0 {
                 labels[1..].fill(2);
             }
@@ -209,7 +206,7 @@ fn scratch(inputs: &[Inputs]) -> Result<(Session<Calendar>, Vec<Subject>), Error
             marker: input.marker,
         });
     }
-    let (out, _) = session.act(Run::fresh(Edit::ops(ops)))?.executed()?;
+    let out = session.act(Edit::ops(ops))?;
     let subjects = out.tracks.into_iter().zip(out.bookings).collect();
     Ok((session, subjects))
 }
@@ -265,7 +262,7 @@ mod two_thousand_seeded_edit_sequences_match_fresh_homes {
                     }
                 }
             }
-            live.act(Run::fresh(Edit::ops(ops)))?.executed()?;
+            live.act(Edit::ops(ops))?;
             let (fresh, copies) = scratch(&inputs)?;
             for (seed, (&id, copy)) in seeds.clone().zip(subjects.iter().zip(copies)) {
                 assert_eq!(

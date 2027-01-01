@@ -7,7 +7,7 @@ use worth_query_decl::{
     worth_program, BoundedString, BoundedVec, BranchAuthorization, EntityRef, RebacPolicy,
     Timestamp, WorthBinaryValue, WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, EntityName, Error, Home, HomeId, Run, Session};
+use worth_query_host::{Draft, EntityName, Error, Home, HomeId, Session};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, OpenReport, RamDisk, RamMedia};
 use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
@@ -84,6 +84,10 @@ pub enum EditOp {
     } = 9,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, worth_query_decl::WorthKey)]
+#[worth(name="assembly.name_key",version=1,life=owner)]
+pub struct NameKey([u8; 32]);
+
 #[derive(Default)]
 pub struct EditOut {
     pub parts: Vec<Part>,
@@ -94,7 +98,7 @@ pub struct EditOut {
 pub fn edit_action(
     w: &mut Draft<'_, Assembly, Edit>,
     ops: BoundedVec<EditOp, 16>,
-) -> Result<EditOut, Error> {
+) -> Result<(BoundedVec<Part, 16>, BoundedVec<NameKey, 32>), Error> {
     let mut out = EditOut::default();
     for op in ops.as_slice().iter().cloned() {
         match op {
@@ -156,7 +160,15 @@ pub fn edit_action(
             }
         }
     }
-    Ok(out)
+    Ok((
+        BoundedVec::new(out.parts)?,
+        BoundedVec::new(
+            out.names
+                .into_iter()
+                .map(|name| NameKey(name.id().to_bytes()))
+                .collect(),
+        )?,
+    ))
 }
 
 #[worth_query_decl::question(name="assembly.weight", question=Inspection, uses(Weight, Placed), output=u64, memo(Occurrence::WEIGHT), outgoing(Member))]
@@ -284,11 +296,19 @@ fn editor(home: &Home<Assembly>) -> Test<Session<Assembly>> {
 }
 
 fn apply(s: &Session<Assembly>, ops: Vec<EditOp>) -> Test<EditOut> {
-    Ok(s.act(Run::fresh(Edit {
+    use worth_query_ops::OpsReadExt;
+    let (parts, keys) = s.act(Edit {
         ops: BoundedVec::new(ops)?,
-    }))
-    .and_then(Acted::executed)?
-    .0)
+    })?;
+    let pin = s.pin()?;
+    let names = keys
+        .into_iter()
+        .map(|key| pin.verify_name(key.0))
+        .collect::<Result<_, _>>()?;
+    Ok(EditOut {
+        parts: parts.into_iter().collect(),
+        names,
+    })
 }
 
 fn ins(weight: u64) -> EditOp {

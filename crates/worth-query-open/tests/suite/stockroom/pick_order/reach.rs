@@ -265,12 +265,9 @@ fn a_reach_installed_for_other_callers_is_not_a_producer_input() {
         .0;
     let s = home.session(principal(&home, "picker", OWNER)).unwrap();
     let before = s.pin().unwrap().commit();
-    let result = s
-        .act(Run::fresh(Edit {
-            ops: worth_query_decl::BoundedVec::new(vec![PickOrderOp::SeedTasks { count: 1 }])
-                .unwrap(),
-        }))
-        .and_then(Acted::executed);
+    let result = s.act(Edit {
+        ops: worth_query_decl::BoundedVec::new(vec![PickOrderOp::SeedTasks { count: 1 }]).unwrap(),
+    });
     assert!(matches!(
         result,
         Err(ref __e) if __e.code() == "HOST_PRODUCER_DEFECT"));

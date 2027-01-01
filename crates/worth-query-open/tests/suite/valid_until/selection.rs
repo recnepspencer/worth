@@ -30,7 +30,7 @@ fn selection_ignores_losing_quotes_and_replaces_an_expired_alternative() {
     time.advance(Duration::from_micros(1)).unwrap();
     assert!(matches!(display.poll().unwrap(), DisplayFrame::Quiet));
     let refused = s
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::CheckOlderRelyNewerSetOlder {
                 older,
                 expected_older_until: at(1),
@@ -38,7 +38,7 @@ fn selection_ignores_losing_quotes_and_replaces_an_expired_alternative() {
                 new_price: 8,
             }])
             .unwrap(),
-        }))
+        })
         .unwrap_err();
     assert_eq!(refused.code(), "REL_LEASE_CHANGED");
     display.renew();
@@ -58,16 +58,14 @@ fn selection_ignores_losing_quotes_and_replaces_an_expired_alternative() {
 fn display_selects_one_waiver_but_action_reads_bind_both() {
     let (time, _home, s) = world();
     let insert = |revision, until| {
-        s.act(Run::fresh(Edit {
+        s.act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::InsertWaiver {
                 revision,
                 until,
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
         .waivers[0]
     };
     let first = insert(1, at(1));
@@ -105,7 +103,7 @@ fn display_selects_one_waiver_but_action_reads_bind_both() {
     display.renew();
     select(&mut display);
     let refused = s
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![
                 OrdersOp::CheckFirstWaiverRelySecondInsertQuote {
                     first,
@@ -114,8 +112,7 @@ fn display_selects_one_waiver_but_action_reads_bind_both() {
                 },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap_err();
     assert_eq!(refused.code(), "REL_LEASE_CHANGED");
 }
@@ -140,10 +137,10 @@ fn equal_memo_output_cannot_hide_a_new_deadline_or_release_a_late_offer() {
     let mut d = s.frames().unwrap();
     for end in [0, 4, 2] {
         if end != 0 {
-            s.act(Run::fresh(SetQuoteUntil {
+            s.act(SetQuoteUntil {
                 row,
                 value: Some(at(end)),
-            }))
+            })
             .unwrap();
         }
         let offer = offered(&mut d);
@@ -184,13 +181,11 @@ fn cold_display_replays_nested_deadline_rows_and_unrelated_durable_hits() {
     let early = quote(&s, 8, Some(at(1)));
     let later = quote(&s, 8, Some(at(4)));
     let note = s
-        .act(Run::fresh(InsertNote {
+        .act(InsertNote {
             scope: None,
             quantity: 3,
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     {
         let mut d = s.frames().unwrap();
         let offer = offered(&mut d);
@@ -209,11 +204,10 @@ fn cold_display_replays_nested_deadline_rows_and_unrelated_durable_hits() {
     let s = home.session(who).unwrap();
     // The answer rests on the price alone. A cold hit must reuse
     // that selection and replay the row's newly disclosed deadline.
-    s.act(Run::fresh(SetQuoteUntil {
+    s.act(SetQuoteUntil {
         row: later,
         value: Some(at(6)),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     let mut d = s.frames().unwrap();
     let offer = offered(&mut d);
@@ -244,13 +238,11 @@ fn cold_display_replays_nested_deadline_rows_and_unrelated_durable_hits() {
 fn ordered_display_demands_share_a_single_unrelated_computation() {
     let (_, home, s) = world();
     let note = s
-        .act(Run::fresh(InsertNote {
+        .act(InsertNote {
             scope: None,
             quantity: 3,
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let mut d = s.frames().unwrap();
     let offer = offered(&mut d);
     let pin = offer.shown().pin();

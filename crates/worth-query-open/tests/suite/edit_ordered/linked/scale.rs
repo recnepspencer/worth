@@ -135,12 +135,7 @@ fn changing_a_box_only_rechecks_its_old_and_new_neighbors() {
             for i in 0..n {
                 ops.push(entry_on_last_op(entry(i64::from(4 * i))));
             }
-            let (seeded, _) = home
-                .session(who)
-                .unwrap()
-                .act(Run::fresh(Change::ops(ops)))
-                .and_then(Acted::executed)
-                .unwrap();
+            let seeded = home.session(who).unwrap().act(Change::ops(ops)).unwrap();
             let (book, anchors) = (seeded.books[0], seeded.entries);
             for (position, at) in [0, n / 2, n - 2].into_iter().enumerate() {
                 *hooks.scale_subject.lock().unwrap() = None;
@@ -175,15 +170,14 @@ fn changing_a_box_only_rechecks_its_old_and_new_neighbors() {
                     };
                     home.session(who)
                         .unwrap()
-                        .act(Run::fresh(ScaleStep {
+                        .act(ScaleStep {
                             book,
                             at,
                             edit,
                             old,
                             new,
                             control,
-                        }))
-                        .and_then(Acted::executed)
+                        })
                         .unwrap();
                     let work = *hooks.scale_calls.lock().unwrap();
                     let mut units = *hooks.scale_units.lock().unwrap();

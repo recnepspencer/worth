@@ -213,13 +213,11 @@ impl Twins {
                     crates: text(""),
                 });
             }
-            let done =
-                w.s.act(Run::fresh(Arrange {
-                    ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-                }))
-                .and_then(Acted::executed);
+            let done = w.s.act(Arrange {
+                ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+            });
             assert_eq!(done.is_err(), abandon, "{done:?} {plans:?}");
-            if let (Ok((out, _)), Some(gone)) = (done, at)
+            if let (Ok(out), Some(gone)) = (done, at)
                 && let Some(&new) = out.shelves.first()
             {
                 next.shelves[gone] = new;

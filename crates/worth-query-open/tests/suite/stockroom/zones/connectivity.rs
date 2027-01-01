@@ -27,17 +27,15 @@ fn a_link_cannot_join_bins_of_another_owner() {
     let a = chain(&s, 1, false)[0];
     let b = chain(&s, 1, false)[0];
     let depot = check(&s, &[a]).owner();
-    let result = s
-        .act(Run::fresh(Arrange {
-            ops: worth_query_decl::BoundedVec::new(vec![ZoneOp::InsertMount {
-                depot,
-                a: Some(a),
-                b: Some(b),
-                active: true,
-            }])
-            .unwrap(),
-        }))
-        .and_then(Acted::executed);
+    let result = s.act(Arrange {
+        ops: worth_query_decl::BoundedVec::new(vec![ZoneOp::InsertMount {
+            depot,
+            a: Some(a),
+            b: Some(b),
+            active: true,
+        }])
+        .unwrap(),
+    });
     assert!(matches!(result, Err(ref e) if e.code().starts_with("REL_")));
     let pin = s.pin().unwrap();
     for id in [a, b] {
@@ -189,12 +187,10 @@ fn a_restored_checkpoint_preserves_mobile_islands_and_world_mounts() {
         let picker = principal(&home, "picker", OWNER);
         let s = home.session(picker).unwrap();
         let seeded = s
-            .act(Run::fresh(Arrange {
+            .act(Arrange {
                 ops: worth_query_decl::BoundedVec::new(vec![ZoneOp::SeedWorldMountsPair]).unwrap(),
-            }))
-            .and_then(Acted::executed)
-            .unwrap()
-            .0;
+            })
+            .unwrap();
         let (x, y) = (seeded.bins[0], seeded.bins[1]);
         let before = s.pin().unwrap();
         let island = before.component_of::<Island>(x).unwrap().unwrap();
@@ -239,16 +235,14 @@ fn cutting_one_of_a_hundred_zones_visits_exactly_its_fifty_members() {
         .0;
     let s = home.session(principal(&home, "picker", OWNER)).unwrap();
     let ids = s
-        .act(Run::fresh(Arrange {
+        .act(Arrange {
             ops: worth_query_decl::BoundedVec::new(vec![ZoneOp::SeedGroupedChains {
                 count: 5000,
                 group_size: 50,
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
         .bins;
     let stats = |id| {
         worth_query_ops::OpsHome::new(&home)
@@ -260,14 +254,13 @@ fn cutting_one_of_a_hundred_zones_visits_exactly_its_fifty_members() {
         assert_eq!(stats(Some(id.id())).settlement.component_visits, 0);
     }
     let before = stats(None);
-    s.act(Run::fresh(Arrange {
+    s.act(Arrange {
         ops: worth_query_decl::BoundedVec::new(vec![ZoneOp::UnrelateLane {
             from: ids[2524],
             to: ids[2525],
         }])
         .unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     let work = stats(None).since(before).unwrap();
     assert_eq!(

@@ -1,9 +1,9 @@
 use worth_query_decl::{EntityRef};
 use worth_query_decl::lowering::{WorthAnswer, AnswerRef};
-use worth_query_host::{ActionPlan, CaseOutput};
+use worth_query_host::{Plan, CaseOutput};
 
-fn replace_digest<A>(plan: &mut ActionPlan<A>, other: ActionPlan<A>) {
-    plan.proposal = other.proposal;
+fn replace_digest<A: worth_query_decl::lowering::WorthAction>(plan: &mut Plan<A>, other: Plan<A>) {
+    plan.intent = other.intent;
 }
 
 fn replace_answer<A: WorthAnswer>(reference: &mut AnswerRef<A>, row: EntityRef<A>) {

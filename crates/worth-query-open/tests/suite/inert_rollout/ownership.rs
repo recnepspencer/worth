@@ -54,11 +54,12 @@ pub enum VaultOp {
     } = 6,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.vault_out",version=1,life=owner)]
 pub struct VaultOut {
-    pub vaults: Vec<EntityRef<Vault>>,
-    pub lockers: Vec<EntityRef<Locker>>,
-    pub folders: Vec<EntityRef<Folder>>,
+    pub vaults: worth_query_decl::BoundedVec<EntityRef<Vault>, 4096>,
+    pub lockers: worth_query_decl::BoundedVec<EntityRef<Locker>, 4096>,
+    pub folders: worth_query_decl::BoundedVec<EntityRef<Folder>, 4096>,
 }
 
 #[worth_query_host::action(name = "vault.edit", writes(Vault, Locker, Folder, Owner))]
@@ -87,9 +88,9 @@ pub fn edit_vault(
             if relate_owner {
                 w.relate::<Owner>(parent, folder)?;
             }
-            out.folders.push(folder);
-            out.vaults.push(parent);
-            out.lockers.push(locker);
+            out.folders.try_push(folder)?;
+            out.vaults.try_push(parent)?;
+            out.lockers.try_push(locker)?;
         }
         VaultOp::SealLockerPin { locker, pin } => {
             w.seal(locker, Locker::PIN, &pin, (&keys, &scope))?;
@@ -113,11 +114,11 @@ pub fn edit_vault(
             w.set(folder, Folder::LABEL, label)?;
         }
         VaultOp::InsertVault { label } => {
-            out.vaults.push(w.insert(Vault {
+            out.vaults.try_push(w.insert(Vault {
                 label,
                 pin: None,
                 drawing: None,
-            })?);
+            })?)?;
         }
         VaultOp::SetVaultPin { vault, pin } => match pin {
             Some(pin) => w.seal(vault, Vault::PIN, &pin, (&keys, &scope))?,
@@ -158,14 +159,12 @@ fn land(change: Change, diverge: bool, production: bool) {
     let who = principal(&home, "editor", OWNER);
     let session = home.session(who).unwrap();
     let out = session
-        .act(Run::fresh(EditVault {
+        .act(EditVault {
             op: VaultOp::SeedOwnerAndLocker {
                 relate_owner: matches!(change, Change::RemoveOwner),
             },
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let (locker, parent, folder) = (out.lockers[0], out.vaults[0], out.folders[0]);
     let destination = ScopeKey::__from_raw_storage(1);
     grant(
@@ -185,13 +184,12 @@ fn land(change: Change, diverge: bool, production: bool) {
         },
     );
     session
-        .act(Run::fresh(EditVault {
+        .act(EditVault {
             op: VaultOp::SealLockerPin {
                 locker,
                 pin: text("1234"),
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 
     let branches = session.branches();
@@ -207,7 +205,7 @@ fn land(change: Change, diverge: bool, production: bool) {
     };
     branches.switch(source).unwrap();
     session
-        .act(Run::fresh(EditVault {
+        .act(EditVault {
             op: VaultOp::MoveAndUpdate {
                 parent,
                 folder,
@@ -219,19 +217,17 @@ fn land(change: Change, diverge: bool, production: bool) {
                     Change::Move => 0,
                 },
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     branches.switch(target).unwrap();
     if diverge {
         session
-            .act(Run::fresh(EditVault {
+            .act(EditVault {
                 op: VaultOp::SetFolderLabel {
                     folder,
                     label: text("target"),
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
     }
     let revealable = || {
@@ -290,12 +286,10 @@ fn visible_pin_insertion_replacement_and_clear_still_require_a_production_source
     let who = principal(&home, "editor", &[OWNER, &[Ability::Reveal]].concat());
     let session = home.session(who).unwrap();
     let vault = session
-        .act(Run::fresh(EditVault {
+        .act(EditVault {
             op: VaultOp::InsertVault { label: text("row") },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
         .vaults[0];
     let branches = session.branches();
     for (name, value) in [
@@ -305,13 +299,12 @@ fn visible_pin_insertion_replacement_and_clear_still_require_a_production_source
     ] {
         let target = branches.create(&format!("before-{name}")).unwrap();
         session
-            .act(Run::fresh(EditVault {
+            .act(EditVault {
                 op: VaultOp::SetVaultPin {
                     vault,
                     pin: value.map(text),
                 },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         let source = branches.create(name).unwrap();
         branches.switch(target).unwrap();

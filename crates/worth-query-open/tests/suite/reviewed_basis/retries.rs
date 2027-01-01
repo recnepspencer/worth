@@ -9,28 +9,26 @@ fn a_viewer_cannot_distinguish_unused_in_flight_and_committed_keys() {
     let who = principal(&home, "viewer", VIEWER);
     let viewer = home.session(who).unwrap();
     let probe = || {
-        let request = Run::fresh(EditCad {
+        let request = EditCad {
             batch: CadOps::default(),
-        });
-        viewer.act(match keyed() {
-            Some(key) => request.with_request_key(key),
-            None => request,
-        })
+        };
+        match keyed() {
+            Some(key) => viewer.act_keyed(key, request),
+            None => viewer.act(request),
+        }
     };
     let unused = probe();
     let in_flight = std::thread::scope(|scope| {
         let acting = scope.spawn(|| {
-            let request = Run::fresh(EditCad {
+            let request = EditCad {
                 batch: CadOps {
                     ops: vec![CadOp::Pause],
                 },
-            });
-            writer
-                .act(match keyed() {
-                    Some(key) => request.with_request_key(key),
-                    None => request,
-                })
-                .and_then(Acted::executed)
+            };
+            match keyed() {
+                Some(key) => writer.act_keyed(key, request),
+                None => writer.act(request),
+            }
         });
         hooks.apply_batch_pause.wait_entered();
         let seen = probe();
@@ -42,8 +40,9 @@ fn a_viewer_cannot_distinguish_unused_in_flight_and_committed_keys() {
         let Err(ref error) = result else {
             panic!("key state disclosed: {result:?}");
         };
+        let host_error = worth_query_host::Error::from(error.clone());
         let worth_query_runtime::ErrorInner::Authz(denied) =
-            worth_query_runtime::error_inner(error)
+            worth_query_runtime::error_inner(&host_error)
         else {
             panic!("key state disclosed: {result:?}");
         };
@@ -65,24 +64,29 @@ fn a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase() {
     let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let shown = session.durable_shown().unwrap();
     let attempt = |raw, payload| {
-        let request = RunKey::unbounded([raw; 32]).with_request([payload; 32]);
-        session.act(worth_query_host::Run::reviewed(
-            shown.head(),
-            request,
-            ApplyBatch {
-                insert_name: Some(text("original")),
-                insert_x: Some(i64::from(payload)),
-                ..ApplyBatch::empty()
-            },
-        ))
+        let request = IdempotencyKey::unbounded([raw; 32]);
+        session.execute(
+            &session
+                .plan_reviewed(
+                    shown.head(),
+                    request,
+                    ApplyBatch {
+                        insert_name: Some(text("original")),
+                        insert_x: Some(i64::from(payload)),
+                        ..ApplyBatch::empty()
+                    },
+                )
+                .unwrap(),
+            None,
+        )
     };
-    let (row, receipt) = attempt(1, 7).and_then(Acted::executed).unwrap();
+    let row = attempt(1, 7).unwrap();
     let row = row.unwrap();
     let after = session.branch_head().unwrap();
     assert_ne!(shown.head().position(), &after);
-    let classify = |answer: Result<worth_query_host::Acted<_>, Error>| match answer {
-        Ok(Acted::Replayed { stamp, .. }) if stamp == receipt.stamp() => 1,
-        Ok(Acted::Conflict) => 2,
+    let classify = |answer: Result<_, worth_query_host::Refused>| match answer {
+        Ok(Some(id)) if id == row => 1,
+        Err(worth_query_host::Refused::IdempotencyConflict {}) => 2,
         Err(ref __e) if __e.code() == "REL_HEAD_MOVED" => 3,
         other => panic!("unexpected response {other:?}"),
     };
@@ -102,15 +106,23 @@ fn a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase() {
     assert_eq!(session.branch_head().unwrap(), after);
     assert_eq!(session.pin().unwrap().view(row).unwrap().x, 7);
     let newer = session.durable_shown().unwrap();
-    let reused = session.act(worth_query_host::Run::reviewed(
-        newer.head(),
-        RunKey::unbounded([1; 32]).with_request([7; 32]),
-        ApplyBatch {
-            panic_if_ran: true,
-            ..ApplyBatch::empty()
-        },
+    let reused = session.execute(
+        &session
+            .plan_reviewed(
+                newer.head(),
+                IdempotencyKey::unbounded([1; 32]),
+                ApplyBatch {
+                    panic_if_ran: true,
+                    ..ApplyBatch::empty()
+                },
+            )
+            .unwrap(),
+        None,
+    );
+    assert!(matches!(
+        reused,
+        Err(worth_query_host::Refused::IdempotencyConflict {})
     ));
-    assert!(matches!(reused, Ok(Acted::Conflict)));
 }
 
 #[test]
@@ -122,47 +134,51 @@ fn the_same_key_is_independent_across_readers_and_branches() {
         .switch(editor.branches().create("side").unwrap())
         .unwrap();
     let review = editor.durable_shown().unwrap();
-    let foreign = second.act(worth_query_host::Run::reviewed(
-        review.head(),
-        key(),
-        ApplyBatch {
-            panic_if_ran: true,
-            ..ApplyBatch::empty()
-        },
-    ));
+    let foreign = second.execute(
+        &second
+            .plan_reviewed(
+                review.head(),
+                key(),
+                ApplyBatch {
+                    panic_if_ran: true,
+                    ..ApplyBatch::empty()
+                },
+            )
+            .unwrap(),
+        None,
+    );
     assert!(foreign.is_err());
     let mut stamps = Vec::new();
     for session in [&editor, &second, &side] {
         let shown = session.durable_shown().unwrap();
         let (_, receipt) = session
-            .act(worth_query_host::Run::reviewed(
-                shown.head(),
-                key(),
-                ApplyBatch::empty(),
-            ))
-            .and_then(Acted::executed)
+            .observe_publication(|session| {
+                session.execute(
+                    &session
+                        .plan_reviewed(shown.head(), key(), ApplyBatch::empty())
+                        .unwrap(),
+                    None,
+                )
+            })
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         assert!(!stamps.contains(&receipt.stamp()));
         stamps.push(receipt.stamp());
-        let replayed = session.act(worth_query_host::Run::reviewed(
-            shown.head(),
-            key(),
-            ApplyBatch::empty(),
-        ));
-        assert!(
-            matches!(replayed, Ok(Acted::Replayed { stamp, .. }) if stamp == receipt.stamp()),
-            "{replayed:?}"
+        let replayed = session.execute(
+            &session
+                .plan_reviewed(shown.head(), key(), ApplyBatch::empty())
+                .unwrap(),
+            None,
         );
+        assert!(matches!(replayed, Ok(None)), "{replayed:?}");
     }
-    let replayed = editor.act(worth_query_host::Run::reviewed(
-        review.head(),
-        key(),
-        ApplyBatch::empty(),
-    ));
-    assert!(
-        matches!(replayed, Ok(Acted::Replayed { stamp, .. }) if stamp == stamps[0]),
-        "{replayed:?}"
+    let replayed = editor.execute(
+        &editor
+            .plan_reviewed(review.head(), key(), ApplyBatch::empty())
+            .unwrap(),
+        None,
     );
+    assert!(matches!(replayed, Ok(None)), "{replayed:?}");
 }
 
 #[test]
@@ -173,38 +189,45 @@ fn another_editors_in_flight_claim_does_not_hide_a_stale_review() {
     let peer = home.session(principal(&home, "peer", EDITOR)).unwrap();
     let stale = peer.durable_shown().unwrap();
     editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: text("moved"),
             x: 3,
             y: 4,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let probe = || {
-        peer.act(worth_query_host::Run::reviewed(
-            stale.head(),
-            key(),
-            ApplyBatch {
-                panic_if_ran: true,
-                ..ApplyBatch::empty()
-            },
-        ))
+        peer.execute(
+            &peer
+                .plan_reviewed(
+                    stale.head(),
+                    key(),
+                    ApplyBatch {
+                        panic_if_ran: true,
+                        ..ApplyBatch::empty()
+                    },
+                )
+                .unwrap(),
+            None,
+        )
     };
     let unused = probe();
     let shown = editor.durable_shown().unwrap();
     let busy = std::thread::scope(|scope| {
         let acting = scope.spawn(|| {
-            editor
-                .act(worth_query_host::Run::reviewed(
-                    shown.head(),
-                    key(),
-                    ApplyBatch {
-                        pause: true,
-                        ..ApplyBatch::empty()
-                    },
-                ))
-                .and_then(Acted::executed)
+            editor.execute(
+                &editor
+                    .plan_reviewed(
+                        shown.head(),
+                        key(),
+                        ApplyBatch {
+                            pause: true,
+                            ..ApplyBatch::empty()
+                        },
+                    )
+                    .unwrap(),
+                None,
+            )
         });
         hooks.apply_batch_pause.wait_entered();
         let seen = probe();

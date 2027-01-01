@@ -11,27 +11,24 @@ use worth_query_ops::OpsLiveExt;
 use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{Acted, ChangeKind, Frame, Pace, RowChange, Run, Session};
+use worth_query_host::{ChangeKind, Frame, Pace, RowChange, Session};
 
 use super::fixture::{editor_home, Cad, Part, PartsByName};
 
 fn insert(session: &Session<Cad>, name: &str, x: i64) -> EntityRef<Part> {
     session
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text(name),
             x,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
 }
 
 fn set_x(session: &Session<Cad>, row: EntityRef<Part>, x: i64) {
     session
-        .act(Run::fresh(crate::suite::fixture::SetPartX { part: row, x }))
-        .and_then(Acted::executed)
+        .act(crate::suite::fixture::SetPartX { part: row, x })
         .unwrap();
 }
 

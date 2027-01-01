@@ -11,7 +11,7 @@ use std::sync::{
 };
 use worth_devtools::{DevToolsDock, TransactionTapConfig};
 use worth_query_decl::{Ability, Timestamp};
-use worth_query_host::{Acted, GrantTarget, Run, Session, MAIN};
+use worth_query_host::{GrantTarget, Session, MAIN};
 use worth_query_open::{Clock, CursorKey, HomeConfig, ManualClock, RamDisk};
 
 type Race = (usize, Box<dyn FnOnce() + Send>);
@@ -59,12 +59,11 @@ impl Clock for Interleave {
 }
 
 fn publish(s: &Session<Gov>, amount: i64) {
-    s.act(Run::fresh(InsertItem {
+    s.act(InsertItem {
         scope: 0,
         amount,
         cost: 1,
-    }))
-    .and_then(Acted::executed)
+    })
     .expect("commit");
 }
 

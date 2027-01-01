@@ -5,7 +5,6 @@ use super::*;
 use std::sync::{mpsc, Barrier};
 use std::thread;
 use std::time::Duration;
-use worth_query_ops::OpsCommittedExt;
 
 const ROUNDS: usize = 40;
 
@@ -107,17 +106,20 @@ fn committed_while_settling_again(apart: f64) -> usize {
     }));
     let (block, attempts) = thread::scope(|threads| {
         let writing = threads.spawn(|| {
-            let acted = writer.act(Run::fresh(Edit {
-                ops: worth_query_decl::BoundedVec::new(vec![FloorOp::InsertBlock {
-                    scope_raw: Some(OWNERS[0].get()),
-                    area: cube([0.0; 3], 1.0),
-                    load: 1,
-                    cost: 1,
-                    run_hook: true,
-                }])
-                .unwrap(),
-            }));
-            let (out, committed) = acted.and_then(Acted::executed).unwrap();
+            let acted = writer.observe_publication(|s| {
+                s.act(Edit {
+                    ops: worth_query_decl::BoundedVec::new(vec![FloorOp::InsertBlock {
+                        scope_raw: Some(OWNERS[0].get()),
+                        area: cube([0.0; 3], 1.0),
+                        load: 1,
+                        cost: 1,
+                        run_hook: true,
+                    }])
+                    .unwrap(),
+                })
+            });
+            let (out, committed) = acted.unwrap();
+            let committed = committed.unwrap();
             (out.blocks[0], committed.attempts())
         });
         settling.recv().unwrap();

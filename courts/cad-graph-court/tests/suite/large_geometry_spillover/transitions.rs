@@ -56,15 +56,13 @@ fn derived_solids_read_back_bit_identical_across_reopen_fork_merge_and_history()
         },
     )
     .unwrap();
-    let cut = run_action(
-        &session,
-        InsertNamedCut {
+    let cut = session
+        .act_ephemeral(InsertNamedCut {
             name: feature_name("wrap_cut_34"),
             slots: 34,
             note: text("34 slots"),
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let pin = session.pin().unwrap();
     let shell = pin.query(CutShells).unwrap().rows()[0].id().unwrap();
     let name = pin.follow(shell).unwrap();

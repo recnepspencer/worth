@@ -8,7 +8,7 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, Landing, PurposeId,
     RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Violation, WorthBranch, WorthEntity, WorthKey,
 };
-use worth_query_host::{Draft, Error, Grant, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{Draft, Error, Grant, GrantTarget, Home, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
@@ -153,11 +153,9 @@ fn world(count: usize) -> (Home<Parts>, Session<Parts>) {
         seeded(&home, || {
             home.session(admin)
                 .unwrap()
-                .act(Run::fresh(SeedHidden {
+                .act(SeedHidden {
                     count: count as u32,
-                }))
-                .unwrap()
-                .executed()
+                })
                 .unwrap();
         });
     }
@@ -166,13 +164,11 @@ fn world(count: usize) -> (Home<Parts>, Session<Parts>) {
 }
 
 fn attempt(session: &Session<Parts>, state: i64) -> Result<(), Error> {
-    session
-        .act(Run::fresh(InsertPart {
-            key: BoundedString::new("visible").unwrap(),
-            state,
-        }))?
-        .executed()
-        .map(drop)
+    session.act(InsertPart {
+        key: BoundedString::new("visible").unwrap(),
+        state,
+    })?;
+    Ok(())
 }
 
 fn bytes(error: Error) -> String {
@@ -258,12 +254,10 @@ fn both_merge_paths_select_the_same_disclosed_subject() {
         if diverge {
             seeded(&home, || {
                 session
-                    .act(Run::fresh(InsertPart {
+                    .act(InsertPart {
                         key: BoundedString::new("other").unwrap(),
                         state: 0,
-                    }))
-                    .unwrap()
-                    .executed()
+                    })
                     .unwrap();
             });
         }
@@ -320,12 +314,10 @@ fn rewinds_select_only_a_disclosed_failure_at_the_destination() {
         seeded(&home, || {
             attempt(&session, state).unwrap();
             session
-                .act(Run::fresh(InsertPart {
+                .act(InsertPart {
                     key: BoundedString::new("other").unwrap(),
                     state: 0,
-                }))
-                .unwrap()
-                .executed()
+                })
                 .unwrap();
         });
         let error = session
@@ -345,12 +337,10 @@ fn rewinds_select_only_a_disclosed_failure_at_the_destination() {
     attempt(&session, 0).unwrap();
     seeded(&home, || {
         session
-            .act(Run::fresh(SetPartState {
+            .act(SetPartState {
                 row: visible(),
                 value: 1,
-            }))
-            .unwrap()
-            .executed()
+            })
             .unwrap();
     });
     session

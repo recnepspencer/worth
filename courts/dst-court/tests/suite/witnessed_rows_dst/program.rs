@@ -150,6 +150,7 @@ pub type FilledAssembly = (
 );
 
 #[worth_query_host::action(
+    ephemeral,
     name = "works.fill_assembly",
     writes(Container, Root, Member, Recipe, Inner, Supplied)
 )]

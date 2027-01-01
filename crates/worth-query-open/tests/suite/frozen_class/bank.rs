@@ -131,28 +131,24 @@ fn closed_statement_preserves_lines_and_recomputes_at_the_current_rate() {
         .0;
     let who = principal(&home, "teller", OWNER);
     let s = home.session(who).unwrap();
-    let ((statement, line, rate), _) = s
-        .act(Run::fresh(
-            ActClosedStatementPreservesLinesAndRecomputesAtTheCurrentRate {},
-        ))
-        .and_then(Acted::executed)
+    let (statement, line, rate) = s
+        .act(ActClosedStatementPreservesLinesAndRecomputesAtTheCurrentRate {})
         .unwrap();
-    s.act(Run::fresh(
-        ActClosedStatementPreservesLinesAndRecomputesAtTheCurrentRate2 { statement },
-    ))
-    .unwrap();
+    s.act(ActClosedStatementPreservesLinesAndRecomputesAtTheCurrentRate2 { statement })
+        .unwrap();
     let closed = s.pin().unwrap();
     frozen(
-        s.act(Run::fresh(SetLineAmount {
+        s.act(SetLineAmount {
             row: line,
             value: 7,
-        })),
+        })
+        .map_err(worth_query_host::Error::from),
         statement.id(),
     );
-    s.act(Run::fresh(SetRatePrice {
+    s.act(SetRatePrice {
         row: rate,
         value: 5,
-    }))
+    })
     .unwrap();
     assert_eq!(closed.output::<Converted>(statement).unwrap(), Some(6));
     let latest = s.pin().unwrap();

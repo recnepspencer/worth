@@ -8,7 +8,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthKey,
     WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer, WorthRelation,
 };
-use worth_query_host::{Acted, Error, Home, Run};
+use worth_query_host::{Error, Home};
 use worth_query_open::{NamePlan, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -132,12 +132,13 @@ pub enum LedgerOp {
     RelateLastInvoiceInLastPeriod = 14,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.ledger_out",version=1,life=owner)]
 pub struct LedgerOut {
-    pub books: Vec<EntityRef<Book>>,
-    pub periods: Vec<EntityRef<Period>>,
-    pub invoices: Vec<EntityRef<Invoice>>,
-    pub payments: Vec<EntityRef<Payment>>,
+    pub books: worth_query_decl::BoundedVec<EntityRef<Book>, 4096>,
+    pub periods: worth_query_decl::BoundedVec<EntityRef<Period>, 4096>,
+    pub invoices: worth_query_decl::BoundedVec<EntityRef<Invoice>, 4096>,
+    pub payments: worth_query_decl::BoundedVec<EntityRef<Payment>, 4096>,
 }
 
 #[derive(WorthAction)]
@@ -163,14 +164,14 @@ where
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Period>
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Relation, InPeriod>,
 {
-    type Output = LedgerOut;
+    type Made = LedgerOut;
     type Refusal = Error;
 
     fn apply(
         d: &mut worth_query_host::Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = LedgerOut::default();
         for op in input.ops.as_slice().iter().cloned() {
             match op {
@@ -178,10 +179,10 @@ where
                     d.in_scope(scope);
                 }
                 LedgerOp::InsertBook { year } => {
-                    out.books.push(d.insert(Book { year })?);
+                    out.books.try_push(d.insert(Book { year })?)?;
                 }
                 LedgerOp::InsertPeriod { closed } => {
-                    out.periods.push(d.insert(Period { closed })?);
+                    out.periods.try_push(d.insert(Period { closed })?)?;
                 }
                 LedgerOp::SetPeriodClosed { period, closed } => {
                     d.set(period, Period::CLOSED, closed)?;
@@ -191,19 +192,19 @@ where
                     number,
                     cents,
                 } => {
-                    out.invoices.push(d.insert(Invoice {
+                    out.invoices.try_push(d.insert(Invoice {
                         book,
                         number,
                         cents,
-                    })?);
+                    })?)?;
                 }
                 LedgerOp::InsertInvoiceOnLastBook { number, cents } => {
                     let book = *out.books.last().unwrap();
-                    out.invoices.push(d.insert(Invoice {
+                    out.invoices.try_push(d.insert(Invoice {
                         book,
                         number,
                         cents,
-                    })?);
+                    })?)?;
                 }
                 LedgerOp::SetInvoiceNumber { invoice, number } => {
                     d.set(invoice, Invoice::NUMBER, number)?;
@@ -217,19 +218,19 @@ where
                     number,
                     active,
                 } => {
-                    out.payments.push(d.insert(Payment {
+                    out.payments.try_push(d.insert(Payment {
                         book,
                         number,
                         active,
-                    })?);
+                    })?)?;
                 }
                 LedgerOp::InsertPaymentOnLastBook { number, active } => {
                     let book = *out.books.last().unwrap();
-                    out.payments.push(d.insert(Payment {
+                    out.payments.try_push(d.insert(Payment {
                         book,
                         number,
                         active,
-                    })?);
+                    })?)?;
                 }
                 LedgerOp::SetPaymentNumber { payment, number } => {
                     d.set(payment, Payment::NUMBER, number)?;
@@ -300,8 +301,8 @@ fn linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition() {
     let home = open(&disk);
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops([
+    let seeded = s
+        .act(Edit::ops([
             LedgerOp::InsertBook { year: 2026 },
             LedgerOp::InsertInvoiceOnLastBook {
                 number: 1,
@@ -311,8 +312,7 @@ fn linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition() {
                 number: 1,
                 active: true,
             },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (book, first, invoice) = (seeded.books[0], seeded.payments[0], seeded.invoices[0]);
     let pin = s.pin().unwrap();
@@ -333,44 +333,41 @@ fn linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition() {
     drop(home);
     let home = open(&disk);
     let s = home.session(who).unwrap();
-    let dispute = s.act(Run::fresh(Edit::ops([LedgerOp::SetPaymentActive {
+    let dispute = s.act(Edit::ops([LedgerOp::SetPaymentActive {
         payment: first,
         active: false,
-    }])));
+    }]));
     assert!(
         matches!(dispute.as_ref().err(), Some(__e) if __e.code() == "REL_BROKEN_REFERENCE"),
         "{:?}",
         dispute.err()
     );
     assert_eq!(s.pin().unwrap().commit(), head);
-    let duplicate = s.act(Run::fresh(Edit::ops([LedgerOp::InsertPayment {
+    let duplicate = s.act(Edit::ops([LedgerOp::InsertPayment {
         book,
         number: 1,
         active: true,
-    }])));
+    }]));
     assert!(matches!(
         duplicate,
         Err(ref __e) if __e.code() == "REL_CONTESTED_KEY"));
     assert_eq!(s.pin().unwrap().commit(), head);
-    let broken = s.act(Run::fresh(Edit::ops([LedgerOp::SetInvoiceCents {
-        invoice,
-        cents: 0,
-    }])));
+    let broken = s.act(Edit::ops([LedgerOp::SetInvoiceCents { invoice, cents: 0 }]));
     assert!(matches!(
         broken,
         Err(ref __e) if __e.code() == "REL_BROKEN_REFERENCE"
     ));
     assert_eq!(s.pin().unwrap().commit(), head);
-    let missing = s.act(Run::fresh(Edit::ops([LedgerOp::SetInvoiceNumber {
+    let missing = s.act(Edit::ops([LedgerOp::SetInvoiceNumber {
         invoice,
         number: 2,
-    }])));
+    }]));
     assert!(matches!(
         missing,
         Err(ref __e) if __e.code() == "REL_BROKEN_REFERENCE"
     ));
     assert_eq!(s.pin().unwrap().commit(), head);
-    s.act(Run::fresh(Edit::ops([
+    s.act(Edit::ops([
         LedgerOp::SetPaymentActive {
             payment: first,
             active: false,
@@ -380,7 +377,7 @@ fn linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition() {
             number: 1,
             active: true,
         },
-    ])))
+    ]))
     .unwrap();
     let pin = s.pin().unwrap();
     assert_eq!(pin.get_row(id).unwrap().unwrap().payment, payment);
@@ -395,7 +392,7 @@ fn two_dirty_subjects_have_no_race_winner() {
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let head = s.pin().unwrap().commit();
-    let result = s.act(Run::fresh(Edit::ops([
+    let result = s.act(Edit::ops([
         LedgerOp::InsertBook { year: 2026 },
         LedgerOp::InsertInvoiceOnLastBook {
             number: 1,
@@ -409,7 +406,7 @@ fn two_dirty_subjects_have_no_race_winner() {
             number: 1,
             active: true,
         },
-    ])));
+    ]));
     assert!(matches!(
         result,
         Err(ref __e) if __e.code() == "REL_CONTESTED_KEY"));
@@ -440,7 +437,7 @@ fn reference_cohort_trace() {
                     active: true,
                 });
             }
-            let result = session.act(Run::fresh(Edit::ops(ops)));
+            let result = session.act(Edit::ops(ops));
             if op == "missing" {
                 assert!(matches!(result, Err(ref e) if e.code() == "REL_BROKEN_REFERENCE"));
             } else {

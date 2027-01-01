@@ -24,7 +24,8 @@ System guarantee: `replay_answers_alike`, `retire_answers_alike`,
 
 Assumptions:
   A1 The edge withholds unsafe host refusals as a missing route in
-     `collapse_for_wire` (crates/worth-http/src/error.rs)
+     `Error::problem` (crates/worth-http/src/error.rs) through
+     `Error::external_refusal` (crates/worth-query-runtime/src/error/external.rs)
      over `Error::spec` (crates/worth-relational/src/error/spec.rs,
      crates/worth-query-runtime/src/error/spec.rs, crates/worth-store/src/error.rs,
      crates/worth-merge/src/error.rs). Modelled by `answer`. The twin-world suite

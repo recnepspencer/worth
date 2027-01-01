@@ -135,19 +135,27 @@ impl Authority {
                     decode_admitted::<S::Plain>(body, DecodeBudget::STORED)
                         .map_err(|_| Error::Invalid)?,
                 );
-                crate::router::acted_error(
-                    session
-                        .write_secret::<A, E, S, I>(id, field, Some(&plain), None, custody)
-                        .map_err(|_| Error::Missing)?,
-                )?;
+                session
+                    .write_secret::<A, E, S, I>(id, field, Some(&plain), None, custody)
+                    .map_err(|error| {
+                        if error.code() == "HOST_RELEASE_UNAVAILABLE" {
+                            Error::from(error)
+                        } else {
+                            Error::Missing
+                        }
+                    })?;
             }
             Operation::Rotate => {
                 let version = keys.active_version(kms).map_err(|_| Error::Transport)?;
-                crate::router::acted_error(
-                    session
-                        .write_secret::<A, E, S, I>(id, field, None, Some(version), custody)
-                        .map_err(|_| Error::Missing)?,
-                )?;
+                session
+                    .write_secret::<A, E, S, I>(id, field, None, Some(version), custody)
+                    .map_err(|error| {
+                        if error.code() == "HOST_RELEASE_UNAVAILABLE" {
+                            Error::from(error)
+                        } else {
+                            Error::Missing
+                        }
+                    })?;
             }
             Operation::Reveal => {
                 let (intent, target) = (reveal_intent(id, field), GrantTarget::Entity(id.id()));

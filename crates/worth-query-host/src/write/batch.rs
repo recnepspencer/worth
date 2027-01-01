@@ -1,7 +1,7 @@
 //! One fresh transaction for heterogeneous, replayable, latest-basis inputs.
 //! Only the write attempts are scoped to an item. The relational read set,
 //! created rows and settlement remain on the same transaction throughout.
-use super::{Acted, Draft, InstalledAction, Repeat};
+use super::{Draft, InstalledAction, Repeat};
 use crate::Error;
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
@@ -68,15 +68,24 @@ impl<P: ProgramScope> Batch<P> {
         resources: &P::Resources,
         (branch, reader): (worth_id::BranchId, worth_relational::Reader),
         principal: EntityId,
-    ) -> Result<Acted<Vec<EntityId>>, Error> {
+    ) -> Result<Vec<EntityId>, Error> {
         let batch = self;
-        super::act(
+        let (made, _): (_, Option<worth_home::Receipt>) = super::act(
             core,
             resources,
             (branch, reader),
-            (principal, None, None, None),
+            (principal, None, None),
             None,
+            worth_query_runtime::plan_intent(
+                core.program.name(),
+                BatchRoot::ACTION,
+                principal,
+                &[],
+                None,
+                None,
+            ),
             Repeat::Fresh,
+            None,
             &mut |draft: &mut Draft<'_, P, BatchRoot>| {
                 draft.inner.log.fields.birth_order = Some(Vec::new());
                 let mut basis = Some(Vec::with_capacity(batch.items.len()));
@@ -116,7 +125,8 @@ impl<P: ProgramScope> Batch<P> {
                     .unwrap_or_default())
             },
             None,
-        )
+        )?;
+        Ok(made)
     }
 }
 

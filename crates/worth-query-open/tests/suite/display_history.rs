@@ -10,7 +10,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     BranchHead, BranchId, CommitId, Draft, EntityName, Error, HistoryStep, Home, NameSelection,
-    ReadHead, ResolvedName, Run, Session, StagedBlobId,
+    ReadHead, ResolvedName, Session, StagedBlobId,
 };
 use worth_query_open::{FsMedia, Media, OpenReport, RamDisk, RamMedia};
 use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
@@ -42,7 +42,7 @@ pub enum Role {
 #[worth(name = "sheet.names", entity = Face, role = Role)]
 pub struct Names;
 
-#[worth_query_host::action(name = "sheet.seed_faces", writes(Face))]
+#[worth_query_host::action(ephemeral, name = "sheet.seed_faces", writes(Face))]
 pub fn seed_faces(draft: &mut Draft<'_, Sheet, SeedFaces>) -> Result<Vec<Selection>, Error> {
     (1..=6_u32)
         .map(|height| {
@@ -128,7 +128,7 @@ fn sheet(home: &Home<Sheet>) -> (Session<Sheet>, Vec<Selection>) {
     let s = home.session(principal(home, "designer", OWNER)).unwrap();
     let line = s.branches().create("personal").unwrap();
     s.branches().switch(line).unwrap();
-    let (faces, _) = s.act(Run::fresh(SeedFaces {})).unwrap().executed().unwrap();
+    let faces = s.act_ephemeral(SeedFaces {}).unwrap();
     (s, faces)
 }
 
@@ -177,12 +177,10 @@ fn display_edit_then_undo(
     let line = s.current_branch().unwrap();
     let original = s.pin().unwrap().commit();
     let face = faces[0].0;
-    s.act(Run::fresh(SetFaceWidth {
+    s.act(SetFaceWidth {
         row: face,
         value: 17,
-    }))
-    .unwrap()
-    .executed()
+    })
     .unwrap();
     let edited = s.pin().unwrap();
     let after_edit = s.branch_head().unwrap();

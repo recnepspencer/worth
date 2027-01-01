@@ -8,7 +8,7 @@
 //! history needs the same rights as writing.
 
 use worth_query_decl::{BranchProtection, EntityRef};
-use worth_query_host::{Acted, HistoryStep, Run, Session, MAIN};
+use worth_query_host::{HistoryStep, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{config, editor_home, open_on, principal, Cad, Part, EDITOR, VIEWER};
@@ -19,22 +19,19 @@ fn head_y(session: &Session<Cad>, part: EntityRef<Part>) -> i64 {
 
 fn set_y(session: &Session<Cad>, part: EntityRef<Part>, y: i64) {
     session
-        .act(Run::fresh(crate::suite::fixture::SetPartY { part, y }))
-        .and_then(Acted::executed)
+        .act(crate::suite::fixture::SetPartY { part, y })
         .unwrap();
 }
 
 fn bolt(session: &Session<Cad>) -> EntityRef<Part> {
-    let (bolt, _) = session
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    session
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("bolt"),
             x: 0,
             y: 0,
-        }))
-        .and_then(Acted::executed)
-        .unwrap();
-    bolt
+        })
+        .unwrap()
 }
 
 #[test]

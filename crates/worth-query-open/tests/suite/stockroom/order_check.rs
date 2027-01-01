@@ -13,7 +13,7 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, Verdict,
     WorthEntity, WorthProducer, WorthReach,
 };
-use worth_query_host::{Acted, Draft, Error, Run, Session};
+use worth_query_host::{Draft, Error, Session};
 use worth_query_open::{RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -77,7 +77,7 @@ pub type Reorder = ReorderAction;
 pub fn reorder_action(
     d: &mut Draft<'_, Picking, Reorder>,
     ops: worth_query_decl::BoundedVec<ReorderOp, 4096>,
-) -> Result<Vec<EntityRef<Pick>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Pick>, 65536>, Error> {
     let mut picks = Vec::new();
     for op in ops.as_slice().iter().cloned() {
         match op {
@@ -103,7 +103,7 @@ pub fn reorder_action(
             }
         }
     }
-    Ok(picks)
+    Ok(worth_query_decl::BoundedVec::new(picks)?)
 }
 
 worth_program! {
@@ -118,11 +118,11 @@ fn reorder(
     ops: impl Into<Vec<ReorderOp>>,
 ) -> Result<Vec<EntityRef<Pick>>, Error> {
     session
-        .act(Run::fresh(Reorder {
+        .act(Reorder {
             ops: worth_query_decl::BoundedVec::new(ops.into()).unwrap(),
-        }))
-        .and_then(Acted::executed)
-        .map(|(answer, _)| answer)
+        })
+        .map(|ids| ids.to_vec())
+        .map_err(worth_query_host::Error::from)
 }
 
 #[test]

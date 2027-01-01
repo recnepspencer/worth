@@ -4,7 +4,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthKey,
     WorthProducer,
 };
-use worth_query_host::{Acted, ApprovalDigest, Home, Run, MAIN};
+use worth_query_host::{ApprovalDigest, Home, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsReadExt;
 
@@ -108,12 +108,11 @@ fn ring(months: u64, shuffled: bool) -> (ApprovalDigest, Vec<EntityRef<Instalmen
     let branches = session.branches();
     let fork = branches.create("schedule").unwrap();
     branches.switch(fork).unwrap();
-    let (loan, _) = session
-        .act(Run::fresh(InsertLoan {
+    let loan = session
+        .act(InsertLoan {
             scope: None,
             months,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let pin = session.pin().unwrap();
     let ids: Vec<_> = pin
@@ -156,12 +155,10 @@ fn a_recyclable_loan_cannot_supply_the_life_of_a_target() {
     let who = principal(&home, "lender", OWNER);
     let session = home.session(who).unwrap();
     let before = session.pin().unwrap().commit();
-    let result = session
-        .act(Run::fresh(Issue {
-            key: worth_query_decl::BoundedString::new("loan").unwrap(),
-            months: 1,
-        }))
-        .and_then(Acted::executed);
+    let result = session.act(Issue {
+        key: worth_query_decl::BoundedString::new("loan").unwrap(),
+        months: 1,
+    });
     assert!(result.is_err());
     assert_eq!(session.pin().unwrap().commit(), before);
 }
@@ -187,15 +184,15 @@ fn unresolved_forward_target_refuses_the_whole_batch() {
     let session = home.session(who).unwrap();
     let before = session.pin().unwrap().commit();
     let error = session
-        .act(Run::fresh(InsertLoan {
+        .act(InsertLoan {
             scope: None,
             months: 2,
-        }))
-        .and_then(Acted::executed)
+        })
         .err()
         .unwrap();
+    let host_error = worth_query_host::Error::from(error.clone());
     let worth_query_runtime::ErrorInner::Relational(inner) =
-        worth_query_runtime::error_inner(&error)
+        worth_query_runtime::error_inner(&host_error)
     else {
         panic!("{error:?}")
     };
@@ -257,14 +254,12 @@ fn put_and_target_reject_another_live_loans_key_even_if_caught() {
         let who = principal(&home, "lender", OWNER);
         let session = home.session(who).unwrap();
         let issue = || {
-            session
-                .act(Run::fresh(InsertLoan {
-                    scope: None,
-                    months: 1,
-                }))
-                .and_then(Acted::executed)
+            session.act(InsertLoan {
+                scope: None,
+                months: 1,
+            })
         };
-        let (first, _) = issue().unwrap();
+        let first = issue().unwrap();
         origin.set(first).unwrap();
         let before = session.pin().unwrap().commit();
         assert!(issue().is_err());

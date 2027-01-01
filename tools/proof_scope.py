@@ -816,6 +816,15 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
              or (policy and name == "authz")
              or (name == "query_settle" and (producer_reads or touches(changed, FOLD_INPUTS)))
              or (name == "query_host" and touches(changed, PLATFORM_RECORD_INPUTS + REFUSAL_COLLAPSE_INPUTS + NATIVE_WRITE_INPUTS))]
+    if "query_host" not in verus and touches(changed, (
+        "crates/worth-query-host/src/write/plan.rs",
+        "crates/worth-query-host/src/write/act.rs",
+        "crates/worth-query-host/src/write/preview.rs",
+        "crates/worth-query-host/src/session/approval.rs",
+        "crates/worth-query-host/src/session/signed.rs",
+        "crates/worth-query-runtime/src/lib.rs",
+    )):
+        verus.append("query_host")
     if "query_host" not in verus and touches(changed, FOLD_INPUTS):
         verus.append("query_host")
     if "relational" not in verus and touches(changed, FOLD_INPUTS):

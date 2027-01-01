@@ -17,7 +17,7 @@ use worth_query_decl::{
     ScopeKey, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex,
 };
 use worth_query_host::{
-    Acted, BranchId, CommitId, Conflict, Draft, Error, Home, InstalledAction, Run, Session, MAIN,
+    BranchId, CommitId, Conflict, Draft, Error, Home, InstalledAction, Session, MAIN,
 };
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
 use worth_value::GraphBreach;
@@ -128,10 +128,11 @@ pub enum SlateOp {
     } = 14,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.slate_out",version=1,life=owner)]
 pub struct SlateOut {
-    pub slots: Vec<EntityRef<Slot>>,
-    pub badges: Vec<EntityRef<Badge>>,
+    pub slots: worth_query_decl::BoundedVec<EntityRef<Slot>, 4096>,
+    pub badges: worth_query_decl::BoundedVec<EntityRef<Badge>, 4096>,
 }
 
 #[derive(WorthAction)]
@@ -144,14 +145,14 @@ impl<P> InstalledAction<P> for EditSlate
 where
     P: ProgramScope + Declares<Entity, Slot> + Declares<Entity, Badge>,
 {
-    type Output = SlateOut;
+    type Made = SlateOut;
     type Refusal = Error;
 
     fn apply(
         w: &mut Draft<'_, P, Self>,
         input: Self,
         _: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = SlateOut::default();
         for op in input.ops.as_slice().iter().cloned() {
             match op {
@@ -162,14 +163,14 @@ where
                     end,
                     title,
                     body,
-                } => out.slots.push(w.insert(Slot {
+                } => out.slots.try_push(w.insert(Slot {
                     a,
                     b,
                     start,
                     end,
                     title,
                     body,
-                })?),
+                })?)?,
                 SlateOp::InsertSlotInScope {
                     scope,
                     a,
@@ -178,19 +179,19 @@ where
                     end,
                     title,
                     body,
-                } => out
-                    .slots
-                    .push(
-                        w.in_scope(ScopeKey::__from_raw_storage(scope))
-                            .insert(Slot {
+                } => {
+                    out.slots
+                        .try_push(w.in_scope(ScopeKey::__from_raw_storage(scope)).insert(
+                            Slot {
                                 a,
                                 b,
                                 start,
                                 end,
                                 title,
                                 body,
-                            })?,
-                    ),
+                            },
+                        )?)?
+                }
                 SlateOp::SetSlotA { row, value } => w.set(row, Slot::A, value)?,
                 SlateOp::SetSlotB { row, value } => w.set(row, Slot::B, value)?,
                 SlateOp::SetSlotStart { row, value } => w.set(row, Slot::START, value)?,
@@ -205,12 +206,12 @@ where
                     holder,
                     code,
                     label,
-                } => out.badges.push(w.insert(Badge {
+                } => out.badges.try_push(w.insert(Badge {
                     holder,
                     code,
                     label,
                     share: 0,
-                })?),
+                })?)?,
                 SlateOp::SetBadgeHolder { row, value } => w.set(row, Badge::HOLDER, value)?,
                 SlateOp::SetBadgeCode { row, value } => w.set(row, Badge::CODE, value)?,
                 SlateOp::SetBadgeLabel { row, value } => w.set(row, Badge::LABEL, value)?,
@@ -292,10 +293,12 @@ pub fn keyed(a: i64, b: i64, title: &str) -> Slot {
 /// Runs `ops` as one committed action of `session`; answers its commit.
 pub fn edit(session: &Session<Slate>, ops: Vec<SlateOp>) -> Result<(SlateOut, CommitId), Error> {
     let (answer, committed) = session
-        .act(Run::fresh(EditSlate {
-            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        }))
-        .and_then(Acted::executed)?;
+        .observe_publication(|session| {
+            session.act(EditSlate {
+                ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))?;
     Ok((answer, committed.commit().unwrap()))
 }
 

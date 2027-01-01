@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::{Acted, GrantTarget, Home, Run, MAIN};
+use worth_query_host::{GrantTarget, Home, MAIN};
 use worth_query_open::RamDisk;
 
 use super::super::governed_home::{
@@ -82,9 +82,8 @@ fn file(seed: u64, trace: &mut Trace) {
     let home = governed_home::open(&RamDisk::new(), &Arc::new(SetClock::at(START)));
     let admin = administrator(&home, MAIN);
     let admin_session = home.session(admin).expect("a session opens");
-    let ((public, sealed_folder, item), _) = admin_session
-        .act(Run::fresh(SeedTargetWriteAuth { reparent }))
-        .and_then(Acted::executed)
+    let (public, sealed_folder, item) = admin_session
+        .act(SeedTargetWriteAuth { reparent })
         .expect("the world lands");
     let viewer = governed_home::register(&home, "viewer");
     enter(&home, viewer, MAIN);
@@ -102,12 +101,11 @@ fn file(seed: u64, trace: &mut Trace) {
     let on_feature = home.session(admin).expect("a session opens");
     on_feature.branches().switch(feature).expect("switches");
     on_feature
-        .act(Run::fresh(RefileItem {
+        .act(RefileItem {
             item,
             from: reparent.then_some(sealed_folder),
             to: public,
-        }))
-        .and_then(Acted::executed)
+        })
         .expect("the source files the item");
     let viewer = home.session(viewer).expect("a session opens");
     assert!(

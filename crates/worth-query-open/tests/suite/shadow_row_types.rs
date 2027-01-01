@@ -106,7 +106,7 @@ pub enum Over {
 #[worth_query_decl::question(name = "shadow.tally", question = Over, output = u64,)]
 pub struct Tally;
 
-#[worth_query_host::action(name = "shadow.record", writes(Sensor))]
+#[worth_query_host::action(ephemeral, name = "shadow.record", writes(Sensor))]
 pub fn record(w: &mut Draft<'_, Station, Record>, query: Option<Over>) -> Result<usize, Error> {
     match query {
         None => {

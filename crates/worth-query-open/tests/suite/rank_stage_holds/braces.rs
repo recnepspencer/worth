@@ -12,7 +12,7 @@ fn braced(
     relays: bool,
 ) -> (
     Rig,
-    Result<worth_query_host::Committed, worth_query_host::Error>,
+    Result<worth_query_host::Receipt, worth_query_host::Error>,
 ) {
     let pegs = ["n:3=n0", "q:3=q0", "", "b:2=b0"];
     let rig = Rig::framed(&[0, 0, 0, 1], &["", "", "", ""], &pegs, &[]);

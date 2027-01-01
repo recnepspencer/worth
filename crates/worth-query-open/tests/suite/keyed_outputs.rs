@@ -1,6 +1,5 @@
 //! A bill owns lines. Each line owns a charge and has a settled amount.
 
-use worth_query_ops::OpsCommittedExt;
 mod causes;
 mod cross_subject_names;
 mod cyclic_references;
@@ -23,7 +22,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthBinaryValue,
     WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Committed, Error, Home, Run, Session, MAIN};
+use worth_query_host::{Error, Home, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::ReadHeadOpsExt;
 
@@ -257,15 +256,14 @@ fn start(disk: &RamDisk) -> (Home<Billing>, Session<Billing>, EntityRef<Invoice>
     let home = open(disk);
     let who = principal(&home, "writer", EDITOR);
     let session = home.session(who).unwrap();
-    let (id, _) = session
-        .act(Run::fresh(InsertInvoice {
+    let id = session
+        .act(InsertInvoice {
             scope: None,
             quantity: 2,
             price: 10,
             offset: 0,
             revision: 0,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     (home, session, id)
 }
@@ -299,7 +297,7 @@ fn change<I>(
     id: EntityRef<Invoice>,
     handle: worth_query_decl::lowering::FieldRef<Invoice, u64, I>,
     value: u64,
-) -> Result<Committed, Error> {
+) -> Result<worth_query_host::Receipt, Error> {
     let field = match handle.position() {
         0 => InvoiceField::Quantity,
         1 => InvoiceField::Price,
@@ -308,12 +306,15 @@ fn change<I>(
         _ => panic!("unknown invoice field {}", handle.position()),
     };
     session
-        .act(Run::fresh(SetInvoiceField {
-            invoice: id,
-            field,
-            value,
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(SetInvoiceField {
+                invoice: id,
+                field,
+                value,
+            })
+        })
+        .map_err(worth_query_host::Error::from)
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .map(|(_, receipt)| receipt)
 }
 
@@ -333,9 +334,7 @@ fn complete_sets_create_and_retract_descendants_in_the_same_commit() {
     assert!(!s.pin().unwrap().exists(fees[1]).unwrap());
     change(&s, invoice, Invoice::QUANTITY, 2).unwrap();
     assert_ne!(lines(&s)[1], ids[1]);
-    s.act(Run::fresh(DeleteInvoice { row: invoice }))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(DeleteInvoice { row: invoice }).unwrap();
     assert!(lines(&s).is_empty() && charges(&s).is_empty());
     assert_eq!(pin.output::<Tax>(fees[1]).unwrap(), Some(4));
 }
@@ -396,15 +395,14 @@ fn unique_values_exchange_without_exchanging_row_ids() {
 #[test]
 fn duplicate_local_keys_unique_collisions_and_late_refusals_publish_nothing() {
     let (_home, s, invoice) = start(&RamDisk::new());
-    let (other, _) = s
-        .act(Run::fresh(InsertInvoice {
+    let other = s
+        .act(InsertInvoice {
             scope: None,
             quantity: 1,
             price: 30,
             offset: 5,
             revision: 0,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let (ids, fees) = (lines(&s), charges(&s));
     assert_eq!(ids.len(), 3);

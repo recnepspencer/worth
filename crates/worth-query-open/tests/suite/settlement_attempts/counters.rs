@@ -18,14 +18,18 @@ fn refused_and_stopped_attempts_say_how_each_callback_ended() {
     let (stopped, delta, _) = world.counted(|| {
         world
             .session
-            .act(
-                Run::fresh(SetBayPallets {
-                    row: world.bay,
-                    value: 60,
-                })
-                .limit_settlement(budget(1 << 20, 1), CancellationSource::new().token()),
+            .execute(
+                &world
+                    .session
+                    .plan(SetBayPallets {
+                        row: world.bay,
+                        value: 60,
+                    })
+                    .unwrap()
+                    .limit_settlement(budget(1 << 20, 1), CancellationSource::new().token()),
+                None,
             )
-            .and_then(Acted::executed)
+            .map_err(worth_query_host::Error::from)
             .map(drop)
     });
     assert!(stopped.unwrap_err().interruption().is_some());
@@ -93,11 +97,10 @@ fn a_home_and_its_environment_fork_count_only_their_own_commits() {
     let trial = sampled(&fork, world.bay);
 
     session
-        .act(Run::fresh(SetBayPallets {
+        .act(SetBayPallets {
             row: world.bay,
             value: 60,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let ran_in_fork = sampled(&fork, world.bay).since(trial).unwrap();
     assert_eq!(told(ran_in_fork).0, (1, 0));
@@ -130,11 +133,10 @@ fn resetting_a_home_or_its_environment_fork_leaves_the_other_counting() {
         .reset_producer_stats()
         .unwrap();
     session
-        .act(Run::fresh(SetBayPallets {
+        .act(SetBayPallets {
             row: world.bay,
             value: 60,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let counted = sampled(&fork, world.bay).since(trial).unwrap();
     assert_eq!(counted.settlement.executions, 1);
@@ -205,20 +207,24 @@ fn a_viewer_sees_no_trace_of_counted_previews() {
         .unwrap();
     for pallets in [60, 70, CURSED] {
         let _refused = busy.session.preview(
-            Run::fresh(SetBayValueAndPallets {
+            SetBayValueAndPallets {
                 row: busy.bay,
                 pallets,
-            }),
+            },
             |(), head| head.output::<Insured>(busy.bay),
         );
     }
     busy.script.greedy.store(true, Ordering::SeqCst);
-    let stopped = busy.session.preview(
-        Run::fresh(SetBayPallets {
-            row: busy.bay,
-            value: 80,
-        })
-        .limit_settlement(budget(1 << 20, 1), CancellationSource::new().token()),
+    let stopped = busy.session.preview_plan(
+        &busy
+            .session
+            .plan(SetBayPallets {
+                row: busy.bay,
+                value: 80,
+            })
+            .unwrap()
+            .limit_settlement(budget(1 << 20, 1), CancellationSource::new().token()),
+        None,
         |(), _| Ok(()),
     );
     assert!(stopped.unwrap_err().interruption().is_some());

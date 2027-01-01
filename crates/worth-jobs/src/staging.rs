@@ -17,7 +17,7 @@ use worth_query_decl::lowering::ProgramScope;
 use worth_query_decl::lowering::{ApprovalTrigger, Bypass};
 use worth_query_decl::{Ability, EntityId, Rights, WorthProgram};
 use worth_query_host::{
-    Acted, BranchId, Error as HomeError, GovernanceTx, Grant, GrantTarget, Home, RefTransaction,
+    BranchId, Error as HomeError, GovernanceTx, Grant, GrantTarget, Home, RefTransaction,
     ReviewedHead, Session,
 };
 
@@ -336,7 +336,7 @@ impl<P: WorthProgram> Intakes<P> {
         &self,
         intake: &Intake,
         agent: &Session<P>,
-        mut commit: impl FnMut(&ReviewedHead) -> Result<Acted<T>, Error>,
+        mut commit: impl FnMut(&ReviewedHead) -> Result<T, Error>,
     ) -> Result<IntakeWrite, Error> {
         for _ in 0..DEFAULT_RACE_RETRY_LIMIT {
             let shown = agent.durable_shown()?;
@@ -345,13 +345,11 @@ impl<P: WorthProgram> Intakes<P> {
             }
             match commit(shown.head()) {
                 Err(Error::Home(error)) if error.is_lost_race() => {}
-                Err(error) => return Err(error),
-                Ok(Acted::InFlight) => return Ok(IntakeWrite::Busy),
-                Ok(Acted::Replayed { .. }) => return Ok(IntakeWrite::Settled),
-                Ok(other) => {
-                    other.executed()?;
-                    return Ok(IntakeWrite::Settled);
+                Err(Error::Home(error)) if error.code() == "HOST_IN_FLIGHT" => {
+                    return Ok(IntakeWrite::Busy)
                 }
+                Err(error) => return Err(error),
+                Ok(_) => return Ok(IntakeWrite::Settled),
             }
         }
         Err(Error::Home(HomeError::contended(DEFAULT_RACE_RETRY_LIMIT)))

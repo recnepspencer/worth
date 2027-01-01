@@ -10,9 +10,7 @@ use worth_query_decl::{
     WorthBinaryValue, WorthBranch, WorthEntity, WorthNameDiscriminator, WorthNameRole,
     WorthNamingScheme, WorthProgram,
 };
-use worth_query_host::{
-    Acted, BranchId, Draft, EntityName, Error, Home, InstalledAction, Run, Session,
-};
+use worth_query_host::{BranchId, Draft, EntityName, Error, Home, InstalledAction, Session};
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
 use worth_query_ops::OpsDraftAdvancedExt;
 use worth_query_ops::OpsReadExt;
@@ -129,7 +127,7 @@ impl WorthBranchPolicy for StudyRelease {
 pub struct Inspect;
 
 pub type Edit = EditPicks;
-#[worth_query_host::action(name = "pick.seed_drawing", writes(Model, Face, Datum))]
+#[worth_query_host::action(ephemeral, name = "pick.seed_drawing", writes(Model, Face, Datum))]
 pub fn seed_drawing(
     d: &mut Draft<'_, Picks, SeedDrawing>,
 ) -> Result<
@@ -153,7 +151,7 @@ pub fn seed_drawing(
     Ok((model, root, left, right, parent, datum))
 }
 
-#[worth_query_host::action(name = "pick.split_drawing", writes(Face))]
+#[worth_query_host::action(ephemeral, name = "pick.split_drawing", writes(Face))]
 pub fn split_drawing(
     d: &mut Draft<'_, Picks, SplitDrawing>,
     parent_bytes: [u8; 32],
@@ -166,6 +164,17 @@ pub fn split_drawing(
         Role::Side,
         &[(Side { index: 1 }, left), (Side { index: 2 }, right)],
     )
+}
+
+#[worth_query_host::action(name = "pick.revise_resolved", writes(Model::REVISION))]
+pub fn revise_resolved(
+    d: &mut Draft<'_, Picks, ReviseResolved>,
+    owner: EntityRef<Model>,
+    model: EntityRef<Model>,
+    revision: u64,
+) -> Result<(), Error> {
+    d.require_unbroken::<Resolve, _>(owner)?;
+    d.set(model, Model::REVISION, revision)
 }
 
 #[worth_query_host::action(name = "pick.set_model_revision", writes(Model::REVISION))]
@@ -370,6 +379,7 @@ pub struct PickResult {
 }
 
 #[worth_query_host::action(
+    ephemeral,
     name = "pick.edit",
     writes(Model, Face, Datum, Anchor, Usage, Uses, Study, StudiesPart)
 )]
@@ -606,7 +616,7 @@ worth_program! {
         DeleteFace,
         ReplaceDatumWithAnchor,
         SetUsageTarget,
-        RequireUnbrokenResolve,
+        RequireUnbrokenResolve, ReviseResolved,
         RequireUnbrokenStudies,
         StudiesPart,
     ],
@@ -642,14 +652,12 @@ pub fn held_by(face: EntityRef<Face>) -> u64 {
     face.id().slot() + 1000
 }
 
-pub fn edit<A>(s: &Session<Picks>, input: A) -> Result<A::Output, Error>
+pub fn edit<A>(s: &Session<Picks>, input: A) -> Result<A::Made, Error>
 where
     Picks: Declares<Action, A>,
     A: InstalledAction<Picks, Refusal = Error> + WorthAction<Basis = Latest>,
 {
-    s.act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(answer, _)| answer)
+    s.act(input).map_err(worth_query_host::Error::from)
 }
 
 pub struct Drawing {
@@ -664,7 +672,7 @@ pub struct Drawing {
 
 pub fn drawing(home: &Home<Picks>) -> (Session<Picks>, Drawing) {
     let s = home.session(principal(home, "designer", OWNER)).unwrap();
-    let (model, root, left, right, parent, datum) = edit(&s, SeedDrawing {}).unwrap();
+    let (model, root, left, right, parent, datum) = s.act_ephemeral(SeedDrawing {}).unwrap();
     let branch = s.branches().create("drawing").unwrap();
     s.branches().switch(branch).unwrap();
     (
@@ -683,14 +691,11 @@ pub fn drawing(home: &Home<Picks>) -> (Session<Picks>, Drawing) {
 
 impl Drawing {
     pub fn split(&self, s: &Session<Picks>) -> Vec<EntityName> {
-        edit(
-            s,
-            SplitDrawing {
-                parent_bytes: self.parent.id().to_bytes(),
-                left: self.left,
-                right: self.right,
-            },
-        )
+        s.act_ephemeral(SplitDrawing {
+            parent_bytes: self.parent.id().to_bytes(),
+            left: self.left,
+            right: self.right,
+        })
         .unwrap()
     }
 

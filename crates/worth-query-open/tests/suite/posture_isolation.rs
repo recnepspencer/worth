@@ -12,7 +12,7 @@ use std::time::Duration;
 use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::{Ability, EntityRef, Rights, Timestamp};
-use worth_query_host::{Acted, Grant, GrantTarget, Home, Pace, ReadHead, Run, Session, MAIN};
+use worth_query_host::{Grant, GrantTarget, Home, Pace, ReadHead, Session, MAIN};
 use worth_query_ops::DisclosureFingerprint;
 
 use super::fixture::{
@@ -169,14 +169,12 @@ pub(super) fn drive_in(home: Home<Drive>) -> (Home<Drive>, Session<Drive>, Sessi
     }
     let editor = home.session(editor).unwrap();
     let filed = editor
-        .act(Run::fresh(crate::suite::fixture::SeedDrive {
+        .act(crate::suite::fixture::SeedDrive {
             first: text("first"),
             second: text("second"),
             doc_size: Some(7),
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let filed = (filed.0, filed.1, filed.2.unwrap());
     let id = worth_query_host::grant_named(b"reader first");
     let rights = Rights::of(&[Ability::Read]);
@@ -197,12 +195,7 @@ pub(super) fn refile(
     (from, to): (EntityRef<Folder>, EntityRef<Folder>),
 ) {
     editor
-        .act(Run::fresh(crate::suite::fixture::RefileDoc {
-            doc,
-            from,
-            to,
-        }))
-        .and_then(Acted::executed)
+        .act(crate::suite::fixture::RefileDoc { doc, from, to })
         .unwrap();
 }
 
@@ -308,7 +301,7 @@ fn an_ordinary_data_commit_keeps_the_posture_the_memo_and_a_debounced_live_query
     assert!(matches!(page.poll(), Seen::Rows(_)));
     assert_eq!(seen(&home, &reader, doc), (7, Memo::Produced));
     editor
-        .act(Run::fresh(DriveEdit {
+        .act(DriveEdit {
             batch: DriveOps {
                 ops: vec![
                     DriveOp::InsertFolder {
@@ -321,8 +314,7 @@ fn an_ordinary_data_commit_keeps_the_posture_the_memo_and_a_debounced_live_query
                     },
                 ],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(
         reader.pin().unwrap().disclosure_fingerprint().unwrap(),
@@ -346,11 +338,7 @@ fn the_posture_watch_is_told_of_a_revocation_and_an_edge_move_but_not_of_data() 
     let governance = worth_query_ops::OpsHome::new(&home).governance();
     let watch = governance.watch_postures().unwrap();
     editor
-        .act(Run::fresh(crate::suite::fixture::SetDocSize {
-            doc,
-            size: 8,
-        }))
-        .and_then(Acted::executed)
+        .act(crate::suite::fixture::SetDocSize { doc, size: 8 })
         .unwrap();
     assert_eq!(
         watch.poll().unwrap(),

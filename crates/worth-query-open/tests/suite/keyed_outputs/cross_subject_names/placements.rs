@@ -22,10 +22,9 @@ fn names_that_end_during_a_move_follow_the_warehouse() {
             parcels: text(plan),
         });
     }
-    w.s.act(Run::fresh(Arrange {
+    w.s.act(Arrange {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
 
     let old = GrantTarget::Scope(SCOPE);

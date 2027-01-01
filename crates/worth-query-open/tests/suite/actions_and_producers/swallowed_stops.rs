@@ -8,7 +8,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthAction,
     WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, BranchId, ChargedBytes, Error, Home, Run, Session, MAIN};
+use worth_query_host::{BranchId, ChargedBytes, Error, Home, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 use crate::suite::fixture::{budget, config, principal, OWNER};
@@ -87,11 +87,10 @@ struct World {
 
 fn put(session: &Session<Stock>, bay: EntityRef<Bay>, pallets: u64) {
     session
-        .act(Run::fresh(SetBayPallets {
+        .act(SetBayPallets {
             row: bay,
             value: pallets,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 
@@ -119,10 +118,7 @@ fn world() -> World {
             .open()
             .unwrap();
     let session = home.session(principal(&home, "keeper", OWNER)).unwrap();
-    let ((bay, other), _) = session
-        .act(Run::fresh(ActWorld {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    let (bay, other) = session.act(ActWorld {}).unwrap();
     let feature = session.branches().create("feature").unwrap();
     session.branches().switch(feature).unwrap();
     put(&session, bay, 7);

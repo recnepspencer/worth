@@ -12,7 +12,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue, WorthEntity,
     WorthIndex, WorthProducer,
 };
-use worth_query_host::{Acted, ChargedBytes, Draft, Error, ExecutionStop, Home, Run, Session};
+use worth_query_host::{ChargedBytes, Draft, Error, ExecutionStop, Home, Session};
 use worth_query_open::{ExecutionRequestPolicy, ProducerReads, ProducerStop, RamDisk, RamMedia};
 use worth_query_ops::CancellationSource;
 
@@ -63,8 +63,10 @@ pub fn load_lot(
 }
 
 #[worth_query_host::action(name = "freight.load_pair", writes(Lot))]
-pub fn load_pair(draft: &mut Draft<'_, Freight, LoadPair>) -> Result<Vec<EntityRef<Lot>>, Error> {
-    [1, 2]
+pub fn load_pair(
+    draft: &mut Draft<'_, Freight, LoadPair>,
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Lot>, 65536>, Error> {
+    let rows = [1, 2]
         .into_iter()
         .map(|code| {
             draft.insert(Lot {
@@ -73,7 +75,8 @@ pub fn load_pair(draft: &mut Draft<'_, Freight, LoadPair>) -> Result<Vec<EntityR
                 routes: BTreeSet::from([ROUTE]),
             })
         })
-        .collect()
+        .collect::<Result<Vec<EntityRef<Lot>>, Error>>()?;
+    Ok(worth_query_decl::BoundedVec::new(rows)?)
 }
 
 worth_program! {
@@ -233,13 +236,17 @@ impl World {
         *self.script.lock().unwrap() = caught.map(|caught| (caught, stop.clone()));
         let landed = self
             .session
-            .act(
-                Run::fresh(LoadLot { code, crates: 5 })
+            .execute(
+                &self
+                    .session
+                    .plan(LoadLot { code, crates: 5 })
+                    .unwrap()
                     .limit_settlement(budget(CEILING, 1 << 20), stop.token()),
+                None,
             )
-            .and_then(Acted::executed);
+            .map_err(worth_query_host::Error::from);
         *self.script.lock().unwrap() = None;
-        landed.map(|(lot, _)| lot)
+        landed
     }
 
     /// The head, the claimed codes, the index, and the memo with how often
@@ -375,10 +382,7 @@ fn a_settlement_helper_can_share_its_producers_work() {
     .open()
     .unwrap();
     let session = home.session(principal(&home, "keeper", EDITOR)).unwrap();
-    let (lots, _) = session
-        .act(Run::fresh(LoadPair {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    let lots = session.act(LoadPair {}).unwrap();
     let pin = session.pin().unwrap();
     for (lot, weight) in lots.into_iter().zip([3, 6]) {
         assert_eq!(pin.output::<Weigh>(lot).unwrap(), Some(weight));

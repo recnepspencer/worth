@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use worth_query_decl::{Ability, BoundedVec, Label, Rights, Timestamp};
 use worth_query_host::{
-    Acted, BranchId, Error, Grant, GrantTarget, Home, HomeId, RefusalKind, Run, Session, Side, MAIN,
+    BranchId, Error, Grant, GrantTarget, Home, HomeId, RefusalKind, Session, Side, MAIN,
 };
 use worth_query_open::{
     AuthenticatedEvent, CursorKey, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator,
@@ -56,8 +56,8 @@ pub(super) fn buyer(home: &Home<Workshop>, name: &str) -> Test<Session<Workshop>
 }
 
 pub(super) fn draft(actor: &Session<Workshop>) -> Test {
-    actor
-        .act(Run::fresh(DraftOrder {
+    actor.execute_checked(
+        &actor.plan(DraftOrder {
             number: 1,
             supplier: Label::new("Acme")?,
             budget_cents: 500,
@@ -74,17 +74,17 @@ pub(super) fn draft(actor: &Session<Workshop>) -> Test {
                     unit_price_cents: 10,
                 },
             ])?,
-        }))?
-        .executed()?;
+        })?,
+        None,
+        |_| Ok::<(), worth_workshop::Error>(()),
+    )?;
     Ok(())
 }
 
 fn quantity(actor: &Session<Workshop>, branch: BranchId, line: u64, n: i64) -> Test {
     actor.branches().switch(branch)?;
     let row = PoLine::at((1, line))?;
-    actor
-        .act(Run::fresh(PoLine::edit(row).quantity(n)))
-        .and_then(Acted::executed)?;
+    actor.act(PoLine::edit(row).quantity(n))?;
     actor.branches().switch(MAIN)?;
     Ok(())
 }

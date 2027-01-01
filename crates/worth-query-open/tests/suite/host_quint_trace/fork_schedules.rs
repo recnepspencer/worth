@@ -11,7 +11,7 @@ use std::sync::{
     Arc, Barrier, Mutex,
 };
 use std::time::Duration;
-use worth_query_host::{Acted, Home, HomeId, Run, Tick, MAIN};
+use worth_query_host::{Home, HomeId, Tick, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::EffectState;
 use worth_query_ops::{
@@ -54,20 +54,22 @@ fn replay_preview_requires_separate_schedule_and_provider_opt_in() {
     let (source, session, _) = ops(&clock);
     let _subject = ticket(&session);
     let (_, receipt) = session
-        .act(Run::fresh(SendEffect {
-            ops: worth_query_decl::BoundedVec::new(vec![
-                OpsNotifyOp::SendOpsEffect { operation: 90 },
-                OpsNotifyOp::DefineSchedule {
-                    kind: ScheduleActionKind::Notify,
-                    name: text("reminder"),
-                    temporal: TemporalSpec::from_temporal(Temporal::AtOrAfter(Tick::new(
-                        2_000_000,
-                    ))),
-                },
-            ])
-            .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(SendEffect {
+                ops: worth_query_decl::BoundedVec::new(vec![
+                    OpsNotifyOp::SendOpsEffect { operation: 90 },
+                    OpsNotifyOp::DefineSchedule {
+                        kind: ScheduleActionKind::Notify,
+                        name: text("reminder"),
+                        temporal: TemporalSpec::from_temporal(Temporal::AtOrAfter(Tick::new(
+                            2_000_000,
+                        ))),
+                    },
+                ])
+                .unwrap(),
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     let inherited = receipt.effects()[0];
     assert!(worth_query_ops::OpsHome::new(&source)

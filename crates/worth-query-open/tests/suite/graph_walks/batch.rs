@@ -61,8 +61,9 @@ fn missing_and_hidden_rows_are_absent_from_full_reads_and_keyed_projections() {
 #[test]
 fn fifty_sources_project_their_three_shared_targets_once() {
     let (_home, editor, reader) = graph_home();
-    let (mut sources, targets) = act(&editor, SeedFiftyToThree {});
+    let (sources, targets) = act(&editor, SeedFiftyToThree {});
     let pin = reader.pin().unwrap();
+    let mut sources = sources.to_vec();
     sources.reverse();
     sources.push(sources[0]);
     let batch = pin.neighbors_many::<Link, Label>(&sources, 50).unwrap();

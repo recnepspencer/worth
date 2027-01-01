@@ -111,9 +111,8 @@ Signed merge uses the existing branch lanes and one transaction delta.
 The target publication, approval account, action rows, attachment claims,
 nonce spends, review cleanup and requested ref operations share one WAL
 position. A pending keyed row carries the admitted digest, publisher binding
-and action identity. Splice checks the action spend and both parents, then
-fills in the graph node ID before exposing the receipt. Replay and checkpoint
-resplice do the same work without executing the action or producers.
+and action identity. Staging checks the action spend and both parents and binds the graph node ID.
+Replay and checkpoint validate the stored binding without executing the action or producers.
 
 The current receipt format distinguishes ordinary outcomes (0), installed
 signed merges (1) and pending logged merges (2). Checkpoint decoding rejects
@@ -672,13 +671,14 @@ metadata, and caches that can be dropped (memos and live controllers).
 ### One write path for latest and reviewed actions
 
 ```rust
-session.act(Run::fresh(Edit { .. }).with_request_key(key).with_proof(proof))?
-session.act(Run::reviewed(shown.head(), key, ApplyBatch { .. }).with_proof(proof))?
+session.act_keyed(key, Edit { .. })?
+let plan = session.plan_reviewed(shown.head(), key, ApplyBatch { .. })?;
+session.execute(&plan, Some(proof))?
 ```
 
 - **Action basis.** The derive sets `WorthAction::Basis` to `Latest` by
   default. Declaring `basis = reviewed` sets it to `Reviewed`. These sealed
-  types select `Run::fresh` versus `Run::reviewed` at compile time. Both
+  types select `plan` or `plan_reviewed` at compile time. Both
   enter the same `Session::act` admission and publication path.
 - **Installed actions only.** `A: WorthAction + InstalledAction<P>`, declared
   with `#[worth_query_host::action(...)]` and listed in the program (`P: Declares<Action, A>`).
@@ -733,19 +733,13 @@ session.act(Run::reviewed(shown.head(), key, ApplyBatch { .. }).with_proof(proof
   within a cluster merges with independent field edits. Divergent destinations
   or a cluster change concurrent with an edit produce a directory
   `PlacementConflict`. Choosing a side selects its placement and fields together.
-- **Worlds.** `Session::at` pins a historical commit and `Session::branch`
-  pins a named head. `Session::with` owns one settled action. They share
-  `World::read` and `World::diff`. Only the proposed world can publish.
-  Publication consumes the settlement and refuses a moved head.
-  `ConflictReview::land_with` binds the accompanying action and all choices
-  to one approval digest before voting.
-- **Idempotency.** `Run::fresh(input)` commits anew on every call.
-  `.with_request_key(key.with_request(request))` commits at most once per branch key.
+- **Idempotency.** `act(input)` commits anew unless the action declares `once_per`.
+  `act_keyed(key, input)` commits at most once per branch key.
   The receipt binds the principal, action, subject and request. A matching
-  retry replays it (`Acted::Replayed`). Reusing the key with any of those
+  retry returns the original `Made` identities. Reusing the key with any of those
   changed is a conflict. Every keyed attempt requires both `Enter` and
   `Commit` on the branch before the host checks the key.
-  `Session::with_run` takes the same `Run`. It decides the key before
+  `Session::prepare_preview` takes the same `Plan`. It decides the key before
   drafting, seals the receipt into the previewed commit and holds the key
   until `publish` lands that one settlement or the preview is dropped.
 - **Effects on speculative branches.** An action declared with
@@ -798,7 +792,7 @@ session.act(Run::reviewed(shown.head(), key, ApplyBatch { .. }).with_proof(proof
   like any other edge, so a path rule over them decides, and wakes live
   reads, on that branch alone.
 - **Action approvals.** A declared `quorum` uses the same `QuorumExpr`,
-  tally and bypass rules as a merge. A typed `ActionPlan<A>` keeps the
+  tally and bypass rules as a merge. A typed `Plan<A>` keeps the
   subject, canonical input and digest together. Every entity quorum names a
   required case producer with `approves`. The producer runs with confined
   reads and returns a typed output bound to that call. Preview, approval
@@ -1808,13 +1802,13 @@ the row. A pair of settled rows is witnessed by the witnesses of both.
   pair. It has no probe, so it cannot report a third row.
 - **Join regions belong to settlement.** A commit that crosses the region of
   another makes that one settle again on the newer head. The action does not
-  run again and `OpsCommittedExt::attempts()` does not move, unless something the
+  run again and `Receipt::attempts()` does not move, unless something the
   action itself read has changed. No lane is held while it settles, so other
   commits to the branch go on; each that crosses it makes it settle once more.
   Two suppliers placing overlapping parts at
   once both land, and the pair exists. A prepared preview never rebases, so
   any commit since refuses its publication, whether or not it came near.
-- **A receipt counts the writer's own outputs.** `OpsCommittedExt::derived()` leaves
+- **A receipt counts the writer's own outputs.** `Receipt::derived()` leaves
   out the work of settling path and pair rows and the keys of their indexes,
   which would tell of rows the
   writer may not see. `Diagnostics::path_stats` and `pair_stats` keep the
@@ -1888,7 +1882,7 @@ possible failure mode.
 - Every commit carries `CommitMeta`, readable through `commit_log` and
   `commit_info`.
 - Derived values answer `why_changed`.
-- Keyed runs replay their receipts.
+- Keyed writes return the original identities on replay.
 - `certify` checks non-interference mechanically.
 
 **Cheap, inert exploration.** An agent, or many agents in parallel, can

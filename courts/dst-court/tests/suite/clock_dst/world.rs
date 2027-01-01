@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use worth_query_decl::{Ability, EntityId, EntityRef};
-use worth_query_host::{Acted, GrantTarget, Home, Run, MAIN};
+use worth_query_host::{GrantTarget, Home, MAIN};
 use worth_query_open::RamDisk;
 
 use super::super::governed_home::{
@@ -50,10 +50,7 @@ impl World {
             GrantTarget::Branch(MAIN),
         );
         let session = home.session(admin).expect("a session opens");
-        let ((sealed, open), _) = session
-            .act(Run::fresh(SeedClockWorld {}))
-            .and_then(Acted::executed)
-            .expect("the items land");
+        let (sealed, open) = session.act(SeedClockWorld {}).expect("the items land");
         Self {
             disk,
             clock,

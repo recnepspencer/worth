@@ -77,17 +77,15 @@ fn a_300_part_assembly_lands_in_one_commit_and_survives_merge_checkpoint_and_reo
     let line = branches.create("assembly").unwrap();
     branches.switch(line).unwrap();
     let (head, log) = (session.pin().unwrap().commit(), logged(&disk));
-    let ids: Landed = run_action(
-        &session,
-        InsertAssembly {
+    let ids: Landed = session
+        .act_ephemeral(InsertAssembly {
             parts: PARTS as u32,
             sheets_per_part: SHEETS_PER_PART as u32,
             mesh_len: MESH as u32,
             sheet_len: SHEET as u32,
             cost_layout: false,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let wrote = logged(&disk) - log;
     assert!(wrote > 20 * MIB as u64, "the sheets are logged: {wrote}");
     assert!(holds(&session.pin().unwrap(), &rows, &ids));

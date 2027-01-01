@@ -3,8 +3,6 @@
 use super::*;
 use std::sync::OnceLock;
 
-use worth_query_ops::OpsCommittedExt;
-
 fn edit(workers: usize, first: u64) -> ([i64; 3], usize) {
     let parent = Arc::<OnceLock<Id>>::default();
     let declared = parent.clone();
@@ -65,8 +63,8 @@ fn edit(workers: usize, first: u64) -> ([i64; 3], usize) {
     .0;
     let who = principal(&home, "designer", EDITOR);
     let s = home.session(who).unwrap();
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let seeded = s
+        .act(Edit::ops(vec![
             TimetableOp::InsertTrack {
                 scope: None,
                 calendar: 1,
@@ -79,48 +77,41 @@ fn edit(workers: usize, first: u64) -> ([i64; 3], usize) {
                 area: area(0.),
                 marker: false,
             },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let (track, a) = (seeded.tracks[0], seeded.bookings[0]);
     if first == 0 {
         parent.set(a).unwrap();
     }
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::one(booking_op(
+    let seeded = s
+        .act(Edit::one(booking_op(
             track,
             first + 1,
             0,
             if first == 0 { 0 } else { 2 },
             0.,
-        ))))
-        .and_then(Acted::executed)
+        )))
         .unwrap();
     let b = seeded.bookings[0];
     if first == 1 {
         parent.set(b).unwrap();
     }
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::one(booking_op(
-            track,
-            first + 2,
-            0,
-            16,
-            0.,
-        ))))
-        .and_then(Acted::executed)
+    let seeded = s
+        .act(Edit::one(booking_op(track, first + 2, 0, 16, 0.)))
         .unwrap();
     let c = seeded.bookings[0];
     calls.lock().unwrap().clear();
     let (_, receipt) = s
-        .act(Run::fresh(Edit::ops(vec![
-            TimetableOp::SetBookingEnd { booking: a, end: 2 },
-            TimetableOp::SetBookingEnd {
-                booking: c,
-                end: if first == 0 { 2 } else { 10 },
-            },
-        ])))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(Edit::ops(vec![
+                TimetableOp::SetBookingEnd { booking: a, end: 2 },
+                TimetableOp::SetBookingEnd {
+                    booking: c,
+                    end: if first == 0 { 2 } else { 10 },
+                },
+            ]))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     let report = receipt.derived();
     let calls = calls.lock().unwrap();
@@ -237,8 +228,8 @@ fn two_independent_authored_chains_advance_together_at_each_depth() {
             });
         }
         let (_, receipt) = s
-            .act(Run::fresh(Edit::ops(ops)))
-            .and_then(Acted::executed)
+            .observe_publication(|session| session.act(Edit::ops(ops)))
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         let report = receipt.derived();
         assert_eq!(report.dag_waves, 16);

@@ -9,7 +9,7 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue,
     WorthEntity,
 };
-use worth_query_host::{Acted, BranchId, Draft, Error, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{BranchId, Draft, Error, GrantTarget, Home, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 
 use super::super::fixture::{clock, grant, SeenSize, EDITOR, HOME, SCOPE};
@@ -130,10 +130,7 @@ fn library() -> Library {
     grant(&home, ("rows", editor), EDITOR, GrantTarget::Scope(SCOPE));
     grant(&home, ("main", editor), EDITOR, GrantTarget::Branch(MAIN));
     let editor = home.session(editor).unwrap();
-    let (seeded, _) = editor
-        .act(Run::fresh(PaperEdit { op: PaperOp::Seed }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let seeded = editor.act(PaperEdit { op: PaperOp::Seed }).unwrap();
     let (shelves, citing, cited) = seeded.unwrap();
     let reader = home
         .govern(|tx| tx.set_principal(b"reader", true))
@@ -178,10 +175,7 @@ impl Library {
                 row: 9,
             }
         };
-        self.editor
-            .act(Run::fresh(PaperEdit { op }))
-            .and_then(Acted::executed)
-            .unwrap();
+        self.editor.act(PaperEdit { op }).unwrap();
         branches.switch(MAIN).unwrap();
         source
     }
@@ -230,7 +224,7 @@ fn a_row_refiled_during_a_previewed_action_withholds_what_only_a_memo_read() {
     assert_eq!(saved.unwrap(), 7);
     let inspect = |meanwhile: &dyn Fn()| {
         filer.preview(
-            worth_query_host::Run::fresh(crate::suite::fixture::InsertDoc { size: 1 }),
+            crate::suite::fixture::InsertDoc { size: 1 },
             |_, settled| {
                 let size = settled.once::<SeenSize>(doc)?;
                 meanwhile();

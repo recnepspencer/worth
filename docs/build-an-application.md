@@ -195,7 +195,7 @@ reads, a cycle, a derived field reading a formula field, and a derived field
 that is a counter or keys a uniqueness constraint, the owned key or an
 interval, spatial or multi-field BM25 index. The commit
 settles each in one pass, reading exactly the fields it names: an edit of
-any other field evaluates nothing (`OpsCommittedExt::derived()` reports what it
+any other field evaluates nothing (`Receipt::derived()` reports what it
 evaluated and what came out unchanged), and a `quantize` that rounds an
 edit away stops it at the field. `Draft::set` of a derived field does not
 compile; reading one in the draft evaluates it over the attempt's own
@@ -341,7 +341,7 @@ absent or hidden.
 The caller matches on the error:
 
 ```rust,ignore
-match session.act(Run::fresh(PlaceHold { account })) {
+match session.act(PlaceHold { account }).map_err(Error::from) {
     Err(error) if error.producer_refusal_meta().is_some() => {
         if let Some(reason) = error.producer_refusal::<Hold>() {
             show(reason); // HoldRefusal, not text
@@ -523,10 +523,10 @@ at enrollment. Import the `batch!` macro from
 
 ```rust
 let line = Line::at(42)?;
-let receipt = session.batch(batch![
+let created = session.batch(batch![
     Line::insert(NewLine { number: 42, quantity: 2, price: 3 }),
     Line::edit(line).quantity(4).price(5),
-])?.executed()?;
+])?;
 ```
 
 A batch shares one transaction and one commit. The returned IDs follow
@@ -1181,7 +1181,7 @@ the code behind extractors and producers.
 **Durability and restart.** A durable receipt requires a synced journal
 and a durably published manifest covering its position. Pending writes can
 survive as a prefix. If a write loses its reply or returns
-`Acted::Indeterminate`, reopen and reconcile using the original operation
+an uncertain outcome, reopen and reconcile using the original operation
 key. Retrying under a new key can apply the operation twice.
 
 **Interrupted recovery.** Use a filesystem with exclusive writer locks,
@@ -1283,7 +1283,7 @@ Every write enters through an installed action declared with
 only a typed input struct — never a closure receiving `&mut Draft`.
 
 ```rust
-use worth_query_host::{Draft, Error, Run};
+use worth_query_host::{Draft, Error};
 
 #[worth_query_host::action(name = "planner.seed", writes(Project, Task))]
 pub fn seed_plan(
@@ -1310,33 +1310,26 @@ pub fn move_task(
     draft.reparent(task, to)
 }
 
-let ((alpha, beta, task), _committed) = session
-    .act(Run::fresh(SeedPlan {}))?
-    .executed()?;
+let (alpha, beta, task) = session.act(SeedPlan {})?;
 
 // Move the task under another project: authorized on the task and both
 // parents, checked against `ProjectBudget` under `beta`, in one commit.
-session.act(Run::fresh(MoveTask { task, to: beta }))?
-    .executed()?;
+session.act(MoveTask { task, to: beta })?;
 ```
 
-**Action input and retries.** `session.act(Run::fresh(input))` dispatches
-statically to `A: InstalledAction<P>` and returns `Result<Acted<A::Output>, A::Refusal>`.
-The action's `subject = field` names the subject field on `input` (or omits it
-for unsubjected actions). Any `with = Resource` dependencies are supplied once
-via `HomeBuilder::provide` / `provide_from` and checked at `open()`. Each attempt
-needs `Enter` and `Commit`. For ordinary step-up, issue the proof for
-`session.action_intent(input)?` and attach it with `.with_proof(&proof)`.
-The intent binds the program, action, versions, subject and canonical
-input. Changing any field requires a new proof.
-
-A fresh call commits anew. Attach `.with_request_key(key)` to a fresh or
-approved run to commit at most once per branch key. Build the key with
-`RunKey::uuid_v7`, `RunKey::windowed` or `RunKey::unbounded`. The host hashes
-the canonical action input automatically; bind any extra request context with
-`key.with_request(digest)`. A matching retry returns `Acted::Replayed` with the
-original receipt. A different principal, action, subject or request returns
-`Acted::Conflict`.
+**Action input and retries.** Call `session.act(input)` for an installed
+action. It returns `Result<A::Made, Refused>`. Return `()`, an entity
+reference, a key, or identities combined with `Option`, tuples of up to
+four members, or `BoundedVec`. Read current values through a new pin.
+Use `once_per = field` on the action to derive a key automatically.
+A declared key takes precedence over an explicit key. For a webhook or HTTP
+request without a declared key, call `session.act_keyed(key, input)`.
+Choose `IdempotencyKey::uuid_v7`, `windowed` or `unbounded` according to
+the retention policy. The host binds the program, action name and version,
+subject, canonical input, and any reviewed head and reads into one plan.
+A matching retry returns the original identities. A different request
+returns `Refused::IdempotencyConflict { .. }`. A retired key returns
+`Refused::IdempotencyExpired`. Neither refusal runs the action again.
 
 **Write what the reader reviewed.** Actions default to `basis = latest`.
 For an edit that requires the exact revision a reader saw, declare
@@ -1362,21 +1355,17 @@ pub fn approve_cost(
 
 let shown = session.durable_shown()?;
 show_cost(shown.pin().view(task)?.cost)?;
-let key = RunKey::unbounded(operation_id);
-let result = session.act(
-    Run::reviewed(shown.head(), key, ApproveCost { task, cost }),
-)?;
+let key = IdempotencyKey::unbounded(operation_id);
+let plan = session.plan_reviewed(shown.head(), key, ApproveCost { task, cost })?;
+let result = session.execute(&plan, None)?;
 ```
 
 You can also keep the head of the `Shown` offered by a live display.
-`Run::fresh` accepts only latest actions and `Run::reviewed` accepts only reviewed
-actions. The action's own `Refusal` type (`Result<Output, MyError>` where
-`MyError: From<Error>`) flows directly out of `session.act(...)`. Because every
-action input is a canonical `WorthBinaryValue` struct, WORTH hashes all input
-fields into the idempotency digest automatically.
+`act` and `plan` accept latest actions. `plan_reviewed` takes a reviewed
+action and the head that the reader saw. A proof must cover `plan.intent()`.
 
 **Retry after a restart.** Before submitting the write, save
-`let token = shown.review_token()?` with the original run key and action input.
+`let token = shown.review_token()?` with the original idempotency key and action input.
 Use a stable, secret `CursorKey` across opens. A new key
 invalidates outstanding tokens. On reconnect, select the same durable
 branch as the same principal and purpose, then recover the original review.
@@ -1385,14 +1374,13 @@ branch as the same principal and purpose, then recover the original review.
 use worth_query_ops::OpsSessionExt;
 
 let reviewed = session.decode_reviewed_head(&token)?;
-let key = RunKey::unbounded(operation_id);
-let retry = session.act(
-    Run::reviewed(&reviewed, key, ApproveCost { task, cost }),
-)?;
+let key = IdempotencyKey::unbounded(operation_id);
+let plan = session.plan_reviewed(&reviewed, key, ApproveCost { task, cost })?;
+let retry = session.execute(&plan, None)?;
 ```
 
 The token authenticates the revision originally shown. Sampling a newer
-revision changes the request and can lead to `Acted::Conflict`. A matching
+revision changes the request and can lead to `Refused::IdempotencyConflict { .. }`. A matching
 receipt replays even after the original write moved the head. WORTH checks
 current permissions again before releasing the receipt. An altered token,
 a different reader or purpose, or a token from another branch or Home
@@ -1448,19 +1436,19 @@ let (home, _) = HomeBuilder::<Qms>::new(media, config)
     .open()?;
 
 let session = home.session(author)?;
-let plan: ActionPlan<ReleaseEco> = session.review_action(ReleaseEco { eco, revision: 7 })?;
+let plan: Plan<ReleaseEco> = session.plan(ReleaseEco { eco, revision: 7 })?;
 for reviewer in [&qa_one, &qa_two] {
-    match reviewer.branches().approve(plan.proposal())?.outcome() {
+    match reviewer.branches().approve(plan.proposal()?)?.outcome() {
         ApprovalOutcome::Recorded => unreachable!("branch vote"),
         ApprovalOutcome::Counted => show_counted(),
         ApprovalOutcome::AlreadyCounted => show_duplicate(),
         ApprovalOutcome::Discarded(why) => show_discard(why),
     }
 }
-let readiness = session.branches().approval_readiness(plan.proposal())?;
+let readiness = session.branches().approval_readiness(plan.proposal()?)?;
 // Use `worth_query_ops::OpsReadinessExt::details(&readiness)` to inspect per-clause counts.
 if readiness.is_ready() {
-    session.act(Run::approved(&plan))?.executed()?;
+    session.execute(&plan, None)?;
 }
 ```
 
@@ -1530,17 +1518,17 @@ merges. `g.linked_principals(p)` (via `worth_query_ops::OpsGovernanceTxExt`) lis
 cannot be read fails closed with `AuthorsUnknown`.
 
 Pass the same handle throughout. Inspect it with `plan.subject()`,
-`plan.input()?` and `plan.digest()`. Use the approved input in the closure.
+`plan.input()?` and `plan.digest()`. Execution uses the frozen input.
 A different input needs its own preview and approvals. On a fresh attempt
 or an unused key, a changed case returns `RefusalKind::StalePlan` before
 asking for or spending step-up authentication. Issue the proof for
-`plan.proposal().intent()`. A fresh attempt cannot spend the plan twice,
+`plan.intent()`. A fresh attempt cannot spend the plan twice,
 even after undo.
 
 If you lose a committed reply, retry with the same plan, key and request.
 A spent proof returns `HOST_STEP_UP_REQUIRED` (`err.step_up_subject()`) even if the write changed
 the case. Supply a fresh proof for the same intent to receive
-`Acted::Replayed` with the original stamp. The write runs only once.
+the original identities. The write runs only once.
 
 Preview requires complete subject disclosure. Readiness is advisory.
 Check `readiness.reason` when the verdict is `Unknown`. An absent or
@@ -1552,7 +1540,7 @@ When accounts are visible, an unmet author-separation rule can report
 `Fail` with `HistoryBoundExceeded` or `AuthorsUnknown`. Execution checks
 the complete quorum and current rights again. To allow an audited bypass,
 add `bypassable_by = Role::Override` to the declaration. Every execution
-of a quorum action goes through `session.act(Run::approved(&plan))`.
+of a quorum action goes through `session.execute(&plan, None)`.
 
 **Approving a typed case.** The action declares its case producer directly.
 Register its implementation with `bind_case::<ReleaseEco>` at every
@@ -2156,7 +2144,7 @@ including empty probes, remain tracked after reopening the home.
 A declaration grants no additional read authority. Reading another
 root at the same or a later rank refuses publication.
 
-`committed.derived()` (via `worth_query_ops::OpsCommittedExt`) reports `footprint_updates`, `dag_waves` and
+`committed.derived()` reports `footprint_updates`, `dag_waves` and
 `dag_nodes_executed`. These count root projections, ready frontiers and
 root dispatches respectively. With stage projections each stage has its
 own frontiers. Two disjoint consumers following one resolution wave
@@ -2444,22 +2432,9 @@ commits, named branches and proposed edits share the same `World` read and
 diff operations. The receiver of `diff` is the newer state.
 
 ```rust
-let baseline = session.at(commit)?;
-let other = session.branch("explore")?;
-let proposed = session.with(EditPart { part, depth })?;
-let mesh = proposed.read(|view| view.output::<Mesh>(part))?;
-check(mesh)?;
-show_changes(proposed.diff(&baseline)?, proposed.diff(&other)?);
-let (written, receipt) = proposed.publish()?.executed()?;
-```
-
-Publication consumes the inspected settlement. A moved head returns
-`REL_HEAD_MOVED`. Inspect a new proposal before publishing again.
-For a keyed run, handle the possibility of a prior answer.
-
-```rust
-let prepared = session.with_run(
-    Run::fresh(EditPart { part, depth }).with_request_key(key),
+let plan = session.plan(EditPart { part, depth })?.keyed(key);
+let prepared = session.prepare_preview(
+    &plan, None,
     |_, head| head.output::<Mesh>(part),
 )?;
 let acted = match prepared {
@@ -2471,7 +2446,7 @@ let acted = match prepared {
 };
 ```
 
-`run` is the `Run` you would pass to `act`, and a key committed through
+`plan` is the plan you would pass to `execute`, and a key committed through
 either answers a retry at both. The key is decided before the draft runs, so
 a retry replays its receipt even when the head has moved or the draft would
 now be refused. `publish` never rebases: if the head, authority or
@@ -2480,14 +2455,10 @@ unused, so prepare again under the same key. While a keyed preview is staged,
 other runs of its key in the home answer `InFlight`. Dropping it frees the
 key. Without a request key, `prepared.settled()?` gives the pair directly.
 
-**Outcomes.** Besides `Executed` and `Replayed`, `Acted` reports keyed-run
-`InFlight` and `Conflict`. It reports `Indeterminate` when a commit reached
-the WAL but its outcome is left to recovery.
-
-**Your own errors.** Any installed action whose function returns `Result<R, E>`
-(for any `E: From<Error>`) exposes `E` directly from `session.act(...)`. A
-refusal with your own error lands nothing, and the error reaches the
-caller unchanged; a keyed run is not recorded, so a retry runs again.
+**Outcomes.** `act`, `act_keyed` and `execute` return `Result<A::Made, Refused>`.
+When publication is uncertain, reopen and reconcile with the original key.
+`Refused::InFlight` means a competing attempt still holds the key. Domain
+checks in `execute_checked` can refuse the write before publication.
 
 **Refusals.** `Error` is an opaque 8-byte refusal type shared by
 `worth-query-host`, `worth-query-open`, and `worth-query-ops`.
@@ -2832,9 +2803,7 @@ upload.push(bytes)?;
 upload.flush()?;
 let durable = upload.durable_len();
 let staged = upload.commit()?;
-let outcome = session.act(
-    Run::fresh(AttachDrawing { vault, staged }).with_request_key(key),
-)?;
+let outcome = session.act_keyed(key, AttachDrawing { vault, staged })?;
 ```
 
 For a resumable transfer, save `upload.lease()` with `encode_column`
@@ -2888,14 +2857,13 @@ Supply the remaining query parameters as unpadded base64url JSON in
 An entity ID is the unpadded base64url encoding of its 16 little-endian
 bytes. Duplicate path and body values are rejected.
 
-GET returns the disclosed `rows`, a nullable `next_cursor` and a strong
-ETag. Send the quoted ETag in `If-Match` to require the same disclosed
-page in the transaction. A mismatch returns 412. An action with
-`basis = reviewed` requires that header and returns 428 without it.
-Use `Idempotency-Key` to retry an ordinary write. A successful response
-has `outcome` equal to `Executed` with a `result`, or `Replayed` with
-`committed` and the route. Unit results are null. Derive `WorthOutput`
-and `serde::Serialize` on a record result.
+An `ActionAdapter` receives method, path, JSON body text and headers. Add
+authentication and forward the supplied headers unchanged. Call
+`await post_flags(send, {enabled: true}, {idempotencyKey: 'edit-1'})` in
+TypeScript or `post_flags(send, post_flags_input(True), idempotency_key="edit-1")`
+in Python. For `conditional_action`, pass the quoted ETag as `ifMatch` or
+`if_match`. Unconditional actions reject that header. Both the first success and an identical keyed retry return the same HTTP 200 body with the typed `Executed` result. Handle `problem` (including a 409 key conflict or 412 stale
+ETag) separately from `decode` (invalid input or malformed response).
 
 For `fresh_auth`, configure the router's `step_up` callback with the
 trusted issuer bound when opening the home. A 401 response carries a
@@ -3699,7 +3667,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `session.durable_branch_head()?` refuse memory-only forks and gestures
   with `HOST_SPECULATIVE_BRANCH` (`err.code() == "HOST_SPECULATIVE_BRANCH"`). After adoption, select the parent to
   review the landed change. A history position alone cannot authorize a write.
-- **Reviewed actions.** Pass `shown.head()` to `Run::reviewed` via `session.act`. A new request
+- **Reviewed actions.** Pass `shown.head()` to `session.plan_reviewed`. A new request
   against a different Home or branch, or a head that moved through publication
   (even away and back), returns `REL_HEAD_MOVED` (`err.head_moved_branch()`) without rebasing, publishing
   or consuming the key. Review the changed head before resubmitting.
@@ -3716,11 +3684,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   request. Retry an uncertain outcome with the identical head, key and
   payload digest. After current authorization, a matching receipt replays
   before the head check without entering the draft, even after undo or a
-  restart. A different request under that key returns `Acted::Conflict`.
-  `Acted::Executed(_, committed)` gives the same `committed.stamp()` as the
-  `stamp` in `Acted::Replayed`. This identifies the original WAL publication.
+  restart. Reusing that key for other input returns `Refused::IdempotencyConflict`.
+  A matching retry returns exactly the original identities.
   Read current state separately. Branch policy determines durability.
-  A fresh action that wrote nothing returns `Stamp::ZERO`.
 
 ### Define an ordered summary
 
@@ -3882,9 +3848,9 @@ A teller can replace a hold without first looking up the balance.
 
 ```rust
 fn replace_hold(teller: &Session<Bank>, hold: EntityRef<Allocation>, cents: i64)
-    -> Result<worth_query_host::Acted<()>, worth_query_host::Error>
+    -> Result<(), worth_query_host::Refused>
 {
-    teller.act(worth_query_host::Run::fresh(ReplaceHold { hold, cents }))
+    teller.act(ReplaceHold { hold, cents })
 }
 ```
 
@@ -3907,11 +3873,10 @@ Use the same index in an ordinary action. Declare `Teller` with
 `writes(Allocation)` for the insert. An action can read the total without
 that declaration. The actor needs access to every reduction input at the
 owner's original and staged scopes. Missing field access returns `Withheld`
-even for an empty bucket. Supply the original request digest covering the
-account, pocket and amount with the key.
+even for an empty bucket. WORTH binds the action's input to the key.
 
 ```rust
-use worth_query_host::{Acted, Error, Run, RunKey};
+use worth_query_host::{Error, IdempotencyKey};
 use worth_query_ops::OpsDraftAdvancedExt;
 
 #[derive(Debug)]
@@ -3928,36 +3893,30 @@ impl From<Error> for Withdrawal {
 pub fn withdraw_action(
     w: &mut worth_query_host::Draft<'_, Bank, WithdrawAction>,
     account: EntityRef<Account>,
-) -> Result<i128, Withdrawal> {
+) -> Result<EntityRef<Allocation>, Withdrawal> {
     if w.staged_total::<ByPocket>(&worth_query_host::GroupRef::<Pockets>::new(account, (7,)))?.sum() < 60 {
         return Err(Withdrawal::InsufficientFunds);
     }
-    w.insert(Allocation { account, pocket: 7, usd_cents: -60 })?;
-    Ok(w.staged_total::<ByPocket>(&worth_query_host::GroupRef::<Pockets>::new(account, (7,)))?.sum())
+    Ok(w.insert(Allocation { account, pocket: 7, usd_cents: -60 })?)
 }
 
 fn withdraw(
-    teller: &Session<Bank>, account: EntityRef<Account>,
-    key: RunKey, request: [u8; 32],
-) -> Result<Acted<i128>, Withdrawal> {
-    teller.act(
-        Run::fresh(WithdrawAction { account }).with_request_key(key.with_request(request)),
-    )
+    teller: &Session<Bank>, account: EntityRef<Account>, key: IdempotencyKey,
+) -> Result<EntityRef<Allocation>, Withdrawal> {
+    let plan = teller.plan(WithdrawAction { account }).map_err(Error::from)?.keyed(key);
+    teller.execute_checked(&plan, None, |_| Ok(()))
 }
 ```
 
-With 100 cents available the first successful call returns
-`Acted::Executed(40, committed)`. The second read includes the hold. A
-propagated domain refusal rolls back every write in this attempt. The
-guard supplies the application’s own refusal. Without a declared floor,
-another action can still overdraw.
-
+With 100 cents available the first successful call returns the new allocation
+reference. Read the balance on a fresh pin. A domain refusal rolls back the
+attempt. A declared floor also protects against other actions overdrawing.
 Keep external calls out of the closure. A fresh action can retry proven
 no-effect races up to eight attempts before `Contended`. Keyed actions use
 the keyed runner. After `Indeterminate`, recover and repeat the **same key
 and request** within its retention window. `InFlight` means the request is
-still running. `Conflict` signals different inputs. An expired key can give
-`IdempotencyUnknown`. A replay returns the receipt only. Read a new pin for
+still running. `Refused::IdempotencyConflict { .. }` signals different inputs. An expired key returns
+`Refused::IdempotencyExpired`. A retry returns the original allocation reference. Read a new pin for
 today's balance, which may have changed since the withdrawal.
 
 A draft total visits pending keys and projects affected members. Reading
@@ -4284,7 +4243,7 @@ and dense overlaps are quadratic, so choose boxes and partitions that keep
 them rare. A lost pair runs no callback. Add these producers when you create a
 home: one that already exists without them refuses to open and is left as it
 was. `Diagnostics::pair_stats::<FindNear>()` counts work over every owner's
-rows and is for the operator only. `OpsCommittedExt::derived()` leaves that work out,
+rows and is for the operator only. `Receipt::derived()` leaves that work out,
 and a commit that lands near another at the same time settles again without
 running its action again.
 
@@ -4331,7 +4290,7 @@ branch rights at runtime.
 let main = session.current_branch()?;
 let explore = session.branches().create("explore/agent-1")?;   // O(1), inherits grants
 session.branches().switch(explore)?;
-session.act(Run::fresh(SetTaskCost { task, cost: 400 }))?.executed()?;
+session.act(SetTaskCost { task, cost: 400 })?;
 
 session.branches().switch(main)?;
 let review = session.branches().review(ReviewTarget::Merge(explore))?;
@@ -4426,8 +4385,8 @@ changed contribution or revoked grant can invalidate a previously ready
 release. The default `ExactHeads` also invalidates on every target advance.
 Use `preview_publication` and `publish(Some(proposal.digest()))` for a reviewed
 publication at the current head. For a typed branch action, call
-`session.branches().governed(intent, None).review_action(explore, input)?` and
-`session.act(Run::approved(&plan))`. Author separation
+`session.plan_branch_action(explore, anchor, input, &intent)` (via `worth_query_ops::OpsSessionExt`) and
+`session.execute(&plan, None)`. The anchor selects the declared ability. Author separation
 covers the entire source contribution, including replay origins. A branch
 vote returns `Recorded` and each rule assesses it at the current fence.
 
@@ -4470,8 +4429,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   When `redo` returns `HistoryStep::ChoiceRequired(lines)`, pass a chosen line
   to `session.history().redo_line(seen, line)?`. A
   `Selected` step publishes nothing. A `Moved` step has landed even if
-  `selected` is false. Keep its head or the write's `Committed::head()`
-  for the next decision. Refresh stale observations on `HeadMoved`.
+  `selected` is false. Keep its head for the next decision. After another write, refresh the observed head. Refresh stale observations on `HeadMoved`.
   See [history movements](primitives.md#history-movements). A bookmark's branch,
   `Bookmark::pin()`, is fixed: you can read it and fork from it, but a commit,
   merge, undo, gesture, bookmark or delete there refuses with `REL_BRANCH_PINNED`.
@@ -5684,7 +5642,7 @@ pub fn submit_order(
     Ok(jobs.dispatch::<SyncPurchaseOrderToErp>(d, &sync, options)?)
 }
 
-buyer.act(Run::fresh(SubmitOrder { order, number, options }))?
+buyer.act(SubmitOrder { order, number, options })?
 ```
 
 `options.authority` is `JobAuthority::Delegated`. The buyer delegates its
@@ -5787,7 +5745,7 @@ even the buyer's own revision on `MAIN` is refused by the gate until the
 buyer has stepped up to accept that price. A merge of an
 unaccepted price is refused by the gate even with an approval. Show the
 buyer the order on the pinned revision and save the review token, operation
-ID, line and price before submission. The host binds the price to both the proof and the keyed request.
+ID, line and price before submission. The plan binds the line, price and reviewed head.
 
 ```rust
 use worth_query_ops::OpsSessionExt;
@@ -5795,22 +5753,19 @@ use worth_query_ops::OpsSessionExt;
 let shown = buyer.durable_shown()?;
 show_order(shown.pin(), BOLTS)?;
 save_request(shown.review_token()?, operation_id, BOLTS, quoted)?;
-let line = PoLine::at(BOLTS)?;
-let intent = buyer.action_intent(AcceptPrice { line, price: quoted })?;
-let proof = device.step_up(&buyer_door, desk.issuer(), BOLTS, intent)?;
+let line = line_ref(BOLTS.0, BOLTS.1);
 let acceptance = AcceptPrice { line, price: quoted };
-let key = RunKey::unbounded(operation_id);
-buyer.act(
-    Run::reviewed(shown.head(), key, acceptance).with_proof(&proof),
-)?.executed()?;
+let key = IdempotencyKey::unbounded(operation_id);
+let plan = buyer.plan_reviewed(shown.head(), key, acceptance)?;
+let proof = browser.step_up(&buyer_door, desk.issuer(), &plan)?;
+buyer.execute(&plan, Some(&proof))?;
 let review = desk.review(&lead, intake)?;
 let approval = desk.approve(&buyer, &review)?;
 desk.land(&lead, review, Some(&approval))?;           // a distinct lander
 ```
 
 On a lost reply, use `buyer.decode_reviewed_head(&token)?` (via `worth_query_ops::OpsSessionExt`) and the same
-operation ID, line and price with fresh authorization. Match
-`Acted::Replayed` as success. A different price conflicts. A new acceptance
+operation ID, line and price with fresh authorization. A matching retry succeeds. A different price conflicts. A new acceptance
 on a moved head requires a new review.
 
 The intake is deleted when it lands. A stepped-up buyer revision on `MAIN`

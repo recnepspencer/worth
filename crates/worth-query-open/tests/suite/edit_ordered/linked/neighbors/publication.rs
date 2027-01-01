@@ -4,7 +4,6 @@ use crate::suite::fixture::SCOPE;
 use worth_query_decl::{Ability, Rights, Timestamp};
 use worth_query_host::{Grant, GrantTarget};
 use worth_query_open::{Clock, ManualClock};
-use worth_query_ops::OpsCommittedExt;
 
 #[derive(Copy, Clone, Debug, worth_query_decl::WorthBinaryValue)]
 #[worth(name = "ledger.activation")]
@@ -71,11 +70,10 @@ pub fn hidden_closer_step(
             .get()
             .unwrap()
             .session(*hooks.author.get().unwrap())?
-            .act(Run::fresh(Change::ops([RecordOp::SetEntryEnd {
+            .act(Change::ops([RecordOp::SetEntryEnd {
                 entry: other,
                 end: if hidden { 4 } else { 9 },
-            }])))?
-            .executed()?;
+            }]))?;
     }
     d.set(book, Book::LABEL, 7)
 }
@@ -120,11 +118,7 @@ pub fn racing_insert_gap_step(
             .get()
             .unwrap()
             .session(*hooks.author.get().unwrap())?
-            .act(Run::fresh(Change::ops([entry_op(
-                book,
-                event(3, parameter),
-            )])))?
-            .executed()?;
+            .act(Change::ops([entry_op(book, event(3, parameter))]))?;
     }
     // Changing the parent would separately fence all its child links.
     Ok(())
@@ -280,17 +274,16 @@ fn a_hidden_closer_key_is_absent_from_successor_answers_and_publication_conflict
         let _ = hooks.author.set(author);
         let scope = EDITED_ELSEWHERE[0];
         grant(&home, ("other", author), EDITOR, GrantTarget::Scope(scope));
-        let (seeded, _) = home
+        let seeded = home
             .session(author)
             .unwrap()
-            .act(Run::fresh(Change::ops([
+            .act(Change::ops([
                 RecordOp::InsertBook { label: 1 },
                 entry_on_last_op(event(1, 6)),
                 RecordOp::InScope { scope },
                 RecordOp::InsertBook { label: 2 },
                 entry_on_last_op(event(2, if hidden { 3 } else { 8 })),
-            ])))
-            .and_then(Acted::executed)
+            ]))
             .unwrap();
         let (book, visible, other) = (seeded.books[0], seeded.entries[0], seeded.entries[1]);
         let reader = principal(&home, "reader", &[Ability::Read, Ability::Write]);
@@ -304,13 +297,15 @@ fn a_hidden_closer_key_is_absent_from_successor_answers_and_publication_conflict
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].id().unwrap(), visible);
         let (_, commit) = editor
-            .act(Run::fresh(HiddenCloserStep {
-                book,
-                visible,
-                other,
-                hidden,
-            }))
-            .and_then(Acted::executed)
+            .observe_publication(|session| {
+                session.act(HiddenCloserStep {
+                    book,
+                    visible,
+                    other,
+                    hidden,
+                })
+            })
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         assert_eq!((commit.attempts(), *hooks.runs.lock().unwrap()), (1, 1));
     }
@@ -324,21 +319,22 @@ fn a_racing_insert_fences_the_predecessor_gap_left_by_the_accepted_prefix() {
         let who = principal(&home, "writer", EDITOR);
         let _ = hooks.author.set(who);
         let editor = home.session(who).unwrap();
-        let (seeded, _) = editor
-            .act(Run::fresh(Change::ops([
+        let seeded = editor
+            .act(Change::ops([
                 RecordOp::InsertBook { label: 1 },
                 entry_on_last_op(event(1, 2)),
-            ])))
-            .and_then(Acted::executed)
+            ]))
             .unwrap();
         let (book, prior) = (seeded.books[0], seeded.entries[0]);
         let (_, commit) = editor
-            .act(Run::fresh(RacingInsertGapStep {
-                book,
-                prior,
-                parameter,
-            }))
-            .and_then(Acted::executed)
+            .observe_publication(|session| {
+                session.act(RacingInsertGapStep {
+                    book,
+                    prior,
+                    parameter,
+                })
+            })
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         assert_eq!(*hooks.answers.lock().unwrap(), expected);
         assert_eq!(usize::from(commit.attempts()), expected.len());
@@ -350,14 +346,13 @@ fn a_withheld_ordered_field_neither_wins_nor_wakes_a_speculative_reader() {
     let hooks = LedgerHooks::default();
     let home = ledger_with_hooks(&RamDisk::new(), hooks.clone());
     let author = principal(&home, "author", EDITOR);
-    let (seeded, _) = home
+    let seeded = home
         .session(author)
         .unwrap()
-        .act(Run::fresh(Change::ops([
+        .act(Change::ops([
             RecordOp::InsertBook { label: 1 },
             entry_on_last_op(event(1, 6)),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let id = seeded.entries[0];
     let reader = principal(&home, "reader", &[Ability::Read, Ability::Write]);
@@ -369,10 +364,7 @@ fn a_withheld_ordered_field_neither_wins_nor_wakes_a_speculative_reader() {
         .probe::<ByNote>(query)
         .unwrap()
         .is_empty());
-    editor
-        .act(Run::fresh(WithheldNoteStep { id }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(WithheldNoteStep { id }).unwrap();
     assert_eq!(hooks.calls.load(Ordering::Relaxed), 1);
 }
 
@@ -381,22 +373,20 @@ fn a_grant_made_after_opening_changes_no_answer_until_the_next_attempt() {
     let hooks = LedgerHooks::default();
     let home = ledger_with_hooks(&RamDisk::new(), hooks.clone());
     let author = principal(&home, "author", EDITOR);
-    let (seeded, _) = home
+    let seeded = home
         .session(author)
         .unwrap()
-        .act(Run::fresh(Change::ops([
+        .act(Change::ops([
             RecordOp::InsertBook { label: 1 },
             entry_on_last_op(event(1, 6)),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let id = seeded.entries[0];
     let reader = principal(&home, "reader", &[Ability::Read, Ability::Write]);
     let _ = hooks.reader.set(reader);
     home.session(reader)
         .unwrap()
-        .act(Run::fresh(GrantAfterOpenStep { id }))
-        .and_then(Acted::executed)
+        .act(GrantAfterOpenStep { id })
         .unwrap();
     // The row stays withheld from the attempt that opened before the grant,
     // so moving it reruns nothing. The next attempt sees it move.
@@ -448,16 +438,15 @@ fn reveal(posting: bool, activation: Activation) {
         EDITOR,
         GrantTarget::Scope(scope),
     );
-    let (seeded, _) = home
+    let seeded = home
         .session(author)
         .unwrap()
-        .act(Run::fresh(Change::ops([
+        .act(Change::ops([
             RecordOp::InsertBook { label: 1 },
             RecordOp::InScope { scope },
             RecordOp::InsertBook { label: 2 },
             entry_on_last_op(event(1, 3)),
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     let book = seeded.books[0];
     let reader = principal(&home, "reader", &[Ability::Read, Ability::Write]);
@@ -465,13 +454,15 @@ fn reveal(posting: bool, activation: Activation) {
     let (_, commit) = home
         .session(reader)
         .unwrap()
-        .act(Run::fresh(RevealStep {
-            book,
-            scope,
-            posting,
-            activation,
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(RevealStep {
+                book,
+                scope,
+                posting,
+                activation,
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     assert_eq!(*hooks.seen.lock().unwrap(), [0, 1]);
     assert_eq!(commit.attempts(), 2);

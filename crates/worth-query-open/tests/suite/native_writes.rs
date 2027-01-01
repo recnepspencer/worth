@@ -3,7 +3,7 @@ use super::fixture::config;
 use worth_query_decl::{
     self as worth, worth_program, BranchAuthorization, EntityRef, Principal, RebacPolicy,
 };
-use worth_query_host::{batch, Error, Run, Tx};
+use worth_query_host::{batch, Error, Tx};
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
 
 #[worth::entity(
@@ -109,26 +109,19 @@ fn actor_stamp_placement_and_cursors_survive_part_projection() {
     let actor = home.enroll("author", Clerk).unwrap();
     let other = home.enroll("other", Clerk).unwrap();
     let s = home.session(actor).unwrap();
-    let (id, _) = s
-        .act(Run::fresh(Invoice::insert(input(1))))
-        .unwrap()
-        .executed()
-        .unwrap();
+    let id = s.act(Invoice::insert(input(1))).unwrap();
     assert_eq!(id, Invoice::at(1).unwrap());
     let invoice = s.pin().unwrap().row(id).unwrap();
     assert_eq!(invoice.author.id(), actor);
     assert_eq!(invoice.total, 12);
-    s.act(Run::fresh(Adjust { id }))
-        .unwrap()
-        .executed()
-        .unwrap();
+    s.act(Adjust { id }).unwrap();
     assert_eq!(s.pin().unwrap().row(id).unwrap().total, 20);
     let before = s.branch_head().unwrap();
     assert!(s
-        .act(Run::fresh(Issue {
+        .act(Issue {
             number: 2,
             author: Principal::new(other).unwrap()
-        }))
+        })
         .is_err());
     assert_eq!(before, s.branch_head().unwrap());
     assert!(s.pin().unwrap().row(Invoice::at(2).unwrap()).is_err());
@@ -142,22 +135,17 @@ fn refusal_reports_its_index_and_rolls_back_births_and_prior_changes() {
         .0;
     let s = home.session(home.enroll("author", Clerk).unwrap()).unwrap();
     let id = Invoice::at(1).unwrap();
-    let (born, _) = s
+    let born = s
         .batch(batch![
             Invoice::insert(input(1)),
             Invoice::edit(id).amount(7).units(8),
             Adjust { id }
         ])
-        .unwrap()
-        .executed()
         .unwrap();
     assert_eq!(born, [id.id()]);
     assert_eq!(s.pin().unwrap().row(id).unwrap().total, 72);
     assert_eq!(s.pin().unwrap().row(id).unwrap().discount, Some(2));
-    s.batch(batch![Invoice::edit(id).discount(None)])
-        .unwrap()
-        .executed()
-        .unwrap();
+    s.batch(batch![Invoice::edit(id).discount(None)]).unwrap();
     assert_eq!(s.pin().unwrap().row(id).unwrap().discount, None);
     let head = s.branch_head().unwrap();
     let failed = s
@@ -188,11 +176,7 @@ fn idempotent_undeclared_assignment_refuses_the_batch() {
         .unwrap()
         .0;
     let s = home.session(home.enroll("author", Clerk).unwrap()).unwrap();
-    let (id, _) = s
-        .act(Run::fresh(Invoice::insert(input(1))))
-        .unwrap()
-        .executed()
-        .unwrap();
+    let id = s.act(Invoice::insert(input(1))).unwrap();
     let head = s.branch_head().unwrap();
     let failure = s
         .batch(batch![Invoice::edit(id).amount(8), RepeatUnits { id }])
@@ -213,25 +197,14 @@ fn home_edits_commit_only_the_declared_verb_and_slot() {
         .unwrap()
         .0;
     let s = home.session(home.enroll("clerk", Clerk).unwrap()).unwrap();
-    let (id, _) = s
-        .act(Run::fresh(Supplier::insert(NewSupplier {
-            code: 7,
-            tier: 2,
-        })))
-        .unwrap()
-        .executed()
+    let id = s
+        .act(Supplier::insert(NewSupplier { code: 7, tier: 2 }))
         .unwrap();
     let inserted = s.home_row(id).unwrap().decode().unwrap();
     assert_eq!((inserted.code, inserted.tier), (7, 2));
-    s.act(Run::fresh(Supplier::edit(id).code(9)))
-        .unwrap()
-        .executed()
-        .unwrap();
+    s.act(Supplier::edit(id).code(9)).unwrap();
     let edited = s.home_row(id).unwrap().decode().unwrap();
     assert_eq!((edited.code, edited.tier), (9, 2));
-    s.act(Run::fresh(Supplier::delete(id)))
-        .unwrap()
-        .executed()
-        .unwrap();
+    s.act(Supplier::delete(id)).unwrap();
     assert_eq!(s.home_row(id).err().unwrap().code(), "HOST_NOT_FOUND");
 }

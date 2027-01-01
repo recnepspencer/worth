@@ -180,11 +180,10 @@ fn stacked_rebirths_revert_newest_first() {
     assert_eq!(w.name(0, "p"), third);
     revert(newer).unwrap();
     assert_eq!(w.name(0, "p"), second);
-    w.s.act(Run::fresh(Arrange::one(ArrangeOp::SetShelfNumber {
+    w.s.act(Arrange::one(ArrangeOp::SetShelfNumber {
         shelf: w.shelves[0],
         number: 7,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     revert(older).unwrap();
     assert_eq!(w.names(), BTreeMap::from([("7/p".into(), first)]));

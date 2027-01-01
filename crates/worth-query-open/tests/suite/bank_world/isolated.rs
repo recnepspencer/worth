@@ -1,6 +1,6 @@
 use worth_query_open::OpenErrorExt;
 use worth_query_ops::ReadHeadOpsExt;
-use worth_query_ops::{OpsCommittedExt, OpsSessionBranchesExt, OpsSessionExt};
+use worth_query_ops::{OpsSessionBranchesExt, OpsSessionExt};
 mod transient;
 // A disconnected restore only gets the verified archive and operator inputs.
 use super::super::{
@@ -43,13 +43,13 @@ fn attach(who: &Session<Bank>, id: EntityRef<Account>, bytes: &[u8]) -> u64 {
             .as_bytes(),
     )
     .unwrap();
-    who.act(worth_query_host::Run::fresh(Teller::ops([
-        BankOp::AttachAccountCollateral {
+    who.observe_publication(|session| {
+        session.act(Teller::ops([BankOp::AttachAccountCollateral {
             account: id,
             ticket: encoded,
-        },
-    ])))
-    .and_then(worth_query_host::Acted::executed)
+        }]))
+    })
+    .map(|(made, receipt)| (made, receipt.unwrap()))
     .unwrap()
     .1
     .lsn()

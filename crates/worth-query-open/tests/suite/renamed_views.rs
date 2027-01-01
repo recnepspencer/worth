@@ -6,7 +6,7 @@ use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity,
 };
-use worth_query_host::{Acted, Run};
+
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
 
 use super::fixture::{clock, principal, text, EDITOR, HOME, VIEWER};
@@ -61,13 +61,12 @@ fn a_renamed_view_reads_beside_an_application_type_of_the_default_name() {
             .unwrap();
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
-    let (note, _) = editor
-        .act(Run::fresh(InsertNote {
+    let note = editor
+        .act(InsertNote {
             scope: None,
             title: text("margins"),
             pages: 12,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let NoteRow { title, pages } = editor.pin().unwrap().view(note).unwrap();
     assert_eq!((title.as_str(), pages), ("margins", Disclosed::Present(12)));

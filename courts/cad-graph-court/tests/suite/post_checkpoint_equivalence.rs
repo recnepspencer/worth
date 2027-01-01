@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex};
 
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
-use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session, MAIN};
+use worth_query_host::{Draft, Error, Grant, GrantTarget, Home, HomeId, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
-use worth_query_ops::{OpsCommittedExt, OpsReadExt, PairQuery};
+use worth_query_ops::{OpsReadExt, PairQuery};
 
 mod lean_vector;
 
@@ -98,7 +98,7 @@ pub struct PlacedPart {
 #[worth_query_host::action(name = "equiv.seed_500", writes(EquivPart))]
 pub fn seed_five_hundred(
     d: &mut Draft<'_, EquivProgram, SeedFiveHundred>,
-) -> Result<Vec<EntityRef<EquivPart>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<EquivPart>, 65536>, Error> {
     let mut ids = Vec::with_capacity(250);
     for i in 0..250usize {
         let scope = if i % 2 == 0 { SCOPE_A } else { SCOPE_B };
@@ -115,15 +115,15 @@ pub fn seed_five_hundred(
         })?;
         ids.push(id);
     }
-    Ok(ids)
+    Ok(worth_query_decl::BoundedVec::new(ids)?)
 }
 
 #[worth_query_host::action(name = "equiv.seed_placed", writes(EquivPart))]
 pub fn seed_placed(
     d: &mut Draft<'_, EquivProgram, SeedPlaced>,
     placed: BoundedVec<PlacedPart, 16>,
-) -> Result<Vec<EntityRef<EquivPart>>, Error> {
-    placed
+) -> Result<worth_query_decl::BoundedVec<EntityRef<EquivPart>, 65536>, Error> {
+    let rows = placed
         .as_slice()
         .iter()
         .map(|p| {
@@ -135,7 +135,8 @@ pub fn seed_placed(
                 doubled: 0,
             })
         })
-        .collect()
+        .collect::<Result<Vec<EntityRef<EquivPart>>, Error>>()?;
+    Ok(worth_query_decl::BoundedVec::new(rows)?)
 }
 
 #[worth_query_host::action(name = "equiv.mutate_500", writes(EquivPart))]
@@ -318,10 +319,7 @@ fn warm_and_post_checkpoint_commits_match_across_five_hundred_derived_nodes_regi
     // 250 entities * 2 derived producers (`doubled` + `QuadLoad`) = 500 derived nodes,
     // plus overlapping spatial boxes creating region reads and settled pairs.
     let seed = |sess: &Session<EquivProgram>| -> Vec<EntityRef<EquivPart>> {
-        sess.act(Run::fresh(SeedFiveHundred {}))
-            .and_then(Acted::executed)
-            .unwrap()
-            .0
+        sess.act(SeedFiveHundred {}).unwrap().into_iter().collect()
     };
 
     let warm_ids = seed(&warm_sess);
@@ -353,12 +351,14 @@ fn warm_and_post_checkpoint_commits_match_across_five_hundred_derived_nodes_regi
     cold_pair.lock().unwrap().clear();
 
     let mutate = |sess: &Session<EquivProgram>, ids: &[EntityRef<EquivPart>]| {
-        sess.act(Run::fresh(MutateFiveHundred {
-            a: ids[0],
-            b: ids[30],
-            c: ids[199],
-        }))
-        .and_then(Acted::executed)
+        sess.observe_publication(|session| {
+            session.act(MutateFiveHundred {
+                a: ids[0],
+                b: ids[30],
+                c: ids[199],
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap()
         .1
     };

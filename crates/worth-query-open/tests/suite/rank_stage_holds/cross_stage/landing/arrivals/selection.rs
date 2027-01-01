@@ -14,11 +14,10 @@ fn a_merged_note_waits_for_a_stud_that_only_its_name_restores() {
     } = setup(Route::Probe);
     let _who = s.principal();
     let branches = s.branches();
-    s.act(Run::fresh(Annotate::one(AnnotateOp::SetBias {
+    s.act(Annotate::one(AnnotateOp::SetBias {
         member: last,
         bias: 1,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     let pin = s.pin().unwrap();
     let z = pin.query(Studs).unwrap().rows()[2].id().unwrap();
@@ -26,7 +25,7 @@ fn a_merged_note_waits_for_a_stud_that_only_its_name_restores() {
     assert!(name.is_some());
     let draft = branches.create("plans").unwrap();
     branches.switch(draft).unwrap();
-    s.act(Run::fresh(Annotate {
+    s.act(Annotate {
         ops: worth_query_decl::BoundedVec::new(vec![
             AnnotateOp::SetPlan {
                 member: first,
@@ -39,15 +38,13 @@ fn a_merged_note_waits_for_a_stud_that_only_its_name_restores() {
             AnnotateOp::RelateNote { frame, stud: z },
         ])
         .unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     branches.switch(MAIN).unwrap();
-    s.act(Run::fresh(Annotate::one(AnnotateOp::SetBias {
+    s.act(Annotate::one(AnnotateOp::SetBias {
         member: last,
         bias: 0,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     assert!(!s.pin().unwrap().exists(z).unwrap());
     seen.lock().unwrap().clear();

@@ -11,7 +11,7 @@ use worth_query_decl::{
     ExactSum, RebacPolicy, ScopeKey, SpatialBox, Timestamp, WorthBinaryValue, WorthEntity,
     WorthFold, WorthIndex, WorthKey,
 };
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, Standing, MAIN};
+use worth_query_host::{Draft, Error, GrantTarget, Home, Session, Standing, MAIN};
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 use worth_query_ops::CancellationSource;
 use worth_query_ops::ReadHeadOpsExt;
@@ -148,25 +148,52 @@ pub enum InspectOp {
     } = 11,
 }
 
+pub type InspectionIdentities = (
+    (
+        worth_query_decl::BoundedVec<EntityRef<Part>, 4096>,
+        worth_query_decl::BoundedVec<EntityRef<Measurement>, 4096>,
+        worth_query_decl::BoundedVec<EntityRef<Connections>, 4096>,
+    ),
+    (
+        worth_query_decl::BoundedVec<EntityRef<Batch>, 4096>,
+        worth_query_decl::BoundedVec<EntityRef<BatchMeasurement>, 4096>,
+    ),
+);
 #[derive(Debug, Default)]
 pub struct EditOut {
-    pub parts: Vec<EntityRef<Part>>,
-    pub measurements: Vec<EntityRef<Measurement>>,
-    pub connections: Vec<EntityRef<Connections>>,
-    pub batches: Vec<EntityRef<Batch>>,
-    pub batch_measurements: Vec<EntityRef<BatchMeasurement>>,
+    pub parts: worth_query_decl::BoundedVec<EntityRef<Part>, 4096>,
+    pub measurements: worth_query_decl::BoundedVec<EntityRef<Measurement>, 4096>,
+    pub connections: worth_query_decl::BoundedVec<EntityRef<Connections>, 4096>,
+    pub batches: worth_query_decl::BoundedVec<EntityRef<Batch>, 4096>,
+    pub batch_measurements: worth_query_decl::BoundedVec<EntityRef<BatchMeasurement>, 4096>,
+}
+impl From<InspectionIdentities> for EditOut {
+    fn from(
+        ((parts, measurements, connections), (batches, batch_measurements)): InspectionIdentities,
+    ) -> Self {
+        Self {
+            parts,
+            measurements,
+            connections,
+            batches,
+            batch_measurements,
+        }
+    }
 }
 
 #[worth_query_host::action(
     name = "inspection.edit",
     writes(Part, Measurement, Connections, Batch, BatchMeasurement)
 )]
-pub fn edit(d: &mut Draft<'_, Inspection, Edit>, op: InspectOp) -> Result<EditOut, Error> {
+pub fn edit(
+    d: &mut Draft<'_, Inspection, Edit>,
+    op: InspectOp,
+) -> Result<InspectionIdentities, Error> {
     let mut out = EditOut::default();
     match op {
-        InspectOp::InsertPart => out.parts.push(d.insert(part())?),
+        InspectOp::InsertPart => out.parts.try_push(d.insert(part())?)?,
         InspectOp::InsertPartKeyed { key } => {
-            out.parts.push(d.insert_keyed(&TextKey(key), part())?);
+            out.parts.try_push(d.insert_keyed(&TextKey(key), part())?)?;
         }
         InspectOp::DeletePart { row } => d.delete(row)?,
         InspectOp::SetPartLength { row, length } => d.set(row, Part::LENGTH, length)?,
@@ -177,24 +204,27 @@ pub fn edit(d: &mut Draft<'_, Inspection, Edit>, op: InspectOp) -> Result<EditOu
         }
         InspectOp::RequestMeasurement { row } => {
             out.measurements
-                .push(d.request_answer::<Measurement>(row)?.row());
+                .try_push(d.request_answer::<Measurement>(row)?.row())?;
         }
         InspectOp::RequestConnections { row } => {
             out.connections
-                .push(d.request_answer::<Connections>(row)?.row());
+                .try_push(d.request_answer::<Connections>(row)?.row())?;
         }
         InspectOp::SeedBatch { count } => {
             for index in 0..count {
                 d.insert_keyed(&TextKey(text(&format!("p{index}"))), part())?;
             }
-            out.batches.push(d.insert(Batch { count })?);
+            out.batches.try_push(d.insert(Batch { count })?)?;
         }
         InspectOp::RequestBatchMeasurement { batch } => {
             out.batch_measurements
-                .push(d.request_answer::<BatchMeasurement>(batch)?.row());
+                .try_push(d.request_answer::<BatchMeasurement>(batch)?.row())?;
         }
     }
-    Ok(out)
+    Ok((
+        (out.parts, out.measurements, out.connections),
+        (out.batches, out.batch_measurements),
+    ))
 }
 
 #[worth_query_host::action(name = "inspection.request_measurement", subject = row, writes(Measurement))]
@@ -247,10 +277,7 @@ fn part() -> Part {
 }
 
 pub fn apply(s: &Editor, op: InspectOp) -> EditOut {
-    s.act(Run::fresh(Edit { op }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    s.act(Edit { op }).unwrap().into()
 }
 
 fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Home<Inspection> {
@@ -303,10 +330,7 @@ fn world(disk: &RamDisk, time: Arc<ManualClock>) -> (Home<Inspection>, Editor, R
 }
 
 fn ask(s: &Editor, row: Row) -> EntityRef<Measurement> {
-    s.act(Run::fresh(RequestMeasurement { row }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    s.act(RequestMeasurement { row }).unwrap()
 }
 
 fn check(
@@ -483,10 +507,7 @@ fn movable(home: &Home<Inspection>, s: &Editor) -> Row {
 }
 
 fn ask_links(s: &Editor, row: Row) -> EntityRef<Connections> {
-    s.act(Run::fresh(RequestConnections { row }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    s.act(RequestConnections { row }).unwrap()
 }
 
 mod current_answer;

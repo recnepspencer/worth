@@ -11,7 +11,7 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
     Rights, ScopeKey, Timestamp, WorthEntity,
 };
-use worth_query_host::{Draft, Error as HostError, Grant, GrantTarget, HomeId, Run, MAIN};
+use worth_query_host::{Draft, Error as HostError, Grant, GrantTarget, HomeId, MAIN};
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::bank::{caller, request, Test};
@@ -61,11 +61,7 @@ fn update_note(
     d.set(target, Note::NOTE_COUNT, next_count)?;
     d.set(target, Note::ACTIVE, active)?;
     d.set(target, Note::TAG, tag)?;
-    Ok(UpdateOut {
-        revision,
-        note_count: next_count,
-        active,
-    })
+    Ok(UpdateOut { revision })
 }
 
 #[worth_query_host::action(name = "schema_http.seed", writes(Note))]
@@ -95,11 +91,19 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-#[derive(Serialize, worth_query_decl::WorthOutput)]
+#[derive(
+    Serialize,
+    Clone,
+    Eq,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    worth_query_decl::WorthKey,
+    worth_query_decl::WorthOutput,
+)]
+#[worth(name="schema_http.revision",version=1,life=owner)]
 struct UpdateOut {
     revision: u32,
-    note_count: i64,
-    active: bool,
 }
 
 struct Auth;
@@ -152,25 +156,19 @@ fn build_world(
         home.govern(|g| g.grant(&Grant::allow(id, who, rights, target)))?;
     }
     let admin_sess = home.session(admin)?;
-    let visible = admin_sess
-        .act(Run::fresh(Seed {
-            sealed: false,
-            label: BoundedString::new("initial")?,
-            note_count: 10,
-            active: false,
-        }))?
-        .executed()?
-        .0;
+    let visible = admin_sess.act(Seed {
+        sealed: false,
+        label: BoundedString::new("initial")?,
+        note_count: 10,
+        active: false,
+    })?;
     let hidden = if with_hidden {
-        admin_sess
-            .act(Run::fresh(Seed {
-                sealed: true,
-                label: BoundedString::new("secret")?,
-                note_count: 99,
-                active: true,
-            }))?
-            .executed()?
-            .0
+        admin_sess.act(Seed {
+            sealed: true,
+            label: BoundedString::new("secret")?,
+            note_count: 99,
+            active: true,
+        })?
     } else {
         // Same deterministic entity id as the twin where hidden exists.
         build_world(true)?.3

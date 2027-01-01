@@ -20,12 +20,11 @@ use worth_relational::{ActionPlan, Reader};
 
 use super::action::ActionRun;
 use super::preview::{self, Staging};
-use super::{keyed, Acted, Draft, Repeat};
+use super::{keyed, Draft, Repeat};
 
 use crate::home::Core;
 use crate::Error;
-use worth_id::{CommitId, Stamp};
-use worth_relational::DerivedReport;
+
 use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
 
 pub(super) type Write<'a, P, A, R, E> = &'a mut dyn FnMut(&mut Draft<'_, P, A>) -> Result<R, E>;
@@ -34,18 +33,25 @@ pub(super) type Write<'a, P, A, R, E> = &'a mut dyn FnMut(&mut Draft<'_, P, A>) 
 /// a refusal `write` raises lands nothing and is answered as raised. With
 /// `staging` the run settles once and is handed there instead of published;
 /// `T` is what that answers, and a key's own answer passes through it.
-pub(crate) fn act<P: ProgramScope, A: WorthAction, R, T: From<Acted<R>>, E: From<Error>>(
+pub(crate) fn act<
+    P: ProgramScope,
+    A: WorthAction,
+    R,
+    T: From<(R, Option<Receipt>)>,
+    E: From<Error>,
+>(
     core: &Arc<Core>,
     resources: &P::Resources,
     (branch, actor): (BranchId, Reader),
-    (subject, intent, proof, reviewed): (
+    (subject, proof, reviewed): (
         EntityId,
-        Option<worth_authz::IntentDigest>,
         Option<&FreshAuthProof>,
         Option<&crate::ReviewedHead>,
     ),
     approved: Option<(&worth_home::ApprovalProposal, ActionPlan)>,
+    intent: worth_authz::IntentDigest,
     run: Repeat,
+    codec: Option<Codec<R>>,
     write: Write<'_, P, A, R, E>,
     mut staging: Option<Staging<'_, R, T, E>>,
 ) -> Result<T, E> {
@@ -65,12 +71,7 @@ pub(crate) fn act<P: ProgramScope, A: WorthAction, R, T: From<Acted<R>>, E: From
             }
             None => attempt(core, (branch, actor), &action, resources, write).map(T::from),
         },
-        Repeat::Keyed { key, request } => {
-            // Ordinary requests were bound to the canonical input by Run::resolve.
-            let request = match approved {
-                Some((proposal, plan)) => plan.keyed_request(request, proposal.digest().to_bytes()),
-                None => request,
-            };
+        Repeat::Keyed { key, request, .. } => {
             let run = (key, request, reviewed);
             keyed::run(
                 core,
@@ -78,6 +79,7 @@ pub(crate) fn act<P: ProgramScope, A: WorthAction, R, T: From<Acted<R>>, E: From
                 (branch, actor),
                 run,
                 &action,
+                codec.ok_or_else(Error::release_unavailable)?,
                 write,
                 staging.as_mut(),
             )
@@ -95,7 +97,7 @@ fn attempt<P: ProgramScope, A, R, E: From<Error>>(
     action: &ActionRun<'_>,
     resources: &P::Resources,
     write: Write<'_, P, A, R, E>,
-) -> Result<Acted<R>, E> {
+) -> Result<(R, Option<Receipt>), E> {
     for attempts in 1..=DEFAULT_RACE_RETRY_LIMIT {
         let mut tx = core.open_tx(branch, actor)?;
         let view = tx.view().map_err(Error::from)?;
@@ -108,9 +110,7 @@ fn attempt<P: ProgramScope, A, R, E: From<Error>>(
             Ok((_, false, CommitOutcome::ProvenNoEffect(ref error))) if error.is_lost_race() => {
                 continue
             }
-            Ok((written, _, outcome)) => {
-                fresh(branch, attempts, written, outcome)?.map_err(E::from)
-            }
+            Ok((written, _, outcome)) => fresh(attempts, written, outcome)?.map_err(E::from),
             Err(refused) => Err(refused),
         };
         return withheld(action.release_after(core, Some(&view), || Ok(answer)));
@@ -126,81 +126,34 @@ fn attempt<P: ProgramScope, A, R, E: From<Error>>(
 /// Both immediate and inspected writes release a definitive result through
 /// the reader fence. Fatal failures bypass disclosure masking.
 pub(super) fn fresh<W>(
-    branch: BranchId,
     attempts: u8,
     written: W,
     outcome: CommitOutcome,
-) -> Result<Result<Acted<W>, Error>, Error> {
+) -> Result<Result<(W, Option<Receipt>), Error>, Error> {
     Ok(match outcome {
-        CommitOutcome::Committed(receipt) => {
-            Ok(Acted::Executed(written, landed(branch, receipt, attempts)))
+        CommitOutcome::Committed(receipt) => Ok((written, Some(receipt.with_attempts(attempts)))),
+        CommitOutcome::Indeterminate(error) => {
+            Err(worth_relational::Error::OutcomeUnknown(Box::new(error)).into())
         }
-        CommitOutcome::Indeterminate(error) => Ok(Acted::indeterminate(error)),
         CommitOutcome::ProvenNoEffect(error) if error.is_fatal() => return Err(error.into()),
         CommitOutcome::ProvenNoEffect(error) => Err(error.into()),
     })
 }
 
-/// What an action's run answered once released, or [`Acted::Withheld`]
-/// when no part of it could be, a refusal alike, so whether the run landed
-/// is never told. A release that cannot be judged releases nothing.
-pub(super) fn withheld<R, T: From<Acted<R>>, E>(
-    released: Result<Result<T, E>, Error>,
-) -> Result<T, E> {
-    released.unwrap_or_else(|_| Ok(Acted::Withheld.into()))
+pub(super) fn withheld<T, E: From<Error>>(released: Result<Result<T, E>, Error>) -> Result<T, E> {
+    released.map_err(|_| E::from(Error::release_unavailable()))?
 }
 
-pub(super) fn landed(branch: BranchId, receipt: Receipt, attempts: u8) -> Committed {
-    Committed {
-        receipt,
-        branch,
-        attempts,
-    }
+/// Available only at a receipt-bearing entry point.
+pub(crate) struct Codec<R> {
+    pub(super) encode: fn(&R) -> Result<Vec<u8>, Error>,
+    pub(super) decode: fn(&[u8]) -> Result<R, Error>,
 }
-
-/// What a landed write made.
-#[derive(Clone, Debug)]
-pub struct Committed {
-    receipt: Receipt,
-    branch: BranchId,
-    attempts: u8,
-}
-
-impl Committed {
-    /// The head at this write's own publication, if it named a branch.
-    pub fn head(&self) -> Option<worth_relational::BranchHead> {
-        self.receipt.head()
-    }
-
-    /// The commit; `None` when the write changed only home rows.
-    pub fn commit(&self) -> Option<CommitId> {
-        self.receipt.commit()
-    }
-
-    pub fn branch(&self) -> BranchId {
-        self.branch
-    }
-
-    /// The original WAL stamp, identical to a keyed replay's. A fresh
-    /// action that published nothing has [`Stamp::ZERO`].
-    pub fn stamp(&self) -> Stamp {
-        self.receipt.stamp()
-    }
-
-    pub(crate) fn lsn_inner(&self) -> u64 {
-        self.receipt.lsn()
-    }
-
-    pub(crate) fn attempts_inner(&self) -> u8 {
-        self.attempts
-    }
-
-    pub(crate) fn derived_inner(&self) -> DerivedReport {
-        self.receipt.derived()
-    }
-
-    /// The ledger ids of the effects the commit sent.
-    pub fn effects(&self) -> &[u64] {
-        self.receipt.effects()
+impl<R: worth_query_decl::Made> Codec<R> {
+    pub(crate) fn identity() -> Self {
+        Self {
+            encode: |made| Ok(made.canonical_encode()?),
+            decode: |bytes| Ok(R::canonical_decode(bytes)?),
+        }
     }
 }

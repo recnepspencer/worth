@@ -5,7 +5,7 @@ use worth_query_decl::lowering::{Action, Declares, Latest, ProgramScope, WorthAc
 
 use super::Session;
 use crate::read::WorldRead;
-use crate::write::{InstalledAction, Proposal, ProposedWorld, Run, World};
+use crate::write::{InstalledAction, Plan, Proposal, ProposedWorld, World};
 use crate::Error;
 
 impl<P: ProgramScope> Session<P> {
@@ -15,15 +15,34 @@ impl<P: ProgramScope> Session<P> {
     #[inline]
     pub fn preview<A: InstalledAction<P> + WorthAction<Basis = Latest>, R>(
         &self,
-        run: Run<'_, A>,
-        inspect: impl FnOnce(A::Output, &WorldRead<'_, P>) -> Result<R, Error>,
+        input: A,
+        inspect: impl FnOnce(A::Made, &WorldRead<'_, P>) -> Result<R, Error>,
+    ) -> Result<R, A::Refusal>
+    where
+        P: Declares<Action, A>,
+    {
+        let plan = Plan::installed::<P>(
+            self.program().name(),
+            self.current_branch()?,
+            self.principal(),
+            input,
+            None,
+        )?;
+        self.preview_plan(&plan, None, inspect)
+    }
+    /// Inspect precisely the operation covered by a step-up proof without spending it.
+    pub fn preview_plan<A: InstalledAction<P, Basis = Latest>, R>(
+        &self,
+        plan: &Plan<A>,
+        proof: Option<&crate::FreshAuthProof>,
+        inspect: impl FnOnce(A::Made, &WorldRead<'_, P>) -> Result<R, Error>,
     ) -> Result<R, A::Refusal>
     where
         P: Declares<Action, A>,
     {
         let branch = self.current_branch()?;
         let resources = self.resources_ref()?;
-        let request = run.resolve(&self.inner.core, branch, self.principal())?;
+        let request = plan.resolve(self.program().name(), branch, self.reader(), proof)?;
         let target = (branch, self.inner.actor);
         crate::write::preview(&self.inner.core, resources, target, request, inspect)
     }
@@ -33,22 +52,24 @@ impl<P: ProgramScope> Session<P> {
     /// without re-running settlement if neither head, authority, nor policy
     /// has moved.
     #[inline]
-    pub fn with_run<A: InstalledAction<P> + WorthAction<Basis = Latest>, R>(
+    pub fn prepare_preview<A: InstalledAction<P> + WorthAction<Basis = Latest>, R>(
         &self,
-        run: Run<'_, A>,
-        inspect: impl FnOnce(&A::Output, &WorldRead<'_, P>) -> Result<R, Error>,
-    ) -> Result<Proposal<P, A::Output, R>, A::Refusal>
+        plan: &Plan<A>,
+        proof: Option<&crate::FreshAuthProof>,
+        inspect: impl FnOnce(&A::Made, &WorldRead<'_, P>) -> Result<R, Error>,
+    ) -> Result<Proposal<P, A::Made, R>, A::Refusal>
     where
         P: Declares<Action, A>,
     {
         let branch = self.current_branch()?;
         let resources = self.resources_ref()?;
         let target = (branch, self.inner.actor);
-        crate::write::with_run(
+        crate::write::prepare_preview(
             &self.inner.core,
             resources,
             target,
-            run.resolve(&self.inner.core, branch, self.principal())?,
+            self.publication.clone(),
+            plan.resolve(self.program().name(), branch, self.reader(), proof)?,
             inspect,
         )
     }
@@ -58,12 +79,22 @@ impl<P: ProgramScope> Session<P> {
     pub fn with<A: InstalledAction<P> + WorthAction<Basis = Latest>>(
         &self,
         action: A,
-    ) -> Result<ProposedWorld<P, A::Output>, A::Refusal>
+    ) -> Result<ProposedWorld<P, A::Made>, A::Refusal>
     where
         P: Declares<Action, A>,
     {
         let (_, proposed) = self
-            .with_run(Run::fresh(action), |_, _| Ok(()))?
+            .prepare_preview(
+                &Plan::installed::<P>(
+                    self.program().name(),
+                    self.current_branch()?,
+                    self.principal(),
+                    action,
+                    None,
+                )?,
+                None,
+                |_, _| Ok(()),
+            )?
             .settled()?;
         Ok(proposed)
     }

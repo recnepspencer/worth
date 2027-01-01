@@ -2,7 +2,7 @@
 //! cursors, refuse forged, tampered and foreign cursors, and disclose
 //! every page afresh.
 
-use worth_query_host::{Acted, Cursor, CursorRefusal, Error, GrantTarget, Run};
+use worth_query_host::{Cursor, CursorRefusal, Error, GrantTarget};
 use worth_query_ops::OpsQueryPageExt;
 
 use worth_query_ops::QueryPlan;
@@ -27,7 +27,7 @@ where
 fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
     let (_home, session) = editor_home();
     session
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: [("a", 1, 3), ("b", 1, 1), ("c", 2, 2), ("d", 1, 2)]
                     .into_iter()
@@ -41,8 +41,7 @@ fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
                     })
                     .collect(),
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let first = session.pin().unwrap().query(PartsAtX { x: 1 }).unwrap();
     assert_eq!(
@@ -93,7 +92,7 @@ fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
 fn forged_tampered_and_foreign_cursors_are_refused() {
     let (_home, session) = editor_home();
     session
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: ["a", "b", "c"]
                     .into_iter()
@@ -107,8 +106,7 @@ fn forged_tampered_and_foreign_cursors_are_refused() {
                     })
                     .collect(),
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let page = session.pin().unwrap().query(PartsAtX { x: 1 }).unwrap();
     let cursor = page.next().unwrap().clone();
@@ -155,7 +153,7 @@ fn forged_tampered_and_foreign_cursors_are_refused() {
 fn revocation_between_pages_applies_to_the_next_page() {
     let (home, editor) = editor_home();
     editor
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: ["a", "b", "c", "d"]
                     .into_iter()
@@ -169,8 +167,7 @@ fn revocation_between_pages_applies_to_the_next_page() {
                     })
                     .collect(),
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     // Rows, and entry to the branch: the public query needs no other
     // right on the branch itself.
@@ -204,7 +201,7 @@ fn revocation_between_pages_applies_to_the_next_page() {
 fn bm25_search_ranks_only_rows_the_reader_may_see() {
     let (home, editor) = editor_home();
     editor
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![
                     CadOp::InsertPart {
@@ -225,8 +222,7 @@ fn bm25_search_ranks_only_rows_the_reader_may_see() {
                     },
                 ],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let hits = editor
         .pin()
@@ -263,7 +259,7 @@ fn bm25_search_ranks_only_rows_the_reader_may_see() {
 fn a_scan_and_a_ranked_search_each_project_three_matches_once() {
     let (_home, editor) = editor_home();
     editor
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: ["a", "b", "c"]
                     .into_iter()
@@ -277,8 +273,7 @@ fn a_scan_and_a_ranked_search_each_project_three_matches_once() {
                     })
                     .collect(),
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let scan = editor.pin().unwrap();
     let page = scan.query(Costly { at_least: 10 }).unwrap();

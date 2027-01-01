@@ -12,7 +12,7 @@ use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{Ability, EntityRef, Rights, Timestamp};
-use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, Run, Session};
+use worth_query_host::{Error, Grant, GrantTarget, Home, Session};
 use worth_query_open::ManualClock;
 
 use super::fixture::{
@@ -34,11 +34,10 @@ fn analyst_world(parts: usize) -> (Home<Cad>, Session<Cad>, Session<Cad>, Vec<En
             notes: None,
         })
         .collect();
-    let (res, _) = editor
-        .act(Run::fresh(EditCad {
+    let res = editor
+        .act(EditCad {
             batch: CadOps { ops },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let ids = res.parts;
     let analyst = principal(&home, "analyst", VIEWER);
@@ -50,7 +49,7 @@ fn analyst_world(parts: usize) -> (Home<Cad>, Session<Cad>, Session<Cad>, Vec<En
         GrantTarget::Scope(SCOPE),
     );
     let analyst = home.session(analyst).unwrap();
-    (home, editor, analyst, ids)
+    (home, editor, analyst, ids.to_vec())
 }
 
 fn revoke(home: &Home<Cad>, label: &str) {
@@ -89,19 +88,15 @@ fn a_snapshot_pinned_before_a_revocation_withholds_every_revoked_sensitive_field
 #[test]
 fn a_snapshot_pinned_before_a_revocation_answers_a_revoked_row_exactly_as_an_absent_one() {
     let (home, editor, analyst, ids) = analyst_world(1);
-    let (ghost, _) = editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let ghost = editor
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("ghost"),
             x: 9,
             y: 9,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
-    editor
-        .act(Run::fresh(DeletePart { part: ghost }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(DeletePart { part: ghost }).unwrap();
     let pinned = analyst.pin().unwrap();
     assert!(pinned.exists(ids[0]).unwrap());
     // The analyst's row grant goes; its branch grant, which discloses no
@@ -133,13 +128,12 @@ fn unrelated_commits_leave_the_disclosure_fingerprint_byte_identical() {
     let before = pinned.disclosure_fingerprint().unwrap();
     for i in 0..5 {
         editor
-            .act(Run::fresh(crate::suite::fixture::InsertPart {
+            .act(crate::suite::fixture::InsertPart {
                 scope: None,
                 name: crate::suite::fixture::text(&format!("late{i}")),
                 x: i,
                 y: i,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
     }
     let later = analyst.pin().unwrap();
@@ -193,14 +187,13 @@ fn a_lapsing_grant_window_moves_the_fingerprint_and_reaches_a_pinned_snapshot() 
         config,
     );
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let (bolt, _) = editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let bolt = editor
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("bolt"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let temp = home.govern(|tx| tx.set_principal(b"temp", true)).unwrap().0;
     let lapse = Timestamp::from_unix_micros(11_000_000);
@@ -245,13 +238,12 @@ fn revoking_enter_closes_snapshots_and_change_streams_already_open() {
         GrantTarget::Branch(worth_query_host::MAIN),
     );
     editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("late"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert!(barred(pinned.view(ids[0]).map(drop)));
     assert!(barred(stream.poll().map(drop)));
@@ -292,13 +284,12 @@ fn revoking_enter_refuses_a_poll_of_a_stream_that_lagged() {
     let mut stream = analyst.changes().unwrap();
     for name in ["bolt", "nut"] {
         editor
-            .act(Run::fresh(crate::suite::fixture::InsertPart {
+            .act(crate::suite::fixture::InsertPart {
                 scope: None,
                 name: crate::suite::fixture::text(name),
                 x: 1,
                 y: 1,
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
     }
     revoke_on(

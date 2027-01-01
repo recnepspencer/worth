@@ -2,7 +2,7 @@ use super::bank::*;
 use bank_program::{BoundedString, RatesHook, ScheduleRates};
 use std::time::Duration;
 use worth_net::*;
-use worth_query_host::{Run, TickSpan, MAIN};
+use worth_query_host::{TickSpan, MAIN};
 
 #[test]
 fn due_schedules_run_and_shutdown_drains_before_close() -> Test {
@@ -10,15 +10,12 @@ fn due_schedules_run_and_shutdown_drains_before_close() -> Test {
     let (server, client) = (Keys::new()?, Keys::new()?);
     let mut d = WorthNetDaemon::new(w.server(&server, &client, b"reader")?)?;
     let period = TickSpan::new(1_000_000).ok_or("invalid interval")?;
-    w.home
-        .session(w.author)?
-        .act(Run::fresh(ScheduleRates {
-            name: BoundedString::new("rates")?,
-            at_tick: None,
-            interval_micros: Some(period.get()),
-            catch_up_all: true,
-        }))?
-        .executed()?;
+    w.home.session(w.author)?.act(ScheduleRates {
+        name: BoundedString::new("rates")?,
+        at_tick: None,
+        interval_micros: Some(period.get()),
+        catch_up_all: true,
+    })?;
     let activation = worth_query_ops::OpsHome::new(&w.home)
         .next_wake(MAIN)?
         .ok_or("missing activation")?;
@@ -260,26 +257,20 @@ fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> T
     let worker = std::thread::spawn(move || daemon.serve(listener));
     let result = (|| -> Test {
         let (mut client, mut socket) = network_peer(addr, &server, &device, key)?;
-        w.home
-            .session(w.author)?
-            .act(Run::fresh(bank_program::Notify {
-                account: w.row,
-                alert_one: Some(1),
-                alert_two: Some(2),
-            }))?
-            .executed()?;
+        w.home.session(w.author)?.act(bank_program::Notify {
+            account: w.row,
+            alert_one: Some(1),
+            alert_two: Some(2),
+        })?;
         assert_eq!(entered.recv_timeout(Duration::from_secs(5))?, 1);
         // A second thread must fire the schedule while effect one is
         // blocked. Effect two must still await its predecessor.
-        w.home
-            .session(w.author)?
-            .act(Run::fresh(ScheduleRates {
-                name: BoundedString::new("rates")?,
-                at_tick: Some(0),
-                interval_micros: None,
-                catch_up_all: false,
-            }))?
-            .executed()?;
+        w.home.session(w.author)?.act(ScheduleRates {
+            name: BoundedString::new("rates")?,
+            at_tick: Some(0),
+            interval_micros: None,
+            catch_up_all: false,
+        })?;
         schedule.recv_timeout(Duration::from_secs(5))?;
         worth_query_ops::OpsHome::new(&w.home)
             .governance()

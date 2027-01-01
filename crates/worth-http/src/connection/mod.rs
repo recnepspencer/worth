@@ -220,8 +220,7 @@ impl ParkedConn {
                         break;
                     }
                     if let Err(e) = self.dispatch(server, input, shared, verified_chunk) {
-                        self.out
-                            .control(framing::problem(&e));
+                        self.out.control(framing::problem(&e));
                         self.mode = Mode::Closing(None);
                         self.request = None;
                         break;
@@ -298,9 +297,7 @@ impl ParkedConn {
         let response = match result {
             Ok(Some(frame)) => frame,
             Ok(None) => return,
-            Err(e) => WorthFrame::Answer(
-                e.problem().1,
-            ),
+            Err(e) => WorthFrame::Answer(e.problem().1),
         };
         if let Ok(encoded) = Encoded::new(&response) {
             let bytes = if op == 1 {

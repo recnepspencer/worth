@@ -12,7 +12,7 @@ use std::sync::{
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{
-    Acted, ChargedBytes, Draft, Error, Grant, GrantTarget, Home, ReadHead, Run, Session, MAIN,
+    ChargedBytes, Draft, Error, Grant, GrantTarget, Home, ReadHead, Session, MAIN,
 };
 use worth_query_open::{Below, HomeConfig, RamDisk, RamMedia, Reached};
 
@@ -171,11 +171,12 @@ pub enum PlantOp {
     } = 2,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.plant_out",version=1,life=owner)]
 pub struct PlantOut {
     pub product: Option<EntityRef<Product>>,
     pub view: Option<EntityRef<View>>,
-    pub stations: Vec<EntityRef<Member>>,
+    pub stations: worth_query_decl::BoundedVec<EntityRef<Member>, 4096>,
     pub motor: Option<EntityRef<Member>>,
     pub bolt: Option<EntityRef<Member>>,
 }
@@ -237,7 +238,7 @@ pub fn edit(
                 let view = d.insert(View { product })?;
                 out.product = Some(product);
                 out.view = Some(view);
-                out.stations.extend(stations);
+                out.stations.try_extend(stations)?;
                 out.motor = Some(motor);
                 out.bolt = Some(bolt);
             }

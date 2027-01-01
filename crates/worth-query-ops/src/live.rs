@@ -3,7 +3,7 @@
 
 use worth_exec::Work;
 use worth_query_decl::lowering::{FieldType, PageSpec, SettledRef, WorthSettledRow};
-use worth_query_host::{DisclosedEntity, Error, Frame, LivePage, LiveGroup, RowChange};
+use worth_query_host::{DisclosedEntity, Error, Frame, LiveGroup, LivePage, RowChange};
 use worth_query_runtime::{
     ChangesDriver, Gap, LiveFoldDriver, LiveId, LiveSettledDriver, LiveStats, RawSettledFrame,
     RuntimeLive, RuntimeLiveGroup,

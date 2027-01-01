@@ -15,7 +15,7 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Rights, Timestamp,
     WorthEntity, WorthProgram,
 };
-use worth_query_host::{Draft, Grant, GrantTarget, HomeId, Pace, Run, Session, MAIN};
+use worth_query_host::{Draft, Grant, GrantTarget, HomeId, Pace, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -29,10 +29,11 @@ pub struct Book {
 pub fn seed_books(
     d: &mut Draft<'_, Shelf, SeedBooks>,
     count: i64,
-) -> Result<Vec<EntityRef<Book>>, worth_query_host::Error> {
-    (0..count)
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Book>, 65536>, worth_query_host::Error> {
+    let rows = (0..count)
         .map(|copies| d.insert(Book { rank: 1, copies }))
-        .collect()
+        .collect::<Result<Vec<EntityRef<Book>>, worth_query_host::Error>>()?;
+    Ok(worth_query_decl::BoundedVec::new(rows)?)
 }
 
 #[worth_query_host::action(name = "shelf.move_book", writes(Book))]
@@ -98,14 +99,14 @@ fn shelf(count: i64) -> Test<World> {
         }
     }
     let editor = home.session(teller)?;
-    let mut books = editor.act(Run::fresh(SeedBooks { count }))?.executed()?.0;
+    let mut books = editor.act(SeedBooks { count })?;
     books.sort_by_key(|book| book.id());
     let mut routes = WorthHttpRouter::<Shelf>::new();
     routes.paced_query::<Top>("/board", Pace::immediate())?;
     Ok(World {
         server: WorthHttpServer::new(home, routes, Auth, HttpLimits::default())?,
         editor,
-        books,
+        books: books.into_iter().collect(),
     })
 }
 
@@ -213,17 +214,15 @@ fn a_visible_move_preserves_the_socket_order_through_the_next_patch() -> Test {
     assert_eq!(binary_page, event_page);
     assert_eq!(binary_page.rows, opened.rows);
     assert!(continuation.is_string());
-    assert_ne!(binary_page.cursor, opened.cursor);
+    assert_eq!(binary_page.cursor, opened.cursor);
     let last = *w.books.get(3).ok_or("missing book")?;
     for (at, &book) in w.books.iter().enumerate() {
         let before = fresh(&mut r)?;
         for scope in [HIDDEN, MAIN_SCOPE, HIDDEN] {
-            w.editor
-                .act(Run::fresh(MoveBook {
-                    book,
-                    hidden: scope == HIDDEN,
-                }))?
-                .executed()?;
+            w.editor.act(MoveBook {
+                book,
+                hidden: scope == HIDDEN,
+            })?;
             for stream in [socket, events] {
                 assert!(
                     turn(&mut r, stream, &[])?.is_empty(),
@@ -234,12 +233,10 @@ fn a_visible_move_preserves_the_socket_order_through_the_next_patch() -> Test {
         }
         // Patch the last book on the page.
         let count = 100 + i64::try_from(at)?;
-        w.editor
-            .act(Run::fresh(SetCopies {
-                book: last,
-                copies: count,
-            }))?
-            .executed()?;
+        w.editor.act(SetCopies {
+            book: last,
+            copies: count,
+        })?;
         let update = turn(&mut r, socket, &[])?;
         let update = WorthBin::decode(payload(&update)?)?;
         let WorthFrame::Delta { changes, .. } = &update else {
@@ -281,12 +278,10 @@ fn a_visible_move_under_inherited_rights_closes_the_socket_for_a_fresh_page() ->
     let first = std::cmp::min_by_key(second, w.account, |row| row.id());
     let mut r = w.server.reactor()?;
     let (socket, _) = ws(&mut r)?;
-    editor
-        .act(Run::fresh(MoveAccountScope {
-            account: first,
-            hidden: true,
-        }))?
-        .executed()?;
+    editor.act(MoveAccountScope {
+        account: first,
+        hidden: true,
+    })?;
     let mut out = Vec::new();
     assert!(r.step(socket, &[], &mut out)?.closed);
     assert_eq!(out, [0x82, 2, 1, 9, 0x88, 2, 0x0f, 0xa3]);
@@ -313,7 +308,7 @@ fn socket_credit(r: &mut Reactor<'_, bank::Bank>, token: String) -> Test<Value> 
     bank::step(r, id, &upgrade())?;
     let frame = WorthFrame::Action {
         path: "/deposit".into(),
-        input: json!(4),
+        input: json!({"amount":4}),
         key: "socket-credit".into(),
         expected: Some(worth_http::ExpectedHead::new(token)),
     };
@@ -330,7 +325,7 @@ fn http_credit(r: &mut Reactor<'_, bank::Bank>, token: &str) -> Test<String> {
     Ok(String::from_utf8(bank::step(
         r,
         id,
-        &request("POST", "/deposit", &headers, "4"),
+        &request("POST", "/deposit", &headers, r#"{"amount":4}"#),
     )?)?)
 }
 
@@ -338,8 +333,7 @@ fn paged_board() -> Test<bank::World> {
     let w = bank::open()?;
     w.home
         .session(w.teller)?
-        .act(Run::fresh(bank::BulkAccounts { start: 51, end: 71 }))?
-        .executed()?;
+        .act(bank::BulkAccounts { start: 51, end: 71 })?;
     Ok(w)
 }
 
@@ -351,7 +345,7 @@ fn a_paged_http_etag_authorizes_the_same_socket_write() -> Test {
     assert!(next.is_string());
     assert_eq!(
         socket_credit(&mut r, page.cursor)?,
-        json!({"outcome":"Executed","result":54})
+        json!({"outcome":"Executed","result":null})
     );
     Ok(())
 }
@@ -369,7 +363,7 @@ fn a_paged_event_stream_cursor_authorizes_the_same_http_write() -> Test {
     assert_eq!(rows, Value::Array(page.rows));
     let response = http_credit(&mut r, &cursor)?;
     assert!(response.starts_with("HTTP/1.1 200 "), "{response}");
-    assert!(response.ends_with(r#"{"outcome":"Executed","result":54}"#));
+    assert!(response.ends_with(r#"{"outcome":"Executed","result":null}"#));
     Ok(())
 }
 
@@ -388,10 +382,8 @@ fn a_new_continuation_invalidates_the_last_page_etag_on_both_transports() -> Tes
     let WorthFrame::Reset { cursor, .. } = event(&reset)? else {
         return Err("missing reset".into());
     };
-    assert_ne!(before.cursor, cursor);
-    teller
-        .act(Run::fresh(bank::BulkAccounts { start: 70, end: 71 }))?
-        .executed()?;
+    assert_eq!(before.cursor, cursor);
+    teller.act(bank::BulkAccounts { start: 70, end: 71 })?;
     let (after, next) = fresh(&mut r)?;
     assert!(next.is_string());
     assert_eq!(before.rows, after.rows);
@@ -402,8 +394,10 @@ fn a_new_continuation_invalidates_the_last_page_etag_on_both_transports() -> Tes
         socket_credit(&mut r, before.cursor)?.get("status"),
         Some(&json!(412))
     );
-    // The same change preserves the stream's representation.
-    let accepted = http_credit(&mut r, &cursor)?;
+    // A continuation change invalidates the streamed validator too.
+    let stale = http_credit(&mut r, &cursor)?;
+    assert!(stale.starts_with("HTTP/1.1 412 "), "{stale}");
+    let accepted = http_credit(&mut r, &after.cursor)?;
     assert!(accepted.starts_with("HTTP/1.1 200 "), "{accepted}");
     Ok(())
 }

@@ -4,7 +4,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, Landing, RebacPolicy, ScopeKey, ScopeRows,
     Timestamp, Violation, WorthBranch, WorthEntity, WorthKey, WorthPolicy,
 };
-use worth_query_host::{Draft, Error, Home, HomeId, Run};
+use worth_query_host::{Draft, Error, Home, HomeId};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
@@ -113,16 +113,14 @@ fn scoped_grants_reopen_and_a_refusal_names_the_exact_part(
     ];
     let [_, commercial, vendor] = scopes;
     let clerk = home.enroll("clerk", Clerk { commercial, vendor })?;
-    home.session(clerk)?
-        .act(Run::fresh(InsertParts {}))?
-        .executed()?;
+    home.session(clerk)?.act(InsertParts {})?;
     home.close()?;
     drop(home);
     let home = open(&disk)?;
     let session = home.session(clerk)?;
     for scope in scopes {
         let row = EntityRef::<Part>::keyed(scope, &PartKey(42))?;
-        let denied = session.act(Run::fresh(MarkIncomplete { part: row }));
+        let denied = session.act(MarkIncomplete { part: row });
         let spec = denied.err().ok_or("incomplete part landed")?.spec();
         assert_eq!(
             (spec.gate_reason, spec.gate_subject),

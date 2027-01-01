@@ -62,8 +62,7 @@ impl World {
             .batch(worth_query_host::batch![bank_program::Account::edit(
                 self.row
             )
-            .balance(n)])?
-            .executed()?;
+            .balance(n)])?;
         Ok(())
     }
     pub fn hidden(&self) -> Test {
@@ -72,15 +71,13 @@ impl World {
             .batch(worth_query_host::batch![
                 bank_program::Account::edit(self.row).tax(9988),
                 bank_program::Account::edit(self.row).note(99),
-            ])?
-            .executed()?;
+            ])?;
         Ok(())
     }
     pub fn remove(&self, row: EntityRef<Account>) -> Test {
         self.home
             .session(self.author)?
-            .batch(worth_query_host::batch![bank_program::Account::delete(row)])?
-            .executed()?;
+            .batch(worth_query_host::batch![bank_program::Account::delete(row)])?;
         Ok(())
     }
 }
@@ -91,8 +88,6 @@ pub fn insert(home: &Home<Bank>, author: EntityId, n: i64) -> Test<EntityRef<Acc
             .batch(worth_query_host::batch![bank_program::Customer::insert(
                 bank_program::NewCustomer { number: 1 }
             )])?
-            .executed()?
-            .0
             .into_iter()
             .next()
             .ok_or("missing customer")?,
@@ -108,8 +103,6 @@ pub fn insert(home: &Home<Bank>, author: EntityId, n: i64) -> Test<EntityRef<Acc
                     tax: 42,
                 }
             )])?
-            .executed()?
-            .0
             .into_iter()
             .next()
             .ok_or("missing account")?,

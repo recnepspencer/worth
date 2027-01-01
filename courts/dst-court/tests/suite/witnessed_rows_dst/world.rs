@@ -8,8 +8,7 @@ use std::sync::Arc;
 use worth_query_decl::lowering::{Action, Latest, WorthAction};
 use worth_query_decl::{Ability, BoundedVec, EntityId, EntityRef, Rights, ScopeKey, Timestamp};
 use worth_query_host::{
-    Acted, BranchId, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, ReadHead, Run,
-    Session, MAIN,
+    BranchId, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, ReadHead, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk};
 
@@ -148,12 +147,16 @@ impl World {
                 recipe: m.recipe.map(|v| v as u32),
             })
             .collect();
-        let (containers, roots, recipe_list, member_list) = self.write(FillAssembly {
-            containers_count: CONTAINERS as u8,
-            roots_count: ROOTS as u8,
-            recipes: BoundedVec::new(recipes).expect("recipes fit"),
-            members: BoundedVec::new(members).expect("members fit"),
-        });
+        let (containers, roots, recipe_list, member_list) = self
+            .at()
+            .author
+            .act_ephemeral(FillAssembly {
+                containers_count: CONTAINERS as u8,
+                roots_count: ROOTS as u8,
+                recipes: BoundedVec::new(recipes).expect("recipes fit"),
+                members: BoundedVec::new(members).expect("members fit"),
+            })
+            .expect("seed assembly");
         self.ids = Ids {
             containers,
             roots,
@@ -170,17 +173,13 @@ impl World {
         self.runs.load(Ordering::Relaxed)
     }
 
-    fn write<A>(&self, input: A) -> A::Output
+    fn write<A>(&self, input: A) -> A::Made
     where
         Works: worth_query_decl::lowering::Declares<Action, A>,
         A: InstalledAction<Works, Refusal = Error> + WorthAction<Basis = Latest>,
     {
         let author = &self.at().author;
-        author
-            .act(Run::fresh(input))
-            .and_then(Acted::executed)
-            .expect("the edit lands")
-            .0
+        author.act(input).expect("the edit lands")
     }
 
     pub fn grant_all(&self, readers: &[Reader]) {

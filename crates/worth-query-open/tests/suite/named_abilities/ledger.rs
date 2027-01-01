@@ -40,7 +40,7 @@ pub mod before {
         pub salary: i64,
     }
 
-    #[worth_query_host::action(name = "ledger.keep", writes(Slip, Payslip))]
+    #[worth_query_host::action(ephemeral, name = "ledger.keep", writes(Slip, Payslip))]
     pub fn keep(
         w: &mut Draft<'_, Books, Keep>,
         amount: i64,
@@ -93,7 +93,7 @@ pub mod after {
         pub salary: i64,
     }
 
-    #[worth_query_host::action(name = "ledger.keep", writes(Slip, Payslip))]
+    #[worth_query_host::action(ephemeral, name = "ledger.keep", writes(Slip, Payslip))]
     pub fn keep(
         w: &mut Draft<'_, Books, Keep>,
         amount: i64,

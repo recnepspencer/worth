@@ -301,10 +301,8 @@ pub(super) fn fork(w: &mut World) {
     forked
         .session(billing)
         .expect("a session")
-        .act(Run::fresh(Notify { order: 1 }))
-        .expect("a notice")
-        .executed()
-        .expect("executed");
+        .act(Notify { order: 1 })
+        .expect("a notice");
     worker.drain_due().expect("a drain");
     assert!(sent.try_recv().is_err(), "an inert fork posted a notice");
     w.coverage.note("fork sent no notice");

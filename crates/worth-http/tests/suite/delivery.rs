@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use std::time::Duration;
 use worth_http::{BackpressurePolicy, HttpLimits, WorthBin, WorthFrame};
 use worth_query_decl::{Ability, Rights, Timestamp};
-use worth_query_host::{Grant, GrantTarget, Pace, Run, TickSpan, MAIN};
+use worth_query_host::{Grant, GrantTarget, Pace, TickSpan, MAIN};
 
 fn event(bytes: &[u8]) -> Test<WorthFrame> {
     let text = std::str::from_utf8(bytes)?;
@@ -48,14 +48,11 @@ fn shared_board_wakes_for_one_disclosed_field_and_transmits_only_its_patch() -> 
         WorthFrame::UpToDate { cursor }
     );
     let _pending = r.wait(Some(Duration::ZERO))?;
-    w.home
-        .session(w.teller)?
-        .act(Run::fresh(SetNoteAndTax {
-            account: w.account,
-            note: 88,
-            tax: 123,
-        }))?
-        .executed()?;
+    w.home.session(w.teller)?.act(SetNoteAndTax {
+        account: w.account,
+        note: 88,
+        tax: 123,
+    })?;
     assert!(!r.wait(Some(Duration::ZERO))?);
     for id in [socket, events, region] {
         assert!(step(&mut r, id, &[])?.is_empty());

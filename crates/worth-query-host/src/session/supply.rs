@@ -5,7 +5,7 @@ use worth_query_decl::lowering::{WorthAction, WorthAnswer, Writes};
 use worth_query_decl::{lowering::JobAnswered, EntityRef};
 
 use super::Session;
-use crate::{write::Repeat, Acted, Draft, Error};
+use crate::{write::Repeat, Draft, Error};
 
 impl<P: worth_query_decl::WorthProgram> Session<P> {
     /// Runs `write` as platform action `S` on `row`, on the latest head.
@@ -15,7 +15,7 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
         grant: &worth_query_runtime::PlatformRecordGrant<P>,
         row: EntityRef<A>,
         mut write: impl FnMut(&mut Draft<'_, P, S>) -> Result<R, E>,
-    ) -> Result<Acted<R>, E>
+    ) -> Result<(R, worth_home::Receipt), E>
     where
         A: WorthAnswer<Supplier = JobAnswered>,
         S: WorthAction + Writes<A>,
@@ -61,16 +61,28 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
         }
         let resources = self.resources_ref()?;
         let target = (self.current_branch()?, self.inner.actor);
-        let claim = (row.id(), None, None, None);
+        let claim = (row.id(), None, None);
         crate::write::act(
             &self.inner.core,
             resources,
             target,
             claim,
             None,
+            worth_query_runtime::plan_intent(
+                self.program().name(),
+                S::ACTION,
+                row.id(),
+                &[],
+                None,
+                None,
+            ),
             Repeat::Fresh,
+            None,
             &mut write,
             None,
         )
+        .and_then(|(r, receipt): (R, Option<worth_home::Receipt>)| {
+            Ok((r, receipt.ok_or_else(Error::release_unavailable)?))
+        })
     }
 }

@@ -67,12 +67,12 @@ fn previews_open_across_a_retirement_still_answer_and_the_merge_lands() {
 
     render(&home, &presser.pin().unwrap(), &ids).unwrap();
     let previewed = presser.preview(
-        Run::fresh(Cut {
+        Cut {
             op: CutOp::SetSize {
                 plate: first,
                 size: 8,
             },
-        }),
+        },
         |_, candidate| {
             assert!(retire(&home, WHOLE).rows_retired > 0);
             assert!(reclaim(&home) > 0);

@@ -5,8 +5,6 @@ use super::bank::*;
 use bank_program::{Account, EntityRef, Label, Print, Statements};
 use worth_net::*;
 
-use worth_query_host::Run;
-
 /// Enough that handle order would have to agree by chance in every world.
 const HIDDEN: std::ops::Range<i64> = 1..9;
 
@@ -17,8 +15,6 @@ fn accounts(w: &World, balances: &[i64]) -> Test<Vec<EntityRef<Account>>> {
             .batch(worth_query_host::batch![bank_program::Customer::insert(
                 bank_program::NewCustomer { number: 1 }
             )])?
-            .executed()?
-            .0
             .into_iter()
             .next()
             .ok_or("missing customer")?,
@@ -33,7 +29,7 @@ fn accounts(w: &World, balances: &[i64]) -> Test<Vec<EntityRef<Account>>> {
             tax: 42,
         }));
     }
-    let created = session.batch(ops)?.executed()?.0;
+    let created = session.batch(ops)?;
     created
         .into_iter()
         .map(|id| Ok(EntityRef::new(id)?))
@@ -46,8 +42,7 @@ fn hide(w: &World, commits: i64) -> Test {
             .session(w.author)?
             .batch(worth_query_host::batch![
                 bank_program::Account::edit(w.row).note(1000 + n)
-            ])?
-            .executed()?;
+            ])?;
     }
     Ok(())
 }
@@ -75,8 +70,7 @@ fn board(server: &Keys, client: &Keys, hidden: i64) -> Test<Vec<Vec<u8>>> {
             .batch(worth_query_host::batch![bank_program::Account::edit(
                 *first
             )
-            .region(region)])?
-            .executed()?;
+            .region(region)])?;
         frames.push(read(&mut c, &mut s, id)?);
     }
     hide(&w, hidden)?;
@@ -105,13 +99,10 @@ fn statements(server: &Keys, client: &Keys, hidden: i64) -> Test<ProjectionValue
     let w = World::new()?;
     for detail in ["d", "b", "e", "a", "c"] {
         hide(&w, hidden)?;
-        w.home
-            .session(w.author)?
-            .act(Run::fresh(Print {
-                replace: None,
-                detail: Label::new(detail)?,
-            }))?
-            .executed()?;
+        w.home.session(w.author)?.act(Print {
+            replace: None,
+            detail: Label::new(detail)?,
+        })?;
     }
     let mut s = w.server(server, client, b"reader")?;
     s.register::<Statements>(|params| params.is_empty().then_some(Statements))?;

@@ -9,7 +9,7 @@ mod wide;
 use ledger::{after, before, Payroll};
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights, WorthProgram};
-use worth_query_host::{Acted, Grant, GrantTarget, Home, HomeId, Run};
+use worth_query_host::{Grant, GrantTarget, Home, HomeId};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia, RecoveryLimits};
 use worth_query_ops::{BackupArchive, BackupRequest};
 
@@ -64,15 +64,14 @@ fn books(disk: &RamDisk) -> ([EntityId; 3], (EntityId, EntityId)) {
         holder(&home, "publisher", &[before::Ledger::Publish.ability()]),
         holder(&home, "payroll", &[Payroll::Audit.ability()]),
     ];
-    let (rows, _) = home
+    let rows = home
         .session(keeper)
         .unwrap()
-        .act(Run::fresh(before::Keep {
+        .act_ephemeral(before::Keep {
             amount: 40,
             note: 7,
             salary: 900,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     (holders, rows)
 }

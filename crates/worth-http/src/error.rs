@@ -58,7 +58,12 @@ pub enum Error {
 
 impl From<host::Error> for Error {
     fn from(e: host::Error) -> Self {
-        Self::Host(e)
+        match e.code() {
+            "HOST_IDEMPOTENCY_CONFLICT" => Self::Conflict,
+            "HOST_IN_FLIGHT" => Self::InFlight,
+            "OUTCOME_UNKNOWN" => Self::Indeterminate,
+            _ => Self::Host(e),
+        }
     }
 }
 
@@ -132,8 +137,14 @@ impl Error {
         let mut gate_reason = None;
         let mut domain = None;
         let (status, code, kind, retryable, hint) = match self {
-            Self::ReviewRequired => (428,"PRECONDITION_REQUIRED",Stale,false,"Send the ETag of the reviewed read in If-Match."),
- Self::InvalidPage => (
+            Self::ReviewRequired => (
+                428,
+                "PRECONDITION_REQUIRED",
+                Stale,
+                false,
+                "Send the ETag of the reviewed read in If-Match.",
+            ),
+            Self::InvalidPage => (
                 400,
                 "INVALID_PAGE",
                 Validation,
@@ -247,10 +258,11 @@ impl Error {
         let mut body = json!({"type":format!("urn:worth:problem:{code}"),"title":code,
             "status":status.as_u16(),"code":code,"kind":format!("{kind:?}"),
             "retryable":retryable,"fix_hint":hint});
-    if let (Some((reason, subject)), Some(fields)) = (gate_reason, body.as_object_mut()) {
-        fields.insert("gate_reason".into(), Value::from(reason));
-        if let Some(id) = subject {
-            fields.insert("gate_subject".into(), Value::from(crate::entity_id::id(id)));
+        if let (Some((reason, subject)), Some(fields)) = (gate_reason, body.as_object_mut()) {
+            fields.insert("gate_reason".into(), Value::from(reason));
+            if let Some(id) = subject {
+                fields.insert("gate_subject".into(), Value::from(crate::entity_id::id(id)));
+            }
         }
         if let (Some((name, say)), Some(fields)) = (domain, body.as_object_mut()) {
             fields.insert("refusal".into(), Value::from(name));
@@ -258,9 +270,4 @@ impl Error {
         }
         (status, body)
     }
-    if let (Some((producer, say)), Some(fields)) = (declared, body.as_object_mut()) {
-        fields.insert("refusal".into(), Value::from(producer));
-        fields.insert("say".into(), Value::from(say));
-    }
-    (status, body)
 }

@@ -22,9 +22,7 @@ use std::sync::{Arc, Mutex};
 
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
-use worth_query_host::{
-    Acted, Draft, Error, GrantTarget, Home, ReadHead, Reads, Run, Session, MAIN,
-};
+use worth_query_host::{Draft, Error, GrantTarget, Home, ReadHead, Reads, Session, MAIN};
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::{Gap, SettledPage};
 
@@ -215,10 +213,11 @@ pub enum FloorOp {
     } = 10,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.floor_out",version=1,life=owner)]
 pub struct FloorOut {
-    pub blocks: Vec<EntityRef<Block>>,
-    pub recipes: Vec<EntityRef<Recipe>>,
+    pub blocks: worth_query_decl::BoundedVec<EntityRef<Block>, 4096>,
+    pub recipes: worth_query_decl::BoundedVec<EntityRef<Recipe>, 4096>,
 }
 
 pub type Edit = EditFloor;
@@ -259,7 +258,7 @@ pub fn edit_floor(
                     Some(raw) => d.in_scope(ScopeKey::__from_raw_storage(raw)).insert(row)?,
                     None => d.insert(row)?,
                 };
-                out.blocks.push(id);
+                out.blocks.try_push(id)?;
             }
             FloorOp::SetArea { block, area } => d.set(block, Block::AREA, area)?,
             FloorOp::SetLoad { block, load } => d.set(block, Block::LOAD, load)?,
@@ -278,7 +277,7 @@ pub fn edit_floor(
                     .in_scope(ScopeKey::__from_raw_storage(scope_raw))
                     .insert(Recipe { weight, steps })?;
                 d.relate::<MadeBy>(block, recipe)?;
-                out.recipes.push(recipe);
+                out.recipes.try_push(recipe)?;
             }
             FloorOp::SetRecipeSteps { recipe, steps } => d.set(recipe, Recipe::STEPS, steps)?,
             FloorOp::SetRecipeWeight { recipe, weight } => d.set(recipe, Recipe::WEIGHT, weight)?,
@@ -471,7 +470,7 @@ impl Shop {
                 run_hook: false,
             })
             .collect();
-        edit(&self.author, ops).blocks
+        edit(&self.author, ops).blocks.into_iter().collect()
     }
 
     fn place(&self, block: EntityRef<Block>, area: SpatialBox<3>) {
@@ -480,10 +479,10 @@ impl Shop {
 }
 
 fn edit(session: &Session<Floor>, ops: Vec<FloorOp>) -> FloorOut {
-    let acted = session.act(Run::fresh(Edit {
+    let acted = session.act(Edit {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }));
-    acted.and_then(Acted::executed).unwrap().0
+    });
+    acted.unwrap()
 }
 
 fn cube(at: [f64; 3], side: f64) -> SpatialBox<3> {

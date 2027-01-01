@@ -26,7 +26,7 @@ fn crossing_the_frontier_limit_changes_work_only_for_the_operator() {
     .solids;
     let read = || {
         let pin = reader.pin().unwrap();
-        pin.once::<Measure>(Look::Heights(hidden.clone())).unwrap()
+        pin.once::<Measure>(Look::Heights(hidden.to_vec())).unwrap()
     };
     assert_eq!(read(), 0);
     let lean = include_str!("../../../../../../proofs/lean/HostSoundness/ReadingDisclosure.lean");

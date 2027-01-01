@@ -216,7 +216,8 @@ impl PinnedCore {
         };
         let program = &core.program;
         let reads = Footprint {
-            dynamic: false, recipe: "watch",
+            dynamic: false,
+            recipe: "watch",
             rows: program
                 .entities()
                 .map(|e| e.name())

@@ -8,7 +8,7 @@ use std::{
 };
 use worth_query_decl::{Ability, EntityRef, InlineBytes};
 use worth_query_host::KeyProvider;
-use worth_query_host::{GrantTarget, Run, MAIN};
+use worth_query_host::{GrantTarget, MAIN};
 use worth_query_open::DirectoryMode;
 use worth_query_open::{LocalKmsProvider, ManualClock};
 use worth_query_ops::{encode_column, OpsSessionExt};
@@ -25,11 +25,9 @@ pub(super) fn changes(w: &World) -> Test {
     let session = w.home.session(w.author)?;
     let feature = session.branches().create("deposit")?;
     session.branches().switch(feature)?;
-    session
-        .batch(worth_query_host::batch![
-            bank_program::Account::edit(w.row).balance(85)
-        ])?
-        .executed()?;
+    session.batch(worth_query_host::batch![
+        bank_program::Account::edit(w.row).balance(85)
+    ])?;
     session.branches().switch(MAIN)?;
     session.branches().merge_branch(feature, None, None)?;
     let mut upload = session.upload_blob()?;
@@ -40,23 +38,17 @@ pub(super) fn changes(w: &World) -> Test {
             .batch(worth_query_host::batch![bank_program::Attachment::insert(
                 bank_program::NewAttachment { file: None }
             )])?
-            .executed()?
-            .0
             .into_iter()
             .next()
             .ok_or("missing attachment")?,
     )?;
-    session
-        .act(Run::fresh(AttachDocument {
-            attachment,
-            staged_bytes: InlineBytes::new(encode_column(&ticket)?.into_vec())?,
-        }))?
-        .executed()?;
-    session
-        .batch(worth_query_host::batch![bank_program::Attachment::delete(
-            attachment
-        )])?
-        .executed()?;
+    session.act(AttachDocument {
+        attachment,
+        staged_bytes: InlineBytes::new(encode_column(&ticket)?.into_vec())?,
+    })?;
+    session.batch(worth_query_host::batch![bank_program::Attachment::delete(
+        attachment
+    )])?;
     w.home.govern(|tx| {
         tx.revoke(
             GrantTarget::Scope(SCOPE),

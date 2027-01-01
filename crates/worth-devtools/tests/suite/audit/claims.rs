@@ -11,7 +11,7 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, Landing, RebacPolicy,
     Rights, WorthAbilities, WorthBranch, WorthEntity,
 };
-use worth_query_host::{Acted, CommitId, Draft, Error, Grant, GrantTarget, Home, Run, MAIN};
+use worth_query_host::{CommitId, Draft, Error, Grant, GrantTarget, Home, MAIN};
 use worth_query_open::{RamDisk, RamMedia, RecoveryLimits};
 use worth_query_ops::{AuditInterval, BackupArchive, RecordedAccount, SignedAnchor};
 
@@ -95,11 +95,10 @@ fn audit_preserves_real_gate_bypass_and_scoped_ci_write() {
     let commit = || actor.pin().expect("pin").commit();
     let write = |note: &str, status| {
         actor
-            .act(Run::fresh(Record {
+            .act(Record {
                 evidence: text(note),
                 status,
-            }))
-            .and_then(Acted::executed)
+            })
             .expect("write")
     };
     let ancestor = commit();

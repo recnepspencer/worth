@@ -1,8 +1,8 @@
 //! Orders and their lines occupy distinct declared disclosure scopes.
 use worth_jobs::{
     admit_direct, admit_staged, AppendWebhook, ExternalCursor, InboxDelivery, JobAuthority,
-    JobDispatch, JobDispatcher, JobId, JobOptions, JobRun, PluginRecord, WebhookAdmitOutput,
-    WebhookDelivery, WebhookInbox, WebhookReply,
+    JobDispatch, JobDispatcher, JobId, JobOptions, JobRun, PluginRecord, WebhookDelivery,
+    WebhookInbox, WebhookReply,
 };
 use worth_query_decl::{
     worth_program, BoundedString, BoundedVec, BranchAuthorization, EntityId, EntityRef, ExactSum,
@@ -214,7 +214,7 @@ pub fn submit_order(
 pub fn shipment_update(
     d: &mut Draft<'_, Workshop, ShipmentUpdate>,
     delivery: WebhookDelivery,
-) -> Result<WebhookAdmitOutput, worth_jobs::Error> {
+) -> Result<worth_jobs::InboxKey, worth_jobs::Error> {
     admit_direct::<ErpShipments>(d, delivery)
 }
 
@@ -227,7 +227,7 @@ pub fn shipment_update(
 pub fn supplier_price(
     d: &mut Draft<'_, Workshop, SupplierPrice>,
     delivery: WebhookDelivery,
-) -> Result<WebhookAdmitOutput, worth_jobs::Error> {
+) -> Result<worth_jobs::InboxKey, worth_jobs::Error> {
     admit_staged::<ErpPrices>(d, delivery)
 }
 
@@ -299,6 +299,20 @@ impl Orders {
         Ok(())
     }
 }
+/// The buyer revises a line's quantity.
+#[worth_query_host::action(
+    name = "workshop.revise_quantity",
+    subject = line,
+    writes(PoLine::QUANTITY)
+)]
+pub fn revise_quantity(
+    d: &mut Draft<'_, Workshop, ReviseQuantity>,
+    line: EntityRef<PoLine>,
+    quantity: i64,
+) -> Result<(), worth_query_host::Error> {
+    d.set(line, PoLine::QUANTITY, quantity)
+}
+
 worth_program! {
     pub struct Workshop;
     name: "workshop",
@@ -306,7 +320,7 @@ worth_program! {
     resources: [JobDispatcher<Workshop>],
     parts:[Orders],
     records:[JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
-    actions:[AppendWebhook],
+    actions:[AppendWebhook, ReviseQuantity],
     effects:[JobDispatch<SyncPurchaseOrderToErp>, InboxDelivery<ErpShipments>, InboxDelivery<ErpPrices>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     expose Desk at "/desk" {

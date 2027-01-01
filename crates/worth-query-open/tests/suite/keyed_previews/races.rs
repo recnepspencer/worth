@@ -3,7 +3,7 @@
 
 use std::sync::Barrier;
 
-use worth_query_host::{Acted, Proposal};
+use worth_query_host::Proposal;
 
 use super::{insert, keyed, prepare, replayed, stage, world, Part, World};
 use crate::suite::preview_publish::open_ram;
@@ -14,18 +14,18 @@ fn a_staged_run_holds_its_key_until_it_is_published_or_dropped() {
     let (session, peer) = (w.session(), w.session());
     let staged = stage(&session, keyed(1), 17);
     for _ in 0..2 {
-        let prepared = prepare(&peer, keyed(1), 17).unwrap();
-        assert!(matches!(prepared, Proposal::Answered(Acted::InFlight)));
-        assert!(matches!(
-            insert(&peer, keyed(1), 17).unwrap(),
-            Acted::InFlight
-        ));
+        for error in [
+            prepare(&peer, keyed(1), 17).err(),
+            insert(&peer, keyed(1), 17).err(),
+        ] {
+            assert_eq!(error.unwrap().code(), "HOST_IN_FLIGHT");
+        }
     }
     assert_eq!(w.settled(), 1, "a contender ran");
     // Another key is not held.
     drop(stage(&peer, keyed(2), 18));
-    let (_, committed) = staged.publish().and_then(Acted::executed).unwrap();
-    assert_eq!(replayed(&peer, keyed(1), 17), committed.stamp());
+    let part = staged.publish().unwrap();
+    assert_eq!(replayed(&peer, keyed(1), 17), part);
 }
 
 #[test]
@@ -39,20 +39,19 @@ fn writers_racing_one_key_at_both_doors_commit_it_once_and_agree_on_its_receipt(
             scope.spawn(move || {
                 start.wait();
                 loop {
-                    let acted = if writer.is_multiple_of(2) {
-                        insert(&session, keyed(1), 17)
-                    } else {
-                        match prepare(&session, keyed(1), 17).unwrap() {
-                            Proposal::Settled((), staged) => staged.publish(),
-                            Proposal::Answered(acted) => Ok(acted),
+                    let acted = session.observe_publication(|session| {
+                        if writer.is_multiple_of(2) {
+                            insert(session, keyed(1), 17)
+                        } else {
+                            match prepare(session, keyed(1), 17)? {
+                                Proposal::Settled((), staged) => staged.publish(),
+                                Proposal::Answered(part) => Ok(part),
+                            }
                         }
-                    };
+                    });
                     match acted {
-                        Ok(Acted::InFlight) => std::thread::yield_now(),
-                        Ok(Acted::Executed(part, committed)) => {
-                            return (Some(part), committed.stamp())
-                        }
-                        Ok(Acted::Replayed { stamp, .. }) => return (None, stamp),
+                        Err(error) if error.code() == "HOST_IN_FLIGHT" => std::thread::yield_now(),
+                        Ok((part, receipt)) => return (receipt.map(|_| part), part),
                         other => panic!("one key's race refused: {other:?}"),
                     }
                 }
@@ -63,7 +62,7 @@ fn writers_racing_one_key_at_both_doors_commit_it_once_and_agree_on_its_receipt(
     });
     let executed: Vec<Part> = told.iter().filter_map(|(part, _)| *part).collect();
     assert_eq!(executed.len(), 1, "{told:?}");
-    assert!(told.iter().all(|(_, stamp)| *stamp == told[0].1));
+    assert!(told.iter().all(|(_, identity)| *identity == told[0].1));
     assert_eq!(w.settled(), 1, "one key settled more than once");
 }
 
@@ -84,20 +83,20 @@ fn different_keys_racing_one_head_land_one_and_refuse_the_other_unused() {
             });
             writers.map(|writer| writer.join().unwrap())
         });
-        let mut stamps = [None; 2];
-        for (won, stamp) in told.iter().zip(&mut stamps) {
+        let mut identities = [None; 2];
+        for (won, identity) in told.iter().zip(&mut identities) {
             match won {
-                Ok(Acted::Executed(_, committed)) => *stamp = Some(committed.stamp()),
+                Ok(part) => *identity = Some(*part),
                 Err(__e) if __e.code() == "REL_HEAD_MOVED" => {}
                 other => panic!("round {round}: {other:?}"),
             }
         }
-        assert_eq!(stamps.iter().flatten().count(), 1, "round {round}");
-        for (key, stamp) in [1, 2].into_iter().zip(&mut stamps) {
-            if stamp.is_none() {
+        assert_eq!(identities.iter().flatten().count(), 1, "round {round}");
+        for (key, identity) in [1, 2].into_iter().zip(&mut identities) {
+            if identity.is_none() {
                 let retry = stage(&sessions[1], keyed(key), i64::from(key));
                 let landed = retry.publish();
-                *stamp = Some(landed.and_then(Acted::executed).unwrap().1.stamp());
+                *identity = Some(landed.unwrap());
             }
         }
         let World {
@@ -111,8 +110,11 @@ fn different_keys_racing_one_head_land_one_and_refuse_the_other_unused() {
         disk.crash();
         let home = open_ram(&disk, calls);
         let session = home.session(who).unwrap();
-        for (key, stamp) in [1, 2].into_iter().zip(stamps) {
-            assert_eq!(Some(replayed(&session, keyed(key), i64::from(key))), stamp);
+        for (key, identity) in [1, 2].into_iter().zip(identities) {
+            assert_eq!(
+                Some(replayed(&session, keyed(key), i64::from(key))),
+                identity
+            );
         }
     }
 }

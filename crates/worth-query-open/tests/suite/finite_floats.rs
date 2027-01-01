@@ -3,7 +3,7 @@ use super::fixture::{config, principal, EDITOR};
 use worth_query_decl::{
     worth_program, BranchAuthorization, CanonicalF64, RebacPolicy, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, Run};
+use worth_query_host::{Draft, Error};
 use worth_query_open::{RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -46,9 +46,7 @@ fn either_zero_parameter_and_the_expression_select_the_same_stored_row() {
             .0;
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let negative = CanonicalF64::from_f64(-0.0).unwrap();
-    s.act(Run::fresh(Record { negative }))
-        .and_then(Acted::executed)
-        .unwrap();
+    s.act(Record { negative }).unwrap();
     let pin = s.pin().unwrap();
     let filtered = pin.query(Zero).unwrap();
     assert_eq!(filtered.rows().len(), 1);

@@ -198,15 +198,13 @@ fn removing_the_parents_index_also_requires_its_scope() {
     let home = open(&RamDisk::new());
     let (s, _, [_, a, b]) = setup(&home);
     let hidden = private_row(&home, &s);
-    let parent = run(
-        &s,
-        NameParcel {
+    let parent = s
+        .act_ephemeral(NameParcel {
             parcel: hidden,
             scheme: text("lot.names"),
             key: text("private"),
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let peer = home.session(principal(&home, "peer", OWNER)).unwrap();
     let fork = s.branches().create("split").unwrap();
     grant(
@@ -261,16 +259,13 @@ fn a_split_after_an_intervening_commit_records_its_landing_clock() {
     )
     .unwrap();
     hook.set_area_once(home.clone(), peer.principal(), other, 13);
-    run(
-        &s,
-        SplitWithIntervene {
-            parent: parent.id(),
-            left_index: 1,
-            left: a,
-            right_index: 2,
-            right: b,
-        },
-    )
+    s.act(SplitWithIntervene {
+        parent: parent.id(),
+        left_index: 1,
+        left: a,
+        right_index: 2,
+        right: b,
+    })
     .unwrap();
     let log = s.commit_log(None, 10).unwrap();
     // A fresh linear history with exactly one action per clock tick.
@@ -307,17 +302,14 @@ fn a_split_conflict_is_disclosed_only_with_its_holders_on_both_sides() {
         GrantTarget::Branch(fork),
     );
     s.branches().switch(fork).unwrap();
-    run(
-        &s,
-        SplitOrdinal {
-            parent: parent.id(),
-            role: Role::Side as u16,
-            left_index: 1,
-            left: a,
-            right_index: 2,
-            right: hidden,
-        },
-    )
+    s.act_ephemeral(SplitOrdinal {
+        parent: parent.id(),
+        role: Role::Side as u16,
+        left_index: 1,
+        left: a,
+        right_index: 2,
+        right: hidden,
+    })
     .unwrap();
     s.branches().switch(MAIN).unwrap();
     split(&s, parent, a, b, false);
@@ -351,15 +343,13 @@ fn a_removed_child_with_no_directory_or_index_still_protects_its_lineage() {
         GrantTarget::Scope(SECRET),
     );
     let peer = home.session(principal(&home, "peer", OWNER)).unwrap();
-    let child = run(
-        &s,
-        SplitDeleteHidden {
+    let child = s
+        .act_ephemeral(SplitDeleteHidden {
             parent: parent.id(),
             a,
             scope: SECRET,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     refused(peer.history().undo(&peer.branch_head().unwrap()));
     assert!(matches!(
         s.pin()
@@ -379,18 +369,16 @@ fn nested_split_replay_requires_its_parent_then_reverts_as_one_change() {
     branches.switch(fork).unwrap();
     let children = split(&s, parent, a, b, false);
     let first = s.pin().unwrap().commit();
-    let (nested, c, d) = run(
-        &s,
-        SplitInsertPair {
+    let (nested, c, d) = s
+        .act_ephemeral(SplitInsertPair {
             parent: children[0].id(),
             role: Role::Side as u16,
             left_area: 5,
             left_index: 17,
             right_area: 4,
             right_index: 42,
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let second = s.pin().unwrap().commit();
     branches.switch(MAIN).unwrap();
     let before = s.pin().unwrap().commit();

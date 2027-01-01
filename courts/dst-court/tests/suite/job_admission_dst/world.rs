@@ -16,7 +16,7 @@ use worth_query_decl::{
     EvidenceRef, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthEntity,
 };
 use worth_query_host::{
-    BranchId, Grant, GrantTarget, Home, HomeId, KmsScope, Reads, Run, Standing, MAIN,
+    BranchId, Grant, GrantTarget, Home, HomeId, KmsScope, Reads, Standing, MAIN,
 };
 use worth_query_open::{
     CursorKey, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia,
@@ -158,15 +158,21 @@ impl World {
         let clerk = self.people.clerk;
         let session = self.live().home.session(clerk).expect("a session");
         session.branches().switch(branch).expect("origin");
-        let quoted = session.act(Run::fresh(InsertQuote { number }));
-        let quote = quoted.expect("a quote").executed().expect("committed").0;
-        let acted = session.act(Run::fresh(RequestRender {
-            quote,
-            agent_bytes: agent.to_le_bytes(),
-            delegated,
-            staged,
-        }));
-        let id = acted.expect("a dispatch").executed().expect("committed").0;
+        let quoted = session.act(InsertQuote { number });
+        let quote = quoted.expect("a quote");
+        let acted = session.execute_checked(
+            &session
+                .plan(RequestRender {
+                    quote,
+                    agent_bytes: agent.to_le_bytes(),
+                    delegated,
+                    staged,
+                })
+                .expect("plan render request"),
+            None,
+            |_| Ok::<(), worth_jobs::Error>(()),
+        );
+        let id = acted.expect("a dispatch");
         self.jobs.push(Job {
             id,
             kind,
@@ -194,8 +200,8 @@ impl World {
         session.branches().switch(origin).expect("origin");
         let there = number + 100;
         for number in [there, if back { number } else { there + 1 }] {
-            let edited = session.act(Run::fresh(SetQuoteNumber { quote, number }));
-            edited.expect("an edit").executed().expect("committed");
+            let edited = session.act(SetQuoteNumber { quote, number });
+            edited.expect("an edit");
         }
         self.jobs[i].edited = true;
     }

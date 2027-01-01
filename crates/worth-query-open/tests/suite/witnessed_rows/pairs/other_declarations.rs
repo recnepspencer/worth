@@ -3,7 +3,7 @@
 use super::cube;
 use crate::suite::fixture::{config, principal, EDITOR};
 use worth_query_decl::*;
-use worth_query_host::Run;
+
 use worth_query_open::{RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -85,7 +85,7 @@ fn a_caught_read_through_another_declaration_settles_no_pair() {
         let who = principal(&home, "stacker", EDITOR);
         let session = home.session(who).unwrap();
         let before = session.pin().unwrap().commit();
-        let result = session.act(Run::fresh(Edit {}));
+        let result = session.act(Edit {});
         if other {
             assert!(
                 matches!(result, Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"),
@@ -93,7 +93,7 @@ fn a_caught_read_through_another_declaration_settles_no_pair() {
             );
             assert_eq!(session.pin().unwrap().commit(), before);
         } else {
-            result.unwrap().executed().unwrap();
+            result.unwrap();
             assert_ne!(session.pin().unwrap().commit(), before);
         }
     }

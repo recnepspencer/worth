@@ -1,6 +1,6 @@
 //! The selector travels with the validator so any worker can repeat exactly
 //! the same page, including its window. No revision or stored review handle.
-use super::{codec, PageRequest, Query, Session, PageSpec, BASE};
+use super::{codec, PageRequest, PageSpec, Query, Session, BASE};
 use crate::Error;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -26,16 +26,16 @@ impl Representation {
             limit: request.limit,
         }
     }
-    pub fn etag<P: ProgramScope>(
+    pub fn etag(
         &self,
-        session: &Session<P>,
+        sign: impl Fn(&[u8], &[u8]) -> [u8; 32],
         rows: &Value,
         next: Option<&Cursor>,
     ) -> Result<String, Error> {
         let selector = serde_json::to_vec(self).map_err(|_| Error::Encoding)?;
         let payload =
             rmp_serde::to_vec(&(rows, next.map(Cursor::as_bytes))).map_err(|_| Error::Encoding)?;
-        let mac = session.representation_tag(&selector, &payload);
+        let mac = sign(&selector, &payload);
         Ok(format!("{}.{}", BASE.encode(selector), BASE.encode(mac)))
     }
     pub fn parse(tag: &str) -> Result<Self, Error> {
@@ -49,13 +49,13 @@ impl Representation {
     }
 }
 
-pub(super) fn guard<'a, P: WorthProgram, Q: PageSpec>(
-    session: &'a Session<P>,
+pub(super) fn guard<P: WorthProgram, Q: PageSpec>(
+    session: &Session<P>,
     read: Representation,
     expected: String,
     subject: Option<EntityId>,
-    mismatch: &'a mut bool,
-) -> Result<QueryCondition<'a>, Error> {
+    mismatch: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<QueryCondition, Error> {
     let params = codec::params::<Q>(&read.params).map_err(|_| Error::Precondition)?;
     let after = read
         .after
@@ -63,23 +63,24 @@ pub(super) fn guard<'a, P: WorthProgram, Q: PageSpec>(
         .map(|cursor| BASE.decode(cursor).map(Cursor::from_bytes))
         .transpose()
         .map_err(|_| Error::Precondition)?;
+    let sign = session.representation_signer();
     Ok(QueryCondition::new(
         move || Q::from_params(&params).map_err(Into::into),
         after,
         read.limit,
         move |page| {
             if subject.is_some_and(|id| !page.rows().iter().any(|row| row.entity() == id)) {
-                *mismatch = true;
+                mismatch.store(true, std::sync::atomic::Ordering::Relaxed);
                 return Ok(false);
             }
             let rows = codec::page::<Q>(page.rows())
                 .map_err(|_| worth_query_host::Error::release_unavailable())?;
 
             let actual = read
-                .etag(session, &rows, page.next())
+                .etag(&sign, &rows, page.next())
                 .map_err(|_| worth_query_host::Error::release_unavailable())?;
-            *mismatch = actual != expected;
-            Ok(!*mismatch)
+            mismatch.store(actual != expected, std::sync::atomic::Ordering::Relaxed);
+            Ok(actual == expected)
         },
     ))
 }

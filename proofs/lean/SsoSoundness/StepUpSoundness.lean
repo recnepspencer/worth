@@ -42,10 +42,10 @@ Assumptions:
   A4 The issuer records exactly the requested principal, intent and
      coverage in the proof it mints: `FreshAuthIssuer::issue`
      (crates/worth-authz/src/reauth/issuer.rs).
-  A5 Model the two framed derivations by their tuples under A2. Nat labels
+  A5 Model the canonical plan frames by their tuples under A2. Nat labels
      stand for subjects and distinct canonical payloads. Rust binds the
-     encoded slots in ActionPlan::canonical_input, shared by Core::bind_action
-     and action_intent. The action domain adds the program name and version.
+     encoded slots in plan_intent alongside the program, versioned action,
+     subject and two absent review fields for this latest action.
      AuthChallengePolicy::check requires equality with the issued intent.
      Mutant: omit the payload from the action input. The positive and
      negative cases in action_vector exercise the same subject and action.
@@ -54,10 +54,10 @@ Assumptions:
 
 Modeled Rust paths: crates/worth-sso/src/identity/stepup.rs,
   crates/worth-sso/src/identity/passkeys.rs,
-  crates/worth-relational/src/approval.rs (ActionPlan::canonical_input),
+  crates/worth-query-runtime/src/lib.rs (plan_intent),
   crates/worth-query-runtime/src/core/cases.rs (Core::bind_action),
-  crates/worth-query-host/src/write/action.rs (action_intent, ActionRun::admit),
-  crates/worth-query-host/src/write/run.rs (Request::intent),
+  crates/worth-query-host/src/write/action.rs (ActionRun::admit),
+  crates/worth-query-host/src/write/plan.rs (Plan::bind),
   crates/worth-authz/src/reauth/policy.rs (AuthChallengePolicy::check).
 
 Unmodeled Rust paths: column encoding, quorum proposals, the WebAuthn checks of origin, relying party, flags
@@ -257,17 +257,16 @@ theorem accepts_its_own_challenge :
         signer := fixtureKey } = some (spend drawn fixtureNonce) := by
   rfl
 
-/-- Framed inputs of the inner ActionPlan and outer Action derivations.
+/-- Plan frames for a latest action without review evidence.
     The proof models digest equality by preimage equality under A2. -/
 structure Action where
   program : String
-  programVersion : Nat
   name : String
   version : Nat
   deriving DecidableEq
 
 def actionIntent (a : Action) (subject payloadDigest : Nat) :=
-  (a.program, a.programVersion, (a.name, a.version, subject, payloadDigest))
+  (a.program, (a.name, a.version), subject, payloadDigest, (none : Option Nat), (none : Option Nat))
 
 def admitsAction (a : Action) (subject issued submitted : Nat) : Bool :=
   decide (actionIntent a subject issued = actionIntent a subject submitted)
@@ -282,7 +281,7 @@ def actionVector : List (Nat × Nat × Bool) :=
 
 theorem action_vector :
     actionVector.all (fun (issued, submitted, expected) =>
-      admitsAction ⟨"cad.core", 1, "cad.invoice", 1⟩ 1 issued submitted == expected) = true := by
+      admitsAction ⟨"cad.core", "cad.invoice", 1⟩ 1 issued submitted == expected) = true := by
   decide
 
 end StepUpSoundness

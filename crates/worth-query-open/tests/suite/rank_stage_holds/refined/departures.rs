@@ -34,7 +34,8 @@ pub enum FramingOp {
     } = 2,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.framing_out",version=1,life=owner)]
 pub struct FramingOut {
     pub first: Option<EntityRef<Member>>,
     pub owner: Option<EntityRef<Member>>,
@@ -162,14 +163,12 @@ pub(super) fn check(change: Change) {
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
     let seeded = s
-        .act(Run::fresh(Build {
+        .act(Build {
             op: FramingOp::Seed {
                 with_last: matches!(change, Change::Split),
             },
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let (first, owner, last) = (seeded.first.unwrap(), seeded.owner.unwrap(), seeded.last);
     let pin = s.pin().unwrap();
     let stud = pin.query(Studs).unwrap().rows()[0].id().unwrap();
@@ -183,7 +182,7 @@ pub(super) fn check(change: Change) {
         Change::Omit => 1,
         Change::Split => 2,
     };
-    s.act(Run::fresh(Build {
+    s.act(Build {
         op: FramingOp::Trigger {
             reader,
             first,
@@ -191,8 +190,7 @@ pub(super) fn check(change: Change) {
             last,
             mode,
         },
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     assert_eq!(s.pin().unwrap().output::<Raise>(reader).unwrap(), Some(1));
 }

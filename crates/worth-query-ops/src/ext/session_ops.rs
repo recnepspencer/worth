@@ -9,7 +9,7 @@ use worth_query_decl::lowering::{
     WorthIndex, WorthObservedChannel, WorthRecord, WorthSettledRow, Writes,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
-use worth_query_host::{Acted, DisclosedEntity, Draft, Error, Pace, ReviewedHead, Shown};
+use worth_query_host::{DisclosedEntity, Draft, Error, Pace, ReviewedHead, Shown};
 use worth_query_runtime::{CommitLogPage, CommitRecord, LiveId, PlatformRecordGrant};
 use worth_relational::{BranchHead, ExpectedSharingToken};
 use worth_value::Timestamp;
@@ -56,7 +56,7 @@ pub trait OpsSessionExt<P: ProgramScope> {
         &self,
         grant: &PlatformRecordGrant<P>,
         supply: U,
-    ) -> Result<Acted<U::Output>, U::Refusal>
+    ) -> Result<(U::Output, worth_home::Receipt), U::Refusal>
     where
         P: WorthProgram;
 

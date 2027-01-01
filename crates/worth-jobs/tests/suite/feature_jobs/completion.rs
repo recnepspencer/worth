@@ -140,7 +140,7 @@ fn redo_restores_the_ask_but_a_fresh_dispatch_after_undo_has_new_identity() -> T
 #[test]
 fn approval_follows_a_job_answer_across_reopen_until_its_input_changes() -> Test {
     use super::super::world::{Print, SetQuoteNumber};
-    use worth_query_host::Run;
+
     for retire in [false, true] {
         let s = Staging::new()?;
         let ana = s.session(s.w.people.ana)?;
@@ -164,15 +164,15 @@ fn approval_follows_a_job_answer_across_reopen_until_its_input_changes() -> Test
                 max_attempts: 3,
             },
         )?;
-        assert!(ana.review_action(Print { quote, rendering }).is_err());
+        assert!(ana.plan(Print { quote, rendering }).is_err());
         let (mut worker, rx) = s.worker::<Render>()?;
         worker.drain_due()?;
         s.complete::<Render>(&rx.try_recv()?, 4)?;
-        let plan = ana.review_action(Print { quote, rendering })?;
+        let plan = ana.plan(Print { quote, rendering })?;
         assert_eq!(
             s.session(s.rev)?
                 .branches()
-                .approve(plan.proposal())?
+                .approve(plan.proposal()?)?
                 .outcome(),
             worth_query_host::ApprovalOutcome::Counted
         );
@@ -181,9 +181,9 @@ fn approval_follows_a_job_answer_across_reopen_until_its_input_changes() -> Test
         let s = s.reopen()?;
         let ana = s.session(s.w.people.ana)?;
         let _other = quoted(&ana, Quote::of(2))?;
-        let fresh = ana.review_action(Print { quote, rendering })?;
+        let fresh = ana.plan(Print { quote, rendering })?;
         assert_eq!(plan.digest(), fresh.digest());
-        let readiness = ana.branches().approval_readiness(fresh.proposal())?;
+        let readiness = ana.branches().approval_readiness(fresh.proposal()?)?;
         let [(_, progress)] = worth_query_ops::OpsReadinessExt::details(&readiness)
             .approvals
             .as_slice()
@@ -192,15 +192,14 @@ fn approval_follows_a_job_answer_across_reopen_until_its_input_changes() -> Test
         };
         assert!(progress.met(), "{progress:?}");
         if retire {
-            ana.act(Run::fresh(SetQuoteNumber { quote, number: 3 }))?
-                .executed()?;
-            assert!(ana.review_action(Print { quote, rendering }).is_err());
+            ana.act(SetQuoteNumber { quote, number: 3 })?;
+            assert!(ana.plan(Print { quote, rendering }).is_err());
         }
-        let result = ana.act(Run::approved(&plan));
+        let result = ana.execute(&plan, None);
         if retire {
             assert!(result.is_err());
         } else {
-            result?.executed()?;
+            result?;
         }
     }
     Ok(())

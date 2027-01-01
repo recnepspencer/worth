@@ -32,7 +32,6 @@ export interface ActionOptions {
 
 export type ActionResult<T> =
   | {ok: true; outcome: 'Executed'; value: T}
-  | {ok: true; outcome: 'Replayed'; replayed: true; committed: true; route: string}
   | Failure;
 
 export function record(value: unknown): value is Record<string, unknown> {
@@ -132,9 +131,6 @@ export async function post<T>(request: ActionAdapter, path: string, input: objec
   if (status === 200 && record(value)) {
     if (value.outcome === 'Executed' && Object.keys(value).length === 2 && output(value.result))
       return {ok: true, outcome: 'Executed', value: value.result};
-    if (value.outcome === 'Replayed' && Object.keys(value).length === 4 && value.replayed === true &&
-        value.committed === true && value.route === path)
-      return {ok: true, outcome: 'Replayed', replayed: true, committed: true, route: path};
   } else if (status !== 200 && problem(value, status)) {
     return {ok: false, error: 'problem', problem: value, challenge};
   }

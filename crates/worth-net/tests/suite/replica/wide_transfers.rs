@@ -9,7 +9,7 @@ use worth_query_decl::{
     Rights, ScopeKey, Timestamp, WorthAbilities, WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::{
-    CommitId, Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, Run, StagedBlobId, MAIN,
+    CommitId, Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, StagedBlobId, MAIN,
 };
 use worth_query_open::{
     CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia, ReadReplica, ReplicaSite,
@@ -153,12 +153,10 @@ impl World {
             writer.push(chunk)?;
         }
         let ticket = writer.commit()?;
-        session
-            .act(Run::fresh(Draw {
-                number,
-                staged_bytes: InlineBytes::new(encode_column(&ticket)?.into_vec())?,
-            }))?
-            .executed()?;
+        session.act(Draw {
+            number,
+            staged_bytes: InlineBytes::new(encode_column(&ticket)?.into_vec())?,
+        })?;
         Ok(session.pin()?.commit())
     }
 }

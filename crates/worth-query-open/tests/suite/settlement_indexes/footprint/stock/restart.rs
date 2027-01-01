@@ -3,8 +3,6 @@
 //! already projected extent. Only X's new extent bridges the sentinels.
 use super::*;
 
-use worth_query_ops::OpsCommittedExt;
-
 #[derive(WorthEntity)]
 #[worth(name="shop.chip",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Chip {
@@ -122,14 +120,11 @@ fn run_restart(workers: usize, version: u64) -> [(usize, usize); 2] {
             marker: false,
         });
     }
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops(ops)))
-        .and_then(Acted::executed)
-        .unwrap();
+    let seeded = s.act(Edit::ops(ops)).unwrap();
     let ids = seeded.bookings;
     log.lock().unwrap().clear();
-    let (_, _receipt) = s
-        .act(Run::fresh(Edit::ops(vec![
+    let _ = s
+        .act(Edit::ops(vec![
             TimetableOp::SetBookingEnd {
                 booking: ids[0],
                 end: 1,
@@ -138,8 +133,7 @@ fn run_restart(workers: usize, version: u64) -> [(usize, usize); 2] {
                 booking: ids[4],
                 end: 1,
             },
-        ])))
-        .and_then(Acted::executed)
+        ]))
         .unwrap();
     assert_eq!(s.pin().unwrap().output::<Finish>(ids[4]).unwrap(), Some(50));
     // Both U and X were projected before U ran. V and W enter later.
@@ -154,17 +148,19 @@ fn run_restart(workers: usize, version: u64) -> [(usize, usize); 2] {
     let s = home.session(who).unwrap();
     let endpoints = |label| {
         let (_, edit) = s
-            .act(Run::fresh(Edit::ops(vec![
-                TimetableOp::SetBookingEnd {
-                    booking: ids[3],
-                    end: label,
-                },
-                TimetableOp::SetBookingEnd {
-                    booking: ids[5],
-                    end: label,
-                },
-            ])))
-            .and_then(Acted::executed)
+            .observe_publication(|session| {
+                session.act(Edit::ops(vec![
+                    TimetableOp::SetBookingEnd {
+                        booking: ids[3],
+                        end: label,
+                    },
+                    TimetableOp::SetBookingEnd {
+                        booking: ids[5],
+                        end: label,
+                    },
+                ]))
+            })
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .unwrap();
         let report = edit.derived();
         (report.dag_waves, report.dag_nodes_executed)
@@ -174,7 +170,7 @@ fn run_restart(workers: usize, version: u64) -> [(usize, usize); 2] {
     assert_eq!(log.lock().unwrap().len(), if version == 1 { 2 } else { 8 });
     // Bracket the retired extent [10,11] with [9,10] and [11,12].
     // After the move, an independent label edit must find no bridge.
-    s.act(Run::fresh(Edit::ops(vec![
+    s.act(Edit::ops(vec![
         TimetableOp::SetBookingStart {
             booking: ids[3],
             start: 9,
@@ -183,8 +179,7 @@ fn run_restart(workers: usize, version: u64) -> [(usize, usize); 2] {
             booking: ids[5],
             start: 11,
         },
-    ])))
-    .and_then(Acted::executed)
+    ]))
     .unwrap();
     [moved, endpoints(3)]
 }

@@ -4,7 +4,7 @@
 //! the statement of a theorem about the fixture).
 
 use worth_query_decl::{EntityId, EntityRef, Rights, Timestamp};
-use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, Session};
+use worth_query_host::{Grant, GrantTarget, Home, Session};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::ReadHeadOpsExt;
 
@@ -121,13 +121,11 @@ fn register(subject: u64, reads: &[(u64, u64)]) -> (bool, Option<u64>) {
         });
         let (home, _) = neighbour.open().unwrap();
         let editor = principal(&home, "editor", EDITOR);
-        let refused = editor
-            .act(Run::fresh(InsertPanel {
-                width: 1,
-                height: 1,
-                cost: 1,
-            }))
-            .and_then(Acted::executed);
+        let refused = editor.act(InsertPanel {
+            width: 1,
+            height: 1,
+            cost: 1,
+        });
         assert!(matches!(
             refused,
             Err(ref __e) if __e.code() == "HOST_PRODUCER_DEFECT"));
@@ -141,14 +139,12 @@ fn register(subject: u64, reads: &[(u64, u64)]) -> (bool, Option<u64>) {
     let (home, _) = complete().open().unwrap();
     let editor = principal(&home, "editor", EDITOR);
     let id = editor
-        .act(Run::fresh(InsertPanel {
+        .act(InsertPanel {
             width: 3,
             height: 4,
             cost: 1200,
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let priced = editor.pin().unwrap().output::<UnitPrice>(id);
     assert_eq!(priced.unwrap(), Some(100));
     let viewer = principal(&home, "viewer", VIEWER);
@@ -227,15 +223,13 @@ fn alice_home() -> (Home<Cad>, Session<Cad>, EntityRef<Part>, (u64, u64)) {
         .session(super::fixture::principal(&home, "editor", EDITOR))
         .unwrap();
     let row = editor
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("row59"),
             x: 5,
             y: 9,
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let alice = home.session(alice).unwrap();
     (home, alice, row, (id, scope))
 }

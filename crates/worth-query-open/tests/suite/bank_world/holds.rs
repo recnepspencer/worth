@@ -7,7 +7,7 @@ use worth_query_decl::{
     lowering::ProducerDecl, lowering::ProgramScope, worth_program, BranchAuthorization,
     ProgramDecl, RebacPolicy, WorthProducer,
 };
-use worth_query_host::{Acted, Run};
+
 use worth_query_open::{RamDisk, RamMedia};
 
 #[worth_query_host::action(name = "bank.hold", writes(Account, Customer, ClearingHub))]
@@ -58,22 +58,20 @@ fn a_hold_settles_available_credit_beside_a_sealed_pin() {
     let who = principal(&home, "teller", TELLER);
     let teller = home.session(who).unwrap();
     let clerk = home.session(principal(&home, "clerk", CLERK)).unwrap();
-    let (id, _) = teller
-        .act(Run::fresh(Hold {
+    let id = teller
+        .act(Hold {
             target: None,
             delta: 0,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let before = clerk.pin().unwrap();
     assert_eq!(before.view(id).unwrap().tax_id, Disclosed::Withheld);
     assert_eq!(before.output::<Remaining>(id).unwrap(), Some(400));
     teller
-        .act(Run::fresh(Hold {
+        .act(Hold {
             target: Some(id),
             delta: 50,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(
         clerk.pin().unwrap().output::<Remaining>(id).unwrap(),

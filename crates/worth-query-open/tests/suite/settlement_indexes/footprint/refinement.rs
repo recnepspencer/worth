@@ -1,7 +1,7 @@
 //! The origin controls the spacing and orientation of fixed local offsets.
 //! Only the first producer sees the origin. The second reads earlier
 //! results exactly when the projected unit boxes intersect.
-use worth_query_ops::OpsCommittedExt;
+
 mod conformance;
 mod history;
 use super::*;
@@ -121,10 +121,10 @@ fn seed(home: &Home<Layout>, n: usize) -> (Session<Layout>, Vec<Id>, DerivedRepo
         });
     }
     let (seeded, c) = s
-        .act(Run::fresh(Edit::ops(ops)))
-        .and_then(Acted::executed)
+        .observe_publication(|session| session.act(Edit::ops(ops)))
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
-    (s, seeded.bookings, c.derived())
+    (s, seeded.bookings.into_iter().collect(), c.derived())
 }
 
 fn observe(s: &Session<Layout>, ids: &[Id]) -> [i64; 3] {
@@ -153,7 +153,9 @@ fn change(
             start: if active { 1 } else { 3 },
         }
     };
-    let (_, c) = s.act(Run::fresh(Edit::one(op)))?.executed()?;
+    let (_, c) = s
+        .observe_publication(|session| session.act(Edit::one(op)))
+        .map(|(made, receipt)| (made, receipt.unwrap()))?;
     Ok(c.derived())
 }
 

@@ -5,7 +5,7 @@
 //! read follows the latest grant, revocation and membership at once.
 
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, Run, MAIN};
+use worth_query_host::{Error, Grant, GrantTarget, Home, MAIN};
 use worth_query_ops::OpsGovernanceTxExt;
 
 use super::fixture::{
@@ -39,14 +39,13 @@ fn placed() -> (Home<Cad>, EntityId, EntityRef<Part>, GrantTarget) {
     let ada = principal(&home, "ada", EDITOR);
     let bo = principal(&home, "bo", VIEWER);
     let session = home.session(ada).unwrap();
-    let (row, _) = session
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+    let row = session
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("bolt"),
             x: 1,
             y: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     grant(
         &home,

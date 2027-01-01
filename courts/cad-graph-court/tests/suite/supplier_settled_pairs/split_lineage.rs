@@ -56,7 +56,7 @@ pub fn build(
 #[worth_query_host::action(name = "trace.start", writes(Part, Feature))]
 pub fn start(
     d: &mut Draft<'_, History, Start>,
-) -> Result<(EntityRef<Part>, [EntityRef<Feature>; 2]), Error> {
+) -> Result<(EntityRef<Part>, EntityRef<Feature>, EntityRef<Feature>), Error> {
     let part = d.in_scope(SUPPLIER_A).insert(Part {
         shape: Shape::Whole,
         length: 4,
@@ -68,7 +68,7 @@ pub fn start(
             mask: 0,
         })
     };
-    Ok((part, [add(0)?, add(1)?]))
+    Ok((part, add(0)?, add(1)?))
 }
 
 #[worth_query_host::action(name = "trace.select", writes(Dimension))]
@@ -109,17 +109,12 @@ fn emitted_keys_and_followed_dimensions_replay_split_lineage() {
         .open()
         .unwrap();
     let (_, user) = grant_user(&home, "designer", ADMIN_RIGHTS, &ALL_SUPPLIERS);
-    let ((part, features), _) = user.act(Run::fresh(Start {})).unwrap().executed().unwrap();
+    let (part, a, b) = user.act(Start {}).unwrap();
+    let features = [a, b];
     let mut lives = std::collections::BTreeMap::new();
     let mut dimensions = std::collections::BTreeMap::new();
     let mut second_side = None;
-    let select = |face| {
-        user.act(Run::fresh(Select { part, face }))
-            .unwrap()
-            .executed()
-            .unwrap()
-            .0
-    };
+    let select = |face| user.act(Select { part, face }).unwrap();
     let mut steps = 0;
     for line in TRACE
         .lines()
@@ -154,12 +149,12 @@ fn emitted_keys_and_followed_dimensions_replay_split_lineage() {
             _ => panic!("unexpected split-lineage transition {op}"),
         };
         let before = user.branch_head().unwrap();
-        let result = user.act(Run::fresh(Plan {
+        let result = user.act(Plan {
             feature: features[shelf],
             mask,
-        }));
+        });
         if value("refusal") == 0 {
-            result.unwrap().executed().unwrap();
+            result.unwrap();
         } else {
             assert!(result.is_err());
             assert_eq!(before, user.branch_head().unwrap());

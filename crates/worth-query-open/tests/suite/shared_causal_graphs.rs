@@ -10,7 +10,7 @@ use worth_query_ops::ReadHeadOpsExt;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, ReadHead, Run, Session};
+use worth_query_host::{Draft, Error, GrantTarget, Home, ReadHead, Session};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::CausalBudget;
 
@@ -43,7 +43,7 @@ pub struct Weigh;
 pub fn seed_plates(
     w: &mut Draft<'_, Press, SeedPlates>,
     count: u32,
-) -> Result<Vec<EntityRef<Plate>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Plate>, 65536>, Error> {
     let mut plates = Vec::with_capacity(count as usize);
     for width in 0..count {
         let plate = w.insert(Plate {
@@ -54,7 +54,7 @@ pub fn seed_plates(
         w.insert(Hole { plate })?;
         plates.push(plate);
     }
-    Ok(plates)
+    Ok(worth_query_decl::BoundedVec::new(plates)?)
 }
 
 #[worth_query_host::action(name = "press.widen_plate", writes(Plate))]
@@ -123,25 +123,20 @@ impl World {
                 .0;
         let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
         let plates = owner
-            .act(Run::fresh(SeedPlates {
+            .act(SeedPlates {
                 count: PLATES as u32,
-            }))
-            .and_then(Acted::executed)
-            .unwrap()
-            .0;
+            })
+            .unwrap();
         Self {
             home,
             owner,
-            plates,
+            plates: plates.to_vec(),
             runs,
         }
     }
 
     fn widen(&self, plate: EntityRef<Plate>) {
-        self.owner
-            .act(Run::fresh(WidenPlate { plate, width: 9 }))
-            .and_then(Acted::executed)
-            .unwrap();
+        self.owner.act(WidenPlate { plate, width: 9 }).unwrap();
     }
 
     fn runs<T>(&self, read: impl FnOnce() -> T) -> (T, usize) {
@@ -231,13 +226,11 @@ fn a_new_pin_answers_from_its_own_commit() {
     let old = world.impacts(|| before.clone());
     let added = world
         .owner
-        .act(Run::fresh(ReplacePlate {
+        .act(ReplacePlate {
             old: plate,
             width: 1,
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let after = world.owner.pin().unwrap();
     let derived = |pin: &ReadHead<Press>, id| pin.impact(id, Plate::WIDTH, BUDGET).unwrap().derived;
     assert!(derived(&after, plate).is_empty());

@@ -15,7 +15,7 @@ use worth_query_decl::{
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthBinaryValue, WorthEntity, WorthIndex,
     WorthProducer, WorthScalar,
 };
-use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, MAIN};
+use worth_query_host::{Draft, Error, Grant, GrantTarget, Home, HomeId, MAIN};
 use worth_query_open::{CursorKey, DirectoryMode, HomeConfig, ManualClock};
 use worth_query_ops::OpsReadExt;
 
@@ -225,10 +225,7 @@ fn composite_placement_scales_flat_across_25_roots() {
         let home = open_dir(&dir, DirectoryMode::CreateOnly);
         let who = setup_principal(&home);
         let session = home.session(who).unwrap();
-        session
-            .act(Run::fresh(SeedPlugins {}))
-            .and_then(Acted::executed)
-            .unwrap();
+        session.act(SeedPlugins {}).unwrap();
         drop(session);
         worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
         home.close().unwrap();
@@ -245,10 +242,7 @@ fn composite_placement_scales_flat_across_25_roots() {
         let before = session.pin().unwrap();
 
         let (_, commit_alloc) = allocations_during(|| {
-            session
-                .act(Run::fresh(PlaceRoot { k: k as u32 }))
-                .and_then(Acted::executed)
-                .unwrap();
+            session.act(PlaceRoot { k: k as u32 }).unwrap();
         });
 
         let after = session.pin().unwrap();

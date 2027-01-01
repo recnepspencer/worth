@@ -73,16 +73,16 @@ fn a_foreground_commit_does_not_accelerate_an_oversized_blob_retry() {
     let result = std::thread::scope(|scope| {
         let collecting = scope.spawn(run);
         parked.arrived();
-        let edit = owner.act(Run::fresh(EditCad {
+        let edit = owner.act(EditCad {
             batch: CadOps {
                 ops: vec![CadOp::InsertVault {
                     scope: None,
                     label: text("v"),
                 }],
             },
-        }));
+        });
         parked.resume();
-        edit.and_then(Acted::executed).unwrap();
+        edit.unwrap();
         collecting.join().unwrap()
     });
     work.complete(job, result, &never).unwrap();

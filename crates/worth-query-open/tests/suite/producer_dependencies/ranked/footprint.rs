@@ -1,8 +1,6 @@
 use super::*;
 use worth_query_decl::lowering::Footprint;
 
-use worth_query_ops::OpsCommittedExt;
-
 fn carry(named: bool) -> Result<(usize, u64), Error> {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
     let home = worth_query_open::HomeBuilder::<Ledger>::new(
@@ -28,23 +26,25 @@ fn carry(named: bool) -> Result<(usize, u64), Error> {
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who)?;
     let (out, receipt) = s
-        .act(Run::fresh(Write {
-            ops: worth_query_decl::BoundedVec::new(vec![
-                LedgerOp::InsertAccount { number: 1 },
-                LedgerOp::InsertEntryOnLastAccount {
-                    position: 1,
-                    amount: 20,
-                    carry_last: false,
-                },
-                LedgerOp::InsertEntryOnLastAccount {
-                    position: 2,
-                    amount: 30,
-                    carry_last: true,
-                },
-            ])
-            .unwrap(),
-        }))?
-        .executed()?;
+        .observe_publication(|session| {
+            session.act(Write {
+                ops: worth_query_decl::BoundedVec::new(vec![
+                    LedgerOp::InsertAccount { number: 1 },
+                    LedgerOp::InsertEntryOnLastAccount {
+                        position: 1,
+                        amount: 20,
+                        carry_last: false,
+                    },
+                    LedgerOp::InsertEntryOnLastAccount {
+                        position: 2,
+                        amount: 30,
+                        carry_last: true,
+                    },
+                ])
+                .unwrap(),
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))?;
     let last = out.entries[1];
     Ok((
         receipt.derived().dag_waves,
@@ -77,23 +77,26 @@ fn later_layer_retries_a_read_of_an_already_materialized_sibling_output() {
     .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let result = s.act(Run::fresh(Write {
-        ops: worth_query_decl::BoundedVec::new(vec![
-            LedgerOp::InsertAccount { number: 1 },
-            LedgerOp::InsertEntryOnLastAccount {
-                position: 1,
-                amount: 20,
-                carry_last: false,
-            },
-            LedgerOp::InsertEntryOnLastAccount {
-                position: 2,
-                amount: 30,
-                carry_last: true,
-            },
-        ])
-        .unwrap(),
-    }));
-    let (out, receipt) = result.unwrap().executed().unwrap();
+    let result = s.observe_publication(|s| {
+        s.act(Write {
+            ops: worth_query_decl::BoundedVec::new(vec![
+                LedgerOp::InsertAccount { number: 1 },
+                LedgerOp::InsertEntryOnLastAccount {
+                    position: 1,
+                    amount: 20,
+                    carry_last: false,
+                },
+                LedgerOp::InsertEntryOnLastAccount {
+                    position: 2,
+                    amount: 30,
+                    carry_last: true,
+                },
+            ])
+            .unwrap(),
+        })
+    });
+    let (out, receipt) = result.unwrap();
+    let receipt = receipt.unwrap();
     let id = out.entries[1];
     assert_eq!(receipt.derived().dag_waves, 2);
     assert_eq!(
@@ -119,8 +122,8 @@ fn undoing_the_only_bridge_releases_disjoint_endpoints_together() {
     .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (out, _) = s
-        .act(Run::fresh(Write {
+    let out = s
+        .act(Write {
             ops: worth_query_decl::BoundedVec::new(vec![
                 LedgerOp::InsertAccount { number: 1 },
                 LedgerOp::InsertEntryOnLastAccount {
@@ -135,34 +138,34 @@ fn undoing_the_only_bridge_releases_disjoint_endpoints_together() {
                 },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let (account, left, right) = (out.accounts[0], out.entries[0], out.entries[1]);
-    s.act(Run::fresh(Write::one(LedgerOp::InsertEntry {
+    s.act(Write::one(LedgerOp::InsertEntry {
         account,
         position: 2,
         amount: 5,
         carry: None,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     s.history().undo(&s.branch_head().unwrap()).unwrap();
     let (_, receipt) = s
-        .act(Run::fresh(Write {
-            ops: worth_query_decl::BoundedVec::new(vec![
-                LedgerOp::SetAmount {
-                    entry: left,
-                    amount: 4,
-                },
-                LedgerOp::SetAmount {
-                    entry: right,
-                    amount: 8,
-                },
-            ])
-            .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(Write {
+                ops: worth_query_decl::BoundedVec::new(vec![
+                    LedgerOp::SetAmount {
+                        entry: left,
+                        amount: 4,
+                    },
+                    LedgerOp::SetAmount {
+                        entry: right,
+                        amount: 8,
+                    },
+                ])
+                .unwrap(),
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     assert_eq!(
         (
@@ -209,25 +212,21 @@ fn upgraded_chain(before: Option<u64>, after: Option<u64>) -> Vec<u64> {
     let home = chain(&disk, before);
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (out, _) = s
-        .act(Run::fresh(Write::one(LedgerOp::InsertAccount {
-            number: 1,
-        })))
-        .and_then(Acted::executed)
+    let out = s
+        .act(Write::one(LedgerOp::InsertAccount { number: 1 }))
         .unwrap();
     let account = out.accounts[0];
     let mut items = Vec::new();
     // Separate births also allow an older point projection, whose
     // persisted middle posting would no longer reach either endpoint.
     for position in 1..=3 {
-        let (out, _) = s
-            .act(Run::fresh(Write::one(LedgerOp::InsertEntry {
+        let out = s
+            .act(Write::one(LedgerOp::InsertEntry {
                 account,
                 position,
                 amount: position,
                 carry: items.last().copied(),
-            })))
-            .and_then(Acted::executed)
+            }))
             .unwrap();
         items.push(out.entries[0]);
     }
@@ -237,20 +236,22 @@ fn upgraded_chain(before: Option<u64>, after: Option<u64>) -> Vec<u64> {
     let home = chain(&disk, after);
     let s = home.session(who).unwrap();
     let (_, receipt) = s
-        .act(Run::fresh(Write {
-            ops: worth_query_decl::BoundedVec::new(vec![
-                LedgerOp::SetAmount {
-                    entry: items[0],
-                    amount: 10,
-                },
-                LedgerOp::SetAmount {
-                    entry: items[2],
-                    amount: 30,
-                },
-            ])
-            .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(Write {
+                ops: worth_query_decl::BoundedVec::new(vec![
+                    LedgerOp::SetAmount {
+                        entry: items[0],
+                        amount: 10,
+                    },
+                    LedgerOp::SetAmount {
+                        entry: items[2],
+                        amount: 30,
+                    },
+                ])
+                .unwrap(),
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     if after.is_some() {
         assert_eq!(receipt.derived().dag_waves, 3);
@@ -306,8 +307,8 @@ fn route(hinted: bool) -> Vec<u8> {
         .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (out, _) = s
-        .act(Run::fresh(Write {
+    let out = s
+        .act(Write {
             ops: worth_query_decl::BoundedVec::new(vec![
                 LedgerOp::InsertAccount { number: 1 },
                 LedgerOp::InsertEntryOnLastAccount {
@@ -342,8 +343,7 @@ fn route(hinted: bool) -> Vec<u8> {
                 },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let (first, last) = (out.entries[0], out.entries[4]);
     let read = || s.pin().unwrap().output::<Statement>(last).unwrap().unwrap();
@@ -355,11 +355,10 @@ fn route(hinted: bool) -> Vec<u8> {
             assert!(attempts.iter().filter(|&&rank| rank == hop).count() > 1);
         }
     }
-    s.act(Run::fresh(Write::one(LedgerOp::SetAmount {
+    s.act(Write::one(LedgerOp::SetAmount {
         entry: first,
         amount: 17,
-    })))
-    .and_then(Acted::executed)
+    }))
     .unwrap();
     let mut visited = calls.lock().unwrap().clone();
     visited.sort_unstable();

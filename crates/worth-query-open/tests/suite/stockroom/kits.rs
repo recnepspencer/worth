@@ -9,9 +9,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, WorthAction,
     WorthBinaryValue, WorthEntity, WorthFold, WorthRelation, WorthSummary,
 };
-use worth_query_host::{
-    Acted, Draft, Error, Frame, GrantTarget, HomeId, ReadHead, Run, Session, MAIN,
-};
+use worth_query_host::{Draft, Error, Frame, GrantTarget, HomeId, ReadHead, Session, MAIN};
 use worth_query_open::{
     CursorKey, DirectoryMode, HomeBuilder, HomeConfig, RamDisk, RamMedia, RecoveryLimits,
 };
@@ -109,7 +107,7 @@ impl Edit {
     }
 }
 
-impl<P> worth_query_host::InstalledAction<P> for Edit
+impl<P> worth_query_host::EphemeralAction<P> for Edit
 where
     P: worth_query_decl::lowering::ProgramScope
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Item>
@@ -339,10 +337,7 @@ fn builder(disk: &RamDisk) -> HomeBuilder<Kits> {
         .bind_released_fold::<Policy>()
 }
 fn edit(s: &Session<Kits>, ops: impl Into<Vec<KitOp>>) -> KitOut {
-    s.act(Run::fresh(Edit::ops(ops)))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    s.act_ephemeral(Edit::ops(ops)).unwrap()
 }
 fn mass(s: &Session<Kits>, root: EntityRef<Item>) -> Whole<Grams> {
     let pin = s.pin().unwrap();

@@ -6,7 +6,7 @@ use super::fixture::{clock, config_at, grant, principal, EDITED_ELSEWHERE, OWNER
 use plant::{ask, edit, open, part, Plan, Plant, PlantHooks, PlantOp, Release, Row, User};
 use std::{sync::Arc, time::Duration};
 use worth_query_decl::{Ability, Timestamp};
-use worth_query_host::{Acted, ApprovalDiscard, ApprovalOutcome, Error, Home, Run, RunKey};
+use worth_query_host::{ApprovalDiscard, ApprovalOutcome, Home, IdempotencyKey};
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{ApprovalProgress, GateReadiness, ReadinessReason};
 
@@ -65,7 +65,7 @@ impl Review {
                 input.analysis = Some(ask(&owner, row));
             }
         }
-        let plan = owner.review_action(input.clone()).unwrap();
+        let plan = owner.plan(input.clone()).unwrap();
         Self {
             disk,
             clock,
@@ -84,7 +84,7 @@ impl Review {
             assert_eq!(
                 voter
                     .branches()
-                    .approve(self.plan.proposal())
+                    .approve(self.plan.proposal().unwrap())
                     .unwrap()
                     .outcome(),
                 ApprovalOutcome::Counted
@@ -92,24 +92,29 @@ impl Review {
         }
     }
     fn preview(&self) -> Plan {
-        self.owner.review_action(self.input.clone()).unwrap()
+        self.owner.plan(self.input.clone()).unwrap()
     }
     fn progress(&self, plan: &Plan) -> ApprovalProgress {
         self.owner
             .branches()
-            .approval_readiness(plan.proposal())
+            .approval_readiness(plan.proposal().unwrap())
             .unwrap()
             .details()
             .approvals[0]
             .clone()
             .1
     }
-    fn land(&self, run: Option<worth_query_host::RunKey>) -> Result<Acted<()>, Error> {
-        let request = Run::approved(&self.plan);
-        self.owner.act(match run {
-            Some(key) => request.with_request_key(key),
-            None => request,
-        })
+    fn land(
+        &self,
+        run: Option<worth_query_host::IdempotencyKey>,
+    ) -> Result<(), worth_query_host::Refused> {
+        self.owner.execute(
+            &match run {
+                Some(key) => self.plan.clone().keyed(key),
+                None => self.plan.clone(),
+            },
+            None,
+        )
     }
     fn reopen(self) -> Self {
         let owner = self.owner.principal();
@@ -160,7 +165,7 @@ fn votes_survive_a_thousand_edits_and_equal_output_after_reopen() {
     assert!(ready.met());
     assert_eq!(ready.approvers.len(), 2);
     assert!(ready.discarded.is_empty());
-    r.land(None).and_then(Acted::executed).unwrap();
+    r.land(None).unwrap();
     assert!(r.owner.pin().unwrap().row(r.row).unwrap().released);
 }
 
@@ -211,9 +216,15 @@ fn supersession_names_only_a_disclosed_changed_output() {
                 .iter()
                 .all(|(_, why)| *why == ApprovalDiscard::PlanChanged));
         }
-        assert!(r.voters[0].branches().approve(r.plan.proposal()).is_err());
+        assert!(r.voters[0]
+            .branches()
+            .approve(r.plan.proposal().unwrap())
+            .is_err());
         for voter in &r.voters {
-            voter.branches().approve(current.proposal()).unwrap();
+            voter
+                .branches()
+                .approve(current.proposal().unwrap())
+                .unwrap();
         }
         assert!(r.progress(&current).met());
         assert!(!r.progress(&r.plan).met());
@@ -238,7 +249,7 @@ fn an_edit_during_execution_cannot_rebase_a_checked_case() {
             Ok(())
         }));
     }
-    let result = r.owner.act(Run::approved(&r.plan));
+    let result = r.owner.execute(&r.plan, None);
     *r.hooks.on_release.lock().unwrap() = None;
     assert!(result.is_err());
     assert!(!r.owner.pin().unwrap().row(r.row).unwrap().released);
@@ -256,7 +267,7 @@ fn expiry_during_the_draft_refuses_publication() {
             Ok(())
         }));
     }
-    let result = r.owner.act(Run::approved(&r.plan));
+    let result = r.owner.execute(&r.plan, None);
     *r.hooks.on_release.lock().unwrap() = None;
     assert!(result.is_err());
     assert!(!r.owner.pin().unwrap().row(r.row).unwrap().released);
@@ -269,7 +280,10 @@ fn persisted_approval_matches_the_lean_vector() {
         let r = Review::new(true);
         if scenario == 5 {
             for _ in 0..2 {
-                r.voters[0].branches().approve(r.plan.proposal()).unwrap();
+                r.voters[0]
+                    .branches()
+                    .approve(r.plan.proposal().unwrap())
+                    .unwrap();
             }
         } else {
             r.approve();
@@ -324,11 +338,11 @@ fn persisted_approval_matches_the_lean_vector() {
             _ => {}
         }
         let r = r.reopen();
-        let run = Some(RunKey::unbounded([9; 32]).with_request([8; 32]));
-        let landed = matches!(r.land(run), Ok(Acted::Executed(..)));
+        let run = Some(IdempotencyKey::unbounded([9; 32]));
+        let landed = r.land(run).is_ok();
         assert_eq!(landed, r.owner.pin().unwrap().row(r.row).unwrap().released);
         if scenario == 3 {
-            assert!(r.owner.review_action(r.input.clone()).is_err());
+            assert!(r.owner.plan(r.input.clone()).is_err());
             assert_eq!(
                 r.progress(&r.plan).reason,
                 Some(ReadinessReason::AnswerNotCurrent)
@@ -356,7 +370,7 @@ fn a_different_human_value_on_the_same_asking_row_cannot_inherit_votes() {
         .history()
         .undo(&r.owner.branch_head().unwrap())
         .unwrap();
-    assert!(r.owner.review_action(r.input.clone()).is_err());
+    assert!(r.owner.plan(r.input.clone()).is_err());
     plant::supply(&r.owner, r.row, r.input.analysis.unwrap(), 8);
     assert_ne!(r.preview().digest(), r.plan.digest());
     assert!(!r.progress(&r.plan).met());
@@ -397,13 +411,13 @@ fn the_installed_case_and_canonical_input_are_required() {
     r.approve();
     let different = r
         .owner
-        .review_action(Release {
+        .plan(Release {
             lot: 9,
             ..r.input.clone()
         })
         .unwrap();
     assert_ne!(r.plan.digest(), different.digest());
-    assert!(r.owner.act(Run::approved(&different)).is_err());
+    assert!(r.owner.execute(&different, None).is_err());
     edit(&r.owner, vec![PlantOp::DeletePart { row: r.row }]);
     let progress = r.progress(&r.plan);
     assert_eq!(progress.verdict, GateReadiness::Unknown);
@@ -416,7 +430,7 @@ fn a_case_quorum_cannot_authorize_branch_publication() {
     let r = Review::new(false);
     r.approve();
     let source = r.owner.branches().create("work").unwrap();
-    let result = r.owner.branches().review_action(source, r.input.clone());
+    let result = r.owner.branches().plan(source, r.input.clone());
     assert!(matches!(
         result,
         Err(ref __e) if __e.code() == "HOST_UNSUPPORTED"

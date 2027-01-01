@@ -14,7 +14,7 @@ use worth_query_decl::{
     Rights, ScopeKey, Timestamp, WorthBinaryValue, WorthEntity, WorthObservedChannel,
 };
 use worth_query_host::{
-    Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, LeaseGrant, Run, MAIN,
+    Draft, Error as HostError, Grant, GrantTarget, Home, HomeId, LeaseGrant, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{ObservedValue, OpsDraftAdvancedExt, OpsSessionExt};
@@ -72,7 +72,7 @@ enum PlaceOut {
     Leased(LeaseGrant),
 }
 
-#[worth_query_host::action(name = "cell.place", writes(Worker, Link))]
+#[worth_query_host::action(ephemeral, name = "cell.place", writes(Worker, Link))]
 fn place(d: &mut Draft<'_, Cell, Place>, op: PlaceOp) -> Result<PlaceOut, HostError> {
     let decode = |b: InlineBytes<16>| -> Result<EntityId, HostError> {
         let raw: [u8; 16] = b
@@ -171,14 +171,12 @@ impl World {
                 GrantTarget::Scope(ScopeKey::DEFAULT),
             ))
         })?;
-        home.session(planner)?
-            .act(Run::fresh(Place {
-                op: PlaceOp::PlacePrincipal {
-                    who: InlineBytes::new(worker.to_le_bytes())?,
-                    assigned: 0,
-                },
-            }))?
-            .executed()?;
+        home.session(planner)?.act_ephemeral(Place {
+            op: PlaceOp::PlacePrincipal {
+                who: InlineBytes::new(worker.to_le_bytes())?,
+                assigned: 0,
+            },
+        })?;
         Ok(Self {
             home,
             clock,

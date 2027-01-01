@@ -34,10 +34,7 @@ fn attaching_a_raster_is_an_edit_and_session_open_selects_the_current_field() {
             encode_column(&writer.commit().unwrap()).unwrap().into_vec(),
         )
         .unwrap();
-        s.act(Run::fresh(AttachRaster { face, ticket }))
-            .unwrap()
-            .executed()
-            .unwrap();
+        s.act(AttachRaster { face, ticket }).unwrap();
         bytes
     };
     let first = attach(1);

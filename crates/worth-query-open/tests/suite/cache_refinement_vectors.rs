@@ -8,7 +8,7 @@
 
 use crate::suite::one_job::AskOnce;
 use worth_query_decl::{EntityId, EntityRef, Rights, ScopeKey, Timestamp};
-use worth_query_host::{Acted, Grant, GrantTarget, Home, LivePage, Pace, ReadHead, Run, Session};
+use worth_query_host::{Grant, GrantTarget, Home, LivePage, Pace, ReadHead, Session};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsLiveExt;
 
@@ -131,11 +131,10 @@ impl Sheet {
                 }
             })
             .collect();
-        let (res, _) = editor
-            .act(Run::fresh(EditCad {
+        let res = editor
+            .act(EditCad {
                 batch: CadOps { ops },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         let ids = res.parts;
         let alice = entrant(&home, "subject 0");
@@ -149,7 +148,7 @@ impl Sheet {
             editor,
             alice,
             rows,
-            ids,
+            ids: ids.to_vec(),
         }
     }
 
@@ -246,10 +245,9 @@ impl Sheet {
             })
             .collect();
         editor
-            .act(Run::fresh(EditCad {
+            .act(EditCad {
                 batch: CadOps { ops },
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         self.pins.push(self.alice.pin().unwrap());
         Outcome::Done

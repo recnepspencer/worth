@@ -52,23 +52,17 @@ fn shelf(home: &Home<Boxes>, plan: &str) -> (Session<Boxes>, EntityRef<Shelf>) {
     let who = principal(home, "keeper", OWNER);
     let s = home.session(who).unwrap();
     let warehouse = s
-        .act(Run::fresh(Arrange::one(ArrangeOp::InsertWarehouse {
-            revision: 0,
-        })))
-        .and_then(Acted::executed)
+        .act(Arrange::one(ArrangeOp::InsertWarehouse { revision: 0 }))
         .unwrap()
-        .0
         .warehouses[0];
     let shelf = s
-        .act(Run::fresh(Arrange::one(ArrangeOp::InsertShelf {
+        .act(Arrange::one(ArrangeOp::InsertShelf {
             warehouse,
             number: 0,
             parcels: text(plan),
             crates: text(""),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap()
-        .0
         .shelves[0];
     (s, shelf)
 }
@@ -124,7 +118,7 @@ fn held(s: &Session<Boxes>) -> Vec<(String, EntityName)> {
 }
 
 fn arrange(s: &Session<Boxes>, shelf: EntityRef<Shelf>, plan: &str, crates: &str) {
-    s.act(Run::fresh(Arrange {
+    s.act(Arrange {
         ops: worth_query_decl::BoundedVec::new(vec![
             ArrangeOp::SetShelfParcels {
                 shelf,
@@ -136,8 +130,7 @@ fn arrange(s: &Session<Boxes>, shelf: EntityRef<Shelf>, plan: &str, crates: &str
             },
         ])
         .unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
 }
 

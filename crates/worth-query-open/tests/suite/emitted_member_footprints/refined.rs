@@ -4,7 +4,6 @@
 use super::*;
 use std::sync::{Arc, Mutex};
 use worth_query_host::MAIN;
-use worth_query_ops::OpsCommittedExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "framing.sheet")]
@@ -93,14 +92,13 @@ fn handed_down<P: Framed>(home: Home<P>, gesture: bool) -> [u64; 2] {
     let land = if gesture {
         let g = w.s.begin_gesture().unwrap();
         for (at, plan) in steps {
-            g.act(Run::fresh(Build {
+            g.act(Build {
                 ops: worth_query_decl::BoundedVec::new(vec![FrameOp::SetPlan {
                     member: w.members[at],
                     plan: text(plan),
                 }])
                 .unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         }
         w.edit(&[(1, Edit::Bias(3))]).unwrap();

@@ -5,8 +5,6 @@ use bank_program::Minimum;
 use std::time::Duration;
 use worth_net::*;
 
-use worth_query_host::Run;
-
 /// Whether anything has woken the reactor, without waiting.
 fn woken(s: &mut Server) -> Test<bool> {
     Ok(s.wait(Some(Duration::ZERO))?)
@@ -26,14 +24,12 @@ fn a_commit_to_a_table_or_field_the_stream_does_not_read_never_wakes_it() -> Tes
     for number in 2..10 {
         w.home
             .session(w.author)?
-            .act(Run::fresh(bank_program::Customer::insert(
-                bank_program::NewCustomer { number },
-            )))?
-            .executed()?;
+            .act(bank_program::Customer::insert(bank_program::NewCustomer {
+                number,
+            }))?;
         w.home
             .session(w.author)?
-            .act(Run::fresh(bank_program::Account::edit(w.row).note(number)))?
-            .executed()?;
+            .act(bank_program::Account::edit(w.row).note(number))?;
         assert!(!woken(&mut s)?, "an unread table or field woke the stream");
     }
     w.balance(61)?;

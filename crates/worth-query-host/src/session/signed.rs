@@ -12,7 +12,6 @@ use worth_query_decl::lowering::{Action, Declares, Latest, WorthAction, WorthRow
 use worth_query_decl::{Ability, EntityId, WorthProgram};
 use worth_query_runtime::{SignedMergeReceipt, SignedMergeStatus};
 use worth_relational::Error::MergePlanChanged;
-use worth_value::encode_column;
 
 use crate::ApprovalProposal;
 use std::marker::PhantomData;
@@ -136,13 +135,21 @@ impl<P: WorthProgram> ConflictReview<P> {
                 worth_query_runtime::ErrorInner::NoMergeContribution,
             ));
         }
-        let subject: EntityId = input.subject(reader.principal()).into();
-        let slots = input.into_slots()?;
+        let operation = crate::Plan::bind(
+            core.program.name(),
+            pair.target,
+            reader.principal(),
+            input,
+            None,
+            None,
+        )?;
+        let subject: EntityId = operation.subject().into();
+        let slots = operation.slots().clone();
         let resources = signing
             .resources
             .get()
             .ok_or_else(Error::release_unavailable)?;
-        let action = core.bind_action(decl, subject, encode_column(&slots)?.as_bytes())?;
+        let action = core.bind_action(decl, subject, operation.intent())?;
         let plan = refs.plan_signed(
             (state.binding.proposal.inner(), &state.choices),
             &state.intent,
@@ -291,7 +298,7 @@ impl super::SessionCore {
         let run = ActionRun::admit(
             &self.core,
             (target, self.reader()),
-            (decl, plan.subject, Some(plan.candidate.proposal().intent())),
+            (decl, plan.subject, plan.candidate.proposal().intent()),
             proof,
             Some(plan.candidate.proposal()),
             Repeat::Fresh,

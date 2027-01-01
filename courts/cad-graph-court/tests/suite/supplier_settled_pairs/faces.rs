@@ -262,55 +262,52 @@ fn viewport(pin: &(impl worth_query_host::ReadSource<Drawing> + OpsReadExt<Drawi
 fn split_undo_and_merge_preserve_the_selected_face_and_preview_digest() {
     let home = drawing();
     let (_, user) = grant_user(&home, "designer", ADMIN_RIGHTS, &ALL_SUPPLIERS);
-    let ((part, _), _) = user
-        .act(Run::fresh(Seed {
+    let (part, _) = user
+        .act(Seed {
             private_length: 2,
             private_cost: 10,
             visible_cost: 8,
-        }))
-        .unwrap()
-        .executed()
+        })
         .unwrap();
     let pin = user.pin().unwrap();
     let original = faces(&pin, part)[0];
     let select = |id| {
-        user.act(Run::fresh(Select {
+        user.act(Select {
             part,
             face: user.pin().unwrap().follow(id).unwrap(),
-        }))
+        })
         .unwrap()
-        .executed()
-        .unwrap()
-        .0
     };
     let dimension = select(original);
     let state = |d| user.pin().unwrap().followed(d, Dimension::FACE).unwrap();
     assert_eq!(state(dimension), Followed::Live(original));
-    let change = |shape, require_live| {
-        Run::fresh(Edit {
-            part,
-            shape,
-            require_live,
-        })
+    let change = |shape, require_live| Edit {
+        part,
+        shape,
+        require_live,
     };
-    let apply = |shape| user.act(change(shape, false)).unwrap().executed().unwrap();
+    let apply = |shape| user.act(change(shape, false)).unwrap();
     let head = user.branch_head().unwrap();
     let refused = user.act(change(Shape::Split, true)).err().unwrap();
     assert_eq!(refused.spec().gate_reason, Some("broken_reference"));
     assert_eq!(user.branch_head().unwrap(), head);
     let (preview, staged) = user
-        .with_run(change(Shape::Split, false), |_, p| {
-            assert!(matches!(
-                p.followed(dimension, Dimension::FACE)?,
-                Followed::Broken { .. }
-            ));
-            Ok(Sha256::digest(viewport(p)))
-        })
+        .prepare_preview(
+            &user.plan(change(Shape::Split, false)).unwrap(),
+            None,
+            |_, p| {
+                assert!(matches!(
+                    p.followed(dimension, Dimension::FACE)?,
+                    Followed::Broken { .. }
+                ));
+                Ok(Sha256::digest(viewport(p)))
+            },
+        )
         .unwrap()
         .settled()
         .unwrap();
     assert_eq!(state(dimension), Followed::Live(original));
-    staged.publish().unwrap().executed().unwrap();
+    staged.publish().unwrap();
     let split = user.pin().unwrap();
     assert_eq!(preview, Sha256::digest(viewport(&split)));
     assert_ne!(preview, Sha256::digest(viewport(&pin)));
@@ -347,12 +344,12 @@ fn split_undo_and_merge_preserve_the_selected_face_and_preview_digest() {
     for d in selected.into_iter().chain([dimension]) {
         assert_eq!(state(d), Followed::Live(merged[0]));
     }
-    let resize = || Run::fresh(Resize { part, length: 2 });
+    let resize = || Resize { part, length: 2 };
     let what_if = user
         .preview(resize(), |(), p| Ok(Sha256::digest(viewport(p))))
         .unwrap();
     assert_ne!(what_if, Sha256::digest(viewport(&user.pin().unwrap())));
-    user.act(resize()).unwrap().executed().unwrap();
+    user.act(resize()).unwrap();
     assert_eq!(what_if, Sha256::digest(viewport(&user.pin().unwrap())));
 }
 
@@ -362,14 +359,12 @@ fn supplier_viewport_hides_private_geometry_and_sensitive_pair_detail() {
         let home = drawing();
         let (_, admin) = grant_user(&home, "designer", ADMIN_RIGHTS, &ALL_SUPPLIERS);
         let (_, vendor) = grant_user(&home, "vendor", &[Ability::Read], &[SUPPLIER_B]);
-        let ((part, hidden), _) = admin
-            .act(Run::fresh(Seed {
+        let (part, hidden) = admin
+            .act(Seed {
                 private_length,
                 private_cost,
                 visible_cost,
-            }))
-            .unwrap()
-            .executed()
+            })
             .unwrap();
         let all = admin.pin().unwrap();
         let view = vendor.pin().unwrap();

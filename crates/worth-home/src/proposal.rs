@@ -217,6 +217,10 @@ impl Publication {
                 .fixed(&hash.finish())
                 .fixed(&signed.effect);
         }
+        let review = hash.finish();
+        let digest = self.action().map_or(review, |action| {
+            ActionPlan::reviewed_digest(action.input_digest(), review)
+        });
         Ok(ApprovalProposal {
             subject: ApprovalSubject::BranchSource {
                 target,
@@ -224,7 +228,7 @@ impl Publication {
                 source_head,
                 freshness,
             },
-            digest: ApprovalDigest::from_bytes(hash.finish()),
+            digest: ApprovalDigest::from_bytes(digest),
             operation: Operation::Branch(self.clone(), resolutions.clone()),
         })
     }
@@ -298,9 +302,6 @@ impl ApprovalProposal {
         self.digest
     }
     pub fn intent(&self) -> IntentDigest {
-        IntentDigest::new(
-            self.reviewed_case()
-                .map_or(self.digest.to_bytes(), worth_relational::CaseReview::intent),
-        )
+        IntentDigest::new(self.digest.to_bytes())
     }
 }

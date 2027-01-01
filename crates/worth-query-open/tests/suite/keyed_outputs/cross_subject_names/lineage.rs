@@ -1,7 +1,7 @@
 //! Successors keep a parcel's lineage whichever shelves they land on.
 use super::*;
 
-use worth_query_ops::{OpsCommittedExt, OpsReadExt};
+use worth_query_ops::OpsReadExt;
 
 #[test]
 fn a_shelf_whose_plan_stays_is_neither_rerun_nor_rewritten_by_a_siblings_split() {
@@ -37,7 +37,7 @@ fn a_merge_consumes_parcels_retired_by_a_deleted_shelf_and_by_a_live_one() {
     let right = w.parcel(2, "right");
 
     let before = w.s.pin().unwrap();
-    let abandoned = w.s.act(Run::fresh(Arrange {
+    let abandoned = w.s.act(Arrange {
         ops: worth_query_decl::BoundedVec::new(vec![
             ArrangeOp::SetShelfParcels {
                 shelf: w.shelves[3],
@@ -55,7 +55,7 @@ fn a_merge_consumes_parcels_retired_by_a_deleted_shelf_and_by_a_live_one() {
             },
         ])
         .unwrap(),
-    }));
+    });
     assert!(abandoned.is_err());
     assert_eq!(w.s.pin().unwrap().commit(), before.commit());
     assert_eq!(at(&w.s), apart);
@@ -166,10 +166,9 @@ fn a_deleted_warehouse_hides_every_parcel_name_until_undo_returns_them() {
     ops.push(ArrangeOp::DeleteWarehouse {
         warehouse: w.warehouse,
     });
-    w.s.act(Run::fresh(Arrange {
+    w.s.act(Arrange {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     assert!(parcels(&w.s).is_empty());
     // No owner is left to disclose them.

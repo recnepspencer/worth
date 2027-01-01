@@ -20,6 +20,9 @@ fn signed_checkpoint_requires_the_final_node_and_exact_field_widths() {
         Value::text("test.publish"),
         Value::UInt(1),
         bytes::<32>(4),
+        bytes::<5>(9),
+        Value::UInt(2),
+        Value::UInt(3),
     ];
     assert!(valid(&signed));
     for len in 0..signed.len() {
@@ -42,12 +45,22 @@ fn signed_checkpoint_requires_the_final_node_and_exact_field_widths() {
     }
     let mut pending = signed[..8].to_vec();
     pending[3] = Value::UInt(2);
+    pending.extend_from_slice(&signed[9..]);
     assert!(!valid(&pending));
     let mut ordinary = signed[..3].to_vec();
-    ordinary.push(Value::UInt(0));
+    ordinary.extend([
+        Value::UInt(0),
+        bytes::<5>(9),
+        Value::UInt(0),
+        Value::UInt(0),
+    ]);
     assert!(valid(&ordinary));
-    ordinary.extend([Value::UInt(3), Value::UInt(9)]);
+    ordinary[5] = Value::UInt(3);
+    ordinary[6] = Value::UInt(9);
     assert!(valid(&ordinary));
+    ordinary[6] = Value::UInt(65534);
+    assert!(!valid(&ordinary));
+    ordinary[6] = Value::UInt(9);
     ordinary.push(bytes::<32>(8));
     assert!(!valid(&ordinary));
 }

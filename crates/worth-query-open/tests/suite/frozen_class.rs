@@ -11,7 +11,7 @@ use worth_query_decl::{
     RebacPolicy, WorthBinaryValue, WorthEntity, WorthNameDiscriminator, WorthNameRole,
     WorthNamingScheme,
 };
-use worth_query_host::{Acted, Draft, EntityName, Error, Home, Run, Session, MAIN};
+use worth_query_host::{Draft, EntityName, Error, Home, Session, MAIN};
 use worth_query_open::{MergePosture, RamDisk, RamMedia};
 use worth_query_ops::{NameInput, NamingBatch, OpsDraftAdvancedExt, OpsDraftExt};
 use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
@@ -107,7 +107,11 @@ pub struct CatalogHooks {
     pub names: Arc<Mutex<BTreeMap<u32, EntityName>>>,
 }
 
-#[worth_query_host::action(name = "catalog.create_rows", writes(Item, Section, Note, Analysis))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "catalog.create_rows",
+    writes(Item, Section, Note, Analysis)
+)]
 pub fn create_rows(w: &mut Draft<'_, Catalog, CreateRows>) -> Result<Rows, Error> {
     let item = w.insert(Item {
         state: ItemState::Draft,
@@ -196,7 +200,7 @@ pub fn set_analysis_score(
     w.set(analysis, Analysis::SCORE, score)
 }
 
-#[worth_query_host::action(name = "catalog.setup_names", writes(Note, Section), with = CatalogHooks)]
+#[worth_query_host::action(ephemeral,name = "catalog.setup_names", writes(Note, Section), with = CatalogHooks)]
 pub fn setup_names(
     w: &mut Draft<'_, Catalog, SetupNames>,
     hooks: &CatalogHooks,
@@ -212,7 +216,7 @@ pub fn setup_names(
     Ok((named, parent, unnamed))
 }
 
-#[worth_query_host::action(name = "catalog.name_two_notes", writes(Note), with = CatalogHooks)]
+#[worth_query_host::action(ephemeral,name = "catalog.name_two_notes", writes(Note), with = CatalogHooks)]
 pub fn name_two_notes(
     w: &mut Draft<'_, Catalog, NameTwoNotes>,
     hooks: &CatalogHooks,
@@ -327,7 +331,7 @@ pub fn insert_finish(
     w.insert_owned(item, Finish { slot })
 }
 
-#[worth_query_host::action(name = "catalog.relate_rating", writes(Rating))]
+#[worth_query_host::action(ephemeral, name = "catalog.relate_rating", writes(Rating))]
 pub fn relate_rating(
     w: &mut Draft<'_, Catalog, RelateRating>,
     item: EntityRef<Item>,
@@ -432,15 +436,13 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn act<A>(s: &Session<Catalog>, input: A) -> Result<A::Output, Error>
+fn act<A>(s: &Session<Catalog>, input: A) -> Result<A::Made, Error>
 where
     Catalog: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: worth_query_host::InstalledAction<Catalog, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    s.act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(value, _)| value)
+    s.act(input).map_err(worth_query_host::Error::from)
 }
 
 fn open(disk: &RamDisk) -> Home<Catalog> {
@@ -463,7 +465,7 @@ pub struct Rows {
 }
 
 fn create(s: &Session<Catalog>) -> Result<Rows, Error> {
-    act(s, CreateRows {})
+    s.act_ephemeral(CreateRows {})
 }
 
 fn state(s: &Session<Catalog>, item: EntityRef<Item>, value: ItemState) {

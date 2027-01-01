@@ -4,9 +4,7 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Rights, ScopeKey,
     Timestamp, WorthEntity,
 };
-use worth_query_host::{
-    Acted, Draft, Error, ExecutionBudget, Grant, GrantTarget, HomeId, Run, MAIN,
-};
+use worth_query_host::{Draft, Error, ExecutionBudget, Grant, GrantTarget, HomeId, MAIN};
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{CancellationSource, ReadHeadOpsExt};
 
@@ -19,8 +17,11 @@ pub struct Item {
 pub fn seed_items(
     w: &mut Draft<'_, Meter, SeedItems>,
     count: i64,
-) -> Result<Vec<EntityRef<Item>>, Error> {
-    (0..count).map(|size| w.insert(Item { size })).collect()
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Item>, 65536>, Error> {
+    let rows = (0..count)
+        .map(|size| w.insert(Item { size }))
+        .collect::<Result<Vec<EntityRef<Item>>, Error>>()?;
+    Ok(worth_query_decl::BoundedVec::new(rows)?)
 }
 
 #[worth_query_host::action(name = "meter.resize", writes(Item::SIZE))]
@@ -83,10 +84,7 @@ fn marking_one_of_4096_readings() {
         .unwrap();
     }
     let editor = home.session(who).unwrap();
-    let (ids, _) = editor
-        .act(Run::fresh(SeedItems { count: 4097 }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let ids = editor.act(SeedItems { count: 4097 }).unwrap();
     let all = std::num::NonZeroU64::MAX;
     let stop = CancellationSource::new().token();
     let pin = editor.pin().unwrap();
@@ -107,10 +105,7 @@ fn marking_one_of_4096_readings() {
     let timer = SystemClock::new();
     let timed = |id, size| {
         let start = timer.monotonic();
-        editor
-            .act(Run::fresh(Resize { item: id, size }))
-            .and_then(Acted::executed)
-            .unwrap();
+        editor.act(Resize { item: id, size }).unwrap();
         timer.monotonic().saturating_duration_since(start)
     };
     // Alternate order so warming and drift affect both rows. Each commit

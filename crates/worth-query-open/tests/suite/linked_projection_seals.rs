@@ -7,9 +7,7 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, ProducerRefusal,
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthEntity, WorthKey, WorthProducer,
 };
-use worth_query_host::{
-    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session, Side, MAIN,
-};
+use worth_query_host::{Draft, Error, Grant, GrantTarget, Home, HomeId, Session, Side, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -346,13 +344,13 @@ fn member(home: &Home<Parts>, writer: bool) -> Result<Session<Parts>, Error> {
     home.session(who)
 }
 
-fn act<A>(s: &Session<Parts>, input: A) -> Result<A::Output, Error>
+fn act<A>(s: &Session<Parts>, input: A) -> Result<A::Made, Error>
 where
     Parts: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: worth_query_host::InstalledAction<Parts, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    Ok(s.act(Run::fresh(input)).and_then(Acted::executed)?.0)
+    Ok(s.act(input)?)
 }
 
 fn definition(s: &Session<Parts>) -> Result<EntityRef<Definition>, Error> {

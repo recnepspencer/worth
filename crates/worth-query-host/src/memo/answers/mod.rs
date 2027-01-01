@@ -27,7 +27,7 @@ mod native;
 mod neighbors;
 pub use native::{
     Answer, ChildrenOf, CursorAt, CursorEntity, Disclose, Explained, OrderedChildren, Read,
-    ReadStop, Refused,
+    ReadRefusal, ReadStop,
 };
 mod persisted;
 pub(crate) use persisted::capture_gesture;

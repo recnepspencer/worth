@@ -4,7 +4,6 @@
 
 use worth_jobs::{Error, WebhookDelivery};
 use worth_query_decl::{BoundedString, InlineBytes, WorthBinaryValue};
-use worth_query_host::Run;
 
 use super::webhook_world::{paid, signed, RecordPayment, Test, World, SECRET};
 
@@ -52,9 +51,13 @@ fn forged_webhook_delivery_mismatched_correlation_or_provider_is_refused() -> Te
         intake_branch: None,
         intake_grant: None,
     })?;
-    let res = billing.act(Run::fresh(RecordPayment {
-        delivery: forged_correlation,
-    }));
+    let res = billing.execute_checked(
+        &billing.plan(RecordPayment {
+            delivery: forged_correlation,
+        })?,
+        None,
+        |_| Ok::<(), worth_jobs::Error>(()),
+    );
     assert!(
         matches!(res, Err(Error::Corrupt)),
         "forged correlation must be refused with Error::Corrupt"
@@ -72,9 +75,13 @@ fn forged_webhook_delivery_mismatched_correlation_or_provider_is_refused() -> Te
         intake_branch: None,
         intake_grant: None,
     })?;
-    let res = billing.act(Run::fresh(RecordPayment {
-        delivery: wrong_provider,
-    }));
+    let res = billing.execute_checked(
+        &billing.plan(RecordPayment {
+            delivery: wrong_provider,
+        })?,
+        None,
+        |_| Ok::<(), worth_jobs::Error>(()),
+    );
     assert!(
         matches!(res, Err(Error::Corrupt)),
         "mismatched provider must be refused with Error::Corrupt"

@@ -6,7 +6,7 @@ use worth_query_decl::{
     lowering::RecordAccess, worth_program, BoundedString, BranchAuthorization, RebacPolicy,
     WorthRecord,
 };
-use worth_query_host::{Acted, Draft, Error, Home, Run, Session};
+use worth_query_host::{Draft, Error, Home, Session};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsSessionExt;
 
@@ -40,7 +40,7 @@ pub fn hand_over(
     d.put_record(Tariff { code, cents })
 }
 
-#[worth_query_host::action(name = "depot.inspect_custody", writes(Custody, Tariff))]
+#[worth_query_host::action(ephemeral, name = "depot.inspect_custody", writes(Custody, Tariff))]
 pub fn inspect_custody(
     d: &mut Draft<'_, Depot, InspectCustody>,
     code: BoundedString<8>,
@@ -49,7 +49,7 @@ pub fn inspect_custody(
 }
 
 /// Reads who holds a parcel and changes nothing of it.
-#[worth_query_host::action(name = "depot.price", writes(Custody, Tariff))]
+#[worth_query_host::action(ephemeral, name = "depot.price", writes(Custody, Tariff))]
 pub fn price(
     d: &mut Draft<'_, Depot, Price>,
     code: BoundedString<8>,
@@ -82,12 +82,11 @@ fn depot() -> (Home<Depot>, Session<Depot>) {
             .unwrap();
     let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
     session
-        .act(Run::fresh(HandOver {
+        .act(HandOver {
             code: text("a"),
             holder: 7,
             cents: 90,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     (home, session)
 }
@@ -114,17 +113,13 @@ fn a_session_reads_a_branch_read_record_and_never_an_owned_one() {
 fn only_custody_writers_can_read_an_owned_record() {
     let (_home, session) = depot();
     let key = text("a");
-    let (held, _) = session
-        .act(Run::fresh(Price {
+    let held = session
+        .act_ephemeral(Price {
             code: key.clone(),
             tariff_code: text("b"),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(held.map(|c| c.holder), Some(7));
-    let (held, _) = session
-        .act(Run::fresh(InspectCustody { code: key }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let held = session.act_ephemeral(InspectCustody { code: key }).unwrap();
     assert_eq!(held.map(|c| c.holder), Some(7));
 }

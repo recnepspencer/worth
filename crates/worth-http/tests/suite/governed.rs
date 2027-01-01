@@ -7,10 +7,10 @@ use std::{num::NonZeroU8, sync::Arc};
 use worth_http::{HttpLimits, WorthHttpServer};
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy, Rights,
-    ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthApprovalCase, WorthEntity, 
+    ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthApprovalCase, WorthEntity,
 };
 use worth_query_host::{
-    grant_named, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, Run, MAIN,
+    grant_named, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, MAIN,
 };
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 
@@ -45,7 +45,7 @@ pub struct Release {
     quantity: u32,
 }
 impl InstalledAction<Warehouse> for Release {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
     fn apply(d: &mut Draft<'_, Warehouse, Self>, input: Self, _: &()) -> Result<(), Error> {
         d.set(input.item, Item::QUANTITY, input.quantity)
@@ -73,9 +73,26 @@ pub enum Excess {
 #[derive(worth_query_decl::WorthProducer)]
 #[worth(name="stock.check",subject=Item,output=u32,refusal=Excess,reads(Item::QUANTITY))]
 pub struct Check;
-#[derive(serde::Serialize, worth_query_decl::WorthOutput)]
+#[derive(
+    serde::Serialize,
+    Clone,
+    Eq,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    worth_query_decl::WorthKey,
+    worth_query_decl::WorthOutput,
+)]
+#[worth(name="stock.count_key",version=1,life=owner)]
 pub struct Receipt {
-    note: Option<String>,
+    #[serde(serialize_with = "note_text")]
+    note: Option<worth_query_decl::BoundedString<16>>,
+}
+fn note_text<S: serde::Serializer>(
+    value: &Option<worth_query_decl::BoundedString<16>>,
+    s: S,
+) -> Result<S::Ok, S::Error> {
+    serde::Serialize::serialize(&value.as_ref().map(|v| v.as_str()), s)
 }
 #[worth_query_host::action(name="stock.recount",subject=item,writes(Item::QUANTITY))]
 pub fn recount(
@@ -85,7 +102,9 @@ pub fn recount(
 ) -> Result<Receipt, Error> {
     d.set(item, Item::QUANTITY, quantity)?;
     Ok(Receipt {
-        note: (quantity > 0).then(|| "counted".into()),
+        note: (quantity > 0)
+            .then(|| worth_query_decl::BoundedString::new("counted"))
+            .transpose()?,
     })
 }
 
@@ -169,7 +188,7 @@ fn reviewed_retry_replays_the_receipt_after_the_commit_moves_the_head() -> Test 
     let session = home.session(author)?;
     let committed = session.review_position()?;
     assert_ne!(tag, review(&home)?);
-    assert!(exchange(&home, &request, 200)?.contains(r#""outcome":"Replayed""#));
+    assert!(exchange(&home, &request, 200)?.contains(r#""outcome":"Executed""#));
     assert_eq!(session.review_position()?, committed);
     exchange(&home, &adjustment(item, &tag, key, 20), 409)?;
     exchange(&home, &adjustment(item, &review(&home)?, key, 10), 409)?;
@@ -179,22 +198,22 @@ fn reviewed_retry_replays_the_receipt_after_the_commit_moves_the_head() -> Test 
 
 #[test]
 fn first_execution_requires_a_query_and_fences_the_sampled_position_even_without_a_key() -> Test {
-    use worth_query_host::{QueryCondition, RunKey};
+    use worth_query_host::{IdempotencyKey, QueryCondition};
     let (home, item, author) = warehouse()?;
     let session = home.session(author)?;
     let position = session.review_position()?;
-    let adjust = || Run::reviewed_query(&position, Adjust { item, quantity: 30 });
-    assert!(session.act(adjust()).is_err());
-    session.act(Run::fresh(Create {}))?.executed()?;
+    let adjust = session.plan_reviewed_query(&position, Adjust { item, quantity: 30 })?;
+    assert!(session.execute(&adjust, None).is_err());
+    session.act(Create {})?;
     for keyed in [false, true] {
         let guard = QueryCondition::new(|| Ok(Items { version: 3 }), None, None, |_| Ok(true));
-        let run = adjust().require_query(guard);
+        let run = adjust.clone().require_query(guard);
         let run = if keyed {
-            run.with_request_key(RunKey::unbounded([23; 32]))
+            run.keyed(IdempotencyKey::unbounded([23; 32]))
         } else {
             run
         };
-        assert!(matches!(session.act(run), Err(e) if e.is_lost_race()));
+        assert!(matches!(session.execute(&run,None), Err(e) if e.is_lost_race()));
     }
     assert_eq!(session.pin()?.view(item)?.quantity, 0);
     Ok(())
@@ -236,7 +255,7 @@ fn optional_result_is_a_required_nullable_field_on_the_wire() -> Test {
     assert!(pin.contains(r#""output":{"note":"Text?"}"#), "{pin}");
     assert!(contract.check_pin(&pin.replace("Text?", "Text")).is_err());
     let api: Value = serde_json::from_str(&Dispatch::openapi()?)?;
-    let output = api.pointer("/paths/~1v1~1items~1{item}~1recount/post/responses/200/content/application~1json/schema/oneOf/0/properties/result").ok_or("result")?;
+    let output = api.pointer("/paths/~1v1~1items~1{item}~1recount/post/responses/200/content/application~1json/schema/properties/result").ok_or("result")?;
     assert_eq!(
         output.pointer("/properties/note/type"),
         Some(&json!(["string", "null"]))
@@ -291,7 +310,7 @@ fn warehouse() -> Test<(Home<Warehouse>, EntityRef<Item>, worth_query_decl::Enti
         })?;
     }
     let session = home.session(author)?;
-    let item = session.act(Run::fresh(Create {}))?.executed()?.0;
+    let item = session.act(Create {})?;
     Ok((home, item, author))
 }
 

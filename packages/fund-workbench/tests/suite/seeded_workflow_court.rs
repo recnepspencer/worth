@@ -13,7 +13,7 @@ use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
 use worth_jobs::ReadPin;
 use worth_query_decl::{Label, Timestamp};
 use worth_query_host::Whole;
-use worth_query_host::{LandingOutcome, ReviewTarget, Run, Standing};
+use worth_query_host::{LandingOutcome, ReviewTarget, Standing};
 use worth_query_open::MemoBudget;
 use worth_query_ops::{CheckVerdict, OpsReadinessExt};
 
@@ -251,12 +251,11 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                 Swap => {
                     ledger.pay = -i64::try_from(seed.draw() % 2000)?;
                     ledger.receive = i64::try_from(seed.draw() % 2000)?;
-                    s.act(Run::fresh(
+                    s.act(
                         FxSwap::edit(legs)
                             .pay_cents(ledger.pay)
                             .receive_cents(ledger.receive),
-                    ))?
-                    .executed()?;
+                    )?;
                 }
                 Edit => {
                     stage_trade(&s, current()?, -12_000)?.adopt(None)?;
@@ -295,8 +294,7 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                         Timestamp::from_unix_micros(h.clock()?.unix_micros() + 8_000_000);
                     s.batch(worth_query_host::batch![
                         DealerQuote::edit(q).expires_at(deadline)
-                    ])?
-                    .executed()?;
+                    ])?;
                 }
                 Dispatch => {
                     let (row, _, frame) = custody.as_mut().ok_or("no service")?.dispatch(
@@ -361,13 +359,13 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                     )?;
                     let signoff = reviewed(&h.session(officer)?, id, ledger.net(), month)?;
                     period = Some(id);
-                    plan = Some(s.review_action(CloseAccountingPeriod {
+                    plan = Some(s.plan(CloseAccountingPeriod {
                         period: id,
                         signoff,
                     })?);
                 }
                 VoteA | VoteB => {
-                    let proposal = plan.as_ref().ok_or("no case")?.proposal();
+                    let proposal = plan.as_ref().ok_or("no case")?.proposal()?;
                     let a = matches!(action, VoteA);
                     h.session(if a { first } else { second })?
                         .branches()
@@ -381,15 +379,15 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                 }
                 Freeze => {
                     state = PeriodState::Closed;
-                    close_period(&s, plan.as_ref().ok_or("no approvals")?)?.executed()?;
+                    close_period(&s, plan.as_ref().ok_or("no approvals")?)?;
                 }
                 FrozenEdit => {
                     let id = period.ok_or("missing period")?;
                     assert!(matches!(
-                        s.act(Run::fresh(RenamePeriod {
+                        s.act(RenamePeriod {
                             period: id,
                             name: Label::new("new")?,
-                        })),
+                        }),
                         Err(ref err) if err.code() == "REL_FROZEN"
                     ));
                 }

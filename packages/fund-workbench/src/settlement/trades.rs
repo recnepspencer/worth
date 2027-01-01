@@ -5,7 +5,7 @@ pub fn rebook_in(
     d: &mut Draft<'_, FundProgram, Rebook>,
     trade: EntityRef<Trade>,
     destination: EntityRef<DeskAccount>,
-) -> Result<Vec<EntityRef<Trade>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Trade>, 2>, Error> {
     let mut moved = d
         .get_row(trade)?
         .ok_or_else(|| Error::not_found_entity(trade.id()))?;
@@ -69,7 +69,7 @@ pub fn rebook_in(
 
         booked.push(next);
     }
-    Ok(booked)
+    Ok(worth_query_decl::BoundedVec::new(booked)?)
 }
 
 /// The declared acyclic relation checks the candidate graph on commit.
@@ -77,8 +77,8 @@ pub fn precede(
     s: &Session<FundProgram>,
     first: EntityRef<Trade>,
     next: EntityRef<Trade>,
-) -> Result<Acted<()>, Error> {
-    s.act(Run::fresh(Precedes::link(first, next)))
+) -> Result<(), Error> {
+    s.act(Precedes::link(first, next)).map_err(Into::into)
 }
 
 pub struct CancelledTrade(CommitId);
@@ -87,9 +87,11 @@ pub fn cancel_trade(
     s: &Session<FundProgram>,
     trade: EntityRef<Trade>,
 ) -> Result<CancelledTrade, Error> {
-    let (_, receipt) = s.act(Run::fresh(Trade::delete(trade)))?.executed()?;
+    let (_, receipt) = s
+        .observe_publication(|s| s.act(Trade::delete(trade)))
+        .map_err(Error::from)?;
     receipt
-        .commit()
+        .and_then(|r| r.commit())
         .map(CancelledTrade)
         .ok_or_else(|| Error::not_found_entity(trade.id()))
 }
@@ -106,6 +108,6 @@ pub fn rebook(
     s: &Session<FundProgram>,
     trade: EntityRef<Trade>,
     destination: EntityRef<DeskAccount>,
-) -> Result<Acted<Vec<EntityRef<Trade>>>, Error> {
-    s.act(Run::fresh(Rebook { trade, destination }))
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Trade>, 2>, Error> {
+    s.act(Rebook { trade, destination }).map_err(Into::into)
 }

@@ -1,9 +1,8 @@
 //! Interleave changes inside the action, after its transaction opened.
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use worth_query_host::{Error, GrantTarget, Run};
-use worth_query_ops::ReportStatus;
-use worth_query_ops::{OpsCommittedExt, OpsSessionExt};
+use worth_query_host::{Error, GrantTarget};
+use worth_query_ops::{OpsSessionExt, ReportStatus};
 
 use super::{health, Assign, AssignOp, Label, World, KEYED};
 use crate::suite::fixture::{text, SCOPE};
@@ -25,13 +24,13 @@ fn a_draft_cannot_disclose_reports_arriving_after_read_revocation() {
             Ok(())
         }));
     }
-    let result = w.planner.act(Run::fresh(Assign {
+    let result = w.planner.act(Assign {
         op: AssignOp::RequireHealth {
             subject_bytes: w.row.id().to_le_bytes(),
             run_hook_before: true,
             run_hook_after: false,
         },
-    }));
+    });
     *w.hooks.on_after_require.lock().unwrap() = None;
     assert!(
         !w.hooks.saw_disclosed.load(Ordering::SeqCst),
@@ -40,7 +39,7 @@ fn a_draft_cannot_disclose_reports_arriving_after_read_revocation() {
     // Absent under the authority that stands now, or withheld whole on the
     // authority the attempt was decided under: never the decision.
     assert!(
-        matches!(result, Ok(worth_query_host::Acted::Withheld))
+        matches!(result, Err(ref e) if e.code()=="HOST_RELEASE_UNAVAILABLE")
             || matches!(result, Err(ref e) if e.not_found().is_some()),
         "{result:?}"
     );
@@ -57,13 +56,13 @@ fn even_an_action_without_writes_must_not_return_an_expired_decision() {
             Ok(())
         }));
     }
-    let result = w.planner.act(Run::fresh(Assign {
+    let result = w.planner.act(Assign {
         op: AssignOp::RequireHealth {
             subject_bytes: w.row.id().to_le_bytes(),
             run_hook_before: false,
             run_hook_after: true,
         },
-    }));
+    });
     *w.hooks.on_after_require.lock().unwrap() = None;
     assert!(
         matches!(result, Err(ref e) if e.code() == "HOST_OBSERVATION_UNAVAILABLE"),
@@ -123,8 +122,6 @@ fn missing_expired_and_superseded_inputs_cannot_publish_a_decision() {
                 Ok(())
             })),
         )
-        .unwrap()
-        .executed()
         .unwrap();
     assert_eq!(committed.lsn(), w.placed + 1);
 }
@@ -141,9 +138,9 @@ fn all_dependencies_must_hold_even_when_read_more_than_once() {
             Ok(())
         }));
     }
-    let answer = w.planner.act(Run::fresh(Assign {
+    let answer = w.planner.act(Assign {
         op: AssignOp::CheckLabelAndHealth { row: w.row },
-    }));
+    });
     *w.hooks.on_after_require.lock().unwrap() = None;
     assert!(matches!(answer, Err(ref e) if e.code() == "HOST_OBSERVATION_UNAVAILABLE"));
     assert_eq!(w.planner.pin().unwrap().row(w.row).unwrap().allocated, 0);
@@ -156,14 +153,22 @@ fn a_zero_write_preview_refuses_an_expired_or_superseded_observation_as_its_comm
         let run_hook_after = after.is_some();
         *w.hooks.on_after_require.lock().unwrap() = after;
         let res = w.planner.preview(
-            worth_query_host::Run::fresh(Assign {
+            Assign {
                 op: AssignOp::RequireHealth {
                     subject_bytes: w.row.id().to_le_bytes(),
                     run_hook_before: false,
                     run_hook_after,
                 },
-            }),
-            |out, _| Ok(out.health.unwrap().free_millis),
+            },
+            |_, _| {
+                Ok(w.hooks
+                    .observed
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .unwrap()
+                    .free_millis)
+            },
         );
         *w.hooks.on_after_require.lock().unwrap() = None;
         res
@@ -173,14 +178,15 @@ fn a_zero_write_preview_refuses_an_expired_or_superseded_observation_as_its_comm
         *w.hooks.on_after_require.lock().unwrap() = after;
         let res = w
             .planner
-            .act(Run::fresh(Assign {
+            .act(Assign {
                 op: AssignOp::RequireHealth {
                     subject_bytes: w.row.id().to_le_bytes(),
                     run_hook_before: false,
                     run_hook_after,
                 },
-            }))
-            .map(drop);
+            })
+            .map(drop)
+            .map_err(Error::from);
         *w.hooks.on_after_require.lock().unwrap() = None;
         res
     };

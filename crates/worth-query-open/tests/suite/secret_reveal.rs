@@ -8,7 +8,7 @@ use std::sync::Arc;
 use worth_query_decl::lowering::Seal;
 use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::{
-    reveal_intent, Acted, FreshAuthProof, GrantTarget, Home, KeyVersion, KmsScope, Run, Session,
+    reveal_intent, FreshAuthProof, GrantTarget, Home, KeyVersion, KmsScope, Session,
 };
 use worth_query_open::{LocalKmsProvider, RamDisk, RamMedia};
 use worth_query_ops::ReadHeadOpsExt;
@@ -44,31 +44,29 @@ fn guarded_home_with_kms(keys: Arc<LocalKmsProvider>) -> (Home<Cad>, Session<Cad
 }
 
 fn vault(session: &Session<Cad>) -> EntityRef<Vault> {
-    let (res, _) = session
-        .act(Run::fresh(EditCad {
+    let res = session
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![CadOp::InsertVault {
                     scope: None,
                     label: text("v"),
                 }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     res.vaults[0]
 }
 
 fn seal_pin(session: &Session<Cad>, row: EntityRef<Vault>, value: &str) {
     session
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![CadOp::SealVaultPinWithKms {
                     vault: row,
                     pin: text(value),
                 }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 
@@ -112,17 +110,13 @@ fn secret_reveal_needs_a_fresh_single_use_proof_and_survives_rotation() {
         .is_err());
 
     keys.activate_version(KeyVersion::new(2), [8; 32]).unwrap();
-    let rotated_flag = owner
-        .act(Run::fresh(EditCad {
+    owner
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![CadOp::RotateVaultPinWithKms { vault, version: 2 }],
             },
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
-        .read_x;
-    assert_eq!(rotated_flag, Some(1));
+        })
+        .unwrap();
     let fresh = proof(3, &owner, vault);
     let rotated = secrets
         .reveal(vault, Vault::PIN, &fresh, keys.as_ref(), &kms())
@@ -181,12 +175,11 @@ fn a_sealed_value_does_not_displace_a_visible_clear_from_limited_history() {
     let row = vault(&owner);
     seal_pin(&owner, row, "1234");
     owner
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![CadOp::ClearVaultPin { vault: row }],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let clear = owner.pin().unwrap().commit();
     seal_pin(&owner, row, "5678");

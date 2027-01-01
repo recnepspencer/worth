@@ -98,11 +98,10 @@ fn adoption_checks_the_absorbed_slot_against_the_parent_plan() {
     let gesture = w.s.begin_gesture().unwrap();
     for mode in [RELEASE, REOPEN] {
         gesture
-            .act(Run::fresh(Ship::one(ShipOp::SetOrderMode {
+            .act(Ship::one(ShipOp::SetOrderMode {
                 order: w.order,
                 mode,
-            })))
-            .and_then(Acted::executed)
+            }))
             .unwrap();
     }
     assert_eq!(histories(&gesture.pin().unwrap()).unwrap().len(), 2);

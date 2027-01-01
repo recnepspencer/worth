@@ -1,4 +1,4 @@
-//! `Session::review_action` rejects an `EntityRef` of the wrong subject entity
+//! `Session::plan` rejects an `EntityRef` of the wrong subject entity
 //! at compile time.
 
 use std::num::NonZeroU8;
@@ -42,6 +42,15 @@ pub struct Close {
     pub book: EntityRef<Book>,
 }
 
+impl worth_query_host::InstalledAction<Ap> for Close {
+    type Made = ();
+    type Refusal = worth_query_host::Error;
+
+    fn apply(
+        _: &mut worth_query_host::Draft<'_, Ap, Self>, _: Self, _: &<Ap as worth_query_decl::lowering::ProgramScope>::Resources,
+    ) -> Result<(), Self::Refusal> { Ok(()) }
+}
+
 worth_program! {
     pub struct Ap;
     name: "ap",
@@ -50,7 +59,7 @@ worth_program! {
 }
 
 fn wrong_plan_subject(session: &Session<Ap>, other: EntityRef<Other>) {
-    let _ = session.review_action(Close { book: other });
+    let _ = session.plan(Close { book: other });
 }
 
 fn main() {}

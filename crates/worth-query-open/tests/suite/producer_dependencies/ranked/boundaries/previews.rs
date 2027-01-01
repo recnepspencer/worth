@@ -2,7 +2,7 @@
 use super::super::{config, principal, Account, Entry, LedgerOp, Link, Write};
 use crate::suite::fixture::{grant, OWNER};
 use worth_query_decl::{worth_program, Ability, BranchAuthorization, RebacPolicy, WorthProducer};
-use worth_query_host::{Acted, ConflictReview, EdgeChange, GrantTarget, RowChange, Run, MAIN};
+use worth_query_host::{ConflictReview, EdgeChange, GrantTarget, RowChange, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
@@ -36,8 +36,8 @@ fn preview(
             .0;
     let who = principal(&home, "writer", OWNER);
     let writer = home.session(who).unwrap();
-    let (out, _) = writer
-        .act(Run::fresh(Write {
+    let out = writer
+        .act(Write {
             ops: worth_query_decl::BoundedVec::new(vec![
                 LedgerOp::InsertAccount { number: 1 },
                 LedgerOp::InsertEntryOnLastAccount {
@@ -52,27 +52,24 @@ fn preview(
                 },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let (left, right) = (out.entries[0], out.entries[1]);
     let branches = writer.branches();
     let source = branches.create("proposed").unwrap();
     branches.switch(source).unwrap();
     writer
-        .act(Run::fresh(Write::one(LedgerOp::SetAmount {
+        .act(Write::one(LedgerOp::SetAmount {
             entry: left,
             amount: 3,
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     branches.switch(MAIN).unwrap();
     writer
-        .act(Run::fresh(Write::one(LedgerOp::SetAmount {
+        .act(Write::one(LedgerOp::SetAmount {
             entry: right,
             amount: if tie { 3 } else { 4 },
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     let rights = [Ability::Read, Ability::Merge];
     let reader = if can_read_owner {

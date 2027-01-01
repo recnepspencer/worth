@@ -1,7 +1,7 @@
 use super::bank::*;
 use std::{sync::mpsc, time::Duration};
 use worth_http::*;
-use worth_query_host::{GrantTarget, Pace, Run, TickSpan};
+use worth_query_host::{GrantTarget, Pace, TickSpan};
 use worth_query_ops::{OpsSessionExt, ReadHeadOpsExt};
 
 #[test]
@@ -34,13 +34,11 @@ fn a_stalled_delta_remains_authorized_during_hidden_relation_publication() -> Te
     })?;
     std::thread::scope(|scope| -> Test {
         let commit = scope.spawn(|| {
-            teller
-                .act(Run::fresh(RelateBackedBy {
-                    a,
-                    b,
-                    balance_a: Some(21),
-                }))
-                .and_then(|a| a.executed())
+            teller.act(RelateBackedBy {
+                a,
+                b,
+                balance_a: Some(21),
+            })
         });
         ready.recv_timeout(bound)?;
         let after = viewer.pin()?.disclosure_fingerprint()?;
@@ -67,13 +65,11 @@ fn paced(hidden: bool, pace: Pace) -> Test<Vec<Vec<u8>>> {
     let mut r = w.server.reactor()?;
     let (id, first) = sse(&mut r)?;
     if hidden {
-        teller
-            .act(Run::fresh(RelateBackedBy {
-                a,
-                b,
-                balance_a: None,
-            }))?
-            .executed()?;
+        teller.act(RelateBackedBy {
+            a,
+            b,
+            balance_a: None,
+        })?;
     }
     let quiet = step(&mut r, id, &[])?;
     w.balance(123)?;

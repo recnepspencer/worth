@@ -76,7 +76,7 @@ impl Core {
         &self,
         decl: ActionDecl,
         subject: EntityId,
-        payload: &[u8],
+        input: worth_authz::IntentDigest,
     ) -> Result<ActionPlan, Error> {
         if let Some((entity, expected)) = decl.approval_subject()
             && subject.table() != expected
@@ -96,7 +96,7 @@ impl Core {
             decl.name(),
             decl.version(),
             subject,
-            payload,
+            *input.as_bytes(),
             (self.lowered).approval(&rule, self.program.parts().entities)?,
         )
         .requiring_fresh_auth(decl.fresh_auth_policy().is_some()))
@@ -134,7 +134,14 @@ impl Core {
         let action = self.bind_action(
             *decl,
             prior.action().entity(),
-            encode_column(&slots.to_vec())?.as_bytes(),
+            crate::plan_intent(
+                self.program.name(),
+                *decl,
+                prior.action().entity(),
+                encode_column(&slots.to_vec())?.as_bytes(),
+                None,
+                None,
+            ),
         )?;
         produce(self, view, action, slots, seal)
     }

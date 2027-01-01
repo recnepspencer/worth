@@ -13,7 +13,7 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
     WorthEntity, WorthScalar,
 };
-use worth_query_host::{Acted, Draft, Error, Home, QueryPage, Run, Session};
+use worth_query_host::{Draft, Error, Home, QueryPage, Session};
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::QueryPlan;
 
@@ -200,15 +200,9 @@ fn lexicon() -> (Home<Lexicon>, Session<Lexicon>, Session<Lexicon>) {
             .unwrap();
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
-    editor
-        .act(Run::fresh(SeedTexts {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(SeedTexts {}).unwrap();
     for &rank in RANKS {
-        editor
-            .act(Run::fresh(InsertRankWord { rank }))
-            .and_then(Acted::executed)
-            .unwrap();
+        editor.act(InsertRankWord { rank }).unwrap();
     }
     (home, editor, viewer)
 }
@@ -395,12 +389,11 @@ fn a_prefix_answer_follows_edits_across_its_boundary() {
     let moved = *before.iter().next().unwrap();
     let id = worth_query_decl::EntityRef::<Word>::new(moved).unwrap();
     editor
-        .act(Run::fresh(RenameWord {
+        .act(RenameWord {
             id,
             keyed: token("b"),
             plain: text("b"),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let pin = editor.pin().unwrap();
     for prefix in ["a", "ab", "b"] {
@@ -444,7 +437,7 @@ fn repr_u8_fieldless_enum_index_orders_exact_pred_and_succ_by_tag() {
     #[worth(name = "lex.ticket_by_priority", on = Ticket, ordered(priority))]
     struct TicketByPriority;
 
-    #[worth_query_host::action(name = "lex.write_ticket", writes(Ticket))]
+    #[worth_query_host::action(ephemeral, name = "lex.write_ticket", writes(Ticket))]
     fn write_tickets(
         w: &mut Draft<'_, TicketProgram, WriteTickets>,
     ) -> Result<(EntityId, EntityId, EntityId), Error> {
@@ -474,11 +467,7 @@ fn repr_u8_fieldless_enum_index_orders_exact_pred_and_succ_by_tag() {
     .open()
     .unwrap();
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let (low_id, mid_id, high_id) = editor
-        .act(Run::fresh(WriteTickets {}))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+    let (low_id, mid_id, high_id) = editor.act_ephemeral(WriteTickets {}).unwrap();
 
     let pin = editor.pin().unwrap();
     let ids = |probe| -> Vec<EntityId> {

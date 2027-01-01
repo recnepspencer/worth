@@ -99,7 +99,11 @@ pub struct LabelEditOut {
     pub first_order: Option<EntityId>,
 }
 
-#[worth_query_host::action(name = "labels.edit", writes(Account, Order, Policy, Uses, Request))]
+#[worth_query_host::action(
+    ephemeral,
+    name = "labels.edit",
+    writes(Account, Order, Policy, Uses, Request)
+)]
 pub fn edit(
     d: &mut worth_query_host::Draft<'_, Shop, Edit>,
     op: LabelEditOp,
@@ -376,20 +380,16 @@ fn ranked_keys_can_move_in_either_direction_in_one_commit() {
     let home = shop();
     let who = principal(&home, "editor", OWNER);
     let s = home.session(who).unwrap();
-    let ((early, late), _) = s
-        .act(Run::fresh(
-            ActRankedKeysCanMoveInEitherDirectionInOneCommit {},
-        ))
-        .and_then(Acted::executed)
+    let (early, late) = s
+        .act(ActRankedKeysCanMoveInEitherDirectionInOneCommit {})
         .unwrap();
     let opening = s.pin().unwrap();
     let tag = opening.query(Tags).unwrap().rows()[0].id().unwrap();
     let original = opening.row(tag).unwrap().label;
     for (from, to, position) in [(late, early, 1), (early, late, 2)] {
-        s.act(Run::fresh(Edit {
+        s.act_ephemeral(Edit {
             op: LabelEditOp::SwapOrderNumbers { to, from },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
         let pin = s.pin().unwrap();
         let labels = pin.query(Labels).unwrap();
@@ -417,27 +417,25 @@ fn combine(home: &Home<Shop>, hidden: bool, reverse: bool) -> (Error, EntityId) 
     let seeded = home
         .session(admin)
         .unwrap()
-        .act(Run::fresh(Edit {
+        .act_ephemeral(Edit {
             op: LabelEditOp::SeedCombineOrders {
                 scope_raw: if hidden { other } else { SCOPE }.get(),
                 reverse,
             },
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let (policy, first) = (seeded.policy.unwrap(), seeded.first_order.unwrap());
     let s = home.session(who).unwrap();
     let head = s.pin().unwrap().commit();
     let err = s
-        .act(Run::fresh(SetPolicyCombine {
+        .act(SetPolicyCombine {
             row: policy,
             value: true,
-        }))
+        })
         .err()
         .unwrap();
     assert_eq!(s.pin().unwrap().commit(), head);
-    (err, first)
+    (err.into(), first)
 }
 
 #[test]
@@ -477,21 +475,18 @@ fn ranked_keys_refuse_a_claim_against_an_unchanged_holder() {
     let home = shop();
     let who = principal(&home, "editor", OWNER);
     let s = home.session(who).unwrap();
-    let (early, _) = s
-        .act(Run::fresh(
-            ActRankedKeysRefuseAClaimAgainstAnUnchangedHolder {},
-        ))
-        .and_then(Acted::executed)
+    let early = s
+        .act(ActRankedKeysRefuseAClaimAgainstAnUnchangedHolder {})
         .unwrap();
     let err = s
-        .act(Run::fresh(SetOrderNumber {
+        .act(SetOrderNumber {
             row: early,
             value: 7,
-        }))
+        })
         .err()
         .unwrap();
     assert!(
-        matches!(worth_query_runtime::error_inner(&err), worth_query_runtime::ErrorInner::Relational(inner) if matches!(inner.as_ref(), worth_relational::Error::ContestedKey{row:"labels.label",subject} if *subject==early.id())),
+        matches!(worth_query_runtime::error_inner(&worth_query_host::Error::from(err.clone())), worth_query_runtime::ErrorInner::Relational(inner) if matches!(inner.as_ref(), worth_relational::Error::ContestedKey{row:"labels.label",subject} if *subject==early.id())),
         "{err:?}"
     );
 }
@@ -502,40 +497,33 @@ fn a_drafted_name_alone_wakes_a_ranked_holder_under_a_clean_tag() {
     let home = watching(watch.clone());
     let who = principal(&home, "editor", OWNER);
     let s = home.session(who).unwrap();
-    let (account, _) = s
-        .act(Run::fresh(InsertAccount {
+    let account = s
+        .act(InsertAccount {
             scope: None,
             number: 1,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let branches = s.branches();
     let draft = branches.create("retirement").unwrap();
     branches.switch(draft).unwrap();
-    let (order, _) = s
-        .act(Run::fresh(InsertOrder {
+    let order = s
+        .act(InsertOrder {
             scope: None,
             account,
             position: 1,
             number: 99,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let pin = s.pin().unwrap();
     let label = pin.query(Labels).unwrap().rows()[0].id().unwrap();
     watch
         .set(pin.name_of(label.id()).unwrap().unwrap())
         .unwrap();
-    s.act(Run::fresh(
-        ActADraftedNameAloneWakesARankedHolderUnderACleanTag { order },
-    ))
-    .unwrap();
+    s.act(ActADraftedNameAloneWakesARankedHolderUnderACleanTag { order })
+        .unwrap();
     branches.switch(MAIN).unwrap();
-    let (_request, _) = s
-        .act(Run::fresh(
-            ActADraftedNameAloneWakesARankedHolderUnderACleanTag2 { account },
-        ))
-        .and_then(Acted::executed)
+    let _request = s
+        .act(ActADraftedNameAloneWakesARankedHolderUnderACleanTag2 { account })
         .unwrap();
     let head = s.pin().unwrap().commit();
     for result in [
@@ -557,31 +545,23 @@ fn a_kept_holder_cannot_satisfy_a_request_for_its_old_key() {
     let home = shop();
     let who = principal(&home, "editor", OWNER);
     let s = home.session(who).unwrap();
-    let ((order, request), _) = s
-        .act(Run::fresh(
-            ActAKeptHolderCannotSatisfyARequestForItsOldKey {},
-        ))
-        .and_then(Acted::executed)
+    let (order, request) = s
+        .act(ActAKeptHolderCannotSatisfyARequestForItsOldKey {})
         .unwrap();
     let before = s.pin().unwrap();
     let holder = before.query(Labels).unwrap().rows()[0].id().unwrap();
     let name = before.name_of(holder.id()).unwrap().unwrap();
-    let broken = s
-        .act(Run::fresh(SetOrderNumber {
-            row: order,
-            value: 100,
-        }))
-        .and_then(Acted::executed);
+    let broken = s.act(SetOrderNumber {
+        row: order,
+        value: 100,
+    });
     assert!(
         matches!(&broken, Err(__e) if __e.code() == "REL_BROKEN_REFERENCE"),
         "{broken:?}"
     );
     assert_eq!(s.pin().unwrap().commit(), before.commit());
-    s.act(Run::fresh(
-        ActAKeptHolderCannotSatisfyARequestForItsOldKey2 { request, order },
-    ))
-    .and_then(Acted::executed)
-    .unwrap();
+    s.act(ActAKeptHolderCannotSatisfyARequestForItsOldKey2 { request, order })
+        .unwrap();
     let pin = s.pin().unwrap();
     let tag = pin.query(Tags).unwrap().rows()[0].id().unwrap();
     assert_eq!(pin.row(tag).unwrap().label, holder);

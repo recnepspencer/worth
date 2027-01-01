@@ -76,8 +76,6 @@ impl World {
                 .batch(worth_query_host::batch![bank_program::Customer::insert(
                     bank_program::NewCustomer { number: 1 }
                 )])?
-                .executed()?
-                .0
                 .into_iter()
                 .next()
                 .ok_or("missing customer")?,
@@ -93,8 +91,6 @@ impl World {
                         tax: 42,
                     }
                 )])?
-                .executed()?
-                .0
                 .into_iter()
                 .next()
                 .ok_or("missing account")?,
@@ -119,8 +115,7 @@ impl World {
             .batch(worth_query_host::batch![bank_program::Account::edit(
                 self.account
             )
-            .balance(balance)])?
-            .executed()?;
+            .balance(balance)])?;
         Ok(())
     }
 

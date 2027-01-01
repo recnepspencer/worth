@@ -21,8 +21,8 @@ use worth_query_decl::{
     WorthAction, WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::{
-    Acted, BranchId, Error, Grant, GrantTarget, Home, Occurrence, Run, ScheduledAction, Session,
-    Tick, TickSpan, MAIN,
+    BranchId, Error, Grant, GrantTarget, Home, Occurrence, ScheduledAction, Session, Tick,
+    TickSpan, MAIN,
 };
 use worth_query_open::{HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{EffectIntent, EffectPayload, MissedTicks, Temporal};
@@ -195,10 +195,20 @@ pub enum OpsNotifyOp {
     Panic = 14,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.ops_out",version=1,life=owner)]
 pub struct OpsOut {
-    pub tickets: Vec<EntityRef<Ticket>>,
-    pub schedules: Vec<EntityId>,
+    pub tickets: worth_query_decl::BoundedVec<EntityRef<Ticket>, 4096>,
+    pub schedules: worth_query_decl::BoundedVec<ScheduleKey, 4096>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="ops.schedule_key",version=1,life=owner)]
+pub struct ScheduleKey([u8; 16]);
+impl ScheduleKey {
+    pub fn id(self) -> EntityId {
+        EntityId::from_le_bytes(self.0)
+    }
 }
 
 pub type ScriptedScheduleFn =
@@ -304,7 +314,7 @@ where
         match op {
             OpsEditOp::Noop => {}
             OpsEditOp::InsertTicket { title, sent } => {
-                out.tickets.push(d.insert(Ticket { title, sent })?);
+                out.tickets.try_push(d.insert(Ticket { title, sent })?)?;
             }
             OpsEditOp::SetTicketSent { ticket, sent } => {
                 d.set(ticket, Ticket::SENT, sent)?;
@@ -325,7 +335,7 @@ where
                         d.schedule::<Notify>(name.as_str().as_bytes(), temporal.into_temporal())?
                     }
                 };
-                out.schedules.push(id);
+                out.schedules.try_push(ScheduleKey(id.to_le_bytes()))?;
             }
             OpsEditOp::CancelSchedule { name } => {
                 d.unschedule(name.as_str().as_bytes())?;
@@ -365,7 +375,7 @@ where
         match op {
             OpsNotifyOp::Noop => {}
             OpsNotifyOp::InsertTicket { title, sent } => {
-                out.tickets.push(d.insert(Ticket { title, sent })?);
+                out.tickets.try_push(d.insert(Ticket { title, sent })?)?;
             }
             OpsNotifyOp::SetTicketSent { ticket, sent } => {
                 d.set(ticket, Ticket::SENT, sent)?;
@@ -399,7 +409,7 @@ where
                         d.schedule::<Notify>(name.as_str().as_bytes(), temporal.into_temporal())?
                     }
                 };
-                out.schedules.push(id);
+                out.schedules.try_push(ScheduleKey(id.to_le_bytes()))?;
             }
             OpsNotifyOp::CancelSchedule { name } => {
                 d.unschedule(name.as_str().as_bytes())?;
@@ -486,7 +496,7 @@ pub fn notify_action(
 pub struct Notify {}
 
 impl worth_query_host::InstalledAction<Ops> for Notify {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
     fn apply(
         d: &mut worth_query_host::Draft<'_, Ops, Self>,
@@ -631,7 +641,7 @@ pub fn review_edit(
 pub struct File {}
 
 impl worth_query_host::InstalledAction<Ops> for File {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
     fn apply(
         w: &mut worth_query_host::Draft<'_, Ops, Self>,
@@ -828,13 +838,11 @@ pub(super) fn ops_with_hooks(
 
 pub(super) fn ticket(session: &Session<Ops>) -> EntityRef<Ticket> {
     session
-        .act(Run::fresh(Edit::one(OpsEditOp::InsertTicket {
+        .act(Edit::one(OpsEditOp::InsertTicket {
             title: text("disk full"),
             sent: 0,
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap()
-        .0
         .tickets[0]
 }
 
@@ -859,7 +867,7 @@ fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
         .is_empty());
     // A refused batch enqueues nothing: the effect is part of the commit.
     let refused = session
-        .act(Run::fresh(SendEffect {
+        .act(SendEffect {
             ops: worth_query_decl::BoundedVec::new(vec![
                 OpsNotifyOp::SendOpsEffect { operation: 1 },
                 OpsNotifyOp::SetTicketSent {
@@ -869,8 +877,7 @@ fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
                 OpsNotifyOp::FailNotFound { entity: id.id() },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .err();
     assert!(
         matches!(refused, Some(ref __e) if __e.category() == worth_query_host::ErrorKind::NotFound)
@@ -880,7 +887,7 @@ fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
         .unwrap()
         .is_empty());
     session
-        .act(Run::fresh(SendEffect {
+        .act(SendEffect {
             ops: worth_query_decl::BoundedVec::new(vec![
                 OpsNotifyOp::SendOpsEffect { operation: 1 },
                 OpsNotifyOp::SetTicketSent {
@@ -889,8 +896,7 @@ fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
                 },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(session.pin().unwrap().row(id).unwrap().sent, 1);
     let due = worth_query_ops::OpsHome::new(ledger)
@@ -917,10 +923,7 @@ fn a_batch_without_an_external_action_cannot_send_an_effect() {
     let _id = ticket(&session);
     let head = session.pin().unwrap().commit();
     let bare = session
-        .act(Run::fresh(Edit::one(OpsEditOp::SendUndeclared {
-            operation: 1,
-        })))
-        .and_then(Acted::executed)
+        .act(Edit::one(OpsEditOp::SendUndeclared { operation: 1 }))
         .err()
         .unwrap();
     assert!(
@@ -928,11 +931,7 @@ fn a_batch_without_an_external_action_cannot_send_an_effect() {
         "{bare}"
     );
     assert_eq!(bare.spec().code, "HOST_UNDECLARED_EFFECT");
-    let pure = session
-        .act(Run::fresh(File {}))
-        .and_then(Acted::executed)
-        .err()
-        .unwrap();
+    let pure = session.act(File {}).err().unwrap();
     assert!(
         matches!(pure, ref e if e.code() == "HOST_UNDECLARED_EFFECT"),
         "{pure}"
@@ -955,12 +954,11 @@ fn schedules_fire_on_the_home_clock_one_commit_per_occurrence() {
         missed: MissedTicks::CatchUpAll,
     };
     session
-        .act(Run::fresh(Edit::one(OpsEditOp::DefineSchedule {
+        .act(Edit::one(OpsEditOp::DefineSchedule {
             kind: ScheduleActionKind::File,
             name: text("filing"),
             temporal: TemporalSpec::from_temporal(interval),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     assert!(
         worth_query_ops::OpsHome::new(&home)
@@ -1014,12 +1012,11 @@ fn a_firing_runs_as_its_definer_and_sends_effects_atomically() {
         missed: MissedTicks::CollapseToOne,
     };
     session
-        .act(Run::fresh(SendEffect::one(OpsNotifyOp::DefineSchedule {
+        .act(SendEffect::one(OpsNotifyOp::DefineSchedule {
             kind: ScheduleActionKind::Notify,
             name: text("page"),
             temporal: TemporalSpec::from_temporal(every),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     // The first tick activates the schedule; its first period ends 1s on.
     assert!(worth_query_ops::OpsHome::new(&home)
@@ -1050,12 +1047,11 @@ fn a_firing_its_definer_may_no_longer_write_is_refused_terminally() {
         missed: MissedTicks::CollapseToOne,
     };
     session
-        .act(Run::fresh(Edit::one(OpsEditOp::DefineSchedule {
+        .act(Edit::one(OpsEditOp::DefineSchedule {
             kind: ScheduleActionKind::File,
             name: text("filing"),
             temporal: TemporalSpec::from_temporal(interval),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     assert!(worth_query_ops::OpsHome::new(&home)
         .tick_schedules(MAIN)
@@ -1102,12 +1098,11 @@ fn every_schedule_firing_is_journaled_as_a_commit_of_its_definer() {
         missed: MissedTicks::CatchUpAll,
     };
     session
-        .act(Run::fresh(Edit::one(OpsEditOp::DefineSchedule {
+        .act(Edit::one(OpsEditOp::DefineSchedule {
             kind: ScheduleActionKind::File,
             name: text("filing"),
             temporal: TemporalSpec::from_temporal(interval),
-        })))
-        .and_then(Acted::executed)
+        }))
         .unwrap();
     worth_query_ops::OpsHome::new(&home)
         .tick_schedules(MAIN)

@@ -64,9 +64,9 @@ pub(crate) fn expand(
                 type At=<#row as ::worth_query_decl::__macro::ListedIn<P,::worth_query_decl::lowering::#kind>>::At;
             }
             impl<P: ::worth_query_decl::lowering::ProgramScope + ::worth_query_decl::lowering::Declares<::worth_query_decl::lowering::#kind,#row>> ::worth_query_host::InstalledAction<P> for #ty {
-                type Output=#result;
+                type Made=#result;
                 type Refusal=::worth_query_host::Error;
-                fn apply(tx:&mut ::worth_query_host::Draft<'_,P,Self>, input:Self, _: &P::Resources)->::core::result::Result<Self::Output,Self::Refusal>{#body}
+                fn apply(tx:&mut ::worth_query_host::Draft<'_,P,Self>, input:Self, _: &P::Resources)->::core::result::Result<Self::Made,Self::Refusal>{#body}
             }
         });
         Ok(())

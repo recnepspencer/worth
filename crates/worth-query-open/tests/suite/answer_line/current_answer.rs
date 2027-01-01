@@ -33,19 +33,19 @@ pub fn mark_sync(
     d: &mut Draft<'_, Inspection, MarkSync>,
     pause: &Interlude,
     row: Row,
-) -> Result<u64, Error> {
+) -> Result<(), Error> {
     let value = d
         .current_answer::<ErpSync>(row)?
         .map_or(0, |answer| answer.value);
     pause.pause();
     d.set(row, Part::COLOR, value)?;
-    Ok(value)
+    Ok(())
 }
 
 #[test]
 fn current_answer_records_the_empty_prefix_for_memo_and_writer() {
     use crate::suite::one_job::{runs, AskOnce};
-    use worth_query_ops::OpsCommittedExt;
+
     let pause = Interlude::default();
     let home = open_with_pause(&RamDisk::new(), clock(), pause.clone());
     let editor = home.session(principal(&home, "owner", OWNER)).unwrap();
@@ -57,26 +57,28 @@ fn current_answer_records_the_empty_prefix_for_memo_and_writer() {
     assert_eq!(demand(), (0, 1));
     assert_eq!(demand(), (0, 0));
     let other = home.session(principal(&home, "peer", OWNER)).unwrap();
-    let (value, committed) = pause.during(
+    let ((), committed) = pause.during(
         || {
             editor
-                .act(Run::fresh(MarkSync { row }))
-                .and_then(Acted::executed)
+                .observe_publication(|s| s.act(MarkSync { row }))
                 .unwrap()
         },
         || {
             sync(&other, row);
         },
     );
-    assert_eq!((value, committed.attempts()), (7, 2));
+    assert_eq!(
+        (
+            editor.pin().unwrap().view(row).unwrap().color,
+            committed.unwrap().attempts()
+        ),
+        (7, 2)
+    );
     assert_eq!(demand(), (7, 1));
 }
 
 fn sync(s: &Editor, row: Row) -> EntityRef<ErpSync> {
-    s.act(Run::fresh(RequestSync { row }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    s.act(RequestSync { row }).unwrap()
 }
 
 #[test]

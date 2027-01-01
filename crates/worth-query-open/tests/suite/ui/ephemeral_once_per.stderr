@@ -1,0 +1,5 @@
+error: ephemeral actions cannot declare once_per
+ --> tests/suite/ui/ephemeral_once_per.rs:2:4
+  |
+2 | fn send(_: &mut Draft<'_, App, Send>, number:u64) -> Result<(), Error> { Ok(()) }
+  |    ^^^^

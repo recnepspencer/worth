@@ -1,5 +1,5 @@
 //! The last feature probes an earlier feature's emitted spatial posting.
-use worth_query_ops::OpsCommittedExt;
+
 mod accounting;
 mod branching;
 mod discovery;
@@ -149,7 +149,9 @@ fn features(workers: usize, mode: Mode) -> Result<([usize; 5], Vec<u8>), Error> 
             marker: false,
         });
     }
-    let (seeded, receipt) = s.act(Run::fresh(Edit::ops(ops)))?.executed()?;
+    let (seeded, receipt) = s
+        .observe_publication(|session| session.act(Edit::ops(ops)))
+        .map(|(made, receipt)| (made, receipt.unwrap()))?;
     let fillet = seeded.bookings[0];
     let report = receipt.derived();
     let discovered = matches!(mode, Mode::Omitted);
@@ -223,19 +225,18 @@ fn one_edit_projects_only_the_dirty_root_in_a_populated_index() {
         area: area(2000.0),
         marker: false,
     });
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops(ops)))
-        .and_then(Acted::executed)
-        .unwrap();
+    let seeded = s.act(Edit::ops(ops)).unwrap();
     let item = *seeded.bookings.last().unwrap();
     assert_eq!(counts.layers.swap(0, SeqCst), 1025);
     counts.calls.lock().unwrap().clear();
     let (_, receipt) = s
-        .act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
-            booking: item,
-            end: 2002,
-        })))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(Edit::one(TimetableOp::SetBookingEnd {
+                booking: item,
+                end: 2002,
+            }))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     let DerivedReport {
         dag_waves,
@@ -257,11 +258,13 @@ fn one_edit_projects_only_the_dirty_root_in_a_populated_index() {
     counts.calls.lock().unwrap().clear();
     counts.layers.store(0, SeqCst);
     let (_, edit) = s
-        .act(Run::fresh(Edit::one(TimetableOp::SetBookingEnd {
-            booking: item,
-            end: 2003,
-        })))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(Edit::one(TimetableOp::SetBookingEnd {
+                booking: item,
+                end: 2003,
+            }))
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     assert_eq!(edit.derived().footprint_updates, 1);
     assert_eq!(edit.derived().dag_waves, 1);
@@ -324,48 +327,44 @@ fn disjoint_spatial_edit_skips_the_later_reader() -> Result<(), Error> {
     let home = edits::opening(&RamDisk::new(), true, calls.clone());
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who)?;
-    let (seeded, _) = s
-        .act(Run::fresh(Edit::ops(vec![
-            TimetableOp::InsertTrack {
-                scope: None,
-                calendar: 2,
-                support: 2,
-            },
-            TimetableOp::InsertBookingOnLastTrack {
-                position: 1,
-                start: 0,
-                end: 2,
-                area: area(1.),
-                marker: false,
-            },
-            TimetableOp::InsertBookingOnLastTrack {
-                position: 2,
-                start: 0,
-                end: 3,
-                area: area(9.),
-                marker: false,
-            },
-        ])))?
-        .executed()?;
+    let seeded = s.act(Edit::ops(vec![
+        TimetableOp::InsertTrack {
+            scope: None,
+            calendar: 2,
+            support: 2,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 1,
+            start: 0,
+            end: 2,
+            area: area(1.),
+            marker: false,
+        },
+        TimetableOp::InsertBookingOnLastTrack {
+            position: 2,
+            start: 0,
+            end: 3,
+            area: area(9.),
+            marker: false,
+        },
+    ]))?;
     let (a, b) = (seeded.bookings[0], seeded.bookings[1]);
     let diagnostics = worth_query_ops::OpsHome::new(&home).diagnostics();
     let sample = || diagnostics.settlement_stats::<Pocket>(Some(b.id()));
     let before = sample()?;
     calls.lock().unwrap().clear();
-    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingArea {
+    s.act(Edit::one(TimetableOp::SetBookingArea {
         booking: a,
         area: area(3.),
-    })))?
-    .executed()?;
+    }))?;
     let delta = sample()?.since(before).unwrap();
     assert_eq!(delta.settlement.executions, 0);
     assert!(delta.settlement.footprint_skips > 0, "{delta:?}");
     assert_eq!(*calls.lock().unwrap(), [(1, 3)]);
-    s.act(Run::fresh(Edit::one(TimetableOp::SetBookingArea {
+    s.act(Edit::one(TimetableOp::SetBookingArea {
         booking: a,
         area: area(9.),
-    })))?
-    .executed()?;
+    }))?;
     assert_eq!(sample()?.settlement.executions, 1);
     assert_eq!(s.pin()?.output::<Pocket>(b)?, Some(5));
     Ok(())

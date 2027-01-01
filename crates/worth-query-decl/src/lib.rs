@@ -65,6 +65,8 @@ mod handles;
 mod invariant;
 mod kernel;
 mod key;
+mod made;
+pub use made::{CanonicalDecode, CanonicalEncode, Made};
 mod names;
 mod naming;
 mod observed;
@@ -89,8 +91,8 @@ pub use worth_macros::{
     view, worth_part, worth_program, ProducerRefusal, WorthAbilities, WorthAction,
     WorthApprovalCase, WorthBinaryValue, WorthBoundInvariant, WorthBoundRule, WorthBranch,
     WorthComponents, WorthEffect, WorthEntity, WorthFold, WorthGroup, WorthIndex, WorthKey,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthObservedChannel,
-    WorthOutput, WorthPairProducer, WorthPathProducer, WorthPolicy, WorthProducer, WorthQuestion, WorthReach,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthObservedChannel, WorthOutput,
+    WorthPairProducer, WorthPathProducer, WorthPolicy, WorthProducer, WorthQuestion, WorthReach,
     WorthRecord, WorthReduction, WorthReferenceGate, WorthRelation, WorthScalar, WorthSettledRow,
     WorthShared,
 };

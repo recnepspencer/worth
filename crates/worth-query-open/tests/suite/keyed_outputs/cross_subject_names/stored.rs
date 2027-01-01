@@ -100,6 +100,7 @@ pub struct InventoryOut {
 }
 
 #[worth_query_host::action(
+    ephemeral,
     name = "storage.stock",
     writes(Warehouse, Shelf, Ticket, Order, Supplies)
 )]
@@ -337,12 +338,10 @@ fn lookup(
 }
 
 fn act(s: &Session<Inventory>, ops: Vec<InventoryOp>) -> InventoryOut {
-    s.act(Run::fresh(Stock {
+    s.act_ephemeral(Stock {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
 }
 
 fn shelf(s: &Session<Inventory>, warehouse: EntityRef<Warehouse>, plan: &str) -> EntityRef<Shelf> {

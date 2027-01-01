@@ -142,28 +142,22 @@ pub(super) fn warehouse<
 >(
     s: &Session<P>,
 ) -> EntityRef<Warehouse> {
-    s.act(Run::fresh(Arrange::one(ArrangeOp::InsertWarehouse {
-        revision: 0,
-    })))
-    .and_then(Acted::executed)
-    .unwrap()
-    .0
-    .warehouses[0]
+    s.act(Arrange::one(ArrangeOp::InsertWarehouse { revision: 0 }))
+        .unwrap()
+        .warehouses[0]
 }
 
 impl World {
     pub(super) fn shelf(&self, warehouse: EntityRef<Warehouse>, plan: &str) -> EntityRef<Shelf> {
         let number = self.shelves.len() as u64;
         self.s
-            .act(Run::fresh(Arrange::one(ArrangeOp::InsertShelf {
+            .act(Arrange::one(ArrangeOp::InsertShelf {
                 warehouse,
                 number,
                 parcels: text(plan),
                 crates: text(""),
-            })))
-            .and_then(Acted::executed)
+            }))
             .unwrap()
-            .0
             .shelves[0]
     }
 
@@ -172,7 +166,7 @@ impl World {
         &self,
         gone: &[usize],
         plans: &[(usize, &str)],
-    ) -> Result<Committed, Error> {
+    ) -> Result<worth_query_host::Receipt, Error> {
         let mut ops: Vec<_> = plans
             .iter()
             .map(|&(shelf, plan)| ArrangeOp::SetShelfParcels {
@@ -184,10 +178,13 @@ impl World {
             shelf: self.shelves[shelf],
         }));
         self.s
-            .act(Run::fresh(Arrange {
-                ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-            }))
-            .and_then(Acted::executed)
+            .observe_publication(|session| {
+                session.act(Arrange {
+                    ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+                })
+            })
+            .map_err(worth_query_host::Error::from)
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .map(|(_, receipt)| receipt)
     }
 
@@ -209,14 +206,14 @@ impl World {
             shelf: self.shelves[shelf],
         }));
         gesture
-            .act(Run::fresh(Arrange {
+            .act(Arrange {
                 ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
             .map(drop)
+            .map_err(Error::from)
     }
 
-    pub(super) fn plan(&self, plans: &[(usize, &str)]) -> Result<Committed, Error> {
+    pub(super) fn plan(&self, plans: &[(usize, &str)]) -> Result<worth_query_host::Receipt, Error> {
         self.change(&[], plans)
     }
 

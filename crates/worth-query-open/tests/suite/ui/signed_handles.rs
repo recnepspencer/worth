@@ -1,6 +1,6 @@
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthProgram, WorthEntity};
 use worth_query_decl::lowering::{ProgramScope, WorthAction, WorthEntity};
-use worth_query_host::{ActionPlan, ApprovalDigest, ConflictReview, Draft, Error, InstalledAction, Session, ProposedWorld};
+use worth_query_host::{Plan, ApprovalDigest, ConflictReview, Draft, Error, InstalledAction, Session, ProposedWorld};
 use worth_query_host::{SignedMergePlan, StagedSignedMerge};
 
 #[derive(WorthEntity)]
@@ -13,7 +13,7 @@ pub struct Other { pub amount:i64 }
 #[worth(name="sign.sign", writes(Entry))]
 pub struct Sign {}
 impl<P: ProgramScope> InstalledAction<P> for Sign {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
     fn apply(_: &mut Draft<'_, P, Self>, _: Self, _: &P::Resources) -> Result<(), Error> { Ok(()) }
 }
@@ -21,7 +21,7 @@ impl<P: ProgramScope> InstalledAction<P> for Sign {
 #[worth(name="sign.extra", writes(Other))]
 pub struct Extra {}
 impl<P: ProgramScope> InstalledAction<P> for Extra {
-    type Output = ();
+    type Made = ();
     type Refusal = Error;
     fn apply(_: &mut Draft<'_, P, Self>, _: Self, _: &P::Resources) -> Result<(), Error> { Ok(()) }
 }
@@ -35,7 +35,7 @@ worth_program! {
 fn undeclared(m:&ConflictReview<Program>) {
     let _ = m.land_with(Extra{});
 }
-fn direct(s:&Session<Program>, a:&ActionPlan<Sign>) {
+fn direct(s:&Session<Program>, a:&Plan<Sign>) {
     let _ = s.prepare_signed_merge(a,None,|_|Ok(()));
 }
 fn escape(s:&Session<Program>, p:&SignedMergePlan<Program,Sign>) {

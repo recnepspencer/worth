@@ -8,8 +8,8 @@ use crate::{
 use worth_query_decl::*;
 use worth_query_host::Demanded::{self, Refused};
 use worth_query_host::{
-    Accepted, ComponentRef, DisplayFrame, DisplayQuestion, Draft, Error, JobEnd, JobStanding,
-    DisplayFrames, Reads, Run, Session, Whole,
+    Accepted, ComponentRef, DisplayFrame, DisplayFrames, DisplayQuestion, Draft, Error, JobEnd,
+    JobStanding, Reads, Session, Whole,
 };
 use worth_query_open::{ProducerReads, RowSet, Unproduced};
 use worth_query_ops::OpsPreviewExt;
@@ -60,12 +60,24 @@ pub fn counterparties(
     Ok(u64::try_from(r.members(&c)?.len()).map_err(|_| RiskRefusal::Overflow)?)
 }
 
+/// Identity of a row created by a heterogeneous batch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="fund.created",version=1,life=owner)]
+pub struct Created([u8; 16]);
+impl Created {
+    pub(crate) fn row(id: worth_query_decl::EntityId) -> Self {
+        Self(id.to_le_bytes())
+    }
+    pub fn id(self) -> worth_query_decl::EntityId {
+        worth_query_decl::EntityId::from_le_bytes(self.0)
+    }
+}
 #[worth_query_host::action(name = "fund.build_ring", writes(Clearinghouse, CollateralLink))]
 pub fn build_ring(
     d: &mut Draft<'_, FundProgram, BuildRing>,
     fund: EntityRef<Fund>,
     count: u32,
-) -> Result<Vec<EntityId>, Error> {
+) -> Result<BoundedVec<Created, 65536>, Error> {
     let mut created = Vec::new();
     let mut houses = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
     for i in 0..count {
@@ -91,7 +103,9 @@ pub fn build_ring(
     for ch in houses {
         created.push(ch.id());
     }
-    Ok(created)
+    Ok(BoundedVec::new(
+        created.into_iter().map(Created::row).collect(),
+    )?)
 }
 
 #[derive(WorthEntity)]

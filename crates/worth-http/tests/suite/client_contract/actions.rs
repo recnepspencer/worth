@@ -46,16 +46,16 @@ fn post_and_get_share_a_path_without_order_or_failed_mount_drift() -> Test {
         post.pointer("/requestBody/content/application~1json/schema/properties/revision/maximum"),
         Some(&json!(u32::MAX))
     );
-    let outcomes = post
-        .pointer("/responses/200/content/application~1json/schema/oneOf")
-        .ok_or("outcomes")?;
+    let schema = post
+        .pointer("/responses/200/content/application~1json/schema")
+        .ok_or("action schema")?;
     assert_eq!(
-        outcomes.pointer("/0/properties/result/properties/applied/type"),
-        Some(&json!("boolean"))
+        schema.pointer("/properties/result/properties/revision/maximum"),
+        Some(&json!(u32::MAX))
     );
     assert_eq!(
-        outcomes.pointer("/1/properties/route/const"),
-        Some(&json!("/flags"))
+        schema.pointer("/properties/outcome/const"),
+        Some(&json!("Executed"))
     );
     assert!(post
         .pointer("/responses/412/content/application~1problem+json/schema")

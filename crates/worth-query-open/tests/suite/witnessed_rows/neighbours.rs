@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, ReadHead, Run, Session, MAIN};
+use worth_query_host::{Draft, Error, GrantTarget, Home, ReadHead, Session, MAIN};
 use worth_query_open::{Below, RamDisk, RamMedia, Reached};
 use worth_query_ops::{Gap, SettledPage, UndecidedReason};
 
@@ -110,12 +110,13 @@ pub enum AssembleOp {
     SeedWindowRoot = 8,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.assemble_out",version=1,life=owner)]
 pub struct AssembleOut {
-    pub containers: Vec<EntityRef<Container>>,
-    pub roots: Vec<EntityRef<Root>>,
-    pub reviews: Vec<EntityRef<Review>>,
-    pub steps: Vec<EntityRef<Step>>,
+    pub containers: worth_query_decl::BoundedVec<EntityRef<Container>, 4096>,
+    pub roots: worth_query_decl::BoundedVec<EntityRef<Root>, 4096>,
+    pub reviews: worth_query_decl::BoundedVec<EntityRef<Review>, 4096>,
+    pub steps: worth_query_decl::BoundedVec<EntityRef<Step>, 4096>,
 }
 
 #[worth_query_host::action(
@@ -139,9 +140,10 @@ pub fn assemble(
                 let root = d.insert(Root { container })?;
                 for at in 0..200_usize {
                     let member = step(container, pose(i64::try_from(at).unwrap()));
-                    out.steps.push(d.in_scope(scopes[at % 4]).insert(member)?);
+                    out.steps
+                        .try_push(d.in_scope(scopes[at % 4]).insert(member)?)?;
                 }
-                out.roots.push(root);
+                out.roots.try_push(root)?;
             }
             AssembleOp::SetStepOffset { step, offset } => d.set(step, Step::OFFSET, offset)?,
             AssembleOp::SeedChain { first_scope_raw } => {
@@ -154,12 +156,12 @@ pub fn assemble(
                 for level in 0..4 {
                     let owner = if level == 0 { scope } else { OWNERS[0] };
                     let member = d.in_scope(owner).insert(step(container, 10))?;
-                    out.steps.push(member);
+                    out.steps.try_push(member)?;
                     container = d.insert(Container { size: 1 })?;
                     d.relate::<Inner>(member, container)?;
                 }
-                out.roots.push(root);
-                out.reviews.push(review);
+                out.roots.try_push(root)?;
+                out.reviews.try_push(review)?;
             }
             AssembleOp::InsertStep {
                 scope_raw,
@@ -179,13 +181,13 @@ pub fn assemble(
                         f();
                     }
                 }
-                out.steps.push(placed);
+                out.steps.try_push(placed)?;
             }
             AssembleOp::InsertReview { scope_raw, root } => {
                 let review = d
                     .in_scope(ScopeKey::__from_raw_storage(scope_raw))
                     .insert(Review { root })?;
-                out.reviews.push(review);
+                out.reviews.try_push(review)?;
             }
             AssembleOp::SeedPreviewRoot => {
                 let d = d.in_scope(OWNERS[0]);
@@ -193,9 +195,9 @@ pub fn assemble(
                 let root = d.insert(Root { container })?;
                 d.insert(step(container, 30))?;
                 let retired = d.insert(step(container, 31))?;
-                out.containers.push(container);
-                out.roots.push(root);
-                out.steps.push(retired);
+                out.containers.try_push(container)?;
+                out.roots.try_push(root)?;
+                out.steps.try_push(retired)?;
             }
             AssembleOp::DeleteStep { step } => d.delete(step)?,
             AssembleOp::SeedWindowRoot => {
@@ -205,7 +207,7 @@ pub fn assemble(
                 for offset in [1, 2, 3] {
                     d.insert(step(container, offset))?;
                 }
-                out.roots.push(root);
+                out.roots.try_push(root)?;
             }
         }
     }
@@ -317,10 +319,10 @@ impl World {
     }
 
     fn edit(&self, ops: Vec<AssembleOp>) -> AssembleOut {
-        let acted = self.author.act(Run::fresh(Assemble {
+        let acted = self.author.act(Assemble {
             ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        }));
-        acted.and_then(Acted::executed).unwrap().0
+        });
+        acted.unwrap()
     }
 
     /// The path row standing at `pose`, by identity.
@@ -531,16 +533,14 @@ fn a_review_landing_while_a_member_is_placed_is_paired_with_it() {
     let other_session = world.home.session(world.author.principal()).unwrap();
     *world.hooks.on_step.lock().unwrap() = Some(Box::new(move || {
         let review = other_session
-            .act(Run::fresh(Assemble {
+            .act(Assemble {
                 ops: worth_query_decl::BoundedVec::new(vec![AssembleOp::InsertReview {
                     scope_raw: OWNERS[2].get(),
                     root,
                 }])
                 .unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap()
-            .0
             .reviews[0];
         *landed_slot.lock().unwrap() = Some(review);
     }));

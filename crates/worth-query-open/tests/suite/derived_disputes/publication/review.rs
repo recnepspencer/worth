@@ -19,7 +19,7 @@ fn one_draft_keeps_all_four_families_across_review_rounds() {
     }
     let out = w
         .actor
-        .act(Run::fresh(Edit {
+        .act(Edit {
             ops: worth_query_decl::BoundedVec::new(vec![
                 PolicyOp::InsertKey {
                     name: text("moving"),
@@ -29,10 +29,8 @@ fn one_draft_keeps_all_four_families_across_review_rounds() {
                 },
             ])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
+        })
+        .unwrap();
     let (moved, deleted) = (out.keys[0], out.keys[1]);
     let source = b.create("combined").unwrap();
     insert(&w.actor, MAIN, w.reports, b"local", Allow);
@@ -40,7 +38,7 @@ fn one_draft_keeps_all_four_families_across_review_rounds() {
     for (branch, name, scope) in [(source, "incoming", a), (MAIN, "local", z)] {
         b.switch(branch).unwrap();
         w.actor
-            .act(Run::fresh(Edit {
+            .act(Edit {
                 ops: worth_query_decl::BoundedVec::new(vec![
                     PolicyOp::SetKeyName {
                         key: w.billing,
@@ -60,8 +58,7 @@ fn one_draft_keeps_all_four_families_across_review_rounds() {
                     },
                 ])
                 .unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
     }
     let mut first = b

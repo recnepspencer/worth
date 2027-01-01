@@ -10,9 +10,7 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
     Scope, ScopeRows, Violation, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{
-    Acted, Draft, Error, GrantTarget, Home, InstalledAction, Run, Session, MAIN,
-};
+use worth_query_host::{Draft, Error, GrantTarget, Home, InstalledAction, Session, MAIN};
 
 #[derive(Clone, Default)]
 pub struct PlanRace {
@@ -228,12 +226,13 @@ pub struct PlanOps {
     pub ops: Vec<PlanOp>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.plan_result",version=1,life=owner)]
 pub struct PlanResult {
-    pub tasks: Vec<EntityRef<Task>>,
-    pub notes: Vec<EntityRef<Note>>,
-    pub parts: Vec<EntityRef<Part>>,
-    pub orders: Vec<EntityRef<ChangeOrder>>,
+    pub tasks: worth_query_decl::BoundedVec<EntityRef<Task>, 4096>,
+    pub notes: worth_query_decl::BoundedVec<EntityRef<Note>, 4096>,
+    pub parts: worth_query_decl::BoundedVec<EntityRef<Part>, 4096>,
+    pub orders: worth_query_decl::BoundedVec<EntityRef<ChangeOrder>, 4096>,
 }
 
 #[worth_query_host::action(
@@ -251,7 +250,7 @@ pub fn plan_edit(
     for op in batch.ops {
         match op {
             PlanOp::InsertTask { title, done } => {
-                out.tasks.push(d.insert(Task { title, done })?);
+                out.tasks.try_push(d.insert(Task { title, done })?)?;
             }
             PlanOp::SetTaskDone { task, done } => d.set(task, Task::DONE, done)?,
             PlanOp::DeleteTask { task } => d.delete(task)?,
@@ -261,12 +260,12 @@ pub fn plan_edit(
                 let n = out.tasks.len();
                 d.relate::<BlockedBy>(out.tasks[n - 2], out.tasks[n - 1])?;
             }
-            PlanOp::InsertNote { text } => out.notes.push(d.insert(Note { text })?),
+            PlanOp::InsertNote { text } => out.notes.try_push(d.insert(Note { text })?)?,
             PlanOp::MentionTask { note, task } => d.relate::<Mentions>(note, task)?,
-            PlanOp::InsertPart { released } => out.parts.push(d.insert(Part { released })?),
+            PlanOp::InsertPart { released } => out.parts.try_push(d.insert(Part { released })?)?,
             PlanOp::SetPartReleased { part, released } => d.set(part, Part::RELEASED, released)?,
             PlanOp::InsertChangeOrder { open, risk } => {
-                out.orders.push(d.insert(ChangeOrder { open, risk })?);
+                out.orders.try_push(d.insert(ChangeOrder { open, risk })?)?;
             }
             PlanOp::SetChangeOrderOpen { order, open } => d.set(order, ChangeOrder::OPEN, open)?,
             PlanOp::SetChangeOrderRisk { order, risk } => d.set(order, ChangeOrder::RISK, risk)?,
@@ -279,10 +278,10 @@ pub fn plan_edit(
                 d.relate::<Affects>(o, p)?;
             }
             PlanOp::InsertTaskInScope { scope, title, done } => {
-                out.tasks.push(
+                out.tasks.try_push(
                     d.in_scope(worth_query_decl::ScopeKey::__from_raw_storage(scope))
                         .insert(Task { title, done })?,
-                );
+                )?;
             }
             PlanOp::MoveTaskScope { task, scope } => {
                 d.move_scope(task, worth_query_decl::ScopeKey::__from_raw_storage(scope))?;
@@ -337,15 +336,12 @@ pub fn planner(home: &Home<Plan>, name: &str, abilities: &[Ability]) -> Session<
 }
 
 /// Runs a declared action on `Plan`.
-pub fn edit<A>(session: &Session<Plan>, input: A) -> Result<A::Output, Error>
+pub fn edit<A>(session: &Session<Plan>, input: A) -> Result<A::Made, Error>
 where
     Plan: worth_query_decl::lowering::Declares<Action, A>,
     A: InstalledAction<Plan, Refusal = Error> + WorthAction<Basis = Latest>,
 {
-    session
-        .act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .map(|(answer, _)| answer)
+    session.act(input).map_err(worth_query_host::Error::from)
 }
 
 /// Whether `outcome` is `rule` refusing with `message`.

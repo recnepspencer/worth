@@ -7,7 +7,7 @@
 //! landed whole or not at all, and an acknowledged one always landed.
 
 use worth_query_decl::EntityId;
-use worth_query_host::{Acted, Run, MAIN};
+use worth_query_host::MAIN;
 use worth_query_ops::DisclosureFingerprint;
 use worth_query_ops::ReadHeadOpsExt;
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
@@ -133,14 +133,11 @@ pub fn fault(
         Some(FaultPlan::crash_at(MediaOp::Sync, opening + 1, effect)),
     );
     let folder = faulty.ids.folders[0];
-    let inserted = faulty
-        .editor
-        .act(Run::fresh(InsertDoc {
-            folder,
-            size,
-            cost: 2,
-        }))
-        .and_then(Acted::executed);
+    let inserted = faulty.editor.act(InsertDoc {
+        folder,
+        size,
+        cost: 2,
+    });
     let world = reopen(faulty, (plan, twin), None);
     let landed = editor_docs(&world);
     match (&inserted, after, landed - count) {
@@ -151,7 +148,7 @@ pub fn fault(
         ),
     }
     let answer = match (landed - count, inserted) {
-        (1, Ok((doc, _))) => Answer::Doc(doc),
+        (1, Ok(doc)) => Answer::Doc(doc),
         (1, Err(_)) => match newest(&world, (plan, twin)) {
             Some(doc) => Answer::Doc(doc),
             None => panic!("a landed doc is not on the editor's page"),

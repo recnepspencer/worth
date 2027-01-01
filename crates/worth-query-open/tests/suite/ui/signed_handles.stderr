@@ -33,12 +33,12 @@ error[E0308]: mismatched types
   --> tests/suite/ui/signed_handles.rs:39:36
    |
 39 |     let _ = s.prepare_signed_merge(a,None,|_|Ok(()));
-   |               -------------------- ^ expected `&SignedMergePlan<Program, _>`, found `&ActionPlan<Sign>`
+   |               -------------------- ^ expected `&SignedMergePlan<Program, _>`, found `&Plan<Sign>`
    |               |
    |               arguments to this method are incorrect
    |
    = note: expected reference `&SignedMergePlan<Program, _>`
-              found reference `&ActionPlan<Sign>`
+              found reference `&Plan<Sign>`
 note: method defined here
   --> $WORKSPACE/crates/worth-query-host/src/session/signed.rs
    |

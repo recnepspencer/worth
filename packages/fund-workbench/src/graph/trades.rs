@@ -24,9 +24,7 @@ pub fn stage_trade(
     value: i64,
 ) -> Result<Session<FundProgram>, Error> {
     let gesture = s.begin_gesture()?;
-    gesture
-        .act(Run::fresh(Trade::edit(trade).value_cents(value)))?
-        .executed()?;
+    gesture.act(Trade::edit(trade).value_cents(value))?;
     Ok(gesture)
 }
 

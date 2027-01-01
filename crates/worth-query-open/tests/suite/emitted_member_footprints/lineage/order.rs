@@ -19,7 +19,7 @@ fn out_of_order<T: std::fmt::Debug>(result: Result<T, Error>) -> bool {
 }
 
 /// Member `at` traces stud `a`, which member 1 publishes.
-fn tracing(at: usize) -> (World, Arc<Tracer>, Result<Committed, Error>) {
+fn tracing(at: usize) -> (World, Arc<Tracer>, Result<worth_query_host::Receipt, Error>) {
     let tracer = Arc::new(Tracer::default());
     let w = setup_in(caught_in_layout(&tracer), &["", "a:5=s", "", ""]);
     tracer.plan(&w, at, &["a"], Selection::All);
@@ -42,15 +42,18 @@ fn a_name_resolves_only_after_the_rank_of_its_holder() {
 }
 
 /// Moves member `at` to `position`.
-fn move_to(w: &World, at: usize, position: u64) -> Result<Committed, Error> {
-    w.s.act(Run::fresh(Build {
-        ops: worth_query_decl::BoundedVec::new(vec![FrameOp::SetPosition {
-            member: w.members[at],
-            position,
-        }])
-        .unwrap(),
-    }))
-    .and_then(Acted::executed)
+fn move_to(w: &World, at: usize, position: u64) -> Result<worth_query_host::Receipt, Error> {
+    w.s.observe_publication(|session| {
+        session.act(Build {
+            ops: worth_query_decl::BoundedVec::new(vec![FrameOp::SetPosition {
+                member: w.members[at],
+                position,
+            }])
+            .unwrap(),
+        })
+    })
+    .map_err(worth_query_host::Error::from)
+    .map(|(made, receipt)| (made, receipt.unwrap()))
     .map(|(_, receipt)| receipt)
 }
 

@@ -26,7 +26,7 @@ use worth_query_decl::{
     WorthAction, WorthBinaryValue, WorthEntity, WorthNameDiscriminator, WorthNameRole,
     WorthNamingScheme, WorthProducer, WorthProgram,
 };
-use worth_query_host::{Acted, Committed, Draft, Error, Home, InstalledAction, Run, Session};
+use worth_query_host::{Draft, Error, Home, InstalledAction, Session};
 use worth_query_open::{
     ExecutionRequestPolicy, HomeBuilder, NamePlan, ProducerStop, RamDisk, RamMedia, RowSet,
     Unproduced,
@@ -126,10 +126,11 @@ pub enum FrameOp {
     } = 8,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.frame_out",version=1,life=owner)]
 pub struct FrameOut {
-    pub frames: Vec<EntityRef<Frame>>,
-    pub members: Vec<EntityRef<Member>>,
+    pub frames: worth_query_decl::BoundedVec<EntityRef<Frame>, 4096>,
+    pub members: worth_query_decl::BoundedVec<EntityRef<Member>, 4096>,
 }
 
 #[derive(WorthAction)]
@@ -139,25 +140,25 @@ pub struct Build {
 }
 
 impl<P: Framed> InstalledAction<P> for Build {
-    type Output = FrameOut;
+    type Made = FrameOut;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         let mut out = FrameOut::default();
         for op in input.ops.as_slice().iter().cloned() {
             match op {
                 FrameOp::InsertFrame { revision } => {
-                    out.frames.push(d.insert(Frame { revision })?);
+                    out.frames.try_push(d.insert(Frame { revision })?)?;
                 }
                 FrameOp::SeedFrame { plans } => {
                     let frame = d.insert(Frame { revision: 0 })?;
-                    out.frames.push(frame);
+                    out.frames.try_push(frame)?;
                     for (position, plan) in (0u64..).zip(plans) {
-                        out.members.push(d.insert(Member {
+                        out.members.try_push(d.insert(Member {
                             frame,
                             position,
                             plan,
@@ -165,7 +166,7 @@ impl<P: Framed> InstalledAction<P> for Build {
                             after: None,
                             bias: 0,
                             blind: false,
-                        })?);
+                        })?)?;
                     }
                 }
                 FrameOp::SetPlan { member, plan } => d.set(member, Member::PLAN, plan)?,
@@ -318,20 +319,19 @@ pub(super) fn setup(disk: &RamDisk, plans: &[&str]) -> World {
 pub(super) fn setup_in<P: Framed>(home: Home<P>, plans: &[&str]) -> World<P> {
     let who = principal(&home, "framer", OWNER);
     let s = home.session(who).unwrap();
-    let (out, _) = s
-        .act(Run::fresh(Build {
+    let out = s
+        .act(Build {
             ops: worth_query_decl::BoundedVec::new(vec![FrameOp::SeedFrame {
                 plans: plans.iter().map(|p| text(p)).collect(),
             }])
             .unwrap(),
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     World {
         home,
         s,
         frame: out.frames[0],
-        members: out.members,
+        members: out.members.into_iter().collect(),
     }
 }
 
@@ -345,7 +345,10 @@ pub(super) enum Edit<'a> {
 
 impl<P: Framed> World<P> {
     /// Apply `edits` in one commit.
-    pub(super) fn edit(&self, edits: &[(usize, Edit<'_>)]) -> Result<Committed, Error> {
+    pub(super) fn edit(
+        &self,
+        edits: &[(usize, Edit<'_>)],
+    ) -> Result<worth_query_host::Receipt, Error> {
         let ops = edits
             .iter()
             .map(|(at, edit)| {
@@ -371,10 +374,13 @@ impl<P: Framed> World<P> {
             })
             .collect();
         self.s
-            .act(Run::fresh(Build {
-                ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-            }))
-            .and_then(Acted::executed)
+            .observe_publication(|session| {
+                session.act(Build {
+                    ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+                })
+            })
+            .map_err(worth_query_host::Error::from)
+            .map(|(made, receipt)| (made, receipt.unwrap()))
             .map(|(_, receipt)| receipt)
     }
 

@@ -10,7 +10,7 @@ use worth_query_decl::lowering::{Declares, Entity, NoRefusal, Producer, Question
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthProgram,
 };
-use worth_query_host::{Acted, GrantTarget, Home, ReadHead, Run, MAIN};
+use worth_query_host::{GrantTarget, Home, ReadHead, MAIN};
 use worth_query_open::{HomeBuilder, IsolatedHome};
 
 use super::super::super::fixture::{
@@ -55,10 +55,8 @@ worth_program! {
 fn insert(home: &Home<Drive>, owner: EntityId, size: i64) -> EntityRef<Doc> {
     home.session(owner)
         .unwrap()
-        .act(Run::fresh(crate::suite::fixture::InsertDoc { size }))
-        .and_then(Acted::executed)
+        .act(crate::suite::fixture::InsertDoc { size })
         .unwrap()
-        .0
 }
 
 fn closed(home: Home<Drive>) {
@@ -178,11 +176,7 @@ fn a_read_only_lookup_serves_only_the_revision_and_reader_a_memo_was_computed_fo
         let at = pin.commit();
         drop(pin);
         session
-            .act(Run::fresh(crate::suite::fixture::SetDocSize {
-                doc,
-                size: 8,
-            }))
-            .and_then(Acted::executed)
+            .act(crate::suite::fixture::SetDocSize { doc, size: 8 })
             .unwrap();
         drop(session);
         closed(home);

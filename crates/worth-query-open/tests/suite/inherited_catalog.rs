@@ -6,9 +6,8 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Rights, Scope, ScopeRows,
     Violation, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Run};
+use worth_query_host::{Draft, Error, Grant, GrantTarget};
 use worth_query_open::{RamDisk, RamMedia};
-use worth_query_ops::OpsCommittedExt;
 
 use super::fixture::{config, entrant, grant, principal, EDITOR};
 
@@ -91,7 +90,7 @@ impl WorthInvariant for Active {
 pub fn seed_graph(
     w: &mut Draft<'_, Catalog, SeedGraph>,
     hidden_cost: i64,
-) -> Result<Vec<EntityRef<Entry>>, Error> {
+) -> Result<worth_query_decl::BoundedVec<EntityRef<Entry>, 65536>, Error> {
     let mut ids = Vec::new();
     for sku in 0..7 {
         let cost = if matches!(sku, 2 | 4 | 5 | 6) {
@@ -118,7 +117,7 @@ pub fn seed_graph(
     ] {
         w.relate::<Parent>(ids[child], ids[parent])?;
     }
-    Ok(ids)
+    Ok(worth_query_decl::BoundedVec::new(ids)?)
 }
 
 #[worth_query_host::action(
@@ -132,7 +131,7 @@ pub fn seed_orders(
         EntityRef<Entry>,
         EntityRef<Entry>,
         EntityRef<Order>,
-        Vec<EntityRef<Lot>>,
+        worth_query_decl::BoundedVec<EntityRef<Lot>, 65536>,
     ),
     Error,
 > {
@@ -161,7 +160,8 @@ pub fn seed_orders(
             value: 0,
         })?);
     }
-    Ok((vendor, item, pending, lots))
+    let (v0, v1, v2, v3) = (vendor, item, pending, lots);
+    Ok((v0, v1, v2, worth_query_decl::BoundedVec::new(v3)?))
 }
 
 #[worth_query_host::action(name = "catalog.deactivate_vendor", writes(Entry, Order))]
@@ -232,10 +232,7 @@ fn observed(hidden_cost: i64) -> Vec<(i64, Disclosed<i64>)> {
             .unwrap()
             .0;
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let (ids, _) = editor
-        .act(Run::fresh(SeedGraph { hidden_cost }))
-        .and_then(Acted::executed)
-        .unwrap();
+    let ids = editor.act(SeedGraph { hidden_cost }).unwrap();
     let reader = entrant(&home, "viewer");
     grant(
         &home,
@@ -293,19 +290,16 @@ fn pending_orders_reject_a_shared_supplier_change_and_roll_back_lot_values() {
             .unwrap()
             .0;
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let ((vendor, item, pending, lots), _) = editor
-        .act(Run::fresh(SeedOrders {}))
-        .and_then(Acted::executed)
-        .unwrap();
+    let (vendor, item, pending, lots) = editor.act(SeedOrders {}).unwrap();
     let change = |close| {
-        editor
-            .act(Run::fresh(DeactivateVendor {
+        editor.observe_publication(|s| {
+            s.act(DeactivateVendor {
                 pending,
                 item,
                 vendor,
                 close,
-            }))
-            .and_then(Acted::executed)
+            })
+        })
     };
     let head = editor.pin().unwrap().commit();
     assert!(
@@ -322,6 +316,6 @@ fn pending_orders_reject_a_shared_supplier_change_and_roll_back_lot_values() {
             .collect::<Vec<_>>()
     };
     assert_eq!(values(), [6, 9]);
-    assert_eq!(change(true).unwrap().1.derived().evaluated, 2);
+    assert_eq!(change(true).unwrap().1.unwrap().derived().evaluated, 2);
     assert_eq!(values(), [14, 21]);
 }

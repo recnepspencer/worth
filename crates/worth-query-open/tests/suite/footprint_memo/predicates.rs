@@ -11,7 +11,7 @@ use worth_query_decl::{
     WorthIndex,
 };
 use worth_query_host::{
-    Acted, Demanded, Draft, Error, GrantTarget, Home, RawBytes, ReadHead, Reads, Run, Session,
+    Demanded, Draft, Error, GrantTarget, Home, RawBytes, ReadHead, Reads, Session,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::QueryPlan;
@@ -91,10 +91,11 @@ pub enum ShopOp {
     } = 6,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.shop_out",version=1,life=owner)]
 pub struct ShopOut {
-    pub solids: Vec<EntityRef<Solid>>,
-    pub notes: Vec<EntityRef<Note>>,
+    pub solids: worth_query_decl::BoundedVec<EntityRef<Solid>, 4096>,
+    pub notes: worth_query_decl::BoundedVec<EntityRef<Note>, 4096>,
 }
 
 pub type Edit = EditShop;
@@ -116,7 +117,7 @@ pub fn edit_shop(
                     Some(raw) => d.in_scope(ScopeKey::__from_raw_storage(raw)).insert(row)?,
                     None => d.insert(row)?,
                 };
-                out.solids.push(id);
+                out.solids.try_push(id)?;
             }
             ShopOp::SetSolidHeight {
                 scope_raw,
@@ -135,7 +136,7 @@ pub fn edit_shop(
             ShopOp::MoveSolidScope { solid, scope_raw } => {
                 d.move_scope(solid, ScopeKey::__from_raw_storage(scope_raw))?;
             }
-            ShopOp::InsertNote { number } => out.notes.push(d.insert(Note { number })?),
+            ShopOp::InsertNote { number } => out.notes.try_push(d.insert(Note { number })?)?,
         }
     }
     Ok(out)
@@ -152,12 +153,10 @@ worth_program! {
 }
 
 fn edit(s: &Session<Shop>, ops: Vec<ShopOp>) -> ShopOut {
-    s.act(Run::fresh(Edit {
+    s.act(Edit {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
 }
 
 fn solid(x: f64, height: i64) -> Solid {

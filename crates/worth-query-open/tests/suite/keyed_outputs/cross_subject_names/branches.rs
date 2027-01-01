@@ -16,11 +16,10 @@ impl World {
     /// An unrelated commit, so that a merge here is no fast-forward.
     pub(super) fn diverge(&self) {
         self.s
-            .act(Run::fresh(Arrange::one(ArrangeOp::SetWarehouseRevision {
+            .act(Arrange::one(ArrangeOp::SetWarehouseRevision {
                 warehouse: self.warehouse,
                 revision: 1,
-            })))
-            .and_then(Acted::executed)
+            }))
             .unwrap();
     }
 

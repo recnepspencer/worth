@@ -29,14 +29,14 @@ fn retired_on_source(new_part: bool) -> (World, Session<Yard>, BranchId, EntityR
             .revert_commit(supplier.pin().unwrap().commit())
             .unwrap();
         designer
-            .act(Run::fresh(EditAs {
+            .act(EditAs {
                 subject,
                 ops: worth_query_decl::BoundedVec::new(vec![YardOp::SetChunkGap {
                     chunk: row,
                     gap: 21,
                 }])
                 .unwrap(),
-            }))
+            })
             .unwrap();
         (w.parts[1], row)
     } else {
@@ -51,7 +51,7 @@ fn retired_on_source(new_part: bool) -> (World, Session<Yard>, BranchId, EntityR
         )
         .parts[0];
         let row = designer
-            .act(Run::fresh(EditAs {
+            .act(EditAs {
                 subject,
                 ops: worth_query_decl::BoundedVec::new(vec![YardOp::InsertWitnessedChunk {
                     key: worth_query_decl::InlineBytes::new(b"new").unwrap(),
@@ -59,10 +59,8 @@ fn retired_on_source(new_part: bool) -> (World, Session<Yard>, BranchId, EntityR
                     witnesses: vec![part.id()],
                 }])
                 .unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap()
-            .0
             .chunks[0];
         (part, row)
     };
@@ -177,14 +175,14 @@ fn after_landing(insert: bool, route: Return) {
     }
     let row = if let Some(row) = original {
         designer
-            .act(Run::fresh(EditAs {
+            .act(EditAs {
                 subject: w.parts[0],
                 ops: worth_query_decl::BoundedVec::new(vec![YardOp::SetChunkGap {
                     chunk: row,
                     gap: 21,
                 }])
                 .unwrap(),
-            }))
+            })
             .unwrap();
         row
     } else {

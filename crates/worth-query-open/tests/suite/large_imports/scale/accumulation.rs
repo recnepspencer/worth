@@ -5,7 +5,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthBinaryValue,
     WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, Home, Run, Session};
+use worth_query_host::{Draft, Error, Home, Session};
 use worth_query_open::{RamDisk, RamMedia};
 
 use crate::suite::fixture::{config, principal, EDITOR};
@@ -52,7 +52,7 @@ pub enum First {
 #[worth_query_decl::question(name = "ledger.sum", question = First, output = u64,)]
 pub struct Sum;
 
-#[worth_query_host::action(name = "ledger.seed_rows", writes(Wall, Door, Roof))]
+#[worth_query_host::action(ephemeral, name = "ledger.seed_rows", writes(Wall, Door, Roof))]
 pub fn seed_rows(d: &mut Draft<'_, Ledger, SeedRows>) -> Result<Rows, Error> {
     let wall = d.insert(Wall::default())?;
     let door = d.insert(Door::default())?;
@@ -133,16 +133,13 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn act<A>(s: &Session<Ledger>, input: A) -> A::Output
+fn act<A>(s: &Session<Ledger>, input: A) -> A::Made
 where
     Ledger: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
     A: worth_query_host::InstalledAction<Ledger, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    s.act(Run::fresh(input))
-        .and_then(Acted::executed)
-        .unwrap()
-        .0
+    s.act(input).unwrap()
 }
 
 pub struct Rows {
@@ -180,7 +177,7 @@ fn an_import_that_fills_the_history_leaves_the_tables_it_never_wrote_warm() {
     let (home, _) = home.open().unwrap();
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     // One row of each table is older than its import, one part of it.
-    let mut rows = act(&s, SeedRows {});
+    let mut rows = s.act_ephemeral(SeedRows {}).unwrap();
     assert_eq!(reran(&home, &s, &rows).len(), 3);
     // 16 cells a row, so 260,000 cells each: neither is too large for one
     // comparison, and both just fit the 524,288 the histories hold.

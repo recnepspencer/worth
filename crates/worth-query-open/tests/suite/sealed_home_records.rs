@@ -9,7 +9,7 @@ use worth_query_decl::{
     lowering::DisclosedField, lowering::SecretEnvelope, worth_program, Ability, BoundedString,
     BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthEntity, WorthRecord,
 };
-use worth_query_host::{Acted, Draft, Error, Home, HomeId, KmsScope, Run, Session};
+use worth_query_host::{Draft, Error, Home, HomeId, KmsScope, Session};
 use worth_query_open::{
     CursorKey, HomeConfig, LocalKmsProvider, RamDisk, RamMedia, RecoveryLimits,
 };
@@ -43,7 +43,7 @@ pub fn put_locker(
     w.put_record(Locker { name, combination })
 }
 
-#[worth_query_host::action(name = "vault.read_locker", writes(Note))]
+#[worth_query_host::action(ephemeral, name = "vault.read_locker", writes(Note))]
 pub fn read_locker(
     w: &mut Draft<'_, Vaults, ReadLocker>,
     name: BoundedString<8>,
@@ -144,11 +144,10 @@ fn key() -> BoundedString<8> {
 fn store(keeper: &Session<Vaults>, combination: u32) {
     let combination = sealed(combination);
     keeper
-        .act(Run::fresh(PutLocker {
+        .act(PutLocker {
             name: key(),
             combination,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 
@@ -197,9 +196,8 @@ fn an_action_reads_a_sealed_home_record_only_when_its_actor_may_reveal_it() {
     let clerk = member(&home, "clerk", CLERK);
     store(&keeper, 4711);
     let read = |who: &Session<Vaults>| {
-        who.act(Run::fresh(ReadLocker { name: key() }))
-            .and_then(Acted::executed)
-            .map(|(record, _)| record.map(|record| opened(&record.combination)))
+        who.act_ephemeral(ReadLocker { name: key() })
+            .map(|record| record.map(|record| opened(&record.combination)))
     };
     let refused = read(&clerk);
     assert!(
@@ -210,10 +208,7 @@ fn an_action_reads_a_sealed_home_record_only_when_its_actor_may_reveal_it() {
     );
     assert_eq!(read(&keeper).unwrap(), Some(4711));
     let next = sealed(1234);
-    keeper
-        .act(Run::fresh(ResealLocker { name: key(), next }))
-        .and_then(Acted::executed)
-        .unwrap();
+    keeper.act(ResealLocker { name: key(), next }).unwrap();
     assert_eq!(
         seen(&keeper),
         Some(1234),
@@ -228,13 +223,12 @@ fn a_sealed_home_record_outlives_undo_reopen_and_restore() {
         let home = open(&disk);
         let keeper = member(&home, "keeper", KEEPER);
         let combination = sealed(4711);
-        let (note, _) = keeper
-            .act(Run::fresh(PutLockerAndNote {
+        let note = keeper
+            .act(PutLockerAndNote {
                 name: key(),
                 combination,
                 note_text: BoundedString::new("set the lock").unwrap(),
-            }))
-            .and_then(Acted::executed)
+            })
             .unwrap();
         keeper
             .history()

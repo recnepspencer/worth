@@ -1,25 +1,27 @@
 use super::fixture::{principal, ram_home, text, Cad, CadOp, CadOps, EditCad, Part, OWNER};
 use worth_query_decl::{Ability, BranchProtection, EntityRef};
-use worth_query_host::{Acted, CommitId, Error, Run, Session, MAIN};
+use worth_query_host::{CommitId, Error, Session, MAIN};
 use worth_query_ops::OpsSessionExt;
 use worth_query_ops::TransactionKind;
 
 fn plate(maker: &Session<Cad>) -> (EntityRef<Part>, CommitId) {
     let (row, added) = maker
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
-            scope: None,
-            name: crate::suite::fixture::text("plate"),
-            x: 12,
-            y: 0,
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(crate::suite::fixture::InsertPart {
+                scope: None,
+                name: crate::suite::fixture::text("plate"),
+                x: 12,
+                y: 0,
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     (row, added.commit().unwrap())
 }
 
 fn set(s: &Session<Cad>, row: EntityRef<Part>, x: i64) -> CommitId {
-    s.act(Run::fresh(crate::suite::fixture::SetPartX { part: row, x }))
-        .and_then(Acted::executed)
+    s.observe_publication(|session| session.act(crate::suite::fixture::SetPartX { part: row, x }))
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap()
         .1
         .commit()
@@ -31,8 +33,8 @@ fn a_disjoint_writer_invalidates_the_inspected_clearance() {
     let home = ram_home();
     let maker = home.session(principal(&home, "maker", OWNER)).unwrap();
     let writer = home.session(principal(&home, "writer", OWNER)).unwrap();
-    let (res, _) = maker
-        .act(Run::fresh(EditCad {
+    let res = maker
+        .act(EditCad {
             batch: CadOps {
                 ops: vec![
                     CadOp::InsertPart {
@@ -53,8 +55,7 @@ fn a_disjoint_writer_invalidates_the_inspected_clearance() {
                     },
                 ],
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let [width, position] = [res.parts[0], res.parts[1]];
     let branches = maker.branches();
@@ -211,11 +212,13 @@ fn incomplete_disclosure_hides_clean_and_conflicting_picks_like_missing_commits(
         b.switch(source).unwrap();
         let cost = |amount| {
             maker
-                .act(Run::fresh(crate::suite::fixture::SetPartCost {
-                    part: row,
-                    cost: amount,
-                }))
-                .and_then(Acted::executed)
+                .observe_publication(|session| {
+                    session.act(crate::suite::fixture::SetPartCost {
+                        part: row,
+                        cost: amount,
+                    })
+                })
+                .map(|(made, receipt)| (made, receipt.unwrap()))
                 .unwrap()
                 .1
                 .commit()

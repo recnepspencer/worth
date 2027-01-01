@@ -7,7 +7,7 @@ use worth_query_decl::{
     WorthBinaryValue, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
-    Acted, Draft, Error, Home, InstalledAction, Occurrence, Run, ScheduledAction, Session, MAIN,
+    Draft, Error, Home, InstalledAction, Occurrence, ScheduledAction, Session, MAIN,
 };
 use worth_query_open::{PartBuilder, RamDisk, RamMedia};
 
@@ -40,14 +40,14 @@ impl<P> InstalledAction<P> for Edit
 where
     P: ProgramScope + Declares<Entity, Body>,
 {
-    type Output = Option<EntityRef<Body>>;
+    type Made = Option<EntityRef<Body>>;
     type Refusal = Error;
 
     fn apply(
         draft: &mut Draft<'_, P, Self>,
         input: Self,
         _: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         match input.op {
             BodyOp::InsertAndResize { cost } => {
                 let now = draft.now()?;
@@ -193,12 +193,10 @@ fn duplicate_schedule_handlers_across_parts_refuse_open_in_either_order() {
 
 fn insert(editor: &Session<App>, cost: i64) -> EntityRef<Body> {
     editor
-        .act(Run::fresh(Edit {
+        .act(Edit {
             op: BodyOp::InsertAndResize { cost },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
         .unwrap()
 }
 
@@ -217,19 +215,18 @@ fn narrowed_actions_reborrow_one_draft_and_previews_stay_unpublished() {
     assert_eq!(model.pin().unwrap().view(id).unwrap().length, 5);
     let preview = editor
         .preview(
-            worth_query_host::Run::fresh(Edit {
+            Edit {
                 op: BodyOp::SetLength { id, length: 11 },
-            }),
+            },
             |_, preview| Ok(preview.part::<Assembly>().part::<Model>().view(id)?.length),
         )
         .unwrap();
     assert_eq!(preview, 11);
     assert_eq!(model.pin().unwrap().view(id).unwrap().length, 5);
     model
-        .act(Run::fresh(Edit {
+        .act(Edit {
             op: BodyOp::SetLength { id, length: 7 },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     assert_eq!(editor.pin().unwrap().view(id).unwrap().length, 7);
     editor.branches().switch(MAIN).unwrap();
@@ -274,10 +271,9 @@ fn nested_part_memos_survive_reopen_and_track_their_settled_inputs() {
     // Only Width changes. The parent must inherit the nested dependency.
     home.session(actor)
         .unwrap()
-        .act(Run::fresh(Edit {
+        .act(Edit {
             op: BodyOp::SetLength { id, length: 7 },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     read(&home, 20, 1);
 }

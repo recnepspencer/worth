@@ -8,7 +8,7 @@
 
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{Acted, Frame, LivePage, Pace, RowDelta, Run, Session};
+use worth_query_host::{Frame, LivePage, Pace, RowDelta, Session};
 use worth_query_ops::Changes;
 
 use super::fixture::{
@@ -19,15 +19,13 @@ use super::one_job::AskOnce;
 
 fn insert(session: &Session<Cad>, name: &str, x: i64, y: i64) -> EntityRef<Part> {
     session
-        .act(Run::fresh(crate::suite::fixture::InsertPart {
+        .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text(name),
             x,
             y,
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap()
-        .0
 }
 
 pub(super) fn edit<F>(
@@ -57,10 +55,9 @@ pub(super) fn edit<F>(
         panic!("unsupported part field in live_frames::edit");
     };
     session
-        .act(Run::fresh(EditCad {
+        .act(EditCad {
             batch: CadOps { ops: vec![op] },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
 }
 
@@ -151,10 +148,7 @@ fn applying_every_frame_rebuilds_the_page_a_fresh_query_reads() {
     edit(&editor, c, Part::X, 3);
     assert_eq!(page.poll(), Seen::Rows(2));
     assert_eq!(rebuilt(&page, &editor), [a.id(), b.id()]);
-    editor
-        .act(Run::fresh(DeletePart { part: a }))
-        .and_then(Acted::executed)
-        .unwrap();
+    editor.act(DeletePart { part: a }).unwrap();
     assert_eq!(page.poll(), Seen::Rows(2));
     assert_eq!(rebuilt(&page, &editor), [b.id(), c.id()]);
 }

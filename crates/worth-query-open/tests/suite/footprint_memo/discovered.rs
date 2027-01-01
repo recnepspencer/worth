@@ -8,7 +8,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy, ScopeKey,
     WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Demanded, Draft, Error, GrantTarget, Home, ReadHead, Run, Session};
+use worth_query_host::{Demanded, Draft, Error, GrantTarget, Home, ReadHead, Session};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsReadExt;
 
@@ -111,11 +111,12 @@ pub enum EditOp {
     } = 8,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(name="receipt.edit_out",version=1,life=owner)]
 pub struct EditOut {
-    pub nodes: Vec<Id>,
-    pub children: Vec<EntityRef<Child>>,
-    pub vaults: Vec<EntityRef<Vault>>,
+    pub nodes: worth_query_decl::BoundedVec<Id, 4096>,
+    pub children: worth_query_decl::BoundedVec<EntityRef<Child>, 4096>,
+    pub vaults: worth_query_decl::BoundedVec<EntityRef<Vault>, 4096>,
 }
 
 pub type Edit = EditParts;
@@ -130,11 +131,11 @@ pub fn edit_parts(d: &mut Draft<'_, Parts, Edit>, op: EditOp) -> Result<EditOut,
                     .insert(Node { value })?,
                 None => d.insert(Node { value })?,
             };
-            out.nodes.push(id);
+            out.nodes.try_push(id)?;
         }
         EditOp::InsertNodeKeyed { key, value } => {
             out.nodes
-                .push(d.insert_keyed(&TextKey::new(key.as_str()), Node { value })?);
+                .try_push(d.insert_keyed(&TextKey::new(key.as_str()), Node { value })?)?;
         }
         EditOp::SetNodeValue { node, value } => d.set(node, Node::VALUE, value)?,
         EditOp::DeleteNode { node } => d.delete(node)?,
@@ -153,7 +154,7 @@ pub fn edit_parts(d: &mut Draft<'_, Parts, Edit>, op: EditOp) -> Result<EditOut,
                 )?,
                 None => d.insert_child(parent, &TextKey::new(key.as_str()), row)?,
             };
-            out.children.push(id);
+            out.children.try_push(id)?;
         }
         EditOp::SetChildValue { child, value } => d.set(child, Child::VALUE, value)?,
         EditOp::DeleteChild { scope_raw, child } => match scope_raw {
@@ -174,7 +175,7 @@ pub fn edit_parts(d: &mut Draft<'_, Parts, Edit>, op: EditOp) -> Result<EditOut,
                 drawing: None,
             })?;
             d.attach_blob(id, Vault::DRAWING, upload)?;
-            out.vaults.push(id);
+            out.vaults.try_push(id)?;
         }
     }
     Ok(out)
@@ -216,9 +217,9 @@ pub fn batch(
         match op {
             BatchOp::Edit(op) => {
                 let sub = d.subaction(Edit { op })?;
-                out.nodes.extend(sub.nodes);
-                out.children.extend(sub.children);
-                out.vaults.extend(sub.vaults);
+                out.nodes.try_extend(sub.nodes)?;
+                out.children.try_extend(sub.children)?;
+                out.vaults.try_extend(sub.vaults)?;
             }
             BatchOp::Connect(op) => d.subaction(Connect { op })?,
             BatchOp::SeedIncomingPair => {
@@ -241,7 +242,7 @@ pub fn batch(
                 d.subaction(Connect {
                     op: ConnectOp::Relate { from, to },
                 })?;
-                out.nodes.extend([from, to]);
+                out.nodes.try_extend([from, to])?;
             }
             BatchOp::SeedTwoHops => {
                 let root = d
@@ -289,7 +290,7 @@ pub fn batch(
                         })?;
                     }
                 }
-                out.nodes.extend([root, last, ends[0]]);
+                out.nodes.try_extend([root, last, ends[0]])?;
             }
         }
     }
@@ -394,12 +395,10 @@ fn held(disk: &RamDisk) -> (Home<Parts>, Interlude) {
 }
 
 fn edit(s: &Session<Parts>, ops: Vec<BatchOp>) -> EditOut {
-    s.act(Run::fresh(Batch {
+    s.act(Batch {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
 }
 
 /// How often the total of `tally` ran to be saved for `pin`, and its value.

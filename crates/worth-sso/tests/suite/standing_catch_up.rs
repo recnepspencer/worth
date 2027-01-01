@@ -10,7 +10,7 @@ use super::{
 };
 use std::num::NonZeroU8;
 use worth_query_decl::EntityId;
-use worth_query_host::{ApprovalDiscard, Home, HomeId, PrincipalStatus, Run, MAIN};
+use worth_query_host::{ApprovalDiscard, Home, HomeId, PrincipalStatus, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_sso::{
     FederatedSubject, IdentityHome, RelyingParty, ScimUserWrite, SsoStepUpAuthenticator,
@@ -72,7 +72,7 @@ pub(super) fn proposal_approved_by(app: &Home<App>, reviewer: &[u8]) -> Test {
     app.govern(|tx| tx.set_approval_group(MAIN, quality, Some(NonZeroU8::MIN)))?;
     let source = author.branches().create("proposal")?;
     author.branches().switch(source)?;
-    author.act(Run::fresh(Edit { size: 5 }))?.executed()?;
+    author.act(Edit { size: 5 })?;
     let plan = lander
         .branches()
         .review(worth_query_host::ReviewTarget::Merge(source))?;

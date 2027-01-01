@@ -14,24 +14,19 @@ fn duplicate_birth_discloses_only_a_readable_holder() {
     let (s, _, [_, a, _]) = setup(&home);
     let hidden = private_row(&home, &s);
     let peer = home.session(principal(&home, "peer", EDITOR)).unwrap();
-    let name = run(
-        &s,
-        NameParcel {
+    let name = s
+        .act_ephemeral(NameParcel {
             parcel: hidden,
             scheme: text("lot.names"),
             key: text("guess"),
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let taken = || {
-        taken(run(
-            &peer,
-            NameParcel {
-                parcel: a,
-                scheme: text("lot.names"),
-                key: text("guess"),
-            },
-        ))
+        taken(peer.act_ephemeral(NameParcel {
+            parcel: a,
+            scheme: text("lot.names"),
+            key: text("guess"),
+        }))
     };
     assert_eq!(
         taken(),
@@ -69,25 +64,20 @@ fn a_row_deny_hides_only_the_withheld_occurrence() {
     let home = open(&RamDisk::new());
     let (s, _, [_, a, hidden]) = setup(&home);
     let peer = home.session(principal(&home, "peer", EDITOR)).unwrap();
-    let name = run(
-        &s,
-        NameParcel {
+    let name = s
+        .act_ephemeral(NameParcel {
             parcel: hidden,
             scheme: text("lot.names"),
             key: text("guess"),
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     deny_read(&home, &peer, hidden);
     let attempt = |key: &str| {
-        run(
-            &peer,
-            NameParcel {
-                parcel: a,
-                scheme: text("lot.names"),
-                key: text(key),
-            },
-        )
+        peer.act_ephemeral(NameParcel {
+            parcel: a,
+            scheme: text("lot.names"),
+            key: text(key),
+        })
     };
     assert_eq!(taken(attempt("guess")), (name.id(), a.id()));
     run(

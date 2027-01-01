@@ -2,8 +2,6 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
-use worth_query_ops::OpsCommittedExt;
-
 #[derive(WorthEntity)]
 #[worth(name = "plan.source")]
 pub struct Source {
@@ -36,14 +34,14 @@ where
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Source>
         + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, Write>,
 {
-    type Output = Option<EntityRef<Source>>;
+    type Made = Option<EntityRef<Source>>;
     type Refusal = Error;
 
     fn apply(
         d: &mut Draft<'_, P, Self>,
         input: Self,
         _resources: &P::Resources,
-    ) -> Result<Self::Output, Self::Refusal> {
+    ) -> Result<Self::Made, Self::Refusal> {
         match input.op {
             WriteOp::Insert { calendar, support } => {
                 Ok(Some(d.insert(Source { calendar, support })?))
@@ -117,13 +115,15 @@ fn cones(workers: usize, order: [usize; 4], synchronize: bool) -> (String, usize
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let (id, receipt) = s
-        .act(Run::fresh(Write {
-            op: WriteOp::Insert {
-                calendar: 4,
-                support: 1,
-            },
-        }))
-        .and_then(Acted::executed)
+        .observe_publication(|session| {
+            session.act(Write {
+                op: WriteOp::Insert {
+                    calendar: 4,
+                    support: 1,
+                },
+            })
+        })
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     let id = id.unwrap();
     let pin = s.pin().unwrap();
@@ -187,24 +187,22 @@ fn a_clean_bridge_still_waits() {
             .0;
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
-    let (id, _) = s
-        .act(Run::fresh(Write {
+    let id = s
+        .act(Write {
             op: WriteOp::Insert {
                 calendar: 1,
                 support: 3,
             },
-        }))
-        .and_then(Acted::executed)
+        })
         .unwrap();
     let id = id.unwrap();
     calls.lock().unwrap().clear();
-    s.act(Run::fresh(Write {
+    s.act(Write {
         op: WriteOp::SetSupport {
             row: id,
             support: 5,
         },
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap();
     assert_eq!(s.pin().unwrap().output::<C>(id).unwrap(), Some(15));
     assert_eq!(*calls.lock().unwrap(), [5]);
@@ -322,8 +320,8 @@ fn emitting_cone(workers: usize) -> String {
     let who = principal(&home, "editor", EDITOR);
     let s = home.session(who).unwrap();
     let (source, receipt) = s
-        .act(Run::fresh(Both {}))
-        .and_then(Acted::executed)
+        .observe_publication(|session| session.act(Both {}))
+        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     assert_eq!(receipt.derived().settlement_waves, 3);
     let pin = s.pin().unwrap();

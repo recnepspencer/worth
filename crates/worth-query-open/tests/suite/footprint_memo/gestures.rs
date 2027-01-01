@@ -40,11 +40,11 @@ fn adopted_readings_are_durable_before_the_first_parent_read() {
         persisted_x(&home, &drag.pin().unwrap(), id, WARM),
         (0, true)
     );
-    drag.act(Run::fresh(crate::suite::fixture::EditCad {
+    drag.act(crate::suite::fixture::EditCad {
         batch: crate::suite::fixture::CadOps {
             ops: vec![crate::suite::fixture::CadOp::SetPartX { part: id, x: 42 }],
         },
-    }))
+    })
     .unwrap();
     assert_eq!(
         persisted_x(&home, &drag.pin().unwrap(), id, WARM),
@@ -106,23 +106,23 @@ fn adoption_compares_inputs_changed_on_the_parent_and_on_the_gesture() {
         );
     }
     editor
-        .act(Run::fresh(crate::suite::fixture::EditCad {
+        .act(crate::suite::fixture::EditCad {
             batch: crate::suite::fixture::CadOps {
                 ops: vec![crate::suite::fixture::CadOp::SetPartX {
                     part: ids[0],
                     x: 12,
                 }],
             },
-        }))
+        })
         .unwrap();
-    drag.act(Run::fresh(crate::suite::fixture::EditCad {
+    drag.act(crate::suite::fixture::EditCad {
         batch: crate::suite::fixture::CadOps {
             ops: vec![crate::suite::fixture::CadOp::SetPartX {
                 part: ids[1],
                 x: 34,
             }],
         },
-    }))
+    })
     .unwrap();
     drag.adopt(None).unwrap();
     let pin = editor.pin().unwrap();
@@ -137,14 +137,14 @@ fn adopted_sensitive_observations_stay_with_the_cleared_reader() {
     let id = parts(&editor, 1)[0];
     let cost = |pin: &ReadHead<Cad>| saved(&home, pin, Count::Cost(id).into());
     let drag = editor.begin_gesture().unwrap();
-    drag.act(Run::fresh(crate::suite::fixture::EditCad {
+    drag.act(crate::suite::fixture::EditCad {
         batch: crate::suite::fixture::CadOps {
             ops: vec![crate::suite::fixture::CadOp::SetPartCost {
                 part: id,
                 cost: 987,
             }],
         },
-    }))
+    })
     .unwrap();
     assert_eq!(cost(&drag.pin().unwrap()), (987, true));
     drag.adopt(None).unwrap();
@@ -188,11 +188,11 @@ fn adoption_saves_an_answer_with_what_it_was_given() {
     let (home, editor) = editor_home();
     let id = parts(&editor, 1)[0];
     let drag = editor.begin_gesture().unwrap();
-    drag.act(Run::fresh(crate::suite::fixture::EditCad {
+    drag.act(crate::suite::fixture::EditCad {
         batch: crate::suite::fixture::CadOps {
             ops: vec![crate::suite::fixture::CadOp::SetPartX { part: id, x: 21 }],
         },
-    }))
+    })
     .unwrap();
     let twice = Count::sum(&[Count::X(id).tagged(WARM), Count::X(id).tagged(COLD)]);
     let on = drag.pin().unwrap();
@@ -210,11 +210,8 @@ fn inherited_access_must_still_reach_the_document_at_adoption() {
     for moved in [false, true] {
         let (home, editor, reader, (first, second, doc)) = drive();
         let drag = editor.begin_gesture().unwrap();
-        drag.act(Run::fresh(crate::suite::fixture::SetDocSize {
-            doc,
-            size: 99,
-        }))
-        .unwrap();
+        drag.act(crate::suite::fixture::SetDocSize { doc, size: 99 })
+            .unwrap();
         let size = |pin: &ReadHead<Drive>| {
             let ask = || home.save::<SeenSize>(pin, doc).unwrap();
             let (size, ran) = runs::<_, SeenSize, _>(&home, pin, ask);

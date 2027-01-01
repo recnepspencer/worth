@@ -6,7 +6,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, WorthBinaryValue,
     WorthEntity, WorthProducer, WorthReach,
 };
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session};
+use worth_query_host::{Draft, Error, GrantTarget, Home, Session};
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
 use worth_query_ops::OpsDraftAdvancedExt;
 use worth_query_ops::OpsReadExt;
@@ -124,7 +124,7 @@ pub type Edit = EditStock;
 pub fn edit_stock(
     w: &mut Draft<'_, Stockroom, Edit>,
     ops: worth_query_decl::BoundedVec<PickOrderOp, 4096>,
-) -> Result<Vec<Task>, Error> {
+) -> Result<worth_query_decl::BoundedVec<Task, 65536>, Error> {
     let mut out = Vec::new();
     for op in ops.as_slice().iter().cloned() {
         match op {
@@ -176,7 +176,7 @@ pub fn edit_stock(
             }
         }
     }
-    Ok(out)
+    Ok(worth_query_decl::BoundedVec::new(out)?)
 }
 #[worth_query_decl::settle_inputs(reaches(Unlisted, Short))]
 pub struct AttemptClaims;
@@ -223,12 +223,11 @@ fn open(disk: &RamDisk) -> Home<Stockroom> {
 }
 
 fn edit(s: &Session<Stockroom>, ops: Vec<PickOrderOp>) -> Vec<Task> {
-    s.act(Run::fresh(Edit {
+    s.act(Edit {
         ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-    }))
-    .and_then(Acted::executed)
+    })
     .unwrap()
-    .0
+    .to_vec()
 }
 
 fn tasks(w: &mut Writer<'_>, count: u64) -> Result<Vec<Task>, Error> {
@@ -311,12 +310,9 @@ fn catching_an_undeclared_reach_cannot_publish_a_required_output() {
         .unwrap()
         .0;
     let s = home.session(principal(&home, "picker", OWNER)).unwrap();
-    let result = s
-        .act(Run::fresh(Edit {
-            ops: worth_query_decl::BoundedVec::new(vec![PickOrderOp::SeedTasks { count: 1 }])
-                .unwrap(),
-        }))
-        .and_then(Acted::executed);
+    let result = s.act(Edit {
+        ops: worth_query_decl::BoundedVec::new(vec![PickOrderOp::SeedTasks { count: 1 }]).unwrap(),
+    });
     assert!(matches!(
         result,
         Err(ref __e) if __e.code() == "HOST_PRODUCER_DEFECT"));
@@ -336,26 +332,28 @@ fn required_producer_cannot_publish_a_caught_refusal_at_the_ranked_cut() {
         .0;
     let s = home.session(principal(&home, "picker", OWNER)).unwrap();
     let v = edit(&s, vec![PickOrderOp::SeedTasks { count: 3 }]);
-    let result = s
-        .act(Run::fresh(Edit {
-            ops: worth_query_decl::BoundedVec::new(vec![
-                PickOrderOp::RelateAuthored {
-                    from: v[0],
-                    to: v[1],
-                },
-                PickOrderOp::RelateAisle {
-                    from: v[1],
-                    to: v[2],
-                },
-                PickOrderOp::SetStart {
-                    task: v[2],
-                    start: Some(v[0]),
-                },
-            ])
-            .unwrap(),
-        }))
-        .and_then(Acted::executed);
-    limit(result.map(|_| true), "stock.one", TraversalLimit::Edges);
+    let result = s.act(Edit {
+        ops: worth_query_decl::BoundedVec::new(vec![
+            PickOrderOp::RelateAuthored {
+                from: v[0],
+                to: v[1],
+            },
+            PickOrderOp::RelateAisle {
+                from: v[1],
+                to: v[2],
+            },
+            PickOrderOp::SetStart {
+                task: v[2],
+                start: Some(v[0]),
+            },
+        ])
+        .unwrap(),
+    });
+    limit(
+        result.map_err(worth_query_host::Error::from).map(|_| true),
+        "stock.one",
+        TraversalLimit::Edges,
+    );
     assert!(!s.pin().unwrap().reaches::<PickOrder>(v[0], v[2]).unwrap());
 }
 
