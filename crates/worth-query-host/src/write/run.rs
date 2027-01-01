@@ -84,9 +84,16 @@ pub struct Run<'a, A: WorthAction> {
     input: Input<'a, A>,
     proof: Option<&'a FreshAuthProof>,
     repeat: Repeat,
-    reviewed: Option<(&'a ReviewedHead, super::RunKey)>,
+    reviewed: Option<Review<'a>>,
     precondition: Option<QueryCondition<'a>>,
     settlement_limit: Option<(worth_exec::ExecutionBudget, worth_exec::CancellationToken)>,
+}
+
+enum Review<'a> {
+    /// The caller reviewed this exact revision. It belongs in the receipt.
+    Revision(&'a ReviewedHead),
+    /// The caller reviewed query content. This position fences execution only.
+    Query(&'a ReviewedHead),
 }
 
 enum Input<'a, A: WorthAction> {
@@ -99,6 +106,7 @@ pub(crate) struct Request<'a, A> {
     pub intent: worth_authz::IntentDigest,
     pub proof: Option<&'a FreshAuthProof>,
     pub reviewed: Option<&'a ReviewedHead>,
+    query_fence: Option<&'a ReviewedHead>,
     pub slots: Vec<Option<Value>>,
     pub approved: Option<(
         &'a worth_home::ApprovalProposal,
@@ -144,8 +152,22 @@ impl<'a, A: WorthAction<Basis = Reviewed> + WorthRow> Run<'a, A> {
         Self {
             input: Input::Fresh(input),
             proof: None,
+            repeat: key.reviewed::<A>(None),
+            reviewed: Some(Review::Revision(head)),
+            precondition: None,
+            settlement_limit: None,
+        }
+    }
+
+    /// Fence the first execution at the sampled position. A query condition
+    /// is mandatory and its validator belongs in the caller's request digest.
+    /// A receipt can answer a retry after the position has moved.
+    pub fn reviewed_query(head: &'a ReviewedHead, input: A) -> Self {
+        Self {
+            input: Input::Fresh(input),
+            proof: None,
             repeat: Repeat::Fresh,
-            reviewed: Some((head, key)),
+            reviewed: Some(Review::Query(head)),
             precondition: None,
             settlement_limit: None,
         }
@@ -156,7 +178,12 @@ impl<'a, A: WorthAction + WorthRow> Run<'a, A> {
     /// Commit at most once per branch and key.
     #[must_use]
     pub fn with_request_key(mut self, key: super::RunKey) -> Self {
-        self.repeat = key.bind();
+        self.repeat = match self.reviewed {
+            // The revision constructor already chose its mandatory key.
+            Some(Review::Revision(_)) => self.repeat,
+            Some(Review::Query(head)) => key.reviewed::<A>(Some(head.reader())),
+            None => key.bind(),
+        };
         self
     }
 
@@ -191,16 +218,23 @@ impl<'a, A: WorthAction + WorthRow> Run<'a, A> {
     pub(crate) fn resolve(
         self,
         branch: BranchId,
-        actor: EntityId,
+        reader: worth_relational::Reader,
     ) -> Result<Request<'a, A>, Error> {
-        let (reviewed, mut repeat) = if let Some((head, key)) = self.reviewed {
-            if !matches!(self.input, Input::Fresh(_)) {
-                return Err(worth_relational::Error::StalePlan.into());
+        let actor = reader.principal();
+        let (reviewed, query_fence) = match self.reviewed {
+            Some(Review::Revision(head)) => (Some(head), None),
+            Some(Review::Query(head)) => {
+                if head.reader() != reader {
+                    return Err(worth_relational::Error::ForeignView.into());
+                }
+                if self.precondition.is_none() {
+                    return Err(worth_relational::Error::StalePlan.into());
+                }
+                (None, Some(head))
             }
-            (Some(head), key.reviewed::<A>()?)
-        } else {
-            (None, self.repeat)
+            None => (None, None),
         };
+        let mut repeat = self.repeat;
         let (subject, slots, approved) = match (self.input, &mut repeat) {
             (Input::Fresh(input), Repeat::Keyed { request, .. }) if !A::FIELDS.is_empty() => {
                 let subject = input.subject(actor).into();
@@ -232,6 +266,7 @@ impl<'a, A: WorthAction + WorthRow> Run<'a, A> {
             subject,
             proof: self.proof,
             reviewed,
+            query_fence,
             slots,
             approved,
             repeat,
@@ -243,8 +278,8 @@ impl<'a, A: WorthAction + WorthRow> Run<'a, A> {
 }
 
 impl<A: WorthAction + WorthRow> Request<'_, A> {
-    /// Shared execution body for `Session::act*`, `WorkspaceGesture::act`,
-    /// `preview`, and `prepare_preview`: applies `settlement_limit`, runs any
+    /// Shared execution body for `Session::act*`,
+    /// `preview`, and `with_run`: applies `settlement_limit`, runs any
     /// read-only query precondition, decodes canonical slots, runs `A::apply`,
     /// and validates the output before commit.
     pub(crate) fn apply<P: worth_query_decl::lowering::ProgramScope, E>(
@@ -259,6 +294,13 @@ impl<A: WorthAction + WorthRow> Request<'_, A> {
     {
         if let Some((budget, stop)) = &self.settlement_limit {
             draft.limit_settlement_inner(*budget, stop.clone());
+        }
+        if let Some(head) = self.query_fence {
+            draft
+                .inner
+                .tx
+                .expect_head(head.position())
+                .map_err(Error::from)?;
         }
         if let Some(guard) = self.precondition.as_mut()
             && !(guard.0)(&mut draft.inner)?

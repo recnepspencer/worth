@@ -175,7 +175,7 @@ fn display_edit_then_undo(
     scale: u32,
 ) -> (Session<Sheet>, Vec<Selection>, PinnedSnapshot<Sheet>) {
     let (s, faces) = sheet(home);
-    let line = s.branch().unwrap();
+    let line = s.current_branch().unwrap();
     let original = s.pin().unwrap().commit();
     let face = faces[0].0;
     s.act(Run::fresh(SetFaceWidth {
@@ -221,7 +221,7 @@ fn display_misses_leave_the_authored_undo_and_redo_intact_across_reopen() {
     let home = open(&disk);
     let (s, faces, edited) = display_edit_then_undo(&home, 1);
     let who = s.principal();
-    let line = s.branch().unwrap();
+    let line = s.current_branch().unwrap();
     let head = edited.commit();
     let pending = s.pin().unwrap();
     let original = pending.commit();

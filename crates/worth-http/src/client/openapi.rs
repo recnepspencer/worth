@@ -28,11 +28,13 @@ fn object(properties: Value) -> Value {
     json!({"type":"object","additionalProperties":false,"properties":properties,"required":required})
 }
 
-fn properties(fields: &[(&str, Scalar)], nullable: bool) -> Value {
+fn properties(fields: &[(&str, Scalar)], nullable: impl Fn(&str) -> bool) -> Value {
     let mut properties = Map::new();
     for &(name, kind) in fields {
         let mut field = schema(kind);
-        if nullable && let Some(ty) = field.get_mut("type") {
+        if nullable(name)
+            && let Some(ty) = field.get_mut("type")
+        {
             *ty = json!([ty.take(), "null"]);
         }
         properties.insert(name.to_owned(), field);
@@ -155,7 +157,9 @@ fn post(paths: &mut Map<String, Value>, route: &super::Post<'_>, refusal: &Value
     let output = match shape.scalar {
         Some(ty) => schema(ty),
         None if shape.output.is_empty() => json!({"type":"null"}),
-        None => object(properties(&shape.output, false)),
+        None => object(properties(&shape.output, |name| {
+            shape.nullable.contains(&name)
+        })),
     };
     let digest = json!({"type":"string"});
     let verbs: &[&str] = if shape.quorum {
@@ -236,7 +240,7 @@ pub(super) fn document(contract: &ClientContract<'_>) -> String {
     let mut live = Map::new();
     let refusal = json!({"description":"Request refused","content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}}});
     for route in &contract.routes {
-        let fields = properties(&route.projection.fields, true);
+        let fields = properties(&route.projection.fields, |_| true);
         let row = object(json!({"id":{"type":"string"},"fields":object(fields.clone())}));
         let (mut params, remaining) = inputs(route.path, &route.projection.params, &[]);
         let has_params = route.projection.params.len() > params.len();

@@ -75,9 +75,25 @@ pub enum Excess {
 #[derive(worth_query_decl::WorthProducer)]
 #[worth(name="stock.check",subject=Item,output=u32,refusal=Excess,reads(Item::QUANTITY))]
 pub struct Check;
+#[derive(serde::Serialize, worth_query_decl::WorthOutput)]
+pub struct Receipt {
+    note: Option<String>,
+}
 #[worth_query_host::action(name="stock.recount",subject=item,writes(Item::QUANTITY))]
 pub fn recount(
     d: &mut Draft<'_, Warehouse, Recount>,
+    item: EntityRef<Item>,
+    quantity: u32,
+) -> Result<Receipt, Error> {
+    d.set(item, Item::QUANTITY, quantity)?;
+    Ok(Receipt {
+        note: (quantity > 0).then(|| "counted".into()),
+    })
+}
+
+#[worth_query_host::action(name="stock.adjust",basis=reviewed,subject=item,writes(Item::QUANTITY))]
+pub fn adjust(
+    d: &mut Draft<'_, Warehouse, Adjust>,
     item: EntityRef<Item>,
     quantity: u32,
 ) -> Result<(), Error> {
@@ -87,16 +103,31 @@ pub fn recount(
 worth_program! {
     pub struct Warehouse;
     name:"warehouse",
-    declare:[Item,Role,Create,Release,Items,Recount,Check],
+    declare:[Item,Role,Create,Release,Items,Recount,Adjust,Check],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
     expose Dispatch at "/v1" {
         read Items => "revisions/{revision}",
+        act Adjust => "items/{item}/adjust",
         act Recount => "items/{item}/recount",
         act Release => "items/{item}/release",
     }
 }
 
 fn post(home: &Home<Warehouse>, path: &str, who: &str, body: &Value, status: u16) -> Test<Value> {
+    let request = String::from_utf8(bank::request(
+        "POST",
+        path,
+        "Content-Type: application/json\r\n",
+        &body.to_string(),
+    ))?
+    .replace("Bearer verified", &format!("Bearer {who}"));
+    let text = exchange(home, request.as_bytes(), status)?;
+    Ok(serde_json::from_str(
+        text.split_once("\r\n\r\n").ok_or("body")?.1,
+    )?)
+}
+
+fn exchange(home: &Home<Warehouse>, request: &[u8], status: u16) -> Test<String> {
     let door = WorthHttpServer::new(
         home.clone(),
         Dispatch::router()?,
@@ -105,20 +136,115 @@ fn post(home: &Home<Warehouse>, path: &str, who: &str, body: &Value, status: u16
     )?;
     let mut r = door.reactor()?;
     let id = r.connect(None)?;
-    let request = String::from_utf8(bank::request(
-        "POST",
-        path,
-        "Content-Type: application/json\r\n",
-        &body.to_string(),
-    ))?
-    .replace("Bearer verified", &format!("Bearer {who}"));
     let mut out = Vec::new();
-    r.step(id, request.as_bytes(), &mut out)?;
+    r.step(id, request, &mut out)?;
     let text = String::from_utf8(out)?;
     assert!(text.starts_with(&format!("HTTP/1.1 {status} ")), "{text}");
-    Ok(serde_json::from_str(
-        text.split_once("\r\n\r\n").ok_or("body")?.1,
-    )?)
+    Ok(text)
+}
+
+fn review(home: &Home<Warehouse>) -> Test<String> {
+    let page = exchange(home, &bank::request("GET", "/v1/revisions/3", "", ""), 200)?;
+    Ok(page
+        .lines()
+        .find_map(|s| s.strip_prefix("ETag: "))
+        .ok_or("ETag")?
+        .to_owned())
+}
+
+fn adjustment(item: EntityRef<Item>, tag: &str, key: &str, quantity: u32) -> Vec<u8> {
+    bank::request(
+        "POST",
+        &format!("/v1/items/{}/adjust", BASE.encode(item.id().to_le_bytes())),
+        &format!("Content-Type: application/json\r\nIf-Match: {tag}\r\n{key}"),
+        &json!({"quantity":quantity}).to_string(),
+    )
+}
+
+#[test]
+fn reviewed_retry_replays_the_receipt_after_the_commit_moves_the_head() -> Test {
+    let (home, item, author) = warehouse()?;
+    let tag = review(&home)?;
+    let key = "Idempotency-Key: count-1\r\n";
+    let request = adjustment(item, &tag, key, 10);
+    assert!(exchange(&home, &request, 200)?.contains(r#""outcome":"Executed""#));
+    let session = home.session(author)?;
+    let committed = session.review_position()?;
+    assert_ne!(tag, review(&home)?);
+    assert!(exchange(&home, &request, 200)?.contains(r#""outcome":"Replayed""#));
+    assert_eq!(session.review_position()?, committed);
+    exchange(&home, &adjustment(item, &tag, key, 20), 409)?;
+    exchange(&home, &adjustment(item, &review(&home)?, key, 10), 409)?;
+    assert_eq!(session.pin()?.view(item)?.quantity, 10);
+    Ok(())
+}
+
+#[test]
+fn first_execution_requires_a_query_and_fences_the_sampled_position_even_without_a_key() -> Test {
+    use worth_query_host::{QueryCondition, RunKey};
+    let (home, item, author) = warehouse()?;
+    let session = home.session(author)?;
+    let position = session.review_position()?;
+    let adjust = || Run::reviewed_query(&position, Adjust { item, quantity: 30 });
+    assert!(session.act(adjust()).is_err());
+    session.act(Run::fresh(Create {}))?.executed()?;
+    for keyed in [false, true] {
+        let guard = QueryCondition::new(|| Ok(Items { version: 3 }), None, None, |_| Ok(true));
+        let run = adjust().require_query(guard);
+        let run = if keyed {
+            run.with_request_key(RunKey::unbounded([23; 32]))
+        } else {
+            run
+        };
+        assert!(matches!(session.act(run), Err(e) if e.is_lost_race()));
+    }
+    assert_eq!(session.pin()?.view(item)?.quantity, 0);
+    Ok(())
+}
+
+#[test]
+fn keyless_review_executes_again_when_disclosed_content_returns() -> Test {
+    let (home, item, author) = warehouse()?;
+    let path = format!("/v1/items/{}/recount", BASE.encode(item.id().to_le_bytes()));
+    post(&home, &path, "verified", &json!({"quantity":10}), 200)?;
+    let original = review(&home)?;
+    let session = home.session(author)?;
+    for quantity in [20, 10, 20] {
+        let tag = review(&home)?;
+        assert_eq!(tag == original, quantity == 20);
+        let response = exchange(&home, &adjustment(item, &tag, "", quantity), 200)?;
+        assert!(response.contains(r#""outcome":"Executed""#), "{response}");
+        assert_eq!(session.pin()?.view(item)?.quantity, quantity);
+    }
+    Ok(())
+}
+
+#[test]
+fn optional_result_is_a_required_nullable_field_on_the_wire() -> Test {
+    let (home, item, author) = warehouse()?;
+    let path = format!("/v1/items/{}/recount", BASE.encode(item.id().to_le_bytes()));
+    for (quantity, note) in [(10, json!("counted")), (0, Value::Null)] {
+        let response = post(&home, &path, "verified", &json!({"quantity":quantity}), 200)?;
+        assert_eq!(
+            response,
+            json!({"outcome":"Executed","result":{"note":note}})
+        );
+        assert_eq!(home.session(author)?.pin()?.view(item)?.quantity, quantity);
+    }
+    let pin = Dispatch::wire_contract()?;
+    let contract = Dispatch::router()?;
+    let contract = contract.client_contract()?;
+    contract.check_pin(&pin)?;
+    assert!(pin.contains(r#""output":{"note":"Text?"}"#), "{pin}");
+    assert!(contract.check_pin(&pin.replace("Text?", "Text")).is_err());
+    let api: Value = serde_json::from_str(&Dispatch::openapi()?)?;
+    let output = api.pointer("/paths/~1v1~1items~1{item}~1recount/post/responses/200/content/application~1json/schema/oneOf/0/properties/result").ok_or("result")?;
+    assert_eq!(
+        output.pointer("/properties/note/type"),
+        Some(&json!(["string", "null"]))
+    );
+    assert_eq!(output.get("required"), Some(&json!(["note"])));
+    Ok(())
 }
 
 fn warehouse() -> Test<(Home<Warehouse>, EntityRef<Item>, worth_query_decl::EntityId)> {
@@ -319,7 +445,7 @@ fn external_supplier_get_post_and_sse_are_byte_identical_across_hidden_inventory
 }
 
 #[test]
-fn generated_plan_and_vote_clients_follow_the_published_paths() -> Test {
+fn generated_clients_follow_published_paths_and_require_nullable_results() -> Test {
     let api: Value = serde_json::from_str(&Dispatch::openapi()?)?;
     assert_eq!(api.pointer("/openapi"), Some(&json!("3.1.0")));
     for verb in ["plan", "approve", "execute"] {
@@ -346,20 +472,53 @@ fn generated_plan_and_vote_clients_follow_the_published_paths() -> Test {
         .join(format!("dispatch-client-{}", std::process::id()));
     std::fs::create_dir(&root)?;
     bundle.sync_dir(&root)?;
+    std::fs::write(
+        root.join("count.ts"),
+        r#"
+import {post_v1_items_item_recount as recount, type post_v1_items_item_recount_output as Receipt} from './index';
+
+async function count() {
+  const receipts: Receipt[] = [{note: 'counted'}, {note: null}];
+  if (false) {
+    // @ts-expect-error null is explicit, the member cannot be omitted
+    receipts.push({});
+    // @ts-expect-error the only non-null value is text
+    receipts.push({note: 1});
+  }
+  const send = (result: unknown) => recount(async () => ({
+    status: 200, body: JSON.stringify({outcome: 'Executed', result})
+  }), {item: 'x', quantity: 1});
+  for (const receipt of receipts) {
+    const reply = await send(receipt);
+    if (!reply.ok || reply.outcome !== 'Executed') throw Error('missing receipt');
+    const note: string | null = reply.value.note;
+    if (note !== receipt.note) throw Error('wrong note');
+  }
+  for (const invalid of [{}, {note: 1}]) {
+    if ((await send(invalid)).ok) throw Error('accepted malformed receipt');
+  }
+}
+void count();
+"#,
+    )?;
     let status = std::process::Command::new("tsc")
         .current_dir(&root)
         .args([
             "--strict",
             "--noUnusedLocals",
-            "--noEmit",
             "--target",
             "ES2022",
             "--module",
             "Node16",
-            "index.ts",
+            "count.ts",
         ])
         .status()?;
-    std::fs::remove_dir_all(root)?;
     assert!(status.success());
+    let node = std::process::Command::new("node")
+        .current_dir(&root)
+        .arg("count.js")
+        .status()?;
+    std::fs::remove_dir_all(root)?;
+    assert!(node.success());
     Ok(())
 }

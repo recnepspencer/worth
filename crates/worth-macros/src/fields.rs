@@ -32,6 +32,15 @@ pub(crate) struct Field {
 /// The named fields of a struct (none for a unit struct), refusing enums,
 /// unions, tuple structs and generic declarations.
 pub(crate) fn named_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field>> {
+    let fields = record_fields(input, what)?;
+    for field in &fields {
+        check_scalar(&field.ty)?;
+    }
+    Ok(fields)
+}
+
+/// A serialized response record need not satisfy the storage policy.
+pub(crate) fn record_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field>> {
     if !input.generics.params.is_empty() {
         return Err(Error::new(
             input.generics.span(),
@@ -57,7 +66,6 @@ pub(crate) fn named_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field>
     fields
         .into_iter()
         .map(|field| {
-            check_scalar(&field.ty)?;
             let ident = field
                 .ident
                 .clone()

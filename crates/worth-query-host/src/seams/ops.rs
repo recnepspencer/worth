@@ -1,47 +1,37 @@
 //! Operator session, branch, and ref-transaction runtime trait implementations.
 
-use worth_authz::{FreshAuthProof, Grant, GrantTarget, Rights};
-use worth_home::BranchIntent;
+use worth_authz::{Grant, GrantTarget, Rights};
+
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_merge::ApprovalDigest;
+
 use worth_query_decl::lowering::{
-    Action, Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, Latest, ProgramScope,
-    RawIndexProbe, ReaderFold, Record, Reduced, ReleasedFold, WorthAction, WorthEntity, WorthFold,
-    WorthIndex, WorthRecord, WorthRow, WorthSettledRow,
+    Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, ProgramScope, RawIndexProbe,
+    ReaderFold, Record, Reduced, ReleasedFold, WorthEntity, WorthFold, WorthIndex, WorthRecord,
+    WorthSettledRow,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_query_runtime::{
     ChangesDriver, LiveFoldDriver, LiveId, LiveSettledDriver, RuntimeBranchesOps,
-    RuntimeConflictReviewOps, RuntimeReadiness, RuntimeRefTxOps, RuntimeSessionOps,
-    SignedMergeStatus, SignedPlanState, StagedSignedState, TagChange,
+    RuntimeConflictReviewOps, RuntimeReadiness, RuntimeRefTxOps, RuntimeSessionOps, TagChange,
 };
 use worth_relational::{BranchHead, ExpectedSharingToken, Sharing};
 
 use super::ops_live::{changes_driver, fold_driver, settled_driver};
 use crate::disclose::DisclosedEntity;
-use crate::home::{ApprovalProposal, ApprovalReadiness, Home};
+use crate::home::{ApprovalReadiness, Home};
 use crate::live::{Frame, Pace};
-use crate::read::{PreviewSnapshot, ReviewedHead, RowChange, Shown};
+use crate::read::{ReviewedHead, RowChange, Shown, WorldRead};
 use crate::session::{Conflict, ConflictReview, RefTransaction, Session, SessionBranches};
-use crate::write::{ActionPlan, Draft};
+
 use crate::Error;
 
 impl<P: ProgramScope> RuntimeSessionOps<P> for Session<P> {
     type Shown = Shown<P>;
     type ReviewedHead = ReviewedHead;
     type Disclosed<E> = DisclosedEntity<E>;
-    type Preview<'a> = PreviewSnapshot<'a, P>;
-    type ActionPlan<A: WorthAction> = ActionPlan<A>;
     type Pace = Pace;
     type ChangesFrame = Frame<u64, Vec<RowChange>>;
     type FoldFrame<T> = Frame<T, T>;
-    type Readiness = ApprovalReadiness;
-    type Proposal = ApprovalProposal;
-
-    fn runtime_wrap_proposal(raw: worth_home::ApprovalProposal) -> Self::Proposal {
-        ApprovalProposal::new(raw)
-    }
-
     fn runtime_grant(&self, grant: &Grant) -> Result<(), Error>
     where
         P: WorthProgram,
@@ -105,18 +95,6 @@ impl<P: ProgramScope> RuntimeSessionOps<P> for Session<P> {
     fn runtime_has_unrestricted_read_disclosure(&self) -> Result<bool, Error> {
         self.has_unrestricted_read_disclosure_inner()
     }
-    fn runtime_plan_branch_action<A: WorthAction<Basis = Latest> + WorthRow>(
-        &self,
-        source: BranchId,
-        input: A,
-        intent: &BranchIntent,
-    ) -> Result<Self::ActionPlan<A>, Error>
-    where
-        P: WorthProgram + Declares<Action, A>,
-    {
-        self.plan_branch_action_inner(source, input, intent)
-    }
-
     fn runtime_changes(&self) -> Result<ChangesDriver<Self::ChangesFrame>, Error> {
         Ok(changes_driver(self.changes()?))
     }
@@ -152,50 +130,6 @@ impl<P: ProgramScope> RuntimeSessionOps<P> for Session<P> {
         Ok(settled_driver(self.live_settled_inner::<I>(probe, pace)?))
     }
 
-    fn runtime_inspect_signed_merge<A: WorthAction<Basis = Latest> + WorthRow, R>(
-        &self,
-        plan: &SignedPlanState,
-        inspect: impl FnOnce(&A, &Self::Preview<'_>) -> Result<R, Error>,
-    ) -> Result<(Self::Readiness, R), Error>
-    where
-        P: WorthProgram + Declares<Action, A>,
-    {
-        self.inspect_signed_merge_inner(plan, inspect)
-    }
-
-    fn runtime_prepare_signed_merge<A: WorthAction<Basis = Latest> + WorthRow, R>(
-        &self,
-        plan: &SignedPlanState,
-        proof: Option<&FreshAuthProof>,
-        inspect: impl FnOnce(&Self::Preview<'_>) -> Result<R, Error>,
-    ) -> Result<Result<(StagedSignedState, R), SignedMergeStatus>, Error>
-    where
-        P: WorthProgram + Declares<Action, A>,
-    {
-        self.prepare_signed_merge_inner::<A, R>(plan, proof, inspect)
-    }
-
-    fn runtime_publish_signed_merge(
-        &self,
-        staged: StagedSignedState,
-    ) -> Result<SignedMergeStatus, Error>
-    where
-        P: WorthProgram,
-    {
-        self.publish_signed_merge_inner(staged)
-    }
-
-    fn runtime_signed_merge_status(
-        &self,
-        ticket: [u8; 32],
-        expected: ApprovalDigest,
-    ) -> Result<SignedMergeStatus, Error>
-    where
-        P: WorthProgram,
-    {
-        self.signed_merge_status_inner(ticket, expected)
-    }
-
     fn runtime_live_impact<E: WorthEntity, T: FieldType, const I: u16>(
         &self,
         field: FieldRef<E, T, I>,
@@ -204,7 +138,7 @@ impl<P: ProgramScope> RuntimeSessionOps<P> for Session<P> {
         P: Declares<Entity, E>,
     {
         let core = &self.inner.core;
-        core.open_view(self.inner.branch()?, self.inner.reader(), None)?;
+        core.open_view(self.inner.current_branch()?, self.inner.reader(), None)?;
         let table = E::ENTITY.table();
         let aspect = core.lowered.layout(table)?.aspect_of(field.index())?;
         self.inner
@@ -302,32 +236,17 @@ impl<P: ProgramScope> RuntimeBranchesOps<P> for SessionBranches<'_, P> {
 
 impl<P: WorthProgram> RuntimeRefTxOps<P> for RefTransaction<'_, P> {
     type Home = Home<P>;
-    type Review = ConflictReview<P>;
-    type Draft<'d, A> = Draft<'d, P, A>;
-
     fn runtime_target_in(&self, home: &Self::Home) -> Option<BranchId> {
         self.target_in_inner(home)
     }
     fn runtime_set_sharing(self, branch: BranchId, sharing: Sharing) -> Self {
         self.set_sharing_inner(branch, sharing)
     }
-    fn runtime_plan_signed_merge<A: WorthAction<Basis = Latest> + WorthRow>(
-        self,
-        reviewed: &Self::Review,
-        ticket: [u8; 32],
-        input: A,
-        apply: fn(&mut Self::Draft<'_, A>, A, &P::Resources) -> Result<(), Error>,
-    ) -> Result<SignedPlanState, Error>
-    where
-        P: Declares<Action, A>,
-    {
-        self.plan_signed_merge_inner(reviewed, ticket, input, apply)
-    }
 }
 
 impl<P: WorthProgram> RuntimeConflictReviewOps<P> for ConflictReview<P> {
     type Conflict = Conflict;
-    type Preview<'a> = PreviewSnapshot<'a, P>;
+    type Preview<'a> = WorldRead<'a, P>;
 
     fn runtime_fast_forward(&self) -> bool {
         self.fast_forward()

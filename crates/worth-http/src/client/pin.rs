@@ -34,7 +34,7 @@ impl ClientContract<'_> {
             let output = match shape.scalar {
                 Some(kind) => json!(format!("{kind:?}")),
                 None if shape.output.is_empty() => Value::Null,
-                None => record(&shape.output, &[]),
+                None => record(&shape.output, &shape.nullable),
             };
             paths.insert(
                 format!("POST {}", route.path),

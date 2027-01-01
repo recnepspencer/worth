@@ -34,7 +34,36 @@ impl Home {
     }
 }
 
+/// The publication edits of a review, bound to its original target and open home.
+/// Keeping a review alive must not extend the lifetime of that home.
+pub struct ReviewedRefs {
+    home: std::sync::Weak<crate::Shared>,
+    branch: BranchId,
+    asked: Edits,
+}
+
+impl ReviewedRefs {
+    pub fn on<'a>(&self, home: &'a Home) -> Result<RefTransaction<'a>, Error> {
+        if !self.home.ptr_eq(&std::sync::Arc::downgrade(&home.shared)) {
+            return Err(Error::MergePlanChanged);
+        }
+        Ok(RefTransaction {
+            home,
+            branch: self.branch,
+            asked: self.asked.clone(),
+        })
+    }
+}
+
 impl RefTransaction<'_> {
+    pub fn reviewed_refs(&self) -> ReviewedRefs {
+        ReviewedRefs {
+            home: std::sync::Arc::downgrade(&self.home.shared),
+            branch: self.branch,
+            asked: self.asked.clone(),
+        }
+    }
+
     /// Require the dispatch question on the privately spliced candidate.
     pub fn require_effect(mut self, fence: worth_relational::EffectFence) -> Self {
         self.asked.effects.push(fence);

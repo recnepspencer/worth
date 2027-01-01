@@ -1,8 +1,8 @@
 mod action;
 use crate::{entity_id::id, framing::Head, Error};
 pub(crate) use action::ActionShape;
-pub use action::WireOutput;
 pub(crate) use action::{decode_action, decode_field_value};
+pub use action::{OutputField, WireOutput};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value as Json};
 

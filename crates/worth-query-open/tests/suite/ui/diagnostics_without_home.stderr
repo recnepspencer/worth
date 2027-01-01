@@ -10,11 +10,11 @@ error[E0599]: no method named `diagnostics` found for reference `&PinnedSnapshot
 19 |     let _ = pin.diagnostics();
    |                 ^^^^^^^^^^^ method not found in `&PinnedSnapshot<declared::Jobs>`
 
-error[E0599]: no method named `diagnostics` found for reference `&PreviewSnapshot<'_, declared::Jobs>` in the current scope
+error[E0599]: no method named `diagnostics` found for reference `&WorldRead<'_, declared::Jobs>` in the current scope
   --> tests/suite/ui/diagnostics_without_home.rs:20:21
    |
 20 |     let _ = preview.diagnostics();
-   |                     ^^^^^^^^^^^ method not found in `&PreviewSnapshot<'_, declared::Jobs>`
+   |                     ^^^^^^^^^^^ method not found in `&WorldRead<'_, declared::Jobs>`
 
 error[E0599]: no method named `diagnostics` found for reference `&JobContext<'_, declared::Jobs>` in the current scope
   --> tests/suite/ui/diagnostics_without_home.rs:21:17

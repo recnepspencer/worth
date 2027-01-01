@@ -107,10 +107,10 @@ cases = settlement_cases + edge_cases + [
  ("tt muncher", 'crates/worth-exec/src/budget.rs', '\nuse ', '\nmacro_rules! m { () => {}; ($x:tt $($r:tt)*) => { m!($($r)*) }; }\nuse ', 'recursive TT-muncher'),
  ("shim tt muncher", 'tools/verus/verus_macros.rs', '\n#[cfg(', '\nmacro_rules! m { () => {}; ($x:tt $($r:tt)*) => { m!($($r)*) }; }\n#[cfg(', 'recursive TT-muncher'),
  ("shim hashmap", 'tools/verus/verus_macros.rs', '\n#[cfg(', '\nuse std::collections::HashMap;\n#[cfg(', 'hash collections'),
- ("userland firewall", 'packages/worth-review-pkg/Cargo.toml', '[dependencies]\n', '[dependencies]\nworth-store.workspace = true\n', 'userland package depends on worth-store'),
- ("userland json", 'packages/worth-review-pkg/Cargo.toml', '[dependencies]\n', '[dependencies]\nserde_json = "1"\n', 'serde_json is banned behind the consumer facade'),
- ("userland renamed core", 'packages/worth-review-pkg/Cargo.toml', '[dependencies]\n', '[dependencies]\nstore = { package = "worth-store", path = "../../crates/worth-store" }\n', 'userland package depends on worth-store'),
- ("userland renamed json", 'packages/worth-review-pkg/Cargo.toml', '[dependencies]\n', '[dependencies]\njson = { package = "serde_json", version = "1" }\n', 'serde_json is banned behind the consumer facade'),
+ ("userland firewall", 'packages/bank-program/Cargo.toml', '[dependencies]\n', '[dependencies]\nworth-store.workspace = true\n', 'userland package depends on worth-store'),
+ ("userland json", 'packages/bank-program/Cargo.toml', '[dependencies]\n', '[dependencies]\nserde_json = "1"\n', 'serde_json is banned behind the consumer facade'),
+ ("userland renamed core", 'packages/bank-program/Cargo.toml', '[dependencies]\n', '[dependencies]\nstore = { package = "worth-store", path = "../../crates/worth-store" }\n', 'userland package depends on worth-store'),
+ ("userland renamed json", 'packages/bank-program/Cargo.toml', '[dependencies]\n', '[dependencies]\njson = { package = "serde_json", version = "1" }\n', 'serde_json is banned behind the consumer facade'),
 ]
 # Typed rows, sealed security structs, capability proofs, address identity.
 RAW = 'raw positional system-row access'

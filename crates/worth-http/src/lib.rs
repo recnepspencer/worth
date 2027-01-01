@@ -64,7 +64,7 @@ pub use caller::{AuthenticatedCaller, CredentialStanding};
 #[cfg(feature = "http")]
 pub use client::{ClientBundle, ClientContract, ClientTarget, SyncReport};
 #[cfg(feature = "http")]
-pub use codec::{QueryParams, WireOutput};
+pub use codec::{OutputField, QueryParams, WireOutput};
 pub use error::Error;
 /// Contract planning uses the same error enum as the HTTP mount it describes.
 #[cfg(feature = "http")]

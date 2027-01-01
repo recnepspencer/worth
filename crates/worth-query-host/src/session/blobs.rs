@@ -82,7 +82,7 @@ impl<P: ProgramScope> Session<P> {
     fn admit_staging(&self) -> Result<(), Error> {
         let core = &self.inner.core;
         core.require_open()?;
-        core.rel.branch(self.branch()?)?;
+        core.rel.branch(self.current_branch()?)?;
         Ok(())
     }
 
@@ -107,7 +107,7 @@ impl<P: ProgramScope> Session<P> {
         E: WorthEntity + WritableField<I, A>,
         F: BlobSlot,
     {
-        let branch = self.branch()?;
+        let branch = self.current_branch()?;
         let resources = self.resources_ref()?;
         crate::write::act::<P, A, (), Acted<()>, Error>(
             &self.inner.core,

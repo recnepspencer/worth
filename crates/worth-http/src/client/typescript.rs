@@ -18,11 +18,13 @@ fn wide(fields: &[(&str, Scalar)]) -> String {
     format!("[{}]", names.join(", "))
 }
 
-fn members(fields: &[(&str, Scalar)], optional: &[&str]) -> String {
+fn members(fields: &[(&str, Scalar)], optional: &[&str], nullable: &[&str]) -> String {
     let mut result = String::new();
     for &(name, kind) in fields {
         let (mark, null) = if optional.contains(&name) {
             ("?", " | null")
+        } else if nullable.contains(&name) {
+            ("", " | null")
         } else {
             ("", "")
         };
@@ -89,7 +91,7 @@ export function is_{slug}_patch(f: unknown): f is Partial<{row}['fields']> {{
         (
             format!(
                 "export interface {slug}_params {{\n{}}}\n",
-                members(&projection.params, &[])
+                members(&projection.params, &[], &[])
             ),
             format!("params: {slug}_params, "),
             "params",
@@ -115,8 +117,8 @@ fn check(kind: Scalar, value: &str) -> String {
         ty => format!("typeof {value} === '{ty}'"),
     }
 }
-fn record(name: &str, fields: &[(&str, Scalar)], optional: &[&str]) -> String {
-    let members = members(fields, optional);
+fn record(name: &str, fields: &[(&str, Scalar)], optional: &[&str], nullable: &[&str]) -> String {
+    let members = members(fields, optional, nullable);
     let mut guard = String::new();
     let mut keys = Vec::new();
     for &(field, kind) in fields {
@@ -125,6 +127,8 @@ fn record(name: &str, fields: &[(&str, Scalar)], optional: &[&str]) -> String {
         let own = format!("Object.prototype.hasOwnProperty.call(value, {key})");
         guard.push_str(&if optional.contains(&field) {
             format!(" &&\n    (!{own} || value[{key}] === null || {valid})")
+        } else if nullable.contains(&field) {
+            format!(" &&\n    {own} && (value[{key}] === null || {valid})")
         } else {
             format!(" &&\n    {own} && {valid}")
         });
@@ -153,7 +157,7 @@ pub(super) fn action(route: &Post<'_>, exports: &mut String) -> String {
     let path = quote(route.path);
     let shape = route.shape;
     exports.push_str(&format!("export * from './routes/{slug}';\n"));
-    let input = record(&format!("{slug}_input"), &shape.input, &shape.optional);
+    let input = record(&format!("{slug}_input"), &shape.input, &shape.optional, &[]);
     let output = if shape.output.is_empty() {
         let (ty, guard) = shape.scalar.map_or_else(
             || ("null", "value === null".to_owned()),
@@ -161,7 +165,12 @@ pub(super) fn action(route: &Post<'_>, exports: &mut String) -> String {
         );
         format!("export type {slug}_output = {ty};\nfunction is_{slug}_output(value: unknown): value is {slug}_output {{ return {guard}; }}\n")
     } else {
-        record(&format!("{slug}_output"), &shape.output, &[])
+        record(
+            &format!("{slug}_output"),
+            &shape.output,
+            &[],
+            &shape.nullable,
+        )
     };
     let mut imports = String::new();
     for (ty, name) in [("bigint", "wideInteger"), ("number", "integer")] {

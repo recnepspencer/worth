@@ -1,5 +1,5 @@
 //! Compute, fold, memo-persistence, and pin-inspection runtime trait
-//! implementations for `PinnedSnapshot` and `PreviewSnapshot`.
+//! implementations for `PinnedSnapshot` and `WorldRead`.
 
 use std::sync::Arc;
 
@@ -13,7 +13,7 @@ use worth_query_decl::{Answer, EntityRef, NamedRef};
 use worth_query_runtime::{Core, DisclosureFingerprint, Error, RuntimeComputeOps, WalkRelation};
 use worth_relational::ClassOwner;
 
-use crate::read::{JobContext, MemoWriter, PinnedSnapshot, PreviewSnapshot, Standing, Walk};
+use crate::read::{JobContext, MemoWriter, PinnedSnapshot, Standing, Walk, WorldRead};
 
 impl<P> RuntimeComputeOps<P> for PinnedSnapshot<P> {
     type Walk<E> = Walk<E>;
@@ -149,7 +149,7 @@ impl<P> RuntimeComputeOps<P> for PinnedSnapshot<P> {
     }
 }
 
-impl<P> RuntimeComputeOps<P> for PreviewSnapshot<'_, P> {
+impl<P> RuntimeComputeOps<P> for WorldRead<'_, P> {
     type Walk<E> = Walk<E>;
     type Standing<A: WorthAnswer> = Standing<A>;
 

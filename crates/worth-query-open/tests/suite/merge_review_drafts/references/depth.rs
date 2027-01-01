@@ -231,7 +231,7 @@ fn history(name: Option<&str>, ops: &[&str], refusals: &[&str]) {
             "gesture" => {
                 b.switch(MAIN).unwrap();
                 let g = s.begin_gesture().unwrap();
-                third = Some(g.branch());
+                third = Some(g.current_branch().unwrap());
                 gesture = Some(g);
             }
             "restore" => {

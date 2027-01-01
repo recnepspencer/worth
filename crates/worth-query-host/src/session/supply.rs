@@ -60,7 +60,7 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
             .into());
         }
         let resources = self.resources_ref()?;
-        let target = (self.branch()?, self.inner.actor);
+        let target = (self.current_branch()?, self.inner.actor);
         let claim = (
             row.id(),
             None,

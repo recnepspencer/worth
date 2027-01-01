@@ -5,53 +5,54 @@
 //! per branch at a time. Opening and adopting one need `Write` on the
 //! parent itself and a parent that admits direct writes.
 
-use std::marker::PhantomData;
-use std::sync::{Arc, OnceLock};
-
+use crate::home::Core;
+use crate::session::Session;
+use crate::Error;
+use std::sync::Arc;
 use worth_authz::{Ability, BranchOperation};
 use worth_home::{Receipt, ReplayActor};
 use worth_id::BranchId;
-use worth_query_decl::lowering::{Action, Declares, Latest, ProgramScope, WorthAction};
+use worth_query_decl::lowering::ProgramScope;
+use worth_query_runtime::StoredGestureSlots as GestureSlots;
 use worth_relational::Reader;
 
-use crate::home::Core;
-use crate::read::PinnedSnapshot;
-use crate::session::Session;
-use crate::write::{Acted, InstalledAction, Run};
-use crate::Error;
-use worth_query_runtime::StoredGestureSlots as GestureSlots;
-
-/// One open gesture.
-pub struct WorkspaceGesture<P: ProgramScope> {
+/// Own only the lifetime of the memory branch. Its reads and writes use Session.
+pub(super) struct Gesture {
     core: Arc<Core>,
-    resources: Arc<OnceLock<P::Resources>>,
     parent: BranchId,
     gesture: BranchId,
-    actor: Reader,
     open: bool,
-    program: PhantomData<fn() -> P>,
 }
 
 impl<P: worth_query_decl::WorthProgram> Session<P> {
-    /// Opens a gesture over the session's branch.
-    #[inline]
-    pub fn begin_gesture(&self) -> Result<WorkspaceGesture<P>, Error> {
+    /// A session initially standing on a private memory branch. Dropping
+    /// the owning session discards the branch unless it has been adopted.
+    pub fn begin_gesture(&self) -> Result<Session<P>, Error> {
         let (parent, gesture) = self.inner.begin_gesture()?;
-        Ok(WorkspaceGesture {
-            core: self.inner.core.clone(),
-            resources: self.resources.clone(),
+        let core = self.inner.core.clone();
+        let owner = Gesture {
+            core: core.clone(),
             parent,
             gesture,
-            actor: self.reader(),
             open: true,
-            program: PhantomData,
-        })
+        };
+        let session = Session {
+            inner: self.inner.part(),
+            resources: self.resources.clone(),
+            gesture: Some(owner),
+            program: std::marker::PhantomData,
+        };
+        session.settle(
+            crate::home::Standing::claim(&core, gesture)?
+                .ok_or(worth_relational::Error::UnknownBranch(gesture))?,
+        )?;
+        Ok(session)
     }
 }
 
 impl crate::session::SessionCore {
     fn begin_gesture(&self) -> Result<(BranchId, BranchId), Error> {
-        let parent = self.branch()?;
+        let parent = self.current_branch()?;
         may_land(&self.core, parent, self.reader())?;
         let gesture = self
             .core
@@ -70,50 +71,18 @@ impl crate::session::SessionCore {
     }
 }
 
-impl<P: ProgramScope> WorkspaceGesture<P> {
-    /// The memory-only branch the gesture commits on.
-    pub fn branch(&self) -> BranchId {
+impl<P: ProgramScope> Session<P> {
+    /// The parent of this session's temporary branch, if it owns one.
+    pub fn parent(&self) -> Option<BranchId> {
+        self.gesture.as_ref().map(|g| g.parent)
+    }
+
+    fn owned_gesture(&mut self) -> Result<&mut Gesture, Error> {
+        let branch = self.current_branch()?;
         self.gesture
-    }
-
-    pub fn parent(&self) -> BranchId {
-        self.parent
-    }
-
-    /// Pins the gesture's head as its principal observes it.
-    pub fn pin(&self) -> Result<PinnedSnapshot<P>, Error> {
-        PinnedSnapshot::head(&self.core, self.gesture, self.actor)
-    }
-
-    /// Runs installed declared action `A` on the gesture as
-    /// [`Session::act`] does on the session's branch: committed in memory,
-    /// never synced.
-    pub fn act<A: InstalledAction<P> + WorthAction<Basis = Latest>>(
-        &self,
-        run: Run<'_, A>,
-    ) -> Result<Acted<A::Output>, A::Refusal>
-    where
-        P: Declares<Action, A>,
-    {
-        let resources = self.resources.get().ok_or_else(|| {
-            Error::unsupported(
-                "resources",
-                "home resources are not yet initialized; finish HomeBuilder::open before running actions",
-            )
-        })?;
-        let target = (self.gesture, self.actor);
-        let mut request = run.resolve(self.gesture, self.actor.principal())?;
-        let claim = (request.subject, request.proof, None, request.intent);
-        crate::write::act(
-            &self.core,
-            resources,
-            target,
-            claim,
-            request.approved,
-            request.repeat,
-            &mut |draft| request.apply(draft, resources, |_| Ok(())),
-            None,
-        )
+            .as_mut()
+            .filter(|g| g.gesture == branch)
+            .ok_or_else(|| worth_relational::Error::NotAGesture(branch).into())
     }
 
     /// Lands every gesture change on the parent as one durable commit,
@@ -123,20 +92,22 @@ impl<P: ProgramScope> WorkspaceGesture<P> {
         P: worth_query_decl::WorthProgram,
     {
         let mut summary = Some(summary.unwrap_or_default().to_owned());
-        may_land(&self.core, self.parent, self.actor)?;
-        let actor = self.actor.principal();
-        let core = &self.core;
-        let readings = crate::read::capture_gesture(core, self.gesture);
+        let reader = self.reader();
+        let actor = self.principal();
+        let owner = self.owned_gesture()?;
+        may_land(&owner.core, owner.parent, reader)?;
+        let core = &owner.core;
+        let readings = crate::read::capture_gesture(core, owner.gesture);
         let receipt = core.rel.adopt_gesture(
-            self.gesture,
-            ReplayActor::Principal(self.actor),
+            owner.gesture,
+            ReplayActor::Principal(reader),
             Some(&mut |tx| crate::write::note(core, tx, actor, summary.take())),
         )?;
-        self.open = false;
+        owner.open = false;
         if let Some(commit) = receipt.commit() {
             for reading in readings {
                 // A cache miss cannot undo an already published adoption.
-                drop(reading.promote(core, self.parent, commit));
+                drop(reading.promote(core, owner.parent, commit));
             }
         }
         Ok(receipt)
@@ -144,8 +115,9 @@ impl<P: ProgramScope> WorkspaceGesture<P> {
 
     /// Discards every gesture change.
     pub fn cancel(mut self) -> Result<(), Error> {
-        self.open = false;
-        self.core.rel.cancel_gesture(self.gesture)?;
+        let owner = self.owned_gesture()?;
+        owner.core.rel.cancel_gesture(owner.gesture)?;
+        owner.open = false;
         Ok(())
     }
 }
@@ -157,7 +129,7 @@ fn may_land(core: &Core, parent: BranchId, actor: Reader) -> Result<(), Error> {
     core.permits(parent, BranchOperation::DirectWrite)
 }
 
-impl<P: ProgramScope> Drop for WorkspaceGesture<P> {
+impl Drop for Gesture {
     fn drop(&mut self) {
         if let Ok(mut memo) = self.core.memo.lock() {
             memo.gestures.remove(&self.gesture);

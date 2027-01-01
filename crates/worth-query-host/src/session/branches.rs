@@ -194,7 +194,7 @@ impl super::SessionCore {
         durability: DurabilityPolicy,
         ceiling: ForkGrantCeiling,
     ) -> Result<BranchId, Error> {
-        let from = self.branch()?;
+        let from = self.current_branch()?;
         self.require_branch(from, Ability::Fork)?;
         let by = self.principal();
         fork_named(
@@ -285,7 +285,7 @@ impl super::SessionCore {
     }
 
     fn protect(&self, branch: BranchId, protection: BranchProtection) -> Result<(), Error> {
-        let from = self.branch()?;
+        let from = self.current_branch()?;
         if from != branch {
             self.core.require_live(from)?;
         }

@@ -33,6 +33,8 @@ impl<P: WorthProgram> MergeState<P> {
                 prerequisites,
                 reviewed,
             )?;
+            next.signing = self.signing.clone();
+            next.ticket = self.ticket;
             let current = next.heads()?;
             if heads.is_some_and(|prior| prior != current) {
                 return Err(worth_relational::Error::MergePlanChanged.into());

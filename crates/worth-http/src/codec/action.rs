@@ -5,10 +5,48 @@ use worth_query_decl::lowering::FieldDecl;
 use worth_query_decl::lowering::{Value, ValueKind};
 use worth_query_decl::{CanonicalF64, Decimal, Timestamp};
 
+/// A result member is always present, even when its value can be null.
+/// Results have no stored row layout or storage bound on response text.
+#[doc(hidden)]
+pub struct OutputField {
+    name: &'static str,
+    wire: &'static str,
+    nullable: bool,
+    scalar: fn() -> Option<Scalar>,
+}
+
+impl OutputField {
+    pub const fn of<T: worth_query_decl::lowering::StoredField>(
+        name: &'static str,
+        nullable: bool,
+    ) -> Self {
+        Self {
+            name,
+            wire: name,
+            nullable: nullable || T::SHAPE.is_optional(),
+            scalar: || Scalar::of_field(&FieldDecl::of::<T>("result")),
+        }
+    }
+
+    pub const fn text(name: &'static str, nullable: bool) -> Self {
+        Self {
+            name,
+            wire: name,
+            nullable,
+            scalar: || Some(Scalar::Text),
+        }
+    }
+
+    pub const fn wire(mut self, name: &'static str) -> Self {
+        self.wire = name;
+        self
+    }
+}
+
 /// The declared JSON output of an installed action. Derive WorthOutput on records.
 // v2-guard: law-trait
 pub trait WireOutput: serde::Serialize {
-    const FIELDS: &'static [FieldDecl] = &[];
+    const FIELDS: &'static [OutputField] = &[];
     const SCALAR: Option<FieldDecl> = None;
 }
 impl WireOutput for () {}
@@ -28,6 +66,7 @@ pub(crate) struct ActionShape {
     pub(crate) input: Fields,
     pub(crate) optional: Vec<&'static str>,
     pub(crate) output: Fields,
+    pub(crate) nullable: Vec<&'static str>,
     pub(crate) scalar: Option<Scalar>,
     pub(crate) reviewed: bool,
     pub(crate) fresh: bool,
@@ -36,20 +75,25 @@ pub(crate) struct ActionShape {
 
 impl ActionShape {
     pub(crate) fn of<A: WorthAction + WorthRow, O: WireOutput>() -> Result<Self, Error> {
-        let record = |fields: &'static [FieldDecl]| {
-            fields
+        Ok(Self {
+            input: A::FIELDS
                 .iter()
                 .map(|f| Ok((f.wire_name(), Scalar::of_field(f).ok_or(Error::Encoding)?)))
-                .collect::<Result<_, Error>>()
-        };
-        Ok(Self {
-            input: record(A::FIELDS)?,
+                .collect::<Result<_, Error>>()?,
             optional: A::FIELDS
                 .iter()
                 .filter(|f| f.shape().is_optional())
                 .map(FieldDecl::wire_name)
                 .collect(),
-            output: record(O::FIELDS)?,
+            output: O::FIELDS
+                .iter()
+                .map(|f| Ok((f.wire, (f.scalar)().ok_or(Error::Encoding)?)))
+                .collect::<Result<_, Error>>()?,
+            nullable: O::FIELDS
+                .iter()
+                .filter(|f| f.nullable)
+                .map(|f| f.wire)
+                .collect(),
             scalar: O::SCALAR.as_ref().and_then(Scalar::of_field),
             reviewed: A::ACTION.is_reviewed(),
             fresh: A::ACTION.fresh_auth_policy().is_some(),
@@ -62,7 +106,7 @@ impl ActionShape {
     pub(crate) fn encode<O: WireOutput>(&self, output: &O) -> Result<Json, Error> {
         let value = serde_json::to_value(output).map_err(|_| Error::Encoding)?;
         if let Some(scalar) = self.scalar {
-            return valid(scalar, &value)
+            return valid(scalar, &value, false)
                 .then_some(value)
                 .ok_or(Error::Encoding);
         }
@@ -77,15 +121,19 @@ impl ActionShape {
         }
         let mut result = serde_json::Map::new();
         for (decl, &(key, kind)) in O::FIELDS.iter().zip(&self.output) {
-            let field = fields.remove(decl.name()).ok_or(Error::Encoding)?;
-            if !valid(kind, &field) || result.insert(key.to_owned(), field).is_some() {
+            let field = fields.remove(decl.name).ok_or(Error::Encoding)?;
+            if !valid(kind, &field, decl.nullable) || result.insert(key.to_owned(), field).is_some()
+            {
                 return Err(Error::Encoding);
             }
         }
         Ok(Json::Object(result))
     }
 }
-fn valid(scalar: Scalar, field: &Json) -> bool {
+fn valid(scalar: Scalar, field: &Json, nullable: bool) -> bool {
+    if field.is_null() {
+        return nullable;
+    }
     match scalar {
         Scalar::Bool => field.is_boolean(),
         Scalar::Text | Scalar::Decimal | Scalar::Entity => field.is_string(),

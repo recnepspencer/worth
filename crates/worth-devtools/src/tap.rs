@@ -234,7 +234,7 @@ impl<P: worth_query_decl::lowering::ProgramScope> TransactionTap<P> {
     ) -> Result<T, HostError> {
         let started = Started {
             principal: session.principal(),
-            branch: session.branch().ok(),
+            branch: session.current_branch().ok(),
             media: OpsHome::new(&self.home).media_counters(),
             at: self.home.clock().ok(),
         };
@@ -295,7 +295,7 @@ impl<P: worth_query_decl::lowering::ProgramScope> TransactionTap<P> {
             state.drain()?;
             state.entries.iter().cloned().collect()
         };
-        let (principal, branch) = (session.principal(), session.branch()?);
+        let (principal, branch) = (session.principal(), session.current_branch()?);
         let mut views = Vec::new();
         for captured in entries {
             if let Some(view) = disclose(session, (principal, branch), captured)? {

@@ -1,6 +1,6 @@
 [package]
 name = "worth-query-host"
-description = "The consumer front door: Home, Session, PinnedSnapshot, WorkspaceGesture, history trees, keyset cursors, live deltas and managed compute over the relational spine."
+description = "The consumer front door: Home, Session, PinnedSnapshot, World, history trees, keyset cursors, live deltas and managed compute over the relational spine."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

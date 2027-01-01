@@ -46,7 +46,10 @@ fn a_pinned_branch_reads_apart_from_the_branch_the_session_stands_on() {
     let pinned = editor
         .pin_at(worth_query_host::PinTarget::Branch(explore))
         .unwrap();
-    assert_eq!((pinned.branch(), editor.branch().unwrap()), (explore, MAIN));
+    assert_eq!(
+        (pinned.branch(), editor.current_branch().unwrap()),
+        (explore, MAIN)
+    );
     // An edit on the session's own branch reaches neither the pinned
     // snapshot nor a fresh pin of the other branch.
     rename(&editor, bolt, "nut");
@@ -63,7 +66,7 @@ fn a_pinned_branch_reads_apart_from_the_branch_the_session_stands_on() {
     rename(&explorer, bolt, "washer");
     assert_eq!(pinned.view(bolt).unwrap().name.as_str(), "bolt");
     assert_eq!(name_on(&editor, explore, bolt), "washer");
-    assert_eq!(editor.branch().unwrap(), MAIN);
+    assert_eq!(editor.current_branch().unwrap(), MAIN);
     assert_eq!(name_on(&editor, MAIN, bolt), "nut");
 }
 
@@ -102,6 +105,6 @@ fn a_hidden_branch_and_an_absent_one_refuse_a_pin_alike() {
     assert_eq!(hidden, shown(in_hidden.branches().switch(fork)));
     assert_eq!(in_hidden.principal(), in_absent.principal());
     // And neither refusal moved either session.
-    assert_eq!(in_hidden.branch().unwrap(), MAIN);
-    assert_eq!(in_absent.branch().unwrap(), MAIN);
+    assert_eq!(in_hidden.current_branch().unwrap(), MAIN);
+    assert_eq!(in_absent.current_branch().unwrap(), MAIN);
 }

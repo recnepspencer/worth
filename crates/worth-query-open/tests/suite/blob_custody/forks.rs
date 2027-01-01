@@ -98,7 +98,7 @@ fn attachment_on_fork(preview: bool) {
 
     let home = reopen();
     let session = home.session(owner).unwrap();
-    assert_eq!(session.branch().unwrap(), MAIN);
+    assert_eq!(session.current_branch().unwrap(), MAIN);
     assert_eq!(read_all(&session, record), b"original");
     assert!(attach(&session, record, ticket, None).is_err());
     session.branches().switch(branch).unwrap();

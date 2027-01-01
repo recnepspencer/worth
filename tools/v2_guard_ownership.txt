@@ -239,7 +239,7 @@ crates/worth-query-host/src/write/outcome.rs reference Committed EffectRecord Ru
 crates/worth-query-host/src/write/outcome.rs write::outcome::Acted Committed EffectRecord
 crates/worth-query-host/src/write/outcome.rs write::outcome::Acted::executed Committed
 crates/worth-query-host/src/write/outcome.rs write::outcome::Repeat Keyed RunKey
-crates/worth-query-host/src/write/run.rs write::run::Run RunKey
+crates/worth-query-host/src/write/run.rs write::run::Request::apply expect_head
 crates/worth-query-host/src/write/run.rs write::run::Run::resolve Keyed
 crates/worth-query-host/src/write/run.rs write::run::Run::reviewed RunKey
 crates/worth-query-host/src/write/run.rs write::run::Run::with_request_key RunKey

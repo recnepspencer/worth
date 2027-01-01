@@ -403,7 +403,7 @@ pub fn host_admit(attr: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_derive(WorthOutput, attributes(worth))]
 pub fn worth_output(input: TokenStream) -> TokenStream {
     plain(input, |input| {
-        let fields = fields::named_fields(&input, "action result")?;
+        let fields = fields::record_fields(&input, "action result")?;
         let ident = &input.ident;
         let declarations = fields
             .into_iter()
@@ -412,12 +412,20 @@ pub fn worth_output(input: TokenStream) -> TokenStream {
                 let name = fields::persisted(&field.ident);
                 let wire = fields::wire(&mut field.attrs)?;
                 field.attrs.finish("wire")?;
-                Ok(quote::quote!(::worth_query_decl::lowering::FieldDecl::of::<#ty>(#name)#wire))
+                let inner = fields::option_inner(ty);
+                let nullable = inner.is_some();
+                let scalar = inner.unwrap_or(ty);
+                let field = if matches!(scalar, syn::Type::Path(p) if p.path.segments.last().is_some_and(|s| s.ident == "String")) {
+                    quote::quote!(::worth_http::OutputField::text(#name, #nullable))
+                } else {
+                    quote::quote!(::worth_http::OutputField::of::<#scalar>(#name, #nullable))
+                };
+                Ok(quote::quote!(#field #wire))
             })
             .collect::<syn::Result<Vec<_>>>()?;
         Ok(quote::quote! {
             impl ::worth_http::WireOutput for #ident {
-                const FIELDS:&'static [::worth_query_decl::lowering::FieldDecl]=&[#(#declarations),*];
+                const FIELDS:&'static [::worth_http::OutputField]=&[#(#declarations),*];
             }
         })
     })

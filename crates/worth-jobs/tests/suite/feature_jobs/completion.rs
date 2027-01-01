@@ -164,11 +164,11 @@ fn approval_follows_a_job_answer_across_reopen_until_its_input_changes() -> Test
                 max_attempts: 3,
             },
         )?;
-        assert!(ana.plan_action(Print { quote, rendering }).is_err());
+        assert!(ana.review_action(Print { quote, rendering }).is_err());
         let (mut worker, rx) = s.worker::<Render>()?;
         worker.drain_due()?;
         s.complete::<Render>(&rx.try_recv()?, 4)?;
-        let plan = ana.plan_action(Print { quote, rendering })?;
+        let plan = ana.review_action(Print { quote, rendering })?;
         assert_eq!(
             s.session(s.rev)?
                 .branches()
@@ -181,7 +181,7 @@ fn approval_follows_a_job_answer_across_reopen_until_its_input_changes() -> Test
         let s = s.reopen()?;
         let ana = s.session(s.w.people.ana)?;
         let _other = quoted(&ana, Quote::of(2))?;
-        let fresh = ana.plan_action(Print { quote, rendering })?;
+        let fresh = ana.review_action(Print { quote, rendering })?;
         assert_eq!(plan.digest(), fresh.digest());
         let readiness = ana.branches().approval_readiness(fresh.proposal())?;
         let [(_, progress)] = worth_query_ops::OpsReadinessExt::details(&readiness)
@@ -194,7 +194,7 @@ fn approval_follows_a_job_answer_across_reopen_until_its_input_changes() -> Test
         if retire {
             ana.act(Run::fresh(SetQuoteNumber { quote, number: 3 }))?
                 .executed()?;
-            assert!(ana.plan_action(Print { quote, rendering }).is_err());
+            assert!(ana.review_action(Print { quote, rendering }).is_err());
         }
         let result = ana.act(Run::approved(&plan));
         if retire {

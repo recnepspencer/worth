@@ -48,11 +48,8 @@ impl ActionRoute<true, false> {
                 let input = codec::decode_action::<A>(&action.input)?;
                 let subject = input.subject(session.principal()).into();
                 let proof = router.proof(session, &action, &input)?;
-                let key = action
-                    .key::<A>(session.principal(), subject)?
-                    .ok_or(Error::ReviewRequired)?;
                 let head = session.review_position()?;
-                let run = Run::reviewed(&head, key, input);
+                let run = Run::reviewed_query(&head, input);
                 router.execute(session, action, shape, subject, run, proof.as_ref())
             }),
         )
@@ -76,7 +73,7 @@ impl ActionRoute<false, true> {
                 } else {
                     action.input.get("payload").ok_or(Error::Invalid)?
                 };
-                let plan = session.plan_action(codec::decode_action::<A>(payload)?)?;
+                let plan = session.review_action(codec::decode_action::<A>(payload)?)?;
                 let digest = plan.digest().to_string();
                 if verb == "plan" {
                     return Ok(json!({"digest":digest,"review":payload}));
@@ -216,9 +213,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         A::Output: WireOutput,
         Error: From<A::Refusal>,
     {
-        if !shape.reviewed
-            && let Some(key) = action.key::<A>(session.principal(), subject)?
-        {
+        if let Some(key) = action.key::<A>(session.principal(), subject)? {
             run = run.with_request_key(key);
         }
         if let Some(proof) = proof {
@@ -303,8 +298,11 @@ impl Action {
         caller: EntityId,
         subject: EntityId,
     ) -> Result<Option<worth_query_host::RunKey>, Error> {
-        if self.key.is_none() && !A::ACTION.is_reviewed() {
+        let Some(key) = &self.key else {
             return Ok(None);
+        };
+        if key.trim().is_empty() || key.len() > 256 {
+            return Err(Error::Invalid);
         }
         let request = Derivation::new(Domain::HttpRequest)
             .framed(self.path.as_bytes())
@@ -313,14 +311,9 @@ impl Action {
             .framed(&wire::canonical(&self.input)?)
             .framed(self.expected.as_deref().unwrap_or_default().as_bytes())
             .finish();
-        let key = match &self.key {
-            Some(k) if k.trim().is_empty() || k.len() > 256 => return Err(Error::Invalid),
-            Some(k) => k.as_bytes(),
-            None => &request,
-        };
         let raw = Derivation::new(Domain::HttpKey)
             .fixed(&caller.to_le_bytes())
-            .framed(key)
+            .framed(key.as_bytes())
             .finish();
         Ok(Some(
             worth_query_host::RunKey::unbounded(raw).with_request(request),

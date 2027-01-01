@@ -7,8 +7,6 @@
 use std::num::NonZeroU8;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use worth_query_ops::OpsRefTransactionExt;
-use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, EntityRef, PurposeId, QuorumExpr,
@@ -17,8 +15,8 @@ use worth_query_decl::{
 use worth_query_host::{
     action_intent, Acted, Draft, Error, Grant, GrantTarget, Home, Run, RunKey, Session, Side, MAIN,
 };
+use worth_query_host::{SignedMergePreparation, SignedMergeStatus};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
-use worth_query_ops::{SignedMergePreparation, SignedMergeStatus};
 
 use super::fixture::{clock, grant, issuer, principal, EDITOR, HOME, OWNER};
 
@@ -358,8 +356,9 @@ fn purpose_bound_custom_grant_cannot_read_signed_merge_published_status() {
     let ticket = [9; 32];
     let refs = pub_session.branches().ref_transaction().unwrap();
     let shown = refs.review(source).unwrap();
-    let plan = refs
-        .plan_signed_merge(&shown, ticket, AuthorizeMerge { order })
+    let plan = shown
+        .with_ticket(ticket)
+        .land_with(AuthorizeMerge { order })
         .unwrap();
     home.session(reviewer)
         .unwrap()

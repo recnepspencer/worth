@@ -1,4 +1,17 @@
 /- Assumptions & Code-Path Map
+candidate_inspect_vote_land_identity models successful admission. Basis encodes
+both heads and their movement generations, policies and issuer. A vote names
+the complete canonical preimage (injective commitment assumed). Action is
+the bound typed payload, distinct even when two actions settle to equal rows.
+World::read and World::diff observe a projection of one settlement in
+crates/worth-query-host/src/write/preview.rs. ProposedWorld::publish uses
+CommitPreview::publish under Submission::decide (crates/worth-home/src/session.rs).
+ConflictReview::land_with (crates/worth-query-host/src/session/signed.rs)
+binds the choices and action in RefTransaction::plan_signed, and SignedPlan::prepare
+checks the settlement and basis in crates/worth-home/src/signed.rs.
+Mutants omit the action or permit a moved basis. The identity_cases vector
+runs in crates/worth-query-open/tests/suite/approved_publication/signed_merge.rs.
+Authorization, serialization and crash recovery are outside this identity law.
 Reference guarantees: reference_carry, preview_equals_landing, import_preserves_binding,
 reference_landing. Full addresses and generational lives are atomic naturals.
 crates/worth-relational/src/commit/emissions/import.rs::Tx::import_slots checks
@@ -777,4 +790,35 @@ def referenceVector : List Nat := [1,0,0]
 def imported : Import := ⟨7,7,2,1,some 2,true⟩
 theorem reference_cases : [imported,{imported with address := 8},{imported with fresh := false}].map
     (fun i => (transport i).getD 0) = referenceVector := by decide
+
+structure Candidate where
+  basis : Nat × Nat
+  choices : List Nat
+  action : Nat
+  rows : List Nat
+deriving DecidableEq
+
+def sealCandidate (c : Candidate) := (c.basis, c.choices, c.action, c.rows)
+
+def publishCandidate (vote staged : Candidate) (current : Nat × Nat) :=
+  if sealCandidate staged = sealCandidate vote ∧ current = staged.basis then
+    some staged
+  else none
+
+theorem candidate_inspect_vote_land_identity (seen staged : Candidate) (current : Nat × Nat) :
+    publishCandidate seen staged current =
+      if staged = seen ∧ current = seen.basis then some seen else none := by
+  cases seen
+  cases staged
+  simp only [publishCandidate, sealCandidate, Prod.mk.injEq, Candidate.mk.injEq]
+  split <;> split <;> grind
+
+def sampleCandidate : Candidate := ⟨(1, 1), [0, 1], 3, [1, 1, 3]⟩
+def identityCases : List Nat := [1, 0, 0, 0]
+theorem identity_cases :
+    let c := sampleCandidate
+    [publishCandidate c c (1, 1), publishCandidate c {c with action := 4} (1, 1),
+     publishCandidate c c (2, 1), publishCandidate c c (1, 2)].map
+      (fun result => if result.isSome then 1 else 0) = identityCases := by decide
+
 end MergeCandidate

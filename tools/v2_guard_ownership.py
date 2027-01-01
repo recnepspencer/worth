@@ -335,6 +335,10 @@ def relocate_action_requests(counts):
     # key function for ordinary, reviewed and approved requests.
     http_key = ("crates/worth-http/src/router/actions.rs", "router::actions::Action::key", "RunKey")
     for old, new in [
+        # A review no longer owns a second key alongside Repeat. Its
+        # execution-only head fence now lives at the draft application.
+        ((run, "write::run::Run", "RunKey"),
+         (run, "write::run::Request::apply", "expect_head")),
         (("crates/worth-http/src/router.rs", "reference", "RunKey"), http_key),
         (("crates/worth-http/src/router.rs", "router::Action::run", "RunKey"), http_key),
         ((outcome, "write::outcome::Run", "Run"),
