@@ -1035,3 +1035,73 @@ module WatchDelivery {
   val witnessRunningRaise = reg.repeated
   val witnessClosedWake = reg.lateWake and reg.running
 }
+
+// Assumptions & Code-Path Map (recorded Watch<T>)
+// The environment supplies the result of an arbitrary recorded computation:
+// 0 refuses, 1 and 3 are distinct observations with equal answers, 2 differs.
+// Hidden writes stutter. One outstanding renderer turn, eventual polling
+// and successful storage are assumed. Dynamic row/edge routing is covered
+// by Lean LiveFootprint.Dynamic. This projection omits pacing, clock failures
+// and cursor overflow. A write before acceptance is retried at the new head.
+// Watch::frames and WatchFrame::accept (crates/worth-query-host/src/live/watch.rs)
+// split evaluation from handoff. LiveDisplay::withdrawn (crates/worth-query-host/src/live/display.rs)
+// and Pinned::release_offer (crates/worth-query-runtime/src/core/pinned.rs) fence
+// the candidate even across revoke/regrant. ReleaseAfterRevoke removes that
+// fence. RefusalLeavesOffer fails to settle a refusal in Watch::deliver.
+// NoRevokedFrame and SettlesRefusal check these transitions. recovered and
+// crossed are ghost witnesses. recorded.itf.json replays real observations.
+// Rust witnesses:
+//   crates/worth-query-open/tests/suite/host_quint_trace/recorded.rs::refusal_settles_and_recovery_needs_no_new_subscription
+module RecordedProtocol {
+  const FENCE: bool
+  const SETTLE: bool
+  type Model = {
+    input: int, sample: int, held: int, active: bool, interrupted: bool,
+    dirty: bool, offered: bool, refused: bool, recovered: bool,
+    crossed: bool, owedRefusal: bool, event: str, result: str, payload: int
+  }
+  pure val initial: Model = {
+    input: 1, sample: 1, held: -1, active: true, interrupted: false,
+    dirty: true, offered: false, refused: false, recovered: false,
+    crossed: false, owedRefusal: false, event: "start", result: "ok", payload: 0
+  }
+  pure def canTake(m: Model, op: str): bool =
+    if (op == "evaluate") m.active and m.dirty and not(m.offered)
+    else if (op == "release") m.offered
+    else if (op == "revoke") m.active
+    else if (op == "grant") not(m.active)
+    else op == "write"
+
+  pure def advance(m: Model, op: str, data: int): Model = {
+    val base = { ...m, event: op, result: "ok", payload: 0, crossed: false, owedRefusal: false }
+    if (op == "write") { ...base, input: data, dirty: true }
+    else if (op == "evaluate") { ...base, sample: m.input, offered: true, dirty: false, interrupted: false }
+    else if (op == "revoke") { ...base, active: false, interrupted: true, held: -1, dirty: true }
+    else if (op == "grant") { ...base, active: true, dirty: true }
+    else {
+      val current = if (m.dirty) m.input else m.sample
+      val denied = m.interrupted and FENCE
+      val refusal = not(denied) and current == 0
+      val value = current % 2
+      val send = not(denied or refusal) and m.held != value
+      { ...base, crossed: m.interrupted, owedRefusal: not(m.interrupted) and current == 0,
+        offered: refusal and not(SETTLE), dirty: denied,
+        result: if (denied) "withdrawn" else if (refusal) "refused" else if (send) "value" else "pending",
+        payload: if (send) value else 0, held: if (denied or refusal) -1 else value,
+        refused: refusal, recovered: m.recovered or (m.refused and send) }
+    }
+  }
+  var s: Model
+  action init = s' = initial
+  action step = {
+    nondet op = Set("evaluate","write","revoke","grant","release").oneOf()
+    nondet data = Set(0,1,2,3).oneOf()
+    s' = if (canTake(s, op)) advance(s, op, data) else s
+  }
+  val NoRevokedFrame = s.crossed implies (s.result == "withdrawn" and s.payload == 0)
+  val SettlesRefusal = s.owedRefusal implies (s.result == "refused" and not(s.offered) and s.held == -1)
+  val safety = NoRevokedFrame and SettlesRefusal
+  val witnessWithdrawal = s.crossed and s.result == "withdrawn"
+  val witnessRecovery = s.recovered and s.result == "value"
+  val witnessSuppression = s.result == "pending"
+}
