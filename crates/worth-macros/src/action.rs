@@ -19,13 +19,14 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 }
 
 pub(crate) fn derive_with_binding(input: DeriveInput, action_bound: bool) -> Result<TokenStream> {
-    derive_action(input, action_bound, TokenStream::new())
+    derive_action(input, action_bound, TokenStream::new(), false)
 }
 
 pub(crate) fn derive_action(
     input: DeriveInput,
     action_bound: bool,
     edit: TokenStream,
+    once_per: bool,
 ) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
     let mut fields = named_fields(&input, "action")?;
@@ -85,7 +86,10 @@ pub(crate) fn derive_action(
     }
     let ident = &input.ident;
     let mut binding = TokenStream::new();
-    if batchable {
+    if once_per {
+        posture.extend(quote!(.once_per()));
+    }
+    if batchable && !once_per {
         binding.extend(quote!(#[diagnostic::do_not_recommend] impl ::worth_query_decl::lowering::Batchable for #ident {}));
     }
     let mut case_path: Option<syn::Path> = None;

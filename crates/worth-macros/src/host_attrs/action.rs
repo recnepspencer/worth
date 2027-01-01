@@ -95,6 +95,7 @@ pub(crate) fn action(
             "ephemeral actions cannot declare once_per",
         ));
     }
+    let once_per = once.is_some();
     let key = if let Some(field) = once {
         let field = field.path()?;
         quote! {
@@ -199,7 +200,7 @@ pub(crate) fn action(
             #(#field_defs,)*
         }
     };
-    let decl_impls = crate::action::derive_with_binding(synthetic, false)?;
+    let decl_impls = crate::action::derive_action(synthetic, false, TokenStream::new(), once_per)?;
 
     let res_args: Vec<TokenStream> = with_types
         .iter()

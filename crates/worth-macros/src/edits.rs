@@ -53,6 +53,7 @@ pub(crate) fn expand(
             },
             false,
             quote!(.edit(::worth_query_decl::lowering::EditVerb::#operation)),
+            false,
         )?;
         actions.push(quote!(<#ty as ::worth_query_decl::lowering::WorthAction>::ACTION));
         output.extend(quote! {
@@ -158,16 +159,12 @@ pub(crate) fn expand(
             let mut defaults = Vec::new();
             let mut setters = Vec::new();
             let mut assignments = Vec::new();
-            let keys = match attrs.get("key") {
-                Ok(key) if matches!(key.value, Value::List(_)) => key.names()?,
-                _ => Vec::new(),
-            };
             for path in set.names()? {
                 let i = crate::fields::position(fields, &path)?;
                 let field = fields
                     .get(usize::from(i))
                     .ok_or_else(|| Error::new(set.span(), "missing field"))?;
-                if keys.iter().any(|key| key.is_ident(&field.ident)) {
+                if field.address {
                     return Err(Error::new(path.span(),
                         "edits(set(..)) cannot change a key field. Insert a row with the new key instead"));
                 }

@@ -24,6 +24,7 @@ pub(crate) struct Field {
     /// refused it.
     pub(crate) gated: bool,
     pub(crate) packed: bool,
+    pub(crate) address: bool,
     pub(crate) follow: bool,
     pub(crate) standing_for: Option<usize>,
     pub(crate) named: Option<TokenStream>,
@@ -78,6 +79,7 @@ pub(crate) fn record_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field
                 attrs: Attrs::parse(&field.attrs, field.span())?,
                 gated: false,
                 packed: false,
+                address: false,
                 follow: false,
                 standing_for: None,
                 named: None,
@@ -318,7 +320,11 @@ pub(crate) fn emit_row(
         }
         let declared = declared_index(index, field.ident.span())?;
         let marker = format_ident!("{}Field{}", ty, constant(&field.ident));
-        let can_write = !matches!(mode, RowMode::Action | RowMode::Record)
+        if field.address {
+            merging.extend(quote!(.address()));
+        }
+        let can_write = !field.address
+            && !matches!(mode, RowMode::Action | RowMode::Record)
             && !settled
             && !field.packed
             && derived.is_none()

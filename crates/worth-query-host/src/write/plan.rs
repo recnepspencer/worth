@@ -29,6 +29,12 @@ impl QueryCondition {
     }
 }
 
+#[derive(Clone)]
+enum Retry {
+    Explicit(super::IdempotencyKey),
+    Declared(Vec<u8>),
+}
+
 /// Immutable canonical input. A proof can authorize only this commitment.
 pub struct Plan<A: WorthAction> {
     subject: A::Subject,
@@ -38,7 +44,7 @@ pub struct Plan<A: WorthAction> {
     intent: IntentDigest,
     approval: Option<(ApprovalProposal, BoundAction)>,
     reviewed: Option<ReviewedHead>,
-    key: Option<super::IdempotencyKey>,
+    key: Option<Retry>,
     receipt_context: Option<[u8; 32]>,
     query_fence: Option<ReviewedHead>,
     precondition: Option<QueryCondition>,
@@ -55,7 +61,7 @@ impl<A: WorthAction> Clone for Plan<A> {
             intent: self.intent,
             approval: self.approval.clone(),
             reviewed: self.reviewed,
-            key: self.key,
+            key: self.key.clone(),
             receipt_context: self.receipt_context,
             query_fence: self.query_fence,
             precondition: self.precondition.clone(),
@@ -107,18 +113,13 @@ impl<A: WorthAction + WorthRow> Plan<A> {
     where
         A: InstalledAction<P>,
     {
-        let key = input.once_per()?.map(|part| {
-            super::IdempotencyKey::unbounded(worth_id::derive(
-                worth_id::Domain::ActionPlan,
-                &[
-                    b"once-per/v1",
-                    &actor.to_le_bytes(),
-                    program.as_bytes(),
-                    A::ACTION.name().as_bytes(),
-                    &part,
-                ],
-            ))
-        });
+        let key = input.once_per()?.map(Retry::Declared);
+        if A::ACTION.declares_once_per() && key.is_none() {
+            return Err(Error::unsupported(
+                A::ACTION.name(),
+                "missing declared once_per key",
+            ));
+        }
         let mut plan = Self::bind(program, branch, actor, input, reviewed)?;
         plan.key = key;
         Ok(plan)
@@ -154,7 +155,7 @@ impl<A: WorthAction + WorthRow> Plan<A> {
     }
     #[must_use]
     pub fn keyed(mut self, key: super::IdempotencyKey) -> Self {
-        self.key.get_or_insert(key);
+        self.key.get_or_insert(Retry::Explicit(key));
         self
     }
     /// Bind the representation and route to a transport retry. The typed
@@ -198,7 +199,11 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         reader: worth_relational::Reader,
         proof: Option<&'a FreshAuthProof>,
     ) -> Result<Request<'a, A>, Error> {
-        if program != self.program || branch != self.branch {
+        if program != self.program
+            || branch != self.branch
+            || Into::<EntityId>::into(self.input()?.subject(reader.principal()))
+                != self.subject.into()
+        {
             return Err(worth_relational::Error::StalePlan.into());
         }
         if let Some(head) = self.query_fence
@@ -206,7 +211,20 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         {
             return Err(worth_relational::Error::StalePlan.into());
         }
-        let repeat = if let Some(mut key) = self.key {
+        let repeat = if let Some(retry) = &self.key {
+            let mut key = match retry {
+                Retry::Explicit(key) => *key,
+                Retry::Declared(part) => super::IdempotencyKey::unbounded(worth_id::derive(
+                    worth_id::Domain::ActionPlan,
+                    &[
+                        b"once-per/v1",
+                        &reader.principal().to_le_bytes(),
+                        program.as_bytes(),
+                        A::ACTION.name().as_bytes(),
+                        part,
+                    ],
+                )),
+            };
             if self.query_fence.is_some() {
                 let purpose = reader.purpose().map(|p| p.get().to_le_bytes());
                 key.raw = worth_id::derive(

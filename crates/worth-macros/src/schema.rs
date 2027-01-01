@@ -61,6 +61,18 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let ranks = crate::fk::take_ranks(ident, &mut fields)?;
     let emitted = attrs.has("emitted") || attrs.has("local_key") || attrs.has("emitted_key");
     let (markers, policy) = pair_names(ident, &name, &mut fields, emitted)?;
+    if !emitted
+        && !attrs.has("owned_by")
+        && let Ok(key) = attrs.get("key")
+        && matches!(key.value, crate::attr::Value::List(_))
+    {
+        for path in key.names()? {
+            let index = usize::from(crate::fields::position(&fields, &path)?);
+            if let Some(field) = fields.get_mut(index) {
+                field.address = true;
+            }
+        }
+    }
     let (edits, edit_const) =
         crate::edits::expand(ident, &input.vis, &name, &mut attrs, &fields, false)?;
     let (new, origin, key_decl) = if emitted {

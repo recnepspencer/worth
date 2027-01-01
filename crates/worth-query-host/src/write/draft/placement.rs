@@ -80,6 +80,12 @@ impl crate::write::EditStageCore<'_> {
                 if !written.contains(index) {
                     continue;
                 }
+                if field.is_address() {
+                    return Err(Error::unsupported(
+                        field.name(),
+                        "cannot change a permanent key field",
+                    ));
+                }
                 let writers = field.written_by_actions();
                 if writers.is_empty() {
                     continue;

@@ -62,6 +62,7 @@ pub struct ActionDecl {
     composed: &'static [ActionDecl],
     external: bool,
     reviewed: bool,
+    once_per: bool,
     fresh_auth: Option<AuthChallengePolicy>,
     required_ability: Option<Ability>,
     approval: Option<ApprovalRule>,
@@ -89,6 +90,7 @@ impl ActionDecl {
             composed: &[],
             external: false,
             reviewed: false,
+            once_per: false,
             fresh_auth: None,
             required_ability: None,
             approval: None,
@@ -96,6 +98,15 @@ impl ActionDecl {
         }
     }
 
+    pub const fn once_per(self) -> Self {
+        Self {
+            once_per: true,
+            ..self
+        }
+    }
+    pub const fn declares_once_per(&self) -> bool {
+        self.once_per
+    }
     pub const fn fields(self, fields: &'static [FieldDecl]) -> Self {
         Self { fields, ..self }
     }
@@ -287,7 +298,8 @@ pub enum Transition {}
 
 /// Only unreviewed actions without step-up or approval may share an attempt.
 #[diagnostic::on_unimplemented(
-    message = "cannot batch `{Self}`: run quorum, fresh_auth and reviewed actions individually"
+    message = "cannot batch {Self}: once_per, quorum, fresh_auth and reviewed actions require individual admission",
+    note = "If {Self} declares once_per = ..., submit it with session.act(input)"
 )]
 // v2-guard: law-trait
 pub trait Batchable: WorthAction<Basis = Latest> {}

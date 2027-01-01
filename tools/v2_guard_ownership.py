@@ -458,6 +458,12 @@ def relocate_host_surface_collapse(counts):
     ops = "crates/worth-query-ops/src/"
     http = "crates/worth-http/src/"
     moves = [
+        # Plan still owns one explicit retry key. Only execution knows the
+        # principal under which to derive the declared key.
+        ((host + "write/plan.rs", "write::plan::Plan", "IdempotencyKey"),
+         (host + "write/plan.rs", "write::plan::Retry", "IdempotencyKey")),
+        ((host + "write/plan.rs", "write::plan::Plan::installed", "IdempotencyKey"),
+         (host + "write/plan.rs", "write::plan::Plan::resolve", "IdempotencyKey")),
         # Native declarations move the same admission and receipt owners.
         ((host + "write/run.rs", "write::run::Request::apply", "expect_head"),
          (host + "write/plan.rs", "write::plan::Request::apply", "expect_head")),

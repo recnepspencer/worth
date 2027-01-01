@@ -183,11 +183,14 @@ pub(super) fn check_uses(
                     list: "actions",
                 });
             }
-            if sub.approval_rule().is_some() || sub.fresh_auth_policy().is_some() {
+            if sub.declares_once_per()
+                || sub.approval_rule().is_some()
+                || sub.fresh_auth_policy().is_some()
+            {
                 return Err(Error::invalid(
                     action.name(),
                     format!(
-                        "cannot compose subaction `{}`: actions with quorum or fresh_auth cannot be composed",
+                        "cannot compose subaction `{}`: actions with quorum, fresh_auth or once_per cannot be composed",
                         sub.name()
                     ),
                 ));
