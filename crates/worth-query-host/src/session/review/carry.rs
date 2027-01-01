@@ -176,7 +176,7 @@ impl<P: WorthProgram> MergeState<P> {
         })?;
         if self.choices != choices {
             self.choices = choices;
-            self.seal.take();
+            self.invalidate_seal();
         }
         Ok(reopened)
     }

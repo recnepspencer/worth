@@ -24,7 +24,7 @@ pub(in crate::session) struct Prerequisites {
 }
 
 pub(in crate::session) struct MergeBinding {
-    pub(super) origin: ApprovalProposal,
+    pub(in crate::session) origin: ApprovalProposal,
     pub target_head: CommitId,
     pub bases: Vec<CommitId>,
     pub reader: Reader,
@@ -55,7 +55,7 @@ impl MergeBinding {
 }
 
 #[derive(Clone)]
-pub(super) struct Seal {
+struct Seal {
     proposal: ApprovalProposal,
     readiness: ApprovalReadiness,
 }
@@ -68,7 +68,7 @@ pub(in crate::session) struct MergeState<P: WorthProgram> {
     pub(in crate::session) fast_forward: bool,
     pub(in crate::session) up_to_date: bool,
     pub(in crate::session) has_landed: bool,
-    pub(super) seal: OnceLock<Result<Seal, Error>>,
+    seal: OnceLock<Seal>,
     pub(in crate::session) signing: Option<Arc<super::super::signed::Signing<P>>>,
     pub(in crate::session) ticket: Option<[u8; 32]>,
 }
@@ -102,28 +102,26 @@ impl<P: WorthProgram> MergeState<P> {
     // A choice may be tentative and violate an invariant until the next edit.
     // Keep issued conflicts stable, but never offer a seal from a prior choice.
     fn sealed(&self) -> Result<&Seal, Error> {
-        self.seal
-            .get_or_init(|| {
-                let core = self.core()?;
-                let (landing, readiness) = core.rel.refresh_merge(
-                    self.binding.origin.inner(),
-                    self.binding.reader,
-                    &self.choices,
-                    &core.review_work(),
-                )?;
-                let proposal = ApprovalProposal::new(landing.preview.proposal);
-                if landing.target_head != self.binding.target_head
-                    || proposal.inner().subject() != self.binding.origin.inner().subject()
-                {
-                    return Err(MergePlanChanged.into());
-                }
-                Ok(Seal {
-                    proposal,
-                    readiness: ApprovalReadiness::new(readiness),
-                })
-            })
-            .as_ref()
-            .map_err(Clone::clone)
+        if let Some(seal) = self.seal.get() {
+            return Ok(seal);
+        }
+        let core = self.core()?;
+        let (landing, readiness) = core.rel.refresh_merge(
+            self.binding.origin.inner(),
+            self.binding.reader,
+            &self.choices,
+            &core.review_work(),
+        )?;
+        let proposal = ApprovalProposal::new(landing.preview.proposal);
+        if landing.target_head != self.binding.target_head
+            || proposal.inner().subject() != self.binding.origin.inner().subject()
+        {
+            return Err(MergePlanChanged.into());
+        }
+        Ok(self.seal.get_or_init(|| Seal {
+            proposal,
+            readiness: ApprovalReadiness::new(readiness),
+        }))
     }
 
     pub(in crate::session) fn proposal(&self) -> Result<&ApprovalProposal, Error> {
@@ -172,8 +170,12 @@ impl<P: WorthProgram> MergeState<P> {
 
     pub(super) fn resolve(&mut self, conflict: &Conflict, choice: Resolution) -> Result<(), Error> {
         self.choose(conflict, choice)?;
-        self.seal.take();
+        self.invalidate_seal();
         Ok(())
+    }
+
+    pub(super) fn invalidate_seal(&mut self) {
+        self.seal.take();
     }
 
     fn choose(&mut self, conflict: &Conflict, choice: Resolution) -> Result<(), Error> {
@@ -405,10 +407,10 @@ pub(in crate::session) fn merge_review<P: WorthProgram>(
         fast_forward: preview.fast_forward,
         up_to_date: preview.up_to_date,
         has_landed: landing.landed.is_some(),
-        seal: OnceLock::from(Ok(Seal {
+        seal: OnceLock::from(Seal {
             proposal,
             readiness: ApprovalReadiness::new(readiness),
-        })),
+        }),
         signing: None,
         ticket: None,
     })
