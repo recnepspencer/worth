@@ -153,17 +153,18 @@ impl<'a, P: ProgramScope> OpsHome<'a, P> {
         ReplicaSource::from_core(self.core(), site)
     }
 
-    /// Watch durable keyed record `R` at `key` as `watcher`.
+    /// Watch a keyed record and, when supplied, its associated delivery in the effect ledger.
     pub fn watch_record<R: WorthRecord>(
         &self,
         watcher: &Session<P>,
         key: &R::Key,
+        effect: Option<u64>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<RecordWatch, Error>
     where
         P: Declares<Record, R>,
     {
-        let poll = watcher.runtime_watch_record::<R>(self.core(), key, Box::new(wake))?;
+        let poll = watcher.runtime_watch_record::<R>(self.core(), key, effect, Box::new(wake))?;
         Ok(RecordWatch { poll })
     }
 }

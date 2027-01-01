@@ -107,7 +107,7 @@ impl Review {
     fn land(
         &self,
         run: Option<worth_query_host::IdempotencyKey>,
-    ) -> Result<(), worth_query_host::Refused> {
+    ) -> Result<(), worth_query_host::Error> {
         self.owner.execute(
             &match run {
                 Some(key) => self.plan.clone().keyed(key),
@@ -392,9 +392,11 @@ fn first_embedded_deadline_closes_the_plan_before_its_row_expires() {
         r.progress(&r.plan).reason,
         Some(ReadinessReason::CaseExpired)
     );
+    let expired = r.land(None).unwrap_err();
+    assert_eq!(expired.kind(), worth_query_host::RefusalKind::StalePlan);
     assert_eq!(
-        r.land(None).unwrap_err().kind(),
-        worth_query_host::RefusalKind::StalePlan
+        expired.stale_plan_reason(),
+        Some(worth_query_host::StalePlanReason::Expired)
     );
     assert!(!r.owner.pin().unwrap().row(r.row).unwrap().released);
 }
@@ -421,6 +423,14 @@ fn the_installed_case_and_canonical_input_are_required() {
     edit(&r.owner, vec![PlantOp::DeletePart { row: r.row }]);
     let progress = r.progress(&r.plan);
     assert_eq!(progress.verdict, GateReadiness::Unknown);
+    let readiness = r
+        .owner
+        .branches()
+        .approval_readiness(r.plan.proposal().unwrap())
+        .unwrap();
+    assert_eq!(readiness.verdict(), GateReadiness::Unknown);
+    assert!(!readiness.is_ready());
+    assert_eq!(readiness.rules()[0].1.verdict, GateReadiness::Unknown);
     assert!(progress.approvers.is_empty());
     assert!(r.land(None).is_err());
 }

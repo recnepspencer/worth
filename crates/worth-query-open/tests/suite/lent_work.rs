@@ -234,17 +234,14 @@ impl World {
     fn load(&self, code: u64, caught: Option<Caught>) -> Result<EntityRef<Lot>, Error> {
         let stop = CancellationSource::new();
         *self.script.lock().unwrap() = caught.map(|caught| (caught, stop.clone()));
-        let landed = self
-            .session
-            .execute(
-                &self
-                    .session
-                    .plan(LoadLot { code, crates: 5 })
-                    .unwrap()
-                    .limit_settlement(budget(CEILING, 1 << 20), stop.token()),
-                None,
-            )
-            .map_err(worth_query_host::Error::from);
+        let landed = self.session.execute(
+            &self
+                .session
+                .plan(LoadLot { code, crates: 5 })
+                .unwrap()
+                .limit_settlement(budget(CEILING, 1 << 20), stop.token()),
+            None,
+        );
         *self.script.lock().unwrap() = None;
         landed
     }

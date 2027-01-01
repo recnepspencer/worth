@@ -79,7 +79,6 @@ fn relocate(session: &Session<Daymark>, row: EntityRef<Task>) -> Result<(), Erro
             row,
             scope: (DEST).get(),
         })
-        .map_err(worth_query_host::Error::from)
         .map(drop)
 }
 

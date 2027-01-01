@@ -180,7 +180,7 @@ fn a_cherry_picked_retirement_cannot_rebase_past_its_predicted_clock() {
     assert!(
         matches!(
             result,
-            Err(worth_relational::Error::HeadMoved { branch: MAIN })
+            Err(worth_relational::Error::HeadMoved { branch: MAIN, .. })
         ),
         "{result:?}"
     );

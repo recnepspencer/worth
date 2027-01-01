@@ -15,7 +15,7 @@ help: `declared::Position` implements trait `worth_query_decl::__macro::ReadAt<S
    | #[worth_query_decl::settle_inputs(reads(Task::POSITION))]
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    | |
-   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskFieldPOSITION>>`
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskPositionField>>`
    | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Names, 6>>`
    = note: required for `declared::Position` to implement `ReadsNames<declared::Names>`
@@ -46,7 +46,7 @@ help: `declared::Position` implements trait `worth_query_decl::__macro::ReadAt<S
    | #[worth_query_decl::settle_inputs(reads(Task::POSITION))]
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    | |
-   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskFieldPOSITION>>`
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskPositionField>>`
    | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Names, 6>>`
    = note: required for `declared::Position` to implement `ReadsNames<declared::Names>`

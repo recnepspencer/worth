@@ -99,6 +99,14 @@ impl FieldDecl {
         }
     }
 
+    /// A binary action input whose owner lives above declaration storage.
+    pub const fn atomic_input<T: worth_value::WorthBinaryValue>(name: &'static str) -> Self {
+        Self {
+            identity: T::FINGERPRINT,
+            shape: FieldShape::atomic(),
+            ..Self::of::<[u8; 32]>(name)
+        }
+    }
     /// External spelling only. Persisted schemas keep the declared field name.
     pub const fn wire(mut self, name: &'static str) -> Self {
         self.wire = Some(name);

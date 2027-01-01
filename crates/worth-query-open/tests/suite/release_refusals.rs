@@ -112,7 +112,7 @@ fn an_action_refusing_after_its_authority_is_revoked_is_withheld() {
             }],
         },
     });
-    unavailable(refused.map_err(worth_query_host::Error::from));
+    unavailable(refused);
 }
 
 #[test]

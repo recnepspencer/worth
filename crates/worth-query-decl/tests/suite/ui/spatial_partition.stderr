@@ -80,7 +80,7 @@ error[E0080]: evaluation panicked: a spatial index keys a SpatialBox<D> field
 15 | #[derive(WorthIndex)]
    |          ^^^^^^^^^^ evaluation of `<BadArea as worth_query_decl::lowering::WorthIndex>::INDEX` failed inside this call
    |
-note: inside `<BadArea as WorthIndex>::INDEX::area::<u64, RoomFieldFLOOR>`
+note: inside `<BadArea as WorthIndex>::INDEX::area::<u64, RoomFloorField>`
   --> tests/suite/ui/spatial_partition.rs:15:10
    |
 15 | #[derive(WorthIndex)]

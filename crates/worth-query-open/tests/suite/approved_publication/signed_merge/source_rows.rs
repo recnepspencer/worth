@@ -1,6 +1,6 @@
 //! The signing action writes rows the source created and the target lacks.
 use super::*;
-use worth_query_ops::{OpsReadExt, OpsSessionExt};
+use worth_query_ops::OpsReadExt;
 
 impl Release {
     /// Two rows created on the feature branch after it left `main`.
@@ -59,7 +59,12 @@ fn rows_created_on_the_source_are_signed_and_released_in_one_commit() {
     let Status::Published(receipt) = r.actor.publish_signed_merge(stage).unwrap() else {
         panic!("no receipt")
     };
-    let info = r.actor.commit_info(receipt.commit).unwrap().unwrap();
+    let info = r
+        .actor
+        .history()
+        .commit_info(receipt.commit)
+        .unwrap()
+        .unwrap();
     assert_eq!(info.parents().len(), 2);
     assert_eq!(info.parents()[0], main.commit());
     assert_eq!(info.signed_merge_digest(), Some(p.digest()));

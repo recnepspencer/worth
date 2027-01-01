@@ -312,7 +312,7 @@ impl Shopfront {
     fn ask(&self, seq: u64, authority: JobAuthority, reviewed: bool) -> Result<(), Unchecked> {
         let session = self.home.session(self.owner)?;
         let stocked = session.act(Stock { key: JOB_ROW, seq });
-        let item = stocked.map_err(worth_query_host::Error::from)?;
+        let item = stocked?;
         let (agent, delegated) = match authority {
             JobAuthority::Workload(agent) => (agent, false),
             JobAuthority::Delegated { agent, .. } => (agent, true),

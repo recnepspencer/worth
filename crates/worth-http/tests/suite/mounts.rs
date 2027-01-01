@@ -67,7 +67,7 @@ fn pinned_contract_names_the_renamed_field_and_preserves_it_only_at_the_old_wire
     );
     assert_eq!(
         preserved::Pinned::wire_contract()?,
-        include_str!("pin.json")
+        include_str!("pin.json").replace("\r\n", "\n")
     );
     assert_eq!(
         preserved::Free::wire_contract()?,

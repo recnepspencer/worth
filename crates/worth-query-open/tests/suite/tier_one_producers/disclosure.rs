@@ -73,7 +73,7 @@ fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
         .unwrap();
     assert!(
         matches!(
-            worth_query_runtime::error_inner(&worth_query_host::Error::from(refused.clone())),
+            worth_query_runtime::error_inner(&refused),
             worth_query_runtime::ErrorInner::ProducerDefect {
                 defect: ProducerDefect::OutsideClass,
                 ..

@@ -90,7 +90,7 @@ fn a_lost_reply_replays_from_bytes_in_a_fresh_process() {
             let result = retry(payload);
             assert!(result.is_ok(), "{result:?}");
             assert!(matches!(
-                retry([30; 32]),
+                retry([30; 32]).map_err(worth_query_host::Refused::from),
                 Err(worth_query_host::Refused::IdempotencyConflict {})
             ));
             assert_eq!(

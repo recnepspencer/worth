@@ -20,6 +20,19 @@ use crate::home::Core;
 use crate::read::{ReadHead, WorldRead};
 use crate::Error;
 
+/// Disclosed changes on the two pinned worlds, grouped by row and directed edge.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WorldDiff {
+    pub rows: Vec<crate::RowChange>,
+    pub edges: Vec<crate::EdgeChange>,
+}
+impl WorldDiff {
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty() && self.edges.is_empty()
+    }
+}
+
 /// A published or proposed state. Inspection lends only the disclosed
 /// read surface. A private settlement cannot escape as a published pin.
 pub struct World<P> {
@@ -73,9 +86,16 @@ impl<P> World<P> {
         }
     }
 
-    /// Disclosed row changes from `earlier` to this world.
-    pub fn diff(&self, earlier: &World<P>) -> Result<Vec<crate::RowChange>, Error> {
-        self.read(|to| earlier.read(|from| to.settled.row_changes(from.settled)))
+    /// Disclosed row and edge changes from `earlier` to this world.
+    pub fn diff(&self, earlier: &World<P>) -> Result<WorldDiff, Error> {
+        self.read(|to| {
+            earlier.read(|from| {
+                Ok(WorldDiff {
+                    rows: to.settled.row_changes(from.settled)?,
+                    edges: to.settled.edge_changes(from.settled)?,
+                })
+            })
+        })
     }
 }
 

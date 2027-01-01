@@ -1,25 +1,20 @@
-error[E0277]: cannot batch `Adjust`: run quorum, fresh_auth and reviewed actions individually
+error[E0277]: `Adjust` needs `QuorumApproval`. Run it separately from the batch
   --> crates/worth-query-open/tests/ui/quorum_batch.rs:22:72
    |
 22 |     let _: worth_query_host::Batch<Banking> = worth_query_host::batch![input];
    |                                               -------------------------^^^^^-
    |                                               |                        |
-   |                                               |                        unsatisfied trait bound
+   |                                               |                        remove `Adjust` from this batch
    |                                               required by a bound introduced by this call
    |
-help: the trait `Batchable` is not implemented for `Adjust`
-  --> crates/worth-query-open/tests/ui/quorum_batch.rs:11:1
-   |
-11 | #[worth_query_decl::part(entities(Account))]
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: the trait `Batchable<Adjust>` is not implemented for `QuorumApproval`
 note: required by a bound in `Batch::<P>::push`
-  --> crates/worth-query-host/src/write/batch.rs:48:50
+  --> crates/worth-query-host/src/write/batch.rs:49:23
    |
 46 |     pub fn push<A>(&mut self, action: A)
    |            ---- required by a bound in this associated function
-47 |     where
-48 |         A: InstalledAction<P, Refusal = Error> + Batchable,
-   |                                                  ^^^^^^^^^ required by this bound in `Batch::<P>::push`
-   = note: this error originates in the attribute macro `::worth_query_host::action` (in Nightly builds, run with -Z macro-backtrace for more info)
+...
+49 |         A::Admission: Batchable<A>,
+   |                       ^^^^^^^^^^^^ required by this bound in `Batch::<P>::push`
 
 For more information about this error, try `rustc --explain E0277`.

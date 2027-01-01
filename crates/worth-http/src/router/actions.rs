@@ -8,10 +8,10 @@ use crate::{wire, Error, StepUpChallenge, WireOutput};
 use serde_json::{json, Value};
 use worth_id::Domain;
 use worth_query_decl::{
-    lowering::{Action as Declared, Approves, Declares, Derivation, Latest, Reviewed, WorthAction},
+    lowering::{Action as Declared, Approves, Declares, Derivation, Latest, Reviewed},
     EntityId, WorthProgram,
 };
-use worth_query_host::{FreshAuthProof, GrantTarget, InstalledAction, IntentDigest, Plan, Session};
+use worth_query_host::{FreshAuthProof, InstalledAction, Plan, Session};
 
 /// Selected by worth_program! from the action's own declaration.
 #[doc(hidden)]
@@ -125,7 +125,10 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         Error: From<A::Refusal>,
     {
         if A::ACTION.approval_rule().is_some() {
-            return Err(Error::Configuration);
+            return Err(Error::GovernedAction {
+                action: A::ACTION.name(),
+                path,
+            });
         }
         self.mount::<A>(
             path,
@@ -157,28 +160,6 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         self.insert(path, RouteEntry::Json(Methods::post(action)))
     }
 
-    fn authenticate<A: WorthAction>(
-        &self,
-        session: &Session<P>,
-        action: &Action,
-        subject: EntityId,
-        intent: IntentDigest,
-    ) -> Result<Option<FreshAuthProof>, Error> {
-        if A::ACTION.fresh_auth_policy().is_none() {
-            return Ok(None);
-        }
-        let challenge = StepUpChallenge::new(intent, [GrantTarget::Entity(subject)]);
-        let proof = self
-            .issue
-            .as_ref()
-            .zip(action.credential.as_deref())
-            .and_then(|(issue, credential)| issue(session.principal(), &challenge, credential))
-            .filter(|proof| proof.intent() == intent);
-        proof
-            .map(Some)
-            .ok_or_else(|| Error::StepUp(Box::new(challenge)))
-    }
-
     fn execute<A: InstalledAction<P>>(
         &self,
         session: &Session<P>,
@@ -192,7 +173,6 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         A::Made: WireOutput,
         Error: From<A::Refusal>,
     {
-        let proof = self.authenticate::<A>(session, &action, subject, run.intent())?;
         let context = Derivation::new(Domain::HttpRequest)
             .framed(action.path.as_bytes())
             .framed(A::ACTION.name().as_bytes())
@@ -228,27 +208,37 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             run
         };
         let mut encoded = None;
-        session
-            .execute_checked::<A, Error>(&run, proof.as_ref(), |output| {
+        let mut execute = |proof: Option<&FreshAuthProof>| {
+            session.execute_checked::<A, Error>(&run, proof, |output| {
                 encoded = Some(shape.encode(output)?);
                 Ok(())
             })
-            .map_err(|err| {
-                if let Error::Host(h) = &err {
-                    if h.step_up_subject().is_some()
-                        && let Some(proof) = proof.as_ref()
-                    {
-                        return Error::StepUp(Box::new(StepUpChallenge::new(
-                            proof.intent(),
-                            [GrantTarget::Entity(subject)],
-                        )));
-                    }
-                    if mismatch.load(std::sync::atomic::Ordering::Relaxed) {
-                        return Error::Precondition;
-                    }
+        };
+        let mut result = execute(None);
+        if let Err(Error::Host(error)) = &result
+            && let Some((intent, target)) = error.step_up_challenge()
+        {
+            let challenge = StepUpChallenge::new(intent, [target]);
+            let proof = self
+                .issue
+                .as_ref()
+                .zip(action.credential.as_deref())
+                .and_then(|(issue, credential)| issue(session.principal(), &challenge, credential))
+                .filter(|proof| proof.intent() == intent)
+                .ok_or_else(|| Error::StepUp(Box::new(challenge)))?;
+            result = execute(Some(&proof));
+        }
+        result.map_err(|err| {
+            if let Error::Host(h) = &err {
+                if let Some((intent, target)) = h.step_up_challenge() {
+                    return Error::StepUp(Box::new(StepUpChallenge::new(intent, [target])));
                 }
-                err
-            })?;
+                if mismatch.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Error::Precondition;
+                }
+            }
+            err
+        })?;
         Ok(json!({"outcome":"Executed","result":encoded.ok_or(Error::Encoding)?}))
     }
 

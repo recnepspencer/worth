@@ -126,7 +126,7 @@ fn both_prefixes_and_the_final_group_share_one_closed_answer() {
         })
         .unwrap_err();
     assert_eq!(
-        worth_query_host::Error::from(error.clone()).interruption(),
+        error.interruption(),
         Some(worth_query_host::Interruption::Cancelled)
     );
     assert_eq!(s.pin().unwrap().commit(), head);
@@ -147,7 +147,7 @@ fn both_prefixes_and_the_final_group_share_one_closed_answer() {
             .unwrap_err();
         assert!(
             matches!(
-                worth_query_host::Error::from(err.clone()).interruption(),
+                err.interruption(),
                 Some(worth_query_host::Interruption::BudgetExceeded)
             ),
             "{err:?}"

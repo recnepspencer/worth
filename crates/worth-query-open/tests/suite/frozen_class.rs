@@ -442,7 +442,7 @@ where
     A: worth_query_host::InstalledAction<Catalog, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    s.act(input).map_err(worth_query_host::Error::from)
+    s.act(input)
 }
 
 pub(super) fn open(disk: &RamDisk) -> Home<Catalog> {

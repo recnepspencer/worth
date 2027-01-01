@@ -374,7 +374,7 @@ module ScopeMoveTrace {
 // Assumptions & Code-Path Map
 // Safe: a published reversal preserves the competing writer's sibling,
 // inspected choice, first parent and origin. Home::review_revert and
-// RevertPlan::choose/inspect (crates/worth-home/src/replay/review.rs) issue the
+// ReplayPlan::choose/inspect (crates/worth-home/src/replay/review.rs) issue the
 // target generation and the private answer. Submission::decide (crates/worth-home/src/session.rs)
 // rechecks generation (IgnoresReviewGeneration, witnessReturnedHeadRefusal)
 // and custody_admits (crates/worth-home/src/replay.rs, SkipsDeliveryCheck, witnessCustodyRefusal).

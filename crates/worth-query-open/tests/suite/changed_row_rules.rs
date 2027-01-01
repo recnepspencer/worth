@@ -288,11 +288,9 @@ worth_program! {
 type Writer = Session<Boards>;
 
 fn edit(session: &Writer, ops: Vec<BoardOp>) -> Result<BoardOut, Error> {
-    session
-        .act(Edit {
-            ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        })
-        .map_err(worth_query_host::Error::from)
+    session.act(Edit {
+        ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+    })
 }
 
 fn posted() -> (BoardRace, Writer, Writer, EntityRef<Pin>, EntityRef<Board>) {

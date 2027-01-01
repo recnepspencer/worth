@@ -154,7 +154,7 @@ pub use reconcile::{Reconciled, ReconciliationStatus};
 pub use record_edit::{Bookmark, HistoryLine};
 pub use refs::{RefTransaction, ReviewedRefs};
 pub use release::ReleaseFence;
-pub use replay::{CommitNote, ReplayActor, ReplayAs, RevertPlan};
+pub use replay::{CommitNote, ReplayActor, ReplayAs, ReplayPlan};
 pub use restore::{LaterAuthority, Restored};
 pub use retention::LineRetirement;
 pub use schedules::{Fired, Firing, ScheduleTick};

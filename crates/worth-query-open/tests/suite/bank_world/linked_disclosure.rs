@@ -79,7 +79,7 @@ fn clinic(undeclared: bool) -> Home<Clinic> {
 }
 
 fn record(s: &Session<Clinic>) -> Result<EntityRef<Visit>, Error> {
-    s.act(ActRecord {}).map_err(worth_query_host::Error::from)
+    s.act(ActRecord {})
 }
 
 #[test]

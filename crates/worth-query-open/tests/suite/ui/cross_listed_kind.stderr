@@ -1,8 +1,8 @@
-error[E0277]: `Board` does not declare `Note` as `worth_query_decl::lowering::Entity`
+error[E0277]: `Note` is outside `Board`
   --> tests/suite/ui/cross_listed_kind.rs:46:22
    |
 46 |     let _ = snapshot.view::<Note>(id);
-   |                      ^^^^ not declared as `worth_query_decl::lowering::Entity` by this program
+   |                      ^^^^ declare `Note` in `Board` before using it here
    |
 help: the trait `Declares<worth_query_decl::lowering::Entity, Note>` is not implemented for `Board`
   --> tests/suite/ui/cross_listed_kind.rs:32:1
@@ -10,7 +10,7 @@ help: the trait `Declares<worth_query_decl::lowering::Entity, Note>` is not impl
 32 | / worth_program! {
 33 | |     pub struct Board;
    | |____________________^
-   = note: include the part declaring `Note` or declare it directly as `worth_query_decl::lowering::Entity`
+   = note: add `Note` to the declaration of `Board` or include its part
 note: required by a bound in `worth_query_host::read::surface::<impl ReadHead<P>>::view`
   --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
    |

@@ -879,13 +879,16 @@ where
     }
 }
 
-#[worth_query_host::action(name = "bank.daily_teller", writes(Account), schedule, with = BankHooks)]
+#[worth_query_host::action(name = "bank.daily_teller", writes(Account), schedule(increment = 1), with = BankHooks)]
 pub fn daily_teller(
     _w: &mut Draft<'_, Bank, DailyTeller>,
     hooks: &BankHooks,
     _fire: &worth_query_host::Occurrence,
+    increment: u64,
 ) -> Result<(), Error> {
-    hooks.schedule_calls.fetch_add(1, Ordering::SeqCst);
+    hooks
+        .schedule_calls
+        .fetch_add(usize::try_from(increment).unwrap(), Ordering::SeqCst);
     Ok(())
 }
 

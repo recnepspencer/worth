@@ -161,7 +161,10 @@ impl Home {
                                 &publication,
                             )?
                     {
-                        return Err(Error::HeadMoved { branch: target });
+                        return Err(Error::HeadMoved {
+                            branch: target,
+                            heads: None,
+                        });
                     }
                     if fence_source && now.reference(source)?.head != from {
                         return Err(Error::MergePlanChanged);
@@ -248,7 +251,10 @@ impl Home {
                 Ok(conflicts)
             });
         if tx.opening_ref().head != into {
-            return Err(Error::HeadMoved { branch: target });
+            return Err(Error::HeadMoved {
+                branch: target,
+                heads: None,
+            });
         }
         if !matches!(&result, Ok(conflicts) if conflicts.is_empty()) {
             // S8: whether conflicts remain, and how many, is told only to

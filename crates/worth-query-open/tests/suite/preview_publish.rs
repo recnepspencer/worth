@@ -232,7 +232,7 @@ fn sibling_proposals_compare_private_rows_and_land_only_the_inspected_one() {
         .unwrap();
     let first = s.with(SetPreviewPartTag { row, value: 2 }).unwrap();
     let second = s.with(SetPreviewPartTag { row, value: 3 }).unwrap();
-    assert_eq!(second.diff(&first).unwrap()[0].entity, row.id());
+    assert_eq!(second.diff(&first).unwrap().rows[0].entity, row.id());
     let shown = second.read(|view| Ok(view.row(row)?.tag)).unwrap();
     assert_eq!(shown, 3);
     second.publish().unwrap();
@@ -279,8 +279,8 @@ fn session_publish_refuses_stale_head_and_revoked_authority() {
         |world: &worth_query_host::World<PreviewCad>| world.read(|v| Ok(v.row(seed)?.tag)).unwrap();
     assert_eq!([tag(&before), tag(&sibling), tag(&staged_head)], [1, 1, 2]);
     assert!(before.diff(&sibling).unwrap().is_empty());
-    assert_eq!(staged_head.diff(&before).unwrap()[0].entity, seed.id());
-    assert_eq!(before.diff(&staged_head).unwrap()[0].entity, seed.id());
+    assert_eq!(staged_head.diff(&before).unwrap().rows[0].entity, seed.id());
+    assert_eq!(before.diff(&staged_head).unwrap().rows[0].entity, seed.id());
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     admin_sess
         .act(SetPreviewPartTag {
@@ -414,7 +414,9 @@ fn once_per_returns_the_original_identity_across_reopen_and_rejects_changed_inpu
     let session = home.session(who).unwrap();
     assert_eq!(session.act(request(8)).unwrap(), original);
     assert!(matches!(
-        session.act(request(9)),
+        session
+            .act(request(9))
+            .map_err(worth_query_host::Refused::from),
         Err(Refused::IdempotencyConflict { .. })
     ));
     assert_eq!(session.pin().unwrap().view(original).unwrap().tag, 8);

@@ -1,4 +1,4 @@
-error: unknown key `placd_in`. Did you mean `placed_in`?
+error: unknown option `placd_in`. Replace it with `placed_in`
  --> crates/worth-query-open/tests/ui/unknown_key.rs:1:51
   |
 1 | #[worth_query_decl::entity(name = "bank.account", placd_in = "public")]

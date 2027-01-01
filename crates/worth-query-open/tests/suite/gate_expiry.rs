@@ -127,7 +127,6 @@ fn revise(
         Some(key) => session.act_keyed(key, request),
         None => session.act(request),
     }
-    .map_err(Error::from)
 }
 
 fn expired(error: Error, reason: &str, row: Row) {

@@ -183,7 +183,6 @@ impl World {
                     ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
                 })
             })
-            .map_err(worth_query_host::Error::from)
             .map(|(made, receipt)| (made, receipt.unwrap()))
             .map(|(_, receipt)| receipt)
     }
@@ -210,7 +209,6 @@ impl World {
                 ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
             })
             .map(drop)
-            .map_err(Error::from)
     }
 
     pub(super) fn plan(&self, plans: &[(usize, &str)]) -> Result<worth_query_host::Receipt, Error> {

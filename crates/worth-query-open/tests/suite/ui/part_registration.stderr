@@ -6,18 +6,18 @@ warning: unused imports: `WorthEntity` and `WorthProducer`
   |
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
-error[E0277]: `Model` does not declare `Cost` as `worth_query_decl::lowering::Producer`
+error[E0277]: `Cost` is outside `Model`
   --> tests/suite/ui/part_registration.rs:33:10
    |
 33 |         .bind_producer::<Cost>(|_, _| Ok(0))
-   |          ^^^^^^^^^^^^^ not declared as `worth_query_decl::lowering::Producer` by this program
+   |          ^^^^^^^^^^^^^ declare `Cost` in `Model` before using it here
    |
 help: the trait `Declares<worth_query_decl::lowering::Producer, Cost>` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
    | worth_part! { pub struct Model;
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = note: include the part declaring `Cost` or declare it directly as `worth_query_decl::lowering::Producer`
+   = note: add `Cost` to the declaration of `Model` or include its part
 note: required by a bound in `worth_query_open::builder::registrations::<impl PartBuilder<'_, P>>::bind_producer`
   --> src/builder/registrations.rs
    |
@@ -28,18 +28,18 @@ note: required by a bound in `worth_query_open::builder::registrations::<impl Pa
    |            ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_open::builder::registrations::<impl PartBuilder<'_, P>>::bind_producer`
    = note: this error originates in the macro `worth_part` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `Model` does not declare `Order` as `worth_query_decl::lowering::Entity`
+error[E0277]: `Order` is outside `Model`
   --> tests/suite/ui/part_registration.rs:34:10
    |
 34 |         .bind_footprint(Order::NUMBER, 1, |n| Footprint::Keys(vec![n]))
-   |          ^^^^^^^^^^^^^^ not declared as `worth_query_decl::lowering::Entity` by this program
+   |          ^^^^^^^^^^^^^^ declare `Order` in `Model` before using it here
    |
 help: the trait `Declares<worth_query_decl::lowering::Entity, Order>` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
    | worth_part! { pub struct Model;
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = note: include the part declaring `Order` or declare it directly as `worth_query_decl::lowering::Entity`
+   = note: add `Order` to the declaration of `Model` or include its part
 note: required by a bound in `worth_query_open::builder::footprint::<impl PartBuilder<'_, P>>::bind_footprint`
   --> src/builder/footprint.rs
    |
@@ -50,18 +50,18 @@ note: required by a bound in `worth_query_open::builder::footprint::<impl PartBu
    |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_open::builder::footprint::<impl PartBuilder<'_, P>>::bind_footprint`
    = note: this error originates in the macro `worth_part` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `Model` does not declare `Budget` as `worth_query_decl::lowering::Rule`
+error[E0277]: `Budget` is outside `Model`
   --> tests/suite/ui/part_registration.rs:35:10
    |
 35 |         .bind_changes::<Budget>(|_| Ok(()));
-   |          ^^^^^^^^^^^^ not declared as `worth_query_decl::lowering::Rule` by this program
+   |          ^^^^^^^^^^^^ declare `Budget` in `Model` before using it here
    |
 help: the trait `Declares<worth_query_decl::lowering::Rule, Budget>` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
    | worth_part! { pub struct Model;
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = note: include the part declaring `Budget` or declare it directly as `worth_query_decl::lowering::Rule`
+   = note: add `Budget` to the declaration of `Model` or include its part
 note: required by a bound in `worth_query_open::builder::rules::<impl PartBuilder<'_, P>>::bind_changes`
   --> src/builder/rules.rs
    |

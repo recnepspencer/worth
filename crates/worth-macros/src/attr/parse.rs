@@ -8,7 +8,7 @@ pub(super) fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
     let path = meta.path.clone();
     let value = if meta.input.peek(Token![=]) {
         let input = meta.value()?;
-        if path.is_ident("initial") {
+        if path.is_ident("initial") || path.is_ident("answered_by") {
             Value::Expr(Box::new(input.parse()?))
         } else if path.is_ident("with") {
             if input.peek(syn::token::Paren) {
@@ -143,6 +143,21 @@ pub(super) fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
             return Ok(Entry {
                 path,
                 value: Value::Partitioned(field, by.into()),
+            });
+        }
+        if path.is_ident("schedule") {
+            let mut entries = Vec::new();
+            meta.parse_nested_meta(|item| {
+                let value = Value::Expr(Box::new(item.value()?.parse()?));
+                entries.push(Entry {
+                    path: item.path,
+                    value,
+                });
+                Ok(())
+            })?;
+            return Ok(Entry {
+                path,
+                value: Value::List(entries),
             });
         }
         if path.is_ident("reasons") {

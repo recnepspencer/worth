@@ -15,7 +15,9 @@ impl Home {
     ) -> Result<Option<&'a worth_relational::CaseReview>, Error> {
         let case = proposal.reviewed_case();
         if case.is_some_and(|case| case.home() != self.home_id()) {
-            return Err(Error::StalePlan);
+            return Err(Error::StalePlan(
+                worth_relational::StalePlanReason::EvidenceChanged,
+            ));
         }
         Ok(case)
     }
@@ -28,10 +30,14 @@ impl Home {
         work: &worth_exec::Work,
     ) -> Result<crate::ApprovalReadiness, Error> {
         let ApprovalSubject::BranchSource { target, source, .. } = proposal.subject() else {
-            return Err(Error::StalePlan);
+            return Err(Error::StalePlan(
+                worth_relational::StalePlanReason::EvidenceChanged,
+            ));
         };
         let Operation::Branch(publication, choices) = &proposal.operation else {
-            return Err(Error::StalePlan);
+            return Err(Error::StalePlan(
+                worth_relational::StalePlanReason::EvidenceChanged,
+            ));
         };
         let (landing, readiness) = self.review_merge(
             BranchMergePair { target, source },
@@ -140,7 +146,11 @@ impl Home {
                         ApprovalOutcome::Recorded,
                     )
                 }
-                _ => return Err(Error::StalePlan),
+                _ => {
+                    return Err(Error::StalePlan(
+                        worth_relational::StalePlanReason::EvidenceChanged,
+                    ))
+                }
             };
             outcome = Some(vote);
             let row = ApprovalRow {
@@ -164,10 +174,14 @@ impl ApprovalProposal {
         view: &worth_relational::ReadView,
     ) -> Result<crate::ApprovalReadiness, Error> {
         let Operation::Action(case) = &self.operation else {
-            return Err(Error::StalePlan);
+            return Err(Error::StalePlan(
+                worth_relational::StalePlanReason::EvidenceChanged,
+            ));
         };
         if self.subject().target() != view.branch() {
-            return Err(Error::StalePlan);
+            return Err(Error::StalePlan(
+                worth_relational::StalePlanReason::WrongBranch,
+            ));
         }
         let action = case.action();
         let progress = view.entity_progress(case, self.digest().to_bytes())?;

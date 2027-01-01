@@ -319,7 +319,6 @@ pub fn tapped_insert(
             title: row.title.clone(),
             budget: row.budget,
         })
-        .map_err(worth_query_host::Error::from)
         .map(|_| ())
     })
 }

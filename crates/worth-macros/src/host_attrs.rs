@@ -8,8 +8,10 @@
 
 mod action;
 mod admit;
+mod supplier;
 mod transition;
-pub(crate) use action::action;
+mod webhook;
+pub(crate) use action::{action, infer_draft_program};
 pub(crate) use admit::admit;
 pub(crate) use transition::transition;
 
@@ -19,7 +21,8 @@ use syn::spanned::Spanned;
 use syn::{Error, FnArg, GenericArgument, ItemFn, PathArguments, Result, ReturnType, Type};
 
 use crate::attr::Attrs;
-use crate::rules::{parse_attr_args, snake_to_pascal};
+use crate::fields::snake_to_pascal;
+use crate::rules::parse_attr_args;
 
 fn struct_ident(attrs: &mut Attrs, fn_ident: &syn::Ident) -> Result<syn::Ident> {
     match attrs.take("as")? {
@@ -289,6 +292,12 @@ pub(crate) fn recipe(
         ));
     };
     let question_ty = strip_ref(question_arg).clone();
+    let supply = supplier::emit(
+        &mut attrs,
+        vis,
+        &ty_ident,
+        &infer_confined_program(confined_ty)?,
+    )?;
     let (ok_ty, err_ty) = unwrap_result(&func.sig.output)?;
 
     let mut extra = Vec::new();
@@ -335,6 +344,7 @@ pub(crate) fn recipe(
         #func
         #vis struct #ty_ident;
         #decl_impls
+        #supply
         impl ::worth_query_decl::__macro::WorthDeclaration for #ty_ident {
             type Kind = ::worth_query_decl::lowering::Producer;
             type Binding = ::worth_query_decl::__macro::HostBound;

@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 mod plan;
 mod review;
-pub use review::RevertPlan;
+pub use review::ReplayPlan;
 
 use worth_id::{BranchId, CommitId};
 use worth_merge::{check_effect_rewind, CustodyVerdict};

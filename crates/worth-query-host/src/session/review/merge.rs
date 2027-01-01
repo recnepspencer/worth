@@ -283,10 +283,12 @@ impl<P: WorthProgram> MergeState<P> {
             &work,
         )?;
         let changed_plan = self.heads()? != next.heads()? || self.choices != next.choices;
-        let is_ready = next.binding.disputes.items.is_empty()
+        // Unknown describes what the reviewer can see. Only the landing
+        // transaction can decide a withheld quorum against current grants.
+        let can_attempt = next.binding.disputes.items.is_empty()
             && (next.has_landed || next.up_to_date)
-            && next.readiness.is_ready();
-        if changed_plan || !is_ready {
+            && next.readiness.verdict() != worth_relational::GateReadiness::Fail;
+        if changed_plan || !can_attempt {
             return Ok(LandingOutcome::NotReady {
                 review: wrap_merge(next),
                 reopened,

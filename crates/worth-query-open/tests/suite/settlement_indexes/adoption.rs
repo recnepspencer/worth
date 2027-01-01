@@ -86,7 +86,7 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
         worth_query_host::Frame::Delta(_)
     ));
     assert_eq!(stream.poll().unwrap(), worth_query_host::Frame::Quiet);
-    let log = s.commit_log(None, 1).unwrap();
+    let log = s.history().commit_log(None, 1).unwrap();
     assert_eq!(Some(log.records()[0].commit()), receipt.commit());
     assert_eq!(log.records()[0].summary(), "Move booking");
     assert!(s.history().undo(&before).is_err());
@@ -116,7 +116,7 @@ fn draft_settlement_stop_survives_a_second_limit_and_releases_the_unique_key() {
     let session = home.session(who).unwrap();
     let write = |cancel_first: bool| session.act(DoubleLimitTrack { cancel_first });
     assert_eq!(
-        worth_query_host::Error::from(write(true).err().unwrap().clone()).interruption(),
+        write(true).err().unwrap().interruption(),
         Some(worth_query_host::Interruption::Cancelled)
     );
     write(false).unwrap();

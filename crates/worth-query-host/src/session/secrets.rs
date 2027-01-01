@@ -172,7 +172,7 @@ impl super::SessionCore {
                 error
             {
                 worth_query_runtime::error_from_inner(
-                    worth_query_runtime::ErrorInner::StepUpRequired(cell.entity),
+                    worth_query_runtime::ErrorInner::StepUpRequired(cell.entity, None),
                 )
             } else {
                 error.into()
@@ -190,7 +190,7 @@ impl super::SessionCore {
     ) -> Result<(Option<Timestamp>, FreshAuthSpend), Error> {
         let core = &self.core;
         let refused = worth_query_runtime::error_from_inner(
-            worth_query_runtime::ErrorInner::StepUpRequired(cell.entity),
+            worth_query_runtime::ErrorInner::StepUpRequired(cell.entity, None),
         );
         let policy = core.engine_config().authentication().ok_or(refused)?;
         core.require_live(view.branch())?;
@@ -202,13 +202,13 @@ impl super::SessionCore {
         let decided = view.step_up(cell.entity, step, Some(proof))?;
         let FreshAuthDecision::Allowed(admission) = decided else {
             return Err(worth_query_runtime::error_from_inner(
-                worth_query_runtime::ErrorInner::StepUpRequired(cell.entity),
+                worth_query_runtime::ErrorInner::StepUpRequired(cell.entity, None),
             ));
         };
         // A reusable action challenge cannot authorize plaintext release.
         if admission.spends().is_none() {
             return Err(worth_query_runtime::error_from_inner(
-                worth_query_runtime::ErrorInner::StepUpRequired(cell.entity),
+                worth_query_runtime::ErrorInner::StepUpRequired(cell.entity, None),
             ));
         }
         let principal = self.principal();
@@ -227,7 +227,7 @@ impl super::SessionCore {
                 worth_relational::Error::Authz(worth_authz::Error::FreshAuthRefused { .. })
                 | worth_relational::Error::Conflict(_),
             ) => Err(worth_query_runtime::error_from_inner(
-                worth_query_runtime::ErrorInner::StepUpRequired(cell.entity),
+                worth_query_runtime::ErrorInner::StepUpRequired(cell.entity, None),
             )),
             Err(other) => Err(other.into()),
         }

@@ -125,7 +125,7 @@ fn caught_read(terminal: bool, read: Read) {
         };
         let result = s.act(Edit::one(op));
         assert!(
-            matches!(result.as_ref().map_err(|error|worth_query_host::Error::from(error.clone())).as_ref().map_err(worth_query_runtime::error_inner), Err(worth_query_runtime::ErrorInner::ProducerDefect { defect, .. }) if *defect == refusal(terminal, read)),
+            matches!(result.as_ref().map_err(worth_query_runtime::error_inner), Err(worth_query_runtime::ErrorInner::ProducerDefect { defect, .. }) if *defect == refusal(terminal, read)),
             "{read:?}: {result:?}"
         );
         assert_eq!(s.pin().unwrap().commit(), before);
@@ -161,7 +161,7 @@ fn retained_read(read: Read) {
             };
             let result = s.act(Edit::ops(ops));
             assert!(
-                matches!(result.as_ref().map_err(|error|worth_query_host::Error::from(error.clone())).as_ref().map_err(worth_query_runtime::error_inner), Err(worth_query_runtime::ErrorInner::ProducerDefect { defect, .. }) if *defect == refusal(terminal, read)),
+                matches!(result.as_ref().map_err(worth_query_runtime::error_inner), Err(worth_query_runtime::ErrorInner::ProducerDefect { defect, .. }) if *defect == refusal(terminal, read)),
                 "{read:?} terminal={terminal} retracted={retracted}: {result:?}"
             );
             assert_eq!(s.pin().unwrap().commit(), before);

@@ -245,7 +245,9 @@ impl SignedPlan {
         self.proposal
             .publication()?
             .signed()
-            .ok_or(Error::StalePlan)
+            .ok_or(Error::StalePlan(
+                worth_relational::StalePlanReason::EvidenceChanged,
+            ))
     }
     pub fn prepare<E: From<Error>>(
         &self,
@@ -290,7 +292,9 @@ impl SignedPlan {
         tx.spend_signed_merge(
             source,
             p.action()
-                .ok_or(Error::StalePlan)?
+                .ok_or(Error::StalePlan(
+                    worth_relational::StalePlanReason::EvidenceChanged,
+                ))?
                 .signed(self.proposal.digest().to_bytes()),
         )?;
         let hold = claim.record(&mut tx, self.ticket, self.proposal.digest())?;

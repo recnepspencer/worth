@@ -115,7 +115,6 @@ impl Tree {
                         ],
                     },
                 })
-                .map_err(worth_query_host::Error::from)
                 .map(|_| None),
             1 => history
                 .history()

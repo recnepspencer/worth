@@ -11,7 +11,7 @@ use crate::{Error, ReadHead};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
     encode_atomic, Declares, Entity, FamilyAnswer, FamilyPart, JobAnswered, PartKey, Person,
-    Producer, WorthAnswer, Writes,
+    Producer, WorthAnswer, WriteTarget, Writes,
 };
 use worth_query_decl::{EntityRef, PurposeId};
 use worth_query_settle::answer_aspect;
@@ -67,12 +67,24 @@ impl<P: worth_query_decl::lowering::ProgramScope, W> Draft<'_, P, W> {
 
     /// Ask about the action's subject on this attempt's parent.
     /// The final settled candidate must leave its recorded inputs intact.
-    pub fn request_answer<A: WorthAnswer>(
+    pub fn request_answer<T: WriteTarget<Row: WorthAnswer>>(
+        &mut self,
+        subject: EntityRef<<T::Row as WorthAnswer>::Subject>,
+    ) -> Result<Asked<T::Row>, Error>
+    where
+        W: Writes<T>,
+        P: Declares<Entity, T::Row>
+            + Declares<Entity, <T::Row as WorthAnswer>::Subject>
+            + Declares<Producer, <T::Row as WorthAnswer>::Question>,
+    {
+        self.record_question::<T::Row>(subject)
+    }
+
+    fn record_question<A: WorthAnswer>(
         &mut self,
         subject: EntityRef<A::Subject>,
     ) -> Result<Asked<A>, Error>
     where
-        W: Writes<A>,
         P: Declares<Entity, A> + Declares<Entity, A::Subject> + Declares<Producer, A::Question>,
     {
         let view = self.inner.view;
@@ -310,3 +322,17 @@ impl<P: worth_query_decl::lowering::ProgramScope, W> Draft<'_, P, W> {
 
 mod evidence;
 pub(crate) use evidence::effect_fence;
+
+/// Supplier selected by a question declaration. The implementation is emitted
+/// in the program, so worker resources never become a host dependency.
+// v2-guard: law-trait
+pub trait SuppliedQuestion<P: worth_query_decl::lowering::ProgramScope, W>: Sized {
+    type Request;
+    type Receipt;
+    type Refusal: From<Error>;
+    fn request(
+        draft: &mut Draft<'_, P, W>,
+        resources: &P::Resources,
+        input: Self::Request,
+    ) -> Result<Self::Receipt, Self::Refusal>;
+}

@@ -15,7 +15,7 @@ error[E0308]: mismatched types
    |           arguments to this method are incorrect
    |
    = note: expected struct `FieldRef<Account, BoundedString<32>, _>`
-              found struct `FieldRef<Customer, BoundedString<32>, CustomerFieldNAME>`
+              found struct `FieldRef<Customer, BoundedString<32>, CustomerNameField>`
 note: method defined here
   --> $WORKSPACE/crates/worth-query-host/src/live/delta.rs
    |

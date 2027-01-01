@@ -129,7 +129,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
         Ok(saved)
     }
     /// Forget your own choices even after access to the source has lapsed.
-    pub(crate) fn discard_merge_review_inner(&self, source: BranchId) -> Result<(), Error> {
+    pub fn discard_merge_review(&self, source: BranchId) -> Result<(), Error> {
         self.core().require_open()?;
         let target = self.session.current_branch()?;
         self.core()

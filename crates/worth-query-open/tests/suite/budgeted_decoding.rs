@@ -204,13 +204,11 @@ fn draw(
     session: &Session<Sketching>,
     (outline, scrawl): (u32, u32),
 ) -> Result<EntityRef<Sketch>, Error> {
-    session
-        .act(InsertSketch {
-            scope: None,
-            outline_depth: outline,
-            scrawl_depth: scrawl,
-        })
-        .map_err(worth_query_host::Error::from)
+    session.act(InsertSketch {
+        scope: None,
+        outline_depth: outline,
+        scrawl_depth: scrawl,
+    })
 }
 
 #[test]

@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::{OpsReadExt, OpsSessionExt};
+use worth_query_ops::OpsReadExt;
 
 #[test]
 fn cherry_pick_finds_the_correspondence_in_the_target_history() {
@@ -160,7 +160,11 @@ fn sync_postings(births: Births, route: SyncRoute) {
         SyncRoute::Pick => {
             let head = s.pin().unwrap().commit();
             branches.cherry_pick(change).unwrap();
-            let info = s.commit_info(s.pin().unwrap().commit()).unwrap().unwrap();
+            let info = s
+                .history()
+                .commit_info(s.pin().unwrap().commit())
+                .unwrap()
+                .unwrap();
             assert_eq!(info.parents(), &[head]);
             assert_eq!(info.replayed_from(), Some(change));
         }

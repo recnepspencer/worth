@@ -36,9 +36,6 @@ pub trait OpsSessionBranchesExt<P> {
     fn resume_merge_review(&self, source: BranchId) -> Result<Option<ConflictReview<P>>, Error>
     where
         P: WorthProgram;
-    fn discard_merge_review(&self, source: BranchId) -> Result<(), Error>
-    where
-        P: WorthProgram;
     fn readiness_for(
         &self,
         review: &ConflictReview<P>,
@@ -103,13 +100,6 @@ impl<P: worth_query_decl::lowering::ProgramScope> OpsSessionBranchesExt<P>
         P: WorthProgram,
     {
         self.runtime_resume_merge_review(source)
-    }
-
-    fn discard_merge_review(&self, source: BranchId) -> Result<(), Error>
-    where
-        P: WorthProgram,
-    {
-        self.runtime_discard_merge_review(source)
     }
 
     fn readiness_for(

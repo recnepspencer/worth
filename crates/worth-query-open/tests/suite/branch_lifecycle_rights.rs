@@ -26,7 +26,7 @@ pub(super) fn insert(session: &Session<Cad>, label: &str) -> Result<(), Error> {
         x: 1,
         y: 1,
     });
-    acted.map(drop).map_err(worth_query_host::Error::from)
+    acted.map(drop)
 }
 
 #[test]

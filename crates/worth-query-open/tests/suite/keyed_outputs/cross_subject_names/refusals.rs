@@ -54,10 +54,7 @@ fn a_crate_cannot_continue_a_parcel_under_the_same_key() {
         ])
         .unwrap(),
     });
-    assert_eq!(
-        refusal(crossed.map_err(worth_query_host::Error::from)),
-        MISSING
-    );
+    assert_eq!(refusal(crossed), MISSING);
     assert_eq!(w.s.pin().unwrap().commit(), before);
 }
 

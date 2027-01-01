@@ -210,6 +210,10 @@ fn returning_to_the_same_commit_cannot_revive_a_review_or_consume_its_key() {
         None,
     );
     assert!(matches!(stale, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"));
+    assert_eq!(
+        stale.as_ref().unwrap_err().moved_heads(),
+        Some(&(*basis.position(), *now.position()))
+    );
     assert_eq!(session.branch_head().unwrap(), *now.position());
     assert_eq!(session.pin().unwrap().view(row).unwrap().y, 2);
     session
@@ -413,7 +417,10 @@ fn two_contenders_leave_the_first_claim_intact_and_only_one_effect_lands() {
                     None,
                 )
                 .unwrap_err();
-            assert!(matches!(other, worth_query_host::Refused::InFlight));
+            assert!(matches!(
+                worth_query_host::Refused::from(other),
+                worth_query_host::Refused::InFlight
+            ));
         }
         hooks.notify_pause.release();
         first.join().unwrap()
@@ -492,7 +499,7 @@ fn changing_payload_action_or_subject_cannot_replay_another_authorization() {
         None,
     );
     assert!(matches!(
-        changed_action,
+        changed_action.map_err(worth_query_host::Refused::from),
         Err(worth_query_host::Refused::IdempotencyConflict {})
     ));
     let changed_payload = writer.execute(
@@ -523,14 +530,18 @@ fn changing_payload_action_or_subject_cannot_replay_another_authorization() {
     );
     assert!(
         matches!(
-            changed_payload,
+            changed_payload
+                .as_ref()
+                .map_err(|e| worth_query_host::Refused::from(e.clone())),
             Err(worth_query_host::Refused::IdempotencyConflict {})
         ),
         "{changed_payload:?}"
     );
     assert!(
         matches!(
-            changed_subject,
+            changed_subject
+                .as_ref()
+                .map_err(|e| worth_query_host::Refused::from(e.clone())),
             Err(worth_query_host::Refused::IdempotencyConflict {})
         ),
         "{changed_subject:?}"

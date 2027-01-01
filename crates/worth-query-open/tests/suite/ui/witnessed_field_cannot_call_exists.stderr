@@ -7,7 +7,7 @@ error[E0277]: Find cannot check presence. Only ordinary reads(_::FIELD) grant ex
    |                  required by a bound introduced by this call
    |
 help: the trait `ReadAt<ReadSlot<_, 19, ()>>` is not implemented for `Find`
-      but trait `ReadAt<ReadSlot<Block, 0, BlockFieldAREA>>` is implemented for it
+      but trait `ReadAt<ReadSlot<Block, 0, BlockAreaField>>` is implemented for it
   --> tests/suite/ui/witnessed_field_cannot_call_exists.rs:29:10
    |
 29 | #[derive(WorthPairProducer)]
@@ -33,7 +33,7 @@ error[E0277]: WitnessFields<Price> cannot check presence. Only ordinary reads(_:
    |                    required by a bound introduced by this call
    |
 help: the trait `ReadAt<ReadSlot<_, 19, ()>>` is not implemented for `WitnessFields<Price>`
-      but trait `ReadAt<ReadSlot<Block, 0, BlockFieldCOST>>` is implemented for it
+      but trait `ReadAt<ReadSlot<Block, 0, BlockCostField>>` is implemented for it
   --> $WORKSPACE/crates/worth-query-decl/src/program/capabilities.rs
    |
    | / impl<S, E, F> ReadAt<ReadSlot<E, 0, F>> for WitnessFields<S>
@@ -60,7 +60,7 @@ error[E0277]: Place cannot check presence. Only ordinary reads(_::FIELD) grant e
    |                  required by a bound introduced by this call
    |
 help: the trait `ReadAt<ReadSlot<_, 19, ()>>` is not implemented for `Place`
-      but trait `ReadAt<ReadSlot<Step, 0, StepFieldOFFSET>>` is implemented for it
+      but trait `ReadAt<ReadSlot<Step, 0, StepOffsetField>>` is implemented for it
   --> tests/suite/ui/witnessed_field_cannot_call_exists.rs:66:10
    |
 66 | #[derive(WorthPathProducer)]

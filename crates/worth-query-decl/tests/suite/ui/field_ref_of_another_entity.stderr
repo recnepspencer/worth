@@ -10,12 +10,12 @@ error[E0308]: mismatched types
   --> tests/suite/ui/field_ref_of_another_entity.rs:29:21
    |
 29 |             row.get(Office::REGION)?;
-   |                 --- ^^^^^^^^^^^^^^ expected `FieldRef<Account, _, _>`, found `FieldRef<Office, u32, OfficeFieldREGION>`
+   |                 --- ^^^^^^^^^^^^^^ expected `FieldRef<Account, _, _>`, found `FieldRef<Office, u32, OfficeRegionField>`
    |                 |
    |                 arguments to this method are incorrect
    |
    = note: expected struct `FieldRef<Account, _, _>`
-              found struct `FieldRef<Office, u32, OfficeFieldREGION>`
+              found struct `FieldRef<Office, u32, OfficeRegionField>`
 note: method defined here
   --> src/invariant/rows.rs
    |

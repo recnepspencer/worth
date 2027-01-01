@@ -73,7 +73,7 @@ impl crate::session::SessionCore {
                             .core
                             .rel
                             .reviewed_case(proposal)?
-                            .ok_or(worth_relational::Error::StalePlan)?;
+                            .ok_or(worth_relational::Error::StalePlan(worth_relational::StalePlanReason::EvidenceChanged))?;
                         let reason = match self.core.refresh_case(&view, case, None) {
                             Ok(current) => {
                                 return Ok(proposal
@@ -82,7 +82,7 @@ impl crate::session::SessionCore {
                                     .entity_readiness(&view)?)
                             }
                             Err(ref error)
-                                if matches!(worth_query_runtime::error_inner(error), worth_query_runtime::ErrorInner::Relational(r) if matches!(**r, worth_relational::Error::StalePlan)) =>
+                                if matches!(worth_query_runtime::error_inner(error), worth_query_runtime::ErrorInner::Relational(r) if matches!(**r, worth_relational::Error::StalePlan(_))) =>
                             {
                                 if case
                                     .deadline()

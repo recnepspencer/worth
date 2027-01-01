@@ -171,7 +171,7 @@ fn only_a_producer_declaring_parcels_reads_their_names_through_their_own_scheme(
         assert_eq!(answer.starts_with("Err"), forged, "{ask:?} {answer}");
         assert_eq!(
             matches!(
-                read.as_ref().map_err(|error|worth_query_host::Error::from(error.clone())).as_ref().map_err(worth_query_runtime::error_inner),
+                read.as_ref().map_err(worth_query_runtime::error_inner),
                 Err(worth_query_runtime::ErrorInner::ProducerDefect {
                     producer,
                     defect: worth_relational::ProducerDefect::Undeclared,

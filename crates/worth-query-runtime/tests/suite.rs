@@ -92,7 +92,10 @@ fn opaque_error_preserves_s8_spec_kind_and_typed_details() {
             problem: worth_relational::OrderProblem::Cycle,
             path: Box::new([]),
         });
-    assert_eq!(order.producer_order(), Some(("cycle", Vec::new())));
+    assert_eq!(
+        order.producer_order(),
+        Some((worth_relational::OrderProblem::Cycle, [].as_slice()))
+    );
 
     let schema = worth_query_runtime::error_from_inner(worth_query_runtime::ErrorInner::Schema {
         producer: "shop.rank",
@@ -105,6 +108,7 @@ fn opaque_error_preserves_s8_spec_kind_and_typed_details() {
 
     let head = worth_query_runtime::error_from_inner(worth_query_runtime::ErrorInner::HeadMoved {
         branch: worth_id::BranchId::new(9),
+        heads: None,
     });
     assert_eq!(head.head_moved_branch(), Some(worth_id::BranchId::new(9)));
 

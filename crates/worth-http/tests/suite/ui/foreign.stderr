@@ -1,8 +1,8 @@
-error[E0277]: `program::Foreign` does not declare `program::Stock` as `worth_http::Query`
+error[E0277]: `program::Stock` is outside `program::Foreign`
  --> tests/suite/ui/foreign.rs:7:12
   |
 7 |     routes.query::<Stock>("/items")?;
-  |            ^^^^^ not declared as `worth_http::Query` by this program
+  |            ^^^^^ declare `program::Stock` in `program::Foreign` before using it here
   |
 help: the trait `Declares<worth_http::Query, program::Stock>` is not implemented for `program::Foreign`
  --> tests/suite/ui/program.rs
@@ -10,7 +10,7 @@ help: the trait `Declares<worth_http::Query, program::Stock>` is not implemented
   | / worth_program! {
   | |     pub struct Foreign;
   | |______________________^
-  = note: include the part declaring `program::Stock` or declare it directly as `worth_http::Query`
+  = note: add `program::Stock` to the declaration of `program::Foreign` or include its part
 note: required by a bound in `WorthHttpRouter::<P>::query`
  --> src/router.rs
   |
@@ -44,11 +44,11 @@ note: required by a bound in `worth_http::router::actions::<impl WorthHttpRouter
   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_http::router::actions::<impl WorthHttpRouter<P>>::action`
   = note: this error originates in the attribute macro `worth_query_host::action` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `program::Foreign` does not declare `program::Order` as `worth_query_decl::lowering::Action`
+error[E0277]: `program::Order` is outside `program::Foreign`
  --> tests/suite/ui/foreign.rs:8:12
   |
 8 |     routes.action::<Order>("/order")?;
-  |            ^^^^^^ not declared as `worth_query_decl::lowering::Action` by this program
+  |            ^^^^^^ declare `program::Order` in `program::Foreign` before using it here
   |
 help: the trait `Declares<worth_query_decl::lowering::Action, program::Order>` is not implemented for `program::Foreign`
  --> tests/suite/ui/program.rs
@@ -56,7 +56,7 @@ help: the trait `Declares<worth_query_decl::lowering::Action, program::Order>` i
   | / worth_program! {
   | |     pub struct Foreign;
   | |______________________^
-  = note: include the part declaring `program::Order` or declare it directly as `worth_query_decl::lowering::Action`
+  = note: add `program::Order` to the declaration of `program::Foreign` or include its part
 note: required by a bound in `worth_http::router::actions::<impl WorthHttpRouter<P>>::action`
  --> src/router/actions.rs
   |

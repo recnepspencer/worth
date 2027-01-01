@@ -26,7 +26,10 @@ impl TrustedAuditPolicy {
             .get(&signer)
             .is_some_and(|p| *p != Some(public_key))
         {
-            return Err(Error::Audit("conflicting or withdrawn binding", 0));
+            return Err(Error::Audit(
+                "conflicting or withdrawn binding",
+                crate::AuditLocation::Package,
+            ));
         }
         self.bindings.insert(signer, Some(public_key));
         Ok(())
@@ -41,7 +44,10 @@ impl TrustedAuditPolicy {
             .get(&signer)
             .copied()
             .flatten()
-            .ok_or(Error::Audit("untrusted binding", serial))
+            .ok_or(Error::Audit(
+                "untrusted binding",
+                crate::AuditLocation::Anchor(serial),
+            ))
     }
 
     fn endorsements(
@@ -61,30 +67,46 @@ impl TrustedAuditPolicy {
                     continue;
                 }
                 self.check(signed, prior)?;
-                return Err(Error::Audit("competing successor", serial));
+                return Err(Error::Audit(
+                    "competing successor",
+                    crate::AuditLocation::Anchor(serial),
+                ));
             }
             let prior = previous.map(|p| &p.request);
             if predecessor != prior.map_or([0; 32], |p| p.id())
                 || serial
-                    != u64::try_from(issued.len())
-                        .map_err(|_| Error::Audit("anchor count", serial))?
+                    != u64::try_from(issued.len()).map_err(|_| {
+                        Error::Audit("anchor count", crate::AuditLocation::Anchor(serial))
+                    })?
             {
-                return Err(Error::Audit("broken predecessor", serial));
+                return Err(Error::Audit(
+                    "broken predecessor",
+                    crate::AuditLocation::Anchor(serial),
+                ));
             }
             if self.check(signed, prior.map(|p| p.signer()))? {
                 transitions.push((serial, request.signer()));
             }
             if prior.is_none() && request.id() != expected.enrollment {
-                return Err(Error::Audit("unexpected enrollment", 0));
+                return Err(Error::Audit(
+                    "unexpected enrollment",
+                    crate::AuditLocation::Package,
+                ));
             }
             issued.insert(predecessor, (signed, prior.map(|p| p.signer())));
             previous = Some(signed);
         }
         let terminal = &previous
-            .ok_or(Error::Audit("unsigned interval", 0))?
+            .ok_or(Error::Audit(
+                "unsigned interval",
+                crate::AuditLocation::Package,
+            ))?
             .request;
         if terminal.id() != expected.terminal || terminal.end_lsn() != expected.last_lsn {
-            return Err(Error::Audit("unexpected terminal", terminal.serial()));
+            return Err(Error::Audit(
+                "unexpected terminal",
+                crate::AuditLocation::Anchor(terminal.serial()),
+            ));
         }
         Ok(transitions)
     }
@@ -96,17 +118,25 @@ impl TrustedAuditPolicy {
         let incoming = self.key(signer, serial)?;
         let mut signatures = signed.signatures.iter();
         let verify = |key, signature: Option<&[u8; 64]>| {
-            let sig = signature.ok_or(Error::Audit("missing endorsement", serial))?;
+            let sig = signature.ok_or(Error::Audit(
+                "missing endorsement",
+                crate::AuditLocation::Anchor(serial),
+            ))?;
             UnparsedPublicKey::new(&ED25519, key)
                 .verify(&request.id(), sig)
-                .map_err(|_| Error::Audit("invalid endorsement", serial))
+                .map_err(|_| {
+                    Error::Audit("invalid endorsement", crate::AuditLocation::Anchor(serial))
+                })
         };
         let mut rotated = false;
         if let Some(old) = prior {
             let outgoing = self.key(old, serial)?;
             rotated = old.key_id != signer.key_id;
             if rotated == (incoming == outgoing) {
-                return Err(Error::Audit("inconsistent signer identity", serial));
+                return Err(Error::Audit(
+                    "inconsistent signer identity",
+                    crate::AuditLocation::Anchor(serial),
+                ));
             }
             if rotated {
                 verify(outgoing, signatures.next())?;
@@ -114,7 +144,10 @@ impl TrustedAuditPolicy {
         }
         verify(incoming, signatures.next())?;
         if signatures.next().is_some() {
-            return Err(Error::Audit("extra endorsement", serial));
+            return Err(Error::Audit(
+                "extra endorsement",
+                crate::AuditLocation::Anchor(serial),
+            ));
         }
         Ok(rotated)
     }
@@ -148,9 +181,15 @@ impl AuditVerifier {
             if let worth_store::Error::Corrupt { name, offset, .. } = error
                 && name == "audit range"
             {
-                return Error::AuditRange { after: offset };
+                return Error::Audit(
+                    "invalid audit range",
+                    crate::AuditLocation::Range { after: offset },
+                );
             }
-            Error::Audit("invalid or incomplete package", 0)
+            Error::Audit(
+                "invalid or incomplete package",
+                crate::AuditLocation::Package,
+            )
         })?;
         self.admit(package, expected)
     }
@@ -163,17 +202,21 @@ impl AuditVerifier {
         let transitions = self.policy.endorsements(package.anchors(), expected)?;
         let chain = package.into_chain().map_err(|error| {
             let at = if let worth_store::Error::Corrupt { offset, .. } = error {
-                offset
+                crate::AuditLocation::Anchor(offset)
             } else {
-                0
+                crate::AuditLocation::Package
             };
             Error::Audit("anchor does not cover archive", at)
         })?;
         if chain.base().receipt().cut.through != expected.base_lsn {
-            return Err(Error::Audit("unexpected start", 0));
+            return Err(Error::Audit(
+                "unexpected start",
+                crate::AuditLocation::Package,
+            ));
         }
-        let publications = worth_query_ops::audit_publications(&chain)
-            .map_err(|_| Error::Audit("invalid WAL evidence", 0))?;
+        let publications = worth_query_ops::audit_publications(&chain).map_err(|(lsn, _)| {
+            Error::Audit("invalid WAL evidence", crate::AuditLocation::Record(lsn))
+        })?;
         let mut summary = AuditSummary {
             expected,
             transitions,

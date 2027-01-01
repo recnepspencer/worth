@@ -72,41 +72,6 @@ impl Created {
         worth_query_decl::EntityId::from_le_bytes(self.0)
     }
 }
-#[worth_query_host::action(name = "fund.build_ring", writes(Clearinghouse, CollateralLink))]
-pub fn build_ring(
-    d: &mut Draft<'_, FundProgram, BuildRing>,
-    fund: EntityRef<Fund>,
-    count: u32,
-) -> Result<BoundedVec<Created, 65536>, Error> {
-    let mut created = Vec::new();
-    let mut houses = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
-    for i in 0..count {
-        let name = Label::new(&format!("CH-{i}"))?;
-        let ch = d.insert(Clearinghouse {
-            fund,
-            name,
-            grounded: i == 0,
-        })?;
-        houses.push(ch);
-    }
-    for (i, &posted) in houses.iter().enumerate() {
-        if let Some(&received) = houses.get((i + 1) % houses.len()) {
-            let link = d.insert(CollateralLink {
-                fund,
-                posted,
-                received,
-                active: true,
-            })?;
-            created.push(link.id());
-        }
-    }
-    for ch in houses {
-        created.push(ch.id());
-    }
-    Ok(BoundedVec::new(
-        created.into_iter().map(Created::row).collect(),
-    )?)
-}
 
 #[derive(WorthEntity)]
 #[worth(name = "fund.fx_swap",edits(insert,delete,set(pay_cents,receive_cents)), in_class(DeskAccount via desk))]
@@ -167,23 +132,6 @@ pub fn receive(
     Ok(cents)
 }
 
-#[worth_query_host::action(name = "fund.replace", writes(FxSwap))]
-pub fn replace(
-    d: &mut Draft<'_, FundProgram, Replace>,
-    old: EntityRef<FxSwap>,
-    desk: EntityRef<DeskAccount>,
-    number: u64,
-    pay_cents: i64,
-    receive_cents: i64,
-) -> Result<EntityRef<FxSwap>, Error> {
-    d.delete(old)?;
-    d.insert(NewFxSwap {
-        desk,
-        number,
-        pay_cents,
-        receive_cents,
-    })
-}
 #[worth_query_decl::listing(name = "fund.payments", from = SwapLeg, public, order_by(cents))]
 pub struct Payments;
 
@@ -320,3 +268,60 @@ pub fn fund_readiness_question(
 
 mod trades;
 pub use trades::{preview_trade, stage_trade, Blotter, ReadinessDisplay};
+
+#[worth_query_decl::part()]
+impl GraphActions {
+    #[worth_query_host::action(name = "fund.build_ring", writes(Clearinghouse, CollateralLink))]
+    pub fn build_ring(
+        d: &mut Draft<'_, FundProgram, BuildRing>,
+        fund: EntityRef<Fund>,
+        count: u32,
+    ) -> Result<BoundedVec<Created, 65536>, Error> {
+        let mut created = Vec::new();
+        let mut houses = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
+        for i in 0..count {
+            let name = Label::new(&format!("CH-{i}"))?;
+            let ch = d.insert(Clearinghouse {
+                fund,
+                name,
+                grounded: i == 0,
+            })?;
+            houses.push(ch);
+        }
+        for (i, &posted) in houses.iter().enumerate() {
+            if let Some(&received) = houses.get((i + 1) % houses.len()) {
+                let link = d.insert(CollateralLink {
+                    fund,
+                    posted,
+                    received,
+                    active: true,
+                })?;
+                created.push(link.id());
+            }
+        }
+        for ch in houses {
+            created.push(ch.id());
+        }
+        Ok(BoundedVec::new(
+            created.into_iter().map(Created::row).collect(),
+        )?)
+    }
+
+    #[worth_query_host::action(name = "fund.replace", writes(FxSwap))]
+    pub fn replace(
+        d: &mut Draft<'_, FundProgram, Replace>,
+        old: EntityRef<FxSwap>,
+        desk: EntityRef<DeskAccount>,
+        number: u64,
+        pay_cents: i64,
+        receive_cents: i64,
+    ) -> Result<EntityRef<FxSwap>, Error> {
+        d.delete(old)?;
+        d.insert(NewFxSwap {
+            desk,
+            number,
+            pay_cents,
+            receive_cents,
+        })
+    }
+}

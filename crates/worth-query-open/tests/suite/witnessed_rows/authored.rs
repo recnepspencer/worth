@@ -62,7 +62,6 @@ fn publish(w: &World, writer: &Session<Yard>, gap: u64) -> Result<EntityRef<Chun
             }])
             .unwrap(),
         })
-        .map_err(worth_query_host::Error::from)
         .map(|out| out.chunks[0])
 }
 

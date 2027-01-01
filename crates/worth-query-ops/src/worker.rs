@@ -61,6 +61,7 @@ pub struct HomeWorker<'a, P: worth_query_decl::lowering::ProgramScope> {
     on_error: Arc<dyn Fn(&Error) + Send + Sync>,
     interrupt: Arc<Interrupt>,
     schedules: ScheduleRegistration,
+    capacity: Option<Box<dyn Fn() -> bool + Send + Sync>>,
 }
 
 impl<'a, P: WorthProgram> HomeWorker<'a, P> {
@@ -82,7 +83,19 @@ impl<'a, P: WorthProgram> HomeWorker<'a, P> {
             on_error,
             interrupt,
             schedules,
+            capacity: None,
         })
+    }
+
+    /// Pause effect claims while the local sink is full. Call the returned
+    /// wake after freeing a slot. Schedules and maintenance keep running.
+    pub fn effect_capacity(
+        &mut self,
+        ready: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Box<dyn Fn() + Send + Sync> {
+        self.capacity = Some(Box::new(ready));
+        let interrupt = self.interrupt.clone();
+        Box::new(move || interrupt.signal(false))
     }
 
     /// Run one bounded turn and return the number of graph starts serviced.
@@ -94,7 +107,14 @@ impl<'a, P: WorthProgram> HomeWorker<'a, P> {
     }
 
     fn turn(&mut self) -> Result<usize, Error> {
-        let jobs = self.work.advance(self.driver.clone(), &*self.on_error)?;
+        let mut driver = self.driver.clone();
+        if let Some(ready) = &self.capacity {
+            self.work.invalidate();
+            if !ready() {
+                driver = None;
+            }
+        }
+        let jobs = self.work.advance(driver, &*self.on_error)?;
         let mut count = 0;
         for (job, operation) in jobs {
             if self.interrupt.flags.lock()?.stop {

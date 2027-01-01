@@ -27,7 +27,7 @@ pub(super) fn crate_on(w: &World, at: usize, plans: &[(usize, &str)]) -> Result<
     // Pack supplies Holds to Stow. Even if the shelf plan changed too,
     // Stow must run once with the final crate membership, including refusals.
     assert_eq!(w.runs.lock().unwrap().get(&w.shelves[at].id()), Some(&1));
-    result.map_err(worth_query_host::Error::from)
+    result
 }
 
 #[test]

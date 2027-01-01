@@ -12,7 +12,7 @@ error[E0080]: evaluation panicked: evaluates requires a FormulaField
 11 | #[derive(WorthProducer)]
    |          ^^^^^^^^^^^^^ evaluation of `<Balance as worth_query_decl::lowering::WorthReadSet>::READS` failed inside this call
    |
-note: inside `FieldRef::<Account, u64, AccountFieldCREDIT>::__producer_id`
+note: inside `FieldRef::<Account, u64, AccountCreditField>::__producer_id`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here

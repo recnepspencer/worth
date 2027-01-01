@@ -1,4 +1,4 @@
-error: identifiable relations require an edge identity. Use a custom action instead of edits(unlink)
+error: `Transfer` needs an edge identity. Replace `edits(unlink)` with an action that supplies it
  --> crates/worth-query-open/tests/ui/identifiable_unlink.rs:3:25
   |
 3 |     identifiable, edits(unlink)

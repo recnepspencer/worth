@@ -40,9 +40,8 @@ fn a_viewer_cannot_distinguish_unused_in_flight_and_committed_keys() {
         let Err(ref error) = result else {
             panic!("key state disclosed: {result:?}");
         };
-        let host_error = worth_query_host::Error::from(error.clone());
         let worth_query_runtime::ErrorInner::Authz(denied) =
-            worth_query_runtime::error_inner(&host_error)
+            worth_query_runtime::error_inner(error)
         else {
             panic!("key state disclosed: {result:?}");
         };
@@ -84,7 +83,9 @@ fn a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase() {
     let row = row.unwrap();
     let after = session.branch_head().unwrap();
     assert_ne!(shown.head().position(), &after);
-    let classify = |answer: Result<_, worth_query_host::Refused>| match answer {
+    let classify = |answer: Result<_, worth_query_host::Error>| match answer
+        .map_err(worth_query_host::Refused::from)
+    {
         Ok(Some(id)) if id == row => 1,
         Err(worth_query_host::Refused::IdempotencyConflict {}) => 2,
         Err(ref __e) if __e.code() == "REL_HEAD_MOVED" => 3,
@@ -120,7 +121,7 @@ fn a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase() {
         None,
     );
     assert!(matches!(
-        reused,
+        reused.map_err(worth_query_host::Refused::from),
         Err(worth_query_host::Refused::IdempotencyConflict {})
     ));
 }

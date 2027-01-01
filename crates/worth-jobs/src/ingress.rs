@@ -332,6 +332,15 @@ where
 }
 
 impl<P: WebhookProgram, H: WorthWebhook, V> WebhookMount<P, H, V> {
+    /// Highest admitted sequence for a subject of this verified provider.
+    /// The cursor survives branch undo and is independent of the projected row.
+    pub fn sequence(&self, subject: &[u8]) -> Result<Option<u64>, Error> {
+        let (_, key) = crate::inbox::cursor_key(self.0.provider, subject)?;
+        self.0.home.govern_read(|g| {
+            Ok(g.record::<crate::ExternalCursor>(&key)?
+                .map(|cursor| cursor.last_seq()))
+        })
+    }
     /// Where the delivery under `key` stands.
     pub fn status(&self, key: InboxKey) -> Result<InboxStatus, Error> {
         self.0.entry(key)?.status()

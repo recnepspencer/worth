@@ -126,7 +126,7 @@ impl<'a> ActionRun<'a> {
                         })?;
                     }
                     return Err(worth_query_runtime::error_from_inner(
-                        worth_query_runtime::ErrorInner::StepUpRequired(subject),
+                        worth_query_runtime::ErrorInner::StepUpRequired(subject, Some(intent)),
                     ));
                 }
                 admission
@@ -142,7 +142,10 @@ impl<'a> ActionRun<'a> {
             approved.map(|proposal| *proposal.intent().as_bytes()),
             commit,
         ) {
-            return Err(worth_relational::Error::StalePlan.into());
+            return Err(worth_relational::Error::StalePlan(
+                worth_relational::StalePlanReason::EvidenceChanged,
+            )
+            .into());
         }
         Ok(Self {
             view: Some(view),
@@ -233,7 +236,10 @@ impl<'a> ActionRun<'a> {
                         worth_relational::Error::Authz(worth_authz::Error::FreshAuthRefused { .. })
                     ) {
                         worth_query_runtime::error_from_inner(
-                            worth_query_runtime::ErrorInner::StepUpRequired(self.subject),
+                            worth_query_runtime::ErrorInner::StepUpRequired(
+                                self.subject,
+                                self.admission.map(|(_, intent)| intent),
+                            ),
                         )
                     } else {
                         e.into()
@@ -264,7 +270,10 @@ impl<'a> ActionRun<'a> {
             Err(worth_relational::Error::Authz(worth_authz::Error::FreshAuthRefused {
                 ..
             })) => Err(worth_query_runtime::error_from_inner(
-                worth_query_runtime::ErrorInner::StepUpRequired(self.subject),
+                worth_query_runtime::ErrorInner::StepUpRequired(
+                    self.subject,
+                    self.admission.map(|(_, intent)| intent),
+                ),
             )),
             Err(other) => Err(other.into()),
         }

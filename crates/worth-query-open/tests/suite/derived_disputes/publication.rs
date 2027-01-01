@@ -1,7 +1,7 @@
 //! The review records only the decision. A governed merge writes the edge
 //! and settles the action in the same commit.
 use super::*;
-use worth_query_ops::{OpsConflictReviewExt, OpsSessionExt};
+use worth_query_ops::OpsConflictReviewExt;
 
 #[test]
 fn votes_do_not_transfer_to_another_direction() {
@@ -174,7 +174,12 @@ fn both_heads_and_rules_survive_a_saved_choice_and_cold_landing() {
         let pin = actor.pin().unwrap();
         assert_eq!(pin.commit(), merged);
         assert_eq!(
-            actor.commit_info(merged).unwrap().unwrap().parents(),
+            actor
+                .history()
+                .commit_info(merged)
+                .unwrap()
+                .unwrap()
+                .parents(),
             [target_before, source_before]
         );
         assert!(actor

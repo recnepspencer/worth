@@ -160,11 +160,9 @@ pub fn caught_refusal_wave(
                 x: 1,
             }
         };
-        other
-            .act(OrderedEdit {
-                ops: worth_query_decl::BoundedVec::new(vec![op]).unwrap(),
-            })
-            .map_err(worth_query_host::Error::from)?;
+        other.act(OrderedEdit {
+            ops: worth_query_decl::BoundedVec::new(vec![op]).unwrap(),
+        })?;
     }
     d.set(rows.as_slice()[4], Part::X, i64::from(last_seen))?;
     Ok(())

@@ -4,8 +4,6 @@
 use worth_query_decl::lowering::DisclosedField;
 use worth_query_decl::lowering::Value;
 
-use worth_query_ops::OpsSessionExt;
-
 use super::fixture::{editor_home, text, CadOp, CadOps, EditCad, SCOPE};
 
 #[test]
@@ -153,6 +151,7 @@ fn commit_info_reports_parent_timestamp_actor_and_summary() {
         .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     let info = session
+        .history()
         .commit_info(committed.commit().unwrap())
         .unwrap()
         .expect("the batch recorded its commit");

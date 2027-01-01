@@ -181,7 +181,10 @@ impl GateFence {
         let branch = self.landing.target;
         let policy = schema
             .branch_policy(base.protection(branch)?.policy())?
-            .ok_or(Error::HeadMoved { branch })?;
+            .ok_or(Error::HeadMoved {
+                branch,
+                heads: None,
+            })?;
         let indexes = &next.head(branch)?.snapshot.indexes;
         for gate in policy.gates() {
             // Reference gates inspect settled standings without reading the clock.

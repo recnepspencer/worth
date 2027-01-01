@@ -6,21 +6,26 @@ error[E0560]: struct `NewPeriod` has no field named `state`
    |
    = note: all struct fields are already assigned
 
-error[E0277]: field `PeriodFieldSTATE` is guarded by written_by. Action `BeginPeriod` is not a listed writer
+error[E0277]: `BeginPeriod` cannot change `PeriodStateField`. Use its declared writer: ClosePeriod
   --> tests/suite/ui/written_by_and_put_denied.rs:36:19
    |
 36 |     d.set(period, Period::STATE, PeriodState::Closed)?;
-   |       ---         ^^^^^^^^^^^^^ unsatisfied trait bound
+   |       ---         ^^^^^^^^^^^^^ the trait `DeclaredWriter<BeginPeriod>` is not implemented for `()`
    |       |
    |       required by a bound introduced by this call
    |
-help: the trait `FieldWriter<PeriodFieldSTATE, BeginPeriod>` is not implemented for `Period`
-  --> tests/suite/ui/written_by_and_put_denied.rs:21:1
+note: required for `Period` to implement `FieldWriter<PeriodStateField, BeginPeriod>`
+  --> tests/suite/ui/written_by_and_put_denied.rs:21:12
    |
+19 | #[derive(WorthEntity)]
+   |          ----------- type parameter would need to implement `FieldWriter<PeriodStateField, BeginPeriod>`
+20 | #[worth(name = "auth.period")]
 21 | pub struct Period {
-   | ^^^^^^^^^^^^^^^^^
-   = note: required for `Period` to implement `WritableField<PeriodFieldSTATE, BeginPeriod>`
-   = note: required for `PeriodFieldSTATE` to implement `worth_query_host::write::rows::Settable<Period, BeginPeriod>`
+   |            ^^^^^^
+   = help: consider manually implementing `FieldWriter<PeriodStateField, BeginPeriod>` to avoid undesired bounds caused by "imperfect derives"
+   = note: to learn more, visit <https://github.com/rust-lang/rust/issues/26925>
+   = note: required for `Period` to implement `WritableField<PeriodStateField, BeginPeriod>`
+   = note: required for `PeriodStateField` to implement `worth_query_host::write::rows::Settable<Period, BeginPeriod>`
 note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
   --> $WORKSPACE/crates/worth-query-host/src/write/rows.rs
    |

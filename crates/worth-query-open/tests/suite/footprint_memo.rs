@@ -219,6 +219,11 @@ fn a_question_records_a_row_discovered_outside_its_operands() {
     vaults.set(stored).unwrap();
     let pin = editor.pin().unwrap();
     let answer = pin.explain::<PartCount>(&Count::All.into()).unwrap();
+    assert_eq!(answer.cache, worth_query_host::CacheDisposition::Miss);
+    let again = pin.explain::<PartCount>(&Count::All.into()).unwrap();
+    assert_eq!(again.cache, worth_query_host::CacheDisposition::Hit);
+    assert_eq!(again.explain(), answer.explain());
+    assert_eq!(again.valid_until, answer.valid_until);
     assert_eq!(answer.value, worth_query_decl::Answer::Answered(1));
     assert!(answer.explain().iter().any(
         |read| matches!(read,worth_query_host::RecordedRead::Row{row,..} if *row==stored.id())

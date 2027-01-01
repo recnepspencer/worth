@@ -1,7 +1,6 @@
 use super::fixture::{principal, ram_home, text, Cad, CadOp, CadOps, EditCad, Part, OWNER};
 use worth_query_decl::{Ability, BranchProtection, EntityRef};
 use worth_query_host::{CommitId, Error, Session, MAIN};
-use worth_query_ops::OpsSessionExt;
 use worth_query_ops::TransactionKind;
 
 fn plate(maker: &Session<Cad>) -> (EntityRef<Part>, CommitId) {
@@ -67,6 +66,16 @@ fn a_disjoint_writer_invalidates_the_inspected_clearance() {
     let review = branches
         .review(worth_query_host::ReviewTarget::CherryPick(selected))
         .unwrap();
+    let sides = review
+        .with_sides(0, |target, source, base| {
+            Ok([
+                target.view(position)?.x,
+                source.view(position)?.x,
+                base.view(position)?.x,
+            ])
+        })
+        .unwrap();
+    assert_eq!(sides, [30, 15, 30]);
     let clearance = review
         .with_candidate(|preview| Ok(preview.view(position)?.x - preview.view(width)?.x))
         .unwrap();
@@ -133,7 +142,7 @@ fn dropping_or_declining_a_pick_leaves_no_writes_and_repeating_it_is_unchanged()
         panic!("expected cherry-pick to land")
     };
     let landed = receipt.commit().unwrap();
-    let info = maker.commit_info(landed).unwrap().unwrap();
+    let info = maker.history().commit_info(landed).unwrap().unwrap();
     assert_eq!(info.kind(), TransactionKind::CherryPick);
     assert_eq!(info.parents(), &[before.head()]);
     assert_eq!(info.replayed_from(), Some(selected));
@@ -232,7 +241,17 @@ fn incomplete_disclosure_hides_clean_and_conflicting_picks_like_missing_commits(
         let before = maker.branch_head().unwrap();
         let result = b.review(worth_query_host::ReviewTarget::CherryPick(selected));
         if conflict {
-            assert!(matches!(result, Err(ref __e) if __e.code() == "REL_MERGE_CONFLICTS"));
+            let mut review = result.unwrap();
+            let choice = review.conflicts()[0].clone();
+            let digest = review.digest().unwrap();
+            assert_eq!(review.base_count(), 1);
+            assert!(review.with_candidate(|_| Ok(())).is_err());
+            review
+                .resolve(&choice, worth_query_host::Side::Source)
+                .unwrap();
+            assert!(review.unresolved().unwrap().is_empty());
+            assert_ne!(digest, review.digest().unwrap());
+            review.with_candidate(|_| Ok(())).unwrap();
         } else {
             drop(result.unwrap());
         }

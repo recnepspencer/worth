@@ -250,7 +250,7 @@ impl Tx {
             self.spend_fresh_auth(
                 who,
                 worth_authz::IntentDigest::new(case.digest()),
-                admission.ok_or(Error::StalePlan)?,
+                admission.ok_or(Error::StalePlan(crate::StalePlanReason::EvidenceChanged))?,
             )?;
         }
         self.spend_nonce(action_nonce_key(case.digest()), Error::ActionPlanSpent)?;

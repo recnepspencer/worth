@@ -116,7 +116,7 @@ fn a_path_cannot_probe_an_undeclared_label_index() {
     let refused = probe!(Unlisted).err().unwrap();
     assert!(
         matches!(
-            worth_query_runtime::error_inner(&worth_query_host::Error::from(refused.clone())),
+            worth_query_runtime::error_inner(&refused),
             worth_query_runtime::ErrorInner::ProducerDefect {
                 producer: Unlisted::NAME,
                 defect: worth_relational::ProducerDefect::Undeclared,

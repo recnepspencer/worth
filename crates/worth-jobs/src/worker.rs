@@ -94,6 +94,8 @@ pub fn serve<J: WorthJob>(mut run: impl FnMut(&mut WorkerJob<J>) -> Result<Value
 
 /// Inputs and output custody for the duration of one worker call.
 pub struct WorkerJob<'a, J: WorthJob> {
+    id: crate::JobId,
+    attempt: u64,
     question: QuestionOf<J::Answer>,
     inputs: Vec<JobInput>,
     custody: &'a Mutex<Custody>,
@@ -156,6 +158,20 @@ impl Custody {
 }
 
 impl<J: WorthJob> WorkerJob<'_, J> {
+    /// Stable across retries. This identifier grants no access.
+    pub fn id(&self) -> crate::JobId {
+        self.id
+    }
+    /// The ledger generation of this assignment.
+    pub fn attempt(&self) -> u64 {
+        self.attempt
+    }
+    /// Current lease expiry, including renewals by the heartbeat thread.
+    pub fn renewal_deadline(&self) -> Result<worth_query_decl::Timestamp> {
+        let held = self.custody.lock().map_err(|_| Error::JobEnded)?;
+        held.check()?;
+        Ok(crate::lease::renewal_deadline(held.lease.as_bytes())?)
+    }
     pub fn question(&self) -> &QuestionOf<J::Answer> {
         &self.question
     }
@@ -259,6 +275,8 @@ fn execute<J: WorthJob>(
     first?;
     let custody = Arc::new(Mutex::new(held));
     let mut job = WorkerJob {
+        id: crate::JobId::from_bytes(packet.job),
+        attempt: packet.generation,
         question: decode_admitted(packet.question.as_bytes(), DecodeBudget::STORED)?,
         inputs: packet.blobs,
         custody: &custody,

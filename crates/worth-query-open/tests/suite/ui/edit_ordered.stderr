@@ -16,12 +16,12 @@ error[E0308]: mismatched types
   --> tests/suite/ui/edit_ordered.rs:33:28
    |
 33 |     let _ = stage.set(row, Row::TOTAL, 1);
-   |                   ---      ^^^^^^^^^^ expected `FieldRef<Row, {integer}, RowFieldRANK>`, found `FieldRef<Row, i64, RowFieldTOTAL>`
+   |                   ---      ^^^^^^^^^^ expected `FieldRef<Row, {integer}, RowRankField>`, found `FieldRef<Row, i64, RowTotalField>`
    |                   |
    |                   arguments to this method are incorrect
    |
-   = note: expected struct `FieldRef<Row, {integer}, RowFieldRANK>`
-              found struct `FieldRef<Row, i64, RowFieldTOTAL>`
+   = note: expected struct `FieldRef<Row, {integer}, RowRankField>`
+              found struct `FieldRef<Row, i64, RowTotalField>`
 note: method defined here
   --> $WORKSPACE/crates/worth-query-host/src/write/ordered.rs
    |

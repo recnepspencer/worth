@@ -156,7 +156,6 @@ impl Selection {
             top: self.top,
             by,
         })
-        .map_err(worth_query_host::Error::from)
         .map(|_| ())
     }
 

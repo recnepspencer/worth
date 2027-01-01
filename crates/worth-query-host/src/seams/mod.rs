@@ -249,6 +249,7 @@ impl<P: ProgramScope> RuntimeSession<P> for Session<P> {
         &self,
         core: &Arc<Core>,
         key: &R::Key,
+        effect: Option<u64>,
         wake: Box<dyn Fn() + Send + Sync>,
     ) -> Result<RecordWatchPoller, Error>
     where
@@ -263,7 +264,10 @@ impl<P: ProgramScope> RuntimeSession<P> for Session<P> {
         let mut cursor = self.inner.changes()?.cursor;
         let encoded = R::encode_record_key(key)?;
         let record = worth_query_runtime::record_of(core, R::ROW_NAME, &encoded)?;
-        let footprint = WatchFootprint::new().home_record(record);
+        let mut footprint = WatchFootprint::new().home_record(record);
+        if let Some(id) = effect {
+            footprint = footprint.home_record(worth_relational::effect_key(id));
+        }
         cursor.narrow(footprint)?;
         cursor.rouse(wake)?;
         Ok(Box::new(move || {

@@ -317,7 +317,6 @@ fn change<I>(
                 value,
             })
         })
-        .map_err(worth_query_host::Error::from)
         .map(|(made, receipt)| (made, receipt.unwrap()))
         .map(|(_, receipt)| receipt)
 }

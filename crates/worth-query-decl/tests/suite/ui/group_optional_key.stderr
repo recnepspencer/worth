@@ -12,7 +12,7 @@ error[E0080]: evaluation panicked: a group key must be non-optional
 15 | #[derive(WorthGroup)]
    |          ^^^^^^^^^^ evaluation of `_::{constant#0}` failed inside this call
    |
-note: inside `FieldRef::<Line, Option<u64>, LineFieldCODE>::group_position`
+note: inside `FieldRef::<Line, Option<u64>, LineCodeField>::group_position`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here
@@ -28,7 +28,7 @@ error[E0080]: evaluation panicked: a group key must be non-optional
 15 | #[derive(WorthGroup)]
    |          ^^^^^^^^^^ evaluation of `<Wave as worth_query_decl::lowering::WorthGroup>::Key::{constant#0}` failed inside this call
    |
-note: inside `FieldRef::<Line, Option<u64>, LineFieldCODE>::group_position`
+note: inside `FieldRef::<Line, Option<u64>, LineCodeField>::group_position`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here
@@ -44,7 +44,7 @@ error[E0080]: evaluation panicked: a group key must be non-optional
 15 | #[derive(WorthGroup)]
    |          ^^^^^^^^^^ evaluation of `<Wave as worth_query_decl::lowering::WorthSubject>::GROUP` failed inside this call
    |
-note: inside `FieldRef::<Line, Option<u64>, LineFieldCODE>::group_position`
+note: inside `FieldRef::<Line, Option<u64>, LineCodeField>::group_position`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here

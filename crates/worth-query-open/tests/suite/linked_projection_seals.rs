@@ -350,7 +350,7 @@ where
     A: worth_query_host::InstalledAction<Parts, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    Ok(s.act(input)?)
+    s.act(input)
 }
 
 fn definition(s: &Session<Parts>) -> Result<EntityRef<Definition>, Error> {

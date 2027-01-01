@@ -16,8 +16,7 @@ use worth_query_host::{Reads, Draft, ReadHead, Session};
 #[derive(WorthAction)]
 #[worth(
     name = "ui.ask",
-    writes(Answer, Count, Approval),
-    effect = external
+    writes(Answer, Count, Approval)
 )]
 pub struct Ask {}
 

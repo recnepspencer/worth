@@ -164,7 +164,7 @@ fn recursive_ranks_cannot_renew_before_the_pool_closes() {
     // Only a disclosed terminal birth may renew while the pool is open.
     assert!(
         matches!(
-            result.as_ref().map_err(|error|worth_query_host::Error::from(error.clone())).as_ref().map_err(worth_query_runtime::error_inner),
+            result.as_ref().map_err(worth_query_runtime::error_inner),
             Err(worth_query_runtime::ErrorInner::ProducerDefect {
                 producer,
                 defect: ProducerDefect::InvalidEmission,

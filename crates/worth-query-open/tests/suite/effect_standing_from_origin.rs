@@ -72,7 +72,7 @@ fn decide(
         }),
     };
     let runs = hooks.edit_runs.load(Ordering::SeqCst) as u32;
-    (acted.map(drop).map_err(worth_query_host::Error::from), runs)
+    (acted.map(drop), runs)
 }
 
 fn closed(effect: u64) -> worth_relational::Error {

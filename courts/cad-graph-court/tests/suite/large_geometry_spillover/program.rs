@@ -540,7 +540,7 @@ where
             Refusal = Error,
         > + worth_query_decl::lowering::WorthRow,
 {
-    session.act(input).map_err(Error::from)
+    session.act(input)
 }
 
 pub fn text<const N: usize>(value: &str) -> BoundedString<N> {

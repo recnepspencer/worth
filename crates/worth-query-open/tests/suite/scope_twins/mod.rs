@@ -190,7 +190,7 @@ where
     A: InstalledAction<Twin, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    who.act(input).map_err(worth_query_host::Error::from)
+    who.act(input)
 }
 
 const WORDS: [&str; 4] = [

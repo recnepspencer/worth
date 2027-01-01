@@ -16,13 +16,15 @@ use super::effects_and_schedules::{
 use super::fixture::{clock, text};
 
 fn file(session: &Session<Ops>, key: IdempotencyKey) -> Result<OpsOut, Refused> {
-    session.act_keyed(
-        key,
-        Edit::one(OpsEditOp::InsertTicket {
-            title: text("keyed"),
-            sent: 0,
-        }),
-    )
+    session
+        .act_keyed(
+            key,
+            Edit::one(OpsEditOp::InsertTicket {
+                title: text("keyed"),
+                sent: 0,
+            }),
+        )
+        .map_err(Refused::from)
 }
 
 #[test]

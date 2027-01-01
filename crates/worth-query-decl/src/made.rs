@@ -1,6 +1,6 @@
 //! Identities that may survive a retry. Use the ordinary canonical column codec,
 //! including its type fingerprint and bounded decoder, for receipts too.
-use crate::{decl::WorthEntity, key::WorthKey, BoundedVec, EntityRef, Error, WorthBinaryValue};
+use crate::{decl::WorthEntity, key::WorthKey, BoundedVec, EntityRef, WorthBinaryValue};
 
 mod sealed {
     #[diagnostic::on_unimplemented(
@@ -10,36 +10,11 @@ mod sealed {
     pub trait Sealed {}
 }
 
-// v2-guard: law-trait
-pub trait CanonicalEncode {
-    fn canonical_encode(&self) -> Result<Vec<u8>, Error>;
-}
-// v2-guard: law-trait
-pub trait CanonicalDecode: Sized {
-    fn canonical_decode(bytes: &[u8]) -> Result<Self, Error>;
-}
-impl<T: WorthBinaryValue> CanonicalEncode for T {
-    fn canonical_encode(&self) -> Result<Vec<u8>, Error> {
-        Ok(worth_value::encode_column(self)?.as_bytes().to_vec())
-    }
-}
-impl<T: WorthBinaryValue> CanonicalDecode for T {
-    fn canonical_decode(bytes: &[u8]) -> Result<Self, Error> {
-        Ok(worth_value::decode_admitted(
-            bytes,
-            worth_value::DecodeBudget::STORED,
-        )?)
-    }
-}
-
 #[diagnostic::on_unimplemented(
     message = "actions return only identities (`()`, `EntityRef<E>`, keys); read values afterward"
 )]
 // v2-guard: law-trait
-pub trait Made:
-    sealed::Sealed + Clone + Eq + CanonicalEncode + CanonicalDecode + WorthBinaryValue + 'static
-{
-}
+pub trait Made: sealed::Sealed + Clone + Eq + WorthBinaryValue + 'static {}
 #[diagnostic::do_not_recommend]
 impl<T: sealed::Sealed + Clone + Eq + WorthBinaryValue + 'static> Made for T {}
 impl sealed::Sealed for () {}

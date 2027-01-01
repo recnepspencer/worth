@@ -17,7 +17,7 @@ impl From<worth_relational::Error> for Error {
                 ErrorInner::ObservationUnavailable
             }
             Rel::SnapshotStale(commit) => ErrorInner::SnapshotStale { commit },
-            Rel::HeadMoved { branch } => ErrorInner::HeadMoved { branch },
+            Rel::HeadMoved { branch, heads } => ErrorInner::HeadMoved { branch, heads },
             Rel::InvalidInitialOwner(why) => ErrorInner::Unsupported {
                 item: "initial_owner",
                 why,
@@ -93,7 +93,7 @@ impl From<worth_relational::Error> for Error {
             | Rel::MainBranch
             | Rel::MergeConflicts { .. }
             | Rel::AskedThenChanged
-            | Rel::StalePlan
+            | Rel::StalePlan(_)
             | Rel::ActionPlanSpent
             | Rel::MergePlanChanged
             | Rel::Stage { .. }
@@ -216,7 +216,13 @@ impl From<worth_query_settle::SettleError> for Error {
         let inner = match error {
             SettleError::Declaration(error) => return Self::from(*error),
             SettleError::Relational(error) => return Self::from(*error),
-            SettleError::DerivedWrite { row, field } => ErrorInner::DerivedWrite { row, field },
+            SettleError::DerivedWrite { row, field } => ErrorInner::Write(super::WriteViolation {
+                action: "settlement",
+                entity: row,
+                field: Some(field),
+                verb: worth_query_decl::lowering::EditVerb::Set,
+                reason: super::WriteReason::Derived,
+            }),
             SettleError::Unsupported { item, why } => ErrorInner::Unsupported { item, why },
             SettleError::Undeclared { name } => ErrorInner::Undeclared { name },
             SettleError::UnlawfulSummary { reduction, law } => {
@@ -236,7 +242,10 @@ impl From<worth_query_settle::SettleError> for Error {
             })),
             SettleError::ReleaseUnavailable => ErrorInner::ReleaseUnavailable,
             SettleError::UnconfinedRead => ErrorInner::UnconfinedRead,
-            SettleError::RecipeBinding { recipe } => ErrorInner::RecipeBinding { recipe },
+            SettleError::RecipeBinding { recipe } => ErrorInner::RecipeBinding {
+                recipe,
+                reason: super::RecipeBinding::Missing,
+            },
             SettleError::ProducerUnregistered { producer } => {
                 ErrorInner::ProducerUnregistered { producer }
             }
@@ -248,5 +257,11 @@ impl From<worth_query_settle::SettleError> for Error {
             } => ErrorInner::Formula(FormulaFault::new(entity, field, span, reason)),
         };
         Self::from_inner(inner)
+    }
+}
+
+impl From<super::WriteViolation> for Error {
+    fn from(violation: super::WriteViolation) -> Self {
+        Self::from_inner(ErrorInner::Write(violation))
     }
 }

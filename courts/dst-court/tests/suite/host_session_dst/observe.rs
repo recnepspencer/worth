@@ -16,7 +16,6 @@
 
 use crate::suite::one_job;
 use std::collections::BTreeMap;
-use worth_query_ops::OpsSessionExt;
 use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::lowering::Disclosed;
@@ -299,8 +298,8 @@ fn read_only_surfaces(
     world: &mut World,
     feature: Option<worth_query_host::BranchId>,
 ) -> Result<(), String> {
-    world.alice.commit_log(None, 8).map_err(e)?;
-    world.editor.commit_log(None, 8).map_err(e)?;
+    world.alice.history().commit_log(None, 8).map_err(e)?;
+    world.editor.history().commit_log(None, 8).map_err(e)?;
     world
         .surfaces
         .dock

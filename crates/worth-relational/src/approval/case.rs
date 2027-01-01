@@ -59,12 +59,22 @@ impl CaseReview {
         actor: Audience,
         policy: &worth_authz::RebacPolicy,
     ) -> Result<(), Error> {
-        if !same_principal(actor.principal(), self.principal)
-            || root.reference(actor.branch())?.token(root.home) != self.head
-            || crate::posture_of(root, policy, actor, root.head(actor.branch())?.as_ref())?
-                != self.posture
+        if !same_principal(actor.principal(), self.principal) {
+            return Err(Error::StalePlan(crate::StalePlanReason::EvidenceChanged));
+        }
+        if actor.branch() != self.head.branch() {
+            return Err(Error::StalePlan(crate::StalePlanReason::WrongBranch));
+        }
+        if root.reference(actor.branch())?.token(root.home) != self.head {
+            return Err(Error::StalePlan(crate::StalePlanReason::HeadMoved));
+        }
+        if self.deadline.is_some_and(|end| actor.at() >= end) {
+            return Err(Error::StalePlan(crate::StalePlanReason::Expired));
+        }
+        if crate::posture_of(root, policy, actor, root.head(actor.branch())?.as_ref())?
+            != self.posture
         {
-            return Err(Error::StalePlan);
+            return Err(Error::StalePlan(crate::StalePlanReason::EvidenceChanged));
         }
         Ok(())
     }
@@ -77,7 +87,7 @@ impl CaseReview {
         let actor = tx.audience()?;
         self.check(&tx.base, actor, tx.schema.policy())?;
         if proof.is_some_and(|p| !same_principal(actor.principal(), p.principal())) {
-            return Err(Error::StalePlan);
+            return Err(Error::StalePlan(crate::StalePlanReason::EvidenceChanged));
         }
         tx.retain_boundary(self.deadline);
         Ok(())
@@ -91,8 +101,8 @@ impl CaseReview {
         expected: Digest,
     ) -> Result<(), Error> {
         self.check(root, actor, schema.policy())?;
-        if self.digest != expected || self.deadline.is_some_and(|end| actor.at() >= end) {
-            return Err(Error::StalePlan);
+        if self.digest != expected {
+            return Err(Error::StalePlan(crate::StalePlanReason::EvidenceChanged));
         }
         Ok(())
     }
@@ -116,7 +126,9 @@ impl CaseReview {
 
     fn step(&self, equal: bool, keyed_answered: bool) -> Result<bool, Error> {
         match kernel::case_step(equal, self.action.requires_fresh_auth(), keyed_answered) {
-            kernel::CaseStep::Stale => Err(Error::StalePlan),
+            kernel::CaseStep::Stale => {
+                Err(Error::StalePlan(crate::StalePlanReason::EvidenceChanged))
+            }
             kernel::CaseStep::StepUpRequired => Ok(true),
             kernel::CaseStep::Proceed => Ok(false),
         }
@@ -217,7 +229,7 @@ impl ReadView {
         let (values, names) = output;
         let (ids, answers, deadline) = references;
         if names.len() != values.len() || answers.len() != ids.len() {
-            return Err(Error::StalePlan);
+            return Err(Error::StalePlan(crate::StalePlanReason::EvidenceChanged));
         }
         let producer = derive(
             Domain::ActionPlan,

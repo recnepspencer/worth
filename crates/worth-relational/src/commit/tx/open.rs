@@ -169,7 +169,13 @@ impl Tx {
         old.catalog.hold(&self.base.branches)?;
         old.grant_reads.hold(&self.base)?;
         old.observations.check_fresh(
-            || Ok(self.authority.write_actor().ok_or(Error::StalePlan)?.at()),
+            || {
+                Ok(self
+                    .authority
+                    .write_actor()
+                    .ok_or(Error::StalePlan(crate::StalePlanReason::EvidenceChanged))?
+                    .at())
+            },
             old.lease_deadline(),
         )?;
         self.carry(old)?;

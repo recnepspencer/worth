@@ -66,7 +66,7 @@ mod invariant;
 mod kernel;
 mod key;
 mod made;
-pub use made::{CanonicalDecode, CanonicalEncode, Made};
+pub use made::Made;
 mod names;
 mod naming;
 mod observed;

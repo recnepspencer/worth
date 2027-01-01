@@ -40,9 +40,7 @@ impl World {
             return Err(Error::InvalidConfig);
         };
         let timeout_micros = u64::try_from(LEASE.as_micros()).unwrap_or(u64::MAX);
-        let due: EntityRef<Due> = session
-            .act(FileDue { order })
-            .map_err(worth_query_host::Error::from)?;
+        let due: EntityRef<Due> = session.act(FileDue { order })?;
         let job = if J::DESTINATION == SyncOrder::DESTINATION {
             session.execute_checked(
                 &session

@@ -1,7 +1,7 @@
 use super::fixtures::*;
 use fund_workbench::*;
 use std::{num::NonZeroU64, sync::Arc};
-use worth_query_decl::{BranchProtection, EntityId, EntityRef, InlineBytes, Label, Timestamp};
+use worth_query_decl::{BranchProtection, EntityId, EntityRef, Label, Timestamp};
 use worth_query_host::{ExecutionBudget, Home, HomeId, MAIN};
 use worth_query_open::{
     CursorKey, ExecutionProfile, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk,
@@ -41,10 +41,9 @@ pub(super) fn scenario(
         .as_bytes(),
     )?;
     let ticket = writer.commit()?;
-    let staged_blob = InlineBytes::new(encode_column(&ticket)?.into_vec())?;
     Ok(s.act(Calibrate {
         book: m.book,
-        staged_blob,
+        staged: ticket,
         paths,
         buckets,
         horizon: 10,
@@ -179,6 +178,47 @@ pub(super) fn drive<T>(
         Ok((value, output))
     })
 }
+#[test]
+fn a_full_pipe_defers_claims_without_spending_an_attempt() -> Result {
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
+    let h = open_at(&RamDisk::new(), clock)?;
+    let s = user(&h, "lead", true)?;
+    let agent = user(&h, "intraday", true)?.principal();
+    let market = market(&s)?;
+    order(&s, market.desk, 7, 9000)?;
+    let Custody {
+        jobs,
+        mut worker,
+        frames,
+        ..
+    } = Custody::open(&h, &mut None)?;
+    let mut last = None;
+    for _ in 0..17 {
+        let subject = scenario(&s, &market, 5000, 300)?;
+        let (_, id) = request_var(
+            &s,
+            subject,
+            JobOptions {
+                authority: JobAuthority::Workload(agent),
+                timeout: Duration::from_secs(60),
+                max_attempts: 1,
+            },
+            VarMode::Intraday,
+        )?;
+        worker.drain_due()?;
+        last = Some(id);
+    }
+    let id = last.ok_or("no request")?;
+    assert!(matches!(jobs.status(&s, id)?, JobStatus::Pending));
+    drop(frames.try_recv()?);
+    worker.drain_due()?;
+    assert!(matches!(
+        jobs.status(&s, id)?,
+        JobStatus::Running { attempt: 1, .. }
+    ));
+    Ok(())
+}
+
 #[test]
 fn real_worker_downloads_renews_packs_and_lands() -> Result {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
@@ -327,7 +367,8 @@ fn close_signed_period(
         s.execute(
             &s.plan_reviewed(&s.review_position()?, key, RecordRiskSignoff { signoff })?,
             None
-        ),
+        )
+        .map_err(worth_query_host::Refused::from),
         Err(worth_query_host::Refused::IdempotencyConflict {})
     ));
     let plan = s.plan(CloseAccountingPeriod { period, signoff })?;
@@ -405,7 +446,7 @@ pub(super) struct Custody {
     pub(super) jobs: JobHost<FundProgram>,
     pub(super) server: WorthHttpServer<FundProgram>,
     pub(super) worker: HomeWorker<'static, FundProgram>,
-    pub(super) frames: std::sync::mpsc::Receiver<Vec<u8>>,
+    pub(super) frames: fund_workbench::VarFrames,
 }
 impl Custody {
     pub(super) fn open(home: &Home<FundProgram>, key: &mut Option<SecretEnvelope>) -> Result<Self> {

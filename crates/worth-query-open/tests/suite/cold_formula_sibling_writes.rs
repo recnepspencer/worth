@@ -136,9 +136,7 @@ pub(super) fn edit(
     session: &Session<Quotes>,
     op: QuoteOp,
 ) -> Result<Option<EntityRef<Quote>>, Error> {
-    session
-        .act(Edit { op })
-        .map_err(worth_query_host::Error::from)
+    session.act(Edit { op })
 }
 
 /// `formula`, led by `blanks` blanks.

@@ -705,14 +705,14 @@ fn field_scoped_home_entity_write_updates_declared_field_and_confines_siblings()
     }
 
     // Action whose `ActionDecl` declares only `Supplier::CODE`, with a forged
-    // `WritesField<Supplier, SupplierFieldTIER>` (`TIER`) impl to verify runtime confinement in `confine`.
+    // `WritesField<Supplier, SupplierTierField>` (`TIER`) impl to verify runtime confinement in `confine`.
     #[derive(Clone, WorthAction)]
     #[worth(name = "fwa.forged_sibling_write", subject = supplier, writes(Supplier::CODE))]
     pub struct ForgedSiblingWrite {
         pub supplier: EntityRef<Supplier>,
         pub tier: u64,
     }
-    impl WritesField<Supplier, SupplierFieldTIER> for ForgedSiblingWrite {}
+    impl WritesField<Supplier, SupplierTierField> for ForgedSiblingWrite {}
     impl InstalledAction<HomeProg> for ForgedSiblingWrite {
         type Made = ();
         type Refusal = Error;

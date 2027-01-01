@@ -121,7 +121,6 @@ fn ordered(scope: ScopeKey, missing: u64) -> [Error; 2] {
             })
             .map(drop)
             .unwrap_err()
-            .into()
     })
 }
 

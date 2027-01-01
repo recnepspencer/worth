@@ -144,10 +144,7 @@ fn a_crate_neither_keeps_nor_joins_a_parcel() {
     crates("box=b", "right=r").unwrap();
     let held = w.names();
     for mine in ["right<<right+box", "m<<right+box", "m<<box+right"] {
-        assert_eq!(
-            refusal(crates("", mine).map_err(worth_query_host::Error::from)),
-            MISSING
-        );
+        assert_eq!(refusal(crates("", mine)), MISSING);
     }
     assert_eq!(w.names(), held);
 }

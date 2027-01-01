@@ -151,31 +151,49 @@ fn valid(scalar: Scalar, field: &Json, nullable: bool) -> bool {
 /// Decode a JSON request body directly into a declared `WorthAction` using
 /// `A::FIELDS` and `A::from_slots`, strictly rejecting unknown keys.
 pub(crate) fn decode_action<A: WorthAction + WorthRow>(json: &Json) -> Result<A, Error> {
+    use crate::InputReason;
+    let invalid = |field, reason| Error::InvalidInput {
+        action: A::ACTION.name(),
+        field,
+        reason,
+    };
     let fields = A::FIELDS;
     let object = match json {
         Json::Object(map) => Some(map),
         Json::Null if fields.is_empty() => None,
         Json::Null | Json::Bool(_) | Json::Number(_) | Json::String(_) | Json::Array(_) => {
-            return Err(Error::Invalid);
+            return Err(invalid("$", InputReason::Object))
         }
     };
-    if let Some(map) = object {
-        for key in map.keys() {
-            if !fields.iter().any(|decl| decl.wire_name() == key.as_str()) {
-                return Err(Error::Invalid);
-            }
-        }
-    }
     let mut slots = Vec::with_capacity(fields.len());
     for decl in fields {
-        let raw = object.and_then(|map| map.get(decl.wire_name()));
-        match raw {
+        let key = decl.wire_name();
+        let scalar = Scalar::of_field(decl).ok_or(Error::Encoding)?;
+        let shape = expected(scalar);
+        let bad = || invalid(key, InputReason::Expected(shape));
+        match object.and_then(|map| map.get(key)) {
             None | Some(Json::Null) if decl.shape().is_optional() => slots.push(None),
-            None | Some(Json::Null) => return Err(Error::Invalid),
-            Some(value) => slots.push(Some(decode_field_value(decl.shape().kind(), value)?)),
+            None => return Err(invalid(key, InputReason::Missing(shape))),
+            Some(value) if valid(scalar, value, false) => slots.push(Some(
+                decode_field_value(decl.shape().kind(), value).map_err(|_| bad())?,
+            )),
+            Some(_) => return Err(bad()),
         }
     }
-    A::from_slots(&slots).map_err(|_| Error::Invalid)
+    if object.is_some_and(|map| {
+        map.keys()
+            .any(|k| !fields.iter().any(|d| d.wire_name() == k))
+    }) {
+        return Err(invalid("$", InputReason::UnknownField));
+    }
+    A::from_slots(&slots).map_err(|_| {
+        if let Some(field) = A::invalid_input(&slots)
+            && let Some(scalar) = Scalar::of_field(field)
+        {
+            return invalid(field.wire_name(), InputReason::Expected(expected(scalar)));
+        }
+        invalid("$", InputReason::Object)
+    })
 }
 
 pub(crate) fn decode_field_value(kind: ValueKind, value: &Json) -> Result<Value, Error> {
@@ -213,5 +231,19 @@ pub(crate) fn decode_field_value(kind: ValueKind, value: &Json) -> Result<Value,
         | ValueKind::Name
         | ValueKind::Stamp
         | ValueKind::Secret => Err(Error::Invalid),
+    }
+}
+
+fn expected(scalar: Scalar) -> &'static str {
+    match scalar {
+        Scalar::Bool => "Send true or false.",
+        Scalar::I32 => "Send a signed 32-bit integer.",
+        Scalar::U32 => "Send an unsigned 32-bit integer.",
+        Scalar::Signed => "Send a signed 64-bit integer.",
+        Scalar::Unsigned => "Send an unsigned 64-bit integer.",
+        Scalar::Text => "Send a string within the declared text limit.",
+        Scalar::Entity => "Send an encoded entity ID for the declared table.",
+        Scalar::Decimal => "Send a decimal as a string.",
+        Scalar::Timestamp => "Send Unix time in whole microseconds.",
     }
 }

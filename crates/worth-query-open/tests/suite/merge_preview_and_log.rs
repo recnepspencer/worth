@@ -272,7 +272,7 @@ fn the_commit_log_pages_newest_first_and_hides_an_unreadable_history() {
     let mut summaries = Vec::new();
     let mut cursor = None;
     loop {
-        let page = editor.commit_log(cursor, 2).unwrap();
+        let page = editor.history().commit_log(cursor, 2).unwrap();
         assert!(page.records().len() <= 2);
         summaries.extend(
             page.records()
@@ -297,6 +297,7 @@ fn the_commit_log_pages_newest_first_and_hides_an_unreadable_history() {
     let page = home
         .session(stranger)
         .unwrap()
+        .history()
         .commit_log(None, 10)
         .unwrap();
     assert!(page.records().is_empty() && page.next().is_none());
@@ -494,7 +495,7 @@ fn pinned_log_and_its_cursor_stay_on_the_reviewed_history() {
         first.head()
     );
     assert_eq!(
-        session.commit_log(None, 1).unwrap().records()[0].commit(),
+        session.history().commit_log(None, 1).unwrap().records()[0].commit(),
         newer.head()
     );
     assert!(session

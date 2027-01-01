@@ -185,8 +185,7 @@ fn a_zero_write_preview_refuses_an_expired_or_superseded_observation_as_its_comm
                     run_hook_after,
                 },
             })
-            .map(drop)
-            .map_err(Error::from);
+            .map(drop);
         *w.hooks.on_after_require.lock().unwrap() = None;
         res
     };

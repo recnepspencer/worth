@@ -172,7 +172,9 @@ pub use producers::{
 };
 
 mod trades;
-pub use trades::{cancel_trade, precede, rebook, reinstate_trade, CancelledTrade, Rebook};
+pub use trades::{
+    cancel_trade, precede, rebook, reinstate_trade, CancelledTrade, Rebook, TradeActions,
+};
 
 pub(crate) fn risk_stop(
     stop: worth_query_host::ReadStop,

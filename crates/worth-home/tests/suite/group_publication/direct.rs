@@ -35,7 +35,7 @@ fn a_queued_head_fence_sees_an_earlier_sibling_on_the_same_fork() {
     assert!(first.finish("first").is_committed());
     assert!(matches!(
         fenced.finish("fenced"),
-        CommitOutcome::ProvenNoEffect(Error::HeadMoved { branch }) if branch == fork
+        CommitOutcome::ProvenNoEffect(Error::HeadMoved { branch, .. }) if branch == fork
     ));
 }
 

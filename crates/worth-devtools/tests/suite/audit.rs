@@ -297,11 +297,17 @@ fn audit_retry_and_rollover() {
     ours.swap_with_slice(theirs);
     assert!(matches!(
         verify(&splice, expected),
-        Err(Error::Audit("broken predecessor", 1))
+        Err(Error::Audit(
+            "broken predecessor",
+            worth_devtools::AuditLocation::Anchor(1)
+        ))
     ));
     assert!(matches!(
         verify(&foreign, bank_expected()),
-        Err(Error::Audit("broken predecessor", 1))
+        Err(Error::Audit(
+            "broken predecessor",
+            worth_devtools::AuditLocation::Anchor(1)
+        ))
     ));
     splice
         .get_mut(763..1193)
@@ -313,7 +319,10 @@ fn audit_retry_and_rollover() {
         .copy_from_slice(BANK.get(1193..1534).expect("foreign range"));
     assert!(matches!(
         verify(&splice, expected),
-        Err(Error::AuditRange { after: 5 })
+        Err(Error::Audit(
+            "invalid audit range",
+            worth_devtools::AuditLocation::Range { after: 5 }
+        ))
     ));
     let bytes = export(vec![first.clone(), finish.clone(), finish.clone()], vec![]);
     tamper::schedules(&older, &bytes, expected);
@@ -358,7 +367,10 @@ fn audit_retry_and_rollover() {
     );
     assert!(matches!(
         verify(&fork, expected),
-        Err(Error::Audit("competing successor", 1))
+        Err(Error::Audit(
+            "competing successor",
+            worth_devtools::AuditLocation::Anchor(1)
+        ))
     ));
     let mut rotation = SignedAnchor {
         request: rotate,

@@ -263,6 +263,9 @@ pub enum Reviewed {}
 mod sealed {
     // v2-guard: law-trait
     pub trait Basis {}
+    // v2-guard: law-trait
+    pub trait Batch {}
+    impl Batch for () {}
     impl Basis for super::Latest {}
     impl Basis for super::Reviewed {}
 }
@@ -285,12 +288,22 @@ pub trait WorthAction: 'static {
 /// `#[worth_query_host::transition]`.
 pub enum Transition {}
 
-/// Only unreviewed actions without step-up or approval may share an attempt.
+/// The declaration selects the admission required before publication.
+// v2-guard: law-trait
+pub trait BatchPolicy: WorthAction {
+    type Admission;
+}
+pub enum FreshAuthentication {}
+pub enum QuorumApproval {}
+pub enum HeadReview {}
 #[diagnostic::on_unimplemented(
-    message = "cannot batch `{Self}`: run quorum, fresh_auth and reviewed actions individually"
+    message = "`{A}` needs `{Self}`. Run it separately from the batch",
+    label = "remove `{A}` from this batch"
 )]
 // v2-guard: law-trait
-pub trait Batchable: WorthAction<Basis = Latest> {}
+pub trait Batchable<A>: sealed::Batch {}
+#[diagnostic::do_not_recommend]
+impl<A: WorthAction<Basis = Latest>> Batchable<A> for () {}
 
 impl<T: ?Sized> Writes<T> for Transition {}
 impl<E: ?Sized, F> WritesField<E, F> for Transition {}
@@ -331,6 +344,15 @@ pub trait WorthApprovalCase: 'static {
 // v2-guard: law-trait
 pub trait Composes<A: WorthAction>: WorthAction {}
 
+/// A supplied question names its answer row in a write declaration.
+// v2-guard: law-trait
+pub trait WriteTarget {
+    type Row: crate::row::WorthRow;
+}
+impl<R: crate::row::WorthRow> WriteTarget for R {
+    type Row = R;
+}
+
 /// The action may write rows of `T` (an entity, an aspect or keyed record,
 /// or a relation): `#[derive(WorthAction)]` implements it for every type
 /// its `writes(..)` names, so a draft of the action writing anything else
@@ -348,23 +370,23 @@ pub trait Writes<T: ?Sized>: 'static {}
 /// and `writes(Account)` for every field, so a field-scoped action writing
 /// another field does not compile.
 #[diagnostic::on_unimplemented(
-    message = "action `{Self}` does not declare that it writes field {F} of `{E}`",
+    message = "`{Self}` cannot write `{F}`",
     label = "this field write is outside the action's declaration",
-    note = "add the field (`Entity::FIELD`) or the whole entity to the action's `#[worth(writes(..))]`"
+    note = "add the highlighted `{E}` field to `writes(...)` on `{Self}`"
 )]
 // v2-guard: law-trait
 pub trait WritesField<E: ?Sized, F>: 'static {}
 
 /// Only authored fields can be assigned directly.
 #[diagnostic::on_unimplemented(
-    message = "field `{F}` is derived or maintained by WORTH. Write its source fields instead"
+    message = "WORTH computes `{F}`. Change the source fields on `{Self}` instead"
 )]
 // v2-guard: law-trait
 pub trait AuthoredField<F> {}
 
 /// The field's declared writer policy, independent of action scope.
 #[diagnostic::on_unimplemented(
-    message = "field `{F}` is guarded by written_by. Action `{A}` is not a listed writer"
+    message = "`{A}` cannot change `{F}`. Use the action named in `written_by(...)`"
 )]
 // v2-guard: law-trait
 pub trait FieldWriter<F, A: ?Sized> {}

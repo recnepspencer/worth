@@ -235,7 +235,7 @@ where
     A: InstalledAction<Schedule, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    s.act(input).map_err(worth_query_host::Error::from)
+    s.act(input)
 }
 
 fn seed(home: &Home<Schedule>) -> (Session<Schedule>, Tasks) {

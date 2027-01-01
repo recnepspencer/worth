@@ -1318,7 +1318,7 @@ session.act(MoveTask { task, to: beta })?;
 ```
 
 **Action input and retries.** Call `session.act(input)` for an installed
-action. It returns `Result<A::Made, Refused>`. Return `()`, an entity
+action. It returns `Result<A::Made, A::Refusal>`. Return `()`, an entity
 reference, a key, or identities combined with `Option`, tuples of up to
 four members, or `BoundedVec`. Read current values through a new pin.
 Use `once_per = field` on the action to derive a key automatically.
@@ -1330,6 +1330,24 @@ subject, canonical input, and any reviewed head and reads into one plan.
 A matching retry returns the original identities. A different request
 returns `Refused::IdempotencyConflict { .. }`. A retired key returns
 `Refused::IdempotencyExpired`. Neither refusal runs the action again.
+
+**Inline actions.** A `#[worth_query_decl::part(...)]` collects its action
+methods and their `with = Resource` declarations. A handler accepting a part
+draft can run in every program containing that part and its resources.
+A handler accepting the whole program draft stays specific to that program.
+For scheduled actions use `schedule` with no input or provide named inputs
+such as `schedule(increment = 1)`. An optional `&Occurrence` comes before
+the inputs. With `edits(insert)`, pass the new row directly to `session.act`.
+Pass a `StagedBlobId` directly to an action accepting a staged upload.
+
+**Inspect a plan.** Use `branch()`, `reviewed_head()` and `retry_policy()`
+before execution. Repeating the same key is harmless. Two different keys
+make the plan unusable. Check `error.stale_plan_reason()` to distinguish
+a different branch, a changed head, an expired review and changed evidence.
+`error.moved_heads()` gives the expected and current positions when a head
+comparison supplied both. For a refused write, `error.write_violation()`
+borrows its action, entity, field, verb and reason. An authorized step-up
+refusal supplies its intent and target through `error.step_up_challenge()`.
 
 **Write what the reader reviewed.** Actions default to `basis = latest`.
 For an edit that requires the exact revision a reader saw, declare
@@ -2455,7 +2473,10 @@ unused, so prepare again under the same key. While a keyed preview is staged,
 other runs of its key in the home answer `InFlight`. Dropping it frees the
 key. Without a request key, `prepared.settled()?` gives the pair directly.
 
-**Outcomes.** `act`, `act_keyed` and `execute` return `Result<A::Made, Refused>`.
+**Outcomes.** `act`, `act_keyed` and `execute` return `Result<A::Made, A::Refusal>`.
+The handler chooses the refusal type. For a handler returning `Done` the
+success value is `()` and the refusal is `Error`. Use `.map_err(Refused::from)`
+on host errors when matching retry outcomes or `UnbornQuestionSubject`.
 When publication is uncertain, reopen and reconcile with the original key.
 `Refused::InFlight` means a competing attempt still holds the key. Domain
 checks in `execute_checked` can refuse the write before publication.
@@ -3361,6 +3382,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 
   let answer = session.read_with_explain(TaskCost { task })?;
   let observed = answer.explain();
+  // Dependencies are normalized and coalesced. They do not trace call order.
+  let cache = answer.cache;
+  let deadline = answer.valid_until;
   ```
 
   Use `session.read(TaskCost { task })?` for the value alone. A refused read
@@ -3549,8 +3573,10 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   session may not see answers `false`, as an absent one does.
 - **History.** `session.pin_at(PinTarget::Commit(commit))` reads history, disclosed under
   today's authority; `session.pin_at(PinTarget::Commit(to))?.diff_from(&session.pin_at(PinTarget::Commit(from))?)?`
-  (via `worth_query_ops::OpsReadExt`) lists the rows two commits differ by. `session.commit_log(after, limit)` and `session.commit_info(commit)`
-  (via `worth_query_ops::OpsSessionExt`) list commits. `record.replayed_from()` names the original commit of a
+  (via `worth_query_ops::OpsReadExt`) lists the rows two commits differ by.
+  Use `session.history().commit_log(after, limit)?` to page through commits.
+  Follow a parent with `session.history().commit_info(commit)?`.
+  `record.replayed_from()` names the original commit of a
   cherry-pick, revert or reapplied merge.
 - **Snapshot differences.** With `worth_query_ops::OpsReadExt` in scope, `let changes = pin.diff_from(&earlier)?` works
   across branches. A different home, principal or purpose returns
@@ -3881,7 +3907,7 @@ A teller can replace a hold without first looking up the balance.
 
 ```rust
 fn replace_hold(teller: &Session<Bank>, hold: EntityRef<Allocation>, cents: i64)
-    -> Result<(), worth_query_host::Refused>
+    -> Result<(), worth_query_host::Error>
 {
     teller.act(ReplaceHold { hold, cents })
 }
@@ -3937,7 +3963,7 @@ fn withdraw(
     teller: &Session<Bank>, account: EntityRef<Account>, key: IdempotencyKey,
 ) -> Result<EntityRef<Allocation>, Withdrawal> {
     let plan = teller.plan(WithdrawAction { account }).map_err(Error::from)?.keyed(key);
-    teller.execute_checked(&plan, None, |_| Ok(()))
+    teller.execute(&plan, None)
 }
 ```
 
@@ -4471,10 +4497,19 @@ vote returns `Recorded` and each rule assesses it at the current fence.
 - **Gestures.** `session.begin_gesture()?` opens a temporary session for
   isolated edits you `adopt(None)` as one undo step, or `cancel()`.
   Use `adopt(Some("Move bolt"))` to label that step in
-  `OpsSessionExt::commit_log(None, limit)?`. Every branch reader sees the
+  `session.history().commit_log(None, limit)?`. Every branch reader sees the
   summary, even when the edited rows are hidden.
   Ticks write no WAL and copy no environment.
   Dropping the gesture discards it. Only adoption can be durable.
+- **Review and inspection.** `world.diff(&before)?` returns disclosed `rows`
+  and `edges`. Row updates retain field identities and both class owners.
+  Use `review.with_sides(index, |target, source, base| ...)` with an index below
+  `review.base_count()` to inspect the exact review inputs. A disputed
+  cherry-pick accepts side choices before publication. Use
+  `session.branches().discard_merge_review(source)?` to drop a saved draft.
+  Approval `verdict()` is `Pass`, `Fail` or `Unknown`. Only `Pass` is ready.
+  Inspect `rules()` and `gates()` for disclosed progress. Owners can call
+  `home.govern_read(|g| g.has_role(who, &role))` to check enrollment.
 - **Undo and history.** Take `let shown = session.durable_shown()?`
   and show `shown.pin().commit_log(None, limit)?`. Pass
   `let seen = shown.head().position()` to `session.history().undo(seen)?`
@@ -4561,7 +4596,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   Both branches require `Enter` and `Read`, and the target also requires
   `Merge` or `Approve`. Changed heads return `MergePlanChanged`. Missing
   and withheld drafts both return `None`. Start a new review in either case. Use
-  `branches.discard_merge_review(source)?` (via `worth_query_ops::OpsSessionBranchesExt`) to delete your own draft.
+  `branches.discard_merge_review(source)?` to delete your own draft.
   Landing clears all reviewers' drafts for that branch pair atomically.
 - **Carry choices after repair.** Use
   `let reopened = review.refresh()?;` to rebuild on the
@@ -5636,14 +5671,19 @@ order, and the ERP supplies its answer. Whatever rows a plugin's grants
 open, a sync job can write that acknowledgement and nothing else:
 
 ```rust
-#[derive(WorthEntity)]
-#[worth(name = "workshop.erp_sync", answers = ErpHandoff)]
-pub struct ErpSync {
-    pub po: EntityRef<PurchaseOrder>,
-    #[worth(evidence)]
-    pub asked: EvidenceRef<ErpHandoff>,
-    #[worth(answer = job)]
-    pub ack: Option<ErpAck>,
+#[worth_query_host::question(name = "workshop.erp_handoff", about=PurchaseOrder,
+    answered_by=worker(row=ErpSync,name="workshop.erp_sync",field=po,value=ErpAck,
+        job=SyncPurchaseOrderToErp,destination=0x5750_4f01,operation=1,purpose=ERP_SYNC),
+    lease="60s",attempts=3)]
+pub fn erp_handoff(
+    reads: &Reads<'_, Workshop, ErpHandoff>,
+    order: &EntityRef<PurchaseOrder>,
+) -> Result<PoRef, Demanded<SyncRefused>> {
+    let number = reads
+        .at(*order)
+        .number()
+        .map_err(worth_query_host::Error::from)?;
+    Ok(PoRef { number })
 }
 ```
 
@@ -5673,15 +5713,13 @@ and dispatches it there too. No pre-flight read can race it:
 #[worth_query_host::action(
     name = "workshop.submit_order",
     subject = order,
-    writes(PurchaseOrder, ErpSync),
-    with = JobDispatcher<Workshop>
+    writes(PurchaseOrder::ERP_STATUS, ErpHandoff)
 )]
 pub fn submit_order(
     d: &mut Draft<'_, Workshop, SubmitOrder>,
-    jobs: &JobDispatcher<Workshop>,
     order: EntityRef<PurchaseOrder>,
     number: u64,
-    options: JobOptions,
+    authority: SubmitAuthority,
 ) -> Result<JobId, Error> {
     match d.read_field(order, PurchaseOrder::ERP_STATUS) {
         Ok(Some(ERP_DRAFT)) => {}
@@ -5691,18 +5729,34 @@ pub fn submit_order(
         Err(e) => return Err(e.into()),
     }
     d.set(order, PurchaseOrder::ERP_STATUS, ERP_SUBMITTED)?;
-    let sync = d.request_answer::<ErpSync>(order)?;
-    Ok(jobs.dispatch::<SyncPurchaseOrderToErp>(d, &sync, options)?)
+    let (_, job) = d.ask::<ErpHandoff>((order, authority.to_job_authority()?))?;
+    Ok(job)
 }
-
-buyer.act(SubmitOrder { order, number, options })?
 ```
 
-`options.authority` is `JobAuthority::Delegated`. The buyer delegates its
+For a person use `answered_by = person(row = ..., name = "...", field = ...,
+value = ...)` and `tx.ask::<Q>(subject)`. For a fixed workload add
+`agent = PRINCIPAL` to `worker(...)` and pass just the subject. Workshop
+passes a delegation chosen at submission. Both worker forms require the
+program's `JobDispatcher` resource and the job record and effect declarations.
+The worker question in `writes(...)` implies external work. A failed dispatch
+aborts the whole attempt, even if the handler catches the error. A worker can
+read `job.id()`, `job.attempt()` and `job.renewal_deadline()?` without exposing
+the lease. Fund's `VarQuestion` also declares a part layout and two landing
+lanes. Its request includes the job options and a direct-lane flag.
+
+The buyer delegates its
 order rights to the plugin's principal for the plugin's purpose through
 `session.grant(..)` (via `worth_query_ops::OpsSessionExt`). The write-back is decided on that
 delegation as it stands when the result lands: a buyer deactivated
 mid-job, or a revoked delegation, refuses it with `403`.
+
+**Webhook ordering.** Workshop declares `webhook(as = ErpShipments,
+provider = "erp", destination = 0x5750_4f11, operation = 1, purpose = ERP_SYNC)`
+and `sequence(subject(number), seq = seq)` on its shipment action. Mount the
+generated provider on the signed ingress. The provider verifies the exact
+body before admission. Its durable cursor survives undo of the business
+change. Add `staged = PRICE_INTAKES` to the webhook for a reviewed intake.
 
 **Two plugins, because admission is per plugin.** A manifest declares one
 admission mode. The `erp-sync` plugin is `Direct`: it serves the sync lane

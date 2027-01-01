@@ -19,11 +19,9 @@ use super::fixture::{
 
 /// Runs `ops` as one committed edit of `session`'s principal.
 pub(super) fn edit(session: &Session<Cad>, ops: Vec<CadOp>) -> Result<CadResult, Error> {
-    session
-        .act(EditCad {
-            batch: CadOps { ops },
-        })
-        .map_err(worth_query_host::Error::from)
+    session.act(EditCad {
+        batch: CadOps { ops },
+    })
 }
 
 pub(super) fn key_of(s: &str) -> TextKey {
@@ -227,7 +225,7 @@ fn writers_racing_for_one_key_land_one_row() {
         .collect::<Vec<_>>()
         .try_into()
         .unwrap();
-    taken(lost.map_err(worth_query_host::Error::from), bolt);
+    taken(lost, bolt);
     let x = editor.pin().unwrap().view(bolt).unwrap().x;
     assert!(x == 1 || x == 2);
 }

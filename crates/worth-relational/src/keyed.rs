@@ -110,6 +110,8 @@ impl Tx {
             WriteDecision::HeadMoved => {
                 return Err(Error::HeadMoved {
                     branch: self.branch,
+                    heads: reviewed
+                        .map(|expected| Box::new((expected, self.reference.token(self.base.home)))),
                 })
             }
             WriteDecision::Proceed => {

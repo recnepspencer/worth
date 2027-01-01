@@ -51,7 +51,7 @@ pub use error::{
     error_inner, error_into_inner, error_is_store_outside_coverage, error_schedule_failures,
     fatal_schedule_cause, AnswerRefusal, CursorRefusal, Demanded, EmissionOwner, Error, ErrorInner,
     ErrorKind, FormulaFault, GateRefusal, IdempotencyUnknownReason, Interruption, OpenErrorExt,
-    RefusalSpec, RefusedProducer, Unknown, Violation,
+    RecipeBinding, RefusalSpec, RefusedProducer, Unknown, Violation, WriteReason, WriteViolation,
 };
 pub use kernel::plan_digest::plan_agrees;
 pub use kernel::{

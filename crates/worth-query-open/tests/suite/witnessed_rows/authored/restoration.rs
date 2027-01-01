@@ -1,6 +1,6 @@
 use super::*;
 
-use worth_query_ops::{OpsReadExt, OpsSessionExt};
+use worth_query_ops::OpsReadExt;
 
 fn retired_on_source(new_part: bool) -> (World, Session<Yard>, BranchId, EntityRef<Chunk>) {
     let w = apart(false, &OWNERS[..2]);
@@ -301,7 +301,12 @@ fn merge_retired(new_part: bool, undo: bool) {
     let landed = w.pin();
     assert!(landed.diff_from(&before).unwrap().is_empty());
     assert!(!landed.exists(row).unwrap());
-    let merge = w.author.commit_info(landed.commit()).unwrap().unwrap();
+    let merge = w
+        .author
+        .history()
+        .commit_info(landed.commit())
+        .unwrap()
+        .unwrap();
     if undo {
         w.author
             .history()

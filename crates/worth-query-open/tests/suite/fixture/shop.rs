@@ -390,7 +390,6 @@ pub fn relate_uses(
         .act(Plan {
             op: PlanOp::RelateUses { order, part },
         })
-        .map_err(worth_query_host::Error::from)
         .map(drop)
 }
 
@@ -404,7 +403,6 @@ pub fn relate_cites(
         .act(Plan {
             op: PlanOp::RelateCites { order, part },
         })
-        .map_err(worth_query_host::Error::from)
         .map(drop)
 }
 

@@ -160,7 +160,6 @@ impl World {
                 row: bay,
                 value: pallets,
             })
-            .map_err(worth_query_host::Error::from)
             .map(drop)
     }
 

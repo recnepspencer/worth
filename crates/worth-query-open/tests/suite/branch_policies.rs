@@ -11,7 +11,6 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroU8;
 use worth_query_ops::OpsReadinessExt;
-use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::lowering::{
     ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl, InvariantScope, Value,
@@ -184,11 +183,10 @@ fn member(home: &Home<Shop>, name: &str, rows: &[Ability], main: &[Ability]) -> 
 }
 
 fn stock(session: &Session<Shop>, name: &str, price: i64) -> Result<EntityRef<Item>, Error> {
-    let acted = session.act(Stock {
+    session.act(Stock {
         name: text(name),
         price,
-    });
-    acted.map_err(worth_query_host::Error::from)
+    })
 }
 
 fn reprice(session: &Session<Shop>, item: EntityRef<Item>, price: i64) {
@@ -211,7 +209,7 @@ fn feature(session: &Session<Shop>, write: impl FnOnce(&Session<Shop>)) -> Branc
 }
 
 fn newest_approvers(session: &Session<Shop>) -> Vec<DisclosedField> {
-    let log = session.commit_log(None, 1).unwrap();
+    let log = session.history().commit_log(None, 1).unwrap();
     log.records()[0].approvers().to_vec()
 }
 
@@ -281,7 +279,7 @@ fn a_gate_refuses_a_commit_unless_its_bypass_holder_lands_it_on_the_record() {
     assert_eq!(refusal.kind(), RefusalKind::Gate);
     assert_eq!(refusal.gate().map(|g| g.gate()), Some(PRICED.id()));
     stock(&carol, "loss leader", -1).unwrap();
-    let log = carol.commit_log(None, 1).unwrap();
+    let log = carol.history().commit_log(None, 1).unwrap();
     assert_eq!(log.records()[0].bypassed(), [PRICED.id()]);
 }
 

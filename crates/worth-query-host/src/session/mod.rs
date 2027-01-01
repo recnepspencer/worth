@@ -52,7 +52,7 @@ pub(crate) use watches::{LiveId, Watches};
 use crate::{
     home::{Core, Home, Standing},
     read::{Explained, Read, ReadHead, ReadRefusal},
-    write::{InstalledAction, Plan, Refused},
+    write::{InstalledAction, Plan},
     Error,
 };
 
@@ -249,10 +249,9 @@ impl<P: ProgramScope> Session<P> {
     pub fn act<A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest>>(
         &self,
         input: A,
-    ) -> Result<A::Made, Refused>
+    ) -> Result<A::Made, A::Refusal>
     where
         P: Declares<Action, A>,
-        Refused: From<A::Refusal>,
     {
         let plan = Plan::installed::<P>(
             self.program().name(),
@@ -269,10 +268,9 @@ impl<P: ProgramScope> Session<P> {
         &self,
         key: crate::IdempotencyKey,
         input: A,
-    ) -> Result<A::Made, Refused>
+    ) -> Result<A::Made, A::Refusal>
     where
         P: Declares<Action, A>,
-        Refused: From<A::Refusal>,
     {
         let plan = Plan::installed::<P>(
             self.program().name(),
@@ -282,17 +280,16 @@ impl<P: ProgramScope> Session<P> {
             None,
         )?
         .keyed(key);
-        self.execute_checked(&plan, None, |_| Ok(()))
+        self.execute(&plan, None)
     }
 
     pub fn execute<A: InstalledAction<P>>(
         &self,
         plan: &Plan<A>,
         proof: Option<&worth_authz::FreshAuthProof>,
-    ) -> Result<A::Made, Refused>
+    ) -> Result<A::Made, A::Refusal>
     where
         P: Declares<Action, A>,
-        Refused: From<A::Refusal>,
     {
         self.execute_checked(plan, proof, |_| Ok(()))
     }
