@@ -390,13 +390,12 @@ mod payloads {
                     .0;
             let who = principal(&home, "buyer", OWNER);
             let s = home.session(who).unwrap();
-            let ends = s
-                .act(wide::OrderFrom {
-                    vendor_name: BoundedString::new("Acme").unwrap(),
-                    title: Label::new("Blue crate").unwrap(),
-                })
-                .unwrap();
-            ends
+
+            s.act(wide::OrderFrom {
+                vendor_name: BoundedString::new("Acme").unwrap(),
+                title: Label::new("Blue crate").unwrap(),
+            })
+            .unwrap()
         };
         let error =
             worth_query_open::HomeBuilder::<narrow::Orders>::new(RamMedia::new(&disk), config())

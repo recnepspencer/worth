@@ -77,7 +77,7 @@ where
         input: Self,
         _: &P::Resources,
     ) -> Result<Self::Made, Self::Refusal> {
-        let rows = (|| -> Result<Vec<Id>, Error> {
+        let rows = {
             let mut ids = Vec::new();
             for op in input.ops.as_slice().iter().cloned() {
                 match op {
@@ -98,8 +98,8 @@ where
                     }
                 }
             }
-            Ok(ids)
-        })()?;
+            ids
+        };
         Ok(worth_query_decl::BoundedVec::new(rows)?)
     }
 }

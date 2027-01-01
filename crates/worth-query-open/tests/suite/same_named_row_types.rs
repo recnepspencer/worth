@@ -55,11 +55,7 @@ fn a_pinned_query_over_a_same_named_row_type_refuses() {
 
 #[test]
 fn a_query_in_an_action_over_a_same_named_row_type_refuses_before_reading() {
-    through(|editor, which| {
-        editor
-            .act_ephemeral(Record { query: Some(which) })
-            .map_err(worth_query_host::Error::from)
-    });
+    through(|editor, which| editor.act_ephemeral(Record { query: Some(which) }));
 }
 
 #[test]

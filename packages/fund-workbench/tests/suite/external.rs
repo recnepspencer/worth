@@ -9,7 +9,7 @@ use worth_query_open::{
     CursorKey, ExecutionProfile, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk,
     RamMedia,
 };
-use worth_query_ops::{HomeWorker, OpsHome, PinnedSnapshotOpsExt};
+use worth_query_ops::{HomeWorker, OpsHome, OpsSessionExt, PinnedSnapshotOpsExt};
 
 use std::{
     io::{Read, Write},
@@ -342,8 +342,11 @@ fn close_signed_period(
     assert_eq!(s.branch_head()?, before);
     assert!(matches!(
         s.execute(
-            &s.plan_reviewed(head, key, RecordRiskSignoff { signoff },)
-                .unwrap(),
+            &s.plan_reviewed(
+                s.durable_shown()?.head(),
+                key,
+                RecordRiskSignoff { signoff }
+            )?,
             None
         ),
         Err(worth_query_host::Refused::IdempotencyConflict {})
@@ -353,10 +356,10 @@ fn close_signed_period(
         plan.deadline(),
         Some(Timestamp::from_unix_micros(9_000_000))
     );
-    first.branches().approve(plan.proposal().unwrap())?;
+    first.branches().approve(plan.proposal()?)?;
     let one = close_period(s, &plan).err().ok_or("one vote")?;
     assert_eq!(one.spec().code, "AUTHZ_QUORUM_UNMET");
-    second.branches().approve(plan.proposal().unwrap())?;
+    second.branches().approve(plan.proposal()?)?;
     let failure = close_period(s, &plan).err().ok_or("unexpected close")?;
     assert_eq!(failure.spec().gate_reason, Some("broken_reference"));
     assert_eq!(failure.spec().gate_subject, Some(hedge.id()));

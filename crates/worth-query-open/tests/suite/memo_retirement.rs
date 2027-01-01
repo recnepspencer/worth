@@ -61,18 +61,16 @@ impl<P: worth_query_decl::lowering::ProgramScope + Declares<Entity, Plate>>
         input: Self,
         _resources: &P::Resources,
     ) -> Result<Self::Made, Error> {
-        let rows = (|| -> Result<Vec<Id>, Error> {
-            match input.op {
-                CutOp::Insert { size } => Ok(vec![d.insert(Plate { size })?]),
-                CutOp::InsertRange { count } => {
-                    (0..count).map(|size| d.insert(Plate { size })).collect()
-                }
-                CutOp::SetSize { plate, size } => {
-                    d.set(plate, Plate::SIZE, size)?;
-                    Ok(Vec::new())
-                }
+        let rows = match input.op {
+            CutOp::Insert { size } => Ok::<_, Error>(vec![d.insert(Plate { size })?]),
+            CutOp::InsertRange { count } => {
+                (0..count).map(|size| d.insert(Plate { size })).collect()
             }
-        })()?;
+            CutOp::SetSize { plate, size } => {
+                d.set(plate, Plate::SIZE, size)?;
+                Ok::<_, Error>(Vec::new())
+            }
+        }?;
         Ok(worth_query_decl::BoundedVec::new(rows)?)
     }
 }

@@ -159,12 +159,10 @@ impl Case {
         let session = home.session(actor)?;
         let model = session.act(InsertModel { count: n })?;
         session.execute_checked(
-            &session
-                .plan(RequestSolve {
-                    model,
-                    agent_bytes: self.people.robot.to_le_bytes(),
-                })
-                .unwrap(),
+            &session.plan(RequestSolve {
+                model,
+                agent_bytes: self.people.robot.to_le_bytes(),
+            })?,
             None,
             |_| Ok::<(), worth_jobs::Error>(()),
         )?;

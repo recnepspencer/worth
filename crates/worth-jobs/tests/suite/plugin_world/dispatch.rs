@@ -52,7 +52,7 @@ impl World {
                         timeout_micros,
                         max_attempts: 3,
                     })
-                    .unwrap(),
+                    .map_err(worth_query_host::Error::from)?,
                 None,
                 |_| Ok::<(), worth_jobs::Error>(()),
             )?
@@ -65,7 +65,7 @@ impl World {
                         timeout_micros,
                         max_attempts: 3,
                     })
-                    .unwrap(),
+                    .map_err(worth_query_host::Error::from)?,
                 None,
                 |_| Ok::<(), worth_jobs::Error>(()),
             )?

@@ -122,7 +122,7 @@ fn entry_on_last_op(row: Entry) -> RecordOp {
 #[worth(name="receipt.record_out",version=1,life=owner)]
 pub struct RecordOut {
     pub books: worth_query_decl::BoundedVec<EntityRef<Book>, 4096>,
-    pub entries: worth_query_decl::BoundedVec<EntityRef<Entry>, 4096>,
+    pub entries: worth_query_decl::BoundedVec<EntityRef<Entry>, 5000>,
 }
 
 #[derive(WorthAction)]

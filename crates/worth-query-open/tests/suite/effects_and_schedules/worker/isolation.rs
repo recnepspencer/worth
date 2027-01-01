@@ -23,7 +23,7 @@ fn simultaneous(session: &Session<Ops>) -> [EntityId; 4] {
         })
         .unwrap()
         .schedules;
-    ids.sort();
+    ids.sort_by_key(|key| key.id());
     ids.into_iter()
         .map(|key| key.id())
         .collect::<Vec<_>>()

@@ -44,7 +44,7 @@ async function run() {
   const flag = {enabled: true, revision: 4294967295};
   const options = {idempotencyKey: 'flag', ifMatch: hidden.etag};
   const result = await post_flags(write, flag, options);
-  if (!result.ok || result.outcome !== 'Executed' || !result.value.applied ||
+  if (!result.ok || result.outcome !== 'Executed' ||
       result.value.revision !== flag.revision) throw Error('execution');
   const current = await get_flags(request);
   if (!current.ok || current.value[0].fields.class !== true) throw Error('not committed');
@@ -58,7 +58,7 @@ async function run() {
   if (stale.ok || stale.error !== 'problem' || stale.problem.status !== 412) throw Error('stale');
   const refused = await post_flags(writer('unknown'), flag);
   if (refused.ok || refused.error !== 'problem' || refused.problem.status !== 401) throw Error('auth');
-  for (const body of ['{', '{"outcome":"Executed","result":{"applied":true,"revision":-1}}',
+  for (const body of ['{', '{"outcome":"Executed","result":{"revision":-1}}',
                       '{"outcome":"Replayed","committed":true,"route":"/other"}']) {
     const bad = await post_flags(async () => ({status: 200, body}), flag);
     if (bad.ok || bad.error !== 'decode') throw Error('action decode');

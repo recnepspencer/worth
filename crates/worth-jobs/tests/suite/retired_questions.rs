@@ -422,16 +422,16 @@ impl AskYard for Weigh {
         pallet: EntityRef<Pallet>,
         robot: worth_query_decl::EntityId,
     ) -> Result<(EntityRef<Weighed>, JobId), Error> {
-        Ok(foreman.execute_checked(
+        foreman.execute_checked(
             &foreman
                 .plan(AskWeigh {
                     pallet,
                     robot: robot.to_le_bytes(),
                 })
-                .unwrap(),
+                .map_err(worth_query_host::Error::from)?,
             None,
             |_| Ok::<(), worth_jobs::Error>(()),
-        )?)
+        )
     }
 }
 
@@ -441,16 +441,16 @@ impl AskYard for Inspect {
         pallet: EntityRef<Pallet>,
         robot: worth_query_decl::EntityId,
     ) -> Result<(EntityRef<Inspected>, JobId), Error> {
-        Ok(foreman.execute_checked(
+        foreman.execute_checked(
             &foreman
                 .plan(AskInspect {
                     pallet,
                     robot: robot.to_le_bytes(),
                 })
-                .unwrap(),
+                .map_err(worth_query_host::Error::from)?,
             None,
             |_| Ok::<(), worth_jobs::Error>(()),
-        )?)
+        )
     }
 }
 
@@ -460,16 +460,16 @@ impl AskYard for Clear {
         pallet: EntityRef<Pallet>,
         robot: worth_query_decl::EntityId,
     ) -> Result<(EntityRef<Cleared>, JobId), Error> {
-        Ok(foreman.execute_checked(
+        foreman.execute_checked(
             &foreman
                 .plan(AskClear {
                     pallet,
                     robot: robot.to_le_bytes(),
                 })
-                .unwrap(),
+                .map_err(worth_query_host::Error::from)?,
             None,
             |_| Ok::<(), worth_jobs::Error>(()),
-        )?)
+        )
     }
 }
 

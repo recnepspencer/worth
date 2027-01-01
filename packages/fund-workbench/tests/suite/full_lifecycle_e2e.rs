@@ -166,7 +166,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
     })?;
     let signoff = reviewed(&risk, period, 4000, 17)?;
     let plan = desk.plan(CloseAccountingPeriod { period, signoff })?;
-    a.branches().approve(plan.proposal().unwrap())?;
+    a.branches().approve(plan.proposal()?)?;
     assert_eq!(
         close_period(&desk, &plan)
             .err()
@@ -175,7 +175,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
             .code,
         "AUTHZ_QUORUM_UNMET"
     );
-    b.branches().approve(plan.proposal().unwrap())?;
+    b.branches().approve(plan.proposal()?)?;
     // The scenario prices December's account. January trades settle in a
     // second account in the same fund on the same branch.
     for n in 1..=500 {
@@ -183,9 +183,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
     }
     let january = desk.pin()?.reduction::<DeskNav>(m.buyer)?;
     assert!(matches!(january,Reduced::Complete(sum) if sum.total()==Some((500,5000))));
-    let readiness = desk
-        .branches()
-        .approval_readiness(plan.proposal().unwrap())?;
+    let readiness = desk.branches().approval_readiness(plan.proposal()?)?;
     let approvals = readiness.details();
     let [(_, votes)] = approvals.approvals.as_slice() else {
         return Err("no quorum".into());

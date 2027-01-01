@@ -126,8 +126,7 @@ fn an_intake_whose_question_was_answered_meanwhile_never_replaces_the_answer() -
             importer: s.importer.to_le_bytes(),
             robot: s.w.people.robot.to_le_bytes(),
             timeout_micros: u64::try_from(LEASE.as_micros()).unwrap_or(u64::MAX),
-        })
-        .unwrap(),
+        })?,
         None,
         |_| Ok::<(), worth_jobs::Error>(()),
     )?;

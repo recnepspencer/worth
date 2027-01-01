@@ -157,7 +157,7 @@ impl World {
                 recipes: BoundedVec::new(recipes).expect("recipes fit"),
                 members: BoundedVec::new(members).expect("members fit"),
             })
-            .unwrap();
+            .expect("seed assembly");
         self.ids = Ids {
             containers,
             roots,

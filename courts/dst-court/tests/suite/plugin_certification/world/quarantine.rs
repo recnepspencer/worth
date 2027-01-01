@@ -67,16 +67,14 @@ impl Shopfront {
                 GrantTarget::Branch(MAIN),
             ),
         ] {
-            self.home
-                .govern(|tx| {
-                    tx.grant(&Grant::allow(
-                        worth_query_host::grant_named(label.as_bytes()),
-                        who,
-                        rights,
-                        target,
-                    ))
-                })
-                .map_err(worth_query_host::Error::from)?;
+            self.home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    worth_query_host::grant_named(label.as_bytes()),
+                    who,
+                    rights,
+                    target,
+                ))
+            })?;
         }
         g.protect(MAIN, BranchProtection::open().require_distinct_approver())?;
         let lease = self.staged_lease()?;

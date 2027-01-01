@@ -99,19 +99,17 @@ pub fn drill_holes(
     part: EntityRef<Part>,
     holes: BoundedVec<HoleSpec, 64>,
 ) -> Result<worth_query_decl::BoundedVec<EntityRef<Feature>, 65536>, Error> {
-    let rows = (|| -> Result<Vec<EntityRef<Feature>>, Error> {
-        holes
-            .as_slice()
-            .iter()
-            .map(|h| {
-                d.insert(Feature {
-                    part,
-                    position: h.at + 1,
-                    area: h.area,
-                })
+    let rows = holes
+        .as_slice()
+        .iter()
+        .map(|h| {
+            d.insert(Feature {
+                part,
+                position: h.at + 1,
+                area: h.area,
             })
-            .collect()
-    })()?;
+        })
+        .collect::<Result<Vec<EntityRef<Feature>>, Error>>()?;
     Ok(worth_query_decl::BoundedVec::new(rows)?)
 }
 

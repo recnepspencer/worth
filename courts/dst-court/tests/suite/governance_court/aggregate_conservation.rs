@@ -138,7 +138,10 @@ fn debit(
                 .expect("a debit within the ceiling lands");
             (
                 debit,
-                committed.unwrap().commit().expect("commits"),
+                committed
+                    .expect("new publication")
+                    .commit()
+                    .expect("commits"),
                 *amount,
             )
         })

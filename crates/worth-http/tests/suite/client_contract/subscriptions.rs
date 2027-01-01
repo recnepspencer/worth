@@ -14,13 +14,13 @@ impl GroupCodec<Board> for Page {
 struct Change;
 
 impl ActionCodec<ChangeAction> for Change {
-    type Output = ChangeReceipt;
+    type Output = ClassKey;
     const JSON: Option<JsonAction<ChangeAction, Self>> = Some(JsonAction::of());
 }
 
 impl DescribableActionCodec<ChangeAction> for Change {
-    fn output() -> JsonRecord<ChangeReceipt> {
-        JsonRecord::<ChangeReceipt>::default().boolean("enabled", |value| &value.enabled)
+    fn output() -> JsonRecord<ClassKey> {
+        JsonRecord::<ClassKey>::default().boolean("enabled", |value| &value.enabled)
     }
 }
 

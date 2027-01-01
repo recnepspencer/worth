@@ -235,13 +235,11 @@ pub fn edit_op(
             .ok_or_else(worth_query_host::Error::live_closed)?;
         let clerk = home.session(*clerk_id)?;
         clerk.execute(
-            &clerk
-                .plan_reviewed(
-                    stale,
-                    worth_query_host::IdempotencyKey::unbounded([8; 32]),
-                    Review {},
-                )
-                .unwrap(),
+            &clerk.plan_reviewed(
+                stale,
+                worth_query_host::IdempotencyKey::unbounded([8; 32]),
+                Review {},
+            )?,
             None,
         )?;
         return Ok(());

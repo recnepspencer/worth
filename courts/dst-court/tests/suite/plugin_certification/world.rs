@@ -333,7 +333,7 @@ impl Shopfront {
                     delegated,
                     reviewed,
                 })
-                .unwrap(),
+                .map_err(worth_query_host::Error::from)?,
             None,
             |_| Ok::<(), worth_jobs::Error>(()),
         );

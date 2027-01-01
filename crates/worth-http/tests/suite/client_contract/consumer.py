@@ -35,7 +35,7 @@ for body in ("{", '{"rows":[{"id":"id","fields":{"owner":false}}],"next_cursor":
 flag = post_flags_input(True, 2**32 - 1)
 tag = get_flags(request).etag
 written = post_flags(request, flag, idempotency_key="flag", if_match=tag)
-assert written.outcome == "Executed" and written.value == post_flags_output(True, 2**32 - 1)
+assert written.outcome == "Executed" and written.value == post_flags_output(2**32 - 1)
 assert asdict(get_flags(request).value[0].fields)["_key_636c617373"] is True
 replay = post_flags(request, flag, idempotency_key="flag", if_match=tag)
 assert replay == written
@@ -45,7 +45,7 @@ stale = post_flags(request, flag, if_match=tag)
 assert stale.error == "problem" and stale.problem.status == 412
 denied = post_flags(lambda *args: request(*args, identity="unknown"), flag)
 assert denied.error == "problem" and denied.problem.status == 401
-for body in ("{", '{"outcome":"Executed","result":{"applied":true,"revision":true}}',
+for body in ("{", '{"outcome":"Executed","result":{"revision":true}}',
              '{"outcome":"Replayed","route":"/other","committed":true}'):
     assert post_flags(lambda *_: Response(200, body), flag).error == "decode"
 wide = post_wide(request, post_wide_input(-(2**63), 2**64 - 1))

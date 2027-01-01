@@ -52,11 +52,9 @@ fn forged_webhook_delivery_mismatched_correlation_or_provider_is_refused() -> Te
         intake_grant: None,
     })?;
     let res = billing.execute_checked(
-        &billing
-            .plan(RecordPayment {
-                delivery: forged_correlation,
-            })
-            .unwrap(),
+        &billing.plan(RecordPayment {
+            delivery: forged_correlation,
+        })?,
         None,
         |_| Ok::<(), worth_jobs::Error>(()),
     );
@@ -78,11 +76,9 @@ fn forged_webhook_delivery_mismatched_correlation_or_provider_is_refused() -> Te
         intake_grant: None,
     })?;
     let res = billing.execute_checked(
-        &billing
-            .plan(RecordPayment {
-                delivery: wrong_provider,
-            })
-            .unwrap(),
+        &billing.plan(RecordPayment {
+            delivery: wrong_provider,
+        })?,
         None,
         |_| Ok::<(), worth_jobs::Error>(()),
     );

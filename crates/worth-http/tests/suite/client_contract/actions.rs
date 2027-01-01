@@ -2,14 +2,12 @@ use super::*;
 
 struct SetFlag;
 impl ActionCodec<SetFlagAction> for SetFlag {
-    type Output = FlagReceipt;
+    type Output = FlagRevision;
     const JSON: Option<JsonAction<SetFlagAction, Self>> = Some(JsonAction::of());
 }
 impl DescribableActionCodec<SetFlagAction> for SetFlag {
-    fn output() -> JsonRecord<FlagReceipt> {
-        JsonRecord::<FlagReceipt>::default()
-            .boolean("applied", |receipt| &receipt.applied)
-            .u32("revision", |receipt| &receipt.revision)
+    fn output() -> JsonRecord<FlagRevision> {
+        JsonRecord::<FlagRevision>::default().u32("revision", |receipt| &receipt.revision)
     }
 }
 
@@ -26,12 +24,12 @@ pub(super) fn bank(world: &World) -> Test<WorthHttpRouter<Bank>> {
 
 struct Wide;
 impl ActionCodec<WideAction> for Wide {
-    type Output = WideReceipt;
+    type Output = TransferKey;
     const JSON: Option<JsonAction<WideAction, Self>> = Some(JsonAction::of());
 }
 impl DescribableActionCodec<WideAction> for Wide {
-    fn output() -> JsonRecord<WideReceipt> {
-        JsonRecord::<WideReceipt>::default()
+    fn output() -> JsonRecord<TransferKey> {
+        JsonRecord::<TransferKey>::default()
             .i64("signed", |value| &value.signed)
             .u64("unsigned", |value| &value.unsigned)
     }
@@ -80,8 +78,8 @@ fn post_and_get_share_a_path_without_order_or_failed_mount_drift() -> Test {
         .pointer("/responses/200/content/application~1json/schema")
         .ok_or("outcomes")?;
     assert_eq!(
-        outcomes.pointer("/properties/result/properties/applied/type"),
-        Some(&json!("boolean"))
+        outcomes.pointer("/properties/result/properties/revision/maximum"),
+        Some(&json!(u32::MAX))
     );
     assert!(outcomes.get("oneOf").is_none());
     assert!(post
@@ -94,14 +92,12 @@ fn post_and_get_share_a_path_without_order_or_failed_mount_drift() -> Test {
 fn undeclared_input_and_mismatched_output_cannot_commit() -> Test {
     struct WrongKey;
     impl ActionCodec<SetFlagAction> for WrongKey {
-        type Output = FlagReceipt;
+        type Output = FlagRevision;
         const JSON: Option<JsonAction<SetFlagAction, Self>> = Some(JsonAction::of());
     }
     impl DescribableActionCodec<SetFlagAction> for WrongKey {
-        fn output() -> JsonRecord<FlagReceipt> {
-            JsonRecord::<FlagReceipt>::default()
-                .boolean("wrong", |receipt| &receipt.applied)
-                .u32("revision", |receipt| &receipt.revision)
+        fn output() -> JsonRecord<FlagRevision> {
+            JsonRecord::<FlagRevision>::default().u32("wrong", |receipt| &receipt.revision)
         }
     }
     let world = open()?;
@@ -133,12 +129,12 @@ fn undeclared_input_and_mismatched_output_cannot_commit() -> Test {
 fn unsigned_output_alone_blocks_typescript_but_not_python() -> Test {
     struct Sequence;
     impl ActionCodec<AdvanceSequence> for Sequence {
-        type Output = SequenceReceipt;
+        type Output = SequenceKey;
         const JSON: Option<JsonAction<AdvanceSequence, Self>> = Some(JsonAction::of());
     }
     impl DescribableActionCodec<AdvanceSequence> for Sequence {
-        fn output() -> JsonRecord<SequenceReceipt> {
-            JsonRecord::<SequenceReceipt>::default().u64("next", |value| &value.next)
+        fn output() -> JsonRecord<SequenceKey> {
+            JsonRecord::<SequenceKey>::default().u64("next", |value| &value.next)
         }
     }
     let mut routes = WorthHttpRouter::<Bank>::new();

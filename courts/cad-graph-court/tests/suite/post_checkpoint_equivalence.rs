@@ -126,21 +126,19 @@ pub fn seed_placed(
     d: &mut Draft<'_, EquivProgram, SeedPlaced>,
     placed: BoundedVec<PlacedPart, 16>,
 ) -> Result<worth_query_decl::BoundedVec<EntityRef<EquivPart>, 65536>, Error> {
-    let rows = (|| -> Result<Vec<EntityRef<EquivPart>>, Error> {
-        placed
-            .as_slice()
-            .iter()
-            .map(|p| {
-                let scope = if p.scope_b { SCOPE_B } else { SCOPE_A };
-                d.in_scope(scope).insert(EquivPart {
-                    area: box_at(p.at.to_f64(), 0.0, 0.0, 1.0),
-                    load: p.load,
-                    cost: p.cost,
-                    doubled: 0,
-                })
+    let rows = placed
+        .as_slice()
+        .iter()
+        .map(|p| {
+            let scope = if p.scope_b { SCOPE_B } else { SCOPE_A };
+            d.in_scope(scope).insert(EquivPart {
+                area: box_at(p.at.to_f64(), 0.0, 0.0, 1.0),
+                load: p.load,
+                cost: p.cost,
+                doubled: 0,
             })
-            .collect()
-    })()?;
+        })
+        .collect::<Result<Vec<EntityRef<EquivPart>>, Error>>()?;
     Ok(worth_query_decl::BoundedVec::new(rows)?)
 }
 

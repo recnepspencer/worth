@@ -103,78 +103,76 @@ where
         input: Self,
         _resources: &P::Resources,
     ) -> Result<Self::Made, Error> {
-        let rows = (|| -> Result<Vec<EntityRef<Node>>, Error> {
-            d.in_scope(input.scope);
-            match input.op {
-                MutateOp::InsertNode { label } => Ok(vec![d.insert(Node { label })?]),
-                MutateOp::InsertChildrenWithOptionalHidden {
-                    owner,
-                    insert_hidden_owner,
-                } => {
-                    let c1 = d.insert(node("child-1"))?;
-                    d.relate::<Parent>(c1, owner)?;
-                    if insert_hidden_owner {
-                        let _hidden = d.insert(node("owner-hidden"))?;
-                    }
-                    let c2 = d.insert(node("child-2"))?;
-                    d.relate::<Parent>(c2, owner)?;
-                    Ok(Vec::new())
+        d.in_scope(input.scope);
+        let rows = match input.op {
+            MutateOp::InsertNode { label } => Ok::<_, Error>(vec![d.insert(Node { label })?]),
+            MutateOp::InsertChildrenWithOptionalHidden {
+                owner,
+                insert_hidden_owner,
+            } => {
+                let c1 = d.insert(node("child-1"))?;
+                d.relate::<Parent>(c1, owner)?;
+                if insert_hidden_owner {
+                    let _hidden = d.insert(node("owner-hidden"))?;
                 }
-                MutateOp::SeedBudgetGraph => {
-                    let a = d.insert(node("priv-a"))?;
-                    let b1 = d.insert(node("priv-b1"))?;
-                    let b2 = d.insert(node("priv-b2"))?;
-                    let b3 = d.insert(node("priv-b3"))?;
-                    let x = d.insert(node("priv-x"))?;
-                    let y = d.insert(node("priv-y"))?;
-                    d.relate::<Parent>(a, b1)?;
-                    Ok(vec![a, b1, b2, b3, x, y])
-                }
-                MutateOp::AddConflictAndPad { x, y, pad } => {
-                    d.relate::<Conflict>(x, y)?;
-                    for i in 0..pad {
-                        d.insert(node(&format!("pad-{i}")))?;
-                    }
-                    Ok(Vec::new())
-                }
-                MutateOp::RelateTwoParents { a, b2, b3 } => {
-                    d.relate::<Parent>(a, b2)?;
-                    d.relate::<Parent>(a, b3)?;
-                    Ok(Vec::new())
-                }
-                MutateOp::AddHiddenConflicts { sink, count } => {
-                    for i in 0..count {
-                        let n = d.insert(node(&format!("h-{i}")))?;
-                        d.relate::<Conflict>(n, sink)?;
-                    }
-                    Ok(Vec::new())
-                }
-                MutateOp::SeedHiddenChain => {
-                    let a = d.insert(node("a"))?;
-                    let b1 = d.insert(node("b1"))?;
-                    let b2 = d.insert(node("b2"))?;
-                    let b3 = d.insert(node("b3"))?;
-                    d.relate::<Parent>(a, b1)?;
-                    d.relate::<Parent>(a, b2)?;
-                    d.relate::<Parent>(a, b3)?;
-                    Ok(Vec::new())
-                }
-                MutateOp::InsertChildParent { row, label } => {
-                    let middle = d.insert(Node { label })?;
-                    d.relate::<Parent>(row, middle)?;
-                    Ok(vec![middle])
-                }
-                MutateOp::InsertEndpointLink { target, as_parent } => {
-                    let endpoint = d.insert(node("endpoint"))?;
-                    if as_parent {
-                        d.relate::<Parent>(target, endpoint)?;
-                    } else {
-                        d.relate::<Conflict>(target, endpoint)?;
-                    }
-                    Ok(vec![endpoint])
-                }
+                let c2 = d.insert(node("child-2"))?;
+                d.relate::<Parent>(c2, owner)?;
+                Ok::<_, Error>(Vec::new())
             }
-        })()?;
+            MutateOp::SeedBudgetGraph => {
+                let a = d.insert(node("priv-a"))?;
+                let b1 = d.insert(node("priv-b1"))?;
+                let b2 = d.insert(node("priv-b2"))?;
+                let b3 = d.insert(node("priv-b3"))?;
+                let x = d.insert(node("priv-x"))?;
+                let y = d.insert(node("priv-y"))?;
+                d.relate::<Parent>(a, b1)?;
+                Ok::<_, Error>(vec![a, b1, b2, b3, x, y])
+            }
+            MutateOp::AddConflictAndPad { x, y, pad } => {
+                d.relate::<Conflict>(x, y)?;
+                for i in 0..pad {
+                    d.insert(node(&format!("pad-{i}")))?;
+                }
+                Ok::<_, Error>(Vec::new())
+            }
+            MutateOp::RelateTwoParents { a, b2, b3 } => {
+                d.relate::<Parent>(a, b2)?;
+                d.relate::<Parent>(a, b3)?;
+                Ok::<_, Error>(Vec::new())
+            }
+            MutateOp::AddHiddenConflicts { sink, count } => {
+                for i in 0..count {
+                    let n = d.insert(node(&format!("h-{i}")))?;
+                    d.relate::<Conflict>(n, sink)?;
+                }
+                Ok::<_, Error>(Vec::new())
+            }
+            MutateOp::SeedHiddenChain => {
+                let a = d.insert(node("a"))?;
+                let b1 = d.insert(node("b1"))?;
+                let b2 = d.insert(node("b2"))?;
+                let b3 = d.insert(node("b3"))?;
+                d.relate::<Parent>(a, b1)?;
+                d.relate::<Parent>(a, b2)?;
+                d.relate::<Parent>(a, b3)?;
+                Ok::<_, Error>(Vec::new())
+            }
+            MutateOp::InsertChildParent { row, label } => {
+                let middle = d.insert(Node { label })?;
+                d.relate::<Parent>(row, middle)?;
+                Ok::<_, Error>(vec![middle])
+            }
+            MutateOp::InsertEndpointLink { target, as_parent } => {
+                let endpoint = d.insert(node("endpoint"))?;
+                if as_parent {
+                    d.relate::<Parent>(target, endpoint)?;
+                } else {
+                    d.relate::<Conflict>(target, endpoint)?;
+                }
+                Ok::<_, Error>(vec![endpoint])
+            }
+        }?;
         Ok(worth_query_decl::BoundedVec::new(rows)?)
     }
 }

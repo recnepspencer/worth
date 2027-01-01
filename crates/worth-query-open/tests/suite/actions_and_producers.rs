@@ -16,15 +16,14 @@ use super::fixture::{
 };
 
 fn bolt(session: &Session<Cad>) -> EntityRef<Part> {
-    let bolt = session
+    session
         .act(InsertPart {
             scope: None,
             name: text("bolt"),
             x: 1,
             y: 1,
         })
-        .unwrap();
-    bolt
+        .unwrap()
 }
 
 fn proof(

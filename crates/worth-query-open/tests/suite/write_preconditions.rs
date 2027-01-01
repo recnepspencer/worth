@@ -33,15 +33,14 @@ fn scoped_writer(home: &Home<Cad>) -> EntityId {
 }
 
 fn hidden_part(editor: &worth_query_host::Session<Cad>) -> EntityRef<Part> {
-    let hidden = editor
+    editor
         .act(crate::suite::fixture::InsertPart {
             scope: Some((OTHER).get()),
             name: crate::suite::fixture::text("hidden"),
             x: 5,
             y: 5,
         })
-        .unwrap();
-    hidden
+        .unwrap()
 }
 
 #[test]

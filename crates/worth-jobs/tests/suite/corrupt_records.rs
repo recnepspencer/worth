@@ -288,14 +288,12 @@ fn corrupt_job_dispatched_to_mismatched_plugin_lane_is_not_overwritten_as_refuse
     let due = session.act(FileDue { order: 77 })?;
     let jobs = JobHost::open(home.clone(), plugin_world::key("lease-signer")?)?;
     let job = session.execute_checked(
-        &session
-            .plan(RequestSync {
-                due,
-                workload: other_agent.to_le_bytes(),
-                timeout_micros: u64::try_from(LEASE.as_micros()).unwrap_or(u64::MAX),
-                max_attempts: 2,
-            })
-            .unwrap(),
+        &session.plan(RequestSync {
+            due,
+            workload: other_agent.to_le_bytes(),
+            timeout_micros: u64::try_from(LEASE.as_micros()).unwrap_or(u64::MAX),
+            max_attempts: 2,
+        })?,
         None,
         |_| Ok::<(), worth_jobs::Error>(()),
     )?;

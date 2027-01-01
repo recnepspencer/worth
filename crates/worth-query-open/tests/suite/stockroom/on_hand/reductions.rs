@@ -20,7 +20,6 @@ fn draft_hides_restricted_sums_even_for_an_empty_bucket() -> Result<(), Error> {
                 }])
                 .unwrap(),
             })
-            .map_err(worth_query_host::Error::from)
             .map(|out| out.staged_total.unwrap())
     };
     let check = |count, cost, adjustment| -> Result<(), Error> {

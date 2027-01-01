@@ -172,7 +172,7 @@ fn approval_follows_a_job_answer_across_reopen_until_its_input_changes() -> Test
         assert_eq!(
             s.session(s.rev)?
                 .branches()
-                .approve(plan.proposal().unwrap())?
+                .approve(plan.proposal()?)?
                 .outcome(),
             worth_query_host::ApprovalOutcome::Counted
         );
@@ -183,9 +183,7 @@ fn approval_follows_a_job_answer_across_reopen_until_its_input_changes() -> Test
         let _other = quoted(&ana, Quote::of(2))?;
         let fresh = ana.plan(Print { quote, rendering })?;
         assert_eq!(plan.digest(), fresh.digest());
-        let readiness = ana
-            .branches()
-            .approval_readiness(fresh.proposal().unwrap())?;
+        let readiness = ana.branches().approval_readiness(fresh.proposal()?)?;
         let [(_, progress)] = worth_query_ops::OpsReadinessExt::details(&readiness)
             .approvals
             .as_slice()

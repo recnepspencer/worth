@@ -109,8 +109,7 @@ pub fn insert_nodes(
     scope: ScopeKey,
     count: u32,
 ) -> Result<worth_query_decl::BoundedVec<EntityRef<Node>, 65536>, Error> {
-    let rows =
-        (|| -> Result<Vec<EntityRef<Node>>, Error> { nodes_in(w, scope, count as usize) })()?;
+    let rows = nodes_in(w, scope, count as usize)?;
     Ok(worth_query_decl::BoundedVec::new(rows)?)
 }
 

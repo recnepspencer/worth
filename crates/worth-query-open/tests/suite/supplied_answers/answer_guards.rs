@@ -261,7 +261,7 @@ fn a_keyed_ask_replays_its_receipt_after_undo_without_minting_another_row() {
     let row = ask().unwrap();
     w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
     let before = w.s.branch_head().unwrap();
-    assert!(matches!(ask(), Ok(_)));
+    assert!(ask().is_ok());
     assert_eq!(w.s.branch_head().unwrap(), before);
     assert!(w.s.pin().unwrap().standing(row).unwrap().is_none());
 }

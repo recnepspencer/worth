@@ -91,12 +91,19 @@ fn first(leased: &LeasedJob<Render>) -> Test<JobInput> {
 }
 
 #[test]
-fn job_id_is_exactly_one_fixed_width_digest() -> Test {
+fn job_id_is_one_fixed_width_digest_in_a_versioned_key_frame() -> Test {
     let bytes = *b"0123456789abcdef0123456789ABCDEF";
     let job = JobId::from_bytes(bytes);
     assert_eq!(job.to_bytes(), bytes);
     let mut column = encode_column(&job)?.into_vec();
-    assert_eq!(column.get(8..), Some(bytes.as_slice()));
+    let mut expected = vec![1];
+    expected.extend(17_u32.to_le_bytes());
+    expected.extend(b"worth.jobs.job_id");
+    expected.extend(1_u16.to_le_bytes());
+    let field = encode_column(&bytes)?;
+    expected.extend(u32::try_from(field.as_bytes().len())?.to_le_bytes());
+    expected.extend(field.as_bytes());
+    assert_eq!(column.get(8..), Some(expected.as_slice()));
     assert_eq!(
         decode_admitted::<JobId>(&column, DecodeBudget::STORED)?,
         job
@@ -106,11 +113,17 @@ fn job_id_is_exactly_one_fixed_width_digest() -> Test {
         decode_admitted::<JobId>(&column, DecodeBudget::STORED),
         Err(worth_value::Error::TrailingBytes { extra: 1 })
     ));
-    column.truncate(8 + 31);
-    assert!(matches!(
-        decode_admitted::<JobId>(&column, DecodeBudget::STORED),
-        Err(worth_value::Error::Truncated { .. })
-    ));
+    // Every proper prefix, including a truncated inner column, must fail.
+    for end in 0..8 + expected.len() {
+        assert!(
+            decode_admitted::<JobId>(
+                column.get(..end).ok_or("prefix outside column")?,
+                DecodeBudget::STORED
+            )
+            .is_err(),
+            "accepted {end} bytes"
+        );
+    }
     Ok(())
 }
 

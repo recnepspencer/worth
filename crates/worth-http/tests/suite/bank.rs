@@ -65,28 +65,27 @@ impl BankContext {
 }
 
 #[derive(Serialize, Clone, Eq, PartialEq, PartialOrd, Ord, worth_query_decl::WorthKey)]
-#[worth(name="bank.flagreceipt", version=1, life=owner)]
-pub struct FlagReceipt {
-    pub applied: bool,
+#[worth(name="bank.flagrevision", version=1, life=owner)]
+pub struct FlagRevision {
     pub revision: u32,
 }
 
 #[derive(Serialize, Clone, Eq, PartialEq, PartialOrd, Ord, worth_query_decl::WorthKey)]
-#[worth(name="bank.widereceipt", version=1, life=owner)]
-pub struct WideReceipt {
+#[worth(name="bank.transferkey", version=1, life=owner)]
+pub struct TransferKey {
     pub signed: i64,
     pub unsigned: u64,
 }
 
 #[derive(Serialize, Clone, Eq, PartialEq, PartialOrd, Ord, worth_query_decl::WorthKey)]
-#[worth(name="bank.changereceipt", version=1, life=owner)]
-pub struct ChangeReceipt {
+#[worth(name="bank.classkey", version=1, life=owner)]
+pub struct ClassKey {
     pub enabled: bool,
 }
 
 #[derive(Serialize, Clone, Eq, PartialEq, PartialOrd, Ord, worth_query_decl::WorthKey)]
-#[worth(name="bank.sequencereceipt", version=1, life=owner)]
-pub struct SequenceReceipt {
+#[worth(name="bank.sequencekey", version=1, life=owner)]
+pub struct SequenceKey {
     pub next: u64,
 }
 
@@ -145,13 +144,10 @@ pub fn set_flag(
     ctx: &BankContext,
     enabled: bool,
     revision: u32,
-) -> Result<FlagReceipt, HostError> {
+) -> Result<FlagRevision, HostError> {
     let account = ctx.account()?;
     d.set(account, Account::CLASS, Some(enabled))?;
-    Ok(FlagReceipt {
-        applied: enabled,
-        revision,
-    })
+    Ok(FlagRevision { revision })
 }
 
 #[worth_query_host::action(
@@ -165,10 +161,10 @@ pub fn wide_action(
     ctx: &BankContext,
     signed: i64,
     unsigned: u64,
-) -> Result<WideReceipt, HostError> {
+) -> Result<TransferKey, HostError> {
     let account = ctx.account()?;
     d.set(account, Account::NOTE, signed)?;
-    Ok(WideReceipt { signed, unsigned })
+    Ok(TransferKey { signed, unsigned })
 }
 
 #[worth_query_host::action(
@@ -181,11 +177,11 @@ pub fn change_action(
     d: &mut Draft<'_, Bank, ChangeAction>,
     ctx: &BankContext,
     enabled: bool,
-) -> Result<ChangeReceipt, HostError> {
+) -> Result<ClassKey, HostError> {
     let account = ctx.account()?;
     d.set(account, Account::CLASS, enabled.then_some(true))?;
     d.set(account, Account::BALANCE, i64::MAX - 1)?;
-    Ok(ChangeReceipt { enabled })
+    Ok(ClassKey { enabled })
 }
 
 #[worth_query_host::action(name = "bank.advance_sequence", writes(Account))]
@@ -193,9 +189,9 @@ pub fn advance_sequence(
     _d: &mut Draft<'_, Bank, AdvanceSequence>,
     enabled: bool,
     revision: u32,
-) -> Result<SequenceReceipt, HostError> {
+) -> Result<SequenceKey, HostError> {
     let _ = (enabled, revision);
-    Ok(SequenceReceipt { next: u64::MAX })
+    Ok(SequenceKey { next: u64::MAX })
 }
 
 #[worth_query_host::action(name = "bank.create_account", writes(Customer, Account))]

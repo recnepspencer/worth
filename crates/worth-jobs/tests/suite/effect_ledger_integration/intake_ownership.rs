@@ -245,8 +245,7 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
         &req.plan(RequestJob {
             entry,
             worker: worker.to_le_bytes(),
-        })
-        .unwrap(),
+        })?,
         None,
         |_| Ok::<(), worth_jobs::Error>(()),
     )?;

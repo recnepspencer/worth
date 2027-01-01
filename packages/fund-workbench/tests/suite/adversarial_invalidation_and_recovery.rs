@@ -311,8 +311,8 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
     let approve = |key| -> Result<_> {
         let signoff = reviewed(&risk, period, 5000, key)?;
         let plan = s.plan(CloseAccountingPeriod { period, signoff })?;
-        a.branches().approve(plan.proposal().unwrap())?;
-        b.branches().approve(plan.proposal().unwrap())?;
+        a.branches().approve(plan.proposal()?)?;
+        b.branches().approve(plan.proposal()?)?;
         Ok(plan)
     };
     let plan = approve(21)?;
@@ -375,8 +375,8 @@ fn breaking_risk_limit_check_after_signoff_refuses_close_period_deterministicall
     let period = begin_period(&s, run, q, Label::new("January")?)?;
     let signoff = reviewed(&risk, period, 2_000, 31)?;
     let plan = s.plan(CloseAccountingPeriod { period, signoff })?;
-    a.branches().approve(plan.proposal().unwrap())?;
-    b.branches().approve(plan.proposal().unwrap())?;
+    a.branches().approve(plan.proposal()?)?;
+    b.branches().approve(plan.proposal()?)?;
 
     // Breach RiskLimitCheck by lowering Book::LIMIT_CENTS below 2_000 (which
     // VarQuestion, BookExposure, and CloseCaseOf do not read) so p.run stays

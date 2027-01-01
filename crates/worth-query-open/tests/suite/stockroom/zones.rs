@@ -102,7 +102,7 @@ pub enum ZoneOp {
 #[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
 #[worth(name="receipt.zone_out",version=1,life=owner)]
 pub struct ZoneOut {
-    pub bins: worth_query_decl::BoundedVec<Id, 4096>,
+    pub bins: worth_query_decl::BoundedVec<Id, 5000>,
     pub mounts: worth_query_decl::BoundedVec<EntityRef<Mount>, 4096>,
 }
 

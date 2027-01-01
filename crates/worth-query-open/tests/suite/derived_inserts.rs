@@ -62,7 +62,7 @@ where
         input: Self,
         _: &P::Resources,
     ) -> Result<Self::Made, Self::Refusal> {
-        let rows = (|| -> Result<Vec<EntityRef<Line>>, Error> {
+        let rows = {
             let mut out = Vec::new();
             for spec in input.lines.as_slice().iter().cloned() {
                 let row = NewLine {
@@ -76,8 +76,8 @@ where
                 assert_eq!((row.amount, row.full), (0, false));
                 out.push(w.insert(row)?);
             }
-            Ok(out)
-        })()?;
+            out
+        };
         Ok(worth_query_decl::BoundedVec::new(rows)?)
     }
 }

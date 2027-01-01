@@ -53,7 +53,7 @@ where
         input: Self,
         _: &P::Resources,
     ) -> Result<Self::Made, Self::Refusal> {
-        let rows = (|| -> Result<Vec<EntityRef<Rack>>, Error> {
+        let rows = {
             let mut out = Vec::new();
             for op in input.ops.as_slice().iter().cloned() {
                 match op {
@@ -86,8 +86,8 @@ where
                     HoistOp::DeleteRack { rack } => d.delete(rack)?,
                 }
             }
-            Ok(out)
-        })()?;
+            out
+        };
         Ok(worth_query_decl::BoundedVec::new(rows)?)
     }
 }

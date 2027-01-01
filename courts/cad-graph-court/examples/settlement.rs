@@ -47,9 +47,9 @@ pub fn add_batch(
     start: u64,
     count: u64,
 ) -> Result<worth_query_decl::BoundedVec<EntityRef<Part>, 65536>, Error> {
-    let rows = (|| -> Result<Vec<EntityRef<Part>>, Error> {
-        (1..=count).map(|i| d.insert(part(start + i))).collect()
-    })()?;
+    let rows = (1..=count)
+        .map(|i| d.insert(part(start + i)))
+        .collect::<Result<Vec<EntityRef<Part>>, Error>>()?;
     Ok(worth_query_decl::BoundedVec::new(rows)?)
 }
 

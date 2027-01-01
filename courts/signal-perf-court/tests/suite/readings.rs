@@ -20,9 +20,9 @@ pub fn seed_items(
     w: &mut Draft<'_, Meter, SeedItems>,
     count: i64,
 ) -> Result<worth_query_decl::BoundedVec<EntityRef<Item>, 65536>, Error> {
-    let rows = (|| -> Result<Vec<EntityRef<Item>>, Error> {
-        (0..count).map(|size| w.insert(Item { size })).collect()
-    })()?;
+    let rows = (0..count)
+        .map(|size| w.insert(Item { size }))
+        .collect::<Result<Vec<EntityRef<Item>>, Error>>()?;
     Ok(worth_query_decl::BoundedVec::new(rows)?)
 }
 

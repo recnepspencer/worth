@@ -168,7 +168,7 @@ impl World {
                     delegated,
                     staged,
                 })
-                .unwrap(),
+                .expect("plan render request"),
             None,
             |_| Ok::<(), worth_jobs::Error>(()),
         );

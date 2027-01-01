@@ -29,11 +29,9 @@ pub fn seed_books(
     d: &mut Draft<'_, Shelf, SeedBooks>,
     count: i64,
 ) -> Result<worth_query_decl::BoundedVec<EntityRef<Book>, 65536>, worth_query_host::Error> {
-    let rows = (|| -> Result<Vec<EntityRef<Book>>, worth_query_host::Error> {
-        (0..count)
-            .map(|copies| d.insert(Book { rank: 1, copies }))
-            .collect()
-    })()?;
+    let rows = (0..count)
+        .map(|copies| d.insert(Book { rank: 1, copies }))
+        .collect::<Result<Vec<EntityRef<Book>>, worth_query_host::Error>>()?;
     Ok(worth_query_decl::BoundedVec::new(rows)?)
 }
 

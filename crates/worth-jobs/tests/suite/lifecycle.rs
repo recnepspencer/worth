@@ -139,14 +139,12 @@ fn a_job_lands_only_with_the_commit_that_asks_it() -> Test {
         max_attempts: 2,
     };
     let rolled_back = session.execute_checked(
-        &session
-            .plan(super::world::AskAbortedRender {
-                quote,
-                workload: w.people.robot.to_le_bytes(),
-                timeout_micros: u64::try_from(options.timeout.as_micros()).unwrap_or(u64::MAX),
-                max_attempts: options.max_attempts,
-            })
-            .unwrap(),
+        &session.plan(super::world::AskAbortedRender {
+            quote,
+            workload: w.people.robot.to_le_bytes(),
+            timeout_micros: u64::try_from(options.timeout.as_micros()).unwrap_or(u64::MAX),
+            max_attempts: options.max_attempts,
+        })?,
         None,
         |_| Ok::<(), worth_jobs::Error>(()),
     );

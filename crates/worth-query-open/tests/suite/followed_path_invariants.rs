@@ -176,9 +176,7 @@ fn owner() -> Session<Work> {
 }
 
 fn edit(session: &Session<Work>, op: WorkOp) -> Result<Option<Plan>, Error> {
-    session
-        .act_ephemeral(WorkEdit { op })
-        .map_err(worth_query_host::Error::from)
+    session.act_ephemeral(WorkEdit { op })
 }
 
 fn refused<T: std::fmt::Debug>(outcome: Result<T, Error>) {

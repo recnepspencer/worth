@@ -68,18 +68,16 @@ pub fn load_lot(
 pub fn load_pair(
     draft: &mut Draft<'_, Freight, LoadPair>,
 ) -> Result<worth_query_decl::BoundedVec<EntityRef<Lot>, 65536>, Error> {
-    let rows = (|| -> Result<Vec<EntityRef<Lot>>, Error> {
-        [1, 2]
-            .into_iter()
-            .map(|code| {
-                draft.insert(Lot {
-                    code,
-                    crates: code,
-                    routes: BTreeSet::from([ROUTE]),
-                })
+    let rows = [1, 2]
+        .into_iter()
+        .map(|code| {
+            draft.insert(Lot {
+                code,
+                crates: code,
+                routes: BTreeSet::from([ROUTE]),
             })
-            .collect()
-    })()?;
+        })
+        .collect::<Result<Vec<EntityRef<Lot>>, Error>>()?;
     Ok(worth_query_decl::BoundedVec::new(rows)?)
 }
 

@@ -31,7 +31,7 @@ fn edit(writer: &Session<Vault>, amount: i64) -> CommitId {
         .observe_publication(|s| s.act(InsertLedger { amount }))
         .expect("edit")
         .1
-        .unwrap()
+        .expect("new publication")
         .commit()
         .expect("new head")
 }

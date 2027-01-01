@@ -24,15 +24,14 @@ fn set_y(session: &Session<Cad>, part: EntityRef<Part>, y: i64) {
 }
 
 fn bolt(session: &Session<Cad>) -> EntityRef<Part> {
-    let bolt = session
+    session
         .act(crate::suite::fixture::InsertPart {
             scope: None,
             name: crate::suite::fixture::text("bolt"),
             x: 0,
             y: 0,
         })
-        .unwrap();
-    bolt
+        .unwrap()
 }
 
 #[test]

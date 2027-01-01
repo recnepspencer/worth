@@ -21,7 +21,7 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
                     cost,
                 })
                 .map_err(worth_query_host::Error::from),
-            |doc| Answer::Doc(doc),
+            Answer::Doc,
         ),
         Op::Edit { doc, size } => done(
             editor
@@ -158,7 +158,7 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
                         cost: 1,
                     })
                     .map_err(worth_query_host::Error::from),
-                |doc| Answer::Doc(doc),
+                Answer::Doc,
             ),
         },
         Op::Merge => match plan.feature(twin) {

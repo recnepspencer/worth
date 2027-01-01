@@ -466,7 +466,7 @@ fn recovery_and_keyed_replay_keep_only_the_durable_result() {
         Some(key) => planner.act_keyed(key, request),
         None => planner.act(request),
     };
-    assert!(matches!(replay, Ok(_)));
+    assert!(replay.is_ok());
 }
 
 #[test]

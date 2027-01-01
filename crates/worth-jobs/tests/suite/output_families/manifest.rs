@@ -86,7 +86,7 @@ fn lean_family_vector_matches_atomic_publication_membership_and_shared_retiremen
     let writer = s.session(s.w.people.ana)?;
     let quote = pin.view(id)?;
     let release = || -> Result<_, Error> {
-        Ok(writer.execute_checked(
+        writer.execute_checked(
             &writer
                 .plan(crate::suite::world::ReleaseTiles {
                     quote,
@@ -94,10 +94,10 @@ fn lean_family_vector_matches_atomic_publication_membership_and_shared_retiremen
                     keys: worth_query_decl::BoundedVec::new(vec![1])
                         .map_err(|_| Error::InvalidConfig)?,
                 })
-                .unwrap(),
+                .map_err(worth_query_host::Error::from)?,
             None,
             |_| Ok::<(), worth_jobs::Error>(()),
-        )?)
+        )
     };
     // Only an answer whose question was edited gives up its payloads.
     assert!(matches!(release(), Err(Error::PartsMismatch)));
@@ -238,13 +238,11 @@ fn picking_only_a_release_cannot_strip_a_current_family() -> Test {
         wanted: vec![3].into(),
     })?;
     writer.execute_checked(
-        &writer
-            .plan(crate::suite::world::ReleaseTiles {
-                quote,
-                field: id,
-                keys: worth_query_decl::BoundedVec::new(vec![1])?,
-            })
-            .unwrap(),
+        &writer.plan(crate::suite::world::ReleaseTiles {
+            quote,
+            field: id,
+            keys: worth_query_decl::BoundedVec::new(vec![1])?,
+        })?,
         None,
         |_| Ok::<(), worth_jobs::Error>(()),
     )?;
@@ -311,13 +309,11 @@ fn a_merge_can_retire_an_answer_and_release_its_tile_together() -> Test {
         wanted: vec![3].into(),
     })?;
     writer.execute_checked(
-        &writer
-            .plan(crate::suite::world::ReleaseTiles {
-                quote,
-                field: id,
-                keys: worth_query_decl::BoundedVec::new(vec![1])?,
-            })
-            .unwrap(),
+        &writer.plan(crate::suite::world::ReleaseTiles {
+            quote,
+            field: id,
+            keys: worth_query_decl::BoundedVec::new(vec![1])?,
+        })?,
         None,
         |_| Ok::<(), worth_jobs::Error>(()),
     )?;

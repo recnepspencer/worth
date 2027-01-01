@@ -88,7 +88,7 @@ fn a_lost_reply_replays_from_bytes_in_a_fresh_process() {
                 )
             };
             let result = retry(payload);
-            assert!(matches!(result, Ok(_)), "{result:?}");
+            assert!(result.is_ok(), "{result:?}");
             assert!(matches!(
                 retry([30; 32]),
                 Err(worth_query_host::Refused::IdempotencyConflict {})
@@ -214,8 +214,8 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
             .unwrap();
         assert_eq!(receipt.cut.main, head);
         let review = editor.decode_reviewed_head(&token).unwrap();
-        assert!(matches!(
-            editor.execute(
+        assert!(editor
+            .execute(
                 &editor
                     .plan_reviewed(
                         &review,
@@ -228,9 +228,8 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
                     )
                     .unwrap(),
                 None
-            ),
-            Ok(_)
-        ));
+            )
+            .is_ok());
         drop((shown, editor, archive));
         home.close().unwrap();
         let archive = BackupArchive::open(path).unwrap();

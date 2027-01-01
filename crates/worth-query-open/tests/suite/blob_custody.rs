@@ -185,7 +185,7 @@ fn a_refused_or_overwritten_attachment_is_retryable_and_keyed_replay_skips_consu
     disk.crash();
     let home = open_on(RamMedia::new(&disk), config());
     let owner = home.session(who).unwrap();
-    assert!(matches!(attach(&owner, vault, id, run), Ok(_)));
+    assert!(attach(&owner, vault, id, run).is_ok());
     assert!(worth_query_host::BlobUpload::abort_staged(&owner, id).is_err());
     assert_eq!(read_all(&owner, vault), b"replacement");
 }

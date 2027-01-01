@@ -5,7 +5,6 @@
 /// Everything a pinned snapshot or a preview shows of a sheet: its
 /// fields, its rendering and its drawing's bytes, each as the reader is
 /// allowed to observe them.
-
 fn seen(
     snapshot: &impl worth_query_host::SnapshotRead<Sheets>,
     sheet: worth_query_decl::EntityRef<Sheet>,

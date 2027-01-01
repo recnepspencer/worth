@@ -279,16 +279,14 @@ fn write(home: &Home<Relay>, who: EntityId, scope: ScopeKey, label: String) -> T
         .finish();
     use worth_query_ops::OpsSessionExt;
     session.execute(
-        &session
-            .plan_reviewed(
-                session.durable_shown()?.head(),
-                worth_query_host::IdempotencyKey::unbounded(key),
-                Receive {
-                    in_vault: scope == ScopeKey::named("relay.vault"),
-                    label,
-                },
-            )
-            .unwrap(),
+        &session.plan_reviewed(
+            session.durable_shown()?.head(),
+            worth_query_host::IdempotencyKey::unbounded(key),
+            Receive {
+                in_vault: scope == ScopeKey::named("relay.vault"),
+                label,
+            },
+        )?,
         None,
     )?;
     Ok(())

@@ -61,7 +61,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     let mut observe = || {
         let view = reader
             .branches()
-            .approval_readiness(plan.proposal().unwrap())
+            .approval_readiness(plan.proposal().expect("approval required"))
             .expect("the reader can request readiness")
             .details()
             .approvals[0]
@@ -75,7 +75,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
         assert_eq!(
             reader
                 .branches()
-                .approve(plan.proposal().unwrap())
+                .approve(plan.proposal().expect("approval required"))
                 .map(|vote| vote.outcome())
                 .expect("the reader can vote"),
             ApprovalOutcome::Counted
@@ -85,7 +85,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     if hidden {
         other
             .branches()
-            .approve(plan.proposal().unwrap())
+            .approve(plan.proposal().expect("approval required"))
             .map(|vote| vote.outcome())
             .expect("the other reviewer can approve the revision");
     }
@@ -93,7 +93,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
         assert_eq!(
             reader
                 .branches()
-                .approve(plan.proposal().unwrap())
+                .approve(plan.proposal().expect("approval required"))
                 .map(|vote| vote.outcome())
                 .expect("the reader can vote"),
             ApprovalOutcome::AlreadyCounted
@@ -102,7 +102,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     observe();
     let full = admin
         .branches()
-        .approval_readiness(plan.proposal().unwrap())
+        .approval_readiness(plan.proposal().expect("approval required"))
         .expect("the administrator sees the full tally")
         .details()
         .approvals[0]
@@ -120,12 +120,12 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
             .expect("the other reviewer can preview the changed input");
         other
             .branches()
-            .approve(next.proposal().unwrap())
+            .approve(next.proposal().expect("approval required"))
             .map(|vote| vote.outcome())
             .expect("the changed input replaces the earlier approval");
         let stale = admin
             .branches()
-            .approval_readiness(plan.proposal().unwrap())
+            .approval_readiness(plan.proposal().expect("approval required"))
             .expect("the administrator can inspect the stale approval")
             .details()
             .approvals[0]
@@ -137,7 +137,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     if hidden {
         other
             .branches()
-            .approve(plan.proposal().unwrap())
+            .approve(plan.proposal().expect("approval required"))
             .map(|vote| vote.outcome())
             .expect("the other reviewer can approve the original input again");
     }
@@ -149,7 +149,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     if hidden {
         let after = admin
             .branches()
-            .approval_readiness(plan.proposal().unwrap())
+            .approval_readiness(plan.proposal().expect("approval required"))
             .expect("the administrator can inspect the inactive approval")
             .details()
             .approvals[0]
@@ -197,7 +197,7 @@ fn a_withheld_subject_change_keeps_the_same_unknown_readiness() {
         assert!(reader.plan(input()).is_err());
         reader
             .branches()
-            .approval_readiness(plan.proposal().unwrap())
+            .approval_readiness(plan.proposal().expect("approval required"))
             .expect("a withheld cost still permits a readiness request")
             .details()
             .approvals[0]

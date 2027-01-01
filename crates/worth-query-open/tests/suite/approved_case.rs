@@ -340,7 +340,7 @@ fn persisted_approval_matches_the_lean_vector() {
         }
         let r = r.reopen();
         let run = Some(IdempotencyKey::unbounded([9; 32]));
-        let landed = matches!(r.land(run), Ok(_));
+        let landed = r.land(run).is_ok();
         assert_eq!(landed, r.owner.pin().unwrap().row(r.row).unwrap().released);
         if scenario == 3 {
             assert!(r.owner.plan(r.input.clone()).is_err());

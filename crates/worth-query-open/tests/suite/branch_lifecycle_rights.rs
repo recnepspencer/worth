@@ -160,7 +160,7 @@ fn a_write_refusing_with_the_applications_error_lands_nothing() {
         None,
         |_| Ok::<(), Filing>(()),
     );
-    assert!(matches!(retried, Ok(_)), "{retried:?}");
+    assert!(retried.is_ok(), "{retried:?}");
 
     let viewer = home
         .session(principal(&home, "viewer", &[Ability::Read]))

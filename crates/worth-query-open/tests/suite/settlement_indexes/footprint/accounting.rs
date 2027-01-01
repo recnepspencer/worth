@@ -163,8 +163,7 @@ fn registered_producer_refuses_outer_pin_and_recovers() -> Result<(), Error> {
     let refused = insert().err().map(worth_query_host::Error::from);
     assert!(
         matches!(
-            refused.as_ref()
-                .map(worth_query_runtime::error_inner),
+            refused.as_ref().map(worth_query_runtime::error_inner),
             Some(worth_query_runtime::ErrorInner::ProducerDefect {
                 defect: worth_relational::ProducerDefect::Undeclared,
                 ..
