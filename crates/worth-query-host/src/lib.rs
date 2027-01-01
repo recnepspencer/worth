@@ -9,11 +9,10 @@
 //!
 //! ```
 //! use worth_query_decl::{
-//!     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity,
+//!     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, entity,
 //! };
-//! use worth_query_host::{Acted, Draft, Error, Run, Session, ReadSource};
-//! #[derive(WorthEntity)]
-//! #[worth(name = "notes.note")]
+//! use worth_query_host::{read, Acted, Answer, Draft, Error, Reads, Run, Session};
+//! #[entity(name = "notes.note")]
 //! pub struct Note {
 //!     pub title: BoundedString<64>,
 //! }
@@ -23,6 +22,10 @@
 //!     title: BoundedString<64>,
 //! ) -> Result<EntityRef<Note>, Error> {
 //!     draft.insert(Note { title })
+//! }
+//! #[read(name = "notes.title")]
+//! pub fn note_title(r: &Reads, note: EntityRef<Note>) -> Answer<BoundedString<64>> {
+//!     r.at(note).title()
 //! }
 //! worth_program! {
 //!     pub struct Notes;
@@ -34,7 +37,7 @@
 //!     let title = BoundedString::new("hello")?;
 //!     let acted: Acted<EntityRef<Note>> = session.act(Run::fresh(WriteNote { title }))?;
 //!     let (id, _receipt) = acted.executed()?;
-//!     let _row = session.pin()?.row(id)?;
+//!     let _title = session.read(NoteTitle { note: id })?;
 //!     Ok(id)
 //! }
 //! ```

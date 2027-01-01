@@ -100,7 +100,7 @@ inside a derived value also counts as a reference.
   `.keyed()` on `InlineBytes<N>` for extractors).
 - `worth-query-decl/src/program/outputs.rs` refuses any authored
   `WorthEntity` field or `WorthAction` input that stores a registered
-  `WorthProducer` or `QuestionSpec`'s `#[derive(WorthBinaryValue)]`
+  producer or question's `#[derive(WorthBinaryValue)]`
   output struct (including inside `Option` or collections) unless marked
   `#[worth(snapshot = "reason")]` with a non-empty reason; answer rows,
   packed parts, emitted rows, primitives, platform types, and enums are

@@ -104,7 +104,7 @@ pub struct Task {
   struct (compile error `E0119`).
 - **Derived outputs vs. explicit snapshots.** Authored `WorthEntity`
   fields and `WorthAction` inputs cannot store a registered
-  `WorthProducer` or `QuestionSpec`'s `#[derive(WorthBinaryValue)]`
+  producer or question's `#[derive(WorthBinaryValue)]`
   output struct unless the field declares `#[worth(snapshot = "reason")]`
   with a non-empty reason (answer rows, packed parts, emitted rows,
   primitives, platform types, and enums are exempt).

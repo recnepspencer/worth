@@ -7,11 +7,11 @@ the call alone. That head was never published: it reads as a
 [`ReadHead`] does, yet it is no snapshot of the home. It cannot be
 cloned, kept or returned.
 
-Its reads are those of a pinned snapshot via [`ReadSource`](crate::ReadSource):
+Use the same field getters on a borrowed preview as on a published head.
 
 ```
 # use worth_query_decl::*;
-# use worth_query_host::{Draft, Error, Run, Session, ReadSource};
+# use worth_query_host::{Draft, Error, Run, Session};
 # #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
 # #[worth_query_host::action(name = "tag.mark", subject = tag, writes(Tag))]
 # pub fn mark(_d: &mut Draft<'_, Tags, Mark>, tag: EntityRef<Tag>) -> Result<(), Error> { Ok(()) }

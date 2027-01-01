@@ -3,9 +3,9 @@
 //! [`lowering::SchemaDescriptor`] per row shape.
 //!
 //! Derive `WorthEntity`, `WorthRelation`, `WorthRecord`, `WorthAction`,
-//! `#[listing]`, `WorthIndex`, `WorthReduction`, `WorthFold`, `WorthPolicy`
-//! or attach `#[rule]`, `#[invariant]`, `#[gate]` (and `#[worth_query_host::settle]`,
-//! `::recipe`, `::approval_case`, `::admit`), then assemble them in one flat
+//! `WorthIndex`, `WorthReduction`, `WorthFold`, `WorthPolicy`
+//! or attach `#[listing]`, `#[rule]`, `#[invariant]`, `#[gate]` (and `#[worth_query_host::settle]`,
+//! `::question`, `::approval_case`, `::admit`), then assemble them in one flat
 //! [`worth_program!`] `declare: [...]` list with a typed [`BranchAuthorization`].
 //!
 //! ```

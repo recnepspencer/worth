@@ -350,8 +350,7 @@ pub enum Answer<T, R> {
     Declined(R),
 }
 
-/// A fresh producer answered by one recipe installed on a home. Derived by
-/// `QuestionSpec` with `question = MyQuestion`.
+/// A question answered by one implementation installed on a home.
 #[diagnostic::on_unimplemented(
     note = "declare a QuestionSpec with `question = ...` (or `#[worth_query_host::question]`) and list it in `declare: [...]`"
 )]

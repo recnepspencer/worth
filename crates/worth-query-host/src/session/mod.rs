@@ -49,7 +49,7 @@ pub(crate) use watches::{LiveId, Watches};
 
 use crate::{
     home::{Core, Home, Standing},
-    read::ReadHead,
+    read::{Explained, Read, ReadHead, Refused},
     write::{Acted, InstalledAction, Run},
     Error,
 };
@@ -281,6 +281,16 @@ impl<P: ProgramScope> Session<P> {
             PinTarget::Branch(branch) => ReadHead::head(&self.inner.core, branch, self.reader()),
         }
     }
+    /// Evaluate a function read against the current branch head.
+    pub fn read<Q: Read<P>>(&self, query: Q) -> Result<Q::Output, Refused> {
+        self.pin()?.read(query)
+    }
+
+    /// Require an exact trace of the fields and relationships the function observed.
+    pub fn read_with_explain<Q: Read<P>>(&self, query: Q) -> Result<Explained<Q::Output>, Refused> {
+        self.pin()?.read_with_explain(query)
+    }
+
     /// Whether the principal may exercise `ability` on `target` now.
     #[inline]
     pub fn can(&self, ability: Ability, target: GrantTarget) -> Result<bool, Error> {
@@ -293,14 +303,3 @@ impl<P: ProgramScope> Session<P> {
 }
 
 mod standing;
-
-use crate::{Explained, Read, Refused};
-impl<P: ProgramScope> Session<P> {
-    pub fn read<Q: Read<P>>(&self, query: Q) -> Result<Q::Output, Refused> {
-        self.pin()?.read(query)
-    }
-
-    pub fn read_with_explain<Q: Read<P>>(&self, query: Q) -> Result<Explained<Q::Output>, Refused> {
-        self.pin()?.read_with_explain(query)
-    }
-}

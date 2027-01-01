@@ -10,6 +10,12 @@ error: `includes()` lists nothing; write `includes(name, ...)` or remove it
 10 |         includes())]
    |         ^^^^^^^^
 
+error: questions record their reads as they run
+  --> tests/suite/ui/empty_attribute_lists.rs:13:83
+   |
+13 | #[worth_macros::question(name = "acme.order_count", question = Ask, output = u64, reads())]
+   |                                                                                   ^^^^^
+
 error: `one_of()` lists nothing; write `one_of(group = [AspectA, AspectB])` or remove it
   --> tests/suite/ui/empty_attribute_lists.rs:17:29
    |
@@ -33,11 +39,3 @@ error: `ordered()` lists nothing; write `ordered(name, ...)` or remove it
    |
 35 | #[worth(name = "acme.by_weight", on = Crate, ordered())]
    |                                              ^^^^^^^
-
-error[E0433]: cannot find `worth_query_decl` in the list of imported crates
-  --> tests/suite/ui/empty_attribute_lists.rs:13:1
-   |
-13 | #[worth_macros::question(name = "acme.order_count", question = worth_query_decl::EntityRef<Order>, output = u64,)]
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ could not find `worth_query_decl` in the list of imported crates
-   |
-   = note: this error originates in the attribute macro `worth_macros::question` (in Nightly builds, run with -Z macro-backtrace for more info)

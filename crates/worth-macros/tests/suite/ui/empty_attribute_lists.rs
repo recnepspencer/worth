@@ -10,7 +10,7 @@ pub struct OrdersOf {
         includes())]
 pub struct OrderTotal;
 
-#[worth_macros::question(name = "acme.order_count", question = worth_query_decl::EntityRef<Order>, output = u64,)]
+#[worth_macros::question(name = "acme.order_count", question = Ask, output = u64, reads())]
 pub struct OrderCount;
 
 #[derive(worth_macros::WorthEntity)]
