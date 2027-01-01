@@ -277,6 +277,7 @@ pub trait RuntimeSnapshot<P> {
         P: Declares<Producer, W>;
 
     fn runtime_aspects_read(&self) -> Result<u64, Error>;
+    fn runtime_lookup_work(&self) -> Result<(u64, u64), Error>;
     fn runtime_rows_projected(&self) -> u64;
 }
 

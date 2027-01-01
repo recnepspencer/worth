@@ -64,7 +64,7 @@ pub use query::{Cursor, QueryPage, Ranked};
 pub use read::{
     ChangeKind, Confined, DisplayQuestion, EdgeChange, JobEnd, JobStanding, JobTicket,
     PinnedSnapshot, PreviewSnapshot, QueryOptions, ReviewedHead, RowChange, Shown, SnapshotRead,
-    Standing, Walk,
+    Standing, StandingAnswer, Walk,
 };
 pub use session::{
     reveal_intent, Approval, BlobUpload, Conflict, ConflictReview, ConflictSeal, HistoryOperation,

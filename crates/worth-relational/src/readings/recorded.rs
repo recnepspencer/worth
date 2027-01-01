@@ -50,6 +50,12 @@ pub enum RecordedRead {
         crate::naming::ResolutionSelection,
     ),
     HeldName(EntityId),
+    /// Reverse postings are observed even when no ask is disclosed.
+    Witness {
+        subject: EntityId,
+        table: TableId,
+        selected: bool,
+    },
     /// Membership includes undisclosed contributors, unlike a query.
     Group {
         table: TableId,
@@ -192,6 +198,7 @@ impl RecordedReads {
                 RecordedRead::Row { row, .. } | RecordedRead::Output { row, .. } => {
                     schema.witnessed(row.table())
                 }
+                RecordedRead::Witness { .. } => true,
                 RecordedRead::Group { table, .. }
                 | RecordedRead::Table { table, .. }
                 | RecordedRead::Index { table, .. }
@@ -260,6 +267,7 @@ impl RecordedRead {
         let bytes = match self {
             Self::Asked { question, .. } => return 2 + question.len().div_ceil(64),
             Self::HeldName(_) => 16,
+            Self::Witness { .. } => 24,
             Self::Group { key, .. } => 32 + key.len(),
             Self::Resolution(_, selection) => {
                 32 + match selection {
@@ -312,7 +320,8 @@ impl RecordedRead {
                 partition: Some(_), ..
             }
             | Self::Pairs { .. } => Some(Category::Coverage),
-            Self::Group { .. }
+            Self::Witness { .. }
+            | Self::Group { .. }
             | Self::Asked { .. }
             | Self::Output { .. }
             | Self::Resolution(..)
@@ -368,7 +377,8 @@ impl RecordedRead {
                     routes: routes.widen(),
                 });
             }
-            Self::Group { .. }
+            Self::Witness { .. }
+            | Self::Group { .. }
             | Self::Asked { .. }
             | Self::Output { .. }
             | Self::Resolution(..)
@@ -380,6 +390,18 @@ impl RecordedRead {
     }
     fn route(&self, mut post: impl FnMut(RowKey)) {
         match self {
+            Self::Witness {
+                subject,
+                table,
+                selected,
+            } => {
+                // Standing includes intervening changes, even if undone.
+                if *selected {
+                    post(revision());
+                }
+                post(witness(*subject, *table));
+                post(whole(None, *table));
+            }
             // Group membership, order and leaf values are independent
             // source aspects. A hidden insertion changes a known total.
             Self::Group { table, .. } => post(whole(None, *table)),

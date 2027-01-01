@@ -1,5 +1,18 @@
 /- Assumptions & Code-Path Map
-System guarantees: dynamic_read_refines and dynamic_s8_noninterference.
+System guarantees: dynamic_read_refines, dynamic_s8_noninterference and
+unified_recorded_read_soundness. crates/worth-query-host/src/query/recording.rs::recorded captures a
+predicate regardless of its match count. Its Reading::fence and
+crates/worth-query-host/src/memo/answers/dependencies.rs::same_direct consume the same observations. Empty query
+and omitted witness conflict mutants exercise the two consumption sites.
+ReadView::latest_answer walks exact disclosed postings newest by ask basis;
+ReadView::reduction tests every member of a reference bucket. Assume
+complete physical stamps and index probes: conflict checks may reject
+additional unchanged results. World stores already matched rows in order
+and exact subject postings newest first, with none for a stale/open ask.
+Index traversal, authority, tie rejection and chronology are outside this
+model. The following Rust reader replays unifiedVector.
+  crates/worth-query-open/tests/suite/answer_line/current_answer.rs::current_answer_replays_the_newest_disclosed_ask_and_retirement
+
 In crates/worth-query-host/src/memo/answers/confined.rs, ConfinedCore::get_view and
 crates/worth-query-host/src/memo/answers/neighbors.rs::ConfinedCore::neighbor_ids
 record attempted addresses, including misses (absent-row
@@ -37,28 +50,52 @@ namespace DynamicReads
 structure World where
   row : Nat → Option Nat
   edges : Nat → Nat → List Nat
+  queries : Nat → List Nat := fun _ => []
+  areas : Nat → List Nat := fun _ => []
+  answers : Nat → List (Nat × Option Nat) := fun _ => []
+  groups : Nat → List (Nat × Nat) := fun _ => []
 
 inductive Key where
   | row (id : Nat)
   | incident (kind owner limit : Nat)
+  | query (binding : Nat)
+  | area (window : Nat)
+  | witness (subject : Nat)
+  | whole (address : Nat)
 
 abbrev Post := List Nat
+
+def newest (p : Post) (xs : List (Nat × Option Nat)) : List Nat :=
+  match xs.find? (fun x => p.contains x.1) with
+  | some (id, some value) => [id, value]
+  | _ => []
+
+def total (p : Post) (xs : List (Nat × Nat)) : List Nat :=
+  if xs.all (fun x => p.contains x.1) then [xs.length, (xs.map Prod.snd).sum] else []
 
 def observe (p : Post) (s : World) : Key → List Nat
   | .row i => if i ∈ p then (s.row i).toList else []
   | .incident k i n => if i ∈ p then ((s.edges k i).filter p.contains).take n else []
 
+  | .query i => (s.queries i).filter p.contains
+  | .area i => (s.areas i).filter p.contains
+  | .witness i => newest p (s.answers i)
+  | .whole i => total p (s.groups i)
+
 def record (_s : World) (ks : List Key) := ks.filter fun key =>
   match key with
   | .row _ => true
   | .incident _ _ _ => true
+  | .query _ => true
+  | .area _ => true
+  | .witness _ | .whole _ => true
 
 def changed (q : Post) (a b : World) (key : Key) : Bool :=
   let old := observe q a key
   let next := observe q b key
   match key with
   | .row i => decide (i ∈ q ∧ a.row i ≠ b.row i)
-  | .incident .. => old != next
+  | .incident .. | .query .. | .area .. | .witness .. | .whole .. => old != next
 
 def reuse (p q : Post) (a b : World) (ks : List Key) :=
   p == q && !((record a ks).any (changed q a b))
@@ -77,11 +114,52 @@ theorem dynamic_read_refines (p q : Post) (a b : World) (ks : List Key)
     · have er : a.row i = b.row i := by simpa [changed, hi] using e
       simp [observe, er]
     · simp [observe, hi]
-  | incident k i n => simpa [changed] using e
+  | incident _ _ _ | query _ | area _ | witness _ | whole _ => simpa [changed] using e
+
+-- The fence also rejects physical changes outside the disclosed projection.
+def fenceChanged (a b : World) : Key → Bool
+  | .row i => a.row i != b.row i
+  | .incident k i _ => a.edges k i != b.edges k i
+  | .query i => a.queries i != b.queries i
+  | .area i => a.areas i != b.areas i
+  | .witness i => a.answers i != b.answers i
+  | .whole i => a.groups i != b.groups i
+
+def conflict (p q : Post) (a b : World) (ks : List Key) (extra : Bool) :=
+  extra || (p != q) || (record a ks).any (fenceChanged a b)
+
+theorem unified_recorded_read_soundness (p q : Post) (a b : World) (ks : List Key)
+    (extra : Bool) :
+    (reuse p q a b ks = true → ks.map (observe p a) = ks.map (observe q b)) ∧
+    (ks.map (observe p a) ≠ ks.map (observe q b) → conflict p q a b ks extra = true) := by
+  refine ⟨dynamic_read_refines p q a b ks, ?_⟩
+  intro different
+  apply Classical.byContradiction
+  intro noConflict
+  simp [conflict] at noConflict
+  obtain ⟨⟨_, rfl⟩, clean⟩ := noConflict
+  apply different
+  apply dynamic_read_refines
+  simp [reuse, List.any_eq_false]
+  intro key hk
+  have equal := clean key hk
+  cases key <;> simp [fenceChanged] at equal <;> simp [changed, observe, equal]
+
+def unifiedVector : List Nat := [0, 7, 7, 0]
+
+theorem unified_vector :
+    [[], [(1, some 7)], [(2, some 7), (1, some 7)], [(2, none), (1, some 7)]].map
+      (fun xs => ((newest [1,2] xs)[1]?).getD 0) = unifiedVector ∧
+    newest [1] [(2, some 9), (1, some 7)] = [1,7] ∧
+    total [1] [(1,15),(2,18)] = [] ∧ total [1,2] [(1,15),(2,18)] = [2,33] := by decide
 
 def Hidden (p : Post) (a b : World) : Prop :=
   (∀ i ∈ p, a.row i = b.row i) ∧
-  (∀ k i, i ∈ p → (a.edges k i).filter p.contains = (b.edges k i).filter p.contains)
+  (∀ k i, i ∈ p → (a.edges k i).filter p.contains = (b.edges k i).filter p.contains) ∧
+  (∀ i, (a.queries i).filter p.contains = (b.queries i).filter p.contains) ∧
+  (∀ i, (a.areas i).filter p.contains = (b.areas i).filter p.contains) ∧
+  (∀ i, newest p (a.answers i) = newest p (b.answers i)) ∧
+  (∀ i, total p (a.groups i) = total p (b.groups i))
 
 theorem dynamic_s8_noninterference (p : Post) (a b : World) (ks : List Key)
     (h : Hidden p a b) :
@@ -90,17 +168,21 @@ theorem dynamic_s8_noninterference (p : Post) (a b : World) (ks : List Key)
     funext key
     cases key with
     | row i => by_cases hi : i ∈ p <;> simp [observe, hi, h.1]
-    | incident k i n => by_cases hi : i ∈ p <;> simp [observe, hi, h.2]
+    | incident k i n => by_cases hi : i ∈ p <;> simp [observe, hi, h.2.1]
+    | query i => exact h.2.2.1 i
+    | area i => exact h.2.2.2.1 i
+    | witness i => exact h.2.2.2.2.1 i
+    | whole i => exact h.2.2.2.2.2 i
   constructor
   · rw [eq]
   · simp [reuse, List.any_eq_false]
     intro key _
     cases key with
     | row i => by_cases hi : i ∈ p <;> simp [changed, hi, h.1]
-    | incident k i n => simp [changed, eq]
+    | incident _ _ _ | query _ | area _ | witness _ | whole _ => simp [changed, eq]
 
 def keys : List Key := [.row 2, .incident 0 1 8, .row 3]
-def start : World := ⟨fun i => if i = 3 then some 8 else none, fun _ _ => []⟩
+def start : World := { row := fun i => if i = 3 then some 8 else none, edges := fun _ _ => [] }
 def write (row : Nat → Option Nat) (i : Nat) (v : Option Nat) :=
   fun j => if j = i then v else row j
 

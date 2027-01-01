@@ -259,6 +259,24 @@ impl<P: worth_query_decl::lowering::ProgramScope, W> Draft<'_, P, W> {
         )
     }
 
+    /// Observe the current answer on this attempt's parent, including
+    /// absence. A new posting before publication retries the attempt.
+    pub fn current_answer<A: WorthAnswer>(
+        &mut self,
+        subject: EntityRef<A::Subject>,
+    ) -> Result<Option<crate::StandingAnswer<A>>, Error>
+    where
+        P: Declares<Entity, A> + Declares<Producer, A::Question>,
+        W: Reads<A>,
+    {
+        let (answer, reads, deadline) = self.question_basis()?.recorded_current::<A>(subject)?;
+        self.inner.tx.observe_answers(&reads)?;
+        if let Some(end) = deadline {
+            self.inner.tx.require_before(end);
+        }
+        Ok(answer)
+    }
+
     /// Require an unbroken, supplied answer through publication.
     pub fn rely_on<A: WorthAnswer>(&mut self, row: EntityRef<A>) -> Result<A::Value, Error>
     where

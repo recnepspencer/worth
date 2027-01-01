@@ -71,6 +71,8 @@ pub trait PinnedSnapshotOpsExt<P> {
         P: ProgramScope + Declares<Producer, W>;
 
     fn aspects_read(&self) -> Result<u64, Error>;
+    /// Physical reverse postings visited and full table scans on this pin.
+    fn lookup_work(&self) -> Result<(u64, u64), Error>;
     fn rows_projected(&self) -> u64;
 
     fn commit_log(&self, after: Option<CommitId>, limit: usize) -> Result<CommitLogPage, Error>;
@@ -211,6 +213,9 @@ impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
         self.runtime_aspects_read()
     }
 
+    fn lookup_work(&self) -> Result<(u64, u64), Error> {
+        self.runtime_lookup_work()
+    }
     fn rows_projected(&self) -> u64 {
         self.runtime_rows_projected()
     }

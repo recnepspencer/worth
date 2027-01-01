@@ -99,6 +99,8 @@ pub struct ReadView {
     entered: Arc<AtomicU64>,
     /// Aspects field reads on this view and its clones have disclosed.
     aspects_read: Arc<AtomicU64>,
+    witness_postings: Arc<AtomicU64>,
+    table_scans: Arc<AtomicU64>,
     deadlines: Option<Arc<fields::Deadlines>>,
     deadline_sources: Option<Arc<fields::DeadlineSources>>,
     /// Counts the view (and each clone) as a pinned snapshot of its home.
@@ -126,6 +128,8 @@ impl ReadView {
             disclosed: self.disclosed.clone(),
             entered: self.entered.clone(),
             aspects_read: self.aspects_read.clone(),
+            witness_postings: self.witness_postings.clone(),
+            table_scans: self.table_scans.clone(),
             deadlines: self.deadlines.clone(),
             deadline_sources: self.deadline_sources.clone(),
             held: self.held.clone(),
@@ -191,6 +195,8 @@ impl ReadView {
             disclosed: Arc::default(),
             entered: Arc::default(),
             aspects_read: Arc::default(),
+            witness_postings: Arc::default(),
+            table_scans: Arc::default(),
             deadlines: None,
             deadline_sources: None,
             held: None,

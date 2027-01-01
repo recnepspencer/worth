@@ -261,6 +261,7 @@ impl ReadView {
                 charge,
             );
         }
+        self.table_scans.fetch_add(1, Ordering::Relaxed);
         // The directory has exactly one placement per entity, in entity
         // order. Reuse it instead of descending the same tree per row.
         let mut placements = Vec::new();
@@ -422,6 +423,7 @@ impl ReadView {
         table: TableId,
         cluster: Option<u64>,
     ) -> Result<Vec<EntityId>, Error> {
+        self.table_scans.fetch_add(1, Ordering::Relaxed);
         Ok(match cluster {
             Some(cluster) => {
                 let range = RowKey::tables_range(Scope::Branch, cluster, [table, table]);
