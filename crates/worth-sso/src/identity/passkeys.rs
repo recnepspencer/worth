@@ -228,11 +228,11 @@ impl IdentityHome {
             .ok_or(Error::CredentialRefused)?;
         let expected_sign_count = stored.sign_count;
         let new_sign_count = verify_passkey_assertion(rp, demands, &challenge, &stored, assertion)?;
-        Ok(self.session()?.act_ephemeral(AcceptPasskeySignInAction {
+        self.session()?.act_ephemeral(AcceptPasskeySignInAction {
             challenge: bytes(&challenge)?,
             credential,
             expected_sign_count,
             new_sign_count,
-        })?)
+        })
     }
 }

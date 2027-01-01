@@ -793,7 +793,7 @@ session.execute(&plan, Some(proof))?
   like any other edge, so a path rule over them decides, and wakes live
   reads, on that branch alone.
 - **Action approvals.** A declared `quorum` uses the same `QuorumExpr`,
-  tally and bypass rules as a merge. A typed `ActionPlan<A>` keeps the
+  tally and bypass rules as a merge. A typed `Plan<A>` keeps the
   subject, canonical input and digest together. Every entity quorum names a
   required case producer with `approves`. The producer runs with confined
   reads and returns a typed output bound to that call. Preview, approval

@@ -1269,7 +1269,8 @@ action. It returns `Result<A::Made, Refused>`. Return `()`, an entity
 reference, a key, or identities combined with `Option`, tuples of up to
 four members, or `BoundedVec`. Read current values through a new pin.
 Use `once_per = field` on the action to derive a key automatically.
-For a webhook or HTTP request, call `session.act_keyed(key, input)`.
+A declared key takes precedence over an explicit key. For a webhook or HTTP
+request without a declared key, call `session.act_keyed(key, input)`.
 Choose `IdempotencyKey::uuid_v7`, `windowed` or `unbounded` according to
 the retention policy. The host binds the program, action name and version,
 subject, canonical input, and any reviewed head and reads into one plan.
@@ -1311,7 +1312,7 @@ You can also keep the head of the `Shown` offered by a live display.
 action and the head that the reader saw. A proof must cover `plan.intent()`.
 
 **Retry after a restart.** Before submitting the write, save
-`let token = shown.review_token()?` with the original run key and action input.
+`let token = shown.review_token()?` with the original idempotency key and action input.
 Use a stable, secret `CursorKey` across opens. A new key
 invalidates outstanding tokens. On reconnect, select the same durable
 branch as the same principal and purpose, then recover the original review.

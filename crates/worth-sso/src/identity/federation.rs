@@ -204,10 +204,10 @@ impl IdentityHome {
         state: &FederationState,
     ) -> Result<Pending, Error> {
         let digest = state.digest();
-        Ok(self.session()?.act_ephemeral(TakeFederationAction {
+        self.session()?.act_ephemeral(TakeFederationAction {
             provider: text(provider)?,
             state_digest: bytes(&digest)?,
-        })?)
+        })
     }
 
     /// The principal an external provider's user is, and its standing.

@@ -5,6 +5,10 @@ CASES = [
         '#[worth_query_host::action(name="app.issue", ephemeral, writes(Record))] fn issue() {}'}, errors=1),
     Case("direct use of the unstored action door", {"src/lib.rs":
         'use worth_query_host::EphemeralAction; fn run() { session.act_ephemeral(Issue {}); }'}, errors=2),
+    Case("renaming the action macro cannot enable credentials", {"src/lib.rs":
+        'use worth_query_host::action as edit; #[edit(writes(Item), ephemeral)] fn issue() {}'}, errors=1),
+    Case("a delivery field may itself be named ephemeral", {"src/lib.rs":
+        '#[action(name="app.send", once_per=ephemeral, writes(Record))] fn send() {}'}),
     Case("ordinary actions may declare a canonical delivery key", {"src/lib.rs":
         '#[worth_query_host::action(name="app.send", once_per=delivery)] fn send() {}'}),
 

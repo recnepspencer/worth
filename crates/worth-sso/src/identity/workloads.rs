@@ -344,12 +344,12 @@ impl IdentityHome {
         until: Timestamp,
     ) -> Result<[u8; 16], Error> {
         let id = draw_family_id()?;
-        Ok(self.session()?.act_ephemeral(DelegateWorkloadAction {
+        self.session()?.act_ephemeral(DelegateWorkloadAction {
             workload_name: BoundedString::new(name).map_err(|_| Error::ClientRefused)?,
             user_family: bytes(&user_family)?,
             delegation_id: bytes(&id)?,
             until,
-        })?)
+        })
     }
 
     /// Exchanges a workload's client assertion, signed for
