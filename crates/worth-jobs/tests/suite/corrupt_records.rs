@@ -19,6 +19,7 @@ use worth_query_host::{Grant, GrantTarget, Home, MAIN};
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::attempt_custody::Worker;
+use super::input_blobs::witnessed::{JointFile, JointFiles, ReadJoint};
 use super::input_blobs::Restricted;
 use super::lifecycle::Proof;
 use super::output_families::{Field, Fields, Grid, ImportField, Solve, Tile, Tiles};
@@ -103,7 +104,7 @@ worth_program! {
     version: 1,
 
     declare: [Quote, Rendering, Scan, Artifact, Restricted, Worker, Field, Tile, Print, PrintCaseOf, RawJobRun, Renderings, Fields, Tiles, JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>, JobDispatch<Proof>,
-        JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>, Briefing, Grid],
+        JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>, Briefing, Grid, JointFile, JointFiles, ReadJoint],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

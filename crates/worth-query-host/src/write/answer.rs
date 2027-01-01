@@ -15,7 +15,7 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::{EntityRef, PurposeId};
 use worth_query_settle::answer_aspect;
-use worth_relational::{MemoWitness, SupplyRight};
+use worth_relational::{MemoWitness, RecordedReads, SupplyRight};
 use worth_value::{BlobRef, RawBytes, Value, ValueKind};
 
 /// Identity of a newly asked question. Holding this receipt grants no
@@ -27,6 +27,7 @@ pub struct Asked<A: WorthAnswer> {
     question: RawBytes,
     blobs: Vec<BlobRef>,
     witnesses: Arc<std::collections::BTreeSet<MemoWitness>>,
+    reads: Vec<Arc<RecordedReads>>,
 }
 
 impl<A: WorthAnswer> Asked<A> {
@@ -143,6 +144,9 @@ impl<P: worth_query_decl::lowering::ProgramScope, W> Draft<'_, P, W> {
             question: observation.question.0,
             blobs: observation.question.1,
             witnesses: observation.witnesses,
+            reads: std::iter::once(observation.reads)
+                .chain(observation.below)
+                .collect(),
         })
     }
 
@@ -280,6 +284,7 @@ impl<P: worth_query_decl::lowering::ProgramScope, W> Draft<'_, P, W> {
     ) -> Result<Vec<worth_relational::EffectInput>, Error> {
         self.inner.asked_inputs(
             (asked.row.id(), &asked.blobs, &asked.witnesses),
+            &asked.reads,
             agent,
             purpose,
         )

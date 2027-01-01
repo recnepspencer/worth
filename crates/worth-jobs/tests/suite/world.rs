@@ -29,6 +29,7 @@ use worth_sso::HybridSigningKey;
 use worth_value::{MasterKey, SecretBinding, SecretEnvelope};
 
 use super::attempt_custody::Worker;
+use super::input_blobs::witnessed::{self, JointFile, JointFiles, ReadJoint, Source};
 use super::input_blobs::Restricted;
 use super::lifecycle::Proof;
 use super::output_families::{
@@ -85,6 +86,8 @@ pub struct Quote {
     pub second: Option<EntityRef<Artifact>>,
     #[worth(weak_ref = "a file the quote may name")]
     pub sealed: Option<EntityRef<Restricted>>,
+    #[worth(weak_ref = "a joint file may be absent or undisclosed to the requester")]
+    pub source: Option<Source>,
 }
 
 /// What a renderer is told: the quote's number and its files.
@@ -103,7 +106,7 @@ pub enum Refused {
 }
 
 #[worth_query_decl::question(name = "desk.briefing", question = EntityRef<Quote>,  output = Brief, refusal = Refused,
-        memo(Quote::NUMBER, Quote::FIRST, Quote::SECOND, Quote::SEALED, Artifact::DATA,
+        uses(ReadJoint), memo(Quote::SOURCE, JointFile::DATA, JointFile::LABEL, Quote::NUMBER, Quote::FIRST, Quote::SECOND, Quote::SEALED, Artifact::DATA,
         Restricted::DATA))]
 pub struct Briefing;
 
@@ -143,13 +146,19 @@ impl Briefing {
     where
         P: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Quote>
             + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Artifact>
-            + worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Restricted>,
+            + Declares<worth_query_decl::lowering::Entity, Restricted>
+            + Declares<worth_query_decl::lowering::Entity, JointFile>
+            + Declares<worth_query_decl::lowering::Query, JointFiles>,
     {
         let quote = *quote;
         let number = r.field(quote, Quote::NUMBER)?.present();
+        let mut files = files(r, quote)?;
+        if let Some(source) = r.field(quote, Quote::SOURCE)?.present().flatten() {
+            files.push(source.read(r)?);
+        }
         Ok(Brief {
             quote: number.ok_or_else(|| worth_query_host::Error::not_found_entity(quote.id()))?,
-            files: files(r, quote)?,
+            files,
         })
     }
 }
@@ -246,6 +255,7 @@ pub fn file_quote(
             first,
             second,
             sealed,
+            source: None,
         },
     )
 }
@@ -548,7 +558,8 @@ worth_program! {
         JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>,
         JobDispatch<Export>, JobDispatch<Proof>, JobDispatch<Extract>, JobDispatch<Import>,
         JobDispatch<Single>, JobDispatch<Unlimited>,
-        Briefing, Grid,
+        Briefing, Grid, JointFile, JointFiles, ReadJoint,
+        witnessed::MakeWitnesses, witnessed::PublishFile, witnessed::ChooseSource, witnessed::ChangeWitness,
     ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -654,6 +665,9 @@ where
         + Declares<worth_query_decl::lowering::Entity, Quote>
         + Declares<worth_query_decl::lowering::Entity, Artifact>
         + Declares<worth_query_decl::lowering::Entity, Restricted>
+        + Declares<worth_query_decl::lowering::Entity, JointFile>
+        + Declares<worth_query_decl::lowering::Query, JointFiles>
+        + Declares<worth_query_decl::lowering::Producer, ReadJoint>
         + Declares<worth_query_decl::lowering::Producer, Briefing>
         + Declares<worth_query_decl::lowering::Producer, Grid>
         + Declares<worth_query_decl::lowering::Entity, Rendering>
@@ -662,6 +676,7 @@ where
 {
     let (rendered, scanned, solved) = (hold.clone(), hold.clone(), hold.clone());
     builder
+        .bind_recipe::<ReadJoint>(|r, row| Ok(r.row(*row)?.data))
         .bind_recipe::<Briefing>(Briefing::evaluate)
         .bind_recipe::<Grid>(Grid::evaluate)
         .bind_answer_check::<Rendering>(move |brief, pages, parts, work| {

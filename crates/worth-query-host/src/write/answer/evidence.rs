@@ -3,6 +3,7 @@ use super::{
     Fenced, MemoWitness, PinnedCore, PurposeId, RawBytes, SupplyRight, Value, ValueKind,
 };
 use worth_exec::Work;
+use worth_relational::{FieldSelection, RecordedRead, RecordedReads};
 
 impl DraftCore<'_> {
     /// Requires `row` open for its value on this attempt's parent and
@@ -60,6 +61,7 @@ impl DraftCore<'_> {
             &[BlobRef],
             &std::collections::BTreeSet<MemoWitness>,
         ),
+        reads: &[Arc<RecordedReads>],
         agent: EntityId,
         purpose: PurposeId,
     ) -> Result<Vec<worth_relational::EffectInput>, Error> {
@@ -71,8 +73,18 @@ impl DraftCore<'_> {
         let mut sources = Vec::new();
         if !blobs.is_empty() {
             let read: std::collections::BTreeSet<_> = witnesses.iter().map(|w| w.entity).collect();
-            for entity in read {
-                self.blob_fields(entity, &mut sources)?;
+            for &entity in &read {
+                self.blob_fields(entity, None, &mut sources)?;
+            }
+            // A witnessed row contributes its witnesses to disclosure, but
+            // the attachment belongs to the row the question actually read.
+            // Keep ordinary sources first when both hold the same bytes.
+            for recorded in reads.iter().flat_map(|r| r.reads()) {
+                if let RecordedRead::Row { row, aspects } = recorded
+                    && !read.contains(row)
+                {
+                    self.blob_fields(*row, Some(aspects), &mut sources)?;
+                }
             }
         }
         let mut inputs = Vec::with_capacity(blobs.len());
@@ -92,6 +104,7 @@ impl DraftCore<'_> {
     fn blob_fields(
         &self,
         entity: EntityId,
+        selection: Option<&FieldSelection>,
         found: &mut Vec<(EntityId, worth_id::SchemaAspectId, BlobRef)>,
     ) -> Result<(), Error> {
         let Ok(layout) = self.core.lowered.layout(entity.table()) else {
@@ -102,6 +115,10 @@ impl DraftCore<'_> {
                 continue;
             }
             let aspect = layout.aspect_of(at)?;
+            if matches!(selection, Some(FieldSelection::Fields(fields)) if !fields.contains(&aspect))
+            {
+                continue;
+            }
             let cell = self.view.get(entity, aspect)?;
             if let Some(Value::Blob(blob)) = cell.as_ref().and_then(|c| c.field(0)?.value()) {
                 found.push((entity, aspect, **blob));

@@ -25,6 +25,14 @@ The public row and blob twins in
 crates/worth-query-open/tests/suite/witnessed_rows/authored.rs exercise this
 composition. The first-witness-only mutant checks the common read gate.
 
+The worker tests below also exercise the conjunction at dispatch and
+after changes to either witness. In crates/worth-query-host/src/write/answer.rs
+`Draft::record_question` retains direct and child reads. In
+crates/worth-query-host/src/write/answer/evidence.rs
+`DraftCore::asked_inputs` uses them to locate selected attachments, leaving
+both audiences to `Tx::effect_input` in crates/worth-relational/src/commit/blobs.rs.
+Source selection, custody and the worker lease protocol are outside this model.
+
 Modeled Rust paths:
   crates/worth-authz/src/disclosure/engine.rs: Disclosure::note,
     DisclosureReads::still_allowed, DisclosureReads::witnesses_still_allowed
@@ -49,6 +57,17 @@ Rust witnesses:
   crates/worth-home/tests/suite/formal_vectors.rs::only_readers_of_every_witness_observe_a_birth_and_wake
   crates/worth-query-open/tests/suite/witnessed_rows/paths/changes.rs::every_lean_coverage_case_is_disclosed_even_without_hits
   crates/worth-relational/tests/suite/released_reads.rs::only_a_released_field_can_feed_a_witnessed_path
+  crates/worth-jobs/tests/suite/input_blobs/witnessed.rs::both_witnesses_release_exact_bytes_and_admit_the_answer
+  crates/worth-jobs/tests/suite/input_blobs/witnessed.rs::requester_missing_either_witness_sees_an_absent_file
+  crates/worth-jobs/tests/suite/input_blobs/witnessed.rs::worker_missing_either_witness_leaves_no_job_or_effect
+  crates/worth-jobs/tests/suite/input_blobs/witnessed.rs::losing_either_witness_before_issue_refuses_delivery_for_both_parties
+  crates/worth-jobs/tests/suite/input_blobs/witnessed.rs::either_party_losing_a_witness_after_issue_ends_the_lease_like_an_edit
+  crates/worth-jobs/tests/suite/input_blobs/witnessed.rs::deleting_or_moving_either_witness_ends_the_lease_like_an_edit
+  crates/worth-jobs/tests/suite/input_blobs/witnessed.rs::neither_an_unread_row_nor_its_label_can_supply_bytes
+  crates/worth-jobs/tests/suite/input_blobs/witnessed.rs::explicit_reference_cannot_supply_a_hidden_or_absent_file
+  crates/worth-jobs/tests/suite/input_blobs/witnessed.rs::a_parent_can_transfer_a_file_read_only_by_its_child
+  crates/worth-jobs/tests/suite/input_blobs/witnessed.rs::identical_bytes_prefer_the_ordinary_source
+  crates/worth-jobs/tests/suite/input_blobs/witnessed.rs::a_query_projection_alone_cannot_supply_a_witnessed_blob
 -/
 
 namespace WitnessRelease
