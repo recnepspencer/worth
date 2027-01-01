@@ -59,7 +59,12 @@ Assumptions:
   A5 Environment: one branch, sequential calls, timestamps within `i64`
      (clamped to `MAXT`), an indeterminate commit either landed or not, as
      recovery decides (`lands`). A run is one step because the claim set
-     `InFlight` serializes runs of one key. A run settled as a preview
+     `InFlight` serializes runs of one key. For Session::execute_prepared the claim
+     spans both decisions and caller preparation. Home::run_keyed skips
+     preparation on a decided key and decides again on the fresh transaction.
+     Preparation is outside the model: its value is absent from the request,
+     and only a successful head-fenced application records a receipt.
+     A run settled as a preview
      (`KeyedRun::staged`) takes its step when `CommitPreview::publish`
      lands: the preview holds the key until then, and publication refuses
      if the receipt or watermark row its key was decided on moved.
@@ -71,6 +76,8 @@ Modeled Rust paths:
     `Session::act`, `Session::act_keyed`)
   crates/worth-query-host/src/write/preview.rs: stage_action (a keyed
     `Session::with`)
+  crates/worth-query-host/src/session/prepared.rs: Session::execute_prepared
+    (same keyed scripts in crates/worth-query-open/tests/suite/lean_vectors/keyed.rs)
   crates/worth-query-ops/src/ops_home/storage.rs: OpsHome::retire_keyed_runs
   crates/worth-query-ops/src/ops_home/effects.rs: OpsHome::drive_effects,
     OpsHome::report_effect

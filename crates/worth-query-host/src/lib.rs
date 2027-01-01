@@ -86,8 +86,9 @@ pub use worth_query_decl::__macro::{
 pub use worth_query_decl::read;
 pub use write::{
     Asked, Batch, Delivery, Draft, EditStage, EditView, EphemeralAction, IdempotencyKey,
-    InstalledAction, InstalledTransition, Plan, Proposal, ProposedWorld, QueryCondition, Refused,
-    ReplayReceipt, RetryPolicy, RowCursor, ScheduledAction, SuppliedQuestion, Tx, World, WorldDiff,
+    InstalledAction, InstalledTransition, Plan, PreparedAction, Proposal, ProposedWorld,
+    QueryCondition, Refused, ReplayReceipt, RetryPolicy, RowCursor, ScheduledAction,
+    SuppliedQuestion, Tx, World, WorldDiff,
 };
 
 // Curated opaque error & runtime vocabulary (ZERO raw internal engine errors,

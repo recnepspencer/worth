@@ -98,8 +98,39 @@ fn staged(
     }
 }
 
+impl worth_query_host::PreparedAction<Ops> for SendEffect {
+    type Prepared = ();
+
+    fn apply_prepared(
+        draft: &mut worth_query_host::Draft<'_, Ops, Self>,
+        input: Self,
+        _: &(),
+        resources: &<Ops as worth_query_decl::lowering::ProgramScope>::Resources,
+    ) -> Result<OpsOut, Error> {
+        <Self as worth_query_host::InstalledAction<Ops>>::apply(draft, input, resources)
+    }
+}
+
+fn prepared(
+    session: &Session<Ops>,
+    key: Option<IdempotencyKey>,
+    _subject: EntityId,
+    n: u64,
+) -> Result<OpsOut, Error> {
+    let plan = session.plan(send_n(n))?.keyed(key.unwrap());
+    let mut called = false;
+    let result = session.execute_prepared(&plan, |_| {
+        called = true;
+        Ok::<_, Error>(())
+    });
+    if result.is_err() {
+        assert!(!called, "conflicting and retired keys skip preparation");
+    }
+    result
+}
+
 /// Every door the model's `run` stands for.
-const DOORS: [Door; 2] = [acted, staged];
+const DOORS: [Door; 3] = [acted, staged, prepared];
 
 /// Runs the Lean `Op` script `name` through `door` of a real ops home:
 /// `.run p k req n true` is a keyed `Notify` run sending `n` effects as

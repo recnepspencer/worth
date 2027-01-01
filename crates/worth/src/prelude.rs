@@ -29,11 +29,11 @@ pub use worth_query_host::{
     Grant, GrantTarget, GroupRef, HistoryLine, HistoryStep, Home, HomeId, IdempotencyKey,
     InstalledAction, IntentDigest, Interruption, JobEnd, JobStanding, JobTicket, KeyProvider,
     KmsScope, LandingOutcome, Live, LivePage, NameSelection, OrderedProbe, Pace, PairQuery,
-    PinTarget, Plan, Proposal, ProposedWorld, QueryPage, Read, ReadHead, ReadRefusal, ReadSource,
-    ReadStop, Reads, Receipt, RecordedRead, RedoKind, RedoOffer, RefusalKind, Refused,
-    ReplayReceipt, Resolution, ResolvedName, ReviewTarget, ReviewedHead, RowDelta, Session,
-    SetProbe, Shown, Side, Stage, StagedBlobId, Standing, Tick, TickSpan, Tx, Watch, WatchFrame,
-    Whole, Work, World, WorldDiff, MAIN,
+    PinTarget, Plan, PreparedAction, Proposal, ProposedWorld, QueryPage, Read, ReadHead,
+    ReadRefusal, ReadSource, ReadStop, Reads, Receipt, RecordedRead, RedoKind, RedoOffer,
+    RefusalKind, Refused, ReplayReceipt, Resolution, ResolvedName, ReviewTarget, ReviewedHead,
+    RowDelta, Session, SetProbe, Shown, Side, Stage, StagedBlobId, Standing, Tick, TickSpan, Tx,
+    Watch, WatchFrame, Whole, Work, World, WorldDiff, MAIN,
 };
 pub use worth_query_open::{
     AnswerRejection, ProducerReads, RowSet, Slot, Unproduced, UploadedParts,

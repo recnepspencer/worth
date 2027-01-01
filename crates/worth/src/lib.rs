@@ -72,7 +72,7 @@ pub mod platform {
         WritableField, WriteTarget, Writes, WritesField, MAX_COLUMN_BYTES,
     };
     pub use worth_query_decl::{advanced_naming, question, worth_part};
-    pub use worth_query_host as host;
+    pub use worth_query_host::{self as host, PreparedAction};
     pub use worth_query_ops::{
         signal, ApprovalFreshness, ApprovalSubject, ConflictKind, Domain, ExecError,
     };

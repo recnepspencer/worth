@@ -253,8 +253,9 @@ pub(crate) fn stage_action<P: ProgramScope, A: super::InstalledAction<P>>(
     resources: &P::Resources,
     (branch, actor): (BranchId, Reader),
     publication: Option<Arc<super::DeliverySlot>>,
-    mut run: super::Request<'_, A>,
+    run: super::Request<'_, A>,
 ) -> Result<Proposal<P, A::Made, ()>, A::Refusal> {
+    run.require_ordinary::<P>()?;
     stage(core, (branch, actor), publication, |staging| {
         let subject = (run.subject, run.proof, None);
         super::act::act(
@@ -267,7 +268,9 @@ pub(crate) fn stage_action<P: ProgramScope, A: super::InstalledAction<P>>(
             run.repeat,
             Some(super::Codec::identity()),
             &mut |draft: &mut Draft<'_, P, A>| {
-                run.apply::<P, A::Refusal>(draft, resources, |_| Ok(()))
+                run.apply(draft, None, |draft, input| {
+                    A::apply(draft, input, resources)
+                })
             },
             Some(staging),
         )

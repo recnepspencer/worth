@@ -167,6 +167,7 @@ mod suite {
     mod planned_queries;
     mod posture_isolation;
     mod prefix_and_open_ranges;
+    mod prepared_replay;
     mod preview_index_images;
     mod preview_publish;
     mod principal_bound_replays;

@@ -364,15 +364,43 @@ pub(crate) struct Request<'a, A: WorthAction> {
     pub repeat: Option<Repeat>,
 }
 impl<A: WorthAction + WorthRow> Request<'_, A> {
-    /// Shared execution body for `Session::act*`,
-    /// `Session::with`: applies `settlement_limit`, runs any
-    /// read-only query precondition, decodes canonical slots, runs `A::apply`,
-    /// and validates the output before commit.
+    /// A replay skips InstalledAction::apply, so check the door before lookup.
+    pub(crate) fn require_ordinary<P: ProgramScope>(&self) -> Result<(), Error>
+    where
+        A: InstalledAction<P>,
+    {
+        if A::REQUIRES_PREPARATION {
+            return Err(Error::unsupported(
+                A::ACTION.name(),
+                "use Session::execute_prepared for this action",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_preparation_head(
+        &self,
+        head: worth_relational::BranchHead,
+    ) -> Result<(), Error> {
+        if let Some(expected) = self.plan.query_fence
+            && *expected.position() != head
+        {
+            return Err(worth_relational::Error::HeadMoved {
+                branch: self.plan.branch,
+                heads: Some(Box::new((*expected.position(), head))),
+            }
+            .into());
+        }
+        Ok(())
+    }
+
+    /// Apply the same limits, head fences, query preconditions and canonical
+    /// decoding before ordinary, staged and prepared handlers.
     pub(crate) fn apply<P: worth_query_decl::lowering::ProgramScope, E>(
-        &mut self,
+        &self,
         draft: &mut super::Draft<'_, P, A>,
-        resources: &P::Resources,
-        mut check: impl FnMut(&A::Made) -> Result<(), E>,
+        prepared: Option<(&super::ActionRun<'_>, &ReviewedHead)>,
+        apply: impl FnOnce(&mut super::Draft<'_, P, A>, A) -> Result<A::Made, E>,
     ) -> Result<A::Made, E>
     where
         A: super::InstalledAction<P>,
@@ -381,12 +409,18 @@ impl<A: WorthAction + WorthRow> Request<'_, A> {
         if let Some((budget, stop)) = &self.plan.settlement_limit {
             draft.limit_settlement_inner(*budget, stop.clone());
         }
-        if let Some(head) = self.plan.query_fence {
+        if let Some(head) = prepared
+            .map(|(_, head)| head)
+            .or(self.plan.query_fence.as_ref())
+        {
             draft
                 .inner
                 .tx
                 .expect_head(head.position())
                 .map_err(Error::from)?;
+        }
+        if let Some((action, _)) = prepared {
+            action.check_preparation(draft.inner.view)?;
         }
         if let Some(guard) = self.plan.precondition.as_ref()
             && !(guard.0)(&mut draft.inner)?
@@ -397,8 +431,6 @@ impl<A: WorthAction + WorthRow> Request<'_, A> {
             .into());
         }
         let input = A::from_slots(&self.plan.slots).map_err(Error::from)?;
-        let output = A::apply(draft, input, resources).map_err(E::from)?;
-        check(&output)?;
-        Ok(output)
+        apply(draft, input)
     }
 }

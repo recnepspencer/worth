@@ -244,7 +244,7 @@ pub(super) fn keyed(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
     let run = KeyedRun::new(branch, ADMIN.into(), key, request, issued);
     let mut ran = 0;
     let outcome = attempt_after(
-        sim.home().run_with_key(run, |tx, _| {
+        sim.home().run_with_key(run, None, |tx, _| {
             ran += 1;
             act.as_ref().map_or(Ok(()), |act| apply(tx, act))
         }),

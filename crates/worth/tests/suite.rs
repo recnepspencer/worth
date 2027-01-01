@@ -118,6 +118,7 @@ mod suite {
     mod handoff;
     mod keyed_receipts;
     mod platform;
+    mod prepared_upload;
     #[cfg(feature = "http")]
     mod review;
     mod vendor;

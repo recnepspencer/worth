@@ -63,7 +63,10 @@ fn keyed(world: &World) -> Result<(), Error> {
     let issued = world.home.clock()?;
     let run = KeyedRun::new(MAIN, world.who.into(), [1; 32], [2; 32], issued);
     let item = world.item;
-    match world.home.run_with_key(run, |tx, _| write(tx, item, 6))? {
+    match world
+        .home
+        .run_with_key(run, None, |tx, _| write(tx, item, 6))?
+    {
         KeyedOutcome::Indeterminate(error) => Err(error),
         KeyedOutcome::Executed(..)
         | KeyedOutcome::Replayed { .. }

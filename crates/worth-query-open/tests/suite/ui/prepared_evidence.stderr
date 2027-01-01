@@ -1,0 +1,11 @@
+error: prepared actions cannot declare `quorum`
+ --> tests/suite/ui/prepared_evidence.rs:3:59
+  |
+3 | #[action(name = "test.vote", writes(Row), prepared = u64, quorum(ONE, reviewing = inspect))]
+  |                                                           ^^^^^^
+
+error: prepared actions cannot declare `fresh_auth`
+ --> tests/suite/ui/prepared_evidence.rs:8:43
+  |
+8 | #[action(name = "test.step", writes(Row), fresh_auth(max_age_secs = 60), prepared = u64)]
+  |                                           ^^^^^^^^^^

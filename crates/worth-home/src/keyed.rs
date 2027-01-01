@@ -16,6 +16,10 @@ use worth_relational::{
 };
 use worth_value::{Timestamp, Value};
 
+/// Caller work on a detached snapshot, only after deciding the key.
+type Preparation<'a, E> =
+    Box<dyn FnOnce(worth_relational::BranchHead, worth_relational::ReadView) -> Result<(), E> + 'a>;
+
 /// One keyed request: who runs it, under which key, the caller's digest of its payload, when the
 /// caller first issued it, and the preconditions it states. Everything a retry is compared on is
 /// here, so a replay or a conflict is decided without running the action.
@@ -236,16 +240,20 @@ impl Home {
 
     /// Run once under the bound principal and preconditions. Replay or conflict uses the
     /// receipt alone. Retry read conflicts and preserve the caller’s refusal type.
+    /// When supplied, preparation runs once under the claim. Its head fences the
+    /// fresh attempt without changing the request bound to the receipt.
     pub fn run_with_key<R, E: From<Error>>(
         &self,
         run: KeyedRun,
+        prepare: Option<Preparation<'_, E>>,
         mut action: impl FnMut(&mut Tx, &mut Vec<u8>) -> Result<R, E>,
     ) -> Result<KeyedOutcome<R>, E> {
-        self.run_keyed(run, &mut action)
+        self.run_keyed(run, prepare, &mut action)
     }
     fn run_keyed<R, E: From<Error>>(
         &self,
         run: KeyedRun,
+        prepare: Option<Preparation<'_, E>>,
         action: &mut dyn FnMut(&mut Tx, &mut Vec<u8>) -> Result<R, E>,
     ) -> Result<KeyedOutcome<R>, E> {
         // Admitted before the key is claimed: a closing home answers
@@ -255,19 +263,35 @@ impl Home {
         let Some(hold) = self.shared.keyed.claim(key)? else {
             return Ok(KeyedOutcome::InFlight);
         };
-        for _ in 0..DEFAULT_RACE_RETRY_LIMIT {
-            let mut tx = self.begin_tx(&pass, run.branch, Some(run.reader))?;
-            let digest = bound(&run)?;
-            let decision = tx.decide_key(
+        let digest = bound(&run)?;
+        let decide = |tx: &mut Tx, head| {
+            tx.decide_key(
                 key,
                 run.reader.principal(),
                 run.issued,
                 digest,
                 run.required,
-                run.reviewed,
-            )?;
-            if let Some(answered) = KeyedOutcome::decided(decision) {
-                return Ok(answered);
+                head,
+            )
+            .map(KeyedOutcome::decided)
+        };
+        let mut fence = run.reviewed;
+        if let Some(prepare) = prepare {
+            let mut tx = self.begin_tx(&pass, run.branch, Some(run.reader))?;
+            if let Some(answer) = decide(&mut tx, fence)? {
+                return Ok(answer);
+            }
+            let head = tx.opening_ref().token(tx.opening_root().home);
+            let view = tx.view()?;
+            drop(tx);
+            prepare(head, view)?;
+            // decide_key checks receipts first, then pins this exact head on a miss.
+            fence = Some(head);
+        }
+        for _ in 0..DEFAULT_RACE_RETRY_LIMIT {
+            let mut tx = self.begin_tx(&pass, run.branch, Some(run.reader))?;
+            if let Some(answer) = decide(&mut tx, fence)? {
+                return Ok(answer);
             }
             tx.add_expectations(&run.expectations);
             let mut made = Vec::new();
