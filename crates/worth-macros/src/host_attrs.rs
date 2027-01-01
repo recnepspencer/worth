@@ -189,11 +189,13 @@ pub(crate) fn producer(
     } else {
         quote!(bind_producer)
     };
+    let refusal = crate::entry::producer_refusal();
     Ok(quote! {
         #func
         #vis struct #ty_ident;
         #decl_impls
         impl ::worth_query_decl::__macro::WorthDeclaration for #ty_ident {
+            #refusal
             type Kind = ::worth_query_decl::lowering::Producer;
             type Binding = ::worth_query_decl::__macro::HostBound;
             const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
@@ -282,11 +284,13 @@ pub(crate) fn recipe(
             }
         }
     };
+    let refusal = crate::entry::producer_refusal();
     Ok(quote! {
         #func
         #vis struct #ty_ident;
         #decl_impls
         impl ::worth_query_decl::__macro::WorthDeclaration for #ty_ident {
+            #refusal
             type Kind = ::worth_query_decl::lowering::Producer;
             type Binding = ::worth_query_decl::__macro::HostBound;
             const ENTRY: ::worth_query_decl::__macro::ProgramEntry =

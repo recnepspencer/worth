@@ -43,7 +43,8 @@ mod whole_rows;
 pub use access::{IndexListing, ListedOrder, QueryAccess, QueryBound, QuerySource, ValueRange};
 pub use assembled::{Direction, ProgramDecl};
 pub use declaration::{
-    BothBound, CaseBinding, CaseBound, HostBound, ManualBound, ProgramEntry, WorthDeclaration,
+    BothBound, CaseBinding, CaseBound, HostBound, ManualBound, ProgramEntry, RefusalReader,
+    WorthDeclaration,
 };
 pub use face::{Behind, FaceOf};
 pub use kind::{
@@ -72,6 +73,11 @@ pub trait ProgramScope: 'static {
     #[doc(hidden)]
     type Kind;
     const OWN: ProgramParts;
+    #[doc(hidden)]
+    fn read_refusal<R: RefusalReader>(_reader: &R) -> Option<String> {
+        None
+    }
+
     #[doc(hidden)]
     fn register_reductions<V: crate::reduction::ReductionRegistry>(_registry: &mut V) {}
     #[doc(hidden)]

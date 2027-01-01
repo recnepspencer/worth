@@ -49,6 +49,7 @@ impl Kind {
     }
 }
 
+mod expose;
 mod parse;
 mod resources;
 use parse::Program;
@@ -195,9 +196,14 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
         floors,
         authorization,
         face_of,
+        exposures,
         span,
     } = parser.parse(input)?;
 
+    let surfaces = exposures
+        .iter()
+        .map(|e| e.emit(&vis, &ident, &declared, !imports.is_empty()))
+        .collect::<Result<Vec<_>>>()?;
     let (places, listed) = declarations(&ident, kind, &declared, span)?;
     let (locations, parts) = members(&ident, &imports, span)?;
 
@@ -209,9 +215,13 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
             #places
             #locations
             #vis struct #ident;
+        #(#surfaces)*
             impl ::worth_query_decl::lowering::ProgramScope for #ident {
                 type Kind = ::worth_query_decl::__macro::ScopeKind<true>;
                 const OWN: ::worth_query_decl::lowering::ProgramParts = #whole::PARTS;
+                fn read_refusal<R: ::worth_query_decl::__macro::RefusalReader>(reader:&R)->::core::option::Option<::std::string::String>{
+                    #behind_scope::read_refusal(reader)
+                }
                 fn register_reductions<V: ::worth_query_decl::lowering::ReductionRegistry>(registry: &mut V) {
                     #behind_scope::register_reductions(registry);
                 }
@@ -258,8 +268,14 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
         #places
         #locations
         #vis struct #ident;
+        #(#surfaces)*
         impl ::worth_query_decl::lowering::ProgramScope for #ident {
             type Kind = ::worth_query_decl::__macro::ScopeKind<#whole>;
+            fn read_refusal<R: ::worth_query_decl::__macro::RefusalReader>(_reader:&R)->::core::option::Option<::std::string::String>{
+                #(if let ::core::option::Option::Some(say)=<#included as ::worth_query_decl::lowering::ProgramScope>::read_refusal(_reader){return ::core::option::Option::Some(say);})*
+                #(if let ::core::option::Option::Some(say)=<#declared as ::worth_query_decl::__macro::WorthDeclaration>::read_refusal(_reader){return ::core::option::Option::Some(say);})*
+                ::core::option::Option::None
+            }
             fn register_reductions<V: ::worth_query_decl::lowering::ReductionRegistry>(registry: &mut V) {
                 #(<#included as ::worth_query_decl::lowering::ProgramScope>::register_reductions(registry);)*
                 #(<#declared as ::worth_query_decl::__macro::WorthDeclaration>::register_reduction(registry);)*

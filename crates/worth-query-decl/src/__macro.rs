@@ -22,7 +22,7 @@ pub use crate::program::declaration::{
 pub use crate::program::{
     __Used, __UsedQuestion, AbilitySet, Binding, BothBound, Branch, CaseBinding, CaseBound,
     HostBound, InlineIndexOf, InlineRelationOf, ListedIn, Listing, ManualBound, Member, PartAt,
-    Place, Policy, ProgramEntry, ReadAt, ReadSlot, ScopeKind, WorthDeclaration,
+    Place, Policy, ProgramEntry, ReadAt, ReadSlot, RefusalReader, ScopeKind, WorthDeclaration,
 };
 pub use worth_macros::{
     host_action, host_admit, host_approval_case, host_producer, host_recipe, host_transition,

@@ -304,6 +304,10 @@ pub enum QueryParam {
 /// A query type; its fields are the query's parameters.
 // v2-guard: law-trait
 pub trait WorthQuery: 'static {
+    /// Reconstruct a scalar query from its declared parameter slots.
+    fn from_params(slots: &[Option<worth_value::Value>]) -> Result<Self, Error>
+    where
+        Self: Sized;
     type From: WorthEntity;
     const QUERY: QueryDecl;
 

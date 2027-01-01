@@ -62,6 +62,13 @@ pub enum ProgramEntry {
     Effect(EffectDecl),
 }
 
+/// Dispatch only a program's declared, versioned producer refusals to the
+/// reader. The host checks disclosure before the reader can decode evidence.
+// v2-guard: law-trait
+pub trait RefusalReader {
+    fn read<W: crate::decl::WorthProducer>(&self) -> Option<String>;
+}
+
 /// Implemented by every declaration derive and fn-attached host attribute.
 // v2-guard: law-trait
 pub trait WorthDeclaration: 'static {
@@ -70,6 +77,11 @@ pub trait WorthDeclaration: 'static {
     /// [`ManualBound`] or [`HostBound`].
     type Binding: 'static;
     const ENTRY: ProgramEntry;
+    #[doc(hidden)]
+    fn read_refusal<R: RefusalReader>(_reader: &R) -> Option<String> {
+        None
+    }
+
     #[doc(hidden)]
     fn register_reduction<V: ReductionRegistry>(_registry: &mut V) {}
     #[doc(hidden)]

@@ -52,6 +52,7 @@ impl Eq for InitialValue {}
 /// One declared field: its name and its type's shape.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FieldDecl {
+    wire: Option<&'static str>,
     name: &'static str,
     shape: FieldShape,
     content: crate::field::__DerivedLayout,
@@ -76,6 +77,7 @@ impl FieldDecl {
     pub const fn of<T: crate::field::StoredField>(name: &'static str) -> Self {
         Self {
             name,
+            wire: None,
             shape: T::SHAPE,
             content: T::CONTENT,
             structural: <T::Storage as crate::field::__DerivedKind>::STRUCTURAL,
@@ -92,6 +94,18 @@ impl FieldDecl {
             written_by: &[],
             initial: None,
             structs: StructVisitor::of::<T>(),
+        }
+    }
+
+    /// External spelling only. Persisted schemas keep the declared field name.
+    pub const fn wire(mut self, name: &'static str) -> Self {
+        self.wire = Some(name);
+        self
+    }
+    pub const fn wire_name(&self) -> &'static str {
+        match self.wire {
+            Some(name) => name,
+            None => self.name,
         }
     }
 

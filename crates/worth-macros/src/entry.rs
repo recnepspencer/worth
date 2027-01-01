@@ -60,12 +60,17 @@ pub(crate) fn declared_assoc(
     let k = syn::Ident::new(kind, proc_macro2::Span::call_site());
     let t = syn::Ident::new(trait_name, proc_macro2::Span::call_site());
     let a = syn::Ident::new(assoc, proc_macro2::Span::call_site());
-    declared(
+    declared_with(
         input,
         quote!(#k),
         quote!(::worth_query_decl::__macro::ProgramEntry::#k(
             <Self as ::worth_query_decl::lowering::#t>::#a
         )),
+        if trait_name == "WorthProducer" {
+            producer_refusal()
+        } else {
+            proc_macro2::TokenStream::new()
+        },
         expand,
     )
 }
@@ -86,4 +91,12 @@ pub(crate) fn declared_of(
         )),
         expand,
     )
+}
+
+pub(crate) fn producer_refusal() -> proc_macro2::TokenStream {
+    quote! {
+        fn read_refusal<R: ::worth_query_decl::__macro::RefusalReader>(reader:&R)->::core::option::Option<::std::string::String>{
+            reader.read::<Self>()
+        }
+    }
 }

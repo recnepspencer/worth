@@ -88,7 +88,7 @@ pub use worth_macros::{
     gate, invariant, rule, worth_part, worth_program, ProducerRefusal, WorthAbilities, WorthAction,
     WorthApprovalCase, WorthBinaryValue, WorthBoundInvariant, WorthBoundRule, WorthBranch,
     WorthComponents, WorthEffect, WorthEntity, WorthFold, WorthGroup, WorthIndex, WorthKey,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthObservedChannel,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthObservedChannel, WorthOutput,
     WorthPairProducer, WorthPathProducer, WorthPolicy, WorthProducer, WorthProjection, WorthQuery,
     WorthQuestion, WorthReach, WorthReads, WorthRecipe, WorthRecord, WorthReduction,
     WorthReferenceGate, WorthRelation, WorthScalar, WorthSettledRow, WorthShared,

@@ -278,6 +278,16 @@ pub(crate) fn emit_row(
         if let Some(source) = field.standing_for {
             merging.extend(quote!(.standing_for(#source)));
         }
+        if let Some(entry) = field.attrs.take("wire")? {
+            let wire = entry.str()?;
+            if wire.is_empty() {
+                return Err(syn::Error::new(
+                    entry.span(),
+                    "a wire field needs a nonempty name",
+                ));
+            }
+            merging.extend(quote!(.wire(#wire)));
+        }
         if field.attrs.flag("cross_partition")? {
             merging.extend(quote!(.cross_partition()));
         }
