@@ -275,3 +275,40 @@ fn signed_pages_return_each_of_250_accounts_once() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn a_window_validator_survives_hidden_writes_but_cannot_cross_audiences_or_windows() -> Test {
+    let w = open()?;
+    let staff = w.home.session(w.teller)?;
+    create(&staff, MAIN_SCOPE, 60)?;
+    let send = |method, path, credential: &str, headers: &str, body: &str| -> Test<String> {
+        let mut r = w.server.reactor()?;
+        let id = r.connect(None)?;
+        let bytes = String::from_utf8(request(method, path, headers, body))?
+            .replace("Bearer verified", &format!("Bearer {credential}"));
+        Ok(String::from_utf8(step(&mut r, id, bytes.as_bytes())?)?)
+    };
+    let window = "/board?limit=1";
+    let before = send("GET", window, "verified", "", "")?;
+    let tag = before
+        .lines()
+        .find_map(|s| s.strip_prefix("ETag: "))
+        .ok_or("window validator")?;
+    assert!(before.contains(r#""next_cursor":""#));
+    create(&staff, HIDDEN, 444)?;
+    assert_eq!(before, send("GET", window, "verified", "", "")?);
+    let header = format!("If-Match: {tag}\r\n");
+    assert!(send("GET", "/board", "verified", &header, "")?.starts_with("HTTP/1.1 412 "));
+    for credential in ["staff", "auditing"] {
+        assert!(
+            send("POST", "/deposit", credential, &header, r#"{"amount":1}"#)?
+                .starts_with("HTTP/1.1 412 ")
+        );
+    }
+    let credited = send("POST", "/deposit", "verified", &header, r#"{"amount":1}"#)?;
+    assert!(
+        credited.ends_with(r#"{"outcome":"Executed","result":51}"#),
+        "{credited}"
+    );
+    Ok(())
+}

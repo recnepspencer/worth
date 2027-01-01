@@ -27,6 +27,7 @@ pub enum ParamOp {
 /// and the field have the same type by construction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ParamDecl {
+    wire: Option<&'static str>,
     name: &'static str,
     field: FieldId,
     op: ParamOp,
@@ -40,6 +41,7 @@ impl ParamDecl {
     ) -> Self {
         Self {
             name,
+            wire: None,
             field: field.id(),
             op: ParamOp::Compare(op),
         }
@@ -52,6 +54,7 @@ impl ParamDecl {
     ) -> Self {
         Self {
             name,
+            wire: None,
             field: field.id(),
             op: ParamOp::Member,
         }
@@ -68,6 +71,7 @@ impl ParamDecl {
         );
         Self {
             name,
+            wire: None,
             field: field.id(),
             op: ParamOp::Overlaps { partition },
         }
@@ -81,6 +85,18 @@ impl ParamDecl {
 
     pub const fn name(&self) -> &'static str {
         self.name
+    }
+
+    /// External spelling of a query parameter, independent of its comparison field.
+    pub const fn wire(mut self, name: &'static str) -> Self {
+        self.wire = Some(name);
+        self
+    }
+    pub const fn wire_name(&self) -> &'static str {
+        match self.wire {
+            Some(name) => name,
+            None => self.name,
+        }
     }
 
     /// The compared field; assembly refuses one of another entity.

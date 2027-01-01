@@ -62,7 +62,8 @@ pub fn create(d: &mut Draft<'_, Warehouse, Create>) -> Result<EntityRef<Item>, E
 #[derive(WorthQuery)]
 #[worth(name="stock.items",from=Item,ability=Read,order_by(revision))]
 pub struct Items {
-    revision: u32,
+    #[worth(on=revision,wire="revision")]
+    version: u32,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::ProducerRefusal)]
@@ -179,7 +180,7 @@ fn declared_refusal_says_why_and_never_publishes_the_refused_edit() -> Test {
     assert_eq!(problem.get("say"), Some(&json!("stock exceeds capacity")));
     let session = home.session(author)?;
     assert_eq!(session.pin()?.view(item)?.quantity, 0);
-    session.pin()?.query(Items { revision: 3 })?;
+    session.pin()?.query(Items { version: 3 })?;
     let door = WorthHttpServer::new(home, Dispatch::router()?, Auth, HttpLimits::default())?;
     let mut r = door.reactor()?;
     for (revision, expected) in [(3, true), (4, false)] {
@@ -265,30 +266,47 @@ fn external_supplier_get_post_and_sse_are_byte_identical_across_hidden_inventory
         .pin()?
         .view(hidden)
         .is_err());
+    let server = |w: &bank::World| {
+        WorthHttpServer::new(
+            w.home.clone(),
+            bank::Supplier::router()?,
+            Auth,
+            HttpLimits::default(),
+        )
+    };
+    let left = server(&left)?;
+    let right = server(&right)?;
     let sse = "Accept: text/event-stream\r\n";
     let json = "Content-Type: application/json\r\n";
+    let hidden_path = format!(
+        "/supply/inventory/{}",
+        BASE.encode(hidden.id().to_le_bytes())
+    );
+    let send = |server: &WorthHttpServer<bank::Bank>, request: &[u8]| -> Test<Vec<u8>> {
+        let mut r = server.reactor()?;
+        let id = r.connect(None)?;
+        bank::step(&mut r, id, request)
+    };
+    let absent = send(&left, &bank::request("GET", "/absent", "", ""))?;
     for (method, path, headers, input, status) in [
-        ("GET", "/board", "", "", 200),
-        ("GET", "/board", sse, "", 200),
-        ("POST", "/deposit", json, r#"{"amount":1}"#, 200),
-        ("GET", "/unavailable", "", "", 404),
-        ("GET", "/unavailable", sse, "", 404),
-        ("POST", "/refuse", json, r#"{"amount":1}"#, 404),
+        ("GET", "/supply/inventory", "", "", 200),
+        ("GET", "/supply/inventory", sse, "", 200),
+        ("POST", "/supply/receive", json, r#"{"amount":1}"#, 200),
+        ("GET", "/supply/audit", "", "", 404),
+        ("GET", "/supply/audit", sse, "", 404),
+        ("POST", hidden_path.as_str(), json, r#"{"balance":1}"#, 404),
     ] {
-        let send = |w: &bank::World| -> Test<Vec<u8>> {
-            let mut r = w.server.reactor()?;
-            let id = r.connect(None)?;
-            bank::step(&mut r, id, &bank::request(method, path, headers, input))
-        };
-        let bytes = send(&left)?;
-        assert_eq!(bytes, send(&right)?, "{method} {path}");
-        let response = String::from_utf8(bytes)?;
+        let request = bank::request(method, path, headers, input);
+        let bytes = send(&left, &request)?;
+        assert_eq!(bytes, send(&right, &request)?, "{method} {path}");
+        let response = std::str::from_utf8(&bytes)?;
         assert!(
             response.starts_with(&format!("HTTP/1.1 {status} ")),
             "{response}"
         );
         if status == 404 {
             assert!(response.contains("NOT_AVAILABLE"));
+            assert_eq!(bytes, absent);
         } else if headers == sse {
             assert!(response.contains("Reset"), "{response}");
         } else if method == "GET" {

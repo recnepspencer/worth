@@ -2818,8 +2818,9 @@ source access and `JSON.rawJSON`, such as Node 24.
 
 ### Subscribe to pages and grouped totals
 
-GET with `Accept: text/event-stream` streams the same read. For a live
-group, choose the key and the amount field before generating clients.
+GET with `Accept: text/event-stream` streams the same read. Use the
+generated live route's `ssePath` and pass each event's `data` to `decode`.
+For a live group, choose the key and the amount field before generating clients.
 
 ```rust
 routes.grouped::<Board, _>("/by-owner", Pace::immediate(), |live| {

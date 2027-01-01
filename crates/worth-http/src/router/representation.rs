@@ -49,12 +49,13 @@ impl Representation {
     }
 }
 
-pub(super) fn guard<P: WorthProgram, Q: WorthQuery>(
-    session: &Session<P>,
+pub(super) fn guard<'a, P: WorthProgram, Q: WorthQuery>(
+    session: &'a Session<P>,
     read: Representation,
     expected: String,
     subject: Option<EntityId>,
-) -> Result<QueryCondition<'_>, Error> {
+    mismatch: &'a mut bool,
+) -> Result<QueryCondition<'a>, Error> {
     let params = codec::params::<Q>(&read.params).map_err(|_| Error::Precondition)?;
     let after = read
         .after
@@ -68,14 +69,17 @@ pub(super) fn guard<P: WorthProgram, Q: WorthQuery>(
         read.limit,
         move |page| {
             if subject.is_some_and(|id| !page.rows().iter().any(|row| row.entity() == id)) {
+                *mismatch = true;
                 return Ok(false);
             }
             let rows = codec::page::<Q>(page.rows())
                 .map_err(|_| worth_query_host::Error::release_unavailable())?;
 
-            Ok(read
+            let actual = read
                 .etag(session, &rows, page.next())
-                .is_ok_and(|actual| actual == expected))
+                .map_err(|_| worth_query_host::Error::release_unavailable())?;
+            *mismatch = actual != expected;
+            Ok(!*mismatch)
         },
     ))
 }

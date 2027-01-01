@@ -400,16 +400,21 @@ pub fn host_admit(attr: TokenStream, item: TokenStream) -> TokenStream {
 }
 
 /// Describe a serialized HTTP action result by its concrete field types.
-#[proc_macro_derive(WorthOutput)]
+#[proc_macro_derive(WorthOutput, attributes(worth))]
 pub fn worth_output(input: TokenStream) -> TokenStream {
     plain(input, |input| {
         let fields = fields::named_fields(&input, "action result")?;
         let ident = &input.ident;
-        let declarations = fields.iter().map(|field| {
-            let ty = &field.ty;
-            let name = fields::persisted(&field.ident);
-            quote::quote!(::worth_query_decl::lowering::FieldDecl::of::<#ty>(#name))
-        });
+        let declarations = fields
+            .into_iter()
+            .map(|mut field| {
+                let ty = &field.ty;
+                let name = fields::persisted(&field.ident);
+                let wire = fields::wire(&mut field.attrs)?;
+                field.attrs.finish("wire")?;
+                Ok(quote::quote!(::worth_query_decl::lowering::FieldDecl::of::<#ty>(#name)#wire))
+            })
+            .collect::<syn::Result<Vec<_>>>()?;
         Ok(quote::quote! {
             impl ::worth_http::WireOutput for #ident {
                 const FIELDS:&'static [::worth_query_decl::lowering::FieldDecl]=&[#(#declarations),*];

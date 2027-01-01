@@ -1,4 +1,4 @@
-import {bind, parseWire, wire, problem, record, type Failure} from './runtime';
+import {bind, parseWire, readPath, wire, problem, record, type Failure} from './runtime';
 
 export type LiveFrame<T, D> =
   | {Reset: {page: T[]; cursor: string}}
@@ -52,6 +52,9 @@ export class LiveRoute<T, D> {
 
   constructor(readonly path: string, private item: Guard<T>, private delta: Guard<D>,
               private grouped = false, private params: object | null = null, private wide: string[] = []) {}
+
+  // Open this URL with Accept: text/event-stream. Pass each event.data to decode.
+  get ssePath(): string { return readPath(this.path, this.params ?? {}); }
 
   subscribe(cursor?: string): string {
     const path = this.path, params = this.params;

@@ -58,56 +58,56 @@ pub enum Error {
 
 impl From<host::Error> for Error {
     fn from(e: host::Error) -> Self {
-        Error::Host(e)
+        Self::Host(e)
     }
 }
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::Host(error) => write!(f, "host refused: {error}"),
-            Error::Invalid => f.write_str("invalid HTTP request"),
+            Self::Host(error) => write!(f, "host refused: {error}"),
+            Self::Invalid => f.write_str("invalid HTTP request"),
             #[cfg(feature = "http")]
-            Error::InvalidPage => f.write_str("invalid page request"),
-            Error::Unauthorized => f.write_str("request is not authenticated"),
-            Error::Missing => f.write_str("resource not found"),
-            Error::TooLarge => f.write_str("request body exceeds limit"),
-            Error::Headers => f.write_str("request headers exceed limit"),
-            Error::Contract(detail) => f.write_str(detail),
-            Error::ReviewRequired => f.write_str("review requires If-Match"),
-            Error::Precondition => f.write_str("request precondition failed"),
-            Error::InFlight => f.write_str("keyed request is already in flight"),
-            Error::Conflict => f.write_str("keyed request conflicts with a prior request"),
-            Error::Offset => f.write_str("upload offset mismatch"),
-            Error::Indeterminate => f.write_str("request outcome is indeterminate"),
-            Error::Busy => f.write_str("server is busy; retry later"),
-            Error::Draining => f.write_str("server is draining"),
-            Error::Deadline => f.write_str("request deadline exceeded"),
-            Error::Transport => f.write_str("transport failure"),
-            Error::Encoding => f.write_str("response encoding failure"),
-            Error::Configuration => f.write_str("invalid HTTP server configuration"),
+            Self::InvalidPage => f.write_str("invalid page request"),
+            Self::Unauthorized => f.write_str("request is not authenticated"),
+            Self::Missing => f.write_str("resource not found"),
+            Self::TooLarge => f.write_str("request body exceeds limit"),
+            Self::Headers => f.write_str("request headers exceed limit"),
+            Self::Contract(detail) => f.write_str(detail),
+            Self::ReviewRequired => f.write_str("review requires If-Match"),
+            Self::Precondition => f.write_str("request precondition failed"),
+            Self::InFlight => f.write_str("keyed request is already in flight"),
+            Self::Conflict => f.write_str("keyed request conflicts with a prior request"),
+            Self::Offset => f.write_str("upload offset mismatch"),
+            Self::Indeterminate => f.write_str("request outcome is indeterminate"),
+            Self::Busy => f.write_str("server is busy; retry later"),
+            Self::Draining => f.write_str("server is draining"),
+            Self::Deadline => f.write_str("request deadline exceeded"),
+            Self::Transport => f.write_str("transport failure"),
+            Self::Encoding => f.write_str("response encoding failure"),
+            Self::Configuration => f.write_str("invalid HTTP server configuration"),
             #[cfg(feature = "http")]
-            Error::StepUp(_) => f.write_str("fresh step-up authentication required"),
+            Self::StepUp(_) => f.write_str("fresh step-up authentication required"),
             #[cfg(feature = "http")]
-            Error::UnsupportedCodec {
+            Self::UnsupportedCodec {
                 method,
                 path,
                 reason,
             } => write!(f, "{method} {path}: unsupported codec ({reason})"),
             #[cfg(feature = "http")]
-            Error::UnsupportedShape {
+            Self::UnsupportedShape {
                 method,
                 path,
                 reason,
             } => write!(f, "{method} {path}: unsupported shape ({reason})"),
             #[cfg(feature = "http")]
-            Error::LossyNumber {
+            Self::LossyNumber {
                 method,
                 path,
                 reason,
             } => write!(f, "{method} {path}: lossy number ({reason})"),
             #[cfg(feature = "http")]
-            Error::NameCollision {
+            Self::NameCollision {
                 method,
                 path,
                 reason,
@@ -118,7 +118,7 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        if let Error::Host(error) = self {
+        if let Self::Host(error) = self {
             return Some(error);
         }
         None

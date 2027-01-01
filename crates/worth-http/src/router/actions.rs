@@ -224,7 +224,10 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         if let Some(proof) = proof {
             run = run.with_proof(proof);
         }
-        if let Some(expected) = action.expected {
+        // Only a comparison of this audience's disclosed page can produce
+        // 412. An action's own failed expectation may depend on a hidden row.
+        let mut mismatch = false;
+        let run = if let Some(expected) = action.expected {
             let read = Representation::parse(&expected)?;
             let (_, query) = self.query_at(&read.path).map_err(|_| Error::Precondition)?;
             let Ok(codec::Projection::Page(page)) = &query.projection else {
@@ -236,18 +239,20 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                 return Err(Error::Precondition);
             }
             let required = (shape.reviewed && subject != session.principal()).then_some(subject);
-            run = run.require_query(query.condition.as_ref().ok_or(Error::Precondition)?(
-                session, read, expected, required,
-            )?);
-        }
+            run.require_query(query.condition.ok_or(Error::Precondition)?(
+                session,
+                read,
+                expected,
+                required,
+                &mut mismatch,
+            )?)
+        } else {
+            run
+        };
         let mut encoded = None;
         let acted = session
             .act_checked::<A, Error>(run, |output| {
-                let value = serde_json::to_value(output).map_err(|_| Error::Encoding)?;
-                if !shape.accepts(&value) {
-                    return Err(Error::Encoding);
-                }
-                encoded = Some(value);
+                encoded = Some(shape.encode(output)?);
                 Ok(())
             })
             .map_err(|err| {
@@ -260,7 +265,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                             [GrantTarget::Entity(subject)],
                         )));
                     }
-                    if h.spec().http_status == 412 || h.code().ends_with("EXPECTATION_FAILED") {
+                    if mismatch {
                         return Error::Precondition;
                     }
                 }
@@ -274,6 +279,11 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
 
     pub(crate) fn write(&self, session: &Session<P>, mut action: Action) -> Result<Value, Error> {
         let (path, route, verb) = self.action_at(&action.path)?;
+        if matches!(verb, Some("plan" | "approve"))
+            && (action.expected.is_some() || action.key.is_some())
+        {
+            return Err(Error::Invalid);
+        }
         let payload = if matches!(verb, Some("execute" | "approve")) {
             if action.input.as_object().is_none_or(|o| o.len() != 2) {
                 return Err(Error::Invalid);

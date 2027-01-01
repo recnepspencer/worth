@@ -1,9 +1,8 @@
-//! A closed plan over the router's mounted wire codecs.
+//! Generate clients from the router's declared wire shapes.
 mod directory;
 mod modules;
 mod openapi;
 mod pin;
-
 mod typescript;
 
 use crate::codec::{ActionShape, PageShape, Projection, Scalar, Unsupported};
@@ -138,7 +137,10 @@ fn validate<'a>(
     };
     match mount {
         Mounted::Group(_) | Mounted::Blob(_) => {}
-        Mounted::Get(projection) => unique(&projection.fields)?,
+        Mounted::Get(projection) => {
+            unique(&projection.params)?;
+            unique(&projection.fields)?;
+        }
         Mounted::Post(shape) => {
             unique(&shape.input)?;
             unique(&shape.output)?;
@@ -250,7 +252,18 @@ impl<'a> ClientContract<'a> {
                 }),
                 Mounted::Post(shape) => actions.push(Post {
                     path,
-                    slug: names.claim("post", path, &["", "_input", "_output", "_path"], method)?,
+                    slug: names.claim(
+                        "post",
+                        path,
+                        if shape.quorum {
+                            &[
+                                "", "_input", "_output", "_path", "_plan", "_approve", "_execute",
+                            ]
+                        } else {
+                            &["", "_input", "_output", "_path"]
+                        },
+                        method,
+                    )?,
                     shape,
                 }),
             }

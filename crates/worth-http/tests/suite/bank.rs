@@ -65,7 +65,8 @@ impl BankContext {
 
 #[derive(Serialize, worth_query_decl::WorthOutput)]
 pub struct FlagReceipt {
-    pub applied: bool,
+    #[worth(wire = "applied")]
+    pub changed: bool,
     pub revision: u32,
 }
 
@@ -144,7 +145,7 @@ pub fn set_flag(
     let account = ctx.account()?;
     d.set(account, Account::CLASS, Some(enabled))?;
     Ok(FlagReceipt {
-        applied: enabled,
+        changed: enabled,
         revision,
     })
 }
@@ -293,6 +294,10 @@ pub fn seed_hidden_customers(
 #[worth(name="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
 pub struct Board;
 
+#[derive(WorthQuery)]
+#[worth(name="bank.audit",from=Account,ability=ReadSensitive,order_by(region),select(balance,tax))]
+pub struct Audit;
+
 #[derive(Default, WorthQuery)]
 #[worth(name="bank.owners",from=Account,public,order_by(region),select(owner),limit=20)]
 pub struct Owners;
@@ -376,11 +381,18 @@ worth_program! {
         BulkAccounts,
         SeedHiddenCustomers,
         Board,
+        Audit,
         Owners,
         Flags,
         BackedBy,
     ],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through::<BackedBy>())
+    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through::<BackedBy>()),
+    expose Supplier at "/supply" {
+        read Board => "inventory",
+        read Audit => "audit",
+        act Deposit => "receive",
+        act SetBalance => "inventory/{account}",
+    }
 }
 
 pub struct Auth;

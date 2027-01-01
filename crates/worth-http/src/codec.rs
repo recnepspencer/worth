@@ -25,7 +25,7 @@ pub(crate) fn params<Q: WorthQuery>(input: &Json) -> Result<Vec<Option<Value>>, 
             let field = Q::From::FIELDS
                 .get(param.field().index())
                 .ok_or(Error::Configuration)?;
-            let raw = object.get(param.name()).ok_or(Error::Invalid)?;
+            let raw = object.get(param.wire_name()).ok_or(Error::Invalid)?;
             if raw.is_null() && field.shape().is_optional() {
                 Ok(None)
             } else {
@@ -160,11 +160,14 @@ pub(crate) fn projection<Q: WorthQuery>() -> Result<Projection, Unsupported> {
         .param_decls()
         .iter()
         .map(|param| {
+            if !matches!(param.op(), worth_query_decl::lowering::ParamOp::Compare(_)) {
+                return Err(Unsupported::Shape(param.name()));
+            }
             let field = Q::From::FIELDS
                 .get(param.field().index())
                 .ok_or(Unsupported::Shape(param.name()))?;
             Ok((
-                param.name(),
+                param.wire_name(),
                 Scalar::of_field(field).ok_or(Unsupported::Shape(param.name()))?,
             ))
         })

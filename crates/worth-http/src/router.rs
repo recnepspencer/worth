@@ -42,6 +42,7 @@ type Condition<P> = for<'a> fn(
     Representation,
     String,
     Option<worth_query_decl::EntityId>,
+    &'a mut bool,
 ) -> Result<QueryCondition<'a>, Error>;
 type Issue = dyn Fn(
         worth_query_decl::EntityId,

@@ -183,6 +183,7 @@ fn param(
                 )),
             },
         };
+    let wire = crate::fields::wire(&mut field.attrs)?;
     field.attrs.finish(FIELD_KEYS)?;
     let (ty, ident, name) = (&field.ty, &field.ident, persisted(&field.ident));
     let (ty, value) = if membership {
@@ -215,7 +216,7 @@ fn param(
             ::worth_query_decl::lowering::ParamDecl::new::<#from, #ty, _>(#name, #target, ::worth_query_decl::lowering::Comparison::#op)
         }
     };
-    Ok((param, value))
+    Ok((quote!(#param #wire), value))
 }
 
 /// The sort keys of `order_by(field, other = desc)`.

@@ -150,8 +150,7 @@ export function problem(v: unknown, status: number): v is Problem {
     (v.gate_subject === undefined || typeof v.gate_subject === 'string');
 }
 
-export async function get<T>(request: RequestAdapter, path: string,
-    row: (value: unknown) => value is T, cursor?: string, limit?: number, params: object = {}, wide: string[] = []): Promise<ClientResult<T[]>> {
+export function readPath(path: string, params: object, cursor?: string, limit?: number): string {
   const args: string[] = [];
   const bound = bind(path, params);
   path = bound.path;
@@ -163,6 +162,12 @@ export async function get<T>(request: RequestAdapter, path: string,
   if (cursor !== undefined) args.push('cursor=' + encodeURIComponent(cursor));
   if (limit !== undefined) args.push('limit=' + limit);
   if (args.length) path += '?' + args.join('&');
+  return path;
+}
+
+export async function get<T>(request: RequestAdapter, path: string,
+    row: (value: unknown) => value is T, cursor?: string, limit?: number, params: object = {}, wide: string[] = []): Promise<ClientResult<T[]>> {
+  path = readPath(path, params, cursor, limit);
   const {status, body, etag} = await request('GET', path);
   let value: unknown;
   try { value = parseWire(body, status === 200 ? wide : []); }

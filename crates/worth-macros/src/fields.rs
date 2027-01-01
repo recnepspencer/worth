@@ -278,16 +278,7 @@ pub(crate) fn emit_row(
         if let Some(source) = field.standing_for {
             merging.extend(quote!(.standing_for(#source)));
         }
-        if let Some(entry) = field.attrs.take("wire")? {
-            let wire = entry.str()?;
-            if wire.is_empty() {
-                return Err(syn::Error::new(
-                    entry.span(),
-                    "a wire field needs a nonempty name",
-                ));
-            }
-            merging.extend(quote!(.wire(#wire)));
-        }
+        merging.extend(wire(&mut field.attrs)?);
         if field.attrs.flag("cross_partition")? {
             merging.extend(quote!(.cross_partition()));
         }
@@ -402,3 +393,18 @@ pub(crate) fn emit_row(
 }
 
 pub(crate) use authority::option_inner;
+
+/// Wire spelling is independent of a field's stored name and field ID.
+pub(crate) fn wire(attrs: &mut Attrs) -> Result<TokenStream> {
+    let Some(entry) = attrs.take("wire")? else {
+        return Ok(TokenStream::new());
+    };
+    let wire = entry.str()?;
+    if wire.is_empty() {
+        return Err(Error::new(
+            entry.span(),
+            "a wire field needs a nonempty name",
+        ));
+    }
+    Ok(quote!(.wire(#wire)))
+}

@@ -20,6 +20,7 @@ function writer(identity: string): ActionAdapter {
 }
 
 async function run() {
+  if (live_flags.ssePath !== '/flags') throw Error('SSE path');
   const request = adapter('verified');
   const page = await get_owners(request);
   if (!page.ok || page.next_cursor !== null || page.value.length !== 1 || !/^".+"$/.test(page.etag)) throw Error('page');

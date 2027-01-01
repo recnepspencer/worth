@@ -57,19 +57,32 @@ impl ActionShape {
         })
     }
 
-    pub(crate) fn accepts(&self, value: &Json) -> bool {
+    /// Validate the serialized result before the write can publish. Move each
+    /// value once so a wire rename cannot overwrite another Rust field.
+    pub(crate) fn encode<O: WireOutput>(&self, output: &O) -> Result<Json, Error> {
+        let value = serde_json::to_value(output).map_err(|_| Error::Encoding)?;
         if let Some(scalar) = self.scalar {
-            return valid(scalar, value);
+            return valid(scalar, &value)
+                .then_some(value)
+                .ok_or(Error::Encoding);
         }
         if self.output.is_empty() {
-            return value.is_null();
+            return value.is_null().then_some(value).ok_or(Error::Encoding);
         }
-        value.as_object().is_some_and(|object| {
-            object.len() == self.output.len()
-                && self.output.iter().all(|(key, scalar)| {
-                    object.get(*key).is_some_and(|field| valid(*scalar, field))
-                })
-        })
+        let Json::Object(mut fields) = value else {
+            return Err(Error::Encoding);
+        };
+        if fields.len() != self.output.len() {
+            return Err(Error::Encoding);
+        }
+        let mut result = serde_json::Map::new();
+        for (decl, &(key, kind)) in O::FIELDS.iter().zip(&self.output) {
+            let field = fields.remove(decl.name()).ok_or(Error::Encoding)?;
+            if !valid(kind, &field) || result.insert(key.to_owned(), field).is_some() {
+                return Err(Error::Encoding);
+            }
+        }
+        Ok(Json::Object(result))
     }
 }
 fn valid(scalar: Scalar, field: &Json) -> bool {

@@ -29,7 +29,12 @@ impl Exposure {
         }
         let prefix: LitStr = input.parse()?;
         let base = prefix.value();
-        if !base.starts_with('/') || base.contains(['{', '}', '?', '#', '*']) || base.contains("//")
+        if !base.starts_with('/')
+            || base.contains(['{', '}', '?', '#', '*'])
+            || base.contains("//")
+            || base.contains('\\')
+            || base.split('/').any(|s| matches!(s, "." | ".."))
+            || !base.bytes().all(|b| b.is_ascii_graphic())
         {
             return Err(Error::new(
                 prefix.span(),
@@ -121,7 +126,12 @@ impl Exposure {
     ) -> Result<TokenStream> {
         let name = &self.name;
         let surface = (name != program).then(|| quote!(#vis struct #name;));
-        let pin=self.pin.as_ref().map(|file| quote!(routes.client_contract()?.check_pin(include_str!(concat!(env!("CARGO_MANIFEST_DIR"),"/",#file)))?;));
+        let validate = match &self.pin {
+            Some(file) => quote! {
+                routes.client_contract()?.check_pin(include_str!(concat!(env!("CARGO_MANIFEST_DIR"),"/",#file)))?;
+            },
+            None => quote!(routes.client_contract()?;),
+        };
         let mut mounts = TokenStream::new();
         for Route {
             read,
@@ -130,9 +140,17 @@ impl Exposure {
             params,
         } in &self.routes
         {
-            if !parts && !declared.iter().any(|item|matches!(item,Type::Path(t) if t.path.segments.last().is_some_and(|s|s.ident==*ty))){
-                let role=if *read{"read"}else{"action"};
-                return Err(Error::new(ty.span(),format!("undeclared {role} `{ty}`; add it to declare: [...] before exposing it")));
+            let listed = declared.iter().any(|item| {
+                matches!(item, Type::Path(t) if t.path.segments.last().is_some_and(|s| s.ident == *ty))
+            });
+            if !parts && !listed {
+                let role = if *read { "read" } else { "action" };
+                return Err(Error::new(
+                    ty.span(),
+                    format!(
+                        "undeclared {role} `{ty}`; add it to declare: [...] before exposing it"
+                    ),
+                ));
             }
             let action = quote!(<#ty as ::worth_query_decl::lowering::WorthAction>::ACTION);
             for key in params {
@@ -141,11 +159,6 @@ impl Exposure {
                 } else {
                     quote!(#action.field_decls())
                 };
-                let field = if *read {
-                    quote!(f.name())
-                } else {
-                    quote!(f.wire_name())
-                };
                 let message =
                     format!("unbound path parameter `{{{key}}}`: {ty} has no `{key}` input");
                 mounts.extend(quote_spanned! {path.span()=>
@@ -153,15 +166,22 @@ impl Exposure {
                         let mut fields=#fields;
                         let mut found=false;
                         while let [f,rest @ ..]=fields {
-                            if ::worth_http::path_parameter_eq(#field,#key) {found=true;break;}
+                            if ::worth_http::path_parameter_eq(f.wire_name(),#key) {found=true;break;}
                             fields=rest;
                         }
                         ::core::assert!(found,"{}",#message);
                     };
                 });
             }
-            mounts.extend(if *read {quote_spanned!(ty.span()=> routes.query::<#ty>(#path)?;)}
-            else{quote_spanned!(ty.span()=> ::worth_http::ActionRoute::<{#action.is_reviewed()},{#action.approval_rule().is_some()}>::mount::<#program,#ty>(&mut routes,#path)?;)});
+            mounts.extend(if *read {
+                quote_spanned!(ty.span()=> routes.query::<#ty>(#path)?;)
+            } else {
+                quote_spanned! {ty.span()=>
+                    ::worth_http::ActionRoute::<
+                        {#action.is_reviewed()}, {#action.approval_rule().is_some()}
+                    >::mount::<#program,#ty>(&mut routes,#path)?;
+                }
+            });
         }
         Ok(quote! {
             #surface
@@ -169,7 +189,7 @@ impl Exposure {
                 pub fn router()->::core::result::Result<::worth_http::WorthHttpRouter<#program>,::worth_http::Error>{
                     let mut routes=::worth_http::WorthHttpRouter::<#program>::new();
                     #mounts
-                    #pin
+                    #validate
                     ::core::result::Result::Ok(routes)
                 }
                 pub fn wire_contract()->::core::result::Result<::std::string::String,::worth_http::Error>{
