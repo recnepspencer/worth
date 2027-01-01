@@ -12,7 +12,6 @@ use worth_relational::{
     Birth, EntityName, Error, LineageOp, MergePosture, NameInput, NameSelection, NameSpec,
     NamingBatch, OfEntity, OfRelation, RelationEdge, ResolvedName, SplitPosture, MAIN,
 };
-use worth_value::PersistentNameId;
 
 use super::part_graph::{
     blank, named_part, part, root_of, Parts, ADMIN, HIDDEN, LINK, PARTS, SEEN,
@@ -76,7 +75,7 @@ fn a_sixty_four_deep_split_chain_mints_thirty_two_byte_names_and_resolves_every_
         let minted = tx.name(&batch)?;
         Ok((minted[0][0], minted[64][0]))
     });
-    assert_eq!(root.id().to_bytes().len(), PersistentNameId::WIRE_BYTES);
+    assert_eq!(root.id().to_bytes().len(), 32);
     let leaves = (0..64).map(|d| holders[2 + 2 * d]).chain([holders[127]]);
     match resolve(&parts, READER, root, NameSelection::AllDescendants) {
         ResolvedName::Plural(found) => assert_eq!(sorted(found), sorted(leaves.collect())),

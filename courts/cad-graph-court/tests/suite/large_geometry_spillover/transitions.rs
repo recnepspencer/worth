@@ -3,16 +3,14 @@
 //! solid is reclaimed whole once nothing reads it.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Home, NameSelection, PinnedSnapshot, ResolvedName, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Home, PinnedSnapshot, Session, SnapshotRead, MAIN};
 use worth_query_open::{DirectoryMode, RamDisk, RamMedia};
 use worth_query_ops::{ReclaimLimits, ReclaimReport};
 
 use super::program::{
     directory, feature_name, open, principal, run_action, scratch, sweep_solid, text,
-    wrap_cut_solid, DeleteCut, InsertNamedCut, InsertSweep, InsertWrapCut, Parts, ReviseCut,
-    ReviseSweep, SweepFeature, SweepSolver, WrapCutFeature, WrapCutSolver, ENGINEER,
+    wrap_cut_solid, CutShells, DeleteCut, InsertNamedCut, InsertSweep, InsertWrapCut, Parts,
+    ReviseCut, ReviseSweep, SweepFeature, SweepSolver, WrapCutFeature, WrapCutSolver, ENGINEER,
     FACES_PER_SLOT, SWEEP, WRAP_CUT,
 };
 
@@ -58,7 +56,7 @@ fn derived_solids_read_back_bit_identical_across_reopen_fork_merge_and_history()
         },
     )
     .unwrap();
-    let (cut, name) = run_action(
+    let cut = run_action(
         &session,
         InsertNamedCut {
             name: feature_name("wrap_cut_34"),
@@ -68,6 +66,9 @@ fn derived_solids_read_back_bit_identical_across_reopen_fork_merge_and_history()
     )
     .unwrap();
     let pin = session.pin().unwrap();
+    let shell = pin.query(CutShells).unwrap().rows()[0].id().unwrap();
+    let name = pin.follow(shell).unwrap();
+    assert_eq!(pin.row(shell).unwrap().cut, cut);
     let solid = pin.output::<WrapCutSolver>(cut).unwrap().unwrap();
     assert_eq!(solid.shell_bytes.as_bytes().len(), WRAP_CUT);
     assert_eq!((cut_of(&pin, cut), sweep_of(&pin, part)), ((34, 0), 0));
@@ -82,10 +83,9 @@ fn derived_solids_read_back_bit_identical_across_reopen_fork_merge_and_history()
     let cold = pin.output::<WrapCutSolver>(cut).unwrap().unwrap();
     assert_eq!(cold.face_count, 34 * FACES_PER_SLOT);
     assert_eq!(cold, solid);
-    assert_eq!(
-        pin.resolve_name(name, NameSelection::Exact).unwrap(),
-        ResolvedName::Exact(cut.id())
-    );
+    let restored = pin.query(CutShells).unwrap().rows()[0].id().unwrap();
+    assert_eq!(pin.follow(restored).unwrap(), name);
+    assert_eq!(pin.row(restored).unwrap().cut, cut);
     drop(pin);
 
     // A sibling part lands on a fork while main revises the sweep.

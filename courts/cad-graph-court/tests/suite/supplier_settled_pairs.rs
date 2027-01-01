@@ -6,8 +6,10 @@
 //!    disclosure, restricted cost pricing, and warm vs post-checkpoint parity.
 
 mod cutoff_vectors;
+mod faces;
 mod four_suppliers;
 mod lifecycle;
+mod split_lineage;
 
 use std::sync::{Arc, Mutex};
 
@@ -256,12 +258,12 @@ fn open_cad_pairs(disk: &RamDisk, trace: &PairTrace) -> Home<CadPairProgram> {
         .0
 }
 
-fn grant_user(
-    home: &Home<CadPairProgram>,
+fn grant_user<P: WorthProgram>(
+    home: &Home<P>,
     name: &str,
     abilities: &[Ability],
     scopes: &[ScopeKey],
-) -> (EntityId, Session<CadPairProgram>) {
+) -> (EntityId, Session<P>) {
     let who = home
         .govern(|tx| tx.set_principal(name.as_bytes(), true))
         .unwrap()
