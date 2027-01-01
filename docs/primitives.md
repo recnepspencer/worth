@@ -471,10 +471,9 @@ let page = shown.pin().commit_log(None, 20)?;
 let history = session.history();
 if let HistoryStep::Moved { head, selected: true, .. } = history.undo(seen)? {
     match history.redo(&head)? {
-        HistoryStep::ChoiceRequired(lines) => {
-            // Choose one of the offered redo lines and advance along it.
-            let line = choose(&lines);
-            let step = history.redo_line(&head, line)?;
+        HistoryStep::ChoiceRequired(offers) => {
+            let offer = choose(&offers);
+            let step = history.redo_to(&offer)?;
             show(step);
         }
         step => show(step),
@@ -488,8 +487,10 @@ selecting an existing future line returns `Selected` without publishing.
 but the session did not follow it. Do not repeat that write. `Receipt::head()`
 names the reference at their own cut, even if a later
 writer has already moved it. On `HeadMoved`, refresh the review before
-requesting another move. Only durable observations can travel as `HeadWire`.
-Parsing it confers no rights.
+requesting another move. A `RedoOffer` binds both observed heads. Its kind
+comes from their commits, so a delayed switch cannot turn into a write.
+Only durable observations can travel as `HeadWire` or a paired `RedoWire`.
+Parsing either confers no rights.
 
 ## 9. Wire codecs, ordered keys and page formats
 

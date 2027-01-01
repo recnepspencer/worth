@@ -1,4 +1,4 @@
-use worth_query_host::{BranchHead, Error, HistoryStep, Session};
+use worth_query_host::{BranchHead, Error, HistoryStep, RedoOffer, RedoWire, Session};
 use worth_query_ops::{HeadWire, OpsSessionExt, ReadHeadOpsExt};
 
 #[path = "../ui/draft_group_read.rs"]
@@ -20,9 +20,10 @@ fn review<P: worth_query_decl::WorthProgram>(session: &Session<P>) -> Result<His
         return Ok(step);
     };
     match history.redo(&head)? {
-        HistoryStep::ChoiceRequired(lines) => {
-            let line = *lines.first().unwrap();
-            history.redo_line(&head, line)
+        HistoryStep::ChoiceRequired(offers) => {
+            let offer = offers.first().unwrap();
+            let saved: RedoWire = offer.to_wire()?.to_string().parse()?;
+            history.redo_to(&RedoOffer::from_wire(saved))
         }
         other => Ok(other),
     }

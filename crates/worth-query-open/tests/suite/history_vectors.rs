@@ -124,11 +124,8 @@ impl Tree {
                 // Another line continues from this head too; the step names
                 // the line's own future.
                 Ok(HistoryStep::ChoiceRequired(open)) => {
-                    assert!(open.contains(&line));
-                    history
-                        .history()
-                        .redo_line(&session.branch_head().unwrap(), line)
-                        .map(Some)
+                    let offer = open.iter().find(|o| o.line() == line).unwrap();
+                    history.history().redo_to(offer).map(Some)
                 }
                 step => step.map(Some),
             },
@@ -139,8 +136,8 @@ impl Tree {
                 let observer = if line == MAIN { &self.watcher } else { session };
                 let from = observer.branch_head().unwrap();
                 let offers = history.history().futures(&from).unwrap();
-                if offers.contains(&target) {
-                    history.history().redo_line(&from, target).map(Some)
+                if let Some(offer) = offers.iter().find(|o| o.line() == target) {
+                    history.history().redo_to(offer).map(Some)
                 } else {
                     // The original vector also exercises a checkout at the same
                     // commit without any redo group and an unauthorized checkout.
@@ -209,7 +206,8 @@ impl Tree {
             .history()
             .futures(&self.watcher.branch_head().unwrap())
             .unwrap()
-            .contains(&line);
+            .iter()
+            .any(|o| o.line() == line);
         let head = self.commit(self.watcher.pin().unwrap().commit());
         // A session standing on a line would keep it from retention.
         history.history().checkout(MAIN).unwrap();

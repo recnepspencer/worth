@@ -59,10 +59,15 @@ fn refused_redo_keeps_the_original_standing() {
         limited.pin().unwrap().commit(),
         editor.pin().unwrap().commit()
     );
+    let offer = limited
+        .history()
+        .futures(&limited.branch_head().unwrap())
+        .unwrap()
+        .into_iter()
+        .find(|o| o.line() == MAIN)
+        .unwrap();
     assert!(matches!(
-        limited
-            .history()
-            .redo_line(&limited.branch_head().unwrap(), MAIN),
+        limited.history().redo_to(&offer),
         Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
     assert_eq!(limited.current_branch().unwrap(), original);
     assert_eq!(head_y(&editor, part), 0);
@@ -199,7 +204,7 @@ fn a_landed_redo_survives_a_competing_switch_and_a_later_writer() {
     let HistoryStep::Moved { head: undo, .. } = history.history().undo(&seen).unwrap() else {
         panic!("undo")
     };
-    let line = history.history().futures(&undo).unwrap()[0];
+    let offer = history.history().futures(&undo).unwrap()[0];
     let following = session.clone();
     let writer = home.session(session.principal()).unwrap();
     let changes = session.changes().unwrap();
@@ -216,18 +221,44 @@ fn a_landed_redo_survives_a_competing_switch_and_a_later_writer() {
         line: MAIN,
         head: cut,
         selected,
-    } = history.history().redo_line(&undo, line).unwrap()
+    } = history.history().redo_to(&offer).unwrap()
     else {
         panic!("redo")
     };
     assert_eq!(session.current_branch().unwrap(), elsewhere);
     assert_eq!(head_y(&session, part), 0);
-    let selection = history
+    let peer = home.session(session.principal()).unwrap();
+    let offered = peer.branch_head().unwrap();
+    let origin = session.branch_head().unwrap();
+    let ahead = session
         .history()
-        .redo_line(&session.branch_head().unwrap(), MAIN)
+        .futures(&origin)
+        .unwrap()
+        .into_iter()
+        .find(|o| o.line() == MAIN)
         .unwrap();
+    let selection = session.history().redo_to(&ahead).unwrap();
     assert_eq!(head_y(&session, part), 3);
     let stale = history.history().undo(&seen);
+    session.history().checkout(elsewhere).unwrap();
+    let refused = || {
+        let error = session.history().redo_to(&ahead).unwrap_err();
+        assert_eq!(session.branch_head().unwrap(), origin);
+        error.code() == "REL_HEAD_MOVED" && error.head_moved_branch() == Some(MAIN)
+    };
+    peer.history().undo(&offered).unwrap();
+    let away = refused();
+    let local = peer
+        .history()
+        .futures(&peer.branch_head().unwrap())
+        .unwrap()
+        .into_iter()
+        .find(|o| o.line() == MAIN)
+        .unwrap();
+    let HistoryStep::Moved { head: returned, .. } = peer.history().redo_to(&local).unwrap() else {
+        panic!("expected an in-place redo")
+    };
+    assert_eq!(peer.branch_head().unwrap(), returned);
     let observations = vec![
         if undo.head() == base.head() { 0 } else { 1 },
         undo.movement_generation() - base.movement_generation(),
@@ -237,8 +268,14 @@ fn a_landed_redo_survives_a_competing_switch_and_a_later_writer() {
         u64::from(!selected),
         u64::from(matches!(
             selection,
-            HistoryStep::Selected { line: MAIN, .. }
+            HistoryStep::Selected { line: MAIN, head } if head == offered
         )),
+        u64::from(away),
+        u64::from(
+            returned.head() == offered.head()
+                && returned.movement_generation() == offered.movement_generation() + 2,
+        ),
+        u64::from(refused()),
     ];
     let model = include_str!("../../../../../proofs/lean/HostSoundness/HistoryInterleaving.lean");
     assert_eq!(observations, numbers(definition(model, "moveVector")));

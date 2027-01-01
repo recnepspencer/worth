@@ -180,7 +180,11 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "  if L.effects id = some .pending then\n    ({ L with effects := upd L.effects id (some .inflight)",
      "  if L.effects id = some .pending ∨ L.effects id = some .uncertain then\n"
      "    ({ L with effects := upd L.effects id (some .inflight)"),
-    ("history: report selection as publication", H, "then .selected target else .refused", "then .moved target true else .refused"),
+    ("history: report selection as publication", H, ".selected seen", ".moved seen true"),
+    ("history: select without checking the target", H,
+     "currentHead r line = some seen ∧ redoFuture", "True ∧ redoFuture"),
+    ("history: select by target commit alone", H,
+     "currentHead r line = some seen ∧ redoFuture", "branchHead r.state line = some seen.commit ∧ redoFuture"),
     ("history: overwrite outstanding receipts after a competing write", H,
      "else r.issued i b }", "else (moved b).map (fun c => ⟨c, gen b⟩) <|> r.issued i b }"),
     ("history: drop a published move when the caller cannot follow", H,

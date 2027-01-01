@@ -31,6 +31,11 @@ fn closing_a_gesture_releases_every_future_and_only_adopts_the_selected_head() {
         set_y(&session, bolt, 1);
         set_y(&session, bolt, 2);
         undo(&session);
+        let offers = session
+            .history()
+            .futures(&session.branch_head().unwrap())
+            .unwrap();
+        assert!(offers[0].to_wire().is_err());
         set_y(&session, bolt, 20);
         set_y(&session, bolt, 3);
         set_y(&session, bolt, 4);

@@ -27,6 +27,11 @@ onto a line while one deletes it. Production does not enforce that proviso
   not changes in sharing or overflow. The expected undo checks one branch.
   Quint checks paired redo fences. Switches model successful competing
   selections, with other selection failures supplied at handoff.
+* `selection_returns_offered_head` and `moved_target_refuses_selection`:
+  a switch checks both offered heads on one root, including generations.
+  `RedoOffer::selection` in crates/worth-query-host/src/history/redo.rs
+  enforces this before settlement. Mutants omit the target check or compare
+  only its commit. `history_move_vector` reaches success and undo/redo ABA.
 * `truncation_spares_kept`: retention deletes no line it is told to spare,
   never main, and nothing while the home is within its retention. It speaks
   of one whole pass as one event, which production does not make it (A5).
@@ -115,7 +120,7 @@ Modeled Rust paths: crates/worth-home/src/keeping.rs (`undo_keeping`,
   crates/worth-home/src/retention.rs (`Home::retire_history_line`),
   crates/worth-query-host/src/history/lines.rs (`bookmark`,
   `remove_bookmark`), crates/worth-query-host/src/session/undo.rs
-  (`SessionHistory::undo`, `SessionHistory::redo`, `SessionHistory::redo_line`,
+  (`SessionHistory::undo`, `SessionHistory::redo`, `SessionHistory::redo_to`,
   `SessionHistory::bookmark`, `may_move`, `governs`, `visible_bookmark`),
   crates/worth-relational/src/git/transition.rs
   (head and redo tip after commit, undo, redo).
@@ -2076,11 +2081,27 @@ theorem movement_invalidates_observation (n : Nat) (pre post : List SplitOp) (op
   simp [splitStep, treeStep, stale]
 
 /-- AlreadyAhead follows an existing line without publishing a move. -/
-def selectAhead (r : Split) (line : Nat) : Report :=
-  match currentHead r line with
-  | some target => if redoFuture r.state.parentOf
-      ((branchHead r.state r.selected).getD 0) target.commit then .selected target else .refused
-  | none => .refused
+def selectAhead (r : Split) (source line : Nat) (origin seen : Head) : Report :=
+  if r.selected = source ∧ currentHead r source = some origin ∧
+      currentHead r line = some seen ∧ redoFuture r.state.parentOf origin.commit seen.commit then
+    .selected seen
+  else .refused
+
+theorem selection_returns_offered_head (r : Split) (source line : Nat) (origin seen result : Head) :
+    selectAhead r source line origin seen = .selected result →
+    result = seen ∧ currentHead r source = some origin ∧ currentHead r line = some seen := by
+  unfold selectAhead
+  split
+  · next h =>
+      intro eq
+      cases eq
+      exact ⟨rfl, h.2.1, h.2.2.1⟩
+  · simp
+
+theorem moved_target_refuses_selection (r : Split) (source line : Nat) (origin seen : Head) :
+    currentHead r line ≠ some seen → selectAhead r source line origin seen = .refused := by
+  intro moved
+  simp [selectAhead, moved]
 
 /-- Open a line at the base via a bookmark. Two grouped writes on main,
 undo, then a redo whose notification switches to that line and writes
@@ -2096,13 +2117,21 @@ def moveObservations : Array Nat := Id.run do
   let race := undo ++ [.whole ⟨writer, .redo MAIN 0⟩, .switch 2, racedCommit]
   let last := runSplit fromReceipt 9 race
   let .moved cut selected := handoff last rewound.slot MAIN MAIN true | return #[]
-  let .selected advanced := selectAhead last MAIN | return #[]
+  let some origin := currentHead last 2 | return #[]
+  let some offer := currentHead last MAIN | return #[]
+  let .selected advanced := selectAhead last 2 MAIN origin offer | return #[]
+  let back := race ++ [.expectedUndo MAIN 0 offer]
+  let away := runSplit fromReceipt 9 back
+  let returned := runSplit fromReceipt 9 (back ++ [.whole ⟨writer, .redo MAIN 0⟩])
   let stale := runSplit fromReceipt 9 (race ++ [.switch MAIN, .expectedUndo MAIN 1 seen])
   return #[rewind.commit, rewind.generation, cut.commit, cut.generation,
     if currentHead stale MAIN = some advanced then 1 else 0,
-    if selected then 0 else 1, if advanced.commit = 3 then 1 else 0]
+    if selected then 0 else 1, if advanced.commit = 3 ∧ advanced = offer then 1 else 0,
+    if selectAhead away 2 MAIN origin offer = .refused then 1 else 0,
+    if currentHead returned MAIN = some ⟨offer.commit, offer.generation + 2⟩ then 1 else 0,
+    if selectAhead returned 2 MAIN origin offer = .refused then 1 else 0]
 
-def moveVector : Array Nat := #[0, 3, 2, 4, 1, 1, 1]
+def moveVector : Array Nat := #[0, 3, 2, 4, 1, 1, 1, 1, 1, 1]
 
 theorem history_move_vector : moveObservations = moveVector := by decide +kernel
 

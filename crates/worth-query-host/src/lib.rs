@@ -58,7 +58,7 @@ pub use read::FunctionRead;
 #[doc(hidden)]
 pub use write::Settable;
 
-pub use history::{Bookmark, BookmarkOp, HistoryLine, HistoryStep};
+pub use history::{Bookmark, BookmarkOp, HistoryLine, HistoryStep, RedoKind, RedoOffer, RedoWire};
 pub use home::{ApprovalProposal, ApprovalReadiness, GovernanceTx, Home, Precondition, Role};
 pub use live::watch::{Live, Watch, WatchFrame, WatchRefusal};
 pub use live::{

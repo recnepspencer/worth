@@ -60,7 +60,12 @@ fn attaching_a_raster_is_an_edit_and_session_open_selects_the_current_field() {
     s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(s.pin().unwrap().commit(), held.commit());
     assert_eq!(
-        s.history().futures(&s.branch_head().unwrap()).unwrap(),
+        s.history()
+            .futures(&s.branch_head().unwrap())
+            .unwrap()
+            .iter()
+            .map(|o| o.line())
+            .collect::<Vec<_>>(),
         [held.branch()]
     );
     attach(3);

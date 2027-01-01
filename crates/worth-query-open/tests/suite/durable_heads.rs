@@ -309,12 +309,12 @@ fn losing_entry_hides_the_class_of_a_branch_but_never_tells_a_cancellation() {
 }
 
 #[test]
-fn durable_heads_survive_a_fresh_process() {
+fn durable_heads_and_redo_offers_survive_a_fresh_process() {
     use super::fixture::{config, directory};
-    use worth_query_host::{BranchHead, HistoryStep};
+    use worth_query_host::{BranchHead, HistoryStep, RedoOffer};
     use worth_query_open::FsMedia;
     directory::reopen(
-        "suite::durable_heads::durable_heads_survive_a_fresh_process",
+        "suite::durable_heads::durable_heads_and_redo_offers_survive_a_fresh_process",
         |path| {
             let (home, _) = cad(worth_query_open::HomeBuilder::<Cad>::new(
                 FsMedia::open(path).unwrap(),
@@ -336,7 +336,15 @@ fn durable_heads_survive_a_fresh_process() {
                 .unwrap();
             let before = commit.head().unwrap();
             session.history().undo(&before).unwrap();
-            let input = before.to_wire().unwrap().to_string();
+            let offer = session
+                .history()
+                .futures(&session.branch_head().unwrap())
+                .unwrap()[0];
+            let input = format!(
+                "{}\n{}",
+                before.to_wire().unwrap(),
+                offer.to_wire().unwrap()
+            );
             drop(session);
             home.close().unwrap();
             input.into_bytes()
@@ -344,7 +352,9 @@ fn durable_heads_survive_a_fresh_process() {
         |path, input| {
             let mut text = String::new();
             input.read_to_string(&mut text).unwrap();
-            let before = BranchHead::from_wire(text.trim().parse().unwrap());
+            let (token, offer) = text.split_once('\n').unwrap();
+            let before = BranchHead::from_wire(token.parse().unwrap());
+            let offer = RedoOffer::from_wire(offer.parse().unwrap());
             let (home, _) = cad(worth_query_open::HomeBuilder::<Cad>::new(
                 FsMedia::open(path).unwrap(),
                 config(),
@@ -356,11 +366,14 @@ fn durable_heads_survive_a_fresh_process() {
                 .find_principal(b"writer")
                 .unwrap();
             let session = home.session(who).unwrap();
-            let HistoryStep::Moved { head, .. } = session
-                .history()
-                .redo(&session.branch_head().unwrap())
-                .unwrap()
-            else {
+            assert_eq!(
+                session
+                    .history()
+                    .futures(&session.branch_head().unwrap())
+                    .unwrap(),
+                [offer]
+            );
+            let HistoryStep::Moved { head, .. } = session.history().redo_to(&offer).unwrap() else {
                 panic!("redo")
             };
             assert_eq!(head.head(), before.head());
@@ -370,6 +383,50 @@ fn durable_heads_survive_a_fresh_process() {
                 Err(ref e) if e.code() == "REL_HEAD_MOVED"));
         },
     );
+}
+
+#[test]
+fn redo_wire_rejects_conflicting_fences_and_unknown_versions() {
+    use worth_query_host::RedoWire;
+    let (_home, session) = editor_home();
+    let initial = session.branch_head().unwrap().to_wire().unwrap();
+    session
+        .act(crate::suite::fixture::InsertPart {
+            scope: None,
+            name: crate::suite::fixture::text("bolt"),
+            x: 0,
+            y: 1,
+        })
+        .unwrap();
+    let next = session.branch_head().unwrap().to_wire().unwrap();
+    session
+        .history()
+        .undo(&session.branch_head().unwrap())
+        .unwrap();
+    let returned = session.branch_head().unwrap();
+    let same_commit = returned.to_wire().unwrap();
+    let offer = session.history().futures(&returned).unwrap()[0];
+    assert_eq!(
+        offer.to_wire().unwrap().to_string(),
+        format!("1.{same_commit}.{same_commit}")
+    );
+    let mut foreign = next.to_string();
+    let different = if &foreign[2..4] == "00" { "01" } else { "00" };
+    foreign.replace_range(2..4, different);
+    let keeper = session.history().lines().unwrap()[0].line();
+    session.history().checkout(keeper).unwrap();
+    let other = session.branch_head().unwrap().to_wire().unwrap();
+    for invalid in [
+        format!("1.{initial}.{next}"),
+        format!("1.{initial}.{same_commit}"),
+        format!("1.{other}.{foreign}"),
+        format!("2.{initial}.{initial}"),
+        format!("1.{initial}"),
+        format!("1.{initial}.{initial}.extra"),
+        format!("1.invalid.{initial}"),
+    ] {
+        assert!(invalid.parse::<RedoWire>().is_err(), "{invalid}");
+    }
 }
 
 // Keep the writer and reader on MAIN. Only a third principal allocates

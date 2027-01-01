@@ -372,8 +372,13 @@ For a history button, import `use worth::ops::OpsSessionExt;`. Capture
 `let seen = shown.head().position();`. Page through the disclosed log
 separately with `s.history().commit_log(None, 20)?`. Call
 `s.history().undo(seen)?` or `s.history().redo(seen)?`. Refresh the shown
-head after a move. On `HistoryStep::ChoiceRequired(lines)`, show the
-choices and call `s.history().redo_line(seen, line)?` with the chosen line.
+head after a move. On `HistoryStep::ChoiceRequired(offers)`, display each
+offer's `line()` and `kind()`. Keep the chosen offer and pass it to
+`s.history().redo_to(&offer)?`. A `RedoKind::NextGroup` replays one group.
+`RedoKind::AlreadyAhead` switches to the offered head without writing.
+To carry a durable choice across processes, send `offer.to_wire()?.to_string()`,
+parse it as `worth::platform::host::RedoWire` and use `RedoOffer::from_wire`.
+WORTH checks both heads and the caller's permissions on use.
 On a stale head, refresh before trying again. For a shared history where
 later edits must survive, use `s.branches().revert_commit(commit)?`.
 Principal grants and effect records belong to the home and do not rewind.

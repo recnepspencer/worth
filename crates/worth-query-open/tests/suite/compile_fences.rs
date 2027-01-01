@@ -43,7 +43,9 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 184] = [
+const CHECK_ONLY_UI_FILES: [&str; 186] = [
+    "forge_redo_offer.rs",
+    "redo_with_branch.rs",
     "batch_once_per.rs",
     "key_update.rs",
     "donor_key.rs",

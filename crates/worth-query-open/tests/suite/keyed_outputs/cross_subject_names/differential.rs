@@ -275,7 +275,14 @@ impl Twins {
                     // The head may also start an older, abandoned line.
                     let line = w.s.current_branch().unwrap();
                     let head = w.s.branch_head().unwrap();
-                    let step = w.s.history().redo_line(&head, line);
+                    let offer =
+                        w.s.history()
+                            .futures(&head)
+                            .unwrap()
+                            .into_iter()
+                            .find(|o| o.line() == line)
+                            .unwrap();
+                    let step = w.s.history().redo_to(&offer);
                     assert!(
                         matches!(step, Ok(HistoryStep::Moved { selected: true, .. })),
                         "{step:?}"
