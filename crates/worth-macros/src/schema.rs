@@ -55,7 +55,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         });
     }
     let codec = if attrs.flag("binary")? {
-        crate::binary::row_codec(&input, name.clone(), version)?
+        crate::binary::entity_codec(&input, &fields, &name, version)
     } else {
         TokenStream::new()
     };
