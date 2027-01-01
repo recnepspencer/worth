@@ -10,13 +10,12 @@ use worth_query_decl::{
     Timestamp, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
-    Acted, Draft, Error, ExecutionBudget, Grant, GrantTarget, HomeId, PreparedPreview, Run,
-    SnapshotRead, MAIN,
+    Acted, Draft, Error, ExecutionBudget, Grant, GrantTarget, HomeId, PreparedPreview, Run, MAIN,
 };
 use worth_query_open::{
     CursorKey, ExecutionRequestPolicy, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia,
 };
-use worth_query_ops::{CancellationSource, OpsHome, OpsPreviewExt, PinnedSnapshotOpsExt};
+use worth_query_ops::{CancellationSource, OpsHome, OpsPreviewExt, ReadHeadOpsExt};
 use worth_value::{Clock, SystemClock};
 
 #[derive(WorthEntity)]
@@ -33,8 +32,7 @@ pub struct Part {
     reads(Part::NUMBER, Part::WIDTH, Part::HEIGHT, Part::DEPTH))]
 pub struct Mesh;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "assembly.size", question = EntityRef<Part>, output = u64, reads(Part::WIDTH))]
+#[worth_query_decl::question(name = "assembly.size", question = EntityRef<Part>, output = u64,)]
 pub struct Size;
 
 #[worth_query_host::action(name = "assembly.add_one", writes(Part))]

@@ -1,4 +1,4 @@
-//! `#[derive(WorthQuery)]`: parameters bound to the fields they compare
+//! `#[listing(...)]`: parameters bound to the fields they compare
 //! with, a filter, an order, the fields its rows show and a limit.
 
 use proc_macro2::TokenStream;
@@ -106,7 +106,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     attrs.finish(KEYS)?;
     let ident = &input.ident;
     Ok(quote! {
-        impl ::worth_query_decl::lowering::WorthQuery for #ident {
+        impl ::worth_query_decl::lowering::PageSpec for #ident {
             type From = #from;
             const QUERY: ::worth_query_decl::lowering::QueryDecl = #decl;
             fn into_params(self) -> ::core::result::Result<::std::vec::Vec<::worth_query_decl::lowering::QueryParam>, ::worth_query_decl::Error> {

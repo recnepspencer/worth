@@ -7,7 +7,7 @@ use std::marker::PhantomData;
 use worth_authz::FreshAuthProof;
 use worth_id::{BranchId, EntityId};
 use worth_merge::ApprovalDigest;
-use worth_query_decl::lowering::{Latest, Reviewed, WorthAction, WorthQuery, WorthRow};
+use worth_query_decl::lowering::{Latest, PageSpec, Reviewed, WorthAction, WorthRow};
 use worth_relational::ActionPlan as BoundAction;
 use worth_value::Value;
 
@@ -166,7 +166,7 @@ impl<'a, A: WorthAction + WorthRow> Run<'a, A> {
     /// attempt (joining the transaction's read set, bypassed on keyed replay).
     /// Returning `Ok(false)` refuses the attempt with a precondition error.
     #[must_use]
-    pub fn require_query<Q: WorthQuery>(
+    pub fn require_query<Q: PageSpec>(
         mut self,
         mut make_query: impl FnMut() -> Result<Q, Error> + Send + 'a,
         mut check: impl FnMut(&QueryPage<Q::From>) -> Result<bool, Error> + Send + 'a,

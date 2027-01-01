@@ -17,7 +17,7 @@ fn churn(n: usize) -> ([u64; 2], u64) {
     for reading in &readings {
         assert_eq!(pin.once::<PartCount>(reading.clone()).unwrap(), 1);
     }
-    let check = |home: &Home<Cad>, pin: &PinnedSnapshot<Cad>, reading: &Count| {
+    let check = |home: &Home<Cad>, pin: &ReadHead<Cad>, reading: &Count| {
         let save = || home.save::<PartCount>(pin, reading.clone()).unwrap();
         assert_eq!(runs::<_, PartCount, _>(home, pin, save), (1, 0));
     };
@@ -164,7 +164,7 @@ fn diff_page_bounds_work_before_the_first_table_projection_mismatch() {
         let home = open_on(RamMedia::new(&RamDisk::new()), config().memo_budget(budget));
         let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
         let ids = parts(&editor, 128);
-        let read = |pin: &PinnedSnapshot<Cad>| {
+        let read = |pin: &ReadHead<Cad>| {
             // A scan records a query predicate. Named rows use direct
             // lookups and never exercise the diff page bound.
             pin.once::<PartCount>(Count::First).unwrap()

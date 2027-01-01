@@ -24,7 +24,7 @@
 //! `host_session_dst` holds its surfaces through the same [`Lens`];
 //! [`governed`] certifies the governance program.
 
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 mod coverage;
 mod governed;
 mod grouped;
@@ -33,7 +33,7 @@ mod lens;
 mod told;
 
 use dst_court::{Rng, Trace};
-use worth_query_decl::lowering::{Declares, Entity, ProgramScope, Query, WorthQuery};
+use worth_query_decl::lowering::{Declares, Entity, PageSpec, ProgramScope, Query};
 use worth_query_host::{Home, Session};
 use worth_query_ops::{DisclosureFingerprint, MediaCounterSnapshot};
 
@@ -51,7 +51,7 @@ pub trait Judge<P: ProgramScope> {
     fn wakes(&self) -> Vec<u64>;
 }
 
-impl<P: ProgramScope + Declares<Query, Q> + Declares<Entity, Q::From>, Q: WorthQuery> Judge<P>
+impl<P: ProgramScope + Declares<Query, Q> + Declares<Entity, Q::From>, Q: PageSpec> Judge<P>
     for Lens<P, Q>
 {
     fn judge(&mut self, reader: &Session<P>, posture_moved: bool) -> Result<Seen, String> {

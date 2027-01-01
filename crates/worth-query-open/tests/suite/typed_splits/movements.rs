@@ -2,7 +2,7 @@
 
 use worth_query_decl::{Ability, Rights, ScopeKey};
 use worth_query_host::{
-    Error, Grant, GrantTarget, Home, NameSelection, ResolvedName, Session, SnapshotRead, MAIN,
+    Error, Grant, GrantTarget, Home, NameSelection, ResolvedName, Session, MAIN,
 };
 use worth_query_open::RamDisk;
 use worth_query_ops::OpsReadExt;
@@ -409,9 +409,7 @@ fn nested_split_replay_requires_its_parent_then_reverts_as_one_change() {
     let shown = branches
         .review(worth_query_host::ReviewTarget::CherryPick(second))
         .unwrap();
-    let name = shown
-        .with_candidate(|v| worth_query_host::SnapshotRead::name_of(v, d.id()))
-        .unwrap();
+    let name = shown.with_candidate(|v| v.name_of(d.id())).unwrap();
     assert_eq!(name, Some(nested[1]));
     shown.commit(None, None).unwrap();
     let pin = s.pin().unwrap();

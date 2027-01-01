@@ -2,9 +2,9 @@
 
 use crate::suite::fixture::cad;
 use worth_query_decl::PurposeId;
-use worth_query_host::{Acted, GrantTarget, HomeId, Run, RunKey, SnapshotRead, MAIN};
+use worth_query_host::{Acted, GrantTarget, HomeId, Run, RunKey, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 use super::fixture::{

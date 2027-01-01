@@ -1,8 +1,8 @@
-use worth_query_decl::lowering::WorthRecipe;
+use worth_query_decl::lowering::QuestionSpec;
 use worth_query_decl::WorthProgram;
 use worth_query_host::{DisplayQuestion, JobEnd, JobTicket, Shown};
 
-fn bypass<P: WorthProgram, Q: WorthRecipe, Other: WorthRecipe>(
+fn bypass<P: WorthProgram, Q: QuestionSpec, Other: QuestionSpec>(
     q: &mut DisplayQuestion<P, Q>,
     shown: &Shown<P>,
     ticket: JobTicket<P, Other>,

@@ -4,9 +4,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
-use worth_query_host::SnapshotRead;
 
-use worth_query_host::Confined;
+use worth_query_host::Reads;
 
 use super::program::{
     apply, assembly, boarded, brought, each, f, height, report, request, rigged, summed, workers,
@@ -36,7 +35,7 @@ impl Meeting {
 #[test]
 fn independent_questions_run_together_on_the_requests_workers() {
     let meeting = Meeting::default();
-    let measure = move |c: &Confined<'_, Assembly, Measure>, gauge: &Gauge| {
+    let measure = move |c: &Reads<'_, Assembly, Measure>, gauge: &Gauge| {
         let Gauge::Height(id) = gauge else {
             panic!("{gauge:?}")
         };
@@ -64,7 +63,7 @@ fn independent_questions_run_together_on_the_requests_workers() {
 fn a_serial_request_answers_a_batch_in_order_on_its_own_thread() {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let ran = seen.clone();
-    let measure = move |_: &Confined<'_, Assembly, Measure>, gauge: &Gauge| {
+    let measure = move |_: &Reads<'_, Assembly, Measure>, gauge: &Gauge| {
         let Gauge::Key(key) = gauge else {
             panic!("{gauge:?}")
         };
@@ -82,7 +81,7 @@ fn equal_questions_of_one_batch_share_a_single_computation() {
     for count in [0, 4] {
         let runs = Arc::new(AtomicU64::new(0));
         let ran = runs.clone();
-        let measure = move |_: &Confined<'_, Assembly, Measure>, _: &Gauge| {
+        let measure = move |_: &Reads<'_, Assembly, Measure>, _: &Gauge| {
             ran.fetch_add(1, Ordering::SeqCst);
             // Long enough for the siblings to wait on this run.
             thread::sleep(Duration::from_millis(50));
@@ -100,7 +99,7 @@ fn equal_questions_of_one_batch_share_a_single_computation() {
 
 #[test]
 fn an_empty_batch_answers_nothing_and_records_nothing() {
-    let measure = |_: &Confined<'_, Assembly, Measure>, gauge: &Gauge| panic!("asked {gauge:?}");
+    let measure = |_: &Reads<'_, Assembly, Measure>, gauge: &Gauge| panic!("asked {gauge:?}");
     let (home, s) = rigged(4, measure, |c, fan| {
         Ok(u64::try_from(each(c, &fan.of, true)?.len()).unwrap())
     });

@@ -22,12 +22,15 @@ note: expected this to be `Openness<true>`
    = note: expected struct `Openness<true>`
               found struct `Openness<false>`
    = note: required for `Priced` to implement `AllOpen`
-note: required by a bound in `get_row`
+note: required by a bound in `worth_query_host::read::surface::<impl ReadHead<P>>::get_row`
   --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
    |
-   |     fn get_row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
-   |                   ^^^^^^^ required by this bound in `SnapshotRead::get_row`
-   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
+   |         pub fn get_row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
+   |                           ^^^^^^^ required by this bound in `worth_query_host::read::surface::<impl ReadHead<P>>::get_row`
+...
+   |     disclosed_reads!(P);
+   |     ------------------- in this macro invocation
+   = note: this error originates in the derive macro `WorthEntity` which comes from the expansion of the macro `disclosed_reads` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Audited as WorthEntity>::Openness == Openness<true>`
   --> tests/suite/ui/whole_read_of_a_gated_row.rs:56:26
@@ -45,12 +48,15 @@ note: expected this to be `Openness<true>`
    = note: expected struct `Openness<true>`
               found struct `Openness<false>`
    = note: required for `Audited` to implement `AllOpen`
-note: required by a bound in `row`
+note: required by a bound in `worth_query_host::read::surface::<impl ReadHead<P>>::row`
   --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
    |
-   |     fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
-   |               ^^^^^^^ required by this bound in `SnapshotRead::row`
-   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
+   |         pub fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
+   |                       ^^^^^^^ required by this bound in `worth_query_host::read::surface::<impl ReadHead<P>>::row`
+...
+   |     disclosed_reads!(P);
+   |     ------------------- in this macro invocation
+   = note: this error originates in the derive macro `WorthEntity` which comes from the expansion of the macro `disclosed_reads` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Vault as WorthEntity>::Openness == Openness<true>`
   --> tests/suite/ui/whole_read_of_a_gated_row.rs:60:26
@@ -68,12 +74,15 @@ note: expected this to be `Openness<true>`
    = note: expected struct `Openness<true>`
               found struct `Openness<false>`
    = note: required for `Vault` to implement `AllOpen`
-note: required by a bound in `row`
+note: required by a bound in `worth_query_host::read::surface::<impl ReadHead<P>>::row`
   --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
    |
-   |     fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
-   |               ^^^^^^^ required by this bound in `SnapshotRead::row`
-   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
+   |         pub fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
+   |                       ^^^^^^^ required by this bound in `worth_query_host::read::surface::<impl ReadHead<P>>::row`
+...
+   |     disclosed_reads!(P);
+   |     ------------------- in this macro invocation
+   = note: this error originates in the derive macro `WorthEntity` which comes from the expansion of the macro `disclosed_reads` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 warning: unused import: `WorthAbilities`
  --> tests/suite/ui/whole_read_of_a_gated_row.rs:2:34

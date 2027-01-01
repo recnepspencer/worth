@@ -1,7 +1,7 @@
 //! What the staged writers publish, and that only affected ones run again.
 use super::Writer::{Cut as CutW, Fill as FillW, Place as PlaceW, Roll as RollW, Seal as SealW};
 use super::*;
-use worth_query_host::{NameSelection, ResolvedName, SnapshotRead};
+use worth_query_host::{NameSelection, ResolvedName};
 use worth_query_ops::OpsReadExt;
 
 /// Each piece's start, with its caps found by link, row and exact name.

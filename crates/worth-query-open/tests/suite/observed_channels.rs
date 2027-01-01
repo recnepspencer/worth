@@ -15,7 +15,7 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Timestamp,
     WorthBinaryValue, WorthEntity, WorthObservedChannel,
 };
-use worth_query_host::{Acted, Error, Home, HomeId, Run, RunKey, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Error, Home, HomeId, Run, RunKey, Session, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{ObservedValue, ReportStatus};
 

@@ -1,8 +1,8 @@
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::lowering::{
     ClassChild, Declares, Entity, FieldRef, Index, NameField, Naming, PairProducer, RawIndexProbe,
-    Reach, Relation, SplitsWith, WorthEntity, WorthIndex, WorthKey, WorthNameDiscriminator,
-    WorthNamingScheme, WorthPairProducer, WorthProjection, WorthReach, WorthReferenceGate,
+    Reach, Relation, RowSelection, SplitsWith, WorthEntity, WorthIndex, WorthKey,
+    WorthNameDiscriminator, WorthNamingScheme, WorthPairProducer, WorthReach, WorthReferenceGate,
     WorthRelation, WorthSettledRow,
 };
 use worth_query_decl::EntityRef;
@@ -14,10 +14,10 @@ use worth_relational::{
 };
 
 use crate::disclose::DisclosedEntity;
-use crate::read::{Confined, EdgeChange, PinnedSnapshot, RowChange, Walk};
+use crate::read::{EdgeChange, ReadHead, Reads, RowChange, Walk};
 
-impl<P, W> RuntimeReadOps<P> for Confined<'_, P, W> {
-    type Snapshot = PinnedSnapshot<P>;
+impl<P, W> RuntimeReadOps<P> for Reads<'_, P, W> {
+    type Snapshot = ReadHead<P>;
     type Disclosed<E> = DisclosedEntity<E>;
     type Walk<E> = Walk<E>;
     type RowChange = RowChange;
@@ -85,13 +85,13 @@ impl<P, W> RuntimeReadOps<P> for Confined<'_, P, W> {
     {
         Err(self.inner.outside(O::ROW_NAME))
     }
-    fn runtime_project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
+    fn runtime_project<M: RowSelection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
     where
         P: Declares<Entity, M::Of>,
     {
         self.inner.project::<M>(id)
     }
-    fn runtime_project_many<M: WorthProjection>(
+    fn runtime_project_many<M: RowSelection>(
         &self,
         refs: &[EntityRef<M::Of>],
     ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error>
@@ -107,7 +107,7 @@ impl<P, W> RuntimeReadOps<P> for Confined<'_, P, W> {
     ) -> Result<NeighborBatch<R::From, M>, Error>
     where
         R: WorthRelation,
-        M: WorthProjection<Of = R::To>,
+        M: RowSelection<Of = R::To>,
         P: Declares<Relation, R>,
     {
         self.inner
@@ -120,7 +120,7 @@ impl<P, W> RuntimeReadOps<P> for Confined<'_, P, W> {
     ) -> Result<NeighborBatch<R::To, M>, Error>
     where
         R: WorthRelation,
-        M: WorthProjection<Of = R::From>,
+        M: RowSelection<Of = R::From>,
         P: Declares<Relation, R>,
     {
         self.inner

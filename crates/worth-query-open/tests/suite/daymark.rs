@@ -7,7 +7,7 @@ use worth_query_decl::{
     ScopeKey, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ChangeKind, ConflictReview, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN,
+    Acted, ChangeKind, ConflictReview, Error, GrantTarget, Home, Run, Session, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsConflictReviewExt;
@@ -185,7 +185,7 @@ fn preview_move(
     rewrite: bool,
     diverge: bool,
 ) -> [(
-    worth_query_host::PinnedSnapshot<Daymark>,
+    worth_query_host::ReadHead<Daymark>,
     ConflictReview<Daymark>,
     EntityRef<Task>,
 ); 3] {

@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use worth_query_decl::{
     lowering::SecretEnvelope, BoundedString, InlineBytes, Timestamp, WorthBinaryValue, WorthEntity,
-    WorthQuery, WorthRecord,
+    WorthRecord,
 };
 use worth_query_host::Error;
 
@@ -381,15 +381,12 @@ pub struct Watermark {
 
 /// One page of the identity home's revocation watermark, as App Homes
 /// follow it over `worth-net`.
-#[derive(WorthQuery)]
-#[worth(
-    name = "worth.sso.revocation_watermark",
+#[worth_query_decl::listing(name = "worth.sso.revocation_watermark",
     from = Watermark,
     public,
     order_by(epoch = desc),
     select(epoch, page, page_count, delta),
-    limit = 1
-)]
+    limit = 1)]
 // v2-guard: plain-data
 pub struct RevocationWatermark {
     #[worth(on = page)]
@@ -398,8 +395,7 @@ pub struct RevocationWatermark {
 
 /// Internal query returning all stored watermark rows so each publish
 /// replaces every page of the prior epoch.
-#[derive(WorthQuery)]
-#[worth(name = "worth.sso.all_watermarks", from = Watermark, ability = Read, order_by(epoch = desc), select(epoch))]
+#[worth_query_decl::listing(name = "worth.sso.all_watermarks", from = Watermark, ability = Read, order_by(epoch = desc), select(epoch))]
 pub(crate) struct AllWatermarks;
 
 /// Typed inline-bytes key for records keyed by `InlineBytes<N>`.

@@ -12,7 +12,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProgramDecl, RebacPolicy, ScopeKey, Violation,
     WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Error, GrantTarget, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Error, GrantTarget, Run, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{config, grant, principal, refused_by, Doc, FiledIn, Folder, OWNER, SCOPE};

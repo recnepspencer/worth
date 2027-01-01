@@ -7,7 +7,7 @@ mod disclosure;
 mod lifecycle;
 
 use worth_query_decl::{EntityRef, InlineBytes, ScopeKey};
-use worth_query_host::{Acted, Error, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Error, Run, Session};
 use worth_relational::Error as Rel;
 use worth_value::GraphBreach;
 

@@ -1,5 +1,5 @@
 use worth_query_open::OpenErrorExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_query_ops::{OpsCommittedExt, OpsSessionBranchesExt, OpsSessionExt};
 mod transient;
 // A disconnected restore only gets the verified archive and operator inputs.
@@ -22,7 +22,7 @@ use std::{
 };
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::EntityRef;
-use worth_query_host::{Frame, HomeId, Session, SnapshotRead, MAIN};
+use worth_query_host::{Frame, HomeId, Session, MAIN};
 use worth_query_open::{CursorKey, DirectoryMode, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::BackupArchive;
 use worth_query_ops::TagChange;

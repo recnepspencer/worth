@@ -1,7 +1,7 @@
 //! Removing a row on main puts its ownership key in the merge plan.
 //! Only a source change, including a new reference, can bring it back.
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsReadExt;
 
 #[test]

@@ -4,9 +4,7 @@
 //! that the branch is a pin.
 
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::{
-    Acted, BranchId, Error, GrantTarget, HistoryStep, Home, Run, Session, SnapshotRead,
-};
+use worth_query_host::{Acted, BranchId, Error, GrantTarget, HistoryStep, Home, Run, Session};
 
 use super::fixture::{
     editor_home, grant, principal, text, Cad, InsertPart, Part, SetPartY, VIEWER,

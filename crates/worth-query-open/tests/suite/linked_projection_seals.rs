@@ -8,7 +8,7 @@ use worth_query_decl::{
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthEntity, WorthKey, WorthProducer,
 };
 use worth_query_host::{
-    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session, Side, SnapshotRead, MAIN,
+    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session, Side, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -46,13 +46,11 @@ pub struct Bundle {
 #[worth(name = "parts.plugin", from = Definition, to = Bundle, max_out = 1, cross_context)]
 pub struct Plugin;
 
-#[derive(worth_query_decl::WorthReads)]
-#[worth(linked(Plugin, Bundle::REVISION))]
+#[worth_query_decl::settle_inputs(linked(Plugin, Bundle::REVISION))]
 pub struct RevisionClaims;
 type Revision = super::Unlisted<RevisionClaims>;
 
-#[derive(worth_query_decl::WorthReads)]
-#[worth(linked(Plugin, Bundle::INTERNAL))]
+#[worth_query_decl::settle_inputs(linked(Plugin, Bundle::INTERNAL))]
 pub struct InternalClaims;
 type Internal = super::Unlisted<InternalClaims>;
 

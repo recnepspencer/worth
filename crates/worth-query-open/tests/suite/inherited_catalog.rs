@@ -4,9 +4,9 @@ use worth_query_decl::lowering::{ChangedKey, Disclosed, Follow, WorthInvariant};
 use worth_query_decl::FollowPath;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Rights, Scope, ScopeRows,
-    Violation, WorthEntity, WorthQuery,
+    Violation, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Run, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Run};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsCommittedExt;
 
@@ -28,8 +28,7 @@ pub struct Entry {
 #[worth(name = "catalog.parent", from = Entry, to = Entry)]
 pub struct Parent;
 
-#[derive(WorthQuery)]
-#[worth(name = "catalog.entries", from = Entry, public, order_by(sku))]
+#[worth_query_decl::listing(name = "catalog.entries", from = Entry, public, order_by(sku))]
 pub struct Entries;
 
 #[derive(WorthEntity)]

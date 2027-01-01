@@ -10,8 +10,8 @@
 use worth_authz::{Ability, DisclosedOptional, GrantTarget};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::lowering::{
-    Declares, Entity, FieldRef, FieldType, GroupKey, ProgramScope, Query, Reduction, WorthEntity,
-    WorthQuery, WorthReduction,
+    Declares, Entity, FieldRef, FieldType, GroupKey, PageSpec, ProgramScope, Query, Reduction,
+    WorthEntity, WorthReduction,
 };
 use worth_query_decl::{lowering::FormulaRead, EntityRef};
 use worth_relational::{FieldReader, Reader};
@@ -74,13 +74,13 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     }
 
     /// The first page of declared query `query`, run as
-    /// [`crate::SnapshotRead::query`](crate::SnapshotRead::query) runs it on
+    /// [`crate::ReadSource::query`](crate::ReadSource::query) runs it on
     /// the head this attempt began on, disclosed to the writer under the
     /// authority the attempt began with and the query's own: what a
     /// scheduled handler finds its rows by. The attempt's own writes are
     /// not among its rows. Refused unless the writer may enter the branch.
     #[inline]
-    pub fn query<Q: WorthQuery>(&mut self, query: Q) -> Result<QueryPage<Q::From>, Error>
+    pub fn query<Q: PageSpec>(&mut self, query: Q) -> Result<QueryPage<Q::From>, Error>
     where
         P: Declares<Query, Q>,
     {
@@ -111,7 +111,7 @@ impl crate::write::DraftCore<'_> {
         })
     }
 
-    pub(super) fn query<Q: WorthQuery>(&mut self, query: Q) -> Result<QueryPage<Q::From>, Error> {
+    pub(super) fn query<Q: PageSpec>(&mut self, query: Q) -> Result<QueryPage<Q::From>, Error> {
         // Admitted first: a query refused here records no read, so an
         // action that catches the refusal fences nothing it did not read.
         let call = QueryCall::of(self.core, query, Window::First)?;

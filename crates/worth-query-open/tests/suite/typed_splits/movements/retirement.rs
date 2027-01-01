@@ -3,7 +3,7 @@ use super::super::{
     identity::vector, open, open_with_hook, run, setup, split, DeleteParcels, LotsHook, Role,
     SetArea, SplitOrdinal, SplitWithIntervene,
 };
-use worth_query_host::{Acted, NameSelection, ResolvedName, Run, SnapshotRead, MAIN};
+use worth_query_host::{Acted, NameSelection, ResolvedName, Run, MAIN};
 use worth_query_open::RamDisk;
 use worth_query_ops::{OpsReadExt, OpsSessionExt};
 

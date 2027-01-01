@@ -10,7 +10,7 @@ use std::sync::Arc;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, Home, PreparedPreview, Run, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Home, PreparedPreview, Run};
 use worth_query_open::{
     CursorKey, DirectoryMode, HomeConfig, ManualClock, RamDisk, RamMedia, TailFence,
 };

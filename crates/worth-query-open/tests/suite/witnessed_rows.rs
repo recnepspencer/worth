@@ -1,7 +1,7 @@
 //! A clash is settled from three owners' parts and read by whoever may read
 //! all three. To anyone else every door answers as if it never settled.
 
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_query_ops::{OpsReadExt, OpsSessionExt};
 mod access_table;
 mod asked;
@@ -26,8 +26,8 @@ use worth_query_decl::{
     WorthSettledRow,
 };
 use worth_query_host::{
-    Acted, BranchId, Draft, Error, Frame, GrantTarget, Home, InstalledAction, Pace, PinnedSnapshot,
-    Run, Session, SnapshotRead, MAIN,
+    Acted, BranchId, Draft, Error, Frame, GrantTarget, Home, InstalledAction, Pace, ReadHead, Run,
+    Session, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::{DisclosureFingerprint, LiveSettled, OpsDraftAdvancedExt, SettledPage};
@@ -101,17 +101,14 @@ pub struct Touch;
 pub struct Meet;
 
 /// How many clashes the reader sees.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "yard.clash_count", question = reports::ClashesOf, publishes = Part::GAP, output = u64, reads(Clash::CONTACT), memo = none)]
+#[worth_query_decl::question(name = "yard.clash_count", question = reports::ClashesOf, publishes = Part::GAP, output = u64,)]
 pub struct ClashCount;
 
 /// How wide a clash is, roughly.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "yard.report", question = reports::Band, output = u64, reads(Clash::CONTACT, Clash::GAP), uses(Report), memo = none)]
+#[worth_query_decl::question(name = "yard.report", question = reports::Band, output = u64, uses(Report),)]
 pub struct Report;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "yard.part_gap", question = EntityRef<Part>, output = u64, reads(Part::GAP), memo = none)]
+#[worth_query_decl::question(name = "yard.part_gap", question = EntityRef<Part>, output = u64,)]
 pub struct PartGap;
 
 #[derive(Clone, Debug, WorthBinaryValue)]
@@ -583,12 +580,12 @@ impl World {
         self.pin().disclosure_fingerprint().unwrap()
     }
 
-    fn pin(&self) -> PinnedSnapshot<Yard> {
+    fn pin(&self) -> ReadHead<Yard> {
         self.reader.pin().unwrap()
     }
 
     /// What the reader is shown of the clash by its third part.
-    fn clashes(&self, pin: &PinnedSnapshot<Yard>) -> Vec<(EntityId, u64)> {
+    fn clashes(&self, pin: &ReadHead<Yard>) -> Vec<(EntityId, u64)> {
         shown(
             pin.pairs::<Meet>(worth_query_ops::PairQuery::Right(self.parts[2]))
                 .unwrap(),

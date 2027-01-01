@@ -1,6 +1,6 @@
 //! The exact snapshot, audience and branch position of one review.
 use crate::home::Fenced;
-use crate::{Error, PinnedSnapshot, PreviewSnapshot};
+use crate::{Error, PreviewSnapshot, ReadHead};
 use std::sync::Arc;
 use worth_query_decl::lowering::{Declares, Entity, WorthEntity};
 use worth_query_decl::EntityRef;
@@ -76,7 +76,7 @@ impl ReviewedHead {
 /// A snapshot and its own conditional head, sampled together.
 pub struct Shown<P> {
     head: ReviewedHead,
-    pin: PinnedSnapshot<P>,
+    pin: ReadHead<P>,
     as_of: Timestamp,
     view: Arc<()>,
 }
@@ -92,7 +92,7 @@ impl<P> Shown<P> {
         view.view = view.view.for_display(as_of);
         Self {
             head: ReviewedHead { position, reader },
-            pin: PinnedSnapshot::from_view(core, view, reader),
+            pin: ReadHead::from_view(core, view, reader),
             as_of,
             view: Arc::new(()),
         }
@@ -114,7 +114,7 @@ impl<P> Shown<P> {
         Ok(bytes)
     }
 
-    pub fn pin(&self) -> &PinnedSnapshot<P> {
+    pub fn pin(&self) -> &ReadHead<P> {
         &self.pin
     }
     pub fn as_of(&self) -> Timestamp {
@@ -146,22 +146,17 @@ impl<P> Shown<P> {
         })
     }
 
-    fn fresh_pin(&self) -> Result<PinnedSnapshot<P>, Error> {
+    fn fresh_pin(&self) -> Result<ReadHead<P>, Error> {
         let pinned = self.pin.pinned()?;
         let (posture, view) = pinned.disclosed()?;
         let fenced = Fenced {
             posture,
             view: view.for_display(self.as_of),
         };
-        Ok(PinnedSnapshot::from_view(
-            &pinned.core,
-            fenced,
-            pinned.reader,
-        ))
+        Ok(ReadHead::from_view(&pinned.core, fenced, pinned.reader))
     }
 
     pub(crate) fn same_offer(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.view, &other.view)
     }
 }
-use crate::SnapshotRead;

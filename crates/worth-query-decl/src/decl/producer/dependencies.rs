@@ -282,6 +282,9 @@ impl ProducerDecl {
     /// Shared by the derive's compile-time check and program assembly.
     #[doc(hidden)]
     pub const fn undeclared_memo_field(&self) -> Option<FieldId> {
+        if self.is_asked() {
+            return None;
+        }
         let Some(memo) = self.memo else {
             return None;
         };

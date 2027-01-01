@@ -3,14 +3,14 @@
 //! owned postings balanced by an invariant, exact balances and BM25 search.
 
 use worth_query_decl::lowering::{
-    FieldPolicy, ValueKind, WorthAction, WorthEntity, WorthIndex, WorthInvariant, WorthProducer,
-    WorthQuery, WorthRecord,
+    FieldPolicy, PageSpec, ValueKind, WorthAction, WorthEntity, WorthIndex, WorthInvariant,
+    WorthProducer, WorthRecord,
 };
 use worth_query_decl::{
     lowering::IndexKind, lowering::RecordPlacement, lowering::RowScope, worth_program,
     BoundedString, BranchAuthorization, CivilDate, Decimal, EntityRef, ProgramDecl, RebacPolicy,
     Scope, ScopeRows, Timestamp, Violation, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex,
-    WorthQuery, WorthRecord, WorthScalar,
+    WorthRecord, WorthScalar,
 };
 
 #[derive(WorthEntity)]
@@ -82,14 +82,12 @@ pub struct Book {
     pub memo: BoundedString<140>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "ledger.accounts_of", from = Account, ability = Read, order_by(code), limit = 100)]
+#[worth_query_decl::listing(name = "ledger.accounts_of", from = Account, ability = Read, order_by(code), limit = 100)]
 pub struct AccountsOf {
     pub customer: EntityRef<Customer>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "ledger.solvent_since", from = Account, ability = ReadSensitive, filter = "balance >= decimal(\"0\")", order_by(opened = desc))]
+#[worth_query_decl::listing(name = "ledger.solvent_since", from = Account, ability = ReadSensitive, filter = "balance >= decimal(\"0\")", order_by(opened = desc))]
 pub struct SolventSince {
     #[worth(on = opened, cmp = ">=")]
     pub since: CivilDate,
@@ -102,8 +100,7 @@ pub struct Totals {
     pub sum: Decimal,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "ledger.totals", question = worth_query_decl::EntityRef<Account>, output = Totals, memo(Account::BALANCE), reads(Account::BALANCE))]
+#[worth_query_decl::question(name = "ledger.totals", question = worth_query_decl::EntityRef<Account>, output = Totals, memo(Account::BALANCE),)]
 pub struct DailyTotals;
 
 #[derive(WorthIndex)]

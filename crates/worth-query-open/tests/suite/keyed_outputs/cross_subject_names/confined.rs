@@ -1,7 +1,7 @@
 use super::*;
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_decl::lowering::PersistentNameId;
-use worth_query_host::{Confined, RawBytes};
+use worth_query_host::{RawBytes, Reads};
 use worth_query_ops::OpsReadExt;
 
 /// The rows a stored name leads to.
@@ -15,8 +15,7 @@ pub enum Lead {
     Side(PersistentNameId, u64) = 2,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "storage.locate", question = Lead, output = RawBytes, reads(Parcel::SHELF), memo = none)]
+#[worth_query_decl::question(name = "storage.locate", question = Lead, output = RawBytes,)]
 pub struct Locate;
 
 /// The ids of `rows`, in order.
@@ -26,7 +25,7 @@ pub(super) fn packed_ids(mut rows: Vec<EntityId>) -> RawBytes {
     RawBytes::try_new(bytes).unwrap()
 }
 
-pub(super) fn locate(r: &Confined<'_, Storage, Locate>, lead: &Lead) -> Result<RawBytes, Error> {
+pub(super) fn locate(r: &Reads<'_, Storage, Locate>, lead: &Lead) -> Result<RawBytes, Error> {
     let found = match lead {
         Lead::Descendants(name) => {
             r.resolve_stored_name(name.to_bytes(), NameSelection::AllDescendants)?

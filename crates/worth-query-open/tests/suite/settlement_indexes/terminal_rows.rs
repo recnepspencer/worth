@@ -1,7 +1,6 @@
 //! Each marker owns just the covered gap up to the next marker.
 use super::sibling_stages::{NewSegment, Segment, Segments, Times};
 use super::*;
-use worth_query_host::SnapshotRead;
 
 #[derive(WorthIndex)]
 #[worth(name="calendar.times",on=Marker,ordered(time))]
@@ -15,8 +14,7 @@ pub struct Gap;
 #[worth(name="calendar.source",from=Marker,to=Span)]
 pub struct Source;
 
-#[derive(worth_query_decl::WorthReads)]
-#[worth(reads(Marker::{TIME,TRACK},Segment::END),incoming(Gap),outgoing(Gap),uses(Partition,Coverage),probes(Times))]
+#[worth_query_decl::settle_inputs(reads(Marker::{TIME,TRACK},Segment::END),incoming(Gap),outgoing(Gap),uses(Partition,Coverage),probes(Times))]
 pub struct AttemptClaims;
 type Attempt = crate::suite::Unlisted<AttemptClaims>;
 

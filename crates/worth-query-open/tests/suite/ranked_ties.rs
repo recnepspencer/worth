@@ -8,7 +8,7 @@ use worth_query_decl::{
     lowering::IndexDecl, lowering::IndexKind, lowering::RankOrder, worth_program, BoundedString,
     BranchAuthorization, RebacPolicy, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{config, principal, text, EDITOR};

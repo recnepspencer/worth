@@ -18,7 +18,7 @@ use worth_value::Timestamp;
 use super::action::{action_intent, ActionRun};
 use super::{Acted, Draft, Repeat};
 use crate::home::Core;
-use crate::read::{PinnedSnapshot, PreviewSnapshot};
+use crate::read::{PreviewSnapshot, ReadHead};
 use crate::Error;
 
 /// A settled, inspected preview ready to be published directly via
@@ -117,7 +117,7 @@ fn inspected<P, R>(
     inspect: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     let settled = core.preview_view(preview, actor)?;
-    let snapshot = PinnedSnapshot::previewed(
+    let snapshot = ReadHead::previewed(
         (core, preview.blobs().clone()),
         settled,
         actor,

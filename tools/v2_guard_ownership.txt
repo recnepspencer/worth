@@ -245,8 +245,8 @@ crates/worth-query-host/src/write/run.rs write::run::Run::resolve Keyed
 crates/worth-query-host/src/write/run.rs write::run::Run::reviewed RunKey
 crates/worth-query-host/src/write/run.rs write::run::Run::with_request_key RunKey
 crates/worth-query-open/src/lib.rs reference EffectRetry
-crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::PinnedSnapshot::lease LeaseState
-crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::PinnedSnapshotOpsExt::lease LeaseState
+crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::ReadHead::lease LeaseState
+crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::ReadHeadOpsExt::lease LeaseState
 crates/worth-query-ops/src/ext/session_ops.rs ext::session_ops::OpsSessionExt::branch_effect_posture EffectPosture
 crates/worth-query-ops/src/ext/session_ops.rs ext::session_ops::OpsSessionExt::enroll_reporter ReportConnection enroll_reporter
 crates/worth-query-ops/src/ext/session_ops.rs ext::session_ops::OpsSessionExt::observed ObservedValue

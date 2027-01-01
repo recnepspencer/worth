@@ -1,19 +1,16 @@
 // Every list key declares something: `key()` is refused instead of
 // compiling as a silent no-op.
 
-#[derive(worth_macros::WorthQuery)]
-#[worth(name = "acme.orders_of", from = Order, public, order_by())]
+#[worth_macros::listing(name = "acme.orders_of", from = Order, public, order_by())]
 pub struct OrdersOf {
     pub customer: u64,
 }
 
-#[derive(worth_macros::WorthRecipe)]
-#[worth(name = "acme.order_total", question = worth_query_decl::EntityRef<Order>, output = u64,
-        reads(Order::QUANTITY), includes())]
+#[worth_macros::question(name = "acme.order_total", question = worth_query_decl::EntityRef<Order>, output = u64,
+        includes())]
 pub struct OrderTotal;
 
-#[derive(worth_macros::WorthRecipe)]
-#[worth(name = "acme.order_count", question = worth_query_decl::EntityRef<Order>, output = u64, reads())]
+#[worth_macros::question(name = "acme.order_count", question = worth_query_decl::EntityRef<Order>, output = u64,)]
 pub struct OrderCount;
 
 #[derive(worth_macros::WorthEntity)]

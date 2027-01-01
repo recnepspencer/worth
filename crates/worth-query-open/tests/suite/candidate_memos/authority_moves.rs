@@ -39,8 +39,7 @@ pub struct Shelved;
 #[worth(name = "paper.cites", from = Paper, to = Paper)]
 pub struct Cites;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "paper.citations", question = EntityRef<Paper>, output = u64, reads(Paper::PAGES), outgoing(Cites))]
+#[worth_query_decl::question(name = "paper.citations", question = EntityRef<Paper>, output = u64, outgoing(Cites))]
 pub struct Citations;
 
 #[derive(Clone, Debug, PartialEq, Eq, WorthBinaryValue)]

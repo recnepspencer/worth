@@ -9,8 +9,7 @@ pub struct Lot { pub size: u64 }
 #[worth(name = "bank.tax")]
 pub struct Tax { pub rate: u64 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.price", question = EntityRef<Lot>, output = u64, reads(Tax::RATE))]
+#[worth_query_decl::question(name = "bank.price", question = EntityRef<Lot>, output = u64,)]
 pub struct Price;
 
 #[derive(WorthEntity)]
@@ -21,8 +20,7 @@ pub struct Appraisal {
     #[worth(answer)] pub amount: Option<u64>,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.live", question = EntityRef<Lot>, output = u64, reads(Lot::SIZE), require_fresh_occurrence)]
+#[worth_query_decl::question(name = "bank.live", question = EntityRef<Lot>, output = u64, require_fresh_occurrence)]
 pub struct Live;
 
 #[derive(WorthEntity)]

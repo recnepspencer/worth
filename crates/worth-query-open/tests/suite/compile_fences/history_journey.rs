@@ -1,5 +1,5 @@
 use worth_query_host::{BranchHead, Error, HistoryStep, Session};
-use worth_query_ops::{HeadWire, OpsSessionExt, PinnedSnapshotOpsExt};
+use worth_query_ops::{HeadWire, OpsSessionExt, ReadHeadOpsExt};
 
 #[path = "../ui/draft_group_read.rs"]
 mod draft_group_read;

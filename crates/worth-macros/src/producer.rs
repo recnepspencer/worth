@@ -7,7 +7,7 @@ use crate::attr::Attrs;
 use crate::fields::named_fields;
 
 const SETTLED_KEYS: &str = "name, version, subject, output, refusal, check(pass = P, fail = R), reads(..), reductions(..), folds(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), shares(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), emits(..), targets(..), rank, owner, footprint, reads_earlier(..), uses_earlier(..), probes_earlier(..), departing(..), predecessor(..), disputes(..), reaches(..), memo(..), reproducibility, require_fresh_occurrence";
-const RECIPE_KEYS: &str = "name, version, question, output, publishes, refusal, reads(..), reductions(..), folds(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), targets(..), reaches(..), memo(..), reproducibility, require_fresh_occurrence";
+const RECIPE_KEYS: &str = "name, version, question, output, publishes, refusal, reductions(..), folds(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), targets(..), reaches(..), memo(..), reproducibility, require_fresh_occurrence";
 /// The declared refusal type, or the one no producer can construct.
 pub(crate) fn refusal(attrs: &mut Attrs) -> Result<TokenStream> {
     Ok(match attrs.take("refusal")? {
@@ -60,7 +60,7 @@ fn attributes(input: &DeriveInput) -> Result<Attrs> {
     for key in ["evaluation", "required", "case"] {
         if let Some(entry) = attrs.take(key)? {
             return Err(Error::new(entry.span(), format!(
-                "remove {key}; derive WorthProducer for settlement, WorthRecipe for demand or WorthApprovalCase for approvals"
+                "remove {key}; derive WorthProducer for settlement, QuestionSpec for demand or WorthApprovalCase for approvals"
             )));
         }
     }
@@ -113,11 +113,19 @@ pub(crate) fn derive(input: DeriveInput, mode: Mode) -> Result<TokenStream> {
         ),
         Mode::Recipe => (
             None,
-            Some(attrs.required("question", "WorthRecipe")?.path()?.clone()),
+            Some(attrs.required("question", "QuestionSpec")?.path()?.clone()),
         ),
     };
     let mut set = crate::reads::Permissions::default();
     set.settled = subject.is_some();
+    if question.is_some()
+        && let Some(entry) = attrs.take("reads")?
+    {
+        return Err(Error::new(
+            entry.span(),
+            "questions record their reads as they run",
+        ));
+    }
     let check = check(&mut attrs, subject.is_some())?;
     let (output, refusal) = match &check {
         Some((pass, fail)) => (
@@ -197,7 +205,7 @@ pub(crate) fn derive(input: DeriveInput, mode: Mode) -> Result<TokenStream> {
     let memo_is_none = memo_entry
         .as_ref()
         .is_some_and(|e| matches!(&e.value, crate::attr::Value::Path(p) if p.is_ident("none")));
-    let check_memo = memo_entry.as_ref().filter(|_| !memo_is_none).map(|_| {
+    let check_memo = memo_entry.as_ref().filter(|_| !memo_is_none && subject.is_some()).map(|_| {
         let name = &input.ident;
         quote! { const _: () = ::core::assert!(<#name as ::worth_query_decl::lowering::WorthProducer>::PRODUCER.undeclared_memo_field().is_none(), "memo field is missing from reads(...)"); }
     });
@@ -272,13 +280,6 @@ pub(crate) fn derive(input: DeriveInput, mode: Mode) -> Result<TokenStream> {
     set.parse(&mut attrs)?;
     if let Some(memo_call) = explicit_memo {
         decl.extend(memo_call);
-    } else if matches!(mode, Mode::Recipe)
-        && !memo_is_none
-        && (!set.fields_is_empty() || !set.includes_is_empty())
-    {
-        decl.extend(quote!(.memo_if_nonempty(
-            <Self as ::worth_query_decl::lowering::WorthReadSet>::FIELDS
-        )));
     }
     if question.is_some() && attrs.has("emits") {
         return Err(Error::new(
@@ -342,7 +343,7 @@ pub(crate) fn derive(input: DeriveInput, mode: Mode) -> Result<TokenStream> {
     );
     let recipe = question.map(|question| {
         quote! {
-            impl ::worth_query_decl::lowering::WorthRecipe for #ident {
+            impl ::worth_query_decl::lowering::QuestionSpec for #ident {
                 type Question = #question;
             }
         }

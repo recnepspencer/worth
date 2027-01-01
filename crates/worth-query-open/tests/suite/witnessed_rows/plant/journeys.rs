@@ -139,7 +139,7 @@ impl Skid {
     }
 
     /// Every solid path this reader sees, and where it stands.
-    fn placed(&self, pin: &PinnedSnapshot<Plant>) -> BTreeMap<SettledRef<PlacedPath>, Point> {
+    fn placed(&self, pin: &ReadHead<Plant>) -> BTreeMap<SettledRef<PlacedPath>, Point> {
         let all = SpatialBox::new([-99.0; 3], [99.0; 3]).unwrap();
         let probe = (self.product, all);
         let page = pin.settled::<PlacedAreas>(probe).unwrap();
@@ -176,7 +176,7 @@ impl Skid {
     }
 
     /// What the drawing holds inside `tile`: corner, then width and height.
-    fn tile(&self, pin: &PinnedSnapshot<Plant>, tile: SpatialBox<2>) -> BTreeSet<[i64; 4]> {
+    fn tile(&self, pin: &ReadHead<Plant>, tile: SpatialBox<2>) -> BTreeSet<[i64; 4]> {
         let probe = (self.view, tile);
         let rows = pin.settled::<Tiles>(probe).unwrap().complete().unwrap();
         let areas = rows.iter().map(|row| {

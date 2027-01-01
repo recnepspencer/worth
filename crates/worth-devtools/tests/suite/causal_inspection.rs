@@ -3,9 +3,7 @@
 use worth_devtools::DevToolsDock;
 use worth_query_decl::{lowering::FieldId, EntityId, EntityRef, PurposeId};
 use worth_query_host::{Acted, Error, GrantTarget, Pace, Run, Session, MAIN};
-use worth_query_ops::{
-    CausalBudget, OpsLiveExt, OpsLiveGroupExt, OpsSessionExt, PinnedSnapshotOpsExt,
-};
+use worth_query_ops::{CausalBudget, OpsLiveExt, OpsLiveGroupExt, OpsSessionExt, ReadHeadOpsExt};
 
 use super::fixture::{contractor, PUBLIC};
 use super::inspection::{insert, trace, Detail, InsertDetail, Row, Rows, Trace};

@@ -11,7 +11,7 @@ use super::program::{
 use crate::suite::fixture::{config, principal, EDITOR};
 use crate::suite::one_job::{runs, AskOnce};
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{Confined, Demanded, Error, Home, RefusalKind};
+use worth_query_host::{Demanded, Error, Home, Reads, RefusalKind};
 use worth_query_open::{Media, RamDisk, RamMedia};
 
 /// Which layer answers 0 over the failure.
@@ -56,7 +56,7 @@ fn stored() -> (RamDisk, EntityId, EntityRef<Solid>) {
 /// The stored home again, with the middle child of three measuring the
 /// attachment.
 fn reopened(disk: &RamDisk, count: usize, by: Handler) -> Home<Assembly> {
-    let load = move |c: &Confined<'_, Assembly, Measure>, id: EntityRef<Solid>| {
+    let load = move |c: &Reads<'_, Assembly, Measure>, id: EntityRef<Solid>| {
         c.decode_blob(id, Solid::DRAWING, 1 << 20, |reader| {
             let read = std::io::copy(reader, &mut std::io::sink());
             match (read, by) {
@@ -162,7 +162,7 @@ fn an_answer_over_a_missing_attachment_does_not_outlive_its_absence() {
 #[test]
 fn an_attachment_past_the_callers_own_bound_refuses_alike_and_may_be_answered_over() {
     let (disk, editor, id) = stored();
-    fn small<W>(c: &Confined<'_, Assembly, W>, id: EntityRef<Solid>) {
+    fn small<W>(c: &Reads<'_, Assembly, W>, id: EntityRef<Solid>) {
         let small = c.decode_blob(id, Solid::DRAWING, 8, |_| Ok(1));
         assert!(
             matches!(small, Err(ref e) if e.code() == "HOST_EXECUTION_STOPPED"),

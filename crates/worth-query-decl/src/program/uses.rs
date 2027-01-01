@@ -334,7 +334,7 @@ fn check_producer(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<(), 
             "it uses a question or fold the program does not list",
         ));
     }
-    if producer.read_set().is_empty() && !asks {
+    if !producer.is_asked() && producer.read_set().is_empty() {
         return Err(Error::invalid(
             producer.name(),
             "declare a field in `reads(Entity::FIELD)`",

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use worth_query_ops::{OpsLiveExt, OpsQueryPageExt};
 
 use worth_query_decl::ScopeKey;
-use worth_query_host::{GrantTarget, Pace, SnapshotRead, MAIN};
+use worth_query_host::{GrantTarget, Pace, MAIN};
 use worth_query_ops::QueryPlan;
 
 use super::super::fixture::{grant, Held, Seen, VIEWER};

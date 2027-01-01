@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use worth_query_ops::{MeterReading, Usage};
 
-use worth_query_host::{ChargedBytes, Confined, Demanded, Error, Home, Session};
+use worth_query_host::{ChargedBytes, Demanded, Error, Home, Reads, Session};
 use worth_query_open::{MemoBudget, RamDisk};
 
 use super::budgets::charged;
@@ -55,7 +55,7 @@ fn await_sibling(ready: impl Fn() -> bool) {
 }
 
 /// Answers 0 for a batch that met a child's own refusal.
-fn tolerant(c: &Confined<'_, Assembly, Report>, fan: &Fan) -> Said {
+fn tolerant(c: &Reads<'_, Assembly, Report>, fan: &Fan) -> Said {
     match summed(c, fan) {
         Err(Demanded::Host(ref e)) if e.code() == "HOST_UNKNOWN_BOOKMARK" => Ok(0),
         answer => answer,
@@ -97,7 +97,7 @@ fn outcome(children: &'static [Child], units: u64, count: usize, first: usize) -
 /// The [`outcome`], with every answer `kept` durably or in memory only.
 fn ran(children: &'static [Child], units: u64, count: usize, first: usize, kept: bool) -> Outcome {
     let (started, asked) = (AtomicUsize::new(0), AtomicBool::new(false));
-    let measure = move |c: &Confined<'_, Assembly, Measure>, gauge: &Gauge| {
+    let measure = move |c: &Reads<'_, Assembly, Measure>, gauge: &Gauge| {
         let Gauge::Key(key) = gauge else {
             panic!("{gauge:?}")
         };
@@ -251,7 +251,7 @@ fn a_later_siblings_leaf_is_paid_in_order_without_repeating_the_callback() {
 fn a_shared_loan_declined_without_spending_still_needs_its_question_to_fit() {
     let run = |count| {
         let published = AtomicBool::new(false);
-        let measure = move |c: &Confined<'_, Assembly, Measure>, gauge: &Gauge| match gauge {
+        let measure = move |c: &Reads<'_, Assembly, Measure>, gauge: &Gauge| match gauge {
             Gauge::Key(0) => charged(c, 2),
             Gauge::Key(key @ (1 | 2)) => {
                 if count > 0 && *key == 1 {

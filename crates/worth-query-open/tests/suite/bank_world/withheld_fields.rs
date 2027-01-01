@@ -11,7 +11,7 @@ use std::sync::Arc;
 use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::{ChangeKind, Frame, SnapshotRead, Stamp, MAIN};
+use worth_query_host::{ChangeKind, Frame, Stamp, MAIN};
 use worth_query_ops::Changes;
 
 use super::super::fixture::text;

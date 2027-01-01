@@ -2,9 +2,9 @@
 mod checks;
 use checks::{Bins, Carton, Weight as Exposure};
 use worth_query_decl::EntityRef;
-use worth_query_host::{PinnedSnapshot, SnapshotRead};
+use worth_query_host::{ReadHead};
 
-fn read(pin: &PinnedSnapshot<Bins>, other: EntityRef<Carton>) {
+fn read(pin: &ReadHead<Bins>, other: EntityRef<Carton>) {
     let _ = pin.output::<Exposure>(other);
 }
 

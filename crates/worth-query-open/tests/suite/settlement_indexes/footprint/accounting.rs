@@ -1,9 +1,9 @@
 use super::*;
 use edits::{opening, Visits};
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsCommittedExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::ProducerStats;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[test]
 fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Result<(), Error> {
@@ -125,8 +125,8 @@ fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Res
 #[test]
 fn registered_producer_refuses_outer_pin_and_recovers() -> Result<(), Error> {
     use std::sync::{OnceLock, Weak};
-    use worth_query_host::PinnedSnapshot;
-    let captured = Arc::new(OnceLock::<Weak<PinnedSnapshot<Model>>>::new());
+    use worth_query_host::ReadHead;
+    let captured = Arc::new(OnceLock::<Weak<ReadHead<Model>>>::new());
     let outer = captured.clone();
     let home =
         worth_query_open::HomeBuilder::<Model>::new(RamMedia::new(&RamDisk::new()), config())

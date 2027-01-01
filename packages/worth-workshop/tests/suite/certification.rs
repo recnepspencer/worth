@@ -15,10 +15,10 @@ use worth_jobs::{
 };
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, EvidenceRef,
-    RebacPolicy, Rights, WorthEntity, WorthQuery,
+    RebacPolicy, Rights, WorthEntity,
 };
 use worth_query_host::{
-    Acted, Confined, Draft, Grant, GrantTarget, Home, Run, Session, SnapshotRead, Standing, MAIN,
+    Acted, Draft, Grant, GrantTarget, Home, Reads, Run, Session, Standing, MAIN,
 };
 use worth_query_open::{HomeConfig, RamMedia};
 use worth_query_ops::OpsSessionExt;
@@ -35,8 +35,7 @@ pub struct Parcel {
 }
 
 /// Every parcel the reader may see.
-#[derive(WorthQuery)]
-#[worth(name = "relay.parcels", from = Parcel, ability = Read, order_by(label))]
+#[worth_query_decl::listing(name = "relay.parcels", from = Parcel, ability = Read, order_by(label))]
 pub struct Parcels;
 
 /// An order the relay hands on.
@@ -46,14 +45,12 @@ pub struct Handoff {
     pub number: u64,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "relay.handing", question = EntityRef<Handoff>, reads(Handoff::NUMBER),
-        memo(Handoff::NUMBER), output = PoRef)]
+#[worth_query_decl::question(name = "relay.handing", question = EntityRef<Handoff>, memo(Handoff::NUMBER), output = PoRef)]
 pub struct Handing;
 
 impl Handing {
     fn evaluate(
-        reads: &Confined<'_, Relay, Self>,
+        reads: &Reads<'_, Relay, Self>,
         handoff: &EntityRef<Handoff>,
     ) -> Result<PoRef, worth_query_host::Demanded> {
         let handoff = *handoff;
@@ -74,8 +71,7 @@ pub struct Synced {
     pub ack: Option<ErpAck>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "relay.syncs", from = Synced, ability = Read, order_by(handoff))]
+#[worth_query_decl::listing(name = "relay.syncs", from = Synced, ability = Read, order_by(handoff))]
 pub struct Syncs;
 
 #[worth_query_host::action(

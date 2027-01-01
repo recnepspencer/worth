@@ -4,9 +4,7 @@
 //! single-use step-up it demands stays unspent until a commit spends it.
 
 use worth_query_decl::{Ability, BranchProtection};
-use worth_query_host::{
-    action_intent, Acted, Error, GrantTarget, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{action_intent, Acted, Error, GrantTarget, Run, Session, MAIN};
 
 use super::super::fixture::{
     entrant, grant, guarded_home, issuer, principal, Invoice, EDITED_ELSEWHERE, EDITOR, OWNER,

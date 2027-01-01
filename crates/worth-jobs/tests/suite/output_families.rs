@@ -12,9 +12,9 @@ use worth_jobs::{
 use worth_query_decl::lowering::{FamilyAnswer, PartLayout};
 use worth_query_decl::{
     BlobField, EntityRef, EvidenceRef, InlineBytes, ProducerRefusal, PurposeId, WorthBinaryValue,
-    WorthEntity, WorthQuery, WorthRecipe,
+    WorthEntity,
 };
-use worth_query_host::{Confined, Run, Session, SnapshotRead, Standing, Work};
+use worth_query_host::{Reads, Run, Session, Standing, Work};
 use worth_query_open::{AnswerRejection, UploadedParts};
 use worth_query_ops::ReclaimLimits;
 
@@ -37,16 +37,14 @@ pub enum Flawed {
     Hollow { key: u64 },
 }
 
-#[derive(WorthRecipe)]
-#[worth(name = "desk.grid", question = EntityRef<Quote>,  output = Cells, refusal = Flawed,
-        reads(Quote::{WANTED, FIRST, SECOND, SEALED}, Artifact::DATA, Restricted::DATA),
+#[worth_query_decl::question(name = "desk.grid", question = EntityRef<Quote>,  output = Cells, refusal = Flawed,
         memo(Quote::WANTED, Quote::FIRST, Quote::SECOND, Quote::SEALED, Artifact::DATA,
         Restricted::DATA))]
 pub struct Grid;
 
 impl Grid {
     pub(crate) fn evaluate<P>(
-        r: &Confined<'_, P, Self>,
+        r: &Reads<'_, P, Self>,
         quote: &EntityRef<Quote>,
     ) -> Result<
         Cells,
@@ -118,12 +116,10 @@ pub(super) fn tiled(
     Ok(())
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "desk.fields", from = Field, ability = Read, order_by(quote))]
+#[worth_query_decl::listing(name = "desk.fields", from = Field, ability = Read, order_by(quote))]
 pub struct Fields;
 
-#[derive(WorthQuery)]
-#[worth(name = "desk.tiles", from = Tile, ability = Read, order_by(key))]
+#[worth_query_decl::listing(name = "desk.tiles", from = Tile, ability = Read, order_by(key))]
 pub struct Tiles;
 
 pub struct Solve;
@@ -190,10 +186,7 @@ fn lease(s: &Staging, keys: &[u64]) -> Test<SignedJobLease> {
 pub(super) fn solved(session: &Session<Desk>) -> Test<Vec<EntityRef<Field>>> {
     let pin = session.pin()?;
     let mut fields = Vec::new();
-    for row in pin
-        .query_with(Fields, worth_query_host::QueryOptions::All)?
-        .rows()
-    {
+    for row in pin.query_all(Fields)?.rows() {
         let row = row.id()?;
         if matches!(pin.standing(row)?, Some(Standing::Current { .. })) {
             fields.push(row);

@@ -2,7 +2,7 @@
 //! text, beside the value it evaluates to. The source is an ordinary
 //! branch cell (it merges three-way, like any text field); the evaluated
 //! value is an output the commit settles whenever the source or anything
-//! it reads changes, read with `PinnedSnapshot::formula_value`. A write whose
+//! it reads changes, read with `ReadHead::formula_value`. A write whose
 //! source does not admit over the row's fields is refused, naming the
 //! span of the source at fault.
 

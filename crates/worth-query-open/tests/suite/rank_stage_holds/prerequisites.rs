@@ -5,7 +5,7 @@
 //! guided by a shaving, which is its footprint.
 use super::*;
 use crate::suite::fixture::{principal, OWNER};
-use worth_query_host::{Acted, Run, SnapshotRead};
+use worth_query_host::{Acted, Run};
 
 #[derive(WorthEntity)]
 #[worth(name = "planing.bench")]

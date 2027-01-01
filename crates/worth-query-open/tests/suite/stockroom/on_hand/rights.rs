@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[test]
 fn rights_alone_decide_disclosure_and_hidden_edits_never_wake_a_reading() -> Result<(), Error> {

@@ -1,6 +1,6 @@
 use super::*;
 use worth_query_decl::lowering::Footprint;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsCommittedExt;
 
 fn carry(named: bool) -> Result<(usize, u64), Error> {

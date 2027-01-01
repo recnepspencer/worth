@@ -39,8 +39,7 @@ pub struct Held;
 #[derive(worth_query_decl::WorthRelation)]
 #[worth(name="demo.required",from=Input,to=Piece)]
 pub struct Required;
-#[derive(WorthQuery)]
-#[worth(name="demo.pieces",from=Piece,public,order_by(number))]
+#[worth_query_decl::listing(name="demo.pieces",from=Piece,public,order_by(number))]
 pub struct Pieces;
 
 #[derive(WorthEntity)]
@@ -189,8 +188,11 @@ fn open(disk: &RamDisk, priced: bool, calls: Arc<AtomicUsize>) -> Home<Demo> {
 
 type PieceHistory = EntityLineage<EntityRef<Piece>>;
 
-fn pieces(v: &(impl SnapshotRead<Demo> + OpsReadExt<Demo>)) -> Result<Vec<PieceHistory>, Error> {
-    v.query(Pieces)?
+fn pieces(
+    v: &(impl worth_query_host::ReadSource<Demo> + OpsReadExt<Demo>),
+) -> Result<Vec<PieceHistory>, Error> {
+    v.as_view()
+        .query(Pieces)?
         .rows()
         .iter()
         .map(|row| Ok(v.lineage_of(row.id()?)?.unwrap()))
@@ -206,24 +208,24 @@ enum Reunion {
 }
 
 fn check(
-    v: &(impl SnapshotRead<Demo> + OpsReadExt<Demo>),
+    v: &(impl worth_query_host::ReadSource<Demo> + OpsReadExt<Demo>),
     input: EntityRef<Input>,
     root: &PieceHistory,
     expected: &[PieceHistory],
     links: (bool, bool),
 ) -> Result<(), Error> {
     assert_eq!(pieces(v)?, expected);
-    let edited = v.row(input)?;
+    let edited = v.as_view().row(input)?;
     assert_eq!((edited.left, edited.right), (10, 20));
     for part in expected {
-        assert_eq!(v.row(part.entity)?.number, 30);
+        assert_eq!(v.as_view().row(part.entity)?.number, 30);
     }
     if let [joined] = expected {
         assert_eq!(v.edge::<Held>(input, joined.entity)?, links.0);
         assert_eq!(v.edge::<Required>(input, joined.entity)?, links.1);
         for name in [root.name, joined.name] {
             assert_eq!(
-                v.resolve_name(name, NameSelection::Exact)?,
+                v.as_view().resolve_name(name, NameSelection::Exact)?,
                 ResolvedName::Exact(joined.entity.id())
             );
         }

@@ -5,7 +5,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_query_ops::{OpsLiveExt, OpsSessionExt};
 
 use worth_query_host::{Acted, ChangeKind, Frame, Home, Pace, RowChange, Run, Session, MAIN};

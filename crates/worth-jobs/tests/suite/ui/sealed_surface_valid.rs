@@ -10,7 +10,7 @@ use worth_query_decl::{
     worth_program, BlobField, BranchAuthorization, EntityRef, EvidenceRef, PurposeId, RebacPolicy,
     WorthAction, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Confined, Draft, PinnedSnapshot, Session, SnapshotRead};
+use worth_query_host::{Reads, Draft, ReadHead, Session};
 
 /// Asks every question of an artifact.
 #[derive(WorthAction)]
@@ -50,13 +50,11 @@ pub struct Artifact {
     pub data: Option<BlobField<Pages>>,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "ui.brief", question = EntityRef<Artifact>, reads(Artifact::PAGES),
-        memo(Artifact::PAGES), output = Pages)]
+#[worth_query_decl::question(name = "ui.brief", question = EntityRef<Artifact>, memo(Artifact::PAGES), output = Pages)]
 pub struct Brief;
 
 impl Brief {
-    fn evaluate(reads: &Confined<'_, Desk, Self>, artifact: &EntityRef<Artifact>) -> Result<Pages,worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>> {
+    fn evaluate(reads: &Reads<'_, Desk, Self>, artifact: &EntityRef<Artifact>) -> Result<Pages,worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>> {
         let artifact = *artifact;
         let pages = reads.field(artifact, Artifact::PAGES)?.present();
         Ok(Pages {
@@ -173,7 +171,7 @@ fn follow(jobs: &JobHost<Desk>, viewer: &Session<Desk>, job: JobId) -> Result<Jo
     jobs.status(viewer, job)
 }
 
-fn payload(pin: &PinnedSnapshot<Desk>, answer: EntityRef<Answer>) -> Result<u64, Error> {
+fn payload(pin: &ReadHead<Desk>, answer: EntityRef<Answer>) -> Result<u64, Error> {
     use worth_jobs::ReadPin;
     pin.part::<Page>(answer, (0, 1))
 }

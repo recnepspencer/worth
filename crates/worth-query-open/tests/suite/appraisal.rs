@@ -8,11 +8,10 @@ use super::fixture::{
 use worth_query_decl::lowering::{FoldLaw, Reduced};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, EvidenceRef, ExactSum, RebacPolicy, SpatialBox,
-    Timestamp, WorthEntity, WorthFold, WorthIndex, WorthQuery,
+    Timestamp, WorthEntity, WorthFold, WorthIndex,
 };
 use worth_query_host::{
-    Acted, Confined, Draft, Error, GrantTarget, Home, HomeId, PinnedSnapshot, Run, Session,
-    SnapshotRead, Standing, MAIN,
+    Acted, Draft, Error, GrantTarget, Home, HomeId, ReadHead, Reads, Run, Session, Standing, MAIN,
 };
 use worth_query_open::{
     CursorKey, DirectoryMode, HomeBuilder, HomeConfig, RamDisk, RamMedia, RecoveryLimits,
@@ -54,17 +53,14 @@ impl FoldLaw for Adjoining {
     }
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.price", question = EntityRef<Property>, output = u64, reads(Property::SIZE), memo(Property::SIZE))]
+#[worth_query_decl::question(name = "bank.price", question = EntityRef<Property>, output = u64, memo(Property::SIZE))]
 pub struct Price;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.count", question = EntityRef<Property>, output = Availability, reads(Property::AREA), probes(Areas), memo(Property::AREA))]
+#[worth_query_decl::question(name = "bank.count", question = EntityRef<Property>, output = Availability, probes(Areas), memo(Property::AREA))]
 pub struct Count;
 pub type Availability = Option<u64>;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.district", question = EntityRef<Property>, output = u64, reads(Property::NOTE), folds(Adjoining))]
+#[worth_query_decl::question(name = "bank.district", question = EntityRef<Property>, output = u64, folds(Adjoining))]
 pub struct District;
 
 #[derive(WorthEntity)]
@@ -104,12 +100,10 @@ pub struct Filing {
     number: u64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "bank.filings", from = Filing, public, order_by(number))]
+#[worth_query_decl::listing(name = "bank.filings", from = Filing, public, order_by(number))]
 pub struct Filings;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.filed", question = EntityRef<Property>, output = u64, reads(Property::NOTE, Filing::NUMBER), memo(Filing::NUMBER))]
+#[worth_query_decl::question(name = "bank.filed", question = EntityRef<Property>, output = u64, memo(Filing::NUMBER))]
 pub struct Filed;
 
 #[derive(WorthEntity)]
@@ -123,12 +117,10 @@ pub struct Search {
 }
 
 /// A second hop distinguishes direct from recursive question evidence.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.estimate", question = EntityRef<Property>, output = u64, uses(Price))]
+#[worth_query_decl::question(name = "bank.estimate", question = EntityRef<Property>, output = u64, uses(Price))]
 pub struct Estimate;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.quote", question = EntityRef<Property>, output = u64, reads(Property::SIZE), memo(Property::SIZE), uses(Estimate))]
+#[worth_query_decl::question(name = "bank.quote", question = EntityRef<Property>, output = u64, memo(Property::SIZE), uses(Estimate))]
 pub struct Quote;
 
 #[derive(WorthEntity)]
@@ -363,7 +355,7 @@ worth_program! {
 type Lot = EntityRef<Property>;
 type Row = EntityRef<Appraisal>;
 
-fn price<W>(c: &Confined<'_, Bank, W>, lot: Lot) -> Result<u64, Error> {
+fn price<W>(c: &Reads<'_, Bank, W>, lot: Lot) -> Result<u64, Error> {
     let size = c.field(lot, Property::SIZE)?.present();
     Ok(2 * size.ok_or_else(|| worth_query_host::Error::not_found_entity(lot.id()))?)
 }
@@ -386,11 +378,7 @@ fn installed(bank: HomeBuilder<Bank>) -> HomeBuilder<Bank> {
             let adjoining = c.fold::<Adjoining>(*lot)?;
             Ok(u64::from(adjoining == Reduced::Complete(ExactSum::of(1))))
         })
-        .bind_recipe::<Filed>(|c, _| {
-            Ok(c.query_with(Filings, worth_query_host::QueryOptions::All)?
-                .into_rows()
-                .len() as u64)
-        })
+        .bind_recipe::<Filed>(|c, _| Ok(c.query_all(Filings)?.into_rows().len() as u64))
         .bind_recipe::<Estimate>(|c, lot| Ok(answered(c.ask::<Price>(lot)?)))
         .bind_recipe::<Quote>(|c, lot| Ok(answered(c.ask::<Estimate>(lot)?)))
 }
@@ -453,7 +441,7 @@ fn ask(s: &Session<Bank>, lot: Lot) -> Row {
     edit_lot(s, lot, vec![BankOp::RequestAppraisal { lot }]).appraisals[0]
 }
 
-fn current(pin: &PinnedSnapshot<Bank>, row: Row) -> worth_query_host::CommitId {
+fn current(pin: &ReadHead<Bank>, row: Row) -> worth_query_host::CommitId {
     let Some(Standing::Current { value, asked_on }) = pin.standing(row).unwrap() else {
         panic!("expected current")
     };
@@ -461,7 +449,7 @@ fn current(pin: &PinnedSnapshot<Bank>, row: Row) -> worth_query_host::CommitId {
     asked_on
 }
 
-fn retired(pin: &PinnedSnapshot<Bank>, row: Row) {
+fn retired(pin: &ReadHead<Bank>, row: Row) {
     let Some(Standing::Retired { historical: price }) = pin.standing(row).unwrap() else {
         panic!("expected retired")
     };

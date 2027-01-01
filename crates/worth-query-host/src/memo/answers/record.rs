@@ -3,7 +3,7 @@ use super::predicates::Probe;
 use super::{Error, Pinned};
 use std::collections::BTreeSet;
 use worth_id::EntityId;
-use worth_query_decl::lowering::{RawIndexProbe, WorthProjection, WorthRow};
+use worth_query_decl::lowering::{RawIndexProbe, RowSelection, WorthRow};
 use worth_query_runtime::{stored_producer as producer, stored_stamp as stamp};
 use worth_relational::{FieldSelection, ReadSession, RecordedRead as Read, RecordedReads};
 use worth_value::encode_column;
@@ -14,7 +14,7 @@ pub(super) fn installed(pinned: &Pinned, reads: &RecordedReads) -> bool {
         .iter()
         .all(|s| producer(&pinned.core.program, s.name).map(stamp) == Some(*s))
 }
-impl super::ConfinedCore<'_> {
+impl super::Recording<'_> {
     pub(super) fn observe_row(&self, row: EntityId, aspects: FieldSelection) {
         self.call
             .evidence
@@ -92,8 +92,8 @@ pub(super) fn predicate(
     }
     Ok(())
 }
-impl super::ConfinedCore<'_> {
-    pub(super) fn batch_read<M: WorthProjection>(
+impl super::Recording<'_> {
+    pub(super) fn batch_read<M: RowSelection>(
         &self,
         relation: &'static str,
         sources: impl Iterator<Item = EntityId>,

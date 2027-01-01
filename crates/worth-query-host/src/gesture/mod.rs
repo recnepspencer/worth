@@ -15,7 +15,7 @@ use worth_query_decl::lowering::{Action, Declares, Latest, ProgramScope, WorthAc
 use worth_relational::Reader;
 
 use crate::home::Core;
-use crate::read::PinnedSnapshot;
+use crate::read::ReadHead;
 use crate::session::Session;
 use crate::write::{Acted, InstalledAction, Run};
 use crate::Error;
@@ -81,8 +81,8 @@ impl<P: ProgramScope> WorkspaceGesture<P> {
     }
 
     /// Pins the gesture's head as its principal observes it.
-    pub fn pin(&self) -> Result<PinnedSnapshot<P>, Error> {
-        PinnedSnapshot::head(&self.core, self.gesture, self.actor)
+    pub fn pin(&self) -> Result<ReadHead<P>, Error> {
+        ReadHead::head(&self.core, self.gesture, self.actor)
     }
 
     /// Runs installed declared action `A` on the gesture as

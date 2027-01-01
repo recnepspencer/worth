@@ -4,10 +4,8 @@
 //! row leaving by its position), and a query's pages walked by cursor to
 //! the last.
 
-use worth_query_decl::lowering::{Declares, Query, WorthQuery};
-use worth_query_host::{
-    DisclosedEntity, Frame, PinnedSnapshot, QueryOptions, QueryPage, RowDelta, SnapshotRead,
-};
+use worth_query_decl::lowering::{Declares, PageSpec, Query};
+use worth_query_host::{DisclosedEntity, Frame, QueryPage, ReadHead, RowDelta};
 
 use super::lens::e;
 
@@ -63,8 +61,8 @@ fn delta_told<E>(delta: &RowDelta<E>, rows: &[DisclosedEntity<E>]) -> String {
 
 /// Every page of `query` that `pin` serves, followed by cursor from the
 /// first: each page's rows, entity ids aside.
-pub fn walk<P: Declares<Query, Q>, Q: WorthQuery>(
-    pin: &PinnedSnapshot<P>,
+pub fn walk<P: Declares<Query, Q>, Q: PageSpec>(
+    pin: &ReadHead<P>,
     query: fn() -> Q,
 ) -> Result<Vec<Vec<String>>, String> {
     let mut page = pin.query(query()).map_err(e)?;
@@ -77,8 +75,6 @@ pub fn walk<P: Declares<Query, Q>, Q: WorthQuery>(
         if pages.len() == WALK {
             return Err(format!("paging: {WALK} pages and the cursor goes on"));
         }
-        page = pin
-            .query_with(query(), QueryOptions::After(&next))
-            .map_err(e)?;
+        page = pin.query_after(query(), &next).map_err(e)?;
     }
 }

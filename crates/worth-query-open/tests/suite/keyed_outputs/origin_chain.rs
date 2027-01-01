@@ -5,7 +5,6 @@ use crate::suite::fixture::OWNER;
 use std::collections::BTreeSet;
 use worth_query_decl::lowering::WorthKey;
 use worth_query_decl::{BoundedVec, WorthGroup, WorthKey};
-use worth_query_host::SnapshotRead;
 
 #[derive(WorthEntity)]
 #[worth(name = "route.book")]
@@ -79,8 +78,7 @@ pub fn edit(
     }
     Ok(out)
 }
-#[derive(WorthQuery)]
-#[worth(name="route.items",from=Item,public,order_by(number))]
+#[worth_query_decl::listing(name="route.items",from=Item,public,order_by(number))]
 pub struct Items;
 #[worth_query_host::action(
     name = "route.core.set_generator_substitute",

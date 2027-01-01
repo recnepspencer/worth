@@ -11,8 +11,7 @@ use worth_query_decl::{
     WorthNamingScheme,
 };
 use worth_query_host::{
-    Error, Grant, GrantTarget, Home, NameSelection, ResolvedName, ReviewTarget, Session,
-    SnapshotRead, MAIN,
+    Error, Grant, GrantTarget, Home, NameSelection, ResolvedName, ReviewTarget, Session, MAIN,
 };
 use worth_query_open::RamDisk;
 use worth_query_ops::{OpsConflictReviewExt, OpsHome, OpsReadExt};

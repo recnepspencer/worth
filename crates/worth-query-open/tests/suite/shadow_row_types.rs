@@ -14,9 +14,9 @@ use worth_query_decl::lowering::{EntityDecl, WorthEntity, WorthRow};
 use worth_query_decl::{
     lowering::DisclosedField, lowering::FieldDecl, lowering::Openness, worth_program,
     BranchAuthorization, Error as DeclError, InlineBytes, RebacPolicy, WorthBinaryValue,
-    WorthEntity, WorthQuery,
+    WorthEntity,
 };
-use worth_query_host::SnapshotRead;
+
 use worth_query_host::{Draft, Error, Home, Pace, Session};
 use worth_query_open::{RamDisk, RamMedia};
 
@@ -49,12 +49,10 @@ pub struct Shadow {
     pub label: u32,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "shadow.sensors", from = Sensor, public)]
+#[worth_query_decl::listing(name = "shadow.sensors", from = Sensor, public)]
 pub struct Sensors;
 
-#[derive(WorthQuery)]
-#[worth(name = "shadow.shadows", from = Shadow, public)]
+#[worth_query_decl::listing(name = "shadow.shadows", from = Shadow, public)]
 pub struct Shadows;
 
 /// The sensor's declaration over the shadow's fields, which its field
@@ -91,8 +89,7 @@ impl WorthEntity for Forged {
     }
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "shadow.forgeries", from = Forged, public)]
+#[worth_query_decl::listing(name = "shadow.forgeries", from = Forged, public)]
 pub struct Forgeries;
 
 /// The row type of the query a door is asked for.
@@ -106,8 +103,7 @@ pub enum Over {
 }
 
 /// Counts rows of a query over the sensors; it reads no other table.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "shadow.tally", question = Over, output = u64, reads(Sensor::RANK), memo = none)]
+#[worth_query_decl::question(name = "shadow.tally", question = Over, output = u64,)]
 pub struct Tally;
 
 #[worth_query_host::action(name = "shadow.record", writes(Sensor))]

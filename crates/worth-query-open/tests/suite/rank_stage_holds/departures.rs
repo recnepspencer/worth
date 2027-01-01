@@ -4,7 +4,6 @@
 //! name retires only once no writer of the pool may run, and the names
 //! settled before then have woken whoever reads them.
 use super::*;
-use worth_query_host::SnapshotRead;
 
 #[test]
 fn a_held_raise_splits_a_peg_its_removed_neighbour_left_before_the_layout_boundary() {

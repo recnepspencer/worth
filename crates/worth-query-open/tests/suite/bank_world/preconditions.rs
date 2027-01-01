@@ -4,7 +4,6 @@
 //! stores, so the same set expected or written again matches it.
 
 use std::collections::BTreeSet;
-use worth_query_host::SnapshotRead;
 
 use worth_query_decl::BoundedString;
 

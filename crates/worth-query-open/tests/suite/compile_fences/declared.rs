@@ -3,10 +3,10 @@ use worth_query_decl::lowering::{Declares, Entity};
 use worth_query_decl::FormulaField;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
-    WorthIndex, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer, WorthReach, WorthReads,
+    WorthIndex, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer, WorthReach,
 };
 pub use worth_query_host::OrderedProbe;
-use worth_query_host::{Draft, EntityName, Error, InstalledAction, NameSelection, SnapshotRead};
+use worth_query_host::{Draft, EntityName, Error, InstalledAction, NameSelection};
 use worth_query_open::{HomeBuilder, ProducerReads, ProducerStop};
 
 #[derive(WorthEntity)]
@@ -59,8 +59,7 @@ pub enum Role {
 #[worth(name="tasks.names",entity=Task,role=Role)]
 pub struct Names;
 
-#[derive(WorthReads)]
-#[worth(reads(Task::POSITION))]
+#[worth_query_decl::settle_inputs(reads(Task::POSITION))]
 pub struct Position;
 
 #[derive(WorthProducer)]
@@ -80,13 +79,11 @@ pub struct Lines;
 pub struct Claims;
 
 /// What a task costs, asked when it is wanted.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="tasks.price",question=EntityRef<Task>,output=i64,reads(Task::COST))]
+#[worth_query_decl::question(name="tasks.price",question=EntityRef<Task>,output=i64,)]
 pub struct Price;
 
 /// What a board costs, from the prices of its tasks.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="tasks.bill",question=EntityRef<Board>,output=i64,reads(Board::VERSION),uses(Price))]
+#[worth_query_decl::question(name="tasks.bill",question=EntityRef<Board>,output=i64,uses(Price))]
 pub struct Bill;
 
 #[derive(WorthAction)]

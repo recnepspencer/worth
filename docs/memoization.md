@@ -2,8 +2,8 @@
 
 ## Installed questions
 
-Derive `WorthRecipe` (or attach `#[worth_query_host::recipe]`) and list it in `declare:`. Declare its typed question,
-output, direct reads and child recipes. A custom question derives
+Attach `#[worth_query_host::question]` to the function or use `#[worth_query_decl::question]` for a manual binding and list it in `declare:`. Declare its typed question,
+output and child questions. The host records the fields read on each path. A custom question derives
 `WorthQuestion` and `WorthBinaryValue`. It includes every variable input in its binary
 encoding (at most 4,096 bytes). With `#[worth(subject = item)]`, `about()` returns the id
 of the `item: EntityRef<Item>` field. Without that attribute it returns `None`.
@@ -11,11 +11,9 @@ of the `item: EntityRef<Item>` field. Without that attribute it returns `None`.
 a subject grants no authority to read it.
 
 ```rust
-use worth_query_host::SnapshotRead;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
-#[derive(WorthRecipe)]
-#[worth(name = "shop.price", question = EntityRef<Item>, output = u64, reads(Item::CENTS))]
+#[worth_query_decl::question(name = "shop.price", question = EntityRef<Item>, output = u64)]
 pub struct Price;
 
 let (home, _) = builder.bind_recipe::<Price>(|c, item| {
@@ -29,7 +27,7 @@ Register exactly one implementation per declared question. Opening a home
 with a missing or duplicate implementation returns `HOST_RECIPE_BINDING`.
 Bump the producer version when the implementation, inputs or meaning changes.
 The recipe must derive its answer from the question and the reads through
-`Confined`. A clock, mutable capture or another snapshot would make reuse
+`Reads`. A clock, mutable capture or another snapshot would make reuse
 unsound. Observational producers require a fresh occurrence.
 
 ## Asking and saving
@@ -39,7 +37,7 @@ cancellation token, call `job.ask::<Price>(&item)?` inside a compute job.
 To save the answer, give the job a writer from the same home.
 
 ```rust
-use worth_query_ops::{OpsHome, PinnedSnapshotOpsExt};
+use worth_query_ops::{OpsHome, ReadHeadOpsExt};
 
 let writer = OpsHome::new(&home).memo_writer();
 let job = pin.compute_job(budget, stop)?;

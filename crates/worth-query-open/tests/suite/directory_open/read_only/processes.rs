@@ -3,10 +3,9 @@
 //! or read, and the rest only read. Each reads one whole revision.
 
 use std::process::{Child, Command, Stdio};
-use worth_query_host::SnapshotRead;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::PinnedSnapshot;
+use worth_query_host::ReadHead;
 
 use super::{
     create, fs, in_directory, open, reader, Acted, Doc, Docs, Drive, DriveEdit, EntityId,
@@ -28,7 +27,7 @@ fn owner(home: &Home<Drive>) -> EntityId {
 }
 
 /// The rows, which no command adds to or removes.
-fn docs(pin: &PinnedSnapshot<Drive>) -> Vec<EntityRef<Doc>> {
+fn docs(pin: &ReadHead<Drive>) -> Vec<EntityRef<Doc>> {
     let mut page = pin.query(Docs).unwrap();
     let mut docs = Vec::new();
     loop {
@@ -37,9 +36,7 @@ fn docs(pin: &PinnedSnapshot<Drive>) -> Vec<EntityRef<Doc>> {
             assert_eq!(docs.len() as i64, DOCS);
             return docs;
         };
-        page = pin
-            .query_with(Docs, worth_query_host::QueryOptions::After(&cursor))
-            .unwrap();
+        page = pin.query_after(Docs, &cursor).unwrap();
     }
 }
 

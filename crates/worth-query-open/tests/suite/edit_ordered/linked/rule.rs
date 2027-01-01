@@ -1,7 +1,6 @@
 use super::*;
 use worth_query_decl::lowering::{BranchGateDecl, BranchPolicyDecl, WorthBranchPolicy, WorthGate};
 use worth_query_decl::{Landing, Scope, ScopeRows, Violation, WorthBranch};
-use worth_query_host::SnapshotRead;
 
 #[derive(WorthIndex)]
 #[worth(name = "records.end", on = Entry, ordered(end))]

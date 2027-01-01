@@ -20,8 +20,8 @@ use super::kind::{
 use super::{ProgramDecl, ProgramParts, ProgramScope, WorthProgram};
 use crate::{
     decl::{
-        WorthAbilities, WorthAction, WorthBranch, WorthEntity, WorthIndex, WorthNamingScheme,
-        WorthProducer, WorthQuery, WorthReach, WorthRecord, WorthRelation,
+        PageSpec, WorthAbilities, WorthAction, WorthBranch, WorthEntity, WorthIndex,
+        WorthNamingScheme, WorthProducer, WorthReach, WorthRecord, WorthRelation,
     },
     fold::WorthFold,
     invariant::{WorthBranchPolicy, WorthRule},

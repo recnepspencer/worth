@@ -1,14 +1,13 @@
 //! Floor and viewport form one selector, even when floor is declared first.
 use super::super::fixture::{Held, Seen, SCOPE};
 use super::{cube, edit, open, principal, Calls, Map, MapOp, Room, EDITOR, VIEWER};
-use worth_query_decl::{SpatialBox, WorthQuery};
-use worth_query_host::{GrantTarget, Pace, Session, SnapshotRead};
+use worth_query_decl::SpatialBox;
+use worth_query_host::{GrantTarget, Pace, Session};
 use worth_query_open::RamDisk;
 use worth_query_ops::OpsQueryPageExt;
 use worth_query_ops::QueryPlan;
 
-#[derive(WorthQuery)]
-#[worth(name = "map.rooms_in_view", from = Room, public)]
+#[worth_query_decl::listing(name = "map.rooms_in_view", from = Room, public)]
 pub struct RoomsInView {
     #[worth(on = Room::FLOOR, cmp = Eq)]
     pub floor: u64,

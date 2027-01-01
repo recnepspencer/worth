@@ -13,7 +13,7 @@ use worth_query_ops::OpsReadExt;
 
 use super::confined::packed_ids as holders;
 use worth_query_decl::Rights;
-use worth_query_host::{Confined, Demanded, Grant, GrantTarget, RawBytes, SnapshotRead};
+use worth_query_host::{Demanded, Grant, GrantTarget, RawBytes, Reads};
 
 #[derive(WorthNamingScheme)]
 #[worth(name = "storage.shelves", entity = Shelf, role = Role, split(Side = Side))]
@@ -214,8 +214,7 @@ pub struct Following {
     through_another: bool,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "storage.lookup", question = Following, output = RawBytes, reads(Ticket::{SHELF, TARGET}, Parcel::SHELF, Shelf::{NUMBER, PARCELS}), uses(Lookup), memo = none)]
+#[worth_query_decl::question(name = "storage.lookup", question = Following, output = RawBytes, uses(Lookup),)]
 pub struct Lookup;
 
 #[derive(worth_query_decl::WorthReferenceGate)]
@@ -299,7 +298,7 @@ fn open(disk: &RamDisk, runs: &Arc<AtomicUsize>) -> Home<Inventory> {
 }
 
 fn look_up(
-    r: &Confined<'_, Inventory, Lookup>,
+    r: &Reads<'_, Inventory, Lookup>,
     asked: &Following,
 ) -> Result<RawBytes, Demanded<NoRefusal>> {
     if asked.through_another {

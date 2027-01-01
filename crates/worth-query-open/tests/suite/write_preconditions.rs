@@ -4,7 +4,7 @@
 //! not see refuses exactly as on an absent row.
 
 use worth_query_decl::{Ability, EntityId, EntityRef, ScopeKey};
-use worth_query_host::{Acted, GrantTarget, Home, Run, SnapshotRead, MAIN};
+use worth_query_host::{Acted, GrantTarget, Home, Run, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{

@@ -1,5 +1,5 @@
 //! Exercise each public operation against closing, denial and hidden rows.
-use worth_query_ops::{OpsSessionExt, PinnedSnapshotOpsExt};
+use worth_query_ops::{OpsSessionExt, ReadHeadOpsExt};
 mod operations;
 use operations::FrontDoorOp;
 use std::time::Duration;
@@ -7,7 +7,7 @@ use std::time::Duration;
 use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
     reveal_intent, Acted, BranchId, CommitId, Error, Frame, Grant, GrantTarget, Home, KmsScope,
-    Pace, Run, RunKey, Session, SnapshotRead, MAIN,
+    Pace, Run, RunKey, Session, MAIN,
 };
 use worth_query_open::LocalKmsProvider;
 use worth_query_ops::{EffectPosture, MemoSweepLimits};

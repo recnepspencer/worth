@@ -1,6 +1,6 @@
 //! Successors keep a parcel's lineage whichever shelves they land on.
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::{OpsCommittedExt, OpsReadExt};
 
 #[test]

@@ -5,7 +5,7 @@ use worth_query_ops::OpsReadExt;
 
 use worth_query_decl::lowering::{Disclosed, SettledRef};
 use worth_query_decl::{EntityId, SpatialBox};
-use worth_query_host::PinnedSnapshot;
+use worth_query_host::ReadHead;
 use worth_query_ops::Gap;
 
 use super::World;
@@ -43,7 +43,7 @@ impl Told {
 }
 
 impl World {
-    pub fn tell(&self, pin: &PinnedSnapshot<Works>, reads: Prices) -> Told {
+    pub fn tell(&self, pin: &ReadHead<Works>, reads: Prices) -> Told {
         let mut told = Told {
             roots: Vec::new(),
             ends: BTreeMap::new(),

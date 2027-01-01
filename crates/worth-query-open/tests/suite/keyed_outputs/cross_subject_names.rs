@@ -108,8 +108,7 @@ pub struct SealedNames;
 #[worth(name = "storage.crates", entity = Crate, role = Role, split(Side = Side))]
 pub struct CrateNames;
 
-#[derive(WorthQuery)]
-#[worth(name = "storage.all_parcels", from = Parcel, public, order_by(shelf))]
+#[worth_query_decl::listing(name = "storage.all_parcels", from = Parcel, public, order_by(shelf))]
 pub struct Parcels;
 
 #[derive(WorthProducer)]

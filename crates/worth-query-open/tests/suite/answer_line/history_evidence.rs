@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[test]
 fn persisted_lines_match_the_lean_vector() {

@@ -8,7 +8,7 @@ use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{Ability, BranchProtection};
 use worth_query_host::{
-    BranchHead, BranchId, Error, GrantTarget, Home, RefusalKind, Session, SnapshotRead, MAIN,
+    BranchHead, BranchId, Error, GrantTarget, Home, RefusalKind, Session, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::ExpectedSharingToken;

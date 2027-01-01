@@ -11,9 +11,7 @@
 use std::sync::Arc;
 
 use worth_query_decl::{Ability, EntityId};
-use worth_query_host::{
-    Acted, EdgeChange, EdgeChangeKind, GrantTarget, RowChange, Run, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, EdgeChange, EdgeChangeKind, GrantTarget, RowChange, Run, MAIN};
 use worth_query_open::RamDisk;
 use worth_query_ops::OpsReadExt;
 

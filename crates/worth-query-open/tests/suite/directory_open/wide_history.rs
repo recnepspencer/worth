@@ -7,7 +7,7 @@ use std::process::{self, Command};
 use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{Acted, CommitId, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, CommitId, Run, Session};
 use worth_query_open::DirectoryMode::{CreateOnly, ExistingOnly};
 
 use super::super::fixture::{
@@ -189,9 +189,7 @@ fn check(session: &Session<Drive>, docs: &[EntityRef<Doc>], commits: &[CommitId]
             seen += 1;
         }
         let Some(cursor) = page.next() else { break };
-        page = pin
-            .query_with(Docs, worth_query_host::QueryOptions::After(cursor))
-            .unwrap();
+        page = pin.query_after(Docs, cursor).unwrap();
     }
     assert_eq!(seen, ROWS);
 }

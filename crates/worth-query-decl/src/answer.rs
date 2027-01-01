@@ -1,7 +1,8 @@
 //! A question, its subject and the type of a supplied answer are one declaration.
+use crate::decl::QuestionSpec;
 use crate::decl::WorthEntity;
 use crate::decl::WorthProducer;
-use crate::decl::WorthRecipe;
+
 use crate::field::{__DerivedFieldMarker, FieldShape, FieldType};
 use crate::refusal::ProducerRefusal;
 use crate::Error;
@@ -93,12 +94,11 @@ mod sealed {
 ///
 /// ```
 /// use worth_query_decl::lowering::WorthAnswer;
-/// use worth_query_decl::{EntityRef, EvidenceRef, WorthEntity, WorthRecipe};
+/// use worth_query_decl::{EntityRef, EvidenceRef, WorthEntity};
 /// #[derive(WorthEntity)]
 /// #[worth(name = "bank.property")]
 /// pub struct Property { pub size: u64 }
-/// #[derive(WorthRecipe)]
-/// #[worth(name = "bank.price", reads(Property::SIZE), question = EntityRef<Property>, output = u64)]
+/// #[worth_query_decl::question(name = "bank.price", question = EntityRef<Property>, output = u64)]
 /// pub struct Price;
 /// #[derive(WorthEntity)]
 /// #[worth(name = "bank.appraisal", answers = Price)]
@@ -113,7 +113,7 @@ mod sealed {
 // v2-guard: law-trait
 pub trait WorthAnswer: WorthEntity + sealed::Answer {
     type Subject: WorthEntity;
-    type Question: WorthRecipe<Question = EntityRef<Self::Subject>, Refusal = Self::Refusal>;
+    type Question: QuestionSpec<Question = EntityRef<Self::Subject>, Refusal = Self::Refusal>;
     type Refusal: ProducerRefusal;
     type Value: WorthBinaryValue + 'static;
     /// Who may supply the value once the question is asked: [`Person`],
@@ -126,7 +126,7 @@ pub trait WorthAnswer: WorthEntity + sealed::Answer {
 impl<A, Q, S, V, M> WorthAnswer for A
 where
     A: WorthEntity<Origin = AnswerOrigin<Q, S, V, M>>,
-    Q: WorthRecipe<Question = EntityRef<S>>,
+    Q: QuestionSpec<Question = EntityRef<S>>,
     M: sealed::Source<Q::Output, V>,
     S: WorthEntity,
     V: WorthBinaryValue + 'static,

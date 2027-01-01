@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[test]
 fn a_temporary_grant_never_shares_or_saves_a_transient_read() {

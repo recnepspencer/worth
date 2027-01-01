@@ -8,7 +8,7 @@
 //! history needs the same rights as writing.
 
 use worth_query_decl::{BranchProtection, EntityRef};
-use worth_query_host::{Acted, HistoryStep, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, HistoryStep, Run, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{config, editor_home, open_on, principal, Cad, Part, EDITOR, VIEWER};

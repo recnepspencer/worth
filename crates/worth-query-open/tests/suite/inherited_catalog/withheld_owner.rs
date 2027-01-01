@@ -5,11 +5,11 @@
 //! proves, and never the withheld entry.
 
 use worth_query_decl::{Ability, EntityId, Rights};
-use worth_query_host::{Acted, ChangeKind, Grant, GrantTarget, Run, SnapshotRead};
+use worth_query_host::{Acted, ChangeKind, Grant, GrantTarget, Run};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::ClassOwner;
 use worth_query_ops::OpsReadExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use super::{Catalog, DeleteLotAndLink, SeedOwnerLot};
 use crate::suite::fixture::{config, principal, EDITOR, VIEWER};

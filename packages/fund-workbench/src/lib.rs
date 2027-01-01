@@ -59,7 +59,7 @@ pub use math::{
 
 pub use close::{
     begin_period, close_period, request_signoff, sign, AccountingPeriod, AnnotateOp,
-    AnnotatePeriod, BeginPeriod, CloseAccountingPeriod, CloseCaseOf, NewAccountingPeriod,
+    AnnotatePeriod, BeginPeriod, CloseAccountingPeriod, CloseCaseOf, NewAccountingPeriod, PeriodFx,
     PeriodNote, PeriodState, RecordRiskSignoff, RenamePeriod, RequestSignoff, RiskSignoff,
     SignoffBasis, SignoffQuestion, TWO_OFFICERS,
 };

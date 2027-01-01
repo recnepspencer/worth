@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_host::SnapshotRead;
 
 #[test]
 fn restore_through_reads_a_transient_blob_after_its_last_history_branch_is_deleted() {

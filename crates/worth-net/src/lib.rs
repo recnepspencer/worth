@@ -11,8 +11,8 @@
 //!
 //! ```
 //! use worth_net::{Error, ProjectionStream, WorthNetClient};
-//! use worth_http::{Declares, Query, WorthQuery};
-//! fn subscribe<P, Q: WorthQuery>(
+//! use worth_http::{Declares, Query, PageSpec};
+//! fn subscribe<P, Q: PageSpec>(
 //!     client: &mut WorthNetClient<P>,
 //!     query: ProjectionStream<Q>,
 //! ) -> Result<(), Error>

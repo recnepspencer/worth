@@ -6,7 +6,7 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::EntityRef;
 
-impl super::confined::ConfinedCore<'_> {
+impl super::recording::Recording<'_> {
     /// Resolve the disclosed component, including dependencies on a miss.
     pub(in crate::read) fn component_of<C: WorthComponents>(
         &self,
@@ -33,7 +33,7 @@ impl super::confined::ConfinedCore<'_> {
     }
 }
 
-impl super::ConfinedCore<'_> {
+impl super::Recording<'_> {
     pub(in crate::read) fn field<E: WorthEntity, T: FieldType, const I: u16>(
         &self,
         id: EntityRef<E>,

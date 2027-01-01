@@ -11,9 +11,7 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
     Rights, ScopeKey, Timestamp, WorthEntity,
 };
-use worth_query_host::{
-    Draft, Error as HostError, Grant, GrantTarget, HomeId, Run, SnapshotRead, MAIN,
-};
+use worth_query_host::{Draft, Error as HostError, Grant, GrantTarget, HomeId, Run, MAIN};
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::bank::{caller, request, Test};

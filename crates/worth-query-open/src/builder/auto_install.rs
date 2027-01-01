@@ -1,5 +1,5 @@
 //! Static auto-installation for fn-attached pure host declarations
-//! (`#[worth_query_host::producer]`, `::recipe`, `::approval_case`, `::admit`).
+//! (`#[worth_query_host::settle]`, `::recipe`, `::approval_case`, `::admit`).
 //!
 //! `worth_program!` marks each listing in `ProgramScope::Declared` with either
 //! `ManualBound` (no-op) or `HostBound` (calls `D::install(builder)`). Walking

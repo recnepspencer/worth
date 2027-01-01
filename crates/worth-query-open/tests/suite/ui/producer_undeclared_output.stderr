@@ -12,11 +12,11 @@ help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::Re
 help: `declared::Position` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
  --> tests/suite/ui/../compile_fences/declared.rs
   |
-  | #[derive(WorthReads)]
-  |          ^^^^^^^^^^
-  |          |
-  |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 1>>`
-  |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
+  | #[worth_query_decl::settle_inputs(reads(Task::POSITION))]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  | |
+  | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 1>>`
+  | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
   = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Cost, 4>>`
   = note: required for `declared::Position` to implement `worth_query_decl::lowering::Uses<declared::Cost>`
 note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::output`
@@ -27,4 +27,4 @@ note: required by a bound in `worth_query_settle::produce::dispatch::reads::<imp
 ...
   |         C: d::lowering::Uses<P>,
   |            ^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::output`
-  = note: this error originates in the derive macro `WorthReads` (in Nightly builds, run with -Z macro-backtrace for more info)
+  = note: this error originates in the attribute macro `worth_query_decl::settle_inputs` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -8,13 +8,11 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_query_ops::{OpsReadExt, OpsSessionExt};
 
 use worth_query_decl::{Ability, EntityId, PurposeId, Rights, ScopeKey};
-use worth_query_host::{
-    Acted, Error, Frame, Grant, GrantTarget, Home, Pace, Run, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, Error, Frame, Grant, GrantTarget, Home, Pace, Run, MAIN};
 
 use super::fixture::{
     editor_home, entrant, grant, principal, text, Cad, CadOp, CadOps, EditCad, Held,

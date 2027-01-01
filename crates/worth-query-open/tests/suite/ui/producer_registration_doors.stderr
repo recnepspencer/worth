@@ -1,7 +1,7 @@
 error[E0271]: type mismatch resolving `<Lines as SettledProducer>::Door == Scalar`
-  --> tests/suite/ui/producer_registration_doors.rs:12:37
+  --> tests/suite/ui/producer_registration_doors.rs:11:37
    |
-12 |     let _ = builder.bind_producer::<Lines>(|_, _| Ok(()));
+11 |     let _ = builder.bind_producer::<Lines>(|_, _| Ok(()));
    |                                     ^^^^^ type mismatch resolving `<Lines as SettledProducer>::Door == Scalar`
    |
 note: expected this to be `worth_query_decl::lowering::Scalar`
@@ -20,9 +20,9 @@ note: required by a bound in `worth_query_open::builder::registrations::<impl Ho
    = note: this error originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Cost as SettledProducer>::Door == RowWriter`
-  --> tests/suite/ui/producer_registration_doors.rs:16:41
+  --> tests/suite/ui/producer_registration_doors.rs:15:41
    |
-16 |     let _ = builder.bind_row_producer::<Cost>(|_, _, _| Ok(0));
+15 |     let _ = builder.bind_row_producer::<Cost>(|_, _, _| Ok(0));
    |                                         ^^^^ type mismatch resolving `<Cost as SettledProducer>::Door == RowWriter`
    |
 note: expected this to be `RowWriter`
@@ -41,19 +41,19 @@ note: required by a bound in `worth_query_open::builder::registrations::<impl Ho
    = note: this error originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `Demand: SettledProducer` is not satisfied
-  --> tests/suite/ui/producer_registration_doors.rs:20:37
+  --> tests/suite/ui/producer_registration_doors.rs:19:37
    |
-20 |     let _ = builder.bind_producer::<Demand>(|_, _| Ok(0));
+19 |     let _ = builder.bind_producer::<Demand>(|_, _| Ok(0));
    |                     -------------   ^^^^^^ unsatisfied trait bound
    |                     |
    |                     required by a bound introduced by this call
    |
 help: the trait `SettledProducer` is not implemented for `Demand`
-  --> tests/suite/ui/producer_registration_doors.rs:9:1
+  --> tests/suite/ui/producer_registration_doors.rs:8:1
    |
- 9 | pub struct Demand;
+ 8 | pub struct Demand;
    | ^^^^^^^^^^^^^^^^^
-   = note: WorthRecipe declarations belong in recipes:; list only settled producers in producers:
+   = note: QuestionSpec declarations belong in recipes:; list only settled producers in producers:
 help: the following other types implement trait `SettledProducer`
   --> tests/suite/ui/../compile_fences/declared.rs
    |
@@ -76,15 +76,15 @@ note: required by a bound in `worth_query_open::builder::registrations::<impl Ho
    = note: this error originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `declared::Jobs` does not declare `Demand` as `worth_query_decl::lowering::Producer`
-  --> tests/suite/ui/producer_registration_doors.rs:20:21
+  --> tests/suite/ui/producer_registration_doors.rs:19:21
    |
-20 |     let _ = builder.bind_producer::<Demand>(|_, _| Ok(0));
+19 |     let _ = builder.bind_producer::<Demand>(|_, _| Ok(0));
    |                     ^^^^^^^^^^^^^ not declared as `worth_query_decl::lowering::Producer` by this scope
    |
 help: the trait `worth_query_decl::__macro::ListedIn<declared::Jobs, worth_query_decl::lowering::Producer>` is not implemented for `Demand`
-  --> tests/suite/ui/producer_registration_doors.rs:9:1
+  --> tests/suite/ui/producer_registration_doors.rs:8:1
    |
- 9 | pub struct Demand;
+ 8 | pub struct Demand;
    | ^^^^^^^^^^^^^^^^^
    = note: list `Demand` as `worth_query_decl::lowering::Producer` directly or include its part
    = help: the following other types implement trait `worth_query_decl::__macro::ListedIn<P, K>`:
@@ -108,9 +108,9 @@ note: required by a bound in `worth_query_open::builder::registrations::<impl Ho
    |            ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_open::builder::registrations::<impl HomeBuilder<P>>::bind_producer`
 
 error[E0107]: method takes 1 generic argument but 2 generic arguments were supplied
-  --> tests/suite/ui/producer_registration_doors.rs:24:21
+  --> tests/suite/ui/producer_registration_doors.rs:23:21
    |
-24 |     let _ = builder.bind_producer::<Cost, Task>(|_, _| Ok(0));
+23 |     let _ = builder.bind_producer::<Cost, Task>(|_, _| Ok(0));
    |                     ^^^^^^^^^^^^^       ------ help: remove the unnecessary generic argument
    |                     |
    |                     expected 1 generic argument
@@ -123,9 +123,9 @@ note: method defined here, with 1 generic parameter: `W`
    = note: `impl Trait` cannot be explicitly specified as a generic argument
 
 error[E0277]: expected an `Fn(&mut ProducerReads<'_, declared::Cost>, EntityRef<declared::Task>)` closure, found `declared::Task`
-  --> tests/suite/ui/producer_registration_doors.rs:24:43
+  --> tests/suite/ui/producer_registration_doors.rs:23:43
    |
-24 |     let _ = builder.bind_producer::<Cost, Task>(|_, _| Ok(0));
+23 |     let _ = builder.bind_producer::<Cost, Task>(|_, _| Ok(0));
    |                     -------------         ^^^^ expected an `Fn(&mut ProducerReads<'_, declared::Cost>, EntityRef<declared::Task>)` closure, found `declared::Task`
    |                     |
    |                     required by a bound introduced by this call
@@ -149,9 +149,9 @@ note: required by a bound in `worth_query_open::builder::registrations::<impl Ho
    | |__________________________________________________________^ required by this bound in `worth_query_open::builder::registrations::<impl HomeBuilder<P>>::bind_producer`
 
 error[E0277]: expected an `FnOnce(&mut ProducerReads<'_, declared::Cost>, EntityRef<declared::Task>)` closure, found `declared::Task`
-  --> tests/suite/ui/producer_registration_doors.rs:24:49
+  --> tests/suite/ui/producer_registration_doors.rs:23:49
    |
-24 |     let _ = builder.bind_producer::<Cost, Task>(|_, _| Ok(0));
+23 |     let _ = builder.bind_producer::<Cost, Task>(|_, _| Ok(0));
    |                     -------------               ^^^^^^^^^^^^ expected an `FnOnce(&mut ProducerReads<'_, declared::Cost>, EntityRef<declared::Task>)` closure, found `declared::Task`
    |                     |
    |                     required by a bound introduced by this call
@@ -171,15 +171,15 @@ note: required by a bound in `worth_query_open::builder::registrations::<impl Ho
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_open::builder::registrations::<impl HomeBuilder<P>>::bind_producer`
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/producer_registration_doors.rs:24:49
+  --> tests/suite/ui/producer_registration_doors.rs:23:49
    |
-24 |     let _ = builder.bind_producer::<Cost, Task>(|_, _| Ok(0));
+23 |     let _ = builder.bind_producer::<Cost, Task>(|_, _| Ok(0));
    |                     --------------------------- ^^^^^^^^^^^^ expected `Task`, found closure
    |                     |
    |                     arguments to this method are incorrect
    |
    = note: expected struct `declared::Task`
-             found closure `{closure@$DIR/tests/suite/ui/producer_registration_doors.rs:24:49: 24:55}`
+             found closure `{closure@$DIR/tests/suite/ui/producer_registration_doors.rs:23:49: 23:55}`
 note: method defined here
   --> src/builder/registrations.rs
    |
@@ -187,7 +187,7 @@ note: method defined here
    |            ^^^^^^^^^^^^^
 
 error[E0599]: no method named `produce_terminal_rows` found for struct `HomeBuilder<P>` in the current scope
-  --> tests/suite/ui/producer_registration_doors.rs:28:21
+  --> tests/suite/ui/producer_registration_doors.rs:27:21
    |
-28 |     let _ = builder.produce_terminal_rows::<Lines>(3, |_, _, _| Ok(()));
+27 |     let _ = builder.produce_terminal_rows::<Lines>(3, |_, _, _| Ok(()));
    |                     ^^^^^^^^^^^^^^^^^^^^^ method not found in `HomeBuilder<declared::Jobs>`

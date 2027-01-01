@@ -13,11 +13,9 @@ use index_stats::page_index_stats;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthBinaryValue, WorthEntity, WorthIndex,
-    WorthProducer, WorthQuery, WorthScalar,
+    WorthProducer, WorthScalar,
 };
-use worth_query_host::{
-    Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, MAIN};
 use worth_query_open::{CursorKey, DirectoryMode, HomeConfig, ManualClock};
 use worth_query_ops::OpsReadExt;
 
@@ -70,8 +68,7 @@ pub struct PluginsByName;
 #[worth(name = "comp.parts_by_name", on = CompositePart, ordered(name))]
 pub struct PartsByName;
 
-#[derive(WorthQuery)]
-#[worth(name = "comp.list_plugins", from = Plugin, public, order_by(name))]
+#[worth_query_decl::listing(name = "comp.list_plugins", from = Plugin, public, order_by(name))]
 pub struct ListPlugins;
 
 #[derive(WorthProducer)]

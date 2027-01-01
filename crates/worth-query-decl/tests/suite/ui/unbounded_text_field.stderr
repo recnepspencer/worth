@@ -1,13 +1,13 @@
 error: unbounded `String` cannot be stored; use `BoundedString<N>` with an explicit byte bound
-  --> tests/suite/ui/unbounded_text_field.rs:14:23
+  --> tests/suite/ui/unbounded_text_field.rs:13:23
    |
-14 |     pub title: Option<String>,
+13 |     pub title: Option<String>,
    |                       ^^^^^^
 
-warning: unused imports: `WorthEntity` and `WorthQuery`
+warning: unused imports: `PageSpec` and `WorthEntity`
  --> tests/suite/ui/unbounded_text_field.rs:2:34
   |
-2 | use worth_query_decl::lowering::{WorthQuery, WorthEntity};
-  |                                  ^^^^^^^^^^  ^^^^^^^^^^^
+2 | use worth_query_decl::lowering::{PageSpec, WorthEntity};
+  |                                  ^^^^^^^^  ^^^^^^^^^^^
   |
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

@@ -25,13 +25,13 @@ pub const SHIPMENTS_PATH: &str = "/webhooks/erp";
 pub const PRICES_PATH: &str = "/webhooks/erp-price";
 
 /// The orders as a JSON page, every field as its reader may observe it.
-pub struct OrderPage;
+pub struct OrderCodec;
 
-impl QueryCodec<PurchaseOrders> for OrderPage {
+impl QueryCodec<PurchaseOrders> for OrderCodec {
     const PAGE: Option<JsonPage<PurchaseOrders>> = Some(JsonPage::of::<Self>());
 }
 
-impl DescribableCodec<PurchaseOrders> for OrderPage {
+impl DescribableCodec<PurchaseOrders> for OrderCodec {
     fn query() -> PurchaseOrders {
         PurchaseOrders
     }
@@ -43,7 +43,7 @@ impl PurchaseDesk {
     pub fn buyer_server(&self) -> Result<WorthHttpServer<Workshop>, Error> {
         let mut routes = WorthHttpRouter::new();
         self.sso().mount(&mut routes)?;
-        routes.query::<PurchaseOrders, OrderPage>(BUYER_ORDERS_PATH)?;
+        routes.query::<PurchaseOrders, OrderCodec>(BUYER_ORDERS_PATH)?;
         let tokens = self.sso().authenticator();
         Ok(WorthHttpServer::new(
             self.home().clone(),
@@ -65,7 +65,7 @@ impl PurchaseDesk {
         self.completions()?.mount(&mut routes)?;
         shipments.route(&mut routes, SHIPMENTS_PATH)?;
         prices.route(&mut routes, PRICES_PATH)?;
-        routes.query::<PurchaseOrders, OrderPage>(ERP_ORDERS_PATH)?;
+        routes.query::<PurchaseOrders, OrderCodec>(ERP_ORDERS_PATH)?;
         let audience = PluginHost::audience(self.home());
         let tokens = self
             .sso()

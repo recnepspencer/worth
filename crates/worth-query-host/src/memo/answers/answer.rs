@@ -2,7 +2,7 @@
 //! answer it was given. Standing is decided by the ordinary answer-line
 //! walk. Only this reader opens the payload aspect, under the row's
 //! witnesses.
-use super::{asking, disclosure, engine, PinnedSnapshot};
+use super::{asking, disclosure, engine, ReadHead};
 use crate::{Error, Work};
 use std::sync::Arc;
 use worth_authz::Rights;

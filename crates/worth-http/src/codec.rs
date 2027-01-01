@@ -5,7 +5,7 @@ pub use action::{DescribableActionCodec, JsonAction, JsonRecord};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value as Json};
 use std::collections::BTreeMap;
-use worth_query_decl::lowering::{FieldType, Value, ValueKind, WorthAction, WorthQuery, WorthRow};
+use worth_query_decl::lowering::{FieldType, PageSpec, Value, ValueKind, WorthAction, WorthRow};
 use worth_query_decl::{lowering::DisclosedField, lowering::FieldDecl};
 use worth_query_host::{
     Aggregate, DisclosedEntity, Frame, GroupDelta, Live, LiveGroup, QueryPage, RowDelta,
@@ -14,13 +14,13 @@ use worth_query_host::{
 /// A parameterless GET using the built-in scalar encoder. The same typed
 /// constructor supplies the live query and opts its codec into generation.
 // v2-guard: law-trait
-pub trait DescribableCodec<Q: WorthQuery>: QueryCodec<Q> {
+pub trait DescribableCodec<Q: PageSpec>: QueryCodec<Q> {
     fn query() -> Q;
 }
 
 pub struct JsonPage<Q>(fn() -> Q);
 
-impl<Q: WorthQuery> JsonPage<Q> {
+impl<Q: PageSpec> JsonPage<Q> {
     pub const fn of<C: DescribableCodec<Q>>() -> Self {
         Self(C::query)
     }
@@ -37,7 +37,7 @@ impl<Q: WorthQuery> JsonPage<Q> {
 /// Custom codecs serve normally. Setting PAGE selects the canonical wire
 /// format for this mount, including the null parameter.
 // v2-guard: law-trait
-pub trait QueryCodec<Q: WorthQuery>: 'static {
+pub trait QueryCodec<Q: PageSpec>: 'static {
     const PAGE: Option<JsonPage<Q>> = None;
 
     fn decode(params: &Json) -> Result<Q, Error> {
@@ -51,7 +51,7 @@ pub trait QueryCodec<Q: WorthQuery>: 'static {
     }
 }
 
-pub(crate) fn decode<Q: WorthQuery, C: QueryCodec<Q>>(params: &Json) -> Result<Q, Error> {
+pub(crate) fn decode<Q: PageSpec, C: QueryCodec<Q>>(params: &Json) -> Result<Q, Error> {
     match C::PAGE {
         Some(page) => page.decode(params),
         None => C::decode(params),
@@ -161,7 +161,7 @@ pub trait ActionCodec<A: WorthAction + WorthRow>: 'static {
 
 /// Bind the typed grouping fields and their key encoding once at mount.
 // v2-guard: law-trait
-pub trait GroupCodec<Q: WorthQuery>: QueryCodec<Q> {
+pub trait GroupCodec<Q: PageSpec>: QueryCodec<Q> {
     type Key: FieldType + Ord + Send + 'static;
     fn group<P>(live: Live<P, Q>) -> LiveGroup<P, Q, Self::Key>;
     const KEY: JsonGroupKey<Self::Key>;
@@ -196,7 +196,7 @@ impl<K: FieldType + Clone> JsonGroupKey<K> {
     }
 }
 
-fn selected<Q: WorthQuery, T>(
+fn selected<Q: PageSpec, T>(
     slots: impl Iterator<Item = (usize, T)>,
 ) -> impl Iterator<Item = Result<(&'static FieldDecl, T), Error>> {
     let selection = Q::QUERY.selected();
@@ -223,7 +223,7 @@ pub(crate) enum Unsupported {
     Shape(&'static str),
 }
 
-fn parameters<Q: WorthQuery, C: QueryCodec<Q>>() -> Result<(), Unsupported> {
+fn parameters<Q: PageSpec, C: QueryCodec<Q>>() -> Result<(), Unsupported> {
     if C::PAGE.is_none() {
         return Err(Unsupported::Codec);
     }
@@ -233,8 +233,7 @@ fn parameters<Q: WorthQuery, C: QueryCodec<Q>>() -> Result<(), Unsupported> {
     Ok(())
 }
 
-pub(crate) fn group_projection<Q: WorthQuery, C: GroupCodec<Q>>() -> Result<Projection, Unsupported>
-{
+pub(crate) fn group_projection<Q: PageSpec, C: GroupCodec<Q>>() -> Result<Projection, Unsupported> {
     parameters::<Q, C>()?;
     if !C::KEY.canonical {
         return Err(Unsupported::Codec);
@@ -244,7 +243,7 @@ pub(crate) fn group_projection<Q: WorthQuery, C: GroupCodec<Q>>() -> Result<Proj
         .ok_or(Unsupported::Shape("group key"))
 }
 
-pub(crate) fn projection<Q: WorthQuery, C: QueryCodec<Q>>() -> Result<Projection, Unsupported> {
+pub(crate) fn projection<Q: PageSpec, C: QueryCodec<Q>>() -> Result<Projection, Unsupported> {
     parameters::<Q, C>()?;
     let fields = selected::<Q, _>(Q::From::FIELDS.iter().enumerate())
         .map(|item| {
@@ -261,7 +260,7 @@ pub(crate) fn projection<Q: WorthQuery, C: QueryCodec<Q>>() -> Result<Projection
     }))
 }
 
-fn fields<'a, Q: WorthQuery, C: QueryCodec<Q>>(
+fn fields<'a, Q: PageSpec, C: QueryCodec<Q>>(
     slots: impl Iterator<Item = (usize, Option<&'a DisclosedField>)>,
 ) -> Result<Json, Error> {
     let mut values = serde_json::Map::new();
@@ -281,11 +280,11 @@ fn fields<'a, Q: WorthQuery, C: QueryCodec<Q>>(
     Ok(Json::Object(values))
 }
 
-fn row<Q: WorthQuery, C: QueryCodec<Q>>(entity: &DisclosedEntity<Q::From>) -> Result<Json, Error> {
+fn row<Q: PageSpec, C: QueryCodec<Q>>(entity: &DisclosedEntity<Q::From>) -> Result<Json, Error> {
     Ok(json!({"id":id(entity.entity()),"fields":fields::<Q,C>(entity.fields())?}))
 }
 
-pub(crate) fn page<Q: WorthQuery, C: QueryCodec<Q>>(
+pub(crate) fn page<Q: PageSpec, C: QueryCodec<Q>>(
     rows: &[DisclosedEntity<Q::From>],
 ) -> Result<Json, Error> {
     rows.iter()
@@ -300,7 +299,7 @@ pub(crate) enum Change {
     Quiet,
 }
 
-pub(crate) fn rows<Q: WorthQuery, C: QueryCodec<Q>>(
+pub(crate) fn rows<Q: PageSpec, C: QueryCodec<Q>>(
     held: &mut Vec<DisclosedEntity<Q::From>>,
     frame: Frame<QueryPage<Q::From>, Vec<RowDelta<Q::From>>>,
 ) -> Result<Change, Error> {
@@ -337,7 +336,7 @@ pub(crate) fn rows<Q: WorthQuery, C: QueryCodec<Q>>(
     Ok(Change::Page(page::<Q, C>(held)?, changes))
 }
 
-pub(crate) fn groups<Q: WorthQuery, C: GroupCodec<Q>>(
+pub(crate) fn groups<Q: PageSpec, C: GroupCodec<Q>>(
     held: &mut BTreeMap<C::Key, Aggregate>,
     frame: Frame<BTreeMap<C::Key, Aggregate>, Vec<GroupDelta<C::Key>>>,
 ) -> Result<Change, Error> {

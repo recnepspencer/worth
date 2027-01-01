@@ -4,8 +4,7 @@ use worth_query_decl::*;
 use worth_query_host::{Acted, ChargedBytes, CommitId, Draft, Error, Receipt, Run, Session};
 use worth_query_open::{NamePlan, ProducerReads, RowSet, Unproduced};
 
-#[derive(WorthEntity)]
-#[worth(name = "fund.fund", structural)]
+#[worth_query_decl::entity(name = "fund.fund", structural)]
 pub struct Fund {
     pub name: Label<64>,
 }
@@ -28,8 +27,7 @@ pub enum DeskKind {
     Trading = 3,
 }
 
-#[derive(WorthEntity)]
-#[worth(name = "fund.desk", disclosed_with = Fund)]
+#[worth_query_decl::entity(name = "fund.desk", disclosed_with = Fund)]
 pub struct Desk {
     pub kind: DeskKind,
     pub fund: EntityRef<Fund>,
@@ -41,8 +39,7 @@ pub struct Desk {
 
 /// WORTH partitions emitted addresses at a disclosure root. Each desk
 /// has a separate settlement account, linked to its fund directory entry.
-#[derive(WorthEntity)]
-#[worth(name = "fund.account", unique(desk))]
+#[worth_query_decl::entity(name = "fund.account", unique(desk))]
 pub struct DeskAccount {
     #[worth(fk(name = "fund.account_desk", on_delete = block))]
     pub desk: EntityRef<Desk>,
@@ -165,8 +162,7 @@ pub enum RiskRefusal {
     Invalid,
 }
 
-#[derive(WorthEntity)]
-#[worth(name = "fund.book", disclosed_with = DeskAccount)]
+#[worth_query_decl::entity(name = "fund.book", disclosed_with = DeskAccount)]
 pub struct Book {
     pub desk: EntityRef<DeskAccount>,
     pub limit_cents: i64,
@@ -245,8 +241,7 @@ pub fn book_hedge(
     }
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "fund.positions", from = PositionLot, public, order_by(number))]
+#[worth_query_decl::listing(name = "fund.positions", from = PositionLot, public, order_by(number))]
 pub struct Positions;
 
 mod producers;
@@ -258,3 +253,13 @@ mod trades;
 pub use trades::{
     cancel_trade, precede, rebook, reinstate_trade, CancelledTrade, TradeOp, TradeOrder,
 };
+
+pub(crate) fn risk_stop(
+    stop: worth_query_host::ReadStop,
+) -> worth_query_host::Demanded<RiskRefusal> {
+    use worth_query_host::{Demanded, ReadStop};
+    match stop {
+        ReadStop::Host(error) => Demanded::Host(error),
+        ReadStop::Missing(_) | ReadStop::Withheld(_) => Demanded::Refused(RiskRefusal::Missing),
+    }
+}

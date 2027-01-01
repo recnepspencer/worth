@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_jobs::{Error, JobHost, LeasedJob, PluginHost};
-use worth_query_host::{HomeId, SnapshotRead};
+use worth_query_host::HomeId;
 use worth_query_open::{RamDisk, RamMedia};
 use worth_workshop::{order_ref, SyncPurchaseOrderToErp, Workshop, SYNC_LEASE};
 

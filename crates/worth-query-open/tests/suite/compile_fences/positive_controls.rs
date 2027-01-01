@@ -7,8 +7,8 @@
 use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
-use worth_query_host::SnapshotRead;
-use worth_query_ops::{OpsSessionBranchesExt, PinnedSnapshotOpsExt};
+
+use worth_query_ops::{OpsSessionBranchesExt, ReadHeadOpsExt};
 
 use worth_id::HomeId;
 use worth_query_decl::lowering::{

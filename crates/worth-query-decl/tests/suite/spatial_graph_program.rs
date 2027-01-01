@@ -3,13 +3,13 @@
 //! spans, counters, import labels and a per-region capacity rule.
 
 use worth_query_decl::lowering::{
-    ChangedKey, RowOrder, SortDirection, WorthEntity, WorthIndex, WorthInvariant, WorthQuery,
+    ChangedKey, PageSpec, RowOrder, SortDirection, WorthEntity, WorthIndex, WorthInvariant,
     WorthRelation, WorthRow,
 };
 use worth_query_decl::{
     lowering::DeleteRule, lowering::GraphLaw, lowering::IndexKind, lowering::MergeLaw,
     worth_program, BranchAuthorization, CanonicalF64, Counter, ProgramDecl, RebacPolicy, Scope,
-    ScopeRows, SpatialBox, Violation, WorthEntity, WorthIndex, WorthQuery,
+    ScopeRows, SpatialBox, Violation, WorthEntity, WorthIndex,
 };
 
 #[derive(WorthEntity)]
@@ -54,8 +54,7 @@ pub struct NodeGrid;
 #[worth(name = "graph.spans", on = Span, interval(start, end))]
 pub struct Spans;
 
-#[derive(WorthQuery)]
-#[worth(name = "graph.wide_spans", from = Span, public, filter = "end - start > 10", order_by(start = desc, end))]
+#[worth_query_decl::listing(name = "graph.wide_spans", from = Span, public, filter = "end - start > 10", order_by(start = desc, end))]
 pub struct WideSpans {
     #[worth(on = start, cmp = ">")]
     pub after: i64,

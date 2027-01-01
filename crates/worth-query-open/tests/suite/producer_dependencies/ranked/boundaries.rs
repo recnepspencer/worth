@@ -4,7 +4,7 @@ use super::{
     EDITOR,
 };
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthProducer};
-use worth_query_host::{Acted, Error, Home, Run, SnapshotRead};
+use worth_query_host::{Acted, Error, Home, Run};
 use worth_query_open::{RamDisk, RamMedia};
 
 #[derive(Clone, Copy)]

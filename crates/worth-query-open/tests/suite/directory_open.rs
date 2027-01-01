@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Barrier;
 
 use worth_query_decl::AuthChallengePolicy;
-use worth_query_host::{Error, Home, HomeId, PrincipalStatus, Run, SnapshotRead};
+use worth_query_host::{Error, Home, HomeId, PrincipalStatus, Run};
 use worth_query_open::DirectoryMode::{CreateOnly, ExistingOnly};
 use worth_query_open::{CursorKey, DirectoryMode, FsMedia, HomeConfig, OpenReport};
 

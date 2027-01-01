@@ -9,7 +9,7 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, EvidenceRef, ExactSum, QuorumExpr,
     RebacPolicy, Timestamp, WorthBinaryValue, WorthEntity, WorthFold,
 };
-use worth_query_host::SnapshotRead;
+
 use worth_query_host::{Acted, ActionPlan, Draft, Error, Home, Run, Session};
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 
@@ -131,12 +131,10 @@ impl FoldLaw for Joined {
 }
 
 /// Whether links join anything for a part, none of which is of it.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "release.links", question = EntityRef<Part>, output = u64, reads(Part::ANALYSIS), folds(Joined))]
+#[worth_query_decl::question(name = "release.links", question = EntityRef<Part>, output = u64, folds(Joined))]
 pub struct Links;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "release.analyze", question = EntityRef<Part>, output = u64, memo(Part::ANALYSIS), reads(Part::ANALYSIS))]
+#[worth_query_decl::question(name = "release.analyze", question = EntityRef<Part>, output = u64, memo(Part::ANALYSIS),)]
 pub struct Analyze;
 
 #[derive(WorthEntity)]

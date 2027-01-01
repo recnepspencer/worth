@@ -1,7 +1,6 @@
 use super::*;
 #[test]
 fn approval_protection_routes_revert_through_an_approved_branch() {
-    use worth_query_host::SnapshotRead;
     let w = Release::new();
     w.advance(2);
     let b = w.actor.branches();

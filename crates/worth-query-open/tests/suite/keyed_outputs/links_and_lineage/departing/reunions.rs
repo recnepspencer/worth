@@ -8,7 +8,7 @@ type Edges = (bool, bool);
 
 fn edges(
     w: &World,
-    v: &(impl SnapshotRead<Shipping> + OpsReadExt<Shipping>),
+    v: &(impl worth_query_host::ReadSource<Shipping> + OpsReadExt<Shipping>),
     id: EntityRef<Package>,
 ) -> Result<Edges, Error> {
     Ok((

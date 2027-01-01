@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_host::{Session, SnapshotRead};
+use worth_query_host::Session;
 use worth_query_ops::AuditEvent;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

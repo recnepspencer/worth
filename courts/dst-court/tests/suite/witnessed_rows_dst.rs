@@ -13,7 +13,7 @@ mod program;
 mod world;
 
 use dst_court::{Matrix, Rng, Trace};
-use worth_query_host::PinnedSnapshot;
+use worth_query_host::ReadHead;
 
 use super::matrix_run::run_matrix;
 use model::{Assembly, Member, Op, Reader, CONTAINERS, READERS, SCOPES};
@@ -71,7 +71,7 @@ struct Simulation {
     fork: Option<Fork>,
     readers: [Reader; READERS],
     /// A snapshot, whose it is and what it told.
-    held: Option<(usize, PinnedSnapshot<Works>, Told)>,
+    held: Option<(usize, ReadHead<Works>, Told)>,
 }
 
 impl Simulation {

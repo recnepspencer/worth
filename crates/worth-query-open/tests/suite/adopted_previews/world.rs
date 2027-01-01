@@ -9,7 +9,7 @@ pub(super) fn previewed<P: WorthProgram + Declares<Producer, Total>>(
 }
 
 /// The same total from the producer that may decline it.
-pub(super) fn appraised(home: &Home<Mill>, pin: &PinnedSnapshot<Mill>, ids: &[Id]) -> i64 {
+pub(super) fn appraised(home: &Home<Mill>, pin: &ReadHead<Mill>, ids: &[Id]) -> i64 {
     let asked = Appraising {
         blanks: ids.to_vec(),
         declined: false,

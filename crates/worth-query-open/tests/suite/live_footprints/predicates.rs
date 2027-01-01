@@ -6,9 +6,7 @@ use worth_query_ops::OpsLiveExt;
 use worth_query_ops::OpsLiveGroupExt;
 
 use worth_query_decl::ScopeKey;
-use worth_query_host::{
-    CursorRefusal, Frame, GrantTarget, GroupDelta, Pace, SnapshotRead, TickSpan,
-};
+use worth_query_host::{CursorRefusal, Frame, GrantTarget, GroupDelta, Pace, TickSpan};
 use worth_query_ops::LiveStats;
 
 use super::super::fixture::{grant, text, Held, Seen, EDITOR, SCOPE};
@@ -278,7 +276,7 @@ fn history_moves_rebind_the_predicate_and_reject_the_old_branch_cursor() {
     page.poll();
     fresh(&page, &editor, 1);
     assert!(matches!(
-        editor.pin().unwrap().query_with(query(), worth_query_host::QueryOptions::After(&old)),
+        editor.pin().unwrap().query_after(query(), &old),
         Err(ref e) if e.cursor_refusal() == Some(CursorRefusal::Foreign)
     ));
     set(&editor, rows[0], Account::CODE, 2);

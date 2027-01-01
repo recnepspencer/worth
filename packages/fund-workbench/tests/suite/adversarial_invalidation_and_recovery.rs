@@ -6,11 +6,9 @@ use fund_workbench::*;
 use std::{num::NonZeroUsize, time::Duration};
 use worth_jobs::{Error as JobError, JobStatus, ReadPin};
 use worth_query_decl::{Answer, BoundedVec, EntityRef, Label, SpatialBox, Timestamp};
-use worth_query_host::{
-    Accepted, DisplayFrame, DisplayQuestion, Home, JobEnd, Run, SnapshotRead, Standing,
-};
+use worth_query_host::{Accepted, DisplayFrame, DisplayQuestion, Home, JobEnd, Run, Standing};
 use worth_query_open::MemoBudget;
-use worth_query_ops::{CancellationSource, OpsHome, PinnedSnapshotOpsExt};
+use worth_query_ops::{CancellationSource, OpsHome, ReadHeadOpsExt};
 
 pub(super) fn evict(
     h: &Home<FundProgram>,
@@ -409,5 +407,38 @@ fn breaking_risk_limit_check_after_signoff_refuses_close_period_deterministicall
         "expected NotFound(signoff.id()), got {err:?}"
     );
     assert_eq!(s.pin()?.row(period)?.state, PeriodState::Open);
+    Ok(())
+}
+
+#[test]
+fn invalid_fx_declines_before_reading_the_run_scenario_or_book() -> Result {
+    use worth_query_host::{FieldSelection, RecordedRead};
+    let disk = Disk::new("invalid-fx")?;
+    let h = disk.open(Default::default())?;
+    let s = user(&h, "desk", true)?;
+    let risk = user(&h, "risk", true)?;
+    let m = market(&s)?;
+    order(&s, m.desk, 7, 5000)?;
+    let q = quote(&s, &m)?;
+    let mut c = Custody::open(&h, &mut None)?;
+    let (run, _, frame) = c.dispatch(&s, &user(&h, "agent", true)?, scenario(&s, &m, 1000, 10)?)?;
+    c.complete(frame)?;
+    let period = begin_period(&s, run, q, Label::new("December")?)?;
+    s.act(Run::fresh(Allocate {
+        ops: BoundedVec::new(vec![AllocateOp::SetQuoteFx {
+            quote: q,
+            fx_micros: 0,
+        }])?,
+    }))?
+    .executed()?;
+    let fx = risk.read_with_explain(PeriodFx { period })?;
+    assert_eq!(fx.value, 0);
+    let answer = risk.pin()?.explain::<SignoffQuestion>(&period)?;
+    assert_eq!(answer.value, Answer::Declined(RiskRefusal::Invalid));
+    assert_eq!(answer.explain(), fx.explain());
+    assert_eq!(answer.explain().len(), 2);
+    for expected in [period.id(), q.id()] {
+        assert!(answer.explain().iter().any(|read|matches!(read,RecordedRead::Row{row,aspects:FieldSelection::Fields(fields)} if *row==expected && fields.len()==1)));
+    }
     Ok(())
 }

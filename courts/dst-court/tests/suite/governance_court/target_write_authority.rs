@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::{Acted, GrantTarget, Home, Run, SnapshotRead, MAIN};
+use worth_query_host::{Acted, GrantTarget, Home, Run, MAIN};
 use worth_query_open::RamDisk;
 
 use super::super::governed_home::{

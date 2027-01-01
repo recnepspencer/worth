@@ -43,7 +43,9 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 173] = [
+const CHECK_ONLY_UI_FILES: [&str; 175] = [
+    "read_cannot_write.rs",
+    "read_undeclared_total.rs",
     "typed_probe_wrong_key.rs",
     "typed_record_wrong_key.rs",
     "typed_approval_wrong_plan_subject.rs",
@@ -248,7 +250,9 @@ fn compile_fences_enforce_facade_and_declaration_seals() {
 
 #[test]
 fn history_journey_compiles() {
-    trybuild::TestCases::new().pass("tests/suite/compile_fences/history_journey.rs");
+    let cases = trybuild::TestCases::new();
+    cases.pass("tests/suite/compile_fences/history_journey.rs");
+    cases.pass("tests/suite/compile_fences/order_page.rs");
 }
 
 mod addresses;

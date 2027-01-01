@@ -2,7 +2,7 @@
 use super::*;
 use worth_query_decl::lowering::{Action, Declares, Entity, NoRefusal};
 use worth_query_decl::WorthProgram;
-use worth_query_host::SnapshotRead;
+
 use worth_query_open::{ProducerReads, RowSet, Unproduced};
 
 fn emit(

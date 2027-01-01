@@ -7,15 +7,15 @@ use std::sync::Arc;
 use worth_exec::Work;
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
-    Declares, NoRefusal, Producer, WorthProducer, WorthQuestion, WorthRecipe,
+    Declares, NoRefusal, Producer, QuestionSpec, WorthProducer, WorthQuestion,
 };
 use worth_query_decl::{lowering::Uses, Answer, WorthBinaryValue};
 use worth_relational::RecipeStamp;
 use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes, Value};
 
-use super::confined::{ConfinedCore, Footprint};
 use super::engine::{self, Mode};
-use super::Confined;
+use super::recording::{Footprint, Recording};
+use super::Reads;
 use crate::home::{Asks, Call, Pinned, Question, Recipe};
 use crate::read::{JobContext, PinnedCore};
 use crate::Error;
@@ -28,7 +28,7 @@ type Reply<W> = Answer<<W as WorthProducer>::Output, <W as WorthProducer>::Refus
 const ANSWERED: u8 = 0;
 const DECLINED: u8 = 1;
 
-pub(super) fn encoded<W: WorthRecipe>(question: &W::Question) -> Result<Question, Error> {
+pub(super) fn encoded<W: QuestionSpec>(question: &W::Question) -> Result<Question, Error> {
     let bytes = encode_column(question)?.into_vec();
     if bytes.len() > RecipeStamp::MAX_QUESTION_BYTES {
         return Err(worth_query_runtime::error_from_inner(
@@ -42,7 +42,7 @@ fn corrupt() -> Error {
     worth_relational::Error::Corrupt("recipe answer").into()
 }
 
-fn question<W: WorthRecipe>(bytes: &[u8]) -> Result<W::Question, Error> {
+fn question<W: QuestionSpec>(bytes: &[u8]) -> Result<W::Question, Error> {
     Ok(decode_admitted(bytes, DecodeBudget::STORED)?)
 }
 
@@ -56,7 +56,7 @@ pub(super) fn declined(value: &Value) -> bool {
     matches!(value, Value::Bytes(bytes) if matches!(bytes.as_bytes(), [DECLINED, ..]))
 }
 
-pub(super) fn decoded<W: WorthRecipe>(value: &Value) -> Result<Reply<W>, Error> {
+pub(super) fn decoded<W: QuestionSpec>(value: &Value) -> Result<Reply<W>, Error> {
     let Value::Bytes(bytes) = value else {
         return Err(corrupt());
     };
@@ -74,8 +74,8 @@ pub(super) fn decoded<W: WorthRecipe>(value: &Value) -> Result<Reply<W>, Error> 
 }
 
 /// `answer` as the one implementation of question `W`.
-pub(crate) fn installed<P: 'static, W: WorthRecipe>(
-    answer: impl Fn(&Confined<'_, P, W>, &W::Question) -> Result<W::Output, Demanded<W::Refusal>>
+pub(crate) fn installed<P: 'static, W: QuestionSpec>(
+    answer: impl Fn(&Reads<'_, P, W>, &W::Question) -> Result<W::Output, Demanded<W::Refusal>>
         + Send
         + Sync
         + 'static,
@@ -85,7 +85,7 @@ pub(crate) fn installed<P: 'static, W: WorthRecipe>(
     let run = move |call: &Call<'_>, on: &Arc<Pinned>, bytes: &[u8]| {
         let asked = question::<W>(bytes)?;
         let snapshot = PinnedCore { pinned: on.clone() };
-        let confined = Confined::new(ConfinedCore {
+        let confined = Reads::new(Recording {
             call,
             snapshot: &snapshot,
             reads: &reads,
@@ -106,12 +106,12 @@ pub(crate) fn installed<P: 'static, W: WorthRecipe>(
     }
 }
 
-fn about<W: WorthRecipe>(bytes: &[u8]) -> Result<Option<EntityId>, Error> {
+fn about<W: QuestionSpec>(bytes: &[u8]) -> Result<Option<EntityId>, Error> {
     Ok(question::<W>(bytes)?.about())
 }
 
 /// Settles `question` for whoever holds `head`, under `work`.
-pub(super) fn ask<W: WorthRecipe>(
+pub(super) fn ask<W: QuestionSpec>(
     (head, work): (&PinnedCore, &Work),
     question: &W::Question,
     mode: Mode,
@@ -127,7 +127,7 @@ impl<P, S> JobContext<'_, P, S> {
     /// given, still stands. A refusal the recipe declares is an answer too.
     /// Requests asking the same share one run. On a preview the answer rests
     /// on the unpublished rows, and nothing is published by asking.
-    pub fn ask<W: WorthRecipe>(&self, question: &W::Question) -> Result<Reply<W>, Error>
+    pub fn ask<W: QuestionSpec>(&self, question: &W::Question) -> Result<Reply<W>, Error>
     where
         P: Declares<Producer, W>,
     {
@@ -135,7 +135,7 @@ impl<P, S> JobContext<'_, P, S> {
     }
 
     /// Evaluate in order on this job's snapshot and shared budget.
-    pub fn ask_each<W: WorthRecipe>(
+    pub fn ask_each<W: QuestionSpec>(
         &self,
         questions: &[W::Question],
     ) -> Result<Vec<Reply<W>>, Error>
@@ -146,13 +146,13 @@ impl<P, S> JobContext<'_, P, S> {
     }
 }
 
-impl<P, W: WorthProducer> Confined<'_, P, W> {
+impl<P, W: WorthProducer> Reads<'_, P, W> {
     /// Asks a question this recipe declares it uses, on the same pin and
     /// under the same work. The answer holds until the child's answer
     /// changes, however much the child read. A refusal the child declares is
     /// an answer. A stop of the request ends every recipe around it, and
     /// nothing answered around another failure is kept.
-    pub fn ask<C: WorthRecipe>(
+    pub fn ask<C: QuestionSpec>(
         &self,
         question: &C::Question,
     ) -> Result<Reply<C>, Demanded<W::Refusal>>
@@ -172,13 +172,13 @@ impl<P, W: WorthProducer> Confined<'_, P, W> {
         questions: &[C::Question],
     ) -> Result<Vec<Reply<C>>, Demanded<W::Refusal>>
     where
-        C: WorthRecipe<Output: Send, Question: Sync>,
+        C: QuestionSpec<Output: Send, Question: Sync>,
         W: Uses<C>,
     {
         self.asked::<C>(questions)
     }
 
-    fn asked<C: WorthRecipe>(
+    fn asked<C: QuestionSpec>(
         &self,
         questions: &[C::Question],
     ) -> Result<Vec<Reply<C>>, Demanded<W::Refusal>> {

@@ -10,8 +10,7 @@
 
 use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
-    Acted, BranchId, Frame, Grant, GrantTarget, Home, Pace, RowChange, Run, Session, SnapshotRead,
-    MAIN,
+    Acted, BranchId, Frame, Grant, GrantTarget, Home, Pace, RowChange, Run, Session, MAIN,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsSessionExt;

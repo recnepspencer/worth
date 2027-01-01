@@ -1,7 +1,7 @@
 //! A fold follows the same cursor and delivery debt as other live reads.
 //! A failed computation leaves the movement owed for a later poll.
 use super::{Changes, Frame};
-use crate::{Error, PinnedSnapshot, Session, Work};
+use crate::{Error, ReadHead, Session, Work};
 use worth_query_decl::lowering::{Declares, Fold, Reduced, WorthFold};
 use worth_query_decl::{
     lowering::FoldMode, lowering::FoldSubject, lowering::ReaderFold, lowering::ReleasedFold,
@@ -33,8 +33,7 @@ impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
             unannounced: matches!(F::MODE, FoldMode::WithheldTargets { .. }),
             evaluate: Box::new(move |changes, work| {
                 let cursor = &changes.cursor;
-                let pin =
-                    PinnedSnapshot::<P>::head(cursor.core(), cursor.branch(), cursor.reader())?;
+                let pin = ReadHead::<P>::head(cursor.core(), cursor.branch(), cursor.reader())?;
                 crate::read::JobContext::<P>::new(&pin.inner, &pin, work).fold::<F>(root)
             }),
         })
@@ -59,7 +58,7 @@ impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
             evaluate: Box::new(move |changes, work| {
                 let cursor = &changes.cursor;
                 work.checkpoint()?;
-                PinnedSnapshot::<P>::head(cursor.core(), cursor.branch(), cursor.reader())?
+                ReadHead::<P>::head(cursor.core(), cursor.branch(), cursor.reader())?
                     .released_fold_inner::<F>(root)
             }),
         })

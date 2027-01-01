@@ -7,9 +7,7 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue,
     WorthEntity,
 };
-use worth_query_host::{
-    Acted, Error, GrantTarget, LandingOutcome, Run, Session, Side, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, Error, GrantTarget, LandingOutcome, Run, Session, Side, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 #[derive(WorthEntity)]

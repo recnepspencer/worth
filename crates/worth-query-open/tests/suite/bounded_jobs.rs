@@ -7,7 +7,7 @@
 
 use worth_query_host::{ChargedBytes, Error, Home, Session, Work};
 use worth_query_open::{RamDisk, RamMedia};
-use worth_query_ops::{OpsSessionExt, PinnedSnapshotOpsExt};
+use worth_query_ops::{OpsSessionExt, ReadHeadOpsExt};
 
 use super::fixture::{budget, config, open_on, principal, Cad, EDITOR};
 

@@ -6,9 +6,7 @@
 
 use worth_query_decl::lowering::WorthAction;
 use worth_query_decl::{Ability, Decimal, EntityRef, Rights};
-use worth_query_host::{
-    DerivedReport, Draft, Error, Grant, GrantTarget, Run, Session, SnapshotRead,
-};
+use worth_query_host::{DerivedReport, Draft, Error, Grant, GrantTarget, Run, Session};
 use worth_query_ops::OpsCommittedExt;
 use worth_query_ops::OpsReadExt;
 

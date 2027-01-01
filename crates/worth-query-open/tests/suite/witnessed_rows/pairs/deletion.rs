@@ -39,8 +39,7 @@ pub struct Overlap {
 #[worth(name = "layout.find", left = Areas, right = Areas, row = Overlap, pad = 0.0, reads(Block::AREA))]
 pub struct Find;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "layout.count", question = EntityRef<Block>, output = u64, reads(Overlap::LEFT), memo = none)]
+#[worth_query_decl::question(name = "layout.count", question = EntityRef<Block>, output = u64,)]
 pub struct Count;
 
 #[worth_query_host::action(name = "layout.edit", writes(Recipe, Block))]

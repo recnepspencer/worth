@@ -4,9 +4,9 @@
 //! the statement of a theorem about the fixture).
 
 use worth_query_decl::{EntityId, EntityRef, Rights, Timestamp};
-use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use super::fixture::{config, entrant, open_on, Cad, Part, EDITOR, SCOPE, VIEWER};
 use super::tier_one_producers::{

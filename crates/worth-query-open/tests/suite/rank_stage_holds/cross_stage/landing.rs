@@ -6,7 +6,7 @@ mod signed;
 mod ties;
 
 use super::*;
-use worth_query_host::{Session, SnapshotRead, MAIN};
+use worth_query_host::{Session, MAIN};
 
 #[test]
 fn a_merged_unnamed_stud_keeps_its_note_across_a_probe_miss() {

@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_host::SnapshotRead;
 
 #[derive(WorthProducer)]
 #[worth(name="schedule.expand", subject = Marker, output=u64, emits(Segment), rank=Booking::POSITION, owner=Booking::TRACK, reads(Marker::TIME))]

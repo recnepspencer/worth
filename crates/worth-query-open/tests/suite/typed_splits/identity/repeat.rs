@@ -1,6 +1,6 @@
 //! A losing split can change again after its first merge became a base.
 
-use worth_query_host::{NameSelection, PinnedSnapshot, ResolvedName, Side, SnapshotRead, MAIN};
+use worth_query_host::{NameSelection, ReadHead, ResolvedName, Side, MAIN};
 use worth_query_open::RamDisk;
 use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
@@ -91,7 +91,7 @@ fn repeat(side: Side) -> Vec<u8> {
         .unwrap()
         .land(choice.clone_merge().unwrap(), None)
         .unwrap();
-    let inspect = |pin: &PinnedSnapshot<Lots>| {
+    let inspect = |pin: &ReadHead<Lots>| {
         let rows = [a, b, c, d, e, f];
         let ResolvedName::Plural(all) = pin
             .resolve_name(parent, NameSelection::AllDescendants)

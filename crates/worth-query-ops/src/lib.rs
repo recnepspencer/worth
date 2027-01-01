@@ -32,8 +32,8 @@ pub use diagnostics::{Diagnostics, TransactionFeed};
 pub use ext::{
     detached_compute, OpsCommittedExt, OpsConflictReviewExt, OpsDraftAdvancedExt, OpsDraftExt,
     OpsErrorExt, OpsGovernanceTxExt, OpsGovernanceWriteExt, OpsQueryPageExt, OpsReadExt,
-    OpsReadinessExt, OpsRefTransactionExt, OpsSessionBranchesExt, OpsSessionExt,
-    PinnedSnapshotOpsExt, PlatformSupply,
+    OpsReadinessExt, OpsRefTransactionExt, OpsSessionBranchesExt, OpsSessionExt, PlatformSupply,
+    ReadHeadOpsExt,
 };
 pub use governance::Governance;
 pub use live::{

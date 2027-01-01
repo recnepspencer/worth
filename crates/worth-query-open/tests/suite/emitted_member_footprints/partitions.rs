@@ -8,7 +8,7 @@
 use super::super::fixture::VIEWER;
 use super::*;
 use worth_query_decl::Rights;
-use worth_query_host::{Grant, GrantTarget, SnapshotRead, MAIN};
+use worth_query_host::{Grant, GrantTarget, MAIN};
 use worth_query_ops::OpsCommittedExt;
 
 /// What the owner, denied the hidden frame, sees of a merge that edits the

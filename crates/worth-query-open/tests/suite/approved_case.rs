@@ -7,9 +7,7 @@ use super::fixture::{clock, config_at, grant, principal, EDITED_ELSEWHERE, OWNER
 use plant::{ask, edit, open, part, Plan, Plant, PlantHooks, PlantOp, Release, Row, User};
 use std::{sync::Arc, time::Duration};
 use worth_query_decl::{Ability, Timestamp};
-use worth_query_host::{
-    Acted, ApprovalDiscard, ApprovalOutcome, Error, Home, Run, RunKey, SnapshotRead,
-};
+use worth_query_host::{Acted, ApprovalDiscard, ApprovalOutcome, Error, Home, Run, RunKey};
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{ApprovalProgress, GateReadiness, ReadinessReason};
 

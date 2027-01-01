@@ -9,12 +9,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Barrier, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
-use worth_query_host::SnapshotRead;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Error, Home, PinnedSnapshot, RawBytes, Run, Session};
+use worth_query_host::{Acted, Error, Home, RawBytes, ReadHead, Run, Session};
 use worth_query_open::{HomeConfig, Media, RamDisk, RamMedia};
 
 use crate::suite::fixture::{
@@ -88,14 +87,12 @@ pub struct Baling {
 
 /// Long enough that its output spills, so a slot that holds one is read
 /// from the media.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "loom.cloth", question = Weft, output = RawBytes, reads(Thread::SIZE), uses(Cloth), memo = none)]
+#[worth_query_decl::question(name = "loom.cloth", question = Weft, output = RawBytes, uses(Cloth),)]
 pub struct Cloth;
 
 /// The first cloth of a bale, or its label where there are more. It may
 /// decline.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "loom.bale", question = Baling, output = RawBytes, refusal = TurnedDown, reads(Thread::SIZE), uses(Cloth), memo = none)]
+#[worth_query_decl::question(name = "loom.bale", question = Baling, output = RawBytes, refusal = TurnedDown, uses(Cloth),)]
 pub struct Bale;
 
 worth_program! {
@@ -192,19 +189,19 @@ fn cloth(size: i64) -> RawBytes {
 }
 
 /// Persists `weft` on `pin`; the answer and whether it ran.
-fn persist_weft(home: &Home<Loom>, pin: &PinnedSnapshot<Loom>, weft: Weft) -> (RawBytes, bool) {
+fn persist_weft(home: &Home<Loom>, pin: &ReadHead<Loom>, weft: Weft) -> (RawBytes, bool) {
     let save = || home.save::<Cloth>(pin, weft).unwrap();
     let (answer, ran) = runs::<Loom, Cloth, _>(home, pin, save);
     (answer, ran > 0)
 }
 
 /// Persists the cloth of `id` on `pin`; the answer and whether it ran.
-fn persist(home: &Home<Loom>, pin: &PinnedSnapshot<Loom>, id: Id) -> (RawBytes, bool) {
+fn persist(home: &Home<Loom>, pin: &ReadHead<Loom>, id: Id) -> (RawBytes, bool) {
     persist_weft(home, pin, Weft::Thread(id))
 }
 
 /// `weft` as `pin` answers it, and whether it ran.
-fn seen(home: &Home<Loom>, pin: &PinnedSnapshot<Loom>, weft: &Weft) -> (RawBytes, bool) {
+fn seen(home: &Home<Loom>, pin: &ReadHead<Loom>, weft: &Weft) -> (RawBytes, bool) {
     let ask = || pin.once::<Cloth>(weft.clone()).unwrap();
     let (answer, ran) = runs::<Loom, Cloth, _>(home, pin, ask);
     (answer, ran > 0)

@@ -9,7 +9,7 @@ use worth_query_decl::{
     lowering::DisclosedField, lowering::SecretEnvelope, worth_program, Ability, BoundedString,
     BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthEntity, WorthRecord,
 };
-use worth_query_host::{Acted, Draft, Error, Home, HomeId, KmsScope, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Home, HomeId, KmsScope, Run, Session};
 use worth_query_open::{
     CursorKey, HomeConfig, LocalKmsProvider, RamDisk, RamMedia, RecoveryLimits,
 };

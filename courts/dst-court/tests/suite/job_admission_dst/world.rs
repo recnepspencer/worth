@@ -13,11 +13,10 @@ use worth_jobs::{
 };
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, BranchProtection, EntityId, EntityRef,
-    EvidenceRef, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthEntity, WorthQuery,
+    EvidenceRef, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthEntity,
 };
 use worth_query_host::{
-    BranchId, Confined, Grant, GrantTarget, Home, HomeId, KmsScope, Run, SnapshotRead, Standing,
-    MAIN,
+    BranchId, Grant, GrantTarget, Home, HomeId, KmsScope, Reads, Run, Standing, MAIN,
 };
 use worth_query_open::{
     CursorKey, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia,
@@ -277,10 +276,7 @@ impl World {
         let session = self.live().home.session(reader).expect("a session");
         session.branches().switch(branch).expect("the branch");
         let pin = session.pin().expect("a pin");
-        let rows = pin
-            .query_with(Renderings, worth_query_host::QueryOptions::All)
-            .expect("rows")
-            .into_rows();
+        let rows = pin.query_all(Renderings).expect("rows").into_rows();
         let landed = rows.iter().filter_map(|row| {
             let row = row.id().expect("a rendering");
             match pin.standing(row).expect("its standing").expect("a row") {

@@ -10,9 +10,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Scope, ScopeRows,
     Violation, WorthEntity, WorthNameRole, WorthNamingScheme,
 };
-use worth_query_host::{
-    Acted, Draft, Error, NameSelection, ResolvedName, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, Draft, Error, NameSelection, ResolvedName, Run, Session, MAIN};
 use worth_query_open::FsMedia;
 
 use super::fixture::{config, directory, principal, refused_by, PlanPart, EDITOR};

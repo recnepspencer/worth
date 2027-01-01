@@ -8,10 +8,10 @@ use std::io::Write;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
-use worth_query_host::SnapshotRead;
+
 use worth_query_open::{CursorKey, ExecutionRequestPolicy, HomeConfig};
 use worth_query_ops::CancellationSource;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[derive(Default)]
 struct Overlap {

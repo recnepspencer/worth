@@ -1,7 +1,6 @@
 //! The authored index is complete before settlement. Its readers still
 //! see only hits whose parent booking is strictly earlier.
 use super::*;
-use worth_query_host::SnapshotRead;
 
 #[derive(WorthEntity)]
 #[worth(name="schedule.task", disclosed_with=Track)]

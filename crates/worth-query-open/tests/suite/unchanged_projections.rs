@@ -8,11 +8,9 @@ use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, WorthEntity,
-    WorthProducer, WorthQuery,
+    WorthProducer,
 };
-use worth_query_host::{
-    Acted, BranchId, CommitId, Draft, Error, Home, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, BranchId, CommitId, Draft, Error, Home, Run, Session, MAIN};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
 
 mod merge_steps;
@@ -61,8 +59,7 @@ pub struct Shape;
 #[worth(name = "drive.annotate", subject = Dimension, output = u64, reads(Dimension::VALUE))]
 pub struct Annotate;
 
-#[derive(WorthQuery)]
-#[worth(name = "drive.dimensions", from = Dimension, public, order_by(value))]
+#[worth_query_decl::listing(name = "drive.dimensions", from = Dimension, public, order_by(value))]
 pub struct Dimensions;
 
 #[worth_query_host::action(name = "drive.core.act_set", writes(Settings::WIDTH, Settings::TRAVEL))]
@@ -215,9 +212,15 @@ fn set(
     receipt.commit()
 }
 
-fn shapes<S: SnapshotRead<Drives>>(head: &S, rig: Rig) -> Result<[Option<u64>; 2], Error> {
+fn shapes<S: worth_query_host::ReadSource<Drives>>(
+    head: &S,
+    rig: Rig,
+) -> Result<[Option<u64>; 2], Error> {
     let [idler, driven] = rig.features;
-    Ok([head.output::<Shape>(idler)?, head.output::<Shape>(driven)?])
+    Ok([
+        head.as_view().output::<Shape>(idler)?,
+        head.as_view().output::<Shape>(driven)?,
+    ])
 }
 
 /// What a change of the travel alone runs: both projections read the row it

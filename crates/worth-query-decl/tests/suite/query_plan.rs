@@ -1,9 +1,9 @@
 //! Required indexes must narrow the candidate set for every call.
-use worth_query_decl::lowering::{Comparison, WorthEntity, WorthQuery};
+use worth_query_decl::lowering::{Comparison, PageSpec, WorthEntity};
 use worth_query_decl::{
     lowering::IndexDecl, lowering::IndexKind, lowering::ParamDecl, lowering::ProgramParts,
     lowering::QueryDecl, lowering::QueryParam, lowering::QuerySource, BoundedString, Error,
-    ProgramDecl, SpatialBox, WorthEntity, WorthQuery, WorthScalar,
+    ProgramDecl, SpatialBox, WorthEntity, WorthScalar,
 };
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
@@ -25,8 +25,7 @@ struct Row {
     priority: Option<i64>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "plan.names", from = Row, public, require_index)]
+#[worth_query_decl::listing(name = "plan.names", from = Row, public, require_index)]
 struct Names {
     #[worth(cmp = "starts_with")]
     name: RowName,
@@ -175,16 +174,14 @@ struct Zone {
     vault: SpatialBox<2>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "plan.floor", from = Zone, public, require_index)]
+#[worth_query_decl::listing(name = "plan.floor", from = Zone, public, require_index)]
 struct OnFloor {
     floor: i64,
     #[worth(overlaps, within = floor)]
     area: SpatialBox<2>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "plan.floors", from = Zone, public, require_index)]
+#[worth_query_decl::listing(name = "plan.floors", from = Zone, public, require_index)]
 struct OnFloors {
     #[worth(on = floor, cmp = "in")]
     floors: Vec<i64>,
@@ -192,8 +189,7 @@ struct OnFloors {
     area: SpatialBox<2>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "plan.first", from = Zone, public, require_index, filter = "floor == 1")]
+#[worth_query_decl::listing(name = "plan.first", from = Zone, public, require_index, filter = "floor == 1")]
 struct OnFirstFloor {
     #[worth(on = floor, cmp = "in")]
     floors: Vec<i64>,
@@ -201,8 +197,7 @@ struct OnFirstFloor {
     area: SpatialBox<2>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "plan.wing", from = Zone, public, require_index)]
+#[worth_query_decl::listing(name = "plan.wing", from = Zone, public, require_index)]
 struct InWing {
     wing: i64,
     #[worth(overlaps, within = wing)]

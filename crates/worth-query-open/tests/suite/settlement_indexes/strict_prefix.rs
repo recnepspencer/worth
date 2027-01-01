@@ -2,7 +2,7 @@
 //! the same stage already published for strictly lower positions.
 use super::*;
 use worth_query_decl::lowering::NoRefusal;
-use worth_query_host::SnapshotRead;
+
 use worth_query_open::{ProducerReads, ProducerStop, RowSet, Unproduced};
 
 #[derive(WorthProducer)]

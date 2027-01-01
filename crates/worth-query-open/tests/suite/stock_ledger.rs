@@ -6,7 +6,7 @@ use std::sync::{
     Arc,
 };
 use world::*;
-use worth_query_host::{Acted, Run, SnapshotRead};
+use worth_query_host::{Acted, Run};
 use worth_query_open::RamDisk;
 #[test]
 fn cannot_withdraw_a_posted_lot() {

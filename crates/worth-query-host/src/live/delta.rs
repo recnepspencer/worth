@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use worth_authz::DisclosedField;
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::lowering::{Disclosed, FieldRef, FieldType, WorthQuery, WorthRow};
+use worth_query_decl::lowering::{Disclosed, FieldRef, FieldType, PageSpec, WorthRow};
 use worth_relational::Reader;
 
 use super::page::{advance, Held, State, Ties};
@@ -210,7 +210,7 @@ fn point_frame<E>(last: &PageRows, point: &Point) -> PageFrame<E> {
 /// with the fold when there is one; the frame, unless it repeats what was
 /// last evaluated, or the reader's posture moved while it ran: then it is
 /// discarded and the request fails without publishing.
-pub(super) fn evaluate_page<P, Q: WorthQuery>(
+pub(super) fn evaluate_page<P, Q: PageSpec>(
     audience: &(Arc<Core>, BranchId, Reader),
     state: &mut State<'_>,
 ) -> Result<Option<PageFrame<Q::From>>, Error> {

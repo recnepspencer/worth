@@ -3,10 +3,10 @@ use fund_workbench::*;
 
 use std::sync::Arc;
 use worth_query_decl::{Answer, BoundedVec, EntityRef, Label, SpatialBox, Timestamp};
-use worth_query_host::{Home, Run, SnapshotRead};
+use worth_query_host::{Home, Run};
 use worth_query_open::{ManualClock, RamDisk};
 use worth_query_ops::{
-    CancellationSource, CheckVerdict, OpsHome, OpsReadExt, PinnedSnapshotOpsExt, Reduced,
+    CancellationSource, CheckVerdict, OpsHome, OpsReadExt, ReadHeadOpsExt, Reduced,
 };
 
 fn open(disk: &RamDisk) -> Result<Home<FundProgram>> {
@@ -174,7 +174,7 @@ fn ranked_reach_and_margin_cutoff() -> Result {
     assert!(cancelled.is_err_and(|e| e.interruption().is_some()));
     assert_eq!(s.pin()?.row(a)?.value_cents, 1000);
     let gesture = stage_trade(&s, a, 1100)?;
-    let read = |pin: worth_query_host::PinnedSnapshot<FundProgram>| -> Result<u64> {
+    let read = |pin: worth_query_host::ReadHead<FundProgram>| -> Result<u64> {
         let before = stats
             .question_stats::<Blotter>(&pin, None)?
             .settlement

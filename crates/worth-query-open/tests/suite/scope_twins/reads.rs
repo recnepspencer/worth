@@ -3,7 +3,7 @@
 
 use worth_query_decl::lowering::EdgeDirection;
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{Cursor, DisclosedEntity, PinnedSnapshot, SnapshotRead};
+use worth_query_host::{Cursor, DisclosedEntity, ReadHead};
 use worth_query_ops::OpsQueryPageExt;
 use worth_query_ops::OpsReadExt;
 use worth_query_ops::WalkLimit;
@@ -24,9 +24,7 @@ macro_rules! walk {
         let mut each: Vec<EntityId> = Vec::new();
         loop {
             let page = match &cursor {
-                Some(after) => {
-                    $pin.query_with($query, worth_query_host::QueryOptions::After(after))
-                }
+                Some(after) => $pin.query_after($query, after),
                 None => $pin.query($query),
             }
             .unwrap();
@@ -46,7 +44,7 @@ macro_rules! walk {
 }
 
 /// Everything `pin` answers of the items.
-pub fn told(pin: &PinnedSnapshot<Twin>, roots: &[EntityRef<Item>]) -> Vec<String> {
+pub fn told(pin: &ReadHead<Twin>, roots: &[EntityRef<Item>]) -> Vec<String> {
     let mut told = Vec::new();
     walk!(pin, told, InCodes { codes: vec![2, 0] });
     walk!(pin, told, FromCode { least: 1 });

@@ -3,7 +3,7 @@
 use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows, Violation,
-    WorthEntity, WorthIndex, WorthQuery,
+    WorthEntity, WorthIndex,
 };
 use worth_query_host::{Acted, Draft, Error, Home, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
@@ -28,12 +28,10 @@ pub struct Detail {
     pub hidden: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "trace.rows", from = Row, public, order_by(x), limit = 2)]
+#[worth_query_decl::listing(name = "trace.rows", from = Row, public, order_by(x), limit = 2)]
 pub struct Rows;
 
-#[derive(WorthQuery)]
-#[worth(name = "trace.at_x", from = Row, public)]
+#[worth_query_decl::listing(name = "trace.at_x", from = Row, public)]
 pub struct AtX {
     pub x: i64,
 }

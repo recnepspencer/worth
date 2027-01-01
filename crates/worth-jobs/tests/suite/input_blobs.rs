@@ -12,7 +12,7 @@ use worth_jobs::{
     LeasedJob, SignedJobLease, WorthJob, DOWNLOAD_PATH, MAX_DOWNLOAD_BYTES,
 };
 use worth_query_decl::{EntityRef, Timestamp};
-use worth_query_host::{BranchId, ExecutionBudget, GrantTarget, RawBytes, Run, SnapshotRead, MAIN};
+use worth_query_host::{BranchId, ExecutionBudget, GrantTarget, RawBytes, Run, MAIN};
 use worth_query_open::{DirectoryMode, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::EffectState;
 use worth_query_ops::ReclaimLimits;

@@ -21,9 +21,9 @@ use std::num::NonZeroU8;
 use worth_query_decl::lowering::JobRun;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, EvidenceRef, Principal, ProgramDecl,
-    QuorumExpr, RebacPolicy, ScopeKey, WorthAction, WorthBinaryValue, WorthEntity, WorthRecipe,
+    QuorumExpr, RebacPolicy, ScopeKey, WorthAction, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Run, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Run};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::{OpsHome, OpsSessionExt, PlatformSupply};
 
@@ -59,8 +59,7 @@ pub struct Note {
     pub value: u64,
 }
 
-#[derive(WorthRecipe)]
-#[worth(name = "authority.score", question = EntityRef<Note>, output = u64, reads(Note::VALUE))]
+#[worth_query_decl::question(name = "authority.score", question = EntityRef<Note>, output = u64,)]
 pub struct Score;
 
 #[derive(WorthEntity)]

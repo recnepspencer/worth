@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[test]
 fn a_stop_at_any_unit_keeps_nothing_and_a_declined_answer_is_kept() {

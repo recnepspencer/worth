@@ -4,8 +4,8 @@ error: unknown key `question`; this derive accepts: name, version, subject, outp
 2 | #[worth(name = "acme.settled", subject = Order, question = Ask, output = u64)]
   |                                                 ^^^^^^^^
 
-error: unknown key `subject`; this derive accepts: name, version, question, output, publishes, refusal, reads(..), reductions(..), folds(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), targets(..), reaches(..), memo(..), reproducibility, require_fresh_occurrence
- --> tests/suite/ui/producer_and_recipe_mode_keys.rs:6:47
+error: unknown key `subject`; this derive accepts: name, version, question, output, publishes, refusal, reductions(..), folds(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), targets(..), reaches(..), memo(..), reproducibility, require_fresh_occurrence
+ --> tests/suite/ui/producer_and_recipe_mode_keys.rs:5:64
   |
-6 | #[worth(name = "acme.recipe", question = Ask, subject = Order, output = u64)]
-  |                                               ^^^^^^^
+5 | #[worth_macros::question(name = "acme.recipe", question = Ask, subject = Order, output = u64)]
+  |                                                                ^^^^^^^

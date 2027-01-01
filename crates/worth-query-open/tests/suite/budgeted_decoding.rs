@@ -13,7 +13,7 @@ use worth_query_decl::{
     BigInt, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows, Violation, WorthAction,
     WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Error, GrantTarget, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Error, GrantTarget, Run, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{config, grant, EDITOR, SCOPE};

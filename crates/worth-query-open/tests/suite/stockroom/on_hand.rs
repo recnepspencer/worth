@@ -7,7 +7,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ExactSum, RebacPolicy, WorthBinaryValue,
     WorthEntity, WorthGroup, WorthProducer, WorthReduction, WorthSummary,
 };
-use worth_query_host::{Error, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Error, Home, Run, Session, MAIN};
 use worth_query_open::{ExecutionRequestPolicy, RamDisk, RamMedia};
 use worth_query_ops::CancellationSource;
 
@@ -121,8 +121,7 @@ pub struct BelowReorder;
 #[worth(name="stock.order",subject=Warehouse,uses(BelowReorder),output=bool)]
 pub struct OrderNeeded;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="stock.badge",question=EntityRef<Warehouse>,uses(BelowReorder),output=bool)]
+#[worth_query_decl::question(name="stock.badge",question=EntityRef<Warehouse>,uses(BelowReorder),output=bool)]
 pub struct ReorderBadge;
 
 #[derive(WorthEntity)]
@@ -139,8 +138,7 @@ pub struct Decision {
 #[worth(name="stock.expensive",subject=Warehouse,reductions(ReceiptCost),output=bool)]
 pub struct Expensive;
 type Cost = Reduced<ExactSum<i64>>;
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="stock.cost",question=EntityRef<Warehouse>,reads(Warehouse::REORDER),memo(Warehouse::REORDER),reductions(StockValue),output=Cost)]
+#[worth_query_decl::question(name="stock.cost",question=EntityRef<Warehouse>,memo(Warehouse::REORDER),reductions(StockValue),output=Cost)]
 pub struct CostReading;
 
 #[derive(Clone, Debug, worth_query_decl::WorthBinaryValue)]

@@ -33,8 +33,7 @@ pub struct NoSubject;
 #[worth(name = "plant.cached", evaluation = history_dependent, reads(Part::QUANTITY), subject = Part, output = Part)]
 pub struct Historical;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "plant.total", question = worth_query_decl::EntityRef<Part>, reads(Part::QUANTITY), output = u64)]
+#[worth_query_decl::question(name = "plant.total", question = worth_query_decl::EntityRef<Part>, output = u64)]
 pub struct Total;
 
 #[derive(WorthAction)]

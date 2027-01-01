@@ -8,17 +8,17 @@ use worth_exec::{
     CancellationSource, CancellationToken, ChargedBytes, ExecutionBudget, Work, WorkLedger,
 };
 use worth_query_decl::lowering::{
-    Contains, Declares, Entity, Fold, FoldSubject, Producer, ReaderFold, Reduced, WorthAnswer,
-    WorthFold, WorthPart, WorthRecipe,
+    Contains, Declares, Entity, Fold, FoldSubject, Producer, QuestionSpec, ReaderFold, Reduced,
+    WorthAnswer, WorthFold, WorthPart,
 };
 use worth_query_decl::{Answer, EntityRef};
-use worth_query_host::{Error, PinnedSnapshot, PreviewSnapshot};
+use worth_query_host::{Error, PreviewSnapshot, ReadHead};
 use worth_query_runtime::{Core, RuntimeComputeOps};
 
-/// A bounded, cancellable compute job bound to one [`PinnedSnapshot`].
+/// A bounded, cancellable compute job bound to one [`ReadHead`].
 pub struct ManagedComputeJob<P> {
     core: Arc<Core>,
-    snapshot: PinnedSnapshot<P>,
+    snapshot: ReadHead<P>,
     budget: ExecutionBudget,
     stop: CancellationToken,
 }
@@ -44,7 +44,7 @@ impl<P> ManagedComputeJob<P> {
     }
 
     pub(crate) fn open(
-        snapshot: &PinnedSnapshot<P>,
+        snapshot: &ReadHead<P>,
         budget: ExecutionBudget,
         stop: CancellationToken,
     ) -> Result<Self, Error> {
@@ -80,7 +80,7 @@ impl<P> ManagedComputeJob<P> {
 }
 
 /// Execution context for one running managed compute job over snapshot `S`.
-pub struct JobContext<'j, P, S = PinnedSnapshot<P>> {
+pub struct JobContext<'j, P, S = ReadHead<P>> {
     snapshot: &'j S,
     work: &'j Work,
     program: PhantomData<fn() -> P>,
@@ -113,7 +113,7 @@ impl<'j, P, S> JobContext<'j, P, S> {
 }
 
 impl<P, S: RuntimeComputeOps<P>> JobContext<'_, P, S> {
-    pub fn ask<W: WorthRecipe>(
+    pub fn ask<W: QuestionSpec>(
         &self,
         question: &W::Question,
     ) -> Result<Answer<W::Output, W::Refusal>, Error>
@@ -123,7 +123,7 @@ impl<P, S: RuntimeComputeOps<P>> JobContext<'_, P, S> {
         self.snapshot.runtime_ask::<W>(self.work, question)
     }
 
-    pub fn ask_each<W: WorthRecipe>(
+    pub fn ask_each<W: QuestionSpec>(
         &self,
         questions: &[W::Question],
     ) -> Result<Vec<Answer<W::Output, W::Refusal>>, Error>
@@ -189,7 +189,7 @@ impl<P> MemoWriter<P> {
         }
     }
 
-    pub fn persist_answer<W: WorthRecipe>(
+    pub fn persist_answer<W: QuestionSpec>(
         &self,
         job: &JobContext<'_, P>,
         question: &W::Question,

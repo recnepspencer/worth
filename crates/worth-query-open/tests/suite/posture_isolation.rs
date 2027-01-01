@@ -9,12 +9,10 @@
 
 use crate::suite::one_job::AskOnce;
 use std::time::Duration;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::{Ability, EntityRef, Rights, Timestamp};
-use worth_query_host::{
-    Acted, Grant, GrantTarget, Home, Pace, PinnedSnapshot, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, Pace, ReadHead, Run, Session, MAIN};
 use worth_query_ops::DisclosureFingerprint;
 
 use super::fixture::{
@@ -220,7 +218,7 @@ pub(super) fn seen(
 /// The doc's size as the memo answers it through `pinned`.
 pub(super) fn seen_through(
     home: &Home<Drive>,
-    pinned: &PinnedSnapshot<Drive>,
+    pinned: &ReadHead<Drive>,
     doc: EntityRef<Doc>,
 ) -> (i64, Memo) {
     observed(home, || pinned.once::<SeenSize>(doc).unwrap())

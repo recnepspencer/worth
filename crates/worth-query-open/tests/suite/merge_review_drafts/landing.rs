@@ -2,7 +2,7 @@
 //! reviewer state, never a new authority or a new landing decision.
 use super::{diverged, partial};
 use worth_query_decl::{Ability, BranchProtection, Rights};
-use worth_query_host::{Grant, GrantTarget, RefusalKind, Run, Side, SnapshotRead, MAIN};
+use worth_query_host::{Grant, GrantTarget, RefusalKind, Run, Side, MAIN};
 use worth_query_open::RamDisk;
 use worth_query_ops::OpsConflictReviewExt;
 

@@ -3,7 +3,7 @@
 //! and with every authored link the draft or main gave it.
 use super::*;
 use worth_query_decl::lowering::{Action, Declares, Entity, Query, Relation};
-use worth_query_host::{Draft, PinnedSnapshot, SnapshotRead};
+use worth_query_host::{Draft, ReadHead};
 use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
 
 mod every_case;
@@ -355,7 +355,7 @@ impl<P: Depot> Site<P> {
     /// Every live parcel with its bay, key and name, and whether the
     /// warehouse tags it.
     fn held(&self) -> Vec<(EntityId, u64, String, Option<EntityName>, bool)> {
-        let pin: PinnedSnapshot<P> = self.s.pin().unwrap();
+        let pin: ReadHead<P> = self.s.pin().unwrap();
         let page = pin.query(Parcels).unwrap();
         let ids = page.rows().iter().map(|r| r.id().unwrap());
         ids.map(|id| {

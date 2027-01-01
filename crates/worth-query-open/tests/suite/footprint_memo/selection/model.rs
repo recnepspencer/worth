@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 // An independent model of a single replaceable component. Every demand
 // compares the warm answer to both the model and a newly built home.

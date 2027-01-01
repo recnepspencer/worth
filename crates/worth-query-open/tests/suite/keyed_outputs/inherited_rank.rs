@@ -2,7 +2,6 @@
 
 use super::*;
 use worth_query_decl::WorthAction;
-use worth_query_host::SnapshotRead;
 
 #[derive(WorthEntity)]
 #[worth(name = "ordered.customer")]
@@ -37,8 +36,7 @@ pub struct Bill;
 #[derive(WorthProducer)]
 #[worth(name="ordered.tax", subject = Charge, rank=Order::POSITION,owner=Order::CUSTOMER,output=u64, reads(Charge::TOTAL))]
 pub struct Tax;
-#[derive(WorthQuery)]
-#[worth(name="ordered.charges",from=Charge,public,order_by(total))]
+#[worth_query_decl::listing(name="ordered.charges",from=Charge,public,order_by(total))]
 pub struct Charges;
 #[derive(WorthProducer)]
 #[worth(name = "ordered.itemize", subject = Order, output = u64, emits(Line), rank = Order::POSITION, owner = Order::CUSTOMER)]

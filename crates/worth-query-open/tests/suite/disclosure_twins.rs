@@ -3,8 +3,8 @@
 //! snapshot counts as disclosed never move with rows it may not see.
 
 use worth_query_decl::lowering::Disclosed;
-use worth_query_host::{Acted, Run, SnapshotRead};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_host::{Acted, Run};
+use worth_query_ops::ReadHeadOpsExt;
 
 use super::fixture::{
     editor_home, entrant, principal, text, CadOp, CadOps, DeletePart, EditCad, InsertPart,

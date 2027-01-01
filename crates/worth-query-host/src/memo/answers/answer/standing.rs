@@ -1,12 +1,12 @@
 use super::{
     asking, column_of, corrupt, decode_evolved, encode_column, engine, inspect, Answer,
     CurrentStanding, Declares, DecodeBudget, Entity, EntityRef, Error, FamilyAnswer, Observation,
-    PinnedSnapshot, Producer, RawBytes, Standing, StandingVerdict, Work, WorthAnswer,
+    Producer, RawBytes, ReadHead, Standing, StandingVerdict, Work, WorthAnswer,
 };
 use worth_id::CommitId;
 use worth_query_decl::lowering::WorthProducer;
 
-impl<P> PinnedSnapshot<P> {
+impl<P> ReadHead<P> {
     /// Runs the declared question and everything it asks, on this pin alone.
     /// A kept answer never stands in for an observation the branch records.
     pub(crate) fn observe_question<A: WorthAnswer>(

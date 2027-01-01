@@ -1,9 +1,9 @@
 //! An attachment is decoded inside the recipe that reads it.
-use super::{Confined, Error};
+use super::{Error, Reads};
 use worth_query_decl::lowering::{Declares, Entity, FieldRef, WorthEntity};
 use worth_query_decl::{lowering::BlobSlot, EntityRef};
 
-impl<P, W> Confined<'_, P, W> {
+impl<P, W> Reads<'_, P, W> {
     /// Decode only within this recipe. No owned reader escapes, and
     /// the decoder never receives an attachment larger than max_bytes. A
     /// storage failure while it reads refuses the call, whatever it returns.
@@ -23,7 +23,7 @@ impl<P, W> Confined<'_, P, W> {
     }
 }
 
-impl super::ConfinedCore<'_> {
+impl super::Recording<'_> {
     fn open_blob<E: WorthEntity, F: BlobSlot, const I: u16, T>(
         &self,
         id: EntityRef<E>,

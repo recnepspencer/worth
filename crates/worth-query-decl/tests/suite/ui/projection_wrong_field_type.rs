@@ -1,5 +1,5 @@
-use worth_query_decl::{BoundedString, WorthProjection, WorthEntity};
-use worth_query_decl::lowering::{WorthProjection, WorthEntity};
+use worth_query_decl::{BoundedString, WorthEntity};
+use worth_query_decl::lowering::{RowSelection, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "fence.account")]
@@ -8,14 +8,12 @@ pub struct Account {
     pub limit: i64,
 }
 
-#[derive(WorthProjection)]
-#[worth(of = Account)]
+#[worth_query_decl::view(of = Account)]
 pub struct Labelled {
     pub label: BoundedString<8>,
 }
 
-#[derive(WorthProjection)]
-#[worth(of = Account)]
+#[worth_query_decl::view(of = Account)]
 pub struct Limited {
     pub limit: u32,
 }

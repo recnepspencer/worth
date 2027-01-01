@@ -11,7 +11,7 @@ use worth_query_decl::{
 use worth_query_host::{Acted, Draft, Error, Frame, GrantTarget, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::CancellationSource;
-use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt, PinnedSnapshotOpsExt};
+use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt, ReadHeadOpsExt};
 
 #[derive(WorthEntity)]
 #[worth(name = "picks.supplier")]

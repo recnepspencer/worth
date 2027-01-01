@@ -1,5 +1,5 @@
 //! A pick is read under one disclosure fence, including every successor.
-use super::PinnedSnapshot;
+use super::ReadHead;
 use crate::Error;
 use worth_authz::DisclosedOptional;
 
@@ -13,7 +13,7 @@ use worth_value::Value;
 
 pub(crate) use worth_query_runtime::{BrokenPick, Picked};
 
-impl<P> PinnedSnapshot<P> {
+impl<P> ReadHead<P> {
     /// Mint from a disclosed live holder of this exact scheme.
     #[inline]
     pub(crate) fn named_inner<S: WorthNamingScheme<Target: WorthEntity>>(

@@ -6,37 +6,10 @@ warning: unused import: `WorthEntity`
   |
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
-error[E0080]: evaluation panicked: the question must declare its subject in reads(...)
-  --> tests/suite/ui/answer_subject.rs:16:10
-   |
-16 | #[derive(WorthEntity)]
-   |          ^^^^^^^^^^^ evaluation of `<Appraisal as worth_query_decl::lowering::WorthEntity>::ENTITY` failed inside this call
-   |
-note: inside `EntityDecl::__answers::<Price, Lot>`
-  --> $RUST/core/src/panic.rs
-   |
-   = note: the failure occurred here
-   |
-  ::: $WORKSPACE/crates/worth-query-decl/src/decl/entity.rs
-   |
-   | /         assert!(
-   | |             question.reads_row(S::ROW_NAME),
-   | |             "the question must declare its subject in reads(...)"
-   | |         );
-   | |_________- in this macro invocation
-
-note: erroneous constant encountered
-  --> tests/suite/ui/answer_subject.rs:16:10
-   |
-16 | #[derive(WorthEntity)]
-   |          ^^^^^^^^^^^
-   |
-   = note: this note originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
-
 error[E0080]: evaluation panicked: answers require a reusable fresh producer
-  --> tests/suite/ui/answer_subject.rs:28:10
+  --> tests/suite/ui/answer_subject.rs:26:10
    |
-28 | #[derive(WorthEntity)]
+26 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ evaluation of `<Unsealed as worth_query_decl::lowering::WorthEntity>::ENTITY` failed inside this call
    |
 note: inside `EntityDecl::__answers::<Live, Lot>`
@@ -53,40 +26,40 @@ note: inside `EntityDecl::__answers::<Live, Lot>`
    | |_________- in this macro invocation
 
 note: erroneous constant encountered
-  --> tests/suite/ui/answer_subject.rs:28:10
+  --> tests/suite/ui/answer_subject.rs:26:10
    |
-28 | #[derive(WorthEntity)]
+26 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^
    |
    = note: this note originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/answer_subject.rs:36:10
+  --> tests/suite/ui/answer_subject.rs:34:10
    |
-36 | #[derive(WorthEntity)]
+34 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ expected `PhantomData<EvidenceRef<Price>>`, found `PhantomData<EvidenceRef<Live>>`
    |
    = note: expected struct `PhantomData<EvidenceRef<Price>>`
               found struct `PhantomData<EvidenceRef<Live>>`
    = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0271]: type mismatch resolving `<Price as WorthRecipe>::Question == EntityRef<Tax>`
-  --> tests/suite/ui/answer_subject.rs:38:12
+error[E0271]: type mismatch resolving `<Price as QuestionSpec>::Question == EntityRef<Tax>`
+  --> tests/suite/ui/answer_subject.rs:36:12
    |
-38 | pub struct Swapped {
-   |            ^^^^^^^ type mismatch resolving `<Price as WorthRecipe>::Question == EntityRef<Tax>`
+36 | pub struct Swapped {
+   |            ^^^^^^^ type mismatch resolving `<Price as QuestionSpec>::Question == EntityRef<Tax>`
    |
 note: expected this to be `EntityRef<Tax>`
-  --> tests/suite/ui/answer_subject.rs:13:41
+  --> tests/suite/ui/answer_subject.rs:12:62
    |
-13 | #[worth(name = "bank.price", question = EntityRef<Lot>, output = u64, reads(Tax::RATE))]
-   |                                         ^^^^^^^^^^^^^^
+12 | #[worth_query_decl::question(name = "bank.price", question = EntityRef<Lot>, output = u64,)]
+   |                                                              ^^^^^^^^^^^^^^
    = note: expected struct `EntityRef<Tax>`
               found struct `EntityRef<Lot>`
    = note: required for `Swapped` to implement `WorthAnswer`
 note: required by a bound in `_::{closure#0}::typed`
-  --> tests/suite/ui/answer_subject.rs:36:10
+  --> tests/suite/ui/answer_subject.rs:34:10
    |
-36 | #[derive(WorthEntity)]
+34 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ required by this bound in `typed`
    = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)

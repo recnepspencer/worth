@@ -1,7 +1,7 @@
 //! A measured child remains an ordinary subject for approvals and merge choices.
 use super::super::program::{BankOp, Reprice};
 use super::{act_teller, add, diverge, member, opened, pair, reader_of, TELLER};
-use worth_query_host::{Acted, ApprovalOutcome, Run, Side, SnapshotRead};
+use worth_query_host::{Acted, ApprovalOutcome, Run, Side};
 use worth_query_ops::OpsReadinessExt;
 use worth_query_ops::{GateReadiness, ReadinessReason};
 #[test]

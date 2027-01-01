@@ -11,14 +11,14 @@ use std::time::Duration;
 use worth_query_decl::lowering::{BranchGateDecl, BranchPolicyDecl, Disclosed, WorthBranchPolicy};
 use worth_query_decl::{
     worth_part, worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Timestamp,
-    WorthBinaryValue, WorthBranch, WorthEntity, WorthQuery,
+    WorthBinaryValue, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
     Accepted, Acted, DisplayFrame, Error, Grant, GrantTarget, Home, PreparedPreview, Run, Session,
-    SnapshotRead, MAIN,
+    MAIN,
 };
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "orders.quote")]
@@ -188,16 +188,13 @@ pub fn edit(
     Ok(out)
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "orders.cheapest", from = Quote, public, order_by(price), select(price), limit = 1)]
+#[worth_query_decl::listing(name = "orders.cheapest", from = Quote, public, order_by(price), select(price), limit = 1)]
 pub struct Cheapest {}
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "orders.price", question = EntityRef<Quote>, output = u64, memo(Quote::PRICE), reads(Quote::PRICE))]
+#[worth_query_decl::question(name = "orders.price", question = EntityRef<Quote>, output = u64, memo(Quote::PRICE),)]
 pub struct Price;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "orders.quantity", question = EntityRef<Note>, output = u64, reads(Note::QUANTITY), memo = none)]
+#[worth_query_decl::question(name = "orders.quantity", question = EntityRef<Note>, output = u64,)]
 pub struct Quantity;
 
 /// What to add up, asking for each of them.
@@ -210,8 +207,7 @@ pub enum Totalling {
     Repeated(EntityRef<Note>, u64) = 2,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "orders.total", question = Totalling, output = u64, reads(Note::QUANTITY), uses(Price, Quantity))]
+#[worth_query_decl::question(name = "orders.total", question = Totalling, output = u64, uses(Price, Quantity))]
 pub struct Total;
 
 const REFERENCES: BranchGateDecl = BranchGateDecl::reference::<Resolve>();

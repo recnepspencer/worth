@@ -6,11 +6,15 @@ error[E0271]: type mismatch resolving `<EntityRef<Carton> as SubjectAddress>::Su
   |                 |
   |                 required by a bound introduced by this call
   |
-note: required by a bound in `output`
+note: required by a bound in `worth_query_host::read::surface::<impl ReadHead<P>>::output`
  --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
   |
-  |     fn output<W: SettledProducer>(
-  |        ------ required by a bound in this associated function
-  |         &self,
-  |         subject: impl SubjectRef<P, Subject = W::Subject>,
-  |                                     ^^^^^^^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::output`
+  |         pub fn output<W: SettledProducer>(
+  |                ------ required by a bound in this associated function
+  |             &self,
+  |             subject: impl SubjectRef<$program, Subject = W::Subject>,
+  |                                                ^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::read::surface::<impl ReadHead<P>>::output`
+...
+  |     disclosed_reads!(P);
+  |     ------------------- in this macro invocation
+  = note: this error originates in the macro `disclosed_reads` (in Nightly builds, run with -Z macro-backtrace for more info)

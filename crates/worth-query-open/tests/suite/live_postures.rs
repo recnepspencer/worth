@@ -11,11 +11,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use worth_query_ops::OpsSessionExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::{Ability, EntityId, Rights, Timestamp};
 use worth_query_host::{
-    Acted, BranchId, Error, Frame, Grant, GrantTarget, Home, Pace, Run, Session, SnapshotRead,
+    Acted, BranchId, Error, Frame, Grant, GrantTarget, Home, Pace, Run, Session,
 };
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 
@@ -260,7 +260,7 @@ fn display_withdraws_when_access_opens_without_a_commit() {
         .shown()
         .unwrap()
         .pin()
-        .query_with(PartsByName, worth_query_host::QueryOptions::All)
+        .query_all(PartsByName)
         .unwrap()
         .rows()
         .is_empty());
@@ -272,7 +272,7 @@ fn display_withdraws_when_access_opens_without_a_commit() {
         offered(&mut d)
             .shown()
             .pin()
-            .query_with(PartsByName, worth_query_host::QueryOptions::All)
+            .query_all(PartsByName)
             .unwrap()
             .rows()
             .len(),

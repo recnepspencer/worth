@@ -1,4 +1,4 @@
-error: remove required; derive WorthProducer for settlement, WorthRecipe for demand or WorthApprovalCase for approvals
+error: remove required; derive WorthProducer for settlement, QuestionSpec for demand or WorthApprovalCase for approvals
   --> tests/suite/ui/producer_required.rs:12:53
    |
 12 | #[worth(name = "ledger.balance", subject = Account, required)]

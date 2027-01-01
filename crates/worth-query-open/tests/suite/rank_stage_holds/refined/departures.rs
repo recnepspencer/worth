@@ -2,7 +2,6 @@
 //! up its name in the commit that retires, omits or splits it.
 use super::*;
 use std::sync::OnceLock;
-use worth_query_host::SnapshotRead;
 
 // Changing Layout would also mark its footprint consumer. A separate
 // stage-zero scalar can release rank two without a pending Raise at zero.

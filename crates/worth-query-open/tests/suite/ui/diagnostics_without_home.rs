@@ -1,7 +1,7 @@
 #[path = "../compile_fences/declared.rs"]
 mod declared;
 use declared::*;
-use worth_query_host::{Confined, PinnedSnapshot, PreviewSnapshot, Session};
+use worth_query_host::{Reads, ReadHead, PreviewSnapshot, Session};
 use worth_query_open::ProducerReads;
 use worth_query_ops::JobContext;
 
@@ -9,10 +9,10 @@ use worth_query_ops::JobContext;
 /// the home's operator has a door to them.
 fn counts(
     session: &Session<Jobs>,
-    pin: &PinnedSnapshot<Jobs>,
+    pin: &ReadHead<Jobs>,
     preview: &PreviewSnapshot<'_, Jobs>,
     job: &JobContext<'_, Jobs>,
-    memo: &Confined<'_, Jobs, Bill>,
+    memo: &Reads<'_, Jobs, Bill>,
     reads: &ProducerReads<'_, Cost>,
 ) {
     let _ = session.diagnostics();

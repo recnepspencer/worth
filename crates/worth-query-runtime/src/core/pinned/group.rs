@@ -19,7 +19,7 @@ impl Pinned {
         // A confined preview recipe is already part of settled release.
         // A published head would both miss the drafted members and
         // belong to a different access cache from this private view.
-        if matches!(&self.fence, Fence::Confined(_))
+        if matches!(&self.fence, Fence::Reads(_))
             && matches!(
                 self.scope(),
                 worth_relational::AttemptScope::CommitPreview

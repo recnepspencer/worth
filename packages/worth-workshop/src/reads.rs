@@ -3,13 +3,12 @@
 //! from the reader reads as `None`, never as a guess.
 use std::collections::BTreeMap;
 
-use worth_query_decl::EntityRef;
-use worth_query_host::{PinnedSnapshot, Session, SnapshotRead, Standing};
+use worth_query_decl::{EntityRef, Ref};
+use worth_query_host::{Answer, ReadHead, Reads, Session, Standing};
 
 use crate::desk::PurchaseDesk;
 use crate::program::{
-    order_ref, ErpSyncs, LineOf, PoLine, PurchaseOrder, PurchaseOrderView, PurchaseOrders,
-    Workshop, ERP_SYNCED,
+    order_ref, ErpSyncs, PoLine, PurchaseOrder, PurchaseOrders, Sku, Workshop, ERP_SYNCED,
 };
 use crate::Error;
 
@@ -56,33 +55,31 @@ impl PurchaseDesk {
         number: u64,
     ) -> Result<Option<OrderView>, Error> {
         let pinned = reader.pin()?;
-        pinned
-            .get_view(order_ref(number)?)?
-            .map(|row| read_order(&pinned, row, &acknowledged(&pinned)?))
-            .transpose()
+        let order = order_ref(number)?;
+        if !pinned.exists(order)? {
+            return Ok(None);
+        }
+        read_order(&pinned, order, &acknowledged(&pinned)?).map(Some)
     }
 }
 
 /// Every order disclosed on this snapshot in number order.
-pub fn read_orders(pinned: &PinnedSnapshot<Workshop>) -> Result<Vec<OrderView>, Error> {
+pub fn read_orders(pinned: &ReadHead<Workshop>) -> Result<Vec<OrderView>, Error> {
     let synced = acknowledged(pinned)?;
     pinned
-        .query_with(PurchaseOrders, worth_query_host::QueryOptions::All)?
+        .query_all(PurchaseOrders)?
         .rows()
         .iter()
-        .map(|row| read_order(pinned, row.view()?, &synced))
+        .map(|row| read_order(pinned, row.id()?, &synced))
         .collect()
 }
 
 /// The ERP's number for every order whose acknowledged sync still stands.
 type Acknowledged = BTreeMap<EntityRef<PurchaseOrder>, u64>;
 
-fn acknowledged(pinned: &PinnedSnapshot<Workshop>) -> Result<Acknowledged, Error> {
+fn acknowledged(pinned: &ReadHead<Workshop>) -> Result<Acknowledged, Error> {
     let mut synced = Acknowledged::new();
-    for sync in pinned
-        .query_with(ErpSyncs, worth_query_host::QueryOptions::All)?
-        .rows()
-    {
+    for sync in pinned.query_all(ErpSyncs)?.rows() {
         let sync = sync.id()?;
         if let Some(Standing::Current { value, .. }) = pinned.standing(sync)? {
             synced.insert(pinned.view(sync)?, value.erp_order);
@@ -92,15 +89,38 @@ fn acknowledged(pinned: &PinnedSnapshot<Workshop>) -> Result<Acknowledged, Error
 }
 
 fn read_order(
-    pinned: &PinnedSnapshot<Workshop>,
-    row: PurchaseOrderView,
+    head: &ReadHead<Workshop>,
+    order: Ref<PurchaseOrder>,
     synced: &Acknowledged,
 ) -> Result<OrderView, Error> {
+    let mut page = head
+        .read(OrderPage { order })
+        .map_err(worth_query_host::Error::from)?;
+    if let Some(&number) = synced.get(&order) {
+        page.erp_status = ERP_SYNCED;
+        page.erp_order = number;
+    }
+    Ok(page)
+}
+
+#[worth_query_decl::view(of=PoLine)]
+struct LineFields {
+    line: u64,
+    sku: Sku,
+    quantity: i64,
+    unit_price_cents: i64,
+    approved_unit_price_cents: i64,
+    line_total_cents: i64,
+}
+
+/// Order fields and ordered line projections. The desk adds any current ERP receipt.
+#[worth_query_host::read(name = "workshop.order_page")]
+pub fn order_page(r: &Reads, order: Ref<PurchaseOrder>) -> Answer<OrderView> {
+    let po = r.at(order);
+    let number = po.number()?;
     let mut lines = Vec::new();
     let mut total = 0_i128;
-    let order = order_ref(row.number)?;
-    for source in pinned.neighbors_in::<LineOf>(order, usize::MAX)?.rows() {
-        let line: PoLine = source.decode()?;
+    for line in po.lines().order_by(PoLine::LINE).select::<LineFields>()? {
         total += i128::from(line.line_total_cents);
         lines.push(LineView {
             line: line.line,
@@ -111,18 +131,20 @@ fn read_order(
             line_total_cents: line.line_total_cents,
         });
     }
-    lines.sort_by_key(|line| line.line);
-    let erp_order = synced.get(&order).copied();
     Ok(OrderView {
-        number: row.number,
-        supplier: row.supplier.as_str().to_owned(),
-        erp_status: erp_order.map_or(row.erp_status, |_| ERP_SYNCED),
-        erp_order: erp_order.unwrap_or(0),
-        shipment: row.shipment,
-        shipment_seq: row.shipment_seq,
-        budget_cents: row.budget_cents.present(),
-        total_cents: i64::try_from(total)
-            .map_err(|_| Error::Wire("order total exceeds the range of cents"))?,
+        number,
+        supplier: po.supplier()?.as_str().to_owned(),
+        erp_status: po.erp_status()?,
+        erp_order: 0,
+        shipment: po.shipment()?,
+        shipment_seq: po.shipment_seq()?,
+        budget_cents: po.budget_cents().disclosed()?.present(),
+        total_cents: i64::try_from(total).map_err(|_| {
+            worth_query_host::Error::invariant_violation(
+                "workshop.order_page",
+                "order total exceeds the range of cents",
+            )
+        })?,
         lines,
     })
 }

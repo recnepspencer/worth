@@ -15,7 +15,7 @@ use super::super::conflict::{Disputes, Entry};
 use super::super::{Approval, Conflict, LandingOutcome, Resolution};
 use super::wrap_merge;
 use crate::home::{ApprovalReadiness, Core};
-use crate::read::{PinnedSnapshot, PreviewSnapshot};
+use crate::read::{PreviewSnapshot, ReadHead};
 use crate::{ApprovalProposal, Error};
 
 #[derive(Default)]
@@ -259,7 +259,7 @@ impl<P: WorthProgram> MergeState<P> {
             reader,
             &self.choices,
             &core.review_work(),
-            |preview| PinnedSnapshot::inspect_preview(&core, preview, reader, f),
+            |preview| ReadHead::inspect_preview(&core, preview, reader, f),
         )
     }
 

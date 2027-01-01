@@ -10,7 +10,7 @@ const OPEN: u32 = 2;
 const GONE: u32 = 3;
 
 /// The saved answer to `count`, and whether its recipe ran for it.
-fn saved(home: &Home<Cad>, pin: &PinnedSnapshot<Cad>, count: Counting) -> (u64, bool) {
+fn saved(home: &Home<Cad>, pin: &ReadHead<Cad>, count: Counting) -> (u64, bool) {
     let ask = || home.save::<PartCount>(pin, count.clone()).unwrap();
     let (value, ran) = runs::<_, PartCount, _>(home, pin, ask);
     (value, ran > 0)
@@ -19,7 +19,7 @@ fn saved(home: &Home<Cad>, pin: &PinnedSnapshot<Cad>, count: Counting) -> (u64, 
 /// Different tags are different questions of the same row.
 fn persisted_x(
     home: &Home<Cad>,
-    pin: &PinnedSnapshot<Cad>,
+    pin: &ReadHead<Cad>,
     id: EntityRef<Part>,
     tag: u32,
 ) -> (u64, bool) {
@@ -133,7 +133,7 @@ fn adopted_sensitive_observations_stay_with_the_cleared_reader() {
     let (home, editor) = editor_home();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let id = parts(&editor, 1)[0];
-    let cost = |pin: &PinnedSnapshot<Cad>| saved(&home, pin, Count::Cost(id).into());
+    let cost = |pin: &ReadHead<Cad>| saved(&home, pin, Count::Cost(id).into());
     let drag = editor.begin_gesture().unwrap();
     drag.act(Run::fresh(crate::suite::fixture::EditCad {
         batch: crate::suite::fixture::CadOps {
@@ -159,7 +159,7 @@ fn a_grant_revoked_before_adoption_cannot_release_the_readers_prior_answer() {
     let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
     let id = parts(&editor, 1)[0];
     let drag = editor.begin_gesture().unwrap();
-    let seen = |pin: &PinnedSnapshot<Cad>| saved(&home, pin, Count::Exists(id).into());
+    let seen = |pin: &ReadHead<Cad>| saved(&home, pin, Count::Exists(id).into());
     assert_eq!(
         seen(
             &reader
@@ -211,7 +211,7 @@ fn inherited_access_must_still_reach_the_document_at_adoption() {
             size: 99,
         }))
         .unwrap();
-        let size = |pin: &PinnedSnapshot<Drive>| {
+        let size = |pin: &ReadHead<Drive>| {
             let ask = || home.save::<SeenSize>(pin, doc).unwrap();
             let (size, ran) = runs::<_, SeenSize, _>(&home, pin, ask);
             (size, ran > 0)

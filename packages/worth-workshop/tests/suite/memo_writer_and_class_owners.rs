@@ -11,11 +11,11 @@ use worth_query_decl::{
     ScopeKey, Timestamp, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ChangeKind, ClassOwner, Draft, Error, Grant, GrantTarget, Home, HomeId, PinnedSnapshot,
-    Run, Session, SnapshotRead, MAIN,
+    Acted, ChangeKind, ClassOwner, Draft, Error, Grant, GrantTarget, Home, HomeId, ReadHead, Run,
+    Session, MAIN,
 };
 use worth_query_open::{HomeConfig, ManualClock, RamDisk, RamMedia};
-use worth_query_ops::{MemoWriter, OpsHome, OpsReadExt, PinnedSnapshotOpsExt};
+use worth_query_ops::{MemoWriter, OpsHome, OpsReadExt, ReadHeadOpsExt};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -74,8 +74,7 @@ pub fn move_and_relabel(
 }
 
 /// The hours of the tickets the reader sees.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "shop.hours", question = EntityRef<Ticket>, output = i64, reads(Ticket::DESK), memo = none)]
+#[worth_query_decl::question(name = "shop.hours", question = EntityRef<Ticket>, output = i64,)]
 pub struct Hours;
 
 worth_program! {
@@ -134,7 +133,7 @@ fn member(
 /// A producer host that holds a memo writer, never the home.
 fn hours(
     writer: &MemoWriter<Shop>,
-    pin: &PinnedSnapshot<Shop>,
+    pin: &ReadHead<Shop>,
     ticket: EntityRef<Ticket>,
 ) -> Result<i64, Error> {
     writer.save::<Hours>(pin, ticket)

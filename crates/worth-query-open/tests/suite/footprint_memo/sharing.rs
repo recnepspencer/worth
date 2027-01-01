@@ -3,12 +3,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Barrier};
 use std::thread;
 use std::time::Duration;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, InlineBytes, RebacPolicy, WorthBinaryValue,
 };
-use worth_query_host::{Error, Home, PinnedSnapshot, SnapshotRead};
+use worth_query_host::{Error, Home, ReadHead};
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
 
 use crate::suite::fixture::{
@@ -32,7 +32,7 @@ fn assert_waiting<T>(results: &mpsc::Receiver<T>) {
 /// The cad home, held each time it starts to count.
 fn held(
     count: impl Fn(
-            &worth_query_host::Confined<'_, Cad, PartCount>,
+            &worth_query_host::Reads<'_, Cad, PartCount>,
             &crate::suite::fixture::Counting,
         )
             -> Result<u64, worth_query_host::Demanded<worth_query_decl::lowering::NoRefusal>>
@@ -280,8 +280,7 @@ pub struct Throw {
     seed: u64,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "doc.sample", question = Throw, output = u64, require_fresh_occurrence, reads(Doc::SIZE), memo = none)]
+#[worth_query_decl::question(name = "doc.sample", question = Throw, output = u64, require_fresh_occurrence,)]
 pub struct Sample;
 
 type Payload = InlineBytes<65536>;
@@ -294,8 +293,7 @@ pub struct Page {
     tag: u8,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "doc.render", question = Page, output = Payload, reads(Doc::SIZE), memo = none)]
+#[worth_query_decl::question(name = "doc.render", question = Page, output = Payload,)]
 pub struct Render;
 
 worth_program! {
@@ -307,7 +305,7 @@ worth_program! {
 }
 
 /// The reports, whose samples are numbered as they are taken.
-fn reports(config: HomeConfig) -> (Home<Reports>, PinnedSnapshot<Reports>, Interlude) {
+fn reports(config: HomeConfig) -> (Home<Reports>, ReadHead<Reports>, Interlude) {
     let interlude = Interlude::default();
     let (hold, taken) = (interlude.clone(), AtomicU64::new(0));
     let home =

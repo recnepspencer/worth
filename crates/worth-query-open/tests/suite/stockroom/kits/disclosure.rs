@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::{OpsSessionExt, PinnedSnapshotOpsExt};
+use worth_query_ops::{OpsSessionExt, ReadHeadOpsExt};
 
 #[test]
 fn backup_inspection_and_isolated_restore_preserve_129_released_tags() {

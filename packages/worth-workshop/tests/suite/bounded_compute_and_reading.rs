@@ -15,10 +15,10 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, ChargedBytes, Draft, Error, ExecutionBudget, ExecutionStop, Grant, GrantTarget, HomeId,
-    QueryOptions, Run, Session, SnapshotRead, Work, MAIN,
+    Run, Session, Work, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
-use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
+use worth_query_ops::{CancellationSource, ReadHeadOpsExt};
 
 use super::desk_world::Test;
 
@@ -60,13 +60,11 @@ pub struct Selection {
     all: bool,
 }
 
-#[derive(worth_query_decl::WorthQuery)]
-#[worth(name = "bench.all", from = Crate, public, order_by(label))]
+#[worth_query_decl::listing(name = "bench.all", from = Crate, public, order_by(label))]
 pub struct Packed;
 
 /// The weight a reader sees.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bench.weight", question = Selection, output = u64, reads(Crate::LABEL), memo = none)]
+#[worth_query_decl::question(name = "bench.weight", question = Selection, output = u64,)]
 pub struct Weight;
 
 worth_program! {
@@ -99,7 +97,7 @@ fn packer(max_job: ExecutionBudget, runs: Arc<AtomicU64>) -> Test<Session<Bench>
                 runs.fetch_add(1, Ordering::Relaxed);
                 let named = selection.named;
                 if selection.all {
-                    for row in reads.query_with(Packed, QueryOptions::All)?.into_rows() {
+                    for row in reads.query_all(Packed)?.into_rows() {
                         if row.id()? == named {
                             return Ok(row.view()?.weight);
                         }

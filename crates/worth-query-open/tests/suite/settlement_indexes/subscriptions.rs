@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_host::SnapshotRead;
 
 fn take(calls: &Calls) -> Vec<u64> {
     let mut made = std::mem::take(&mut *calls.lock().unwrap());

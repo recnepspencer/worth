@@ -1,41 +1,43 @@
 error: `order_by()` lists nothing; write `order_by(field, other = desc)` or remove it
- --> tests/suite/ui/empty_attribute_lists.rs:5:56
+ --> tests/suite/ui/empty_attribute_lists.rs:4:72
   |
-5 | #[worth(name = "acme.orders_of", from = Order, public, order_by())]
-  |                                                        ^^^^^^^^
+4 | #[worth_macros::listing(name = "acme.orders_of", from = Order, public, order_by())]
+  |                                                                        ^^^^^^^^
 
 error: `includes()` lists nothing; write `includes(name, ...)` or remove it
-  --> tests/suite/ui/empty_attribute_lists.rs:12:33
+  --> tests/suite/ui/empty_attribute_lists.rs:10:9
    |
-12 |         reads(Order::QUANTITY), includes())]
-   |                                 ^^^^^^^^
-
-error: `reads()` lists nothing; write `reads(name, ...)` or remove it
-  --> tests/suite/ui/empty_attribute_lists.rs:16:97
-   |
-16 | #[worth(name = "acme.order_count", question = worth_query_decl::EntityRef<Order>, output = u64, reads())]
-   |                                                                                                 ^^^^^
+10 |         includes())]
+   |         ^^^^^^^^
 
 error: `one_of()` lists nothing; write `one_of(group = [AspectA, AspectB])` or remove it
-  --> tests/suite/ui/empty_attribute_lists.rs:20:29
+  --> tests/suite/ui/empty_attribute_lists.rs:17:29
    |
-20 | #[worth(name = "acme.door", one_of())]
+17 | #[worth(name = "acme.door", one_of())]
    |                             ^^^^^^
 
 error: `unique()` lists nothing; write `unique(name, ...)` or remove it
-  --> tests/suite/ui/empty_attribute_lists.rs:26:30
+  --> tests/suite/ui/empty_attribute_lists.rs:23:30
    |
-26 | #[worth(name = "acme.badge", unique())]
+23 | #[worth(name = "acme.badge", unique())]
    |                              ^^^^^^
 
 error: `writes()` lists nothing; write `writes(name, ...)` or remove it
-  --> tests/suite/ui/empty_attribute_lists.rs:32:28
+  --> tests/suite/ui/empty_attribute_lists.rs:29:28
    |
-32 | #[worth(name = "acme.pay", writes())]
+29 | #[worth(name = "acme.pay", writes())]
    |                            ^^^^^^
 
 error: `ordered()` lists nothing; write `ordered(name, ...)` or remove it
-  --> tests/suite/ui/empty_attribute_lists.rs:38:46
+  --> tests/suite/ui/empty_attribute_lists.rs:35:46
    |
-38 | #[worth(name = "acme.by_weight", on = Crate, ordered())]
+35 | #[worth(name = "acme.by_weight", on = Crate, ordered())]
    |                                              ^^^^^^^
+
+error[E0433]: cannot find `worth_query_decl` in the list of imported crates
+  --> tests/suite/ui/empty_attribute_lists.rs:13:1
+   |
+13 | #[worth_macros::question(name = "acme.order_count", question = worth_query_decl::EntityRef<Order>, output = u64,)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ could not find `worth_query_decl` in the list of imported crates
+   |
+   = note: this error originates in the attribute macro `worth_macros::question` (in Nightly builds, run with -Z macro-backtrace for more info)

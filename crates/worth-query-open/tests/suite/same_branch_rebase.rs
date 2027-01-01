@@ -8,7 +8,7 @@
 use worth_query_ops::OpsCommittedExt;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{

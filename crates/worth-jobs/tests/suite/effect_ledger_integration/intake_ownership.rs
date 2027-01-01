@@ -2,7 +2,6 @@
 //! whose record names an intake can reject it.
 use std::sync::Arc;
 use std::time::Duration;
-use worth_query_host::SnapshotRead;
 
 use worth_jobs::{
     admit_staged, AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion,
@@ -15,7 +14,7 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, EvidenceRef,
     PurposeId, RebacPolicy, Rights, Timestamp, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Confined, Draft, Grant, GrantTarget, HomeId, Run, MAIN};
+use worth_query_host::{Draft, Grant, GrantTarget, HomeId, Reads, Run, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::signing_key;
@@ -34,14 +33,12 @@ struct Entry {
     tag: BoundedString<32>,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "mixed.reading", question = EntityRef<Entry>, output = Payload, reads(Entry::TAG),
-        memo(Entry::TAG))]
+#[worth_query_decl::question(name = "mixed.reading", question = EntityRef<Entry>, output = Payload, memo(Entry::TAG))]
 struct Reading;
 
 impl Reading {
     fn evaluate(
-        r: &Confined<'_, Mixed, Self>,
+        r: &Reads<'_, Mixed, Self>,
         entry: &EntityRef<Entry>,
     ) -> Result<
         Payload,

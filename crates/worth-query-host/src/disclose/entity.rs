@@ -7,7 +7,7 @@ use worth_authz::{DisclosedField, DisclosedRow, RowRef};
 use worth_exec::{ChargedBytes, Work};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::lowering::{
-    Disclosed, FieldRef, FieldType, WorthEntity, WorthProjection, WorthRow,
+    Disclosed, FieldRef, FieldType, RowSelection, WorthEntity, WorthRow,
 };
 use worth_query_decl::{lowering::FieldDecl, EntityRef};
 use worth_relational::{DisclosedFields, ReadView};
@@ -88,7 +88,7 @@ pub(crate) fn decode(
 
 /// Decode a projection in its own field order without allocating slots
 /// for unrequested fields. Keep the entity reference for graph joins.
-pub(crate) fn projected<M: WorthProjection>(
+pub(crate) fn projected<M: RowSelection>(
     view: &ReadView,
     layout: &EntityLayout,
     ids: &[EntityId],
@@ -207,7 +207,7 @@ impl<E: WorthEntity> DisclosedEntity<E> {
     }
 
     /// The row as its [`WorthEntity::View`]: what
-    /// [`crate::SnapshotRead::view`](crate::SnapshotRead::view) answers for it.
+    /// [`crate::ReadSource::view`](crate::ReadSource::view) answers for it.
     pub fn view(&self) -> Result<E::View, Error> {
         Ok(E::view(&self.slots)?)
     }

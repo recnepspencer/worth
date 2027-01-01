@@ -2,7 +2,7 @@
 //! edits and cold opens must leave the entire opening graph intact.
 use crate::suite::fixture::{config, principal, OWNER};
 use crate::suite::stock_ledger::world::*;
-use worth_query_host::{Acted, Run, SnapshotRead};
+use worth_query_host::{Acted, Run};
 use worth_query_open::RamDisk;
 use worth_query_ops::OpsReadExt;
 #[test]

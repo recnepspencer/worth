@@ -154,17 +154,11 @@ impl World {
         let session = self.home.session(self.auditor)?;
         let pinned = session.pin()?;
         let mut orders = Vec::new();
-        for row in pinned
-            .query_with(Orders, worth_query_host::QueryOptions::All)?
-            .rows()
-        {
+        for row in pinned.query_all(Orders)?.rows() {
             let row = row.decode()?;
             orders.push((row.order, row.seq));
         }
-        for row in pinned
-            .query_with(Filings, worth_query_host::QueryOptions::All)?
-            .rows()
-        {
+        for row in pinned.query_all(Filings)?.rows() {
             let filing = row.id()?;
             if let Some(Standing::Current { value, .. }) = pinned.standing(filing)? {
                 let due = pinned.view(filing)?;

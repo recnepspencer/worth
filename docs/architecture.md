@@ -908,11 +908,11 @@ addresses intact.
 
 ### One read door: `Session::pin`
 
-- `session.pin()?` returns a `PinnedSnapshot`: one commit, disclosed to one
+- `session.pin()?` returns a `ReadHead`: one commit, disclosed to one
   principal, immutable and shareable. `pin_at(PinTarget::Commit(commit))` reads history,
   and `pin.diff_from(&earlier)` (via `worth_query_ops::OpsReadExt`) compares two pins, under the authority that
   holds today.
-- `pin.reduction::<R>(&at)` and `Confined::reduction::<R>(&at)` read one
+- `pin.reduction::<R>(&at)` and `Reads::reduction::<R>(&at)` read one
   co-disclosed group. Each registered reduction has a typed tree ordered
   by owner, key, declared order fields and immutable member id. Its fold
   combines adjacent runs in this order. Opening a home checks the summary
@@ -937,7 +937,7 @@ addresses intact.
   both endpoints and any identified edge row. With equal disclosure
   filters and unchanged placements, only structurally changed forward
   edges need checking.
-- `pin.why_changed(id, field, limit)` (via `worth_query_ops::PinnedSnapshotOpsExt`) follows first parents from the pinned
+- `pin.why_changed(id, field, limit)` (via `worth_query_ops::ReadHeadOpsExt`) follows first parents from the pinned
   commit. The view filters writes by their disclosed effects. Branch read
   authority gates commit metadata and branch `ReadSensitive` gates the actor.
 - Answer evidence uses the same paged parent cursor. The asking action
@@ -988,7 +988,7 @@ usable path even when all optional parameters are absent.
 once per distinct visible ID in entity order.
 `neighbors_many` and `neighbors_in_many` reuse one-hop adjacency and
 count visible source-target pairs in canonical order. A shared target
-is projected once per batch. `PinnedSnapshotOpsExt::rows_projected()` (in `worth-query-ops`) counts
+is projected once per batch. `ReadHeadOpsExt::rows_projected()` (in `worth-query-ops`) counts
 only rows disclosed to the reader. Physical work on hidden candidates
 remains private to the engine.
 
@@ -1061,7 +1061,7 @@ Inspection never publishes a revision or wakes subscribers.
   can supply a subject. Scoped actions track the partition predicate for
   optimistic concurrency and check it again after settlement.
 - `Picked` presents an optional clear without a second authored write.
-  Undo restores the original intent. Confined reads track resolution as
+  Undo restores the original intent. Reads reads track resolution as
   well as the referencing row, so a new holder matters even when both
   standings are live.
 

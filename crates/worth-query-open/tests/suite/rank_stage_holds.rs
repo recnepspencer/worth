@@ -31,12 +31,12 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
-    Declares, Entity, Footprint, Query, WorthEntity, WorthProducer, WorthQuery,
+    Declares, Entity, Footprint, PageSpec, Query, WorthEntity, WorthProducer,
 };
 use worth_query_decl::{
     lowering::AllOpen, lowering::Emits, lowering::SplitsWith, worth_program, BoundedString,
     BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue, WorthEntity,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer,
 };
 use worth_query_host::{EntityName, Home, NameSelection, ResolvedName};
 use worth_query_open::{
@@ -119,16 +119,13 @@ pub struct PegNames;
 #[worth(name = "rigging.tag_names", entity = Tag, role = Role, split(Side = Side))]
 pub struct TagNames;
 
-#[derive(WorthQuery)]
-#[worth(name = "rigging.studs", from = Stud, public, order_by(length))]
+#[worth_query_decl::listing(name = "rigging.studs", from = Stud, public, order_by(length))]
 pub struct Studs;
 
-#[derive(WorthQuery)]
-#[worth(name = "rigging.pegs", from = Peg, public, order_by(length))]
+#[worth_query_decl::listing(name = "rigging.pegs", from = Peg, public, order_by(length))]
 pub struct Pegs;
 
-#[derive(WorthQuery)]
-#[worth(name = "rigging.tags", from = Tag, public, order_by(length))]
+#[worth_query_decl::listing(name = "rigging.tags", from = Tag, public, order_by(length))]
 pub struct Tags;
 
 #[derive(WorthProducer)]

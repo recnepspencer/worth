@@ -49,7 +49,7 @@ pub(crate) use watches::{LiveId, Watches};
 
 use crate::{
     home::{Core, Home, Standing},
-    read::PinnedSnapshot,
+    read::ReadHead,
     write::{Acted, InstalledAction, Run},
     Error,
 };
@@ -262,10 +262,10 @@ impl<P: ProgramScope> Session<P> {
         self.inner.expected_sharing()
     }
     /// The one read door: pins the session's branch head as the principal observes it. Every
-    /// typed read is a [`PinnedSnapshot`]'s, answered from the one commit it pinned.
+    /// typed read is a [`ReadHead`]'s, answered from the one commit it pinned.
     #[inline]
-    pub fn pin(&self) -> Result<PinnedSnapshot<P>, Error> {
-        self.inner.pin().map(PinnedSnapshot::from_inner)
+    pub fn pin(&self) -> Result<ReadHead<P>, Error> {
+        self.inner.pin().map(ReadHead::from_inner)
     }
     #[inline]
     pub(crate) fn has_unrestricted_read_disclosure_inner(&self) -> Result<bool, Error> {
@@ -273,14 +273,12 @@ impl<P: ProgramScope> Session<P> {
     }
     /// Pins either a historical commit on the current branch or another readable branch head.
     #[inline]
-    pub fn pin_at(&self, target: PinTarget) -> Result<PinnedSnapshot<P>, Error> {
+    pub fn pin_at(&self, target: PinTarget) -> Result<ReadHead<P>, Error> {
         match target {
             PinTarget::Commit(commit) => {
-                PinnedSnapshot::at(&self.inner.core, self.branch()?, self.reader(), commit)
+                ReadHead::at(&self.inner.core, self.branch()?, self.reader(), commit)
             }
-            PinTarget::Branch(branch) => {
-                PinnedSnapshot::head(&self.inner.core, branch, self.reader())
-            }
+            PinTarget::Branch(branch) => ReadHead::head(&self.inner.core, branch, self.reader()),
         }
     }
     /// Whether the principal may exercise `ability` on `target` now.
@@ -295,3 +293,14 @@ impl<P: ProgramScope> Session<P> {
 }
 
 mod standing;
+
+use crate::{Explained, Read, Refused};
+impl<P: ProgramScope> Session<P> {
+    pub fn read<Q: Read<P>>(&self, query: Q) -> Result<Q::Output, Refused> {
+        self.pin()?.read(query)
+    }
+
+    pub fn read_with_explain<Q: Read<P>>(&self, query: Q) -> Result<Explained<Q::Output>, Refused> {
+        self.pin()?.read_with_explain(query)
+    }
+}

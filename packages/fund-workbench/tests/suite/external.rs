@@ -4,14 +4,12 @@ use std::{num::NonZeroU64, sync::Arc};
 use worth_query_decl::{
     Ability, BranchProtection, EntityId, EntityRef, InlineBytes, Label, Rights, ScopeKey, Timestamp,
 };
-use worth_query_host::{
-    ExecutionBudget, Grant, GrantTarget, Home, HomeId, Run, SnapshotRead, MAIN,
-};
+use worth_query_host::{ExecutionBudget, Grant, GrantTarget, Home, HomeId, Run, MAIN};
 use worth_query_open::{
     CursorKey, ExecutionProfile, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk,
     RamMedia,
 };
-use worth_query_ops::{HomeWorker, OpsHome, PinnedSnapshotOpsExt};
+use worth_query_ops::{HomeWorker, OpsHome, ReadHeadOpsExt};
 
 use std::{
     io::{Read, Write},
@@ -327,7 +325,7 @@ fn close_signed_period(
     m: &Market,
     run: EntityRef<VarRun>,
 ) -> Result {
-    use worth_query_host::{Accepted, Acted, DisplayFrame, RunKey, SnapshotRead};
+    use worth_query_host::{Accepted, Acted, DisplayFrame, RunKey};
     let quote = quote(s, m)?;
     let period = begin_period(s, run, quote, Label::new("December")?)?;
     let hedge = split_hedged_lot(s, m)?;

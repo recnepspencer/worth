@@ -1,7 +1,7 @@
 //! A listener sees only the publications disclosed on its chosen branch.
 use std::sync::mpsc;
 
-use worth_query_host::{CommitNotice, GrantTarget, SnapshotRead, MAIN};
+use worth_query_host::{CommitNotice, GrantTarget, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 
 use super::super::fixture::{clock, text, HOME};

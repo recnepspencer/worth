@@ -8,7 +8,7 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, ProducerRefusal,
     RebacPolicy, ScopeKey, WorthEntity, WorthKey, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 type Name = BoundedString<24>;
@@ -49,8 +49,7 @@ pub struct Feature {
 #[worth(name = "model.source", from = Feature, to = Workspace, max_out = 1, cross_context)]
 pub struct Source;
 
-#[derive(worth_query_decl::WorthReads)]
-#[worth(linked_keyed(Source, Parameter::NOTE))]
+#[worth_query_decl::settle_inputs(linked_keyed(Source, Parameter::NOTE))]
 pub struct AttemptClaims;
 type Attempt = crate::suite::Unlisted<AttemptClaims>;
 

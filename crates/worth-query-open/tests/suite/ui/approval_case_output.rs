@@ -1,6 +1,6 @@
 use worth_query_decl::{worth_program, Ability, BranchAuthorization, QuorumExpr, RebacPolicy, WorthAction, WorthEntity};
 use worth_query_decl::lowering::{WorthAction, WorthEntity};
-use worth_query_host::{CaseOutput, Confined};
+use worth_query_host::{CaseOutput, Reads};
 use worth_query_open::HomeBuilder;
 
 #[derive(WorthEntity)]
@@ -47,7 +47,7 @@ fn unsealed(builder: HomeBuilder<Plant>) {
     let _ = builder.bind_case::<Release>(|_, _, _| Ok(Part { quantity: 1 }));
 }
 
-fn escape(reads: &Confined<'_, Plant, Inspect>) -> CaseOutput<'static, Part> {
+fn escape(reads: &Reads<'_, Plant, Inspect>) -> CaseOutput<'static, Part> {
     reads.case(Part { quantity: 1 })
 }
 

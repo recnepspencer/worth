@@ -12,8 +12,8 @@ use worth_query_decl::{
     WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthProgram,
 };
 use worth_query_host::{
-    Acted, CommitId, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction,
-    PinnedSnapshot, Run, Session, SnapshotRead, StagedBlobId, MAIN,
+    Acted, CommitId, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, ReadHead,
+    Run, Session, StagedBlobId, MAIN,
 };
 use worth_query_open::{CursorKey, DirectoryMode, HomeConfig};
 
@@ -183,7 +183,7 @@ fn insert<const N: usize>(s: &Session<Files<N>>, value: u8) -> (EntityRef<File>,
     (id, receipt.commit().unwrap())
 }
 
-fn check<const N: usize>(pin: &PinnedSnapshot<Files<N>>, id: EntityRef<File>, value: u8) {
+fn check<const N: usize>(pin: &ReadHead<Files<N>>, id: EntityRef<File>, value: u8) {
     assert_eq!(pin.row(id).unwrap().index, u32::from(value));
     let mut bytes = Vec::new();
     pin.open_blob(id, File::PAYLOAD)

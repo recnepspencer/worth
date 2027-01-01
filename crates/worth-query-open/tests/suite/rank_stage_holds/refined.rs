@@ -12,7 +12,7 @@ use std::sync::{
     Condvar,
 };
 use std::time::Duration;
-use worth_query_host::{Acted, Run, SnapshotRead};
+use worth_query_host::{Acted, Run};
 use worth_query_open::ProducerStop;
 
 #[derive(WorthEntity)]

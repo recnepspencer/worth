@@ -4,16 +4,14 @@
 //! who may not read the branch.
 
 use worth_query_decl::lowering::WorthRow;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_query_ops::{
     OpsCommittedExt, OpsConflictReviewExt, OpsReadExt, OpsSessionBranchesExt, OpsSessionExt,
 };
 mod cancelled_settlement;
 
 use worth_query_decl::{Ability, BranchProtection, EntityRef, Rights};
-use worth_query_host::{
-    Acted, ChangeKind, Grant, GrantTarget, Home, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, ChangeKind, Grant, GrantTarget, Home, Run, Session, MAIN};
 
 use super::fixture::{
     editor_home, grant, principal, text, Cad, CadOp, CadOps, EditCad, Part, PartsAtX, SCOPE,

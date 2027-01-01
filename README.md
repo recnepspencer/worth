@@ -70,15 +70,13 @@ In WORTH, moving a row is one primitive, `draft.reparent(row, new_parent)`:
 
 ```rust
 use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, Counter};
-use worth_query_decl::{EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthQuery};
-use worth_query_host::{Disclosed, Error, Pace, Run, Session, SnapshotRead};
+use worth_query_decl::{EntityRef, RebacPolicy, entity};
+use worth_query_host::{read, Answer, Disclosed, Draft, Error, Pace, Reads, Run, Session};
 
-#[derive(WorthEntity)]
-#[worth(name = "pm.project")]
+#[entity(name = "pm.project")]
 pub struct Project { pub name: BoundedString<64> }
 
-#[derive(WorthEntity)]
-#[worth(name = "pm.task", owned_by = Project, key = number)]
+#[entity(name = "pm.task", owned_by = Project, key = number)]
 pub struct Task {
     pub number: u32,
     pub title: BoundedString<128>,
@@ -96,9 +94,13 @@ pub fn move_task_action(
     draft.reparent(task, to)
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number))]
+#[worth_query_decl::listing(name = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number))]
 pub struct Tasks;
+
+#[read(name = "pm.task_cost")]
+pub fn task_cost(r: &Reads, task: EntityRef<Task>) -> Answer<Disclosed<i64>> {
+    r.at(task).cost().disclosed()
+}
 
 worth_program! {
     pub struct Planner;
@@ -113,12 +115,8 @@ fn move_task(s: &Session<Planner>, task: EntityRef<Task>, to: EntityRef<Project>
     s.act(Run::fresh(MoveTaskAction { task, to }))?
         .executed()?;
 
-    // The one read door: a pinned, disclosed snapshot.
-    let pin = s.pin()?;
-    let project: Project = pin.row(to)?;   // all fields open: read whole
-    let view = pin.view(task)?;            // TaskView exposes cost as Disclosed<i64>
-    if let Disclosed::Present(cost) = view.cost { /* this reader may see it */ }
-    // The sensitive cost field rules out both pin.row(task) and pin.get_row(task).
+    let cost = s.read(TaskCost { task })?;
+    if let Disclosed::Present(cost) = cost { /* this reader may see it */ }
 
     // The one live primitive: a query kept current, folded in O(k log N).
     let mut live = s.live(Tasks, Pace::immediate())?.with_fold(Task::COST);
@@ -128,8 +126,7 @@ fn move_task(s: &Session<Planner>, task: EntityRef<Task>, to: EntityRef<Project>
 }
 ```
 
-Every symbol above is real and exported by the two consumer facades. This
-exact program has been compiled and run against `master`. For an end-to-end
+For an end-to-end
 walkthrough that opens a home, registers principals, grants rights, branches
 and merges, see [Build an application](docs/build-an-application.md).
 

@@ -2,12 +2,10 @@
 use super::declared::*;
 use worth_query_decl::lowering::NoRefusal;
 use worth_query_decl::{Answer, EntityRef};
-use worth_query_host::{
-    ChargedBytes, Confined, Demanded, Error, Home, PinnedSnapshot, PreviewSnapshot,
-};
+use worth_query_host::{ChargedBytes, Demanded, Error, Home, PreviewSnapshot, ReadHead, Reads};
 use worth_query_open::{ProducerReads, ProducerStop};
 use worth_query_ops::JobContext;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_query_ops::{Diagnostics, ProducerStats};
 
 #[test]
@@ -30,8 +28,8 @@ type Price64 = Answer<i64, NoRefusal>;
 fn a_job_asks_a_declared_recipe_and_the_writer_saves_its_answer() {
     fn ask(
         home: &Home<Jobs>,
-        pin: &PinnedSnapshot<Jobs>,
-        job: &JobContext<'_, Jobs, PinnedSnapshot<Jobs>>,
+        pin: &ReadHead<Jobs>,
+        job: &JobContext<'_, Jobs, ReadHead<Jobs>>,
         shown: &JobContext<'_, Jobs, PreviewSnapshot<'_, Jobs>>,
         task: EntityRef<Task>,
     ) -> Result<[Price64; 4], Error> {
@@ -50,7 +48,7 @@ fn a_job_asks_a_declared_recipe_and_the_writer_saves_its_answer() {
 #[test]
 fn a_recipe_asks_what_it_uses_and_charges_inside_its_lent_work() {
     fn bill(
-        c: &Confined<'_, Jobs, Bill>,
+        c: &Reads<'_, Jobs, Bill>,
         tasks: &[EntityRef<Task>],
     ) -> Result<Vec<Price64>, Demanded<NoRefusal>> {
         c.with_work(|_, work| {

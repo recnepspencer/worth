@@ -3,7 +3,7 @@
 //! reopened cold, and a gesture inserting it lands only on adoption.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Error, Run, Session, SnapshotRead, WorkspaceGesture};
+use worth_query_host::{Acted, Error, Run, Session, WorkspaceGesture};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::super::fixture::{

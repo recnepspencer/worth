@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering;
 use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::{EntityRef, Rights, Timestamp};
-use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Run, RunKey, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Run, RunKey};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 
 use super::fixture::shop::{

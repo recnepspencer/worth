@@ -58,7 +58,7 @@ impl Home {
     ) -> Result<Option<ReplicaTransfer>, Error> {
         let pass =
             worth_relational::admit::<worth_relational::PinSnapshotOp>(&self.shared.admission)?;
-        let _held = self.hold(&pass, worth_relational::Role::PinnedSnapshot)?;
+        let _held = self.hold(&pass, worth_relational::Role::ReadHead)?;
         let Some(covered) = self.available_range()? else {
             return Ok(None);
         };

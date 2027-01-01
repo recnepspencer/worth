@@ -3,7 +3,6 @@
 //! brace may go waits until both rows leave for good. A brace forbids the
 //! peg it rests on to leave while the braced peg stands.
 use super::*;
-use worth_query_host::SnapshotRead;
 
 /// Member 0's raise retires the peg name member 1's raise watches. Member 1
 /// drops peg `q` and, once woken by the retirement, lays it again if

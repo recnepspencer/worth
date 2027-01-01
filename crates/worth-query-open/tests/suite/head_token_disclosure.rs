@@ -5,7 +5,7 @@
 //! able to enter the branch; one that cannot enter gets no token at all.
 
 use worth_query_decl::{Ability, EntityId};
-use worth_query_host::{Acted, GrantTarget, RefusalKind, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, GrantTarget, RefusalKind, Run, Session};
 
 use super::fixture::{
     editor_home, grant, principal, text, ApplyBatch, Cad, InsertPart, PartsByName,

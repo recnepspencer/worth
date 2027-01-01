@@ -9,7 +9,7 @@ mod wide;
 use ledger::{after, before, Payroll};
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights, WorthProgram};
-use worth_query_host::{Acted, Grant, GrantTarget, Home, HomeId, Run, SnapshotRead};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, HomeId, Run};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia, RecoveryLimits};
 use worth_query_ops::{BackupArchive, BackupRequest};
 

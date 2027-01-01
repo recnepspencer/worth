@@ -103,8 +103,7 @@ fn encoded_read_units_are_bounded_before_union() {
     );
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "press.by_size", from = Plate, public, select(size))]
+#[worth_query_decl::listing(name = "press.by_size", from = Plate, public, select(size))]
 pub struct BySize {
     #[worth(on = size, cmp = "in")]
     pub sizes: Vec<i64>,
@@ -126,12 +125,7 @@ impl Floor for RenamedPress {
             .bind_recipe::<Weigh>(|_, _| panic!("no plate is weighed"))
             .bind_recipe::<Quote>(move |c, _| {
                 ran.push(0);
-                Ok(c.query_with(
-                    BySize { sizes: vec![0] },
-                    worth_query_host::QueryOptions::All,
-                )?
-                .into_rows()
-                .len() as i64)
+                Ok(c.query_all(BySize { sizes: vec![0] })?.into_rows().len() as i64)
             })
     }
 }

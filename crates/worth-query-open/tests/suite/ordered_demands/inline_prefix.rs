@@ -2,7 +2,7 @@
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 
-use worth_query_host::{ChargedBytes, Session, SnapshotRead};
+use worth_query_host::{ChargedBytes, Session};
 
 use super::program::{
     apply, assembly_with_hooks, f, job, region, report, request, rigged, summed, workers, Areas,

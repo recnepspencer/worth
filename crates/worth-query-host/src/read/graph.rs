@@ -8,11 +8,11 @@
 use std::collections::BTreeMap;
 
 use worth_id::EntityId;
-use worth_query_decl::lowering::{Declares, Entity, WorthEntity, WorthProjection, WorthRelation};
+use worth_query_decl::lowering::{Declares, Entity, RowSelection, WorthEntity, WorthRelation};
 use worth_query_decl::EntityRef;
 use worth_relational::{EdgeDirection, ReadView, WalkLimit, Walked};
 
-use super::PinnedSnapshot;
+use super::ReadHead;
 use crate::disclose::DisclosedEntity;
 use crate::Error;
 
@@ -79,7 +79,7 @@ impl<E> Walk<E> {
     }
 }
 
-impl<P> PinnedSnapshot<P> {
+impl<P> ReadHead<P> {
     /// The visible component of `from`, including the root, across all
     /// supplied relations in both directions. Duplicate relations count
     /// once. Each visible adjacency visit costs one edge, including a
@@ -135,7 +135,7 @@ impl crate::read::PinnedCore {
         })
     }
 
-    pub(crate) fn batch<R: WorthRelation, S: WorthEntity, M: WorthProjection>(
+    pub(crate) fn batch<R: WorthRelation, S: WorthEntity, M: RowSelection>(
         &self,
         sources: &[EntityRef<S>],
         direction: EdgeDirection,

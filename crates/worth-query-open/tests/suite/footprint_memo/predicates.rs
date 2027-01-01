@@ -8,11 +8,10 @@ use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_decl::lowering::{NoRefusal, WorthProducer};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, SpatialBox, WorthEntity,
-    WorthIndex, WorthQuery,
+    WorthIndex,
 };
 use worth_query_host::{
-    Acted, Confined, Demanded, Draft, Error, GrantTarget, Home, PinnedSnapshot, RawBytes, Run,
-    Session, SnapshotRead,
+    Acted, Demanded, Draft, Error, GrantTarget, Home, RawBytes, ReadHead, Reads, Run, Session,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::QueryPlan;
@@ -46,24 +45,20 @@ pub struct Areas;
 #[worth(name = "shop.height", on = Solid, ordered(height))]
 pub struct Heights;
 
-#[derive(WorthQuery)]
-#[worth(name = "shop.low", from = Solid, public, order_by(height), select(height), limit = 2)]
+#[worth_query_decl::listing(name = "shop.low", from = Solid, public, order_by(height), select(height), limit = 2)]
 pub struct Low {
     #[worth(on = height, cmp = "<=")]
     ceiling: i64,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "shop.measure", question = shop::Measuring, output = u64, reads(Solid::AREA, Solid::HEIGHT), probes(Areas), uses(Measure), memo = none)]
+#[worth_query_decl::question(name = "shop.measure", question = shop::Measuring, output = u64, probes(Areas), uses(Measure),)]
 pub struct Measure;
 
 /// A measure that may be declined.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "shop.appraise", question = shop::Appraising, output = u64, refusal = TurnedDown, reads(Solid::AREA), uses(Measure, Appraise), memo = none)]
+#[worth_query_decl::question(name = "shop.appraise", question = shop::Appraising, output = u64, refusal = TurnedDown, uses(Measure, Appraise),)]
 pub struct Appraise;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "shop.height_only", question = shop::Measuring, output = u64, memo(Solid::HEIGHT), reads(Solid::HEIGHT), probes(Areas))]
+#[worth_query_decl::question(name = "shop.height_only", question = shop::Measuring, output = u64, memo(Solid::HEIGHT), probes(Areas))]
 pub struct OnlyHeight;
 
 #[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
@@ -174,7 +169,7 @@ fn solid(x: f64, height: i64) -> Solid {
 }
 
 /// How often one measure ran for `pin`, and its answer.
-fn saved(home: &Home<Shop>, pin: &PinnedSnapshot<Shop>, look: Look) -> (u64, u64) {
+fn saved(home: &Home<Shop>, pin: &ReadHead<Shop>, look: Look) -> (u64, u64) {
     let (answer, ran) = runs::<_, Measure, _>(home, pin, || home.save::<Measure>(pin, look));
     (ran, answer.unwrap())
 }

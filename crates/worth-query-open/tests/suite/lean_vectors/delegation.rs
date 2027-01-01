@@ -6,7 +6,6 @@ use super::super::fixture::{principal, text, InsertPart};
 use super::{config, entrant, open_on, Cad, Part, EDITOR, SCOPE, VIEWER};
 use super::{definition, items, numbers, statement, vector, POSTURE};
 use super::{Acted, EntityId, EntityRef, Grant, GrantTarget, Home, RamDisk, RamMedia, Rights, Run};
-use worth_query_host::SnapshotRead;
 
 /// The `(id, scope)` `delegatedHome` installs holding `name` under.
 fn placed(name: &str) -> (u64, u64) {

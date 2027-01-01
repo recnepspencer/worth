@@ -9,9 +9,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
     WorthReach,
 };
-use worth_query_host::{
-    Acted, BranchId, Draft, Error, Home, InstalledAction, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, BranchId, Draft, Error, Home, InstalledAction, Run, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
@@ -244,10 +242,10 @@ fn seed(home: &Home<Schedule>) -> (Session<Schedule>, Tasks) {
     (s, tasks)
 }
 
-fn ranks(pin: &impl SnapshotRead<Schedule>, tasks: Tasks) -> [u64; 5] {
+fn ranks(pin: &impl worth_query_host::ReadSource<Schedule>, tasks: Tasks) -> [u64; 5] {
     tasks.map(|id| {
-        let rank = pin.row(id).unwrap().position;
-        assert_eq!(pin.output::<Slot>(id).unwrap(), Some(rank));
+        let rank = pin.as_view().row(id).unwrap().position;
+        assert_eq!(pin.as_view().output::<Slot>(id).unwrap(), Some(rank));
         rank
     })
 }

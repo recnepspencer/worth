@@ -4,14 +4,14 @@ it shows the offered commit for comparing alternatives at the display sample.
 For writes it shows the settled head lent by [`Session::preview`](crate::Session::preview)
 or [`ConflictReview::with_candidate`](crate::ConflictReview::with_candidate) for
 the call alone. That head was never published: it reads as a
-[`PinnedSnapshot`] does, yet it is no snapshot of the home. It cannot be
+[`ReadHead`] does, yet it is no snapshot of the home. It cannot be
 cloned, kept or returned.
 
-Its reads are those of a pinned snapshot via [`SnapshotRead`](crate::SnapshotRead):
+Its reads are those of a pinned snapshot via [`ReadSource`](crate::ReadSource):
 
 ```
 # use worth_query_decl::*;
-# use worth_query_host::{Draft, Error, Run, Session, SnapshotRead};
+# use worth_query_host::{Draft, Error, Run, Session, ReadSource};
 # #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
 # #[worth_query_host::action(name = "tag.mark", subject = tag, writes(Tag))]
 # pub fn mark(_d: &mut Draft<'_, Tags, Mark>, tag: EntityRef<Tag>) -> Result<(), Error> { Ok(()) }

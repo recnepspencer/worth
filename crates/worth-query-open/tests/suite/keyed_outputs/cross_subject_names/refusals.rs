@@ -2,7 +2,7 @@
 //! owner or writer never becomes a parent, nor changes the refusal.
 use super::*;
 use worth_query_decl::Rights;
-use worth_query_host::{Grant, GrantTarget, SnapshotRead};
+use worth_query_host::{Grant, GrantTarget};
 
 pub(super) const MISSING: &str = "missing prior key";
 const SIDES: &str = "split requires distinct sides";

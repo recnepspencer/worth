@@ -18,11 +18,11 @@ use worth_query_ops::OpsDraftExt;
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthQuery,
+    WorthAction, WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::{
     Acted, BranchId, Error, Grant, GrantTarget, Home, Occurrence, Run, ScheduledAction, Session,
-    SnapshotRead, Tick, TickSpan, MAIN,
+    Tick, TickSpan, MAIN,
 };
 use worth_query_open::{HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{EffectIntent, EffectPayload, MissedTicks, Temporal};
@@ -36,8 +36,7 @@ pub struct Ticket {
     pub sent: u32,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "ops.all", from = Ticket, ability = Read, order_by(title))]
+#[worth_query_decl::listing(name = "ops.all", from = Ticket, ability = Read, order_by(title))]
 pub struct AllTickets;
 
 #[derive(Clone, Copy, Debug, WorthBinaryValue)]

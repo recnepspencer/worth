@@ -1,24 +1,16 @@
-warning: unused import: `worth_query_host::SnapshotRead`
-  --> tests/suite/ui/plain_probe_on_projection.rs:14:5
-   |
-14 | use worth_query_host::SnapshotRead;
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   |
-   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
-
 error[E0277]: the trait bound `<I as WorthIndex>::On: WorthEntity` is not satisfied
  --> tests/suite/ui/plain_probe_on_projection.rs:9:25
   |
 9 |     let _ = pin.probe::<I>(probe);
   |                         ^ the trait `WorthEntity` is not implemented for `<I as WorthIndex>::On`
   |
-note: required by a bound in `PinnedSnapshot::<P>::probe`
+note: required by a bound in `ReadHead::<P>::probe`
  --> $WORKSPACE/crates/worth-query-host/src/read/mod.rs
   |
   |     pub fn probe<
   |            ----- required by a bound in this associated function
   |         I: worth_query_decl::lowering::WorthIndex<On: worth_query_decl::lowering::WorthEntity>,
-  |                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `PinnedSnapshot::<P>::probe`
+  |                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ReadHead::<P>::probe`
 help: consider further restricting the associated type
   |
 7 |     I: WorthIndex<On: WorthSettledRow>, <I as WorthIndex>::On: WorthEntity

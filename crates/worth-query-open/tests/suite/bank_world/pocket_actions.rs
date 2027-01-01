@@ -13,7 +13,7 @@ use super::sub_accounts::reader_of;
 use crate::suite::bank_world::program::Memos;
 use crate::suite::bank_world::program::Pockets;
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session};
 
 fn current<A>(
     w: &mut Draft<'_, Bank, A>,

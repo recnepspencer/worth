@@ -1,6 +1,5 @@
 //! Reader custody after the final branch is gone.
 use super::*;
-use worth_query_host::SnapshotRead;
 
 #[test]
 fn readers_and_snapshots_outlive_the_last_branch_and_release_its_chunks_on_drop() {

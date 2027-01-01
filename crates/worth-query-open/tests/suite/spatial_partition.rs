@@ -1,5 +1,5 @@
 //! Two floors share one disclosure owner and exactly the same coordinates.
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 mod live_windows;
 mod pruning;
 use crate::suite::one_job::{runs, SaveOnce};
@@ -12,7 +12,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthBinaryValue,
     WorthEntity, WorthIndex, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Home, Run, Session};
 use worth_query_open::{RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -47,8 +47,7 @@ pub struct Count;
 #[worth(name = "map.floor")]
 pub struct Floor(u64);
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "map.report", question = Floor, probes(Rooms), output = u64, reads(Room::BUILDING), memo = none)]
+#[worth_query_decl::question(name = "map.report", question = Floor, probes(Rooms), output = u64,)]
 pub struct Report;
 #[derive(WorthEntity)]
 #[worth(name = "map.zone")]
@@ -74,8 +73,7 @@ pub enum Zoned {
     Wing(u64) = 2,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "map.zones", question = Zoned, probes(FloorZones, WingZones), output = u64, reads(Zone::FLOOR), memo = none)]
+#[worth_query_decl::question(name = "map.zones", question = Zoned, probes(FloorZones, WingZones), output = u64,)]
 pub struct Zones;
 #[derive(Clone, Default)]
 pub struct MapHooks {

@@ -2,11 +2,11 @@
 use crate::suite::fixture::datums::*;
 use crate::suite::one_job::SaveOnce;
 use worth_query_decl::{Ability, NameStanding, Rights};
-use worth_query_host::{Grant, GrantTarget, SnapshotRead, MAIN};
+use worth_query_host::{Grant, GrantTarget, MAIN};
 use worth_query_open::RamDisk;
 use worth_query_ops::OpsReadExt;
 use worth_query_ops::Picked;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[test]
 fn clear_keeps_the_authored_birth_through_retirement_and_undo() {

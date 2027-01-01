@@ -14,11 +14,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use worth_query_ops::{OpsLiveExt, OpsSessionExt};
 
-use worth_query_decl::lowering::{Declares, Query, WorthQuery};
+use worth_query_decl::lowering::{Declares, PageSpec, Query};
 use worth_query_decl::Rights;
-use worth_query_host::{
-    Acted, Frame, Grant, GrantTarget, Home, Pace, RowDelta, Run, Session, SnapshotRead,
-};
+use worth_query_host::{Acted, Frame, Grant, GrantTarget, Home, Pace, RowDelta, Run, Session};
 use worth_query_open::{ManualClock, RamDisk, RamMedia};
 
 use super::fixture::{
@@ -201,7 +199,7 @@ fn elapsed_time_alone_releases_a_paced_reader_and_retries_its_failed_refresh() {
 /// and whether any of those polls read the clock so often.
 pub(super) fn told_beside<
     P: worth_query_decl::lowering::ProgramScope + Declares<Query, Q>,
-    Q: WorthQuery,
+    Q: PageSpec,
 >(
     (clock, nth): (&RefusedReads, u64),
     reader: &Session<P>,

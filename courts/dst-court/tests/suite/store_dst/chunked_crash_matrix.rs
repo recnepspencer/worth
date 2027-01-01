@@ -18,7 +18,7 @@ mod seeded;
 mod world;
 
 use dst_court::Matrix;
-use worth_query_host::{CommitId, Home, SnapshotRead};
+use worth_query_host::{CommitId, Home};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::ReclaimLimits;
 

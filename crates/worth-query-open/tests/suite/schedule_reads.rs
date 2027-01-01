@@ -13,11 +13,9 @@ use worth_query_ops::OpsDraftExt;
 use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Scope,
-    ScopeKey, ScopeRows, Violation, WorthEntity, WorthQuery,
+    ScopeKey, ScopeRows, Violation, WorthEntity,
 };
-use worth_query_host::{
-    Acted, Draft, Error, Home, InstalledAction, Run, Session, SnapshotRead, TickSpan, MAIN,
-};
+use worth_query_host::{Acted, Draft, Error, Home, InstalledAction, Run, Session, TickSpan, MAIN};
 use worth_query_open::{HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::{MissedTicks, Occurrence, Temporal};
 
@@ -38,14 +36,12 @@ pub struct Task {
     pub period: u64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "day.templates", from = Template, ability = Read)]
+#[worth_query_decl::listing(name = "day.templates", from = Template, ability = Read)]
 pub struct Templates {
     pub active: bool,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "day.tasks", from = Task, ability = Read, order_by(period, title))]
+#[worth_query_decl::listing(name = "day.tasks", from = Task, ability = Read, order_by(period, title))]
 pub struct Tasks;
 
 #[derive(Clone, Default)]

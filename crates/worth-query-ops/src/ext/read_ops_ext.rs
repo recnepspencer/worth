@@ -1,16 +1,16 @@
-//! Extended operator read operations over [`PinnedSnapshot`], [`PreviewSnapshot`],
-//! and [`Confined`].
+//! Extended operator read operations over [`ReadHead`], [`PreviewSnapshot`],
+//! and [`Reads`].
 
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::lowering::{
     ClassChild, Declares, Entity, FieldRef, Index, NameField, Naming, PairProducer, Reach,
-    Relation, SplitsWith, WorthEntity, WorthIndex, WorthKey, WorthNameDiscriminator,
-    WorthNamingScheme, WorthPairProducer, WorthProjection, WorthReach, WorthReferenceGate,
-    WorthRelation, WorthSettledRow,
+    Relation, RowSelection, SplitsWith, WorthEntity, WorthIndex, WorthKey, WorthNameDiscriminator,
+    WorthNamingScheme, WorthPairProducer, WorthReach, WorthReferenceGate, WorthRelation,
+    WorthSettledRow,
 };
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Confined, DisclosedEntity, EdgeChange, Error, PinnedSnapshot, PreviewSnapshot, RowChange, Walk,
+    DisclosedEntity, EdgeChange, Error, PreviewSnapshot, ReadHead, Reads, RowChange, Walk,
 };
 use worth_query_runtime::{BrokenPick, NeighborBatch, PairQuery, Picked, RuntimeReadOps};
 use worth_relational::{
@@ -74,11 +74,11 @@ pub trait OpsReadExt<P> {
     where
         P: Declares<Entity, O>;
 
-    fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
+    fn project<M: RowSelection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
     where
         P: Declares<Entity, M::Of>;
 
-    fn project_many<M: WorthProjection>(
+    fn project_many<M: RowSelection>(
         &self,
         refs: &[EntityRef<M::Of>],
     ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error>
@@ -92,7 +92,7 @@ pub trait OpsReadExt<P> {
     ) -> Result<NeighborBatch<R::From, M>, Error>
     where
         R: WorthRelation,
-        M: WorthProjection<Of = R::To>,
+        M: RowSelection<Of = R::To>,
         P: Declares<Relation, R>;
 
     fn neighbors_in_many<R, M>(
@@ -102,7 +102,7 @@ pub trait OpsReadExt<P> {
     ) -> Result<NeighborBatch<R::To, M>, Error>
     where
         R: WorthRelation,
-        M: WorthProjection<Of = R::From>,
+        M: RowSelection<Of = R::From>,
         P: Declares<Relation, R>;
 
     fn edge<R: WorthRelation>(
@@ -149,8 +149,8 @@ pub trait OpsReadExt<P> {
     where
         P: Declares<Index, I>;
 
-    fn diff_from(&self, earlier: &PinnedSnapshot<P>) -> Result<Vec<RowChange>, Error>;
-    fn edge_diff_from(&self, earlier: &PinnedSnapshot<P>) -> Result<Vec<EdgeChange>, Error>;
+    fn diff_from(&self, earlier: &ReadHead<P>) -> Result<Vec<RowChange>, Error>;
+    fn edge_diff_from(&self, earlier: &ReadHead<P>) -> Result<Vec<EdgeChange>, Error>;
 }
 
 macro_rules! impl_ops_read {
@@ -228,14 +228,14 @@ macro_rules! impl_ops_read {
                     self.runtime_broken_references::<G, O>(owner)
                 }
 
-                fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
+                fn project<M: RowSelection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
                 where
                     P: Declares<Entity, M::Of>,
                 {
                     self.runtime_project(id)
                 }
 
-                fn project_many<M: WorthProjection>(
+                fn project_many<M: RowSelection>(
                     &self,
                     refs: &[EntityRef<M::Of>],
                 ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error>
@@ -252,7 +252,7 @@ macro_rules! impl_ops_read {
                 ) -> Result<NeighborBatch<R::From, M>, Error>
                 where
                     R: WorthRelation,
-                    M: WorthProjection<Of = R::To>,
+                    M: RowSelection<Of = R::To>,
                     P: Declares<Relation, R>,
                 {
                     self.runtime_neighbors_many::<R, M>(sources, rows)
@@ -265,7 +265,7 @@ macro_rules! impl_ops_read {
                 ) -> Result<NeighborBatch<R::To, M>, Error>
                 where
                     R: WorthRelation,
-                    M: WorthProjection<Of = R::From>,
+                    M: RowSelection<Of = R::From>,
                     P: Declares<Relation, R>,
                 {
                     self.runtime_neighbors_in_many::<R, M>(sources, rows)
@@ -339,13 +339,13 @@ macro_rules! impl_ops_read {
                     Ok(SettledPage { rows, gaps })
                 }
 
-                fn diff_from(&self, earlier: &PinnedSnapshot<P>) -> Result<Vec<RowChange>, Error> {
+                fn diff_from(&self, earlier: &ReadHead<P>) -> Result<Vec<RowChange>, Error> {
                     self.runtime_diff_from(earlier)
                 }
 
                 fn edge_diff_from(
                     &self,
-                    earlier: &PinnedSnapshot<P>,
+                    earlier: &ReadHead<P>,
                 ) -> Result<Vec<EdgeChange>, Error> {
                     self.runtime_edge_diff_from(earlier)
                 }
@@ -355,7 +355,7 @@ macro_rules! impl_ops_read {
 }
 
 impl_ops_read!(
-    [P] PinnedSnapshot<P>,
+    [P] ReadHead<P>,
     [P] PreviewSnapshot<'_, P>,
-    [P, C] Confined<'_, P, C>,
+    [P, C] Reads<'_, P, C>,
 );

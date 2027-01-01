@@ -11,7 +11,7 @@ use worth_query_decl::{
     WorthNamingScheme, WorthProgram,
 };
 use worth_query_host::{
-    Acted, BranchId, Draft, EntityName, Error, Home, InstalledAction, Run, Session, SnapshotRead,
+    Acted, BranchId, Draft, EntityName, Error, Home, InstalledAction, Run, Session,
 };
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
 use worth_query_ops::OpsDraftAdvancedExt;
@@ -86,8 +86,7 @@ pub struct Usage {
 #[worth(name = "pick.uses", from = Usage, to = Model, max_out = 1, on_delete = block, target_ability = Read)]
 pub struct Uses;
 
-#[derive(worth_query_decl::WorthQuery)]
-#[worth(name = "pick.usages", from = Usage, public, select(state))]
+#[worth_query_decl::listing(name = "pick.usages", from = Usage, public, select(state))]
 pub struct Usages;
 
 #[derive(worth_query_decl::WorthRelation)]
@@ -126,8 +125,7 @@ impl WorthBranchPolicy for StudyRelease {
     );
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "pick.inspect", question = EntityRef<Usage>, output = u64, reads(Usage::{ASSEMBLY, PART, TARGET, STATE}, Face::MODEL, Model::REVISION), names(Faces), memo = none)]
+#[worth_query_decl::question(name = "pick.inspect", question = EntityRef<Usage>, output = u64, names(Faces),)]
 pub struct Inspect;
 
 pub type Edit = EditPicks;

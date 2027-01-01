@@ -20,17 +20,17 @@ note: required because it appears within the type `worth_query_runtime::core::re
    | pub struct Call<'c> {
    |            ^^^^
    = note: required because it appears within the type `&worth_query_runtime::core::recipe::call::Call<'_>`
-note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
-  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
+note: required because it appears within the type `worth_query_host::read::answers::recording::Recording<'_>`
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/recording.rs
    |
-   | pub struct ConfinedCore<'s> {
-   |            ^^^^^^^^^^^^
-note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
-  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
+   | pub struct Recording<'s> {
+   |            ^^^^^^^^^
+note: required because it appears within the type `Reads<'_, declared::Jobs, declared::Bill>`
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/recording.rs
    |
-   | pub struct Confined<'s, P, W> {
-   |            ^^^^^^^^
-   = note: required because it appears within the type `&Confined<'_, declared::Jobs, declared::Bill>`
+   | pub struct Reads<'s, P = (), W = ()> {
+   |            ^^^^^
+   = note: required because it appears within the type `&Reads<'_, declared::Jobs, declared::Bill>`
 note: required because it's used within this closure
   --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
@@ -67,17 +67,17 @@ note: required because it appears within the type `worth_query_runtime::core::re
    | pub struct Call<'c> {
    |            ^^^^
    = note: required because it appears within the type `&worth_query_runtime::core::recipe::call::Call<'_>`
-note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
-  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
+note: required because it appears within the type `worth_query_host::read::answers::recording::Recording<'_>`
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/recording.rs
    |
-   | pub struct ConfinedCore<'s> {
-   |            ^^^^^^^^^^^^
-note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
-  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
+   | pub struct Recording<'s> {
+   |            ^^^^^^^^^
+note: required because it appears within the type `Reads<'_, declared::Jobs, declared::Bill>`
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/recording.rs
    |
-   | pub struct Confined<'s, P, W> {
-   |            ^^^^^^^^
-   = note: required because it appears within the type `&Confined<'_, declared::Jobs, declared::Bill>`
+   | pub struct Reads<'s, P = (), W = ()> {
+   |            ^^^^^
+   = note: required because it appears within the type `&Reads<'_, declared::Jobs, declared::Bill>`
 note: required because it's used within this closure
   --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
@@ -115,17 +115,17 @@ note: required because it appears within the type `worth_query_runtime::core::re
    | pub struct Call<'c> {
    |            ^^^^
    = note: required because it appears within the type `&worth_query_runtime::core::recipe::call::Call<'_>`
-note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
-  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
+note: required because it appears within the type `worth_query_host::read::answers::recording::Recording<'_>`
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/recording.rs
    |
-   | pub struct ConfinedCore<'s> {
-   |            ^^^^^^^^^^^^
-note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
-  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
+   | pub struct Recording<'s> {
+   |            ^^^^^^^^^
+note: required because it appears within the type `Reads<'_, declared::Jobs, declared::Bill>`
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/recording.rs
    |
-   | pub struct Confined<'s, P, W> {
-   |            ^^^^^^^^
-   = note: required because it appears within the type `&Confined<'_, declared::Jobs, declared::Bill>`
+   | pub struct Reads<'s, P = (), W = ()> {
+   |            ^^^^^
+   = note: required because it appears within the type `&Reads<'_, declared::Jobs, declared::Bill>`
 note: required because it's used within this closure
   --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
@@ -162,17 +162,17 @@ note: required because it appears within the type `worth_query_runtime::core::re
    | pub struct Call<'c> {
    |            ^^^^
    = note: required because it appears within the type `&worth_query_runtime::core::recipe::call::Call<'_>`
-note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
-  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
+note: required because it appears within the type `worth_query_host::read::answers::recording::Recording<'_>`
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/recording.rs
    |
-   | pub struct ConfinedCore<'s> {
-   |            ^^^^^^^^^^^^
-note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
-  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
+   | pub struct Recording<'s> {
+   |            ^^^^^^^^^
+note: required because it appears within the type `Reads<'_, declared::Jobs, declared::Bill>`
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/recording.rs
    |
-   | pub struct Confined<'s, P, W> {
-   |            ^^^^^^^^
-   = note: required because it appears within the type `&Confined<'_, declared::Jobs, declared::Bill>`
+   | pub struct Reads<'s, P = (), W = ()> {
+   |            ^^^^^
+   = note: required because it appears within the type `&Reads<'_, declared::Jobs, declared::Bill>`
 note: required because it's used within this closure
   --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
@@ -222,17 +222,17 @@ note: required because it appears within the type `worth_query_runtime::core::re
    | pub struct Call<'c> {
    |            ^^^^
    = note: required because it appears within the type `&worth_query_runtime::core::recipe::call::Call<'_>`
-note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
-  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
+note: required because it appears within the type `worth_query_host::read::answers::recording::Recording<'_>`
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/recording.rs
    |
-   | pub struct ConfinedCore<'s> {
-   |            ^^^^^^^^^^^^
-note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
-  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
+   | pub struct Recording<'s> {
+   |            ^^^^^^^^^
+note: required because it appears within the type `Reads<'_, declared::Jobs, declared::Bill>`
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/recording.rs
    |
-   | pub struct Confined<'s, P, W> {
-   |            ^^^^^^^^
-   = note: required because it appears within the type `&Confined<'_, declared::Jobs, declared::Bill>`
+   | pub struct Reads<'s, P = (), W = ()> {
+   |            ^^^^^
+   = note: required because it appears within the type `&Reads<'_, declared::Jobs, declared::Bill>`
 note: required because it's used within this closure
   --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
@@ -275,17 +275,17 @@ note: required because it appears within the type `worth_query_runtime::core::re
    | pub struct Call<'c> {
    |            ^^^^
    = note: required because it appears within the type `&worth_query_runtime::core::recipe::call::Call<'_>`
-note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
-  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
+note: required because it appears within the type `worth_query_host::read::answers::recording::Recording<'_>`
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/recording.rs
    |
-   | pub struct ConfinedCore<'s> {
-   |            ^^^^^^^^^^^^
-note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
-  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
+   | pub struct Recording<'s> {
+   |            ^^^^^^^^^
+note: required because it appears within the type `Reads<'_, declared::Jobs, declared::Bill>`
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/recording.rs
    |
-   | pub struct Confined<'s, P, W> {
-   |            ^^^^^^^^
-   = note: required because it appears within the type `&Confined<'_, declared::Jobs, declared::Bill>`
+   | pub struct Reads<'s, P = (), W = ()> {
+   |            ^^^^^
+   = note: required because it appears within the type `&Reads<'_, declared::Jobs, declared::Bill>`
 note: required because it's used within this closure
   --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |
@@ -333,17 +333,17 @@ note: required because it appears within the type `worth_query_runtime::core::re
    | pub struct Call<'c> {
    |            ^^^^
    = note: required because it appears within the type `&worth_query_runtime::core::recipe::call::Call<'_>`
-note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
-  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
+note: required because it appears within the type `worth_query_host::read::answers::recording::Recording<'_>`
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/recording.rs
    |
-   | pub struct ConfinedCore<'s> {
-   |            ^^^^^^^^^^^^
-note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
-  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/confined.rs
+   | pub struct Recording<'s> {
+   |            ^^^^^^^^^
+note: required because it appears within the type `Reads<'_, declared::Jobs, declared::Bill>`
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/recording.rs
    |
-   | pub struct Confined<'s, P, W> {
-   |            ^^^^^^^^
-   = note: required because it appears within the type `&Confined<'_, declared::Jobs, declared::Bill>`
+   | pub struct Reads<'s, P = (), W = ()> {
+   |            ^^^^^
+   = note: required because it appears within the type `&Reads<'_, declared::Jobs, declared::Bill>`
 note: required because it's used within this closure
   --> tests/suite/ui/confined_crosses_worker.rs:11:37
    |

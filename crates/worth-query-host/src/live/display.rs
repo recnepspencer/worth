@@ -6,7 +6,7 @@ use crate::Shown;
 use worth_value::Timestamp;
 
 use super::Changes;
-use crate::{EdgeChange, Error, PinnedSnapshot, RowChange, Session};
+use crate::{EdgeChange, Error, ReadHead, RowChange, Session};
 
 /// The next turn of an unpaced display. Withdrawal precedes any gesture check.
 pub enum DisplayFrame<P> {
@@ -19,7 +19,7 @@ pub enum DisplayFrame<P> {
 pub enum DisplayChange<P> {
     Reset,
     Step {
-        from: PinnedSnapshot<P>,
+        from: ReadHead<P>,
         rows: Vec<RowChange>,
         edges: Vec<EdgeChange>,
     },

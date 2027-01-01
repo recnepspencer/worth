@@ -4,7 +4,7 @@ use worth_query_ops::OpsLiveExt;
 
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::ScopeKey;
-use worth_query_host::{DisclosedEntity, GrantTarget, Pace, SnapshotRead};
+use worth_query_host::{DisclosedEntity, GrantTarget, Pace};
 
 use super::super::fixture::{grant, Seen, EDITOR, SCOPE, VIEWER};
 use super::{apply, held, world, LedgerOp, Member, MembersByCode, World};

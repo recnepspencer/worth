@@ -20,9 +20,9 @@ use worth_jobs::{
 use worth_query_decl::lowering::WorthEffect;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, PurposeId, RebacPolicy, Rights,
-    ScopeKey, Timestamp, WorthBinaryValue, WorthEntity, WorthQuery,
+    ScopeKey, Timestamp, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Draft, Grant, GrantTarget, Home, HomeId, KmsScope, SnapshotRead, MAIN};
+use worth_query_host::{Draft, Grant, GrantTarget, Home, HomeId, KmsScope, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::HomeWorker;
 use worth_value::{MasterKey, SecretBinding, SecretEnvelope};
@@ -49,8 +49,7 @@ pub struct Payment {
     pub amount: u64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "shop.payments", from = Payment, ability = Read, order_by(seq))]
+#[worth_query_decl::listing(name = "shop.payments", from = Payment, ability = Read, order_by(seq))]
 pub struct Payments;
 
 /// Optional test hook resource invoked once before webhook admission commits.

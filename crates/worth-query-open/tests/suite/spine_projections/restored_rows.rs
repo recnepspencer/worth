@@ -6,7 +6,7 @@
 use super::{
     edit, fork, insert, insert_slot_op, is_unique_refusal, keyed, on, slate, SlateOp, Slot,
 };
-use worth_query_host::{Side, SnapshotRead};
+use worth_query_host::Side;
 
 #[test]
 fn a_restored_row_reclaims_a_key_another_row_gives_up_in_the_same_merge() {

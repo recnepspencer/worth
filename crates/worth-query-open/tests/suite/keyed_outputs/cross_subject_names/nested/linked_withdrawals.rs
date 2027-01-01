@@ -1,7 +1,7 @@
 //! The authored link restricts deletion of either endpoint alone. Replacing
 //! a case withdraws both endpoints while the new case still needs filling.
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsReadExt;
 
 #[derive(worth_query_decl::WorthRelation)]
@@ -91,7 +91,7 @@ fn linked_withdrawals_release_dependent_writers_with_separate_owners() {
         .unwrap()
         .0
         .unwrap();
-    let pair = |pin: &PinnedSnapshot<OwnCases>| {
+    let pair = |pin: &ReadHead<OwnCases>| {
         let (cases, parcels) = (pin.query(AllCases).unwrap(), pin.query(Parcels).unwrap());
         let ([case], [parcel]) = (cases.rows(), parcels.rows()) else {
             panic!("one case and one parcel")
@@ -133,8 +133,7 @@ pub struct SharedCase {
 #[worth(name = "storage.packed", from = SharedCase, to = Parcel)]
 pub struct Packed;
 
-#[derive(WorthQuery)]
-#[worth(name = "storage.shared_cases", from = SharedCase, public, order_by(number))]
+#[worth_query_decl::listing(name = "storage.shared_cases", from = SharedCase, public, order_by(number))]
 pub struct SharedCases;
 
 #[derive(WorthProducer)]
@@ -212,7 +211,7 @@ fn linked_withdrawals_release_dependent_writers_sharing_a_disclosure_owner() {
         .unwrap()
         .0
         .shelves[0];
-    let pair = |pin: &PinnedSnapshot<Shared>| {
+    let pair = |pin: &ReadHead<Shared>| {
         let (cases, parcels) = (pin.query(SharedCases).unwrap(), pin.query(Parcels).unwrap());
         let ([case], [parcel]) = (cases.rows(), parcels.rows()) else {
             panic!("one case and one parcel")

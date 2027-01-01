@@ -9,7 +9,7 @@ mod order;
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
-use worth_query_host::{EntityName, NameSelection, ResolvedName, SnapshotRead};
+use worth_query_host::{EntityName, NameSelection, ResolvedName};
 use worth_query_open::{ProducerReads, ProducerStop};
 
 #[derive(Clone, Copy)]

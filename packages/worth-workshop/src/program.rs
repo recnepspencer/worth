@@ -8,8 +8,7 @@ use worth_jobs::{
 };
 use worth_query_decl::{
     worth_program, BoundedString, BoundedVec, BranchAuthorization, EntityId, EntityRef, Label,
-    Principal, PurposeId, RebacPolicy, ScopeKey, WorthBinaryValue, WorthEntity, WorthKey,
-    WorthQuery, WorthScalar,
+    Principal, PurposeId, RebacPolicy, ScopeKey, WorthBinaryValue, WorthKey, WorthScalar,
 };
 use worth_query_host::{Draft, GrantTarget, RefusalKind};
 
@@ -74,8 +73,7 @@ pub struct LineKey {
 
 /// A purchase order. Its budget and internal note are sensitive: neither
 /// plugin, nor anyone without `ReadSensitive` on the orders, reads them.
-#[derive(WorthEntity)]
-#[worth(name = "workshop.purchase_order", keyed = OrderKey)]
+#[worth_query_decl::entity(name = "workshop.purchase_order", keyed = OrderKey)]
 pub struct PurchaseOrder {
     pub number: u64,
     pub buyer: Principal,
@@ -95,10 +93,9 @@ pub struct PurchaseOrder {
 /// One line of an order. `approved_unit_price_cents` is the price its
 /// buyer last stood behind: set when the buyer drafts the line, and from
 /// then on only by [`AcceptPrice`]. `MAIN`'s gate lands no other price.
-#[derive(WorthEntity)]
-#[worth(name = "workshop.po_line", keyed = LineKey)]
+#[worth_query_decl::entity(name = "workshop.po_line", keyed = LineKey)]
 pub struct PoLine {
-    #[worth(fk(name = "workshop.line_of", cross_context, handle = LineOf))]
+    #[worth(fk(name = "workshop.line_of", cross_context, handle = LineOf, inverse = lines))]
     pub po: EntityRef<PurchaseOrder>,
     pub number: u64,
     pub line: u64,
@@ -111,12 +108,10 @@ pub struct PoLine {
     pub line_total_cents: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "workshop.purchase_orders", from = PurchaseOrder, ability = Read, order_by(number))]
+#[worth_query_decl::listing(name = "workshop.purchase_orders", from = PurchaseOrder, ability = Read, order_by(number))]
 pub struct PurchaseOrders;
 
-#[derive(WorthQuery)]
-#[worth(name = "workshop.po_lines", from = PoLine, ability = Read, order_by(line))]
+#[worth_query_decl::listing(name = "workshop.po_lines", from = PoLine, ability = Read, order_by(line))]
 pub struct PoLines;
 
 /// One drafted line input passed to [`DraftOrder`].
@@ -208,8 +203,7 @@ pub fn draft_order(
 }
 
 /// The [`ErpSync`]s a reader may see, each for the order it is about.
-#[derive(WorthQuery)]
-#[worth(name = "workshop.erp_syncs", from = ErpSync, ability = Read, order_by(po))]
+#[worth_query_decl::listing(name = "workshop.erp_syncs", from = ErpSync, ability = Read, order_by(po))]
 pub struct ErpSyncs;
 
 /// The buyer submits an order: its status and its ERP sync, one commit.

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use super::{Draft, DraftCore};
 use crate::home::{read_part, BoundPart, Fenced};
 use crate::read::{column_of, inspect_answer, Asking, PinnedCore};
-use crate::{Error, PinnedSnapshot};
+use crate::{Error, ReadHead};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
     encode_atomic, Declares, Entity, FamilyAnswer, FamilyPart, JobAnswered, PartKey, Person,
@@ -43,14 +43,14 @@ impl<A: WorthAnswer> Asked<A> {
 use worth_query_runtime::Supplying;
 
 impl<P: worth_query_decl::lowering::ProgramScope, W> Draft<'_, P, W> {
-    fn question_basis(&self) -> Result<PinnedSnapshot<P>, Error> {
+    fn question_basis(&self) -> Result<ReadHead<P>, Error> {
         let core = self.inner.core;
         let view = self.inner.view;
         let fenced = Fenced {
             posture: view.posture()?.into(),
             view: view.revision(view.commit())?,
         };
-        Ok(PinnedSnapshot::previewed(
+        Ok(ReadHead::previewed(
             (core, core.rel.blobs().clone()),
             fenced,
             view.audience().into(),

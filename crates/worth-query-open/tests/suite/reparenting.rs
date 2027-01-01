@@ -7,7 +7,7 @@
 //! branch as the old owner edge removed and the new one added.
 
 use worth_query_decl::{Ability, EntityRef, Rights, ScopeKey};
-use worth_query_host::{Acted, Error, Grant, GrantTarget, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Error, Grant, GrantTarget, Run, Session};
 use worth_query_ops::OpsReadExt;
 use worth_value::GraphBreach;
 

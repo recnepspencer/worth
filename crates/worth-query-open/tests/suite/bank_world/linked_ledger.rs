@@ -6,10 +6,9 @@ use worth_query_ops::ReferenceBreach;
 const MODEL: &str = include_str!("../../../../../proofs/lean/relational/ReferenceCohort.lean");
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthKey,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
-    WorthRelation,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer, WorthRelation,
 };
-use worth_query_host::{Acted, Error, Home, Run, SnapshotRead};
+use worth_query_host::{Acted, Error, Home, Run};
 use worth_query_open::{NamePlan, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
@@ -248,8 +247,7 @@ where
         Ok(out)
     }
 }
-#[derive(WorthQuery)]
-#[worth(name ="ledger.entries",from=Entry,public,order_by(cents),limit=100)]
+#[worth_query_decl::listing(name ="ledger.entries",from=Entry,public,order_by(cents),limit=100)]
 pub struct Entries;
 worth_program! {
     pub struct Ledger;

@@ -2,7 +2,7 @@
 //! which publishes a hit for X₁ while X₂ is still waiting with an
 //! already projected extent. Only X's new extent bridges the sentinels.
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsCommittedExt;
 
 #[derive(WorthEntity)]

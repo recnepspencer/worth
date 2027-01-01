@@ -3,9 +3,9 @@ use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, SpatialBox,
-    WorthBinaryValue, WorthEntity, WorthProjection,
+    WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, MAIN};
 use worth_query_open::{HomeConfig, Media, MemoBudget, RamDisk, RamMedia};
 use worth_query_ops::CancellationSource;
 use worth_query_ops::OpsReadExt;
@@ -41,8 +41,7 @@ pub enum Wanted {
     Interrupted(Id, u64) = 5,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "stock.codes", question = Wanted, output = u64, memo(Item::SKU), reads(Item::SKU), outgoing(KitLine))]
+#[worth_query_decl::question(name = "stock.codes", question = Wanted, output = u64, memo(Item::SKU), outgoing(KitLine))]
 pub struct Codes;
 
 #[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
@@ -268,8 +267,7 @@ fn existence_ignores_every_field_and_a_replacement_identity() {
     assert_eq!(read(), (0, 0));
 }
 
-#[derive(WorthProjection)]
-#[worth(of = Item)]
+#[worth_query_decl::view(of = Item)]
 struct Code {
     sku: u64,
 }

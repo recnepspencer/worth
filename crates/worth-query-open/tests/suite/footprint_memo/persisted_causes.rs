@@ -5,17 +5,17 @@ use crate::suite::fixture::{
     VIEWER,
 };
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
-use worth_query_decl::lowering::{Declares, NoRefusal, Producer, WorthProducer, WorthRecipe};
+use worth_query_decl::lowering::{Declares, NoRefusal, Producer, QuestionSpec, WorthProducer};
 use worth_query_decl::{
     lowering::Uses, worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue,
 };
-use worth_query_host::SnapshotRead;
+
 use worth_query_host::{
-    Acted, Confined, Demanded, Draft, Error, GrantTarget, Home, PinnedSnapshot, Run, Session,
+    Acted, Demanded, Draft, Error, GrantTarget, Home, ReadHead, Reads, Run, Session,
 };
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::CausalBudget;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 /// The part an answer is shown on, and the parts it adds up.
 #[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
@@ -29,21 +29,17 @@ pub struct Shown {
     through: Option<EntityRef<Part>>,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "ledger.shown_x", question = Shown, publishes = Part::X, output = u64, reads(Part::X, Part::COST), uses(ShownY), memo = none)]
+#[worth_query_decl::question(name = "ledger.shown_x", question = Shown, publishes = Part::X, output = u64, uses(ShownY),)]
 pub struct ShownX;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "ledger.shown_y", question = Shown, publishes = Part::Y, output = u64, reads(Part::X, Part::COST), uses(ShownY), memo = none)]
+#[worth_query_decl::question(name = "ledger.shown_y", question = Shown, publishes = Part::Y, output = u64, uses(ShownY),)]
 pub struct ShownY;
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "ledger.shown_cost", question = Shown, publishes = Part::COST, output = u64, reads(Part::X, Part::COST), uses(ShownY), memo = none)]
+#[worth_query_decl::question(name = "ledger.shown_cost", question = Shown, publishes = Part::COST, output = u64, uses(ShownY),)]
 pub struct ShownCost;
 
 /// The same sum, shown nowhere.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "ledger.kept_back", question = Shown, output = u64, reads(Part::X, Part::COST), uses(ShownY), memo = none)]
+#[worth_query_decl::question(name = "ledger.kept_back", question = Shown, output = u64, uses(ShownY),)]
 pub struct KeptBack;
 
 #[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
@@ -84,7 +80,7 @@ worth_program! {
 }
 
 fn sum<W: WorthProducer<Refusal = NoRefusal> + Uses<ShownY>>(
-    c: &Confined<'_, Ledger, W>,
+    c: &Reads<'_, Ledger, W>,
     asked: &Shown,
 ) -> Result<u64, Demanded<NoRefusal>> {
     if let Some(on) = asked.through {
@@ -146,10 +142,10 @@ fn shown(on: EntityRef<Part>, of: &[EntityRef<Part>]) -> Shown {
     }
 }
 
-fn save<W>(home: &Home<Ledger>, pin: &PinnedSnapshot<Ledger>, asked: Shown) -> u64
+fn save<W>(home: &Home<Ledger>, pin: &ReadHead<Ledger>, asked: Shown) -> u64
 where
     Ledger: Declares<Producer, W>,
-    W: WorthRecipe<Question = Shown, Output = u64, Refusal = NoRefusal>,
+    W: QuestionSpec<Question = Shown, Output = u64, Refusal = NoRefusal>,
 {
     home.save::<W>(pin, asked).unwrap()
 }
@@ -176,7 +172,7 @@ fn persisted_causes_survive_reopen_without_execution() {
         ..shown(end, &[source])
     };
     assert_eq!(save::<ShownY>(&home, &pin, asked), 0);
-    let inspect = |pin: &PinnedSnapshot<Ledger>| {
+    let inspect = |pin: &ReadHead<Ledger>| {
         let forward = pin.impact(source, Part::X, BUDGET).unwrap();
         let back = pin.why_derived(end, Part::Y, BUDGET).unwrap();
         assert_eq!(
@@ -327,8 +323,7 @@ fn a_saved_answer_explains_only_while_its_own_rows_stand() {
     let (source, shown_on, far) = (ids[0], ids[1], ids[2]);
     let pin = editor.pin().unwrap();
     save::<ShownY>(&home, &pin, shown(shown_on, &[source]));
-    let derived =
-        |pin: &PinnedSnapshot<Ledger>| pin.impact(source, Part::X, BUDGET).unwrap().derived;
+    let derived = |pin: &ReadHead<Ledger>| pin.impact(source, Part::X, BUDGET).unwrap().derived;
     let set = |id, x| {
         edit(&editor, LedgerOp::SetX { part: id, x });
         editor.pin().unwrap()

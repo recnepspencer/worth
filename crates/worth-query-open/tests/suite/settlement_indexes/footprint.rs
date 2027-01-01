@@ -21,7 +21,6 @@ use std::sync::{
 use std::time::Duration;
 use worth_query_decl::lowering::Footprint;
 use worth_query_host::DerivedReport;
-use worth_query_host::SnapshotRead;
 
 #[derive(WorthProducer)]
 #[worth(name="shape.pocket", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{AREA, END, POSITION, START, TRACK}, Span::LABEL), probes_earlier(Areas))]

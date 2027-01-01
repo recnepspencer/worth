@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use worth_id::CommitId;
-use worth_query_decl::lowering::{ProducerDecl, WorthRecipe};
+use worth_query_decl::lowering::{ProducerDecl, QuestionSpec};
 
 use super::{asking, MemoDisclosure, Pinned};
 use crate::Error;
@@ -22,7 +22,7 @@ fn selection(
     )
 }
 
-pub(crate) fn question_stats<W: WorthRecipe>(
+pub(crate) fn question_stats<W: QuestionSpec>(
     core: &Arc<crate::home::Core>,
     snapshot: &crate::read::PinnedCore,
     question: Option<&W::Question>,

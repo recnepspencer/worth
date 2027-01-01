@@ -6,7 +6,7 @@
 
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{Ability, EntityRef, FormulaField};
-use worth_query_host::{Draft, Error, Home, Session, SnapshotRead};
+use worth_query_host::{Draft, Error, Home, Session};
 
 /// A home, its teller and scribe, and the assessment the teller wrote.
 type World = (

@@ -1,6 +1,6 @@
 use super::*;
 use worth_query_decl::lowering::{encode_column, Seal};
-use worth_query_host::{reveal_intent, KeyVersion, SnapshotRead};
+use worth_query_host::{reveal_intent, KeyVersion};
 
 const CANARY: &str = "never-in-a-page-PIN-7302";
 fn secret(w: &World, who: &str, op: &str, bytes: &[u8], status: u16) -> Test<Vec<u8>> {

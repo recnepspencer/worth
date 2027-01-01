@@ -66,8 +66,7 @@ pub struct FitCheck {
     pub mitigation_cost: Detailed<i64, NoRefusal>,
 }
 
-#[derive(worth_query_decl::WorthReads)]
-#[worth(reads(AnchorPart::REWORK_COST, PartnerPart::UNIT_COST))]
+#[worth_query_decl::settle_inputs(reads(AnchorPart::REWORK_COST, PartnerPart::UNIT_COST))]
 pub struct CheckFitDetail;
 
 #[derive(WorthPairProducer)]

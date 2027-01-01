@@ -14,7 +14,7 @@ impl Pinned {
         match &self.fence {
             Fence::Head => true,
             Fence::Attempt(_) => self.kept.is_some(),
-            Fence::Confined(source) => source.records(),
+            Fence::Reads(source) => source.records(),
         }
     }
 

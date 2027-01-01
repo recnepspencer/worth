@@ -16,8 +16,8 @@ fn a_tracked_reading_can_be_owned_with_its_unique_lease() {
 #[test]
 fn memo_declarations_and_projections_can_name_the_row_read() {
     use worth_query_decl::lowering::{Declares, Entity, WorthProducer};
-    use worth_query_decl::{EntityRef, WorthEntity, WorthProjection};
-    use worth_query_host::{Confined, Error};
+    use worth_query_decl::{EntityRef, WorthEntity};
+    use worth_query_host::{Error, Reads};
 
     #[derive(WorthEntity)]
     #[worth(name = "stock.item")]
@@ -25,18 +25,16 @@ fn memo_declarations_and_projections_can_name_the_row_read() {
         pub sku: u64,
     }
 
-    #[derive(WorthProjection)]
-    #[worth(of = Item)]
+    #[worth_query_decl::view(of = Item)]
     pub struct Code {
         pub sku: u64,
     }
 
-    #[derive(worth_query_decl::WorthRecipe)]
-    #[worth(name = "stock.codes", question = EntityRef<Item>, output = u64, memo(Item::SKU), reads(Item::SKU))]
+    #[worth_query_decl::question(name = "stock.codes", question = EntityRef<Item>, output = u64, memo(Item::SKU),)]
     pub struct Codes;
 
     fn project<P: Declares<Entity, Item>, W>(
-        r: &Confined<'_, P, W>,
+        r: &Reads<'_, P, W>,
         item: EntityRef<Item>,
     ) -> Result<u64, Error> {
         Ok(r.project::<Code>(item)?.sku)

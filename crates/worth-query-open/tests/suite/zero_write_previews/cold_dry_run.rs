@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Error, Home, SnapshotRead};
+use worth_query_host::{Error, Home};
 use worth_query_open::DirectoryMode::{CreateOnly, ExistingOnly};
 use worth_query_open::{OpenReport, RamDisk, RamMedia};
 use worth_store::{FaultEffect, FaultPlan, Media, MediaOp};

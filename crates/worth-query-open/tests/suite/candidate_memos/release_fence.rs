@@ -6,9 +6,7 @@
 use crate::suite::one_job::{AskOnce, SaveOnce};
 use worth_query_decl::lowering::RefOrigin;
 use worth_query_decl::{Ability, BranchProtection, ScopeKey};
-use worth_query_host::{
-    BranchId, CommitId, Error, GrantTarget, Home, PinnedSnapshot, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{BranchId, CommitId, Error, GrantTarget, Home, ReadHead, Session, MAIN};
 
 use super::super::fixture::{grant, text, Cad, CadOp, Count, GovUnit, PartCount, OWNER, VIEWER};
 use super::{edit, workspace, Id, Ran};
@@ -63,7 +61,7 @@ impl World {
         world
     }
 
-    fn persist(&self, pin: &PinnedSnapshot<Cad>, i: usize) -> u64 {
+    fn persist(&self, pin: &ReadHead<Cad>, i: usize) -> u64 {
         let x = Count::X(self.parts[i]);
         self.home.save::<PartCount>(pin, x).unwrap()
     }

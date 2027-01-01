@@ -4,9 +4,7 @@ use super::fixture::{
 };
 use worth_query_decl::lowering::RefOrigin;
 use worth_query_decl::{Ability, BranchProtection, EntityRef};
-use worth_query_host::{
-    Acted, BranchId, CommitId, Error, GrantTarget, Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, BranchId, CommitId, Error, GrantTarget, Run, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::TagChange;
 use worth_query_ops::{OpsCommittedExt, OpsSessionBranchesExt};

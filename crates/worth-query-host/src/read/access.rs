@@ -4,9 +4,9 @@
 use worth_authz::DisclosedField;
 use worth_id::{EntityId, Stamp};
 use worth_query_decl::lowering::{
-    decode_atomic, AllOpen, CheckVerdict, PersistentNameId, RawIndexProbe, SplitsWith, WorthAspect,
-    WorthCheck, WorthEntity, WorthIndex, WorthNameDiscriminator, WorthNameRole, WorthProducer,
-    WorthQuery,
+    decode_atomic, AllOpen, CheckVerdict, PageSpec, PersistentNameId, RawIndexProbe, SplitsWith,
+    WorthAspect, WorthCheck, WorthEntity, WorthIndex, WorthNameDiscriminator, WorthNameRole,
+    WorthProducer,
 };
 use worth_query_decl::EntityRef;
 use worth_relational::{EntityName, NameSelection, ResolvedName};
@@ -159,7 +159,7 @@ impl crate::read::PinnedCore {
         }
     }
 
-    pub(super) fn run_query<Q: WorthQuery>(
+    pub(super) fn run_query<Q: PageSpec>(
         &self,
         query: Q,
         window: Window<'_>,

@@ -7,14 +7,13 @@
 
 use std::collections::BTreeSet;
 use worth_query_ops::OpsQueryPageExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
-use worth_query_decl::lowering::WorthQuery;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
-    WorthEntity, WorthQuery, WorthScalar,
+    WorthEntity, WorthScalar,
 };
-use worth_query_host::{Acted, Draft, Error, Home, QueryPage, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Home, QueryPage, Run, Session};
 use worth_query_open::{HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::QueryPlan;
 
@@ -62,8 +61,7 @@ pub struct ByHiddenRank;
 /// field `$on` by `$cmp`.
 macro_rules! word_query {
     ($ident:ident, $name:literal, $on:ident, $cmp:literal, $ty:ty) => {
-        #[derive(WorthQuery)]
-        #[worth(name = $name, from = Word, ability = Read, limit = 500)]
+        #[worth_query_decl::listing(name = $name, from = Word, ability = Read, limit = 500)]
         pub struct $ident {
             #[worth(on = $on, cmp = $cmp)]
             pub operand: $ty,

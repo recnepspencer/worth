@@ -10,14 +10,14 @@ use worth_query_decl::{
     WorthBinaryValue, WorthEntity, WorthFold, WorthRelation, WorthSummary,
 };
 use worth_query_host::{
-    Acted, Draft, Error, Frame, GrantTarget, HomeId, PinnedSnapshot, Run, Session, MAIN,
+    Acted, Draft, Error, Frame, GrantTarget, HomeId, ReadHead, Run, Session, MAIN,
 };
 use worth_query_open::{
     CursorKey, DirectoryMode, HomeBuilder, HomeConfig, RamDisk, RamMedia, RecoveryLimits,
 };
 use worth_query_ops::CancellationSource;
 use worth_query_ops::{BackupArchive, BackupRequest};
-use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt, PinnedSnapshotOpsExt};
+use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt, ReadHeadOpsExt};
 use worth_value::GraphBreach;
 
 #[derive(WorthEntity)]
@@ -349,7 +349,7 @@ fn mass(s: &Session<Kits>, root: EntityRef<Item>) -> Reduced<Grams> {
     run(&pin, |w| w.fold::<Mass>(root))
 }
 fn run<T>(
-    pin: &PinnedSnapshot<Kits>,
+    pin: &ReadHead<Kits>,
     read: impl FnOnce(&worth_query_ops::JobContext<'_, Kits>) -> Result<T, Error>,
 ) -> T {
     pin.compute_job(budget(100000, 10000000), CancellationSource::new().token())

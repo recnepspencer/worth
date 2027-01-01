@@ -8,7 +8,7 @@
 //! home that began closing admits no further mutation.
 
 use worth_query_decl::{Ability, BranchProtection};
-use worth_query_host::{Acted, Error, GrantTarget, Run, Session, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Error, GrantTarget, Run, Session, MAIN};
 
 use super::fixture::{
     editor_home, entrant, grant, principal, text, Cad, Costly, InsertPart, PartsAtX, SetPartX,

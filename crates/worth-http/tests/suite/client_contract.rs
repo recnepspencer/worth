@@ -10,12 +10,12 @@ mod subscriptions;
 mod wire_keys;
 
 struct Page;
-impl<Q: WorthQuery + Default> DescribableCodec<Q> for Page {
+impl<Q: PageSpec + Default> DescribableCodec<Q> for Page {
     fn query() -> Q {
         Q::default()
     }
 }
-impl<Q: WorthQuery + Default> QueryCodec<Q> for Page {
+impl<Q: PageSpec + Default> QueryCodec<Q> for Page {
     const PAGE: Option<JsonPage<Q>> = Some(JsonPage::of::<Self>());
 }
 

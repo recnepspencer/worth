@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsCommittedExt;
 
 // A fresh calculation from the authored layout. Check every emitted row,

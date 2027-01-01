@@ -11,9 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{EntityId, EntityRef};
-use worth_query_host::{
-    BranchId, Frame, Home, Pace, QueryPage, ReviewTarget, RowDelta, SnapshotRead, MAIN,
-};
+use worth_query_host::{BranchId, Frame, Home, Pace, QueryPage, ReviewTarget, RowDelta, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::{LiveStats, OpsConflictReviewExt, OpsLiveExt};
 
@@ -123,7 +121,7 @@ fn refused(
     ];
     // Revisions name their commits, whose ids hash what the reader is
     // refused; everything else of them is compared.
-    use worth_query_ops::PinnedSnapshotOpsExt;
+    use worth_query_ops::ReadHeadOpsExt;
     let revisions = pin.why_changed(quote, Quote::COST, 8);
     answers.push(format!(
         "{:?}",

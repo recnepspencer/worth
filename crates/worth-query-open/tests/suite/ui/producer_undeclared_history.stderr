@@ -1,15 +1,15 @@
 error[E0277]: Before cannot check presence. Only ordinary reads(declared::Task::FIELD) grant exists
-  --> tests/suite/ui/producer_undeclared_history.rs:18:19
+  --> tests/suite/ui/producer_undeclared_history.rs:16:19
    |
-18 |     let _ = reads.predecessor_named::<Next, Task>(task, name);
+16 |     let _ = reads.predecessor_named::<Next, Task>(task, name);
    |                   ^^^^^^^^^^^^^^^^^ unsatisfied trait bound
    |
 help: the trait `ReadAt<ReadSlot<declared::Task, 19>>` is not implemented for `Before`
       but trait `ReadAt<ReadSlot<declared::Next, 12>>` is implemented for it
-  --> tests/suite/ui/producer_undeclared_history.rs:12:10
+  --> tests/suite/ui/producer_undeclared_history.rs:11:1
    |
-12 | #[derive(WorthReads)]
-   |          ^^^^^^^^^^
+11 | #[worth_query_decl::settle_inputs(predecessor(Next))]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: for that trait implementation, expected `declared::Next`, found `declared::Task`
    = note: required for `Before` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `Before` to implement `ReadsPresence<declared::Task>`
@@ -21,12 +21,12 @@ note: required by a bound in `worth_query_settle::produce::dispatch::reads::<imp
 ...
    |         C: d::lowering::ReadsPredecessor<R> + d::lowering::ReadsPresence<E>,
    |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::predecessor_named`
-   = note: this error originates in the derive macro `WorthReads` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the attribute macro `worth_query_decl::settle_inputs` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/producer_undeclared_history.rs:27:23
+  --> tests/suite/ui/producer_undeclared_history.rs:25:23
    |
-27 |     let _ = row.field(Item::BOARD);
+25 |     let _ = row.field(Item::BOARD);
    |                 ----- ^^^^^^^^^^^ expected `1`, found `0`
    |                 |
    |                 arguments to this method are incorrect
@@ -40,25 +40,25 @@ note: method defined here
    |            ^^^^^
 
 error[E0277]: declare predecessor(declared::Next) on Costs
-  --> tests/suite/ui/producer_undeclared_history.rs:28:19
+  --> tests/suite/ui/producer_undeclared_history.rs:26:19
    |
-28 |     let _ = reads.predecessor::<Next, ByCost>(task, probe);
+26 |     let _ = reads.predecessor::<Next, ByCost>(task, probe);
    |                   ^^^^^^^^^^^ unsatisfied trait bound
    |
 help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Next, 12>>` is not implemented for `Costs`
-  --> tests/suite/ui/producer_undeclared_history.rs:10:1
+  --> tests/suite/ui/producer_undeclared_history.rs:9:1
    |
-10 | pub struct Costs;
+ 9 | pub struct Costs;
    | ^^^^^^^^^^^^^^^^
 help: `Costs` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
-  --> tests/suite/ui/producer_undeclared_history.rs:8:10
+  --> tests/suite/ui/producer_undeclared_history.rs:8:1
    |
- 8 | #[derive(WorthReads)]
-   |          ^^^^^^^^^^
-   |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>`
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Item, 11, 1>>`
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Item, 18>>`
+ 8 | #[worth_query_decl::settle_inputs(departing(Item::COST), probes(ByCost))]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   | |
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::ByCost, 5>>`
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Item, 11, 1>>`
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Item, 18>>`
    = note: required for `Costs` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Next, 12>>`
    = note: required for `Costs` to implement `ReadsPredecessor<declared::Next>`
 note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::predecessor`
@@ -69,12 +69,12 @@ note: required by a bound in `worth_query_settle::produce::dispatch::reads::<imp
 ...
    |         C: d::lowering::ReadsPredecessor<R> + d::lowering::Probes<I>,
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::predecessor`
-   = note: this error originates in the derive macro `WorthReads` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the attribute macro `worth_query_decl::settle_inputs` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: declare departing(declared::Item) on declared::Position
-  --> tests/suite/ui/producer_undeclared_history.rs:32:19
+  --> tests/suite/ui/producer_undeclared_history.rs:30:19
    |
-32 |     let _ = reads.departing::<Item>();
+30 |     let _ = reads.departing::<Item>();
    |                   ^^^^^^^^^ unsatisfied trait bound
    |
 help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Item, 18>>` is not implemented for `declared::Position`
@@ -85,11 +85,11 @@ help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::Re
 help: `declared::Position` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
   --> tests/suite/ui/../compile_fences/declared.rs
    |
-   | #[derive(WorthReads)]
-   |          ^^^^^^^^^^
-   |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 1>>`
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
+   | #[worth_query_decl::settle_inputs(reads(Task::POSITION))]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   | |
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 1>>`
+   | `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Item, 18>>`
    = note: required for `declared::Position` to implement `Departures<declared::Item>`
 note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::departing`
@@ -100,4 +100,4 @@ note: required by a bound in `worth_query_settle::produce::dispatch::reads::<imp
 ...
    |         C: d::lowering::Departures<E>,
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::departing`
-   = note: this error originates in the derive macro `WorthReads` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the attribute macro `worth_query_decl::settle_inputs` (in Nightly builds, run with -Z macro-backtrace for more info)

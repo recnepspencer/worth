@@ -9,7 +9,7 @@ use std::thread::{self, ThreadId};
 use worth_query_ops::OpsSessionExt;
 
 use worth_query_decl::Timestamp;
-use worth_query_host::{Acted, HistoryStep, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, HistoryStep, Home, Run, Session};
 use worth_query_open::{Clock, ManualClock, RamDisk, RamMedia};
 use worth_value::MonotonicInstant;
 

@@ -16,7 +16,7 @@ use worth_relational::{FieldSelection, FoldEvidence, RecordedRead, RelationFold}
 use worth_value::{RawBytes, Reduced, Value};
 
 use super::engine::{settled, Ended, Mode};
-use super::{Confined, MemoWriter, PinnedSnapshot};
+use super::{MemoWriter, ReadHead, Reads};
 use crate::home::{Asks, Call, Pinned, Question, Recipe, Recipes};
 use crate::read::JobContext;
 use crate::Error;
@@ -167,7 +167,7 @@ fn observe<F: WorthFold>(call: &Call<'_>, pinned: &Pinned) -> Result<(), Error> 
     Ok(())
 }
 
-impl<P, W: WorthProducer> Confined<'_, P, W> {
+impl<P, W: WorthProducer> Reads<'_, P, W> {
     /// The fold this recipe declares it reads, over what its reader may see
     /// below `root`. A hidden or absent root is undisclosed, and hidden
     /// lines and targets are treated as the fold's declared mode says. Holds
@@ -207,7 +207,7 @@ impl<P> MemoWriter<P> {
     }
 }
 
-impl<P> PinnedSnapshot<P> {
+impl<P> ReadHead<P> {
     pub(crate) fn released_fold_inner<F: WorthFold<Audience = ReleasedFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,

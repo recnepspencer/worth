@@ -4,11 +4,9 @@ use worth_query_decl::lowering::ComponentRef;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
     WorthComponents, WorthEntity, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer,
-    WorthQuery,
 };
 use worth_query_host::{
-    Acted, Draft, Error, Home, InstalledAction, NameSelection, ResolvedName, Run, Session,
-    SnapshotRead, MAIN,
+    Acted, Draft, Error, Home, InstalledAction, NameSelection, ResolvedName, Run, Session, MAIN,
 };
 use worth_query_open::{NamePlan, RamDisk, RamMedia};
 
@@ -285,8 +283,7 @@ pub enum Role {
 #[worth(name="stock.tag_names",entity=Tag,role=Role)]
 pub struct TagNames;
 
-#[derive(WorthQuery)]
-#[worth(name="stock.tags",from=Tag,public,order_by(number))]
+#[worth_query_decl::listing(name="stock.tags",from=Tag,public,order_by(number))]
 pub struct Tags;
 
 #[derive(WorthProducer)]

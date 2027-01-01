@@ -24,8 +24,7 @@ pub struct Payment {
     pub seq: u64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "till.payments", from = Payment, ability = Read, order_by(seq))]
+#[worth_query_decl::listing(name = "till.payments", from = Payment, ability = Read, order_by(seq))]
 pub struct Payments;
 
 #[worth_query_host::action(

@@ -10,7 +10,6 @@ use worth_query_decl::lowering::{Action, Latest, WorthAction};
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, Hop, PathRule,
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthBinaryValue, WorthEntity,
-    WorthQuery,
 };
 use worth_query_host::{
     Acted, BranchId, Draft, Error, Grant, GrantTarget, Home, InstalledAction, LeaseGrant, Run,
@@ -345,8 +344,7 @@ pub fn approve_expense(
     d.set(expense, Expense::APPROVED, true)
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "org.expenses", from = Expense, ability = Read, order_by(amount))]
+#[worth_query_decl::listing(name = "org.expenses", from = Expense, ability = Read, order_by(amount))]
 pub struct Expenses;
 
 /// Whoever manages an expense's submitter reads, writes, approves and

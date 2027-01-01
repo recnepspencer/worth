@@ -9,7 +9,7 @@ use worth_query_ops::OpsReadExt;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, ScopeKey,
 };
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Pace, Run, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Pace, Run, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::super::fixture::{

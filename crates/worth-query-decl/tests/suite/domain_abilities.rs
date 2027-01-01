@@ -5,12 +5,12 @@
 //! abilities than a program holds.
 
 use worth_query_decl::lowering::{
-    AbilityId, EntityDecl, FieldPolicy, WorthAbilities, WorthEntity, WorthQuery, WorthRow,
+    AbilityId, EntityDecl, FieldPolicy, PageSpec, WorthAbilities, WorthEntity, WorthRow,
 };
 use worth_query_decl::{
     lowering::AbilitySetDecl, lowering::ProgramParts, lowering::QueryAuthority,
     lowering::QueryDecl, worth_program, Ability, BoundedString, BranchAuthorization, Error,
-    ProgramDecl, RebacPolicy, WorthAbilities, WorthEntity, WorthProgram, WorthQuery,
+    ProgramDecl, RebacPolicy, WorthAbilities, WorthEntity, WorthProgram,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
@@ -44,18 +44,15 @@ pub struct ReleaseNote {
     pub embargo: u64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "sace.symbols_named", from = Symbol, ability = SaceAbility::ReadSymbol)]
+#[worth_query_decl::listing(name = "sace.symbols_named", from = Symbol, ability = SaceAbility::ReadSymbol)]
 pub struct SymbolsNamed {
     pub name: BoundedString<128>,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "sace.all_symbols", from = Symbol, public)]
+#[worth_query_decl::listing(name = "sace.all_symbols", from = Symbol, public)]
 pub struct AllSymbols;
 
-#[derive(WorthQuery)]
-#[worth(name = "sace.audit_symbols", from = Symbol, ability = Ability::ReadSensitive)]
+#[worth_query_decl::listing(name = "sace.audit_symbols", from = Symbol, ability = Ability::ReadSensitive)]
 pub struct AuditSymbols;
 
 worth_program! {

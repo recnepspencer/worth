@@ -6,10 +6,10 @@
 
 use worth_query_decl::lowering::EdgeDirection;
 use worth_query_decl::{EntityId, EntityRef};
+use worth_query_host::ReadHead;
 use worth_query_host::Walk;
-use worth_query_host::{PinnedSnapshot, SnapshotRead};
 use worth_query_ops::OpsReadExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_query_ops::WalkLimit;
 
 use super::program::{
@@ -33,7 +33,7 @@ fn reached<E>(walk: &Walk<E>) -> Vec<(usize, EntityId)> {
 }
 
 fn out(
-    pin: &PinnedSnapshot<Graph>,
+    pin: &ReadHead<Graph>,
     from: EntityRef<Node>,
     limit: WalkLimit,
 ) -> (Vec<(usize, EntityId)>, bool) {
@@ -63,7 +63,7 @@ fn a_cycle_and_a_self_loop_enter_each_row_once() {
 
 /// A ladder of `rungs` diamonds: each rung's top row links to two middle
 /// rows, which both link to the next rung's top.
-fn ladder(rungs: usize) -> (Vec<EntityRef<Node>>, PinnedSnapshot<Graph>) {
+fn ladder(rungs: usize) -> (Vec<EntityRef<Node>>, ReadHead<Graph>) {
     let (_home, editor, _) = graph_home();
     let n = act(
         &editor,

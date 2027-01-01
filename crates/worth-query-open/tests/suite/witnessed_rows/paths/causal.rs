@@ -7,7 +7,7 @@ use worth_query_decl::{Ability, EntityId, Rights, ScopeKey};
 use worth_query_host::{Grant, GrantTarget};
 use worth_query_ops::CausalBudget;
 use worth_query_ops::OpsReadExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 const HIDDEN: ScopeKey = ScopeKey::__from_raw_storage(0x7001);
 
@@ -20,8 +20,7 @@ pub struct PlacedAt {
     shown_on: EntityRef<Container>,
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "assembly.placed", question = PlacedAt, publishes = Container::SIZE, output = u64, reads(PlacedPath::ROOT), memo = none)]
+#[worth_query_decl::question(name = "assembly.placed", question = PlacedAt, publishes = Container::SIZE, output = u64,)]
 pub struct Placed;
 
 pub(super) fn counting(home: HomeBuilder<Assembly>) -> HomeBuilder<Assembly> {

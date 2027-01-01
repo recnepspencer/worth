@@ -39,12 +39,15 @@ pub(crate) use answers::{
     capture_gesture, install_families, installed, question_stats, register_part_folds,
 };
 pub(crate) use answers::{column_of, inspect_answer, Asking, MemoWriter};
-pub use answers::{Confined, DisplayQuestion, JobEnd, JobStanding, JobTicket, Standing};
+pub use answers::{
+    Answer, ChildrenOf, CursorAt, CursorEntity, Disclose, DisplayQuestion, Explained, JobEnd,
+    JobStanding, JobTicket, OrderedChildren, Read, ReadStop, Reads, Refused, Standing,
+};
 pub(crate) use graph::NeighborBatch;
 pub use graph::Walk;
 pub(crate) use job::JobContext;
 pub use preview::PreviewSnapshot;
-pub use surface::{QueryOptions, SnapshotRead};
+pub use preview::ReadSource;
 
 use worth_authz::PurposeId;
 use worth_home::{CommitPreview, ReleaseFence};
@@ -61,7 +64,7 @@ use worth_query_decl::Timestamp;
 /// until the last clone drops. Its rows are disclosed by the principal's
 /// authority as it stands at each read, so a revocation reaches a
 /// snapshot taken before it. `Send + Sync + Clone`, for parallel readers.
-pub struct PinnedSnapshot<P> {
+pub struct ReadHead<P> {
     pub(crate) inner: PinnedCore,
     program: PhantomData<fn(P) -> P>,
 }
@@ -71,7 +74,7 @@ pub struct PinnedCore {
     pinned: Arc<Pinned>,
 }
 
-impl<P> Clone for PinnedSnapshot<P> {
+impl<P> Clone for ReadHead<P> {
     #[inline]
     fn clone(&self) -> Self {
         Self {
@@ -81,14 +84,14 @@ impl<P> Clone for PinnedSnapshot<P> {
     }
 }
 
-impl<P> PinnedSnapshot<P> {
+impl<P> ReadHead<P> {
     /// Read the same commit under the same disclosure and job fences.
     #[inline]
-    pub fn program_part<M: worth_query_decl::lowering::WorthPart>(&self) -> PinnedSnapshot<M>
+    pub fn program_part<M: worth_query_decl::lowering::WorthPart>(&self) -> ReadHead<M>
     where
         P: worth_query_decl::lowering::Contains<M>,
     {
-        PinnedSnapshot::from_inner(self.inner.clone())
+        ReadHead::from_inner(self.inner.clone())
     }
 
     #[inline]

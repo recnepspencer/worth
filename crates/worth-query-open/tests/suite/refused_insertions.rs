@@ -7,7 +7,7 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
     WorthAction, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, Home, InstalledAction, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, Home, InstalledAction, Run, Session};
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::{OpsCommittedExt, OpsDraftAdvancedExt, OpsReadExt};
 

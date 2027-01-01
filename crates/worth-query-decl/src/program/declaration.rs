@@ -17,7 +17,7 @@ use crate::reduction::ReductionRegistry;
 /// (all schema types, and manually wired producers/recipes/cases/bound rules).
 pub enum ManualBound {}
 
-/// Marker for fn-attached pure declarations (`#[worth_query_host::producer]`,
+/// Marker for fn-attached pure declarations (`#[worth_query_host::settle]`,
 /// `::recipe`, `::approval_case`, `::admit`, `::action`) that auto-install on `Home::open`.
 pub enum HostBound {}
 

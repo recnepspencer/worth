@@ -1,6 +1,6 @@
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, ExactSum, RebacPolicy, WorthAction, WorthFold, WorthEntity};
 use worth_query_decl::lowering::{FoldLaw, WorthAction, WorthFold, WorthEntity};
-use worth_query_host::Confined;
+use worth_query_host::Reads;
 
 #[derive(WorthEntity)]
 #[worth(name = "frame.part")]
@@ -21,8 +21,7 @@ impl FoldLaw for Weight {
     }
 }
 
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "frame.loose", question = EntityRef<Part>, output = u64, reads(Part::MASS))]
+#[worth_query_decl::question(name = "frame.loose", question = EntityRef<Part>, output = u64,)]
 pub struct Loose;
 
 #[derive(WorthAction)]
@@ -38,7 +37,7 @@ worth_program! {
 }
 
 /// A recipe folds only what its declaration names.
-fn folds(c: &Confined<'_, Frame, Loose>, part: EntityRef<Part>) {
+fn folds(c: &Reads<'_, Frame, Loose>, part: EntityRef<Part>) {
     let _ = c.fold::<Weight>(part);
 }
 

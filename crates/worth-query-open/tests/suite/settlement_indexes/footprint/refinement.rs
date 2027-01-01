@@ -5,7 +5,6 @@ use worth_query_ops::OpsCommittedExt;
 mod conformance;
 mod history;
 use super::*;
-use worth_query_host::SnapshotRead;
 
 #[derive(WorthProducer)]
 #[worth(name="schedule.resolve", subject = Booking, output=i64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, MARKER, START}))]

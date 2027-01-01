@@ -139,7 +139,7 @@ fn imported_ask_is_discovered_without_a_field_list() {
 fn structural_labels_and_nested_typed_values_compile() {
     use worth_query_decl::lowering::{WorthEntity, WorthProducer};
     use worth_query_decl::{
-        lowering::AdmittedIn, lowering::Structural, BoundedVec, Label, WorthEntity, WorthRecipe,
+        lowering::AdmittedIn, lowering::Structural, BoundedVec, Label, WorthEntity,
     };
     #[derive(WorthBinaryValue)]
     #[worth(name = "stock.point", structural)]
@@ -160,8 +160,7 @@ fn structural_labels_and_nested_typed_values_compile() {
         status: Status,
         points: BoundedVec<Option<Point>, 8>,
     }
-    #[derive(WorthRecipe)]
-    #[worth(name = "stock.show", question = EntityRef<Pick>, output = bool, labels(Pick::TITLE), reads(Pick::TITLE))]
+    #[worth_query_decl::question(name = "stock.show", question = EntityRef<Pick>, output = bool, labels(Pick::TITLE),)]
     struct Show;
     fn admitted<T: AdmittedIn<Structural>>() {}
     admitted::<BoundedVec<Option<Point>, 8>>();

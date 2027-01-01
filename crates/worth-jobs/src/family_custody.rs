@@ -31,9 +31,7 @@ type Payload<A> = <<A as FamilyAnswer>::Part as FamilyPart>::Payload;
 /// }
 ///
 /// /// What the solver is told, and so all its blocks can depend on.
-/// #[derive(worth_query_decl::WorthRecipe)]
-/// #[worth(name = "mesh.solve", question = EntityRef<Model>,
-///         reads(Model::STEPS),
+/// #[worth_query_decl::question(name = "mesh.solve", question = EntityRef<Model>,
 ///         memo(Model::STEPS), output = u64)]
 /// pub struct Solve;
 ///

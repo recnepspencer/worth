@@ -4,15 +4,15 @@ use super::fixture::{config, principal, EDITOR};
 use worth_query_decl::lowering::{Action, Declares, Entity, ProgramScope};
 use worth_query_decl::{
     lowering::IndexKind, worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef,
-    ProgramDecl, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity, WorthProgram, WorthQuery,
+    ProgramDecl, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity, WorthProgram,
     WorthScalar,
 };
-use worth_query_host::{Acted, Draft, Error, InstalledAction, Run, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, InstalledAction, Run};
 use worth_query_open::DirectoryMode::{CreateOnly, ExistingOnly};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsQueryPageExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
 use worth_query_ops::QueryPlan;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
 #[worth(name = "orders.sku", max = 16)]
@@ -79,21 +79,18 @@ where
     }
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "orders.number", from = Line, public, require_index)]
+#[worth_query_decl::listing(name = "orders.number", from = Line, public, require_index)]
 pub struct Number {
     pub number: i64,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "orders.prefix", from = Line, public, require_index)]
+#[worth_query_decl::listing(name = "orders.prefix", from = Line, public, require_index)]
 pub struct Prefix {
     #[worth(cmp = "starts_with")]
     pub sku: OrderSku,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "orders.exact", from = Line, public, require_index)]
+#[worth_query_decl::listing(name = "orders.exact", from = Line, public, require_index)]
 pub struct Pair {
     pub sku: OrderSku,
     pub revision: i64,
@@ -220,22 +217,19 @@ fn adding_an_earlier_query_sharing_a_unique_probe_preserves_the_directory() {
     });
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "orders.lookup", from = Line, public, require_index)]
+#[worth_query_decl::listing(name = "orders.lookup", from = Line, public, require_index)]
 pub struct Lookup {
     pub number: i64,
     pub sku: OrderSku,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "orders.prefix", from = Line, public, require_index)]
+#[worth_query_decl::listing(name = "orders.prefix", from = Line, public, require_index)]
 pub struct RenamedLookup {
     pub number: i64,
     pub sku: OrderSku,
 }
 
-#[derive(WorthQuery)]
-#[worth(name = "orders.lookup", from = Line, public, require_index)]
+#[worth_query_decl::listing(name = "orders.lookup", from = Line, public, require_index)]
 pub struct RenamedPrefix {
     #[worth(cmp = "starts_with")]
     pub sku: OrderSku,

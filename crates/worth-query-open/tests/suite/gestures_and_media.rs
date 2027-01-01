@@ -2,7 +2,7 @@
 //! once, as its author's own write; cancelling it leaves the parent untouched.
 
 use crate::suite::fixture::cad;
-use worth_query_host::{Acted, GrantTarget, Run, SnapshotRead};
+use worth_query_host::{Acted, GrantTarget, Run};
 use worth_query_ops::OpsSessionExt;
 
 use super::fixture::{editor_home, grant, principal, text, InsertPart, EDITOR, SCOPE, VIEWER};

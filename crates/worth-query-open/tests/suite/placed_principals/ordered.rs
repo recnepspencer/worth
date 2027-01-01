@@ -1,9 +1,9 @@
 //! Moving a registered row with an unchanged ordered key preserves its posting.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, ScopeKey, WorthEntity, WorthIndex, WorthQuery,
+    worth_program, BranchAuthorization, RebacPolicy, ScopeKey, WorthEntity, WorthIndex,
 };
-use worth_query_host::{Acted, GrantTarget, Run, SnapshotRead};
+use worth_query_host::{Acted, GrantTarget, Run};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsDraftAdvancedExt;
 
@@ -20,8 +20,7 @@ pub struct Member {
 #[worth(name = "directory.by_code", on = Member, ordered(code))]
 pub struct ByCode;
 
-#[derive(WorthQuery)]
-#[worth(name = "directory.members_by_code", from = Member, ability = Read, order_by(rank))]
+#[worth_query_decl::listing(name = "directory.members_by_code", from = Member, ability = Read, order_by(rank))]
 pub struct MembersByCode {
     pub code: i64,
 }

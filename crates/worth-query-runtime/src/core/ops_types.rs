@@ -9,8 +9,8 @@ use worth_authz::BranchProtection;
 use worth_id::{BranchId, CommitId, EntityId, Stamp};
 use worth_merge::ApprovalDigest;
 use worth_query_decl::lowering::{
-    Declares, EndRef, Relation, WitnessedProducer, WorthEntity, WorthIndex, WorthPairProducer,
-    WorthProjection, WorthRelation,
+    Declares, EndRef, Relation, RowSelection, WitnessedProducer, WorthEntity, WorthIndex,
+    WorthPairProducer, WorthRelation,
 };
 use worth_query_decl::{EntityRef, NameStanding};
 use worth_query_settle::UndecidedReason;
@@ -156,14 +156,14 @@ impl<P, E: WorthEntity> WalkRelation<P, E> {
 }
 
 /// Disclosed adjacency lists sharing one projection per distinct target.
-pub struct NeighborBatch<Src, M: WorthProjection> {
+pub struct NeighborBatch<Src, M: RowSelection> {
     by_source: BTreeMap<EntityRef<Src>, Vec<EntityRef<M::Of>>>,
     targets: Vec<EntityRef<M::Of>>,
     values: Vec<M>,
     truncated: bool,
 }
 
-impl<Src, M: WorthProjection> NeighborBatch<Src, M> {
+impl<Src, M: RowSelection> NeighborBatch<Src, M> {
     pub fn new(
         by_source: BTreeMap<EntityRef<Src>, Vec<EntityRef<M::Of>>>,
         targets: Vec<EntityRef<M::Of>>,
@@ -180,6 +180,10 @@ impl<Src, M: WorthProjection> NeighborBatch<Src, M> {
 
     pub fn for_source(&self, src: EntityRef<Src>) -> &[EntityRef<M::Of>] {
         self.by_source.get(&src).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn into_values(self) -> Vec<M> {
+        self.values
     }
 
     pub fn unique_targets(&self) -> &[EntityRef<M::Of>] {

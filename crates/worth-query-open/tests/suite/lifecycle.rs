@@ -3,10 +3,8 @@
 //! once; commit diffs name the rows that changed.
 
 use worth_query_decl::{Ability, Rights};
-use worth_query_host::{
-    Acted, ChangeKind, Error, Grant, GrantTarget, Run, RunKey, SnapshotRead, MAIN,
-};
-use worth_query_ops::{OpsReadExt, PinnedSnapshotOpsExt};
+use worth_query_host::{Acted, ChangeKind, Error, Grant, GrantTarget, Run, RunKey, MAIN};
+use worth_query_ops::{OpsReadExt, ReadHeadOpsExt};
 
 use super::fixture::{
     config, editor_home, principal, ram_home, text, CadOp, CadOps, EditCad, MigratePart, Part,

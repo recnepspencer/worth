@@ -5,7 +5,7 @@
 
 use worth_query_decl::{
     worth_program, BlobField, BranchAuthorization, EntityRef, EvidenceRef, ProgramDecl,
-    RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity, WorthKey, WorthProducer, WorthRecipe,
+    RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity, WorthKey, WorthProducer,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
@@ -30,13 +30,9 @@ pub struct Book {
     pub status: PricingStatus,
 }
 
-#[derive(WorthRecipe)]
-#[worth(
-    name = "pricing.signoff_basis",
+#[worth_query_decl::question(name = "pricing.signoff_basis",
     question = EntityRef<Book>,
-    output = SignedBasis,
-    reads(Book::LIMIT_CENTS)
-)]
+    output = SignedBasis,)]
 pub struct SignoffBasisRecipe;
 
 #[derive(WorthProducer)]

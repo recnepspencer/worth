@@ -1,6 +1,6 @@
 use super::*;
 use worth_query_ops::OpsReadExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[test]
 fn hidden_library_breaks_have_one_denial_and_no_disclosed_work_or_witness() {

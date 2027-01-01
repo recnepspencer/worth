@@ -7,7 +7,6 @@
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use worth_query_host::SnapshotRead;
 
 use worth_query_decl::lowering::{
     Action, ChangedKey, Declares, RelationId, WorthAction, WorthInvariant,
@@ -16,7 +15,7 @@ use worth_query_decl::FormulaField;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, Counter, Decimal, EntityId,
     EntityRef, InlineBytes, RebacPolicy, Scope, ScopeKey, ScopeRows, SecretField, Violation,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthProjection, WorthQuery,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthIndex,
 };
 use worth_query_host::{
     BranchId, ConflictReview, Draft, Error, GrantTarget, Home, KmsScope, Run, Session, TickSpan,
@@ -198,8 +197,8 @@ impl WorthInvariant for CreditFloor {
 }
 
 /// What a statement shows: never the tax id or the note.
-#[derive(Debug, Eq, PartialEq, WorthProjection)]
-#[worth(of = Account)]
+#[worth_query_decl::view(of = Account)]
+#[derive(Debug, Eq, PartialEq)]
 pub struct AccountSummary {
     pub label: BoundedString<32>,
     pub balance: Counter,
@@ -207,14 +206,12 @@ pub struct AccountSummary {
 
 /// The accounts' dashboard: each label, balance and the credit derived
 /// from it.
-#[derive(WorthQuery)]
-#[worth(name = "bank.dashboard", from = Account, public, order_by(label),
+#[worth_query_decl::listing(name = "bank.dashboard", from = Account, public, order_by(label),
         select(label, balance, available_credit), limit = 20)]
 pub struct Dashboard;
 
 /// Every account by label, and nothing else of it.
-#[derive(WorthQuery)]
-#[worth(name = "bank.accounts", from = Account, public, order_by(label), select(label))]
+#[worth_query_decl::listing(name = "bank.accounts", from = Account, public, order_by(label), select(label))]
 pub struct Accounts;
 
 #[derive(Clone, Default)]
@@ -1185,19 +1182,17 @@ where
 
 /// An account's headroom, memoized over its balance and credit limit
 /// alone: an edit of any other field never moves it.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.headroom", question = EntityRef<Account>, output = i64, memo(Account::BALANCE, Account::CREDIT_LIMIT), reads(Account::{BALANCE, CREDIT_LIMIT}))]
+#[worth_query_decl::question(name = "bank.headroom", question = EntityRef<Account>, output = i64, memo(Account::BALANCE, Account::CREDIT_LIMIT),)]
 pub struct Headroom;
 
 /// The same headroom with no field footprint: any edit of an account it
 /// reads moves it.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.headroom_any", question = EntityRef<Account>, output = i64, reads(Account::{BALANCE, CREDIT_LIMIT, LABEL}))]
+#[worth_query_decl::question(name = "bank.headroom_any", question = EntityRef<Account>, output = i64,)]
 pub struct HeadroomAnyField;
 
 /// An account's headroom as its reader is disclosed it, one field at a time.
 fn headroom<P: Declares<worth_query_decl::lowering::Entity, Account>, W>(
-    reads: &worth_query_host::Confined<'_, P, W>,
+    reads: &worth_query_host::Reads<'_, P, W>,
     account: &EntityRef<Account>,
 ) -> Result<i64, worth_query_host::Demanded<worth_query_decl::lowering::NoRefusal>> {
     let limit = reads.field(*account, Account::CREDIT_LIMIT)?.present();
@@ -1215,8 +1210,7 @@ pub enum Beyond {
 }
 
 /// Reads what the same footprint does not hold.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "bank.overreach", question = Beyond, output = i64, memo(Account::BALANCE, Account::CREDIT_LIMIT), reads(Account::{BALANCE, CREDIT_LIMIT}))]
+#[worth_query_decl::question(name = "bank.overreach", question = Beyond, output = i64, memo(Account::BALANCE, Account::CREDIT_LIMIT),)]
 pub struct Overreach;
 
 #[derive(Clone, Debug, worth_query_decl::WorthBinaryValue, worth_query_decl::WorthEffect)]

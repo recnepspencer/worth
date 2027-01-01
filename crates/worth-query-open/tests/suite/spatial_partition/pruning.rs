@@ -1,7 +1,7 @@
 //! Exercise the public operator selection across a hit and a bin-only miss.
 use super::*;
 use std::io::Write;
-use worth_query_host::SnapshotRead;
+
 use worth_query_ops::OpsCommittedExt;
 use worth_relational::Aabb;
 

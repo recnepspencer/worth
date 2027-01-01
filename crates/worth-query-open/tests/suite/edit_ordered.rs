@@ -5,7 +5,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 use worth_query_decl::lowering::WritesField;
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey};
-use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Error, GrantTarget, Home, Run, Session};
 use worth_query_open::{ExecutionRequestPolicy, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::OpsCommittedExt;
 

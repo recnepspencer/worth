@@ -13,9 +13,9 @@ use std::sync::{
     Arc,
 };
 use worth_query_decl::{Ability, Rights};
-use worth_query_host::{Acted, Grant, GrantTarget, Run, RunKey, SnapshotRead, MAIN};
+use worth_query_host::{Acted, Grant, GrantTarget, Run, RunKey, MAIN};
 use worth_query_ops::OpsSessionExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 
 #[test]
 fn fresh_blind_write_needs_commit_without_branch_entry() {

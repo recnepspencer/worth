@@ -1,5 +1,5 @@
 //! The userland runtime front door of WORTH: [`Home`], [`Session`],
-//! [`PinnedSnapshot`], [`Draft`], [`WorkspaceGesture`], branches, merges,
+//! [`ReadHead`], [`Draft`], [`WorkspaceGesture`], branches, merges,
 //! history trees, keyset-paged queries, live queries, managed compute, and
 //! the opaque 8-byte [`Error`].
 //!
@@ -11,7 +11,7 @@
 //! use worth_query_decl::{
 //!     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity,
 //! };
-//! use worth_query_host::{Acted, Draft, Error, Run, Session, SnapshotRead};
+//! use worth_query_host::{Acted, Draft, Error, Run, Session, ReadSource};
 //! #[derive(WorthEntity)]
 //! #[worth(name = "notes.note")]
 //! pub struct Note {
@@ -62,9 +62,9 @@ pub use live::{
 };
 pub use query::{Cursor, QueryPage, Ranked};
 pub use read::{
-    ChangeKind, Confined, DisplayQuestion, EdgeChange, JobEnd, JobStanding, JobTicket,
-    PinnedSnapshot, PreviewSnapshot, QueryOptions, ReviewedHead, RowChange, Shown, SnapshotRead,
-    Standing, Walk,
+    Answer, ChangeKind, ChildrenOf, CursorAt, CursorEntity, Disclose, DisplayQuestion, EdgeChange,
+    Explained, JobEnd, JobStanding, JobTicket, OrderedChildren, PreviewSnapshot, Read, ReadHead,
+    ReadSource, ReadStop, Reads, Refused, ReviewedHead, RowChange, Shown, Standing, Walk,
 };
 pub use session::{
     reveal_intent, Approval, BlobUpload, Conflict, ConflictReview, ConflictSeal, HistoryOperation,
@@ -73,8 +73,9 @@ pub use session::{
 };
 pub use worth_query_decl::__macro::{
     host_action as action, host_admit as admit, host_approval_case as approval_case,
-    host_producer as producer, host_recipe as recipe, host_transition as transition,
+    host_producer as settle, host_question as question, host_transition as transition,
 };
+pub use worth_query_decl::read;
 pub use write::{
     action_intent, Acted, ActionPlan, Asked, Committed, Draft, EditStage, EditView,
     InstalledAction, InstalledTransition, PreparedPreview, Run, RunKey, ScheduledAction,
@@ -103,9 +104,9 @@ pub use worth_query_runtime::{
 };
 pub use worth_relational::{
     grant_named, ApprovalOutcome, BranchHead, ClassOwner, DerivedChoice, DerivedReport,
-    DurabilityPolicy, EdgeChangeKind, EffectRecord, EntityName, ForkGrantCeiling, LeaseGrant,
-    NameSelection, OfEntity, PersistentName, ProducerDefect, ResolvedName, Side, SplitLabel,
-    StagedBlobId, TraversalLimit, MAIN,
+    DurabilityPolicy, EdgeChangeKind, EffectRecord, EntityName, FieldSelection, ForkGrantCeiling,
+    LeaseGrant, NameSelection, OfEntity, PersistentName, ProducerDefect, RecordedRead,
+    ResolvedName, Side, SplitLabel, StagedBlobId, TraversalLimit, MAIN,
 };
 pub use worth_signal::{Tick, TickSpan};
 pub use worth_store::BlobReader;

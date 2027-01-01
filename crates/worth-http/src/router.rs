@@ -22,9 +22,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 use worth_id::Domain;
-use worth_query_decl::lowering::{Declares, Derivation, ProgramScope, WorthAction, WorthQuery};
+use worth_query_decl::lowering::{Declares, Derivation, PageSpec, ProgramScope, WorthAction};
 use worth_query_decl::WorthProgram;
-use worth_query_host::{Acted, InstalledAction, Pace, Run, RunKey, Session, SnapshotRead};
+use worth_query_host::{Acted, InstalledAction, Pace, Run, RunKey, Session};
 
 type Read<P> = dyn Fn(&Session<P>, PageRequest) -> Result<(Value, String), Error> + Send + Sync;
 type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Value, Arc<Alarm>) -> Result<Source, Error>
@@ -53,7 +53,7 @@ pub(crate) struct Query<P: ProgramScope> {
 }
 
 impl<P: WorthProgram> Query<P> {
-    fn page<Q: WorthQuery, C: QueryCodec<Q>>(pace: Pace) -> Self
+    fn page<Q: PageSpec, C: QueryCodec<Q>>(pace: Pace) -> Self
     where
         P: Declares<worth_query_decl::lowering::Query, Q>,
     {
@@ -61,12 +61,7 @@ impl<P: WorthProgram> Query<P> {
         let read = |session: &Session<P>, request: PageRequest| {
             let query = codec::decode::<Q, C>(&request.params.0)?;
             let pinned = session.pin()?;
-            let options = match (request.cursor.as_ref(), request.limit) {
-                (after, Some(limit)) => worth_query_host::QueryOptions::Page { after, limit },
-                (Some(cursor), None) => worth_query_host::QueryOptions::After(cursor),
-                (None, None) => worth_query_host::QueryOptions::First,
-            };
-            let page = pinned.query_with(query, options)?;
+            let page = pinned.page(query, request.cursor.as_ref(), request.limit)?;
             let rows = codec::page::<Q, C>(page.rows())?;
             let next_cursor = page.next().map(|cursor| BASE.encode(cursor.as_bytes()));
             let validator = wire::cursor(&rows)?;
@@ -135,17 +130,14 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         ClientContract::new(queries.into_iter(), actions.into_iter(), fields.into_iter())
     }
 
-    pub fn query<Q: WorthQuery, C: QueryCodec<Q>>(
-        &mut self,
-        path: &'static str,
-    ) -> Result<(), Error>
+    pub fn query<Q: PageSpec, C: QueryCodec<Q>>(&mut self, path: &'static str) -> Result<(), Error>
     where
         P: Declares<worth_query_decl::lowering::Query, Q>,
     {
         self.paced_query::<Q, C>(path, Pace::immediate())
     }
 
-    pub fn paced_query<Q: WorthQuery, C: QueryCodec<Q>>(
+    pub fn paced_query<Q: PageSpec, C: QueryCodec<Q>>(
         &mut self,
         path: &'static str,
         pace: Pace,
@@ -160,7 +152,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     }
 
     /// A live-only route exposing one aggregate per disclosed bucket.
-    pub fn grouped<Q: WorthQuery, C: GroupCodec<Q>>(
+    pub fn grouped<Q: PageSpec, C: GroupCodec<Q>>(
         &mut self,
         path: &'static str,
         pace: Pace,
@@ -210,7 +202,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest, Output = C::Output>
             + worth_query_decl::lowering::WorthRow,
         C: ActionCodec<A>,
-        Q: WorthQuery,
+        Q: PageSpec,
         D: QueryCodec<Q>,
     >(
         &mut self,

@@ -13,13 +13,13 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, BranchId, Draft, Error, Grant, GrantTarget, Home, LeaseGrant, Occurrence, Run,
-    ScheduledAction, Session, Side, SnapshotRead, Tick, MAIN,
+    ScheduledAction, Session, Side, Tick, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_query_ops::OpsDraftAdvancedExt;
 use worth_query_ops::OpsDraftExt;
 use worth_query_ops::OpsSessionExt;
-use worth_query_ops::PinnedSnapshotOpsExt;
+use worth_query_ops::ReadHeadOpsExt;
 use worth_query_ops::{DriverOutcome, ReconcileOutcome, Temporal};
 
 #[derive(WorthEntity)]

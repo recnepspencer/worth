@@ -1,7 +1,7 @@
 //! A reader awakened by names can still consume a departing row or
 //! relinquish a borrowed slot, even when the graph had gone quiet.
 use super::*;
-use worth_query_host::SnapshotRead;
+
 use worth_query_host::MAIN;
 
 #[test]
