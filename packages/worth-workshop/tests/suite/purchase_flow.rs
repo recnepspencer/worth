@@ -89,7 +89,11 @@ fn a_submitted_order_syncs_and_ships_over_post_quantum_loopback() -> Test {
     })?;
     let order = w.order(ORDER)?;
     assert_eq!((order.erp_status, order.erp_order), (ERP_SYNCED, 7001));
-    assert_eq!(order.total_cents, 100 * 125 + 100 * 40, "the quote waits");
+    assert_eq!(
+        order.total_cents,
+        worth_query_host::Reduced::Complete(100 * 125 + 100 * 40),
+        "the quote waits"
+    );
     assert!(matches!(
         w.desk.jobs().status(&w.buyer_session()?, job)?,
         JobStatus::Completed { .. }

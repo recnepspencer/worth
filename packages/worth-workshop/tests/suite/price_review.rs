@@ -169,7 +169,10 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
     w.desk
         .land(&lead, w.desk.review(&lead, intake)?, Some(&approval))?;
     assert_eq!(bolt(&w)?, (QUOTED, QUOTED));
-    assert_eq!(w.order(ORDER)?.total_cents, 100 * QUOTED + 100 * 40);
+    assert_eq!(
+        w.order(ORDER)?.total_cents,
+        worth_query_host::Reduced::Complete(100 * QUOTED + 100 * 40)
+    );
     assert!(
         w.desk.price_intakes()?.is_empty(),
         "the intake went with it"

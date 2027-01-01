@@ -168,32 +168,30 @@ impl PurchaseDesk {
         (orders, lines): (&[Ability], &[Ability]),
         delegable: bool,
     ) -> Result<EntityId, Error> {
-        let who = self.home.govern(|tx| tx.set_principal(key, true))?.0;
-        let label = [b"workshop.main\0", key].concat();
-        self.home.govern(|tx| {
+        let (who, _) = self.home.govern(|tx| {
+            let who = tx.set_principal(key, true)?;
+            let label = [b"workshop.main\0", key].concat();
             tx.grant(&Grant::allow(
                 worth_query_host::grant_named(&label),
                 who,
                 Rights::of(main),
                 GrantTarget::Branch(MAIN),
-            ))
-        })?;
-        let grant = Grant::allow(
-            worth_query_host::grant_named(&rows_label(who)),
-            who,
-            Rights::of(orders),
-            GrantTarget::Scope(order_scope()),
-        );
-        self.home
-            .govern(|tx| tx.grant(&if delegable { grant.delegable() } else { grant }))?;
-        let label = format!("workshop.lines\0{}", who.diagnostic()).into_bytes();
-        self.home.govern(|tx| {
+            ))?;
+            let grant = Grant::allow(
+                worth_query_host::grant_named(&rows_label(who)),
+                who,
+                Rights::of(orders),
+                GrantTarget::Scope(order_scope()),
+            );
+            tx.grant(&if delegable { grant.delegable() } else { grant })?;
+            let label = format!("workshop.lines\0{}", who.diagnostic());
             tx.grant(&Grant::allow(
-                worth_query_host::grant_named(&label),
+                worth_query_host::grant_named(label.as_bytes()),
                 who,
                 Rights::of(lines),
                 GrantTarget::Scope(line_scope()),
-            ))
+            ))?;
+            Ok::<_, worth_query_host::Error>(who)
         })?;
         Ok(who)
     }
