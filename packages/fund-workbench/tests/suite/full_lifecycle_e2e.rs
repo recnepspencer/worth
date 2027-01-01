@@ -164,7 +164,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
         }))?
         .executed()?;
     let signoff = reviewed(&risk, period, 4000, 17)?;
-    let plan = desk.plan_action(CloseAccountingPeriod { period, signoff })?;
+    let plan = desk.review_action(CloseAccountingPeriod { period, signoff })?;
     a.branches().approve(plan.proposal())?;
     assert_eq!(
         close_period(&desk, &plan)

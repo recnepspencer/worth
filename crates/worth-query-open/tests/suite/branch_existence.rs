@@ -128,11 +128,11 @@ fn an_unknown_branch_refuses_exactly_as_one_the_principal_may_not_enter() {
     grant(&home, merges, &[Ability::Merge], GrantTarget::Branch(MAIN));
     let stranger = home.session(stranger).unwrap();
     let through_hidden = probes(&stranger, hidden);
-    for other in [unknown, scratch, gesture.branch()] {
+    for other in [unknown, scratch, gesture.current_branch().unwrap()] {
         assert_eq!(through_hidden, probes(&stranger, other));
     }
     // Both are still there, and speculative, to a reader who may enter.
-    for live in [scratch, gesture.branch()] {
+    for live in [scratch, gesture.current_branch().unwrap()] {
         assert!(editor.branches().is_speculative(live).unwrap());
     }
     assert_eq!(through_hidden[0], Ability::Enter);

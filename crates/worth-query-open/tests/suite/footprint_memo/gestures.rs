@@ -51,7 +51,9 @@ fn adopted_readings_are_durable_before_the_first_parent_read() {
         (42, true)
     );
     let branch_pin = editor
-        .pin_at(worth_query_host::PinTarget::Branch(drag.branch()))
+        .pin_at(worth_query_host::PinTarget::Branch(
+            drag.current_branch().unwrap(),
+        ))
         .unwrap();
     assert_eq!(persisted_x(&home, &branch_pin, id, COLD), (42, true));
     drop(branch_pin);
@@ -163,7 +165,9 @@ fn a_grant_revoked_before_adoption_cannot_release_the_readers_prior_answer() {
     assert_eq!(
         seen(
             &reader
-                .pin_at(worth_query_host::PinTarget::Branch(drag.branch()))
+                .pin_at(worth_query_host::PinTarget::Branch(
+                    drag.current_branch().unwrap()
+                ))
                 .unwrap()
         ),
         (1, true)
@@ -219,7 +223,9 @@ fn inherited_access_must_still_reach_the_document_at_adoption() {
         assert_eq!(
             size(
                 &reader
-                    .pin_at(worth_query_host::PinTarget::Branch(drag.branch()))
+                    .pin_at(worth_query_host::PinTarget::Branch(
+                        drag.current_branch().unwrap()
+                    ))
                     .unwrap()
             ),
             (99, true)

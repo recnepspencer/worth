@@ -12,7 +12,7 @@ use worth_query_decl::lowering::{
     WorthAnswer, WorthFold, WorthPart,
 };
 use worth_query_decl::{Answer, EntityRef};
-use worth_query_host::{Error, PreviewSnapshot, ReadHead};
+use worth_query_host::{Error, ReadHead, WorldRead};
 use worth_query_runtime::{Core, RuntimeComputeOps};
 
 /// A bounded, cancellable compute job bound to one [`ReadHead`].
@@ -25,8 +25,8 @@ pub struct ManagedComputeJob<P> {
 
 impl<P> ManagedComputeJob<P> {
     pub fn on_preview<R>(
-        preview: &PreviewSnapshot<'_, P>,
-        run: impl FnOnce(&JobContext<'_, P, PreviewSnapshot<'_, P>>) -> Result<R, Error>,
+        preview: &WorldRead<'_, P>,
+        run: impl FnOnce(&JobContext<'_, P, WorldRead<'_, P>>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let core = preview.runtime_core_ref()?;
         core.require_open()?;
@@ -233,7 +233,7 @@ pub trait OpsPreviewExt<P> {
         Self: Sized;
 }
 
-impl<P> OpsPreviewExt<P> for PreviewSnapshot<'_, P> {
+impl<P> OpsPreviewExt<P> for WorldRead<'_, P> {
     fn with_job<R>(
         &self,
         job: impl FnOnce(&JobContext<'_, P, Self>) -> Result<R, Error>,

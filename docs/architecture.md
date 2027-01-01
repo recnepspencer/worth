@@ -264,7 +264,6 @@ dependencies.
 19 worth-devtools    ← decl, host, store
 20 worth-sso         ← value, decl, host, http, net
 21 worth-jobs        ← value, decl, host, http, sso
-packages/worth-review-pkg   ← worth-query-decl + worth-query-host only
 packages/worth-workshop     ← decl + host + http + sso + jobs (devtools, tests only)
 packages/fund-workbench     ← decl + host + http + jobs (sso, tests only)
 courts/*                    ← tier-2 test crates; no core package may depend on one
@@ -734,15 +733,21 @@ session.act(Run::reviewed(shown.head(), key, ApplyBatch { .. }).with_proof(proof
   within a cluster merges with independent field edits. Divergent destinations
   or a cluster change concurrent with an edit produce a directory
   `PlacementConflict`. Choosing a side selects its placement and fields together.
+- **Worlds.** `Session::at` pins a historical commit and `Session::branch`
+  pins a named head. `Session::with` owns one settled action. They share
+  `World::read` and `World::diff`. Only the proposed world can publish.
+  Publication consumes the settlement and refuses a moved head.
+  `ConflictReview::land_with` binds the accompanying action and all choices
+  to one approval digest before voting.
 - **Idempotency.** `Run::fresh(input)` commits anew on every call.
   `.with_request_key(key.with_request(request))` commits at most once per branch key.
   The receipt binds the principal, action, subject and request. A matching
   retry replays it (`Acted::Replayed`). Reusing the key with any of those
   changed is a conflict. Every keyed attempt requires both `Enter` and
   `Commit` on the branch before the host checks the key.
-  `Session::prepare_preview` takes the same `Run`. It decides the key before
+  `Session::with_run` takes the same `Run`. It decides the key before
   drafting, seals the receipt into the previewed commit and holds the key
-  until `publish_preview` lands that one settlement or the preview is dropped.
+  until `publish` lands that one settlement or the preview is dropped.
 - **Effects on speculative branches.** An action declared with
   `effect = external` is refused on a speculative branch (a memory-only fork
   or an unadopted gesture). Ordinary forks remain inert. The Home
@@ -1867,8 +1872,7 @@ branch lands through the same governed fence as a human change:
   `worth-devtools`). The declaration root exports the derives. The platform uses
   `worth_query_decl::lowering` and expansions use the hidden `__macro` module.
   An application never imports either module or a core crate beneath the facades, and it
-  holds no unit lock. `worth-review-pkg` shows that a real feature (change
-  review with approvals) needs only the consumer facades.
+  holds no unit lock. The host owns conflict review, approval and joint publication.
   `worth-workshop` is a whole purchase desk on the edge facades: passkey
   sign-in with step-up, PQ-signed ERP plugin jobs, monotonic signed
   webhooks, staged price review under a `MAIN` gate, and its plugin

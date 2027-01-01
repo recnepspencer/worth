@@ -40,7 +40,7 @@ use worth_query_decl::{
     worth_program, BlobField, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeKey,
     ScopeRows, Violation, WorthBinaryValue, WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, Home, PreviewSnapshot, Run, Session, StagedBlobId};
+use worth_query_host::{Acted, Draft, Error, Home, Run, Session, StagedBlobId, WorldRead};
 use worth_query_open::{CursorKey, DirectoryMode, HomeBuilder, HomeConfig, RamDisk, RamMedia};
 use worth_query_ops::MediaCounterSnapshot;
 
@@ -308,7 +308,7 @@ pub fn draw(session: &Session<Sheets>, ops: Vec<DrawOp>) -> Result<(DrawOut, u64
 pub fn preview<R>(
     session: &Session<Sheets>,
     ops: Vec<DrawOp>,
-    inspect: impl FnOnce(DrawOut, &PreviewSnapshot<'_, Sheets>) -> Result<R, Error>,
+    inspect: impl FnOnce(DrawOut, &WorldRead<'_, Sheets>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     session.preview(
         worth_query_host::Run::fresh(Draw {

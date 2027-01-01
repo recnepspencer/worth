@@ -1,8 +1,6 @@
 use super::*;
-
-use worth_query_ops::OpsRefTransactionExt;
-use worth_query_ops::{OpsConflictReviewExt, OpsReadExt, OpsSessionExt};
-use worth_query_ops::{SignedMergePreparation, SignedMergeStatus};
+use worth_query_host::{SignedMergePreparation, SignedMergeStatus};
+use worth_query_ops::{OpsConflictReviewExt, OpsReadExt};
 
 #[derive(Clone, Copy)]
 enum Movement {
@@ -393,15 +391,12 @@ fn signed(insert: bool, lost: bool) {
         part: w.parts[2],
         gap: 22,
     });
-    let plan = refs
-        .plan_signed_merge(
-            &shown,
-            [9; 32],
-            Sign {
-                subject: w.parts[2],
-                ops: worth_query_decl::BoundedVec::new(sign_ops).unwrap(),
-            },
-        )
+    let plan = shown
+        .with_ticket([9; 32])
+        .land_with(Sign {
+            subject: w.parts[2],
+            ops: worth_query_decl::BoundedVec::new(sign_ops).unwrap(),
+        })
         .unwrap();
     reviewer.branches().approve(plan.proposal()).unwrap();
     let (_, (inspected_row, visible)) = w
@@ -478,18 +473,14 @@ fn a_signed_action_cannot_edit_a_landed_row_under_another_subject() {
     w.author.branches().switch(MAIN).unwrap();
     let refs = w.author.branches().ref_transaction().unwrap();
     let shown = refs.review(source).unwrap();
-    let plan = refs.plan_signed_merge(
-        &shown,
-        [1; 32],
-        Sign {
-            subject: w.parts[2],
-            ops: worth_query_decl::BoundedVec::new(vec![YardOp::SetChunkGap {
-                chunk: row,
-                gap: 21,
-            }])
-            .unwrap(),
-        },
-    );
+    let plan = shown.with_ticket([1; 32]).land_with(Sign {
+        subject: w.parts[2],
+        ops: worth_query_decl::BoundedVec::new(vec![YardOp::SetChunkGap {
+            chunk: row,
+            gap: 21,
+        }])
+        .unwrap(),
+    });
     assert!(matches!(plan, Err(ref __e) if __e.not_found() == Some(row.id())));
 }
 

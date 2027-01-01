@@ -1,12 +1,10 @@
 use super::*;
-
-use worth_query_ops::OpsReadinessExt;
-use worth_query_ops::OpsRefTransactionExt;
-use worth_query_ops::{OpsSessionBranchesExt, OpsSessionExt};
-use worth_query_ops::{
+use worth_query_host::{
     SignedMergePlan, SignedMergePreparation as Preparation, SignedMergeStatus as Status,
     StagedSignedMerge,
 };
+use worth_query_ops::OpsReadinessExt;
+use worth_query_ops::{OpsSessionBranchesExt, OpsSessionExt};
 
 fn vector(source: &str, name: &str) -> Vec<i64> {
     source
@@ -48,16 +46,12 @@ impl Release {
             expected: 1,
         }];
         extra.append(&mut more);
-        refs.plan_signed_merge(
-            &review,
-            [key; 32],
-            Sign {
-                anchor: self.rows[2],
-                value: 3,
-                extra: worth_query_decl::BoundedVec::new(extra).unwrap(),
-                pause: false,
-            },
-        )
+        review.with_ticket([key; 32]).land_with(Sign {
+            anchor: self.rows[2],
+            value: 3,
+            extra: worth_query_decl::BoundedVec::new(extra).unwrap(),
+            pause: false,
+        })
     }
     fn sign_proof(&self, p: &Plan) -> FreshAuthProof {
         issuer()
@@ -358,7 +352,9 @@ fn contained_source_is_refused_before_running_the_action() {
         .tag(7, None, LandedCommit);
     let review = refs.review(source).unwrap();
     r.hooks.panic_if_sign_runs.store(true, Ordering::SeqCst);
-    let result = refs.plan_signed_merge(&review, [1; 32], Sign::simple(r.rows[2], 3));
+    let result = review
+        .with_ticket([1; 32])
+        .land_with(Sign::simple(r.rows[2], 3));
     assert!(matches!(result, Err(ref e) if e.code() == "HOST_NO_MERGE_CONTRIBUTION"));
     assert_eq!(r.actor.branches().tag(MAIN, 7).unwrap(), None);
 }
@@ -381,8 +377,132 @@ fn stale_review_and_pinned_source_intent_cannot_start_a_draft() {
             change(&r.writers[0], r.rows[0], 42);
         }
         r.hooks.panic_if_sign_runs.store(true, Ordering::SeqCst);
-        let result = refs.plan_signed_merge(&review, [1; 32], Sign::simple(r.rows[2], 3));
+        let result = review
+            .with_ticket([1; 32])
+            .land_with(Sign::simple(r.rows[2], 3));
         assert!(result.is_err());
         assert_eq!(r.actor.branches().tag(MAIN, 7).unwrap(), None);
     }
+}
+
+#[test]
+fn only_the_resolved_and_voted_action_can_land_with_the_merge() {
+    use worth_query_host::{ReviewTarget, Side};
+    let r = Release::new();
+    let [a, b, anchor] = r.rows;
+    seeded(&r.home, || {
+        change(&r.actor, a, 8);
+        change(&r.actor, b, 9);
+    });
+    let before = r.actor.pin().unwrap();
+    let source = r.writers[0].pin().unwrap().commit();
+    let mut intent = r.intent.clone();
+    intent.source_pinned = false;
+    let mut review = r
+        .actor
+        .branches()
+        .governed(intent, None)
+        .review(ReviewTarget::Merge(r.source))
+        .unwrap();
+    assert_eq!(review.conflicts().len(), 2);
+    let question = |row: EntityRef<Entry>| {
+        review
+            .conflicts()
+            .iter()
+            .find(|c| c.entity() == row.id())
+            .unwrap()
+            .clone()
+    };
+    let (first, last) = (question(a), question(b));
+    review.resolve(&first, Side::Source).unwrap();
+    assert_eq!(review.unresolved().unwrap(), [&last]);
+    r.hooks.panic_if_sign_runs.store(true, Ordering::SeqCst);
+    let error = review.land_with(Sign::simple(anchor, 3)).err().unwrap();
+    assert_eq!(error.code(), "HOST_UNRESOLVED_CONFLICTS");
+    assert!(error.to_string().contains(&format!("{last:?}")));
+    assert!(!error.to_string().contains(&format!("{first:?}")));
+    r.hooks.panic_if_sign_runs.store(false, Ordering::SeqCst);
+    review.resolve(&last, Side::Target).unwrap();
+    let plan = review.land_with(Sign::simple(anchor, 3)).unwrap();
+    let (_, inspected) = r
+        .reviewer
+        .inspect_signed_merge(&plan, |_, world| {
+            Ok(r.rows.map(|row| world.row(row).unwrap().amount))
+        })
+        .unwrap();
+    assert_eq!(inspected, [1, 9, 3]);
+    for voter in [&r.reviewer, &r.second] {
+        let vote = voter.branches().approve(plan.proposal()).unwrap();
+        assert_eq!(vote.digest(), plan.digest());
+    }
+    assert_eq!(before.commit(), r.actor.pin().unwrap().commit());
+    let Preparation::Staged(stage, prepared) = r
+        .actor
+        .prepare_signed_merge(&plan, Some(&r.sign_proof(&plan)), |world| {
+            Ok(r.rows.map(|row| world.row(row).unwrap().amount))
+        })
+        .unwrap()
+    else {
+        panic!("missing settlement")
+    };
+    assert_eq!(prepared, inspected);
+    let Status::Published(receipt) = r.actor.publish_signed_merge(stage).unwrap() else {
+        panic!("missing receipt")
+    };
+    let info = r.actor.commit_info(receipt.commit).unwrap().unwrap();
+    assert_eq!(info.parents(), [before.commit(), source]);
+    assert_eq!(info.signed_merge_digest(), Some(plan.digest()));
+    let after = r.actor.pin().unwrap();
+    assert_eq!(after.commit(), receipt.commit);
+    assert_eq!(r.rows.map(|row| after.row(row).unwrap().amount), inspected);
+}
+
+#[test]
+fn identity_cases_match_the_reviewed_action_and_both_head_fences() {
+    let cases = vector(
+        include_str!("../../../../../proofs/lean/merge_candidate/MergeCandidate.lean"),
+        "identityCases",
+    );
+    let actual = [0, 1, 2, 3].map(|case| {
+        let r = Release::new();
+        let voted = r.voted();
+        let candidate = if case == 1 {
+            // Different payload and identical final rows, edits and ticket.
+            let other = r
+                .signed_with(
+                    1,
+                    vec![SignOp::CheckAmount {
+                        row: r.rows[1],
+                        expected: 1,
+                    }],
+                )
+                .unwrap();
+            assert_ne!(voted.digest(), other.digest());
+            other
+        } else {
+            voted
+        };
+        if case == 2 {
+            r.advance(2);
+        }
+        if case == 3 {
+            change(&r.writers[0], r.rows[0], 2);
+        }
+        let result =
+            r.actor
+                .prepare_signed_merge(&candidate, Some(&r.sign_proof(&candidate)), |_| Ok(()));
+        let published = match result {
+            Ok(Preparation::Staged(stage, ())) => matches!(
+                r.actor.publish_signed_merge(stage),
+                Ok(Status::Published(_))
+            ),
+            Ok(Preparation::Answered(_)) | Err(_) => false,
+        };
+        assert_eq!(
+            matches!(r.status(&candidate), Status::Published(_)),
+            published
+        );
+        i64::from(published)
+    });
+    assert_eq!(actual.as_slice(), cases);
 }

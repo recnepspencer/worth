@@ -266,7 +266,7 @@ fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
     let result = gesture.act(Run::fresh(Certify { po, write: false }).with_proof(&proof));
     assert!(
         matches!(result.map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(e))
-        if matches!(*e, worth_relational::Error::EffectPosture { branch } if branch == gesture.branch()))
+        if matches!(*e, worth_relational::Error::EffectPosture { branch } if branch == gesture.current_branch().unwrap()))
     );
     gesture.cancel().unwrap();
     let certify = || session.act(Run::fresh(Certify { po, write: true }).with_proof(&proof));

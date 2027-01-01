@@ -238,7 +238,7 @@ impl<P: ProgramScope> RuntimeSession<P> for Session<P> {
     }
 
     fn runtime_branch(&self) -> Result<BranchId, Error> {
-        self.branch()
+        self.current_branch()
     }
 
     fn runtime_require_branch(&self, branch: BranchId, ability: Ability) -> Result<(), Error> {

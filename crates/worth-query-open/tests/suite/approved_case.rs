@@ -1,7 +1,6 @@
 //! The approval account survives crash recovery. A later attempt evaluates
 //! the case on its own branch root and must still justify every answer.
 use worth_query_ops::OpsReadinessExt;
-use worth_query_ops::OpsSessionExt;
 mod plant;
 use super::fixture::{clock, config_at, grant, principal, EDITED_ELSEWHERE, OWNER};
 use plant::{ask, edit, open, part, Plan, Plant, PlantHooks, PlantOp, Release, Row, User};
@@ -66,7 +65,7 @@ impl Review {
                 input.analysis = Some(ask(&owner, row));
             }
         }
-        let plan = owner.plan_action(input.clone()).unwrap();
+        let plan = owner.review_action(input.clone()).unwrap();
         Self {
             disk,
             clock,
@@ -93,7 +92,7 @@ impl Review {
         }
     }
     fn preview(&self) -> Plan {
-        self.owner.plan_action(self.input.clone()).unwrap()
+        self.owner.review_action(self.input.clone()).unwrap()
     }
     fn progress(&self, plan: &Plan) -> ApprovalProgress {
         self.owner
@@ -329,7 +328,7 @@ fn persisted_approval_matches_the_lean_vector() {
         let landed = matches!(r.land(run), Ok(Acted::Executed(..)));
         assert_eq!(landed, r.owner.pin().unwrap().row(r.row).unwrap().released);
         if scenario == 3 {
-            assert!(r.owner.plan_action(r.input.clone()).is_err());
+            assert!(r.owner.review_action(r.input.clone()).is_err());
             assert_eq!(
                 r.progress(&r.plan).reason,
                 Some(ReadinessReason::AnswerNotCurrent)
@@ -357,7 +356,7 @@ fn a_different_human_value_on_the_same_asking_row_cannot_inherit_votes() {
         .history()
         .undo(&r.owner.branch_head().unwrap())
         .unwrap();
-    assert!(r.owner.plan_action(r.input.clone()).is_err());
+    assert!(r.owner.review_action(r.input.clone()).is_err());
     plant::supply(&r.owner, r.row, r.input.analysis.unwrap(), 8);
     assert_ne!(r.preview().digest(), r.plan.digest());
     assert!(!r.progress(&r.plan).met());
@@ -398,7 +397,7 @@ fn the_installed_case_and_canonical_input_are_required() {
     r.approve();
     let different = r
         .owner
-        .plan_action(Release {
+        .review_action(Release {
             lot: 9,
             ..r.input.clone()
         })
@@ -417,11 +416,7 @@ fn a_case_quorum_cannot_authorize_branch_publication() {
     let r = Review::new(false);
     r.approve();
     let source = r.owner.branches().create("work").unwrap();
-    let result = r.owner.plan_branch_action(
-        source,
-        r.input.clone(),
-        &worth_query_host::BranchIntent::default(),
-    );
+    let result = r.owner.branches().review_action(source, r.input.clone());
     assert!(matches!(
         result,
         Err(ref __e) if __e.code() == "HOST_UNSUPPORTED"

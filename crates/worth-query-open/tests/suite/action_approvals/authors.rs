@@ -87,7 +87,7 @@ fn unrelated_row_editor_on_replayed_merge() {
     let (r, merged, replay) = merged_revisions(0);
     let _id = r.eco.id();
     let check = |branch| {
-        let plan = r.author.plan_action(input_for(r.eco)).unwrap();
+        let plan = r.author.review_action(input_for(r.eco)).unwrap();
         for qa in &r.qa {
             qa.branches().switch(branch).unwrap();
             qa.branches()
@@ -178,7 +178,7 @@ fn a_short_branch_cannot_exceed_the_author_limit_through_a_replayed_merge() {
     r.author.branches().switch(replay).unwrap();
     r.author.branches().cherry_pick(merged).unwrap();
     let _id = r.eco.id();
-    let plan = r.author.plan_action(input_for(r.eco)).unwrap();
+    let plan = r.author.review_action(input_for(r.eco)).unwrap();
     for qa in &r.qa[..2] {
         qa.branches().switch(replay).unwrap();
         qa.branches()

@@ -36,7 +36,7 @@ fn a_preview_reader_cannot_certify_a_gesture_even_after_cancellation() {
     let (home, author) = editor_home();
     let preview = home.session(principal(&home, "reviewer", VIEWER)).unwrap();
     let gesture = author.begin_gesture().unwrap();
-    let branch = gesture.branch();
+    let branch = gesture.current_branch().unwrap();
     let (bolt, _) = gesture
         .act(Run::fresh(crate::suite::fixture::InsertPart {
             scope: None,
@@ -148,7 +148,7 @@ fn a_switch_during_acquisition_cannot_redirect_the_token_or_the_pin() {
     let home = open_on(RamMedia::new(&RamDisk::new()), config_at(clock.clone()));
     let editor = Arc::new(home.session(principal(&home, "editor", EDITOR)).unwrap());
     let gesture = editor.begin_gesture().unwrap();
-    let branch = gesture.branch();
+    let branch = gesture.current_branch().unwrap();
     let reviewed = editor.branch_head().unwrap();
     let switching = editor.clone();
     // Switch after the session selects MAIN but before the read opens.
@@ -156,7 +156,7 @@ fn a_switch_during_acquisition_cannot_redirect_the_token_or_the_pin() {
     let shown = editor.durable_shown().unwrap();
     let (token, pin) = (*shown.head().position(), shown.pin());
     assert!(clock.ran());
-    assert_eq!(editor.branch().unwrap(), branch);
+    assert_eq!(editor.current_branch().unwrap(), branch);
     assert_eq!(token, reviewed);
     assert_eq!((pin.branch(), pin.commit()), (MAIN, reviewed.head()));
     speculative(&editor, branch);
@@ -178,7 +178,7 @@ fn leaving_a_cancelled_gesture_during_acquisition_never_reads_as_a_lost_right() 
     };
     for _ in 0..ROUNDS {
         let gesture = author.begin_gesture().unwrap();
-        let branch = gesture.branch();
+        let branch = gesture.current_branch().unwrap();
         preview.branches().switch(branch).unwrap();
         gesture.cancel().unwrap();
         let start = Barrier::new(READERS + 1);
@@ -186,7 +186,7 @@ fn leaving_a_cancelled_gesture_during_acquisition_never_reads_as_a_lost_right() 
             for _ in 0..READERS {
                 scope.spawn(|| {
                     start.wait();
-                    while preview.branch().unwrap() == branch {
+                    while preview.current_branch().unwrap() == branch {
                         preview.is_speculative().unwrap();
                         selected(preview.durable_branch_head().map(|_| MAIN), branch);
                         selected(preview.durable_shown().map(|s| s.pin().branch()), branch);
@@ -204,7 +204,10 @@ fn switching_to_a_gesture_at_the_reviewed_commit_refuses_before_the_write() {
     let (_home, editor) = editor_home();
     let basis = *editor.durable_shown().unwrap().head();
     let gesture = editor.begin_gesture().unwrap();
-    editor.branches().switch(gesture.branch()).unwrap();
+    editor
+        .branches()
+        .switch(gesture.current_branch().unwrap())
+        .unwrap();
     assert_eq!(editor.pin().unwrap().commit(), basis.position().head());
     let refused = editor.act(worth_query_host::Run::reviewed(
         &basis,
@@ -226,7 +229,7 @@ fn a_matching_branch_number_in_a_speculative_copy_cannot_consume_a_durable_revie
     reviewer.branches().switch(fork).unwrap();
     let basis = *reviewer.durable_shown().unwrap().head();
     let gesture = editor.begin_gesture().unwrap();
-    assert_eq!(fork, gesture.branch());
+    assert_eq!(fork, gesture.current_branch().unwrap());
     editor.branches().switch(fork).unwrap();
     let preview = editor.branch_head().unwrap();
     assert_eq!(basis.position().head(), preview.head());
@@ -266,7 +269,7 @@ fn losing_entry_hides_the_class_of_a_branch_but_never_tells_a_cancellation() {
             if principal == who && target == GrantTarget::Branch(branch)))
         );
     };
-    let branch = gesture.branch();
+    let branch = gesture.current_branch().unwrap();
     reader.branches().switch(branch).unwrap();
     shut_out(branch);
     assert!(reader.pin().is_err());
@@ -358,7 +361,7 @@ fn adopted_birth(activity: impl FnOnce(&Session<Cad>)) -> (BranchId, [u8; 16]) {
     let reader = home.session(principal(&home, "external", VIEWER)).unwrap();
     activity(&other);
     let gesture = writer.begin_gesture().unwrap();
-    let branch = gesture.branch();
+    let branch = gesture.current_branch().unwrap();
     let (bolt, _) = gesture
         .act(Run::fresh(crate::suite::fixture::InsertPart {
             scope: None,
@@ -525,7 +528,7 @@ fn contending_gesture_writers_keep_distinct_adopted_rows_after_a_crash() {
             }
             _ => panic!("exactly one writer must acquire the parent"),
         };
-        let adopt = |gesture: worth_query_host::WorkspaceGesture<Cad>, name, x| {
+        let adopt = |gesture: worth_query_host::Session<Cad>, name, x| {
             let (row, _) = gesture
                 .act(Run::fresh(crate::suite::fixture::InsertPart {
                     scope: None,

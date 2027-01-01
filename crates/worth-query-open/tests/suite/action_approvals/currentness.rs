@@ -25,7 +25,7 @@ fn only_durable_branches_can_spend_a_dual_approved_plan() {
             .is_none()
             .then(|| r.author.begin_gesture().unwrap());
         let branch = match &gesture {
-            Some(open) => open.branch(),
+            Some(open) => open.current_branch().unwrap(),
             None => branches
                 .fork(
                     "release",
@@ -38,7 +38,7 @@ fn only_durable_branches_can_spend_a_dual_approved_plan() {
         for reviewer in &r.qa {
             reviewer.branches().switch(branch).unwrap();
         }
-        r.plan = r.author.plan_action(input_for(r.eco)).unwrap();
+        r.plan = r.author.review_action(input_for(r.eco)).unwrap();
         r.approve_pair();
         assert_eq!(r.readiness().verdict, GateReadiness::Pass);
         if durability != Some(PowerLossDurable) {
@@ -136,7 +136,7 @@ fn withheld_and_absent_subjects() -> (Review, [ActionPlan<ReleaseRestricted>; 2]
     let rows = [out.restricted[0], out.restricted[1]];
     let plans = rows.map(|row| {
         r.author
-            .plan_action(ReleaseRestricted {
+            .review_action(ReleaseRestricted {
                 target: row,
                 revision: 7,
             })
@@ -160,7 +160,7 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
     for plan in &plans {
         let id = plan.subject();
         assert!(
-            matches!(reader.plan_action(ReleaseRestricted { target: id, revision: 7 }), Err(ref __e) if __e.not_found() == Some(id.id()))
+            matches!(reader.review_action(ReleaseRestricted { target: id, revision: 7 }), Err(ref __e) if __e.not_found() == Some(id.id()))
         );
         let result = reader
             .branches()
@@ -280,7 +280,7 @@ fn disclosure_expiring_before_commit_preserves_the_approved_plan() {
     let id = subject.id();
     let plan = r
         .author
-        .plan_action(ReleaseRestricted {
+        .review_action(ReleaseRestricted {
             target: subject,
             revision: 7,
         })

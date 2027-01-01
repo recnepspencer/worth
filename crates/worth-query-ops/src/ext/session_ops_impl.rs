@@ -1,30 +1,24 @@
 //! Implementation of [`OpsSessionExt`] for [`Session`].
 
-use worth_authz::{DisclosedOptional, FreshAuthProof, Grant, GrantTarget};
-use worth_home::{BranchIntent, ReleaseFence};
+use worth_authz::{DisclosedOptional, Grant, GrantTarget};
+use worth_home::ReleaseFence;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::lowering::{
-    Action, Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, Latest, Observed,
-    ObservedChannelDecl, ProgramScope, ReaderFold, Record, Reduced, ReleasedFold, WorthAction,
-    WorthEntity, WorthFold, WorthIndex, WorthObservedChannel, WorthRecord, WorthRow,
-    WorthSettledRow,
+    Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, Observed, ObservedChannelDecl,
+    ProgramScope, ReaderFold, Record, Reduced, ReleasedFold, WorthEntity, WorthFold, WorthIndex,
+    WorthObservedChannel, WorthRecord, WorthSettledRow,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
-use worth_query_host::{
-    Acted, ActionPlan, ApprovalDigest, ApprovalReadiness, DisclosedEntity, Error, Pace,
-    PreviewSnapshot, ReviewedHead, Session, Shown,
-};
+use worth_query_host::{Acted, DisclosedEntity, Error, Pace, ReviewedHead, Session, Shown};
 use worth_query_runtime::{
     session_history_page, CommitLogPage, CommitRecord, LiveId, PlatformRecordGrant, ReplicaRow,
-    RuntimeSession, RuntimeSessionOps, RuntimeSessionSupply, SignedMergeStatus,
+    RuntimeSession, RuntimeSessionOps, RuntimeSessionSupply,
 };
 use worth_relational::{BranchHead, ExpectedSharingToken};
 use worth_value::{Timestamp, Value};
 
 use super::OpsSessionExt;
-use crate::{
-    Changes, LiveFold, LiveSettled, SignedMergePlan, SignedMergePreparation, StagedSignedMerge,
-};
+use crate::{Changes, LiveFold, LiveSettled};
 
 fn decode_replica_row(
     row: ReplicaRow,
@@ -248,18 +242,6 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
         self.runtime_has_unrestricted_read_disclosure()
     }
 
-    fn plan_branch_action<A: WorthAction<Basis = Latest> + WorthRow>(
-        &self,
-        source: BranchId,
-        input: A,
-        intent: &BranchIntent,
-    ) -> Result<ActionPlan<A>, Error>
-    where
-        P: WorthProgram + Declares<Action, A>,
-    {
-        self.runtime_plan_branch_action(source, input, intent)
-    }
-
     fn changes(&self) -> Result<Changes, Error> {
         Ok(Changes::from_driver(self.runtime_changes()?))
     }
@@ -298,53 +280,6 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
         Ok(LiveSettled::from_driver(
             self.runtime_live_settled::<I>(raw, pace)?,
         ))
-    }
-
-    fn inspect_signed_merge<A: WorthAction<Basis = Latest> + WorthRow, R>(
-        &self,
-        plan: &SignedMergePlan<P, A>,
-        inspect: impl FnOnce(&A, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
-    ) -> Result<(ApprovalReadiness, R), Error>
-    where
-        P: WorthProgram + Declares<Action, A>,
-    {
-        self.runtime_inspect_signed_merge(&plan.state, inspect)
-    }
-
-    fn prepare_signed_merge<A: WorthAction<Basis = Latest> + WorthRow, R>(
-        &self,
-        plan: &SignedMergePlan<P, A>,
-        proof: Option<&FreshAuthProof>,
-        inspect: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
-    ) -> Result<SignedMergePreparation<P, R>, Error>
-    where
-        P: WorthProgram + Declares<Action, A>,
-    {
-        match self.runtime_prepare_signed_merge::<A, R>(&plan.state, proof, inspect)? {
-            Ok((staged, value)) => Ok(SignedMergePreparation::Staged(
-                StagedSignedMerge::from_state(staged),
-                value,
-            )),
-            Err(status) => Ok(SignedMergePreparation::Answered(status)),
-        }
-    }
-
-    fn publish_signed_merge(&self, staged: StagedSignedMerge<P>) -> Result<SignedMergeStatus, Error>
-    where
-        P: WorthProgram,
-    {
-        self.runtime_publish_signed_merge(staged.state)
-    }
-
-    fn signed_merge_status(
-        &self,
-        ticket: [u8; 32],
-        expected: ApprovalDigest,
-    ) -> Result<SignedMergeStatus, Error>
-    where
-        P: WorthProgram,
-    {
-        self.runtime_signed_merge_status(ticket, expected)
     }
 
     fn branch_moves(&self) -> worth_signal::DeliveryCursor<BranchId> {

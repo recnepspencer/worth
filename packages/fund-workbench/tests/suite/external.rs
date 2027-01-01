@@ -354,7 +354,7 @@ fn close_signed_period(
         ))?,
         Acted::Conflict
     ));
-    let plan = s.plan_action(CloseAccountingPeriod { period, signoff })?;
+    let plan = s.review_action(CloseAccountingPeriod { period, signoff })?;
     assert_eq!(
         plan.deadline(),
         Some(Timestamp::from_unix_micros(9_000_000))

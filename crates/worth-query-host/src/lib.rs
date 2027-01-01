@@ -1,5 +1,5 @@
 //! The userland runtime front door of WORTH: [`Home`], [`Session`],
-//! [`ReadHead`], [`Draft`], [`WorkspaceGesture`], branches, merges,
+//! [`ReadHead`], [`Draft`], branches, merges,
 //! history trees, keyset-paged queries, live queries, managed compute, and
 //! the opaque 8-byte [`Error`].
 //!
@@ -44,7 +44,6 @@
 #![forbid(unsafe_code)]
 
 mod disclose;
-mod gesture;
 mod history;
 mod home;
 mod live;
@@ -55,7 +54,7 @@ mod session;
 mod write;
 
 pub use disclose::DisclosedEntity;
-pub use gesture::WorkspaceGesture;
+
 pub use history::{Bookmark, BookmarkOp, HistoryLine, HistoryStep};
 pub use home::{ApprovalProposal, ApprovalReadiness, GovernanceTx, Home, Precondition};
 pub use live::{
@@ -66,13 +65,13 @@ pub use live::{
 pub use query::{Cursor, QueryPage, Ranked};
 pub use read::{
     Answer, ChangeKind, ChildrenOf, CursorAt, CursorEntity, Disclose, DisplayQuestion, EdgeChange,
-    Explained, JobEnd, JobStanding, JobTicket, OrderedChildren, PreviewSnapshot, Read, ReadHead,
-    ReadSource, ReadStop, Reads, Refused, ReviewedHead, RowChange, Shown, Standing, Walk,
+    Explained, JobEnd, JobStanding, JobTicket, OrderedChildren, Read, ReadHead, ReadSource,
+    ReadStop, Reads, Refused, ReviewedHead, RowChange, Shown, Standing, Walk, WorldRead,
 };
 pub use session::{
     reveal_intent, Approval, BlobUpload, Conflict, ConflictReview, ConflictSeal, HistoryOperation,
     LandingOutcome, PinTarget, RefTransaction, Resolution, ReviewTarget, Session, SessionBranches,
-    SessionHistory,
+    SessionHistory, SignedMergePlan, SignedMergePreparation, StagedSignedMerge,
 };
 pub use worth_query_decl::__macro::{
     host_action as action, host_admit as admit, host_approval_case as approval_case,
@@ -81,8 +80,8 @@ pub use worth_query_decl::__macro::{
 pub use worth_query_decl::read;
 pub use write::{
     action_intent, Acted, ActionPlan, Asked, Committed, Draft, EditStage, EditView,
-    InstalledAction, InstalledTransition, PreparedPreview, Run, RunKey, ScheduledAction,
-    StagedPreview,
+    InstalledAction, InstalledTransition, Proposal, ProposedWorld, Run, RunKey, ScheduledAction,
+    World,
 };
 
 // Curated opaque error & runtime vocabulary (ZERO raw internal engine errors,
@@ -105,6 +104,7 @@ pub use worth_query_runtime::{
     CaseOutput, CursorRefusal, Demanded, Error, ErrorKind, FormulaFault, GateRefusal, Interruption,
     Violation,
 };
+pub use worth_query_runtime::{SignedMergeReceipt, SignedMergeStatus};
 pub use worth_relational::{
     grant_named, ApprovalOutcome, BranchHead, ClassOwner, DerivedChoice, DerivedReport,
     DurabilityPolicy, EdgeChangeKind, EffectRecord, EntityName, FieldSelection, ForkGrantCeiling,

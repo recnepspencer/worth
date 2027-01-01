@@ -35,19 +35,19 @@ fn publishing_a_preview_keeps_the_departing_image_and_runs_nothing() {
     let w = start_with(counted(&RamDisk::new(), calls.clone()), 1);
     let root = current(&w.s)[0].name;
     let (shown, prepared) =
-        w.s.prepare_preview(
+        w.s.with_run(
             Run::fresh(Ship::one(ShipOp::SetOrderMode {
                 order: w.order,
                 mode: 2,
             })),
             |_, head| histories(head),
         )
-        .and_then(worth_query_host::PreparedPreview::settled)
+        .and_then(worth_query_host::Proposal::settled)
         .unwrap();
     assert_eq!(shown.len(), 2);
     assert!(shown.iter().all(|p| p.parents == [root]));
     let before = calls.load(Ordering::Relaxed);
-    w.s.publish_preview(prepared).unwrap();
+    prepared.publish().unwrap();
     assert_eq!(current(&w.s), shown);
     assert_eq!(calls.load(Ordering::Relaxed), before);
 }

@@ -223,7 +223,6 @@ edges and the banned tokens on every PR.
 | | `worth-devtools` | Governed inspector dock, transaction tap, effect provider checks, offline store inspection CLI | 5.3k |
 | | `worth-sso` | Access tokens signed by ML-DSA-65 and Ed25519 together, the signing key ring and HTTP admission | 10.2k |
 | | `worth-jobs` | External job leases and admission of signed results | 8.8k |
-| `packages/` | `worth-review-pkg` | Userland change review built on `worth-query-decl` and `worth-query-host` alone (the firewall proof) | — |
 | `courts/` | `dst-court`, `store-perf-court`, `signal-perf-court`, `cad-graph-court` | Deterministic simulation and allocation/perf gates, outside the core | — |
 | `proofs/` | — | Lean 4 projects and Quint models with recorded ITF traces | — |
 | `tools/` | — | `v2_guard*.py`, `query_host_surface.py`, `proof_scope.py`, Verus/Lean/Quint runners | — |

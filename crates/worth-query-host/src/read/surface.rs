@@ -1,4 +1,4 @@
-//! The common disclosed reads shared by `ReadHead`, `PreviewSnapshot`,
+//! The common disclosed reads shared by `ReadHead`, `WorldRead`,
 //! and `Reads`. A sealed borrow prevents a generic reader from extracting
 //! a cloneable pin out of a borrowed preview or confined recipe.
 use std::num::NonZeroUsize;
@@ -21,7 +21,7 @@ use crate::Error;
 
 mod neighborhood;
 use super::answers::Recording;
-use super::{PinnedCore, PreviewSnapshot, ReadHead, Reads};
+use super::{PinnedCore, ReadHead, Reads, WorldRead};
 
 enum Door<'a> {
     Pin(&'a PinnedCore),
@@ -33,7 +33,7 @@ impl<P> ReadHead<P> {
         Door::Pin(&self.inner)
     }
 }
-impl<P> PreviewSnapshot<'_, P> {
+impl<P> WorldRead<'_, P> {
     fn door(&self) -> Door<'_> {
         Door::Pin(self.settled)
     }
@@ -329,7 +329,7 @@ macro_rules! disclosed_reads {
 impl<P> ReadHead<P> {
     disclosed_reads!(P);
 }
-impl<P> PreviewSnapshot<'_, P> {
+impl<P> WorldRead<'_, P> {
     disclosed_reads!(P);
 }
 impl<P, Qn> Reads<'_, P, Qn> {

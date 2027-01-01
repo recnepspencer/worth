@@ -68,7 +68,7 @@ fn reverted(w: &World) -> (i64, Vec<usize>) {
 fn published(w: &World) -> (i64, Vec<usize>) {
     let (total, staged) = w
         .maker
-        .prepare_preview(
+        .with_run(
             Run::fresh(Cut {
                 ops: worth_query_decl::BoundedVec::new(vec![
                     CutOp::SetBlankSide {
@@ -84,10 +84,10 @@ fn published(w: &World) -> (i64, Vec<usize>) {
             }),
             |_, head| previewed(head, &w.ids),
         )
-        .and_then(PreparedPreview::settled)
+        .and_then(Proposal::settled)
         .unwrap();
     let ran = w.ran.take();
-    w.maker.publish_preview(staged).unwrap();
+    staged.publish().unwrap();
     (total, ran)
 }
 

@@ -12,7 +12,7 @@ use super::super::conflict::{ConflictKey, Disputes, Entry};
 use super::super::{Conflict, LandingOutcome, Resolution};
 use super::{ConflictReview, ReviewKind};
 use crate::home::{Core, Fenced, Standing};
-use crate::read::{PreviewSnapshot, ReadHead};
+use crate::read::{ReadHead, WorldRead};
 use crate::Error;
 
 pub(in crate::session) struct RevertState<P: WorthProgram> {
@@ -97,7 +97,7 @@ impl<P: WorthProgram> RevertState<P> {
 
     pub(super) fn with_candidate<R>(
         &self,
-        f: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
+        f: impl FnOnce(&WorldRead<'_, P>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let core = self.core()?;
         let actor = self.reader.principal();
@@ -112,11 +112,7 @@ impl<P: WorthProgram> RevertState<P> {
 
     pub(super) fn inspect_sides<R>(
         &self,
-        read: impl FnOnce(
-            &PreviewSnapshot<'_, P>,
-            &PreviewSnapshot<'_, P>,
-            &PreviewSnapshot<'_, P>,
-        ) -> Result<R, Error>,
+        read: impl FnOnce(&WorldRead<'_, P>, &WorldRead<'_, P>, &WorldRead<'_, P>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let core = self.core()?;
         self.plan.with_sides(&core.rel, |views| {
@@ -126,7 +122,7 @@ impl<P: WorthProgram> RevertState<P> {
                 Ok::<_, Error>(ReadHead::side(&core, side, self.reader))
             });
             let snapshots = [current?, selected?, before?];
-            let [a, b, c] = snapshots.each_ref().map(PreviewSnapshot::lend);
+            let [a, b, c] = snapshots.each_ref().map(WorldRead::lend);
             let answer = read(&a, &b, &c);
             let mut views = Vec::new();
             for snap in &snapshots {
@@ -162,7 +158,7 @@ impl<P: WorthProgram> RevertState<P> {
 impl<P: WorthProgram> CherryPickState<P> {
     pub(super) fn with_candidate<R>(
         &self,
-        f: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
+        f: impl FnOnce(&WorldRead<'_, P>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let core = self.core.upgrade().ok_or(MergePlanChanged)?;
         core.require_open()?;

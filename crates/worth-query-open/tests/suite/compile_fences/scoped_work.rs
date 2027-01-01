@@ -2,7 +2,7 @@
 use super::declared::*;
 use worth_query_decl::lowering::NoRefusal;
 use worth_query_decl::{Answer, EntityRef};
-use worth_query_host::{ChargedBytes, Demanded, Error, Home, PreviewSnapshot, ReadHead, Reads};
+use worth_query_host::{ChargedBytes, Demanded, Error, Home, ReadHead, Reads, WorldRead};
 use worth_query_open::{ProducerReads, ProducerStop};
 use worth_query_ops::JobContext;
 use worth_query_ops::ReadHeadOpsExt;
@@ -30,7 +30,7 @@ fn a_job_asks_a_declared_recipe_and_the_writer_saves_its_answer() {
         home: &Home<Jobs>,
         pin: &ReadHead<Jobs>,
         job: &JobContext<'_, Jobs, ReadHead<Jobs>>,
-        shown: &JobContext<'_, Jobs, PreviewSnapshot<'_, Jobs>>,
+        shown: &JobContext<'_, Jobs, WorldRead<'_, Jobs>>,
         task: EntityRef<Task>,
     ) -> Result<[Price64; 4], Error> {
         Ok([

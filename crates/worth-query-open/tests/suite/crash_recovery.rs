@@ -82,7 +82,7 @@ fn crash_during_gesture(flush: Flush) {
                 .workspace_gestures,
             1
         );
-        let abandoned = gesture.branch();
+        let abandoned = gesture.current_branch().unwrap();
         std::mem::forget(gesture);
         (bolt, editor, parent, abandoned)
     };

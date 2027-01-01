@@ -45,7 +45,7 @@ fn forks(session: &Session<Cad>, name: &str) -> bool {
 /// A branch forked from `session`'s as `name` holding one commit of its
 /// own, the session left where it stood.
 fn feature(session: &Session<Cad>, name: &str) -> BranchId {
-    let base = session.branch().unwrap();
+    let base = session.current_branch().unwrap();
     let branch = session.branches().create(name).unwrap();
     session.branches().switch(branch).unwrap();
     assert!(commits(session));

@@ -1,6 +1,6 @@
 //! A deterministic schedule. Check the observable prefix after each transition.
 use super::*;
-use worth_query_ops::{OpsSessionBranchesExt, OpsSessionExt};
+use worth_query_ops::OpsSessionBranchesExt;
 
 #[test]
 fn seed_909_interleaves_votes_cancellation_contention_and_restart() {

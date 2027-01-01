@@ -9,7 +9,7 @@ use worth_query_decl::*;
 use worth_query_host::Demanded::{self, Refused};
 use worth_query_host::{
     Accepted, ComponentRef, DisplayFrame, DisplayQuestion, Draft, Error, JobEnd, JobStanding,
-    LiveDisplay, Reads, Reduced, Run, Session, WorkspaceGesture,
+    LiveDisplay, Reads, Reduced, Run, Session,
 };
 use worth_query_open::{ProducerReads, RowSet, Unproduced};
 use worth_query_ops::OpsPreviewExt;

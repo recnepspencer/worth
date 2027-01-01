@@ -47,7 +47,7 @@ is never cloned out of it:
 
 ```compile_fail,E0599
 # use worth_query_decl::*;
-# use worth_query_host::{Draft, Error, PreviewSnapshot, Run, Session};
+# use worth_query_host::{Draft, Error, WorldRead, Run, Session};
 # #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
 # #[worth_query_host::action(name = "tag.mark", subject = tag, writes(Tag))]
 # pub fn mark(_d: &mut Draft<'_, Tags, Mark>, tag: EntityRef<Tag>) -> Result<(), Error> { Ok(()) }
@@ -57,7 +57,7 @@ is never cloned out of it:
 # }
 fn cloned(session: &Session<Tags>, tag: EntityRef<Tag>) {
     let _ = session.preview(Run::fresh(Mark { tag }), |(), seen| {
-        Ok(PreviewSnapshot::clone(seen))
+        Ok(WorldRead::clone(seen))
     });
 }
 ```

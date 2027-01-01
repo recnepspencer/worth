@@ -4,24 +4,24 @@
 use worth_query_decl::lowering::{Action, Declares, Latest, ProgramScope, WorthAction};
 
 use super::Session;
-use crate::read::PreviewSnapshot;
-use crate::write::{Acted, InstalledAction, PreparedPreview, Run, StagedPreview};
+use crate::read::WorldRead;
+use crate::write::{InstalledAction, Proposal, ProposedWorld, Run, World};
 use crate::Error;
 
 impl<P: ProgramScope> Session<P> {
     /// Runs installed declared action `A` on the session's branch without
     /// committing: drafts, settles every derived output and law, lends
-    /// `inspect` a read-only [`PreviewSnapshot`], and drops the candidate.
+    /// `inspect` a read-only [`WorldRead`], and drops the candidate.
     #[inline]
     pub fn preview<A: InstalledAction<P> + WorthAction<Basis = Latest>, R>(
         &self,
         run: Run<'_, A>,
-        inspect: impl FnOnce(A::Output, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
+        inspect: impl FnOnce(A::Output, &WorldRead<'_, P>) -> Result<R, Error>,
     ) -> Result<R, A::Refusal>
     where
         P: Declares<Action, A>,
     {
-        let branch = self.branch()?;
+        let branch = self.current_branch()?;
         let resources = self.resources_ref()?;
         let request = run.resolve(branch, self.principal())?;
         let target = (branch, self.inner.actor);
@@ -29,22 +29,22 @@ impl<P: ProgramScope> Session<P> {
     }
 
     /// Stages `run` for read-only inspection before publication. Consume the
-    /// returned [`StagedPreview`] with [`Self::publish_preview`] to publish
+    /// returned [`ProposedWorld`] with [`ProposedWorld::publish`] to publish
     /// without re-running settlement if neither head, authority, nor policy
     /// has moved.
     #[inline]
-    pub fn prepare_preview<A: InstalledAction<P> + WorthAction<Basis = Latest>, R>(
+    pub fn with_run<A: InstalledAction<P> + WorthAction<Basis = Latest>, R>(
         &self,
         run: Run<'_, A>,
-        inspect: impl FnOnce(&A::Output, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
-    ) -> Result<PreparedPreview<P, A::Output, R>, A::Refusal>
+        inspect: impl FnOnce(&A::Output, &WorldRead<'_, P>) -> Result<R, Error>,
+    ) -> Result<Proposal<P, A::Output, R>, A::Refusal>
     where
         P: Declares<Action, A>,
     {
-        let branch = self.branch()?;
+        let branch = self.current_branch()?;
         let resources = self.resources_ref()?;
         let target = (branch, self.inner.actor);
-        crate::write::prepare_preview(
+        crate::write::with_run(
             &self.inner.core,
             resources,
             target,
@@ -53,9 +53,31 @@ impl<P: ProgramScope> Session<P> {
         )
     }
 
-    /// Publishes an inspected [`StagedPreview`] without re-running settlement.
-    #[inline]
-    pub fn publish_preview<W>(&self, staged: StagedPreview<P, W>) -> Result<Acted<W>, Error> {
-        crate::write::publish_preview(&self.inner.core, self.inner.actor, staged)
+    /// Settle one installed action without publishing it. The result owns
+    /// the exact settlement it exposes to readers.
+    pub fn with<A: InstalledAction<P> + WorthAction<Basis = Latest>>(
+        &self,
+        action: A,
+    ) -> Result<ProposedWorld<P, A::Output>, A::Refusal>
+    where
+        P: Declares<Action, A>,
+    {
+        let (_, proposed) = self
+            .with_run(Run::fresh(action), |_, _| Ok(()))?
+            .settled()?;
+        Ok(proposed)
+    }
+
+    /// Read a commit in the current branch's history.
+    pub fn at(&self, commit: worth_id::CommitId) -> Result<World<P>, Error> {
+        self.pin_at(super::PinTarget::Commit(commit))
+            .map(World::published)
+    }
+
+    /// Read a named branch's head without changing this session's branch.
+    pub fn branch(&self, name: &str) -> Result<World<P>, Error> {
+        let branch = self.branches().lookup(name)?;
+        self.pin_at(super::PinTarget::Branch(branch))
+            .map(World::published)
     }
 }

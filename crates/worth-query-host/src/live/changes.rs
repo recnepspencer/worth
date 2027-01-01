@@ -30,7 +30,7 @@ impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
 
 impl crate::session::SessionCore {
     pub(crate) fn changes(&self) -> Result<Changes, Error> {
-        let (branch, reader) = (self.branch()?, self.reader());
+        let (branch, reader) = (self.current_branch()?, self.reader());
         self.core.require_open()?;
         let cursor = LiveCursor::open(&self.core, (branch, reader), self.standing())?;
         let seen = self.core.open_view(branch, reader, None)?.mark();

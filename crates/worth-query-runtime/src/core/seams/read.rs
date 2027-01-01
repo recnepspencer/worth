@@ -1,5 +1,5 @@
 //! Operator read, compute, and memo-persistence internal seams implemented by
-//! `ReadHead`, `PreviewSnapshot`, and `Reads`.
+//! `ReadHead`, `WorldRead`, and `Reads`.
 
 use std::sync::Arc;
 
@@ -22,7 +22,7 @@ use crate::{
     BrokenPick, Core, DisclosureFingerprint, Error, NeighborBatch, PairQuery, Picked, WalkRelation,
 };
 
-/// Operator and advanced read seam implemented by `ReadHead`, `PreviewSnapshot`,
+/// Operator and advanced read seam implemented by `ReadHead`, `WorldRead`,
 /// and `Reads`.
 // v2-guard: law-trait
 pub trait RuntimeReadOps<P> {
@@ -168,7 +168,7 @@ pub trait RuntimeReadOps<P> {
 }
 
 /// Internal compute, fold, memo-persistence, and pin inspection seam implemented
-/// by `ReadHead` (and `PreviewSnapshot` for compute jobs).
+/// by `ReadHead` (and `WorldRead` for compute jobs).
 // v2-guard: law-trait
 pub trait RuntimeComputeOps<P> {
     type Walk<E>;

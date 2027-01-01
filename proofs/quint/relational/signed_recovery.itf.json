@@ -1,0 +1,10 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "start", "landed": { "#bigint": "0" }, "receipt": { "#bigint": "0" }, "sibling": { "#bigint": "2" }, "signed": { "#bigint": "0" } },
+    { "#meta": { "index": 1 }, "op": "moved", "landed": { "#bigint": "0" }, "receipt": { "#bigint": "0" }, "sibling": { "#bigint": "2" }, "signed": { "#bigint": "0" } },
+    { "#meta": { "index": 2 }, "op": "before", "landed": { "#bigint": "0" }, "receipt": { "#bigint": "0" }, "sibling": { "#bigint": "2" }, "signed": { "#bigint": "0" } },
+    { "#meta": { "index": 3 }, "op": "after", "landed": { "#bigint": "1" }, "receipt": { "#bigint": "1" }, "sibling": { "#bigint": "4" }, "signed": { "#bigint": "7" } }
+  ]
+}

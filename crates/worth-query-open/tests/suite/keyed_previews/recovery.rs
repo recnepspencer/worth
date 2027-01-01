@@ -1,7 +1,7 @@
 //! A publication interrupted anywhere recovers with its commit and its
 //! receipt together, or with neither.
 
-use worth_query_host::{Acted, PreparedPreview};
+use worth_query_host::{Acted, Proposal};
 use worth_query_open::RamMedia;
 use worth_store::{FaultEffect, FaultPlan};
 
@@ -37,12 +37,12 @@ fn a_crash_at_any_media_step_keeps_the_commit_and_its_receipt_together() {
             };
             let session = home.session(who).unwrap();
             // A cold home reads its pages as the draft settles.
-            let Ok(PreparedPreview::Settled((), staged)) = prepare(&session, keyed(1), 17) else {
+            let Ok(Proposal::Settled((), staged)) = prepare(&session, keyed(1), 17) else {
                 assert!(disk.crashes() > 0, "step {step} {effect:?} never staged");
                 continue;
             };
             let part = *staged.written();
-            let told = session.publish_preview(staged);
+            let told = staged.publish();
             let finished = disk.crashes() == 0;
             drop((session, home));
             disk.crash();
@@ -64,7 +64,7 @@ fn a_crash_at_any_media_step_keeps_the_commit_and_its_receipt_together() {
                 }
             } else {
                 lost += 1;
-                let retry = session.publish_preview(stage(&session, keyed(1), 17));
+                let retry = stage(&session, keyed(1), 17).publish();
                 let (_, committed) = retry.and_then(Acted::executed).unwrap();
                 assert_eq!(replayed(&session, keyed(1), 17), committed.stamp());
             }

@@ -1,7 +1,7 @@
 //! Operator facade for an open [`Home`](worth_query_host::Home): backups,
 //! archives, storage maintenance, effect dispatch, schedule ticking, home
 //! workers, branch reconciliation, diagnostics, break-glass governance,
-//! standing bindings, signed merges, live feeds, compute jobs, and read-replica
+//! standing bindings, live feeds, compute jobs, and read-replica
 //! wire handles.
 //!
 //! ```
@@ -23,7 +23,7 @@ mod governance;
 mod live;
 mod ops_home;
 mod routes;
-mod signed;
+
 mod work;
 mod worker;
 
@@ -41,7 +41,7 @@ pub use live::{
 };
 pub use ops_home::{ExpiredRecordRetirement, MemoRetirement, OpsHome, RecordWatch, Transition};
 pub use routes::HomeWorkerBuilder;
-pub use signed::{SignedMergePlan, SignedMergePreparation, StagedSignedMerge};
+
 pub use work::{HomeTask, HomeTurn, HomeWork, IssuedWork};
 pub use worker::{HomeWorker, RunningHomeWorker};
 pub use worth_authz::{
@@ -70,9 +70,9 @@ pub use worth_query_runtime::{
     InspectionRevision, InstalledRelease, LiveId, LiveStats, MemoStats, NeighborBatch,
     ObservedValue, OpenErrorExt, PairQuery, Picked, PlatformRecordGrant, ProducerStats,
     ProtectedBranch, QueryPlan, ReadReplica, ReadingStats, ReplicaConnection, ReplicaSite,
-    ReplicaSource, ReportConnection, ReportStatus, SampleOrigin, ScheduleRegistration,
-    SignedMergeReceipt, SignedMergeStatus, SignedTotal, StandingBinding, StandingBindings,
-    Supplying, TagChange, TimeSelection, VerifiedBase, VerifiedPrefix, WalkRelation,
+    ReplicaSource, ReportConnection, ReportStatus, SampleOrigin, ScheduleRegistration, SignedTotal,
+    StandingBinding, StandingBindings, Supplying, TagChange, TimeSelection, VerifiedBase,
+    VerifiedPrefix, WalkRelation,
 };
 pub use worth_query_settle::{SettledWork, UndecidedReason};
 pub use worth_relational::{

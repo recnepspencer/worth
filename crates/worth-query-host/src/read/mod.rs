@@ -46,8 +46,8 @@ pub use answers::{
 pub(crate) use graph::NeighborBatch;
 pub use graph::Walk;
 pub(crate) use job::JobContext;
-pub use preview::PreviewSnapshot;
 pub use preview::ReadSource;
+pub use preview::WorldRead;
 
 use worth_authz::PurposeId;
 use worth_home::{CommitPreview, ReleaseFence};
@@ -151,7 +151,7 @@ impl<P> ReadHead<P> {
         core: &Arc<Core>,
         preview: &CommitPreview,
         reader: Reader,
-        inspect: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
+        inspect: impl FnOnce(&WorldRead<'_, P>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let view = core.preview_view(preview, reader)?;
         let snapshot = Self::previewed(
@@ -160,7 +160,7 @@ impl<P> ReadHead<P> {
             reader,
             worth_relational::AttemptScope::MergePreview,
         );
-        let answer = inspect(&PreviewSnapshot::lend(&snapshot));
+        let answer = inspect(&WorldRead::lend(&snapshot));
         snapshot.release_preview(preview, None, answer)
     }
 

@@ -1,4 +1,4 @@
-//! Extended operator read operations over [`ReadHead`], [`PreviewSnapshot`],
+//! Extended operator read operations over [`ReadHead`], [`WorldRead`],
 //! and [`Reads`].
 
 use worth_id::{EntityId, ScopeKey};
@@ -10,7 +10,7 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    DisclosedEntity, EdgeChange, Error, PreviewSnapshot, ReadHead, Reads, RowChange, Walk,
+    DisclosedEntity, EdgeChange, Error, ReadHead, Reads, RowChange, Walk, WorldRead,
 };
 use worth_query_runtime::{BrokenPick, NeighborBatch, PairQuery, Picked, RuntimeReadOps};
 use worth_relational::{
@@ -356,6 +356,6 @@ macro_rules! impl_ops_read {
 
 impl_ops_read!(
     [P] ReadHead<P>,
-    [P] PreviewSnapshot<'_, P>,
+    [P] WorldRead<'_, P>,
     [P, C] Reads<'_, P, C>,
 );

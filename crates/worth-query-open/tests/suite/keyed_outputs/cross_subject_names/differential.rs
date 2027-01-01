@@ -275,7 +275,7 @@ impl Twins {
             2 if self.at + 1 < self.states.len() => {
                 for w in [&self.many, &self.one] {
                     // The head may also start an older, abandoned line.
-                    let line = w.s.branch().unwrap();
+                    let line = w.s.current_branch().unwrap();
                     let head = w.s.branch_head().unwrap();
                     let step = w.s.history().redo_line(&head, line);
                     assert!(

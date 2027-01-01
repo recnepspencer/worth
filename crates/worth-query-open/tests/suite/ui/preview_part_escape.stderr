@@ -4,5 +4,5 @@ error: lifetime may not live long enough
 8 |         |(), preview| Ok(preview.part::<Assembly>().part::<Model>()),
   |              -------- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ returning this value requires that `'1` must outlive `'2`
   |              |      |
-  |              |      return type of closure is Result<PreviewSnapshot<'2, Model>, worth_query_host::Error>
-  |              has type `&PreviewSnapshot<'1, App>`
+  |              |      return type of closure is Result<WorldRead<'2, Model>, worth_query_host::Error>
+  |              has type `&WorldRead<'1, App>`

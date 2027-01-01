@@ -2,7 +2,7 @@ use super::*;
 
 /// The total an unpublished head shows.
 pub(super) fn previewed<P: WorthProgram + Declares<Producer, Total>>(
-    head: &PreviewSnapshot<'_, P>,
+    head: &WorldRead<'_, P>,
     ids: &[Id],
 ) -> Result<i64, Error> {
     head.once::<Total>(Totalled::Areas(ids.to_vec()))

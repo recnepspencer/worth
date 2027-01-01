@@ -265,7 +265,7 @@ fn a_truncated_origin_leaves_the_bookmark_governed_by_its_pin() {
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let history = &editor;
-    let main = editor.branch().unwrap();
+    let main = editor.current_branch().unwrap();
     edit(&editor, 1);
     let saved = editor.pin().unwrap().commit();
     history

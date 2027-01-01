@@ -9,7 +9,7 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, Landing, RebacPolicy, RefMove, Scope,
     ScopeRows, Timestamp, Violation, WorthBranch, WorthEntity,
 };
-use worth_query_host::{Acted, Draft, Error, PreparedPreview, Run, RunKey, Session, MAIN};
+use worth_query_host::{Acted, Draft, Error, Proposal, Run, RunKey, Session, MAIN};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::GateReadiness;
 
@@ -160,7 +160,7 @@ fn a_preview_sealed_before_expiry_cannot_publish_at_the_deadline_or_consume_its_
     let waiver = insert(&session, END);
     let before = session.branch_head().unwrap();
     let ((), staged) = session
-        .prepare_preview(
+        .with_run(
             {
                 let request = Run::fresh(Edit {
                     row: waiver,
@@ -176,15 +176,11 @@ fn a_preview_sealed_before_expiry_cannot_publish_at_the_deadline_or_consume_its_
                 Ok(())
             },
         )
-        .and_then(PreparedPreview::settled)
+        .and_then(Proposal::settled)
         .unwrap();
     time.advance(Duration::from_micros(1)).unwrap();
     assert_eq!(home.clock().unwrap(), END);
-    expired(
-        session.publish_preview(staged).unwrap_err(),
-        "commit",
-        waiver,
-    );
+    expired(staged.publish().unwrap_err(), "commit", waiver);
     assert_eq!(session.branch_head().unwrap(), before);
     assert_eq!(session.pin().unwrap().view(waiver).unwrap().revision, 0);
     expired(
@@ -298,17 +294,17 @@ fn an_expired_sensitive_deadline_cannot_identify_its_waiver_to_a_writer() {
     let writer = home.session(who).unwrap();
     let before = writer.branch_head().unwrap();
     let ((), staged) = writer
-        .prepare_preview(
+        .with_run(
             Run::fresh(Edit {
                 row: waiver,
                 revision: 1,
             }),
             |(), _| Ok(()),
         )
-        .and_then(PreparedPreview::settled)
+        .and_then(Proposal::settled)
         .unwrap();
     time.advance(Duration::from_micros(1)).unwrap();
-    let hidden = writer.publish_preview(staged).unwrap_err();
+    let hidden = staged.publish().unwrap_err();
     assert!(
         matches!(worth_query_runtime::error_inner(&hidden), worth_query_runtime::ErrorInner::Authz(cause) if matches!(**cause,
             worth_authz::Error::RowsOutOfReach { ability: Ability::Read, unreachable: 1, .. }

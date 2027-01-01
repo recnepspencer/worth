@@ -1,5 +1,5 @@
 //! End to end: a CAD drag lands on a review branch as one gesture (sixty
-//! drag commits, no sync; one sync to adopt), concurrent edits on main
+//! drag commits, no sync; two syncs to adopt), concurrent edits on main
 //! meet it field by field — a different field of one row merges, the same
 //! field conflicts — the reviewer resolves the conflicts, seals the plan,
 //! approves it from their own session and it lands compare-and-swap.
@@ -13,8 +13,8 @@ use worth_query_decl::{
 use worth_query_host::{
     Acted, Conflict, Draft, Grant, GrantTarget, Home, HomeId, Resolution, Run, Session, Side, MAIN,
 };
+use worth_query_host::{LandingOutcome, ReviewTarget};
 use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, Media, RamDisk, RamMedia};
-use worth_review_pkg::{Error, ReviewCandidate};
 
 #[derive(WorthEntity)]
 #[worth(name = "cad.part")]
@@ -107,7 +107,7 @@ fn edit_ops(ops: Vec<PartOp>) -> Edit {
 }
 
 #[test]
-fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
+fn reviewed_gesture_lands_after_two_resolved_conflicts_and_one_approval() {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let media = RamMedia::new(&RamDisk::new());
     let counters = media.observer();
@@ -189,45 +189,61 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
     .and_then(Acted::executed)
     .unwrap();
 
-    let mut candidate = ReviewCandidate::open(&main, &drag).unwrap();
-    assert_eq!(candidate.author(), designer, "the author is the proposer");
-    let conflicts = candidate.conflicts();
-    assert_eq!(conflicts.len(), 2, "{conflicts:?}");
-    assert!(conflicts
+    let branches = main.branches();
+    let mut candidate = branches.review(ReviewTarget::Merge(review)).unwrap();
+    assert_eq!(candidate.unresolved().unwrap().len(), 2);
+    assert!(candidate.conflicts().iter().all(|c| matches!(
+        c,
+        Conflict::Field {
+            row: "cad.part",
+            ..
+        }
+    )));
+    let b_conflict = candidate
+        .conflicts()
         .iter()
-        .all(|row| matches!(row.conflict, Conflict::Field { .. }) && row.row == Some("cad.part")));
-    assert!(matches!(
-        candidate.seal(),
-        Err(Error::Unresolved { remaining: 2 })
-    ));
-    candidate.resolve(b.id(), Side::Target).unwrap();
-    candidate.save(&main).unwrap();
-    let mut candidate = ReviewCandidate::open(&main, &drag).unwrap();
-    let saved = candidate.conflicts();
+        .find(|x| x.entity() == b.id())
+        .unwrap()
+        .clone();
+    candidate.resolve(&b_conflict, Side::Target).unwrap();
+    drop(branches.save_merge_review_choices(&candidate).unwrap());
+    let mut candidate = branches.resume_merge_review(review).unwrap().unwrap();
+    let saved = candidate
+        .conflicts()
+        .iter()
+        .find(|x| x.entity() == b.id())
+        .unwrap();
     assert_eq!(
-        saved
-            .iter()
-            .find(|r| r.entity() == b.id())
-            .unwrap()
-            .resolution,
+        candidate.chosen(saved).unwrap(),
         Some(Resolution::Side(Side::Target))
     );
+    let remaining = candidate.unresolved().unwrap();
+    assert_eq!(remaining.len(), 1);
+    let last = remaining[0].clone();
+    assert_eq!(last.entity(), c.id());
+    candidate.resolve(&last, Side::Source).unwrap();
+    candidate.refresh().unwrap();
+    assert!(candidate.unresolved().unwrap().is_empty());
     assert_eq!(
-        saved
-            .iter()
-            .find(|r| r.entity() == c.id())
+        candidate
+            .clone_merge()
             .unwrap()
-            .resolution,
-        None
+            .commit(None, None)
+            .unwrap_err()
+            .code(),
+        "AUTHZ_APPROVER_REQUIRED"
     );
-    candidate.resolve(c.id(), Side::Source).unwrap();
-    candidate.save(&main).unwrap();
-    let digest = candidate.seal().unwrap();
-    assert_eq!(candidate.sealed(), Some(digest));
-    assert!(matches!(candidate.approve(&main), Err(Error::SelfApproval)));
-    assert!(matches!(candidate.merge(&main), Err(Error::NotApproved)));
-    candidate.approve(&home.session(reviewer).unwrap()).unwrap();
-    candidate.merge(&main).unwrap();
+    let approval = home
+        .session(reviewer)
+        .unwrap()
+        .branches()
+        .approve(candidate.proposal().unwrap())
+        .unwrap();
+    assert_eq!(approval.digest(), candidate.digest().unwrap());
+    assert!(matches!(
+        candidate.commit(Some(&approval), None).unwrap(),
+        LandingOutcome::Landed { .. }
+    ));
 
     let landed = |id| main.pin().unwrap().row(id).unwrap();
     assert_eq!(
@@ -273,20 +289,27 @@ fn conflicting_edits() -> (Session<Cad>, Session<Cad>, Session<Cad>, EntityRef<P
 #[test]
 fn a_saved_review_can_be_replaced_after_the_source_moves() {
     let (_, main, side, a) = conflicting_edits();
-    let mut candidate = ReviewCandidate::open(&main, &side).unwrap();
-    candidate.resolve(a.id(), Side::Source).unwrap();
-    candidate.save(&main).unwrap();
-
+    let branches = main.branches();
+    let source = side.current_branch().unwrap();
+    let mut candidate = branches.review(ReviewTarget::Merge(source)).unwrap();
+    let conflict = candidate.conflicts()[0].clone();
+    candidate.resolve(&conflict, Side::Source).unwrap();
+    drop(branches.save_merge_review_choices(&candidate).unwrap());
     side.act(Run::fresh(edit_ops(vec![PartOp::SetX { part: a, x: 3 }])))
         .and_then(Acted::executed)
         .unwrap();
-    let mut fresh = ReviewCandidate::open(&main, &side).unwrap();
-    assert_eq!(fresh.conflicts().first().unwrap().resolution, None);
-    fresh.resolve(a.id(), Side::Target).unwrap();
-    fresh.save(&main).unwrap();
-    let resumed = ReviewCandidate::open(&main, &side).unwrap();
+    assert!(
+        candidate.unresolved().is_err(),
+        "a stale choice must not count as answered"
+    );
+    assert!(branches.resume_merge_review(source).is_err());
+    let mut fresh = branches.review(ReviewTarget::Merge(source)).unwrap();
+    let question = fresh.unresolved().unwrap()[0].clone();
+    fresh.resolve(&question, Side::Target).unwrap();
+    drop(branches.save_merge_review_choices(&fresh).unwrap());
+    let resumed = branches.resume_merge_review(source).unwrap().unwrap();
     assert_eq!(
-        resumed.conflicts().first().unwrap().resolution,
+        resumed.chosen(&resumed.conflicts()[0]).unwrap(),
         Some(Resolution::Side(Side::Target))
     );
 }
@@ -294,18 +317,21 @@ fn a_saved_review_can_be_replaced_after_the_source_moves() {
 #[test]
 fn a_plan_that_moved_after_its_seal_does_not_land() {
     let (reviewer, main, side, a) = conflicting_edits();
-    let review = side.branch().unwrap();
-    let mut candidate = ReviewCandidate::open(&main, &side).unwrap();
-    assert_eq!(candidate.source(), review);
-    candidate.resolve(a.id(), Side::Source).unwrap();
-    candidate.seal().unwrap();
-    candidate.approve(&reviewer).unwrap();
+    let source = side.current_branch().unwrap();
+    let mut review = main.branches().review(ReviewTarget::Merge(source)).unwrap();
+    let conflict = review.conflicts()[0].clone();
+    review.resolve(&conflict, Side::Source).unwrap();
+    review.refresh().unwrap();
+    let vote = reviewer
+        .branches()
+        .approve(review.proposal().unwrap())
+        .unwrap();
     side.act(Run::fresh(edit_ops(vec![PartOp::SetY { part: a, y: 9 }])))
         .and_then(Acted::executed)
         .unwrap();
-    assert!(
-        matches!(candidate.merge(&main), Err(Error::Host(_))),
-        "the source moved after the seal"
-    );
+    assert!(matches!(
+        review.commit(Some(&vote), None).unwrap(),
+        LandingOutcome::NotReady { .. }
+    ));
     assert_eq!(main.pin().unwrap().row(a).unwrap().x, 2);
 }

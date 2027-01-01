@@ -1,7 +1,7 @@
 use super::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use worth_query_host::{ReadHead, WorkspaceGesture};
+use worth_query_host::ReadHead;
 use worth_query_open::ProducerStop;
 
 /// How often each shelf's parcel producer ran.
@@ -194,7 +194,7 @@ impl World {
     /// [`change`](Self::change) as one commit of `gesture`.
     pub(super) fn redraft(
         &self,
-        gesture: &WorkspaceGesture<Storage>,
+        gesture: &Session<Storage>,
         gone: &[usize],
         plans: &[(usize, &str)],
     ) -> Result<(), Error> {

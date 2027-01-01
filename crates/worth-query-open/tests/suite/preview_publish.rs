@@ -1,4 +1,4 @@
-//! End-to-end `Session::prepare_preview` + `Session::publish_preview` settles
+//! End-to-end `Session::with_run` + `ProposedWorld::publish` settles
 //! once and persists across crash/reopen, refuses stale heads and revoked
 //! authority cleanly, and `TailFence::WalDurable` commits persist and expose
 //! snapshots on demand via `Home::fence_tail`.
@@ -10,7 +10,7 @@ use std::sync::Arc;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
 };
-use worth_query_host::{Acted, Draft, Error, Home, PreparedPreview, Run};
+use worth_query_host::{Acted, Draft, Error, Home, Proposal, Run};
 use worth_query_open::{
     CursorKey, DirectoryMode, HomeConfig, ManualClock, RamDisk, RamMedia, TailFence,
 };
@@ -152,7 +152,7 @@ fn scratch_dir(name: &str) -> PathBuf {
 }
 
 #[test]
-fn session_prepare_and_publish_preview_settles_once_and_persists() {
+fn session_prepare_and_publish_settles_once_and_persists() {
     let disk = RamDisk::new();
     let calls = Arc::new(AtomicUsize::new(0));
     let home = open_ram(&disk, calls.clone());
@@ -160,7 +160,7 @@ fn session_prepare_and_publish_preview_settles_once_and_persists() {
     let session = home.session(actor).unwrap();
 
     let ((part, preview_mesh), staged) = session
-        .prepare_preview(
+        .with_run(
             Run::fresh(InsertPreviewPart {
                 scope: None,
                 tag: 17,
@@ -170,25 +170,18 @@ fn session_prepare_and_publish_preview_settles_once_and_persists() {
                 Ok((*part, mesh))
             },
         )
-        .and_then(PreparedPreview::settled)
+        .and_then(Proposal::settled)
         .unwrap();
 
     assert_eq!(preview_mesh, vec![17; 20 << 10]);
-    assert_eq!(
-        calls.load(Ordering::SeqCst),
-        1,
-        "prepare_preview settles once"
-    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "with_run settles once");
 
-    let (landed_part, _) = session
-        .publish_preview(staged)
-        .and_then(Acted::executed)
-        .unwrap();
+    let (landed_part, _) = staged.publish().and_then(Acted::executed).unwrap();
     assert_eq!(landed_part, part);
     assert_eq!(
         calls.load(Ordering::SeqCst),
         1,
-        "publish_preview must not re-run producers"
+        "publish must not re-run producers"
     );
 
     let snap = session.pin().unwrap();
@@ -210,7 +203,30 @@ fn session_prepare_and_publish_preview_settles_once_and_persists() {
 }
 
 #[test]
-fn session_publish_preview_refuses_stale_head_and_revoked_authority() {
+fn sibling_proposals_compare_private_rows_and_land_only_the_inspected_one() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let home = open_ram(&RamDisk::new(), calls.clone());
+    let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let (row, _) = s
+        .act(Run::fresh(InsertPreviewPart {
+            scope: None,
+            tag: 1,
+        }))
+        .and_then(Acted::executed)
+        .unwrap();
+    let first = s.with(SetPreviewPartTag { row, value: 2 }).unwrap();
+    let second = s.with(SetPreviewPartTag { row, value: 3 }).unwrap();
+    assert_eq!(second.diff(&first).unwrap()[0].entity, row.id());
+    let shown = second.read(|view| Ok(view.row(row)?.tag)).unwrap();
+    assert_eq!(shown, 3);
+    second.publish().unwrap().executed().unwrap();
+    assert_eq!(s.pin().unwrap().row(row).unwrap().tag, shown);
+    assert_eq!(first.publish().unwrap_err().code(), "REL_HEAD_MOVED");
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+fn session_publish_refuses_stale_head_and_revoked_authority() {
     let disk = RamDisk::new();
     let calls = Arc::new(AtomicUsize::new(0));
     let home = open_ram(&disk, calls.clone());
@@ -228,16 +244,21 @@ fn session_publish_preview_refuses_stale_head_and_revoked_authority() {
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
     // Case 1: concurrent head move refuses without re-settling.
-    let (_, staged_head) = admin_sess
-        .prepare_preview(
-            Run::fresh(SetPreviewPartTag {
-                row: seed,
-                value: 2,
-            }),
-            |_, _| Ok(()),
-        )
-        .and_then(PreparedPreview::settled)
+    let before = admin_sess.at(admin_sess.pin().unwrap().commit()).unwrap();
+    admin_sess.branches().create("comparison").unwrap();
+    let sibling = admin_sess.branch("comparison").unwrap();
+    let staged_head = admin_sess
+        .with(SetPreviewPartTag {
+            row: seed,
+            value: 2,
+        })
         .unwrap();
+    let tag =
+        |world: &worth_query_host::World<PreviewCad>| world.read(|v| Ok(v.row(seed)?.tag)).unwrap();
+    assert_eq!([tag(&before), tag(&sibling), tag(&staged_head)], [1, 1, 2]);
+    assert!(before.diff(&sibling).unwrap().is_empty());
+    assert_eq!(staged_head.diff(&before).unwrap()[0].entity, seed.id());
+    assert_eq!(before.diff(&staged_head).unwrap()[0].entity, seed.id());
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     admin_sess
         .act(Run::fresh(SetPreviewPartTag {
@@ -247,24 +268,22 @@ fn session_publish_preview_refuses_stale_head_and_revoked_authority() {
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 3);
 
-    let err = admin_sess.publish_preview(staged_head).unwrap_err();
-    assert!(
-        !err.is_fatal(),
-        "expected typed stale-head refusal, got {err:?}"
-    );
+    let err = staged_head.publish().unwrap_err();
+    assert_eq!(err.code(), "REL_HEAD_MOVED");
+    assert_eq!(admin_sess.pin().unwrap().row(seed).unwrap().tag, 3);
     assert_eq!(calls.load(Ordering::SeqCst), 3);
 
     // Case 2: actor deactivated before publish refuses without re-settling.
     let user = home.session(actor).unwrap();
     let (_, staged_auth) = user
-        .prepare_preview(
+        .with_run(
             Run::fresh(SetPreviewPartTag {
                 row: seed,
                 value: 4,
             }),
             |_, _| Ok(()),
         )
-        .and_then(PreparedPreview::settled)
+        .and_then(Proposal::settled)
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 4);
     worth_query_ops::OpsHome::new(&home)
@@ -272,7 +291,10 @@ fn session_publish_preview_refuses_stale_head_and_revoked_authority() {
         .deactivate_principal(actor)
         .unwrap();
 
-    let outcome = user.publish_preview(staged_auth);
+    assert!(staged_auth
+        .read::<()>(|_| panic!("revoked reader"))
+        .is_err());
+    let outcome = staged_auth.publish();
     assert!(
         matches!(outcome, Ok(Acted::Withheld)) || matches!(&outcome, Err(err) if !err.is_fatal()),
         "expected S8 Withheld or typed authority refusal, got {outcome:?}"

@@ -50,7 +50,6 @@ class HostBoundaries(unittest.TestCase):
             (HOST, OPEN),
             (HOST, OPS),
             (OPS, OPEN),
-            ("worth-review-pkg", OPS),
         ]:
             for kind in (*PRODUCTION, "dev-dependencies"):
                 with self.subTest(root=root, blocked=blocked, kind=kind):
@@ -65,7 +64,6 @@ class HostBoundaries(unittest.TestCase):
             ("worth-http", OPEN),
             ("worth-http", OPS),
             ("worth-net", OPEN),
-            ("worth-review-pkg", OPEN),
         ]:
             with self.subTest(root=root, blocked=blocked):
                 self.assertFalse(self.adapter_errors(root, "dev-dependencies", blocked))

@@ -391,7 +391,7 @@ fn withheld_side_prevents_clear_and_blocks_release() {
 
 #[test]
 fn a_prepared_release_tracks_an_initially_empty_owner_partition() {
-    use worth_query_host::{PreparedPreview, Run};
+    use worth_query_host::{Proposal, Run};
     let home = open(&RamDisk::new());
     let (s, w) = drawing(&home);
     let other = edit(
@@ -405,7 +405,7 @@ fn a_prepared_release_tracks_an_initially_empty_owner_partition() {
     .unwrap()
     .models[0];
     let (_, staged) = s
-        .prepare_preview::<_, _>(
+        .with_run::<_, _>(
             Run::fresh(Edit {
                 batch: PickOps {
                     ops: vec![
@@ -422,10 +422,10 @@ fn a_prepared_release_tracks_an_initially_empty_owner_partition() {
             }),
             |_, _| Ok(()),
         )
-        .and_then(PreparedPreview::settled)
+        .and_then(Proposal::settled)
         .unwrap();
     w.split(&s);
-    assert!(s.publish_preview(staged).is_err());
+    assert!(staged.publish().is_err());
     assert_eq!(s.pin().unwrap().view(other).unwrap().revision, 0);
 }
 
