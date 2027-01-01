@@ -67,8 +67,8 @@ pub fn touch(
     reading: EntityRef<Reading>,
 ) -> Result<(), Error> {
     let _ = d.get_row(item)?;
-    let _ = d.rely_on(reading)?;
-    let _ = d.rely_on_valid(item)?;
+    let _ = d.read_answer(reading)?;
+    let _ = d.read_field(item, Item::UNTIL)?;
     let _ = d.named::<Names>(item)?;
     let _ = d.require_fresh::<Health>(d.principal())?;
     d.edit_ordered(

@@ -53,13 +53,13 @@ CASES = [
         advisories=1,
     ),
     Case(
-        "reads through draft and rely_on inside .act closure",
+        "reads through draft and read_answer inside .act closure",
         {
             "src/lib.rs": """
                 pub fn close(s: &Session<App>) -> Result<(), Error> {
                     s.act(Run::fresh(id, Close), |d, input| {
                         let p = d.row(id)?;
-                        d.rely_on(input.signoff)?;
+                        d.read_answer(input.signoff)?;
                         d.set(id, Period::STATE, Closed)
                     })?;
                     Ok(())

@@ -165,7 +165,7 @@ impl ReadView {
             evidence,
             reads,
             (self.branch(), self.commit()),
-            deadlines.next_deadline()?,
+            deadlines.valid_until()?,
         ))
     }
 

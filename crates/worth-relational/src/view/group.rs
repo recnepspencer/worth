@@ -106,15 +106,23 @@ impl ReadView {
                 .observes_sources(rights, at.row(), plan.sources.iter().chain([&deadline]))
         })?;
         if visible {
-            let end = self.selected.snapshot.indexes.group_deadline(
-                &self.schema,
-                self.schema.group_slot(aspect)?,
-                owner,
-                key,
-                display.sample.map(|time| time.unix_micros()),
-            )?;
-            let mut next = display.next.lock().map_err(|_| Error::Poisoned)?;
-            *next = crate::kernel::earliest(*next, end);
+            let slot = self.schema.group_slot(aspect)?;
+            let first = |after| {
+                self.selected
+                    .snapshot
+                    .indexes
+                    .group_deadline(&self.schema, slot, owner, key, after)
+            };
+            if let Some(end) = first(None)? {
+                self.observe_deadline(worth_value::Timestamp::from_unix_micros(end))?;
+                // A past minimum bounds validity but cannot hide the next wake.
+                if let Some(sample) = display.sample
+                    && end <= sample.unix_micros()
+                    && let Some(next) = first(Some(sample.unix_micros()))?
+                {
+                    self.observe_deadline(worth_value::Timestamp::from_unix_micros(next))?;
+                }
+            }
         }
         Ok(())
     }

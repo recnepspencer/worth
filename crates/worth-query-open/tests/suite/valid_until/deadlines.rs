@@ -184,17 +184,15 @@ fn display_question_rearms_a_carried_deadline_and_expires_once() {
     let expired = offered(&mut d);
     q.want(expired.shown(), row, |_, _, _| Ok(())).unwrap();
     assert!(stop.is_cancelled());
-    assert_eq!(
-        q.standing(expired.shown()).unwrap(),
-        Some(JobStanding::Running)
-    );
+    assert!(!expired.shown().is_current().unwrap());
+    assert_eq!(q.standing(expired.shown()).unwrap(), None);
     assert_eq!(d.accept(expired).unwrap(), Accepted::Shown);
     assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
 }
 
 #[test]
 fn a_display_question_on_an_expired_offer_lets_the_display_renew() {
-    use worth_query_host::{DisplayQuestion, JobStanding};
+    use worth_query_host::DisplayQuestion;
     let (time, _home, s) = world();
     let row = quote(&s, 8, Some(at(2)));
     let mut d = s.live_display().unwrap();
@@ -230,12 +228,9 @@ fn a_display_question_on_an_expired_offer_lets_the_display_renew() {
         Ok(())
     })
     .unwrap();
-    assert_eq!(fresh, 1);
+    assert_eq!(fresh, 0);
     assert!(stop.is_cancelled());
     assert_eq!(d.accept(renewed).unwrap(), Accepted::Shown);
-    assert_eq!(
-        held.standing(d.shown().unwrap()).unwrap(),
-        Some(JobStanding::Running)
-    );
+    assert_eq!(held.standing(d.shown().unwrap()).unwrap(), None);
     assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
 }

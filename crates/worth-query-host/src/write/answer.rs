@@ -273,8 +273,9 @@ impl<P: worth_query_decl::lowering::ProgramScope, W> Draft<'_, P, W> {
         )
     }
 
-    /// Require an unbroken, supplied answer through publication.
-    pub fn rely_on<A: WorthAnswer>(&mut self, row: EntityRef<A>) -> Result<A::Value, Error>
+    /// Read a supplied value and automatically require its complete
+    /// evidence line and earliest deadline through publication.
+    pub fn read_answer<A: WorthAnswer>(&mut self, row: EntityRef<A>) -> Result<A::Value, Error>
     where
         P: Declares<Entity, A> + Declares<Producer, A::Question>,
         W: Reads<A>,

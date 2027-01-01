@@ -256,7 +256,7 @@ pub fn edit_action(
                 expect,
                 set_note_to_price,
             } => {
-                let price = d.rely_on(row)?;
+                let price = d.read_answer(row)?;
                 if let Some(exp) = expect {
                     assert_eq!(price, exp);
                 }
@@ -265,7 +265,7 @@ pub fn edit_action(
                 }
             }
             BankOp::RelyOnOffer { row, expect } => {
-                assert_eq!(d.rely_on(row)?, expect);
+                assert_eq!(d.read_answer(row)?, expect);
             }
         }
     }
@@ -318,7 +318,7 @@ pub fn edit_on_lot(
                 expect,
                 set_note_to_price,
             } => {
-                let price = d.rely_on(row)?;
+                let price = d.read_answer(row)?;
                 if let Some(exp) = expect {
                     assert_eq!(price, exp);
                 }

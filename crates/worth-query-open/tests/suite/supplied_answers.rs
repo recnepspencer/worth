@@ -146,15 +146,29 @@ pub fn ask_inspection(
     Ok(d.request_answer::<Inspection>(part)?.row())
 }
 
-#[worth_query_host::action(name = "floor.ask_pair", writes_from(AskInspection))]
+#[worth_query_host::action(name = "floor.ask_under", subject = frame, writes(Inspection))]
+pub fn ask_under(
+    d: &mut Draft<'_, Floor, AskUnder>,
+    frame: PartRef,
+    requested: PartRef,
+) -> Result<EntityRef<Inspection>, Error> {
+    let _ = frame;
+    Ok(d.request_answer::<Inspection>(requested)?.row())
+}
+
+#[worth_query_host::action(name = "floor.ask_pair", subject = first, writes_from(AskInspection, AskUnder))]
 pub fn ask_pair(
     d: &mut Draft<'_, Floor, AskPair>,
     first: PartRef,
     second: PartRef,
+    requested: PartRef,
 ) -> Result<(EntityRef<Inspection>, EntityRef<Inspection>), Error> {
     Ok((
         d.subaction(AskInspection { part: first })?,
-        d.subaction(AskInspection { part: second })?,
+        d.subaction(AskUnder {
+            frame: second,
+            requested,
+        })?,
     ))
 }
 
@@ -239,7 +253,7 @@ pub fn rely_inspection(
     d: &mut Draft<'_, Floor, RelyInspection>,
     row: EntityRef<Inspection>,
 ) -> Result<u64, Error> {
-    d.rely_on(row)
+    d.read_answer(row)
 }
 
 worth_program! {
@@ -251,7 +265,7 @@ worth_program! {
     declare: [
         Areas, Part, Inspection, Clearance, Fixing, Nominal,
         ActNew, DeletePart, SetSize, SetNote, SetArea,
-        AskInspection, AskPair, CreateAndAsk, AskClearance, AskFixing,
+        AskInspection, AskUnder, AskPair, CreateAndAsk, AskClearance, AskFixing,
         AnswerInspection, AnswerAndMove, AnswerClearance, AnswerFixing, RelyInspection,
         Parts, Size, Inspect, Crowd, Inventory
     ],
@@ -360,7 +374,7 @@ fn part(size: u64) -> Part {
         size,
         note: 0,
         area: area(10.),
-        until: Timestamp::from_unix_micros(90_000_000),
+        until: Timestamp::from_unix_micros(61_000_000),
     }
 }
 
@@ -452,14 +466,59 @@ fn closed<T: std::fmt::Debug>(result: Result<T, Error>) {
 }
 
 #[test]
+fn reading_answer_arms_its_nested_expiry_and_refuses_late_use() {
+    use worth_query_host::{Accepted, DisplayFrame};
+    let w = World::new();
+    let row = w.ask();
+    w.answer(row, 6).unwrap();
+    let mut display = w.s.live_display().unwrap();
+    let DisplayFrame::Offered(first) = display.poll().unwrap() else {
+        panic!("initial offer")
+    };
+    assert!(matches!(
+        first.shown().pin().standing(row).unwrap(),
+        Some(Standing::Current { value: 6, .. })
+    ));
+    assert_eq!(display.accept(first).unwrap(), Accepted::Shown);
+    assert_eq!(
+        display.next_wake().unwrap(),
+        Some(Timestamp::from_unix_micros(61_000_000))
+    );
+    w.time.advance(std::time::Duration::from_secs(61)).unwrap();
+    let DisplayFrame::Offered(next) = display.poll().unwrap() else {
+        panic!("expiry wake")
+    };
+    assert!(matches!(
+        next.shown().pin().standing(row).unwrap(),
+        Some(Standing::Expired { .. })
+    ));
+    assert_eq!(display.accept(next).unwrap(), Accepted::Shown);
+    assert_eq!(display.next_wake().unwrap(), None);
+    assert!(act(&w.s, RelyInspection { row }).is_err());
+}
+
+#[test]
 fn composed_questions_witness_only_their_own_subject() {
     let w = World::new();
     let second = act(&w.s, ActNew { size: 11 }).unwrap();
+    let before = w.s.branch_head().unwrap();
+    let wrong = act(
+        &w.s,
+        AskPair {
+            first: w.part,
+            second,
+            requested: w.part,
+        },
+    )
+    .unwrap_err();
+    assert_eq!(wrong.code(), "REL_UNKNOWN_ENTITY");
+    assert_eq!(w.s.branch_head().unwrap(), before);
     let (a, b) = act(
         &w.s,
         AskPair {
             first: w.part,
             second,
+            requested: second,
         },
     )
     .unwrap();

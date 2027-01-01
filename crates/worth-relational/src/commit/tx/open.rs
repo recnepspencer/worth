@@ -170,7 +170,7 @@ impl Tx {
         old.grant_reads.hold(&self.base)?;
         old.observations.check_fresh(
             || Ok(self.authority.write_actor().ok_or(Error::StalePlan)?.at()),
-            old.lease_deadline,
+            old.lease_deadline(),
         )?;
         self.carry(old)?;
         self.home.adopt(old.home.reads().clone());
@@ -187,7 +187,7 @@ impl Tx {
         self.imported = old.imported.clone();
         self.catalog = old.catalog.clone();
         self.grant_reads = old.grant_reads.clone();
-        self.lease_deadline = old.lease_deadline;
+        self.lease_deadline = old.lease_deadline();
         self.kind = old.kind;
         self.answer_checks.clone_from(&old.answer_checks);
         self.expectations = old.expectations.clone();
