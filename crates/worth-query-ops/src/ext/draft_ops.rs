@@ -5,11 +5,11 @@ use worth_exec::{CancellationToken, ExecutionBudget};
 use worth_home::{RecordKey, RecordPage};
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
-    ActionWritten, AdmitsReader, Declares, Entity, Expiring, FieldRef, FieldType, GroupRef,
-    IdentifiableRelation, Naming, Observed, Reach, Record, Reduction, Relation, RelationId,
-    SplitsWith, WorthAction, WorthAspect, WorthEntity, WorthNameDiscriminator, WorthNamingScheme,
-    WorthObservedChannel, WorthPrincipal, WorthReach, WorthRecord, WorthReduction,
-    WorthReferenceGate, WritableField, Writes, WritesField,
+    ActionWritten, AdmitsReader, Declares, Entity, Expiring, FieldRef, FieldType,
+    IdentifiableRelation, Naming, Observed, Reach, Record, Reduction, ReductionKey, Relation,
+    RelationId, SplitsWith, WorthAction, WorthAspect, WorthEntity, WorthNameDiscriminator,
+    WorthNamingScheme, WorthObservedChannel, WorthPrincipal, WorthReach, WorthRecord,
+    WorthReduction, WorthReferenceGate, WritableField, Writes, WritesField,
 };
 use worth_query_decl::{EntityRef, NamedRef, PurposeId, Timestamp, WorthProgram};
 use worth_query_host::Error;
@@ -114,7 +114,7 @@ pub trait OpsDraftAdvancedExt<P, A> {
 
     fn staged_total<R: WorthReduction>(
         &mut self,
-        at: &GroupRef<R::Group>,
+        at: impl ReductionKey<R::Group>,
     ) -> Result<SignedTotal, Error>
     where
         P: Declares<Reduction, R>;

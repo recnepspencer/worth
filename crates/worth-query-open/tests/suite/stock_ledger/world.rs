@@ -1,15 +1,13 @@
 //! Public stock ledger shared with the allocation court.
+use super::{
+    action, listing, program, BoundedVec, BranchAuthorization, Draft, EntityRef, Error, Home,
+    HomeBuilder, HomeConfig, NamePlan, RamDisk, RamMedia, RebacPolicy, WorthEntity, WorthKey,
+    WorthNameRole, WorthNamingScheme, WorthProducer, WorthRelation,
+};
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
-use worth_query_decl::{advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme};
-use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthKey,
-    WorthProducer,
-};
-use worth_query_host::{Draft, Error, Home};
-use worth_query_open::{advanced_naming::NamePlan, HomeConfig, RamDisk, RamMedia};
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
 #[worth(name = "stock.roles")]
 #[repr(u16)]
@@ -26,7 +24,7 @@ pub struct Allocation {
     #[worth(link=Assigned)]
     pub lot: EntityRef<Lot>,
 }
-#[derive(worth_query_decl::WorthRelation)]
+#[derive(WorthRelation)]
 #[worth(name="stock.assigned",from=Allocation,to=Lot,max_out=1,on_delete=block)]
 pub struct Assigned;
 
@@ -67,10 +65,10 @@ pub struct Posting {
     pub lot: Option<EntityRef<Lot>>,
     pub units: u64,
 }
-#[derive(worth_query_decl::WorthRelation)]
+#[derive(WorthRelation)]
 #[worth(name="stock.debit",from=Posting,to=Lot,max_out=1,on_delete=block)]
 pub struct Debit;
-#[derive(worth_query_decl::WorthRelation)]
+#[derive(WorthRelation)]
 #[worth(name="stock.reserved",from=Posting,to=Lot,max_out=1,on_delete=block)]
 pub struct Reserved;
 #[derive(WorthProducer)]
@@ -79,7 +77,7 @@ pub struct Receive;
 #[derive(WorthProducer)]
 #[worth(name="stock.post", subject = Issue, output=u64, emits(Posting,Reserved), targets(Lot), reads(Issue::{BOUND, COUNT, NUMBER}))]
 pub struct Post;
-#[worth_query_host::action(name = "stock.seed_book", writes(Book, ReceiptRow, Issue))]
+#[action(name = "stock.seed_book", writes(Book, ReceiptRow, Issue))]
 pub fn seed_book(
     d: &mut Draft<'_, Ledger, SeedBook>,
     two_receipts: bool,
@@ -106,7 +104,7 @@ pub fn seed_book(
     Ok((book, receipt, issue))
 }
 
-#[worth_query_host::action(name = "stock.add_issue", writes(Issue))]
+#[action(name = "stock.add_issue", writes(Issue))]
 pub fn add_issue(
     d: &mut Draft<'_, Ledger, AddIssue>,
     book: EntityRef<Book>,
@@ -122,7 +120,7 @@ pub fn add_issue(
     })
 }
 
-#[worth_query_host::action(name = "stock.set_receipt_active", writes(ReceiptRow::ACTIVE))]
+#[action(name = "stock.set_receipt_active", writes(ReceiptRow::ACTIVE))]
 pub fn set_receipt_active(
     d: &mut Draft<'_, Ledger, SetReceiptActive>,
     receipt: EntityRef<ReceiptRow>,
@@ -131,7 +129,7 @@ pub fn set_receipt_active(
     d.set(receipt, ReceiptRow::ACTIVE, active)
 }
 
-#[worth_query_host::action(name = "stock.transfer_receipt", writes(ReceiptRow))]
+#[action(name = "stock.transfer_receipt", writes(ReceiptRow))]
 pub fn transfer_receipt(
     d: &mut Draft<'_, Ledger, TransferReceipt>,
     book: EntityRef<Book>,
@@ -146,7 +144,7 @@ pub fn transfer_receipt(
     })
 }
 
-#[worth_query_host::action(name = "stock.insert_allocation", writes(Allocation))]
+#[action(name = "stock.insert_allocation", writes(Allocation))]
 pub fn insert_allocation(
     d: &mut Draft<'_, Ledger, InsertAllocation>,
     book: EntityRef<Book>,
@@ -155,7 +153,7 @@ pub fn insert_allocation(
     d.insert(Allocation { book, lot })
 }
 
-#[worth_query_host::action(name = "stock.delete_allocation", writes(Allocation))]
+#[action(name = "stock.delete_allocation", writes(Allocation))]
 pub fn delete_allocation(
     d: &mut Draft<'_, Ledger, DeleteAllocation>,
     allocation: EntityRef<Allocation>,
@@ -163,7 +161,7 @@ pub fn delete_allocation(
     d.delete(allocation)
 }
 
-#[worth_query_host::action(name = "stock.seed_receipt", writes(Book, ReceiptRow))]
+#[action(name = "stock.seed_receipt", writes(Book, ReceiptRow))]
 pub fn seed_receipt(
     d: &mut Draft<'_, Ledger, SeedReceipt>,
     number: u64,
@@ -177,7 +175,7 @@ pub fn seed_receipt(
     Ok((book, receipt))
 }
 
-#[worth_query_host::action(name = "stock.seed_receipt_and_issue", writes(Book, ReceiptRow, Issue))]
+#[action(name = "stock.seed_receipt_and_issue", writes(Book, ReceiptRow, Issue))]
 pub fn seed_receipt_and_issue(
     d: &mut Draft<'_, Ledger, SeedReceiptAndIssue>,
     number: u64,
@@ -198,7 +196,7 @@ pub fn seed_receipt_and_issue(
     Ok((book, receipt, issue))
 }
 
-#[worth_query_host::action(name = "stock.delete_issue", writes(Issue))]
+#[action(name = "stock.delete_issue", writes(Issue))]
 pub fn delete_issue(
     d: &mut Draft<'_, Ledger, DeleteIssue>,
     issue: EntityRef<Issue>,
@@ -206,7 +204,7 @@ pub fn delete_issue(
     d.delete(issue)
 }
 
-#[worth_query_host::action(name = "stock.set_issue_bound", writes(Issue::BOUND))]
+#[action(name = "stock.set_issue_bound", writes(Issue::BOUND))]
 pub fn set_issue_bound(
     d: &mut Draft<'_, Ledger, SetIssueBound>,
     issue: EntityRef<Issue>,
@@ -215,7 +213,7 @@ pub fn set_issue_bound(
     d.set(issue, Issue::BOUND, bound)
 }
 
-#[worth_query_host::action(name = "stock.set_receipt_number", writes(ReceiptRow::NUMBER))]
+#[action(name = "stock.set_receipt_number", writes(ReceiptRow::NUMBER))]
 pub fn set_receipt_number(
     d: &mut Draft<'_, Ledger, SetReceiptNumber>,
     receipt: EntityRef<ReceiptRow>,
@@ -224,14 +222,14 @@ pub fn set_receipt_number(
     d.set(receipt, ReceiptRow::NUMBER, number)
 }
 
-#[worth_query_host::action(name = "stock.add_many_issues", writes(Issue))]
+#[action(name = "stock.add_many_issues", writes(Issue))]
 pub fn add_many_issues(
     d: &mut Draft<'_, Ledger, AddManyIssues>,
     book: EntityRef<Book>,
     number: u64,
     count: u64,
     bound: bool,
-) -> Result<worth_query_decl::BoundedVec<EntityRef<Issue>, 65536>, Error> {
+) -> Result<BoundedVec<EntityRef<Issue>, 65536>, Error> {
     let mut issues = Vec::new();
     for _ in 0..count {
         issues.push(d.insert(Issue {
@@ -241,16 +239,16 @@ pub fn add_many_issues(
             bound,
         })?);
     }
-    Ok(worth_query_decl::BoundedVec::new(issues)?)
+    Ok(BoundedVec::new(issues)?)
 }
 
-#[worth_query_host::action(
+#[action(
     name = "stock.clear_issues_and_deactivate",
     writes(Issue, ReceiptRow::ACTIVE)
 )]
 pub fn clear_issues_and_deactivate(
     d: &mut Draft<'_, Ledger, ClearIssuesAndDeactivate>,
-    issues: worth_query_decl::BoundedVec<EntityRef<Issue>, 4096>,
+    issues: BoundedVec<EntityRef<Issue>, 4096>,
     receipt: EntityRef<ReceiptRow>,
 ) -> Result<(), Error> {
     for issue in issues.as_slice().iter().cloned() {
@@ -259,7 +257,7 @@ pub fn clear_issues_and_deactivate(
     d.set(receipt, ReceiptRow::ACTIVE, false)
 }
 
-#[worth_query_host::action(name = "stock.reissue_both", writes(ReceiptRow::NUMBER, Issue::NUMBER))]
+#[action(name = "stock.reissue_both", writes(ReceiptRow::NUMBER, Issue::NUMBER))]
 pub fn reissue_both(
     d: &mut Draft<'_, Ledger, ReissueBoth>,
     receipt: EntityRef<ReceiptRow>,
@@ -270,7 +268,7 @@ pub fn reissue_both(
     d.set(issue, Issue::NUMBER, number)
 }
 
-#[worth_query_host::action(name = "stock.clear_issue_and_receipt", writes(Issue, ReceiptRow))]
+#[action(name = "stock.clear_issue_and_receipt", writes(Issue, ReceiptRow))]
 pub fn clear_issue_and_receipt(
     d: &mut Draft<'_, Ledger, ClearIssueAndReceipt>,
     issue: EntityRef<Issue>,
@@ -280,7 +278,7 @@ pub fn clear_issue_and_receipt(
     d.delete(receipt)
 }
 
-#[worth_query_host::action(name = "stock.insert_book", writes(Book))]
+#[action(name = "stock.insert_book", writes(Book))]
 pub fn insert_book(
     d: &mut Draft<'_, Ledger, InsertBook>,
     year: u64,
@@ -288,7 +286,7 @@ pub fn insert_book(
     d.insert(Book { year })
 }
 
-#[worth_query_host::action(name = "stock.set_book_year", writes(Book::YEAR))]
+#[action(name = "stock.set_book_year", writes(Book::YEAR))]
 pub fn set_book_year(
     d: &mut Draft<'_, Ledger, SetBookYear>,
     book: EntityRef<Book>,
@@ -297,7 +295,7 @@ pub fn set_book_year(
     d.set(book, Book::YEAR, year)
 }
 
-#[worth_query_host::action(name = "stock.insert_receipt", writes(ReceiptRow))]
+#[action(name = "stock.insert_receipt", writes(ReceiptRow))]
 pub fn insert_receipt(
     d: &mut Draft<'_, Ledger, InsertReceipt>,
     book: EntityRef<Book>,
@@ -311,7 +309,7 @@ pub fn insert_receipt(
     })
 }
 
-#[worth_query_host::action(name = "stock.seed_inactive_receipt", writes(Book, ReceiptRow))]
+#[action(name = "stock.seed_inactive_receipt", writes(Book, ReceiptRow))]
 pub fn seed_inactive_receipt(
     d: &mut Draft<'_, Ledger, SeedInactiveReceipt>,
     number: u64,
@@ -325,7 +323,7 @@ pub fn seed_inactive_receipt(
     Ok((book, receipt))
 }
 
-#[worth_query_host::action(name = "stock.seed_receipt_and_other_book", writes(Book, ReceiptRow))]
+#[action(name = "stock.seed_receipt_and_other_book", writes(Book, ReceiptRow))]
 pub fn seed_receipt_and_other_book(
     d: &mut Draft<'_, Ledger, SeedReceiptAndOtherBook>,
 ) -> Result<(EntityRef<Book>, EntityRef<ReceiptRow>, EntityRef<Book>), Error> {
@@ -339,7 +337,7 @@ pub fn seed_receipt_and_other_book(
     Ok((book, receipt, other))
 }
 
-#[worth_query_host::action(name = "stock.activate_and_issue", writes(ReceiptRow::ACTIVE, Issue))]
+#[action(name = "stock.activate_and_issue", writes(ReceiptRow::ACTIVE, Issue))]
 pub fn activate_and_issue(
     d: &mut Draft<'_, Ledger, ActivateAndIssue>,
     book: EntityRef<Book>,
@@ -355,7 +353,7 @@ pub fn activate_and_issue(
     })
 }
 
-#[worth_query_host::action(
+#[action(
     name = "stock.activate_with_number",
     writes(ReceiptRow::ACTIVE, ReceiptRow::NUMBER)
 )]
@@ -368,7 +366,7 @@ pub fn activate_with_number(
     d.set(receipt, ReceiptRow::NUMBER, number)
 }
 
-#[worth_query_host::action(name = "stock.rekey_and_spawn_receipt", writes(ReceiptRow))]
+#[action(name = "stock.rekey_and_spawn_receipt", writes(ReceiptRow))]
 pub fn rekey_and_spawn_receipt(
     d: &mut Draft<'_, Ledger, RekeyAndSpawnReceipt>,
     book: EntityRef<Book>,
@@ -384,7 +382,7 @@ pub fn rekey_and_spawn_receipt(
     })
 }
 
-#[worth_query_host::action(name = "stock.delete_and_rekey_receipt", writes(ReceiptRow))]
+#[action(name = "stock.delete_and_rekey_receipt", writes(ReceiptRow))]
 pub fn delete_and_rekey_receipt(
     d: &mut Draft<'_, Ledger, DeleteAndRekeyReceipt>,
     delete: EntityRef<ReceiptRow>,
@@ -395,7 +393,7 @@ pub fn delete_and_rekey_receipt(
     d.set(receipt, ReceiptRow::NUMBER, number)
 }
 
-#[worth_query_host::action(name = "stock.set_allocation_lot", writes(Allocation::LOT))]
+#[action(name = "stock.set_allocation_lot", writes(Allocation::LOT))]
 pub fn set_allocation_lot(
     d: &mut Draft<'_, Ledger, SetAllocationLot>,
     allocation: EntityRef<Allocation>,
@@ -404,11 +402,11 @@ pub fn set_allocation_lot(
     d.set(allocation, Allocation::LOT, lot)
 }
 
-#[worth_query_decl::listing(name="stock.postings",from=Posting,public,order_by(units),limit=500)]
+#[listing(name="stock.postings",from=Posting,public,order_by(units),limit=500)]
 pub struct Postings;
-#[worth_query_decl::listing(name="stock.lots",from=Lot,public,order_by(units),limit=100)]
+#[listing(name="stock.lots",from=Lot,public,order_by(units),limit=100)]
 pub struct Lots;
-worth_program! {
+program! {
     pub struct Ledger;
     name:"stock.home",
 
@@ -433,9 +431,9 @@ pub fn try_open(
     media: RamMedia,
     config: HomeConfig,
     calls: &Arc<AtomicUsize>,
-) -> Result<Home<Ledger>, worth_query_host::Error> {
+) -> Result<Home<Ledger>, Error> {
     let calls = calls.clone();
-    worth_query_open::HomeBuilder::<Ledger>::new(media, config)
+    HomeBuilder::<Ledger>::new(media, config)
         .bind_row_producer::<Receive>(|r, id, rows| {
             let n = r.read_field(id, ReceiptRow::NUMBER)?;
             if r.read_field(id, ReceiptRow::ACTIVE)? {

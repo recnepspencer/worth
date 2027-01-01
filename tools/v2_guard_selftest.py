@@ -63,8 +63,8 @@ settlement_cases = [
      '\nconst SPACE: &str = "worth.unlisted";\nuse ', "is not listed application-level host metadata"),
 ]
 cases = settlement_cases + edge_cases + [
- ("derive-only storage", "packages/bank-program/src/lib.rs", "use worth_query_decl::{",
-  "use worth_query_decl::__DerivedFieldMarker as Forge;\nuse worth_query_decl::{", "storage admission markers are derive-only"),
+ ("derive-only storage", "packages/bank-program/src/lib.rs", "use worth::prelude::*;",
+  "use worth::__private::__DerivedFieldMarker as Forge;\nuse worth::prelude::*;", "storage admission markers are derive-only"),
  ("binary-only transport", "crates/worth-net/Cargo.toml", "worth-http.workspace = true",
   'worth-http = { workspace = true, features = ["http"] }', 'serde_json is banned in the binary transport'),
  ("dag", 'crates/worth-ptree/Cargo.toml', '[dependencies]\n', '[dependencies]\nworth-expr.workspace = true\n', 'not an allowed dependency'),
@@ -109,6 +109,10 @@ cases = settlement_cases + edge_cases + [
  ("tt muncher", 'crates/worth-exec/src/budget.rs', '\nuse ', '\nmacro_rules! m { () => {}; ($x:tt $($r:tt)*) => { m!($($r)*) }; }\nuse ', 'recursive TT-muncher'),
  ("shim tt muncher", 'tools/verus/verus_macros.rs', '\n#[cfg(', '\nmacro_rules! m { () => {}; ($x:tt $($r:tt)*) => { m!($($r)*) }; }\n#[cfg(', 'recursive TT-muncher'),
  ("shim hashmap", 'tools/verus/verus_macros.rs', '\n#[cfg(', '\nuse std::collections::HashMap;\n#[cfg(', 'hash collections'),
+ ("cad role dependency", "courts/cad-graph-court/Cargo.toml", "[dev-dependencies]\n", '[dev-dependencies]\ninternal = { package = "worth-query-decl", version = "0.1" }\n', "application reaches worth-query-decl outside worth"),
+ ("userland macro internals", "packages/bank-program/src/lib.rs", "use worth::prelude::*;", "use worth::__private as internals;", "userland names __private"),
+ ("userland role dependency", "packages/bank-program/Cargo.toml", "[dependencies]\n", '[build-dependencies]\nhost = { package = "worth-query-host", version = "0.1" }\n[dependencies]\n', "userland package depends on worth-query-host"),
+ ("prelude raw values", "crates/worth/src/prelude.rs", "pub use worth_query_host::{", "pub use worth_query_host::{Value,", "raw values and macro plumbing"),
  ("userland firewall", 'packages/bank-program/Cargo.toml', '[dependencies]\n', '[dependencies]\nworth-store.workspace = true\n', 'userland package depends on worth-store'),
  ("userland json", 'packages/bank-program/Cargo.toml', '[dependencies]\n', '[dependencies]\nserde_json = "1"\n', 'serde_json is banned behind the consumer facade'),
  ("userland renamed core", 'packages/bank-program/Cargo.toml', '[dependencies]\n', '[dependencies]\nstore = { package = "worth-store", path = "../../crates/worth-store" }\n', 'userland package depends on worth-store'),

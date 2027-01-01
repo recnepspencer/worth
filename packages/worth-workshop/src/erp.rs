@@ -6,10 +6,8 @@
 //! hands it, never a session of its own.
 use std::time::Duration;
 
-use worth_jobs::{Error, StagingPolicy};
-use worth_query_decl::{EntityRef, ProducerRefusal, WorthBinaryValue};
-use worth_query_host::{Demanded, Draft, Reads, Work};
-use worth_query_open::{AnswerRejection, UploadedParts};
+use worth::prelude::*;
+use worth::worker::{Error, StagingPolicy};
 
 use crate::program::{PoLine, PurchaseOrder, Workshop, ERP_PRICING, ERP_SYNC};
 
@@ -52,7 +50,7 @@ pub enum SyncRefused {
 
 /// Tells the ERP which order to take up. It reads the order's number alone,
 /// so nothing that happens to the order meanwhile unsettles its sync.
-#[worth_query_host::question(name = "workshop.erp_handoff", about=PurchaseOrder,
+#[question(name = "workshop.erp_handoff", about=PurchaseOrder,
     answered_by=worker(row=ErpSync,name="workshop.erp_sync",field=po,value=ErpAck,
         job=SyncPurchaseOrderToErp,destination=0x5750_4f01,operation=1,purpose=ERP_SYNC),
     lease="60s",attempts=3)]
@@ -63,12 +61,12 @@ pub fn erp_handoff(
     let number = reads
         .at(*order)
         .number()
-        .map_err(worth_query_host::Error::from)?;
+        .map_err(worth::prelude::Error::from)?;
     Ok(PoRef { number })
 }
 
 /// An acknowledgement answers for the order it was asked about alone.
-#[worth_query_host::admit(for = ErpSync)]
+#[admit(for = ErpSync)]
 pub fn admit_ack(
     asked: &PoRef,
     ack: &ErpAck,
@@ -110,11 +108,11 @@ pub fn requires_buyer_review(approved: i64, quoted: i64) -> bool {
     moved * 10_000 > i128::from(approved).abs() * PRICE_TOLERANCE_BPS
 }
 
-#[worth_query_decl::part()]
+#[part()]
 impl ErpActions {
     /// Lands a shipment event on the order it names. Its cursor, not this
     /// draft, decides that it is the newest: a stale event never reaches here.
-    #[worth_query_host::action(as=ShipmentUpdate,name="workshop.shipment",
+    #[action(as=ShipmentUpdate,name="workshop.shipment",
     webhook(as=ErpShipments, provider="erp",destination=0x5750_4f11,operation=1,purpose=ERP_SYNC),
     sequence(subject(number),seq=seq), writes(PurchaseOrder::SHIPMENT))]
     pub fn admit_shipment(
@@ -128,7 +126,7 @@ impl ErpActions {
 
     /// Lands a supplier's price on the line it names, on the intake its
     /// delivery opened.
-    #[worth_query_host::action(as=SupplierPrice,name="workshop.supplier_price",
+    #[action(as=SupplierPrice,name="workshop.supplier_price",
     webhook(as=ErpPrices, provider="erp-price",destination=0x5750_4f21,operation=1,purpose=ERP_PRICING,staged=PRICE_INTAKES),
     sequence(subject(number,line),seq=seq), writes(PoLine::UNIT_PRICE_CENTS))]
     pub fn admit_price(

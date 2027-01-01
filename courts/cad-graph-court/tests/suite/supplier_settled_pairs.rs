@@ -14,10 +14,9 @@ mod split_lineage;
 
 use std::sync::{Arc, Mutex};
 
-use worth_query_decl::lowering::*;
-use worth_query_decl::*;
-use worth_query_host::{Draft, Error, Grant, GrantTarget, Home, HomeId, Session, MAIN};
-use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth::open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth::platform::{Disclosed, NoRefusal, WorthProducer};
+use worth::prelude::*;
 
 const SUPPLIER_A: ScopeKey = ScopeKey::__from_raw_storage(0x5001);
 const SUPPLIER_B: ScopeKey = ScopeKey::__from_raw_storage(0x5002);
@@ -69,7 +68,7 @@ pub struct FitCheck {
     pub mitigation_cost: Detailed<i64, NoRefusal>,
 }
 
-#[worth_query_decl::settle_inputs(reads(AnchorPart::REWORK_COST, PartnerPart::UNIT_COST))]
+#[settle_inputs(reads(AnchorPart::REWORK_COST, PartnerPart::UNIT_COST))]
 pub struct CheckFitDetail;
 
 #[derive(WorthPairProducer)]
@@ -93,13 +92,13 @@ pub struct PartnerSpec {
     pub unit_cost: i64,
 }
 
-#[worth_query_host::action(name = "cad_pairs.seed_200", writes(AnchorPart, PartnerPart))]
+#[action(name = "cad_pairs.seed_200", writes(AnchorPart, PartnerPart))]
 pub fn seed_two_hundred(
     d: &mut Draft<'_, CadPairProgram, SeedTwoHundred>,
 ) -> Result<
     (
         EntityRef<AnchorPart>,
-        worth_query_decl::BoundedVec<EntityRef<PartnerPart>, 65536>,
+        BoundedVec<EntityRef<PartnerPart>, 65536>,
     ),
     Error,
 > {
@@ -119,10 +118,10 @@ pub fn seed_two_hundred(
         partners.push(p);
     }
     let (v0, v1) = (anchor, partners);
-    Ok((v0, worth_query_decl::BoundedVec::new(v1)?))
+    Ok((v0, BoundedVec::new(v1)?))
 }
 
-#[worth_query_host::action(name = "cad_pairs.seed_scene", writes(AnchorPart, PartnerPart))]
+#[action(name = "cad_pairs.seed_scene", writes(AnchorPart, PartnerPart))]
 pub fn seed_scene(
     d: &mut Draft<'_, CadPairProgram, SeedScene>,
     anchor_bounds: SpatialBox<3>,
@@ -132,7 +131,7 @@ pub fn seed_scene(
 ) -> Result<
     (
         EntityRef<AnchorPart>,
-        worth_query_decl::BoundedVec<EntityRef<PartnerPart>, 65536>,
+        BoundedVec<EntityRef<PartnerPart>, 65536>,
     ),
     Error,
 > {
@@ -151,10 +150,10 @@ pub fn seed_scene(
         })?);
     }
     let (v0, v1) = (anchor, out);
-    Ok((v0, worth_query_decl::BoundedVec::new(v1)?))
+    Ok((v0, BoundedVec::new(v1)?))
 }
 
-#[worth_query_host::action(name = "cad_pairs.add_partner", writes(PartnerPart))]
+#[action(name = "cad_pairs.add_partner", writes(PartnerPart))]
 pub fn add_partner(
     d: &mut Draft<'_, CadPairProgram, AddPartner>,
     spec: PartnerSpec,
@@ -167,7 +166,7 @@ pub fn add_partner(
     })
 }
 
-#[worth_query_host::action(name = "cad_pairs.edit_partner", writes(PartnerPart))]
+#[action(name = "cad_pairs.edit_partner", writes(PartnerPart))]
 pub fn edit_partner(
     d: &mut Draft<'_, CadPairProgram, EditPartner>,
     partner: EntityRef<PartnerPart>,
@@ -187,7 +186,7 @@ pub fn edit_partner(
     Ok(())
 }
 
-#[worth_query_host::action(name = "cad_pairs.move_anchor", writes(AnchorPart))]
+#[action(name = "cad_pairs.move_anchor", writes(AnchorPart))]
 pub fn move_anchor(
     d: &mut Draft<'_, CadPairProgram, MoveAnchor>,
     anchor: EntityRef<AnchorPart>,
@@ -203,7 +202,7 @@ pub fn move_anchor(
     Ok(())
 }
 
-worth_program! {
+program! {
     pub struct CadPairProgram;
     name: "cad_pairs.program",
 
@@ -250,7 +249,7 @@ fn open_cad_pairs(disk: &RamDisk, trace: &PairTrace) -> Home<CadPairProgram> {
     .birth_key(super::paired_key());
     let decided = trace.decided.clone();
     let priced = trace.priced.clone();
-    worth_query_open::HomeBuilder::<CadPairProgram>::new(RamMedia::new(disk), config)
+    worth::open::HomeBuilder::<CadPairProgram>::new(RamMedia::new(disk), config)
         .bind_pair_producer::<CheckFit>(
             move |reads, left, right| {
                 decided.lock().unwrap().push((left.id(), right.id()));
@@ -290,7 +289,7 @@ fn grant_user<P: WorthProgram>(
     if abilities.contains(&Ability::Write) {
         branch_rights.push(Ability::Commit);
     }
-    let bid = worth_query_host::grant_named(format!("{name}@main").as_bytes());
+    let bid = grant_named(format!("{name}@main").as_bytes());
     home.govern(|tx| {
         tx.grant(&Grant::allow(
             bid,
@@ -301,7 +300,7 @@ fn grant_user<P: WorthProgram>(
     })
     .unwrap();
     for (idx, &scope) in scopes.iter().enumerate() {
-        let sid = worth_query_host::grant_named(format!("{name}@scope{idx}").as_bytes());
+        let sid = grant_named(format!("{name}@scope{idx}").as_bytes());
         home.govern(|tx| {
             tx.grant(&Grant::allow(
                 sid,
@@ -329,7 +328,7 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
     assert_eq!(initial_priced.len(), 200);
 
     // Warm edit of 1 partner's clearance field -> exactly 1 decide callback, 0 sibling reads.
-    let before = worth_query_ops::OpsHome::new(&home)
+    let before = worth::ops::OpsHome::new(&home)
         .diagnostics()
         .pair_stats::<CheckFit>();
     let target = partners[137];
@@ -342,7 +341,7 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
         })
         .unwrap();
     let (decided, priced) = trace.take();
-    let after = worth_query_ops::OpsHome::new(&home)
+    let after = worth::ops::OpsHome::new(&home)
         .diagnostics()
         .pair_stats::<CheckFit>();
     assert_eq!(decided, vec![(anchor.id(), target.id())]);
@@ -351,7 +350,7 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
     assert_eq!(after.replayed_sibling_reads, 0);
 
     // Detail-only edit on 1 partner -> 0 decide callbacks, 1 detail callback, 0 sibling reads.
-    let before = worth_query_ops::OpsHome::new(&home)
+    let before = worth::ops::OpsHome::new(&home)
         .diagnostics()
         .pair_stats::<CheckFit>();
     admin
@@ -363,7 +362,7 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
         })
         .unwrap();
     let (decided, priced) = trace.take();
-    let after = worth_query_ops::OpsHome::new(&home)
+    let after = worth::ops::OpsHome::new(&home)
         .diagnostics()
         .pair_stats::<CheckFit>();
     assert!(decided.is_empty());
@@ -373,13 +372,13 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
 
     // Checkpoint, close, reopen -> edit 1 partner -> STILL 1 pair evaluation & 0 sibling reads.
     drop(admin);
-    worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
+    worth::ops::OpsHome::new(&home).checkpoint().unwrap();
     home.close().unwrap();
     drop(home);
 
     let home = open_cad_pairs(&disk, &trace);
     let admin = home.session(admin_id).unwrap();
-    let before = worth_query_ops::OpsHome::new(&home)
+    let before = worth::ops::OpsHome::new(&home)
         .diagnostics()
         .pair_stats::<CheckFit>();
     let target2 = partners[19];
@@ -392,7 +391,7 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
         })
         .unwrap();
     let (decided, priced) = trace.take();
-    let after = worth_query_ops::OpsHome::new(&home)
+    let after = worth::ops::OpsHome::new(&home)
         .diagnostics()
         .pair_stats::<CheckFit>();
     assert_eq!(decided, vec![(anchor.id(), target2.id())]);

@@ -3,8 +3,8 @@
 #![cfg(not(doctest))]
 //! Direct-emitting declaration derives, `worth_part!` and `worth_program!`.
 //!
-//! Applications use these through `worth_query_decl`, which re-exports each
-//! macro; every expansion names `::worth_query_decl` and emits a compact
+//! Applications import macros from `worth::prelude`. At emission we resolve the
+//! facade for the calling package. Each declaration emits a compact
 //! `const` descriptor plus thin trait impls over that crate's concrete helpers.
 //! Nothing expands to `macro_rules!`, and every refusal names the exact fix.
 //!
@@ -412,7 +412,9 @@ pub fn relation(attr: TokenStream, item: TokenStream) -> TokenStream {
         proc_macro2::TokenStream::from(attr),
         proc_macro2::TokenStream::from(item),
     );
-    quote::quote!(#[derive(::worth_query_decl::WorthRelation)] #[worth(#args)] #row).into()
+    emit(Ok(
+        quote!(#[derive(::worth_query_decl::WorthRelation)] #[worth(#args)] #row),
+    ))
 }
 
 /// Describe a serialized HTTP action result by its concrete field types.

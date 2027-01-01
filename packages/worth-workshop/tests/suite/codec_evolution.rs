@@ -7,9 +7,8 @@
 
 use std::sync::Arc;
 
-use worth_query_decl::{BoundedString, EntityId, EntityRef, Timestamp, WorthBinaryValue};
-use worth_query_host::{ChangeKind, HomeId, MAIN};
-use worth_query_open::{CursorKey, FsMedia, HomeConfig, ManualClock, Media, RamDisk, RamMedia};
+use worth::open::{CursorKey, FsMedia, HomeConfig, ManualClock, Media, RamDisk, RamMedia};
+use worth::prelude::*;
 
 use super::desk_world::Test;
 
@@ -25,11 +24,7 @@ pub struct RawIcsPayload(pub Vec<u8>);
 
 /// The desk as the version-2 build declared it.
 mod earlier {
-    use worth_query_decl::{
-        worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy,
-        WorthBinaryValue, WorthEntity,
-    };
-    use worth_query_host::{Draft, Error};
+    use worth::prelude::*;
 
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
     #[worth(name = "workshop.inspection", version = 2)]
@@ -48,7 +43,7 @@ mod earlier {
         pub invite: super::RawIcsPayload,
     }
 
-    #[worth_query_host::action(name = "workshop.book", writes(Bay))]
+    #[action(name = "workshop.book", writes(Bay))]
     pub fn book(
         w: &mut Draft<'_, Bays, Book>,
         label: BoundedString<16>,
@@ -62,15 +57,15 @@ mod earlier {
         })
     }
 
-    #[worth_query_decl::part(entities(Bay), actions(Book))]
+    #[part(entities(Bay), actions(Book))]
     impl Garage {}
-    #[worth_query_decl::role(
+    #[role(
         name = "workshop.foreman",
         main(Read, Write, Merge, Enter, Fork, Commit),
         Bay(Read, Write)
     )]
     pub struct Foreman;
-    worth_program! {
+    program! {
         pub struct Bays;
         name: "workshop.bays", version: 1,
 
@@ -82,11 +77,7 @@ mod earlier {
 /// The desk as the version-3 build declares it: inspections name their
 /// inspector, unknown (zero) for every inspection recorded before.
 mod current {
-    use worth_query_decl::{
-        worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy,
-        WorthBinaryValue, WorthEntity,
-    };
-    use worth_query_host::{Draft, Error};
+    use worth::prelude::*;
 
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
     #[worth(name = "workshop.inspection", version = 3)]
@@ -107,7 +98,7 @@ mod current {
         pub invite: super::RawIcsPayload,
     }
 
-    #[worth_query_host::action(name = "workshop.book", writes(Bay))]
+    #[action(name = "workshop.book", writes(Bay))]
     pub fn book(
         w: &mut Draft<'_, Bays, Book>,
         bay: EntityRef<Bay>,
@@ -123,15 +114,15 @@ mod current {
         Ok(())
     }
 
-    #[worth_query_decl::part(entities(Bay), actions(Book))]
+    #[part(entities(Bay), actions(Book))]
     impl Garage {}
-    #[worth_query_decl::role(
+    #[role(
         name = "workshop.foreman",
         main(Read, Write, Merge, Enter, Fork, Commit),
         Bay(Read, Write)
     )]
     pub struct Foreman;
-    worth_program! {
+    program! {
         pub struct Bays;
         name: "workshop.bays", version: 1,
 
@@ -143,18 +134,18 @@ mod current {
 /// The version-3 desk with a query selecting bays by their inspection: a
 /// byte comparison the inspection's earlier layouts would miss.
 mod by_inspection {
-    use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy};
+    use worth::prelude::*;
 
     use super::current::{Bay, Garage, Inspection};
 
-    #[worth_query_decl::listing(name = "workshop.bays_inspected", from = Bay, ability = Read)]
+    #[listing(name = "workshop.bays_inspected", from = Bay, ability = Read)]
     pub struct BaysInspected {
         pub inspection: Inspection,
     }
 
-    #[worth_query_decl::part(queries(BaysInspected), uses(Garage))]
+    #[part(queries(BaysInspected), uses(Garage))]
     impl Checks {}
-    worth_program! {
+    program! {
         pub struct Bays;
         name: "workshop.bays", version: 1,
 
@@ -171,7 +162,7 @@ fn config() -> HomeConfig {
 
 /// Books one bay under the version-2 build and forks `review` from it.
 fn book_before_the_evolution(media: impl Media + 'static) -> Test<EntityId> {
-    let home = worth_query_open::HomeBuilder::<earlier::Bays>::new(media, config())
+    let home = worth::open::HomeBuilder::<earlier::Bays>::new(media, config())
         .open()?
         .0;
     let session = home.session(home.enroll("foreman", earlier::Foreman)?)?;
@@ -184,7 +175,7 @@ fn book_before_the_evolution(media: impl Media + 'static) -> Test<EntityId> {
         invite: RawIcsPayload(INVITE.to_vec()),
     })?;
     session.branches().create("review")?;
-    worth_query_ops::OpsHome::new(&home).checkpoint()?;
+    worth::ops::OpsHome::new(&home).checkpoint()?;
     drop(session);
     home.close()?;
     Ok(bay.id())
@@ -200,7 +191,7 @@ fn defaulted(passed: bool, torque: u16) -> current::Inspection {
 
 /// Whether the version-3 build reads the bay back with the declared default.
 fn reads_back_in_child(path: std::ffi::OsString, bay: &str) -> Test<bool> {
-    let home = worth_query_open::HomeBuilder::<current::Bays>::new(FsMedia::open(path)?, config())
+    let home = worth::open::HomeBuilder::<current::Bays>::new(FsMedia::open(path)?, config())
         .open()?
         .0;
     let pinned = home
@@ -245,7 +236,7 @@ fn rows_of_the_earlier_build_read_back_with_defaults_after_a_cold_reopen_in_a_fr
 fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one() -> Test {
     let disk = RamDisk::new();
     let bay = book_before_the_evolution(RamMedia::new(&disk))?;
-    let home = worth_query_open::HomeBuilder::<current::Bays>::new(RamMedia::new(&disk), config())
+    let home = worth::open::HomeBuilder::<current::Bays>::new(RamMedia::new(&disk), config())
         .open()?
         .0;
     let session = home.session(home.enroll("foreman", current::Foreman)?)?;
@@ -272,8 +263,8 @@ fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one(
         label: None,
         inspection: Some(signed.clone()),
     })?;
-    use worth_query_host::ReviewTarget;
-    use worth_query_ops::OpsReadExt;
+    use worth::ops::OpsReadExt;
+    use worth::prelude::ReviewTarget;
     let main = session.pin()?;
     let changed = reviewed.diff_from(&main)?;
     // Review changed the label and still holds the version-2 inspection;
@@ -302,18 +293,16 @@ fn an_earlier_inspection_is_compared_by_value_never_by_its_stored_bytes() -> Tes
     let bay = book_before_the_evolution(FsMedia::open(&dir)?)?;
     // The stored bytes are version 2's, so a query by value would miss the
     // bay: the program declaring it does not open.
-    let refused = match worth_query_open::HomeBuilder::<by_inspection::Bays>::new(
-        FsMedia::open(&dir)?,
-        config(),
-    )
-    .open()
-    {
-        Ok(_) => return Err("a query comparing an evolving field opened".into()),
-        Err(error) => error.to_string(),
-    };
+    let refused =
+        match worth::open::HomeBuilder::<by_inspection::Bays>::new(FsMedia::open(&dir)?, config())
+            .open()
+        {
+            Ok(_) => return Err("a query comparing an evolving field opened".into()),
+            Err(error) => error.to_string(),
+        };
     assert!(refused.contains("evolving type"), "{refused}");
     // Read cold and compared as values, the earlier inspection is found.
-    let home = worth_query_open::HomeBuilder::<current::Bays>::new(FsMedia::open(&dir)?, config())
+    let home = worth::open::HomeBuilder::<current::Bays>::new(FsMedia::open(&dir)?, config())
         .open()?
         .0;
     let view = home

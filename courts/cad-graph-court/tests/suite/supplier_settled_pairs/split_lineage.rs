@@ -3,8 +3,8 @@
 //! and the opaque selection, and refuse an ambiguous parent atomically.
 use super::faces::{FaceKey, Part, Shape};
 use super::*;
-use worth_query_host::Followed;
-use worth_query_open::{HomeBuilder, ProducerReads, RowSet, Unproduced};
+use worth::open::HomeBuilder;
+use worth::prelude::*;
 
 #[derive(WorthEntity)]
 #[worth(name = "trace.feature", disclosed_with = Part)]
@@ -22,7 +22,7 @@ pub struct Patch {
     pub number: u64,
 }
 
-#[worth_query_decl::listing(name = "trace.patches", from = Patch, public, order_by(number))]
+#[listing(name = "trace.patches", from = Patch, public, order_by(number))]
 pub struct Patches;
 
 #[derive(WorthEntity)]
@@ -33,7 +33,7 @@ pub struct Dimension {
     pub face: FollowRef<Patch>,
 }
 
-#[worth_query_host::settle(name = "trace.build", reads(Feature::{SHELF, MASK}), emits(Patch))]
+#[settle(name = "trace.build", reads(Feature::{SHELF, MASK}), emits(Patch))]
 pub fn build(
     r: &mut ProducerReads<'_, Build>,
     feature: EntityRef<Feature>,
@@ -53,7 +53,7 @@ pub fn build(
     Ok(mask)
 }
 
-#[worth_query_host::action(name = "trace.start", writes(Part, Feature))]
+#[action(name = "trace.start", writes(Part, Feature))]
 pub fn start(
     d: &mut Draft<'_, History, Start>,
 ) -> Result<(EntityRef<Part>, EntityRef<Feature>, EntityRef<Feature>), Error> {
@@ -71,7 +71,7 @@ pub fn start(
     Ok((part, add(0)?, add(1)?))
 }
 
-#[worth_query_host::action(name = "trace.select", writes(Dimension))]
+#[action(name = "trace.select", writes(Dimension))]
 pub fn select(
     d: &mut Draft<'_, History, Select>,
     part: EntityRef<Part>,
@@ -80,7 +80,7 @@ pub fn select(
     d.insert(Dimension { part, face })
 }
 
-#[worth_query_host::action(name = "trace.plan", writes(Feature::MASK))]
+#[action(name = "trace.plan", writes(Feature::MASK))]
 pub fn plan(
     d: &mut Draft<'_, History, Plan>,
     feature: EntityRef<Feature>,
@@ -89,7 +89,7 @@ pub fn plan(
     d.set(feature, Feature::MASK, mask)
 }
 
-worth_program! {
+program! {
     pub struct History;
     name: "trace.program",
     declare: [Part, Feature, Patch, Patches, Dimension, Build, Start, Select, Plan],

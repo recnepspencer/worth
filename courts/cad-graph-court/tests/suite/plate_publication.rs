@@ -5,14 +5,9 @@
 //! only read. The part tallies all of it.
 use std::sync::Arc;
 
-use worth_query_decl::lowering::*;
-use worth_query_decl::*;
-use worth_query_host::{
-    DerivedReport, Draft, Error, Grant, GrantTarget, Home, HomeId, Session, MAIN,
-};
-use worth_query_open::{
-    CursorKey, ExecutionRequestPolicy, HomeConfig, ManualClock, RamDisk, RamMedia,
-};
+use worth::open::{CursorKey, ExecutionRequestPolicy, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth::platform::Footprint;
+use worth::prelude::*;
 
 #[derive(WorthEntity)]
 #[worth(name = "plate.part")]
@@ -81,7 +76,7 @@ pub struct HoleSpec {
     pub area: SpatialBox<2>,
 }
 
-#[worth_query_host::action(name = "plate.stock", writes(Part, Feature))]
+#[action(name = "plate.stock", writes(Part, Feature))]
 pub fn stock_plate(d: &mut Draft<'_, Plate, StockPlate>) -> Result<EntityRef<Part>, Error> {
     let part = d.insert(Part { number: 1 })?;
     let area = SpatialBox::new([-10., -10.], [810., 410.]).expect("plate box");
@@ -93,12 +88,12 @@ pub fn stock_plate(d: &mut Draft<'_, Plate, StockPlate>) -> Result<EntityRef<Par
     Ok(part)
 }
 
-#[worth_query_host::action(name = "plate.drill", writes(Feature))]
+#[action(name = "plate.drill", writes(Feature))]
 pub fn drill_holes(
     d: &mut Draft<'_, Plate, DrillHoles>,
     part: EntityRef<Part>,
     holes: BoundedVec<HoleSpec, 64>,
-) -> Result<worth_query_decl::BoundedVec<EntityRef<Feature>, 65536>, Error> {
+) -> Result<BoundedVec<EntityRef<Feature>, 65536>, Error> {
     let rows = holes
         .as_slice()
         .iter()
@@ -110,10 +105,10 @@ pub fn drill_holes(
             })
         })
         .collect::<Result<Vec<EntityRef<Feature>>, Error>>()?;
-    Ok(worth_query_decl::BoundedVec::new(rows)?)
+    Ok(BoundedVec::new(rows)?)
 }
 
-#[worth_query_host::action(name = "plate.relocate", writes(Feature::AREA))]
+#[action(name = "plate.relocate", writes(Feature::AREA))]
 pub fn relocate_hole(
     d: &mut Draft<'_, Plate, RelocateHole>,
     hole: EntityRef<Feature>,
@@ -122,7 +117,7 @@ pub fn relocate_hole(
     d.set(hole, Feature::AREA, to)
 }
 
-#[worth_query_host::action(name = "plate.swap_positions", writes(Feature::POSITION))]
+#[action(name = "plate.swap_positions", writes(Feature::POSITION))]
 pub fn swap_positions(
     d: &mut Draft<'_, Plate, SwapPositions>,
     a: EntityRef<Feature>,
@@ -132,7 +127,7 @@ pub fn swap_positions(
     d.set(b, Feature::POSITION, 1)
 }
 
-worth_program! {
+program! {
     pub struct Plate;
     name: "plate.program",
 
@@ -170,7 +165,7 @@ fn open(workers: usize) -> Home<Plate> {
     .workers(ExecutionRequestPolicy::Automatic(
         workers.try_into().unwrap(),
     ));
-    worth_query_open::HomeBuilder::<Plate>::new(RamMedia::new(&RamDisk::new()), config)
+    worth::open::HomeBuilder::<Plate>::new(RamMedia::new(&RamDisk::new()), config)
         .bind_footprint(Feature::POSITION, 1, |rank| match rank {
             0 => Footprint::All,
             _ => Footprint::Keys(Vec::new()),
@@ -259,12 +254,7 @@ fn designer(home: &Home<Plate>) -> Session<Plate> {
         .unwrap()
         .0;
     let on = |rights: &[Ability], name: &[u8], target| {
-        let grant = Grant::allow(
-            worth_query_host::grant_named(name),
-            who,
-            Rights::of(rights),
-            target,
-        );
+        let grant = Grant::allow(grant_named(name), who, Rights::of(rights), target);
         home.govern(|tx| tx.grant(&grant)).unwrap();
     };
     use Ability::{Commit, Enter, Read, Write};
@@ -368,7 +358,7 @@ fn an_unchanged_total_is_cut_off_though_later_stages_reach_more_of_the_plate() {
     let part = stock(&s);
     let areas: Vec<_> = (0..20).map(|at| (at, hole(at))).collect();
     let holes = drill(&s, part, &areas);
-    let diagnostics = worth_query_ops::OpsHome::new(&home).diagnostics();
+    let diagnostics = worth::ops::OpsHome::new(&home).diagnostics();
     let tally = || {
         diagnostics
             .settlement_stats::<Tally>(Some(part.id()))
@@ -415,6 +405,6 @@ fn an_unchanged_total_is_cut_off_though_later_stages_reach_more_of_the_plate() {
     assert_eq!(total(), 210);
 }
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
 #[worth(name="fixture.ordinal",version=1,life=owner)]
 pub struct Ordinal(pub i64);

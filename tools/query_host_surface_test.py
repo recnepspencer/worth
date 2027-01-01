@@ -13,7 +13,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from query_host_surface import Surface, audit
+from query_host_surface import FOREIGN_METHOD_EXEMPTIONS, Surface, audit, is_exempt
 
 
 def resolved(item_id: int, path: str) -> dict:
@@ -241,6 +241,13 @@ def build_fixture(*, hide: set[str] | None = None):
 
 
 class QueryHostSurfaceFourEdges(unittest.TestCase):
+    def test_engine_codec_exemption_cannot_hide_a_new_read_payload(self):
+        owner = "worth_relational::readings::recorded::RecordedRead"
+        engine_error = "worth_relational::error::Error"
+        self.assertTrue(is_exempt(owner, "encode", engine_error, FOREIGN_METHOD_EXEMPTIONS))
+        self.assertFalse(is_exempt(owner, "Asked.recipe", engine_error, FOREIGN_METHOD_EXEMPTIONS))
+        self.assertFalse(is_exempt(owner, "encode", "worth_store::error::Error", FOREIGN_METHOD_EXEMPTIONS))
+
     def test_complete_surface_has_zero_missing(self):
         host, decl, docs = build_fixture()
         _, _, _, uses = audit(Path("."), host, decl, docs=docs, exemptions={})

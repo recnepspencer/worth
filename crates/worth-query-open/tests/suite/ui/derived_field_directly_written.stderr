@@ -12,7 +12,7 @@ help: the trait `AuthoredField<AccountHeadroomField>` is not implemented for `Ac
  6 | pub struct Account {
    | ^^^^^^^^^^^^^^^^^^
    = note: required for `Account` to implement `WritableField<AccountHeadroomField, Teller>`
-   = note: required for `AccountHeadroomField` to implement `worth_query_host::write::rows::Settable<Account, Teller>`
+   = note: required for `AccountHeadroomField` to implement `Settable<Account, Teller>`
 note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
   --> $WORKSPACE/crates/worth-query-host/src/write/rows.rs
    |

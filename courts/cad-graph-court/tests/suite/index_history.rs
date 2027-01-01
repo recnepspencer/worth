@@ -4,18 +4,13 @@ use std::io::Read;
 use std::path::Path;
 
 use cad_graph_court::{allocations_during, byte_balance, clock};
-use worth_query_decl::lowering::WorthIndex;
-use worth_query_decl::{
-    __macro::Member, __macro::PartAt, __macro::Place, lowering::encode_column, lowering::IndexDecl,
-    lowering::IndexKind, lowering::ProgramParts, lowering::ProgramScope, worth_part, Ability,
-    BlobField, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy, Rights, ScopeKey,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthProgram,
+use worth::open::{CursorKey, DirectoryMode, HomeConfig};
+use worth::platform::worth_part;
+use worth::platform::ProgramScope;
+use worth::prelude::*;
+use worth::testing::{
+    encode_column, IndexDecl, IndexKind, Member, PartAt, Place, ProgramParts, ScopeKind, WorthIndex,
 };
-use worth_query_host::{
-    CommitId, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, ReadHead, Session,
-    StagedBlobId, MAIN,
-};
-use worth_query_open::{CursorKey, DirectoryMode, HomeConfig};
 
 #[derive(WorthBinaryValue)]
 #[worth(name = "probe.data")]
@@ -58,9 +53,9 @@ impl<const N: usize> InstalledAction<Files<N>> for Edit {
     type Made = EntityRef<File>;
     type Refusal = Error;
     fn apply(d: &mut Draft<'_, Files<N>, Self>, input: Self, _: &()) -> Result<Self::Made, Error> {
-        let ticket: StagedBlobId = worth_query_ops::decode_admitted(
+        let ticket: StagedBlobId = worth::ops::decode_admitted(
             input.staged_bytes.as_bytes(),
-            worth_query_ops::DecodeBudget::STORED,
+            worth::ops::DecodeBudget::STORED,
         )
         .map_err(|_| Error::unsupported("staged", "invalid staged blob id"))?;
         let id = d.insert(File {
@@ -128,7 +123,7 @@ impl<const N: usize> PartAt<Probe> for Files<N> {
 impl<const N: usize> ProgramScope for Files<N> {
     const OWN: ProgramParts = ProgramParts::new().indexes(INDEXES.split_at(N + 1).0.split_at(1).1);
     type Declared = ();
-    type Kind = worth_query_decl::__macro::ScopeKind<true>;
+    type Kind = ScopeKind<true>;
     type Parts = (((Member<Self>, Member<Probe>),),);
     type ResourceSlots = ();
     type Resources = ();
@@ -156,7 +151,7 @@ fn open<const N: usize>(path: &Path, mode: DirectoryMode) -> Home<Files<N>> {
         clock(),
         CursorKey::new([9; 32]),
     );
-    let (home, report) = worth_query_open::HomeBuilder::directory(path, mode, config)
+    let (home, report) = worth::open::HomeBuilder::directory(path, mode, config)
         .open()
         .unwrap();
     assert!(!report.from_checkpoint);
@@ -190,7 +185,7 @@ fn check<const N: usize>(pin: &ReadHead<Files<N>>, id: EntityRef<File>, value: u
         .read_to_end(&mut bytes)
         .unwrap();
     assert_eq!(bytes, [value]);
-    let probe = worth_query_host::OrderedProbe::pred(u32::from(value) + 1);
+    let probe = OrderedProbe::pred(u32::from(value) + 1);
     let hits = pin.probe::<ByIndex>(probe).unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].id().unwrap(), id);
@@ -200,11 +195,9 @@ fn transitions<const N: usize>(s: &Session<Files<N>>, rows: &[(EntityRef<File>, 
     let pin = s.pin().unwrap();
     for (i, &(id, commit)) in rows.iter().enumerate() {
         check(&pin, id, i as u8);
-        let old = s
-            .pin_at(worth_query_host::PinTarget::Commit(commit))
-            .unwrap();
+        let old = s.pin_at(PinTarget::Commit(commit)).unwrap();
         check(&old, id, i as u8);
-        let later = worth_query_host::OrderedProbe::succ(i as u32);
+        let later = OrderedProbe::succ(i as u32);
         assert!(old.probe::<ByIndex>(later).unwrap().is_empty());
         if let Some(&(next, _)) = rows.get(i + 1) {
             assert!(!old.exists(next).unwrap());
@@ -224,7 +217,7 @@ fn transitions<const N: usize>(s: &Session<Files<N>>, rows: &[(EntityRef<File>, 
     let (a, _) = insert(s, 40);
     branches.switch(MAIN).unwrap();
     let (b, _) = insert(s, 41);
-    let sibling = s.pin_at(worth_query_host::PinTarget::Branch(fork)).unwrap();
+    let sibling = s.pin_at(PinTarget::Branch(fork)).unwrap();
     check(&sibling, a, 40);
     assert!(!sibling.exists(b).unwrap());
     assert!(!s.pin().unwrap().exists(a).unwrap());
@@ -264,15 +257,8 @@ fn measure<const N: usize>() -> Growth {
             Ability::Fork,
             Ability::Merge,
         ]);
-        home.govern(|tx| {
-            tx.grant(&Grant::allow(
-                worth_query_host::grant_named(name),
-                user,
-                rights,
-                target,
-            ))
-        })
-        .unwrap();
+        home.govern(|tx| tx.grant(&Grant::allow(grant_named(name), user, rights, target)))
+            .unwrap();
     }
     drop(home);
 

@@ -10,12 +10,10 @@ use super::{
 };
 use fund_workbench::*;
 use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
-use worth_jobs::ReadPin;
-use worth_query_decl::{Label, Timestamp};
-use worth_query_host::Whole;
-use worth_query_host::{LandingOutcome, ReviewTarget, Standing};
-use worth_query_open::MemoBudget;
-use worth_query_ops::{CheckVerdict, OpsReadinessExt};
+use worth::open::MemoBudget;
+use worth::ops::OpsReadinessExt;
+use worth::prelude::*;
+use worth::worker::ReadPin;
 
 struct Ledger {
     trades: BTreeMap<u64, i64>,
@@ -284,17 +282,15 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                 }
                 Expire => {
                     let mut screen = s.watch(FundReadiness { portfolio })?;
-                    assert!(matches!(screen.poll()?, worth_query_host::Live::Value(_)));
+                    assert!(matches!(screen.poll()?, Live::Value(_)));
                     disk.clock.advance(Duration::from_secs(8))?;
-                    assert_eq!(screen.poll()?, worth_query_host::Live::Withdrawn);
+                    assert_eq!(screen.poll()?, Live::Withdrawn);
                     assert_eq!(s.pin()?.view(q)?.expires_at, h.clock()?);
                 }
                 Refresh => {
                     let deadline =
                         Timestamp::from_unix_micros(h.clock()?.unix_micros() + 8_000_000);
-                    s.batch(worth_query_host::batch![
-                        DealerQuote::edit(q).expires_at(deadline)
-                    ])?;
+                    s.batch(batch![DealerQuote::edit(q).expires_at(deadline)])?;
                 }
                 Dispatch => {
                     let (row, _, frame) = custody.as_mut().ok_or("no service")?.dispatch(
@@ -407,7 +403,7 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
             let reader = h.session(trader)?;
             ledger.verify(&reader, &m, step)?;
             if let Some(id) = pick {
-                use worth_query_host::Followed;
+                use worth::prelude::Followed;
                 let actual = reader
                     .pin()?
                     .followed(id, fund_workbench::Hedge::TARGET_LOT)?;

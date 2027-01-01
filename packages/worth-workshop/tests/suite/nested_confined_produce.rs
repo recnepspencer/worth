@@ -3,13 +3,9 @@
 use super::desk_world::Test;
 use crate::suite::one_job::{answered, AskOnce, SaveOnce};
 use std::sync::Arc;
-use worth_query_decl::{
-    worth_program, BoundedString, BoundedVec, BranchAuthorization, EntityRef, RebacPolicy,
-    Timestamp, WorthBinaryValue, WorthEntity, WorthProducer,
-};
-use worth_query_host::{Draft, EntityName, Error, Home, HomeId, Session};
-use worth_query_open::{CursorKey, HomeConfig, ManualClock, OpenReport, RamDisk, RamMedia};
-use worth_query_ops::{OpsDraftAdvancedExt, OpsReadExt};
+use worth::open::{CursorKey, HomeConfig, ManualClock, OpenReport, RamDisk, RamMedia};
+use worth::ops::{OpsDraftAdvancedExt, OpsReadExt};
+use worth::prelude::*;
 
 mod candidate_reads;
 
@@ -20,16 +16,16 @@ pub struct Occurrence {
     pub transform: u64,
 }
 
-#[derive(worth_query_decl::WorthRelation)]
+#[derive(WorthRelation)]
 #[worth(name="assembly.member",from=Occurrence,to=Occurrence)]
 pub struct Member;
 
-#[worth_query_decl::view(of=Occurrence)]
+#[view(of=Occurrence)]
 struct Mass {
     weight: u64,
 }
 
-#[worth_query_decl::view(of=Occurrence)]
+#[view(of=Occurrence)]
 struct Position {
     transform: u64,
 }
@@ -84,7 +80,7 @@ pub enum EditOp {
     } = 9,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, worth_query_decl::WorthKey)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, WorthKey)]
 #[worth(name="assembly.name_key",version=1,life=owner)]
 pub struct NameKey([u8; 32]);
 
@@ -94,7 +90,7 @@ pub struct EditOut {
     pub names: Vec<EntityName>,
 }
 
-#[worth_query_host::action(as = Edit, name = "assembly.edit", writes(Occurrence, Member))]
+#[action(as = Edit, name = "assembly.edit", writes(Occurrence, Member))]
 pub fn edit_action(
     w: &mut Draft<'_, Assembly, Edit>,
     ops: BoundedVec<EditOp, 16>,
@@ -171,18 +167,11 @@ pub fn edit_action(
     ))
 }
 
-#[worth_query_decl::question(name="assembly.weight", question=Inspection, uses(Weight, Placed), output=u64, memo(Occurrence::WEIGHT), outgoing(Member))]
+#[worth::platform::question(name="assembly.weight", question=Inspection, uses(Weight, Placed), output=u64, memo(Occurrence::WEIGHT), outgoing(Member))]
 pub struct Weight;
 
 type Part = EntityRef<Occurrence>;
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    worth_query_decl::WorthBinaryValue,
-    worth_query_decl::WorthQuestion,
-)]
+#[derive(Clone, Copy, Debug, PartialEq, WorthBinaryValue, WorthQuestion)]
 #[worth(name = "assembly.inspection")]
 #[repr(u8)]
 pub enum Inspection {
@@ -197,10 +186,7 @@ pub enum Inspection {
     Transform(Part, Part) = 9,
 }
 
-fn weigh(
-    c: &worth_query_host::Reads<'_, Assembly, Weight>,
-    &question: &Inspection,
-) -> Result<u64, worth_query_host::Demanded> {
+fn weigh(c: &Reads<'_, Assembly, Weight>, &question: &Inspection) -> Result<u64, Demanded> {
     let ask = |q| c.ask::<Weight>(&q).map(answered);
     Ok(match question {
         Inspection::Total(owner) => ask(Inspection::Members(owner))?,
@@ -256,7 +242,7 @@ fn weigh(
 #[worth(name="assembly.position", subject = Occurrence, output=u64, reads(Occurrence::TRANSFORM))]
 pub struct Placed;
 
-#[worth_query_decl::part(
+#[part(
     entities(Occurrence),
     relations(Member),
     actions(Edit),
@@ -265,7 +251,7 @@ pub struct Placed;
 )]
 impl Occurrences {}
 
-worth_program! {
+program! {
     pub struct Assembly;
     name: "assembly",
     parts:[Occurrences],
@@ -282,7 +268,7 @@ fn open_with_report(disk: &RamDisk) -> Test<(Home<Assembly>, OpenReport)> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let config = HomeConfig::new(HomeId::from_bytes([3; 16]), clock, CursorKey::new([5; 32]));
     Ok(
-        worth_query_open::HomeBuilder::<Assembly>::new(RamMedia::new(disk), config)
+        worth::open::HomeBuilder::<Assembly>::new(RamMedia::new(disk), config)
             .bind_recipe::<Weight>(weigh)
             .bind_producer::<Placed>(|r, id| Ok(2 * r.read_field(id, Occurrence::TRANSFORM)?))
             .open()?,
@@ -290,18 +276,14 @@ fn open_with_report(disk: &RamDisk) -> Test<(Home<Assembly>, OpenReport)> {
 }
 
 fn editor(home: &Home<Assembly>) -> Test<Session<Assembly>> {
-    #[worth_query_decl::role(
-        name = "assembly.editor",
-        main(Enter, Commit),
-        Occurrence(Read, Write)
-    )]
+    #[role(name = "assembly.editor", main(Enter, Commit), Occurrence(Read, Write))]
     struct Editor;
     let who = home.enroll("builder", Editor)?;
     Ok(home.session(who)?)
 }
 
 fn apply(s: &Session<Assembly>, ops: Vec<EditOp>) -> Test<EditOut> {
-    use worth_query_ops::OpsReadExt;
+    use worth::ops::OpsReadExt;
     let (parts, keys) = s.act(Edit {
         ops: BoundedVec::new(ops)?,
     })?;
@@ -333,7 +315,7 @@ fn nested_totals_follow_only_membership_and_declared_fields() -> Test {
     assert_eq!(read()?, 0);
     apply(&s, vec![EditOp::Relate { child: a, owner }])?;
     assert_eq!(read()?, 4);
-    let misses = worth_query_ops::OpsHome::new(&home).memo_stats()?.misses;
+    let misses = worth::ops::OpsHome::new(&home).memo_stats()?.misses;
     apply(
         &s,
         vec![EditOp::SetTransform {
@@ -344,10 +326,7 @@ fn nested_totals_follow_only_membership_and_declared_fields() -> Test {
     assert_eq!(read()?, 4);
     // Check the child directly too, so a parent hit cannot mask a miss.
     assert_eq!(s.pin()?.once::<Weight>(Inspection::Members(owner))?, 4);
-    assert_eq!(
-        worth_query_ops::OpsHome::new(&home).memo_stats()?.misses,
-        misses
-    );
+    assert_eq!(worth::ops::OpsHome::new(&home).memo_stats()?.misses, misses);
     let denied = s.pin()?.once::<Weight>(Inspection::Transform(owner, a));
     assert!(matches!(denied, Err(ref e) if e.code() == "HOST_OUTSIDE_FOOTPRINT"));
     apply(&s, vec![EditOp::SetWeight { part: a, weight: 6 }])?;
@@ -398,7 +377,7 @@ fn a_settled_output_moves_a_field_scoped_reading_across_reopen() -> Test {
     let home = open(&disk)?;
     let s = home.session(who)?;
     assert_eq!(position(&home, &s, id)?, 14);
-    assert_eq!(worth_query_ops::OpsHome::new(&home).memo_stats()?.misses, 0);
+    assert_eq!(worth::ops::OpsHome::new(&home).memo_stats()?.misses, 0);
     apply(
         &s,
         vec![EditOp::SetTransform {
@@ -428,7 +407,7 @@ fn a_durable_parent_rechecks_an_empty_child_range() -> Test {
     let home = open(&disk)?;
     let s = home.session(who)?;
     assert_eq!(count(&home, &s)?, 0);
-    assert_eq!(worth_query_ops::OpsHome::new(&home).memo_stats()?.misses, 0);
+    assert_eq!(worth::ops::OpsHome::new(&home).memo_stats()?.misses, 0);
     apply(&s, vec![EditOp::Relate { child, owner }])?;
     assert_eq!(count(&home, &s)?, 1);
     Ok(())

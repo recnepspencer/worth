@@ -2,11 +2,11 @@
 //! passkey, signs in for a PQ-hybrid session token, and answers step-up
 //! challenges with a user-verified assertion over exactly the acceptance
 //! it authorizes.
-use worth_http::{WorthHttpServer, WorthProgram};
-use worth_query_decl::{BoundedString, EntityId, WorthBinaryValue};
-use worth_query_host::{FreshAuthProof, GrantTarget, RawBytes};
-use worth_query_ops::encode_column;
-use worth_sso::{step_up_challenge, IdentityHome, StepUpAssertion, SubjectId};
+use worth::http::{WorthHttpServer, WorthProgram};
+use worth::ops::encode_column;
+use worth::platform::host::RawBytes;
+use worth::platform::sso::{step_up_challenge, IdentityHome, StepUpAssertion, SubjectId};
+use worth::prelude::*;
 use worth_workshop::{AcceptPrice, StepUpIssuer};
 
 use super::desk_world::Test;
@@ -127,7 +127,7 @@ impl Buyer {
         &mut self,
         door: &impl Browser,
         issuer: &StepUpIssuer,
-        plan: &worth_query_host::Plan<AcceptPrice>,
+        plan: &Plan<AcceptPrice>,
     ) -> Test<FreshAuthProof> {
         let (assertion, intent, target) = self.assertion(door, plan)?;
         let proof = assertion.prove(issuer, self.principal, intent, [target]);
@@ -136,8 +136,8 @@ impl Buyer {
     pub fn assertion(
         &mut self,
         door: &impl Browser,
-        plan: &worth_query_host::Plan<AcceptPrice>,
-    ) -> Test<(StepUpAssertion, worth_query_host::IntentDigest, GrantTarget)> {
+        plan: &Plan<AcceptPrice>,
+    ) -> Test<(StepUpAssertion, IntentDigest, GrantTarget)> {
         let begun = door.post("/auth/stepup/begin", Some(&self.cookie), b"")?;
         let nonce = begun.decode::<CeremonyChallenge>()?.challenge;
         let target = plan.input()?.line.id();

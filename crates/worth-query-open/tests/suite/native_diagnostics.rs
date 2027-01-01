@@ -14,14 +14,12 @@ fn native_declaration_errors_are_single_and_named() {
     let mut manifest = String::from(
         "[workspace]\n[package]\nname=\"native-ui\"\nedition=\"2024\"\nversion=\"0.0.0\"\n[dependencies]\n",
     );
-    for name in ["worth-query-decl", "worth-query-host"] {
-        writeln!(
-            manifest,
-            "{name}={{path={:?}}}",
-            root.parent().unwrap().join(name)
-        )
-        .unwrap();
-    }
+    writeln!(
+        manifest,
+        "worth={{path={:?}}}",
+        root.parent().unwrap().join("worth")
+    )
+    .unwrap();
     let mut cases = BTreeSet::new();
     let mut snapshots = BTreeSet::new();
     for entry in fs::read_dir(&ui).unwrap() {

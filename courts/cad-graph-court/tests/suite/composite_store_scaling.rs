@@ -10,14 +10,9 @@ use std::sync::Arc;
 
 use cad_graph_court::allocations_during;
 use index_stats::page_index_stats;
-use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
-    RebacPolicy, Rights, ScopeKey, Timestamp, WorthBinaryValue, WorthEntity, WorthIndex,
-    WorthProducer, WorthScalar,
-};
-use worth_query_host::{Draft, Error, Grant, GrantTarget, Home, HomeId, MAIN};
-use worth_query_open::{CursorKey, DirectoryMode, HomeConfig, ManualClock};
-use worth_query_ops::OpsReadExt;
+use worth::open::{CursorKey, DirectoryMode, HomeConfig, ManualClock};
+use worth::ops::OpsReadExt;
+use worth::prelude::*;
 
 const HOME: HomeId = HomeId::from_bytes([0x5C; 16]);
 const ROOTS: usize = 25;
@@ -56,7 +51,7 @@ pub struct PartMetrics {
     pub summary: BoundedString<128>,
 }
 
-#[derive(worth_query_decl::WorthRelation)]
+#[derive(WorthRelation)]
 #[worth(name = "comp.mates", from = CompositePart, to = CompositePart)]
 pub struct Mates;
 
@@ -68,14 +63,14 @@ pub struct PluginsByName;
 #[worth(name = "comp.parts_by_name", on = CompositePart, ordered(name))]
 pub struct PartsByName;
 
-#[worth_query_decl::listing(name = "comp.list_plugins", from = Plugin, public, order_by(name))]
+#[listing(name = "comp.list_plugins", from = Plugin, public, order_by(name))]
 pub struct ListPlugins;
 
 #[derive(WorthProducer)]
 #[worth(name = "comp.part_metrics", subject = CompositePart, output = PartMetrics, reads(CompositePart::{GEOM, NAME}, AssemblyRoot::SLUG))]
 pub struct PartMetricsProducer;
 
-#[worth_query_host::action(name = "comp.seed_plugins", writes(Plugin))]
+#[action(name = "comp.seed_plugins", writes(Plugin))]
 pub fn seed_plugins(d: &mut Draft<'_, CompositeProgram, SeedPlugins>) -> Result<(), Error> {
     for i in 0..3 {
         d.insert(Plugin {
@@ -86,7 +81,7 @@ pub fn seed_plugins(d: &mut Draft<'_, CompositeProgram, SeedPlugins>) -> Result<
     Ok(())
 }
 
-#[worth_query_host::action(name = "comp.place_root", writes(AssemblyRoot, CompositePart, Mates))]
+#[action(name = "comp.place_root", writes(AssemblyRoot, CompositePart, Mates))]
 pub fn place_root(d: &mut Draft<'_, CompositeProgram, PlaceRoot>, k: u32) -> Result<(), Error> {
     let k_usize = k as usize;
     let root = d.insert(AssemblyRoot {
@@ -112,7 +107,7 @@ pub fn place_root(d: &mut Draft<'_, CompositeProgram, PlaceRoot>, k: u32) -> Res
     Ok(())
 }
 
-worth_program! {
+program! {
     pub struct CompositeProgram;
     name: "comp.program",
     version: 1,
@@ -126,16 +121,14 @@ worth_program! {
 
 fn config() -> HomeConfig {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
-    HomeConfig::new(HOME, clock, CursorKey::new([0x5D; 32])).storage(
-        worth_query_open::StoragePolicy {
-            max_commit_bytes: 64 << 20,
-            ..Default::default()
-        },
-    )
+    HomeConfig::new(HOME, clock, CursorKey::new([0x5D; 32])).storage(worth::open::StoragePolicy {
+        max_commit_bytes: 64 << 20,
+        ..Default::default()
+    })
 }
 
 fn open_dir(dir: &Path, mode: DirectoryMode) -> Home<CompositeProgram> {
-    worth_query_open::HomeBuilder::<CompositeProgram>::directory(dir, mode, config())
+    worth::open::HomeBuilder::<CompositeProgram>::directory(dir, mode, config())
         .bind_producer::<PartMetricsProducer>(|reads, id| {
             let name = reads.read_field(id, CompositePart::NAME)?;
             let geom = reads.read_field(id, CompositePart::GEOM)?;
@@ -175,7 +168,7 @@ fn setup_principal(home: &Home<CompositeProgram>) -> EntityId {
         ("eng-scope", GrantTarget::Scope(ScopeKey::DEFAULT)),
         ("eng-main", GrantTarget::Branch(MAIN)),
     ] {
-        let id = worth_query_host::grant_named(label.as_bytes());
+        let id = grant_named(label.as_bytes());
         home.govern(|tx| tx.grant(&Grant::allow(id, who, rights, target)))
             .unwrap();
     }
@@ -227,7 +220,7 @@ fn composite_placement_scales_flat_across_25_roots() {
         let session = home.session(who).unwrap();
         session.act(SeedPlugins {}).unwrap();
         drop(session);
-        worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
+        worth::ops::OpsHome::new(&home).checkpoint().unwrap();
         home.close().unwrap();
         who
     };
@@ -258,22 +251,18 @@ fn composite_placement_scales_flat_across_25_roots() {
         drop(before);
         drop(session);
 
-        worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
+        worth::ops::OpsHome::new(&home).checkpoint().unwrap();
         home.close().unwrap();
         drop(home);
 
         // Cold reopen + tiny read (like `plugin list`)
         let ((count, raw_r, raw_a, open_read_bytes), open_alloc) = allocations_during(|| {
             let (home, a_open) = allocations_during(|| open_dir(&dir, DirectoryMode::ExistingOnly));
-            let r_open = worth_query_ops::OpsHome::new(&home)
-                .media_counters()
-                .read_bytes;
+            let r_open = worth::ops::OpsHome::new(&home).media_counters().read_bytes;
             let session = home.session(engineer).unwrap();
             let pin = session.pin().unwrap();
             let found = pin.query(ListPlugins).unwrap().rows().len();
-            let reads = worth_query_ops::OpsHome::new(&home)
-                .media_counters()
-                .read_bytes;
+            let reads = worth::ops::OpsHome::new(&home).media_counters().read_bytes;
             drop(pin);
             drop(session);
             home.close().unwrap();

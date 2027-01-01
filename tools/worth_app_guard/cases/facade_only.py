@@ -4,8 +4,8 @@ WORKSPACE = """[workspace]
 members = ["crates/*"]
 
 [workspace.dependencies]
-worth-query-host = { git = "https://example.invalid/worth" }
-host = { git = "https://example.invalid/worth", package = "worth-query-host" }
+worth = { git = "https://example.invalid/worth" }
+host = { git = "https://example.invalid/worth", package = "worth" }
 worth-build-model = { path = "crates/worth-build-model" }
 {extra}
 """
@@ -29,6 +29,10 @@ def workspace(extra: str, deps: str, src: str) -> dict[str, str]:
 
 
 CASES = [
+    Case("role imports in combined checkout", {
+        "Cargo.toml": '[package]\nname = "app"\n[dev-dependencies]\nhost = { package = "worth-query-host", path = "internal" }\n',
+        "src/lib.rs": "use host::Session;\nuse worth_query_decl::WorthEntity;\n",
+    }, errors=3),
     *[Case(f"settlement through {kind}", {
         "Cargo.toml": f'[package]\nname = "app"\n[{kind}]\nhidden = {{ package = "worth-query-settle", path = "internal"{flags} }}\n',
     }, errors=1) for kind, flags in [
@@ -41,26 +45,26 @@ CASES = [
     ), errors=3),
     Case("direct derive dependency", {
         "Cargo.toml": '[package]\nname = "app"\n[dependencies]\nworth-macros = "1"\n',
-        "src/lib.rs": "use worth_query_decl::WorthEntity;\n",
+        "src/lib.rs": "use worth::prelude::WorthEntity;\n",
     }, errors=1),
     Case("direct internal runtime dependency", {
         "Cargo.toml": '[package]\nname = "app"\n[dependencies]\nworth-query-runtime = "1"\n',
         "src/lib.rs": "use worth_query_runtime::Core;\n",
     }, errors=2),
     Case("platform descriptors and expansion details", {
-        "src/lib.rs": "use worth_query_decl::lowering::FieldDecl;\n"
-                      "use worth_query_decl::{WorthEntity, __macro as internals};\n",
+        "src/lib.rs": "use worth::lowering::FieldDecl;\n"
+                      "use worth::{prelude::WorthEntity, __private as internals};\n",
     }, errors=2),
     Case("aliased declaration crate", {
-        "Cargo.toml": '[package]\nname = "app"\n[dependencies]\nd = { package = "worth-query-decl", version = "1" }\n',
+        "Cargo.toml": '[package]\nname = "app"\n[dependencies]\nd = { package = "worth", version = "1" }\n',
         "src/lib.rs": "use d as decl;\nuse decl::lowering;\n",
     }, errors=1),
     Case("grouped self rename and raw module identifier", {
-        "src/lib.rs": "use worth_query_decl::{self as decl, WorthEntity};\n"
-                      "use decl::r#lowering::ProgramParts;\n",
+        "src/lib.rs": "use worth::{self as decl, WorthEntity};\n"
+                      "use decl::r#__private::ProgramParts;\n",
     }, errors=1),
     Case("a lawful declaration can have a local rename", {
-        "src/lib.rs": "use worth_query_decl::{WorthEntity as lowering};\n",
+        "src/lib.rs": "use worth::prelude::{WorthEntity as lowering};\n",
     }),
     Case("direct core dependency and import", {
         "Cargo.toml": '[package]\nname = "app"\n\n[dependencies]\nworth-id = "0.1"\n',
@@ -77,8 +81,8 @@ CASES = [
         "src/lib.rs": "fn f() { let _ = ids::ScopeKey::__from_raw_storage(1); let _ = ::worth_exec::Work::new; }\n",
     }, errors=4),
     Case("facades, aliases and local worth-* members are lawful", workspace(
-        "", "worth-query-host.workspace = true\nhost.workspace = true\nworth-build-model.workspace = true",
-        "use worth_query_host::Session;\nuse host::MemoWriter;\nuse worth_build_model::Model;\n",
+        "", "worth.workspace = true\nhost.workspace = true\nworth-build-model.workspace = true",
+        "use worth::prelude::Session;\nuse host::ops::MemoWriter;\nuse worth_build_model::Model;\n",
     )),
     Case("crate names in comments, strings, tests and local modules", {
         "src/lib.rs": (

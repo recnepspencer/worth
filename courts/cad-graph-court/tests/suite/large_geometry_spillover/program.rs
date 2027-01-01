@@ -7,15 +7,10 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
-    RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthBinaryValue, WorthEntity,
-    WorthIndex, WorthKey, WorthProducer, WorthScalar,
-};
-use worth_query_host::{Draft, Error, Grant, GrantTarget, Home, HomeId, Session, MAIN};
-use worth_query_open::{
+use worth::open::{
     CursorKey, DirectoryMode, HomeBuilder, HomeConfig, ManualClock, Media, RamDisk, RamMedia,
 };
+use worth::prelude::*;
 
 pub const HOME: HomeId = HomeId::from_bytes([0xCA; 16]);
 pub const MIB: usize = 1 << 20;
@@ -92,7 +87,7 @@ pub struct PartSheet {
 #[worth(name = "cad.cuts_by_name", on = WrapCutFeature, ordered(name))]
 pub struct CutsByName;
 
-#[worth_query_decl::listing(name = "cad.quotes", from = Quote, public, order_by(name))]
+#[listing(name = "cad.quotes", from = Quote, public, order_by(name))]
 pub struct Quotes;
 
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
@@ -106,7 +101,7 @@ pub struct CutShell {
     pub faces: u32,
 }
 
-#[worth_query_decl::listing(name = "cad.cut_shells", from = CutShell, public, order_by(faces))]
+#[listing(name = "cad.cut_shells", from = CutShell, public, order_by(faces))]
 pub struct CutShells;
 
 #[derive(WorthProducer)]
@@ -117,7 +112,7 @@ pub struct SweepSolver;
 #[worth(name = "cad.wrap_cut_solver", subject = WrapCutFeature, output = SolidPayload, emits(CutShell), reads(WrapCutFeature::{REVISION, SLOT_COUNT}))]
 pub struct WrapCutSolver;
 
-#[worth_query_host::action(name = "cad.insert_sweep", writes(SweepFeature))]
+#[action(name = "cad.insert_sweep", writes(SweepFeature))]
 pub fn insert_sweep(
     d: &mut Draft<'_, Parts, InsertSweep>,
     name: BoundedString<64>,
@@ -129,7 +124,7 @@ pub fn insert_sweep(
     })
 }
 
-#[worth_query_host::action(name = "cad.insert_wrap_cut", writes(WrapCutFeature))]
+#[action(name = "cad.insert_wrap_cut", writes(WrapCutFeature))]
 pub fn insert_wrap_cut(
     d: &mut Draft<'_, Parts, InsertWrapCut>,
     name: FeatureName,
@@ -142,7 +137,7 @@ pub fn insert_wrap_cut(
     })
 }
 
-#[worth_query_host::action(
+#[action(
     ephemeral,
     name = "cad.insert_named_cut",
     writes(WrapCutFeature, PartNote)
@@ -165,7 +160,7 @@ pub fn insert_named_cut(
     Ok(cut)
 }
 
-#[worth_query_host::action(
+#[action(
     name = "cad.insert_sweep_and_cut",
     writes(SweepFeature, WrapCutFeature, PartNote)
 )]
@@ -193,7 +188,7 @@ pub fn insert_sweep_and_cut(
     Ok((swept, cut))
 }
 
-#[worth_query_host::action(name = "cad.revise_cut", writes(WrapCutFeature::REVISION))]
+#[action(name = "cad.revise_cut", writes(WrapCutFeature::REVISION))]
 pub fn revise_cut(
     d: &mut Draft<'_, Parts, ReviseCut>,
     cut: EntityRef<WrapCutFeature>,
@@ -202,7 +197,7 @@ pub fn revise_cut(
     d.set(cut, WrapCutFeature::REVISION, revision)
 }
 
-#[worth_query_host::action(name = "cad.revise_sweep", writes(SweepFeature::REVISION))]
+#[action(name = "cad.revise_sweep", writes(SweepFeature::REVISION))]
 pub fn revise_sweep(
     d: &mut Draft<'_, Parts, ReviseSweep>,
     sweep: EntityRef<SweepFeature>,
@@ -211,7 +206,7 @@ pub fn revise_sweep(
     d.set(sweep, SweepFeature::REVISION, revision)
 }
 
-#[worth_query_host::action(
+#[action(
     name = "cad.revise_both",
     writes(SweepFeature::REVISION, WrapCutFeature::REVISION)
 )]
@@ -225,7 +220,7 @@ pub fn revise_both(
     d.set(cut, WrapCutFeature::REVISION, revision)
 }
 
-#[worth_query_host::action(name = "cad.delete_cut", writes(WrapCutFeature))]
+#[action(name = "cad.delete_cut", writes(WrapCutFeature))]
 pub fn delete_cut(
     d: &mut Draft<'_, Parts, DeleteCut>,
     cut: EntityRef<WrapCutFeature>,
@@ -233,7 +228,7 @@ pub fn delete_cut(
     d.delete(cut)
 }
 
-#[worth_query_host::action(
+#[action(
     ephemeral,
     name = "cad.insert_assembly",
     writes(AssemblyPart, PartSheet)
@@ -273,7 +268,7 @@ pub fn insert_assembly(
     Ok(ids)
 }
 
-#[worth_query_host::action(name = "cad.insert_single_part", writes(AssemblyPart))]
+#[action(name = "cad.insert_single_part", writes(AssemblyPart))]
 pub fn insert_single_part(
     d: &mut Draft<'_, Parts, InsertSinglePart>,
     name: BoundedString<64>,
@@ -284,7 +279,7 @@ pub fn insert_single_part(
     d.insert(AssemblyPart { name, mesh })
 }
 
-#[worth_query_host::action(name = "cad.insert_parts_range", writes(AssemblyPart))]
+#[action(name = "cad.insert_parts_range", writes(AssemblyPart))]
 pub fn insert_parts_range(
     d: &mut Draft<'_, Parts, InsertPartsRange>,
     start: u32,
@@ -292,7 +287,7 @@ pub fn insert_parts_range(
     spilled: u32,
     mesh_len: u32,
     inline_len: u32,
-) -> Result<worth_query_decl::BoundedVec<EntityRef<AssemblyPart>, 65536>, Error> {
+) -> Result<BoundedVec<EntityRef<AssemblyPart>, 65536>, Error> {
     let mut ids = Vec::with_capacity((end - start) as usize);
     for at in start..end {
         let len = if at < spilled { mesh_len } else { inline_len } as usize;
@@ -302,15 +297,15 @@ pub fn insert_parts_range(
             mesh,
         })?);
     }
-    Ok(worth_query_decl::BoundedVec::new(ids)?)
+    Ok(BoundedVec::new(ids)?)
 }
 
-#[worth_query_host::action(name = "cad.insert_quotes_batch", writes(Quote))]
+#[action(name = "cad.insert_quotes_batch", writes(Quote))]
 pub fn insert_quotes_batch(
     d: &mut Draft<'_, Parts, InsertQuotesBatch>,
     start: u32,
     end: u32,
-) -> Result<worth_query_decl::BoundedVec<EntityRef<Quote>, 65536>, Error> {
+) -> Result<BoundedVec<EntityRef<Quote>, 65536>, Error> {
     let cost = InlineBytes::new(vec![7; 64])?;
     let mut ids = Vec::with_capacity((end - start) as usize);
     for at in start..end {
@@ -319,10 +314,10 @@ pub fn insert_quotes_batch(
             cost: cost.clone(),
         })?);
     }
-    Ok(worth_query_decl::BoundedVec::new(ids)?)
+    Ok(BoundedVec::new(ids)?)
 }
 
-#[worth_query_host::action(name = "cad.insert_quote", writes(Quote))]
+#[action(name = "cad.insert_quote", writes(Quote))]
 pub fn insert_quote(
     d: &mut Draft<'_, Parts, InsertQuote>,
     name: BoundedString<64>,
@@ -333,7 +328,7 @@ pub fn insert_quote(
     d.insert(Quote { name, cost })
 }
 
-#[worth_query_host::action(name = "cad.set_quote_name", writes(Quote::NAME))]
+#[action(name = "cad.set_quote_name", writes(Quote::NAME))]
 pub fn set_quote_name(
     d: &mut Draft<'_, Parts, SetQuoteName>,
     quote: EntityRef<Quote>,
@@ -342,7 +337,7 @@ pub fn set_quote_name(
     d.set(quote, Quote::NAME, name)
 }
 
-#[worth_query_host::action(name = "cad.set_quote_cost", writes(Quote::COST))]
+#[action(name = "cad.set_quote_cost", writes(Quote::COST))]
 pub fn set_quote_cost(
     d: &mut Draft<'_, Parts, SetQuoteCost>,
     quote: EntityRef<Quote>,
@@ -353,7 +348,7 @@ pub fn set_quote_cost(
     d.set(quote, Quote::COST, cost)
 }
 
-#[worth_query_host::action(name = "cad.set_part_name", writes(AssemblyPart::NAME))]
+#[action(name = "cad.set_part_name", writes(AssemblyPart::NAME))]
 pub fn set_part_name(
     d: &mut Draft<'_, Parts, SetPartName>,
     part: EntityRef<AssemblyPart>,
@@ -368,7 +363,7 @@ pub enum Operations {
     Replicate,
 }
 
-worth_program! {
+program! {
     pub struct Parts;
     name: "cad.parts",
     version: 1,
@@ -454,11 +449,11 @@ pub fn config_of(home: HomeId) -> HomeConfig {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
     HomeConfig::new(home, clock, CursorKey::new([0xCB; 32]))
         .birth_key(crate::suite::paired_key())
-        .storage(worth_query_open::StoragePolicy {
+        .storage(worth::open::StoragePolicy {
             max_commit_bytes: 64 << 20,
             ..Default::default()
         })
-        .delivery(worth_query_open::DeliveryPolicy {
+        .delivery(worth::open::DeliveryPolicy {
             recent_steps: 1,
             ..Default::default()
         })
@@ -470,7 +465,7 @@ pub fn config() -> HomeConfig {
 
 /// The home on `media`, which must open.
 pub fn open(media: impl Media + 'static) -> Home<Parts> {
-    solvers(worth_query_open::HomeBuilder::<Parts>::new(media, config()))
+    solvers(worth::open::HomeBuilder::<Parts>::new(media, config()))
         .open()
         .unwrap()
         .0
@@ -478,7 +473,7 @@ pub fn open(media: impl Media + 'static) -> Home<Parts> {
 
 /// The home in `dir`, created or reopened as `mode` says.
 pub fn directory(dir: &Path, mode: DirectoryMode) -> Home<Parts> {
-    solvers(worth_query_open::HomeBuilder::<Parts>::directory(
+    solvers(worth::open::HomeBuilder::<Parts>::directory(
         dir,
         mode,
         config(),
@@ -523,7 +518,7 @@ pub fn principal(home: &Home<Parts>, name: &str, abilities: &[Ability]) -> Entit
             &branch[..],
         ),
     ] {
-        let id = worth_query_host::grant_named(label.as_bytes());
+        let id = grant_named(label.as_bytes());
         let grant = Grant::allow(id, who, Rights::of(held), target);
         home.govern(|tx| tx.grant(&grant)).unwrap();
     }
@@ -533,12 +528,9 @@ pub fn principal(home: &Home<Parts>, name: &str, abilities: &[Ability]) -> Entit
 /// Runs one installed action on `session`.
 pub fn run_action<A>(session: &Session<Parts>, input: A) -> Result<A::Made, Error>
 where
-    Parts: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Action, A>,
-    A: worth_query_host::InstalledAction<
-            Parts,
-            Basis = worth_query_decl::lowering::Latest,
-            Refusal = Error,
-        > + worth_query_decl::lowering::WorthRow,
+    Parts: worth::platform::Declares<worth::platform::Action, A>,
+    A: InstalledAction<Parts, Basis = worth::platform::Latest, Refusal = Error>
+        + worth::platform::WorthRow,
 {
     session.act(input)
 }

@@ -5,15 +5,11 @@ use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Reply, Rights, ScopeKey,
-    Timestamp, WorthEntity, WorthProducer,
-};
-use worth_query_host::{Draft, Error, ExecutionBudget, Grant, GrantTarget, HomeId, Proposal, MAIN};
-use worth_query_open::{
+use worth::open::{
     CursorKey, ExecutionRequestPolicy, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia,
 };
-use worth_query_ops::{CancellationSource, OpsHome, OpsPreviewExt, ReadHeadOpsExt};
+use worth::ops::{CancellationSource, OpsHome, OpsPreviewExt, ReadHeadOpsExt};
+use worth::prelude::*;
 use worth_value::{Clock, SystemClock};
 
 #[derive(WorthEntity)]
@@ -30,27 +26,27 @@ pub struct Part {
     reads(Part::NUMBER, Part::WIDTH, Part::HEIGHT, Part::DEPTH))]
 pub struct Mesh;
 
-#[worth_query_decl::question(name = "assembly.size", question = EntityRef<Part>, output = u64,)]
+#[worth::platform::question(name = "assembly.size", question = EntityRef<Part>, output = u64,)]
 pub struct Size;
 
-#[worth_query_host::action(name = "assembly.add_one", writes(Part))]
+#[action(name = "assembly.add_one", writes(Part))]
 pub fn add_one(d: &mut Draft<'_, Assembly, AddOne>, number: u64) -> Result<EntityRef<Part>, Error> {
     d.insert(part(number))
 }
 
-#[worth_query_host::action(name = "assembly.add_batch", writes(Part))]
+#[action(name = "assembly.add_batch", writes(Part))]
 pub fn add_batch(
     d: &mut Draft<'_, Assembly, AddBatch>,
     start: u64,
     count: u64,
-) -> Result<worth_query_decl::BoundedVec<EntityRef<Part>, 65536>, Error> {
+) -> Result<BoundedVec<EntityRef<Part>, 65536>, Error> {
     let rows = (1..=count)
         .map(|i| d.insert(part(start + i)))
         .collect::<Result<Vec<EntityRef<Part>>, Error>>()?;
-    Ok(worth_query_decl::BoundedVec::new(rows)?)
+    Ok(BoundedVec::new(rows)?)
 }
 
-worth_program! {
+program! {
     pub struct Assembly;
     name: "assembly.program",
 
@@ -120,7 +116,7 @@ fn main() {
     ] {
         home.govern(|tx| {
             tx.grant(&Grant::allow(
-                worth_query_host::grant_named(label.as_bytes()),
+                grant_named(label.as_bytes()),
                 who,
                 rights,
                 target,

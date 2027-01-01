@@ -4,17 +4,12 @@ use crate::{
     FundProgram, MathError, RiskRefusal, VarInput, VarScenarioSlice, VarSpec, VarSummary,
 };
 use std::time::Duration;
-use worth_jobs::{
+use worth::ops::{decode_admitted, DecodeBudget};
+use worth::prelude::Demanded::Refused;
+use worth::prelude::*;
+use worth::worker::{
     FamilyLimits, JobAuthority, JobId, JobLimits, JobOptions, PartLayout, StagingPolicy,
 };
-use worth_query_decl::*;
-use worth_query_host::{
-    ChargedBytes,
-    Demanded::{self, Refused},
-    Draft, Error, GrantTarget, Reads, Session, StagedBlobId, Work,
-};
-use worth_query_open::{AnswerRejection, UploadedParts};
-use worth_query_ops::{decode_admitted, DecodeBudget};
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
 #[worth(name = "fund.calibration")]
@@ -25,7 +20,7 @@ pub struct Calibration {
     pub fx_delta_cents: i64,
 }
 
-#[worth_query_decl::entity(name = "fund.scenario")]
+#[entity(name = "fund.scenario")]
 pub struct Scenario {
     #[worth(fk(name = "fund.scenario_book", on_delete = block))]
     pub book: EntityRef<Book>,
@@ -72,7 +67,7 @@ impl Mandate {
     }
 }
 
-#[worth_query_host::question(name = "fund.var",about=Scenario,
+#[question(name = "fund.var",about=Scenario,
     answered_by=worker(row=VarRun,name="fund.var_run",field=scenario,value=VarSummary,
         job=ComputeVarJob,destination=81,operation=1,purpose=VAR_PURPOSE,limits=LIMITS),
     parts(row=VarScenarioSliceRow,layout=var_layout),
@@ -119,14 +114,12 @@ pub struct VarScenarioSliceRow {
     #[worth(payload)]
     pub data: Option<BlobField<VarScenarioSlice>>,
 }
-fn var_layout(
-    q: &Mandate,
-) -> Result<Vec<PartLayout<VarScenarioSliceRow>>, worth_query_decl::Error> {
+fn var_layout(q: &Mandate) -> Result<Vec<PartLayout<VarScenarioSliceRow>>, DeclarationError> {
     Ok((0..q.buckets)
         .map(|bucket| ((q.horizon, bucket), ()))
         .collect())
 }
-#[worth_query_host::admit(for = VarRun)]
+#[admit(for = VarRun)]
 pub fn admit_var_run(
     q: &Mandate,
     summary: &VarSummary,
@@ -196,7 +189,7 @@ pub enum VarAuthority {
 }
 
 impl VarAuthority {
-    fn from_job_authority(authority: JobAuthority) -> Result<Self, worth_jobs::Error> {
+    fn from_job_authority(authority: JobAuthority) -> Result<Self, worth::worker::Error> {
         match authority {
             JobAuthority::Workload(agent) => Ok(Self::Workload { agent }),
             JobAuthority::Delegated {
@@ -214,12 +207,12 @@ impl VarAuthority {
                     grant,
                     entity,
                 }),
-                GrantTarget::Scope(_) => Err(worth_jobs::Error::InvalidConfig),
+                GrantTarget::Scope(_) => Err(worth::worker::Error::InvalidConfig),
             },
         }
     }
 
-    fn to_job_authority(&self) -> Result<JobAuthority, worth_jobs::Error> {
+    fn to_job_authority(&self) -> Result<JobAuthority, worth::worker::Error> {
         match *self {
             Self::Workload { agent } => Ok(JobAuthority::Workload(agent)),
             Self::DelegatedBranch {
@@ -229,7 +222,7 @@ impl VarAuthority {
             } => Ok(JobAuthority::Delegated {
                 agent,
                 grant,
-                target: GrantTarget::Branch(worth_query_host::BranchId::new(branch)),
+                target: GrantTarget::Branch(BranchId::new(branch)),
             }),
             Self::DelegatedEntity {
                 agent,
@@ -249,9 +242,9 @@ pub fn request_var(
     scenario: EntityRef<Scenario>,
     options: JobOptions,
     mode: VarMode,
-) -> Result<(EntityRef<VarRun>, JobId), worth_jobs::Error> {
-    let timeout_micros = worth_query_decl::Timestamp::whole_micros(options.timeout)
-        .map_err(|_| worth_jobs::Error::InvalidConfig)?;
+) -> Result<(EntityRef<VarRun>, JobId), worth::worker::Error> {
+    let timeout_micros = Timestamp::whole_micros(options.timeout)
+        .map_err(|_| worth::worker::Error::InvalidConfig)?;
     let authority = VarAuthority::from_job_authority(options.authority)?;
     s.act(RequestVar {
         scenario,
@@ -262,9 +255,9 @@ pub fn request_var(
     })
 }
 
-#[worth_query_decl::part()]
+#[part()]
 impl VarActions {
-    #[worth_query_host::action(
+    #[action(
     name = "fund.calibrate",
     subject = book,
     writes(Scenario)
@@ -290,7 +283,7 @@ impl VarActions {
         Ok(id)
     }
 
-    #[worth_query_host::action(
+    #[action(
     as = RequestVar,
     name = "fund.request",
     subject = scenario,
@@ -303,7 +296,7 @@ impl VarActions {
         timeout_micros: u64,
         max_attempts: u32,
         mode: VarMode,
-    ) -> Result<(EntityRef<VarRun>, JobId), worth_jobs::Error> {
+    ) -> Result<(EntityRef<VarRun>, JobId), worth::worker::Error> {
         let options = JobOptions {
             authority: authority.to_job_authority()?,
             timeout: Duration::from_micros(timeout_micros),

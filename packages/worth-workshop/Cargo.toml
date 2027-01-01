@@ -11,18 +11,12 @@ publish = false
 test = false
 
 [dependencies]
-worth-query-decl.workspace = true
-worth-query-host.workspace = true
-worth-query-open.workspace = true
-worth-query-ops.workspace = true
-worth-http = { workspace = true, features = ["http"] }
-worth-sso.workspace = true
-worth-jobs.workspace = true
+worth = { workspace = true, features = ["worker"] }
 base64 = "0.22"
 http = "1"
 
 [dev-dependencies]
-worth-devtools = { path = "../../crates/worth-devtools" }
+worth = { workspace = true, features = ["testing"] }
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 mio = { version = "1", features = ["os-poll", "net"] }
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }

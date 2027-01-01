@@ -2,7 +2,7 @@
 //! workload token, a session it had open, a lease it was handed, a
 //! delivery accepted but not yet admitted, new tokens and new dispatches.
 //! The pricing plugin and the buyer work on untouched.
-use worth_jobs::{InboxStatus, JobStatus, PluginHost, RejectReason};
+use worth::worker::{InboxStatus, JobStatus, PluginHost, RejectReason};
 use worth_workshop::PoLine;
 use worth_workshop::{ERP_ORDERS_PATH, SHIPMENT_CONFIRMED};
 

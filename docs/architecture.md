@@ -238,7 +238,7 @@ It does not authenticate history or certify unread lazy pages.
 ## 2. The Cargo DAG
 
 `tools/v2_guard.py` pins the dependency edges and the token rules on
-every PR. The 21 core packages appear in guard order. Each arrow lists direct
+every PR. The 25 core packages appear in guard order. Each arrow lists direct
 dependencies.
 
 ```text
@@ -257,14 +257,17 @@ dependencies.
 13 worth-macros      ← id                      (the only proc-macro crate)
 14 worth-query-decl  ← id, value, expr, authz, macros
 15 worth-query-settle ← id, value, exec, authz, relational, decl
-16 worth-query-host  ← id, value, decl, settle, relational, home, signal, store, exec, authz, merge
-17 worth-http        ← decl, host
-18 worth-net         ← decl, http, host
-19 worth-devtools    ← decl, host, store
-20 worth-sso         ← value, decl, host, http, net
-21 worth-jobs        ← value, decl, host, http, sso
-packages/worth-workshop     ← decl + host + http + sso + jobs (devtools, tests only)
-packages/fund-workbench     ← decl + host + http + jobs (sso, tests only)
+16 worth-query-runtime ← id, value, decl, settle, relational, home, signal, store, exec, authz, merge (internal, allowlisted)
+17 worth-query-host   ← id, value, decl, settle, runtime, relational, home, signal, store, exec, authz, merge
+18 worth-query-open   ← id, value, decl, settle, runtime, host, relational, home, store, exec, authz
+19 worth-query-ops    ← id, value, decl, settle, runtime, host, relational, home, signal, store, exec, authz
+20 worth-http         ← id, signal, decl, host
+21 worth-net          ← decl, http, host, ops
+22 worth-devtools     ← signal, decl, host, open, ops, store
+23 worth-sso          ← id, signal, value, decl, host, open, ops, http, net
+24 worth-jobs         ← id, value, decl, host, open, ops, http, sso
+25 worth              ← decl, host, open, ops, http, devtools, sso, jobs
+packages/*                  ← worth
 courts/*                    ← tier-2 test crates; no core package may depend on one
 ```
 
@@ -1895,13 +1898,11 @@ branch lands through the same governed fence as a human change:
 
 ## 7. Outside the core, by design
 
-- **`packages/`** holds userland. A package may import only the consumer
-  facades (`worth-query-decl` and `worth-query-host`) and the
-  public edge facades (`worth-http`, `worth-net`, `worth-sso`, `worth-jobs`,
-  `worth-devtools`). The declaration root exports the derives. The platform uses
-  `worth_query_decl::lowering` and expansions use the hidden `__macro` module.
-  An application never imports either module or a core crate beneath the facades, and it
-  holds no unit lock. The host owns conflict review, approval and joint publication.
+- **`packages/`** holds userland. Its only WORTH dependency is `worth`.
+  The prelude assembles declarations and session operations. The open and ops
+  modules expose startup and operator roles. Generated code resolves platform
+  bindings through the hidden expansion module. Applications use the public
+  facade and hold no unit lock. The host owns conflict review, approval and joint publication.
   `worth-workshop` is a whole purchase desk on the edge facades: passkey
   sign-in with step-up, PQ-signed ERP plugin jobs, monotonic signed
   webhooks, staged price review under a `MAIN` gate, and its plugin

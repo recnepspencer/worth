@@ -5,10 +5,9 @@
 //! into a main that moved meanwhile, it reads back whole after a
 //! checkpoint and a cold reopen, and nothing of it is reclaimable.
 
-use worth_query_decl::{EntityRef, InlineBytes};
-use worth_query_host::{ReadHead, MAIN};
-use worth_query_open::{RamDisk, RamMedia};
-use worth_query_ops::{ReclaimLimits, ReclaimReport};
+use worth::open::{RamDisk, RamMedia};
+use worth::ops::{ReclaimLimits, ReclaimReport};
+use worth::prelude::*;
 
 use super::bounds::logged;
 use super::program::{
@@ -59,9 +58,9 @@ fn holds(pin: &ReadHead<Parts>, rows: &[(AssemblyPart, Vec<Vec<u8>>)], ids: &Lan
     held == PARTS
 }
 
-fn reclaim(home: &worth_query_host::Home<Parts>) -> ReclaimReport {
+fn reclaim(home: &Home<Parts>) -> ReclaimReport {
     let limits = ReclaimLimits::UNBOUNDED;
-    worth_query_ops::OpsHome::new(home)
+    worth::ops::OpsHome::new(home)
         .reclaim_within_budget(limits)
         .unwrap()
 }
@@ -121,7 +120,7 @@ fn a_300_part_assembly_lands_in_one_commit_and_survives_merge_checkpoint_and_reo
     )
     .unwrap();
     branches.merge_branch(line, None, None).unwrap();
-    worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
+    worth::ops::OpsHome::new(&home).checkpoint().unwrap();
     drop(session);
     home.close().unwrap();
     drop(home);
@@ -130,6 +129,6 @@ fn a_300_part_assembly_lands_in_one_commit_and_survives_merge_checkpoint_and_reo
     let pin = home.session(engineer).unwrap().pin().unwrap();
     assert!(holds(&pin, &rows, &ids), "read back cold");
     assert_eq!(pin.row(sibling).unwrap(), bracket);
-    worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
+    worth::ops::OpsHome::new(&home).checkpoint().unwrap();
     assert_eq!(reclaim(&home), ReclaimReport::default());
 }

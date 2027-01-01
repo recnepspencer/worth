@@ -14,7 +14,7 @@ resolved rustdoc JSON (with `--document-hidden-items --document-private-items`):
 
 Generate rustdoc JSON for Host, Decl, Runtime, Settle and lower crates:
 
-    for name in query-host query-decl query-runtime query-settle authz exec \
+    for name in query-host query-decl query-runtime query-settle macros expr authz exec \
                 home id merge ptree relational schema signal store value; do
         RUSTC_BOOTSTRAP=1 cargo rustdoc -p worth-$name --lib -- \
             -Z unstable-options --output-format json \
@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import os
 from pathlib import Path
 
 STD_PREFIXES = ("std::", "core::", "alloc::")
@@ -38,6 +39,31 @@ STD_PREFIXES = ("std::", "core::", "alloc::")
 # and KMS implementer methods). Every entry is scoped to an exact
 # `(type, member)` or `(type, generics)` key.
 FOREIGN_METHOD_EXEMPTIONS: dict[str, set[str]] = {
+    # Made is sealed. Exporting its private supertrait would let an app
+    # authorize arbitrary action results. Keep all its public bounds audited.
+    "worth_query_decl::made::Made": {"worth_query_decl::made::sealed::Sealed"},
+    # Internal conversions and storage codecs, never caller-facing results.
+    "worth_query_runtime::core::log::CommitRecord::of": {"worth_relational::view::commit_meta::DisclosedCommit"},
+    "worth_relational::readings::recorded::RecordedRead::encode": {"worth_relational::error::Error"},
+    # Only the memo and live runtimes construct comparison views, persisted
+    # witnesses and route footprints. The recorded data itself stays audited.
+    "worth_relational::readings::recorded::RecordedReads::can_compare": {"worth_relational::view::ReadView"},
+    "worth_relational::readings::recorded::RecordedReads::evidence": {
+        "worth_relational::memo::stored::MemoWitness", "worth_relational::error::Error",
+    },
+    "worth_relational::readings::recorded::page::PageRoutes::recording": {
+        "worth_relational::view::footprint::WatchFootprint",
+    },
+    "worth_relational::readings::recorded::page::PageRoutes::still_covers": {
+        "worth_relational::view::ReadView",
+    },
+    "worth_relational::readings::recorded::page::PageRoutes::unchanged": {
+        "worth_relational::view::ReadView", "worth_relational::error::Error",
+    },
+    "worth_relational::readings::recorded::page::PageRoutes::watch": {
+        "worth_relational::view::ReadView", "worth_relational::view::footprint::WatchFootprint",
+        "worth_relational::error::Error",
+    },
     # Third-party zeroization bound on `RevealedSecret<T: zeroize::Zeroize>`.
     "worth_value::secrets::custody::RevealedSecret::generics": {"zeroize::Zeroize"},
     "worth_value::secrets::custody::RevealedSecret::expose": {"zeroize::Zeroize"},
@@ -421,7 +447,8 @@ def audit(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("doc", type=Path)
+    parser.add_argument("doc", nargs="?", type=Path,
+                        default=Path(os.environ.get("CARGO_TARGET_DIR", "target")) / "doc")
     parser.add_argument("--inventory", action="store_true")
     parser.add_argument("--max-exports", type=int, default=None)
     parser.add_argument("--max-methods", type=int, default=None)

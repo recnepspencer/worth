@@ -11,9 +11,7 @@ test = false
 doctest = false
 
 [dependencies]
-worth-query-decl.workspace = true
-worth-query-host.workspace = true
-worth-query-ops.workspace = true
+worth.workspace = true
 
 [lints]
 workspace = true

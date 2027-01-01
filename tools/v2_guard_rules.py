@@ -65,15 +65,13 @@ CORE: dict[str, frozenset[str]] = {
     "worth-jobs": frozenset({
         "worth-id", "worth-value", "worth-query-decl", "worth-query-host",
         "worth-query-open", "worth-query-ops", "worth-http", "worth-sso"}),
+    "worth": frozenset({
+        "worth-query-decl", "worth-query-host", "worth-query-open", "worth-query-ops",
+        "worth-http", "worth-jobs", "worth-sso", "worth-devtools"}),
 }
-DETERMINISTIC = frozenset(CORE) - {"worth-http", "worth-net", "worth-devtools", "worth-sso", "worth-jobs"}
-# Userland packages in packages/ sit above the facade, outside the core,
-# and may import only the consumer facades: the firewall that proves an
-# application builds on worth-query-decl + worth-query-host and the public
-# edge facades (HTTP, PQ-mTLS, identity, jobs, devtools) alone.
-USERLAND_FACADE = frozenset({
-    "worth-query-decl", "worth-query-host", "worth-query-open", "worth-query-ops",
-    "worth-http", "worth-net", "worth-sso", "worth-jobs", "worth-devtools"})
+DETERMINISTIC = frozenset(CORE) - {"worth", "worth-http", "worth-net", "worth-devtools", "worth-sso", "worth-jobs"}
+# Apps have one direct WORTH dependency, including tests and build scripts.
+USERLAND_FACADE = frozenset({"worth"})
 PROC_MACRO = "worth-macros"
 # Court trees that stand in for userland: CAD's end-to-end journeys name only
 # the consumer facades (no core package, no JSON), and of their court's own
@@ -82,8 +80,7 @@ USERLAND_COURTS = {
     "courts/cad-graph-court/tests/suite/large_geometry_spillover":
         ("cad_graph_court", frozenset({"allocations_during", "Allocated"})),
 }
-USERLAND_CRATES = frozenset({
-    "worth_query_decl", "worth_query_host", "worth_query_open", "worth_query_ops"})
+USERLAND_CRATES = USERLAND_FACADE
 CRATE_PATH = re.compile(r"\b(?:use|extern\s+crate)\s+(?:::\s*)?(\w+)\b|\b(worth_\w+|serde_json)\s*::")
 # -- OS time, global state, module DAG and lint configuration ----------------
 # Each source rule runs on sanitized source. OS time and sleep live in one
@@ -303,6 +300,8 @@ def check_userland_courts(guard: Guard) -> None:
         for path in [root.with_suffix(".rs"), *guard.tree.rust(root)]:
             code, rel = sanitize(guard.tree.read(path)), guard.rel(path)
             found_at = {}
+            if re.search(r"\b__private\b", code):
+                guard.error(rel, "macro internals are not a userland facade")
             for found in CRATE_PATH.finditer(code):
                 crate = found.group(1) or found.group(2)
                 if (crate.startswith("worth_") or crate == "serde_json") and crate not in USERLAND_CRATES:

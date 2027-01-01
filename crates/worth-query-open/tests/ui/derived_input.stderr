@@ -1,7 +1,7 @@
 error[E0560]: struct `NewAccount` has no field named `total`
-  --> crates/worth-query-open/tests/ui/derived_input.rs:10:9
+  --> crates/worth-query-open/tests/ui/derived_input.rs:11:9
    |
-10 |         total: 2,
+11 |         total: 2,
    |         ^^^^^ `NewAccount` does not have this field
    |
    = note: all struct fields are already assigned

@@ -1,5 +1,5 @@
-//! The CAD unblock gate for large geometry, driven through the consumer
-//! facades alone (`worth-query-decl`, `worth-query-host`): a producer
+//! The CAD unblock gate for large geometry, driven through the
+//! `worth` application facade. A producer
 //! derives a 19.47 MiB three-lumen sweep and a 25.8 MiB 34-slot wrap cut as
 //! ordinary typed outputs, with no storage annotation anywhere, and every
 //! transition a CAD home makes reads them back bit for bit.

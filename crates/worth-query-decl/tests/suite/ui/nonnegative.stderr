@@ -82,25 +82,23 @@ note: required by a bound in `ENTRIES::declared`
    | |_^ required by this bound in `declared`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0271]: type mismatch resolving `<Pairs as WorthGroup>::Key == (i64,)`
+error[E0277]: the trait bound `(i64, i64): worth_query_decl::invariant::rule::FloorKey<Account>` is not satisfied
   --> tests/suite/ui/nonnegative.rs:49:101
    |
 49 | const _: worth_query_decl::lowering::RuleDecl = worth_query_decl::lowering::RuleDecl::nonnegative::<ByPair>("bank.pair_floor");
-   |                                                                                                     ^^^^^^ type mismatch resolving `<Pairs as WorthGroup>::Key == (i64,)`
+   |                                                                                                     ^^^^^^ the trait `worth_query_decl::invariant::rule::FloorKey<Account>` is not implemented for `(i64, i64)`
    |
-note: expected this to be `(i64,)`
-  --> tests/suite/ui/nonnegative.rs:41:10
+help: the trait `worth_query_decl::invariant::rule::FloorKey<Account>` is not implemented for `(i64, i64)`
+      but it is implemented for `(i64,)`
+  --> src/invariant/rule.rs
    |
-41 | #[derive(worth_query_decl::WorthGroup)]
-   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = note: expected tuple `(i64,)`
-              found tuple `(i64, i64)`
+   | impl<O: WorthEntity> FloorKey<O> for (i64,) {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: required by a bound in `RuleDecl::nonnegative`
   --> src/invariant/rule.rs
    |
    |     pub const fn nonnegative<I: crate::reduction::WorthReduction>(name: &'static str) -> Self
    |                  ----------- required by a bound in this associated function
-   |     where
-   |         I::Group: crate::group::WorthGroup<Key = (i64,)>,
-   |                                            ^^^^^^^^^^^^ required by this bound in `RuleDecl::nonnegative`
-   = note: this error originates in the derive macro `worth_query_decl::WorthGroup` (in Nightly builds, run with -Z macro-backtrace for more info)
+...
+   |             FloorKey<<I::Group as crate::group::WorthGroup>::Owner>,
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RuleDecl::nonnegative`

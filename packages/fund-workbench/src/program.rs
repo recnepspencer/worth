@@ -2,12 +2,12 @@ use crate::close::*;
 use crate::graph::*;
 use crate::settlement::*;
 use crate::var::*;
-use worth_jobs::{JobDispatch, JobDispatcher, JobRun};
-use worth_query_decl::*;
+use worth::prelude::*;
+use worth::worker::{JobDispatch, JobDispatcher, JobRun};
 
-use worth_query_open::{Footprint, HomeBuilder};
+use worth::open::{Footprint, HomeBuilder};
 
-#[worth_query_decl::part(
+#[part(
     entities(
         Fund,
         LimitedPartner,
@@ -63,7 +63,7 @@ use worth_query_open::{Footprint, HomeBuilder};
 )]
 impl Markets {}
 
-worth_program! {
+program! {
     pub struct FundProgram;
     name:"fund.workbench",
     resources:[JobDispatcher<FundProgram>],

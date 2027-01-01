@@ -2,10 +2,8 @@
 //! inspect clearance pairs whose two witnesses it may read.
 use super::*;
 use sha2::{Digest, Sha256};
-use worth_query_host::Followed;
-use worth_query_host::PairQuery;
-use worth_query_open::{HomeBuilder, ProducerReads, RowSet, Unproduced};
-use worth_query_ops::ReadHeadOpsExt;
+use worth::open::HomeBuilder;
+use worth::ops::ReadHeadOpsExt;
 
 #[derive(Clone, Copy, WorthBinaryValue)]
 #[worth(name = "drawing.shape")]
@@ -52,7 +50,7 @@ pub struct Face {
 #[worth(name = "drawing.faces", on = Face, spatial(bounds))]
 pub struct FaceBoxes;
 
-#[worth_query_decl::listing(name = "drawing.scene", from = Face, public, order_by(number))]
+#[listing(name = "drawing.scene", from = Face, public, order_by(number))]
 pub struct Scene;
 
 #[derive(WorthEntity)]
@@ -63,7 +61,7 @@ pub struct Dimension {
     pub face: FollowRef<Face>,
 }
 
-#[worth_query_host::settle(name = "drawing.regenerate", reads(Part::{SHAPE, LENGTH}), emits(Face))]
+#[settle(name = "drawing.regenerate", reads(Part::{SHAPE, LENGTH}), emits(Face))]
 pub fn regenerate(
     r: &mut ProducerReads<'_, Regenerate>,
     part: EntityRef<Part>,
@@ -126,7 +124,7 @@ pub struct Clearance {
         pad = 0.25, reads(Face::BOUNDS, PartnerPart::BOUNDS), sensitive_detail(PartnerPart::UNIT_COST))]
 pub struct CheckClearance;
 
-#[worth_query_host::action(name = "drawing.seed", writes(Part, IncludesPart, PartnerPart))]
+#[action(name = "drawing.seed", writes(Part, IncludesPart, PartnerPart))]
 pub fn seed(
     d: &mut Draft<'_, Drawing, Seed>,
     private_length: i64,
@@ -152,7 +150,7 @@ pub fn seed(
     Ok((part, hidden))
 }
 
-#[worth_query_host::action(name = "drawing.select", writes(Dimension))]
+#[action(name = "drawing.select", writes(Dimension))]
 pub fn select(
     d: &mut Draft<'_, Drawing, Select>,
     part: EntityRef<Part>,
@@ -161,7 +159,7 @@ pub fn select(
     d.insert(Dimension { part, face })
 }
 
-#[worth_query_host::action(name = "drawing.edit", writes(Part::SHAPE))]
+#[action(name = "drawing.edit", writes(Part::SHAPE))]
 pub fn edit(
     d: &mut Draft<'_, Drawing, Edit>,
     part: EntityRef<Part>,
@@ -174,7 +172,7 @@ pub fn edit(
     d.set(part, Part::SHAPE, shape)
 }
 
-#[worth_query_host::action(name = "drawing.resize", writes(Part::LENGTH))]
+#[action(name = "drawing.resize", writes(Part::LENGTH))]
 pub fn resize(
     d: &mut Draft<'_, Drawing, Resize>,
     part: EntityRef<Part>,
@@ -183,7 +181,7 @@ pub fn resize(
     d.set(part, Part::LENGTH, length)
 }
 
-worth_program! {
+program! {
     pub struct Drawing;
     name: "drawing.program",
     declare: [Part, IncludesPart, TotalLength, Face, FaceBoxes, Scene, Dimension, Regenerate,
@@ -214,10 +212,7 @@ fn drawing() -> Home<Drawing> {
         .0
 }
 
-fn faces(
-    pin: &impl worth_query_host::ReadSource<Drawing>,
-    part: EntityRef<Part>,
-) -> Vec<EntityRef<Face>> {
+fn faces(pin: &impl ReadSource<Drawing>, part: EntityRef<Part>) -> Vec<EntityRef<Face>> {
     pin.as_view()
         .query(Scene)
         .unwrap()
@@ -229,7 +224,7 @@ fn faces(
 }
 
 /// Encode the actual released coordinates, identities and pair payloads.
-fn viewport(pin: &impl worth_query_host::ReadSource<Drawing>) -> Vec<u8> {
+fn viewport(pin: &impl ReadSource<Drawing>) -> Vec<u8> {
     let mut bytes = Vec::new();
     for row in pin.as_view().query(Scene).unwrap().rows() {
         let id = row.id().unwrap();

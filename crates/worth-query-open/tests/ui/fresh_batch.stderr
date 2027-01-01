@@ -1,14 +1,14 @@
 error[E0277]: `Adjust` needs `FreshAuthentication`. Run it separately from the batch
-  --> crates/worth-query-open/tests/ui/fresh_batch.rs:17:72
+  --> crates/worth-query-open/tests/ui/fresh_batch.rs:18:36
    |
-17 |     let _: worth_query_host::Batch<Banking> = worth_query_host::batch![input];
-   |                                               -------------------------^^^^^-
-   |                                               |                        |
-   |                                               |                        remove `Adjust` from this batch
-   |                                               required by a bound introduced by this call
+18 |     let _: Batch<Banking> = batch![input];
+   |                             -------^^^^^-
+   |                             |      |
+   |                             |      remove `Adjust` from this batch
+   |                             required by a bound introduced by this call
    |
    = help: the trait `Batchable<Adjust>` is not implemented for `FreshAuthentication`
-note: required by a bound in `Batch::<P>::push`
+note: required by a bound in `worth::prelude::Batch::<P>::push`
   --> crates/worth-query-host/src/write/batch.rs:49:23
    |
 46 |     pub fn push<A>(&mut self, action: A)

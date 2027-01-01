@@ -1,5 +1,5 @@
 //! The desk's only publication of a reviewed supplier price.
-use worth_query_host::{Approval, ConflictReview, Receipt, Session};
+use worth::prelude::*;
 
 use crate::{Error, PurchaseDesk, Workshop, PRICE_INTAKES};
 

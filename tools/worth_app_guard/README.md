@@ -46,7 +46,7 @@ positive and two negative cases per rule.
 
 | Rule | Severity | Refuses |
 |---|---|---|
-| `facade-only` | error | Cargo dependencies (`[workspace.dependencies]`, `package =` aliases and `target.'..'` tables resolved) on a `worth-*` package other than a userland facade (`v2_guard_rules.USERLAND_FACADE`) or the app's own code, which is a `path` dependency inside the root. A git, registry or outside path dependency is never exempt, even if a local crate has the same name. Rust paths are checked against the dependencies of the file's own package. Import derives from `worth_query_decl`. Direct `worth-macros` dependencies and imports of `worth_query_decl::lowering` or `worth_query_decl::__macro` are rejected. |
+| `facade-only` | error | Cargo dependencies (`[workspace.dependencies]`, `package =` aliases and `target.'..'` tables resolved) on a `worth-*` package other than a userland facade (`v2_guard_rules.USERLAND_FACADE`) or the app's own code, which is a `path` dependency inside the root. A git, registry or outside path dependency is never exempt, even if a local crate has the same name. Rust paths are checked against the dependencies of the file's own package. Import `worth::prelude::*`. The guard rejects direct platform dependencies and imports of `worth::__private`. |
 | `memo-smuggle` | error | Ignoring the recipe arguments to probe with `Err(Error::NotExecuted { .. })` or put a bare precomputed value with `Ok(mass)`. Compute inside the callback. |
 | | advisory | An installed `recipe` closure mentions an outer `pin`, `snapshot`, `session` or `home`. Use `Reads::ask` for child readings. The scan checks common inline forms by name and cannot resolve aliases or local shadowing. |
 | `conflict-ladder` | error | Comparing a field conflict's `.row` or `.field` to a string or `ROW_NAME`, or calling `choose_field`. Use `conflict.matches_field(Task::DUE_DATE)` for typed dispatch. |
@@ -119,7 +119,7 @@ is stale.
 5. Keep the pin: re-copy the entries when this file changes.
    `clippy_control.py` proves against this checkout that every path
    resolves, follows a rename such as
-   `use worth_query_decl::ScopeKey as Sk; Sk::__from_raw_storage(1)`, and leaves lawful
+   `use worth::prelude::ScopeKey as Sk; Sk::__from_raw_storage(1)`, and leaves lawful
    calls alone.
 
 `ExecutionBudget::new`, `Work::new`, `CancellationToken::never` and
