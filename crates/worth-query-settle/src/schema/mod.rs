@@ -132,7 +132,7 @@ impl Lowered {
             topological_ranks,
             folds: _,
             reaches: _, // Checked at assembly, read through the program.
-            naming,
+            naming: _,
             observed: _, // Volatile channels have no stored schema.
             effects: _,  // Sent, never stored in a schema.
             // Field indexes come with the entities and records, so the
@@ -287,7 +287,7 @@ impl Lowered {
             builder = builder.aspect(output.aspect).derived(output.derived);
         }
         let mut schemes = BTreeMap::new();
-        for scheme in naming {
+        for scheme in program.naming_schemes() {
             let name = scheme.name();
             let lowered = lower_scheme(program, scheme)?;
             schemes.insert(name, (lowered.id(), *scheme));

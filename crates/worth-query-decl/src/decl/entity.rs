@@ -170,6 +170,7 @@ pub struct EntityDecl {
     freeze: Option<FrozenWhen>,
     principal: bool,
     key: Option<(crate::decl::KeyDecl, bool)>,
+    pub(crate) lineage: Option<(&'static crate::naming::NamingSchemeDecl, bool)>,
 }
 
 impl EntityDecl {
@@ -226,6 +227,7 @@ impl EntityDecl {
             freeze: None,
             principal: false,
             key: None,
+            lineage: None,
         }
     }
 
@@ -237,6 +239,16 @@ impl EntityDecl {
 
     pub const fn deadline(&self) -> Option<(u16, &'static str)> {
         self.deadline
+    }
+
+    #[doc(hidden)]
+    pub const fn lineage(
+        mut self,
+        scheme: &'static crate::naming::NamingSchemeDecl,
+        native: bool,
+    ) -> Self {
+        self.lineage = Some((scheme, native));
+        self
     }
 
     pub const fn emitted(mut self, key: crate::decl::KeyDecl, owner_wide: bool) -> Self {

@@ -1,0 +1,19 @@
+error[E0308]: mismatched types
+ --> tests/suite/ui/donor_key.rs:6:28
+  |
+6 |     let _ = row.split_from(7_u64);
+  |                 ---------- ^^^^^ expected `Number`, found `u64`
+  |                 |
+  |                 arguments to this method are incorrect
+  |
+note: method defined here
+ --> $WORKSPACE/crates/worth-query-settle/src/produce/rows/slot.rs
+  |
+  |     pub fn split_from(&self, parent: <E as EmittedEntity>::Key) -> Result<(), ProducerStop> {
+  |            ^^^^^^^^^^
+
+error[E0308]: mismatched types
+ --> tests/suite/ui/donor_key.rs:7:30
+  |
+7 |     let _ = row.merged_from([1_u64, 2_u64]);
+  |                              ^^^^^ expected `Number`, found `u64`

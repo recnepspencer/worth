@@ -75,10 +75,9 @@ pub use program::{install, FundProgram, OpenFund, OpenFundOp};
 pub use settlement::{
     cancel_trade, precede, rebook, reinstate_trade, Allocation, Book, BookExposure, BookHedge,
     CancelledTrade, CashLedger, CollateralRequired, Desk, DeskAccount, DeskKind, DeskNav, Exposure,
-    Fill, Fund, Hedge, HedgeOp, LimitBreach, LimitedPartner, LotKey, LotNames, LotRole,
-    MarginCallActive, Membership, NewHedge, PeriodCloseReferences, PositionLot, Positions,
-    Precedes, RiskBuckets, RiskLimitCheck, RiskRefusal, SettlementDep, ShortProbe, Trade, TradeOp,
-    TradeOrder, TradeSettle, WithinLimits,
+    Fund, Hedge, HedgeOp, LimitBreach, LimitedPartner, LotKey, MarginCallActive, Membership,
+    PositionLot, Positions, Precedes, RiskBuckets, RiskLimitCheck, RiskRefusal, SettlementDep,
+    ShortProbe, Trade, TradeOp, TradeOrder, TradeSettle, WithinLimits,
 };
 pub use var::{
     request_var, Calibrate, Calibration, ComputeIntradayVarJob, ComputeVarJob, Mandate, RequestVar,

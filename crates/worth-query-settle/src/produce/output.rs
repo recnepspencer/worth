@@ -95,8 +95,9 @@ impl SettlementBindings {
                 .collect(),
             layouts: read,
             emitted,
-            naming: program.parts().naming,
-            schemes: (program.parts().naming.iter())
+            schemes: program
+                .naming_schemes()
+                .iter()
                 .map(|scheme| {
                     let lowered = crate::schema::lower_scheme(program, scheme)?;
                     Ok((scheme.name(), (lowered.id(), *scheme)))

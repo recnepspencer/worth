@@ -37,10 +37,11 @@ pub use crate::group::{
 pub use crate::handles::{Approves, RelationId};
 pub use crate::invariant::{
     BranchGateDecl, BranchPolicyDecl, ChangedKey, ChangedRow, CheckReads, Delta, EdgeDirection,
-    Follow, FollowDecl, FollowHop, GateReads, InvariantScope, LinkChange, LinkDelta, LoweredGate,
-    PolicyGate, Prior, Projected, ProjectedRow, Row, RowsAreReadInCheck, RuleBinding, RuleChanges,
-    RuleCheck, RuleDecl, RuleInput, StoredRow, Watch, WorthBoundChangeRule, WorthBoundInvariant,
-    WorthBranchPolicy, WorthGate, WorthInvariant, WorthReferenceGate, WorthRule, MAX_FOLLOW_HOPS,
+    Follow, FollowDecl, FollowHop, Follows, GateReads, InvariantScope, LinkChange, LinkDelta,
+    LoweredGate, PolicyGate, Prior, Projected, ProjectedRow, Row, RowsAreReadInCheck, RuleBinding,
+    RuleChanges, RuleCheck, RuleDecl, RuleInput, StoredRow, Watch, WorthBoundChangeRule,
+    WorthBoundInvariant, WorthBranchPolicy, WorthGate, WorthInvariant, WorthReferenceGate,
+    WorthRule, MAX_FOLLOW_HOPS,
 };
 pub use crate::key::{KeyPart, WorthKey};
 pub use crate::names::name_digest;
@@ -48,7 +49,8 @@ pub use crate::naming::{NamingSchemeDecl, SplitRule, WorthNameDiscriminator, Wor
 pub use crate::observed::{ObservedChannelDecl, WorthObservedChannel};
 pub use crate::parts::{FamilyAnswer, FamilyPart, Packed, PartKey, PartLayout};
 pub use crate::pending::{
-    EmittedEntity, Endpoint, KeyReach, New, OwnerKeyed, Slot, SubjectKeyed, Target, UnboundRelation,
+    EmittedEntity, EmittedNames, Endpoint, KeyReach, New, OwnerKeyed, SubjectKeyed, Target,
+    UnboundRelation,
 };
 pub use crate::probe::{
     lower_interval_probe, lower_ordered_probe, lower_partitioned_spatial_probe, lower_set_probe,

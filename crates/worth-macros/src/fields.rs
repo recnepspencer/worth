@@ -24,6 +24,7 @@ pub(crate) struct Field {
     /// refused it.
     pub(crate) gated: bool,
     pub(crate) packed: bool,
+    pub(crate) follow: bool,
     pub(crate) standing_for: Option<usize>,
     pub(crate) named: Option<TokenStream>,
     pub(crate) fk_link: Option<TokenStream>,
@@ -69,6 +70,7 @@ pub(crate) fn named_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field>
                 attrs: Attrs::parse(&field.attrs, field.span())?,
                 gated: false,
                 packed: false,
+                follow: false,
                 standing_for: None,
                 named: None,
                 fk_link: None,
@@ -264,6 +266,8 @@ pub(crate) fn emit_row(
         quote!(())
     };
     let mut decls = Vec::new();
+    let mut standings = Vec::new();
+    let mut placeholders = Vec::new();
     let mut handles = Vec::new();
     let mut reads = Vec::new();
     let mut writes = Vec::new();
@@ -340,6 +344,16 @@ pub(crate) fn emit_row(
         decls.push(quote_spanned! {field_ty.span()=>
             ::worth_query_decl::lowering::FieldDecl::of::<#field_ty>(#field_name) #disclosure #merging #check_name
         });
+        if field.follow {
+            let standing = format!("{field_name}_standing");
+            standings.push(quote! {
+                ::worth_query_decl::lowering::FieldDecl::of::<::worth_query_decl::NameStanding>(#standing)
+                    #disclosure .standing_for(#index).check_name()
+            });
+            placeholders.push(quote!(::worth_query_decl::lowering::FieldType::write_slot(
+                ::worth_query_decl::NameStanding::Unresolved
+            )?));
+        }
         let (vis, handle) = (&field.vis, constant(&field.ident));
         let ident = &field.ident;
         reads.push(quote!(#ident: slots.field(#index)?));
@@ -376,10 +390,10 @@ pub(crate) fn emit_row(
             type Kind = #kind;
             const ROW_NAME: &'static str = #name;
             const VERSION: u16 = #version;
-            const FIELDS: &'static [::worth_query_decl::lowering::FieldDecl] = &[#(#decls),*];
+            const FIELDS: &'static [::worth_query_decl::lowering::FieldDecl] = &[#(#decls,)* #(#standings),*];
             #inline_writes_const
             fn into_slots(self) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::lowering::Value>>, ::worth_query_decl::Error> {
-                ::core::result::Result::Ok(::std::vec![#(#writes),*])
+                ::core::result::Result::Ok(::std::vec![#(#writes,)* #(#placeholders),*])
             }
             fn from_slots(slots: &[::core::option::Option<::worth_query_decl::lowering::Value>]) -> ::core::result::Result<Self, ::worth_query_decl::Error> {
                 let slots = ::worth_query_decl::lowering::RowSlots::admit::<Self>(slots)?;

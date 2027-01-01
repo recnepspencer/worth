@@ -37,6 +37,7 @@ pub struct ProgramDecl {
     name: &'static str,
     version: u16,
     parts: ProgramParts,
+    naming: Vec<crate::naming::NamingSchemeDecl>,
     schemas: BTreeMap<&'static str, SchemaDescriptor>,
     expressions: Expressions,
     filters: BTreeMap<&'static str, RowFilter>,
@@ -173,6 +174,7 @@ impl ProgramDecl {
             version,
             parts: *parts,
             entities: catalog.entities,
+            naming: catalog.naming,
             relations,
             schemas,
             filters,
@@ -278,6 +280,11 @@ impl ProgramDecl {
                     .map(RelationDecl::field_decls)
             })?;
         Some(row_shape(fields))
+    }
+
+    /// Explicit and emitted schemes, checked together during assembly.
+    pub fn naming_schemes(&self) -> &[crate::naming::NamingSchemeDecl] {
+        &self.naming
     }
 
     /// Every list as the program declares it.

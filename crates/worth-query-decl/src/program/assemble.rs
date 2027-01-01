@@ -18,6 +18,7 @@ use worth_value::{GraphLaw, MergeLaw};
 pub(super) struct Catalog<'a> {
     pub(super) parts: &'a ProgramParts,
     pub(super) entities: BTreeMap<&'static str, &'static EntityDecl>,
+    pub(super) naming: Vec<crate::naming::NamingSchemeDecl>,
     pub(super) rows: BTreeMap<&'static str, &'static [FieldDecl]>,
 }
 
@@ -48,7 +49,7 @@ impl<'a> Catalog<'a> {
             reductions,
             indexes,
             rules,
-            naming,
+            naming: _,
             observed,
             // Named in governance; none is a row or an operation.
             abilities: _,
@@ -56,6 +57,18 @@ impl<'a> Catalog<'a> {
             policies: _,
             effects: _, // Named by their types.
         } = *parts;
+        // Register one scheme per native target. Address-only declarations
+        // acquire the same lineage only when a field follows that target.
+        let followed: BTreeSet<_> = entities
+            .iter()
+            .flat_map(|entity| entity.field_decls())
+            .filter_map(|field| field.name_scheme().map(|scheme| scheme.name()))
+            .collect();
+        let mut naming = parts.naming.to_vec();
+        naming.extend(entities.iter().filter_map(|entity| {
+            let (scheme, native) = entity.lineage?;
+            (native || followed.contains(scheme.name())).then_some(*scheme)
+        }));
         let declarations = entities
             .iter()
             .map(|d| (d.name(), d.field_decls()))
@@ -105,6 +118,7 @@ impl<'a> Catalog<'a> {
         Ok(Self {
             parts,
             entities,
+            naming,
             rows,
         })
     }

@@ -60,7 +60,7 @@ fn hedge_requires_a_choice_after_split_and_consolidation() -> Result {
         .first()
         .ok_or("missing lot")?
         .id()?;
-    let name = pin.named::<LotNames>(id)?;
+    let name = pin.follow(id)?;
     s.act(Run::fresh(BookHedge {
         op: HedgeOp::Book {
             buyer: m.buyer,
@@ -87,12 +87,7 @@ fn hedge_requires_a_choice_after_split_and_consolidation() -> Result {
     stage_trade(&s, t, 5000)?.adopt(None)?;
     let split = s.pin()?;
     assert_eq!(split.query(Positions)?.rows().len(), 2);
-    assert_eq!(
-        split
-            .broken_references::<PeriodCloseReferences, _>(m.buyer)?
-            .len(),
-        1
-    );
+    assert_eq!(split.broken(Hedge::TARGET_LOT, m.buyer)?.len(), 1);
     write(Allocation::Consolidate {
         first: 8,
         second: 9,
@@ -383,7 +378,7 @@ fn cancellation_restores_lot_and_rebooking_changes_the_partition() -> Result {
             .first()
             .ok_or("no position")?
             .id()?;
-        Ok((p.named::<LotNames>(id)?, p.row(id)?.desk))
+        Ok((p.follow(id)?, p.row(id)?.desk))
     };
     let original = position()?;
     let deletion = cancel_trade(&s, t)?;

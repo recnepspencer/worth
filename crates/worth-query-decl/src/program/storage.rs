@@ -72,7 +72,7 @@ pub(super) fn check_storage(
     for index in parts.indexes.iter().chain(parts.declared_indexes()) {
         check_index(catalog, index)?;
     }
-    for scheme in parts.naming {
+    for scheme in &catalog.naming {
         check_naming(catalog, scheme)?;
     }
     for query in parts.queries {

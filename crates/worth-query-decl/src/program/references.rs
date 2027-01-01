@@ -49,7 +49,9 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                         .flat_map(|p| p.gates())
                         .filter(|g| g.subject().is_none());
                     match policy {
-                        crate::row::OnBroken::Ask if gates.next().is_none() => {
+                        crate::row::OnBroken::Ask
+                            if !gates.any(|g| g.reference_field.is_none()) =>
+                        {
                             return Err(invalid("on_broken = ask requires a reference gate"))
                         }
                         crate::row::OnBroken::Block(name) if !gates.any(|g| g.name() == name) => {
@@ -94,7 +96,7 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                             } else {
                                 <crate::NameStanding as crate::field::FieldType>::IDENTITY
                             }
-                        && catalog.parts.naming.contains(scheme)
+                        && catalog.naming.contains(scheme)
                         && worth_authz::FieldPolicy::fed([shape.policy(), output.shape().policy()])
                             == Some(output.shape().policy())
                 }

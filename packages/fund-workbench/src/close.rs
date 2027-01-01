@@ -1,10 +1,7 @@
 //! The signatory confirms a specific run on a reviewed head. Two other
 //! officers approve the latest close case. The transaction relies on both
 //! durable answers and the quote through publication.
-use crate::{
-    Book, DealerQuote, FundProgram, PeriodCloseReferences, RiskLimitCheck, RiskRefusal, Scenario,
-    VarRun,
-};
+use crate::{Book, DealerQuote, FundProgram, Hedge, RiskLimitCheck, RiskRefusal, Scenario, VarRun};
 use std::num::NonZeroU8;
 use worth_query_decl::*;
 use worth_query_host::{
@@ -13,7 +10,6 @@ use worth_query_host::{
     Draft, Error, ReviewedHead, Run, RunKey, Session, SnapshotRead, Work,
 };
 use worth_query_open::{AnswerRejection, UploadedParts};
-use worth_query_ops::OpsDraftAdvancedExt;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
 #[worth(name = "fund.period_state")]
@@ -316,7 +312,7 @@ pub fn close_accounting_period(
         return Err(blocked());
     }
     d.read_field(p.quote, DealerQuote::EXPIRES_AT)?;
-    d.require_unbroken::<PeriodCloseReferences, _>(desk)?;
+    d.unbroken(Hedge::TARGET_LOT, desk)?;
     d.set(period, AccountingPeriod::STATE, PeriodState::Closed)
 }
 

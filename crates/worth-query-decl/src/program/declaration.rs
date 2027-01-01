@@ -71,6 +71,8 @@ pub trait WorthDeclaration: 'static {
     type Binding: 'static;
     const ENTRY: ProgramEntry;
     #[doc(hidden)]
+    const REFERENCE_POLICY: ProgramEntry = ProgramEntry::None;
+    #[doc(hidden)]
     fn register_reduction<V: ReductionRegistry>(_registry: &mut V) {}
     #[doc(hidden)]
     fn register_fold<V: FoldRegistry>(_registry: &mut V) {}

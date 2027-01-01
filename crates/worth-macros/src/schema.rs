@@ -15,22 +15,33 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut fields = named_fields(&input, "schema declaration")?;
     let ident = &input.ident;
 
+    let declaration = |policy: TokenStream| {
+        quote! {
+            impl ::worth_query_decl::__macro::WorthDeclaration for #ident {
+                type Kind = ::worth_query_decl::lowering::Entity;
+                type Binding = ::worth_query_decl::__macro::ManualBound;
+                const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+                    ::worth_query_decl::__macro::ProgramEntry::Entity(<Self as ::worth_query_decl::lowering::WorthEntity>::ENTITY);
+                #policy
+            }
+        }
+    };
     let version = attrs.version()?;
     let name = attrs.name("acme.account")?;
     if let Some(question) = attrs.take("answers")? {
-        return crate::answer::derive(ident, &name, version, question.path()?, attrs, fields);
+        let answer = crate::answer::derive(ident, &name, version, question.path()?, attrs, fields)?;
+        let entry = declaration(TokenStream::new());
+        return Ok(quote!(#answer #entry));
     }
     let packed = attrs.has("part_of");
     let family = crate::parts::declaration(ident, &mut attrs, &mut fields)?;
     let indexes = field_index::take(&name, &mut fields, Some((ident, &input.vis)))?;
     let fks = crate::fk::take_fks(ident, &input.vis, &name, &mut fields)?;
     let ranks = crate::fk::take_ranks(ident, &mut fields)?;
-    pair_names(
-        &mut fields,
-        attrs.has("local_key") || attrs.has("emitted_key"),
-    )?;
-    let (new, origin, key_decl) = if attrs.has("local_key") || attrs.has("emitted_key") {
-        pending(ident, &input.vis, &fields, &mut attrs)?
+    let emitted = attrs.has("emitted") || attrs.has("local_key") || attrs.has("emitted_key");
+    let (markers, policy) = pair_names(ident, &name, &mut fields, emitted)?;
+    let (new, origin, key_decl) = if emitted {
+        pending(&input, &fields, &mut attrs, &name)?
     } else {
         (
             new_entity(ident, &input.vis, &fields, &mut attrs)?,
@@ -67,7 +78,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         ranks,
     )?;
     attrs.finish(ENTITY_KEYS)?;
-    Ok(quote!(#row #entity #new #admission #family))
+    let entry = declaration(policy);
+    Ok(quote!(#row #entity #new #admission #family #entry #markers))
 }
 
 /// Keep diagnostics on the use site even when an alias or an imported

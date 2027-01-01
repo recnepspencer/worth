@@ -10,15 +10,12 @@ use std::sync::Arc;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthBinaryValue, WorthEntity,
-    WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery, WorthScalar,
+    WorthIndex, WorthKey, WorthProducer, WorthQuery, WorthScalar,
 };
-use worth_query_host::{
-    Acted, Draft, EntityName, Error, Grant, GrantTarget, Home, HomeId, Run, Session, MAIN,
-};
+use worth_query_host::{Acted, Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session, MAIN};
 use worth_query_open::{
     CursorKey, DirectoryMode, HomeBuilder, HomeConfig, ManualClock, Media, RamDisk, RamMedia,
 };
-use worth_query_ops::OpsDraftAdvancedExt;
 
 pub const HOME: HomeId = HomeId::from_bytes([0xCA; 16]);
 pub const MIB: usize = 1 << 20;
@@ -99,23 +96,27 @@ pub struct CutsByName;
 #[worth(name = "cad.quotes", from = Quote, public, order_by(name))]
 pub struct Quotes;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(name = "cad.roles")]
-#[repr(u16)]
-pub enum Role {
-    Cut = 1,
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
+#[worth(name = "cad.shell_key", version = 1, life = owner)]
+pub struct ShellKey(pub u32);
+
+#[derive(WorthEntity)]
+#[worth(name = "cad.cut_shell", disclosed_with = WrapCutFeature, via = cut, emitted, key(ShellKey))]
+pub struct CutShell {
+    pub cut: EntityRef<WrapCutFeature>,
+    pub faces: u32,
 }
 
-#[derive(WorthNamingScheme)]
-#[worth(name = "cad.cut_names", entity = WrapCutFeature, role = Role)]
-pub struct CutNames;
+#[derive(WorthQuery)]
+#[worth(name = "cad.cut_shells", from = CutShell, public, order_by(faces))]
+pub struct CutShells;
 
 #[derive(WorthProducer)]
 #[worth(name = "cad.sweep_solver", subject = SweepFeature, output = SolidPayload, reads(SweepFeature::{LUMENS, REVISION}))]
 pub struct SweepSolver;
 
 #[derive(WorthProducer)]
-#[worth(name = "cad.wrap_cut_solver", subject = WrapCutFeature, output = SolidPayload, reads(WrapCutFeature::{REVISION, SLOT_COUNT}))]
+#[worth(name = "cad.wrap_cut_solver", subject = WrapCutFeature, output = SolidPayload, emits(CutShell), reads(WrapCutFeature::{REVISION, SLOT_COUNT}))]
 pub struct WrapCutSolver;
 
 #[worth_query_host::action(name = "cad.insert_sweep", writes(SweepFeature))]
@@ -149,19 +150,17 @@ pub fn insert_named_cut(
     name: FeatureName,
     slots: u32,
     note: BoundedString<256>,
-) -> Result<(EntityRef<WrapCutFeature>, EntityName), Error> {
-    let raw = name.as_str().as_bytes().to_vec();
+) -> Result<EntityRef<WrapCutFeature>, Error> {
     let cut = d.insert(WrapCutFeature {
         name,
         slot_count: slots,
         revision: 0,
     })?;
-    let (entity_name, _) = d.name_entity(cut, "cad.cut_names", &raw)?;
     d.insert(PartNote {
         feature: cut,
         text: note,
     })?;
-    Ok((cut, entity_name))
+    Ok(cut)
 }
 
 #[worth_query_host::action(
@@ -180,13 +179,11 @@ pub fn insert_sweep_and_cut(
         lumens: 3,
         revision: 0,
     })?;
-    let raw = cut_name.as_str().as_bytes().to_vec();
     let cut = d.insert(WrapCutFeature {
         name: cut_name,
         slot_count: slots,
         revision: 0,
     })?;
-    let (_name, _) = d.name_entity(cut, "cad.cut_names", &raw)?;
     d.insert(PartNote {
         feature: cut,
         text: note,
@@ -377,7 +374,7 @@ worth_program! {
         ReviseCut, ReviseSweep, ReviseBoth, DeleteCut,
         InsertAssembly, InsertSinglePart, InsertPartsRange,
         InsertQuotesBatch, InsertQuote, SetQuoteName, SetQuoteCost, SetPartName,
-        CutNames, Quotes,
+        CutShell, CutShells, Quotes,
     ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -436,10 +433,11 @@ pub fn sized(builder: HomeBuilder<Parts>, sweep: usize, cut: usize) -> HomeBuild
             let revision = reads.read_field(id, SweepFeature::REVISION)?;
             Ok(payload(sweep, seed(1, lumens, revision), lumens * 6))
         })
-        .bind_producer::<WrapCutSolver>(move |reads, id| {
+        .bind_row_producer::<WrapCutSolver>(move |reads, id, rows| {
             let slots = reads.read_field(id, WrapCutFeature::SLOT_COUNT)?;
             let revision = reads.read_field(id, WrapCutFeature::REVISION)?;
             let faces = slots * FACES_PER_SLOT;
+            rows.put(ShellKey(0), NewCutShell { faces })?;
             Ok(payload(cut, seed(2, slots, revision), faces))
         })
 }

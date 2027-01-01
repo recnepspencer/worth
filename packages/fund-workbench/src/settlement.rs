@@ -2,7 +2,7 @@
 use crate::FundProgram;
 use worth_query_decl::*;
 use worth_query_host::{Acted, ChargedBytes, CommitId, Draft, Error, Receipt, Run, Session};
-use worth_query_open::{NamePlan, ProducerReads, RowSet, Unproduced};
+use worth_query_open::{ProducerReads, RowSet, Unproduced};
 
 #[derive(WorthEntity)]
 #[worth(name = "fund.fund", structural)]
@@ -97,12 +97,8 @@ pub struct ShortProbe;
 #[worth(name = "fund.lot", version = 1, life = owner)]
 pub struct LotKey(pub u64);
 
-#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd, WorthKey)]
-#[worth(name = "fund.fill_occurrence", version = 1)]
-pub struct FillOccurrence(pub EntityRef<Trade>);
-
 #[derive(WorthEntity)]
-#[worth(name = "fund.position", disclosed_with = DeskAccount, via = desk, emitted_key = LotKey)]
+#[worth(name = "fund.position", disclosed_with = DeskAccount, via = desk, emitted, key(LotKey))]
 pub struct PositionLot {
     pub desk: EntityRef<DeskAccount>,
     #[worth(public_projection)]
@@ -119,38 +115,15 @@ pub struct CashLedger {
     pub cents: i64,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(name = "fund.roles")]
-#[repr(u16)]
-pub enum LotRole {
-    Fill = 1,
-}
-#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, WorthNameDiscriminator)]
-#[worth(name = "fund.fill", role = LotRole)]
-pub struct Fill {
-    pub number: u64,
-}
-#[derive(WorthNamingScheme)]
-#[worth(name = "fund.lots", entity = PositionLot, role = LotRole, split(Fill = Fill))]
-pub struct LotNames;
-
 #[derive(WorthEntity)]
 #[worth(name = "fund.hedge", disclosed_with = DeskAccount, via = buyer)]
 pub struct Hedge {
     pub buyer: EntityRef<DeskAccount>,
     #[worth(fk(name = "fund.hedges_at", on_delete = block, target_ability = Read))]
     pub desk: EntityRef<DeskAccount>,
-    #[worth(within = desk, on_broken = ask, standing = lot_standing)]
-    pub target_lot: NamedRef<LotNames>,
-    pub lot_standing: NameStanding,
+    #[worth(follows, within = desk)]
+    pub target_lot: Ref<PositionLot>,
 }
-
-#[derive(WorthReferenceGate)]
-#[worth(name = "fund.close_references")]
-pub struct PeriodCloseReferences;
-#[derive(WorthPolicy)]
-#[worth(name = "fund.close_policy", gates(PeriodCloseReferences))]
-pub struct ClosePolicy;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
 #[worth(name = "fund.risk_refusal", structural)]
@@ -203,11 +176,11 @@ pub enum HedgeOp {
     Book {
         buyer: EntityRef<DeskAccount>,
         desk: EntityRef<DeskAccount>,
-        target_lot: NamedRef<LotNames>,
+        target_lot: Ref<PositionLot>,
     } = 0,
     Retarget {
         hedge: EntityRef<Hedge>,
-        target_lot: NamedRef<LotNames>,
+        target_lot: Ref<PositionLot>,
     } = 1,
     Delete {
         hedge: EntityRef<Hedge>,
@@ -224,16 +197,11 @@ pub fn book_hedge(
             buyer,
             desk,
             target_lot,
-        } => Ok(Some(
-            d.insert(
-                NewHedge {
-                    buyer,
-                    desk,
-                    target_lot,
-                }
-                .build()?,
-            )?,
-        )),
+        } => Ok(Some(d.insert(Hedge {
+            buyer,
+            desk,
+            target_lot,
+        })?)),
         HedgeOp::Retarget { hedge, target_lot } => {
             d.set(hedge, Hedge::TARGET_LOT, target_lot)?;
             Ok(Some(hedge))

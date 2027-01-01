@@ -11,7 +11,7 @@ use worth_query_open::{
     CursorKey, ExecutionProfile, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk,
     RamMedia,
 };
-use worth_query_ops::{HomeWorker, OpsHome, PinnedSnapshotOpsExt};
+use worth_query_ops::{HomeWorker, OpsHome};
 
 use std::{
     io::{Read, Write},
@@ -307,7 +307,7 @@ fn split_hedged_lot(s: &User, m: &Market) -> Result<EntityRef<Hedge>> {
         .last()
         .ok_or("missing hedge target")?
         .id()?;
-    let name = pin.named::<LotNames>(lot)?;
+    let name = pin.follow(lot)?;
     let hedge = s
         .act(Run::fresh(BookHedge {
             op: HedgeOp::Book {
@@ -389,7 +389,7 @@ fn close_signed_period(
         .last()
         .ok_or("missing split lot")?
         .id()?;
-    let pick = pin.named::<LotNames>(replacement)?;
+    let pick = pin.follow(replacement)?;
     s.act(Run::fresh(BookHedge {
         op: HedgeOp::Retarget {
             hedge,

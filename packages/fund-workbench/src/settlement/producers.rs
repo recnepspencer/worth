@@ -22,23 +22,20 @@ pub fn trade_settle(
     let ticket = r.read_field(t, Trade::TICKET)?;
     let value = r.read_field(t, Trade::VALUE_CENTS)?;
     let risk_bucket = r.read_field(t, Trade::RISK_BUCKET)?;
-    let mut place = |number, value_cents, plan| {
-        let slot = rows.put(
+    let mut place = |number, value_cents| {
+        rows.put(
             LotKey(number),
             NewPositionLot {
                 number,
                 value_cents,
                 risk_bucket,
             },
-        )?;
-        rows.name(slot, plan)
+        )
     };
     match r.read_field(t, Trade::ALLOCATION)? {
-        Allocation::Fill => place(
-            ticket,
-            value,
-            NamePlan::renewable_birth::<LotNames>(&FillOccurrence(t)),
-        )?,
+        Allocation::Fill => {
+            place(ticket, value)?;
+        }
         Allocation::Split {
             first,
             second,
@@ -48,18 +45,12 @@ pub fn trade_settle(
                 .checked_sub(first_cents)
                 .ok_or(RiskRefusal::Overflow)?;
             for (number, cents) in [(first, first_cents), (second, other)] {
-                place(
-                    number,
-                    cents,
-                    NamePlan::split::<LotNames, _>(LotKey(ticket), LotRole::Fill, Fill { number }),
-                )?;
+                place(number, cents)?.split_from(LotKey(ticket))?;
             }
         }
-        Allocation::Consolidate { first, second } => place(
-            ticket,
-            value,
-            NamePlan::merge(&[LotKey(first), LotKey(second)]),
-        )?,
+        Allocation::Consolidate { first, second } => {
+            place(ticket, value)?.merged_from([LotKey(first), LotKey(second)])?;
+        }
     }
     rows.put(
         LotKey(ticket),

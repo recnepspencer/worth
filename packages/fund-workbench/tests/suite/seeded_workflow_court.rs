@@ -11,7 +11,7 @@ use super::{
 use fund_workbench::*;
 use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
 use worth_jobs::ReadPin;
-use worth_query_decl::{BoundedVec, Label, NameStanding, Timestamp};
+use worth_query_decl::{BoundedVec, Label, Timestamp};
 use worth_query_host::Whole;
 use worth_query_host::{LandingOutcome, QueryOptions, ReviewTarget, Run, SnapshotRead, Standing};
 use worth_query_open::MemoBudget;
@@ -414,18 +414,18 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
             let reader = h.session(trader)?;
             ledger.verify(&reader, &m, step)?;
             if let Some(id) = pick {
-                let expected = if ledger.split.is_some() {
-                    NameStanding::Choose
+                use worth_query_host::Followed;
+                let actual = reader
+                    .pin()?
+                    .followed(id, fund_workbench::Hedge::TARGET_LOT)?;
+                let correct = if ledger.split.is_some() {
+                    matches!(&actual, Followed::Broken { candidates } if candidates.len() == 2)
                 } else if !ledger.trades.contains_key(&ticket) {
-                    NameStanding::Retired
+                    matches!(actual, Followed::Retired)
                 } else {
-                    NameStanding::Live
+                    matches!(actual, Followed::Live(_))
                 };
-                assert_eq!(
-                    reader.pin()?.row(id)?.lot_standing,
-                    expected,
-                    "step {step} {action:?}"
-                );
+                assert!(correct, "step {step} {action:?}: {actual:?}");
             }
             if let Some(id) = period {
                 assert_eq!(reader.pin()?.row(id)?.state, state, "step {step}");
