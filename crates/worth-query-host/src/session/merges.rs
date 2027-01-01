@@ -18,7 +18,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
         match target {
             ReviewTarget::Merge(source) => self.ref_transaction()?.review(source),
             ReviewTarget::Revert(commit) => {
-                let branch = self.session.branch()?;
+                let branch = self.session.current_branch()?;
                 super::review::revert_review(
                     &self.session.inner.core,
                     self.session.inner.standing(),
@@ -28,7 +28,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
                 )
             }
             ReviewTarget::CherryPick(commit) => {
-                let branch = self.session.branch()?;
+                let branch = self.session.current_branch()?;
                 self.require(branch, Ability::Commit)?;
                 let source = self.session.inner.source_of(branch, commit, true)?;
                 super::review::cherry_pick_review(
@@ -55,7 +55,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
         divergence(
             self.core(),
             self.session.reader(),
-            self.session.branch()?,
+            self.session.current_branch()?,
             other,
         )
     }
@@ -97,7 +97,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
             ([into, from], plan.digest()),
             &self.core().review_work(),
         )?;
-        let state = super::review::merge_review(
+        let mut state = super::review::merge_review(
             &self.session.inner.core,
             reader,
             self.intent.clone(),
@@ -105,6 +105,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
             Default::default(),
             reviewed,
         )?;
+        state.signing = Some(refs.signing());
         Ok(super::review::wrap_merge(state))
     }
     /// Resume only at the saved heads and under today's disclosure.
@@ -112,18 +113,25 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
         &self,
         source: BranchId,
     ) -> Result<Option<ConflictReview<P>>, Error> {
-        saved_review(
+        let mut saved = saved_review(
             &self.session.inner.core,
             self.session.reader(),
-            self.session.branch()?,
+            self.session.current_branch()?,
             source,
             &self.intent,
-        )
+        )?;
+        if let Some(ConflictReview {
+            kind: super::review::ReviewKind::Merge(state),
+        }) = &mut saved
+        {
+            state.signing = Some(self.ref_transaction()?.signing());
+        }
+        Ok(saved)
     }
     /// Forget your own choices even after access to the source has lapsed.
     pub(crate) fn discard_merge_review_inner(&self, source: BranchId) -> Result<(), Error> {
         self.core().require_open()?;
-        let target = self.session.branch()?;
+        let target = self.session.current_branch()?;
         self.core()
             .rel
             .discard_merge_review(BranchMergePair { target, source }, self.session.principal())?;
@@ -165,7 +173,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
 impl super::SessionCore {
     /// The transaction checks source membership, row access and direct protection.
     fn replay(&self, kind: TransactionKind, commit: CommitId) -> Result<Receipt, Error> {
-        let target = self.branch()?;
+        let target = self.current_branch()?;
         self.require_branch(target, Ability::Commit)?;
         let source = if kind == TransactionKind::CherryPick {
             self.source_of(target, commit, false)?

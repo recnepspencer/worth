@@ -7,7 +7,7 @@
 // checks strict rank (NoGuard). crates/worth-relational/src/commit/settle/dag.rs Publication::wave
 // reissues the reader after the writer. crates/worth-relational/src/schema/producer_reads/rank.rs
 // DerivedReads::read_partition retains misses (LostEmpty). crates/worth-relational/src/commit/settle/reads.rs
-// fence_reads and the host Session::publish_preview prevent stale release
+// fence_reads and the host ProposedWorld::publish prevent stale release
 // (StalePreview). The environment supplies an intact checkpoint and WAL.
 // Output and calls are observed in crates/worth-query-open/tests/suite/settlement_indexes/footprint/discovery.rs.
 // Unmodeled: media failures, disclosure, names, exact intervals and threads.

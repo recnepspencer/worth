@@ -28,7 +28,7 @@ pub use draft::{RuntimeDraft, RuntimeRefTransaction, RuntimeSessionSupply};
 pub use draft_ops::RuntimeDraftOps;
 pub use drivers::{
     ChangesDriver, LiveFoldDriver, LiveSettledDriver, RawSettledDelta, RawSettledFrame,
-    RawSettledPage, SignedPlanState, StagedSignedState,
+    RawSettledPage,
 };
 pub use ops::{
     RuntimeBranchesOps, RuntimeCommitted, RuntimeConflictReviewOps, RuntimeLive, RuntimeLiveGroup,

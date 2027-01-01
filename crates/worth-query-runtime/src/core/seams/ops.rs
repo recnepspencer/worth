@@ -1,22 +1,20 @@
 //! Operator session, branch, ref-transaction, live, committed, and query-page
 //! internal runtime seams implemented by `worth-query-host`.
 
-use worth_authz::{FreshAuthProof, Grant, GrantTarget, Rights};
-use worth_home::BranchIntent;
+use worth_authz::{Grant, GrantTarget, Rights};
+
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_merge::ApprovalDigest;
+
 use worth_query_decl::lowering::{
-    Action, Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, Latest, RawIndexProbe,
-    ReaderFold, Record, Reduced, ReleasedFold, WorthAction, WorthEntity, WorthFold, WorthIndex,
-    WorthRecord, WorthRow, WorthSettledRow,
+    Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, RawIndexProbe, ReaderFold,
+    Record, Reduced, ReleasedFold, WorthEntity, WorthFold, WorthIndex, WorthRecord,
+    WorthSettledRow,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_relational::{BranchHead, DerivedReport, ExpectedSharingToken, Sharing};
 
-use super::drivers::{
-    ChangesDriver, LiveFoldDriver, LiveSettledDriver, SignedPlanState, StagedSignedState,
-};
-use crate::{Error, LiveId, LiveStats, QueryPlan, SignedMergeStatus, TagChange};
+use super::drivers::{ChangesDriver, LiveFoldDriver, LiveSettledDriver};
+use crate::{Error, LiveId, LiveStats, QueryPlan, TagChange};
 
 /// Internal seam implemented by `worth_query_host::Committed`.
 // v2-guard: law-trait
@@ -59,16 +57,9 @@ pub trait RuntimeSessionOps<P> {
     type Shown;
     type ReviewedHead;
     type Disclosed<E>;
-    type Preview<'a>;
-    type ActionPlan<A: WorthAction>;
     type Pace;
     type ChangesFrame;
     type FoldFrame<T>;
-    type Readiness;
-    type Proposal;
-
-    fn runtime_wrap_proposal(raw: worth_home::ApprovalProposal) -> Self::Proposal;
-
     fn runtime_grant(&self, grant: &Grant) -> Result<(), Error>
     where
         P: WorthProgram;
@@ -103,15 +94,6 @@ pub trait RuntimeSessionOps<P> {
     fn runtime_expected_sharing(&self) -> Result<ExpectedSharingToken, Error>;
     fn runtime_has_unrestricted_read_disclosure(&self) -> Result<bool, Error>;
 
-    fn runtime_plan_branch_action<A: WorthAction<Basis = Latest> + WorthRow>(
-        &self,
-        source: BranchId,
-        input: A,
-        intent: &BranchIntent,
-    ) -> Result<Self::ActionPlan<A>, Error>
-    where
-        P: WorthProgram + Declares<Action, A>;
-
     fn runtime_changes(&self) -> Result<ChangesDriver<Self::ChangesFrame>, Error>;
 
     fn runtime_live_fold<F: WorthFold<Audience = ReaderFold>>(
@@ -135,38 +117,6 @@ pub trait RuntimeSessionOps<P> {
     ) -> Result<LiveSettledDriver<I::On, Self::Disclosed<I::On>, Self::ChangesFrame>, Error>
     where
         P: Declares<Index, I>;
-
-    fn runtime_inspect_signed_merge<A: WorthAction<Basis = Latest> + WorthRow, R>(
-        &self,
-        plan: &SignedPlanState,
-        inspect: impl FnOnce(&A, &Self::Preview<'_>) -> Result<R, Error>,
-    ) -> Result<(Self::Readiness, R), Error>
-    where
-        P: WorthProgram + Declares<Action, A>;
-
-    fn runtime_prepare_signed_merge<A: WorthAction<Basis = Latest> + WorthRow, R>(
-        &self,
-        plan: &SignedPlanState,
-        proof: Option<&FreshAuthProof>,
-        inspect: impl FnOnce(&Self::Preview<'_>) -> Result<R, Error>,
-    ) -> Result<Result<(StagedSignedState, R), SignedMergeStatus>, Error>
-    where
-        P: WorthProgram + Declares<Action, A>;
-
-    fn runtime_publish_signed_merge(
-        &self,
-        staged: StagedSignedState,
-    ) -> Result<SignedMergeStatus, Error>
-    where
-        P: WorthProgram;
-
-    fn runtime_signed_merge_status(
-        &self,
-        ticket: [u8; 32],
-        expected: ApprovalDigest,
-    ) -> Result<SignedMergeStatus, Error>
-    where
-        P: WorthProgram;
 
     fn runtime_live_impact<E: WorthEntity, T: FieldType, I>(
         &self,
@@ -233,20 +183,8 @@ pub trait RuntimeBranchesOps<P> {
 // v2-guard: law-trait
 pub trait RuntimeRefTxOps<P: WorthProgram>: Sized {
     type Home;
-    type Review;
-    type Draft<'d, A>;
-
     fn runtime_target_in(&self, home: &Self::Home) -> Option<BranchId>;
     fn runtime_set_sharing(self, branch: BranchId, sharing: Sharing) -> Self;
-    fn runtime_plan_signed_merge<A: WorthAction<Basis = Latest> + WorthRow>(
-        self,
-        reviewed: &Self::Review,
-        ticket: [u8; 32],
-        input: A,
-        apply: fn(&mut Self::Draft<'_, A>, A, &P::Resources) -> Result<(), Error>,
-    ) -> Result<SignedPlanState, Error>
-    where
-        P: Declares<Action, A>;
 }
 
 /// Internal seam implemented by `worth_query_host::ConflictReview<P>` for

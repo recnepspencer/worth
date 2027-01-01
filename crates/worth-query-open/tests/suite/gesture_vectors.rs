@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_query_decl::{Ability, EntityId};
 use worth_query_host::{
     Acted, BranchId, CommitId, DurabilityPolicy, Error, ForkGrantCeiling, Grant, GrantTarget, Home,
-    Run, Session, WorkspaceGesture, MAIN,
+    Run, Session, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 
@@ -37,7 +37,7 @@ struct World {
     open: Option<(Home<Ops>, Session<Ops>)>,
     who: EntityId,
     branches: Vec<BranchId>,
-    gestures: BTreeMap<u64, WorkspaceGesture<Ops>>,
+    gestures: BTreeMap<u64, Session<Ops>>,
     /// Each commit the model has numbered at `main`'s head, by its number.
     heads: BTreeMap<u64, CommitId>,
     /// The effects the ledger took.
@@ -169,8 +169,11 @@ impl World {
             3 => self.on(0)?.branches().delete(&name(b))?,
             4 => {
                 let gesture = self.on(b)?.begin_gesture()?;
-                assert_eq!(gesture.parent(), self.branches[usize::try_from(b).unwrap()]);
-                self.branches.push(gesture.branch());
+                assert_eq!(
+                    gesture.parent().unwrap(),
+                    self.branches[usize::try_from(b).unwrap()]
+                );
+                self.branches.push(gesture.current_branch().unwrap());
                 self.gestures.insert(next, gesture);
             }
             5 => {

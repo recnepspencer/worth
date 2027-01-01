@@ -1,4 +1,4 @@
-//! Extended operator read operations over [`PinnedSnapshot`], [`PreviewSnapshot`],
+//! Extended operator read operations over [`PinnedSnapshot`], [`WorldRead`],
 //! and [`Confined`].
 
 use worth_id::{EntityId, ScopeKey};
@@ -10,7 +10,7 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Confined, DisclosedEntity, EdgeChange, Error, PinnedSnapshot, PreviewSnapshot, RowChange, Walk,
+    Confined, DisclosedEntity, EdgeChange, Error, PinnedSnapshot, RowChange, Walk, WorldRead,
 };
 use worth_query_runtime::{BrokenPick, NeighborBatch, PairQuery, Picked, RuntimeReadOps};
 use worth_relational::{
@@ -356,6 +356,6 @@ macro_rules! impl_ops_read {
 
 impl_ops_read!(
     [P] PinnedSnapshot<P>,
-    [P] PreviewSnapshot<'_, P>,
+    [P] WorldRead<'_, P>,
     [P, C] Confined<'_, P, C>,
 );

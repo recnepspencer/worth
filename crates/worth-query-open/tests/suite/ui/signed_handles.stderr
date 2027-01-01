@@ -9,8 +9,8 @@ warning: unused imports: `WorthAction` and `WorthEntity`
 error[E0277]: `Program` does not declare `Extra` as `worth_query_decl::lowering::Action`
   --> tests/suite/ui/signed_handles.rs:36:15
    |
-36 |     let _ = r.plan_signed_merge(m,[0;32], Extra{});
-   |               ^^^^^^^^^^^^^^^^^ not declared as `worth_query_decl::lowering::Action` by this program
+36 |     let _ = m.land_with(Extra{});
+   |               ^^^^^^^^^ not declared as `worth_query_decl::lowering::Action` by this program
    |
 help: the trait `Declares<worth_query_decl::lowering::Action, Extra>` is not implemented for `Program`
   --> tests/suite/ui/signed_handles.rs:28:1
@@ -19,14 +19,14 @@ help: the trait `Declares<worth_query_decl::lowering::Action, Extra>` is not imp
 29 | |     pub struct Program;
    | |______________________^
    = note: include the part declaring `Extra` or declare it directly as `worth_query_decl::lowering::Action`
-note: required by a bound in `plan_signed_merge`
-  --> $WORKSPACE/crates/worth-query-ops/src/ext/gov.rs
+note: required by a bound in `worth_query_host::session::signed::<impl ConflictReview<P>>::land_with`
+  --> $WORKSPACE/crates/worth-query-host/src/session/signed.rs
    |
-   |     fn plan_signed_merge<
-   |        ----------------- required by a bound in this associated function
+   |     pub fn land_with<A: InstalledAction<P, Refusal = Error> + WorthAction<Basis = Latest>>(
+   |            --------- required by a bound in this associated function
 ...
-   |         P: Declares<Action, A>;
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `OpsRefTransactionExt::plan_signed_merge`
+   |         P: Declares<Action, A>,
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::session::signed::<impl ConflictReview<P>>::land_with`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0308]: mismatched types
@@ -40,26 +40,26 @@ error[E0308]: mismatched types
    = note: expected reference `&SignedMergePlan<Program, _>`
               found reference `&ActionPlan<Sign>`
 note: method defined here
-  --> $WORKSPACE/crates/worth-query-ops/src/ext/session_ops.rs
+  --> $WORKSPACE/crates/worth-query-host/src/session/signed.rs
    |
-   |     fn prepare_signed_merge<A: WorthAction<Basis = Latest> + WorthRow, R>(
-   |        ^^^^^^^^^^^^^^^^^^^^
+   |     pub fn prepare_signed_merge<A: WorthAction<Basis = Latest> + WorthRow, R>(
+   |            ^^^^^^^^^^^^^^^^^^^^
 
 error[E0308]: mismatched types
   --> tests/suite/ui/signed_handles.rs:45:36
    |
 45 |     let _ = s.publish_signed_merge(preview);
-   |               -------------------- ^^^^^^^ expected `StagedSignedMerge<Program>`, found `StagedPreview<Program, ()>`
+   |               -------------------- ^^^^^^^ expected `StagedSignedMerge<Program>`, found `ProposedWorld<Program>`
    |               |
    |               arguments to this method are incorrect
    |
    = note: expected struct `StagedSignedMerge<Program>`
-              found struct `StagedPreview<Program, ()>`
+              found struct `ProposedWorld<Program>`
 note: method defined here
-  --> $WORKSPACE/crates/worth-query-ops/src/ext/session_ops.rs
+  --> $WORKSPACE/crates/worth-query-host/src/session/signed.rs
    |
-   |     fn publish_signed_merge(
-   |        ^^^^^^^^^^^^^^^^^^^^
+   |     pub fn publish_signed_merge(
+   |            ^^^^^^^^^^^^^^^^^^^^
 
 error[E0308]: mismatched types
   --> tests/suite/ui/signed_handles.rs:46:36
@@ -72,10 +72,10 @@ error[E0308]: mismatched types
    = note: expected struct `StagedSignedMerge<Program>`
               found struct `ApprovalDigest`
 note: method defined here
-  --> $WORKSPACE/crates/worth-query-ops/src/ext/session_ops.rs
+  --> $WORKSPACE/crates/worth-query-host/src/session/signed.rs
    |
-   |     fn publish_signed_merge(
-   |        ^^^^^^^^^^^^^^^^^^^^
+   |     pub fn publish_signed_merge(
+   |            ^^^^^^^^^^^^^^^^^^^^
 
 error[E0308]: mismatched types
   --> tests/suite/ui/signed_handles.rs:49:36
@@ -94,10 +94,10 @@ error[E0308]: mismatched types
    = note: a type parameter was expected, but a different one was found; you might be missing a type parameter or trait bound
    = note: for more information, visit https://doc.rust-lang.org/book/ch10-02-traits.html#traits-as-parameters
 note: method defined here
-  --> $WORKSPACE/crates/worth-query-ops/src/ext/session_ops.rs
+  --> $WORKSPACE/crates/worth-query-host/src/session/signed.rs
    |
-   |     fn publish_signed_merge(
-   |        ^^^^^^^^^^^^^^^^^^^^
+   |     pub fn publish_signed_merge(
+   |            ^^^^^^^^^^^^^^^^^^^^
 
 error: lifetime may not live long enough
   --> tests/suite/ui/signed_handles.rs:42:46
@@ -105,8 +105,8 @@ error: lifetime may not live long enough
 42 |     let _ = s.inspect_signed_merge(p,|_,view|Ok(view));
    |                                         -----^^^^^^^^ returning this value requires that `'1` must outlive `'2`
    |                                         |   |
-   |                                         |   return type of closure is Result<&'2 PreviewSnapshot<'_, Program>, worth_query_host::Error>
-   |                                         has type `&'1 PreviewSnapshot<'_, Program>`
+   |                                         |   return type of closure is Result<&'2 WorldRead<'_, Program>, worth_query_host::Error>
+   |                                         has type `&'1 WorldRead<'_, Program>`
 
 error: lifetime may not live long enough
   --> tests/suite/ui/signed_handles.rs:42:46
@@ -114,8 +114,8 @@ error: lifetime may not live long enough
 42 |     let _ = s.inspect_signed_merge(p,|_,view|Ok(view));
    |                                         -----^^^^^^^^ returning this value requires that `'3` must outlive `'4`
    |                                         |   |
-   |                                         |   return type of closure is Result<&PreviewSnapshot<'4, Program>, worth_query_host::Error>
-   |                                         has type `&PreviewSnapshot<'3, Program>`
+   |                                         |   return type of closure is Result<&WorldRead<'4, Program>, worth_query_host::Error>
+   |                                         has type `&WorldRead<'3, Program>`
 
 error[E0382]: use of moved value: `stage`
   --> tests/suite/ui/signed_handles.rs:53:36

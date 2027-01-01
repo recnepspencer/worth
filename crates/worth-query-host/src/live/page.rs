@@ -68,7 +68,7 @@ impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
         P: Declares<Query, Q>,
     {
         self.inner.core.require_open()?;
-        let audience = (self.branch()?, self.reader());
+        let audience = (self.current_branch()?, self.reader());
         Live::open(
             LiveCursor::open(&self.inner.core, audience, self.standing())?,
             &self.inner.watches,

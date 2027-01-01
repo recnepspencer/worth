@@ -102,7 +102,7 @@ impl Destination {
         E: WorthEntity + WritableField<I, A> + 'static,
         F: BlobSlot + 'static,
     {
-        if branch != session.branch()? {
+        if branch != session.current_branch()? {
             session
                 .branches()
                 .switch(branch)

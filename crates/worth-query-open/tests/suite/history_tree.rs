@@ -53,7 +53,11 @@ fn an_edit_after_undo_stays_on_the_branch_and_the_undone_future_keeps_a_line() {
         .unwrap();
     assert_eq!(head_y(&session, bolt), 0);
     set_y(&session, bolt, 7);
-    assert_eq!(session.branch().unwrap(), MAIN, "the edit stays on main");
+    assert_eq!(
+        session.current_branch().unwrap(),
+        MAIN,
+        "the edit stays on main"
+    );
     assert_eq!(head_y(&session, bolt), 7);
     let kept = (session.history().lines().unwrap().into_iter())
         .find(|line| line.parent() == MAIN)
@@ -137,7 +141,7 @@ fn redo_asks_to_choose_when_two_lines_wait_at_one_head() {
         .history()
         .redo_line(&session.branch_head().unwrap(), MAIN)
         .unwrap();
-    assert_eq!(session.branch().unwrap(), MAIN);
+    assert_eq!(session.current_branch().unwrap(), MAIN);
     assert_eq!(head_y(&session, bolt), 7);
     assert_eq!(
         moved,
@@ -167,8 +171,8 @@ fn one_users_undo_never_freezes_the_shared_branch_for_another() {
     set_y(&first, bolt, 1);
     first.history().undo(&first.branch_head().unwrap()).unwrap();
     set_y(&second, bolt, 5);
-    assert_eq!(second.branch().unwrap(), MAIN);
-    assert_eq!(first.branch().unwrap(), MAIN);
+    assert_eq!(second.current_branch().unwrap(), MAIN);
+    assert_eq!(first.current_branch().unwrap(), MAIN);
     assert_eq!(head_y(&first, bolt), 5, "both edit one shared main");
 }
 
@@ -440,7 +444,7 @@ fn a_principal_without_read_on_a_line_neither_checks_it_out_nor_follows_its_book
         "the refusals remove nothing"
     );
     assert_eq!(
-        stranger.branch().unwrap(),
+        stranger.current_branch().unwrap(),
         MAIN,
         "a refusal moves no session"
     );

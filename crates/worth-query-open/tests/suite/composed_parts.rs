@@ -216,7 +216,7 @@ fn narrowed_actions_reborrow_one_draft_and_previews_stay_unpublished() {
     editor.branches().switch(branch).unwrap();
     let model = editor.part::<Assembly>().part::<Model>();
     assert_eq!(model.purpose(), editor.purpose());
-    assert_eq!(model.branch().unwrap(), branch);
+    assert_eq!(model.current_branch().unwrap(), branch);
     assert_eq!(model.principal(), editor.principal());
     assert_eq!(model.pin().unwrap().view(id).unwrap().length, 5);
     let preview = editor
@@ -237,7 +237,7 @@ fn narrowed_actions_reborrow_one_draft_and_previews_stay_unpublished() {
         .unwrap();
     assert_eq!(editor.pin().unwrap().view(id).unwrap().length, 7);
     editor.branches().switch(MAIN).unwrap();
-    assert_eq!(model.branch().unwrap(), branch);
+    assert_eq!(model.current_branch().unwrap(), branch);
     assert_eq!(editor.pin().unwrap().view(id).unwrap().length, 5);
 }
 

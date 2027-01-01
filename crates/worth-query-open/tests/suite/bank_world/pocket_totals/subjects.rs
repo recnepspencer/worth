@@ -13,7 +13,7 @@ fn action_approval_on_a_measured_child_binds_its_source_fields() {
         allocation: row,
         cents: 70,
     };
-    let plan = author.plan_action(request).unwrap();
+    let plan = author.review_action(request).unwrap();
     assert_eq!(
         reviewer
             .branches()
@@ -65,7 +65,7 @@ fn action_approval_hides_measured_children_exactly_like_absent_ones() {
     let absent = add(&author, owner, 20);
     let plans = [hidden, absent].map(|r| {
         author
-            .plan_action(Reprice {
+            .review_action(Reprice {
                 allocation: r,
                 cents: 7,
             })
@@ -75,7 +75,7 @@ fn action_approval_hides_measured_children_exactly_like_absent_ones() {
     for plan in plans {
         let id = plan.subject();
         assert!(
-            matches!(reader.plan_action(Reprice { allocation: id, cents: 7 }), Err(ref __e) if __e.not_found() == Some(id.id()))
+            matches!(reader.review_action(Reprice { allocation: id, cents: 7 }), Err(ref __e) if __e.not_found() == Some(id.id()))
         );
         assert!(
             matches!(reader.branches().approve(plan.proposal()).map(|vote|vote.outcome()), Err(ref __e) if __e.not_found() == Some(id.id()))

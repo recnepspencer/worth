@@ -3,7 +3,7 @@
 mod refusal;
 use super::*;
 use std::sync::OnceLock;
-use worth_query_host::{PreparedPreview, SnapshotRead};
+use worth_query_host::{Proposal, SnapshotRead};
 
 #[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::ProducerRefusal)]
 #[worth(name = "document.unsummarized")]
@@ -280,14 +280,14 @@ fn discovered_footprint_settlement_equals_fresh() -> Result<(), Error> {
     assert_eq!(value(&s, reader), initial);
     assert!(calls.lock().unwrap().is_empty());
     let (preview, pending) = s
-        .prepare_preview(
+        .with_run(
             Run::fresh(Edit::one(TimetableOp::SetBookingMarker {
                 booking: reader,
                 marker: true,
             })),
             |_, pin| Ok(pin.output::<Summarize>(reader)?.unwrap()),
         )
-        .and_then(PreparedPreview::settled)?;
+        .and_then(Proposal::settled)?;
     assert_eq!(preview, 5);
     let runs = || {
         std::mem::take(&mut *calls.lock().unwrap())
@@ -303,7 +303,7 @@ fn discovered_footprint_settlement_equals_fresh() -> Result<(), Error> {
             start: 20,
         })))?
         .executed()?;
-    let fenced = s.publish_preview(pending).unwrap_err();
+    let fenced = pending.publish().unwrap_err();
     assert!(
         matches!(fenced, ref e if e.code() == "REL_HEAD_MOVED"),
         "{fenced:?}"

@@ -56,7 +56,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
         .expect("the folder is committed");
     let input = || Revise { folder, label };
     let plan = reader
-        .plan_action(input())
+        .review_action(input())
         .expect("the reader can preview the folder revision");
     let mut transcript = Vec::new();
     let mut observe = || {
@@ -117,7 +117,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
             label: label + 1,
         };
         let next = other
-            .plan_action(changed())
+            .review_action(changed())
             .expect("the other reviewer can preview the changed input");
         other
             .branches()
@@ -193,10 +193,10 @@ fn a_withheld_subject_change_keeps_the_same_unknown_readiness() {
         .expect("the item is committed");
     let input = || crate::suite::governed_home::ReviseItem { item, label: 1 };
     let plan = admin
-        .plan_action(input())
+        .review_action(input())
         .expect("the administrator can preview the item");
     let observe = || {
-        assert!(reader.plan_action(input()).is_err());
+        assert!(reader.review_action(input()).is_err());
         reader
             .branches()
             .approval_readiness(plan.proposal())
@@ -215,7 +215,7 @@ fn a_withheld_subject_change_keeps_the_same_unknown_readiness() {
     assert_ne!(
         plan.digest(),
         admin
-            .plan_action(input())
+            .review_action(input())
             .expect("the administrator can preview the changed item")
             .digest()
     );

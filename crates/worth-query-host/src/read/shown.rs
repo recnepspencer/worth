@@ -1,6 +1,6 @@
 //! The exact snapshot, audience and branch position of one review.
 use crate::home::Fenced;
-use crate::{Error, PinnedSnapshot, PreviewSnapshot};
+use crate::{Error, PinnedSnapshot, WorldRead};
 use std::sync::Arc;
 use worth_query_decl::lowering::{Declares, Entity, WorthEntity};
 use worth_query_decl::EntityRef;
@@ -124,13 +124,13 @@ impl<P> Shown<P> {
     /// contributes its deadline. Independent sibling reads remain armed.
     pub fn select<E: WorthEntity>(
         &self,
-        choose: impl FnOnce(&PreviewSnapshot<'_, P>, Timestamp) -> Result<Option<EntityRef<E>>, Error>,
+        choose: impl FnOnce(&WorldRead<'_, P>, Timestamp) -> Result<Option<EntityRef<E>>, Error>,
     ) -> Result<Option<EntityRef<E>>, Error>
     where
         P: Declares<Entity, E>,
     {
         let candidates = self.fresh_pin()?;
-        let selected = choose(&PreviewSnapshot::lend(&candidates), self.as_of)?;
+        let selected = choose(&WorldRead::lend(&candidates), self.as_of)?;
         if let Some(row) = selected {
             self.pin.view(row)?;
         }

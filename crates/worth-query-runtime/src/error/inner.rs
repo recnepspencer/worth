@@ -43,6 +43,7 @@ pub enum ErrorInner {
     },
     Cursor(CursorRefusal),
     Invariant(Violation),
+    UnresolvedConflicts(Vec<String>),
     HeadMoved {
         branch: BranchId,
     },

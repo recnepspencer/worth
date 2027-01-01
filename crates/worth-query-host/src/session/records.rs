@@ -102,7 +102,9 @@ impl crate::session::SessionCore {
     /// branch's home rows there.
     fn admit_home(&self) -> Result<Fenced, Error> {
         self.core.require_open()?;
-        let opened = self.core.open_view(self.branch()?, self.reader(), None)?;
+        let opened = self
+            .core
+            .open_view(self.current_branch()?, self.reader(), None)?;
         opened.require(Ability::Read)?;
         Ok(opened)
     }

@@ -15,7 +15,7 @@ fn front_door_error_fits_in_sixty_four_bytes() {
 
 #[test]
 fn consumer_manifest_names_only_the_facade_crates() {
-    let manifest = include_str!("../../../../packages/worth-review-pkg/Cargo.toml");
+    let manifest = include_str!("../../../../packages/bank-program/Cargo.toml");
     let deps: Vec<&str> = (manifest.lines())
         .skip_while(|line| !line.starts_with("[dependencies]"))
         .skip(1)

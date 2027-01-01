@@ -14,7 +14,7 @@ use worth_query_decl::{
     WorthBinaryValue, WorthBranch, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
-    Accepted, Acted, DisplayFrame, Error, Grant, GrantTarget, Home, PreparedPreview, Run, Session,
+    Accepted, Acted, DisplayFrame, Error, Grant, GrantTarget, Home, Proposal, Run, Session,
     SnapshotRead, MAIN,
 };
 use worth_query_open::{ManualClock, RamDisk, RamMedia};

@@ -1,6 +1,4 @@
 use super::*;
-use worth_query_ops::OpsRefTransactionExt;
-use worth_query_ops::OpsSessionExt;
 
 #[test]
 fn fresh_disjoint_rank_preserves_existing_rows_and_reopens_without_settlement() {
@@ -98,7 +96,7 @@ fn assembly_refuses_duplicate_ranks_unregistered_relations_and_wrong_endpoints()
 fn signed_trial_and_publication_keep_the_reviewed_order() {
     use worth_query_decl::Ability;
     use worth_query_host::GrantTarget;
-    use worth_query_ops::{SignedMergePreparation, SignedMergeStatus};
+    use worth_query_host::{SignedMergePreparation, SignedMergeStatus};
     let home = open(&RamDisk::new(), Arc::default());
     let (s, tasks @ [base, a, _, c, d]) = seed(&home);
     let owner = s.pin().unwrap().row(base).unwrap().plan;
@@ -126,8 +124,9 @@ fn signed_trial_and_publication_keep_the_reviewed_order() {
     let review = refs.review(side).unwrap();
     let preview = review.with_candidate(|pin| Ok(ranks(pin, tasks))).unwrap();
     assert_eq!(vector("crossed"), preview);
-    let plan = refs
-        .plan_signed_merge(&review, [1; 32], Sign { owner, number: 2 })
+    let plan = review
+        .with_ticket([1; 32])
+        .land_with(Sign { owner, number: 2 })
         .unwrap();
     home.session(reviewer)
         .unwrap()

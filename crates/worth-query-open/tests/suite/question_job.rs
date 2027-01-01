@@ -2,7 +2,7 @@
 //! ceiling and never cancelled. A test of budgets or stops runs its own job.
 use worth_query_decl::lowering::{Declares, NoRefusal, Producer, WorthRecipe};
 use worth_query_decl::Answer;
-use worth_query_host::{Error, ExecutionBudget, Home, PinnedSnapshot, PreviewSnapshot};
+use worth_query_host::{Error, ExecutionBudget, Home, PinnedSnapshot, WorldRead};
 use worth_query_ops::{
     CancellationSource, JobContext, MemoWriter, OpsHome, OpsPreviewExt, PinnedSnapshotOpsExt,
 };
@@ -57,7 +57,7 @@ impl<P> AskOnce<P> for PinnedSnapshot<P> {
     }
 }
 
-impl<P> AskOnce<P> for PreviewSnapshot<'_, P> {
+impl<P> AskOnce<P> for WorldRead<'_, P> {
     fn demand<W: WorthRecipe>(
         &self,
         question: &W::Question,

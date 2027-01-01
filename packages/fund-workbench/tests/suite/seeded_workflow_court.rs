@@ -361,7 +361,7 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                     )?;
                     let signoff = reviewed(&h.session(officer)?, id, ledger.net(), month)?;
                     period = Some(id);
-                    plan = Some(s.plan_action(CloseAccountingPeriod {
+                    plan = Some(s.review_action(CloseAccountingPeriod {
                         period: id,
                         signoff,
                     })?);

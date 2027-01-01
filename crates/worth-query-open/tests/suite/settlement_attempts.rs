@@ -14,7 +14,7 @@ use worth_query_decl::{
     WorthProducer, WorthQuery,
 };
 use worth_query_host::{
-    Acted, BranchId, ChargedBytes, Draft, Error, Home, HomeId, PreparedPreview, Run, Session,
+    Acted, BranchId, ChargedBytes, Draft, Error, Home, HomeId, Proposal, Run, Session,
     SnapshotRead, MAIN,
 };
 use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
@@ -270,14 +270,14 @@ fn a_prepared_commit_counts_a_preview_and_publishing_it_nothing() {
     let session = &world.session;
     let (staged, delta, runs) = world.counted(|| {
         session
-            .prepare_preview(
+            .with_run(
                 Run::fresh(SetBayPallets {
                     row: world.bay,
                     value: 60,
                 }),
                 |(), head| head.output::<Busy>(world.bay),
             )
-            .and_then(PreparedPreview::settled)
+            .and_then(Proposal::settled)
             .unwrap()
     });
     let (busy, staged) = staged;
@@ -293,7 +293,7 @@ fn a_prepared_commit_counts_a_preview_and_publishing_it_nothing() {
         )
     );
     let (_, delta, runs) = world.counted(|| {
-        let landed = session.publish_preview(staged);
+        let landed = staged.publish();
         landed.and_then(Acted::executed).unwrap()
     });
     assert_eq!((told(delta).0, runs), ((0, 0), 0));

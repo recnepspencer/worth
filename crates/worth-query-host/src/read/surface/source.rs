@@ -1,7 +1,7 @@
-//! The three sources of a borrowed read (`PinnedSnapshot`, `PreviewSnapshot`,
+//! The three sources of a borrowed read (`PinnedSnapshot`, `WorldRead`,
 //! and `Confined`). None exposes the underlying pin to a generic reader.
 use crate::read::answers::{Confined, ConfinedCore};
-use crate::read::{PinnedCore, PinnedSnapshot, PreviewSnapshot};
+use crate::read::{PinnedCore, PinnedSnapshot, WorldRead};
 
 pub enum Door<'a> {
     Pin(&'a PinnedCore),
@@ -20,7 +20,7 @@ impl<P> Source<P> for PinnedSnapshot<P> {
     }
 }
 
-impl<P> Source<P> for PreviewSnapshot<'_, P> {
+impl<P> Source<P> for WorldRead<'_, P> {
     fn door(&self) -> Door<'_> {
         Door::Pin(self.settled)
     }
