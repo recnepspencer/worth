@@ -335,8 +335,8 @@ pub fn request_var(
     options: JobOptions,
     mode: VarMode,
 ) -> Result<(EntityRef<VarRun>, JobId), worth_jobs::Error> {
-    let timeout_micros =
-        u64::try_from(options.timeout.as_micros()).map_err(|_| worth_jobs::Error::InvalidConfig)?;
+    let timeout_micros = worth_query_decl::Timestamp::whole_micros(options.timeout)
+        .map_err(|_| worth_jobs::Error::InvalidConfig)?;
     let authority = VarAuthority::from_job_authority(options.authority)?;
     let plan = s
         .plan(RequestVar {
