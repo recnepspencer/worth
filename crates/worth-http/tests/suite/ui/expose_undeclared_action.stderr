@@ -1,8 +1,8 @@
-error[E0277]: `App` does not declare `Order` as `worth_query_decl::lowering::Action`
+error[E0277]: `Order` is outside `App`
   --> tests/suite/ui/expose_undeclared_action.rs:21:13
    |
 21 |         act Order => "items",
-   |             ^^^^^ not declared as `worth_query_decl::lowering::Action` by this program
+   |             ^^^^^ declare `Order` in `App` before using it here
    |
 help: the trait `Declares<worth_query_decl::lowering::Action, Order>` is not implemented for `App`
   --> tests/suite/ui/expose_undeclared_action.rs:15:1
@@ -10,7 +10,7 @@ help: the trait `Declares<worth_query_decl::lowering::Action, Order>` is not imp
 15 | / worth_program! {
 16 | |     pub struct App;
    | |__________________^
-   = note: include the part declaring `Order` or declare it directly as `worth_query_decl::lowering::Action`
+   = note: add `Order` to the declaration of `App` or include its part
 note: required by a bound in `worth_http::ActionRoute::<false, false>::mount`
   --> src/router/actions.rs
    |
