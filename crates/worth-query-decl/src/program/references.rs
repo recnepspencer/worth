@@ -6,8 +6,10 @@ use worth_value::GraphLaw;
 use worth_value::References;
 use worth_value::{DeleteRule, ValueKind};
 
-pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
-    check_inputs(catalog)?;
+pub(super) type ProducerRefs = BTreeSet<(&'static str, usize)>;
+
+pub(super) fn check(catalog: &Catalog<'_>) -> Result<ProducerRefs, Error> {
+    let producer_refs = check_inputs(catalog)?;
     let mut bound = BTreeSet::new();
     for (&row, &fields) in &catalog.rows {
         let entity = catalog.entities.get(row).copied();
@@ -145,7 +147,7 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
             }
         }
     }
-    Ok(())
+    Ok(producer_refs)
 }
 
 fn admits_link(field: &crate::row::FieldDecl, relation: &crate::decl::RelationDecl) -> bool {
@@ -158,10 +160,26 @@ fn admits_link(field: &crate::row::FieldDecl, relation: &crate::decl::RelationDe
         && relation.on_delete() != DeleteRule::Detach
 }
 
-fn check_inputs(catalog: &Catalog<'_>) -> Result<(), Error> {
+fn check_inputs(catalog: &Catalog<'_>) -> Result<ProducerRefs, Error> {
     let parts = catalog.parts;
+    let mut refs = ProducerRefs::new();
+    // Required callbacks can dereference a field through ProducerReads.
+    // Witnessed paths and pairs have their own endpoint disclosure contract.
     for producer in parts.producers {
         let inputs = producer.inputs();
+        if producer.is_required() {
+            let linked = inputs.linked.iter().map(|link| link.field());
+            for id in inputs.fields.into_iter().chain(linked) {
+                if let Some(field) = catalog
+                    .rows
+                    .get(id.row())
+                    .and_then(|fields| fields.get(id.index()))
+                    && matches!(field.posture, Posture::Weak(_))
+                {
+                    refs.insert((id.row(), id.index()));
+                }
+            }
+        }
         for input in &inputs.linked {
             let (out, field) = (input.relation(), input.field());
             let mut single = out.single_target() && inputs.rows.contains(&out.from());
@@ -202,5 +220,5 @@ fn check_inputs(catalog: &Catalog<'_>) -> Result<(), Error> {
             }
         }
     }
-    Ok(())
+    Ok(refs)
 }

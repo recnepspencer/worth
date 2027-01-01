@@ -29,8 +29,8 @@ enum Cause {
 }
 
 impl ProducerStop {
-    /// Whether a callback may answer in spite of this stop: what a row or a
-    /// name lacks is a fact of the data, and a hidden one lacks the same.
+    /// Only a missing row or an unresolved scoped name permits a fallback.
+    /// Reading an existing row outside the class stops settlement.
     pub fn answerable(&self) -> bool {
         matches!(self.0, Cause::Defect(ProducerDefect::MissingRow))
     }

@@ -46,6 +46,7 @@ pub struct ProgramDecl {
     relations: Vec<RelationDecl>,
     indexes: Vec<IndexDecl>,
     abilities: Rights,
+    producer_refs: super::references::ProducerRefs,
     produced: BTreeMap<&'static str, FieldPolicy>,
 }
 
@@ -83,6 +84,11 @@ impl ProgramDecl {
     pub fn reference_fields(&self, name: &str) -> Option<&[(worth_id::TableId, usize)]> {
         self.expressions.references.get(name).map(Vec::as_slice)
     }
+    /// Whether a required producer can read this weak reference. New targets
+    /// must be visible to the writer before settlement can observe them.
+    pub fn producer_weak_ref(&self, row: &'static str, index: usize) -> bool {
+        self.producer_refs.contains(&(row, index))
+    }
     /// Gate names are local to their branch policy.
     pub fn gate(
         &self,
@@ -102,7 +108,7 @@ impl ProgramDecl {
         super::pairs::check(&catalog)?;
         check_classes(&catalog)?;
         super::assemble::check_topological_ranks(&catalog)?;
-        super::references::check(&catalog)?;
+        let producer_refs = super::references::check(&catalog)?;
         super::outputs::check(&catalog)?;
         super::cohorts::check(&catalog)?;
         let mut expressions = Expressions::default();
@@ -182,6 +188,7 @@ impl ProgramDecl {
             expressions,
             indexes,
             abilities,
+            producer_refs,
             produced,
         })
     }

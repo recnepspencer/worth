@@ -2,6 +2,7 @@
 
 mod boundaries;
 mod footprint;
+mod producer_class;
 use super::{config, principal, EDITOR, VIEWER};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
@@ -17,7 +18,7 @@ pub struct Account {
 }
 
 #[derive(WorthEntity)]
-#[worth(name = "ledger.entry", disclosed_with = Account)]
+#[worth(name = "ledger.entry", disclosed_with = Account, keyed = crate::suite::fixture::TextKey)]
 pub struct Entry {
     pub account: EntityRef<Account>,
     pub position: u64,
@@ -75,6 +76,9 @@ pub enum LedgerOp {
         reverse: bool,
     } = 8,
     SetCarryLastToPrev = 9,
+    KeyedPosting {
+        account: EntityRef<Account>,
+    } = 10,
 }
 
 #[derive(Debug, Default, Clone, Eq, PartialEq, Ord, PartialOrd, worth_query_decl::WorthKey)]
@@ -141,6 +145,13 @@ where
                         row.carry = out.entries.last().copied();
                     }
                     out.entries.try_push(d.insert(row)?)?;
+                }
+                LedgerOp::KeyedPosting { account } => {
+                    out.entries.try_push(d.insert_child(
+                        account,
+                        &crate::suite::fixture::TextKey::new("opening"),
+                        entry(account, 1, 7),
+                    )?)?;
                 }
                 LedgerOp::SetPosition { entry, position } => {
                     d.set(entry, Entry::POSITION, position)?;

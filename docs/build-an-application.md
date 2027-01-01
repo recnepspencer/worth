@@ -314,8 +314,17 @@ independent edge rows, and an empty set is tracked. For example, a message
 with `uses(Body)` can sum the lengths of linked bodies by calling
 `reads.output::<Body>(target)?` on each target. This reads the settled
 output of the target in the same commit. Propagate pending reads with `?`.
-Rows outside the subject's co-disclosure class appear absent, and the
-consuming output must protect all fields the upstream output protects.
+A direct read of an existing row outside the subject's co-disclosure
+class stops settlement with `OutsideClass`. Use a declared projection to
+read across classes. Scoped name resolution only searches its authorized
+scope, so a name outside that scope still has no match. The consuming
+output must protect all fields the upstream output protects.
+
+When writing a `weak_ref` entity field that a required `WorthProducer` reads,
+name a target the writer can see or has already created in this draft.
+A hidden target and an unborn target both return `HOST_NOT_FOUND`. A
+stored reference can outlive its target and then reads as a genuine miss.
+
 Required outputs whose encoded columns exceed one store page materialize
 as blobs. Both producer and snapshot reads return the declared output type.
 
@@ -334,9 +343,9 @@ one half of `Unproduced`. The other is `ProducerStop`, which every read
 returns when the platform has no answer: the request was cancelled or over
 budget, storage failed, or the callback read what it did not declare. Pass
 it on with `?`. A callback cannot make one, and catching one changes
-nothing, because the commit still ends with the first stop it met. The one
-stop it may answer is a missing row, which reads alike whether the row is
-absent or hidden.
+nothing, because the commit still ends with the first stop it met. Only
+`MissingRow` permits a fallback, including when a scoped name has no
+match. A callback cannot recover from `OutsideClass`.
 
 The caller matches on the error:
 
@@ -1894,11 +1903,13 @@ let holder = reads.predecessor_named::<DependsOn, Span>(input, name)?;
 ```
 
 The disclosure owner remains the document. Only emissions rooted at
-`input` qualify, including its later stages. A missing direct edge or a
-withheld input yields an empty answer. A visible dependency must lead
-strictly down in rank. For a producer on an emitted row the edge starts at
-its authored root. Keep these dependencies in the root footprint when
-declaring stage footprints.
+`input` qualify, including its later stages. An existing input outside the
+document's class stops settlement with `OutsideClass`, even without a
+direct edge. A missing input or an in-class input without a direct edge
+yields an empty answer. A dependency must lead strictly down in rank.
+For a producer on an emitted row the edge starts at its authored root.
+Keep these dependencies in the root footprint when declaring stage
+footprints.
 
 Use `Exact` or closed `Range` on a multikey index, `Stab` on intervals,
 `overlapping` on spatial boxes, or a predecessor or successor seek on
@@ -4344,6 +4355,17 @@ was. `Diagnostics::pair_stats::<FindNear>()` counts work over every owner's
 rows and is for the operator only. `Receipt::derived()` leaves that work out,
 and a commit that lands near another at the same time settles again without
 running its action again.
+
+**Inspecting one commit.** Before the edit, get an operator feed from
+`OpsHome::new(&home).diagnostics().subscribe_transactions()?`. Capture
+the receipt with `session.observe_publication(...)`, then call
+`feed.poll()?` and match the event to the receipt by commit ID. The
+event's optional `work` holds a `CommitWork` for the sealed submission.
+Inspect `authored_writes`, `producers_run` by name, `executions()`,
+`derived_rows_changed`, `rows_read`, `spatial_probes`, `pair_checks` and
+`global_scans`. For a local edit, assert `work.global_scans == 0`.
+A missed event or missing report means work is unknown. Keep the report
+out of session responses because it includes hidden rows and producers.
 
 ## 8. Branch, explore, merge
 

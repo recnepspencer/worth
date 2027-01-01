@@ -449,7 +449,23 @@ fn supplier_receipt_hides_different_operator_commit_work() {
         let work = event.work.unwrap();
         assert!(work.spatial_probes > 0, "{work:?}");
         assert_eq!(work.pair_checks, u64::from(hidden), "{work:?}");
-        format!("{:?}", receipt.derived()).into_bytes()
+        let pin = supplier.pin().unwrap();
+        let pairs = pin
+            .pairs::<CheckFit>(worth_query_host::PairQuery::Left(anchor))
+            .unwrap()
+            .complete()
+            .unwrap();
+        assert!(pairs.is_empty());
+        let bounds = present(pin.field(anchor, AnchorPart::BOUNDS).unwrap());
+        assert_eq!(bounds, cube(0., 0., 0., 2.));
+        let tolerance = pin.field(anchor, AnchorPart::TOLERANCE_UM).unwrap();
+        let cost = pin.field(anchor, AnchorPart::REWORK_COST).unwrap();
+        format!(
+            "{:?} {bounds:?} {tolerance:?} {cost:?} {}",
+            receipt.derived(),
+            pairs.len()
+        )
+        .into_bytes()
     };
     assert_eq!(measure(false), measure(true));
 }
