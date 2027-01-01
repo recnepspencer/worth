@@ -10,6 +10,10 @@ fn schema(kind: Scalar) -> Value {
     match kind {
         Scalar::Bool => json!({"type":"boolean"}),
         Scalar::Text | Scalar::Decimal | Scalar::Entity => json!({"type":"string"}),
+        Scalar::I8 => json!({"type":"integer","minimum":i8::MIN,"maximum":i8::MAX}),
+        Scalar::U8 => json!({"type":"integer","minimum":u8::MIN,"maximum":u8::MAX}),
+        Scalar::I16 => json!({"type":"integer","minimum":i16::MIN,"maximum":i16::MAX}),
+        Scalar::U16 => json!({"type":"integer","minimum":u16::MIN,"maximum":u16::MAX}),
         Scalar::I32 => json!({"type":"integer","minimum":i32::MIN,"maximum":i32::MAX}),
         Scalar::U32 => json!({"type":"integer","minimum":0,"maximum":u32::MAX}),
         Scalar::Signed | Scalar::Timestamp => {
@@ -128,7 +132,12 @@ fn media(route: &Media, refusal: &Value) -> Value {
     json!({"get":download,"post":upload})
 }
 
-fn inputs(path: &str, fields: &[(&str, Scalar)], optional: &[&str]) -> (Vec<Value>, Value) {
+fn inputs(
+    path: &str,
+    fields: &[(&str, Scalar)],
+    optional: &[&str],
+    nullable: &[&str],
+) -> (Vec<Value>, Value) {
     let mut params = Vec::new();
     let mut body = Map::new();
     let mut required = Vec::new();
@@ -140,6 +149,9 @@ fn inputs(path: &str, fields: &[(&str, Scalar)], optional: &[&str]) -> (Vec<Valu
             if optional.contains(&name) {
                 ty = json!({"anyOf":[ty,{"type":"null"}]});
             } else {
+                if nullable.contains(&name) {
+                    ty = json!({"anyOf":[ty,{"type":"null"}]});
+                }
                 required.push(name);
             }
             body.insert(name.to_owned(), ty);
@@ -153,7 +165,7 @@ fn inputs(path: &str, fields: &[(&str, Scalar)], optional: &[&str]) -> (Vec<Valu
 
 fn post(paths: &mut Map<String, Value>, route: &super::Post<'_>, refusal: &Value) {
     let shape = route.shape;
-    let (params, input) = inputs(route.path, &shape.input, &shape.optional);
+    let (params, input) = inputs(route.path, &shape.input, &shape.optional, &[]);
     let output = match shape.scalar {
         Some(ty) => schema(ty),
         None if shape.output.is_empty() => json!({"type":"null"}),
@@ -163,7 +175,7 @@ fn post(paths: &mut Map<String, Value>, route: &super::Post<'_>, refusal: &Value
     };
     let digest = json!({"type":"string"});
     let verbs: &[&str] = if shape.quorum {
-        &["plan", "approve", "execute"]
+        &crate::codec::QUORUM_VERBS
     } else {
         &[""]
     };
@@ -184,9 +196,9 @@ fn post(paths: &mut Map<String, Value>, route: &super::Post<'_>, refusal: &Value
         };
         let executes = matches!(verb, "" | "execute");
         let result = match verb {
-            "plan" => {
-                object(json!({"digest":digest,"review":inputs("",&shape.input,&shape.optional).1}))
-            }
+            "plan" => object(
+                json!({"digest":digest,"review":inputs("",&shape.input,&super::body_fields(route.path,&shape.optional),&[]).1}),
+            ),
             "approve" => object(
                 json!({"digest":digest,"outcome":{"enum":["Recorded","Counted","AlreadyCounted"]}}),
             ),
@@ -233,7 +245,12 @@ pub(super) fn document(contract: &ClientContract<'_>) -> String {
     for route in &contract.routes {
         let fields = properties(&route.projection.fields, |_| true);
         let row = object(json!({"id":{"type":"string"},"fields":object(fields.clone())}));
-        let (mut params, remaining) = inputs(route.path, &route.projection.params, &[]);
+        let (mut params, remaining) = inputs(
+            route.path,
+            &route.projection.params,
+            &[],
+            &route.projection.nullable,
+        );
         let has_params = route.projection.params.len() > params.len();
         let wire_params = if has_params {
             params.push(json!({"in":"query","name":"params","required":true,"schema":{

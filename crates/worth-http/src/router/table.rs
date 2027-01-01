@@ -8,12 +8,46 @@ use crate::{
 use std::collections::{btree_map::Entry, BTreeMap};
 use worth_query_decl::lowering::ProgramScope;
 
+use crate::codec::QUORUM_VERBS;
+
+fn overlaps(left: &str, right: &str) -> bool {
+    let mut right = right.split('/');
+    left.split('/').all(|part| {
+        right.next().is_some_and(|other| {
+            part == other
+                || (!part.is_empty()
+                    && !other.is_empty()
+                    && (part.starts_with('{')
+                        || other.starts_with('{')
+                        || part == "*"
+                        || other == "*"))
+        })
+    }) && right.next().is_none()
+}
+
 pub(crate) enum RouteEntry<P: ProgramScope> {
     Json(Methods<Query<P>, MountedAction<P>>),
     Field(Route<P>),
     Feed(Feed),
     /// One handler per method. Its path may end in one `/*` segment.
     Protocol(BTreeMap<Method, Protocol>),
+}
+
+impl<P: ProgramScope> RouteEntry<P> {
+    fn quorum(&self) -> bool {
+        matches!(self,Self::Json(methods) if methods.post.as_ref().is_some_and(|action|action.shape.quorum))
+    }
+    fn paths<'a>(
+        &self,
+        path: &'a str,
+    ) -> impl Iterator<Item = std::borrow::Cow<'a, str>> + use<'a, P> {
+        std::iter::once(std::borrow::Cow::Borrowed(path)).chain(
+            QUORUM_VERBS
+                .into_iter()
+                .take(if self.quorum() { QUORUM_VERBS.len() } else { 0 })
+                .map(move |verb| std::borrow::Cow::Owned(format!("{path}/{verb}"))),
+        )
+    }
 }
 
 /// What stands between a request head and its handler.
@@ -80,6 +114,21 @@ impl<P: ProgramScope> WorthHttpRouter<P> {
             || path == "/ws" && !matches!(route, RouteEntry::Json(_));
         if !path.starts_with('/') || refused || self.sealed() {
             return Err(Error::Configuration);
+        }
+        for (&base, held) in &self.routes {
+            // Identical templates can share a gate through Methods::join.
+            // Protocol wildcards may still have explicit literal overrides.
+            if base == path
+                || !(route.quorum() || held.quorum() || path.contains('{') || base.contains('{'))
+            {
+                continue;
+            }
+            if route.paths(path).any(|candidate| {
+                held.paths(base)
+                    .any(|existing| overlaps(&candidate, &existing))
+            }) {
+                return Err(Error::Configuration);
+            }
         }
         match self.routes.entry(path) {
             Entry::Vacant(slot) => drop(slot.insert(route)),
@@ -165,7 +214,7 @@ impl<P: ProgramScope> WorthHttpRouter<P> {
             Some(entry) => (entry, None),
             None => {
                 let (base, verb) = path.rsplit_once('/').ok_or(Error::Missing)?;
-                if !matches!(verb, "plan" | "approve" | "execute") {
+                if !QUORUM_VERBS.contains(&verb) {
                     return Err(Error::Missing);
                 }
                 (self.lookup(base).ok_or(Error::Missing)?, Some(verb))
@@ -212,11 +261,18 @@ pub(super) fn bind(
             Scalar::Entity | Scalar::Decimal | Scalar::Text => Value::String(actual),
             Scalar::Signed
             | Scalar::Unsigned
+            | Scalar::I8
+            | Scalar::U8
+            | Scalar::I16
+            | Scalar::U16
             | Scalar::I32
             | Scalar::U32
             | Scalar::Timestamp
             | Scalar::Bool => serde_json::from_str(&actual).map_err(|_| Error::Invalid)?,
         };
+        if value.is_null() {
+            return Err(Error::Invalid);
+        }
         if input.is_null() {
             *input = Value::Object(serde_json::Map::new());
         }

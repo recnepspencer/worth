@@ -1,5 +1,5 @@
-//! Only external names and JSON shapes enter the pin. Adding a disclosed
-//! field is compatible, removing it or changing its type is not.
+//! Match the exact response records decoded by generated clients.
+//! Action inputs alone may gain optional fields.
 use super::{ClientContract, Scalar};
 use crate::Error;
 use serde_json::{json, Map, Value};
@@ -24,7 +24,7 @@ impl ClientContract<'_> {
             paths.insert(
                 format!("GET {}", route.path),
                 json!({
-                    "params":record(&page.params,&[]),"fields":record(&page.fields,&[]),
+                    "params":record(&page.params,&super::body_fields(route.path,&page.nullable)),"fields":record(&page.fields,&[]),
                     "live":["sse","ws"]
                 }),
             );
@@ -39,7 +39,7 @@ impl ClientContract<'_> {
             paths.insert(
                 format!("POST {}", route.path),
                 json!({
-                    "input":record(&shape.input,&shape.optional),"output":output,
+                    "input":record(&shape.input,&super::body_fields(route.path,&shape.optional)),"output":output,
                     "reviewed":shape.reviewed,"fresh_auth":shape.fresh,"quorum":shape.quorum
                 }),
             );
@@ -102,7 +102,14 @@ fn compare(path: &str, old: &Value, new: &Value) -> Result<(), Error> {
                 )));
             }
         }
-        if path.ends_with(".input") || path.ends_with(".params") {
+        if (path.ends_with(".fields") || path.ends_with(".output") || path.ends_with(".params"))
+            && let Some(key) = after.keys().find(|key| !before.contains_key(*key))
+        {
+            return Err(Error::Contract(format!(
+                "{path}.{key} was added to an exact record; version the route"
+            )));
+        }
+        if path.ends_with(".input") {
             for (key, value) in after {
                 if !before.contains_key(key) && !value.as_str().is_some_and(|ty| ty.ends_with('?'))
                 {

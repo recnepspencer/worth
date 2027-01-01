@@ -58,6 +58,12 @@ pub fn create(d: &mut Draft<'_, Warehouse, Create>) -> Result<EntityRef<Item>, E
         quantity: 0,
     })
 }
+#[worth_query_decl::listing(name="stock.old_items",from=Item,ability=Read,order_by(revision),select(revision))]
+pub struct OldItems {
+    #[worth(on=revision,wire="revision")]
+    version: u32,
+}
+
 #[worth_query_decl::listing(name="stock.items",from=Item,ability=Read,order_by(revision))]
 pub struct Items {
     #[worth(on=revision,wire="revision")]
@@ -120,7 +126,7 @@ pub fn adjust(
 worth_program! {
     pub struct Warehouse;
     name:"warehouse",
-    declare:[Item,Role,Create,Release,Items,Recount,Adjust,Check],
+    declare:[Item,OldItems,Lot,Lots,Role,Create,Release,Items,Recount,Adjust,Check,NarrowWire],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
     expose Dispatch at "/v1" {
         read Items => "revisions/{revision}",
@@ -476,7 +482,13 @@ fn generated_clients_follow_published_paths_and_require_nullable_results() -> Te
             .pointer("/requestBody/content/application~1json/schema/properties/item")
             .is_none());
     }
-    let bundle = Dispatch::typescript()?;
+    let mut routes = Dispatch::router()?;
+    routes.action::<NarrowWire>("/small/{d}")?;
+    routes.query::<Lots>("/body")?;
+    routes.query::<Lots>("/path/{code}")?;
+    let bundle = routes
+        .client_contract()?
+        .plan(worth_http::ClientTarget::TypeScript)?;
     let route = bundle
         .files()
         .get("routes/post_v1_items_item_release.ts")
@@ -494,7 +506,24 @@ fn generated_clients_follow_published_paths_and_require_nullable_results() -> Te
         r#"
 import {post_v1_items_item_recount as recount, type post_v1_items_item_recount_output as Receipt} from './index';
 
+import {post_small_d as narrow, type get_body_params, type get_path_code_params} from './index';
+
 async function count() {
+  const body: get_body_params = {code: null};
+  if (false) {
+    // @ts-expect-error a nullable query parameter still has to be supplied
+    const absent: get_body_params = {};
+    // @ts-expect-error path segments cannot be null
+    const path: get_path_code_params = body;
+    // @ts-expect-error optional action fields become required in paths
+    await narrow(async () => { throw Error(); }, {a: 0, b: 0, c: 0});
+    void [absent, path];
+  }
+  const exact = {a: -128, b: -32768, c: 255, d: 65535};
+  for (const bad of [{a: -129}, {b: 32768}, {c: -1}, {d: 65536}]) {
+    const reply = await narrow(async () => { throw Error('sent out-of-range input'); }, {...exact, ...bad});
+    if (reply.ok || reply.error !== 'decode') throw Error('failed to reject out-of-range input');
+  }
   const receipts: Receipt[] = [{note: 'counted'}, {note: null}];
   if (false) {
     // @ts-expect-error null is explicit, the member cannot be omitted
@@ -511,7 +540,7 @@ async function count() {
     const note: string | null = reply.value.note;
     if (note !== receipt.note) throw Error('wrong note');
   }
-  for (const invalid of [{}, {note: 1}]) {
+  for (const invalid of [{}, {note: 1}, {note: null, extra: 1}]) {
     if ((await send(invalid)).ok) throw Error('accepted malformed receipt');
   }
 }
@@ -537,5 +566,95 @@ void count();
         .status()?;
     std::fs::remove_dir_all(root)?;
     assert!(node.success());
+    Ok(())
+}
+
+#[test]
+fn quorum_subroutes_cannot_be_shadowed() -> Test {
+    for path in [
+        "/v1/items/{item}/release/plan",
+        "/v1/items/{item}/release/approve",
+        "/v1/items/{item}/release/execute",
+        "/v1/items/fixed/release/execute",
+    ] {
+        let mut routes = Dispatch::router()?;
+        assert!(routes.action::<Recount>(path).is_err(), "{path}");
+    }
+    Ok(())
+}
+
+#[worth_query_host::action(name = "stock.narrow", writes(Item))]
+pub fn narrow_wire(
+    _: &mut Draft<'_, Warehouse, NarrowWire>,
+    a: i8,
+    b: i16,
+    c: u8,
+    d: Option<u16>,
+) -> Result<(), Error> {
+    let _ = (a, b, c, d);
+    Ok(())
+}
+
+#[test]
+fn narrow_wire_fields_keep_signedness_and_width() -> Test {
+    let mut routes = Dispatch::router()?;
+    routes.action::<NarrowWire>("/small/{d}")?;
+    let contract = routes.client_contract()?;
+    let pin: Value = serde_json::from_str(&contract.wire_contract())?;
+    assert_eq!(
+        pin.pointer("/POST ~1small~1{d}/input")
+            .ok_or("action inputs")?,
+        &json!({"a":"I8","b":"I16","c":"U8","d":"U16"})
+    );
+    Ok(())
+}
+#[test]
+fn added_response_fields_break_an_exact_old_client() -> Test {
+    let routes = Dispatch::router()?;
+    let contract = routes.client_contract()?;
+    let mut prior = worth_http::WorthHttpRouter::<Warehouse>::new();
+    prior.query::<OldItems>("/v1/revisions/{revision}")?;
+    let old = prior.client_contract()?.wire_contract();
+    prior.client_contract()?.check_pin(&old)?;
+    let Err(worth_http::Error::Contract(message)) = contract.check_pin(&old) else {
+        return Err("old exact decoder cannot accept added fields".into());
+    };
+    assert!(message.contains("quantity"), "{message}");
+    Ok(())
+}
+
+#[derive(WorthEntity)]
+#[worth(name = "stock.lot")]
+pub struct Lot {
+    pub code: Option<i16>,
+    pub count: u8,
+}
+
+#[worth_query_decl::listing(name="stock.lots",from=Lot,public,order_by(count))]
+pub struct Lots {
+    #[worth(on=code)]
+    pub code: Option<i16>,
+}
+
+#[test]
+fn nullable_query_values_are_required_and_path_parameters_cannot_be_null() -> Test {
+    let mut routes = worth_http::WorthHttpRouter::<Warehouse>::new();
+    routes.query::<Lots>("/body")?;
+    routes.query::<Lots>("/path/{code}")?;
+    let contract = routes.client_contract()?;
+    let pin: Value = serde_json::from_str(&contract.wire_contract())?;
+    assert_eq!(
+        pin.pointer("/GET ~1body/params/code").ok_or("body code")?,
+        "I16?"
+    );
+    assert_eq!(
+        pin.pointer("/GET ~1path~1{code}/params/code")
+            .ok_or("path code")?,
+        "I16"
+    );
+    let bundle = contract.plan(worth_http::ClientTarget::TypeScript)?;
+    let module = |route: &str| bundle.files().get(route).ok_or("missing module");
+    assert!(module("routes/get_body.ts")?.contains("\"code\": number | null;"));
+    assert!(module("routes/get_path_code.ts")?.contains("\"code\": number;"));
     Ok(())
 }
