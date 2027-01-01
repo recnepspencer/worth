@@ -220,6 +220,7 @@ const LABELS: [&str; Domain::ALL.len()] = [
     "worth.relational.owner-cluster",
     "worth.relational.expectations",
     "worth.relational.keyed_run",
+    "worth.query.review-key.v1",
     "worth.relational.keyed_receipt",
     "worth.memo.v1",
     "worth.relational.effect_payload",

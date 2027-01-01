@@ -47,6 +47,7 @@ impl<P: ProgramScope> Streams<P> {
         projection: Projection,
         params: &Value,
         reactor: &Arc<Alarm>,
+        validator: impl FnOnce(Session<P>) -> Box<Validator>,
         open: impl FnOnce(Arc<LiveStreamController<P>>, Arc<Alarm>) -> Result<Source, Error>,
     ) -> Result<Peer, Error> {
         // Check branch access before the route decodes parameters. The slot owns continuity.
@@ -73,11 +74,11 @@ impl<P: ProgramScope> Streams<P> {
             let dirty = Arc::new(Alarm::new(NonZeroUsize::MIN));
             let mut source = open(controller, dirty.clone())?;
             let (first, boundary) = source.evaluate()?;
-            let Change::Page(page, _) = first else {
+            let Change::Page(page, _, next) = first else {
                 return Err(Error::Busy);
             };
-            let validator = wire::Validator::new(&session, projection.0);
-            let cursor = validator.stream(&page)?;
+            let validator = validator(session);
+            let cursor = validator(&page, next.as_ref())?;
             let slot = Arc::new(Slot {
                 dirty,
                 // Only a peer one revision behind is sent a sparse change.
@@ -128,8 +129,9 @@ impl Slot {
     }
 }
 
+type Validator = dyn Fn(&Value, Option<&worth_query_host::Cursor>) -> Result<String, Error> + Send;
 struct State {
-    validator: wire::Validator,
+    validator: Box<Validator>,
     source: Source,
     boundary: Option<Timestamp>,
     latest: Latest,
@@ -197,13 +199,13 @@ impl State {
     fn refresh(&mut self, slot: &Slot) -> Result<Option<Wakes>, Error> {
         let (change, boundary) = self.source.evaluate()?;
         self.boundary = boundary;
-        let (page, changes) = match change {
+        let (page, changes, next) = match change {
             // The reactor observes the live graph directly through the fence.
             Change::Pending => return Ok(None),
             Change::Quiet => return Ok(None),
-            Change::Page(page, changes) => (page, changes),
+            Change::Page(page, changes, next) => (page, changes, next),
         };
-        let cursor = self.validator.stream(&page)?;
+        let cursor = (self.validator)(&page, next.as_ref())?;
         if cursor == self.latest.cursor {
             return Ok(None);
         }

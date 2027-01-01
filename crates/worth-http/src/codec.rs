@@ -1,61 +1,42 @@
 mod action;
 use crate::{entity_id::id, framing::Head, Error};
 pub(crate) use action::ActionShape;
-pub use action::{DescribableActionCodec, JsonAction, JsonRecord};
-use serde::{de::DeserializeOwned, Serialize};
+pub(crate) use action::{decode_action, decode_field_value};
+pub use action::{OutputField, WireOutput};
+use serde::de::DeserializeOwned;
 use serde_json::{json, Value as Json};
-use std::collections::BTreeMap;
-use worth_query_decl::lowering::{FieldType, PageSpec, Value, ValueKind, WorthAction, WorthRow};
+
+use worth_query_decl::lowering::{FieldType, Value, ValueKind, WorthAction, PageSpec, WorthRow};
 use worth_query_decl::{lowering::DisclosedField, lowering::FieldDecl};
-use worth_query_host::{
-    Aggregate, DisclosedEntity, Frame, GroupDelta, LiveGroup, LivePage, QueryPage, RowDelta,
-};
+use worth_query_host::{Aggregate, DisclosedEntity, Frame, GroupDelta, LivePage, LiveGroup, RowDelta};
 
-/// A parameterless GET using the built-in scalar encoder. The same typed
-/// constructor supplies the live query and opts its codec into generation.
-// v2-guard: law-trait
-pub trait DescribableCodec<Q: PageSpec>: QueryCodec<Q> {
-    fn query() -> Q;
+pub(crate) fn params<Q: PageSpec>(input: &Json) -> Result<Vec<Option<Value>>, Error> {
+    let decls = Q::QUERY.param_decls();
+    if input.is_null() && decls.is_empty() {
+        return Ok(Vec::new());
+    }
+    let object = input.as_object().ok_or(Error::Invalid)?;
+    if object.len() != decls.len() {
+        return Err(Error::Invalid);
+    }
+    decls
+        .iter()
+        .map(|param| {
+            let field = Q::From::FIELDS
+                .get(param.field().index())
+                .ok_or(Error::Configuration)?;
+            let raw = object.get(param.wire_name()).ok_or(Error::Invalid)?;
+            if raw.is_null() && field.shape().is_optional() {
+                Ok(None)
+            } else {
+                decode_field_value(field.shape().kind(), raw).map(Some)
+            }
+        })
+        .collect()
 }
 
-pub struct JsonPage<Q>(fn() -> Q);
-
-impl<Q: PageSpec> JsonPage<Q> {
-    pub const fn of<C: DescribableCodec<Q>>() -> Self {
-        Self(C::query)
-    }
-
-    fn decode(self, params: &Json) -> Result<Q, Error> {
-        if params.is_null() {
-            Ok((self.0)())
-        } else {
-            Err(Error::Invalid)
-        }
-    }
-}
-
-/// Custom codecs serve normally. Setting PAGE selects the canonical wire
-/// format for this mount, including the null parameter.
-// v2-guard: law-trait
-pub trait QueryCodec<Q: PageSpec>: 'static {
-    const PAGE: Option<JsonPage<Q>> = None;
-
-    fn decode(params: &Json) -> Result<Q, Error> {
-        Self::PAGE.ok_or(Error::Invalid)?.decode(params)
-    }
-
-    fn value(value: &Value) -> Result<Json, Error> {
-        Scalar::of(value.kind())
-            .ok_or(Error::Encoding)?
-            .encode(value)
-    }
-}
-
-pub(crate) fn decode<Q: PageSpec, C: QueryCodec<Q>>(params: &Json) -> Result<Q, Error> {
-    match C::PAGE {
-        Some(page) => page.decode(params),
-        None => C::decode(params),
-    }
+pub(crate) fn decode<Q: PageSpec>(input: &Json) -> Result<Q, Error> {
+    Q::from_params(&params::<Q>(input)?).map_err(|_| Error::Invalid)
 }
 
 /// The one JSON value a request target carries as base64url `?params=`,
@@ -111,7 +92,7 @@ impl Scalar {
         Self::of(decl.shape().kind())
     }
 
-    fn of(kind: ValueKind) -> Option<Self> {
+    pub(crate) fn of(kind: ValueKind) -> Option<Self> {
         use ValueKind as K;
         Some(match kind {
             K::Bool => Self::Bool,
@@ -146,56 +127,6 @@ impl Scalar {
     }
 }
 
-/// The remote action output and optional custom JSON input decoder. By default
-/// JSON request bodies decode directly into `A` through `A::FIELDS` and
-/// `A::from_slots`, strictly rejecting unknown keys. The action's subject is
-/// declared on `A` itself via `subject = field`.
-// v2-guard: law-trait
-pub trait ActionCodec<A: WorthAction + WorthRow>: 'static {
-    const JSON: Option<JsonAction<A, Self>> = None;
-    type Output: Serialize;
-    fn decode_input(json: &Json) -> Result<A, Error> {
-        action::decode_action::<A>(json)
-    }
-}
-
-/// Bind the typed grouping fields and their key encoding once at mount.
-// v2-guard: law-trait
-pub trait GroupCodec<Q: PageSpec>: QueryCodec<Q> {
-    type Key: FieldType + Ord + Send + 'static;
-    fn group<P>(live: LivePage<P, Q>) -> LiveGroup<P, Q, Self::Key>;
-    const KEY: JsonGroupKey<Self::Key>;
-}
-
-/// The key encoder and its wire shape travel together. Custom encodings
-/// serve normally but cannot be projected into a generated contract.
-pub struct JsonGroupKey<K> {
-    encode: fn(&K) -> Result<Json, Error>,
-    canonical: bool,
-}
-
-impl<K> JsonGroupKey<K> {
-    pub const fn custom(encode: fn(&K) -> Result<Json, Error>) -> Self {
-        Self {
-            encode,
-            canonical: false,
-        }
-    }
-}
-
-impl<K: FieldType + Clone> JsonGroupKey<K> {
-    pub const fn scalar() -> Self {
-        Self {
-            encode: |k| {
-                Scalar::of(K::SHAPE.kind())
-                    .ok_or(Error::Encoding)?
-                    .encode(&k.clone().to_value().map_err(|_| Error::Encoding)?)
-            },
-            canonical: true,
-        }
-    }
-}
-
 fn selected<Q: PageSpec, T>(
     slots: impl Iterator<Item = (usize, T)>,
 ) -> impl Iterator<Item = Result<(&'static FieldDecl, T), Error>> {
@@ -213,6 +144,7 @@ pub(crate) enum Projection {
 
 #[derive(Debug)]
 pub(crate) struct PageShape {
+    pub(crate) params: Vec<(&'static str, Scalar)>,
     pub(crate) entity: &'static str,
     pub(crate) fields: Vec<(&'static str, Scalar)>,
 }
@@ -223,90 +155,83 @@ pub(crate) enum Unsupported {
     Shape(&'static str),
 }
 
-fn parameters<Q: PageSpec, C: QueryCodec<Q>>() -> Result<(), Unsupported> {
-    if C::PAGE.is_none() {
-        return Err(Unsupported::Codec);
-    }
-    if !Q::QUERY.param_decls().is_empty() {
-        return Err(Unsupported::Shape("query parameters"));
-    }
-    Ok(())
-}
-
-pub(crate) fn group_projection<Q: PageSpec, C: GroupCodec<Q>>() -> Result<Projection, Unsupported> {
-    parameters::<Q, C>()?;
-    if !C::KEY.canonical {
-        return Err(Unsupported::Codec);
-    }
-    Scalar::of(C::Key::SHAPE.kind())
-        .map(Projection::Group)
-        .ok_or(Unsupported::Shape("group key"))
-}
-
-pub(crate) fn projection<Q: PageSpec, C: QueryCodec<Q>>() -> Result<Projection, Unsupported> {
-    parameters::<Q, C>()?;
+pub(crate) fn projection<Q: PageSpec>() -> Result<Projection, Unsupported> {
+    let params = Q::QUERY
+        .param_decls()
+        .iter()
+        .map(|param| {
+            if !matches!(param.op(), worth_query_decl::lowering::ParamOp::Compare(_)) {
+                return Err(Unsupported::Shape(param.name()));
+            }
+            let field = Q::From::FIELDS
+                .get(param.field().index())
+                .ok_or(Unsupported::Shape(param.name()))?;
+            Ok((
+                param.wire_name(),
+                Scalar::of_field(field).ok_or(Unsupported::Shape(param.name()))?,
+            ))
+        })
+        .collect::<Result<_, Unsupported>>()?;
     let fields = selected::<Q, _>(Q::From::FIELDS.iter().enumerate())
         .map(|item| {
             let (field, _) = item.map_err(|_| Unsupported::Shape("field index"))?;
             Ok((
-                field.name(),
-                Scalar::of(field.shape().kind()).ok_or(Unsupported::Shape(field.name()))?,
+                field.wire_name(),
+                Scalar::of_field(field).ok_or(Unsupported::Shape(field.wire_name()))?,
             ))
         })
         .collect::<Result<_, Unsupported>>()?;
     Ok(Projection::Page(PageShape {
+        params,
         entity: Q::From::ROW_NAME,
         fields,
     }))
 }
 
-fn fields<'a, Q: PageSpec, C: QueryCodec<Q>>(
+fn fields<'a, Q: PageSpec>(
     slots: impl Iterator<Item = (usize, Option<&'a DisclosedField>)>,
 ) -> Result<Json, Error> {
     let mut values = serde_json::Map::new();
     for item in selected::<Q, _>(slots) {
         let (decl, field) = item?;
-        let name = decl.name();
+        let name = decl.wire_name();
         let value = match field.and_then(DisclosedField::value) {
             None => Json::Null,
             Some(Value::Stamp(_) | Value::Secret(_)) => return Err(Error::Encoding),
-            Some(value) if C::PAGE.is_some() => Scalar::of(decl.shape().kind())
+            Some(value) => Scalar::of(decl.shape().kind())
                 .ok_or(Error::Encoding)?
                 .encode(value)?,
-            Some(value) => C::value(value)?,
         };
         values.insert(name.to_owned(), value);
     }
     Ok(Json::Object(values))
 }
 
-fn row<Q: PageSpec, C: QueryCodec<Q>>(entity: &DisclosedEntity<Q::From>) -> Result<Json, Error> {
-    Ok(json!({"id":id(entity.entity()),"fields":fields::<Q,C>(entity.fields())?}))
+fn row<Q: PageSpec>(entity: &DisclosedEntity<Q::From>) -> Result<Json, Error> {
+    Ok(json!({"id":id(entity.entity()),"fields":fields::<Q>(entity.fields())?}))
 }
 
-pub(crate) fn page<Q: PageSpec, C: QueryCodec<Q>>(
-    rows: &[DisclosedEntity<Q::From>],
-) -> Result<Json, Error> {
+pub(crate) fn page<Q: PageSpec>(rows: &[DisclosedEntity<Q::From>]) -> Result<Json, Error> {
     rows.iter()
-        .map(row::<Q, C>)
+        .map(row::<Q>)
         .collect::<Result<Vec<_>, _>>()
         .map(Json::Array)
 }
 
 pub(crate) enum Change {
-    Page(Json, Option<Vec<Json>>),
+    Page(Json, Option<Vec<Json>>, Option<worth_query_host::Cursor>),
     Pending,
     Quiet,
 }
 
-pub(crate) fn rows<Q: PageSpec, C: QueryCodec<Q>>(
-    held: &mut Vec<DisclosedEntity<Q::From>>,
-    frame: Frame<QueryPage<Q::From>, Vec<RowDelta<Q::From>>>,
-) -> Result<Change, Error> {
-    let changes = match frame {
+pub(crate) fn rows<P, Q: PageSpec>(live: &mut LivePage<P, Q>) -> Result<Change, Error> {
+    let changes = match live.poll()? {
         Frame::Reset(page) => {
-            *held = page.into_rows();
-            None
+            return Ok(Change::Page(
+                self::page::<Q>(page.rows())?,
+                None,
+                page.next().cloned(),
+            ))
         }
         Frame::Quiet => return Ok(Change::Quiet),
         Frame::Pending { .. } => return Ok(Change::Pending),
@@ -315,39 +240,47 @@ pub(crate) fn rows<Q: PageSpec, C: QueryCodec<Q>>(
             for delta in deltas {
                 match &delta {
                     RowDelta::Enter { at, row: added } => {
-                        changes.push(json!({"Enter":{"at":at,"row":row::<Q,C>(added)?}}))
+                        changes.push(json!({"Enter":{"at":at,"row":row::<Q>(added)?}}))
                     }
                     RowDelta::Leave(entity) => changes.push(json!({"Leave":{"id":id(*entity)}})),
                     RowDelta::Update {
                         entity,
                         fields: patch,
                     } => {
-                        let patch = fields::<Q, C>(patch.iter())?;
+                        let patch = fields::<Q>(patch.iter())?;
                         if patch.as_object().is_some_and(|p| !p.is_empty()) {
                             changes.push(json!({"Update":{"id":id(*entity),"patch":patch}}));
                         }
                     }
                 }
-                delta.apply(held);
             }
             Some(changes)
         }
     };
-    Ok(Change::Page(page::<Q, C>(held)?, changes))
+    let page = live
+        .admitted_rows()
+        .map(|entity| row::<Q>(&entity))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Change::Page(
+        Json::Array(page),
+        changes,
+        live.admitted_next().cloned(),
+    ))
 }
 
-pub(crate) fn groups<Q: PageSpec, C: GroupCodec<Q>>(
-    held: &mut BTreeMap<C::Key, Aggregate>,
-    frame: Frame<BTreeMap<C::Key, Aggregate>, Vec<GroupDelta<C::Key>>>,
+pub(crate) fn groups<P, Q: PageSpec, K: FieldType + Ord + Clone>(
+    live: &mut LiveGroup<P, Q, K>,
 ) -> Result<Change, Error> {
-    let bucket = |key: &C::Key, a: &Aggregate| -> Result<Json, Error> {
-        Ok(json!({"key":(C::KEY.encode)(key)?,"count":a.count,"sum":a.sum,"min":a.min,"max":a.max}))
+    let encode = |k: &K| {
+        Scalar::of(K::SHAPE.kind())
+            .ok_or(Error::Encoding)?
+            .encode(&k.clone().to_value().map_err(|_| Error::Encoding)?)
     };
-    let changes = match frame {
-        Frame::Reset(all) => {
-            *held = all;
-            None
-        }
+    let bucket = |key: &K, a: &Aggregate| -> Result<Json, Error> {
+        Ok(json!({"key":encode(key)?,"count":a.count,"sum":a.sum,"min":a.min,"max":a.max}))
+    };
+    let (all, changes) = match live.poll()? {
+        Frame::Reset(all) => (all, None),
         Frame::Quiet => return Ok(Change::Quiet),
         Frame::Pending { .. } => return Ok(Change::Pending),
         Frame::Delta(deltas) => {
@@ -356,23 +289,22 @@ pub(crate) fn groups<Q: PageSpec, C: GroupCodec<Q>>(
                 match delta {
                     GroupDelta::Upsert { key, aggregate } => {
                         changes.push(json!({"Upsert":bucket(&key,&aggregate)?}));
-                        held.insert(key, aggregate);
                     }
                     GroupDelta::Remove { key } => {
-                        changes.push(json!({"Remove":{"key":(C::KEY.encode)(&key)?}}));
-                        held.remove(&key);
+                        changes.push(json!({"Remove":{"key":encode(&key)?}}));
                     }
                 }
             }
-            Some(changes)
+            (live.admitted_groups()?, Some(changes))
         }
     };
     Ok(Change::Page(
         Json::Array(
-            held.iter()
+            all.iter()
                 .map(|(k, a)| bucket(k, a))
                 .collect::<Result<_, _>>()?,
         ),
         changes,
+        None,
     ))
 }

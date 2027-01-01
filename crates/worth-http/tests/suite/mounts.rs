@@ -2,7 +2,7 @@
 #[allow(dead_code)]
 mod ui_program;
 
-use ui_program::{Json, Order, Stock, Store};
+use ui_program::{Order, Stock, Store};
 use worth_http::{Error, WorthHttpRouter};
 use worth_query_decl::Timestamp;
 
@@ -10,7 +10,7 @@ use worth_query_decl::Timestamp;
 fn only_declared_operations_mount_and_protocol_handlers_get_no_session() {
     let cases = trybuild::TestCases::new();
     cases.compile_fail("tests/suite/ui/foreign.rs");
-    cases.compile_fail("tests/suite/ui/mismatched_codec.rs");
+    cases.compile_fail("tests/suite/ui/expose_*.rs");
     cases.compile_fail("tests/suite/ui/protocol_session.rs");
     cases.compile_fail("tests/suite/ui/field_bearing_media_action.rs");
 }
@@ -18,8 +18,8 @@ fn only_declared_operations_mount_and_protocol_handlers_get_no_session() {
 #[test]
 fn declared_operations_and_protocol_routes_mount_through_the_public_router() -> Result<(), Error> {
     let mut routes = WorthHttpRouter::<Store>::new();
-    routes.query::<Stock, Json>("/items")?;
-    routes.action::<Order, Json>("/order")?;
+    routes.query::<Stock>("/items")?;
+    routes.action::<Order>("/order")?;
     routes.protocol_route(http::Method::POST, "/hook", 16, |head, body, now| {
         let _: (&http::request::Parts, bytes::Bytes, Timestamp) = (head, body.clone(), now);
         Ok(http::Response::new(body))
@@ -27,47 +27,60 @@ fn declared_operations_and_protocol_routes_mount_through_the_public_router() -> 
     Ok(())
 }
 
-const APPROVAL: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
-    count: std::num::NonZeroU8::MIN,
-    ability: worth_query_decl::Ability::Approve,
-    distinct_from_authors: true,
-};
-
-#[worth_query_host::action(
-    name = "mount.verify",
-    writes(ui_program::Item),
-    fresh_auth(max_age_secs = 60, single_use)
-)]
-pub fn verify(
-    _draft: &mut worth_query_host::Draft<'_, Protected, Verify>,
-) -> Result<(), worth_query_host::Error> {
-    Ok(())
+macro_rules! inventory {
+    ($module:ident,$ty:ty,$($attr:meta),*) => {
+        mod $module {
+            use worth_query_decl::{worth_program,BranchAuthorization, RebacPolicy,WorthEntity,};
+            #[derive(WorthEntity)]
+            #[worth(name="stock.row")]
+            pub struct Row {$(#[$attr])* pub quantity:$ty}
+            #[worth_query_decl::listing(name="stock.list",from=Row,public,order_by(quantity))]
+            pub struct List;
+            worth_program!{
+                pub struct Inventory;
+                name:"stock",
+                declare:[Row,List],
+                authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+                expose Free at "/v1" {read List => "items"}
+                expose Pinned at "/v1", contract = "tests/suite/pin.json" {read List => "items"}
+            }
+        }
+    }
 }
-#[worth_query_host::action(name = "mount.publish", writes(ui_program::Item), branch_quorum = APPROVAL)]
-pub fn publish(
-    _draft: &mut worth_query_host::Draft<'_, Protected, Publish>,
-) -> Result<(), worth_query_host::Error> {
-    Ok(())
-}
-impl worth_http::ActionCodec<Verify> for Json {
-    type Output = ();
-}
-impl worth_http::ActionCodec<Publish> for Json {
-    type Output = ();
-}
-
-worth_query_decl::worth_program! {
-    pub struct Protected;
-    name: "protected",
-    declare: [ui_program::Item, Stock, Verify, Publish],
-    authorization: worth_query_decl::BranchAuthorization::all_from(worth_query_decl::RebacPolicy::new())
-}
+inventory!(renamed, u32,);
+inventory!(preserved, u32, worth(wire = "prior"));
+inventory!(retyped, i64, worth(wire = "prior"));
 
 #[test]
-fn unservable_step_up_and_quorum_actions_are_refused_before_mounting() {
-    let mut routes = WorthHttpRouter::<Protected>::new();
-    let fresh = routes.action::<Verify, Json>("/verify");
-    let quorum = routes.conditional_action::<Publish, Json, Stock, Json>("/publish", |_| Stock);
-    assert!(matches!(fresh, Err(Error::Configuration)), "{fresh:?}");
-    assert!(matches!(quorum, Err(Error::Configuration)), "{quorum:?}");
+fn pinned_contract_names_the_renamed_field_and_preserves_it_only_at_the_old_wire_type(
+) -> Result<(), Error> {
+    assert!(renamed::Free::wire_contract()?.contains("quantity"));
+    let error = renamed::Pinned::wire_contract()
+        .err()
+        .ok_or(Error::Configuration)?
+        .to_string();
+    assert!(
+        error.contains("fields.prior")
+            && error.contains("quantity")
+            && error.contains(r#"#[worth(wire = "prior")]"#),
+        "{error}"
+    );
+    assert_eq!(
+        preserved::Pinned::wire_contract()?,
+        include_str!("pin.json")
+    );
+    assert_eq!(
+        preserved::Free::wire_contract()?,
+        preserved::Pinned::wire_contract()?
+    );
+    let error = retyped::Pinned::wire_contract()
+        .err()
+        .ok_or(Error::Configuration)?
+        .to_string();
+    assert!(
+        error.contains("fields.prior") && error.contains("U32") && error.contains("Signed"),
+        "{error}"
+    );
+    assert!(retyped::Free::wire_contract()?.contains("Signed"));
+    Ok(())
 }

@@ -463,7 +463,7 @@ fn reading_answer_arms_its_nested_expiry_and_refuses_late_use() {
     let w = World::new();
     let row = w.ask();
     w.answer(row, 6).unwrap();
-    let mut display = w.s.live_display().unwrap();
+    let mut display = w.s.frames().unwrap();
     let DisplayFrame::Offered(first) = display.poll().unwrap() else {
         panic!("initial offer")
     };

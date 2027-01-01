@@ -112,9 +112,19 @@ impl crate::write::DraftCore<'_> {
     }
 
     pub(super) fn query<Q: PageSpec>(&mut self, query: Q) -> Result<QueryPage<Q::From>, Error> {
+        self.query_page(query, None, None)
+    }
+
+    pub(super) fn query_page<Q: PageSpec>(
+        &mut self,
+        query: Q,
+        after: Option<&crate::Cursor>,
+        limit: Option<std::num::NonZeroUsize>,
+    ) -> Result<QueryPage<Q::From>, Error> {
         // Admitted first: a query refused here records no read, so an
         // action that catches the refusal fences nothing it did not read.
-        let call = QueryCall::of(self.core, query, Window::First)?;
+        let mut call = QueryCall::of(self.core, query, after.map_or(Window::First, Window::After))?;
+        call.limit = limit;
         let audience = self.view.audience();
         // Reading the branch's grants for this fences them all, the
         // query's own branch right among them.

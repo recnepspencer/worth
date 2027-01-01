@@ -15,6 +15,8 @@ pub enum Error {
     TooLarge,
     Headers,
     Precondition,
+    ReviewRequired,
+    Contract(String),
     InFlight,
     Conflict,
     Offset,
@@ -71,6 +73,8 @@ impl std::fmt::Display for Error {
             Self::Missing => f.write_str("resource not found"),
             Self::TooLarge => f.write_str("request body exceeds limit"),
             Self::Headers => f.write_str("request headers exceed limit"),
+            Self::Contract(detail) => f.write_str(detail),
+            Self::ReviewRequired => f.write_str("review requires If-Match"),
             Self::Precondition => f.write_str("request precondition failed"),
             Self::InFlight => f.write_str("keyed request is already in flight"),
             Self::Conflict => f.write_str("keyed request conflicts with a prior request"),
@@ -128,7 +132,8 @@ impl Error {
         let mut gate_reason = None;
         let mut domain = None;
         let (status, code, kind, retryable, hint) = match self {
-            Self::InvalidPage => (
+            Self::ReviewRequired => (428,"PRECONDITION_REQUIRED",Stale,false,"Send the ETag of the reviewed read in If-Match."),
+ Self::InvalidPage => (
                 400,
                 "INVALID_PAGE",
                 Validation,
@@ -142,7 +147,7 @@ impl Error {
                 false,
                 "Use the next cursor from this query and a limit from 1 to 1000.",
             ),
-            Self::Host(_) | Self::Missing => {
+            Self::Host(_) | Self::Missing | Self::Contract(_) => {
                 let (spec, shown) = if let Self::Host(error) = self {
                     error.external_refusal()
                 } else {
@@ -242,11 +247,10 @@ impl Error {
         let mut body = json!({"type":format!("urn:worth:problem:{code}"),"title":code,
             "status":status.as_u16(),"code":code,"kind":format!("{kind:?}"),
             "retryable":retryable,"fix_hint":hint});
-        if let (Some((reason, subject)), Some(fields)) = (gate_reason, body.as_object_mut()) {
-            fields.insert("gate_reason".into(), Value::from(reason));
-            if let Some(id) = subject {
-                fields.insert("gate_subject".into(), Value::from(crate::entity_id::id(id)));
-            }
+    if let (Some((reason, subject)), Some(fields)) = (gate_reason, body.as_object_mut()) {
+        fields.insert("gate_reason".into(), Value::from(reason));
+        if let Some(id) = subject {
+            fields.insert("gate_subject".into(), Value::from(crate::entity_id::id(id)));
         }
         if let (Some((name, say)), Some(fields)) = (domain, body.as_object_mut()) {
             fields.insert("refusal".into(), Value::from(name));
@@ -254,4 +258,9 @@ impl Error {
         }
         (status, body)
     }
+    if let (Some((producer, say)), Some(fields)) = (declared, body.as_object_mut()) {
+        fields.insert("refusal".into(), Value::from(producer));
+        fields.insert("say".into(), Value::from(say));
+    }
+    (status, body)
 }

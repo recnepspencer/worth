@@ -71,6 +71,8 @@ domains! {
     Expectation => "worth.relational.expectations",
     /// A keyed run's row key.
     KeyedRun => "worth.relational.keyed_run",
+    /// A content review's reader-scoped key before branch addressing.
+    QueryReviewKey => "worth.query.review-key.v1",
     /// What a keyed run's receipt binds.
     KeyedReceipt => "worth.relational.keyed_receipt",
     /// A memoised computation's input binding.

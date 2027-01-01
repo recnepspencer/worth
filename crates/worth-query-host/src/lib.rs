@@ -82,7 +82,7 @@ pub use worth_query_decl::__macro::{
 pub use worth_query_decl::read;
 pub use write::{
     Acted, ActionPlan, Asked, Batch, Committed, Draft, EditStage, EditView, InstalledAction,
-    InstalledTransition, Proposal, ProposedWorld, RowCursor, Run, RunKey, ScheduledAction, Tx,
+    InstalledTransition, Proposal, ProposedWorld, QueryCondition, RowCursor, Run, RunKey, ScheduledAction, Tx,
     World,
 };
 

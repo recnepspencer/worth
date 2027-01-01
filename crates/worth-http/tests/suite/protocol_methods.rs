@@ -212,7 +212,7 @@ fn a_wildcard_not_in_the_last_segment_or_on_a_session_route_is_a_configuration_e
         );
     }
     assert!(matches!(
-        routes.query::<Board, Json>("/board/*"),
+        routes.query::<Board>("/board/*"),
         Err(Error::Configuration)
     ));
     mount(&mut routes, &log, Method::GET, "/scim/v2/Users/*", "")?;

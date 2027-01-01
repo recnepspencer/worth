@@ -1,8 +1,8 @@
-//! A closed plan over the router's mounted wire codecs.
+//! Generate clients from the router's declared wire shapes.
 mod directory;
 mod modules;
 mod openapi;
-mod python;
+mod pin;
 mod typescript;
 
 use crate::codec::{ActionShape, PageShape, Projection, Scalar, Unsupported};
@@ -17,7 +17,6 @@ use worth_query_decl::lowering::Derivation;
 pub enum ClientTarget {
     OpenApi,
     TypeScript,
-    Python,
 }
 
 #[derive(Debug)]
@@ -63,7 +62,6 @@ pub struct ClientContract<'a> {
     actions: Vec<Post<'a>>,
     groups: Vec<Group>,
     media: Vec<Media>,
-    digest: [u8; 32],
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -85,59 +83,6 @@ fn slug(name: &str) -> String {
         .map(str::to_ascii_lowercase)
         .collect::<Vec<_>>()
         .join("_")
-}
-
-fn count(len: usize) -> Result<u64, ClientContractError> {
-    u64::try_from(len).map_err(|_| ClientContractError::Encoding)
-}
-
-fn texts(derivation: Derivation, fields: &[&str]) -> Derivation {
-    fields
-        .iter()
-        .fold(derivation, |d, field| d.framed(field.as_bytes()))
-}
-
-fn record(d: Derivation, fields: &[(&str, Scalar)]) -> Result<Derivation, ClientContractError> {
-    let counted = d.u64(count(fields.len())?);
-    Ok(fields.iter().fold(counted, |d, (key, kind)| {
-        texts(d, &[key, &format!("{kind:?}")])
-    }))
-}
-
-/// Every name, path and field type a generated client depends on, each one
-/// length-framed and every list counted, so no two plans share a digest.
-fn digest(
-    routes: &[Operation<'_>],
-    actions: &[Post<'_>],
-    groups: &[Group],
-    media: &[Media],
-) -> Result<[u8; 32], ClientContractError> {
-    let mut d = Derivation::new(Domain::HttpRepresentation)
-        .framed(b"worth.http.client.v2")
-        .u64(count(routes.len())?);
-    for route in routes {
-        let page = [
-            route.path,
-            &route.slug,
-            &route.entity,
-            route.projection.entity,
-        ];
-        d = record(texts(d, &page), &route.projection.fields)?.framed(route.live.as_bytes());
-    }
-    d = d.u64(count(actions.len())?);
-    for action in actions {
-        let head = texts(d, &[action.path, &action.slug]);
-        d = record(record(head, &action.shape.input)?, &action.shape.output)?;
-    }
-    d = d.u64(count(groups.len())?);
-    for group in groups {
-        d = texts(d, &[group.path, &group.slug, &format!("{:?}", group.key)]);
-    }
-    d = d.u64(count(media.len())?);
-    for item in media {
-        d = texts(d, &[item.path, &item.slug, item.field]);
-    }
-    Ok(d.finish())
 }
 
 pub(crate) fn digest_hex(bytes: &[u8]) -> String {
@@ -167,7 +112,7 @@ fn validate<'a>(
         },
     })?;
     if path.starts_with("//")
-        || path.contains(['\\', '{', '}'])
+        || path.contains('\\')
         || !path.bytes().all(|b| b.is_ascii_graphic())
         || path.split('/').any(|s| matches!(s, "." | ".."))
     {
@@ -192,7 +137,10 @@ fn validate<'a>(
     };
     match mount {
         Mounted::Group(_) | Mounted::Blob(_) => {}
-        Mounted::Get(projection) => unique(&projection.fields)?,
+        Mounted::Get(projection) => {
+            unique(&projection.params)?;
+            unique(&projection.fields)?;
+        }
         Mounted::Post(shape) => {
             unique(&shape.input)?;
             unique(&shape.output)?;
@@ -236,7 +184,7 @@ impl Names {
     ) -> Result<Operation<'a>, ClientContractError> {
         let slug = self.claim("get", path, &["", "_row", "_path"], "GET")?;
         let live = self.claim("live", path, &[""], "GET")?;
-        let entity = python::module_name(self::slug(projection.entity));
+        let entity = self::slug(projection.entity);
         if entity.is_empty()
             || self
                 .entities
@@ -262,7 +210,7 @@ impl Names {
 impl<'a> ClientContract<'a> {
     pub(crate) fn new(
         queries: impl Iterator<Item = (&'static str, Result<&'a Projection, &'a Unsupported>)>,
-        actions: impl Iterator<Item = (&'static str, Option<&'a ActionShape>)>,
+        actions: impl Iterator<Item = (&'static str, &'a ActionShape)>,
         other: impl Iterator<Item = (&'static str, &'static str, Option<&'static str>)>,
     ) -> Result<Self, ClientContractError> {
         let mut mounted = BTreeMap::new();
@@ -276,10 +224,7 @@ impl<'a> ClientContract<'a> {
             );
         }
         for (path, shape) in actions {
-            mounted.insert(
-                ("POST", path),
-                shape.map(Mounted::Post).ok_or(&Unsupported::Codec),
-            );
+            mounted.insert(("POST", path), Ok(Mounted::Post(shape)));
         }
         for (method, path, field) in other {
             mounted.insert(
@@ -307,47 +252,45 @@ impl<'a> ClientContract<'a> {
                 }),
                 Mounted::Post(shape) => actions.push(Post {
                     path,
-                    slug: names.claim("post", path, &["", "_input", "_output", "_path"], method)?,
+                    slug: names.claim(
+                        "post",
+                        path,
+                        if shape.quorum {
+                            &[
+                                "", "_input", "_output", "_path", "_plan", "_approve", "_execute",
+                            ]
+                        } else {
+                            &["", "_input", "_output", "_path"]
+                        },
+                        method,
+                    )?,
                     shape,
                 }),
             }
         }
-        let digest = digest(&routes, &actions, &groups, &media)?;
+
         Ok(Self {
             routes,
             actions,
             groups,
             media,
-            digest,
         })
     }
 
     pub fn contract_digest(&self) -> [u8; 32] {
-        self.digest
+        Derivation::new(Domain::HttpRepresentation)
+            .framed(b"worth.http.client.v3")
+            .framed(self.wire_contract().as_bytes())
+            .finish()
     }
 
     pub fn plan(&self, target: ClientTarget) -> Result<ClientBundle, ClientContractError> {
         if target == ClientTarget::TypeScript {
-            let queries = self.routes.iter().flat_map(|route| {
-                route
-                    .projection
-                    .fields
-                    .iter()
-                    .map(|&(field, kind)| ("GET", route.path, field, kind))
-            });
-            let actions = self.actions.iter().flat_map(|route| {
-                route
-                    .shape
-                    .input
-                    .iter()
-                    .chain(&route.shape.output)
-                    .map(|&(field, kind)| ("POST", route.path, field, kind))
-            });
             let keys = self
                 .groups
                 .iter()
                 .map(|group| ("WS", group.path, "key", group.key));
-            for (method, path, field, scalar) in queries.chain(actions).chain(keys) {
+            for (method, path, field, scalar) in keys {
                 if matches!(
                     scalar,
                     Scalar::Signed | Scalar::Unsigned | Scalar::Timestamp
@@ -361,15 +304,12 @@ impl<'a> ClientContract<'a> {
             }
         }
         let files = match target {
-            ClientTarget::OpenApi => {
-                BTreeMap::from([("openapi.json".into(), openapi::document(self))])
-            }
-            ClientTarget::TypeScript => modules::TYPESCRIPT.emit(self),
-            ClientTarget::Python => modules::PYTHON.emit(self),
+            ClientTarget::OpenApi => BTreeMap::from([("openapi.json".into(), self.openapi())]),
+            ClientTarget::TypeScript => modules::emit(self),
         };
         Ok(ClientBundle {
             files,
-            digest: self.digest,
+            digest: self.contract_digest(),
         })
     }
 }

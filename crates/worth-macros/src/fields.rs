@@ -33,6 +33,15 @@ pub(crate) struct Field {
 /// The named fields of a struct (none for a unit struct), refusing enums,
 /// unions, tuple structs and generic declarations.
 pub(crate) fn named_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field>> {
+    let fields = record_fields(input, what)?;
+    for field in &fields {
+        check_scalar(&field.ty)?;
+    }
+    Ok(fields)
+}
+
+/// A serialized response record need not satisfy the storage policy.
+pub(crate) fn record_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field>> {
     if !input.generics.params.is_empty() {
         return Err(Error::new(
             input.generics.span(),
@@ -58,7 +67,6 @@ pub(crate) fn named_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field>
     fields
         .into_iter()
         .map(|field| {
-            check_scalar(&field.ty)?;
             let ident = field
                 .ident
                 .clone()
@@ -283,6 +291,7 @@ pub(crate) fn emit_row(
         if let Some(source) = field.standing_for {
             merging.extend(quote!(.standing_for(#source)));
         }
+        merging.extend(wire(&mut field.attrs)?);
         if field.attrs.flag("cross_partition")? {
             merging.extend(quote!(.cross_partition()));
         }
@@ -424,4 +433,19 @@ pub(crate) fn marker(path: &syn::Path) -> TokenStream {
     row.segments.pop();
     row.segments.pop_punct();
     quote!(<#row as ::worth_query_decl::lowering::GroupField<{#path.position()}>>::Marker)
+}
+
+/// Wire spelling is independent of a field's stored name and field ID.
+pub(crate) fn wire(attrs: &mut Attrs) -> Result<TokenStream> {
+    let Some(entry) = attrs.take("wire")? else {
+        return Ok(TokenStream::new());
+    };
+    let wire = entry.str()?;
+    if wire.is_empty() {
+        return Err(Error::new(
+            entry.span(),
+            "a wire field needs a nonempty name",
+        ));
+    }
+    Ok(quote!(.wire(#wire)))
 }

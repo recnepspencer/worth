@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use serde::Serialize;
-use worth_http::{ActionCodec, HttpLimits, WorthHttpRouter, WorthHttpServer};
+use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
     Rights, ScopeKey, Timestamp, WorthEntity,
@@ -95,16 +95,11 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, worth_query_decl::WorthOutput)]
 struct UpdateOut {
     revision: u32,
     note_count: i64,
     active: bool,
-}
-
-struct UpdateCodec;
-impl ActionCodec<UpdateNote> for UpdateCodec {
-    type Output = UpdateOut;
 }
 
 struct Auth;
@@ -181,7 +176,7 @@ fn build_world(
         build_world(true)?.3
     };
     let mut routes = WorthHttpRouter::<Notes>::new();
-    routes.action::<UpdateNote, UpdateCodec>("/notes/update")?;
+    routes.action::<UpdateNote>("/notes/update")?;
     let server = WorthHttpServer::new(home.clone(), routes, Auth, HttpLimits::default())?;
     Ok((server, home, visible, hidden))
 }

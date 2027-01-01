@@ -52,7 +52,7 @@ pub struct PurchaseDesk {
     sso: WorthSso,
     jobs: JobHost<Workshop>,
     ingress: WorthWebhookIngress<Workshop>,
-    issuer: Arc<StepUpIssuer>,
+    pub(crate) issuer: Arc<StepUpIssuer>,
 }
 
 /// The identity provider a desk opens over: its home, its key custody and

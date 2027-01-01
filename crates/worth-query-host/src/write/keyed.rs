@@ -71,8 +71,23 @@ impl RunKey {
     }
 
     pub(crate) fn reviewed<A: worth_query_decl::lowering::WorthAction>(
-        self,
-    ) -> Result<super::Repeat, Error> {
+        mut self,
+        query_reader: Option<Reader>,
+    ) -> super::Repeat {
+        // Revision receipts are already reader-scoped by Home. A query
+        // review carries its position only into the draft, so scope its key
+        // here before admission, including for an in-flight request.
+        if let Some(reader) = query_reader {
+            let purpose = reader.purpose().map(|p| p.get().to_le_bytes());
+            self.raw = worth_id::derive(
+                worth_id::Domain::QueryReviewKey,
+                &[
+                    &self.raw,
+                    &reader.principal().to_le_bytes(),
+                    purpose.as_slice().as_flattened(),
+                ],
+            );
+        }
         let payload = self.request.as_ref().map_or(&[][..], |b| b.as_slice());
         let request = worth_id::derive(
             worth_id::Domain::KeyedReceipt,
@@ -82,7 +97,7 @@ impl RunKey {
                 payload,
             ],
         );
-        Ok(self.with_request(request).bind())
+        self.with_request(request).bind()
     }
 
     pub(super) fn bind(self) -> super::Repeat {

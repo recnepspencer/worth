@@ -49,6 +49,7 @@ impl Kind {
     }
 }
 
+mod expose;
 mod parse;
 mod resources;
 use parse::Program;
@@ -200,9 +201,14 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
         floors,
         authorization,
         face_of,
+        exposures,
         span,
     } = parser.parse(input)?;
 
+    let surfaces = exposures
+        .iter()
+        .map(|e| e.emit(&vis, &ident, &declared, !imports.is_empty()))
+        .collect::<Result<Vec<_>>>()?;
     let (places, listed) = declarations(&ident, kind, &declared, span)?;
     let (locations, parts) = members(&ident, &imports, span)?;
 
@@ -214,6 +220,7 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
             #places
             #locations
             #vis struct #ident;
+        #(#surfaces)*
             impl ::worth_query_decl::lowering::ProgramScope for #ident {
                 type Kind = ::worth_query_decl::__macro::ScopeKind<true>;
                 const OWN: ::worth_query_decl::lowering::ProgramParts = #whole::PARTS;
@@ -271,6 +278,7 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
         #places
         #locations
         #vis struct #ident;
+        #(#surfaces)*
         impl ::worth_query_decl::lowering::ProgramScope for #ident {
             type Kind = ::worth_query_decl::__macro::ScopeKind<#whole>;
             fn register_reductions<V: ::worth_query_decl::lowering::ReductionRegistry>(registry: &mut V) {

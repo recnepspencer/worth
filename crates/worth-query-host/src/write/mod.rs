@@ -56,7 +56,7 @@ mod run;
 pub(crate) use preview::{preview, with_run};
 pub use preview::{Proposal, ProposedWorld, World};
 pub(crate) use run::Request;
-pub use run::{ActionPlan, Run};
+pub use run::{ActionPlan, QueryCondition, Run};
 pub(crate) use secret::secret_binding;
 
 use crate::{home::Core, Error};

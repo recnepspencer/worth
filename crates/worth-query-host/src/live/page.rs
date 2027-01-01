@@ -38,6 +38,7 @@ pub(super) enum Held {
     /// A page's rows, with the fold over every row the query admits.
     Page {
         rows: PageRows,
+        next: Option<crate::Cursor>,
         folded: Option<Aggregate>,
     },
     /// Every bucket of a grouped fold that holds a row.
@@ -51,7 +52,7 @@ pub struct Live<P, Q> {
     demand: Arc<Demand>,
     evaluations: u64,
     params: Vec<QueryParam>,
-    held: Option<Held>,
+    pub(super) held: Option<Held>,
     admitted: Admitted,
     program: PhantomData<fn() -> (P, Q)>,
 }
@@ -145,6 +146,31 @@ impl<P, Q: PageSpec> Live<P, Q> {
     /// at once.
     pub fn poll(&mut self) -> Result<Frame<QueryPage<Q::From>, Vec<RowDelta<Q::From>>>, Error> {
         self.evaluate(super::delta::evaluate_page::<P, Q>)
+    }
+
+    /// The last delivered page, detached one row at a time for a reset encoder.
+    pub fn admitted_rows(&self) -> impl Iterator<Item = crate::DisclosedEntity<Q::From>> + '_ {
+        let rows = match &self.held {
+            Some(Held::Page { rows, .. }) => rows.as_ref(),
+            Some(Held::Groups(_)) | None => &[],
+        };
+        rows.iter().map(|(entity, slots)| {
+            crate::DisclosedEntity::new(
+                *entity,
+                slots
+                    .iter()
+                    .map(|slot| slot.as_ref().map(worth_authz::DisclosedField::detached))
+                    .collect(),
+            )
+        })
+    }
+
+    /// Continuation of the last delivered page, for representation validators.
+    pub fn admitted_next(&self) -> Option<&crate::Cursor> {
+        match &self.held {
+            Some(Held::Page { next, .. }) => next.as_ref(),
+            Some(Held::Groups(_)) | None => None,
+        }
     }
 
     /// The fold as of the last frame; `None` if no fold is configured or

@@ -1,0 +1,5 @@
+error: duplicate exposed route path `items`
+ --> tests/suite/ui/expose_duplicate.rs:9:45
+  |
+9 |         read Stock => "items", act Order => "items",
+  |                                             ^^^^^^^

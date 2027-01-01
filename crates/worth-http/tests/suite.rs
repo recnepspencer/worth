@@ -9,6 +9,7 @@ mod suite {
     mod fences;
     mod fields;
     mod gate_subjects;
+    mod governed;
     mod header_values;
     mod live_audiences;
     mod live_authority;

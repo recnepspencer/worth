@@ -90,7 +90,7 @@ pub use worth_macros::{
     WorthApprovalCase, WorthBinaryValue, WorthBoundInvariant, WorthBoundRule, WorthBranch,
     WorthComponents, WorthEffect, WorthEntity, WorthFold, WorthGroup, WorthIndex, WorthKey,
     WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthObservedChannel,
-    WorthPairProducer, WorthPathProducer, WorthPolicy, WorthProducer, WorthQuestion, WorthReach,
+    WorthOutput, WorthPairProducer, WorthPathProducer, WorthPolicy, WorthProducer, WorthQuestion, WorthReach,
     WorthRecord, WorthReduction, WorthReferenceGate, WorthRelation, WorthScalar, WorthSettledRow,
     WorthShared,
 };

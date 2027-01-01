@@ -1,5 +1,5 @@
 // A hand-declared field need not be a Rust identifier.
-use super::{Customer, Page, Test};
+use super::{Customer, Test};
 use worth_http::{ClientTarget, WorthHttpRouter};
 use worth_query_decl::lowering::*;
 use worth_query_decl::lowering::{DisclosedField, FieldDecl, Openness, RowSlots};
@@ -58,14 +58,10 @@ worth_program! {
 #[test]
 fn hostile_wire_keys_remain_data_in_every_target() -> Test {
     let mut routes = WorthHttpRouter::<Directory>::new();
-    routes.query::<Labels, Page>("/labels")?;
+    routes.query::<Labels>("/labels")?;
     let contract = routes.client_contract()?;
     let literal = serde_json::to_string(KEY)?;
-    for target in [
-        ClientTarget::TypeScript,
-        ClientTarget::Python,
-        ClientTarget::OpenApi,
-    ] {
+    for target in [ClientTarget::TypeScript, ClientTarget::OpenApi] {
         let plan = contract.plan(target)?;
         assert!(plan.files().values().any(|body| body.contains(&literal)));
         assert!(plan.files().values().all(|body| !body.contains(KEY)));

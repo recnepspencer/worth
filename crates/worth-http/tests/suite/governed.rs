@@ -1,0 +1,522 @@
+//! A distinct reviewer approves the exact quantity on the current revision.
+//! Each request constructs its own server, sharing only the durable home.
+use super::bank::{self, Auth, Test};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE, Engine as _};
+use serde_json::{json, Value};
+use std::{num::NonZeroU8, sync::Arc};
+use worth_http::{HttpLimits, WorthHttpServer};
+use worth_query_decl::{
+    worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy, Rights,
+    ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthApprovalCase, WorthEntity, 
+};
+use worth_query_host::{
+    grant_named, Draft, Error, Grant, GrantTarget, Home, HomeId, InstalledAction, Run, MAIN,
+};
+use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
+#[worth(name = "stock.role")]
+pub enum Role {
+    Reviewer,
+}
+const RULE: QuorumExpr = QuorumExpr::AtLeast {
+    count: NonZeroU8::MIN,
+    ability: Role::Reviewer.ability(),
+    distinct_from_authors: true,
+};
+#[derive(WorthEntity)]
+#[worth(name = "stock.item")]
+pub struct Item {
+    revision: u32,
+    quantity: u32,
+}
+#[derive(WorthEntity)]
+#[worth(name = "stock.basis")]
+pub struct Basis {
+    revision: u32,
+}
+#[derive(WorthApprovalCase)]
+#[worth(name="stock.revision",subject=Item,output=Basis,reads(Item::REVISION))]
+pub struct Revision;
+#[derive(WorthAction)]
+#[worth(name="stock.release",subject=item,writes(Item::QUANTITY),quorum=RULE,approves=Revision)]
+pub struct Release {
+    item: EntityRef<Item>,
+    quantity: u32,
+}
+impl InstalledAction<Warehouse> for Release {
+    type Output = ();
+    type Refusal = Error;
+    fn apply(d: &mut Draft<'_, Warehouse, Self>, input: Self, _: &()) -> Result<(), Error> {
+        d.set(input.item, Item::QUANTITY, input.quantity)
+    }
+}
+#[worth_query_host::action(name = "stock.create", writes(Item))]
+pub fn create(d: &mut Draft<'_, Warehouse, Create>) -> Result<EntityRef<Item>, Error> {
+    d.insert(Item {
+        revision: 3,
+        quantity: 0,
+    })
+}
+#[worth_query_decl::listing(name="stock.items",from=Item,ability=Read,order_by(revision))]
+pub struct Items {
+    #[worth(on=revision,wire="revision")]
+    version: u32,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::ProducerRefusal)]
+#[worth(name = "stock.excess")]
+pub enum Excess {
+    #[worth(say = "stock exceeds capacity")]
+    Capacity,
+}
+#[derive(worth_query_decl::WorthProducer)]
+#[worth(name="stock.check",subject=Item,output=u32,refusal=Excess,reads(Item::QUANTITY))]
+pub struct Check;
+#[derive(serde::Serialize, worth_query_decl::WorthOutput)]
+pub struct Receipt {
+    note: Option<String>,
+}
+#[worth_query_host::action(name="stock.recount",subject=item,writes(Item::QUANTITY))]
+pub fn recount(
+    d: &mut Draft<'_, Warehouse, Recount>,
+    item: EntityRef<Item>,
+    quantity: u32,
+) -> Result<Receipt, Error> {
+    d.set(item, Item::QUANTITY, quantity)?;
+    Ok(Receipt {
+        note: (quantity > 0).then(|| "counted".into()),
+    })
+}
+
+#[worth_query_host::action(name="stock.adjust",basis=reviewed,subject=item,writes(Item::QUANTITY))]
+pub fn adjust(
+    d: &mut Draft<'_, Warehouse, Adjust>,
+    item: EntityRef<Item>,
+    quantity: u32,
+) -> Result<(), Error> {
+    d.set(item, Item::QUANTITY, quantity)
+}
+
+worth_program! {
+    pub struct Warehouse;
+    name:"warehouse",
+    declare:[Item,Role,Create,Release,Items,Recount,Adjust,Check],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+    expose Dispatch at "/v1" {
+        read Items => "revisions/{revision}",
+        act Adjust => "items/{item}/adjust",
+        act Recount => "items/{item}/recount",
+        act Release => "items/{item}/release",
+    }
+}
+
+fn post(home: &Home<Warehouse>, path: &str, who: &str, body: &Value, status: u16) -> Test<Value> {
+    let request = String::from_utf8(bank::request(
+        "POST",
+        path,
+        "Content-Type: application/json\r\n",
+        &body.to_string(),
+    ))?
+    .replace("Bearer verified", &format!("Bearer {who}"));
+    let text = exchange(home, request.as_bytes(), status)?;
+    Ok(serde_json::from_str(
+        text.split_once("\r\n\r\n").ok_or("body")?.1,
+    )?)
+}
+
+fn exchange(home: &Home<Warehouse>, request: &[u8], status: u16) -> Test<String> {
+    let door = WorthHttpServer::new(
+        home.clone(),
+        Dispatch::router()?,
+        Auth,
+        HttpLimits::default(),
+    )?;
+    let mut r = door.reactor()?;
+    let id = r.connect(None)?;
+    let mut out = Vec::new();
+    r.step(id, request, &mut out)?;
+    let text = String::from_utf8(out)?;
+    assert!(text.starts_with(&format!("HTTP/1.1 {status} ")), "{text}");
+    Ok(text)
+}
+
+fn review(home: &Home<Warehouse>) -> Test<String> {
+    let page = exchange(home, &bank::request("GET", "/v1/revisions/3", "", ""), 200)?;
+    Ok(page
+        .lines()
+        .find_map(|s| s.strip_prefix("ETag: "))
+        .ok_or("ETag")?
+        .to_owned())
+}
+
+fn adjustment(item: EntityRef<Item>, tag: &str, key: &str, quantity: u32) -> Vec<u8> {
+    bank::request(
+        "POST",
+        &format!("/v1/items/{}/adjust", BASE.encode(item.id().to_le_bytes())),
+        &format!("Content-Type: application/json\r\nIf-Match: {tag}\r\n{key}"),
+        &json!({"quantity":quantity}).to_string(),
+    )
+}
+
+#[test]
+fn reviewed_retry_replays_the_receipt_after_the_commit_moves_the_head() -> Test {
+    let (home, item, author) = warehouse()?;
+    let tag = review(&home)?;
+    let key = "Idempotency-Key: count-1\r\n";
+    let request = adjustment(item, &tag, key, 10);
+    assert!(exchange(&home, &request, 200)?.contains(r#""outcome":"Executed""#));
+    let session = home.session(author)?;
+    let committed = session.review_position()?;
+    assert_ne!(tag, review(&home)?);
+    assert!(exchange(&home, &request, 200)?.contains(r#""outcome":"Replayed""#));
+    assert_eq!(session.review_position()?, committed);
+    exchange(&home, &adjustment(item, &tag, key, 20), 409)?;
+    exchange(&home, &adjustment(item, &review(&home)?, key, 10), 409)?;
+    assert_eq!(session.pin()?.view(item)?.quantity, 10);
+    Ok(())
+}
+
+#[test]
+fn first_execution_requires_a_query_and_fences_the_sampled_position_even_without_a_key() -> Test {
+    use worth_query_host::{QueryCondition, RunKey};
+    let (home, item, author) = warehouse()?;
+    let session = home.session(author)?;
+    let position = session.review_position()?;
+    let adjust = || Run::reviewed_query(&position, Adjust { item, quantity: 30 });
+    assert!(session.act(adjust()).is_err());
+    session.act(Run::fresh(Create {}))?.executed()?;
+    for keyed in [false, true] {
+        let guard = QueryCondition::new(|| Ok(Items { version: 3 }), None, None, |_| Ok(true));
+        let run = adjust().require_query(guard);
+        let run = if keyed {
+            run.with_request_key(RunKey::unbounded([23; 32]))
+        } else {
+            run
+        };
+        assert!(matches!(session.act(run), Err(e) if e.is_lost_race()));
+    }
+    assert_eq!(session.pin()?.view(item)?.quantity, 0);
+    Ok(())
+}
+
+#[test]
+fn keyless_review_executes_again_when_disclosed_content_returns() -> Test {
+    let (home, item, author) = warehouse()?;
+    let path = format!("/v1/items/{}/recount", BASE.encode(item.id().to_le_bytes()));
+    post(&home, &path, "verified", &json!({"quantity":10}), 200)?;
+    let original = review(&home)?;
+    let session = home.session(author)?;
+    for quantity in [20, 10, 20] {
+        let tag = review(&home)?;
+        assert_eq!(tag == original, quantity == 20);
+        let response = exchange(&home, &adjustment(item, &tag, "", quantity), 200)?;
+        assert!(response.contains(r#""outcome":"Executed""#), "{response}");
+        assert_eq!(session.pin()?.view(item)?.quantity, quantity);
+    }
+    Ok(())
+}
+
+#[test]
+fn optional_result_is_a_required_nullable_field_on_the_wire() -> Test {
+    let (home, item, author) = warehouse()?;
+    let path = format!("/v1/items/{}/recount", BASE.encode(item.id().to_le_bytes()));
+    for (quantity, note) in [(10, json!("counted")), (0, Value::Null)] {
+        let response = post(&home, &path, "verified", &json!({"quantity":quantity}), 200)?;
+        assert_eq!(
+            response,
+            json!({"outcome":"Executed","result":{"note":note}})
+        );
+        assert_eq!(home.session(author)?.pin()?.view(item)?.quantity, quantity);
+    }
+    let pin = Dispatch::wire_contract()?;
+    let contract = Dispatch::router()?;
+    let contract = contract.client_contract()?;
+    contract.check_pin(&pin)?;
+    assert!(pin.contains(r#""output":{"note":"Text?"}"#), "{pin}");
+    assert!(contract.check_pin(&pin.replace("Text?", "Text")).is_err());
+    let api: Value = serde_json::from_str(&Dispatch::openapi()?)?;
+    let output = api.pointer("/paths/~1v1~1items~1{item}~1recount/post/responses/200/content/application~1json/schema/oneOf/0/properties/result").ok_or("result")?;
+    assert_eq!(
+        output.pointer("/properties/note/type"),
+        Some(&json!(["string", "null"]))
+    );
+    assert_eq!(output.get("required"), Some(&json!(["note"])));
+    Ok(())
+}
+
+fn warehouse() -> Test<(Home<Warehouse>, EntityRef<Item>, worth_query_decl::EntityId)> {
+    let config = HomeConfig::new(
+        HomeId::from_bytes([31; 16]),
+        Arc::new(ManualClock::new(Timestamp::from_unix_micros(100))),
+        CursorKey::new([3; 32]),
+    );
+    let (home, _) = HomeBuilder::<Warehouse>::new(RamMedia::new(&RamDisk::new()), config)
+        .bind_producer::<Check>(|reads, id| {
+            let value = reads.read_field(id, Item::QUANTITY)?;
+            if value > 50 {
+                return Err(Excess::Capacity.into());
+            }
+            Ok(value)
+        })
+        .bind_case::<Release>(|reads, id, _| {
+            let revision = reads
+                .field(id, Item::REVISION)?
+                .present()
+                .ok_or_else(|| Error::not_found_entity(id.id()))?;
+            Ok(reads.case(Basis { revision }))
+        })
+        .open()?;
+    let author = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
+    let reviewer = home.govern(|tx| tx.set_principal(b"teller", true))?.0;
+    for (who, branch, scope, role) in [
+        (author, b"enter", b"scope", Ability::Commit),
+        (reviewer, b"other", b"staff", Role::Reviewer.ability()),
+    ] {
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                grant_named(branch),
+                who,
+                Rights::of(&[Ability::Enter, Ability::Read, role]),
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                grant_named(scope),
+                who,
+                Rights::of(&[Ability::Read, Ability::Write]),
+                GrantTarget::Scope(ScopeKey::DEFAULT),
+            ))
+        })?;
+    }
+    let session = home.session(author)?;
+    let item = session.act(Run::fresh(Create {}))?.executed()?.0;
+    Ok((home, item, author))
+}
+
+#[test]
+fn declared_refusal_says_why_and_never_publishes_the_refused_edit() -> Test {
+    let (home, item, author) = warehouse()?;
+    let path = format!("/v1/items/{}/recount", BASE.encode(item.id().to_le_bytes()));
+    let problem = post(&home, &path, "verified", &json!({"quantity":60}), 422)?;
+    assert_eq!(problem.get("refusal"), Some(&json!("stock.check")));
+    assert_eq!(problem.get("say"), Some(&json!("stock exceeds capacity")));
+    let session = home.session(author)?;
+    assert_eq!(session.pin()?.view(item)?.quantity, 0);
+    session.pin()?.query(Items { version: 3 })?;
+    let door = WorthHttpServer::new(home, Dispatch::router()?, Auth, HttpLimits::default())?;
+    let mut r = door.reactor()?;
+    for (revision, expected) in [(3, true), (4, false)] {
+        let id = r.connect(None)?;
+        let mut out = Vec::new();
+        r.step(
+            id,
+            &bank::request("GET", &format!("/v1/revisions/{revision}"), "", ""),
+            &mut out,
+        )?;
+        let response = String::from_utf8(out)?;
+        assert!(response.starts_with("HTTP/1.1 200 "), "{response}");
+        assert_eq!(response.contains(r#""quantity":0"#), expected, "{response}");
+    }
+    Ok(())
+}
+
+#[test]
+fn approval_survives_new_servers_but_never_authorizes_an_altered_payload() -> Test {
+    let (home, item, author) = warehouse()?;
+    let session = home.session(author)?;
+    let base = format!("/v1/items/{}/release", BASE.encode(item.id().to_le_bytes()));
+    let plan = post(
+        &home,
+        &format!("{base}/plan"),
+        "verified",
+        &json!({"quantity":10}),
+        200,
+    )?;
+    let digest = plan.get("digest").and_then(Value::as_str).ok_or("digest")?;
+    assert_eq!(plan.pointer("/review/quantity"), Some(&json!(10)));
+    let request = |n| json!({"digest":digest,"payload":{"quantity":n}});
+    post(
+        &home,
+        &format!("{base}/execute"),
+        "verified",
+        &request(10),
+        404,
+    )?;
+    post(
+        &home,
+        &format!("{base}/approve"),
+        "staff",
+        &request(1000),
+        412,
+    )?;
+    post(
+        &home,
+        &format!("{base}/approve"),
+        "staff",
+        &request(10),
+        200,
+    )?;
+    post(
+        &home,
+        &format!("{base}/execute"),
+        "verified",
+        &request(1000),
+        412,
+    )?;
+    assert_eq!(session.pin()?.view(item)?.quantity, 0);
+    post(
+        &home,
+        &format!("{base}/execute"),
+        "verified",
+        &request(10),
+        200,
+    )?;
+    assert_eq!(session.pin()?.view(item)?.quantity, 10);
+    Ok(())
+}
+
+#[test]
+fn external_supplier_get_post_and_sse_are_byte_identical_across_hidden_inventory() -> Test {
+    let left = bank::open()?;
+    let right = bank::open()?;
+    let other = right.home.session(right.teller)?;
+    let hidden = bank::create(&other, bank::HIDDEN, 93451)?;
+    assert_eq!(other.pin()?.view(hidden)?.balance, 93451);
+    assert!(right
+        .home
+        .session(right.clerk)?
+        .pin()?
+        .view(hidden)
+        .is_err());
+    let server = |w: &bank::World| {
+        WorthHttpServer::new(
+            w.home.clone(),
+            bank::Supplier::router()?,
+            Auth,
+            HttpLimits::default(),
+        )
+    };
+    let left = server(&left)?;
+    let right = server(&right)?;
+    let sse = "Accept: text/event-stream\r\n";
+    let json = "Content-Type: application/json\r\n";
+    let hidden_path = format!(
+        "/supply/inventory/{}",
+        BASE.encode(hidden.id().to_le_bytes())
+    );
+    let send = |server: &WorthHttpServer<bank::Bank>, request: &[u8]| -> Test<Vec<u8>> {
+        let mut r = server.reactor()?;
+        let id = r.connect(None)?;
+        bank::step(&mut r, id, request)
+    };
+    let absent = send(&left, &bank::request("GET", "/absent", "", ""))?;
+    for (method, path, headers, input, status) in [
+        ("GET", "/supply/inventory", "", "", 200),
+        ("GET", "/supply/inventory", sse, "", 200),
+        ("POST", "/supply/receive", json, r#"{"amount":1}"#, 200),
+        ("GET", "/supply/audit", "", "", 404),
+        ("GET", "/supply/audit", sse, "", 404),
+        ("POST", hidden_path.as_str(), json, r#"{"balance":1}"#, 404),
+    ] {
+        let request = bank::request(method, path, headers, input);
+        let bytes = send(&left, &request)?;
+        assert_eq!(bytes, send(&right, &request)?, "{method} {path}");
+        let response = std::str::from_utf8(&bytes)?;
+        assert!(
+            response.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{response}"
+        );
+        if status == 404 {
+            assert!(response.contains("NOT_AVAILABLE"));
+            assert_eq!(bytes, absent);
+        } else if headers == sse {
+            assert!(response.contains("Reset"), "{response}");
+        } else if method == "GET" {
+            assert!(response.contains("ETag:"));
+        } else {
+            assert!(response.contains("Executed"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn generated_clients_follow_published_paths_and_require_nullable_results() -> Test {
+    let api: Value = serde_json::from_str(&Dispatch::openapi()?)?;
+    assert_eq!(api.pointer("/openapi"), Some(&json!("3.1.0")));
+    for verb in ["plan", "approve", "execute"] {
+        let path = format!("/paths/~1v1~1items~1{{item}}~1release~1{verb}/post");
+        let operation = api.pointer(&path).ok_or(path)?;
+        assert_eq!(
+            operation.pointer("/parameters/0/name"),
+            Some(&json!("item"))
+        );
+        assert!(operation
+            .pointer("/requestBody/content/application~1json/schema/properties/item")
+            .is_none());
+    }
+    let bundle = Dispatch::typescript()?;
+    let route = bundle
+        .files()
+        .get("routes/post_v1_items_item_release.ts")
+        .ok_or("release module")?;
+    for verb in ["plan", "approve", "execute"] {
+        assert!(route.contains(&format!("post_v1_items_item_release_{verb}(")));
+    }
+    let root = std::env::temp_dir()
+        .canonicalize()?
+        .join(format!("dispatch-client-{}", std::process::id()));
+    std::fs::create_dir(&root)?;
+    bundle.sync_dir(&root)?;
+    std::fs::write(
+        root.join("count.ts"),
+        r#"
+import {post_v1_items_item_recount as recount, type post_v1_items_item_recount_output as Receipt} from './index';
+
+async function count() {
+  const receipts: Receipt[] = [{note: 'counted'}, {note: null}];
+  if (false) {
+    // @ts-expect-error null is explicit, the member cannot be omitted
+    receipts.push({});
+    // @ts-expect-error the only non-null value is text
+    receipts.push({note: 1});
+  }
+  const send = (result: unknown) => recount(async () => ({
+    status: 200, body: JSON.stringify({outcome: 'Executed', result})
+  }), {item: 'x', quantity: 1});
+  for (const receipt of receipts) {
+    const reply = await send(receipt);
+    if (!reply.ok || reply.outcome !== 'Executed') throw Error('missing receipt');
+    const note: string | null = reply.value.note;
+    if (note !== receipt.note) throw Error('wrong note');
+  }
+  for (const invalid of [{}, {note: 1}]) {
+    if ((await send(invalid)).ok) throw Error('accepted malformed receipt');
+  }
+}
+void count();
+"#,
+    )?;
+    let status = std::process::Command::new("tsc")
+        .current_dir(&root)
+        .args([
+            "--strict",
+            "--noUnusedLocals",
+            "--target",
+            "ES2022",
+            "--module",
+            "Node16",
+            "count.ts",
+        ])
+        .status()?;
+    assert!(status.success());
+    let node = std::process::Command::new("node")
+        .current_dir(&root)
+        .arg("count.js")
+        .status()?;
+    std::fs::remove_dir_all(root)?;
+    assert!(node.success());
+    Ok(())
+}

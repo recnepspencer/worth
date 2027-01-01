@@ -47,6 +47,7 @@ pub(super) struct Program {
     pub(super) authorization: Option<Expr>,
     /// The program this one is the public face of.
     pub(super) face_of: Option<Type>,
+    pub(super) exposures: Vec<super::expose::Exposure>,
     pub(super) span: Span,
 }
 
@@ -68,6 +69,7 @@ impl Program {
             floors: Vec::new(),
             authorization: None,
             face_of: None,
+            exposures: Vec::new(),
             span,
         };
         let mut seen_declare = std::collections::BTreeSet::new();
@@ -76,6 +78,15 @@ impl Program {
         let mut seen_types = std::collections::BTreeSet::new();
         while !input.is_empty() {
             let key: Ident = input.parse()?;
+            if key == "expose" && kind == Kind::Whole {
+                program
+                    .exposures
+                    .push(super::expose::Exposure::parse(input)?);
+                if input.peek(Token![,]) {
+                    input.parse::<Token![,]>()?;
+                }
+                continue;
+            }
             input.parse::<Token![:]>()?;
             let repeated = || Error::new(key.span(), format!("`{key}` is given twice"));
             let name = key.to_string();

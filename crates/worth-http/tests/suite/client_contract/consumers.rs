@@ -86,25 +86,6 @@ pub(super) fn python() -> Command {
 }
 
 #[test]
-fn python_reads_pages_writes_and_preserves_full_width_integers() -> Test {
-    let dir = Output::new("python")?;
-    let world = open()?;
-    world.balance(i64::MAX)?;
-    let mut routes = subscriptions::bank(&world, "/by-owner", "/file")?;
-    actions::wide(&mut routes, &world)?;
-    routes.query::<Board, Page>("/board")?;
-    routes
-        .client_contract()?
-        .plan(ClientTarget::Python)?
-        .sync_dir(dir.0.join("client"))?;
-    let mut python = python();
-    python
-        .current_dir(&dir.0)
-        .args(["-B", "-c", include_str!("consumer.py")]);
-    exercise(python, routes, world)
-}
-
-#[test]
 fn strict_typescript_reads_selected_fields_and_checks_write_outcomes() -> Test {
     let dir = Output::new("ts")?;
     let world = open()?;

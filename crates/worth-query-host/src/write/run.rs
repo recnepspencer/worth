@@ -7,7 +7,7 @@ use std::marker::PhantomData;
 use worth_authz::FreshAuthProof;
 use worth_id::{BranchId, EntityId};
 use worth_merge::ApprovalDigest;
-use worth_query_decl::lowering::{Latest, PageSpec, Reviewed, WorthAction, WorthRow};
+use worth_query_decl::lowering::{Latest, Reviewed, WorthAction, PageSpec, WorthRow};
 use worth_relational::ActionPlan as BoundAction;
 use worth_value::Value;
 
@@ -60,17 +60,40 @@ impl<A: WorthAction<Basis = worth_query_decl::lowering::Latest> + WorthRow> Acti
     }
 }
 
-pub(crate) type QueryGuard<'a> =
-    Box<dyn FnMut(&mut DraftCore<'_>) -> Result<bool, Error> + Send + 'a>;
+/// An admitted query to re-evaluate in the read set of each write attempt.
+pub struct QueryCondition<'a>(
+    Box<dyn FnMut(&mut DraftCore<'_>) -> Result<bool, Error> + Send + 'a>,
+);
+
+impl<'a> QueryCondition<'a> {
+    pub fn new<Q: PageSpec>(
+        mut make: impl FnMut() -> Result<Q, Error> + Send + 'a,
+        after: Option<crate::Cursor>,
+        limit: Option<std::num::NonZeroUsize>,
+        mut check: impl FnMut(&QueryPage<Q::From>) -> Result<bool, Error> + Send + 'a,
+    ) -> Self {
+        Self(Box::new(move |draft| {
+            let page = draft.query_page(make()?, after.as_ref(), limit)?;
+            check(&page)
+        }))
+    }
+}
 
 /// A typed action request (`fresh`, `approved`, or `reviewed`).
 pub struct Run<'a, A: WorthAction> {
     input: Input<'a, A>,
     proof: Option<&'a FreshAuthProof>,
     repeat: Repeat,
-    reviewed: Option<(&'a ReviewedHead, super::RunKey)>,
-    precondition: Option<QueryGuard<'a>>,
+    reviewed: Option<Review<'a>>,
+    precondition: Option<QueryCondition<'a>>,
     settlement_limit: Option<(worth_exec::ExecutionBudget, worth_exec::CancellationToken)>,
+}
+
+enum Review<'a> {
+    /// The caller reviewed this exact revision. It belongs in the receipt.
+    Revision(&'a ReviewedHead),
+    /// The caller reviewed query content. This position fences execution only.
+    Query(&'a ReviewedHead),
 }
 
 enum Input<'a, A: WorthAction> {
@@ -80,16 +103,17 @@ enum Input<'a, A: WorthAction> {
 
 pub(crate) struct Request<'a, A> {
     pub subject: EntityId,
-    pub intent: Option<worth_authz::IntentDigest>,
+    pub intent: worth_authz::IntentDigest,
     pub proof: Option<&'a FreshAuthProof>,
     pub reviewed: Option<&'a ReviewedHead>,
+    query_fence: Option<&'a ReviewedHead>,
     pub slots: Vec<Option<Value>>,
     pub approved: Option<(
         &'a worth_home::ApprovalProposal,
         worth_relational::ActionPlan,
     )>,
     pub repeat: Repeat,
-    pub precondition: Option<QueryGuard<'a>>,
+    pub precondition: Option<QueryCondition<'a>>,
     pub settlement_limit: Option<(worth_exec::ExecutionBudget, worth_exec::CancellationToken)>,
     pub action: PhantomData<fn() -> A>,
 }
@@ -128,8 +152,22 @@ impl<'a, A: WorthAction<Basis = Reviewed> + WorthRow> Run<'a, A> {
         Self {
             input: Input::Fresh(input),
             proof: None,
+            repeat: key.reviewed::<A>(None),
+            reviewed: Some(Review::Revision(head)),
+            precondition: None,
+            settlement_limit: None,
+        }
+    }
+
+    /// Fence the first execution at the sampled position. A query condition
+    /// is mandatory and its validator belongs in the caller's request digest.
+    /// A receipt can answer a retry after the position has moved.
+    pub fn reviewed_query(head: &'a ReviewedHead, input: A) -> Self {
+        Self {
+            input: Input::Fresh(input),
+            proof: None,
             repeat: Repeat::Fresh,
-            reviewed: Some((head, key)),
+            reviewed: Some(Review::Query(head)),
             precondition: None,
             settlement_limit: None,
         }
@@ -140,7 +178,12 @@ impl<'a, A: WorthAction + WorthRow> Run<'a, A> {
     /// Commit at most once per branch and key.
     #[must_use]
     pub fn with_request_key(mut self, key: super::RunKey) -> Self {
-        self.repeat = key.bind();
+        self.repeat = match self.reviewed {
+            // The revision constructor already chose its mandatory key.
+            Some(Review::Revision(_)) => self.repeat,
+            Some(Review::Query(head)) => key.reviewed::<A>(Some(head.reader())),
+            None => key.bind(),
+        };
         self
     }
 
@@ -167,52 +210,47 @@ impl<'a, A: WorthAction + WorthRow> Run<'a, A> {
     /// attempt (joining the transaction's read set, bypassed on keyed replay).
     /// Returning `Ok(false)` refuses the attempt with a precondition error.
     #[must_use]
-    pub fn require_query<Q: PageSpec>(
-        mut self,
-        mut make_query: impl FnMut() -> Result<Q, Error> + Send + 'a,
-        mut check: impl FnMut(&QueryPage<Q::From>) -> Result<bool, Error> + Send + 'a,
-    ) -> Self {
-        self.precondition = Some(Box::new(move |draft| {
-            let page = draft.query(make_query()?)?;
-            check(&page)
-        }));
+    pub fn require_query(mut self, condition: QueryCondition<'a>) -> Self {
+        self.precondition = Some(condition);
         self
     }
 
     pub(crate) fn resolve(
         self,
-        core: &crate::home::Core,
         branch: BranchId,
-        actor: EntityId,
+        reader: worth_relational::Reader,
     ) -> Result<Request<'a, A>, Error> {
-        let (reviewed, mut repeat) = if let Some((head, key)) = self.reviewed {
-            if !matches!(self.input, Input::Fresh(_)) {
-                return Err(worth_relational::Error::StalePlan.into());
+        let actor = reader.principal();
+        let (reviewed, query_fence) = match self.reviewed {
+            Some(Review::Revision(head)) => (Some(head), None),
+            Some(Review::Query(head)) => {
+                if head.reader() != reader {
+                    return Err(worth_relational::Error::ForeignView.into());
+                }
+                if self.precondition.is_none() {
+                    return Err(worth_relational::Error::StalePlan.into());
+                }
+                (None, Some(head))
             }
-            (Some(head), key.reviewed::<A>()?)
-        } else {
-            (None, self.repeat)
+            None => (None, None),
         };
-        let (subject, slots, approved, intent) = match self.input {
-            Input::Fresh(input) => {
+        let mut repeat = self.repeat;
+        let (subject, slots, approved) = match (self.input, &mut repeat) {
+            (Input::Fresh(input), Repeat::Keyed { request, .. }) if !A::FIELDS.is_empty() => {
                 let subject = input.subject(actor).into();
                 let slots = input.into_slots()?;
-                // A fresh, unprotected write needs neither a challenge nor a receipt.
-                let intent = if repeat == Repeat::Fresh && A::ACTION.fresh_auth_policy().is_none() {
-                    None
-                } else {
-                    let intent = super::action_intent(core, A::ACTION, subject, &slots)?;
-                    if let Repeat::Keyed { request, .. } = &mut repeat {
-                        *request = worth_id::derive(
-                            worth_id::Domain::KeyedReceipt,
-                            &[intent.as_bytes(), request],
-                        );
-                    }
-                    Some(intent)
-                };
-                (subject, slots, None, intent)
+                *request = worth_id::derive(
+                    worth_id::Domain::KeyedReceipt,
+                    &[request, worth_value::encode_column(&slots)?.as_bytes()],
+                );
+                (subject, slots, None)
             }
-            Input::Approved(plan) => {
+            (Input::Fresh(input), _) => {
+                let subject = input.subject(actor).into();
+                let slots = input.into_slots()?;
+                (subject, slots, None)
+            }
+            (Input::Approved(plan), _) => {
                 if branch != plan.proposal.inner().subject().target() {
                     return Err(worth_relational::Error::StalePlan.into());
                 }
@@ -220,15 +258,15 @@ impl<'a, A: WorthAction + WorthRow> Run<'a, A> {
                     plan.subject_id(),
                     plan.slots.clone(),
                     Some((plan.proposal.inner(), plan.bound)),
-                    Some(plan.proposal.inner().intent()),
                 )
             }
         };
         Ok(Request {
+            intent: super::action::input_intent::<A>(subject, &slots)?,
             subject,
-            intent,
             proof: self.proof,
             reviewed,
+            query_fence,
             slots,
             approved,
             repeat,
@@ -240,7 +278,7 @@ impl<'a, A: WorthAction + WorthRow> Run<'a, A> {
 }
 
 impl<A: WorthAction + WorthRow> Request<'_, A> {
-    /// Shared execution body for `Session::act*`, `Session::act`,
+    /// Shared execution body for `Session::act*`,
     /// `preview`, and `with_run`: applies `settlement_limit`, runs any
     /// read-only query precondition, decodes canonical slots, runs `A::apply`,
     /// and validates the output before commit.
@@ -257,8 +295,15 @@ impl<A: WorthAction + WorthRow> Request<'_, A> {
         if let Some((budget, stop)) = &self.settlement_limit {
             draft.limit_settlement_inner(*budget, stop.clone());
         }
+        if let Some(head) = self.query_fence {
+            draft
+                .inner
+                .tx
+                .expect_head(head.position())
+                .map_err(Error::from)?;
+        }
         if let Some(guard) = self.precondition.as_mut()
-            && !guard(&mut draft.inner)?
+            && !(guard.0)(&mut draft.inner)?
         {
             return Err(Error::from(worth_relational::Error::ExpectationFailed {
                 entity: self.subject,

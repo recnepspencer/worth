@@ -2,7 +2,7 @@
 
 use serde_json::json;
 use worth_http::*;
-use worth_query_decl::{BoundedString, EntityId, EntityRef, Timestamp};
+use worth_query_decl::{EntityRef, Timestamp};
 use worth_query_host::{Draft, Error as Refused, Precondition, MAIN};
 use worth_query_ops::OpsDraftAdvancedExt;
 
@@ -72,29 +72,6 @@ pub const ROUTES: &[(&str, Told)] = &[
     ("unknown principal", Alike("UNAUTHENTICATED")),
 ];
 
-struct Wire;
-
-impl ActionCodec<EditOp> for Wire {
-    type Output = ();
-    fn decode_input(json: &serde_json::Value) -> Result<EditOp, Error> {
-        let s = json.as_str().ok_or(Error::Invalid)?;
-        Ok(EditOp {
-            what: BoundedString::new(s).map_err(|_| Error::Invalid)?,
-        })
-    }
-}
-
-struct About;
-
-impl ActionCodec<AboutOp> for About {
-    type Output = ();
-    fn decode_input(json: &serde_json::Value) -> Result<AboutOp, Error> {
-        let bytes: [u8; 16] = serde_json::from_value(json.clone()).map_err(|_| Error::Invalid)?;
-        let target = EntityRef::new(EntityId::from_le_bytes(bytes)).map_err(|_| Error::Invalid)?;
-        Ok(AboutOp { target })
-    }
-}
-
 struct Auth;
 
 impl HttpAuthenticator for Auth {
@@ -115,6 +92,7 @@ pub fn apply(d: &mut Draft<'_, Twin, EditOp>, what: &str, rows: Rows) -> Result<
         "contest the table" => d.set(shown, Note::LABEL, CONTESTED)?,
         "pass the public cap" => d.set(shown, Note::LABEL, CAP + 1)?,
         "read the withheld field" => drop(d.read_field(shown, Note::SALARY)?),
+        "fail a private expectation" => drop(d.expect_field(shown, Note::LABEL, Some(9854))?),
         "expect the withheld field" => drop(d.expect_field(shown, Note::SALARY, Some(40))?),
         "take the hidden code" => d.set(shown, Note::CODE, HIDDEN_CODE)?,
         "insert the hidden code" => drop(d.insert(note(4, HIDDEN_CODE))?),
@@ -154,8 +132,8 @@ pub fn apply(d: &mut Draft<'_, Twin, EditOp>, what: &str, rows: Rows) -> Result<
 pub fn server(world: &World) -> Test<WorthHttpServer<Twin>> {
     let rows = world.rows;
     let mut routes = WorthHttpRouter::<Twin>::new();
-    routes.action::<EditOp, Wire>("/edit")?;
-    routes.action::<AboutOp, About>("/about")?;
+    routes.action::<EditOp>("/edit")?;
+    routes.action::<AboutOp>("/about")?;
     for (path, row) in [("/hidden-file", rows.hidden), ("/shown-file", rows.shown)] {
         let target = BlobTarget::Fixed(MAIN, row);
         routes.blob::<Edit, _, _, _>(path, target, Note::FILE, [6; 32])?;
@@ -186,7 +164,7 @@ pub fn bytes(what: &str, hidden: EntityRef<Note>) -> Vec<u8> {
     let edit = json!("set the hidden row").to_string();
     match what {
         "act about the hidden row" => {
-            let id = json!(hidden.id().to_le_bytes()).to_string();
+            let id = json!({"target":base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD,hidden.id().to_le_bytes())}).to_string();
             request("POST /about", clerk, JSON, &id)
         }
         "download from the hidden row" => request("GET /hidden-file", clerk, "", ""),
@@ -197,7 +175,7 @@ pub fn bytes(what: &str, hidden: EntityRef<Note>) -> Vec<u8> {
         "malformed input" => request("POST /edit", clerk, JSON, "{"),
         "no credentials" => request("POST /edit", None, JSON, &edit),
         "unknown principal" => request("POST /edit", Some("ghost"), JSON, &edit),
-        edit => request("POST /edit", clerk, JSON, &json!(edit).to_string()),
+        edit => request("POST /edit", clerk, JSON, &json!({"what":edit}).to_string()),
     }
 }
 

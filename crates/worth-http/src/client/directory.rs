@@ -38,22 +38,14 @@ fn invalid(path: &Path, reason: &str) -> io::Error {
 fn generated(name: &str) -> bool {
     if matches!(
         name,
-        "index.ts"
-            | "__init__.py"
-            | "runtime.ts"
-            | "runtime.py"
-            | "live.ts"
-            | "live.py"
-            | "media.ts"
-            | "media.py"
-            | "openapi.json"
+        "index.ts" | "runtime.ts" | "live.ts" | "media.ts" | "openapi.json"
     ) {
         return true;
     }
     let Some(("routes" | "types", file)) = name.split_once('/') else {
         return false;
     };
-    let Some((stem, "ts" | "py")) = file.rsplit_once('.') else {
+    let Some((stem, "ts")) = file.rsplit_once('.') else {
         return false;
     };
     !stem.is_empty()

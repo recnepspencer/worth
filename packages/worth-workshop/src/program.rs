@@ -309,4 +309,13 @@ worth_program! {
     actions:[AppendWebhook],
     effects:[JobDispatch<SyncPurchaseOrderToErp>, InboxDelivery<ErpShipments>, InboxDelivery<ErpPrices>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    expose Desk at "/desk" {
+        read PurchaseOrders => "purchase-orders",
+        read PoLines => "lines",
+        act AcceptPrice => "lines/{line}/accept-price",
+        act ReviseQuantity => "lines/{line}/quantity",
+    }
+    expose Erp at "/erp" {
+        read PurchaseOrders => "purchase-orders",
+    }
 }

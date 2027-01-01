@@ -33,8 +33,9 @@ MIRROR = "proof" + "-mirror:"
 # binary codecs, `worth_id::Derivation` or a typed wrapper from these files
 # (`wire::json`, `QueryParams`).
 SERDE_JSON_ALLOW = frozenset(f"crates/worth-http/src/{name}.rs" for name in (
-    "wire", "codec", "error", "live", "router", "router/dev_feed",
-    "client/openapi", "client/directory"))
+    "wire", "codec", "codec/action", "error", "live", "router", "router/dev_feed",
+    "router/actions", "router/representation", "router/table",
+    "client/openapi", "client/pin", "client/directory"))
 # `#[serde(default)]` invents values for absent wire fields; every field is
 # explicit. Any exemption is a repository-relative path with its reason.
 SERDE_DEFAULT_ALLOW: frozenset[str] = frozenset()

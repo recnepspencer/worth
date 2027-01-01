@@ -121,6 +121,7 @@ impl<P, Q: PageSpec> RelayedPage<P, Q> {
                         .map(|row| (row.entity(), row.slots().clone()))
                         .collect(),
                     folded: None,
+                    next: None,
                 });
                 let mut state = State {
                     params: &self.params,

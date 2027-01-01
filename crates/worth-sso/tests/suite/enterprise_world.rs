@@ -11,10 +11,8 @@ use super::{
 };
 use bank_program::{Account, Bank, Board, BoundedString, EntityRef, RatesHook, Safe, Seal};
 use std::{sync::Arc, time::Duration};
-use worth_http::{
-    DescribableCodec, HttpLimits, JsonPage, QueryCodec, WorthHttpRouter, WorthHttpServer,
-};
-
+use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
+use worth_query_decl::BoundedVec;
 use worth_query_decl::{Ability, AuthChallengePolicy, EntityId, PurposeId, Rights, ScopeKey};
 use worth_query_host::{Grant, GrantTarget, Home, HomeId, KmsScope, Pace, Run, MAIN};
 use worth_query_open::{
@@ -30,16 +28,6 @@ pub const COMBINATION: &str = "31-7-22-never-in-a-page";
 const SCOPE: ScopeKey = ScopeKey::DEFAULT;
 /// How old a step-up proof may be, in microseconds.
 const MAX_AGE: u64 = 60_000_000;
-
-pub struct Page;
-impl DescribableCodec<Board> for Page {
-    fn query() -> Board {
-        Board
-    }
-}
-impl QueryCodec<Board> for Page {
-    const PAGE: Option<JsonPage<Board>> = Some(JsonPage::of::<Self>());
-}
 
 /// A sign-in begun at a provider: where the browser was sent, and the
 /// state cookie it was given.
@@ -226,7 +214,7 @@ impl Enterprise {
             )?
             .executed()?;
         let mut routes = WorthHttpRouter::<Bank>::new();
-        routes.paced_query::<Board, Page>("/board", Pace::immediate())?;
+        routes.paced_query::<Board>("/board", Pace::immediate())?;
         sso.mount(&mut routes)?;
         mount_scim_routes(&mut routes, idp, SCIM)?;
         routes.secret::<Seal, _, _, _>(
