@@ -50,7 +50,7 @@ pub enum Accepted {
 
 /// One screen following a session, with at most one accepted and one offered pin.
 pub struct LiveDisplay<P> {
-    changes: Changes,
+    pub(super) changes: Changes,
     accepted: Option<Arc<Shown<P>>>,
     offered: Option<Arc<Shown<P>>>,
     deadline: Option<Timestamp>,
@@ -61,20 +61,23 @@ pub struct LiveDisplay<P> {
 impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     #[inline]
     pub fn frames(&self) -> Result<LiveDisplay<P>, Error> {
-        let mut changes = self.changes()?;
+        Ok(LiveDisplay::new(self.changes()?))
+    }
+}
+
+impl<P> LiveDisplay<P> {
+    pub(super) fn new(mut changes: Changes) -> Self {
         changes.cursor.follow_purpose = true;
-        Ok(LiveDisplay {
+        Self {
             changes,
             accepted: None,
             offered: None,
             deadline: None,
             renew: false,
             reset: false,
-        })
+        }
     }
-}
 
-impl<P> LiveDisplay<P> {
     pub fn on_dirty(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
         self.changes.cursor.rouse(wake)
     }
@@ -93,7 +96,7 @@ impl<P> LiveDisplay<P> {
         self.changes.cursor.earliest_wake(self.deadline)
     }
 
-    fn withdraw(&mut self) {
+    pub(super) fn withdraw(&mut self) {
         self.accepted = None;
         self.offered = None;
         self.deadline = None;
@@ -142,6 +145,11 @@ impl<P> LiveDisplay<P> {
     }
 
     pub fn poll(&mut self) -> Result<DisplayFrame<P>, Error> {
+        self.offer(true)
+    }
+
+    // A watch computes its own value. Only the screen renderer needs a diff.
+    pub(super) fn offer(&mut self, diff: bool) -> Result<DisplayFrame<P>, Error> {
         if self.withdrawn()? {
             return Ok(DisplayFrame::Withdrawn);
         }
@@ -160,7 +168,7 @@ impl<P> LiveDisplay<P> {
             None => Arc::new(self.sample(now)?),
         };
         let change = match self.shown() {
-            Some(old) if !self.reset => DisplayChange::Step {
+            Some(old) if diff && !self.reset => DisplayChange::Step {
                 from: old.pin().clone(),
                 rows: shown.pin().inner.row_changes(&old.pin().inner)?,
                 edges: shown.pin().inner.edge_changes(&old.pin().inner)?,

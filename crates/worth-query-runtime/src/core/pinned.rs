@@ -264,8 +264,14 @@ impl Pinned {
     /// Recheck the disclosure of the originally offered view
     /// at the same clock sample that judges the bundle's earliest deadline.
     pub fn release_offer(&self, deadline: Option<worth_value::Timestamp>) -> Result<(), Error> {
+        // A recorded computation lends its confined views to the offer.
+        // They carry the row and witness decisions made during evaluation.
+        let views = self.answer_views()?;
+        let observed: Vec<_> = std::iter::once(self.origin())
+            .chain(views.iter().map(Arc::as_ref))
+            .collect();
         self.core
-            .release_after(ReleaseFence::Views(&[&self.origin]), deadline, || Ok(()))
+            .release_after(ReleaseFence::Views(&observed), deadline, || Ok(()))
     }
 
     /// Whether what the snapshot disclosed through its held view may still

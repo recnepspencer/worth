@@ -55,6 +55,7 @@ pub use disclose::DisclosedEntity;
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, BookmarkOp, HistoryLine, HistoryStep};
 pub use home::{ApprovalProposal, ApprovalReadiness, GovernanceTx, Home, Precondition};
+pub use live::watch::{Live, Refused, Watch, WatchFrame};
 pub use live::{
     Accepted, Aggregate, CommitWatch, DisplayChange, DisplayFrame, FieldPatch, Foldable, Frame,
     GroupDelta, Live as LivePage, LiveDelivery, LiveDisplay as DisplayFrames, LiveGroup,

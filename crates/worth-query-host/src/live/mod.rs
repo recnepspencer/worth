@@ -31,6 +31,7 @@ mod relation_fold;
 mod relayed;
 pub(crate) use relation_fold::LiveFold;
 mod settled;
+pub(crate) mod watch;
 pub(crate) use settled::LiveSettled;
 
 use worth_query_decl::lowering::FieldType;

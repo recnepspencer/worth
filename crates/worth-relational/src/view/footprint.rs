@@ -202,10 +202,12 @@ impl WatchFootprint {
         both
     }
 
-    /// Whether a change to row `key` may tell the consumer a row it reads:
-    /// a watched aspect of a program row, or the presence of a row of a
-    /// table it watches, which a row's birth or removal changes.
+    /// Match program-row presence and fields or the endpoints of a changed
+    /// relation. Disclosure is checked separately before any wake.
     pub fn covers(&self, key: &RowKey) -> bool {
+        if self.broad {
+            return key.cluster() < RESERVED_CLUSTERS || crate::rows::Edge::from_row(key).is_some();
+        }
         let (table, aspect) = (key.entity().table(), key.aspect());
         if let Some(points) = &self.points {
             if let Some(edge) = crate::rows::Edge::from_row(key) {
