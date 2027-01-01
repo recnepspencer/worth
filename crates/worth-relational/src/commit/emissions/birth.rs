@@ -20,7 +20,9 @@ pub(super) fn spec(
 ) -> Result<NameSpec, Error> {
     match occurrence {
         Occurrence::Authored(key) => Ok(NameSpec::new(*scheme, key.as_bytes())),
-        Occurrence::Renewable(key) => available(tx, owner, scope, *scheme, key.as_bytes()),
+        Occurrence::Renewable(key) | Occurrence::Native(key) => {
+            available(tx, owner, scope, *scheme, key.as_bytes())
+        }
     }
 }
 
@@ -29,14 +31,25 @@ pub(super) fn bind(
     (writer, owner): (RowKey, EntityId),
     scope: ScopeKey,
     rows: &Emissions,
+    held: &super::Owned,
 ) -> Result<BTreeMap<Local, PlannedName<NameSpec>>, Error> {
     let mut plans = BTreeMap::new();
     for (local, plan) in rows.names.iter() {
         let bound = match plan {
             PlannedName::Birth(birth) => {
+                // Only this subject's surviving slot may omit its history.
+                // Never infer a sibling transfer from a matching local key.
+                if matches!(birth.1, Occurrence::Native(_))
+                    && let Some(&child) = held.get(local)
+                    && tx.imported.slot(writer, local).is_none_or(|id| id == child)
+                    && let Some(name) = super::names::held(tx, child)?
+                {
+                    check_incoming(tx, writer, local, name)?;
+                    continue;
+                }
                 let spec = spec(tx, owner, scope, birth)?;
-                if matches!(birth.1, Occurrence::Renewable(_)) {
-                    check_incoming(tx, writer, local, &spec)?;
+                if matches!(birth.1, Occurrence::Renewable(_) | Occurrence::Native(_)) {
+                    check_incoming(tx, writer, local, birth_name(&spec))?;
                 }
                 PlannedName::Birth(spec)
             }
@@ -54,7 +67,12 @@ pub(super) fn bind(
 
 /// A merge carries the source holder and its authored references together.
 /// A pick or inverse replays just one change against the target's history.
-fn check_incoming(tx: &Tx, writer: RowKey, local: &Local, spec: &NameSpec) -> Result<(), Error> {
+fn check_incoming(
+    tx: &Tx,
+    writer: RowKey,
+    local: &Local,
+    expected: worth_value::PersistentNameId,
+) -> Result<(), Error> {
     if matches!(
         tx.transition(),
         Transition::ThreeWayMerge | Transition::AdoptGesture
@@ -62,7 +80,7 @@ fn check_incoming(tx: &Tx, writer: RowKey, local: &Local, spec: &NameSpec) -> Re
         && let Some(id) = tx.imported.slot(writer, local)
         && let Some(origin) = tx.imported.origin(id)
         && let Some(incoming) = source_name(source, origin)?
-        && incoming != birth_name(spec)
+        && incoming != expected
     {
         return Err(Error::Naming("divergent emitted lineage"));
     }

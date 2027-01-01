@@ -19,7 +19,7 @@ pub use work_stats::SettledWork;
 pub(crate) use work_stats::WorkMeter;
 mod lookups;
 mod naming;
-pub(crate) use naming::lower_scheme;
+pub(crate) use naming::{lower_scheme, released};
 mod policy;
 mod predicate;
 pub use predicate::Predicate;
@@ -110,6 +110,7 @@ impl Lowered {
         let inherited = policy.inheriting().to_vec();
         let policy = class::inheriting(program.parts().entities, policy);
         let mut builder = Schema::builder()
+            .settlement_helpers(settlement.helpers.clone())
             .program_name(program.name())
             .policy(policy);
         if let Some(binding) = class::profile_binding(program.parts())? {

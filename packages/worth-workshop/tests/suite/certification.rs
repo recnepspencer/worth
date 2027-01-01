@@ -170,7 +170,7 @@ impl AdmissionPluginBench for Bench {
         struct Clerk;
         let clerk = home.enroll("clerk", Clerk)?;
         let shipped = home.session(clerk)?.act(Ship { number });
-        shipped.map(|_| ()).map_err(worth_query_host::Error::from)
+        shipped.map(|_| ())
     }
 
     fn world(&self, secret: u64) -> Result<Certified, Unchecked> {

@@ -32,7 +32,7 @@ fn replay(
 ) {
     let retried = session.execute(
         &session
-            .plan_reviewed(
+            .plan((
                 basis,
                 key(),
                 ApplyBatch {
@@ -40,7 +40,7 @@ fn replay(
                     insert_x: Some(1),
                     ..ApplyBatch::empty()
                 },
-            )
+            ))
             .unwrap(),
         None,
     );
@@ -70,7 +70,7 @@ fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
                 .observe_publication(|session| {
                     session.execute(
                         &session
-                            .plan_reviewed(
+                            .plan((
                                 &basis,
                                 key(),
                                 ApplyBatch {
@@ -78,7 +78,7 @@ fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
                                     insert_x: Some(1),
                                     ..ApplyBatch::empty()
                                 },
-                            )
+                            ))
                             .unwrap(),
                         None,
                     )
@@ -143,16 +143,13 @@ fn an_empty_fresh_action_has_no_publication_stamp_but_a_keyed_receipt_does() {
                 batch: CadOps::default(),
             })
         })
-        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap()
         .1;
-    assert_eq!(fresh.stamp(), Stamp::ZERO);
+    assert!(fresh.is_none());
     let receipt = session
         .observe_publication(|session| {
             session.execute(
-                &session
-                    .plan_reviewed(&basis, key(), ApplyBatch::empty())
-                    .unwrap(),
+                &session.plan((&basis, key(), ApplyBatch::empty())).unwrap(),
                 None,
             )
         })
@@ -162,9 +159,7 @@ fn an_empty_fresh_action_has_no_publication_stamp_but_a_keyed_receipt_does() {
     assert!(receipt.commit().is_none());
     assert_ne!(receipt.stamp(), Stamp::ZERO);
     let replayed = session.execute(
-        &session
-            .plan_reviewed(&basis, key(), ApplyBatch::empty())
-            .unwrap(),
+        &session.plan((&basis, key(), ApplyBatch::empty())).unwrap(),
         None,
     );
     assert!(matches!(replayed, Ok(None)), "{replayed:?}");
@@ -198,24 +193,28 @@ fn returning_to_the_same_commit_cannot_revive_a_review_or_consume_its_key() {
     );
     let stale = session.execute(
         &session
-            .plan_reviewed(
+            .plan((
                 &basis,
                 key(),
                 ApplyBatch {
                     panic_if_ran: true,
                     ..ApplyBatch::empty()
                 },
-            )
+            ))
             .unwrap(),
         None,
     );
     assert!(matches!(stale, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"));
+    assert_eq!(
+        stale.as_ref().unwrap_err().moved_heads(),
+        Some(&(*basis.position(), *now.position()))
+    );
     assert_eq!(session.branch_head().unwrap(), *now.position());
     assert_eq!(session.pin().unwrap().view(row).unwrap().y, 2);
     session
         .execute(
             &session
-                .plan_reviewed(
+                .plan((
                     &now,
                     key(),
                     ApplyBatch {
@@ -223,7 +222,7 @@ fn returning_to_the_same_commit_cannot_revive_a_review_or_consume_its_key() {
                         set_y: Some(4),
                         ..ApplyBatch::empty()
                     },
-                )
+                ))
                 .unwrap(),
             None,
         )
@@ -253,7 +252,7 @@ fn a_move_after_review_refuses_even_a_disjoint_write_without_rebase_or_retry() {
             let acting = scope.spawn(|| {
                 session.execute(
                     &session
-                        .plan_reviewed(
+                        .plan((
                             &basis,
                             key(),
                             ApplyBatch {
@@ -262,7 +261,7 @@ fn a_move_after_review_refuses_even_a_disjoint_write_without_rebase_or_retry() {
                                 pause: true,
                                 ..ApplyBatch::empty()
                             },
-                        )
+                        ))
                         .unwrap(),
                     None,
                 )
@@ -292,7 +291,7 @@ fn a_move_after_review_refuses_even_a_disjoint_write_without_rebase_or_retry() {
         session
             .execute(
                 &session
-                    .plan_reviewed(
+                    .plan((
                         &current,
                         key(),
                         ApplyBatch {
@@ -300,7 +299,7 @@ fn a_move_after_review_refuses_even_a_disjoint_write_without_rebase_or_retry() {
                             set_y: Some(9),
                             ..ApplyBatch::empty()
                         },
-                    )
+                    ))
                     .unwrap(),
                 None,
             )
@@ -336,14 +335,14 @@ fn a_matching_commit_in_another_home_or_branch_cannot_authorize_a_write() {
         assert_eq!(before.position().head(), token.position().head());
         let refused = session.execute(
             &session
-                .plan_reviewed(
+                .plan((
                     &token,
                     key(),
                     ApplyBatch {
                         panic_if_ran: true,
                         ..ApplyBatch::empty()
                     },
-                )
+                ))
                 .unwrap(),
             None,
         );
@@ -352,9 +351,7 @@ fn a_matching_commit_in_another_home_or_branch_cannot_authorize_a_write() {
     }
     session
         .execute(
-            &session
-                .plan_reviewed(&before, key(), ApplyBatch::empty())
-                .unwrap(),
+            &session.plan((&before, key(), ApplyBatch::empty())).unwrap(),
             None,
         )
         .unwrap();
@@ -372,7 +369,7 @@ fn two_contenders_leave_the_first_claim_intact_and_only_one_effect_lands() {
                 .observe_publication(|session| {
                     session.execute(
                         &writer
-                            .plan_reviewed(
+                            .plan((
                                 &basis,
                                 key(),
                                 ReviewNotify {
@@ -387,7 +384,7 @@ fn two_contenders_leave_the_first_claim_intact_and_only_one_effect_lands() {
                                     ])
                                     .unwrap(),
                                 },
-                            )
+                            ))
                             .unwrap(),
                         None,
                     )
@@ -400,7 +397,7 @@ fn two_contenders_leave_the_first_claim_intact_and_only_one_effect_lands() {
             let other = peer
                 .execute(
                     &peer
-                        .plan_reviewed(
+                        .plan((
                             &basis,
                             key(),
                             ReviewNotify {
@@ -408,12 +405,15 @@ fn two_contenders_leave_the_first_claim_intact_and_only_one_effect_lands() {
                                 ops: worth_query_decl::BoundedVec::new(vec![OpsNotifyOp::Panic])
                                     .unwrap(),
                             },
-                        )
+                        ))
                         .unwrap(),
                     None,
                 )
                 .unwrap_err();
-            assert!(matches!(other, worth_query_host::Refused::InFlight));
+            assert!(matches!(
+                worth_query_host::Refused::from(other),
+                worth_query_host::Refused::InFlight
+            ));
         }
         hooks.notify_pause.release();
         first.join().unwrap()
@@ -430,7 +430,7 @@ fn two_contenders_leave_the_first_claim_intact_and_only_one_effect_lands() {
     );
     let retry = writer.execute(
         &writer
-            .plan_reviewed(
+            .plan((
                 &basis,
                 key(),
                 ReviewNotify {
@@ -445,7 +445,7 @@ fn two_contenders_leave_the_first_claim_intact_and_only_one_effect_lands() {
                     ])
                     .unwrap(),
                 },
-            )
+            ))
             .unwrap(),
         None,
     );
@@ -464,7 +464,7 @@ fn changing_payload_action_or_subject_cannot_replay_another_authorization() {
     writer
         .execute(
             &writer
-                .plan_reviewed(
+                .plan((
                     &basis,
                     key(),
                     ReviewNotify {
@@ -474,63 +474,67 @@ fn changing_payload_action_or_subject_cannot_replay_another_authorization() {
                         }])
                         .unwrap(),
                     },
-                )
+                ))
                 .unwrap(),
             None,
         )
         .unwrap();
     let changed_action = writer.execute(
         &writer
-            .plan_reviewed(
+            .plan((
                 &basis,
                 key(),
                 ReviewEdit {
                     ops: worth_query_decl::BoundedVec::new(vec![OpsEditOp::Panic]).unwrap(),
                 },
-            )
+            ))
             .unwrap(),
         None,
     );
     assert!(matches!(
-        changed_action,
+        changed_action.map_err(worth_query_host::Refused::from),
         Err(worth_query_host::Refused::IdempotencyConflict {})
     ));
     let changed_payload = writer.execute(
         &writer
-            .plan_reviewed(
+            .plan((
                 &basis,
                 key(),
                 ReviewNotify {
                     ticket: first,
                     ops: worth_query_decl::BoundedVec::new(vec![OpsNotifyOp::Panic]).unwrap(),
                 },
-            )
+            ))
             .unwrap(),
         None,
     );
     let changed_subject = writer.execute(
         &writer
-            .plan_reviewed(
+            .plan((
                 &basis,
                 key(),
                 ReviewNotify {
                     ticket: second,
                     ops: worth_query_decl::BoundedVec::new(vec![OpsNotifyOp::Panic]).unwrap(),
                 },
-            )
+            ))
             .unwrap(),
         None,
     );
     assert!(
         matches!(
-            changed_payload,
+            changed_payload
+                .as_ref()
+                .map_err(|e| worth_query_host::Refused::from(e.clone())),
             Err(worth_query_host::Refused::IdempotencyConflict {})
         ),
         "{changed_payload:?}"
     );
     assert!(
         matches!(
-            changed_subject,
+            changed_subject
+                .as_ref()
+                .map_err(|e| worth_query_host::Refused::from(e.clone())),
             Err(worth_query_host::Refused::IdempotencyConflict {})
         ),
         "{changed_subject:?}"
@@ -544,7 +548,7 @@ fn losing_branch_access_hides_the_receipt_even_without_a_declared_subject_abilit
     let apply = || {
         session.execute(
             &session
-                .plan_reviewed(
+                .plan((
                     &basis,
                     key(),
                     ApplyBatch {
@@ -552,7 +556,7 @@ fn losing_branch_access_hides_the_receipt_even_without_a_declared_subject_abilit
                         insert_x: Some(1),
                         ..ApplyBatch::empty()
                     },
-                )
+                ))
                 .unwrap(),
             None,
         )

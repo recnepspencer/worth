@@ -55,7 +55,7 @@ fn a_smaller_clearance_filters_and_a_larger_one_is_refused() {
     let ids = shop.insert(&blocks.map(|area| (OWNERS[0], area)));
     let pin = shop.author.pin().unwrap();
     let within = |clearance| {
-        pin.pairs::<FindNear>(worth_query_ops::PairQuery::Within {
+        pin.pairs::<FindNear>(worth_query_host::PairQuery::Within {
             end: ids[0],
             clearance,
         })

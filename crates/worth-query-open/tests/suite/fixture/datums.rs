@@ -6,9 +6,10 @@ use worth_query_decl::lowering::{
     WorthBranchPolicy,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, NameStanding, NamedRef, RebacPolicy, ScopeKey,
-    WorthBinaryValue, WorthBranch, WorthEntity, WorthNameDiscriminator, WorthNameRole,
-    WorthNamingScheme, WorthProgram,
+    advanced_naming::WorthNameDiscriminator, advanced_naming::WorthNameRole,
+    advanced_naming::WorthNamingScheme, worth_program, BranchAuthorization, EntityRef,
+    NameStanding, NamedRef, RebacPolicy, ScopeKey, WorthBinaryValue, WorthBranch, WorthEntity,
+    WorthProgram,
 };
 use worth_query_host::{BranchId, Draft, EntityName, Error, Home, InstalledAction, Session};
 use worth_query_open::{HomeBuilder, RamDisk, RamMedia};
@@ -657,7 +658,7 @@ where
     Picks: Declares<Action, A>,
     A: InstalledAction<Picks, Refusal = Error> + WorthAction<Basis = Latest>,
 {
-    s.act(input).map_err(worth_query_host::Error::from)
+    s.act(input)
 }
 
 pub struct Drawing {

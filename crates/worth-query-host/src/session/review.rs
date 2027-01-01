@@ -15,12 +15,12 @@ use crate::read::WorldRead;
 use crate::{ApprovalProposal, Error};
 
 pub(super) use merge::{merge_review, MergeState};
-pub(super) use replay::{cherry_pick_review, revert_review, CherryPickState, RevertState};
+pub(super) use replay::{cherry_pick_review, revert_review, ReplayState};
 
 pub(super) enum ReviewKind<P: WorthProgram> {
     Merge(Box<MergeState<P>>),
-    Revert(Box<RevertState<P>>),
-    CherryPick(Box<CherryPickState<P>>),
+    Revert(Box<ReplayState<P>>),
+    CherryPick(Box<ReplayState<P>>),
 }
 
 /// Unified conflict review handle for [`HistoryOperation::Merge`],
@@ -59,8 +59,7 @@ impl<P: WorthProgram> ConflictReview<P> {
     pub fn conflicts(&self) -> &[Conflict] {
         match &self.kind {
             ReviewKind::Merge(m) => &m.binding.disputes.items,
-            ReviewKind::Revert(r) => &r.disputes.items,
-            ReviewKind::CherryPick(_) => &[],
+            ReviewKind::Revert(r) | ReviewKind::CherryPick(r) => &r.disputes.items,
         }
     }
 
@@ -74,11 +73,7 @@ impl<P: WorthProgram> ConflictReview<P> {
         let choice = choice.into();
         match &mut self.kind {
             ReviewKind::Merge(m) => m.resolve(conflict, choice),
-            ReviewKind::Revert(r) => r.resolve(conflict, choice),
-            ReviewKind::CherryPick(_) => Err(Error::unsupported(
-                "cherry_pick",
-                "cherry-pick reviews do not accept manual conflict resolutions",
-            )),
+            ReviewKind::Revert(r) | ReviewKind::CherryPick(r) => r.resolve(conflict, choice),
         }
     }
 
@@ -86,8 +81,7 @@ impl<P: WorthProgram> ConflictReview<P> {
     pub fn chosen(&self, conflict: &Conflict) -> Result<Option<Resolution>, Error> {
         match &self.kind {
             ReviewKind::Merge(m) => m.chosen(conflict),
-            ReviewKind::Revert(r) => r.chosen(conflict),
-            ReviewKind::CherryPick(_) => Ok(None),
+            ReviewKind::Revert(r) | ReviewKind::CherryPick(r) => r.chosen(conflict),
         }
     }
 
@@ -113,19 +107,15 @@ impl<P: WorthProgram> ConflictReview<P> {
     /// Approval digest sealing this review's current plan and resolutions.
     pub fn digest(&self) -> Result<ApprovalDigest, Error> {
         match &self.kind {
-            ReviewKind::Merge(m) => Ok(m.binding.proposal.digest()),
-            ReviewKind::Revert(r) => Ok(r.plan.digest()),
-            ReviewKind::CherryPick(_) => Err(Error::unsupported(
-                "cherry_pick",
-                "cherry-pick reviews have no approval digest",
-            )),
+            ReviewKind::Merge(m) => Ok(m.proposal()?.digest()),
+            ReviewKind::Revert(r) | ReviewKind::CherryPick(r) => Ok(r.plan.digest()),
         }
     }
 
     /// The approval proposal for a merge review.
     pub fn proposal(&self) -> Result<&ApprovalProposal, Error> {
         match &self.kind {
-            ReviewKind::Merge(m) => Ok(&m.binding.proposal),
+            ReviewKind::Merge(m) => m.proposal(),
             ReviewKind::Revert(_) | ReviewKind::CherryPick(_) => Err(Error::unsupported(
                 "conflict_review",
                 "only merge reviews carry an approval proposal",
@@ -136,7 +126,7 @@ impl<P: WorthProgram> ConflictReview<P> {
     /// Disclosed gates and approval clauses for a merge review.
     pub fn readiness(&self) -> Result<&ApprovalReadiness, Error> {
         match &self.kind {
-            ReviewKind::Merge(m) => Ok(&m.readiness),
+            ReviewKind::Merge(m) => m.readiness(),
             ReviewKind::Revert(_) | ReviewKind::CherryPick(_) => Err(Error::unsupported(
                 "conflict_review",
                 "only merge reviews carry approval readiness",
@@ -171,6 +161,44 @@ impl<P: WorthProgram> ConflictReview<P> {
         }
     }
 
+    /// Inspect target, source and one common ancestor under this review's
+    /// disclosure fence. With multiple merge bases, select one by index.
+    /// A replay has one base. Revert applies the parent over the selected commit.
+    pub fn with_sides<R>(
+        &self,
+        base: usize,
+        read: impl FnOnce(&WorldRead<'_, P>, &WorldRead<'_, P>, &WorldRead<'_, P>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        match &self.kind {
+            ReviewKind::Merge(m) => {
+                let id = *m.binding.bases.get(base).ok_or(MergePlanChanged)?;
+                let core = m.core()?;
+                m.with_views(None, |[target, source], _| {
+                    replay::inspect_sides(
+                        &core,
+                        m.binding.reader,
+                        [
+                            target.revision(target.commit())?,
+                            source.revision(source.commit())?,
+                            target.revision(id)?,
+                        ],
+                        read,
+                    )
+                })
+            }
+            ReviewKind::Revert(r) if base == 0 => {
+                r.inspect_sides(|target, selected, parent| read(target, parent, selected))
+            }
+            ReviewKind::CherryPick(r) if base == 0 => r.inspect_sides(read),
+            ReviewKind::Revert(_) | ReviewKind::CherryPick(_) => Err(MergePlanChanged.into()),
+        }
+    }
+    pub fn base_count(&self) -> usize {
+        match &self.kind {
+            ReviewKind::Merge(m) => m.binding.bases.len(),
+            ReviewKind::Revert(_) | ReviewKind::CherryPick(_) => 1,
+        }
+    }
     /// Inspect the unpublished, settled candidate snapshot for this review.
     pub fn with_candidate<R>(
         &self,
@@ -196,8 +224,8 @@ impl<P: WorthProgram> ConflictReview<P> {
     ) -> Result<LandingOutcome<P>, Error> {
         match self.kind {
             ReviewKind::Merge(m) => m.commit(approval, proof),
-            ReviewKind::Revert(r) => r.commit(),
-            ReviewKind::CherryPick(c) => c.commit(),
+            ReviewKind::Revert(r) => r.commit(false),
+            ReviewKind::CherryPick(c) => c.commit(true),
         }
     }
 

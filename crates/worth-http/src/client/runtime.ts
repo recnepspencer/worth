@@ -44,9 +44,9 @@ export function wideInteger(value: unknown, unsigned: boolean): value is bigint 
     : value >= -(1n << 63n) && value < (1n << 63n));
 }
 
-export function integer(value: unknown, unsigned: boolean): value is number {
+export function integer(value: unknown, min: number, max: number): value is number {
   return typeof value === 'number' && Number.isInteger(value) &&
-    (unsigned ? value >= 0 && value <= 4294967295 : value >= -2147483648 && value <= 2147483647);
+    value >= min && value <= max;
 }
 
 // Keep integer tokens exact. Engines without source access or rawJSON must
@@ -77,6 +77,7 @@ export function wire(value: unknown): string {
 export function bind(template: string, input: object) {
   const body: Record<string, unknown> = {...input};
   const path = template.replace(/\{([^}]+)\}/g, (_, name: string) => {
+    if (body[name] == null) throw Error("missing path parameter");
     const part = String(body[name]);
     delete body[name];
     if (!part || part === '.' || part === '..') throw Error('invalid path parameter');
@@ -88,14 +89,14 @@ export function bind(template: string, input: object) {
 export type Review<T> = {ok: true; digest: string; review: T} | Failure;
 export type Vote = {ok: true; digest: string; outcome: 'Recorded' | 'Counted' | 'AlreadyCounted'} | Failure;
 
-export async function plan<T extends object>(request: ActionAdapter, template: string, input: T,
-    check: (value: unknown) => value is T, wide: string[]): Promise<Review<T>> {
+export async function plan<T extends object, R>(request: ActionAdapter, template: string, input: T,
+    check: (value: unknown) => value is T, checkReview: (value: unknown) => value is R, wide: string[]): Promise<Review<R>> {
   if (!check(input)) return {ok: false, error: 'decode'};
   const {path, body} = bind(template, input);
   const reply = await request('POST', path + '/plan', wire(body), {'Content-Type': 'application/json'});
   try {
     const value = parseWire(reply.body, reply.status === 200 ? wide : []);
-    if (reply.status === 200 && record(value) && typeof value.digest === 'string' && check(value.review))
+    if (reply.status === 200 && record(value) && typeof value.digest === 'string' && checkReview(value.review))
       return {ok: true, digest: value.digest, review: value.review};
     if (problem(value, reply.status)) return {ok: false, error: 'problem', problem: value};
   } catch {}

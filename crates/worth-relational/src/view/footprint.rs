@@ -31,9 +31,13 @@ pub struct WatchFootprint {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct Points {
     rows: BTreeMap<EntityId, FieldSelection>,
+    witnesses: BTreeSet<(EntityId, TableId)>,
+    groups: BTreeSet<(TableId, SchemaAspectId, EntityId, Vec<u8>)>,
     relations: BTreeSet<(u32, Option<(EntityId, bool)>)>,
     /// Directory moves only. No field or birth dependency on unrelated rows.
     placements: BTreeSet<TableId>,
+    postings: BTreeSet<(SchemaAspectId, EntityId)>,
+    names: BTreeSet<RowKey>,
 }
 
 /// Adds `item` to an ascending set. A parked query holds its footprint for
@@ -121,6 +125,9 @@ impl WatchFootprint {
         }
     }
 
+    pub fn has_groups(&self) -> bool {
+        self.points.as_ref().is_some_and(|p| !p.groups.is_empty())
+    }
     pub fn is_broad(&self) -> bool {
         self.broad
     }
@@ -160,6 +167,64 @@ impl WatchFootprint {
         Ok(self)
     }
 
+    /// A spatial selector may not suppress independent point or join
+    /// obligations on the same table.
+    pub fn selects_only(&self, table: TableId) -> bool {
+        self.points.as_ref().is_none_or(|p| {
+            !p.placements.contains(&table) && !p.rows.keys().any(|row| row.table() == table)
+        })
+    }
+
+    pub(crate) fn posting(&mut self, table: TableId, aspect: SchemaAspectId, end: EntityId) {
+        let points = self.points.get_or_insert_with(Box::default);
+        points.placements.insert(table);
+        points.postings.insert((aspect, end));
+    }
+
+    /// A newly materialized pair has no row route yet. Its side posting
+    /// can enter or leave the requested partition on either head.
+    pub fn covers_posting(&self, change: &crate::RowChange) -> bool {
+        let Some(points) = &self.points else {
+            return false;
+        };
+        if points.postings.is_empty() || change.key.cluster() >= RESERVED_CLUSTERS {
+            return false;
+        }
+        change
+            .before
+            .iter()
+            .map(|r| r.cell())
+            .chain(change.after.iter())
+            .any(|cell| {
+                matches!(cell.field(0), Some(worth_value::Value::Entity(id))
+                if points.postings.contains(&(change.key.aspect(), *id)))
+            })
+    }
+
+    pub(crate) fn name_route(&mut self, key: RowKey) {
+        self.points
+            .get_or_insert_with(Box::default)
+            .names
+            .insert(key);
+    }
+
+    pub fn name_routes(&self) -> impl Iterator<Item = RowKey> + '_ {
+        self.points.iter().flat_map(|p| p.names.iter().copied())
+    }
+
+    /// A holder lookup observes both the departing and arriving holder.
+    pub fn name_targets(change: &crate::RowChange) -> impl Iterator<Item = RowKey> + '_ {
+        std::iter::once(change.key).chain(
+            change
+                .before
+                .iter()
+                .map(|r| r.cell())
+                .chain(change.after.iter())
+                .filter_map(|cell| crate::naming::Record::decode(cell).ok())
+                .filter_map(|record| crate::naming::holder_key(record.state.holder())),
+        )
+    }
+
     pub fn relations(&self) -> impl Iterator<Item = u32> + '_ {
         self.points
             .iter()
@@ -172,6 +237,8 @@ impl WatchFootprint {
                 .keys()
                 .map(|r| r.table())
                 .chain(p.placements.iter().copied())
+                .chain(p.groups.iter().map(|g| g.0))
+                .chain(p.witnesses.iter().map(|w| w.1))
         }))
     }
 
@@ -181,6 +248,92 @@ impl WatchFootprint {
                 .points
                 .as_ref()
                 .is_some_and(|p| p.rows.contains_key(&row) || p.placements.contains(&row.table()))
+    }
+
+    pub fn group(
+        mut self,
+        table: TableId,
+        aspect: SchemaAspectId,
+        owner: EntityId,
+        key: &[u8],
+    ) -> Self {
+        self.points.get_or_insert_with(Box::default).groups.insert((
+            table,
+            aspect,
+            owner,
+            key.to_vec(),
+        ));
+        self
+    }
+
+    /// Watch the disclosed postings for a single subject and answer table.
+    pub fn witness(mut self, subject: EntityId, table: TableId) -> Self {
+        self.points
+            .get_or_insert_with(Box::default)
+            .witnesses
+            .insert((subject, table));
+        self
+    }
+
+    /// Compare disclosed postings and both images of any crossed reduction.
+    pub fn recorded_changed(
+        &self,
+        schema: &crate::Schema,
+        roots: (
+            &std::sync::Arc<crate::DbRoot>,
+            &std::sync::Arc<crate::DbRoot>,
+        ),
+        audience: worth_authz::Audience,
+        changes: &[crate::RowChange],
+    ) -> Result<bool, Error> {
+        let Some(points) = &self.points else {
+            return Ok(false);
+        };
+        if points.groups.is_empty() && points.witnesses.is_empty() {
+            return Ok(false);
+        }
+        let tables: BTreeSet<_> = changes
+            .iter()
+            .map(|change| change.key.entity().table())
+            .collect();
+        let aspects: BTreeSet<_> = points
+            .groups
+            .iter()
+            .filter(|group| tables.contains(&group.0))
+            .map(|group| group.1)
+            .collect();
+        if aspects.is_empty() && !points.witnesses.iter().any(|w| tables.contains(&w.1)) {
+            return Ok(false);
+        }
+        let before = ReadView::at(schema.clone(), roots.0.clone(), audience, None)?;
+        let after = ReadView::at(schema.clone(), roots.1.clone(), audience, None)?;
+        for &(subject, table) in &points.witnesses {
+            if tables.contains(&table) && !after.same_answers(&before, subject, table)? {
+                return Ok(true);
+            }
+        }
+        if aspects.is_empty() {
+            return Ok(false);
+        }
+        let images = crate::indexes::reading_crossings(
+            schema,
+            (before.rows(), after.rows()),
+            changes,
+            aspects.into_iter(),
+        )?;
+        for (_, aspect, owner, key) in &points.groups {
+            let region = crate::regions::RowRegion::whole(
+                crate::regions::Lane::Global(*aspect),
+                crate::regions::Extent::Reduction(*owner, key.clone()),
+            );
+            if !images.iter().any(|image| image.crosses(&region)) {
+                continue;
+            }
+            if !after.same_group_sample(&before, *aspect, *owner, key)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// During revalidation retain every route of the last delivered answer.
@@ -205,8 +358,12 @@ impl WatchFootprint {
             .collect();
         if let Some(points) = &next.points {
             let held = both.points.get_or_insert_with(Box::default);
+            held.groups.extend(points.groups.iter().cloned());
             held.relations.extend(&points.relations);
             held.placements.extend(&points.placements);
+            held.postings.extend(&points.postings);
+            held.names.extend(&points.names);
+            held.witnesses.extend(&points.witnesses);
             for (&row, fields) in &points.rows {
                 held.rows
                     .entry(row)

@@ -1,7 +1,6 @@
 //! A QMS release changes a stored revision under a two-of-three QA quorum.
 
 use worth_query_ops::OpsReadinessExt;
-use worth_query_ops::OpsSessionExt;
 mod authors;
 mod currentness;
 
@@ -164,22 +163,38 @@ const TWO: QuorumExpr = QuorumExpr::AtLeast {
 };
 
 #[derive(WorthEntity)]
-#[worth(name = "qms.basis")]
+#[worth(binary, name = "qms.basis")]
 pub struct Revision {
     #[worth(sensitive)]
     revision: i64,
 }
 
-#[derive(worth_query_decl::WorthApprovalCase)]
-#[worth(name = "qms.revision", subject = Eco, output = Revision, reads(Eco::REVISION))]
-pub struct RevisionOf;
+#[worth_query_host::read(program=Qms,name="qms.revision")]
+pub fn revision_of(
+    reads: &worth_query_host::Reads,
+    eco: worth_query_decl::EntityRef<Eco>,
+) -> worth_query_host::Answer<Revision> {
+    let revision = reads
+        .field(eco, Eco::REVISION)?
+        .present()
+        .ok_or_else(|| worth_query_host::Error::not_found_entity(eco.id()))?;
+    Ok(Revision { revision })
+}
 
-#[derive(worth_query_decl::WorthApprovalCase)]
-#[worth(name = "qms.restricted_revision", subject = Restricted, output = Revision, reads(Restricted::REVISION))]
-pub struct RestrictedRevisionOf;
+#[worth_query_host::read(program=Qms,name="qms.restricted_revision")]
+pub fn restricted_revision_of(
+    reads: &worth_query_host::Reads,
+    target: worth_query_decl::EntityRef<Restricted>,
+) -> worth_query_host::Answer<Revision> {
+    let revision = reads
+        .field(target, Restricted::REVISION)?
+        .present()
+        .ok_or_else(|| worth_query_host::Error::not_found_entity(target.id()))?;
+    Ok(Revision { revision })
+}
 
 #[derive(WorthAction, Clone, Copy)]
-#[worth(name = "qms.release", version = 2, subject = eco, writes(Eco), quorum = TWO, approves = RevisionOf)]
+#[worth(name = "qms.release", version = 2, subject = eco, writes(Eco), quorum(TWO,reviewing=revision_of))]
 pub struct ReleaseEco {
     pub eco: EntityRef<Eco>,
     pub revision: i64,
@@ -200,7 +215,7 @@ impl InstalledAction<Qms> for ReleaseEco {
 }
 
 #[derive(WorthAction, Clone, Copy)]
-#[worth(name = "qms.release_restricted", subject = target, writes(Restricted), quorum = TWO, approves = RestrictedRevisionOf)]
+#[worth(name = "qms.release_restricted", subject = target, writes(Restricted), quorum(TWO,reviewing=restricted_revision_of))]
 pub struct ReleaseRestricted {
     pub target: EntityRef<Restricted>,
     pub revision: i64,
@@ -220,7 +235,7 @@ impl InstalledAction<Qms> for ReleaseRestricted {
 }
 
 #[derive(WorthAction, Clone, Copy)]
-#[worth(name = "qms.override", subject = eco, writes(Eco), quorum = TWO, approves = RevisionOf, bypassable_by = Role::Override)]
+#[worth(name = "qms.override", subject = eco, writes(Eco), quorum(TWO,reviewing=revision_of), bypassable_by = Role::Override)]
 pub struct Override {
     pub eco: EntityRef<Eco>,
 }
@@ -239,7 +254,7 @@ impl InstalledAction<Qms> for Override {
 }
 
 #[derive(WorthAction, Clone, Copy)]
-#[worth(name = "qms.certify", subject = eco, writes(Eco::RELEASED, Eco::REVISION), quorum = TWO, approves = RevisionOf,
+#[worth(name = "qms.certify", subject = eco, writes(Eco::RELEASED, Eco::REVISION), quorum(TWO,reviewing=revision_of),
         fresh_auth(max_age_secs = 60, single_use))]
 pub struct Certify {
     pub eco: EntityRef<Eco>,
@@ -297,7 +312,7 @@ worth_program! {
     pub struct Qms;
     name: "qms",
     resources: [QmsHooks],
-    declare: [Eco, Restricted, Role, Edit, ReleaseEco, ReleaseRestricted, Override, Certify, InsertEco, SetEcoRevision],
+    declare: [RestrictedRevisionOf,RevisionOf,Eco, Restricted, Role, Edit, ReleaseEco, ReleaseRestricted, Override, Certify, InsertEco, SetEcoRevision],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -313,31 +328,10 @@ fn configured(disk: &RamDisk, config: HomeConfig) -> (Home<Qms>, QmsHooks) {
         config.action_issuer::<Certify, _>(issuer()),
     )
     .provide(hooks.clone())
-    .bind_case::<Certify>(|reads, id, _| revision(reads, id))
-    .bind_case::<ReleaseEco>(|reads, id, _| revision(reads, id))
-    .bind_case::<ReleaseRestricted>(|reads, id, _| {
-        let revision = reads
-            .field(id, Restricted::REVISION)?
-            .present()
-            .ok_or_else(|| worth_query_host::Error::not_found_entity(id.id()))?;
-        Ok(reads.case(Revision { revision }))
-    })
-    .bind_case::<Override>(|reads, id, _| revision(reads, id))
     .open()
     .unwrap()
     .0;
     (home, hooks)
-}
-
-fn revision<'read>(
-    reads: &worth_query_host::Reads<'read, Qms, RevisionOf>,
-    eco: EntityRef<Eco>,
-) -> Result<worth_query_host::CaseOutput<'read, Revision>, Error> {
-    let revision = reads
-        .field(eco, Eco::REVISION)?
-        .present()
-        .ok_or_else(|| worth_query_host::Error::not_found_entity(eco.id()))?;
-    Ok(reads.case(Revision { revision }))
 }
 
 struct Review {
@@ -414,7 +408,7 @@ impl Review {
     fn release(
         &self,
         run: Option<worth_query_host::IdempotencyKey>,
-    ) -> Result<(), worth_query_host::Refused> {
+    ) -> Result<(), worth_query_host::Error> {
         self.author.execute(
             &match run {
                 Some(key) => self.plan.clone().keyed(key),
@@ -489,7 +483,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
     assert_eq!(r.readiness().verdict, GateReadiness::Pass);
     r.release(KEYED).unwrap();
     assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 7);
-    let log = r.author.commit_log(None, 1).unwrap();
+    let log = r.author.history().commit_log(None, 1).unwrap();
     assert_eq!(log.records()[0].approvers().len(), 2);
     r.release(KEYED).unwrap();
     let changed_plan = r
@@ -507,7 +501,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
         None,
     );
     assert!(matches!(
-        changed,
+        changed.map_err(worth_query_host::Refused::from),
         Err(worth_query_host::Refused::IdempotencyConflict {})
     ));
     r.author

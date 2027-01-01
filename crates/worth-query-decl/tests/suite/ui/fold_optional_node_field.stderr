@@ -12,7 +12,7 @@ error[E0080]: evaluation panicked: a fold input must be non-optional
 19 | #[worth(name = "stock.kit_mass", along = Line, node(Item::GRAMS, Item::PACKED), edge(Line::QUANTITY), summary = ExactSum<u8>)]
    |                                                                  ^^^^^^^^^^^^ evaluation of `<Mass as worth_query_decl::lowering::WorthFold>::FOLD` failed inside this call
    |
-note: inside `FieldRef::<Item, Option<i64>, ItemFieldPACKED>::fold_input`
+note: inside `FieldRef::<Item, Option<i64>, ItemPackedField>::fold_input`
   --> src/row/field_ref.rs
    |
    |             field.admit_fold_input();

@@ -2,12 +2,12 @@ error[E0308]: mismatched types
  --> tests/suite/ui/producer_helper_exceeds_set.rs:9:28
   |
 9 |     reads.read_field(task, Task::COST)
-  |           ----------       ^^^^^^^^^^ expected `FieldRef<Task, i64, TaskFieldPOSITION>`, found `FieldRef<Task, i64, TaskFieldCOST>`
+  |           ----------       ^^^^^^^^^^ expected `FieldRef<Task, i64, TaskPositionField>`, found `FieldRef<Task, i64, TaskCostField>`
   |           |
   |           arguments to this method are incorrect
   |
-  = note: expected struct `FieldRef<Task, i64, TaskFieldPOSITION>`
-             found struct `FieldRef<Task, i64, TaskFieldCOST>`
+  = note: expected struct `FieldRef<Task, i64, TaskPositionField>`
+             found struct `FieldRef<Task, i64, TaskCostField>`
 note: method defined here
  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/fields.rs
   |
@@ -31,7 +31,7 @@ help: `declared::Cost` implements trait `worth_query_decl::__macro::ReadAt<Slot>
    | #[derive(WorthProducer)]
    |          ^^^^^^^^^^^^^
    |          |
-   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskFieldCOST>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, TaskCostField>>`
    |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
    = note: required for `declared::Cost` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<_, 15>>`
    = note: required for `declared::Cost` to implement `worth_query_decl::lowering::Includes<_>`

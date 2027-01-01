@@ -93,7 +93,7 @@ fn only_a_neighbour_probe_elects_a_first_row() {
         ]));
         assert!(
             matches!(
-                refused.as_ref().map_err(|error|worth_query_host::Error::from(error.clone())).as_ref().map_err(worth_query_runtime::error_inner),
+                refused.as_ref().map_err(worth_query_runtime::error_inner),
                 Err(worth_query_runtime::ErrorInner::ProducerDefect {
                     producer,
                     ..

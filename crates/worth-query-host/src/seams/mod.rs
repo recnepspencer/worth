@@ -17,14 +17,14 @@ use worth_home::Occurrence;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::lowering::{
     Action, ActionDecl, Approves, Declares, Entity, FieldId, FieldRef, FieldType, Latest, Producer,
-    ProducerDecl, ProgramScope, QuestionSpec, Record, WorthAction, WorthEntity, WorthRecord,
+    ProgramScope, QuestionSpec, Record, WorthAction, WorthEntity, WorthRecord,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_query_runtime::{
-    CaseCallback, CaseProducer, CommitLogPage, Core, Demanded, FamilyInspector, Fenced, Pinned,
-    ProducerStats, Recipe, Recipes, RecordWatchPoller, RuntimeCaseBuilder, RuntimeGovernanceTx,
-    RuntimeHome, RuntimeHomeReview, RuntimeRecipeBuilder, RuntimeScheduleWrite, RuntimeSession,
-    RuntimeSnapshot, ScheduleRegistry,
+    CaseProducer, CommitLogPage, Core, Demanded, FamilyInspector, Fenced, Pinned, ProducerStats,
+    Recipe, Recipes, RecordWatchPoller, RuntimeCaseBuilder, RuntimeGovernanceTx, RuntimeHome,
+    RuntimeHomeReview, RuntimeRecipeBuilder, RuntimeScheduleWrite, RuntimeSession, RuntimeSnapshot,
+    ScheduleRegistry,
 };
 use worth_relational::{
     CausalBudget, DerivedCauseTree, EffectQuestion, ImpactReport, Reader, Tx, WatchFootprint,
@@ -152,22 +152,22 @@ impl<P: ProgramScope, W: QuestionSpec> RuntimeRecipeBuilder<P, W> for Home<P> {
     }
 }
 
-impl<P: ProgramScope, A: Approves> RuntimeCaseBuilder<P, A> for Home<P> {
-    type Reads<'r> = Reads<'r, P, A::Case>;
-
-    fn build_case<F: CaseCallback<P, A, Self>>(decl: ProducerDecl, produce: F) -> CaseProducer {
+impl<P: ProgramScope, A: Approves> RuntimeCaseBuilder<P, A> for Home<P>
+where
+    A::Review: crate::Read<P>,
+{
+    fn build_review() -> CaseProducer {
         Arc::new(move |core, view, action, slots, seal| {
             let input = A::from_slots(slots)?;
             let fenced = Fenced {
                 posture: view.posture()?.into(),
                 view: view.with_deadlines(None),
             };
-            ReadHead::<P>::side(core, fenced, view.audience().into()).evaluate_case::<A::Case>(
-                decl,
+            ReadHead::<P>::side(core, fenced, view.audience().into()).evaluate_case::<A::Review>(
+                input.reviewing(),
                 action,
                 slots,
                 seal,
-                |reads, subject| produce.call(reads, subject, &input),
             )
         })
     }
@@ -249,6 +249,7 @@ impl<P: ProgramScope> RuntimeSession<P> for Session<P> {
         &self,
         core: &Arc<Core>,
         key: &R::Key,
+        effect: Option<u64>,
         wake: Box<dyn Fn() + Send + Sync>,
     ) -> Result<RecordWatchPoller, Error>
     where
@@ -263,7 +264,10 @@ impl<P: ProgramScope> RuntimeSession<P> for Session<P> {
         let mut cursor = self.inner.changes()?.cursor;
         let encoded = R::encode_record_key(key)?;
         let record = worth_query_runtime::record_of(core, R::ROW_NAME, &encoded)?;
-        let footprint = WatchFootprint::new().home_record(record);
+        let mut footprint = WatchFootprint::new().home_record(record);
+        if let Some(id) = effect {
+            footprint = footprint.home_record(worth_relational::effect_key(id));
+        }
         cursor.narrow(footprint)?;
         cursor.rouse(wake)?;
         Ok(Box::new(move || {

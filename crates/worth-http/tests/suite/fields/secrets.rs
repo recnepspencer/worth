@@ -128,3 +128,16 @@ fn a_stalled_reveal_spends_once_and_drops_its_reply_on_suspension() -> Test {
     assert!(bytes.is_empty());
     Ok(())
 }
+
+#[test]
+fn a_secret_write_losing_the_wal_reply_reports_only_the_disposition() -> Test {
+    let disk = RamDisk::new();
+    let (media, arm) = crate::suite::wal_reply::on(&disk);
+    let w = open_on(media, 1, true)?;
+    let bytes = encode_column(&Pin::new(CANARY)?)?.into_vec();
+    arm(1);
+    let reply = secret(&w, "owner", "seal", &bytes, 503)?;
+    crate::suite::wal_reply::check(&reply)?;
+    assert!(!std::str::from_utf8(&reply)?.contains(CANARY));
+    Ok(())
+}

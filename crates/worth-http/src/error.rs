@@ -8,6 +8,15 @@ use worth_query_host as host;
 pub enum Error {
     Host(host::Error),
     Invalid,
+    InvalidInput {
+        action: &'static str,
+        field: &'static str,
+        reason: InputReason,
+    },
+    GovernedAction {
+        action: &'static str,
+        path: &'static str,
+    },
     #[cfg(feature = "http")]
     InvalidPage,
     Unauthorized,
@@ -58,11 +67,13 @@ pub enum Error {
 
 impl From<host::Error> for Error {
     fn from(e: host::Error) -> Self {
-        match e.code() {
-            "HOST_IDEMPOTENCY_CONFLICT" => Self::Conflict,
-            "HOST_IN_FLIGHT" => Self::InFlight,
-            "REL_OUTCOME_UNKNOWN" => Self::Indeterminate,
-            _ => Self::Host(e),
+        match host::Refused::from(e) {
+            host::Refused::IdempotencyConflict {} => Self::Conflict,
+            host::Refused::InFlight => Self::InFlight,
+            host::Refused::Failed(error) if error.is_indeterminate() => Self::Indeterminate,
+            host::Refused::Failed(error) => Self::Host(error),
+            refusal @ (host::Refused::IdempotencyExpired
+            | host::Refused::UnbornQuestionSubject(_)) => Self::Host(refusal.into()),
         }
     }
 }
@@ -71,6 +82,8 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Host(error) => write!(f, "host refused: {error}"),
+            Self::InvalidInput{action,field,reason}=>write!(f,"action `{action}`, field `{field}`: {reason}"),
+            Self::GovernedAction{action,path}=>write!(f,"action `{action}` at POST {path} requires quorum. Mount its /plan, /approve and /execute endpoints with ActionRoute::<false, true>::mount."),
             Self::Invalid => f.write_str("invalid HTTP request"),
             #[cfg(feature = "http")]
             Self::InvalidPage => f.write_str("invalid page request"),
@@ -174,6 +187,9 @@ impl Error {
                     spec.fix_hint,
                 )
             }
+            Self::InvalidInput { reason, .. } => {
+                (400, "INVALID_INPUT", Validation, false, reason.hint())
+            }
             Self::Invalid => (
                 400,
                 "INVALID_REQUEST",
@@ -251,6 +267,7 @@ impl Error {
             | Self::LossyNumber { .. }
             | Self::NameCollision { .. }
             | Self::Transport
+            | Self::GovernedAction { .. }
             | Self::Configuration
             | Self::Encoding => (500, "INTERNAL", Internal, false, "Contact the operator."),
         };
@@ -258,6 +275,17 @@ impl Error {
         let mut body = json!({"type":format!("urn:worth:problem:{code}"),"title":code,
             "status":status.as_u16(),"code":code,"kind":format!("{kind:?}"),
             "retryable":retryable,"fix_hint":hint});
+        if let Self::InvalidInput {
+            action,
+            field,
+            reason,
+        } = self
+            && let Some(fields) = body.as_object_mut()
+        {
+            fields.insert("action".into(), Value::from(*action));
+            fields.insert("field".into(), Value::from(*field));
+            fields.insert("reason".into(), Value::from(reason.to_string()));
+        }
         if let (Some((reason, subject)), Some(fields)) = (gate_reason, body.as_object_mut()) {
             fields.insert("gate_reason".into(), Value::from(reason));
             if let Some(id) = subject {
@@ -269,5 +297,31 @@ impl Error {
             fields.insert("say".into(), Value::from(say));
         }
         (status, body)
+    }
+}
+
+/// Public schema information only. Never includes request text.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InputReason {
+    Object,
+    UnknownField,
+    Missing(&'static str),
+    Expected(&'static str),
+}
+impl InputReason {
+    fn hint(self) -> &'static str {
+        match self {
+            Self::Object => "Send a JSON object.",
+            Self::UnknownField => "Remove fields outside this action's declared input.",
+            Self::Missing(shape) | Self::Expected(shape) => shape,
+        }
+    }
+}
+impl std::fmt::Display for InputReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Missing(shape) => write!(f, "required field missing. {shape}"),
+            Self::Expected(_) | Self::UnknownField | Self::Object => f.write_str(self.hint()),
+        }
     }
 }

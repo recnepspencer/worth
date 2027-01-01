@@ -30,7 +30,8 @@ use super::plugin_world::{self, ERP};
 use super::staging_world::{Extract, Import, Single};
 use super::worker_control::{Archive, Artifact, Export, Scan};
 use super::world::{
-    checked, Briefing, Desk, Hold, Print, Quote, Render, Rendering, Renderings, Test, World, LEASE,
+    checked, Briefing, Desk, Hold, Print, PrintCaseOf, Quote, Render, Rendering, Renderings, Test,
+    World, LEASE,
 };
 
 const CORRUPT_STATE: u64 = 0xFE;
@@ -100,7 +101,7 @@ worth_program! {
     name: "desk",
     version: 1,
 
-    declare: [Quote, Rendering, Scan, Artifact, Restricted, Worker, Field, Tile, Print, RawJobRun, Renderings, Fields, Tiles, JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>, JobDispatch<Proof>,
+    declare: [Quote, Rendering, Scan, Artifact, Restricted, Worker, Field, Tile, Print, PrintCaseOf, RawJobRun, Renderings, Fields, Tiles, JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>, JobDispatch<Proof>,
         JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>, Briefing, Grid],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

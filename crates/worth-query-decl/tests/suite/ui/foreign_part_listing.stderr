@@ -1,8 +1,8 @@
-error[E0277]: `Empty` does not declare `Body` as `worth_query_decl::lowering::Entity`
+error[E0277]: `Body` is outside `Empty`
   --> tests/suite/ui/foreign_part_listing.rs:19:13
    |
 19 |     needs::<Empty>();
-   |             ^^^^^ not declared as `worth_query_decl::lowering::Entity` by this program
+   |             ^^^^^ declare `Body` in `Empty` before using it here
    |
 help: the trait `Declares<worth_query_decl::lowering::Entity, Body>` is not implemented for `Empty`
   --> tests/suite/ui/foreign_part_listing.rs:5:1
@@ -10,7 +10,7 @@ help: the trait `Declares<worth_query_decl::lowering::Entity, Body>` is not impl
  5 | / worth_program! {
  6 | |     pub struct Empty;
    | |____________________^
-   = note: include the part declaring `Body` or declare it directly as `worth_query_decl::lowering::Entity`
+   = note: add `Body` to the declaration of `Empty` or include its part
 note: required by a bound in `needs`
   --> tests/suite/ui/foreign_part_listing.rs:18:17
    |

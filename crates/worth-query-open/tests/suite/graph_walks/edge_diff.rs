@@ -61,6 +61,11 @@ fn edge_only_retargets_follow_undo_redo_and_divergent_branches() {
     assert!(main.diff_from(&base).unwrap().is_empty());
     let forward = [link(source, first, Removed), link(source, second, Added)];
     assert_eq!(main.edge_diff_from(&base).unwrap(), forward);
+    let before = editor.at(base.commit()).unwrap();
+    let after = editor.at(main.commit()).unwrap();
+    let changes = after.diff(&before).unwrap();
+    assert!(changes.rows.is_empty());
+    assert_eq!(changes.edges, forward);
     editor
         .history()
         .undo(&editor.branch_head().unwrap())

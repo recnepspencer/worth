@@ -11,7 +11,7 @@ use worth_query_decl::{
     lowering::{Action as Declared, Approves, Declares, Derivation, Latest, Reviewed, WorthAction},
     EntityId, WorthProgram,
 };
-use worth_query_host::{FreshAuthProof, GrantTarget, InstalledAction, IntentDigest, Plan, Session};
+use worth_query_host::{FreshAuthProof, InstalledAction, Plan, Session};
 
 /// Selected by worth_program! from the action's own declaration.
 #[doc(hidden)]
@@ -43,12 +43,12 @@ impl ActionRoute<true, false> {
                 if action.expected.is_none() {
                     return Err(Error::ReviewRequired);
                 }
-                let input = codec::decode_action::<A>(&action.input)?;
+                let input = codec::decode_action::<A>(&action.input, A::ACTION.name())?;
                 let subject = input.subject(session.principal()).into();
 
                 let head = session.review_position()?;
                 let run = session
-                    .plan_reviewed_query(&head, input)
+                    .plan((&head, input))
                     .map_err(worth_query_host::Error::from)?;
                 router.execute(session, action, shape, subject, run)
             }),
@@ -73,12 +73,35 @@ impl ActionRoute<false, true> {
                 } else {
                     action.input.get("payload").ok_or(Error::Invalid)?
                 };
-                let plan = session
-                    .plan(codec::decode_action::<A>(payload)?)
-                    .map_err(worth_query_host::Error::from)?;
+                let input = codec::decode_action::<A>(payload, A::ACTION.name())?;
+                let plan = if verb == "execute"
+                    && let Some(key) = action.key(session.principal())?
+                {
+                    let digest: worth_query_host::ApprovalDigest = action
+                        .input
+                        .get("digest")
+                        .and_then(Value::as_str)
+                        .ok_or(Error::Precondition)?
+                        .parse()
+                        .map_err(|_| Error::Precondition)?;
+                    let subject = input.subject(session.principal()).into();
+                    session.plan((
+                        (
+                            digest,
+                            WorthHttpRouter::<P>::context::<A>(&action, subject)?,
+                        ),
+                        key,
+                        input,
+                    ))
+                } else {
+                    session.plan(input)
+                }
+                .map_err(worth_query_host::Error::from)?;
                 let digest = plan.digest().to_string();
                 if verb == "plan" {
-                    return Ok(json!({"digest":digest,"review":payload}));
+                    return Ok(
+                        json!({"digest":digest,"review":codec::encode_row(plan.review()?)?}),
+                    );
                 }
                 if action.input.get("digest").and_then(Value::as_str) != Some(&digest) {
                     return Err(Error::Precondition);
@@ -95,7 +118,7 @@ impl ActionRoute<false, true> {
                     };
                     return Ok(json!({"digest":digest,"outcome":outcome}));
                 }
-                let subject = plan.subject().id();
+                let subject = plan.subject().into();
                 router.execute(session, action, shape, subject, plan)
             }),
         )
@@ -125,12 +148,15 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         Error: From<A::Refusal>,
     {
         if A::ACTION.approval_rule().is_some() {
-            return Err(Error::Configuration);
+            return Err(Error::GovernedAction {
+                action: A::ACTION.name(),
+                path,
+            });
         }
         self.mount::<A>(
             path,
             Box::new(|router, session, action, shape| {
-                let input = codec::decode_action::<A>(&action.input)?;
+                let input = codec::decode_action::<A>(&action.input, A::ACTION.name())?;
                 let subject = input.subject(session.principal()).into();
 
                 router.execute(
@@ -157,26 +183,14 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         self.insert(path, RouteEntry::Json(Methods::post(action)))
     }
 
-    fn authenticate<A: WorthAction>(
-        &self,
-        session: &Session<P>,
-        action: &Action,
-        subject: EntityId,
-        intent: IntentDigest,
-    ) -> Result<Option<FreshAuthProof>, Error> {
-        if A::ACTION.fresh_auth_policy().is_none() {
-            return Ok(None);
-        }
-        let challenge = StepUpChallenge::new(intent, [GrantTarget::Entity(subject)]);
-        let proof = self
-            .issue
-            .as_ref()
-            .zip(action.credential.as_deref())
-            .and_then(|(issue, credential)| issue(session.principal(), &challenge, credential))
-            .filter(|proof| proof.intent() == intent);
-        proof
-            .map(Some)
-            .ok_or_else(|| Error::StepUp(Box::new(challenge)))
+    fn context<A: WorthAction>(action: &Action, subject: EntityId) -> Result<[u8; 32], Error> {
+        Ok(Derivation::new(Domain::HttpRequest)
+            .framed(action.path.as_bytes())
+            .framed(A::ACTION.name().as_bytes())
+            .fixed(&subject.to_le_bytes())
+            .framed(&wire::canonical(&action.input)?)
+            .framed(action.expected.as_deref().unwrap_or_default().as_bytes())
+            .finish())
     }
 
     fn execute<A: InstalledAction<P>>(
@@ -192,14 +206,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         A::Made: WireOutput,
         Error: From<A::Refusal>,
     {
-        let proof = self.authenticate::<A>(session, &action, subject, run.intent())?;
-        let context = Derivation::new(Domain::HttpRequest)
-            .framed(action.path.as_bytes())
-            .framed(A::ACTION.name().as_bytes())
-            .fixed(&subject.to_le_bytes())
-            .framed(&wire::canonical(&action.input)?)
-            .framed(action.expected.as_deref().unwrap_or_default().as_bytes())
-            .finish();
+        let context = Self::context::<A>(&action, subject)?;
         run = run.receipt_context(context);
         if let Some(key) = action.key(session.principal())? {
             run = run.keyed(key);
@@ -228,27 +235,37 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             run
         };
         let mut encoded = None;
-        session
-            .execute_checked::<A, Error>(&run, proof.as_ref(), |output| {
+        let mut execute = |proof: Option<&FreshAuthProof>| {
+            session.execute_checked::<A, Error>(&run, proof, |output| {
                 encoded = Some(shape.encode(output)?);
                 Ok(())
             })
-            .map_err(|err| {
-                if let Error::Host(h) = &err {
-                    if h.step_up_subject().is_some()
-                        && let Some(proof) = proof.as_ref()
-                    {
-                        return Error::StepUp(Box::new(StepUpChallenge::new(
-                            proof.intent(),
-                            [GrantTarget::Entity(subject)],
-                        )));
-                    }
-                    if mismatch.load(std::sync::atomic::Ordering::Relaxed) {
-                        return Error::Precondition;
-                    }
+        };
+        let mut result = execute(None);
+        if let Err(Error::Host(error)) = &result
+            && let Some((intent, target)) = error.step_up_challenge()
+        {
+            let challenge = StepUpChallenge::new(intent, [target]);
+            let proof = self
+                .issue
+                .as_ref()
+                .zip(action.credential.as_deref())
+                .and_then(|(issue, credential)| issue(session.principal(), &challenge, credential))
+                .filter(|proof| proof.intent() == intent)
+                .ok_or_else(|| Error::StepUp(Box::new(challenge)))?;
+            result = execute(Some(&proof));
+        }
+        result.map_err(|err| {
+            if let Error::Host(h) = &err {
+                if let Some((intent, target)) = h.step_up_challenge() {
+                    return Error::StepUp(Box::new(StepUpChallenge::new(intent, [target])));
                 }
-                err
-            })?;
+                if mismatch.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Error::Precondition;
+                }
+            }
+            err
+        })?;
         Ok(json!({"outcome":"Executed","result":encoded.ok_or(Error::Encoding)?}))
     }
 

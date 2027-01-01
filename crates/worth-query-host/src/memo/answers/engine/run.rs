@@ -40,7 +40,7 @@ pub(in crate::read::answers) struct Computed<T = Value> {
     nested: bool,
 }
 
-impl Computed {
+impl<T> Computed<T> {
     /// Whether every read behind the answer is recorded.
     pub(in crate::read::answers) fn complete(&self) -> bool {
         !self.evidence.incomplete && self.children.covered
@@ -283,8 +283,17 @@ impl Engine<'_> {
             evidence.absorb(pinned, &own)?;
             left.observed.extend(own);
         }
+        let value = match produced {
+            Ok(value) => value,
+            Err(stop) => {
+                if at.depth == 0 && !evidence.incomplete && asked.children.covered {
+                    left.refused = Some(Arc::new(evidence.session.finish()));
+                }
+                return Err(stop);
+            }
+        };
         Ok(Computed {
-            value: produced?,
+            value,
             evidence,
             children: asked.children,
             dirty: asked.dirty,

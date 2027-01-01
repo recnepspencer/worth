@@ -54,7 +54,6 @@ fn reparent(session: &Session<Cad>, id: EntityRef<Hole>, to: EntityRef<Part>) ->
                 ops: vec![CadOp::ReparentHole { hole: id, to }],
             },
         })
-        .map_err(worth_query_host::Error::from)
         .map(|_| ())
 }
 

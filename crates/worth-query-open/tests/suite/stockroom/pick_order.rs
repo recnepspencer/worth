@@ -349,11 +349,7 @@ fn required_producer_cannot_publish_a_caught_refusal_at_the_ranked_cut() {
         ])
         .unwrap(),
     });
-    limit(
-        result.map_err(worth_query_host::Error::from).map(|_| true),
-        "stock.one",
-        TraversalLimit::Edges,
-    );
+    limit(result.map(|_| true), "stock.one", TraversalLimit::Edges);
     assert!(!s.pin().unwrap().reaches::<PickOrder>(v[0], v[2]).unwrap());
 }
 

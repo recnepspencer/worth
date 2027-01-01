@@ -50,7 +50,7 @@ pub(crate) fn act<
     ),
     approved: Option<(&worth_home::ApprovalProposal, ActionPlan)>,
     intent: worth_authz::IntentDigest,
-    run: Repeat,
+    run: Option<Repeat>,
     codec: Option<Codec<R>>,
     write: Write<'_, P, A, R, E>,
     mut staging: Option<Staging<'_, R, T, E>>,
@@ -65,13 +65,13 @@ pub(crate) fn act<
         run,
     )?;
     let answer = match run {
-        Repeat::Fresh => match staging.as_mut() {
+        None => match staging.as_mut() {
             Some(staging) => {
                 preview::fresh(core, resources, (branch, actor), &action, write, staging)
             }
             None => attempt(core, (branch, actor), &action, resources, write).map(T::from),
         },
-        Repeat::Keyed { key, request, .. } => {
+        Some(Repeat { key, request, .. }) => {
             let run = (key, request, reviewed);
             keyed::run(
                 core,
@@ -124,7 +124,7 @@ fn attempt<P: ProgramScope, A, R, E: From<Error>>(
 }
 
 /// Both immediate and inspected writes release a definitive result through
-/// the reader fence. Fatal failures bypass disclosure masking.
+/// the reader fence. Only fatal failures and a payload-free WAL disposition can leave without disclosure.
 pub(super) fn fresh<W>(
     attempts: u8,
     written: W,
@@ -132,8 +132,10 @@ pub(super) fn fresh<W>(
 ) -> Result<Result<(W, Option<Receipt>), Error>, Error> {
     Ok(match outcome {
         CommitOutcome::Committed(receipt) => Ok((written, Some(receipt.with_attempts(attempts)))),
-        CommitOutcome::Indeterminate(error) => {
-            Err(worth_relational::Error::OutcomeUnknown(Box::new(error)).into())
+        CommitOutcome::Indeterminate(_) => {
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::Indeterminate,
+            ))
         }
         CommitOutcome::ProvenNoEffect(error) if error.is_fatal() => return Err(error.into()),
         CommitOutcome::ProvenNoEffect(error) => Err(error.into()),
@@ -152,8 +154,13 @@ pub(crate) struct Codec<R> {
 impl<R: worth_query_decl::Made> Codec<R> {
     pub(crate) fn identity() -> Self {
         Self {
-            encode: |made| Ok(made.canonical_encode()?),
-            decode: |bytes| Ok(R::canonical_decode(bytes)?),
+            encode: |made| Ok(worth_value::encode_column(made)?.into_vec()),
+            decode: |bytes| {
+                Ok(worth_value::decode_admitted(
+                    bytes,
+                    worth_value::DecodeBudget::STORED,
+                )?)
+            },
         }
     }
 }

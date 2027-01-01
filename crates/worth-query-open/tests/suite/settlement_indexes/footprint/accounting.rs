@@ -159,7 +159,7 @@ fn registered_producer_refuses_outer_pin_and_recovers() -> Result<(), Error> {
             .map(|(made, receipt)| (made, receipt.unwrap()))
             .map(|(out, r)| (out.bookings[0], r))
     };
-    let refused = insert().err().map(worth_query_host::Error::from);
+    let refused = insert().err();
     assert!(
         matches!(
             refused.as_ref().map(worth_query_runtime::error_inner),

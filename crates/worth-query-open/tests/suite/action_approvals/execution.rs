@@ -1,5 +1,4 @@
 use super::*;
-use worth_query_ops::OpsSessionExt;
 
 #[test]
 fn a_revocation_before_or_during_execution_removes_the_approval() {
@@ -49,7 +48,7 @@ fn concurrent_executors_spend_one_nonce_even_when_the_subject_is_unchanged() {
     assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
     assert!(matches!(
         results.into_iter().find_map(Result::err),
-        Some(ref e) if matches!(worth_query_runtime::error_inner(&worth_query_host::Error::from(e.clone())), worth_query_runtime::ErrorInner::HeadMoved { branch: MAIN })
+        Some(ref e) if e.head_moved_branch()==Some(MAIN)
     ));
     assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
     assert_eq!(r.readiness().verdict, GateReadiness::Fail);
@@ -92,7 +91,7 @@ fn a_declared_bypass_requires_its_branch_ability_and_records_the_rule() {
     );
     run().unwrap();
     assert_eq!(
-        r.author.commit_log(None, 1).unwrap().records()[0]
+        r.author.history().commit_log(None, 1).unwrap().records()[0]
             .bypassed()
             .len(),
         1

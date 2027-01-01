@@ -1,5 +1,22 @@
-error: undeclared action `Unknown`; add it to declare: [...] before exposing it
- --> tests/suite/ui/expose_undeclared_action.rs:9:13
-  |
-9 |         act Unknown => "items",
-  |             ^^^^^^^
+error[E0277]: `Order` is outside `App`
+  --> tests/suite/ui/expose_undeclared_action.rs:21:13
+   |
+21 |         act Order => "items",
+   |             ^^^^^ declare `Order` in `App` before using it here
+   |
+help: the trait `Declares<worth_query_decl::lowering::Action, Order>` is not implemented for `App`
+  --> tests/suite/ui/expose_undeclared_action.rs:15:1
+   |
+15 | / worth_program! {
+16 | |     pub struct App;
+   | |__________________^
+   = note: add `Order` to the declaration of `App` or include its part
+note: required by a bound in `worth_http::ActionRoute::<false, false>::mount`
+  --> src/router/actions.rs
+   |
+   |     pub fn mount<P, A>(router: &mut WorthHttpRouter<P>, path: &'static str) -> Result<(), Error>
+   |            ----- required by a bound in this associated function
+   |     where
+   |         P: WorthProgram + Declares<Declared, A>,
+   |                           ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ActionRoute::<false, false>::mount`
+   = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -59,10 +59,12 @@ pub(crate) fn derive(
     let mut evidence = None;
     let mut answer = None;
     let mut source = None;
+    let mut worker = false;
     for mut field in fields {
         let slot = if field.attrs.flag("evidence")? {
             &mut evidence
         } else if let Some(entry) = field.attrs.take("answer")? {
+            worker = matches!(&entry.value,Value::Path(path) if path.is_ident("job"));
             source = Some(supplier(&entry)?);
             &mut answer
         } else {
@@ -92,7 +94,7 @@ pub(crate) fn derive(
     argument(&proof, "EvidenceRef")?;
     let output = argument(&optional, "Option")?;
     let handle = constant(&subject);
-    let marker = quote::format_ident!("{}Field{}", ident, handle);
+    let marker = quote::format_ident!("{}{}Field", ident, crate::fields::snake_to_pascal(&subject));
     let subject_name = persisted(&subject);
     let evidence_name = persisted(&asked);
     let table = worth_id::TableId::derive(name).get();
@@ -117,6 +119,7 @@ pub(crate) fn derive(
         }
         impl ::worth_query_decl::lowering::WorthRow for #ident {
             type Kind = ();
+            const DISPATCHES_JOB:bool=#worker;
             const ROW_NAME: &'static str = #name;
             const VERSION: u16 = #version;
             const FIELDS: &'static [::worth_query_decl::lowering::FieldDecl] = &[

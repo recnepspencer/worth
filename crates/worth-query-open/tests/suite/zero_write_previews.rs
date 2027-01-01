@@ -298,11 +298,9 @@ pub fn sheet(size: u32) -> Sheet {
 pub fn draw(session: &Session<Sheets>, ops: Vec<DrawOp>) -> Result<(DrawOut, u64), Error> {
     session
         .observe_publication(|session| {
-            session
-                .act(Draw {
-                    ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-                })
-                .map_err(worth_query_host::Error::from)
+            session.act(Draw {
+                ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
+            })
         })
         .map(|(made, receipt)| (made, receipt.unwrap()))
         .map(|(value, committed)| (value, committed.lsn()))
@@ -315,12 +313,11 @@ pub fn preview<R>(
     ops: Vec<DrawOp>,
     inspect: impl FnOnce(DrawOut, &WorldRead<'_, Sheets>) -> Result<R, Error>,
 ) -> Result<R, Error> {
-    session.preview(
-        Draw {
+    session
+        .with(Draw {
             ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
-        },
-        inspect,
-    )
+        })
+        .and_then(|staged| staged.into_inspected(inspect))
 }
 
 /// Previews `ops`, failing the test if a refused preview still inspects.

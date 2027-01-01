@@ -234,17 +234,14 @@ impl World {
     fn load(&self, code: u64, caught: Option<Caught>) -> Result<EntityRef<Lot>, Error> {
         let stop = CancellationSource::new();
         *self.script.lock().unwrap() = caught.map(|caught| (caught, stop.clone()));
-        let landed = self
-            .session
-            .execute(
-                &self
-                    .session
-                    .plan(LoadLot { code, crates: 5 })
-                    .unwrap()
-                    .limit_settlement(budget(CEILING, 1 << 20), stop.token()),
-                None,
-            )
-            .map_err(worth_query_host::Error::from);
+        let landed = self.session.execute(
+            &self
+                .session
+                .plan(LoadLot { code, crates: 5 })
+                .unwrap()
+                .limit_settlement(budget(CEILING, 1 << 20), stop.token()),
+            None,
+        );
         *self.script.lock().unwrap() = None;
         landed
     }
@@ -392,4 +389,72 @@ fn a_settlement_helper_can_share_its_producers_work() {
     assert_eq!(threads.len(), 2);
     assert!(!threads.contains(&caller));
     assert_ne!(threads[0], threads[1]);
+}
+
+#[test]
+fn a_captured_pin_on_a_nested_settlement_helper_refuses_the_write() {
+    use std::sync::{OnceLock, Weak};
+    use std::thread;
+    use worth_query_host::ReadHead;
+    let capture = Arc::new(OnceLock::<Weak<ReadHead<Freight>>>::new());
+    let outer = capture.clone();
+    let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
+    let home = worth_query_open::HomeBuilder::<Freight>::new(
+        RamMedia::new(&RamDisk::new()),
+        config().workers(policy),
+    )
+    .bind_producer::<Weigh>(move |reads, lot| {
+        let crates = reads.read_field(lot, Lot::CRATES)?;
+        if let Some(pin) = outer.get().and_then(Weak::upgrade) {
+            let parent = thread::current().id();
+            reads.with_work(|_, work| {
+                // A pooled caller can otherwise claim all four items before a
+                // helper starts. Bound the wait so a serial regression fails.
+                let arrived = Mutex::new(false);
+                let ready = std::sync::Condvar::new();
+                let helpers = work.map_ordered(&[1, 2, 3, 4], |_, &item| {
+                    let helper = thread::current().id() != parent;
+                    if helper {
+                        let _ = pin.query(Lots);
+                        *arrived.lock().unwrap() = true;
+                        ready.notify_one();
+                    } else if item == 1 {
+                        let _joined = ready
+                            .wait_timeout_while(
+                                arrived.lock().unwrap(),
+                                std::time::Duration::from_secs(10),
+                                |started| !*started,
+                            )
+                            .unwrap();
+                    }
+                    Ok::<_, worth_exec::Error>(helper)
+                })?;
+                assert!(helpers.contains(&true));
+                Ok(())
+            })?;
+        }
+        Ok(crates)
+    })
+    .bind_recipe::<Manifest>(|_, _| panic!("unexpected question"))
+    .open()
+    .unwrap()
+    .0;
+    let session = home.session(principal(&home, "keeper", EDITOR)).unwrap();
+    let pin = Arc::new(session.pin().unwrap());
+    assert!(capture.set(Arc::downgrade(&pin)).is_ok());
+    let load = || session.act(LoadLot { code: 1, crates: 2 });
+    let error = load().unwrap_err();
+    assert!(
+        matches!(
+            worth_query_runtime::error_inner(&error),
+            worth_query_runtime::ErrorInner::ProducerDefect {
+                defect: ProducerDefect::Undeclared,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+    assert_eq!(session.pin().unwrap().commit(), pin.commit());
+    drop(pin);
+    load().unwrap();
 }

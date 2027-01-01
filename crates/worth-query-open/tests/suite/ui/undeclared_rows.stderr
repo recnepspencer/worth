@@ -6,11 +6,11 @@ warning: unused imports: `WorthAction` and `WorthEntity`
   |
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
-error[E0277]: `Shop` does not declare `Unlisted` as `worth_query_decl::lowering::Entity`
+error[E0277]: `Unlisted` is outside `Shop`
   --> tests/suite/ui/undeclared_rows.rs:47:19
    |
 47 |     let _ = draft.insert(row);
-   |                   ^^^^^^ not declared as `worth_query_decl::lowering::Entity` by this program
+   |                   ^^^^^^ declare `Unlisted` in `Shop` before using it here
    |
 help: the trait `Declares<worth_query_decl::lowering::Entity, Unlisted>` is not implemented for `Shop`
   --> tests/suite/ui/undeclared_rows.rs:37:1
@@ -18,7 +18,7 @@ help: the trait `Declares<worth_query_decl::lowering::Entity, Unlisted>` is not 
 37 | / worth_program! {
 38 | |     pub struct Shop;
    | |___________________^
-   = note: include the part declaring `Unlisted` or declare it directly as `worth_query_decl::lowering::Entity`
+   = note: add `Unlisted` to the declaration of `Shop` or include its part
 note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::insert`
   --> $WORKSPACE/crates/worth-query-host/src/write/rows.rs
    |
@@ -61,11 +61,11 @@ note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, 
    |            ^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::insert`
    = note: this error originates in the derive macro `WorthAction` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `Shop` does not declare `Unlisted` as `worth_query_decl::lowering::Entity`
+error[E0277]: `Unlisted` is outside `Shop`
   --> tests/suite/ui/undeclared_rows.rs:55:22
    |
 55 |     let _ = snapshot.row(id);
-   |                      ^^^ not declared as `worth_query_decl::lowering::Entity` by this program
+   |                      ^^^ declare `Unlisted` in `Shop` before using it here
    |
 help: the trait `Declares<worth_query_decl::lowering::Entity, Unlisted>` is not implemented for `Shop`
   --> tests/suite/ui/undeclared_rows.rs:37:1
@@ -73,7 +73,7 @@ help: the trait `Declares<worth_query_decl::lowering::Entity, Unlisted>` is not 
 37 | / worth_program! {
 38 | |     pub struct Shop;
    | |___________________^
-   = note: include the part declaring `Unlisted` or declare it directly as `worth_query_decl::lowering::Entity`
+   = note: add `Unlisted` to the declaration of `Shop` or include its part
 note: required by a bound in `worth_query_host::read::surface::<impl ReadHead<P>>::row`
   --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
    |

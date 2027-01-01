@@ -451,11 +451,13 @@ pub fn measured(c: &Reads<'_, Assembly, Measure>, gauge: &Gauge, runs: &Runs) ->
         Gauge::Height(id) => return Ok(height(c, *id)?),
         Gauge::Exists(id) => return Ok(u64::from(c.exists(*id)?)),
         Gauge::Touching(id) => {
-            return Ok(match c.neighbor_ids::<Contact>(*id, 8)?.as_slice() {
-                [] => 0,
-                [only] => height(c, *only)?,
-                _ => panic!("unexpected edge target"),
-            })
+            return Ok(
+                match c.neighbor_ids::<Contact>(*id, 8)?.into_prefix().as_slice() {
+                    [] => 0,
+                    [only] => height(c, *only)?,
+                    _ => panic!("unexpected edge target"),
+                },
+            )
         }
         Gauge::Key(key) => return Ok(u64::from(*key)),
     };

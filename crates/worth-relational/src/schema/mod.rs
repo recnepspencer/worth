@@ -73,6 +73,7 @@ pub struct Schema(Arc<Catalog>, Arc<stats::Counters>);
 
 #[derive(Default)]
 struct Catalog {
+    helpers: Option<worth_exec::HelperThreads>,
     sensitive: bool,
     program_name: Option<&'static str>,
     profile_binding: Option<[u8; 32]>,
@@ -130,6 +131,12 @@ pub struct SchemaBuilder(Catalog, Vec<TopologicalRank>);
 pub(crate) use ranks::TopologicalRank;
 
 impl Schema {
+    pub(crate) fn settlement_work(&self, work: worth_exec::Work) -> worth_exec::Work {
+        match &self.0.helpers {
+            Some(helpers) => work.reporting(helpers),
+            None => work,
+        }
+    }
     pub fn builder() -> SchemaBuilder {
         SchemaBuilder::default()
     }
@@ -294,6 +301,11 @@ impl Schema {
 }
 
 impl SchemaBuilder {
+    /// Report helper reads to the confinement scope installed with the producer callbacks.
+    pub fn settlement_helpers(mut self, helpers: worth_exec::HelperThreads) -> Self {
+        self.0.helpers = Some(helpers);
+        self
+    }
     /// Bind the host's checked program name. Direct schemas default to unnamed.
     pub fn program_name(mut self, name: &'static str) -> Self {
         self.0.program_name = Some(name);

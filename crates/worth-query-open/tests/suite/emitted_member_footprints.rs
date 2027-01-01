@@ -22,14 +22,15 @@ use worth_query_decl::lowering::{
     Action, Declares, Entity, Footprint, NoRefusal, Producer, Query, WorthProducer,
 };
 use worth_query_decl::{
-    lowering::Emits, worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthNameDiscriminator, WorthNameRole,
-    WorthNamingScheme, WorthProducer, WorthProgram,
+    advanced_naming::WorthNameDiscriminator, advanced_naming::WorthNameRole,
+    advanced_naming::WorthNamingScheme, lowering::Emits, worth_program, BoundedString,
+    BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity,
+    WorthProducer, WorthProgram,
 };
 use worth_query_host::{Draft, Error, Home, InstalledAction, Session};
 use worth_query_open::{
-    ExecutionRequestPolicy, HomeBuilder, NamePlan, ProducerStop, RamDisk, RamMedia, RowSet,
-    Unproduced,
+    advanced_naming::NamePlan, ExecutionRequestPolicy, HomeBuilder, ProducerStop, RamDisk,
+    RamMedia, RowSet, Unproduced,
 };
 
 #[derive(WorthEntity)]
@@ -379,7 +380,6 @@ impl<P: Framed> World<P> {
                     ops: worth_query_decl::BoundedVec::new(ops).unwrap(),
                 })
             })
-            .map_err(worth_query_host::Error::from)
             .map(|(made, receipt)| (made, receipt.unwrap()))
             .map(|(_, receipt)| receipt)
     }

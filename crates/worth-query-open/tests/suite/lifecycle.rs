@@ -121,7 +121,7 @@ fn keyed_run_commits_once_and_replays_the_retry() {
         )
         .unwrap_err();
     assert!(matches!(
-        reused,
+        worth_query_host::Refused::from(reused),
         worth_query_host::Refused::IdempotencyConflict {}
     ));
     assert!(session.pin().unwrap().exists(bolt).unwrap());

@@ -6,7 +6,7 @@
 //! Nothing is evaluated ahead of the poll that delivers it: the first page
 //! at the first poll, and a change of the principal's posture at once,
 //! whatever the pace holds back, so nothing decided under authority since
-//! revoked is ever delivered. A grouped view ([`Live::group_by`]) is
+//! revoked is ever delivered. A grouped view ([`LivePage::group_by`]) is
 //! driven the same way and delivers its buckets instead of a page.
 
 use std::collections::BTreeMap;
@@ -46,7 +46,7 @@ pub(super) enum Held {
 }
 
 /// One principal's live view of one declared query on one branch.
-pub struct Live<P, Q> {
+pub struct LivePage<P, Q> {
     id: LiveId,
     changes: Changes,
     demand: Arc<Demand>,
@@ -64,13 +64,13 @@ impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     /// poll after the move evaluates there at once, and delivers what
     /// differs from the page last delivered.
     #[inline]
-    pub fn live<Q: PageSpec>(&self, query: Q, pace: Pace) -> Result<Live<P, Q>, Error>
+    pub fn live<Q: PageSpec>(&self, query: Q, pace: Pace) -> Result<LivePage<P, Q>, Error>
     where
         P: Declares<Query, Q>,
     {
         self.inner.core.require_open()?;
         let audience = (self.current_branch()?, self.reader());
-        Live::open(
+        LivePage::open(
             LiveCursor::open(&self.inner.core, audience, self.standing())?,
             &self.inner.watches,
             query,
@@ -79,7 +79,7 @@ impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     }
 }
 
-impl<P, Q: PageSpec> Live<P, Q> {
+impl<P, Q: PageSpec> LivePage<P, Q> {
     pub(super) fn open(
         mut cursor: LiveCursor,
         watches: &Mutex<Watches>,
@@ -97,7 +97,7 @@ impl<P, Q: PageSpec> Live<P, Q> {
             let mut watches = watches.lock()?;
             (watches.track(reader, watch), watches.shared_page())
         };
-        Ok(Live {
+        Ok(LivePage {
             id,
             changes: Changes { cursor, seen: None },
             demand: Arc::new(Demand::new(pace)),
@@ -111,7 +111,7 @@ impl<P, Q: PageSpec> Live<P, Q> {
 
     /// Also folds `field`, an integer or a counter, over every row the
     /// query admits, and watches it from now on; the next poll delivers a
-    /// `Reset` with the fold available via [`Live::folded`].
+    /// `Reset` with the fold available via [`LivePage::folded`].
     #[must_use]
     pub fn with_fold<T: Foldable, I>(self, field: FieldRef<Q::From, T, I>) -> Self {
         self.refold(true, Fold::of(field.index()))
@@ -119,25 +119,14 @@ impl<P, Q: PageSpec> Live<P, Q> {
 
     /// The live query, its page kept when `ranked`, folding by `fold` and
     /// watching what it reads from now on; it starts afresh.
-    pub(super) fn refold(self, ranked: bool, fold: Fold) -> Self {
+    pub(super) fn refold(mut self, ranked: bool, fold: Fold) -> Self {
         self.demand.clear();
-        let mut live = Live {
-            id: self.id,
-            changes: Changes {
-                seen: None,
-                ..self.changes
-            },
-            demand: self.demand,
-            evaluations: self.evaluations,
-            params: self.params,
-            held: None,
-            admitted: Admitted::new(ranked, Some(fold)),
-            program: PhantomData,
-        };
-        // A footprint that cannot be lowered now is refused by the first
-        // poll, which narrows again while the query is fresh.
-        let _unwatched = live.watch();
-        live
+        self.changes.seen = None;
+        self.held = None;
+        self.admitted = Admitted::new(ranked, Some(fold));
+        // A footprint that cannot be lowered now is refused by the first poll.
+        let _unwatched = self.watch();
+        self
     }
 
     /// The frame since the last poll, when what the principal observes
@@ -187,7 +176,7 @@ impl<P, Q: PageSpec> Live<P, Q> {
 pub(super) type Evaluate<D> =
     fn(&(Arc<Core>, BranchId, Reader), &mut State<'_>) -> Result<Option<D>, Error>;
 
-impl<P, Q: PageSpec> Live<P, Q> {
+impl<P, Q: PageSpec> LivePage<P, Q> {
     /// Authority moves and first reads bypass pacing.
     pub(super) fn evaluate<R, D>(
         &mut self,
@@ -246,7 +235,7 @@ impl<P, Q: PageSpec> Live<P, Q> {
     /// Fence queued output across writes, including a silent readoption
     /// of a posture change through entities the audience cannot observe.
     pub fn delivery(&self) -> Result<super::LiveDelivery, Error> {
-        self.changes.cursor.delivery(&self.demand)
+        self.changes.cursor.delivery(Some(&self.demand))
     }
 
     /// What the live query has cost: every figure counts only what the
@@ -261,15 +250,6 @@ impl<P, Q: PageSpec> Live<P, Q> {
             fold_work: self.admitted.fold().map_or(0, Fold::work),
             used_bulk_rebuild: touched.rebuilt,
         }
-    }
-
-    /// Closes the live query: its subscription is released at once, any
-    /// evaluation the pace still held is dropped, and every later poll
-    /// refuses with [`Error::live_closed()`].
-    pub fn close(&mut self) {
-        self.admitted.release();
-        self.changes.cursor.close();
-        self.demand.clear();
     }
 
     /// Narrows the subscription to exactly the fields an evaluation reads:
@@ -328,7 +308,7 @@ pub(super) fn advance<P, Q: PageSpec, T>(
     Ok((snapshot, posture, then))
 }
 
-impl<P, Q> Live<P, Q> {
+impl<P, Q> LivePage<P, Q> {
     /// Ordinary and settled pages observe one cursor transition before
     /// consulting the same pacing rule, including authority-only moves.
     /// Pacing hears only what is fresh, so a change still owed neither
@@ -361,5 +341,21 @@ impl Changes {
             Ok(Frame::Pending { .. }) | Err(_) => {}
         }
         answer
+    }
+}
+
+impl<P, Q> LivePage<P, Q> {
+    /// Closes the live query: its subscription is released at once, any
+    /// evaluation the pace still held is dropped, and every later poll
+    /// refuses with [`Error::live_closed()`].
+    pub fn close(&mut self) {
+        self.admitted.release();
+        self.changes.cursor.close();
+        self.demand.clear();
+    }
+}
+impl<P, Q> Drop for LivePage<P, Q> {
+    fn drop(&mut self) {
+        self.close();
     }
 }

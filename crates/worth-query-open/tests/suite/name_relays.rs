@@ -14,11 +14,11 @@ use super::fixture::{config, principal, OWNER};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthNameRole,
-    WorthNamingScheme, WorthProducer,
+    advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, worth_program,
+    BranchAuthorization, EntityRef, RebacPolicy, WorthEntity, WorthProducer,
 };
 use worth_query_host::{Draft, EntityName, Error, Home, NameSelection, ResolvedName};
-use worth_query_open::{NamePlan, ProducerReads, ProducerStop, RamDisk, RamMedia};
+use worth_query_open::{advanced_naming::NamePlan, ProducerReads, ProducerStop, RamDisk, RamMedia};
 
 use worth_query_ops::OpsDraftExt;
 use worth_query_ops::{NameInput, NamingBatch};
@@ -297,7 +297,7 @@ fn an_authored_batch_cannot_retire_a_producers_baton() {
     *pending.0.lock().unwrap() = Some(name);
     let result = s.act(RetireBaton {});
     assert!(
-        matches!(result.map_err(worth_query_host::Error::from).map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(inner))
+        matches!(result.map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(inner))
         if matches!(*inner, worth_relational::Error::UnknownName(id) if id == name.id()))
     );
     assert_eq!(s.pin().unwrap().commit(), pin.commit());

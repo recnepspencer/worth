@@ -6,28 +6,11 @@
 //! - `#[worth_query_decl::gate(...)]`
 
 use proc_macro2::TokenStream;
-use quote::{format_ident, quote};
+use quote::quote;
 use syn::{DeriveInput, Error, Ident, ItemFn, Result};
 
 use crate::attr::{Attrs, Entry, Value};
-use crate::fields::named_fields;
-
-pub(crate) fn snake_to_pascal(ident: &Ident) -> Ident {
-    let raw = ident.to_string();
-    let trimmed = raw.strip_prefix("r#").unwrap_or(&raw);
-    let mut out = String::with_capacity(trimmed.len());
-    for part in trimmed.split('_').filter(|s| !s.is_empty()) {
-        let mut chars = part.chars();
-        if let Some(first) = chars.next() {
-            out.extend(first.to_uppercase());
-            out.push_str(chars.as_str());
-        }
-    }
-    if out.is_empty() {
-        out.push_str("Rule");
-    }
-    format_ident!("{out}", span = ident.span())
-}
+use crate::fields::{named_fields, snake_to_pascal};
 
 pub(crate) fn parse_attr_args(
     attr: proc_macro::TokenStream,

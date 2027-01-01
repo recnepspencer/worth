@@ -340,3 +340,54 @@ fn only_readers_of_every_witness_observe_a_birth_and_wake() {
         );
     }
 }
+
+#[test]
+fn posting_and_name_routes_match_the_dynamic_vector() {
+    use super::fixture::labelled;
+    use worth_relational::{NameSelection, PageRoutes, RecordedRead, WatchFootprint};
+
+    let home = home();
+    let reader = principal(30);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    let [from, to, other, row] = ["from", "to", "other", "pair"].map(|s| labelled(&home, s, 1));
+    let watch = |fp| {
+        let sub = home.subscribe(MAIN, reader).unwrap();
+        sub.narrow(fp).unwrap();
+        sub
+    };
+    let count = |s: &worth_home::Subscription| {
+        let poll = s.poll().unwrap();
+        assert_eq!(poll.lagged, 0);
+        poll.changes.len() as u64
+    };
+    let mut actual = Vec::new();
+    // A posting is keyed by the entity in slot zero of the side aspect.
+    // Change it in place so no row birth, move or death can provide a wake.
+    let mut page = PageRoutes::recording(&WatchFootprint::new().with(NODE, READINGS));
+    page.posting(READINGS, from);
+    let view = home.view(MAIN, reader, None).unwrap();
+    let partition = watch(page.watch(&view, WatchFootprint::new(), false).unwrap());
+    for end in [from, to, other] {
+        home.act(MAIN, |tx| {
+            tx.put(row, READINGS, vec![Value::Entity(end), Value::Int(0)])
+        })
+        .unwrap();
+        actual.push(count(&partition));
+    }
+    let mut birth = NamingBatch::<OfEntity>::new();
+    birth.birth(from, NameSpec::new(NAMES, b"transfer"));
+    let name = home.act(MAIN, |tx| tx.name(&birth)).unwrap().0[0][0];
+    let view = home.view(MAIN, reader, None).unwrap();
+    let watches = [
+        RecordedRead::Resolution(name.id(), NameSelection::Exact.into()),
+        RecordedRead::HeldName(from),
+        RecordedRead::HeldName(to),
+        RecordedRead::HeldName(other),
+    ]
+    .map(|read| watch(WatchFootprint::new().watch_name(&view, &read).unwrap()));
+    let mut transfer = NamingBatch::<OfEntity>::new();
+    transfer.preserve(NameInput::Existing(name), to);
+    home.act(MAIN, |tx| tx.name(&transfer)).unwrap();
+    actual.extend(watches.iter().map(count));
+    assert_eq!(actual, live_vector("dynamicVector")[10..17]);
+}

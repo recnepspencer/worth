@@ -127,8 +127,9 @@ impl Staged {
             .flatten()
             .map(|write| write.key)
             .filter(|key| {
-                key.cluster() == SystemCluster::Records.id()
-                    && key.entity().table() == KEYED_RECORD_TABLE
+                key.cluster() == SystemCluster::Effects.id()
+                    || (key.cluster() == SystemCluster::Records.id()
+                        && key.entity().table() == KEYED_RECORD_TABLE)
             })
     }
     pub fn opened(&self) -> impl Iterator<Item = BranchId> + Clone + '_ {

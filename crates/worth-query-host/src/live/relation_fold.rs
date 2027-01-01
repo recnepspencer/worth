@@ -10,7 +10,7 @@ use worth_query_decl::{
 
 type Evaluate<T> = dyn Fn(&Changes, &Work) -> Result<T, Error> + Send + Sync;
 
-pub(crate) struct LiveFold<T> {
+pub struct LiveFold<T> {
     changes: Changes,
     evaluate: Box<Evaluate<T>>,
     held: Option<T>,

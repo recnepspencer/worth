@@ -217,7 +217,7 @@ fn watched_past(switches: bool, nth: u64) -> (Option<bool>, [bool; 2]) {
     let side = editor.branches().create("side").unwrap();
     let key = text("mm");
     let mut watch = worth_query_ops::OpsHome::new(&home)
-        .watch_record::<Unit>(&watcher, &key, || {})
+        .watch_record::<Unit>(&watcher, &key, None, || {})
         .unwrap();
     assert!(!watch.changed().unwrap());
     if switches {

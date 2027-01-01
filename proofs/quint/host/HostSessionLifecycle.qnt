@@ -90,7 +90,7 @@
 //      to issue the view needed by Engine::settle.
 //   A4 A live page evaluates nothing before its first poll, and a poll after
 //      its principal's posture moved evaluates at once whatever the pace holds:
-//      `Live::poll` (crates/worth-query-host/src/live/page.rs) plans the poll
+//      `LivePage::poll` (crates/worth-query-host/src/live/page.rs) plans the poll
 //      with `plan_poll` (crates/worth-query-runtime/src/kernel/pacer_kernel.rs) and
 //      `Demand::poll` (crates/worth-query-host/src/live/demand.rs) carries the
 //      plan out; the pace's gate is worth-signal's `Temporal::decide`
@@ -154,7 +154,7 @@
 //   crates/worth-query-runtime/src/memo/resident.rs: MemoStore::record
 //   crates/worth-query-host/src/live/admitted.rs: Admitted::update
 //   crates/worth-query-host/src/live/fold.rs: Fold
-//   crates/worth-query-host/src/live/page.rs: Live::poll
+//   crates/worth-query-host/src/live/page.rs: LivePage::poll
 //   crates/worth-query-host/src/live/demand.rs: Demand::poll
 //   crates/worth-query-host/src/session/mod.rs: Session::act
 //   crates/worth-query-host/src/write/keyed.rs: run
@@ -558,7 +558,7 @@ module HostSessionLifecycle {
     say({ ...w, watch: watch }, "watch", "ok", 0, 0)
   }
 
-  // One poll (`Live::poll`): the first, and the first after Alice's
+  // One poll (`LivePage::poll`): the first, and the first after Alice's
   // posture moved, evaluate at once; any other goes through the gate.
   pure def poll(w: World): World =
     if (not(w.watch.open)) say(w, "poll", "closed", 0, 0)
@@ -1044,7 +1044,7 @@ module WatchDelivery {
 // by Lean LiveFootprint.Dynamic. This projection omits pacing, clock failures
 // and cursor overflow. A write before acceptance is retried at the new head.
 // Watch::frames and WatchFrame::accept (crates/worth-query-host/src/live/watch.rs)
-// split evaluation from handoff. LiveDisplay::withdrawn (crates/worth-query-host/src/live/display.rs)
+// split evaluation from handoff. DisplayFrames::withdrawn (crates/worth-query-host/src/live/display.rs)
 // and Pinned::release_offer (crates/worth-query-runtime/src/core/pinned.rs) fence
 // the candidate even across revoke/regrant. ReleaseAfterRevoke removes that
 // fence. RefusalLeavesOffer fails to settle a refusal in Watch::deliver.
@@ -1115,7 +1115,7 @@ module RecordedProtocol {
 // under the installed union, even if another hidden edit lands. Authority,
 // deadlines, and refusal are covered separately from this projection.
 // Watch::deliver and WatchFrame::accept (crates/worth-query-host/src/live/watch.rs)
-// detect the gap and retry. LiveDisplay::withdrawn (crates/worth-query-host/src/live/display.rs)
+// detect the gap and retry. DisplayFrames::withdrawn (crates/worth-query-host/src/live/display.rs)
 // invalidates the offer on a disclosed change. watch_retry in
 // crates/worth-query-runtime/src/kernel/display.rs spends only that retry.
 // ChargeRawRetry charges every attempt. witnessHiddenSwitch and witnessYield

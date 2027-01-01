@@ -68,16 +68,16 @@ fn a_deadline_passing_before_the_seal_refuses_the_commit_and_its_preview() {
             within_micros: TTL.as_micros() as u64,
         }
     };
-    changed(
-        o.admin
-            .preview(preview("previewed", TTL), |_, _| -> Result<(), Error> {
-                unreachable!("a refused preview is never inspected")
-            }),
-    );
+    changed(o.admin.with(preview("previewed", TTL)).and_then(|staged| {
+        staged.into_inspected(|_, _| -> Result<(), Error> {
+            unreachable!("a refused preview is never inspected")
+        })
+    }));
     // The same preview sealed in time settles, and still lands nothing.
     let settled = o
         .admin
-        .preview(preview("in-time", TTL - MICRO), |_, _| Ok(()));
+        .with(preview("in-time", TTL - MICRO))
+        .and_then(|staged| staged.into_inspected(|_, _| Ok(())));
     assert!(settled.is_ok(), "{settled:?}");
     assert_eq!(o.admin.branch_head().unwrap(), head, "nothing landed");
 }

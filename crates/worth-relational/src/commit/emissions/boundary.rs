@@ -336,7 +336,7 @@ impl Pending {
                 if keep {
                     pool.defer_incomplete(tx, &mut later, &self.settled, running, &landed)?;
                 }
-                pool.apply(tx, (key.0, keep), &landed, &self.settled)?;
+                pool.apply(tx, (key.0, key.1, keep), &landed, &self.settled)?;
                 // Live successors consume their parents in apply. Only now
                 // can a renewable root choose its occurrence and holder.
                 if pool.plans.values().any(|set| set.renewals.is_some()) {
@@ -345,7 +345,7 @@ impl Pending {
                     if keep {
                         pool.defer_incomplete(tx, &mut later, &self.settled, running, &landed)?;
                     }
-                    pool.apply(tx, (key.0, keep), &landed, &self.settled)?;
+                    pool.apply(tx, (key.0, key.1, keep), &landed, &self.settled)?;
                 }
                 later.reservations = std::mem::take(&mut pool.reservations);
                 later.departing = pool.finish(tx, keep)?;

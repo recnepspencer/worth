@@ -3,7 +3,6 @@
 //! them, and a restricted payload only a reader of the payload. Anyone else
 //! learns that nothing was released.
 
-use worth_query_ops::OpsReadExt;
 use worth_relational::ProducerDefect;
 mod steps;
 
@@ -293,7 +292,7 @@ where
     A: worth_query_host::InstalledAction<Quarry, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    session.act(input).map_err(worth_query_host::Error::from)
+    session.act(input)
 }
 
 const CLERK: &[Ability] = &[Ability::Read, Ability::Write];
@@ -326,13 +325,12 @@ impl Site {
             matches!(refused, ref e if e.code() == "HOST_RELEASE_UNAVAILABLE"),
             "{refused:?}"
         );
-        let previewed = session.preview(
-            SetBeamBay {
+        let previewed = session
+            .with(SetBeamBay {
                 beam: self.beam,
                 bay: 2,
-            },
-            |(), _| Ok(()),
-        );
+            })
+            .and_then(|staged| staged.into_inspected(|(), _| Ok(())));
         format!(
             "{refused:?} {refused} {:?} {previewed:?} {}",
             refused.kind(),
@@ -343,7 +341,7 @@ impl Site {
     fn shown(&self, session: &Session<Quarry>) -> String {
         let pin = session.pin().unwrap();
         let (rows, gaps) = pin
-            .pairs::<Bear>(worth_query_ops::PairQuery::Left(self.beam))
+            .pairs::<Bear>(worth_query_host::PairQuery::Left(self.beam))
             .unwrap()
             .into_parts();
         let rows: Vec<_> = rows
@@ -403,7 +401,7 @@ fn a_disputed_price_lands_whatever_the_length_of_its_restricted_note() {
         }
         let pin = site.foreman.pin().unwrap();
         let page = pin
-            .pairs::<Bear>(worth_query_ops::PairQuery::Left(site.beam))
+            .pairs::<Bear>(worth_query_host::PairQuery::Left(site.beam))
             .unwrap();
         let price = page.complete().unwrap()[0].1.value(Bearing::PRICE).unwrap();
         let note = note(length);

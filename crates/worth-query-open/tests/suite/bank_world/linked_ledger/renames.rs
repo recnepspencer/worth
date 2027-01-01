@@ -88,7 +88,7 @@ fn rename_and_refill(mutual: bool, allocation: [u64; 2]) -> (bool, Result<(), Er
     }
     let moved = s.act(Edit::ops(move_ops));
     if let Err(error) = moved {
-        return (sibling_first, Err(error.into()));
+        return (sibling_first, Err(error));
     }
     let after = s.pin().unwrap();
     let current: Vec<_> = after

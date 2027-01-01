@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, ProgramDecl,
-    RebacPolicy, WorthBinaryValue, WorthEntity, WorthNameDiscriminator, WorthNameRole,
-    WorthNamingScheme,
+    advanced_naming::WorthNameDiscriminator, advanced_naming::WorthNameRole,
+    advanced_naming::WorthNamingScheme, worth_program, BoundedString, BranchAuthorization,
+    EntityId, EntityRef, ProgramDecl, RebacPolicy, WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::{Draft, EntityName, Error, Home, Session, MAIN};
 use worth_query_open::{MergePosture, RamDisk, RamMedia};
@@ -442,10 +442,10 @@ where
     A: worth_query_host::InstalledAction<Catalog, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    s.act(input).map_err(worth_query_host::Error::from)
+    s.act(input)
 }
 
-fn open(disk: &RamDisk) -> Home<Catalog> {
+pub(super) fn open(disk: &RamDisk) -> Home<Catalog> {
     open_with_hooks(disk, CatalogHooks::default())
 }
 
@@ -460,7 +460,7 @@ fn open_with_hooks(disk: &RamDisk, hooks: CatalogHooks) -> Home<Catalog> {
 pub struct Rows {
     item: EntityRef<Item>,
     section: EntityRef<Section>,
-    note: EntityRef<Note>,
+    pub(super) note: EntityRef<Note>,
     analysis: EntityRef<Analysis>,
 }
 

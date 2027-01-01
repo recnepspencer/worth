@@ -14,6 +14,23 @@ use crate::attr::Attrs;
 
 mod authority;
 
+pub(crate) fn snake_to_pascal(ident: &Ident) -> Ident {
+    let raw = ident.to_string();
+    let trimmed = raw.strip_prefix("r#").unwrap_or(&raw);
+    let mut out = String::with_capacity(trimmed.len());
+    for part in trimmed.split('_').filter(|s| !s.is_empty()) {
+        let mut chars = part.chars();
+        if let Some(first) = chars.next() {
+            out.extend(first.to_uppercase());
+            out.push_str(chars.as_str());
+        }
+    }
+    if out.is_empty() {
+        out.push_str("Rule");
+    }
+    format_ident!("{out}", span = ident.span())
+}
+
 /// One named field of a declaration struct.
 pub(crate) struct Field {
     pub(crate) ident: Ident,
@@ -24,6 +41,7 @@ pub(crate) struct Field {
     /// refused it.
     pub(crate) gated: bool,
     pub(crate) packed: bool,
+    pub(crate) address: bool,
     pub(crate) follow: bool,
     pub(crate) standing_for: Option<usize>,
     pub(crate) named: Option<TokenStream>,
@@ -78,6 +96,7 @@ pub(crate) fn record_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field
                 attrs: Attrs::parse(&field.attrs, field.span())?,
                 gated: false,
                 packed: false,
+                address: false,
                 follow: false,
                 standing_for: None,
                 named: None,
@@ -277,11 +296,31 @@ pub(crate) fn emit_row(
     let mut standings = Vec::new();
     let mut placeholders = Vec::new();
     let mut handles = Vec::new();
+    let mut checks = Vec::new();
     let mut reads = Vec::new();
     let mut writes = Vec::new();
     let mut writable = Vec::new();
     for (index, field) in fields.iter_mut().enumerate() {
         let field_ty = &field.ty;
+        if mode == RowMode::Action
+            && let Type::Path(path) = field_ty
+            && path
+                .path
+                .segments
+                .last()
+                .is_some_and(|s| s.ident == "StagedBlobId")
+        {
+            let ident = &field.ident;
+            let name = persisted(ident);
+            let wire = wire(&mut field.attrs)?;
+            std::mem::replace(&mut field.attrs, Attrs::empty(ident.span())).finish("wire")?;
+            decls.push(quote!(::worth_query_decl::lowering::FieldDecl::atomic_input::<::worth_query_host::StagedBlobId>(#name)#wire));
+            reads.push(
+                quote!(#ident:slots.atomic_input::<::worth_query_host::StagedBlobId>(#index)?),
+            );
+            writes.push(quote!(Some(::worth_query_decl::lowering::encode_atomic(&self.#ident)?)));
+            continue;
+        }
         let sensitive = field.attrs.flag("sensitive")?;
         let capability = field.attrs.take("capability")?;
         let mut merging = manual(&mut field.attrs, &field.ty)?;
@@ -317,8 +356,17 @@ pub(crate) fn emit_row(
             merging.extend(quote!(.derived(#expression)));
         }
         let declared = declared_index(index, field.ident.span())?;
-        let marker = format_ident!("{}Field{}", ty, constant(&field.ident));
-        let can_write = !matches!(mode, RowMode::Action | RowMode::Record)
+        let marker = format_ident!(
+            "{}{}Field",
+            ty,
+            snake_to_pascal(&field.ident),
+            span = field.ident.span()
+        );
+        if field.address {
+            merging.extend(quote!(.address()));
+        }
+        let can_write = !field.address
+            && !matches!(mode, RowMode::Action | RowMode::Record)
             && !settled
             && !field.packed
             && derived.is_none()
@@ -368,6 +416,9 @@ pub(crate) fn emit_row(
         }
         let (vis, handle) = (&field.vis, constant(&field.ident));
         let ident = &field.ident;
+        if mode == RowMode::Action {
+            checks.push(quote!(if slots.field::<#field_ty>(#index).is_err(){return Self::FIELDS.get(#index);}));
+        }
         reads.push(quote!(#ident: slots.field(#index)?));
         let write = if derived.is_some() || field.standing_for.is_some() {
             quote!(write_derived_slot)
@@ -397,6 +448,13 @@ pub(crate) fn emit_row(
             .collect::<Vec<_>>()
             .join(", ")
     );
+    let validation=(!checks.is_empty()).then(||quote!{
+        fn invalid_input(slots:&[Option<::worth_query_decl::lowering::Value>])->Option<&'static ::worth_query_decl::lowering::FieldDecl>{
+            let slots=::worth_query_decl::lowering::RowSlots::admit::<Self>(slots).ok()?;
+            #(#checks)*
+            None
+        }
+    });
     let inline_writes_const = authority::inline_writes_const(fields);
     Ok(quote! {
         const _: () = { let _ = <#ty as ::worth_query_decl::lowering::WorthRow>::FIELDS; };
@@ -405,6 +463,7 @@ pub(crate) fn emit_row(
             const ROW_NAME: &'static str = #name;
             const VERSION: u16 = #version;
             const FIELDS: &'static [::worth_query_decl::lowering::FieldDecl] = &[#(#decls,)* #(#standings),*];
+            #validation
             #inline_writes_const
             fn into_slots(self) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::lowering::Value>>, ::worth_query_decl::Error> {
                 ::core::result::Result::Ok(::std::vec![#(#writes,)* #(#placeholders),*])

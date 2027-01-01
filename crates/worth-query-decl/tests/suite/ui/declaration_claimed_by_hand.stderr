@@ -154,13 +154,13 @@ help: the following other types implement trait `WorthDeclaration`
    |                                       ^^^^^^^^^^^ `JobRun`
    = note: this error originates in the macro `rules` which comes from the expansion of the derive macro `WorthRecord` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `Cells` does not declare `Body` as `worth_query_decl::lowering::Entity`
+error[E0277]: `Body` is outside `Cells`
   --> tests/suite/ui/declaration_claimed_by_hand.rs:57:14
    |
 57 |     proven::<Cells, Installed>();
-   |              ^^^^^ not declared as `worth_query_decl::lowering::Entity` by this program
+   |              ^^^^^ declare `Body` in `Cells` before using it here
    |
-   = note: include the part declaring `Body` or declare it directly as `worth_query_decl::lowering::Entity`
+   = note: add `Body` to the declaration of `Cells` or include its part
 help: the trait `Declares<worth_query_decl::lowering::Entity, Body>` is not implemented for `Cells`
       but trait `Declares<worth_query_decl::lowering::Rule, Claimed>` is implemented for it
   --> tests/suite/ui/declaration_claimed_by_hand.rs:40:1
@@ -173,13 +173,13 @@ note: required by a bound in `proven`
 54 | fn proven<P: Declares<Entity, Body> + Declares<Rule, R>, R>() {}
    |              ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `proven`
 
-error[E0277]: `Cells` does not declare `Misplaced` as `worth_query_decl::lowering::Rule`
+error[E0277]: `Misplaced` is outside `Cells`
   --> tests/suite/ui/declaration_claimed_by_hand.rs:59:14
    |
 59 |     proven::<Cells, Misplaced>();
-   |              ^^^^^ not declared as `worth_query_decl::lowering::Rule` by this program
+   |              ^^^^^ declare `Misplaced` in `Cells` before using it here
    |
-   = note: include the part declaring `Misplaced` or declare it directly as `worth_query_decl::lowering::Rule`
+   = note: add `Misplaced` to the declaration of `Cells` or include its part
 help: the trait `Declares<Rule, Misplaced>` is not implemented for `Cells`
       but trait `Declares<Rule, Claimed>` is implemented for it
   --> tests/suite/ui/declaration_claimed_by_hand.rs:40:1
@@ -193,13 +193,13 @@ note: required by a bound in `proven`
 54 | fn proven<P: Declares<Entity, Body> + Declares<Rule, R>, R>() {}
    |                                       ^^^^^^^^^^^^^^^^^ required by this bound in `proven`
 
-error[E0277]: `Cells` does not declare `Unchecked` as `worth_query_decl::lowering::Rule`
+error[E0277]: `Unchecked` is outside `Cells`
   --> tests/suite/ui/declaration_claimed_by_hand.rs:60:14
    |
 60 |     proven::<Cells, Unchecked>();
-   |              ^^^^^ not declared as `worth_query_decl::lowering::Rule` by this program
+   |              ^^^^^ declare `Unchecked` in `Cells` before using it here
    |
-   = note: include the part declaring `Unchecked` or declare it directly as `worth_query_decl::lowering::Rule`
+   = note: add `Unchecked` to the declaration of `Cells` or include its part
 help: the trait `Declares<Rule, Unchecked>` is not implemented for `Cells`
       but trait `Declares<Rule, Claimed>` is implemented for it
   --> tests/suite/ui/declaration_claimed_by_hand.rs:40:1

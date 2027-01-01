@@ -12,7 +12,6 @@ use worth_query_decl::lowering::{
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_relational::{BranchHead, ExpectedSharingToken, Sharing};
 
-use super::drivers::{ChangesDriver, LiveFoldDriver, LiveSettledDriver};
 use crate::{Error, LiveId, LiveStats, QueryPlan, TagChange};
 
 /// Internal seam implemented by `worth_query_host::QueryPage<E>`.
@@ -49,8 +48,9 @@ pub trait RuntimeSessionOps<P> {
     type ReviewedHead;
     type Disclosed<E>;
     type Pace;
-    type ChangesFrame;
-    type FoldFrame<T>;
+    type Changes;
+    type LiveFold<T>;
+    type LiveSettled<R: WorthSettledRow>;
     fn runtime_grant(&self, grant: &Grant) -> Result<(), Error>
     where
         P: WorthProgram;
@@ -85,19 +85,19 @@ pub trait RuntimeSessionOps<P> {
     fn runtime_expected_sharing(&self) -> Result<ExpectedSharingToken, Error>;
     fn runtime_has_unrestricted_read_disclosure(&self) -> Result<bool, Error>;
 
-    fn runtime_changes(&self) -> Result<ChangesDriver<Self::ChangesFrame>, Error>;
+    fn runtime_changes(&self) -> Result<Self::Changes, Error>;
 
     fn runtime_live_fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<LiveFoldDriver<Self::FoldFrame<Whole<F::Summary>>, Self::ChangesFrame>, Error>
+    ) -> Result<Self::LiveFold<Whole<F::Summary>>, Error>
     where
         P: Declares<Fold, F>;
 
     fn runtime_live_released<F: WorthFold<Audience = ReleasedFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<LiveFoldDriver<Self::FoldFrame<Option<F::Summary>>, Self::ChangesFrame>, Error>
+    ) -> Result<Self::LiveFold<Option<F::Summary>>, Error>
     where
         P: Declares<Fold, F>;
 
@@ -105,7 +105,7 @@ pub trait RuntimeSessionOps<P> {
         &self,
         probe: RawIndexProbe,
         pace: Self::Pace,
-    ) -> Result<LiveSettledDriver<I::On, Self::Disclosed<I::On>, Self::ChangesFrame>, Error>
+    ) -> Result<Self::LiveSettled<I::On>, Error>
     where
         P: Declares<Index, I>;
 
@@ -153,9 +153,6 @@ pub trait RuntimeBranchesOps<P> {
     where
         P: WorthProgram;
     fn runtime_resume_merge_review(&self, source: BranchId) -> Result<Option<Self::Review>, Error>
-    where
-        P: WorthProgram;
-    fn runtime_discard_merge_review(&self, source: BranchId) -> Result<(), Error>
     where
         P: WorthProgram;
     fn runtime_readiness_for(

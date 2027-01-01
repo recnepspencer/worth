@@ -36,11 +36,12 @@ impl<'a> ActionRun<'a> {
         (decl, subject, intent): (ActionDecl, EntityId, IntentDigest),
         proof: Option<&'a FreshAuthProof>,
         approved: Option<&'a worth_home::ApprovalProposal>,
-        mode: Repeat,
+        keyed: Option<Repeat>,
     ) -> Result<Self, Error> {
         core.require_open()?;
         if let Some(rule) = decl.approval_rule()
             && approved.is_none()
+            && keyed.is_none()
         {
             return Err(worth_authz::Error::QuorumUnmet {
                 branch,
@@ -64,14 +65,6 @@ impl<'a> ActionRun<'a> {
             proof,
             admission: None,
             view: None,
-        };
-        let keyed = match mode {
-            Repeat::Fresh => None,
-            Repeat::Keyed {
-                key,
-                request,
-                intent,
-            } => Some((key, request, intent)),
         };
         if keyed.is_none()
             && decl.required_ability().is_none()
@@ -113,7 +106,7 @@ impl<'a> ActionRun<'a> {
                         core.release_after(ReleaseFence::Views(&[&view]), None, || {
                             let answered = match keyed {
                                 None => false,
-                                Some((key, request, _)) => core.rel.answered_action(
+                                Some(Repeat { key, request, .. }) => core.rel.answered_action(
                                     branch,
                                     actor,
                                     key.raw(),
@@ -126,7 +119,7 @@ impl<'a> ActionRun<'a> {
                         })?;
                     }
                     return Err(worth_query_runtime::error_from_inner(
-                        worth_query_runtime::ErrorInner::StepUpRequired(subject),
+                        worth_query_runtime::ErrorInner::StepUpRequired(subject, Some(intent)),
                     ));
                 }
                 admission
@@ -134,7 +127,7 @@ impl<'a> ActionRun<'a> {
         };
         // Compare only admitted evidence. A declined step-up has already
         // taken the normal challenge path, before any keyed lookup.
-        let commit = keyed.map_or(*intent.as_bytes(), |(_, _, commitment)| commitment);
+        let commit = keyed.map_or(*intent.as_bytes(), |retry| retry.intent);
         let authenticated = admission.and(proof).map(|p| *p.intent().as_bytes());
         if !worth_query_runtime::plan_agrees(
             *intent.as_bytes(),
@@ -142,7 +135,10 @@ impl<'a> ActionRun<'a> {
             approved.map(|proposal| *proposal.intent().as_bytes()),
             commit,
         ) {
-            return Err(worth_relational::Error::StalePlan.into());
+            return Err(worth_relational::Error::StalePlan(
+                worth_relational::StalePlanReason::EvidenceChanged,
+            )
+            .into());
         }
         Ok(Self {
             view: Some(view),
@@ -215,6 +211,14 @@ impl<'a> ActionRun<'a> {
     }
     /// Seal approvals against the committed subject before any caller writes.
     pub(super) fn seal(&self, core: &Arc<Core>, tx: &mut Tx, view: &ReadView) -> Result<(), Error> {
+        // A receipt-only plan never authorizes a new attempt, even if the
+        // key retired or a transport changed its context since the probe.
+        if self.decl.approval_rule().is_some() && self.approved.is_none() {
+            return Err(worth_relational::Error::StalePlan(
+                worth_relational::StalePlanReason::EvidenceChanged,
+            )
+            .into());
+        }
         if let Some(proposal) = self.approved {
             let refreshed;
             let proposal = if let Some(case) = core.rel.reviewed_case(proposal)? {
@@ -233,7 +237,10 @@ impl<'a> ActionRun<'a> {
                         worth_relational::Error::Authz(worth_authz::Error::FreshAuthRefused { .. })
                     ) {
                         worth_query_runtime::error_from_inner(
-                            worth_query_runtime::ErrorInner::StepUpRequired(self.subject),
+                            worth_query_runtime::ErrorInner::StepUpRequired(
+                                self.subject,
+                                self.admission.map(|(_, intent)| intent),
+                            ),
                         )
                     } else {
                         e.into()
@@ -264,7 +271,10 @@ impl<'a> ActionRun<'a> {
             Err(worth_relational::Error::Authz(worth_authz::Error::FreshAuthRefused {
                 ..
             })) => Err(worth_query_runtime::error_from_inner(
-                worth_query_runtime::ErrorInner::StepUpRequired(self.subject),
+                worth_query_runtime::ErrorInner::StepUpRequired(
+                    self.subject,
+                    self.admission.map(|(_, intent)| intent),
+                ),
             )),
             Err(other) => Err(other.into()),
         }

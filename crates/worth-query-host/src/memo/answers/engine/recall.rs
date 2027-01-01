@@ -201,19 +201,32 @@ impl<'a> Engine<'a> {
         let request = &frame.request;
         let owed = self.persists() && !request.slot.backed(self.pinned, &cached)?;
         if cached.asks() && (!current || owed) {
-            // The last it asked is needed last.
-            let given = cached.reads.reads().iter().rev().filter_map(|read| {
-                let RecordedRead::Asked {
-                    recipe, question, ..
-                } = read
-                else {
-                    return None;
-                };
-                Some(self.disclosure.key(recipe.question_key(question)))
+            // Only the branch graph certifies untouched child edges. A save
+            // needs every backing row. Rebuild a nonempty inherited disclosure
+            // from its children so replaced obligations are retired exactly.
+            let inherited = cached.direct.as_ref().is_some_and(|direct| {
+                direct.witnesses != *cached.witnesses
+                    || direct.deadlines != *cached.deadline_sources
             });
-            let mut memo = self.memo().lock().map_err(Error::from)?;
-            memo.hold_on(given, self.disclosure.commit())?;
-            drop(memo);
+            let selection = if owed || inherited {
+                ReadsToCompare::All
+            } else {
+                selection
+            };
+            if matches!(selection, ReadsToCompare::All) {
+                // The last it asked is needed last.
+                let given = cached.reads.reads().iter().rev().filter_map(|read| {
+                    let RecordedRead::Asked {
+                        recipe, question, ..
+                    } = read
+                    else {
+                        return None;
+                    };
+                    Some(self.disclosure.key(recipe.question_key(question)))
+                });
+                let mut memo = self.memo().lock().map_err(Error::from)?;
+                memo.hold_on(given, self.disclosure.commit())?;
+            }
             let mut check = Verify::new(cached, from, selection, stored);
             check.may_adopt = resident || stored.is_some();
             return Ok(Begun::Check(check));

@@ -88,7 +88,10 @@ impl SessionCore {
             && standing.branch() != expected
         {
             return Err(worth_query_runtime::error_from_inner(
-                worth_query_runtime::ErrorInner::HeadMoved { branch: expected },
+                worth_query_runtime::ErrorInner::HeadMoved {
+                    branch: expected,
+                    heads: None,
+                },
             ));
         }
         if standing.branch() == branch {

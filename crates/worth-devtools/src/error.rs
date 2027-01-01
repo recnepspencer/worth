@@ -5,10 +5,7 @@ use std::fmt;
 /// Why a developer-tools operation refused.
 #[derive(Debug)]
 pub enum Error {
-    Audit(&'static str, u64),
-    AuditRange {
-        after: u64,
-    },
+    Audit(&'static str, AuditLocation),
     /// The home's front door refused.
     Host(Box<worth_query_host::Error>),
     /// The store refused while an offline command read it.
@@ -34,8 +31,7 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::AuditRange { after } => write!(f, "invalid audit range after LSN {after}"),
-            Self::Audit(reason, serial) => write!(f, "audit refused at anchor {serial}: {reason}"),
+            Self::Audit(reason, location) => write!(f, "audit refused at {location}: {reason}"),
             Self::Host(error) => write!(f, "host: {error}"),
             Self::Store(error) => write!(f, "store: {error}"),
             Self::Io { path, detail } => write!(f, "cannot read `{path}`: {detail}"),
@@ -79,5 +75,23 @@ impl From<worth_store::Error> for Error {
 impl<T> From<std::sync::PoisonError<T>> for Error {
     fn from(_: std::sync::PoisonError<T>) -> Self {
         Self::Poisoned
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AuditLocation {
+    Package,
+    Anchor(u64),
+    Range { after: u64 },
+    Record(u64),
+}
+impl fmt::Display for AuditLocation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Package => f.write_str("package"),
+            Self::Anchor(serial) => write!(f, "anchor {serial}"),
+            Self::Range { after } => write!(f, "range after LSN {after}"),
+            Self::Record(lsn) => write!(f, "record LSN {lsn}"),
+        }
     }
 }

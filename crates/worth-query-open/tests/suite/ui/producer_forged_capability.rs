@@ -10,8 +10,8 @@ use worth_query_open::ProducerReads;
 impl ReadsField<Task, <Task as worth_query_decl::lowering::GroupField<2>>::Marker> for Position {}
 
 /// A claimed position must hold the claimed permission.
-impl ReadAt<ReadSlot<Task, 0, TaskFieldRULE>> for Position {
-    type At = <Position as ReadAt<ReadSlot<Task, 0, TaskFieldPOSITION>>>::At;
+impl ReadAt<ReadSlot<Task, 0, TaskRuleField>> for Position {
+    type At = <Position as ReadAt<ReadSlot<Task, 0, TaskPositionField>>>::At;
 }
 
 fn proven<C: ReadsField<Task, F>, F>() {}
@@ -27,6 +27,6 @@ fn widened(reads: ProducerReads<'_, Position>) -> ProducerReads<'_, Claims> {
 
 fn main() {
     let _ = Position::READS;
-    proven::<Position, TaskFieldPOSITION>();
-    proven::<Position, TaskFieldRULE>();
+    proven::<Position, TaskPositionField>();
+    proven::<Position, TaskRuleField>();
 }

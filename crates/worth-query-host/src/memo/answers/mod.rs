@@ -26,9 +26,10 @@ mod names;
 mod native;
 mod neighbors;
 pub use native::{
-    Answer, ChildrenOf, CursorAt, CursorEntity, Disclose, Explained, OrderedChildren, Read,
-    ReadRefusal, ReadStop,
+    Answer, CacheDisposition, ChildrenOf, CursorAt, CursorEntity, Disclose, Explained,
+    OrderedChildren, Read, ReadRefusal, ReadStop,
 };
+pub use neighbors::NeighborIds;
 mod persisted;
 pub(crate) use persisted::capture_gesture;
 pub(crate) use persisted::MemoWriter;

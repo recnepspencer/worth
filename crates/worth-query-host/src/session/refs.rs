@@ -174,12 +174,10 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
         work: &Work,
     ) -> Result<(CommitId, CommitId), Error> {
         let heads = self.check_binding(state)?;
-        self.refs.check_review(
-            state.binding.proposal.inner(),
-            &self.door.intent,
-            heads,
-            work,
-        )?;
+        // Validate the transaction that issued the review. The original home
+        // may have closed. evaluate seals the choices on this open home.
+        self.refs
+            .check_review(state.binding.origin.inner(), &self.door.intent, heads, work)?;
         Ok(heads)
     }
 
@@ -258,7 +256,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
             super::merges::Plan {
                 resolutions: state.choices.clone(),
                 reviewed_heads: Some(state.heads()?),
-                expected: Some(state.digest()),
+                expected: Some(state.proposal()?.digest()),
                 approval,
             },
         )

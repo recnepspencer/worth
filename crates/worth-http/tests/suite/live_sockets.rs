@@ -250,7 +250,7 @@ fn a_visible_move_preserves_the_socket_order_through_the_next_patch() -> Test {
         event_page.apply(event(&turn(&mut r, events, &[])?)?)?;
         let (now, _) = fresh(&mut r)?;
         assert_eq!(column(&now.rows, "copies")?.last(), Some(&json!(count)));
-        assert_eq!(binary_page.rows, now.rows);
+        assert_eq!(binary_page, now);
         assert_eq!(binary_page, event_page);
     }
     Ok(())

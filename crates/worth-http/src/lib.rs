@@ -64,18 +64,20 @@ pub use caller::{AuthenticatedCaller, CredentialStanding};
 #[cfg(feature = "http")]
 pub use client::{ClientBundle, ClientContract, ClientTarget, SyncReport};
 #[cfg(feature = "http")]
-pub use codec::{OutputField, QueryParams, WireOutput};
-pub use error::Error;
+#[doc(hidden)]
+pub use codec::OutputJson;
+pub use codec::{serialize_output, OutputField, QueryParams, WireOutput};
 /// Contract planning uses the same error enum as the HTTP mount it describes.
 #[cfg(feature = "http")]
 pub use error::Error as ClientContractError;
+pub use error::{Error, InputReason};
 pub use flight::{SingleFlight, Unserved};
 #[cfg(feature = "http")]
 pub use framing::{append_query_param, matches_media_type};
 #[cfg(feature = "http")]
 pub use reactor::Reactor;
 #[cfg(feature = "http")]
-pub use router::{table::path_parameter_eq, ActionRoute, BlobTarget, WorthHttpRouter};
+pub use router::{table::path_parameter_eq, ActionRoute, BlobTarget, ReadRoute, WorthHttpRouter};
 #[cfg(feature = "http")]
 pub use server::WorthHttpServer;
 pub use slab_reactor::{ConnectionId, Progress, RecordStats, SlabReactor};

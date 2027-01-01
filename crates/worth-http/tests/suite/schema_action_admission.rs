@@ -238,6 +238,19 @@ fn schema_driven_action_decodes_fields_rejects_unknown_keys_and_hides_twin_world
         "{}",
         String::from_utf8_lossy(&bad_reply)
     );
+    let malformed = valid_body.replace("\"revision\":7", "\"revision\":\"private-value\"");
+    let conn = reactor_with.connect(None)?;
+    let reply = step_notes(
+        &mut reactor_with,
+        conn,
+        &request("POST", "/notes/update", "", &malformed),
+    )?;
+    let problem = String::from_utf8(reply)?;
+    assert!(problem.starts_with("HTTP/1.1 400 "), "{problem}");
+    assert!(problem.contains("schema_http.update_note"));
+    assert!(problem.contains("\"field\":\"revision\""));
+    assert!(problem.contains("unsigned 32-bit integer"));
+    assert!(!problem.contains("private-value"));
     let after = home_with
         .session(
             home_with

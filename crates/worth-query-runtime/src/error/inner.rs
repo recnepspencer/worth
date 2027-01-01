@@ -30,10 +30,7 @@ pub enum ErrorInner {
     Authz(Box<worth_authz::Error>),
     Exec(worth_exec::Error),
     DemandStopped(worth_exec::ExecutionStop),
-    DerivedWrite {
-        row: &'static str,
-        field: &'static str,
-    },
+    Write(super::WriteViolation),
     Unsupported {
         item: &'static str,
         why: &'static str,
@@ -50,6 +47,7 @@ pub enum ErrorInner {
     UnresolvedConflicts(Vec<String>),
     HeadMoved {
         branch: BranchId,
+        heads: Option<Box<(worth_relational::BranchHead, worth_relational::BranchHead)>>,
     },
     AccessDenied {
         record: &'static str,
@@ -61,13 +59,14 @@ pub enum ErrorInner {
         attempts: u8,
     },
     ReleaseUnavailable,
+    Indeterminate,
     IdempotencyConflict,
     InFlight,
     UnknownBookmark,
     BranchName {
         exists: bool,
     },
-    StepUpRequired(EntityId),
+    StepUpRequired(EntityId, Option<worth_authz::IntentDigest>),
     Withheld {
         field: &'static str,
     },
@@ -81,10 +80,6 @@ pub enum ErrorInner {
     BatchItem {
         index: usize,
         source: Error,
-    },
-    UndeclaredWrite {
-        action: &'static str,
-        wrote: &'static str,
     },
     SnapshotStale {
         commit: CommitId,
@@ -104,6 +99,7 @@ pub enum ErrorInner {
     CyclicProducerDependency,
     QuestionTooLarge,
     RecipeBinding {
+        reason: super::RecipeBinding,
         recipe: &'static str,
     },
     QuestionDeclined {

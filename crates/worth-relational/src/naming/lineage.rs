@@ -108,10 +108,10 @@ impl<T> EntityLineage<T> {
     }
 }
 
-impl EntityLineage<worth_id::EntityId> {
+impl<T> EntityLineage<T> {
     pub(crate) fn visible<S: super::LineageSource>(
         source: &mut S,
-        entity: worth_id::EntityId,
+        entity: T,
         name: EntityName,
     ) -> Result<Option<Self>, S::Fault> {
         use super::OfEntity;

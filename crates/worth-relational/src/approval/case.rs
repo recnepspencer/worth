@@ -13,6 +13,7 @@ type Digest = [u8; 32];
 #[derive(Clone)]
 pub struct CaseReview {
     input: Vec<Option<Value>>,
+    output: Vec<Option<Value>>,
     action: ActionPlan,
     digest: Digest,
     fields: Vec<Digest>,
@@ -31,6 +32,9 @@ impl std::fmt::Debug for CaseReview {
 }
 
 impl CaseReview {
+    pub fn output(&self) -> &[Option<Value>] {
+        &self.output
+    }
     pub fn input(&self) -> &[Option<Value>] {
         &self.input
     }
@@ -59,12 +63,22 @@ impl CaseReview {
         actor: Audience,
         policy: &worth_authz::RebacPolicy,
     ) -> Result<(), Error> {
-        if !same_principal(actor.principal(), self.principal)
-            || root.reference(actor.branch())?.token(root.home) != self.head
-            || crate::posture_of(root, policy, actor, root.head(actor.branch())?.as_ref())?
-                != self.posture
+        if !same_principal(actor.principal(), self.principal) {
+            return Err(Error::StalePlan(crate::StalePlanReason::EvidenceChanged));
+        }
+        if actor.branch() != self.head.branch() {
+            return Err(Error::StalePlan(crate::StalePlanReason::WrongBranch));
+        }
+        if root.reference(actor.branch())?.token(root.home) != self.head {
+            return Err(Error::StalePlan(crate::StalePlanReason::HeadMoved));
+        }
+        if self.deadline.is_some_and(|end| actor.at() >= end) {
+            return Err(Error::StalePlan(crate::StalePlanReason::Expired));
+        }
+        if crate::posture_of(root, policy, actor, root.head(actor.branch())?.as_ref())?
+            != self.posture
         {
-            return Err(Error::StalePlan);
+            return Err(Error::StalePlan(crate::StalePlanReason::EvidenceChanged));
         }
         Ok(())
     }
@@ -77,7 +91,7 @@ impl CaseReview {
         let actor = tx.audience()?;
         self.check(&tx.base, actor, tx.schema.policy())?;
         if proof.is_some_and(|p| !same_principal(actor.principal(), p.principal())) {
-            return Err(Error::StalePlan);
+            return Err(Error::StalePlan(crate::StalePlanReason::EvidenceChanged));
         }
         tx.retain_boundary(self.deadline);
         Ok(())
@@ -91,8 +105,8 @@ impl CaseReview {
         expected: Digest,
     ) -> Result<(), Error> {
         self.check(root, actor, schema.policy())?;
-        if self.digest != expected || self.deadline.is_some_and(|end| actor.at() >= end) {
-            return Err(Error::StalePlan);
+        if self.digest != expected {
+            return Err(Error::StalePlan(crate::StalePlanReason::EvidenceChanged));
         }
         Ok(())
     }
@@ -116,7 +130,9 @@ impl CaseReview {
 
     fn step(&self, equal: bool, keyed_answered: bool) -> Result<bool, Error> {
         match kernel::case_step(equal, self.action.requires_fresh_auth(), keyed_answered) {
-            kernel::CaseStep::Stale => Err(Error::StalePlan),
+            kernel::CaseStep::Stale => {
+                Err(Error::StalePlan(crate::StalePlanReason::EvidenceChanged))
+            }
             kernel::CaseStep::StepUpRequired => Ok(true),
             kernel::CaseStep::Proceed => Ok(false),
         }
@@ -208,7 +224,7 @@ impl ReadView {
         &self,
         action: ActionPlan,
         input: &[Option<Value>],
-        producer: (&'static str, u16),
+        producer: (&'static str, u16, &[crate::RecordedRead]),
         output: (Vec<Option<Value>>, Vec<Option<&'static str>>),
         references: (Vec<Digest>, Vec<StandingVerdict>, Option<Timestamp>),
     ) -> Result<CaseReview, Error> {
@@ -217,7 +233,16 @@ impl ReadView {
         let (values, names) = output;
         let (ids, answers, deadline) = references;
         if names.len() != values.len() || answers.len() != ids.len() {
-            return Err(Error::StalePlan);
+            return Err(Error::StalePlan(crate::StalePlanReason::EvidenceChanged));
+        }
+        let deadline = self.valid_until()?.into_iter().chain(deadline).min();
+        // Commit to the disclosed route, including the answers received by
+        // nested questions. A change elsewhere on the branch is immaterial.
+        let mut evidence = worth_id::Derivation::new(Domain::ActionPlan).framed(b"review-evidence");
+        for read in producer.2 {
+            let mut fields = Vec::new();
+            read.encode(&mut fields)?;
+            evidence = evidence.framed(encode_column(&fields)?.as_bytes());
         }
         let producer = derive(
             Domain::ActionPlan,
@@ -225,6 +250,9 @@ impl ReadView {
         );
         let encoded = encode_column(&values)?;
         let mut output = worth_id::Derivation::new(Domain::ActionPlan).framed(encoded.as_bytes());
+        output = output
+            .fixed(&evidence.finish())
+            .framed(encode_column(&deadline)?.as_bytes());
         for id in ids {
             output = output.fixed(&id);
         }
@@ -251,6 +279,7 @@ impl ReadView {
         }
         Ok(CaseReview {
             input: input.to_vec(),
+            output: values,
             action,
             digest: ActionPlan::reviewed_digest(action.input, plan.finish()),
             fields,
@@ -258,7 +287,7 @@ impl ReadView {
             head,
             posture: self.posture()?,
             principal: self.audience.principal(),
-            deadline: self.next_deadline()?.into_iter().chain(deadline).min(),
+            deadline,
             answers,
         })
     }

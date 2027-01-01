@@ -6,12 +6,12 @@ use std::{
     path::Path,
     process::{ChildStderr, ChildStdin, Command, Stdio},
 };
-use worth_query_decl::{Ability, EntityRef, InlineBytes};
+use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::KeyProvider;
 use worth_query_host::{GrantTarget, MAIN};
 use worth_query_open::DirectoryMode;
 use worth_query_open::{LocalKmsProvider, ManualClock};
-use worth_query_ops::{encode_column, OpsSessionExt};
+use worth_query_ops::OpsSessionExt;
 
 pub(super) fn changes(w: &World) -> Test {
     w.home.govern(|tx| {
@@ -44,7 +44,7 @@ pub(super) fn changes(w: &World) -> Test {
     )?;
     session.act(AttachDocument {
         attachment,
-        staged_bytes: InlineBytes::new(encode_column(&ticket)?.into_vec())?,
+        staged: ticket,
     })?;
     session.batch(worth_query_host::batch![bank_program::Attachment::delete(
         attachment

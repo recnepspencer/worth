@@ -15,7 +15,7 @@ pub(super) struct InputField {
     pub(super) worth_attrs: Vec<syn::Attribute>,
 }
 
-pub(super) fn infer_draft_program(arg_ty: &Type) -> Result<Type> {
+pub(crate) fn infer_draft_program(arg_ty: &Type) -> Result<Type> {
     extract_generic_args(strip_ref(arg_ty), "Draft")
         .or_else(|| extract_generic_args(strip_ref(arg_ty), "Tx"))
         .and_then(|args| args.first().copied().cloned())
@@ -82,6 +82,9 @@ pub(crate) fn action(
     let vis = func.vis.clone();
     let mut attrs = parse_attr_args(attr, fn_ident.span())?;
     let ty_ident = struct_ident(&mut attrs, &fn_ident)?;
+    if let Some(hook) = attrs.group("webhook")? {
+        return super::webhook::emit(attrs, hook, ty_ident, func);
+    }
     let with_types: Vec<Type> = match attrs.take("with")? {
         Some(entry) => entry.types()?.to_vec(),
         None => Vec::new(),
@@ -95,11 +98,12 @@ pub(crate) fn action(
             "ephemeral actions cannot declare once_per",
         ));
     }
+    let once_per = once.is_some();
     let key = if let Some(field) = once {
         let field = field.path()?;
         quote! {
             fn once_per(&self) -> Result<Option<Vec<u8>>, ::worth_query_host::Error> {
-                Ok(Some(::worth_query_decl::CanonicalEncode::canonical_encode(&self.#field)?))
+                Ok(Some(::worth_query_decl::lowering::encode_column(&self.#field)?.into_vec()))
             }
         }
     } else {
@@ -110,7 +114,8 @@ pub(crate) fn action(
     } else {
         (quote!(InstalledAction), quote!(Made))
     };
-    let scheduled_flag = attrs.flag("schedule")?;
+    let mut schedule = attrs.group("schedule")?;
+    let scheduled_flag = schedule.is_some() || attrs.flag("schedule")?;
 
     let mut inputs_iter = func.sig.inputs.iter_mut();
     let Some(first_arg) = inputs_iter.next() else {
@@ -169,14 +174,42 @@ pub(crate) fn action(
     for arg in remaining {
         fields.push(extract_input_field(arg)?);
     }
-    if (scheduled_flag || takes_occurrence) && !fields.is_empty() {
-        return Err(Error::new(
-            fn_ident.span(),
-            "a scheduled action takes no input fields (only `Draft`, optional `with` resources, and optional `&Occurrence`)",
-        ));
+    let mut defaults = TokenStream::new();
+    if scheduled_flag || takes_occurrence {
+        for field in &fields {
+            let name = &field.ident;
+            let Some(value) = schedule
+                .as_mut()
+                .map(|s| s.take(&name.to_string()))
+                .transpose()?
+                .flatten()
+            else {
+                return Err(Error::new(
+                    name.span(),
+                    format!("provide a scheduled value for `{name}` with `schedule({name} = ...)`"),
+                ));
+            };
+            let expr = value.expr()?;
+            defaults.extend(quote!(#name:#expr,));
+        }
+        if let Some(args) = schedule {
+            args.finish("the scheduled action's input fields")?;
+        }
     }
 
     let (ok_ty, err_ty) = if let syn::ReturnType::Type(_, ty) = &func.sig.output
+        && let Type::Path(path) = ty.as_ref()
+        && path
+            .path
+            .segments
+            .last()
+            .is_some_and(|s| s.ident == "Done" && s.arguments.is_empty())
+    {
+        (
+            syn::parse_quote!(()),
+            syn::parse_quote!(::worth_query_host::Error),
+        )
+    } else if let syn::ReturnType::Type(_, ty) = &func.sig.output
         && let Some(args) = extract_generic_args(ty, "Done")
         && let [ok] = args.as_slice()
     {
@@ -199,7 +232,7 @@ pub(crate) fn action(
             #(#field_defs,)*
         }
     };
-    let decl_impls = crate::action::derive_with_binding(synthetic, false)?;
+    let decl_impls = crate::action::derive_action(synthetic, TokenStream::new(), once_per)?;
 
     let res_args: Vec<TokenStream> = with_types
         .iter()
@@ -240,15 +273,17 @@ pub(crate) fn action(
     };
     let combined_where = combine_where(where_predicates, &extra_resource_bounds);
 
-    let installed_impl = if projected {
-        if scheduled_flag || takes_occurrence || generic_program {
+    let installed_impl = if takes_occurrence {
+        TokenStream::new()
+    } else if projected {
+        if generic_program {
             return Err(Error::new(
                 fn_ident.span(),
                 "a part action takes its concrete part draft",
             ));
         }
         quote! {
-            impl<P: ::worth_query_decl::lowering::Contains<#program_ty> #(+ ::worth_query_decl::lowering::HasResource<#with_types>)*> ::worth_query_host::#installed<P> for #ty_ident {
+            impl<P: ::worth_query_decl::lowering::Contains<#program_ty>> ::worth_query_host::#installed<P> for #ty_ident where #program_ty: ::worth_query_decl::lowering::ProjectResources<P> {
                 type #output=#ok_ty; #key
                 type Refusal=#err_ty;
                 fn apply(draft:&mut ::worth_query_host::Draft<'_,P,Self>,__input:Self,resources:&P::Resources)->::core::result::Result<Self::#output,Self::Refusal>{
@@ -257,8 +292,6 @@ pub(crate) fn action(
                 }
             }
         }
-    } else if takes_occurrence {
-        TokenStream::new()
     } else {
         quote! {
             impl #generics ::worth_query_host::#installed<#program_ty> for #ty_ident #combined_where {
@@ -279,20 +312,34 @@ pub(crate) fn action(
     };
 
     let scheduled_impl = if scheduled_flag || takes_occurrence {
-        let occ_call = if takes_occurrence {
-            quote!(#call_target(#draft_arg #(, #res_args)*, __occ))
+        let occurrence = takes_occurrence.then(|| quote!(, __occ));
+        let (scope, params, bounds, setup, arg) = if projected {
+            (
+                quote!(P),
+                quote!(<P: ::worth_query_decl::lowering::Contains<#program_ty>>),
+                quote!(where #program_ty: ::worth_query_decl::lowering::ProjectResources<P>),
+                quote!(let draft=__draft; let __resources= &<#program_ty as ::worth_query_decl::lowering::ProjectResources<P>>::project_resources(__resources);),
+                projected_arg,
+            )
         } else {
-            quote!(#call_target(#draft_arg #(, #res_args)*))
+            (
+                quote!(#program_ty),
+                quote!(#generics),
+                combined_where,
+                TokenStream::new(),
+                draft_arg,
+            )
         };
         quote! {
-            impl #generics ::worth_query_host::ScheduledAction<#program_ty> for #ty_ident #combined_where {
+            impl #params ::worth_query_host::ScheduledAction<#scope> for #ty_ident #bounds {
                 fn apply_scheduled(
-                    __draft: &mut ::worth_query_host::Draft<'_, #program_ty, Self>,
+                    __draft: &mut ::worth_query_host::Draft<'_, #scope, Self>,
                     __occ: &::worth_query_host::Occurrence,
-                    __resources: &<#program_ty as ::worth_query_decl::lowering::ProgramScope>::Resources,
+                    __resources: &<#scope as ::worth_query_decl::lowering::ProgramScope>::Resources,
                 ) -> ::core::result::Result<(), ::worth_query_host::Error> {
-                    let _ = (__occ, __resources);
-                    let _ = #occ_call?;
+                    #setup
+                    let __input=Self{#defaults};
+                    let _ = #call_target(#arg #(, #res_args)* #occurrence #(, #field_args)*)?;
                     ::core::result::Result::Ok(())
                 }
             }

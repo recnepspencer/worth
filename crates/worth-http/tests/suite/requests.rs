@@ -375,3 +375,24 @@ fn a_window_validator_survives_hidden_writes_but_cannot_cross_audiences_or_windo
     );
     Ok(())
 }
+
+fn lost_deposit(headers: &str) -> Test {
+    let (media, arm) = super::wal_reply::on(&worth_store::RamDisk::new());
+    let w = world_on(media, HttpLimits::default(), Pace::immediate(), || {})?;
+    let mut r = w.server.reactor()?;
+    let id = r.connect(None)?;
+    arm(1);
+    super::wal_reply::check(&step(
+        &mut r,
+        id,
+        &request("POST", "/deposit", headers, r#"{"amount":4}"#),
+    )?)
+}
+#[test]
+fn fresh_deposit_losing_wal_reply_is_indeterminate() -> Test {
+    lost_deposit("")
+}
+#[test]
+fn keyed_deposit_losing_wal_reply_is_indeterminate() -> Test {
+    lost_deposit("Idempotency-Key: lost\r\n")
+}

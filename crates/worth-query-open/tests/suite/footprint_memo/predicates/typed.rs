@@ -1,6 +1,6 @@
 use super::shop::Appraising;
 use super::*;
-use worth_query_decl::Answer::{Answered, Declined};
+use worth_query_decl::Reply::{Answered, Declined};
 
 const DOWN: TurnedDown = TurnedDown::Because { code: 1 };
 

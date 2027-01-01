@@ -5,7 +5,6 @@ use super::super::fixture::grant;
 use super::*;
 use worth_query_host::{ConflictReview, Home};
 use worth_query_ops::OpsReadExt;
-use worth_query_ops::OpsSessionExt;
 use worth_store::{FaultEffect, FaultPlan, FsMedia, Media, MediaOp};
 
 fn stage(s: &Session<Cad>, selected: CommitId, row: EntityRef<Part>) -> ConflictReview<Cad> {
@@ -60,7 +59,7 @@ fn run(open: impl Fn() -> Home<Cad>) {
                 "seed 909 {prefix:?}"
             );
             assert_eq!(
-                other.commit_log(None, 1).unwrap().records()[0].commit(),
+                other.history().commit_log(None, 1).unwrap().records()[0].commit(),
                 current,
                 "seed 909 {prefix:?}"
             );
@@ -142,7 +141,7 @@ fn run(open: impl Fn() -> Home<Cad>) {
     let cold = home.session(who).unwrap();
     let pin = cold.pin().unwrap();
     let p = pin.view(row).unwrap();
-    let meta = cold.commit_info(current).unwrap().unwrap();
+    let meta = cold.history().commit_info(current).unwrap().unwrap();
     assert_eq!(
         (pin.commit(), p.x, p.y),
         (current, expected.0, expected.1),
@@ -215,10 +214,7 @@ fn torn_frame_and_lost_reply_recover_only_matching_prefixes() {
         );
         let error = shown.commit(None, None).unwrap_err();
         if landed {
-            assert!(
-                matches!(&error, __e if __e.code() == "REL_OUTCOME_UNKNOWN"),
-                "{error:?}"
-            );
+            assert!(error.is_indeterminate(), "{error:?}");
         }
         drop((s, home));
         let home = open_on(RamMedia::new(&disk), config());
@@ -227,7 +223,7 @@ fn torn_frame_and_lost_reply_recover_only_matching_prefixes() {
         let p = pin.view(row).unwrap();
         assert_eq!((p.x, p.y), (if landed { 2 } else { 4 }, 9));
         if landed {
-            let record = cold.commit_info(pin.commit()).unwrap().unwrap();
+            let record = cold.history().commit_info(pin.commit()).unwrap().unwrap();
             assert_eq!(record.parents(), [current]);
             assert_eq!(record.replayed_from(), Some(id));
             assert_eq!(record.kind(), TransactionKind::Revert);

@@ -25,7 +25,7 @@ use worth_store::{
 fn reserve(
     session: &Session<Bank>,
     owner: EntityRef<Account>,
-) -> Result<Option<EntityRef<super::super::program::Allocation>>, worth_query_host::Refused> {
+) -> Result<Option<EntityRef<super::super::program::Allocation>>, worth_query_host::Error> {
     let run = Some(IdempotencyKey::unbounded([7; 32]));
     {
         let request = Reserve {
@@ -70,7 +70,10 @@ fn writer(path: &Path, after: bool) -> ! {
     worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     armed.store(true, Ordering::SeqCst);
     let lost = reserve(&teller, owner);
-    assert_eq!(lost.unwrap_err().code(), "HOST_RELEASE_UNAVAILABLE");
+    let lost = lost.unwrap_err();
+    assert!(lost.is_indeterminate() && lost.is_fatal());
+    assert!(!lost.is_retryable());
+    assert_eq!(lost.external_refusal().1, None);
     assert!(after && !armed.load(Ordering::SeqCst));
     process::exit(42)
 }

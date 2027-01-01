@@ -130,13 +130,26 @@ impl Home {
                     .flatten()
             })
             .collect();
+        // A posture change rekeys the index and must precede subsequent routing.
+        let mut stable = true;
+        let mut routed = Vec::with_capacity(next.transitions.len());
+        for transition in &next.transitions {
+            let touched = Touched::of(&self.shared.schema, transition);
+            stable &= transition.change.is_none();
+            let notices = if stable {
+                self.prepare_live(transition, &touched)?
+            } else {
+                None
+            };
+            routed.push((transition, touched, notices));
+        }
         let mut live = if next.transitions.is_empty() {
             None
         } else {
             Some(self.shared.live.lock().map_err(|_| Error::Poisoned)?)
         };
         if let Some(live) = live.as_mut() {
-            for transition in &next.transitions {
+            for (transition, touched, notices) in routed {
                 // Nobody watches a branch this very delta opens.
                 let opened = transition.staged.opened();
                 let watched = |change: &PostureChange| {
@@ -149,7 +162,6 @@ impl Home {
                 // Track this publication alone. A previous interrupt may
                 // still be pending when another commit needs its own reset.
                 let mut interrupted = std::collections::BTreeMap::new();
-                let touched = Touched::of(&self.shared.schema, transition);
                 if transition.change.as_ref().is_some_and(watched) {
                     self.live_postures_moved(live, transition, &touched, &mut interrupted, wakes);
                 }
@@ -163,7 +175,7 @@ impl Home {
                         &self.shared.schema,
                         touched.rows.as_deref(),
                     );
-                self.notify_live(live, transition, &touched, &interrupted, wakes);
+                self.notify_live(live, transition, &touched, &interrupted, wakes, notices);
             }
         }
         {

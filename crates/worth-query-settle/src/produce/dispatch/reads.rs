@@ -170,6 +170,22 @@ impl<C> ProducerReads<'_, C> {
         let group = at.into_group_ref();
         self.ordinary(Op::Whole(R::NAME), None, |r| r.read_reduction::<R>(&group))
     }
+    /// Resolve exactly the followed field granted by reads(Row::FIELD).
+    pub fn followed<E, T, I>(
+        &mut self,
+        row: EntityRef<E>,
+        field: d::lowering::FieldRef<E, d::FollowRef<T>, I>,
+    ) -> Result<crate::Followed<EntityRef<T>>, ProducerStop>
+    where
+        E: d::lowering::Follows<I>,
+        T: d::lowering::EmittedEntity,
+        C: d::lowering::ReadsField<E, I>,
+    {
+        self.ordinary(Op::Field(field.id()), Some(row.id()), |r| {
+            r.followed(row, field)
+        })
+    }
+
     pub fn name_of<S: WorthNamingScheme>(
         &mut self,
         id: EntityId,

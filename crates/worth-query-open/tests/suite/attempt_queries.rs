@@ -139,10 +139,7 @@ fn an_attempt_may_not_query_a_branch_its_writer_may_not_enter() {
     let Err(kept_out) = writer.pin() else {
         panic!("a writer kept out of the branch pinned it");
     };
-    assert_eq!(
-        format!("{:?}", worth_query_host::Error::from(refused)),
-        format!("{kept_out:?}")
-    );
+    assert_eq!(format!("{:?}", refused), format!("{kept_out:?}"));
 }
 
 #[test]

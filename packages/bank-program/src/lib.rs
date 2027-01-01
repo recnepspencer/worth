@@ -31,7 +31,7 @@ pub struct Account {
     pub tax: i64,
 }
 
-#[worth_query_host::read(name = "bank.account_balance")]
+#[worth_query_host::read(program = Bank, name = "bank.account_balance")]
 pub fn account_balance(r: &Reads, account: EntityRef<Account>) -> Answer<i64> {
     r.at(account).balance()
 }
@@ -77,86 +77,6 @@ pub struct RatesHook {
     pub pause_on_call: RatesPauseGate,
 }
 
-#[worth_query_host::action(name = "bank.attach_blob", writes(Attachment::FILE))]
-pub fn attach_document(
-    d: &mut Draft<'_, Bank, AttachDocument>,
-    attachment: EntityRef<Attachment>,
-    staged_bytes: worth_query_decl::InlineBytes<64>,
-) -> Result<(), Error> {
-    let staged: StagedBlobId = worth_query_ops::decode_admitted(
-        staged_bytes.as_bytes(),
-        worth_query_ops::DecodeBudget::STORED,
-    )
-    .map_err(|_| Error::unsupported("staged", "invalid staged blob id"))?;
-    d.attach_blob(attachment, Attachment::FILE, staged)
-}
-
-#[worth_query_host::action(name = "bank.schedule_rates", writes(Account))]
-pub fn schedule_rates(
-    d: &mut Draft<'_, Bank, ScheduleRates>,
-    name: BoundedString<64>,
-    at_tick: Option<u64>,
-    interval_micros: Option<u64>,
-    catch_up_all: bool,
-) -> Result<(), Error> {
-    let missed = if catch_up_all {
-        MissedTicks::CatchUpAll
-    } else {
-        MissedTicks::CollapseToOne
-    };
-    let temporal = match (at_tick, interval_micros) {
-        (_, Some(us)) => Temporal::Interval {
-            period: TickSpan::from_whole_micros(std::time::Duration::from_micros(us))
-                .unwrap_or(TickSpan::ONE),
-            missed,
-        },
-        (Some(t), None) => Temporal::AtOrAfter(Tick::new(t)),
-        (None, None) => Temporal::AtOrAfter(Tick::ZERO),
-    };
-    d.schedule::<RunRates>(name.as_str().as_bytes(), temporal)?;
-    Ok(())
-}
-
-#[worth_query_host::action(
-    name = "bank.run_rates",
-    writes(Account),
-    schedule,
-    with = RatesHook
-)]
-pub fn run_rates(d: &mut Draft<'_, Bank, RunRates>, hook: &RatesHook) -> Result<(), Error> {
-    let call = hook.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    if let Ok(guard) = hook.notify.lock()
-        && let Some(tx) = guard.as_ref()
-        && tx.send(()).is_err()
-    {}
-    if let Ok(mut guard) = hook.pause_on_call.lock()
-        && guard.as_ref().is_some_and(|(at, ..)| *at == call)
-        && let Some((_, row, ready, wait)) = guard.take()
-    {
-        let _snapshot = d.read_field(row, Account::BALANCE)?;
-        ready.send(()).map_err(|_| Error::live_closed())?;
-        wait.recv_timeout(std::time::Duration::from_secs(5))
-            .map_err(|_| Error::live_closed())?;
-        return Ok(());
-    }
-    if hook.fail.load(std::sync::atomic::Ordering::SeqCst)
-        || hook
-            .fail_on_call
-            .lock()
-            .ok()
-            .and_then(|g| *g)
-            .is_some_and(|at| at == call)
-    {
-        return Err(Error::undeclared("test handler"));
-    }
-    let target = hook.target.lock().ok().and_then(|g| *g);
-    if let Some((account, delta)) = target {
-        let current = d.read_field(account, Account::BALANCE)?.unwrap_or(0);
-        d.set(account, Account::BALANCE, current + delta)?;
-    }
-    Ok(())
-}
-
 #[worth_query_decl::listing(name="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
 pub struct Board;
 
@@ -178,23 +98,6 @@ pub struct AlertTwo {
     pub sequence: u64,
 }
 
-#[worth_query_host::action(name = "bank.notify", subject = account, writes(Account), effect = external)]
-pub fn notify(
-    d: &mut Draft<'_, Bank, Notify>,
-    account: EntityRef<Account>,
-    alert_one: Option<u64>,
-    alert_two: Option<u64>,
-) -> Result<(), Error> {
-    let _ = account;
-    if let Some(sequence) = alert_one {
-        d.send(&AlertOne { sequence })?;
-    }
-    if let Some(sequence) = alert_two {
-        d.send(&AlertTwo { sequence })?;
-    }
-    Ok(())
-}
-
 #[derive(WorthEntity)]
 #[worth(name = "bank.statement")]
 pub struct Statement {
@@ -204,29 +107,12 @@ pub struct Statement {
 #[worth_query_decl::listing(name="bank.statements",from=Statement,public,limit=2)]
 pub struct Statements;
 
-#[worth_query_host::action(name = "bank.print", writes(Statement))]
-pub fn print(
-    d: &mut Draft<'_, Bank, Print>,
-    replace: Option<EntityRef<Statement>>,
-    detail: Label<16384>,
-) -> Result<EntityRef<Statement>, Error> {
-    if let Some(prev) = replace {
-        d.delete(prev)?;
-    }
-    d.insert(Statement { detail })
-}
-
 /// A safe deposit box: its combination is sealed, and revealed only to a
 /// caller who proves a fresh authentication.
 #[derive(WorthEntity)]
 #[worth(name = "bank.safe")]
 pub struct Safe {
     pub combination: Option<SecretField<BoundedString<64>>>,
-}
-
-#[worth_query_host::action(name = "bank.seal", writes(Safe))]
-pub fn seal(d: &mut Draft<'_, Bank, Seal>) -> Result<EntityRef<Safe>, Error> {
-    d.insert(Safe { combination: None })
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, worth_query_decl::WorthAbilities)]
@@ -238,12 +124,121 @@ pub enum Operations {
 #[worth_query_decl::part(
     entities(Customer, Account, Statement, Attachment, Safe),
     relations(BackedBy),
-    actions(AttachDocument, ScheduleRates, RunRates, Notify, Print, Seal),
     effects(AlertOne, AlertTwo),
+    questions(AccountBalance),
     queries(Board, Minimum, Statements),
     abilities(Operations)
 )]
-impl Banking {}
+impl Banking {
+    #[worth_query_host::action(name = "bank.attach_blob", writes(Attachment::FILE))]
+    pub fn attach_document(
+        d: &mut Draft<'_, Bank, AttachDocument>,
+        attachment: EntityRef<Attachment>,
+        staged: StagedBlobId,
+    ) -> Result<(), Error> {
+        d.attach_blob(attachment, Attachment::FILE, staged)
+    }
+
+    #[worth_query_host::action(name = "bank.schedule_rates", writes(Account))]
+    pub fn schedule_rates(
+        d: &mut Draft<'_, Bank, ScheduleRates>,
+        name: BoundedString<64>,
+        at_tick: Option<u64>,
+        interval_micros: Option<u64>,
+        catch_up_all: bool,
+    ) -> Result<(), Error> {
+        let missed = if catch_up_all {
+            MissedTicks::CatchUpAll
+        } else {
+            MissedTicks::CollapseToOne
+        };
+        let temporal = match (at_tick, interval_micros) {
+            (_, Some(us)) => Temporal::Interval {
+                period: TickSpan::from_whole_micros(std::time::Duration::from_micros(us))
+                    .unwrap_or(TickSpan::ONE),
+                missed,
+            },
+            (Some(t), None) => Temporal::AtOrAfter(Tick::new(t)),
+            (None, None) => Temporal::AtOrAfter(Tick::ZERO),
+        };
+        d.schedule::<RunRates>(name.as_str().as_bytes(), temporal)?;
+        Ok(())
+    }
+
+    #[worth_query_host::action(
+    name = "bank.run_rates",
+    writes(Account),
+    schedule,
+    with = RatesHook
+)]
+    pub fn run_rates(d: &mut Draft<'_, Banking, RunRates>, hook: &RatesHook) -> Result<(), Error> {
+        let call = hook.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if let Ok(guard) = hook.notify.lock()
+            && let Some(tx) = guard.as_ref()
+            && tx.send(()).is_err()
+        {}
+        if let Ok(mut guard) = hook.pause_on_call.lock()
+            && guard.as_ref().is_some_and(|(at, ..)| *at == call)
+            && let Some((_, row, ready, wait)) = guard.take()
+        {
+            let _snapshot = d.read_field(row, Account::BALANCE)?;
+            ready.send(()).map_err(|_| Error::live_closed())?;
+            wait.recv_timeout(std::time::Duration::from_secs(5))
+                .map_err(|_| Error::live_closed())?;
+            return Ok(());
+        }
+        if hook.fail.load(std::sync::atomic::Ordering::SeqCst)
+            || hook
+                .fail_on_call
+                .lock()
+                .ok()
+                .and_then(|g| *g)
+                .is_some_and(|at| at == call)
+        {
+            return Err(Error::undeclared("test handler"));
+        }
+        let target = hook.target.lock().ok().and_then(|g| *g);
+        if let Some((account, delta)) = target {
+            let current = d.read_field(account, Account::BALANCE)?.unwrap_or(0);
+            d.set(account, Account::BALANCE, current + delta)?;
+        }
+        Ok(())
+    }
+
+    #[worth_query_host::action(name = "bank.notify", subject = account, writes(Account), effect = external)]
+    pub fn notify(
+        d: &mut Draft<'_, Bank, Notify>,
+        account: EntityRef<Account>,
+        alert_one: Option<u64>,
+        alert_two: Option<u64>,
+    ) -> Result<(), Error> {
+        let _ = account;
+        if let Some(sequence) = alert_one {
+            d.send(&AlertOne { sequence })?;
+        }
+        if let Some(sequence) = alert_two {
+            d.send(&AlertTwo { sequence })?;
+        }
+        Ok(())
+    }
+
+    #[worth_query_host::action(name = "bank.print", writes(Statement))]
+    pub fn print(
+        d: &mut Draft<'_, Bank, Print>,
+        replace: Option<EntityRef<Statement>>,
+        detail: Label<16384>,
+    ) -> Result<EntityRef<Statement>, Error> {
+        if let Some(prev) = replace {
+            d.delete(prev)?;
+        }
+        d.insert(Statement { detail })
+    }
+
+    #[worth_query_host::action(name = "bank.seal", writes(Safe))]
+    pub fn seal(d: &mut Draft<'_, Bank, Seal>) -> Result<EntityRef<Safe>, Error> {
+        d.insert(Safe { combination: None })
+    }
+}
 
 worth_program! {
     pub struct Bank;

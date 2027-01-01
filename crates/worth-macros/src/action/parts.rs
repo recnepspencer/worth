@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use proc_macro2::{Span, TokenStream};
-use quote::quote;
+use quote::{quote, quote_spanned};
+use syn::spanned::Spanned;
 use syn::{Error, Ident, Path, Result};
 
 use crate::attr::{Entry, Value};
@@ -18,25 +19,11 @@ pub(super) fn resolve_subject(
     span: Span,
 ) -> Result<(TokenStream, TokenStream)> {
     match (entry, case) {
-        (Some(e), Some(case_path)) => {
-            let name = e.word()?;
-            let field = fields.iter().find(|f| f.ident == name).ok_or_else(|| {
-                Error::new(
-                    e.span(),
-                    format!("`subject = {name}` does not match any field on this action"),
-                )
-            })?;
-            let ident = &field.ident;
-            Ok((
-                quote!(::worth_query_decl::EntityRef<<#case_path as ::worth_query_decl::lowering::WorthApprovalCase>::Subject>),
-                quote!({ let _ = actor; self.#ident }),
-            ))
-        }
         (None, Some(_)) => Err(Error::new(
             span,
-            "an action with `quorum` + `approves` must name its subject field: add `subject = <field>`",
+            "an action with quorum requires subject = field",
         )),
-        (Some(e), None) => {
+        (Some(e), _) => {
             let name = e.word()?;
             if let Some(field) = fields.iter().find(|f| f.ident == name) {
                 let ident = &field.ident;
@@ -73,7 +60,7 @@ pub(super) fn emit_probes(action: &Ident, probes: &[Path]) -> Result<TokenStream
 
 pub(super) fn composed_writes(
     targets: &[TokenStream],
-    whole_rows: &[Path],
+    whole_rows: &[TokenStream],
     sources: &[Path],
 ) -> TokenStream {
     if sources.is_empty() && whole_rows.is_empty() {
@@ -122,7 +109,7 @@ pub(super) fn composed_writes(
 
 pub(super) struct Written {
     pub(super) targets: Vec<TokenStream>,
-    pub(super) whole_rows: Vec<Path>,
+    pub(super) whole_rows: Vec<TokenStream>,
     pub(super) impls: TokenStream,
 }
 
@@ -149,13 +136,14 @@ pub(super) fn written(action: &Ident, writes: &[Path]) -> Result<Written> {
             row.segments.pop();
             row.segments.pop_punct();
             targets.push(quote!(::worth_query_decl::lowering::ActionWrite::Field(#path.id())));
-            impls.extend(quote! {
+            impls.extend(quote_spanned! {path.span()=>
                 #[diagnostic::do_not_recommend] impl ::worth_query_decl::lowering::WritesField<#row, #marker> for #action {}
             });
         } else {
-            whole_rows.push(row.clone());
+            let target = quote!(<#row as ::worth_query_decl::lowering::WriteTarget>::Row);
+            whole_rows.push(target.clone());
             targets.push(quote!(::worth_query_decl::lowering::ActionWrite::Row(
-                <#row as ::worth_query_decl::lowering::WorthRow>::ROW_NAME
+                <#target as ::worth_query_decl::lowering::WorthRow>::ROW_NAME
             )));
             impls.extend(quote! {
                 impl ::worth_query_decl::lowering::Writes<#row> for #action {}

@@ -16,11 +16,11 @@ help: the trait `WorthReduction` is implemented for `draft_group_read::ByPocket`
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: this error originates in the derive macro `worth_query_decl::WorthReduction` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `draft_group_read::Bank` does not declare `draft_group_read::ByCreditLimit` as `worth_query_decl::lowering::Reduction`
+error[E0277]: `draft_group_read::ByCreditLimit` is outside `draft_group_read::Bank`
   --> tests/suite/ui/draft_group_denied.rs:23:19
    |
 23 |     let _ = draft.staged_total::<ByCreditLimit>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(account,(7,)));
-   |                   ^^^^^^^^^^^^ not declared as `worth_query_decl::lowering::Reduction` by this program
+   |                   ^^^^^^^^^^^^ declare `draft_group_read::ByCreditLimit` in `draft_group_read::Bank` before using it here
    |
 help: the trait `Declares<worth_query_decl::lowering::Reduction, draft_group_read::ByCreditLimit>` is not implemented for `draft_group_read::Bank`
   --> tests/suite/ui/draft_group_read.rs
@@ -28,7 +28,7 @@ help: the trait `Declares<worth_query_decl::lowering::Reduction, draft_group_rea
    | / worth_program! {
    | |     pub struct Bank;
    | |___________________^
-   = note: include the part declaring `draft_group_read::ByCreditLimit` or declare it directly as `worth_query_decl::lowering::Reduction`
+   = note: add `draft_group_read::ByCreditLimit` to the declaration of `draft_group_read::Bank` or include its part
 note: required by a bound in `staged_total`
   --> $WORKSPACE/crates/worth-query-ops/src/ext/draft_ops.rs
    |
@@ -39,11 +39,11 @@ note: required by a bound in `staged_total`
    |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `OpsDraftAdvancedExt::staged_total`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `Other` does not declare `draft_group_read::ByPocket` as `worth_query_decl::lowering::Reduction`
+error[E0277]: `draft_group_read::ByPocket` is outside `Other`
   --> tests/suite/ui/draft_group_denied.rs:24:21
    |
 24 |     let _ = foreign.staged_total::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Pockets>::new(account,(7,)));
-   |                     ^^^^^^^^^^^^ not declared as `worth_query_decl::lowering::Reduction` by this program
+   |                     ^^^^^^^^^^^^ declare `draft_group_read::ByPocket` in `Other` before using it here
    |
 help: the trait `Declares<worth_query_decl::lowering::Reduction, draft_group_read::ByPocket>` is not implemented for `Other`
   --> tests/suite/ui/draft_group_denied.rs:7:1
@@ -51,7 +51,7 @@ help: the trait `Declares<worth_query_decl::lowering::Reduction, draft_group_rea
  7 | / worth_program! {
  8 | |     pub struct Other;
    | |____________________^
-   = note: include the part declaring `draft_group_read::ByPocket` or declare it directly as `worth_query_decl::lowering::Reduction`
+   = note: add `draft_group_read::ByPocket` to the declaration of `Other` or include its part
 note: required by a bound in `staged_total`
   --> $WORKSPACE/crates/worth-query-ops/src/ext/draft_ops.rs
    |

@@ -7,8 +7,8 @@ use super::{
 };
 use crate::suite::one_job::{AskOnce, SaveOnce};
 use worth_query_decl::{
-    Ability, BoundedString, EntityRef, Rights, WorthNameDiscriminator, WorthNameRole,
-    WorthNamingScheme,
+    advanced_naming::WorthNameDiscriminator, advanced_naming::WorthNameRole,
+    advanced_naming::WorthNamingScheme, Ability, BoundedString, EntityRef, Rights,
 };
 use worth_query_host::{
     Error, Grant, GrantTarget, Home, NameSelection, ResolvedName, ReviewTarget, Session, MAIN,

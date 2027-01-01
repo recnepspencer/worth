@@ -205,16 +205,16 @@ impl DerivedReads<'_, '_> {
         &mut self,
         name: PersistentNameId,
         scheme: u32,
-        link: Option<(worth_id::SchemaAspectId, worth_id::SchemaAspectId)>,
+        link: Option<(EntityId, worth_id::SchemaAspectId, worth_id::SchemaAspectId)>,
     ) -> Result<Option<ResolvedName<EntityId>>, ProducerStop> {
-        let Some(scope) = self.name_scope(link.map(|(owner, _)| owner), scheme)? else {
+        let Some(scope) = self.name_scope(link.map(|(row, owner, _)| (row, owner)), scheme)? else {
             return Ok(None);
         };
         let mut source = Complete {
             scope,
             source: Tracked(self, &any_table),
             scheme,
-            projection: link.map(|(_, field)| field),
+            projection: link.map(|(_, _, field)| field),
             withheld: false,
         };
         let answer = resolve_raw(

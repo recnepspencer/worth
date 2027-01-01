@@ -1,7 +1,7 @@
 A borrowed read of a single snapshot. During [selection](crate::Shown::select)
 it shows the offered commit for comparing alternatives at the display sample.
 
-For writes it shows the settled head lent by [`Session::preview`](crate::Session::preview)
+For writes it shows the settled head lent by [`Session::with`](crate::Session::with)
 or [`ConflictReview::with_candidate`](crate::ConflictReview::with_candidate) for
 the call alone. That head was never published: it reads as a
 [`ReadHead`] does, yet it is no snapshot of the home. It cannot be
@@ -20,7 +20,7 @@ Use the same field getters on a borrowed preview as on a published head.
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn code(session: &Session<Tags>, tag: EntityRef<Tag>) -> Result<Option<i64>, Error> {
-    session.preview(Mark { tag }, |(), seen| {
+    session.with(Mark { tag })?.into_inspected(|(), seen| {
         Ok(seen.field(tag, Tag::CODE)?.present())
     })
 }
@@ -39,7 +39,7 @@ But it never outlives `inspect`:
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn kept(session: &Session<Tags>, tag: EntityRef<Tag>) {
-    let _ = session.preview(Mark { tag }, |(), seen| Ok(seen));
+    let _ = session.with(Mark { tag }).unwrap().into_inspected(|(), seen| Ok(seen));
 }
 ```
 
@@ -56,7 +56,7 @@ is never cloned out of it:
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn cloned(session: &Session<Tags>, tag: EntityRef<Tag>) {
-    let _ = session.preview(Mark { tag }, |(), seen| {
+    let _ = session.with(Mark { tag }).unwrap().into_inspected(|(), seen| {
         Ok(WorldRead::clone(seen))
     });
 }
@@ -75,7 +75,7 @@ and exposes no write or commit doors:
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn mutated(session: &Session<Tags>, tag: EntityRef<Tag>) {
-    let _ = session.preview(Mark { tag }, |(), seen| {
+    let _ = session.with(Mark { tag }).unwrap().into_inspected(|(), seen| {
         seen.set(tag, Tag::CODE, 1)
     });
 }

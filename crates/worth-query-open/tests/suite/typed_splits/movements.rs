@@ -6,7 +6,6 @@ use worth_query_host::{
 };
 use worth_query_open::RamDisk;
 use worth_query_ops::OpsReadExt;
-use worth_query_ops::OpsSessionExt;
 
 use super::{
     grant, open, open_with_hook, principal, run, setup, split, text, DeleteParcels, InsertParcel,
@@ -267,7 +266,7 @@ fn a_split_after_an_intervening_commit_records_its_landing_clock() {
         right: b,
     })
     .unwrap();
-    let log = s.commit_log(None, 10).unwrap();
+    let log = s.history().commit_log(None, 10).unwrap();
     // A fresh linear history with exactly one action per clock tick.
     let landing = u64::try_from(log.records().len()).unwrap();
     assert_eq!(landing, 4);
@@ -385,9 +384,10 @@ fn nested_split_replay_requires_its_parent_then_reverts_as_one_change() {
     assert!(
         matches!(branches.cherry_pick(second), Err(ref __e) if __e.code() == "REL_MERGE_CONFLICTS")
     );
-    assert!(
-        matches!(branches.review(worth_query_host::ReviewTarget::CherryPick(second)), Err(ref __e) if __e.code() == "REL_MERGE_CONFLICTS")
-    );
+    let disputed = branches
+        .review(worth_query_host::ReviewTarget::CherryPick(second))
+        .unwrap();
+    assert!(!disputed.conflicts().is_empty());
     let pin = s.pin().unwrap();
     assert_eq!(pin.commit(), before);
     assert_eq!(pin.name_of(root.id()).unwrap(), Some(parent));

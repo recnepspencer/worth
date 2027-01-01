@@ -2,7 +2,7 @@
 //! demand writes the next persisted answer.
 use super::shop::Appraising;
 use super::*;
-use worth_query_decl::Answer::{Answered, Declined};
+use worth_query_decl::Reply::{Answered, Declined};
 
 use worth_query_ops::ReadHeadOpsExt;
 
@@ -220,26 +220,26 @@ fn a_preview_drains_the_settled_rows_without_publishing_its_reading() {
     let home = open(&RamDisk::new());
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let digits = || Measuring::from(Look::Digits);
-    s.preview(
-        Edit {
-            ops: worth_query_decl::BoundedVec::new(
-                (1..=5)
-                    .map(|height| ShopOp::InsertSolid {
-                        scope_raw: None,
-                        x_tenths: 0,
-                        height,
-                    })
-                    .collect(),
-            )
-            .unwrap(),
-        },
-        |_, preview| {
+    s.with(Edit {
+        ops: worth_query_decl::BoundedVec::new(
+            (1..=5)
+                .map(|height| ShopOp::InsertSolid {
+                    scope_raw: None,
+                    x_tenths: 0,
+                    height,
+                })
+                .collect(),
+        )
+        .unwrap(),
+    })
+    .and_then(|staged| {
+        staged.into_inspected(|_, preview| {
             assert_eq!(preview.query_all(Low { ceiling: 9 })?.into_rows().len(), 5);
             let through = Look::Through(packed(&digits()));
             assert_eq!(preview.once::<Measure>(through)?, 12345);
             Ok(())
-        },
-    )
+        })
+    })
     .unwrap();
     assert_eq!(
         worth_query_ops::OpsHome::new(&home)

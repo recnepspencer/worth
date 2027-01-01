@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use worth_id::CommitId;
-use worth_relational::{ReadsToCompare, RecordedRead, Standing};
+use worth_relational::{ReadsToCompare, RecordedRead};
 
 use super::publish::{Children, Finding};
 use super::{Descent, Ended, Engine, Frame, Left, Settled, Step};
@@ -44,7 +44,11 @@ impl Verify {
 
     /// The next question it asked, and the answer it was given.
     fn next(&mut self) -> Option<(Question, [u8; 32])> {
-        while let Some(read) = self.old.reads.reads().get(self.cursor) {
+        loop {
+            if let ReadsToCompare::Crossed(indices) = &self.selection {
+                self.cursor = *indices.range(self.cursor..).next()?;
+            }
+            let read = self.old.reads.reads().get(self.cursor)?;
             if let RecordedRead::Asked {
                 recipe,
                 question,
@@ -55,33 +59,10 @@ impl Verify {
             }
             self.cursor += 1;
         }
-        None
-    }
-
-    /// Whether the branch may have moved the answer at the cursor.
-    fn crossed(&self) -> bool {
-        match &self.selection {
-            ReadsToCompare::Crossed(crossed) => crossed.contains(&self.cursor),
-            ReadsToCompare::All => true,
-        }
     }
 }
 
 impl Engine<'_> {
-    /// A resident answer nothing below which moved needs no settling. What
-    /// it rests on is checked with the parent's own obligations.
-    fn untouched(&self, question: &Question) -> Result<Option<Arc<Cached>>, Error> {
-        let key = self.disclosure.key(question.0.question_key(&question.1));
-        let commit = self.disclosure.commit();
-        let mut memo = self.memo().lock()?;
-        let Some((cached, Standing::Current(_))) = memo.lookup(key, commit, &[])? else {
-            return Ok(None);
-        };
-        let saved = !self.persists()
-            || (memo.backing).covers(cached.demand.binding, &cached, self.pinned.commit());
-        Ok(saved.then_some(cached))
-    }
-
     /// Advances the check of `frame` by the answer `returned` to it. `None`
     /// once its recipe must run instead.
     pub(super) fn validate(
@@ -102,15 +83,6 @@ impl Engine<'_> {
         };
         loop {
             let pending = check.next();
-            if returned.is_none()
-                && let Some((question, _)) = &pending
-                && !check.crossed()
-                && let Some(untouched) = self.untouched(question)?
-            {
-                check.children.include(&untouched);
-                check.cursor += 1;
-                continue;
-            }
             let stop = at.work.require_running().err();
             let authorized = !self.moved()?;
             let equal = match (&returned, &pending) {

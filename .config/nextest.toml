@@ -31,6 +31,13 @@ slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
 filter = 'test(/(::scale::|::reference_scaling::one_withdrawal_among_a_hundred_thousand_postings$|::heartbeat::memory::|::derived_completeness_dst::derived_completeness_dst$|::job_admission_dst::job_admission_dst$|::restore_access_dst::no_restored_child_opens_access_withdrawn_unacknowledged$|::pinned_pages_dst::pinned_pages_dst$|::chunked_crash_matrix::chunked_home_dst$|::disclosure_twins::hidden_(writes|relation_moves)_never_move_the_public_transcript$|::paged_checkpoints::a_cold_reopen_reads_the_same_whatever_the_data_or_checkpoint_history$)/)'
 slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
 
+# The 33,025-page inventory syncs the directory for every scratch removal.
+# On APFS this exceeds a minute even when the test runs alone.
+[[profile.default.overrides]]
+platform = 'cfg(target_os = "macos")'
+filter = 'package(worth-store) & test(=suite::backup::archive::replica::configured_checkpoint_inventory_exceeds_the_default_on_both_sides)'
+slow-timeout = { period = "30s", terminate-after = 10, grace-period = "0s" }
+
 # Each resident admission and retirement checks the entire signal graph in debug.
 [[profile.default.overrides]]
 filter = 'package(worth-query-open) & test(=suite::footprint_memo::asked::a_thousand_nested_questions_settle_warm_and_cold)'

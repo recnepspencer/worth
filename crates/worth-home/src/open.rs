@@ -329,7 +329,7 @@ impl Home {
         (mut root, incarnation): (DbRoot, u64),
         clock: i64,
     ) -> Result<Self, Error> {
-        root.workers = Some(config.worker_pool().policy());
+        root.workers = Some(config.worker_pool().clone());
         root.graph.limits = config.limits;
         let delivery = config.delivery;
         let pages = root.pages.clone();

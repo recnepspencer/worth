@@ -8,6 +8,19 @@ pub enum Whole<T> {
 }
 
 impl<T> Whole<T> {
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Whole<U> {
+        match self {
+            Self::Known(value) => Whole::Known(f(value)),
+            Self::Undisclosed => Whole::Undisclosed,
+        }
+    }
+    pub fn try_map<U, E>(self, f: impl FnOnce(T) -> Result<U, E>) -> Result<Whole<U>, E> {
+        match self {
+            Self::Known(value) => f(value).map(Whole::Known),
+            Self::Undisclosed => Ok(Whole::Undisclosed),
+        }
+    }
+
     /// Supply the owner's visibility and each declared leaf field's access
     /// in that placement. Even opening the tree belongs inside `read`.
     pub fn read_if<E>(

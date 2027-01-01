@@ -458,6 +458,12 @@ def relocate_host_surface_collapse(counts):
     ops = "crates/worth-query-ops/src/"
     http = "crates/worth-http/src/"
     moves = [
+        # Plan still owns one explicit retry key. Only execution knows the
+        # principal under which to derive the declared key.
+        ((host + "write/plan.rs", "write::plan::Plan", "IdempotencyKey"),
+         (host + "write/plan.rs", "write::plan::Retry", "IdempotencyKey")),
+        ((host + "write/plan.rs", "write::plan::Plan::installed", "IdempotencyKey"),
+         (host + "write/plan.rs", "write::plan::Plan::resolve", "IdempotencyKey")),
         # Native declarations move the same admission and receipt owners.
         ((host + "write/run.rs", "write::run::Request::apply", "expect_head"),
          (host + "write/plan.rs", "write::plan::Request::apply", "expect_head")),
@@ -566,12 +572,34 @@ def relocate_plan_keys(counts, root, rev):
     return counts
 
 
+def relocate_live_and_plan(counts):
+    """Move only the existing owner's tokens across the live and plan renames."""
+    host = "crates/worth-query-host/src/"
+    page = host + "live/page.rs"
+    approval = host + "session/approval.rs"
+    owners = {
+        (host + "live/display.rs", "live::display::LiveDisplay::on_dirty"):
+            (host + "live/watch.rs", "live::watch::Watch::on_dirty"),
+        (approval, "session::approval::Session::plan_reviewed"): (approval, "reference"),
+    }
+    for method in ("drive", "open", "on_dirty", "next_posture_boundary"):
+        owners[page, f"live::page::Live::{method}"] = page, f"live::page::LivePage::{method}"
+    for method in ("on_dirty", "next_posture_boundary"):
+        owners["crates/worth-query-ops/src/live.rs", f"live::Changes::{method}"] = (
+            host + "live/changes.rs", f"live::changes::Changes::{method}")
+    for (path, item, token), count in list(counts.items()):
+        if count and (path, item) in owners:
+            counts[path, item, token] -= count
+            counts[(*owners[path, item], token)] += count
+    return counts
+
+
 def previous_counts(root, rev):
     if git(root, "ls-tree", rev, "--", BASE):
         counts = inventory(git(root, "show", f"{rev}:{BASE}").decode())
         counts = relocate_reviewed_writes(relocate_host_handles(relocate_page_interests(counts)), root, rev)
         counts = relocate_host_surface_collapse(relocate_query_role_split(relocate_action_requests(counts)))
-        return relocate_plan_keys(counts, root, rev)
+        return relocate_live_and_plan(relocate_plan_keys(counts, root, rev))
     # First landing: count only what was already in the target branch.
     archive = git(root, "archive", rev, "--", "crates/*/src/*.rs", "packages/*/src/*.rs")
     with tarfile.open(fileobj=io.BytesIO(archive)) as tree:

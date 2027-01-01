@@ -257,7 +257,7 @@ fn a_write_allowed_only_for_a_purpose_puts_no_home_record() {
         })
         .map(drop);
     assert!(
-        matches!(refused.as_ref().map_err(|error|worth_query_host::Error::from(error.clone())).as_ref().map_err(worth_query_runtime::error_inner), Err(worth_query_runtime::ErrorInner::Authz(denied))
+        matches!(refused.as_ref().map_err(worth_query_runtime::error_inner), Err(worth_query_runtime::ErrorInner::Authz(denied))
             if matches!(**denied, worth_authz::Error::MissingRight { ability: Ability::Write, .. })),
         "a purpose narrows reading only: {refused:?}"
     );

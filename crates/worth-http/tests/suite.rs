@@ -27,6 +27,7 @@ mod suite {
     mod sessions;
     mod single_flight;
     mod transport;
+    mod wal_reply;
     mod worker_handoff;
 
     /// Keep entity IDs fixed when comparing wire bytes across simulations of one Home.

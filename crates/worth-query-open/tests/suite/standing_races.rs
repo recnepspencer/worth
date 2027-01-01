@@ -112,7 +112,7 @@ fn guarded(
         },
     });
     let runs = c.hooks.step_attempts.load(Ordering::SeqCst) as u32;
-    (acted.map(drop).map_err(worth_query_host::Error::from), runs)
+    (acted.map(drop), runs)
 }
 
 /// A leaf grant lapsing `TTL` from now.
@@ -193,17 +193,16 @@ fn previewed(c: &Chain, race: impl Fn() + Send + Sync + 'static) -> Result<(), E
             race();
         }
     });
-    c.bot.preview(
-        StandingCheck {
+    c.bot
+        .with(StandingCheck {
             op: StandingOp::GrantStandsAndPutUnit {
                 subject: bot,
                 target_scope: LENT_RAW,
                 grant_label: text("leaf"),
                 purpose: None,
             },
-        },
-        |(), _| Ok(()),
-    )
+        })
+        .and_then(|staged| staged.into_inspected(|(), _| Ok(())))
 }
 
 #[test]
@@ -255,7 +254,7 @@ fn a_principal_deactivated_mid_attempt_reruns_and_refuses_the_write() {
             second: c.ada,
         },
     });
-    let refused = refusal(acted.map_err(worth_query_host::Error::from));
+    let refused = refusal(acted);
     assert_eq!(refused, Refusal::PrincipalInactive { principal: c.bob });
     assert_eq!(c.hooks.step_attempts.load(Ordering::SeqCst), 1);
     assert!(!landed(&c.bot));

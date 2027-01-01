@@ -6,7 +6,9 @@ use crate::{Error, ReviewedHead};
 use worth_authz::{FreshAuthProof, IntentDigest};
 use worth_id::{BranchId, EntityId};
 use worth_merge::ApprovalDigest;
-use worth_query_decl::lowering::{PageSpec, ProgramScope, WorthAction, WorthRow};
+use worth_query_decl::lowering::{
+    Approves, PageSpec, ProgramScope, WorthAction, WorthProducer, WorthRow,
+};
 use worth_relational::ActionPlan as BoundAction;
 use worth_value::Value;
 
@@ -29,16 +31,31 @@ impl QueryCondition {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RetryPolicy {
+    Fresh,
+    OncePer,
+    Replayable,
+    ConflictingKeys,
+}
+#[derive(Clone)]
+enum Retry {
+    Explicit(super::IdempotencyKey),
+    Declared(Vec<u8>),
+}
+
 /// Immutable canonical input. A proof can authorize only this commitment.
 pub struct Plan<A: WorthAction> {
     subject: A::Subject,
     slots: Vec<Option<Value>>,
     branch: BranchId,
     program: &'static str,
+    input_intent: IntentDigest,
     intent: IntentDigest,
     approval: Option<(ApprovalProposal, BoundAction)>,
     reviewed: Option<ReviewedHead>,
-    key: Option<super::IdempotencyKey>,
+    key: Option<Retry>,
+    retry: RetryPolicy,
     receipt_context: Option<[u8; 32]>,
     query_fence: Option<ReviewedHead>,
     precondition: Option<QueryCondition>,
@@ -52,10 +69,12 @@ impl<A: WorthAction> Clone for Plan<A> {
             slots: self.slots.clone(),
             branch: self.branch,
             program: self.program,
+            input_intent: self.input_intent,
             intent: self.intent,
             approval: self.approval.clone(),
             reviewed: self.reviewed,
-            key: self.key,
+            key: self.key.clone(),
+            retry: self.retry,
             receipt_context: self.receipt_context,
             query_fence: self.query_fence,
             precondition: self.precondition.clone(),
@@ -87,10 +106,12 @@ impl<A: WorthAction + WorthRow> Plan<A> {
             slots,
             branch,
             program,
+            input_intent: intent,
             intent,
             approval: None,
             reviewed,
             key: None,
+            retry: RetryPolicy::Fresh,
             receipt_context: None,
             query_fence: None,
             precondition: None,
@@ -107,20 +128,18 @@ impl<A: WorthAction + WorthRow> Plan<A> {
     where
         A: InstalledAction<P>,
     {
-        let key = input.once_per()?.map(|part| {
-            super::IdempotencyKey::unbounded(worth_id::derive(
-                worth_id::Domain::ActionPlan,
-                &[
-                    b"once-per/v1",
-                    &actor.to_le_bytes(),
-                    program.as_bytes(),
-                    A::ACTION.name().as_bytes(),
-                    &part,
-                ],
-            ))
-        });
+        let key = input.once_per()?.map(Retry::Declared);
+        if A::ACTION.declares_once_per() && key.is_none() {
+            return Err(Error::unsupported(
+                A::ACTION.name(),
+                "missing declared once_per key",
+            ));
+        }
         let mut plan = Self::bind(program, branch, actor, input, reviewed)?;
-        plan.key = key;
+        if let Some(key) = key {
+            plan.key = Some(key);
+            plan.retry = RetryPolicy::OncePer;
+        }
         Ok(plan)
     }
     pub(crate) fn approved(mut self, proposal: ApprovalProposal, bound: BoundAction) -> Self {
@@ -128,20 +147,44 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         self.approval = Some((proposal, bound));
         self
     }
+    pub fn branch(&self) -> BranchId {
+        self.branch
+    }
+    pub fn reviewed_head(&self) -> Option<&ReviewedHead> {
+        self.reviewed.as_ref()
+    }
+    pub fn retry_policy(&self) -> RetryPolicy {
+        self.retry
+    }
     pub fn subject(&self) -> A::Subject {
         self.subject
     }
     pub fn proposal(&self) -> Result<&ApprovalProposal, Error> {
-        self.approval
-            .as_ref()
-            .map(|(p, _)| p)
-            .ok_or_else(|| Error::from(worth_relational::Error::StalePlan))
+        self.approval.as_ref().map(|(p, _)| p).ok_or_else(|| {
+            Error::from(worth_relational::Error::StalePlan(
+                worth_relational::StalePlanReason::EvidenceChanged,
+            ))
+        })
     }
     pub fn input(&self) -> Result<A, Error> {
         Ok(A::from_slots(&self.slots)?)
     }
     pub(crate) fn slots(&self) -> &Vec<Option<Value>> {
         &self.slots
+    }
+    /// The disclosed output evaluated on the reviewed head.
+    pub fn review(&self) -> Result<<A::Review as WorthProducer>::Output, Error>
+    where
+        A: Approves,
+    {
+        let slots =
+            self.proposal()?
+                .inner()
+                .review_output()
+                .ok_or(worth_relational::Error::StalePlan(
+                    worth_relational::StalePlanReason::EvidenceChanged,
+                ))?;
+        Ok(WorthRow::from_slots(slots)?)
     }
     pub fn deadline(&self) -> Option<worth_query_decl::Timestamp> {
         self.approval.as_ref()?.0.inner().case_deadline()
@@ -154,7 +197,16 @@ impl<A: WorthAction + WorthRow> Plan<A> {
     }
     #[must_use]
     pub fn keyed(mut self, key: super::IdempotencyKey) -> Self {
-        self.key.get_or_insert(key);
+        match self.retry {
+            RetryPolicy::Fresh => {
+                self.key = Some(Retry::Explicit(key));
+                self.retry = RetryPolicy::Replayable;
+            }
+            RetryPolicy::Replayable if !matches!(self.key, Some(Retry::Explicit(first)) if first == key) => {
+                self.retry = RetryPolicy::ConflictingKeys
+            }
+            RetryPolicy::Replayable | RetryPolicy::OncePer | RetryPolicy::ConflictingKeys => {}
+        }
         self
     }
     /// Bind the representation and route to a transport retry. The typed
@@ -165,8 +217,47 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         self
     }
 
+    /// Probe a committed request before evaluating a review that the action
+    /// itself may have changed. A miss restores the original action intent.
+    pub(crate) fn answered(
+        &mut self,
+        core: &crate::home::Core,
+        reader: worth_relational::Reader,
+        digest: ApprovalDigest,
+    ) -> Result<bool, Error> {
+        self.intent = IntentDigest::new(digest.to_bytes());
+        let request = self.resolve(self.program, self.branch, reader, None)?;
+        let Some(Repeat { key, request, .. }) = request.repeat else {
+            self.intent = self.input_intent;
+            return Ok(false);
+        };
+        let answered = core.rel.answered_action(
+            self.branch,
+            reader,
+            key.raw(),
+            request,
+            key.issued(),
+            A::ACTION
+                .required_ability()
+                .map(|ability| (ability, self.subject.into())),
+        )?;
+        if !answered {
+            self.intent = self.input_intent;
+        }
+        Ok(answered)
+    }
+
     fn receipt_digest(&self) -> [u8; 32] {
-        let intent = self.intent.as_bytes();
+        let bound;
+        let intent = if A::ACTION.reviewing().is_some() {
+            bound = worth_id::derive(
+                worth_id::Domain::KeyedReceipt,
+                &[self.input_intent.as_bytes(), self.intent.as_bytes()],
+            );
+            &bound
+        } else {
+            self.intent.as_bytes()
+        };
         self.receipt_context.map_or(*intent, |context| {
             worth_id::derive(worth_id::Domain::KeyedReceipt, &[intent, &context])
         })
@@ -199,14 +290,43 @@ impl<A: WorthAction + WorthRow> Plan<A> {
         proof: Option<&'a FreshAuthProof>,
     ) -> Result<Request<'a, A>, Error> {
         if program != self.program || branch != self.branch {
-            return Err(worth_relational::Error::StalePlan.into());
+            return Err(worth_relational::Error::StalePlan(
+                worth_relational::StalePlanReason::WrongBranch,
+            )
+            .into());
+        }
+        if Into::<EntityId>::into(self.input()?.subject(reader.principal())) != self.subject.into()
+        {
+            return Err(worth_relational::Error::StalePlan(
+                worth_relational::StalePlanReason::EvidenceChanged,
+            )
+            .into());
         }
         if let Some(head) = self.query_fence
             && (head.reader() != reader || self.precondition.is_none())
         {
-            return Err(worth_relational::Error::StalePlan.into());
+            return Err(worth_relational::Error::StalePlan(
+                worth_relational::StalePlanReason::EvidenceChanged,
+            )
+            .into());
         }
-        let repeat = if let Some(mut key) = self.key {
+        if self.retry == RetryPolicy::ConflictingKeys {
+            return Err(crate::Refused::IdempotencyConflict {}.into());
+        }
+        let repeat = self.key.as_ref().map(|retry| {
+            let mut key = match retry {
+                Retry::Explicit(key) => *key,
+                Retry::Declared(part) => super::IdempotencyKey::unbounded(worth_id::derive(
+                    worth_id::Domain::ActionPlan,
+                    &[
+                        b"once-per/v1",
+                        &reader.principal().to_le_bytes(),
+                        self.program.as_bytes(),
+                        A::ACTION.name().as_bytes(),
+                        part,
+                    ],
+                )),
+            };
             if self.query_fence.is_some() {
                 let purpose = reader.purpose().map(|p| p.get().to_le_bytes());
                 key.raw = worth_id::derive(
@@ -218,14 +338,12 @@ impl<A: WorthAction + WorthRow> Plan<A> {
                     ],
                 );
             }
-            Repeat::Keyed {
+            Repeat {
                 key,
                 intent: *self.intent.as_bytes(),
                 request: self.receipt_digest(),
             }
-        } else {
-            Repeat::Fresh
-        };
+        });
         Ok(Request {
             plan: self,
             subject: self.subject.into(),
@@ -243,11 +361,11 @@ pub(crate) struct Request<'a, A: WorthAction> {
     pub proof: Option<&'a FreshAuthProof>,
     pub reviewed: Option<&'a ReviewedHead>,
     pub approved: Option<(&'a worth_home::ApprovalProposal, BoundAction)>,
-    pub repeat: Repeat,
+    pub repeat: Option<Repeat>,
 }
 impl<A: WorthAction + WorthRow> Request<'_, A> {
     /// Shared execution body for `Session::act*`,
-    /// `preview`, and `prepare_preview`: applies `settlement_limit`, runs any
+    /// `Session::with`: applies `settlement_limit`, runs any
     /// read-only query precondition, decodes canonical slots, runs `A::apply`,
     /// and validates the output before commit.
     pub(crate) fn apply<P: worth_query_decl::lowering::ProgramScope, E>(

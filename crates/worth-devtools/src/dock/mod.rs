@@ -370,7 +370,7 @@ fn walk<P: worth_query_decl::lowering::ProgramScope>(
     while let Some(commit) = next.take()
         && history.len() < depth
     {
-        let Some(record) = session.commit_info(commit)? else {
+        let Some(record) = session.history().commit_info(commit)? else {
             break;
         };
         next = record.parents().first().copied();

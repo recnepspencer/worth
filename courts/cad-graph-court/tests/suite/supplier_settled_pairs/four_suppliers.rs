@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::{OpsReadExt, PairQuery};
+use worth_query_host::PairQuery;
 
 #[test]
 fn four_supplier_cad_assembly_isolates_pair_settlement_and_disclosure_across_checkpoint() {

@@ -11,7 +11,7 @@ use worth_exec::HelperThreads;
 use crate::Error;
 
 pub struct SettlementConfinement {
-    helpers: HelperThreads,
+    pub(super) helpers: HelperThreads,
 }
 
 impl SettlementConfinement {

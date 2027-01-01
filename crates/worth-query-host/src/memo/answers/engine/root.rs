@@ -18,14 +18,24 @@ pub(in crate::read::answers) fn answer(
     mode: Mode,
 ) -> Result<Settled, Ended> {
     settled(pinned, work, mode, |engine, at, left| {
-        let mut request = engine.request(question)?;
-        request.own = true;
-        let (settled, lead) = engine.settle(at, request, None, left)?;
-        let shared = settled.covered && engine.shares();
-        let root = lead.filter(|_| shared);
-        let root = root.map(|lead| (lead, settled.cached.clone()));
-        Ok((settled, root))
+        engine.settle_root(at, engine.request(question)?, left)
     })
+}
+
+impl<'a> Engine<'a> {
+    pub(in crate::read::answers) fn settle_root(
+        &self,
+        at: &Descent<'_>,
+        mut request: super::Request,
+        left: &mut Left,
+    ) -> Result<(Settled, Option<(Leader<'a>, Arc<Cached>)>), Ended> {
+        request.own = true;
+        let (settled, lead) = self.settle(at, request, None, left)?;
+        let root = lead
+            .filter(|_| settled.covered && self.shares())
+            .map(|lead| (lead, settled.cached.clone()));
+        Ok((settled, root))
+    }
 }
 
 /// Releases and publishes what `run` settles under one request. A reader's
@@ -54,7 +64,7 @@ pub(super) fn settle_disclosed<'a, T>(
         &mut Left,
     ) -> Result<(T, Option<(Leader<'a>, Arc<Cached>)>), Ended>,
 ) -> Result<T, Ended> {
-    if !pinned.is_attempt() {
+    if !pinned.is_attempt() && !matches!(mode, Mode::Private { .. }) {
         (pinned.core.rel)
             .track_readings(pinned.branch())
             .map_err(Error::from)?;

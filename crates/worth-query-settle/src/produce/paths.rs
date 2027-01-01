@@ -53,6 +53,7 @@ type Decide<W> = dyn Fn(
     + Send
     + Sync;
 pub(super) struct Inputs {
+    pub(super) settlement: Arc<crate::SettlementConfinement>,
     manifest: Manifest,
     meter: Arc<crate::schema::WorkMeter>,
     pub(super) path: PathDecl,
@@ -77,8 +78,14 @@ impl SettlementBindings {
             + 'static,
     ) {
         let decide: Arc<Decide<W>> = Arc::new(decide);
+        let settlement = self.settlement.clone();
         let install: Install = Box::new(move |program, layouts, indexes| {
-            let inputs = Arc::new(Inputs::lower::<W>(program, layouts, indexes)?);
+            let inputs = Arc::new(Inputs::lower::<W>(
+                program,
+                layouts,
+                indexes,
+                settlement.clone(),
+            )?);
             let meter = inputs.meter.clone();
             let links = inputs.links.clone();
             let table = W::Root::ENTITY.table();
@@ -125,6 +132,7 @@ impl Inputs {
         program: &ProgramDecl,
         layouts: &Layouts,
         indexes: &LoweredIndexes,
+        settlement: Arc<crate::SettlementConfinement>,
     ) -> Result<Self, Error> {
         let path = W::PATHS;
         let SettledKey::Path {
@@ -163,6 +171,7 @@ impl Inputs {
             .filter_map(|d| Some((d.name(), (*d, *indexes.get(d.name())?))))
             .collect();
         Ok(Self {
+            settlement,
             manifest: Manifest::witness(path.reads, path.linked, path.probes),
             meter: Arc::default(),
             path,

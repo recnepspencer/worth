@@ -61,7 +61,10 @@ pub fn require_branch_unmoved(
     (head, sharing): (&BranchHead, &ExpectedSharingToken),
 ) -> Result<(), Error> {
     if root.reference(branch)?.token(root.home) != *head {
-        return Err(Error::HeadMoved { branch });
+        return Err(Error::HeadMoved {
+            branch,
+            heads: None,
+        });
     }
     let now = ExpectedSharingToken::of(root, branch)?;
     if (now.home, now.branch, now.grants) != (sharing.home, sharing.branch, sharing.grants) {

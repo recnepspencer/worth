@@ -8,6 +8,7 @@ use vstd::prelude::*;
 verus_items! {
     #[derive(Clone, Copy)]
     pub enum Cause<T> {
+        Indeterminate,
         Input(T),
         Missing(T),
         Withheld(T),
@@ -20,44 +21,46 @@ verus_items! {
 verus! {
     pub open spec fn observable<T>(cause: Cause<T>, reader: bool) -> bool {
         match cause {
-            Cause::Input(_) => true,
+            Cause::Input(_) | Cause::Indeterminate => true,
             Cause::Missing(_) | Cause::Withheld(_) => false,
             Cause::Producer(_) | Cause::Rows(_) => reader,
         }
     }
 
-    pub open spec fn payload<T>(cause: Cause<T>) -> T {
+    pub open spec fn payload<T>(cause: Cause<T>, unknown: T) -> T {
         match cause {
+            Cause::Indeterminate => unknown,
             Cause::Input(t) | Cause::Missing(t) | Cause::Withheld(t)
                 | Cause::Producer(t) | Cause::Rows(t) => t,
         }
     }
 
-    pub open spec fn external<T>(cause: Cause<T>, reader: bool) -> Option<T> {
-        if observable(cause, reader) { Some(payload(cause)) } else { None }
+    pub open spec fn external<T>(cause: Cause<T>, reader: bool, unknown: T) -> Option<T> {
+        if observable(cause, reader) { Some(payload(cause, unknown)) } else { None }
     }
 
     // Worlds may even differ in the reason visibility failed. If an
     // observable refusal exists, only its disclosed payload must agree.
     pub proof fn collapse_total_and_s8_noninterfering<T>(
-        a: Cause<T>, b: Cause<T>, sees_a: bool, sees_b: bool,
+        a: Cause<T>, b: Cause<T>, sees_a: bool, sees_b: bool, unknown: T,
     )
         ensures
-            observable(a, sees_a) ==> external(a, sees_a) == Some(payload(a)),
-            !observable(a, sees_a) ==> external(a, sees_a) == None::<T>,
+            observable(a, sees_a) ==> external(a, sees_a, unknown) == Some(payload(a, unknown)),
+            !observable(a, sees_a) ==> external(a, sees_a, unknown) == None::<T>,
             observable(a, sees_a) == observable(b, sees_b)
-                && (observable(a, sees_a) ==> payload(a) == payload(b))
-                ==> external(a, sees_a) == external(b, sees_b),
+                && (observable(a, sees_a) ==> payload(a, unknown) == payload(b, unknown))
+                ==> external(a, sees_a, unknown) == external(b, sees_b, unknown),
     {}
 }
 
 verus_fn! {
-    pub fn collapse<T: Copy>(cause: Cause<T>, reader: bool) -> (wire: Option<T>);
+    pub fn collapse<T: Copy>(cause: Cause<T>, reader: bool, unknown: T) -> (wire: Option<T>);
     ensures {
-        wire == external(cause, reader),
+        wire == external(cause, reader, unknown),
     }
     body {
         match cause {
+            Cause::Indeterminate => Some(unknown),
             Cause::Input(detail) => Some(detail),
             Cause::Missing(_) => None,
             Cause::Withheld(_) => None,

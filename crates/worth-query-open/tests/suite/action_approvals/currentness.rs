@@ -41,7 +41,7 @@ fn only_durable_branches_can_spend_a_dual_approved_plan() {
         assert_eq!(r.readiness().verdict, GateReadiness::Pass);
         if durability != Some(PowerLossDurable) {
             assert!(
-                matches!(r.release(None).map_err(worth_query_host::Error::from).map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(e))
+                matches!(r.release(None).map_err(worth_query_runtime::error_into_inner), Err(worth_query_runtime::ErrorInner::Relational(e))
                 if matches!(*e, worth_relational::Error::EffectPosture { branch: b } if b == branch))
             );
             assert_eq!(r.readiness().verdict, GateReadiness::Pass);

@@ -170,7 +170,7 @@ The declarations below all come from the crate test suites.
 | `WorthIndex` | ordered, interval, spatial, per-element, postings and BM25 indexes (or inline `#[worth(index(...))]` on entity fields) | `ordered(x)`, `interval(start, end)`, `spatial(area)`, `spatial(floor; area)`, `each(tags)`, `bm25(notes)` |
 | `#[worth_query_host::read]` | a function over `&Reads` returning `Answer<T>` | `#[read(name = "x.page")]` |
 | `#[worth_query_host::question]` | an installed demand calculation with recorded dependencies | `#[worth_query_host::question(name = "x.quote")]` |
-| `WorthApprovalCase` / `#[worth_query_host::approval_case]` | evidence named by an action's `approves`, receiving typed `EntityRef<Subject>` | `#[worth_query_host::approval_case(name = "x.release", reads(E::VALUE))]` |
+| Native review | An action names a read whose disclosed output reviewers see | `quorum(TWO, reviewing = release_case_of)` |
 | `WorthProducer` / `#[worth_query_host::settle]` | commit settlement (fn-attached pure producers auto-install on `HomeBuilder::open()`) | `#[worth_query_host::settle(name = "x.count", reads(E::VALUE))]` |
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
 | `WorthFold` | a summary folded up an acyclic relation (single-field folds auto-generate `FoldLaw`) | `#[worth(name = "x.mass", along = Line, node(Item::GRAMS), summary = ExactSum<i64>)]` |
@@ -972,7 +972,7 @@ let (groups, grants) = home.govern_read(|g| {
 })?;
 ```
 
-Inside either `govern_read` or `govern` (with `worth_query_ops::OpsGovernanceTxExt` in scope), `g.list_grants(target)` lists
+Inside either `govern_read` or `govern`, `g.list_grants(target)` lists
 installed grants on a target. `g.grants_held_by(ada)` lists direct grants
 across all targets, including inherited branch grants. `grants_reaching`
 also includes grants held by transitive groups. These lists include expired
@@ -1318,10 +1318,14 @@ session.act(MoveTask { task, to: beta })?;
 ```
 
 **Action input and retries.** Call `session.act(input)` for an installed
-action. It returns `Result<A::Made, Refused>`. Return `()`, an entity
+action. It returns `Result<A::Made, A::Refusal>`. Return `()`, an entity
 reference, a key, or identities combined with `Option`, tuples of up to
 four members, or `BoundedVec`. Read current values through a new pin.
 Use `once_per = field` on the action to derive a key automatically.
+Submit it with `session.act(input)`. A batch, subaction, or signed merge
+cannot give that action its own receipt. When another principal executes a
+plan, their identity scopes the key. An implicit actor subject must still
+match the subject bound into the plan.
 A declared key takes precedence over an explicit key. For a webhook or HTTP
 request without a declared key, call `session.act_keyed(key, input)`.
 Choose `IdempotencyKey::uuid_v7`, `windowed` or `unbounded` according to
@@ -1330,6 +1334,24 @@ subject, canonical input, and any reviewed head and reads into one plan.
 A matching retry returns the original identities. A different request
 returns `Refused::IdempotencyConflict { .. }`. A retired key returns
 `Refused::IdempotencyExpired`. Neither refusal runs the action again.
+
+**Inline actions.** A `#[worth_query_decl::part(...)]` collects its action
+methods and their `with = Resource` declarations. A handler accepting a part
+draft can run in every program containing that part and its resources.
+A handler accepting the whole program draft stays specific to that program.
+For scheduled actions use `schedule` with no input or provide named inputs
+such as `schedule(increment = 1)`. An optional `&Occurrence` comes before
+the inputs. With `edits(insert)`, pass the new row directly to `session.act`.
+Pass a `StagedBlobId` directly to an action accepting a staged upload.
+
+**Inspect a plan.** Use `branch()`, `reviewed_head()` and `retry_policy()`
+before execution. Repeating the same key is harmless. Two different keys
+make the plan unusable. Check `error.stale_plan_reason()` to distinguish
+a different branch, a changed head, an expired review and changed evidence.
+`error.moved_heads()` gives the expected and current positions when a head
+comparison supplied both. For a refused write, `error.write_violation()`
+borrows its action, entity, field, verb and reason. An authorized step-up
+refusal supplies its intent and target through `error.step_up_challenge()`.
 
 **Write what the reader reviewed.** Actions default to `basis = latest`.
 For an edit that requires the exact revision a reader saw, declare
@@ -1356,12 +1378,12 @@ pub fn approve_cost(
 let shown = session.durable_shown()?;
 show_cost(shown.pin().view(task)?.cost)?;
 let key = IdempotencyKey::unbounded(operation_id);
-let plan = session.plan_reviewed(shown.head(), key, ApproveCost { task, cost })?;
+let plan = session.plan((shown.head(), key, ApproveCost { task, cost }))?;
 let result = session.execute(&plan, None)?;
 ```
 
 You can also keep the head of the `Shown` offered by a live display.
-`act` and `plan` accept latest actions. `plan_reviewed` takes a reviewed
+`act` and `plan` accept latest actions. `plan` takes a reviewed
 action and the head that the reader saw. A proof must cover `plan.intent()`.
 
 **Retry after a restart.** Before submitting the write, save
@@ -1375,7 +1397,7 @@ use worth_query_ops::OpsSessionExt;
 
 let reviewed = session.decode_reviewed_head(&token)?;
 let key = IdempotencyKey::unbounded(operation_id);
-let plan = session.plan_reviewed(&reviewed, key, ApproveCost { task, cost })?;
+let plan = session.plan((&reviewed, key, ApproveCost { task, cost }))?;
 let retry = session.execute(&plan, None)?;
 ```
 
@@ -1402,22 +1424,24 @@ const TWO: QuorumExpr = QuorumExpr::AtLeast {
 };
 
 #[derive(WorthEntity)]
-#[worth(name = "qms.release_basis")]
+#[worth(binary, name = "qms.release_basis")]
 pub struct ReleaseBasis {
     pub revision: i64,
 }
 
-#[derive(WorthApprovalCase)]
-#[worth(name = "qms.release_case", version = 1, reads(Eco::REVISION), subject = Eco, output = ReleaseBasis)]
-pub struct ReleaseCaseOf;
+#[worth_query_host::read(program=Qms,name="qms.release_case")]
+pub fn release_case_of(reads:&Reads,eco:EntityRef<Eco>)->Answer<ReleaseBasis> {
+    let revision = reads.field(eco, Eco::REVISION)?
+        .present().ok_or_else(|| Error::not_found_entity(eco.id()))?;
+    Ok(ReleaseBasis { revision })
+}
 
 #[worth_query_host::action(
     name = "qms.release",
     version = 2,
     subject = eco,
     writes(Eco),
-    quorum = TWO,
-    approves = ReleaseCaseOf
+    quorum(TWO, reviewing = release_case_of)
 )]
 pub fn release_eco(
     draft: &mut Draft<'_, Qms, ReleaseEco>,
@@ -1428,11 +1452,6 @@ pub fn release_eco(
 }
 
 let (home, _) = HomeBuilder::<Qms>::new(media, config)
-    .bind_case::<ReleaseEco>(|reads, id, _input| {
-        let revision = reads.field(EntityRef::new(id)?, Eco::REVISION)?
-            .present().ok_or_else(|| Error::not_found_entity(id))?;
-        Ok(reads.case(ReleaseBasis { revision }))
-    })
     .open()?;
 
 let session = home.session(author)?;
@@ -1542,11 +1561,7 @@ the complete quorum and current rights again. To allow an audited bypass,
 add `bypassable_by = Role::Override` to the declaration. Every execution
 of a quorum action goes through `session.execute(&plan, None)`.
 
-**Approving a typed case.** The action declares its case producer directly.
-Register its implementation with `bind_case::<ReleaseEco>` at every
-open. Derive `WorthApprovalCase` with an explicit `subject`, an `output`
-row derived with `WorthEntity` and a nonempty `reads(...)` declaration.
-Use the callback's confined reader to read and return the projection.
+**Reviewing an action.** Declare the read and the action together in the program. The read returns a binary record with the fields reviewers may see.
 The host evaluates it anew for each preview, vote, readiness check and
 execution attempt. A change to the action, input, subject, producer name
 or version, canonical output or ordered answer identities changes the
@@ -2433,8 +2448,7 @@ diff operations. The receiver of `diff` is the newer state.
 
 ```rust
 let plan = session.plan(EditPart { part, depth })?.keyed(key);
-let prepared = session.prepare_preview(
-    &plan, None,
+let prepared = session.with((&plan, None))?.inspect(
     |_, head| head.output::<Mesh>(part),
 )?;
 let acted = match prepared {
@@ -2454,9 +2468,17 @@ policy moved it refuses, usually with `REL_HEAD_MOVED` (`err.head_moved_branch()
 unused, so prepare again under the same key. While a keyed preview is staged,
 other runs of its key in the home answer `InFlight`. Dropping it frees the
 key. Without a request key, `prepared.settled()?` gives the pair directly.
+`session.with(input)?` uses the same `Proposal` result with a unit inspection.
+Match `Proposal::Settled((), world)` for a new settlement and
+`Proposal::Answered(made)` for a replay.
 
-**Outcomes.** `act`, `act_keyed` and `execute` return `Result<A::Made, Refused>`.
-When publication is uncertain, reopen and reconcile with the original key.
+**Outcomes.** `act`, `act_keyed` and `execute` return `Result<A::Made, A::Refusal>`.
+The handler chooses the refusal type. For a handler returning `Done` the
+success value is `()` and the refusal is `Error`. Use `.map_err(Refused::from)`
+on host errors when matching retry outcomes or `UnbornQuestionSubject`.
+If `error.is_indeterminate()` is true, reopen and reconcile with the
+original key. HTTP reports `503 INDETERMINATE` with `retryable: false`.
+The WAL may already contain the write.
 `Refused::InFlight` means a competing attempt still holds the key. Domain
 checks in `execute_checked` can refuse the write before publication.
 
@@ -2537,13 +2559,17 @@ pub struct Face {
 pub struct Dimension {
     pub part: EntityRef<Part>,
     #[worth(follows)]
-    pub face: Ref<Face>,
+    pub face: FollowRef<Face>,
 }
 ```
 
-In a producer declaring `emits(Face)`, a plain `rows.put(key, row)?` registers
-a birth. Supply donors only for a topology change. Each split side uses its
-own emitted key as its discriminator. A merge requires distinct inputs.
+When a field follows the emitted table, `rows.put(key, row)?` retains the
+surviving slot's name and its lineage. A new slot gets a birth, including
+inside a ranked producer. Supply donors only for a topology change. Each
+split side uses its emitted key as its discriminator. Merges accept iterators
+and borrowed slices of distinct keys. Repeating an explicit claim must
+identify exactly the same donors. An invalid donor declaration aborts the
+batch, including on tables with no automatic naming.
 
 ```rust
 rows.put(FaceKey(1), left)?.split_from(FaceKey(0))?;
@@ -2560,6 +2586,31 @@ replacement. A unique live successor returns `Followed::Live(id)`. Handle
 `Retired` and `Withheld` separately. To require unbroken dimensions at
 publication, call `draft.unbroken(Dimension::FACE, part)?` in the action.
 Use `pin.broken(Dimension::FACE, part)?` to list disclosed failures.
+`pin.lineage(selection)?` returns one hop of visible parents and successors.
+Apply a choice with `draft.repair(dimension_id, Dimension::FACE, candidate)?`.
+The action must declare that field writable. WORTH checks the choice against
+the broken selection in the draft.
+
+A settled producer declaring `reads(Hole::ANCHOR, Face::DEPTH)` can follow a
+stored anchor and read its geometry. The resolution tracks both the field
+and its standing, including changes to successor names.
+
+```rust
+let Followed::Live(face) = r.followed(hole, Hole::ANCHOR)? else {
+    return Ok(0);
+};
+let depth = r.read_field(face, Face::DEPTH)?;
+```
+
+Native `#[read]` cursors expose `r.at(hole).anchor_followed()?` beside the
+stored selection. For a mate disclosed with the assembly, use
+`#[worth(follows, within = part)]` with a required part link and a released
+projection of the target.
+
+Use a unit struct with `#[worth_query_host::settle(name = "bore.mass",
+totals(Cut::REMOVED by owner), summary = ExactSum<i64>)]` for an incremental
+owner total. Replace `owner` with a required reference field to group by
+that field. A reader gets `Whole::Undisclosed` when contributors are hidden.
 
 A spatial index on `bounds` can drive a `WorthPairProducer`. Declare restricted
 detail inputs with `sensitive_detail(PartnerPart::UNIT_COST)` and place the
@@ -2567,6 +2618,10 @@ result in a sensitive `Detailed` field. The open evaluator reads only its
 declared open inputs.
 
 ### Persistent entity names and typed splits
+
+Import the manual scheme derives from `worth_query_decl::advanced_naming`
+and `NamePlan` from `worth_query_open::advanced_naming`. A manual
+`rows.name` plan and automatic followed slots are mutually exclusive.
 
 A branch entity can have a persistent name. List its scheme in the program's
 `declare: [..]` list. Each split role declares one discriminator type and accepts
@@ -2850,6 +2905,11 @@ worth_program! {
 }
 ```
 
+A `read` route accepts a listing or an installed `#[read]` with a row
+output. A function read returns a single disclosed row on GET. SSE and
+WebSocket clients follow the same demand through a recorded watch.
+Generated `edits` actions mount with `act`.
+
 Use `Desk::router()?` with `WorthHttpServer::new`. Each whole path
 placeholder supplies one declared query parameter or action input.
 Supply the remaining query parameters as unpadded base64url JSON in
@@ -2873,10 +2933,12 @@ The workshop buyer server decodes a base64url WebAuthn assertion.
 Changing the amount changes the challenge.
 
 A quorum action exposes three POST paths. Send the action input to
-`/plan` for `{digest, review}`. A reviewer sends `{payload, digest}`
+`/plan` for `{digest, review}`. The `review` fields come from the read
+named by `reviewing`. A reviewer sends `{payload, digest}`
 to `/approve`. Send the same envelope to `/execute` to commit. Here
 `payload` is the original request body. The server reconstructs the
-proposal for each request and refuses a changed digest. The home
+proposal and refuses a changed digest. An exact retry of a committed keyed
+execution replays its receipt even when the write changed the review. The home
 records votes. Any worker serving that home can complete the operation.
 
 ### Pin the wire contract and generate clients
@@ -3328,13 +3390,19 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 
   let answer = session.read_with_explain(TaskCost { task })?;
   let observed = answer.explain();
+  // Dependencies are normalized and coalesced. They do not trace call order.
+  let cache = answer.cache;
+  let deadline = answer.valid_until;
   ```
 
-  Use `session.read(TaskCost { task })?` for the value alone. A refused read
-  also has `explain()`. A foreign key with `inverse = lines` gives the parent
+  Declare `TaskCost` in the program. Pass the same request to `session.read`,
+  `session.explain`, `session.watch` or `world.read`. Use `world.inspect`
+  for callback inspection. A refused read also has `explain()`. A foreign key with `inverse = lines` gives the parent
   cursor a `lines()` method. Use `po.lines().order_by(PoLine::LINE).select::<LineView>()?`
   with a `#[worth_query_decl::view(of = PoLine)]` containing the order field.
-  The host projects all children in a batch. Use `r.fold::<OrderTotal>(first)?`
+  To bound the projection, insert `.page(after, limit)` before `.select`.
+  Start with `None` and resume after the last child entity on the same pin.
+  Use `r.fold::<OrderTotal>(first)?`
   for a declared reader fold on that snapshot. It returns `Whole::Undisclosed`
   when the fold requires a line the reader cannot see.
 - **Lists.** Use `query_all(query)` for all disclosed rows in order.
@@ -3432,6 +3500,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   or an identified edge whose own row is hidden, is never entered nor
   counted: it answers exactly like one that does not exist.
 
+  A recipe that only needs identities can use `neighbor_ids` or
+  `neighbor_ids_in`. Call `.complete()?` on the result before computing a
+  total or an expiry over all visible neighbors. For a bounded list, check
+  `.truncated()` and take `.into_prefix()`.
+
   To find a connected component, pass relations with the same declared
   entity at both ends. The program must declare the root entity even for
   an empty relation list. The walk checks both endpoint tables before
@@ -3516,8 +3589,10 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   session may not see answers `false`, as an absent one does.
 - **History.** `session.pin_at(PinTarget::Commit(commit))` reads history, disclosed under
   today's authority; `session.pin_at(PinTarget::Commit(to))?.diff_from(&session.pin_at(PinTarget::Commit(from))?)?`
-  (via `worth_query_ops::OpsReadExt`) lists the rows two commits differ by. `session.commit_log(after, limit)` and `session.commit_info(commit)`
-  (via `worth_query_ops::OpsSessionExt`) list commits. `record.replayed_from()` names the original commit of a
+  (via `worth_query_ops::OpsReadExt`) lists the rows two commits differ by.
+  Use `session.history().commit_log(after, limit)?` to page through commits.
+  Follow a parent with `session.history().commit_info(commit)?`.
+  `record.replayed_from()` names the original commit of a
   cherry-pick, revert or reapplied merge.
 - **Snapshot differences.** With `worth_query_ops::OpsReadExt` in scope, `let changes = pin.diff_from(&earlier)?` works
   across branches. A different home, principal or purpose returns
@@ -3667,7 +3742,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `session.durable_branch_head()?` refuse memory-only forks and gestures
   with `HOST_SPECULATIVE_BRANCH` (`err.code() == "HOST_SPECULATIVE_BRANCH"`). After adoption, select the parent to
   review the landed change. A history position alone cannot authorize a write.
-- **Reviewed actions.** Pass `shown.head()` to `session.plan_reviewed`. A new request
+- **Reviewed actions.** Pass `shown.head()` to `session.plan`. A new request
   against a different Home or branch, or a head that moved through publication
   (even away and back), returns `REL_HEAD_MOVED` (`err.head_moved_branch()`) without rebasing, publishing
   or consuming the key. Review the changed head before resubmitting.
@@ -3848,7 +3923,7 @@ A teller can replace a hold without first looking up the balance.
 
 ```rust
 fn replace_hold(teller: &Session<Bank>, hold: EntityRef<Allocation>, cents: i64)
-    -> Result<(), worth_query_host::Refused>
+    -> Result<(), worth_query_host::Error>
 {
     teller.act(ReplaceHold { hold, cents })
 }
@@ -3904,7 +3979,7 @@ fn withdraw(
     teller: &Session<Bank>, account: EntityRef<Account>, key: IdempotencyKey,
 ) -> Result<EntityRef<Allocation>, Withdrawal> {
     let plan = teller.plan(WithdrawAction { account }).map_err(Error::from)?.keyed(key);
-    teller.execute_checked(&plan, None, |_| Ok(()))
+    teller.execute(&plan, None)
 }
 ```
 
@@ -4068,8 +4143,9 @@ match live.poll()? {
   discards pending notices without a callback. Use a change stream when the
   display needs to recover from lag. Keep callbacks short and drop the watch
   to unsubscribe.
-- **A computed value.** Open `session.watch(|reader, as_of| ..., wake)?`.
-  Use the supplied reader for all inputs and the supplied time for validity.
+- **A computed value.** Open `let mut watch = session.watch(OrderPage { order })?`
+  and register `watch.on_dirty(wake)?`. For a clock-dependent calculation use
+  `session.watch_sample(|reader, as_of| ..., wake)?` with the supplied time.
   The computation may be retried. Keep it free of side effects. Poll once,
   then schedule a poll on each wake and at the earliest `watch.next_wake()?`.
   WORTH tracks changes to the rows and relations read on each turn, including
@@ -4078,9 +4154,11 @@ match live.poll()? {
   contention. `Live::Refused` replaces it with a refusal and keeps watching.
   Clear the display on `Live::Withdrawn`. For a separate renderer handoff,
   use `let frame = watch.frames()?` and call `frame.accept()?` at delivery.
-  An abandoned frame leaves the answer due.
+  An abandoned frame leaves the answer due. `frame.revision()` reports the
+  last accepted revision of this watch. It reveals no branch commit count.
+  Call `watch.close()` to unsubscribe.
 - **A screen with several sources.** Open `session.frames()?` and
-  schedule polls with `on_dirty` and `next_wake`. Handle withdrawal first.
+  schedule polls with `display.changes().on_dirty(wake)?` and `next_wake`. Handle withdrawal first.
   Read all siblings from the offered pin and call `display.accept(offer)?`.
   Pass a failed question to `display.refuse(offer, error)`. A delivered
   decline clears the offer and its old answer. A transient failure can retry.
@@ -4196,10 +4274,30 @@ target and no substitution leaves a `MissingTerminal` gap at the root
 unless the step already has a refusal. No child is inferred for an unknown
 owner.
 
+For automatic registration, put the pair declaration directly on the
+deciding function. This works inside a `#[part]` implementation too.
+
+```rust
+#[worth_query_host::settle(name = "bore.clearance",
+    pairs(left = Boxes, right = Boxes, row = Fit, pad = 0.25),
+    reads(Solid::DRILLED))]
+pub fn clearance(r: &mut ProducerReads<'_, Clearance>,
+    a: EntityRef<Solid>, b: EntityRef<Solid>)
+    -> Result<Option<FitOpen>, Unproduced> {
+    let drilled = r.read_field(a, Solid::DRILLED)? || r.read_field(b, Solid::DRILLED)?;
+    Ok(Some(FitOpen { clash: !drilled }))
+}
+```
+
+List the producer and row in the program. `session.watch` can read
+`r.pairs::<Clearance>(PairQuery::Window { probe, clearance: 0.0 })?`
+together with a reduction on the same snapshot. Handle gaps even when
+there are no hits. The window tracks both entrants and departures.
+
 Read the pairs of one end, whichever side it is on:
 
 ```rust
-use worth_query_ops::{OpsReadExt, PairQuery};
+use worth_query_host::PairQuery;
 let page = pin.pairs::<FindNear>(PairQuery::Left(part))?;
 match page.complete() {
     Ok(rows) => show(&rows),
@@ -4418,10 +4516,19 @@ vote returns `Recorded` and each rule assesses it at the current fence.
 - **Gestures.** `session.begin_gesture()?` opens a temporary session for
   isolated edits you `adopt(None)` as one undo step, or `cancel()`.
   Use `adopt(Some("Move bolt"))` to label that step in
-  `OpsSessionExt::commit_log(None, limit)?`. Every branch reader sees the
+  `session.history().commit_log(None, limit)?`. Every branch reader sees the
   summary, even when the edited rows are hidden.
   Ticks write no WAL and copy no environment.
   Dropping the gesture discards it. Only adoption can be durable.
+- **Review and inspection.** `world.diff(&before)?` returns disclosed `rows`
+  and `edges`. Row updates retain field identities and both class owners.
+  Use `review.with_sides(index, |target, source, base| ...)` with an index below
+  `review.base_count()` to inspect the exact review inputs. A disputed
+  cherry-pick accepts side choices before publication. Use
+  `session.branches().discard_merge_review(source)?` to drop a saved draft.
+  Approval `verdict()` is `Pass`, `Fail` or `Unknown`. Only `Pass` is ready.
+  Inspect `rules()` and `gates()` for disclosed progress. Owners can call
+  `home.govern_read(|g| g.has_role(who, &role))` to check enrollment.
 - **Undo and history.** Take `let shown = session.durable_shown()?`
   and show `shown.pin().commit_log(None, limit)?`. Pass
   `let seen = shown.head().position()` to `session.history().undo(seen)?`
@@ -4508,7 +4615,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   Both branches require `Enter` and `Read`, and the target also requires
   `Merge` or `Approve`. Changed heads return `MergePlanChanged`. Missing
   and withheld drafts both return `None`. Start a new review in either case. Use
-  `branches.discard_merge_review(source)?` (via `worth_query_ops::OpsSessionBranchesExt`) to delete your own draft.
+  `branches.discard_merge_review(source)?` to delete your own draft.
   Landing clears all reviewers' drafts for that branch pair atomically.
 - **Carry choices after repair.** Use
   `let reopened = review.refresh()?;` to rebuild on the
@@ -5583,14 +5690,19 @@ order, and the ERP supplies its answer. Whatever rows a plugin's grants
 open, a sync job can write that acknowledgement and nothing else:
 
 ```rust
-#[derive(WorthEntity)]
-#[worth(name = "workshop.erp_sync", answers = ErpHandoff)]
-pub struct ErpSync {
-    pub po: EntityRef<PurchaseOrder>,
-    #[worth(evidence)]
-    pub asked: EvidenceRef<ErpHandoff>,
-    #[worth(answer = job)]
-    pub ack: Option<ErpAck>,
+#[worth_query_host::question(name = "workshop.erp_handoff", about=PurchaseOrder,
+    answered_by=worker(row=ErpSync,name="workshop.erp_sync",field=po,value=ErpAck,
+        job=SyncPurchaseOrderToErp,destination=0x5750_4f01,operation=1,purpose=ERP_SYNC),
+    lease="60s",attempts=3)]
+pub fn erp_handoff(
+    reads: &Reads<'_, Workshop, ErpHandoff>,
+    order: &EntityRef<PurchaseOrder>,
+) -> Result<PoRef, Demanded<SyncRefused>> {
+    let number = reads
+        .at(*order)
+        .number()
+        .map_err(worth_query_host::Error::from)?;
+    Ok(PoRef { number })
 }
 ```
 
@@ -5620,15 +5732,13 @@ and dispatches it there too. No pre-flight read can race it:
 #[worth_query_host::action(
     name = "workshop.submit_order",
     subject = order,
-    writes(PurchaseOrder, ErpSync),
-    with = JobDispatcher<Workshop>
+    writes(PurchaseOrder::ERP_STATUS, ErpHandoff)
 )]
 pub fn submit_order(
     d: &mut Draft<'_, Workshop, SubmitOrder>,
-    jobs: &JobDispatcher<Workshop>,
     order: EntityRef<PurchaseOrder>,
     number: u64,
-    options: JobOptions,
+    authority: SubmitAuthority,
 ) -> Result<JobId, Error> {
     match d.read_field(order, PurchaseOrder::ERP_STATUS) {
         Ok(Some(ERP_DRAFT)) => {}
@@ -5638,18 +5748,34 @@ pub fn submit_order(
         Err(e) => return Err(e.into()),
     }
     d.set(order, PurchaseOrder::ERP_STATUS, ERP_SUBMITTED)?;
-    let sync = d.request_answer::<ErpSync>(order)?;
-    Ok(jobs.dispatch::<SyncPurchaseOrderToErp>(d, &sync, options)?)
+    let (_, job) = d.ask::<ErpHandoff>((order, authority.to_job_authority()?))?;
+    Ok(job)
 }
-
-buyer.act(SubmitOrder { order, number, options })?
 ```
 
-`options.authority` is `JobAuthority::Delegated`. The buyer delegates its
+For a person use `answered_by = person(row = ..., name = "...", field = ...,
+value = ...)` and `tx.ask::<Q>(subject)`. For a fixed workload add
+`agent = PRINCIPAL` to `worker(...)` and pass just the subject. Workshop
+passes a delegation chosen at submission. Both worker forms require the
+program's `JobDispatcher` resource and the job record and effect declarations.
+The worker question in `writes(...)` implies external work. A failed dispatch
+aborts the whole attempt, even if the handler catches the error. A worker can
+read `job.id()`, `job.attempt()` and `job.renewal_deadline()?` without exposing
+the lease. Fund's `VarQuestion` also declares a part layout and two landing
+lanes. Its request includes the job options and a direct-lane flag.
+
+The buyer delegates its
 order rights to the plugin's principal for the plugin's purpose through
 `session.grant(..)` (via `worth_query_ops::OpsSessionExt`). The write-back is decided on that
 delegation as it stands when the result lands: a buyer deactivated
 mid-job, or a revoked delegation, refuses it with `403`.
+
+**Webhook ordering.** Workshop declares `webhook(as = ErpShipments,
+provider = "erp", destination = 0x5750_4f11, operation = 1, purpose = ERP_SYNC)`
+and `sequence(subject(number), seq = seq)` on its shipment action. Mount the
+generated provider on the signed ingress. The provider verifies the exact
+body before admission. Its durable cursor survives undo of the business
+change. Add `staged = PRICE_INTAKES` to the webhook for a reviewed intake.
 
 **Two plugins, because admission is per plugin.** A manifest declares one
 admission mode. The `erp-sync` plugin is `Direct`: it serves the sync lane
@@ -5756,7 +5882,7 @@ save_request(shown.review_token()?, operation_id, BOLTS, quoted)?;
 let line = line_ref(BOLTS.0, BOLTS.1);
 let acceptance = AcceptPrice { line, price: quoted };
 let key = IdempotencyKey::unbounded(operation_id);
-let plan = buyer.plan_reviewed(shown.head(), key, acceptance)?;
+let plan = buyer.plan((shown.head(), key, acceptance))?;
 let proof = browser.step_up(&buyer_door, desk.issuer(), &plan)?;
 buyer.execute(&plan, Some(&proof))?;
 let review = desk.review(&lead, intake)?;

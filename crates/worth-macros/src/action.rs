@@ -12,29 +12,32 @@ use crate::fields::{emit_row, named_fields, RowMode};
 use parts::{composed_writes, emit_probes, fresh_auth, resolve_subject, written};
 
 const KEYS: &str =
-    "name, version, basis, subject, probes(..), writes(..), writes_from(..), effect, fresh_auth(..), requires, quorum, approves, branch_quorum, bypassable_by";
+    "name, version, basis, subject, probes(..), writes(..), writes_from(..), effect, fresh_auth(..), requires, quorum(RULE, reviewing = some_read), branch_quorum, bypassable_by";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
-    derive_with_binding(input, false)
-}
-
-pub(crate) fn derive_with_binding(input: DeriveInput, action_bound: bool) -> Result<TokenStream> {
-    derive_action(input, action_bound, TokenStream::new())
+    derive_action(input, TokenStream::new(), false)
 }
 
 pub(crate) fn derive_action(
     input: DeriveInput,
-    action_bound: bool,
     edit: TokenStream,
+    once_per: bool,
 ) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
     let mut fields = named_fields(&input, "action")?;
     let name = attrs.name("acme.open_account")?;
     let version = attrs.version()?;
-    let batchable = !attrs.has("fresh_auth")
-        && !attrs.has("quorum")
-        && !attrs.has("branch_quorum")
-        && (!attrs.has("basis") || attrs.get("basis")?.word()? == "latest");
+    let admission = if once_per {
+        quote!(::worth_query_decl::lowering::OncePer)
+    } else if attrs.has("fresh_auth") {
+        quote!(::worth_query_decl::lowering::FreshAuthentication)
+    } else if attrs.has("quorum") || attrs.has("branch_quorum") {
+        quote!(::worth_query_decl::lowering::QuorumApproval)
+    } else if attrs.has("basis") && attrs.get("basis")?.word()? != "latest" {
+        quote!(::worth_query_decl::lowering::HeadReview)
+    } else {
+        quote!(())
+    };
     let mut posture = TokenStream::new();
     let basis = match attrs.take("basis")? {
         None => quote!(::worth_query_decl::lowering::Latest),
@@ -64,9 +67,10 @@ pub(crate) fn derive_action(
     };
     let probes = attrs.optional_names("probes")?;
     let subject_entry = attrs.take("subject")?;
+    let mut pure = false;
     if let Some(entry) = attrs.take("effect")? {
         match entry.word()?.as_str() {
-            "pure" => {}
+            "pure" => pure=true,
             "external" => posture.extend(quote!(.external_effect())),
             _ => {
                 return Err(Error::new(
@@ -85,23 +89,43 @@ pub(crate) fn derive_action(
     }
     let ident = &input.ident;
     let mut binding = TokenStream::new();
-    if batchable {
-        binding.extend(quote!(#[diagnostic::do_not_recommend] impl ::worth_query_decl::lowering::Batchable for #ident {}));
+    if once_per {
+        posture.extend(quote!(.once_per()));
     }
+    binding.extend(quote!(impl ::worth_query_decl::lowering::BatchPolicy for #ident {type Admission=#admission;}));
     let mut case_path: Option<syn::Path> = None;
     if let Some(entry) = attrs.take("quorum")? {
-        let quorum = entry.path()?;
-        let producer = attrs.required("approves", "an entity quorum")?;
-        let case = producer.path()?.clone();
-        posture.extend(quote!(.quorum::<#case>(#quorum)));
+        let shape = "quorum(RULE, reviewing = some_read)";
+        let [rule, review, extra @ ..] = entry.list(shape)? else {
+            return Err(Error::new(entry.span(), shape));
+        };
+        if !matches!(rule.value, crate::attr::Value::Flag) || !review.path.is_ident("reviewing") {
+            return Err(Error::new(entry.span(), shape));
+        }
+        let quorum = &rule.path;
+        let mut case = review.path()?.clone();
+        let last = case
+            .segments
+            .last_mut()
+            .ok_or_else(|| Error::new(review.span(), shape))?;
+        last.ident = crate::fields::snake_to_pascal(&last.ident);
+        let subject = subject_entry
+            .as_ref()
+            .ok_or_else(|| Error::new(entry.span(), "a quorum requires subject = field"))?
+            .path()?;
+        let args = match extra {
+            [] => Vec::new(),
+            [args] if args.path.is_ident("inputs") => args.names()?,
+            _ => return Err(Error::new(entry.span(), shape)),
+        };
+        posture.extend(quote!(.quorum::<#case>(#quorum,Self::Subject::TARGET)));
         binding.extend(quote! {
             impl ::worth_query_decl::lowering::Approves for #ident {
-                type Case = #case;
+                type Review = #case;
+                fn reviewing(&self)->#case {#case{#subject:self.#subject,#(#args:self.#args.clone()),*}}
             }
         });
         case_path = Some(case);
-    } else if let Some(entry) = attrs.take("approves")? {
-        return Err(Error::new(entry.span(), "approves requires quorum"));
     } else if let Some(entry) = attrs.take("branch_quorum")? {
         let quorum = entry.path()?;
         posture.extend(quote!(.branch_quorum(#quorum)));
@@ -117,16 +141,10 @@ pub(crate) fn derive_action(
     }
     let (subject_ty, subject_body) =
         resolve_subject(subject_entry, case_path.as_ref(), &fields, attrs.span())?;
-    let host_binding = match (action_bound, &case_path) {
-        (false, None) => quote!(::worth_query_decl::__macro::ManualBound),
-        (true, None) => quote!(::worth_query_decl::__macro::HostBound),
-        (false, Some(case)) => quote!(<#case as ::worth_query_decl::__macro::CaseBinding>::Binding),
-        (true, Some(case)) => quote!(
-            ::worth_query_decl::__macro::BothBound<
-                ::worth_query_decl::__macro::HostBound,
-                <#case as ::worth_query_decl::__macro::CaseBinding>::Binding,
-            >
-        ),
+    let host_binding = if case_path.is_some() {
+        quote!(::worth_query_decl::__macro::ReviewBound)
+    } else {
+        quote!(::worth_query_decl::__macro::ManualBound)
     };
     attrs.finish(KEYS)?;
     let is_empty = fields.is_empty();
@@ -151,22 +169,28 @@ pub(crate) fn derive_action(
     } else {
         quote!(.composed(&[#(<#sources as ::worth_query_decl::lowering::WorthAction>::ACTION),*]))
     };
+    let rows = &written_out.whole_rows;
+    let infer = quote!(false #(|| <#rows as ::worth_query_decl::lowering::WorthRow>::DISPATCHES_JOB)* #(|| <#sources as ::worth_query_decl::lowering::WorthAction>::ACTION.is_external())*);
+    let validate=pure.then(||quote!{
+        const _: () = assert!(!(#infer),concat!("action `",stringify!(#ident),"` dispatches external work through writes(",stringify!(#(#writes),*),"). Remove `effect = pure`."));
+    });
     let write_impls = written_out.impls;
     Ok(quote! {
+        #validate
         #(impl ::worth_query_decl::lowering::Composes<#sources> for #ident {})*
         #row
         #binding
         impl ::worth_query_decl::lowering::WorthAction for #ident {
             type Basis = #basis;
             type Subject = #subject_ty;
-            const ACTION: ::worth_query_decl::lowering::ActionDecl = ::worth_query_decl::lowering::ActionDecl::new(
+            const ACTION: ::worth_query_decl::lowering::ActionDecl = {let action= ::worth_query_decl::lowering::ActionDecl::new(
                 <Self as ::worth_query_decl::lowering::WorthRow>::ROW_NAME,
                 <Self as ::worth_query_decl::lowering::WorthRow>::VERSION,
             )
             .fields(<Self as ::worth_query_decl::lowering::WorthRow>::FIELDS)
             .writes(#writes_const) #edit
             #composed_const
-            #posture;
+            #posture; if #infer {action.external_effect()}else{action}};
 
             fn subject(&self, actor: ::worth_query_decl::EntityId) -> Self::Subject {
                 #subject_body
@@ -180,21 +204,6 @@ pub(crate) fn derive_action(
                 ::worth_query_decl::__macro::ProgramEntry::Action(
                     <Self as ::worth_query_decl::lowering::WorthAction>::ACTION
                 );
-        }
-        #[allow(dead_code)]
-        impl #ident {
-            /// Canonical 32-byte digest of this action's name and typed input slots.
-            pub fn request_digest(self) -> ::core::result::Result<[u8; 32], ::worth_query_decl::Error> {
-                let slots = <Self as ::worth_query_decl::lowering::WorthRow>::into_slots(self)?;
-                let encoded = ::worth_query_decl::lowering::encode_column(&slots)?;
-                ::core::result::Result::Ok(
-                    ::worth_query_decl::lowering::Derivation::application(
-                        <Self as ::worth_query_decl::lowering::WorthAction>::ACTION.name(),
-                    )
-                    .framed(encoded.as_bytes())
-                    .finish(),
-                )
-            }
         }
         #write_impls
         #probe_impls

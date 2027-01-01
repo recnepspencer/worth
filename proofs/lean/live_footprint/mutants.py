@@ -22,6 +22,16 @@ MODEL = "LiveFootprint.lean"
 
 # (label, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str]] = [
+    ("drop posting routes", "(old.toList ++ new.toList).map (Key.posting a)", "[]"),
+    ("omit departing posting", "(old.toList ++ new.toList).map (Key.posting a)", "new.toList.map (Key.posting a)"),
+    ("omit arriving posting", "(old.toList ++ new.toList).map (Key.posting a)", "old.toList.map (Key.posting a)"),
+    ("drop the name record", ".name n :: (old.toList ++ new.toList).map Key.holder",
+     "(old.toList ++ new.toList).map Key.holder"),
+    ("drop the old holder", "(old.toList ++ new.toList).map Key.holder", "new.toList.map Key.holder"),
+    ("drop the new holder", "(old.toList ++ new.toList).map Key.holder", "old.toList.map Key.holder"),
+    ("selector suppresses a point", ".row .. | .placement .. | .posting .. => true",
+     ".placement .. | .posting .. => true"),
+    ("selector suppresses a join", ".row .. | .placement .. | .posting .. => true", ".row .. => true"),
     ("retire old routes before revalidation", "List Key := old ++ next", "List Key := next"),
     ("omit relation and edge keys", "(keys c).any fun k => fp.contains k",
      "match c with | .write e a => fp.contains (.row e a) | _ => false"),

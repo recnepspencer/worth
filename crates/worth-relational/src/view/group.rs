@@ -88,6 +88,32 @@ impl ReadView {
         aspect: worth_id::SchemaAspectId,
         key: &[u8],
     ) -> Result<(), Error> {
+        if self.deadlines.is_none()
+            || !self
+                .schema
+                .deadlines()
+                .contains_key(&self.schema.aspect(aspect)?.table())
+        {
+            return Ok(());
+        }
+        let slot = self.schema.group_slot(aspect)?;
+        // A replay has only the logical address. Recheck disclosure before
+        // collecting any deadline from independently placed members.
+        if self.schema.reduction(aspect)?.reference_owner.is_some()
+            && (!self.exists(owner)? || !self.members_visible(self, slot, aspect, owner, key)?)
+        {
+            return Ok(());
+        }
+        self.disclosed_group_deadlines(slot, owner, aspect, key)
+    }
+
+    fn disclosed_group_deadlines(
+        &self,
+        slot: usize,
+        owner: EntityId,
+        aspect: worth_id::SchemaAspectId,
+        key: &[u8],
+    ) -> Result<(), Error> {
         let Some(display) = &self.deadlines else {
             return Ok(());
         };
@@ -95,9 +121,27 @@ impl ReadView {
         let Some(&deadline) = self.schema.deadlines().get(&table) else {
             return Ok(());
         };
+        let plan = self.schema.reduction(aspect)?;
+        if plan.reference_owner.is_some() {
+            // Equal totals may have different contributors. Only the group
+            // address belongs in the memo, so rediscover current members.
+            let selected = Self {
+                deadline_sources: None,
+                ..self.share()
+            };
+            return self
+                .selected
+                .snapshot
+                .indexes
+                .reduction_index(&self.schema, slot)?
+                .every_member(owner, key, &mut |row| {
+                    selected.exists(row)?;
+                    Ok(true)
+                })
+                .map(drop);
+        }
         // Every member is co-disclosed with this owner. As for the scalar,
         // all inputs must be visible. The deadline can be withheld separately.
-        let plan = self.schema.reduction(aspect)?;
         let visible = self.disclose(|rights| {
             let DisclosedLookup::Visible(at) = self.locate_in(owner, rights)? else {
                 return Ok(false);
@@ -106,7 +150,6 @@ impl ReadView {
                 .observes_sources(rights, at.row(), plan.sources.iter().chain([&deadline]))
         })?;
         if visible {
-            let slot = self.schema.group_slot(aspect)?;
             let first = |after| {
                 self.selected
                     .snapshot
@@ -145,16 +188,65 @@ impl ReadView {
         key: &[u8],
     ) -> Result<bool, Error> {
         let slot = self.schema.group_slot(aspect)?;
-        let compare = |view: &Self| -> Result<Option<Vec<u8>>, Error> {
-            if !view.exists(owner)? || !view.members_visible(view, slot, aspect, owner, key)? {
+        // Memo reuse compares the disclosed answer. On a hit the recorded
+        // group address samples its current deadlines again.
+        Ok(self.disclosed_group(slot, aspect, owner, key)?
+            == old.disclosed_group(slot, aspect, owner, key)?)
+    }
+
+    fn disclosed_group(
+        &self,
+        slot: usize,
+        aspect: worth_id::SchemaAspectId,
+        owner: EntityId,
+        key: &[u8],
+    ) -> Result<Option<Vec<u8>>, Error> {
+        let DisclosedLookup::Visible(at) = self.locate(owner)? else {
+            return Ok(None);
+        };
+        let plan = self.schema.reduction(aspect)?;
+        let visible = if plan.reference_owner.is_some() {
+            self.members_visible(self, slot, aspect, owner, key)?
+        } else {
+            self.disclose(|rights| {
+                self.schema
+                    .observes_sources(rights, at.row(), &plan.sources)
+            })?
+        };
+        if !visible {
+            return Ok(None);
+        }
+        Ok(Some(self.selected.snapshot.indexes.reduction(
+            &self.schema,
+            slot,
+            owner,
+            key,
+        )?))
+    }
+
+    /// A watch must re-arm even when the disclosed total stays equal.
+    pub(super) fn same_group_sample(
+        &self,
+        old: &Self,
+        aspect: worth_id::SchemaAspectId,
+        owner: EntityId,
+        key: &[u8],
+    ) -> Result<bool, Error> {
+        let slot = self.schema.group_slot(aspect)?;
+        let compare = |view: &Self| -> Result<Option<_>, Error> {
+            let selected = Self {
+                deadline_sources: None,
+                ..view.for_display(self.audience.at())
+            };
+            let Some(bytes) = selected.disclosed_group(slot, aspect, owner, key)? else {
                 return Ok(None);
-            }
-            Ok(Some(view.selected.snapshot.indexes.reduction(
-                &view.schema,
-                slot,
-                owner,
-                key,
-            )?))
+            };
+            selected.disclosed_group_deadlines(slot, owner, aspect, key)?;
+            Ok(Some((
+                bytes,
+                selected.valid_until()?,
+                selected.next_deadline()?,
+            )))
         };
         Ok(compare(old)? == compare(self)?)
     }
@@ -283,20 +375,8 @@ impl ReadView {
                     .reduction(&self.schema, position, owner, &key)?;
             origin.collect_selected(std::iter::once(owner))?;
             if origin.tracks_deadlines() && self.schema.deadlines().contains_key(&table) {
-                if plan.reference_owner.is_some() {
-                    origin
-                        .selected
-                        .snapshot
-                        .indexes
-                        .reduction_index(&self.schema, position)?
-                        .every_member(owner, &key, &mut |row| {
-                            origin.collect_selected(std::iter::once(row))?;
-                            Ok(true)
-                        })?;
-                } else {
-                    origin.group_deadline(owner, *aspect, &key)?;
-                    origin.record_deadline(MemoDeadline::Group(owner, *aspect, key))?;
-                }
+                origin.group_deadline(owner, *aspect, &key)?;
+                origin.record_deadline(MemoDeadline::Group(owner, *aspect, key))?;
             }
             Ok(decode_admitted(&bytes, DecodeBudget::STORED)?)
         })

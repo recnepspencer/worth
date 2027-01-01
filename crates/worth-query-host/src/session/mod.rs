@@ -35,11 +35,12 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::lowering::{Action, Declares, ProgramScope, ProjectResources};
 use worth_relational::{BranchHead, ExpectedSharingToken, Reader, MAIN};
 
-pub use approval::Approval;
+pub use approval::{Approval, PlanInput};
 pub use blobs::BlobUpload;
 pub use branches::SessionBranches;
 pub use conflict::{Conflict, ConflictSeal, HistoryOperation, Resolution, ReviewTarget};
 pub use landing::LandingOutcome;
+pub use preview::Stage;
 pub use refs::RefTransaction;
 pub use review::ConflictReview;
 pub use secrets::reveal_intent;
@@ -52,7 +53,7 @@ pub(crate) use watches::{LiveId, Watches};
 use crate::{
     home::{Core, Home, Standing},
     read::{Explained, Read, ReadHead, ReadRefusal},
-    write::{InstalledAction, Plan, Refused},
+    write::{InstalledAction, Plan},
     Error,
 };
 
@@ -239,20 +240,16 @@ impl<P: ProgramScope> Session<P> {
         ))
     }
 
-    fn observe(&self, receipt: Option<worth_home::Receipt>) {
-        if let (Some(slot), Some(receipt)) = (&self.publication, receipt) {
-            drop(slot.set(receipt));
-        }
+    fn released<R>(&self, result: (R, Option<worth_home::Receipt>)) -> R {
+        crate::write::observe_receipt(self.publication.as_deref(), result)
     }
-
     /// Commit the action, deriving the key when it declares once_per.
     pub fn act<A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest>>(
         &self,
         input: A,
-    ) -> Result<A::Made, Refused>
+    ) -> Result<A::Made, A::Refusal>
     where
         P: Declares<Action, A>,
-        Refused: From<A::Refusal>,
     {
         let plan = Plan::installed::<P>(
             self.program().name(),
@@ -269,10 +266,9 @@ impl<P: ProgramScope> Session<P> {
         &self,
         key: crate::IdempotencyKey,
         input: A,
-    ) -> Result<A::Made, Refused>
+    ) -> Result<A::Made, A::Refusal>
     where
         P: Declares<Action, A>,
-        Refused: From<A::Refusal>,
     {
         let plan = Plan::installed::<P>(
             self.program().name(),
@@ -282,17 +278,16 @@ impl<P: ProgramScope> Session<P> {
             None,
         )?
         .keyed(key);
-        self.execute_checked(&plan, None, |_| Ok(()))
+        self.execute(&plan, None)
     }
 
     pub fn execute<A: InstalledAction<P>>(
         &self,
         plan: &Plan<A>,
         proof: Option<&worth_authz::FreshAuthProof>,
-    ) -> Result<A::Made, Refused>
+    ) -> Result<A::Made, A::Refusal>
     where
         P: Declares<Action, A>,
-        Refused: From<A::Refusal>,
     {
         self.execute_checked(plan, proof, |_| Ok(()))
     }
@@ -325,8 +320,7 @@ impl<P: ProgramScope> Session<P> {
         if receipt.is_none() {
             check(&made)?;
         }
-        self.observe(receipt);
-        Ok(made)
+        Ok(self.released((made, receipt)))
     }
 
     /// Credentials are never staged in a keyed receipt.
@@ -348,13 +342,12 @@ impl<P: ProgramScope> Session<P> {
             (plan.subject().into(), None, None),
             None,
             plan.intent(),
-            crate::write::Repeat::Fresh,
+            None,
             None,
             &mut |draft| A::apply(draft, plan.input()?, resources),
             None,
         )?;
-        self.observe(receipt);
-        Ok(answer)
+        Ok(self.released((answer, receipt)))
     }
     /// The current position for history and conditional deletion, including previews.
     #[inline]
@@ -393,6 +386,14 @@ impl<P: ProgramScope> Session<P> {
         self.pin()?.read(query)
     }
 
+    /// Direct recorded dependencies, without transferring the answer.
+    pub fn explain<Q: Read<P>>(
+        &self,
+        query: Q,
+    ) -> Result<std::sync::Arc<worth_relational::RecordedReads>, ReadRefusal> {
+        self.read_with_explain(query)
+            .map(|answer| answer.dependencies)
+    }
     /// Require an exact trace of the fields and relationships the function observed.
     pub fn read_with_explain<Q: Read<P>>(
         &self,
@@ -417,11 +418,14 @@ mod standing;
 impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     /// Commit installed actions atomically and return new row IDs in insertion order.
     pub fn batch(&self, batch: crate::Batch<P>) -> Result<Vec<EntityId>, Error> {
-        batch.execute(
-            &self.inner.core,
-            self.resources_ref()?,
-            (self.current_branch()?, self.reader()),
-            self.principal(),
-        )
+        batch
+            .execute(
+                &self.inner.core,
+                self.resources_ref()?,
+                (self.current_branch()?, self.reader()),
+                self.principal(),
+                None,
+            )
+            .map(|result| self.released(result))
     }
 }

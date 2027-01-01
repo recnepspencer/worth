@@ -480,9 +480,7 @@ fn assert_retry_refuses(calculate: Calculation) {
             cancel: false,
             ops: worth_query_decl::BoundedVec::new(vec![BalanceOp::SeedPricingRetry]).unwrap(),
         });
-        let stop = result
-            .err()
-            .and_then(|e| worth_query_host::Error::from(e.clone()).interruption());
+        let stop = result.err().and_then(|e| e.interruption());
         assert_eq!(
             stop,
             Some(worth_query_host::Interruption::BudgetExceeded),

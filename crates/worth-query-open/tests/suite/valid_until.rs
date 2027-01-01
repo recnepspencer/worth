@@ -365,7 +365,6 @@ fn rely_with(
         }])
         .unwrap(),
     })
-    .map_err(worth_query_host::Error::from)
     .map(drop)
 }
 
@@ -639,7 +638,7 @@ fn recorded_watch_resamples_at_equality_and_tracks_a_changed_deadline() {
     let (time, _home, s) = world();
     let row = quote(&s, 1, Some(at(4)));
     let mut watch = s
-        .watch(
+        .watch_sample(
             move |r, now| Ok(r.row(row)?.until.is_some_and(|until| now >= until)),
             || {},
         )

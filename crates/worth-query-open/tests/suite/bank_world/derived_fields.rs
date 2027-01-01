@@ -185,13 +185,17 @@ fn observed_by_ada(hidden_rate: &str) -> Vec<String> {
     let ada = open_account(&teller, NORTH, hub, "ada").account;
     let bea = open_account(&teller, SOUTH, hub, "bea").account;
     let (mine, _) = (sub_account(&teller, ada), sub_account(&teller, bea));
-    settled(
-        &teller,
-        Teller::ops([BankOp::SetAccountRate {
-            account: bea,
-            rate: decimal(hidden_rate),
-        }]),
-    );
+    let before = teller.pin().unwrap().commit();
+    let (_, receipt) = teller
+        .observe_publication(|session| {
+            session.act(Teller::ops([BankOp::SetAccountRate {
+                account: bea,
+                rate: decimal(hidden_rate),
+            }]))
+        })
+        .unwrap();
+    assert_eq!(receipt.is_some(), hidden_rate != "0.05");
+    assert_eq!(teller.pin().unwrap().commit() != before, receipt.is_some());
     let reader = member(&home, "reader", &[]);
     let id = worth_query_host::grant_named(b"reader@ada");
     let read = Rights::of(&[Ability::Read]);

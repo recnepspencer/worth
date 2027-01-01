@@ -5,7 +5,7 @@ discloses, and why a grouped fold kept incrementally is exactly a fresh
 grouping, touching at most two buckets per changed row; and why none of it
 depends on a field withheld from the audience.
 
-A live view (`Session::live`, `Live::with_fold`, `Live::grouped`) watches the
+A live view (`Session::live`, `LivePage::with_fold`, `LivePage::grouped`) watches the
 aspects of the fields its evaluation reads (`query::footprint`), so the
 release fence judges only changes to them, and tells only those the
 audience observes. An evaluation reads only rows whose read fields'
@@ -24,7 +24,22 @@ grouped view folds one field's value per disclosed key.
 /- Assumptions & Code-Path Map
 System guarantees:
   G7 Dynamic.dynamic_footprint_no_missed_change covers arbitrary sequences
-     of disclosed row writes, placements and edge links/unlinks across a handoff.
+     of disclosed writes, placements, links, postings and name transfers across a handoff.
+     For Pairs and partitioned Coverage, PageRoutes::watch
+     (crates/worth-relational/src/readings/recorded/page.rs) posts the
+     aspect and end, even on a miss. Unpartitioned coverage widens to the
+     projection. WatchFootprint::covers_posting checks both cell images
+     in judged (crates/worth-home/src/live/footprint.rs).
+     WatchFootprint::watch_name (crates/worth-relational/src/readings/recorded/names.rs)
+     posts each traversed record for Resolution and Lineage, or the holder
+     for HeldName. BranchRoutes::replace indexes name_routes.
+     crates/worth-home/src/live/range.rs dispatches name_targets for
+     the record and both holder images.
+     Routes::of (crates/worth-home/src/live/registration.rs) uses selects_only
+     before installing a selector. selector_preserves_obligations treats
+     selector membership as an input for one table. Point and placement
+     routes (including join postings) bypass that filter. Name keys travel
+     separately. Traversal completeness and disclosure are assumptions.
      WatchFootprint::relation (crates/worth-relational/src/view/footprint.rs)
      posts both endpoint tables and the identified edge table for moves.
      placement_routes proves these keys match. Home judges directory changes
@@ -32,7 +47,7 @@ System guarantees:
      Rust's && gap checks raw head movement only when the union was missing.
      With LiveCursor::registered (crates/worth-query-host/src/live/cursor.rs)
      the pre-install gap is empty and all overlapping edits are in during.
-     LiveDisplay::accept (crates/worth-query-host/src/live/display.rs) drains
+     DisplayFrames::accept (crates/worth-query-host/src/live/display.rs) drains
      disclosed supersessions. The retry budget is modeled separately in Quint.
      Watch::deliver (crates/worth-query-host/src/live/watch.rs) installs
      WatchFootprint::union via LiveCursor::narrow, checks the full BranchHead,
@@ -41,8 +56,14 @@ System guarantees:
      reads, a fresh position for each branch movement and disclosure at the
      Home release fence. Each occurrence is classified by the registry lock
      and validation read. The overlap preserves old wake debt even if the
-     candidate is abandoned. Mutants drop old postings, edge matching or
-     head validation. Dynamic.dynamic_vector_conforms is replayed by
+     candidate is abandoned. Mutants drop handoff debt, endpoint, posting,
+     name and holder keys, selector bypass or head validation.
+     Dynamic.dynamic_vector_conforms is replayed by
+     crates/worth-home/tests/suite/formal_vectors.rs::posting_and_name_routes_match_the_dynamic_vector
+     crates/worth-home/tests/suite/live_footprints.rs::a_selector_cannot_hide_an_independent_point_or_posting
+     crates/worth-query-open/tests/suite/recorded_watch.rs::a_left_pair_watch_tracks_only_its_partners_entering_and_leaving
+     crates/worth-query-open/tests/suite/recorded_watch.rs::a_name_transfer_wakes_resolution_and_both_holder_lookups
+     crates/worth-query-open/tests/suite/recorded_watch.rs::a_spatial_miss_still_wakes_an_independent_point_on_the_same_table
      crates/worth-query-open/tests/suite/recorded_watch.rs::edge_only_links_and_unlinks_wake_only_the_recorded_endpoint
      crates/worth-query-open/tests/suite/recorded_watch.rs::a_write_to_the_new_target_before_installation_forces_a_fresh_read
      crates/worth-query-open/tests/suite/recorded_watch.rs::moving_an_endpoint_retracts_and_restores_a_surviving_edge_in_either_direction
@@ -86,8 +107,8 @@ between two evaluations; the mutant negating it):
      admits a row, its key and folded field (`Serves::Page`,
      `Serves::Groups`, `query::footprint`, `Matcher::reading` in
      crates/worth-query-host/src/query/matcher.rs). Paths: `Session::live`
-     narrows on open; `Live::refold` (`with_fold`, `grouped`) re-narrows, and a
-     fresh view narrows again at its first poll (`Live::watch`, `drive` in
+     narrows on open; `LivePage::refold` (`with_fold`, `grouped`) re-narrows, and a
+     fresh view narrows again at its first poll (`LivePage::watch`, `drive` in
      crates/worth-query-host/src/live/page.rs) through `LiveCursor::narrow` and
      `Subscription::narrow`. Mutants: a page's / a grouped view's footprint omits
      its filter field.
@@ -164,7 +185,7 @@ between two evaluations; the mutant negating it):
      `LiveCursor::poll`, which tools/choke_audit/chokepoints.json confines:
      `Changes::poll` (crates/worth-query-host/src/live/changes.rs),
      `RecordWatch::changed` (crates/worth-query-ops/src/ops_home/mod.rs) and
-     `Live::drive` (crates/worth-query-host/src/live/page.rs), whose pages call
+     `LivePage::drive` (crates/worth-query-host/src/live/page.rs), whose pages call
      `Changes::settle` to keep a held change and a refused evaluation owed.
      Reachability: `stream_vector_conforms` and `held_vector_conforms` refuse a
      poll at each of those steps and are replayed by the Rust suite. Mutants:
@@ -174,7 +195,7 @@ between two evaluations; the mutant negating it):
      changed keys before updating Held::Groups. `band_vector_conforms` reaches
      a post-drain conversion error twice, then delivers from the old bucket.
      Mutant: a failed poll installs its candidate before conversion succeeds.
-  A13 Pacing hears `fresh` alone (`Live::drive` into `plan_poll`), and a
+  A13 Pacing hears `fresh` alone (`LivePage::drive` into `plan_poll`), and a
      posture readopted through nothing the reader observes is neither movement
      nor debt (`Moved::any`, `Moved::disclosed`). Mutants: pacing hears what is
      owed; a readoption counts as movement.
@@ -192,9 +213,9 @@ Modeled Rust paths: worth-relational `WatchFootprint::covers`,
   `ReadView::changed_rows_within`; worth-query-host `query::footprint`,
   `Matcher::reading`, `Admitted::update` (`apply`, `rebuild`),
   `Fold::set`, `Fold::rebuild`, `delta::frame`,
-  `shared::changed_fields`, `RowDelta::apply`, `Live::poll`,
+  `shared::changed_fields`, `RowDelta::apply`, `LivePage::poll`,
   `LiveCursor::poll`, `LiveCursor::follow`, `LiveCursor::delivered`,
-  `Changes::poll`, `Changes::settle`, `Live::drive`, `evaluate_groups` (the
+  `Changes::poll`, `Changes::settle`, `LivePage::drive`, `evaluate_groups` (the
   delivered baseline, with a single derived i8 key in the replay). The
   disclosure-to-debt proofs classify one commit per poll at fixed posture.
   The general reader takes evaluation outcomes and candidate answers as
@@ -2185,7 +2206,7 @@ def Cursor.poll (c : Cursor) (p : Poll) : Cursor × Option Wake :=
 
 def Cursor.run (c : Cursor) (ps : List Poll) : Cursor := ps.foldl (fun c p => (c.poll p).1) c
 
-/-- `Live::drive`: the paced change's generation moves on fresh movement. -/
+/-- `LivePage::drive`: the paced change's generation moves on fresh movement. -/
 def pace (generation : Nat) (w : Wake) : Nat :=
   if w.fresh.any then generation + 1 else generation
 
@@ -2688,6 +2709,9 @@ inductive Key where
   | edge (relation owner : Nat) (incoming : Bool)
   | relation (kind : Nat)
   | placement (table : Nat)
+  | posting (aspect endpoint : Nat)
+  | name (record : Nat)
+  | holder (entity : Nat)
   deriving DecidableEq
 
 inductive Change where
@@ -2695,14 +2719,52 @@ inductive Change where
   | placement (table entity : Nat)
   | link (kind src dst : Nat)
   | unlink (kind src dst : Nat)
+  | posting (aspect : Nat) (before after : Option Nat)
+  | name (record : Nat) (before after : Option Nat)
 
 def keys : Change → List Key
   | .write e a => [.row e a]
   | .placement t _ => [.placement t]
   | .link r s t | .unlink r s t => [.relation r, .edge r s false, .edge r t true]
+  | .posting a old new => (old.toList ++ new.toList).map (Key.posting a)
+  | .name n old new => .name n :: (old.toList ++ new.toList).map Key.holder
 
 def matchesKey (fp : List Key) (c : Change) : Bool :=
   (keys c).any fun k => fp.contains k
+
+theorem posting_routes (a e : Nat) (old new : Option Nat) (fp : List Key)
+    (side : old = some e ∨ new = some e) (held : Key.posting a e ∈ fp) :
+    matchesKey fp (.posting a old new) = true := by
+  rcases side with rfl | rfl <;> simp [matchesKey, keys, held]
+
+theorem name_routes (n : Nat) (old new : Option Nat) (fp : List Key)
+    (held : Key.name n ∈ fp ∨ ∃ e, (old = some e ∨ new = some e) ∧ Key.holder e ∈ fp) :
+    matchesKey fp (.name n old new) = true := by
+  rcases held with h | ⟨e, side, h⟩
+  · simp [matchesKey, keys, h]
+  · rcases side with rfl | rfl <;> simp [matchesKey, keys, h]
+
+/-- The independent obligations projected onto a single table. A join
+posts a placement obligation even with no materialized result row. -/
+def independent : Key → Bool
+  | .row .. | .placement .. | .posting .. => true
+  | _ => false
+
+def selectsOnly (fp : List Key) : Bool := !(fp.any independent)
+
+def admitsTable (fp : List Key) (selectorHit : Bool) : Bool :=
+  !selectsOnly fp || selectorHit
+
+theorem selector_preserves_obligations (fp : List Key) (hit : Bool) (e a : Nat)
+    (held : Key.row e a ∈ fp ∨ Key.placement e ∈ fp ∨ Key.posting a e ∈ fp) :
+    admitsTable fp hit = true := by
+  have h : fp.any independent = true := by
+    apply List.any_eq_true.mpr
+    rcases held with h | h | h
+    · exact ⟨_, h, rfl⟩
+    · exact ⟨_, h, rfl⟩
+    · exact ⟨_, h, rfl⟩
+  simp [admitsTable, selectsOnly, h]
 
 /-- Scope changes are independent of link identity. The identifying row
 is optional. The old and new disclosure decisions happen outside routing. -/
@@ -2760,13 +2822,25 @@ def dynamicTrace : List Nat :=
   let forward := relationFootprint out 10 11 none
   let backward := relationFootprint (.edge 3 2 true) 10 11 none
   let raced : Swap := ⟨4, [.write 2 0], [], []⟩
+  let left := Key.posting 4 1
+  let transfer := Change.name 5 (some 1) (some 2)
   [matchesKey [out] (.link 3 1 2), matchesKey [out] (.unlink 3 1 2),
    matchesKey [out] (.link 3 2 1), matchesKey [.edge 3 2 true] (.link 3 1 2),
    retry raced.sample raced.head, matchesKey (install [a] [b]) (.write 1 0),
    matchesKey [b] (.write 1 0), matchesKey [b] (.write 2 0),
-   matchesKey forward (.placement 11 2), matchesKey backward (.placement 10 1)].map Bool.toNat
+   matchesKey forward (.placement 11 2), matchesKey backward (.placement 10 1),
+   -- A previously empty left posting, departure, then a different partition.
+   matchesKey [left] (.posting 4 none (some 1)),
+   matchesKey [left] (.posting 4 (some 1) none),
+   matchesKey [left] (.posting 4 none (some 2)),
+   matchesKey [.name 5] transfer, matchesKey [.holder 1] transfer,
+   matchesKey [.holder 2] transfer, matchesKey [.holder 3] transfer,
+   -- Same-table selector misses with a point, a join, and neither.
+   admitsTable (install [] [a]) false, admitsTable [left] false,
+   admitsTable [] false].map Bool.toNat
 
-def dynamicVector : List Nat := [1, 1, 0, 1, 1, 1, 0, 1, 1, 1]
+def dynamicVector : List Nat := [1, 1, 0, 1, 1, 1, 0, 1, 1, 1,
+  1, 1, 0, 1, 1, 1, 0, 1, 1, 0]
 
 theorem dynamic_vector_conforms : dynamicTrace = dynamicVector := by decide
 

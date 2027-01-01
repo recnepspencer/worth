@@ -1,16 +1,12 @@
 //! A fund directory contains aggregate and leaf desks. An allocation reached
 //! through both subfunds contributes twice to the parent's gross allocation.
-use crate::settlement::risk_stop;
 use crate::{
     convert_fx, Cents, Currency, Desk, DeskAccount, DeskNav, Fund, FundProgram, FxMicros, FxRate,
     LotKey, Money, RiskRefusal, Trade,
 };
 use worth_query_decl::*;
 use worth_query_host::Demanded::{self, Refused};
-use worth_query_host::{
-    Accepted, ComponentRef, DisplayFrame, DisplayFrames, DisplayQuestion, Draft, Error, JobEnd,
-    JobStanding, Reads, Session, Whole,
-};
+use worth_query_host::{ComponentRef, Draft, Error, Reads, Session, Whole};
 use worth_query_open::{ProducerReads, RowSet, Unproduced};
 use worth_query_ops::OpsPreviewExt;
 
@@ -72,41 +68,6 @@ impl Created {
         worth_query_decl::EntityId::from_le_bytes(self.0)
     }
 }
-#[worth_query_host::action(name = "fund.build_ring", writes(Clearinghouse, CollateralLink))]
-pub fn build_ring(
-    d: &mut Draft<'_, FundProgram, BuildRing>,
-    fund: EntityRef<Fund>,
-    count: u32,
-) -> Result<BoundedVec<Created, 65536>, Error> {
-    let mut created = Vec::new();
-    let mut houses = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
-    for i in 0..count {
-        let name = Label::new(&format!("CH-{i}"))?;
-        let ch = d.insert(Clearinghouse {
-            fund,
-            name,
-            grounded: i == 0,
-        })?;
-        houses.push(ch);
-    }
-    for (i, &posted) in houses.iter().enumerate() {
-        if let Some(&received) = houses.get((i + 1) % houses.len()) {
-            let link = d.insert(CollateralLink {
-                fund,
-                posted,
-                received,
-                active: true,
-            })?;
-            created.push(link.id());
-        }
-    }
-    for ch in houses {
-        created.push(ch.id());
-    }
-    Ok(BoundedVec::new(
-        created.into_iter().map(Created::row).collect(),
-    )?)
-}
 
 #[derive(WorthEntity)]
 #[worth(name = "fund.fx_swap",edits(insert,delete,set(pay_cents,receive_cents)), in_class(DeskAccount via desk))]
@@ -167,23 +128,6 @@ pub fn receive(
     Ok(cents)
 }
 
-#[worth_query_host::action(name = "fund.replace", writes(FxSwap))]
-pub fn replace(
-    d: &mut Draft<'_, FundProgram, Replace>,
-    old: EntityRef<FxSwap>,
-    desk: EntityRef<DeskAccount>,
-    number: u64,
-    pay_cents: i64,
-    receive_cents: i64,
-) -> Result<EntityRef<FxSwap>, Error> {
-    d.delete(old)?;
-    d.insert(NewFxSwap {
-        desk,
-        number,
-        pay_cents,
-        receive_cents,
-    })
-}
 #[worth_query_decl::listing(name = "fund.payments", from = SwapLeg, public, order_by(cents))]
 pub struct Payments;
 
@@ -238,10 +182,10 @@ fn amount(sum: Whole<ExactSum<i64>>) -> Result<i128, Demanded<RiskRefusal>> {
         Whole::Undisclosed => Err(Refused(RiskRefusal::Missing)),
     }
 }
-fn accepted<T>(a: Answer<T, RiskRefusal>) -> Result<T, Demanded<RiskRefusal>> {
+fn accepted<T>(a: Reply<T, RiskRefusal>) -> Result<T, Demanded<RiskRefusal>> {
     match a {
-        Answer::Answered(v) => Ok(v),
-        Answer::Declined(r) => Err(Refused(r)),
+        Reply::Answered(v) => Ok(v),
+        Reply::Declined(r) => Err(Refused(r)),
     }
 }
 
@@ -273,9 +217,9 @@ pub fn fx_band_question(
     q: &EntityRef<DealerQuote>,
 ) -> Result<i64, Demanded<RiskRefusal>> {
     let quote = r.at(*q);
-    let fx = quote.fx_micros().map_err(risk_stop)?;
-    let desk = quote.desk().map_err(risk_stop)?.reference();
-    let base = quote.currency().map_err(risk_stop)?;
+    let fx = quote.fx_micros()?;
+    let desk = quote.desk()?.reference();
+    let base = quote.currency()?;
     let nav = amount(r.reduction::<DeskNav>(desk)?)?;
     desk_mark(nav, base.as_str(), fx).map_err(Refused)
 }
@@ -287,7 +231,7 @@ pub fn desk_mark_to_market_question(
 ) -> Result<MarkedNav, Demanded<RiskRefusal>> {
     Ok(MarkedNav {
         cents: accepted(r.ask::<FxBandQuestion>(q)?)?,
-        expires_at: r.at(*q).expires_at().map_err(risk_stop)?,
+        expires_at: r.at(*q).expires_at()?,
     })
 }
 
@@ -301,9 +245,9 @@ pub fn fund_readiness_question(
     r: &Reads<'_, FundProgram, FundReadinessQuestion>,
     root: &EntityRef<Portfolio>,
 ) -> Result<MarkedNav, Demanded<RiskRefusal>> {
-    let node = r.at(*root).root().map_err(risk_stop)?.reference();
+    let node = r.at(*root).root()?.reference();
     let mut total = amount(r.fold::<LookThroughExposure>(node)?)?;
-    let quotes = r.neighbor_ids::<Prices>(*root, 4096)?;
+    let quotes = r.neighbor_ids::<Prices>(*root, 4096)?.complete()?;
     let mut expiry = None;
     for reply in r.ask_each::<DeskMarkToMarketQuestion>(&quotes)? {
         let mark = accepted(reply)?;
@@ -319,4 +263,61 @@ pub fn fund_readiness_question(
 }
 
 mod trades;
-pub use trades::{preview_trade, stage_trade, Blotter, ReadinessDisplay};
+pub use trades::{preview_trade, stage_trade, Blotter, FundReadiness};
+
+#[worth_query_decl::part()]
+impl GraphActions {
+    #[worth_query_host::action(name = "fund.build_ring", writes(Clearinghouse, CollateralLink))]
+    pub fn build_ring(
+        d: &mut Draft<'_, FundProgram, BuildRing>,
+        fund: EntityRef<Fund>,
+        count: u32,
+    ) -> Result<BoundedVec<Created, 65536>, Error> {
+        let mut created = Vec::new();
+        let mut houses = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
+        for i in 0..count {
+            let name = Label::new(&format!("CH-{i}"))?;
+            let ch = d.insert(Clearinghouse {
+                fund,
+                name,
+                grounded: i == 0,
+            })?;
+            houses.push(ch);
+        }
+        for (i, &posted) in houses.iter().enumerate() {
+            if let Some(&received) = houses.get((i + 1) % houses.len()) {
+                let link = d.insert(CollateralLink {
+                    fund,
+                    posted,
+                    received,
+                    active: true,
+                })?;
+                created.push(link.id());
+            }
+        }
+        for ch in houses {
+            created.push(ch.id());
+        }
+        Ok(BoundedVec::new(
+            created.into_iter().map(Created::row).collect(),
+        )?)
+    }
+
+    #[worth_query_host::action(name = "fund.replace", writes(FxSwap))]
+    pub fn replace(
+        d: &mut Draft<'_, FundProgram, Replace>,
+        old: EntityRef<FxSwap>,
+        desk: EntityRef<DeskAccount>,
+        number: u64,
+        pay_cents: i64,
+        receive_cents: i64,
+    ) -> Result<EntityRef<FxSwap>, Error> {
+        d.delete(old)?;
+        d.insert(NewFxSwap {
+            desk,
+            number,
+            pay_cents,
+            receive_cents,
+        })
+    }
+}

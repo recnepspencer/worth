@@ -72,6 +72,8 @@ pub enum Error {
     /// policy needs a safe branch prefix and room for an intake, and a
     /// quorum only where the target's protection demands an approver.
     InvalidConfig,
+    /// The local assignment receiver has closed.
+    WorkerClosed,
     /// The report regresses or exceeds 100 percent.
     InvalidProgress,
     /// A plugin manifest is malformed, not signed by the trust root, or
@@ -143,6 +145,7 @@ impl Error {
             Self::UnknownWebhook => ErrorSpec::new("the inbox holds no such delivery", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::IngressOverPrivileged => ErrorSpec::new("the webhook ingress principal holds a grant outside the inbox; nothing was mounted", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::InvalidProgress => ErrorSpec::new("progress must be monotone and at most 10000 basis points", S::SERVICE_UNAVAILABLE, S::BAD_REQUEST),
+            Self::WorkerClosed => ErrorSpec::new("the worker stopped accepting assignments. Restart the receiver", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::InvalidConfig => ErrorSpec::new("a job needs a timeout of 1µs to fifteen minutes and at least one attempt, and a kind is served once", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::ManifestRefused => ErrorSpec::new("the plugin manifest does not verify or validate", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::PluginOverPrivileged => ErrorSpec::new("the plugin manifest grants a right beyond least privilege", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),

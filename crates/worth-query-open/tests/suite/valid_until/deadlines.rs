@@ -15,12 +15,7 @@ fn a_reference_gate_and_a_deadline_gate_each_guard_the_same_branch() {
             ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::DeleteFace { face }]).unwrap(),
         })
         .unwrap_err();
-    assert_eq!(
-        worth_query_host::Error::from(broken.clone())
-            .gate()
-            .map(|g| g.gate()),
-        Some(REFERENCES.id())
-    );
+    assert_eq!(broken.gate().map(|g| g.gate()), Some(REFERENCES.id()));
     assert_eq!(broken.spec().gate_subject, Some(datum.id()));
     time.advance(Duration::from_micros(1)).unwrap();
     let expired = s
@@ -29,12 +24,7 @@ fn a_reference_gate_and_a_deadline_gate_each_guard_the_same_branch() {
                 .unwrap(),
         })
         .unwrap_err();
-    assert_eq!(
-        worth_query_host::Error::from(expired.clone())
-            .gate()
-            .map(|g| g.gate()),
-        Some(CURRENT.id())
-    );
+    assert_eq!(expired.gate().map(|g| g.gate()), Some(CURRENT.id()));
     assert_eq!(expired.spec().gate_reason, Some("expired"));
     assert_eq!(s.branch_head().unwrap(), before);
 }
@@ -58,7 +48,7 @@ fn indexed_current_gate_checks_unchanged_rows_on_the_actual_candidate_at_publica
     assert!(matches!(denied, Err(ref e) if e.code() == "HOST_WITHHELD"));
     let before = s.branch_head().unwrap();
     let ((), staged) = s
-        .prepare_preview(
+        .with((
             &s.plan(Edit {
                 ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::SetQuotePrice {
                     row: other,
@@ -68,8 +58,8 @@ fn indexed_current_gate_checks_unchanged_rows_on_the_actual_candidate_at_publica
             })
             .unwrap(),
             None,
-            |_, _| Ok(()),
-        )
+        ))
+        .and_then(|proposal| proposal.inspect(|_, _| Ok(())))
         .and_then(Proposal::settled)
         .unwrap();
     time.advance(Duration::from_micros(1)).unwrap();

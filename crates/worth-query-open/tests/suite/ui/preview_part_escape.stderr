@@ -1,8 +1,8 @@
 error: lifetime may not live long enough
- --> tests/suite/ui/preview_part_escape.rs:8:23
+ --> tests/suite/ui/preview_part_escape.rs:6:89
   |
-8 |         |(), preview| Ok(preview.part::<Assembly>().part::<Model>()),
-  |              -------- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ returning this value requires that `'1` must outlive `'2`
-  |              |      |
-  |              |      return type of closure is Result<WorldRead<'2, Model>, worth_query_host::Error>
-  |              has type `&WorldRead<'1, App>`
+6 | ...ed(|(), preview| Ok(preview.part::<Assembly>().part::<Model>())));
+  |            -------- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ returning this value requires that `'1` must outlive `'2`
+  |            |      |
+  |            |      return type of closure is Result<WorldRead<'2, Model>, worth_query_host::Error>
+  |            has type `&WorldRead<'1, App>`

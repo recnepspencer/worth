@@ -145,7 +145,7 @@ fn current_reads_dominate_an_included_prefix_probe_in_either_order() {
 #[test]
 fn a_name_follows_the_reach_of_its_row() {
     use worth_query_decl::lowering::WorthNamingScheme;
-    use worth_query_decl::{WorthNameRole, WorthNamingScheme};
+    use worth_query_decl::{advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme};
     #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
     #[worth(name = "billing.roles")]
     #[repr(u16)]

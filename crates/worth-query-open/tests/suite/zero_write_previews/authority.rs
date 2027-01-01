@@ -158,8 +158,11 @@ fn a_preview_demands_a_single_use_step_up_without_spending_it() {
     let once = issuer()
         .issue(&7, editor.principal(), intent, target)
         .unwrap();
-    let previewed =
-        |proof| editor.preview_plan(&plan, proof, |(), snapshot| Ok(snapshot.view(bolt)?.x));
+    let previewed = |proof| {
+        editor
+            .with((&plan, proof))
+            .and_then(|proposal| proposal.into_inspected(|(), snapshot| Ok(snapshot.view(bolt)?.x)))
+    };
     let missing = previewed(None);
     assert!(
         matches!(missing, Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired),

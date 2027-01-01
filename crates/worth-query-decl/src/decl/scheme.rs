@@ -25,8 +25,8 @@ pub trait SplitsWith<D>: WorthNamingScheme {}
 /// The referencing entity must own a disclosure class or belong to one.
 ///
 /// ```
-/// use worth_query_decl::{EntityRef, NameStanding, NamedRef, WorthEntity, WorthNameRole,
-///     WorthNamingScheme};
+/// use worth_query_decl::advanced_naming::{WorthNameRole, WorthNamingScheme};
+/// use worth_query_decl::{EntityRef, NameStanding, NamedRef, WorthEntity};
 /// #[derive(WorthEntity)]
 /// #[worth(name = "drawing.model")]
 /// pub struct Model { pub revision: u64 }
@@ -149,7 +149,7 @@ pub(crate) mod sealed {
 
 /// A pick and its derived standing have identical optionality.
 #[diagnostic::on_unimplemented(
-    message = "a named field requires Ref<E>, NamedRef<S> or Option<NamedRef<S>>"
+    message = "a named field requires FollowRef<E>, NamedRef<S> or Option<NamedRef<S>>"
 )]
 // v2-guard: law-trait
 pub trait NameField: sealed::Name + FieldType {

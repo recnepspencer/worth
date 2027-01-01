@@ -28,7 +28,10 @@ impl Home {
         let policy = self
             .schema()
             .branch_policy(root.protection(branch)?.policy())?
-            .ok_or(Error::HeadMoved { branch })?;
+            .ok_or(Error::HeadMoved {
+                branch,
+                heads: None,
+            })?;
         self.check_gates(root, policy, gates, &next.head(branch)?.snapshot, now)
     }
     /// Fast-forwards and rewinds have no commit to record a bypass.

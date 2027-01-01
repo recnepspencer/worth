@@ -28,7 +28,8 @@ pub use detail::{
 pub use inner::ErrorInner;
 pub use types::{
     AnswerRefusal, CursorRefusal, EmissionOwner, ErrorKind, FormulaFault, GateRefusal,
-    IdempotencyUnknownReason, Interruption, RefusalSpec, RefusedProducer, Violation,
+    IdempotencyUnknownReason, Interruption, RecipeBinding, RefusalSpec, RefusedProducer, Violation,
+    WriteReason, WriteViolation,
 };
 pub use unknown::Unknown;
 
@@ -91,6 +92,15 @@ impl Error {
         self.spec().retryable
     }
 
+    /// The WAL may have landed. Reconcile after recovery before retrying.
+    pub fn is_indeterminate(&self) -> bool {
+        matches!(self.inner(), ErrorInner::Indeterminate)
+    }
+    /// The release fence withheld this response.
+    pub fn is_release_unavailable(&self) -> bool {
+        matches!(self.inner(), ErrorInner::ReleaseUnavailable)
+    }
+
     /// Whether a fresh attempt can resolve this publication race.
     pub fn is_lost_race(&self) -> bool {
         if let ErrorInner::Relational(error) = self.inner() {
@@ -113,11 +123,13 @@ impl Error {
 
     /// Whether the home can no longer serve requests.
     pub fn is_fatal(&self) -> bool {
-        matches!(
-            self.inner(),
-            ErrorInner::Store(e)
-                if matches!(**e, worth_store::Error::Crashed | worth_store::Error::Poisoned)
-        ) || matches!(self.inner(), ErrorInner::Relational(e) if e.is_fatal())
+        self.is_indeterminate()
+            || matches!(
+                self.inner(),
+                ErrorInner::Store(e)
+                    if matches!(**e, worth_store::Error::Crashed | worth_store::Error::Poisoned)
+            )
+            || matches!(self.inner(), ErrorInner::Relational(e) if e.is_fatal())
             || matches!(
                 self.inner(),
                 ErrorInner::ScheduleFailures(failures)
@@ -216,7 +228,7 @@ impl Error {
 
     /// The subject requiring fresh step-up authentication.
     pub fn step_up_subject(&self) -> Option<EntityId> {
-        let ErrorInner::StepUpRequired(entity) = self.inner() else {
+        let ErrorInner::StepUpRequired(entity, _) = self.inner() else {
             return None;
         };
         Some(*entity)
@@ -254,29 +266,39 @@ impl Error {
         Some((*producer, *subject, *defect))
     }
 
-    /// The ordering problem name and stable reader-to-supplier dependency path
-    /// when declared producers form an illegal cycle or ordering violation.
-    pub fn producer_order(&self) -> Option<(&'static str, Vec<String>)> {
+    /// Intent and coverage released by action admission after its authority checks.
+    pub fn step_up_challenge(
+        &self,
+    ) -> Option<(worth_authz::IntentDigest, worth_authz::GrantTarget)> {
+        let ErrorInner::StepUpRequired(subject, Some(intent)) = self.inner() else {
+            return None;
+        };
+        Some((*intent, worth_authz::GrantTarget::Entity(*subject)))
+    }
+    pub fn write_violation(&self) -> Option<&WriteViolation> {
+        if let ErrorInner::Write(v) = self.inner() {
+            Some(v)
+        } else {
+            None
+        }
+    }
+    pub fn recipe_binding(&self) -> Option<(&'static str, RecipeBinding)> {
+        let ErrorInner::RecipeBinding { recipe, reason } = self.inner() else {
+            return None;
+        };
+        Some((recipe, *reason))
+    }
+    /// Reader-to-supplier dependency path in declaration order.
+    pub fn producer_order(
+        &self,
+    ) -> Option<(
+        worth_relational::OrderProblem,
+        &[worth_relational::DependencyStep],
+    )> {
         let ErrorInner::ProducerOrder { problem, path } = self.inner() else {
             return None;
         };
-        let label = match problem {
-            worth_relational::OrderProblem::Cycle => "cycle",
-            worth_relational::OrderProblem::LateInput => "late_input",
-            worth_relational::OrderProblem::WrongRoot => "wrong_root",
-            worth_relational::OrderProblem::MissingSupplier => "missing_supplier",
-            worth_relational::OrderProblem::DepthOverflow => "depth_overflow",
-        };
-        let steps = path
-            .iter()
-            .map(|step| {
-                format!(
-                    "{:?} -> {:?} ({:?}, {:?})",
-                    step.reader, step.writer, step.observed, step.reach
-                )
-            })
-            .collect();
-        Some((label, steps))
+        Some((*problem, path))
     }
 
     /// The declared reach name and exhausted traversal limit when a reach
@@ -313,9 +335,28 @@ impl Error {
         Some(*commit)
     }
 
+    /// Expected and observed positions from the same failed comparison.
+    pub fn moved_heads(
+        &self,
+    ) -> Option<&(worth_relational::BranchHead, worth_relational::BranchHead)> {
+        let ErrorInner::HeadMoved { heads, .. } = self.inner() else {
+            return None;
+        };
+        heads.as_deref()
+    }
+    pub fn stale_plan_reason(&self) -> Option<worth_relational::StalePlanReason> {
+        if let ErrorInner::Relational(error) = self.inner()
+            && let worth_relational::Error::StalePlan(reason) = **error
+        {
+            return Some(reason);
+        }
+        matches!(self.inner(), ErrorInner::HeadMoved { .. })
+            .then_some(worth_relational::StalePlanReason::HeadMoved)
+    }
+
     /// The moved branch id on a `HeadMoved` refusal.
     pub fn head_moved_branch(&self) -> Option<BranchId> {
-        let ErrorInner::HeadMoved { branch } = self.inner() else {
+        let ErrorInner::HeadMoved { branch, .. } = self.inner() else {
             return None;
         };
         Some(*branch)
@@ -349,6 +390,9 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        if let Some((_, source)) = self.batch_item() {
+            return Some(source);
+        }
         if let ErrorInner::Declaration(error) = self.inner() {
             return Some(error.as_ref());
         }

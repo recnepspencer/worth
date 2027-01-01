@@ -7,9 +7,10 @@ use worth_query_decl::lowering::{
     BranchGateDecl, BranchPolicyDecl, ChangedKey, WorthBranchPolicy, WorthGate, WorthInvariant,
 };
 use worth_query_decl::{
-    worth_program, Ability, BlobField, BoundedString, BranchAuthorization, Counter, EntityRef,
-    Landing, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp, Violation, WorthAction,
-    WorthBranch, WorthEntity, WorthNameRole, WorthNamingScheme,
+    advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, worth_program, Ability,
+    BlobField, BoundedString, BranchAuthorization, Counter, EntityRef, Landing, RebacPolicy,
+    Rights, Scope, ScopeKey, ScopeRows, Timestamp, Violation, WorthAction, WorthBranch,
+    WorthEntity,
 };
 use worth_query_host::{Draft, Grant, GrantTarget, Home, HomeId, ReviewedHead, MAIN};
 use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
@@ -235,11 +236,11 @@ pub fn edit_op(
             .ok_or_else(worth_query_host::Error::live_closed)?;
         let clerk = home.session(*clerk_id)?;
         clerk.execute(
-            &clerk.plan_reviewed(
+            &clerk.plan((
                 stale,
                 worth_query_host::IdempotencyKey::unbounded([8; 32]),
                 Review {},
-            )?,
+            ))?,
             None,
         )?;
         return Ok(());

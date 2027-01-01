@@ -20,6 +20,13 @@ pub trait WorthRow: Sized + 'static {
     /// Additional row names automatically written whenever a whole row of
     /// this type is written (such as inline foreign-key relations).
     const INLINE_WRITES: &'static [&'static str] = &[];
+    /// Whether requesting an answer for this row stages an external job.
+    const DISPATCHES_JOB: bool = false;
+
+    /// Locate a failed typed conversion without retaining the rejected value.
+    fn invalid_input(_slots: &[Option<Value>]) -> Option<&'static FieldDecl> {
+        None
+    }
 
     /// One slot per declared field, in declaration order.
     fn into_slots(self) -> Result<Vec<Option<Value>>, Error>;
@@ -51,6 +58,20 @@ impl<'a> RowSlots<'a> {
         })
     }
 
+    pub fn atomic_input<T: worth_value::WorthBinaryValue>(&self, index: usize) -> Result<T, Error> {
+        let slot = self
+            .slots
+            .get(index)
+            .and_then(Option::as_ref)
+            .ok_or_else(|| Error::MissingField {
+                field: self
+                    .fields
+                    .get(index)
+                    .map_or(self.row, FieldDecl::name)
+                    .to_owned(),
+            })?;
+        crate::field::decode_atomic(slot)
+    }
     /// The value of field `index`, decoded as `T`.
     pub fn field<T: FieldType>(&self, index: usize) -> Result<T, Error> {
         let name = self.fields.get(index).map_or(self.row, FieldDecl::name);

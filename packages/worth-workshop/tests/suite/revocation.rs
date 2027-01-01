@@ -61,18 +61,10 @@ fn a_delegation_lands_while_it_stands_and_is_refused_once_revoked() -> Test {
     Ok(())
 }
 
-#[worth_query_host::read(name = "workshop.required_budget")]
-fn required_budget(
-    r: &worth_query_host::Reads,
-    order: worth_query_decl::EntityRef<worth_workshop::PurchaseOrder>,
-) -> worth_query_host::Answer<i64> {
-    r.at(order).budget_cents()
-}
-
 #[test]
 fn order_page_batches_lines_and_tolerates_only_explicit_withholding() -> Test {
     use worth_query_host::{ReadStop, RecordedRead};
-    use worth_workshop::{OrderPage, PurchaseOrder};
+    use worth_workshop::{OrderPage, PurchaseOrder, RequiredBudget};
     let w = World::open()?;
     let order = PurchaseOrder::at(ORDER)?;
     let lead = w.session(w.lead)?;

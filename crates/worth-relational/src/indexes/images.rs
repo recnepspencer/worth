@@ -305,6 +305,17 @@ pub(crate) fn reading_crossings(
             if id.table() != index.table() {
                 continue;
             }
+            if schema.measured(aspect) {
+                let decl = *schema
+                    .indexes()
+                    .get(schema.group_slot(aspect)?)
+                    .ok_or(Error::Schema("missing group index"))?;
+                // A value or disclosure change at a stationary address crosses too.
+                let [old, new] = Posted::pair(schema, rows, id, decl)?;
+                lanes((aspect, id), [None, None], [old, None], &mut found);
+                lanes((aspect, id), [None, None], [None, new], &mut found);
+                continue;
+            }
             let [before, after] = Posted::pair(schema, rows, id, IndexDecl::Spatial { aspect })?
                 .map(|post| {
                     post.map(|post| {

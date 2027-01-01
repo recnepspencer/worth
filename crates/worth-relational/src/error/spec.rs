@@ -122,7 +122,7 @@ impl Error {
             Self::MainBranch => ErrorSpec::new("REL_MAIN_BRANCH", Protection, FINAL, SAFE, 422, "Leave `main` in place; act on another branch."),
             Self::MergeConflicts { .. } => ErrorSpec::new("REL_MERGE_CONFLICTS", Conflict, FINAL, ORACLE, 409, "Preview the merge and resolve its conflicts with a plan."),
             Self::AskedThenChanged => ErrorSpec::new("REL_ASKED_THEN_CHANGED", RefusalKind::StalePlan, FINAL, ORACLE, 409, "Ask on a commit containing the intended changes."),
-            Self::StalePlan => ErrorSpec::new("REL_STALE_PLAN", RefusalKind::StalePlan, FINAL, ORACLE, 409, "Preview the current action input and subject again."),
+            Self::StalePlan(reason) => ErrorSpec::new("REL_STALE_PLAN", RefusalKind::StalePlan, FINAL, ORACLE, 409, reason.remedy()),
             Self::ActionPlanSpent => ErrorSpec::new("REL_ACTION_PLAN_SPENT", RefusalKind::Approval, FINAL, ORACLE, 409, "Use the original run key to retrieve its receipt."),
             Self::MergePlanChanged => ErrorSpec::new("REL_MERGE_PLAN_CHANGED", Stale, FINAL, SAFE, 409, "Preview the merge again and resubmit the new plan."),
             Self::Stage { cause, .. } => staged(cause.spec()),

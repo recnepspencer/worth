@@ -11,8 +11,9 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::lowering::*;
 use worth_query_decl::*;
 use worth_query_host::{Draft, Error, GrantTarget, Home, ReadHead, Session, MAIN};
+use worth_query_host::{Gap, SettledPage};
 use worth_query_open::{Below, RamDisk, RamMedia, Reached};
-use worth_query_ops::{Gap, SettledPage, UndecidedReason};
+use worth_query_ops::UndecidedReason;
 
 use super::paths::{
     Container, Inner, Members, Override, Overrides, PlacePaths, PlacedPath, PlacedPathOpen,
@@ -349,7 +350,7 @@ fn neighbours(
     end: SettledRef<PlacedPath>,
 ) -> (BTreeSet<(Pair, i64)>, Vec<Gap>) {
     let (rows, gaps) = pin
-        .pairs::<FindNeighbours>(worth_query_ops::PairQuery::Left(end))
+        .pairs::<FindNeighbours>(worth_query_host::PairQuery::Left(end))
         .unwrap()
         .into_parts();
     let rows = rows.iter().map(|row| {
@@ -456,7 +457,7 @@ fn a_page_with_no_hits_tells_of_every_member_below_a_refused_one() {
         assert_eq!(told, placed);
     }
     assert!(pin
-        .pairs::<FindNeighbours>(worth_query_ops::PairQuery::Left(alone))
+        .pairs::<FindNeighbours>(worth_query_host::PairQuery::Left(alone))
         .unwrap()
         .complete()
         .is_err());
@@ -469,7 +470,7 @@ fn a_key_join_settles_undecided_pairs_of_undecided_members() {
     let reader = world.reader(&OWNERS);
     let page = |session: &Session<Assembled>| -> SettledPage<Reviewed> {
         let pin = session.pin().unwrap();
-        pin.pairs::<ReviewPaths>(worth_query_ops::PairQuery::Right(chain.review))
+        pin.pairs::<ReviewPaths>(worth_query_host::PairQuery::Right(chain.review))
             .unwrap()
     };
     assert_eq!(page(&reader).complete().unwrap().len(), 5);
@@ -506,7 +507,7 @@ fn a_reader_who_cannot_see_the_refused_member_is_told_of_none_below_it() {
     let told = |session: &Session<Assembled>| {
         let pin = session.pin().unwrap();
         let reviewed = pin
-            .pairs::<ReviewPaths>(worth_query_ops::PairQuery::Right(chain.review))
+            .pairs::<ReviewPaths>(worth_query_host::PairQuery::Right(chain.review))
             .unwrap();
         let (rows, gaps) = reviewed.into_parts();
         (neighbours(&pin, alone), rows.len(), gaps)
@@ -553,7 +554,7 @@ fn a_review_landing_while_a_member_is_placed_is_paired_with_it() {
     let runs = world.hooks.runs.load(std::sync::atomic::Ordering::SeqCst);
     let pin = world.author.pin().unwrap();
     let page = pin
-        .pairs::<ReviewPaths>(worth_query_ops::PairQuery::Right(
+        .pairs::<ReviewPaths>(worth_query_host::PairQuery::Right(
             landed.lock().unwrap().unwrap(),
         ))
         .unwrap();

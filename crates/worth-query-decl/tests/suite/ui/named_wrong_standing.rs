@@ -1,9 +1,9 @@
 use worth_query_decl::{NamedRef, WorthEntity};
 use worth_query_decl::lowering::{WorthEntity};
-#[derive(Clone, Copy, Eq, PartialEq, worth_query_decl::WorthNameRole)]
+#[derive(Clone, Copy, Eq, PartialEq, worth_query_decl::advanced_naming::WorthNameRole)]
 #[worth(name = "plan.roles")]
 pub enum Role { Main = 1 }
-#[derive(worth_query_decl::WorthNamingScheme)]
+#[derive(worth_query_decl::advanced_naming::WorthNamingScheme)]
 #[worth(name = "plan.names", entity = Datum, role = Role)]
 pub struct Names;
 

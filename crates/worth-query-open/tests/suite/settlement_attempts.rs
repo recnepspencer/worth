@@ -160,7 +160,6 @@ impl World {
                 row: bay,
                 value: pallets,
             })
-            .map_err(worth_query_host::Error::from)
             .map(drop)
     }
 
@@ -265,7 +264,7 @@ fn a_prepared_commit_counts_a_preview_and_publishing_it_nothing() {
     let session = &world.session;
     let (staged, delta, runs) = world.counted(|| {
         session
-            .prepare_preview(
+            .with((
                 &session
                     .plan(SetBayPallets {
                         row: world.bay,
@@ -273,8 +272,8 @@ fn a_prepared_commit_counts_a_preview_and_publishing_it_nothing() {
                     })
                     .unwrap(),
                 None,
-                |(), head| head.output::<Busy>(world.bay),
-            )
+            ))
+            .and_then(|proposal| proposal.inspect(|(), head| head.output::<Busy>(world.bay)))
             .and_then(Proposal::settled)
             .unwrap()
     });

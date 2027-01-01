@@ -272,7 +272,10 @@ fn a_program_transition_refuses_when_the_head_moved() {
         governed::item(tx, "program", 1)?;
         home.act(MAIN, |peer| governed::item(peer, "meanwhile", 1))
     });
-    assert!(matches!(outcome, Err(Error::HeadMoved { branch: MAIN })));
+    assert!(matches!(
+        outcome,
+        Err(Error::HeadMoved { branch: MAIN, .. })
+    ));
 }
 
 #[test]
@@ -288,12 +291,15 @@ fn a_head_token_cannot_fence_a_different_branch_with_the_same_head() {
     label(&mut tx, "foreign", 1);
     assert_eq!(
         tx.expect_head(&expected),
-        Err(Error::HeadMoved { branch: fork })
+        Err(Error::HeadMoved {
+            branch: fork,
+            heads: Some(Box::new((expected, before)))
+        })
     );
     let outcome = home.commit(tx);
     assert!(matches!(
         outcome.into_result(),
-        Err(Error::HeadMoved { branch }) if branch == fork
+        Err(Error::HeadMoved { branch, .. }) if branch == fork
     ));
     assert_eq!(home.branch_head(fork).unwrap(), before);
 }
@@ -318,8 +324,8 @@ fn undo_and_a_conditional_writer_can_spend_one_observation_only_once() {
         (undo.join().unwrap(), commit)
     });
     let (winner, expected) = match (undo, commit) {
-        (Ok(moved), Err(Error::HeadMoved { branch: MAIN })) => (moved, 1),
-        (Err(Error::HeadMoved { branch: MAIN }), Ok(written)) => (written, 3),
+        (Ok(moved), Err(Error::HeadMoved { branch: MAIN, .. })) => (moved, 1),
+        (Err(Error::HeadMoved { branch: MAIN, .. }), Ok(written)) => (written, 3),
         other => panic!("one winner and one stale writer: {other:?}"),
     };
     assert_eq!(rank(&home, MAIN, node), Some(Value::Int(expected)));

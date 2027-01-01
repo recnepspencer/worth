@@ -9,7 +9,6 @@ use worth_signal::{DeliveryWindow, DirtySignal, SubscriberId, Wakes};
 
 use super::Home;
 use crate::Error;
-use worth_relational::RowChange;
 use worth_relational::{admit, SubscribeOp};
 use worth_relational::{AuthorityPosture, Reader, WatchFootprint};
 
@@ -93,6 +92,7 @@ pub(crate) struct Live {
     authority: authority::WatchIndex,
     posture_checks: u64,
     next: u64,
+    narrowed: u64,
     /// Every interest posts once on its branch, even when sharing a watch.
     ranges: BTreeMap<BranchId, BranchRoutes>,
     records: registration::RecordRoutes,
@@ -226,8 +226,79 @@ impl Home {
             .track(&root, branch)
     }
 
-    /// Tells every subscription that can observe a row or home record the
-    /// delta changed, from `before` to `after`.
+    /// Snapshot routing under the registry lock. Disclosure of the selected
+    /// changes can then read cold pages without blocking subscription or poll.
+    fn fanout(
+        &self,
+        live: &mut Live,
+        step: &super::shown::Transition,
+        touched: &Touched<'_>,
+    ) -> Fanout {
+        let staged = &step.staged;
+        let at = self.now();
+        let mut matched = range::Matches::default();
+        if let Some(branch) = staged
+            .branch
+            .filter(|_| !staged.changes.is_empty() && touched.rows.is_some())
+        {
+            matched = live.matched(
+                self,
+                branch,
+                (&step.before, &step.after),
+                touched,
+                at.as_ref().ok().copied(),
+            );
+        }
+        for record in staged.home_records() {
+            for id in live.records.watching(record) {
+                matched.recorded(id);
+            }
+        }
+        let targets = matched
+            .destinations
+            .into_iter()
+            .filter_map(|(destination, coverage)| {
+                let watch = live.watches.get_mut(&destination.watch)?;
+                let (branch, reader) = (watch.branch, watch.reader);
+                let interest = watch.interest(destination.interest).ok()?;
+                Some(Target {
+                    destination,
+                    branch,
+                    reader,
+                    range: interest.range.as_deref().copied(),
+                    footprint: interest.footprint.clone(),
+                    coverage,
+                })
+            })
+            .collect();
+        Fanout {
+            generation: (live.next, live.narrowed),
+            targets,
+            at,
+            widened: matched.widened,
+        }
+    }
+
+    pub(super) fn prepare_live(
+        &self,
+        step: &super::shown::Transition,
+        touched: &Touched<'_>,
+    ) -> Result<Option<Notices>, Error> {
+        if step.change.is_some() || touched.rows.is_none() {
+            return Ok(None);
+        }
+        let pending = {
+            let mut live = self.shared.live.lock().map_err(|_| Error::Poisoned)?;
+            if live.watches.is_empty() {
+                return Ok(None);
+            }
+            self.fanout(&mut live, step, touched)
+        };
+        Ok(Some(pending.judge(self, step, touched, &BTreeMap::new())))
+    }
+
+    /// Install in publication order. A new registration or replacement of
+    /// a footprint invalidates the snapshot. Removed ids are never reused.
     pub(super) fn notify_live(
         &self,
         live: &mut Live,
@@ -235,99 +306,146 @@ impl Home {
         touched: &Touched<'_>,
         interrupted: &BTreeMap<u64, Impact>,
         wakes: &mut Vec<Wakes>,
+        prepared: Option<Notices>,
     ) {
         let staged = &step.staged;
-        let recorded = staged.home_records().next().is_some();
-        if live.watches.is_empty() || (staged.changes.is_empty() && !recorded) {
+        if live.watches.is_empty()
+            || (staged.changes.is_empty() && staged.home_records().next().is_none())
+        {
             return;
         }
-        let (before, after) = (&*step.before, &*step.after);
-        let roots = (before, after);
-        let mut lagged = Vec::new();
-        let at = self.now();
-        let mut matched = range::Matches::default();
+        let notices = match prepared {
+            Some(batch) if batch.generation == (live.next, live.narrowed) => batch,
+            _ => self
+                .fanout(live, step, touched)
+                .judge(self, step, touched, interrupted),
+        };
         if let Some(branch) = staged.branch.filter(|_| !staged.changes.is_empty()) {
-            let now = at.as_ref().ok().copied();
-            // A home authority write can recheck only a subset of readers.
-            // Only a branch move already covers every watch on this branch.
             let moved = step
                 .change
                 .as_ref()
                 .is_some_and(|change| change.branches.binary_search(&branch).is_ok());
-            match touched.rows.as_deref() {
-                Some(_) => {
-                    if !moved && !self.shared.schema.policy().inheriting().is_empty() {
-                        self.class_placements(live, step, touched, interrupted, now, wakes);
-                    }
-                    matched = live.matched(self, branch, roots, touched, now);
-                }
-                // Which rows a witness took along is unknown: all resynchronize.
-                None => wakes.extend(live.interrupt_branch(branch)),
+            if touched.rows.is_none() {
+                wakes.extend(live.interrupt_branch(branch));
+            } else if !moved && !self.shared.schema.policy().inheriting().is_empty() {
+                self.class_placements(live, step, touched, interrupted, notices.at, wakes);
             }
         }
-        for record in staged.home_records() {
-            for id in live.records.watching(record) {
-                matched.recorded(id);
-            }
-        }
-        let changes = touched.rows.as_deref().unwrap_or_default();
-        let mut judged = 0;
-        let mut selected = Vec::new();
-        for (destination, coverage) in matched.destinations {
+        let mut lagged = Vec::new();
+        for (destination, observed) in notices.changes {
             let Some(watch) = live.watches.get_mut(&destination.watch) else {
                 continue;
             };
-            let (branch, reader) = (watch.branch, watch.reader);
             let Ok(interest) = watch.interest(destination.interest) else {
                 continue;
             };
-            let recorded = coverage.recorded;
-            let relevant = coverage.candidates(changes, &mut selected);
-            let watched: Vec<RowChange>;
-            let relevant = match &interest.footprint {
-                None => relevant,
-                Some(footprint) => {
-                    judged += u64::from(!relevant.is_empty());
-                    watched = footprint::judged(footprint, relevant);
-                    if watched.is_empty() && !recorded {
-                        continue;
-                    }
-                    &watched
-                }
-            };
-            let observed = at.clone().and_then(|at| {
-                let audience = reader.on(branch, at);
-                // A disclosed edge or newly readable holder can publish a
-                // head even when no program field was written.
-                let visible = interest.range.is_none()
-                    && interest.footprint.is_none()
-                    && matches!(
-                        interrupted.get(&destination.watch),
-                        Some(Impact::DisclosedEdge | Impact::Widened)
-                    );
-                let told = recorded || visible;
-                let range = interest.range.as_deref().copied();
-                self.disclosed_change(audience, range, roots, relevant, told)
-            });
             match observed {
-                Ok(Some(change)) => {
+                Ok(change) => {
                     let wake = interest.publish(change);
                     if !interrupted.contains_key(&destination.watch) {
                         wakes.extend(wake);
                     }
                 }
-                Ok(None) => {}
                 Err(_) => {
                     interest.lagged += 1;
                     lagged.extend(interest.wake());
                 }
             }
         }
-        live.dispatch.record(LiveDispatch {
-            judged,
-            widened: matched.widened,
-        });
-        // Preserve publication order: data first, then invalidations.
+        live.dispatch.record(notices.dispatch);
         wakes.extend(lagged);
+    }
+}
+
+struct Target {
+    destination: Destination,
+    branch: BranchId,
+    reader: Reader,
+    range: Option<FieldRange>,
+    footprint: Option<Arc<WatchFootprint>>,
+    coverage: range::Coverage,
+}
+struct Fanout {
+    generation: (u64, u64),
+    targets: Vec<Target>,
+    at: Result<worth_value::Timestamp, Error>,
+    widened: u64,
+}
+pub(super) struct Notices {
+    generation: (u64, u64),
+    at: Option<worth_value::Timestamp>,
+    dispatch: LiveDispatch,
+    changes: Vec<(Destination, Result<CommitNotice, Error>)>,
+}
+impl Fanout {
+    fn judge(
+        self,
+        home: &Home,
+        step: &super::shown::Transition,
+        touched: &Touched<'_>,
+        interrupted: &BTreeMap<u64, Impact>,
+    ) -> Notices {
+        let mut changes = Vec::new();
+        let mut selected = Vec::new();
+        let mut judged = 0;
+        for Target {
+            destination,
+            branch,
+            reader,
+            range,
+            footprint,
+            coverage,
+        } in self.targets
+        {
+            let mut recorded = coverage.recorded;
+            let relevant =
+                coverage.candidates(touched.rows.as_deref().unwrap_or_default(), &mut selected);
+            let observed = self.at.clone().and_then(|at| {
+                let audience = reader.on(branch, at);
+                let watched;
+                let relevant = if let Some(fp) = &footprint {
+                    judged += u64::from(!relevant.is_empty());
+                    recorded = recorded
+                        || fp.recorded_changed(
+                            &home.shared.schema,
+                            (&step.before, &step.after),
+                            audience,
+                            relevant,
+                        )?;
+                    watched = footprint::judged(fp, relevant);
+                    if watched.is_empty() && !recorded {
+                        return Ok(None);
+                    }
+                    &watched[..]
+                } else {
+                    relevant
+                };
+                let visible = range.is_none()
+                    && footprint.is_none()
+                    && matches!(
+                        interrupted.get(&destination.watch),
+                        Some(Impact::DisclosedEdge | Impact::Widened)
+                    );
+                home.disclosed_change(
+                    audience,
+                    range,
+                    (&step.before, &step.after),
+                    relevant,
+                    recorded || visible,
+                )
+            });
+            if let Some(change) = observed.transpose() {
+                changes.push((destination, change));
+            }
+        }
+        Notices {
+            generation: self.generation,
+            at: self.at.ok(),
+            dispatch: LiveDispatch {
+                judged,
+                widened: self.widened,
+            },
+            changes,
+        }
     }
 }

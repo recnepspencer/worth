@@ -2,7 +2,7 @@
 
 use worth_authz::{Grant, GrantTarget};
 
-use worth_id::{BranchId, CommitId, EntityId};
+use worth_id::{BranchId, EntityId};
 use worth_query_decl::lowering::{
     Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, Observed, ProgramScope,
     ReaderFold, Record, ReleasedFold, Whole, WorthAction, WorthAnswer, WorthEntity, WorthFold,
@@ -10,7 +10,7 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_query_host::{DisclosedEntity, Draft, Error, Pace, ReviewedHead, Shown};
-use worth_query_runtime::{CommitLogPage, CommitRecord, LiveId, PlatformRecordGrant};
+use worth_query_runtime::{LiveId, PlatformRecordGrant};
 use worth_relational::{BranchHead, ExpectedSharingToken};
 use worth_value::Timestamp;
 
@@ -128,8 +128,6 @@ pub trait OpsSessionExt<P: ProgramScope> {
 
     fn branch_moves(&self) -> worth_signal::DeliveryCursor<BranchId>;
     fn follows(&self, moves: &worth_signal::DeliveryCursor<BranchId>) -> bool;
-    fn commit_log(&self, after: Option<CommitId>, limit: usize) -> Result<CommitLogPage, Error>;
-    fn commit_info(&self, commit: CommitId) -> Result<Option<CommitRecord>, Error>;
     fn live_impact<E: WorthEntity, T: FieldType, I>(
         &self,
         field: FieldRef<E, T, I>,

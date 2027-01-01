@@ -11,16 +11,15 @@ use worth_query_decl::lowering::{
 };
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_query_runtime::{
-    ChangesDriver, LiveFoldDriver, LiveId, LiveSettledDriver, RuntimeBranchesOps,
-    RuntimeConflictReviewOps, RuntimeReadiness, RuntimeRefTxOps, RuntimeSessionOps, TagChange,
+    LiveId, RuntimeBranchesOps, RuntimeConflictReviewOps, RuntimeReadiness, RuntimeRefTxOps,
+    RuntimeSessionOps, TagChange,
 };
 use worth_relational::{BranchHead, ExpectedSharingToken, Sharing};
 
-use super::ops_live::{changes_driver, fold_driver, settled_driver};
 use crate::disclose::DisclosedEntity;
 use crate::home::{ApprovalReadiness, Home};
-use crate::live::{Frame, Pace};
-use crate::read::{ReviewedHead, RowChange, Shown, WorldRead};
+use crate::live::Pace;
+use crate::read::{ReviewedHead, Shown, WorldRead};
 use crate::session::{Conflict, ConflictReview, RefTransaction, Session, SessionBranches};
 
 use crate::Error;
@@ -30,8 +29,9 @@ impl<P: ProgramScope> RuntimeSessionOps<P> for Session<P> {
     type ReviewedHead = ReviewedHead;
     type Disclosed<E> = DisclosedEntity<E>;
     type Pace = Pace;
-    type ChangesFrame = Frame<u64, Vec<RowChange>>;
-    type FoldFrame<T> = Frame<T, T>;
+    type Changes = crate::live::Changes;
+    type LiveFold<T> = crate::live::LiveFold<T>;
+    type LiveSettled<R: WorthSettledRow> = crate::live::LiveSettled<R>;
     fn runtime_grant(&self, grant: &Grant) -> Result<(), Error>
     where
         P: WorthProgram,
@@ -95,39 +95,39 @@ impl<P: ProgramScope> RuntimeSessionOps<P> for Session<P> {
     fn runtime_has_unrestricted_read_disclosure(&self) -> Result<bool, Error> {
         self.has_unrestricted_read_disclosure_inner()
     }
-    fn runtime_changes(&self) -> Result<ChangesDriver<Self::ChangesFrame>, Error> {
-        Ok(changes_driver(self.changes()?))
+    fn runtime_changes(&self) -> Result<Self::Changes, Error> {
+        self.changes()
     }
 
     fn runtime_live_fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<LiveFoldDriver<Self::FoldFrame<Whole<F::Summary>>, Self::ChangesFrame>, Error>
+    ) -> Result<Self::LiveFold<Whole<F::Summary>>, Error>
     where
         P: Declares<Fold, F>,
     {
-        Ok(fold_driver(self.live_fold_inner::<F>(root)?))
+        self.live_fold_inner::<F>(root)
     }
 
     fn runtime_live_released<F: WorthFold<Audience = ReleasedFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<LiveFoldDriver<Self::FoldFrame<Option<F::Summary>>, Self::ChangesFrame>, Error>
+    ) -> Result<Self::LiveFold<Option<F::Summary>>, Error>
     where
         P: Declares<Fold, F>,
     {
-        Ok(fold_driver(self.live_released_inner::<F>(root)?))
+        self.live_released_inner::<F>(root)
     }
 
     fn runtime_live_settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,
         probe: RawIndexProbe,
         pace: Self::Pace,
-    ) -> Result<LiveSettledDriver<I::On, Self::Disclosed<I::On>, Self::ChangesFrame>, Error>
+    ) -> Result<Self::LiveSettled<I::On>, Error>
     where
         P: Declares<Index, I>,
     {
-        Ok(settled_driver(self.live_settled_inner::<I>(probe, pace)?))
+        self.live_settled_inner::<I>(probe, pace)
     }
 
     fn runtime_live_impact<E: WorthEntity, T: FieldType, I>(
@@ -209,12 +209,6 @@ impl<P: ProgramScope> RuntimeBranchesOps<P> for SessionBranches<'_, P> {
         P: WorthProgram,
     {
         self.resume_merge_review_inner(source)
-    }
-    fn runtime_discard_merge_review(&self, source: BranchId) -> Result<(), Error>
-    where
-        P: WorthProgram,
-    {
-        self.discard_merge_review_inner(source)
     }
     fn runtime_readiness_for(
         &self,

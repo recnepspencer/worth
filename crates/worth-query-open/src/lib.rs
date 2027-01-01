@@ -67,13 +67,17 @@ pub use worth_query_decl::lowering::{
 };
 pub use worth_query_host::Error;
 pub use worth_query_runtime::{
-    AnswerRejection, CaseOutput, CommitLogPage, CommitRecord, CursorKey, ExecutionProfile,
-    HomeConfig, InstalledRelease, OpenErrorExt, QueryPolicy, ReadReplica, ReplicaRoutingPolicy,
-    ReplicaSite, UploadedParts, VerifiedBase, VerifiedPrefix,
+    AnswerRejection, CommitLogPage, CommitRecord, CursorKey, ExecutionProfile, HomeConfig,
+    InstalledRelease, OpenErrorExt, QueryPolicy, ReadReplica, ReplicaRoutingPolicy, ReplicaSite,
+    UploadedParts, VerifiedBase, VerifiedPrefix,
 };
+/// Manual lineage plans for address-only emissions.
+pub mod advanced_naming {
+    pub use worth_query_settle::NamePlan;
+}
 pub use worth_query_settle::{
-    Below, Departing, EarlierReads, NamePlan, PathStep, ProducerReads, ProducerStop, Reached,
-    RowSet, Slot, Unproduced,
+    Below, Departing, EarlierReads, PathStep, ProducerReads, ProducerStop, Reached, RowSet, Slot,
+    Unproduced,
 };
 pub use worth_relational::{
     EffectRetry, MergePosture, RelationalLimits, RolloutPosture, SplitPosture, MAX_FOLLOW_NODES,

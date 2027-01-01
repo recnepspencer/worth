@@ -17,7 +17,6 @@
 use dst_court::Trace;
 use worth_query_host::{BranchId, CommitId, Error, Receipt, Session};
 use worth_query_ops::OpsConflictReviewExt;
-use worth_query_ops::OpsSessionExt;
 
 use super::super::governed_home::Gov;
 use super::facts::Facts;
@@ -165,7 +164,10 @@ fn resolve(world: &World, gesture: Gesture) -> Result<Option<Resolved>, Error> {
     };
     let nth =
         |branch: BranchId, back: usize| -> Result<Option<(CommitId, Option<CommitId>)>, Error> {
-            let log = world.on(world.admin, branch).commit_log(None, 4)?;
+            let log = world
+                .on(world.admin, branch)
+                .history()
+                .commit_log(None, 4)?;
             let records = log.records();
             Ok(records
                 .get(back % records.len().max(1))

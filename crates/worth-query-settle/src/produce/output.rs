@@ -74,7 +74,22 @@ impl SettlementBindings {
             .copied()
             .map(|d| (d.name, (d, aspect_id(d.name, "reduction", 0))))
             .collect();
+        // A followed field grants resolution under its own scheme, never
+        // general field access to the foreign table.
+        let mut projections = BTreeMap::new();
+        for field in &inputs.fields {
+            let layout = fetch::layout(&read, field.row())?;
+            let Some(source) = layout.fields().get(field.index()) else {
+                continue;
+            };
+            if matches!(source.pick(), Some((_, _, Some(_)))) {
+                let scheme = source.name_scheme().ok_or(Error::Undeclared { name })?;
+                let named = fetch::layout(layouts, scheme.entity())?;
+                projections.insert(*field, crate::schema::released(named)?);
+            }
+        }
         let read = reads::Inputs {
+            projections,
             shared: self.shared_inputs(decl.shared())?,
             reductions,
             manifest: dispatch::Manifest::lower(&inputs.manifest, registration.group.is_some()),

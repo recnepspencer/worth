@@ -28,6 +28,7 @@ type Groups = BTreeMap<(Reader, SelectorSource, AuthorityPosture), Tree>;
 
 #[derive(Default)]
 pub(super) struct BranchRoutes {
+    pub(super) names: BTreeMap<RowKey, BTreeSet<Destination>>,
     pub(super) unrouted: BTreeSet<Destination>,
     pub(super) relations: BTreeMap<u32, BTreeSet<Destination>>,
     pub(super) groups: BTreeMap<TableId, Groups>,
@@ -65,6 +66,7 @@ impl Route {
 /// changed row of which concerns it. A query of no table is posted nowhere.
 #[derive(Clone, Default, Eq, PartialEq)]
 pub(super) struct Routes {
+    names: Box<[RowKey]>,
     relations: Box<[u32]>,
     selected: Box<[Route]>,
     tables: Box<[TableId]>,
@@ -85,6 +87,7 @@ impl Routes {
         for table in watch.routed_tables().collect::<BTreeSet<_>>() {
             let selected = watch
                 .selector(table)
+                .filter(|_| watch.selects_only(table))
                 .and_then(|s| Route::new(schema, reader, table, s.clone(), Some(watch)));
             match selected {
                 Some(route) => narrowed.push(route),
@@ -92,6 +95,7 @@ impl Routes {
             }
         }
         Self {
+            names: watch.name_routes().collect(),
             relations: watch
                 .relations()
                 .collect::<BTreeSet<_>>()
@@ -144,6 +148,7 @@ impl<'a> Posting<'a> {
 impl BranchRoutes {
     pub(super) fn is_empty(&self) -> bool {
         self.unrouted.is_empty()
+            && self.names.is_empty()
             && self.relations.is_empty()
             && self.groups.is_empty()
             && self.tables.is_empty()
@@ -161,6 +166,14 @@ impl BranchRoutes {
         // Retire first: two selectors may occupy the same lower bound.
         match old {
             Some(Posting(Some(routes), held)) => {
+                for key in &routes.names {
+                    if let Some(destinations) = self.names.get_mut(key) {
+                        destinations.remove(&id);
+                        if destinations.is_empty() {
+                            self.names.remove(key);
+                        }
+                    }
+                }
                 for kind in &routes.relations {
                     if let Some(held) = self.relations.get_mut(kind) {
                         held.remove(&id);
@@ -188,6 +201,9 @@ impl BranchRoutes {
         }
         match next {
             Some(Posting(Some(routes), held)) => {
+                for &key in &routes.names {
+                    self.names.entry(key).or_default().insert(id);
+                }
                 for &kind in &routes.relations {
                     self.relations.entry(kind).or_default().insert(id);
                 }

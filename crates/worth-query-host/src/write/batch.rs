@@ -1,11 +1,11 @@
 //! One fresh transaction for heterogeneous, replayable, latest-basis inputs.
 //! Only the write attempts are scoped to an item. The relational read set,
 //! created rows and settlement remain on the same transaction throughout.
-use super::{Draft, InstalledAction, Repeat};
+use super::{Draft, InstalledAction};
 use crate::Error;
 use worth_id::EntityId;
 use worth_query_decl::lowering::{
-    Action, ActionDecl, Batchable, Declares, Latest, ProgramScope, WorthAction,
+    Action, ActionDecl, BatchPolicy, Batchable, Declares, Latest, ProgramScope, WorthAction,
 };
 use worth_query_decl::ScopeKey;
 
@@ -45,7 +45,8 @@ impl<P: ProgramScope> Batch<P> {
     /// Store the canonical input once so every OCC retry runs identical items.
     pub fn push<A>(&mut self, action: A)
     where
-        A: InstalledAction<P, Refusal = Error> + Batchable,
+        A: InstalledAction<P, Refusal = Error> + BatchPolicy,
+        A::Admission: Batchable<A>,
         P: Declares<Action, A>,
     {
         let slots = action.into_slots();
@@ -62,15 +63,16 @@ impl<P: ProgramScope> Batch<P> {
     }
 }
 impl<P: ProgramScope> Batch<P> {
-    pub(crate) fn execute(
+    pub(crate) fn execute<T: From<(Vec<EntityId>, Option<worth_home::Receipt>)>>(
         self,
         core: &std::sync::Arc<crate::home::Core>,
         resources: &P::Resources,
         (branch, reader): (worth_id::BranchId, worth_relational::Reader),
         principal: EntityId,
-    ) -> Result<Vec<EntityId>, Error> {
+        staging: Option<super::preview::Staging<'_, Vec<EntityId>, T, Error>>,
+    ) -> Result<T, Error> {
         let batch = self;
-        let (made, _): (_, Option<worth_home::Receipt>) = super::act(
+        super::act(
             core,
             resources,
             (branch, reader),
@@ -84,7 +86,7 @@ impl<P: ProgramScope> Batch<P> {
                 None,
                 None,
             ),
-            Repeat::Fresh,
+            None,
             None,
             &mut |draft: &mut Draft<'_, P, BatchRoot>| {
                 draft.inner.log.fields.birth_order = Some(Vec::new());
@@ -124,9 +126,8 @@ impl<P: ProgramScope> Batch<P> {
                     .take()
                     .unwrap_or_default())
             },
-            None,
-        )?;
-        Ok(made)
+            staging,
+        )
     }
 }
 

@@ -41,6 +41,8 @@ pub(super) fn judged(footprint: &WatchFootprint, changes: &[RowChange]) -> Vec<R
             let key = &change.key;
             (moved(change) && footprint.watches_placement(key.entity()))
                 || footprint.covers(key)
+                || footprint.covers_posting(change)
+                || worth_relational::is_lineage_row(key)
                 || key.cluster() < RESERVED_CLUSTERS && born.contains(&key.entity())
         })
         .cloned()
@@ -68,12 +70,13 @@ impl Subscription {
             .cloned()
             .unwrap_or_else(|| Arc::new(footprint));
         let interest = watch.interest(self.interest)?;
-        let footprint = (!footprint.is_broad()).then_some(footprint);
+        let footprint = (!footprint.is_broad() || footprint.has_groups()).then_some(footprint);
         if interest.range.is_none() {
             let schema = &self.home.shared.schema;
             let held = interest.routes(schema, reader);
             let next = footprint
                 .as_deref()
+                .filter(|fp| !fp.is_broad())
                 .map(|fp| Routes::of(schema, reader, fp));
             ranges.entry(branch).or_default().replace(
                 self.destination(),
@@ -87,6 +90,7 @@ impl Subscription {
             footprint.as_deref(),
         );
         interest.footprint = footprint;
+        live.narrowed = live.narrowed.wrapping_add(1);
         Ok(())
     }
 }

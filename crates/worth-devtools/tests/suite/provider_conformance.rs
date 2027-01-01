@@ -63,7 +63,7 @@ pub(super) fn ship(home: &Home<Post>, number: u64, parcels: u64) -> HostResult<(
     home.govern(|tx| tx.grant(&Grant::allow(id, clerk, rights, main)))?;
     let session = home.session(clerk)?;
     let shipped = session.act(Ship { number, parcels });
-    shipped.map(|_| ()).map_err(worth_query_host::Error::from)
+    shipped.map(|_| ())
 }
 
 fn check(provider: &impl ProviderBench, run: u64) -> Result<ProviderReport, Error> {

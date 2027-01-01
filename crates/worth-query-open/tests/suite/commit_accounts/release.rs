@@ -14,7 +14,6 @@ use std::sync::{
 };
 use worth_query_decl::{Ability, Rights};
 use worth_query_host::{Grant, GrantTarget, IdempotencyKey, MAIN};
-use worth_query_ops::OpsSessionExt;
 use worth_query_ops::ReadHeadOpsExt;
 
 #[test]
@@ -157,7 +156,7 @@ fn another_principals_hidden_edge_cannot_change_a_read_handoff() {
                 })
                 .unwrap();
         });
-        assert!(reader.commit_info(commit).unwrap().is_none());
+        assert!(reader.history().commit_info(commit).unwrap().is_none());
         assert!(clock.ran());
         assert_eq!(reader.pin().unwrap().view(doc).unwrap().size, 7);
         assert_eq!(reader.pin().unwrap().query(Docs).unwrap().rows().len(), 1);

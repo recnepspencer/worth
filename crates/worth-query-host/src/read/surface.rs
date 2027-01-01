@@ -49,6 +49,47 @@ use neighborhood::neighborhood;
 
 macro_rules! disclosed_reads {
     ($program:ident) => {
+        /// Disclosed pair hits and undecided coverage from this snapshot.
+        pub fn pairs<W: worth_query_decl::lowering::WorthPairProducer>(
+            &self,
+            query: crate::PairQuery<W>,
+        ) -> Result<super::SettledPage<W::Row>, Error>
+        where
+            $program: Declares<worth_query_decl::lowering::PairProducer, W>,
+        {
+            match self.door() {
+                Door::Pin(pin) => pin.paired::<W>(
+                    &super::PairsOf::from_query::<W>(query)?,
+                    &mut Default::default(),
+                ),
+                Door::Reads(c) => c.pairs::<W>(query),
+            }
+        }
+
+        /// One hop of disclosed history, even after the selected row retired.
+        pub fn lineage<T: worth_query_decl::lowering::EmittedEntity>(
+            &self,
+            selection: worth_query_decl::FollowRef<T>,
+        ) -> Result<Option<crate::FollowLineage<T>>, Error>
+        where
+            $program: Declares<Entity, T>,
+        {
+            use worth_query_decl::lowering::EmittedNames;
+            let worth_value::Value::Name(name) = selection.to_value()? else {
+                return Err(Error::undeclared(T::ROW_NAME));
+            };
+            match self.door() {
+                Door::Pin(pin) => pin.lineage(
+                    *name,
+                    pin.pinned()?
+                        .core
+                        .lowered
+                        .typed_scheme::<EmittedNames<T>>()?,
+                ),
+                Door::Reads(c) => c.lineage::<T>(*name),
+            }
+        }
+
         /// Read a followed field and its complete disclosed lineage at this snapshot.
         pub fn followed<
             E,
@@ -57,26 +98,17 @@ macro_rules! disclosed_reads {
         >(
             &self,
             row: EntityRef<E>,
-            field: FieldRef<E, worth_query_decl::Ref<T>, I>,
+            field: FieldRef<E, worth_query_decl::FollowRef<T>, I>,
         ) -> Result<super::Followed<EntityRef<T>>, Error>
         where
             E: worth_query_decl::lowering::Follows<I>,
             $program: Declares<Entity, E> + Declares<Entity, T>,
         {
-            use super::{Followed, Picked};
             let picked = match self.door() {
                 Door::Pin(pin) => pin.picked(row, field),
                 Door::Reads(c) => c.picked(row, field),
             }?;
-            Ok(match picked {
-                Picked::Holder(id) => Followed::Live(id),
-                Picked::Choose(mut candidates) => {
-                    candidates.sort_unstable();
-                    Followed::Broken { candidates }
-                }
-                Picked::Gone => Followed::Retired,
-                Picked::Cleared | Picked::Withheld => Followed::Withheld,
-            })
+            Ok(super::picks::followed(picked))
         }
 
         pub fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
@@ -185,27 +217,6 @@ macro_rules! disclosed_reads {
                 Door::Reads(c) => c.exists::<E>(id),
             }
         }
-        pub fn stamp<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<Stamp>, Error>
-        where
-            $program: Declares<Entity, E>,
-        {
-            match self.door() {
-                Door::Pin(pin) => pin.stamp::<E>(id),
-                Door::Reads(c) => Err(c.outside(E::ROW_NAME)),
-            }
-        }
-        pub fn aspect<R: WorthAspect>(
-            &self,
-            entity: EntityRef<R::Of>,
-        ) -> Result<Option<DisclosedEntity<R>>, Error>
-        where
-            $program: Declares<Record, R>,
-        {
-            match self.door() {
-                Door::Pin(pin) => pin.aspect::<R>(entity),
-                Door::Reads(c) => Err(c.outside(R::ROW_NAME)),
-            }
-        }
         /// Resolve a mobile member's disclosed component.
         pub fn component_of<C: WorthComponents>(
             &self,
@@ -220,20 +231,6 @@ macro_rules! disclosed_reads {
             }
         }
 
-        /// Evaluated formula value for `field` of row `id`.
-        pub fn formula_value<E: WorthEntity, T: FieldType, I>(
-            &self,
-            id: EntityRef<E>,
-            field: FieldRef<E, FormulaField<T>, I>,
-        ) -> Result<Disclosed<T>, Error>
-        where
-            $program: Declares<Entity, E>,
-        {
-            match self.door() {
-                Door::Pin(pin) => pin.formula_value::<E, T, I>(id, field),
-                Door::Reads(c) => Err(c.outside(E::ROW_NAME)),
-            }
-        }
         /// Fold a declared group in its total order. Missing field or owner
         /// rights withhold even the distinction between empty and occupied.
         pub fn reduction<R: WorthReduction>(
@@ -323,6 +320,38 @@ macro_rules! disclosed_reads {
             }
         }
 
+        neighborhood!(neighbors, From, To, Out);
+        neighborhood!(neighbors_in, To, From, In);
+    };
+}
+macro_rules! snapshot_reads {
+    ($program:ident, $pin:ident) => {
+        pub fn stamp<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<Stamp>, Error>
+        where
+            $program: Declares<Entity, E>,
+        {
+            self.$pin.stamp::<E>(id)
+        }
+        pub fn aspect<R: WorthAspect>(
+            &self,
+            entity: EntityRef<R::Of>,
+        ) -> Result<Option<DisclosedEntity<R>>, Error>
+        where
+            $program: Declares<Record, R>,
+        {
+            self.$pin.aspect::<R>(entity)
+        }
+        /// Evaluated formula value for `field` of row `id`.
+        pub fn formula_value<E: WorthEntity, T: FieldType, I>(
+            &self,
+            id: EntityRef<E>,
+            field: FieldRef<E, FormulaField<T>, I>,
+        ) -> Result<Disclosed<T>, Error>
+        where
+            $program: Declares<Entity, E>,
+        {
+            self.$pin.formula_value::<E, T, I>(id, field)
+        }
         pub fn search<I: WorthIndex<On: WorthEntity>>(
             &self,
             terms: &[&str],
@@ -331,14 +360,8 @@ macro_rules! disclosed_reads {
         where
             $program: Declares<Index, I>,
         {
-            match self.door() {
-                Door::Pin(pin) => pin.search::<I>(terms, limit),
-                Door::Reads(c) => Err(c.outside(I::INDEX.name())),
-            }
+            self.$pin.search::<I>(terms, limit)
         }
-
-        neighborhood!(neighbors, From, To, Out);
-        neighborhood!(neighbors_in, To, From, In);
 
         /// Open the blob selected by the disclosed field on this snapshot.
         pub fn open_blob<E: WorthEntity + WorthRow, F: BlobSlot, I>(
@@ -349,17 +372,16 @@ macro_rules! disclosed_reads {
         where
             $program: Declares<Entity, E>,
         {
-            match self.door() {
-                Door::Pin(pin) => pin.open_blob::<E, F, I>(id, field),
-                Door::Reads(c) => Err(c.outside(E::ROW_NAME)),
-            }
+            self.$pin.open_blob::<E, F, I>(id, field)
         }
     };
 }
 impl<P> ReadHead<P> {
+    snapshot_reads!(P, inner);
     disclosed_reads!(P);
 }
 impl<P> WorldRead<'_, P> {
+    snapshot_reads!(P, settled);
     disclosed_reads!(P);
 }
 impl<P, Qn> Reads<'_, P, Qn> {

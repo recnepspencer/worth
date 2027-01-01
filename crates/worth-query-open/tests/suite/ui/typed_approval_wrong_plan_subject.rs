@@ -4,7 +4,7 @@
 use std::num::NonZeroU8;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy, WorthAction,
-    WorthApprovalCase, WorthEntity,
+    WorthEntity,
 };
 use worth_query_host::Session;
 
@@ -21,14 +21,16 @@ pub struct Other {
 }
 
 #[derive(WorthEntity)]
-#[worth(name = "ap.case_row")]
+#[worth(binary,name = "ap.case_row")]
 pub struct CaseRow {
     pub value: i64,
 }
 
-#[derive(WorthApprovalCase)]
-#[worth(name = "ap.close_case", subject = Book, reads(Book::CODE), output = CaseRow)]
-pub struct CloseCase;
+#[worth_query_host::read(program=Ap,name="ap.close_case")]
+pub fn close_case(_r:&worth_query_host::Reads,book:EntityRef<Book>)->worth_query_host::Answer<CaseRow>{
+    let _ = book;
+    Ok(CaseRow{value:1})
+}
 
 const ONE: QuorumExpr = QuorumExpr::AtLeast {
     count: NonZeroU8::MIN,
@@ -37,7 +39,7 @@ const ONE: QuorumExpr = QuorumExpr::AtLeast {
 };
 
 #[derive(WorthAction)]
-#[worth(name = "ap.close", subject = book, writes(Book), quorum = ONE, approves = CloseCase)]
+#[worth(name = "ap.close", subject = book, writes(Book), quorum(ONE, reviewing=close_case))]
 pub struct Close {
     pub book: EntityRef<Book>,
 }
@@ -54,7 +56,7 @@ impl worth_query_host::InstalledAction<Ap> for Close {
 worth_program! {
     pub struct Ap;
     name: "ap",
-    declare: [Book, Other, CaseRow, Close],
+    declare: [Book, Other, CaseRow, CloseCase, Close],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

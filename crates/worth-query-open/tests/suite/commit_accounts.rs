@@ -7,7 +7,7 @@
 use worth_query_decl::lowering::DisclosedField;
 use worth_query_decl::lowering::Value;
 use worth_query_host::{CommitId, Session, MAIN};
-use worth_query_ops::{OpsSessionExt, TransactionKind};
+use worth_query_ops::TransactionKind;
 
 use super::fixture::{
     config, editor_home, open_on_with_hooks, principal, text, Cad, CadHooks, CadOp, CadOps,
@@ -15,7 +15,7 @@ use super::fixture::{
 };
 
 fn kind_of(session: &Session<Cad>, commit: CommitId) -> TransactionKind {
-    (session.commit_info(commit).unwrap())
+    (session.history().commit_info(commit).unwrap())
         .unwrap_or_else(|| panic!("commit {commit:?} is journaled"))
         .kind()
 }
@@ -51,7 +51,13 @@ fn merges_cherry_picks_reverts_and_adopted_gestures_carry_their_account() {
     let merge = merged.commit().unwrap();
     assert_eq!(kind_of(&editor, merge), TransactionKind::Merge);
     assert_eq!(
-        editor.commit_info(merge).unwrap().unwrap().parents().len(),
+        editor
+            .history()
+            .commit_info(merge)
+            .unwrap()
+            .unwrap()
+            .parents()
+            .len(),
         2
     );
     let reverted = editor.branches().revert_commit(merge).unwrap();
@@ -105,10 +111,10 @@ fn the_actor_is_withheld_from_a_reader_without_read_sensitive() {
     let commit = committed.commit().unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     assert!(!viewer.pin().unwrap().exists(hidden).unwrap());
-    let seen = viewer.commit_info(commit).unwrap().unwrap();
+    let seen = viewer.history().commit_info(commit).unwrap().unwrap();
     assert_eq!(seen.actor(), &DisclosedField::Withheld);
     assert_eq!(seen.summary(), "add bolt");
-    let full = editor.commit_info(commit).unwrap().unwrap();
+    let full = editor.history().commit_info(commit).unwrap().unwrap();
     assert_eq!(
         full.actor(),
         &DisclosedField::Value(Value::Entity(editor.principal()))
@@ -137,7 +143,7 @@ fn a_principal_who_may_not_read_the_branch_learns_nothing_of_its_commits() {
         )
         .unwrap();
     let commit = committed.commit().unwrap();
-    assert!(stranger.commit_info(commit).unwrap().is_none());
+    assert!(stranger.history().commit_info(commit).unwrap().is_none());
     assert!(editor.pin().unwrap().commit() == commit);
 }
 
@@ -160,6 +166,7 @@ fn a_failing_due_listener_cannot_mask_a_landed_action() {
         .unwrap();
     assert_eq!(committed.stamp().seq().get(), committed.lsn());
     assert!(editor
+        .history()
         .commit_info(committed.commit().unwrap())
         .unwrap()
         .is_some());

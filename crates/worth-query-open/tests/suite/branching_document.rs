@@ -7,11 +7,12 @@ use super::fixture::{config, entrant, principal, OWNER};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthEntity,
-    WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer,
+    advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, worth_program,
+    BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthEntity, WorthIndex,
+    WorthProducer,
 };
 use worth_query_host::{Home, Session, MAIN};
-use worth_query_open::{NamePlan, RamDisk, RamMedia};
+use worth_query_open::{advanced_naming::NamePlan, RamDisk, RamMedia};
 
 #[derive(WorthEntity)]
 #[worth(name = "document")]
@@ -358,9 +359,8 @@ fn empty_ranges_retract_and_recover_without_sibling_work() {
     let hidden = home.session(entrant(&home, "visitor")).unwrap();
     assert!(hidden.pin().unwrap().output::<Transform>(join).is_err());
     let before = s
-        .preview(SetEditStart { row: a, value: 12 }, |_, p| {
-            p.output::<Transform>(last)
-        })
+        .with(SetEditStart { row: a, value: 12 })
+        .and_then(|staged| staged.into_inspected(|_, p| p.output::<Transform>(last)))
         .unwrap();
     assert_eq!(before, Some(1));
     assert_eq!(result(&s, last), 7);

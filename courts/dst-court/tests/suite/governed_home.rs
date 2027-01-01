@@ -75,20 +75,6 @@ fn configured_with_clock(disk: &RamDisk, config: HomeConfig, clock: Arc<SetClock
             }
             Ok(total)
         })
-        .bind_case::<Revise>(|reads, folder, _| {
-            let value = reads
-                .field(folder, Folder::LABEL)?
-                .present()
-                .ok_or_else(|| worth_query_host::Error::not_found_entity(folder.id()))?;
-            Ok(reads.case(program::Revision { value }))
-        })
-        .bind_case::<program::ReviseItem>(|reads, item, _| {
-            let value = reads
-                .field(item, Item::COST)?
-                .present()
-                .ok_or_else(|| worth_query_host::Error::not_found_entity(item.id()))?;
-            Ok(reads.case(program::Revision { value }))
-        })
         .open()
         .expect("the governed home opens")
         .0

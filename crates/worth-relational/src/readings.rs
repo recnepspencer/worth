@@ -108,7 +108,7 @@ pub struct Readings {
     retired: Retired,
     tick: u64,
     marked: u64,
-    invalidated: bool,
+    invalidated: Vec<ReadingId>,
 }
 impl Readings {
     pub fn new(max_branches: NonZeroUsize, max_positions: NonZeroUsize) -> Self {
@@ -120,16 +120,23 @@ impl Readings {
             retired: Retired::default(),
             tick: 0,
             marked: 0,
-            invalidated: false,
+            invalidated: Vec::new(),
         }
     }
 
-    /// Has publication or a graph limit invalidated any resident leases?
-    pub fn take_invalidations(&mut self) -> bool {
+    /// The exact leases invalidated by graph limits since the last drain.
+    pub fn take_invalidations(&mut self) -> Vec<ReadingId> {
         std::mem::take(&mut self.invalidated)
     }
     fn discard(&mut self, branch: &BranchId) {
-        self.invalidated |= self.branches.remove(branch).is_some();
+        if let Some(removed) = self.branches.remove(branch) {
+            self.invalidated
+                .extend(removed.nodes.iter().map(|(&node, n)| ReadingId {
+                    branch: *branch,
+                    node,
+                    generation: n.generation,
+                }));
+        }
     }
     pub fn counts(&mut self) -> (u64, usize) {
         self.drain();
@@ -264,7 +271,13 @@ impl Readings {
             && list.len() >= 8
             && let Some(&old) = list.front()
         {
-            self.invalidated = true;
+            if let Some(n) = b.nodes.get(&old) {
+                self.invalidated.push(ReadingId {
+                    branch: key.branch,
+                    node: old,
+                    generation: n.generation,
+                });
+            }
             b.remove(old)?;
         }
         let node = b.install(reads)?;

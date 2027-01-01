@@ -133,6 +133,16 @@ pub(super) fn compare(
 ) -> Result<Compared, Error> {
     // A branch frontier selects direct comparisons only. Even when it
     // selected no edges, an answer with children still owes validation.
+    // A merge borrows the target commit id, but cannot certify an
+    // answer selected from that commit's first-parent history.
+    if disclosure.view.is_candidate()
+        && recorded
+            .reads()
+            .iter()
+            .any(|r| matches!(r, Read::Witness { selected: true, .. }))
+    {
+        return Ok(Compared::Moved);
+    }
     if !same_direct(pinned, disclosure, recorded, old, selection)? {
         return Ok(Compared::Moved);
     }
@@ -180,6 +190,11 @@ fn same_direct(
                     return Ok(false);
                 }
             }
+            Read::Lineage(name, scheme) => {
+                if old.lineage_links(*name, *scheme)? != new.lineage_links(*name, *scheme)? {
+                    return Ok(false);
+                }
+            }
             Read::HeldName(id) => {
                 if old.name_of(*id)? != new.name_of(*id)? {
                     return Ok(false);
@@ -190,8 +205,10 @@ fn same_direct(
                 table,
                 selected,
             } => {
-                if (*selected && old.commit() != new.commit())
-                    || !new.same_answers(old, *subject, *table)?
+                if !new.same_answers(old, *subject, *table)?
+                    || (*selected
+                        && old.commit() != new.commit()
+                        && !super::answer::same_standing(pinned, old, new, *subject, *table)?)
                 {
                     return Ok(false);
                 }

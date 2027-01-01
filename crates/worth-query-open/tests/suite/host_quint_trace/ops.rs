@@ -302,7 +302,7 @@ impl Script {
                 },
             )
         });
-        match sent {
+        match sent.map_err(worth_query_host::Refused::from) {
             Ok((_, Some(receipt))) => {
                 self.publications
                     .insert(address, receipt.effects().to_vec());
@@ -393,7 +393,6 @@ fn schedule(session: &Session<Ops>, kind: ScheduleActionKind, name: &str) -> Res
             name: text(name),
             temporal: TemporalSpec::from_temporal(every_second()),
         }))
-        .map_err(worth_query_host::Error::from)
         .map(drop)
 }
 

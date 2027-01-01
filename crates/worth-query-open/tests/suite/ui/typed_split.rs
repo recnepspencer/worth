@@ -1,4 +1,4 @@
-use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthEntity};
+use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, advanced_naming::WorthNameDiscriminator, advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, WorthEntity};
 use worth_query_host::{Draft, EntityName};
 use worth_query_ops::OpsDraftAdvancedExt;
 

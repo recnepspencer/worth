@@ -80,6 +80,7 @@ impl ReadSession {
             | RecordedRead::Group { .. }
             | RecordedRead::Resolution(..)
             | RecordedRead::HeldName(_)
+            | RecordedRead::Lineage(..)
             | RecordedRead::Neighbours { .. }
             | RecordedRead::NeighbourBatch { .. }
             | RecordedRead::Output { .. }

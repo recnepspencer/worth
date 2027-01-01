@@ -53,8 +53,7 @@ fn no_op_decisions_revalidate_home_and_branch_reads() {
                             .act(Assign {
                                 op: AssignOp::DeleteWorker { row },
                             })
-                            .map(|_| ())
-                            .map_err(worth_query_host::Error::from),
+                            .map(|_| ()),
                         _ => unreachable!(),
                     }
                 }));
@@ -92,7 +91,7 @@ fn no_op_decisions_revalidate_home_and_branch_reads() {
 /// stands now, which no longer sees `row`, or withheld whole on the
 /// authority it was decided under. Never the decision itself.
 fn refused_or_withheld<R>(
-    answer: &Result<R, worth_query_host::Refused>,
+    answer: &Result<R, worth_query_host::Error>,
     row: worth_id::EntityId,
 ) -> bool {
     matches!(answer, Err(e) if e.not_found() == Some(row))

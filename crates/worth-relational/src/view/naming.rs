@@ -97,6 +97,20 @@ impl ReadView {
         EntityLineage::visible(&mut source, entity, name)
     }
 
+    /// One hop, including retired selections. No operation tag or hidden
+    /// peer count crosses this disclosure boundary.
+    pub fn lineage_links(
+        &self,
+        name: PersistentNameId,
+        scheme: u32,
+    ) -> Result<Option<EntityLineage<()>>, Error> {
+        let mut source = self;
+        if !source.record(name)?.is_some_and(|r| r.scheme == scheme) {
+            return Ok(None);
+        }
+        EntityLineage::visible(&mut source, (), PersistentName::minted(name))
+    }
+
     /// The name relation edge `edge` holds, when the audience sees the edge.
     pub fn relation_name_of(&self, edge: RelationEdge) -> Result<Option<RelationName>, Error> {
         Ok(self

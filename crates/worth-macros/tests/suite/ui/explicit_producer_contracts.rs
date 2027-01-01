@@ -8,8 +8,4 @@ struct Quote;
 #[worth_macros::question(name = "desk.estimate", question = Selection)]
 struct Estimate;
 
-#[derive(worth_macros::WorthApprovalCase)]
-#[worth(name = "desk.review", subject = Book, reads(Book::PRICE))]
-struct Review;
-
 fn main() {}

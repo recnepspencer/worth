@@ -24,7 +24,7 @@ fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
     let row = editor
         .execute(
             &editor
-                .plan_reviewed(
+                .plan((
                     &initial,
                     IdempotencyKey::unbounded([1; 32]),
                     ApplyBatch {
@@ -34,7 +34,7 @@ fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
                         insert_y: Some(0),
                         ..ApplyBatch::empty()
                     },
-                )
+                ))
                 .unwrap(),
             None,
         )
@@ -49,7 +49,7 @@ fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
     });
     let refused = editor.execute(
         &editor
-            .plan_reviewed(
+            .plan((
                 &expected,
                 IdempotencyKey::unbounded([2; 32]),
                 ApplyBatch {
@@ -57,7 +57,7 @@ fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
                     set_y: Some(20),
                     ..ApplyBatch::empty()
                 },
-            )
+            ))
             .unwrap(),
         None,
     );
@@ -77,27 +77,28 @@ fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
     assert_eq!(
         first.at,
         editor
+            .history()
             .commit_info(first.commit)
             .unwrap()
             .unwrap()
             .timestamp()
     );
     assert!(matches!(
-        editor.execute(&editor.plan_reviewed(
+        editor.execute(&editor.plan((
             &expected,
             IdempotencyKey::unbounded([2; 32]),
             ApplyBatch {
                 panic_if_ran: true,
                 ..ApplyBatch::empty()
             },
-        ).unwrap(),None),
+        )).unwrap(),None),
         Err(ref e) if e.code() == "REL_HEAD_MOVED"
     ));
     let token = *editor.durable_shown().unwrap().head();
     let other = editor.branches().create("other").unwrap();
     peer.branches().switch(other).unwrap();
     assert!(matches!(
-        peer.execute(&peer.plan_reviewed(
+        peer.execute(&peer.plan((
             &token,
             IdempotencyKey::unbounded([3; 32]),
             ApplyBatch {
@@ -105,7 +106,7 @@ fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
                 set_x: Some(42),
                 ..ApplyBatch::empty()
             },
-        ).unwrap(),None),
+        )).unwrap(),None),
         Err(ref e) if e.code() == "REL_HEAD_MOVED"
     ));
     assert_eq!(peer.pin().unwrap().view(row).unwrap().x, 10);

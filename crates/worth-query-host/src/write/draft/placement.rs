@@ -80,6 +80,12 @@ impl crate::write::EditStageCore<'_> {
                 if !written.contains(index) {
                     continue;
                 }
+                if field.is_address() {
+                    return Err(Error::unsupported(
+                        field.name(),
+                        "cannot change a permanent key field",
+                    ));
+                }
                 let writers = field.written_by_actions();
                 if writers.is_empty() {
                     continue;
@@ -95,12 +101,13 @@ impl crate::write::EditStageCore<'_> {
                     false,
                     false,
                 ) {
-                    return Err(worth_query_runtime::error_from_inner(
-                        worth_query_runtime::ErrorInner::UndeclaredWrite {
-                            action: self.active_action.unwrap_or("transition"),
-                            wrote: field.name(),
-                        },
-                    ));
+                    return Err(Error::from(crate::WriteViolation {
+                        action: self.active_action.unwrap_or("transition"),
+                        entity: layout.name(),
+                        field: Some(field.name()),
+                        verb: crate::EditVerb::Set,
+                        reason: crate::WriteReason::Guarded,
+                    }));
                 }
             }
         }
@@ -226,7 +233,25 @@ impl crate::write::EditStageCore<'_> {
             written,
             attachment,
             references: self.prepare_references(before.0, after.0)?,
-            cells: layout.writes(before, after, moved, written)?,
+            cells: layout
+                .writes(before, after, moved, written)
+                .map_err(|error| {
+                    if let worth_query_settle::SettleError::DerivedWrite { row, field } = error {
+                        Error::from(crate::WriteViolation {
+                            action: self.active_action.unwrap_or("transition"),
+                            entity: row,
+                            field: Some(field),
+                            verb: if entity.is_some() {
+                                crate::EditVerb::Set
+                            } else {
+                                crate::EditVerb::Insert
+                            },
+                            reason: crate::WriteReason::Derived,
+                        })
+                    } else {
+                        Error::from(error)
+                    }
+                })?,
         })
     }
 

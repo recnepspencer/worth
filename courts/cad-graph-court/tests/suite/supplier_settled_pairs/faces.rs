@@ -3,8 +3,9 @@
 use super::*;
 use sha2::{Digest, Sha256};
 use worth_query_host::Followed;
+use worth_query_host::PairQuery;
 use worth_query_open::{HomeBuilder, ProducerReads, RowSet, Unproduced};
-use worth_query_ops::{OpsReadExt, PairQuery, ReadHeadOpsExt};
+use worth_query_ops::ReadHeadOpsExt;
 
 #[derive(Clone, Copy, WorthBinaryValue)]
 #[worth(name = "drawing.shape")]
@@ -15,6 +16,8 @@ pub enum Shape {
     Joined = 3,
     Empty = 5,
     Invalid = 6,
+    WrongDonors = 7,
+    Reshaped = 8,
 }
 
 #[derive(WorthEntity)]
@@ -57,7 +60,7 @@ pub struct Scene;
 pub struct Dimension {
     pub part: EntityRef<Part>,
     #[worth(follows)]
-    pub face: Ref<Face>,
+    pub face: FollowRef<Face>,
 }
 
 #[worth_query_host::settle(name = "drawing.regenerate", reads(Part::{SHAPE, LENGTH}), emits(Face))]
@@ -88,6 +91,12 @@ pub fn regenerate(
         }
         Shape::Joined => {
             emit(3, 0., length)?.merged_from([FaceKey(2), FaceKey(1)])?;
+        }
+        Shape::Reshaped => {
+            emit(3, 0., length)?;
+        }
+        Shape::WrongDonors => {
+            emit(3, 0., length)?.merged_from([FaceKey(4), FaceKey(5)])?;
         }
         Shape::Empty => {}
         Shape::Invalid => {
@@ -147,7 +156,7 @@ pub fn seed(
 pub fn select(
     d: &mut Draft<'_, Drawing, Select>,
     part: EntityRef<Part>,
-    face: Ref<Face>,
+    face: FollowRef<Face>,
 ) -> Result<EntityRef<Dimension>, Error> {
     d.insert(Dimension { part, face })
 }
@@ -220,7 +229,7 @@ fn faces(
 }
 
 /// Encode the actual released coordinates, identities and pair payloads.
-fn viewport(pin: &(impl worth_query_host::ReadSource<Drawing> + OpsReadExt<Drawing>)) -> Vec<u8> {
+fn viewport(pin: &impl worth_query_host::ReadSource<Drawing>) -> Vec<u8> {
     let mut bytes = Vec::new();
     for row in pin.as_view().query(Scene).unwrap().rows() {
         let id = row.id().unwrap();
@@ -232,6 +241,7 @@ fn viewport(pin: &(impl worth_query_host::ReadSource<Drawing> + OpsReadExt<Drawi
             bytes.extend(x.to_le_bytes());
         }
         let pairs = pin
+            .as_view()
             .pairs::<CheckClearance>(PairQuery::Left(id))
             .unwrap()
             .complete()
@@ -292,17 +302,16 @@ fn split_undo_and_merge_preserve_the_selected_face_and_preview_digest() {
     assert_eq!(refused.spec().gate_reason, Some("broken_reference"));
     assert_eq!(user.branch_head().unwrap(), head);
     let (preview, staged) = user
-        .prepare_preview(
-            &user.plan(change(Shape::Split, false)).unwrap(),
-            None,
-            |_, p| {
+        .with((&user.plan(change(Shape::Split, false)).unwrap(), None))
+        .and_then(|proposal| {
+            proposal.inspect(|_, p| {
                 assert!(matches!(
                     p.followed(dimension, Dimension::FACE)?,
                     Followed::Broken { .. }
                 ));
                 Ok(Sha256::digest(viewport(p)))
-            },
-        )
+            })
+        })
         .unwrap()
         .settled()
         .unwrap();
@@ -344,12 +353,21 @@ fn split_undo_and_merge_preserve_the_selected_face_and_preview_digest() {
     for d in selected.into_iter().chain([dimension]) {
         assert_eq!(state(d), Followed::Live(merged[0]));
     }
+    let before = user.branch_head().unwrap();
+    assert!(user.act(change(Shape::WrongDonors, false)).is_err());
+    assert_eq!(user.branch_head().unwrap(), before);
+    // Plain put takes the unranked, deferred naming path on this table.
+    let selection = user.pin().unwrap().follow(merged[0]).unwrap();
+    apply(Shape::Reshaped);
     let resize = || Resize { part, length: 2 };
     let what_if = user
-        .preview(resize(), |(), p| Ok(Sha256::digest(viewport(p))))
+        .with(resize())
+        .and_then(|staged| staged.into_inspected(|(), p| Ok(Sha256::digest(viewport(p)))))
         .unwrap();
     assert_ne!(what_if, Sha256::digest(viewport(&user.pin().unwrap())));
     user.act(resize()).unwrap();
+    assert_eq!(state(dimension), Followed::Live(merged[0]));
+    assert_eq!(user.pin().unwrap().follow(merged[0]).unwrap(), selection);
     assert_eq!(what_if, Sha256::digest(viewport(&user.pin().unwrap())));
 }
 

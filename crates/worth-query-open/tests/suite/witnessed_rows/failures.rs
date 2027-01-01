@@ -54,7 +54,7 @@ fn refused(scopes: Option<&[ScopeKey]>) -> Error {
         ])
         .unwrap(),
     });
-    acted.map(drop).unwrap_err().into()
+    acted.map(drop).unwrap_err()
 }
 
 #[test]

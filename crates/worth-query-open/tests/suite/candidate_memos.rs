@@ -306,17 +306,18 @@ fn a_previewed_action_reuses_the_memos_its_write_leaves_valid() {
     let before = worth_query_ops::OpsHome::new(&home)
         .diagnostics()
         .reading_stats();
-    let seen = merger.preview(
-        crate::suite::fixture::EditCad {
+    let seen = merger
+        .with(crate::suite::fixture::EditCad {
             batch: crate::suite::fixture::CadOps {
                 ops: vec![crate::suite::fixture::CadOp::SetPartX {
                     part: ran.parts[3],
                     x: 33,
                 }],
             },
-        },
-        |_, settled| ran.positions(|x| settled.once::<PartCount>(x)),
-    );
+        })
+        .and_then(|staged| {
+            staged.into_inspected(|_, settled| ran.positions(|x| settled.once::<PartCount>(x)))
+        });
     assert_eq!(seen.unwrap(), [0, 1, 2, 33, 4, 5]);
     assert_eq!(ran.take(), [3]);
     assert_eq!(
@@ -458,17 +459,17 @@ fn preview_reuses_an_older_variant_without_changing_branch_state() {
     assert_eq!(ran.take(), [0, 0]);
     let before = worth_query_ops::OpsHome::new(&home).memo_stats().unwrap();
     let seen = merger
-        .preview(
-            crate::suite::fixture::EditCad {
-                batch: crate::suite::fixture::CadOps {
-                    ops: vec![crate::suite::fixture::CadOp::SetPartX {
-                        part: ran.parts[0],
-                        x: 0,
-                    }],
-                },
+        .with(crate::suite::fixture::EditCad {
+            batch: crate::suite::fixture::CadOps {
+                ops: vec![crate::suite::fixture::CadOp::SetPartX {
+                    part: ran.parts[0],
+                    x: 0,
+                }],
             },
-            |_, pin| positions(&ran.parts[..1], |x| pin.once::<PartCount>(x)),
-        )
+        })
+        .and_then(|staged| {
+            staged.into_inspected(|_, pin| positions(&ran.parts[..1], |x| pin.once::<PartCount>(x)))
+        })
         .unwrap();
     assert_eq!(seen, [0]);
     assert_eq!(
@@ -488,17 +489,17 @@ fn one_staged_diff_serves_all_readings_of_the_same_basis() {
         .diagnostics()
         .reading_stats();
     let seen = merger
-        .preview(
-            crate::suite::fixture::EditCad {
-                batch: crate::suite::fixture::CadOps {
-                    ops: vec![crate::suite::fixture::CadOp::SetPartX {
-                        part: ran.parts[3],
-                        x: 33,
-                    }],
-                },
+        .with(crate::suite::fixture::EditCad {
+            batch: crate::suite::fixture::CadOps {
+                ops: vec![crate::suite::fixture::CadOp::SetPartX {
+                    part: ran.parts[3],
+                    x: 33,
+                }],
             },
-            |_, pin| ran.positions(|x| pin.once::<PartCount>(x)),
-        )
+        })
+        .and_then(|staged| {
+            staged.into_inspected(|_, pin| ran.positions(|x| pin.once::<PartCount>(x)))
+        })
         .unwrap();
     assert_eq!(seen, [0, 1, 2, 33, 4, 5]);
     assert_eq!(ran.take(), [3]);
@@ -514,23 +515,23 @@ fn one_staged_diff_serves_all_readings_of_the_same_basis() {
 fn repeated_cold_demands_in_one_inspection_execute_once() {
     let (_, merger, _, ran) = workspace();
     merger
-        .preview(
-            crate::suite::fixture::EditCad {
-                batch: crate::suite::fixture::CadOps {
-                    ops: vec![crate::suite::fixture::CadOp::SetPartX {
-                        part: ran.parts[0],
-                        x: 42,
-                    }],
-                },
+        .with(crate::suite::fixture::EditCad {
+            batch: crate::suite::fixture::CadOps {
+                ops: vec![crate::suite::fixture::CadOp::SetPartX {
+                    part: ran.parts[0],
+                    x: 42,
+                }],
             },
-            |_, pin| {
+        })
+        .and_then(|staged| {
+            staged.into_inspected(|_, pin| {
                 for _ in 0..8 {
                     let seen = positions(&ran.parts[..1], |x| pin.once::<PartCount>(x))?;
                     assert_eq!(seen, [42]);
                 }
                 Ok(())
-            },
-        )
+            })
+        })
         .unwrap();
     let calls = ran.take();
     assert_eq!(calls, [0]);

@@ -282,7 +282,13 @@ impl Tx {
             actor.at().unix_micros(),
             case.deadline.map(|d| d.unix_micros()),
         ) {
-            return Err(Error::StalePlan);
+            return Err(Error::StalePlan(
+                if case.deadline.is_some_and(|end| actor.at() >= end) {
+                    crate::StalePlanReason::Expired
+                } else {
+                    crate::StalePlanReason::EvidenceChanged
+                },
+            ));
         }
         for &approver in &approvers {
             let voter = Audience::new(approver, actor.branch(), actor.at());

@@ -29,7 +29,7 @@ pub struct DbRoot {
     pub home: HomeId,
     /// Runtime policy for operations that open work from a pinned root.
     /// Attached by the opening Home, never part of a checkpoint or commit.
-    pub workers: Option<worth_exec::ExecutionRequestPolicy>,
+    pub workers: Option<worth_exec::SharedWorkers>,
     pub home_rows: RowSpace,
     /// Group membership closed transitively over `home_rows`.
     pub membership: MembershipClosure,
@@ -51,6 +51,8 @@ pub struct DbRoot {
 impl DbRoot {
     pub fn worker_policy(&self) -> worth_exec::ExecutionRequestPolicy {
         self.workers
+            .as_ref()
+            .map(worth_exec::SharedWorkers::policy)
             .unwrap_or_else(worth_exec::ExecutionRequestPolicy::host_default)
     }
 

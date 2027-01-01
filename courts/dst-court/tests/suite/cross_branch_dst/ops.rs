@@ -138,9 +138,7 @@ pub fn write(world: &mut World, op: Op) -> Option<&'static str> {
                 amount,
                 cost: 0,
             });
-            inserted
-                .map_err(worth_query_host::Error::from)
-                .map(|item| world.items.push((item, scope)))
+            inserted.map(|item| world.items.push((item, scope)))
         }
         _ if world.items.is_empty() => Ok(()),
         Op::Edit {
@@ -152,10 +150,7 @@ pub fn write(world: &mut World, op: Op) -> Option<&'static str> {
             let who = if merger { world.merger } else { world.admin };
             let session = world.on(who, branch(world, at));
             let id = item(index);
-            session
-                .act(SetItemAmount { item: id, amount })
-                .map_err(worth_query_host::Error::from)
-                .map(drop)
+            session.act(SetItemAmount { item: id, amount }).map(drop)
         }
         Op::Delete {
             branch: at,
@@ -163,10 +158,7 @@ pub fn write(world: &mut World, op: Op) -> Option<&'static str> {
         } => {
             let session = world.on(world.admin, branch(world, at));
             let id = item(index);
-            session
-                .act(DeleteItem { item: id })
-                .map_err(worth_query_host::Error::from)
-                .map(drop)
+            session.act(DeleteItem { item: id }).map(drop)
         }
         Op::Link {
             branch: at,
@@ -176,10 +168,7 @@ pub fn write(world: &mut World, op: Op) -> Option<&'static str> {
         } => {
             let session = world.on(world.admin, branch(world, at));
             let (from, to) = (item(from), item(to));
-            session
-                .act(LinkItems { from, to, unlink })
-                .map_err(worth_query_host::Error::from)
-                .map(drop)
+            session.act(LinkItems { from, to, unlink }).map(drop)
         }
         Op::Fork {
             from,

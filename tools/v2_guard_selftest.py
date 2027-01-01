@@ -85,6 +85,8 @@ cases = settlement_cases + edge_cases + [
  ("args", 'crates/worth-exec/src/budget.rs', '\nuse ', '\npub fn h(&self_: u8, a: u8, b: u8, c: (u8, u8), d: u8, e: u8, f: u8) {}\nuse ', '7 positional args'),
  ("pub mod", 'crates/worth-exec/src/lib.rs', 'mod budget;', 'pub mod budget;', '`pub mod`'),
  ("visible macro module", 'crates/worth-query-decl/src/lib.rs', '#[doc(hidden)]\npub mod __macro;', 'pub mod __macro;', '`pub mod`'),
+ ("extra manual scheme export", 'crates/worth-query-decl/src/lib.rs', 'pub use worth_macros::{WorthNameDiscriminator', 'pub use worth_macros::{WorthKey, WorthNameDiscriminator', 'pub mod'),
+ ("extra manual plan export", 'crates/worth-query-open/src/lib.rs', 'pub use worth_query_settle::NamePlan;', 'pub use worth_query_settle::{NamePlan, RowSet};', 'pub mod'),
  ("other declaration module", 'crates/worth-query-decl/src/lib.rs', 'mod verdict;', 'pub mod verdict;', '`pub mod`'),
  ("macro plumbing on root", 'crates/worth-query-decl/src/lib.rs', 'mod verdict;', 'mod verdict;\npub use decl::__Emission;', 'macro plumbing belongs'),
  ("glob", 'crates/worth-exec/src/lib.rs', 'mod budget;', 'mod budget;\npub use budget::*;', 'glob `pub use`'),

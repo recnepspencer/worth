@@ -220,7 +220,11 @@ fn open(disk: &RamDisk) -> Home<Billing> {
                     },
                 )?;
                 assert_eq!(*slot.key(), key);
-                if revision == 2 {
+                if revision == 90 {
+                    let _ = slot.split_from(Ordinal(7));
+                } else if revision == 91 {
+                    let _ = slot.merged_from((7..9).map(Ordinal));
+                } else if revision == 2 {
                     // Ignoring a duplicate cannot authorize a partial result.
                     let _ = rows.put(
                         key,
@@ -313,9 +317,20 @@ fn change<I>(
                 value,
             })
         })
-        .map_err(worth_query_host::Error::from)
         .map(|(made, receipt)| (made, receipt.unwrap()))
         .map(|(_, receipt)| receipt)
+}
+
+#[test]
+fn ignored_donor_errors_on_address_only_rows_abort_the_whole_batch() {
+    let (_home, session, invoice) = start(&RamDisk::new());
+    let original = lines(&session);
+    let head = session.branch_head().unwrap();
+    for revision in [90, 91] {
+        assert!(change(&session, invoice, Invoice::REVISION, revision).is_err());
+        assert_eq!(session.branch_head().unwrap(), head);
+        assert_eq!(lines(&session), original);
+    }
 }
 
 #[test]

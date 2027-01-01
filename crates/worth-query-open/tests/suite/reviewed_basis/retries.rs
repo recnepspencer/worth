@@ -40,9 +40,8 @@ fn a_viewer_cannot_distinguish_unused_in_flight_and_committed_keys() {
         let Err(ref error) = result else {
             panic!("key state disclosed: {result:?}");
         };
-        let host_error = worth_query_host::Error::from(error.clone());
         let worth_query_runtime::ErrorInner::Authz(denied) =
-            worth_query_runtime::error_inner(&host_error)
+            worth_query_runtime::error_inner(error)
         else {
             panic!("key state disclosed: {result:?}");
         };
@@ -67,7 +66,7 @@ fn a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase() {
         let request = IdempotencyKey::unbounded([raw; 32]);
         session.execute(
             &session
-                .plan_reviewed(
+                .plan((
                     shown.head(),
                     request,
                     ApplyBatch {
@@ -75,7 +74,7 @@ fn a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase() {
                         insert_x: Some(i64::from(payload)),
                         ..ApplyBatch::empty()
                     },
-                )
+                ))
                 .unwrap(),
             None,
         )
@@ -84,7 +83,9 @@ fn a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase() {
     let row = row.unwrap();
     let after = session.branch_head().unwrap();
     assert_ne!(shown.head().position(), &after);
-    let classify = |answer: Result<_, worth_query_host::Refused>| match answer {
+    let classify = |answer: Result<_, worth_query_host::Error>| match answer
+        .map_err(worth_query_host::Refused::from)
+    {
         Ok(Some(id)) if id == row => 1,
         Err(worth_query_host::Refused::IdempotencyConflict {}) => 2,
         Err(ref __e) if __e.code() == "REL_HEAD_MOVED" => 3,
@@ -108,19 +109,19 @@ fn a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase() {
     let newer = session.durable_shown().unwrap();
     let reused = session.execute(
         &session
-            .plan_reviewed(
+            .plan((
                 newer.head(),
                 IdempotencyKey::unbounded([1; 32]),
                 ApplyBatch {
                     panic_if_ran: true,
                     ..ApplyBatch::empty()
                 },
-            )
+            ))
             .unwrap(),
         None,
     );
     assert!(matches!(
-        reused,
+        reused.map_err(worth_query_host::Refused::from),
         Err(worth_query_host::Refused::IdempotencyConflict {})
     ));
 }
@@ -136,14 +137,14 @@ fn the_same_key_is_independent_across_readers_and_branches() {
     let review = editor.durable_shown().unwrap();
     let foreign = second.execute(
         &second
-            .plan_reviewed(
+            .plan((
                 review.head(),
                 key(),
                 ApplyBatch {
                     panic_if_ran: true,
                     ..ApplyBatch::empty()
                 },
-            )
+            ))
             .unwrap(),
         None,
     );
@@ -155,7 +156,7 @@ fn the_same_key_is_independent_across_readers_and_branches() {
             .observe_publication(|session| {
                 session.execute(
                     &session
-                        .plan_reviewed(shown.head(), key(), ApplyBatch::empty())
+                        .plan((shown.head(), key(), ApplyBatch::empty()))
                         .unwrap(),
                     None,
                 )
@@ -166,7 +167,7 @@ fn the_same_key_is_independent_across_readers_and_branches() {
         stamps.push(receipt.stamp());
         let replayed = session.execute(
             &session
-                .plan_reviewed(shown.head(), key(), ApplyBatch::empty())
+                .plan((shown.head(), key(), ApplyBatch::empty()))
                 .unwrap(),
             None,
         );
@@ -174,7 +175,7 @@ fn the_same_key_is_independent_across_readers_and_branches() {
     }
     let replayed = editor.execute(
         &editor
-            .plan_reviewed(review.head(), key(), ApplyBatch::empty())
+            .plan((review.head(), key(), ApplyBatch::empty()))
             .unwrap(),
         None,
     );
@@ -199,14 +200,14 @@ fn another_editors_in_flight_claim_does_not_hide_a_stale_review() {
     let probe = || {
         peer.execute(
             &peer
-                .plan_reviewed(
+                .plan((
                     stale.head(),
                     key(),
                     ApplyBatch {
                         panic_if_ran: true,
                         ..ApplyBatch::empty()
                     },
-                )
+                ))
                 .unwrap(),
             None,
         )
@@ -217,14 +218,14 @@ fn another_editors_in_flight_claim_does_not_hide_a_stale_review() {
         let acting = scope.spawn(|| {
             editor.execute(
                 &editor
-                    .plan_reviewed(
+                    .plan((
                         shown.head(),
                         key(),
                         ApplyBatch {
                             pause: true,
                             ..ApplyBatch::empty()
                         },
-                    )
+                    ))
                     .unwrap(),
                 None,
             )

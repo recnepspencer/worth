@@ -2,7 +2,7 @@ use super::fixtures::*;
 use fund_workbench::*;
 
 use std::sync::Arc;
-use worth_query_decl::{Answer, EntityRef, Label, SpatialBox, Timestamp};
+use worth_query_decl::{EntityRef, Label, Reply, SpatialBox, Timestamp};
 use worth_query_host::Home;
 use worth_query_open::{ManualClock, RamDisk};
 use worth_query_ops::{
@@ -134,7 +134,7 @@ fn ranked_reach_and_margin_cutoff() -> Result {
             .limit_settlement(budget(), stop.token()),
         None,
     );
-    assert!(cancelled.is_err_and(|e| worth_query_host::Error::from(e).interruption().is_some()));
+    assert!(cancelled.is_err_and(|e| e.interruption().is_some()));
     assert_eq!(s.pin()?.row(a)?.value_cents, 1000);
     let gesture = stage_trade(&s, a, 1100)?;
     let read = |pin: worth_query_host::ReadHead<FundProgram>| -> Result<u64> {
@@ -150,7 +150,7 @@ fn ranked_reach_and_margin_cutoff() -> Result {
                     .persist_answer::<Blotter>(job, &a)
             })?
             .0;
-        assert_eq!(answer, Answer::Answered(1100));
+        assert_eq!(answer, Reply::Answered(1100));
         Ok(stats
             .question_stats::<Blotter>(&pin, None)?
             .settlement
@@ -268,7 +268,7 @@ fn diamond_and_equal_fx_bands_cut_off_after_reopen() -> Result {
             .0;
         assert_eq!(
             answer,
-            Answer::Answered(MarkedNav {
+            Reply::Answered(MarkedNav {
                 cents: 7000,
                 expires_at: Timestamp::from_unix_micros(9_000_000)
             })
@@ -286,14 +286,14 @@ fn diamond_and_equal_fx_bands_cut_off_after_reopen() -> Result {
     tick(&s, 1_200_001)?;
     assert_eq!(ask(&h, &s)?, [1, 0, 0]);
     {
-        let mut screen = ReadinessDisplay::new(&s, portfolio)?;
-        assert_eq!(screen.poll()?, Some(7000));
+        let mut screen = s.watch(FundReadiness { portfolio })?;
+        assert_eq!(screen.poll()?, worth_query_host::Live::Value(7000));
         assert_eq!(
             screen.next_wake()?,
             Some(Timestamp::from_unix_micros(9_000_000))
         );
     }
-    assert_eq!(preview_trade(&s, t, 1000)?, Answer::Answered(1000));
+    assert_eq!(preview_trade(&s, t, 1000)?, Reply::Answered(1000));
     tick(&s, 1_200_002)?;
     let who = s.principal();
     drop(s);
@@ -303,14 +303,14 @@ fn diamond_and_equal_fx_bands_cut_off_after_reopen() -> Result {
     let s = h.session(who)?;
     assert_eq!(ask(&h, &s)?, [1, 0, 0]);
     {
-        let mut screen = ReadinessDisplay::new(&s, portfolio)?;
-        assert_eq!(screen.poll()?, Some(7000));
+        let mut screen = s.watch(FundReadiness { portfolio })?;
+        assert_eq!(screen.poll()?, worth_query_host::Live::Value(7000));
         assert_eq!(
             screen.next_wake()?,
             Some(Timestamp::from_unix_micros(9_000_000))
         );
         clock.advance(std::time::Duration::from_secs(8))?;
-        assert_eq!(screen.poll()?, None);
+        assert_eq!(screen.poll()?, worth_query_host::Live::Withdrawn);
     }
     Ok(())
 }
@@ -393,7 +393,7 @@ fn desk_marks_preserve_every_rate_digit_until_the_final_cent() -> Result {
                     .persist_answer::<DeskMarkToMarketQuestion>(job, &q)
             })?
             .0;
-        let Answer::Answered(mark) = answer else {
+        let Reply::Answered(mark) = answer else {
             return Err("missing desk mark".into());
         };
         marks.push(mark.cents);
@@ -423,11 +423,11 @@ fn a_yen_desk_converts_the_net_without_rounding_individual_lots() -> Result {
             .0)
     };
     order(&s, m.desk, 1, 50)?;
-    assert_eq!(mark()?, Answer::Declined(RiskRefusal::Invalid));
+    assert_eq!(mark()?, Reply::Declined(RiskRefusal::Invalid));
     order(&s, m.desk, 2, 50)?;
     assert!(matches!(
         mark()?,
-        Answer::Answered(MarkedNav { cents: 1, .. })
+        Reply::Answered(MarkedNav { cents: 1, .. })
     ));
     Ok(())
 }
@@ -439,15 +439,54 @@ fn a_declined_readiness_offer_is_delivered_once_then_a_quote_reopens_it() -> Res
     let m = market(&s)?;
     let root = s.pin()?.row(m.desk)?.desk;
     let portfolio = s.act(Portfolio::insert(NewPortfolio { root }))?;
-    let mut screen = ReadinessDisplay::new(&s, portfolio)?;
+    let mut screen = s.watch(FundReadiness { portfolio })?;
     let refused = screen.poll();
     assert!(
-        matches!(refused, Err(ref error) if error.code() == "HOST_QUESTION_DECLINED"),
+        matches!(refused, Ok(worth_query_host::Live::Refused(error)) if error.code == "HOST_QUESTION_DECLINED"),
         "{refused:?}"
     );
-    assert_eq!(screen.poll()?, None);
+    assert_eq!(screen.poll()?, worth_query_host::Live::Pending(None));
     let quote = quote(&s, &m)?;
     s.act(Prices::link(portfolio, quote))?;
-    assert!(screen.poll()?.is_some());
+    assert!(matches!(screen.poll()?, worth_query_host::Live::Value(_)));
+    Ok(())
+}
+
+#[test]
+fn visible_quote_overflow_refuses_partial_valuation_and_expiry() -> Result {
+    let h = open(&RamDisk::new())?;
+    let s = user(&h, "lead", true)?;
+    let m = market(&s)?;
+    order(&s, m.desk, 1, 5000)?;
+    let portfolio = diamond(&s, &m, quote(&s, &m)?)?;
+    for _ in 0..16 {
+        let mut quotes = worth_query_host::Batch::default();
+        for _ in 0..256 {
+            quotes.push(DealerQuote::insert(NewDealerQuote {
+                desk: m.desk,
+                currency: CurrencyCode::new("EUR")?,
+                fx_micros: 1_200_000,
+                spread: 100,
+                expires_at: Timestamp::from_unix_micros(12_000_000),
+            }));
+        }
+        let mut links = worth_query_host::Batch::default();
+        for id in s.batch(quotes)? {
+            links.push(Prices::link(portfolio, EntityRef::new(id)?));
+        }
+        s.batch(links)?;
+    }
+    let result = s
+        .pin()?
+        .compute_job(budget(), CancellationSource::new().token())?
+        .run(|job| {
+            OpsHome::new(&h)
+                .memo_writer()
+                .persist_answer::<FundReadinessQuestion>(job, &portfolio)
+        });
+    assert!(
+        matches!(&result,Err(e) if e.code()=="HOST_UNSUPPORTED"),
+        "{result:?}"
+    );
     Ok(())
 }

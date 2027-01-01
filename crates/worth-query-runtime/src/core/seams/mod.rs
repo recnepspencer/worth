@@ -4,18 +4,16 @@
 
 mod draft;
 mod draft_ops;
-mod drivers;
 mod ops;
 mod read;
 
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 use worth_home::Occurrence;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::lowering::{
     Action, ActionDecl, Approves, Declares, Entity, FieldId, FieldRef, FieldType, Latest, Producer,
-    ProducerDecl, QuestionSpec, Record, WorthAction, WorthApprovalCase, WorthEntity, WorthRecord,
+    QuestionSpec, Record, WorthAction, WorthEntity, WorthRecord,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_relational::{CausalBudget, DerivedCauseTree, EffectQuestion, ImpactReport, Reader, Tx};
@@ -26,37 +24,11 @@ use crate::{Demanded, Error};
 
 pub use draft::{RuntimeDraft, RuntimeRefTransaction, RuntimeSessionSupply};
 pub use draft_ops::RuntimeDraftOps;
-pub use drivers::{
-    ChangesDriver, LiveFoldDriver, LiveSettledDriver, RawSettledDelta, RawSettledFrame,
-    RawSettledPage,
-};
 pub use ops::{
     RuntimeBranchesOps, RuntimeConflictReviewOps, RuntimeLive, RuntimeLiveGroup, RuntimeQueryPage,
     RuntimeReadiness, RuntimeRefTxOps, RuntimeSessionOps,
 };
 pub use read::{RuntimeComputeOps, RuntimeReadOps};
-
-/// A case row bound to the producing call with all its ordered references.
-/// Only the confined reader for this evaluation can issue the output.
-pub struct CaseOutput<'read, C> {
-    row: C,
-    read: PhantomData<&'read ()>,
-}
-
-/// Runtime-only constructor for [`CaseOutput`], called exclusively by
-/// `Reads::case`. Never re-exported on public facades.
-pub fn case_output_from_confined<'read, C>(row: C) -> CaseOutput<'read, C> {
-    CaseOutput {
-        row,
-        read: PhantomData,
-    }
-}
-
-/// Runtime-only destructor for [`CaseOutput`], called exclusively during
-/// confined approval-case evaluation. Never re-exported on public facades.
-pub fn case_output_into_row<C>(output: CaseOutput<'_, C>) -> C {
-    output.row
-}
 
 /// Poller behind `worth_query_ops::RecordWatch`.
 pub type RecordWatchPoller = Box<dyn FnMut() -> Result<bool, Error> + Send>;
@@ -170,23 +142,10 @@ pub trait RuntimeRecipeBuilder<P, W: QuestionSpec> {
     ) -> Recipe;
 }
 
-/// Internal callback adapter avoiding HRTB-GAT projection limits.
+/// Constructs a typed review of canonical action slots.
 // v2-guard: law-trait
-pub trait CaseCallback<P, A: Approves, B: RuntimeCaseBuilder<P, A>>: Send + Sync + 'static {
-    fn call<'r>(
-        &self,
-        reads: &B::Reads<'r>,
-        subject: EntityRef<<A::Case as WorthApprovalCase>::Subject>,
-        input: &A,
-    ) -> Result<CaseOutput<'r, <A::Case as WorthApprovalCase>::Output>, Error>;
-}
-
-/// Internal seam for installing typed approval cases from `worth-query-open`.
-// v2-guard: law-trait
-pub trait RuntimeCaseBuilder<P, A: Approves>: Sized {
-    type Reads<'r>;
-
-    fn build_case<F: CaseCallback<P, A, Self>>(decl: ProducerDecl, produce: F) -> CaseProducer;
+pub trait RuntimeCaseBuilder<P, A: Approves> {
+    fn build_review() -> CaseProducer;
 }
 
 /// Internal seam implemented by `worth_query_host::Home<P>` to execute
@@ -231,6 +190,7 @@ pub trait RuntimeSession<P> {
         &self,
         core: &Arc<Core>,
         key: &R::Key,
+        effect: Option<u64>,
         wake: Box<dyn Fn() + Send + Sync>,
     ) -> Result<RecordWatchPoller, Error>
     where

@@ -148,6 +148,60 @@ fn bindings(fields: &Fields) -> (TokenStream, TokenStream) {
     (bindings, quote!(#(out.write(#names)?;)*))
 }
 
+/// Read requests and review entities encode their declared slots. In particular an AnswerRef
+/// stays a named field, never a binary value usable inside an opaque container.
+pub(crate) fn slot_codec(
+    input: &DeriveInput,
+    fields: &[crate::fields::Field],
+    name: &str,
+    version: u16,
+) -> TokenStream {
+    let names = fields.iter().map(|field| &field.ident);
+    let row = quote!(<Self as ::worth_query_decl::lowering::WorthRow>);
+    let invalid = quote!(::worth_query_decl::lowering::ValueError::NonCanonical {
+        reason: "invalid row slots"
+    });
+    let codec = Codec {
+        fingerprint: quote! {{
+            let mut key = ::worth_query_decl::lowering::TypeFingerprint::__derived_new(#name, #version);
+            let mut fields = #row::FIELDS;
+            while let [field, rest @ ..] = fields {
+                key = key.__derived_field(field.name(), field.identity());
+                fields = rest;
+            }
+            key
+        }},
+        min_wire_bytes: quote!(<::std::vec::Vec<::core::option::Option<::worth_query_decl::lowering::Value>> as ::worth_query_decl::WorthBinaryValue>::MIN_WIRE_BYTES),
+        encode: quote! {
+            let slots = #row::into_slots(Self { #(#names: ::core::clone::Clone::clone(&self.#names)),* })
+                .map_err(|_| #invalid)?;
+            out.write(&slots)?;
+        },
+        decode: quote! {{
+            let slots: ::std::vec::Vec<::core::option::Option<::worth_query_decl::lowering::Value>> = input.read()?;
+            #row::from_slots(&slots).map_err(|_| #invalid)
+        }},
+        historical: TokenStream::new(),
+    };
+    crate::codec::value_impl(input, codec, &quote!(true))
+}
+
+pub(crate) fn projection_codec(
+    input: &DeriveInput,
+    name: String,
+    version: u16,
+) -> Result<TokenStream> {
+    let Data::Struct(data) = &input.data else {
+        return Err(Error::new(input.ident.span(), "expected a record"));
+    };
+    let mut fields = data.fields.clone();
+    for field in &mut fields {
+        field.attrs.clear();
+    }
+    let codec = struct_codec(input, &fields, name, version)?;
+    Ok(crate::codec::value_impl(input, codec, &quote!(true)))
+}
+
 fn struct_codec(
     input: &DeriveInput,
     fields: &Fields,

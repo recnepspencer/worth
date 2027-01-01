@@ -1,4 +1,4 @@
-error: remove evaluation; derive WorthProducer for settlement, QuestionSpec for demand or WorthApprovalCase for approvals
+error: remove evaluation; derive WorthProducer for settlement, QuestionSpec for demand or use a native read for review
  --> tests/suite/ui/merge_only_required_producer.rs:2:37
   |
 2 | #[worth(name = "acme.merge_report", evaluation = merge_only, output = u64, reads(Order::QUANTITY), required)]

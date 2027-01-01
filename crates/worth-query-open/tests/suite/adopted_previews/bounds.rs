@@ -7,16 +7,16 @@ use worth_query_ops::MemoSweepLimits;
 use super::*;
 
 fn abandon(w: &World, side: i64) {
-    let shown = w.maker.preview(
-        Cut {
+    let shown = w
+        .maker
+        .with(Cut {
             ops: worth_query_decl::BoundedVec::new(vec![CutOp::SetBlankSide {
                 blank: w.ids[0],
                 side,
             }])
             .unwrap(),
-        },
-        |_, head| previewed(head, &w.ids),
-    );
+        })
+        .and_then(|staged| staged.into_inspected(|_, head| previewed(head, &w.ids)));
     assert_eq!(shown.unwrap(), side * side + 4 + 9);
 }
 
@@ -107,8 +107,8 @@ fn a_declined_answer_is_adopted_with_every_answer_it_was_given() {
             declined,
         };
         let expected = match declined {
-            true => Answer::Declined(TurnedDown::Because { code: 1 }),
-            false => Answer::Answered(113),
+            true => Reply::Declined(TurnedDown::Because { code: 1 }),
+            false => Reply::Answered(113),
         };
         let review = w
             .maker

@@ -154,24 +154,16 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
         FrontDoorOp::OpenSession => outcome(home.session(session.principal())),
         FrontDoorOp::Read => outcome(session.pin().and_then(|pin| pin.view(part))),
         FrontDoorOp::Subscribe => outcome(session.changes()),
-        FrontDoorOp::Act => outcome(
-            session
-                .act(crate::suite::fixture::SetPartX { part, x: 9 })
-                .map_err(worth_query_host::Error::from),
-        ),
+        FrontDoorOp::Act => outcome(session.act(crate::suite::fixture::SetPartX { part, x: 9 })),
         FrontDoorOp::Transition => outcome(worth_query_ops::OpsHome::new(home).run_transition(
             session.principal(),
             MAIN,
             SetPartXTransition { part, x: 9 },
         )),
-        FrontDoorOp::KeyedRun => outcome(
-            session
-                .act_keyed(
-                    IdempotencyKey::unbounded([1; 32]),
-                    crate::suite::fixture::SetPartX { part, x: 9 },
-                )
-                .map_err(worth_query_host::Error::from),
-        ),
+        FrontDoorOp::KeyedRun => outcome(session.act_keyed(
+            IdempotencyKey::unbounded([1; 32]),
+            crate::suite::fixture::SetPartX { part, x: 9 },
+        )),
         FrontDoorOp::HomeRows => {
             outcome(session.record::<Unit>(&worth_query_decl::BoundedString::new("mm").unwrap()))
         }
@@ -203,8 +195,8 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
             let kms = KmsScope::new("cad.vault").unwrap();
             outcome(session.reveal(vault, Vault::PIN, &proof, &keys, &kms))
         }
-        FrontDoorOp::CommitInfo => found(session.commit_info(*commit)),
-        FrontDoorOp::CommitLog => found(session.commit_log(None, 64).map(|page| {
+        FrontDoorOp::CommitInfo => found(session.history().commit_info(*commit)),
+        FrontDoorOp::CommitLog => found(session.history().commit_log(None, 64).map(|page| {
             (page.records().iter())
                 .find(|record| record.commit() == *commit)
                 .cloned()
@@ -327,7 +319,11 @@ fn every_view_filtered_operation_answers_a_hidden_row_as_an_absent_one() {
         let denied = Grant::deny(rows, branch_reader, read, GrantTarget::Scope(SCOPE));
         world.home.govern(|tx| tx.grant(&denied)).unwrap();
         let branch_reader = world.home.session(branch_reader).unwrap();
-        assert!(branch_reader.commit_info(world.commit).unwrap().is_some());
+        assert!(branch_reader
+            .history()
+            .commit_info(world.commit)
+            .unwrap()
+            .is_some());
         [world.home.session(stranger).unwrap(), branch_reader]
     };
     let (seen_present, seen_absent) = (readers(&present), readers(&absent));

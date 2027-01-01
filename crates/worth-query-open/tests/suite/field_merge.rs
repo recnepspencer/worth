@@ -5,8 +5,8 @@
 use worth_query_decl::Ability;
 use worth_query_host::{Conflict, Session, MAIN};
 use worth_query_ops::MergeDecision;
+use worth_query_ops::OpsSessionBranchesExt;
 use worth_query_ops::ReadHeadOpsExt;
-use worth_query_ops::{OpsSessionBranchesExt, OpsSessionExt};
 
 use super::fixture::{editor_home, principal, Cad, Part, EDITOR};
 
@@ -77,7 +77,7 @@ fn edits_of_different_fields_of_one_row_merge_without_conflict() {
     merger.branches().reapply_undone_merge(merge).unwrap();
     let pin = merger.pin().unwrap();
     assert_eq!(pin.view(bolt).unwrap().x, 5);
-    let record = merger.commit_info(pin.commit()).unwrap().unwrap();
+    let record = merger.history().commit_info(pin.commit()).unwrap().unwrap();
     assert_eq!(record.replayed_from(), Some(merge));
     assert_eq!(
         pin.why_changed(bolt, Part::X, 1).unwrap()[0].replayed_from,

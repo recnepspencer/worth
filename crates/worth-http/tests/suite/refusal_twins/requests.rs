@@ -34,6 +34,7 @@ const ABSENT: Told = Alike("NOT_AVAILABLE");
 pub const EDITS: &[(&str, Told)] = &[
     ("contest the table", Withheld),
     ("pass the public cap", Alike("REL_GATE_REFUSED")),
+    ("fail a private expectation", ABSENT),
     ("expect a moved head", Alike("REL_HEAD_MOVED")),
     ("read the withheld field", Alike("NOT_AVAILABLE")),
     ("expect the withheld field", Alike("NOT_AVAILABLE")),

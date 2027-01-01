@@ -117,7 +117,7 @@ pub struct Hedge {
     #[worth(fk(name = "fund.hedges_at", on_delete = block, target_ability = Read))]
     pub desk: EntityRef<DeskAccount>,
     #[worth(follows, within = desk)]
-    pub target_lot: Ref<PositionLot>,
+    pub target_lot: FollowRef<PositionLot>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
@@ -172,14 +172,12 @@ pub use producers::{
 };
 
 mod trades;
-pub use trades::{cancel_trade, precede, rebook, reinstate_trade, CancelledTrade, Rebook};
+pub use trades::{
+    cancel_trade, precede, rebook, reinstate_trade, CancelledTrade, Rebook, TradeActions,
+};
 
-pub(crate) fn risk_stop(
-    stop: worth_query_host::ReadStop,
-) -> worth_query_host::Demanded<RiskRefusal> {
-    use worth_query_host::{Demanded, ReadStop};
-    match stop {
-        ReadStop::Host(error) => Demanded::Host(error),
-        ReadStop::Missing(_) | ReadStop::Withheld(_) => Demanded::Refused(RiskRefusal::Missing),
+impl From<worth_query_host::ReadStop> for RiskRefusal {
+    fn from(_: worth_query_host::ReadStop) -> Self {
+        Self::Missing
     }
 }

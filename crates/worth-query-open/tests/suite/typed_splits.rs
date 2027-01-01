@@ -4,8 +4,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::lowering::{Action, Declares, Latest, PersistentNameId, WorthAction};
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
-    RebacPolicy, ScopeKey, WorthEntity, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
+    advanced_naming::WorthNameDiscriminator, advanced_naming::WorthNameRole,
+    advanced_naming::WorthNamingScheme, worth_program, BoundedString, BranchAuthorization,
+    EntityId, EntityRef, InlineBytes, RebacPolicy, ScopeKey, WorthEntity,
 };
 use worth_query_host::{
     Draft, EntityName, Error, GrantTarget, Home, InstalledAction, NameSelection, ResolvedName,
@@ -493,7 +494,7 @@ where
     Lots: Declares<Action, A>,
     A: InstalledAction<Lots, Refusal = Error> + WorthAction<Basis = Latest>,
 {
-    s.act(input).map_err(worth_query_host::Error::from)
+    s.act(input)
 }
 
 type Row = EntityRef<Parcel>;

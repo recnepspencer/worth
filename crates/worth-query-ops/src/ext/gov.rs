@@ -33,7 +33,6 @@ pub trait OpsGovernanceTxExt<P: ProgramScope, const WRITE: bool> {
     where
         P: Declares<Record, R>;
     fn nonce_spent(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error>;
-    fn list_grants(&mut self, target: GrantTarget) -> Result<Vec<Grant>, Error>;
     fn principal_groups(&mut self, principal: EntityId) -> Result<Vec<EntityId>, Error>;
     fn grants_held_by(&mut self, principal: EntityId) -> Result<Vec<Grant>, Error>;
     fn grants_reaching(&mut self, principal: EntityId) -> Result<Vec<Grant>, Error>;
@@ -145,10 +144,6 @@ impl<P: ProgramScope, const WRITE: bool> OpsGovernanceTxExt<P, WRITE>
 
     fn nonce_spent(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
         Ok(self.runtime_parts().0.program_nonce_spent(space, digest)?)
-    }
-
-    fn list_grants(&mut self, target: GrantTarget) -> Result<Vec<Grant>, Error> {
-        Ok(self.runtime_parts().0.list_grants(target)?)
     }
 
     fn principal_groups(&mut self, principal: EntityId) -> Result<Vec<EntityId>, Error> {

@@ -63,6 +63,33 @@ impl PageRoutes {
         self
     }
 
+    /// Install the same positive and negative postings a memo observes.
+    pub fn watch(
+        &self,
+        view: &crate::ReadView,
+        mut watch: crate::WatchFootprint,
+        coarse: bool,
+    ) -> Result<crate::WatchFootprint, crate::Error> {
+        if coarse {
+            for &(table, aspect) in &self.projection {
+                watch = watch.with(table, aspect);
+            }
+        } else {
+            for route in &self.exact {
+                match *route {
+                    Route::Posting(aspect, key) => {
+                        watch.posting(view.schema().aspect(aspect)?.table(), aspect, key)
+                    }
+                    Route::Row(row) => watch = watch.row(view, row, FieldSelection::Whole),
+                    Route::Field(row, aspect) => {
+                        watch = watch.row(view, row, FieldSelection::Fields([aspect].into()))
+                    }
+                }
+            }
+        }
+        Ok(watch)
+    }
+
     /// After widening, compare the entire disclosed producer projection.
     pub fn unchanged(
         &self,

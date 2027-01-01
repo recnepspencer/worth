@@ -13,9 +13,11 @@ pub fn preview_trade(
     s: &Session<FundProgram>,
     trade: EntityRef<Trade>,
     value: i64,
-) -> Result<Answer<i64, RiskRefusal>, Error> {
+) -> Result<Reply<i64, RiskRefusal>, Error> {
     s.with(Trade::edit(trade).value_cents(value))?
-        .read(|preview| preview.with_job(|job| job.ask::<Blotter>(&trade)))
+        .settled()?
+        .1
+        .inspect(|preview| preview.with_job(|job| job.ask::<Blotter>(&trade)))
 }
 
 pub fn stage_trade(
@@ -28,61 +30,8 @@ pub fn stage_trade(
     Ok(gesture)
 }
 
-/// One portfolio per screen. Only a result bound to the accepted offer
-/// can leave this object. Poll again after a superseded offer.
-pub struct ReadinessDisplay {
-    display: DisplayFrames<FundProgram>,
-    question: DisplayQuestion<FundProgram, FundReadinessQuestion>,
-    portfolio: EntityRef<Portfolio>,
-}
-impl ReadinessDisplay {
-    pub fn new(s: &Session<FundProgram>, portfolio: EntityRef<Portfolio>) -> Result<Self, Error> {
-        Ok(Self {
-            display: s.frames()?,
-            question: DisplayQuestion::new(),
-            portfolio,
-        })
-    }
-    pub fn next_wake(&self) -> Result<Option<Timestamp>, Error> {
-        self.display.next_wake()
-    }
-    pub fn poll(&mut self) -> Result<Option<i64>, Error> {
-        match self.display.poll()? {
-            DisplayFrame::Quiet | DisplayFrame::Pending { .. } => {}
-            DisplayFrame::Withdrawn => self.question.withdraw(),
-            DisplayFrame::Offered(offer) => {
-                let mut prepared = None;
-                let preparation =
-                    self.question
-                        .want(offer.shown(), self.portfolio, |ticket, value, _| {
-                            prepared = Some((ticket, value));
-                            Ok(())
-                        });
-                let delivery = match preparation {
-                    Err(error) => self.display.refuse(offer, error)?,
-                    Ok(()) => {
-                        if let Some((ticket, value)) = prepared {
-                            self.question.finish(ticket, JobEnd::Answered(value))?;
-                        }
-                        self.display.accept(offer)?
-                    }
-                };
-                match delivery {
-                    Accepted::Superseded => return Ok(None),
-                    Accepted::Shown => {}
-                    Accepted::Withdrawn => self.question.withdraw(),
-                }
-            }
-        }
-        let Some(shown) = self.display.shown() else {
-            return Ok(None);
-        };
-        Ok(
-            if let Some(JobStanding::Answered(value)) = self.question.standing(shown)? {
-                (shown.as_of() < value.expires_at).then_some(value.cents)
-            } else {
-                None
-            },
-        )
-    }
+/// The rendered amount depends on the complete readiness question.
+#[worth_query_host::read(program=FundProgram,name="fund.readiness_screen")]
+pub fn fund_readiness(r: &Reads, portfolio: EntityRef<Portfolio>) -> worth_query_host::Answer<i64> {
+    Ok(r.current::<FundReadinessQuestion>(&portfolio)?.cents)
 }

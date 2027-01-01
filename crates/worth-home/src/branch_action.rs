@@ -42,11 +42,15 @@ impl Home {
         work: &Work,
     ) -> Result<(), Error> {
         if plan.subject().target() != tx.branch() {
-            return Err(Error::StalePlan);
+            return Err(Error::StalePlan(
+                worth_relational::StalePlanReason::WrongBranch,
+            ));
         }
         let who = tx.actor().ok_or(Error::Schema("missing action actor"))?;
         let ApprovalSubject::BranchSource { target, source, .. } = plan.subject() else {
-            let case = self.reviewed_case(plan)?.ok_or(Error::StalePlan)?;
+            let case = self.reviewed_case(plan)?.ok_or(Error::StalePlan(
+                worth_relational::StalePlanReason::EvidenceChanged,
+            ))?;
             return tx.spend_action_approval(case, plan.digest().to_bytes(), proof, declared);
         };
         if let Some(admission) = declared {
@@ -54,7 +58,9 @@ impl Home {
         }
         let publication = plan.publication()?;
         if !matches!(publication.route, crate::proposal::Route::Direct(_)) {
-            return Err(Error::StalePlan);
+            return Err(Error::StalePlan(
+                worth_relational::StalePlanReason::EvidenceChanged,
+            ));
         }
         let now = self.now()?;
         tx.require_branch_ability((who, now), source, Ability::Enter)?;

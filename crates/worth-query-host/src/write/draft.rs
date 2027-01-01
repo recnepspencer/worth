@@ -69,6 +69,19 @@ impl<'a, P: ProgramScope, A> Draft<'a, P, A> {
         self.inner.tx.limit_settlement(budget, stop);
     }
 
+    /// Ask and dispatch in one attempt. Even a caught supplier failure
+    /// invalidates this write, including any partially staged answer.
+    pub fn ask<Q: super::SuppliedQuestion<P, A>>(
+        &mut self,
+        input: Q::Request,
+    ) -> Result<Q::Receipt, Q::Refusal> {
+        let resources = self.resources.clone();
+        let result = Q::request(self, &resources, input);
+        if result.is_err() {
+            self.inner.log.poisoned = true;
+        }
+        result
+    }
     /// Use short shared borrows of this attempt in a transaction handler.
     pub fn transaction(&mut self) -> super::Tx<'_, P, A> {
         super::Tx(std::cell::RefCell::new(
@@ -127,6 +140,11 @@ impl<'a, P: ProgramScope, A> Draft<'a, P, A> {
         P: Declares<Action, B>,
     {
         let decl = B::ACTION;
+        if decl.declares_once_per() || input.once_per()?.is_some() {
+            return Err(
+                Error::unsupported(decl.name(), "once_per requires session.act(input)").into(),
+            );
+        }
         let actor = self.inner.view.audience().principal();
         let subject: EntityId = input.subject(actor).into();
         let bits = |id: EntityId| u128::from_le_bytes(id.to_le_bytes());
@@ -304,12 +322,17 @@ impl crate::write::EditStageCore<'_> {
             let matches_initial = if field.initializes_actor() {
                 let exact = matches!(slots.get(index), Some(Some(Value::Entity(id))) if worth_query_runtime::binds_actor(u128::from_le_bytes(self.actor.to_le_bytes()),u128::from_le_bytes(id.to_le_bytes())));
                 if !exact {
-                    return Err(worth_query_runtime::error_from_inner(
-                        worth_query_runtime::ErrorInner::UndeclaredWrite {
-                            action: self.active_action.unwrap_or("transition"),
-                            wrote: field.name(),
+                    return Err(Error::from(crate::WriteViolation {
+                        action: self.active_action.unwrap_or("transition"),
+                        entity: layout.name(),
+                        field: Some(field.name()),
+                        verb: crate::EditVerb::Insert,
+                        reason: if has_initial {
+                            crate::WriteReason::InitialMismatch
+                        } else {
+                            crate::WriteReason::Guarded
                         },
-                    ));
+                    }));
                 }
                 exact
             } else if has_initial {
@@ -327,12 +350,17 @@ impl crate::write::EditStageCore<'_> {
                 true,
                 matches_initial,
             ) {
-                return Err(worth_query_runtime::error_from_inner(
-                    worth_query_runtime::ErrorInner::UndeclaredWrite {
-                        action: self.active_action.unwrap_or("transition"),
-                        wrote: field.name(),
+                return Err(Error::from(crate::WriteViolation {
+                    action: self.active_action.unwrap_or("transition"),
+                    entity: layout.name(),
+                    field: Some(field.name()),
+                    verb: crate::EditVerb::Insert,
+                    reason: if has_initial {
+                        crate::WriteReason::InitialMismatch
+                    } else {
+                        crate::WriteReason::Guarded
                     },
-                ));
+                }));
             }
             guarded_births.push((index, matches_initial));
         }
@@ -384,10 +412,7 @@ impl crate::write::EditStageCore<'_> {
                 matches_initial,
             });
         }
-        self.log.created.insert(entity);
-        if let Some(ids) = &mut self.log.birth_order {
-            ids.push(entity);
-        }
+        self.log.born(entity);
         Ok(entity)
     }
 }

@@ -1,4 +1,4 @@
-error: remove evaluation; derive WorthProducer for settlement, QuestionSpec for demand or WorthApprovalCase for approvals
+error: remove evaluation; derive WorthProducer for settlement, QuestionSpec for demand or use a native read for review
   --> tests/suite/ui/memo_on_history_dependent_producer.rs:11:38
    |
 11 | #[worth(name = "acme.running_total", evaluation = history_dependent, output = u64, memo(Order::QUANTITY), reads(Order::QUANTITY))]

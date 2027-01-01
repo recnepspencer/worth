@@ -1,4 +1,4 @@
-error[E0277]: field `AccountFieldHEADROOM` is derived or maintained by WORTH. Write its source fields instead
+error[E0277]: WORTH computes `AccountHeadroomField`. Change the source fields on `Account` instead
   --> tests/suite/ui/derived_field_directly_written.rs:33:19
    |
 33 |     draft.set(id, Account::HEADROOM, 20)
@@ -6,13 +6,13 @@ error[E0277]: field `AccountFieldHEADROOM` is derived or maintained by WORTH. Wr
    |           |
    |           required by a bound introduced by this call
    |
-help: the trait `AuthoredField<AccountFieldHEADROOM>` is not implemented for `Account`
+help: the trait `AuthoredField<AccountHeadroomField>` is not implemented for `Account`
   --> tests/suite/ui/derived_field_directly_written.rs:6:1
    |
  6 | pub struct Account {
    | ^^^^^^^^^^^^^^^^^^
-   = note: required for `Account` to implement `WritableField<AccountFieldHEADROOM, Teller>`
-   = note: required for `AccountFieldHEADROOM` to implement `worth_query_host::write::rows::Settable<Account, Teller>`
+   = note: required for `Account` to implement `WritableField<AccountHeadroomField, Teller>`
+   = note: required for `AccountHeadroomField` to implement `worth_query_host::write::rows::Settable<Account, Teller>`
 note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
   --> $WORKSPACE/crates/worth-query-host/src/write/rows.rs
    |

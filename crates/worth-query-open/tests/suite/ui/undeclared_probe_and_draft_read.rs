@@ -3,7 +3,7 @@
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, EvidenceRef, RebacPolicy, Timestamp,
-    WorthEntity, WorthIndex, WorthNameRole, WorthNamingScheme, WorthObservedChannel, WorthRelation,
+    WorthEntity, WorthIndex, advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, WorthObservedChannel, WorthRelation,
 };
 use worth_query_host::{Reads, Draft, Error, OrderedProbe};
 use worth_query_ops::OpsDraftAdvancedExt;

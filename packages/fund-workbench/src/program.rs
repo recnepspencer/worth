@@ -47,26 +47,17 @@ use worth_query_open::{Footprint, HomeBuilder};
         Receive
     ),
     questions(
+        CloseCaseOf,
+        PeriodFx,
         FxBandQuestion,
         DeskMarkToMarketQuestion,
         FundReadinessQuestion,
+        FundReadiness,
         Blotter,
         VarQuestion,
         AdmitVarRun,
         SignoffQuestion,
         AdmitRiskSignoff
-    ),
-    actions(
-        Rebook,
-        BuildRing,
-        Replace,
-        Calibrate,
-        RequestVar,
-        BeginPeriod,
-        RenamePeriod,
-        RequestSignoff,
-        RecordRiskSignoff,
-        CloseAccountingPeriod
     ),
     queries(Positions, Payments)
 )]
@@ -76,7 +67,7 @@ worth_program! {
     pub struct FundProgram;
     name:"fund.workbench",
     resources:[JobDispatcher<FundProgram>],
-    parts:[Markets],
+    parts:[Markets,GraphActions,TradeActions,VarActions,PeriodActions],
     records:[JobRun],
     effects:[JobDispatch<ComputeVarJob>,JobDispatch<ComputeIntradayVarJob>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),

@@ -48,7 +48,7 @@ fn disclosure_twins_foreign_keys_are_absent() {
             }
             s.act(Edit::ops(ops))
         };
-        let missing = attempt(0).map_err(worth_query_host::Error::from);
+        let missing = attempt(0);
         let Some(worth_query_runtime::ErrorInner::Relational(inner)) =
             missing.as_ref().err().map(worth_query_runtime::error_inner)
         else {

@@ -48,7 +48,11 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
         review: &ConflictReview<P>,
         lander: EntityId,
     ) -> Result<ApprovalReadiness, Error> {
-        Ok(self.ref_transaction()?.evaluate(review, lander)?.readiness)
+        Ok(self
+            .ref_transaction()?
+            .evaluate(review, lander)?
+            .readiness()?
+            .clone())
     }
     /// Merge bases and exclusive commits. Both branches require Enter.
     pub fn divergence(&self, other: BranchId) -> Result<Divergence, Error> {
@@ -94,7 +98,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
             reader,
             &plan.choices,
             &self.intent,
-            ([into, from], plan.digest()),
+            ([into, from], plan.proposal()?.digest()),
             &self.core().review_work(),
         )?;
         let mut state = super::review::merge_review(
@@ -129,7 +133,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
         Ok(saved)
     }
     /// Forget your own choices even after access to the source has lapsed.
-    pub(crate) fn discard_merge_review_inner(&self, source: BranchId) -> Result<(), Error> {
+    pub fn discard_merge_review(&self, source: BranchId) -> Result<(), Error> {
         self.core().require_open()?;
         let target = self.session.current_branch()?;
         self.core()

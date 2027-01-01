@@ -112,8 +112,7 @@ impl Shopfront {
             lead.act(WriteMirror {
                 key: row.key,
                 seq: row.seq,
-            })
-            .map_err(worth_query_host::Error::from)?;
+            })?;
         }
         let refusal_moved_main =
             lead.durable_branch_head()? != before || !self.mirrors()?.is_empty();

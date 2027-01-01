@@ -73,7 +73,8 @@ pub use effects::{
     EffectState, Inbound, ReconcileOutcome, AUDIT_DESTINATION,
 };
 pub use error::{
-    BrokenReference, ConflictReason, Error, ReferenceBreach, DEFAULT_RACE_RETRY_LIMIT,
+    BrokenReference, ConflictReason, Error, ReferenceBreach, StalePlanReason,
+    DEFAULT_RACE_RETRY_LIMIT,
 };
 pub use git::{
     transition, BranchHead, BranchRef, CommitKind, CommitMeta, ConflictKind, DerivedChoice,

@@ -421,16 +421,13 @@ fn assembly_refuses_quorum_or_fresh_auth_subaction_and_invalid_written_by_writer
         pub struct Item {
             pub v: u64,
         }
-        #[derive(worth_query_decl::WorthApprovalCase)]
-        #[worth(name = "bq.case", subject = Item, reads(Item::V), output = Item)]
-        pub struct ItemCase;
         const ONE: QuorumExpr = QuorumExpr::AtLeast {
             count: NonZeroU8::MIN,
             ability: Ability::Approve,
             distinct_from_authors: true,
         };
         #[derive(WorthAction)]
-        #[worth(name = "bq.quorum", subject = item, writes(Item), quorum = ONE, approves = ItemCase)]
+        #[worth(name = "bq.quorum", subject = item, writes(Item), branch_quorum = ONE)]
         pub struct QuorumSub {
             pub item: EntityRef<Item>,
         }
@@ -705,14 +702,14 @@ fn field_scoped_home_entity_write_updates_declared_field_and_confines_siblings()
     }
 
     // Action whose `ActionDecl` declares only `Supplier::CODE`, with a forged
-    // `WritesField<Supplier, SupplierFieldTIER>` (`TIER`) impl to verify runtime confinement in `confine`.
+    // `WritesField<Supplier, SupplierTierField>` (`TIER`) impl to verify runtime confinement in `confine`.
     #[derive(Clone, WorthAction)]
     #[worth(name = "fwa.forged_sibling_write", subject = supplier, writes(Supplier::CODE))]
     pub struct ForgedSiblingWrite {
         pub supplier: EntityRef<Supplier>,
         pub tier: u64,
     }
-    impl WritesField<Supplier, SupplierFieldTIER> for ForgedSiblingWrite {}
+    impl WritesField<Supplier, SupplierTierField> for ForgedSiblingWrite {}
     impl InstalledAction<HomeProg> for ForgedSiblingWrite {
         type Made = ();
         type Refusal = Error;

@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_ops::{OpsReadExt, OpsSessionBranchesExt, OpsSessionExt};
+use worth_query_ops::{OpsReadExt, OpsSessionBranchesExt};
 
 #[test]
 fn reapplying_a_merge_follows_the_selected_lot_through_its_parents() {
@@ -78,7 +78,11 @@ fn reapply_posting(replace: bool) {
     branches.merge_branch(dev, None, None).unwrap();
     let selected = head();
     assert_eq!(
-        s.commit_info(selected).unwrap().unwrap().parents(),
+        s.history()
+            .commit_info(selected)
+            .unwrap()
+            .unwrap()
+            .parents(),
         &[first, source]
     );
     assert_eq!(lot(), original);
@@ -123,7 +127,7 @@ fn reapply_posting(replace: bool) {
     } else {
         result.unwrap();
         check_posting(local);
-        let record = s.commit_info(head()).unwrap().unwrap();
+        let record = s.history().commit_info(head()).unwrap().unwrap();
         assert_eq!(record.parents(), &[into, source]);
         assert_eq!(record.replayed_from(), Some(selected));
     }

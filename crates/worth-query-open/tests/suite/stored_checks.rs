@@ -191,7 +191,7 @@ where
     A: InstalledAction<Stockroom, Refusal = Error>
         + worth_query_decl::lowering::WorthAction<Basis = worth_query_decl::lowering::Latest>,
 {
-    session.act(input).map_err(worth_query_host::Error::from)
+    session.act(input)
 }
 
 fn room(expected: i64, counted: Option<i64>) -> Room {
@@ -316,18 +316,18 @@ fn a_check_of_a_group_answers_for_that_group_alone() {
     assert_eq!(lot(&keeper, other, 1).unwrap(), CheckVerdict::NotRun);
     // A preview answers for the draft, the pin for what is committed.
     let filled = keeper
-        .preview(
-            SetCartonUnits {
-                carton: last,
-                units: 10,
-            },
-            |(), preview| {
+        .with(SetCartonUnits {
+            carton: last,
+            units: 10,
+        })
+        .and_then(|staged| {
+            staged.into_inspected(|(), preview| {
                 preview.check::<CheckLot>(&worth_query_decl::lowering::GroupRef::<ByLot>::new(
                     bay,
                     (2,),
                 ))
-            },
-        )
+            })
+        })
         .unwrap();
     assert_eq!(filled, CheckVerdict::Pass);
     assert_eq!(lot(&keeper, bay, 2).unwrap(), CheckVerdict::Fail);

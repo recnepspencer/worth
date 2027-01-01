@@ -5,7 +5,7 @@ use super::super::{
 };
 use worth_query_host::{NameSelection, ResolvedName, MAIN};
 use worth_query_open::RamDisk;
-use worth_query_ops::{OpsReadExt, OpsSessionExt};
+use worth_query_ops::OpsReadExt;
 
 #[test]
 fn cherry_picked_split_retires_once_at_the_target_clock() {
@@ -25,10 +25,10 @@ fn picked(repeat: bool) -> (u8, u8) {
     }
     split(&s, parent, a, b, false);
     let change = s.pin().unwrap().commit();
-    let source = s.commit_log(None, 10).unwrap().records().len();
+    let source = s.history().commit_log(None, 10).unwrap().records().len();
     branches.switch(MAIN).unwrap();
     branches.cherry_pick(change).unwrap();
-    let landing = s.commit_log(None, 10).unwrap().records().len();
+    let landing = s.history().commit_log(None, 10).unwrap().records().len();
     assert!(source > landing);
     // Reapplying the same split must leave the original retirement intact.
     if repeat {
@@ -83,7 +83,7 @@ fn adopted_split_retires_at_the_single_parent_commit() {
         })
         .unwrap();
     gesture.adopt(None).unwrap();
-    assert_eq!(s.commit_log(None, 10).unwrap().records().len(), 2);
+    assert_eq!(s.history().commit_log(None, 10).unwrap().records().len(), 2);
     run(
         &s,
         DeleteParcels {
@@ -113,7 +113,7 @@ fn picked_revert_matches_the_landed_split_but_not_an_independent_split() {
     }
     let children = split(&s, parent, a, b, false);
     let change = s.pin().unwrap().commit();
-    assert_eq!(s.commit_log(None, 10).unwrap().records().len(), 5);
+    assert_eq!(s.history().commit_log(None, 10).unwrap().records().len(), 5);
     branches.revert_commit(change).unwrap();
     let inverse = s.pin().unwrap().commit();
 
@@ -139,7 +139,7 @@ fn picked_revert_matches_the_landed_split_but_not_an_independent_split() {
     branches.switch(MAIN).unwrap();
     branches.cherry_pick(change).unwrap();
     let landed = s.pin().unwrap();
-    assert_eq!(s.commit_log(None, 10).unwrap().records().len(), 2);
+    assert_eq!(s.history().commit_log(None, 10).unwrap().records().len(), 2);
     assert_eq!(landed.name_of(a.id()).unwrap(), Some(children[0]));
     branches.cherry_pick(inverse).unwrap();
     let pin = s.pin().unwrap();

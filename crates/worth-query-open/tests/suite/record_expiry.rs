@@ -379,11 +379,7 @@ fn prefix_scan_hides_records_keyed_by_unreadable_entities_and_never_leaks_cursor
     // and receives `next == None` even with `limit == 1` (never leaking
     // the existence of the hidden `sec_item` note via a trailing cursor).
     let reader_session = home.session(reader).unwrap();
-    let (seen, next) = reader_session
-        .observe_publication(|session| session.act_ephemeral(ScanOneItemNote {}))
-        .map(|(made, receipt)| (made, receipt.unwrap()))
-        .unwrap()
-        .0;
+    let (seen, next) = reader_session.act_ephemeral(ScanOneItemNote {}).unwrap();
     assert_eq!(seen, vec![(pub_item, "visible-note".to_owned())]);
     assert!(
         !next,

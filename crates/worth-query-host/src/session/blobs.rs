@@ -10,7 +10,7 @@ use worth_store::{BlobId, BlobReader};
 use worth_value::Value;
 
 use super::Session;
-use crate::{write::Repeat, Error};
+use crate::Error;
 
 /// A principal-bound resumable blob upload.
 pub struct BlobUpload(worth_home::BlobUpload);
@@ -123,12 +123,12 @@ impl<P: ProgramScope> Session<P> {
                 None,
                 None,
             ),
-            Repeat::Fresh,
+            None,
             None,
             &mut |draft| draft.attach_blob(id, field, staged),
             None,
         )
-        .map(|(made, _)| made)
+        .map(|result| self.released(result))
     }
 
     /// Opens the attachment at a fresh session head. For a row selected

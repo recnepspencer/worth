@@ -55,7 +55,7 @@ impl Cases {
             ));
         }
         for action in program.parts().actions {
-            if action.approval_case().is_some()
+            if action.reviewing().is_some()
                 && self
                     .producers
                     .get(action.name())
@@ -109,12 +109,9 @@ impl Core {
         slots: &[Option<Value>],
         seal: Option<&mut worth_relational::Tx>,
     ) -> Result<CaseReview, Error> {
-        let (_, produce) = self
-            .installed
-            .cases
-            .producers
-            .get(action.name())
-            .ok_or(worth_relational::Error::StalePlan)?;
+        let (_, produce) = self.installed.cases.producers.get(action.name()).ok_or(
+            worth_relational::Error::StalePlan(worth_relational::StalePlanReason::EvidenceChanged),
+        )?;
         produce(self, view, action, slots, seal)
     }
 
@@ -124,12 +121,25 @@ impl Core {
         prior: &CaseReview,
         seal: Option<&mut worth_relational::Tx>,
     ) -> Result<CaseReview, Error> {
+        // Re-evaluation can lose an expired input and report changed evidence.
+        // The reviewed deadline itself tells us why this approval is stale.
+        if prior
+            .deadline()
+            .is_some_and(|end| view.audience().at() >= end)
+        {
+            return Err(worth_relational::Error::StalePlan(
+                worth_relational::StalePlanReason::Expired,
+            )
+            .into());
+        }
         let (decl, produce) = self
             .installed
             .cases
             .producers
             .get(prior.action().name())
-            .ok_or(worth_relational::Error::StalePlan)?;
+            .ok_or(worth_relational::Error::StalePlan(
+                worth_relational::StalePlanReason::EvidenceChanged,
+            ))?;
         let slots = prior.input();
         let action = self.bind_action(
             *decl,

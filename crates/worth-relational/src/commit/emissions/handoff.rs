@@ -6,9 +6,7 @@ use super::names::{continues, held, Departing, Pool};
 use super::{links, source, Error, Local, Tx};
 use crate::constraints::deletion_set;
 use crate::kernel::record_departure;
-use crate::naming::{
-    held_record, Discriminator, EmittedOrigin, NameHolder, NameKind, OfEntity, SplitOrigin,
-};
+use crate::naming::{held_record, NameHolder};
 use crate::rows::{
     incident, locate, ownership, targets, DirectoryRow, KeptMerge, OwnershipRow, RowKey, StoredCell,
 };
@@ -167,33 +165,8 @@ impl Pending {
     ) -> Result<Sibling, Error> {
         let held = held_record(&mut tx.rows, NameHolder::Entity(child))?;
         let continues = if let (Some(record), Some(plan)) = (&held, plan) {
-            // A sibling's slot supplies no implicit parent identity. Check
-            // the recorded mint.
-            let restates = |matches: bool| {
-                matches
-                    && record.owner == Some(pool.1)
-                    && record.verifies(OfEntity::TAG, record.name)
-            };
-            match plan {
-                PlannedName::Split(parent, side) => restates(
-                    record.discriminator == Discriminator::Typed(side.clone())
-                        && record.split_origin()
-                            == Some(&SplitOrigin {
-                                output: pool.0,
-                                parent: parent.clone(),
-                            }),
-                ),
-                PlannedName::Merge(keys) => restates(matches!(&record.origin,
-                    Some(EmittedOrigin::Merge(origin)) if origin.output == pool.0
-                        && origin.parents.keys().eq(&record.parents)
-                        && origin.parents.len() == keys.len()
-                        && origin.parents.values().all(|key| keys.contains(key))
-                )),
-                PlannedName::Birth(_) | PlannedName::MergeKeeping(..) | PlannedName::Retire => {
-                    let merge = self.settled.get(&child).map(|s| &s.merge);
-                    continues(tx, record.name, local, plan, merge)?
-                }
-            }
+            let merge = self.settled.get(&child).map(|s| &s.merge);
+            continues(record, pool, local, plan, merge)
         } else {
             false
         };
@@ -245,9 +218,11 @@ impl Pending {
             let Some(child) = self.unclaimed_slot(prior, writer.entity()) else {
                 return Ok(None);
             };
-            if let (Some(plan), Some(name)) = (plan, held(tx, child)?) {
+            if let (Some(plan), Some(record)) =
+                (plan, held_record(&mut tx.rows, NameHolder::Entity(child))?)
+            {
                 let merge = self.settled.get(&child).map(|s| &s.merge);
-                if !continues(tx, name, local, plan, merge)? {
+                if !continues(&record, pool, local, plan, merge) {
                     return Ok(None);
                 }
             }

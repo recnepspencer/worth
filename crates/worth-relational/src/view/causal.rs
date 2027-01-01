@@ -173,7 +173,11 @@ impl ReadView {
                 .map_or(unbounded_budget(), |units| {
                     ExecutionBudget::bounded(units, NonZeroU64::MAX)
                 });
-            let work = issue_root_work(self.root.worker_policy(), budget, uncancellable_token());
+            let work = match &self.root.workers {
+                Some(team) => team.issue_root_work(budget, uncancellable_token()),
+                None => issue_root_work(self.root.worker_policy(), budget, uncancellable_token()),
+            };
+            let work = self.schema.settlement_work(work);
             let lookups =
                 state.settle_history(&self.schema, rows, &self.selected.snapshot.indexes, &work)?;
             if lookups != 0 {

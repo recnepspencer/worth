@@ -1,7 +1,7 @@
 //! The lawful uses beside the fences on lent work, questions and counters.
 use super::declared::*;
 use worth_query_decl::lowering::NoRefusal;
-use worth_query_decl::{Answer, EntityRef};
+use worth_query_decl::{EntityRef, Reply};
 use worth_query_host::{ChargedBytes, Demanded, Error, Home, ReadHead, Reads, WorldRead};
 use worth_query_open::{ProducerReads, ProducerStop};
 use worth_query_ops::JobContext;
@@ -22,7 +22,7 @@ fn a_producer_may_read_and_charge_inside_its_lent_work() {
     let _ = cost;
 }
 
-type Price64 = Answer<i64, NoRefusal>;
+type Price64 = Reply<i64, NoRefusal>;
 
 #[test]
 fn a_job_asks_a_declared_recipe_and_the_writer_saves_its_answer() {

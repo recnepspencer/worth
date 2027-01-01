@@ -84,10 +84,13 @@ pub fn run(world: &World, plan: &Plan, run: &KeyRun) -> Answer {
         .editor
         .observe_publication(|session| -> Result<_, Error> {
             if plan.ops.is_multiple_of(2) {
-                return session.act_keyed(run_key, input()).map_err(Error::from);
+                return session.act_keyed(run_key, input());
             }
             let operation = session.plan(input())?.keyed(run_key);
-            match session.prepare_preview(&operation, None, |_, _| Ok(()))? {
+            match session
+                .with((&operation, None))
+                .and_then(|proposal| proposal.inspect(|_, _| Ok(())))?
+            {
                 Proposal::Settled((), staged) => staged.publish(),
                 Proposal::Answered(doc) => Ok(doc),
             }

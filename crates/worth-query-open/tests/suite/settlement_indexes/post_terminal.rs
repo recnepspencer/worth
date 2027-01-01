@@ -4,9 +4,13 @@
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::OnceLock;
-use worth_query_decl::{WorthNameRole, WorthNamingScheme, WorthRelation};
+use worth_query_decl::{
+    advanced_naming::WorthNameRole, advanced_naming::WorthNamingScheme, WorthRelation,
+};
 use worth_query_host::Draft;
-use worth_query_open::{HomeBuilder, NamePlan, ProducerReads, ProducerStop, RowSet, Unproduced};
+use worth_query_open::{
+    advanced_naming::NamePlan, HomeBuilder, ProducerReads, ProducerStop, RowSet, Unproduced,
+};
 
 #[derive(WorthEntity)]
 #[worth(name ="tiling.tile",disclosed_with=Track)]
@@ -481,7 +485,6 @@ fn arrange(s: &Session<Tiling>, ops: impl Into<Vec<TilingOp>>) -> Result<TilingO
     s.act(Arrange {
         ops: worth_query_decl::BoundedVec::new(ops.into()).unwrap(),
     })
-    .map_err(worth_query_host::Error::from)
 }
 
 fn track(s: &Session<Tiling>, support: u64) -> EntityRef<Track> {

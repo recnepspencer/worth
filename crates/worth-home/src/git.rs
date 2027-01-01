@@ -74,7 +74,10 @@ fn cancel_effects(
 fn require_head(root: &DbRoot, expected: &BranchHead) -> Result<(), Error> {
     let branch = expected.branch();
     if root.reference(branch)?.token(root.home) != *expected {
-        return Err(Error::HeadMoved { branch });
+        return Err(Error::HeadMoved {
+            branch,
+            heads: None,
+        });
     }
     Ok(())
 }

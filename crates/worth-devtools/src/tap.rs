@@ -15,8 +15,7 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::{EntityId, Timestamp};
 use worth_query_host::{BranchId, CommitId, Error as HostError, Home, Session};
 use worth_query_ops::{
-    MediaCounterSnapshot, OpsHome, OpsSessionExt, TransactionEvent, TransactionFeed,
-    TransactionKind,
+    MediaCounterSnapshot, OpsHome, TransactionEvent, TransactionFeed, TransactionKind,
 };
 
 use crate::error::Error;
@@ -336,7 +335,7 @@ fn disclose<P: worth_query_decl::lowering::ProgramScope>(
             let Some(commit) = event.commit.filter(|_| event.branch == branch) else {
                 return Ok(None);
             };
-            let Some(record) = session.commit_info(commit)? else {
+            let Some(record) = session.history().commit_info(commit)? else {
                 return Ok(None);
             };
             Some(TapView {

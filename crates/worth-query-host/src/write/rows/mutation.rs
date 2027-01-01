@@ -163,6 +163,12 @@ impl crate::write::DraftCore<'_> {
         self.visible(id.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
         if let Some(decl) = layout.fields().get(field.index()) {
+            if decl.is_address() {
+                return Err(Error::unsupported(
+                    decl.name(),
+                    "cannot change a permanent key field",
+                ));
+            }
             let writers = decl.written_by_actions();
             if !writers.is_empty() {
                 let is_transition = self.active_action.is_none();
@@ -177,12 +183,13 @@ impl crate::write::DraftCore<'_> {
                     false,
                     false,
                 ) {
-                    return Err(worth_query_runtime::error_from_inner(
-                        worth_query_runtime::ErrorInner::UndeclaredWrite {
-                            action: self.active_action.unwrap_or("transition"),
-                            wrote: decl.name(),
-                        },
-                    ));
+                    return Err(Error::from(crate::WriteViolation {
+                        action: self.active_action.unwrap_or("transition"),
+                        entity: layout.name(),
+                        field: Some(decl.name()),
+                        verb: crate::EditVerb::Other,
+                        reason: crate::WriteReason::Guarded,
+                    }));
                 }
             }
         }

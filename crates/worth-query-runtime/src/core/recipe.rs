@@ -86,7 +86,10 @@ impl Recipes {
     pub fn admit(&mut self, program: &ProgramDecl) -> Result<(), Error> {
         if let Some(recipe) = self.twice {
             return Err(crate::error::error_from_inner(
-                crate::error::ErrorInner::RecipeBinding { recipe },
+                crate::error::ErrorInner::RecipeBinding {
+                    recipe,
+                    reason: crate::RecipeBinding::Duplicate,
+                },
             ));
         }
         let asked = program.parts().producers.iter().filter(|p| p.is_asked());
@@ -96,6 +99,11 @@ impl Recipes {
                 return Err(crate::error::error_from_inner(
                     crate::error::ErrorInner::RecipeBinding {
                         recipe: decl.name(),
+                        reason: if bound.is_none() {
+                            crate::RecipeBinding::Missing
+                        } else {
+                            crate::RecipeBinding::DeclarationMismatch
+                        },
                     },
                 ));
             }

@@ -62,6 +62,7 @@ pub struct ActionDecl {
     composed: &'static [ActionDecl],
     external: bool,
     reviewed: bool,
+    once_per: bool,
     fresh_auth: Option<AuthChallengePolicy>,
     required_ability: Option<Ability>,
     approval: Option<ApprovalRule>,
@@ -70,10 +71,8 @@ pub struct ActionDecl {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct CaseDecl {
-    producer: std::any::TypeId,
-    name: &'static str,
-    version: u16,
-    reads: &'static [crate::decl::Read],
+    output: &'static [FieldDecl],
+    producer: &'static crate::decl::ProducerDecl,
     subject_name: &'static str,
     subject_table: worth_id::TableId,
 }
@@ -89,6 +88,7 @@ impl ActionDecl {
             composed: &[],
             external: false,
             reviewed: false,
+            once_per: false,
             fresh_auth: None,
             required_ability: None,
             approval: None,
@@ -96,6 +96,15 @@ impl ActionDecl {
         }
     }
 
+    pub const fn once_per(self) -> Self {
+        Self {
+            once_per: true,
+            ..self
+        }
+    }
+    pub const fn declares_once_per(&self) -> bool {
+        self.once_per
+    }
     pub const fn fields(self, fields: &'static [FieldDecl]) -> Self {
         Self { fields, ..self }
     }
@@ -158,16 +167,17 @@ impl ActionDecl {
     }
 
     /// Require a fresh evaluation of this case for each attempt.
-    pub const fn quorum<C: WorthApprovalCase>(self, quorum: QuorumExpr) -> Self {
-        assert!(!C::READS.is_empty(), "an approval case declares its reads");
+    pub const fn quorum<Q: crate::decl::QuestionSpec<Output: crate::row::WorthRow>>(
+        self,
+        quorum: QuorumExpr,
+        subject: crate::decl::EntityDecl,
+    ) -> Self {
         Self {
             case: Some(CaseDecl {
-                producer: std::any::TypeId::of::<C>(),
-                name: C::NAME,
-                version: C::VERSION,
-                reads: C::READS,
-                subject_name: <C::Subject as crate::decl::WorthEntity>::ENTITY.name(),
-                subject_table: <C::Subject as crate::decl::WorthEntity>::ENTITY.table(),
+                output: <Q::Output as crate::row::WorthRow>::FIELDS,
+                producer: &Q::PRODUCER,
+                subject_name: subject.name(),
+                subject_table: subject.table(),
             }),
             ..self.branch_quorum(quorum)
         }
@@ -180,15 +190,11 @@ impl ActionDecl {
         }
     }
 
-    pub fn approval_case(&self) -> Option<(std::any::TypeId, crate::decl::ProducerDecl)> {
-        let case = self.case?;
-        let producer = crate::decl::ProducerDecl::new::<Vec<Option<worth_value::Value>>>(
-            case.name,
-            case.version,
-        )
-        .reads(case.reads)
-        .require_fresh_occurrence();
-        Some((case.producer, producer))
+    pub fn review_fields(&self) -> &'static [FieldDecl] {
+        self.case.map_or(&[], |case| case.output)
+    }
+    pub fn reviewing(&self) -> Option<&'static crate::decl::ProducerDecl> {
+        self.case.map(|case| case.producer)
     }
 
     /// Allow an audited bypass of the declared quorum.
@@ -263,6 +269,9 @@ pub enum Reviewed {}
 mod sealed {
     // v2-guard: law-trait
     pub trait Basis {}
+    // v2-guard: law-trait
+    pub trait Batch {}
+    impl Batch for () {}
     impl Basis for super::Latest {}
     impl Basis for super::Reviewed {}
 }
@@ -285,12 +294,23 @@ pub trait WorthAction: 'static {
 /// `#[worth_query_host::transition]`.
 pub enum Transition {}
 
-/// Only unreviewed actions without step-up or approval may share an attempt.
+/// The declaration selects the admission required before publication.
+// v2-guard: law-trait
+pub trait BatchPolicy: WorthAction {
+    type Admission;
+}
+pub enum FreshAuthentication {}
+pub enum QuorumApproval {}
+pub enum HeadReview {}
+pub enum OncePer {}
 #[diagnostic::on_unimplemented(
-    message = "cannot batch `{Self}`: run quorum, fresh_auth and reviewed actions individually"
+    message = "`{A}` needs `{Self}`. Run it separately from the batch",
+    label = "remove `{A}` from this batch"
 )]
 // v2-guard: law-trait
-pub trait Batchable: WorthAction<Basis = Latest> {}
+pub trait Batchable<A>: sealed::Batch {}
+#[diagnostic::do_not_recommend]
+impl<A: WorthAction<Basis = Latest>> Batchable<A> for () {}
 
 impl<T: ?Sized> Writes<T> for Transition {}
 impl<E: ?Sized, F> WritesField<E, F> for Transition {}
@@ -316,20 +336,18 @@ pub trait WorthEmptyAction: WorthAction + crate::row::WorthRow + __EmptyAction {
     fn empty() -> Self;
 }
 
-/// A required, read-bound producer of a case row. Its canonical slots
-/// and issued answer references travel together through the host.
-// v2-guard: law-trait
-pub trait WorthApprovalCase: 'static {
-    type Subject: crate::decl::WorthEntity;
-    type Output: crate::decl::WorthEntity;
-    const NAME: &'static str;
-    const VERSION: u16;
-    const READS: &'static [crate::decl::Read];
-}
-
 /// This action includes the entire declared write set of A.
 // v2-guard: law-trait
 pub trait Composes<A: WorthAction>: WorthAction {}
+
+/// A supplied question names its answer row in a write declaration.
+// v2-guard: law-trait
+pub trait WriteTarget {
+    type Row: crate::row::WorthRow;
+}
+impl<R: crate::row::WorthRow> WriteTarget for R {
+    type Row = R;
+}
 
 /// The action may write rows of `T` (an entity, an aspect or keyed record,
 /// or a relation): `#[derive(WorthAction)]` implements it for every type
@@ -348,23 +366,23 @@ pub trait Writes<T: ?Sized>: 'static {}
 /// and `writes(Account)` for every field, so a field-scoped action writing
 /// another field does not compile.
 #[diagnostic::on_unimplemented(
-    message = "action `{Self}` does not declare that it writes field {F} of `{E}`",
+    message = "`{Self}` cannot write `{F}`",
     label = "this field write is outside the action's declaration",
-    note = "add the field (`Entity::FIELD`) or the whole entity to the action's `#[worth(writes(..))]`"
+    note = "add the highlighted `{E}` field to `writes(...)` on `{Self}`"
 )]
 // v2-guard: law-trait
 pub trait WritesField<E: ?Sized, F>: 'static {}
 
 /// Only authored fields can be assigned directly.
 #[diagnostic::on_unimplemented(
-    message = "field `{F}` is derived or maintained by WORTH. Write its source fields instead"
+    message = "WORTH computes `{F}`. Change the source fields on `{Self}` instead"
 )]
 // v2-guard: law-trait
 pub trait AuthoredField<F> {}
 
 /// The field's declared writer policy, independent of action scope.
 #[diagnostic::on_unimplemented(
-    message = "field `{F}` is guarded by written_by. Action `{A}` is not a listed writer"
+    message = "`{A}` cannot change `{F}`. Use the action named in `written_by(...)`"
 )]
 // v2-guard: law-trait
 pub trait FieldWriter<F, A: ?Sized> {}

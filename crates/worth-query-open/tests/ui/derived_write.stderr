@@ -1,4 +1,4 @@
-error[E0277]: field `AccountFieldTOTAL` is derived or maintained by WORTH. Write its source fields instead
+error[E0277]: WORTH computes `AccountTotalField`. Change the source fields on `Account` instead
   --> crates/worth-query-open/tests/ui/derived_write.rs:15:20
    |
 15 |         tx.set(id, Account::TOTAL, 1)
@@ -6,23 +6,22 @@ error[E0277]: field `AccountFieldTOTAL` is derived or maintained by WORTH. Write
    |            |
    |            required by a bound introduced by this call
    |
-help: the trait `AuthoredField<AccountFieldTOTAL>` is not implemented for `Account`
-      but trait `AuthoredField<AccountFieldAMOUNT>` is implemented for it
-  --> crates/worth-query-open/tests/ui/derived_write.rs:1:1
+help: the trait `AuthoredField<AccountTotalField>` is not implemented for `Account`
+      but trait `AuthoredField<AccountAmountField>` is implemented for it
+  --> crates/worth-query-open/tests/ui/derived_write.rs:3:9
    |
- 1 | #[worth_query_decl::entity(name = "bank.account")]
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: for that trait implementation, expected `AccountFieldAMOUNT`, found `AccountFieldTOTAL`
-   = note: required for `Account` to implement `WritableField<AccountFieldTOTAL, Adjust>`
-   = note: required for `AccountFieldTOTAL` to implement `worth_query_host::write::rows::Settable<Account, Adjust>`
+ 3 |     pub amount: i64,
+   |         ^^^^^^
+   = help: for that trait implementation, expected `AccountAmountField`, found `AccountTotalField`
+   = note: required for `Account` to implement `WritableField<AccountTotalField, Adjust>`
+   = note: required for `AccountTotalField` to implement `worth_query_host::write::rows::Settable<Account, Adjust>`
 note: required by a bound in `Tx::<'a, P, A>::set`
-  --> crates/worth-query-host/src/write/tx.rs:75:36
+  --> crates/worth-query-host/src/write/tx.rs:82:36
    |
-72 |     pub fn set<E: WorthEntity, T: FieldType>(
+79 |     pub fn set<E: WorthEntity, T: FieldType>(
    |            --- required by a bound in this associated function
 ...
-75 |         field: FieldRef<E, T, impl Settable<E, A>>,
+82 |         field: FieldRef<E, T, impl Settable<E, A>>,
    |                                    ^^^^^^^^^^^^^^ required by this bound in `Tx::<'a, P, A>::set`
-   = note: this error originates in the attribute macro `worth_query_decl::entity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 For more information about this error, try `rustc --explain E0277`.

@@ -8,9 +8,9 @@ use crate::suite::fixture::{
 use crate::suite::one_job::{AskOnce, SaveOnce};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program,
-    Answer::{Answered, Declined},
-    BranchAuthorization, EntityRef, RebacPolicy, WorthBinaryValue, WorthEntity,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy,
+    Reply::{Answered, Declined},
+    WorthBinaryValue, WorthEntity,
 };
 
 use worth_query_host::{ChargedBytes, Demanded, GrantTarget, RawBytes, Reads, Session, MAIN};
@@ -29,7 +29,7 @@ pub struct Good {
 }
 
 type Id = EntityRef<Good>;
-type Reply = worth_query_decl::Answer<u64, TurnedDown>;
+type Reply = worth_query_decl::Reply<u64, TurnedDown>;
 
 #[derive(Clone, Debug, WorthBinaryValue, worth_query_decl::WorthQuestion)]
 #[worth(name = "tariff.quoting")]
@@ -275,16 +275,16 @@ fn a_changed_leaf_stops_at_an_equal_answer_and_crosses_every_ancestor_past_it() 
     assert_eq!(ask(&s, &asked), Answered(1));
     // Checking met the difference at the leaf, then ran what rests on it.
     assert_eq!(ran.take(), [0, 1, 2]);
-    s.preview(
-        Edit {
-            ops: worth_query_decl::BoundedVec::new(vec![TariffOp::SetWeight { good, weight: 30 }])
-                .unwrap(),
-        },
-        |_, head| {
+    s.with(Edit {
+        ops: worth_query_decl::BoundedVec::new(vec![TariffOp::SetWeight { good, weight: 30 }])
+            .unwrap(),
+    })
+    .and_then(|staged| {
+        staged.into_inspected(|_, head| {
             assert_eq!(head.demand::<Quote>(&asked)?, Answered(3));
             Ok(())
-        },
-    )
+        })
+    })
     .unwrap();
     assert_eq!(ran.take(), [0, 1, 2]);
     assert_eq!(ask(&s, &asked), Answered(1));

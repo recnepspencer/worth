@@ -15,25 +15,17 @@ pub struct LiveSource<T> {
     fence: LiveDelivery,
 }
 
-struct Handle<P, Q: PageSpec>(LivePage<P, Q>);
-
-impl<P, Q: PageSpec> Drop for Handle<P, Q> {
-    fn drop(&mut self) {
-        self.0.close();
-    }
-}
-
-#[cfg(feature = "http")]
-struct GroupHandle<P, Q: PageSpec, K: FieldType + Ord>(LiveGroup<P, Q, K>);
-
-#[cfg(feature = "http")]
-impl<P, Q: PageSpec, K: FieldType + Ord> Drop for GroupHandle<P, Q, K> {
-    fn drop(&mut self) {
-        self.0.close();
-    }
-}
-
 impl<T> LiveSource<T> {
+    #[cfg(feature = "http")]
+    pub(crate) fn recorded(
+        fence: LiveDelivery,
+        poll: impl FnMut() -> Evaluation<T> + Send + 'static,
+    ) -> Self {
+        Self {
+            fence,
+            poll: Box::new(poll),
+        }
+    }
     fn attach<P: 'static, Q: PageSpec, H: Send + 'static>(
         keep: impl Send + 'static,
         mut handle: H,
@@ -59,18 +51,12 @@ impl<T> LiveSource<T> {
         controller: Arc<LiveStreamController<P>>,
         live: LivePage<P, Q>,
         wake: impl Fn() + Send + Sync + 'static,
-        mut evaluate: impl FnMut(&mut LivePage<P, Q>) -> Result<T, Error> + Send + 'static,
+        evaluate: impl FnMut(&mut LivePage<P, Q>) -> Result<T, Error> + Send + 'static,
     ) -> Result<Self, Error>
     where
         LivePage<P, Q>: Send,
     {
-        Self::attach(
-            controller,
-            Handle(live),
-            |h| &h.0,
-            wake,
-            move |h| evaluate(&mut h.0),
-        )
+        Self::attach(controller, live, |h| h, wake, evaluate)
     }
 
     #[cfg(feature = "http")]
@@ -78,18 +64,12 @@ impl<T> LiveSource<T> {
         controller: impl Send + 'static,
         live: LiveGroup<P, Q, K>,
         wake: impl Fn() + Send + Sync + 'static,
-        mut evaluate: impl FnMut(&mut LiveGroup<P, Q, K>) -> Result<T, Error> + Send + 'static,
+        evaluate: impl FnMut(&mut LiveGroup<P, Q, K>) -> Result<T, Error> + Send + 'static,
     ) -> Result<Self, Error>
     where
         LiveGroup<P, Q, K>: Send,
     {
-        Self::attach(
-            controller,
-            GroupHandle(live),
-            |h| h.0.live(),
-            wake,
-            move |h| evaluate(&mut h.0),
-        )
+        Self::attach(controller, live, |h| h.live(), wake, evaluate)
     }
 
     /// The host graph's next paced change or retry, on the reactor clock.

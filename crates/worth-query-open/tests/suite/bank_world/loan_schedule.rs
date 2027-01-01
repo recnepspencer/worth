@@ -190,9 +190,8 @@ fn unresolved_forward_target_refuses_the_whole_batch() {
         })
         .err()
         .unwrap();
-    let host_error = worth_query_host::Error::from(error.clone());
     let worth_query_runtime::ErrorInner::Relational(inner) =
-        worth_query_runtime::error_inner(&host_error)
+        worth_query_runtime::error_inner(&error)
     else {
         panic!("{error:?}")
     };

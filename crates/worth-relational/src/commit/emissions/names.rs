@@ -8,8 +8,8 @@ use super::landing::Landed;
 use super::{Error, Local, Owned, Pending, Settled, Tx};
 use crate::kernel::{consumes_input, prior_source, PlanInput, PriorSource};
 use crate::naming::{
-    grammar_of, held_by, Discriminator, MergePosture, NameHolder, NameInput, NameKind, NameSpec,
-    NamingBatch, OfEntity, PersistentName,
+    grammar_of, held_by, held_record, Discriminator, EmittedOrigin, MergePosture, NameHolder,
+    NameInput, NameKind, NameSpec, NamingBatch, OfEntity, PersistentName, Record,
 };
 use crate::rows::{ownership, KeptMerge, OwnershipRow, RowKey, RowSpace};
 use crate::schema::PlannedName;
@@ -167,28 +167,51 @@ pub(super) fn complete_split<'a>(mut sides: impl ExactSizeIterator<Item = &'a Sp
 /// Whether the row `name` in the slot `local` may settle under `plan`, when
 /// `settled` is the kept merge that slot last settled.
 pub(super) fn continues(
-    tx: &mut Tx,
-    name: PersistentNameId,
+    record: &Record,
+    (output, owner): (SchemaAspectId, EntityId),
     local: &Local,
     plan: &PlannedName<NameSpec>,
     settled: Option<&KeptMerge>,
-) -> Result<bool, Error> {
-    Ok(match plan {
+) -> bool {
+    let restates = || record.owner == Some(owner) && record.verifies(OfEntity::TAG, record.name);
+    match plan {
         PlannedName::Retire => true,
-        PlannedName::Birth(spec) => name == birth_name(spec),
-        PlannedName::Split(_, side) => {
-            let record = tx.with_naming(|n| n.record(name))?;
-            record.discriminator == Discriminator::Typed(side.clone())
+        PlannedName::Birth(spec) => record.name == birth_name(spec),
+        PlannedName::Split(parent, side) => {
+            restates()
+                && record.split_origin().is_some_and(|origin| {
+                    crate::kernel::exact_origin(
+                        output.get(),
+                        origin.output.get(),
+                        record.discriminator == Discriminator::Typed(side.clone()),
+                        1,
+                        record.parents.len(),
+                        usize::from(*parent == origin.parent),
+                    )
+                })
         }
         PlannedName::Merge(keys) => {
-            let record = tx.with_naming(|n| n.record(name))?;
-            // No other name has several parents.
-            keys.len() > 1 && record.parents.len() == keys.len()
+            let Some(EmittedOrigin::Merge(origin)) = &record.origin else {
+                return false;
+            };
+            if !restates() || keys.len() < 2 || !origin.parents.keys().eq(&record.parents) {
+                return false;
+            }
+            let prior: BTreeSet<_> = origin.parents.values().collect();
+            let common = keys.iter().filter(|key| prior.contains(key)).count();
+            crate::kernel::exact_origin(
+                output.get(),
+                origin.output.get(),
+                true,
+                keys.len(),
+                origin.parents.len(),
+                common,
+            )
         }
         PlannedName::MergeKeeping(keeper, absorbed) => {
             *keeper == local.1 || settled.is_some_and(|s| s.states(keeper, absorbed))
         }
-    })
+    }
 }
 
 /// Takes the name of a departing row, or of the row a merge keeps, once.
@@ -397,7 +420,7 @@ impl Pool {
     pub(super) fn apply(
         &mut self,
         tx: &mut Tx,
-        (output, keep): (SchemaAspectId, bool),
+        (output, owner, keep): (SchemaAspectId, EntityId, bool),
         landed: &Landed,
         settled: &Settled,
     ) -> Result<(), Error> {
@@ -455,22 +478,22 @@ impl Pool {
                             .get_committed(&ownership(subject, output).with_item(id))?
                             .is_none())
                 };
-                match (plan, held(tx, id)?) {
+                match (plan, held_record(&mut tx.rows, NameHolder::Entity(id))?) {
                     (PlannedName::Birth(spec), None) => {
                         if !keep && !self.departing.is_empty() {
                             transfers.insert(birth_name(spec));
                         }
                         batch.birth(id, spec.clone());
                     }
-                    (PlannedName::Birth(..), Some(_)) => {
-                        let name = consume(tx, &mut used, id)?;
-                        if !continues(tx, name, local, plan, None)? {
+                    (PlannedName::Birth(..), Some(record)) => {
+                        consume(tx, &mut used, id)?;
+                        if !continues(&record, (output, owner), local, plan, None) {
                             return Err(Error::Naming("a surviving key cannot change its birth"));
                         }
                     }
                     (PlannedName::Retire, _) => retired.push(id),
-                    (PlannedName::Split(..), Some(name)) => {
-                        if departs(tx)? || !continues(tx, name, local, plan, None)? {
+                    (PlannedName::Split(..), Some(record)) => {
+                        if departs(tx)? || !continues(&record, (output, owner), local, plan, None) {
                             return Err(Error::Naming("split needs fresh holders"));
                         }
                     }
@@ -482,8 +505,8 @@ impl Pool {
                             parts.push((side.clone(), id));
                         }
                     }
-                    (PlannedName::Merge(_), Some(name)) => {
-                        if departs(tx)? || !continues(tx, name, local, plan, None)? {
+                    (PlannedName::Merge(_), Some(record)) => {
+                        if departs(tx)? || !continues(&record, (output, owner), local, plan, None) {
                             return Err(Error::Naming("merge needs a fresh holder"));
                         }
                     }

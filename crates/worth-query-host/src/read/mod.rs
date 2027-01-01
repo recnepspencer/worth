@@ -16,14 +16,15 @@ mod job;
 mod answers;
 mod pairs;
 mod picks;
-pub use picks::Followed;
+pub use picks::FollowLineage;
 pub(crate) use picks::Picked;
+pub use worth_query_settle::Followed;
 mod preview;
 mod settled;
 pub(crate) use coverage::Gap;
 pub(crate) use pairs::PairsOf;
 pub(crate) use settled::Partition;
-pub(crate) use settled::SettledPage;
+pub use settled::SettledPage;
 mod changes;
 mod shown;
 pub(crate) use changes::changes_between;
@@ -41,9 +42,9 @@ pub(crate) use answers::{
 };
 pub(crate) use answers::{column_of, inspect_answer, Asking, MemoWriter};
 pub use answers::{
-    Answer, ChildrenOf, CursorAt, CursorEntity, Disclose, DisplayQuestion, Explained, JobEnd,
-    JobStanding, JobTicket, OrderedChildren, Read, ReadRefusal, ReadStop, Reads, Standing,
-    StandingAnswer,
+    Answer, CacheDisposition, ChildrenOf, CursorAt, CursorEntity, Disclose, DisplayQuestion,
+    Explained, JobEnd, JobStanding, JobTicket, NeighborIds, OrderedChildren, Read, ReadRefusal,
+    ReadStop, Reads, Standing, StandingAnswer,
 };
 pub(crate) use graph::NeighborBatch;
 pub use graph::Walk;

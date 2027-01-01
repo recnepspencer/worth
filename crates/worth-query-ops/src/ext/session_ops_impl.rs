@@ -2,7 +2,7 @@
 
 use worth_authz::{DisclosedOptional, Grant, GrantTarget};
 use worth_home::ReleaseFence;
-use worth_id::{BranchId, CommitId, EntityId};
+use worth_id::{BranchId, EntityId};
 use worth_query_decl::lowering::{
     Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, Observed, ObservedChannelDecl,
     ProgramScope, ReaderFold, Record, ReleasedFold, Whole, WorthEntity, WorthFold, WorthIndex,
@@ -11,8 +11,8 @@ use worth_query_decl::lowering::{
 use worth_query_decl::{EntityRef, WorthProgram};
 use worth_query_host::{DisclosedEntity, Error, Pace, ReviewedHead, Session, Shown};
 use worth_query_runtime::{
-    session_history_page, CommitLogPage, CommitRecord, LiveId, PlatformRecordGrant, ReplicaRow,
-    RuntimeSession, RuntimeSessionOps, RuntimeSessionSupply,
+    LiveId, PlatformRecordGrant, ReplicaRow, RuntimeSession, RuntimeSessionOps,
+    RuntimeSessionSupply,
 };
 use worth_relational::{BranchHead, ExpectedSharingToken};
 use worth_value::{Timestamp, Value};
@@ -243,7 +243,7 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
     }
 
     fn changes(&self) -> Result<Changes, Error> {
-        Ok(Changes::from_driver(self.runtime_changes()?))
+        self.runtime_changes()
     }
 
     fn live_fold<F: WorthFold<Audience = ReaderFold>>(
@@ -253,7 +253,7 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
     where
         P: Declares<Fold, F>,
     {
-        Ok(LiveFold::from_driver(self.runtime_live_fold::<F>(root)?))
+        self.runtime_live_fold::<F>(root)
     }
 
     fn live_released<F: WorthFold<Audience = ReleasedFold>>(
@@ -263,9 +263,7 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
     where
         P: Declares<Fold, F>,
     {
-        Ok(LiveFold::from_driver(
-            self.runtime_live_released::<F>(root)?,
-        ))
+        self.runtime_live_released::<F>(root)
     }
 
     fn live_settled<I: WorthIndex<On: WorthSettledRow>>(
@@ -277,9 +275,7 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
         P: Declares<Index, I>,
     {
         let raw = I::lower_probe(probe.into())?;
-        Ok(LiveSettled::from_driver(
-            self.runtime_live_settled::<I>(raw, pace)?,
-        ))
+        self.runtime_live_settled::<I>(raw, pace)
     }
 
     fn branch_moves(&self) -> worth_signal::DeliveryCursor<BranchId> {
@@ -288,28 +284,6 @@ impl<P: ProgramScope> OpsSessionExt<P> for Session<P> {
 
     fn follows(&self, moves: &worth_signal::DeliveryCursor<BranchId>) -> bool {
         self.runtime_follows_moves(moves)
-    }
-
-    fn commit_log(&self, after: Option<CommitId>, limit: usize) -> Result<CommitLogPage, Error> {
-        session_history_page(
-            self.runtime_core(),
-            self.runtime_branch()?,
-            self.runtime_reader(),
-            after,
-            limit,
-        )
-    }
-
-    fn commit_info(&self, commit: CommitId) -> Result<Option<CommitRecord>, Error> {
-        let core = self.runtime_core();
-        core.require_open()?;
-        let branch = self.runtime_branch()?;
-        let Some(view) = core.try_open_view(branch, self.runtime_reader(), Some(commit))? else {
-            return Ok(None);
-        };
-        core.release_through(&view.view, || {
-            Ok(view.view.commit_meta()?.map(CommitRecord::of))
-        })
     }
 
     fn live_impact<E: WorthEntity, T: FieldType, I>(

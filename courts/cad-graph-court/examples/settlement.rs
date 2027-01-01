@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, Ability, Answer, BranchAuthorization, EntityRef, RebacPolicy, Rights, ScopeKey,
+    worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Reply, Rights, ScopeKey,
     Timestamp, WorthEntity, WorthProducer,
 };
 use worth_query_host::{Draft, Error, ExecutionBudget, Grant, GrantTarget, HomeId, Proposal, MAIN};
@@ -142,7 +142,7 @@ fn main() {
                 .persist_answer::<Size>(job, &seed)
         })
         .unwrap();
-    assert_eq!(initial, Answer::Answered(17));
+    assert_eq!(initial, Reply::Answered(17));
     assert_eq!(sizes.load(Ordering::Relaxed), 1);
     let timer = SystemClock::new();
     let mut settle = 0;
@@ -152,7 +152,7 @@ fn main() {
     for batch in 0..3 {
         let start = timer.monotonic();
         let ((settled, inspected), staged) = session
-            .prepare_preview(
+            .with((
                 &session
                     .plan(AddBatch {
                         start: batch * ROWS,
@@ -160,17 +160,19 @@ fn main() {
                     })
                     .unwrap(),
                 None,
-                |_, snapshot| {
+            ))
+            .and_then(|proposal| {
+                proposal.inspect(|_, snapshot| {
                     let settled = timer.monotonic().saturating_duration_since(start);
                     let size = snapshot.with_job(|job| job.ask::<Size>(&seed))?;
-                    assert_eq!(size, Answer::Answered(17));
+                    assert_eq!(size, Reply::Answered(17));
                     assert_eq!(sizes.load(Ordering::Relaxed), 1, "unchanged seed");
                     Ok((
                         settled,
                         timer.monotonic().saturating_duration_since(start) - settled,
                     ))
-                },
-            )
+                })
+            })
             .and_then(Proposal::settled)
             .unwrap();
         settle += settled.as_micros();

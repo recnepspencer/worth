@@ -112,7 +112,6 @@ impl Rig {
                     edits: worth_query_decl::BoundedVec::new(ops).unwrap(),
                 })
             })
-            .map_err(worth_query_host::Error::from)
             .map(|(made, receipt)| (made, receipt.unwrap()))
             .map(|(_, receipt)| receipt)
     }

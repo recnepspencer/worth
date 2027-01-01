@@ -8,14 +8,14 @@ use worth_authz::{Ability, ApprovalSubject};
 use worth_home::ApprovalProposal as RawProposal;
 use worth_id::{BranchMergePair, EntityId};
 use worth_merge::ApprovalDigest;
-use worth_query_decl::lowering::{Action, Declares, Latest, WorthAction, WorthRow};
+use worth_query_decl::lowering::{Action, Declares, Latest, WorthAction};
 
 use worth_relational::{ApprovalOutcome, ApprovalProgress, GateReadiness, ReadinessReason};
 
 impl<P: worth_query_decl::WorthProgram> super::SessionBranches<'_, P> {
     /// Bind a standalone action to a source contribution under this
     /// branch intent. No merge is requested by this action.
-    pub fn plan<A: WorthAction<Basis = Latest> + WorthRow>(
+    pub fn plan<A: crate::InstalledAction<P, Basis = Latest>>(
         &self,
         source: crate::BranchId,
         input: A,
@@ -24,7 +24,7 @@ impl<P: worth_query_decl::WorthProgram> super::SessionBranches<'_, P> {
         P: Declares<Action, A>,
     {
         let subject = input.subject(self.session.principal());
-        if A::ACTION.approval_case().is_some() {
+        if A::ACTION.reviewing().is_some() {
             return Err(Error::unsupported(
                 A::ACTION.name(),
                 "a case quorum cannot authorize a branch publication",
@@ -32,7 +32,7 @@ impl<P: worth_query_decl::WorthProgram> super::SessionBranches<'_, P> {
         }
         let target = self.session.current_branch()?;
         self.require_review(target, source)?;
-        let plan = Plan::bind(
+        let plan = Plan::installed::<P>(
             self.core().program.name(),
             target,
             self.session.principal(),
@@ -73,7 +73,7 @@ impl crate::session::SessionCore {
                             .core
                             .rel
                             .reviewed_case(proposal)?
-                            .ok_or(worth_relational::Error::StalePlan)?;
+                            .ok_or(worth_relational::Error::StalePlan(worth_relational::StalePlanReason::EvidenceChanged))?;
                         let reason = match self.core.refresh_case(&view, case, None) {
                             Ok(current) => {
                                 return Ok(proposal
@@ -82,7 +82,7 @@ impl crate::session::SessionCore {
                                     .entity_readiness(&view)?)
                             }
                             Err(ref error)
-                                if matches!(worth_query_runtime::error_inner(error), worth_query_runtime::ErrorInner::Relational(r) if matches!(**r, worth_relational::Error::StalePlan)) =>
+                                if matches!(worth_query_runtime::error_inner(error), worth_query_runtime::ErrorInner::Relational(r) if matches!(**r, worth_relational::Error::StalePlan(_))) =>
                             {
                                 if case
                                     .deadline()
@@ -213,48 +213,88 @@ impl super::SessionCore {
     }
 }
 
-impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
-    /// Freeze canonical input and evaluate any declared approval case.
-    pub fn plan<A: crate::InstalledAction<P> + WorthAction<Basis = Latest>>(
-        &self,
-        input: A,
-    ) -> Result<Plan<A>, crate::Refused>
-    where
-        P: Declares<Action, A>,
-    {
-        self.build_plan(input, None)
+/// The basis of an installed action is checked before constructing a plan.
+// v2-guard: law-trait
+pub trait PlanInput<P: worth_query_decl::lowering::ProgramScope, A: crate::InstalledAction<P>> {
+    fn bind(self, session: &Session<P>) -> Result<Plan<A>, crate::Refused>;
+}
+impl<P: worth_query_decl::lowering::ProgramScope, A: crate::InstalledAction<P, Basis = Latest>>
+    PlanInput<P, A> for A
+{
+    fn bind(self, session: &Session<P>) -> Result<Plan<A>, crate::Refused> {
+        session.review_plan(session.install_plan(self, None)?)
     }
-    /// Fence a reviewed page on first execution. A retry samples a new
-    /// position, while the client's representation stays the same.
-    pub fn plan_reviewed_query<
+}
+/// A key names either a reviewed head or an exact retry of a quorum request.
+trait KeyedBasis<A: WorthAction> {
+    fn bind(self) -> Basis;
+}
+enum Basis {
+    Reviewed(crate::ReviewedHead),
+    Retry(ApprovalDigest, [u8; 32]),
+}
+impl<A: WorthAction<Basis = worth_query_decl::lowering::Reviewed>> KeyedBasis<A>
+    for &crate::ReviewedHead
+{
+    fn bind(self) -> Basis {
+        Basis::Reviewed(*self)
+    }
+}
+impl<A: WorthAction<Basis = Latest> + worth_query_decl::lowering::Approves> KeyedBasis<A>
+    for (ApprovalDigest, [u8; 32])
+{
+    fn bind(self) -> Basis {
+        Basis::Retry(self.0, self.1)
+    }
+}
+impl<
+        P: worth_query_decl::lowering::ProgramScope,
+        A: crate::InstalledAction<P>,
+        B: KeyedBasis<A>,
+    > PlanInput<P, A> for (B, crate::IdempotencyKey, A)
+{
+    fn bind(self, session: &Session<P>) -> Result<Plan<A>, crate::Refused> {
+        let (basis, key, input) = self;
+        match basis.bind() {
+            Basis::Reviewed(head) => Ok(session.install_plan(input, Some(head))?.keyed(key)),
+            Basis::Retry(digest, context) => {
+                let mut plan = session
+                    .install_plan(input, None)?
+                    .keyed(key)
+                    .receipt_context(context);
+                if plan.answered(&session.inner.core, session.reader(), digest)? {
+                    return Ok(plan);
+                }
+                session.review_plan(plan)
+            }
+        }
+    }
+}
+impl<
+        P: worth_query_decl::lowering::ProgramScope,
         A: crate::InstalledAction<P, Basis = worth_query_decl::lowering::Reviewed>,
-    >(
-        &self,
-        head: &crate::ReviewedHead,
-        input: A,
-    ) -> Result<Plan<A>, crate::Refused>
-    where
-        P: Declares<Action, A>,
-    {
-        if head.reader() != self.reader() {
+    > PlanInput<P, A> for (&crate::ReviewedHead, A)
+{
+    fn bind(self, session: &Session<P>) -> Result<Plan<A>, crate::Refused> {
+        let (head, input) = self;
+        if head.reader() != session.reader() {
             return Err(Error::release_unavailable().into());
         }
-        Ok(self.build_plan(input, None)?.fence_query(*head))
+        Ok(session.install_plan(input, None)?.fence_query(*head))
     }
-    pub fn plan_reviewed<
-        A: crate::InstalledAction<P> + WorthAction<Basis = worth_query_decl::lowering::Reviewed>,
-    >(
+}
+impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
+    /// Freeze a latest action, a keyed reviewed action or a query-fenced action.
+    pub fn plan<A: crate::InstalledAction<P>>(
         &self,
-        head: &crate::ReviewedHead,
-        key: crate::IdempotencyKey,
-        input: A,
+        input: impl PlanInput<P, A>,
     ) -> Result<Plan<A>, crate::Refused>
     where
         P: Declares<Action, A>,
     {
-        Ok(self.build_plan(input, Some(*head))?.keyed(key))
+        input.bind(self)
     }
-    fn build_plan<A: crate::InstalledAction<P>>(
+    fn install_plan<A: crate::InstalledAction<P>>(
         &self,
         input: A,
         reviewed: Option<crate::ReviewedHead>,
@@ -269,9 +309,18 @@ impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
             input,
             reviewed,
         )?;
-        if A::ACTION.approval_case().is_none() {
+        Ok(plan)
+    }
+
+    fn review_plan<A: crate::InstalledAction<P>>(
+        &self,
+        plan: Plan<A>,
+    ) -> Result<Plan<A>, crate::Refused> {
+        if A::ACTION.reviewing().is_none() {
             return Ok(plan);
         }
+        let core = &self.inner.core;
+        let branch = self.current_branch()?;
         let bound = core.bind_action(A::ACTION, plan.subject().into(), plan.intent())?;
         let view = core.open_view(branch, self.reader(), None)?.view;
         let proposal =
