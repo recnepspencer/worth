@@ -51,8 +51,10 @@ fn followed_answers_keep_candidates_and_distinguish_retired_from_withheld(
     ] {
         assert_eq!(encode_column(&answer)?.decode()?, answer);
     }
+    let mut invalid = encode_column(&Followed::<u64>::Withheld)?.into_vec();
+    *invalid.last_mut().unwrap() = 4;
     assert!(matches!(
-        decode_admitted::<Followed<u64>>(&[4], DecodeBudget::STORED),
+        decode_admitted::<Followed<u64>>(&invalid, DecodeBudget::STORED),
         Err(worth_value::Error::UnknownTag { tag: 4 })
     ));
     Ok(())
