@@ -109,7 +109,7 @@ impl<P: ProgramScope> Session<P> {
     {
         let branch = self.current_branch()?;
         let resources = self.resources_ref()?;
-        crate::write::act::<P, A, (), ((), Option<worth_home::Receipt>), Error>(
+        crate::write::act::<P, A, (), ((), Option<crate::Delivery>), Error>(
             &self.inner.core,
             resources,
             (branch, self.inner.actor),

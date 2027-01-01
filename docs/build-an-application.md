@@ -427,6 +427,8 @@ in shared storage and stays held while a branch references it.
 Subscribe with `worth::ops::OpsHome::new(&home).diagnostics().subscribe_transactions()?`
 before editing. Use `session.observe_publication(...)` to capture the
 receipt and match its commit ID to an event from `feed.poll()?`.
+Use `session.observe_delivery(...)` to distinguish a new publication from
+a keyed replay carrying the original WAL stamp, issue time and effect IDs.
 The event's optional `work` holds a `worth::ops::CommitWork` for the sealed
 submission. Inspect `authored_writes`, `producers_run` by name, `executions()`,
 `derived_rows_changed`, `rows_read`, `spatial_probes`, `pair_checks` and

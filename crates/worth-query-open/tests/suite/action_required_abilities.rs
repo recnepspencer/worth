@@ -24,17 +24,23 @@ fn a_revoked_approver_replays_no_keyed_receipt() {
     let home = home();
     let (approver, po) = approving(&home);
     let shown = approver.durable_shown().unwrap();
-    let approve = || {
-        let key = IdempotencyKey::unbounded([1; 32]);
-        approver.execute(
-            &approver.plan((shown.head(), key, ReviewPo { po })).unwrap(),
-            None,
-        )
+    let key = IdempotencyKey::unbounded([1; 32]);
+    let plan = approver.plan((shown.head(), key, ReviewPo { po })).unwrap();
+    approver.execute(&plan, None).unwrap();
+    let observe = || {
+        approver
+            .observe_delivery(|s| Ok::<_, Error>(s.execute(&plan, None)))
+            .unwrap()
     };
-    approve().unwrap();
-    approve().unwrap();
+    let (retry, delivery) = observe();
+    retry.unwrap();
+    assert!(matches!(
+        delivery,
+        Some(worth_query_host::Delivery::Replayed(_))
+    ));
     revoke_approval(&home);
-    let replayed = approve();
+    let (replayed, delivery) = observe();
+    assert!(delivery.is_none());
     assert!(
         matches!(replayed, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{replayed:?}"

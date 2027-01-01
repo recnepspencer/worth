@@ -111,7 +111,7 @@ pub struct ProposedWorld<P, W = ()> {
     world: World<P>,
     branch: BranchId,
     written: W,
-    publication: Option<Arc<std::sync::OnceLock<worth_home::Receipt>>>,
+    publication: Option<Arc<super::DeliverySlot>>,
     views: Vec<ReadView>,
 }
 
@@ -149,7 +149,7 @@ impl<P, W> ProposedWorld<P, W> {
             deadline,
             || Ok(result),
         ))?;
-        Ok(super::observe_receipt(
+        Ok(super::record_delivery(
             self.publication.as_deref(),
             released,
         ))
@@ -207,9 +207,11 @@ impl<P, W, R> Proposal<P, W, R> {
     }
 }
 
-impl<P, W, R> From<(W, Option<worth_home::Receipt>)> for Proposal<P, W, R> {
-    fn from((acted, _): (W, Option<worth_home::Receipt>)) -> Self {
-        Self::Answered(acted)
+pub(crate) struct Prepared<P, W>(Proposal<P, W, ()>, Option<super::Delivery>);
+
+impl<P, W> From<(W, Option<super::Delivery>)> for Prepared<P, W> {
+    fn from((acted, delivery): (W, Option<super::Delivery>)) -> Self {
+        Self(Proposal::Answered(acted), delivery)
     }
 }
 
@@ -250,7 +252,7 @@ pub(crate) fn stage_action<P: ProgramScope, A: super::InstalledAction<P>>(
     core: &Arc<Core>,
     resources: &P::Resources,
     (branch, actor): (BranchId, Reader),
-    publication: Option<Arc<std::sync::OnceLock<worth_home::Receipt>>>,
+    publication: Option<Arc<super::DeliverySlot>>,
     mut run: super::Request<'_, A>,
 ) -> Result<Proposal<P, A::Made, ()>, A::Refusal> {
     stage(core, (branch, actor), publication, |staging| {
@@ -275,8 +277,8 @@ pub(crate) fn stage_action<P: ProgramScope, A: super::InstalledAction<P>>(
 pub(crate) fn stage<P: ProgramScope, W, E: From<Error>>(
     core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
-    publication: Option<Arc<std::sync::OnceLock<worth_home::Receipt>>>,
-    perform: impl FnOnce(Staging<'_, W, Proposal<P, W, ()>, E>) -> Result<Proposal<P, W, ()>, E>,
+    publication: Option<Arc<super::DeliverySlot>>,
+    perform: impl FnOnce(Staging<'_, W, Prepared<P, W>, E>) -> Result<Prepared<P, W>, E>,
 ) -> Result<Proposal<P, W, ()>, E> {
     let mut settle = |action: &ActionRun<'_>, written, preview: CommitPreview, view: &ReadView| {
         let world = World {
@@ -294,17 +296,20 @@ pub(crate) fn stage<P: ProgramScope, W, E: From<Error>>(
             publication: publication.clone(),
             views: Vec::new(),
         };
-        Ok(Proposal::Settled((), staged))
+        Ok(Prepared(Proposal::Settled((), staged), None))
     };
     let mut views = Vec::with_capacity(2);
     let staging = Staging {
         settle: &mut settle,
         views: &mut views,
     };
-    let mut prepared = perform(staging)?;
+    let Prepared(mut prepared, delivery) = perform(staging)?;
     // Released through these; publishing releases through them again.
     if let Proposal::Settled(_, staged) = &mut prepared {
         staged.views = views;
     }
-    Ok(prepared)
+    Ok(super::record_delivery(
+        publication.as_deref(),
+        (prepared, delivery),
+    ))
 }

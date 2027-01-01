@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use worth_query_decl::{EntityId, Timestamp};
-use worth_query_host::{Error, IdempotencyKey, Proposal, Session};
+use worth_query_host::{Delivery, Error, IdempotencyKey, Proposal, Session};
 
 use super::{definition, items, numbers, vector};
 use crate::suite::effects_and_schedules::{
@@ -143,9 +143,9 @@ fn replay_keyed(name: &str, door: Door) -> Vec<Seen> {
         });
         let effects = rest[1];
         let address = (p, n[1], n[2], rest[0]);
-        let outcome = session.observe_publication(|s| door(s, Some(key), subject, effects));
+        let outcome = session.observe_delivery(|s| door(s, Some(key), subject, effects));
         seen.push(match outcome {
-            Ok((made, Some(receipt))) => {
+            Ok((made, Some(Delivery::Published(receipt)))) => {
                 let ids: Vec<_> = (sent.len()..sent.len() + receipt.effects().len()).collect();
                 for (k, id) in receipt.effects().iter().enumerate() {
                     assert_eq!(*id, (receipt.lsn() << 16) | k as u64);
@@ -154,15 +154,19 @@ fn replay_keyed(name: &str, door: Door) -> Vec<Seen> {
                 landed.insert(address, (made, ids.clone()));
                 Seen::Executed(ids)
             }
-            Ok((made, None)) => {
+            Ok((made, Some(Delivery::Replayed(receipt)))) => {
                 let (expected, ids) = &landed[&address];
                 assert_eq!(&made, expected);
-                for index in ids {
-                    assert!(worth_query_ops::OpsHome::new(&home)
-                        .effect(sent[*index])
-                        .is_ok());
-                }
-                Seen::Replayed(ids.clone())
+                let replayed: Vec<_> = receipt
+                    .effects()
+                    .iter()
+                    .map(|id| {
+                        assert!(worth_query_ops::OpsHome::new(&home).effect(*id).is_ok());
+                        sent.iter().position(|sent_id| sent_id == id).unwrap()
+                    })
+                    .collect();
+                assert_eq!(&replayed, ids);
+                Seen::Replayed(replayed)
             }
             Err(ref e) if e.code() == "HOST_IDEMPOTENCY_CONFLICT" => Seen::Conflict,
             Err(ref e) if e.code() == "HOST_IDEMPOTENCY_UNKNOWN" => Seen::Unknown,

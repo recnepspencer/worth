@@ -7,8 +7,8 @@
 
 use std::sync::Arc;
 
-use worth_home::{KeyedOutcome, KeyedRun, Landed};
-use worth_id::BranchId;
+use worth_home::{KeyedOutcome, KeyedRun, Landed, Receipt};
+use worth_id::{BranchId, Stamp};
 use worth_relational::{Reader, Tx};
 use worth_value::Timestamp;
 
@@ -17,8 +17,39 @@ use super::action::ActionRun;
 use super::preview::Staging;
 use crate::home::Core;
 use crate::Error;
-use worth_home::Receipt;
 use worth_query_runtime::IdempotencyUnknownReason;
+
+/// What a keyed retry's original run recorded.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReplayReceipt {
+    stamp: Stamp,
+    issued_at: Timestamp,
+    effects: Vec<u64>,
+}
+
+impl ReplayReceipt {
+    /// The original publication's WAL stamp.
+    pub fn stamp(&self) -> Stamp {
+        self.stamp
+    }
+
+    /// The first issue instant, or `i64::MAX` microseconds for an unbounded key.
+    pub fn issued_at(&self) -> Timestamp {
+        self.issued_at
+    }
+
+    /// IDs only. Current effect state is an operator read.
+    pub fn effects(&self) -> &[u64] {
+        &self.effects
+    }
+}
+
+/// The outcome observed by [`Session::observe_delivery`](crate::Session::observe_delivery).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Delivery {
+    Published(Receipt),
+    Replayed(ReplayReceipt),
+}
 
 /// An idempotency key: windowed by the instant its caller first issued
 /// the request, or unbounded.
@@ -103,7 +134,7 @@ pub(super) fn run<
     P: worth_query_decl::lowering::ProgramScope,
     A,
     R,
-    T: From<(R, Option<Receipt>)>,
+    T: From<(R, Option<Delivery>)>,
     E: From<Error>,
 >(
     core: &Arc<Core>,
@@ -141,7 +172,10 @@ pub(super) fn run<
         });
         let acted = match outcome? {
             KeyedOutcome::Executed(answer, landed) => match landed {
-                Landed::Published(receipt) => (answer, Some(receipt.with_attempts(attempts))),
+                Landed::Published(receipt) => (
+                    answer,
+                    Some(Delivery::Published(receipt.with_attempts(attempts))),
+                ),
                 Landed::Staged(preview) => {
                     let (Some(staging), Some(view)) = (staging.as_mut(), basis.as_ref()) else {
                         return Err(Error::release_unavailable().into());
@@ -150,7 +184,20 @@ pub(super) fn run<
                     return settled.map_err(AttemptError::Caller);
                 }
             },
-            KeyedOutcome::Replayed { made, .. } => ((codec.decode)(made.as_bytes())?, None),
+            KeyedOutcome::Replayed {
+                made,
+                stamp,
+                issued: issued_at,
+                effects,
+                ..
+            } => (
+                (codec.decode)(made.as_bytes())?,
+                Some(Delivery::Replayed(ReplayReceipt {
+                    stamp,
+                    issued_at,
+                    effects: effects.ids(),
+                })),
+            ),
             KeyedOutcome::InFlight => return Err(Error::from(super::Refused::InFlight).into()),
             KeyedOutcome::Conflict => {
                 return Err(Error::from(super::Refused::IdempotencyConflict {}).into())
