@@ -8,7 +8,7 @@ use worth_query_decl::*;
 use worth_query_host::Demanded::{self, Refused};
 use worth_query_host::{
     Accepted, ComponentRef, Confined, DisplayFrame, DisplayQuestion, Draft, Error, JobEnd,
-    JobStanding, LiveDisplay, Reduced, Run, Session, SnapshotRead, WorkspaceGesture,
+    JobStanding, LiveDisplay, Run, Session, SnapshotRead, Whole, WorkspaceGesture,
 };
 use worth_query_open::{ProducerReads, RowSet, Unproduced};
 use worth_query_ops::OpsPreviewExt;
@@ -462,13 +462,13 @@ pub struct MarkedNav {
     pub expires_at: Timestamp,
 }
 
-fn amount(sum: Reduced<ExactSum<i64>>) -> Result<i128, Demanded<RiskRefusal>> {
+fn amount(sum: Whole<ExactSum<i64>>) -> Result<i128, Demanded<RiskRefusal>> {
     match sum {
-        Reduced::Complete(total) => total
+        Whole::Known(total) => total
             .total()
             .map(|(_, x)| x)
             .ok_or(Refused(RiskRefusal::Overflow)),
-        Reduced::Undisclosed => Err(Refused(RiskRefusal::Missing)),
+        Whole::Undisclosed => Err(Refused(RiskRefusal::Missing)),
     }
 }
 fn accepted<T>(a: Answer<T, RiskRefusal>) -> Result<T, Demanded<RiskRefusal>> {

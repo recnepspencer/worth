@@ -1,6 +1,6 @@
 //! The declared field decisions precede even the first tree access.
 use worth_ptree::{Edit, Folded, PTree};
-use worth_value::{encode_column, ExactSum, Reduced};
+use worth_value::{encode_column, ExactSum, Whole};
 
 type Sum = ExactSum<u8>;
 
@@ -20,7 +20,7 @@ fn hidden_members_change_neither_the_answer_nor_tree_access() {
         .map(|n| n.trim().parse().unwrap())
         .collect();
     let mut observed = Vec::new();
-    let hidden = encode_column(&Reduced::<Sum>::Undisclosed)
+    let hidden = encode_column(&Whole::<Sum>::Undisclosed)
         .unwrap()
         .into_vec();
     for (owner, fields, amounts) in [
@@ -44,17 +44,17 @@ fn hidden_members_change_neither_the_answer_nor_tree_access() {
             .flush()
             .unwrap();
         let mut reads = 0;
-        let answer = Reduced::read_if(owner, fields, || {
+        let answer = Whole::read_if(owner, fields, || {
             reads += 1;
             tree.range_summary(..).map(|s| *s.value())
         })
         .unwrap();
         match answer {
-            Reduced::Undisclosed => {
+            Whole::Undisclosed => {
                 assert_eq!(encode_column(&answer).unwrap().as_bytes(), hidden);
                 observed.extend([0, reads, 0]);
             }
-            Reduced::Complete(sum) => observed.extend([1, reads, sum.total().unwrap().1]),
+            Whole::Known(sum) => observed.extend([1, reads, sum.total().unwrap().1]),
         }
     }
     assert_eq!(observed, expected);

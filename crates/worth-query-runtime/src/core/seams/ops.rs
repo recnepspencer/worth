@@ -7,7 +7,7 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::ApprovalDigest;
 use worth_query_decl::lowering::{
     Action, Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, Latest, RawIndexProbe,
-    ReaderFold, Record, Reduced, ReleasedFold, WorthAction, WorthEntity, WorthFold, WorthIndex,
+    ReaderFold, Record, ReleasedFold, Whole, WorthAction, WorthEntity, WorthFold, WorthIndex,
     WorthRecord, WorthRow, WorthSettledRow,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
@@ -117,7 +117,7 @@ pub trait RuntimeSessionOps<P> {
     fn runtime_live_fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<LiveFoldDriver<Self::FoldFrame<Reduced<F::Summary>>, Self::ChangesFrame>, Error>
+    ) -> Result<LiveFoldDriver<Self::FoldFrame<Whole<F::Summary>>, Self::ChangesFrame>, Error>
     where
         P: Declares<Fold, F>;
 

@@ -5,7 +5,7 @@ use super::{
 use fund_workbench::*;
 use worth_jobs::ReadPin;
 use worth_query_decl::{Answer, EntityRef, Label, NameStanding};
-use worth_query_host::Reduced;
+use worth_query_host::Whole;
 use worth_query_host::{
     Home, LandingOutcome, PinnedSnapshot, ReviewTarget, Run, SnapshotRead, Standing,
 };
@@ -134,7 +134,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
         ));
         assert!(matches!(
             actor.pin()?.reduction::<DeskNav>(m.desk)?,
-            Reduced::Undisclosed
+            Whole::Undisclosed
         ));
     }
     let pin = risk.pin()?;
@@ -185,7 +185,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
         dated_order(&desk, m.buyer, 100 + n, 10, "January fill")?;
     }
     let january = desk.pin()?.reduction::<DeskNav>(m.buyer)?;
-    assert!(matches!(january,Reduced::Complete(sum) if sum.total()==Some((500,5000))));
+    assert!(matches!(january,Whole::Known(sum) if sum.total()==Some((500,5000))));
     let readiness = desk.branches().approval_readiness(plan.proposal())?;
     let approvals = readiness.details();
     let [(_, votes)] = approvals.approvals.as_slice() else {

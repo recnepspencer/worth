@@ -5,7 +5,7 @@ use worth_home::BranchIntent;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::lowering::{
     Action, Declares, Entity, FieldRef, FieldType, Fold, FoldSubject, Index, Latest, Observed,
-    ProgramScope, ReaderFold, Record, Reduced, ReleasedFold, WorthAction, WorthAnswer, WorthEntity,
+    ProgramScope, ReaderFold, Record, ReleasedFold, Whole, WorthAction, WorthAnswer, WorthEntity,
     WorthFold, WorthIndex, WorthObservedChannel, WorthRecord, WorthRow, WorthSettledRow, Writes,
 };
 use worth_query_decl::{EntityRef, WorthProgram};
@@ -123,7 +123,7 @@ pub trait OpsSessionExt<P: ProgramScope> {
     fn live_fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<LiveFold<Reduced<F::Summary>>, Error>
+    ) -> Result<LiveFold<Whole<F::Summary>>, Error>
     where
         P: Declares<Fold, F>;
 

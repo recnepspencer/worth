@@ -57,11 +57,11 @@ pub(super) fn read(
     pin: &ReadView,
     owner: EntityId,
     bucket: i64,
-) -> Result<worth_value::Reduced<worth_value::ExactSum<i64>>, Error> {
+) -> Result<worth_value::Whole<worth_value::ExactSum<i64>>, Error> {
     head.reduction(pin, 0, owner, &[Value::Int(bucket)])
 }
 fn complete(head: &ReadView, pin: &ReadView, owner: EntityId, bucket: i64) -> (u64, i128) {
-    let worth_value::Reduced::Complete(sum) = read(head, pin, owner, bucket).unwrap() else {
+    let worth_value::Whole::Known(sum) = read(head, pin, owner, bucket).unwrap() else {
         panic!("expected complete reduction")
     };
     sum.total().unwrap()
@@ -166,7 +166,7 @@ fn class_move_changes_the_audience_at_the_fanout_limit() {
     home.act(MAIN, |tx| tx.move_scope(owner, HIDDEN)).unwrap();
     assert_eq!(
         read(&view(&home), &before, owner, 7),
-        Ok(worth_value::Reduced::Undisclosed)
+        Ok(worth_value::Whole::Undisclosed)
     );
     let shown = || {
         let head = home.view(MAIN, principal(2), None).unwrap();
@@ -209,7 +209,7 @@ fn cold_prefix_reuses_pages_and_denied_requests_never_enter_the_tree() {
         let loads = home.tree_loads().unwrap();
         assert_eq!(
             read(&hidden, &hidden, id, 7),
-            Ok(worth_value::Reduced::Undisclosed)
+            Ok(worth_value::Whole::Undisclosed)
         );
         assert_eq!(
             home.tree_loads().unwrap() - loads,

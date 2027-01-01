@@ -13,7 +13,7 @@ use worth_query_decl::{
     EntityRef,
 };
 use worth_relational::{FieldSelection, FoldEvidence, RecordedRead, RelationFold};
-use worth_value::{RawBytes, Reduced, Value};
+use worth_value::{RawBytes, Value, Whole};
 
 use super::engine::{settled, Ended, Mode};
 use super::{Confined, MemoWriter, PinnedSnapshot};
@@ -54,7 +54,7 @@ fn walk<F: WorthFold>(
     work: &Work,
     root: EntityId,
     mut node: impl FnMut(Question, Inputs<F>) -> Result<Arc<Value>, Ended>,
-) -> Result<Reduced<F::Summary>, Ended> {
+) -> Result<Whole<F::Summary>, Ended> {
     let decl = worth_query_settle::installed_fold::<F>(&pinned.core.program, false)
         .map_err(Error::from)?;
     let lowered = &pinned.core.lowered;
@@ -175,7 +175,7 @@ impl<P, W: WorthProducer> Confined<'_, P, W> {
     pub fn fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Demanded<W::Refusal>>
+    ) -> Result<Whole<F::Summary>, Demanded<W::Refusal>>
     where
         W: ReadsFold<F>,
     {
@@ -198,7 +198,7 @@ impl<P> MemoWriter<P> {
         &self,
         job: &JobContext<'_, P>,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {
@@ -235,7 +235,7 @@ impl<P, S> JobContext<'_, P, S> {
     pub fn fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {
@@ -248,7 +248,7 @@ impl<P, S> JobContext<'_, P, S> {
         &self,
         root: EntityId,
         mode: Mode,
-    ) -> Result<Reduced<F::Summary>, Error> {
+    ) -> Result<Whole<F::Summary>, Error> {
         let pinned = &self.head.pinned;
         let work = self.work();
         let answer = settled(pinned, work, mode, |engine, at, left| {

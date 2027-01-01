@@ -8,7 +8,7 @@ use crate::Error;
 use std::sync::Arc;
 use worth_authz::Ability;
 use worth_id::EntityId;
-use worth_value::{decode_admitted, DecodeBudget, Reduced, Value, WorthSummary};
+use worth_value::{decode_admitted, DecodeBudget, Whole, Value, WorthSummary};
 
 impl ReadView {
     pub(crate) fn tracks_reductions(&self) -> bool {
@@ -136,7 +136,7 @@ impl ReadView {
         position: usize,
         owner: EntityId,
         key: &[Value],
-    ) -> Result<Reduced<S>, Error> {
+    ) -> Result<Whole<S>, Error> {
         let Some(IndexDecl::Reduction { aspect, .. }) = self.schema.indexes().get(position) else {
             return Err(Error::Schema("expected group index"));
         };
@@ -160,12 +160,12 @@ impl ReadView {
         }
         self.require_on_branch(Ability::Enter)?;
         let DisclosedLookup::Visible(current) = self.locate(owner)? else {
-            return Ok(Reduced::Undisclosed);
+            return Ok(Whole::Undisclosed);
         };
         let selected =
             self.disclose_commit(&origin.selected, |access| origin.locate_in(owner, access))?;
         let DisclosedLookup::Visible(selected) = selected else {
-            return Ok(Reduced::Undisclosed);
+            return Ok(Whole::Undisclosed);
         };
         let plan = self.schema.reduction(*aspect)?;
         if plan.fingerprint != S::FINGERPRINT.wire_tag() || key.len() != plan.keys {
@@ -175,7 +175,7 @@ impl ReadView {
             self.schema
                 .observes_sources(rights, selected.row(), &plan.sources)
         })?;
-        Reduced::read_if(true, [allowed], || {
+        Whole::read_if(true, [allowed], || {
             let old = origin.root.reference(origin.branch)?;
             let now = self.root.reference(self.branch)?;
             // Compare grant lanes and time windows at the same relation epoch.

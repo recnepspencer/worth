@@ -85,8 +85,8 @@ pub use worth_value::{
     BlobRef, CanonicalF32, ColumnReader, ColumnWriter, DecodeBudget, DeleteRule,
     Error as ValueError, FoldDisclosure, FoldLaw, FoldMode, FoldTypes, Footprint, GraphLaw,
     KeyReader, KeyWriter, MergeLaw, OpaqueLayout, OrderedKey, PersistentNameId, RankedFootprint,
-    RawBytes, Reduced, References, SchemaDescriptor, SecretEnvelope, TypeFingerprint, Value,
-    ValueKind,
+    RawBytes, References, SchemaDescriptor, SecretEnvelope, TypeFingerprint, Value, ValueKind,
+    Whole,
 };
 
 /// The largest column value: a `WorthBinaryValue` whose minimum encoding exceeds it does not build.

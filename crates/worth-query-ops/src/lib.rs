@@ -60,8 +60,8 @@ pub use worth_home::{
 pub use worth_id::RecoveryEpoch;
 pub use worth_query_decl::lowering::{
     decode_admitted, encode_column, AnswerRef, CheckVerdict, DecodeBudget, Derivation, Direction,
-    EdgeDirection, FoldLaw, GroupRef, NoRefusal, Reduced, RefOrigin, RelationId, Sealed,
-    SettledRef, ValueError, Watch,
+    EdgeDirection, FoldLaw, GroupRef, NoRefusal, RefOrigin, RelationId, Sealed, SettledRef,
+    ValueError, Watch, Whole,
 };
 pub use worth_query_host::Error;
 pub use worth_query_runtime::{

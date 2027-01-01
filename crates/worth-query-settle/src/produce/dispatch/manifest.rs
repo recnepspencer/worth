@@ -25,7 +25,7 @@ pub(in crate::produce) enum ReadOp {
     Departures(Name),
     Presence(Name),
     EarlierPresence(Name),
-    Reduced(Name),
+    Whole(Name),
     Members,
 }
 use ReadOp as Op;
@@ -83,7 +83,7 @@ impl Manifest {
                 Read::Disputes(r) => Op::Disputes(r.name()),
                 Read::Reaches(r) => Op::Reaches(r.name()),
                 Read::Rank(..) => Op::Rank,
-                Read::Reduces(d) => Op::Reduced(d.name),
+                Read::Reduces(d) => Op::Whole(d.name),
                 // Assembly refuses a demand on a settled producer.
                 Read::Asks(_) | Read::Folds(_) | Read::Includes(_) => continue,
             };

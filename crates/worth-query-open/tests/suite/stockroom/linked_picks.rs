@@ -1,7 +1,7 @@
 //! An order's pick shows only where its supplier does, in a fold as in a row.
 use crate::suite::fixture::{budget, config, grant, principal, OWNER, VIEWER};
 use worth_query_decl::lowering::{
-    BranchGateDecl, BranchPolicyDecl, FoldLaw, Reduced, WorthBranchPolicy,
+    BranchGateDecl, BranchPolicyDecl, FoldLaw, Whole, WorthBranchPolicy,
 };
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, NameStanding, NamedRef, RebacPolicy, ScopeKey,
@@ -265,14 +265,14 @@ fn hidden_linked_pick_owner_returns_undisclosed_on_fold() {
         });
         [read.map(|r| r.0), saved.map(|r| r.0), polled].map(|r| r.map_err(|e| e.to_string()))
     };
-    let every = |answer: Reduced<Count>| [(); 3].map(|()| Ok(answer));
+    let every = |answer: Whole<Count>| [(); 3].map(|()| Ok(answer));
     // The owner goes first, so its saved answers are there to leak.
     for (root, picks) in [(open, 1), (sealed, 1), (bundle, 3)] {
-        assert_eq!(folds(&owner, root), every(Reduced::Complete(Count(picks))));
+        assert_eq!(folds(&owner, root), every(Whole::Known(Count(picks))));
     }
-    assert_eq!(folds(&reader, open), every(Reduced::Complete(Count(1))));
+    assert_eq!(folds(&reader, open), every(Whole::Known(Count(1))));
     for root in [sealed, bundle] {
-        assert_eq!(folds(&reader, root), every(Reduced::Undisclosed));
+        assert_eq!(folds(&reader, root), every(Whole::Undisclosed));
         // The declared release shows its count, and nothing else, to both.
         let shown = |s: &Session<Picks>| s.pin().unwrap().released_fold::<Booked>(root).unwrap();
         assert!(shown(&owner).is_some());

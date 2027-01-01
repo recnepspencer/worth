@@ -5,7 +5,7 @@ use worth_exec::{CancellationSource, CancellationToken, ExecutionBudget};
 use worth_id::{CommitId, EntityId};
 use worth_query_decl::lowering::{
     Declares, Entity, FamilyAnswer, FamilyPart, FieldId, FieldRef, FieldType, Fold, FoldSubject,
-    Naming, PartKey, Producer, ProgramScope, ReaderFold, Reduced, ReleasedFold, WorthEntity,
+    Naming, PartKey, Producer, ProgramScope, ReaderFold, ReleasedFold, Whole, WorthEntity,
     WorthFold, WorthNamingScheme, WorthRecipe,
 };
 use worth_query_decl::{EntityRef, NamedRef};
@@ -105,7 +105,7 @@ pub trait PinnedSnapshotOpsExt<P> {
     fn fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>;
 
@@ -277,7 +277,7 @@ impl<P> PinnedSnapshotOpsExt<P> for PinnedSnapshot<P> {
     fn fold<F: WorthFold<Audience = ReaderFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>,
     {

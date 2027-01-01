@@ -3643,7 +3643,7 @@ order. Provide an identity and 3 to 16 samples that cover extremes and ties.
 at most 1,024 bytes, with a compile-time wire-bound assertion). `ExactSum<Unit>::of(i64)`
 counts members and accumulates in `i128`. Give each unit a distinct
 `WorthBinaryValue` fingerprint so stored sums cannot change units. Its `total()` returns `None` only
-when the count exceeds `u64::MAX`. In a `Reduced<S>` fold, an undisclosed
+when the count exceeds `u64::MAX`. In a `Whole<S>` fold, an undisclosed
 operand withholds the entire answer.
 
 ### Fold a value along an acyclic relation
@@ -3686,7 +3686,7 @@ The declaration chooses one disclosure mode.
 
 | Attribute | What the reader can learn |
 |---|---|
-| neither | Hidden parts and lines are absent. A withheld field on a visible node or line makes the answer `Reduced::Undisclosed` all the way up. |
+| neither | Hidden parts and lines are absent. A withheld field on a visible node or line makes the answer `Whole::Undisclosed` all the way up. |
 | `withheld_targets = "reason"` | A hidden part or line also makes the answer `Undisclosed`. The reader learns that something is hidden, never how much. |
 | `releases = "reason"` | Protected inputs contribute to a summary of at most eight payload bytes, settled inside each commit. Everyone who may see the row may read that summary. |
 
@@ -3742,7 +3742,7 @@ pub struct Cents(pub i64);
 pub struct ByPocket;
 
 fn balance(session: &Session<Bank>, account: EntityRef<Account>)
-    -> Result<Reduced<ExactSum<Cents>>, worth_query_host::Error>
+    -> Result<Whole<ExactSum<Cents>>, worth_query_host::Error>
 {
     session.pin()?.reduction::<ByPocket>(&worth_query_host::GroupRef::<Pockets>::new(account, (7,)))
 }
@@ -3750,7 +3750,7 @@ fn balance(session: &Session<Bank>, account: EntityRef<Account>)
 
 A zero-cent allocation counts as a member. A complete empty pocket has
 `total() == Some((0, 0))`. A missing or hidden owner gives
-`Reduced::Undisclosed`. To fold in posting order, add
+`Whole::Undisclosed`. To fold in posting order, add
 `ordered_by = Allocation::POSTED` for a stored posting field. Ties use the
 immutable member id. A custom summary implements `ReductionLeaf<T>` for
 one field or the corresponding tuple for several fields. Declare

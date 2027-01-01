@@ -21,28 +21,25 @@ fn rights_alone_decide_disclosure_and_hidden_edits_never_wake_a_reading() -> Res
             .pin()?
             .compute_job(budget(100_000, 1 << 20), CancellationSource::new().token())?;
         let (hidden, work) = job.run(|ctx| ctx.snapshot().reduction::<StockValue>(&at))?;
-        assert_eq!(hidden, Reduced::Undisclosed);
+        assert_eq!(hidden, Whole::Undisclosed);
         observations.push((encode_column(&hidden).unwrap().into_vec(), work));
-        assert_eq!(
-            outside.pin()?.reduction::<OnHand>(&at)?,
-            Reduced::Undisclosed
-        );
+        assert_eq!(outside.pin()?.reduction::<OnHand>(&at)?, Whole::Undisclosed);
         let pin = clerk.pin()?;
         let ask = || pin.once::<CostReading>(owner);
         let (cost, ran) = runs::<_, CostReading, _>(&home, &pin, ask);
-        assert_eq!(cost?, Reduced::Undisclosed);
+        assert_eq!(cost?, Whole::Undisclosed);
         calls += ran;
         assert_eq!(calls, 1);
-        assert_eq!(pin.reduction::<ReceiptCost>(&at)?, Reduced::Undisclosed);
+        assert_eq!(pin.reduction::<ReceiptCost>(&at)?, Whole::Undisclosed);
         assert_eq!(diagnostics.reduction_reads(), before);
         assert_eq!(pin.output::<BelowReorder>(owner)?, Some(count < 3));
         assert!(matches!(
             pin.output::<Expensive>(owner),
             Err(ref e) if e.code() == "HOST_WITHHELD"));
         let expected = (0..count).fold(ExactSum::empty(), |a, _| a.combine(&ExactSum::of(2)));
-        assert_eq!(pin.reduction::<OnHand>(&at)?, Reduced::Complete(expected));
+        assert_eq!(pin.reduction::<OnHand>(&at)?, Whole::Known(expected));
         assert_eq!(diagnostics.reduction_reads(), before + 1);
-        let Reduced::Complete(cost) = s.pin()?.reduction::<StockValue>(&at)? else {
+        let Whole::Known(cost) = s.pin()?.reduction::<StockValue>(&at)? else {
             panic!("owner lost cost")
         };
         assert_eq!(s.pin()?.output::<Expensive>(owner)?, Some(count > 0));

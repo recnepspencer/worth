@@ -7,8 +7,8 @@ use worth_exec::Work;
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::lowering::{
     ClassChild, Declares, Entity, FamilyAnswer, FieldRef, Fold, FoldSubject, Index, NameField,
-    Naming, PairProducer, Producer, RawIndexProbe, Reach, ReaderFold, Reduced, Relation,
-    ReleasedFold, SplitsWith, WorthAnswer, WorthEntity, WorthFold, WorthIndex, WorthKey,
+    Naming, PairProducer, Producer, RawIndexProbe, Reach, ReaderFold, Relation, ReleasedFold,
+    SplitsWith, Whole, WorthAnswer, WorthEntity, WorthFold, WorthIndex, WorthKey,
     WorthNameDiscriminator, WorthNamingScheme, WorthPairProducer, WorthProjection, WorthReach,
     WorthRecipe, WorthReferenceGate, WorthRelation, WorthSettledRow,
 };
@@ -202,7 +202,7 @@ pub trait RuntimeComputeOps<P> {
         &self,
         work: &Work,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>;
 
@@ -220,7 +220,7 @@ pub trait RuntimeComputeOps<P> {
         core: &Arc<Core>,
         work: &Work,
         root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
+    ) -> Result<Whole<F::Summary>, Error>
     where
         P: Declares<Fold, F>;
 

@@ -4,7 +4,7 @@ use std::{
     num::NonZeroU8,
     sync::{Arc, Mutex},
 };
-use worth_query_decl::lowering::{AnswerRef, FoldLaw, Reduced};
+use worth_query_decl::lowering::{AnswerRef, FoldLaw, Whole};
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, EvidenceRef, ExactSum, QuorumExpr,
     RebacPolicy, Timestamp, WorthBinaryValue, WorthEntity, WorthFold,
@@ -290,8 +290,8 @@ pub(super) fn open(disk: &RamDisk, clock: Arc<ManualClock>) -> (Home<Plant>, Pla
         .bind_recipe::<Links>(|reads, _| {
             let station = EntityRef::keyed(SCOPE, &TextKey(text("first")))?;
             Ok(match reads.fold::<Joined>(station)? {
-                Reduced::Complete(_) => 2,
-                Reduced::Undisclosed => 1,
+                Whole::Known(_) => 2,
+                Whole::Undisclosed => 1,
             })
         })
         .open()

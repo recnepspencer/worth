@@ -53,7 +53,7 @@ fn equal_cost_replays_the_current_member_deadline_on_a_memo_hit() -> Result<(), 
         let ask = || pin.once::<CostReading>(owner);
         let (cost, ran) = runs::<_, CostReading, _>(&home, pin, ask);
         calls += ran;
-        assert_eq!(cost?, Reduced::Complete(ExactSum::of(50)));
+        assert_eq!(cost?, Whole::Known(ExactSum::of(50)));
         assert_eq!(display.accept(offer)?, Accepted::Shown);
         assert_eq!(display.next_wake()?, until);
     }

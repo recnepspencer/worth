@@ -3,7 +3,7 @@
 use super::fixture::{budget, clock, config_at, grant, principal, EDITED_ELSEWHERE, OWNER, SCOPE};
 use std::sync::Arc;
 use std::time::Duration;
-use worth_query_decl::lowering::{Declares, Entity, FoldLaw, Producer, Reduced, WorthAnswer};
+use worth_query_decl::lowering::{Declares, Entity, FoldLaw, Producer, Whole, WorthAnswer};
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, CanonicalF64, EntityRef, EvidenceRef,
     ExactSum, RebacPolicy, ScopeKey, SpatialBox, Timestamp, WorthBinaryValue, WorthEntity,
@@ -277,7 +277,7 @@ fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Home<Inspection> {
         .bind_recipe::<Links>(|c, _| {
             let nowhere = EntityRef::<Station>::keyed(SCOPE, &TextKey(text("nowhere"))).unwrap();
             Ok(u64::from(
-                c.fold::<Joined>(nowhere)? == Reduced::Undisclosed,
+                c.fold::<Joined>(nowhere)? == Whole::Undisclosed,
             ))
         })
         .open()
