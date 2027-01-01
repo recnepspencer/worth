@@ -165,3 +165,67 @@ fn hidden_edits_are_silent_and_revocation_discards_an_evaluated_answer() {
     assert_eq!(baseline, (0, Live::Pending(None), vec![]));
     assert_eq!(twin(true), baseline);
 }
+
+#[test]
+fn abandoning_a_renderer_turn_never_acknowledges_a_value_or_withdrawal() {
+    let World {
+        home,
+        editor,
+        viewer,
+        ..
+    } = world();
+    let row = insert(&editor, "visible", 1);
+    let open = || {
+        viewer
+            .watch(
+                move |r, _| Ok(r.field(row, Account::RANK)?.present()),
+                || {},
+            )
+            .unwrap()
+    };
+    let mut reader = open();
+    drop(reader.frames().unwrap());
+    assert_eq!(reader.poll().unwrap(), Live::Value(Some(1)));
+    let mut other = open();
+    assert_eq!(other.poll().unwrap(), Live::Value(Some(1)));
+    let quiet = other.frames().unwrap();
+    home.govern(|tx| tx.revoke(GrantTarget::Scope(SCOPE), grant_named(b"viewer")))
+        .unwrap();
+    assert_eq!(quiet.accept().unwrap(), Live::Withdrawn);
+    drop(reader.frames().unwrap());
+    assert_eq!(reader.poll().unwrap(), Live::Withdrawn);
+}
+
+#[test]
+fn continuous_hidden_publication_cannot_delay_the_first_disclosed_value() {
+    use std::sync::mpsc::{channel, Sender};
+    let World { editor, home, .. } = world();
+    let row = insert(&editor, "hidden", 0);
+    let hidden = home.session(entrant(&home, "supplier")).unwrap();
+    let (wakes, wake) = counter();
+    std::thread::scope(|threads| {
+        let (request, edits) = channel::<Sender<()>>();
+        threads.spawn(move || {
+            // Finish one hidden publication inside every evaluation, including
+            // any retries. Dropping the watch closes the request channel.
+            for (rank, done) in (1..).zip(edits) {
+                set(&editor, row, Account::RANK, rank);
+                done.send(()).unwrap();
+            }
+        });
+        let mut watch = hidden
+            .watch(
+                move |r, _| {
+                    let rank = r.field(row, Account::RANK)?.present();
+                    let (done, published) = channel();
+                    request.send(done).unwrap();
+                    published.recv().unwrap();
+                    Ok(rank)
+                },
+                wake,
+            )
+            .unwrap();
+        assert_eq!(watch.poll().unwrap(), Live::Value(None));
+        assert_eq!(wakes.load(SeqCst), 0);
+    });
+}

@@ -151,11 +151,19 @@ impl<T: Clone + Eq> Watch<T> {
         let cursor = &mut self.display.changes.cursor;
         // Each replacement is atomic under Home's publication lock. Until
         // validation, either the old or the candidate route must cause a wake.
-        cursor.narrow(self.installed.union(&next))?;
+        let both = self.installed.union(&next);
+        let retire = both != next;
+        let gap = !cursor.registered(&both)?;
+        if gap {
+            cursor.narrow(both)?;
+        }
         let current = cursor
             .core()
             .open_view(cursor.branch(), cursor.reader(), None)?;
-        if current.view.branch_head()?.0 != *offer.shown().head().position() {
+        // If the union already covered evaluation, every disclosed change is
+        // queued for display.accept. Retrying on a raw position alone in that
+        // case would let continuous hidden writes starve a disclosed answer.
+        if current.view.branch_head()?.0 != *offer.shown().head().position() && gap {
             // A newly read row could have changed before it was registered.
             // Invalidate the dropped-offer identity, even without a wake.
             if self.display.withdrawn()? {
@@ -164,7 +172,9 @@ impl<T: Clone + Eq> Watch<T> {
             self.display.renew();
             return Ok(None);
         }
-        cursor.narrow(next.clone())?;
+        if retire {
+            cursor.narrow(next.clone())?;
+        }
         match self.display.accept(offer)? {
             Accepted::Withdrawn => return Ok(Some(self.withdraw())),
             Accepted::Superseded => return Ok(None),
@@ -203,7 +213,13 @@ impl<T: Clone + Eq> WatchFrame<'_, T> {
         };
         match finish(watch) {
             Err(ref e) if denied(e) => Ok(watch.withdraw()),
-            result => result,
+            Err(error) => {
+                // A failed validation may already have installed the union.
+                // Never reuse a pin sampled before that installation.
+                watch.display.renew();
+                Err(error)
+            }
+            Ok(result) => Ok(result),
         }
     }
 }
