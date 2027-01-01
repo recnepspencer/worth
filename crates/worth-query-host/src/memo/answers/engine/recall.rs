@@ -8,7 +8,7 @@ use worth_relational::{ReadsToCompare, RecordedRead, RecordedReads, Standing};
 
 use super::publish::Finding;
 use super::validate::Verify;
-use super::{lock, Descent, Ended, Engine, Frame, Left, Request, Settled};
+use super::{lock, Descent, Ended, Engine, Frame, Left, Mode, Request, Settled};
 use crate::read::answers::dependencies::{self, Compared};
 use crate::read::answers::record;
 use crate::Error;
@@ -104,7 +104,7 @@ impl<'a> Engine<'a> {
                 at.dues.found(frame.request.identity(), settled.publication);
                 return Ok(Begun::Done(settled));
             }
-            if frame.lead.is_some() {
+            if frame.lead.is_some() || self.mode == Mode::Recall {
                 break (None, owed);
             }
             let private = (!(recalls && self.shares())).then_some(self.number);

@@ -1,8 +1,10 @@
 /- Assumptions & Code-Path Map
 System guarantee: settle_eq_cold, settle_asks_subset (ordered prefix),
-equal_revoked_never_released, evicted_child_is_recomputed.
+equal_revoked_never_released, evicted_child_is_recomputed. A recall hit refines settlement
+(recall_refines_settle, recall_eq_cold) and needs no child run
+(recall_runs_no_child).
 Modeled Rust paths: crates/worth-query-host/src/memo/answers/engine.rs
-Engine::advance, crates/worth-query-host/src/memo/answers/engine/publish.rs
+Engine::walk, Engine::advance, Engine::compute, crates/worth-query-host/src/memo/answers/engine/publish.rs
 Engine::finish and crates/worth-query-runtime/src/kernel/child_cutoff.rs
 child_cutoff. Edge.now is the child's same-pin cold answer. Equal digests
 identify equal tagged answers (environment assumption); deterministic recipes
@@ -11,8 +13,17 @@ The clean hypothesis is the contract of the reverse edges in
 crates/worth-relational/src/readings/branch.rs Branch::advance and Branch::remove.
 Authority includes the final grant and strict time fence. Mutants skip a
 changed digest, continue past a mismatch, retain an eviction or bypass refusal.
+For recall, kept is the recursive result of checking a selected child
+without running it, including durable lookup. It is independent of residency.
+Engine::compute stops the walk on a miss. Engine::validate in
+crates/worth-query-host/src/memo/answers/engine/validate.rs checks equality.
+Engine::publish fences release even after a miss. The recall entry point in
+crates/worth-query-host/src/memo/answers/engine/root.rs discards partial hits.
+Mutants omit the child availability, authority or reuse check.
 Unmodeled Rust paths: scheduling, codecs, storage and the policy evaluator.
+recallOnly assumes termination. Engine::walk guards it with a set of active frame identities.
 Rust witnesses: crates/worth-query-open/tests/suite/footprint_memo/asked/conformance.rs::ordered_cutoff_matches_the_proved_vectors
+and crates/worth-query-open/tests/suite/footprint_memo/asked/recall.rs::recall_matches_the_proved_child_edits
 -/
 namespace ChildCutoff
 
@@ -102,6 +113,49 @@ theorem settle_eq_cold (run : List Nat → Nat) (xs : List Edge) (direct allowed
 
 theorem equal_revoked_never_released (run : List Nat → Nat) (xs : List Edge) (direct : Bool) :
     settle run xs direct false = none := by simp [settle]
+
+-- As in settle, run on old inputs denotes the already stored result.
+def recallOnly (run : List Nat → Nat) (xs : List Edge) (direct allowed : Bool)
+    (kept : Edge → Bool) : Option Nat :=
+  if allowed && direct && (inspect xs).1.all kept && decide ((inspect xs).2 = .reuse)
+  then some (run (xs.map Edge.old))
+  else none
+
+theorem recall_refines_settle (run : List Nat → Nat) (xs : List Edge) (direct allowed : Bool)
+    (kept : Edge → Bool) (value : Nat) (h : recallOnly run xs direct allowed kept = some value) :
+    settle run xs direct allowed = some value := by
+  unfold recallOnly at h
+  split at h
+  · next guard =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at guard
+      obtain ⟨⟨⟨ha, hd⟩, _⟩, hr⟩ := guard
+      simpa [settle, ha, hd, hr] using h
+  · contradiction
+
+theorem recall_eq_cold (run : List Nat → Nat) (xs : List Edge) (direct allowed : Bool)
+    (kept : Edge → Bool) (value : Nat) (clean : Clean xs)
+    (h : recallOnly run xs direct allowed kept = some value) :
+    allowed = true ∧ value = run (xs.map Edge.now) :=
+  settle_eq_cold run xs direct allowed value clean
+    (recall_refines_settle run xs direct allowed kept value h)
+
+theorem recall_runs_no_child (run : List Nat → Nat) (xs : List Edge) (direct allowed : Bool)
+    (kept : Edge → Bool) (value : Nat) (h : recallOnly run xs direct allowed kept = some value) :
+    ∀ e ∈ (inspect xs).1, kept e = true := by
+  unfold recallOnly at h
+  split at h
+  · next guard =>
+      simp only [Bool.and_eq_true] at guard
+      exact List.all_eq_true.mp guard.1.2
+  · contradiction
+
+-- Editing weight crosses the leaf even when the band stays the same.
+def recalled (x : Nat) : Nat :=
+  let edge : Edge := ⟨0, x / 10, x != 0, true, false⟩
+  if (recallOnly List.sum [edge] true true (fun _ => x == 0)).isSome then 1 else 0
+
+def recallCases : List Nat := [0, 7, 12]
+theorem recall_vector : recallCases.map recalled = [1, 0, 0] := by decide
 
 def band (x : Nat) : Nat × Nat :=
   let edge : Edge := ⟨0, x / 10, true, true, false⟩

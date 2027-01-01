@@ -441,6 +441,9 @@ MUTANTS: list[tuple[str, str, str, str]] = [
 ]
 
 MUTANTS.extend([
+    ("recall missing child", "ChildCutoff.lean", "(inspect xs).1.all kept", "true"),
+    ("recall without authority", "ChildCutoff.lean", "if allowed && direct", "if true && direct"),
+    ("recall despite mismatch", "ChildCutoff.lean", "decide ((inspect xs).2 = .reuse)", "true"),
     ("reuse changed digest", "ChildCutoff.lean", "else if e.old != e.now", "else if false"),
     ("release after revocation", "ChildCutoff.lean", "if !allowed then none", "if false then none"),
     ("skip evicted child", "ChildCutoff.lean", "e.suspect || !e.resident", "e.suspect"),

@@ -15,7 +15,7 @@ mod run;
 mod validate;
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -49,6 +49,8 @@ pub(super) type Body<'b, T = Value> = dyn FnMut(&Call<'_>, &Arc<Pinned>) -> Resu
 pub(super) enum Mode {
     /// Recall what stands and keep what is computed.
     Ask,
+    /// Stop at the first recipe that would have to run.
+    Recall,
     /// As `Ask`, and save the answer with every answer it was given.
     Persist,
     /// Run every recipe and share nothing. An `answering` run also records
@@ -167,11 +169,12 @@ enum Step {
     /// Settle this question, then come back with its answer.
     Child(Question),
     Done(Settled),
+    Absent,
 }
 
 mod root;
 use root::{aborts, settle_disclosed};
-pub(super) use root::{answer, settled};
+pub(super) use root::{answer, recall, settled};
 
 fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
@@ -251,10 +254,24 @@ impl<'a> Engine<'a> {
         &self,
         at: &Descent<'_>,
         root: Request,
-        mut body: Option<&mut Body<'_>>,
+        body: Option<&mut Body<'_>>,
         left: &mut Left,
     ) -> Result<(Settled, Option<Leader<'a>>), Ended> {
+        self.walk(at, root, body, left)?
+            .ok_or_else(|| Error::observation_unavailable().into())
+    }
+
+    fn walk(
+        &self,
+        at: &Descent<'_>,
+        root: Request,
+        mut body: Option<&mut Body<'_>>,
+        left: &mut Left,
+    ) -> Result<Option<(Settled, Option<Leader<'a>>)>, Ended> {
         let mut stack = Vec::new();
+        // Recall never joins flights, so it must detect cycles among
+        // historical answers itself. Track only the suspended ancestors.
+        let mut active = BTreeSet::new();
         let mut frame = Frame::new(root);
         let mut returned = None;
         loop {
@@ -262,18 +279,28 @@ impl<'a> Engine<'a> {
                 Some(body) if stack.is_empty() => Some(&mut **body),
                 _ => None,
             };
-            returned = match self.advance(at, &mut frame, returned, own, left) {
-                Ok(Step::Child(question)) => {
-                    // A cycle is met here as a flight that waits for itself.
-                    let child = self.request(&question);
-                    match child {
-                        Ok(child) => {
-                            stack.push(std::mem::replace(&mut frame, Frame::new(child)));
-                            None
-                        }
-                        Err(error) => Some(Err(error.into())),
-                    }
+            let mut pop = || {
+                let parent: Frame<'a> = stack.pop()?;
+                if self.mode == Mode::Recall {
+                    active.remove(&parent.request.identity());
                 }
+                Some(parent)
+            };
+            returned = match self.advance(at, &mut frame, returned, own, left) {
+                Ok(Step::Child(question)) => match self.request(&question) {
+                    Ok(child) => {
+                        if self.mode == Mode::Recall {
+                            active.insert(frame.request.identity());
+                            if active.contains(&child.identity()) {
+                                return Ok(None);
+                            }
+                        }
+                        stack.push(std::mem::replace(&mut frame, Frame::new(child)));
+                        None
+                    }
+                    Err(error) => Some(Err(error.into())),
+                },
+                Ok(Step::Absent) => return Ok(None),
                 Ok(Step::Done(settled)) => {
                     let private = matches!(self.mode, Mode::Private { .. });
                     let fresh = frame.request.decl.requires_fresh_occurrence();
@@ -284,15 +311,15 @@ impl<'a> Engine<'a> {
                         let done = &mut lock(&self.book).done;
                         done.insert(frame.request.identity(), settled.clone());
                     }
-                    let Some(parent) = stack.pop() else {
-                        return Ok((settled, frame.lead));
+                    let Some(parent) = pop() else {
+                        return Ok(Some((settled, frame.lead)));
                     };
                     self.deliver(frame.lead.take(), &settled);
                     frame = parent;
                     Some(Ok(settled))
                 }
                 Err(ended) => {
-                    let parent = stack.pop().filter(|_| !aborts(&ended));
+                    let parent = pop().filter(|_| !aborts(&ended));
                     let Some(parent) = parent else {
                         return Err(ended);
                     };
@@ -314,6 +341,19 @@ impl<'a> Engine<'a> {
         }
     }
 
+    fn compute(
+        &self,
+        at: &Descent<'_>,
+        frame: &mut Frame<'a>,
+        body: Option<&mut Body<'_>>,
+        left: &mut Left,
+    ) -> Result<Step, Ended> {
+        if self.mode == Mode::Recall {
+            return Ok(Step::Absent);
+        }
+        self.run(at, frame, body, left).map(Step::Done)
+    }
+
     fn advance(
         &self,
         at: &Descent<'_>,
@@ -327,7 +367,7 @@ impl<'a> Engine<'a> {
             match self.begin(at, frame, left)? {
                 Begun::Done(settled) => return Ok(Step::Done(settled)),
                 Begun::Check(check) => frame.check = Some(check),
-                Begun::Run => return self.run(at, frame, body, left).map(Step::Done),
+                Begun::Run => return self.compute(at, frame, body, left),
             }
         }
         if let Some(step) = self.validate(at, frame, returned, left)? {
@@ -343,7 +383,7 @@ impl<'a> Engine<'a> {
             }
             Begun::Run => {}
         }
-        self.run(at, frame, body, left).map(Step::Done)
+        self.compute(at, frame, body, left)
     }
 }
 

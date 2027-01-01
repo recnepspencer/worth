@@ -364,6 +364,12 @@ impl Engine<'_> {
         Ok(())
     }
 
+    /// A miss publishes no partial hits. Keep the views for release.
+    pub(super) fn keep_nothing(&self, left: &mut Left) {
+        lock(&self.book).staged.clear();
+        left.hits.clear();
+    }
+
     /// Leaves what was settled so far to be kept but not saved.
     pub(in crate::read::answers) fn save_nothing(&self) {
         for stage in lock(&self.book).staged.values_mut() {

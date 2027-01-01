@@ -120,6 +120,7 @@ needs a value on insert.
 | Inspect several edits atomically | `let next = s.with(batch![Item::edit(item).quantity(5)])?;` |
 | Read the current answer | `s.read(Quantity { item })?` |
 | Hold a coherent view across reads | `let pin = s.pin()?;` then `pin.row(item)?` or `pin.query(Items)?` |
+| Check a reusable installed question without running a recipe | [`ReadHead::cached_answer`](memoization.md#asking-and-saving) returns an optional reply, including a declared refusal |
 | Keep an answer current | `let mut watch = s.watch(Quantity { item })?;` then `watch.frames()?.accept()?` |
 | Inspect a commit or another branch | `s.at(pin.commit())?` or `s.branch("trial")?` |
 | Request review | `let plan = s.plan(action)?;` then collect approvals before `s.execute(&plan, None)?` |
