@@ -2,7 +2,6 @@ use super::*;
 use worth_query_host::SnapshotRead;
 use worth_query_ops::GateReadiness;
 use worth_query_ops::OpsReadinessExt;
-use worth_query_ops::OpsSessionExt;
 use worth_query_ops::{OpsConflictReviewExt, OpsGovernanceWriteExt, OpsSessionBranchesExt};
 
 #[test]
@@ -15,7 +14,9 @@ fn branch_actions_count_the_entire_range_and_spend_once() {
     let anchor = r.rows[2];
     let plan = r
         .actor
-        .plan_branch_action(r.source, Sign::simple(anchor, 3), &r.intent)
+        .branches()
+        .governed(r.intent.clone(), None)
+        .review_action(r.source, Sign::simple(anchor, 3))
         .unwrap();
     let vote = |s: &Session<Program>| s.branches().approve(plan.proposal()).unwrap();
     for s in &r.writers {
@@ -251,7 +252,9 @@ fn moving_the_source_inside_an_approved_action_aborts_its_writes() {
     let anchor = r.rows[2];
     let plan = r
         .actor
-        .plan_branch_action(
+        .branches()
+        .governed(r.intent.clone(), None)
+        .review_action(
             r.source,
             Sign {
                 anchor,
@@ -259,7 +262,6 @@ fn moving_the_source_inside_an_approved_action_aborts_its_writes() {
                 extra: worth_query_decl::BoundedVec::new(Vec::new()).unwrap(),
                 pause: true,
             },
-            &r.intent,
         )
         .unwrap();
     for signer in [&r.reviewer, &r.second] {
@@ -294,7 +296,7 @@ fn moving_the_source_inside_an_approved_action_aborts_its_writes() {
 #[test]
 fn staged_approved_preview_refuses_after_vote_withdrawal_or_expired_approver() {
     use worth_query_decl::Rights;
-    use worth_query_host::{Grant, PreparedPreview};
+    use worth_query_host::{Grant, Proposal};
     enum Disruption {
         WithdrawVote,
         WithdrawApproverAuthority,
@@ -313,7 +315,9 @@ fn staged_approved_preview_refuses_after_vote_withdrawal_or_expired_approver() {
         let anchor = r.rows[2];
         let plan = r
             .actor
-            .plan_branch_action(r.source, Sign::simple(anchor, 42), &r.intent)
+            .branches()
+            .governed(r.intent.clone(), None)
+            .review_action(r.source, Sign::simple(anchor, 42))
             .unwrap();
         for signer in [&r.reviewer, &r.second] {
             signer.branches().approve(plan.proposal()).unwrap();
@@ -331,11 +335,11 @@ fn staged_approved_preview_refuses_after_vote_withdrawal_or_expired_approver() {
             .unwrap();
         let prepared = r
             .actor
-            .prepare_preview(Run::approved(&plan).with_proof(&proof), |_, preview| {
+            .with_run(Run::approved(&plan).with_proof(&proof), |_, preview| {
                 Ok(preview.row(anchor)?.amount)
             })
             .unwrap();
-        let PreparedPreview::Settled(seen, staged) = prepared else {
+        let Proposal::Settled(seen, staged) = prepared else {
             panic!("expected settled preview");
         };
         assert_eq!(seen, 42);
@@ -345,7 +349,9 @@ fn staged_approved_preview_refuses_after_vote_withdrawal_or_expired_approver() {
                 // `second`'s vote on `plan`.
                 let replacement = r
                     .actor
-                    .plan_branch_action(r.source, Sign::simple(anchor, 99), &r.intent)
+                    .branches()
+                    .governed(r.intent.clone(), None)
+                    .review_action(r.source, Sign::simple(anchor, 99))
                     .unwrap();
                 r.second.branches().approve(replacement.proposal()).unwrap();
                 ("REL_CONFLICT_READ_SET", "AUTHZ_QUORUM_UNMET")
@@ -374,15 +380,11 @@ fn staged_approved_preview_refuses_after_vote_withdrawal_or_expired_approver() {
                 ("HOST_RELEASE_UNAVAILABLE", "HOST_STEP_UP_REQUIRED")
             }
         };
-        let err = r
-            .actor
-            .publish_preview(staged)
-            .and_then(Acted::executed)
-            .unwrap_err();
+        let err = staged.publish().and_then(Acted::executed).unwrap_err();
         assert_eq!(
             err.code(),
             expected_publish_code,
-            "unexpected publish_preview refusal: {err:?}"
+            "unexpected publish refusal: {err:?}"
         );
         let retry_err = r
             .actor

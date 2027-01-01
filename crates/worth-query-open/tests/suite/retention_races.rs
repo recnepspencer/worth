@@ -57,7 +57,7 @@ fn undos_pruning_at_once_on_two_branches_always_leave_a_line() {
 
 /// Make the keeper a distinct future from the current redo tip.
 fn ahead(session: &Session<Cad>, line: BranchId) -> worth_query_host::BranchHead {
-    let original = session.branch().unwrap();
+    let original = session.current_branch().unwrap();
     session.history().checkout(line).unwrap();
     edit(session, "further");
     session.history().checkout(original).unwrap();
@@ -95,7 +95,7 @@ fn a_prune_during_a_step_onto_a_line_either_finds_it_claimed_or_refuses_the_step
             }),
         );
         let (tested, racing) = on_two_branches(&home);
-        let stood = tested.branch().unwrap();
+        let stood = tested.current_branch().unwrap();
         edit(&tested, "kept");
         tested
             .history()
@@ -140,7 +140,7 @@ fn a_session_racing_retention_for_a_line_always_stands_on_a_live_branch() {
         }),
     );
     let (main, other) = on_two_branches(&home);
-    let stood = main.branch().unwrap();
+    let stood = main.current_branch().unwrap();
     for round in 0..200 {
         edit(&main, &format!("main {round}"));
         main.history().undo(&main.branch_head().unwrap()).unwrap();
@@ -178,7 +178,7 @@ fn a_line_a_session_stands_on_outlives_every_prune_until_it_leaves() {
         }),
     );
     let (tested, racing) = on_two_branches(&home);
-    let main = tested.branch().unwrap();
+    let main = tested.current_branch().unwrap();
     edit(&tested, "kept");
     tested
         .history()

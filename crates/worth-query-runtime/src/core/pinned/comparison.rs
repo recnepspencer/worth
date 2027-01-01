@@ -25,6 +25,19 @@ impl Pinned {
         if !Arc::ptr_eq(&self.core, &earlier.core) || self.reader != earlier.reader {
             return Err(Error::foreign_view());
         }
+        // Two private roots may have the same provisional commit id.
+        // Neither is an ancestor of the other. World::diff releases each
+        // candidate through its own settlement fence.
+        if earlier.is_attempt() {
+            let from = earlier.view()?;
+            let to = self.view()?;
+            if self.is_attempt() {
+                return Ok(diff(&to, &from)?);
+            }
+            return self
+                .core
+                .release_after(ReleaseFence::Views(&[&to]), None, || Ok(diff(&to, &from)?));
+        }
         if self.is_attempt() {
             let (from, to) = (earlier.view()?, self.view()?);
             // Landing fences the target's history by the new head. Share

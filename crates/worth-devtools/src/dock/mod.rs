@@ -146,7 +146,7 @@ impl<P: worth_query_decl::WorthProgram> DevToolsDock<P> {
     }
 
     fn refresh_view(&mut self, session: &Session<P>) -> Result<bool, Error> {
-        let viewer = (session.principal(), session.branch()?);
+        let viewer = (session.principal(), session.current_branch()?);
         let switched = self.viewer != Some(viewer)
             || self.purpose != session.purpose()
             || !self

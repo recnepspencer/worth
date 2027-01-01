@@ -91,6 +91,11 @@ fn shared_rules_offer_the_same_canonical_edges_in_either_merge_order_and_land_as
             .review(worth_query_host::ReviewTarget::Merge(fork))
             .unwrap();
         let choices = choose(&review, direction);
+        assert_eq!(
+            choices.chosen(&choices.conflicts()[0]).unwrap(),
+            Some(worth_query_host::Resolution::Derived(direction))
+        );
+        assert!(choices.unresolved().unwrap().is_empty());
         let ready = {
             let mut _r = choices.clone_merge().unwrap();
             _r.refresh().unwrap();

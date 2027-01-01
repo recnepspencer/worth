@@ -4,8 +4,8 @@ error: lifetime may not live long enough
 5 |     let _ = r.with_candidate(|preview| Ok(preview));
   |                               -------- ^^^^^^^^^^^ returning this value requires that `'1` must outlive `'2`
   |                               |      |
-  |                               |      return type of closure is Result<&'2 PreviewSnapshot<'_, P>, worth_query_host::Error>
-  |                               has type `&'1 PreviewSnapshot<'_, P>`
+  |                               |      return type of closure is Result<&'2 WorldRead<'_, P>, worth_query_host::Error>
+  |                               has type `&'1 WorldRead<'_, P>`
 
 error: lifetime may not live long enough
  --> tests/suite/ui/merge_escape.rs:5:40
@@ -13,5 +13,5 @@ error: lifetime may not live long enough
 5 |     let _ = r.with_candidate(|preview| Ok(preview));
   |                               -------- ^^^^^^^^^^^ returning this value requires that `'3` must outlive `'4`
   |                               |      |
-  |                               |      return type of closure is Result<&PreviewSnapshot<'4, P>, worth_query_host::Error>
-  |                               has type `&PreviewSnapshot<'3, P>`
+  |                               |      return type of closure is Result<&WorldRead<'4, P>, worth_query_host::Error>
+  |                               has type `&WorldRead<'3, P>`

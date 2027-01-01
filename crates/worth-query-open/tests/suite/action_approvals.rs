@@ -376,7 +376,7 @@ impl Review {
             }))
             .and_then(Acted::executed)
             .unwrap();
-        let plan = author.plan_action(input_for(eco)).unwrap();
+        let plan = author.review_action(input_for(eco)).unwrap();
         Self {
             home,
             hooks,
@@ -491,7 +491,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
     assert!(matches!(r.release(KEYED).unwrap(), Acted::Replayed { .. }));
     let changed_plan = r
         .author
-        .plan_action(ReleaseEco {
+        .review_action(ReleaseEco {
             eco: r.eco,
             revision: 8,
         })
@@ -509,7 +509,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
         .undo(&r.author.branch_head().unwrap())
         .unwrap();
     assert_eq!(
-        r.author.plan_action(input_for(r.eco)).unwrap().digest(),
+        r.author.review_action(input_for(r.eco)).unwrap().digest(),
         r.plan.digest()
     );
     assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
@@ -523,7 +523,7 @@ fn a_changed_payload_or_stored_field_refuses_before_running_writes() {
     let refused = |plan| r.author.act(Run::approved(plan)).unwrap_err();
     let changed = r
         .author
-        .plan_action(ReleaseEco {
+        .review_action(ReleaseEco {
             eco: r.eco,
             revision: 8,
         })
@@ -537,7 +537,7 @@ fn a_changed_payload_or_stored_field_refuses_before_running_writes() {
         }))
         .unwrap();
     assert_eq!(refused(&r.plan).kind(), RefusalKind::StalePlan);
-    let current = r.author.plan_action(input_for(r.eco)).unwrap();
+    let current = r.author.review_action(input_for(r.eco)).unwrap();
     assert_ne!(current.digest(), r.plan.digest());
     assert_eq!(
         r.qa[2]

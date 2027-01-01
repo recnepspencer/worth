@@ -28,7 +28,7 @@ fn a_visible_bookmark_cannot_cost_an_editor_their_last_future() {
     assert!(matches!(
         viewer.history().bookmark(worth_query_host::BookmarkOp::Goto("start")),
         Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
-    assert_eq!(viewer.branch().unwrap(), MAIN);
+    assert_eq!(viewer.current_branch().unwrap(), MAIN);
     assert_eq!(editor.history().lines().unwrap()[0].line(), future);
     editor.history().checkout(future).unwrap();
     assert_eq!(head_y(&editor, part), 1);
@@ -64,7 +64,7 @@ fn refused_redo_keeps_the_original_standing() {
             .history()
             .redo_line(&limited.branch_head().unwrap(), MAIN),
         Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
-    assert_eq!(limited.branch().unwrap(), original);
+    assert_eq!(limited.current_branch().unwrap(), original);
     assert_eq!(head_y(&editor, part), 0);
 }
 
@@ -218,7 +218,7 @@ fn a_landed_redo_survives_a_competing_switch_and_a_later_writer() {
     else {
         panic!("redo")
     };
-    assert_eq!(session.branch().unwrap(), elsewhere);
+    assert_eq!(session.current_branch().unwrap(), elsewhere);
     assert_eq!(head_y(&session, part), 0);
     let selection = history
         .history()

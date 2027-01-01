@@ -72,7 +72,7 @@ fn a_stream_repays_what_refused_polls_drained_as_the_delivery_model_proves() {
             insert(&editor, &format!("landed{landed}"));
         }
         if step[1] == 1 {
-            let on = editor.branch().unwrap();
+            let on = editor.current_branch().unwrap();
             let other = if on == MAIN { feature } else { MAIN };
             editor.branches().switch(other).unwrap();
         }

@@ -10,8 +10,8 @@ use worth_query_decl::{
     Timestamp, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
-    Acted, Draft, Error, ExecutionBudget, Grant, GrantTarget, HomeId, PreparedPreview, Run,
-    SnapshotRead, MAIN,
+    Acted, Draft, Error, ExecutionBudget, Grant, GrantTarget, HomeId, Proposal, Run, SnapshotRead,
+    MAIN,
 };
 use worth_query_open::{
     CursorKey, ExecutionRequestPolicy, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia,
@@ -156,7 +156,7 @@ fn main() {
     for batch in 0..3 {
         let start = timer.monotonic();
         let ((settled, inspected), staged) = session
-            .prepare_preview(
+            .with_run(
                 Run::fresh(AddBatch {
                     start: batch * ROWS,
                     count: ROWS,
@@ -172,15 +172,12 @@ fn main() {
                     ))
                 },
             )
-            .and_then(PreparedPreview::settled)
+            .and_then(Proposal::settled)
             .unwrap();
         settle += settled.as_micros();
         preview += inspected.as_micros();
         let start = timer.monotonic();
-        let (added, _) = session
-            .publish_preview(staged)
-            .and_then(Acted::executed)
-            .unwrap();
+        let (added, _) = staged.publish().and_then(Acted::executed).unwrap();
         publish += timer
             .monotonic()
             .saturating_duration_since(start)

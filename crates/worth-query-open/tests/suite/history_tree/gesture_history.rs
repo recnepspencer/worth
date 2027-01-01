@@ -24,7 +24,10 @@ fn closing_a_gesture_releases_every_future_and_only_adopts_the_selected_head() {
         let bolt = bolt(&session);
         let before = session.branch_head().unwrap();
         let gesture = session.begin_gesture().unwrap();
-        session.branches().switch(gesture.branch()).unwrap();
+        session
+            .branches()
+            .switch(gesture.current_branch().unwrap())
+            .unwrap();
         set_y(&session, bolt, 1);
         set_y(&session, bolt, 2);
         undo(&session);
@@ -81,7 +84,10 @@ fn repeated_gestures_never_displace_published_history_even_at_capacity() {
     redo(&session);
     for i in 1..=262 {
         let gesture = session.begin_gesture().unwrap();
-        session.branches().switch(gesture.branch()).unwrap();
+        session
+            .branches()
+            .switch(gesture.current_branch().unwrap())
+            .unwrap();
         set_y(&session, bolt, -i);
         undo(&session);
         set_y(&session, bolt, i + 1);
@@ -110,7 +116,10 @@ fn recovery_discards_flushed_gesture_futures_with_the_abandoned_gesture() {
     let session = home.session(editor).unwrap();
     let bolt = bolt(&session);
     let gesture = session.begin_gesture().unwrap();
-    session.branches().switch(gesture.branch()).unwrap();
+    session
+        .branches()
+        .switch(gesture.current_branch().unwrap())
+        .unwrap();
     set_y(&session, bolt, 2);
     undo(&session);
     let line = session.history().lines().unwrap()[0].line();
