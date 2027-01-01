@@ -76,7 +76,7 @@ fn rewind(seed: u64, trace: &mut Trace) {
         .bookmark(worth_query_host::BookmarkOp::Goto("before"))
         .expect("returns to the bookmark");
     assert_ne!(
-        admin.branch().expect("a branch"),
+        admin.current_branch().expect("a branch"),
         MAIN,
         "the return continues on a new line"
     );

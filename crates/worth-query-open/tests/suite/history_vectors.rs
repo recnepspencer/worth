@@ -92,7 +92,7 @@ impl Tree {
         // Going to a bookmark and removing one name no line: main is as good
         // a place to stand as any, and retention never counts it.
         let line = self.branches[if op < 4 || op == 5 { a } else { 0 }];
-        if session.branch().unwrap() != line {
+        if session.current_branch().unwrap() != line {
             let step = history.history().checkout(line).unwrap();
             if !matches!(step, HistoryStep::Selected { .. }) {
                 return refusal(Ok(Some(step)));

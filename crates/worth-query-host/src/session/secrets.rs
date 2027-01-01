@@ -59,7 +59,7 @@ impl<P: ProgramScope> Session<P> {
         E: WorthEntity + WritableField<I, A>,
         S: SecretSlot,
     {
-        let branch = self.branch()?;
+        let branch = self.current_branch()?;
         let resources = self.resources_ref()?;
         crate::write::act::<P, A, bool, Acted<bool>, Error>(
             &self.inner.core,

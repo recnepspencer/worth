@@ -120,7 +120,7 @@ impl<P: JobProgram> JobHost<P> {
         viewer: &Session<P>,
         row: EntityRef<J::Answer>,
     ) -> Result<JobId, Error> {
-        let job = JobId::for_row::<J>(viewer.branch()?, row.id());
+        let job = JobId::for_row::<J>(viewer.current_branch()?, row.id());
         let key = job.key()?;
         self.0
             .home

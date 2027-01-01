@@ -5,12 +5,10 @@ use worth_home::{HomeRecords, RecordKey, RecordPage};
 use worth_id::{BranchId, EntityId, HomeId, RefusalKind};
 use worth_query_decl::lowering::{
     Action, Declares, Effect, Expiring, GovernanceWritten, Latest, ProgramScope, Record,
-    RecordWriter, WorthAction, WorthEffect, WorthRecord, WorthRow,
+    RecordWriter, WorthAction, WorthEffect, WorthRecord,
 };
 use worth_query_decl::{PurposeId, WorthProgram};
-use worth_query_host::{
-    ConflictReview, Error, GovernanceTx, Home, InstalledAction, RefTransaction, Session,
-};
+use worth_query_host::{Error, GovernanceTx, Home, RefTransaction, Session};
 use worth_query_runtime::{
     corrupt, durable_layout, program_space, scan_keyed, write_expiring_keyed, ProtectedBranch,
     RuntimeGovernanceTx, RuntimeRefTransaction, RuntimeRefTxOps, RuntimeSession,
@@ -19,8 +17,6 @@ use worth_relational::{
     EffectIntent, EffectPayload, EffectQuestion, EffectStanding, Sharing, StagedBlobId,
 };
 use worth_value::{RawBytes, Timestamp};
-
-use crate::SignedMergePlan;
 
 /// Operator inspection, effect-custody, and schedule extensions on [`GovernanceTx`].
 // v2-guard: law-trait
@@ -310,7 +306,7 @@ impl<P: WorthProgram> OpsGovernanceWriteExt<P> for GovernanceTx<'_, P, true> {
 }
 
 /// Operator extensions on [`RefTransaction`]: effect-question fencing,
-/// sharing controls, target inspection, and joint signed-merge planning.
+/// sharing controls, and target inspection.
 // v2-guard: law-trait
 pub trait OpsRefTransactionExt<P: WorthProgram>: Sized {
     fn require_effect_question(
@@ -322,17 +318,6 @@ pub trait OpsRefTransactionExt<P: WorthProgram>: Sized {
 
     fn target_in(&self, home: &Home<P>) -> Option<BranchId>;
     fn set_sharing(self, branch: BranchId, sharing: Sharing) -> Self;
-
-    fn plan_signed_merge<
-        A: InstalledAction<P, Refusal = Error> + WorthAction<Basis = Latest> + WorthRow,
-    >(
-        self,
-        reviewed: &ConflictReview<P>,
-        ticket: [u8; 32],
-        input: A,
-    ) -> Result<SignedMergePlan<P, A>, Error>
-    where
-        P: Declares<Action, A>;
 }
 
 impl<P: WorthProgram> OpsRefTransactionExt<P> for RefTransaction<'_, P> {
@@ -351,28 +336,5 @@ impl<P: WorthProgram> OpsRefTransactionExt<P> for RefTransaction<'_, P> {
 
     fn set_sharing(self, branch: BranchId, sharing: Sharing) -> Self {
         self.runtime_set_sharing(branch, sharing)
-    }
-
-    fn plan_signed_merge<
-        A: InstalledAction<P, Refusal = Error> + WorthAction<Basis = Latest> + WorthRow,
-    >(
-        self,
-        reviewed: &ConflictReview<P>,
-        ticket: [u8; 32],
-        input: A,
-    ) -> Result<SignedMergePlan<P, A>, Error>
-    where
-        P: Declares<Action, A>,
-    {
-        fn run<P: WorthProgram, A: InstalledAction<P, Refusal = Error>>(
-            d: &mut worth_query_host::Draft<'_, P, A>,
-            input: A,
-            resources: &P::Resources,
-        ) -> Result<(), Error> {
-            A::apply(d, input, resources).map(drop)
-        }
-        Ok(SignedMergePlan::from_state(
-            self.runtime_plan_signed_merge(reviewed, ticket, input, run::<P, A>)?,
-        ))
     }
 }

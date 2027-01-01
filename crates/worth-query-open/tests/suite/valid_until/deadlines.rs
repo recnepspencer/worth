@@ -52,7 +52,7 @@ fn indexed_current_gate_checks_unchanged_rows_on_the_actual_candidate_at_publica
     assert!(matches!(denied, Err(ref e) if e.code() == "HOST_WITHHELD"));
     let before = s.branch_head().unwrap();
     let ((), staged) = s
-        .prepare_preview(
+        .with_run(
             Run::fresh(Edit {
                 ops: worth_query_decl::BoundedVec::new(vec![OrdersOp::SetQuotePrice {
                     row: other,
@@ -62,10 +62,10 @@ fn indexed_current_gate_checks_unchanged_rows_on_the_actual_candidate_at_publica
             }),
             |_, _| Ok(()),
         )
-        .and_then(PreparedPreview::settled)
+        .and_then(Proposal::settled)
         .unwrap();
     time.advance(Duration::from_micros(1)).unwrap();
-    let error = s.publish_preview(staged).unwrap_err();
+    let error = staged.publish().unwrap_err();
     assert_eq!(
         error.gate().map(|g| g.gate()),
         Some(CURRENT.id()),

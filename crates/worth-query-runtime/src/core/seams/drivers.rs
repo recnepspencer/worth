@@ -1,19 +1,13 @@
 //! Closure-backed driver structs and state tokens bridging `worth-query-host`
-//! live/signed-merge implementations into `worth-query-ops` without duplicating
+//! live implementations into `worth-query-ops` without duplicating
 //! engine logic or exposing internal handles on `worth-query-host`.
 
-use std::sync::Weak;
-
 use worth_exec::Work;
-use worth_home::{CommitPreview, SignedPlan};
-use worth_id::EntityId;
-use worth_merge::ApprovalDigest;
 use worth_query_decl::lowering::{SettledRef, WorthSettledRow};
-use worth_relational::Reader;
 use worth_signal::Tick;
-use worth_value::{Timestamp, Value};
+use worth_value::Timestamp;
 
-use crate::{Core, Error, Gap};
+use crate::{Error, Gap};
 
 /// Closure driver backing `worth_query_ops::Changes`.
 // v2-guard: plain-data
@@ -50,23 +44,4 @@ pub struct LiveSettledDriver<R: WorthSettledRow, D, ChangesFrame> {
     pub notifications: ChangesDriver<ChangesFrame>,
     pub next_wake: Box<dyn Fn() -> Option<Tick> + Send + Sync>,
     pub poll: Box<dyn FnMut() -> Result<RawSettledFrame<R, D>, Error> + Send>,
-}
-
-/// Internal candidate state carried inside `worth_query_ops::SignedMergePlan`.
-// v2-guard: plain-data
-pub struct SignedPlanState {
-    pub core: Weak<Core>,
-    pub publisher: Reader,
-    pub candidate: SignedPlan,
-    pub slots: Vec<Option<Value>>,
-    pub subject: EntityId,
-    pub ticket: [u8; 32],
-}
-
-/// Internal staged preview carried inside `worth_query_ops::StagedSignedMerge`.
-// v2-guard: plain-data
-pub struct StagedSignedState {
-    pub preview: Box<CommitPreview>,
-    pub digest: ApprovalDigest,
-    pub ticket: [u8; 32],
 }

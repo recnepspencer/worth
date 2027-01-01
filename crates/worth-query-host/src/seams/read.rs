@@ -1,5 +1,5 @@
 //! Operator read runtime trait implementations for `PinnedSnapshot`,
-//! `PreviewSnapshot`, and `Confined`.
+//! `WorldRead`, and `Confined`.
 
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::lowering::{
@@ -17,9 +17,7 @@ use worth_relational::{
 };
 
 use crate::disclose::DisclosedEntity;
-use crate::read::{
-    EdgeChange, PairsOf, PinnedCore, PinnedSnapshot, PreviewSnapshot, RowChange, Walk,
-};
+use crate::read::{EdgeChange, PairsOf, PinnedCore, PinnedSnapshot, RowChange, Walk, WorldRead};
 
 fn read_pin_get_child<E: ClassChild>(
     pin: &PinnedCore,
@@ -237,9 +235,9 @@ macro_rules! impl_pin_read_ops {
 fn pinned_core<P>(s: &PinnedSnapshot<P>) -> &PinnedCore {
     &s.inner
 }
-fn preview_core<'a, P>(s: &'a PreviewSnapshot<'_, P>) -> &'a PinnedCore {
+fn preview_core<'a, P>(s: &'a WorldRead<'_, P>) -> &'a PinnedCore {
     s.settled
 }
 
 impl_pin_read_ops!(PinnedSnapshot<P>, pinned_core);
-impl_pin_read_ops!(PreviewSnapshot<'_, P>, preview_core);
+impl_pin_read_ops!(WorldRead<'_, P>, preview_core);

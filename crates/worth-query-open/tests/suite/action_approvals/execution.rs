@@ -86,7 +86,7 @@ fn rollback_preserves_approvals_and_recovery_preserves_the_spend() {
 #[test]
 fn a_declared_bypass_requires_its_branch_ability_and_records_the_rule() {
     let r = Review::new(&RamDisk::new());
-    let plan = r.author.plan_action(Override { eco: r.eco }).unwrap();
+    let plan = r.author.review_action(Override { eco: r.eco }).unwrap();
     assert_ne!(plan.digest(), r.plan.digest());
     let run = || r.author.act(Run::approved(&plan));
     assert_eq!(run().unwrap_err().kind(), RefusalKind::Approval);
@@ -109,7 +109,7 @@ fn a_declared_bypass_requires_its_branch_ability_and_records_the_rule() {
 fn changed_case_precedes_step_up_and_preserves_the_single_use_proof() {
     let r = Review::new(&RamDisk::new());
     let id = r.eco.id();
-    let plan = r.author.plan_action(Certify { eco: r.eco }).unwrap();
+    let plan = r.author.review_action(Certify { eco: r.eco }).unwrap();
     for voter in &r.qa[..2] {
         voter.branches().approve(plan.proposal()).unwrap();
     }
@@ -160,7 +160,7 @@ fn a_keyed_retry_challenges_then_replays_when_the_action_changed_its_own_case() 
     let r = Review::new(&RamDisk::new());
     let id = r.eco.id();
     r.hooks.certify_set_revision.store(true, Ordering::SeqCst);
-    let plan = r.author.plan_action(Certify { eco: r.eco }).unwrap();
+    let plan = r.author.review_action(Certify { eco: r.eco }).unwrap();
     for voter in &r.qa[..2] {
         voter.branches().approve(plan.proposal()).unwrap();
     }
@@ -197,7 +197,7 @@ fn a_keyed_retry_challenges_then_replays_when_the_action_changed_its_own_case() 
     assert_ne!(
         plan.digest(),
         r.author
-            .plan_action(Certify { eco: r.eco })
+            .review_action(Certify { eco: r.eco })
             .unwrap()
             .digest()
     );

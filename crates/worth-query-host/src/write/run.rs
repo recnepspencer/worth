@@ -240,8 +240,8 @@ impl<'a, A: WorthAction + WorthRow> Run<'a, A> {
 }
 
 impl<A: WorthAction + WorthRow> Request<'_, A> {
-    /// Shared execution body for `Session::act*`, `WorkspaceGesture::act`,
-    /// `preview`, and `prepare_preview`: applies `settlement_limit`, runs any
+    /// Shared execution body for `Session::act*`, `Session::act`,
+    /// `preview`, and `with_run`: applies `settlement_limit`, runs any
     /// read-only query precondition, decodes canonical slots, runs `A::apply`,
     /// and validates the output before commit.
     pub(crate) fn apply<P: worth_query_decl::lowering::ProgramScope, E>(

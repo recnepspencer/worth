@@ -4,6 +4,8 @@
   ],
   "allowed_axioms": [],
   "theorems": [
+    {"name": "MergeCandidate.candidate_inspect_vote_land_identity", "type": "open MergeCandidate in ∀ (seen staged : Candidate) (current : Nat × Nat), publishCandidate seen staged current = if staged = seen ∧ current = seen.basis then some seen else none"},
+    {"name": "MergeCandidate.identity_cases", "type": "open MergeCandidate in let c := sampleCandidate; [publishCandidate c c (1, 1), publishCandidate c {c with action := 4} (1, 1), publishCandidate c c (2, 1), publishCandidate c c (1, 2)].map (fun result => if result.isSome then 1 else 0) = identityCases"},
     {"name": "MergeCandidate.reference_carry", "type": "open MergeCandidate in ∀ a b left right, carryReference a b left right = true ↔ left = true ∧ right = true ∧ a = b"},
     {"name": "MergeCandidate.preview_equals_landing", "type": "open MergeCandidate in ∀ rows, previewReferences rows = landReferences rows"},
     {"name": "MergeCandidate.import_preserves_binding", "type": "open MergeCandidate in ∀ i v, transport i = some v → i.requested = i.address ∧ v = i.target ∧ (i.source = v ∨ (i.fresh = true ∧ i.inverse = some i.source))"},

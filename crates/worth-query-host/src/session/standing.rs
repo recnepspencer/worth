@@ -32,7 +32,7 @@ impl SessionCore {
         self.core.require(branch, self.reader(), ability)
     }
     pub(super) fn pin(&self) -> Result<crate::read::PinnedCore, Error> {
-        crate::read::PinnedCore::head(&self.core, self.branch()?, self.reader())
+        crate::read::PinnedCore::head(&self.core, self.current_branch()?, self.reader())
     }
 
     pub(crate) fn principal(&self) -> EntityId {
@@ -51,7 +51,7 @@ impl SessionCore {
         &self.core.program
     }
 
-    pub(crate) fn branch(&self) -> Result<BranchId, Error> {
+    pub(crate) fn current_branch(&self) -> Result<BranchId, Error> {
         Ok(self.standing.lock()?.branch())
     }
 
@@ -106,7 +106,9 @@ impl SessionCore {
 
     pub(super) fn head_token(&self) -> Result<BranchHead, Error> {
         self.core.require_open()?;
-        let head = self.core.open_view(self.branch()?, self.reader(), None)?;
+        let head = self
+            .core
+            .open_view(self.current_branch()?, self.reader(), None)?;
         let (token, _) = self
             .core
             .release_through(&head.view, || head.view.branch_head())?;
@@ -115,18 +117,24 @@ impl SessionCore {
 
     pub(super) fn expected_sharing(&self) -> Result<ExpectedSharingToken, Error> {
         self.core.require_open()?;
-        let head = self.core.open_view(self.branch()?, self.reader(), None)?;
+        let head = self
+            .core
+            .open_view(self.current_branch()?, self.reader(), None)?;
         self.core
             .release_through(&head.view, || head.view.branch_sharing())
     }
 
     pub(super) fn has_unrestricted_read_disclosure(&self) -> Result<bool, Error> {
         self.core.require_open()?;
-        crate::read::PinnedCore::unrestricted_read(&self.core, self.branch()?, self.reader())
+        crate::read::PinnedCore::unrestricted_read(
+            &self.core,
+            self.current_branch()?,
+            self.reader(),
+        )
     }
 
     pub(super) fn can(&self, ability: Ability, target: GrantTarget) -> Result<bool, Error> {
         self.core
-            .may(self.reader(), || self.branch(), ability, target)
+            .may(self.reader(), || self.current_branch(), ability, target)
     }
 }

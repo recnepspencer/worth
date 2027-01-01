@@ -25,11 +25,11 @@ impl CommitPreview {
         let admission = &home.shared.admission;
         let admitted = match (&hold, fresh.actor) {
             (Some(_), _) => admit::<KeyedRunOp>(admission)
-                .map(|pass| home.publish_preview_admitted(&pass, settled, fresh, None)),
+                .map(|pass| home.publish_admitted(&pass, settled, fresh, None)),
             (None, Some(_)) => admit::<ActAsPrincipalOp>(admission)
-                .map(|pass| home.publish_preview_admitted(&pass, settled, fresh, None)),
+                .map(|pass| home.publish_admitted(&pass, settled, fresh, None)),
             (None, None) => admit::<ActOp>(admission)
-                .map(|pass| home.publish_preview_admitted(&pass, settled, fresh, None)),
+                .map(|pass| home.publish_admitted(&pass, settled, fresh, None)),
         };
         admitted.unwrap_or_else(CommitOutcome::ProvenNoEffect)
     }
@@ -87,14 +87,14 @@ impl Home {
             return Err(Error::MergePlanChanged);
         }
         let pass = admit::<Op>(&self.shared.admission)?;
-        Ok(self.publish_preview_admitted(
+        Ok(self.publish_admitted(
             &pass,
             (prepared, shown.base, shown.blobs),
             fresh,
             Some(movement),
         ))
     }
-    fn publish_preview_admitted<Op: GatedOp>(
+    fn publish_admitted<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
         (prepared, base, blobs): (Box<Prepared>, Arc<DbRoot>, BlobStore),

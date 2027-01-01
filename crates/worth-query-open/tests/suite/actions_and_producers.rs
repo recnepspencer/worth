@@ -276,3 +276,28 @@ fn step_up_checks_the_lean_action_vector() {
         }
     }
 }
+
+#[test]
+fn a_proposed_world_publishes_only_the_input_authorized_by_step_up() {
+    let home = guarded_home();
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let part = bolt(&editor);
+    let once = proof(7, &editor, part, Some(2));
+    let propose = |x| {
+        let input = Invoice {
+            part,
+            set_x: Some(x),
+            set_cost: None,
+        };
+        editor.with_run(Run::fresh(input).with_proof(&once), |(), world| {
+            Ok(world.view(part)?.x)
+        })
+    };
+    assert!(matches!(propose(3), Err(e) if e.step_up_subject() == Some(part.id())));
+    let (seen, proposed) = propose(2).unwrap().settled().unwrap();
+    assert_eq!(seen, 2);
+    assert_eq!(editor.pin().unwrap().view(part).unwrap().x, 1);
+    proposed.publish().and_then(Acted::executed).unwrap();
+    assert_eq!(editor.pin().unwrap().view(part).unwrap().x, seen);
+    assert!(matches!(propose(2), Err(e) if e.step_up_subject() == Some(part.id())));
+}

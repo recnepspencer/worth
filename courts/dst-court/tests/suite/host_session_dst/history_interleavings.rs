@@ -185,7 +185,7 @@ fn undo_keeps_the_exact_future_across_publication_and_truncation() {
                     assert!(matches!(
                         reader.history().bookmark(worth_query_host::BookmarkOp::Remove("saved")),
                         Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
-                    assert_eq!(reader.branch().expect("unmoved"), MAIN);
+                    assert_eq!(reader.current_branch().expect("unmoved"), MAIN);
                     assert_eq!(head(&reader), previous);
                     assert_eq!(history.history().bookmarks().expect("unchanged"), marks);
                     assert_eq!(history.history().lines().expect("no new lines"), snapshot);
@@ -206,7 +206,7 @@ fn undo_keeps_the_exact_future_across_publication_and_truncation() {
                         .expect("goto step");
                     assert_eq!(
                         position(returned),
-                        (editor.branch().expect("new line"), mark.commit())
+                        (editor.current_branch().expect("new line"), mark.commit())
                     );
                     assert_eq!(head(&peer), future);
                     history.history().checkout(MAIN).expect("return");
@@ -278,7 +278,7 @@ fn undo_together(home: &Home<Vault>, session: &Session<Vault>, rng: &mut Rng, am
         (kept, future)
     );
     if visits {
-        assert_eq!(viewer.branch().expect("the visited line"), kept);
+        assert_eq!(viewer.current_branch().expect("the visited line"), kept);
         assert_eq!(head(&viewer), future);
     }
     // Each undo took its own step.

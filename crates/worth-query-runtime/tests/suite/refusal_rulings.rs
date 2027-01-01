@@ -113,6 +113,7 @@ every_variant! {
     ErrorInner::ScheduleFailures(_) => ErrorInner::ScheduleFailures(Vec::new()),
     ErrorInner::LiveClosed => ErrorInner::LiveClosed,
     ErrorInner::NoMergeContribution => ErrorInner::NoMergeContribution,
+    ErrorInner::UnresolvedConflicts(_) => ErrorInner::UnresolvedConflicts(vec!["#2 field".into()]),
     ErrorInner::AccessDenied { .. } => ErrorInner::AccessDenied { record: "r" },
     ErrorInner::UnconfinedRead => ErrorInner::UnconfinedRead,
     ErrorInner::AnswerClosed(_) => ErrorInner::AnswerClosed(SUBJECT),

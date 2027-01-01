@@ -35,7 +35,7 @@ impl<P: worth_query_decl::WorthProgram> SessionHistory<'_, P> {
     }
 
     fn source(&self, from: &BranchHead) -> Result<(), Error> {
-        let branch = self.session.branch()?;
+        let branch = self.session.current_branch()?;
         if from.branch() != branch {
             return Err(worth_query_runtime::error_from_inner(
                 worth_query_runtime::ErrorInner::HeadMoved { branch },
@@ -72,7 +72,7 @@ impl<P: worth_query_decl::WorthProgram> SessionHistory<'_, P> {
         let core = &self.session.inner.core;
         core.require_open()?;
         let held = Unknown::Branch.absent(core.rel.branch(line).map_err(Error::from))?;
-        let shut_out = !self.session.readable(self.session.branch()?)?;
+        let shut_out = !self.session.readable(self.session.current_branch()?)?;
         if held.is_some() || shut_out || !history::truncated(core, line)? {
             return self.may_read(line).map(|()| None);
         }
@@ -91,7 +91,7 @@ impl<P: worth_query_decl::WorthProgram> SessionHistory<'_, P> {
         Ok(HistoryStep::Moved {
             line,
             head,
-            selected: self.session.branch().ok() == Some(line),
+            selected: self.session.current_branch().ok() == Some(line),
         })
     }
 
@@ -259,7 +259,7 @@ impl<P: worth_query_decl::WorthProgram> SessionHistory<'_, P> {
         let core = &self.session.inner.core;
         match op {
             BookmarkOp::Create(name) => {
-                let line = self.session.branch()?;
+                let line = self.session.current_branch()?;
                 self.may_move(line)?;
                 let durability = core.rel.branch(line)?.durability();
                 let plan = history::history_plan(durability, self.session.principal());

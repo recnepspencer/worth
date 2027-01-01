@@ -96,6 +96,7 @@ pub(super) fn error_kind(error: &Error) -> ErrorKind {
             RefusalKind::Internal => ErrorKind::Internal,
         },
         ErrorInner::Contended { .. }
+        | ErrorInner::UnresolvedConflicts(_)
         | ErrorInner::HeadMoved { .. }
         | ErrorInner::SnapshotStale { .. }
         | ErrorInner::LeaseChanged
@@ -160,6 +161,7 @@ pub(super) fn refusal_spec(error: &Error) -> RefusalSpec {
         ErrorInner::NotFound(_) => ErrorSpec::new("HOST_NOT_FOUND", NotFound, FINAL, SAFE, 404, "Name an entity that exists and is visible on the branch."),
         ErrorInner::Cursor(_) => ErrorSpec::new("HOST_CURSOR", Validation, FINAL, SAFE, 400, "Restart the query from its first page."),
         ErrorInner::Invariant(_) => ErrorSpec::new("HOST_INVARIANT", Validation, FINAL, ORACLE, 409, "Change the write so the declared invariant holds."),
+        ErrorInner::UnresolvedConflicts(_) => ErrorSpec::new("HOST_UNRESOLVED_CONFLICTS", Conflict, FINAL, ORACLE, 409, "Resolve the listed conflicts before signing the merge."),
         ErrorInner::HeadMoved { branch } => worth_relational::Error::HeadMoved { branch: *branch }.spec(),
         ErrorInner::AccessDenied { .. } => ErrorSpec::new("HOST_ACCESS_DENIED", Authz, FINAL, SAFE, 403, "Read the owned record in an action that declares it."),
         ErrorInner::UnconfinedRead => ErrorSpec::new("HOST_UNCONFINED_READ", Validation, FINAL, SAFE, 500, "Read rows through the Confined or ProducerReads the producer is handed."),
@@ -225,6 +227,7 @@ pub(super) fn fmt_inner(inner: &ErrorInner, f: &mut fmt::Formatter<'_>) -> fmt::
         ErrorInner::NotFound(entity) => write!(f, "{} does not exist on this branch or is not visible to this principal", entity.diagnostic()),
         ErrorInner::Cursor(refusal) => write!(f, "pagination cursor refused ({refusal:?}); restart the query from its first page"),
         ErrorInner::Invariant(v) => write!(f, "invariant `{}` refused the write: {}", v.rule(), v.message()),
+        ErrorInner::UnresolvedConflicts(items) => write!(f, "{} unresolved conflict(s): {}", items.len(), items.join(", ")),
         ErrorInner::HeadMoved { branch } => worth_relational::Error::HeadMoved { branch: *branch }.fmt(f),
         ErrorInner::AccessDenied { record } => write!(f, "`{record}` is owned by the actions that declare it; read it in one of them"),
         ErrorInner::UnconfinedRead => f.write_str("untracked PinnedSnapshot read in producer: use Confined or ProducerReads"),

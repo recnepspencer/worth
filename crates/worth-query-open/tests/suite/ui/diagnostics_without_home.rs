@@ -1,7 +1,7 @@
 #[path = "../compile_fences/declared.rs"]
 mod declared;
 use declared::*;
-use worth_query_host::{Confined, PinnedSnapshot, PreviewSnapshot, Session};
+use worth_query_host::{Confined, PinnedSnapshot, WorldRead, Session};
 use worth_query_open::ProducerReads;
 use worth_query_ops::JobContext;
 
@@ -10,7 +10,7 @@ use worth_query_ops::JobContext;
 fn counts(
     session: &Session<Jobs>,
     pin: &PinnedSnapshot<Jobs>,
-    preview: &PreviewSnapshot<'_, Jobs>,
+    preview: &WorldRead<'_, Jobs>,
     job: &JobContext<'_, Jobs>,
     memo: &Confined<'_, Jobs, Bill>,
     reads: &ProducerReads<'_, Cost>,

@@ -326,7 +326,7 @@ fn every_lean_coverage_case_is_disclosed_even_without_hits() {
 
 #[test]
 fn preview_and_memo_agree_on_coverage_only_after_publication() {
-    use worth_query_host::PreparedPreview;
+    use worth_query_host::Proposal;
     let home = open(&RamDisk::new(), Arc::default());
     let s = home.session(principal(&home, "builder", EDITOR)).unwrap();
     let seeded = edit(
@@ -357,7 +357,7 @@ fn preview_and_memo_agree_on_coverage_only_after_publication() {
     };
     let initial = sample();
     let (preview, staged) = s
-        .prepare_preview(
+        .with_run(
             Run::fresh(Edit {
                 ops: worth_query_decl::BoundedVec::new(vec![AssemblyOp::SetStepOffset {
                     step: member,
@@ -367,7 +367,7 @@ fn preview_and_memo_agree_on_coverage_only_after_publication() {
             }),
             |_, pin| Ok(pin.settled::<ProjectedAreas>(probe)?.into_parts().1.len()),
         )
-        .and_then(PreparedPreview::settled)
+        .and_then(Proposal::settled)
         .unwrap();
     let work = sample().since(initial).unwrap();
     assert_eq!(work.settlement.attempts.commit_preview.executions, 1);
@@ -381,7 +381,7 @@ fn preview_and_memo_agree_on_coverage_only_after_publication() {
             .compared,
         before.compared
     );
-    s.publish_preview(staged).unwrap();
+    staged.publish().unwrap();
     assert_eq!(missing(), 1);
     assert_eq!(
         worth_query_ops::OpsHome::new(&home)

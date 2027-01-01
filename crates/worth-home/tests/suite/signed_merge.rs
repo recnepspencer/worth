@@ -101,7 +101,7 @@ impl World {
             .unwrap();
         let action = ActionPlan::new("register", 1, self.row, &[7], review(distinct(2)));
         refs.plan_signed(
-            &landing.preview.proposal,
+            (&landing.preview.proposal, &Default::default()),
             &terms,
             action,
             [k; 32],
@@ -167,6 +167,49 @@ fn gated(which: Gated) -> (World, Arc<GatedMedia>, Arc<Gate>) {
 }
 #[test]
 fn crash_prefix_reopens_twice_with_all_components_or_none() {
+    use super::quint_traces::{int, itf, same_as_committed, string};
+    let mut observations = Vec::new();
+    let mut observe = |op: &str, home: &Home, row, initial, digest| {
+        let head = home.branch(MAIN).unwrap().head;
+        let view = home.view(MAIN, WHO, None).unwrap();
+        let amount = |aspect| {
+            let cell = view.get(row, aspect).unwrap().unwrap();
+            let Some(Value::Int(n)) = cell.fields()[0].value() else {
+                panic!("missing amount")
+            };
+            int(*n)
+        };
+        let receipt = match home.signed_status(MAIN, WHO, [1; 32], digest).unwrap() {
+            SignedLookup::Published(_, id, _) => {
+                assert_eq!(id, head);
+                1
+            }
+            SignedLookup::Available(()) => 0,
+            _ => panic!("unexpected receipt decision"),
+        };
+        observations.push(vec![
+            ("op", string(op)),
+            ("landed", int(i64::from(head != initial))),
+            ("receipt", int(receipt)),
+            ("sibling", amount(LABEL)),
+            ("signed", amount(NOTE)),
+        ]);
+    };
+    {
+        let w = World::new();
+        let plan = w.plan(1);
+        let digest = plan.proposal().digest();
+        let before = w.home.branch(MAIN).unwrap().head;
+        observe("start", &w.home, w.row, before, digest);
+        w.vote(&plan);
+        let stage = w.stage(1, &plan);
+        act_as(&w.home, (w.source, 84), |tx| {
+            tx.put(w.row, LABEL, vec![Value::Int(6)])
+        })
+        .unwrap();
+        assert!(w.publish(stage).is_err());
+        observe("moved", &w.home, w.row, before, digest);
+    }
     for cut in 0..6 {
         let (w, media, gate) = gated(match cut {
             0 => Gated::WalAppend,
@@ -214,8 +257,17 @@ fn crash_prefix_reopens_twice_with_all_components_or_none() {
             }
         }
         drop((w.home, p, media));
-        for _ in 0..2 {
+        for attempt in 0..2 {
             let home = open(&w.disk, schema(), &clock());
+            if attempt == 0 && matches!(cut, 2 | 3) {
+                observe(
+                    if cut == 2 { "before" } else { "after" },
+                    &home,
+                    w.row,
+                    before.head,
+                    digest,
+                );
+            }
             let reference = home.branch(MAIN).unwrap();
             let view = home.view(MAIN, WHO, None).unwrap();
             let receipt = home.signed_status(MAIN, WHO, [1; 32], digest).unwrap();
@@ -274,6 +326,11 @@ fn crash_prefix_reopens_twice_with_all_components_or_none() {
             }
         }
     }
+    same_as_committed(
+        "relational/signed_recovery.itf.json",
+        include_str!("../../../../proofs/quint/relational/signed_recovery.itf.json"),
+        &itf(&observations),
+    );
 }
 
 #[test]
