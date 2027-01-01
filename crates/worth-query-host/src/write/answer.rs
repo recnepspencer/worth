@@ -124,7 +124,7 @@ impl<P: worth_query_decl::lowering::ProgramScope, W> Draft<'_, P, W> {
         self.inner
             .log
             .wrote(layout.name(), self.inner.active_action);
-        self.inner.log.fields.created.insert(id);
+        self.inner.log.fields.born(id);
         Ok(Asked {
             binding,
             row: EntityRef::new(id)?,

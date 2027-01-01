@@ -389,10 +389,7 @@ impl crate::write::EditStageCore<'_> {
                 matches_initial,
             });
         }
-        self.log.created.insert(entity);
-        if let Some(ids) = &mut self.log.birth_order {
-            ids.push(entity);
-        }
+        self.log.born(entity);
         Ok(entity)
     }
 }

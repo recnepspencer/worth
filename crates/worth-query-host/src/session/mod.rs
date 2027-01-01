@@ -239,12 +239,9 @@ impl<P: ProgramScope> Session<P> {
         ))
     }
 
-    fn observe(&self, receipt: Option<worth_home::Receipt>) {
-        if let (Some(slot), Some(receipt)) = (&self.publication, receipt) {
-            drop(slot.set(receipt));
-        }
+    fn released<R>(&self, result: (R, Option<worth_home::Receipt>)) -> R {
+        crate::write::observe_receipt(self.publication.as_deref(), result)
     }
-
     /// Commit the action, deriving the key when it declares once_per.
     pub fn act<A: InstalledAction<P, Basis = worth_query_decl::lowering::Latest>>(
         &self,
@@ -325,8 +322,7 @@ impl<P: ProgramScope> Session<P> {
         if receipt.is_none() {
             check(&made)?;
         }
-        self.observe(receipt);
-        Ok(made)
+        Ok(self.released((made, receipt)))
     }
 
     /// Credentials are never staged in a keyed receipt.
@@ -353,8 +349,7 @@ impl<P: ProgramScope> Session<P> {
             &mut |draft| A::apply(draft, plan.input()?, resources),
             None,
         )?;
-        self.observe(receipt);
-        Ok(answer)
+        Ok(self.released((answer, receipt)))
     }
     /// The current position for history and conditional deletion, including previews.
     #[inline]
@@ -417,11 +412,13 @@ mod standing;
 impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     /// Commit installed actions atomically and return new row IDs in insertion order.
     pub fn batch(&self, batch: crate::Batch<P>) -> Result<Vec<EntityId>, Error> {
-        batch.execute(
-            &self.inner.core,
-            self.resources_ref()?,
-            (self.current_branch()?, self.reader()),
-            self.principal(),
-        )
+        batch
+            .execute(
+                &self.inner.core,
+                self.resources_ref()?,
+                (self.current_branch()?, self.reader()),
+                self.principal(),
+            )
+            .map(|result| self.released(result))
     }
 }

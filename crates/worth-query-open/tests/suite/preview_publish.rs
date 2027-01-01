@@ -98,7 +98,7 @@ worth_program! {
     resources: [PreviewHooks],
     declare: [
         PreviewPart, PreviewMesh,
-        ImportPart, InsertPreviewPart, SetPreviewPartTag, DeletePreviewPart
+        ManualImport, DeliverTag, ImportPart, InsertPreviewPart, SetPreviewPartTag, DeletePreviewPart
     ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -230,8 +230,16 @@ fn sibling_proposals_compare_private_rows_and_land_only_the_inspected_one() {
             tag: 1,
         })
         .unwrap();
-    let first = s.with(SetPreviewPartTag { row, value: 2 }).unwrap();
-    let second = s.with(SetPreviewPartTag { row, value: 3 }).unwrap();
+    let (_, first) = s
+        .with(SetPreviewPartTag { row, value: 2 })
+        .unwrap()
+        .settled()
+        .unwrap();
+    let (_, second) = s
+        .with(SetPreviewPartTag { row, value: 3 })
+        .unwrap()
+        .settled()
+        .unwrap();
     assert_eq!(second.diff(&first).unwrap()[0].entity, row.id());
     let shown = second.read(|view| Ok(view.row(row)?.tag)).unwrap();
     assert_eq!(shown, 3);
@@ -426,9 +434,151 @@ fn once_per_delivery_is_private_to_the_acting_principal() {
     let first = home.session(principal(&home, "first", EDITOR)).unwrap();
     let second = home.session(principal(&home, "second", EDITOR)).unwrap();
     let request = |tag| ImportPart { delivery: 51, tag };
+    let plan = first.plan(request(8)).unwrap();
+    assert!(
+        second.execute(&plan, None).is_err(),
+        "implicit actor changed"
+    );
     let a = first.act(request(8)).unwrap();
     let b = second.act(request(9)).unwrap();
     assert_ne!(a, b);
     assert_eq!(second.act(request(9)).unwrap(), b);
     assert_eq!(first.act(request(8)).unwrap(), a);
+}
+
+#[test]
+fn transferred_explicit_subject_scopes_once_per_to_executor() {
+    let home = open_ram(&RamDisk::new(), Arc::default());
+    let first = home.session(principal(&home, "first", EDITOR)).unwrap();
+    let second = home.session(principal(&home, "second", EDITOR)).unwrap();
+    let row = first
+        .act(ImportPart {
+            delivery: 1,
+            tag: 1,
+        })
+        .unwrap();
+    let input = || DeliverTag {
+        row,
+        delivery: 91,
+        value: 8,
+    };
+    let plan = first.plan(input()).unwrap();
+    second.execute(&plan, None).unwrap();
+    second.act(SetPreviewPartTag { row, value: 9 }).unwrap();
+    second.act(input()).unwrap();
+    assert_eq!(second.pin().unwrap().row(row).unwrap().tag, 9);
+    first.act(input()).unwrap();
+    assert_eq!(first.pin().unwrap().row(row).unwrap().tag, 8);
+}
+#[worth_query_host::action(name="cad.preview.program.deliver",subject=row,once_per=delivery,writes(PreviewPart::TAG))]
+pub fn deliver_tag(
+    d: &mut Draft<'_, PreviewCad, DeliverTag>,
+    row: EntityRef<PreviewPart>,
+    delivery: u64,
+    value: i64,
+) -> Result<(), Error> {
+    let _ = delivery;
+    d.set(row, PreviewPart::TAG, value)
+}
+#[test]
+fn replay_through_with_returns_the_original_answer() {
+    let home = open_ram(&RamDisk::new(), Arc::default());
+    let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let input = || ImportPart {
+        delivery: 2,
+        tag: 3,
+    };
+    let made = s.act(input()).unwrap();
+    assert!(matches!(s.with(input()),Ok(Proposal::Answered(answer)) if answer==made));
+    assert_eq!(s.act(input()).unwrap(), made);
+}
+
+#[derive(worth_query_decl::WorthAction)]
+#[worth(name = "cad.preview.program.manual", writes(PreviewPart))]
+pub struct ManualImport {
+    delivery: u64,
+}
+impl worth_query_host::InstalledAction<PreviewCad> for ManualImport {
+    type Made = ();
+    type Refusal = Error;
+    fn once_per(&self) -> Result<Option<Vec<u8>>, Error> {
+        Ok(Some(self.delivery.to_le_bytes().to_vec()))
+    }
+    fn apply(
+        d: &mut Draft<'_, PreviewCad, Self>,
+        _: Self,
+        _: &<PreviewCad as worth_query_decl::lowering::ProgramScope>::Resources,
+    ) -> Result<(), Error> {
+        d.insert(PreviewPart { tag: 1 }).map(drop)
+    }
+}
+#[test]
+fn once_per_action_cannot_enter_a_batch_through_a_manual_impl() {
+    let home = open_ram(&RamDisk::new(), Arc::default());
+    let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let before = s.branch_head().unwrap();
+    let failure = s
+        .batch(worth_query_host::batch![ManualImport { delivery: 1 }])
+        .unwrap_err();
+    assert_eq!(failure.batch_item().unwrap().0, 0);
+    assert_eq!(s.branch_head().unwrap(), before);
+}
+#[test]
+fn no_op_receipt_does_not_consume_the_first_publication() {
+    let home = open_ram(&RamDisk::new(), Arc::default());
+    let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let row = s
+        .act(ImportPart {
+            delivery: 4,
+            tag: 1,
+        })
+        .unwrap();
+    let (_, receipt) = s
+        .observe_publication(|w| {
+            w.act(SetPreviewPartTag { row, value: 1 })?;
+            w.act(SetPreviewPartTag { row, value: 2 })
+        })
+        .unwrap();
+    assert_eq!(receipt.unwrap().commit(), Some(s.pin().unwrap().commit()));
+}
+
+#[test]
+fn once_per_action_requires_its_own_publication_outside_signed_merges() {
+    let home = open_ram(&RamDisk::new(), Arc::default());
+    let s = home
+        .session(principal(&home, "editor", super::fixture::OWNER))
+        .unwrap();
+    let fork = s.branches().create("source").unwrap();
+    s.branches().switch(fork).unwrap();
+    s.act(ImportPart {
+        delivery: 1,
+        tag: 7,
+    })
+    .unwrap();
+    s.branches().switch(worth_query_host::MAIN).unwrap();
+    let review = s
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(fork))
+        .unwrap();
+    assert!(review
+        .land_with(ImportPart {
+            delivery: 2,
+            tag: 8
+        })
+        .is_err());
+}
+
+#[test]
+fn once_per_cannot_be_composed_by_writes_from() {
+    #[derive(worth_query_decl::WorthAction)]
+    #[worth(name = "cad.preview.compose", writes_from(ImportPart))]
+    struct Compose {}
+    worth_program! {
+        struct Composition;
+        name:"cad.preview.composition",
+        declare:[PreviewPart,ImportPart,Compose],
+        authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+    }
+    let error = worth_query_decl::ProgramDecl::of::<Composition>().unwrap_err();
+    assert!(error.to_string().contains("once_per"), "{error}");
 }

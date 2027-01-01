@@ -167,7 +167,7 @@ fn racing_spends_of_one_nonce_leave_one_winner() {
             assert!(won.is_some(), "the nested spend lands first");
         }
     });
-    let (_, committed) = editor
+    let (won, committed) = editor
         .observe_publication(|session| {
             session.act(RunHomeOp {
                 op: CadHomeOp::SpendNonce {
@@ -177,14 +177,10 @@ fn racing_spends_of_one_nonce_leave_one_winner() {
                 },
             })
         })
-        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
-    assert_eq!(
-        hooks.step_values.lock().unwrap().last().copied(),
-        Some(0),
-        "the rerun finds it spent"
-    );
-    assert_eq!(committed.attempts(), 2);
+    assert!(won.is_none());
+    assert!(committed.is_none());
+    assert_eq!(*hooks.step_values.lock().unwrap(), vec![1, 0]);
 }
 
 #[test]

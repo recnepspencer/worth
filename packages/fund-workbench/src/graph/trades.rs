@@ -15,6 +15,8 @@ pub fn preview_trade(
     value: i64,
 ) -> Result<Answer<i64, RiskRefusal>, Error> {
     s.with(Trade::edit(trade).value_cents(value))?
+        .settled()?
+        .1
         .read(|preview| preview.with_job(|job| job.ask::<Blotter>(&trade)))
 }
 

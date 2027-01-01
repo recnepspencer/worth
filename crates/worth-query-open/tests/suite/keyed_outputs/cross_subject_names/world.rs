@@ -166,7 +166,7 @@ impl World {
         &self,
         gone: &[usize],
         plans: &[(usize, &str)],
-    ) -> Result<worth_query_host::Receipt, Error> {
+    ) -> Result<Option<worth_query_host::Receipt>, Error> {
         let mut ops: Vec<_> = plans
             .iter()
             .map(|&(shelf, plan)| ArrangeOp::SetShelfParcels {
@@ -184,7 +184,6 @@ impl World {
                 })
             })
             .map_err(worth_query_host::Error::from)
-            .map(|(made, receipt)| (made, receipt.unwrap()))
             .map(|(_, receipt)| receipt)
     }
 
@@ -213,7 +212,10 @@ impl World {
             .map_err(Error::from)
     }
 
-    pub(super) fn plan(&self, plans: &[(usize, &str)]) -> Result<worth_query_host::Receipt, Error> {
+    pub(super) fn plan(
+        &self,
+        plans: &[(usize, &str)],
+    ) -> Result<Option<worth_query_host::Receipt>, Error> {
         self.change(&[], plans)
     }
 

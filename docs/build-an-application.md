@@ -1322,6 +1322,10 @@ action. It returns `Result<A::Made, Refused>`. Return `()`, an entity
 reference, a key, or identities combined with `Option`, tuples of up to
 four members, or `BoundedVec`. Read current values through a new pin.
 Use `once_per = field` on the action to derive a key automatically.
+Submit it with `session.act(input)`. A batch, subaction, or signed merge
+cannot give that action its own receipt. When another principal executes a
+plan, their identity scopes the key. An implicit actor subject must still
+match the subject bound into the plan.
 A declared key takes precedence over an explicit key. For a webhook or HTTP
 request without a declared key, call `session.act_keyed(key, input)`.
 Choose `IdempotencyKey::uuid_v7`, `windowed` or `unbounded` according to
@@ -2454,9 +2458,14 @@ policy moved it refuses, usually with `REL_HEAD_MOVED` (`err.head_moved_branch()
 unused, so prepare again under the same key. While a keyed preview is staged,
 other runs of its key in the home answer `InFlight`. Dropping it frees the
 key. Without a request key, `prepared.settled()?` gives the pair directly.
+`session.with(input)?` uses the same `Proposal` result with a unit inspection.
+Match `Proposal::Settled((), world)` for a new settlement and
+`Proposal::Answered(made)` for a replay.
 
 **Outcomes.** `act`, `act_keyed` and `execute` return `Result<A::Made, Refused>`.
-When publication is uncertain, reopen and reconcile with the original key.
+If `error.is_indeterminate()` is true, reopen and reconcile with the
+original key. HTTP reports `503 INDETERMINATE` with `retryable: false`.
+The WAL may already contain the write.
 `Refused::InFlight` means a competing attempt still holds the key. Domain
 checks in `execute_checked` can refuse the write before publication.
 
@@ -3431,6 +3440,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   A hidden row,
   or an identified edge whose own row is hidden, is never entered nor
   counted: it answers exactly like one that does not exist.
+
+  A recipe that only needs identities can use `neighbor_ids` or
+  `neighbor_ids_in`. Call `.complete()?` on the result before computing a
+  total or an expiry over all visible neighbors. For a bounded list, check
+  `.truncated()` and take `.into_prefix()`.
 
   To find a connected component, pass relations with the same declared
   entity at both ends. The program must declare the root entity even for

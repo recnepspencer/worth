@@ -128,7 +128,11 @@ struct World {
     keys: Arc<LocalKmsProvider>,
 }
 
-fn database(media: RamMedia, home: u8, once: bool) -> Test<(Home<Files>, FreshAuthIssuer<Auth>)> {
+fn database(
+    media: impl worth_store::Media + 'static,
+    home: u8,
+    once: bool,
+) -> Test<(Home<Files>, FreshAuthIssuer<Auth>)> {
     database_at(
         media,
         home,
@@ -138,7 +142,7 @@ fn database(media: RamMedia, home: u8, once: bool) -> Test<(Home<Files>, FreshAu
 }
 
 fn database_at(
-    media: RamMedia,
+    media: impl worth_store::Media + 'static,
     home: u8,
     once: bool,
     clock: Arc<ManualClock>,
@@ -164,7 +168,7 @@ fn open(disk: &RamDisk, home: u8, once: bool) -> Test<World> {
     open_on(RamMedia::new(disk), home, once)
 }
 
-fn open_on(media: RamMedia, home: u8, once: bool) -> Test<World> {
+fn open_on(media: impl worth_store::Media + 'static, home: u8, once: bool) -> Test<World> {
     let (home, issuer) = database(media, home, once)?;
     let owner = home.govern(|tx| tx.set_principal(b"owner", true))?.0;
     let viewer = home.govern(|tx| tx.set_principal(b"viewer", true))?.0;
@@ -316,4 +320,23 @@ fn post(w: &World, data: &[u8]) -> Test {
 
 fn get(w: &World, headers: &str, status: u16) -> Test<Vec<u8>> {
     exchange(w, &request("GET", "/file", "owner", headers, b""), status)
+}
+
+#[test]
+fn attachment_receipts_include_blob_and_secret_publications() -> Test {
+    let w = world()?;
+    let s = w.home.session(w.owner)?;
+    let mut writer = s.upload_blob()?;
+    writer.push(b"published")?;
+    let staged = writer.commit()?;
+    let (_, blob) =
+        s.observe_publication(|s| s.attach_blob::<Edit, _, _, _>(w.vault, Vault::FILE, staged))?;
+    assert!(blob.ok_or("missing blob receipt")?.changed());
+    let plain = Pin::new("1234")?;
+    let scope = KmsScope::new("files")?;
+    let (_, secret) = s.observe_publication(|s| {
+        s.write_secret::<Edit, _, _, _>(w.vault, Vault::PIN, Some(&plain), None, (&*w.keys, &scope))
+    })?;
+    assert!(secret.ok_or("missing secret receipt")?.changed());
+    Ok(())
 }

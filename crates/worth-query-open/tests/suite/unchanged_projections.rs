@@ -209,10 +209,9 @@ fn set(
                 travel,
             })
         })
-        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
     s.branches().switch(MAIN).unwrap();
-    receipt.commit()
+    receipt.and_then(|receipt| receipt.commit())
 }
 
 fn shapes<S: worth_query_host::ReadSource<Drives>>(

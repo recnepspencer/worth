@@ -118,17 +118,14 @@ impl<P, W> ProposedWorld<P, W> {
         } = *candidate;
         let result = super::act::fresh(1, self.written, preview.publish())?;
         let refs: Vec<_> = self.views.iter().collect();
-        super::act::withheld(core.release_after(
+        let released = super::act::withheld(core.release_after(
             worth_home::ReleaseFence::Views(&refs),
             deadline,
-            || {
-                Ok(result.map(|(made, receipt)| {
-                    if let (Some(slot), Some(receipt)) = (self.publication, receipt) {
-                        drop(slot.set(receipt));
-                    }
-                    made
-                }))
-            },
+            || Ok(result),
+        ))?;
+        Ok(super::observe_receipt(
+            self.publication.as_deref(),
+            released,
         ))
     }
 }
@@ -149,7 +146,10 @@ impl<P, W, R> Proposal<P, W, R> {
         match self {
             Self::Settled(inspected, staged) => Ok((inspected, staged)),
             // A key never answers with an execution.
-            Self::Answered(_) => Err(Error::release_unavailable()),
+            Self::Answered(_) => Err(Error::unsupported(
+                "proposal",
+                "a replay has no settlement; use Proposal::Answered",
+            )),
         }
     }
 }

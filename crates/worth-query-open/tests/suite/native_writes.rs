@@ -67,6 +67,10 @@ impl Invoices {
     ) -> Result<(), Error> {
         tx.set(id, Invoice::UNITS, 4)
     }
+    #[action(name = "native.renumber", writes(Invoice))]
+    pub fn renumber(tx: &Tx<'_, Invoices, Renumber>, id: EntityRef<Invoice>) -> Result<(), Error> {
+        tx.set(id, worth::lowering::FieldRef::<Invoice, u64>::new(0), 2)
+    }
     #[action(name = "native.abort", writes(Invoice))]
     pub fn abort(tx: &Tx<'_, Invoices, Abort>, id: EntityRef<Invoice>) -> Result<(), Error> {
         tx.row(id).set(Invoice::AMOUNT, 999)?;
@@ -207,4 +211,38 @@ fn home_edits_commit_only_the_declared_verb_and_slot() {
     assert_eq!((edited.code, edited.tier), (9, 2));
     s.act(Supplier::delete(id)).unwrap();
     assert_eq!(s.home_row(id).err().unwrap().code(), "HOST_NOT_FOUND");
+}
+
+#[test]
+fn batch_observes_first_publication_and_home_birth_order() {
+    let home = HomeBuilder::<Billing>::new(RamMedia::new(&RamDisk::new()), config())
+        .open()
+        .unwrap()
+        .0;
+    let s = home.session(home.enroll("author", Clerk).unwrap()).unwrap();
+    let (born, receipt) = s
+        .observe_publication(|s| {
+            s.batch(batch![
+                Supplier::insert(NewSupplier { code: 7, tier: 2 }),
+                Invoice::insert(input(1))
+            ])
+        })
+        .unwrap();
+    assert!(receipt.unwrap().changed());
+    assert_eq!(born.len(), 2);
+    assert_eq!(born[1], Invoice::at(1).unwrap().id());
+}
+
+impl worth::lowering::AuthoredField<()> for Invoice {}
+impl worth::lowering::FieldWriter<(), Renumber> for Invoice {}
+#[test]
+fn handwritten_authority_cannot_renumber_a_keyed_row() {
+    let home = HomeBuilder::<Billing>::new(RamMedia::new(&RamDisk::new()), config())
+        .open()
+        .unwrap()
+        .0;
+    let s = home.session(home.enroll("author", Clerk).unwrap()).unwrap();
+    let id = s.act(Invoice::insert(input(1))).unwrap();
+    assert!(s.act(Renumber { id }).is_err());
+    assert_eq!(s.pin().unwrap().row(id).unwrap().number, 1);
 }

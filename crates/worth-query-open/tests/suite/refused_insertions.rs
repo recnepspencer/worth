@@ -282,9 +282,8 @@ fn an_ordinary_refused_insertion_makes_no_commit() {
     let head = editor.pin().unwrap().commit();
     let (_, receipt) = editor
         .observe_publication(|session| session.act(CatchRefusedInsert { gone }))
-        .map(|(made, receipt)| (made, receipt.unwrap()))
         .unwrap();
-    assert_eq!(receipt.commit(), None);
+    assert!(receipt.is_none());
     assert_eq!(editor.pin().unwrap().commit(), head);
 }
 
