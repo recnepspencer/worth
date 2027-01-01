@@ -4,10 +4,10 @@
 //! it authorizes.
 use worth_http::{WorthHttpServer, WorthProgram};
 use worth_query_decl::{BoundedString, EntityId, WorthBinaryValue};
-use worth_query_host::{action_intent, FreshAuthProof, GrantTarget, RawBytes};
+use worth_query_host::{FreshAuthProof, GrantTarget, RawBytes};
 use worth_query_ops::encode_column;
 use worth_sso::{step_up_challenge, IdentityHome, StepUpAssertion, SubjectId};
-use worth_workshop::{line_ref, AcceptPrice, StepUpIssuer};
+use worth_workshop::{line_ref, StepUpIssuer};
 
 use super::desk_world::Test;
 use super::passkey_device::Device;
@@ -128,11 +128,11 @@ impl Buyer {
         door: &impl Browser,
         issuer: &StepUpIssuer,
         (number, line): (u64, u64),
+        intent: worth_query_host::IntentDigest,
     ) -> Test<FreshAuthProof> {
         let begun = door.post("/auth/stepup/begin", Some(&self.cookie), b"")?;
         let nonce = begun.decode::<CeremonyChallenge>()?.challenge;
         let target = line_ref(number, line)?.id();
-        let intent = action_intent::<AcceptPrice>(target);
         let coverage = [GrantTarget::Entity(target)];
         let challenge =
             step_up_challenge(&self.subject.principal_key(), &intent, &coverage, &nonce);

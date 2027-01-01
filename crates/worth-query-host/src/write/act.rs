@@ -14,11 +14,11 @@ use std::sync::Arc;
 
 use worth_authz::FreshAuthProof;
 use worth_home::{CommitOutcome, Receipt};
-use worth_id::{derive, BranchId, Domain, EntityId};
+use worth_id::{BranchId, EntityId};
 use worth_query_decl::lowering::{ProgramScope, WorthAction};
 use worth_relational::{ActionPlan, Reader};
 
-use super::action::{action_intent, ActionRun};
+use super::action::ActionRun;
 use super::preview::{self, Staging};
 use super::{keyed, Acted, Draft, Repeat};
 
@@ -38,8 +38,9 @@ pub(crate) fn act<P: ProgramScope, A: WorthAction, R, T: From<Acted<R>>, E: From
     core: &Arc<Core>,
     resources: &P::Resources,
     (branch, actor): (BranchId, Reader),
-    (subject, proof, reviewed): (
+    (subject, intent, proof, reviewed): (
         EntityId,
+        Option<worth_authz::IntentDigest>,
         Option<&FreshAuthProof>,
         Option<&crate::ReviewedHead>,
     ),
@@ -48,7 +49,6 @@ pub(crate) fn act<P: ProgramScope, A: WorthAction, R, T: From<Acted<R>>, E: From
     write: Write<'_, P, A, R, E>,
     mut staging: Option<Staging<'_, R, T, E>>,
 ) -> Result<T, E> {
-    let intent = approved.map_or_else(|| action_intent::<A>(subject), |(plan, _)| plan.intent());
     let declared = (A::ACTION, subject, intent);
     let action = ActionRun::admit(
         core,
@@ -71,11 +71,10 @@ pub(crate) fn act<P: ProgramScope, A: WorthAction, R, T: From<Acted<R>>, E: From
             .map(T::from),
         },
         Repeat::Keyed { key, request } => {
-            // A caller cannot substitute a less privileged action or subject
-            // to replay a receipt. Approved plans already bind both.
+            // Ordinary requests were bound to the canonical input by Run::resolve.
             let request = match approved {
                 Some((proposal, plan)) => plan.keyed_request(request, proposal.digest().to_bytes()),
-                None => derive(Domain::KeyedReceipt, &[intent.as_bytes(), &request]),
+                None => request,
             };
             let run = (key, request, reviewed);
             keyed::run(

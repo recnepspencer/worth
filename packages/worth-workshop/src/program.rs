@@ -291,16 +291,6 @@ pub fn accept_price(
     d.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, price)
 }
 
-impl AcceptPrice {
-    /// Encode the signed price in cents as eight big-endian bytes with zero padding.
-    pub fn request(&self) -> [u8; 32] {
-        let mut request = [0; 32];
-        let (price, _) = request.split_at_mut(8);
-        price.copy_from_slice(&self.price.to_be_bytes());
-        request
-    }
-}
-
 /// The buyer renegotiates a line's price directly on `MAIN`. It moves the
 /// price only: `MAIN`'s gate lands it once [`AcceptPrice`] approved it.
 #[worth_query_host::action(

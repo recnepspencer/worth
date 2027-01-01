@@ -76,9 +76,8 @@ pub use worth_query_decl::__macro::{
     host_producer as producer, host_recipe as recipe, host_transition as transition,
 };
 pub use write::{
-    action_intent, Acted, ActionPlan, Asked, Committed, Draft, EditStage, EditView,
-    InstalledAction, InstalledTransition, PreparedPreview, Run, RunKey, ScheduledAction,
-    StagedPreview,
+    Acted, ActionPlan, Asked, Committed, Draft, EditStage, EditView, InstalledAction,
+    InstalledTransition, PreparedPreview, Run, RunKey, ScheduledAction, StagedPreview,
 };
 
 // Curated opaque error & runtime vocabulary (ZERO raw internal engine errors,
