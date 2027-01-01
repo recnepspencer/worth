@@ -179,7 +179,7 @@ The declarations below all come from the crate test suites.
 | `WorthRelation` linking relation | linking, unlinking and merging a link need `Write` on the source and `Read` plus the named ability on the target | `#[worth(name = "x.uses", from = Order, to = Part, on_delete = detach, target_ability = Shop::Link)]`; any built-in or `WorthAbilities` ability. Not with `symmetric`, `on_delete = cascade`, an owning or `identifiable` relation, a co-disclosure class at either end, or a policy inheriting through it |
 | `WorthRelation` (identifiable relation) | an edge with a `RelationId`, rewired and edited in place | `#[worth(name = "x.guarantees", from = C, to = A, identifiable)]` on a struct with payload fields |
 | `WorthEntity` partition isolation | entity references stay in the row's own disclosure scope | `partition_isolated` on the entity; `#[worth(cross_partition)]` on a field that may leave it |
-| `WorthProjection` | a typed subset of one entity's fields, read by their aspects alone | `#[worth(of = Account)]`; each field names the entity's field and must have its type |
+| `WorthProjection` | a typed subset of one entity's fields, read by their aspects alone | `#[worth(of = Account)]`; each field names an entity field and uses its type `T` or `Disclosed<T>` |
 | `WorthEntity` principal entity | the program's principals are rows of this table: `GovernanceTx::set_principal` mints each principal's id in it, and `OpsDraftAdvancedExt::place_principal(principal, row)` places a registered principal on a branch under that id, so relations and path rules reach the principal itself (`Draft::insert` of it refuses) | `#[worth(name = "x.employee", principal)]`; at most one per program, a branch row neither owned nor in a co-disclosure class |
 | `WorthEntity` frozen class | A branch root names an open authored enum field. Commit the state change separately when entering or leaving the frozen state. | `#[worth(name = "catalog.item", frozen_when(STATE = ItemState::Released))]` with `WorthBinaryValue` on the enum. Inspect `ProgramDecl::of::<Catalog>()?.frozen_members::<Item>()?` for all descendants, outgoing relations and writable incoming links. |
 | `WorthEntity` co-disclosure | rows seen by exactly those who see their owner row, placed in its cluster; no grant names them and their owner never changes | `#[worth(name = "x.sub_account", disclosed_with = Account)]` with one `EntityRef<Account>` field (or `via = field`) |
@@ -3426,7 +3426,10 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `pin.project_many::<PartSummary>(&parts)?` returns one
   `(EntityRef<Part>, PartSummary)` pair per distinct visible row in ID
   order. Missing and hidden rows are omitted. Join by the returned ID,
-  since positions can differ from the input.
+  since positions can differ from the input. A projection may mix plain
+  fields with fields such as `cost: Disclosed<i64>`. A hidden cost gives
+  `Disclosed::Withheld` while the other fields and rows remain available.
+  Requesting `cost: i64` makes disclosure of that field mandatory.
 
   ```rust
   let summaries: std::collections::BTreeMap<_, _> =
@@ -3599,6 +3602,14 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   A scope move retires a whole-relation reading when the relation epoch
   changes. A field-only reading still compares the selected observations.
   Use `draft.rely_on` for a dependency outside an approval case.
+  To find the latest answer by subject, call
+  `pin.current_answer::<Finding>(part)?`. A unique newest disclosed ask
+  yields `Some(StandingAnswer { row, value, asked_on })` only while supplied
+  and current. An open or retired newer ask supersedes older values. A tie
+  gives `None`. Hidden asks never enter the choice. The same lookup on a
+  draft or confined reader records the subject prefix even when empty.
+  An ask reads the action's parent. See the
+  [candidate-view design note](candidate-view-asks.md) for the seal rules.
 - **Merge decisions.** On a pin at a merge, with
   `worth_query_ops::PinnedSnapshotOpsExt`, `pin.why_merged(task, Task::COST)?`
   returns a `FieldMerge` with a decision and an optional `source_branch`.
@@ -3747,6 +3758,23 @@ fn balance(session: &Session<Bank>, account: EntityRef<Account>)
     session.pin()?.reduction::<ByPocket>(&worth_query_host::GroupRef::<Pockets>::new(account, (7,)))
 }
 ```
+
+To total independently disclosed lines, declare a required reference
+`order: EntityRef<Order>` with its ordinary lifecycle policy and use it as
+the grouping field.
+
+```rust
+#[derive(WorthReduction)]
+#[worth(name = "sales.total", on = Line, by = order,
+        leaf(line_total_cents), summary = ExactSum<i64>)]
+pub struct Total;
+```
+
+Read it with `pin.reduction::<Total>(order)?`. The owner and every
+contributing row and source field must be visible for `Whole::Known`.
+One hidden contributor gives `Whole::Undisclosed` for the entire bucket.
+The index only visits that bucket. A co-disclosed class can still use
+`by = owner` and check access once.
 
 A zero-cent allocation counts as a member. A complete empty pocket has
 `total() == Some((0, 0))`. A missing or hidden owner gives
