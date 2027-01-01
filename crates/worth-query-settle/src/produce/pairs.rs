@@ -61,6 +61,7 @@ struct Joined {
 }
 
 pub(super) struct Inputs {
+    pub(super) settlement: Arc<crate::SettlementConfinement>,
     open: Manifest,
     detail: Manifest,
     meter: Arc<WorkMeter>,
@@ -119,9 +120,15 @@ impl SettlementBindings {
             decide: Box::new(decide),
             detail: Box::new(detail),
         });
+        let settlement = self.settlement.clone();
         let install = Box::new(
             move |program: &ProgramDecl, layouts: &Layouts, indexes: &LoweredIndexes| {
-                let inputs = Arc::new(Inputs::lower::<W>(program, layouts, indexes)?);
+                let inputs = Arc::new(Inputs::lower::<W>(
+                    program,
+                    layouts,
+                    indexes,
+                    settlement.clone(),
+                )?);
                 let table = inputs.left.row.table();
                 let aspect = aspect_id(W::NAME, "pairs", 0);
                 let (meter, links) = (inputs.meter.clone(), inputs.links.clone());
@@ -156,6 +163,7 @@ impl Inputs {
         program: &ProgramDecl,
         layouts: &Layouts,
         indexes: &LoweredIndexes,
+        settlement: Arc<crate::SettlementConfinement>,
     ) -> Result<Self, Error> {
         let pair = W::PAIRS;
         if !program.parts().pair_producers.contains(&pair)
@@ -181,6 +189,7 @@ impl Inputs {
             })
         };
         Ok(Self {
+            settlement,
             open: Manifest::witness(pair.reads, pair.linked, &[]),
             detail: Manifest::witness(pair.detail_reads, &[], &[]),
             meter: Arc::default(),

@@ -205,10 +205,13 @@ fn weigh(
     Ok(match question {
         Inspection::Total(owner) => ask(Inspection::Members(owner))?,
         Inspection::Members(owner) => {
-            let ids = c.neighbor_ids_in::<Member>(owner, 10)?;
+            let ids = c.neighbor_ids_in::<Member>(owner, 10)?.into_prefix();
             let batch = c.neighbors_in_many::<Member, Mass>(&[owner], 10)?;
             assert_eq!(batch.for_source(owner), ids);
-            assert!(c.neighbor_ids::<Member>(owner, 10)?.is_empty());
+            assert!(c
+                .neighbor_ids::<Member>(owner, 10)?
+                .into_prefix()
+                .is_empty());
             ids.iter()
                 .filter_map(|&id| batch.target(id))
                 .map(|row| row.weight)
@@ -226,9 +229,11 @@ fn weigh(
             .present()
             .ok_or_else(|| Error::not_found_entity(id.id()))?,
         Inspection::Count(owner) => ask(Inspection::Occupied(owner))?,
-        Inspection::Occupied(owner) => {
-            u64::from(!c.neighbor_ids_in::<Member>(owner, 1)?.is_empty())
-        }
+        Inspection::Occupied(owner) => u64::from(
+            !c.neighbor_ids_in::<Member>(owner, 1)?
+                .into_prefix()
+                .is_empty(),
+        ),
         Inspection::Assembly(owner) => {
             ask(Inspection::Placement(owner))? + ask(Inspection::Components(owner))?
         }

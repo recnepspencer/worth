@@ -69,6 +69,13 @@ pub(super) fn evaluate<C, T, R>(
     mut source: Source<'_, '_, '_, '_>,
     run: impl FnOnce(&mut ProducerReads<'_, C>) -> Result<T, Unproduced<R>>,
 ) -> Engine<Result<T, R>> {
+    // Ordinary producers also confine owner binding and row emission in output.
+    let confinement = match &source {
+        Source::Ordinary(_) => None,
+        Source::Pair { inputs, .. } => Some(&inputs.settlement),
+        Source::Path { inputs, .. } => Some(&inputs.settlement),
+    }
+    .cloned();
     let mut refused = false;
     // The first stop no answer survives, though the callback caught it.
     let mut stopped = None;
@@ -120,12 +127,20 @@ pub(super) fn evaluate<C, T, R>(
             *stopped.get_or_insert(stop)
         })
     };
-    let result = run(&mut ProducerReads {
-        read: &mut dispatch,
-        work,
-        set: PhantomData,
-        departures: &departures,
-    });
+    let callback = || {
+        run(&mut ProducerReads {
+            read: &mut dispatch,
+            work,
+            set: PhantomData,
+            departures: &departures,
+        })
+    };
+    let result = match confinement {
+        Some(scope) => scope
+            .confine(|_| (), || Ok(callback()))
+            .map_err(|()| source.refuse(ProducerDefect::Undeclared))?,
+        None => callback(),
+    };
     if let Some(defect) = departures.take().and_then(|failed| failed.get()) {
         let stop = source.reads(|reads| reads.defect(defect));
         stopped.get_or_insert(stop);
