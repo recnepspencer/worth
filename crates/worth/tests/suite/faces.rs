@@ -87,9 +87,8 @@ pub fn measure(
     Ok((pick, sheet, dim))
 }
 
-#[derive(WorthPolicy)]
-#[worth(name = "cad.clean", gates(AllFollows))]
-pub struct Clean;
+mod policy;
+use policy::{Clean, ReleaseBranch, Waiver};
 
 #[action(name = "cad.release", writes(Drawing::REVISION))]
 pub fn release(
@@ -106,7 +105,7 @@ pub fn release(
 program! {
     pub struct Design;
     name: "cad",
-    declare: [Part, Face, Faces, Build, FacePick, Drawing, Sheet, Dimension, Measure, Clean, Release],
+    declare: [Part, Face, Faces, Build, FacePick, Drawing, Sheet, Dimension, Measure, Waiver, Clean, ReleaseBranch, Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -126,11 +125,16 @@ fn only_face(pin: &ReadHead<Design>) -> Result<EntityRef<Face>, Box<dyn std::err
     Ok(face.id()?)
 }
 
-#[test]
-fn a_split_blocks_sheet_release_until_the_faces_rejoin() -> Result<(), Box<dyn std::error::Error>> {
+fn home() -> Result<Home<Design>, Error> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let config = HomeConfig::new(HomeId::from_bytes([1; 16]), clock, CursorKey::new([7; 32]));
     let (home, _) = HomeBuilder::<Design>::new(RamMedia::new(&RamDisk::new()), config).open()?;
+    Ok(home)
+}
+
+#[test]
+fn a_split_blocks_sheet_release_until_the_faces_rejoin() -> Result<(), Box<dyn std::error::Error>> {
+    let home = home()?;
     let s = home.session(home.enroll("designer", Designer)?)?;
     let part = s.act(Part::insert(NewPart { stage: 0 }))?;
     let pin = s.pin()?;

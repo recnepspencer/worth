@@ -43,7 +43,7 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 187] = [
+const CHECK_ONLY_UI_FILES: [&str; 188] = [
     "prepared_evidence.rs",
     "forge_redo_offer.rs",
     "redo_with_branch.rs",
@@ -99,6 +99,7 @@ const CHECK_ONLY_UI_FILES: [&str; 187] = [
     "producer_undeclared_relation.rs",
     "undeclared_target.rs",
     "reference_gate_changed_scope.rs",
+    "gate_bypass_with_builtin_ability.rs",
     "name_in_key.rs",
     "bare_name_field.rs",
     "named_without_on_broken.rs",

@@ -13,13 +13,12 @@ use std::num::NonZeroU8;
 use worth_query_ops::OpsReadinessExt;
 
 use worth_query_decl::lowering::{
-    ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl, InvariantScope, Value,
-    WorthBranchPolicy,
+    ApprovalRule, ApprovalTrigger, BranchGateDecl, InvariantScope, PolicyGate, Value,
 };
 use worth_query_decl::{
     lowering::DisclosedField, worth_program, Ability, BoundedString, BranchAuthorization, EntityId,
     EntityRef, Landing, QuorumExpr, RebacPolicy, ScopeKey, WorthAbilities, WorthBranch,
-    WorthEntity,
+    WorthEntity, WorthPolicy,
 };
 use worth_query_host::{
     BranchId, Error, GrantTarget, Home, LandingOutcome, RefusalKind, Session, Side, MAIN,
@@ -65,9 +64,14 @@ fn whole(_: &Landing) -> InvariantScope {
     InvariantScope::Table
 }
 
-const PRICED: BranchGateDecl =
-    BranchGateDecl::expression::<Item>("shop.priced", whole, "price >= 0")
-        .bypassable_by(ShopAbility::Override.id());
+pub struct Priced;
+
+impl PolicyGate for Priced {
+    const GATE: BranchGateDecl =
+        BranchGateDecl::expression::<Item>("shop.priced", whole, "price >= 0")
+            .bypassable_by(ShopAbility::Override.id());
+}
+
 const REVIEWED: ApprovalRule = ApprovalRule::new(
     "shop.reviewed",
     ApprovalTrigger::Always,
@@ -88,20 +92,9 @@ const LABELLED: ApprovalRule = ApprovalRule::new(
     },
 );
 
+#[derive(WorthPolicy)]
+#[worth(name = "shop.release", gates(Priced), approvals(REVIEWED, LABELLED))]
 pub struct Release;
-
-impl ::worth_query_decl::__macro::WorthDeclaration for Release {
-    type Kind = ::worth_query_decl::lowering::Policy;
-    type Binding = ::worth_query_decl::__macro::ManualBound;
-    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
-        ::worth_query_decl::__macro::ProgramEntry::Policy(
-            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
-        );
-}
-impl WorthBranchPolicy for Release {
-    const POLICY: BranchPolicyDecl =
-        BranchPolicyDecl::new("shop.release", &[PRICED], &[REVIEWED, LABELLED]);
-}
 
 #[derive(WorthBranch)]
 #[worth(name = "main", policy = Release, forbid_direct_writes)]
@@ -109,19 +102,9 @@ pub struct Main;
 
 /// The release policy's gate alone: a branch that asks for no approval
 /// may stay open to direct writes.
+#[derive(WorthPolicy)]
+#[worth(name = "shop.pricing", gates(Priced))]
 pub struct Pricing;
-
-impl ::worth_query_decl::__macro::WorthDeclaration for Pricing {
-    type Kind = ::worth_query_decl::lowering::Policy;
-    type Binding = ::worth_query_decl::__macro::ManualBound;
-    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
-        ::worth_query_decl::__macro::ProgramEntry::Policy(
-            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
-        );
-}
-impl WorthBranchPolicy for Pricing {
-    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("shop.pricing", &[PRICED], &[]);
-}
 
 #[derive(WorthBranch)]
 #[worth(name = "draft", policy = Pricing)]
@@ -239,7 +222,10 @@ fn a_merge_lands_once_its_approval_rule_and_gate_are_satisfied() {
     };
     let readiness = review.readiness().unwrap().details();
     // A gate over the whole table is judged only by the merge itself.
-    assert_eq!(readiness.gates, vec![(PRICED.id(), GateReadiness::Unknown)]);
+    assert_eq!(
+        readiness.gates,
+        vec![(Priced::GATE.id(), GateReadiness::Unknown)]
+    );
     let waiting = ApprovalProgress {
         verdict: GateReadiness::Unknown,
         reason: Some(worth_query_ops::ReadinessReason::AccountIdentitiesHidden),
@@ -277,10 +263,10 @@ fn a_gate_refuses_a_commit_unless_its_bypass_holder_lands_it_on_the_record() {
     );
     let refusal = refused.map(drop).unwrap_err();
     assert_eq!(refusal.kind(), RefusalKind::Gate);
-    assert_eq!(refusal.gate().map(|g| g.gate()), Some(PRICED.id()));
+    assert_eq!(refusal.gate().map(|g| g.gate()), Some(Priced::GATE.id()));
     stock(&carol, "loss leader", -1).unwrap();
     let log = carol.history().commit_log(None, 1).unwrap();
-    assert_eq!(log.records()[0].bypassed(), [PRICED.id()]);
+    assert_eq!(log.records()[0].bypassed(), [Priced::GATE.id()]);
 }
 
 #[test]

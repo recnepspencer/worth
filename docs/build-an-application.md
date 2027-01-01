@@ -602,9 +602,27 @@ pub fn measure(d: &mut Draft<'_, Design, Measure>, part: EntityRef<Part>, face: 
     Ok((pick, sheet, dim))
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
+#[worth(name = "cad.waiver")]
+pub enum Waiver { Split }
+
+#[gate(name = "cad.no_split", on = Part, reasons("split"), bypassable_by = Waiver::Split)]
+pub fn no_split(_: &Landing, rows: ScopeRows<'_, Part>) -> Result<(), Violation> {
+    for row in rows.iter() {
+        if row.exists() && row.get(Part::STAGE)? == 2 {
+            return Err(Violation::with_subject("split", row.id()));
+        }
+    }
+    Ok(())
+}
+
 #[derive(WorthPolicy)]
-#[worth(name = "cad.clean", gates(AllFollows))]
+#[worth(name = "cad.clean", gates(AllFollows, NoSplit))]
 pub struct Clean;
+
+#[derive(WorthBranch)]
+#[worth(name = "release", policy = Clean)]
+pub struct ReleaseBranch;
 
 #[action(name = "cad.release", writes(Drawing::REVISION))]
 pub fn release(draft: &mut Draft<'_, Design, Release>, sheet: EntityRef<Sheet>) -> Result<(), Error> {
@@ -617,7 +635,7 @@ pub fn release(draft: &mut Draft<'_, Design, Release>, sheet: EntityRef<Sheet>) 
 program! {
     pub struct Design;
     name: "cad",
-    declare: [Part, Face, Faces, Build, FacePick, Drawing, Sheet, Dimension, Measure, Clean, Release],
+    declare: [Part, Face, Faces, Build, FacePick, Drawing, Sheet, Dimension, Measure, Waiver, Clean, ReleaseBranch, Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -676,6 +694,17 @@ installs one automatically for followed fields if none declares it.
 To enforce the gate on updates to a protected branch, including
 fast-forwards, list `gates(AllFollows)` in that branch's `WorthPolicy`.
 Creating a fork does not run this gate.
+
+On `release`, `bypassable_by = Waiver::Split` lets a principal holding that
+domain ability on the branch waive `NoSplit`. The commit records the waiver.
+`AllFollows` still blocks broken picks. Omit `bypassable_by` to require the
+row gate for everyone.
+
+For a hand-written `WorthGate`, import `PolicyGate` and `BranchGateDecl` from
+`worth::platform`. Implement `PolicyGate` with
+`const GATE: BranchGateDecl = BranchGateDecl::of::<Self>().bypassable_by(Waiver::Split.id());`.
+List the concrete type directly, for example `gates(AllFollows, StageLimit<3>)`.
+The policy uses each type’s `GATE` declaration.
 
 ## Ask a worker and admit the reply
 
