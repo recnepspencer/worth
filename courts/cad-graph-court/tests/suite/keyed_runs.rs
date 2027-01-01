@@ -30,7 +30,7 @@ fn run(principal: EntityId, key: u8, request: u8, issued: i64) -> KeyedRun {
 
 /// Runs a keyed bump of `face`'s tag by one, counting executions.
 fn bump(home: &Home, keyed: KeyedRun, face: EntityId, runs: &mut u32) -> KeyedOutcome<()> {
-    home.run_with_key(keyed, |tx, _| {
+    home.run_with_key(keyed, None, |tx, _| {
         *runs += 1;
         let tag = match tx
             .get(face, TAG)?
@@ -83,7 +83,7 @@ fn a_stated_precondition_is_part_of_the_request_a_key_is_bound_to() {
         let keyed = run(ALICE, 3, 1, 10).expect_cell(face, TAG, vec![Value::Int(expected)]);
         court
             .home
-            .run_with_key(keyed, |tx, _| {
+            .run_with_key(keyed, None, |tx, _| {
                 tx.put(face, TAG, vec![Value::Int(expected + 10)])
             })
             .unwrap()
@@ -103,7 +103,7 @@ fn repeated_contenders_see_in_flight_until_the_owner_commits_then_replay() {
     let mut runs = 0;
     let outer = court
         .home
-        .run_with_key(keyed.clone(), |tx, _| {
+        .run_with_key(keyed.clone(), None, |tx, _| {
             runs += 1;
             // Both retries finish while the original action still holds the key.
             for attempt in 2..=3 {
@@ -139,7 +139,7 @@ fn a_refused_action_releases_its_key_without_publishing() {
         name: "tag",
         entity: face,
     };
-    let refused = court.home.run_with_key(keyed.clone(), |tx, _| {
+    let refused = court.home.run_with_key(keyed.clone(), None, |tx, _| {
         tx.put(face, TAG, vec![Value::Int(40)])?;
         Err::<(), _>(refusal.clone())
     });
@@ -235,12 +235,12 @@ fn an_identical_retry_of_a_fixed_id_insert_under_a_precondition_replays() {
     };
     let first = court
         .home
-        .run_with_key(keyed(), |tx, _| insert(tx))
+        .run_with_key(keyed(), None, |tx, _| insert(tx))
         .unwrap();
     assert!(matches!(first, KeyedOutcome::Executed(..)));
     let again = court
         .home
-        .run_with_key(keyed(), |tx, _| insert(tx))
+        .run_with_key(keyed(), None, |tx, _| insert(tx))
         .unwrap();
     assert!(matches!(again, KeyedOutcome::Replayed { .. }), "{again:?}");
 }

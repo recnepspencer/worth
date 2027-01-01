@@ -127,10 +127,13 @@ impl<E: From<Error>> AttemptError<E> {
     }
 }
 
+type Preparation<'a, E> =
+    Box<dyn FnOnce(worth_relational::BranchHead, worth_relational::ReadView) -> Result<(), E> + 'a>;
+
 /// Runs `write` as admitted `action` under idempotency `key` for
 /// `request`. Only latest actions can retry on movement. Staged writes
 /// hand the settlement to the caller for separate publication.
-pub(super) fn run<
+pub(crate) fn run<
     P: worth_query_decl::lowering::ProgramScope,
     A,
     R,
@@ -144,6 +147,7 @@ pub(super) fn run<
     action: &ActionRun,
     codec: super::act::Codec<R>,
     write: Write<'_, P, A, R, E>,
+    prepare: Option<Preparation<'_, E>>,
     mut staging: Option<&mut Staging<'_, R, T, E>>,
 ) -> Result<T, E> {
     core.require_open()?;
@@ -162,7 +166,10 @@ pub(super) fn run<
     let mut attempts = 0_u8;
     // The final attempt's view, when one ran, is what its answer rests on.
     let attempt = || -> Result<T, AttemptError<E>> {
-        let outcome = core.rel.run_with_key(run, |tx: &mut Tx, made| {
+        let prepare = prepare.map(|work| -> Preparation<'_, AttemptError<E>> {
+            Box::new(move |head, view| work(head, view).map_err(AttemptError::Caller))
+        });
+        let outcome = core.rel.run_with_key(run, prepare, |tx: &mut Tx, made| {
             attempts = attempts.saturating_add(1);
             let view = basis.insert(tx.view()?);
             let drafted = action.draft(core, (tx, &*view), resources, &mut *write);

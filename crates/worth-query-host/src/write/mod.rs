@@ -47,11 +47,14 @@ use worth_id::EntityId;
 use worth_query_decl::lowering::{ActionDecl, ProgramScope};
 
 pub(crate) use account::note;
-pub(crate) use act::{act, Codec};
+pub(crate) use act::{act, attempt, Codec};
 pub(crate) use action::{sends_effects, ActionRun};
 pub use draft::Draft;
 pub(crate) use draft::DraftCore;
-pub use installed::{EphemeralAction, InstalledAction, InstalledTransition, ScheduledAction};
+pub use installed::{
+    EphemeralAction, InstalledAction, InstalledTransition, PreparedAction, ScheduledAction,
+};
+pub(crate) use keyed::run as run_keyed;
 pub use keyed::{Delivery, IdempotencyKey, ReplayReceipt};
 pub use ordered::{EditStage, EditView};
 use ordered::{EditStageCore, EditViewCore};

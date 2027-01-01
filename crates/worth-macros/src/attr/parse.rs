@@ -11,6 +11,8 @@ pub(super) fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
         let input = meta.value()?;
         if path.is_ident("initial") || path.is_ident("answered_by") {
             Value::Expr(Box::new(input.parse()?))
+        } else if path.is_ident("prepared") {
+            Value::Types(vec![input.parse()?])
         } else if path.is_ident("with") {
             if input.peek(syn::token::Paren) {
                 let content;

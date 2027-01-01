@@ -140,6 +140,54 @@ Name the field in `writes(Item::QUANTITY)`. Keep external work outside
 the body because an attempt can be retried. Return a refusal to abandon
 all writes in that attempt.
 
+## Stage an upload after checking for a retry
+
+Use `prepared = T` when an action needs work derived from its input and
+the head it will change. The handler takes the draft, any `with` resources
+in declaration order, a shared `&T`, then the ordinary input fields.
+Only the ordinary fields go in the action struct. Include every caller
+choice there, such as a content digest when the caller supplies the bytes.
+
+```rust
+# use worth::prelude::*;
+# #[entity(name = "files.document")]
+# pub struct Document { pub revision: u64, pub body: Option<BlobField<InlineBytes<256>>> }
+# program! {
+#     pub struct Files;
+#     name: "files",
+#     declare: [Document, Attach],
+#     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+# }
+#[action(name = "files.attach", writes(Document), prepared = StagedBlobId)]
+pub fn attach(d: &mut Draft<'_, Files, Attach>, ticket: &StagedBlobId,
+              doc: EntityRef<Document>) -> Result<(), Error> {
+    d.attach_blob(doc, Document::BODY, *ticket)
+}
+
+fn save(s: &Session<Files>, doc: EntityRef<Document>, key: IdempotencyKey)
+    -> Result<(), Error>
+{
+    let plan = s.plan(Attach { doc })?.keyed(key);
+    s.execute_prepared(&plan, |shown| {
+        let revision = shown.pin().view(doc)?.revision;
+        let mut upload = s.upload_blob()?;
+        upload.push(&revision.to_le_bytes())?;
+        upload.commit()
+    })
+}
+```
+
+For a reviewed action use `s.plan((shown.head(), key, input))?`.
+After checking authority, a matching receipt replays even if the branch
+has moved. A conflict, a busy or retired key, or a stale review on a miss
+skips preparation. On a miss the claim spans preparation and publication.
+The callback runs outside the transaction. A fresh transaction sees the
+new ticket and refuses a moved head, including for unkeyed plans.
+Preparation can run again after failure. Keep it safe to retry and release
+unused tickets with `worth::platform::host::BlobUpload::abort_staged` when appropriate.
+Use `execute_prepared` directly. Quorum and fresh authentication cannot
+authorize a value outside the plan.
+
 ## Read exactly what this principal may see
 
 For a field that may be hidden, return `Answer<Disclosed<i64>>` from a

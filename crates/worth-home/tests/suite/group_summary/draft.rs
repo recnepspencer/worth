@@ -313,7 +313,7 @@ fn home_recheck_rejects_authority_lost_after_the_attempt_reads() {
     let parked = time.clone();
     let attempt = run.clone();
     let pending = spawn(move || {
-        writer.run_with_key(attempt, |tx, _| {
+        writer.run_with_key(attempt, None, |tx, _| {
             tx.expect_head(&head)?;
             assert_eq!(tx.group_total(SUM, owner, &[Value::Int(7)]), Ok((0, 0)));
             parked.samples.store(1, Ordering::SeqCst);
@@ -332,7 +332,7 @@ fn home_recheck_rejects_authority_lost_after_the_attempt_reads() {
         Err(Error::Conflict(ConflictReason::ReadSetChanged))
     ));
     assert!(
-        matches!(home.run_with_key(run, |tx, _| tx.group_total(SUM, owner, &[Value::Int(7)])),
+        matches!(home.run_with_key(run, None, |tx, _| tx.group_total(SUM, owner, &[Value::Int(7)])),
         Err(Error::UnknownEntity(id)) if id == owner)
     );
 }

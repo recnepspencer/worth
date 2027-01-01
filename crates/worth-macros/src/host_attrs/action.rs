@@ -82,6 +82,30 @@ pub(crate) fn action(
     let vis = func.vis.clone();
     let mut attrs = parse_attr_args(attr, fn_ident.span())?;
     let ty_ident = struct_ident(&mut attrs, &fn_ident)?;
+    let prepared = attrs.take("prepared")?;
+    let prepared = if let Some(entry) = &prepared {
+        for key in [
+            "quorum",
+            "branch_quorum",
+            "fresh_auth",
+            "schedule",
+            "ephemeral",
+            "webhook",
+        ] {
+            if attrs.has(key) {
+                return Err(Error::new(
+                    attrs.get(key)?.span(),
+                    format!("prepared actions cannot declare `{key}`"),
+                ));
+            }
+        }
+        let [ty] = entry.types()? else {
+            return Err(Error::new(entry.span(), "write `prepared = Type`"));
+        };
+        Some(ty)
+    } else {
+        None
+    };
     if let Some(hook) = attrs.group("webhook")? {
         return super::webhook::emit(attrs, hook, ty_ident, func);
     }
@@ -161,11 +185,31 @@ pub(crate) fn action(
         }
     }
 
+    if let Some(ty) = prepared {
+        let Some(FnArg::Typed(arg)) = inputs_iter.next() else {
+            return Err(Error::new(
+                ty.span(),
+                "expected a prepared reference after the draft and any resources",
+            ));
+        };
+        if !matches!(arg.ty.as_ref(), Type::Reference(r) if r.mutability.is_none()) {
+            return Err(Error::new(
+                arg.span(),
+                "the prepared parameter must be a shared reference",
+            ));
+        }
+    }
     let mut remaining: Vec<&mut FnArg> = inputs_iter.collect();
     let takes_occurrence = remaining.first().is_some_and(|arg| match arg {
         FnArg::Typed(pt) => is_occurrence_ty(pt.ty.as_ref()),
         FnArg::Receiver(_) => false,
     });
+    if takes_occurrence && prepared.is_some() {
+        return Err(Error::new(
+            fn_ident.span(),
+            "scheduled actions cannot use preparation",
+        ));
+    }
     if takes_occurrence {
         remaining.remove(0);
     }
@@ -273,63 +317,90 @@ pub(crate) fn action(
     };
     let combined_where = combine_where(where_predicates, &extra_resource_bounds);
 
-    let installed_impl = if takes_occurrence {
-        TokenStream::new()
-    } else if projected {
-        if generic_program {
-            return Err(Error::new(
-                fn_ident.span(),
-                "a part action takes its concrete part draft",
-            ));
-        }
+    if projected && generic_program && !takes_occurrence {
+        return Err(Error::new(
+            fn_ident.span(),
+            "a part action takes its concrete part draft",
+        ));
+    }
+    let (scope, params, bounds, setup, arg) = if projected {
+        (
+            quote!(P),
+            quote!(<P: ::worth_query_decl::lowering::Contains<#program_ty>>),
+            quote!(where #program_ty: ::worth_query_decl::lowering::ProjectResources<P>),
+            quote!(let draft=__draft; let __resources= &<#program_ty as ::worth_query_decl::lowering::ProjectResources<P>>::project_resources(__resources);),
+            projected_arg,
+        )
+    } else {
+        (
+            quote!(#program_ty),
+            quote!(#generics),
+            combined_where,
+            TokenStream::new(),
+            draft_arg,
+        )
+    };
+
+    let resource_ty = quote!(<#scope as ::worth_query_decl::lowering::ProgramScope>::Resources);
+    let prepared_arg = prepared.map(|_| quote!(, __prepared));
+    let call = quote! {
+        #setup
+        let _ = (&__input, __resources);
+        #call_target(#arg #(, #res_args)* #prepared_arg #(, #field_args)*)
+    };
+    let prepared_impl = prepared.map(|ty| {
         quote! {
-            impl<P: ::worth_query_decl::lowering::Contains<#program_ty>> ::worth_query_host::#installed<P> for #ty_ident where #program_ty: ::worth_query_decl::lowering::ProjectResources<P> {
-                type #output=#ok_ty; #key
-                type Refusal=#err_ty;
-                fn apply(draft:&mut ::worth_query_host::Draft<'_,P,Self>,__input:Self,resources:&P::Resources)->::core::result::Result<Self::#output,Self::Refusal>{
-                    let __resources=&<#program_ty as ::worth_query_decl::lowering::ProjectResources<P>>::project_resources(resources);
-                    #call_target(#projected_arg #(, #res_args)* #(, #field_args)*)
+            impl #params ::worth_query_host::PreparedAction<#scope> for #ty_ident #bounds {
+                type Prepared = #ty;
+                fn apply_prepared(
+                    __draft: &mut ::worth_query_host::Draft<'_, #scope, Self>,
+                    __input: Self,
+                    __prepared: &Self::Prepared,
+                    __resources: &#resource_ty,
+                ) -> ::core::result::Result<Self::Made, Self::Refusal> {
+                    #call
                 }
             }
         }
+    });
+    let installed_impl = if takes_occurrence {
+        TokenStream::new()
     } else {
+        let requirement = prepared.map(|_| {
+            quote!(
+                const REQUIRES_PREPARATION: bool = true;
+            )
+        });
+        let apply = if prepared.is_some() {
+            quote! {
+                ::core::result::Result::Err(::worth_query_host::Error::unsupported(
+                    <Self as ::worth_query_decl::lowering::WorthAction>::ACTION.name(),
+                    "use Session::execute_prepared for this action",
+                ).into())
+            }
+        } else {
+            call
+        };
         quote! {
-            impl #generics ::worth_query_host::#installed<#program_ty> for #ty_ident #combined_where {
+            impl #params ::worth_query_host::#installed<#scope> for #ty_ident #bounds {
+                #requirement
                 type #output = #ok_ty;
                 #key
                 type Refusal = #err_ty;
-
                 fn apply(
-                    __draft: &mut ::worth_query_host::Draft<'_, #program_ty, Self>,
+                    __draft: &mut ::worth_query_host::Draft<'_, #scope, Self>,
                     __input: Self,
-                    __resources: &<#program_ty as ::worth_query_decl::lowering::ProgramScope>::Resources,
+                    __resources: &#resource_ty,
                 ) -> ::core::result::Result<Self::#output, Self::Refusal> {
-                    let _ = (&__input, __resources);
-                    #call_target(#draft_arg #(, #res_args)* #(, #field_args)*)
+                    #apply
                 }
             }
+            #prepared_impl
         }
     };
 
     let scheduled_impl = if scheduled_flag || takes_occurrence {
         let occurrence = takes_occurrence.then(|| quote!(, __occ));
-        let (scope, params, bounds, setup, arg) = if projected {
-            (
-                quote!(P),
-                quote!(<P: ::worth_query_decl::lowering::Contains<#program_ty>>),
-                quote!(where #program_ty: ::worth_query_decl::lowering::ProjectResources<P>),
-                quote!(let draft=__draft; let __resources= &<#program_ty as ::worth_query_decl::lowering::ProjectResources<P>>::project_resources(__resources);),
-                projected_arg,
-            )
-        } else {
-            (
-                quote!(#program_ty),
-                quote!(#generics),
-                combined_where,
-                TokenStream::new(),
-                draft_arg,
-            )
-        };
         quote! {
             impl #params ::worth_query_host::ScheduledAction<#scope> for #ty_ident #bounds {
                 fn apply_scheduled(

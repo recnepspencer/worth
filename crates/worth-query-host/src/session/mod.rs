@@ -13,6 +13,7 @@ mod gesture;
 mod governance;
 mod landing;
 mod merges;
+mod prepared;
 mod preview;
 mod records;
 mod refs;
@@ -320,7 +321,8 @@ impl<P: ProgramScope> Session<P> {
     {
         let branch = self.current_branch()?;
         let resources = self.resources_ref()?;
-        let mut request = plan.resolve(self.program().name(), branch, self.reader(), proof)?;
+        let request = plan.resolve(self.program().name(), branch, self.reader(), proof)?;
+        request.require_ordinary::<P>()?;
         let (made, delivery) = crate::write::act(
             &self.inner.core,
             resources,
@@ -330,7 +332,13 @@ impl<P: ProgramScope> Session<P> {
             plan.intent(),
             request.repeat,
             Some(crate::write::Codec::identity()),
-            &mut |draft| request.apply(draft, resources, &mut check),
+            &mut |draft| {
+                request.apply(draft, None, |draft, input| {
+                    let output = A::apply(draft, input, resources)?;
+                    check(&output)?;
+                    Ok::<_, E>(output)
+                })
+            },
             None,
         )?;
         if matches!(delivery, Some(Delivery::Replayed(_))) {

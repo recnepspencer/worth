@@ -76,10 +76,7 @@ impl<'a> ActionRun<'a> {
         if keyed.is_some() {
             view.require_on_branch(Ability::Commit)?;
         }
-        if let Some(ability) = decl.required_ability() {
-            let permitted = view.permits_acting(ability, GrantTarget::Entity(subject))?;
-            Self::decide(&decl, subject, permitted, actor.principal())?;
-        }
+        run.check_required(&view)?;
         let admission = match decl.fresh_auth_policy() {
             None => None,
             Some(_) => {
@@ -146,6 +143,20 @@ impl<'a> ActionRun<'a> {
             ..run
         })
     }
+    pub(crate) fn check_preparation(&self, view: &ReadView) -> Result<(), Error> {
+        view.require_on_branch(Ability::Enter)?;
+        view.require_on_branch(Ability::Commit)?;
+        self.check_required(view)
+    }
+
+    fn check_required(&self, view: &ReadView) -> Result<(), Error> {
+        if let Some((ability, subject)) = self.required() {
+            let permitted = view.permits_acting(ability, GrantTarget::Entity(subject))?;
+            Self::decide(&self.decl, subject, permitted, view.audience().principal())?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn admission(&self) -> Option<FreshAuthAdmission> {
         self.admission.map(|(admission, _)| admission)
     }

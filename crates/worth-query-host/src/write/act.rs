@@ -81,6 +81,7 @@ pub(crate) fn act<
                 &action,
                 codec.ok_or_else(Error::release_unavailable)?,
                 write,
+                None,
                 staging.as_mut(),
             )
         }
@@ -91,7 +92,7 @@ pub(crate) fn act<
     Ok(answer)
 }
 
-fn attempt<P: ProgramScope, A, R, E: From<Error>>(
+pub(crate) fn attempt<P: ProgramScope, A, R, E: From<Error>>(
     core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
     action: &ActionRun<'_>,

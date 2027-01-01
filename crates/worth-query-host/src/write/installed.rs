@@ -21,6 +21,9 @@ use crate::Error;
 )]
 // v2-guard: law-trait
 pub trait InstalledAction<P: ProgramScope>: WorthAction + WorthRow {
+    /// Whether even a receipt lookup must use `Session::execute_prepared`.
+    const REQUIRES_PREPARATION: bool = false;
+
     /// Typed value returned when the action commits.
     type Made: worth_query_decl::Made;
     /// Optional canonical address declared by once_per.
@@ -35,6 +38,23 @@ pub trait InstalledAction<P: ProgramScope>: WorthAction + WorthRow {
     fn apply(
         draft: &mut Draft<'_, P, Self>,
         input: Self,
+        resources: &P::Resources,
+    ) -> Result<Self::Made, Self::Refusal>;
+}
+
+/// An installed action that consumes caller work derived from the shown head.
+/// Use [`Session::execute_prepared`](crate::Session::execute_prepared).
+/// A `#[action(prepared = T, ...)]` handler takes the draft, any `with`
+/// resources in declaration order, `&T`, then the canonical input fields.
+// v2-guard: law-trait
+pub trait PreparedAction<P: ProgramScope>: InstalledAction<P> {
+    /// Derived from the input and the shown head. Never part of the receipt identity.
+    type Prepared;
+
+    fn apply_prepared(
+        draft: &mut Draft<'_, P, Self>,
+        input: Self,
+        prepared: &Self::Prepared,
         resources: &P::Resources,
     ) -> Result<Self::Made, Self::Refusal>;
 }
