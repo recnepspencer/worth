@@ -1,7 +1,7 @@
 error[E0308]: mismatched types
-  --> tests/suite/ui/typed_approval_wrong_plan_subject.rs:62:40
+  --> tests/suite/ui/typed_approval_wrong_plan_subject.rs:64:40
    |
-62 |     let _ = session.plan(Close { book: other });
+64 |     let _ = session.plan(Close { book: other });
    |                                        ^^^^^ expected `EntityRef<Book>`, found `EntityRef<Other>`
    |
    = note: expected struct `EntityRef<Book>`

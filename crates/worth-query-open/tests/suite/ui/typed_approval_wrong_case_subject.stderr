@@ -1,25 +1,9 @@
-error[E0631]: type mismatch in closure arguments
-  --> tests/suite/ui/typed_approval_wrong_case_subject.rs:54:21
+error[E0308]: mismatched types
+  --> tests/suite/ui/typed_approval_wrong_case_subject.rs:38:10
    |
-54 |     let _ = builder.bind_case::<Close>(
-   |                     ^^^^^^^^^ expected due to this
-55 |         |reads: &Reads<'_, Ap, CloseCase>, _subject: EntityRef<Other>, _action: &Close| {
-   |         ------------------------------------------------------------------------------- found signature defined here
+38 | #[derive(WorthAction)]
+   |          ^^^^^^^^^^^ expected `EntityRef<Other>`, found `EntityRef<Book>`
    |
-   = note: expected closure signature `for<'a, 'b, 'read> fn(&'a Reads<'read, Ap, CloseCase>, EntityRef<Book>, &'b Close) -> _`
-              found closure signature `fn(&Reads<'_, Ap, CloseCase>, EntityRef<Other>, &Close) -> _`
-note: required by a bound in `worth_query_open::builder::registrations::<impl HomeBuilder<P>>::bind_case`
-  --> src/builder/registrations.rs
-   |
-   |       pub fn bind_case<A: Approves>(
-   |              --------- required by a bound in this associated function
-   |           mut self,
-   |           produce: impl for<'read> Fn(
-   |  _______________________^
-   | |                 &Reads<'read, P, A::Case>,
-   | |                 EntityRef<<A::Case as WorthApprovalCase>::Subject>,
-   | |                 &A,
-...  |
-   | |                 Error,
-   | |             > + Send
-   | |_____________^ required by this bound in `worth_query_open::builder::registrations::<impl HomeBuilder<P>>::bind_case`
+   = note: expected struct `EntityRef<Other>`
+              found struct `EntityRef<Book>`
+   = note: this error originates in the derive macro `WorthAction` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -1,5 +1,5 @@
-error[E0599]: no method named `insert` found for reference `&Reads<'_>` in the current scope
- --> tests/suite/ui/read_cannot_write.rs:5:7
-  |
-5 |     r.insert(())
-  |       ^^^^^^ method not found in `&Reads<'_>`
+error[E0599]: no method named `insert` found for reference `&Reads<'_, Shop>` in the current scope
+  --> tests/suite/ui/read_cannot_write.rs:11:7
+   |
+11 |     r.insert(())
+   |       ^^^^^^ method not found in `&Reads<'_, Shop>`
