@@ -15,7 +15,7 @@ mod run;
 mod validate;
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -269,6 +269,9 @@ impl<'a> Engine<'a> {
         left: &mut Left,
     ) -> Result<Option<(Settled, Option<Leader<'a>>)>, Ended> {
         let mut stack = Vec::new();
+        // Recall never joins flights, so it must detect cycles among
+        // historical answers itself. Track only the suspended ancestors.
+        let mut active = BTreeSet::new();
         let mut frame = Frame::new(root);
         let mut returned = None;
         loop {
@@ -276,18 +279,27 @@ impl<'a> Engine<'a> {
                 Some(body) if stack.is_empty() => Some(&mut **body),
                 _ => None,
             };
-            returned = match self.advance(at, &mut frame, returned, own, left) {
-                Ok(Step::Child(question)) => {
-                    // A cycle is met here as a flight that waits for itself.
-                    let child = self.request(&question);
-                    match child {
-                        Ok(child) => {
-                            stack.push(std::mem::replace(&mut frame, Frame::new(child)));
-                            None
-                        }
-                        Err(error) => Some(Err(error.into())),
-                    }
+            let mut pop = || {
+                let parent: Frame<'a> = stack.pop()?;
+                if self.mode == Mode::Recall {
+                    active.remove(&parent.request.identity());
                 }
+                Some(parent)
+            };
+            returned = match self.advance(at, &mut frame, returned, own, left) {
+                Ok(Step::Child(question)) => match self.request(&question) {
+                    Ok(child) => {
+                        if self.mode == Mode::Recall {
+                            active.insert(frame.request.identity());
+                            if active.contains(&child.identity()) {
+                                return Ok(None);
+                            }
+                        }
+                        stack.push(std::mem::replace(&mut frame, Frame::new(child)));
+                        None
+                    }
+                    Err(error) => Some(Err(error.into())),
+                },
                 Ok(Step::Absent) => return Ok(None),
                 Ok(Step::Done(settled)) => {
                     let private = matches!(self.mode, Mode::Private { .. });
@@ -299,7 +311,7 @@ impl<'a> Engine<'a> {
                         let done = &mut lock(&self.book).done;
                         done.insert(frame.request.identity(), settled.clone());
                     }
-                    let Some(parent) = stack.pop() else {
+                    let Some(parent) = pop() else {
                         return Ok(Some((settled, frame.lead)));
                     };
                     self.deliver(frame.lead.take(), &settled);
@@ -307,7 +319,7 @@ impl<'a> Engine<'a> {
                     Some(Ok(settled))
                 }
                 Err(ended) => {
-                    let parent = stack.pop().filter(|_| !aborts(&ended));
+                    let parent = pop().filter(|_| !aborts(&ended));
                     let Some(parent) = parent else {
                         return Err(ended);
                     };

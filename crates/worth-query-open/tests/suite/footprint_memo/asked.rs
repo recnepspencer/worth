@@ -57,6 +57,8 @@ pub enum Quoting {
     Present(Vec<Id>) = 9,
     /// The [`packed`] question, asked twice.
     Twice(RawBytes) = 10,
+    /// Ask the other good while this one weighs one.
+    Ring(Id, Id) = 11,
 }
 
 #[worth_query_decl::question(name = "tariff.quote", question = Quoting, output = u64, refusal = TurnedDown, uses(Quote),)]
@@ -120,7 +122,10 @@ fn quote(
         Quoting::Band(id, number) | Quoting::Through(id, number) | Quoting::Spread(id, number) => {
             (Some(*id), *number)
         }
-        Quoting::Chosen(id, _) | Quoting::Wide(id, _) | Quoting::DeafAfter(id) => (Some(*id), 1),
+        Quoting::Chosen(id, _)
+        | Quoting::Wide(id, _)
+        | Quoting::DeafAfter(id)
+        | Quoting::Ring(id, _) => (Some(*id), 1),
         Quoting::Round | Quoting::Deaf | Quoting::Present(_) | Quoting::Twice(_) => (None, 0),
     };
     ran.log.lock().unwrap().push((good, number));
@@ -170,6 +175,10 @@ fn quote(
             let bands: Vec<_> = (0..5_000).map(|n| Quoting::Band(good(n), n)).collect();
             c.ask_each::<Quote>(&bands)?.into_iter().map(given).sum()
         }
+        Quoting::Ring(here, other) => match c.field(*here, Good::WEIGHT)?.present() {
+            Some(1) => ask(Quoting::Ring(*other, *here)),
+            _ => Ok(0),
+        },
         Quoting::Round => ask(Quoting::Round),
         Quoting::Deaf => deaf(9),
         Quoting::DeafAfter(id) => deaf(ask(Quoting::Band(*id, 0))?),

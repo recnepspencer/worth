@@ -233,3 +233,31 @@ fn ending_the_readers_grant_hides_their_own_warm_answer() {
         .unwrap();
     miss(&home, &pin, &asked, &ran);
 }
+
+#[test]
+fn historical_answers_that_form_a_cycle_cannot_be_recalled() {
+    let (ran, home, s) = world(32);
+    let ids = goods(&s, 2);
+    let (a, b) = (ids[0], ids[1]);
+    let first = Quoting::Ring(a, b);
+    weigh(&s, a, 1);
+    assert_eq!(ask(&s, &first), Answered(0));
+    assert_eq!(ran.take(), [1, 1]);
+
+    act(
+        &s,
+        vec![
+            TariffOp::SetWeight { good: a, weight: 0 },
+            TariffOp::SetWeight { good: b, weight: 1 },
+        ],
+    );
+    assert_eq!(ask(&s, &Quoting::Ring(b, a)), Answered(0));
+    assert_eq!(ran.take(), [1, 1]);
+
+    // Each old parent still sees its own weight, but now each needs the other.
+    weigh(&s, a, 1);
+    let pin = s.pin().unwrap();
+    miss(&home, &pin, &first, &ran);
+    let error = pin.demand::<Quote>(&first).unwrap_err();
+    assert_eq!(error.code(), "HOST_MEMO_CYCLE");
+}

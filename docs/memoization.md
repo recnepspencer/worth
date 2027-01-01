@@ -54,7 +54,8 @@ returns `Some(reply)` only when the same pin can release that answer without
 running any recipe. It checks dependencies in the same order as `ask` and
 never joins a run in progress. If even one needed child would have to run,
 the result is `None`, even if that child would return the same value.
-Storage and release errors still propagate. A question requiring a fresh
+If answers kept from different commits form a cycle, lookup also returns
+`None`. Storage and release errors still propagate. A question requiring a fresh
 occurrence is unsupported. Only `ReadHead` exposes this lookup, so recipes
 cannot branch on cache state through `Reads`.
 

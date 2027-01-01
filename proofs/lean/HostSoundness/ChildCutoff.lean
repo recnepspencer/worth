@@ -21,6 +21,7 @@ Engine::publish fences release even after a miss. The recall entry point in
 crates/worth-query-host/src/memo/answers/engine/root.rs discards partial hits.
 Mutants omit the child availability, authority or reuse check.
 Unmodeled Rust paths: scheduling, codecs, storage and the policy evaluator.
+recallOnly assumes termination. Engine::walk guards it with a set of active frame identities.
 Rust witnesses: crates/worth-query-open/tests/suite/footprint_memo/asked/conformance.rs::ordered_cutoff_matches_the_proved_vectors
 and crates/worth-query-open/tests/suite/footprint_memo/asked/recall.rs::recall_matches_the_proved_child_edits
 -/
