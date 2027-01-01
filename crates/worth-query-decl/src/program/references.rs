@@ -1,7 +1,7 @@
 //! Reference posture is checked for every persisted field, including edge payloads.
 use super::assemble::Catalog;
 use crate::{
-    decl::{Read, RowScope},
+    decl::{ComponentDecl, ComponentJoin, GroupDecl, Read, RowScope},
     kernel::{weak_input, WeakInput},
     row::Posture,
     Error,
@@ -183,9 +183,9 @@ fn admits_link(field: &crate::row::FieldDecl, relation: &crate::decl::RelationDe
         && relation.on_delete() != DeleteRule::Detach
 }
 
-/// Enumerate the authored values a required callback can receive. Group keys
-/// are supplied separately from the flattened read manifest. Witnessed paths
-/// and pairs have their own endpoint disclosure contract.
+/// Include authored inputs that determine the subject even when the callback
+/// never reads them. Group keys and component links are separate from the
+/// flattened manifest. Witnessed paths and pairs have their own disclosure contract.
 fn check_inputs(catalog: &Catalog<'_>) -> Result<(ProducerRefs, ProducerRefs), Error> {
     let parts = catalog.parts;
     let mut fields = ProducerRefs::new();
@@ -193,13 +193,38 @@ fn check_inputs(catalog: &Catalog<'_>) -> Result<(ProducerRefs, ProducerRefs), E
     for producer in parts.producers {
         let inputs = producer.inputs();
         if let Some(subject) = producer.subject_entity() {
-            if let Some(group) = producer.group {
+            if let Some(&GroupDecl {
+                name: _,
+                owner: _,
+                fields: positions,
+                components,
+            }) = producer.group
+            {
                 keys.extend(
-                    group
-                        .fields
+                    positions
                         .iter()
                         .map(|&pos| (subject.name(), usize::from(pos))),
                 );
+                if let Some(ComponentDecl {
+                    prescribed: _,
+                    joins,
+                }) = components
+                {
+                    for &join in joins {
+                        match join {
+                            // Relation endpoints are admitted by the graph write.
+                            ComponentJoin::Relation(_) => {}
+                            ComponentJoin::Link {
+                                row,
+                                from,
+                                to,
+                                participates: _,
+                            } => {
+                                keys.extend([from, to].map(|pos| (row.name(), usize::from(pos))));
+                            }
+                        }
+                    }
+                }
             }
             for read in inputs.manifest {
                 let id = match read {
@@ -215,9 +240,9 @@ fn check_inputs(catalog: &Catalog<'_>) -> Result<(ProducerRefs, ProducerRefs), E
                         );
                         continue;
                     }
-                    // These return admitted endpoints, names, computed results
-                    // or membership, never a stored weak field. Included sets
-                    // have already been expanded by ProducerDecl::inputs.
+                    // These reads add no authored reference slots. Membership
+                    // inputs are classified above and ProducerDecl::inputs
+                    // has already expanded included sets.
                     Read::Outgoing(_)
                     | Read::Incoming(_)
                     | Read::Predecessor(_)
