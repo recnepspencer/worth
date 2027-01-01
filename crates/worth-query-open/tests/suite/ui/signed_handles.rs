@@ -1,7 +1,7 @@
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthProgram, WorthEntity};
 use worth_query_decl::lowering::{ProgramScope, WorthAction, WorthEntity};
-use worth_query_host::{ActionPlan, ApprovalDigest, ConflictReview, Draft, Error, InstalledAction, RefTransaction, Session, StagedPreview};
-use worth_query_ops::{OpsRefTransactionExt, OpsSessionExt, SignedMergePlan, StagedSignedMerge};
+use worth_query_host::{ActionPlan, ApprovalDigest, ConflictReview, Draft, Error, InstalledAction, Session, ProposedWorld};
+use worth_query_host::{SignedMergePlan, StagedSignedMerge};
 
 #[derive(WorthEntity)]
 #[worth(name="sign.entry")]
@@ -32,8 +32,8 @@ worth_program! {
     declare: [Entry,Other, Sign],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
-fn undeclared(r: RefTransaction<'_,Program>, m:&ConflictReview<Program>) {
-    let _ = r.plan_signed_merge(m,[0;32], Extra{});
+fn undeclared(m:&ConflictReview<Program>) {
+    let _ = m.land_with(Extra{});
 }
 fn direct(s:&Session<Program>, a:&ActionPlan<Sign>) {
     let _ = s.prepare_signed_merge(a,None,|_|Ok(()));
@@ -41,7 +41,7 @@ fn direct(s:&Session<Program>, a:&ActionPlan<Sign>) {
 fn escape(s:&Session<Program>, p:&SignedMergePlan<Program,Sign>) {
     let _ = s.inspect_signed_merge(p,|_,view|Ok(view));
 }
-fn substitute(s:&Session<Program>, preview:StagedPreview<Program,()>, digest:ApprovalDigest) {
+fn substitute(s:&Session<Program>, preview:ProposedWorld<Program,()>, digest:ApprovalDigest) {
     let _ = s.publish_signed_merge(preview);
     let _ = s.publish_signed_merge(digest);
 }

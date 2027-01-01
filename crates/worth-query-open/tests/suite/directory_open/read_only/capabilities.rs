@@ -20,7 +20,7 @@ fn parity(
         snapshot
             .can(
                 session.principal(),
-                session.branch().unwrap(),
+                session.current_branch().unwrap(),
                 ability,
                 target
             )

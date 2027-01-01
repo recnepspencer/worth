@@ -9,6 +9,7 @@ mod blobs;
 mod branches;
 mod conflict;
 mod durability;
+mod gesture;
 mod governance;
 mod landing;
 mod merges;
@@ -43,6 +44,7 @@ pub use refs::RefTransaction;
 pub use review::ConflictReview;
 pub use secrets::reveal_intent;
 pub(crate) use shared::{changed_fields, PageRows, Point, SharedPage, Transition};
+pub use signed::{SignedMergePlan, SignedMergePreparation, StagedSignedMerge};
 pub use undo::SessionHistory;
 
 pub(crate) use watches::{LiveId, Watches};
@@ -55,12 +57,13 @@ use crate::{
 };
 
 /// One principal's session on a home of program `P`.
-/// Reviewers call `OpsSessionExt::inspect_signed_merge` before voting. The original
+/// Reviewers call `Session::inspect_signed_merge` before voting. The original
 /// publisher prepares and consumes the stage. After losing a reply, use
-/// `OpsSessionExt::signed_merge_status` with the original ticket and digest.
+/// `Session::signed_merge_status` with the original ticket and digest.
 pub struct Session<P: ProgramScope> {
     pub(crate) inner: SessionCore,
     pub(crate) resources: Arc<OnceLock<P::Resources>>,
+    gesture: Option<gesture::Gesture>,
     program: PhantomData<fn(P) -> P>,
 }
 
@@ -81,6 +84,7 @@ impl<P: ProgramScope> Home<P> {
         Ok(Session {
             inner: SessionCore::open(&self.core, principal)?,
             resources: self.resources.clone(),
+            gesture: None,
             program: PhantomData,
         })
     }
@@ -143,6 +147,7 @@ impl<P: ProgramScope> Session<P> {
         Session {
             inner: self.inner.part(),
             resources: projected,
+            gesture: None,
             program: PhantomData,
         }
     }
@@ -183,8 +188,8 @@ impl<P: ProgramScope> Session<P> {
     }
     /// The branch this session reads and commits on.
     #[inline]
-    pub fn branch(&self) -> Result<BranchId, Error> {
-        self.inner.branch()
+    pub fn current_branch(&self) -> Result<BranchId, Error> {
+        self.inner.current_branch()
     }
     /// Whether the principal may enter `branch`; a branch that does not
     /// exist is as unreadable as one it may not enter.
@@ -237,7 +242,7 @@ impl<P: ProgramScope> Session<P> {
     where
         P: Declares<Action, A>,
     {
-        let branch = self.branch()?;
+        let branch = self.current_branch()?;
         let resources = self.resources_ref()?;
         let mut request = run.resolve(branch, self.principal())?;
         let subject = request.subject;
@@ -275,9 +280,12 @@ impl<P: ProgramScope> Session<P> {
     #[inline]
     pub fn pin_at(&self, target: PinTarget) -> Result<PinnedSnapshot<P>, Error> {
         match target {
-            PinTarget::Commit(commit) => {
-                PinnedSnapshot::at(&self.inner.core, self.branch()?, self.reader(), commit)
-            }
+            PinTarget::Commit(commit) => PinnedSnapshot::at(
+                &self.inner.core,
+                self.current_branch()?,
+                self.reader(),
+                commit,
+            ),
             PinTarget::Branch(branch) => {
                 PinnedSnapshot::head(&self.inner.core, branch, self.reader())
             }

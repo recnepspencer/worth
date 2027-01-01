@@ -67,6 +67,7 @@ mod suite {
     mod branching_document;
     mod budgeted_decoding;
     mod cache_refinement_vectors;
+    mod cad_review;
     mod candidate_memos;
     mod capability_probes;
     mod causal_inspection;

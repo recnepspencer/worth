@@ -11,14 +11,12 @@ HOST, OPEN, OPS, RUNTIME = (
 CUTS = {
     HOST: {OPEN, OPS},
     OPS: {OPEN},
-    "worth-review-pkg": {OPS},
 }
 # Production-only cuts (normal + build); integration tests may use them.
 PROD_CUTS = {
     OPEN: {OPS},
     "worth-http": {OPEN, OPS},
     "worth-net": {OPEN},
-    "worth-review-pkg": {OPEN},
 }
 PRODUCTION = ("dependencies", "build-dependencies")
 DEFAULT_RUNTIME_CALLERS = frozenset({HOST, OPEN, OPS})

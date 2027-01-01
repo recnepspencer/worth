@@ -6,7 +6,7 @@
 
 use dst_court::Rng;
 use worth_query_decl::Timestamp;
-use worth_query_host::{Acted, Error, PreparedPreview, Run, RunKey};
+use worth_query_host::{Acted, Error, Proposal, Run, RunKey};
 use worth_query_open::Clock;
 use worth_query_ops::EffectState;
 use worth_query_ops::{
@@ -90,7 +90,7 @@ pub fn run(world: &World, plan: &Plan, run: &KeyRun) -> Answer {
             }
         })
     } else {
-        let prepared = world.editor.prepare_preview(
+        let prepared = world.editor.with_run(
             {
                 let request = Run::fresh(input());
                 match mode {
@@ -101,8 +101,8 @@ pub fn run(world: &World, plan: &Plan, run: &KeyRun) -> Answer {
             |_, _| Ok(()),
         );
         prepared.and_then(|prepared| match prepared {
-            PreparedPreview::Settled((), staged) => world.editor.publish_preview(staged),
-            PreparedPreview::Answered(acted) => Ok(acted),
+            Proposal::Settled((), staged) => staged.publish(),
+            Proposal::Answered(acted) => Ok(acted),
         })
     };
     let retired = key

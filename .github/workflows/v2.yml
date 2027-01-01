@@ -137,7 +137,7 @@ jobs:
           trap 'rm -rf "$conf_dir"' EXIT
           cp tools/clippy-worth-app.toml "$conf_dir/clippy.toml"
           CLIPPY_CONF_DIR="$conf_dir" cargo clippy --no-deps --lib \
-            -p bank-program -p fund-workbench -p worth-review-pkg -p worth-workshop \
+            -p bank-program -p fund-workbench -p worth-workshop \
             -- -D clippy::disallowed-methods -D warnings
       - uses: actions/setup-node@v4
         if: matrix.task != 'lint'

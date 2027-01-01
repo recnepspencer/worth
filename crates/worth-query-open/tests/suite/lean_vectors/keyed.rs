@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use worth_query_decl::{EntityId, Timestamp};
-use worth_query_host::{Acted, Error, PreparedPreview, Run, RunKey, Session};
+use worth_query_host::{Acted, Error, Proposal, Run, RunKey, Session};
 
 use super::{definition, items, numbers, vector};
 use crate::suite::effects_and_schedules::{
@@ -92,7 +92,7 @@ fn staged(
     n: u64,
 ) -> Result<Acted<OpsOut>, Error> {
     let request = Run::fresh(send_n(n));
-    let prepared = session.prepare_preview(
+    let prepared = session.with_run(
         match run {
             Some(key) => request.with_request_key(key),
             None => request,
@@ -100,8 +100,8 @@ fn staged(
         |_, _| Ok(()),
     )?;
     match prepared {
-        PreparedPreview::Settled((), staged) => session.publish_preview(staged),
-        PreparedPreview::Answered(acted) => Ok(acted),
+        Proposal::Settled((), staged) => staged.publish(),
+        Proposal::Answered(acted) => Ok(acted),
     }
 }
 

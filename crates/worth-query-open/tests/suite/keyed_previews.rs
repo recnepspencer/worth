@@ -1,4 +1,4 @@
-//! A keyed run staged by `Session::prepare_preview` settles once and lands
+//! A keyed run staged by `Session::with_run` settles once and lands
 //! that settlement with its receipt in one commit. Its key means what it
 //! means to `Session::act`: a committed one replays at either door whatever
 //! moved since, live or reopened, and only a commit uses one.
@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use worth_query_decl::{EntityId, Timestamp};
 use worth_query_host::{
-    Acted, Error, Home, PreparedPreview, Run, RunKey, Session, SnapshotRead, StagedPreview, Stamp,
+    Acted, Error, Home, Proposal, ProposedWorld, Run, RunKey, Session, SnapshotRead, Stamp,
 };
 use worth_query_open::RamDisk;
 
@@ -25,7 +25,7 @@ use super::preview_publish::{
 use worth_query_decl::EntityRef;
 
 type Part = EntityRef<PreviewPart>;
-type Staged = StagedPreview<PreviewCad, Part>;
+type Staged = ProposedWorld<PreviewCad, Part>;
 
 struct World {
     disk: RamDisk,
@@ -71,9 +71,9 @@ fn prepare(
     session: &Session<PreviewCad>,
     run: Option<worth_query_host::RunKey>,
     tag: i64,
-) -> Result<PreparedPreview<PreviewCad, Part, ()>, Error> {
+) -> Result<Proposal<PreviewCad, Part, ()>, Error> {
     let request = Run::fresh(InsertPreviewPart { scope: None, tag });
-    session.prepare_preview(
+    session.with_run(
         match run {
             Some(key) => request.with_request_key(key),
             None => request,
@@ -87,7 +87,7 @@ fn prepare(
 
 fn stage(session: &Session<PreviewCad>, run: Option<worth_query_host::RunKey>, tag: i64) -> Staged {
     let ((), staged) = prepare(session, run, tag)
-        .and_then(PreparedPreview::settled)
+        .and_then(Proposal::settled)
         .unwrap();
     staged
 }
@@ -117,7 +117,7 @@ fn replayed(
             None => request,
         }
     });
-    let prepared = session.prepare_preview(
+    let prepared = session.with_run(
         {
             let request = Run::fresh(InsertPreviewPart { scope: None, tag });
             match run {
@@ -130,12 +130,12 @@ fn replayed(
     match (acted, prepared) {
         (
             Ok(Acted::Replayed { stamp, .. }),
-            Ok(PreparedPreview::Answered(Acted::Replayed { stamp: other, .. })),
+            Ok(Proposal::Answered(Acted::Replayed { stamp: other, .. })),
         ) => {
             assert_eq!(stamp, other);
             stamp
         }
-        (acted, Ok(PreparedPreview::Answered(prepared))) => {
+        (acted, Ok(Proposal::Answered(prepared))) => {
             panic!("no replay: {acted:?}, {prepared:?}")
         }
         (acted, prepared) => panic!("no replay: {acted:?}, {:?}", prepared.err()),
@@ -148,10 +148,7 @@ fn a_staged_keyed_run_settles_once_and_lands_its_receipt_with_the_commit() {
     let session = w.session();
     let staged = stage(&session, keyed(1), 17);
     let part = *staged.written();
-    let (landed, committed) = session
-        .publish_preview(staged)
-        .and_then(Acted::executed)
-        .unwrap();
+    let (landed, committed) = staged.publish().and_then(Acted::executed).unwrap();
     assert_eq!(landed, part);
     assert_eq!(w.settled(), 1, "the run settled more than once");
     assert_eq!(committed.attempts(), 1);
@@ -169,8 +166,8 @@ fn a_key_either_door_committed_replays_at_both_after_the_head_moves_and_a_cold_r
     for checkpoint in [false, true] {
         let w = world();
         let session = w.session();
-        let (staged_part, staged) = session
-            .publish_preview(stage(&session, keyed(1), 17))
+        let (staged_part, staged) = stage(&session, keyed(1), 17)
+            .publish()
             .and_then(Acted::executed)
             .unwrap();
         let (_, acted) = insert(&session, keyed(2), 18)
@@ -217,7 +214,7 @@ fn a_moved_head_refuses_the_publication_and_leaves_the_key_unused() {
     let lost = *staged.written();
     insert(&session, None, 5).unwrap();
     let (head, settled) = (session.branch_head().unwrap(), w.settled());
-    let refused = session.publish_preview(staged);
+    let refused = staged.publish();
     assert!(
         matches!(refused, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"),
         "{refused:?}"
@@ -226,8 +223,8 @@ fn a_moved_head_refuses_the_publication_and_leaves_the_key_unused() {
     assert_eq!(w.settled(), settled, "a refused publication settled again");
     assert!(!session.pin().unwrap().exists(lost).unwrap());
     // The key is unused: the same run stages afresh on the new head.
-    let (part, _) = session
-        .publish_preview(stage(&session, keyed(1), 17))
+    let (part, _) = stage(&session, keyed(1), 17)
+        .publish()
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(session.pin().unwrap().view(part).unwrap().tag, 17);
@@ -245,7 +242,7 @@ fn a_refused_or_dropped_preview_uses_its_key_no_more_than_a_refused_action() {
     let undrafted = prepare(&session, keyed(2), 2);
     assert!(matches!(undrafted.err(), Some(ref __e) if __e.code() == "HOST_RELEASE_UNAVAILABLE"));
     w.hooks.refuse_on_apply.store(false, Ordering::SeqCst);
-    let rejected = session.prepare_preview(
+    let rejected = session.with_run(
         {
             let request = Run::fresh(InsertPreviewPart {
                 scope: None,
@@ -272,14 +269,11 @@ fn a_refused_or_dropped_preview_uses_its_key_no_more_than_a_refused_action() {
 fn a_key_bound_to_another_request_conflicts_at_the_preview_door() {
     let w = world();
     let session = w.session();
-    let first = session.publish_preview(stage(&session, keyed(1), 17));
+    let first = stage(&session, keyed(1), 17).publish();
     first.and_then(Acted::executed).unwrap();
     let other = Some(RunKey::unbounded([1; 32]).with_request([30; 32]));
     let prepared = prepare(&session, other, 18).unwrap();
-    assert!(matches!(
-        prepared,
-        PreparedPreview::Answered(Acted::Conflict)
-    ));
+    assert!(matches!(prepared, Proposal::Answered(Acted::Conflict)));
     assert!(matches!(
         insert(&session, other, 18).unwrap(),
         Acted::Conflict
@@ -302,7 +296,7 @@ fn a_key_retired_while_its_preview_is_staged_never_publishes() {
         .unwrap();
     // The watermark the key was decided under has moved past it: a receipt
     // written now would already be one retirement could have deleted.
-    let refused = session.publish_preview(staged);
+    let refused = staged.publish();
     assert!(
         matches!(&refused, Err(error) if !error.is_fatal()),
         "{refused:?}"

@@ -259,7 +259,7 @@ fn criss_cross_resolution_and_action_survive_the_same_reopen() {
     let action = ActionPlan::new("register", 1, w.row, &[7], review(distinct(2)));
     let p = refs
         .plan_signed(
-            &resolved.preview.proposal,
+            (&resolved.preview.proposal, &decisions),
             &terms,
             action,
             [1; 32],

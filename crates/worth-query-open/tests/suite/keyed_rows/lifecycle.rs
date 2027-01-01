@@ -3,7 +3,7 @@
 //! reopened cold, and a gesture inserting it lands only on adoption.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Error, Run, Session, SnapshotRead, WorkspaceGesture};
+use worth_query_host::{Acted, Error, Run, Session, SnapshotRead};
 use worth_query_open::{RamDisk, RamMedia};
 
 use super::super::fixture::{
@@ -195,7 +195,7 @@ fn a_keyed_row_is_found_by_its_key_after_a_checkpoint_and_a_cold_reopen() {
 #[test]
 fn a_gesture_inserting_a_key_lands_on_adoption_and_leaves_nothing_cancelled() {
     let (_home, editor) = editor_home();
-    let insert = |gesture: &WorkspaceGesture<Cad>, x| {
+    let insert = |gesture: &Session<Cad>, x| {
         gesture
             .act(Run::fresh(InsertPartKeyed {
                 scope: None,

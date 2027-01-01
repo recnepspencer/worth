@@ -2,37 +2,112 @@
 use super::{ConflictReview, RefTransaction, Session};
 use crate::home::ApprovalReadiness;
 use crate::{
-    read::{PinnedSnapshot, PreviewSnapshot},
-    write::{self, ActionRun, Draft, Repeat},
+    read::{PinnedSnapshot, WorldRead},
+    write::{self, ActionRun, InstalledAction, Repeat},
     ApprovalDigest, Error, FreshAuthProof,
 };
 use std::sync::Arc;
 use worth_home::{CommitPreview, SignedLookup};
 use worth_query_decl::lowering::{Action, Declares, Latest, WorthAction, WorthRow};
 use worth_query_decl::{Ability, EntityId, WorthProgram};
-use worth_query_runtime::{
-    SignedMergeReceipt, SignedMergeStatus, SignedPlanState, StagedSignedState,
-};
+use worth_query_runtime::{SignedMergeReceipt, SignedMergeStatus};
 use worth_relational::Error::MergePlanChanged;
 use worth_value::encode_column;
 
+use crate::ApprovalProposal;
+use std::marker::PhantomData;
+
+pub(super) struct Signing<P: WorthProgram> {
+    resources: Arc<std::sync::OnceLock<P::Resources>>,
+    refs: worth_home::ReviewedRefs,
+    sharing: Vec<crate::BranchId>,
+}
+
 impl<P: WorthProgram> RefTransaction<'_, P> {
-    /// Bind the last exact-head review, edits, unbounded ticket and installed
-    /// typed action.
-    pub(crate) fn plan_signed_merge_inner<A: WorthAction<Basis = Latest> + WorthRow>(
-        self,
-        reviewed: &ConflictReview<P>,
-        ticket: [u8; 32],
+    pub(super) fn signing(&self) -> Arc<Signing<P>> {
+        Arc::new(Signing {
+            resources: self.door.session.resources.clone(),
+            refs: self.refs.reviewed_refs(),
+            sharing: self.sharing.clone(),
+        })
+    }
+}
+
+/// A joint candidate whose immutable proposal is the only subject of votes.
+#[must_use]
+pub struct SignedMergePlan<P: WorthProgram, A> {
+    state: SignedPlanState,
+    proposal: ApprovalProposal,
+    types: PhantomData<fn(P, A) -> (P, A)>,
+}
+
+struct SignedPlanState {
+    core: std::sync::Weak<crate::home::Core>,
+    publisher: worth_relational::Reader,
+    candidate: worth_home::SignedPlan,
+    slots: Vec<Option<worth_value::Value>>,
+    subject: EntityId,
+    ticket: [u8; 32],
+}
+
+impl<P: WorthProgram, A> SignedMergePlan<P, A> {
+    pub fn proposal(&self) -> &ApprovalProposal {
+        &self.proposal
+    }
+    pub fn digest(&self) -> ApprovalDigest {
+        self.proposal.digest()
+    }
+    pub fn ticket(&self) -> [u8; 32] {
+        self.state.ticket
+    }
+}
+
+/// A single-use joint settlement, including its receipt claim.
+#[must_use]
+pub struct StagedSignedMerge<P: WorthProgram> {
+    preview: Box<CommitPreview>,
+    digest: ApprovalDigest,
+    ticket: [u8; 32],
+    program: PhantomData<fn(P) -> P>,
+}
+
+pub enum SignedMergePreparation<P: WorthProgram, R> {
+    Staged(StagedSignedMerge<P>, R),
+    Answered(SignedMergeStatus),
+}
+
+impl<P: WorthProgram> ConflictReview<P> {
+    /// Choose a durable idempotency ticket before binding the action.
+    pub fn with_ticket(mut self, ticket: [u8; 32]) -> Self {
+        if let super::review::ReviewKind::Merge(state) = &mut self.kind {
+            state.ticket = Some(ticket);
+        }
+        self
+    }
+
+    /// Bind the choices and installed action to one immutable proposal.
+    /// Approve its proposal, then prepare and publish that same candidate.
+    /// By default the original review identifies the ticket.
+    pub fn land_with<A: InstalledAction<P, Refusal = Error> + WorthAction<Basis = Latest>>(
+        &self,
         input: A,
-        apply: fn(&mut Draft<'_, P, A>, A, &P::Resources) -> Result<(), Error>,
-    ) -> Result<SignedPlanState, Error>
+    ) -> Result<SignedMergePlan<P, A>, Error>
     where
         P: Declares<Action, A>,
     {
+        let state = self.merge_state()?;
+        let names = self
+            .unanswered()
+            .map(|entry| entry.map(|(index, item)| format!("#{} {item:?}", index + 1)))
+            .collect::<Result<Vec<_>, _>>()?;
+        if !names.is_empty() {
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::UnresolvedConflicts(names),
+            ));
+        }
         let decl = A::ACTION;
         if decl.approval_case().is_some()
-            || self.door.proof.is_some()
-            || self.door.intent.source_pinned
+            || state.intent.source_pinned
             || write::sends_effects(&decl)
         {
             return Err(Error::unsupported(
@@ -40,32 +115,37 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
                 "requires an exact review, local action, unbounded key and no proof at planning",
             ));
         }
-        let session = self.door.session;
-        let state = reviewed.merge_state()?;
-        let source = state.source()?;
-        if !Arc::ptr_eq(&state.core()?, &session.inner.core)
-            || !reviewed.conflicts().is_empty()
-            || session.branch()? != self.target
-        {
-            return Err(MergePlanChanged.into());
+        let core = state.core()?;
+        let reader = state.binding.reader;
+        let (pair, _) = state.binding.branches()?;
+        let signing = state.signing.as_ref().ok_or(MergePlanChanged)?;
+        core.require_open()?;
+        core.require(pair.target, reader, Ability::Merge)?;
+        core.require(pair.source, reader, Ability::Enter)?;
+        for &branch in &signing.sharing {
+            if branch != pair.target {
+                core.require_live(pair.target)?;
+            }
+            core.require(branch, reader, Ability::Enter)?;
         }
-        self.door.require(self.target, Ability::Merge)?;
-        self.door.require(source, Ability::Enter)?;
-        self.enter()?;
-        let work = session.inner.core.review_work();
-        self.validate(state, &work)?;
+        let refs = signing.refs.on(&core.rel)?;
+        let work = core.review_work();
+        let ticket = state.ticket.unwrap_or_else(|| state.digest().to_bytes());
         if state.up_to_date {
             return Err(worth_query_runtime::error_from_inner(
                 worth_query_runtime::ErrorInner::NoMergeContribution,
             ));
         }
-        let subject: EntityId = input.subject(session.principal()).into();
+        let subject: EntityId = input.subject(reader.principal()).into();
         let slots = input.into_slots()?;
-        let resources = session.resources_ref()?;
-        let action = session.bind_action(decl, subject, encode_column(&slots)?.as_bytes())?;
-        let plan = self.refs.plan_signed(
-            state.binding.proposal.inner(),
-            &self.door.intent,
+        let resources = signing
+            .resources
+            .get()
+            .ok_or_else(Error::release_unavailable)?;
+        let action = core.bind_action(decl, subject, encode_column(&slots)?.as_bytes())?;
+        let plan = refs.plan_signed(
+            (state.binding.proposal.inner(), &state.choices),
+            &state.intent,
             action,
             ticket,
             &work,
@@ -77,78 +157,81 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
                     tx.require(right, subject);
                 }
                 tx.bind_action_subject(subject)?;
-                let (_, log) = write::write_in(
-                    &session.inner.core,
-                    (tx, view),
-                    Some(&decl),
-                    resources,
-                    |d| apply(d, A::from_slots(&slots)?, resources),
-                )?;
-                write::note(&session.inner.core, tx, session.principal(), log.summary)?;
+                let (_, log) = write::write_in(&core, (tx, view), Some(&decl), resources, |d| {
+                    A::apply(d, A::from_slots(&slots)?, resources).map(drop)
+                })?;
+                write::note(&core, tx, reader.principal(), log.summary)?;
                 Ok(())
             },
         )?;
-        Ok(SignedPlanState {
-            core: Arc::downgrade(&session.inner.core),
-            publisher: session.reader(),
-            candidate: plan,
-            slots,
-            subject,
-            ticket,
+        Ok(SignedMergePlan {
+            proposal: ApprovalProposal::new(plan.proposal().clone()),
+            types: PhantomData,
+            state: SignedPlanState {
+                core: Arc::downgrade(&core),
+                publisher: reader,
+                candidate: plan,
+                slots,
+                subject,
+                ticket,
+            },
         })
     }
 }
 
 impl<P: WorthProgram> Session<P> {
     #[inline]
-    pub(crate) fn inspect_signed_merge_inner<A: WorthAction<Basis = Latest> + WorthRow, R>(
+    pub fn inspect_signed_merge<A: WorthAction<Basis = Latest> + WorthRow, R>(
         &self,
-        plan: &SignedPlanState,
-        inspect: impl FnOnce(&A, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
+        plan: &SignedMergePlan<P, A>,
+        inspect: impl FnOnce(&A, &WorldRead<'_, P>) -> Result<R, Error>,
     ) -> Result<(ApprovalReadiness, R), Error>
     where
         P: Declares<Action, A>,
     {
+        let plan = &plan.state;
         let (ready, preview) = self.inner.inspect_signed(plan)?;
         PinnedSnapshot::inspect_preview(&self.inner.core, &preview, self.reader(), |v| {
             Ok((ready, inspect(&A::from_slots(&plan.slots)?, v)?))
         })
     }
     #[inline]
-    pub(crate) fn prepare_signed_merge_inner<A: WorthAction<Basis = Latest> + WorthRow, R>(
+    pub fn prepare_signed_merge<A: WorthAction<Basis = Latest> + WorthRow, R>(
         &self,
-        plan: &SignedPlanState,
+        plan: &SignedMergePlan<P, A>,
         proof: Option<&FreshAuthProof>,
-        inspect: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
-    ) -> Result<Result<(StagedSignedState, R), SignedMergeStatus>, Error>
+        inspect: impl FnOnce(&WorldRead<'_, P>) -> Result<R, Error>,
+    ) -> Result<SignedMergePreparation<P, R>, Error>
     where
         P: Declares<Action, A>,
     {
+        let plan = &plan.state;
         let preview = match self.inner.prepare_signed(plan, A::ACTION, proof)? {
             Ok(p) => p,
-            Err(status) => return Ok(Err(status)),
+            Err(status) => return Ok(SignedMergePreparation::Answered(status)),
         };
         let answer =
             PinnedSnapshot::inspect_preview(&self.inner.core, &preview, self.reader(), inspect)?;
-        Ok(Ok((
-            StagedSignedState {
+        Ok(SignedMergePreparation::Staged(
+            StagedSignedMerge {
+                program: PhantomData,
                 preview: Box::new(preview),
                 digest: plan.candidate.proposal().digest(),
                 ticket: plan.ticket,
             },
             answer,
-        )))
+        ))
     }
     #[inline]
-    pub(crate) fn publish_signed_merge_inner(
+    pub fn publish_signed_merge(
         &self,
-        staged: StagedSignedState,
+        staged: StagedSignedMerge<P>,
     ) -> Result<SignedMergeStatus, Error> {
         self.inner
             .publish_signed(*staged.preview, staged.ticket, staged.digest)
     }
     #[inline]
-    pub(crate) fn signed_merge_status_inner(
+    pub fn signed_merge_status(
         &self,
         ticket: [u8; 32],
         expected: ApprovalDigest,
@@ -167,7 +250,7 @@ impl super::SessionCore {
         plan: &SignedPlanState,
     ) -> Result<(ApprovalReadiness, CommitPreview), Error> {
         if !plan.core.ptr_eq(&Arc::downgrade(&self.core))
-            || self.branch()? != plan.candidate.proposal().subject().target()
+            || self.current_branch()? != plan.candidate.proposal().subject().target()
         {
             return Err(MergePlanChanged.into());
         }
@@ -182,7 +265,7 @@ impl super::SessionCore {
         decl: worth_query_decl::lowering::ActionDecl,
         proof: Option<&FreshAuthProof>,
     ) -> Result<Result<CommitPreview, SignedMergeStatus>, Error> {
-        let target = self.branch()?;
+        let target = self.current_branch()?;
         if !plan.core.ptr_eq(&Arc::downgrade(&self.core))
             || self.reader() != plan.publisher
             || target != plan.candidate.proposal().subject().target()
@@ -230,7 +313,7 @@ impl super::SessionCore {
         digest: ApprovalDigest,
     ) -> Result<SignedMergeStatus, Error> {
         self.core.require_open()?;
-        let target = self.branch()?;
+        let target = self.current_branch()?;
         match self
             .core
             .rel
@@ -265,7 +348,7 @@ impl super::SessionCore {
     ) -> Result<Result<T, SignedMergeStatus>, Error> {
         use SignedMergeStatus as Status;
         self.core.require_open()?;
-        let target = self.branch()?;
+        let target = self.current_branch()?;
         let Some(fenced) = self.core.try_open_view(target, self.reader(), None)? else {
             return Ok(Err(Status::Withheld));
         };

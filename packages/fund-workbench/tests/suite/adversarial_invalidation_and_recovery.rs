@@ -307,7 +307,7 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
     let period = begin_period(&s, run, q, Label::new("December")?)?;
     let approve = |key| -> Result<_> {
         let signoff = reviewed(&risk, period, 5000, key)?;
-        let plan = s.plan_action(CloseAccountingPeriod { period, signoff })?;
+        let plan = s.review_action(CloseAccountingPeriod { period, signoff })?;
         a.branches().approve(plan.proposal())?;
         b.branches().approve(plan.proposal())?;
         Ok(plan)
@@ -372,7 +372,7 @@ fn breaking_risk_limit_check_after_signoff_refuses_close_period_deterministicall
     c.complete(frame)?;
     let period = begin_period(&s, run, q, Label::new("January")?)?;
     let signoff = reviewed(&risk, period, 2_000, 31)?;
-    let plan = s.plan_action(CloseAccountingPeriod { period, signoff })?;
+    let plan = s.review_action(CloseAccountingPeriod { period, signoff })?;
     a.branches().approve(plan.proposal())?;
     b.branches().approve(plan.proposal())?;
 

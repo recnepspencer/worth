@@ -26,7 +26,7 @@ impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     pub fn live_streams(&self) -> Result<LiveStreamController<P>, Error> {
         Ok(LiveStreamController {
             core: self.inner.core.clone(),
-            branch: self.branch()?,
+            branch: self.current_branch()?,
             reader: self.reader(),
             watches: self.inner.watches.clone(),
             queries: Mutex::default(),
