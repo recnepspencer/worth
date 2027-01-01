@@ -58,11 +58,14 @@ pub enum Error {
 
 impl From<host::Error> for Error {
     fn from(e: host::Error) -> Self {
-        match e.code() {
-            "HOST_IDEMPOTENCY_CONFLICT" => Self::Conflict,
-            "HOST_IN_FLIGHT" => Self::InFlight,
-            "REL_OUTCOME_UNKNOWN" => Self::Indeterminate,
-            _ => Self::Host(e),
+        match host::Refused::from(e) {
+            host::Refused::IdempotencyConflict {} => Self::Conflict,
+            host::Refused::InFlight => Self::InFlight,
+            host::Refused::Failed(error) if error.is_indeterminate() => Self::Indeterminate,
+            host::Refused::Failed(error) => Self::Host(error),
+            host::Refused::IdempotencyExpired => {
+                Self::Host(host::Refused::IdempotencyExpired.into())
+            }
         }
     }
 }

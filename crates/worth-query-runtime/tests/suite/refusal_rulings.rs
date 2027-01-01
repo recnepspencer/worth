@@ -79,6 +79,7 @@ every_variant! {
     ErrorInner::LeaseChanged => ErrorInner::LeaseChanged,
     ErrorInner::ForeignView => ErrorInner::ForeignView,
     ErrorInner::Contended { .. } => ErrorInner::Contended { attempts: 3 },
+    ErrorInner::Indeterminate => ErrorInner::Indeterminate,
     ErrorInner::ReleaseUnavailable => ErrorInner::ReleaseUnavailable,
     ErrorInner::IdempotencyConflict => ErrorInner::IdempotencyConflict,
     ErrorInner::InFlight => ErrorInner::InFlight,

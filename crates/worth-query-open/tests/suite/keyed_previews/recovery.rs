@@ -55,7 +55,7 @@ fn a_crash_at_any_media_step_keeps_the_commit_and_its_receipt_together() {
                 Err(error)
                     if error.code() == "HOST_RELEASE_UNAVAILABLE"
                         || error.is_fatal()
-                        || error.code() == "REL_OUTCOME_UNKNOWN" => {}
+                        || error.is_indeterminate() => {}
                 Err(error) => assert!(!exists, "step {step} {effect:?} landed {error:?}"),
             }
             if exists {

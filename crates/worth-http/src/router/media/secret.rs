@@ -137,25 +137,13 @@ impl Authority {
                 );
                 session
                     .write_secret::<A, E, S, I>(id, field, Some(&plain), None, custody)
-                    .map_err(|error| {
-                        if error.code() == "HOST_RELEASE_UNAVAILABLE" {
-                            Error::from(error)
-                        } else {
-                            Error::Missing
-                        }
-                    })?;
+                    .map_err(write_refusal)?;
             }
             Operation::Rotate => {
                 let version = keys.active_version(kms).map_err(|_| Error::Transport)?;
                 session
                     .write_secret::<A, E, S, I>(id, field, None, Some(version), custody)
-                    .map_err(|error| {
-                        if error.code() == "HOST_RELEASE_UNAVAILABLE" {
-                            Error::from(error)
-                        } else {
-                            Error::Missing
-                        }
-                    })?;
+                    .map_err(write_refusal)?;
             }
             Operation::Reveal => {
                 let (intent, target) = (reveal_intent(id, field), GrantTarget::Entity(id.id()));
@@ -183,5 +171,14 @@ impl Authority {
             }
         }
         Ok(Reply::committed())
+    }
+}
+
+// Only a payload-free disposition can cross a failed secret write.
+fn write_refusal(error: worth_query_host::Error) -> Error {
+    if error.is_indeterminate() {
+        Error::Indeterminate
+    } else {
+        Error::Missing
     }
 }

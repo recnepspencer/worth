@@ -480,6 +480,14 @@ pub fn world(
     pace: Pace,
     before: impl Fn() + Send + Sync + 'static,
 ) -> Test<World> {
+    world_on(RamMedia::new(&RamDisk::new()), limits, pace, before)
+}
+pub fn world_on(
+    media: impl worth_store::Media + 'static,
+    limits: HttpLimits,
+    pace: Pace,
+    before: impl Fn() + Send + Sync + 'static,
+) -> Test<World> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(100)));
     let config = HomeConfig::new(
         HomeId::from_bytes([9; 16]),
@@ -489,10 +497,9 @@ pub fn world(
     .birth_key(crate::suite::paired_key()?);
     let ctx = BankContext::default();
     ctx.before.get_or_init(|| Arc::new(before));
-    let (home, _) =
-        worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(&RamDisk::new()), config)
-            .provide(ctx.clone())
-            .open()?;
+    let (home, _) = worth_query_open::HomeBuilder::<Bank>::new(media, config)
+        .provide(ctx.clone())
+        .open()?;
     let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
     let teller = home.govern(|tx| tx.set_principal(b"teller", true))?.0;
     for (who, branch, scope) in [(clerk, b"enter", b"scope"), (teller, b"other", b"staff")] {

@@ -235,11 +235,7 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
                 .history()
                 .undo(&session.branch_head().unwrap())
                 .unwrap_err();
-            assert!(
-                matches!(worth_query_runtime::error_inner(&error), worth_query_runtime::ErrorInner::Relational(e)
-                if matches!(**e, worth_relational::Error::OutcomeUnknown(_))),
-                "{op:?}: {error:?}"
-            );
+            assert!(error.is_indeterminate(), "{op:?}: {error:?}");
         }
         assert_eq!(disk.crashes(), 1);
         let home = open_on(RamMedia::new(&disk), config());

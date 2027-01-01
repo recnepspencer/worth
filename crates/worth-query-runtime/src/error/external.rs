@@ -21,7 +21,9 @@ impl Error {
     pub fn external_refusal(&self) -> (RefusalSpec, Option<(&str, &str)>) {
         let spec = self.spec();
         let plain = (spec, None);
-        let (cause, visible) = if let ErrorInner::ProducerRefused(refused) = self.inner() {
+        let (cause, visible) = if self.is_indeterminate() {
+            (Cause::Indeterminate, false)
+        } else if let ErrorInner::ProducerRefused(refused) = self.inner() {
             // The cohort checks every author before decoding. No formatter
             // or no reader-bound ruling means there is no releasable text.
             let shown = refused.shown().map(|say| (refused.producer(), say));
@@ -41,6 +43,6 @@ impl Error {
             // never the trusted Display or Debug representation.
             (Cause::Rows(plain), spec.s8_oracle_safe)
         };
-        collapse(cause, visible).unwrap_or((Self::NOT_AVAILABLE, None))
+        collapse(cause, visible, plain).unwrap_or((Self::NOT_AVAILABLE, None))
     }
 }

@@ -91,6 +91,15 @@ impl Error {
         self.spec().retryable
     }
 
+    /// The WAL may have landed. Reconcile after recovery before retrying.
+    pub fn is_indeterminate(&self) -> bool {
+        matches!(self.inner(), ErrorInner::Indeterminate)
+    }
+    /// The release fence withheld this response.
+    pub fn is_release_unavailable(&self) -> bool {
+        matches!(self.inner(), ErrorInner::ReleaseUnavailable)
+    }
+
     /// Whether a fresh attempt can resolve this publication race.
     pub fn is_lost_race(&self) -> bool {
         if let ErrorInner::Relational(error) = self.inner() {
@@ -113,11 +122,13 @@ impl Error {
 
     /// Whether the home can no longer serve requests.
     pub fn is_fatal(&self) -> bool {
-        matches!(
-            self.inner(),
-            ErrorInner::Store(e)
-                if matches!(**e, worth_store::Error::Crashed | worth_store::Error::Poisoned)
-        ) || matches!(self.inner(), ErrorInner::Relational(e) if e.is_fatal())
+        self.is_indeterminate()
+            || matches!(
+                self.inner(),
+                ErrorInner::Store(e)
+                    if matches!(**e, worth_store::Error::Crashed | worth_store::Error::Poisoned)
+            )
+            || matches!(self.inner(), ErrorInner::Relational(e) if e.is_fatal())
             || matches!(
                 self.inner(),
                 ErrorInner::ScheduleFailures(failures)

@@ -107,6 +107,7 @@ pub(super) fn error_kind(error: &Error) -> ErrorKind {
         | ErrorInner::IdempotencyUnknown { .. }
         | ErrorInner::ObservationUnavailable => ErrorKind::Conflict,
         ErrorInner::ReleaseUnavailable
+        | ErrorInner::Indeterminate
         | ErrorInner::ObservationCapacity
         | ErrorInner::ScheduleFailures(_)
         | ErrorInner::EffectHandler { .. }
@@ -172,6 +173,7 @@ pub(super) fn refusal_spec(error: &Error) -> RefusalSpec {
         ErrorInner::LeaseChanged => worth_relational::Error::LeaseChanged.spec(),
         ErrorInner::ForeignView => worth_relational::Error::ForeignView.spec(),
         ErrorInner::Contended { .. } => ErrorSpec::new("HOST_CONTENDED", Conflict, RETRY, SAFE, 409, "Retry the write later."),
+        ErrorInner::Indeterminate => ErrorSpec::new("INDETERMINATE", Unavailable, FINAL, SAFE, 503, "Reconcile the outcome after recovery."),
         ErrorInner::ReleaseUnavailable => ErrorSpec::new("HOST_RELEASE_UNAVAILABLE", Unavailable, FINAL, SAFE, 403, ""),
         ErrorInner::IdempotencyConflict => ErrorSpec::new("HOST_IDEMPOTENCY_CONFLICT", Conflict, FINAL, SAFE, 409, "Choose a new key for a different request."),
         ErrorInner::InFlight => ErrorSpec::new("HOST_IN_FLIGHT", Conflict, true, SAFE, 409, "Retry the same request after publication."),
@@ -244,6 +246,7 @@ pub(super) fn fmt_inner(inner: &ErrorInner, f: &mut fmt::Formatter<'_>) -> fmt::
         ErrorInner::AnswerRefused(refusal) => refusal.fmt(f),
         ErrorInner::ForeignView => worth_relational::Error::ForeignView.fmt(f),
         ErrorInner::Contended { attempts } => write!(f, "the branch head moved under the write {attempts} times; retry later"),
+        ErrorInner::Indeterminate => f.write_str("publication outcome is indeterminate"),
         ErrorInner::ReleaseUnavailable => f.write_str("release unavailable"),
         ErrorInner::IdempotencyConflict => f.write_str("the key already binds another request"),
         ErrorInner::InFlight => f.write_str("the key is in flight"),
