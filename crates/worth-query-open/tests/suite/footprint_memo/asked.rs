@@ -19,6 +19,7 @@ use worth_query_ops::CancellationSource;
 use worth_query_ops::ReadHeadOpsExt;
 
 mod conformance;
+mod recall;
 mod retention;
 
 #[derive(WorthEntity)]

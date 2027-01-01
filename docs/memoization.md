@@ -49,8 +49,27 @@ answers in one batch, without moving a branch head. It holds a weak reference
 to the home. Read-only pins can use durable answers and keep new results in
 memory. A plain read never saves a memo to disk.
 
-The result distinguishes `Answer::Answered(output)` from
-`Answer::Declined(refusal)`. A recipe returns a domain refusal with
+For a reusable installed question, `pin.cached_answer::<Price>(&item)?`
+returns `Some(reply)` only when the same pin can release that answer without
+running any recipe. It checks dependencies in the same order as `ask` and
+never joins a run in progress. If even one needed child would have to run,
+the result is `None`, even if that child would return the same value.
+Storage and release errors still propagate. A question requiring a fresh
+occurrence is unsupported. Only `ReadHead` exposes this lookup, so recipes
+cannot branch on cache state through `Reads`.
+
+The result is specific to this reader and disclosure posture. Another
+principal's saved answer cannot supply a hit, even with equal access.
+`None` tells you nothing about whether a row exists or what it contains.
+Keep cache state out of responses to other readers. A lookup can read
+storage, update validation and eviction metadata, and affect diagnostic
+counters. Hits count as reuse and can bring durable answers into memory.
+A miss publishes no partial answers or hits and counts no recipe execution
+or computation miss. Neither outcome writes a durable memo. Timing and
+shared cache capacity are outside the disclosure guarantee.
+
+The result distinguishes `Reply::Answered(output)` from
+`Reply::Declined(refusal)`. A recipe returns a domain refusal with
 `Err(Demanded::Refused(reason))`. Both alternatives have distinct digest
 tags and can be reused. Host failures, cancellation and exhausted budgets
 are errors. A stop encountered through `with_work` or a child ends the whole

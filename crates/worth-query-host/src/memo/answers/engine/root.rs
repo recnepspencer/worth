@@ -22,6 +22,22 @@ pub(in crate::read::answers) fn answer(
     })
 }
 
+pub(in crate::read::answers) fn recall(
+    pinned: &Arc<Pinned>,
+    work: &Work,
+    question: &Question,
+) -> Result<Option<Settled>, Ended> {
+    settled(pinned, work, Mode::Recall, |engine, at, left| {
+        let mut request = engine.request(question)?;
+        request.own = true;
+        let found = engine.walk(at, request, None, left)?;
+        if found.is_none() {
+            engine.keep_nothing(left);
+        }
+        Ok((found.map(|(answer, _)| answer), None))
+    })
+}
+
 impl<'a> Engine<'a> {
     pub(in crate::read::answers) fn settle_root(
         &self,

@@ -311,3 +311,29 @@ fn causal_pair_matches_link_the_count_to_the_right_parts_gap() {
         );
     }
 }
+
+#[test]
+fn hidden_inserts_leave_the_readers_cached_answer_unchanged() {
+    let recall = |insert| {
+        let world = world(false, &EVERYWHERE);
+        assert_eq!(counted(&world, &world.pin()), (1, Memo::Produced));
+        if insert {
+            let added = edit_ops(
+                &world.author,
+                vec![YardOp::InsertHiddenClashes {
+                    scope: DENIED.get(),
+                    count: 2,
+                }],
+            );
+            assert_eq!(added.triples.len(), 2);
+        }
+        let pin = world.pin();
+        crate::suite::one_job::runs::<_, ClashCount, _>(&world.home, &pin, || {
+            pin.cached_answer::<ClashCount>(&clashes(world.parts))
+                .unwrap()
+        })
+    };
+    let baseline = recall(false);
+    assert_eq!(baseline, (Some(worth_query_decl::Reply::Answered(1)), 0));
+    assert_eq!(recall(true), baseline);
+}

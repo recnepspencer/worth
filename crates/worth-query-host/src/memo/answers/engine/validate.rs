@@ -6,7 +6,7 @@ use worth_id::CommitId;
 use worth_relational::{ReadsToCompare, RecordedRead};
 
 use super::publish::{Children, Finding};
-use super::{Descent, Ended, Engine, Frame, Left, Settled, Step};
+use super::{Descent, Ended, Engine, Frame, Left, Mode, Settled, Step};
 use crate::home::Question;
 use crate::Error;
 use worth_query_runtime::Cached;
@@ -76,6 +76,7 @@ impl Engine<'_> {
             return Ok(None);
         };
         let mut returned = match returned {
+            Some(Err(ended)) if self.mode == Mode::Recall => return Err(ended),
             // The recipe meets the same refusal, and may answer around it.
             Some(Err(_)) => return Ok(None),
             Some(Ok(settled)) => Some(settled),

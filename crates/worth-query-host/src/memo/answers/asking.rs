@@ -15,7 +15,7 @@ use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes, Value}
 
 use super::engine::{self, Mode};
 use super::recording::{Footprint, Recording};
-use super::Reads;
+use super::{ReadHead, Reads};
 use crate::home::{Asks, Call, Pinned, Question, Recipe};
 use crate::read::{JobContext, PinnedCore};
 use crate::Error;
@@ -119,6 +119,38 @@ pub(super) fn ask<W: QuestionSpec>(
     let question = encoded::<W>(question)?;
     let settled = engine::answer(&head.pinned, work, &question, mode)?;
     decoded::<W>(&settled.cached.value)
+}
+
+impl<P> ReadHead<P> {
+    /// The answer `ask` would give here without running any recipe, or `None`.
+    /// A declared refusal is an answer. Never waits for a run under way.
+    /// `None` says only that asking would compute, nothing about the data.
+    ///
+    /// Recipes cannot branch on cache state.
+    /// ```compile_fail,E0599
+    /// use worth_query_decl::lowering::{Declares, Producer, QuestionSpec, Uses, WorthProducer};
+    /// use worth_query_host::Reads;
+    /// fn probe<P, W, C>(reads: &Reads<'_, P, W>, question: &C::Question)
+    /// where P: Declares<Producer, C>, W: WorthProducer + Uses<C>, C: QuestionSpec {
+    ///     let _ = reads.ask::<C>(question);
+    ///     let _ = reads.cached_answer::<C>(question);
+    /// }
+    /// ```
+    pub fn cached_answer<W: QuestionSpec>(
+        &self,
+        question: &W::Question,
+    ) -> Result<Option<Reply<W::Output, W::Refusal>>, Error>
+    where
+        P: Declares<Producer, W>,
+    {
+        super::persisted::reusable(W::PRODUCER)?;
+        let pinned = self.inner.pinned_arc()?;
+        let question = encoded::<W>(question)?;
+        let work = pinned.core.admission_work();
+        engine::recall(pinned, &work, &question)?
+            .map(|settled| decoded::<W>(&settled.cached.value))
+            .transpose()
+    }
 }
 
 impl<P, S> JobContext<'_, P, S> {

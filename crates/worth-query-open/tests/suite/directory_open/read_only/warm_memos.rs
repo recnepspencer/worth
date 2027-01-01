@@ -243,3 +243,25 @@ fn a_read_only_lookup_under_another_program_or_producer_version_misses() {
         });
     });
 }
+
+#[test]
+fn read_only_recall_leaves_the_directory_unchanged_on_hit_and_miss() {
+    in_directory("recall", |path| {
+        let (home, owner) = create(path);
+        let [saved, cold] = [6, 7].map(|size| insert(&home, owner, size));
+        let pin = home.session(owner).unwrap().pin().unwrap();
+        assert_eq!(persisted(&home, &pin, saved), (6, 1));
+        drop(pin);
+        closed(home);
+        unchanged(path, || {
+            let reader = Reopened::<Drive>::of::<SeenSize>(path, relayed);
+            let pin = reader.home.inspect(owner).unwrap();
+            assert_eq!(
+                pin.cached_answer::<SeenSize>(&saved).unwrap(),
+                Some(worth_query_decl::Reply::Answered(6))
+            );
+            assert_eq!(pin.cached_answer::<SeenSize>(&cold).unwrap(), None);
+            assert_eq!(reader.ran.load(Ordering::SeqCst), 0);
+        });
+    });
+}
