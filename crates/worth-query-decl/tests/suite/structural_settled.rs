@@ -196,6 +196,42 @@ fn a_ranked_footprint_without_a_consuming_stage_is_refused() {
 }
 
 #[test]
+fn a_matching_footprint_fingerprint_cannot_admit_a_manual_codec() {
+    pub struct Manual(RankedFootprint);
+
+    impl WorthBinaryValue for Manual {
+        const FINGERPRINT: TypeFingerprint = RankedFootprint::FINGERPRINT;
+        const MIN_WIRE_BYTES: usize = RankedFootprint::MIN_WIRE_BYTES;
+
+        fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
+            self.0.encode(out)
+        }
+
+        fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
+            RankedFootprint::decode(input).map(Self)
+        }
+    }
+
+    #[derive(WorthProducer)]
+    #[worth(name = "shop.manual", subject = Step, output = Manual,
+        rank = Step::POSITION, owner = Step::ASSEMBLY, reads(Step::POSITION))]
+    pub struct ManualExtent;
+
+    #[derive(WorthProducer)]
+    #[worth(name = "shop.stage", subject = Step, output = u64, rank = Step::POSITION,
+        owner = Step::ASSEMBLY, footprint = ManualExtent, reads(Step::POSITION))]
+    pub struct ManualStage;
+
+    let parts = ProgramParts::new()
+        .entities(&[Definition::ENTITY, Step::ENTITY])
+        .producers(&[ManualExtent::PRODUCER, ManualStage::PRODUCER]);
+    refused(
+        parts,
+        "shop.step -> shop.manual: non-structural producer output",
+    );
+}
+
+#[test]
 fn settled_references_cannot_be_produced_alone_or_inside_structural_values() {
     #[derive(WorthBinaryValue)]
     #[worth(name = "shop.packet", structural)]

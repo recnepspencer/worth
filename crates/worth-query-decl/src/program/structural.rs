@@ -8,7 +8,7 @@ use crate::{
     row::FieldDecl, row::FieldId, row::Posture, Error,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use worth_value::{RankedFootprint, References, WorthBinaryValue};
+use worth_value::{RankedFootprint, References};
 
 type Name = &'static str;
 
@@ -157,7 +157,7 @@ pub(super) fn check(
         }
     }
     for p in parts.producers {
-        let schedules = p.output() == RankedFootprint::FINGERPRINT
+        let schedules = p.hands_over::<RankedFootprint>()
             && parts
                 .producers
                 .iter()
