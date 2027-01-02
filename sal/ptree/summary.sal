@@ -1,0 +1,18 @@
+function stampMax(a: Option<UInt128>, b: Option<UInt128>) returns Option<UInt128>
+  ensures isSome(b) or result == a
+  ensures isSome(a) or result == b
+  ensures isNone(a) or isNone(b) or result == Some(max(unwrapOr(a, 0), unwrapOr(b, 0)))
+  if isSome(a) and unwrapOr(a, 0) >= unwrapOr(b, 0)
+    return a
+  end
+  return b
+end
+
+function countSum(a: UInt64, b: UInt64) returns UInt64
+  ensures a > 0xFFFFFFFFFFFFFFFF - b or result == a + b
+  ensures a <= 0xFFFFFFFFFFFFFFFF - b or result == 0xFFFFFFFFFFFFFFFF
+  if a > 0xFFFFFFFFFFFFFFFF - b
+    return 0xFFFFFFFFFFFFFFFF
+  end
+  return a + b
+end
