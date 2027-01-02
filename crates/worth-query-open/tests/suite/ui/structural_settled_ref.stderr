@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: a structural reference requires an owner, a bound link or a typed name with standing
+  --> tests/suite/ui/structural_settled_ref.rs:21:18
+   |
+21 |     pub contact: SettledRef<Contact>,
+   |                  ^^^^^^^^^^ evaluation of `_` failed here

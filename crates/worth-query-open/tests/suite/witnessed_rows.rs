@@ -16,6 +16,7 @@ mod plant;
 mod release_vectors;
 mod reports;
 mod scoped_memos;
+mod structural;
 mod terminal;
 
 use worth_query_decl::lowering::{SettledRef, WorthSettledRow};

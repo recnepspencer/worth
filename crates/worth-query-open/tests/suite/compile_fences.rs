@@ -43,7 +43,7 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 189] = [
+const CHECK_ONLY_UI_FILES: [&str; 190] = [
     "undeclared_prepared_child.rs",
     "prepared_evidence.rs",
     "forge_redo_offer.rs",
@@ -122,6 +122,7 @@ const CHECK_ONLY_UI_FILES: [&str; 189] = [
     "structural_no_refs.rs",
     "structural_weak_ref.rs",
     "structural_unbound.rs",
+    "structural_settled_ref.rs",
     "structural_repeated.rs",
     "label_reader_targets.rs",
     "label_reader_emits.rs",

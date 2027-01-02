@@ -8,6 +8,7 @@ use crate::{
     row::FieldDecl, row::FieldId, row::Posture, Error,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use worth_value::{RankedFootprint, References, WorthBinaryValue};
 
 type Name = &'static str;
 
@@ -142,10 +143,26 @@ pub(super) fn check(
         graph.fields(name, fields);
     }
     for row in parts.settled {
-        graph.fields(row.name(), row.layout().field_decls());
+        let fields = row.layout().field_decls();
+        graph.fields(row.name(), fields);
+        // Only the engine binds references, when it fills the path or pair key.
+        if let Some((_, field)) = fields.iter().enumerate().find(|(at, f)| {
+            f.references() != References::None
+                && u16::try_from(*at)
+                    .ok()
+                    .and_then(|at| row.side(at))
+                    .is_none()
+        }) {
+            graph.refused.insert(row.name(), field.name());
+        }
     }
     for p in parts.producers {
-        if !p.structural_output {
+        let schedules = p.output() == RankedFootprint::FINGERPRINT
+            && parts
+                .producers
+                .iter()
+                .any(|q| q.footprint_source() == Some(p.name()));
+        if !p.structural_output && !schedules {
             graph.refused.insert(p.name(), "producer output");
         }
         let inputs = p.inputs();
