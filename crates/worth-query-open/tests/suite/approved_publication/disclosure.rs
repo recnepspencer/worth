@@ -150,3 +150,54 @@ fn hidden_contributor_accounts_refuse_but_private_row_edits_do_not_change_identi
     file(&d.alice, ScopeKey::__from_raw_storage(1), "private");
     assert!(independent());
 }
+
+#[test]
+fn signing_changes_the_digest_but_preserves_the_exact_review_subject() {
+    let r = Release::new();
+    let review = r
+        .actor
+        .branches()
+        .ref_transaction()
+        .unwrap()
+        .review(r.source)
+        .unwrap();
+    let proposal = review.proposal().unwrap();
+    let plan = review.land_with(Sign::simple(r.rows[2], 3)).unwrap();
+    assert_eq!(plan.proposal().subject(), proposal.subject());
+    assert_ne!(plan.proposal().digest(), proposal.digest());
+}
+
+#[test]
+fn revoking_source_access_preserves_the_issued_head_but_blocks_review() {
+    let r = Release::new();
+    let holder = r.home.session(principal(&r.home, "holder", OWNER)).unwrap();
+    let target = GrantTarget::Branch(r.source);
+    grant(
+        &r.home,
+        ("enter-source", holder.principal()),
+        &[Ability::Enter],
+        target,
+    );
+    let review = |source| {
+        holder
+            .branches()
+            .review(worth_query_host::ReviewTarget::Merge(source))
+    };
+    let writer = &r.writers[0];
+    let old_head = writer.branch_head().unwrap().head();
+    let mut held = review(r.source).unwrap();
+    let proposal = held.proposal().unwrap().clone();
+    change(writer, r.rows[0], 2);
+    assert_ne!(writer.branch_head().unwrap().head(), old_head);
+    r.home
+        .govern(|tx| tx.revoke(target, worth_query_host::grant_named(b"enter-source")))
+        .unwrap();
+
+    assert!(matches!(
+        proposal.subject(),
+        worth_query_host::ApprovalSubject::BranchSource { source_head, .. } if source_head == old_head
+    ));
+    let absent = review(BranchId::new(9999)).unwrap_err();
+    assert_eq!(held.refresh().unwrap_err().kind(), absent.kind());
+    assert_eq!(review(r.source).unwrap_err().kind(), absent.kind());
+}
