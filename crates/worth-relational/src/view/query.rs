@@ -88,7 +88,7 @@ impl ReadView {
         fields: &Range<usize>,
     ) -> bool {
         // A linked owner's current authority is never a static open policy.
-        self.schema.pick_link(aspect).is_none()
+        self.schema.pick_links(aspect).is_empty()
             && fields
                 .clone()
                 .all(|field| shape.policy(field) == Some(FieldPolicy::Open))

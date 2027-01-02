@@ -63,7 +63,7 @@ pub(super) fn pair_names(
                 continue;
             };
             field.named = Some(
-                quote_spanned!(span=> .named::<#ty, ::worth_query_decl::NameStanding>(#target,
+                quote_spanned!(span=> .named::<#ty, <#ty as ::worth_query_decl::lowering::NameField>::Standing>(#target,
                 ::worth_query_decl::lowering::OnBroken::Block(#gate), #within)),
             );
             let marker = crate::fields::field_marker(ident, &field.ident);

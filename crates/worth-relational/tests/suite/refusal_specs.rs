@@ -64,6 +64,10 @@ every_variant! {
     Error::Shape { .. } => Error::Shape { aspect: SchemaAspectId::new(1), expected: 2, found: 3 },
     Error::ReservedCluster(_) => Error::ReservedCluster(u64::MAX),
     Error::InvalidInitialOwner(_) => Error::InvalidInitialOwner("empty key"),
+    Error::LinkedPick { .. } => Error::LinkedPick {
+        producer: worth_relational::ProducerLabel { producer: "drawing.measure", field: None },
+        pick: SchemaAspectId::new(2),
+    },
     Error::Schema(_) => Error::Schema("a naming scheme is declared twice"),
     Error::Frozen { .. } => Error::Frozen { owner: entity() },
     Error::ClassMoveLimit { .. } => Error::ClassMoveLimit { entity: entity(), limit: 1 },

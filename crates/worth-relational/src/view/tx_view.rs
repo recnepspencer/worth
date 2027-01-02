@@ -345,7 +345,10 @@ impl FieldReader<'_> {
             return Ok(None);
         };
         for (&aspect, visible) in aspects.iter().zip(&mut shown) {
-            if *visible && let Some(link) = self.schema.pick_link(aspect) {
+            for &link in self.schema.pick_links(aspect) {
+                if !*visible {
+                    break;
+                }
                 *visible = match self.get(entity, link)?.as_deref() {
                     Some([worth_value::Value::Entity(owner)]) => self.visible(*owner)?,
                     _ => false,

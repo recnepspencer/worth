@@ -70,6 +70,7 @@ impl From<worth_relational::Error> for Error {
             | Rel::ReservedCluster(_)
             | Rel::EmissionOwner { .. }
             | Rel::MissingRankedFootprint { .. }
+            | Rel::LinkedPick { .. }
             | Rel::Schema(_)
             | Rel::ClassMoveLimit { .. }
             | Rel::Law { .. }

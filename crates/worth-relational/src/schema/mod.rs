@@ -108,7 +108,7 @@ struct Catalog {
     indexes: Vec<IndexDecl>,
     named_index_binding: Option<[u8; 32]>,
     index_owners: BTreeMap<SchemaAspectId, SchemaAspectId>,
-    pick_links: BTreeMap<SchemaAspectId, SchemaAspectId>,
+    pick_links: BTreeMap<SchemaAspectId, Vec<SchemaAspectId>>,
     extractors: BTreeMap<SchemaAspectId, Extractor>,
     policy: RebacPolicy,
     /// The co-disclosure classes, shared with every derived producer.
@@ -250,8 +250,8 @@ impl Schema {
             .ok_or(Error::Naming("the naming scheme is not declared"))
     }
 
-    pub(crate) fn pick_link(&self, aspect: SchemaAspectId) -> Option<SchemaAspectId> {
-        self.0.pick_links.get(&aspect).copied()
+    pub(crate) fn pick_links(&self, aspect: SchemaAspectId) -> &[SchemaAspectId] {
+        self.0.pick_links.get(&aspect).map_or(&[], Vec::as_slice)
     }
 
     pub(crate) fn references(&self, gate: worth_authz::GateId) -> Result<&[StandingField], Error> {
@@ -380,7 +380,7 @@ impl SchemaBuilder {
     ) -> Self {
         self.0
             .pick_links
-            .extend([(source, owner), (standing, owner)]);
+            .extend([(source, vec![owner]), (standing, vec![owner])]);
         self
     }
 
@@ -414,6 +414,7 @@ impl SchemaBuilder {
         linked::bind(&catalog)?;
         emissions::check_references(&catalog)?;
         stages::bind(&mut catalog)?;
+        disclosure::bind_pick_links(&mut catalog)?;
         validate(&catalog)?;
         // `constraints::laws` refuses an edge that leaves any other table.
         catalog.policy = std::mem::take(&mut catalog.policy)

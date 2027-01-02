@@ -302,6 +302,23 @@ impl Lowered {
                     .find(|e| e.table() == table)
                     .map(|e| e.name())
             };
+            if let worth_relational::Error::LinkedPick { producer, pick } = error
+                && let Some((layout, index)) = layouts
+                    .values()
+                    .find_map(|layout| layout.field_of(pick).map(|index| (layout, index)))
+                && let Some(field) = layout.fields.get(index)
+                && let Some(source) = layout.fields.get(field.standing_source().unwrap_or(index))
+            {
+                return worth_query_decl::Error::InvalidDeclaration {
+                    item: producer.producer.into(),
+                    reason: format!(
+                        "linked pick `{}.{}` requires a scalar output on its own subject",
+                        layout.name,
+                        source.name()
+                    ),
+                }
+                .into();
+            }
             if let worth_relational::Error::EmissionOwner {
                 output,
                 table,

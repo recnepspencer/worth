@@ -47,6 +47,12 @@ pub(crate) struct EmissionKey {
     owner_life: bool,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum FormulaInputs {
+    Fixed,
+    Editable,
+}
+
 /// One tier-one materialized output.
 #[derive(Clone)]
 pub struct DerivedDecl {
@@ -63,7 +69,7 @@ pub struct DerivedDecl {
     pub(crate) order: Order,
     pub(super) observations: BTreeSet<(Observed, Reach)>,
     pub(super) departing: bool,
-    pub(super) formula: bool,
+    pub(super) formula: Option<FormulaInputs>,
     pub(crate) group: usize,
     pub(crate) level: u16,
     pub(crate) emits: Vec<TableId>,
@@ -304,7 +310,7 @@ impl DerivedDecl {
             order: Order::Unranked,
             observations: BTreeSet::new(),
             departing: false,
-            formula: false,
+            formula: None,
             group: 0,
             level: 0,
             emits: Vec::new(),

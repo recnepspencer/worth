@@ -88,6 +88,7 @@ impl Error {
             Self::InvalidInitialOwner(_) => ErrorSpec::new("REL_INITIAL_OWNER", Validation, FINAL, SAFE, 422, "Supply one owner with distinct nonempty grants on CreateOnly."),
             Self::EmissionOwner { .. } => ErrorSpec::new("REL_EMISSION_OWNER", Validation, FINAL, ORACLE, 422, "Make the emitted row a direct child of the producer's disclosure root."),
             Self::MissingRankedFootprint {..} => ErrorSpec::new("REL_RANKED_FOOTPRINT", Validation, FINAL, ORACLE, 422, "Bind the ranked footprint or declare a global barrier."),
+            Self::LinkedPick { .. } => ErrorSpec::new("REL_LINKED_PICK", Validation, FINAL, ORACLE, 422, "Keep a linked pick's scalar output on the referencing subject."),
             Self::Schema(_) => ErrorSpec::new("REL_SCHEMA", Validation, FINAL, SAFE, 422, "Fix the schema declaration the message names."),
             Self::Frozen { .. } => ErrorSpec::new("REL_FROZEN", Protection, FINAL, SAFE, 409, "Change the owner's state in a separate commit before editing the class."),
             Self::ClassMoveLimit { .. } => ErrorSpec::new("REL_CLASS_MOVE_LIMIT", Unavailable, FINAL, ORACLE, 503, "Raise the class move child limit or move a smaller class."),

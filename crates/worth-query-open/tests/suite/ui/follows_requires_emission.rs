@@ -9,6 +9,8 @@ pub struct Selection {
     pub book: EntityRef<Book>,
     #[worth(follows)]
     pub target: FollowRef<Book>,
+    #[worth(follows)]
+    pub optional: Option<FollowRef<Book>>,
 }
 
 fn main() {}

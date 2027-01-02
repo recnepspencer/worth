@@ -193,7 +193,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         entity: EntityId,
         aspect: SchemaAspectId,
     ) -> Result<Option<Arc<[Value]>>, ProducerStop> {
-        self.admit_fields(aspect)?;
+        self.admit_point(entity, aspect)?;
         let derived = self.position.is_some() && self.schema.produces(aspect);
         let Some(placement) = self.read_placement(entity, derived.then_some(aspect))? else {
             return Ok(None);
@@ -209,7 +209,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         entity: EntityId,
         aspect: SchemaAspectId,
     ) -> Result<Option<Arc<[Value]>>, ProducerStop> {
-        self.admit_fields(aspect)?;
+        self.admit_point(entity, aspect)?;
         if !self.schema.produces(aspect) {
             return Err(self.defect(ProducerDefect::Undeclared));
         }

@@ -91,24 +91,25 @@ macro_rules! disclosed_reads {
         }
 
         /// Read a followed field and its complete disclosed lineage at this snapshot.
+        /// Optional fields return `None` only for a disclosed empty selection.
         pub fn followed<
             E,
-            T: worth_query_decl::lowering::EmittedEntity,
+            F: worth_query_decl::lowering::FollowField,
             I: worth_query_decl::lowering::FieldMarker + 'static,
         >(
             &self,
             row: EntityRef<E>,
-            field: FieldRef<E, worth_query_decl::FollowRef<T>, I>,
-        ) -> Result<super::Followed<EntityRef<T>>, Error>
+            field: FieldRef<E, F, I>,
+        ) -> Result<F::Observation, Error>
         where
             E: worth_query_decl::lowering::Follows<I>,
-            $program: Declares<Entity, E> + Declares<Entity, T>,
+            $program: Declares<Entity, E> + Declares<Entity, F::Target>,
         {
             let picked = match self.door() {
                 Door::Pin(pin) => pin.picked(row, field),
                 Door::Reads(c) => c.picked(row, field),
             }?;
-            Ok(super::picks::followed(picked))
+            Ok(super::picks::followed::<F>(picked))
         }
 
         pub fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {

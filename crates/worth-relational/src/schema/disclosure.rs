@@ -46,8 +46,8 @@ impl Schema {
 }
 
 impl Schema {
-    /// Even an open pick or standing requires sight of its linked owner
-    /// at the same head. The released projection alone grants no such sight.
+    /// Even an open pick, standing or dependent output requires sight of
+    /// every linked owner. A released projection alone grants no such sight.
     pub fn pick_disclosed(
         &self,
         rows: &crate::rows::RowSpace,
@@ -55,21 +55,24 @@ impl Schema {
         id: worth_id::EntityId,
         aspect: SchemaAspectId,
     ) -> Result<bool, Error> {
-        let Some(link) = self.pick_link(aspect) else {
-            return Ok(true);
-        };
-        let Some(owner) = rows.pick_owner(id, link)? else {
-            return Ok(false);
-        };
-        let Some(place) = rows.placement(owner)? else {
-            return Ok(false);
-        };
-        Ok(disclosure
-            .row(
-                RowRef::new(owner, place.scope),
-                &worth_authz::RowShape::new([]),
-            )?
-            .is_visible())
+        for &link in self.pick_links(aspect) {
+            let Some(owner) = rows.pick_owner(id, link)? else {
+                return Ok(false);
+            };
+            let Some(place) = rows.placement(owner)? else {
+                return Ok(false);
+            };
+            if !disclosure
+                .row(
+                    RowRef::new(owner, place.scope),
+                    &worth_authz::RowShape::new([]),
+                )?
+                .is_visible()
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     pub(crate) fn all_picks_disclosed(
@@ -87,6 +90,69 @@ impl Schema {
         }
         Ok(true)
     }
+}
+
+/// A settled answer can encode the entire choice, including candidate IDs.
+/// Carry the subject's linked-owner requirements through declared scalar
+/// dependencies, even when the stored answer itself has an open field policy.
+pub(super) fn bind_pick_links(catalog: &mut super::Catalog) -> Result<(), Error> {
+    if catalog.pick_links.is_empty() {
+        return Ok(());
+    }
+    let mut readers = std::collections::BTreeMap::new();
+    for decl in &catalog.derived {
+        // A released fold explicitly authorizes its summary. Its operands
+        // remain confined to the trusted fold driver.
+        if decl.folds.is_some() {
+            continue;
+        }
+        // An editable expression's envelope includes unrelated picks on
+        // the row and its owner. An actual linked read still has to pass
+        // admit_point, which refuses it without the matching output fence.
+        if decl.formula == Some(super::derived::FormulaInputs::Editable) {
+            continue;
+        }
+        // Private projections (including reduction leaves) take their
+        // inputs from the projected aspect, outside the producer callback.
+        let output = catalog
+            .aspects
+            .get(&decl.output())
+            .ok_or(Error::UnknownAspect(decl.output()))?;
+        for &source in output.index_sources() {
+            readers.entry(source).or_insert_with(Vec::new).push(decl);
+        }
+        for (input, _) in decl.observations() {
+            if let super::Observed::Aspect(source) = input {
+                readers.entry(source).or_insert_with(Vec::new).push(decl);
+            }
+        }
+    }
+    let mut pending: Vec<_> = catalog
+        .pick_links
+        .iter()
+        .flat_map(|(&source, links)| links.iter().map(move |&link| (source, link, source)))
+        .collect();
+    while let Some((source, link, pick)) = pending.pop() {
+        for decl in readers.get(&source).into_iter().flatten() {
+            let output = decl.output();
+            if catalog.aspects.get(&source).map(|a| a.table())
+                != catalog.aspects.get(&output).map(|a| a.table())
+                || !decl.emits.is_empty()
+                || !decl.links.is_empty()
+            {
+                return Err(Error::LinkedPick {
+                    producer: decl.label,
+                    pick,
+                });
+            }
+            let links = catalog.pick_links.entry(output).or_default();
+            if !links.contains(&link) {
+                links.push(link);
+                pending.push((output, link, pick));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The host supplies its verified transition predicate with the typed

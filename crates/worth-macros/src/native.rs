@@ -152,15 +152,8 @@ fn entity_cursor(input: &DeriveInput) -> Result<TokenStream> {
         let ty = field.ty;
         if field.attrs.has("follows") {
             let resolved = format_ident!("{name}_followed");
-            let args = extract_generic_args(&ty, "FollowRef");
-            let Some([target]) = args.as_deref() else {
-                return Err(Error::new_spanned(
-                    ty,
-                    "a followed field requires FollowRef<T>",
-                ));
-            };
             getters.push(quote! {
-                #access fn #resolved(self) -> ::worth_query_host::Answer<::worth_query_host::Followed<::worth_query_decl::EntityRef<#target>>> {
+                #access fn #resolved(self) -> ::worth_query_host::Answer<<#ty as ::worth_query_decl::lowering::FollowField>::Observation> {
                     self.0.followed(#ident::#handle)
                 }
             });

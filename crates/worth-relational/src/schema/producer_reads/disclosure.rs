@@ -69,6 +69,28 @@ impl DerivedReads<'_, '_> {
     }
 
     pub(super) fn field_admitted(&self, aspect: SchemaAspectId) -> Result<(), ProducerDefect> {
+        if !self.schema.pick_links(aspect).is_empty() {
+            return Err(ProducerDefect::OutsideClass);
+        }
+        self.check_policies(aspect)
+    }
+
+    /// A different row in this class can point at a different supplier.
+    /// Only a point read on the subject can use its linked-owner fences.
+    pub(super) fn admit_point(
+        &mut self,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+    ) -> Result<(), ProducerStop> {
+        for link in self.schema.pick_links(aspect) {
+            if entity != self.subject || !self.schema.pick_links(self.output).contains(link) {
+                return Err(self.defect(ProducerDefect::OutsideClass));
+            }
+        }
+        self.check_policies(aspect).map_err(|d| self.defect(d))
+    }
+
+    fn check_policies(&self, aspect: SchemaAspectId) -> Result<(), ProducerDefect> {
         // A measured output may read its source fields, but no producer
         // can address the internal projection as an input.
         let input = self

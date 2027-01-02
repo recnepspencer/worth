@@ -105,8 +105,8 @@ pub trait Follows<I>: WorthEntity {
     const GATE: &'static str;
 }
 
-impl<R: Follows<I>, E: crate::pending::EmittedEntity, I: crate::row::FieldMarker + 'static>
-    WorthReferenceGate for crate::row::FieldRef<R, crate::FollowRef<E>, I>
+impl<R: Follows<I>, F: crate::pending::FollowField, I: crate::row::FieldMarker + 'static>
+    WorthReferenceGate for crate::row::FieldRef<R, F, I>
 {
     const NAME: &'static str = R::GATE;
     const SCOPE: ReferenceScope = ReferenceScope::Field(R::ROW_NAME, I::POSITION);
