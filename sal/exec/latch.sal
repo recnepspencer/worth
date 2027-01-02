@@ -1,0 +1,31 @@
+-- Stop tokens are opaque UInt64 identities. No bit pattern is reserved.
+record Latched
+  held: Option<UInt64>
+  first: UInt64
+end
+
+record Settlement
+  held: Option<UInt64>
+  reported: Option<UInt64>
+end
+
+function latch(held: Option<UInt64>, stop: UInt64) returns Latched
+  ensures result.held == Some(result.first)
+  ensures result.first == unwrapOr(held, stop)
+  let first = unwrapOr(held, stop)
+  return Latched(held: Some(first), first: first)
+end
+
+function settleStop(held: Option<UInt64>, observed: Option<UInt64>) returns Settlement
+  ensures isNone(held) or result.held == held
+  ensures isSome(observed) or (result.held == held and isNone(result.reported))
+  ensures isNone(observed) or (result.reported == result.held and isSome(result.held))
+  ensures isSome(held) or result.held == observed
+  return match observed
+    case Some(stop)
+      let next = latch(held, stop)
+      Settlement(held: next.held, reported: next.held)
+    case None
+      Settlement(held: held, reported: None)
+  end
+end
