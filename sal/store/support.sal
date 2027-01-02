@@ -1,0 +1,158 @@
+function one(flag: Bool) returns Int
+  return if flag
+    1
+  else
+    0
+  end
+end
+
+function blankEntry() returns ClockEntry
+  return ClockEntry(pinned: false, referenced: false, protected: false)
+end
+
+function blankPin() returns PinRecord
+  return PinRecord(pinId: 0, rootId: 0, parentPinId: None, state: Active, activeReaderLoans: 0, liveChildPins: 0)
+end
+
+-- `allPinned`: the second lap's failure certificate.
+function allPinned(ring: Slice<ClockEntry>) returns Bool
+  var pinned = true
+  for k in 0..sliceLength(ring)
+    if not sliceGet(ring, k).pinned
+      pinned = false
+      break
+    end
+  end
+  return pinned
+end
+
+-- "Every pin bit kept": the probe's quantified frame condition.
+function pinsKept(before: Slice<ClockEntry>, after: Slice<ClockEntry>) returns Bool
+  if sliceLength(before) != sliceLength(after)
+    return false
+  end
+  for k in 0..sliceLength(before)
+    if sliceGet(before, k).pinned != sliceGet(after, k).pinned
+      return false
+    end
+  end
+  return true
+end
+
+-- `findIndex`'s contract: a found index holds `pinId`.
+function indexHolds(table: Slice<PinRecord>, count: Int, found: Option<Int>, pinId: UInt64) returns Bool
+  return match found
+    case Some(idx)
+      idx >= 0 and idx < count and idx < sliceLength(table) and sliceGet(table, idx).pinId == pinId
+    case None
+      true
+  end
+end
+
+-- `spec_well_formed`: pin ids are distinct and an expired pin holds no loan
+-- and no child.
+function pinTableWellFormed(table: Slice<PinRecord>, count: Int) returns Bool
+  if count < 0 or count > sliceLength(table)
+    return false
+  end
+  for i in 0..count
+    let entry = sliceGet(table, i)
+    if entry.state == Expired and (entry.activeReaderLoans != 0 or entry.liveChildPins != 0)
+      return false
+    end
+    if isSome(findIndex(table, i, entry.pinId))
+      return false
+    end
+  end
+  return true
+end
+
+-- A fresh pin protects its root, lends, refuses loans once expiring, and is
+-- forgotten only once expired (exercises every transition on one record).
+function pinSequenceHolds(pinId: UInt64, rootId: UInt64) returns Bool
+  var table = [blankPin(); 1]
+  var count = 0
+  let acquired = acquirePin(asEditSlice(edit table), edit count, pinId, rootId, None)
+  let protects = isRootProtected(asSlice(table), count, rootId)
+  let lent = acquireReaderLoan(asEditSlice(edit table), count, pinId)
+  let expiring = expireLease(asEditSlice(edit table), count, pinId)
+  let fenced = acquireReaderLoan(asEditSlice(edit table), count, pinId) == Err(LeaseNotActive)
+  let early = forgetExpired(asEditSlice(edit table), edit count, pinId)
+  let held = expireLease(asEditSlice(edit table), count, pinId)
+  let released = releaseReaderLoan(asEditSlice(edit table), count, pinId)
+  let expired = expireLease(asEditSlice(edit table), count, pinId)
+  let gone = forgetExpired(asEditSlice(edit table), edit count, pinId)
+  return acquired == Ok() and protects and lent == Ok() and expiring == Ok(Expiring) and fenced
+    and not early and held == Ok(Expiring) and released == Ok() and expired == Ok(Expired)
+    and gone and count == 0 and not isRootProtected(asSlice(table), count, rootId)
+end
+
+-- Slice-taking scans with one-element (or short) inputs, for the `Scan` laws
+-- (a law states only `requires` / `ensures`, so it cannot bind arrays).
+function admitsWithOne(range: GuardRange, write: GuardRange, barrier: ReuseBarrier, seen: GuardIdentity, next: UInt64) returns Bool
+  let writes = [write]
+  let seens = [seen]
+  return canAdmitForReuse(range, asSlice(writes), barrier, asSlice(seens), next)
+end
+
+function chainOf(first: UInt64, second: UInt64, third: UInt64) returns Array<UInt64, 3>
+  return [first, second, third]
+end
+
+function ascendOfChain(first: UInt64, second: UInt64, third: UInt64, count: Int) returns Bool
+  requires count >= 0 and count <= 3
+  let chain = chainOf(first, second, third)
+  return segmentsAscend(subSlice(asSlice(chain), 0, count))
+end
+
+function retirableOfChain(first: UInt64, second: UInt64, third: UInt64, count: Int, cutoff: UInt64) returns Int
+  requires count >= 0 and count <= 3
+  let chain = chainOf(first, second, third)
+  return retirableSegments(subSlice(asSlice(chain), 0, count), cutoff)
+end
+
+function planWithOne(c: ReachSpan, r: ReachSpan, o: ReachSpan, coverage: ReclaimCoverage) returns ReclaimVerdict
+  let candidate = [c]
+  let reach = [r]
+  let obligations = [o]
+  return planReclaimIntent(asSlice(candidate), asSlice(reach), asSlice(obligations), coverage)
+end
+
+function scanOfThree(a: UInt8, b: UInt8, c: UInt8) returns FrameSpans
+  let bytes = [a, b, c]
+  var ends: Array<UInt64, 1> = [0; 1]
+  return frameSpans(asSlice(bytes), 0, asEditSlice(edit ends))
+end
+
+-- xorshift64: shifts and xors only, so it never traps.
+function xorshift(state: UInt64) returns UInt64
+  var mixed = state ^ (state << 13)
+  mixed = mixed ^ (mixed >> 7)
+  return mixed ^ (mixed << 17)
+end
+
+function digestStart() returns UInt64
+  return 0x9E3779B97F4A7C15
+end
+
+function digestStep(digest: UInt64, value: UInt64) returns UInt64
+  return xorshift(digest ^ value)
+end
+
+record Prng
+  state: UInt64
+end
+
+function prngNew(seed: UInt64) returns Prng
+  let state = seed ^ digestStart()
+  return Prng(state: if state == 0
+    1
+  else
+    state
+  end)
+end
+
+function nextRandom(edit prng: Prng) returns UInt64
+  prng.state = xorshift(prng.state)
+  return prng.state
+end

@@ -1,0 +1,81 @@
+-- Root pins: `Active -> Expiring -> Expired`, never `Expired` while a reader
+-- loan or a child pin is live (`StoreGCPinSafety`, `LeaseExpiryNoReaderLoss`).
+
+choice PinLifecycleState
+  Active
+  Expiring
+  Expired
+end
+
+choice PinTransitionError
+  DuplicatePinId
+  PinNotFound
+  ParentPinNotActive
+  LeaseNotActive
+  CounterOverflow
+end
+
+record PinRecord
+  pinId: UInt64
+  rootId: UInt64
+  parentPinId: Option<UInt64>
+  state: PinLifecycleState
+  activeReaderLoans: UInt64
+  liveChildPins: UInt64
+end
+
+-- Entries `0..count` are the table, in insertion order; slots past `count`
+-- are unspecified. Start count at zero and reserve a free slot before acquirePin.
+-- The index of the entry for `pinId`.
+function findIndex(table: Slice<PinRecord>, count: Int, pinId: UInt64) returns Option<Int>
+  requires count >= 0 and count <= sliceLength(table)
+  ensures indexHolds(table, count, result, pinId)
+  for i in 0..count
+    if sliceGet(table, i).pinId == pinId
+      return Some(i)
+    end
+  end
+  return None
+end
+
+-- Whether any pin that has not expired protects `rootId`.
+function isRootProtected(table: Slice<PinRecord>, count: Int, rootId: UInt64) returns Bool
+  requires count >= 0 and count <= sliceLength(table)
+  for i in 0..count
+    let entry = sliceGet(table, i)
+    if entry.rootId == rootId
+      if entry.state != Expired
+        return true
+      end
+    end
+  end
+  return false
+end
+
+-- Close the gap left by a removed pin without disturbing insertion order.
+function shiftLeft(edit table: Slice<PinRecord>, idx: Int, last: Int)
+  requires idx >= 0 and idx <= last and last < sliceLength(table)
+  ensures sliceLength(table) == old(sliceLength(table))
+  for k in idx..last
+    sliceSet(edit table, k, sliceGet(table, k + 1))
+  end
+end
+
+-- Forgets `pinId` once it has expired (`Vec::remove`: later entries shift
+-- down one place); every protected root stays protected.
+function forgetExpired(edit table: Slice<PinRecord>, edit count: Int, pinId: UInt64) returns Bool
+  requires count >= 0 and count <= sliceLength(table)
+  ensures count == old(count) - one(result)
+  let found = findIndex(table, count, pinId)
+  if isNone(found)
+    return false
+  end
+  let idx = unwrapOr(found, 0)
+  if sliceGet(table, idx).state != Expired
+    return false
+  end
+  let last = count - 1
+  shiftLeft(edit table, idx, last)
+  count = last
+  return true
+end
