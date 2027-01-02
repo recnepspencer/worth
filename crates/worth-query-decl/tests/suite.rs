@@ -55,6 +55,7 @@ mod suite {
     mod settled_paths;
     mod spatial_graph_program;
     mod storage_laws;
+    mod structural_settled;
     mod summary;
     mod table_collisions;
     mod target_and_action_abilities;

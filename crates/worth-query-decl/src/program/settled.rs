@@ -161,7 +161,7 @@ impl<R> crate::field::__DerivedFieldMarker for SettledRef<R>
 where
     R: WorthSettledRow,
 {
-    type Storage = crate::field::Ordinary;
+    type Storage = crate::field::__DerivedSlot;
     const CONTENT: crate::field::__DerivedLayout =
         crate::field::__DerivedLayout::new(worth_value::References::Entities);
 }

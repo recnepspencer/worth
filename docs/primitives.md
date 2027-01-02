@@ -81,10 +81,18 @@ inside a derived value also counts as a reference.
   through an option or collection. Store such payloads only as explicit
   historical data in an ordinary row.
 - A `structural` disclosure root requires a sealed `StoredField` admitted
-  by `AdmittedIn<Structural>` in every member. References need an owner
-  slot, a blocking bound link or a registered name and standing pair.
+  by `AdmittedIn<Structural>` in every member. Authored references need an
+  owner slot, a blocking bound link or a registered name and standing pair.
   The binary codec alone grants no storage authority. A byte scalar is
   admissible, a byte array is opaque.
+- In a structural settled row, only the engine fills reference slots.
+  Path keys use `EntityRef<T>`. Pair keys use `EntityRef<T>` for an authored
+  end and `SettledRef<R>` for a settled end. Keep all other fields free
+  of references, including optional references. A `SettledRef<R>` cannot
+  be nested in a structural record or collection or returned by a producer.
+- A structural producer can return `RankedFootprint` only if a stage
+  declares it as its `footprint =` source. This permission applies to
+  that producer alone and does not extend to nested values.
 - `Label<N>` is the sole human-prose field type; it bounds display text
   in UTF-8 bytes and supports BM25 search, postings extractors, and
   uniqueness, while being excluded from `KeyDomain` (cannot key ordered,
