@@ -111,7 +111,7 @@ pub(super) fn lower_formulas(
                         Ok(DerivedOutput::Inline(value.into_iter().collect()))
                     })
                     .labelled(label)
-                    .formula(inputs),
+                    .editable_formula(inputs),
                 );
             }
         }

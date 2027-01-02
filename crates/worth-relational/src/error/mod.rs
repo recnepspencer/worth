@@ -119,6 +119,11 @@ pub enum Error {
     ReservedCluster(u64),
     /// The schema declares the same identity twice, or refers to nothing.
     Schema(&'static str),
+    /// A producer cannot carry a linked pick's disclosure to this output.
+    LinkedPick {
+        producer: crate::ProducerLabel,
+        pick: SchemaAspectId,
+    },
     ProducerOrder {
         problem: crate::OrderProblem,
         path: Box<[crate::DependencyStep]>,
@@ -405,6 +410,7 @@ impl fmt::Display for Error {
             Self::Shape { aspect, expected, found } => write!(f, "aspect {} has {expected} fields but {found} were written", aspect.get()),
             Self::ReservedCluster(c) => write!(f, "cluster {c} is reserved; application clusters lie below {}", crate::rows::RESERVED_CLUSTERS),
             Self::InvalidInitialOwner(why) => write!(f, "invalid initial owner: {why}"),
+            Self::LinkedPick { producer, pick } => write!(f, "schema: {} must read linked pick {pick:?} into a scalar output on its own subject", Output(*producer)),
             Self::Schema(what) => write!(f, "schema: {what}"),
             Self::Frozen { owner } => write!(f, "the class owned by {} is frozen", owner.diagnostic()),
             Self::ClassMoveLimit { entity, limit } => write!(f, "moving {} exceeds the class move limit of {limit} children", entity.diagnostic()),

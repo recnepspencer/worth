@@ -106,6 +106,12 @@ pub(super) fn bind_pick_links(catalog: &mut super::Catalog) -> Result<(), Error>
         if decl.folds.is_some() {
             continue;
         }
+        // An editable expression's envelope includes unrelated picks on
+        // the row and its owner. An actual linked read still has to pass
+        // admit_point, which refuses it without the matching output fence.
+        if decl.formula == Some(super::derived::FormulaInputs::Editable) {
+            continue;
+        }
         // Private projections (including reduction leaves) take their
         // inputs from the projected aspect, outside the producer callback.
         let output = catalog
@@ -124,9 +130,9 @@ pub(super) fn bind_pick_links(catalog: &mut super::Catalog) -> Result<(), Error>
     let mut pending: Vec<_> = catalog
         .pick_links
         .iter()
-        .flat_map(|(&source, links)| links.iter().map(move |&link| (source, link)))
+        .flat_map(|(&source, links)| links.iter().map(move |&link| (source, link, source)))
         .collect();
-    while let Some((source, link)) = pending.pop() {
+    while let Some((source, link, pick)) = pending.pop() {
         for decl in readers.get(&source).into_iter().flatten() {
             let output = decl.output();
             if catalog.aspects.get(&source).map(|a| a.table())
@@ -134,14 +140,15 @@ pub(super) fn bind_pick_links(catalog: &mut super::Catalog) -> Result<(), Error>
                 || !decl.emits.is_empty()
                 || !decl.links.is_empty()
             {
-                return Err(Error::Schema(
-                    "a linked pick requires a scalar output on its own subject",
-                ));
+                return Err(Error::LinkedPick {
+                    producer: decl.label,
+                    pick,
+                });
             }
             let links = catalog.pick_links.entry(output).or_default();
             if !links.contains(&link) {
                 links.push(link);
-                pending.push((output, link));
+                pending.push((output, link, pick));
             }
         }
     }

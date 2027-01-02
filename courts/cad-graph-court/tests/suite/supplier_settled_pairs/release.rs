@@ -1,6 +1,8 @@
 //! One body, two generating features and independently authored selections.
+mod dependencies;
 mod movements;
 mod optional;
+use dependencies::{ByAnchor, CreateScale, Gauge, Marker, Page, ReadStanding, Scale};
 use optional::*;
 
 use super::faces::FaceKey;
@@ -231,7 +233,8 @@ program! {
     name: "release.program",
     declare: [Body, Feature, Face, Faces, Callout, PointsAt, Label, Request,
               FacePick, MatePick, Build, Start, Pick, Reshape, Publish, PublishFromPick,
-              Repair, Clean, Released, Locator, Sheet, Dimension, Annotate, SelectFace,
+              Repair, Clean, Released, Marker, ByAnchor, CreateScale, Page, Scale, Gauge, ReadStanding,
+              Locator, Sheet, Dimension, Annotate, SelectFace,
               FixSelection, ReleaseSheet, Locate, Measure, Report, Selected],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

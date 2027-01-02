@@ -1,5 +1,6 @@
 //! Schema-level value dependencies. Identity references and opening-head
 //! departures consume no value from the candidate.
+use super::derived::FormulaInputs;
 use super::{Catalog, DerivedDecl, EdgeDirection, LinkedTarget, Order};
 use crate::Error;
 use std::collections::BTreeSet;
@@ -85,19 +86,28 @@ impl DerivedDecl {
         self.departing
     }
 
-    /// Editable expressions are checked on each candidate by the signal graph.
+    /// A declared expression names its exact operands.
     #[must_use]
-    pub fn formula(mut self, envelope: impl IntoIterator<Item = SchemaAspectId>) -> Self {
-        self.formula = true;
+    pub fn formula(mut self, inputs: impl IntoIterator<Item = SchemaAspectId>) -> Self {
+        self.formula = Some(FormulaInputs::Fixed);
         self.observations.extend(
-            envelope
+            inputs
                 .into_iter()
                 .map(|id| (Observed::Aspect(id), Reach::Settled)),
         );
         self
     }
+    /// The envelope schedules possible operands. The signal graph tracks
+    /// the actual reads of the expression written on each candidate row.
+    #[must_use]
+    pub fn editable_formula(self, envelope: impl IntoIterator<Item = SchemaAspectId>) -> Self {
+        let mut declaration = self.formula(envelope);
+        declaration.formula = Some(FormulaInputs::Editable);
+        declaration
+    }
+
     pub fn is_formula(&self) -> bool {
-        self.formula
+        self.formula.is_some()
     }
 
     pub(super) fn structural_inputs(&self, c: &Catalog) -> BTreeSet<(Observed, Reach)> {

@@ -10,8 +10,8 @@
 
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId};
 use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, ProducerDefect, ProducerLabel,
-    ProducerStop, SchemaBuilder,
+    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, Observed, ProducerDefect, ProducerLabel,
+    ProducerStop, Reach, SchemaBuilder,
 };
 use worth_value::{encode_column, RawBytes, Value};
 
@@ -46,6 +46,13 @@ impl Projection {
             Self::Key { fields, .. } | Self::Joined(fields) | Self::Ordered(fields) => fields,
             Self::Interval(bounds) => bounds,
             Self::Corners { fields, .. } => fields,
+        }
+    }
+
+    fn parent(&self) -> Option<SchemaAspectId> {
+        match self {
+            Self::Key { parent, .. } => *parent,
+            Self::Ordered(_) | Self::Joined(_) | Self::Interval(_) | Self::Corners { .. } => None,
         }
     }
 
@@ -84,13 +91,23 @@ impl Projection {
     /// The spine's derived output keeping `aspect` this projection of its
     /// row, an entity's or an index's by `name`.
     pub(crate) fn settled_into(self, name: &'static str, aspect: SchemaAspectId) -> DerivedDecl {
-        DerivedDecl::tracked(aspect, move |reads, row| {
+        let inputs: Vec<_> = self
+            .fields()
+            .iter()
+            .map(|slot| slot.aspect)
+            .chain(self.parent())
+            .collect();
+        let mut key = DerivedDecl::tracked(aspect, move |reads, row| {
             Ok(match self.project(reads, row)? {
                 Some(fields) => DerivedOutput::Inline(fields),
                 None => DerivedOutput::Absent,
             })
         })
-        .labelled(label(name))
+        .labelled(label(name));
+        for input in inputs {
+            key = key.observes(Observed::Aspect(input), Reach::Settled);
+        }
+        key
     }
 
     /// The projection of `row`, reading every source, or `None` when it
@@ -105,17 +122,10 @@ impl Projection {
             .iter()
             .map(|slot| value(reads, row, Some(slot)))
             .collect::<Result<Vec<_>, _>>()?;
-        let parent = match self {
-            Self::Key {
-                parent: Some(owner),
-                ..
-            } => Some(reads.get(row, *owner)?),
-            Self::Key { parent: None, .. }
-            | Self::Ordered(_)
-            | Self::Joined(_)
-            | Self::Interval(_)
-            | Self::Corners { .. } => None,
-        };
+        let parent = self
+            .parent()
+            .map(|owner| reads.get(row, owner))
+            .transpose()?;
         Ok(self.project_values(parts, parent.as_ref().map(|cell| cell.as_deref()))?)
     }
 

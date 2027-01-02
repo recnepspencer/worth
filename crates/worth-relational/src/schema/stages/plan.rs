@@ -218,7 +218,7 @@ impl Plan {
                             .table(),
                     }
                 }
-                Order::Unranked if d.formula => GroupKind::Formulas,
+                Order::Unranked if d.is_formula() => GroupKind::Formulas,
                 Order::Unranked | Order::Index(_) => GroupKind::Complete,
             };
             kinds.insert(d.output, kind);
