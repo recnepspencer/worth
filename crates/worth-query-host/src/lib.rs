@@ -94,8 +94,8 @@ pub use write::{
 // Curated opaque error & runtime vocabulary (ZERO raw internal engine errors,
 // ZERO setup/ops/replica/bridge types).
 pub use worth_authz::{
-    ApprovalDiscard, DisclosedOptional as Disclosed, FreshAuthProof, Grant, GrantTarget,
-    IntentDigest, PrincipalStatus,
+    ApprovalDiscard, ApprovalFreshness, ApprovalSubject, DisclosedOptional as Disclosed,
+    FreshAuthProof, Grant, GrantTarget, IntentDigest, PrincipalStatus,
 };
 pub use worth_exec::{
     CancellationToken, ChargedBytes, ExecutionBudget, ExecutionStop, Work, WorkLedger,

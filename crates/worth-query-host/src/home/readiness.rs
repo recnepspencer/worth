@@ -1,6 +1,6 @@
 //! Encapsulated approval proposal and readiness for a branch or action proposal.
 
-use worth_authz::{GateId, IntentDigest, RuleId};
+use worth_authz::{ApprovalSubject, GateId, IntentDigest, RuleId};
 use worth_merge::ApprovalDigest;
 use worth_relational::GateReadiness;
 
@@ -16,6 +16,12 @@ impl ApprovalProposal {
 
     pub(crate) fn inner(&self) -> &worth_home::ApprovalProposal {
         &self.0
+    }
+
+    /// The action row or branch contribution sealed when this proposal was
+    /// issued. Reading it does not check current access or freshness.
+    pub fn subject(&self) -> ApprovalSubject {
+        self.0.subject()
     }
 
     /// Canonical digest identifying this exact proposal.
