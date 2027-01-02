@@ -15,7 +15,7 @@ use worth_relational::{
 };
 use worth_value::{encode_column, RawBytes, Value};
 
-use super::entity::FieldSlot;
+use super::entity::{EntityLayout, FieldSlot};
 use super::formula::value;
 use super::spatial::corners;
 
@@ -88,22 +88,41 @@ impl Projection {
             .derived(projection)
     }
 
-    /// The spine's derived output keeping `aspect` this projection of its
-    /// row, an entity's or an index's by `name`.
-    pub(crate) fn settled_into(self, name: &'static str, aspect: SchemaAspectId) -> DerivedDecl {
-        let inputs: Vec<_> = self
-            .fields()
+    /// Observations are part of the durable producer plan. Preserve the
+    /// tracked-only plan for ordinary keys. A linked pick can reach a key
+    /// directly, or through a standing or a fixed derived expression.
+    fn key_inputs(&self, layout: &EntityLayout) -> Vec<SchemaAspectId> {
+        let linked = |field: &worth_query_decl::lowering::FieldDecl| {
+            matches!(field.pick(), Some((_, _, Some(_))))
+        };
+        let needs_fence = self.fields().iter().any(|slot| {
+            layout
+                .field_of(slot.aspect)
+                .and_then(|index| layout.fields.get(index))
+                .is_some_and(|field| {
+                    linked(field) || field.is_derived() && layout.fields.iter().any(linked)
+                })
+        });
+        if !needs_fence {
+            return Vec::new();
+        }
+        self.fields()
             .iter()
             .map(|slot| slot.aspect)
             .chain(self.parent())
-            .collect();
+            .collect()
+    }
+
+    /// Settle the unique or owned key from its row.
+    pub(super) fn settled_into(self, layout: &EntityLayout, aspect: SchemaAspectId) -> DerivedDecl {
+        let inputs = self.key_inputs(layout);
         let mut key = DerivedDecl::tracked(aspect, move |reads, row| {
             Ok(match self.project(reads, row)? {
                 Some(fields) => DerivedOutput::Inline(fields),
                 None => DerivedOutput::Absent,
             })
         })
-        .labelled(label(name));
+        .labelled(label(layout.name));
         for input in inputs {
             key = key.observes(Observed::Aspect(input), Reach::Settled);
         }
