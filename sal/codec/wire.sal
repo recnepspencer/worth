@@ -1,0 +1,21 @@
+record FourBytes
+  b0: UInt8
+  b1: UInt8
+  b2: UInt8
+  b3: UInt8
+end
+
+function u32FromLe(b0: UInt8, b1: UInt8, b2: UInt8, b3: UInt8) returns UInt32
+  ensures result == ((b0 as UInt32) | ((b1 as UInt32) << 8) | ((b2 as UInt32) << 16) | ((b3 as UInt32) << 24))
+  ensures (result & 255) == (b0 as UInt32)
+  ensures ((result >> 8) & 255) == (b1 as UInt32)
+  ensures ((result >> 16) & 255) == (b2 as UInt32)
+  ensures (result >> 24) == (b3 as UInt32)
+  return (b0 as UInt32) | ((b1 as UInt32) << 8) | ((b2 as UInt32) << 16) | ((b3 as UInt32) << 24)
+end
+
+function u32ToLe(value: UInt32) returns FourBytes
+  ensures u32FromLe(result.b0, result.b1, result.b2, result.b3) == value
+  return FourBytes(b0: (value & 255) as UInt8, b1: ((value >> 8) & 255) as UInt8,
+                   b2: ((value >> 16) & 255) as UInt8, b3: (value >> 24) as UInt8)
+end

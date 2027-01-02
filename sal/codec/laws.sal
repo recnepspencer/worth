@@ -1,0 +1,32 @@
+law bytesRoundTrip(a: UInt8, b: UInt8, c: UInt8, d: UInt8)
+  ensures u32ToLe(u32FromLe(a, b, c, d)).b0 == a
+  ensures u32ToLe(u32FromLe(a, b, c, d)).b1 == b
+  ensures u32ToLe(u32FromLe(a, b, c, d)).b2 == c
+  ensures u32ToLe(u32FromLe(a, b, c, d)).b3 == d
+end
+
+law wordsRoundTrip(x: UInt64)
+  ensures joinWords((x & 0xFFFFFFFF) as UInt32, (x >> 32) as UInt32) == x
+end
+
+law boolRoundTrip(value: Bool)
+  ensures boolFromByte(boolToByte(value)) == Some(value)
+end
+
+law canonicalTags(byte: UInt8)
+  ensures isNone(boolFromByte(byte)) == (byte > 1)
+end
+
+law spanCannotWrap(at: UInt64, length: UInt64, total: UInt64)
+  requires length > 0xFFFFFFFFFFFFFFFF - at
+  ensures isNone(checkedSpan(at, length, total))
+end
+
+law reserveTwice(count: UInt64)
+  ensures preallocCapacity(preallocCapacity(count)) == preallocCapacity(count)
+end
+
+law admittedFits(count: UInt32, remaining: UInt64, minimum: UInt64)
+  requires minimum >= 1
+  ensures isNone(admitCount(count, remaining, minimum)) or (count as UInt64) * minimum <= remaining
+end
