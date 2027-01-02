@@ -1,0 +1,164 @@
+-- Properties of the kernel, proved by the Lean kernel through
+-- `sal prove --lean` and property-tested by `sal test`.
+
+-- ── flags ──
+law readingAFlagNeverFaults(flags: UInt64, at: Int)
+  requires at >= 0
+  requires at < 64
+  ensures flagWord(flags, at) or not flagWord(flags, at)
+end
+
+-- ── check ──
+law stampOrderIsReflexive(a: UInt128)
+  ensures a <= a
+end
+
+law stampOrderIsTotal(a: UInt128, b: UInt128)
+  ensures a <= b or b <= a
+end
+
+law stampOrderIsAntisymmetric(a: UInt128, b: UInt128)
+  requires a <= b
+  requires b <= a
+  ensures a == b
+end
+
+law stampOrderIsTransitive(a: UInt128, b: UInt128, c: UInt128)
+  requires a <= b
+  requires b <= c
+  ensures a <= c
+end
+
+law unchangedFactsHold(stamp: UInt128, count: UInt64)
+  ensures stillHolds(Row(seen: stamp, now: stamp))
+  ensures stillHolds(Node(seen: stamp, now: stamp))
+  ensures stillHolds(Range(seenCount: count, seenNewest: stamp, count: count, newest: stamp))
+end
+
+law movedFactsFail(seen: UInt128, now: UInt128)
+  requires seen != now
+  ensures not stillHolds(Row(seen: seen, now: now))
+  ensures not stillHolds(Node(seen: seen, now: now))
+  ensures not stillHolds(Range(seenCount: 0, seenNewest: seen, count: 0, newest: now))
+end
+
+law equalOutputKeepsItsStamps(previous: Stamps, within: Bool, now: UInt128)
+  requires ordered(previous, now)
+  ensures settleStamps(previous, true, within, now) == previous
+end
+
+law settlingTwiceIsSettlingOnce(previous: Stamps, within: Bool, now: UInt128)
+  requires ordered(previous, now)
+  ensures settleStamps(settleStamps(previous, false, within, now), false, within, now) == settleStamps(previous, false, within, now)
+end
+
+-- ── marks ──
+law keepingAMarkChangesNothing(mark: Mark, counts: MarkCounts)
+  requires counts.lazy <= counts.marked
+  requires counts.marked <= maxNodes()
+  requires (not mark.marked) or 1 <= counts.marked
+  requires (not isLazy(mark)) or 1 <= counts.lazy
+  requires mark.marked or counts.marked < maxNodes()
+  ensures markStep(mark, mark.marked, counts).counts == counts
+  ensures not markStep(mark, mark.marked, counts).logs
+  ensures not markStep(mark, mark.marked, counts).rebound
+end
+
+law clearingALazyNodeRebounds(mark: Mark, counts: MarkCounts)
+  requires mark.marked
+  requires not mark.eager
+  requires 1 <= counts.lazy
+  requires counts.lazy <= counts.marked
+  requires counts.marked <= maxNodes()
+  ensures not markStep(mark, false, counts).logs
+  ensures markStep(mark, false, counts).rebound
+end
+
+law eagerMarksNeverLog(mark: Mark, marked: Bool, counts: MarkCounts)
+  requires mark.eager
+  requires counts.lazy <= counts.marked
+  requires counts.marked <= maxNodes()
+  requires (not mark.marked) or 1 <= counts.marked
+  requires mark.marked or counts.marked < maxNodes()
+  ensures not markStep(mark, marked, counts).logs
+  ensures not markStep(mark, marked, counts).rebound
+end
+
+law declaredMarksAreNotListed(mark: Mark, eager: Bool)
+  requires not mark.marked
+  ensures not lazyListed(declareMark(mark, eager))
+end
+
+law noLazyMarksEmptyTheLog(logged: UInt64)
+  ensures logBound(logged, 0) == Empty
+end
+
+-- ── paged ──
+law placesSplitTheIndex(at: UInt64)
+  ensures pagedPlace(at).table == at / 1024
+  ensures pagedPlace(at).page == at / 32 % 32
+  ensures pagedPlace(at).slot == at % 32
+end
+
+-- ── window ──
+law aFreshRingIsCaughtUp(capacity: UInt64)
+  requires capacity > 0
+  ensures ringCatchup(ringNew(capacity), 0) == Catchup(missed: 0, resume: 0)
+end
+
+law aCurrentReaderMissesNothing(ring: Ring)
+  requires ringValid(ring)
+  ensures ringCatchup(ring, ring.next) == Catchup(missed: 0, resume: ring.next)
+end
+
+law aReaderAtTheOldestResumesThere(ring: Ring)
+  requires ringValid(ring)
+  ensures ringCatchup(ring, ring.oldest) == Catchup(missed: 0, resume: ring.oldest)
+end
+
+-- ── swap_remove ──
+law removingTheLastPlaceMovesNothing(len: UInt64)
+  requires len >= 1
+  ensures not swapRemovePlan(len - 1, len).moves
+end
+
+law removingAnEarlierPlaceMovesTheLast(place: UInt64, len: UInt64)
+  requires len >= 1
+  requires place < len - 1
+  ensures swapRemovePlan(place, len).moves
+  ensures swapRemovePlan(place, len).last == len - 1
+end
+
+-- ── cone ──
+law uninspectedWalksAreUnlimited(layers: Int, entered: Int)
+  requires layers >= 0
+  requires entered >= 0
+  ensures admitsNodes(None, entered)
+  ensures not seedLimited(None, entered)
+  ensures not waveLimited(None, layers, entered)
+end
+
+law zeroDepthStopsAtTheSeeds(nodes: UInt64, entered: Int)
+  requires entered >= 0
+  ensures seedLimited(Some(Inspection(depth: 0, nodes: nodes)), entered)
+end
+
+law aFullPrefixStopsTheWave(depth: UInt64, layers: Int, entered: Int)
+  requires layers >= 0
+  requires entered >= 0
+  ensures waveLimited(Some(Inspection(depth: depth, nodes: entered as UInt64)), layers, entered)
+end
+
+-- Check layer index relationships over short prefixes in property tests.
+law completedLayersAreDisjoint(head: UInt8, stop: UInt8)
+  ensures forall i in 0..head => forall j in head..stop => i < j
+end
+
+law enteredBeforeFrontier(head: UInt8, stop: UInt8)
+  requires head <= stop
+  ensures forall i in 0..head => i < stop
+end
+
+law remainingWithinWave(head: UInt8, stop: UInt8)
+  ensures forall i in head..stop => head <= i and i < stop
+end
