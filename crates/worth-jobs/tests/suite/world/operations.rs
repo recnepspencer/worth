@@ -32,6 +32,7 @@ impl World {
         let hold = Hold::default();
         let hooks = DeskHooks::default();
         let (home, _) = checked(builder, &hold)
+            .bind_recipe::<FieldBytes>(FieldBytes::evaluate)
             .provide_from(JobDispatcher::open)
             .provide(hooks.clone())
             .open()?;
@@ -96,6 +97,7 @@ impl World {
             disk: &disk,
         };
         let (home, _) = checked(next(remains, home)?, &hold)
+            .bind_recipe::<FieldBytes>(FieldBytes::evaluate)
             .provide_from(JobDispatcher::open)
             .provide(hooks.clone())
             .open()?;

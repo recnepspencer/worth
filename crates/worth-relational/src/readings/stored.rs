@@ -221,6 +221,15 @@ impl<'a> StoredReads<'a> {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
+    /// An answer lookup shares its tag with the disclosure witnesses stored
+    /// before it. Its fourth field is a flag where theirs is a rights mask.
+    pub fn at_answer_lookup(&self) -> bool {
+        matches!(
+            self.0,
+            [Value::Text(tag), Value::Entity(_), Value::UInt(_), Value::Bool(_), ..]
+                if tag.as_ref() == "witness"
+        )
+    }
     /// Whether the next field is `tag`, which it then takes.
     pub fn tagged(&mut self, tag: &str) -> bool {
         let tagged = matches!(self.0.first(), Some(Value::Text(name)) if name.as_ref() == tag);

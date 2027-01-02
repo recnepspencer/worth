@@ -26,7 +26,13 @@ and empty-range mutants). An address includes the oriented relation
 kind and prefix length. crates/worth-query-host/src/memo/answers/dependencies.rs compare compares ordered prefixes
 on both sides (deletion mutant) and crates/worth-query-host/src/memo/answers/dependencies.rs Columns::unchanged compares row
 versions on disclosed changes. Assume complete row diffs, retained pins,
-faithful dependency encoding and deterministic producers. A failed diff
+faithful dependency encoding and deterministic producers. The codec is
+outside the model. The first observation after disclosure witnesses is
+decoded by crates/worth-relational/src/memo/stored.rs::memo_metadata using
+crates/worth-relational/src/readings/stored.rs::StoredReads::at_answer_lookup.
+Every observation kind exercises this boundary in
+  crates/worth-relational/tests/suite/readings.rs::every_observation_round_trips_as_the_first_read
+A failed diff
 forces recomputation outside this model. Nat encodes an entire disclosed
 row's bytes. A posture denotes the visible IDs, with field disclosure
 already projected. crates/worth-query-host/src/memo/answers/asking.rs encoded and crates/worth-query-host/src/memo/answers/persisted.rs Slot::lookup bind that
