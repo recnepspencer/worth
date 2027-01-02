@@ -1,0 +1,31 @@
+-- Total over Bool, just like Worth. Each Rust variant (including the
+-- Paced payload) has a distinct word tag; no invalid tag can be returned.
+
+-- PollPlan: 0 Now, 1 Paced(false), 2 Paced(true).
+function planPoll(first: Bool, retry: Bool, changed: Bool, postureMoved: Bool) returns UInt64
+  ensures result <= 2
+  ensures (result == 0) == (first or retry or postureMoved)
+  ensures result == 0 or ((result == 2) == changed)
+  if first or retry or postureMoved
+    return 0
+  end
+  if changed
+    return 2
+  end
+  return 1
+end
+
+-- PageAdmission: 0 Deliver, 1 Suppress, 2 Reevaluate.
+function admitPage(held: Bool, repeats: Bool) returns UInt64
+  ensures result <= 2
+  ensures (result == 0) == (held and not repeats)
+  ensures (result == 1) == (held and repeats)
+  ensures (result == 2) == (not held)
+  if not held
+    return 2
+  end
+  if repeats
+    return 1
+  end
+  return 0
+end

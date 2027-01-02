@@ -1,0 +1,22 @@
+-- First and retry are interchangeable. A moved posture overrides pacing.
+law overrideSymmetry(first: Bool, retry: Bool, changed: Bool, moved: Bool)
+  ensures planPoll(first, retry, changed, moved) == planPoll(retry, first, changed, moved)
+  ensures planPoll(first, retry, changed, true) == 0
+end
+
+-- A change can only bump a paced plan, never displace Now.
+law bumpMonotone(first: Bool, retry: Bool, moved: Bool)
+  ensures planPoll(first, retry, false, moved) <= planPoll(first, retry, true, moved)
+  ensures planPoll(first, retry, true, moved) <= 2
+end
+
+-- Losing posture dominates duplicate suppression and forces the next poll.
+law retryImmediately(repeats: Bool, changed: Bool)
+  ensures admitPage(false, repeats) == 2
+  ensures planPoll(false, admitPage(false, repeats) == 2, changed, false) == 0
+end
+
+law admissionOrder(held: Bool, repeats: Bool)
+  ensures admitPage(held, false) <= admitPage(held, true)
+  ensures admitPage(true, repeats) < admitPage(false, repeats)
+end
